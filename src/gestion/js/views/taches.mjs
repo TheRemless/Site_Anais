@@ -8,7 +8,7 @@ import { tr, N_, pluriel } from "../i18n.mjs";
 import { MOUVEMENT, erreurTitre, suppressionsDifferees } from "../taches-calc.mjs";
 import { redessiner, animerSortie, repriseDe, garderFoyer } from "../taches-mouvement.mjs";
 import { suivreErreurs, boutonEnCours } from "../erreurs-formulaire.mjs";
-import { erreurNavigateur, gardeEnvoi, messageEchec } from "../formulaires-calc.mjs";
+import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE } from "../formulaires-calc.mjs";
 
 const par = (a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999") || a.created_at.localeCompare(b.created_at);
 
@@ -146,8 +146,8 @@ const erreursTache = (titre, echeance) => [
   { id: echeance.id, message: echeance.validity && echeance.validity.badInput ? erreurNavigateur({ type: "date", illisible: true }) : "" },
 ].filter((e) => e.message);
 
-// Cocher ou décocher : la case change tout de suite, la ligne s'efface pendant l'enregistrement, puis l'écran se réordonne sans saut.
-// Un échec remet la ligne comme elle était.
+// Cocher ou décocher : la case change tout de suite, la ligne attend la réponse (indicateur après 200 ms) puis s'efface et l'écran se
+// réordonne sans saut. Un échec, ou aucune réponse en 10 s, remet la ligne comme elle était.
 const enCours = new Map(); // id → état visé, tant que l'enregistrement court
 async function basculer(t, caseTache) {
   const vise = caseTache.checked;
@@ -158,30 +158,60 @@ async function basculer(t, caseTache) {
   const avant = { fait: t.fait, fait_le: t.fait_le ?? null, fait_par: t.fait_par ?? null };
   li.classList.toggle("faite", vise);
   li.classList.add("sortante");
-  const sortie = animerSortie(li, { delai: MOUVEMENT.appui });
-  try {
-    await modifier("taches", t.id, { fait: vise, fait_le: vise ? new Date().toISOString() : null, fait_par: vise ? etat.session.id : null });
-  } catch (err) {
+  const attente = setTimeout(() => li.classList.add("attente"), ATTENTE.apres);
+  const finir = () => {
+    clearTimeout(attente);
+    li.classList.remove("attente");
     enCours.delete(t.id);
-    if (sortie) sortie.cancel();
+  };
+  const remettre = () => {
+    finir();
     li.classList.remove("sortante");
     li.classList.toggle("faite", !!avant.fait);
     caseTache.checked = !!avant.fait;
     // L'écran a été redessiné pendant l'attente : la nouvelle ligne montre encore l'état visé.
     if (!li.isConnected) redessiner({ ecran });
-    return (console.warn(err), toast(messageEchec(err), true));
+  };
+  const reussi = () =>
+    proposerAnnulation(vise ? tr("Tâche faite.") : tr("Tâche remise à faire."), async () => {
+      try {
+        await modifier("taches", t.id, avant);
+        toast(tr("Modification annulée."));
+        redessiner({ ecran, acteur: { id: t.id, role: "case", imposer: true } });
+      } catch (err) {
+        console.warn(err);
+        toast(messageEchec(err), true);
+      }
+    });
+  const ecriture = modifier("taches", t.id, { fait: vise, fait_le: vise ? new Date().toISOString() : null, fait_par: vise ? etat.session.id : null });
+  let reponse;
+  try {
+    reponse = await avecDelai(ecriture, ATTENTE.long);
+  } catch (err) {
+    console.warn(err);
+    remettre();
+    return toast(messageEchec(err), true);
   }
-  if (sortie) await fini(sortie);
-  enCours.delete(t.id);
-  proposerAnnulation(vise ? tr("Tâche faite.") : tr("Tâche remise à faire."), async () => {
-    try {
-      await modifier("taches", t.id, avant);
-      toast(tr("Modification annulée."));
-      redessiner({ ecran, acteur: { id: t.id, role: "case", imposer: true } });
-    } catch (err) {
-      (console.warn(err), toast(messageEchec(err), true));
-    }
-  });
+  if (!reponse.fini) {
+    remettre();
+    toast(tr("Pas de réponse pour « {titre} » : rien n'est confirmé.", { titre: t.titre }), true, {
+      action: tr("Réessayer"),
+      faire: () => {
+        const c = [...document.querySelectorAll("li[data-tache]")].find((x) => x.dataset.tache === t.id)?.querySelector('input[type="checkbox"]');
+        if (c && c.checked !== vise) c.click();
+      },
+    });
+    // La réponse arrive plus tard : l'écran la montre.
+    return void ecriture.then(() => (reussi(), redessiner({ ecran })), (err) => console.warn(err));
+  }
+  finir();
+  const sortie = animerSortie(li);
+  if (sortie) {
+    enCours.set(t.id, vise);
+    await fini(sortie);
+    enCours.delete(t.id);
+  }
+  reussi();
   redessiner({ ecran, acteur: { id: t.id, role: "case", quitte: true } });
 }
 
