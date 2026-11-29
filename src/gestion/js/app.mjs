@@ -1,4 +1,4 @@
-import { init, etat, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { init, etat, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
 import { MODULES, moduleDeLEcran } from "./modules.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
@@ -19,7 +19,16 @@ import { bandeauSauvegarde } from "./views/bandeau-sauvegarde.mjs";
 import { lecteurWhatsApp, badgeWhatsApp, TABLES_WHATSAPP } from "./whatsapp-calc.mjs";
 import { CLE_RETOUR_ENTITE, entrepriseAAfficher } from "./whatsapp-relie-calc.mjs";
 import { ATTENTE_WHATSAPP_MS, intervalleRepli, signatureWhatsApp, directCoupe } from "./direct-reprise-calc.mjs";
+import { lireEvenement, planMessages } from "./whatsapp-direct-calc.mjs";
 import { etatBoutonPlus } from "./mobile-calc.mjs";
+// Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
+import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
+import { marqueUnifiee } from "./espace-unifie-calc.mjs";
+// Les entreprises dont la pastille compte (R372-02) : l'active, et l'autre de Secret et Taxi quand l'active en est une.
+const entitesPastille = () => {
+  const active = entitesAccessibles().find((x) => x.id === etat.entiteId);
+  return marqueUnifiee(active) ? entitesAccessibles().filter((x) => x.id === etat.entiteId || (marqueUnifiee(x) && x.organisation_id === active.organisation_id)).map((x) => x.id) : [etat.entiteId];
+};
 
 // Chaque écran se charge à sa première visite : le premier affichage n'attend que l'accueil.
 const vers = (charge, nom) => async (...args) => (await charge())[nom](...args);
@@ -202,7 +211,7 @@ const bandeauVisible = () => moduleActif("bandeau_site") && voitLeSite() && peut
 // Boîte WhatsApp (migrations 58 et 59) : le numéro de Nani, pour Secret et Taxi. Seulement pour un administrateur de l'entreprise ouverte qui voit
 // toute l'entreprise (comme whatsapp_admin), jamais pour l'écran « Nouveau voucher » seul (Mook). Le badge compte les conversations qui
 // attendent : des messages non lus ou une réponse prête à copier.
-const whatsappVisible = () => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutActif(), voucherSeul: ecranVoucherSeul() });
+const whatsappVisible = () => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutActif(), voucherSeul: ecranVoucherSeul() });
 function voitToutActif() {
   if (estSuperAdmin()) return true;
   const m = etat.brut.membres.find((x) => x.user_id === etat.session.id && x.entite_id === etat.entiteId);
@@ -218,9 +227,9 @@ function ecrans() {
   const demandes = siteVisible() ? aTraiter(etat.db.demandes_site || []).length : 0;
   const whatsapp = whatsappVisible() ? badgeWhatsApp(etat.brut.whatsapp_conversations || [], etat.brut.whatsapp_propositions || []) : 0;
   return [
-    { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "soleil" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages"), cle: "messages", icone: "messages" })] },
+    { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "soleil" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" })] },
     { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
-    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant" }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
+    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
     {
       titre: tr("Partenaires"),
       items: si(peut("partenaires.lire") && moduleActif("partenaires"), null).length
@@ -579,7 +588,9 @@ async function afficherVoucherSeul() {
 }
 
 function coque() {
-  return h("div", { class: "coque" }, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus());
+  // Lien d'évitement (WA-09) : la première tabulation propose d'aller au contenu de l'écran sans traverser le menu.
+  const eviter = h("a", { class: "lien-evitement", href: "#principal", onclick: (e) => (e.preventDefault(), document.getElementById("principal").focus()) }, tr("Aller au contenu"));
+  return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus());
 }
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
@@ -851,7 +862,7 @@ async function afficher() {
   // Une notification WhatsApp d'une conversation à trier n'a pas d'entreprise : depuis ZTP, on passe dans la première entreprise du numéro
   // où la personne lit la boîte, au lieu de retomber sur l'accueil.
   if (/^#\/whatsapp(\?|$)/.test(location.hash) && etat.brut.whatsapp_disponible === true && !whatsappVisible()) {
-    const e = entitesAccessibles().find((x) => lecteurWhatsApp({ entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
+    const e = entitesAccessibles().find((x) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
     if (e) changerEntite(e.id, { naviguer: false });
   }
   if (ecranVoucherSeul()) return afficherVoucherSeul();
@@ -876,6 +887,23 @@ async function afficher() {
     return;
   }
   const principal = document.getElementById("principal");
+  // Contrat de routeur (29.11.2026, écrans WhatsApp et Assistant) : l'écran encore monté pour la même route peut prendre le changement d'adresse
+  // à son compte (`naviguer(hash)` rend true) ; rien n'est alors remplacé (liste gardée, défilement, focus). Sans cette méthode, ou si elle
+  // rend autre chose que true, l'écran est refait comme avant : les autres écrans ne changent pas.
+  const monte = principal.firstElementChild;
+  if (monte && monte.dataset && monte.dataset.route === cleRoute && typeof monte.naviguer === "function") {
+    let pris = false;
+    try {
+      pris = monte.naviguer(hash) === true;
+    } catch (err) {
+      console.warn(err);
+    }
+    if (pris) {
+      // Un rendu complet encore en route pour une adresse précédente est abandonné.
+      ++rendu;
+      return void finirAffichage(principal, monte, cleRoute, hash);
+    }
+  }
   document.documentElement.classList.remove("a-barre-action", "plus-replie");
   const moi = ++rendu;
   let noeud;
@@ -894,12 +922,19 @@ async function afficher() {
     clearTimeout(attente);
   }
   principal.replaceChildren(noeud);
+  // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
+  if (noeud.dataset) noeud.dataset.route = cleRoute;
+  // Les pages à deux volets prennent exactement la hauteur restante de la fenêtre, bandeaux éventuels compris.
+  document.documentElement.style.setProperty("--decalage", `${Math.round(principal.getBoundingClientRect().top + window.scrollY + 48)}px`);
+  finirAffichage(principal, noeud, cleRoute, hash);
+}
+
+// Ce qui suit l'affichage d'un écran, qu'il soit neuf ou qu'il ait pris lui-même le changement d'adresse (naviguer).
+function finirAffichage(principal, noeud, cleRoute, hash) {
   // Un nouvel écran : rien n'y est encore touché (un écran de saisie vide ne retient pas le rechargement d'une nouvelle version).
   nouvelEcran();
   principal.className = [noeud.dataset && noeud.dataset.large ? "large" : "", noeud.dataset && noeud.dataset.plein ? "plein" : ""].filter(Boolean).join(" ");
   document.title = `${(noeud.dataset && noeud.dataset.titre) || tr("Gestion")} - ${entiteActive().nom}`;
-  // Les pages à deux volets prennent exactement la hauteur restante de la fenêtre, bandeaux éventuels compris.
-  document.documentElement.style.setProperty("--decalage", `${Math.round(principal.getBoundingClientRect().top + window.scrollY + 48)}px`);
   // L'onglet « Plus » est marqué quand l'écran ouvert n'a pas d'onglet à lui.
   for (const a of document.querySelectorAll("nav [data-cle]")) a.toggleAttribute("aria-current", a.dataset.cle === cleRoute || (a.dataset.cle === "plus" && !ongletsMobiles().includes(cleRoute)));
   document.querySelector(".coque").classList.toggle("avec-plus", ECRANS_AVEC_PLUS.test(hash) && !!document.querySelector(".bouton-plus"));
@@ -913,7 +948,17 @@ async function afficher() {
 
 // Badges du menu, des onglets et de « Plus » remis à jour sur place à chaque affichage : une demande du site arrivée à la synchronisation,
 // une demande confirmée ou une tâche cochée changent le chiffre sans refaire tout le menu.
+// La pastille de l'Assistant suit ses réponses (agent-envois.mjs) : relue au démarrage et au retour sur l'onglet, badges remis à jour.
+let pastilleBranchee = false;
+function brancherPastille() {
+  if (pastilleBranchee || !etat.store) return;
+  pastilleBranchee = true;
+  ecouterPastille(() => document.querySelector(".coque") && majBadges());
+  chargerPastille(etat.store);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && chargerPastille(etat.store));
+}
 function majBadges() {
+  brancherPastille();
   const tous = tousEcrans();
   const poser = (lien, n, libelle) => {
     let b = lien.querySelector(".badge");
@@ -931,6 +976,8 @@ function majBadges() {
   if (plus) poser(plus, tous.filter((e) => !onglets.includes(e.cle)).reduce((n, e) => n + (e.badge || 0), 0), null);
 }
 
+// La boîte WhatsApp est-elle lisible dans une des entreprises de la personne ? (même règle que le canal en direct, plus bas)
+const litWhatsAppQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
 function ouvrirAide() {
   const ligne = (touches, texte) => h("tr", null, h("td", null, ...touches.flatMap((t, i) => (i ? [tr(" puis "), h("kbd", null, t)] : [h("kbd", null, t)]))), h("td", null, tr(texte)));
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -946,6 +993,9 @@ function ouvrirAide() {
       // Taxi n'ouvre aucun document à modifier ; Secret n'a que des factures.
       modeTaxi() ? null : h("h3", null, modeExcursions() ? tr("Dans une facture") : tr("Dans un devis ou une facture")),
       modeTaxi() ? null : tableau([ligne([`${mod}+Z`], N_("Annuler la dernière modification")), ligne([`${mod}+${tr("Maj")}+Z`], mac ? N_("Rétablir") : N_("Rétablir (ou Ctrl+Y)")), ligne([`${mod}+S`], N_("Enregistrer tout de suite")), ligne([`${mod}+P`], N_("Télécharger le PDF"))]),
+      // WA-09 : la boîte WhatsApp, pour qui la lit.
+      litWhatsAppQuelquePart() ? h("h3", null, tr("Dans WhatsApp")) : null,
+      litWhatsAppQuelquePart() ? tableau([ligne(["j"], N_("Conversation suivante")), ligne(["k"], N_("Conversation précédente")), ligne([tr("↓ ou ↑")], N_("Passer d'une conversation à l'autre dans la liste")), ligne(["r"], N_("Répondre (aller au champ de saisie)")), ligne([tr("Entrée ↵")], N_("Envoyer le message (ordinateur)")), ligne([`${tr("Maj")}+${tr("Entrée ↵")}`], N_("Aller à la ligne")), ligne([`${mod}+${tr("Entrée ↵")}`], N_("Envoyer, même sur une tablette"))]) : null,
       h("p", { class: "aide" }, tr("Les raccourcis propres au navigateur, comme Ctrl+T, Ctrl+W ou Ctrl+N, ne peuvent pas être pris en charge par un site. Les autres sont désactivés pendant la saisie dans un champ pour ne pas gêner l'écriture."))
     )
   );
@@ -1143,6 +1193,20 @@ function ecranLibre() {
   return ecranDeLecture(location.hash) && !saisieEnCours() && !document.querySelector(".modal-fond") && !curseurDansUnChamp();
 }
 suivreSaisies();
+// Contrat de routeur, second volet (29.11.2026) : des données ont changé, l'écran monté se met à jour lui-même (`actualiser({ raison, … })`,
+// raison « direct », « synchro » ou « retour ») au lieu d'un hashchange synthétique qui le referait en entier. Rend vrai s'il l'a fait ; un
+// écran sans cette méthode est refait comme avant.
+async function actualiserEcran(raison, plan = {}) {
+  const principal = document.getElementById("principal");
+  const vue = principal && principal.firstElementChild;
+  if (!vue || typeof vue.actualiser !== "function") return false;
+  try {
+    return (await vue.actualiser({ ...plan, raison })) === true;
+  } catch (err) {
+    console.warn(err);
+    return false;
+  }
+}
 function surveillerDonnees() {
   let derniere = 0;
   let derniereReussite = Date.now();
@@ -1197,7 +1261,12 @@ function surveillerDonnees() {
     // Sur l'écran WhatsApp, la conversation se redessine sous les yeux : pas d'annonce en plus.
     const messagesWa = resultat === "modifie" && !/^#\/whatsapp/.test(location.hash) ? nouvellesDemandes(whatsappAvant, whatsappNonLus()) : 0;
     if (messagesWa) annoncerWhatsApp(messagesWa);
-    if (aRedessiner && etat.session && ecranLibre()) {
+    // Écran WhatsApp : mis à jour sur place, même pendant une saisie (le morceau qui a le focus attend, le reste suit).
+    if (aRedessiner && etat.session && (await actualiserEcran("synchro"))) {
+      retenir(false);
+      annoncer = false;
+      if (arrivees) annoncerArrivees(arrivees);
+    } else if (aRedessiner && etat.session && ecranLibre()) {
       retenir(false);
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       // Une demande du site arrivée se dit comme telle ; un autre changement reste « Données mises à jour ».
@@ -1208,8 +1277,10 @@ function surveillerDonnees() {
     return { resultat, erreur };
   };
   // Un redessin retenu par une saisie (fenêtre ouverte, champ en cours) se fait dès qu'elle est finie, sans attendre la relecture suivante.
-  setInterval(() => {
-    if (!aRedessiner || !etat.session || !ecranLibre()) return;
+  setInterval(async () => {
+    if (!aRedessiner || !etat.session) return;
+    if (await actualiserEcran("synchro")) return void (retenir(false), (annoncer = false));
+    if (!ecranLibre()) return;
     retenir(false);
     annoncer = false;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -1235,13 +1306,15 @@ function surveillerDonnees() {
   // défilement gardés par l'écran), le badge et les non-lus. Un message modifié ou supprimé ne change pas la liste : l'écran ouvert se redessine
   // quand même, il relit les messages de la conversation à son rendu.
   const surWhatsApp = () => /^#\/whatsapp/.test(location.hash);
-  const lecteurQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
+  const lecteurQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
   let lectureWhatsApp = false;
   let encoreWhatsApp = null;
-  async function relireWhatsApp({ redessiner = false } = {}) {
+  // `redessiner` : relire aussi tous les messages de la conversation ouverte (retour sur l'onglet, canal revenu, repli). `evenements` : ce que
+  // Realtime a annoncé (lireEvenement), pour ne relire que les messages concernés de la conversation ouverte.
+  async function relireWhatsApp({ redessiner = false, evenements = [], recents = false } = {}) {
     if (!etat.session || !etat.store.chargerWhatsApp || !lecteurQuelquePart()) return;
     // Une relecture à la fois ; ce qui arrive pendant la lecture la fait refaire juste après (rien n'est perdu).
-    if (lectureWhatsApp) return void (encoreWhatsApp = { redessiner: redessiner || (encoreWhatsApp && encoreWhatsApp.redessiner) });
+    if (lectureWhatsApp) return void (encoreWhatsApp = { redessiner: redessiner || !!(encoreWhatsApp && encoreWhatsApp.redessiner), recents: recents || !!(encoreWhatsApp && encoreWhatsApp.recents), evenements: [...((encoreWhatsApp && encoreWhatsApp.evenements) || []), ...evenements] });
     lectureWhatsApp = true;
     const signatureAvant = signatureWhatsApp(etat.brut);
     const nonLusAvant = whatsappNonLus();
@@ -1258,13 +1331,18 @@ function surveillerDonnees() {
     }
     if (panne) return;
     // Une écriture était en cours (marquer lu, ranger) : on relit un peu plus tard plutôt que de perdre l'événement.
-    if (!applique) return void setTimeout(() => relireWhatsApp({ redessiner }), 300);
+    if (!applique) return void setTimeout(() => relireWhatsApp({ redessiner, evenements, recents }), 300);
     if (document.querySelector(".coque")) majBadges();
     const arrivees = surWhatsApp() ? 0 : nouvellesDemandes(nonLusAvant, whatsappNonLus());
     if (arrivees) annoncerWhatsApp(arrivees);
-    if (surWhatsApp() && (redessiner || signatureWhatsApp(etat.brut) !== signatureAvant)) {
-      // Rien à perdre : tout de suite. Une saisie en cours (réponse modifiée, curseur dans la zone) : dès qu'elle est finie (voir plus haut).
-      if (ecranLibre()) window.dispatchEvent(new HashChangeEvent("hashchange"));
+    const ouverte = surWhatsApp() ? new URLSearchParams(location.hash.split("?")[1] || "").get("c") || "" : "";
+    const plan = redessiner ? { tout: !!ouverte, ids: [], retires: [] } : { ...planMessages(evenements, ouverte), recents: recents && !!ouverte };
+    const messagesAVoir = plan.tout || plan.recents || plan.ids.length > 0 || plan.retires.length > 0;
+    if (surWhatsApp() && (messagesAVoir || signatureWhatsApp(etat.brut) !== signatureAvant)) {
+      // Sur place : seuls les morceaux changés bougent, le brouillon, le curseur et le défilement restent (views/whatsapp.mjs). Sinon (écran
+      // pas encore affiché) : tout de suite s'il n'y a rien à perdre, ou dès que la saisie est finie (voir plus haut).
+      if (await actualiserEcran(redessiner ? "retour" : "direct", plan)) retenir(false);
+      else if (ecranLibre()) window.dispatchEvent(new HashChangeEvent("hashchange"));
       else retenir(true);
     }
     if (encoreWhatsApp) {
@@ -1274,9 +1352,20 @@ function surveillerDonnees() {
     }
   }
   let attenteWhatsApp = null;
-  const changementWhatsApp = () => {
-    clearTimeout(attenteWhatsApp);
-    attenteWhatsApp = setTimeout(() => relireWhatsApp({ redessiner: true }), ATTENTE_WHATSAPP_MS);
+  let evenementsWhatsApp = [];
+  // Plusieurs lignes changent ensemble (message, conversation, proposition) : un seul passage après ATTENTE_WHATSAPP_MS, qui relit la boîte et
+  // seulement les messages annoncés de la conversation ouverte. La charge utile ne sert qu'à savoir quoi relire (lireEvenement).
+  // Le premier événement ouvre le lot, les suivants s'y ajoutent sans repousser l'échéance : une rafale (20 messages en 2 s) s'affiche au fil de
+  // l'eau, toutes les 200 ms au plus, au lieu d'attendre qu'elle s'arrête (mesuré le 29.11.2026).
+  const changementWhatsApp = (table, charge) => {
+    evenementsWhatsApp.push(lireEvenement(table, charge));
+    if (attenteWhatsApp) return;
+    attenteWhatsApp = setTimeout(() => {
+      attenteWhatsApp = null;
+      const lot = evenementsWhatsApp;
+      evenementsWhatsApp = [];
+      relireWhatsApp({ evenements: lot });
+    }, ATTENTE_WHATSAPP_MS);
   };
   // Repli tant que le canal WhatsApp n'est pas SUBSCRIBED : relecture ciblée toutes les 5 s sur l'écran WhatsApp, toutes les 20 s ailleurs
   // (badge). La pastille « Direct coupé » de l'écran suit l'état du canal.
@@ -1290,7 +1379,9 @@ function surveillerDonnees() {
     clearInterval(repli);
     repli = null;
     repliMs = ms;
-    if (ms) repli = setInterval(() => document.visibilityState === "visible" && relireWhatsApp(), ms);
+    // Sur l'écran WhatsApp, le fil ouvert est relu aussi : un statut « remis » ou « lu » ne change pas la liste, il se verrait sinon trop tard.
+    // Seulement les 50 derniers (réseau faible, c'est justement là que le canal tombe) : les plus anciens affichés restent.
+    if (ms) repli = setInterval(() => document.visibilityState === "visible" && relireWhatsApp({ recents: surWhatsApp() }), ms);
   };
   // Le canal revient (« abonné » après une coupure ou une reconnexion forcée) : rien de ce qui est arrivé entre-temps n'a été annoncé, on
   // relit (audit I10). Le canal ne signale que les changements : un « abonné » après le premier est toujours un retour.

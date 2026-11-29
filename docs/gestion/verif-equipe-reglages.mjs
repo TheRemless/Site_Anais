@@ -10,6 +10,7 @@ import fs from "node:fs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { TOUTES_PERMISSIONS } = await import(SRC + "defauts.mjs");
+// Les trois droits WhatsApp arrivent avec la migration 146 (après celles jouées ici) : contrôlés par verif-whatsapp-droits.mjs.
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = `
@@ -33,6 +34,11 @@ const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql
 ok(migs.some((n) => n.startsWith("migration-38-")), "la migration 38 est trouvée");
 for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec(fs.readFileSync(W + migs.find((n) => n.startsWith("migration-38-")), "utf8"));
+// Puis les migrations 100 et suivantes, comme en production (R371-12) : la 146 complète le catalogue des droits WhatsApp. La liste de la
+// base se compare alors à celle de l'outil tout entière, sans rien retirer.
+const migsSuite = fs.readdirSync(W).filter((n) => /^migration-1\d\d-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+ok(migsSuite.includes("migration-146-whatsapp-droits.sql"), "la migration 146 est jouée");
+for (const f of migsSuite) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
@@ -46,7 +52,7 @@ const secret = (await un("select id from entites where slug = 'secret'")).id;
 
 // ---- 1. Liste des droits et Administrateur calculé ----------------------------------------------------------------------------------
 const base = (await un("select toutes_permissions() t")).t;
-ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS].sort()), "la liste de la base est celle de l'outil (defauts.mjs)");
+ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS].sort()), "la liste de la base est celle de l'outil (defauts.mjs), droits WhatsApp compris");
 for (const d of ["clients.fusionner", "partenaires.supprimer", "partenaires.prix", "fiduciaire.gerer"]) ok(base.includes(d), `« ${d} » est dans tous les droits`);
 const admins = (await db.query("select tous_droits from roles where nom = 'Administrateur' and systeme")).rows;
 ok(admins.length > 0 && admins.every((r) => r.tous_droits), "chaque rôle système Administrateur a « tous les droits »");

@@ -134,7 +134,8 @@ test("voucher d'un trajet sans heure de pickup : « Pickup Time » reste vide, l
   // Pickup à 07:15 et départ à 08:00 (cas d'INV-2026-047) : les deux, chacun sur sa ligne.
   await E.modifier("reservations", resa.partage.id, { heure_pickup: "07:15" });
   const avec = lignes();
-  assert.ok(avec.some((l) => /^Pickup Time: ?07:15/.test(l)));
+  // Trajet partagé de Secret : l'heure de pickup est approximative (29.11.2026, gestion-pickup-approximatif.test.js), le départ reste ferme.
+  assert.ok(avec.some((l) => /^Pickup Time: ?around 07:15/.test(l)));
   assert.ok(avec.some((l) => /^Departure Time: ?08:00/.test(l)));
   // Hors trajet : pas de ligne Departure.
   assert.ok(!renderVoucher(voucherDe(resa.bateau.id)).querySelectorAll("p").some((p) => p.textContent.startsWith("Departure Time") && /Transfer/.test(p.textContent)));

@@ -357,7 +357,7 @@ test("écran : « Pas bien » sous les réponses de l'Assistant, seulement avec 
   assert.match(r, /etat\.store\.agentNoterApprentissages\(entiteId, carteId, \[r\.ligne\]\)/);
   const v = lire("src/gestion/js/views/agent.mjs");
   // Bulle : à l'équipe, sans montant, tous les clients et partenaires chargés masqués, jamais la question tapée.
-  assert.match(v, /boutonPasBien\(\{ entiteId: entiteDuFil\(\), reponse: it\.texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true \}\)/);
+  assert.match(v, /boutonPasBien\(\{ entiteId: entiteDuFil\(\), reponse: texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true \}\)/);
   assert.match(v, /const nomsDuFil = \(\) => \{\n    const m = nomsAMasquer\(\);\n    return \{ noms: \[\.\.\.m\.noms, \.\.\.\[\.\.\.\(etat\.db\.clients/);
   // Carte de réponse au client : son contexte commence par « réponse au client » (relue aussi par la boîte WhatsApp).
   assert.match(v, /boutonPasBien\(\{ entiteId: entiteDuFil\(\), reponse: d\.message \|\| "", contexte: d\.langue === "en" \? "réponse au client en anglais[^\n]*carteId: c\.id \}\)/);

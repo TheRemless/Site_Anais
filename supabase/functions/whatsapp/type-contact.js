@@ -36,16 +36,40 @@ const R = "(?![\\p{L}\\p{N}])";
 const re = (corps) => new RegExp(`${L}(?:${corps})${R}`, "u");
 // Sans borne à droite : le motif finit sur un chiffre (« price of 12,500 »).
 const reG = (corps) => new RegExp(`${L}(?:${corps})`, "u");
+// Repères par marché (lot L5, 29.11.2026) : la langue locale (écriture, particules de politesse, question, mot de la commission) et
+// l'indicatif du pays du numéro. Un pays sans paquet : aucun repère de langue locale, un numéro étranger est un numéro d'un autre indicatif
+// que celui donné. Pays inconnu (organisations.pays vide) : aucun repère de langue locale, tout numéro international compte comme étranger
+// (relecture R377-02 : plus de repli sur la Thaïlande ; Zwald a pays = TH, migrations 157 et 158).
+export const MARCHES = {
+  TH: {
+    indicatif: "66",
+    langue: "thaï",
+    ecriture: /[\u0E00-\u0E7F]/gu,
+    particules: /ค่ะ|คะ|ค่า|ครับ|คับ|นะ|จ้า|จ้ะ/gu,
+    question: /ไหม|มั้ย|หรือเปล่า/u,
+    commission: "ค่าคอม",
+  },
+};
+export function marcheDe(pays = null, indicatif = null) {
+  const code = typeof pays === "string" && /^[A-Za-z]{2}$/.test(pays) ? pays.toUpperCase() : "";
+  const m = (code && MARCHES[code]) || { indicatif: "", langue: "" };
+  const ind = String(indicatif || "").replace(/\D/g, "") || m.indicatif;
+  return { ...m, pays: code, indicatif: ind };
+}
 const texteDe = (m) => [m.texte || "", ...((m.medias || []).map((x) => (x && x.legende) || ""))].join("\n").trim();
-const question = (t) => /[?？]|ไหม|มั้ย|หรือเปล่า/u.test(t);
+const question = (t, marche) => /[?？]/u.test(t) || (!!marche.question && marche.question.test(t));
 // Un montant : trois chiffres au moins (« 3 people » n'en est pas un).
 const MONTANT = "\\d(?:[\\d,.' ]*\\d){2,}";
 
 // Nani transfère la demande d'un client : « Customer: … », « New customers: … », « -> … », un message entre guillemets, le formulaire du
 // site, ou les coordonnées d'un client (un numéro étranger avec « Name: »).
 const TRANSFERT_DEBUT = /^\s*(?:(?:new\s+)?(?:customers?|clients?)\s*:|(?:nouveaux?\s+)?clients?\s*:|->|→|[«"“]\s*\S|transfer request\s*:)/iu;
-const NUMERO_ETRANGER = /\+(?!66)\d[\d\s.\-()]{7,}\d/;
-const transfert = (t) => TRANSFERT_DEBUT.test(t) || (NUMERO_ETRANGER.test(t) && (/name\s*:|nom\s*:/i.test(t) || t.replace(NUMERO_ETRANGER, "").trim().length < 4));
+// Un numéro étranger : un autre indicatif que celui du pays du numéro (sans indicatif connu : tout numéro international).
+const numeroEtranger = (marche) => new RegExp(`\\+${marche.indicatif ? `(?!${marche.indicatif})` : ""}\\d[\\d\\s.\\-()]{7,}\\d`);
+const transfert = (t, marche) => {
+  const etranger = numeroEtranger(marche);
+  return TRANSFERT_DEBUT.test(t) || (etranger.test(t) && (/name\s*:|nom\s*:/i.test(t) || t.replace(etranger, "").trim().length < 4));
+};
 // Nani demande une disponibilité au contact (une question).
 const DISPO = re(
   [
@@ -88,19 +112,20 @@ const FAIT_SEUL = /^\s*(?:ok\s+)?done\s*[.!✅👍🙏]*\s*$/iu;
 // Net ou commission, comme montantsPresDuNet de l'Assistant (agent/outils.js, un test compare) : le mot et un montant dans la même phrase
 // (« ok net 1,800 THB »), ou le mot « commission » seul. Pas « cost » ici : un client demande souvent le « cost ».
 const MOT_NET = re("nets?|nett|net rates?|agent rates?|contract rates?|b2b|tarifs? agences?|prix agences?|prix d'?achat|marges?|margins?");
-const COMMISSION = re("commissions?|ค่าคอม");
+const commissionDe = (marche) => re(`commissions?${marche.commission ? `|${marche.commission}` : ""}`);
 const AVEC_MONTANT = new RegExp(MONTANT);
 const net = (p) => p.split(/\n+|(?<=[.!?;])\s+/).some((phrase) => MOT_NET.test(phrase) && AVEC_MONTANT.test(phrase));
 // « 2 pax 1,350 THB » : le jargon des prestataires, avec un prix.
 const PAX_PRIX = new RegExp(`${L}\\d{1,2} ?pax${R}[\\s\\S]{0,40}?${MONTANT}|${MONTANT}[\\s\\S]{0,40}?${L}\\d{1,2} ?pax${R}`, "u");
-// Thaï : une phrase, pas une particule de politesse (« ค่ะ », « คะ », « ครับ »).
-const PARTICULES = /ค่ะ|คะ|ค่า|ครับ|คับ|นะ|จ้า|จ้ะ/gu;
-const thaiPhrase = (t) => (String(t).replace(PARTICULES, "").match(/[฀-๿]/gu) || []).length >= 12;
+// Langue locale : une phrase, pas une particule de politesse (en thaï « ค่ะ », « คะ », « ครับ »). Sans paquet du marché : jamais.
+const phraseLocale = (t, marche) => !!marche.ecriture && (String(t).replace(marche.particules || /$^/gu, "").match(marche.ecriture) || []).length >= 12;
 
 const vivants = (messages = []) => messages.filter((m) => m && !m.supprime_le && m.type !== "reaction" && m.type !== "non_transmis");
 
 // Les repères d'une conversation : { v, codes: { code: nombre }, score, nets, calcule_le }. Jamais un texte. Contact personnel : rien.
-export function signauxPartenaire(messages = [], { conv = null, maintenant = new Date().toISOString() } = {}) {
+export function signauxPartenaire(messages = [], { conv = null, maintenant = new Date().toISOString(), pays = null, indicatif = null } = {}) {
+  const marche = marcheDe(pays, indicatif);
+  const COMMISSION = commissionDe(marche);
   if (conv && conv.reponses === "jamais") return { v: VERSION_SIGNAUX, jamais: true, calcule_le: maintenant };
   const codes = {};
   let duContact = 0;
@@ -111,7 +136,7 @@ export function signauxPartenaire(messages = [], { conv = null, maintenant = new
   };
   const lus = vivants(messages);
   // Nani qui écrit en thaï à quelqu'un qui lui écrit en thaï : rien de particulier (un client thaï).
-  const contactThai = lus.some((m) => m.sens === "entrant" && thaiPhrase(texteDe(m)));
+  const contactThai = lus.some((m) => m.sens === "entrant" && phraseLocale(texteDe(m), marche));
   for (const m of lus) {
     const brut = texteDe(m);
     if (!brut) continue;
@@ -122,12 +147,12 @@ export function signauxPartenaire(messages = [], { conv = null, maintenant = new
     if (COMMISSION.test(p) || net(p)) ajoute("commission");
     if (PAX_PRIX.test(p)) ajoute("pax_prix");
     if (m.sens === "sortant") {
-      if (transfert(brut)) ajoute("transfert_demande");
-      if (question(brut) && DISPO.test(p)) ajoute("dispo_demandee");
+      if (transfert(brut, marche)) ajoute("transfert_demande");
+      if (question(brut, marche) && DISPO.test(p)) ajoute("dispo_demandee");
       if (CLIENTS_NANI.test(p) && !SERVICE_CLIENT.test(p)) ajoute("clients_nani");
-      if (!contactThai && thaiPhrase(brut)) ajoute("thai_nani");
+      if (!contactThai && phraseLocale(brut, marche)) ajoute("thai_nani");
     } else if (m.sens === "entrant") {
-      if (!question(brut) && PRIX_CONTACT.test(p)) ajoute("prix_du_contact");
+      if (!question(brut, marche) && PRIX_CONTACT.test(p)) ajoute("prix_du_contact");
       if (CLIENTS_CONTACT.test(p) && !SOI_CLIENT.test(p) && !SERVICE_CLIENT.test(p)) ajoute("clients_contact");
       if (PRISE.test(p)) ajoute("prise_en_charge");
       if (SUR_PLACE.test(p) || FAIT_SEUL.test(brut)) ajoute("sur_place");
@@ -139,21 +164,24 @@ export function signauxPartenaire(messages = [], { conv = null, maintenant = new
 }
 
 // Ce que le tri reçoit, sans aucun texte : une ligne courte par repère trouvé. Des indices, jamais des faits (relecture n° 3).
+// Les codes « thai_nani » et « clients_nani » restent ceux déjà gardés en base (type_signaux) et lus par l'écran ; leur libellé dit
+// le prénom de l'équipe (`qui`) et la langue locale du marché.
 const LIBELLES_REPERES = {
-  transfert_demande: "Nani transfère une demande de client",
-  dispo_demandee: "Nani demande une disponibilité",
-  prix_du_contact: "le contact annonce un prix",
-  pax_prix: "« pax » avec un prix",
-  clients_nani: "Nani parle de clients",
-  clients_contact: "le contact parle de clients",
-  prise_en_charge: "prise en charge",
-  sur_place: "« sur place » ou « done »",
-  thai_nani: "Nani écrit en thaï",
-  commission: "net ou commission",
+  transfert_demande: (q) => `${q} transfère une demande de client`,
+  dispo_demandee: (q) => `${q} demande une disponibilité`,
+  prix_du_contact: () => "le contact annonce un prix",
+  pax_prix: () => "« pax » avec un prix",
+  clients_nani: (q) => `${q} parle de clients`,
+  clients_contact: () => "le contact parle de clients",
+  prise_en_charge: () => "prise en charge",
+  sur_place: () => "« sur place » ou « done »",
+  thai_nani: (q, l) => `${q} écrit en ${l || "langue locale"}`,
+  commission: () => "net ou commission",
 };
-export function lignesReperes(signaux) {
+export function lignesReperes(signaux, { qui = "l'équipe", pays = null } = {}) {
   const codes = (signaux && !signaux.jamais && signaux.codes) || {};
-  return Object.keys(LIBELLES_REPERES).filter((c) => codes[c]).map((c) => LIBELLES_REPERES[c]);
+  const langue = marcheDe(pays).langue;
+  return Object.keys(LIBELLES_REPERES).filter((c) => codes[c]).map((c) => LIBELLES_REPERES[c](qui, langue));
 }
 
 // La décision « type du contact » lue dans la réponse JSON du tri : { type, raison } ou null. La raison : 120 caractères, sans aucun chiffre

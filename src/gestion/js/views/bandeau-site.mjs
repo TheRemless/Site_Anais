@@ -1,4 +1,4 @@
-// « Bandeau du site » : l'information en haut des pages du site public (secrettravelandtour.com chez Zwald : mer agitée, saison, nouveauté, perturbation), allumée
+// « Bandeau du site » : l'information en haut des pages du site public de l'organisation (sa ligne « sites », migration 159 : mer agitée, saison, nouveauté, perturbation), allumée
 // et éteinte par Anaïs (migration 30). Elle choisit un modèle anglais et le remplit, l'outil écrit le texte, propose la fin automatique
 // et montre le rendu dans les marques de l'organisation qui publient sur le site (Secret, VIP Taxi Lanta « Laque et or ») avant publication. Un tap l'éteint.
 // Le site lit les bandeaux en ligne par la fonction publique « bandeau-site » (docs/gestion/bandeau-site.md).

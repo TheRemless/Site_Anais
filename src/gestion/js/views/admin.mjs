@@ -4,11 +4,16 @@ import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
 import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
-import { accesChoisis, messageInvitation, messageLien } from "../compte-calc.mjs";
+import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien } from "../compte-calc.mjs";
 import { h, champ, modal, toast, slug, confirmer, icone, saisie } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
 import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs";
+import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
+import { contexteOrg } from "../contexte-org.mjs";
+
+// Les refus d'invitation nomment le rôle d'administration comme l'organisation (L6).
+const messageInvitation = (code) => messageInvitationDe(code, organisation());
 
 const PORTEES = [
   ["toute", N_("Tous les dossiers de l'entreprise")],
@@ -115,24 +120,45 @@ function roleModal(entite, role, apres) {
   );
 }
 
-// Fuseaux proposés pour l'organisation : celui du navigateur en tête, puis la liste du navigateur (ou une liste courte s'il ne la donne pas).
-const FUSEAUX_COURTS = ["Asia/Bangkok", "Europe/Zurich", "Europe/Paris", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Asia/Bali", "Australia/Sydney"];
-const fuseaux = () => {
+// Fuseaux proposés pour l'organisation : la liste du navigateur (ou une liste courte s'il ne la donne pas), plus le fuseau actuel.
+const FUSEAUX_COURTS = ["UTC", "Europe/Zurich", "Europe/Paris", "Europe/Lisbon", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Asia/Makassar", "Australia/Sydney"];
+const fuseaux = (actuel = "") => {
   const liste = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : FUSEAUX_COURTS;
-  return [...new Set(liste.concat(FUSEAUX_COURTS))].sort();
+  return [...new Set(liste.concat(FUSEAUX_COURTS, actuel ? [actuel] : []))].sort();
 };
+// Pays proposés (lot L4) : nom dans la langue de l'outil, indicatif entre parenthèses.
+const nomPays = (code) => {
+  try {
+    return new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "region" }).of(code) || code;
+  } catch {
+    return code;
+  }
+};
+// Le pays enregistré reste proposé même s'il n'est pas dans la liste (posé par l'éditeur) : « Enregistrer » sans rien toucher le garde (R375-06).
+const optionsPays = (actuel) => [...new Set([...Object.keys(PAYS), ...(actuel ? [actuel] : [])])]
+  .map((c) => ({ code: c, nom: PAYS[c] ? `${nomPays(c)} (${PAYS[c].indicatif})` : nomPays(c) })).sort((a, b) => a.nom.localeCompare(b.nom));
 
 // Organisation (migration 42) : le client du logiciel. Son administrateur règle le nom, le fuseau des rappels et la langue de départ des comptes.
 function blocOrganisation(rafraichir) {
   const o = organisation();
   if (!o) return null;
   const nom = h("input", { id: "org-nom", value: o.nom || "", required: true });
-  const fuseau = h("select", { id: "org-fuseau" }, ...fuseaux().map((z) => h("option", { value: z }, z)));
-  fuseau.value = o.fuseau || "Asia/Bangkok";
+  const fuseau = h("select", { id: "org-fuseau" }, ...fuseaux(o.fuseau).map((z) => h("option", { value: z }, z)));
+  fuseau.value = o.fuseau || DEFAUTS_ORGANISATION.fuseau;
   const langue = h("select", { id: "org-langue" }, ...LANGUES.map((l) => h("option", { value: l.code }, l.nom)));
   langue.value = o.langue || "en";
   // Migration 44 : le libellé du rôle d'administration (« Administratrice générale »), seulement quand la base a la colonne.
   const libelleRole = "libelle_admin" in o ? h("input", { id: "org-libelle-admin", value: o.libelle_admin || "", maxlength: 60, placeholder: tr(LIBELLE_ADMIN_NEUTRE) }) : null;
+  // Migration 157 : pays et indicatif, seulement quand la base a les colonnes. L'indicatif complète les numéros de partenaires écrits
+  // sans indicatif (liens WhatsApp et d'appel). Choisir un pays propose son indicatif.
+  const avecPays = "pays" in o && "indicatif" in o;
+  const pays = avecPays ? h("select", { id: "org-pays" }, h("option", { value: "" }, tr("Choisir")), ...optionsPays(o.pays).map((p) => h("option", { value: p.code }, p.nom))) : null;
+  const indicatif = avecPays ? h("input", { id: "org-indicatif", value: o.indicatif || "", maxlength: 5, inputmode: "tel", pattern: "\\+[1-9][0-9]{0,3}" }) : null;
+  if (pays) {
+    pays.value = o.pays || "";
+    pays.addEventListener("change", () => (indicatif.value = indicatifDuPays(pays.value) || indicatif.value));
+    indicatif.placeholder = contexteOrg().indicatif || "+…";
+  }
   return h(
     "section",
     null,
@@ -145,17 +171,23 @@ function blocOrganisation(rafraichir) {
         onsubmit: async (e) => {
           e.preventDefault();
           try {
+            if (indicatif && indicatif.value.trim() && !indicatifValide(indicatif.value)) throw new Error(tr("Indicatif à écrire avec le plus, par exemple +41."));
             await modifierOrganisation({ nom: nom.value.trim(), fuseau: fuseau.value, langue: langue.value, ...(libelleRole ? { libelle_admin: libelleRole.value } : {}) });
+            if (pays) await modifier("organisations", o.id, { pays: pays.value || null, indicatif: indicatifValide(indicatif.value) || indicatifDuPays(pays.value) || null });
             toast(tr("Organisation enregistrée."));
             rafraichir();
           } catch (err) {
             toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+            // Le nom, le fuseau ou la langue ont pu partir avant l'erreur (deux écritures) : le formulaire relit ce qui est en base.
+            if (pays) rafraichir();
           }
         },
       },
       champ(tr("Nom de l'organisation"), nom),
       champ(tr("Fuseau horaire"), fuseau, tr("Les rappels partent à l'heure de ce fuseau, changements d'heure compris.")),
       champ(tr("Langue de départ"), langue, tr("Langue de l'interface pour les nouveaux comptes. Chacun peut ensuite choisir la sienne.")),
+      pays ? champ(tr("Pays"), pays) : null,
+      indicatif ? champ(tr("Indicatif téléphonique"), indicatif, tr("Ajouté aux numéros de partenaires écrits sans indicatif, pour les liens WhatsApp et d'appel. Les numéros des clients ne sont jamais complétés.")) : null,
       libelleRole ? champ(tr("Nom du rôle d'administration"), libelleRole, tr("Affiché à côté du nom des personnes qui administrent l'organisation. Vide : « {neutre} ».", { neutre: tr(LIBELLE_ADMIN_NEUTRE) })) : null,
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Enregistrer")))
     )
@@ -254,9 +286,9 @@ export function nouveauClientModal(apres = () => {}) {
   const email = h("input", { id: "nc-email", type: "email", required: true });
   const fuseau = h("select", { id: "nc-fuseau" }, ...fuseaux().map((z) => h("option", { value: z }, z)));
   try {
-    fuseau.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Bangkok";
+    fuseau.value = Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAUTS_ORGANISATION.fuseau;
   } catch {
-    fuseau.value = "Asia/Bangkok";
+    fuseau.value = DEFAUTS_ORGANISATION.fuseau;
   }
   const langue = h("select", { id: "nc-langue" }, ...LANGUES.map((l) => h("option", { value: l.code }, l.nom)));
   langue.value = "en";
@@ -361,10 +393,11 @@ export function reprendreClientModal(client, apres = () => {}) {
 }
 
 function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourClient = false }) {
-  const message = messageLien({ lien, langue, type, nom });
+  const langueOrganisation = (organisation() || {}).langue;
+  const message = messageLien({ lien, langue, type, nom, langueOrganisation });
   const zone = h("textarea", { id: "lien-texte", rows: 7, readonly: true });
   zone.value = message;
-  const objet = langue === "en" ? (type === "invite" ? "Your access to Gestion" : "Your Gestion password") : type === "invite" ? "Votre accès à Gestion" : "Votre mot de passe Gestion";
+  const objet = objetLien({ langue, type, langueOrganisation });
   let fermer;
   fermer = modal(
     titre,

@@ -41,7 +41,20 @@ const FAMILLE_DE_PAGE = {
   batik: "autre",
   "go-kart": "autre",
 };
-export const SITE_SECRET = "https://secrettravelandtour.com";
+// L'adresse du site public de l'entreprise (réglage d'entreprise « site_url », repris pour Secret par la migration 159), sans « / » final.
+// Sans réglage : aucun lien (jamais l'adresse d'un autre client).
+export const adresseSite = (brut) => {
+  const v = String(brut || "").trim().replace(/\/+$/, "");
+  return /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/i.test(v) ? v : "";
+};
+// Repli transitoire L12 (R378-01), retiré par la migration 175 : tant que le réglage n'existe pas (écran mis en ligne avant la migration 159, ou démo),
+// l'organisation de Zwald et la démo d'Anaïs gardent exactement l'adresse d'avant. Toute autre agence n'a aucun lien sans réglage.
+const REPLI_SITE = { organisations: ["00000000-0000-0000-0000-00000000a000", "demo-organisation"], url: "https://secrettravelandtour.com" }; // code-en-dur: repli transitoire L12, retiré par la migration 175
+// L'adresse du site d'une entreprise : son réglage site_url s'il existe (même vide : un réglage vide coupe les liens), sinon le repli ci-dessus.
+export const siteDeLEntreprise = (reglages, organisationId) => {
+  if (reglages && Object.prototype.hasOwnProperty.call(reglages, "site_url")) return adresseSite(reglages.site_url);
+  return !organisationId || REPLI_SITE.organisations.includes(organisationId) ? REPLI_SITE.url : "";
+};
 
 // Sans page du site (démonstration, prestation ajoutée depuis), la famille se lit dans le libellé.
 const MOTS = [
@@ -356,7 +369,7 @@ export function nomService(p, page = pageDe(p)) {
   if (page && page.nom) return page.option ? `${page.nom}: ${page.option}` : page.nom;
   return String((p && (p.libelle_en || libelleClient(p.libelle || ""))) || "").trim();
 }
-export const lienPage = (x) => (x && x.page && x.page.url ? `${SITE_SECRET}${x.page.url}` : "");
+export const lienPage = (x, site = "") => (x && x.page && x.page.url && adresseSite(site) ? `${adresseSite(site)}${x.page.url}` : "");
 
 // La phrase de la famille, seulement pour un produit relié à une page du site de cette famille, et dont l'option est celle que la phrase
 // décrit (revue de la PR 310 : une famille devinée d'après le libellé, « Dinner class, Single Chef » en cuisine, ou le programme D des
@@ -371,21 +384,24 @@ export function phraseDe(x) {
 // Le message complet. `choisis` : les possibilités retenues (une ou deux). `taxi` : le dossier est chez Taxi.
 // Le voucher (ou la Booking confirmation) d'une réservation noté envoyé au client (details.envois.client, comme etatEnvoisVouchers).
 export const voucherEnvoye = (r) => !!(r && r.details && r.details.envois && r.details.envois.client);
-export const PAGE_TOURS = `${SITE_SECRET}/tours/`;
+// La page des sorties du site (« {site}/tours/ »), ou rien sans site réglé.
+export const pageTours = (site = "") => (adresseSite(site) ? `${adresseSite(site)}/tours/` : "");
 // Client de Taxi : la question, une ligne par exemple (« - 4 Islands: Join-in longtail, 1,000 THB per person »), la page des sorties et la
 // fin, une ligne chacune, sans ligne vide (texte de Jérémy). Pas de prénom.
-export function messageTaxi(choisis = [], { devise = "THB" } = {}) {
+// `site` : l'adresse du site de l'entreprise qui propose (réglage site_url) ; sans elle, la ligne de la page des sorties est omise.
+export function messageTaxi(choisis = [], { devise = "THB", site = "" } = {}) {
   if (!choisis.length) return "";
   const m = MODELES.taxi;
   const exemples = choisis.map((x) => `- ${nomService(x.prestation, x.page)}: ${prixTexte(x, devise)}`);
-  return [m.intro, ...exemples, m.lien.replace("{tours}", PAGE_TOURS), m.fin].join("\n");
+  const tours = pageTours(site);
+  return [m.intro, ...exemples, tours ? m.lien.replace("{tours}", tours) : "", m.fin].filter(Boolean).join("\n");
 }
-export function messageExcursions(choisis = [], { prenom = "", devise = "THB", taxi = false } = {}) {
+export function messageExcursions(choisis = [], { prenom = "", devise = "THB", taxi = false, site = "" } = {}) {
   if (!choisis.length) return "";
-  if (taxi) return messageTaxi(choisis, { devise });
+  if (taxi) return messageTaxi(choisis, { devise, site });
   const cle = choisis.length > 1 ? "deux" : "un";
   const tete = MODELES.intro[cle].replace("Hello {prenom},", prenom ? `Hello ${prenom},` : "Hello,");
-  const blocs = choisis.map((x) => [`*${nomService(x.prestation, x.page)}*`, prixTexte(x, devise), phraseDe(x), lienPage(x)].filter(Boolean).join("\n"));
+  const blocs = choisis.map((x) => [`*${nomService(x.prestation, x.page)}*`, prixTexte(x, devise), phraseDe(x), lienPage(x, site)].filter(Boolean).join("\n"));
   return [tete, ...blocs, MODELES.fin[choisis.length > 1 ? "deux" : "un"]].join("\n\n");
 }
 

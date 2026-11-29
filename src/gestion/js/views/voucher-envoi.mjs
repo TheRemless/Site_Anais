@@ -6,7 +6,7 @@
 // Un envoi qui part se note tout seul dans le dossier (partage terminé, ou conversation ouverte avec l'image copiée) ; un partage annulé ou en
 // échec ne note rien. « Noter les envois » (envois-vouchers.mjs) reste là pour corriger.
 import { etat, nomClient, partenaireDe, resumeDossier, reglages, entiteActive, peut, naviguer } from "../etat.mjs";
-import { estTaxi, estBookingConfirmation } from "../taxi-calc.mjs";
+import { estTaxi, estBookingConfirmation, estBookingSecret } from "../taxi-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
@@ -14,8 +14,9 @@ import { envoiANoter } from "../envoi-voucher-calc.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
 import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher } from "./voucher.mjs";
 import { ajusterBooking } from "./voucher-taxi.mjs";
-import { numeroVoucher, nomFichierVoucher, messageVoucher, gabaritConfirmationVoucher, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService } from "../operations-calc.mjs";
+import { numeroVoucher, nomFichierVoucher, messageVoucher, gabaritConfirmationVoucher, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
+import { textesVoucher } from "../textes-voucher.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { moyen, partageFichiers, partager, enregistrer, copierTexte, copierImage, raccourci, zoneEnvoi } from "./partage.mjs";
 import { tr, N_ } from "../i18n.mjs";
@@ -72,7 +73,11 @@ export function messageClientVoucher(x) {
   const devise = res.devise || reglages().devise || "THB";
   const nomEntreprise = (reglages().emetteur || {}).nom || (entiteActive() || {}).nom || "";
   // Le pickup vient de la réservation seulement, comme le voucher l'imprime (pickupInclus) : jamais l'hôtel de la fiche client.
-  const trajet = !!sourcesVoucher(r, x.prestation || null).trajet;
+  const src = sourcesVoucher(r, x.prestation || null);
+  const trajet = !!src.trajet;
+  // Ramassage partagé chez Secret (29.11.2026) : « around 08:00 » et la phrase sur le chauffeur, comme la ligne du voucher (voucher.mjs).
+  // Pas sous la Booking confirmation d'un taxi indépendant (estBookingSecret) : l'image donne l'heure ferme, le message aussi (R383-04).
+  const partage = reglages().fonctionnement === "excursions" && !estBookingSecret(r, x.type, reglages()) && ramassagePartage({ type: x.type, prestation: src.prestation, reservation: r, trajet: src.trajet });
   // Le paiement de ce service (acompte versé sur un service payé sur place compris) : le reste à payer est le sien, pas celui du dossier.
   // Un service sur place sans acompte imputé n'annonce aucun montant ; un reste du dossier négatif (trop-perçu) n'en annonce pas non plus.
   const pay = paiementDuService(r, { resume: res });
@@ -81,14 +86,16 @@ export function messageClientVoucher(x) {
     pour: "client",
     prenom: client.prenom || "",
     gabarit: gabaritConfirmationVoucher((reglages().messages || []).filter((m) => m && m.corps), messagesDefautPour(reglages())),
-    vars: { ...variablesMessage({ reservation: r, client, dossier, partenaire: partenaire || {}, entreprise: { nom: nomEntreprise, telephone: (reglages().emetteur || {}).telephone || "", lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise }, langue: "en" }), ...variablesVoucher({ reservation: r, type: x.type, trajet, paiement, solde: pay.surPlace || pay.verse !== null ? pay.reste : res.reste > 0 ? res.reste : null, devise, entreprise: nomEntreprise }) },
+    vars: { ...variablesMessage({ reservation: r, client, dossier, partenaire: partenaire || {}, entreprise: { nom: nomEntreprise, telephone: (reglages().emetteur || {}).telephone || "", lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise }, langue: "en" }), ...variablesVoucher({ reservation: r, type: x.type, trajet, partage, mot: textesVoucher(reglages())("environ"), phrase: textesVoucher(reglages())("phrase_ramassage"), paiement, solde: pay.surPlace || pay.verse !== null ? pay.reste : res.reste > 0 ? res.reste : null, devise, entreprise: nomEntreprise }) },
   });
   return sansLignesVides(message);
 }
 
 // `avantNavigation` (espace unifié, migration 63) : appelé à la fermeture de la fenêtre, avant toute navigation (retour dans l'entreprise de
 // la conversation de l'Assistant).
-export function envoyerVoucher(x, { avantNavigation = null } = {}) {
+// `depuisConversation` (WA-15, vague 2 de WhatsApp) : ouverte depuis une conversation WhatsApp du client, la fenêtre n'a qu'un envoi
+// principal, « Envoyer dans la conversation » ; le partage, l'image et le PDF passent sous « Autres façons d'envoyer ».
+export function envoyerVoucher(x, { avantNavigation = null, depuisConversation = false } = {}) {
   const r = x.reservation;
   const dossier = etat.db.dossiers.find((d) => d.id === r.dossier_id) || {};
   const client = etat.db.clients.find((c) => c.id === dossier.client_id) || {};
@@ -104,9 +111,18 @@ export function envoyerVoucher(x, { avantNavigation = null } = {}) {
   const conversation = conversationPourVoucher(x);
   // Fenêtre de 24 h ouverte : l'envoi direct est le geste principal ; fermée, le partage de l'image le reste (relecture de la PR 362).
   const directOuvert = envoiDirectOuvert(conversation);
+  const unSeulEnvoi = depuisConversation && !!conversation && directOuvert;
+  // Un envoi principal ; le reste replié (WA-15), seulement quand la fenêtre est ouverte et la conversation connue.
+  const poserActions = (...boutons) => {
+    const liste = boutons.filter(Boolean);
+    if (!unSeulEnvoi) return actions.replaceChildren(...liste);
+    const [premier, ...autres] = liste;
+    for (const b of autres) if (b.classList && b.classList.contains("principal")) (b.classList.remove("principal"), b.classList.add("secondaire"));
+    actions.replaceChildren(premier, autres.length ? h("details", { class: "envoi-autres" }, h("summary", null, tr("Autres façons d'envoyer")), h("div", { class: "actions envoi-actions" }, ...autres)) : "");
+  };
   // Sans conversation WhatsApp du client, boutonVoucherWhatsApp rend null : replaceChildren l'écrivait « null » à côté des boutons (vu le 26.11.2026).
   // La conversation WhatsApp du client est connue : l'envoi direct est le geste principal, le partage et l'image passent en secondaire (audit mobile n° 33).
-  const boutonConversation = () => boutonVoucherWhatsApp({ x, conversation, fichier: () => fichier, legende: () => message.client, noter: () => noter("client", "gestion"), classe: directOuvert ? "principal" : "secondaire", libelle: tr("Envoyer depuis Gestion (WhatsApp)") }) || "";
+  const boutonConversation = () => boutonVoucherWhatsApp({ x, conversation, fichier: () => fichier, legende: () => message.client, noter: () => noter("client", "gestion"), classe: directOuvert ? "principal" : "secondaire", libelle: unSeulEnvoi ? tr("Envoyer dans la conversation") : tr("Envoyer depuis Gestion (WhatsApp)") }) || "";
   const principalSiSeul = () => (directOuvert ? "secondaire" : "principal");
 
   const avertissements = controlesVoucher(r, client, x.type || "");
@@ -273,7 +289,7 @@ export function envoyerVoucher(x, { avantNavigation = null } = {}) {
     if (chemin === "natif") {
       // La liste de partage du téléphone choisit l'application et le contact, l'image y est jointe. Sans prestataire, un seul bouton évident ;
       // avec un prestataire, un bouton par destinataire, pour noter à qui le voucher est parti.
-      actions.replaceChildren(
+      poserActions(
         boutonConversation(),
         ...(destinataires.length === 1
           ? [h("button", { class: principalSiSeul(), type: "button", onclick: () => partagerImage("client") }, tr("Partager l'image du voucher"))]
@@ -285,7 +301,7 @@ export function envoyerVoucher(x, { avantNavigation = null } = {}) {
       );
       aide.textContent = tr("La liste de partage s'ouvre avec l'image : choisissez WhatsApp, puis le contact. Le message se copie à part, à coller sous l'image si vous le voulez.");
     } else if (chemin === "ordinateur") {
-      actions.replaceChildren(
+      poserActions(
         boutonConversation(),
         ...destinataires.map(([pour], i) => h("button", { class: i === 0 ? principalSiSeul() : "secondaire", type: "button", onclick: () => envoyerOrdinateur(pour) }, tr("Envoyer sur WhatsApp"))),
         ...(partageFichiers([fichier]) ? [h("button", { class: "secondaire", type: "button", onclick: () => partagerImage(destinataires.length === 1 ? "client" : undefined) }, tr("Partager avec le système"))] : []),
@@ -297,7 +313,7 @@ export function envoyerVoucher(x, { avantNavigation = null } = {}) {
       aide.textContent = tr("Un lien WhatsApp ne peut pas joindre d'image : l'image est copiée, puis la conversation s'ouvre et vous la collez avec {raccourci}. Sans numéro, WhatsApp propose de choisir le contact.", { raccourci: raccourci() });
     } else {
       // Téléphone dont le navigateur ne partage pas de fichier : on le dit tout de suite, sans ouvrir WhatsApp avec un texte seul.
-      actions.replaceChildren(boutonConversation(), ...secours({ principal: !directOuvert }), boutonTous, statutTous, ...imprimer);
+      poserActions(boutonConversation(), ...secours({ principal: !directOuvert }), boutonTous, statutTous, ...imprimer);
       aide.textContent = tr("Appuyez longuement sur l'image pour l'enregistrer dans Photos, puis joignez-la dans WhatsApp.");
       // L'envoi depuis Gestion reste possible : pas d'alerte « ce navigateur ne peut pas » qui ferait croire le contraire (relecture de la PR 362).
       if (!directOuvert) zone.echec({ titre: tr("Ce navigateur ne peut pas joindre l'image : enregistrez-la, puis joignez-la dans WhatsApp (Safari le fait d'un tap)."), boutons: boutonsRepli() });

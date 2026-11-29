@@ -34,6 +34,10 @@ export const PERMISSIONS = [
   { code: "journal.voir", groupe: N_("Administration"), libelle: N_("Voir le journal d'activité") },
   { code: "fiduciaire.preparer", groupe: N_("Fiduciaire"), libelle: N_("Préparer et envoyer les factures pour la fiduciaire"), aide: N_("Voir ce qui revient à l'agence sur chaque service (jamais les prix nets), émettre la facture, la télécharger et la marquer envoyée. Secret et Taxi.") },
   { code: "fiduciaire.gerer", groupe: N_("Fiduciaire"), libelle: N_("Corriger les factures pour la fiduciaire : avoirs et revue du calcul"), aide: N_("Émettre un avoir, retirer la mention « envoyée » et revoir le calcul (les nets se voient avec le droit « nets »).") },
+  // Lot D (migration 146) : la boîte WhatsApp par permission, dans les entreprises du numéro. Mêmes codes que toutes_permissions() en base.
+  { code: "whatsapp.lire", groupe: N_("WhatsApp"), libelle: N_("Lire la boîte WhatsApp"), aide: N_("Toutes les conversations du numéro, des deux entreprises. Sans « nets », aucun prix net ni commission n'apparaît.") },
+  { code: "whatsapp.repondre", groupe: N_("WhatsApp"), libelle: N_("Répondre aux clients et ranger les conversations"), aide: N_("Écrire, envoyer une réponse préparée ou un voucher, attribuer, épingler, noter. Les contrôles des montants s'appliquent à tous.") },
+  { code: "whatsapp.regler", groupe: N_("WhatsApp"), libelle: N_("Régler WhatsApp : réception, message de nuit") },
   // Droit d'interface, pas un droit sur les données : il réduit l'outil à un écran. Il n'entre donc jamais dans « tous les droits ».
   { code: "vouchers.seul", groupe: N_("Interface"), libelle: N_("Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)"), aide: N_("Pour la personne à la saisie des vouchers : un formulaire, l'aperçu du voucher et l'envoi de l'image à la personne responsable. Avec le droit « Préparer et envoyer les factures pour la fiduciaire », un second onglet ouvre ces factures. Ni menu, ni autres écrans."), interface: true },
 ];
@@ -56,6 +60,8 @@ export const DEPENDANCES = {
   "partenaires.supprimer": ["partenaires.lire", "partenaires.ecrire"],
   "partenaires.prix": ["partenaires.lire", "partenaires.ecrire"],
   "fiduciaire.gerer": ["fiduciaire.preparer"],
+  "whatsapp.repondre": ["whatsapp.lire"],
+  "whatsapp.regler": ["whatsapp.lire"],
   // Créer un voucher crée le client, le dossier, le prix interne de la course et sa réservation avec le partenaire.
   "vouchers.seul": ["clients.lire", "clients.ecrire", "dossiers.lire", "dossiers.ecrire", "documents.ecrire", "finances.voir", "partenaires.lire"],
 };
@@ -490,6 +496,8 @@ export function donneesDemo(ajd, ajouterJours) {
   const voucheuse = { user_id: uid(), email: "vouchers@demo.local", nom: "Saisie taxi démo (vouchers et factures)", super_admin: false, actif: true };
   // Partenaire chauffeur (migration 115) : aucun accès à une entreprise, seulement ses courses de Taxi en thaï et sa commission.
   const chauffeurDemo = { user_id: uid(), email: "chauffeur@demo.local", nom: "Partenaire chauffeur démo (ses courses)", super_admin: false, actif: true };
+  // Lot D : une personne qui lit et répond sur WhatsApp, sans réglages ni nets (ce que voit un employé de l'accueil).
+  const accueil = { user_id: uid(), email: "accueil@demo.local", nom: "Accueil WhatsApp démo", super_admin: false, actif: true };
   const roles = [];
   const roleDe = {};
   for (const e of [e1, e2, e3]) {
@@ -505,7 +513,10 @@ export function donneesDemo(ajd, ajouterJours) {
   // Comme en production : l'Éditeur plus la préparation des factures pour la fiduciaire (ni nets, ni avoirs), sans les prix de vente (décision 3, 17.11.2026).
   const editeur2 = roles.find((r) => r.entite_id === e2.id && r.nom === "Éditeur");
   const rFiduciaire = { id: uid(), created_at: j(-1), entite_id: e2.id, nom: "Éditeur + factures fiduciaire", description: "Les droits de l'Éditeur sans les prix de vente, plus la préparation et l'envoi des factures pour la fiduciaire (jamais les nets).", portee: editeur2.portee, permissions: [...editeur2.permissions.filter((d) => d !== "partenaires.prix"), "fiduciaire.preparer"], systeme: false };
-  roles.push(rSans, rSes, rVouchers, rFiduciaire);
+  const rWhatsApp = (e) => ({ id: uid(), created_at: j(-1), entite_id: e.id, nom: "Accueil WhatsApp", description: "Lit la boîte et répond aux clients. Ni réglages de WhatsApp, ni prix nets.", portee: "toute", permissions: ["clients.lire", "dossiers.lire", "partenaires.lire", "whatsapp.lire", "whatsapp.repondre"], systeme: false });
+  const rWa2 = rWhatsApp(e2);
+  const rWa3 = rWhatsApp(e3);
+  roles.push(rSans, rSes, rVouchers, rFiduciaire, rWa2, rWa3);
   const membres = [
     { user_id: assistante.user_id, entite_id: e2.id, role_id: roleDe[`${e2.id}:Éditeur`] },
     { user_id: assistante.user_id, entite_id: e3.id, role_id: roleDe[`${e3.id}:Éditeur`] },
@@ -513,6 +524,8 @@ export function donneesDemo(ajd, ajouterJours) {
     { user_id: comptable.user_id, entite_id: e3.id, role_id: rSans.id },
     { user_id: voucheuse.user_id, entite_id: e2.id, role_id: rFiduciaire.id },
     { user_id: voucheuse.user_id, entite_id: e3.id, role_id: rVouchers.id },
+    { user_id: accueil.user_id, entite_id: e2.id, role_id: rWa2.id },
+    { user_id: accueil.user_id, entite_id: e3.id, role_id: rWa3.id },
   ];
   const reglages = { [e1.id]: REGLAGES_DEMO_AGENCE, [e2.id]: REGLAGES_DEMO_TOURS, [e3.id]: REGLAGES_DEMO_TAXI };
 
@@ -699,14 +712,12 @@ export function donneesDemo(ajd, ajouterJours) {
     tache(e3, "Vérifier le planning de la semaine", 2, assistante, null),
   ];
   // Treize mois d'activité fictive pour les statistiques (demo-stats.mjs).
-  return enrichirDemoStats({ entites: [e1, e2, e3], profils: [admin, assistante, stagiaire, comptable, voucheuse, chauffeurDemo], partenaires_acces: [{ user_id: chauffeurDemo.user_id, partenaire_id: chauffeurs.id, created_at: j(-1) }], roles, membres, reglages, clients, dossiers, documents, paiements, catalogue, taches, partenaires, partenaires_prives, prestations, prestations_nets, trajets, trajets_nets, reservations, reservations_nets, pieces: [], fichiers: {}, journal: [] }, { ajd, ajouterJours, uid, contenu, nouvelleLigne });
+  return enrichirDemoStats({ entites: [e1, e2, e3], profils: [admin, assistante, stagiaire, comptable, voucheuse, chauffeurDemo, accueil], partenaires_acces: [{ user_id: chauffeurDemo.user_id, partenaire_id: chauffeurs.id, created_at: j(-1) }], roles, membres, reglages, clients, dossiers, documents, paiements, catalogue, taches, partenaires, partenaires_prives, prestations, prestations_nets, trajets, trajets_nets, reservations, reservations_nets, pieces: [], fichiers: {}, journal: [] }, { ajd, ajouterJours, uid, contenu, nouvelleLigne });
 }
 
-// Règles de réponse au client lues par l'agent (20.11.2026), une par ligne. Tant que l'entreprise ne les a jamais enregistrées, Secret et Taxi
-// ont la règle de paiement d'avance des bateaux demandée par Jérémy. Même texte que supabase/functions/agent/ameliorer.js, vérifié par les tests.
-export const REGLE_BATEAUX = "Trajet en ferry ou en speedboat d'un lieu à un autre (pas une excursion à la journée) : dis que la réservation n'est confirmée qu'après paiement et que le paiement se fait à l'avance, par Wise, par virement international ou en cash à notre office. Ajoute que nous envoyons les détails de paiement. Jamais de coordonnées bancaires, de lien Wise ni d'adresse de l'office : tu ne les as pas, ne les invente pas.";
+// Règles de réponse au client lues par l'agent (20.11.2026), une par ligne. Texte livré vide (lot L5, 29.11.2026) : les règles d'une agence
+// sont dans ses réglages (Zwald : migration 158). Même logique que supabase/functions/agent/ameliorer.js, vérifiée par les tests.
 export function reglesReponse(reglages) {
   const v = reglages && reglages.assistant_voix ? reglages.assistant_voix.regles_reponse : undefined;
-  if (typeof v === "string") return v.trim();
-  return reglages && ["excursions", "taxi"].includes(reglages.fonctionnement) ? REGLE_BATEAUX : "";
+  return typeof v === "string" ? v.trim() : "";
 }

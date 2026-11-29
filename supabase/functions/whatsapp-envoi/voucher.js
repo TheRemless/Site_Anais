@@ -56,6 +56,14 @@ async function fenetreTelnyx(ctx, numero, client) {
   }
 }
 
+// Coexistence et fenêtre relues chez Telnyx (étapes 6 et 7), partagées avec la pièce jointe du champ (piece.js). Rend {} ou { refus }.
+export async function coexistenceEtFenetre(ctx, numero, client) {
+  const co = await coexistence(ctx, numero);
+  if (!co.active) return { refus: { erreur: "coexistence_inactive", etat: co.etat } };
+  if (!(await fenetreTelnyx(ctx, numero, client))) return { refus: { erreur: "fenetre_fermee" } };
+  return {};
+}
+
 // ctx : { sb (session), admin (clé de service), fetch, cle (TELNYX_API_KEY ou ""), profil (TELNYX_MESSAGING_PROFILE_ID), webhook, organisation (WHATSAPP_ORGANISATION),
 //         contenuInterne(admin, conv, texte) → { a_retirer, a_confirmer }, uuid(), maintenant(), journal(...) }
 // demande : { conversation_id, reservation_id, essai_id, legende, numero_confirme, montants_confirmes, octets (Uint8Array), mime, nom }
