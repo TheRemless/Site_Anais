@@ -461,7 +461,7 @@ test("démo : la conversation semée a son échange et l'Assistant est allumé ;
   assert.match(l, /for \(const e of data\.entites\) if \(data\.reglages && data\.reglages\[e\.id\]\) data\.reglages\[e\.id\]\.agent_ia = true;/);
   assert.match(l, /x\.titre === "Transfert aéroport de Krabi" && !data\.agent_messages\.some/);
   const app = lire("src/gestion/js/app.mjs");
-  assert.match(app, /cle: "agent", icone: "assistant", badge: pastilleAssistant\(\), badgeLibelle: tr\("\{badge\} réponses à lire"/);
+  assert.match(app, /cle: "agent", icone: "assistant", badge: pastilleAssistant\(undefined, \{ entites: entitesPastille\(\) \}\), badgeLibelle: tr\("\{badge\} réponses à lire"/);
   assert.match(app, /ecouterPastille\(\(\) => document\.querySelector\("\.coque"\) && majBadges\(\)\);/);
   const E = await import("../src/gestion/js/agent-envois.mjs");
   E._viderEnvois();
@@ -512,12 +512,41 @@ test("relecture 3 à 9 : hors éditrice une ligne du contexte retire les amélio
 // ---- « Réessayer » (décision de Jérémy du 29.11.2026 : la nouvelle réponse remplace l'ancienne) ------------------------------------
 test("Réessayer : sous la dernière réponse finie (base réelle), refait la réponse comme une reprise après avoir retiré l'ancienne", () => {
   const a = lire("src/gestion/js/views/agent.mjs");
-  assert.match(a, /if \(!conv \|\| etat\.store\.mode !== "supabase" \|\| questionWa \|\| !dernier \|\| dernier\.role !== "assistant" \|\| reponseEnCours\(conv\)\) return \[\];/);
+  assert.match(a, /if \(!conv \|\| etat\.store\.mode !== "supabase" \|\| questionWa \|\| !dernier \|\| dernier\.role !== "assistant" \|\| reponseEnCours\(conv\) \|\| !aMoi\(conv, moi\)\) return \[\];/, "seulement dans ses propres conversations (R372-11)");
   assert.match(a, /onclick: \(\) => envoyer\(\{ reprendre: true, reessayer: true \}\)/);
   assert.match(a, /reprendre: true, \.\.\.\(reessayer \? \{ reessayer: true \} : \{\}\)/);
   assert.match(a, /carte_validee: N_\(/);
   const i = lire("supabase/functions/agent/index.ts");
   const r = i.indexOf('if (reprise && demande.reessayer === true)');
-  assert.ok(r > i.indexOf('if (!cle) return json({ erreur: "non_configure" }, 503);') && r > i.indexOf("controlerAcces({"), "après les contrôles d'accès et de plafond");
+  assert.ok(r > i.indexOf("controlerAcces({") && r > i.indexOf("if (prise.jeton) verrou = "), "après les contrôles d'accès et de plafond, et sous la prise (R372-03)");
+  assert.match(i, /sb\.rpc\("reessayer_agent_reponse", \{ p_conversation: conv!\.id, p_jeton: verrou\.jeton \}\)/);
+  assert.match(i, /if \(remplace \|\| !verrou\) return abandonner\(\{ erreur: "rien_a_reessayer" \}, 409\);/);
   assert.match(lire("docs/gestion/migration-144-agent-arret.sql"), /update agent_cartes set statut = 'ecartee' where conversation_id = p_conversation and cree_le >= m\.cree_le and statut = 'proposee';/);
+});
+
+// ---- Relecture de la PR 372 (R372-01 à R372-05) -------------------------------------------------------------------------------
+test("R372-01 et 02 : une réponse lue à l'écran ne laisse pas de pastille ; la pastille ne compte que les entreprises affichées", async () => {
+  const E = await import("../src/gestion/js/agent-envois.mjs");
+  E._viderEnvois();
+  await E.chargerPastille({ agentReponsesNonVues: async () => [{ conversation_id: "x", entite_id: "taxi", fini_le: "2026-11-29T10:00:00Z" }, { conversation_id: "y", entite_id: "ztp", fini_le: "2026-11-29T10:00:00Z" }] });
+  assert.equal(E.pastilleAssistant(undefined, { entites: ["ztp"] }), 1, "une réponse finie chez Taxi ne compte pas sur l'Assistant de ZTP");
+  assert.equal(E.pastilleAssistant(undefined, { entites: ["taxi", "secret"] }), 1);
+  E.pastilleVue("x");
+  const avant = new Date(Date.now() - 1000).toISOString();
+  await E.chargerPastille({ agentReponsesNonVues: async () => [{ conversation_id: "x", entite_id: "taxi", fini_le: avant }] });
+  assert.equal(E.pastilleAssistant(), 0, "une relecture partie avant l'effacement en base ne la remet pas");
+  const apres = new Date(Date.now() + 1000).toISOString();
+  await E.chargerPastille({ agentReponsesNonVues: async () => [{ conversation_id: "x", entite_id: "taxi", fini_le: apres }] });
+  assert.equal(E.pastilleAssistant(), 1, "une nouvelle réponse finie après la lecture compte de nouveau");
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /if \(envoi\.conversationId && envoi\.conversationId === \(conv && conv\.id\)\) marquerVue\(envoi\.conversationId\);/);
+  assert.match(a, /if \(!id \|\| !racine\.isConnected \|\| document\.visibilityState !== "visible"\) return;/);
+  assert.match(a, /if \(dansPastille\(id\)\) marquerVue\(id\);/);
+});
+
+test("R372-05 : la conversation neuve porte l'identifiant d'envoi ; un doublon suit la conversation déjà créée", () => {
+  const i = lire("supabase/functions/agent/index.ts");
+  assert.match(i, /insert\(\{ \.\.\.ligneConv, \.\.\.\(envoiId \? \{ envoi_id: envoiId \} : \{\}\) \}\)/);
+  assert.match(i, /if \(c\.error && envoiId && c\.error\.code === "23505"\)/);
+  assert.match(lire("docs/gestion/migration-141-agent-envoi-unique.sql"), /create unique index if not exists agent_conversations_envoi_unique on agent_conversations \(user_id, envoi_id\) where envoi_id is not null;/);
 });

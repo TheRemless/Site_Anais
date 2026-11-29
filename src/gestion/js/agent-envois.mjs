@@ -138,25 +138,39 @@ export function reponsesNonVues() {
 // Les lignes de la base (agent_reponses_non_vues), relues par chargerPastille : au démarrage, au retour sur l'onglet, sur un signal en direct.
 let serveurNonVues = [];
 let lectureEnVol = null;
+// Les conversations vues à l'instant (ouvertes, ou réponse lue à l'écran) : une relecture partie avant l'effacement en base ne les remet pas.
+const vuesRecentes = new Map();
+const VUE_MS = 15_000;
 export function chargerPastille(store) {
   if (!store || typeof store.agentReponsesNonVues !== "function") return Promise.resolve();
   if (lectureEnVol) return lectureEnVol;
   lectureEnVol = store
     .agentReponsesNonVues()
-    .then((l) => ((serveurNonVues = Array.isArray(l) ? l : []), prevenirPastille()))
+    .then((l) => {
+      const t = Date.now();
+      serveurNonVues = (Array.isArray(l) ? l : []).filter((x) => !(vuesRecentes.get(x.conversation_id) > t - VUE_MS && String(x.fini_le || "") <= new Date(vuesRecentes.get(x.conversation_id)).toISOString()));
+      prevenirPastille();
+    })
     .catch(() => {})
     .finally(() => (lectureEnVol = null));
   return lectureEnVol;
 }
+export const dansPastille = (id) => serveurNonVues.some((l) => l.conversation_id === id);
 // L'ouverture d'une conversation la retire tout de suite (la base l'efface aussi, agent_reponse_vue).
 export function pastilleVue(conversationId) {
+  vuesRecentes.set(conversationId, Date.now());
   const avant = serveurNonVues.length;
   serveurNonVues = serveurNonVues.filter((l) => l.conversation_id !== conversationId);
   if (serveurNonVues.length !== avant) prevenirPastille();
 }
 // Le nombre à montrer sur l'onglet : conversations distinctes, de la visite ou de la base.
-export function pastilleAssistant(serveur = serveurNonVues) {
-  return new Set([...reponsesNonVues(), ...(serveur || []).map((l) => l && l.conversation_id).filter(Boolean)]).size;
+// `entites` (R372-02) : les entreprises dont l'Assistant est affiché (l'active, et l'autre en espace unifié) ; une réponse finie dans une
+// autre entreprise ne compte pas ici. Sans liste : tout compte.
+export function pastilleAssistant(serveur = serveurNonVues, { entites = null } = {}) {
+  const permise = (id) => !entites || entites.includes(id);
+  const locales = [...envois.values()].filter((e) => e.fini && !e.vu && (!e.entiteId || permise(e.entiteId))).map((e) => e.conversationId || e.cle);
+  purger();
+  return new Set([...locales, ...(serveur || []).filter((l) => l && l.conversation_id && (!l.entite_id || permise(l.entite_id))).map((l) => l.conversation_id)]).size;
 }
 export function ecouterPastille(fn) {
   ecouteursPastille.add(fn);

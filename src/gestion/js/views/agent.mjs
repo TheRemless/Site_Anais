@@ -41,7 +41,7 @@ import { suivreFil } from "../fil-defilement.mjs";
 import { creerSynchro, depotDuMagasin } from "../agent-brouillon.mjs";
 import { menuAncre, menuAncrePossible } from "./agent-menu.mjs";
 import { explication } from "./whatsapp-explication.mjs";
-import { chargerPastille, pastilleVue } from "../agent-envois.mjs";
+import { chargerPastille, pastilleVue, dansPastille } from "../agent-envois.mjs";
 import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
@@ -71,6 +71,7 @@ const ERREURS = {
   rien_a_reprendre: N_("La réponse est déjà arrivée : rien à relancer."),
   // « Réessayer » (migration 144)
   rien_a_reessayer: N_("Il n'y a pas de réponse à refaire."),
+  pas_a_moi: N_("Seule la personne qui a ouvert la conversation peut refaire sa réponse."),
   carte_validee: N_("Une carte de cette réponse est déjà validée : elle ne se refait pas. Écrivez plutôt ce qui doit changer."),
   migration_manquante: N_("Les conversations ne sont pas encore installées dans la base."),
   conversation_introuvable: N_("Cette conversation n'existe plus."),
@@ -1142,7 +1143,7 @@ export async function vueAgent(idOuvert = "") {
   let reessai = null; // { de: id de conversation, n: nombre de messages, noeud }
   function noeudReessai() {
     const dernier = fil.messages.length ? fil.messages[fil.messages.length - 1] : null;
-    if (!conv || etat.store.mode !== "supabase" || questionWa || !dernier || dernier.role !== "assistant" || reponseEnCours(conv)) return [];
+    if (!conv || etat.store.mode !== "supabase" || questionWa || !dernier || dernier.role !== "assistant" || reponseEnCours(conv) || !aMoi(conv, moi)) return [];
     if (!reessai || reessai.de !== conv.id || reessai.n !== fil.messages.length) {
       const bouton = h("button", { class: "lien agent-reessayer", type: "button", onclick: () => envoyer({ reprendre: true, reessayer: true }) }, icone("actualiser", 16), tr("Réessayer"));
       reessai = { de: conv.id, n: fil.messages.length, noeud: h("div", { class: "agent-reessai" }, bouton) };
@@ -1330,6 +1331,8 @@ export async function vueAgent(idOuvert = "") {
       if (nom && nom !== titre) await etat.store.agentMajConversation(envoi.conversationId, { titre: nom }).catch(() => null);
     };
     const envoi = lancerEnvoi({ cle, executer, apres });
+    // R372-02 : la pastille d'une réponse finie se compte dans son entreprise.
+    if (envoi) envoi.entiteId = etat.entiteId;
     if (!envoi) {
       // Une réponse vient de partir dans cette conversation (autre geste, autre écran) : rien n'est parti deux fois.
       if (texte) ((champ.value = texte), garderBrouillon(cle, texte), ajuster());
@@ -1405,6 +1408,13 @@ export async function vueAgent(idOuvert = "") {
     if (avis.length) memoire(envoi.conversationId || NOUVELLE).avis = avis;
     if (envoi.filLu && envoi.conversationId === (conv && conv.id)) fil = envoi.filLu;
     oublierEnvoi(envoi);
+    // R372-01 : une réponse lue ici, onglet visible, ne laisse pas de pastille (la fonction l'écrit à chaque fin de réponse).
+    if (envoi.conversationId && envoi.conversationId === (conv && conv.id)) marquerVue(envoi.conversationId);
+  }
+  function marquerVue(id) {
+    if (!id || !racine.isConnected || document.visibilityState !== "visible") return;
+    pastilleVue(id);
+    if (typeof etat.store.agentReponseVue === "function") etat.store.agentReponseVue(id).catch(() => {});
   }
 
   // ---- En direct (migration 133) ---------------------------------------------------------------------------------------------------
@@ -1454,6 +1464,8 @@ export async function vueAgent(idOuvert = "") {
       }
       conv = neuve;
       const id = conv.id;
+      // Une réponse finie ailleurs (autre appareil, autre personne) et lue ici : pas de pastille.
+      if (dansPastille(id)) marquerVue(id);
       const lu = await etat.store.agentFil(id).catch(() => null);
       if (!lu || !racine.isConnected || vivant || enValidation.size || !conv || conv.id !== id) return;
       const relu = fusionnerFil(fil, lu);

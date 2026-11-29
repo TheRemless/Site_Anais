@@ -39,8 +39,16 @@ $$;
 revoke all on function prendre_agent_conversation_envoi(uuid, uuid) from public, anon;
 grant execute on function prendre_agent_conversation_envoi(uuid, uuid) to authenticated;
 
+-- 4. agent_conversations.envoi_id (relecture de la PR 372, R372-05) : posé à la création d'une conversation neuve, unique par personne. Un
+--    renvoi qui arrive avant que le message soit gardé ne crée pas une seconde conversation (ni un second appel au modèle).
+alter table agent_conversations add column if not exists envoi_id uuid;
+create unique index if not exists agent_conversations_envoi_unique on agent_conversations (user_id, envoi_id) where envoi_id is not null;
+
 create or replace function agent_envoi_connu(p_envoi uuid) returns uuid language sql stable security invoker set search_path = public as $$
-  select conversation_id from agent_messages where envoi_id = p_envoi limit 1;
+  select coalesce(
+    (select conversation_id from agent_messages where envoi_id = p_envoi limit 1),
+    (select id from agent_conversations where envoi_id = p_envoi and user_id = auth.uid() limit 1)
+  );
 $$;
 revoke all on function agent_envoi_connu(uuid) from public, anon;
 grant execute on function agent_envoi_connu(uuid) to authenticated;

@@ -230,13 +230,6 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   }
   const cle = Deno.env.get("ANTHROPIC_API_KEY");
   if (!cle) return json({ erreur: "non_configure" }, 503);
-  // « Réessayer » (AS-05, migration 144) : la dernière réponse est retirée et ses cartes proposées écartées, puis la réponse se refait comme
-  // une reprise (« Relancer »), après les contrôles d'accès et de plafond : rien n'est retiré si l'échange ne peut pas repartir.
-  if (reprise && demande.reessayer === true) {
-    const r = await sb.rpc("reessayer_agent_reponse", { p_conversation: conversationId });
-    if (r.error) return json({ erreur: fonctionAbsente(r.error) ? "migration_manquante" : "base" }, fonctionAbsente(r.error) ? 503 : 500);
-    if (!r.data || r.data.ok !== true) return json({ erreur: (r.data && r.data.raison) || "base" }, 409);
-  }
   // Espace unifié : l'autre entreprise (Secret ou Taxi) de la même organisation, ses droits et ses réglages, lus avec la session. Éteint
   // sans le secret AGENT_UNIFIE=1 ; une lecture refusée, des droits manquants ou l'agent éteint dans l'autre entreprise laissent
   // l'Assistant tel qu'avant, limité à l'entreprise active.
@@ -382,7 +375,15 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     const dossierId = waDossier || (typeof demande.dossier_id === "string" && UUID.test(demande.dossier_id) ? demande.dossier_id : null);
     const titre = waId ? titreWhatsApp(waConv) : titreDepuis(message || titreFichiers(controle?.fichiers || []));
     // En lecture seule, la conversation de l'Assistant n'est pas liée : rien ne pourrait s'écrire sur la conversation WhatsApp.
-    const c = await sb.from("agent_conversations").insert({ entite_id: entiteId, titre, dossier_id: dossierId, ...(waId && waEcrit ? { whatsapp_conversation_id: waId } : {}) }).select("id, titre, dossier_id, cree_le").single();
+    // L'identifiant d'envoi posé sur la conversation (migration 141, R372-05) : un renvoi arrivé avant que le message soit gardé bute sur
+    // l'index unique (23505) et suit la conversation déjà créée. Sans la colonne : comme avant.
+    const ligneConv = { entite_id: entiteId, titre, dossier_id: dossierId, ...(waId && waEcrit ? { whatsapp_conversation_id: waId } : {}) };
+    let c = await sb.from("agent_conversations").insert({ ...ligneConv, ...(envoiId ? { envoi_id: envoiId } : {}) }).select("id, titre, dossier_id, cree_le").single();
+    if (c.error && envoiId && c.error.code === "23505") {
+      const connu = await sb.rpc("agent_envoi_connu", { p_envoi: envoiId });
+      return json({ erreur: "deja_recu", ...(!connu.error && typeof connu.data === "string" ? { conversation_id: connu.data } : {}) }, 409);
+    }
+    if (c.error && envoiId && (c.error.code === "42703" || c.error.code === "PGRST204")) c = await sb.from("agent_conversations").insert(ligneConv).select("id, titre, dossier_id, cree_le").single();
     if (c.error) return json({ erreur: c.error.code === "42P01" ? "migration_manquante" : "base" }, 500);
     conv = c.data;
     const neuve = c.data.id;
@@ -521,6 +522,19 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (remplace) await sb.from("agent_conversations").update({ statut: "ouverte" }).eq("id", remplace);
     return repondre(corps, status);
   };
+  // « Réessayer » (AS-05, migration 144) : sous la prise de cette réponse (jeton), la dernière réponse est retirée et ses cartes proposées
+  // écartées, puis la réponse se refait comme une reprise. Tout refus d'avant (plafond, accès, conversation prise ailleurs) n'a rien retiré
+  // (relecture de la PR 372, R372-03). Jamais dans une discussion pleine remplacée.
+  if (reprise && demande.reessayer === true) {
+    if (remplace || !verrou) return abandonner({ erreur: "rien_a_reessayer" }, 409);
+    const r = await sb.rpc("reessayer_agent_reponse", { p_conversation: conv!.id, p_jeton: verrou.jeton });
+    if (r.error) return repondre({ erreur: fonctionAbsente(r.error) ? "migration_manquante" : "base" }, fonctionAbsente(r.error) ? 503 : 500);
+    if (!r.data || r.data.ok !== true) return repondre({ erreur: (r.data && r.data.raison) || "base" }, 409);
+    // L'historique relu après le retrait (la lecture d'avant contenait encore l'ancienne réponse).
+    const relu = await sb.from("agent_messages").select("role, contenu").eq("conversation_id", conv!.id).order("id", { ascending: false }).limit(400);
+    if (relu.error) return repondre({ erreur: "base" }, 500);
+    anciens.data = relu.data;
+  }
   // Une reprise ne vaut que si le dernier message gardé attend encore sa réponse : relancer deux fois ne refait pas deux réponses. Jamais
   // dans une discussion pleine remplacée à l'instant (sa nouvelle discussion n'a rien à reprendre) : abandonner rouvre l'ancienne.
   if (reprise && (remplace || !attendReponse((anciens.data || [])[0]))) return abandonner({ erreur: "rien_a_reprendre" }, 409);

@@ -6,4 +6,6 @@ drop function if exists prendre_agent_conversation_envoi(uuid, uuid);
 drop index if exists agent_messages_envoi;
 drop index if exists agent_messages_envoi_unique;
 alter table agent_messages drop column if exists envoi_id;
+drop index if exists agent_conversations_envoi_unique;
+alter table agent_conversations drop column if exists envoi_id;
 commit;

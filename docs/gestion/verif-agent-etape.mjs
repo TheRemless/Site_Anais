@@ -109,6 +109,12 @@ ok((await prendreEnvoi("nani", "22222222-2222-4333-8444-555555555555")).rows[0].
 const sansEnvoi = await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'assistant', '[]'), ($1, 'assistant', '[]')", [c2.id]);
 ok(sansEnvoi.ok, "les messages sans identifiant (réponses, messages d'avant) ne sont pas concernés");
 
+const ENVOI2 = "33333333-2222-4333-8444-555555555555";
+const n1 = await comme("nani", "insert into agent_conversations (entite_id, titre, envoi_id) values ($1, 'Neuve', $2) returning id", [ent.secret, ENVOI2]);
+const n2 = await comme("nani", "insert into agent_conversations (entite_id, titre, envoi_id) values ($1, 'Doublon', $2) returning id", [ent.secret, ENVOI2]);
+ok(n1.ok && !n2.ok && /unique|duplicate/i.test(n2.err || ""), "un renvoi avant que le message soit gardé ne crée pas une seconde conversation (R372-05)");
+ok((await comme("nani", "select agent_envoi_connu($1) c", [ENVOI2])).rows[0].c === n1.rows[0].id, "… et agent_envoi_connu la retrouve");
+
 console.log("== Rejeu et retour en arrière ==");
 await db.exec(lire("migration-141-agent-envoi-unique.sql"));
 ok((await un("select count(*)::int n from pg_proc where proname = 'prendre_agent_conversation_envoi'")).n === 1, "la migration 141 se rejoue sans effet");
