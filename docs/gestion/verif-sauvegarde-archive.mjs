@@ -77,6 +77,9 @@ insert into taches (entite_id, titre, fait) values ('${E}', 'À faire', false);
 -- Le journal est allé plus loin que la plupart de ses lignes : son dernier numéro n'est pas le nombre de lignes.
 select setval(pg_get_serial_sequence('public.journal', 'id'), 5000);
 insert into taches (entite_id, titre, fait) values ('${E}', 'Après le saut', false);
+-- La valeur JSON « null » dans une colonne obligatoire : ce n'est pas une valeur absente.
+create table essai_json (id int primary key, valeur jsonb not null, brute json not null, libre jsonb);
+insert into essai_json values (1, 'null', 'null', null), (2, '{"a":null}', '[null]', '"texte"');
 `);
 await A.exec("update documents set contenu = contenu where id = '00000000-0000-4000-8000-0000000000a1'");
 
@@ -102,6 +105,7 @@ ok(verifier(trafiquee).some((p) => /empreinte/.test(p)), "une table modifiée à
 console.log("Restauration dans une base neuve, avec un rôle qui n'est pas propriétaire de auth ni de storage");
 for (const t of ["auth.users", "auth.identities", "storage.objects"]) ok(sauvegarde.tables[t].length === 1, `${t} : une ligne à restaurer, avec sa colonne calculée`);
 const B = await baseARestaurer();
+await B.exec("create table essai_json (id int primary key, valeur jsonb not null, brute json not null, libre jsonb); alter table essai_json owner to restaurateur");
 const sql = sqlDeRestauration(relue);
 const echecSql = await restaurer(B, sql);
 ok(echecSql === null, "le script de restauration s'exécute sans erreur" + (echecSql ? ` : ${echecSql}` : ""));

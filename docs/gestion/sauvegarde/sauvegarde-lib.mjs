@@ -195,6 +195,7 @@ ${bloc};`);
 declare
   d jsonb := ${donnees}${JSON.stringify(lignes)}${donnees}::jsonb;
   ecrites text;
+  lues text;
   absentes text;
 begin
   select string_agg(k, ', ' order by k) into absentes from jsonb_object_keys(d -> 0) k
@@ -202,8 +203,11 @@ begin
   if absentes is not null then
     raise exception 'colonne(s) de la sauvegarde absente(s) de la table % : %. Recréez le schéma au commit de la date de la sauvegarde puis recommencez.', ${texte(nom)}, absentes;
   end if;
-  select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into ecrites ${colonnes} and a.attgenerated = '' and (d -> 0) ? a.attname::text;
-  execute format('insert into %s (%s) overriding system value select %s from jsonb_populate_recordset(null::%s, $1)', ${texte(table)}, ecrites, ecrites, ${texte(table)}) using d;
+  -- Dans le fichier, la valeur JSON « null » et l'absence de valeur s'écrivent pareil. Une colonne json obligatoire ne pouvait contenir que la première.
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum),
+      string_agg(case when a.attnotnull and a.atttypid in ('json'::regtype, 'jsonb'::regtype) then format('coalesce(%I, ''null'')', a.attname) else quote_ident(a.attname) end, ', ' order by a.attnum)
+    into ecrites, lues ${colonnes} and a.attgenerated = '' and (d -> 0) ? a.attname::text;
+  execute format('insert into %s (%s) overriding system value select %s from jsonb_populate_recordset(null::%s, $1)', ${texte(table)}, ecrites, lues, ${texte(table)}) using d;
 end
 ${bloc};`);
   }
