@@ -88,3 +88,57 @@ test("AS-04 : un champ .visuellement-cache garde 1 px malgré la règle des cham
   assert.ok(css.indexOf("input.visuellement-cache:not(") > css.indexOf('input:not([type="checkbox"]):not([type="radio"]), select, textarea {'));
   assert.match(lire("src/gestion/js/views/agent-pieces.mjs"), /type: "file"[^}]*class: "visuellement-cache"/);
 });
+
+// ---- AS-03 : chaque exemple de la conversation vide aboutit en démonstration -------------------------------------------------------
+test("AS-03 : « pickup at X » se lit X (et non « t X »), un lieu en deux morceaux et « une heure d'attente » sont compris", async () => {
+  const { lireCourse } = await import("../src/gestion/js/agent-demo.mjs");
+  assert.equal(lireCourse("pickup at Lanta Sand Resort, appointment at City Clinic at 4:00", "2026-11-29").pickup, "Lanta Sand Resort");
+  const c = lireCourse("Course samedi : pickup à Hotel Sunset, Klong Dao, rendez-vous à Koh Lanta Hospital à 16:00, une heure d'attente, puis Krabi Airport.", "2026-11-29");
+  assert.deepEqual([c.pickup, c.rdv, c.heureRdv, c.attente, c.aeroport], ["Hotel Sunset, Klong Dao", "Koh Lanta Hospital", "16:00", 60, "Krabi International Airport"]);
+  // Un rendez-vous nommé sans hôpital : le lieu avant l'heure.
+  assert.equal(lireCourse("pickup à Jai Tiki, rendez-vous à Saladan Pier à 10:00", "2026-11-29").rdv, "Saladan Pier");
+});
+
+test("AS-03 : les trois exemples de la conversation vide (lieux de la démo) aboutissent : planning, puis une carte de réponse", async () => {
+  const { repondreDemo } = await import("../src/gestion/js/agent-demo.mjs");
+  const { exempleDe } = await import("../src/gestion/js/exemples.mjs");
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /rendez-vous à \{lieu\} à 16:00[^"]*", \{ hotel: exemple\("hotel"\), lieu: exemple\("rendez_vous"\)/);
+  const org = "demo-organisation";
+  const course = `Course samedi : pickup à ${exempleDe("hotel", org)}, rendez-vous à ${exempleDe("rendez_vous", org)} à 16:00, une heure d'attente, puis ${exempleDe("aeroport", org)}.`;
+  const un = await repondreDemo(course, { aujourdhui: "2026-11-29" });
+  assert.ok(un.evenements.some((e) => e.t === "planning"), "la course se calcule");
+  const deux = await repondreDemo("vol à 22h30, 2 personnes, 2 valises", { aujourdhui: "2026-11-29", etat: un.etat });
+  assert.deepEqual(deux.evenements.filter((e) => e.t === "carte").map((e) => e.carte.genre), ["dossier", "reponse"]);
+  const iti = await repondreDemo("Le client demande les horaires et les prix de ses trajets entre ses hôtels : je colle son message.", { aujourdhui: "2026-11-29" });
+  const carteIti = iti.evenements.find((e) => e.t === "carte").carte;
+  assert.equal(carteIti.genre, "reponse");
+  assert.doesNotMatch(carteIti.donnees.message, /\d+\s*(THB|USD|\$)/, "aucun prix inventé");
+  const dec = await repondreDemo("Retrouve le dossier de ce client et propose de décaler son pickup.", { aujourdhui: "2026-11-29" });
+  const carteDec = dec.evenements.find((e) => e.t === "carte").carte;
+  assert.match(carteDec.donnees.message, /is now at 15:00 instead of 15:30/, "plus tôt par défaut");
+  // Après une course lue, le décalage part de cette course, plus tard si demandé.
+  const dec2 = await repondreDemo("décale le pickup de 15 min plus tard", { aujourdhui: "2026-11-29", etat: un.etat });
+  assert.match(dec2.evenements.find((e) => e.t === "carte").carte.donnees.message, /now at 15:45 instead of 15:30/);
+});
+
+// ---- AS-11 : la démo répond dans la langue de la personne ----------------------------------------------------------------------
+test("AS-11 : en anglais, les phrases, étapes et titres de cartes de la démo sont en anglais ; le message au client aussi", async () => {
+  const i18n = await import("../src/gestion/js/i18n.mjs");
+  const { repondreDemo } = await import("../src/gestion/js/agent-demo.mjs");
+  i18n.forcerLangue("en");
+  await i18n.pretLangue();
+  try {
+    const un = await repondreDemo("Course samedi : pickup à Hotel Sunset, Klong Dao, rendez-vous à Koh Lanta Hospital à 16:00, une heure d'attente, puis Krabi Airport.", { aujourdhui: "2026-11-29" });
+    const texte = un.evenements.filter((e) => e.t === "texte").map((e) => e.delta).join("\n");
+    assert.match(texte, /To be at Koh Lanta Hospital at 16:00 on Saturday 5 December, pickup at 15:30/);
+    assert.match(texte, /To finish, I need the flight time, the number of people and the luggage\./);
+    assert.doesNotMatch(texte, /Pour |Arrivée|démonstration/);
+    const deux = await repondreDemo("flight at 22:30, 2 people, 2 bags", { aujourdhui: "2026-11-29", etat: un.etat });
+    const titres = deux.evenements.filter((e) => e.t === "carte").map((e) => e.carte.titre);
+    assert.deepEqual(titres, ["Ride on Saturday 5 December", "Ride plan, price to follow"]);
+    assert.ok(deux.evenements.filter((e) => e.t === "etape").every((e) => !/Je /.test(e.texte)));
+  } finally {
+    i18n.forcerLangue("fr");
+  }
+});

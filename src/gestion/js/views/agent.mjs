@@ -697,7 +697,7 @@ export async function vueAgent(idOuvert = "") {
   // Suggestions d'une conversation vide : des exemples de l'agence (exemple(), jamais un lieu écrit en dur).
   function suggestions() {
     const s = [
-      tr("Course samedi : pickup à {hotel}, rendez-vous à 16:00, une heure d'attente, puis {aeroport}.", { hotel: exemple("hotel"), aeroport: exemple("aeroport") }),
+      tr("Course samedi : pickup à {hotel}, rendez-vous à {lieu} à 16:00, une heure d'attente, puis {aeroport}.", { hotel: exemple("hotel"), lieu: exemple("rendez_vous"), aeroport: exemple("aeroport") }),
       tr("Le client demande les horaires et les prix de ses trajets entre ses hôtels : je colle son message."),
       tr("Retrouve le dossier de ce client et propose de décaler son pickup."),
     ];
