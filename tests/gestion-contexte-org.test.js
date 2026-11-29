@@ -338,8 +338,14 @@ test("début du jour : un passage à l'heure d'été qui saute minuit commence l
   assert.equal(F.debutJourLocal(ctx("America/Santiago"), new Date("2026-09-06T18:00:00Z")), "2026-09-06T04:00:00.000Z", "copie des fonctions identique");
 });
 
-test("migration 157 : pays et devise dans des listes fermées ISO, locale BCP 47 (R375-09)", () => {
-  const m = lire("docs/gestion/migration-157-contexte-organisation.sql");
+test("migration 161 : pays et devise dans des listes fermées ISO, locale BCP 47, garde avant écriture, retour vers la 157 (R375-09)", () => {
+  const m = lire("docs/gestion/migration-161-contexte-contraintes.sql");
+  const m157 = lire("docs/gestion/migration-157-contexte-organisation.sql");
+  assert.match(m157, /check \(pays is null or pays ~ '\^\[A-Z\]\{2\}\$'\);/, "la 157 (en production, gelée) garde ses contraintes de forme");
+  assert.ok(m.indexOf("raise exception") < m.indexOf("alter table organisations drop constraint"), "la garde passe avant toute écriture");
+  for (const c of ["pays", "devise", "locale"]) assert.match(m, new RegExp(`organisations\\.${c} « % »`), `la garde nomme ${c} et sa valeur`);
+  const r = lire("docs/gestion/retour-161-contexte-contraintes.sql");
+  for (const l of m157.split("\n").filter((x) => /organisations_(pays|locale|devise)_format/.test(x))) assert.ok(r.includes(l), "retour : " + l.slice(0, 60));
   const liste = (nom) => m.match(new RegExp(`constraint organisations_${nom}_format check \\(${nom} is null or ${nom} = any \\(array\\[([\\s\\S]*?)\\]\\)\\)`))[1].match(/'([A-Z]+)'/g).map((x) => x.slice(1, -1));
   const pays = liste("pays");
   const devises = liste("devise");
