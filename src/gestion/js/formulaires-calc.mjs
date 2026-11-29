@@ -80,7 +80,13 @@ export const ATTENTE = { apres: 200, minimum: 400, long: 10000 };
 export const attenteRestante = (montreDepuis, maintenant) => (montreDepuis === null ? 0 : Math.max(0, ATTENTE.minimum - (maintenant - montreDepuis)));
 
 export const estErreurReseau = (err) => /failed to fetch|fetch failed|networkerror|network error|network request failed|load failed|connexion|timeout|timed out|err_internet/i.test(String((err && err.message) || err || ""));
-export const estDoublon = (err) => /duplicate|unique|23505/i.test(String((err && err.message) || ""));
+export const estDoublon = (err) => /duplicate|unique|23505/i.test(String((err && err.message) || "")) || !!(err && err.code === "23505");
+// Seul un doublon de numéro se corrige en changeant le numéro : une autre contrainte nommée n'en est pas un.
+export function estDoublonNumero(err) {
+  if (!estDoublon(err)) return false;
+  const nommee = /constraint "([^"]+)"/i.exec(String((err && err.message) || ""));
+  return !nommee || /ref|numero/i.test(nommee[1]);
+}
 const REFUS_DE_DROIT = /row-level security|permission denied|not authorized|42501/i;
 // Un message de la base, en anglais technique : il va dans la console, jamais à l'écran.
 const TECHNIQUE = /violates|constraint|relation |column |syntax error|duplicate key|PGRST|JWT|\bschema\b|\bSQL\b|TypeError|undefined|\bnull\b/i;

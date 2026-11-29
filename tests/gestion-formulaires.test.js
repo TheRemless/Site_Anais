@@ -112,6 +112,20 @@ test("reprise : le client et le dossier déjà écrits par l'essai raté sont r�
   assert.equal(aReprendre({ avant, dossiers: [{ id: "d-ancien", ref: "F-2", client_id: "c1" }], clientChoisi: "c1", ref: "F-2" }).dossier, null);
 });
 
+test("numéro refusé : seul un doublon de numéro renvoie au numéro, et le client déjà écrit est repris avant le second envoi", async () => {
+  const { estDoublonNumero, aReprendre } = await calc();
+  assert.equal(estDoublonNumero(new Error('duplicate key value violates unique constraint "dossiers_entite_id_ref_key"')), true);
+  assert.equal(estDoublonNumero(Object.assign(new Error("refus"), { code: "23505" })), true);
+  assert.equal(estDoublonNumero(new Error('duplicate key value violates unique constraint "clients_telephone_key"')), false);
+  const avant = { clients: new Set(), dossiers: new Set() };
+  const nouveau = { prenom: "Ada", nom: "Example", telephone: "" };
+  const clients = [{ id: "neuf", prenom: "Ada", nom: "Example", telephone: "" }];
+  // Après le refus, le choix passe au client écrit : le second envoi n'a plus de client à créer.
+  assert.equal(aReprendre({ avant, clients, nouveau, ref: "F-1" }).clientId, "neuf");
+  const vue = require("node:fs").readFileSync("src/gestion/js/views/nouveau-excursions.mjs", "utf8");
+  assert.ok(vue.indexOf("if (reprendre()) return;\n        if (estDoublonNumero(err))") > 0, "la reprise passe avant le message sur le numéro");
+});
+
 test("défilement : sous l'en-tête collant ; à la souris seulement si le champ est hors de vue, au toucher toujours en haut", async () => {
   const { cibleDefilement } = await calc();
   assert.equal(cibleDefilement({ haut: 200, bas: 270, y: 500, enTete: 56, hauteur: 844 }), null);

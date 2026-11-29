@@ -18,7 +18,7 @@ import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreat
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { ouvrirCourseLibre } from "./course-libre.mjs";
 import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire.mjs";
-import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublon, messageEchec } from "../formulaires-calc.mjs";
+import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
 
 export function nouveauDossierExcursions() {
@@ -311,13 +311,14 @@ export function nouveauDossierExcursions() {
         console.warn(err);
         racine.removeAttribute("data-occupe");
         await attente.fin(tr("Réessayer"));
-        if (estDoublon(err)) {
+        // Le client a pu être écrit avant le refus : on le reprend dans tous les cas, jamais un second.
+        aEchoue = true;
+        if (reprendre()) return;
+        if (estDoublonNumero(err)) {
           refusNumero = { valeur: ref.value, message: tr("Ce numéro existe déjà. Modifiez-le.") };
           controle.soumettre();
           return;
         }
-        aEchoue = true;
-        if (reprendre()) return;
         erreur.replaceChildren(h("p", null, messageEchec(err)));
         erreur.scrollIntoView({ block: "nearest" });
       }
