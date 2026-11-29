@@ -421,3 +421,9 @@ test("agentFil : les 400 derniers messages (et non plus les 400 premiers), page 
   assert.deepEqual(page.cartes, []);
   assert.equal(page.plusAnciens, false);
 });
+
+test("démonstration : les identifiants des messages de l'Assistant restent uniques après une suppression (tri de agentFil stable)", () => {
+  const local = source("src/gestion/js/store-local.mjs");
+  assert.match(local, /id: data\.agent_messages\.reduce\(\(max, m\) => Math\.max\(max, Number\(m\.id\) \|\| 0\), 0\) \+ 1,/);
+  assert.doesNotMatch(local, /id: data\.agent_messages\.length \+ 1/);
+});

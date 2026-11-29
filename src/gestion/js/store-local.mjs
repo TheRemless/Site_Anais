@@ -1356,7 +1356,9 @@ export function creer() {
         data.agent_conversations.push(conv);
       }
       // L'auteur réel, comme la base (migration 133) : la personne connectée, même dans la conversation d'une collègue.
-      const message = (role, contenu) => data.agent_messages.push({ id: data.agent_messages.length + 1, conversation_id: conv.id, role, contenu, cree_le: maintenant(), auteur_id: utilisateur.user_id });
+      // Identifiant toujours croissant, comme l'identité de la base : après une conversation supprimée, « nombre + 1 » pouvait redonner un id
+      // déjà pris, et le tri par id de agentFil devenait instable (relecture de la session Assistant, 29.11.2026).
+      const message = (role, contenu) => data.agent_messages.push({ id: data.agent_messages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0) + 1, conversation_id: conv.id, role, contenu, cree_le: maintenant(), auteur_id: utilisateur.user_id });
       surEvenement({ t: "conversation", id: conv.id, titre: conv.titre, dossier_id: conv.dossier_id, ...(conv.whatsapp_conversation_id ? { whatsapp_conversation_id: conv.whatsapp_conversation_id } : {}) });
       // Les mots qui guident la démonstration : la question, ou l'échange du client pour « Prépare les dossiers » (PR B).
       let texteGuide = texte;
