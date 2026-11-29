@@ -39,7 +39,7 @@ cd /tmp/gestion-deploiement && scripts/deployer-gestion.sh
 
 ## Essai sur Gestion-Test obligatoire (29.11.2026)
 
-Rien ne part sans la confirmation que le commit a été essayé sur la préproduction Gestion-Test (`exploitation.md`). Dans un terminal, le script pose la question. Avec `--oui` ou sans terminal, ajouter `--teste-sur-gestion-test`. En urgence, `--sans-essai "motif"` passe outre. Les deux sont notés au journal avant le premier envoi, sur une ligne « (essai-gestion-test) » ou « (sans-essai) » avec le motif.
+Rien ne part sans la confirmation que le commit a été essayé sur la préproduction Gestion-Test (`exploitation.md`). Dans un terminal, le script pose la question. Avec `--oui` ou sans terminal, ajouter `--teste-sur-gestion-test <commit>`, le commit essayé (`git rev-parse --short HEAD`) : un autre commit que celui qui partirait est refusé. Les deux questions affichent le projet visé. En urgence, `--sans-essai "motif"` passe outre. Les deux sont notés au journal avant le premier envoi, sur une ligne « (essai-gestion-test) » ou « (sans-essai) » avec le motif.
 
 Options :
 
@@ -48,7 +48,7 @@ Options :
 | `--essai` | liste ce qui partirait et pourquoi, rien ne part |
 | `--tout` | toutes les fonctions, changées ou non |
 | `--oui` | sans question (seulement après le oui de Jérémy), avec l'une des deux options suivantes |
-| `--teste-sur-gestion-test` | confirme l'essai de ce commit sur Gestion-Test |
+| `--teste-sur-gestion-test <commit>` | confirme l'essai de ce commit sur Gestion-Test, refusé pour tout autre |
 | `--sans-essai "motif"` | passe outre, motif noté au journal |
 | `agent whatsapp` | seulement ces fonctions, si elles ont changé (ou avec `--tout`) |
 

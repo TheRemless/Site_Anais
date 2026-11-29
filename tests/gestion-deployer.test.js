@@ -66,12 +66,18 @@ function bacASable() {
   git("push", "--quiet", "origin", "master");
   const lancer = (...args) => spawnSync("bash", ["scripts/deployer-gestion.sh", ...args], { cwd: depot, env, encoding: "utf8", input: "" });
   const lire = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
-  return { d, lancer, partis: () => lire(appels), journal: () => lire(env.GESTION_DEPLOIEMENTS) };
+  const tete = () => git("rev-parse", "--short", "HEAD").toString().trim();
+  const nouveauCommit = () => {
+    fs.appendFileSync(path.join(depot, "supabase/functions/essai/index.ts"), "// jamais essayé\n");
+    git("commit", "--quiet", "-am", "neuf");
+    git("push", "--quiet", "origin", "master");
+  };
+  return { d, tete, nouveauCommit, lancer, partis: () => lire(appels), journal: () => lire(env.GESTION_DEPLOIEMENTS) };
 }
 
 test("script : sans essai sur Gestion-Test confirmé, rien ne part, même avec --oui", () => {
   const b = bacASable();
-  for (const args of [[], ["--oui"], ["--oui", "--tout"], ["--sans-essai"], ["--oui", "--sans-essai", "  "], ["--sans-essai", "--oui"], ["--oui", "--teste-sur-gestion-test", "--sans-essai", "x"]]) {
+  for (const args of [[], ["--oui"], ["--oui", "--tout"], ["--sans-essai"], ["--oui", "--sans-essai", "  "], ["--sans-essai", "--oui"], ["--oui", "--teste-sur-gestion-test", b.tete(), "--sans-essai", "x"], ["--oui", "--teste-sur-gestion-test"], ["--teste-sur-gestion-test", "--oui"], ["--oui", "--teste-sur-gestion-test", "abc"], ["--oui", "--teste-sur-gestion-test", "0000000"]]) {
     const r = b.lancer(...args);
     assert.notEqual(r.status, 0, args.join(" "));
     assert.equal(b.partis(), "", args.join(" "));
@@ -86,12 +92,20 @@ test("script : sans essai sur Gestion-Test confirmé, rien ne part, même avec -
 
 test("script : confirmation ou passage outre notés au journal, cible par défaut inchangée", () => {
   const b = bacASable();
-  const r = b.lancer("--oui", "--teste-sur-gestion-test");
+  const essaye = b.tete();
+  const r = b.lancer("--oui", "--teste-sur-gestion-test", essaye);
   assert.equal(r.status, 0, r.stderr);
   assert.match(b.partis(), /functions deploy essai --remote=[a-z]{20} --use-api --yes/);
   assert.match(b.journal(), /\t\(essai-gestion-test\)\t[0-9a-f]{40}\t[^\t]+\t\n/);
   assert.match(b.journal(), /\tessai\t[0-9a-f]{40}\t/);
   assert.equal(b.lancer("--oui").stdout.includes("Rien à déployer"), true, "les lignes de confirmation ne comptent pas comme un déploiement");
+  // La même commande rappelée de l'historique après un nouveau commit : rien ne part.
+  b.nouveauCommit();
+  const avant = b.partis();
+  const rappel = b.lancer("--oui", "--teste-sur-gestion-test", essaye);
+  assert.notEqual(rappel.status, 0);
+  assert.match(rappel.stderr, /n'est pas celui qui partirait/);
+  assert.equal(b.partis(), avant);
   const s = b.lancer("--oui", "--tout", "--sans-essai", "panne\ten production");
   assert.equal(s.status, 0, s.stderr);
   assert.match(b.journal(), /\t\(sans-essai\)\t[0-9a-f]{40}\t[^\t]+\tpanne en production\n/);

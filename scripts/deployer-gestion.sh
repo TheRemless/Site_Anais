@@ -6,11 +6,11 @@
 #   scripts/deployer-gestion.sh            liste ce qui partirait, demande « o », déploie, note chaque commit déployé
 #   scripts/deployer-gestion.sh --essai    liste seulement (rien ne part)
 #   scripts/deployer-gestion.sh --tout     toutes les fonctions, changées ou non
-#   scripts/deployer-gestion.sh --oui      sans question (après le oui de Jérémy), avec --teste-sur-gestion-test ou --sans-essai
+#   scripts/deployer-gestion.sh --oui      sans question (après le oui de Jérémy), avec --teste-sur-gestion-test <commit> ou --sans-essai
 #   scripts/deployer-gestion.sh agent whatsapp   seulement ces fonctions (si elles ont changé, ou avec --tout)
 #
 # Rien ne part sans essai sur la préproduction Gestion-Test (docs/gestion/exploitation.md) : le script le demande, ou le reçoit par
-#   --teste-sur-gestion-test               « ce commit a été essayé sur Gestion-Test »
+#   --teste-sur-gestion-test <commit>      « ce commit a été essayé sur Gestion-Test » : refusé si ce n'est pas celui qui partirait
 #   --sans-essai "motif"                   passer outre (urgence) : le motif est noté au journal avant le premier envoi
 #
 # Refuse de partir si le dossier n'est pas exactement sur origin/master à jour (fichiers suivis modifiés, branche en retard ou en avance).
@@ -26,6 +26,7 @@ ESSAI=0
 TOUT=0
 OUI=0
 TESTE=0
+TESTE_COMMIT=""
 SANS_ESSAI=""
 SEULES=""
 
@@ -36,7 +37,11 @@ while [ $# -gt 0 ]; do
     --essai) ESSAI=1 ;;
     --tout) TOUT=1 ;;
     --oui) OUI=1 ;;
-    --teste-sur-gestion-test) TESTE=1 ;;
+    --teste-sur-gestion-test)
+      TESTE_COMMIT="${2:-}"
+      printf '%s' "$TESTE_COMMIT" | grep -qE '^[0-9a-f]{7,40}$' || arreter "--teste-sur-gestion-test demande le commit essayé (7 caractères au moins) : --teste-sur-gestion-test \"$(git rev-parse --short HEAD 2>/dev/null || echo commit)\""
+      TESTE=1
+      shift ;;
     --sans-essai)
       [ $# -ge 2 ] || arreter "--sans-essai demande un motif : --sans-essai \"pourquoi\""
       SANS_ESSAI="$(printf '%s' "$2" | tr '\t\r\n' '   ' | sed 's/^ *//; s/ *$//')"
@@ -109,16 +114,21 @@ if [ "$ESSAI" = 1 ]; then echo "Essai : rien n'est parti."; exit 0; fi
 
 # Préproduction obligatoire : la confirmation vaut pour ce commit.
 [ "$TESTE" = 0 ] || [ -z "$SANS_ESSAI" ] || arreter "--teste-sur-gestion-test et --sans-essai se contredisent : choisissez l'un des deux"
-if [ "$TESTE" != 1 ] && [ -z "$SANS_ESSAI" ]; then
-  REFUS="essayez d'abord ce commit sur Gestion-Test (docs/gestion/exploitation.md), puis --teste-sur-gestion-test ; en urgence, --sans-essai \"motif\""
+if [ "$TESTE" = 1 ]; then
+  case "$TETE" in
+    "$TESTE_COMMIT"*) ;;
+    *) arreter "le commit essayé ($TESTE_COMMIT) n'est pas celui qui partirait ($(git rev-parse --short HEAD)) : rien ne part" ;;
+  esac
+elif [ -z "$SANS_ESSAI" ]; then
+  REFUS="essayez d'abord ce commit sur Gestion-Test (docs/gestion/exploitation.md), puis --teste-sur-gestion-test $(git rev-parse --short HEAD) ; en urgence, --sans-essai \"motif\""
   [ "$OUI" != 1 ] && [ -t 0 ] || arreter "essai sur Gestion-Test non confirmé, rien ne part : $REFUS"
-  printf 'Le commit %s a-t-il été essayé sur Gestion-Test ? [o/N] ' "$(git rev-parse --short HEAD)"
+  printf 'Cible : projet %s. Le commit %s a-t-il été essayé sur Gestion-Test ? [o/N] ' "$PROJET" "$(git rev-parse --short HEAD)"
   read -r reponse || reponse=""
   [ "$reponse" = "o" ] || [ "$reponse" = "O" ] || arreter "rien ne part : $REFUS"
   TESTE=1
 fi
 if [ "$OUI" != 1 ]; then
-  printf 'Déployer%s depuis %s ? [o/N] ' "$A_DEPLOYER" "$(git rev-parse --short HEAD)"
+  printf 'Déployer%s depuis %s vers le projet %s ? [o/N] ' "$A_DEPLOYER" "$(git rev-parse --short HEAD)" "$PROJET"
   [ -t 0 ] || arreter "pas de terminal pour répondre : relancer avec --oui (seulement après le oui de Jérémy)"
   read -r reponse || reponse=""
   [ "$reponse" = "o" ] || [ "$reponse" = "O" ] || arreter "annulé"
