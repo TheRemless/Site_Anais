@@ -42,7 +42,7 @@ Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table
    ```bash
    BASE="host=HOTE port=5432 dbname=postgres user=UTILISATEUR sslmode=require"
    ```
-3. Depuis un clone à jour du dépôt, générer le script de données, depuis la racine de ce dépôt à jour : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql ~/restauration.sql`. Le script contient toute la base en clair et ce dépôt est public : `restaurer.mjs` refuse de l'écrire dans un dépôt git ou par-dessus un fichier existant. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
+3. Générer le script de données, depuis la racine d'un clone à jour de ce dépôt : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql ~/restauration.sql`. Le script contient toute la base en clair et ce dépôt est public : `restaurer.mjs` refuse de l'écrire dans un dépôt git ou par-dessus un fichier existant. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
 4. Recréer le schéma **tel qu'il était à la date de la sauvegarde**, avec le rôle `postgres`. La date et l'heure sont affichées à l'étape 3 (« Sauvegarde du … ») : les mettre à la place de `AAAA-MM-JJTHH:MM:SSZ`.
    ```bash
    git fetch origin && git worktree add --detach ~/schema-sauvegarde "$(git rev-list -1 --first-parent --before='AAAA-MM-JJTHH:MM:SSZ' origin/master)"
@@ -81,7 +81,7 @@ git diff --name-only --diff-filter=A "$(git -C ~/schema-sauvegarde rev-parse HEA
 Le fichier ne contient que des lignes. Ni les migrations ni la restauration ne posent ce qui suit.
 
 - [ ] **Extensions** : `create extension if not exists pg_cron; create extension if not exists pg_net;`
-- [ ] **Fonctions** : poser les secrets depuis un fichier hors du dépôt (`supabase secrets set --env-file ~/secrets-gestion.env --project-ref PROJET`, puis supprimer le fichier). Leurs noms : `git grep -ho 'Deno.env.get("[A-Z_0-9]*")' supabase/functions | sort -u` (les `SUPABASE_…` sont fournis par Supabase). Valeurs dans le gestionnaire de mots de passe ou à régénérer chez chaque fournisseur. Une paire VAPID neuve oblige chaque appareil à réactiver ses notifications.
+- [ ] **Fonctions** : poser les secrets depuis un fichier hors du dépôt (`supabase secrets set --env-file ~/secrets-gestion.env --remote=PROJET`, puis supprimer le fichier). Leurs noms : `git grep -ho 'Deno.env.get("[A-Z_0-9]*")' supabase/functions | sort -u` (les `SUPABASE_…` sont fournis par Supabase). Valeurs dans le gestionnaire de mots de passe ou à régénérer chez chaque fournisseur. Une paire VAPID neuve oblige chaque appareil à réactiver ses notifications.
 - [ ] **Déployer les fonctions**, depuis un worktree propre sur `origin/master` : `GESTION_PROJET=PROJET scripts/deployer-gestion.sh --tout` (voir `../deployer-gestion.md`).
 - [ ] **Tâches pg_cron** (SQL Editor, `PROJET` et `RAPPELS_SECRET` remplacés, la requête effacée de l'historique ensuite), puis `../cron-whatsapp-reprise.sql`, qui se copie du job `rappels-h1` :
   ```sql
