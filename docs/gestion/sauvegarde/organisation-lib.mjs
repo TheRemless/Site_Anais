@@ -21,15 +21,20 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const VERSION = "organisation-1";
 
 // Tables sans organisation_id ni entite_id obligatoire : [colonne, table mère, colonne de la mère].
+// Une règle vers une table que la base n'a pas encore (migration pas passée) reste sans effet.
 export const PARENTS = {
   "public.abonnements_push": ["user_id", "public.profils", "user_id"],
+  "public.agent_arrets": ["conversation_id", "public.agent_conversations", "id"], // migration 144
   "public.agent_cartes": ["conversation_id", "public.agent_conversations", "id"],
   "public.agent_fichiers": ["conversation_id", "public.agent_conversations", "id"],
   "public.agent_messages": ["conversation_id", "public.agent_conversations", "id"],
+  "public.notifications_envois": ["notification_id", "public.notifications", "id"], // migration 177
+  "public.notifications_presence": ["user_id", "public.profils", "user_id"], // migration 177
   "public.partenaires_acces": ["user_id", "public.profils", "user_id"],
   "public.partenaires_notifs_courses": ["user_id", "public.partenaires_acces", "user_id"],
   "public.partenaires_notifs_envois": ["user_id", "public.partenaires_acces", "user_id"],
   "public.partenaires_notifs_etat": ["user_id", "public.partenaires_acces", "user_id"],
+  "public.prix_site_publies": ["prestation_id", "public.prestations", "id"], // migration 117
   "public.rappels_depart_envois": ["dossier_id", "public.dossiers", "id"],
   "public.rappels_h1_envois": ["reservation_id", "public.reservations", "id"],
   "public.whatsapp_messages": ["conversation_id", "public.whatsapp_conversations", "id"],
@@ -42,6 +47,8 @@ export const PLATEFORME = {
   "public.sauvegarde_suivi": "état de la sauvegarde de toute la base",
   "public.assistant_budget": "plafond de l'IA commun à la plateforme",
   "public.assistant_alertes": "alertes de budget déjà envoyées par la plateforme",
+  "public.notifications_types": "catalogue des notifications, posé par les migrations",
+  "public.prix_site_attente": "une seule ligne : prix du site à republier",
 };
 
 // ---- Lecture de la structure --------------------------------------------------------------------------------------------------------------------------------

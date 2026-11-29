@@ -76,6 +76,19 @@ test("script de restauration : ajoute seulement, refuse une organisation déjà 
   assert.match(sql, /overriding system value[^\n]*nextval/);
 });
 
+test("tables des migrations 117 à 178 : classées, et sans effet tant qu'elles n'existent pas", () => {
+  const plus = {
+    ...base,
+    "public.agent_conversations": cols("id", "entite_id"), "public.agent_arrets": cols("jeton", "conversation_id"),
+    "public.notifications": cols("id", "organisation_id"), "public.notifications_envois": cols("id", "notification_id"), "public.notifications_presence": cols("user_id"),
+    "public.prestations": cols("id", "entite_id"), "public.prix_site_publies": cols("prestation_id"), "public.prix_site_attente": cols("id"), "public.notifications_types": cols("type"),
+  };
+  const { retenus, ecartees } = filtres(plus, ORG);
+  for (const t of ["agent_arrets", "notifications_envois", "notifications_presence", "prix_site_publies"]) assert.ok(retenus[`public.${t}`], t);
+  assert.ok(ecartees.includes("public.notifications_types") && ecartees.includes("public.prix_site_attente"));
+  assert.ok(!Object.keys(filtres(base, ORG).retenus).includes("public.agent_arrets"));
+});
+
 test("export modifié ou sauvegarde globale refusés ; la copie du client n'a pas les comptes", () => {
   const abime = faux();
   abime.tables["public.journal"][0].organisation_id = "autre";
