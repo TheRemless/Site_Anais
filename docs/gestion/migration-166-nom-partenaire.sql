@@ -16,6 +16,7 @@ begin;
 -- Reprise de Zwald, un seul bloc. 1. « Nani » pour son entreprise taxi.
 -- 2. La langue : un compte sans langue enregistrée lisait le français ; l'outil prend désormais la langue de l'appareil, sinon l'anglais.
 -- Le français est donc écrit sur ces comptes de Zwald (et d'elle seule). Une langue déjà choisie n'est jamais remplacée.
+-- Rejouée plus tard, elle écrit aussi « fr » sur un compte de Zwald repassé entre-temps à « Celle de son navigateur » (langue vide).
 do $$
 declare
   zwald constant uuid := '00000000-0000-0000-0000-00000000a000'; -- code-en-dur: reprise Zwald
