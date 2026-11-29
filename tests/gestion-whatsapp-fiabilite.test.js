@@ -143,7 +143,7 @@ test("fonction whatsapp : reprise par le cron, essai compté à la réservation,
   assert.match(src, /err instanceof CibleAbsente && \(!aReprendre\(pris\.recu_le, Date\.now\(\), err\.fenetre\) \|\| pris\.essais >= ESSAIS_MAX\)/, "classé après sa fenêtre ou au dernier essai");
   assert.match(src, /throw new CibleAbsente\("statut_message_inconnu", STATUT_FENETRE_MS\)/, "un statut inconnu attend 10 minutes, pas 30");
   assert.match(src, /\$\{err instanceof CibleAbsente \? ATTENTE : ""\}/, "attente hors du compteur d'erreurs");
-  assert.match(lire("supabase/functions/whatsapp-envoi/index.ts"), /if \(!maj \|\| !maj\.length\) \{[\s\S]{0,300}whatsapp_ranger[\s\S]{0,400}statut_envoi: "envoye"/, "parti mais retiré entre-temps : rangé de nouveau");
+  assert.match(lire("supabase/functions/whatsapp-envoi/index.ts"), /if \(!maj \|\| !maj\.length\) \{[\s\S]{0,300}statut_envoi: "envoye"[\s\S]{0,400}whatsapp_ranger/, "parti mais retiré entre-temps : rangé de nouveau");
   assert.match(src, /m\.statut_envoi === null \? q\.is\("statut_envoi", null\) : q\.in\("statut_envoi", avant\)/, "écriture conditionnelle du statut");
 });
 
@@ -163,7 +163,7 @@ test("écran : carte « Vérifiez dans WhatsApp », statut sous la bulle, compte
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /etat\.store\.whatsappConfirmerEnvoi\(c\.id, parti\)/);
   assert.match(vue, /tr\("C'est parti"\)[\s\S]{0,200}tr\("Pas parti"\)/);
-  assert.match(vue, /doute \? carteVerifier\(c, doute\) : null,\s+carteProposition\(c, prop, messages(?:\.filter\(\(m\) => !m\.automatique\))?\)/);
+  assert.match(vue, /cleBloc\(doute \? carteVerifier\(c, doute\) : null, "verifier"\),\s+chargement \? null : cleBloc\(carteProposition\(c, prop, enBase\.filter\(\(m\) => !m\.automatique\)\), "proposition"\)/);
   assert.match(vue, /minuterieEnvoi = setTimeout/);
   assert.match(lire("src/gestion/js/views/whatsapp-reglages.mjs"), /etat\.store\.whatsappEtatReception\(\)\.then\(remplir/);
   assert.match(lire("src/gestion/js/store-supabase.mjs"), /signal: AbortSignal\.timeout\(40_000\)/, "M19 : délai côté client");
@@ -194,10 +194,14 @@ test("Assistant I7 : une coupure du flux (iPhone en arrière-plan) rend « coupu
   const store = lire("src/gestion/js/store-supabase.mjs");
   assert.match(store, /try \{\s+lu = await lecteur\.read\(\);\s+\} catch \{\s+return fini \? \{ ok: true \} : \{ erreur: "coupure" \};/, "seule la lecture est protégée");
   const vue = lire("src/gestion/js/views/agent.mjs");
-  // Les deux appels (le second : repli vers une nouvelle discussion, PR 318) rendent « coupure » sur une exception, puis l'étape s'efface.
-  assert.match(vue, /let r = await etat\.store\.agentEnvoyer\(corps, surEvenement\)\.catch\(\(\) => \(\{ erreur: "coupure" \}\)\);/, "jamais « L'assistant réfléchit » sans fin");
-  assert.match(vue, /r = await etat\.store\.agentEnvoyer\(sansLiee, surEvenement\)\.catch\(\(\) => \(\{ erreur: "coupure" \}\)\);\n\s+\}\n\s+etape\.remove\(\);/, "jamais « L'assistant réfléchit » sans fin");
-  assert.match(vue, /if \(\(!conv \|\| r\.erreur !== "coupure"\) && !champ\.value\.trim\(\)\) champ\.value = texte;/, "texte remis après une erreur propre, même dans une conversation existante");
+  // Les deux appels (le second : repli vers une nouvelle discussion, PR 318) rendent « coupure » sur une exception. Depuis le 29.11.2026, la
+  // lecture vit hors de l'écran (agent-envois.mjs) : une exception y devient aussi « coupure », et la fin est toujours annoncée (__fin).
+  assert.match(vue, /const r = await etat\.store\.agentEnvoyer\(corps, surEvenement\)\.catch\(\(\) => \(\{ erreur: "coupure" \}\)\);/, "jamais « L'assistant réfléchit » sans fin");
+  assert.match(vue, /return etat\.store\.agentEnvoyer\(sansLiee, surEvenement\)\.catch\(\(\) => \(\{ erreur: "coupure" \}\)\);/, "jamais « L'assistant réfléchit » sans fin");
+  const envois = lire("src/gestion/js/agent-envois.mjs");
+  assert.match(envois, /\} catch \{\n\s+r = \{ erreur: "coupure" \};\n\s+\}/);
+  assert.match(envois, /envoi\.fini = true;\n\s+envoi\.finLe = horloge\(\);\n\s+prevenir\(\{ t: "__fin" \}\);/);
+  assert.match(vue, /if \(echecReel\(r\) && !reprendre\) \{\n\s+if \(texte && !lireBrouillon\(ici\)\) garderBrouillon\(ici, texte\);/, "texte remis après une erreur propre, même dans une conversation existante");
 });
 
 test("temps réel I9 et I10 : rechargement après connexion, relecture au retour du canal, canaux refaits après une longue veille", () => {

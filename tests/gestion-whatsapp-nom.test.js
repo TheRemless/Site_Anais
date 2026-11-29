@@ -125,7 +125,8 @@ test("« Demander à l'assistant » : le nom saisi est dit comme tel, neutralis�
 test("écran : le nom se change d'un tap dans l'en-tête, seulement pour qui écrit dans la conversation", () => {
   const wa = source("src/gestion/js/views/whatsapp.mjs");
   assert.match(wa, /const nomModifiable = \(\) => !lectureSeule && etat\.brut\.whatsapp_nom_disponible === true;/);
-  assert.match(wa, /h\("div", \{ class: "wa-fil-titre" \}, titreNom\(c\), /);
+  // Sur plusieurs lignes depuis la pastille « Mise à jour toutes les 5 s » du fil (29.11.2026).
+  assert.match(wa, /h\(\s*"div",\s*\{ class: "wa-fil-titre" \},\s*titreNom\(c\),/);
   assert.match(wa, /maxlength: NOM_MAX/);
   assert.match(wa, /enterkeyhint: "done"/);
   assert.match(wa, /await modifier\("whatsapp_conversations", c\.id, patch\)/);

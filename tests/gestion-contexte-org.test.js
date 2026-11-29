@@ -1,0 +1,266 @@
+// Lot L4 : contexte de l'organisation (migration 157). Une seule logique des deux côtés, défauts neutres, repli historique, Zwald inchangée
+// (instantané pris sur origin/master), « Agence Test » à Lisbonne.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as E from "../src/gestion/js/defauts-organisation.mjs";
+import * as F from "../supabase/functions/_socle/contexte.js";
+import * as A from "../supabase/functions/assistant/calc.js";
+import * as P from "../src/gestion/js/partenaires-calc.mjs";
+import { lienWhatsApp } from "../src/gestion/js/operations-calc.mjs";
+import { lignes } from "./instantanes/zwald-l4.mjs";
+
+const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), "utf8");
+// Zwald après la migration 157 (reprise), et une base qui n'a pas encore les colonnes.
+const ZWALD = { id: "org-z", nom: "Org Z", fuseau: "Asia/Bangkok", langue: "fr", options: ["whatsapp", "assistant"], pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null };
+const ZWALD_AVANT_157 = { id: "org-z", nom: "Org Z", fuseau: "Asia/Bangkok", langue: "fr", options: ["whatsapp", "assistant"] };
+const LISBONNE = { id: "org-t", nom: "Agence Test", fuseau: "Europe/Lisbon", langue: "en", options: [], pays: "PT", indicatif: "+351", locale: "pt-PT", devise: "EUR" };
+
+test("une seule logique : _socle/contexte.js est la copie exacte de defauts-organisation.mjs, sans import", () => {
+  assert.equal(lire("supabase/functions/_socle/contexte.js"), lire("src/gestion/js/defauts-organisation.mjs"));
+  assert.doesNotMatch(lire("supabase/functions/_socle/contexte.js"), /^import /m);
+  assert.deepEqual(F.contexteDe(LISBONNE), E.contexteDe(LISBONNE));
+});
+
+test("les fichiers nettoyés par le lot ne contiennent plus +07, Bangkok en valeur ni +66", () => {
+  for (const f of ["src/gestion/js/partenaires-calc.mjs", "src/gestion/js/views/point-soir.mjs", "src/gestion/js/point-soir-calc.mjs", "src/gestion/js/views/admin.mjs", "src/gestion/js/contexte-org.mjs"]) {
+    const s = lire(f);
+    assert.doesNotMatch(s, /\+07|\+66|Bangkok/, f);
+  }
+  // assistant/calc.js garde seulement les noms des deux enveloppes (appelants des PR 371 et 372), plus aucun décalage écrit à la main.
+  const a = lire("supabase/functions/assistant/calc.js");
+  assert.doesNotMatch(a, /\+07|\+66|DECALAGE|3600 \* 1000|Asia\//);
+  assert.deepEqual([...a.matchAll(/Bangkok/g)].length, 2);
+  // Le repli historique est la seule valeur de Zwald, marquée pour le garde-fou G1.
+  assert.match(lire("src/gestion/js/defauts-organisation.mjs"), /REPLI_HISTORIQUE = .*\/\/ code-en-dur: /);
+});
+
+test("défauts neutres pour une organisation sans réglage, repli historique quand les colonnes ne sont pas lues", () => {
+  const neutre = E.contexteDe({ id: "x", fuseau: "Europe/Lisbon", langue: "en", options: [], pays: null, indicatif: null, locale: null, devise: null });
+  assert.deepEqual({ ...neutre, id: undefined }, { id: undefined, fuseau: "Europe/Lisbon", pays: "", indicatif: "", locale: "en-GB", devise: "", langue: "en", options: [] });
+  assert.equal(E.contexteDe({ fuseau: "Pas/Un_Fuseau", pays: null, indicatif: null, locale: "xx-YY", devise: null }).fuseau, "UTC", "fuseau inconnu : UTC");
+  assert.equal(E.contexteDe({ fuseau: "UTC", pays: "PT", indicatif: null, locale: null, devise: null }).indicatif, "+351", "indicatif vide, pays connu : celui du pays");
+  const avant = E.contexteDe(ZWALD_AVANT_157);
+  assert.equal(avant.indicatif, "+66");
+  assert.equal(avant.locale, "fr-CH");
+  assert.equal(E.contexteDe(null).fuseau, "Asia/Bangkok", "aucune organisation (écran avant chargement, fonction sans organisation) : comme avant");
+  assert.ok(E.optionActive(E.contexteDe(ZWALD), "assistant") && !E.optionActive(E.contexteDe(LISBONNE), "assistant"));
+});
+
+// Les fonctions d'après le lot, appelées comme les écrans et fonctions les appellent maintenant.
+const apresLot = (o) => {
+  const ctx = E.contexteDe(o);
+  return {
+    jour: (d) => E.jourLocal(ctx, d),
+    debutJour: (d) => E.debutJourLocal(ctx, d),
+    heure: (d) => E.heureLocale(ctx, d),
+    heureMinute: (d) => E.heureMinuteLocale(ctx, d),
+    heureCourte: (iso) => E.formatHeure(iso, ctx),
+    partenaire: (n) => P.chiffres(n, { thaiLocal: true, contexte: ctx }),
+    client: (n) => JSON.stringify(P.normaliserTelephone(n, { contexte: ctx })),
+    montant: (m, d) => {
+      P.reglerIndicatifPartenaires(() => ctx);
+      try {
+        return P.noteSurPlace({ libelle: "X", prix_vente: m, unite: "ad" }, "", d);
+      } finally {
+        P.reglerIndicatifPartenaires(null);
+      }
+    },
+  };
+};
+
+test("Zwald : jours, heures, numéros et montants identiques à origin/master, après la reprise comme avant la migration", () => {
+  const attendu = lire("tests/instantanes/zwald-l4-dates-numeros.txt");
+  assert.equal(lignes(apresLot(ZWALD)), attendu);
+  assert.equal(lignes(apresLot(ZWALD_AVANT_157)), attendu);
+  // Les enveloppes de assistant/calc.js (appelants sans organisation) donnent le même jour qu'avant.
+  const enveloppes = { ...apresLot(null), jour: (d) => A.dateBangkok(d), debutJour: (d) => A.debutJourBangkok(d) };
+  assert.equal(lignes(enveloppes), attendu);
+  // Sans contexte donné, partenaires-calc garde le repli historique (tests, outils, écran avant chargement).
+  assert.equal(P.chiffres("081-9789025", { thaiLocal: true }), lire("tests/instantanes/zwald-l4-dates-numeros.txt").match(/partenaire «081-9789025» (\S+)/)[1]);
+});
+
+test("Agence Test à Lisbonne : son jour, ses heures d'été et ses liens wa.me", () => {
+  const ctx = E.contexteDe(LISBONNE);
+  // Hiver : Lisbonne à UTC. Été : UTC+1. Minuit local.
+  assert.equal(E.jourLocal(ctx, new Date("2026-11-12T23:30:00Z")), "2026-11-12");
+  assert.equal(E.jourLocal(ctx, new Date("2027-07-12T23:30:00Z")), "2027-07-13");
+  assert.equal(E.debutJourLocal(ctx, new Date("2026-11-12T10:00:00Z")), "2026-11-12T00:00:00.000Z");
+  assert.equal(E.debutJourLocal(ctx, new Date("2027-07-12T10:00:00Z")), "2027-07-11T23:00:00.000Z");
+  assert.equal(E.heureLocale(ctx, new Date("2027-07-12T16:30:00Z")), 17, "le point du soir s'ouvre à 17 h de Lisbonne");
+  assert.equal(A.dateOrganisation(ctx, new Date("2026-11-12T20:00:00Z")), "2026-11-12", "l'IA lit « aujourd'hui » à Lisbonne, pas à l'heure de Zwald");
+  assert.equal(A.debutJourOrganisation(ctx, new Date("2026-11-12T20:00:00Z")), "2026-11-12T00:00:00.000Z");
+  // Numéros de partenaires portugais écrits sans indicatif ; un numéro international ne bouge pas ; un client n'est jamais complété.
+  const lien = (n) => lienWhatsApp(n, "x", { thaiLocal: true, contexte: ctx });
+  assert.equal(lien("912 345 678"), "https://wa.me/351912345678?text=x");
+  assert.equal(lien("21 123 4567"), "https://wa.me/351211234567?text=x");
+  assert.equal(lien("+66 81 978 9025"), "https://wa.me/66819789025?text=x");
+  assert.equal(lien("351912345678"), "https://wa.me/351912345678?text=x");
+  assert.equal(P.chiffres("081-9789025", { thaiLocal: true, contexte: ctx }), "", "un numéro thaï local n'est pas deviné à Lisbonne");
+  assert.deepEqual(P.normaliserTelephone("912 345 678", { contexte: ctx }), { numero: "+912345678", raison: "" }, "client : la lecture d'avant, rien n'est ajouté");
+  assert.equal(E.formatMontant(12345.5, "EUR", ctx), `${new Intl.NumberFormat("pt-PT").format(12345.5)} EUR`);
+});
+
+test("une organisation sans indicatif : aucun numéro de partenaire deviné", () => {
+  const ctx = E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: null, devise: null });
+  assert.deepEqual(P.normaliserTelephone("081-9789025", { local: true, contexte: ctx }), { numero: "", raison: "sans_indicatif" });
+  assert.equal(E.numeroLocal("0612345678", E.contexteDe({ fuseau: "UTC", pays: "IT", indicatif: "+39", locale: null, devise: null })), "+390612345678", "Italie : le 0 reste");
+  assert.equal(E.numeroLocal("333 1234567", E.contexteDe({ fuseau: "UTC", pays: "IT", indicatif: "+39", locale: null, devise: null })), "+393331234567", "Italie : un portable prend l'indicatif");
+});
+
+test("montants : apostrophe suisse quelle que soit la version d'Intl, décimales lisibles", () => {
+  const ctx = E.contexteDe(ZWALD);
+  assert.equal(E.formatNombre(1500000, ctx), "1'500'000");
+  // Avant le lot, 12,5 sortait « 12'5 » (la virgule décimale remplacée par l'apostrophe) : seule différence voulue pour Zwald.
+  assert.equal(E.formatNombre(12.5, ctx), "12,5");
+  assert.equal(E.formatMontant(1234, "", E.contexteDe(LISBONNE)), `${new Intl.NumberFormat("pt-PT").format(1234)} EUR`);
+});
+
+test("lireContexte : une requête par organisation et par minute, relue sans les colonnes 157 si la base ne les a pas", async () => {
+  const appels = [];
+  const faux = (reponses) => ({
+    from: (t) => ({
+      select: (cols) => ({
+        eq: (_c, id) => ({
+          maybeSingle: async () => {
+            appels.push([t, cols, id]);
+            return reponses.shift();
+          },
+        }),
+      }),
+    }),
+  });
+  const cache = new Map();
+  let t = 0;
+  const admin = faux([{ data: LISBONNE, error: null }, { data: LISBONNE, error: null }]);
+  assert.equal((await F.lireContexte(admin, "org-t", { cache, maintenant: () => t })).indicatif, "+351");
+  t = 59000;
+  await F.lireContexte(admin, "org-t", { cache, maintenant: () => t });
+  assert.equal(appels.length, 1, "relu depuis le cache");
+  t = 61000;
+  await F.lireContexte(admin, "org-t", { cache, maintenant: () => t });
+  assert.equal(appels.length, 2);
+  appels.length = 0;
+  const autre = faux([{ data: null, error: { code: "57014", message: "canceling statement due to statement timeout (locale)" } }]);
+  await assert.rejects(F.lireContexte(autre, "org-x"), /timeout/, "une autre erreur n'est pas prise pour une colonne absente");
+  appels.length = 0;
+  const ancienne = faux([{ data: null, error: { code: "42703", message: "column organisations.pays does not exist" } }, { data: ZWALD_AVANT_157, error: null }]);
+  const ctx = await F.lireContexte(ancienne, "org-z");
+  assert.equal(appels.length, 2);
+  assert.equal(ctx.indicatif, "+66");
+  assert.equal(ctx.fuseau, "Asia/Bangkok");
+  assert.equal((await F.lireContexte(ancienne, null)).fuseau, E.contexteDe(null).fuseau);
+});
+
+test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jour_organisation ouverte aux politiques, fuseau connu, retour", () => {
+  const m = lire("docs/gestion/migration-157-contexte-organisation.sql");
+  assert.match(m, /grant update \(pays, indicatif, locale, devise\) on organisations to authenticated;/);
+  assert.match(m, /pays = 'TH', indicatif = '\+66', locale = 'fr-CH' -- code-en-dur: reprise Zwald/);
+  assert.match(m, /and pays is null and indicatif is null and locale is null/);
+  assert.match(m, /revoke all on function jour_organisation\(uuid\) from public, anon;/);
+  assert.match(m, /grant execute on function jour_organisation\(uuid\) to authenticated;/, "R375-01 : une politique RLS l'appelle avec le rôle de la personne");
+  assert.match(m, /grant execute on function jour_organisation\(uuid\) to service_role/);
+  assert.match(m, /create trigger organisations_fuseau_valide before insert or update of fuseau on organisations/, "R375-02 : fuseau connu de la base");
+  assert.doesNotMatch(m.replace(/^--.*$/gm, ""), /current_date/, "aucun current_date remplacé (lot L13)");
+  const r = lire("docs/gestion/retour-157-contexte-organisation.sql");
+  for (const c of ["pays", "indicatif", "locale", "devise"]) assert.match(r, new RegExp(`drop column if exists ${c};`));
+  assert.match(r, /drop function if exists jour_organisation\(uuid\);/);
+  assert.match(r, /drop trigger if exists organisations_fuseau_valide on organisations;/);
+});
+
+test("écrans : le point du soir et l'administration passent par contexte-org.mjs", () => {
+  const ps = lire("src/gestion/js/views/point-soir.mjs");
+  assert.match(ps, /from "\.\.\/contexte-org\.mjs"/);
+  assert.doesNotMatch(ps, /rappel-h1-calc|timeZone|toLocaleTimeString\("en-GB"/);
+  const ad = lire("src/gestion/js/views/admin.mjs");
+  assert.match(ad, /"pays" in o && "indicatif" in o/);
+  assert.match(ad, /modifier\("organisations", o\.id, \{ pays:/);
+  assert.match(lire("src/gestion/js/contexte-org.mjs"), /reglerIndicatifPartenaires\(\(\) => contexteOrg\(\)\)/);
+});
+
+// store-supabase.mjs (fichier partagé avec la PR 371) : seule la lecture des organisations change. Le corps réel de lireOrganisations est
+// exécuté contre une base simulée avec et sans les colonnes 157, puis sans libelle_admin.
+test("lecture des organisations : colonnes 157 lues quand la base les a, repli sans elles, Zwald inchangée", async () => {
+  const src = lire("src/gestion/js/store-supabase.mjs");
+  const debut = src.indexOf("  async function lireOrganisations() {");
+  const corps = src.slice(debut, src.indexOf("\n  }\n", debut) + 4);
+  const { COLONNES_ORGANISATION, colonneAbsente } = await import("../src/gestion/js/store-supabase.mjs");
+  const lecture = (colonnesBase, ligne) => {
+    const demandes = [];
+    const sb = {
+      from: () => ({
+        select: async (cols) => {
+          demandes.push(cols);
+          const manque = cols.split(",").map((c) => c.trim()).find((c) => !colonnesBase.includes(c));
+          if (manque) return { data: null, error: { code: "42703", message: `column organisations.${manque} does not exist` } };
+          return { data: [Object.fromEntries(cols.split(",").map((c) => c.trim()).map((c) => [c, ligne[c] ?? null]))], error: null };
+        },
+      }),
+    };
+    const lire = new Function("sb", "COLONNES_ORGANISATION", "colonneAbsente", `${corps}\nreturn lireOrganisations;`)(sb, COLONNES_ORGANISATION, colonneAbsente);
+    return { lire, demandes };
+  };
+  const base = ["id", "nom", "fuseau", "langue", "statut", "options", "created_at"];
+  const zwald = { id: "org-z", nom: "Org Z", fuseau: "Asia/Bangkok", langue: "fr", statut: "actif", options: ["whatsapp"], created_at: "2026-11-18", libelle_admin: null, pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null };
+  // Base avec la 157 : les colonnes arrivent à l'écran, une seule requête.
+  const a = lecture([...base, "libelle_admin", "pays", "indicatif", "locale", "devise"], zwald);
+  const [avec] = await a.lire();
+  assert.equal(a.demandes.length, 1);
+  assert.equal(E.contexteDe(avec).indicatif, "+66");
+  // Base sans la 157 (production aujourd'hui) : relue sans les colonnes, rien ne casse, contexte identique pour Zwald.
+  const b = lecture([...base, "libelle_admin"], zwald);
+  const [sans] = await b.lire();
+  assert.equal(b.demandes.length, 2);
+  assert.ok(!("pays" in sans) && "libelle_admin" in sans);
+  assert.deepEqual(E.contexteDe(sans), E.contexteDe(avec));
+  // Base sans la 44 ni la 157 : l'erreur nomme libelle_admin, la lecture d'avant (sans aucune des colonnes) part tout de suite.
+  const c = lecture(base, zwald);
+  const [nue] = await c.lire();
+  assert.equal(c.demandes.length, 2);
+  assert.equal(nue.fuseau, "Asia/Bangkok");
+  assert.equal(E.contexteDe(nue).indicatif, "+66");
+  // Rien d'autre ne change dans le fichier : la constante est celle d'avant.
+  assert.equal(COLONNES_ORGANISATION, "id, nom, fuseau, langue, statut, options, created_at");
+});
+
+test("fonctions : le jour et le compte du jour suivent le fuseau de l'organisation de l'entreprise (R375-03)", async () => {
+  const lignes = { entites: { "ent-l": { organisation_id: "org-l" }, "ent-z": { organisation_id: "org-z" }, "ent-sans": { organisation_id: null } }, organisations: { "org-l": LISBONNE, "org-z": { id: "org-z", nom: "Z", fuseau: "Asia/Bangkok", langue: "fr", options: [], pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } } };
+  const appels = [];
+  const base = { from: (t) => ({ select: (cols) => ({ eq: (_c, id) => ({ maybeSingle: async () => (appels.push(t), { data: lignes[t][id] || null, error: null }) }) }) }) };
+  const t = new Date("2026-11-12T20:00:00Z");
+  const l = await F.lireContexteEntite(base, "ent-l");
+  assert.equal(l.fuseau, "Europe/Lisbon");
+  assert.equal(A.dateOrganisation(l, t), "2026-11-12", "Lisbonne : encore le 12 à 20 h UTC");
+  assert.equal(A.debutJourOrganisation(l, t), "2026-11-12T00:00:00.000Z");
+  const z = await F.lireContexteEntite(base, "ent-z");
+  assert.equal(A.dateOrganisation(z, t), A.dateBangkok(t), "Zwald : le même jour qu'avant le lot");
+  assert.equal(A.debutJourOrganisation(z, t), A.debutJourBangkok(t));
+  assert.deepEqual(appels, ["entites", "organisations", "entites", "organisations"]);
+  assert.equal((await F.lireContexteEntite(base, "ent-sans")).fuseau, E.contexteDe(null).fuseau, "entreprise sans organisation : le repli historique");
+  assert.equal((await F.lireContexteEntite(base, null)).fuseau, E.contexteDe(null).fuseau);
+  const casse = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "délai dépassé" } }) }) }) }) };
+  await assert.rejects(F.lireContexteEntite(casse, "ent-l"), /délai/);
+  for (const [f, attendus] of [
+    ["supabase/functions/assistant/index.ts", [/lireContexteEntite\(admin, entiteId\)/, /debutJourOrganisation\(contexteJour\)/, /dateOrganisation\(contexteJour\)/]],
+    ["supabase/functions/agent/index.ts", [/lireContexteEntite\(admin, entiteId\)/, /debutJourOrganisation\(c\)/, /dateOrganisation\(\(await contexteJourLu\)\.c\)/]],
+    ["supabase/functions/whatsapp/reponse.ts", [/lireContexte\(db, conv\.organisation_id\)/, /aujourdhui: jourOrganisation/]],
+    ["supabase/functions/whatsapp/suivi.ts", [/const ajd = dateOrganisation\(await lireContexte\(db, conv\.organisation_id\)/]],
+  ]) for (const a of attendus) assert.match(lire(f), a, f);
+  for (const f of ["supabase/functions/assistant/index.ts", "supabase/functions/agent/index.ts", "supabase/functions/whatsapp/reponse.ts"]) assert.doesNotMatch(lire(f), /\bdateBangkok\(\)|debutJourBangkok\(\)/, f);
+});
+
+test("démo : les organisations ont les colonnes 157, la démo neutre aucun pays ni indicatif (R375-05)", () => {
+  const s = lire("src/gestion/js/store-local.mjs");
+  assert.match(s, /if \(!\("pays" in o\)\) Object\.assign\(o, o\.id === ORG_DEMO && !AGENCE \? \{ pays: "TH", indicatif: "\+66", locale: "fr-CH", devise: null \} : \{ pays: null, indicatif: null, locale: null, devise: null \}\)/);
+  assert.match(s, /options: \[\], pays: null, indicatif: null, locale: null, devise: null, created_at/, "une organisation créée en démo part du défaut neutre");
+  const neutre = E.contexteDe({ id: "demo-agence", fuseau: "UTC", langue: "en", options: [], pays: null, indicatif: null, locale: null, devise: null });
+  assert.deepEqual([neutre.pays, neutre.indicatif, neutre.locale], ["", "", "en-GB"]);
+  assert.equal(P.normaliserTelephone("081 555 0101", { local: true, contexte: neutre }).raison, "sans_indicatif");
+});
+
+test("Administration : aucun fuseau proposé que la base refuserait (R375-02)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  const courts = a.match(/const FUSEAUX_COURTS = \[([^\]]*)\]/)[1].match(/"[^"]+"/g).map((x) => x.slice(1, -1));
+  for (const z of courts) assert.doesNotThrow(() => new Intl.DateTimeFormat("en", { timeZone: z }), z);
+  assert.ok(!courts.includes("Asia/Bali"), "Asia/Bali n'est pas un fuseau IANA");
+});

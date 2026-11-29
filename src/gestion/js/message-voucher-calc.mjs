@@ -6,6 +6,7 @@
 //   {pickup} (Secret) : la ligne de pickup, seulement si la réservation elle-même porte une heure ou un lieu de pickup et que le voucher
 //     l'imprime (pickupInclus de views/voucher.mjs) : jamais l'hôtel de la fiche client, jamais pour une location ni pour un billet sans
 //     pickup inclus ; sinon la ligne disparaît ;
+//     Ramassage partagé (joint tour, minivan partagé, billet) : « around 08:00 » et la phrase PHRASE_RAMASSAGE (29.11.2026) ;
 //   {jour} (Secret) : « trip » pour un billet ou un bateau de transport, « transfer » pour un transfert, « activity » sinon ;
 //   {ENTREPRISE} : le nom de l'entreprise en capitales (« VIP TAXI LANTA », comme dans le modèle de Jérémy).
 // Un voucher porte une réservation (vouchersDuDossier, views/voucher.mjs) : une seule ligne de pickup.
@@ -30,10 +31,21 @@ export function pickupDuVoucher(reservation, { type = "", trajet = false } = {})
   if (TYPES_TRAJET.includes(type) && !trajet && !lieu) return null;
   return { heure, lieu };
 }
-export function lignePickup(p) {
+// `partage` : ramassage partagé (ramassagePartage, operations-calc.mjs) : l'heure devient « around » et le client sait que le chauffeur
+// prend d'autres clients en route (Jérémy, 29.11.2026). Sans heure, rien à nuancer.
+export const PHRASE_RAMASSAGE = "The driver picks up other guests along the way and may come a little earlier or later, so please be ready a few minutes before.";
+// « around » seulement devant une heure saisie au format HH:MM (relecture de la PR 383, R383-12) : des espaces, « around 07:15 », une plage
+// ou « TBC » restent tels quels, sans phrase sur le chauffeur. Sert au voucher (views/voucher.mjs) et au message.
+const RE_HEURE = /^\s*\d{1,2}:\d{2}(?::\d{2})?\s*$/;
+export const heureNette = (heure) => RE_HEURE.test(String(heure ?? ""));
+export const heureAutour = (heure, partage, mot = "around") => (partage && heureNette(heure) ? `${mot || "around"} ${String(heure).trim()}` : heure);
+// `mot` et `phrase` : le mot et la phrase réglables dans Réglages > Vouchers (clés « environ » et « phrase_ramassage »), le mot le même que sur
+// le voucher (relecture de la PR 383, R383-07 et R383-08). La phrase de Jérémy par défaut.
+export function lignePickup(p, { partage = false, mot = "around", phrase = PHRASE_RAMASSAGE } = {}) {
   if (!p) return "";
-  const ou = [p.heure ? `at ${p.heure}` : "", p.lieu ? `at ${p.lieu}` : ""].filter(Boolean).join(" ");
-  return ou ? `Your pickup will be ${ou}.` : "";
+  const approx = partage && heureNette(p.heure);
+  const ou = [p.heure ? `${approx ? `${mot || "around"} ${p.heure}` : `at ${p.heure}`}` : "", p.lieu ? `at ${p.lieu}` : ""].filter(Boolean).join(" ");
+  return ou ? `Your pickup will be ${ou}.${approx && phrase ? ` ${phrase}` : ""}` : "";
 }
 
 // `paiement` : statutPaiementVoucher (« paye », « acompte », « sur_place », « en_attente ») ; `solde` : ce qui reste dû sur le dossier ;
@@ -44,10 +56,10 @@ export function phrasePaiement({ paiement = "", solde = null, devise = "THB" } =
   return PAIEMENT_CHAUFFEUR;
 }
 
-export function variablesVoucher({ reservation = null, type = "", trajet = false, paiement = "", solde = null, devise = "THB", entreprise = "" } = {}) {
+export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", phrase = PHRASE_RAMASSAGE, paiement = "", solde = null, devise = "THB", entreprise = "" } = {}) {
   return {
     paiement: phrasePaiement({ paiement, solde, devise }),
-    pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet })),
+    pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet }), { partage, mot, phrase }),
     jour: TYPES_TRAJET.includes(type) ? "trip" : type === "transfert" ? "transfer" : "activity",
     ENTREPRISE: propre(entreprise).toUpperCase(),
   };

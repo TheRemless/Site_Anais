@@ -8,6 +8,8 @@ import { lireRetourLien } from "./compte-calc.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-calc.mjs";
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
+import { filtreAvant } from "./whatsapp-direct-calc.mjs";
+import { ageFrappe } from "./whatsapp-brouillons-calc.mjs";
 
 // La copie de la feuille du jour gardée sur ce téléphone ne survit pas à une déconnexion.
 const effacerCopieHorsLigne = () => {
@@ -213,14 +215,23 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // la migration n'est pas appliquée. Gardé d'une lecture à l'autre, comme PRET et ETAPES (relecture de la PR 317) : une colonne absente
     // ne relance pas une lecture en échec à chaque rafraîchissement.
     let manquesDisponible = true;
+    // epinglee_le, archivee_le, non_lu_manuel (migration 138, lot C) : ajoutées à toutes les lectures ; absentes, on relit sans elles et
+    // l'écran cache Épingler, Archiver, Marquer non lue et le filtre « Archivées ».
+    const RANGEMENT = "epinglee_le, archivee_le, non_lu_manuel";
+    let rangementDisponible = true;
+    // assigne_a, assigne_le (migration 148, lot D) : absentes, l'écran n'offre pas l'attribution.
+    const ATTRIBUTION = "assigne_a, assigne_le";
+    let attributionDisponible = true;
     const lireConversations = async () => {
-      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
+      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
       const BASE = `${COLONNES}, reponses, tri, ${SUIVI}, ${APERCU}, ${CONTACTS}, nom_source`;
       const lireBase = () => requete(manquesDisponible ? `${BASE}, manque_le, bsuid, meme_client_que` : BASE);
       let r = await lireBase();
       // Chaque migration récente (85, 100, 105, 110) peut manquer seule : on retire ses colonnes, puis on relit. Sans la 85, pas d'étapes non plus.
-      for (let essai = 0; essai < 4 && r.error; essai++) {
-        if (typeDisponible && TYPE.split(", ").some((c) => colonneAbsente(r.error, c))) typeDisponible = false;
+      for (let essai = 0; essai < 6 && r.error; essai++) {
+        if (attributionDisponible && ATTRIBUTION.split(", ").some((c) => colonneAbsente(r.error, c))) attributionDisponible = false;
+        else if (rangementDisponible && RANGEMENT.split(", ").some((c) => colonneAbsente(r.error, c))) rangementDisponible = false;
+        else if (typeDisponible && TYPE.split(", ").some((c) => colonneAbsente(r.error, c))) typeDisponible = false;
         else if (pretDisponible && etapesDisponible && ETAPES.split(", ").some((c) => colonneAbsente(r.error, c))) etapesDisponible = false;
         else if (pretDisponible && PRET.split(", ").some((c) => colonneAbsente(r.error, c))) {
           pretDisponible = false;
@@ -250,7 +261,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
-    const [conversations, propositions, reglages] = await Promise.all([
+    const [conversations, propositions, reglages, droitsEnBase] = await Promise.all([
       lireConversations(),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
@@ -260,26 +271,40 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if (colonneAbsente(r.error, "nuit_active")) r = await sb.from("whatsapp_reglages").select(COLS);
         return lire("whatsapp_reglages", Promise.resolve(r));
       })(),
+      // R371-01 : le catalogue de la base dit si la migration 146 (droits WhatsApp) est passée ; illisible, nul (l'écran accepte les deux règles).
+      (async () => {
+        try {
+          const { data, error } = await sb.rpc("toutes_permissions");
+          return error || !Array.isArray(data) ? null : data.includes("whatsapp.lire");
+        } catch {
+          return null;
+        }
+      })(),
     ]);
     return {
       whatsapp_conversations: conversations || [],
       whatsapp_propositions: propositions || [],
       whatsapp_reglages: reglages || [],
       whatsapp_disponible: conversations !== null && reglages !== null,
+      whatsapp_droits_en_base: droitsEnBase,
       whatsapp_propositions_disponible: propositions !== null,
       whatsapp_tri_disponible: conversations !== null && triDisponible,
       whatsapp_suivi_disponible: conversations !== null && suiviDisponible,
       whatsapp_contacts_disponible: conversations !== null && contactsDisponible,
       whatsapp_nom_disponible: conversations !== null && nomDisponible,
+      whatsapp_rangement_disponible: conversations !== null && rangementDisponible,
+      whatsapp_attribution_disponible: conversations !== null && attributionDisponible,
       whatsapp_pret_disponible: conversations !== null && pretDisponible,
       whatsapp_etapes_disponible: conversations !== null && pretDisponible && etapesDisponible,
     };
   }
 
   // L'organisation de la personne connectée (migration 42) : nom, fuseau, langue. Avant la migration la table manque : liste vide, rien ne casse.
-  // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas.
+  // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas. Pays, indicatif, locale et devise (migration 157,
+  // lus par contexte-org.mjs) : relus sans eux tant que la base ne les a pas, le contexte garde alors son repli historique.
   async function lireOrganisations() {
-    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`);
+    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise`);
+    if (error && /column [^ ]*(?:pays|indicatif|locale|devise)[^ ]* does not exist|Could not find the '(?:pays|indicatif|locale|devise)' column/i.test(error.message || "")) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`));
     if (error && colonneAbsente(error, "libelle_admin")) ({ data, error } = await sb.from("organisations").select(COLONNES_ORGANISATION));
     if (!error) return data || [];
     if (error.code === "42P01" || error.code === "PGRST205" || /relation "[^"]*organisations" does not exist|Could not find the table/i.test(error.message || "")) return [];
@@ -334,7 +359,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     const creer = () => {
       const moi = sb.channel(nom);
       ch = moi;
-      for (const t of tables) moi.on("postgres_changes", { event: "*", schema: "public", table: t }, () => rappel(t));
+      // La charge utile suit le nom de la table (29.11.2026) : l'écran WhatsApp n'y lit que l'identifiant de la ligne et sa conversation, pour
+      // ne relire que ce qui a changé ; le contenu est toujours relu avec la session. Les autres écoutes ne lisent que la table (signature inchangée).
+      for (const t of tables) moi.on("postgres_changes", { event: "*", schema: "public", table: t }, (charge) => rappel(t, charge));
       moi.subscribe((statut, err) => {
         // Un canal retiré par nous (réabonnement, arrêt) envoie CLOSED : ce n'est plus le canal courant, on l'ignore.
         if (arrete || moi !== ch) return;
@@ -427,7 +454,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // table remonte ; l'écran relit avec sa session (RLS). Sans la migration, le canal ne reçoit rien : l'écran relit à chaque échange.
     ecouterAgent(rappel) {
       if (canalAgent) canalAgent.arreter();
-      const moi = canalFiable("gestion-agent", ["agent_conversations", "agent_cartes"], rappel);
+      const moi = canalFiable("gestion-agent", ["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"], rappel);
       canalAgent = moi;
       return () => {
         moi.arreter();
@@ -448,16 +475,26 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // statut_envoi, erreur_envoi (migration 64) : relus sans eux tant que la migration n'est pas appliquée.
     // `inclure` (PR B, « aller au message ») : un message plus ancien que les 500 derniers est chargé quand même, avec une fenêtre autour de
     // lui (FENETRE_MESSAGE avant et après), ajoutée aux 500 derniers. Aussi ancien soit-il, il est trouvé.
-    async whatsappMessages(conversationId, { inclure = "" } = {}) {
+    async whatsappMessages(conversationId, { inclure = "", limite = 500, avant: avantLe = "" } = {}) {
+      // `limite` (repli de l'écran WhatsApp, 29.11.2026) : moins de messages, les plus récents ; 500 au plus.
+      // `avant` (pagination vers le passé) : seulement les messages avant ce curseur { le, id } (R371-03 : même date, identifiant plus petit),
+      // les plus récents d'abord, triés par date puis identifiant comme fusionnerMessages. Une date seule reste acceptée.
+      const max = Math.min(500, Math.max(1, Number(limite) || 500));
       const base = "id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le";
       // repere (migration 100) : relu sans lui tant que la migration n'est pas appliquée.
       // automatique (migration 132) : relu sans lui tant que la migration n'est pas appliquée.
-      let colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique`;
-      const requete = (cols) => sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId);
-      let r = await requete(colonnes).order("envoye_le", { ascending: false }).limit(500);
-      if (colonneAbsente(r.error, "automatique")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere`)).order("envoye_le", { ascending: false }).limit(500);
-      if (colonneAbsente(r.error, "repere")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le`)).order("envoye_le", { ascending: false }).limit(500);
-      if (colonneAbsente(r.error, "statut_envoi")) r = await requete((colonnes = base)).order("envoye_le", { ascending: false }).limit(500);
+      // envoi_id (migration 135) : relu sans lui tant que la migration n'est pas appliquée.
+      let colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique, envoi_id`;
+      const requete = (cols) => {
+        const q = sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId);
+        return avantLe ? q.or(filtreAvant(avantLe)) : q;
+      };
+      const recents = (q) => q.order("envoye_le", { ascending: false }).order("id", { ascending: false }).limit(max);
+      let r = await recents(requete(colonnes));
+      if (colonneAbsente(r.error, "envoi_id")) r = await recents(requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique`)));
+      if (colonneAbsente(r.error, "automatique")) r = await recents(requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere`)));
+      if (colonneAbsente(r.error, "repere")) r = await recents(requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le`)));
+      if (colonneAbsente(r.error, "statut_envoi")) r = await recents(requete((colonnes = base)));
       const lus = verifie(r).reverse();
       if (!inclure || lus.length < 500 || lus.some((m) => m.id === inclure)) return lus;
       const cible = await sb.from("whatsapp_messages").select("envoye_le").eq("id", inclure).eq("conversation_id", conversationId).maybeSingle();
@@ -468,6 +505,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         requete(colonnes).gt("envoye_le", t).order("envoye_le", { ascending: true }).limit(FENETRE_MESSAGE),
       ]);
       return fusionnerFenetre(lus, [...verifie(avant).reverse(), ...verifie(apres)]);
+    },
+    // Quelques messages d'une conversation, par identifiant (100 au plus) : ceux que Realtime vient d'annoncer (nouveau message, statut « remis »
+    // ou « lu »), au lieu des 500 derniers. Mêmes colonnes que whatsappMessages. null si une colonne manque (migration pas appliquée) : l'écran
+    // relit alors le fil entier, qui sait s'en passer.
+    async whatsappMessagesIds(conversationId, ids) {
+      const liste = [...new Set(ids || [])].filter(Boolean).slice(0, 100);
+      if (!liste.length) return [];
+      const cols = "id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le, statut_envoi, erreur_envoi, statut_le, repere, automatique";
+      let r = await sb.from("whatsapp_messages").select(`${cols}, envoi_id`).eq("conversation_id", conversationId).in("id", liste);
+      if (colonneAbsente(r.error, "envoi_id")) r = await sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId).in("id", liste);
+      if (["statut_envoi", "erreur_envoi", "statut_le", "repere", "automatique"].some((c) => colonneAbsente(r.error, c))) return null;
+      return verifie(r);
     },
     // Le dernier message du client d'une conversation (sa date seulement), pour la fenêtre de 24 h du point du soir : une ligne lue au lieu de
     // 500. null s'il n'a jamais écrit ; une erreur de lecture est levée (elle n'est jamais prise pour une fenêtre fermée).
@@ -492,6 +541,74 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.storage.from("whatsapp").createSignedUrl(media.chemin, 300, telecharger ? { download: media.nom || true } : undefined);
       return error || !data ? null : data.signedUrl;
     },
+    // Notes internes d'une conversation (migration 139, lot C) : jamais des messages. null sans la migration (l'écran cache les notes).
+    async whatsappNotes(conversationId) {
+      const { data, error } = await sb.from("whatsapp_notes").select("id, conversation_id, auteur, auteur_nom, texte, cree_le").eq("conversation_id", conversationId).order("cree_le", { ascending: true }).limit(200);
+      if (error) {
+        if (["42P01", "PGRST205"].includes(error.code)) return null;
+        throw new Error(error.message);
+      }
+      return data || [];
+    },
+    // L'auteur, la date et le nom sont posés par la base (déclencheur) ; la RLS vérifie le droit de ranger la conversation.
+    async whatsappAjouterNote({ conversation_id, organisation_id, texte }) {
+      const { data, error } = await sb.from("whatsapp_notes").insert({ conversation_id, organisation_id, texte }).select("id, conversation_id, auteur, auteur_nom, texte, cree_le").single();
+      if (error) throw new Error(error.code === "42501" ? "droit_manquant" : error.message);
+      return data;
+    },
+    async whatsappEffacerNote(id) {
+      const { data, error } = await sb.from("whatsapp_notes").delete().eq("id", id).select("id");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) throw new Error("droit_manquant");
+      return true;
+    },
+    ecouterNotesWhatsApp(rappel) {
+      const moi = canalFiable("gestion-wa-notes", ["whatsapp_notes"], (t, charge) => rappel(charge));
+      return () => moi.arreter();
+    },
+    // Attribution (migration 148, lot D) : les personnes qui lisent WhatsApp dans l'organisation, et attribuer (droit de répondre, vérifié par
+    // la base, journalisé). null sans la migration.
+    async whatsappEquipe() {
+      const { data, error } = await sb.rpc("whatsapp_equipe");
+      if (error) {
+        if (["PGRST202", "42883"].includes(error.code)) return null;
+        throw new Error(error.message);
+      }
+      return data || [];
+    },
+    async whatsappAttribuer(conversationId, userId) {
+      const { data, error } = await sb.rpc("whatsapp_attribuer", { p_conversation: conversationId, p_a: userId || null });
+      if (error) throw new Error(/droit_manquant/.test(error.message || "") ? "droit_manquant" : /personne_sans_acces/.test(error.message || "") ? "personne_sans_acces" : error.message);
+      return data;
+    },
+    // Épingler, archiver, marquer non lue (migration 138, lot C) : la base vérifie le droit de ranger la conversation. Rend la ligne à jour.
+    async whatsappMarquer(conversationId, quoi, oui = true) {
+      const { data, error } = await sb.rpc("whatsapp_marquer", { p_conversation: conversationId, p_quoi: quoi, p_oui: !!oui });
+      if (error) throw new Error(/droit_manquant/.test(error.message || "") ? "droit_manquant" : error.message);
+      return data;
+    },
+    // Brouillons partagés entre appareils (migration 136) : la RLS ne rend que ceux de la personne, sur les conversations qu'elle lit.
+    // null sans la migration (l'écran garde alors ses brouillons dans l'onglet) ; une autre erreur est levée (rien n'est effacé sur un doute).
+    async whatsappBrouillons() {
+      const { data, error } = await sb.from("whatsapp_brouillons").select("id, conversation_id, proposition_id, texte, envoi_id, maj_le").limit(500);
+      if (error) {
+        if (["42P01", "PGRST205"].includes(error.code)) return null;
+        throw error;
+      }
+      return data || [];
+    },
+    // frappe_le (R371-10) : l'heure de la frappe sur cet appareil ; la base refuse une version tapée avant la sienne (« plus_recent »). Part
+    // son âge, pas l'heure : la base la recalcule sur son horloge, une horloge d'appareil décalée ne bloque rien (revue de code du 29.11).
+    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null, frappe_le = null }) {
+      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id, p_frappe_il_y_a_ms: ageFrappe(frappe_le) });
+      if (error) throw error;
+      return data || {};
+    },
+    // Les brouillons de la personne en direct, sur un canal à part : la boîte n'en dépend pas (base sans la migration 136 : rien n'arrive).
+    ecouterBrouillonsWhatsApp(rappel) {
+      const moi = canalFiable("gestion-wa-brouillons", ["whatsapp_brouillons"], (t, charge) => rappel(charge));
+      return () => moi.arreter();
+    },
     // Envoi depuis Gestion (fonction « whatsapp-envoi », avec le jeton de la personne). Rend { ok, message_id } ou { erreur }.
     async whatsappEnvoyer(corps) {
       const { data: s } = await sb.auth.getSession();
@@ -510,7 +627,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // Sans code lisible (passerelle, coupure), le résultat est inconnu : l'écran demande de vérifier dans WhatsApp.
       // « a_retirer » (contenu_interne) : les montants et les noms que la fonction a trouvés dans le texte. « a_confirmer »
       // (montant_a_confirmer) : les montants égaux au net d'un autre service, que la personne confirme avant de renvoyer.
-      return { erreur: (lu && lu.erreur) || "inconnu", a_retirer: lu && Array.isArray(lu.a_retirer) ? lu.a_retirer.map(String) : [], a_confirmer: montantsLus(lu), masque: !!(lu && lu.masque), portee: lu && lu.portee === "autre_service" ? "autre_service" : "catalogue" };
+      // « deja_recu » (migration 135) : ce message est déjà rangé avec cet identifiant d'envoi ; son id permet à l'écran de le retrouver.
+      return { erreur: (lu && lu.erreur) || "inconnu", ...(lu && typeof lu.message_id === "string" ? { message_id: lu.message_id } : {}), a_retirer: lu && Array.isArray(lu.a_retirer) ? lu.a_retirer.map(String) : [], a_confirmer: montantsLus(lu), masque: !!(lu && lu.masque), portee: lu && lu.portee === "autre_service" ? "autre_service" : "catalogue" };
+    },
+    // Photo ou document joint depuis le champ de saisie (WA-01, médias, migration 137) : « whatsapp-envoi » en multipart à « ?piece=1 ».
+    // Le fichier part avec la demande ; la fonction relit son type, contrôle la légende comme un texte et le dépose elle-même. 90 s au plus
+    // (la fonction arrête de lire à 60 s : rien n'est rangé). Rend { ok, message_id } ou { erreur, a_retirer, a_confirmer }.
+    async whatsappEnvoyerPiece({ conversation_id, envoi_id, legende = "", montants_confirmes = [], fichier }) {
+      const { data: s } = await sb.auth.getSession();
+      const jeton = s && s.session && s.session.access_token;
+      if (!jeton) return { erreur: "non_connecte" };
+      const corps = new FormData();
+      corps.append("conversation_id", conversation_id);
+      corps.append("envoi_id", envoi_id);
+      corps.append("legende", legende);
+      if (montants_confirmes.length) corps.append("montants_confirmes", montants_confirmes.join(","));
+      corps.append("fichier", fichier, fichier.name || "piece");
+      let rep;
+      try {
+        rep = await fetch(`${config.SUPABASE_URL}/functions/v1/whatsapp-envoi?piece=1`, { method: "POST", headers: { Authorization: `Bearer ${jeton}`, apikey: config.SUPABASE_ANON_KEY }, body: corps, signal: AbortSignal.timeout(90_000) });
+      } catch {
+        return { erreur: "hors_ligne" };
+      }
+      const lu = await rep.json().catch(() => null);
+      if (rep.ok && lu && lu.ok) return lu;
+      return { erreur: (lu && lu.erreur) || "inconnu", ...(lu && typeof lu.message_id === "string" ? { message_id: lu.message_id } : {}), a_retirer: lu && Array.isArray(lu.a_retirer) ? lu.a_retirer.map(String) : [], a_confirmer: montantsLus(lu), masque: !!(lu && lu.masque), portee: lu && lu.portee === "autre_service" ? "autre_service" : "catalogue" };
     },
     // Voucher en image dans la conversation du client (fonction « whatsapp-envoi » en multipart, migration 73). L'image part avec la demande :
     // la fonction la dépose elle-même dans le bucket privé après tous les contrôles (aucune écriture de stockage depuis le navigateur).
@@ -728,7 +869,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // n'est pas appliquée. 600 lignes : l'équipe entière tient dans la liste.
       const requete = (colonnes) => sb.from("agent_conversations").select(colonnes).eq("entite_id", entiteId).order("maj_le", { ascending: false }).limit(600);
       const base = "id, entite_id, titre, apercu, dossier_id, statut, cree_le, maj_le, user_id";
-      let { data, error } = await requete(`${base}, whatsapp_conversation_id, reponse_par, reponse_le`);
+      // reponse_etape (migration 140, session Assistant) : l'outil en cours côté serveur ; relue sans elle tant que la migration manque.
+      let { data, error } = await requete(`${base}, whatsapp_conversation_id, reponse_par, reponse_le, reponse_etape`);
+      if (error && colonneAbsente(error, "reponse_etape")) ({ data, error } = await requete(`${base}, whatsapp_conversation_id, reponse_par, reponse_le`));
       if (error && colonneAbsente(error, "reponse_par")) ({ data, error } = await requete(`${base}, whatsapp_conversation_id`));
       if (error && colonneAbsente(error, "whatsapp_conversation_id")) ({ data, error } = await requete(base));
       if (error) return null;
@@ -747,15 +890,24 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return error ? [] : (data || []).map((c) => ({ conversation_id: c.conversation_id }));
     },
     // auteur_id et decide_par (migration 133) : qui a écrit, qui a validé. Relus sans eux tant que la migration n'est pas appliquée.
-    async agentFil(id) {
-      const messages = (cols) => sb.from("agent_messages").select(cols).eq("conversation_id", id).order("id", { ascending: true }).limit(400);
+    // Le fil d'une conversation de l'Assistant (29.11.2026, défaut B4 de la session Assistant) : les 400 DERNIERS messages, dans l'ordre (avant :
+    // les 400 premiers, la dernière réponse disparaissait au-delà). `avant` (id d'un message) : la page précédente, les 400 messages d'id
+    // inférieur, sans les cartes. `plusAnciens` : il en reste avant le premier rendu.
+    async agentFil(id, { avant = null } = {}) {
+      const PAGE = 400;
+      const messages = (cols) => {
+        const q = sb.from("agent_messages").select(cols).eq("conversation_id", id);
+        return (avant !== null && avant !== undefined ? q.lt("id", avant) : q).order("id", { ascending: false }).limit(PAGE + 1);
+      };
       const cartes = (cols) => sb.from("agent_cartes").select(cols).eq("conversation_id", id).order("cree_le", { ascending: true });
       const COL_CARTE = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le";
-      let [m, c] = await Promise.all([messages("id, role, contenu, cree_le, auteur_id"), cartes(`${COL_CARTE}, decide_par`)]);
+      const avecCartes = avant === null || avant === undefined;
+      let [m, c] = await Promise.all([messages("id, role, contenu, cree_le, auteur_id"), avecCartes ? cartes(`${COL_CARTE}, decide_par`) : { data: [], error: null }]);
       if (colonneAbsente(m.error, "auteur_id")) m = await messages("id, role, contenu, cree_le");
-      if (colonneAbsente(c.error, "decide_par")) c = await cartes(COL_CARTE);
+      if (avecCartes && colonneAbsente(c.error, "decide_par")) c = await cartes(COL_CARTE);
       if (m.error || c.error) throw new Error((m.error || c.error).message);
-      return { messages: m.data || [], cartes: c.data || [] };
+      const lus = m.data || [];
+      return { messages: lus.slice(0, PAGE).reverse(), cartes: c.data || [], plusAnciens: lus.length > PAGE };
     },
     async agentMajConversation(id, patch) {
       const valeurs = Object.fromEntries(Object.entries(patch).filter(([k]) => ["titre", "statut", "dossier_id"].includes(k)));
@@ -973,6 +1125,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if (done) break;
       }
       return fini ? { ok: true } : { erreur: "coupure" };
+    },
+    // ---- Assistant, vague 2 (PR 372, migrations 142 et 143) : brouillon partagé et pastille de fin de réponse. Table ou fonction absente
+    // (migration pas encore passée) : liste vide ou rien, l'écran reste sur le brouillon de l'onglet et la pastille de la visite.
+    async agentBrouillons(entiteId) {
+      const { data, error } = await sb.from("agent_brouillons").select("conversation_id, texte, pieces, maj_le").eq("entite_id", entiteId);
+      if (error) {
+        if (["42P01", "PGRST205"].includes(error.code)) return [];
+        throw new Error(error.message);
+      }
+      return data || [];
+    },
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
+      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces, p_frappe_le: frappe_le });
+      if (error) {
+        if (["42883", "PGRST202"].includes(error.code)) return { ok: false, raison: "migration_manquante" };
+        throw new Error(error.message);
+      }
+      return data || { ok: false };
+    },
+    async agentReponsesNonVues() {
+      const { data, error } = await sb.from("agent_reponses_non_vues").select("conversation_id, entite_id, resultat, fini_le");
+      return error ? [] : data || [];
+    },
+    async agentReponseVue(conversationId) {
+      await sb.rpc("agent_reponse_vue", { p_conversation: conversationId });
     },
     // Assistant IA (fonction « assistant ») : appelé avec la session de la personne, qui vérifie ses droits côté serveur.
     // Renvoie toujours un objet : la réponse, ou { erreur } avec le code rendu par la fonction (droit, limite, indisponible).

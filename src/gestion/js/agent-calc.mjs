@@ -649,3 +649,18 @@ export function dossiersDeLaCarte(carte, { conv = null, dossiers = [], cartes = 
   const lie = dossier.dossier_lie_id ? dossiers.find((x) => x.id === dossier.dossier_lie_id && !x.annule) || null : null;
   return { dossier, dossiers: lie ? [dossier, lie] : [dossier] };
 }
+
+// Ce qui manque à une carte « dossier » pour se créer d'un geste (audit produit AS-08, 29.11.2026) : la fiche refuse un nouveau client sans
+// nom et un service hors catalogue sans prix (demande.mjs, « Indiquez le nom du client », « Indiquez le prix du transfert privé »). La carte
+// le dit avant le clic, ouvre la fiche sur le champ et ne compte pas dans « Tout valider ». Rend [{ champ: "nom" } | { champ: "prix", i }].
+export function manquesDossier(donnees) {
+  const d = donnees || {};
+  const manques = [];
+  const client = d.client || {};
+  if (!d.client_id && !client.id && !String(client.nom || "").trim()) manques.push({ champ: "nom" });
+  (d.services || []).forEach((s, i) => {
+    if (s && !s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "")) manques.push({ champ: "prix", i });
+  });
+  return manques;
+}
+

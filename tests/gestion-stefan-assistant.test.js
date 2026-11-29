@@ -213,7 +213,8 @@ test("fiche client sans nom de famille : l'écran propose la mise à jour, jamai
   assert.equal(ficheAMettreAJour(conv, { prenom: "Stefan", nom: "", entite_id: "autre" }), null, "fiche partagée d'une autre entreprise");
   assert.equal(ficheAMettreAJour({ ...conv, type_contact: "apporteur" }, { prenom: "Stefan", nom: "", entite_id: ENT }), null);
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
-  assert.match(vue, /const maj = !lectureSeule && peut\("clients\.ecrire"\) && !fichesIgnorees\.has\(c\.id\) \? ficheAMettreAJour\(c, client\) : null;/);
+  // Droit de l'entreprise de la fiche (répondre de n'importe où, 29.11.2026).
+  assert.match(vue, /const maj = !lectureSeule && client && permissionsDe\(client\.entite_id \|\| etat\.entiteId\)\.includes\("clients\.ecrire"\) && !fichesIgnorees\.has\(c\.id\) \? ficheAMettreAJour\(c, client\) : null;/);
   assert.match(vue, /await modifier\("clients", client\.id, maj\);/);
   assert.match(vue, /tr\("\{prenom\} a écrit \{nom\} : mettre à jour la fiche \?"/);
 });

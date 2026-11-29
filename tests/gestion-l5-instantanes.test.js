@@ -96,7 +96,8 @@ test("L5 : réglages de la migration 44 (responsable Anaïs partout) : « Nani �
 export const _ECARTS = ecartsDe;
 test("L5 : prompts et tri de Zwald identiques après reprise (écarts voulus seulement)", () => {
   const apres = generer(APRES, APPELS);
-  const fichiers = fs.readdirSync(ICI).filter((f) => /^zwald-.*\.txt$/.test(f));
+  // zwald-l4-dates-numeros.txt est l'instantané du lot L4 (PR 375), lu par son propre test : hors de ce décompte.
+  const fichiers = fs.readdirSync(ICI).filter((f) => /^zwald-.*\.txt$/.test(f) && f !== "zwald-l4-dates-numeros.txt");
   assert.equal(fichiers.length, Object.keys(apres).length, "un instantané par texte généré");
   for (const f of fichiers) {
     const nom = f.replace(/^zwald-|\.txt$/g, "");

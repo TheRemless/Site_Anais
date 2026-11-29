@@ -17,7 +17,10 @@ export const droitsDuRole = (r) => (r ? (r.tous_droits ? TOUTES_PERMISSIONS : r.
 
 export function permissionsDans(ctx, entiteId) {
   if (actif(ctx.profil) && ctx.profil.super_admin) return TOUTES_PERMISSIONS;
-  return droitsDuRole(roleDans(ctx, entiteId));
+  const r = roleDans(ctx, entiteId);
+  // Comme whatsapp_peut (migration 146) : « tous droits » ne donne WhatsApp qu'avec la portée « toute ».
+  if (r && r.tous_droits && r.portee && r.portee !== "toute") return droitsDuRole(r).filter((p) => !p.startsWith("whatsapp."));
+  return droitsDuRole(r);
 }
 
 // Ce qu'un rôle perd entre deux listes de droits, dans l'ordre de l'écran : la confirmation le nomme (audit n° 40).
@@ -45,6 +48,8 @@ export function droitsProposes(fonctionnement) {
     if (p.code.startsWith("fiduciaire.")) return mode !== "sur_mesure";
     if (p.code === "vouchers.seul") return mode === "taxi";
     if (p.code === "catalogue.ecrire") return mode === "sur_mesure";
+    // WhatsApp (lot D) : seulement les entreprises du numéro (excursions, taxi) ; la base garde la même règle (whatsapp_peut).
+    if (p.code.startsWith("whatsapp.")) return mode !== "sur_mesure";
     if (p.code.startsWith("documents.") && docs) return !!docs[p.code];
     return true;
   }).map((p) => (p.code.startsWith("documents.") && docs ? { ...p, groupe: docs.groupe, libelle: docs[p.code] } : p));

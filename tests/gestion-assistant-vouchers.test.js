@@ -265,7 +265,10 @@ test("écran : cartes faites dans le navigateur avec le rendu et l'envoi habitue
   const envoi = lire("src/gestion/js/views/voucher-envoi.mjs");
   assert.match(envoi, /export async function imageVoucher\(x, contexte = undefined\) \{\n\s+return imageDuRendu\(renderVoucher\(x, contexte\)\);/);
   const agent = lire("src/gestion/js/views/agent.mjs");
-  assert.match(agent, /else if \(ev\.t === "vouchers"\) \{\n\s+etape\.before\(cartesVouchers\(ev\.vouchers\)\);/);
+  // Pendant la réponse, les vouchers arrivent comme un élément du fil (même rendu que relu en base, agent-envois.mjs).
+  assert.match(agent, /else if \(estEvenementItem\(ev\)\) \(fermerBulle\(\), ajouterItemVivant\(itemDe\(ev\)\)\);/);
+  assert.match(lire("src/gestion/js/agent-envois.mjs"), /export const EVENEMENTS_ITEM = \["carte", "planning", "vouchers", "souvenir"\];/);
+  assert.match(agent, /: \{ genre: "vouchers", vouchers: ev\.vouchers \}\);/);
   assert.match(agent, /if \(it\.genre === "vouchers"\) return cartesVouchers\(it\.vouchers\);/);
   // L'écran thaï de Mook n'est pas touché.
   assert.doesNotMatch(lire("src/gestion/js/views/voucher-rapide.mjs"), /trouver_vouchers|agent-vouchers/);

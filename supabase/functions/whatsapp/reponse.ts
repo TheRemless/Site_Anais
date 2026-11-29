@@ -20,7 +20,8 @@ import { lireMemoire } from "../agent/memoire-lecture.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
-import { dateBangkok, reglagesAssistant } from "../assistant/calc.js";
+import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
+import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
@@ -369,13 +370,15 @@ async function preparer(
       console.error("whatsapp : ton de Nani", String(err?.message || err).slice(0, 120));
       return "";
     });
+    // « Aujourd'hui » dans le fuseau de l'organisation de la conversation (lot L4). Illisible : le repli historique, comme avant le lot.
+    const jourOrganisation = dateOrganisation(await lireContexte(db, conv.organisation_id).catch(() => contexteDe(null)));
     const unifieConsignes = unifie && autre ? { entreprises: [{ nom: ent.nom, slug: ent.slug, reglages }, { nom: autre.nom, slug: autre.slug, reglages: reglagesAutre }] } : null;
     // Les nets du catalogue : ils écartent les souvenirs dont un montant leur est égal (agent/memoire-lecture.js), puis servent au contrôle.
     const lusNets = await netsPourControle(db, ids);
     // Mémoire de l'entreprise (migration 186), en lecture seule : ses habitudes et les souvenirs du client relié à la conversation, jamais
     // ceux d'un partenaire ou d'un contact sans fiche. La préparation n'écrit jamais dans la mémoire (retenir n'est pas dans ses outils).
     const memoire = await lireMemoire(db, { entites: [ent.id], clients: client ? [client.id] : [], nets: lusNets, service: true });
-    const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, habitudes: memoire.habitudes, souvenirs: client ? memoire.parClient.get(client.id) || [] : [], aujourdhui: dateBangkok(), ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv), pays: await paysOrganisation(db, conv.organisation_id) });
+    const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, habitudes: memoire.habitudes, souvenirs: client ? memoire.parClient.get(client.id) || [] : [], aujourdhui: jourOrganisation, ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv), pays: await paysOrganisation(db, conv.organisation_id) });
     const historique: Record<string, unknown>[] = [{ role: "user", content: [{ type: "text", text: texte }] }];
     // Le contrôle de la réponse ne compte comme « source » que les prix et heures rendus par les outils : pas les montants écrits par le client.
     const memo = memoDepuis([], { signer: signe(reglages), prestataires, entreprise: ent.nom, entreprises: unifie && autre ? [autre.nom] : [], prenoms: [...new Set([ra.responsable, ...((await prenomsEquipe(db, conv.organisation_id)) || [])].filter(Boolean))] });

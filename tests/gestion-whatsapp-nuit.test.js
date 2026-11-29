@@ -271,7 +271,8 @@ test("B1 : un seul message du client la nuit, puis le message automatique : aRep
 test("B1 : le bouton « Préparer une réponse » reste affiché au matin", () => {
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   // carteProposition (et ligneSansReponse qu'elle appelle) décide sur le dernier message : elle reçoit la liste sans le message de nuit.
-  assert.match(vue, /carteProposition\(c, prop, messages\.filter\(\(m\) => !m\.automatique\)\)/);
+  // enBase : les messages sans la bulle « envoi… » posée par l'écran (29.11.2026).
+  assert.match(vue, /carteProposition\(c, prop, enBase\.filter\(\(m\) => !m\.automatique\)\)/);
   assert.equal((vue.match(/carteProposition\(c, prop, /g) || []).length, 1);
   const decisifs = nuit.filter((m) => !m.automatique);
   assert.equal(decisifs[decisifs.length - 1].sens, "entrant", "condition du bouton : le dernier message décisif est du client");
@@ -341,7 +342,7 @@ test("I2, M5 à M8 : fiche partenaire, rattrapage par le cron, reprise courte, s
   assert.match(MIGRATION, /function whatsapp_recalculer_dernier\(p_conversation uuid\) returns void language sql security definer set search_path = public, pg_temp/);
   const nuitTs = lire("supabase/functions/whatsapp/nuit.ts");
   assert.equal((nuitTs.match(/console\.error\("message de nuit : TELNYX_API_KEY absente/g) || []).length, 2);
-  assert.match(lire("src/gestion/js/store-local.mjs"), /!ecritWhatsApp\(null\)\) throw new Error/);
+  assert.match(lire("src/gestion/js/store-local.mjs"), /!unDesDeux\("whatsapp\.regler"\)\) throw new Error/);
   assert.match(lire("src/gestion/js/views/whatsapp-reglages.mjs"), /lu\.valeurs\.luLe = reglageNuit\(r\)\.modifieLe/);
   assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_lu_le: luLe/);
 });
