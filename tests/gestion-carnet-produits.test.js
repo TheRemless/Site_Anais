@@ -8,11 +8,12 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { origineAdmise, originesAdmises, origineCarnet, estPageCarnet, sansCodeCarnet, CHEMIN_CARNET as CHEMIN_FONCTION, lireOrigines, ORIGINES_DEFAUT, ORIGINES_CARNET, ORGANISATION_ZWALD, lireDemande, notification, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
-import { PRODUITS_CARNET, CHEMIN_CARNET } from "../src/gestion/js/carnet-produits.mjs";
+import { siteDeRepli } from "../supabase/functions/demande-site/repli.js";
+import { origineAdmise, originesDuSite, privePourOrigine, estPagePrivee, sansCode, lireDemande, notification, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
+import { PRODUITS_CARNET, CHEMIN_CARNET, ORIGINES_CARNET } from "../src/gestion/js/carnet-produits.mjs";
 import { PRODUITS_SITE } from "../src/gestion/js/site-produits.mjs";
 import { lireMessage, ajusterAgesCarnet, offresDuService, clientsProches, indexClientsParTelephone, clientParTelephone, fichesParNumero, optionDuSite, notesDemande } from "../src/gestion/js/demande-calc.mjs";
-import { estCarnet, carnetDeLaDemande, titreCarnet, champsCarnet, autresSorties, texteDemande, nomProduit, titreOption, optionsProduit, demandeTarifee, changements, reponseConfirmation } from "../src/gestion/js/demandes-site-calc.mjs";
+import { estCarnet, libelleCarnet, carnetDeLaDemande, titreCarnet, champsCarnet, autresSorties, texteDemande, nomProduit, titreOption, optionsProduit, demandeTarifee, changements, reponseConfirmation } from "../src/gestion/js/demandes-site-calc.mjs";
 import { typeVoucherDeduit, commissionPrevue, fraisDeParc } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-11-22";
@@ -43,24 +44,36 @@ const corps = (o) => JSON.stringify({ brand: "secret", product_id: "pig-island-l
   page_url: "https://zwaldtravelplanner.com/carnet/koh-samui-excursions-bateau-xc8do3/", message: "Booking request: Pig Island and Koh Tan by private longtail, 4 hours – Whole boat\nDate: Sun 20 Dec 2026\nGuests: 2 adults, 2 children (ages 5 and 9)\nPickup: Hotel Example, Chaweng\nName: Anna Keller\nEstimated total: 4,500 THB", ...o });
 
 // ---- La fonction publique -----------------------------------------------------------------------------------------------------------
-const ORIGINES = originesAdmises(ORIGINES_DEFAUT);
-const lire = (o, origine = "https://zwaldtravelplanner.com") => lireDemande(corps(o), { aujourdhui: AJD, origines: ORIGINES_DEFAUT, origine });
+// Le site de Zwald tel que la migration 159 le reprend dans la table « sites » (la fonction le lit par site_de_l_origine) : plus rien de ZTP dans le code.
+const SITE_ZWALD = {
+  id: "site-zwald", organisation_id: "00000000-0000-0000-0000-00000000a000", origines: ["https://secrettravelandtour.com", "https://www.secrettravelandtour.com"], marques: ["secret", "taxi"],
+  pages_privees: [{ origines: ["https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com"], chemin: "/carnet/", marques: ["secret"], libelle: "Carnet ZTP" }], turnstile: false, turnstile_obligatoire: false,
+};
+const PAGES = SITE_ZWALD.pages_privees;
+const estPageCarnet = (u) => estPagePrivee(u, PAGES);
+const sansCodeCarnet = (u) => sansCode(u, PAGES);
+const origineCarnet = (o) => !!privePourOrigine(SITE_ZWALD, o);
+const lire = (o, origine = "https://zwaldtravelplanner.com") => lireDemande(corps(o), { aujourdhui: AJD, site: SITE_ZWALD, origine });
 
-test("demande-site : les pages du carnet de ZTP sont une origine admise, les autres sites non", () => {
-  for (const o of ["https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com", "https://secrettravelandtour.com", "http://localhost:8080"]) assert.ok(origineAdmise(o, ORIGINES), o);
-  for (const o of [null, "", "http://zwaldtravelplanner.com", "https://zwaldtravelplanner.com.evil.example", "https://evil.zwaldtravelplanner.com", "https://zwaldtravelplanner.com:8443", "https://evil.example"]) assert.equal(origineAdmise(o, ORIGINES), false, String(o));
-  assert.deepEqual(ORIGINES_CARNET, ["https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com"]);
-  // Le site Secret d'avant n'a pas changé : lireOrigines et ORIGINES_DEFAUT ne portent pas ZTP.
-  assert.deepEqual(lireOrigines(""), ORIGINES_DEFAUT);
-  assert.ok(!ORIGINES_DEFAUT.some(origineCarnet));
+test("demande-site : les pages privées du site (carnet de ZTP chez Zwald) sont une origine admise, les autres sites non", () => {
+  for (const o of ["https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com", "https://secrettravelandtour.com"]) assert.ok(origineAdmise(o, SITE_ZWALD), o);
+  for (const o of [null, "", "http://zwaldtravelplanner.com", "https://zwaldtravelplanner.com.evil.example", "https://evil.zwaldtravelplanner.com", "https://zwaldtravelplanner.com:8443", "https://evil.example"]) assert.equal(origineAdmise(o, SITE_ZWALD), false, String(o));
+  assert.deepEqual(originesDuSite(SITE_ZWALD), ["https://secrettravelandtour.com", "https://www.secrettravelandtour.com", "https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com"]);
+  // La machine de développement : seulement pour le site de repli (secret SITE_ORGANISATION), jamais pour un site de la table.
+  assert.equal(origineAdmise("http://localhost:8080", SITE_ZWALD), false);
+  assert.ok(origineAdmise("http://localhost:8080", siteDeRepli({ organisation: SITE_ZWALD.organisation_id, origines: "https://secrettravelandtour.com" })));
+  assert.equal(origineAdmise("https://secrettravelandtour.com", null), false, "sans site reconnu, rien n'est admis");
 });
 
-test("demande-site : les origines de ZTP ne comptent que pour l'organisation Zwald, jamais pour le site d'un autre client", () => {
-  const autre = ["https://ride.example"];
-  assert.deepEqual(originesAdmises(autre, "11111111-1111-1111-1111-111111111111"), autre);
-  assert.equal(origineAdmise("https://zwaldtravelplanner.com", originesAdmises(autre, "11111111-1111-1111-1111-111111111111")), false);
-  assert.ok(origineAdmise("https://zwaldtravelplanner.com", originesAdmises(autre, ORGANISATION_ZWALD)));
-  assert.ok(origineAdmise("https://ride.example", originesAdmises(autre, ORGANISATION_ZWALD)), "le réglage SITE_ORIGINES reste admis");
+test("demande-site : les pages privées ne comptent que pour le site qui les déclare, jamais pour le site d'un autre client", () => {
+  const autre = { id: "site-ride", organisation_id: "11111111-1111-1111-1111-111111111111", origines: ["https://ride.example"], marques: ["ride-co"], pages_privees: [] };
+  assert.equal(origineAdmise("https://zwaldtravelplanner.com", autre), false);
+  assert.equal(privePourOrigine(autre, "https://zwaldtravelplanner.com"), null);
+  assert.ok(origineAdmise("https://ride.example", autre));
+  // Le repli transitoire (repli.js) ne porte le carnet que pour l'organisation de Zwald, comme master.
+  assert.deepEqual(siteDeRepli({ organisation: "11111111-1111-1111-1111-111111111111", origines: "https://ride.example" }).pages_privees, []);
+  assert.deepEqual(siteDeRepli({ organisation: SITE_ZWALD.organisation_id, origines: "https://ride.example" }).pages_privees, PAGES);
+  assert.equal(siteDeRepli({ organisation: "", origines: "https://ride.example" }), null, "sans SITE_ORGANISATION, aucun repli : plus d'organisation par défaut");
 });
 
 test("demande-site : depuis une page du carnet, seule la marque « secret » est admise", () => {
@@ -86,7 +99,7 @@ test("demande-site : depuis une page du carnet, seule la marque « secret » est
 });
 
 test("demande-site : depuis une page du carnet, corps trop gros, champ piège et formats sont contrôlés comme ailleurs", () => {
-  assert.equal(erreurDe(() => lireDemande("x".repeat(TAILLE_MAX + 1), { aujourdhui: AJD, origines: ORIGINES_DEFAUT, origine: "https://zwaldtravelplanner.com" })).code, "trop_gros");
+  assert.equal(erreurDe(() => lireDemande("x".repeat(TAILLE_MAX + 1), { aujourdhui: AJD, site: SITE_ZWALD, origine: "https://zwaldtravelplanner.com" })).code, "trop_gros");
   assert.equal(erreurDe(() => lire({ message: "x".repeat(TAILLE_MAX) })).code, "trop_gros");
   assert.deepEqual(lire({ website: "http://spam.example" }), { piege: true });
   // Le piège passe avant la marque : un robot ne se voit pas répondre autre chose qu'un « ok ».
@@ -106,7 +119,7 @@ test("demande-site : depuis les origines de ZTP, seule une page /carnet/ de la r
     "https://secrettravelandtour.com/carnet/x/", "http://localhost:8080/carnet/x/", "https://evil.example/carnet/x/", "javascript:alert(1)", "/carnet/x/", "", null]) {
     assert.deepEqual(erreurDe(() => lire({ page_url })), { code: "page", champ: "page_url" }, String(page_url));
   }
-  assert.deepEqual(erreurDe(() => lireDemande(JSON.stringify({ brand: "secret", product_id: "x" }), { aujourdhui: AJD, origines: ORIGINES_DEFAUT, origine: "https://zwaldtravelplanner.com" })), { code: "page", champ: "page_url" }, "page_url absente");
+  assert.deepEqual(erreurDe(() => lireDemande(JSON.stringify({ brand: "secret", product_id: "x" }), { aujourdhui: AJD, site: SITE_ZWALD, origine: "https://zwaldtravelplanner.com" })), { code: "page", champ: "page_url" }, "page_url absente");
   // Autre marque, même avec une bonne page : refus sur brand.
   assert.deepEqual(erreurDe(() => lire({ brand: "taxi", page_url: carnet })), { code: "marque", champ: "brand" });
   // Le champ piège passe avant tout : un robot reçoit « ok » sans rien écrire.
@@ -136,14 +149,23 @@ test("demande-site : la page d'une requête est comparée à l'origine de la req
   assert.equal(demandeTarifee({ ...D, page_url: l.page_url, message: "Booking request: x\nGuests: 1 adult, 1 child (age 12)", produit_id: "ang-thong-big-boat" }).plusGrands, undefined);
 });
 
-test("constantes uniques : organisation Zwald et chemin du carnet", () => {
-  assert.equal(CHEMIN_CARNET, CHEMIN_FONCTION);
-  assert.equal(ORGANISATION_ZWALD, "00000000-0000-0000-0000-00000000a000");
-  const index = fs.readFileSync(new URL("../supabase/functions/demande-site/index.ts", import.meta.url), "utf8");
-  assert.ok(!index.includes(ORGANISATION_ZWALD), "index.ts prend l'organisation de calc.js");
-  assert.match(index, /ORGANISATION_ZWALD/);
+test("plus d'organisation ni d'adresse de Zwald dans la fonction : tout vient de la ligne « sites » reprise par la migration 159", () => {
+  const index = fs.readFileSync(new URL("../supabase/functions/demande-site/index.ts", import.meta.url), "utf8") + fs.readFileSync(new URL("../supabase/functions/demande-site/serveur.js", import.meta.url), "utf8");
   const calc = fs.readFileSync(new URL("../supabase/functions/demande-site/calc.js", import.meta.url), "utf8");
-  assert.doesNotMatch(calc.replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, ""), /\/carnet\/(?!")/, "le chemin n'est écrit qu'une fois dans le code de calc.js");
+  const code = (t) => t.replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
+  for (const [nom, t] of [["index.ts", index], ["calc.js", calc]]) {
+    assert.doesNotMatch(code(t), /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/, `${nom} : aucun uuid`);
+    assert.doesNotMatch(code(t), /zwaldtravelplanner|secrettravelandtour|\/carnet\/|ORGANISATION_ZWALD|\["secret"|=== "secret"/, `${nom} : ni adresse, ni marque, ni chemin de Zwald`);
+  }
+  assert.match(index, /rpc\("site_de_l_origine"/);
+  // Le repli transitoire est le seul fichier qui garde Zwald, chaque ligne marquée, et il disparaît avec la migration 175.
+  const repli = fs.readFileSync(new URL("../supabase/functions/demande-site/repli.js", import.meta.url), "utf8");
+  for (const ligne of repli.split("\n").filter((l) => !l.trim().startsWith("//")).filter((l) => /[0-9a-f]{8}-[0-9a-f]{4}-|zwaldtravelplanner|secrettravelandtour/.test(l))) assert.match(ligne, /code-en-dur: repli transitoire L12/, ligne);
+  // L'outil garde ces adresses en repli transitoire (lignes d'avant la migration 159) : ce sont celles de la reprise de Zwald.
+  const m159 = fs.readFileSync(new URL("../docs/gestion/migration-159-sites.sql", import.meta.url), "utf8");
+  for (const o of ORIGINES_CARNET) assert.ok(m159.includes(`'${o}'`), o);
+  assert.ok(m159.includes(`'${CHEMIN_CARNET}'`) && m159.includes("'Carnet ZTP'"));
+  for (const o of SITE_ZWALD.origines) assert.ok(m159.includes(`'${o}'`), o);
   const client = fs.readFileSync(new URL("../src/gestion/js/demandes-site-calc.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(client.replace(/\/\/ .*$/gm, ""), /\/carnet\//, "l'outil prend CHEMIN_CARNET de carnet-produits.mjs");
 });
@@ -153,7 +175,11 @@ test("demande-site : la notification dit Carnet ZTP pour une demande du carnet, 
   assert.equal(n.titre, "Nouvelle demande Secret Travel & Tour");
   assert.match(n.corps, /^Carnet ZTP, Pig Island and Koh Tan by private longtail, 4 hours \(Whole boat\), 2 adultes, 2 enfants, dimanche 20$/);
   assert.ok(!/Anna|Keller|Chaweng|\+41/.test(JSON.stringify(n)));
-  assert.doesNotMatch(notification({ ...lire({}), page_url: "https://secrettravelandtour.com/tours/4-islands/" }, AJD, "Secret").corps, /Carnet/);
+  assert.equal(lire({}).page_privee, "Carnet ZTP", "le libellé de la page privée est écrit avec la demande");
+  assert.doesNotMatch(notification({ ...lire({}), page_privee: null }, AJD, "Secret").corps, /Carnet/);
+  assert.equal(lire({ page_url: "https://secrettravelandtour.com/tours/4-islands/" }, "https://secrettravelandtour.com").page_privee, null);
+  // Dans la langue de la personne : l'anglais pour un profil anglais.
+  assert.match(notification(lire({}), AJD, "Secret Travel & Tour", { langue: "en" }).corps, /^Carnet ZTP, Pig Island and Koh Tan by private longtail, 4 hours \(Whole boat\), 2 adults, 2 children, Sunday 20$/);
 });
 
 // ---- Le catalogue et ses identifiants -------------------------------------------------------------------------------------------------
@@ -497,8 +523,14 @@ test("« du carnet » : l'origine de la page compte autant que son chemin, côt�
   assert.ok(estPageCarnet(ztp.page_url));
   assert.match(notification(ztp, AJD, "Secret").corps, /^Carnet ZTP, /);
   assert.ok(estCarnet(D) && estCarnet({ ...D, page_url: "https://www.zwaldtravelplanner.com/carnet/essai-abc123/" }));
-  // Les adresses de ZTP de l'outil sont celles de la fonction.
-  return import("../src/gestion/js/carnet-produits.mjs").then((m) => assert.deepEqual(m.ORIGINES_CARNET, ORIGINES_CARNET));
+  // Les adresses de repli de l'outil sont celles de la page privée de Zwald (reprise de la migration 159).
+  assert.deepEqual(ORIGINES_CARNET, PAGES[0].origines);
+  // Ligne écrite par la fonction d'avant juste après la migration (page_privee null) : encore reconnue par son adresse, même étiquette.
+  assert.ok(estCarnet({ ...D, page_privee: null }));
+  assert.equal(libelleCarnet({ ...D, page_privee: null }), "Carnet ZTP");
+  assert.equal(libelleCarnet({ ...D, page_privee: "Guide privé" }), "Guide privé");
+  assert.equal(estCarnet({ ...D, page_url: fauxSecret, page_privee: null }), false);
+  assert.equal(libelleCarnet({ ...D, page_url: fauxSecret, page_privee: null }), "");
 });
 
 test("âges : l'enfant compté adulte quitte la liste des âges (il n'est plus compté deux fois), ses âges déclarés restent dans les notes du dossier", () => {
@@ -683,10 +715,21 @@ test("une seule définition de « page du carnet » : la fonction et l'outil dé
     // Ce que la fonction écrit pour une requête partie de cette origine : une page du carnet n'est « du carnet » que si elle l'est pour les deux.
     let origine = null;
     try { origine = new URL(url).origin; } catch { /* pas une adresse */ }
-    if (!origine || !origineAdmise(origine, ORIGINES)) continue;
+    if (!origine || !origineAdmise(origine, SITE_ZWALD)) continue;
     let ligne = null;
     try { ligne = lire({ page_url: url }, origine); } catch { /* refus : la requête du carnet doit être une page du carnet */ }
-    assert.equal(ligne ? estCarnet({ page_url: ligne.page_url }) : false, attendu, `écrit en base : ${url}`);
+    assert.equal(ligne ? estCarnet(ligne) : false, attendu, `écrit en base : ${url}`);
+    assert.equal(ligne ? estCarnet({ page_url: ligne.page_url }) : false, attendu, `repli par l'adresse : ${url}`);
     if (origineCarnet(origine)) assert.equal(!!ligne, attendu, `une requête de ZTP n'est admise que pour une page du carnet : ${url}`);
   }
+});
+
+test("R378-11 : un libellé de page privée choisi par une agence n'est jamais lu comme une clé du dictionnaire", async () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/demandes-site.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(vue, /tr\(libelleCarnet\(/, "plus de tr() sur un libellé libre");
+  assert.match(vue, /l === LIBELLE_REPRIS \? tr\(LIBELLE_REPRIS\) : l/);
+  // Le danger reproduit : une clé comme « constructor » existe sur tout objet du dictionnaire.
+  const { EN } = await import("../src/gestion/js/i18n-en.mjs");
+  assert.equal(typeof EN.constructor, "function");
+  assert.equal(libelleCarnet({ page_privee: "constructor" }), "constructor", "le libellé reste un texte");
 });

@@ -545,7 +545,8 @@ export async function vueAgent(idOuvert = "") {
     champ.value = texteBase;
     ajuster();
     noteBrouillon.replaceChildren(
-      tr("Ce brouillon a été modifié sur un autre appareil."),
+      // Texte vide en base : le brouillon a été envoyé ou vidé ailleurs après la frappe d'ici (trace de la migration 142).
+      texteBase ? tr("Ce brouillon a été modifié sur un autre appareil.") : tr("Ce brouillon a été envoyé ou vidé sur un autre appareil."),
       " ",
       h("button", { class: "lien", type: "button", onclick: () => ((noteBrouillon.hidden = true), (champ.value = texteIci), champ.dispatchEvent(new Event("input")), champ.focus()) }, tr("Remettre le texte de cet appareil"))
     );

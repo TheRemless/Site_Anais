@@ -8,11 +8,11 @@
 // nomPage : le nom français que la page de Koh Samui donne à la sortie (première ligne du récapitulatif WhatsApp), pour reconnaître un récapitulatif collé (carnet-colle.mjs).
 // prestation : l'identifiant du tarif dans la base, md5('carnet:' + cle) ; cle : « sortie|option|ligne » (le SQL privé donnees-secret-<guide>.sql, hors dépôt, écrit les mêmes).
 // Un nouveau guide s'ajoute ici avec son SQL privé (dossier ~/Desktop/Site_Anais-import/) ; rien du code n'est propre à un guide.
-// Le chemin d'une page du carnet sur le site de ZTP. Copie de CHEMIN_CARNET de supabase/functions/demande-site/calc.js (une fonction Supabase n'importe pas
-// depuis src/) : tests/gestion-carnet-produits.test.js les tient égales.
+// Une demande « du carnet » (page privée d'un site) se reconnaît à demandes_site.page_privee, écrit par la fonction demande-site depuis la ligne « sites »
+// de l'organisation (migration 159). Repli transitoire, pour une ligne lue avant la migration 159 (colonne absente), à retirer avec le second temps du
+// lot L12 (migration 175) : l'adresse de la page, sur l'une de ces origines ET sous ce chemin. Ce sont celles de la reprise de Zwald dans la migration 159.
 export const CHEMIN_CARNET = "/carnet/";
-// Les origines des pages du carnet (copie de ORIGINES_CARNET de la fonction) : une demande n'est « du carnet » que si sa page est sur l'une d'elles ET sous ce chemin.
-export const ORIGINES_CARNET = ["https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com"];
+export const ORIGINES_CARNET = ["https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com"]; // code-en-dur: repli transitoire L12, retiré par la migration 175
 // Le guide de Koh Lanta n'a pas de copie ici : il envoie les identifiants des sorties du site Secret (site-produits.mjs). Voici celles qu'il propose, dans l'ordre du tableau
 // de docs/gestion/carnet-aonang-lanta.md (« Proposer une autre sortie » ne liste que celles-là pour une demande de ce guide ; un test tient le tableau et cette liste égaux).
 export const SORTIES_KOH_LANTA = ["4-islands", "koh-rok-koh-haa", "koh-phi-phi", "mangroves", "fishing-trip", "sunrise-raft", "sunset-dinner-raft", "atv", "batik", "cooking-class", "elephant-sanctuary", "go-kart", "kayak", "mangrove-kayaking", "scuba-diving", "rental", "speedboat-ferry"];

@@ -403,6 +403,13 @@ ok((await service("update organisations set fuseau = 'Asia/Bangkok' where id = $
 await db.exec("set session_replication_role = replica"); await db.query("update organisations set fuseau = 'Mars/Olympus' where id = $1", [B]); await db.exec("set session_replication_role = origin");
 ok((await fin(u.empB, B, "2026-11-29T23:30:00Z")) === "2026-11-30T07:00:00.000Z", "R382-02 : fuseau inconnu, repli UTC sans erreur");
 await db.query("update organisations set fuseau = 'Europe/Lisbon' where id = $1", [B]);
+const declFuseau = (await db.query("select t.tgname from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'organisations' and not t.tgisinternal and t.tgname like '%fuseau%' order by 1")).rows.map((r) => r.tgname);
+ok(declFuseau.join(",") === "organisations_fuseau_valide", `un seul contrôle du fuseau sur organisations, celui de la 157 (${declFuseau.join(", ")})`);
+await db.exec("drop trigger organisations_fuseau_valide on organisations");
+let sans157 = null;
+try { await db.exec(lire(M178)); } catch (e) { sans157 = e.message; await db.exec("rollback").catch(() => {}); }
+ok(/migration 157/.test(sans157 || ""), `sans la 157, la 178 échoue tout de suite avec un message clair (${(sans157 || "aucune erreur").slice(0, 90)})`);
+await db.exec("create trigger organisations_fuseau_valide before insert or update of fuseau on organisations for each row execute function organisations_fuseau_valide()");
 ok(!/from pg_timezone_names/.test((await un("select prosrc from pg_proc where proname = 'notification_fin_silence'")).prosrc), "R382-02 : notification_fin_silence ne lit plus pg_timezone_names");
 let t382 = performance.now();
 for (let i = 0; i < 30; i++) await fin(u.empB, B, "2026-11-29T23:30:00Z");
@@ -498,6 +505,7 @@ ok((await un("select to_regclass('preferences_notifications') t")).t === null, "
 ok((await canal(u.adminA, A, ent.secret, "whatsapp.conversation_attribuee", "push")) === true, "retour-178 : notifier() revient aux défauts du catalogue");
 r = await notifier(A, "rappel.veille", { personnes: [u.adminA] }, { textes: textes("Après retour 178") }, "retour:178");
 ok(r.creees === 1, "retour-178 : notifier() fonctionne encore");
+ok((await un("select count(*)::int n from pg_trigger where tgname = 'organisations_fuseau_valide'")).n === 1, "retour-178 : le contrôle du fuseau de la 157 reste en place");
 await db.exec(lire("retour-177-notifications.sql"));
 ok((await un("select to_regclass('notifications') a, to_regclass('notifications_envois') b, to_regclass('notifications_types') c, to_regproc('notifier') d")).a === null, "retour-177 : tables et fonctions retirées");
 ok((await un("select count(*)::int n from abonnements_push")).n > 0, "retour-177 : les abonnements des appareils restent");

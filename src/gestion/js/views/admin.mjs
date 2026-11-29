@@ -4,13 +4,16 @@ import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
 import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
-import { accesChoisis, messageInvitation, messageLien } from "../compte-calc.mjs";
+import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien } from "../compte-calc.mjs";
 import { h, champ, modal, toast, slug, confirmer, icone, saisie } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
 import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs";
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
+
+// Les refus d'invitation nomment le rôle d'administration comme l'organisation (L6).
+const messageInvitation = (code) => messageInvitationDe(code, organisation());
 
 const PORTEES = [
   ["toute", N_("Tous les dossiers de l'entreprise")],
@@ -388,10 +391,11 @@ export function reprendreClientModal(client, apres = () => {}) {
 }
 
 function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourClient = false }) {
-  const message = messageLien({ lien, langue, type, nom });
+  const langueOrganisation = (organisation() || {}).langue;
+  const message = messageLien({ lien, langue, type, nom, langueOrganisation });
   const zone = h("textarea", { id: "lien-texte", rows: 7, readonly: true });
   zone.value = message;
-  const objet = langue === "en" ? (type === "invite" ? "Your access to Gestion" : "Your Gestion password") : type === "invite" ? "Votre accès à Gestion" : "Votre mot de passe Gestion";
+  const objet = objetLien({ langue, type, langueOrganisation });
   let fermer;
   fermer = modal(
     titre,
