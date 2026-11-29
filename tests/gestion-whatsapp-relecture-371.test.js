@@ -128,3 +128,17 @@ test("R371-05 : une région polie, hors de la liste des bulles, alimentée par l
   assert.match(en, /"Nouveau message de \{nom\}": "New message from \{nom\}"/);
   assert.match(en, /"\{n\} nouveaux messages de \{nom\}": "\{n\} new messages from \{nom\}"/);
 });
+
+// ---- R371-06 : purge des événements de notification, reprise par le socle --------------------------------------------------------------------
+test("R371-06 : purger_whatsapp efface les événements de plus de 30 jours ; le retour remet la purge de la 64 ; la reprise par L21 est écrite", () => {
+  const m147 = lire("docs/gestion/migration-147-whatsapp-notifications.sql");
+  assert.match(m147, /create or replace function purger_whatsapp\(org uuid\)[\s\S]*delete from notifications_evenements where organisation_id = org and cree_le < now\(\) - interval '30 days';/);
+  const r147 = lire("docs/gestion/retour-147-whatsapp-notifications.sql");
+  assert.match(r147, /create or replace function purger_whatsapp\(org uuid\)/);
+  assert.doesNotMatch(r147.slice(r147.indexOf("create or replace function purger_whatsapp")), /notifications_evenements/);
+  const doc = lire("docs/gestion/whatsapp.md");
+  assert.match(doc, /## Pour le système de notifications \(migration 147, reprise par le socle L19 et L21\)/);
+  assert.match(doc, /\*\*Remplacer le corps de `whatsapp_signaler`\*\*/);
+  assert.match(doc, /\*\*Supprimer `notifications_evenements`\*\*/);
+  assert.match(doc, /whatsapp_lit_pour\(user, org\)/);
+});

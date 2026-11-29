@@ -300,3 +300,15 @@ where not coalesce(r.tous_droits, false)
   and e.slug in ('secret', 'taxi')
 order by o.nom, e.slug, r.nom;
 ```
+
+## Pour le système de notifications (migration 147, reprise par le socle L19 et L21)
+
+La migration 147 écrit, en un seul endroit (`whatsapp_signaler`), trois événements dans `notifications_evenements` : `whatsapp.message_recu` (déclencheur sur un message entrant), `whatsapp.conversation_attribuee` (`whatsapp_attribuer`, migration 148) et `whatsapp.envoi_echoue` (déclencheur sur `statut_envoi` passé à « echec »). Seulement des identifiants et le type, jamais un texte. Personne ne lit la table depuis l'outil. `purger_whatsapp` efface les lignes de plus de 30 jours, traitées ou non (R371-06) : la table ne grossit pas tant que rien ne la consomme.
+
+Le socle des notifications (PR 382, lot L19, migrations 177 et 178) a son propre chemin : un émetteur appelle `notifier()`, qui écrit `notifications` et met les push en file dans `notifications_envois`. Ses types WhatsApp portent les trois mêmes noms (`supabase/functions/_socle/notifications-catalogue.js`). Pour qu'il n'existe jamais deux boîtes d'envoi durables, le lot L21 fait ceci, dans une seule migration :
+
+1. **Remplacer le corps de `whatsapp_signaler`** (seul écrivain de la 147) par un appel à `notifier()` dans la même transaction. Paramètres : `p_org`, le type, une cible, des textes sans contenu de message (« Nouveau message WhatsApp de {nom} », le nom lu dans la conversation), `lien` vers `#/whatsapp?c=<conversation>`, `cleUnique` = `<type>:<message_id>`, ou `<type>:<conversation_id>:<horodatage>` pour une attribution, et `cleGroupe` = `whatsapp:<conversation_id>` pour regrouper une rafale. Les déclencheurs et `whatsapp_attribuer` ne changent pas.
+2. **Cible.** Message reçu : la personne attribuée (`personnes`, raison `attribuee`) si `assigne_a` est posé, sinon les lecteurs. Attribution : la nouvelle personne (`sauf` : l'auteur). Échec d'envoi : l'auteur de l'envoi, sinon les lecteurs. Attention : la cible `permission` de `notifier()` compte un rôle « tous droits » quelle que soit sa portée, alors que `whatsapp_peut` (migration 146) exige la portée « toute ». Pour les lecteurs, passer donc `personnes` calculées par `whatsapp_lit_pour(user, org)` (migration 148), pas `permission: "whatsapp.lire"`. Sinon un « tous droits » à portée « mes dossiers » recevrait une notification d'une conversation qu'il ne peut pas lire.
+3. **Supprimer `notifications_evenements`** et la ligne de purge de `purger_whatsapp`, dans la même migration. Les lignes encore présentes ont moins de 30 jours et n'ont jamais été consommées : elles ne sont pas rejouées, pour ne pas faire partir après coup des notifications d'événements anciens. Le retour de L21 recrée la table et le corps de la 147.
+
+Rien de tout cela n'envoie de push WhatsApp tant que L21 n'est pas fait. La reprise de L19 coupe d'ailleurs le push de la catégorie `whatsapp` pour l'organisation d'origine.

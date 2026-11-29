@@ -11,6 +11,9 @@
 -- prise. Aucun texte de message n'y est copié (seulement des identifiants et le type) : la préférence par personne et le contenu à montrer
 -- se décideront au moment de notifier, avec les droits de chacun. Seule la clé de service lit et écrit cette table.
 -- Une seule fonction écrit : whatsapp_signaler. Toute nouvelle source d'événement WhatsApp passe par elle.
+-- Purge (relecture du 29.11.2026, R371-06) : purger_whatsapp (migration 64, reprise telle quelle) efface aussi les événements de plus de
+-- 30 jours, traités ou non. Reprise par le socle des notifications (lot L21) : voir docs/gestion/whatsapp.md, « Pour le système de
+-- notifications ».
 begin;
 
 create table if not exists notifications_evenements (
@@ -53,5 +56,25 @@ drop trigger if exists whatsapp_signaler_recu on whatsapp_messages;
 create trigger whatsapp_signaler_recu after insert on whatsapp_messages for each row execute function whatsapp_signaler_message();
 drop trigger if exists whatsapp_signaler_echec on whatsapp_messages;
 create trigger whatsapp_signaler_echec after update of statut_envoi on whatsapp_messages for each row execute function whatsapp_signaler_message();
+
+-- Purge : le corps de la migration 64, plus une ligne. Les droits de la fonction (service_role seulement) ne changent pas.
+create or replace function purger_whatsapp(org uuid) returns table (message_id uuid, chemins text[]) language plpgsql security definer set search_path = public as $$
+begin
+  delete from whatsapp_evenements where (organisation_id = org or organisation_id is null)
+    and ((traite_le is not null and recu_le < now() - interval '30 days') or recu_le < now() - interval '90 days');
+  delete from whatsapp_messages w using whatsapp_conversations c
+    where c.id = w.conversation_id and c.organisation_id = org and w.envoye_le < now() - interval '365 days';
+  delete from whatsapp_conversations where organisation_id = org and coalesce(dernier_message_le, created_at) < now() - interval '365 days';
+  -- R371-06 : la boîte des événements de notification ne grossit pas sans limite (30 jours, traités ou non).
+  delete from notifications_evenements where organisation_id = org and cree_le < now() - interval '30 days';
+  update whatsapp_reglages set purge_le = now() where organisation_id = org;
+  return query
+    select w.id, array(select x->>'chemin' from jsonb_array_elements(w.medias) x where x->>'statut' = 'copie' and x->>'chemin' is not null)
+    from whatsapp_messages w join whatsapp_conversations c on c.id = w.conversation_id
+    where c.organisation_id = org and w.envoye_le < now() - interval '90 days'
+      and exists (select 1 from jsonb_array_elements(w.medias) x where x->>'statut' = 'copie')
+    limit 200;
+end
+$$;
 
 commit;

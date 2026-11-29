@@ -76,7 +76,24 @@ ok(!r.ok, "ni n'appelle whatsapp_signaler");
 let refus = null;
 try { await db.query("select whatsapp_signaler('autre.chose', $1, null, null, '{}')", [ORG]); } catch (x) { refus = x.message; }
 ok(refus && /check/i.test(refus), "seulement les trois types prévus");
+// R371-06 : purger_whatsapp efface les événements de plus de 30 jours, traités ou non, de l'organisation seulement.
+const AUTRE = (await un("insert into organisations (nom) values ('Autre org R371') returning id")).id;
+await db.query("insert into notifications_evenements (type, organisation_id, cree_le, traite_le) values ('whatsapp.message_recu', $1, now() - interval '31 days', null), ('whatsapp.message_recu', $1, now() - interval '40 days', now() - interval '39 days'), ('whatsapp.message_recu', $1, now() - interval '29 days', null), ('whatsapp.message_recu', $2, now() - interval '31 days', null)", [ORG, AUTRE]);
+const avantPurge = (await un("select count(*)::int n from notifications_evenements where organisation_id = $1", [ORG])).n;
+await db.query("select * from purger_whatsapp($1)", [ORG]);
+const vieux = (await un("select count(*)::int n from notifications_evenements where organisation_id = $1 and cree_le < now() - interval '30 days'", [ORG])).n;
+const restent = (await un("select count(*)::int n from notifications_evenements where organisation_id = $1", [ORG])).n;
+ok(vieux === 0 && restent === avantPurge - 2, "la purge efface les événements de plus de 30 jours, traités ou non, et garde les récents");
+ok((await un("select count(*)::int n from notifications_evenements where organisation_id = $1", [AUTRE])).n === 1, "jamais ceux d'une autre organisation");
+// Le corps repris est celui de la migration 64, plus la seule ligne de la purge.
+const corps = (f) => { const t = lire(f); const i = t.indexOf("create or replace function purger_whatsapp(org uuid)"); return t.slice(i, t.indexOf("$$;", i)); };
+const sans = corps("migration-147-whatsapp-notifications.sql").split("\n").filter((l) => !/notifications_evenements|R371-06/.test(l)).join("\n");
+ok(sans === corps("migration-64-whatsapp-fiabilite.sql"), "purger_whatsapp de la 147 = celle de la 64 plus la purge des événements");
+ok(corps("retour-147-whatsapp-notifications.sql") === corps("migration-64-whatsapp-fiabilite.sql"), "le retour remet purger_whatsapp de la 64");
 await db.exec(lire("retour-147-whatsapp-notifications.sql"));
+let apresRetour = null;
+try { await db.query("select * from purger_whatsapp($1)", [ORG]); } catch (x) { apresRetour = x.message; }
+ok(apresRetour === null, "après le retour, la purge tourne encore (table des événements retirée)");
 const t = await un("select count(*)::int n from information_schema.tables where table_name = 'notifications_evenements'");
 ok(t.n === 0, "retour en arrière : table et déclencheurs retirés");
 await un("select whatsapp_ranger($1, '+66800000008', null, $2::jsonb) r", [ORG, msg("entrant", "Après le retour")]);
