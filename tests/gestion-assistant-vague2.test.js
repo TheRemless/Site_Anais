@@ -331,7 +331,7 @@ test("AS-05 : « Arrêter » remplace Envoyer pendant la réponse de cet onglet 
   const a = lire("src/gestion/js/views/agent.mjs");
   assert.match(a, /const arretPossible = !!local && local\.conversationId && etat\.store\.mode === "supabase" && !preparation;/);
   assert.match(a, /envoyerBouton\.dataset\.arret \? arreter\(\) : envoyer\(\)/);
-  assert.match(a, /arreter: true \}, \(\) => \{\}\)/);
+  assert.match(a, /arreter: true \}, \(ev\) => ev && ev\.t === "arret" && \(rep = ev\)\)/, "la raison d'un refus est dite");
   assert.match(a, /arret: N_\("Réponse arrêtée\."\)/);
   assert.match(a, /h\("div", \{ class: "agent-gestes" \}, boutonCopier\(texte\), boutonPasBien\(/);
   const i = lire("supabase/functions/agent/index.ts");
@@ -392,7 +392,7 @@ test("AS-11 : la langue de l'écran part avec la demande et devient une ligne du
   assert.equal(ligneLangue(undefined), "");
   assert.match(ligneLangue("en"), /Réponds-lui en anglais, titres des cartes compris ; un message au client garde sa règle de langue\./);
   assert.match(lire("src/gestion/js/views/agent.mjs"), /if \(langueActive\(\) === "en"\) corps\.langue = "en";/);
-  assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\);[\s\S]*contexte: contexteEcran,/);
+  assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\) \+ \(editrice \? "" : SANS_AMELIORATION\);[\s\S]*contexte: contexteEcran,/);
 });
 
 // ---- Finition : D2, D3, D4, D8, D10 --------------------------------------------------------------------------------------------
@@ -470,4 +470,41 @@ test("démo : la conversation semée a son échange et l'Assistant est allumé ;
   E.pastilleVue("a");
   assert.equal(E.pastilleAssistant(), 1);
   E.pastilleVue("b");
+});
+
+// ---- Relecture indépendante de la vague 2 (constats corrigés) ----------------------------------------------------------------
+test("relecture 1 : « chercher » et « arreter » passent le contrôle du message (ni texte ni fichier) et arrivent à leur branche", () => {
+  const i = lire("supabase/functions/agent/index.ts");
+  assert.match(i, /const demandeCourte = typeof demande\.chercher === "string" \|\| demande\.arreter === true;/);
+  assert.match(i, /&& !waId && !demandeCourte\) return json\(\{ erreur: "message_invalide" \}, 400\);/);
+  assert.ok(i.indexOf("const demandeCourte") < i.indexOf('"message_invalide" }, 400);\n  const conversationId'));
+});
+
+test("relecture 2 : une écriture du brouillon partie avant l'envoi est effacée derrière, sans écraser un texte retapé", async () => {
+  const { creerSynchro } = await import("../src/gestion/js/agent-brouillon.mjs");
+  const ecrits = [];
+  let lacher;
+  const depot = { lire: async () => [], garder: (x) => (ecrits.push(x.texte), x.texte ? new Promise((r) => (lacher = () => r({ ok: true, maj_le: "2026-11-29T10:00:00Z" }))) : Promise.resolve({ ok: true, maj_le: "2026-11-29T10:00:01Z" })) };
+  const m = new Map();
+  const stockage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  const s = creerSynchro({ depot, entiteId: "e", stockage, minuteur: (f) => (f(), 1), annuler: () => {} });
+  s.taper("c", "texte envoyé");
+  s.envoye("c");
+  lacher();
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(ecrits, ["texte envoyé", ""], "l'écriture tardive est suivie d'un effacement");
+  assert.equal(s._etat("c").sale, false);
+});
+
+test("relecture 3 à 9 : hors éditrice une ligne du contexte retire les améliorations ; usage d'un appel coupé compté ; « Tout valider » s'en tient à la liste ; menu fermé au second appui ; recherche sans mélange ; 143 robuste au retour de la 147", async () => {
+  const { SANS_AMELIORATION } = await import("../supabase/functions/agent/editrice.js");
+  assert.match(SANS_AMELIORATION, /passer par le support, sans entretien ni mention d'un dépôt public/);
+  assert.match(lire("supabase/functions/agent/boucle.js"), /if \(partiel && partiel\.usage\) appels\.push\(\{ usage: partiel\.usage, modele: partiel\.model \}\);/);
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /for \(const c of listees\.filter\(\(x\) => encore\.has\(x\.id\)\)\)/);
+  assert.match(a, /bouton\.getAttribute\("aria-expanded"\) === "true" && fermerMenu\) return void/);
+  assert.match(a, /if \(champRecherche\.value\.trim\(\) !== recherche\.trim\(\)\) trouves = new Map\(\);/);
+  assert.match(a, /queueMicrotask\(\(\) => racine\.isConnected && majEtape\(\)\);/, "le champ rempli par le code rallume Envoyer");
+  assert.match(lire("docs/gestion/migration-143-agent-fin-reponse.sql"), /exception when undefined_table or check_violation then/);
 });

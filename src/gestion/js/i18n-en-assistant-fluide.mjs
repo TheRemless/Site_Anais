@@ -73,4 +73,6 @@ export const EN_ASSISTANT_FLUIDE = {
   "Un prix vient du client et n'a pas été corrigé : vérifiez-le avant de valider.": "A price comes from the client and has not been corrected: check it before approving.",
   "Un prix vient d'un message de l'équipe à un contact pas encore relié à une fiche client : vérifiez-le avant de valider.": "A price comes from a team message to a contact not yet linked to a client record: check it before approving.",
   "{badge} réponses à lire": "{badge} replies to read",
+  "Seule la personne qui a lancé la réponse peut l'arrêter.": "Only the person who started the reply can stop it.",
+  "La réponse est déjà finie.": "The reply has already finished.",
 };

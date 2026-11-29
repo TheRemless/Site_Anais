@@ -27,3 +27,6 @@ export const OUTIL_AMELIORATION = "proposer_amelioration";
 export function outilsSelonEditrice(outils, editrice) {
   return editrice ? outils : outils.filter((o) => o.name !== OUTIL_AMELIORATION);
 }
+
+// La ligne du contexte hors organisation éditrice : les consignes communes parlent encore de l'entretien et de l'outil (prompt.js, lot L5).
+export const SANS_AMELIORATION = "\nDemandes d'amélioration de l'outil : indisponibles dans cette organisation, l'outil proposer_amelioration n'existe pas. Si la personne demande un changement de l'outil qui demande du code, dis-lui en une phrase de passer par le support, sans entretien ni mention d'un dépôt public.";

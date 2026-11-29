@@ -73,9 +73,12 @@ export function creerSynchro({ depot = null, entiteId, delai = DELAI_MS, mainten
     if (e.minuterie) (annuler(e.minuterie), (e.minuterie = null));
     if (!depot || !entiteId) return false;
     const texte = lireBrouillon(cle, stockage);
+    const gen = e.gen || 0;
     try {
       const r = await (e.enVol = depot.garder({ entite_id: entiteId, conversation_id: idConv(cle), texte, pieces: e.pieces }));
       if (!r || r.ok === false) return false;
+      // Envoyé entre-temps : cette écriture ne compte plus (envoye l'efface derrière).
+      if ((e.gen || 0) !== gen) return false;
       e.majServeur = r.maj_le || e.majServeur;
       // Tapé pendant l'écriture : reste à écrire (la frappe a relancé la minuterie).
       if (lireBrouillon(cle, stockage) === texte) e.sale = false;
@@ -114,6 +117,13 @@ export function creerSynchro({ depot = null, entiteId, delai = DELAI_MS, mainten
     envoye(cle) {
       const e = meta(cle);
       if (e.minuterie) (annuler(e.minuterie), (e.minuterie = null));
+      e.gen = (e.gen || 0) + 1;
+      // Une écriture partie avant l'envoi peut arriver en base après la prise qui a vidé le brouillon : elle est effacée derrière, sauf si
+      // la personne a déjà retapé quelque chose ici (sa prochaine écriture remplacera la ligne).
+      if (e.enVol && depot) {
+        const conv = idConv(cle);
+        e.enVol.finally(() => !lireBrouillon(cle, stockage).trim() && depot.garder({ entite_id: entiteId, conversation_id: conv, texte: "", pieces: 0 }).catch(() => {}));
+      }
       e.sale = false;
       e.majServeur = null;
       e.pieces = 0;

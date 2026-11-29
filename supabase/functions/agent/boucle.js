@@ -48,6 +48,13 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
       }
     }
     if (coupe) {
+      // Les jetons déjà comptés par Anthropic pour l'appel coupé (tout le contexte en entrée) vont au journal et au plafond du mois.
+      try {
+        const partiel = stream.currentMessage;
+        if (partiel && partiel.usage) appels.push({ usage: partiel.usage, modele: partiel.model });
+      } catch {
+        // pas d'instantané : rien à compter
+      }
       try {
         stream.abort && stream.abort();
       } catch {

@@ -57,9 +57,14 @@ begin
   if moi is null or p_conversation is null or not agent_ma_conversation(p_conversation) then return; end if;
   select a.id, a.entite_id, e.organisation_id into c from agent_conversations a join entites e on e.id = a.entite_id where a.id = p_conversation;
   if not found then return; end if;
-  insert into notifications_evenements (type, organisation_id, conversation_id, message_id, details)
-  select 'assistant.reponse_terminee', c.organisation_id, c.id, null, jsonb_build_object('destinataire', moi, 'entite_id', c.entite_id, 'resultat', r)
-  where c.organisation_id is not null;
+  -- La boîte d'envoi retirée (retour de la 147) : la pastille s'écrit quand même.
+  begin
+    insert into notifications_evenements (type, organisation_id, conversation_id, message_id, details)
+    select 'assistant.reponse_terminee', c.organisation_id, c.id, null, jsonb_build_object('destinataire', moi, 'entite_id', c.entite_id, 'resultat', r)
+    where c.organisation_id is not null;
+  exception when undefined_table or check_violation then
+    null;
+  end;
   insert into agent_reponses_non_vues (user_id, conversation_id, entite_id, resultat, fini_le) values (moi, c.id, c.entite_id, r, now())
   on conflict (user_id, conversation_id) do update set resultat = excluded.resultat, fini_le = excluded.fini_le;
 end

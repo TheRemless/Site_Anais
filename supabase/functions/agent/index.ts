@@ -38,6 +38,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { estEditrice } from "./editrice.js";
 import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin, ligneLangue } from "./reprise.js";
+import { SANS_AMELIORATION } from "./editrice.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
@@ -162,9 +163,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (lueReprise.erreur) return json({ erreur: lueReprise.erreur }, 400);
   const reprise = !!lueReprise.reprise;
   const envoiId = lireEnvoi(demande);
-  if (((!message && !avecFichiers && !reprise) || message.length > LONGUEUR_MAX) && !waId) return json({ erreur: "message_invalide" }, 400);
+  // « Chercher » et « Arrêter » (AS-06, AS-05) n'ont ni texte ni fichier : traités plus bas, avant tout le reste, sans message à contrôler.
+  const demandeCourte = typeof demande.chercher === "string" || demande.arreter === true;
+  if (((!message && !avecFichiers && !reprise) || message.length > LONGUEUR_MAX) && !waId && !demandeCourte) return json({ erreur: "message_invalide" }, 400);
   const conversationId = demande.conversation_id && UUID.test(demande.conversation_id) ? demande.conversation_id : null;
-  let controle = conversationId ? null : verifierPieces(demande.fichiers);
+  let controle = conversationId || demandeCourte ? null : verifierPieces(demande.fichiers);
   if (controle && !controle.ok) return json({ erreur: controle.erreur }, 400);
 
   const URL_SB = Deno.env.get("SUPABASE_URL")!;
@@ -1092,8 +1095,6 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const textesGardes = ([...(anciens.data || [])].reverse() as { role: string; contenu: unknown }[]).filter((l) => l.role === "user" && Array.isArray(l.contenu)).flatMap((l) => (l.contenu as { type: string; text?: string }[]).filter((b) => b.type === "text").map((b) => b.text || ""));
   const itineraire = decisionItineraire({ texte: message, precedents: textesGardes, modeWa: waId ? waMode : "" });
   const contexte = contexteDuJour({ aujourdhui, jour: jourSemaine(aujourdhui), lieuCourt: lieuCourt(ra.lieu), dossier: dossierRelie, itineraire: ligneItineraire(itineraire) }) + (quiEcrit ? `\n${quiEcrit}` : "");
-  // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle.
-  const contexteEcran = contexte + ligneLangue(demande.langue);
   // L'historique tel qu'il est gardé (blocs « fichier »), puis tel qu'il part chez Claude (images et documents).
   // Les lectures de la boîte WhatsApp des messages précédents ne repartent pas (whatsapp-lecture.js, retirerLecturesWhatsApp) : l'agent
   // relit avec l'outil, sous les règles du moment (un contact passé en « jamais » n'est plus renvoyé).
@@ -1179,6 +1180,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Hors de l'organisation éditrice, pas de demande d'amélioration de l'outil (issue publique chez l'éditeur) : boucle.js la retire.
   if (editeurs.error || organisations.error) console.error("agent : organisation éditrice", (editeurs.error || organisations.error)?.message);
   const editrice = estEditrice(ent.data?.organisation_id || null, editeurs.error || organisations.error ? null : { profils: editeurs.data || [], organisations: organisations.data || [] });
+  // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
+  // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
+  const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? "" : SANS_AMELIORATION);
   const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 

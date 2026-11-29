@@ -328,6 +328,8 @@ export async function vueAgent(idOuvert = "") {
     redessinerRecherche();
   }
   champRecherche.addEventListener("input", () => {
+    // Les résultats du mot précédent ne se mêlent pas au nouveau.
+    if (champRecherche.value.trim() !== recherche.trim()) trouves = new Map();
     recherche = champRecherche.value;
     redessinerRecherche();
     clearTimeout(minuteurRecherche);
@@ -507,9 +509,10 @@ export async function vueAgent(idOuvert = "") {
     if (!id || arretEnVol) return;
     arretEnVol = true;
     majEtape();
-    const r = await etat.store.agentEnvoyer({ entite_id: etat.entiteId, conversation_id: id, arreter: true }, () => {}).catch(() => null);
+    let rep = null;
+    const r = await etat.store.agentEnvoyer({ entite_id: etat.entiteId, conversation_id: id, arreter: true }, (ev) => ev && ev.t === "arret" && (rep = ev)).catch(() => null);
     arretEnVol = false;
-    if (!r || r.erreur) toast(tr("L'arrêt n'a pas pu être demandé : la réponse continue."), true);
+    if (!r || r.erreur || !rep || rep.ok !== true) toast(rep && rep.raison === "pas_a_moi" ? tr("Seule la personne qui a lancé la réponse peut l'arrêter.") : rep && rep.raison === "rien_en_cours" ? tr("La réponse est déjà finie.") : tr("L'arrêt n'a pas pu être demandé : la réponse continue."), true);
     majEtape();
   }
   const formulaire = h("form", { class: "agent-saisie", onsubmit: (e) => (e.preventDefault(), envoyerBouton.dataset.arret ? arreter() : envoyer()) }, pieces.liste, pieces.erreur, noteBrouillon, pieces.entree, pieces.bouton, champ, envoyerBouton);
@@ -518,6 +521,8 @@ export async function vueAgent(idOuvert = "") {
   const ajuster = () => {
     champ.style.height = "auto";
     champ.style.height = `${Math.min(champ.scrollHeight, 220)}px`;
+    // AS-09 : le champ rempli par le code (exemple, brouillon repris, texte rendu) rallume aussi Envoyer.
+    queueMicrotask(() => racine.isConnected && majEtape());
   };
   champ.addEventListener("input", ajuster);
   // AS-09 : le bouton suit le champ (et les pièces, ci-dessous) à chaque frappe.
@@ -753,10 +758,13 @@ export async function vueAgent(idOuvert = "") {
     );
   }
 
+  let fermerMenu = null;
   function menuConversation(e) {
     const bouton = e && e.currentTarget;
+    // Un second appui sur « … » ferme le menu ouvert (jamais deux menus ni deux jeux d'écouteurs).
+    if (bouton && bouton.getAttribute("aria-expanded") === "true" && fermerMenu) return void (fermerMenu(), (fermerMenu = null));
     const ouvrirMenu = (titre, contenu, opts) => (bouton && menuAncrePossible() ? menuAncre(bouton, titre, contenu) : modal(titre, contenu, opts));
-    const ferme = ouvrirMenu(
+    const ferme = (fermerMenu = ouvrirMenu(
       tr("Conversation"),
       h(
         "div",
@@ -767,7 +775,7 @@ export async function vueAgent(idOuvert = "") {
         h("button", { class: "danger", type: "button", onclick: () => (ferme(), supprimer()) }, tr("Supprimer"))
       ),
       { feuille: true, protege: false }
-    );
+    ));
   }
   async function majConv(patch) {
     const c = await etat.store.agentMajConversation(conv.id, patch);
@@ -2386,12 +2394,15 @@ const remarquesCarte = (s) => {
   }
   async function toutValider(btn) {
     // AS-08 : la liste de ce qui sera créé, avant de créer plusieurs dossiers ou services d'un coup.
-    const liste = enAttente().map((c) => c.titre || tr("Proposition"));
+    const listees = enAttente();
+    const liste = listees.map((c) => c.titre || tr("Proposition"));
     if (!(await confirmer(tr("Valider ces {n} propositions ? {liste}.", { n: liste.length, liste: liste.join(", ") }), tr("Tout valider")))) return;
     btn.disabled = true;
     let faites = 0;
     let echecs = 0;
-    for (const c of enAttente()) (await valider(c, { seule: false })) ? faites++ : echecs++;
+    // Seulement les cartes listées et encore à valider : une carte arrivée pendant la confirmation attend son tour.
+    const encore = new Set(enAttente().map((c) => c.id));
+    for (const c of listees.filter((x) => encore.has(x.id))) (await valider(c, { seule: false })) ? faites++ : echecs++;
     majToutValider();
     toast(echecs ? tr("{ok} validées, {ko} à reprendre : le motif est sur la carte.", { ok: faites, ko: echecs }) : tr("{ok} validées.", { ok: faites }), !!echecs);
   }
