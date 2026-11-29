@@ -60,4 +60,6 @@ export const EN_ASSISTANT_FLUIDE = {
   "un service": "a service",
   "Valider ces {n} propositions ? {liste}.": "Approve these {n} suggestions? {liste}.",
   "Tout valider": "Approve all",
+  // Brouillon partagé entre appareils (migration 142)
+  "Brouillon repris d'un autre appareil : ses pièces jointes ({n}) y sont restées.": "Draft picked up from another device: its attachments ({n}) stayed there.",
 };

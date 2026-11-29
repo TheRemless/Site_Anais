@@ -34,3 +34,10 @@ export function dejaRecu(r, conversationId) {
   const d = r && r.data && typeof r.data === "object" ? r.data : null;
   return d && d.ok === false && d.raison === "deja_recu" ? { corps: { erreur: "deja_recu", conversation_id: conversationId }, status: 409 } : null;
 }
+
+// Le résultat d'une réponse finie pour le point de passage des notifications (migration 143) : ok, arret (la personne l'a arrêtée),
+// trop_long (limite de durée), echec (tout le reste : refus, coupure, crédit, panne). Jamais un texte libre.
+export function resultatFin(statut) {
+  if (statut === "ok" || statut === "arret" || statut === "trop_long") return statut;
+  return "echec";
+}

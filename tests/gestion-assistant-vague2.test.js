@@ -161,3 +161,139 @@ test("AS-08 : « Compléter » ouvre la fiche sur le champ, la carte sort du com
   assert.match(a, /getElementById\("dem-nom"\)/);
   assert.match(lire("src/gestion/js/views/demande.mjs"), /id: `dem-\$\{cle\}`/, "le champ du nom garde son identifiant dem-nom");
 });
+
+// ---- Brouillon partagé entre appareils (migration 142) -------------------------------------------------------------------------
+function stockageMemoire() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+// Une base fictive : l'heure du serveur avance d'une seconde à chaque écriture, l'horloge des postes n'y entre jamais.
+function baseFictive() {
+  let t = Date.parse("2026-11-29T10:00:00Z");
+  const lignes = new Map();
+  let hors = false;
+  return {
+    lignes,
+    coupe: (v) => (hors = v),
+    depot: {
+      async lire() {
+        if (hors) throw new Error("hors connexion");
+        return [...lignes.values()].map((l) => ({ ...l }));
+      },
+      async garder({ conversation_id, texte, pieces }) {
+        if (hors) throw new Error("hors connexion");
+        t += 1000;
+        const maj_le = new Date(t).toISOString();
+        if (!texte.trim()) lignes.delete(conversation_id || "nouvelle");
+        else lignes.set(conversation_id || "nouvelle", { conversation_id, texte, pieces, maj_le });
+        return { ok: true, maj_le };
+      },
+    },
+    envoyer: (conv) => lignes.delete(conv), // la prise de l'envoi vide la ligne (même transaction)
+  };
+}
+const appareil = async (base, { horloge }) => {
+  const { creerSynchro } = await import("../src/gestion/js/agent-brouillon.mjs");
+  const minuteries = [];
+  const stockage = stockageMemoire();
+  const s = creerSynchro({ depot: base.depot, entiteId: "e1", stockage, maintenant: () => horloge.t, minuteur: (f) => (minuteries.push(f), minuteries.length), annuler: () => {} });
+  return { s, stockage, ecouler: async () => { while (minuteries.length) await minuteries.shift()(); } };
+};
+
+test("brouillon : la règle de réconciliation (frappe, hors connexion, envoyé ailleurs, plus récent par l'heure du serveur)", async () => {
+  const { reconcilier } = await import("../src/gestion/js/agent-brouillon.mjs");
+  const d = { texte: "B", maj_le: "2026-11-29T10:00:05.000001+00:00", pieces: 2 };
+  assert.equal(reconcilier({ local: "A", enFrappe: true, majServeur: null, distant: d }).action, "ecrire", "la personne écrit : son texte gagne");
+  assert.equal(reconcilier({ local: "A", sale: true, distant: d }).action, "ecrire", "modifié hors connexion : écrit");
+  assert.deepEqual(reconcilier({ local: "A", majServeur: "2026-11-29T10:00:05+00:00", distant: d }), { action: "prendre", texte: "B", majServeur: d.maj_le, pieces: 2 }, "plus récent à la microseconde");
+  assert.equal(reconcilier({ local: "A", majServeur: "2026-11-29T10:00:06+00:00", distant: d }).action, "ecrire", "plus ancien que ma dernière écriture : je réécris");
+  assert.equal(reconcilier({ local: "A", majServeur: "2026-11-29T10:00:06+00:00", distant: null }).action, "vider", "disparu de la base après mon écriture : envoyé ailleurs");
+  assert.equal(reconcilier({ local: "A", majServeur: null, distant: null }).action, "ecrire", "jamais écrit : à écrire");
+  assert.equal(reconcilier({ local: "", distant: null }).action, "garder");
+});
+
+test("brouillon : A tape, B l'ouvre ; jamais à chaque touche ; B tape pendant que A écrit ; envoi sur A ; hors connexion ; collègue étanche", async () => {
+  const base = baseFictive();
+  const horloge = { t: 0 };
+  const A = await appareil(base, { horloge });
+  const B = await appareil(base, { horloge });
+  for (const t of ["C", "Co", "Course samedi"]) A.s.taper("conv1", t, { pieces: 1 });
+  assert.equal(base.lignes.size, 0, "rien en base pendant la frappe");
+  await A.ecouler();
+  assert.equal(base.lignes.get("conv1").texte, "Course samedi", "une écriture après la dernière frappe");
+  horloge.t = 10_000;
+  const pris = await B.s.relire({ cles: ["conv1"] });
+  assert.deepEqual(pris, [{ cle: "conv1", texte: "Course samedi", pieces: 1 }], "B trouve le brouillon de A, avec le nombre de pièces restées sur A");
+  // A et B en même temps : B tape, A écrit encore ; la relecture de B ne remplace pas ce qu'il tape.
+  B.s.taper("conv1", "Course samedi 16h");
+  A.s.taper("conv1", "Course samedi, 2 pers.");
+  await A.ecouler();
+  assert.deepEqual(await B.s.relire({ enFrappe: () => true, cles: ["conv1"] }), [], "texte en frappe jamais remplacé");
+  await B.ecouler();
+  assert.equal(base.lignes.get("conv1").texte, "Course samedi 16h", "la dernière écriture gagne en base");
+  horloge.t = 30_000;
+  assert.equal((await A.s.relire({ cles: ["conv1"] }))[0].texte, "Course samedi 16h", "A reprend la version plus récente au retour");
+  // Envoi sur A : la base vide le brouillon ; B, qui l'affichait, le perd au retour.
+  A.s.envoye("conv1");
+  base.envoyer("conv1");
+  horloge.t = 60_000;
+  assert.deepEqual(await B.s.relire({ cles: ["conv1"] }), [{ cle: "conv1", texte: "", pieces: 0 }], "B ne garde pas un texte parti");
+  // Hors connexion sur A : gardé sur l'appareil, écrit au retour du réseau.
+  base.coupe(true);
+  A.s.taper("conv2", "Demande hors ligne");
+  await A.ecouler();
+  assert.equal(base.lignes.has("conv2"), false);
+  base.coupe(false);
+  horloge.t = 90_000;
+  await A.s.relire({ cles: ["conv2"] });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(base.lignes.get("conv2").texte, "Demande hors ligne", "écrit au retour");
+  // Sans dépôt (démo, magasin d'avant) : tout reste local, comme avant.
+  const { creerSynchro } = await import("../src/gestion/js/agent-brouillon.mjs");
+  const local = creerSynchro({ depot: null, entiteId: "e1", stockage: stockageMemoire() });
+  local.taper("x", "texte");
+  assert.deepEqual(await local.relire(), []);
+});
+
+test("brouillon : l'écran l'écrit en différé, le vide à l'envoi, le relit au retour et ne le remplace pas sous le curseur", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /champ\.addEventListener\("input", \(\) => synchro\.taper\(cleConv\(\), champ\.value/);
+  assert.match(a, /synchro\.envoye\(cle\)/);
+  assert.match(a, /document\.visibilityState === "hidden"\) return void synchro\.viderTout\(\)/);
+  assert.match(a, /enFrappe: \(cle\) => cle === cleConv\(\) && document\.activeElement === champ/);
+  assert.match(a, /if \(!ici \|\| document\.activeElement === champ \|\| !racine\.isConnected\) return;/);
+  const m = lire("docs/gestion/migration-142-agent-brouillons.sql");
+  assert.match(m, /create policy "brouillon a soi" on agent_brouillons for select to authenticated using \(user_id = auth\.uid\(\)\)/);
+  assert.match(m, /delete from agent_brouillons where user_id = auth\.uid\(\) and conversation_id = p_conversation;/);
+});
+
+// ---- Fin de réponse : pastille et point de passage unique (migration 143) -------------------------------------------------------
+test("pastille : une réponse finie sans écran compte, l'ouverture la fait tomber ; la base ajoute celles d'un autre appareil", async () => {
+  const E = await import("../src/gestion/js/agent-envois.mjs");
+  E._viderEnvois();
+  const vus = [];
+  const stop = E.ecouterPastille((n) => vus.push(n));
+  const envoi = E.lancerEnvoi({ cle: "conv-p", executer: async () => ({ ok: true }) });
+  await envoi.promesse;
+  assert.equal(E.pastilleAssistant(), 1);
+  assert.equal(E.pastilleAssistant([{ conversation_id: "conv-p" }, { conversation_id: "autre" }]), 2, "même conversation comptée une fois");
+  E.oublierEnvoi(envoi);
+  assert.equal(E.pastilleAssistant(), 0);
+  assert.deepEqual(vus, [1, 0]);
+  stop();
+});
+
+test("fin de réponse : un seul appel à assistant_signaler_fin, à la fin de l'échange et à la limite de durée, résultat borné", async () => {
+  const { resultatFin } = await import("../supabase/functions/agent/reprise.js");
+  assert.deepEqual(["ok", "arret", "trop_long", "refus", "credit_epuise", "erreur_api500", undefined].map(resultatFin), ["ok", "arret", "trop_long", "echec", "echec", "echec", "echec"]);
+  const i = lire("supabase/functions/agent/index.ts");
+  assert.equal((i.match(/sb\.rpc\("assistant_signaler_fin"/g) || []).length, 1, "un seul point de passage");
+  assert.match(i, /if \(finSignalee \|\| !conv\) return Promise\.resolve\(\);/);
+  assert.match(i, /await liberer\(\);\n\s+statutFin = statut;\n\s+await signalerFin\(statutFin\);/);
+  assert.match(i, /"inconnue"\);\n\s+await signalerFin\("echec"\);/, "une panne imprévue signale aussi la fin");
+  assert.match(i, /liberer\(\), signalerFin\("trop_long"\)/);
+  assert.doesNotMatch(i, /webpush|web-push|sendNotification|pushManager/i, "aucun push");
+  const m = lire("docs/gestion/migration-143-agent-fin-reponse.sql");
+  assert.match(m, /'assistant\.reponse_terminee'/);
+  assert.match(m, /insert into notifications_evenements \(type, organisation_id, conversation_id, message_id, details\)/, "même boîte d'envoi que la 147");
+});

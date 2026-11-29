@@ -36,6 +36,7 @@ import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
 import { suivreFil } from "../fil-defilement.mjs";
+import { creerSynchro, depotDuMagasin } from "../agent-brouillon.mjs";
 import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
@@ -443,7 +444,9 @@ export async function vueAgent(idOuvert = "") {
   // Pièces jointes : trombone à gauche du champ, vignettes au-dessus, dépôt sur toute la colonne, capture collée dans le champ.
   // Une pièce ajoutée ou retirée change l'état occupé de l'écran (majOccupe, défini plus bas, appelé hors de ce passage).
   const pieces = piecesSaisie({ change: () => setTimeout(() => majOccupe(), 0) });
-  const formulaire = h("form", { class: "agent-saisie", onsubmit: (e) => (e.preventDefault(), envoyer()) }, pieces.liste, pieces.erreur, pieces.entree, pieces.bouton, champ, envoyerBouton);
+  // Un brouillon venu d'un autre appareil avec des pièces jointes : elles sont restées là-bas (seul le texte voyage).
+  const noteBrouillon = h("p", { class: "aide agent-brouillon-note", role: "status", hidden: true });
+  const formulaire = h("form", { class: "agent-saisie", onsubmit: (e) => (e.preventDefault(), envoyer()) }, pieces.liste, pieces.erreur, noteBrouillon, pieces.entree, pieces.bouton, champ, envoyerBouton);
   pieces.attacher(colonneFil);
   pieces.coller(champ);
   const ajuster = () => {
@@ -453,7 +456,18 @@ export async function vueAgent(idOuvert = "") {
   champ.addEventListener("input", ajuster);
   // Le brouillon de chaque conversation est gardé à chaque frappe (onglet compris) : il survit à un autre écran, une autre conversation, un
   // rechargement.
-  champ.addEventListener("input", () => garderBrouillon(cleConv(), champ.value));
+  // Brouillon partagé entre appareils (migration 142) : gardé dans l'onglet à chaque frappe, en base 800 ms après la dernière.
+  const synchro = creerSynchro({ depot: depotDuMagasin(etat.store), entiteId: etat.entiteId });
+  champ.addEventListener("input", () => synchro.taper(cleConv(), champ.value, { pieces: pieces.fichiers().length }));
+  async function relireBrouillons() {
+    const pris = await synchro.relire({ enFrappe: (cle) => cle === cleConv() && document.activeElement === champ, cles: [cleConv()] });
+    const ici = pris.find((p) => p.cle === cleConv());
+    if (!ici || document.activeElement === champ || !racine.isConnected) return;
+    champ.value = ici.texte;
+    ajuster();
+    noteBrouillon.hidden = !ici.pieces;
+    noteBrouillon.textContent = ici.pieces ? tr("Brouillon repris d'un autre appareil : ses pièces jointes ({n}) y sont restées.", { n: ici.pieces }) : "";
+  }
   // Ordinateur : Entrée envoie, Maj+Entrée va à la ligne. Téléphone : Entrée va à la ligne, le bouton envoie.
   champ.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover: hover) and (pointer: fine)").matches) {
@@ -465,12 +479,16 @@ export async function vueAgent(idOuvert = "") {
   // La conversation quittée garde ses pièces jointes choisies et la position de lecture (agent-envois.mjs, memoire) ; son brouillon est gardé
   // à chaque frappe. Rien d'une conversation ne passe dans une autre.
   function sauverConversation() {
+    synchro.vider(cleConv());
     const m = memoire(cleConv());
     m.pieces = pieces.fichiers();
     if (suiviAgent && suiviAgent.zone === zoneFil && zoneFil.isConnected && !suiviAgent.ctrl.arrete) m.lecture = suiviAgent.ctrl.colle ? null : suiviAgent.ctrl.instantane();
   }
   function restaurerSaisie() {
     champ.value = lireBrouillon(cleConv());
+    noteBrouillon.hidden = true;
+    // Le brouillon a pu changer sur un autre appareil : relu en base (sans jamais remplacer un texte en cours de frappe).
+    relireBrouillons();
     pieces.vider();
     const m = memoire(cleConv());
     if (m.pieces.length) pieces.ajouter(m.pieces);
@@ -484,6 +502,8 @@ export async function vueAgent(idOuvert = "") {
     detacherVivant();
     const cetteOuverture = ++ouverture;
     depuisWhatsAppEcran = false;
+    // La pastille de l'onglet tombe à l'ouverture de la conversation, sur tous les appareils (migration 143, si le magasin sait le faire).
+    if (id && typeof etat.store.agentReponseVue === "function") etat.store.agentReponseVue(id).catch(() => {});
     questionWa = question;
     if (id !== idOuvert) {
       idOuvert = id;
@@ -961,7 +981,7 @@ export async function vueAgent(idOuvert = "") {
     const connue = (conversations || []).find((c) => c.id === ev.id);
     conv = connue || { id: ev.id, entite_id: etat.entiteId, titre: ev.titre, apercu: "", dossier_id: ev.dossier_id || null, statut: "ouverte", maj_le: new Date().toISOString(), whatsapp_conversation_id: ev.whatsapp_conversation_id || null, user_id: (ev.remplace && ancienne && ancienne.user_id) || moi };
     if (!connue) conversations = [conv, ...(conversations || [])];
-    if (!ancienne || ev.remplace) renommerMemoire(ancienne ? ancienne.id : NOUVELLE, ev.id);
+    if (!ancienne || ev.remplace) (renommerMemoire(ancienne ? ancienne.id : NOUVELLE, ev.id), synchro.renommer(ancienne ? ancienne.id : NOUVELLE, ev.id));
     noeudsDe = ev.id;
     idOuvert = ev.id;
     history.replaceState(null, "", `#/agent/${ev.id}`);
@@ -1117,7 +1137,9 @@ export async function vueAgent(idOuvert = "") {
     }
     preparation = false;
     if (!donne && !reprendre) champ.value = "";
-    garderBrouillon(cle, champ.value);
+    // Parti : la base a vidé le brouillon avec la prise de l'envoi (migration 142) ; l'appareil oublie le sien.
+    if (!donne && !reprendre) (synchro.envoye(cle), (noteBrouillon.hidden = true));
+    else garderBrouillon(cle, champ.value);
     ajuster();
     // Les questions rapides disparaissent dès qu'une question part.
     if (questionWa) {
@@ -1164,6 +1186,8 @@ export async function vueAgent(idOuvert = "") {
       const ici = envoi.conversationId || NOUVELLE;
       if (echecReel(r) && !reprendre) {
         if (texte && !lireBrouillon(ici)) garderBrouillon(ici, texte);
+        // Le serveur n'a pas gardé le message : le texte revenu dans le brouillon est partagé de nouveau (migration 142).
+        if (texte && lireBrouillon(ici) === texte) synchro.taper(ici, texte);
         if (choisis.length && !memoire(ici).pieces.length) memoire(ici).pieces = choisis;
         // Renvoyé tel quel, il garde son identifiant : si la requête était arrivée malgré l'erreur, rien n'est gardé deux fois.
         if (texte) memoire(ici).envoiEnAttente = { texte, id: envoiId };
@@ -1265,7 +1289,11 @@ export async function vueAgent(idOuvert = "") {
   function planifierRelecture(delai = 500) {
     clearTimeout(minuteurRelecture);
     minuteurRelecture = setTimeout(relire, delai);
+    // Un signal en direct ou un retour : le brouillon partagé se relit aussi (migration 142), à part du fil.
+    clearTimeout(minuteurBrouillon);
+    minuteurBrouillon = setTimeout(relireBrouillons, delai);
   }
+  let minuteurBrouillon = null;
   let relectureEnVol = false;
   async function relire() {
     if (!racine.isConnected) return;
@@ -1317,8 +1345,11 @@ export async function vueAgent(idOuvert = "") {
   // Le canal se ferme dès qu'on quitte l'Assistant (changement d'adresse), pas au signal suivant : reveillerDirect ne le relance plus.
   // Retour sur l'onglet, réseau revenu, page restaurée (iPhone) : le temps réel a pu manquer des signaux pendant l'absence, l'écran relit.
   const auRetour = () => {
+    // Onglet caché : le brouillon en attente part tout de suite (l'autre appareil le trouvera). Visible : relu, la plus récente gagne.
+    if (document.visibilityState === "hidden") return void synchro.viderTout();
     if (document.visibilityState === "visible" && racine.isConnected) planifierRelecture(150);
   };
+  const auDepart = () => synchro.viderTout();
   const auRetourPage = (e) => e.persisted && auRetour();
   if (etat.store.ecouterAgent) {
     const arreterCanal = etat.store.ecouterAgent(() => planifierRelecture());
@@ -1336,6 +1367,8 @@ export async function vueAgent(idOuvert = "") {
       document.removeEventListener("visibilitychange", auRetour);
       window.removeEventListener("online", auRetour);
       window.removeEventListener("pageshow", auRetourPage);
+      window.removeEventListener("pagehide", auDepart);
+      clearTimeout(minuteurBrouillon);
       // Les cartes tenues (validation ou « Vérifier avant » en cours) se rendent : personne ne les attend 2 minutes (relecture n° 2).
       for (const id of [...tenues.keys()]) {
         lacher({ id });
@@ -1347,6 +1380,7 @@ export async function vueAgent(idOuvert = "") {
     document.addEventListener("visibilitychange", auRetour);
     window.addEventListener("online", auRetour);
     window.addEventListener("pageshow", auRetourPage);
+    window.addEventListener("pagehide", auDepart);
   }
 
   // ---- Frise d'une course -------------------------------------------------------------------------------------------------------

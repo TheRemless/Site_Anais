@@ -37,7 +37,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { estEditrice } from "./editrice.js";
-import { lireReprise, attendReponse, lireEnvoi, dejaRecu } from "./reprise.js";
+import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin } from "./reprise.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
@@ -1205,6 +1205,19 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (error) throw new Error(`message non enregistré : ${error.message}`);
   };
 
+  // Fin de la réponse (migration 143) : un seul point de passage, appelé une fois, quel que soit le chemin (fin, panne, limite de durée,
+  // arrêt demandé). Écrit l'événement assistant.reponse_terminee (boîte d'envoi de la 147) et la pastille de la personne. Sans la
+  // migration, l'appel échoue sans rien casser.
+  let statutFin = "echec";
+  let finSignalee = false;
+  const signalerFin = (resultat: string) => {
+    if (finSignalee || !conv) return Promise.resolve();
+    finSignalee = true;
+    return Promise.resolve(sb.rpc("assistant_signaler_fin", { p_conversation: conv.id, p_resultat: resultatFin(resultat) })).then(
+      (r: { error?: { message?: string } | null }) => void (r && r.error && !/assistant_signaler_fin|PGRST202|does not exist/i.test(r.error.message || "") && console.error("agent : fin de réponse", r.error.message)),
+      () => {}
+    );
+  };
   const echange = async () => {
     let statut = "ok";
     let dernierTexte = "";
@@ -1242,6 +1255,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     await sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: (motifErreur ? `Erreur : ${motifErreur}` : dernierTexte || message).replace(/\s+/g, " ").slice(0, 200) }).eq("id", conv!.id);
     // La conversation est rendue (migration 133) : l'autre écran, prévenu en temps réel, peut y écrire.
     await liberer();
+    statutFin = statut;
+    await signalerFin(statutFin);
     const ligne = ligneJournal({ userId, entiteId, statut, appels, dureeMs: Date.now() - debut });
     const { error: errJ } = await admin.from("assistant_journal").insert(ligne);
     if (errJ) console.error("journal de l'agent non écrit :", errJ.message);
@@ -1254,7 +1269,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // et l'écran propose « Relancer » (le message est gardé).
   const surArret = () => {
     if (!verrou) return;
-    enFond(Promise.all([sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: "Erreur : réponse arrêtée par la limite de durée, à relancer." }).eq("id", conv!.id), liberer()]).catch(() => {}));
+    enFond(Promise.all([sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: "Erreur : réponse arrêtée par la limite de durée, à relancer." }).eq("id", conv!.id), liberer(), signalerFin("trop_long")]).catch(() => {}));
   };
   try {
     globalThis.addEventListener("beforeunload", surArret);
@@ -1268,6 +1283,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       await echange();
     } catch (err) {
       console.error("agent : fin d'échange", err instanceof Error ? err.message.replace(/\s+/g, " ").slice(0, 300) : "inconnue");
+      await signalerFin("echec");
     } finally {
       if (etapeEnVol) await etapeEnVol.catch(() => {});
       await liberer().catch(() => {});

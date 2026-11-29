@@ -91,6 +91,7 @@ export function lancerEnvoi({ cle, executer, apres = null, horloge = maintenant 
     envoi.fini = true;
     envoi.finLe = horloge();
     prevenir({ t: "__fin" });
+    prevenirPastille();
     return envoi.resultat;
   })();
   return envoi;
@@ -114,6 +115,33 @@ export function oublierEnvoi(envoi) {
   if (!envoi) return;
   envoi.vu = true;
   if (envoi.fini && envois.get(envoi.cle) === envoi) envois.delete(envoi.cle);
+  prevenirPastille();
+}
+
+// ---- Pastille de l'onglet Assistant (vague 2, décision de Jérémy du 29.11.2026) -------------------------------------------------------
+// Une réponse finie pendant qu'on était ailleurs : l'onglet le montre jusqu'à l'ouverture de la conversation. Dans la visite, ce registre
+// le sait ; d'un autre appareil, la base le dit (agent_reponses_non_vues, migration 143, lue par le magasin). `serveur` : ces lignes.
+const ecouteursPastille = new Set();
+function prevenirPastille() {
+  for (const f of [...ecouteursPastille]) {
+    try {
+      f(pastilleAssistant());
+    } catch (err) {
+      console.error("agent : pastille", err);
+    }
+  }
+}
+export function reponsesNonVues() {
+  purger();
+  return [...envois.values()].filter((e) => e.fini && !e.vu).map((e) => e.conversationId || e.cle);
+}
+// Le nombre à montrer sur l'onglet : conversations distinctes, de la visite ou de la base.
+export function pastilleAssistant(serveur = []) {
+  return new Set([...reponsesNonVues(), ...(serveur || []).map((l) => l && l.conversation_id).filter(Boolean)]).size;
+}
+export function ecouterPastille(fn) {
+  ecouteursPastille.add(fn);
+  return () => ecouteursPastille.delete(fn);
 }
 
 // Pour les tests.

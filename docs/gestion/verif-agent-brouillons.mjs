@@ -1,0 +1,124 @@
+// Vérifie les migrations 142 (brouillon de l'Assistant par personne) et 143 (fin de réponse, point de passage unique) sur un Postgres en
+// mémoire : schema.sql puis toutes les migrations. Étanchéité entre collègues, brouillon vidé avec l'envoi, pastille par personne, rejeu,
+// retour. Données fictives.
+//   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-brouillons.mjs
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+const W = process.env.GESTION_SQL || "./";
+let echecs = 0;
+const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
+const harnais = `
+create role anon; create role authenticated;
+create schema auth;
+create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now());
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
+grant usage on schema public, auth, storage to authenticated, anon;
+grant all on all tables in schema storage to authenticated;
+grant execute on function auth.uid() to authenticated, anon;
+alter default privileges in schema public grant all on tables to anon, authenticated;
+alter default privileges in schema public grant execute on functions to anon, authenticated;
+create publication supabase_realtime;
+`;
+const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
+const db = new PGlite();
+await db.exec(harnais);
+await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+ok(migrations.includes("migration-142-agent-brouillons.sql") && migrations.includes("migration-143-agent-fin-reponse.sql"), "les migrations 142 et 143 passent sur une base vide, dans l'ordre des numéros");
+for (const f of migrations) await db.exec(lire(f));
+
+const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+const ent = {};
+for (const s of ["ztp", "secret", "taxi"]) ent[s] = (await un("select id from entites where slug = $1", [s])).id;
+const ORG = (await un("select organisation_id from entites where id = $1", [ent.secret])).organisation_id;
+async function essaie(userId, sql, params = []) {
+  await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
+  catch (e) { return { ok: false, err: e.message }; }
+  finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
+}
+const U = {};
+for (const k of ["nani", "mook", "adminZtp"]) U[k] = (await un("insert into auth.users (email) values ($1) returning id", [k + "@test"])).id;
+await db.exec(`update profils set organisation_id = '${ORG}', actif = true where user_id in (${Object.values(U).map((x) => `'${x}'`).join(",")})`);
+const membre = (k, s, role) => db.exec(`insert into membres values ('${U[k]}', '${ent[s]}', (select id from roles where entite_id = '${ent[s]}' and nom = '${role}')) on conflict do nothing`);
+await membre("nani", "secret", "Éditeur");
+await membre("mook", "secret", "Éditeur");
+await membre("adminZtp", "ztp", "Administrateur");
+const comme = (k, sql, p) => essaie(U[k], sql, p);
+console.log("== Migration 142 : brouillon par personne ==");
+const garder = (k, e, c, t) => comme(k, "select garder_agent_brouillon($1, $2, $3) r", [e, c, t]);
+const conv = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Brouillon test') returning id", [ent.secret])).rows[0];
+const g1 = await garder("nani", ent.secret, conv.id, "Course samedi");
+ok((await comme("nani", "select garder_agent_brouillon($1, $2, $3, 99) r", [ent.secret, null, "avec pièces"])).ok && (await un("select pieces from agent_brouillons where conversation_id is null")).pieces === 20, "le nombre de pièces est gardé, borné à 20 (les fichiers restent sur l'appareil)");
+await garder("nani", ent.secret, null, "");
+ok(g1.ok && g1.rows[0].r.ok === true && g1.rows[0].r.maj_le, "le brouillon s'enregistre et rend l'heure du serveur");
+const g2 = await garder("nani", ent.secret, conv.id, "Course samedi, 2 personnes");
+ok(new Date(g2.rows[0].r.maj_le) >= new Date(g1.rows[0].r.maj_le), "… un second enregistrement remplace le premier, heure du serveur plus récente");
+ok((await comme("nani", "select texte from agent_brouillons where conversation_id = $1", [conv.id])).rows.map((x) => x.texte).join() === "Course samedi, 2 personnes", "une seule ligne par personne et conversation");
+ok((await comme("mook", "select count(*)::int n from agent_brouillons", [])).rows[0].n === 0, "un collègue de la même entreprise ne lit aucun brouillon");
+ok((await comme("adminZtp", "select count(*)::int n from agent_brouillons", [])).rows[0].n === 0, "une administratrice d'une autre entreprise non plus");
+const vol = await comme("mook", "delete from agent_brouillons where conversation_id = $1", [conv.id]);
+ok(vol.ok && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [conv.id])).n === 1, "un collègue n'efface pas le brouillon d'une autre");
+ok(!(await comme("mook", "insert into agent_brouillons (user_id, entite_id, conversation_id, texte) values ($1, $2, $3, 'x')", [U.nani, ent.secret, conv.id])).ok, "aucune écriture directe dans la table");
+const g3 = await garder("mook", ent.secret, conv.id, "ma version");
+ok(!g3.ok || g3.rows[0].r.ok === false, "la conversation d'une autre (hors équipe) refuse le brouillon");
+ok(!(await garder("adminZtp", ent.secret, null, "x")).ok, "une entreprise non permise refuse le brouillon");
+const neuf = await garder("nani", ent.secret, null, "Nouvelle demande");
+ok(neuf.rows[0].r.ok === true, "une conversation pas encore créée a son brouillon (par entreprise)");
+await garder("nani", ent.secret, null, "Nouvelle demande, suite");
+ok((await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null", [U.nani])).n === 1, "… une seule ligne pour la conversation neuve");
+const vide = await garder("nani", ent.secret, conv.id, "   ");
+ok(vide.rows[0].r.vide === true && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [conv.id])).n === 0, "un texte vide efface le brouillon");
+
+console.log("== Envoi : le brouillon part dans la même transaction ==");
+await garder("nani", ent.secret, conv.id, "texte à envoyer");
+const c2 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Neuve') returning id", [ent.secret])).rows[0];
+await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [conv.id]);
+const p1 = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [conv.id])).rows[0].r;
+ok(p1.ok && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [conv.id])).n === 0, "prendre l'envoi vide le brouillon de la conversation");
+ok((await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null", [U.nani])).n === 1, "… pas celui d'une conversation neuve quand la conversation a déjà des messages");
+await comme("nani", "select rendre_agent_conversation($1, $2)", [conv.id, p1.jeton]);
+const p2 = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [c2.id])).rows[0].r;
+ok(p2.ok && (await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null", [U.nani])).n === 0, "première prise d'une conversation neuve : le brouillon « nouvelle » part aussi");
+await garder("nani", ent.secret, c2.id, "à supprimer");
+await comme("nani", "delete from agent_conversations where id = $1", [c2.id]);
+ok((await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [c2.id])).n === 0, "conversation supprimée : son brouillon aussi");
+
+console.log("== Migration 143 : fin de réponse ==");
+await comme("nani", "select assistant_signaler_fin($1, 'ok')", [conv.id]);
+const evt = await un("select type, organisation_id, conversation_id, details from notifications_evenements where type = 'assistant.reponse_terminee'");
+ok(evt && evt.conversation_id === conv.id && evt.organisation_id === ORG && evt.details.destinataire === U.nani && evt.details.resultat === "ok", "un événement assistant.reponse_terminee, sans texte, pour la personne");
+ok(Object.keys(evt.details).sort().join() === "destinataire,entite_id,resultat", "… seulement des identifiants et le résultat");
+ok((await comme("nani", "select count(*)::int n from agent_reponses_non_vues", [])).rows[0].n === 1, "la pastille de la personne compte la conversation");
+ok((await comme("mook", "select count(*)::int n from agent_reponses_non_vues", [])).rows[0].n === 0, "… invisible d'un collègue");
+await comme("mook", "select assistant_signaler_fin($1, 'ok')", [conv.id]);
+ok((await un("select count(*)::int n from notifications_evenements where type = 'assistant.reponse_terminee'")).n === 1, "une personne qui ne lit pas la conversation n'écrit rien");
+await comme("nani", "select assistant_signaler_fin($1, 'bizarre')", [conv.id]);
+ok((await un("select resultat from agent_reponses_non_vues where user_id = $1", [U.nani])).resultat === "echec", "un résultat inconnu devient « echec »");
+ok(!(await comme("nani", "select * from notifications_evenements", [])).ok, "la boîte d'envoi reste fermée aux sessions");
+await comme("nani", "select agent_reponse_vue($1)", [conv.id]);
+ok((await un("select count(*)::int n from agent_reponses_non_vues")).n === 0, "ouvrir la conversation efface la pastille");
+ok((await un("select count(*)::int n from pg_proc where proname = 'whatsapp_signaler'")).n === 1, "la 147 est en place à côté (même boîte d'envoi)");
+
+console.log("== Rejeu et retour en arrière ==");
+for (const f of ["migration-142-agent-brouillons.sql", "migration-143-agent-fin-reponse.sql", "migration-147-whatsapp-notifications.sql"]) await db.exec(lire(f));
+ok(true, "142, 143 et 147 se rejouent sans effet, dans tous les ordres");
+await db.exec(lire("retour-143-agent-fin-reponse.sql"));
+ok((await un("select count(*)::int n from pg_proc where proname in ('assistant_signaler_fin', 'agent_reponse_vue')")).n === 0, "retour 143 : fonctions retirées");
+let refuse = false;
+try { await db.query("insert into notifications_evenements (type, organisation_id) values ('assistant.reponse_terminee', $1)", [ORG]); } catch { refuse = true; }
+ok(refuse, "retour 143 : le type n'est plus permis");
+await db.exec(lire("retour-142-agent-brouillons.sql"));
+ok((await un("select count(*)::int n from information_schema.tables where table_name = 'agent_brouillons'")).n === 0, "retour 142 : table retirée");
+const c3 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Après retour') returning id", [ent.secret])).rows[0];
+ok((await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [c3.id])).rows[0].r.ok === true, "retour 142 : la prise de l'envoi marche comme avec la 141");
+await db.exec(lire("migration-142-agent-brouillons.sql") + lire("migration-143-agent-fin-reponse.sql"));
+ok((await un("select count(*)::int n from pg_proc where proname in ('garder_agent_brouillon', 'assistant_signaler_fin')")).n === 2, "et les deux se reposent après le retour");
+
+console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
+process.exit(echecs ? 1 : 0);
