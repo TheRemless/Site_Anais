@@ -507,9 +507,15 @@ async function verifierBudget({ creditEpuise = false }: { creditEpuise?: boolean
   const [profils, organisations] = await Promise.all([db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id, langue, created_at"), db.from("organisations").select("id, created_at")]);
   for (const r of [profils, organisations]) if (r.error) throw new Error(r.error.message);
   const organisation = organisationEditrice({ profils: profils.data!, organisations: organisations.data! });
-  const aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise, organisation });
+  let aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise, organisation });
   if (!aEnvoyer.length) return { alertes: [], ...etatMois };
-  const { data: posees, error } = await db.from("assistant_alertes").upsert(aEnvoyer.map((a) => ({ cle: a.cle })), { onConflict: "cle", ignoreDuplicates: true }).select("cle");
+  const poser = (liste: { cle: string }[]) => db.from("assistant_alertes").upsert(liste.map((a) => ({ cle: a.cle })), { onConflict: "cle", ignoreDuplicates: true }).select("cle");
+  let { data: posees, error } = await poser(aEnvoyer);
+  // Migration 156 pas encore appliquée : la colonne refuse plus de 40 caractères (23514). Les clés d'avant, sans organisation.
+  if (error && error.code === "23514") {
+    aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise });
+    ({ data: posees, error } = await poser(aEnvoyer));
+  }
   if (error) throw new Error(error.message);
   const nouvelles = aEnvoyer.filter((a) => (posees || []).some((p) => p.cle === a.cle));
   if (!nouvelles.length) return { alertes: [], ...etatMois };

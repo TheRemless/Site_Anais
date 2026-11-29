@@ -94,6 +94,8 @@ test("budget : l'organisation éditrice et les clés d'alerte par organisation (
   assert.match(rappels, /alertesBudget\(\{ cout: etatMois\.cout, plafond, seuil, creditEpuise, organisation \}\)/);
   assert.match(rappels, /destinatairesBudget\(\{ profils: profils\.data!, membres: membres\.data!, roles: roles\.data!, entites: entites\.data!, organisation \}\)/);
   assert.doesNotMatch(rappels, /\.eq\("super_admin", true\)\.eq\("actif", true\);/);
+  // Fonctions déployées avant la migration 156 : la clé trop longue est refusée (23514), l'alerte part avec la clé d'avant.
+  assert.match(rappels, /error\.code === "23514"\) \{\n\s+aEnvoyer = alertesBudget\(\{ cout: etatMois\.cout, plafond, seuil, creditEpuise \}\);/);
 });
 
 test("améliorations : « prête à relire » ne part qu'à l'éditeur et à l'organisation de la demande, la limite du jour se compte par organisation", () => {
