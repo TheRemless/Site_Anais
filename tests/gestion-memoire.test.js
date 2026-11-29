@@ -512,3 +512,17 @@ test("R385-09 : « Pickup à 8 h », « Pickup 8h », « pickup a 8 h », « Pic
   for (const [motif, remplacement] of ETAPES_CLE) assert.ok(sql.includes(`['${motif}', '${remplacement.replace(/\$(\d)/g, "\\$1")}']`), motif);
   assert.match(sql, /and memoire_cle\(m\.texte\) = memoire_cle\(p_texte\)/);
 });
+
+// R385-12 : lecteur d'écran et cibles. « Retenu » vivant annoncé par une région status ; l'écran #/memoire n'est plus une région vivante
+// entière, seul le bilan de la recherche l'est ; le lien du nom de client fait 44 px de haut.
+test("R385-12 : « Retenu » annoncé pendant la réponse (pas à la relecture), bilan de recherche seul vivant, lien client de 44 px", () => {
+  const sv = lire("src/gestion/js/views/agent-souvenir.mjs");
+  assert.match(sv, /const annonce = annoncer \? h\("span", \{ class: "visuellement-cache", role: "status" \}\) : null;/);
+  assert.match(sv, /setTimeout\(\(\) => \(annonce\.textContent = /, "posée vide puis remplie : le lecteur d'écran la dit");
+  assert.match(lire("src/gestion/js/views/agent.mjs"), /ligneSouvenir\(it\.souvenir, \{ admin: estAdmin\(\), t: it\.t, annoncer: !it\.t \}\)/);
+  const vue = lire("src/gestion/js/views/memoire.mjs");
+  assert.doesNotMatch(vue, /"aria-live": "polite"/);
+  assert.match(vue, /const bilan = h\("p", \{ class: "visuellement-cache", role: "status" \}\);/);
+  assert.match(vue, /interrupteur\(\),\n\s+bilan,\n\s+corps/, "hors du corps refait à chaque frappe");
+  assert.match(lire("src/gestion/css/app.css"), /\.mem-client h3 a \{ display: inline-flex; align-items: center; min-height: var\(--cible\); \}/);
+});

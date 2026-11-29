@@ -9,7 +9,9 @@ import { h, toast } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { MESSAGES_REFUS, raisonErreur } from "../memoire-calc.mjs";
 
-export function ligneSouvenir(sv, { admin = false, t = Date.now() } = {}) {
+// `annoncer` (R385-12) : la ligne arrive pendant la réponse (pas relue de l'historique) ; une région « status » vide est posée puis remplie,
+// pour que le lecteur d'écran dise « Retenu : … » (le fil lui-même est en aria-live="off").
+export function ligneSouvenir(sv, { admin = false, t = Date.now(), annoncer = false } = {}) {
   const texte = h("span", { class: "agent-souvenir-texte" }, h("strong", null, sv.client ? tr("Retenu pour {nom} :", { nom: sv.client }) : tr("Retenu :")), " ", sv.texte);
   const etatTexte = h("span", { class: "agent-souvenir-etat", "aria-live": "polite" });
   const bouton = h(
@@ -33,6 +35,8 @@ export function ligneSouvenir(sv, { admin = false, t = Date.now() } = {}) {
     },
     tr("Oublier")
   );
-  const ligne = h("p", { class: "agent-souvenir" }, texte, oubliPossible(sv, { admin, t }) ? bouton : null, admin ? h("a", { class: "lien agent-souvenir-voir", href: "#/memoire" }, tr("Voir la mémoire")) : null, etatTexte);
+  const annonce = annoncer ? h("span", { class: "visuellement-cache", role: "status" }) : null;
+  const ligne = h("p", { class: "agent-souvenir" }, texte, oubliPossible(sv, { admin, t }) ? bouton : null, admin ? h("a", { class: "lien agent-souvenir-voir", href: "#/memoire" }, tr("Voir la mémoire")) : null, etatTexte, annonce);
+  if (annonce) setTimeout(() => (annonce.textContent = sv.client ? tr("Retenu pour {nom} : {texte}", { nom: sv.client, texte: sv.texte }) : tr("Retenu : {texte}", { texte: sv.texte })), 50);
   return ligne;
 }

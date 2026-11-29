@@ -20,7 +20,9 @@ export function vueMemoire() {
   if (!ent || !peut("reglages.ecrire")) return vide(tr("Accès réservé"), tr("La mémoire de l'assistant est réservée à l'administratrice de l'entreprise."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   let lignes = [];
   let filtre = "";
-  const corps = h("div", { class: "mem-corps", "aria-live": "polite" });
+  // R385-12 : le corps se refait à chaque frappe de la recherche ; seule une petite région stable dit le résultat au lecteur d'écran.
+  const corps = h("div", { class: "mem-corps" });
+  const bilan = h("p", { class: "visuellement-cache", role: "status" });
 
   async function charger() {
     vider(corps).append(h("p", { class: "aide" }, tr("Chargement…")));
@@ -142,6 +144,8 @@ export function vueMemoire() {
 
   function rendre() {
     const G = grouperMemoire(lignes, { filtre });
+    const trouves = G.habitudes.length + G.clients.reduce((n, g) => n + g.souvenirs.length, 0);
+    bilan.textContent = filtre ? pluriel(trouves, N_("{n} souvenir trouvé"), N_("{n} souvenirs trouvés")) : "";
     const recherche = h("input", {
       id: "mem-recherche",
       type: "search",
@@ -217,6 +221,7 @@ export function vueMemoire() {
     { class: "st memoire", "data-titre": tr("Mémoire de l'assistant") },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Mémoire de l'assistant")), h("p", { class: "sous" }, ent.nom)), h("a", { class: "bouton secondaire petit", href: "#/reglages" }, tr("Réglages"))),
     interrupteur(),
+    bilan,
     corps
   );
 }

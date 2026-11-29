@@ -1212,7 +1212,8 @@ export async function vueAgent(idOuvert = "") {
     // Les vouchers trouvés (trouver_vouchers) : une carte par dossier, avec l'aperçu et le bouton d'envoi.
     if (it.genre === "vouchers") return cartesVouchers(it.vouchers);
     // Un souvenir retenu (migration 186) : « Retenu : … » avec Oublier.
-    if (it.genre === "souvenir") return ligneSouvenir(it.souvenir, { admin: estAdmin(), t: it.t });
+    // Sans `t`, l'élément vient du flux vivant (itemDe) : la ligne est annoncée au lecteur d'écran (R385-12) ; relue de l'historique, non.
+    if (it.genre === "souvenir") return ligneSouvenir(it.souvenir, { admin: estAdmin(), t: it.t, annoncer: !it.t });
     return carte(it.carte);
   }
   // Le contenu d'une bulle de l'assistant : le texte, puis « Pas bien ». Aussi posé sur la bulle du flux à la fin de son tour (fermerBulle) :
