@@ -10,6 +10,7 @@ import { dureeAvecFerry as dureeAvecFerryDe } from "../supabase/functions/agent/
 import { OUTILS, executer, entreeValide, memoDepuis, refDe, trouverRef, controlerReponse, montantsTapes, confirmationCollee, motifNom, motifTelephone, clesHotelPossibles, prefixeRef } from "../supabase/functions/agent/outils.js";
 import { cleItineraire, VALIDITE_JOURS, lirePhoton, parametresPhoton, lirePlaces, lireRoutes, corpsPlaces, corpsRoutes, nomConcorde, VALIDITE_GOOGLE_JOURS } from "../supabase/functions/agent/temps.js";
 import { consignes, controlerAcces, parametres, ligneJournal, coutEchange, historique, titreDepuis, signe } from "../supabase/functions/agent/prompt.js";
+import { zwald } from "./aides-zwald.mjs";
 
 const ENT = "11111111-1111-4111-8111-111111111111";
 const PA = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -104,7 +105,9 @@ test("openrouteservice : corps de l'itinéraire, lecture de la durée et du ferr
   const r = lireItineraire({ routes: [{ summary: { duration: 9300, distance: 104500 }, extras: { waycategory: { values: [[0, 10, 0], [10, 12, 8]] } } }] });
   assert.deepEqual(r, { duree_min: 155, distance_km: 104.5, ferry: true });
   assert.equal(lireItineraire({ routes: [] }), null);
-  assert.equal(parametresGeocode("Jai Tiki Retreat, Koh Lanta").get("boundary.country"), "TH");
+  // Relecture R377-02 : le pays de l'organisation borne la recherche (Zwald : TH) ; sans pays, aucune borne.
+  assert.equal(parametresGeocode("Jai Tiki Retreat, Koh Lanta", { pays: "TH" }).get("boundary.country"), "TH");
+  assert.equal(parametresGeocode("Jai Tiki Retreat, Koh Lanta").get("boundary.country"), null);
   assert.deepEqual(lireGeocode({ features: [{ geometry: { coordinates: [99.05, 7.55] }, properties: { label: "Jai Tiki, Koh Lanta, TH", confidence: 0.8 } }] }), { lon: 99.05, lat: 7.55, label: "Jai Tiki, Koh Lanta, TH", confiance: 0.8 });
   assert.equal(versHeure("2026-11-21", 25 * 60).date, "2026-11-22");
 });
@@ -415,13 +418,15 @@ test("modification : annulation proposée, refusée si le service est déjà ann
 });
 
 test("consignes : une carte par changement, confirmation de course, Transfer request ailleurs qu'en taxi, une excursion suggérée sans marge", () => {
-  const c = consignes({ entreprise: "Secret", reglages: { fonctionnement: "excursions" } });
+  const c = consignes({ entreprise: "Secret", reglages: zwald({ fonctionnement: "excursions" }) });
   assert.match(c, /une carte par changement/);
   assert.match(c, /proposer_course/);
   assert.match(c, /Transfer request/);
   assert.match(c, /jours libres/);
   assert.match(c, /Jamais un mot sur la marge/);
-  assert.doesNotMatch(consignes({ entreprise: "Taxi", reglages: { fonctionnement: "taxi" } }), /Transfer request/);
+  assert.doesNotMatch(consignes({ entreprise: "Taxi", reglages: zwald({ fonctionnement: "taxi" }) }), /Transfer request/);
+  // Lot L5 : sans les réglages de Zwald, ni « Transfer request » ni suggestion de vente.
+  assert.doesNotMatch(consignes({ entreprise: "Atelier", reglages: { fonctionnement: "excursions" } }), /Transfer request|jours libres/);
 });
 
 // ---- Propositions ------------------------------------------------------------------------------------------------------------
@@ -491,12 +496,12 @@ test("références courtes : retrouvent la ligne, refusent le reste", () => {
 // ---- Consignes, accès, coût --------------------------------------------------------------------------------------------------
 
 test("consignes : Nani sans signature chez Secret et Taxi, Anaïs signe chez ZTP, règles de prix et de planning", () => {
-  const taxi = consignes({ entreprise: "VIP Taxi Lanta", reglages: { fonctionnement: "taxi" }, prenomEquipe: "Nani" });
+  const taxi = consignes({ entreprise: "VIP Taxi Lanta", reglages: zwald({ fonctionnement: "taxi" }), prenomEquipe: "Nani" });
   assert.ok(taxi.includes("Sans aucune signature"));
   assert.ok(taxi.includes("planifier_course"));
   assert.ok(taxi.includes("Ne l'estime jamais"));
   assert.ok(!/Belle journée, Nani/.test(taxi));
-  const ztp = consignes({ entreprise: "Zwald Travel Planner", reglages: { fonctionnement: "sur_mesure" }, prenomEquipe: "Anaïs" });
+  const ztp = consignes({ entreprise: "Zwald Travel Planner", reglages: zwald({ fonctionnement: "sur_mesure" }), prenomEquipe: "Anaïs" });
   assert.ok(ztp.includes("Belle journée, Anaïs, Zwald Travel Planner"));
   assert.equal(signe({ fonctionnement: "excursions" }), false);
 });
@@ -624,7 +629,8 @@ test("OSRM public et Nominatim (organisation de Lanta) : adresses, lecture, cade
   // Un ferry sur la route sans liaison de la table : signalé, pour que l'agent demande où est le lieu.
   assert.ok(planifierCourse({ date: "2026-11-21", points: [{ lieu: "Pimalai Resort" }, { lieu: "Krabi Airport", arrivee_voulue: "12:00" }], trajets: [{ duree_min: 140, ferry: true, source: "ors" }] }).alertes.includes("ferry_sans_liaison"));
   assert.equal(t.lireOsrm({ code: "NoRoute", routes: [] }), null);
-  assert.equal(t.parametresNominatim("Krabi Nakharin International Hospital, Krabi").get("countrycodes"), "th");
+  assert.equal(t.parametresNominatim("Krabi Nakharin International Hospital, Krabi", { pays: "TH" }).get("countrycodes"), "th");
+  assert.equal(t.parametresNominatim("Hospital").get("countrycodes"), null, "sans pays, aucune borne (R377-02)");
   assert.deepEqual(t.lireNominatim([{ lat: "8.0807978", lon: "98.9058189", display_name: "โรงพยาบาลกระบี่นครินทร์" }]), { lon: 98.9058189, lat: 8.0807978, label: "โรงพยาบาลกระบี่นครินทร์", confiance: null });
   assert.equal(t.lireNominatim([]), null);
   const derniers = new Map();

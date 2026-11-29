@@ -77,7 +77,7 @@ export async function repondreWhatsAppDemo(texte, source, { maintenant = Date.no
   const sujet = sujetDe(texte);
   ev.push({ t: "etape", outil: "chercher_conversations" });
   const e = { texte: sujet, client: "", dossier: "", du: "", au: "", non_lus: false, attend_reponse: false };
-  const trouvees = chercherConversations(e, await source.candidats(e));
+  const trouvees = chercherConversations(e, await source.candidats(e), { qui: source.qui || "Nani" });
   if (trouvees.erreur || !trouvees.conversations.length) {
     ev.push({ t: "texte", delta: sujet ? `Je ne trouve aucune conversation pour « ${sujet} » dans WhatsApp.` : "Dites-moi le prénom du contact ou un mot du message, je cherche la conversation." });
     return ev;

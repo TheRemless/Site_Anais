@@ -1,26 +1,29 @@
-// Règles de réponse au client de l'agent (20.11.2026) : modifiables par entreprise, préremplies chez Secret et Taxi avec le paiement d'avance
-// des bateaux demandé par Jérémy. Données fictives, aucun appel réseau.
+// Règles de réponse au client de l'agent (20.11.2026) : modifiables par entreprise. Texte livré vide (lot L5) ; chez Zwald, la migration 158
+// écrit le paiement d'avance des bateaux dans les réglages de Secret et de Taxi. Données fictives, aucun appel réseau.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { REGLE_BATEAUX, reglesReponse, lireReglages, proposerReglage, REGLAGES_PERMIS } from "../supabase/functions/agent/ameliorer.js";
-import { REGLE_BATEAUX as REGLE_ECRAN, reglesReponse as reglesEcran } from "../src/gestion/js/defauts.mjs";
+import { reglesReponse as reglesEcran } from "../src/gestion/js/defauts.mjs";
+import { zwald } from "./aides-zwald.mjs";
 import { reglageApplique } from "../src/gestion/js/agent-calc.mjs";
 import { consignes } from "../supabase/functions/agent/prompt.js";
 import { paiementAvance } from "../scripts/eval-agent/notes.mjs";
 
-const SECRET = { fonctionnement: "excursions", assistant_voix: { lieu: "Koh Lanta", fr: "", en: "" } };
-const TAXI = { fonctionnement: "taxi" };
+const SECRET = zwald({ fonctionnement: "excursions", assistant_voix: { lieu: "Koh Lanta", fr: "", en: "" } });
+const TAXI = zwald({ fonctionnement: "taxi" });
 const ZTP = { fonctionnement: "sur_mesure" };
 
-test("règle des bateaux : préremplie chez Secret et Taxi, absente chez ZTP, un texte enregistré l'emporte (vide compris)", () => {
+test("règle des bateaux : écrite chez Secret et Taxi par la reprise, absente ailleurs et par défaut, un texte enregistré l'emporte (vide compris)", () => {
+  // Lot L5 : aucune règle d'office pour une entreprise d'excursions ou de taxi qui n'a rien enregistré.
+  assert.equal(reglesReponse({ fonctionnement: "excursions" }), "");
+  assert.equal(reglesReponse({ fonctionnement: "taxi" }), "");
   assert.equal(reglesReponse(SECRET), REGLE_BATEAUX);
   assert.equal(reglesReponse(TAXI), REGLE_BATEAUX);
   assert.equal(reglesReponse(ZTP), "");
   assert.equal(reglesReponse({ ...SECRET, assistant_voix: { regles_reponse: "" } }), "");
   assert.equal(reglesReponse({ ...ZTP, assistant_voix: { regles_reponse: " Toujours vouvoyer. " } }), "Toujours vouvoyer.");
-  // Le même texte et la même règle côté fonction et côté écran.
-  assert.equal(REGLE_ECRAN, REGLE_BATEAUX);
-  for (const r of [SECRET, TAXI, ZTP, null, { ...SECRET, assistant_voix: { regles_reponse: "" } }]) assert.equal(reglesEcran(r), reglesReponse(r));
+  // La même règle côté fonction et côté écran.
+  for (const r of [SECRET, TAXI, ZTP, null, { fonctionnement: "taxi" }, { ...SECRET, assistant_voix: { regles_reponse: "" } }]) assert.equal(reglesEcran(r), reglesReponse(r));
   // Le contenu demandé par Jérémy : confirmée après paiement, à l'avance, trois moyens, aucune coordonnée inventée.
   for (const m of [/^Trajet en ferry ou en speedboat/, /pas une excursion à la journée/, /confirmée qu'après paiement/, /à l'avance/, /Wise/, /virement international/, /cash à notre office/, /détails de paiement/, /ne les invente pas/]) assert.match(REGLE_BATEAUX, m);
   assert.doesNotMatch(REGLE_BATEAUX, /, et /);

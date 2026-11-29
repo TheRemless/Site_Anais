@@ -233,6 +233,9 @@ test("carte sans pickup ou sans drop-off : la fonction et l'écran le disent, ri
     // « Tout valider » avant la saisie : la carte complète crée son dossier, les cartes sans lieu restent à valider, avec le motif, sans rien écrire.
     const avant = ecrits.length;
     dom.boutons("Tout valider").slice(-1)[0].click();
+    // AS-08 (29.11.2026) : « Tout valider » confirme avec la liste ; le bouton de la fenêtre lance la création.
+    await dom.attendre(20);
+    dom.boutons("Tout valider").slice(-1)[0].click();
     await dom.attendre(120);
     assert.equal(ecrits.slice(avant).filter((e) => e.op === "inserer" && e.table === "dossiers").length, 1, "seule la carte complète crée un dossier");
     assert.equal(ecrits.slice(avant).filter((e) => e.op === "inserer" && e.table === "reservations").length, 1, "aucune réservation pour les cartes sans lieu");

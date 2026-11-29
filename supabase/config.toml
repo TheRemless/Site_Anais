@@ -39,3 +39,8 @@ verify_jwt = true
 # fonction lit la conversation avec cette session (RLS : administrateurs de Secret et Taxi).
 [functions.whatsapp-preparer]
 verify_jwt = true
+
+# Distributeur des notifications (lot L19) : appelé par pg_cron chaque minute et par _socle/notifier.js pour l'urgent, jamais par l'outil.
+# La fonction vérifie elle-même son jeton (RAPPELS_SECRET ou clé de service).
+[functions.notifications]
+verify_jwt = false

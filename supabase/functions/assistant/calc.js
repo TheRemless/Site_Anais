@@ -8,6 +8,8 @@
 // Un seul usage en service depuis le 19.11.2026 : « lire ». La rédaction de la réponse est retirée (Anaïs écrit ses réponses, décision de Jérémy) :
 // la fonction la refuse, l'écran n'a plus de bouton. Sa logique pure (promptRedaction, validerRedaction…) reste ici, testée, pour un retour éventuel.
 
+import { contexteDe, jourLocal, debutJourLocal } from "../_socle/contexte.js";
+
 // Claude Haiku 5.5 pour lire (décision de Jérémy du 19.11.2026) : environ 0,01 $ par lecture à froid au lieu de 0,29 $ avec Opus 5.5, pour un
 // catalogue Secret d'environ 56 000 jetons. Au-delà de 100 000 jetons de prompt, Haiku passe à 0,50 $ / 2,50 $ par million : à surveiller si le
 // catalogue grossit.
@@ -40,10 +42,14 @@ export const USAGES = {
   repondre_itineraire: { permissions: ["partenaires.lire", "dossiers.ecrire"], effort: "medium", maxTokens: 8000 },
 };
 
-const DECALAGE_BANGKOK = 7 * 3600 * 1000;
-export const dateBangkok = (d = new Date()) => new Date(d.getTime() + DECALAGE_BANGKOK).toISOString().slice(0, 10);
-// Minuit à Bangkok, en heure UTC : le début du jour pour compter les appels.
-export const debutJourBangkok = (d = new Date()) => new Date(Date.parse(`${dateBangkok(d)}T00:00:00Z`) - DECALAGE_BANGKOK).toISOString();
+// Jour et début du jour dans le fuseau de l'organisation (lot L4) : `ctx` vient de lireContexte() de _socle/contexte.js.
+export const dateOrganisation = (ctx, d = new Date()) => jourLocal(ctx, d);
+// Minuit local, en heure UTC : le début du jour pour compter les appels.
+export const debutJourOrganisation = (ctx, d = new Date()) => debutJourLocal(ctx, d);
+// Enveloppes gardées pour les appelants qui ne connaissent pas encore l'organisation (fonctions assistant, agent, améliorations, whatsapp) :
+// le repli historique de _socle/contexte.js, donc le même jour qu'avant le lot. À retirer quand chaque appelant passe son contexte.
+export const dateBangkok = (d = new Date()) => jourLocal(contexteDe(null), d);
+export const debutJourBangkok = (d = new Date()) => debutJourLocal(contexteDe(null), d);
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 export const jourSemaine = (iso) => JOURS[new Date(`${iso}T12:00:00Z`).getUTCDay()];

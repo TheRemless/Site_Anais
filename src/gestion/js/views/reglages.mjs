@@ -8,7 +8,8 @@ import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
 import { sectionDoublons } from "./doublons-unifies.mjs";
 import { h, champ, confirmer, toast, num, chargerImage, slug } from "../ui.mjs";
 import { aujourdhui, formatDate, STATUTS } from "../calc.mjs";
-import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne, reglesReponse } from "../defauts.mjs";
+import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne } from "../defauts.mjs";
+import { CONSIGNES_AGENCE, LIBELLES_ACCORDS_APPORTEUR, LIBELLES_LANGUES_REPONSE, METIERS_LIVRES, VOIX_LIVREES, signerDe } from "../agent-reglages.mjs";
 // Lot C1 (devis et factures) : corbeille des documents, prochain numéro, noms des devises.
 import { sectionCorbeilleDocuments } from "./corbeille-documents.mjs";
 import { blocProchainNumero } from "./prochain-numero.mjs";
@@ -305,9 +306,81 @@ export function vueReglages() {
     return champ(tr(libelle), el, aide);
   };
   const reglesReponseChamp = () => {
+    // Lot L5 : rien n'est écrit tant que la personne ne tape pas (une clé vide enregistrée empêcherait la reprise de la migration 158).
     if (!r.assistant_voix || typeof r.assistant_voix !== "object") r.assistant_voix = { lieu: "", fr: "", en: "" };
-    if (typeof r.assistant_voix.regles_reponse !== "string") r.assistant_voix.regles_reponse = reglesReponse(r);
     return texte(N_("Règles de réponse au client"), "assistant_voix.regles_reponse", { multi: true, rows: 5, aide: tr("Une règle par ligne. L'assistant les applique dans chaque réponse au client qu'il prépare, quand elles concernent ce qu'il propose. Jamais de coordonnées bancaires ici.") });
+  };
+  // Les libellés des consignes viennent de agent-reglages.mjs (fichier partagé avec la fonction, sans tr) : marqués ici pour la traduction.
+  void [
+    N_("Lieux d'un transfert"),
+    N_("Ajouté à la règle sur le pickup et la dépose. Exemple : un aller-retour n'a pas de dépose."),
+    N_("Pied du voucher de transfert"),
+    N_("Ce que le pied du voucher imprime déjà, pour que l'agent ne le répète pas dans la remarque. Vide : la note du voucher de transfert."),
+    N_("Prix d'un service hors catalogue"),
+    N_("Comment l'agent traite le prix d'un service qui n'est pas au catalogue."),
+    N_("Demandes traitées ailleurs"),
+    N_("Une demande que l'agent ne traite pas dans cette entreprise, et quoi dire."),
+    N_("Règles de style des réponses au client"),
+    N_("Ponctuation, tournures à éviter."),
+    N_("Celle du client"),
+    N_("Anglais (français si le client écrit en français)"),
+    N_("Français (sa langue si le client en écrit une autre)"),
+    N_("Non précisé"),
+    N_("Aucun accord : l'apporteur ne touche rien"),
+    N_("Un accord existe, l'équipe le gère"),
+  ];
+  // Consignes de l'agence pour l'assistant (lot L5, 29.11.2026) : tout ce que le code disait pour une seule agence vit ici, par entreprise.
+  // Un champ vide : le texte livré (neutre, ou rien) s'applique ; « Revenir au texte livré » retire le texte de l'entreprise.
+  const consignesAgenceChamps = () => {
+    if (!r.assistant_voix || typeof r.assistant_voix !== "object") r.assistant_voix = { lieu: "", fr: "", en: "" };
+    const av = r.assistant_voix;
+    // L'objet des consignes n'est créé qu'à la première saisie : une clé vide enregistrée empêcherait la reprise de la migration 158.
+    const objet = (dans, creer = false) => {
+      if (!dans) return av;
+      if (av[dans] && typeof av[dans] === "object") return av[dans];
+      return creer ? (av[dans] = {}) : null;
+    };
+    const livre = (cle, libelle, { dans = null, multi = true, rows = 2, aide = "", placeholder = "" } = {}) => {
+      const el = multi ? h("textarea", { id: uid(), rows, placeholder }) : h("input", { id: uid(), type: "text", placeholder });
+      const lu = objet(dans);
+      el.value = lu && typeof lu[cle] === "string" ? lu[cle] : "";
+      el.addEventListener("input", () => {
+        objet(dans, true)[cle] = el.value;
+        marque();
+      });
+      const revenir = h("button", { type: "button", class: "secondaire petit", onclick: () => ((el.value = ""), objet(dans) && delete objet(dans)[cle], marque()) }, tr("Revenir au texte livré"));
+      return h("div", null, champ(libelle, el, aide), h("div", { class: "actions gauche" }, revenir));
+    };
+    const choix = (cle, libelle, options, aide) => {
+      const el = h("select", { id: uid() }, ...options.map(([v, t]) => h("option", { value: v }, t)));
+      el.value = typeof av[cle] === "boolean" ? (av[cle] ? "oui" : "non") : typeof av[cle] === "string" ? av[cle] : "";
+      el.addEventListener("change", () => {
+        if (el.value === "") delete av[cle];
+        else av[cle] = el.value === "oui" ? true : el.value === "non" ? false : el.value;
+        marque();
+      });
+      return champ(libelle, el, aide);
+    };
+    // La voix livrée suit la signature réglée (assistant_voix.signer), sinon le métier.
+    const signeLivre = signerDe(r);
+    return h(
+      "details",
+      { class: "consignes-agence" },
+      h("summary", null, tr("Consignes de l'agence pour l'assistant")),
+      h("p", { class: "aide" }, tr("Ce que l'assistant sait de votre façon de travailler. Un champ vide laisse le texte livré, neutre ou absent.")),
+      livre("metier", tr("Métier de l'entreprise"), { multi: false, placeholder: METIERS_LIVRES[fon] || "", aide: tr("Dit à l'assistant en une ligne, par exemple « une agence d'excursions en bateau ».") }),
+      choix("signer", tr("Signature des réponses au client"), [["", signeLivre ? tr("Selon le métier : signées") : tr("Selon le métier : sans signature")], ["oui", tr("Signées (prénom et entreprise)")], ["non", tr("Sans signature")]]),
+      choix("langue_reponse", tr("Langue des réponses au client"), Object.entries(LIBELLES_LANGUES_REPONSE).map(([v, t]) => [v, tr(t)])),
+      h("label", { class: "case" }, h("input", { type: "checkbox", checked: av.suggestion_vente === true, onchange: (e) => ((e.target.checked ? (av.suggestion_vente = true) : delete av.suggestion_vente), marque()) }), tr("Suggérer une excursion du catalogue quand le séjour laisse des jours libres")),
+      livre("fr", tr("Voix en français"), { rows: 4, placeholder: (signeLivre ? VOIX_LIVREES.signe : VOIX_LIVREES.conversation).fr, aide: tr("{prenom} et {entreprise} se remplissent seuls.") }),
+      livre("en", tr("Voix en anglais"), { rows: 4, placeholder: (signeLivre ? VOIX_LIVREES.signe : VOIX_LIVREES.conversation).en }),
+      ...CONSIGNES_AGENCE.map((c) => livre(c.cle, tr(c.libelle), { dans: "consignes", aide: `${tr(c.aide)} ${tr("{prenom} devient le prénom du responsable.")}` })),
+      choix("accord_apporteur", tr("Accord avec les apporteurs d'affaires"), Object.entries(LIBELLES_ACCORDS_APPORTEUR).map(([v, t]) => [v, tr(t)]), tr("Ce que l'assistant sait d'un apporteur dont la fiche ne dit rien. Il n'en parle jamais au client ni à l'apporteur.")),
+      ztp ? null : livre("prenom_whatsapp", tr("Prénom de la personne qui répond sur WhatsApp"), { multi: false, placeholder: (r.responsable && r.responsable.prenom) || "", aide: tr("Pour le tri, les résumés et la lecture des conversations. Vide : le prénom du responsable.") }),
+      ztp ? null : livre("hors_catalogue_entreprise", tr("Ce que l'entreprise prend hors catalogue"), { multi: false, aide: tr("Quand plusieurs entreprises partagent un numéro : par exemple « une course, un taxi ou un transfert privé à prix libre ». Vide : l'assistant demande.") }),
+      ztp ? null : livre("description_tri", tr("Description pour le tri des messages WhatsApp"), { multi: false, placeholder: METIERS_LIVRES[fon] || "", aide: tr("Ce que fait l'entreprise, pour reconnaître à qui va un message.") }),
+      ztp ? null : livre("description_suivi", tr("Description pour les résumés WhatsApp"), { multi: false, aide: tr("Par exemple « agence d'excursions et de taxis ». Vide : rien.") })
+    );
   };
   const liste = (libelle, chemin, aide) => {
     const el = h("textarea", { id: uid(), rows: 4 });
@@ -844,9 +917,10 @@ export function vueReglages() {
         ztp ? null : h("label", { class: "case", for: "assistant-ia" }, h("input", { id: "assistant-ia", type: "checkbox", checked: r.assistant_ia === true, onchange: (e) => ((r.assistant_ia = e.target.checked), marque()) }), tr("Importer une brochure de partenaire avec l'assistant")),
         ztp ? null : h("p", { class: "aide" }, tr("L'assistant (Claude, d'Anthropic) lit la brochure et propose les tarifs à ajouter au catalogue. Rien n'est enregistré sans vous.")),
         texte(N_("Lieu de l'entreprise"), "assistant_voix.lieu", { aide: exemple("lieu_entreprise") }),
-        // Règles de réponse au client (20.11.2026) : préremplies chez Secret et Taxi (paiement d'avance des bateaux) tant qu'elles n'ont jamais
-        // été enregistrées. Vider le champ et enregistrer retire toutes les règles.
+        // Règles de réponse au client (20.11.2026) : vides par défaut (lot L5 ; celles de Zwald écrites par la migration 158). Vider le
+        // champ et enregistrer retire toutes les règles.
         reglesReponseChamp(),
+        consignesAgenceChamps(),
         peut("journal.voir") ? h("p", null, h("a", { class: "bouton secondaire petit", href: "#/assistant" }, tr("Suivi de l'assistant : coût, usage et qualité"))) : null
       ),
       // Boîte WhatsApp (migration 58) : réception, état du compte, dernier message. Administrateurs de Secret et de Taxi seulement.

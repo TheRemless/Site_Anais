@@ -24,7 +24,7 @@ import { messageDeNuit, reprendreNuit } from "./nuit.ts";
 import { verifierSignature, lireEnveloppe, interpreter, cheminMedia, sourceMedia, mediaCopie, mediaApresErreur, resteACopier, REPONSES, TAILLE_MAX, MEDIA_MAX } from "./calc.js";
 import { interpreterStatut, statutsRemplacables, aReprendre, limiteEnvoi, ESSAIS_MAX, STATUT_FENETRE_MS, ATTENTE } from "./fiabilite.js";
 import { interpreterWaba, rattrapageAttend, sembleManquer, citationDatable, repereAutorise, REPERE } from "./manquants.js";
-import { BUCKET_SORTANT, cheminsSortants, sansFichierSortant, statutLibereFichier, sortantsAPurger, dimensionsImage } from "../whatsapp-envoi/calc.js";
+import { BUCKET_SORTANT, cheminsSortants, sansFichierSortant, statutLibereFichier, purgerDossierSortant, dimensionsImage } from "../whatsapp-envoi/calc.js";
 
 const ORGANISATION = Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000";
 const entetes = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -556,17 +556,17 @@ async function effacerSortant(db: SupabaseClient, message: string, medias: Recor
   if (errM) console.error("voucher envoyé : média non mis à jour", errM.message);
 }
 
-// Purge des vouchers envoyés (migration 73) : tout fichier de plus d'une heure du dossier de l'organisation, quel que soit son message
-// (envoi au résultat inconnu, « Pas parti », statut jamais arrivé). 100 par passage, les plus anciens d'abord. whatsapp-envoi refuse tout
-// dépôt pour une autre organisation que WHATSAPP_ORGANISATION : ce seul dossier suffit.
+// Purge des fichiers envoyés (vouchers, migration 73 ; pièces jointes, migration 137) : tout fichier de plus d'une heure du dossier de
+// l'organisation, quel que soit son message (envoi au résultat inconnu, « Pas parti », statut jamais arrivé). Le dossier entier, page par
+// page (R371-02) : des fichiers non reconnus en tête n'arrêtent plus la purge. whatsapp-envoi refuse tout dépôt pour une autre
+// organisation que WHATSAPP_ORGANISATION : ce seul dossier suffit.
 async function purgerSortants(db: SupabaseClient) {
   const stockage = db.storage.from(BUCKET_SORTANT);
-  const { data, error } = await stockage.list(ORGANISATION, { limit: 100, sortBy: { column: "created_at", order: "asc" } });
-  if (error) throw new Error(error.message);
-  const vieux = sortantsAPurger(data || [], ORGANISATION);
-  if (!vieux.length) return;
-  const { error: errR } = await stockage.remove(vieux);
-  if (errR) throw new Error(errR.message);
+  await purgerDossierSortant({
+    dossier: ORGANISATION,
+    lister: (offset: number, limite: number) => stockage.list(ORGANISATION, { limit: limite, offset, sortBy: { column: "created_at", order: "asc" } }),
+    effacer: (chemins: string[]) => stockage.remove(chemins),
+  });
 }
 
 // Conservation (migration 58) : la base supprime ce qui a passé son délai et rend les médias de plus de 90 jours, effacés ici du stockage.

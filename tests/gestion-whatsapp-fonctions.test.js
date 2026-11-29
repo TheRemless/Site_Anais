@@ -158,9 +158,10 @@ test("branchement : boutons de l'en-tête, Assistant, voucher, paiement, résum�
   assert.match(vue, /resumeEnRetard\(c\) \? ` \$\{tr\("\(avant le dernier message\)"\)\}`/);
   assert.match(vue, /naviguer\(liee \? `#\/agent\/\$\{liee\.id\}` : "#\/agent\/nouvelle"\)/);
   assert.match(vue, /entreprisePourAssistant\(\{ conv: c, prop, choix, activeId: etat\.entiteId \}\) \|\| \(await choisirEntreprise\(c, prop\)\)/, "à trier : la question seulement si rien ne permet de choisir");
-  assert.match(vue, /envoyerVoucher\(x\)/, "écran d'envoi du voucher habituel");
-  assert.match(vue, /naviguer\(`#\/dossier\/\$\{dossier\.id\}\?paiement=1`\)/);
-  assert.match(vue, /peut\("paiements\.ecrire"\)/);
+  assert.match(vue, /envoyerVoucher\(x, \{ depuisConversation: true \}\)/, "écran d'envoi du voucher habituel, un seul envoi principal (WA-15)");
+  // Le dossier s'ouvre dans son entreprise (répondre de n'importe où, 29.11.2026), avec les droits de cette entreprise.
+  assert.match(vue, /onclick: \(\) => noterPaiementDepuis\(c, dossier, p\)/, "WA-16 : la saisie du paiement s'ouvre au-dessus de la conversation");
+  assert.match(vue, /droits\.includes\("paiements\.ecrire"\) && droits\.includes\("finances\.voir"\)/);
   assert.match(vue, /modifier\("whatsapp_conversations", c\.id, \{ paiement_signale: null \}\)/);
   assert.doesNotMatch(vue, /[Ff]err(y|ys) à r|relance/, "plus de relance des ferrys (Jérémy, 20.11.2026)");
   assert.ok(!("ferrysARelancer" in S) && !("messageRelanceFerry" in S));
@@ -177,5 +178,6 @@ test("branchement : boutons de l'en-tête, Assistant, voucher, paiement, résum�
   const sb = source("store-supabase.mjs");
   assert.match(sb, /resume, resume_le, paiement_signale, promesse_le/);
   // Migration 133 : relue d'abord avec le verrou de réponse, puis sans lui, puis sans la colonne de la migration 61.
-  assert.match(sb, /whatsapp_conversation_id, reponse_par, reponse_le`\);\n\s+if \(error && colonneAbsente\(error, "reponse_par"\)\)[^\n]+\n\s+if \(error && colonneAbsente\(error, "whatsapp_conversation_id"\)\)/, "relu sans la colonne avant la migration 61");
+  // reponse_etape (migration 140) lue d'abord, puis l'ancienne lecture.
+  assert.match(sb, /whatsapp_conversation_id, reponse_par, reponse_le, reponse_etape`\);\n\s+if \(error && colonneAbsente\(error, "reponse_etape"\)\)[^\n]+\n\s+if \(error && colonneAbsente\(error, "reponse_par"\)\)[^\n]+\n\s+if \(error && colonneAbsente\(error, "whatsapp_conversation_id"\)\)/, "relu sans la colonne avant la migration 61");
 });
