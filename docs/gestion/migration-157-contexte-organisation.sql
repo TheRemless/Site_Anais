@@ -5,7 +5,8 @@
 -- Seulement si ses valeurs sont encore vides : rejouer la migration ne défait pas un réglage fait depuis.
 -- jour_organisation(p_org) donne la date du jour dans le fuseau de l'organisation. Elle ne remplace encore aucun current_date (lot L13).
 -- Elle est ouverte aux comptes connectés et à la clé de service : une politique RLS, une valeur par défaut ou un déclencheur l'appellent avec
--- le rôle de la personne (relecture R375-01). Elle ne rend qu'une date.
+-- le rôle de la personne (relecture R375-01). Elle ne rend qu'une date, et seulement pour l'organisation de l'appelant (fuite relevée par le garde-fou G3 de la PR 379,
+-- organisation_visible) : pour une autre organisation, la même réponse que pour un identifiant inconnu, le jour UTC.
 -- Le fuseau d'une organisation doit être un nom que la base connaît (pg_timezone_names) : « Asia/Bali » ou « Bangkok » faisaient échouer
 -- `at time zone` à l'exécution, et « +07 » se lisait UTC−7 (notation POSIX) quand l'écran lisait UTC+7 (relecture R375-02).
 -- Rejouable sans effet. Retour : retour-157-contexte-organisation.sql. Contrôle : verif-contexte-organisation.mjs (PGlite).
@@ -57,10 +58,32 @@ drop trigger if exists organisations_fuseau_valide on organisations;
 create trigger organisations_fuseau_valide before insert or update of fuseau on organisations
   for each row execute function organisations_fuseau_valide();
 
--- 5. Le jour de l'organisation. Fuseau vide ou organisation inconnue : UTC, le défaut neutre du code.
+-- 5. Qui voit une organisation (fuite relevée par le garde-fou G3 de la PR 379). Un compte (rôle authenticated ou anon, posé par l'API) ne voit que la sienne, l'éditeur
+-- les voit toutes. La clé de service, pg_cron et le propriétaire (aucun rôle de l'API) voient tout. Dans une fonction security definer,
+-- current_setting('role') et auth.uid() restent ceux de l'appelant : le contrôle vaut aussi à travers les fonctions qui appellent
+-- jour_organisation() ou organisation_de() (migration 160). Un compte partenaire a son organisation dans profils : il voit la sienne.
+-- Interne : aucun rôle de l'API ne l'appelle directement.
+create or replace function organisation_visible(p_org uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case
+    when coalesce(nullif(current_setting('role', true), ''), 'none') not in ('authenticated', 'anon')
+     and coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') not in ('authenticated', 'anon')
+      then true
+    else p_org is not null and (p_org = mon_organisation() or est_plateforme())
+  end
+$$;
+revoke all on function organisation_visible(uuid) from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'revoke all on function organisation_visible(uuid) from service_role';
+  end if;
+end $$;
+
+-- 6. Le jour de l'organisation. Fuseau vide, organisation inconnue ou d'un autre compte : UTC, le défaut neutre du code.
 create or replace function jour_organisation(p_org uuid) returns date
 language sql stable security definer set search_path = public as $$
-  select (now() at time zone coalesce((select nullif(o.fuseau, '') from organisations o where o.id = p_org), 'UTC'))::date
+  select (now() at time zone coalesce((select nullif(o.fuseau, '') from organisations o where o.id = p_org and organisation_visible(o.id)), 'UTC'))::date
 $$;
 revoke all on function jour_organisation(uuid) from public, anon;
 grant execute on function jour_organisation(uuid) to authenticated;

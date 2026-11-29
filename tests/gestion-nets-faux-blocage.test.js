@@ -381,7 +381,16 @@ test("écran WhatsApp : le 409 se confirme d'un clic et repart avec la liste att
 
 test("boîte WhatsApp : nets du service en cours = ceux du dossier relié à la conversation", () => {
   const wa = lire("supabase/functions/whatsapp/reponse.ts");
-  assert.match(wa, /const lusNets = await netsPourControle\(db, ids\);\n    memo\.nets = lusNets\.nets;\n/);
+  // Migration 186 : les nets sont lus une fois, plus tôt (ils écartent aussi les souvenirs de la mémoire), toujours pour le contrôle.
+  assert.match(wa, /const lusNets = await netsPourControle\(db, ids\);[\s\S]*\n    memo\.nets = lusNets\.nets;\n/);
+  // R385-11 : entre la lecture et le contrôle, les nets ne vont qu'au filtre de la mémoire (lireMemoire) et à memo ; jamais dans le prompt.
+  {
+    const appel = wa.slice(wa.indexOf("promptPreparation({", wa.indexOf("const lusNets = await netsPourControle(db, ids);")));
+    assert.doesNotMatch(appel.slice(0, appel.indexOf("});")), /lusNets|nets/, "promptPreparation ne reçoit aucun net");
+    const entre = wa.slice(wa.indexOf("const lusNets = await netsPourControle(db, ids);"), wa.indexOf("memo.nets = lusNets.nets;"));
+    assert.deepEqual([...entre.matchAll(/lusNets(?!\.)/g)].length, 2, "lusNets nommé deux fois : sa lecture et lireMemoire");
+    assert.match(entre, /lireMemoire\(db, \{ entites: \[ent\.id\], clients: client \? \[client\.id\] : \[\], nets: lusNets, service: true \}\)/);
+  }
   assert.match(wa, /const relie = await dossierPourControle\(db, dossier \? dossier\.id : null, \[ent\.id\]\);\n    memo\.servicesEnCours = relie\.services;\n    for \(const n of relie\.internes\) memo\.internes\.add\(n\);/);
   // Le dossier n'est relié que pour un client de l'entreprise (jamais pour un partenaire) : const dossier = … && !partenaire.
   assert.match(wa, /const dossier = conv\.dossier_id && conv\.entite_id === ent\.id && !partenaire \?/);

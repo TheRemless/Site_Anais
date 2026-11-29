@@ -266,7 +266,8 @@ test("écran : cartes faites dans le navigateur avec le rendu et l'envoi habitue
   assert.match(envoi, /export async function imageVoucher\(x, contexte = undefined\) \{\n\s+return imageDuRendu\(renderVoucher\(x, contexte\)\);/);
   const agent = lire("src/gestion/js/views/agent.mjs");
   // Pendant la réponse, les vouchers arrivent comme un élément du fil (même rendu que relu en base, agent-envois.mjs).
-  assert.match(agent, /else if \(ev\.t === "planning" \|\| ev\.t === "vouchers" \|\| ev\.t === "carte"\) \(fermerBulle\(\), ajouterItemVivant\(itemDe\(ev\)\)\);/);
+  assert.match(agent, /else if \(estEvenementItem\(ev\)\) \(fermerBulle\(\), ajouterItemVivant\(itemDe\(ev\)\)\);/);
+  assert.match(lire("src/gestion/js/agent-envois.mjs"), /export const EVENEMENTS_ITEM = \["carte", "planning", "vouchers", "souvenir"\];/);
   assert.match(agent, /: \{ genre: "vouchers", vouchers: ev\.vouchers \}\);/);
   assert.match(agent, /if \(it\.genre === "vouchers"\) return cartesVouchers\(it\.vouchers\);/);
   // L'écran thaï de Mook n'est pas touché.
@@ -281,7 +282,7 @@ test("fonction : lecture avec la session, colonnes sans montant ni partenaire, c
   assert.match(bloc, /const COL_RES_VOUCHER = "id, dossier_id, prestation_id, trajet_id, libelle, date_service, heure_pickup, lieu_pickup, statut, entite_id, modele_voucher:details->>modele_voucher, drop_off:details->>drop_off";/);
   assert.doesNotMatch(bloc.match(/COL_[A-Z_]+ = "[^"]*"/g).join(" "), /montant|partenaire|net|telephone/);
   assert.match(f, /vouchers, aujourdhui, reglages,/);
-  assert.match(f, /vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe\(paysOrg\)\.langue \}\);/);
+  assert.match(f, /vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe\(paysOrg\)\.langue, memoire \}\);/);
   assert.match(lire("supabase/functions/agent/boucle.js"), /if \(r\.vouchers\) await envoyer\(\{ t: "vouchers", vouchers: r\.vouchers \}\);/);
 });
 
