@@ -87,6 +87,9 @@ test("échec d'enregistrement : une coupure de réseau se dit en clair, le reste
   const { messageEchec, estDoublon } = await calc();
   for (const m of ["Failed to fetch", "TypeError: Load failed", "NetworkError when attempting to fetch resource."]) assert.match(messageEchec(new Error(m)), /rien de ce que vous avez saisi n'est perdu/, m);
   assert.equal(messageEchec(new Error("droit refusé")), "Enregistrement impossible : droit refusé");
+  assert.equal(messageEchec(new Error('new row violates row-level security policy for table "dossiers"')), "Votre rôle ne permet pas cet enregistrement.");
+  assert.equal(messageEchec(Object.assign(new Error("refus"), { code: "42501" })), "Votre rôle ne permet pas cet enregistrement.");
+  for (const m of ['new row for relation "clients" violates check constraint "x"', "PGRST116", 'column "x" does not exist']) assert.equal(messageEchec(new Error(m)), "Enregistrement refusé. Réessayez, et signalez-le si cela continue.", m);
   assert.equal(estDoublon(new Error('duplicate key value violates unique constraint "dossiers_ref"')), true);
   assert.equal(estDoublon(new Error("Failed to fetch")), false);
 });

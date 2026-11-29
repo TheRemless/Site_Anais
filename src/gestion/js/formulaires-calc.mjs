@@ -81,9 +81,15 @@ export const attenteRestante = (montreDepuis, maintenant) => (montreDepuis === n
 
 export const estErreurReseau = (err) => /failed to fetch|fetch failed|networkerror|network error|network request failed|load failed|connexion|timeout|timed out|err_internet/i.test(String((err && err.message) || err || ""));
 export const estDoublon = (err) => /duplicate|unique|23505/i.test(String((err && err.message) || ""));
+const REFUS_DE_DROIT = /row-level security|permission denied|not authorized|42501/i;
+// Un message de la base, en anglais technique : il va dans la console, jamais à l'écran.
+const TECHNIQUE = /violates|constraint|relation |column |syntax error|duplicate key|PGRST|JWT|\bschema\b|\bSQL\b|TypeError|undefined|\bnull\b/i;
 export function messageEchec(err) {
+  const brut = String((err && err.message) || err);
   if (estErreurReseau(err)) return tr("Connexion impossible : rien de ce que vous avez saisi n'est perdu. Vérifiez le réseau, puis réessayez.");
-  return tr("Enregistrement impossible : {message}", { message: String((err && err.message) || err) });
+  if (REFUS_DE_DROIT.test(brut) || (err && err.code === "42501")) return tr("Votre rôle ne permet pas cet enregistrement.");
+  if (TECHNIQUE.test(brut)) return tr("Enregistrement refusé. Réessayez, et signalez-le si cela continue.");
+  return tr("Enregistrement impossible : {message}", { message: brut });
 }
 
 // Reprise après un échec : la création écrit le client, puis le dossier, puis la facture. Avant de réessayer, on cherche ce qui a déjà été écrit

@@ -1,5 +1,7 @@
 // Formulaires et tâches (audit du 29.11.2026 : MR-14, MR-15, MV-04) : traductions anglaises, à part.
 export const EN_FORMULAIRES_TACHES = {
+  "Votre rôle ne permet pas cet enregistrement.": "Your role does not allow this to be saved.",
+  "Enregistrement refusé. Réessayez, et signalez-le si cela continue.": "Saving was refused. Try again, and report it if it keeps happening.",
   "{n} points à corriger": "{n} things to fix",
   "{n} points à corriger avant de créer": "{n} things to fix before creating",
   "L'enregistrement est long. Gardez cet écran ouvert.": "Saving is taking a while. Keep this screen open.",

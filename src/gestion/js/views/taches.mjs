@@ -17,7 +17,8 @@ const ecransDeSuppression = new Map(); // id → l'écran d'où la suppression e
 const suppressions = suppressionsDifferees({
   supprimer: (id) => supprimer("taches", id),
   echec: (id, err) => {
-    toast(tr("Suppression impossible : {message}", { message: err.message }), true);
+    console.warn(err);
+    toast(messageEchec(err), true);
     redessiner({ ecran: ecransDeSuppression.get(id) });
   },
   delai: MOUVEMENT.annulation + 250,
@@ -77,7 +78,7 @@ function reporter(t) {
         toast(tr("Reportée au {date}.", { date: formatDate(jour) }));
         redessiner({ ecran, acteur: { id: t.id, role: "reporter" } });
       } catch (err) {
-        toast(tr("Modification impossible : {message}", { message: err.message }), true);
+        (console.warn(err), toast(messageEchec(err), true));
       }
     } }, h("span", null, libelle), h("span", { class: "aide" }, formatDate(jour))))),
     { protege: false }
@@ -120,9 +121,10 @@ function modifierTache(t) {
             toast(tr("Tâche modifiée."));
             redessiner({ ecran, acteur: { id: t.id, role: "modifier" } });
           } catch (err) {
+            console.warn(err);
             await attente.fin(tr("Réessayer"));
             // Fenêtre fermée pendant l'enregistrement : l'échec se dit quand même.
-            if (!form.isConnected) return toast(tr("Modification impossible : {message}", { message: err.message }), true);
+            if (!form.isConnected) return toast(messageEchec(err), true);
             erreur.replaceChildren(h("p", null, messageEchec(err)));
           }
         });
@@ -167,7 +169,7 @@ async function basculer(t, caseTache) {
     caseTache.checked = !!avant.fait;
     // L'écran a été redessiné pendant l'attente : la nouvelle ligne montre encore l'état visé.
     if (!li.isConnected) redessiner({ ecran });
-    return toast(tr("Modification impossible : {message}", { message: err.message }), true);
+    return (console.warn(err), toast(messageEchec(err), true));
   }
   if (sortie) await fini(sortie);
   enCours.delete(t.id);
@@ -177,7 +179,7 @@ async function basculer(t, caseTache) {
       toast(tr("Modification annulée."));
       redessiner({ ecran, acteur: { id: t.id, role: "case", imposer: true } });
     } catch (err) {
-      toast(tr("Modification impossible : {message}", { message: err.message }), true);
+      (console.warn(err), toast(messageEchec(err), true));
     }
   });
   redessiner({ ecran, acteur: { id: t.id, role: "case", quitte: true } });
@@ -348,7 +350,8 @@ function rappelsRapides(dossierId) {
       toast(tr("Rappel pour le {date}.", { date: formatDate(jour) }));
       redessiner({ ecran });
     } catch (err) {
-      toast(tr("Ajout impossible : {message}", { message: err.message }), true);
+      console.warn(err);
+      toast(messageEchec(err), true);
       encours = false;
     }
   };
