@@ -45,6 +45,7 @@ import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId } from "../whatsapp-direct-calc.mjs";
 // Champ de saisie (vague 2, WA-01 et WA-02).
 import { synchroBrouillons } from "./whatsapp-brouillons.mjs";
+import { explication } from "./whatsapp-explication.mjs";
 import { requete, conversationCorrespond, morceaux, extrait, resultatsMessages, occurrences, positionSuivante } from "../whatsapp-recherche-calc.mjs";
 import { ACCEPTE, natureFichier, doitReduire, dimensionsReduites, legendeTropLongue, tailleLisible, premierFichier, ERREURS_PIECE, IMAGE_MAX_OCTETS } from "../whatsapp-piece-calc.mjs";
 import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
@@ -241,13 +242,54 @@ async function basculerReponses(c) {
 }
 
 // Le menu « … » de l'en-tête : ce qui sert rarement (relier un autre client, réglage du contact), hors de la vue.
-function menuConversation(c) {
+// D8 : à partir de 900 px (souris), le menu « … » s'ouvre sous son bouton, ancré ; sur téléphone et tablette tactile, en feuille comme avant.
+// Menu ancré : Échap ou un clic ailleurs le ferme et rend le focus au bouton ; flèches haut et bas d'une entrée à l'autre.
+const menuAncrePossible = () => typeof matchMedia === "function" && matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)").matches;
+function menuAncre(bouton, titre, contenu) {
+  const entrees = [...contenu.querySelectorAll("button, a")];
+  for (const e of entrees) e.setAttribute("role", "menuitem");
+  const boite = h("div", { class: "wa-menu-ancre", role: "menu", "aria-label": titre }, ...entrees);
+  const r = bouton.getBoundingClientRect();
+  boite.style.top = `${Math.round(r.bottom + 6)}px`;
+  boite.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  bouton.setAttribute("aria-expanded", "true");
+  const fermer = (rendreFocus = true) => {
+    if (!boite.isConnected) return;
+    boite.remove();
+    bouton.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", dehors, true);
+    document.removeEventListener("keydown", touche, true);
+    if (rendreFocus && bouton.isConnected) bouton.focus({ preventScroll: true });
+  };
+  const dehors = (e) => !boite.contains(e.target) && e.target !== bouton && !bouton.contains(e.target) && fermer(false);
+  const touche = (e) => {
+    if (e.key === "Escape") return void (e.preventDefault(), e.stopPropagation(), fermer());
+    if (e.key === "Tab") return void fermer(false);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const i = entrees.indexOf(document.activeElement);
+      const j = (i + (e.key === "ArrowDown" ? 1 : entrees.length - 1)) % entrees.length;
+      entrees[j < 0 ? 0 : j].focus();
+    }
+  };
+  document.body.append(boite);
+  // Gardé dans la fenêtre : un menu trop bas remonte au-dessus du bouton.
+  const haut = boite.getBoundingClientRect();
+  if (haut.bottom > window.innerHeight - 8) boite.style.top = `${Math.max(8, Math.round(r.top - haut.height - 6))}px`;
+  document.addEventListener("pointerdown", dehors, true);
+  document.addEventListener("keydown", touche, true);
+  if (entrees[0]) entrees[0].focus({ preventScroll: true });
+  return () => fermer();
+}
+
+function menuConversation(c, bouton = null) {
   const ici = c.entite_id && c.entite_id === etat.entiteId;
   const client = clientDe(c);
   let fermer;
   const item = (libelle, faire, classe = "secondaire") => h("button", { class: classe, type: "button", onclick: () => (fermer(), faire()) }, libelle);
   const wa = lienWhatsApp(c.telephone);
-  fermer = modal(
+  const ouvrir = (titre, contenu, opts) => (bouton && menuAncrePossible() ? menuAncre(bouton, titre, contenu) : modal(titre, contenu, opts));
+  fermer = ouvrir(
     nomConversation(c, client),
     h(
       "div",
@@ -384,7 +426,7 @@ function enTete(c, prop) {
       // WA-08 : la loupe ouvre la recherche dans la conversation, sous l'en-tête.
       h("button", { class: "bouton-icone secondaire wa-loupe", type: "button", "aria-label": tr("Rechercher dans la conversation"), title: tr("Rechercher dans la conversation"), "aria-expanded": String(rechercheFil.id === c.id), onclick: () => basculerRechercheFil(c.id) }, icone("recherche", 20)),
       boutonFiche(c),
-      h("button", { class: "bouton-icone secondaire wa-menu", type: "button", "aria-label": tr("Options de la conversation"), onclick: () => menuConversation(c) }, icone("ellipsis", 20))
+      h("button", { class: "bouton-icone secondaire wa-menu", type: "button", "aria-label": tr("Options de la conversation"), "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => menuConversation(c, e.currentTarget) }, icone("ellipsis", 20))
     ),
     rechercheFil.id === c.id ? barreRechercheFil() : null,
     ficheConversation(c, prop),
@@ -561,7 +603,7 @@ function blocFaits(c, prop) {
   const bloc = h(
     "details",
     { class: "wa-faits", open: !faitsReplies.has(c.id) },
-    h("summary", null, h("span", null, tr("Faits du client")), h("span", { class: "wa-faits-aide" }, tr("touchez pour copier"))),
+    h("summary", null, h("span", null, tr("Faits du client")), explication("faits-copier", tr("touchez pour copier"), { classe: "wa-faits-aide" })),
     tete,
     h(
       "ul",
@@ -1922,7 +1964,7 @@ function saisieDe(c) {
     });
     pieceBloc.replaceChildren(
       pc.genre === "image" && pc.apercu ? h("img", { class: "wa-jointe-vignette", src: pc.apercu, alt: "" }) : h("span", { class: "wa-jointe-icone", "aria-hidden": "true" }, icone("trombone", 20)),
-      h("span", { class: "wa-jointe-texte" }, h("strong", null, pc.nom), h("span", { class: "wa-note" }, `${pc.genre === "image" ? tr("Photo") : tr("Document")} · ${tailleLisible(pc.fichier.size, langueActive())} · ${tr("le texte du champ sera sa légende")}`)),
+      h("span", { class: "wa-jointe-texte" }, h("strong", null, pc.nom), h("span", { class: "wa-note" }, `${pc.genre === "image" ? tr("Photo") : tr("Document")} · ${tailleLisible(pc.fichier.size, langueActive())}`, " · ", explication("piece-legende", tr("le texte du champ sera sa légende"), { classe: "wa-note" }))),
       retirer
     );
   };

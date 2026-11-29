@@ -67,7 +67,7 @@ test("n° 3 : iaPermise : tri si l'un des deux assistants est allumé ; IA coup�
   assert.match(vue, /!lectureSeule && reponsesDe\(c\) !== "jamais" && \(clientCommun\(c\)/, "« Créer le dossier » de la carte affiché (sauf Contact personnel)");
   assert.ok(!/c\.ia_coupee\)? &&|!c\.ia_coupee/.test(vue), "aucun geste à la demande caché par l'IA coupée");
   const etapes = lire("src/gestion/js/views/whatsapp-etapes.mjs");
-  assert.match(etapes, /c\.ia_coupee \? h\("p", \{ class: "aide wa-ia-coupee-aide" \}, tr\(AIDE_IA_COUPEE\)\)/);
+  assert.match(etapes, /c\.ia_coupee \? explication\("ia-coupee", tr\(AIDE_IA_COUPEE\), \{ classe: "aide wa-ia-coupee-aide", balise: "p" \}\)/);
   assert.match(etapes, /toast\(c\.ia_coupee \? tr\("IA rallumée pour cette conversation\."\) : tr\(AIDE_IA_COUPEE\)\)/);
   assert.match(etapes, /plus de tri, de résumé ni de réponse préparée d'office\. « Préparer une réponse » et l'Assistant restent possibles à votre demande\./);
   assert.match(lire("docs/gestion/migration-105-whatsapp-etapes.sql"), /add column if not exists ia_coupee boolean not null default false/);
