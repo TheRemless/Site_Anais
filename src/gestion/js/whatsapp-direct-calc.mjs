@@ -48,8 +48,28 @@ const ordre = (a, b) => temps(a) - temps(b) || String(a.id).localeCompare(String
 // Le même texte, aux espaces près : c'est ainsi qu'une bulle locale reconnaît le vrai message rangé par whatsapp-envoi.
 const pareilTexte = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === String(b || "").replace(/\s+/g, " ").trim();
 
-// Le vrai message qui remplace une bulle locale : sortant, envoyé depuis Gestion, même texte, rangé au plus tôt une minute avant elle.
-export const remplaceLocal = (local, m) => !estLocal(m) && m.sens === "sortant" && m.origine === "gestion" && pareilTexte(m.texte, local.texte) && temps(m) >= temps(local) - 60000;
+// Le vrai message qui remplace une bulle locale. Avec un identifiant d'envoi (migration 135, WA-01) : le message qui porte le même, ou celui
+// dont la fonction a rendu l'id (`message_id`, posé sur la bulle dès la réponse) ; deux « ok » envoyés de suite ne se confondent plus.
+// Sans identifiant des deux côtés (base sans la migration) : sortant, envoyé depuis Gestion, même texte, rangé au plus tôt une minute avant.
+export const remplaceLocal = (local, m) => {
+  if (estLocal(m) || m.sens !== "sortant" || m.origine !== "gestion") return false;
+  if (local.message_id && m.id === local.message_id) return true;
+  if (local.envoi_id && m.envoi_id) return m.envoi_id === local.envoi_id;
+  return pareilTexte(m.texte, local.texte) && temps(m) >= temps(local) - 60000;
+};
+
+// Un identifiant d'envoi (UUID v4) tiré dans le navigateur, gardé avec le brouillon pour un renvoi : la fonction ne fait partir qu'un message
+// par identifiant. crypto.randomUUID manque avant iOS 15.4 : même format à partir de getRandomValues.
+export function nouvelEnvoiId(c = globalThis.crypto) {
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  const o = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === "function") c.getRandomValues(o);
+  else for (let i = 0; i < 16; i++) o[i] = Math.floor(Math.random() * 256);
+  o[6] = (o[6] & 0x0f) | 0x40;
+  o[8] = (o[8] & 0x3f) | 0x80;
+  const h = [...o].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 
 // Messages affichés + messages relus. `tout` : la liste relue remplace l'ancienne (une bulle locale encore en route reste, sauf si son vrai
 // message est arrivé, ou si elle a plus de deux minutes : aucun envoi n'attend aussi longtemps sa réponse). Sinon les relus remplacent les
@@ -70,9 +90,9 @@ export function fusionnerMessages(affiches, { relus = [], tout = false, retires 
 }
 
 // La bulle posée tout de suite au toucher de « Envoyer » : sortante, depuis Gestion, « envoi en cours ».
-export function bulleLocale({ conversationId, texte, maintenant = Date.now(), n = 0 }) {
+export function bulleLocale({ conversationId, texte, maintenant = Date.now(), n = 0, envoiId = null }) {
   const le = new Date(maintenant).toISOString();
-  return { id: `${PREFIXE_LOCAL}${maintenant}-${n}`, conversation_id: conversationId, sens: "sortant", origine: "gestion", type: "text", texte, medias: [], envoye_le: le, modifie_le: null, supprime_le: null, statut_envoi: "envoi", erreur_envoi: null, local: true };
+  return { id: `${PREFIXE_LOCAL}${maintenant}-${n}`, conversation_id: conversationId, sens: "sortant", origine: "gestion", type: "text", texte, medias: [], envoye_le: le, modifie_le: null, supprime_le: null, statut_envoi: "envoi", erreur_envoi: null, local: true, envoi_id: envoiId };
 }
 
 // Les fils récemment ouverts, gardés en mémoire (15 au plus) : rouvrir une conversation montre ses messages tout de suite, puis l'écran

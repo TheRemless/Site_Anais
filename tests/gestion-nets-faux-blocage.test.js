@@ -354,7 +354,8 @@ test("écran WhatsApp : le 409 se confirme d'un clic et repart avec la liste att
   assert.match(masque.texte, /égal à un net interne/);
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /const question = aConfirmerEnvoi\(r, texte\);/);
-  assert.match(vue, /r = await etat\.store\.whatsappEnvoyer\(\{ conversation_id: c\.id, texte, proposition_id: p\.id, montants_confirmes: question\.renvoi \}\);/);
+  assert.match(vue, /const appel = \(montants\) => etat\.store\.whatsappEnvoyer\(\{ conversation_id: c\.id, texte, \.\.\.\(p \? \{ proposition_id: p\.id \} : \{\}\), envoi_id: envoiId, \.\.\.\(montants \? \{ montants_confirmes: montants \} : \{\}\) \}\);/);
+  assert.match(vue, /r = await appel\(question\.renvoi\);/, "le même texte, le même identifiant d'envoi, la liste confirmée");
   const voucher = lire("src/gestion/js/views/voucher-whatsapp.mjs");
   assert.match(voucher, /encore\.addEventListener\("click", \(\) => partir\(question\.renvoi\)\);/);
   assert.match(voucher, /montants_confirmes: confirmes, fichier/);

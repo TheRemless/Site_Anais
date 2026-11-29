@@ -990,10 +990,28 @@ export function creer() {
       } else setTimeout(() => ecouteurs.forEach((f) => f()), 0);
       return structuredClone(m);
     },
-    // Rien ne part en démonstration.
-    async whatsappEnvoyer() {
+    // Rien ne part en démonstration. Un message écrit dans le champ (identifiant d'envoi, WA-01) est ajouté au fil de la démo, avec les mêmes
+    // refus que la fonction : droit d'écrire, fenêtre de 24 h, identifiant déjà rangé (« deja_recu », migration 135).
+    async whatsappEnvoyer({ conversation_id, texte = "", envoi_id = null, proposition_id = null } = {}) {
       await new Promise((r) => setTimeout(r, 200));
-      return { demo: true };
+      if (!envoi_id) return { demo: true };
+      const c = conversationEcrite(conversation_id);
+      if (!c) return { erreur: "droit_manquant" };
+      const { fenetre, apercuDepuisMessages } = await import("./whatsapp-calc.mjs");
+      const deja = data.whatsapp_messages.find((m) => m.conversation_id === c.id && m.envoi_id === envoi_id);
+      if (deja) return { erreur: "deja_recu", message_id: deja.id };
+      if (!fenetre(data.whatsapp_messages.filter((m) => m.conversation_id === c.id)).ouverte) return { erreur: "fenetre_fermee" };
+      const propre = String(texte || "").replace(/\r\n?/g, "\n").trim();
+      if (!propre) return { erreur: "texte_vide" };
+      const maintenant = new Date().toISOString();
+      const m = { id: uid(), conversation_id: c.id, sens: "sortant", origine: "gestion", type: "text", texte: propre, medias: [], envoye_le: maintenant, recu_le: maintenant, modifie_le: null, supprime_le: null, statut_envoi: "envoye", erreur_envoi: null, statut_le: maintenant, envoi_id };
+      data.whatsapp_messages.push(m);
+      if (proposition_id) for (const p of data.whatsapp_propositions) if (p.conversation_id === c.id && ["a_faire", "en_cours", "envoi"].includes(p.statut)) Object.assign(p, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
+      Object.assign(c, { dernier_message_le: maintenant, dernier_sens: "sortant", non_lus: 0, updated_at: maintenant }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return { ok: true, message_id: m.id, demo: true };
     },
     // Voucher en image : simulé, sans appel réseau. Mêmes refus que la fonction (droit d'écrire, conversation du client du dossier, fenêtre de
     // 24 h), puis un message image « envoyé » apparaît dans le fil de la démo, sans fichier gardé.

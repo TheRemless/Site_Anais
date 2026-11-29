@@ -71,14 +71,24 @@ Deno.serve(async (req) => {
   const { data: regl } = await admin.from("whatsapp_reglages").select("numero").eq("organisation_id", conv.organisation_id).maybeSingle();
   if (!regl?.numero) return json({ erreur: "numero_inconnu" }, 503);
 
-  // Verrou contre le double envoi (double tap, nouvel essai après un délai) :
+  // Verrou contre le double envoi (double tap, nouvel essai après un délai, réponse perdue puis renvoi) :
+  //  - identifiant d'envoi (migration 135, WA-01) : un message déjà rangé avec cet identifiant ne repart pas, la réponse redonne son id
+  //    (« deja_recu ») ; la vérification finale est faite sous verrou par whatsapp_ranger_envoi, dans la transaction du rangement ;
   //  - avec une proposition, elle passe de « a_faire » à « envoi » en une écriture ; si elle n'est plus à faire, rien ne part ;
-  //  - sans proposition, le même texte envoyé depuis Gestion dans la dernière minute ne repart pas.
+  //  - sans identifiant ni proposition (point du soir, « Proposer une excursion ») ou base sans la migration 135 : le même texte envoyé
+  //    depuis Gestion dans la dernière minute ne repart pas, comme avant.
+  let avecEnvoiId = !!demande.envoi_id;
+  if (avecEnvoiId) {
+    const { data: connu, error: errC } = await admin.from("whatsapp_messages").select("id").eq("conversation_id", conv.id).eq("envoi_id", demande.envoi_id).limit(1);
+    if (errC && errC.code === "42703") avecEnvoiId = false;
+    else if (errC) return json({ erreur: "base" }, 500);
+    else if (connu && connu.length) return json({ erreur: "deja_recu", message_id: connu[0].id }, 409);
+  }
   if (demande.proposition_id) {
     const { data: pris, error: errP } = await admin.from("whatsapp_propositions").update({ statut: "envoi" }).eq("id", demande.proposition_id).eq("conversation_id", conv.id).eq("statut", "a_faire").select("id");
     if (errP) return json({ erreur: "base" }, 500);
     if (!pris || !pris.length) return json({ erreur: "deja_traitee" }, 409);
-  } else {
+  } else if (!avecEnvoiId) {
     const { data: recent } = await admin.from("whatsapp_messages").select("id").eq("conversation_id", conv.id).eq("origine", "gestion").eq("texte", demande.texte).gte("envoye_le", new Date(Date.now() - 60_000).toISOString()).limit(1);
     if (recent && recent.length) return json({ erreur: "deja_traitee" }, 409);
   }
@@ -86,8 +96,16 @@ Deno.serve(async (req) => {
   const relacher = () => (demande.proposition_id ? admin.from("whatsapp_propositions").update({ statut: "a_faire" }).eq("id", demande.proposition_id).eq("statut", "envoi") : Promise.resolve());
 
   // 1. Le message est rangé avant l'appel (audit I1) : s'il ne peut pas l'être, rien ne part.
-  const { data: range, error: errR } = await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: { sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: new Date().toISOString(), statut_envoi: "envoi" } });
+  const aRanger = { sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: new Date().toISOString(), statut_envoi: "envoi" };
+  const { data: range, error: errR } = avecEnvoiId
+    ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id })
+    : await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: aRanger });
   const messageId: string | null = range?.message_id || null;
+  // Course entre deux demandes du même message : la seconde a attendu le verrou et trouvé la première. Rien ne part une seconde fois.
+  if (!errR && range?.deja_recu) {
+    await relacher();
+    return json({ erreur: "deja_recu", message_id: messageId }, 409);
+  }
   if (errR || !messageId) {
     await relacher();
     console.error("whatsapp-envoi : message non rangé, rien n'est parti", errR?.message || "sans id");
@@ -136,7 +154,10 @@ Deno.serve(async (req) => {
     complete = true;
     // Plus de ligne à compléter : retiré entre-temps par « Pas parti » (appel très lent). Il est pourtant parti : on le range de nouveau.
     if (!maj || !maj.length) {
-      const { error: errN } = await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: { telnyx_id: lu.id, sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: maintenant, statut_envoi: "envoye" } });
+      const deNouveau = { telnyx_id: lu.id, sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: maintenant, statut_envoi: "envoye" };
+      const { error: errN } = avecEnvoiId
+        ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: deNouveau, envoi: demande.envoi_id })
+        : await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: deNouveau });
       if (errN) console.error("whatsapp-envoi : message parti mais non rangé de nouveau", errN.message);
     }
   }
@@ -149,7 +170,7 @@ Deno.serve(async (req) => {
     if (errP2) console.error("whatsapp-envoi : propositions non soldées", errP2.message);
     apprendreEnFond(admin, conv.id, messageId, { auteur: qui.user.id });
   }
-  return json({ ok: true, message_id: messageId, complet: complete });
+  return json({ ok: true, message_id: messageId, complet: complete, ...(avecEnvoiId ? { envoi_id: demande.envoi_id } : {}) });
 });
 
 // Voucher en image : session d'abord, puis le corps lu en flux (6 Mo au plus), puis voucher.js. Rend [corps, statut].

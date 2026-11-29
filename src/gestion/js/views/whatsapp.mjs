@@ -42,7 +42,9 @@ import { FILTRE_PRET, filtrePretDisponible, filtrerPretes, nombrePretes, resumeL
 import { etapesDisponibles, conversationClient, filtresEtapes, estFiltreEtape, filtrerParEtape, dansEntreprise, aTrierNonClient, pastillesEtapes, blocEtapes, basculerIA } from "./whatsapp-etapes.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 // Écran fluide (29.11.2026) : mise à jour sur place au lieu d'un redessin complet, fils gardés en mémoire, bulle « envoi en cours ».
-import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES } from "../whatsapp-direct-calc.mjs";
+import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId } from "../whatsapp-direct-calc.mjs";
+// Champ de saisie (vague 2, WA-01 et WA-02).
+import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
 import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
 
 let filtre = null;
@@ -767,9 +769,6 @@ function actionsDossier(c, prop, dossier = null) {
 
 // Le résumé en trois lignes (fonction « whatsapp », Claude Haiku), repliable ; replié ou non est gardé pour la session.
 const resumesReplies = new Set();
-// Sur téléphone, le choix de la personne pour chaque réponse préparée (audit mobile n° 4, 26.11.2026) : id → dépliée (vrai) ou repliée
-// (faux), gardé d'un redessin à l'autre. Sans choix, la réponse est repliée, sauf texte modifié ou contenu interne qui bloque la copie.
-const choixReponses = new Map();
 function blocResume(c) {
   const lignes = lignesResume(c.resume);
   if (!lignes.length) return null;
@@ -1041,20 +1040,41 @@ const toujoursCourante = (c, p) => {
   const courante = propositionCourante(etat.brut.whatsapp_propositions || [], c.id);
   return !!courante && courante.id === p.id && courante.statut === "a_faire";
 };
-async function envoyer(c, p, zone, bouton, apres) {
+// Envoi depuis Gestion, d'un message libre (p null) ou de la réponse préparée (p), depuis le champ de saisie (s). Un identifiant d'envoi
+// (migration 135) accompagne le texte : un renvoi du même texte après une réponse perdue ne fait partir qu'un message.
+async function envoyer(c, p, zone, bouton, apres, s = null) {
   const perimee = () => {
     toast(tr("Cette réponse n'est plus la dernière préparée. Rien n'est parti."), true);
     rafraichir();
   };
   if (bouton.disabled) return;
-  if (!toujoursCourante(c, p)) return perimee();
-  if (!(await confirmer(tr("Envoyer cette réponse à {nom} depuis Gestion ? Elle part tout de suite du numéro de l'entreprise.", { nom: nomConversation(c, clientDe(c)) }), tr("Envoyer")))) return;
-  if (!toujoursCourante(c, p)) return perimee();
+  if (p && !toujoursCourante(c, p)) return perimee();
+  // Une réponse écrite par l'IA part après une confirmation ; un message écrit à la main part à l'Entrée, comme dans WhatsApp.
+  if (p && !(await confirmer(tr("Envoyer cette réponse à {nom} depuis Gestion ? Elle part tout de suite du numéro de l'entreprise.", { nom: nomConversation(c, clientDe(c)) }), tr("Envoyer")))) return;
+  if (p && !toujoursCourante(c, p)) return perimee();
+  const texte = zone.value;
+  const cleBloque = p ? p.id : `libre:${c.id}`;
+  let envoiId;
+  if (p) {
+    const connu = envoisPrepares.get(p.id);
+    envoiId = connu && connu.texte === texte ? connu.envoiId : nouvelEnvoiId();
+    envoisPrepares.set(p.id, { texte, envoiId });
+    textesEnvoyes.set(p.id, texte);
+  } else envoiId = libres.envoiPour(c.id, texte);
   bouton.disabled = true;
-  textesEnvoyes.set(p.id, zone.value);
-  // La bulle part tout de suite dans le fil, « envoi… » (29.11.2026) : rien n'attend la réponse de la fonction pour se voir. Elle sort du fil si
-  // rien n'est parti ; le vrai message relu la remplace (jamais deux fois le même).
-  let locale = poserLocale(c.id, zone.value);
+  if (s) s.envoiEnCours = true;
+  // La bulle part tout de suite dans le fil, « envoi… », et le champ se vide (29.11.2026) : rien n'attend la réponse de la fonction pour se
+  // voir. Elle sort du fil et le texte revient dans le champ si rien n'est parti ; le vrai message relu la remplace (même identifiant d'envoi).
+  let locale = poserLocale(c.id, texte, envoiId);
+  if (s) s.vider();
+  const finEnvoi = () => {
+    if (s) s.envoiEnCours = false;
+  };
+  const rendreTexte = () => {
+    if (p) brouillons.set(p.id, texte);
+    else libres.remettre(c.id, texte, envoiId);
+    if (s) s.remettre(texte);
+  };
   const sansLocale = () => {
     retirerLocale(locale);
     locale = null;
@@ -1066,52 +1086,60 @@ async function envoyer(c, p, zone, bouton, apres) {
       sansLocale();
       return fait ? actualiserWhatsApp({}) : redessinerSiWhatsApp();
     });
+  const appel = (montants) => etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, ...(p ? { proposition_id: p.id } : {}), envoi_id: envoiId, ...(montants ? { montants_confirmes: montants } : {}) });
   let r;
   try {
-    r = await etat.store.whatsappEnvoyer({ conversation_id: c.id, texte: zone.value, proposition_id: p.id });
+    r = await appel();
   } catch (err) {
     // Une exception (réseau) n'est pas un refus sûr : comme un délai dépassé, le message est peut-être parti. On relit le fil.
     r = { erreur: "reseau", message: err && err.message };
   }
-  // Un montant égal au net d'un autre service du catalogue (whatsapp-envoi, 409) : rien n'est parti. Nani confirme d'un clic, le même texte
-  // repart avec cette liste, que la fonction revérifie.
-  const texte = zone.value;
+  // Un montant égal au net d'un autre service du catalogue (whatsapp-envoi, 409) : rien n'est parti. La personne confirme d'un clic, le même
+  // texte repart avec cette liste, que la fonction revérifie.
   const question = aConfirmerEnvoi(r, texte);
   if (question) {
     if (!(await confirmer(tr(question.texte, question.vars), tr("Envoyer quand même")))) {
       bouton.disabled = false;
+      finEnvoi();
       sansLocale();
+      rendreTexte();
       rafraichir();
       toast(tr("Rien n'est parti."));
       return apres();
     }
-    if (!toujoursCourante(c, p)) return (sansLocale(), perimee());
+    if (p && !toujoursCourante(c, p)) return (finEnvoi(), sansLocale(), perimee());
     try {
-      r = await etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, proposition_id: p.id, montants_confirmes: question.renvoi });
+      r = await appel(question.renvoi);
     } catch (err) {
       r = { erreur: "reseau", message: err && err.message };
     }
   }
-  if (r && r.demo) {
+  finEnvoi();
+  if (r && r.demo && !r.ok) {
     bouton.disabled = false;
     sansLocale();
+    rendreTexte();
     rafraichir();
     return toast(tr("En démo, rien n'est envoyé."));
   }
-  if (!r || !r.ok) {
+  // Déjà rangé avec cet identifiant (double appui, renvoi après une réponse perdue) : le message est là, rien n'est reparti.
+  const dejaRecu = !!r && r.erreur === "deja_recu";
+  if (!r || (!r.ok && !dejaRecu)) {
     const code = r && r.erreur;
     // Résultat inconnu (délai dépassé, connexion coupée) : le bouton reste éteint et l'écran dit de vérifier dans WhatsApp, jamais « réessayez ».
     // Le message est déjà dans le fil (rangé « envoi » avant l'appel, migration 64) : après 30 secondes, « C'est parti » ou « Pas parti ».
     if (envoiIncertain(code)) {
-      envoisIncertains.add(p.id);
-      if (p.statut === "a_faire") p.statut = "envoi";
-      // Le message rangé « envoi » par la fonction, s'il existe, prend la place de la bulle dans le fil relu.
+      if (p) {
+        envoisIncertains.add(p.id);
+        if (p.statut === "a_faire") p.statut = "envoi";
+      } else enDouteLibre.set(c.id, { texte, envoiId });
+      if (!p && libres.texte(c.id) === texte) libres.vider(c.id);
       toast(tr(erreurEnvoi(code)), true);
       return relireSansLocale();
     }
-    // Refus sûr : rien n'est parti, la bulle sort du fil et la réponse reste là, prête à renvoyer.
+    // Refus sûr : rien n'est parti, la bulle sort du fil et le texte revient dans le champ, prêt à renvoyer.
     sansLocale();
-    rafraichir();
+    rendreTexte();
     bouton.disabled = false;
     // Fiches partenaires illisibles côté serveur (revue PR 298) : un message clair, rien à retirer du texte.
     // « montant_interne:1500 » ou « nom_prestataire:Jade » : la valeur seule, cherchée dans le texte (une valeur sans code reste telle quelle).
@@ -1119,17 +1147,27 @@ async function envoyer(c, p, zone, bouton, apres) {
       const brut = ((r && r.a_retirer) || []).filter((x) => x !== LECTURE_IMPOSSIBLE && x !== CONTROLE_IMPOSSIBLE);
       const b = bloquantsReponse(brut);
       // Les codes tels quels (une empreinte de montant masqué se recalcule sur le texte, revue de la PR 306), plus les valeurs sans code.
-      aRetirer.set(p.id, { ...b, noms: [...b.noms, ...brut.filter((x) => !/^[a-z_]+:/.test(String(x)))] });
+      aRetirer.set(cleBloque, { ...b, noms: [...b.noms, ...brut.filter((x) => !/^[a-z_]+:/.test(String(x)))] });
     }
+    rafraichir();
     toast(tr(erreurEnvoi(codeEnvoi(code, r && r.a_retirer))), true);
     if (code === "deja_traitee") return rafraichir();
     return apres();
   }
-  // La fonction a rangé le message et soldé les propositions ouvertes de la conversation : on le montre sans attendre la relecture.
+  // La fonction a rangé le message (et soldé les propositions ouvertes de la conversation pour une réponse préparée) : on le montre sans
+  // attendre la relecture. L'id rendu rattache la bulle à son message, même avant que la relecture porte l'identifiant d'envoi.
+  if (locale && r.message_id) locale.message_id = r.message_id;
   const maintenant = new Date().toISOString();
-  for (const x of etat.brut.whatsapp_propositions || []) if (x.conversation_id === c.id && ["a_faire", "en_cours", "envoi"].includes(x.statut)) Object.assign(x, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
-  brouillons.delete(p.id);
-  toast(tr("Message envoyé."));
+  if (p) {
+    for (const x of etat.brut.whatsapp_propositions || []) if (x.conversation_id === c.id && ["a_faire", "en_cours", "envoi"].includes(x.statut)) Object.assign(x, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
+    brouillons.delete(p.id);
+    envoisPrepares.delete(p.id);
+    choisies.delete(c.id);
+  } else if (libres.texte(c.id) === texte) libres.vider(c.id);
+  aRetirer.delete(cleBloque);
+  bouton.disabled = false;
+  if (r.demo) toast(tr("Démo : le message est ajouté au fil, rien n'est parti."));
+  else if (p) toast(tr("Message envoyé."));
   // Le fil est relu : le vrai message remplace la bulle « envoi… » sans clignoter (même place, même texte).
   return relireSansLocale();
 }
@@ -1142,10 +1180,12 @@ async function preparer(c, bouton) {
   bouton.disabled = true;
   const r = await etat.store.whatsappPreparer(c.id);
   if (r && r.ok) {
-    // La réponse arrive « en cours » par le temps réel : d'ici là, le bouton garde son état (une mise à jour sur place ne le rallume pas).
-    ephemere(bouton, 15000);
-    bouton.replaceChildren(h("span", { class: "agent-point", "aria-hidden": "true" }), tr("Préparation demandée…"));
-    return toast(tr("Préparation demandée. La réponse arrive dans un instant."));
+    // La réponse arrive « en cours » par le temps réel : d'ici là (15 s au plus), le bouton dit « Préparation… » et reste éteint.
+    clearTimeout(preparationsDemandees.get(c.id));
+    preparationsDemandees.set(c.id, setTimeout(() => (preparationsDemandees.delete(c.id), rafraichir()), 15000));
+    const s = saisies.get(c.id);
+    if (s) s.majBoutons();
+    return;
   }
   bouton.disabled = false;
   toast(tr(erreurPreparer(r && r.erreur)), true);
@@ -1166,7 +1206,14 @@ async function confirmerEnvoi(c, parti, boutons) {
       if (parti && ["a_faire", "en_cours", "envoi"].includes(x.statut)) Object.assign(x, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
       else if (!parti && x.statut === "envoi") (x.statut = "a_faire", envoisIncertains.delete(x.id));
     }
-    toast(parti ? tr("Noté : le message est parti.") : tr("Noté : rien n'est parti. La réponse est de nouveau prête."));
+    // Un message écrit à la main et « Pas parti » : il revient dans le champ, avec son identifiant (le message retiré l'a libéré).
+    const libre = enDouteLibre.get(c.id);
+    enDouteLibre.delete(c.id);
+    if (!parti && libre && libres.remettre(c.id, libre.texte, libre.envoiId)) {
+      const s = saisies.get(c.id);
+      if (s && s.mode === "libre") s.remettre(libre.texte);
+    }
+    toast(parti ? tr("Noté : le message est parti.") : libre ? tr("Noté : rien n'est parti. Le message est de nouveau dans le champ.") : tr("Noté : rien n'est parti. La réponse est de nouveau prête."));
     return rafraichir();
   } catch (err) {
     toast(err.message, true);
@@ -1189,20 +1236,20 @@ function carteVerifier(c, doute) {
   );
 }
 
-// Aucune réponse préparée pour le dernier message du client : l'état normal depuis le 20.11.2026 (réponses sur demande). « Préparer une
-// réponse » est le geste principal (lot 2, design n° 3) : bouton plein, collé en bas sous le pouce comme Copier. Ce que le tri a vu passe
-// au-dessus, en petit. Jamais pour un Contact personnel : rien de lui n'est envoyé à l'IA (revue de sécurité de la PR 299).
+// Aucune réponse préparée pour le dernier message du client : l'état normal depuis le 20.11.2026 (réponses sur demande). Ce que le tri a vu
+// s'affiche en petit au-dessus du champ ; « Préparer une réponse » est dans le champ de saisie (vague 2), jamais pour un Contact personnel :
+// rien de lui n'est envoyé à l'IA (revue de sécurité de la PR 299).
 function ligneSansReponse(c, messages) {
-  const dernier = messages.length ? messages[messages.length - 1] : null;
-  const bouton = !lectureSeule && reponsesDe(c) !== "jamais" && dernier && dernier.sens === "entrant" && etat.store.whatsappPreparer ? h("button", { class: "principal wa-preparer", type: "button", onclick: (e) => preparer(c, e.currentTarget) }, icone("assistant", 20), tr("Préparer une réponse")) : null;
   const raison = raisonSansReponse(c, messages);
-  if (!bouton && !raison) return null;
-  return h("div", { class: `wa-sans-reponse${bouton ? " avec-bouton" : ""}` }, raison ? h("p", { class: "wa-note" }, tr(raison)) : null, bouton);
+  if (!raison) return null;
+  return h("div", { class: "wa-sans-reponse" }, h("p", { class: "wa-note" }, tr(raison)));
 }
 
 function carteProposition(c, p, messages) {
   // Le client attend et aucune réponse n'est préparée (tri, Contact personnel, agent qui n'a pas su trier) : on le dit.
   if (!p) return etat.brut.whatsapp_propositions_disponible !== false && messages.length && messages[messages.length - 1].sens === "entrant" ? ligneSansReponse(c, messages) : null;
+  // « Ignorer » en attente d'écriture (Annuler possible) : déjà ignorée pour l'écran.
+  if (p.statut === "a_faire" && ignoresEnAttente.has(p.id)) p = { ...p, statut: "ignoree", traitee_le: null };
   if (p.statut === "envoi") {
     // Moins de 30 secondes : l'appel est peut-être encore en cours. Au-delà, la carte « Vérifiez dans WhatsApp » du fil prend le relais ;
     // une réponse restée « envoi » sans message (avant la migration 64) l'a aussi.
@@ -1217,133 +1264,316 @@ function carteProposition(c, p, messages) {
   if ((p.statut === "traitee" || p.statut === "ignoree") && !propositionAJour(p, messages)) return ligneSansReponse(c, messages);
   if (p.statut === "en_cours") return h("section", { class: "wa-prop en-cours", "aria-live": "polite" }, h("p", { class: "agent-etape" }, h("span", { class: "agent-point", "aria-hidden": "true" }), tr("Réponse en préparation…")));
   if (p.statut === "echec")
-    return h("section", { class: "wa-prop echec", role: "status" }, h("p", null, h("strong", null, tr("L'assistant n'a pas pu préparer de réponse.")), " ", tr("Répondez depuis l'app comme d'habitude.")), p.erreur ? h("p", { class: "wa-detail" }, libelleErreurProposition(p.erreur) ? tr(libelleErreurProposition(p.erreur)) : p.erreur) : null, ligneSansReponse(c, messages));
+    return h("section", { class: "wa-prop echec", role: "status" }, h("p", null, h("strong", null, tr("L'assistant n'a pas pu préparer de réponse.")), " ", tr("Écrivez votre réponse dans le champ ou demandez-en une autre.")), p.erreur ? h("p", { class: "wa-detail" }, libelleErreurProposition(p.erreur) ? tr(libelleErreurProposition(p.erreur)) : p.erreur) : null, ligneSansReponse(c, messages));
   if (p.statut === "traitee" || p.statut === "ignoree")
     return h("p", { class: "wa-prop-fait" }, icone(p.statut === "traitee" ? "coche" : "fermer", 16), p.statut === "ignoree" ? tr("Réponse préparée ignorée") : tr(TRAITEE_PAR[p.traitee_par_quoi] || N_("Répondu")), p.traitee_le ? h("time", { datetime: p.traitee_le }, ` ${quand(p.traitee_le, { langue: langueActive() })}`) : null);
-  if (p.statut !== "a_faire") return null;
+  // À faire : la réponse est dans le champ de saisie, sous le fil (placeSaisie).
+  return null;
+}
 
-  const zone = h("textarea", { id: "wa-reponse", rows: 4, lang: p.langue || "en", spellcheck: "true", "aria-label": tr("Réponse préparée") });
-  // Le texte modifié survit au redessin de l'écran (synchronisation, nouveau message dans une autre conversation).
-  zone.value = brouillons.has(p.id) ? brouillons.get(p.id) : p.texte || "";
-  const f = fenetre(messages);
-  const boutonCopier = h("button", { class: "secondaire wa-copier", type: "button", onclick: (e) => copier(c, p, zone, e.currentTarget, () => plier(true, { choisi: true })) }, icone("copier", 20), h("span", { class: "wa-copier-texte" }, tr("Copier")));
-  boutonCopier.setAttribute("aria-label", tr("Copier"));
-  // « Ouvrir dans WhatsApp » avec la réponse déjà écrite (wa.me/<numéro>?text=, lot 2, usage n° 3) : un tap, Nani n'a plus qu'à envoyer.
-  // Le texte est aussi copié, au cas où l'app ne reprend pas le texte du lien.
-  const boutonOuvrir = lienWhatsApp(c.telephone)
-    ? h("a", { class: "bouton principal wa-ouvrir", target: "_blank", rel: "noopener", onclick: (e) => {
-        if (boutonOuvrir.getAttribute("aria-disabled") === "true") return e.preventDefault();
-        // Comme Copier : une réponse remplacée entre-temps (le client a réécrit) ne part pas sans le dire.
-        if (!toujoursCourante(c, p)) {
-          e.preventDefault();
-          toast(tr("Cette réponse n'est plus la dernière préparée. Rien n'a été copié."), true);
-          return rafraichir();
-        }
-        if (navigator.clipboard) navigator.clipboard.writeText(zone.value).catch(() => {});
-      } }, icone("whatsapp", 20), tr("Ouvrir dans WhatsApp"))
-    : null;
-  // Plusieurs messages courts (lot 2) : chacun se copie seul, pour les envoyer l'un après l'autre.
-  const morceaux = h("div", { class: "wa-morceaux" });
-  const majMorceaux = () => {
-    const m = morceauxReponse(zone.value);
-    morceaux.hidden = m.length < 2;
-    morceaux.replaceChildren(...(m.length < 2 ? [] : [h("span", { class: "wa-note" }, tr("{n} messages courts", { n: m.length })), ...m.map((x, i) => h("button", { class: "lien", type: "button", onclick: (e) => copierFait(e.currentTarget, x) }, tr("Copier le {n}", { n: i + 1 })))]));
-  };
-  const boutonEnvoyer = h("button", { class: "secondaire petit", type: "button", onclick: (e) => envoyer(c, p, zone, e.currentTarget, majEnvoi) }, tr("Envoyer depuis Gestion"));
-  const pourquoi = h("p", { class: "wa-detail" });
-  // Garde-fou de la PR 278 : un net, une marge, une commission ou un nom de partenaire signalé bloque la copie et l'envoi tant qu'il reste.
-  // S'y ajoute ce que whatsapp-envoi a trouvé dans le texte (contenu_interne, « a_retirer »).
-  const bloquants = bloquantsReponse(p.avertissements);
-  // Lecture seule d'une réponse d'une autre entreprise (migration 63) : un net ou un nom de partenaire n'est montré qu'à qui a le droit de le
-  // voir dans l'entreprise de la réponse. La copie reste bloquée, sans dire ce qui est caché.
-  const filtre = lectureSeule ? avertissementsVisibles(p.avertissements || [], permissionsDe(p.entite_id || c.entite_id)) : { visibles: p.avertissements || [], masques: 0 };
-  const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
-  function majEnvoi() {
-    const ok = envoiPossible({ texte: zone.value, fenetre: f });
-    const duServeur = resteBloque(zone.value, aRetirer.get(p.id) || {});
-    const reste = [...new Set([...resteBloque(zone.value, bloquants), ...duServeur])];
-    const incertain = envoisIncertains.has(p.id);
-    alerte.hidden = !reste.length;
-    alerte.textContent = !reste.length ? "" : reste.includes(CONTROLE_IMPOSSIBLE) ? tr("Les nets n'ont pas pu être relus pour contrôler la réponse : elle ne se copie pas. Préparez-la de nouveau.") : filtre.masques ? tr("Un montant ou un nom interne est dans la réponse : à retirer avant de copier.") : tr("À retirer avant de copier : {liste}. Ces chiffres et ces noms ne vont jamais au client.", { liste: reste.map((x) => (x === MONTANT_MASQUE ? tr("un montant égal à un net interne") : x)).join(", ") });
-    boutonEnvoyer.disabled = !ok.ok || reste.length > 0 || incertain;
-    pourquoi.textContent = incertain ? tr(erreurEnvoi("verifier_whatsapp")) : ok.raison === "fenetre_fermee" ? tr("Envoi depuis Gestion fermé, le client a écrit il y a plus de 24 h.") : ok.raison === "vide" ? tr("La réponse est vide.") : "";
-    pourquoi.hidden = !pourquoi.textContent;
-    const bloque = !zone.value.trim() || reste.length > 0;
-    boutonCopier.disabled = bloque;
-    if (boutonOuvrir) {
-      // Un net ou un nom de partenaire encore dans le texte : le lien ne part pas avec (comme Copier).
-      boutonOuvrir.setAttribute("href", lienWhatsApp(c.telephone, bloque ? "" : zone.value));
-      boutonOuvrir.setAttribute("aria-disabled", reste.length > 0 ? "true" : "false");
-    }
-    majMorceaux();
+// ---- Champ de saisie (WA-01 et WA-02, vague 2 du 29.11.2026) ---------------------------------------------------------------------------
+// Une seule zone d'écriture sous le fil, pour qui peut écrire dans la conversation : un message libre, ou la réponse préparée par l'IA
+// quand il y en a une à faire (badge, avertissements, texte retouchable). Le champ est créé une fois par conversation et n'est jamais
+// refait : une mise à jour sur place le retrouve par un repère (views/whatsapp-sur-place.mjs, « vivant »), seul ce qui l'entoure change.
+// Curseur, sélection, clavier du téléphone et composition (accents) restent. L'envoi passe par la même fonction que la réponse préparée
+// (whatsapp-envoi : droit d'écrire, fenêtre de 24 h, contenuInterne, montants à confirmer), avec un identifiant d'envoi (migration 135).
+// Un Contact personnel reçoit des messages écrits à la main : seule l'IA est coupée pour lui (pas de « Préparer une réponse »).
+const libres = brouillonsLibres({ stockage: (() => { try { return typeof sessionStorage !== "undefined" ? sessionStorage : null; } catch { return null; } })() });
+const saisies = new Map();
+// Réponse préparée mise dans le champ à la demande (elle était arrivée pendant que la personne écrivait autre chose) : conversation → proposition.
+const choisies = new Map();
+// Texte parti sans réponse sûre (délai dépassé) : remis dans le champ si la personne dit « Pas parti ».
+const enDouteLibre = new Map();
+// « Ignorer » attend quelques secondes avant d'écrire (WA-02) : « Annuler » dans le message suffit à garder la réponse. La base ne permet
+// pas de repasser une réponse ignorée à « à faire » (migration 59) : rien n'est écrit tant que le délai court.
+const ignoresEnAttente = new Map();
+// Identifiant d'envoi d'une réponse préparée, par proposition : le même tant que le texte ne change pas.
+const envoisPrepares = new Map();
+// Préparation demandée, réponse pas encore arrivée : conversation → minuterie.
+const preparationsDemandees = new Map();
+// Rendu en cours sur place : le champ affiché est désigné par un repère, il ne quitte jamais l'écran.
+let rendreSurPlace = false;
+const tactile = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
+const ecranEtroit = () => typeof matchMedia === "function" && matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
+const propositionAFaire = (p) => !!p && p.statut === "a_faire" && !ignoresEnAttente.has(p.id);
+
+function placeSaisie(c, contexte) {
+  const s = saisieDe(c);
+  s.maj(contexte);
+  if (rendreSurPlace && s.noeud.isConnected) {
+    const repere = h("div", { hidden: true, "data-cle": "saisie", "data-repere": "" });
+    repere.vivant = s.noeud;
+    return repere;
   }
-  // Brouillon : la page ne se recharge pas seule tant qu'il existe (app.mjs, rienAPerdre).
-  const marquerBrouillon = () => zone.toggleAttribute("data-brouillon", brouillons.has(p.id));
-  zone.addEventListener("input", () => {
-    if (zone.value !== (p.texte || "")) brouillons.set(p.id, zone.value);
-    else brouillons.delete(p.id);
-    marquerBrouillon();
-    majEnvoi();
-  });
-  marquerBrouillon();
-  majEnvoi();
-  // Téléphone (audit mobile n° 4, 26.11.2026) : la réponse se replie sur deux lignes, « Voir la réponse » la déplie ; dépliée, le champ
-  // grandit avec son texte au lieu de défiler dans une page qui défile. Dépliée d'office quand le texte a été modifié ou qu'un montant ou un
-  // nom interne bloque la copie. Ordinateur : rien ne change (la colonne a sa propre hauteur).
-  const telephone = () => typeof matchMedia === "function" && matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
-  const ajusterZone = () => {
-    if (!telephone() || !zone.isConnected || !zone.offsetParent) return;
-    zone.style.height = "auto";
-    zone.style.height = `${zone.scrollHeight + 2}px`;
-  };
-  zone.addEventListener("input", ajusterZone);
-  const texteApercu = h("span", { class: "wa-apercu-texte" });
-  const apercu = h("button", { class: "wa-apercu", type: "button", "aria-expanded": "false", "aria-controls": "wa-reponse" }, texteApercu, h("span", { class: "wa-apercu-voir" }, tr("Voir la réponse")));
-  const replier = h("button", { class: "lien wa-replier", type: "button", "aria-controls": "wa-reponse" }, tr("Replier"));
-  const plier = (deplie, { choisi = false } = {}) => {
-    if (choisi) choixReponses.set(p.id, deplie);
-    section.classList.toggle("repliee", !deplie);
-    apercu.setAttribute("aria-expanded", deplie ? "true" : "false");
-    texteApercu.textContent = zone.value.replace(/\s+/g, " ").trim();
-    if (deplie) requestAnimationFrame(ajusterZone);
-  };
-  apercu.addEventListener("click", () => plier(true, { choisi: true }));
-  replier.addEventListener("click", () => plier(false, { choisi: true }));
-  const avs = avertissements({ ...p, avertissements: filtre.visibles });
-  // Préparée avec les données d'une autre entreprise que celle de la conversation (à trier, ou rangée ailleurs depuis) : on le dit.
-  const pour = p.entite_id && p.entite_id !== c.entite_id ? entite(p.entite_id) : null;
-  const boutonTraitee = h("button", { class: "lien", type: "button" }, tr("Marquer traitée"));
-  const boutonIgnorer = h("button", { class: "lien", type: "button" }, tr("Ignorer"));
-  boutonTraitee.addEventListener("click", () => traiter(p, "traitee", [boutonTraitee, boutonIgnorer]));
-  boutonIgnorer.addEventListener("click", () => traiter(p, "ignoree", [boutonTraitee, boutonIgnorer]));
-  const section = h(
+  return s.noeud;
+}
+
+function saisieDe(c) {
+  const deja = saisies.get(c.id);
+  if (deja) return deja;
+  const id = c.id;
+  const zone = h("textarea", { id: `wa-saisie-${id}`, class: "wa-saisie-texte", rows: 1, spellcheck: "true", autocomplete: "off", "aria-label": tr("Message"), placeholder: tr("Écrire un message") });
+  zone.setAttribute("enterkeyhint", tactile() ? "enter" : "send");
+  const envoyerBouton = h("button", { class: "principal wa-envoyer", type: "button", title: tr("Envoyer (Entrée). Maj+Entrée pour aller à la ligne.") }, icone("envoyer", 18), h("span", { class: "wa-envoyer-texte" }, tr("Envoyer")));
+  envoyerBouton.setAttribute("aria-label", tr("Envoyer"));
+  const preparerBouton = h("button", { class: "secondaire wa-saisie-preparer", type: "button" }, icone("etincelle", 18), h("span", null, tr("Préparer une réponse")));
+  const copierBouton = h("button", { class: "secondaire wa-copier", type: "button" }, icone("copier", 18), h("span", { class: "wa-copier-texte" }, tr("Copier")));
+  copierBouton.setAttribute("aria-label", tr("Copier"));
+  const ouvrirLien = h("a", { class: "bouton secondaire wa-ouvrir", target: "_blank", rel: "noopener" }, icone("whatsapp", 18), h("span", null, tr("Ouvrir dans WhatsApp")));
+  const tete = h("div", { class: "wa-saisie-tete" });
+  const prete = h("div", { class: "wa-saisie-prete", role: "status", hidden: true });
+  const avs = h("ul", { class: "wa-avertissements", hidden: true });
+  const fenetreNote = h("p", { class: "wa-saisie-fenetre", hidden: true });
+  const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
+  const morceaux = h("div", { class: "wa-morceaux", hidden: true });
+  const pourquoi = h("p", { class: "wa-detail", hidden: true });
+  const outils = h("div", { class: "wa-saisie-outils" }, preparerBouton, copierBouton, ouvrirLien);
+  const noeud = h(
     "section",
-    // Hors saisie (audit dev B2) : le texte modifié survit au redessin (Map brouillons), il ne doit donc pas figer l'écran. Seul le curseur
-    // dans le champ retient le redessin (curseurDansUnChamp).
-    { class: "wa-prop", "aria-label": tr("Réponse préparée"), "data-pas-saisie": "" },
-    h("h3", null, tr("Réponse préparée"), p.langue ? h("span", { class: "tag" }, p.langue.toUpperCase()) : null, pour ? h("span", { class: "wa-pour" }, tr("préparée pour {nom}", { nom: pour.nom })) : null, replier),
-    avs.length ? h("ul", { class: "wa-avertissements" }, avs.map((a) => h("li", { class: a.niveau }, icone(a.niveau === "alerte" ? "alerte" : "coche", 16), h("span", null, tr(a.texte, a.vars))))) : null,
-    apercu,
-    zone,
+    // Hors saisie (audit dev B2) : le texte survit au redessin (brouillons, sessionStorage), il ne fige pas l'écran ; data-brouillon sur le
+    // champ retient seulement le rechargement de la page.
+    { class: "wa-saisie", "data-cle": "saisie", "aria-label": tr("Écrire au client"), "data-pas-saisie": "" },
+    prete,
+    tete,
+    avs,
+    fenetreNote,
+    h("div", { class: "wa-saisie-ligne" }, zone, envoyerBouton),
     alerte,
     morceaux,
-    h("div", { class: "wa-prop-actions" }, boutonOuvrir, boutonCopier),
-    lectureSeule ? null : h("div", { class: "wa-prop-suite" }, boutonTraitee, boutonIgnorer, boutonEnvoyer),
+    outils,
     pourquoi
   );
-  plier(choixReponses.has(p.id) ? choixReponses.get(p.id) : brouillons.has(p.id) || !alerte.hidden);
-  // Le champ suit sa largeur (rotation, fenêtre redimensionnée) et sa première mise en page, sans limite de temps (relecture de la PR 355) :
-  // l'observateur s'arrête quand la réponse quitte l'écran.
+  // État courant, posé par maj.
+  const s = { id, noeud, zone, mode: "libre", propId: null, ctx: null, envoiEnCours: false };
+
+  const texte = () => zone.value;
+  const ajuster = () => {
+    if (!zone.isConnected) return;
+    zone.style.height = "auto";
+    zone.style.height = `${hauteurChamp(zone.scrollHeight + 2, { max: ecranEtroit() ? 160 : 220 })}px`;
+  };
+  s.ajuster = ajuster;
+  // Ce qui bloque l'envoi et la copie : ce que l'IA a signalé dans sa réponse, ce que whatsapp-envoi a refusé.
+  const reste = () => {
+    const ctx = s.ctx;
+    if (!ctx) return [];
+    const p = s.mode === "preparee" ? ctx.p : null;
+    const duServeur = resteBloque(texte(), aRetirer.get(p ? p.id : `libre:${id}`) || {});
+    return [...new Set([...(p ? resteBloque(texte(), bloquantsReponse(p.avertissements)) : []), ...duServeur])];
+  };
+  s.majBoutons = () => {
+    const ctx = s.ctx;
+    if (!ctx) return;
+    const { c: conv, f, lecture } = ctx;
+    const p = s.mode === "preparee" ? ctx.p : null;
+    const vide = !texte().trim();
+    const r = reste();
+    const incertain = !!p && envoisIncertains.has(p.id);
+    alerte.hidden = !r.length;
+    alerte.textContent = !r.length ? "" : r.includes(CONTROLE_IMPOSSIBLE) ? tr("Les nets n'ont pas pu être relus pour contrôler la réponse : elle ne se copie pas. Préparez-la de nouveau.") : ctx.masques ? tr("Un montant ou un nom interne est dans la réponse : à retirer avant de copier.") : tr("À retirer avant d'envoyer : {liste}. Ces chiffres et ces noms ne vont jamais au client.", { liste: r.map((x) => (x === MONTANT_MASQUE ? tr("un montant égal à un net interne") : x)).join(", ") });
+    envoyerBouton.disabled = lecture || vide || !f.ouverte || r.length > 0 || incertain || s.envoiEnCours;
+    pourquoi.textContent = incertain ? tr(erreurEnvoi("verifier_whatsapp")) : "";
+    pourquoi.hidden = !pourquoi.textContent;
+    copierBouton.disabled = vide || r.length > 0;
+    const lien = lienWhatsApp(conv.telephone, vide || r.length ? "" : texte());
+    ouvrirLien.hidden = !lien;
+    if (lien) ouvrirLien.setAttribute("href", lien);
+    // WA-19 : champ vide ou contenu interne, le lien ne part pas plus que Copier et Envoyer.
+    ouvrirLien.setAttribute("aria-disabled", vide || r.length > 0 ? "true" : "false");
+    // Fenêtre fermée : « Ouvrir dans WhatsApp » est l'issue, toujours là. Sinon seulement avec une réponse préparée.
+    ouvrirLien.classList.toggle("garde", !f.ouverte);
+    if (!f.ouverte && lien) ouvrirLien.setAttribute("aria-disabled", "false");
+    copierBouton.hidden = s.mode !== "preparee";
+    ouvrirLien.hidden = !lien || (s.mode !== "preparee" && f.ouverte);
+    const m = s.mode === "preparee" ? morceauxReponse(texte()) : [];
+    morceaux.hidden = m.length < 2;
+    morceaux.replaceChildren(...(m.length < 2 ? [] : [h("span", { class: "wa-note" }, tr("{n} messages courts", { n: m.length })), ...m.map((x, i) => h("button", { class: "lien", type: "button", onclick: (e) => copierFait(e.currentTarget, x) }, tr("Copier le {n}", { n: i + 1 })))]));
+    // « Préparer une réponse » : champ vide, client qui attend, IA permise pour ce contact, aucune réponse en route.
+    preparerBouton.hidden = !ctx.preparable || s.mode !== "libre" || !vide;
+    const enRoute = preparationsDemandees.has(id) || (ctx.p && ctx.p.statut === "en_cours");
+    preparerBouton.disabled = enRoute;
+    preparerBouton.replaceChildren(...(enRoute ? [h("span", { class: "agent-point", "aria-hidden": "true" }), h("span", null, tr("Préparation…"))] : [icone("etincelle", 18), h("span", null, tr("Préparer une réponse"))]));
+    outils.hidden = [preparerBouton, copierBouton, ouvrirLien].every((b) => b.hidden);
+    // Rechargement retenu seulement pour une réponse préparée retouchée (son texte ne vit qu'en mémoire) ; le brouillon libre est gardé dans
+    // l'onglet (sessionStorage) et survit au rechargement.
+    zone.toggleAttribute("data-brouillon", !!p && brouillons.has(p.id));
+  };
+
+  zone.addEventListener("input", () => {
+    if (s.mode === "preparee" && s.ctx && s.ctx.p) {
+      const p = s.ctx.p;
+      if (zone.value !== (p.texte || "")) brouillons.set(p.id, zone.value);
+      else brouillons.delete(p.id);
+    } else libres.garder(id, zone.value);
+    ajuster();
+    s.majBoutons();
+  });
+  zone.addEventListener("keydown", (e) => {
+    if (!toucheEnvoie(e, { tactile: tactile() })) return;
+    e.preventDefault();
+    if (!envoyerBouton.disabled) envoyerBouton.click();
+  });
+  envoyerBouton.addEventListener("click", () => {
+    const ctx = s.ctx;
+    if (!ctx) return;
+    void envoyer(ctx.c, s.mode === "preparee" ? ctx.p : null, zone, envoyerBouton, s.majBoutons, s);
+  });
+  preparerBouton.addEventListener("click", () => s.ctx && preparer(s.ctx.c, preparerBouton));
+  copierBouton.addEventListener("click", (e) => s.ctx && s.ctx.p && copier(s.ctx.c, s.ctx.p, zone, e.currentTarget));
+  ouvrirLien.addEventListener("click", (e) => {
+    if (ouvrirLien.getAttribute("aria-disabled") === "true") return e.preventDefault();
+    const ctx = s.ctx;
+    // Comme Copier : une réponse remplacée entre-temps (le client a réécrit) ne part pas sans le dire.
+    if (ctx && s.mode === "preparee" && ctx.p && !toujoursCourante(ctx.c, ctx.p)) {
+      e.preventDefault();
+      toast(tr("Cette réponse n'est plus la dernière préparée. Rien n'a été copié."), true);
+      return rafraichir();
+    }
+    if (texte().trim() && navigator.clipboard) navigator.clipboard.writeText(texte()).catch(() => {});
+  });
+  // Le champ suit sa largeur (rotation, colonne qui change) : sa hauteur se recalcule.
   if (typeof ResizeObserver === "function") {
     let largeur = 0;
-    const ro = new ResizeObserver(() => {
-      if (!section.isConnected) return ro.disconnect();
+    new ResizeObserver(() => {
       const l = Math.round(zone.getBoundingClientRect().width);
-      if (l && l !== largeur) ((largeur = l), ajusterZone());
-    });
-    ro.observe(zone);
+      if (l && l !== largeur) ((largeur = l), ajuster());
+    }).observe(zone);
   }
-  return section;
+
+  s.vider = () => {
+    zone.value = "";
+    ajuster();
+  };
+  s.remettre = (valeur) => {
+    if (zone.value.trim()) return;
+    zone.value = valeur;
+    ajuster();
+  };
+
+  // Appelé à chaque rendu de l'écran avec ce qu'il montre : la réponse préparée à faire, la fenêtre, le contact.
+  s.maj = ({ c: conv, p, messages, lecture }) => {
+    const f = etatFenetre(messages);
+    const dernier = messages.length ? messages[messages.length - 1] : null;
+    const aFaire = propositionAFaire(p) ? p : null;
+    if (p && ["en_cours", "a_faire", "echec"].includes(p.statut) && preparationsDemandees.has(id)) (clearTimeout(preparationsDemandees.get(id)), preparationsDemandees.delete(id));
+    const choix = modeSaisie({ proposition: aFaire, brouillonLibre: s.mode === "libre" ? zone.value : libres.texte(id), choisie: choisies.get(id) });
+    const filtre = lecture && aFaire ? avertissementsVisibles(aFaire.avertissements || [], permissionsDe(aFaire.entite_id || conv.entite_id)) : { visibles: (aFaire && aFaire.avertissements) || [], masques: 0 };
+    s.ctx = {
+      c: conv,
+      p: aFaire || p,
+      f,
+      lecture,
+      masques: filtre.masques,
+      preparable: !lecture && reponsesDe(conv) !== "jamais" && !!dernier && dernier.sens === "entrant" && !!etat.store.whatsappPreparer && etat.brut.whatsapp_propositions_disponible !== false && !aFaire,
+    };
+    // Changement de mode ou d'une réponse préparée à une autre : le texte du champ suit. Sinon on n'y touche pas (frappe en cours).
+    const propId = choix.mode === "preparee" ? aFaire.id : null;
+    if (choix.mode !== s.mode || propId !== s.propId) {
+      if (choix.mode === "preparee") {
+        zone.value = brouillons.has(aFaire.id) ? brouillons.get(aFaire.id) : aFaire.texte || "";
+        zone.setAttribute("lang", aFaire.langue || "en");
+        zone.setAttribute("aria-label", tr("Réponse préparée"));
+      } else {
+        zone.value = libres.texte(id);
+        zone.removeAttribute("lang");
+        zone.setAttribute("aria-label", tr("Message"));
+      }
+      s.mode = choix.mode;
+      s.propId = propId;
+      requestAnimationFrame(ajuster);
+    }
+    noeud.classList.toggle("preparee", s.mode === "preparee");
+    // Réponse arrivée pendant que la personne écrit autre chose : proposée, jamais imposée.
+    prete.hidden = !choix.prete;
+    if (choix.prete)
+      prete.replaceChildren(
+        icone("etincelle", 16),
+        h("span", null, tr("Une réponse préparée est prête.")),
+        h("button", { class: "lien", type: "button", onclick: () => (choisies.set(id, aFaire.id), rafraichir()) }, tr("La mettre dans le champ"))
+      );
+    // En-tête de la réponse préparée : badge, langue, entreprise, puis « Marquer traitée » et « Ignorer ».
+    if (s.mode === "preparee") {
+      const pour = aFaire.entite_id && aFaire.entite_id !== conv.entite_id ? entite(aFaire.entite_id) : null;
+      const traiteeB = h("button", { class: "lien", type: "button" }, tr("Marquer traitée"));
+      const ignorerB = h("button", { class: "lien", type: "button" }, tr("Ignorer"));
+      traiteeB.addEventListener("click", () => traiter(aFaire, "traitee", [traiteeB, ignorerB]));
+      ignorerB.addEventListener("click", () => ignorer(conv, aFaire, s));
+      tete.replaceChildren(...[
+        h("span", { class: "wa-saisie-badge" }, icone("etincelle", 16), tr("Réponse préparée")),
+        aFaire.langue ? h("span", { class: "tag" }, aFaire.langue.toUpperCase()) : null,
+        pour ? h("span", { class: "wa-pour" }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
+        lecture ? null : h("span", { class: "wa-saisie-gestes" }, traiteeB, ignorerB)
+      ].filter(Boolean));
+      const liste = avertissements({ ...aFaire, avertissements: filtre.visibles });
+      avs.hidden = !liste.length;
+      avs.replaceChildren(...liste.map((a) => h("li", { class: a.niveau }, icone(a.niveau === "alerte" ? "alerte" : "coche", 16), h("span", null, tr(a.texte, a.vars)))));
+    } else {
+      tete.replaceChildren();
+      avs.hidden = true;
+      avs.replaceChildren();
+    }
+    tete.hidden = s.mode !== "preparee";
+    // Fenêtre de 24 h : fermée, le champ libre reste visible mais éteint, avec la raison et l'issue ; moins de 3 h, le temps qui reste.
+    const ferme = !f.ouverte;
+    // Lecture seule (réponse d'une autre entreprise) : le texte se lit et se copie, rien ne s'envoie.
+    zone.disabled = !lecture && ferme && s.mode === "libre";
+    zone.readOnly = lecture;
+    envoyerBouton.hidden = lecture;
+    zone.setAttribute("placeholder", ferme ? tr("Fenêtre de 24 h fermée") : tr("Écrire un message"));
+    fenetreNote.className = `wa-saisie-fenetre${ferme ? " fermee" : ""}`;
+    fenetreNote.hidden = !(ferme || f.bientot);
+    fenetreNote.replaceChildren(
+      ...(ferme
+        ? [icone("horloge", 16), h("span", null, f.jamais ? tr("Le client n'a encore rien écrit : un premier message ne part que depuis l'app WhatsApp.") : tr("Plus de 24 h depuis son dernier message : WhatsApp n'accepte plus de message libre depuis Gestion. Répondez depuis l'app."))]
+        : f.bientot
+          ? [icone("horloge", 16), h("span", null, tr("Encore {h} h {min} pour répondre depuis Gestion (fenêtre de 24 h).", { h: f.heures, min: String(f.minutes).padStart(2, "0") }))]
+          : [])
+    );
+    s.majBoutons();
+  };
+  saisies.set(id, s);
+  // 15 champs au plus en mémoire (comme les fils) : les plus anciens, hors écran, sont oubliés (leur brouillon reste dans l'onglet).
+  for (const [cle, x] of saisies) if (saisies.size > 15 && !x.noeud.isConnected && cle !== id) saisies.delete(cle);
+  return s;
+}
+
+// « Ignorer » (WA-02) : confirmé seulement si le texte a été retouché ; rien n'est écrit pendant ANNULER_IGNORER_MS, « Annuler » rend la
+// réponse telle quelle (texte retouché compris). Le champ revient au message libre, « Préparer une réponse » est de nouveau proposé.
+async function ignorer(c, p, s) {
+  if (ignoresEnAttente.has(p.id)) return;
+  const texte = s.zone.value;
+  if (ignorerDemandeConfirmation(texte, p.texte) && !(await confirmer(tr("Ignorer cette réponse préparée ? Vos retouches seront perdues."), tr("Ignorer")))) return;
+  const garde = brouillons.get(p.id);
+  const ecrire = async () => {
+    ignoresEnAttente.delete(p.id);
+    try {
+      await modifier("whatsapp_propositions", p.id, { statut: "ignoree" });
+      brouillons.delete(p.id);
+    } catch (err) {
+      let relue = null;
+      try {
+        relue = await etat.store.whatsappProposition(p.id);
+      } catch {
+        // relecture impossible : le message d'origine reste le plus juste
+      }
+      if (!relue || relue.statut === "a_faire") toast(err.message, true);
+    }
+    rafraichir();
+  };
+  ignoresEnAttente.set(p.id, setTimeout(ecrire, ANNULER_IGNORER_MS));
+  choisies.delete(c.id);
+  rafraichir();
+  toast(tr("Réponse préparée ignorée."), false, {
+    action: tr("Annuler"),
+    faire: () => {
+      if (!ignoresEnAttente.has(p.id)) return;
+      clearTimeout(ignoresEnAttente.get(p.id));
+      ignoresEnAttente.delete(p.id);
+      if (garde !== undefined) brouillons.set(p.id, garde);
+      choisies.set(c.id, p.id);
+      rafraichir();
+    },
+  });
 }
 
 // Les messages d'une conversation, lus avec la session de la personne. Le message cité par l'adresse est chargé même s'il est ancien (PR B).
@@ -1466,7 +1696,9 @@ function fil(c, prop, messages, erreur, chargement = false) {
     // Des clés fixes (views/whatsapp-sur-place.mjs) : la carte reste « la réponse » quelle que soit sa forme, et celle qui a le focus est
     // remplacée sur place une fois le focus parti, jamais doublée.
     cleBloc(doute ? carteVerifier(c, doute) : null, "verifier"),
-    chargement ? null : cleBloc(carteProposition(c, prop, enBase.filter((m) => !m.automatique)), "proposition")
+    chargement ? null : cleBloc(carteProposition(c, prop, enBase.filter((m) => !m.automatique)), "proposition"),
+    // Le champ de saisie (WA-01) : pour qui peut écrire, toujours là sous le fil, jamais refait.
+    chargement || (lectureSeule && !propositionAFaire(prop)) ? null : placeSaisie(c, { c, p: prop, messages: enBase.filter((m) => !m.automatique), lecture: lectureSeule })
   );
   return noeud;
 }
@@ -1624,6 +1856,7 @@ function integrer(live, vue) {
 // L'écran, construit d'un bloc à partir des données en mémoire et des messages lus : sans attente, pour qu'une mise à jour sur place se
 // fasse dans la même tâche (rien d'affiché à moitié). `surPlace` : l'écran neuf sert seulement de modèle à l'écran affiché.
 function construire({ idOuvert, messages, erreur, avant, surPlace = false, chargement = false }) {
+  rendreSurPlace = surPlace;
   const racine = h("div", { class: "wa", "data-titre": tr("WhatsApp") });
   const defilListe = avant ? (avant.querySelector(".wa-liste") || {}).scrollTop || 0 : 0;
   // Ce que ce rendu montre de la conversation ouverte : le retour sur l'onglet ne marque lu que si rien n'est arrivé depuis.
@@ -1636,7 +1869,8 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
   const aFaire = new Set(propositions.filter((p) => p.statut === "a_faire").map((p) => p.id));
   for (const id of [...brouillons.keys()]) if (!aFaire.has(id)) brouillons.delete(id);
   for (const id of [...envoisIncertains]) if (!aFaire.has(id)) envoisIncertains.delete(id);
-  for (const id of [...aRetirer.keys()]) if (!aFaire.has(id)) aRetirer.delete(id);
+  for (const id of [...aRetirer.keys()]) if (!aFaire.has(id) && !id.startsWith("libre:")) aRetirer.delete(id);
+  for (const id of [...envoisPrepares.keys()]) if (!aFaire.has(id)) envoisPrepares.delete(id);
   const ouverte = idOuvert ? conversations.find((c) => c.id === idOuvert) || null : null;
   const etapes = etapesDisponibles();
   const filtrer = (liste, f) =>
@@ -1891,7 +2125,7 @@ async function majSurPlace(plan) {
     garderToujours: (a) => a.nodeType === 1 && a.classList.contains("wa-nouveaux"),
   });
   // Une bulle reprise qui n'a pas trouvé sa place (nouvelle journée, par exemple) : la bulle affichée prend la place de son repère.
-  for (const t of live.querySelectorAll(".wa-messages [data-message][hidden]")) if (t.vivant) t.replaceWith(t.vivant);
+  for (const t of live.querySelectorAll(".wa-messages [data-message][hidden], [data-repere]")) if (t.vivant) t.replaceWith(t.vivant);
   // Les messages arrivés depuis l'écran d'avant entrent en fondu (pas ceux d'une fenêtre agrandie vers le haut).
   if (dernierAvant) {
     const connues = new Set(dejaAffichees);
@@ -1955,9 +2189,9 @@ function ephemere(bouton, ms) {
 // La bulle « envoi en cours » (envoyer) : posée tout de suite dans le fil affiché, retirée si rien n'est parti, remplacée par le vrai message
 // dès qu'il est relu (fusionnerMessages : jamais deux fois).
 let numeroLocal = 0;
-function poserLocale(conversationId, texte) {
+function poserLocale(conversationId, texte, envoiId = null) {
   if (!filAffiche || filAffiche.id !== conversationId) return null;
-  const m = bulleLocale({ conversationId, texte, n: ++numeroLocal });
+  const m = bulleLocale({ conversationId, texte, n: ++numeroLocal, envoiId });
   filAffiche = { id: conversationId, messages: fusionnerMessages(filAffiche.messages, { relus: [m] }) };
   void actualiserWhatsApp({});
   return m;

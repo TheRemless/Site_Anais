@@ -457,12 +457,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const base = "id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le";
       // repere (migration 100) : relu sans lui tant que la migration n'est pas appliquée.
       // automatique (migration 132) : relu sans lui tant que la migration n'est pas appliquée.
-      let colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique`;
+      // envoi_id (migration 135) : relu sans lui tant que la migration n'est pas appliquée.
+      let colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique, envoi_id`;
       const requete = (cols) => {
         const q = sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId);
         return avantLe ? q.lt("envoye_le", avantLe) : q;
       };
       let r = await requete(colonnes).order("envoye_le", { ascending: false }).limit(max);
+      if (colonneAbsente(r.error, "envoi_id")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique`)).order("envoye_le", { ascending: false }).limit(max);
       if (colonneAbsente(r.error, "automatique")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere`)).order("envoye_le", { ascending: false }).limit(max);
       if (colonneAbsente(r.error, "repere")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le`)).order("envoye_le", { ascending: false }).limit(max);
       if (colonneAbsente(r.error, "statut_envoi")) r = await requete((colonnes = base)).order("envoye_le", { ascending: false }).limit(max);
@@ -483,7 +485,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async whatsappMessagesIds(conversationId, ids) {
       const liste = [...new Set(ids || [])].filter(Boolean).slice(0, 100);
       if (!liste.length) return [];
-      const r = await sb.from("whatsapp_messages").select("id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le, statut_envoi, erreur_envoi, statut_le, repere, automatique").eq("conversation_id", conversationId).in("id", liste);
+      const cols = "id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le, statut_envoi, erreur_envoi, statut_le, repere, automatique";
+      let r = await sb.from("whatsapp_messages").select(`${cols}, envoi_id`).eq("conversation_id", conversationId).in("id", liste);
+      if (colonneAbsente(r.error, "envoi_id")) r = await sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId).in("id", liste);
       if (["statut_envoi", "erreur_envoi", "statut_le", "repere", "automatique"].some((c) => colonneAbsente(r.error, c))) return null;
       return verifie(r);
     },
@@ -528,7 +532,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // Sans code lisible (passerelle, coupure), le résultat est inconnu : l'écran demande de vérifier dans WhatsApp.
       // « a_retirer » (contenu_interne) : les montants et les noms que la fonction a trouvés dans le texte. « a_confirmer »
       // (montant_a_confirmer) : les montants égaux au net d'un autre service, que la personne confirme avant de renvoyer.
-      return { erreur: (lu && lu.erreur) || "inconnu", a_retirer: lu && Array.isArray(lu.a_retirer) ? lu.a_retirer.map(String) : [], a_confirmer: montantsLus(lu), masque: !!(lu && lu.masque), portee: lu && lu.portee === "autre_service" ? "autre_service" : "catalogue" };
+      // « deja_recu » (migration 135) : ce message est déjà rangé avec cet identifiant d'envoi ; son id permet à l'écran de le retrouver.
+      return { erreur: (lu && lu.erreur) || "inconnu", ...(lu && typeof lu.message_id === "string" ? { message_id: lu.message_id } : {}), a_retirer: lu && Array.isArray(lu.a_retirer) ? lu.a_retirer.map(String) : [], a_confirmer: montantsLus(lu), masque: !!(lu && lu.masque), portee: lu && lu.portee === "autre_service" ? "autre_service" : "catalogue" };
     },
     // Voucher en image dans la conversation du client (fonction « whatsapp-envoi » en multipart, migration 73). L'image part avec la demande :
     // la fonction la dépose elle-même dans le bucket privé après tous les contrôles (aucune écriture de stockage depuis le navigateur).

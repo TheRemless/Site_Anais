@@ -142,12 +142,13 @@ test("10. retour dans l'entreprise d'origine : même conversation, quinze minute
 
 test("6, 7, 8. réponse repliable : choix gardé, champ recalculé à chaque largeur, copie manuelle sur un champ déplié", () => {
   const wa = fs.readFileSync(new URL("../src/gestion/js/views/whatsapp.mjs", import.meta.url), "utf8");
-  assert.match(wa, /plier\(choixReponses\.has\(p\.id\) \? choixReponses\.get\(p\.id\) : brouillons\.has\(p\.id\) \|\| !alerte\.hidden\)/);
+  // Vague 2 (WA-01) : la réponse préparée est dans le champ de saisie, qui suit son texte (hauteur bornée) ; plus de repli sur téléphone.
+  assert.doesNotMatch(wa, /choixReponses/);
   assert.match(wa, /new ResizeObserver\(/);
   assert.doesNotMatch(wa, /essais\+\+ < 30/);
   assert.match(wa, /if \(deplier\) deplier\(\);\s*zone\.focus\(\);/);
   const en = fs.readFileSync(new URL("../src/gestion/js/i18n-en.mjs", import.meta.url), "utf8") + fs.readFileSync(new URL("../src/gestion/js/i18n-en-defilement.mjs", import.meta.url), "utf8");
-  for (const k of ["Voir la réponse", "Replier", "De retour dans {nom}.", "Assistant ouvert dans {nom}."]) assert.ok(en.includes(`"${k}":`), k);
+  for (const k of ["De retour dans {nom}.", "Assistant ouvert dans {nom}."]) assert.ok(en.includes(`"${k}":`), k);
 });
 
 test("14. conversation liée rangée dans une autre entreprise : aucune carte de dossier ni de réservation, avec un conseil clair", async () => {

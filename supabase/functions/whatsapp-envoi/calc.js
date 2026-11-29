@@ -10,7 +10,8 @@ export function lireMontantsConfirmes(v) {
   return [...new Set(brut.slice(0, 20).map((x) => (typeof x === "number" ? x : typeof x === "string" && /^\s*\d+(?:\.\d+)?\s*$/.test(x) ? Number(x) : NaN)).filter((x) => Number.isFinite(x) && x > 0))];
 }
 
-// Rend { conversation_id, texte, proposition_id, montants_confirmes } ou { erreur }.
+// Rend { conversation_id, texte, proposition_id, envoi_id, montants_confirmes } ou { erreur }.
+// envoi_id (migration 135, WA-01) : identifiant tiré par l'écran pour ce message, gardé pour un renvoi ; un même identifiant ne part qu'une fois.
 export function lireEnvoi(d) {
   if (!d || typeof d !== "object") return { erreur: "demande_invalide" };
   if (typeof d.conversation_id !== "string" || !UUID.test(d.conversation_id)) return { erreur: "conversation_invalide" };
@@ -18,7 +19,8 @@ export function lireEnvoi(d) {
   if (!texte) return { erreur: "texte_vide" };
   if (new TextEncoder().encode(texte).length > TEXTE_MAX_OCTETS) return { erreur: "texte_trop_long" };
   const proposition_id = typeof d.proposition_id === "string" && UUID.test(d.proposition_id) ? d.proposition_id : null;
-  return { conversation_id: d.conversation_id, texte, proposition_id, montants_confirmes: lireMontantsConfirmes(d.montants_confirmes) };
+  const envoi_id = typeof d.envoi_id === "string" && UUID.test(d.envoi_id) ? d.envoi_id.toLowerCase() : null;
+  return { conversation_id: d.conversation_id, texte, proposition_id, envoi_id, montants_confirmes: lireMontantsConfirmes(d.montants_confirmes) };
 }
 
 // ---- Contrôle du texte envoyé (PR 278, faux blocage du 21.11.2026) ---------------------------------------------------------------

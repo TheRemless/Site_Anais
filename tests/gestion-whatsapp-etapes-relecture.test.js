@@ -62,7 +62,7 @@ test("n° 3 : iaPermise : tri si l'un des deux assistants est allumé ; IA coup�
   assert.ok(!/ia_coupee === true\) return \{ erreur: "ia_coupee" \}/.test(demande), "« Préparer une réponse » permis à la demande");
   assert.match(rep, /if \(!decision && !\(await iaOuverte\(db, conv\)\)\) decision = \{ preparer: false, motif: "ia_coupee" \};/, "le tri automatique reste coupé");
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
-  assert.match(vue, /dernier\.sens === "entrant" && etat\.store\.whatsappPreparer/, "bouton Préparer affiché");
+  assert.match(vue, /dernier\.sens === "entrant" && !!etat\.store\.whatsappPreparer/, "bouton Préparer affiché");
   assert.match(vue, /if \(!demandePermise\(c\)\) return null;/, "« Demander à l'assistant » affiché");
   assert.match(vue, /!lectureSeule && reponsesDe\(c\) !== "jamais" && \(clientCommun\(c\)/, "« Créer le dossier » de la carte affiché (sauf Contact personnel)");
   assert.ok(!/c\.ia_coupee\)? &&|!c\.ia_coupee/.test(vue), "aucun geste à la demande caché par l'IA coupée");

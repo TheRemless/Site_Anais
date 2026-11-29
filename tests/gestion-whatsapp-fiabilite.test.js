@@ -143,7 +143,7 @@ test("fonction whatsapp : reprise par le cron, essai compté à la réservation,
   assert.match(src, /err instanceof CibleAbsente && \(!aReprendre\(pris\.recu_le, Date\.now\(\), err\.fenetre\) \|\| pris\.essais >= ESSAIS_MAX\)/, "classé après sa fenêtre ou au dernier essai");
   assert.match(src, /throw new CibleAbsente\("statut_message_inconnu", STATUT_FENETRE_MS\)/, "un statut inconnu attend 10 minutes, pas 30");
   assert.match(src, /\$\{err instanceof CibleAbsente \? ATTENTE : ""\}/, "attente hors du compteur d'erreurs");
-  assert.match(lire("supabase/functions/whatsapp-envoi/index.ts"), /if \(!maj \|\| !maj\.length\) \{[\s\S]{0,300}whatsapp_ranger[\s\S]{0,400}statut_envoi: "envoye"/, "parti mais retiré entre-temps : rangé de nouveau");
+  assert.match(lire("supabase/functions/whatsapp-envoi/index.ts"), /if \(!maj \|\| !maj\.length\) \{[\s\S]{0,300}statut_envoi: "envoye"[\s\S]{0,400}whatsapp_ranger/, "parti mais retiré entre-temps : rangé de nouveau");
   assert.match(src, /m\.statut_envoi === null \? q\.is\("statut_envoi", null\) : q\.in\("statut_envoi", avant\)/, "écriture conditionnelle du statut");
 });
 

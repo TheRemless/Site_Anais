@@ -97,7 +97,7 @@ test("WhatsApp commun en lecture : écrire seulement dans l'entreprise qu'on adm
   assert.equal(U.ecritConversation({ entite_id: null }, []), false);
   const vue = source("views/whatsapp.mjs");
   assert.match(vue, /tr\("Lecture seule : conversation de \{entreprise\}"/);
-  for (const garde of ["if (lectureSeule) return null;", "lectureSeule ? null : h(\"div\", { class: \"wa-prop-suite\" }", "!lectureSeule && reponsesDe(c) !== \"jamais\" && dernier && dernier.sens === \"entrant\"", "if (!peutEcrire(c)) return false;"]) assert.ok(vue.includes(garde), garde);
+  for (const garde of ["if (lectureSeule) return null;", "lecture ? null : h(\"span\", { class: \"wa-saisie-gestes\" }", "envoyerBouton.hidden = lecture;", "!lecture && reponsesDe(conv) !== \"jamais\" && !!dernier && dernier.sens === \"entrant\"", "if (!peutEcrire(c)) return false;"]) assert.ok(vue.includes(garde), garde);
 });
 
 test("doublons Secret et Taxi : même téléphone ou même nom, la plus ancienne d'abord ; fusion réservée à l'administration", () => {
@@ -315,8 +315,8 @@ test("8. WhatsApp en lecture seule : net et nom de partenaire cachés sans le dr
   assert.deepEqual(U.avertissementsVisibles(codes, ["partenaires.lire"]).visibles, ["nom_prestataire:Lazy Day", "heure_non_source:08:30"]);
   assert.deepEqual(U.avertissementsVisibles(codes, ["partenaires.lire", "partenaires.nets"]).masques, 0);
   const vue = source("views/whatsapp.mjs");
-  assert.match(vue, /lectureSeule \? avertissementsVisibles\(p\.avertissements \|\| \[\], permissionsDe\(p\.entite_id \|\| c\.entite_id\)\)/);
-  assert.match(vue, /const avs = avertissements\(\{ \.\.\.p, avertissements: filtre\.visibles \}\);/);
+  assert.match(vue, /lecture && aFaire \? avertissementsVisibles\(aFaire\.avertissements \|\| \[\], permissionsDe\(aFaire\.entite_id \|\| conv\.entite_id\)\)/);
+  assert.match(vue, /const liste = avertissements\(\{ \.\.\.aFaire, avertissements: filtre\.visibles \}\);/);
 });
 
 test("9. liste des conversations : l'Assistant doit être allumé dans l'autre entreprise", () => {

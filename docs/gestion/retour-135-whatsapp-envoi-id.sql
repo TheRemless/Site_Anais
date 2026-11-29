@@ -1,0 +1,7 @@
+-- Retour en arrière de la migration 135. La fonction « whatsapp-envoi » retombe alors sur whatsapp_ranger et sur l'ancien garde-fou
+-- (même texte dans la dernière minute) : tout marche, sans la protection par identifiant d'envoi.
+begin;
+drop function if exists whatsapp_ranger_envoi(uuid, text, jsonb, uuid);
+drop index if exists whatsapp_messages_envoi_unique;
+alter table whatsapp_messages drop column if exists envoi_id;
+commit;
