@@ -28,4 +28,11 @@ export const EN_FLUIDE = {
   "Réponse préparée ignorée.": "Prepared reply dismissed.",
   "Filtrer par étape ou entreprise": "Filter by stage or company",
   "Autres façons d'envoyer": "Other ways to send",
+  "Votre rôle ne permet pas de voir les montants de ce dossier.": "Your role doesn't allow you to see the amounts of this booking.",
+  "Preuve reçue sur WhatsApp": "Proof received on WhatsApp",
+  "Enregistrer quand même": "Save anyway",
+  "Ouvrir la preuve": "Open the proof",
+  "Preuve de paiement envoyée par le client": "Proof of payment sent by the client",
+  "Dossier {ref} : reste à payer {reste}.": "Booking {ref}: {reste} left to pay.",
+  "Le dossier n'a pas pu être lu ({message})": "The booking could not be loaded ({message})",
 };

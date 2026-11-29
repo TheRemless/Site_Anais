@@ -281,3 +281,20 @@ test("WA-15 : ouverte depuis une conversation, un seul envoi principal, le reste
 test("WA-03 : à partir de 1280 px, le bouton Fermer de la fiche reste caché malgré la règle des liens du fil", () => {
   assert.match(lire("src/gestion/css/app.css"), /\.wa-fil \.wa-fiche \.wa-fiche-fermer \{ display: none; \}/);
 });
+
+test("WA-16 : « Noter un paiement » s'ouvre au-dessus de la conversation, montant proposé comme le dossier, mêmes contrôles", async () => {
+  const { montantPropose } = await import("../src/gestion/js/views/whatsapp-paiement.mjs");
+  assert.equal(montantPropose({ recu: 0, reste: 2400 }, 1000), 1000, "l'acompte qui manque d'abord");
+  assert.equal(montantPropose({ recu: 1000, reste: 1400 }, 1000), 1400, "puis le reste");
+  assert.equal(montantPropose({ recu: 2400, reste: 0 }, 1000), 0);
+  assert.equal(montantPropose(null), 0);
+  const p = lire("src/gestion/js/views/whatsapp-paiement.mjs");
+  assert.match(p, /arrondi\(montant - Math\.max\(0, r\.reste\)\) > 0 && !\(await confirmer\(/, "au-delà du reste : confirmation");
+  assert.match(p, /paiementEnDouble\(paiements, \{ date: dateP\.value, montant \}\)/, "second paiement identique : confirmation");
+  assert.match(p, /type: typePaiement\(\{ montant, recu: r\.recu, total: r\.total \}\)/);
+  assert.match(p, /acceptationAuPaiement\(d, dateP\.value, false\)/);
+  assert.match(p, /modifier\("whatsapp_conversations", conversation\.id, \{ paiement_signale: null \}\)/);
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /onclick: \(\) => noterPaiementDepuis\(c, dossier, p\)/);
+  assert.doesNotMatch(vue, /paiement=1/, "on ne quitte plus la conversation");
+});

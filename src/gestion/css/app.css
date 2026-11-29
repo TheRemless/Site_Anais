@@ -3258,3 +3258,7 @@ html.clavier .barre-editeur-bas { display: none; }
 .envoi-autres { flex: 1 0 100%; margin-top: 4px; }
 .envoi-autres > summary { display: inline-flex; align-items: center; min-height: var(--cible); cursor: pointer; font-weight: 600; color: var(--teal-700); }
 .envoi-autres > .actions { margin-top: 6px; }
+/* WA-16 : la preuve de paiement du client au-dessus de la saisie. */
+.wa-paiement-preuve { margin: 0 0 10px; text-align: center; }
+.wa-paiement-preuve img { display: block; max-width: 100%; max-height: 220px; margin: 0 auto; border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.wa-paiement-preuve a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }

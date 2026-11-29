@@ -160,7 +160,7 @@ test("branchement : boutons de l'en-tête, Assistant, voucher, paiement, résum�
   assert.match(vue, /entreprisePourAssistant\(\{ conv: c, prop, choix, activeId: etat\.entiteId \}\) \|\| \(await choisirEntreprise\(c, prop\)\)/, "à trier : la question seulement si rien ne permet de choisir");
   assert.match(vue, /envoyerVoucher\(x, \{ depuisConversation: true \}\)/, "écran d'envoi du voucher habituel, un seul envoi principal (WA-15)");
   // Le dossier s'ouvre dans son entreprise (répondre de n'importe où, 29.11.2026), avec les droits de cette entreprise.
-  assert.match(vue, /naviguer\(`#\/dossier\/\$\{dossier\.id\}\?paiement=1\$\{dossier\.entite_id !== etat\.entiteId \? `&entite=\$\{dossier\.entite_id\}` : ""\}`\)/);
+  assert.match(vue, /onclick: \(\) => noterPaiementDepuis\(c, dossier, p\)/, "WA-16 : la saisie du paiement s'ouvre au-dessus de la conversation");
   assert.match(vue, /droits\.includes\("paiements\.ecrire"\) && droits\.includes\("finances\.voir"\)/);
   assert.match(vue, /modifier\("whatsapp_conversations", c\.id, \{ paiement_signale: null \}\)/);
   assert.doesNotMatch(vue, /[Ff]err(y|ys) à r|relance/, "plus de relance des ferrys (Jérémy, 20.11.2026)");

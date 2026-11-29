@@ -866,10 +866,28 @@ function cartePaiement(c) {
       : h(
       "div",
       { class: "wa-suivi-actions", "data-pas-saisie": "" },
-      peutNoter ? h("button", { class: "secondaire petit", type: "button", onclick: () => naviguer(`#/dossier/${dossier.id}?paiement=1${dossier.entite_id !== etat.entiteId ? `&entite=${dossier.entite_id}` : ""}`) }, tr("Noter un paiement")) : null,
+      // WA-16 : la saisie s'ouvre au-dessus de la conversation, la preuve du client sous les yeux (views/whatsapp-paiement.mjs).
+      peutNoter ? h("button", { class: "secondaire petit", type: "button", onclick: () => noterPaiementDepuis(c, dossier, p) }, tr("Noter un paiement")) : null,
       h("button", { class: "lien", type: "button", onclick: ignorer }, tr("Ignorer"))
     )
   );
+}
+
+async function noterPaiementDepuis(c, dossier, signal) {
+  const { noterPaiementWhatsApp } = await import("./whatsapp-paiement.mjs");
+  // La preuve : le message signalé (photo ou PDF du client), lien court relu au besoin.
+  const m = filAffiche && filAffiche.id === c.id ? filAffiche.messages.find((x) => x.id === signal.message_id) : null;
+  const media = m && Array.isArray(m.medias) ? m.medias.find((x) => x && x.chemin) : null;
+  let preuve = null;
+  if (media) {
+    try {
+      const url = media.type === "image" || /^image\//.test(media.mime || "") ? await lienPhoto(media) : await etat.store.whatsappLienMedia(media);
+      if (url) preuve = { url, nom: media.nom || "" };
+    } catch {
+      // sans aperçu : la saisie reste possible
+    }
+  }
+  return noterPaiementWhatsApp({ conversation: c, dossier, preuve, apres: () => rafraichir() });
 }
 
 // Promesses de Nani devenues des tâches (« WhatsApp, Prénom : … ») : une ligne et un lien vers Tâches.
