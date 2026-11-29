@@ -4,7 +4,7 @@
 import { etat, entiteActive, peut, enregistrerReglages } from "../etat.mjs";
 import { memoireAllumee } from "../agent-memoire.mjs";
 import { h, vider, toast, confirmer } from "../ui.mjs";
-import { formatDate } from "../calc.mjs";
+import { formatDate, formatNombre } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import { HABITUDES_MAX, MESSAGES_REFUS, SOURCES, TEXTE_MAX, grouperMemoire, longueur, raisonErreur, refusAvantEnvoi, texteSouvenir } from "../memoire-calc.mjs";
@@ -113,7 +113,7 @@ export function vueMemoire() {
   }
 
   // La place libre (R385-02) : la base refuse au-delà de 60 habitudes ou de 4 000 caractères ; l'écran le dit avant l'envoi.
-  const placeDite = (p) => tr("{n} caractères sur {max}", { n: p.utilises.toLocaleString(), max: p.max.toLocaleString() });
+  const placeDite = (p) => tr("{n} caractères sur {max}", { n: formatNombre(p.utilises), max: formatNombre(p.max) });
   function formulaireAjout(nbHabitudes, place) {
     const c = champTexte({ id: "mem-nouveau", libelle: tr("Nouvelle habitude") });
     const plein = nbHabitudes >= HABITUDES_MAX || place.utilises >= place.max;

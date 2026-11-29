@@ -445,6 +445,7 @@ test("R385-02 : la dernière habitude retenue est toujours relue ; au-delà du p
   assert.ok(lire("docs/gestion/migration-186-memoire-assistant.sql").includes(`caracteres int := ${HABITUDES_CARACTERES};`) && lire("docs/gestion/migration-186-memoire-assistant.sql").includes(`caracteres := ${SOUVENIRS_CLIENT_CARACTERES};`), "mêmes plafonds que le code");
   const vue = lire("src/gestion/js/views/memoire.mjs");
   assert.match(vue, /Place utilisée : \{place\}/);
+  assert.match(vue, /n: formatNombre\(p\.utilises\), max: formatNombre\(p\.max\)/, "nombres au format de l'outil (4'000), pas celui du navigateur");
   assert.match(vue, /if \(place\.utilises \+ longueur\(t\) > place\.max\) return c\.dire\(tr\(MESSAGES_REFUS\.plein\)\);/);
 });
 
