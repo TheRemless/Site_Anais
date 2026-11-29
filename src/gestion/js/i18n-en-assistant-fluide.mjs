@@ -52,7 +52,7 @@ export const EN_ASSISTANT_FLUIDE = {
   "Transfert privé": "Private transfer",
   "Course du {date}": "Ride on {date}",
   "Plan de la course, prix à suivre": "Ride plan, price to follow",
-  "J'ai préparé le dossier (prix à fixer) et la réponse au client. Rien n'est enregistré ni envoyé : à vous de valider.": "I've prepared the booking (price to set) and the reply to the client. Nothing is saved or sent: it's yours to approve.",
+  "Dossier (prix à fixer) et réponse au client prêts, à valider.": "Booking (price to set) and reply to the client ready to approve.",
   // AS-08 : cartes à compléter, « Tout valider » confirmé
   "À compléter : {liste}.": "To complete: {liste}.",
   "nom du client": "client name",
@@ -68,5 +68,5 @@ export const EN_ASSISTANT_FLUIDE = {
   "Réponse arrêtée.": "Reply stopped.",
   "Copié": "Copied",
   "Copie refusée par le navigateur : sélectionnez le texte.": "The browser refused to copy: select the text.",
-  "Client, dossier ou mot d'un message": "Client, booking or word from a message",
+  "Client, dossier ou mot": "Client, booking or word",
 };

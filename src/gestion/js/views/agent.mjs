@@ -39,6 +39,8 @@ import { preparation, preparationComplete, optionsCarte, enregistrerReservation,
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
 import { suivreFil } from "../fil-defilement.mjs";
 import { creerSynchro, depotDuMagasin } from "../agent-brouillon.mjs";
+import { menuAncre, menuAncrePossible } from "./agent-menu.mjs";
+import { explication } from "./whatsapp-explication.mjs";
 import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
@@ -296,7 +298,7 @@ export async function vueAgent(idOuvert = "") {
   const titreDe = (c) => titreConversation(c, { client: clientDuDossier(c.dossier_id) });
   const refDe = (c) => ((c.dossier_id && (etat.brut.dossiers || []).find((x) => x.id === c.dossier_id)) || {}).ref || "";
   let recherche = "";
-  const champRecherche = h("input", { type: "search", class: "agent-recherche", placeholder: tr("Client, dossier ou mot d'un message"), "aria-label": tr("Chercher une conversation"), autocomplete: "off", enterkeyhint: "search" });
+  const champRecherche = h("input", { type: "search", class: "agent-recherche", placeholder: tr("Client, dossier ou mot"), "aria-label": tr("Chercher une conversation"), autocomplete: "off", enterkeyhint: "search" });
   // AS-06 : la recherche lit aussi les messages et les cartes, en base (migration 145, par la fonction « agent »), 300 ms après la frappe,
   // dès 3 caractères ; le titre, le client et le dossier se filtrent tout de suite. Une réponse plus ancienne que la frappe est ignorée.
   let trouves = new Map(); // id de conversation → extrait
@@ -733,12 +735,14 @@ export async function vueAgent(idOuvert = "") {
             )
           : null
       ),
-      conv ? h("button", { class: "bouton-icone secondaire", type: "button", onclick: menuConversation, "aria-label": tr("Options de la conversation") }, icone("ellipsis", 20)) : null
+      conv ? h("button", { class: "bouton-icone secondaire", type: "button", onclick: menuConversation, "aria-label": tr("Options de la conversation"), "aria-haspopup": "menu", "aria-expanded": "false" }, icone("ellipsis", 20)) : null
     );
   }
 
-  function menuConversation() {
-    const ferme = modal(
+  function menuConversation(e) {
+    const bouton = e && e.currentTarget;
+    const ouvrirMenu = (titre, contenu, opts) => (bouton && menuAncrePossible() ? menuAncre(bouton, titre, contenu) : modal(titre, contenu, opts));
+    const ferme = ouvrirMenu(
       tr("Conversation"),
       h(
         "div",
@@ -793,7 +797,8 @@ export async function vueAgent(idOuvert = "") {
       tr("Le client demande les horaires et les prix de ses trajets entre ses hôtels : je colle son message."),
       tr("Retrouve le dossier de ce client et propose de décaler son pickup."),
     ];
-    return h("div", { class: "agent-vide" }, h("p", null, tr("Une conversation par client. Écrivez la demande comme à une collègue, ou collez le message du client.")), h("ul", { class: "agent-suggestions" }, s.map((x) => h("li", null, h("button", { class: "secondaire", type: "button", onclick: () => ((champ.value = x), ajuster(), champ.focus()) }, x)))));
+    // D10 : la phrase d'explication en clair la première fois, ensuite en infobulle (même règle que l'écran WhatsApp).
+    return h("div", { class: "agent-vide" }, explication("agent-vide", tr("Une conversation par client. Écrivez la demande comme à une collègue, ou collez le message du client."), { balise: "p", classe: "" }), h("ul", { class: "agent-suggestions" }, s.map((x) => h("li", null, h("button", { class: "secondaire", type: "button", onclick: () => ((champ.value = x), ajuster(), champ.focus()) }, x)))));
   }
 
   // Les questions rapides sur la conversation WhatsApp (PR B) : un tap envoie la question. Dans une conversation déjà liée, une nouvelle

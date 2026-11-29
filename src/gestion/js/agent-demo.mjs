@@ -247,7 +247,7 @@ export async function repondreDemo(texte, { aujourdhui, etat = {}, entreprise = 
       ...(signer ? ["", `Have a nice day, ${entreprise}`] : []),
     ].join("\n");
     ev.push({ t: "carte", carte: { genre: "reponse", titre: tr("Plan de la course, prix à suivre"), donnees: { langue: "en", message }, avertissements: [] } });
-    ev.push({ t: "texte", delta: "\n\n" + tr("J'ai préparé le dossier (prix à fixer) et la réponse au client. Rien n'est enregistré ni envoyé : à vous de valider.") });
+    ev.push({ t: "texte", delta: "\n\n" + tr("Dossier (prix à fixer) et réponse au client prêts, à valider.") });
   }
   return { evenements: ev, etat: { ...etat, course, complements: comp } };
 }

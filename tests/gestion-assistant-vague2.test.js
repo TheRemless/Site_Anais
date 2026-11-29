@@ -394,3 +394,21 @@ test("AS-11 : la langue de l'écran part avec la demande et devient une ligne du
   assert.match(lire("src/gestion/js/views/agent.mjs"), /if \(langueActive\(\) === "en"\) corps\.langue = "en";/);
   assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\);[\s\S]*contexte: contexteEcran,/);
 });
+
+// ---- Finition : D2, D3, D4, D8, D10 --------------------------------------------------------------------------------------------
+test("D2 à D4 : les règles de l'Assistant n'ont plus que les cinq tailles, les trois rayons et la cible de la PR 371", () => {
+  const css = lire("src/gestion/css/app.css");
+  const regles = css.split("\n").map((l) => /^\s*([^{}@/][^{]*)\{(.*)\}\s*$/.exec(l)).filter((m) => m && m[1].split(",").every((x) => x.includes(".agent")));
+  const tailles = new Set(regles.flatMap((m) => [...m[2].matchAll(/font-size: ([^;]+)/g)].map((x) => x[1])));
+  const rayons = new Set(regles.flatMap((m) => [...m[2].matchAll(/border-radius: ([^;]+)/g)].map((x) => x[1])));
+  assert.deepEqual([...tailles].filter((t) => !/^var\(--texte-(xs|s|m|l|xl)\)$/.test(t)), [], "tailles hors jetons");
+  assert.deepEqual([...rayons].filter((r) => !/^(var\(--rayon-(controle|carte|puce)\)|var\(--rayon-carte\) var\(--rayon-carte\) (4px var\(--rayon-carte\)|var\(--rayon-carte\) 4px)|2px)$/.test(r)), [], "rayons hors jetons (la pointe d'une bulle et le surlignage exceptés)");
+  for (const sel of [".agent-hypotheses summary", ".agent-fil-liens a", ".agent-whatsapp summary", ".agent-suite-liens a", ".agent-wa-nouvelle"]) assert.match(css, new RegExp(`${sel.replace(/[.*]/g, "\\$&")} \\{[^}]*min-height: var\\(--cible\\)`), sel);
+});
+
+test("D8 : menu « … » ancré dès 900 px à la souris, feuille ailleurs ; D10 : l'explication de la conversation vide passe en infobulle", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /bouton && menuAncrePossible\(\) \? menuAncre\(bouton, titre, contenu\) : modal\(titre, contenu, opts\)/);
+  assert.match(lire("src/gestion/js/views/agent-menu.mjs"), /matchMedia\("\(min-width: 900px\) and \(hover: hover\) and \(pointer: fine\)"\)/);
+  assert.match(a, /explication\("agent-vide", tr\("Une conversation par client\./);
+});
