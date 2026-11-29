@@ -26,7 +26,7 @@ Ne sortent pas non plus les champs qu'aucun document de Taxi n'imprime (remarque
 
 Les champs de `details` qui sortent sont une liste blanche (`partenaire_champs_details()` en base, `CHAMPS_COURSE` dans le code, comparées par `verif-courses-partenaire-details.mjs`). Ne sortent jamais : nets, marges, notes internes (réservation, dossier, client, Mook), traces d'envoi, prix d'origine, nom ou référence d'un autre prestataire.
 
-Rejouer la migration 115 après la 116 rend l'ancienne fonction : relancer alors la 116.
+Rejouer la migration 115 après la 116 rend l'ancienne fonction : relancer alors la 116. Après la 166, rejouer la 115 demande d'abord `retour-166-nom-partenaire.sql`, puis la 115, la 116 et la 166.
 
 ## Créer le compte (Jérémy)
 
@@ -67,7 +67,7 @@ La base refuse l'accès si le compte est déjà membre d'une entreprise, adminis
 
 ## Notifications sur son téléphone (migration 123)
 
-Trois notifications en thaï, sur les seules courses de son écran (même règle en base : `partenaire_courses_de`, appelée par `partenaire_courses()` et par la fonction d'envoi) :
+Trois notifications, en thaï (en anglais si son compte est réglé en « en »), sur les seules courses de son écran (même règle en base : `partenaire_courses_de`, appelée par `partenaire_courses()` et par la fonction d'envoi) :
 
 | Quand | Ce qu'elle dit | Ce qu'elle ne dit jamais |
 |---|---|---|
@@ -78,6 +78,22 @@ Trois notifications en thaï, sur les seules courses de son écran (même règle
 Une rafale de changements sur une course ne donne qu'une notification : elle part quand la course n'a plus bougé depuis 10 minutes (empreinte dans `partenaires_notifs_courses`). Une course créée puis annulée dans ces 10 minutes ne donne rien. Le premier passage après l'activation enregistre ses courses sans rien envoyer. Une course déjà notifiée qui sort de sa liste sans être annulée (confiée à une autre fiche, passée chez Secret, supprimée), alors que sa date est encore à venir, lui est annoncée à part : « งานนี้ไม่ใช่ของคุณแล้ว » (cette course ne vous est plus confiée), avec la date, l'heure et le trajet. Une course dont la date est effacée sort de son écran : il reçoit « งานนี้ยังไม่กำหนดวันใหม่ · เดิม … » (nouvelle date pas encore fixée, avec la date et l'heure d'origine), puis « nouvelle course » quand une date revient. Si, sans date, elle est ensuite confiée à une autre fiche, supprimée ou annulée, il reçoit « ne vous est plus confiée » ou « annulée », une seule fois (migration 125). Seules les sorties par la date restent silencieuses : course passée, ou repoussée au-delà de 60 jours. Une course réservée à plus de 60 jours arrive comme « nouvelle » le jour où elle entre dans sa liste. Les frais de parc ne sont jamais notifiés (ils restent sur son écran) : une prestation de la famille « frais », ou, sans partenaire, un libellé qui contient un frais (« Koh Rok park fee », « Frais d'entrée du parc », « Park entrance fee »). Une course qui nomme seulement un parc (« Hotel → Mu Ko Lanta National Park ») est notifiée. Depuis la migration 125, c'est la même règle (`FRAIS_PARC`) que pour l'équipe : feuille du jour, point du soir, « À vérifier » et rappels d'une heure avant ne prennent plus une course vers un parc pour des frais.
 
 Chaque notification est marquée envoyée **avant** l'envoi, dans la même transaction que la lecture : deux passages qui se chevauchent n'envoient jamais deux fois la même. En échange, un téléphone injoignable à ce moment (réseau Apple ou Google en panne) ne la reçoit pas et elle n'est pas renvoyée ; l'écran, lui, est toujours juste. Les notifications d'une même course remplacent la précédente sur le téléphone et sonnent à chaque fois, avec l'icône de VIP Taxi Lanta.
+
+### Sa langue
+
+Les notifications suivent la langue de son compte, `profils.langue`. Son écran reste en thaï. Un compte a pu passer à « en » par un appui sur « English » à la connexion : **avant** de déployer `rappels`, lire la valeur,
+
+```sql
+select p.email, p.langue from profils p join partenaires_acces a on a.user_id = p.user_id;
+```
+
+et, pour un chauffeur qui lit le thaï mais dont le compte dit « en » :
+
+```sql
+update profils set langue = 'fr' where email = 'EMAIL_DE_MR_BROWN';
+```
+
+Toute valeur autre que « en » donne le thaï.
 
 ### Mise en route (Jérémy)
 
@@ -106,6 +122,26 @@ La réponse de la fonction (journal Supabase, passage « h1 ») porte un bloc `p
 
 Rejouer les migrations 116 ou 119, ou leur retour en arrière, rend à `partenaire_courses()` sa forme d'avant : l'écran reste juste, mais la règle n'est plus commune. Relancer alors la 123.
 
+## Le nom que le partenaire lit (migration 166)
+
+Son écran dit à qui la commission est due. Le nom est un réglage de l'entreprise, `reglages.valeur.responsable.nom_partenaire`, distinct des prénoms des écrans de l'équipe. Vide : « ทีมงาน » (l'équipe). La migration 166 pose « Nani » pour l'entreprise taxi de Zwald et se lance **avant** de publier l'outil. « Revenir à cette version » et l'import de réglages le gardent quand la valeur reprise ne le porte pas. Il n'y a pas encore de champ dans Réglages : pour une autre entreprise, dans le SQL Editor,
+
+```sql
+update reglages set valeur = jsonb_set(valeur, '{responsable}', coalesce(nullif(valeur->'responsable', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object('nom_partenaire', 'NOM_A_AFFICHER'))
+where entite_id = (select entite_id from partenaires where id = 'ID_DE_LA_FICHE_PARTENAIRE');
+```
+
+La même migration écrit « fr » sur les comptes de Zwald qui n'ont pas de langue enregistrée. Ils lisaient le français. Sans cela, la version publiée avec elle suivrait la langue de leur appareil. À lire après l'avoir lancée :
+
+```sql
+select o.nom as organisation, e.nom as entreprise, r.valeur -> 'responsable' ->> 'nom_partenaire' as nom_partenaire,
+  (select count(*) from profils p where p.organisation_id = o.id and p.langue is null) as comptes_sans_langue
+from reglages r join entites e on e.id = r.entite_id join organisations o on o.id = e.organisation_id
+where r.valeur ->> 'fonctionnement' = 'taxi';
+```
+
+Attendu sur la ligne de Zwald : « Nani » et 0.
+
 ## Couper l'accès
 
 - Tout de suite : Gestion, Administration, Utilisateurs, désactiver le compte. Ou désactiver le partenaire.
@@ -115,7 +151,7 @@ Rejouer les migrations 116 ou 119, ou leur retour en arrière, rend à `partenai
 
 Notifications : `supabase/functions/rappels/partenaire.js` (objet `TH_NOTIF`), bouton de l'écran : `TH.notif_*` dans `courses-partenaire-calc.mjs`. Le français est en commentaire à côté de chaque texte.
 
-Tous dans `src/gestion/js/courses-partenaire-calc.mjs` (objet `TH`, le français en commentaire). À faire relire par Nani ou Mook, surtout :
+Tous dans `src/gestion/js/courses-partenaire-calc.mjs` (objet `TH`, le français en commentaire). À faire relire par un Thaï, surtout :
 
 - `ค่าคอมที่ต้องจ่ายให้ Nani` (commission à payer à Nani) et `รวมทุกงานที่ยังไม่ได้จ่าย` (total des courses pas encore payées) ;
 - `งานรับส่งลูกค้า` (titre de l'écran) ;

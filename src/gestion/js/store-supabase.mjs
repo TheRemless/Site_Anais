@@ -9,6 +9,7 @@ import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-calc.mjs";
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
 import { filtreAvant } from "./whatsapp-direct-calc.mjs";
+import { ageFrappe } from "./whatsapp-brouillons-calc.mjs";
 
 // La copie de la feuille du jour gardée sur ce téléphone ne survit pas à une déconnexion.
 const effacerCopieHorsLigne = () => {
@@ -299,9 +300,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   }
 
   // L'organisation de la personne connectée (migration 42) : nom, fuseau, langue. Avant la migration la table manque : liste vide, rien ne casse.
-  // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas.
+  // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas. Pays, indicatif, locale et devise (migration 157,
+  // lus par contexte-org.mjs) : relus sans eux tant que la base ne les a pas, le contexte garde alors son repli historique.
   async function lireOrganisations() {
-    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`);
+    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise`);
+    if (error && /column [^ ]*(?:pays|indicatif|locale|devise)[^ ]* does not exist|Could not find the '(?:pays|indicatif|locale|devise)' column/i.test(error.message || "")) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`));
     if (error && colonneAbsente(error, "libelle_admin")) ({ data, error } = await sb.from("organisations").select(COLONNES_ORGANISATION));
     if (!error) return data || [];
     if (error.code === "42P01" || error.code === "PGRST205" || /relation "[^"]*organisations" does not exist|Could not find the table/i.test(error.message || "")) return [];
@@ -594,9 +597,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || [];
     },
-    // frappe_le (R371-10) : l'heure de la frappe sur cet appareil ; la base refuse une version tapée avant la sienne (« plus_recent »).
+    // frappe_le (R371-10) : l'heure de la frappe sur cet appareil ; la base refuse une version tapée avant la sienne (« plus_recent »). Part
+    // son âge, pas l'heure : la base la recalcule sur son horloge, une horloge d'appareil décalée ne bloque rien (revue de code du 29.11).
     async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null, frappe_le = null }) {
-      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id, p_frappe_le: frappe_le });
+      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id, p_frappe_il_y_a_ms: ageFrappe(frappe_le) });
       if (error) throw error;
       return data || {};
     },
@@ -1097,15 +1101,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Assistant, vague 2 (PR 372, migrations 142 et 143) : brouillon partagé et pastille de fin de réponse. Table ou fonction absente
     // (migration pas encore passée) : liste vide ou rien, l'écran reste sur le brouillon de l'onglet et la pastille de la visite.
     async agentBrouillons(entiteId) {
-      const { data, error } = await sb.from("agent_brouillons").select("conversation_id, texte, pieces, maj_le").eq("entite_id", entiteId);
+      // Un texte vide est la trace d'un brouillon vidé ou envoyé (migration 142) : jamais montré.
+      const { data, error } = await sb.from("agent_brouillons").select("conversation_id, texte, pieces, maj_le").eq("entite_id", entiteId).neq("texte", "");
       if (error) {
         if (["42P01", "PGRST205"].includes(error.code)) return [];
         throw new Error(error.message);
       }
       return data || [];
     },
-    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
-      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces, p_frappe_le: frappe_le });
+    // L'âge de la frappe, pas son heure (même règle que whatsappGarderBrouillon) : la base la recalcule sur son horloge.
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_il_y_a_ms = 0 }) {
+      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces, p_frappe_il_y_a_ms: frappe_il_y_a_ms });
       if (error) {
         if (["42883", "PGRST202"].includes(error.code)) return { ok: false, raison: "migration_manquante" };
         throw new Error(error.message);

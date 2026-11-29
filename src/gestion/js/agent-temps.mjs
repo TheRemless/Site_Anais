@@ -301,8 +301,14 @@ export async function situerLieu(lieu, { chercher, hotels = [], situerHotel = nu
   return null;
 }
 
-// Requête de géocodage : le nom du lieu seul (jamais un nom de client), en Thaïlande, un résultat.
-export const parametresGeocode = (lieu) => new URLSearchParams({ text: String(lieu || "").slice(0, 200), "boundary.country": "TH", size: "1" });
+// Requête de géocodage : le nom du lieu seul (jamais un nom de client), dans le pays de l'organisation, un résultat.
+// Pays de la recherche : celui de l'organisation (organisations.pays, ISO 2, migrations 157 et 158). Pays inconnu : aucune borne de pays
+// (relecture R377-02 : plus de repli sur la Thaïlande ; Zwald a pays = TH).
+export const paysGeocodage = (pays) => (typeof pays === "string" && /^[A-Za-z]{2}$/.test(pays) ? pays.toLowerCase() : "");
+export const parametresGeocode = (lieu, { pays = null } = {}) => {
+  const p = paysGeocodage(pays);
+  return new URLSearchParams({ text: String(lieu || "").slice(0, 200), ...(p ? { "boundary.country": p.toUpperCase() } : {}), size: "1" });
+};
 export function lireGeocode(json) {
   const f = json && Array.isArray(json.features) ? json.features[0] : null;
   const c = f && f.geometry && Array.isArray(f.geometry.coordinates) ? f.geometry.coordinates : null;
@@ -328,7 +334,7 @@ export function lireItineraire(json) {
 export const ORGANISATIONS_OSRM = ["00000000-0000-0000-0000-00000000a000"];
 export const OSRM_BASE = "https://router.project-osrm.org";
 export const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
-export const USER_AGENT = "Gestion-agent-planification/1.0 (outil interne d'agence, Koh Lanta)";
+export const USER_AGENT = "Gestion-agent-planification/1.0 (outil interne d'agence)";
 export const MENTION_OSM = "Itinéraire OSRM, données © contributeurs OpenStreetMap";
 
 // Itinéraire en voiture : GET /route/v1/driving/{lon},{lat};{lon},{lat}?overview=false (documentation OSRM v5).
@@ -343,8 +349,11 @@ export function lireOsrm(json) {
   return { duree_min: Math.round(r.duration / 60), distance_km: Number.isFinite(r.distance) ? Math.round(r.distance / 100) / 10 : null, ferry };
 }
 
-// Recherche d'un lieu par Nominatim : le nom seul, en Thaïlande, un résultat. Jamais une recherche à la frappe (interdite par Nominatim).
-export const parametresNominatim = (lieu) => new URLSearchParams({ q: String(lieu || "").slice(0, 200), format: "jsonv2", limit: "1", countrycodes: "th" });
+// Recherche d'un lieu par Nominatim : le nom seul, dans le pays de l'organisation, un résultat. Jamais une recherche à la frappe (interdite par Nominatim).
+export const parametresNominatim = (lieu, { pays = null } = {}) => {
+  const p = paysGeocodage(pays);
+  return new URLSearchParams({ q: String(lieu || "").slice(0, 200), format: "jsonv2", limit: "1", ...(p ? { countrycodes: p } : {}) });
+};
 export function lireNominatim(json) {
   const r = Array.isArray(json) ? json[0] : null;
   const lat = r ? Number(r.lat) : NaN;

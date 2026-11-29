@@ -7,14 +7,15 @@
 // Rien n'est écrit dans les dossiers : la personne vérifie et valide dans l'outil. Le journal note l'appel (jetons, coût), jamais son contenu.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { lireContexteEntite } from "../_socle/contexte.js";
 import {
   LIMITE_JOUR_DEFAUT,
   LONGUEUR_MAX_MESSAGE,
   SCHEMA_LECTURE,
   construireCatalogue,
   controlerAcces,
-  dateBangkok,
-  debutJourBangkok,
+  dateOrganisation,
+  debutJourOrganisation,
   detailErreurApi,
   ligneJournal,
   lireReponse,
@@ -94,10 +95,19 @@ Deno.serve(async (req) => {
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
   const userId = qui.user.id;
 
+  // Le jour se compte dans le fuseau de l'organisation de l'entreprise (lot L4) : appels du jour et « aujourd'hui » lu par l'IA.
+  let contexteJour;
+  try {
+    contexteJour = await lireContexteEntite(admin, entiteId);
+  } catch (err) {
+    console.error("assistant : contexte de l'organisation", String((err as Error)?.message || err).slice(0, 200));
+    return json({ erreur: "base" }, 500);
+  }
+
   const [regl, perms, appels, mois, budget] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
-    admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("cree_le", debutJourBangkok()),
+    admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("cree_le", debutJourOrganisation(contexteJour)),
     // Le plafond du mois (migration 54) vaut aussi ici : toute la dépense de l'assistant compte, cette fonction comme l'agent.
     admin.rpc("assistant_cout_depuis", { debut: debutMois() }),
     admin.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
@@ -129,7 +139,7 @@ Deno.serve(async (req) => {
   const delaiBrochure = delaiPasse(Deno.env.get("ASSISTANT_BROCHURE_DELAI_MS"));
   const anthropic = new Anthropic({ apiKey: cle, timeout: usage === "brochure" ? delaiBrochure : 65_000, maxRetries: usage === "situer" || usage === "brochure" ? 0 : 1 });
 
-  const aujourdhui = dateBangkok();
+  const aujourdhui = dateOrganisation(contexteJour);
   const message = typeof demande.texte === "string" ? demande.texte.trim() : "";
   // Chaque usage prépare son appel (paramètres de l'API) et la façon de lire et contrôler la réponse.
   let parametres: Record<string, unknown>;

@@ -502,7 +502,7 @@ export const EN = {
   "Seule une administratrice peut appliquer ce changement.": "Only an administrator can apply this change.",
   "Titre de la demande": "Request title",
   "Texte de la demande": "Request text",
-  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. Jérémy relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. Jérémy reviews the prepared improvement and decides whether to put it online.",
+  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. L'éditeur du logiciel relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. The software publisher reviews the prepared improvement and decides whether to put it online.",
   "Le texte parle d'argent interne (net, commission) : vérifiez qu'aucun chiffre n'y figure.": "The text mentions internal money (net, commission): check that no figure appears in it.",
   "Demander cette amélioration": "Request this improvement",
   "Réglage": "Setting",
@@ -3516,7 +3516,6 @@ export const EN = {
   "Modifier les prix de vente des tarifs et des trajets": "Edit the sale prices of rates and routes",
   "Prix de vente, prix enfant et unité d'un tarif ; prix adulte et enfant d'un trajet. Sans ce droit, un tarif ou un trajet créé naît sans prix.": "Sale price, child price and unit of a rate; adult and child price of a route. Without this right, a new rate or route is created without a price.",
   "Identité et contact": "Identity and contact",
-  "Textes thaïs de l'écran de Mook": "Thai texts of Mook's screen",
   "Le prix de vente est réservé aux personnes qui ont le droit « Modifier les prix de vente ». Laissez le prix tel quel, ou demandez à l'administratrice.": "The sale price is reserved for people with the “Edit the sale prices” right. Leave the price as it is, or ask the administrator.",
   "Le mot de passe actuel n'est pas le bon.": "The current password is not correct.",
   "Le nouveau mot de passe doit être différent de l'ancien.": "The new password must be different from the old one.",
@@ -3683,7 +3682,7 @@ export const EN = {
   "Au chauffeur": "To the driver",
   "Renvoi de la facture corrigée (message)": "Resending the corrected invoice (message)",
   "Renvoi de la facture corrigée (objet de l'e-mail)": "Resending the corrected invoice (email subject)",
-  "Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}. Envoi d'une facture : {bonjour} {numero} {total}": "Variables: {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message with the voucher: {pickup} {jour} {paiement} {ENTREPRISE}. Sending an invoice: {bonjour} {numero} {total}",
+  "Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}, seul {pickup} donne l'heure « around » d'un ramassage partagé. Envoi d'une facture : {bonjour} {numero} {total}": "Variables: {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message with the voucher: {pickup} {jour} {paiement} {ENTREPRISE}; only {pickup} gives the \"around\" time of a shared pickup. Sending an invoice: {bonjour} {numero} {total}",
   "Prix du catalogue : votre rôle ne permet pas de le changer.": "Catalogue price: your role cannot change it.",
   "Le prix enfant du catalogue sert dès l'ajout d'un service.": "The catalogue child price applies as soon as a service is added.",
   "Vide : « prix à saisir » à chaque client. 0 : offert, la ligne s'imprime « Offert » sur la facture.": "Empty: “price to enter” for each client. 0: complimentary, the line prints “Complimentary” on the invoice.",
@@ -4806,4 +4805,18 @@ for (const [k, v] of Object.entries(EN_FLUIDE)) if (!(k in EN)) EN[k] = v;
 // L'Assistant qui tient quand on change de fenêtre (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_ASSISTANT_FLUIDE } from "./i18n-en-assistant-fluide.mjs";
 for (const [k, v] of Object.entries(EN_ASSISTANT_FLUIDE)) if (!(k in EN)) EN[k] = v;
+
+// Contexte d'organisation (lot L4, migration 157) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_CONTEXTE } from "./i18n-en-contexte.mjs";
+for (const [k, v] of Object.entries(EN_CONTEXTE)) if (!(k in EN)) EN[k] = v;
+
+// Consignes de l'agence pour l'assistant (lot L5) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_CONSIGNES } from "./i18n-en-consignes.mjs";
+for (const [k, v] of Object.entries(EN_CONSIGNES)) if (!(k in EN)) EN[k] = v;
+
+// Liste « reste à faire » de l'accueil (migration 176) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_MISE_EN_ROUTE } from "./i18n-en-mise-en-route.mjs";
+for (const [k, v] of Object.entries(EN_MISE_EN_ROUTE)) if (!(k in EN)) EN[k] = v;
+
+import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // textes neutres (lot L6)
 import { EN_STYLE } from "./i18n-en-style.mjs"; for (const [k, v] of Object.entries(EN_STYLE)) if (!(k in EN)) EN[k] = v;

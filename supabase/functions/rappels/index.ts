@@ -13,15 +13,17 @@
 //   niveau ; { "type": "budget", "credit_epuise": true } quand Anthropic refuse faute de crédit (une fois par jour).
 // Elle lit les réservations avec la clé de service, calcule le texte de chaque personne selon les entreprises qu'elle voit et dans sa langue,
 // puis envoie une notification Web Push à chacun de ses appareils abonnés. Les résumés de la veille et du lendemain ne contiennent aucun nom de client.
-// Le partenaire chauffeur (partenaires_acces, migration 123) reçoit les siennes en thaï, à part et après celles des membres (partenaire.js) :
+// Le partenaire chauffeur (partenaires_acces, migration 123) reçoit les siennes en thaï (en anglais si son compte le dit), à part et après
+// celles des membres (partenaire.js) :
 // au passage « h1 », ses courses nouvelles, modifiées ou annulées et le rappel d'une heure avant ; au passage de la veille de l'entreprise Taxi,
 // ses courses de demain. Une panne de ce passage ne touche jamais les envois des membres.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, plafondRetenu, tableAbsente } from "../assistant/budget.js";
+import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, organisationEditrice, plafondRetenu, tableAbsente } from "../assistant/budget.js";
+import { destinatairesRelecture } from "./destinataires.js";
 import { STATUTS_SUIVIS, DEPOT, changement, lireSuivi, notification } from "../ameliorations/calc.js";
 import { dateDans, heureDans, fuseauValide, dateCible, entitesLisibles, rappelDuType, entitesDuRappel, entitesDuDepart, restreindre, TYPES, rappelAvantActif, modeRappel, servicesH1, datesH1, messageH1, destinatairesH1, nomClient, departsDemain, messageDepart, serviceForce, avecFamilles } from "./calc.js";
-import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
+import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, languePartenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
 
 // La famille de la prestation de chaque réservation (une prestation « frais » est un frais de parc, quel que soit son libellé : revue du
 // 24.11.2026). Rend une Map id de prestation → famille ; une erreur de lecture rend une Map vide (la règle du libellé reste).
@@ -144,7 +146,7 @@ Deno.serve(async (req) => {
           erreur = [erreur, `départs : ${String((err && err.message) || err)}`].filter(Boolean).join(" ; ").slice(0, 300);
         }
       }
-      // Le partenaire chauffeur : ses courses de demain, en thaï, à l'heure de la veille de son entreprise (comptes à part, hors du suivi des membres).
+      // Le partenaire chauffeur : ses courses de demain, dans la langue de son compte, à l'heure de la veille de son entreprise (comptes à part, hors du suivi des membres).
       let partenaires: Record<string, unknown> | null = null;
       if (t === "veille" && retenues.length) {
         try {
@@ -375,7 +377,7 @@ async function envoyerH1(db: ReturnType<typeof createClient>, aRappeler: Array<{
   const clientIds = [...new Set(dossiers.map((d) => d.client_id).filter(Boolean))];
   const [abos, profils, membres, roles, entites, clients] = await Promise.all([
     requeteAbos,
-    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id"),
+    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id, langue"),
     db.from("membres").select("user_id, entite_id, role_id"),
     db.from("roles").select("*"),
     db.from("entites").select("id, nom, organisation_id"),
@@ -402,6 +404,7 @@ async function envoyerH1(db: ReturnType<typeof createClient>, aRappeler: Array<{
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
   const ctx = { profils: profils.data!, membres: membres.data!, roles: roles.data!, entites: entites.data! };
   const nomEntite = (id: string) => (entites.data!.find((e) => e.id === id) || { nom: "" }).nom;
+  const langueDe = (id: string) => (ctx.profils.find((p) => p.user_id === id)?.langue === "en" ? "en" : "fr");
   // Le nom de l'entreprise n'est ajouté que pour qui en suit plusieurs (Anaïs : Secret et Taxi).
   const plusieurs = (id: string) => {
     const profil = ctx.profils.find((p) => p.user_id === id);
@@ -414,7 +417,7 @@ async function envoyerH1(db: ReturnType<typeof createClient>, aRappeler: Array<{
   const retiresIds = new Set();
   for (const service of nouveaux) {
     for (const destinataire of destinatairesH1(ctx, service.reservation.entite_id)) {
-      const charge = JSON.stringify(messageH1(service, { entreprise: plusieurs(destinataire) ? nomEntite(service.reservation.entite_id) : "", client: clientDe(service.reservation) }));
+      const charge = JSON.stringify(messageH1(service, { entreprise: plusieurs(destinataire) ? nomEntite(service.reservation.entite_id) : "", client: clientDe(service.reservation), langue: langueDe(destinataire) }));
       for (const abo of abos.data!.filter((a) => a.user_id === destinataire && !retiresIds.has(a.id))) {
         try {
           // TTL court : un rappel « dans 1 h » qui arrive deux heures plus tard n'a plus de sens.
@@ -446,7 +449,7 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
   if (demande.user_id) requeteAbos = requeteAbos.eq("user_id", demande.user_id);
   const [abos, profils, membres, roles, entites, clients] = await Promise.all([
     requeteAbos,
-    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id"),
+    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id, langue"),
     db.from("membres").select("user_id, entite_id, role_id"),
     db.from("roles").select("*"),
     db.from("entites").select("id, nom, organisation_id"),
@@ -473,7 +476,7 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
   for (const d of nouveaux) {
     for (const userId of destinatairesH1(ctx, d.entite_id)) {
       const ids = entitesLisibles({ profil: ctx.profils.find((p) => p.user_id === userId), membres: ctx.membres, roles: ctx.roles, entites: ctx.entites });
-      const charge = JSON.stringify(messageDepart(d, { client: nomClient(clients.data!.find((c) => c.id === d.client_id)), entreprise: ids === null || ids.length > 1 ? nomEntite(d.entite_id) : "" }));
+      const charge = JSON.stringify(messageDepart(d, { client: nomClient(clients.data!.find((c) => c.id === d.client_id)), entreprise: ids === null || ids.length > 1 ? nomEntite(d.entite_id) : "", langue: ctx.profils.find((p) => p.user_id === userId)?.langue === "en" ? "en" : "fr" }));
       for (const abo of abos.data!.filter((a) => a.user_id === userId && !retiresIds.has(a.id))) {
         try {
           await webpush.sendNotification({ endpoint: abo.endpoint, keys: { p256dh: abo.p256dh, auth: abo.auth } }, charge, { TTL: 6 * 3600 });
@@ -494,6 +497,8 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
 // ---- Crédit de l'assistant IA ----------------------------------------------------------------------------------------------------------
 // La dépense du mois (toutes entreprises) et le plafond réglé par Jérémy. Chaque alerte pose d'abord sa clé dans assistant_alertes : une clé déjà là
 // veut dire « déjà envoyée », rien ne repart. Sans la migration 54, rien n'est fait.
+// Migration 156 : tant que le budget est commun (lot L9), il est celui de l'organisation éditrice. L'alerte ne part qu'aux éditeurs et aux
+// administrateurs de cette organisation (destinatairesBudget), jamais à ceux d'une autre organisation ; sa clé commence par l'organisation.
 async function verifierBudget({ creditEpuise = false }: { creditEpuise?: boolean }) {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const [budget, mois] = await Promise.all([db.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(), db.rpc("assistant_cout_depuis", { debut: debutMois() })]);
@@ -501,16 +506,28 @@ async function verifierBudget({ creditEpuise = false }: { creditEpuise?: boolean
   if (mois.error) throw new Error(mois.error.message);
   const { plafond, seuil } = plafondRetenu(budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
   const etatMois = etatBudget({ cout: Number(mois.data) || 0, plafond, seuil });
-  const aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise });
+  const [profils, organisations] = await Promise.all([db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id, langue, created_at"), db.from("organisations").select("id, created_at")]);
+  for (const r of [profils, organisations]) if (r.error) throw new Error(r.error.message);
+  const organisation = organisationEditrice({ profils: profils.data!, organisations: organisations.data! });
+  let aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise, organisation });
   if (!aEnvoyer.length) return { alertes: [], ...etatMois };
-  const { data: posees, error } = await db.from("assistant_alertes").upsert(aEnvoyer.map((a) => ({ cle: a.cle })), { onConflict: "cle", ignoreDuplicates: true }).select("cle");
+  const poser = (liste: { cle: string }[]) => db.from("assistant_alertes").upsert(liste.map((a) => ({ cle: a.cle })), { onConflict: "cle", ignoreDuplicates: true }).select("cle");
+  let { data: posees, error } = await poser(aEnvoyer);
+  // Migration 156 pas encore appliquée : la colonne refuse plus de 40 caractères (23514). Les clés d'avant, sans organisation.
+  if (error && error.code === "23514") {
+    aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise });
+    ({ data: posees, error } = await poser(aEnvoyer));
+  }
   if (error) throw new Error(error.message);
   const nouvelles = aEnvoyer.filter((a) => (posees || []).some((p) => p.cle === a.cle));
   if (!nouvelles.length) return { alertes: [], ...etatMois };
-  const [abos, profils, membres, roles] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth"), db.from("profils").select("user_id, actif, super_admin, langue"), db.from("membres").select("user_id, entite_id, role_id"), db.from("roles").select("id, permissions, tous_droits")]);
-  for (const r of [abos, profils, membres, roles]) if (r.error) throw new Error(r.error.message);
+  const [membres, roles, entites] = await Promise.all([db.from("membres").select("user_id, entite_id, role_id"), db.from("roles").select("id, permissions, tous_droits"), db.from("entites").select("id, organisation_id")]);
+  for (const r of [membres, roles, entites]) if (r.error) throw new Error(r.error.message);
+  const ids = destinatairesBudget({ profils: profils.data!, membres: membres.data!, roles: roles.data!, entites: entites.data!, organisation });
+  if (!ids.length) return { alertes: nouvelles.map((a) => a.cle), envoyes: 0, echecs: 0, ...etatMois };
+  const abos = await db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids);
+  if (abos.error) throw new Error(abos.error.message);
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
-  const ids = destinatairesBudget({ profils: profils.data!, membres: membres.data!, roles: roles.data! });
   let envoyes = 0;
   let echecs = 0;
   for (const a of nouvelles) {
@@ -542,7 +559,7 @@ async function suivreAmeliorations() {
   // rien (la fonction manque), le suivi continue.
   const cartes = await db.rpc("valider_cartes_ameliorations_envoyees");
   if (cartes.error && !["PGRST202", "42883"].includes(cartes.error.code || "")) console.error("ameliorations : cartes envoyées", cartes.error.message);
-  const lignes = await db.from("ameliorations").select("id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(30);
+  const lignes = await db.from("ameliorations").select("id, entite_id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible, entites(organisation_id)").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(30);
   // Avant la migration 56, la table manque : rien à suivre, sans erreur toutes les 10 minutes.
   if (lignes.error) return ["42P01", "PGRST205"].includes(lignes.error.code) ? json({ suivies: 0, note: "table ameliorations absente" }) : json({ erreur: lignes.error.message }, 500);
   if (!(lignes.data || []).length) return json({ suivies: 0 });
@@ -564,12 +581,18 @@ async function suivreAmeliorations() {
     }
     changees++;
     if (!ch.prevenir) continue;
-    // Destinataires : l'administration générale (Jérémy) pour relire, ou l'autrice de la demande.
+    // Destinataires : l'éditeur et l'administration générale de l'organisation de la demande (migration 156 : jamais celle d'une autre
+    // organisation), ou l'autrice de la demande.
     let ids: string[] = [];
     if (ch.prevenir === "autrice") ids = [l.user_id];
     else {
-      const p = await db.from("profils").select("user_id").eq("super_admin", true).eq("actif", true);
-      ids = (p.data || []).map((x) => x.user_id);
+      const organisation = (l as { entites?: { organisation_id?: string } | null }).entites?.organisation_id || null;
+      const p = await db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id").eq("actif", true).or("super_admin.eq.true,plateforme.eq.true");
+      if (p.error) {
+        console.error("ameliorations : destinataires", p.error.message);
+        continue;
+      }
+      ids = destinatairesRelecture({ profils: p.data || [], organisation });
     }
     if (!ids.length) continue;
     const [abos, profils] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids), db.from("profils").select("user_id, langue").in("user_id", ids)]);
@@ -588,7 +611,7 @@ async function suivreAmeliorations() {
   return json({ suivies: (lignes.data || []).length, changees, envoyes });
 }
 
-// ---- Partenaire chauffeur (migration 123) : notifications en thaï ------------------------------------------------------------------------
+// ---- Partenaire chauffeur (migration 123) : notifications dans sa langue ------------------------------------------------------------------------
 // Jamais de lecture des réservations ici : ses courses viennent de partenaire_notif_courses(user), la règle de son écran (partenaire_courses_de),
 // réduite aux colonnes d'une notification. Un compte désactivé ou dont l'accès est retiré n'a plus de course : rien ne part.
 // Avant la migration 123 (fonctions absentes), rien n'est fait, sans erreur toutes les 5 minutes.
@@ -603,7 +626,7 @@ async function comptesPartenaires(db: Db, demande: { user_id?: string }) {
   if (acces.error) return fonctionAbsente(acces.error) ? null : Promise.reject(new Error(acces.error.message));
   const ids = [...new Set((acces.data || []).map((a) => a.user_id))];
   if (!ids.length) return { ids: [], abos: [], profils: [] };
-  const [abos, profils] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids), db.from("profils").select("user_id, rappel_h1").in("user_id", ids)]);
+  const [abos, profils] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids), db.from("profils").select("user_id, rappel_h1, langue").in("user_id", ids)]);
   for (const r of [abos, profils]) if (r.error) throw new Error(r.error.message);
   const abonnes = new Set((abos.data || []).map((a) => a.user_id));
   return { ids: ids.filter((id) => abonnes.has(id)), abos: abos.data || [], profils: profils.data || [] };
@@ -673,7 +696,7 @@ async function partenairesH1(db: Db, maintenant: number, demande: { user_id?: st
       if (abosApres.error) throw new Error(abosApres.error.message);
       for (const n of prets) {
         compte.changements++;
-        await envoyerAuPartenaire(db, abosApres.data || [], n.user_id, messageChangement(n), { TTL: 12 * 3600, urgency: "high" }, compte);
+        await envoyerAuPartenaire(db, abosApres.data || [], n.user_id, messageChangement(n, { langue: languePartenaire(comptes.profils.find((p) => p.user_id === n.user_id)) }), { TTL: 12 * 3600, urgency: "high" }, compte);
       }
     } catch (err) {
       erreur = `changements : ${String((err && err.message) || err)}`.slice(0, 300);
@@ -703,7 +726,7 @@ async function partenairesH1(db: Db, maintenant: number, demande: { user_id?: st
       if (!cle || !(await marquer(db, userId, cle, !!demande.user_id))) continue;
       compte.h1++;
       // TTL court : un rappel « dans 1 h » qui arrive deux heures plus tard n'a plus de sens.
-      await envoyerAuPartenaire(db, comptes.abos, userId, messageH1Partenaire(x), { TTL: 3600, urgency: "high" }, compte);
+      await envoyerAuPartenaire(db, comptes.abos, userId, messageH1Partenaire(x, { langue: languePartenaire(comptes.profils.find((p) => p.user_id === userId)) }), { TTL: 3600, urgency: "high" }, compte);
     }
   }
   return fin();
@@ -719,7 +742,7 @@ async function partenairesVeille(db: Db, retenues: string[], demain: string, dem
     const courses = await coursesDuPartenaire(db, userId);
     if (!courses || !courses.length || !retenues.includes(courses[0].entite_id)) continue;
     compte.comptes++;
-    const message = messageVeillePartenaire(courses, demain);
+    const message = messageVeillePartenaire(courses, demain, { langue: languePartenaire(comptes.profils.find((p) => p.user_id === userId)) });
     if (!message || !(await marquer(db, userId, cleVeille(demain), !!demande.user_id))) continue;
     compte.resumes++;
     await envoyerAuPartenaire(db, comptes.abos, userId, message, { TTL: 6 * 3600 }, compte);

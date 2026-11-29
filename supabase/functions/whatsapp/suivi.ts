@@ -5,9 +5,12 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { dateBangkok } from "../assistant/calc.js";
-import { iaOuverte, journalEnCours, plafondsOuverts } from "./reponse.ts";
-import { RESUME_ATTENTE_MS, lirePromesse, lireResume, parametresPromesse, parametresResume, peutEtrePromesse, resumeAFaire, sansColonneConversation, signalPaiement, tachePromesse } from "./suivi.js";
+import { contexteTri, iaOuverte, journalEnCours, plafondsOuverts } from "./reponse.ts";
+import { prenomTri } from "./proposer.js";
+import { RESUME_ATTENTE_MS, descriptionAgence, lirePromesse, lireResume, parametresPromesse, parametresResume, peutEtrePromesse, resumeAFaire, sansColonneConversation, signalPaiement, tachePromesse } from "./suivi.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
+import { dateOrganisation } from "../assistant/calc.js";
+import { contexteDe, lireContexte } from "../_socle/contexte.js";
 
 const absente = (e: { code?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204");
 
@@ -44,6 +47,12 @@ export async function suiviApresMessage(db: SupabaseClient, conversationId: stri
   }
 }
 
+// Lot L5 : qui écrit (le prénom de l'équipe de l'entreprise de la conversation, sinon du numéro) et ce qu'est l'agence, lus dans les réglages.
+async function voixSuivi(db: SupabaseClient, conv: Record<string, any>) {
+  const { entreprises } = await contexteTri(db, conv as any);
+  const ici = [...entreprises.filter((e) => e.id === conv.entite_id), ...entreprises.filter((e) => e.id !== conv.entite_id)];
+  return { qui: prenomTri(ici), agence: descriptionAgence(ici) };
+}
 async function iaPermise(db: SupabaseClient, conv: Record<string, any>) {
   if (conv.reponses === "jamais" || !conv.entite_id) return false;
   // Réception suspendue ou assistant éteint dans l'entreprise de la conversation : rien chez Anthropic (audit sécurité n° 1).
@@ -63,7 +72,8 @@ async function paiement(db: SupabaseClient, conv: Record<string, any>, message: 
 }
 
 async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, message: Record<string, any>) {
-  const ajd = dateBangkok();
+  // Le jour de la promesse dans le fuseau de l'organisation (lot L4). Illisible : le repli historique, comme avant le lot.
+  const ajd = dateOrganisation(await lireContexte(db, conv.organisation_id).catch(() => contexteDe(null)));
   // Une tâche par conversation et par jour ; seulement dans une conversation rangée (la tâche appartient à une entreprise). Le jour est
   // réservé avant l'appel à Claude, en une écriture : deux messages rapprochés ne créent jamais deux tâches.
   if (!conv.entite_id || conv.promesse_le === ajd) return;
@@ -75,7 +85,7 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels);
   // deno-lint-ignore no-explicit-any
-  const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd) as any);
+  const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd, { qui: (await voixSuivi(db, conv)).qui }) as any);
   appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
   await j.noter(conv.entite_id, "promesse");
   const p = lirePromesse(r, ajd);
@@ -100,7 +110,7 @@ async function resumer(db: SupabaseClient, anthropic: Anthropic, conv: Record<st
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels);
   // deno-lint-ignore no-explicit-any
-  const r = await anthropic.messages.create(parametresResume(messages) as any);
+  const r = await anthropic.messages.create(parametresResume(messages, await voixSuivi(db, conv)) as any);
   appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
   await j.noter(conv.entite_id, "resume");
   const resume = lireResume(r);

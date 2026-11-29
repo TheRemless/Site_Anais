@@ -6,7 +6,7 @@
 // Un envoi qui part se note tout seul dans le dossier (partage terminé, ou conversation ouverte avec l'image copiée) ; un partage annulé ou en
 // échec ne note rien. « Noter les envois » (envois-vouchers.mjs) reste là pour corriger.
 import { etat, nomClient, partenaireDe, resumeDossier, reglages, entiteActive, peut, naviguer } from "../etat.mjs";
-import { estTaxi, estBookingConfirmation } from "../taxi-calc.mjs";
+import { estTaxi, estBookingConfirmation, estBookingSecret } from "../taxi-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
@@ -14,8 +14,9 @@ import { envoiANoter } from "../envoi-voucher-calc.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
 import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher } from "./voucher.mjs";
 import { ajusterBooking } from "./voucher-taxi.mjs";
-import { numeroVoucher, nomFichierVoucher, messageVoucher, gabaritConfirmationVoucher, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService } from "../operations-calc.mjs";
+import { numeroVoucher, nomFichierVoucher, messageVoucher, gabaritConfirmationVoucher, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
+import { textesVoucher } from "../textes-voucher.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { moyen, partageFichiers, partager, enregistrer, copierTexte, copierImage, raccourci, zoneEnvoi } from "./partage.mjs";
 import { tr, N_ } from "../i18n.mjs";
@@ -72,7 +73,11 @@ export function messageClientVoucher(x) {
   const devise = res.devise || reglages().devise || "THB";
   const nomEntreprise = (reglages().emetteur || {}).nom || (entiteActive() || {}).nom || "";
   // Le pickup vient de la réservation seulement, comme le voucher l'imprime (pickupInclus) : jamais l'hôtel de la fiche client.
-  const trajet = !!sourcesVoucher(r, x.prestation || null).trajet;
+  const src = sourcesVoucher(r, x.prestation || null);
+  const trajet = !!src.trajet;
+  // Ramassage partagé chez Secret (29.11.2026) : « around 08:00 » et la phrase sur le chauffeur, comme la ligne du voucher (voucher.mjs).
+  // Pas sous la Booking confirmation d'un taxi indépendant (estBookingSecret) : l'image donne l'heure ferme, le message aussi (R383-04).
+  const partage = reglages().fonctionnement === "excursions" && !estBookingSecret(r, x.type, reglages()) && ramassagePartage({ type: x.type, prestation: src.prestation, reservation: r, trajet: src.trajet });
   // Le paiement de ce service (acompte versé sur un service payé sur place compris) : le reste à payer est le sien, pas celui du dossier.
   // Un service sur place sans acompte imputé n'annonce aucun montant ; un reste du dossier négatif (trop-perçu) n'en annonce pas non plus.
   const pay = paiementDuService(r, { resume: res });
@@ -81,7 +86,7 @@ export function messageClientVoucher(x) {
     pour: "client",
     prenom: client.prenom || "",
     gabarit: gabaritConfirmationVoucher((reglages().messages || []).filter((m) => m && m.corps), messagesDefautPour(reglages())),
-    vars: { ...variablesMessage({ reservation: r, client, dossier, partenaire: partenaire || {}, entreprise: { nom: nomEntreprise, telephone: (reglages().emetteur || {}).telephone || "", lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise }, langue: "en" }), ...variablesVoucher({ reservation: r, type: x.type, trajet, paiement, solde: pay.surPlace || pay.verse !== null ? pay.reste : res.reste > 0 ? res.reste : null, devise, entreprise: nomEntreprise }) },
+    vars: { ...variablesMessage({ reservation: r, client, dossier, partenaire: partenaire || {}, entreprise: { nom: nomEntreprise, telephone: (reglages().emetteur || {}).telephone || "", lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise }, langue: "en" }), ...variablesVoucher({ reservation: r, type: x.type, trajet, partage, mot: textesVoucher(reglages())("environ"), phrase: textesVoucher(reglages())("phrase_ramassage"), paiement, solde: pay.surPlace || pay.verse !== null ? pay.reste : res.reste > 0 ? res.reste : null, devise, entreprise: nomEntreprise }) },
   });
   return sansLignesVides(message);
 }

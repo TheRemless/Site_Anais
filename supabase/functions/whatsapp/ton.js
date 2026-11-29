@@ -85,7 +85,7 @@ export function longueurNani(paires = []) {
   const cible = borner(rang(0.5), 30, 120);
   return { cible, plafond: Math.max(cible + 40, borner(rang(0.8), 80, 220)), mesures: l.length };
 }
-export function consigneLongueur({ cible, plafond }, qui = "Nani") {
+export function consigneLongueur({ cible, plafond }, qui = "l'équipe") {
   return `Longueur : ${qui} écrit des messages courts, environ ${cible} caractères, jamais plus de ${plafond} par message. Réponds pareil : va droit à l'information demandée, sans formule d'accueil ni de fin, sans liste ni flèches. S'il y a plusieurs informations, écris ${MESSAGES_MAX_REPONSE} messages courts au plus, séparés par une ligne vide, plutôt qu'un long message. Cette règle de longueur et de forme passe avant la voix enregistrée.`;
 }
 
@@ -99,7 +99,7 @@ export function choisir(paires = [], texteClient = "", max = EXEMPLES_MAX, cle =
 // Le bloc ajouté aux consignes de l'agent : la longueur cible (toujours), puis les exemples quand Nani a déjà écrit.
 // `signatures` : chez Secret et Taxi (aucune signature), les noms d'entreprise retirés de la fin des exemples. Un message type envoyé par
 // Nani finit souvent par « VIP Taxi Lanta 🌴 » : sans ce retrait, l'agent imitait la signature (conversation de Stefan, 21.11.2026).
-export function blocTon({ paires = [], corrections = [], texteClient = "", qui = "Nani", signatures = null }) {
+export function blocTon({ paires = [], corrections = [], texteClient = "", qui = "l'équipe", signatures = null }) {
   const sans = (t) => (Array.isArray(signatures) ? retirerSignature(String(t || ""), { noms: signatures }).message : t);
   const ex = choisir(paires, texteClient, EXEMPLES_MAX).map((p) => ({ ...p, nani: sans(p.nani) }));
   const co = choisir(corrections, texteClient, CORRECTIONS_MAX, (p) => p.propose).map((p) => ({ ...p, propose: sans(p.propose), envoye: sans(p.envoye) }));
