@@ -540,3 +540,13 @@ test("R385-13 : un id inconnu ou déjà oublié donne memoire_non_permise, jamai
   assert.equal((sql.match(/if m\.id is null then raise exception 'memoire_non_permise' using errcode = '42501'; end if;/g) || []).length, 2);
   assert.doesNotMatch(sql, /if m\.id is null then return false; end if;/);
 });
+
+// R385-16 : en démo anglaise, la réponse à « Retiens : … » est en anglais.
+test("R385-16 : les phrases de la démo passent par tr() et ont leur anglais", async () => {
+  const src = lire("src/gestion/js/store-local.mjs");
+  const { EN_MEMOIRE: EN } = await import("../src/gestion/js/i18n-en-memoire.mjs");
+  for (const p of ["C'était déjà dans la mémoire de l'entreprise.", "C'est noté pour les prochaines fois.", "Je ne garde pas ce genre d'information dans la mémoire."]) {
+    assert.ok(src.includes(`tr("${p}")`), p);
+    assert.ok(EN[p], `anglais : ${p}`);
+  }
+});

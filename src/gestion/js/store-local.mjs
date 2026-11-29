@@ -1728,7 +1728,8 @@ export function creer() {
         message("assistant", [appel]);
         message("user", [{ type: "tool_result", tool_use_id: appel.id, content: JSON.stringify(resultat), ...(resultat.erreur ? { is_error: true } : {}) }]);
         if (resultat.retenu) surEvenement({ t: "souvenir", souvenir: { id: resultat.id, texte: resultat.texte, client: "", deja: !!resultat.deja_connu } });
-        const phrase = resultat.retenu ? (resultat.deja_connu ? "C'était déjà dans la mémoire de l'entreprise." : "C'est noté pour les prochaines fois.") : "Je ne garde pas ce genre d'information dans la mémoire.";
+        // R385-16 : la réponse de la démo suit la langue de l'écran.
+        const phrase = resultat.retenu ? (resultat.deja_connu ? tr("C'était déjà dans la mémoire de l'entreprise.") : tr("C'est noté pour les prochaines fois.")) : tr("Je ne garde pas ce genre d'information dans la mémoire.");
         surEvenement({ t: "texte", delta: phrase });
         message("assistant", [{ type: "text", text: phrase }]);
         conv.apercu = phrase;
