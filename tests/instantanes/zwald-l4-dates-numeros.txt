@@ -1,0 +1,36 @@
+jour 2026-11-12T03:00:00Z 2026-11-12 | debut 2026-11-11T17:00:00.000Z | heure 10 | hm 10:00 | court 10:00
+jour 2026-11-12T16:59:59Z 2026-11-12 | debut 2026-11-11T17:00:00.000Z | heure 23 | hm 23:59 | court 23:59
+jour 2026-11-12T17:00:00Z 2026-11-13 | debut 2026-11-12T17:00:00.000Z | heure 0 | hm 00:00 | court 00:00
+jour 2026-11-12T18:00:00Z 2026-11-13 | debut 2026-11-12T17:00:00.000Z | heure 1 | hm 01:00 | court 01:00
+jour 2026-11-12T22:59:00Z 2026-11-13 | debut 2026-11-12T17:00:00.000Z | heure 5 | hm 05:59 | court 05:59
+jour 2026-12-31T16:30:00Z 2026-12-31 | debut 2026-12-30T17:00:00.000Z | heure 23 | hm 23:30 | court 23:30
+jour 2026-12-31T17:00:00Z 2027-01-01 | debut 2026-12-31T17:00:00.000Z | heure 0 | hm 00:00 | court 00:00
+jour 2027-02-28T17:00:00Z 2027-03-01 | debut 2027-02-28T17:00:00.000Z | heure 0 | hm 00:00 | court 00:00
+jour 2027-03-28T01:30:00Z 2027-03-28 | debut 2027-03-27T17:00:00.000Z | heure 8 | hm 08:30 | court 08:30
+jour 2027-10-31T00:30:00Z 2027-10-31 | debut 2027-10-30T17:00:00.000Z | heure 7 | hm 07:30 | court 07:30
+jour 2026-11-29T10:05:00Z 2026-11-29 | debut 2026-11-28T17:00:00.000Z | heure 17 | hm 17:05 | court 17:05
+partenaire «081-9789025» +66819789025 | client {"numero":"","raison":"sans_indicatif"}
+partenaire «0819789025» +66819789025 | client {"numero":"","raison":"sans_indicatif"}
+partenaire «081 978 9025» +66819789025 | client {"numero":"","raison":"sans_indicatif"}
+partenaire «081.978.9025» +66819789025 | client {"numero":"","raison":"sans_indicatif"}
+partenaire «081-978-9025 / 089-123-4567» +66819789025 | client {"numero":"","raison":"sans_indicatif"}
+partenaire «+66 81 978 9025» +66819789025 | client {"numero":"+66819789025","raison":""}
+partenaire «66819789025» +66819789025 | client {"numero":"+66819789025","raison":""}
+partenaire «0066819789025» +66819789025 | client {"numero":"+66819789025","raison":""}
+partenaire «+41 (0)79 123 45 67» +41791234567 | client {"numero":"+41791234567","raison":""}
+partenaire «+49 160 123456» +49160123456 | client {"numero":"+49160123456","raison":""}
+partenaire «079 123 45 67» +66791234567 | client {"numero":"","raison":"sans_indicatif"}
+partenaire «12345»  | client {"numero":"","raison":"trop_court"}
+partenaire «»  | client {"numero":"","raison":"vide"}
+partenaire «abc»  | client {"numero":"","raison":"vide"}
+partenaire «075 123 456» +6675123456 | client {"numero":"","raison":"sans_indicatif"}
+montant 0 À régler sur place, en espèces : X. Jamais inclus par les prestataires.
+montant 5 À régler sur place, en espèces : X, 5 THB par adulte. Jamais inclus par les prestataires.
+montant 99 À régler sur place, en espèces : X, 99 THB par adulte. Jamais inclus par les prestataires.
+montant 100 À régler sur place, en espèces : X, 100 THB par adulte. Jamais inclus par les prestataires.
+montant 999 À régler sur place, en espèces : X, 999 THB par adulte. Jamais inclus par les prestataires.
+montant 1000 À régler sur place, en espèces : X, 1'000 THB par adulte. Jamais inclus par les prestataires.
+montant 1234 À régler sur place, en espèces : X, 1'234 THB par adulte. Jamais inclus par les prestataires.
+montant 12345 À régler sur place, en espèces : X, 12'345 THB par adulte. Jamais inclus par les prestataires.
+montant 150000 À régler sur place, en espèces : X, 150'000 THB par adulte. Jamais inclus par les prestataires.
+montant 1500000 À régler sur place, en espèces : X, 1'500'000 THB par adulte. Jamais inclus par les prestataires.
