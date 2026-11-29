@@ -1,4 +1,4 @@
--- Retour en arrière de la migration 156 (fuites entre organisations) : les fonctions reprennent leur texte des migrations 131, 133 et 66,
+-- Retour en arrière de la migration 156 (fuites entre organisations) : les fonctions reprennent leur texte des migrations 54, 131, 133 et 66,
 -- les clés d'assistant_alertes perdent leur préfixe d'organisation. Aucune ligne métier n'est touchée.
 -- À appliquer avant de redéployer les fonctions « rappels » et « ameliorations » d'avant la migration 156 (elles posent des clés sans préfixe).
 begin;
@@ -25,6 +25,38 @@ end
 $$;
 revoke all on function sauvegarde_etat() from public, anon;
 grant execute on function sauvegarde_etat() to authenticated;
+
+create or replace function assistant_budget_etat() returns json language plpgsql stable security definer set search_path = public as $$
+declare
+  debut timestamptz := (date_trunc('month', now() at time zone 'Asia/Bangkok')) at time zone 'Asia/Bangkok';
+  b assistant_budget;
+begin
+  if not (est_super_admin() or exists (select 1 from entites e where a_permission(e.id, 'reglages.ecrire') and a_permission(e.id, 'journal.voir'))) then
+    return null;
+  end if;
+  select * into b from assistant_budget where id;
+  return json_build_object(
+    'cout_mois', (select coalesce(sum(cout_estime_usd), 0) from assistant_journal where cree_le >= debut),
+    'plafond', coalesce(b.plafond_mois_usd, 50),
+    'seuil', coalesce(b.seuil_alerte_pct, 80),
+    'debut', debut,
+    'peut_regler', est_super_admin()
+  );
+end
+$$;
+revoke all on function assistant_budget_etat() from public, anon;
+grant execute on function assistant_budget_etat() to authenticated;
+
+create or replace function regler_plafond_assistant(plafond numeric, seuil smallint default null) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not est_super_admin() then raise exception 'réservé à l''administratrice générale' using errcode = '42501'; end if;
+  insert into assistant_budget (id, plafond_mois_usd, seuil_alerte_pct, maj_le, maj_par)
+  values (true, plafond, coalesce(seuil, 80), now(), auth.uid())
+  on conflict (id) do update set plafond_mois_usd = excluded.plafond_mois_usd, seuil_alerte_pct = coalesce(seuil, assistant_budget.seuil_alerte_pct), maj_le = now(), maj_par = auth.uid();
+end
+$$;
+revoke all on function regler_plafond_assistant(numeric, smallint) from public, anon;
+grant execute on function regler_plafond_assistant(numeric, smallint) to authenticated;
 
 -- Les clés de l'organisation éditrice perdent leur préfixe ; celles des autres organisations n'avaient pas d'équivalent avant : retirées.
 delete from assistant_alertes a

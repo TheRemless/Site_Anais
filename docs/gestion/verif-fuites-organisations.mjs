@@ -1,7 +1,7 @@
 // Vérifie la migration 156 (fuites entre organisations, lot L2 de l'audit du 29.11.2026) sur un Postgres en mémoire, avec deux organisations :
 // une réglée comme Zwald (ZTP, Secret, Taxi) et « Agence Test ». Chaque fuite est d'abord constatée sur les migrations 17 à 155, puis refusée
 // après la 156 : recalculer_dossier fermé aux connectés (les déclencheurs recalculent toujours), agent_carte_envoyee limité aux cartes
-// lisibles, sauvegarde_etat réservé à l'éditeur et à l'organisation éditrice, clés d'assistant_alertes préfixées par l'organisation.
+// lisibles, sauvegarde_etat, assistant_budget_etat et regler_plafond_assistant réservés à l'éditeur et à l'organisation éditrice, clés d'assistant_alertes préfixées par l'organisation.
 // Les destinataires des alertes de budget et du suivi des améliorations sont calculés avec les fonctions des fonctions Deno (budget.js,
 // rappels/destinataires.js) sur les comptes de la base : aucun compte d'« Agence Test » ne reçoit ce qui concerne l'autre organisation, et
 // l'instantané des destinataires de l'organisation type Zwald est identique avant et après. Rejeu, retour, rejeu. Données fictives uniquement.
@@ -102,6 +102,18 @@ function budgetAvant({ profils, membres, roles }) {
 }
 const relectureAvant = ({ profils }) => profils.filter((p) => p.actif && p.super_admin).map((p) => p.user_id);
 const noms = (ids) => Object.keys(U).filter((k) => ids.includes(U[k])).sort().join(",");
+// Budget de l'IA vu par chaque compte : lecture (null ou non), peut_regler, réglage au plafond courant (sans effet si accepté).
+const tous = ["anais", "jeremy", "adminSecret", "nani", "marc", "adminTest", "saisieTest"];
+const plafondCourant = async () => Number((await un("select coalesce(plafond_mois_usd, 50) p from assistant_budget where id")).p);
+async function vueBudget() {
+  const v = {};
+  for (const k of tous) {
+    const e = await val(k, "select assistant_budget_etat() v");
+    const r = await comme(k, "select regler_plafond_assistant($1::numeric)", [await plafondCourant()]);
+    v[k] = `${e === null ? "null" : "lit"}/${e && e.peut_regler ? "peut" : "-"}/${r.ok ? "règle" : /42501|réservé/.test(r.err) ? "refus" : r.err}`;
+  }
+  return v;
+}
 const deZwald = (ids, profils) => ids.filter((id) => profils.find((p) => p.user_id === id)?.organisation_id === ZW);
 
 console.log("== Avant la migration 156 : les fuites ==");
@@ -111,6 +123,9 @@ ok(noms(relectureAvant(avant)).includes("marc"), "le titre d'une amélioration d
 ok((await val("marc", "select sauvegarde_etat() is not null v")) === true, "Marc voyait l'état de la sauvegarde de la plateforme");
 ok((await val("marc", "select agent_carte_envoyee($1) v", [carte])) === true, "Marc lisait le sort d'une carte de Zwald");
 ok((await comme("marc", "select recalculer_dossier($1)", [dossier])).ok, "Marc recalculait un dossier de Zwald");
+const budgetVuAvant = await vueBudget();
+ok(budgetVuAvant.marc.startsWith("lit") && budgetVuAvant.adminTest.startsWith("lit"), "Marc et adminTest lisaient la dépense de toute la plateforme (" + budgetVuAvant.marc + ", " + budgetVuAvant.adminTest + ")");
+ok(budgetVuAvant.marc.endsWith("règle"), "Marc réglait le plafond commun");
 
 console.log("== Migration 156 ==");
 await db.exec(lire(MIG));
@@ -154,6 +169,18 @@ ok(await sauv("adminSecret"), "l'administration de Secret le garde");
 ok(!(await sauv("nani")), "la saisie ne l'a toujours pas");
 for (const k of ["marc", "adminTest", "saisieTest"]) ok(!(await sauv(k)), `${k} (Agence Test) reçoit null`);
 
+console.log("== Budget de l'IA : l'éditeur et l'organisation éditrice ==");
+const budgetVuApres = await vueBudget();
+ok(["anais", "jeremy", "adminSecret", "nani"].every((k) => budgetVuApres[k] === budgetVuAvant[k]), "Zwald inchangé : " + ["anais", "jeremy", "adminSecret", "nani"].map((k) => k + " " + budgetVuApres[k]).join(", "));
+ok(budgetVuApres.jeremy === "lit/peut/règle", "l'éditeur lit et règle");
+for (const k of ["marc", "adminTest", "saisieTest"]) ok(budgetVuApres[k] === "null/-/refus", `${k} (Agence Test) reçoit null et ne règle pas (${budgetVuApres[k]})`);
+const essai1 = await comme("marc", "select regler_plafond_assistant(1)");
+const essai1000 = await comme("marc", "select regler_plafond_assistant(1000)");
+ok(!essai1.ok && !essai1000.ok && (await plafondCourant()) === 50, "Marc ne coupe pas l'IA à 1 $ ni ne la monte à 1 000 $ (plafond relu en propriétaire : 50)");
+await db.exec(`set session_replication_role = replica; update profils set organisation_id = null where user_id = '${U.jeremy}'; set session_replication_role = origin;`);
+ok((await val("jeremy", "select assistant_budget_etat() is not null v")) === true && (await comme("jeremy", "select regler_plafond_assistant(50)")).ok, "éditeur sans organisation : lit et règle toujours");
+await db.exec(`set session_replication_role = replica; update profils set organisation_id = '${ZW}' where user_id = '${U.jeremy}'; set session_replication_role = origin;`);
+
 console.log("== assistant_alertes : clés par organisation ==");
 const cles = (await db.query("select cle from assistant_alertes order by cle")).rows.map((r) => r.cle);
 ok(cles.join() === [`${ZW}:2026-11:80:50`, `${ZW}:credit:2026-11-20`].sort().join(), "les clés posées prennent le préfixe de l'organisation éditrice (rejeu compris)");
@@ -186,6 +213,7 @@ ok(true, "le retour passe");
 ok((await val("marc", "select sauvegarde_etat() is not null v")) === true, "sauvegarde_etat reprend son texte de la migration 66");
 ok((await val("marc", "select agent_carte_envoyee($1) v", [carte])) === true, "agent_carte_envoyee reprend son texte de la migration 133");
 ok((await comme("anais", "select recalculer_dossier($1)", [dossier])).ok, "recalculer_dossier est de nouveau ouvert");
+ok(JSON.stringify(await vueBudget()) === JSON.stringify(budgetVuAvant), "assistant_budget_etat et regler_plafond_assistant reprennent leur texte de la migration 54");
 ok((await db.query("select cle from assistant_alertes order by cle")).rows.map((r) => r.cle).join() === "2026-11:80:50,credit:2026-11-20", "les clés de l'organisation éditrice perdent leur préfixe, les autres sont retirées");
 ok(!(await un("select exists (select 1 from pg_proc where proname = 'organisation_editrice') v")).v, "organisation_editrice() est retirée");
 await db.exec(lire(MIG));
