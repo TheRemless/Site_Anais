@@ -658,27 +658,3 @@ export function manquesDossier(donnees) {
   return manques;
 }
 
-// L'extrait d'une conversation trouvée par la recherche (AS-06), en morceaux : [{ texte, trouve }], le mot cherché marqué (casse et accents
-// ignorés). Sans le mot dans l'extrait, un seul morceau.
-export function extraitSurligne(extrait = "", q = "") {
-  const t = String(extrait || "");
-  const mot = String(q || "").trim();
-  if (!mot) return [{ texte: t, trouve: false }];
-  const sans = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  // Caractère par caractère (émojis compris) : la position trouvée dans le texte sans accents est celle du texte affiché.
-  const car = [...t];
-  const base = car.map((c) => sans(c) || c);
-  const cible = [...sans(mot)];
-  const ici = (p) => cible.every((c, k) => base[p + k] === c);
-  const morceaux = [];
-  let debut = 0;
-  for (let p = 0; p + cible.length <= car.length; ) {
-    if (ici(p)) {
-      if (p > debut) morceaux.push({ texte: car.slice(debut, p).join(""), trouve: false });
-      morceaux.push({ texte: car.slice(p, p + cible.length).join(""), trouve: true });
-      debut = p = p + cible.length;
-    } else p++;
-  }
-  if (debut < car.length) morceaux.push({ texte: car.slice(debut).join(""), trouve: false });
-  return morceaux.length ? morceaux : [{ texte: t, trouve: false }];
-}

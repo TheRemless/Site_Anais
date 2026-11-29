@@ -2280,6 +2280,8 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-saisie textarea { flex: 1; min-height: 44px; max-height: 220px; padding: 10px 12px; font-size: 16px; line-height: 1.4; resize: none; border-radius: 22px; }
 .agent-envoyer { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .agent-vide { padding: 8px 0; color: var(--texte-2); }
+/* AS-13 : dans une carte de l'Assistant, « Calculer le devis » est un lien près des prix, pas un quatrième bouton. */
+.agent-carte .devis-carte > button { min-height: var(--cible); padding: 0; background: none; border: 0; color: var(--teal-700); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 /* AS-06 : le mot trouvé dans l'extrait d'une conversation. */
 .agent-conv-apercu mark { background: var(--teal-100); color: var(--texte); border-radius: 2px; padding: 0 1px; }
 .agent-suggestions { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }

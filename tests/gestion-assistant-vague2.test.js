@@ -364,11 +364,11 @@ test("AS-07, AS-12, AS-14 : exemples avec 10 px de marge, pouce de 44 px nommé 
 });
 
 // ---- AS-06 : recherche dans les messages et les cartes ------------------------------------------------------------------------
-test("AS-06 : l'extrait marque le mot cherché (casse, accents, émojis), la liste ajoute les conversations trouvées en base", async () => {
-  const { extraitSurligne } = await import("../src/gestion/js/agent-calc.mjs");
-  assert.deepEqual(extraitSurligne("😊 vers l’Aéroport, aéroport", "aeroport").filter((m) => m.trouve).map((m) => m.texte), ["Aéroport", "aéroport"]);
-  assert.deepEqual(extraitSurligne("rien ici", "airport"), [{ texte: "rien ici", trouve: false }]);
+test("AS-06 : l'extrait marque le mot cherché (casse, accents), comme la recherche de WhatsApp, la liste ajoute les conversations trouvées en base", async () => {
+  const { morceauxSurlignes } = await import("../src/gestion/js/whatsapp-relie-calc.mjs");
+  assert.deepEqual(morceauxSurlignes("😊 vers l’Aéroport, aéroport", "aeroport").filter((m) => m.trouve).map((m) => m.texte), ["Aéroport", "aéroport"]);
   const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /morceauxSurlignes\(extrait, q\)\.map\(\(m\) => \(m\.trouve \? h\("mark", null, m\.texte\) : m\.texte\)\)/);
   assert.match(a, /if \(etat\.store\.mode !== "supabase" \|\| q\.length < 3\) return/);
   assert.match(a, /agentEnvoyer\(\{ entite_id: id, chercher: q \}/);
   assert.match(a, /if \(moiAussi !== rechercheServeur \|\| champRecherche\.value\.trim\(\) !== q\) return;/, "une réponse plus ancienne que la frappe est ignorée");
@@ -377,4 +377,11 @@ test("AS-06 : l'extrait marque le mot cherché (casse, accents, émojis), la lis
   const c = i.indexOf('if (typeof demande.chercher === "string")');
   assert.ok(c > 0 && c < i.indexOf("controlerAcces({"), "sans plafond ni appel à Claude");
   assert.match(lire("docs/gestion/migration-145-agent-recherche.sql"), /where a\.entite_id = p_entite and b ->> 'type' = 'text'/, "les textes visibles seulement");
+});
+
+test("AS-13 : remarques d'un service sans « rien » vide, « Calculer le devis » en lien dans la carte", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /voucher \? h\("p", null, h\("strong", null, tr\("Sur le voucher"\)\), " ", voucher\) : null, interne \? h\("p"/);
+  assert.doesNotMatch(a, /interne \|\| tr\("rien"\)/);
+  assert.match(lire("src/gestion/css/app.css"), /\.agent-carte \.devis-carte > button \{[^}]*text-decoration: underline;/);
 });

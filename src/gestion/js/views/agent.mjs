@@ -8,7 +8,9 @@ import { etat, reglages, peut, naviguer, exemple, nomPartenaire, modeTaxi, estAd
 import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "../ui.mjs";
 import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
-import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte, extraitSurligne } from "../agent-calc.mjs";
+import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
+// Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
+import { morceauxSurlignes } from "../whatsapp-relie-calc.mjs";
 import { texteDuree } from "../agent-planifier.mjs";
 import { clePaire, detailMorceaux } from "../agent-temps.mjs";
 import { lireMessage } from "../demande-calc.mjs";
@@ -391,7 +393,7 @@ export async function vueAgent(idOuvert = "") {
               c.whatsapp_conversation_id ? h("span", { class: "agent-conv-wa" }, icone("whatsapp", 14), tr("WhatsApp")) : null
             )
           : null,
-        h("span", { class: "agent-conv-ligne" }, h("span", { class: "agent-conv-apercu" }, ...(extrait ? extraitSurligne(extrait, q).map((m) => (m.trouve ? h("mark", null, m.texte) : m.texte)) : [c.apercu || ""])), c.attente ? h("span", { class: "agent-pastille", "aria-label": pluriel(c.attente, N_("{n} proposition à valider"), N_("{n} propositions à valider")) }, c.attente) : null)
+        h("span", { class: "agent-conv-ligne" }, h("span", { class: "agent-conv-apercu" }, ...(extrait ? morceauxSurlignes(extrait, q).map((m) => (m.trouve ? h("mark", null, m.texte) : m.texte)) : [c.apercu || ""])), c.attente ? h("span", { class: "agent-pastille", "aria-label": pluriel(c.attente, N_("{n} proposition à valider"), N_("{n} propositions à valider")) }, c.attente) : null)
       );
       const li = h("li", null, lien);
       lignesListe.set(c.id, { sig, li, lien });
@@ -1566,7 +1568,8 @@ const remarquesCarte = (s) => {
     const voucher = String(s.remarque_voucher || "").trim();
     const interne = [s.note_interne, s.remarque].filter((x) => x && String(x).trim()).join(" ");
     if (!voucher && !interne) return null;
-    return h("div", { class: "agent-remarques" }, h("p", null, h("strong", null, tr("Sur le voucher")), " ", voucher || tr("rien")), h("p", null, h("strong", null, tr("Interne")), " ", interne || tr("rien")));
+    // AS-13 : seulement ce qui est rempli (plus de « Interne rien » sur chaque service).
+    return h("div", { class: "agent-remarques" }, voucher ? h("p", null, h("strong", null, tr("Sur le voucher")), " ", voucher) : null, interne ? h("p", null, h("strong", null, tr("Interne")), " ", interne) : null);
   };
   const pickupTexte = (s) => (s.heure_pickup ? tr("pickup {h}", { h: s.heure_pickup }) : h("span", { class: "agent-a-fixer" }, tr("heure de pickup à fixer")));
 

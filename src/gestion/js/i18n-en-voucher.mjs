@@ -15,7 +15,6 @@ export const EN_VOUCHER = {
   "{n} bagage": "{n} piece of luggage",
   "{n} bagages": "{n} pieces of luggage",
   "Sur le voucher": "On the voucher",
-  "rien": "nothing",
   "Interne": "Internal",
   "Un enfant ou un bébé voyage : indiquez les child seats, les baby seats, ou cochez « Aucun siège ».": "A child or a baby is travelling: enter the child seats, the baby seats, or tick “No seat”.",
   "Child seats": "Child seats",
