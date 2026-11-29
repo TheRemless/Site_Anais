@@ -5,11 +5,16 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const lire = (f) => fs.readFileSync(f, "utf8");
 
-// rappels/index.ts appartient à la PR 374 (L2) tant qu'elle n'est pas fusionnée. Correctif prêt : git diff 96b449ce b43dcaa3 -- ce fichier.
-test("R373-02 : les rappels et les notifications partent dans la langue du compte", { todo: "second commit après la fusion de la PR 374" }, () => {
+test("R373-02 : les rappels et les notifications partent dans la langue du compte", () => {
   const index = lire("supabase/functions/rappels/index.ts");
-  assert.match(index, /languePartenaire/);
-  for (const nom of ["messageH1", "messageDepart"]) assert.match(index, new RegExp(`JSON\\.stringify\\(${nom}\\(.*langue`), nom);
+  // Membres : le rappel d'une heure avant et le départ de demain.
+  assert.match(index, /JSON\.stringify\(messageH1\(service, \{.*langue: langueDe\(destinataire\) \}\)\)/);
+  assert.match(index, /JSON\.stringify\(messageDepart\(d, \{.*langue: ctx\.profils\.find\(\(p\) => p\.user_id === userId\)\?\.langue === "en" \? "en" : "fr" \}\)\)/);
+  // Partenaire : changement de course, une heure avant, courses de demain.
+  for (const nom of ["messageChangement", "messageH1Partenaire", "messageVeillePartenaire"]) assert.match(index, new RegExp(`${nom}\\(.*langue: languePartenaire\\(comptes\\.profils`), nom);
+  // La langue est lue avec les profils des deux passages des membres et avec ceux des partenaires.
+  assert.strictEqual((index.match(/select\("user_id, actif, super_admin, rappel_h1, organisation_id, langue"\)/g) || []).length, 2);
+  assert.match(index, /select\("user_id, rappel_h1, langue"\)/);
 });
 
 // ameliorations-calc.mjs, sa copie et views/agent.mjs sont hors des fichiers de L6 (Assistant, PR 372).
