@@ -905,14 +905,17 @@
   "supabase/functions/agent/apprentissages.js": {
    "table sans filtre d'organisation": 1
   },
+  "supabase/functions/agent/editrice.js": {
+   "table sans filtre d'organisation": 1
+  },
   "supabase/functions/agent/index.ts": {
-   "table sans filtre d'organisation": 55
+   "table sans filtre d'organisation": 54
   },
   "supabase/functions/agent/outils.js": {
    "table sans filtre d'organisation": 1
   },
   "supabase/functions/ameliorations/index.ts": {
-   "table sans filtre d'organisation": 6
+   "table sans filtre d'organisation": 5
   },
   "supabase/functions/assistant/index.ts": {
    "table sans filtre d'organisation": 6

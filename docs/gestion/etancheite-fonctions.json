@@ -317,6 +317,12 @@
    "attendu": "vide",
    "temoin": "non-vide"
   },
+  "agent_brouillon_parti": {
+   "appel": "select agent_brouillon_parti('{A.agent_conversations}')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "agent_ma_conversation ; n'écrit que le brouillon de l'appelant"
+  },
   "agent_carte_envoyee": {
    "appel": "select agent_carte_envoyee('{A.agent_cartes}')",
    "attendu": "vide",
@@ -568,7 +574,7 @@
    "temoin": "agit"
   },
   "garder_agent_brouillon": {
-   "appel": "select garder_agent_brouillon('{A.entite}', null, 'x', 0, now())",
+   "appel": "select garder_agent_brouillon('{A.entite}', null, 'x', 0, 0)",
    "attendu": "refus",
    "temoin": "agit",
    "lu": "a_permission sur l'entreprise, puis agent_ma_conversation"
