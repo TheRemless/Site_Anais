@@ -8,6 +8,8 @@ import { dateBangkok } from "../assistant/calc.js";
 import { iaOuverte, journalEnCours, plafondsOuverts } from "./reponse.ts";
 import { RESUME_ATTENTE_MS, lirePromesse, lireResume, parametresPromesse, parametresResume, peutEtrePromesse, resumeAFaire, sansColonneConversation, signalPaiement, tachePromesse } from "./suivi.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
+import { dateOrganisation } from "../assistant/calc.js";
+import { contexteDe, lireContexte } from "../_socle/contexte.js";
 
 const absente = (e: { code?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204");
 
@@ -63,7 +65,8 @@ async function paiement(db: SupabaseClient, conv: Record<string, any>, message: 
 }
 
 async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, message: Record<string, any>) {
-  const ajd = dateBangkok();
+  // Le jour de la promesse dans le fuseau de l'organisation (lot L4). Illisible : le repli historique, comme avant le lot.
+  const ajd = dateOrganisation(await lireContexte(db, conv.organisation_id).catch(() => contexteDe(null)));
   // Une tâche par conversation et par jour ; seulement dans une conversation rangée (la tâche appartient à une entreprise). Le jour est
   // réservé avant l'appel à Claude, en une écriture : deux messages rapprochés ne créent jamais deux tâches.
   if (!conv.entite_id || conv.promesse_le === ajd) return;

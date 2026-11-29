@@ -19,7 +19,8 @@ import { lireApprentissages } from "../agent/apprentissages.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
-import { dateBangkok, reglagesAssistant } from "../assistant/calc.js";
+import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
+import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
@@ -332,8 +333,10 @@ async function preparer(
       console.error("whatsapp : ton de Nani", String(err?.message || err).slice(0, 120));
       return "";
     });
+    // « Aujourd'hui » dans le fuseau de l'organisation de la conversation (lot L4). Illisible : le repli historique, comme avant le lot.
+    const jourOrganisation = dateOrganisation(await lireContexte(db, conv.organisation_id).catch(() => contexteDe(null)));
     const unifieConsignes = unifie && autre ? { entreprises: [{ nom: ent.nom, slug: ent.slug, reglages }, { nom: autre.nom, slug: autre.slug, reglages: reglagesAutre }] } : null;
-    const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, aujourdhui: dateBangkok(), ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv) });
+    const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, aujourdhui: jourOrganisation, ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv) });
     const historique: Record<string, unknown>[] = [{ role: "user", content: [{ type: "text", text: texte }] }];
     // Le contrôle de la réponse ne compte comme « source » que les prix et heures rendus par les outils : pas les montants écrits par le client.
     const memo = memoDepuis([], { signer: signe(reglages), prestataires, entreprise: ent.nom, entreprises: unifie && autre ? [autre.nom] : [], prenoms: [ra.responsable, "Anaïs", "Nani"].filter(Boolean) });

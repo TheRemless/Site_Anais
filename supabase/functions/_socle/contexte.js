@@ -17,7 +17,7 @@ export const REPLI_HISTORIQUE = Object.freeze({ fuseau: "Asia/Bangkok", pays: "T
 //   `longueur` : pays sans 0 national, un numéro de cette longueur exacte est local (912 345 678 devient +351912345678) ;
 //   `garde` : le 0 fait partie du numéro et reste après l'indicatif (Italie : 06… devient +3906…, un portable 333… devient +39333…).
 export const PAYS = Object.freeze({
-  TH: { indicatif: "+66", zero: true },
+  TH: { indicatif: "+66", zero: true }, // code-en-dur: table des indicatifs par pays, une donnée et non un défaut
   CH: { indicatif: "+41", zero: true },
   FR: { indicatif: "+33", zero: true },
   BE: { indicatif: "+32", zero: true },
@@ -198,4 +198,13 @@ export async function lireContexte(admin, organisationId, { cache = null, mainte
   const ctx = contexteDe(data || null);
   if (cache) cache.set(organisationId, { ctx, lu: maintenant() });
   return ctx;
+}
+
+// Le contexte de l'organisation d'une entreprise (fonctions qui ne reçoivent que `entite_id` : assistant, agent). Deux lectures, la ligne de
+// l'organisation gardée par le même cache. Une entreprise sans organisation : le repli historique, comme avant le lot.
+export async function lireContexteEntite(admin, entiteId, options = {}) {
+  if (!entiteId) return contexteDe(null);
+  const { data, error } = await admin.from("entites").select("organisation_id").eq("id", entiteId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return lireContexte(admin, (data && data.organisation_id) || null, options);
 }

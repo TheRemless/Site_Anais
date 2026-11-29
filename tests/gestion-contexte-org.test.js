@@ -152,16 +152,20 @@ test("lireContexte : une requête par organisation et par minute, relue sans les
   assert.equal((await F.lireContexte(ancienne, null)).fuseau, E.contexteDe(null).fuseau);
 });
 
-test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jour_organisation interne, retour", () => {
+test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jour_organisation ouverte aux politiques, fuseau connu, retour", () => {
   const m = lire("docs/gestion/migration-157-contexte-organisation.sql");
   assert.match(m, /grant update \(pays, indicatif, locale, devise\) on organisations to authenticated;/);
   assert.match(m, /pays = 'TH', indicatif = '\+66', locale = 'fr-CH' -- code-en-dur: reprise Zwald/);
   assert.match(m, /and pays is null and indicatif is null and locale is null/);
-  assert.match(m, /revoke all on function jour_organisation\(uuid\) from public, anon, authenticated;/);
+  assert.match(m, /revoke all on function jour_organisation\(uuid\) from public, anon;/);
+  assert.match(m, /grant execute on function jour_organisation\(uuid\) to authenticated;/, "R375-01 : une politique RLS l'appelle avec le rôle de la personne");
+  assert.match(m, /grant execute on function jour_organisation\(uuid\) to service_role/);
+  assert.match(m, /create trigger organisations_fuseau_valide before insert or update of fuseau on organisations/, "R375-02 : fuseau connu de la base");
   assert.doesNotMatch(m.replace(/^--.*$/gm, ""), /current_date/, "aucun current_date remplacé (lot L13)");
   const r = lire("docs/gestion/retour-157-contexte-organisation.sql");
   for (const c of ["pays", "indicatif", "locale", "devise"]) assert.match(r, new RegExp(`drop column if exists ${c};`));
   assert.match(r, /drop function if exists jour_organisation\(uuid\);/);
+  assert.match(r, /drop trigger if exists organisations_fuseau_valide on organisations;/);
 });
 
 test("écrans : le point du soir et l'administration passent par contexte-org.mjs", () => {
@@ -217,4 +221,46 @@ test("lecture des organisations : colonnes 157 lues quand la base les a, repli s
   assert.equal(E.contexteDe(nue).indicatif, "+66");
   // Rien d'autre ne change dans le fichier : la constante est celle d'avant.
   assert.equal(COLONNES_ORGANISATION, "id, nom, fuseau, langue, statut, options, created_at");
+});
+
+test("fonctions : le jour et le compte du jour suivent le fuseau de l'organisation de l'entreprise (R375-03)", async () => {
+  const lignes = { entites: { "ent-l": { organisation_id: "org-l" }, "ent-z": { organisation_id: "org-z" }, "ent-sans": { organisation_id: null } }, organisations: { "org-l": LISBONNE, "org-z": { id: "org-z", nom: "Z", fuseau: "Asia/Bangkok", langue: "fr", options: [], pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } } };
+  const appels = [];
+  const base = { from: (t) => ({ select: (cols) => ({ eq: (_c, id) => ({ maybeSingle: async () => (appels.push(t), { data: lignes[t][id] || null, error: null }) }) }) }) };
+  const t = new Date("2026-11-12T20:00:00Z");
+  const l = await F.lireContexteEntite(base, "ent-l");
+  assert.equal(l.fuseau, "Europe/Lisbon");
+  assert.equal(A.dateOrganisation(l, t), "2026-11-12", "Lisbonne : encore le 12 à 20 h UTC");
+  assert.equal(A.debutJourOrganisation(l, t), "2026-11-12T00:00:00.000Z");
+  const z = await F.lireContexteEntite(base, "ent-z");
+  assert.equal(A.dateOrganisation(z, t), A.dateBangkok(t), "Zwald : le même jour qu'avant le lot");
+  assert.equal(A.debutJourOrganisation(z, t), A.debutJourBangkok(t));
+  assert.deepEqual(appels, ["entites", "organisations", "entites", "organisations"]);
+  assert.equal((await F.lireContexteEntite(base, "ent-sans")).fuseau, E.contexteDe(null).fuseau, "entreprise sans organisation : le repli historique");
+  assert.equal((await F.lireContexteEntite(base, null)).fuseau, E.contexteDe(null).fuseau);
+  const casse = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "délai dépassé" } }) }) }) }) };
+  await assert.rejects(F.lireContexteEntite(casse, "ent-l"), /délai/);
+  for (const [f, attendus] of [
+    ["supabase/functions/assistant/index.ts", [/lireContexteEntite\(admin, entiteId\)/, /debutJourOrganisation\(contexteJour\)/, /dateOrganisation\(contexteJour\)/]],
+    ["supabase/functions/agent/index.ts", [/lireContexteEntite\(admin, entiteId\)/, /debutJourOrganisation\(c\)/, /dateOrganisation\(\(await contexteJourLu\)\.c\)/]],
+    ["supabase/functions/whatsapp/reponse.ts", [/lireContexte\(db, conv\.organisation_id\)/, /aujourdhui: jourOrganisation/]],
+    ["supabase/functions/whatsapp/suivi.ts", [/const ajd = dateOrganisation\(await lireContexte\(db, conv\.organisation_id\)/]],
+  ]) for (const a of attendus) assert.match(lire(f), a, f);
+  for (const f of ["supabase/functions/assistant/index.ts", "supabase/functions/agent/index.ts", "supabase/functions/whatsapp/reponse.ts"]) assert.doesNotMatch(lire(f), /\bdateBangkok\(\)|debutJourBangkok\(\)/, f);
+});
+
+test("démo : les organisations ont les colonnes 157, la démo neutre aucun pays ni indicatif (R375-05)", () => {
+  const s = lire("src/gestion/js/store-local.mjs");
+  assert.match(s, /if \(!\("pays" in o\)\) Object\.assign\(o, o\.id === ORG_DEMO && !AGENCE \? \{ pays: "TH", indicatif: "\+66", locale: "fr-CH", devise: null \} : \{ pays: null, indicatif: null, locale: null, devise: null \}\)/);
+  assert.match(s, /options: \[\], pays: null, indicatif: null, locale: null, devise: null, created_at/, "une organisation créée en démo part du défaut neutre");
+  const neutre = E.contexteDe({ id: "demo-agence", fuseau: "UTC", langue: "en", options: [], pays: null, indicatif: null, locale: null, devise: null });
+  assert.deepEqual([neutre.pays, neutre.indicatif, neutre.locale], ["", "", "en-GB"]);
+  assert.equal(P.normaliserTelephone("081 555 0101", { local: true, contexte: neutre }).raison, "sans_indicatif");
+});
+
+test("Administration : aucun fuseau proposé que la base refuserait (R375-02)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  const courts = a.match(/const FUSEAUX_COURTS = \[([^\]]*)\]/)[1].match(/"[^"]+"/g).map((x) => x.slice(1, -1));
+  for (const z of courts) assert.doesNotThrow(() => new Intl.DateTimeFormat("en", { timeZone: z }), z);
+  assert.ok(!courts.includes("Asia/Bali"), "Asia/Bali n'est pas un fuseau IANA");
 });

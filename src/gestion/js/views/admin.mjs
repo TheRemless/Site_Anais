@@ -118,7 +118,7 @@ function roleModal(entite, role, apres) {
 }
 
 // Fuseaux proposés pour l'organisation : la liste du navigateur (ou une liste courte s'il ne la donne pas), plus le fuseau actuel.
-const FUSEAUX_COURTS = ["UTC", "Europe/Zurich", "Europe/Paris", "Europe/Lisbon", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Asia/Bali", "Australia/Sydney"];
+const FUSEAUX_COURTS = ["UTC", "Europe/Zurich", "Europe/Paris", "Europe/Lisbon", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Asia/Makassar", "Australia/Sydney"];
 const fuseaux = (actuel = "") => {
   const liste = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : FUSEAUX_COURTS;
   return [...new Set(liste.concat(FUSEAUX_COURTS, actuel ? [actuel] : []))].sort();

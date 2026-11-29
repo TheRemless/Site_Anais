@@ -3,8 +3,11 @@
 -- une colonne vide prend le défaut neutre du code (pas d'indicatif, locale en-GB).
 -- Reprise : l'organisation Zwald reçoit pays TH, indicatif +66 et la locale fr-CH (montants à l'apostrophe, comme ses documents actuels).
 -- Seulement si ses valeurs sont encore vides : rejouer la migration ne défait pas un réglage fait depuis.
--- jour_organisation(p_org) donne la date du jour dans le fuseau de l'organisation. Elle ne remplace encore aucun current_date (lot L13,
--- qui attend le oui de Jérémy) : elle est interne, appelée par les fonctions de la base, pas par l'API.
+-- jour_organisation(p_org) donne la date du jour dans le fuseau de l'organisation. Elle ne remplace encore aucun current_date (lot L13).
+-- Elle est ouverte aux comptes connectés et à la clé de service : une politique RLS, une valeur par défaut ou un déclencheur l'appellent avec
+-- le rôle de la personne (relecture R375-01). Elle ne rend qu'une date.
+-- Le fuseau d'une organisation doit être un nom que la base connaît (pg_timezone_names) : « Asia/Bali » ou « Bangkok » faisaient échouer
+-- `at time zone` à l'exécution, et « +07 » se lisait UTC−7 (notation POSIX) quand l'écran lisait UTC+7 (relecture R375-02).
 -- Rejouable sans effet. Retour : retour-157-contexte-organisation.sql. Contrôle : verif-contexte-organisation.mjs (PGlite).
 begin;
 
@@ -30,11 +33,42 @@ grant update (pays, indicatif, locale, devise) on organisations to authenticated
 update organisations set pays = 'TH', indicatif = '+66', locale = 'fr-CH' -- code-en-dur: reprise Zwald
 where id = '00000000-0000-0000-0000-00000000a000' and pays is null and indicatif is null and locale is null; -- code-en-dur: reprise Zwald
 
--- 4. Le jour de l'organisation. Fuseau absent ou organisation inconnue : UTC, le défaut neutre du code.
+-- 4. Le fuseau : un nom connu de la base. Un fuseau déjà inconnu (aucun chez Zwald, « Asia/Bangkok ») passe à UTC, signalé dans le journal
+-- de la migration ; ensuite, l'écriture d'un fuseau inconnu est refusée (création d'organisation comprise). Un fuseau inchangé passe toujours.
+do $$
+declare r record;
+begin
+  for r in select id, fuseau from organisations where not exists (select 1 from pg_timezone_names t where t.name = organisations.fuseau) loop
+    raise notice 'Organisation % : fuseau inconnu « % », remplacé par UTC', r.id, r.fuseau;
+    update organisations set fuseau = 'UTC' where id = r.id;
+  end loop;
+end $$;
+create or replace function organisations_fuseau_valide() returns trigger
+language plpgsql set search_path = public, pg_catalog as $$
+begin
+  if tg_op = 'UPDATE' and new.fuseau is not distinct from old.fuseau then return new; end if;
+  if not exists (select 1 from pg_timezone_names t where t.name = new.fuseau) then
+    raise exception 'Fuseau horaire inconnu : %', new.fuseau using errcode = '22023';
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists organisations_fuseau_valide on organisations;
+create trigger organisations_fuseau_valide before insert or update of fuseau on organisations
+  for each row execute function organisations_fuseau_valide();
+
+-- 5. Le jour de l'organisation. Fuseau vide ou organisation inconnue : UTC, le défaut neutre du code.
 create or replace function jour_organisation(p_org uuid) returns date
 language sql stable security definer set search_path = public as $$
   select (now() at time zone coalesce((select nullif(o.fuseau, '') from organisations o where o.id = p_org), 'UTC'))::date
 $$;
-revoke all on function jour_organisation(uuid) from public, anon, authenticated;
+revoke all on function jour_organisation(uuid) from public, anon;
+grant execute on function jour_organisation(uuid) to authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant execute on function jour_organisation(uuid) to service_role';
+  end if;
+end $$;
 
 commit;

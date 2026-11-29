@@ -8,7 +8,7 @@ const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = `
-create role anon; create role authenticated;
+create role anon; create role authenticated; create role service_role;
 create schema auth;
 create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb, created_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -89,7 +89,45 @@ const jours = await un(`select jour_organisation('${ZWALD}') z, jour_organisatio
 ok(String(jours.z) === String(jours.zb), "Zwald : le jour de Bangkok");
 ok(String(jours.b) === String(jours.bl), "Agence Test : le jour de Lisbonne");
 ok(String(jours.x) === String(jours.u), "organisation inconnue : le jour UTC");
-ok(!(await essaie(adminB, `select jour_organisation('${B}')`)).ok, "jour_organisation n'est pas appelable par l'API (fonction interne)");
+const parB = await essaie(adminB, `select jour_organisation('${B}')::text j`);
+ok(parB.ok && parB.rows[0].j === (await un("select (now() at time zone 'Europe/Lisbon')::date::text j")).j, "jour_organisation est appelable avec le rôle de la personne (politiques, déclencheurs) " + (parB.err || ""));
+await db.exec("set role service_role");
+const parService = await db.query(`select jour_organisation('${ZWALD}')::text j`).then((r) => r.rows[0].j).catch((e) => "ERREUR " + e.message);
+await db.exec("reset role");
+ok(parService === (await un("select (now() at time zone 'Asia/Bangkok')::date::text j")).j, "et par la clé de service (crons) " + parService);
+await db.exec("set role anon");
+const parAnon = await db.query("select jour_organisation(null)").then(() => true).catch(() => false);
+await db.exec("reset role");
+ok(!parAnon, "pas par un visiteur anonyme");
+
+console.log("== Usage par le lot L13 : politique, valeur par défaut, déclencheur, avec le rôle de la personne ==");
+await db.exec(`create table essai_l13 (id serial primary key, org uuid, jour date default jour_organisation('${B}'));
+alter table essai_l13 enable row level security;
+create policy essai_l13_lire on essai_l13 for select using (jour <= jour_organisation(org));
+create policy essai_l13_ecrire on essai_l13 for insert with check (true);
+grant select, insert on essai_l13 to authenticated; grant usage on sequence essai_l13_id_seq to authenticated;
+insert into essai_l13 (org, jour) values ('${B}', '2020-01-01'), ('${B}', '2999-01-01');
+create function essai_l13_trig() returns trigger language plpgsql as $f$ begin new.jour := coalesce(new.jour, jour_organisation(new.org)); return new; end $f$;
+create trigger essai_l13_t before insert on essai_l13 for each row execute function essai_l13_trig();`);
+const pol = await essaie(adminB, "select jour from essai_l13");
+ok(pol.ok && pol.rows.length === 1, "politique RLS : lue sans refus, la ligne du futur écartée " + (pol.err || ""));
+ok((await essaie(adminB, `insert into essai_l13 (org) values ('${B}')`)).ok, "valeur par défaut et déclencheur sans security definer : acceptés");
+await db.exec("drop table essai_l13; drop function essai_l13_trig();");
+
+console.log("== Fuseau connu de la base ==");
+for (const z of ["Asia/Bali", "Bangkok", "+07", "UTC+7", "asia/bangkok", ""]) {
+  const r = await essaie(adminB, "update organisations set fuseau = $2 where id = $1", [B, z]);
+  ok(!r.ok, `fuseau « ${z} » refusé`);
+}
+for (const z of ["Europe/Zurich", "Asia/Kathmandu", "UTC", "Europe/Lisbon"]) ok((await essaie(adminB, "update organisations set fuseau = $2 where id = $1", [B, z])).ok, `fuseau « ${z} » accepté`);
+ok(!(await essaie(editeur, "select creer_organisation('Agence Bali', 'personne-bali@test', 'Asia/Bali', 'en')")).ok, "creer_organisation refuse un fuseau inconnu");
+await db.exec(`alter table organisations disable trigger organisations_fuseau_valide; update organisations set fuseau = 'Asia/Bali' where id = '${B}'; alter table organisations enable trigger organisations_fuseau_valide;`);
+ok((await essaie(adminB, "update organisations set nom = 'Agence Test' where id = $1", [B])).ok, "un fuseau inconnu déjà en base ne bloque pas les autres réglages");
+ok((await essaie(adminB, "update organisations set nom = 'Agence Test', fuseau = 'Asia/Bali' where id = $1", [B])).ok, "ni le formulaire qui renvoie le même fuseau");
+await db.exec(lire(MIG));
+const apres = await un("select fuseau from organisations where id = $1", [B]);
+ok(apres.fuseau === "UTC" && (await un("select fuseau from organisations where id = $1", [ZWALD])).fuseau === "Asia/Bangkok", "rejouée, la migration passe le fuseau inconnu à UTC et laisse Zwald");
+await db.exec(`update organisations set fuseau = 'Europe/Lisbon' where id = '${B}'`);
 const fn = await un("select provolatile v, prosecdef d from pg_proc where proname = 'jour_organisation'");
 ok(fn.v === "s" && fn.d === true, "stable et security definer");
 
@@ -99,7 +137,7 @@ await db.exec(lire(MIG));
 ok((await un("select locale from organisations where id = $1", [ZWALD])).locale === "de-CH", "la migration se rejoue sans écraser un réglage fait depuis");
 await db.exec(lire(RETOUR));
 const cols = await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name in ('pays', 'indicatif', 'locale', 'devise')");
-ok(cols.n === 0 && !(await un("select count(*)::int n from pg_proc where proname = 'jour_organisation'")).n, "retour : colonnes et fonction retirées");
+ok(cols.n === 0 && !(await un("select count(*)::int n from pg_proc where proname in ('jour_organisation', 'organisations_fuseau_valide')")).n, "retour : colonnes, fonctions et déclencheur retirés");
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test' where id = $1", [B])).ok, "retour : l'administrateur règle toujours le nom");
 await db.exec(lire(MIG));
 const z2 = await un("select pays, indicatif, locale from organisations where id = $1", [ZWALD]);
