@@ -123,7 +123,7 @@ test("numéro refusé : seul un doublon de numéro renvoie au numéro, et le cli
   // Après le refus, le choix passe au client écrit : le second envoi n'a plus de client à créer.
   assert.equal(aReprendre({ avant, clients, nouveau, ref: "F-1" }).clientId, "neuf");
   const vue = require("node:fs").readFileSync("src/gestion/js/views/nouveau-excursions.mjs", "utf8");
-  assert.ok(vue.indexOf("if (reprendre()) return;\n        if (estDoublonNumero(err))") > 0, "la reprise passe avant le message sur le numéro");
+  assert.ok(vue.indexOf("if (reprendre()) return;\n    if (estDoublonNumero(err))") > 0, "la reprise passe avant le message sur le numéro");
 });
 
 test("reprise : une relecture ignorée est redemandée ; sans vraie relecture, on ne crée rien", async () => {
@@ -135,6 +135,20 @@ test("reprise : une relecture ignorée est redemandée ; sans vraie relecture, o
   assert.equal(await relireVraiment(async () => (n++, "ignore"), { ...sans, essais: 4 }), false);
   assert.equal(n, 4);
   assert.equal(await relireVraiment(async () => { throw new Error("Failed to fetch"); }, sans), false);
+});
+
+test("sans réponse : au bout du délai on le sait, et la même promesse peut être attendue de nouveau", async () => {
+  const { avecDelai } = await calc();
+  let echoir, finir;
+  const promesse = new Promise((r) => (finir = r));
+  const horloge = { planifier: (f) => ((echoir = f), 1), deplanifier: () => {} };
+  const premier = avecDelai(promesse, 10000, horloge);
+  echoir();
+  assert.deepEqual(await premier, { fini: false });
+  const second = avecDelai(promesse, 10000, horloge);
+  finir("dossier");
+  assert.deepEqual(await second, { fini: true, valeur: "dossier" });
+  await assert.rejects(avecDelai(Promise.reject(new Error("coupure")), 10, horloge), /coupure/);
 });
 
 test("défilement : sous l'en-tête collant ; à la souris seulement si le champ est hors de vue, au toucher toujours en haut", async () => {

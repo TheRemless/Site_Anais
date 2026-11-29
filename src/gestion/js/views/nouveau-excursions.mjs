@@ -18,7 +18,7 @@ import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreat
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { ouvrirCourseLibre } from "./course-libre.mjs";
 import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire.mjs";
-import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment } from "../formulaires-calc.mjs";
+import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment, avecDelai, ATTENTE } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
 
 export function nouveauDossierExcursions() {
@@ -285,10 +285,75 @@ export function nouveauDossierExcursions() {
     return true;
   }
 
+  // Pendant l'envoi, les champs ne se touchent plus ; le curseur va sur la phrase qui le dit, jamais au sommet de la page.
+  function geler(oui) {
+    for (const f of formulaire.querySelectorAll("fieldset")) f.inert = oui;
+    racine.toggleAttribute("data-occupe", oui);
+    if (oui) {
+      patience.textContent = tr("Enregistrement en cours.");
+      patience.setAttribute("tabindex", "-1");
+      patience.focus({ preventScroll: true });
+    } else {
+      const surLaPhrase = document.activeElement === patience || document.activeElement === document.body;
+      patience.textContent = "";
+      if (surLaPhrase && bouton.isConnected) bouton.focus({ preventScroll: true });
+    }
+  }
+  function reussie(d) {
+    viderBrouillon();
+    naviguer(`#/dossier/${d.id}`);
+  }
+  function echec(err) {
+    console.warn(err);
+    // Le client a pu être écrit avant le refus : on le reprend dans tous les cas, jamais un second.
+    aEchoue = true;
+    if (reprendre()) return;
+    if (estDoublonNumero(err)) {
+      refusNumero = { valeur: ref.value, message: tr("Ce numéro existe déjà. Modifiez-le.") };
+      controle.soumettre();
+      return;
+    }
+    erreur.replaceChildren(h("p", null, messageEchec(err)));
+    erreur.scrollIntoView({ block: "nearest" });
+  }
+  // Un envoi sans réponse reste « en vol » : « Réessayer » attend sa réponse au lieu d'en lancer un second.
+  let enVol = null;
+  async function attendreEnvoi(promesse, attente) {
+    erreur.replaceChildren();
+    geler(true);
+    const finir = async () => {
+      await attente.fin(tr("Réessayer"));
+      geler(false);
+    };
+    let reponse;
+    try {
+      reponse = await avecDelai(promesse, ATTENTE.long);
+    } catch (err) {
+      enVol = null;
+      await finir();
+      return echec(err);
+    }
+    if (reponse.fini) {
+      enVol = null;
+      return reussie(reponse.valeur);
+    }
+    const premiere = enVol !== promesse;
+    enVol = promesse;
+    await finir();
+    erreur.replaceChildren(h("p", null, tr("Pas de réponse pour l'instant. « Réessayer » attend celle de l'envoi en cours : rien n'est créé deux fois.")));
+    // La réponse arrive sans nouvel essai : on la traite quand même (pendant un essai, c'est lui qui la traite).
+    if (premiere)
+      promesse.then(
+        (d) => enVol === promesse && !garde.occupe && ((enVol = null), reussie(d)),
+        (err) => enVol === promesse && !garde.occupe && ((enVol = null), echec(err))
+      );
+  }
+
   async function creer(e) {
     e.preventDefault();
     await garde.lancer(async () => {
       if (!bouton.isConnected) return;
+      if (enVol) return attendreEnvoi(enVol, boutonEnCours(bouton, { attente: tr("Vérification…") }));
       vidangerDessin();
       if (aEchoue) {
         const relecture = boutonEnCours(bouton, { attente: tr("Vérification…"), long: patience });
@@ -299,30 +364,16 @@ export function nouveauDossierExcursions() {
       }
       erreur.replaceChildren();
       if (!controle.soumettre()) return;
-      const attente = boutonEnCours(bouton, { attente: tr("Création…"), long: patience });
-      racine.setAttribute("data-occupe", "");
+      const attente = boutonEnCours(bouton, { attente: tr("Création…") });
       avantEnvoi ||= { clients: new Set(etat.db.clients.map((c) => c.id)), dossiers: new Set(etat.db.dossiers.map((d) => d.id)) };
       if (selClient.nouveau) nouveauSaisi = { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value };
-      try {
+      // Ce qui part est lu maintenant, d'un bloc.
+      const demandeEnvoi = { client: selClient.valeur ? { id: selClient.valeur } : { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value, hotel: nvHotel.value, chambre: nvChambre.value }, lignes: [...lignes], notes: notes.value, parService: parServiceCreation(services(), saisies), personnes: personnesSaisies() };
+      const envoi = (async () => {
         ref.value = await refDefinitive(ref.value, refProposee, regl);
-        const d = await creerDossierExcursions({ client: selClient.valeur ? { id: selClient.valeur } : { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value, hotel: nvHotel.value, chambre: nvChambre.value }, lignes, notes: notes.value, ref: ref.value, parService: parServiceCreation(services(), saisies), personnes: personnesSaisies() });
-        viderBrouillon();
-        naviguer(`#/dossier/${d.id}`);
-      } catch (err) {
-        console.warn(err);
-        racine.removeAttribute("data-occupe");
-        await attente.fin(tr("Réessayer"));
-        // Le client a pu être écrit avant le refus : on le reprend dans tous les cas, jamais un second.
-        aEchoue = true;
-        if (reprendre()) return;
-        if (estDoublonNumero(err)) {
-          refusNumero = { valeur: ref.value, message: tr("Ce numéro existe déjà. Modifiez-le.") };
-          controle.soumettre();
-          return;
-        }
-        erreur.replaceChildren(h("p", null, messageEchec(err)));
-        erreur.scrollIntoView({ block: "nearest" });
-      }
+        return creerDossierExcursions({ ...demandeEnvoi, ref: ref.value });
+      })();
+      await attendreEnvoi(envoi, attente);
     });
   }
   majClient();

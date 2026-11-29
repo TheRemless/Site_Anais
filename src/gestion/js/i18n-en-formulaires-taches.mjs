@@ -1,5 +1,7 @@
 // Formulaires et tâches (audit du 29.11.2026 : MR-14, MR-15, MV-04) : traductions anglaises, à part.
 export const EN_FORMULAIRES_TACHES = {
+  "Enregistrement en cours.": "Saving.",
+  "Pas de réponse pour l'instant. « Réessayer » attend celle de l'envoi en cours : rien n'est créé deux fois.": "No answer yet. “Try again” waits for the one already sent: nothing is created twice.",
   "Impossible de vérifier ce qui a déjà été enregistré : rien n'est créé. Vérifiez le réseau, puis réessayez.": "Cannot check what was already saved, so nothing is created. Check the network, then try again.",
   "Votre rôle ne permet pas cet enregistrement.": "Your role does not allow this to be saved.",
   "Enregistrement refusé. Réessayez, et signalez-le si cela continue.": "Saving was refused. Try again, and report it if it keeps happening.",

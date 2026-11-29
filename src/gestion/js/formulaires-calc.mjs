@@ -112,6 +112,17 @@ export function aReprendre({ avant, clients = [], dossiers = [], clientChoisi = 
   return { clientId, dossier };
 }
 
+// Attend une réponse, au plus `ms` : { fini: false } si elle n'est pas venue. La promesse, elle, continue : on peut l'attendre de nouveau.
+export function avecDelai(promesse, ms, { planifier = (f, d) => setTimeout(f, d), deplanifier = (m) => clearTimeout(m) } = {}) {
+  return new Promise((ok, ko) => {
+    const minuteur = planifier(() => ok({ fini: false }), ms);
+    promesse.then(
+      (valeur) => (deplanifier(minuteur), ok({ fini: true, valeur })),
+      (err) => (deplanifier(minuteur), ko(err))
+    );
+  });
+}
+
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 // Avant de reprendre après un échec, il faut avoir réellement relu la base. « ignore » (une relecture court déjà) ne prouve rien : on
 // attend et on redemande. Rend false si la relecture n'a pas pu se faire : rien ne doit alors être créé.
