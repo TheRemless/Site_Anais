@@ -54,10 +54,10 @@ await membre("taxi", ent.taxi, "Administrateur");
 
 const evts = async () => (await db.query("select type, conversation_id, message_id, details from notifications_evenements order by id")).rows;
 const msg = (sens, texte, extra = {}) => JSON.stringify({ sens, origine: sens === "entrant" ? "client" : "gestion", type: "text", texte, medias: [], envoye_le: new Date().toISOString(), ...extra });
-const r1 = (await un("select whatsapp_ranger($1, '+66800000008', null, $2::jsonb) r", [ORG, msg("entrant", "Code 1234 secret")])).r;
+const r1 = (await un("select whatsapp_ranger($1, '+66800000008', null, $2::jsonb) r", [ORG, msg("entrant", "Code zqx-texte-du-client-zqx secret")])).r;
 let e = await evts();
 ok(e.length === 1 && e[0].type === "whatsapp.message_recu" && e[0].message_id === r1.message_id, "un message reçu écrit « whatsapp.message_recu »");
-ok(!JSON.stringify(e[0]).includes("1234"), "aucun texte de message dans l'événement");
+ok(!JSON.stringify(e[0]).includes("zqx-texte-du-client-zqx"), "aucun texte de message dans l'événement (marqueur hors a-f : jamais dans un uuid)");
 const r2 = (await un("select whatsapp_ranger($1, '+66800000008', null, $2::jsonb) r", [ORG, msg("sortant", "Réponse", { statut_envoi: "envoi" })])).r;
 ok((await evts()).length === 1, "un message envoyé n'écrit rien");
 await db.query("update whatsapp_messages set statut_envoi = 'envoye' where id = $1", [r2.message_id]);
