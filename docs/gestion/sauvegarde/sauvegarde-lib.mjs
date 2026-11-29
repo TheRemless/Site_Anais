@@ -106,30 +106,147 @@ export function verifier(sauvegarde) {
 // Script SQL qui recharge les données dans une base dont le schéma est déjà recréé (docs/gestion/sauvegarde/README.md) : il vide d'abord les tables de la sauvegarde. Les déclencheurs et les clés étrangères sont
 // coupés pendant le chargement (session_replication_role = replica) : l'ordre des tables n'a pas d'importance et les résumés ne sont pas recalculés. Les colonnes
 // d'identité reçoivent leurs valeurs d'origine, puis leur séquence est remise après la plus grande.
-export function sqlDeRestauration(sauvegarde) {
+// Il s'exécute avec le rôle postgres de Supabase, qui n'est pas propriétaire de auth ni de storage : pas de « restart identity », qui l'exige pour les séquences atteintes
+// en cascade. Les colonnes écrites sont lues dans la base qui reçoit, au moment de l'exécution (le fichier .gsb ne dit pas lesquelles sont calculées) : les colonnes
+// calculées sont refaites par la base, un schéma public plus récent que la sauvegarde est refusé, une colonne remplie qui n'existe plus arrête tout.
+// Les lignes d'une table partent par paquets : PostgreSQL refuse un jsonb de plus de 256 Mo (les fichiers de l'assistant pèsent jusqu'à 14 Mo par ligne).
+// Une ligne plus grosse qu'un paquet part seule.
+function paquets(lignes, taille) {
+  const sortie = [];
+  let paquet = [], poids = 0;
+  for (const ligne of lignes) {
+    const json = JSON.stringify(ligne);
+    if (paquet.length && poids + json.length > taille) { sortie.push(paquet); paquet = []; poids = 0; }
+    paquet.push(json);
+    poids += json.length;
+  }
+  if (paquet.length) sortie.push(paquet);
+  return sortie.map((p) => `[${p.join(",")}]`);
+}
+
+export function sqlDeRestauration(sauvegarde, { taillePaquet = 8 * 1024 * 1024 } = {}) {
   const tout = JSON.stringify(sauvegarde.tables);
-  let tag;
-  do tag = `gsb${crypto.randomBytes(6).toString("hex")}`; while (tout.includes(`$${tag}$`));
+  let alea;
+  do alea = crypto.randomBytes(6).toString("hex"); while (tout.includes(alea));
+  const donnees = `$gsb${alea}$`;
+  const bloc = `$bloc${alea}$`;
+  const texte = (s) => `'${String(s).replaceAll("'", "''")}'`;
   const sortie = [
     `-- Restauration de la sauvegarde Gestion du ${sauvegarde.manifest.date}${sauvegarde.manifest.projet ? ` (projet ${sauvegarde.manifest.projet})` : ""}.`,
     "-- À exécuter APRÈS avoir recréé le schéma (voir README). Contient des données personnelles : ne pas conserver ce fichier.",
     "-- ATTENTION : ce script VIDE les tables de la sauvegarde avant de les recharger (le schéma recréé contient déjà des données de départ : entreprises, rôles).",
     "-- Ne l'exécutez que sur la base à reconstruire, jamais sur une base en service dont vous voulez garder le contenu.",
+    // Sans cela, psql continue après une erreur et rend 0 : l'échec passerait pour une réussite.
+    "\\set ON_ERROR_STOP on",
+    "\\if :{?schema_different}",
+    "\\else",
+    "\\set schema_different non",
+    "\\endif",
+    "\\if :{?ecraser}",
+    "\\else",
+    "\\set ecraser non",
+    "\\endif",
     "begin;",
     "set local session_replication_role = replica;",
-    `truncate table ${Object.keys(sauvegarde.tables).map((n) => n.split(".").map(ident).join(".")).join(", ")} restart identity cascade;`,
+    "set local gestion.ecraser = :'ecraser';",
+    "set local gestion.schema_different = :'schema_different';",
+    // Une base qui a déjà des comptes ou des organisations est peut-être en service : refus, sauf demande explicite (-v ecraser=oui).
+    `do ${bloc}
+declare
+  occupee boolean := false;
+begin
+  if current_setting('gestion.ecraser') = 'oui' then
+    return;
+  end if;
+  if to_regclass('auth.users') is not null then
+    execute 'select exists (select 1 from auth.users)' into occupee;
+  end if;
+  if not occupee and to_regclass('public.organisations') is not null then
+    execute 'select exists (select 1 from public.organisations)' into occupee;
+  end if;
+  if occupee then
+    raise exception 'Cette base contient déjà des comptes ou des organisations : rien n''est écrit. La restauration remplace tout son contenu ; si c''est bien voulu, relancez psql avec -v ecraser=oui.';
+  end if;
+end
+${bloc};`,
+    `truncate table ${Object.keys(sauvegarde.tables).map((n) => n.split(".").map(ident).join(".")).join(", ")} cascade;`,
   ];
+  // Le schéma de la base ne doit rien avoir de plus que la photo prise avec la sauvegarde : les reprises de données d'une migration passée sur la base vide
+  // seraient écrasées par le chargement, sans message. Seul public est comparé : Supabase fait évoluer auth et storage lui-même.
+  const photo = sauvegarde.schema;
+  if (photo?.colonnes?.length) {
+    const connu = { colonnes: {}, fonctions: photo.fonctions ? Object.fromEntries(photo.fonctions.map((f) => [f.proname, true])) : null };
+    for (const c of photo.colonnes) if (c.table_schema === "public") (connu.colonnes[c.table_name] ||= {})[c.column_name] = true;
+    sortie.push(`do ${bloc}
+declare
+  p jsonb := ${donnees}${JSON.stringify(connu)}${donnees}::jsonb;
+  ecarts text;
+begin
+  if current_setting('gestion.schema_different') = 'oui' then
+    return;
+  end if;
+  select string_agg(e, ', ' order by e) into ecarts from (
+    select 'table ' || c.relname as e from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not (p -> 'colonnes') ? c.relname::text
+    union all
+    select 'colonne ' || c.relname || '.' || a.attname from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and (p -> 'colonnes') ? c.relname::text and not (p -> 'colonnes' -> c.relname::text) ? a.attname::text
+    union all
+    select distinct 'fonction ' || f.proname from pg_proc f
+      where jsonb_typeof(p -> 'fonctions') = 'object' and f.pronamespace = 'public'::regnamespace and f.prokind = 'f' and not (p -> 'fonctions') ? f.proname::text
+        and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = f.oid and d.deptype = 'e')
+  ) x;
+  if ecarts is not null then
+    raise exception 'Le schéma de la base est plus récent que la sauvegarde, rien n''est écrit. En plus dans la base : %. Recréez le schéma au commit de la date de la sauvegarde (README). Après vérification seulement : -v schema_different=oui.', ecarts;
+  end if;
+end
+${bloc};`);
+  }
   for (const [nom, lignes] of Object.entries(sauvegarde.tables)) {
-    if (!lignes.length) continue;
-    const [s, t] = nom.split(".");
-    sortie.push(`insert into ${ident(s)}.${ident(t)} overriding system value select * from jsonb_populate_recordset(null::${ident(s)}.${ident(t)}, $${tag}$${JSON.stringify(lignes)}$${tag}$::jsonb);`);
+    const table = nom.split(".").map(ident).join(".");
+    const colonnes = `from pg_attribute a where a.attrelid = ${texte(table)}::regclass and a.attnum > 0 and not a.attisdropped`;
+    for (const paquet of paquets(lignes, taillePaquet)) sortie.push(`do ${bloc}
+declare
+  d jsonb := ${donnees}${paquet}${donnees}::jsonb;
+  ecrites text;
+  lues text;
+  absentes text;
+begin
+  select string_agg(k, ', ' order by k) into absentes from jsonb_object_keys(d -> 0) k
+    where not exists (select 1 ${colonnes} and a.attname = k) and exists (select 1 from jsonb_array_elements(d) l where l -> k <> 'null'::jsonb);
+  if absentes is not null then
+    raise exception 'colonne(s) de la sauvegarde absente(s) de la table % : %. Recréez le schéma au commit de la date de la sauvegarde puis recommencez.', ${texte(nom)}, absentes;
+  end if;
+  -- Dans le fichier, la valeur JSON « null » et l'absence de valeur s'écrivent pareil. Une colonne json obligatoire ne pouvait contenir que la première.
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum),
+      string_agg(case when a.attnotnull and a.atttypid in ('json'::regtype, 'jsonb'::regtype) then format('coalesce(%I, ''null'')', a.attname) else quote_ident(a.attname) end, ', ' order by a.attnum)
+    into ecrites, lues ${colonnes} and a.attgenerated = '' and (d -> 0) ? a.attname::text;
+  execute format('insert into %s (%s) overriding system value select %s from jsonb_populate_recordset(null::%s, $1)', ${texte(table)}, ecrites, lues, ${texte(table)}) using d;
+end
+${bloc};`);
   }
   for (const c of (sauvegarde.schema && sauvegarde.schema.colonnes) || []) {
-    if (c.is_identity === "YES" && (sauvegarde.tables[`${c.table_schema}.${c.table_name}`] || []).length) {
+    if ((c.is_identity === "YES" || String(c.column_default || "").startsWith("nextval(")) && (sauvegarde.tables[`${c.table_schema}.${c.table_name}`] || []).length) {
       sortie.push(`select setval(pg_get_serial_sequence('${ident(c.table_schema)}.${ident(c.table_name)}', '${c.column_name}'), coalesce((select max(${ident(c.column_name)}) from ${ident(c.table_schema)}.${ident(c.table_name)}), 1));`);
     }
   }
-  sortie.push("commit;", "");
+  // Avant de valider : chaque table contient autant de lignes que le manifeste en annonce, sinon tout est annulé.
+  const attendues = Object.entries(sauvegarde.tables).map(([nom, lignes]) => ({ nom, t: nom.split(".").map(ident).join("."), n: sauvegarde.manifest.tables?.[nom]?.lignes ?? lignes.length }));
+  sortie.push(`do ${bloc}
+declare
+  a record;
+  n bigint;
+begin
+  for a in select * from jsonb_to_recordset(${donnees}${JSON.stringify(attendues)}${donnees}::jsonb) as x(nom text, t text, n bigint) loop
+    execute format('select count(*) from %s', a.t) into n;
+    if n <> a.n then
+      raise exception 'table % : % ligne(s) après chargement au lieu de %. Rien n''est écrit.', a.nom, n, a.n;
+    end if;
+  end loop;
+end
+${bloc};`);
+  const total = attendues.reduce((somme, a) => somme + a.n, 0);
+  sortie.push("commit;", `\\echo 'Restauration terminée : ${total} lignes dans ${attendues.length} tables, comptées et conformes.'`, "");
   return sortie.join("\n");
 }
 
