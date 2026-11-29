@@ -208,3 +208,36 @@ test("R381-14 : le compteur et la phrase parlent des étapes obligatoires affich
   const acc = listeAccueil(lignes, { entiteId: "a" });
   assert.deepEqual([acc.obligatoiresFaites, acc.obligatoiresTotal, acc.restantesIci, acc.autresEntreprises, acc.restantes], [1, 3, 2, 1, 3]);
 });
+
+// R381-17 : pour chaque modèle (avec et sans site publié, avec et sans l'option WhatsApp), chaque bouton « Ouvrir » mène à une route qui
+// existe et à un écran que le modèle a : jamais un retour silencieux à l'accueil.
+import { moduleAllume, moduleDeLEcran } from "../src/gestion/js/modules.mjs";
+test("R381-17 : chaque lien de la liste ouvre un écran qui existe pour le modèle", () => {
+  const app = fs.readFileSync(new URL("../src/gestion/js/app.mjs", import.meta.url), "utf8");
+  const routes = [...app.matchAll(/^\s*\[\/(\^#[^\n]*?\$)\/, "([a-z_]+)"/gm)].map((m) => ({ re: new RegExp(m[1]), cle: m[2] }));
+  assert.ok(routes.length > 20, "routes lues dans app.mjs");
+  for (const modele of ["travel_planner", "tour_agency", "transfers"]) {
+    for (const publieSite of [false, true]) {
+      for (const options of [[], ["whatsapp"]]) {
+        const e = { ...neuve(modele), publie_site: publieSite };
+        const contexte = { reglages: e.reglages, publieSite };
+        const lignes = calculerEtapes({ entreprises: [e], options });
+        const acc = listeAccueil(lignes, { entiteId: E1, partenaires: moduleAllume("partenaires", contexte), site: moduleAllume("demandes_site", contexte) });
+        for (const l of acc.etapes.filter((x) => x.lien)) {
+          const route = routes.find((r) => r.re.test(l.lien));
+          assert.ok(route, `${modele} : ${l.etape} → ${l.lien} sans route`);
+          const m = moduleDeLEcran(route.cle);
+          assert.ok(!m || moduleAllume(m.id, contexte), `${modele}, site ${publieSite} : ${l.etape} → ${l.lien}, écran « ${route.cle} » absent`);
+        }
+        assert.equal(lignes.some((x) => x.etape === "site"), modele !== "travel_planner" && publieSite, `${modele}, site ${publieSite} : étape Site`);
+      }
+    }
+  }
+});
+
+test("R381-17 : la clé de session lue par la vue est celle de la bibliothèque embarquée", () => {
+  const lib = fs.readFileSync(new URL("../src/gestion/vendor/supabase.mjs", import.meta.url), "utf8");
+  assert.ok(lib.includes('`sb-${new URL(this.authUrl).hostname.split(".")[0]}-auth-token`'), "supabase-js a changé sa clé de stockage : revoir jeton() dans views/mise-en-route.mjs");
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
+  assert.ok(vue.includes('`sb-${new URL(CONFIG.SUPABASE_URL).hostname.split(".")[0]}-auth-token`'));
+});
