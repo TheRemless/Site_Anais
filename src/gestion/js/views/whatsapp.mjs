@@ -39,7 +39,7 @@ import { estNonTransmis, repereManque, conversationManque, TEXTE_NON_TRANSMIS, L
 import { clientCommun } from "../whatsapp-pret-calc.mjs";
 import { FILTRE_PRET, filtrePretDisponible, filtrerPretes, nombrePretes, resumeLignePret, cartePret, videPret } from "./whatsapp-pret.mjs";
 // Étapes des conversations de clients (migration 105), à part dans whatsapp-etapes.mjs.
-import { etapesDisponibles, conversationClient, filtresEtapes, estFiltreEtape, filtrerParEtape, dansEntreprise, aTrierNonClient, pastillesEtapes, blocEtapes, basculerIA } from "./whatsapp-etapes.mjs";
+import { etapesDisponibles, conversationClient, filtresEtapes, estFiltreEtape, filtrerParEtape, dansEntreprise, aTrierNonClient, pastillesEtapes, blocEtapes, basculerIA, etapesDe } from "./whatsapp-etapes.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 // Écran fluide (29.11.2026) : mise à jour sur place au lieu d'un redessin complet, fils gardés en mémoire, bulle « envoi en cours ».
 import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId, curseurDe } from "../whatsapp-direct-calc.mjs";
@@ -100,11 +100,15 @@ const dossierDe = (c) => (c && c.dossier_id ? (etat.brut.dossiers || []).find((x
 // lignes reconstruites puis comparées coûtaient 25 ms par message reçu). Tout ce que la ligne affiche y entre, heures relatives comprises.
 // Filtre « Prêt à réserver » : la ligne lit aussi les dossiers, elle est toujours refaite.
 let repriseLignes = null;
+// R371-04 : les pastilles d'étape (dossiers, réservations, vouchers : hors de la conversation) et le nom de la personne attribuée (équipe lue à
+// part) y entrent aussi, sinon une réservation confirmée laissait « Prix envoyé » et une attribution lue avant l'équipe « une personne ».
 function cleLigne(c, prop, ouverte) {
   if (filtre === FILTRE_PRET.valeur || filtre === "etape:pret") return null;
   const e = c.entite_id ? entite(c.entite_id) : null;
   const att = attenteClient(c, prop);
-  return JSON.stringify([langueActive(), ouverte, c, prop || null, e ? [e.nom, marqueEntite(e)] : null, nomConversation(c, clientDe(c)), c.dernier_message_le ? quand(c.dernier_message_le, { langue: langueActive() }) : "", att ? [att.texte, att.urgent] : null, etapesDisponibles()]);
+  const etapes = etapesDisponibles() && conversationClient(c) ? etapesDe(c) : null;
+  const assigne = attributionActive() && c.assigne_a ? [nomEquipier(c.assigne_a), c.assigne_a === moiId()] : null;
+  return JSON.stringify([langueActive(), ouverte, c, prop || null, e ? [e.nom, marqueEntite(e)] : null, nomConversation(c, clientDe(c)), c.dernier_message_le ? quand(c.dernier_message_le, { langue: langueActive() }) : "", att ? [att.texte, att.urgent] : null, etapesDisponibles(), etapes, assigne]);
 }
 function ligneConversation(c, prop, ouverte) {
   const cle = cleLigne(c, prop, ouverte);

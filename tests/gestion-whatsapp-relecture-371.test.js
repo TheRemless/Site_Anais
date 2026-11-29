@@ -91,3 +91,16 @@ test("R371-03 : le filtre PostgREST et les deux magasins suivent le même curseu
   assert.match(lire("src/gestion/js/store-local.mjs"), /\(!avant \|\| avantCurseur\(m, avant\)\)\)\.sort\(ordreMessages\)/);
   assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /whatsappMessages\(c\.id, \{ avant: curseurDe\(plusAncien\), limite: FENETRE_MESSAGES \}\)/);
 });
+
+// ---- R371-04 : la clé d'une ligne contient les étapes et le nom de la personne attribuée -----------------------------------------------------
+test("R371-04 : une ligne est refaite quand ses étapes ou le nom de l'équipier changent", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  const cle = vue.slice(vue.indexOf("function cleLigne("), vue.indexOf("function ligneConversation("));
+  assert.match(cle, /const etapes = etapesDisponibles\(\) && conversationClient\(c\) \? etapesDe\(c\) : null;/, "comme pastillesEtapes dans la ligne");
+  assert.match(cle, /const assigne = attributionActive\(\) && c\.assigne_a \? \[nomEquipier\(c\.assigne_a\), c\.assigne_a === moiId\(\)\] : null;/);
+  assert.match(cle, /etapesDisponibles\(\), etapes, assigne\]\);/);
+  // Tout ce que ligneNeuve lit hors de `c` et de la proposition entre dans la clé.
+  const ligne = vue.slice(vue.indexOf("function ligneNeuve("), vue.indexOf("function marquerTouchee("));
+  for (const lu of ["pastillesEtapes(c)", "nomEquipier(c.assigne_a)", "moiId()", "attenteClient(c, prop)", "nomConversation(c, clientDe(c))"]) assert.ok(ligne.includes(lu), lu);
+  for (const cles of ["etapesDe(c)", "nomEquipier(c.assigne_a)", "moiId()", "attenteClient(c, prop)", "nomConversation(c, clientDe(c))"]) assert.ok(cle.includes(cles), cles);
+});
