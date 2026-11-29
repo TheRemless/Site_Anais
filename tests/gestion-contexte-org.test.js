@@ -166,14 +166,14 @@ test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jou
   for (const c of ["pays", "indicatif", "locale", "devise"]) assert.match(r, new RegExp(`drop column if exists ${c};`));
   assert.match(r, /drop function if exists jour_organisation\(uuid\);/);
   assert.match(r, /drop trigger if exists organisations_fuseau_valide on organisations;/);
-  // R375-06 : le jour ne se lit que pour l'organisation de l'appelant ; retour-157 refusé tant que la 160 est en place.
+  // Fuite G3 (PR 379) : le jour ne se lit que pour l'organisation de l'appelant ; retour-157 refusé tant que la 160 est en place.
   assert.match(m, /where o\.id = p_org and organisation_visible\(o\.id\)\), 'UTC'\)\)::date/);
   assert.match(m, /revoke all on function organisation_visible\(uuid\) from public, anon, authenticated;/);
   assert.match(r, /drop function if exists organisation_visible\(uuid\);/);
   assert.match(r, /prosrc like '%organisation_visible%'/);
 });
 
-test("migration 160 : organisation_de ne répond qu'à qui voit l'organisation, mêmes droits, retour à la définition de la 42 (R375-06)", () => {
+test("migration 160 : organisation_de ne répond qu'à qui voit l'organisation, mêmes droits, retour à la définition de la 42 (fuite G3, PR 379)", () => {
   const m = lire("docs/gestion/migration-160-organisation-de.sql");
   assert.match(m, /select x\.organisation_id from entites x where x\.id = e and organisation_visible\(x\.organisation_id\)/);
   assert.match(m, /to_regprocedure\('public\.organisation_visible\(uuid\)'\) is null/, "refusée sans la 157");
@@ -280,4 +280,19 @@ test("Administration : aucun fuseau proposé que la base refuserait (R375-02)", 
   const courts = a.match(/const FUSEAUX_COURTS = \[([^\]]*)\]/)[1].match(/"[^"]+"/g).map((x) => x.slice(1, -1));
   for (const z of courts) assert.doesNotThrow(() => new Intl.DateTimeFormat("en", { timeZone: z }), z);
   assert.ok(!courts.includes("Asia/Bali"), "Asia/Bali n'est pas un fuseau IANA");
+});
+
+test("Administration : un pays hors de la liste reste choisi, Enregistrer sans rien toucher le garde (R375-06)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  // Le vrai code de optionsPays, exécuté avec la table PAYS du module et un nom de pays simple.
+  const src = a.match(/const optionsPays = [\s\S]*?\.sort\(\(a, b\) => a\.nom\.localeCompare\(b\.nom\)\);/)[0];
+  const optionsPays = new Function("PAYS", "nomPays", `${src} return optionsPays;`)(E.PAYS, (c) => "Pays " + c);
+  assert.ok(!E.PAYS.LK, "LK n'est pas dans la liste des 30");
+  const avecLK = optionsPays("LK").map((p) => p.code);
+  assert.ok(avecLK.includes("LK") && avecLK.length === Object.keys(E.PAYS).length + 1, "le pays enregistré est ajouté aux options");
+  assert.equal(optionsPays("PT").length, Object.keys(E.PAYS).length, "un pays déjà listé n'est pas doublé");
+  assert.equal(optionsPays(null).length, Object.keys(E.PAYS).length);
+  assert.match(a, /\.\.\.optionsPays\(o\.pays\)\.map\(/);
+  assert.match(a, /pays\.value = o\.pays \|\| "";/, "la valeur affichée est celle de la base, listée ou non");
+  assert.match(a, /pays: pays\.value \|\| null/);
 });

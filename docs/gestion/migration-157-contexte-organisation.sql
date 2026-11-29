@@ -5,7 +5,7 @@
 -- Seulement si ses valeurs sont encore vides : rejouer la migration ne défait pas un réglage fait depuis.
 -- jour_organisation(p_org) donne la date du jour dans le fuseau de l'organisation. Elle ne remplace encore aucun current_date (lot L13).
 -- Elle est ouverte aux comptes connectés et à la clé de service : une politique RLS, une valeur par défaut ou un déclencheur l'appellent avec
--- le rôle de la personne (relecture R375-01). Elle ne rend qu'une date, et seulement pour l'organisation de l'appelant (relecture R375-06,
+-- le rôle de la personne (relecture R375-01). Elle ne rend qu'une date, et seulement pour l'organisation de l'appelant (fuite relevée par le garde-fou G3 de la PR 379,
 -- organisation_visible) : pour une autre organisation, la même réponse que pour un identifiant inconnu, le jour UTC.
 -- Le fuseau d'une organisation doit être un nom que la base connaît (pg_timezone_names) : « Asia/Bali » ou « Bangkok » faisaient échouer
 -- `at time zone` à l'exécution, et « +07 » se lisait UTC−7 (notation POSIX) quand l'écran lisait UTC+7 (relecture R375-02).
@@ -58,7 +58,7 @@ drop trigger if exists organisations_fuseau_valide on organisations;
 create trigger organisations_fuseau_valide before insert or update of fuseau on organisations
   for each row execute function organisations_fuseau_valide();
 
--- 5. Qui voit une organisation (relecture R375-06). Un compte (rôle authenticated ou anon, posé par l'API) ne voit que la sienne, l'éditeur
+-- 5. Qui voit une organisation (fuite relevée par le garde-fou G3 de la PR 379). Un compte (rôle authenticated ou anon, posé par l'API) ne voit que la sienne, l'éditeur
 -- les voit toutes. La clé de service, pg_cron et le propriétaire (aucun rôle de l'API) voient tout. Dans une fonction security definer,
 -- current_setting('role') et auth.uid() restent ceux de l'appelant : le contrôle vaut aussi à travers les fonctions qui appellent
 -- jour_organisation() ou organisation_de() (migration 160). Un compte partenaire a son organisation dans profils : il voit la sienne.
