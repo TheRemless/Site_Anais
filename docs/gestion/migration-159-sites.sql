@@ -84,13 +84,19 @@ begin
     end if;
     toutes := toutes || array(select jsonb_array_elements_text(p->'origines'));
   end loop;
+  -- Un navigateur n'envoie jamais le port par défaut : « :443 » écrirait une adresse qui ne reçoit rien (R378-12).
+  if exists (select 1 from unnest(toutes) x where x ~ ':443$') then
+    raise exception 'Origine avec le port 443 : l''écrire sans port' using errcode = '23514';
+  end if;
   if (select count(*) from unnest(toutes)) <> (select count(distinct x) from unnest(toutes) x) then
     raise exception 'Une origine est écrite deux fois dans ce site' using errcode = '23505';
   end if;
   -- Une origine désigne un seul site : verrou pour que deux écritures simultanées ne prennent pas la même.
   perform pg_advisory_xact_lock(hashtext('sites_origines'));
+  -- Comparée sans « www. » (R378-12) : www.exemple.com et exemple.com sont le même site, ils ne peuvent pas appartenir à deux organisations.
   foreach o in array toutes loop
-    if exists (select 1 from sites s where s.id <> new.id and (o = any (s.origines) or exists (select 1 from jsonb_array_elements(s.pages_privees) q where q->'origines' ? o))) then
+    if exists (select 1 from sites s, lateral (select unnest(s.origines) union all select jsonb_array_elements_text(q->'origines') from jsonb_array_elements(s.pages_privees) q) a(x)
+      where s.id <> new.id and regexp_replace(a.x, '^https://www\.', 'https://') = regexp_replace(o, '^https://www\.', 'https://')) then
       raise exception 'Cette origine appartient déjà à un autre site' using errcode = '23505';
     end if;
   end loop;

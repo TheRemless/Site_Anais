@@ -101,6 +101,8 @@ ok(!(await essaieEditeur(siteB, [ORG_B, ["https://autre-b.example"], ["secret"],
 ok(!(await essaieEditeur(siteB, [ORG_B, ["https://secrettravelandtour.com"], ["agence"], []])).ok, "ni avec l'origine du site de Zwald");
 ok(!(await essaieEditeur(siteB, [ORG_B, ["https://zwaldtravelplanner.com"], ["agence"], []])).ok, "ni avec l'origine d'une page privée de Zwald");
 ok(!(await essaieEditeur(siteB, [ORG_B, ["http://agence-test.example/chemin"], ["agence"], []])).ok, "une origine sans https ou avec un chemin est refusée");
+ok(!(await essaieEditeur(siteB, [ORG_B, ["https://secrettravelandtour.com:443"], ["agence"], []])).ok, "R378-12 : le port 443 est refusé");
+ok(!(await essaieEditeur(siteB, [ORG_B, ["https://www.zwaldtravelplanner.com"], ["agence"], []])).ok && !(await essaieEditeur(siteB, [ORG_B, ["https://www.agence-test.example"], ["agence"], []])).ok, "R378-12 : www et sans www sont le même site entre organisations");
 ok(!(await comme("marc", siteB, [ORG_B, ["https://marc.example"], ["agence"], []])).ok, "l'administrateur ne crée pas de site lui-même (il ne réserve pas l'adresse d'une autre agence)");
 ok(!(await comme("marc", siteB, [ZWALD, ["https://pirate.example"], ["secret"], []])).ok, "ni dans Zwald");
 ok(!(await comme("marc", `update sites set origines = '{https://pirate.example}' where id = '${idB}'`)).ok, "ni ne change les adresses de son site");
