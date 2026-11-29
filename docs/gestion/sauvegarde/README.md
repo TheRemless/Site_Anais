@@ -85,9 +85,10 @@ Le fichier ne contient que des lignes. Ni les migrations ni la restauration ne p
 - [ ] **Déployer les fonctions**, depuis un worktree propre sur `origin/master` : `GESTION_PROJET=PROJET scripts/deployer-gestion.sh --tout` (voir `../deployer-gestion.md`).
 - [ ] **Tâches pg_cron** (SQL Editor, `PROJET` et `RAPPELS_SECRET` remplacés, la requête effacée de l'historique ensuite), puis `../cron-whatsapp-reprise.sql`, qui se copie du job `rappels-h1` :
   ```sql
-  select cron.schedule('rappels-h1', '*/5 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type": "h1"}'::jsonb, timeout_milliseconds := 30000)$$);
-  select cron.schedule('rappels-auto', '0 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type": "auto"}'::jsonb, timeout_milliseconds := 30000)$$);
+  select cron.schedule('rappels-h1', '*/5 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type":"h1"}'::jsonb, timeout_milliseconds := 30000)$$);
+  select cron.schedule('rappels-auto', '0 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type":"auto"}'::jsonb, timeout_milliseconds := 30000)$$);
   ```
+  Le corps s'écrit sans espace : d'autres fichiers le remplacent tel quel. Puis `ameliorations-suivi` (`../ameliorations.md`) si les améliorations sont utilisées.
 - [ ] **Secrets Vault** : à recréer s'il y en avait (aucune migration jusqu'à la 134 n'en pose).
 - [ ] **Authentification** (tableau de bord) : inscriptions fermées, **Site URL** et **Redirect URLs** (`../mise-en-route.md`), envoi d'e-mails (SMTP).
 - [ ] **Adresse et clé publique du nouveau projet** : `git grep -l ANCIEN_PROJET` donne les fichiers (dont `src/gestion/js/config.mjs`, la politique de sécurité de `netlify.toml`, `src/js/carnet-booking.js`, `scripts/deployer-gestion.sh`), puis publier.
