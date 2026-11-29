@@ -44,6 +44,15 @@ export function envoiEnDoute(messages, maintenant = Date.now()) {
   return liste.length ? liste[liste.length - 1] : null;
 }
 
+// Une réponse préparée restée « envoi » à l'écran alors que son message est confirmé (Telnyx l'a pris) : la boîte n'a pas encore relu la
+// proposition, ou son solde a échoué. Rien à vérifier. Un envoi encore sans résultat dans la conversation garde la carte.
+const CONFIRMES = new Set(["envoye", "remis", "lu"]);
+export function envoiConfirme(p, messages) {
+  const depuis = Date.parse((p && p.cree_le) || "");
+  const envois = (messages || []).filter((m) => m && m.origine === "gestion" && !m.automatique && Date.parse(m.envoye_le) >= depuis);
+  return envois.some((m) => CONFIRMES.has(m.statut_envoi)) && !envois.some((m) => m.statut_envoi === "envoi");
+}
+
 // Libellé discret du statut d'un message sortant, sous la bulle. Rien pour un message du client ou sans statut connu.
 export function statutEnvoi(m, maintenant = Date.now()) {
   if (!m || m.sens !== "sortant") return null;

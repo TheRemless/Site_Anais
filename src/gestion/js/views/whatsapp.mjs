@@ -24,7 +24,7 @@ import {
   propositionAJour, entrepriseProposee, reponsesDe, preparationAuto, raisonSansReponse, erreurPreparer, libelleErreurProposition,
   apercuConversation, attenteClient, LIBELLE_SUPPRIME, morceauxReponse, entreprisePourAssistant, nomSaisi, patchNom, NOM_MAX, aTraiter,
 } from "../whatsapp-calc.mjs";
-import { envoiAVerifier, envoiEnDoute, statutEnvoi, prochainChangement } from "../whatsapp-fiabilite-calc.mjs";
+import { envoiAVerifier, envoiEnDoute, envoiConfirme, statutEnvoi, prochainChangement } from "../whatsapp-fiabilite-calc.mjs";
 import { TYPES_CONTACT, typeContact, patchType, toastType } from "../apporteurs-calc.mjs";
 import { blocApporteurWhatsApp } from "./apporteurs.mjs";
 import { noteTypeDeduit } from "./whatsapp-type.mjs";
@@ -1063,6 +1063,7 @@ function carteProposition(c, p, messages) {
     // Moins de 30 secondes : l'appel est peut-être encore en cours. Au-delà, la carte « Vérifiez dans WhatsApp » du fil prend le relais ;
     // une réponse restée « envoi » sans message (avant la migration 64) l'a aussi.
     if (messages.some((m) => envoiAVerifier(m) === "attente")) return h("section", { class: "wa-prop en-cours", "aria-live": "polite" }, h("p", { class: "agent-etape" }, h("span", { class: "agent-point", "aria-hidden": "true" }), tr("Envoi en cours depuis Gestion…")));
+    if (envoiConfirme(p, messages)) return h("p", { class: "wa-prop-fait" }, icone("coche", 16), tr(TRAITEE_PAR.gestion));
     return envoiEnDoute(messages) ? null : carteVerifier(c, null);
   }
   // « Fait » ne vaut que pour une proposition au moins aussi récente que le dernier message du client.
