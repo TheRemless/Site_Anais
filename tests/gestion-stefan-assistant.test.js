@@ -13,6 +13,7 @@ import { lireConversation } from "../supabase/functions/agent/whatsapp-lecture.j
 import { consignes, blocApprentissages } from "../supabase/functions/agent/prompt.js";
 import { demandeAgent, demandeTri, lireDecision, nomClientSur, nomAEcrire, parametresTri, promptPreparation } from "../supabase/functions/whatsapp/proposer.js";
 import { blocTon } from "../supabase/functions/whatsapp/ton.js";
+import { zwald } from "./aides-zwald.mjs";
 import { ficheAMettreAJour } from "../src/gestion/js/whatsapp-calc.mjs";
 
 const lire = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -128,7 +129,8 @@ test("questions au client : seulement ce qui change la réservation, le voucher 
   assert.match(s, /sièges enfant ou bébé \(avec l'âge des enfants si besoin\) et le nom de famille du client/);
   assert.doesNotMatch(s, /pour un transfert, les bagages\. Demande ce qui manque/, "les bagages ne sont plus exigés d'office");
   // Les règles déjà en place restent : paiement d'avance des bateaux, jamais un net vers le client.
-  assert.match(s, /réservation n'est confirmée qu'après paiement/);
+  assert.match(consignes({ entreprise: "VIP Taxi Lanta", reglages: zwald({ fonctionnement: "taxi" }), prenomEquipe: "Nani" }), /réservation n'est confirmée qu'après paiement/);
+  assert.doesNotMatch(s, /réservation n'est confirmée qu'après paiement/, "lot L5 : sans les réglages de Zwald, aucune règle des bateaux");
   assert.match(s, /Jamais de prix d'achat, de net, de marge, de commission/);
   assert.doesNotMatch(s, /\b[A-ZÉ]{4,}\b(?<!VIP)/, "pas de mots en majuscules");
   // La boîte WhatsApp suit les mêmes consignes ; sa demande le rappelle.
@@ -145,7 +147,8 @@ test("signature : jamais chez Secret et Taxi, même si les exemples ou les messa
   // Le ton de Nani : un message type signé « VIP Taxi Lanta 🌴 » perd sa signature dans l'exemple.
   const paires = [{ client: "price?", nani: "2 vans 10,000 THB\nHave a nice day ☀️\nVIP Taxi Lanta 🌴", le: "2026-11-20" }];
   const ton = blocTon({ paires, signatures: ["VIP Taxi Lanta"] });
-  assert.match(ton, /Nani : 2 vans 10,000 THB\n/);
+  assert.match(blocTon({ paires, signatures: ["VIP Taxi Lanta"], qui: "Nani" }), /Nani : 2 vans 10,000 THB\n/);
+  assert.match(ton, /l'équipe : 2 vans 10,000 THB\n/, "lot L5 : prénom de repli « l'équipe »");
   assert.doesNotMatch(ton, /VIP Taxi Lanta|nice day/);
   assert.match(blocTon({ paires }), /VIP Taxi Lanta/, "sans liste (ZTP), l'exemple reste tel quel");
   // Une réponse corrigée qui signait : la correction ne fait plus signer.

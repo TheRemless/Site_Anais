@@ -49,7 +49,8 @@ test("consigne : un dossier par client au nom du client, jamais d'accord ni de c
   const info = infoApporteur({ conv, reliee: jadeSecret, candidats: [jadeSecret], entites: unifie.entites });
   assert.equal(info.ref, refApporteur(JADE_S));
   const b = blocApporteur(info, { qui: "Nani", unifie: true });
-  for (const m of [/ce contact est un apporteur d'affaires|Ce contact est un apporteur d'affaires/, /Chaque client qu'il envoie est un dossier à part, au nom du client/, /Ne demande jamais d'accord ni de commission/, /une carte proposer_dossier par client, jamais un seul dossier pour tout le monde/, /L'apporteur n'est jamais le client/, /une excursion chez Secret, un taxi chez Taxi/, /Ne parle jamais de l'apporteur au client/, /aucune fiche chez Taxi/]) assert.match(b, m);
+  for (const m of [/ce contact est un apporteur d'affaires|Ce contact est un apporteur d'affaires/, /Chaque client qu'il envoie est un dossier à part, au nom du client/, /Ne demande jamais d'accord ni de commission/, /une carte proposer_dossier par client, jamais un seul dossier pour tout le monde/, /L'apporteur n'est jamais le client/, /Chaque client va dans sa bonne entreprise, celle de son service/, /Ne parle jamais de l'apporteur au client/, /aucune fiche chez Taxi/]) assert.match(b, m);
+  assert.doesNotMatch(b, /une excursion chez|un taxi chez/, "lot L5 : aucune répartition Secret / Taxi écrite dans le code");
   assert.ok(b.includes(`apporteur « ${refApporteur(JADE_S)} »`));
   // Ni le nom ni le numéro de la fiche, ni son identifiant entier.
   assert.doesNotMatch(b, /Jade|7700|900955/);
