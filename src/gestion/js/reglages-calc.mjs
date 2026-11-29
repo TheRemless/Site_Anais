@@ -36,10 +36,6 @@ export function groupesModifies(a, b) {
   return cles.filter((k) => stable((a || {})[k]) !== stable((b || {})[k])).sort((x, y) => Object.keys(GROUPES).indexOf(x) - Object.keys(GROUPES).indexOf(y));
 }
 
-// ---- Listes où l'on archive au lieu de supprimer (audit n° 37 et 75) -------------------------------------------------------------------
-// Variantes de conditions de paiement : une variante archivée part en fin de liste, pour que la première (celle d'un nouveau document)
-// soit toujours une variante active. La dernière variante active ne s'archive pas.
-export const variantesActives = (variantes) => (variantes || []).filter((v) => !v.archive);
 // Reprendre une version ou un fichier de réglages remplace tout : le nom que le partenaire chauffeur lit (migration 166), qu'aucun champ ne
 // permet de remettre, est gardé quand la valeur reprise ne le porte pas.
 export function garderNomPartenaire(valeur, actuels) {
@@ -48,6 +44,10 @@ export function garderNomPartenaire(valeur, actuels) {
   return { ...valeur, responsable: { ...(valeur.responsable || {}), nom_partenaire: nom } };
 }
 
+// ---- Listes où l'on archive au lieu de supprimer (audit n° 37 et 75) -------------------------------------------------------------------
+// Variantes de conditions de paiement : une variante archivée part en fin de liste, pour que la première (celle d'un nouveau document)
+// soit toujours une variante active. La dernière variante active ne s'archive pas.
+export const variantesActives = (variantes) => (variantes || []).filter((v) => !v.archive);
 export function archiverVariante(variantes, id) {
   const liste = [...(variantes || [])];
   const i = liste.findIndex((v) => v.id === id);
