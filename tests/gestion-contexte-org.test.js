@@ -44,7 +44,10 @@ test("défauts neutres pour une organisation sans réglage, repli historique qua
   const avant = E.contexteDe(ZWALD_AVANT_157);
   assert.equal(avant.indicatif, "+66");
   assert.equal(avant.locale, "fr-CH");
-  assert.equal(E.contexteDe(null).fuseau, "Asia/Bangkok", "aucune organisation (écran avant chargement, fonction sans organisation) : comme avant");
+  // R375-10 : sans ligne d'organisation, le défaut neutre ; le repli historique seulement pour une ligne lue sans les colonnes.
+  assert.deepEqual({ ...E.contexteDe(null), id: undefined }, { ...E.DEFAUTS_ORGANISATION, id: undefined, options: [] }, "aucune organisation : défaut neutre");
+  assert.equal(E.contexteHistorique().fuseau, "Asia/Bangkok", "le contexte d'avant le lot, nommé, pour les enveloppes");
+  assert.equal(E.contexteHistorique().indicatif, "+66");
   assert.ok(E.optionActive(E.contexteDe(ZWALD), "assistant") && !E.optionActive(E.contexteDe(LISBONNE), "assistant"));
 });
 
@@ -75,7 +78,7 @@ test("Zwald : jours, heures, numéros et montants identiques à origin/master, a
   assert.equal(lignes(apresLot(ZWALD)), attendu);
   assert.equal(lignes(apresLot(ZWALD_AVANT_157)), attendu);
   // Les enveloppes de assistant/calc.js (appelants sans organisation) donnent le même jour qu'avant.
-  const enveloppes = { ...apresLot(null), jour: (d) => A.dateBangkok(d), debutJour: (d) => A.debutJourBangkok(d) };
+  const enveloppes = { ...apresLot({}), jour: (d) => A.dateBangkok(d), debutJour: (d) => A.debutJourBangkok(d) };
   assert.equal(lignes(enveloppes), attendu);
   // Sans contexte donné, partenaires-calc garde le repli historique (tests, outils, écran avant chargement).
   assert.equal(P.chiffres("081-9789025", { thaiLocal: true }), lire("tests/instantanes/zwald-l4-dates-numeros.txt").match(/partenaire «081-9789025» (\S+)/)[1]);
@@ -157,7 +160,7 @@ test("lireContexte : une requête par organisation et par minute, relue sans les
   assert.equal(appels.length, 2);
   assert.equal(ctx.indicatif, "+66");
   assert.equal(ctx.fuseau, "Asia/Bangkok");
-  assert.equal((await F.lireContexte(ancienne, null)).fuseau, E.contexteDe(null).fuseau);
+  assert.equal((await F.lireContexte(ancienne, null)).fuseau, "UTC", "sans organisation : défaut neutre (R375-10)");
 });
 
 test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jour_organisation ouverte aux politiques, fuseau connu, retour", () => {
@@ -261,8 +264,8 @@ test("fonctions : le jour et le compte du jour suivent le fuseau de l'organisati
   assert.equal(A.dateOrganisation(z, t), A.dateBangkok(t), "Zwald : le même jour qu'avant le lot");
   assert.equal(A.debutJourOrganisation(z, t), A.debutJourBangkok(t));
   assert.deepEqual(appels, ["entites", "organisations", "entites", "organisations"]);
-  assert.equal((await F.lireContexteEntite(base, "ent-sans")).fuseau, E.contexteDe(null).fuseau, "entreprise sans organisation : le repli historique");
-  assert.equal((await F.lireContexteEntite(base, null)).fuseau, E.contexteDe(null).fuseau);
+  assert.equal((await F.lireContexteEntite(base, "ent-sans")).fuseau, "UTC", "entreprise sans organisation : défaut neutre (R375-10)");
+  assert.equal((await F.lireContexteEntite(base, null)).fuseau, "UTC");
   const casse = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "délai dépassé" } }) }) }) }) };
   await assert.rejects(F.lireContexteEntite(casse, "ent-l"), /délai/);
   for (const [f, attendus] of [

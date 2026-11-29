@@ -5,8 +5,9 @@
 // Trois cas pour chaque champ d'une ligne `organisations` :
 //   - la valeur est là : elle sert ;
 //   - la colonne est lue mais vide (null) : le défaut neutre (fuseau UTC, locale en-GB, pas d'indicatif, aucune option) ;
-//   - la colonne n'est pas lue du tout (base sans la migration 157, écran qui ne sélectionne pas encore la colonne, pas d'organisation) :
-//     le repli historique, c'est-à-dire exactement le comportement d'avant le lot. Ce repli disparaît au lot de nettoyage.
+//   - la colonne n'est pas lue du tout (base sans la migration 157, écran qui ne sélectionne pas encore la colonne) : le repli historique,
+//     c'est-à-dire exactement le comportement d'avant le lot. Ce repli disparaît au lot de nettoyage.
+// Aucune ligne (organisation pas encore chargée, fonction sans organisation) : le défaut neutre, pour tous les champs (R375-10).
 
 export const DEFAUTS_ORGANISATION = Object.freeze({ fuseau: "UTC", pays: "", indicatif: "", locale: "en-GB", devise: "", langue: "en", options: Object.freeze([]) });
 // Valeurs d'avant le lot L4, quand rien ne dit autre chose (voir plus haut).
@@ -78,10 +79,14 @@ const paysValide = (x) => (typeof x === "string" && /^[A-Za-z]{2}$/.test(x.trim(
 const deviseValide = (x) => (typeof x === "string" && /^[A-Za-z]{3}$/.test(x.trim()) ? x.trim().toUpperCase() : "");
 
 // Le contexte d'une ligne `organisations` (ou de rien). Toujours complet, toujours valide : un fuseau ou une locale inconnus prennent le défaut.
+// Le contexte d'avant le lot, nommé : pour les seuls appelants qui le veulent tel quel (enveloppes dateBangkok de assistant/calc.js,
+// partenaires-calc avant que l'écran ne donne l'organisation). C'est une ligne sans aucune colonne lue, donc le repli historique.
+export const contexteHistorique = () => contexteDe({});
 export function contexteDe(o) {
   const ligne = o && typeof o === "object" ? o : null;
   const lue = (cle) => !!ligne && cle in ligne;
-  const champ = (cle, valide) => (lue(cle) ? valide(ligne[cle]) : valide(REPLI_HISTORIQUE[cle])) || DEFAUTS_ORGANISATION[cle];
+  // Ligne lue sans la colonne (base d'avant la 157) : le repli historique. Aucune ligne : le défaut neutre (R375-10).
+  const champ = (cle, valide) => (lue(cle) ? valide(ligne[cle]) : ligne ? valide(REPLI_HISTORIQUE[cle]) : "") || DEFAUTS_ORGANISATION[cle];
   const pays = champ("pays", paysValide);
   // Colonne lue mais indicatif vide, pays connu : l'indicatif du pays.
   const indicatif = champ("indicatif", indicatifValide) || (lue("indicatif") ? indicatifDuPays(pays) : "");
@@ -210,7 +215,7 @@ export async function lireContexte(admin, organisationId, { cache = null, mainte
 }
 
 // Le contexte de l'organisation d'une entreprise (fonctions qui ne reçoivent que `entite_id` : assistant, agent). Deux lectures, la ligne de
-// l'organisation gardée par le même cache. Une entreprise sans organisation : le repli historique, comme avant le lot.
+// l'organisation gardée par le même cache. Une entreprise sans organisation : le défaut neutre (R375-10).
 export async function lireContexteEntite(admin, entiteId, options = {}) {
   if (!entiteId) return contexteDe(null);
   const { data, error } = await admin.from("entites").select("organisation_id").eq("id", entiteId).maybeSingle();
