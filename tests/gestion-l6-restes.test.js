@@ -11,3 +11,10 @@ test("R373-02 : les rappels et les notifications partent dans la langue du compt
   assert.match(index, /languePartenaire/);
   for (const nom of ["messageH1", "messageDepart"]) assert.match(index, new RegExp(`JSON\\.stringify\\(${nom}\\(.*langue`), nom);
 });
+
+// ameliorations-calc.mjs, sa copie et views/agent.mjs sont hors des fichiers de L6 (Assistant, PR 372).
+test("R373-08 : aucune phrase des améliorations ne nomme une personne (ID-17)", { todo: "à rattacher à un lot, après la fusion de la PR 372" }, () => {
+  const restes = ["src/gestion/js/ameliorations-calc.mjs", "supabase/functions/ameliorations/calc.js", "src/gestion/js/views/agent.mjs"].flatMap((f) =>
+    lire(f).split("\n").filter((l) => !/^\s*\/\//.test(l) && /["`][^"`]*Jérémy/.test(l)).map(() => f));
+  assert.deepStrictEqual([...new Set(restes)], []);
+});
