@@ -97,6 +97,10 @@ export function listeAccueil(lignes, { entiteId = null, partenaires = false, sit
     pretVu: etat("pret_vu"),
     etapes: visibles,
     faites: visibles.filter((l) => l.fait).length,
+    // Compteur du titre : les étapes obligatoires affichées ici, faites sur total (R381-14).
+    obligatoiresFaites: visibles.filter((l) => l.obligatoire && l.fait).length,
+    obligatoiresTotal: visibles.filter((l) => l.obligatoire).length,
+    restantesIci: visibles.filter((l) => l.obligatoire && !l.fait).length,
     restantes: obligatoires.filter((l) => !l.fait).length,
     // Étapes obligatoires d'autres entreprises de l'organisation encore à faire (on les règle en changeant d'entreprise).
     autresEntreprises: autres,

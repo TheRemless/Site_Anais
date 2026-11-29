@@ -196,3 +196,15 @@ test("R381-13 : textes sans genre supposé", () => {
   const calc = fs.readFileSync(new URL("../src/gestion/js/mise-en-route-calc.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(vue + calc, /administratrice|une collègue/);
 });
+
+test("R381-14 : le compteur et la phrase parlent des étapes obligatoires affichées", () => {
+  const lignes = [
+    { etape: "identite", entite_id: "a", obligatoire: true, fait: true },
+    { etape: "logo", entite_id: "a", obligatoire: false, fait: false },
+    { etape: "numerotation", entite_id: "a", obligatoire: true, fait: false },
+    { etape: "identite", entite_id: "b", obligatoire: true, fait: false },
+    { etape: "essai", entite_id: null, obligatoire: true, fait: false },
+  ];
+  const acc = listeAccueil(lignes, { entiteId: "a" });
+  assert.deepEqual([acc.obligatoiresFaites, acc.obligatoiresTotal, acc.restantesIci, acc.autresEntreprises, acc.restantes], [1, 3, 2, 1, 3]);
+});

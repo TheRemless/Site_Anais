@@ -138,10 +138,11 @@ function rendu(acc) {
   const section = h(
     "section",
     { class: "mise-en-route", "aria-labelledby": "titre-mise-en-route" },
-    h("h2", { id: "titre-mise-en-route", tabindex: "-1" }, tr("Mise en route"), h("span", { class: "tag" }, `${acc.faites}/${acc.etapes.length}`)),
-    h("p", { class: "sous" }, acc.restantes
-      ? pluriel(acc.restantes, N_("Il reste {n} étape obligatoire avant de travailler."), N_("Il reste {n} étapes obligatoires avant de travailler."))
-      : tr("Les étapes obligatoires sont faites.")),
+    h("h2", { id: "titre-mise-en-route", tabindex: "-1" }, tr("Mise en route"),
+      h("span", { class: "tag", "aria-label": tr("{faites} étapes obligatoires faites sur {total}", { faites: acc.obligatoiresFaites, total: acc.obligatoiresTotal }) }, `${acc.obligatoiresFaites}/${acc.obligatoiresTotal}`)),
+    h("p", { class: "sous" }, acc.restantesIci
+      ? pluriel(acc.restantesIci, N_("Il reste {n} étape obligatoire avant de travailler."), N_("Il reste {n} étapes obligatoires avant de travailler."))
+      : tr("Les étapes obligatoires d'ici sont faites.")),
     liste,
     acc.autresEntreprises ? h("p", { class: "sous" }, pluriel(acc.autresEntreprises, N_("{n} étape reste à faire dans une autre entreprise : changez d'entreprise pour la voir."), N_("{n} étapes restent à faire dans les autres entreprises : changez d'entreprise pour les voir."))) : null,
     // Masquer : seulement quand plus rien ne se confirme dans la liste seule, et après confirmation (réversible par « Afficher la liste »).

@@ -2,6 +2,8 @@
 // (i18n-en.mjs) sans remplacer une clé déjà là.
 export const EN_MISE_EN_ROUTE = {
   "Mise en route": "Getting started",
+  "{faites} étapes obligatoires faites sur {total}": "{faites} of {total} required steps done",
+  "Les étapes obligatoires d'ici sont faites.": "The required steps here are done.",
   "Ouvrir : {etape}": "Open: {etape}",
   "C'est réglé : {etape}": "Mark as done: {etape}",
   "Annuler : {etape}": "Undo: {etape}",
