@@ -59,3 +59,12 @@ test("R383-01 : un billet n'est partagé que par le mode de son trajet du catalo
   assert.equal(charter.type, "billet");
   assert.ok(!autour(charter), "un tour forcé en billet sans trajet : heure ferme");
 });
+
+// ---- R383-04 ----
+test("R383-04 : sous la Booking confirmation de Secret (taxi indépendant), le message garde l'heure ferme comme l'image", async () => {
+  for (const extra of [{ paye_sur_place: true, partenaire_id: null }, { paye_sur_place: true, partenaire_id: null, trajet_id: null, libelle: "Shared minivan transfer to Ville Exemple" }]) {
+    const r = await rendre("excursions", "transfert_partage", extra);
+    assert.ok(r.voucher.includes("PICK UP TIME"), "c'est bien la Booking confirmation");
+    assert.ok(!autour(r), JSON.stringify(lignesPickup(r)));
+  }
+});

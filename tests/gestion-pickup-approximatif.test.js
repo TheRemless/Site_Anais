@@ -90,7 +90,7 @@ test("ZTP : rien ne change, même pour un tour partagé", () => {
   assert.ok(lignes(resa(), { prestation: JOIN, regl: ZTP }).includes("Pickup Time: 08:00"));
   assert.equal(DEFAUTS_TEXTES.environ, "around", "le mot se règle dans Réglages > Vouchers comme les autres libellés");
   const vue = readFileSync(new URL("../src/gestion/js/views/voucher-envoi.mjs", import.meta.url), "utf8");
-  assert.match(vue, /const partage = reglages\(\)\.fonctionnement === "excursions" && ramassagePartage\(/, "le message suit la même règle, Secret seulement");
+  assert.match(vue, /const partage = reglages\(\)\.fonctionnement === "excursions" && !estBookingSecret\(r, x\.type, reglages\(\)\) && ramassagePartage\(/, "le message suit la même règle, Secret seulement, jamais sous une Booking confirmation");
 });
 
 test("message sous le voucher : « around » et la phrase sur le chauffeur pour un partagé, l'heure ferme sinon", () => {

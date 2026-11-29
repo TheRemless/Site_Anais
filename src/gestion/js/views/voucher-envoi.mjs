@@ -6,7 +6,7 @@
 // Un envoi qui part se note tout seul dans le dossier (partage terminé, ou conversation ouverte avec l'image copiée) ; un partage annulé ou en
 // échec ne note rien. « Noter les envois » (envois-vouchers.mjs) reste là pour corriger.
 import { etat, nomClient, partenaireDe, resumeDossier, reglages, entiteActive, peut, naviguer } from "../etat.mjs";
-import { estTaxi, estBookingConfirmation } from "../taxi-calc.mjs";
+import { estTaxi, estBookingConfirmation, estBookingSecret } from "../taxi-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
@@ -75,7 +75,8 @@ export function messageClientVoucher(x) {
   const src = sourcesVoucher(r, x.prestation || null);
   const trajet = !!src.trajet;
   // Ramassage partagé chez Secret (29.11.2026) : « around 08:00 » et la phrase sur le chauffeur, comme la ligne du voucher (voucher.mjs).
-  const partage = reglages().fonctionnement === "excursions" && ramassagePartage({ type: x.type, prestation: src.prestation, reservation: r, trajet: src.trajet });
+  // Pas sous la Booking confirmation d'un taxi indépendant (estBookingSecret) : l'image donne l'heure ferme, le message aussi (R383-04).
+  const partage = reglages().fonctionnement === "excursions" && !estBookingSecret(r, x.type, reglages()) && ramassagePartage({ type: x.type, prestation: src.prestation, reservation: r, trajet: src.trajet });
   // Le paiement de ce service (acompte versé sur un service payé sur place compris) : le reste à payer est le sien, pas celui du dossier.
   // Un service sur place sans acompte imputé n'annonce aucun montant ; un reste du dossier négatif (trop-perçu) n'en annonce pas non plus.
   const pay = paiementDuService(r, { resume: res });
