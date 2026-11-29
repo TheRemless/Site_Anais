@@ -195,6 +195,7 @@ test("R371-14 : les gardes de performance comptent des lectures, aucun test What
 // ---- R371-13 : deux onglets, même brouillon, un seul envoi ---------------------------------------------------------------------------------
 import { synchroBrouillons } from "../src/gestion/js/views/whatsapp-brouillons.mjs";
 import { brouillonsLibres } from "../src/gestion/js/whatsapp-saisie-calc.mjs";
+import { ageFrappe } from "../src/gestion/js/whatsapp-brouillons-calc.mjs";
 
 // Une base en mémoire comme whatsapp_brouillons (une ligne par personne, conversation, proposition), partagée par les deux onglets.
 function baseBrouillons() {
@@ -336,8 +337,24 @@ test("R371-10 : la ligne « Remettre le texte de cet appareil » est dans le cha
   const en = lire("src/gestion/js/i18n-en-fluide.mjs");
   assert.match(en, /"Remettre le texte de cet appareil": "Restore this device's text"/);
   assert.match(en, /"Ce brouillon a été modifié sur un autre appareil\.": "This draft was changed on another device\."/);
-  assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_frappe_le: frappe_le \}\);/);
+  assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_frappe_il_y_a_ms: ageFrappe\(frappe_le\) \}\);/);
   assert.match(lire("docs/gestion/migration-136-whatsapp-brouillons.sql"), /if avant\.id is not null and avant\.frappe_le is not null and avant\.frappe_le > frappe then/);
+});
+
+// ---- Revue de code du 29.11 (suite de R371-10) : une horloge d'appareil décalée ne bloque plus l'enregistrement ----------------------------
+test("R371-10, horloge : l'appareil envoie l'âge de sa frappe, la base calcule l'heure sur la sienne", () => {
+  const maintenant = Date.parse("2026-11-29T10:00:00Z");
+  // Téléphone en retard de 5 min : il croit être à 09:55 et tape à cet instant. Âge 0, pas « 09:55 » comparé à l'heure de la base.
+  assert.equal(ageFrappe("2026-11-29T09:55:00Z", Date.parse("2026-11-29T09:55:00Z")), 0);
+  assert.equal(ageFrappe("2026-11-29T09:58:30Z", maintenant), 90_000, "frappe d'il y a 90 s, même horloge");
+  assert.equal(ageFrappe("2026-11-29T10:01:00Z", maintenant), 0, "jamais négatif");
+  assert.equal(ageFrappe(null, maintenant), 0);
+  assert.equal(ageFrappe("pas une date", maintenant), 0);
+  const sql = lire("docs/gestion/migration-136-whatsapp-brouillons.sql");
+  assert.match(sql, /p_frappe_il_y_a_ms bigint default null\) returns jsonb/);
+  assert.match(sql, /frappe timestamptz := clock_timestamp\(\) - make_interval\(secs => greatest\(coalesce\(p_frappe_il_y_a_ms, 0\), 0\) \/ 1000\.0\);/);
+  assert.match(sql, /drop function if exists whatsapp_garder_brouillon\(uuid, uuid, text, uuid, timestamptz\);/, "la version à l'heure d'appareil est retirée");
+  assert.match(lire("docs/gestion/retour-136-whatsapp-brouillons.sql"), /drop function if exists whatsapp_garder_brouillon\(uuid, uuid, text, uuid, bigint\);/);
 });
 
 // ---- R371-15 : un gestionnaire ne garde jamais un objet remplacé -----------------------------------------------------------------------------

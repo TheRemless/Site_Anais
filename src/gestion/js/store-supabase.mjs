@@ -9,6 +9,7 @@ import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-calc.mjs";
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
 import { filtreAvant } from "./whatsapp-direct-calc.mjs";
+import { ageFrappe } from "./whatsapp-brouillons-calc.mjs";
 
 // La copie de la feuille du jour gardée sur ce téléphone ne survit pas à une déconnexion.
 const effacerCopieHorsLigne = () => {
@@ -594,9 +595,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || [];
     },
-    // frappe_le (R371-10) : l'heure de la frappe sur cet appareil ; la base refuse une version tapée avant la sienne (« plus_recent »).
+    // frappe_le (R371-10) : l'heure de la frappe sur cet appareil ; la base refuse une version tapée avant la sienne (« plus_recent »). Part
+    // son âge, pas l'heure : la base la recalcule sur son horloge, une horloge d'appareil décalée ne bloque rien (revue de code du 29.11).
     async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null, frappe_le = null }) {
-      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id, p_frappe_le: frappe_le });
+      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id, p_frappe_il_y_a_ms: ageFrappe(frappe_le) });
       if (error) throw error;
       return data || {};
     },
