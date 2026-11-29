@@ -173,6 +173,8 @@ function blocOrganisation(rafraichir) {
             rafraichir();
           } catch (err) {
             toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+            // Le nom, le fuseau ou la langue ont pu partir avant l'erreur (deux écritures) : le formulaire relit ce qui est en base.
+            if (pays) rafraichir();
           }
         },
       },

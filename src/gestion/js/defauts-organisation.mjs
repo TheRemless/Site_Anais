@@ -15,7 +15,7 @@ export const REPLI_HISTORIQUE = Object.freeze({ fuseau: "Asia/Bangkok", pays: "T
 // Pays proposés à la mise en route, avec leur indicatif et la façon d'écrire un numéro local :
 //   `zero` : le numéro national commence par 0, qui tombe devant l'indicatif (081… devient +6681…) ;
 //   `longueur` : pays sans 0 national, un numéro de cette longueur exacte est local (912 345 678 devient +351912345678) ;
-//   `garde` : le 0 fait partie du numéro et reste après l'indicatif (Italie : 06… devient +3906…).
+//   `garde` : le 0 fait partie du numéro et reste après l'indicatif (Italie : 06… devient +3906…, un portable 333… devient +39333…).
 export const PAYS = Object.freeze({
   TH: { indicatif: "+66", zero: true },
   CH: { indicatif: "+41", zero: true },
@@ -176,7 +176,8 @@ export function numeroLocal(chiffres, ctx) {
   const indicatif = (ctx && indicatifValide(ctx.indicatif)) || "";
   if (!d || !indicatif) return "";
   const regle = PAYS[(ctx && ctx.pays) || ""] || Object.values(PAYS).find((p) => p.indicatif === indicatif) || { zero: true };
-  if (regle.garde) return d[0] === "0" ? `${indicatif}${d}` : "";
+  // Italie : fixes en 0 (le 0 reste), portables en 3 sur 9 ou 10 chiffres.
+  if (regle.garde) return d[0] === "0" || (d[0] === "3" && (d.length === 9 || d.length === 10)) ? `${indicatif}${d}` : "";
   if (regle.longueur) return d[0] !== "0" && d.length === regle.longueur ? `${indicatif}${d}` : "";
   return d[0] === "0" ? `${indicatif}${d.slice(1)}` : "";
 }
@@ -192,7 +193,7 @@ export async function lireContexte(admin, organisationId, { cache = null, mainte
   const deja = cache && cache.get(organisationId);
   if (deja && maintenant() - deja.lu < DUREE_CACHE) return deja.ctx;
   let { data, error } = await admin.from("organisations").select(COLONNES_157).eq("id", organisationId).maybeSingle();
-  if (error && /pays|indicatif|locale|devise|42703/.test(`${error.code || ""} ${error.message || ""}`)) ({ data, error } = await admin.from("organisations").select(COLONNES).eq("id", organisationId).maybeSingle());
+  if (error && (error.code === "42703" || error.code === "PGRST204" || /column [\w."]*(pays|indicatif|locale|devise)[\w"]* does not exist/i.test(error.message || ""))) ({ data, error } = await admin.from("organisations").select(COLONNES).eq("id", organisationId).maybeSingle());
   if (error) throw new Error(error.message);
   const ctx = contexteDe(data || null);
   if (cache) cache.set(organisationId, { ctx, lu: maintenant() });

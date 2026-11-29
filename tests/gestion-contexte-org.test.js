@@ -105,6 +105,7 @@ test("une organisation sans indicatif : aucun numéro de partenaire deviné", ()
   const ctx = E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: null, devise: null });
   assert.deepEqual(P.normaliserTelephone("081-9789025", { local: true, contexte: ctx }), { numero: "", raison: "sans_indicatif" });
   assert.equal(E.numeroLocal("0612345678", E.contexteDe({ fuseau: "UTC", pays: "IT", indicatif: "+39", locale: null, devise: null })), "+390612345678", "Italie : le 0 reste");
+  assert.equal(E.numeroLocal("333 1234567", E.contexteDe({ fuseau: "UTC", pays: "IT", indicatif: "+39", locale: null, devise: null })), "+393331234567", "Italie : un portable prend l'indicatif");
 });
 
 test("montants : apostrophe suisse quelle que soit la version d'Intl, décimales lisibles", () => {
@@ -139,6 +140,9 @@ test("lireContexte : une requête par organisation et par minute, relue sans les
   t = 61000;
   await F.lireContexte(admin, "org-t", { cache, maintenant: () => t });
   assert.equal(appels.length, 2);
+  appels.length = 0;
+  const autre = faux([{ data: null, error: { code: "57014", message: "canceling statement due to statement timeout (locale)" } }]);
+  await assert.rejects(F.lireContexte(autre, "org-x"), /timeout/, "une autre erreur n'est pas prise pour une colonne absente");
   appels.length = 0;
   const ancienne = faux([{ data: null, error: { code: "42703", message: "column organisations.pays does not exist" } }, { data: ZWALD_AVANT_157, error: null }]);
   const ctx = await F.lireContexte(ancienne, "org-z");
