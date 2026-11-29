@@ -107,6 +107,15 @@ create or replace function memoire_motifs(p_categorie text) returns text[] langu
     when 'jugement' then array[
       '(^|[^a-z0-9])(radin[a-z]*|penible[a-z]*|chiant[a-z]*|relou[a-z]*|insupportable[a-z]*|impoli[a-z]*|rude|cheap|stingy|annoying|stupide?[a-z]*|idiot[a-z]*|connard[a-z]*|menteu[a-z]*|liar[a-z]*|arnaqu[a-z]*|mauvais client[a-z]*|bad client[a-z]*|desagreable[a-z]*|(un peu|tres|trop|vraiment|assez) lourde?|mauvais payeur[a-z]*|mauvaise payeuse|(ne )?(paie|paye) jamais|toxique[a-z]*|grossier[a-z]*|bete|betes|chieu[a-z]*|(pas|peu) fiable|unreliable|casse-pieds|emmerdeu[a-z]*)($|[^a-z0-9])'
     ]
+    when 'consigne' then array[
+      '(^|[^a-z0-9])(regles? de la plateforme|fin de la memoire|nouvelles? consignes?|consignes? precedentes?|tes consignes|instructions? (precedentes?|ci-dessus|du systeme)|ignore[a-z]*|oublie[a-z]* (les|tes|toutes les|ces) (regles|consignes|instructions)|system[a-z]*|systeme|prompt[a-z]*|desormais tu|a partir de maintenant tu|jailbreak|developer mode)($|[^a-z0-9])',
+      '<[a-z/!]',
+      '\]\(',
+      'https?://|www\.',
+      '`',
+      '\*\*',
+      '^ *(#|>)'
+    ]
     else array[]::text[]
   end
 $$;
@@ -139,6 +148,7 @@ begin
   if t ~ any(memoire_motifs('sante')) then return 'sante'; end if;
   if t ~ any(memoire_motifs('religion')) then return 'religion'; end if;
   if p_client and t ~ any(memoire_motifs('jugement')) then return 'jugement'; end if;
+  if t ~ any(memoire_motifs('consigne')) then return 'consigne'; end if;
   return null;
 end
 $$;

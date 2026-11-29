@@ -15,6 +15,7 @@ export const MESSAGES_REFUS = {
   sante: N_("Pas de donnée de santé. Un besoin de service reste permis, comme « fauteuil roulant »."),
   religion: N_("Pas de religion ni d'opinion. Un besoin de service reste permis, comme « repas sans porc »."),
   jugement: N_("Pas de jugement sur une personne : seulement un fait utile au service."),
+  consigne: N_("Pas de consigne pour l'assistant, de lien ni de mise en forme : seulement un fait de travail, en une phrase."),
   plein: N_("La mémoire est pleine : retirez d'abord un souvenir."),
   doublon: N_("Ce souvenir existe déjà."),
   non_permise: N_("Seule l'administratrice de l'entreprise peut changer la mémoire."),
