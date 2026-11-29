@@ -69,7 +69,9 @@ export function memoireLocale({ data, permsDe, userId, uid, maintenant = () => n
       const auteur = m.user_id === userId() && m.source === "assistant" && Date.parse(maintenant()) - Date.parse(m.cree_le) < JOUR_MS && perms.includes("dossiers.ecrire");
       if (!(estAdmin(perms) || (action === "oubli" && auteur))) throw interdit();
       data.agent_memoire = data.agent_memoire.filter((x) => x.id !== id);
-      noter(m, action, m.texte, null);
+      // « Oublier » oublie vraiment (R385-07) : le texte part aussi des lignes du journal de ce souvenir, comme en base.
+      if (action === "oubli") for (const j of data.agent_memoire_journal) if (j.memoire_id === id) (j.avant = null), (j.apres = null);
+      noter(m, action, action === "oubli" ? null : m.texte, null);
       return true;
     },
     oublier(id) {

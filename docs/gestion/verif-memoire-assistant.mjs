@@ -230,12 +230,21 @@ console.log("== Journal ==");
 const journal = (await db.query("select action, avant, apres, user_id from agent_memoire_journal where entite_id = $1 order by id", [ent.secret])).rows;
 ok(journal.filter((j) => j.action === "ajout").length === 6, "chaque ajout est noté (cinq de Secret, un du rôle limité)");
 ok(journal.some((j) => j.action === "modification" && j.avant === "On travaille avec le même bateau pour les 4 îles" && j.user_id === U.anais), "la modification garde l'avant, l'après et son auteur");
-ok(journal.some((j) => j.action === "oubli" && j.avant === "Pickup à 8 h pour Phi Phi" && j.user_id === U.nani), "l'oubli est noté avec son auteur");
+ok(journal.some((j) => j.action === "oubli" && j.avant === null && j.user_id === U.nani), "l'oubli est noté avec son auteur, sans le texte (R385-07)");
+ok(!journal.some((j) => j.avant === "Pickup à 8 h pour Phi Phi" || j.apres === "Pickup à 8 h pour Phi Phi"), "le texte oublié ne reste dans aucune ligne du journal, ajout compris");
 ok(journal.some((j) => j.action === "suppression" && j.avant === "Toujours un siège bébé" && j.user_id === U.anais), "la suppression aussi");
 r = await comme("anais", "select count(*)::int n from agent_memoire_journal where entite_id = $1", [ent.secret]);
 ok(r.ok && r.rows[0].n === journal.length, "l'administratrice lit le journal de son entreprise");
 r = await comme("nani", "select count(*)::int n from agent_memoire_journal");
 ok(r.ok && r.rows[0].n === 0, "Nani ne lit pas le journal");
+// R385-08 : la purge à un an tourne aussi sans nouvelle écriture (tâche planifiée cron-memoire-journal.sql, purger_journal_memoire).
+await db.query("update agent_memoire_journal set le = now() - interval '400 days' where id = (select min(id) from agent_memoire_journal where entite_id = $1)", [ent.secret]);
+ok(Number((await un("select count(*) n from agent_memoire_journal where le < now() - interval '365 days'")).n) === 1, "une ligne vieillie à 400 jours, aucune écriture depuis");
+ok(Number((await un("select purger_journal_memoire() n")).n) === 1, "la purge planifiée la retire");
+ok(Number((await un("select count(*) n from agent_memoire_journal where le < now() - interval '365 days'")).n) === 0, "plus rien de plus d'un an");
+r = await comme("anais", "select purger_journal_memoire()");
+ok(!r.ok, "la purge n'est pas appelable par un compte connecté");
+ok(fs.readFileSync(W + "cron-memoire-journal.sql", "utf8").includes("cron.schedule('memoire-journal-purge', '41 3 * * *', 'select purger_journal_memoire()')"), "la tâche planifiée appelle la purge chaque nuit");
 
 console.log("== Bornes ==");
 for (let i = 0; i < 25; i++) await retenir("nani", ent.secret, `Habitude numéro ${String.fromCharCode(97 + (i % 26))}${i} pour le test`);

@@ -323,8 +323,13 @@ begin
     return new;
   else
     if exists (select 1 from entites where id = old.entite_id) and (old.client_id is null or exists (select 1 from clients where id = old.client_id)) then
-      insert into agent_memoire_journal (memoire_id, entite_id, client_id, action, avant, user_id)
-      values (old.id, old.entite_id, old.client_id, case when current_setting('gestion.memoire_action', true) = 'oubli' then 'oubli' else 'suppression' end, old.texte, auth.uid());
+      if current_setting('gestion.memoire_action', true) = 'oubli' then
+        -- « Oublier » oublie vraiment (R385-07) : le texte part aussi des lignes du journal de ce souvenir ; il reste qui, quand et quoi.
+        update agent_memoire_journal set avant = null, apres = null where memoire_id = old.id;
+        insert into agent_memoire_journal (memoire_id, entite_id, client_id, action, user_id) values (old.id, old.entite_id, old.client_id, 'oubli', auth.uid());
+      else
+        insert into agent_memoire_journal (memoire_id, entite_id, client_id, action, avant, user_id) values (old.id, old.entite_id, old.client_id, 'suppression', old.texte, auth.uid());
+      end if;
     end if;
     return old;
   end if;
@@ -333,10 +338,20 @@ $$;
 drop trigger if exists journaliser_agent_memoire on agent_memoire;
 create trigger journaliser_agent_memoire after insert or update or delete on agent_memoire for each row execute function journaliser_agent_memoire();
 
--- Le journal se purge après un an.
-create or replace function purger_agent_memoire_journal() returns trigger language plpgsql security definer set search_path = public as $$
+-- Le journal se purge après un an : à chaque écriture dans le journal, et chaque nuit par la tâche planifiée (cron-memoire-journal.sql,
+-- R385-08) pour une base où plus rien ne s'écrit. Rend le nombre de lignes retirées.
+create or replace function purger_journal_memoire() returns int language plpgsql security definer set search_path = public as $$
+declare
+  n int;
 begin
   delete from agent_memoire_journal where le < now() - interval '365 days';
+  get diagnostics n = row_count;
+  return n;
+end
+$$;
+create or replace function purger_agent_memoire_journal() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform purger_journal_memoire();
   return null;
 end
 $$;
@@ -347,6 +362,6 @@ revoke all on function memoire_propre(text), memoire_plat(text), memoire_motifs(
 grant execute on function memoire_propre(text), memoire_plat(text), memoire_motifs(text), memoire_effacer(text, text), memoire_refus(text, boolean) to authenticated;
 revoke all on function memoire_retenir(uuid, text, uuid, uuid), memoire_ajouter(uuid, text, uuid), memoire_modifier(uuid, text), memoire_supprimer(uuid), memoire_oublier(uuid), memoire_pour_assistant(uuid[], uuid[], boolean) from public, anon;
 grant execute on function memoire_retenir(uuid, text, uuid, uuid), memoire_ajouter(uuid, text, uuid), memoire_modifier(uuid, text), memoire_supprimer(uuid), memoire_oublier(uuid), memoire_pour_assistant(uuid[], uuid[], boolean) to authenticated;
-revoke all on function journaliser_agent_memoire(), purger_agent_memoire_journal() from public, anon, authenticated;
+revoke all on function journaliser_agent_memoire(), purger_agent_memoire_journal(), purger_journal_memoire() from public, anon, authenticated;
 
 commit;

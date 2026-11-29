@@ -480,3 +480,20 @@ test("R385-05 : quatre combinaisons écran et fonctions, jamais d'écriture que 
   const vue = lire("src/gestion/js/views/memoire.mjs");
   assert.match(vue, /if \(caseMemoire\.checked\) delete v\.assistant_voix\.memoire;\n\s+else v\.assistant_voix\.memoire = false;/, "allumée : la clé est retirée, le réglage d'avant au caractère près");
 });
+
+// R385-07 : « Oublier » efface le texte du souvenir partout, journal compris (base et démo) ; R385-08 : purge planifiée (verif en base).
+test("R385-07 : après « Oublier », aucune ligne du journal ne garde le texte ; une suppression par l'administratrice le garde un an", () => {
+  const { m, data, comme } = demo();
+  comme("nani");
+  const a = m.retenir("e1", "Pickup à 7 h pour le bateau du matin");
+  m.oublier(a.id);
+  assert.ok(!data.agent_memoire_journal.some((j) => j.avant === "Pickup à 7 h pour le bateau du matin" || j.apres === "Pickup à 7 h pour le bateau du matin"));
+  assert.deepEqual(data.agent_memoire_journal.filter((j) => j.memoire_id === a.id).map((j) => j.action), ["ajout", "oubli"], "il reste qui, quand et quoi");
+  comme("admin");
+  const b = m.ajouter("e1", "Le chauffeur attend à l'entrée principale");
+  m.supprimer(b.id);
+  assert.equal(data.agent_memoire_journal.find((j) => j.memoire_id === b.id && j.action === "suppression").avant, "Le chauffeur attend à l'entrée principale");
+  const sql = lire("docs/gestion/migration-186-memoire-assistant.sql");
+  assert.match(sql, /update agent_memoire_journal set avant = null, apres = null where memoire_id = old\.id;/);
+  assert.match(lire("docs/gestion/cron-memoire-journal.sql"), /cron\.schedule\('memoire-journal-purge', '41 3 \* \* \*', 'select purger_journal_memoire\(\)'\)/);
+});
