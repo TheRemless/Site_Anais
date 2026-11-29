@@ -508,3 +508,16 @@ test("relecture 3 à 9 : hors éditrice une ligne du contexte retire les amélio
   assert.match(a, /queueMicrotask\(\(\) => racine\.isConnected && majEtape\(\)\);/, "le champ rempli par le code rallume Envoyer");
   assert.match(lire("docs/gestion/migration-143-agent-fin-reponse.sql"), /exception when undefined_table or check_violation then/);
 });
+
+// ---- « Réessayer » (décision de Jérémy du 29.11.2026 : la nouvelle réponse remplace l'ancienne) ------------------------------------
+test("Réessayer : sous la dernière réponse finie (base réelle), refait la réponse comme une reprise après avoir retiré l'ancienne", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /if \(!conv \|\| etat\.store\.mode !== "supabase" \|\| questionWa \|\| !dernier \|\| dernier\.role !== "assistant" \|\| reponseEnCours\(conv\)\) return \[\];/);
+  assert.match(a, /onclick: \(\) => envoyer\(\{ reprendre: true, reessayer: true \}\)/);
+  assert.match(a, /reprendre: true, \.\.\.\(reessayer \? \{ reessayer: true \} : \{\}\)/);
+  assert.match(a, /carte_validee: N_\(/);
+  const i = lire("supabase/functions/agent/index.ts");
+  const r = i.indexOf('if (reprise && demande.reessayer === true)');
+  assert.ok(r > i.indexOf('if (!cle) return json({ erreur: "non_configure" }, 503);') && r > i.indexOf("controlerAcces({"), "après les contrôles d'accès et de plafond");
+  assert.match(lire("docs/gestion/migration-144-agent-arret.sql"), /update agent_cartes set statut = 'ecartee' where conversation_id = p_conversation and cree_le >= m\.cree_le and statut = 'proposee';/);
+});

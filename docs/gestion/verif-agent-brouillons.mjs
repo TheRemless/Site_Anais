@@ -119,6 +119,33 @@ const pb = (await comme("nani", "select prendre_agent_conversation($1) r", [c4.i
 ok((await un("select count(*)::int n from agent_arrets where jeton = $1", [pb.jeton])).n === 0, "la réponse suivante n'hérite pas de l'arrêt");
 await comme("nani", "select rendre_agent_conversation($1, $2)", [c4.id, pb.jeton]);
 
+console.log("== Migration 144 : réessayer la dernière réponse ==");
+const c6 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Réessai') returning id", [ent.secret])).rows[0];
+const msg = (role, contenu) => comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, $2, $3::jsonb)", [c6.id, role, JSON.stringify(contenu)]);
+const reessayer = (k) => comme(k, "select reessayer_agent_reponse($1) r", [c6.id]);
+await msg("user", [{ type: "text", text: "Première demande" }]);
+await msg("assistant", [{ type: "text", text: "Première réponse" }]);
+await msg("user", [{ type: "text", text: "Deuxième demande" }]);
+ok((await reessayer("nani")).rows[0].r.raison === "rien_a_reessayer", "sans réponse après le dernier message : rien à réessayer (c'est « Relancer »)");
+await msg("assistant", [{ type: "tool_use", id: "t1", name: "x", input: {} }]);
+await msg("user", [{ type: "tool_result", tool_use_id: "t1", content: "{}" }]);
+await comme("nani", "insert into agent_cartes (conversation_id, genre, titre) values ($1, 'reponse', 'Carte à écarter'), ($1, 'dossier', 'Carte à écarter aussi')", [c6.id]);
+await msg("assistant", [{ type: "text", text: "Deuxième réponse" }]);
+ok((await reessayer("mook")).rows?.[0]?.r?.ok !== true, "un collègue hors équipe ne réessaie pas");
+const re = (await reessayer("nani")).rows[0].r;
+ok(re.ok === true && re.ecartees === 2, "la dernière réponse part, ses deux cartes proposées sont écartées");
+const restants = await un("select count(*)::int n, max(id) dernier from agent_messages where conversation_id = $1", [c6.id]);
+ok(restants.n === 3 && (await un("select contenu->0->>'text' t from agent_messages where id = $1", [restants.dernier])).t === "Deuxième demande", "le fil s'arrête au dernier message de la personne (résultats d'outil compris retirés)");
+ok((await un("select count(*)::int n from agent_cartes where conversation_id = $1 and statut = 'ecartee'", [c6.id])).n === 2, "cartes écartées, pas supprimées");
+await msg("assistant", [{ type: "text", text: "Troisième réponse" }]);
+await comme("nani", "insert into agent_cartes (conversation_id, genre, titre) values ($1, 'dossier', 'Validée')", [c6.id]);
+await db.exec(`update agent_cartes set statut = 'validee' where conversation_id = '${c6.id}' and titre = 'Validée'`);
+ok((await reessayer("nani")).rows[0].r.raison === "carte_validee" && (await un("select count(*)::int n from agent_messages where conversation_id = $1", [c6.id])).n === 4, "une carte validée : refusé, rien n'est effacé");
+const p6 = (await comme("nani", "select prendre_agent_conversation($1) r", [c6.id])).rows[0].r;
+ok((await reessayer("nani")).rows[0].r.raison === "conversation_occupee", "pendant une réponse en cours : refusé");
+await comme("nani", "select rendre_agent_conversation($1, $2)", [c6.id, p6.jeton]);
+ok(!(await comme("nani", "delete from agent_messages where conversation_id = $1", [c6.id])).n, "aucun effacement direct de message");
+
 console.log("== Migration 145 : chercher dans les messages ==");
 const c5 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Client fictif') returning id", [ent.secret])).rows[0];
 await comme("nani", `insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[{"type":"text","text":"Transfert vers airport de Krabi samedi"}]'), ($1, 'assistant', '[{"type":"tool_use","id":"t","name":"x","input":{"net":"secretnet"}}]'), ($1, 'user', '[{"type":"tool_result","tool_use_id":"t","content":"commission 100_% secretnet"}]')`, [c5.id]);

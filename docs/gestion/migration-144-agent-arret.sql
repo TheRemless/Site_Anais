@@ -1,4 +1,4 @@
--- Gestion : migration 144 (29.11.2026), « Arrêter » une réponse de l'Assistant (audit produit AS-05, vague 2).
+-- Gestion : migration 144 (29.11.2026), « Arrêter » et « Réessayer » une réponse de l'Assistant (audit produit AS-05, vague 2).
 -- À exécuter une seule fois, APRÈS les migrations 133 et 140. Idempotente. Ne modifie aucune donnée existante.
 -- Retour : retour-144-agent-arret.sql. Vérification : verif-agent-brouillons.mjs (Postgres en mémoire).
 --
@@ -7,6 +7,10 @@
 -- signalée « arret »). Un arrêt ne vaut que pour ce jeton : la réponse suivante n'en hérite pas.
 -- 1. agent_arrets : un arrêt par jeton. Lu par sa personne (RLS), écrit seulement par arreter_agent_reponse.
 -- 2. arreter_agent_reponse(conversation) : seulement par la personne dont la réponse est en cours (reponse_par = auth.uid()).
+-- 3. reessayer_agent_reponse(conversation) : la dernière réponse est remplacée (décision de Jérémy du 29.11.2026). Les messages après le
+--    dernier message de la personne sont effacés et ses cartes encore proposées sont écartées ; la fonction « agent » refait ensuite la
+--    réponse depuis ce message (comme « Relancer »). Refusé si une carte de cette réponse est validée ou en cours de validation : un
+--    dossier déjà créé ne perd jamais la conversation qui l'explique. Refusé pendant une réponse en cours.
 begin;
 
 create table if not exists agent_arrets (
@@ -37,5 +41,35 @@ end
 $$;
 revoke all on function arreter_agent_reponse(uuid) from public, anon;
 grant execute on function arreter_agent_reponse(uuid) to authenticated;
+
+create or replace function reessayer_agent_reponse(p_conversation uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  c record;
+  m record;
+  n integer;
+begin
+  if auth.uid() is null or not agent_ma_conversation(p_conversation) then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+  select reponse_le into c from agent_conversations where id = p_conversation for update;
+  if c.reponse_le is not null and c.reponse_le > now() - interval '3 minutes' then return jsonb_build_object('ok', false, 'raison', 'conversation_occupee'); end if;
+  -- Le dernier message écrit par la personne (texte, photo ou PDF), pas un résultat d'outil.
+  select id, cree_le into m from agent_messages
+  where conversation_id = p_conversation and role = 'user'
+    and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(contenu) = 'array' then contenu else '[]'::jsonb end) b where b ->> 'type' in ('text', 'image', 'document'))
+  order by id desc limit 1;
+  if not found or not exists (select 1 from agent_messages where conversation_id = p_conversation and id > m.id) then
+    return jsonb_build_object('ok', false, 'raison', 'rien_a_reessayer');
+  end if;
+  if exists (select 1 from agent_cartes where conversation_id = p_conversation and cree_le >= m.cree_le and (statut = 'validee' or (prise_le is not null and prise_le > now() - interval '2 minutes'))) then
+    return jsonb_build_object('ok', false, 'raison', 'carte_validee');
+  end if;
+  update agent_cartes set statut = 'ecartee' where conversation_id = p_conversation and cree_le >= m.cree_le and statut = 'proposee';
+  get diagnostics n = row_count;
+  delete from agent_messages where conversation_id = p_conversation and id > m.id;
+  return jsonb_build_object('ok', true, 'ecartees', n);
+end
+$$;
+revoke all on function reessayer_agent_reponse(uuid) from public, anon;
+grant execute on function reessayer_agent_reponse(uuid) to authenticated;
 
 commit;

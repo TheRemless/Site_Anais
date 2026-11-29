@@ -2282,6 +2282,9 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-vide { padding: 8px 0; color: var(--texte-2); }
 /* AS-13 : dans une carte de l'Assistant, « Calculer le devis » est un lien près des prix, pas un quatrième bouton. */
 .agent-carte .devis-carte > button { min-height: var(--cible); padding: 0; background: none; border: 0; color: var(--teal-700); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+/* « Réessayer » sous la dernière réponse : un lien discret, cible de 44 px. */
+.agent-reessai { display: flex; margin: -4px 0 4px; }
+.agent-reessayer { display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); padding: 0 4px; color: var(--texte-2); font-size: var(--texte-s); font-weight: 600; }
 /* AS-06 : le mot trouvé dans l'extrait d'une conversation. */
 .agent-conv-apercu mark { background: var(--teal-100); color: var(--texte); border-radius: 2px; padding: 0 1px; }
 .agent-suggestions { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }

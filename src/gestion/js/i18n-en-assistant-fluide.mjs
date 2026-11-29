@@ -75,4 +75,7 @@ export const EN_ASSISTANT_FLUIDE = {
   "{badge} réponses à lire": "{badge} replies to read",
   "Seule la personne qui a lancé la réponse peut l'arrêter.": "Only the person who started the reply can stop it.",
   "La réponse est déjà finie.": "The reply has already finished.",
+  // « Réessayer » (migration 144)
+  "Il n'y a pas de réponse à refaire.": "There is no reply to redo.",
+  "Une carte de cette réponse est déjà validée : elle ne se refait pas. Écrivez plutôt ce qui doit changer.": "A card from this reply is already approved: it cannot be redone. Write what should change instead.",
 };

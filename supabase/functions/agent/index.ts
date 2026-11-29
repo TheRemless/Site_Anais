@@ -230,6 +230,13 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   }
   const cle = Deno.env.get("ANTHROPIC_API_KEY");
   if (!cle) return json({ erreur: "non_configure" }, 503);
+  // « Réessayer » (AS-05, migration 144) : la dernière réponse est retirée et ses cartes proposées écartées, puis la réponse se refait comme
+  // une reprise (« Relancer »), après les contrôles d'accès et de plafond : rien n'est retiré si l'échange ne peut pas repartir.
+  if (reprise && demande.reessayer === true) {
+    const r = await sb.rpc("reessayer_agent_reponse", { p_conversation: conversationId });
+    if (r.error) return json({ erreur: fonctionAbsente(r.error) ? "migration_manquante" : "base" }, fonctionAbsente(r.error) ? 503 : 500);
+    if (!r.data || r.data.ok !== true) return json({ erreur: (r.data && r.data.raison) || "base" }, 409);
+  }
   // Espace unifié : l'autre entreprise (Secret ou Taxi) de la même organisation, ses droits et ses réglages, lus avec la session. Éteint
   // sans le secret AGENT_UNIFIE=1 ; une lecture refusée, des droits manquants ou l'agent éteint dans l'autre entreprise laissent
   // l'Assistant tel qu'avant, limité à l'entreprise active.

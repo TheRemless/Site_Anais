@@ -69,6 +69,9 @@ const ERREURS = {
   coupure: N_("La connexion a coupé pendant la réponse : rouvrez la conversation."),
   // « Relancer » une réponse déjà arrivée (autre onglet, autre appareil) : rien n'est refait.
   rien_a_reprendre: N_("La réponse est déjà arrivée : rien à relancer."),
+  // « Réessayer » (migration 144)
+  rien_a_reessayer: N_("Il n'y a pas de réponse à refaire."),
+  carte_validee: N_("Une carte de cette réponse est déjà validée : elle ne se refait pas. Écrivez plutôt ce qui doit changer."),
   migration_manquante: N_("Les conversations ne sont pas encore installées dans la base."),
   conversation_introuvable: N_("Cette conversation n'existe plus."),
   // Migration 133 : une réponse est déjà en cours dans cette conversation (autre personne, autre onglet). Rien n'est parti.
@@ -1133,10 +1136,23 @@ export async function vueAgent(idOuvert = "") {
     return noeudsAvis.get(a);
   }
   let reprise = null; // { de: id de conversation, noeud }
+  // « Réessayer » sous la dernière réponse finie (AS-05, migration 144, décision de Jérémy du 29.11.2026 : la nouvelle réponse remplace
+  // l'ancienne, ses cartes non validées sont écartées ; refusé par la base si une carte de cette réponse est validée). Pas en démonstration
+  // (elle ne sait pas refaire une réponse), pas pendant une question WhatsApp.
+  let reessai = null; // { de: id de conversation, n: nombre de messages, noeud }
+  function noeudReessai() {
+    const dernier = fil.messages.length ? fil.messages[fil.messages.length - 1] : null;
+    if (!conv || etat.store.mode !== "supabase" || questionWa || !dernier || dernier.role !== "assistant" || reponseEnCours(conv)) return [];
+    if (!reessai || reessai.de !== conv.id || reessai.n !== fil.messages.length) {
+      const bouton = h("button", { class: "lien agent-reessayer", type: "button", onclick: () => envoyer({ reprendre: true, reessayer: true }) }, icone("actualiser", 16), tr("Réessayer"));
+      reessai = { de: conv.id, n: fil.messages.length, noeud: h("div", { class: "agent-reessai" }, bouton) };
+    }
+    return [reessai.noeud];
+  }
   function avisDuFil() {
     if (vivant || !conv) return (memoire(cleConv()).avis || []).map(noeudAvis);
     const avis = (memoire(conv.id).avis || []).map(noeudAvis);
-    if (etatReponse({ enCoursBase: !!reponseEnCours(conv), messages: fil.messages }) !== "interrompue") return avis;
+    if (etatReponse({ enCoursBase: !!reponseEnCours(conv), messages: fil.messages }) !== "interrompue") return [...noeudReessai(), ...avis];
     if (!reprise || reprise.de !== conv.id) {
       // La démonstration ne connaît pas la reprise (store-local.mjs) : la consigne remplace le bouton, jamais un bouton qui échoue.
       const demo = etat.store.mode !== "supabase";
@@ -1213,7 +1229,7 @@ export async function vueAgent(idOuvert = "") {
 
   // ---- Envoi ------------------------------------------------------------------------------------------------------------------
   // `reprendre` : « Relancer » une réponse interrompue (la fonction repart du message gardé, sans le réécrire, agent/reprise.js).
-  async function envoyer({ whatsapp = null, texte: donne = "", reprendre = false } = {}) {
+  async function envoyer({ whatsapp = null, texte: donne = "", reprendre = false, reessayer = false } = {}) {
     const texte = whatsapp || reprendre ? "" : (donne || champ.value).trim();
     // La première question sur une conversation WhatsApp (PR B) : la fonction joint l'échange elle-même, sans pièce jointe tapée ici.
     // Dans une conversation déjà liée et rouverte depuis WhatsApp (point 4 de la revue de la PR 297) : la fonction joint aussi l'échange frais.
@@ -1272,7 +1288,7 @@ export async function vueAgent(idOuvert = "") {
       : question
         ? { entite_id: etat.entiteId, ...(conv ? { conversation_id: conv.id } : {}), whatsapp_conversation_id: question.whatsapp_conversation_id, whatsapp_mode: "question", whatsapp_pieces: [], texte, envoi_id: envoiId }
         : reprendre
-          ? { entite_id: etat.entiteId, conversation_id: conv.id, texte: "", reprendre: true }
+          ? { entite_id: etat.entiteId, conversation_id: conv.id, texte: "", reprendre: true, ...(reessayer ? { reessayer: true } : {}) }
           : { entite_id: etat.entiteId, conversation_id: conv ? conv.id : null, texte, ...(fichiers.length ? { fichiers } : {}), envoi_id: envoiId };
     // AS-11 : la langue de l'écran, pour que l'agent réponde dans celle de la personne.
     if (langueActive() === "en") corps.langue = "en";
