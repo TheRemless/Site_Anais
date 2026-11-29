@@ -60,14 +60,16 @@ export async function verifierOptions(client, { entiteId = null, organisationId 
 }
 
 // Cache par instance (webhook, reprise) : l'option relue au plus toutes les `duree` ms. Une lecture en échec n'est pas gardée.
-export function cacheOption(lire, { duree = 30_000, maintenant = Date.now } = {}) {
+// `garder` : quelles réponses garder. Le webhook ne garde que « active » : une option réactivée vaut dès le message suivant, aucun
+// message n'est ignoré pendant la durée du cache (relecture R-L8-02).
+export function cacheOption(lire, { duree = 30_000, maintenant = Date.now, garder = () => true } = {}) {
   const lu = new Map();
   return async (organisationId, option) => {
     const cle = `${organisationId}|${option}`;
     const deja = lu.get(cle);
     if (deja && maintenant() - deja.quand < duree) return deja.r;
     const r = await lire(organisationId, option);
-    if (r.ok) lu.set(cle, { r, quand: maintenant() });
+    if (r.ok && garder(r)) lu.set(cle, { r, quand: maintenant() });
     return r;
   };
 }

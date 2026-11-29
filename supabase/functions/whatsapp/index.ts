@@ -35,7 +35,7 @@ const base = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUP
 
 // Option « whatsapp » de l'organisation (lot L8, migration 162), relue au plus toutes les 30 secondes par instance. Sans elle : rien n'est
 // écrit ni traité, aucun appel à Telnyx ni à l'IA ; l'événement est noté dans le journal de la fonction par son type seulement, puis 200.
-const optionLue = cacheOption((org: string, option: string) => lireOption(base(), org, option));
+const optionLue = cacheOption((org: string, option: string) => lireOption(base(), org, option), { garder: (r: { active?: boolean }) => r.active === true });
 
 // L'interrupteur est relu au plus toutes les 30 secondes par instance.
 let reglagesLus: { quand: number; active: boolean; numero: string | null; purge_le: string | null } | null = null;

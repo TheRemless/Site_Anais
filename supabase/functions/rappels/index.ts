@@ -558,7 +558,7 @@ async function suivreAmeliorations() {
   // rien (la fonction manque), le suivi continue.
   const cartes = await db.rpc("valider_cartes_ameliorations_envoyees");
   if (cartes.error && !["PGRST202", "42883"].includes(cartes.error.code || "")) console.error("ameliorations : cartes envoyées", cartes.error.message);
-  const lignes = await db.from("ameliorations").select("id, entite_id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible, entites(organisation_id)").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(30);
+  const lignes = await db.from("ameliorations").select("id, entite_id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible, entites(organisation_id)").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(300);
   // Avant la migration 56, la table manque : rien à suivre, sans erreur toutes les 10 minutes.
   if (lignes.error) return ["42P01", "PGRST205"].includes(lignes.error.code) ? json({ suivies: 0, note: "table ameliorations absente" }) : json({ erreur: lignes.error.message }, 500);
   if (!(lignes.data || []).length) return json({ suivies: 0 });
@@ -569,11 +569,16 @@ async function suivreAmeliorations() {
   let envoyes = 0;
   // Option « ameliorations » (lot L8, migration 162) : une organisation qui ne l'a plus garde ses demandes telles quelles, ni relues sur
   // GitHub ni notifiées ; le suivi reprend à la réactivation. Lecture en échec : la ligne attend le passage suivant.
+  // Le filtre passe avant la coupe à 30 (relecture R-L8-01) : des lignes sautées, jamais relues, ne bloquent pas celles des autres.
   const optionDe = cacheOption((org: string, option: string) => lireOption(db, org, option));
+  const suivies = [];
   for (const l of lignes.data || []) {
+    if (suivies.length >= 30) break;
     const org = ((l as { entites?: { organisation_id?: string } | null }).entites || {}).organisation_id || null;
     const option = org ? await optionDe(org, "ameliorations") : { ok: true, active: false };
-    if (!option.ok || !(option as { active?: boolean }).active) continue;
+    if (option.ok && (option as { active?: boolean }).active) suivies.push(l);
+  }
+  for (const l of suivies) {
     const [issue, commentaires] = await Promise.all([gh(`/issues/${l.issue_numero}`), gh(`/issues/${l.issue_numero}/comments?per_page=100`)]);
     if (!issue) continue;
     const suivi = lireSuivi(issue, Array.isArray(commentaires) ? commentaires : []);

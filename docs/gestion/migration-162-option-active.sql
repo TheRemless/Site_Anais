@@ -16,7 +16,8 @@
 --   * 'ameliorations' entre dans la contrainte de organisations.options ; Zwald (seule) la reçoit, et garde 'whatsapp' et 'assistant' ;
 --   * écriture de options réservée à l'éditeur : regler_option_organisation() (journal options_journal : qui, quand, quelle option, avant,
 --     après) et un déclencheur qui refuse tout autre chemin, même si une politique ou un « grant update » futur l'ouvrait ;
---   * verrou dans la base : une politique restrictive par table de WhatsApp, de l'Assistant et des améliorations, plus l'option dans les
+--   * verrou dans la base : une politique restrictive par table de WhatsApp, de l'Assistant et des améliorations (celles-ci demandent
+--     aussi l'Assistant, comme l'écran et la fonction edge), plus l'option dans les
 --     quatre fonctions qui gardent les fonctions security definer (whatsapp_peut, whatsapp_lit_pour, agent_ma_conversation, agent_membre_de) ;
 --   * plateforme_reglages : réglages de l'éditeur lus par tous les comptes connectés. Une clé pour l'instant, contact_options, le moyen de
 --     demander une option (libellé et lien), posé par l'éditeur dans Administration, jamais écrit dans le dépôt.
@@ -162,7 +163,7 @@ begin
     ('agent_conversations', 'assistant'), ('agent_messages', 'assistant'), ('agent_cartes', 'assistant'),
     ('agent_fichiers', 'assistant'), ('agent_apprentissages', 'assistant'), ('agent_brouillons', 'assistant'),
     ('agent_arrets', 'assistant'), ('agent_reponses_non_vues', 'assistant'), ('assistant_retouches', 'assistant'),
-    ('ameliorations', 'ameliorations')
+    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant')
   ) v(t, o) loop
     if to_regclass('public.' || t) is not null then
       execute format('drop policy if exists %I on %I', 'option ' || o, t);

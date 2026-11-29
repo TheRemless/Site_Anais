@@ -218,7 +218,7 @@ for (const f of ["whatsapp_peut", "whatsapp_lit_pour", "agent_ma_conversation", 
   ok(/option_active\(/.test(def), `${f} garde option_active après toutes les migrations (L10 qui la redéfinit doit la garder)`);
 }
 const restrictives = (await un("select count(*)::int n from pg_policies where policyname like 'option %' and permissive = 'RESTRICTIVE'")).n;
-ok(restrictives === 19, `19 politiques restrictives posées (${restrictives})`);
+ok(restrictives === 20, `20 politiques restrictives posées, dont deux sur ameliorations (${restrictives})`);
 
 // ---- Retour arrière rejoué deux fois, puis la migration ------------------------------------------------------------------------------
 console.log("== Retour arrière ==");

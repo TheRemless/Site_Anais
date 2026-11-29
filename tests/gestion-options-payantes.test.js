@@ -118,6 +118,22 @@ test("verrou edge : cache par instance, une lecture en échec n'est pas gardée"
   t = 1500;
   await lire("o", "whatsapp");
   assert.equal(n, 3);
+  // Webhook (R-L8-02) : « inactive » n'est jamais gardée, une option réactivée vaut dès l'appel suivant.
+  let actif = false;
+  let m = 0;
+  const webhook = O.cacheOption(async () => (m++, { ok: true, active: actif }), { duree: 30000, maintenant: () => 0, garder: (r) => r.active === true });
+  assert.equal((await webhook("o", "whatsapp")).active, false);
+  actif = true;
+  assert.equal((await webhook("o", "whatsapp")).active, true, "réactivée : lue tout de suite");
+  await webhook("o", "whatsapp");
+  assert.equal(m, 2, "« active » est gardée");
+});
+
+test("rappels (R-L8-01) : le filtre de l'option passe avant la coupe à 30", () => {
+  const src = lireFn("rappels/index.ts");
+  assert.match(src, /\.limit\(300\);/);
+  assert.match(src, /if \(suivies\.length >= 30\) break;/);
+  assert.match(src, /for \(const l of suivies\) \{/);
 });
 
 test("verrou edge : posé dans chaque fonction qui sert une option, avant le fournisseur d'IA et Telnyx", () => {
@@ -138,6 +154,7 @@ test("verrou edge : posé dans chaque fonction qui sert une option, avant le fou
   avant(envoi, "await verrouWhatsApp(sb, qui.user.id)", ["whatsapp_conversations"], "whatsapp-envoi");
   const webhook = lireFn("whatsapp/index.ts");
   avant(webhook, 'optionLue(ORGANISATION, "whatsapp").catch', ['from("whatsapp_evenements").upsert'], "webhook");
+  assert.match(webhook, /garder: \(r: \{ active\?: boolean \}\) => r\.active === true/, "le webhook ne garde que « active »");
   assert.match(webhook, /option inactive pour l'organisation, événement ignoré :", String\(ev\.type/, "journalisé par son type, sans contenu");
   avant(webhook, 'const option = await optionLue(ORGANISATION, "whatsapp");', ["traiterEnAttente(base(), null)"], "reprise");
   assert.match(lireFn("whatsapp/reponse.ts"), /export async function iaOuverte[\s\S]{0,200}lireOption\(db, conv\.organisation_id, "assistant"\)/);

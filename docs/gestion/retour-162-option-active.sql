@@ -2,6 +2,7 @@
 -- migrations 146, 148 et 133, les politiques restrictives sont retirées, la contrainte revient à 'whatsapp' et 'assistant'.
 -- 'ameliorations' est retirée des organisations qui l'avaient (sinon la contrainte refuse). Le journal des options et les réglages de la
 -- plateforme sont supprimés. Aucune donnée de WhatsApp, de l'Assistant ni des améliorations n'est touchée. Rejouable.
+-- À jouer seulement avant la migration 167 (L10) : après elle, les corps remis ici ramèneraient les slugs qu'elle retire.
 begin;
 
 do $$
@@ -16,7 +17,7 @@ begin
     ('agent_conversations', 'assistant'), ('agent_messages', 'assistant'), ('agent_cartes', 'assistant'),
     ('agent_fichiers', 'assistant'), ('agent_apprentissages', 'assistant'), ('agent_brouillons', 'assistant'),
     ('agent_arrets', 'assistant'), ('agent_reponses_non_vues', 'assistant'), ('assistant_retouches', 'assistant'),
-    ('ameliorations', 'ameliorations')
+    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant')
   ) v(t, o) loop
     if to_regclass('public.' || t) is not null then
       execute format('drop policy if exists %I on %I', 'option ' || o, t);
