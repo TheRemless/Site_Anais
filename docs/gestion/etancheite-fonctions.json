@@ -1,5 +1,5 @@
 {
- "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. L'audit du 29.11.2026 donnait IS-1 à IS-9 au lot L2 ; le budget IA commun (IS-1 à IS-3) revient au lot L9 (PR 374).",
+ "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. La migration 156 (PR 374) ferme IS-1, IS-2, IS-4 et IS-7 à IS-9 ; le budget par organisation (IS-3, table assistant_budget) reste au lot L9.",
  "tables_sans_cle": {
   "abonnements_push": {
    "cle": "user_id",
@@ -305,9 +305,10 @@
    "attendu": "libre",
    "temoin": "non-vide",
    "interdit": "222",
-   "avant": "update assistant_journal set cree_le = now(), cout_estime_usd = case when entite_id in ('{A.entite}', '{A.entite.2}') then 111 else 0 end",
+   "avant": "update assistant_journal set cree_le = now(), cout_estime_usd = case when entite_id in ('{A.entite}', '{A.entite.2}') then 111 else 0 end; update profils set plateforme = true where user_id = '{A.admin}'",
    "pourquoi": "chacun lit le budget de sa propre organisation ; la dépense de A (222) ne doit pas y entrer",
-   "a_corriger": "L9",
+   "a_corriger": "L2",
+   "corrige_depuis": "migration-156-fuites-organisations.sql",
    "ref": "IS-1",
    "raison": "la dépense IA de toutes les organisations est additionnée et rendue à tout administrateur.",
    "constat": "résultat interdit \\(222\\)"
@@ -616,8 +617,10 @@
    "appel": "select regler_plafond_assistant(500, 80::smallint)",
    "attendu": "libre",
    "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "pourquoi": "chacun ne règle au plus que le plafond de sa propre organisation",
-   "a_corriger": "L9",
+   "a_corriger": "L2",
+   "corrige_depuis": "migration-156-fuites-organisations.sql",
    "ref": "IS-2",
    "raison": "tout administrateur règle le plafond IA de toute la plateforme.",
    "constat": "modifie chez A ou la plateforme : assistant_budget$"
