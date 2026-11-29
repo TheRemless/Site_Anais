@@ -99,3 +99,13 @@ test("R383-07 : le mot réglable dans Réglages > Vouchers vaut aussi pour le me
   });
   assert.equal(M.lignePickup({ heure: "08:00", lieu: "" }, { partage: true, mot: "approx." }), `Your pickup will be approx. 08:00. ${PHRASE}`);
 });
+
+// ---- R383-08 ----
+test("R383-08 : la phrase sur le chauffeur se règle comme les autres textes, la phrase de Jérémy par défaut", async () => {
+  assert.equal(T.DEFAUTS_TEXTES.phrase_ramassage, PHRASE, "mot pour mot");
+  assert.equal(M.PHRASE_RAMASSAGE, PHRASE);
+  await avecTextes({ phrase_ramassage: "Other guests share the ride." }, async () => {
+    const r = await rendre("excursions", "tour_bateau");
+    assert.match(r.message, /Your pickup will be around 08:00 at Test Beach Hotel\. Other guests share the ride\./);
+  });
+});
