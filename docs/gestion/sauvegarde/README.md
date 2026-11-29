@@ -116,7 +116,7 @@ Il manque encore une sauvegarde des octets : c'est un lot à part, à ouvrir.
 ## Preuve
 `docs/gestion/verif-sauvegarde-archive.mjs` rejoue ce parcours sur Postgres en mémoire (jamais sur la production) : base d'origine, export, chiffrement, déchiffrement, script SQL, base neuve : mêmes lignes dans toutes les tables, séquences remises. Les comptes y sont imités avec leurs colonnes calculées, et le script s'exécute avec un rôle qui n'est pas propriétaire de `auth` ni de `storage`, comme `postgres` sur Supabase. Il tourne dans la CI.
 
-Essai sur une vraie base Supabase locale (29.11.2026, schéma à la migration 134, données fictives) : schéma recréé sur une base vide, restauration avec le rôle `postgres`, lignes identiques dans les 68 tables, séquences au-delà des numéros restaurés. Pas encore essayé sur un projet Supabase en ligne.
+Essai de bout en bout sur une pile Supabase locale (29.11.2026, schéma à la migration 134, données fictives) : sauvegarde, pile détruite, pile neuve, marche ci-dessus avec le rôle `postgres`. Nombre de lignes et empreinte du contenu identiques dans les 68 tables, toutes remplies, séquences au-delà des numéros restaurés, second passage refusé. Pas encore essayé sur un projet Supabase en ligne.
 
 L'imitation ne voit pas tout : après un changement des comptes, du stockage ou de `sqlDeRestauration`, refaire cet essai sur une base Supabase.
 
