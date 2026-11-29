@@ -131,10 +131,13 @@ export function instantLocal(ctx, a, m, j, h = 0, mi = 0) {
   const naif = Date.UTC(a, m - 1, j, h, mi);
   return naif - decalage(fuseau, naif - decalage(fuseau, naif));
 }
-// Minuit local du jour de `d`, en ISO UTC : le début du jour pour compter les appels.
+// Minuit local du jour de `d`, en ISO UTC : le début du jour pour compter les appels. Quand le passage à l'heure d'été saute minuit
+// (Santiago, La Havane), minuit n'existe pas : le jour commence à 01:00, le premier instant qui lui appartient (R375-08).
 export function debutJourLocal(ctx, d = new Date()) {
   const j = jourLocal(ctx, d);
-  return new Date(instantLocal(ctx, +j.slice(0, 4), +j.slice(5, 7), +j.slice(8, 10))).toISOString();
+  let t = instantLocal(ctx, +j.slice(0, 4), +j.slice(5, 7), +j.slice(8, 10));
+  for (let i = 0; i < 4 && jourLocal(ctx, new Date(t)) !== j; i++) t += 3600 * 1000;
+  return new Date(t).toISOString();
 }
 
 // ---- Formats -----------------------------------------------------------------------------------------------------------------------

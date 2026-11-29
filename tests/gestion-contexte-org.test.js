@@ -319,3 +319,18 @@ test("Administration : seuls les champs modifiés partent en base, jamais un nul
   assert.match(a, /const patch = champsOrganisationModifies\(o, \{ pays: pays\.value, indicatif: indicatif\.value \}\);/);
   assert.doesNotMatch(a, /modifier\("organisations", o\.id, \{ pays: pays\.value \|\| null/, "plus d'écriture systématique des deux champs");
 });
+
+test("début du jour : un passage à l'heure d'été qui saute minuit commence le jour à 01:00, pas à 23:00 la veille (R375-08)", () => {
+  const ctx = (fuseau) => E.contexteDe({ fuseau, pays: null, indicatif: null, locale: null, devise: null });
+  for (const [z, j, attendu] of [["America/Santiago", "2026-09-06", "2026-09-06T04:00:00.000Z"], ["America/Havana", "2027-03-14", "2027-03-14T05:00:00.000Z"]]) {
+    const d = E.debutJourLocal(ctx(z), new Date(`${j}T18:00:00Z`));
+    assert.equal(d, attendu, z);
+    assert.equal(E.jourLocal(ctx(z), new Date(d)), j, `${z} : le début est bien dans le jour`);
+    assert.equal(E.jourLocal(ctx(z), new Date(Date.parse(d) - 1)), new Date(Date.parse(`${j}T12:00:00Z`) - 864e5).toISOString().slice(0, 10), `${z} : la milliseconde d'avant est la veille`);
+  }
+  // Les fuseaux ordinaires et Zwald ne bougent pas.
+  for (const [z, j, attendu] of [["Europe/Lisbon", "2026-03-29", "2026-03-29T00:00:00.000Z"], ["Asia/Bangkok", "2026-11-30", "2026-11-29T17:00:00.000Z"], ["Pacific/Tongatapu", "2026-11-30", "2026-11-30T11:00:00.000Z"], ["Asia/Kathmandu", "2026-11-30", "2026-11-29T18:15:00.000Z"]]) {
+    assert.equal(E.debutJourLocal(ctx(z), new Date(`${j}T12:00:00Z`)), attendu, z);
+  }
+  assert.equal(F.debutJourLocal(ctx("America/Santiago"), new Date("2026-09-06T18:00:00Z")), "2026-09-06T04:00:00.000Z", "copie des fonctions identique");
+});
