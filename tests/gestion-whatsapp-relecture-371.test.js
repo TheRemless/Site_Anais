@@ -151,3 +151,11 @@ test("R371-07 : champs de recherche, boutons à icône et icône d'explication �
   assert.match(css, /\.explication-info \{[^}]*min-width: var\(--cible\); min-height: var\(--cible\); margin-block: -10px;/);
   assert.doesNotMatch(css.slice(css.indexOf(".wa-recherche {")), /min-height: 40px/);
 });
+
+// ---- R371-08 : J, K et R sans Maj ------------------------------------------------------------------------------------------------------------
+test("R371-08 : Maj+J, Maj+K et Maj+R ne déclenchent rien (seules les lettres seules)", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  const clavier = vue.slice(vue.indexOf("function poserClavier("), vue.indexOf("// Glisser-déposer un fichier"));
+  assert.match(clavier, /if \(!racine \|\| e\.defaultPrevented \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| e\.shiftKey \|\| document\.querySelector\("\.modal-fond"\)\) return;/);
+  assert.ok(clavier.indexOf("e.shiftKey") < clavier.indexOf('k === "j"'), "la garde passe avant les raccourcis");
+});

@@ -1930,7 +1930,7 @@ function poserClavier() {
   clavierPose = true;
   document.addEventListener("keydown", (e) => {
     const racine = document.querySelector("#principal > .wa");
-    if (!racine || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".modal-fond")) return;
+    if (!racine || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || document.querySelector(".modal-fond")) return;
     const cible = e.target;
     const dansChamp = cible && cible.matches && cible.matches("input, textarea, select, [contenteditable]");
     const liens = liensConversations(racine);
