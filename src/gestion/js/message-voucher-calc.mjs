@@ -6,6 +6,7 @@
 //   {pickup} (Secret) : la ligne de pickup, seulement si la réservation elle-même porte une heure ou un lieu de pickup et que le voucher
 //     l'imprime (pickupInclus de views/voucher.mjs) : jamais l'hôtel de la fiche client, jamais pour une location ni pour un billet sans
 //     pickup inclus ; sinon la ligne disparaît ;
+//     Ramassage partagé (joint tour, minivan partagé, billet) : « around 08:00 » et la phrase PHRASE_RAMASSAGE (29.11.2026) ;
 //   {jour} (Secret) : « trip » pour un billet ou un bateau de transport, « transfer » pour un transfert, « activity » sinon ;
 //   {ENTREPRISE} : le nom de l'entreprise en capitales (« VIP TAXI LANTA », comme dans le modèle de Jérémy).
 // Un voucher porte une réservation (vouchersDuDossier, views/voucher.mjs) : une seule ligne de pickup.
@@ -30,10 +31,14 @@ export function pickupDuVoucher(reservation, { type = "", trajet = false } = {})
   if (TYPES_TRAJET.includes(type) && !trajet && !lieu) return null;
   return { heure, lieu };
 }
-export function lignePickup(p) {
+// `partage` : ramassage partagé (ramassagePartage, operations-calc.mjs) : l'heure devient « around » et le client sait que le chauffeur
+// prend d'autres clients en route (Jérémy, 29.11.2026). Sans heure, rien à nuancer.
+export const PHRASE_RAMASSAGE = "The driver picks up other guests along the way and may come a little earlier or later, so please be ready a few minutes before.";
+export function lignePickup(p, { partage = false } = {}) {
   if (!p) return "";
-  const ou = [p.heure ? `at ${p.heure}` : "", p.lieu ? `at ${p.lieu}` : ""].filter(Boolean).join(" ");
-  return ou ? `Your pickup will be ${ou}.` : "";
+  const approx = partage && !!p.heure;
+  const ou = [p.heure ? `${approx ? "around" : "at"} ${p.heure}` : "", p.lieu ? `at ${p.lieu}` : ""].filter(Boolean).join(" ");
+  return ou ? `Your pickup will be ${ou}.${approx ? ` ${PHRASE_RAMASSAGE}` : ""}` : "";
 }
 
 // `paiement` : statutPaiementVoucher (« paye », « acompte », « sur_place », « en_attente ») ; `solde` : ce qui reste dû sur le dossier ;
@@ -44,10 +49,10 @@ export function phrasePaiement({ paiement = "", solde = null, devise = "THB" } =
   return PAIEMENT_CHAUFFEUR;
 }
 
-export function variablesVoucher({ reservation = null, type = "", trajet = false, paiement = "", solde = null, devise = "THB", entreprise = "" } = {}) {
+export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, paiement = "", solde = null, devise = "THB", entreprise = "" } = {}) {
   return {
     paiement: phrasePaiement({ paiement, solde, devise }),
-    pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet })),
+    pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet }), { partage }),
     jour: TYPES_TRAJET.includes(type) ? "trip" : type === "transfert" ? "transfer" : "activity",
     ENTREPRISE: propre(entreprise).toUpperCase(),
   };

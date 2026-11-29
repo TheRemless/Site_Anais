@@ -44,6 +44,7 @@ export const GROUPES_VOUCHER = [
       ["embarcadere", "Departure Pier / Check-in Point"],
       ["pickup_hotel", "Hotel Pickup"],
       ["a_heure", "at"],
+      ["environ", "around"],
       ["passagers", "Number of Passengers"],
       ["invites", "Number of Guests"],
       ["adultes", "Adults"],

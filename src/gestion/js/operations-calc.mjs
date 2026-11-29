@@ -1000,6 +1000,17 @@ export function detailsSansEnvoi(details, cible = "client") {
 // Join ou privé, d'après le groupe ou le libellé de la prestation.
 export const estPrive = (prestation, reservation) => /priv|charter/i.test(`${(prestation && prestation.groupe) || ""} ${(prestation && prestation.libelle) || ""} ${(reservation && reservation.libelle) || ""}`);
 
+// Ramassage partagé (Jérémy, 29.11.2026) : le chauffeur prend d'autres clients en route, l'heure de pickup se donne « around ». Même lecture
+// que les cases du voucher : « Join Tour » pour un tour ou une activité, « Shared Minivan » pour un transfert, et un billet avec pickup (le
+// minivan vers le quai). Un tour privé, un taxi ou un minivan privé et une location gardent une heure ferme.
+export function ramassagePartage({ type = "", prestation = null, reservation = null, trajet = null } = {}) {
+  const dt = (reservation && reservation.details) || {};
+  if (!type || type === "location") return false;
+  if (type === "billet") return true;
+  if (type === "transfert") return (dt.type_transfert || typeTransfert(prestation, reservation, trajet)) === "partage";
+  return !(dt.type_tour ? dt.type_tour === "prive" : estPrive(prestation, reservation));
+}
+
 // Frais de parc : inclus seulement si la prestation le dit (« compris », « inclus »), sinon « non inclus » avec le
 // texte de la base traduit en anglais pour le client.
 export function fraisDeParc(prestation) {
