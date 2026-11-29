@@ -10,8 +10,9 @@
 // client par voucher.js, avec les mêmes garde-fous (session, whatsapp_peut_ecrire, fenêtre, contenuInterne, verrou, résultat incertain)
 // et en plus la coexistence et la fenêtre relues chez Telnyx. Même fonction que le texte : mêmes secrets, mêmes origines, un seul déploiement.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { lireEnvoi, corpsTelnyx, lireReponseTelnyx, lireEnvoiVoucher, imageAcceptee, controleEnvoi, refusEnvoi, entitesControlees, IMAGE_MAX_OCTETS, CORPS_MAX_OCTETS } from "./calc.js";
+import { lireEnvoi, corpsTelnyx, lireReponseTelnyx, lireEnvoiVoucher, imageAcceptee, controleEnvoi, refusEnvoi, entitesControlees, IMAGE_MAX_OCTETS, CORPS_MAX_OCTETS, lireEnvoiPiece, pieceAcceptee, PIECE_MAX_OCTETS, CORPS_PIECE_MAX_OCTETS, LECTURE_PIECE_MS } from "./calc.js";
 import { envoyerVoucherImage } from "./voucher.js";
+import { envoyerPiece } from "./piece.js";
 import { fenetreOuverte, servicesDeProposition } from "../whatsapp/proposer.js";
 import { dossierPourControle, netsPourControle } from "../agent/outils.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
@@ -35,7 +36,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ erreur: "methode" }, 405);
   const autorisation = req.headers.get("authorization") || "";
   if (!/^Bearer .+/.test(autorisation)) return json({ erreur: "non_connecte" }, 401);
-  if ((req.headers.get("content-type") || "").startsWith("multipart/form-data")) return json(...(await voucher(req, autorisation)));
+  if ((req.headers.get("content-type") || "").startsWith("multipart/form-data")) {
+    // Photo ou document joint depuis le champ de saisie (WA-01, médias) : « ?piece=1 ». Sinon le voucher, comme avant.
+    if (new URL(req.url).searchParams.get("piece") === "1") return json(...(await piece(req, autorisation)));
+    return json(...(await voucher(req, autorisation)));
+  }
   const demande = lireEnvoi(await req.json().catch(() => null));
   if ("erreur" in demande) return json({ erreur: demande.erreur }, 400);
 
@@ -222,14 +227,69 @@ async function voucher(req: Request, autorisation: string): Promise<[unknown, nu
   }
 }
 
+// Pièce jointe du champ de saisie : session d'abord, puis le corps lu en flux (16 Mo et 60 s au plus : une lecture trop lente s'arrête avant
+// tout rangement, rien n'est parti), puis piece.js. Rend [corps, statut]. Même règle que le voucher : aucune lecture sans session valide.
+async function piece(req: Request, autorisation: string): Promise<[unknown, number]> {
+  try {
+    if (Number(req.headers.get("content-length") || 0) > CORPS_PIECE_MAX_OCTETS) return [{ erreur: "fichier_trop_gros" }, 413];
+    const URL_SB = Deno.env.get("SUPABASE_URL")!;
+    const sb = createClient(URL_SB, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: autorisation } }, auth: { persistSession: false } });
+    const { data: qui } = await sb.auth.getUser();
+    if (!qui?.user) {
+      await req.body?.cancel();
+      return [{ erreur: "non_connecte" }, 401];
+    }
+    const brut = await lireBorne(req, CORPS_PIECE_MAX_OCTETS, LECTURE_PIECE_MS);
+    if (brut === "lent") return [{ erreur: "trop_lent" }, 408];
+    if (!brut) return [{ erreur: "fichier_trop_gros" }, 413];
+    const form = await new Response(brut, { headers: { "content-type": req.headers.get("content-type") || "" } }).formData().catch(() => null);
+    if (!form) return [{ erreur: "demande_invalide" }, 400];
+    const champ = (k: string) => (typeof form.get(k) === "string" ? (form.get(k) as string) : undefined);
+    const demande = lireEnvoiPiece({ conversation_id: champ("conversation_id"), envoi_id: champ("envoi_id"), legende: champ("legende"), montants_confirmes: champ("montants_confirmes") });
+    if ("erreur" in demande) return [{ erreur: demande.erreur }, 400];
+    const fichier = form.get("fichier");
+    if (!(fichier instanceof File)) return [{ erreur: "fichier_invalide" }, 400];
+    if (fichier.size > PIECE_MAX_OCTETS) return [{ erreur: "fichier_trop_gros" }, 413];
+    const octets = new Uint8Array(await fichier.arrayBuffer());
+    const lu = pieceAcceptee(octets, String(fichier.name || ""));
+    if (!("ok" in lu)) return [{ erreur: lu.erreur }, 400];
+    const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const r = await envoyerPiece(
+      {
+        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
+        organisation: Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000",
+        uuid: () => crypto.randomUUID(), maintenant: () => Date.now(), journal: console.error, auteur: qui.user.id,
+      },
+      { ...demande, octets, piece: lu }
+    );
+    return [r.corps, r.status];
+  } catch (err) {
+    console.error("whatsapp-envoi : pièce, erreur avant le rangement, rien n'est parti", String((err as Error)?.message || err).slice(0, 200));
+    return [{ erreur: "base" }, 500];
+  }
+}
+
 // Lit un corps sans jamais garder plus de `max` octets en mémoire (un Content-Length peut manquer ou mentir). null si c'est plus gros.
-async function lireBorne(req: Request, max: number) {
+// `delai` (ms) : au-delà, la lecture s'arrête et rend « lent ».
+async function lireBorne(req: Request, max: number, delai = 0): Promise<Uint8Array | null | "lent"> {
   const lecteur = req.body?.getReader();
   if (!lecteur) return new Uint8Array();
   const morceaux: Uint8Array[] = [];
   let total = 0;
+  const fin = delai ? Date.now() + delai : 0;
   for (;;) {
-    const { done, value } = await lecteur.read();
+    let lu;
+    if (fin) {
+      const reste = fin - Date.now();
+      let minuteur = 0;
+      lu = await Promise.race([lecteur.read(), new Promise<null>((ok) => (minuteur = setTimeout(() => ok(null), Math.max(0, reste))))]);
+      clearTimeout(minuteur);
+      if (!lu) {
+        await lecteur.cancel().catch(() => {});
+        return "lent";
+      }
+    } else lu = await lecteur.read();
+    const { done, value } = lu;
     if (done) break;
     total += value.length;
     if (total > max) {

@@ -266,6 +266,9 @@ export function etatMedia(media) {
   const m = media || {};
   // Voucher envoyé depuis Gestion (migration 73) : l'image n'est pas gardée, seul son envoi est montré.
   if (m.statut === "voucher") return "voucher_envoye";
+  // Photo ou document joint depuis le champ (WA-01, médias) : comme le voucher, le fichier n'est pas gardé. En route, l'aperçu local.
+  if (m.statut === "local") return m.type === "image" && m.apercu ? "apercu_local" : "piece_envoyee";
+  if (m.statut === "piece") return "piece_envoyee";
   if (m.statut === "efface") return "expire";
   if (m.statut === "trop_gros") return "trop_gros";
   if (m.statut === "echec") return "echec";

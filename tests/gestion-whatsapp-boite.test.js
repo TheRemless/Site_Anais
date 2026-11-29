@@ -295,11 +295,11 @@ test("whatsapp écran : un montant interne ou un partenaire bloque la copie tant
   assert.equal(libelleAv("nom_prestataire:Lazy Day").vars.valeur, "Lazy Day");
   assert.match(erreurEnv("contenu_interne"), /net, une commission ou un nom de partenaire/);
   const vue = fs.readFileSync(new URL("../src/gestion/js/views/whatsapp.mjs", import.meta.url), "utf8");
-  assert.match(vue, /copierBouton\.disabled = vide \|\| r\.length > 0;/);
+  assert.match(vue, /copierBouton\.disabled = sansTexte \|\| r\.length > 0;/);
   // Lot 2 : le lien « Ouvrir dans WhatsApp » ne part pas avec un texte bloqué ; WA-19 : ni avec un champ vide.
-  assert.match(vue, /lienWhatsApp\(conv\.telephone, vide \|\| r\.length \? "" : texte\(\)\)/);
-  assert.match(vue, /ouvrirLien\.setAttribute\("aria-disabled", vide \|\| r\.length > 0 \? "true" : "false"\)/);
-  assert.match(vue, /envoyerBouton\.disabled = lecture \|\| vide \|\| !f\.ouverte \|\| r\.length > 0/);
+  assert.match(vue, /lienWhatsApp\(conv\.telephone, sansTexte \|\| r\.length \? "" : texte\(\)\)/);
+  assert.match(vue, /ouvrirLien\.setAttribute\("aria-disabled", sansTexte \|\| r\.length > 0 \? "true" : "false"\)/);
+  assert.match(vue, /envoyerBouton\.disabled = lecture \|\| vide \|\| legendeLongue \|\| !f\.ouverte \|\| r\.length > 0/);
 });
 
 // ---- Deuxième passe (revue du 20.11.2026, contrat serveur de la migration 59) -----------------------------------------------------------
@@ -316,7 +316,7 @@ test("envoi : erreurs du serveur, résultat inconnu sans « réessayez », conte
   for (const code of Object.keys(W.ERREURS_ENVOI)) if (W.envoiIncertain(code)) assert.doesNotMatch(W.ERREURS_ENVOI[code], /[Rr]éessayez(?! )|réessayez dans/, code);
   const vue = source("views/whatsapp.mjs");
   assert.match(vue, /if \(envoiIncertain\(code\)\) \{\s+if \(p\) \{\s+envoisIncertains\.add\(p\.id\);[\s\S]{0,500}return relireSansLocale\(\);\s+\}[\s\S]{0,300}bouton\.disabled = false;/, "après un résultat inconnu, Envoyer ne se rallume pas et le fil relu montre le message à vérifier");
-  assert.match(vue, /envoyerBouton\.disabled = lecture \|\| vide \|\| !f\.ouverte \|\| r\.length > 0 \|\| incertain \|\| s\.envoiEnCours;/);
+  assert.match(vue, /envoyerBouton\.disabled = lecture \|\| vide \|\| legendeLongue \|\| !f\.ouverte \|\| r\.length > 0 \|\| incertain \|\| s\.envoiEnCours;/);
   assert.match(vue, /const brut = \(\(r && r\.a_retirer\) \|\| \[\]\)\.filter\(\(x\) => x !== LECTURE_IMPOSSIBLE && x !== CONTROLE_IMPOSSIBLE\);/, "a_retirer gardé (sans la lecture impossible)");
   assert.match(vue, /aRetirer\.set\(cleBloque, \{ \.\.\.b, noms: \[\.\.\.b\.noms/, "… et affiché sous le texte, valeurs sans leur code");
   assert.match(source("store-supabase.mjs"), /a_retirer: lu && Array\.isArray\(lu\.a_retirer\)/);

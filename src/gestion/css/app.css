@@ -2709,6 +2709,19 @@ html.clavier .wa-saisie { bottom: var(--clavier, 0px); }
 .wa-envoyer { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: var(--cible); min-height: var(--cible); padding: 0 16px; border-radius: var(--rayon-carte); font-weight: 700; }
 .wa-envoyer svg { color: #fff; }
 .wa-saisie-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 20px; line-height: 1.3; }
+/* Pièce jointe (WA-01, médias) : trombone à gauche du champ, pièce au-dessus (vignette ou icône, nom, poids, Retirer), dépôt sur le fil. */
+.wa-joindre { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--cible); min-height: var(--cible); padding: 0; border-radius: var(--rayon-carte); }
+.wa-joindre svg { color: var(--texte-2); }
+.wa-joindre:hover svg, .wa-joindre:focus-visible svg { color: var(--teal-700); }
+.wa-jointe { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 6px 6px 8px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface-2); }
+.wa-jointe-vignette { flex: none; width: 44px; height: 44px; object-fit: cover; border-radius: var(--rayon-controle); background: var(--surface); }
+.wa-jointe-icone { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: var(--rayon-controle); background: var(--surface); color: var(--teal-700); }
+.wa-jointe-texte { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: var(--texte-s); line-height: 1.3; }
+.wa-jointe-texte strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wa-jointe-retirer { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--cible); height: var(--cible); padding: 0; color: var(--texte-2); }
+.wa-fil.wa-depot { outline: 3px dashed var(--teal-600); outline-offset: -6px; }
+.wa-fil.wa-depot .wa-saisie { background: #f4fafa; }
+.wa-media-absent.piece_envoyee { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .wa-saisie { container-type: inline-size; }
 /* Écran bas (1280×720, 1024×768) : le texte du champ défile plus tôt, les messages gardent au moins 55 % du fil. */
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-height: 800px) { .wa-saisie { gap: 6px; } .wa-saisie-texte { max-height: clamp(66px, 12vh, 200px); } } } }

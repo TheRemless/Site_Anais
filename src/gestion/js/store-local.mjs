@@ -1045,6 +1045,33 @@ export function creer() {
       this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
       return { ok: true, message_id: m.id, demo: true };
     },
+    // Photo ou document joint (WA-01, médias) : simulé, rien ne part. Mêmes refus que la fonction (droit d'écrire, fenêtre, identifiant déjà
+    // rangé, type et taille) ; le message apparaît dans le fil « envoyé », sans fichier gardé (comme en vrai).
+    async whatsappEnvoyerPiece({ conversation_id, envoi_id, legende = "", fichier } = {}) {
+      await new Promise((r) => setTimeout(r, 300));
+      const c = conversationEcrite(conversation_id);
+      if (!c) return { erreur: "droit_manquant" };
+      const { fenetre, apercuDepuisMessages } = await import("./whatsapp-calc.mjs");
+      const { natureFichier, IMAGE_MAX_OCTETS, legendeTropLongue } = await import("./whatsapp-piece-calc.mjs");
+      const deja = data.whatsapp_messages.find((m) => m.conversation_id === c.id && m.envoi_id === envoi_id);
+      if (deja) return { erreur: "deja_recu", message_id: deja.id };
+      if (!fenetre(data.whatsapp_messages.filter((m) => m.conversation_id === c.id)).ouverte) return { erreur: "fenetre_fermee" };
+      if (!fichier) return { erreur: "fichier_invalide" };
+      const n = natureFichier(fichier);
+      if (n.erreur) return { erreur: n.erreur };
+      if (n.genre === "image" && fichier.size > IMAGE_MAX_OCTETS) return { erreur: "image_trop_grosse" };
+      if (legendeTropLongue(legende)) return { erreur: "legende_trop_longue" };
+      const maintenant = new Date().toISOString();
+      const media = { type: n.genre, mime: fichier.type || null, taille: fichier.size, nom: String(fichier.name || "").slice(0, 120), statut: "piece", chemin_sortant: null };
+      const m = { id: uid(), conversation_id: c.id, sens: "sortant", origine: "gestion", type: n.genre, texte: String(legende || "").trim() || null, medias: [media], envoye_le: maintenant, recu_le: maintenant, modifie_le: null, supprime_le: null, statut_envoi: "envoye", erreur_envoi: null, statut_le: maintenant, envoi_id };
+      data.whatsapp_messages.push(m);
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id));
+      Object.assign(c, { dernier_message_le: maintenant, dernier_sens: "sortant", non_lus: 0, updated_at: maintenant }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return { ok: true, message_id: m.id, demo: true };
+    },
     // Brouillons partagés entre appareils (migration 136) : ceux de la personne connectée, sur les conversations qu'elle lit encore. En démo,
     // les « appareils » sont les onglets du même navigateur (stockage local commun).
     async whatsappBrouillons() {

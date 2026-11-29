@@ -45,6 +45,7 @@ import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId } from "../whatsapp-direct-calc.mjs";
 // Champ de saisie (vague 2, WA-01 et WA-02).
 import { synchroBrouillons } from "./whatsapp-brouillons.mjs";
+import { ACCEPTE, natureFichier, doitReduire, dimensionsReduites, legendeTropLongue, tailleLisible, premierFichier, ERREURS_PIECE, IMAGE_MAX_OCTETS } from "../whatsapp-piece-calc.mjs";
 import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
 import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
 
@@ -939,6 +940,11 @@ async function agrandirPhoto(media, alt) {
 function blocMedia(media) {
   const e = etatMedia(media);
   const legende = media.legende ? h("figcaption", null, media.legende) : null;
+  // Pièce jointe partie depuis le champ (WA-01, médias) : en route, l'aperçu local de la photo ; partie, son nom (fichier non gardé).
+  if (e === "apercu_local")
+    return h("figure", { class: "wa-image" }, h("span", { class: "wa-vignette-boite", style: `--ratio: ${ratioMedia(media)}` }, h("img", { src: media.apercu, alt: media.nom || tr("Photo"), decoding: "async" })), legende);
+  if (e === "piece_envoyee")
+    return h("p", { class: "wa-media-absent piece_envoyee" }, icone(media.type === "image" ? "image" : "trombone", 16), h("span", null, media.type === "image" ? tr("Photo envoyée depuis Gestion") : media.nom || tr("Document")), h("span", { class: "wa-note" }, tr("(non gardée dans Gestion)")));
   if (LIBELLES_MEDIA[e]) return h("p", { class: `wa-media-absent ${e}` }, icone(e === "attente" ? "horloge" : e === "voucher_envoye" ? "image" : "alerte", 16), tr(LIBELLES_MEDIA[e]));
   if (e === "image") {
     // La place de la photo est réservée avant son chargement (proportions du média, sinon un carré) : la boîte ne change jamais de taille.
@@ -1148,8 +1154,11 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
   if (p && !toujoursCourante(c, p)) return perimee();
   const texte = zone.value;
   const cleBloque = p ? p.id : `libre:${c.id}`;
+  // Pièce jointe (WA-01, médias) : elle part avec le texte du champ en légende, sous son propre identifiant d'envoi.
+  const piece = !p && s && s.mode === "libre" ? s.piece : null;
   let envoiId;
-  if (p) {
+  if (piece) envoiId = piece.envoiId;
+  else if (p) {
     const connu = envoisPrepares.get(p.id);
     envoiId = connu && connu.texte === texte ? connu.envoiId : nouvelEnvoiId();
     envoisPrepares.set(p.id, { texte, envoiId });
@@ -1159,15 +1168,18 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
   if (s) s.envoiEnCours = true;
   // La bulle part tout de suite dans le fil, « envoi… », et le champ se vide (29.11.2026) : rien n'attend la réponse de la fonction pour se
   // voir. Elle sort du fil et le texte revient dans le champ si rien n'est parti ; le vrai message relu la remplace (même identifiant d'envoi).
-  let locale = poserLocale(c.id, texte, envoiId);
+  let locale = poserLocale(c.id, texte, envoiId, piece);
   if (s) s.vider();
+  if (piece) s.retirerPiece({ garderApercu: true });
   const finEnvoi = () => {
     if (s) s.envoiEnCours = false;
   };
   const rendreTexte = () => {
     if (p) brouillons.set(p.id, texte);
+    else if (piece) libres.remettre(c.id, texte, null);
     else libres.remettre(c.id, texte, envoiId);
     if (s) s.remettre(texte);
+    if (s && piece) s.remettrePiece(piece);
     synchro.rendu(c.id, p ? p.id : null, texte);
   };
   const sansLocale = () => {
@@ -1181,7 +1193,10 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
       sansLocale();
       return fait ? actualiserWhatsApp({}) : redessinerSiWhatsApp();
     });
-  const appel = (montants) => etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, ...(p ? { proposition_id: p.id } : {}), envoi_id: envoiId, ...(montants ? { montants_confirmes: montants } : {}) });
+  const appel = (montants) =>
+    piece
+      ? etat.store.whatsappEnvoyerPiece({ conversation_id: c.id, envoi_id: envoiId, legende: texte.trim(), fichier: piece.fichier, ...(montants ? { montants_confirmes: montants } : {}) })
+      : etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, ...(p ? { proposition_id: p.id } : {}), envoi_id: envoiId, ...(montants ? { montants_confirmes: montants } : {}) });
   // Le brouillon partagé est vidé par la base dans la transaction de l'envoi : plus aucune écriture en retard ne doit le recréer.
   await synchro.avantEnvoi(c.id);
   let r;
@@ -1229,7 +1244,7 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
       if (p) {
         envoisIncertains.add(p.id);
         if (p.statut === "a_faire") p.statut = "envoi";
-      } else enDouteLibre.set(c.id, { texte, envoiId });
+      } else enDouteLibre.set(c.id, { texte, envoiId: piece ? null : envoiId, piece });
       if (!p && libres.texte(c.id) === texte) libres.vider(c.id);
       toast(tr(erreurEnvoi(code)), true);
       return relireSansLocale();
@@ -1247,7 +1262,7 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
       aRetirer.set(cleBloque, { ...b, noms: [...b.noms, ...brut.filter((x) => !/^[a-z_]+:/.test(String(x)))] });
     }
     rafraichir();
-    toast(tr(erreurEnvoi(codeEnvoi(code, r && r.a_retirer))), true);
+    toast(tr((piece && ERREURS_PIECE[code]) || erreurEnvoi(codeEnvoi(code, r && r.a_retirer))), true);
     if (code === "deja_traitee") return rafraichir();
     return apres();
   }
@@ -1306,6 +1321,7 @@ async function confirmerEnvoi(c, parti, boutons) {
     // Un message écrit à la main et « Pas parti » : il revient dans le champ, avec son identifiant (le message retiré l'a libéré).
     const libre = enDouteLibre.get(c.id);
     enDouteLibre.delete(c.id);
+    if (!parti && libre && libre.piece && saisies.get(c.id)) saisies.get(c.id).remettrePiece(libre.piece);
     if (!parti && libre && libres.remettre(c.id, libre.texte, libre.envoiId)) {
       synchro.rendu(c.id, null, libre.texte);
       const s = saisies.get(c.id);
@@ -1411,7 +1427,71 @@ let rendreSurPlace = false;
 const tactile = () => typeof matchMedia === "function" && (matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches || matchMedia("(hover: none) and (pointer: coarse)").matches);
 const propositionAFaire = (p) => !!p && p.statut === "a_faire" && !ignoresEnAttente.has(p.id);
 
+// Une photo choisie, déposée ou collée : lue par le navigateur (largeur, hauteur), réduite et réencodée en JPEG si elle dépasse 5 Mo ou
+// 4 096 px, ou si WhatsApp ne la prend pas telle quelle (HEIC de l'iPhone, GIF). Rend { fichier, largeur, hauteur }.
+async function preparerPhoto(fichier, nature) {
+  if (typeof createImageBitmap !== "function") {
+    if (nature.convertir || fichier.size > IMAGE_MAX_OCTETS) throw new Error("image_invalide");
+    return { fichier };
+  }
+  const bmp = await createImageBitmap(fichier, { imageOrientation: "from-image" });
+  try {
+    if (!doitReduire({ size: fichier.size, largeur: bmp.width, hauteur: bmp.height, convertir: nature.convertir })) return { fichier, largeur: bmp.width, hauteur: bmp.height };
+    const d = dimensionsReduites(bmp.width, bmp.height, 2560);
+    const toile = document.createElement("canvas");
+    toile.width = d.largeur;
+    toile.height = d.hauteur;
+    toile.getContext("2d").drawImage(bmp, 0, 0, d.largeur, d.hauteur);
+    for (const q of [0.85, 0.72, 0.6]) {
+      const blob = await new Promise((ok) => toile.toBlob(ok, "image/jpeg", q));
+      if (blob && blob.size <= IMAGE_MAX_OCTETS) return { fichier: new File([blob], `${String(fichier.name || "photo").replace(/\.[^.]*$/, "") || "photo"}.jpg`, { type: "image/jpeg" }), ...d };
+    }
+    throw new Error("image_trop_grosse");
+  } finally {
+    if (bmp.close) bmp.close();
+  }
+}
+// Glisser-déposer un fichier sur la conversation ouverte : il devient la pièce jointe de son champ (WA-01, médias). Posé une fois.
+let depotPose = false;
+function poserDepot() {
+  if (depotPose || typeof document === "undefined") return;
+  depotPose = true;
+  const saisieSous = (cible) => {
+    const fil = cible && cible.closest ? cible.closest(".wa-fil") : null;
+    const n = fil && fil.querySelector(".wa-saisie[data-conversation]");
+    const s = n && saisies.get(n.dataset.conversation);
+    return s && s.mode === "libre" && !s.noeud.querySelector(".wa-joindre").hidden ? { fil, s } : null;
+  };
+  const avecFichiers = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  let survol = null;
+  const fin = () => {
+    if (survol) survol.classList.remove("wa-depot");
+    survol = null;
+  };
+  document.addEventListener("dragover", (e) => {
+    if (!avecFichiers(e)) return;
+    const ici = saisieSous(e.target);
+    if (!ici) return fin();
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (survol !== ici.fil) (fin(), (survol = ici.fil), survol.classList.add("wa-depot"));
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (survol && (!e.relatedTarget || !survol.contains(e.relatedTarget))) fin();
+  });
+  document.addEventListener("drop", (e) => {
+    if (!avecFichiers(e)) return;
+    const ici = saisieSous(e.target);
+    fin();
+    if (!ici) return;
+    e.preventDefault();
+    const { fichier, ignores } = premierFichier(e.dataTransfer.files);
+    if (fichier) void ici.s.poserPiece(fichier, { ignores });
+  });
+}
+
 function placeSaisie(c, contexte) {
+  poserDepot();
   const s = saisieDe(c);
   s.maj(contexte);
   if (rendreSurPlace && s.noeud.isConnected) {
@@ -1435,6 +1515,10 @@ function saisieDe(c) {
   copierBouton.setAttribute("aria-label", tr("Copier"));
   copierBouton.setAttribute("title", tr("Copier"));
   const ouvrirLien = h("a", { class: "bouton secondaire wa-ouvrir", target: "_blank", rel: "noopener", "aria-label": tr("Ouvrir dans WhatsApp"), title: tr("Ouvrir dans WhatsApp") }, icone("whatsapp", 18), h("span", null, tr("Ouvrir dans WhatsApp")));
+  // WA-01, médias : trombone, sélecteur de fichiers caché, pièce affichée au-dessus du champ (une par message, le texte devient la légende).
+  const selecteurFichier = h("input", { type: "file", accept: ACCEPTE, hidden: true, class: "wa-fichier-choix", tabindex: "-1" });
+  const joindreBouton = h("button", { class: "secondaire wa-joindre", type: "button", title: tr("Joindre une photo ou un document"), "aria-label": tr("Joindre une photo ou un document") }, icone("trombone", 18));
+  const pieceBloc = h("div", { class: "wa-jointe", hidden: true, role: "group", "aria-label": tr("Pièce jointe") });
   const tete = h("div", { class: "wa-saisie-tete" });
   const prete = h("div", { class: "wa-saisie-prete", role: "status", hidden: true });
   const avs = h("ul", { class: "wa-avertissements", hidden: true });
@@ -1443,24 +1527,25 @@ function saisieDe(c) {
   const morceaux = h("div", { class: "wa-morceaux", hidden: true });
   const pourquoi = h("p", { class: "wa-detail", hidden: true });
   const gestes = h("span", { class: "wa-saisie-gestes" });
-  const ligne = h("div", { class: "wa-saisie-ligne" }, zone, envoyerBouton);
+  const ligne = h("div", { class: "wa-saisie-ligne" }, joindreBouton, selecteurFichier, zone, envoyerBouton);
   const outils = h("div", { class: "wa-saisie-outils" }, preparerBouton, copierBouton, ouvrirLien, morceaux, gestes);
   const noeud = h(
     "section",
     // Hors saisie (audit dev B2) : le texte survit au redessin (brouillons, sessionStorage), il ne fige pas l'écran ; data-brouillon sur le
     // champ retient seulement le rechargement de la page.
-    { class: "wa-saisie", "data-cle": "saisie", "aria-label": tr("Écrire au client"), "data-pas-saisie": "" },
+    { class: "wa-saisie", "data-cle": "saisie", "aria-label": tr("Écrire au client"), "data-pas-saisie": "", "data-conversation": id },
     prete,
     tete,
     avs,
     fenetreNote,
+    pieceBloc,
     ligne,
     alerte,
     outils,
     pourquoi
   );
   // État courant, posé par maj.
-  const s = { id, noeud, zone, mode: "libre", propId: null, ctx: null, envoiEnCours: false };
+  const s = { id, noeud, zone, mode: "libre", propId: null, ctx: null, envoiEnCours: false, piece: null };
 
   const texte = () => zone.value;
   const ajuster = () => {
@@ -1484,20 +1569,28 @@ function saisieDe(c) {
     if (!ctx) return;
     const { c: conv, f, lecture } = ctx;
     const p = s.mode === "preparee" ? ctx.p : null;
-    const vide = !texte().trim();
+    const sansTexte = !texte().trim();
+    // Une pièce jointe part seule : le champ vide n'empêche pas l'envoi. Sa légende tient en 1 024 octets.
+    const piece = s.mode === "libre" ? s.piece : null;
+    const vide = sansTexte && !piece;
+    const legendeLongue = !!piece && legendeTropLongue(texte());
     const r = reste();
     const incertain = !!p && envoisIncertains.has(p.id);
     alerte.hidden = !r.length;
     alerte.textContent = !r.length ? "" : r.includes(CONTROLE_IMPOSSIBLE) ? tr("Les nets n'ont pas pu être relus pour contrôler la réponse : elle ne se copie pas. Préparez-la de nouveau.") : ctx.masques ? tr("Un montant ou un nom interne est dans la réponse : à retirer avant de copier.") : tr("À retirer avant d'envoyer : {liste}. Ces chiffres et ces noms ne vont jamais au client.", { liste: r.map((x) => (x === MONTANT_MASQUE ? tr("un montant égal à un net interne") : x)).join(", ") });
-    envoyerBouton.disabled = lecture || vide || !f.ouverte || r.length > 0 || incertain || s.envoiEnCours;
+    if (legendeLongue && !r.length) ((alerte.hidden = false), (alerte.textContent = tr(ERREURS_PIECE.legende_trop_longue)));
+    envoyerBouton.disabled = lecture || vide || legendeLongue || !f.ouverte || r.length > 0 || incertain || s.envoiEnCours;
+    // Trombone : message libre, fenêtre ouverte, quelqu'un qui écrit ; éteint pendant un envoi.
+    joindreBouton.hidden = lecture || s.mode !== "libre" || !f.ouverte || !etat.store.whatsappEnvoyerPiece;
+    joindreBouton.disabled = s.envoiEnCours;
     pourquoi.textContent = incertain ? tr(erreurEnvoi("verifier_whatsapp")) : "";
     pourquoi.hidden = !pourquoi.textContent;
-    copierBouton.disabled = vide || r.length > 0;
-    const lien = lienWhatsApp(conv.telephone, vide || r.length ? "" : texte());
+    copierBouton.disabled = sansTexte || r.length > 0;
+    const lien = lienWhatsApp(conv.telephone, sansTexte || r.length ? "" : texte());
     ouvrirLien.hidden = !lien;
     if (lien) ouvrirLien.setAttribute("href", lien);
     // WA-19 : champ vide ou contenu interne, le lien ne part pas plus que Copier et Envoyer.
-    ouvrirLien.setAttribute("aria-disabled", vide || r.length > 0 ? "true" : "false");
+    ouvrirLien.setAttribute("aria-disabled", sansTexte || r.length > 0 ? "true" : "false");
     // Fenêtre fermée : « Ouvrir dans WhatsApp » est l'issue, toujours là. Sinon seulement avec une réponse préparée.
     ouvrirLien.classList.toggle("garde", !f.ouverte);
     if (!f.ouverte && lien) ouvrirLien.setAttribute("aria-disabled", "false");
@@ -1533,6 +1626,19 @@ function saisieDe(c) {
     ajuster();
     s.majBoutons();
   });
+  // Coller une image (capture d'écran, photo copiée) : elle devient la pièce jointe ; le texte collé reste du texte.
+  zone.addEventListener("paste", (e) => {
+    const { fichier, ignores } = premierFichier(e.clipboardData && e.clipboardData.files);
+    if (!fichier || s.mode !== "libre" || joindreBouton.hidden) return;
+    e.preventDefault();
+    void s.poserPiece(fichier, { ignores });
+  });
+  joindreBouton.addEventListener("click", () => selecteurFichier.click());
+  selecteurFichier.addEventListener("change", () => {
+    const { fichier, ignores } = premierFichier(selecteurFichier.files);
+    selecteurFichier.value = "";
+    if (fichier) void s.poserPiece(fichier, { ignores });
+  });
   zone.addEventListener("keydown", (e) => {
     if (!toucheEnvoie(e, { tactile: tactile() })) return;
     e.preventDefault();
@@ -1565,6 +1671,61 @@ function saisieDe(c) {
     }).observe(zone);
   }
 
+  // La pièce montrée au-dessus du champ : vignette ou icône, nom, poids, « Retirer ».
+  const dessinerPiece = () => {
+    const pc = s.piece;
+    pieceBloc.hidden = !pc;
+    if (!pc) return pieceBloc.replaceChildren();
+    const retirer = h("button", { class: "lien wa-jointe-retirer", type: "button", "aria-label": tr("Retirer {nom}", { nom: pc.nom }), title: tr("Retirer") }, icone("fermer", 18));
+    retirer.addEventListener("click", () => {
+      s.retirerPiece();
+      zone.focus();
+    });
+    pieceBloc.replaceChildren(
+      pc.genre === "image" && pc.apercu ? h("img", { class: "wa-jointe-vignette", src: pc.apercu, alt: "" }) : h("span", { class: "wa-jointe-icone", "aria-hidden": "true" }, icone("trombone", 20)),
+      h("span", { class: "wa-jointe-texte" }, h("strong", null, pc.nom), h("span", { class: "wa-note" }, `${pc.genre === "image" ? tr("Photo") : tr("Document")} · ${tailleLisible(pc.fichier.size, langueActive())} · ${tr("le texte du champ sera sa légende")}`)),
+      retirer
+    );
+  };
+  s.poserPiece = async (fichier, { ignores = 0 } = {}) => {
+    if (s.envoiEnCours) return;
+    const n = natureFichier(fichier);
+    if (n.erreur) return void toast(tr(ERREURS_PIECE[n.erreur]), true);
+    let f = fichier;
+    let dims = {};
+    if (n.genre === "image") {
+      try {
+        const r = await preparerPhoto(fichier, n);
+        f = r.fichier;
+        dims = { largeur: r.largeur, hauteur: r.hauteur };
+      } catch {
+        return void toast(tr(ERREURS_PIECE.image_invalide), true);
+      }
+    }
+    s.retirerPiece();
+    s.piece = { fichier: f, genre: n.genre, nom: f.name || (n.genre === "image" ? "photo.jpg" : "document"), apercu: n.genre === "image" && typeof URL !== "undefined" ? URL.createObjectURL(f) : null, envoiId: nouvelEnvoiId(), ...dims };
+    dessinerPiece();
+    s.majBoutons();
+    if (ignores) toast(tr("Une pièce par message : seule la première est jointe."));
+    zone.focus();
+  };
+  // Retirée du champ. `garderApercu` : la bulle « envoi… » l'affiche encore, le lien local est libéré plus tard.
+  s.retirerPiece = ({ garderApercu = false } = {}) => {
+    const pc = s.piece;
+    s.piece = null;
+    if (pc && pc.apercu && !garderApercu) URL.revokeObjectURL(pc.apercu);
+    if (pc && pc.apercu && garderApercu) setTimeout(() => URL.revokeObjectURL(pc.apercu), 120000);
+    dessinerPiece();
+    s.majBoutons();
+  };
+  // Rien n'est parti : la pièce revient dans le champ, avec le même identifiant d'envoi (un renvoi ne fait partir qu'un message).
+  s.remettrePiece = (pc) => {
+    if (!pc || s.piece) return;
+    s.piece = { ...pc, apercu: pc.genre === "image" && typeof URL !== "undefined" ? URL.createObjectURL(pc.fichier) : null };
+    dessinerPiece();
+    s.majBoutons();
+  };
+  s.dessinerPiece = dessinerPiece;
   s.vider = () => {
     zone.value = "";
     ajuster();
@@ -1588,7 +1749,7 @@ function saisieDe(c) {
     const dernier = messages.length ? messages[messages.length - 1] : null;
     const aFaire = propositionAFaire(p) ? p : null;
     if (p && ["en_cours", "a_faire", "echec"].includes(p.statut) && preparationsDemandees.has(id)) (clearTimeout(preparationsDemandees.get(id)), preparationsDemandees.delete(id));
-    const choix = modeSaisie({ proposition: aFaire, brouillonLibre: s.mode === "libre" ? zone.value : libres.texte(id), choisie: choisies.get(id) });
+    const choix = modeSaisie({ proposition: aFaire, brouillonLibre: (s.mode === "libre" ? zone.value : libres.texte(id)) || (s.piece ? "\u00a0" : ""), choisie: choisies.get(id) });
     const filtre = lecture && aFaire ? avertissementsVisibles(aFaire.avertissements || [], permissionsDe(aFaire.entite_id || conv.entite_id)) : { visibles: (aFaire && aFaire.avertissements) || [], masques: 0 };
     s.ctx = {
       c: conv,
@@ -2362,9 +2523,11 @@ function ephemere(bouton, ms) {
 // La bulle « envoi en cours » (envoyer) : posée tout de suite dans le fil affiché, retirée si rien n'est parti, remplacée par le vrai message
 // dès qu'il est relu (fusionnerMessages : jamais deux fois).
 let numeroLocal = 0;
-function poserLocale(conversationId, texte, envoiId = null) {
+function poserLocale(conversationId, texte, envoiId = null, piece = null) {
   if (!filAffiche || filAffiche.id !== conversationId) return null;
   const m = bulleLocale({ conversationId, texte, n: ++numeroLocal, envoiId });
+  // Une pièce jointe : la bulle montre sa vignette (aperçu local) ou son nom pendant l'envoi.
+  if (piece) Object.assign(m, { type: piece.genre, texte: String(texte || "").trim() || null, medias: [{ type: piece.genre, nom: piece.nom, taille: piece.fichier.size, statut: "local", apercu: piece.apercu, largeur: piece.largeur, hauteur: piece.hauteur }] });
   filAffiche = { id: conversationId, messages: fusionnerMessages(filAffiche.messages, { relus: [m] }) };
   void actualiserWhatsApp({});
   return m;

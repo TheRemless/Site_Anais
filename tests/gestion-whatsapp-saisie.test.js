@@ -152,8 +152,8 @@ test("WA-01 : le champ, posé sous le fil pour qui écrit, jamais refait, envoi 
   assert.match(vue, /chargement \|\| \(lectureSeule && !propositionAFaire\(prop\)\) \? null : placeSaisie\(/);
   assert.match(vue, /if \(rendreSurPlace && s\.noeud\.isConnected\) \{\s+const repere = h\("div", \{ hidden: true, "data-cle": "saisie", "data-repere": "" \}\);\s+repere\.vivant = s\.noeud;/, "repère vers le champ affiché");
   assert.match(vue, /querySelectorAll\("\.wa-messages \[data-message\]\[hidden\], \[data-repere\]"\)\) if \(t\.vivant\) t\.replaceWith\(t\.vivant\)/);
-  assert.match(vue, /const appel = \(montants\) => etat\.store\.whatsappEnvoyer\(\{ conversation_id: c\.id, texte, \.\.\.\(p \? \{ proposition_id: p\.id \} : \{\}\), envoi_id: envoiId/);
-  assert.match(vue, /let locale = poserLocale\(c\.id, texte, envoiId\);\s+if \(s\) s\.vider\(\);/, "bulle tout de suite, champ vidé");
+  assert.match(vue, /: etat\.store\.whatsappEnvoyer\(\{ conversation_id: c\.id, texte, \.\.\.\(p \? \{ proposition_id: p\.id \} : \{\}\), envoi_id: envoiId/);
+  assert.match(vue, /let locale = poserLocale\(c\.id, texte, envoiId, piece\);\s+if \(s\) s\.vider\(\);/, "bulle tout de suite, champ vidé");
   assert.match(vue, /const dejaRecu = !!r && r\.erreur === "deja_recu";/);
   assert.match(vue, /zone\.disabled = !lecture && ferme && s\.mode === "libre";/, "fenêtre fermée : champ visible mais éteint");
   assert.match(vue, /if \(issue && ouvrirLien\.parentNode !== ligne\) ligne\.append\(ouvrirLien\);/, "… et l'issue à côté : ouvrir l'app");

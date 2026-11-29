@@ -555,6 +555,29 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // « deja_recu » (migration 135) : ce message est déjà rangé avec cet identifiant d'envoi ; son id permet à l'écran de le retrouver.
       return { erreur: (lu && lu.erreur) || "inconnu", ...(lu && typeof lu.message_id === "string" ? { message_id: lu.message_id } : {}), a_retirer: lu && Array.isArray(lu.a_retirer) ? lu.a_retirer.map(String) : [], a_confirmer: montantsLus(lu), masque: !!(lu && lu.masque), portee: lu && lu.portee === "autre_service" ? "autre_service" : "catalogue" };
     },
+    // Photo ou document joint depuis le champ de saisie (WA-01, médias, migration 137) : « whatsapp-envoi » en multipart à « ?piece=1 ».
+    // Le fichier part avec la demande ; la fonction relit son type, contrôle la légende comme un texte et le dépose elle-même. 90 s au plus
+    // (la fonction arrête de lire à 60 s : rien n'est rangé). Rend { ok, message_id } ou { erreur, a_retirer, a_confirmer }.
+    async whatsappEnvoyerPiece({ conversation_id, envoi_id, legende = "", montants_confirmes = [], fichier }) {
+      const { data: s } = await sb.auth.getSession();
+      const jeton = s && s.session && s.session.access_token;
+      if (!jeton) return { erreur: "non_connecte" };
+      const corps = new FormData();
+      corps.append("conversation_id", conversation_id);
+      corps.append("envoi_id", envoi_id);
+      corps.append("legende", legende);
+      if (montants_confirmes.length) corps.append("montants_confirmes", montants_confirmes.join(","));
+      corps.append("fichier", fichier, fichier.name || "piece");
+      let rep;
+      try {
+        rep = await fetch(`${config.SUPABASE_URL}/functions/v1/whatsapp-envoi?piece=1`, { method: "POST", headers: { Authorization: `Bearer ${jeton}`, apikey: config.SUPABASE_ANON_KEY }, body: corps, signal: AbortSignal.timeout(90_000) });
+      } catch {
+        return { erreur: "hors_ligne" };
+      }
+      const lu = await rep.json().catch(() => null);
+      if (rep.ok && lu && lu.ok) return lu;
+      return { erreur: (lu && lu.erreur) || "inconnu", ...(lu && typeof lu.message_id === "string" ? { message_id: lu.message_id } : {}), a_retirer: lu && Array.isArray(lu.a_retirer) ? lu.a_retirer.map(String) : [], a_confirmer: montantsLus(lu), masque: !!(lu && lu.masque), portee: lu && lu.portee === "autre_service" ? "autre_service" : "catalogue" };
+    },
     // Voucher en image dans la conversation du client (fonction « whatsapp-envoi » en multipart, migration 73). L'image part avec la demande :
     // la fonction la dépose elle-même dans le bucket privé après tous les contrôles (aucune écriture de stockage depuis le navigateur).
     // Rend { ok, message_id } ou { erreur, a_retirer }. Délai dépassé ou coupure : résultat inconnu, l'écran dit de vérifier dans WhatsApp.

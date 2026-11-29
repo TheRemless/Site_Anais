@@ -476,7 +476,7 @@ test("revue 298, point 8 : whatsapp-envoi ferme si les fiches sont illisibles, l
   assert.equal(W.codeEnvoi("base", []), "base");
   assert.equal(W.envoiIncertain("partenaires_illisibles"), false, "rien n'est parti");
   assert.match(W.erreurEnvoi("partenaires_illisibles"), /fiches partenaires n'ont pas pu être relues/);
-  assert.match(source("src/gestion/js/views/whatsapp.mjs"), /toast\(tr\(erreurEnvoi\(codeEnvoi\(code, r && r\.a_retirer\)\)\), true\);/);
+  assert.match(source("src/gestion/js/views/whatsapp.mjs"), /toast\(tr\(\(piece && ERREURS_PIECE\[code\]\) \|\| erreurEnvoi\(codeEnvoi\(code, r && r\.a_retirer\)\)\), true\);/);
 });
 
 test("envoi refusé (contenu_interne) : les valeurs à retirer sont cherchées sans leur code", () => {

@@ -248,14 +248,27 @@ export function dimensionsImage(octets) {
 
 // ---- Fichier temporaire -------------------------------------------------------------------------------------------------------------
 // Chemin dans le bucket privé : <organisation>/<horodatage>-<id>.<ext>, à plat (la purge liste un seul dossier). Rien du client dedans.
-const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+// Documents (WA-01, médias, migration 137) : même dossier, même purge.
+const EXT = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+  "application/msword": "doc",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  "text/plain": "txt",
+};
 export function cheminSortant(organisation, id, mime = "image/png", maintenant = Date.now()) {
   return `${String(organisation).replace(/[^0-9a-f-]/gi, "")}/${Math.trunc(maintenant)}-${String(id).replace(/[^0-9a-f-]/gi, "")}.${EXT[mime] || "png"}`;
 }
 const UUID_TXT = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 // Seul un chemin de cette forme, dans le dossier de cette organisation, est jamais effacé (jamais « .. », jamais un autre dossier).
 export const cheminSortantValide = (chemin, organisation) =>
-  typeof chemin === "string" && UUID.test(String(organisation)) && new RegExp(`^${String(organisation).toLowerCase()}/\\d+-${UUID_TXT}\\.(png|jpg|webp)$`).test(chemin);
+  typeof chemin === "string" && UUID.test(String(organisation)) && new RegExp(`^${String(organisation).toLowerCase()}/\\d+-${UUID_TXT}\\.(png|jpg|webp|pdf|docx?|xlsx?|pptx?|txt)$`).test(chemin);
 
 // ---- Le bon contact -----------------------------------------------------------------------------------------------------------------
 // Seule la conversation du client du dossier peut recevoir son voucher. Jamais celle d'un prestataire ni un contact personnel.
@@ -354,3 +367,88 @@ export function entitesControlees(conv, entites = []) {
   if (!conv || !conv.entite_id) return paire;
   return paire.includes(conv.entite_id) ? paire : [conv.entite_id];
 }
+
+// ---- Pièce jointe écrite dans le champ (WA-01, médias, 29.11.2026) -------------------------------------------------------------------
+// Doc Telnyx (send-messages, lue le 29.11.2026) : une pièce par message, `link` public que Telnyx télécharge, légende de 1 024 octets au
+// plus. Meta : image JPEG, PNG ou WebP fixe de 5 Mo au plus ; document PDF, Word, Excel, PowerPoint ou texte de 100 Mo au plus. Gestion
+// borne les documents à 16 Mo : le corps est lu par la fonction avant tout rangement (rien n'est parti si la lecture est trop lente).
+export const PIECE_MAX_OCTETS = 16 * 1024 * 1024;
+export const CORPS_PIECE_MAX_OCTETS = PIECE_MAX_OCTETS + 256 * 1024;
+// Lecture du corps : au-delà, la demande est refusée « trop_lent » (rien n'est rangé). Loin des 150 s de l'offre Supabase.
+export const LECTURE_PIECE_MS = 60_000;
+const DOCUMENTS = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  xls: "application/vnd.ms-excel",
+  ppt: "application/vnd.ms-powerpoint",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
+};
+// Rend { conversation_id, envoi_id, legende, montants_confirmes } ou { erreur }. L'identifiant d'envoi est exigé (un fichier ne part qu'une fois).
+export function lireEnvoiPiece(d) {
+  if (!d || typeof d !== "object") return { erreur: "demande_invalide" };
+  if (typeof d.conversation_id !== "string" || !UUID.test(d.conversation_id)) return { erreur: "conversation_invalide" };
+  if (typeof d.envoi_id !== "string" || !UUID.test(d.envoi_id)) return { erreur: "demande_invalide" };
+  const legende = typeof d.legende === "string" ? d.legende.replace(/\r\n?/g, "\n").trim() : "";
+  if (new TextEncoder().encode(legende).length > LEGENDE_MAX_OCTETS) return { erreur: "legende_trop_longue" };
+  return { conversation_id: d.conversation_id, envoi_id: d.envoi_id.toLowerCase(), legende, montants_confirmes: lireMontantsConfirmes(d.montants_confirmes) };
+}
+// Nom gardé et montré au client : lettres, chiffres, espace, point, tiret, souligné ; 120 caractères ; jamais vide.
+export function nomPiece(nom, ext) {
+  const propre = String(nom || "").normalize("NFC").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/^[.\s]+/, "").trim().slice(0, 120);
+  if (!propre) return `document.${ext}`;
+  return propre.toLowerCase().endsWith(`.${ext}`) ? propre : `${propre.replace(/\.[^.]*$/, "")}.${ext}`.slice(-120);
+}
+const extDe = (nom) => (String(nom || "").toLowerCase().match(/\.([a-z0-9]{2,5})$/) || [])[1] || "";
+// Texte brut : UTF-8 valide, sans octet nul.
+function texteBrut(o) {
+  if (o.includes(0)) return false;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(o);
+    return true;
+  } catch {
+    return false;
+  }
+}
+// Le type réel, lu dans les octets ; l'extension ne fait que départager les formats Office (même conteneur). Jamais ce qu'annonce le navigateur.
+// Rend { ok, genre: "image" | "document", mime, ext, nom, largeur?, hauteur? } ou { erreur }.
+export function pieceAcceptee(octets, nom = "") {
+  if (!octets || !octets.length) return { erreur: "fichier_invalide" };
+  if (octets.length > PIECE_MAX_OCTETS) return { erreur: "fichier_trop_gros" };
+  if (typeImage(octets)) {
+    const im = imageAcceptee(octets);
+    if (!("ok" in im)) return { erreur: im.erreur };
+    const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[im.mime];
+    return { ok: true, genre: "image", mime: im.mime, ext, nom: nomPiece(nom, ext), largeur: im.largeur, hauteur: im.hauteur };
+  }
+  const ext = extDe(nom);
+  const debut = ascii(octets, 0, 8);
+  let vu = null;
+  if (debut.startsWith("%PDF-")) vu = "pdf";
+  else if (octets[0] === 0xd0 && octets[1] === 0xcf && octets[2] === 0x11 && octets[3] === 0xe0 && ["doc", "xls", "ppt"].includes(ext)) vu = ext;
+  else if (octets[0] === 0x50 && octets[1] === 0x4b && octets[2] === 0x03 && octets[3] === 0x04 && ["docx", "xlsx", "pptx"].includes(ext)) vu = ext;
+  else if (ext === "txt" && texteBrut(octets)) vu = "txt";
+  if (!vu) return { erreur: "type_non_pris" };
+  return { ok: true, genre: "document", mime: DOCUMENTS[vu], ext: vu, nom: nomPiece(nom, vu) };
+}
+// Corps Telnyx d'un document : lien, nom de fichier (avec l'extension), légende facultative.
+export const corpsTelnyxDocument = ({ de, vers, lien, nom, legende, webhook, profil }) => ({
+  ...profilTelnyx(profil),
+  from: de,
+  to: vers,
+  whatsapp_message: { type: "document", document: { link: lien, filename: nom, ...(legende ? { caption: legende } : {}) } },
+  ...(typeof webhook === "string" && /^https:\/\//.test(webhook) ? { webhook_url: webhook } : {}),
+});
+// Le média rangé avec le message : comme le voucher, le fichier n'est pas gardé (stockage temporaire « whatsapp-sortant », effacé quand
+// Meta l'a pris, au plus tard après une heure). Le fil montre le nom et le type ; la photo reste dans WhatsApp chez le client et dans l'app.
+export const mediaPiece = ({ piece, taille, chemin }) => ({
+  type: piece.genre,
+  mime: piece.mime,
+  taille,
+  nom: piece.nom,
+  statut: "piece",
+  chemin_sortant: chemin,
+  ...(piece.largeur ? { largeur: piece.largeur, hauteur: piece.hauteur } : {}),
+});
