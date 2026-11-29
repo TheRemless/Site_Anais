@@ -126,6 +126,14 @@ test("jetons : les durées viennent de :root, la grille sert de repli ; la feuil
   for (const m of css.matchAll(/(?:^|[;{]\s*)(?:margin|padding)[a-z-]*:\s*([^;}]+)/gm)) for (const v of m[1].matchAll(/(?<![\w.-])(\d+)px/g)) assert.equal(Number(v[1]) % 4, 0, m[0]);
 });
 
+test("R386-01 : la tâche part avec un identifiant gardé hors de l'écran, avant l'écriture", () => {
+  const vue = require("node:fs").readFileSync("src/gestion/js/views/taches.mjs", "utf8");
+  const ecrire = vue.slice(vue.indexOf("async function ecrireTache"), vue.indexOf("// Formulaire d'ajout."));
+  assert.ok(ecrire.indexOf("garde.garder(") < ecrire.indexOf("ecrireUneFois("), "gardée avant d'écrire");
+  assert.ok(ecrire.indexOf("garde.oublier()") > ecrire.indexOf("ecrireUneFois("), "oubliée seulement une fois écrite");
+  assert.match(ecrire, /inserer\("taches", \{ id: idTache, \.\.\.ligne \}\)/);
+});
+
 test("curseur : la ligne suivante encore affichée, sinon la précédente, sinon aucune", async () => {
   const { ligneSuivante } = await calc();
   const ordre = ["a", "b", "c", "d"];

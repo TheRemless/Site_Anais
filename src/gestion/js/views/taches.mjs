@@ -8,7 +8,7 @@ import { tr, N_, pluriel } from "../i18n.mjs";
 import { erreurTitre, suppressionsDifferees, changeAilleurs, pileAnnulable } from "../taches-calc.mjs";
 import { redessiner, animerSortie, repriseDe, garderFoyer, jetons } from "../taches-mouvement.mjs";
 import { suivreErreurs, boutonEnCours } from "../erreurs-formulaire.mjs";
-import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE } from "../formulaires-calc.mjs";
+import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE, ecrireUneFois, envoiGarde } from "../formulaires-calc.mjs";
 
 const par = (a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999") || a.created_at.localeCompare(b.created_at);
 
@@ -391,13 +391,37 @@ export function listeTaches(taches, { avecDossier = true } = {}) {
 // L'envoi d'un ajout vit hors de l'écran : un formulaire redessiné pendant l'attente reste en attente, sans second envoi possible.
 const ajouts = new Map(); // identifiant du formulaire → sa garde
 
+// La tâche envoyée et pas encore confirmée, gardée avec son identifiant : un nouvel essai, même après un changement d'écran ou un
+// rechargement, ne peut pas la créer deux fois, et rien de tapé n'est perdu.
+const envoiDe = (id) => envoiGarde(() => localStorage, `gestion-tache-a-envoyer:${etat.session.id}:${etat.entiteId}:${id}`);
+async function ecrireTache(garde, ligne) {
+  const avant = garde.lire();
+  const idTache = avant ? avant.id : crypto.randomUUID();
+  garde.garder({ id: idTache, champs: [ligne.titre, ligne.echeance || "", ligne.assignee_id || ""] });
+  let ecrite = null;
+  const r = await ecrireUneFois({
+    existe: async () => !!avant && !!(ecrite = await lireTache(idTache)),
+    inserer: () => inserer("taches", { id: idTache, ...ligne }),
+  });
+  if (r === "deja") {
+    // Déjà là depuis un essai sans réponse : ce qui a été corrigé entre-temps s'applique à elle.
+    ecrite ||= await lireTache(idTache);
+    await synchroniser();
+    const corrige = { titre: ligne.titre, echeance: ligne.echeance, assignee_id: ligne.assignee_id };
+    if (ecrite && changeAilleurs(corrige, ecrite, Object.keys(corrige))) await modifier("taches", idTache, corrige);
+  }
+  garde.oublier();
+}
+
 // Formulaire d'ajout. `dossierId` lie la tâche à un dossier, sinon elle est libre.
 export function formulaireTache(dossierId = null) {
   if (!peut("taches.ecrire")) return null;
   const cle = dossierId || "libre";
   const id = `tache-form-${cle}`;
   // Après le redessin d'une autre action (une case cochée), ce qui était tapé revient.
-  const repris = repriseDe(id) || {};
+  const enAttente = envoiDe(id);
+  const brouillon = enAttente.lire();
+  const repris = repriseDe(id) || (brouillon ? { titre: brouillon.champs[0], echeance: brouillon.champs[1], qui: brouillon.champs[2] } : {});
   const titre = h("input", { id: `t-titre-${cle}`, "data-champ": "titre", autocomplete: "off", enterkeyhint: "send", "aria-required": "true", placeholder: tr("Par exemple : rappeler le client"), value: repris.titre || "" });
   const echeance = h("input", { id: `t-ech-${cle}`, "data-champ": "echeance", type: "date", autocomplete: "off", enterkeyhint: "send", value: repris.echeance || "" });
   const sel = h("select", { id: `t-qui-${cle}`, "data-champ": "qui" }, h("option", { value: etat.session.id }, tr("Moi")));
@@ -433,7 +457,7 @@ export function formulaireTache(dossierId = null) {
         let refus = null;
         await garde.lancer(async () => {
           try {
-            await inserer("taches", { dossier_id: dossierId, titre: envoye[0].trim(), description: "", echeance: envoye[1] || null, assignee_id: envoye[2] || null, fait: false });
+            await ecrireTache(enAttente, { dossier_id: dossierId, titre: envoye[0].trim(), description: "", echeance: envoye[1] || null, assignee_id: envoye[2] || null, fait: false });
           } catch (err) {
             refus = err;
           }
@@ -471,6 +495,8 @@ export function formulaireTache(dossierId = null) {
     h("div", { class: "actions" }, bouton)
   );
   const controle = suivreErreurs(form, () => erreursTache(titre, echeance));
+  // Revenu après un échec : la tâche tapée est là, et le formulaire dit qu'elle reste à enregistrer.
+  if (brouillon && !garde.occupe) erreur.replaceChildren(h("p", null, tr("« {titre} » n'est pas encore enregistrée : réessayez.", { titre: brouillon.champs[0] })));
   return form;
 }
 
