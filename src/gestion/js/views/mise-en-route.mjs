@@ -195,13 +195,10 @@ async function remplir(z) {
 // L'accueil reçoit tout de suite ses deux emplacements et ne s'attarde jamais sur la base (R381-07) :
 // démo, autres comptes, organisation finie sur cet appareil : le bandeau d'avant, sans appel. Sinon, la base remplit les emplacements.
 export function zonesMiseEnRoute() {
+  // Sans appel à la base, l'accueil d'avant à l'identique : le bandeau seul, sans emplacement ajouté.
+  if (!etat.store || etat.store.mode !== "supabase" || !estSuperAdmin() || !organisation() || finie(organisation().id)) return { haut: bandeauReglages(), bas: null };
   const haut = h("div", { class: "mise-en-route-haut" });
   const bas = h("div", { class: "mise-en-route-bas" });
-  if (!etat.store || etat.store.mode !== "supabase" || !estSuperAdmin() || !organisation() || finie(organisation().id)) {
-    const b = bandeauReglages();
-    if (b) haut.append(b);
-    return { haut, bas };
-  }
   const z = { haut, bas };
   ZONES.set(haut, z);
   ZONES.set(bas, z);
