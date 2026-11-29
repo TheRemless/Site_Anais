@@ -1,17 +1,17 @@
 // Instantanés de référence « type Zwald » : prompts de l'Assistant et du tri WhatsApp, textes des documents et messages livrés,
 // pris sur master avant les lots du socle multi-agences. Un lot qui doit ne rien changer pour Zwald compare :
-//   node tests/instantanes/prendre.mjs --verifier      (code 1 et la première ligne qui diffère)
-//   node tests/instantanes/prendre.mjs                 (réécrit les fichiers : seulement pour un changement voulu et dit dans la PR)
+//   node tests/instantanes/l1/prendre.mjs --verifier      (code 1 et la première ligne qui diffère)
+//   node tests/instantanes/l1/prendre.mjs                 (réécrit les fichiers : seulement pour un changement voulu et dit dans la PR)
 // Ce n'est pas un test de la CI : les lots en cours changent ces textes exprès.
 // Les réglages, noms de clients et messages d'ici sont inventés (dépôt public) : les réglages réels de Zwald vivent dans sa base.
 // Un lot qui déplace une règle du code vers les réglages passe à sa reprise les valeurs ajoutées dans REGLAGES ci-dessous.
 import fs from "node:fs";
-import { consignes, contexteDuJour } from "../../supabase/functions/agent/prompt.js";
-import { demandeTri, promptPreparation } from "../../supabase/functions/whatsapp/proposer.js";
-import { parametresResume, parametresPromesse } from "../../supabase/functions/whatsapp/suivi.js";
-import { completerReglages } from "../../src/gestion/js/defauts.mjs";
-import { DEFAUTS_TEXTES } from "../../src/gestion/js/textes-voucher.mjs";
-import { variablesVoucher, PAIEMENT_CHAUFFEUR, DEJA_PAYE } from "../../src/gestion/js/message-voucher-calc.mjs";
+import { consignes, contexteDuJour } from "../../../supabase/functions/agent/prompt.js";
+import { demandeTri, promptPreparation } from "../../../supabase/functions/whatsapp/proposer.js";
+import { parametresResume, parametresPromesse } from "../../../supabase/functions/whatsapp/suivi.js";
+import { completerReglages } from "../../../src/gestion/js/defauts.mjs";
+import { DEFAUTS_TEXTES } from "../../../src/gestion/js/textes-voucher.mjs";
+import { variablesVoucher, PAIEMENT_CHAUFFEUR, DEJA_PAYE } from "../../../src/gestion/js/message-voucher-calc.mjs";
 
 const REGLAGES = {
   ztp: { fonctionnement: "sur_mesure" },
