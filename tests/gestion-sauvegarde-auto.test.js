@@ -75,10 +75,39 @@ test("script de restauration : une insertion par table, triggers coupés, séque
   assert.ok(!JSON.stringify(s).includes(alea));
 });
 
+test("restaurer.mjs : le script en clair ne s'écrit ni dans un dépôt git ni par-dessus un fichier ; hors dépôt il sort avec les droits 600", () => {
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), "gsb-sortie-"));
+  const tables = { "public.dossiers": [{ id: "d1" }] };
+  const manifest = { version: 1, date: "2026-11-12", total_lignes: 1, fichiers_joints: 0, tables: { "public.dossiers": { lignes: 1, sha256: crypto.createHash("sha256").update(JSON.stringify(tables["public.dossiers"])).digest("hex") } } };
+  const gsb = path.join(racine, "gestion-2026-11-12.gsb");
+  fs.writeFileSync(gsb, chiffrer(serialiser({ manifest, tables }), "p"));
+  const lancer = (sortie) => spawnSync(process.execPath, [fileURLToPath(new URL("../docs/gestion/sauvegarde/restaurer.mjs", import.meta.url)), gsb, "--sql", sortie], { env: { ...process.env, GESTION_SAUVEGARDE_PHRASE: "p" }, encoding: "utf8" });
+  const depot = path.join(racine, "depot");
+  fs.mkdirSync(path.join(depot, "sous"), { recursive: true });
+  fs.writeFileSync(path.join(depot, ".git"), "gitdir: ailleurs");
+  fs.symlinkSync(path.join(depot, "sous"), path.join(racine, "detour"));
+  for (const sortie of [path.join(depot, "r.sql"), path.join(depot, "sous", "r.sql"), path.join(racine, "detour", "r.sql")]) {
+    const r = lancer(sortie);
+    assert.equal(r.status, 1, sortie);
+    assert.match(r.stderr, /dépôt git/);
+    assert.ok(!fs.existsSync(sortie));
+  }
+  fs.symlinkSync(path.join(depot, "cible.sql"), path.join(racine, "lien.sql"));
+  assert.match(lancer(path.join(racine, "lien.sql")).stderr, /existe déjà/);
+  assert.ok(!fs.existsSync(path.join(depot, "cible.sql")));
+  const bon = path.join(racine, "r.sql");
+  assert.equal(lancer(bon).status, 0);
+  assert.equal(fs.statSync(bon).mode & 0o777, 0o600);
+  assert.match(lancer(bon).stderr, /existe déjà/);
+});
+
 // ---- Orchestration : dossiers temporaires, fausse base, fausses notifications -------------------------------------------------------------------------------
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { lancerSauvegarde, verifierFraicheur } from "../docs/gestion/sauvegarde/sauvegarder.mjs";
 
 const fausseBase = (rows = [{ id: "d1" }]) => async (sql) => {

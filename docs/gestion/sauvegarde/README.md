@@ -26,13 +26,13 @@ Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table
 ## Restaurer après un sinistre
 1. Créer un nouveau projet Supabase (ou une base Supabase vide).
 2. Recréer le schéma, avec le rôle `postgres` : exécuter `docs/gestion/schema.sql` puis, dans l'ordre numérique, les `docs/gestion/migration-N-*.sql` à partir de la 17 (la table des rappels sur téléphone n'est pas dans `schema.sql`). Les fichiers `retour-*.sql` ne se lancent pas.
-3. Générer le script de données, depuis la racine de ce dépôt à jour : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql restauration.sql`. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
+3. Générer le script de données, depuis la racine de ce dépôt à jour : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql ~/restauration.sql`. Le script contient toute la base en clair et ce dépôt est public : `restaurer.mjs` refuse de l'écrire dans un dépôt git ou par-dessus un fichier existant. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
 4. Exécuter `restauration.sql` sur la nouvelle base avec `psql` et la chaîne de connexion du projet (rôle `postgres`) :
    ```bash
-   psql -X -v ON_ERROR_STOP=1 "<connexion à la base à remplir>" -f restauration.sql
+   psql -X -v ON_ERROR_STOP=1 "<connexion à la base à remplir>" -f ~/restauration.sql
    ```
    **Il vide les tables de la sauvegarde avant de les recharger**, ainsi que les tables qui en dépendent (sessions de connexion comprises) : ne le lancer que sur la base à reconstruire. Il coupe les déclencheurs pendant le chargement et remet les séquences. Tout se fait en une transaction : à la moindre erreur, rien n'est écrit. `supabase db query -f` ne convient pas (une seule instruction à la fois avec `--db-url`).
-5. Mettre à jour l'adresse et la clé du projet dans `src/gestion/js/config.mjs` et la politique de sécurité de `netlify.toml` (`connect-src`, `img-src`), les secrets de la fonction `rappels` et le cron. Chaque personne se reconnecte. Supprimer `restauration.sql` (données personnelles).
+5. Mettre à jour l'adresse et la clé du projet dans `src/gestion/js/config.mjs` et la politique de sécurité de `netlify.toml` (`connect-src`, `img-src`), les secrets de la fonction `rappels` et le cron. Chaque personne se reconnecte. Supprimer `~/restauration.sql` (données personnelles).
 
 | Message de la restauration | Cause et geste |
 |---|---|
