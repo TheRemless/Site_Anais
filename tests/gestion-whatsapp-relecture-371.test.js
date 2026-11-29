@@ -339,3 +339,44 @@ test("R371-10 : la ligne « Remettre le texte de cet appareil » est dans le cha
   assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_frappe_le: frappe_le \}\);/);
   assert.match(lire("docs/gestion/migration-136-whatsapp-brouillons.sql"), /if avant\.id is not null and avant\.frappe_le is not null and avant\.frappe_le > frappe then/);
 });
+
+// ---- R371-15 : un gestionnaire ne garde jamais un objet remplacé -----------------------------------------------------------------------------
+test("R371-15 : même HTML, autre proposition : le bouton est refait (l'identifiant entre dans la signature)", async () => {
+  const { installerDom } = await import("./aides-dom.mjs");
+  installerDom();
+  const { transposer } = await import("../src/gestion/js/views/whatsapp-sur-place.mjs");
+  const bouton = (pid, faire) => {
+    const b = document.createElement("button");
+    b.setAttribute("class", "secondaire wa-assistant");
+    b.setAttribute("data-proposition", pid);
+    b.append("Assistant");
+    b.faire = faire;
+    return b;
+  };
+  const tete = (pid, faire) => {
+    const t = document.createElement("div");
+    t.setAttribute("class", "wa-fil-tete");
+    t.append(bouton(pid, faire));
+    return t;
+  };
+  const vieux = document.createElement("section");
+  vieux.append(tete("p1", "ancienne"));
+  document.body.append(vieux);
+  transposer(vieux, (() => { const n = document.createElement("section"); n.append(tete("p1", "même")); return n; })());
+  assert.equal(vieux.children[0].children[0].faire, "ancienne", "même proposition : le nœud reste (rien n'est refait pour rien)");
+  transposer(vieux, (() => { const n = document.createElement("section"); n.append(tete("p2", "nouvelle")); return n; })());
+  assert.equal(vieux.children[0].children[0].faire, "nouvelle", "proposition remplacée, texte identique : le bouton est refait, avec le bon objet");
+  vieux.remove();
+});
+
+test("R371-15 : chaque bouton dont le gestionnaire tient une proposition, un dossier ou une preuve porte son identifiant", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /class: "secondaire petit wa-demander", "data-proposition": idDe\(prop\), onclick: \(\) => demanderAssistant\(c, prop\)/);
+  assert.match(vue, /class: "secondaire wa-assistant", "aria-label": tr\("Demander à l'assistant"\), "data-proposition": idDe\(prop\), onclick: \(e\) => demanderAssistant\(c, prop, e\.currentTarget\)/);
+  assert.match(vue, /"data-proposition": idDe\(prop\), onclick: \(\) => versAssistant\(c, prop\)/);
+  assert.match(vue, /"data-dossier": idDe\(voucherDe\), onclick: \(\) => envoyerVoucherDuDossier\(voucherDe\.id\)/);
+  assert.match(vue, /"data-dossier": idDe\(dossier\), "data-preuve": idDe\(p, "message_id"\), onclick: \(\) => noterPaiementDepuis\(c, dossier, p\)/);
+  assert.match(vue, /lier\(cartePret\(c, \{ lectureSeule, creerDossier: creerPret\(c, prop\)[^\n]*\{ proposition: idDe\(prop\) \}\)/);
+  // Aucun autre gestionnaire d'un morceau comparé ne tient une proposition sans son identifiant.
+  for (const l of vue.split("\n").filter((x) => /onclick: [^\n]*\(c, prop/.test(x))) assert.match(l, /data-proposition/, l.trim().slice(0, 120));
+});
