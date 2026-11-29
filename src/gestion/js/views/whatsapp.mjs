@@ -5,7 +5,7 @@
 // conversation à droite (même mise en page que l'onglet Assistant).
 // Réservé aux administrateurs de Secret et de Taxi (la base l'impose, le menu aussi) : Mook ne voit ni l'écran ni le menu.
 // Une notification ouvre « #/whatsapp?c=<conversation>&entite=<entreprise> » : app.mjs passe dans l'entreprise, l'écran ouvre la conversation.
-import { etat, modifier, entitesAccessibles, estSuperAdmin, estAdmin, permissionsDe, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans } from "../etat.mjs";
+import { etat, modifier, entitesAccessibles, estSuperAdmin, estAdmin, permissionsDe, droitsWhatsAppEnBase, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans } from "../etat.mjs";
 import { h, toast, confirmer, icone, puces, modal, champ, squelette } from "../ui.mjs";
 import { formatMontant, aujourdhui } from "../calc.mjs";
 import { clientPourFaits, dossierPourFaits, faitsClient } from "../whatsapp-faits-calc.mjs";
@@ -75,7 +75,7 @@ const aRetirer = new Map();
 // Les entreprises du numéro où la personne est administratrice : celles proposées par le sélecteur d'entreprise.
 export function entitesWhatsApp() {
   if (!etat.brut) return [];
-  return entitesAccessibles().filter((e) => lecteurWhatsApp({ entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), voitTout: voitToutDans(e.id) }));
+  return entitesAccessibles().filter((e) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), voitTout: voitToutDans(e.id) }));
 }
 const entite = (id) => (etat.brut.entites || []).find((e) => e.id === id) || null;
 const marqueDe = (id) => marqueEntite(entite(id));
@@ -85,7 +85,7 @@ const clientDe = (c) => (c && c.client_id ? (etat.brut.clients || []).find((x) =
 // Lot D : écrire demande « whatsapp.repondre » dans l'entreprise de la conversation (whatsapp_ecrit en base).
 export function entitesRepondre() {
   if (!etat.brut) return [];
-  return entitesAccessibles().filter((e) => lecteurWhatsApp({ entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), droit: "whatsapp.repondre" }));
+  return entitesAccessibles().filter((e) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), voitTout: voitToutDans(e.id), droit: "whatsapp.repondre" }));
 }
 const peutEcrire = (c) => ecritConversation(c, entitesRepondre().map((e) => e.id));
 let lectureSeule = false;

@@ -273,3 +273,30 @@ Demande de Jérémy : « pas fluide du tout », il faut que ce soit à jour en t
 - **Envoi depuis Gestion.** La bulle part tout de suite dans le fil, « envoi… ». Le fil est relu : le vrai message prend sa place (jamais deux fois, `remplaceLocal`). Refus sûr : la bulle sort et la réponse reste prête. Résultat inconnu : le message rangé « envoi » par la fonction la remplace, puis les seuils de 30 s et 5 min et `whatsapp_confirmer_envoi` comme avant (la bulle locale n'y entre jamais).
 - **Mémoire de l'écran.** Fils, brouillons et envois incertains sont vidés si une autre personne se connecte dans le même onglet.
 - **Mesure rejouable.** `scripts/whatsapp-mesure-demo.js`, à coller dans la console de `/gestion/?demo#/whatsapp` : `WA_MESURE.semer()` (300 conversations inventées, une de 500 messages), `ouvrir()`, `arrivee()`, `arriveeEnLisant()`, `arriveeEnEcrivant()`, `arriveeAilleurs()`, `statut()`, `repartir()`.
+
+## Mise en ligne de la vague 2 (PR 371) : ordre unique
+
+Relecture du 29.11.2026, constat R371-01. L'écran lit WhatsApp par permission (`whatsapp.lire`, `whatsapp.repondre`, `whatsapp.regler`). Ces droits n'arrivent aux rôles existants que par la migration 146. Si l'écran partait avant elle, une personne de Secret ou de Taxi avec `reglages.ecrire` sans « tous droits » perdrait le menu WhatsApp, le badge et le voucher par WhatsApp. D'où une seule séquence :
+
+1. **Migrations, avant la fusion dans `master`**, dans cet ordre : 135, 136, 137, 138, 139, puis 146, 147, 148. Chacune est idempotente. Retours dans l'ordre inverse (148, 147, 146, puis 139 à 135).
+2. **Fonctions**, une fois les huit migrations passées : `whatsapp-envoi` (identifiant d'envoi, pièces jointes, auteur passé au rangement) et `whatsapp` (elle embarque `whatsapp-envoi/calc.js` : reconnaissance des documents à effacer et purge paginée du bucket `whatsapp-sortant`). Sans `whatsapp` redéployée, un document envoyé n'est jamais effacé.
+3. **Écran** : fusion de la PR dans `master`, Netlify publie.
+
+Ceinture dans l'écran, si l'ordre n'était pas tenu : la boîte lit aussi le catalogue de la base (`toutes_permissions()`). Tant qu'il ne contient pas `whatsapp.lire`, `lecteurWhatsApp` garde l'ancienne règle (`reglages.ecrire` et portée « toute ») pour les trois droits. Catalogue illisible : l'une ou l'autre règle suffit, la base tranche. Tests : `tests/gestion-whatsapp-mise-en-ligne.test.js`.
+
+Avant la mise en ligne, compter chez chaque organisation les rôles du troisième cas de la reprise (rôle ordinaire, portée « toute », `reglages.ecrire`, dans Secret ou Taxi), ceux que la 146 complète. Lecture seule, à jouer par l'orchestration dans l'éditeur SQL :
+
+```sql
+-- Lecture seule : rôles que la migration 146 complète (ni « tous droits », portée « toute », reglages.ecrire, entreprise du numéro).
+select o.id as organisation_id, o.nom as organisation, e.slug as entreprise, r.id as role_id, r.nom as role,
+       (select count(*) from membres m where m.role_id = r.id) as membres,
+       r.permissions @> array['whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler']::text[] as deja_repris
+from roles r
+join entites e on e.id = r.entite_id
+join organisations o on o.id = e.organisation_id
+where not coalesce(r.tous_droits, false)
+  and r.portee = 'toute'
+  and 'reglages.ecrire' = any(r.permissions)
+  and e.slug in ('secret', 'taxi')
+order by o.nom, e.slug, r.nom;
+```

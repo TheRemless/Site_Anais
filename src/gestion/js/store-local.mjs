@@ -1792,6 +1792,7 @@ export function creer() {
       out.whatsapp_propositions = data.whatsapp_propositions.filter((p) => convs.has(p.conversation_id));
       out.whatsapp_reglages = data.whatsapp_reglages.filter((r) => r.organisation_id === monOrg() && litWhatsApp(null));
       out.whatsapp_disponible = !AGENCE;
+      out.whatsapp_droits_en_base = true;
       out.whatsapp_propositions_disponible = !AGENCE;
       out.whatsapp_tri_disponible = !AGENCE;
       out.whatsapp_suivi_disponible = !AGENCE;

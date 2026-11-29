@@ -5,7 +5,7 @@
 // whatsapp_etat_reception() à l'ouverture des Réglages, avec « Relancer » pour les abandonnés.
 // « Message de nuit » (migration 132) : le message d'absence envoyé par Gestion à la place de l'app de Nani en mode avion, activé ou non, son
 // texte et ses heures (Bangkok). Enregistré à part par whatsapp_regler_nuit, qui contrôle les droits côté serveur.
-import { etat, entiteActive, estSuperAdmin, permissionsDe, voitToutDans, ecranVoucherSeul, organisationActiveId } from "../etat.mjs";
+import { etat, entiteActive, estSuperAdmin, permissionsDe, droitsWhatsAppEnBase, voitToutDans, ecranVoucherSeul, organisationActiveId } from "../etat.mjs";
 import { h, toast, confirmer } from "../ui.mjs";
 import { tr, N_, localeActive } from "../i18n.mjs";
 import { lecteurWhatsApp, etatCompte, numeroAffiche } from "../whatsapp-calc.mjs";
@@ -16,7 +16,7 @@ const date = (iso) => (iso ? new Date(iso).toLocaleString(localeActive(), { week
 
 export function blocReglagesWhatsApp() {
   if (!etat.brut || etat.brut.whatsapp_disponible !== true) return null;
-  if (!lecteurWhatsApp({ entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutDans(etat.entiteId), voucherSeul: ecranVoucherSeul(), droit: "whatsapp.regler" })) return null;
+  if (!lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutDans(etat.entiteId), voucherSeul: ecranVoucherSeul(), droit: "whatsapp.regler" })) return null;
   const org = organisationActiveId();
   const r = (etat.brut.whatsapp_reglages || []).find((x) => x.organisation_id === org) || (etat.brut.whatsapp_reglages || [])[0] || null;
   if (!r) return h("fieldset", null, h("legend", null, tr("WhatsApp")), h("p", { class: "aide" }, tr("Le numéro WhatsApp n'est pas encore relié à cette organisation.")));

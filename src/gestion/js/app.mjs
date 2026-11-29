@@ -1,4 +1,4 @@
-import { init, etat, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { init, etat, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
 import { MODULES, moduleDeLEcran } from "./modules.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
@@ -203,7 +203,7 @@ const bandeauVisible = () => moduleActif("bandeau_site") && voitLeSite() && peut
 // Boîte WhatsApp (migrations 58 et 59) : le numéro de Nani, pour Secret et Taxi. Seulement pour un administrateur de l'entreprise ouverte qui voit
 // toute l'entreprise (comme whatsapp_admin), jamais pour l'écran « Nouveau voucher » seul (Mook). Le badge compte les conversations qui
 // attendent : des messages non lus ou une réponse prête à copier.
-const whatsappVisible = () => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutActif(), voucherSeul: ecranVoucherSeul() });
+const whatsappVisible = () => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutActif(), voucherSeul: ecranVoucherSeul() });
 function voitToutActif() {
   if (estSuperAdmin()) return true;
   const m = etat.brut.membres.find((x) => x.user_id === etat.session.id && x.entite_id === etat.entiteId);
@@ -854,7 +854,7 @@ async function afficher() {
   // Une notification WhatsApp d'une conversation à trier n'a pas d'entreprise : depuis ZTP, on passe dans la première entreprise du numéro
   // où la personne lit la boîte, au lieu de retomber sur l'accueil.
   if (/^#\/whatsapp(\?|$)/.test(location.hash) && etat.brut.whatsapp_disponible === true && !whatsappVisible()) {
-    const e = entitesAccessibles().find((x) => lecteurWhatsApp({ entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
+    const e = entitesAccessibles().find((x) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
     if (e) changerEntite(e.id, { naviguer: false });
   }
   if (ecranVoucherSeul()) return afficherVoucherSeul();
@@ -959,7 +959,7 @@ function majBadges() {
 }
 
 // La boîte WhatsApp est-elle lisible dans une des entreprises de la personne ? (même règle que le canal en direct, plus bas)
-const litWhatsAppQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
+const litWhatsAppQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
 function ouvrirAide() {
   const ligne = (touches, texte) => h("tr", null, h("td", null, ...touches.flatMap((t, i) => (i ? [tr(" puis "), h("kbd", null, t)] : [h("kbd", null, t)]))), h("td", null, tr(texte)));
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -1288,7 +1288,7 @@ function surveillerDonnees() {
   // défilement gardés par l'écran), le badge et les non-lus. Un message modifié ou supprimé ne change pas la liste : l'écran ouvert se redessine
   // quand même, il relit les messages de la conversation à son rendu.
   const surWhatsApp = () => /^#\/whatsapp/.test(location.hash);
-  const lecteurQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
+  const lecteurQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
   let lectureWhatsApp = false;
   let encoreWhatsApp = null;
   // `redessiner` : relire aussi tous les messages de la conversation ouverte (retour sur l'onglet, canal revenu, repli). `evenements` : ce que

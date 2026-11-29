@@ -4,7 +4,7 @@
 // masqué en partie, image et message sous l'image. Le serveur refait tous les contrôles (supabase/functions/whatsapp-envoi/voucher.js).
 // Utilisé par la fenêtre d'envoi du voucher (voucher-envoi.mjs) et par les cartes de l'Assistant (agent-cartes-voucher.mjs), toujours dans
 // l'entreprise de la réservation.
-import { etat, entitesAccessibles, estSuperAdmin, permissionsDe, voitToutDans, peut } from "../etat.mjs";
+import { etat, entitesAccessibles, estSuperAdmin, permissionsDe, droitsWhatsAppEnBase, voitToutDans, peut } from "../etat.mjs";
 import { h, icone, modal, toast } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { aujourdhui } from "../calc.mjs";
@@ -17,7 +17,7 @@ import { vouchersDuDossier } from "./voucher.mjs";
 
 // Les entreprises du numéro que la personne administre (Secret, Taxi). Jamais l'écran thaï des vouchers (vouchers.seul).
 export const adminsWhatsApp = () =>
-  etat.brut ? entitesAccessibles().filter((e) => lecteurWhatsApp({ entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), voitTout: voitToutDans(e.id), voucherSeul: permissionsDe(e.id).includes("vouchers.seul"), droit: "whatsapp.repondre" })).map((e) => e.id) : [];
+  etat.brut ? entitesAccessibles().filter((e) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), voitTout: voitToutDans(e.id), voucherSeul: permissionsDe(e.id).includes("vouchers.seul"), droit: "whatsapp.repondre" })).map((e) => e.id) : [];
 
 // La conversation du client pour ce voucher (entreprise de la réservation ouverte), ou null.
 export function conversationPourVoucher(x) {

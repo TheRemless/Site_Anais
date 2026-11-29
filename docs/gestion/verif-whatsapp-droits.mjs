@@ -65,7 +65,15 @@ await role("Admin manuel", ["reglages.ecrire", "dossiers.lire"]);
 await role("Réglages limités", ["reglages.ecrire", "dossiers.lire"], "mes_dossiers");
 await role("Admin ZTP manuel", ["reglages.ecrire"], "toute", ent.ztp);
 await membre("ancienAdmin", ent.secret, "Admin manuel");
+// R371-01 : la requête de comptage de whatsapp.md (lecture seule, jouée avant la mise en ligne) trouve ce rôle et lui seul.
+const comptage = fs.readFileSync(W + "whatsapp.md", "utf8").match(/```sql\n(-- Lecture seule : rôles que la migration 146 complète[\s\S]*?)```/)[1];
+const avantReprise = (await db.query(comptage)).rows;
+ok(avantReprise.length === 1 && avantReprise[0].role === "Admin manuel" && Number(avantReprise[0].membres) === 1 && avantReprise[0].deja_repris === false, "comptage avant la mise en ligne : le seul rôle du troisième cas, un membre, pas encore repris");
 await db.exec(lire("migration-146-whatsapp-droits.sql"));
+ok((await db.query(comptage)).rows.every((x) => x.deja_repris === true), "comptage après la 146 : tous repris");
+// L'écran lit le catalogue (toutes_permissions) avec la session de la personne pour choisir sa règle (ceinture de R371-01).
+const cat = await essaie(u.employe, "select toutes_permissions() t");
+ok(cat.ok && cat.rows[0].t.includes("whatsapp.lire"), "le catalogue se lit avec une session ordinaire et connaît whatsapp.lire après la 146");
 const perms = async (nom, e = ent.secret) => (await un("select permissions from roles where entite_id = $1 and nom = $2", [e, nom])).permissions;
 const pm = await perms("Admin manuel");
 ok(["whatsapp.lire", "whatsapp.repondre", "whatsapp.regler"].every((p) => pm.includes(p)), "reprise : l'administrateur « à la main » de Secret reçoit les trois droits");

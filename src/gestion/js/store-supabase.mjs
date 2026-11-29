@@ -259,7 +259,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
-    const [conversations, propositions, reglages] = await Promise.all([
+    const [conversations, propositions, reglages, droitsEnBase] = await Promise.all([
       lireConversations(),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
@@ -269,12 +269,22 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if (colonneAbsente(r.error, "nuit_active")) r = await sb.from("whatsapp_reglages").select(COLS);
         return lire("whatsapp_reglages", Promise.resolve(r));
       })(),
+      // R371-01 : le catalogue de la base dit si la migration 146 (droits WhatsApp) est passée ; illisible, nul (l'écran accepte les deux règles).
+      (async () => {
+        try {
+          const { data, error } = await sb.rpc("toutes_permissions");
+          return error || !Array.isArray(data) ? null : data.includes("whatsapp.lire");
+        } catch {
+          return null;
+        }
+      })(),
     ]);
     return {
       whatsapp_conversations: conversations || [],
       whatsapp_propositions: propositions || [],
       whatsapp_reglages: reglages || [],
       whatsapp_disponible: conversations !== null && reglages !== null,
+      whatsapp_droits_en_base: droitsEnBase,
       whatsapp_propositions_disponible: propositions !== null,
       whatsapp_tri_disponible: conversations !== null && triDisponible,
       whatsapp_suivi_disponible: conversations !== null && suiviDisponible,

@@ -19,9 +19,18 @@ export const marqueEntite = (e) => (e && MARQUES[e.slug]) || null;
 // Qui lit la boîte : un administrateur de Secret ou de Taxi (réglages et toute l'entreprise), ou le super admin. Mook n'a pas « reglages.ecrire ».
 // Lot D (migration 146) : par permission, comme whatsapp_peut en base. `droit` : « whatsapp.lire » (la boîte), « whatsapp.repondre » (écrire,
 // agir), « whatsapp.regler » (réglages). Les slugs du numéro restent la limite (point de jonction avec les comptes WhatsApp par organisation).
-// `voitTout` n'entre plus en compte (gardé dans la signature pour les appels existants).
-export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voucherSeul = false, droit = "whatsapp.lire" } = {}) =>
-  !!marqueEntite(entite) && !voucherSeul && (superAdmin || permissions.includes(droit));
+// Mise en ligne (R371-01, relecture du 29.11.2026) : tant que la base ne connaît pas « whatsapp.lire » (catalogue toutes_permissions() lu
+// avec la boîte, `droitsEnBase` faux), l'écran garde l'ancienne règle « reglages.ecrire » et toute l'entreprise, pour tous les droits : une
+// personne de Secret ou de Taxi ne perd rien si l'écran part avant la migration 146. Catalogue illisible (`droitsEnBase` nul) : l'une ou
+// l'autre règle suffit, la base tranche. Catalogue à jour : la permission seule ; `voitTout` n'y entre plus.
+export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voitTout = false, voucherSeul = false, droit = "whatsapp.lire", droitsEnBase = true } = {}) => {
+  if (!marqueEntite(entite) || voucherSeul) return false;
+  if (superAdmin) return true;
+  const parPermission = permissions.includes(droit);
+  if (droitsEnBase === true) return parPermission;
+  const ancienne = permissions.includes("reglages.ecrire") && !!voitTout;
+  return droitsEnBase === false ? ancienne : parPermission || ancienne;
+};
 
 // ---- Fenêtre de 24 h ------------------------------------------------------------------------------------------------------------
 // WhatsApp n'accepte un message libre d'une entreprise que dans les 24 h qui suivent le dernier message du client.

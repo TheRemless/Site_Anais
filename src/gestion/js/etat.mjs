@@ -266,6 +266,8 @@ export const permissionsDe = (id) => (etat.brut ? permissionsDans(contexte(), id
 export const peut = (code) => !!etat.brut && permissionsActives().includes(code);
 // Le rôle de la personne voit-il toute une autre entreprise accessible (portée « toute ») ? La boîte WhatsApp se lit à ce prix (migration 58).
 export const voitToutDans = (id) => !!etat.brut && voitTout(contexte(), id);
+// R371-01 : la base connaît-elle les droits WhatsApp (migration 146) ? Vrai, faux, ou nul si le catalogue n'a pas pu être lu.
+export const droitsWhatsAppEnBase = () => (etat.brut && etat.brut.whatsapp_droits_en_base !== undefined ? etat.brut.whatsapp_droits_en_base : true);
 // Entreprises dont la personne peut voir les analyses et les montants : c'est le périmètre de la vue d'ensemble.
 export const entitesAnalysables = () =>
   entitesAccessibles().filter((e) => {
