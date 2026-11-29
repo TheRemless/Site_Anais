@@ -165,7 +165,12 @@ export function raisonSansReponse(conv, messages = []) {
 }
 
 // Une conversation demande quelque chose : des messages non lus, ou une réponse prête à copier (sauf si le tri a dit non).
-export const aTraiter = (conv, prop) => !!conv && ((Number(conv.non_lus) || 0) > 0 || (!!prop && prop.statut === "a_faire" && !triDitNon(conv, prop)));
+// Lot C, point 3 (migration 138) : marquée non lue à la main, archivée.
+export const nonLue = (c) => !!c && ((Number(c.non_lus) || 0) > 0 || !!c.non_lu_manuel);
+export const estArchivee = (c) => !!c && !!c.archivee_le;
+export const estEpinglee = (c) => !!c && !!c.epinglee_le;
+// Une conversation archivée ne compte plus (un message reçu la sort des archives).
+export const aTraiter = (conv, prop) => !!conv && !estArchivee(conv) && (nonLue(conv) || (!!prop && prop.statut === "a_faire" && !triDitNon(conv, prop)));
 // Badge du menu : le nombre de conversations qui demandent quelque chose.
 export function badgeWhatsApp(conversations = [], propositions = []) {
   const props = propositionsCourantes(propositions);
@@ -181,9 +186,11 @@ export const FILTRES = [
   { valeur: "taxi", libelle: N_("Taxi") },
 ];
 // La plus récente en haut ; sans message (conversation neuve) en bas, par date de création.
+// Les épinglées d'abord (la dernière épinglée en haut), puis les autres.
 export function trierConversations(conversations = []) {
   const t = (c) => Date.parse(c.dernier_message_le || "") || 0;
-  return [...conversations].sort((a, b) => t(b) - t(a) || (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
+  const ep = (c) => Date.parse(c.epinglee_le || "") || 0;
+  return [...conversations].sort((a, b) => (ep(b) > 0) - (ep(a) > 0) || ep(b) - ep(a) || t(b) - t(a) || (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
 }
 // `marqueDe(entite_id)` : « secret », « taxi » ou null. Une conversation rangée dans une entreprise inconnue reste dans « Toutes ».
 export function filtrerConversations(conversations = [], filtre = "toutes", marqueDe = () => null) {

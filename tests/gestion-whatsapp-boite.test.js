@@ -259,7 +259,7 @@ test("branchement : route, menu avec badge, direct sur un canal à part, réglag
   assert.match(vue, /navigator\.clipboard\.writeText/);
   assert.match(vue, /En démo, rien n'est envoyé\./);
   assert.match(vue, /modifier\("whatsapp_conversations", c\.id, \{ non_lus: 0 \}\)/, "ouvrir la conversation la marque lue");
-  assert.match(vue, /if \(!c \|\| document\.visibilityState !== "visible"\) return false;/, "seulement l'onglet visible");
+  assert.match(vue, /if \(!c \|\| document\.visibilityState !== "visible"(?: \|\| abandonnerLecture\.has\(id\))?\) return false;/, "seulement l'onglet visible");
   // Retour sur l'onglet (29.11.2026) : la relecture du retour (app.mjs, raison « retour ») passe par la mise à jour sur place, qui marque lu si
   // l'onglet est visible et le bas du fil en vue ; plus d'écouteur à part avec un délai fixe.
   assert.match(vue, /if \(idOuvert && colle && document\.visibilityState === "visible"\) void marquerLue\(idOuvert\);/, "marquée au retour sur l'onglet");

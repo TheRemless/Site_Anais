@@ -213,14 +213,19 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // la migration n'est pas appliquée. Gardé d'une lecture à l'autre, comme PRET et ETAPES (relecture de la PR 317) : une colonne absente
     // ne relance pas une lecture en échec à chaque rafraîchissement.
     let manquesDisponible = true;
+    // epinglee_le, archivee_le, non_lu_manuel (migration 138, lot C) : ajoutées à toutes les lectures ; absentes, on relit sans elles et
+    // l'écran cache Épingler, Archiver, Marquer non lue et le filtre « Archivées ».
+    const RANGEMENT = "epinglee_le, archivee_le, non_lu_manuel";
+    let rangementDisponible = true;
     const lireConversations = async () => {
-      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
+      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
       const BASE = `${COLONNES}, reponses, tri, ${SUIVI}, ${APERCU}, ${CONTACTS}, nom_source`;
       const lireBase = () => requete(manquesDisponible ? `${BASE}, manque_le, bsuid, meme_client_que` : BASE);
       let r = await lireBase();
       // Chaque migration récente (85, 100, 105, 110) peut manquer seule : on retire ses colonnes, puis on relit. Sans la 85, pas d'étapes non plus.
-      for (let essai = 0; essai < 4 && r.error; essai++) {
-        if (typeDisponible && TYPE.split(", ").some((c) => colonneAbsente(r.error, c))) typeDisponible = false;
+      for (let essai = 0; essai < 5 && r.error; essai++) {
+        if (rangementDisponible && RANGEMENT.split(", ").some((c) => colonneAbsente(r.error, c))) rangementDisponible = false;
+        else if (typeDisponible && TYPE.split(", ").some((c) => colonneAbsente(r.error, c))) typeDisponible = false;
         else if (pretDisponible && etapesDisponible && ETAPES.split(", ").some((c) => colonneAbsente(r.error, c))) etapesDisponible = false;
         else if (pretDisponible && PRET.split(", ").some((c) => colonneAbsente(r.error, c))) {
           pretDisponible = false;
@@ -271,6 +276,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       whatsapp_suivi_disponible: conversations !== null && suiviDisponible,
       whatsapp_contacts_disponible: conversations !== null && contactsDisponible,
       whatsapp_nom_disponible: conversations !== null && nomDisponible,
+      whatsapp_rangement_disponible: conversations !== null && rangementDisponible,
       whatsapp_pret_disponible: conversations !== null && pretDisponible,
       whatsapp_etapes_disponible: conversations !== null && pretDisponible && etapesDisponible,
     };
@@ -513,6 +519,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (!media || !media.chemin) return null;
       const { data, error } = await sb.storage.from("whatsapp").createSignedUrl(media.chemin, 300, telecharger ? { download: media.nom || true } : undefined);
       return error || !data ? null : data.signedUrl;
+    },
+    // Épingler, archiver, marquer non lue (migration 138, lot C) : la base vérifie le droit de ranger la conversation. Rend la ligne à jour.
+    async whatsappMarquer(conversationId, quoi, oui = true) {
+      const { data, error } = await sb.rpc("whatsapp_marquer", { p_conversation: conversationId, p_quoi: quoi, p_oui: !!oui });
+      if (error) throw new Error(/droit_manquant/.test(error.message || "") ? "droit_manquant" : error.message);
+      return data;
     },
     // Brouillons partagés entre appareils (migration 136) : la RLS ne rend que ceux de la personne, sur les conversations qu'elle lit.
     // null sans la migration (l'écran garde alors ses brouillons dans l'onglet) ; une autre erreur est levée (rien n'est effacé sur un doute).

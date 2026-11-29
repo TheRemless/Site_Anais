@@ -18,7 +18,7 @@ import { selecteurClient } from "./selecteur-client.mjs";
 import { ecritConversation, avertissementsVisibles } from "../espace-unifie-calc.mjs";
 import { directCoupe } from "../direct-reprise-calc.mjs";
 import {
-  marqueEntite, lecteurWhatsApp, trierConversations, filtrerConversations, chiffresFiltres, filtreDeDepart, FILTRES, propositionsCourantes,
+  marqueEntite, lecteurWhatsApp, trierConversations, filtrerConversations, nonLue, estArchivee, estEpinglee, chiffresFiltres, filtreDeDepart, FILTRES, propositionsCourantes,
   etatConversation, nomConversation, numeroAffiche, lienWhatsApp, lireAdresse, fenetre, envoiPossible, avertissements,
   grouperParJour, heureBangkok, jourBangkok, etatMedia, LIBELLES_MEDIA, libelleType, ORIGINES, erreurEnvoi, envoiIncertain, codeEnvoi, aConfirmerEnvoi, ficheAMettreAJour, LECTURE_IMPOSSIBLE, propositionCourante,
   propositionAJour, entrepriseProposee, reponsesDe, preparationAuto, raisonSansReponse, erreurPreparer, libelleErreurProposition,
@@ -117,6 +117,7 @@ function ligneNeuve(c, prop, ouverte) {
   const e = c.entite_id ? entite(c.entite_id) : null;
   const et = etatConversation(c, prop);
   const nonLus = Number(c.non_lus) || 0;
+  const marqueeNonLue = !nonLus && !!c.non_lu_manuel;
   const ap = apercuConversation(c);
   const att = attenteClient(c, prop);
   const texte = ap.texte || (ap.type === "supprime" ? tr(LIBELLE_SUPPRIME) : ap.type ? tr(libelleType(ap.type)) : "");
@@ -129,11 +130,11 @@ function ligneNeuve(c, prop, ouverte) {
     h(
       "a",
       // La ligne touchée se marque tout de suite, avant que la conversation arrive (lot 2, design n° 13).
-      { href: adresseDansBoite(c), class: `wa-conv${nonLus ? " non-lue" : ""}`, "aria-current": ouverte ? "page" : null, onclick: (e) => marquerTouchee(e.currentTarget) },
+      { href: adresseDansBoite(c), class: `wa-conv${nonLue(c) ? " non-lue" : ""}${estEpinglee(c) ? " epinglee" : ""}`, "aria-current": ouverte ? "page" : null, onclick: (e) => marquerTouchee(e.currentTarget) },
       h(
         "span",
         { class: "wa-conv-ligne" },
-        h("span", { class: "wa-conv-nom" }, h("strong", null, nomConversation(c, clientDe(c))), etapesDisponibles() && conversationClient(c) ? pastillesEtapes(c) : h("span", { class: `wa-marque${e ? ` ${marqueEntite(e) || ""}` : " a-trier"}` }, e ? e.nom : tr("À trier"))),
+        h("span", { class: "wa-conv-nom" }, estEpinglee(c) ? h("span", { class: "wa-conv-epingle", title: tr("Épinglée"), "aria-label": tr("Épinglée") }, icone("epingle", 14)) : null, h("strong", null, nomConversation(c, clientDe(c))), etapesDisponibles() && conversationClient(c) ? pastillesEtapes(c) : h("span", { class: `wa-marque${e ? ` ${marqueEntite(e) || ""}` : " a-trier"}` }, e ? e.nom : tr("À trier"))),
         c.dernier_message_le ? h("time", { datetime: c.dernier_message_le }, quand(c.dernier_message_le, { langue: langueActive() })) : null
       ),
       h(
@@ -145,7 +146,8 @@ function ligneNeuve(c, prop, ouverte) {
           { class: "wa-conv-droite" },
           et.cle === "prete" ? h("span", { class: "wa-conv-prete", title: tr("Réponse prête"), "aria-label": tr("Réponse prête") }, icone("copier", 16)) : null,
           att ? h("span", { class: `wa-attente${att.urgent ? " urgente" : ""}`, title: tr("Le client attend depuis {duree}", { duree: att.texte }), "aria-label": tr("Le client attend depuis {duree}", { duree: att.texte }) }, icone("horloge", 14), att.texte) : null,
-          nonLus ? h("span", { class: "agent-pastille", "aria-label": tr("{n} non lus", { n: nonLus }) }, nonLus) : null
+          nonLus ? h("span", { class: "agent-pastille", "aria-label": tr("{n} non lus", { n: nonLus }) }, nonLus) : null,
+          marqueeNonLue ? h("span", { class: "agent-pastille wa-non-lue-manuel", "aria-label": tr("Marquée non lue"), title: tr("Marquée non lue") }) : null
         )
       ),
       // Repère discret (migration 100) : effacé au prochain message du client.
@@ -284,6 +286,35 @@ function menuAncre(bouton, titre, contenu) {
   return () => fermer();
 }
 
+// ---- Épingler, archiver, marquer non lue (lot C, point 3, migration 138) ------------------------------------------------------------------
+const rangementDisponible = () => etat.brut.whatsapp_rangement_disponible === true && !!etat.store.whatsappMarquer;
+const rangeable = (c) => rangementDisponible() && !lectureSeule && peutEcrire(c);
+// Tout de suite à l'écran, puis la base ; un refus remet l'état d'avant. « Non lue » et « Archiver » ramènent à la liste (la conversation
+// ouverte serait aussitôt relue, ou sortirait de la liste affichée).
+async function marquerConversation(c, quoi, oui) {
+  const cles = { epingler: "epinglee_le", archiver: "archivee_le", non_lu: "non_lu_manuel" };
+  const k = cles[quoi];
+  const avant = c[k];
+  c[k] = quoi === "non_lu" ? !!oui : oui ? avant || new Date().toISOString() : null;
+  if (quoi === "non_lu" && oui) abandonnerLecture.add(c.id);
+  const quitter = (quoi === "non_lu" || quoi === "archiver") && oui && lireAdresse(location.hash).conversation === c.id;
+  if (quitter) location.hash = "#/whatsapp";
+  else rafraichir();
+  try {
+    const r = await etat.store.whatsappMarquer(c.id, quoi, oui);
+    if (r) Object.assign(c, { epinglee_le: r.epinglee_le ?? c.epinglee_le, archivee_le: r.archivee_le ?? c.archivee_le, non_lu_manuel: r.non_lu_manuel ?? c.non_lu_manuel, non_lus: r.non_lus ?? c.non_lus });
+    toast(quoi === "archiver" ? (oui ? tr("Conversation archivée. Un nouveau message la ressortira.") : tr("Conversation sortie des archives.")) : quoi === "non_lu" ? tr("Marquée non lue pour toute l'équipe.") : oui ? tr("Épinglée en haut de la liste.") : tr("Désépinglée."));
+  } catch (err) {
+    c[k] = avant;
+    toast(err.message === "droit_manquant" ? tr("Votre rôle ne permet pas de ranger cette conversation.") : err.message, true);
+  } finally {
+    abandonnerLecture.delete(c.id);
+    rafraichir();
+  }
+}
+// Une conversation marquée non lue à l'instant ne se remarque pas lue par la relecture qui suit.
+const abandonnerLecture = new Set();
+
 function menuConversation(c, bouton = null) {
   const ici = c.entite_id && c.entite_id === etat.entiteId;
   const client = clientDe(c);
@@ -301,6 +332,10 @@ function menuConversation(c, bouton = null) {
       etat.brut.whatsapp_tri_disponible !== false && !lectureSeule ? item(reponsesDe(c) === "jamais" ? tr("Ce n'est plus un contact personnel") : tr("Marquer comme contact personnel (rien envoyé à l'IA)"), () => basculerReponses(c)) : null,
       // IA coupée pour cette conversation (migration 105), sans la classer en Contact personnel.
       etapesDisponibles() && !lectureSeule && reponsesDe(c) !== "jamais" ? item(c.ia_coupee ? tr("Rallumer l'IA pour cette conversation") : tr("Couper l'IA pour cette conversation"), () => basculerIA(c, rafraichir)) : null,
+      // Lot C, point 3 (migration 138) : pour toute l'équipe, en direct chez les autres.
+      rangeable(c) ? item(tr("Marquer comme non lue"), () => marquerConversation(c, "non_lu", true)) : null,
+      rangeable(c) ? item(estEpinglee(c) ? tr("Désépingler") : tr("Épingler en haut de la liste"), () => marquerConversation(c, "epingler", !estEpinglee(c))) : null,
+      rangeable(c) ? item(estArchivee(c) ? tr("Sortir des archives") : tr("Archiver"), () => marquerConversation(c, "archiver", !estArchivee(c))) : null,
       wa ? h("a", { class: "bouton secondaire", href: wa, target: "_blank", rel: "noopener", onclick: () => fermer() }, icone("whatsapp", 18), tr("Ouvrir dans WhatsApp")) : null
     ),
     { feuille: true, protege: false }
@@ -2423,8 +2458,15 @@ function fil(c, prop, messages, erreur, chargement = false) {
 // Marquer lue une conversation ouverte, seulement si l'écran est vraiment sous les yeux (onglet visible). Au retour sur l'onglet, la
 // conversation ouverte est marquée à ce moment-là. Un échec (réseau) n'empêche pas de lire : le compteur reste jusqu'à la prochaine fois.
 async function marquerLue(id) {
-  const c = (etat.brut.whatsapp_conversations || []).find((x) => x.id === id && (Number(x.non_lus) || 0) > 0);
-  if (!c || document.visibilityState !== "visible") return false;
+  const c = (etat.brut.whatsapp_conversations || []).find((x) => x.id === id && nonLue(x));
+  if (!c || document.visibilityState !== "visible" || abandonnerLecture.has(id)) return false;
+  // Marquée non lue à la main (migration 138) : l'ouvrir enlève la marque pour toute l'équipe, par la fonction de la base.
+  if (c.non_lu_manuel && peutEcrire(c) && etat.store.whatsappMarquer) {
+    c.non_lu_manuel = false;
+    c.non_lus = 0;
+    etat.store.whatsappMarquer(c.id, "non_lu", false).catch((err) => console.warn(err));
+    return true;
+  }
   // Une conversation d'une entreprise que la personne n'administre pas reste non lue (lecture seule, migration 63).
   if (!peutEcrire(c)) return false;
   // Tout de suite à l'écran (29.11.2026) : ouvrir une conversation n'attend plus l'écriture pour se dessiner ; la pastille et le badge tombent
@@ -2456,7 +2498,7 @@ function suivreLecture(zone, id) {
     if (!zone.isConnected) return retirer();
     if (document.visibilityState !== "visible" || !suiviFil || suiviFil.zone !== zone || !suiviFil.ctrl.colle) return;
     const c = (etat.brut.whatsapp_conversations || []).find((x) => x.id === id);
-    if (c && (Number(c.non_lus) || 0) > 0) marquerLue(id).then((ok) => ok && actualiserWhatsApp({}));
+    if (c && nonLue(c)) marquerLue(id).then((ok) => ok && actualiserWhatsApp({}));
     // De retour en bas après avoir remonté loin : le fil se resserre sur les derniers messages (reduireFenetre).
     else if (filAffiche && filAffiche.id === id && reduireFenetre(id, filAffiche.messages)) actualiserWhatsApp({});
   };
@@ -2613,26 +2655,33 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
       : etapes && f === "a_trier"
       ? liste.filter(aTrierNonClient)
       : filtrerConversations(liste, f, marqueDe);
+  // Lot C, point 3 : les archivées seulement sous « Archivées », jamais ailleurs.
+  const filtrerTout = (liste, f) => (f === "archivees" ? liste.filter(estArchivee) : filtrer(liste.filter((c) => !estArchivee(c)), f));
   if (filtre === null) filtre = filtreDeDepart(conversations);
+  if (filtre === "archivees" && !rangementDisponible()) filtre = "toutes";
   // La conversation ouverte (notification, lien) reste visible dans la liste, quel que soit le filtre choisi.
-  if (ouverte && !filtrer([ouverte], filtre).length) filtre = "toutes";
-  const liste = filtrer(conversations, filtre);
-  const nombres = chiffresFiltres(conversations, propositions, marqueDe);
+  if (ouverte && !filtrerTout([ouverte], filtre).length) filtre = estArchivee(ouverte) ? "archivees" : "toutes";
+  const liste = filtrerTout(conversations, filtre);
+  // Les chiffres des filtres ne comptent pas les archivées (elles ont le leur).
+  const actives = conversations.filter((c) => !estArchivee(c));
+  const nombres = chiffresFiltres(actives, propositions, marqueDe);
   const reglage = (etat.brut.whatsapp_reglages || [])[0] || null;
   // « À faire » (PR B) : tout ce qui attend, trié par urgence, sans IA. Placé après « Toutes ».
   const aFaireBoite = aFaireDeLaBoite(entitesWhatsApp());
   nombres.a_faire = aFaireBoite.nombre;
-  if (filtrePretDisponible()) nombres[FILTRE_PRET.valeur] = nombrePretes(conversations);
+  if (filtrePretDisponible()) nombres[FILTRE_PRET.valeur] = nombrePretes(actives);
   // Migration 105 : un filtre par étape (« Prêt à réserver » en devient un) ; Secret et Taxi comptent les clients qui ont une étape chez
   // elles ; « À trier » ne garde que les contacts qui ne sont pas des clients, et disparaît s'il est vide.
-  const parEtape = etapes ? filtresEtapes(conversations, filtre) : [];
+  const parEtape = etapes ? filtresEtapes(actives, filtre) : [];
   for (const f of parEtape) nombres[f.valeur] = f.nombre;
   if (etapes) {
-    for (const m of ["secret", "taxi"]) nombres[m] = conversations.filter((c) => dansEntreprise(c, m)).length;
-    nombres.a_trier = conversations.filter(aTrierNonClient).length;
+    for (const m of ["secret", "taxi"]) nombres[m] = actives.filter((c) => dansEntreprise(c, m)).length;
+    nombres.a_trier = actives.filter(aTrierNonClient).length;
   }
   const suite = FILTRES.slice(1).filter((f) => !etapes || f.valeur !== "a_trier" || nombres.a_trier || filtre === "a_trier");
-  const filtres = [FILTRES[0], { valeur: "a_faire", libelle: N_("À faire") }, ...(etapes ? parEtape : filtrePretDisponible() ? [FILTRE_PRET] : []), ...suite];
+  nombres.archivees = conversations.filter(estArchivee).length;
+  const archives = rangementDisponible() && (nombres.archivees || filtre === "archivees") ? [{ valeur: "archivees", libelle: N_("Archivées") }] : [];
+  const filtres = [FILTRES[0], { valeur: "a_faire", libelle: N_("À faire") }, ...(etapes ? parEtape : filtrePretDisponible() ? [FILTRE_PRET] : []), ...suite, ...archives];
 
   // WA-06, WA-07 et D5 (vague 2) : une seule rangée. « Toutes » et « À faire » en puces, le reste (étapes, entreprises, à trier) dans un
   // menu « Filtrer ». Un nombre a un seul sens par pastille : « À faire » compte ce qui attend, chaque étape ou entreprise ses conversations,

@@ -1012,7 +1012,8 @@ export function creer() {
       const medias = photo ? [{ type: "image", mime: "image/jpeg", legende: null, nom: `photo-${n}.jpg`, chemin: `demo/photos/${n}-1200x900.svg`, statut: "copie", taille: 120000 }] : [];
       const m = { id: uid(), conversation_id: c.id, sens: "entrant", origine: "client", type: photo ? "image" : "text", texte: photo ? null : texte, medias, envoye_le: le, recu_le: le, modifie_le: null, supprime_le: null };
       data.whatsapp_messages.push(m);
-      Object.assign(c, { dernier_message_le: le, dernier_sens: "entrant", updated_at: le, non_lus: (Number(c.non_lus) || 0) + 1 }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
+      // Comme le déclencheur de la migration 138 : un message reçu sort la conversation des archives.
+      Object.assign(c, { dernier_message_le: le, dernier_sens: "entrant", updated_at: le, non_lus: (Number(c.non_lus) || 0) + 1, archivee_le: null }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
       sauve();
       if (direct) {
         this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
@@ -1071,6 +1072,19 @@ export function creer() {
       this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
       this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
       return { ok: true, message_id: m.id, demo: true };
+    },
+    // Comme whatsapp_marquer (migration 138) : droit de ranger la conversation, une seule colonne change ; en direct pour les autres onglets.
+    async whatsappMarquer(conversationId, quoi, oui = true) {
+      const c = conversationEcrite(conversationId);
+      if (!c) throw new Error("droit_manquant");
+      const maintenant = new Date().toISOString();
+      if (quoi === "epingler") c.epinglee_le = oui ? c.epinglee_le || maintenant : null;
+      else if (quoi === "archiver") c.archivee_le = oui ? c.archivee_le || maintenant : null;
+      else if (quoi === "non_lu") Object.assign(c, { non_lu_manuel: !!oui }, oui ? {} : { non_lus: 0 });
+      else throw new Error("action_inconnue");
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return structuredClone({ id: c.id, epinglee_le: c.epinglee_le || null, archivee_le: c.archivee_le || null, non_lus: c.non_lus, non_lu_manuel: !!c.non_lu_manuel });
     },
     // Brouillons partagés entre appareils (migration 136) : ceux de la personne connectée, sur les conversations qu'elle lit encore. En démo,
     // les « appareils » sont les onglets du même navigateur (stockage local commun).
@@ -1736,6 +1750,7 @@ export function creer() {
       out.whatsapp_contacts_disponible = !AGENCE;
       // Nom saisi à la main (migration 70).
       out.whatsapp_nom_disponible = !AGENCE;
+      out.whatsapp_rangement_disponible = !AGENCE;
       // Prêt à réserver (migration 85).
       out.whatsapp_pret_disponible = !AGENCE;
       // Étapes des clients (migration 105).

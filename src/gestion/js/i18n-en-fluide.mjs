@@ -94,4 +94,19 @@ export const EN_FLUIDE = {
   // Lot C, menu de bulle.
   "Copier le message": "Copy message",
   "Actions du message": "Message actions",
+  // Lot C, épingler, archiver, non lue.
+  "Épinglée": "Pinned",
+  "Marquée non lue": "Marked unread",
+  "Archivées": "Archived",
+  "Marquer comme non lue": "Mark as unread",
+  "Désépingler": "Unpin",
+  "Épingler en haut de la liste": "Pin to the top of the list",
+  "Sortir des archives": "Unarchive",
+  "Archiver": "Archive",
+  "Conversation archivée. Un nouveau message la ressortira.": "Conversation archived. A new message will bring it back.",
+  "Conversation sortie des archives.": "Conversation unarchived.",
+  "Marquée non lue pour toute l'équipe.": "Marked unread for the whole team.",
+  "Épinglée en haut de la liste.": "Pinned to the top of the list.",
+  "Désépinglée.": "Unpinned.",
+  "Votre rôle ne permet pas de ranger cette conversation.": "Your role doesn't allow you to organise this conversation.",
 };

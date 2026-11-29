@@ -618,6 +618,9 @@ const ICONES = {
   telecharger: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"],
   // D10 : une explication devenue infobulle.
   info: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 16v-4", "M12 8h.01"],
+  // Lot C, point 3 : épingle et archives.
+  epingle: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
+  archive: ["M3 4h18v4H3z", "M5 8v12h14V8", "M10 12h4"],
 };
 export function icone(nom, taille = 18) {
   const ns = "http://www.w3.org/2000/svg";
