@@ -20,6 +20,27 @@ export function estEditrice(organisation, lecture) {
   return organisationEditrice(lecture) === organisation;
 }
 
+// R372-12 (relecture de la PR 372) : une seule lecture, organisation_editrice() de la migration 156 (clé de service), au lieu de toutes les
+// organisations et de tous les comptes éditeurs à chaque demande. Sans la 156 (fonction absente) : les deux listes, même règle, comme avant.
+// Rend { ok: true, organisation } ou { ok: false, erreur } ; une lecture en échec ne rend jamais éditrice (rien de public ne part).
+const ABSENTE = ["42883", "PGRST202"];
+export async function lireOrganisationEditrice(admin) {
+  const r = await admin.rpc("organisation_editrice");
+  if (!r.error) return { ok: true, organisation: typeof r.data === "string" && r.data ? r.data : null };
+  if (!ABSENTE.includes(r.error.code)) return { ok: false, erreur: r.error.message };
+  const [profils, organisations] = await Promise.all([
+    admin.from("profils").select("user_id, organisation_id, plateforme, actif, created_at").eq("plateforme", true),
+    admin.from("organisations").select("id, created_at"),
+  ]);
+  if (profils.error || organisations.error) return { ok: false, erreur: (profils.error || organisations.error).message };
+  return { ok: true, organisation: organisationEditrice({ profils: profils.data || [], organisations: organisations.data || [] }) };
+}
+
+// L'organisation `organisation` est-elle l'éditrice, d'après lireOrganisationEditrice ?
+export function estEditriceLue(organisation, lue) {
+  return !!organisation && !!lue && lue.ok === true && lue.organisation === organisation;
+}
+
 export const OUTIL_AMELIORATION = "proposer_amelioration";
 
 // Les outils envoyés à Claude : sans proposer_amelioration hors de l'organisation éditrice. Un appel quand même fait est refusé par la

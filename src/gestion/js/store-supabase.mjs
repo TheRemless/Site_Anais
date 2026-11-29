@@ -1101,15 +1101,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Assistant, vague 2 (PR 372, migrations 142 et 143) : brouillon partagé et pastille de fin de réponse. Table ou fonction absente
     // (migration pas encore passée) : liste vide ou rien, l'écran reste sur le brouillon de l'onglet et la pastille de la visite.
     async agentBrouillons(entiteId) {
-      const { data, error } = await sb.from("agent_brouillons").select("conversation_id, texte, pieces, maj_le").eq("entite_id", entiteId);
+      // Un texte vide est la trace d'un brouillon vidé ou envoyé (migration 142) : jamais montré.
+      const { data, error } = await sb.from("agent_brouillons").select("conversation_id, texte, pieces, maj_le").eq("entite_id", entiteId).neq("texte", "");
       if (error) {
         if (["42P01", "PGRST205"].includes(error.code)) return [];
         throw new Error(error.message);
       }
       return data || [];
     },
-    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
-      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces, p_frappe_le: frappe_le });
+    // L'âge de la frappe, pas son heure (même règle que whatsappGarderBrouillon) : la base la recalcule sur son horloge.
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_il_y_a_ms = 0 }) {
+      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces, p_frappe_il_y_a_ms: frappe_il_y_a_ms });
       if (error) {
         if (["42883", "PGRST202"].includes(error.code)) return { ok: false, raison: "migration_manquante" };
         throw new Error(error.message);

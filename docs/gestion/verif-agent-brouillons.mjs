@@ -54,7 +54,7 @@ console.log("== Migration 142 : brouillon par personne ==");
 const garder = (k, e, c, t) => comme(k, "select garder_agent_brouillon($1, $2, $3) r", [e, c, t]);
 const conv = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Brouillon test') returning id", [ent.secret])).rows[0];
 const g1 = await garder("nani", ent.secret, conv.id, "Course samedi");
-ok((await comme("nani", "select garder_agent_brouillon($1, $2, $3, 99, null) r", [ent.secret, null, "avec pièces"])).ok && (await un("select pieces from agent_brouillons where conversation_id is null")).pieces === 20, "le nombre de pièces est gardé, borné à 20 (les fichiers restent sur l'appareil)");
+ok((await comme("nani", "select garder_agent_brouillon($1, $2, $3, 99, null) r", [ent.secret, null, "avec pièces"])).ok && (await un("select pieces from agent_brouillons where conversation_id is null and texte <> ''")).pieces === 20, "le nombre de pièces est gardé, borné à 20 (les fichiers restent sur l'appareil)");
 await garder("nani", ent.secret, null, "");
 ok(g1.ok && g1.rows[0].r.ok === true && g1.rows[0].r.maj_le, "le brouillon s'enregistre et rend l'heure du serveur");
 const g2 = await garder("nani", ent.secret, conv.id, "Course samedi, 2 personnes");
@@ -73,16 +73,19 @@ ok(neuf.rows[0].r.ok === true, "une conversation pas encore créée a son brouil
 await garder("nani", ent.secret, null, "Nouvelle demande, suite");
 ok((await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null", [U.nani])).n === 1, "… une seule ligne pour la conversation neuve");
 const vide = await garder("nani", ent.secret, conv.id, "   ");
-ok(vide.rows[0].r.vide === true && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [conv.id])).n === 0, "un texte vide efface le brouillon");
+ok(vide.rows[0].r.vide === true && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1 and texte <> ''", [conv.id])).n === 0, "un texte vide efface le brouillon");
+ok((await un("select count(*)::int n from agent_brouillons where conversation_id = $1 and texte = '' and pieces = 0 and frappe_le is not null", [conv.id])).n === 1, "… et laisse une trace à l'heure du geste (texte vide, jamais montrée)");
 
-console.log("== Frappe plus ancienne (même règle que WhatsApp, R371-10) ==");
-const gf = (t, frappe) => comme("nani", "select garder_agent_brouillon($1, $2, $3, 0, $4) r", [ent.secret, conv.id, t, frappe]);
-ok((await gf("tapé sur le téléphone à 10:05", "2026-11-01T10:05:00Z")).rows[0].r.ok === true, "une version avec son heure de frappe s'enregistre");
-const vieux = (await gf("tapé hors connexion à 10:01", "2026-11-01T10:01:00Z")).rows[0].r;
-ok(vieux.ok === false && vieux.refuse === "plus_recent" && vieux.texte === "tapé sur le téléphone à 10:05", "une version tapée avant est refusée, la version gardée revient");
-ok((await gf("", "2026-11-01T10:02:00Z")).rows[0].r.refuse === "plus_recent", "… même pour effacer");
-ok((await gf("tapé à 10:07", "2026-11-01T10:07:00Z")).rows[0].r.ok === true, "une frappe plus récente passe");
-ok((await gf("heure dans le futur", "2099-01-01T00:00:00Z")).rows[0].r.ok === true && (await gf("juste après", null)).rows[0].r.ok === true, "une heure dans le futur compte pour maintenant (elle ne bloque pas la suite)");
+console.log("== Frappe plus ancienne (même règle que WhatsApp, R371-10 : l'âge de la frappe, l'heure de la base) ==");
+const gf = (t, age) => comme("nani", "select garder_agent_brouillon($1, $2, $3, 0, $4) r", [ent.secret, conv.id, t, age]);
+ok((await gf("tapé à l'instant", 0)).rows[0].r.ok === true, "une version tapée à l'instant s'enregistre");
+const vieux = (await gf("tapé hors connexion il y a une minute", 60_000)).rows[0].r;
+ok(vieux.ok === false && vieux.refuse === "plus_recent" && vieux.texte === "tapé à l'instant", "une version tapée avant est refusée, la version gardée revient");
+ok((await gf("", 30_000)).rows[0].r.refuse === "plus_recent", "… même pour effacer");
+ok((await gf("tapé ensuite", 0)).rows[0].r.ok === true, "une frappe plus récente passe");
+ok((await gf("âge négatif", -3_600_000)).rows[0].r.ok === true && (await gf("juste après", null)).rows[0].r.ok === true, "un âge négatif compte pour zéro (il ne bloque pas la suite)");
+ok((await un("select abs(extract(epoch from (frappe_le - now())))::int s from agent_brouillons where conversation_id = $1", [conv.id])).s < 5, "l'heure de frappe est celle de la base");
+ok((await un("select count(*)::int n from pg_proc where proname = 'garder_agent_brouillon'")).n === 1 && (await un("select pg_get_function_identity_arguments(oid) a from pg_proc where proname = 'garder_agent_brouillon'")).a.endsWith("p_frappe_il_y_a_ms bigint"), "une seule version, celle qui prend l'âge (l'heure de l'appareil n'est plus acceptée)");
 await gf("", null);
 
 console.log("== Envoi : le brouillon part dans la même transaction ==");
@@ -90,14 +93,95 @@ await garder("nani", ent.secret, conv.id, "texte à envoyer");
 const c2 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Neuve') returning id", [ent.secret])).rows[0];
 await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [conv.id]);
 const p1 = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [conv.id])).rows[0].r;
-ok(p1.ok && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [conv.id])).n === 0, "prendre l'envoi vide le brouillon de la conversation");
-ok((await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null", [U.nani])).n === 1, "… pas celui d'une conversation neuve quand la conversation a déjà des messages");
+ok(p1.ok && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1 and texte <> ''", [conv.id])).n === 0, "prendre l'envoi vide le brouillon de la conversation");
+ok((await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null and texte <> ''", [U.nani])).n === 1, "… pas celui d'une conversation neuve quand la conversation a déjà des messages");
 await comme("nani", "select rendre_agent_conversation($1, $2)", [conv.id, p1.jeton]);
 const p2 = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [c2.id])).rows[0].r;
-ok(p2.ok && (await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null", [U.nani])).n === 0, "première prise d'une conversation neuve : le brouillon « nouvelle » part aussi");
+ok(p2.ok && (await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null and texte <> ''", [U.nani])).n === 0, "première prise d'une conversation neuve : le brouillon « nouvelle » part aussi");
 await garder("nani", ent.secret, c2.id, "à supprimer");
 await comme("nani", "delete from agent_conversations where id = $1", [c2.id]);
 ok((await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [c2.id])).n === 0, "conversation supprimée : son brouillon aussi");
+
+console.log("== Matrice : deux appareils, horloges à +10 et -10 minutes, vrai code du navigateur (agent-brouillon.mjs) ==");
+const { creerSynchro } = await import(new URL("../../src/gestion/js/agent-brouillon.mjs", "file://" + fs.realpathSync(W) + "/").href);
+const pause = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+const cm = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Matrice') returning id", [ent.secret])).rows[0].id;
+await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [cm]);
+// Le dépôt du magasin (store-supabase.mjs) : les traces ne se lisent pas, l'âge de la frappe part.
+const depotNani = {
+  lire: async (e) => (await comme("nani", "select conversation_id, texte, pieces, maj_le from agent_brouillons where entite_id = $1 and texte <> ''", [e])).rows.map((r) => ({ ...r, maj_le: new Date(r.maj_le).toISOString() })),
+  garder: async (x) => (await comme("nani", "select garder_agent_brouillon($1, $2, $3, $4, $5) r", [x.entite_id, x.conversation_id, x.texte, x.pieces || 0, x.frappe_il_y_a_ms])).rows[0].r,
+};
+// `plusTard()` : 6 secondes passent sur cet appareil (sa dernière frappe n'est plus « en cours », FRAPPE_MS), sans écriture à cheval.
+function appareil(decalage) {
+  const m = new Map();
+  const stockage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  const conflits = [];
+  let passe = 0;
+  // La minuterie ne part jamais seule : « envoyer » est l'écriture différée, ou le retour en ligne après une frappe hors connexion.
+  const s = creerSynchro({ depot: depotNani, entiteId: ent.secret, stockage, maintenant: () => Date.now() + decalage + passe, minuteur: () => 0, annuler: () => {}, surConflit: (cle, c) => conflits.push(c) });
+  return { s, conflits, texte: () => stockage.getItem("gestion-agent-brouillon:" + cm) || "", taper: async (t) => (s.taper(cm, t), await pause()), envoyer: async () => (await s.vider(cm), await pause()), plusTard: () => void (passe += 6000) };
+}
+const A = appareil(10 * 60_000);
+const B = appareil(-10 * 60_000);
+const enBase = async () => (await un("select texte from agent_brouillons where user_id = $1 and conversation_id = $2", [U.nani, cm]))?.texte ?? null;
+// 1. Frappe alternée : chaque version écrite est la dernière tapée, quel que soit l'écart des horloges (20 minutes entre A et B).
+await A.taper("A1"); await A.envoyer();
+await B.taper("B1"); await B.envoyer();
+const apresB1 = await enBase();
+await A.taper("A2"); await A.envoyer();
+ok(apresB1 === "B1" && (await enBase()) === "A2" && !A.conflits.length && !B.conflits.length, "frappe alternée : B (horloge à -10 min) remplace A (à +10 min), puis A remplace B, sans refus");
+// 2. Hors connexion puis retour, dans les deux sens.
+await B.taper("B tapé hors connexion");
+await A.taper("A tapé ensuite, en ligne"); await A.envoyer();
+await B.envoyer();
+ok((await enBase()) === "A tapé ensuite, en ligne" && B.conflits.at(-1)?.texteIci === "B tapé hors connexion" && B.texte() === "A tapé ensuite, en ligne", "B revenu en ligne (horloge en retard) n'écrase pas la frappe plus récente de A ; son texte reste proposé");
+await A.taper("A tapé hors connexion");
+await B.taper("B tapé ensuite, en ligne"); await B.envoyer();
+await A.envoyer();
+ok((await enBase()) === "B tapé ensuite, en ligne" && A.conflits.at(-1)?.texteIci === "A tapé hors connexion", "A revenu en ligne (horloge en avance) n'est pas prioritaire : la frappe plus récente de B reste");
+// 3. Envoi sur A pendant la frappe sur B.
+const conflitsA = A.conflits.length;
+await A.s.relire({ cles: [cm] });
+await A.taper("texte envoyé par A"); await A.envoyer();
+await B.s.relire({ cles: [cm] });
+await B.taper("B écrit pendant l'envoi");
+await A.taper("texte envoyé par A, dernière retouche");
+const prise = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [cm])).rows[0].r;
+await pause();
+await A.envoyer(); // l'écriture de A partie avant l'envoi, arrivée après la prise
+A.s.envoye(cm);
+await B.envoyer();
+ok(prise.ok && (await enBase()) === "" && A.conflits.length === conflitsA + 1 && A.texte() === "", "l'écriture en vol de A, arrivée après la prise, est refusée : le texte envoyé ne revient pas en base");
+ok(B.conflits.at(-1)?.texteIci === "B écrit pendant l'envoi" && B.conflits.at(-1)?.texteBase === "" && B.texte() === "", "B, tapé avant l'envoi et écrit après : refusé, son champ se vide, son texte reste proposé");
+await comme("nani", "select rendre_agent_conversation($1, $2)", [cm, prise.jeton]);
+const C = appareil(0);
+ok((await C.s.relire({ cles: [cm] })).every((x) => !x.texte) && C.texte() === "", "un troisième appareil ne reprend aucun texte envoyé");
+await B.taper("B écrit après l'envoi"); await B.envoyer();
+ok((await enBase()) === "B écrit après l'envoi", "B tapé après l'envoi : gardé (c'est la dernière frappe)");
+// 4. Brouillon vidé sur A pendant que B, hors connexion, avait tapé avant.
+A.plusTard();
+await A.s.relire({ cles: [cm] });
+ok(A.texte() === "B écrit après l'envoi", "A reprend le brouillon de B");
+await C.s.relire({ cles: [cm] });
+await B.taper("B ajoute hors connexion");
+await A.taper(""); await A.envoyer();
+await B.envoyer();
+ok((await enBase()) === "" && B.conflits.at(-1)?.texteBase === "" && B.texte() === "", "vidé sur A après la frappe de B : B revenu en ligne ne fait pas revenir le texte");
+await C.s.relire({ cles: [cm] });
+ok(C.texte() === "", "… un appareil qui l'avait gardé le vide à la relecture");
+await B.taper("nouveau brouillon"); await B.envoyer();
+ok((await enBase()) === "nouveau brouillon", "une frappe après le vidage passe");
+// Conversation neuve envoyée : sa trace bloque une écriture tardive du brouillon « nouvelle ».
+await garder("nani", ent.secret, null, "demande neuve");
+const cn = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Neuve matrice') returning id", [ent.secret])).rows[0].id;
+const pn = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [cn])).rows[0].r;
+await pause();
+// Tapée 5 secondes avant l'envoi, arrivée après.
+const tard = (await comme("nani", "select garder_agent_brouillon($1, null, 'demande neuve', 0, 5000) r", [ent.secret])).rows[0].r;
+ok(pn.ok && tard.refuse === "plus_recent" && !(await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null and texte <> ''", [U.nani])).n, "conversation neuve envoyée : l'écriture tardive de son brouillon est refusée");
+await comme("mook", "select agent_brouillon_parti($1)", [cm]);
+ok((await enBase()) === "nouveau brouillon" && !(await un("select count(*)::int n from agent_brouillons where user_id = $1", [U.mook])).n, "un collègue ne pose aucune trace sur la conversation d'une autre");
 
 console.log("== Migration 143 : pastille de fin de réponse ==");
 await db.exec("create role service_role");
