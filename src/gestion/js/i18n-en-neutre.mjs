@@ -27,11 +27,7 @@ export const EN_NEUTRE = {
   "par adulte": "per adult",
 };
 
-// Textes remplacés par une version neutre, dont l'ancienne traduction reste écrite dans i18n-en.mjs : retirée à la fusion.
-const REMPLACES = ["Textes thaïs de l'écran de Mook"];
-
-// Ajoute ces traductions à `en` sans jamais remplacer une clé déjà là, et en retire les textes remplacés.
+// Ajoute ces traductions à `en` sans jamais remplacer une clé déjà là.
 export function ajouterNeutre(en) {
   for (const [k, v] of Object.entries(EN_NEUTRE)) if (!(k in en)) en[k] = v;
-  for (const k of REMPLACES) delete en[k];
 }

@@ -121,8 +121,7 @@ for (const z of ["Asia/Bali", "Bangkok", "+07", "UTC+7", "asia/bangkok", ""]) {
 }
 for (const z of ["Europe/Zurich", "Asia/Kathmandu", "UTC", "Europe/Lisbon"]) ok((await essaie(adminB, "update organisations set fuseau = $2 where id = $1", [B, z])).ok, `fuseau « ${z} » accepté`);
 ok(!(await essaie(editeur, "select creer_organisation('Agence Bali', 'personne-bali@test', 'Asia/Bali', 'en')")).ok, "creer_organisation refuse un fuseau inconnu");
-// Tous les déclencheurs de l'utilisateur coupés le temps de poser le fuseau inconnu : la migration 178 (PR 382) ajoute son propre
-// contrôle du fuseau (controler_fuseau_organisation) à côté de organisations_fuseau_valide.
+// Tous les déclencheurs de l'utilisateur coupés le temps de poser le fuseau inconnu (organisations_fuseau_valide, seul contrôle du fuseau).
 await db.exec(`alter table organisations disable trigger user; update organisations set fuseau = 'Asia/Bali' where id = '${B}'; alter table organisations enable trigger user;`);
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test' where id = $1", [B])).ok, "un fuseau inconnu déjà en base ne bloque pas les autres réglages");
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test', fuseau = 'Asia/Bali' where id = $1", [B])).ok, "ni le formulaire qui renvoie le même fuseau");
@@ -137,18 +136,24 @@ console.log("== Rejeu, retour, rejeu ==");
 await db.exec(`update organisations set locale = 'de-CH' where id = '${ZWALD}'`);
 await db.exec(lire(MIG));
 ok((await un("select locale from organisations where id = $1", [ZWALD])).locale === "de-CH", "la migration se rejoue sans écraser un réglage fait depuis");
-// Ordre des retours : retour-174 (L13) avant retour-157. La 174 pose une garde qui fait refuser retour-157 tant qu'elle est en place.
+// Ordre des retours : retour-174 (L13), puis retour-160, puis retour-157. La 174 pose une garde qui fait refuser retour-157 tant qu'elle est en place.
 if (fs.existsSync(W + "retour-174-jour-organisation.sql")) {
   let refuse = "";
   try { await db.exec(lire(RETOUR)); } catch (e) { refuse = e.message; await db.exec("rollback"); }
   ok(/depend/.test(refuse), "retour-157 avant retour-174 : refusé, rien ne change");
   await db.exec(lire("retour-174-jour-organisation.sql"));
 }
+// La migration 160 (organisation_de) appelle organisation_visible() de la 157 : retour-157 est refusé tant que retour-160 n'est pas passé.
+let refus157 = "";
+try { await db.exec(lire(RETOUR)); } catch (e) { refus157 = e.message; await db.exec("rollback").catch(() => {}); }
+ok(/retour-160/.test(refus157) && (await un("select to_regprocedure('jour_organisation(uuid)') is not null r")).r, "retour-157 avant retour-160 : refusé, rien ne change");
+await db.exec(lire("retour-160-organisation-de.sql"));
 await db.exec(lire(RETOUR));
 const cols = await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name in ('pays', 'indicatif', 'locale', 'devise')");
-ok(cols.n === 0 && !(await un("select count(*)::int n from pg_proc where proname in ('jour_organisation', 'organisations_fuseau_valide')")).n, "retour : colonnes, fonctions et déclencheur retirés");
+ok(cols.n === 0 && !(await un("select count(*)::int n from pg_proc where proname in ('jour_organisation', 'organisations_fuseau_valide', 'organisation_visible')")).n, "retour : colonnes, fonctions et déclencheur retirés");
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test' where id = $1", [B])).ok, "retour : l'administrateur règle toujours le nom");
 await db.exec(lire(MIG));
+await db.exec(lire("migration-160-organisation-de.sql"));
 const z2 = await un("select pays, indicatif, locale from organisations where id = $1", [ZWALD]);
 ok(z2.pays === "TH" && z2.indicatif === "+66" && z2.locale === "fr-CH", "la 157 se repose après le retour, reprise de Zwald comprise");
 ok((await essaie(adminB, "update organisations set pays = 'PT' where id = $1", [B])).ok, "et le droit de l'administrateur revient");
