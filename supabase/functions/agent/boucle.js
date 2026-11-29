@@ -14,7 +14,10 @@ import { OUTIL_AMELIORATION, outilsSelonEditrice } from "./editrice.js";
 // la liste est refusé, même si le modèle l'appelle.
 // arret : facultatif, () => Promise<boolean>, vrai quand la personne a demandé « Arrêter » (migration 144). Lu entre deux morceaux du flux
 // et avant chaque tour : le flux est coupé, rien de partiel n'est gardé, la boucle rend « arret ».
-export async function tourner({ anthropic, modele, systeme, appris = "", contexte, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut = Date.now(), maintenant = () => Date.now(), outils, arret = null }) {
+// limiteMur : facultatif, en millisecondes depuis `debut`. Un appel à Claude lancé juste avant DUREE_MAX_MS peut durer encore longtemps : à
+// la limite, le flux est coupé pendant qu'il coule (offre gratuite de Supabase : 150 s au mur, coupure 15 s avant). Rien de partiel n'est
+// gardé ; les outils déjà joués restent dans l'historique et « Relancer » repart de là sans les refaire.
+export async function tourner({ anthropic, modele, systeme, appris = "", contexte, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut = Date.now(), maintenant = () => Date.now(), outils, arret = null, limiteMur = null }) {
   let statut = "ok";
   let dernierTexte = "";
   const arrete = async () => {
@@ -38,6 +41,11 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     for await (const ev of stream) {
       if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") await envoyer({ t: "texte", delta: ev.delta.text });
       if (arret && (coupe = await arrete())) break;
+      if (limiteMur && maintenant() - debut > limiteMur) {
+        await envoyer({ t: "erreur", erreur: "trop_long" });
+        coupe = { statut: "trop_long", dernierTexte };
+        break;
+      }
     }
     if (coupe) {
       try {

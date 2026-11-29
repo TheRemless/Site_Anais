@@ -150,8 +150,9 @@ test("un nouveau client (sans type, sans fiche, tri « demande_client ») : le p
   // Remonté sur la carte et dit à l'écran, en français et en anglais.
   const c = (await executer("proposer_dossier", carte(), ctx, memoDepuis([{ role: "user", content: texteDepuisWhatsApp({ mode: "creer", conv: NOUVEAU, messages: MESSAGES }) }], { conversationClient: true, clientProbable: true, conversationLiee: W }))).carte;
   assert.ok((c.avertissements || []).includes("prix_nani_a_verifier"));
-  assert.match(lire("src/gestion/js/views/agent.mjs"), /prix_nani_a_verifier: N_\("Un prix vient d'un message de Nani/);
-  assert.match(lire("src/gestion/js/i18n-en.mjs"), /"A price comes from a message Nani sent to a contact not yet linked to a client record: check it before validating\."/);
+  // Le rôle à la place du prénom (vague 2 de l'Assistant, WA-05 de l'audit du 29.11.2026).
+  assert.match(lire("src/gestion/js/views/agent.mjs"), /prix_nani_a_verifier: N_\("Un prix vient d'un message de l'équipe/);
+  assert.match(lire("src/gestion/js/i18n-en-assistant-fluide.mjs"), /"A price comes from a team message to a contact not yet linked to a client record: check it before approving\."/);
   // Un client confirmé (fiche reliée) : repris sans avertissement de plus, comme avant.
   const confirme = await service({ ...NOUVEAU, client_id: "c1" });
   assert.deepEqual([confirme.prix, confirme.origine_prix], [2500, "saisi"]);

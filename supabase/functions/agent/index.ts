@@ -1252,6 +1252,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
         const c = await sb.from("agent_cartes").insert({ conversation_id: conv!.id, genre: carte.genre, titre: carte.titre, donnees: carte.donnees, avertissements: carte.avertissements || [] }).select("id, genre, titre, donnees, avertissements, statut, cree_le").single();
         return c.error ? null : c.data;
       };
+      // Couper proprement avant la limite de la fonction (150 s en offre gratuite, 400 s en payante) : 135 s par défaut, réglable.
+      const limiteMur = Number(Deno.env.get("AGENT_LIMITE_MUR_MS")) || 135_000;
       // L'arrêt demandé (migration 144) : lu au plus toutes les 1,5 s, sur le jeton de cette réponse.
       let arretLu = 0;
       let arretDemande = false;
@@ -1262,7 +1264,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
         arretDemande = !a.error && !!a.data;
         return arretDemande;
       };
-      const r = await tourner({ anthropic, modele, systeme, appris, contexte: contexteEcran, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret });
+      const r = await tourner({ anthropic, modele, systeme, appris, contexte: contexteEcran, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret, limiteMur });
       statut = r.statut;
       dernierTexte = r.dernierTexte;
     } catch (err) {

@@ -412,3 +412,24 @@ test("D8 : menu « … » ancré dès 900 px à la souris, feuille ailleurs ; D1
   assert.match(lire("src/gestion/js/views/agent-menu.mjs"), /matchMedia\("\(min-width: 900px\) and \(hover: hover\) and \(pointer: fine\)"\)/);
   assert.match(a, /explication\("agent-vide", tr\("Une conversation par client\./);
 });
+
+// ---- Limite de durée (offre gratuite, 150 s) et WA-05 dans l'Assistant --------------------------------------------------------
+test("limite de durée : un appel lent est coupé pendant qu'il coule, sans rien garder de partiel ; 135 s par défaut", async () => {
+  const { tourner } = await import("../supabase/functions/agent/boucle.js");
+  let t = 0;
+  const anthropic = { beta: { messages: { stream: () => ({ async *[Symbol.asyncIterator]() { for (let i = 0; i < 5; i++) ((t += 40_000), yield { type: "content_block_delta", delta: { type: "text_delta", text: "x" } }); }, abort() {}, finalMessage: async () => ({ content: [], stop_reason: "end_turn", usage: {}, model: "m" }) }) } } };
+  const evs = [];
+  const gardes = [];
+  const r = await tourner({ anthropic, systeme: "s", contexte: "", messages: [], ctx: { permissions: [] }, memo: {}, garder: async (x) => gardes.push(x), garderCarte: async () => null, envoyer: async (e) => evs.push(e), appels: [], debut: 0, maintenant: () => t, limiteMur: 135_000 });
+  assert.equal(r.statut, "trop_long");
+  assert.ok(t < 200_000, "coupé avant la fin du flux");
+  assert.deepEqual(gardes, []);
+  assert.ok(evs.some((e) => e.t === "erreur" && e.erreur === "trop_long"));
+  assert.match(lire("supabase/functions/agent/index.ts"), /Number\(Deno\.env\.get\("AGENT_LIMITE_MUR_MS"\)\) \|\| 135_000/);
+});
+
+test("WA-05 : les avertissements de prix de l'Assistant parlent du rôle, plus d'un prénom", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  const textes = [...a.matchAll(/N_\("([^"]+)"\)/g)].map((m) => m[1]);
+  assert.deepEqual(textes.filter((t) => /\bNani\b/.test(t)), []);
+});
