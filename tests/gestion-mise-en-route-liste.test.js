@@ -64,6 +64,8 @@ test("étapes humaines, équipe, site, WhatsApp selon l'option, premier document
   assert.equal(fait(l, "logo"), false, "le logo est facultatif");
   assert.equal(estPrete(calculerEtapes({ entreprises: [e], humaines: humaines.slice(0, 1), documents: 1 })), false, "numérotation pas confirmée");
   assert.equal(fait(calculerEtapes({ entreprises: [e], humaines, reservations: [{ details: { voucher_fige: {} } }] }), "essai"), true, "un voucher envoyé compte");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], humaines, documents: [{ envoye_le: null }] }), "essai"), false, "un brouillon ne compte pas (R381-05)");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], humaines, documents: [{ envoye_le: "2026-11-29" }] }), "essai"), true);
   assert.equal(fait(calculerEtapes({ entreprises: [{ ...e, catalogue: [], prestations: [{ id: "p" }] }] }), "catalogue"), true, "une prestation de partenaire compte");
   assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: false }] }), "equipe"), false, "un compte désactivé ne compte pas");
   assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: true }] }), "equipe"), true);

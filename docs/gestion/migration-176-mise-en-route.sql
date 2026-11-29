@@ -101,9 +101,10 @@ language sql stable security definer set search_path = public, pg_temp as $$
     -- empêcherait l'organisation de devenir prête seule (relecture R381-02).
     union all select 130, null, 'whatsapp', null, false, mise_en_route_whatsapp(p_org)
       from organisations o where o.id = p_org and 'whatsapp' = any (o.options)
-    -- Premier document produit : un devis, une facture ou un voucher envoyé (voucher figé au premier envoi).
+    -- Premier document envoyé : un devis ou une facture noté envoyé, ou un voucher envoyé (figé au premier envoi). Un brouillon, créé
+    -- d'office avec le dossier en excursions et en transferts, ne compte pas (R381-05).
     union all select 140, null, 'essai', null, true,
-      exists (select 1 from documents d join entites en on en.id = d.entite_id where en.organisation_id = p_org)
+      exists (select 1 from documents d join entites en on en.id = d.entite_id where en.organisation_id = p_org and d.envoye_le is not null)
       or exists (select 1 from reservations r join entites en on en.id = r.entite_id where en.organisation_id = p_org and r.details ? 'voucher_fige')
   )
   select l.etape, l.entite_id, l.obligatoire, l.fait from lignes l order by l.created_at nulls last, l.entite_id, l.o

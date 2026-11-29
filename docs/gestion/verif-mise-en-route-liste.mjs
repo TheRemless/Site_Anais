@@ -136,7 +136,9 @@ vu = await etat(adminB, B);
 ok(!ligne(vu.rows, "pret").fait && ligne(vu.rows, "essai").fait === false, "il manque le premier document : pas encore prête");
 await db.exec(`insert into clients (id, entite_id, nom) values ('22222222-2222-4222-8222-222222222222', '${eB}', 'Client essai')`);
 const dos = await un(`insert into dossiers (entite_id, ref, client_id) values ('${eB}', 'B-0001', '22222222-2222-4222-8222-222222222222') returning id`);
-await db.exec(`insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${eB}', '${dos.id}', 'devis', current_date, '{}')`);
+const docB = await un(`insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${eB}', '${dos.id}', 'devis', current_date, '{}') returning id`);
+ok(!ligne((await etat(adminB, B)).rows, "essai").fait && (await un("select pret_le from organisations where id = $1", [B])).pret_le === null, "un devis en brouillon ne compte pas : pas encore prête (R381-05)");
+await db.exec(`update documents set envoye_le = current_date where id = '${docB.id}'`);
 ok((await un("select pret_le from organisations where id = $1", [B])).pret_le === null, "rien ne change tant que personne ne lit l'état (aucun déclencheur caché)");
 vu = await etat(adminB, B);
 ok(ligne(vu.rows, "pret").fait, "à la lecture suivante, l'agence est prête, sans geste de l'éditeur");
@@ -191,7 +193,7 @@ await essaie(adminD, "select cocher_mise_en_route('taxes', $1)", [eD]);
 await essaie(adminD, "select cocher_mise_en_route('numerotation', $1)", [eD]);
 await db.exec(`insert into clients (id, entite_id, nom) values ('55555555-5555-4555-8555-555555555555', '${eD}', 'Client D')`);
 const dosD = await un(`insert into dossiers (entite_id, ref, client_id) values ('${eD}', 'D-0001', '55555555-5555-4555-8555-555555555555') returning id`);
-await db.exec(`insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${eD}', '${dosD.id}', 'devis', current_date, '{}')`);
+await db.exec(`insert into documents (entite_id, dossier_id, type, date_emission, envoye_le, contenu) values ('${eD}', '${dosD.id}', 'devis', current_date, current_date, '{}')`);
 const eD2 = (await un(`insert into entites (organisation_id, nom, slug) values ('${D}', 'Agence D bis', 'd-bis') returning id`)).id;
 await db.exec(`insert into reglages (entite_id, valeur) values ('${eD2}', '{}')`);
 ok(!ligne((await etat(adminD, D)).rows, "pret").fait, "une seconde entreprise active pas réglée bloque « prête »");
@@ -221,7 +223,7 @@ for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {
     humaines: (await db.query("select etape, entite_id from mise_en_route_etapes where organisation_id = $1", [org])).rows,
     profils: (await db.query("select actif from profils where organisation_id = $1", [org])).rows,
     demandesSite: (await un("select count(*)::int n from demandes_site d join entites e on e.id = d.entite_id where e.organisation_id = $1", [org])).n,
-    documents: (await un("select count(*)::int n from documents d join entites e on e.id = d.entite_id where e.organisation_id = $1", [org])).n,
+    documents: (await db.query("select d.envoye_le from documents d join entites e on e.id = d.entite_id where e.organisation_id = $1", [org])).rows,
     reservations: (await db.query("select r.details from reservations r join entites e on e.id = r.entite_id where e.organisation_id = $1", [org])).rows,
     options: (await un("select options from organisations where id = $1", [org])).options,
     whatsapp: (await un("select numero, etat_compte from whatsapp_reglages where organisation_id = $1", [org])) || null,

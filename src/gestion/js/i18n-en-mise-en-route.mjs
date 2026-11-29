@@ -32,6 +32,6 @@ export const EN_MISE_EN_ROUTE = {
   "Envoyez une demande d'essai depuis le formulaire de votre site : elle arrive dans Demandes du site.": "Send a test request from your website form: it arrives in Website requests.",
   "WhatsApp relié": "WhatsApp connected",
   "Nous relions votre numéro avec vous. Les messages arrivent ensuite dans l'outil.": "We connect your number with you. Messages then arrive in the app.",
-  "Premier document": "First document",
-  "Faites un dossier d'essai jusqu'au devis, à la facture ou au voucher.": "Take a test file all the way to a quote, an invoice or a voucher.",
+  "Premier document envoyé": "First document sent",
+  "Envoyez un premier devis, une facture ou un voucher, même pour un dossier d'essai.": "Send a first quote, invoice or voucher, even for a test file.",
 };

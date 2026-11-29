@@ -18,7 +18,7 @@ export const ETAPES = [
   { etape: "site", libelle: N_("Site relié"), aide: N_("Envoyez une demande d'essai depuis le formulaire de votre site : elle arrive dans Demandes du site."), lien: "#/demandes" },
   // Pas de lien : le numéro se relie avec l'éditeur tant que le libre-service n'existe pas (lots L10 et L15). Facultative pour la même raison.
   { etape: "whatsapp", libelle: N_("WhatsApp relié"), aide: N_("Nous relions votre numéro avec vous. Les messages arrivent ensuite dans l'outil."), lien: null },
-  { etape: "essai", libelle: N_("Premier document"), aide: N_("Faites un dossier d'essai jusqu'au devis, à la facture ou au voucher."), lien: "#/dossiers/nouveau" },
+  { etape: "essai", libelle: N_("Premier document envoyé"), aide: N_("Envoyez un premier devis, une facture ou un voucher, même pour un dossier d'essai."), lien: "#/dossiers/nouveau" },
 ];
 const PAR_CLE = Object.fromEntries(ETAPES.map((d, i) => [d.etape, { ...d, ordre: i }]));
 export const definition = (etape) => PAR_CLE[etape] || null;
@@ -61,7 +61,9 @@ export function calculerEtapes({ entreprises = [], humaines = [], profils = [], 
     lignes.push({ etape: "whatsapp", entite_id: null, obligatoire: false, fait: relie });
   }
   const voucher = (reservations || []).some((x) => x.details && Object.prototype.hasOwnProperty.call(x.details, "voucher_fige"));
-  lignes.push({ etape: "essai", entite_id: null, obligatoire: true, fait: compte(documents) > 0 || voucher });
+  // Documents : la liste (seuls ceux notés envoyés comptent, un brouillon non) ou le nombre de documents déjà envoyés.
+  const envoyes = Array.isArray(documents) ? documents.filter((d) => d && d.envoye_le).length : compte(documents);
+  lignes.push({ etape: "essai", entite_id: null, obligatoire: true, fait: envoyes > 0 || voucher });
   return lignes;
 }
 
