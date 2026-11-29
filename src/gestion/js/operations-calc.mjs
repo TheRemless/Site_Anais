@@ -550,7 +550,8 @@ export const CHAMPS_VOUCHER = {
   bateau: ["hotel", "chambre", "type_tour", "bateau", "parc", "parc_texte", "remarques", "remarques_paiement"],
   // `type_trajet` : aller simple (drop-off) ou retour au point de départ (programme et durée à la place du drop-off, trajet-calc.mjs).
   transfert: ["type_trajet", "drop_off", "programme_trajet", "duree_h", "vol", "bagages", "sieges", "type_transfert", "remarques", "remarques_paiement"],
-  activite: ["hotel", "chambre", "programme", "heure_service", "remarques", "remarques_paiement"],
+  // `type_tour` (relecture de la PR 383, R383-05) : une activité privée sans « private » dans son nom se remet à l'heure de pickup ferme.
+  activite: ["hotel", "chambre", "type_tour", "programme", "heure_service", "remarques", "remarques_paiement"],
   location: ["hotel", "chambre", "retour_date", "retour_heure", "retour_lieu", "permis", "equipement", "caution", "conditions", "remarques", "remarques_paiement"],
 };
 // Un billet lié à un trajet de la base en tire le départ, l'arrivée, les horaires et le bateau : ces champs ne se demandent que pour un billet

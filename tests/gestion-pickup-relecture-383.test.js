@@ -68,3 +68,11 @@ test("R383-04 : sous la Booking confirmation de Secret (taxi indépendant), le m
     assert.ok(!autour(r), JSON.stringify(lignesPickup(r)));
   }
 });
+
+// ---- R383-05 ----
+test("R383-05 : le modèle « activité » propose le type de tour, une activité privée sans « private » dans son nom revient à l'heure ferme", async () => {
+  assert.ok(O.CHAMPS_VOUCHER.activite.includes("type_tour"));
+  const prive = await rendre("excursions", "tour_bateau", { prestation_id: null, libelle: "Cooking class", details: { modele_voucher: "activite", type_tour: "prive" } });
+  assert.equal(prive.type, "activite");
+  assert.ok(!autour(prive), JSON.stringify(lignesPickup(prive)));
+});
