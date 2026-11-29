@@ -102,10 +102,11 @@ Deno.serve(async (req) => {
 
   // 1. Le message est rangé avant l'appel (audit I1) : s'il ne peut pas l'être, rien ne part.
   const aRanger = { sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: new Date().toISOString(), statut_envoi: "envoi" };
-  // Avec la migration 136, les brouillons de la personne sur cette conversation sont vidés dans la même transaction (tous ses appareils).
+  // Avec la migration 136, le brouillon de ce qui part (message libre ou cette réponse préparée, R371-11) est vidé dans la même transaction
+  // (tous les appareils de la personne).
   // Base sans la 136 : la version à quatre arguments (135), le brouillon est alors vidé par l'écran seul.
   let rangement = avecEnvoiId
-    ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id, auteur: qui.user.id })
+    ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id, auteur: qui.user.id, proposition: demande.proposition_id || null })
     : await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: aRanger });
   if (avecEnvoiId && rangement.error && ["PGRST202", "42883"].includes(rangement.error.code || ""))
     rangement = await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id });

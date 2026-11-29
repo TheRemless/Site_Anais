@@ -11,8 +11,10 @@
 -- 3. whatsapp_garder_brouillon(conversation, proposition, texte, envoi) : enregistre (ou efface si le texte est vide) et rend maj_le.
 --    Contrôle le droit de lire la conversation et que la proposition est bien de cette conversation.
 -- 4. Une proposition traitée, ignorée ou remplacée emporte ses brouillons (déclencheur), sur tous les appareils.
--- 5. whatsapp_ranger_envoi(org, tel, m, envoi, auteur) : comme la 135, et dans la même transaction efface les brouillons de l'auteur pour
---    cette conversation. Clé de service seulement. La version à quatre arguments reste (fonction déjà déployée qui ne la connaît pas).
+-- 5. whatsapp_ranger_envoi(org, tel, m, envoi, auteur, proposition) : comme la 135, et dans la même transaction efface le brouillon de
+--    l'auteur pour ce qui vient de partir, et lui seul : le message libre (proposition nulle) ou la réponse préparée envoyée (relecture du
+--    29.11.2026, R371-11 : une réponse préparée retouchée reste quand un message libre part, et inversement). Clé de service seulement.
+--    La version à quatre arguments reste (fonction déjà déployée qui ne la connaît pas).
 -- 6. Temps réel : la table entre dans la publication supabase_realtime ; Realtime applique la RLS, seul le propriétaire est prévenu.
 begin;
 
@@ -91,24 +93,27 @@ drop trigger if exists whatsapp_brouillons_proposition on whatsapp_propositions;
 create trigger whatsapp_brouillons_proposition after update of statut on whatsapp_propositions
   for each row execute function whatsapp_brouillons_suivre_proposition();
 
-create or replace function whatsapp_ranger_envoi(org uuid, tel text, m jsonb, envoi uuid, auteur uuid) returns jsonb
+-- Une première version de cette migration avait cinq arguments : retirée, pour qu'un appel à cinq arguments nommés trouve celle-ci.
+drop function if exists whatsapp_ranger_envoi(uuid, text, jsonb, uuid, uuid);
+create or replace function whatsapp_ranger_envoi(org uuid, tel text, m jsonb, envoi uuid, auteur uuid, proposition uuid default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   r jsonb;
 begin
   r := whatsapp_ranger_envoi(org, tel, m, envoi);
-  -- Rangé (ou déjà rangé par un premier appui) : le brouillon de l'auteur n'a plus lieu d'être, sur aucun de ses appareils.
+  -- Rangé (ou déjà rangé par un premier appui) : le brouillon de ce qui part n'a plus lieu d'être, sur aucun appareil de l'auteur.
   if auteur is not null and r->>'conversation_id' is not null then
-    delete from whatsapp_brouillons where user_id = auteur and conversation_id = (r->>'conversation_id')::uuid;
+    delete from whatsapp_brouillons where user_id = auteur and conversation_id = (r->>'conversation_id')::uuid
+      and proposition_id is not distinct from proposition;
   end if;
   return r;
 end
 $$;
-revoke all on function whatsapp_ranger_envoi(uuid, text, jsonb, uuid, uuid) from public, anon, authenticated;
+revoke all on function whatsapp_ranger_envoi(uuid, text, jsonb, uuid, uuid, uuid) from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    execute 'grant execute on function whatsapp_ranger_envoi(uuid, text, jsonb, uuid, uuid) to service_role';
+    execute 'grant execute on function whatsapp_ranger_envoi(uuid, text, jsonb, uuid, uuid, uuid) to service_role';
   end if;
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'whatsapp_brouillons') then

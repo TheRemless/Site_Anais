@@ -7,6 +7,7 @@ begin
     alter publication supabase_realtime drop table public.whatsapp_brouillons;
   end if;
 end $$;
+drop function if exists whatsapp_ranger_envoi(uuid, text, jsonb, uuid, uuid, uuid);
 drop function if exists whatsapp_ranger_envoi(uuid, text, jsonb, uuid, uuid);
 drop trigger if exists whatsapp_brouillons_proposition on whatsapp_propositions;
 drop function if exists whatsapp_brouillons_suivre_proposition();

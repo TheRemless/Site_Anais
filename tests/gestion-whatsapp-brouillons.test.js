@@ -311,7 +311,7 @@ test("matrice : démo, brouillon par personne, vidé à l'envoi et quand la prop
 test("brouillons : branchements de l'écran, de la fonction et de la migration", () => {
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /synchro\.frappe\(id, s\.mode === "preparee"/, "chaque frappe part vers la copie partagée");
-  assert.match(vue, /await synchro\.avantEnvoi\(c\.id\);\n  let r;/, "avant l'envoi, plus d'écriture en retard");
+  assert.match(vue, /await synchro\.avantEnvoi\(c\.id, p \? p\.id : null\);\n  let r;/, "avant l'envoi, plus d'écriture en retard (pour ce qui part, R371-11)");
   assert.match(vue, /synchro\.rendu\(c\.id, p \? p\.id : null, texte\)/, "un refus sûr rend le brouillon partagé");
   assert.match(vue, /void synchro\.quitter\(derniereOuverte\)/, "changer de conversation enregistre tout de suite");
   assert.match(vue, /proprietaire: \(\) => sessionVue/, "le stockage de l'onglet est par personne");

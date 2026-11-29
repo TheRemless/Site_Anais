@@ -114,12 +114,14 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
     },
     // On quitte la conversation : ce qui attend part maintenant.
     quitter: (conversationId) => (actif ? enreg.toutDeSuite(`${conversationId}:`) : Promise.resolve()),
-    // Juste avant l'envoi : plus rien ne doit réécrire le brouillon après la transaction qui le vide. Ce qui attend est oublié, ce qui est en
-    // route est attendu (1,5 s au plus).
-    async avantEnvoi(conversationId) {
-      const enRoute = enreg.annuler(`${conversationId}:`);
+    // Juste avant l'envoi : plus rien ne doit réécrire le brouillon de ce qui part après la transaction qui le vide. Ce qui attend pour lui est
+    // oublié, ce qui est en route est attendu (1,5 s au plus). Le brouillon de l'autre champ (message libre ou réponse préparée) n'est pas
+    // touché : la base ne l'efface plus (R371-11).
+    async avantEnvoi(conversationId, propositionId = null) {
+      const cle = cleBrouillon(conversationId, propositionId);
+      const enRoute = enreg.annuler(cle);
       await Promise.race([enRoute, new Promise((ok) => setTimeout(ok, 1500))]);
-      for (const cle of [...etats.keys()]) if (cle.startsWith(`${conversationId}:`)) etats.set(cle, { base: null, sale: false });
+      etats.set(cle, { base: null, sale: false });
     },
     // Rien n'est parti (refus sûr, « Pas parti ») et le texte revient dans le champ : il redevient un brouillon partagé.
     rendu(conversationId, propositionId, texte) {

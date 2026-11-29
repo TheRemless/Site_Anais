@@ -1041,8 +1041,8 @@ export function creer() {
       const maintenant = new Date().toISOString();
       const m = { id: uid(), conversation_id: c.id, sens: "sortant", origine: "gestion", type: "text", texte: propre, medias: [], envoye_le: maintenant, recu_le: maintenant, modifie_le: null, supprime_le: null, statut_envoi: "envoye", erreur_envoi: null, statut_le: maintenant, envoi_id };
       data.whatsapp_messages.push(m);
-      // Comme la migration 136 : les brouillons de la personne sur cette conversation sont vidés avec le rangement de l'envoi.
-      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id));
+      // Comme la migration 136 : le brouillon de ce qui part (message libre ou cette réponse préparée, R371-11) est vidé avec le rangement.
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id && (b.proposition_id || null) === (proposition_id || null)));
       if (proposition_id) for (const p of data.whatsapp_propositions) if (p.conversation_id === c.id && ["a_faire", "en_cours", "envoi"].includes(p.statut)) Object.assign(p, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
       Object.assign(c, { dernier_message_le: maintenant, dernier_sens: "sortant", non_lus: 0, updated_at: maintenant }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
       sauve();
@@ -1070,7 +1070,8 @@ export function creer() {
       const media = { type: n.genre, mime: fichier.type || null, taille: fichier.size, nom: String(fichier.name || "").slice(0, 120), statut: "piece", chemin_sortant: null };
       const m = { id: uid(), conversation_id: c.id, sens: "sortant", origine: "gestion", type: n.genre, texte: String(legende || "").trim() || null, medias: [media], envoye_le: maintenant, recu_le: maintenant, modifie_le: null, supprime_le: null, statut_envoi: "envoye", erreur_envoi: null, statut_le: maintenant, envoi_id };
       data.whatsapp_messages.push(m);
-      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id));
+      // Une pièce part comme un message libre : seul le brouillon libre est vidé (R371-11).
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id && !b.proposition_id));
       Object.assign(c, { dernier_message_le: maintenant, dernier_sens: "sortant", non_lus: 0, updated_at: maintenant }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
       sauve();
       this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });

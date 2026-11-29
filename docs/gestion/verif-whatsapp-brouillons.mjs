@@ -117,19 +117,28 @@ ok(r.ok && r.rows[0].r.efface === true, "un texte vide efface le brouillon");
 r = await essaie(u.b, "select count(*)::int n from whatsapp_brouillons");
 ok(r.rows[0].n === 0, "B n'a plus de brouillon");
 
-// Vidé dans la transaction de l'envoi, pour l'auteur seulement
+// Vidé dans la transaction de l'envoi, pour l'auteur seulement, et seulement le brouillon de ce qui part (R371-11)
 await garder(u.b, "Le mien encore");
+await garder(u.a, "Mon message libre");
+await garder(u.a, "Hi! Retouchée avant le message libre", P);
 const E1 = "11111111-1111-4111-8111-111111111111";
 const message = (texte) => JSON.stringify({ sens: "sortant", origine: "gestion", type: "text", texte, medias: [], envoye_le: new Date().toISOString(), statut_envoi: "envoi" });
 const env = await un("select whatsapp_ranger_envoi($1, $2, $3::jsonb, $4::uuid, $5::uuid) r", [ORG, TEL, message("Bonjour, je regarde et je reviens"), E1, u.a]);
 ok(env.r.nouveau === true, "l'envoi de A est rangé");
-const restants = await db.query("select user_id from whatsapp_brouillons where conversation_id = $1", [CONV]);
-ok(!restants.rows.some((x) => x.user_id === u.a), "les brouillons de A sur cette conversation sont vidés dans la même transaction");
+const restants = await db.query("select user_id, proposition_id from whatsapp_brouillons where conversation_id = $1", [CONV]);
+ok(!restants.rows.some((x) => x.user_id === u.a && x.proposition_id === null), "le message libre de A est vidé dans la même transaction");
+ok(restants.rows.some((x) => x.user_id === u.a && x.proposition_id === P), "la réponse préparée retouchée de A reste (R371-11)");
 ok(restants.rows.some((x) => x.user_id === u.b), "le brouillon de B reste");
+await garder(u.a, "Un autre message libre");
+const envP = await un("select whatsapp_ranger_envoi($1, $2, $3::jsonb, $4::uuid, $5::uuid, $6::uuid) r", [ORG, TEL, message("Hi! Retouchée avant le message libre"), "44444444-4444-4444-8444-444444444444", u.a, P]);
+ok(envP.r.nouveau === true, "la réponse préparée part");
+const apresP = await db.query("select proposition_id from whatsapp_brouillons where conversation_id = $1 and user_id = $2", [CONV, u.a]);
+ok(apresP.rows.length === 1 && apresP.rows[0].proposition_id === null, "seul son brouillon part : le message libre en cours reste");
+await garder(u.a, "", null);
 const env2 = await un("select whatsapp_ranger_envoi($1, $2, $3::jsonb, $4::uuid, $5::uuid) r", [ORG, TEL, message("Bonjour, je regarde et je reviens"), E1, u.a]);
 ok(env2.r.deja_recu === true, "même identifiant : « deja_recu », comme la 135");
 let refuse = await essaie(u.a, "select whatsapp_ranger_envoi($1, $2, $3::jsonb, $4::uuid, $5::uuid)", [ORG, TEL, message("x"), "33333333-3333-4333-8333-333333333333", u.a]);
-ok(!refuse.ok && /permission|denied/i.test(refuse.err), "une session ordinaire ne peut pas appeler whatsapp_ranger_envoi à cinq arguments");
+ok(!refuse.ok && /permission|denied/i.test(refuse.err), "une session ordinaire ne peut pas appeler whatsapp_ranger_envoi de la 136");
 
 // Proposition traitée : son brouillon part, sur tous les appareils
 await garder(u.a, "Hi! Retouché", P);

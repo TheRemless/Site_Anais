@@ -1351,7 +1351,7 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
       ? etat.store.whatsappEnvoyerPiece({ conversation_id: c.id, envoi_id: envoiId, legende: texte.trim(), fichier: piece.fichier, ...(montants ? { montants_confirmes: montants } : {}) })
       : etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, ...(p ? { proposition_id: p.id } : {}), envoi_id: envoiId, ...(montants ? { montants_confirmes: montants } : {}) });
   // Le brouillon partagé est vidé par la base dans la transaction de l'envoi : plus aucune écriture en retard ne doit le recréer.
-  await synchro.avantEnvoi(c.id);
+  await synchro.avantEnvoi(c.id, p ? p.id : null);
   let r;
   try {
     r = await appel();

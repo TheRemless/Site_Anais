@@ -264,3 +264,30 @@ test("R371-13 : deux onglets qui tapent le même texte chacun de son côté fini
   await b.synchro.relire();
   assert.equal(b.libres.envoiPour("c2", "ok"), a.libres.envoiPour("c2", "ok"), "même texte en base : B reprend l'identifiant de la base");
 });
+
+// ---- R371-11 : l'envoi n'efface que le brouillon de ce qui part ------------------------------------------------------------------------------
+test("R371-11 : whatsapp_ranger_envoi efface le brouillon de la proposition envoyée seulement, partout (base, fonction, démo, écran)", () => {
+  const m = lire("docs/gestion/migration-136-whatsapp-brouillons.sql");
+  assert.match(m, /create or replace function whatsapp_ranger_envoi\(org uuid, tel text, m jsonb, envoi uuid, auteur uuid, proposition uuid default null\)/);
+  assert.match(m, /and proposition_id is not distinct from proposition;/);
+  assert.match(m, /drop function if exists whatsapp_ranger_envoi\(uuid, text, jsonb, uuid, uuid\);/);
+  for (const r of ["docs/gestion/retour-136-whatsapp-brouillons.sql", "docs/gestion/retour-135-whatsapp-envoi-id.sql"]) assert.match(lire(r), /drop function if exists whatsapp_ranger_envoi\(uuid, text, jsonb, uuid, uuid, uuid\);/, r);
+  assert.match(lire("supabase/functions/whatsapp-envoi/index.ts"), /auteur: qui\.user\.id, proposition: demande\.proposition_id \|\| null \}\)/);
+  const local = lire("src/gestion/js/store-local.mjs");
+  assert.match(local, /b\.conversation_id === c\.id && \(b\.proposition_id \|\| null\) === \(proposition_id \|\| null\)\)\);/);
+  assert.match(local, /b\.conversation_id === c\.id && !b\.proposition_id\)\);/);
+  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /await synchro\.avantEnvoi\(c\.id, p \? p\.id : null\);/);
+});
+
+test("R371-11 : avant l'envoi, seule l'écriture en attente du brouillon envoyé est oubliée", async () => {
+  const base = baseBrouillons();
+  const a = onglet(base, "a");
+  await a.synchro.demarrer();
+  a.libres.garder("c3", "Message libre en cours");
+  a.synchro.frappe("c3", null, "Message libre en cours");
+  a.synchro.frappe("c3", "p1", "Réponse préparée retouchée");
+  await a.synchro.avantEnvoi("c3", "p1");
+  await a.synchro.quitter("c3");
+  const lignes = [...base.lignes.values()];
+  assert.deepEqual(lignes.map((x) => [x.proposition_id, x.texte]), [[null, "Message libre en cours"]], "le libre part encore vers la base, la réponse envoyée non");
+});
