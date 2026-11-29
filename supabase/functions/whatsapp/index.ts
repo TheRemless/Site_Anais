@@ -35,6 +35,7 @@ const base = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUP
 
 // Option « whatsapp » de l'organisation (lot L8, migration 162), relue au plus toutes les 30 secondes par instance. Sans elle : rien n'est
 // écrit ni traité, aucun appel à Telnyx ni à l'IA ; l'événement est noté dans le journal de la fonction par son type seulement, puis 200.
+let ignores = 0;
 const optionLue = cacheOption((org: string, option: string) => lireOption(base(), org, option), { garder: (r: { active?: boolean }) => r.active === true });
 
 // L'interrupteur est relu au plus toutes les 30 secondes par instance.
@@ -136,7 +137,10 @@ Deno.serve(async (req) => {
   // 500 : Telnyx renvoie l'événement plus tard (lecture de l'option en échec, jamais « ouvert »).
   if (!option.ok) return repondre(REPONSES.serveur);
   if (!(option as { active?: boolean }).active) {
-    console.warn("whatsapp : option inactive pour l'organisation, événement ignoré :", String(ev.type || "").slice(0, 60));
+    // Voulu pour une agence qui a quitté l'option ; une erreur de WHATSAPP_ORGANISATION (ou du routage de L10) perdrait sinon tous les
+    // messages sans bruit (R390-08) : erreur visible avec l'organisation au premier événement ignoré de l'instance, puis un compteur.
+    ignores++;
+    if (ignores === 1 || ignores % 100 === 0) console.error("whatsapp : option inactive, événements ignorés sans contenu :", ignores, "organisation", ORGANISATION, "type", String(ev.type || "").slice(0, 60));
     return repondre(REPONSES.ok);
   }
   try {
