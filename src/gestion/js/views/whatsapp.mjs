@@ -5,7 +5,7 @@
 // conversation à droite (même mise en page que l'onglet Assistant).
 // Réservé aux administrateurs de Secret et de Taxi (la base l'impose, le menu aussi) : Mook ne voit ni l'écran ni le menu.
 // Une notification ouvre « #/whatsapp?c=<conversation>&entite=<entreprise> » : app.mjs passe dans l'entreprise, l'écran ouvre la conversation.
-import { etat, modifier, entitesAccessibles, estSuperAdmin, permissionsDe, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans } from "../etat.mjs";
+import { etat, modifier, entitesAccessibles, estSuperAdmin, estAdmin, permissionsDe, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans } from "../etat.mjs";
 import { h, toast, confirmer, icone, puces, modal, champ, squelette } from "../ui.mjs";
 import { formatMontant, aujourdhui } from "../calc.mjs";
 import { clientPourFaits, dossierPourFaits, faitsClient } from "../whatsapp-faits-calc.mjs";
@@ -46,6 +46,8 @@ import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, 
 // Champ de saisie (vague 2, WA-01 et WA-02).
 import { synchroBrouillons } from "./whatsapp-brouillons.mjs";
 import { explication } from "./whatsapp-explication.mjs";
+import { declencheur, reponsesProposees, languesDisponibles, inserer, variablesRestantes } from "../whatsapp-reponses-calc.mjs";
+import { langueClient, remplirGabarit } from "../operations-calc.mjs";
 import { requete, conversationCorrespond, morceaux, extrait, resultatsMessages, occurrences, positionSuivante } from "../whatsapp-recherche-calc.mjs";
 import { ACCEPTE, natureFichier, doitReduire, dimensionsReduites, legendeTropLongue, tailleLisible, premierFichier, ERREURS_PIECE, IMAGE_MAX_OCTETS } from "../whatsapp-piece-calc.mjs";
 import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
@@ -1800,6 +1802,8 @@ function saisieDe(c) {
   const selecteurFichier = h("input", { type: "file", accept: ACCEPTE, hidden: true, class: "wa-fichier-choix", tabindex: "-1" });
   const joindreBouton = h("button", { class: "secondaire wa-joindre", type: "button", title: tr("Joindre une photo ou un document"), "aria-label": tr("Joindre une photo ou un document") }, icone("trombone", 18));
   const pieceBloc = h("div", { class: "wa-jointe", hidden: true, role: "group", "aria-label": tr("Pièce jointe") });
+  // Lot C, point 1 : la liste des réponses enregistrées, ouverte par « / » dans le champ.
+  const reponsesBloc = h("div", { class: "wa-reponses", hidden: true });
   const tete = h("div", { class: "wa-saisie-tete" });
   const prete = h("div", { class: "wa-saisie-prete", role: "status", hidden: true });
   const avs = h("ul", { class: "wa-avertissements", hidden: true });
@@ -1820,6 +1824,7 @@ function saisieDe(c) {
     avs,
     fenetreNote,
     pieceBloc,
+    reponsesBloc,
     ligne,
     alerte,
     outils,
@@ -1860,7 +1865,10 @@ function saisieDe(c) {
     alerte.hidden = !r.length;
     alerte.textContent = !r.length ? "" : r.includes(CONTROLE_IMPOSSIBLE) ? tr("Les nets n'ont pas pu être relus pour contrôler la réponse : elle ne se copie pas. Préparez-la de nouveau.") : ctx.masques ? tr("Un montant ou un nom interne est dans la réponse : à retirer avant de copier.") : tr("À retirer avant d'envoyer : {liste}. Ces chiffres et ces noms ne vont jamais au client.", { liste: r.map((x) => (x === MONTANT_MASQUE ? tr("un montant égal à un net interne") : x)).join(", ") });
     if (legendeLongue && !r.length) ((alerte.hidden = false), (alerte.textContent = tr(ERREURS_PIECE.legende_trop_longue)));
-    envoyerBouton.disabled = lecture || vide || legendeLongue || !f.ouverte || r.length > 0 || incertain || s.envoiEnCours;
+    // Un message type inséré garde ses {variables} inconnues : il ne part pas tant qu'elles restent.
+    const aCompleter = variablesRestantes(texte());
+    if (aCompleter.length && !r.length && !legendeLongue) ((alerte.hidden = false), (alerte.textContent = tr("À compléter avant d'envoyer : {liste}.", { liste: aCompleter.map((x) => `{${x}}`).join(", ") })));
+    envoyerBouton.disabled = lecture || vide || legendeLongue || aCompleter.length > 0 || !f.ouverte || r.length > 0 || incertain || s.envoiEnCours;
     // Trombone : message libre, fenêtre ouverte, quelqu'un qui écrit ; éteint pendant un envoi.
     joindreBouton.hidden = lecture || s.mode !== "libre" || !f.ouverte || !etat.store.whatsappEnvoyerPiece;
     joindreBouton.disabled = s.envoiEnCours;
@@ -1906,7 +1914,82 @@ function saisieDe(c) {
     synchro.frappe(id, s.mode === "preparee" && s.ctx && s.ctx.p ? s.ctx.p.id : null, zone.value);
     ajuster();
     s.majBoutons();
+    if (s.majReponses) s.majReponses();
   });
+  // ---- Réponses enregistrées (lot C, point 1) : « / » au début d'un mot ----
+  s.rep = { ouvert: false, items: [], index: 0, decl: null, langue: null };
+  const fermerReponses = () => {
+    s.rep.ouvert = false;
+    reponsesBloc.hidden = true;
+    reponsesBloc.replaceChildren();
+    zone.removeAttribute("aria-activedescendant");
+    zone.setAttribute("aria-expanded", "false");
+  };
+  const choisirReponse = (m) => {
+    const ctx = s.ctx;
+    if (!ctx || !s.rep.decl) return;
+    const c = ctx.c;
+    const client = clientDe(c);
+    const nom = client ? nomClient(client) : c.nom || "";
+    const corps = remplirGabarit(m.corps, { client: nom, prenom: (client && client.prenom) || String(nom).split(" ")[0] || "", entreprise: (entite(c.entite_id) || {}).nom || "" });
+    const r = inserer(zone.value, s.rep.decl, corps);
+    zone.value = r.texte;
+    zone.setSelectionRange(r.curseur, r.curseur);
+    fermerReponses();
+    zone.dispatchEvent(new Event("input", { bubbles: true }));
+    zone.focus();
+  };
+  const dessinerReponses = () => {
+    const ctx = s.ctx;
+    const tous = ctx ? reglagesDe(ctx.c.entite_id || etat.entiteId).messages || [] : [];
+    const langues = languesDisponibles(tous);
+    const langue = s.rep.langue || (ctx && ctx.p && ctx.p.langue) || langueClient(reglagesDe((ctx && ctx.c.entite_id) || etat.entiteId));
+    s.rep.items = reponsesProposees(tous, { langue: langues.includes(langue) ? langue : "", requete: s.rep.decl ? s.rep.decl.requete : "" });
+    if (s.rep.index >= s.rep.items.length) s.rep.index = 0;
+    const puce = (code) => h("button", { class: `puce${code === langue ? " active" : ""}`, type: "button", "aria-pressed": String(code === langue), onmousedown: (e) => e.preventDefault(), onclick: () => ((s.rep.langue = code), dessinerReponses()) }, code.toUpperCase());
+    const liste = h(
+      "ul",
+      { class: "wa-reponses-liste", role: "listbox", id: `wa-reponses-${id}`, "aria-label": tr("Réponses enregistrées") },
+      ...s.rep.items.map((m, i) =>
+        h("li", { id: `wa-reponse-${id}-${i}`, role: "option", "aria-selected": String(i === s.rep.index), class: i === s.rep.index ? "active" : "", onmousedown: (e) => e.preventDefault(), onclick: () => choisirReponse(m) }, h("strong", null, m.titre || tr("Message")), h("span", null, String(m.corps).replace(/\s+/g, " ").slice(0, 110)))
+      )
+    );
+    reponsesBloc.replaceChildren(
+      h("div", { class: "wa-reponses-tete" }, h("span", null, tr("Réponses enregistrées")), langues.length > 1 ? h("span", { class: "wa-reponses-langues" }, ...langues.map(puce)) : null),
+      s.rep.items.length ? liste : h("p", { class: "aide" }, tous.length ? tr("Aucun message type ne correspond.") : tr("Aucun message type pour cette entreprise.")),
+      estAdmin() ? h("a", { class: "lien wa-reponses-gerer", href: "#/messages" }, tr("Gérer les messages types")) : null
+    );
+    reponsesBloc.hidden = false;
+    zone.setAttribute("aria-expanded", "true");
+    zone.setAttribute("aria-controls", `wa-reponses-${id}`);
+    if (s.rep.items.length) zone.setAttribute("aria-activedescendant", `wa-reponse-${id}-${s.rep.index}`);
+    else zone.removeAttribute("aria-activedescendant");
+  };
+  const majReponses = () => {
+    if (s.mode !== "libre" || zone.disabled || zone.readOnly) return s.rep.ouvert && fermerReponses();
+    const d = declencheur(zone.value, zone.selectionStart);
+    if (!d) return s.rep.ouvert && fermerReponses();
+    if (!s.rep.ouvert || !s.rep.decl || s.rep.decl.requete !== d.requete) s.rep.index = 0;
+    s.rep.decl = d;
+    s.rep.ouvert = true;
+    dessinerReponses();
+  };
+  s.majReponses = majReponses;
+  zone.setAttribute("aria-autocomplete", "list");
+  zone.setAttribute("aria-expanded", "false");
+  zone.addEventListener("keydown", (e) => {
+    if (!s.rep.ouvert || e.isComposing) return;
+    const n = s.rep.items.length;
+    const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
+    if (e.key === "Escape") return void (stop(), fermerReponses());
+    if (!n) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") return void (stop(), (s.rep.index = (s.rep.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n), dessinerReponses());
+    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") return void (stop(), choisirReponse(s.rep.items[s.rep.index]));
+  });
+  zone.addEventListener("keyup", (e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && majReponses());
+  zone.addEventListener("click", () => majReponses());
+  zone.addEventListener("blur", () => setTimeout(() => document.activeElement !== zone && s.rep.ouvert && fermerReponses(), 150));
+
   // Coller une image (capture d'écran, photo copiée) : elle devient la pièce jointe ; le texte collé reste du texte.
   zone.addEventListener("paste", (e) => {
     const { fichier, ignores } = premierFichier(e.clipboardData && e.clipboardData.files);

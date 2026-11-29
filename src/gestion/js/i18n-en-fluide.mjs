@@ -85,4 +85,10 @@ export const EN_FLUIDE = {
   "Résultat suivant": "Next result",
   "Fermer la recherche": "Close search",
   "Aucun résultat dans les messages chargés": "No results in the loaded messages",
+  // Lot C, réponses enregistrées.
+  "Réponses enregistrées": "Saved replies",
+  "Aucun message type ne correspond.": "No message template matches.",
+  "Aucun message type pour cette entreprise.": "No message templates for this company.",
+  "Gérer les messages types": "Manage message templates",
+  "À compléter avant d'envoyer : {liste}.": "Fill in before sending: {liste}.",
 };
