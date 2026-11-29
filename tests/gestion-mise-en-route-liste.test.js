@@ -130,3 +130,16 @@ test("une entreprise désactivée ne compte pas ; sans entreprise, jamais prête
   assert.equal(estPrete(l), true);
   assert.equal(estPrete(calculerEtapes({ entreprises: [], documents: 1 })), false);
 });
+
+test("R381-01 : tant que taxes ou numérotation restent à confirmer, la liste ne propose pas de se masquer", () => {
+  const base = [
+    { etape: "taxes", entite_id: "a", obligatoire: true, fait: false },
+    { etape: "numerotation", entite_id: "a", obligatoire: true, fait: true },
+    { etape: "essai", entite_id: null, obligatoire: true, fait: false },
+  ];
+  assert.equal(listeAccueil(base, { entiteId: "a" }).humainesRestantes, 1);
+  assert.equal(listeAccueil(base.map((l) => ({ ...l, fait: l.etape === "essai" ? false : true })), { entiteId: "a" }).humainesRestantes, 0);
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
+  assert.match(vue, /await confirmer\(/, "masquer demande une confirmation");
+  assert.match(vue, /cocher\("liste_masquee", null, false/, "une ligne réaffiche la liste masquée");
+});

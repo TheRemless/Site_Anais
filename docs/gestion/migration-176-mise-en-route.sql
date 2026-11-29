@@ -145,6 +145,12 @@ begin
   if p_entite is not null and not exists (select 1 from entites x where x.id = p_entite and x.organisation_id = v_org) then
     raise exception 'Accès refusé' using errcode = '42501';
   end if;
+  -- Masquer la liste ne doit jamais laisser une organisation sans issue : les taxes et la numérotation ne se confirment que dans la liste.
+  -- Tant que l'une d'elles reste à faire, la base refuse de la masquer (le reste se fait depuis son propre écran).
+  if p_etape = 'liste_masquee' and coalesce(p_fait, true)
+     and exists (select 1 from mise_en_route_calcul(v_org) c where c.etape in ('taxes', 'numerotation') and c.obligatoire and not c.fait) then
+    raise exception 'Confirmez d''abord les taxes et la numérotation' using errcode = 'P0001';
+  end if;
   if coalesce(p_fait, true) then
     insert into mise_en_route_etapes (organisation_id, entite_id, etape) values (v_org, p_entite, p_etape)
     on conflict (organisation_id, etape, coalesce(entite_id, '00000000-0000-0000-0000-000000000000'::uuid)) do nothing;

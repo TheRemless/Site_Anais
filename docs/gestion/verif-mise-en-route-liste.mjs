@@ -114,7 +114,7 @@ ok(!(await essaie(editeur, "select cocher_mise_en_route('taxes', $1)", [eB])).ok
 ok(!(await essaie(adminB, "select cocher_mise_en_route('identite', $1)", [eB])).ok, "une étape calculée ne se coche pas à la main");
 ok(!(await essaie(adminB, "insert into mise_en_route_etapes (organisation_id, entite_id, etape) values ($1, $2, 'taxes')", [B, eB])).ok, "la table ne s'écrit pas directement");
 ok(!(await essaie(adminB, "update organisations set pret_le = now() where id = $1", [B])).ok, "« prête » ne s'écrit pas à la main");
-await essaie(adminA, "select cocher_mise_en_route('liste_masquee')");
+await essaie(adminA, "select cocher_mise_en_route('taxes', $1)", [entA[0]]);
 const coA = await essaie(adminB, "select * from mise_en_route_etapes");
 ok(coA.ok && coA.rows.length === 0, "un membre de B ne lit aucune étape de A dans la table");
 const membreB = await compte("membre-b@test");
@@ -160,7 +160,12 @@ await db.exec(`insert into whatsapp_reglages (organisation_id, numero) values ('
 ok(ligne((await etat(adminC, C)).rows, "whatsapp").fait, "numéro connu : WhatsApp relié");
 await db.exec(`update whatsapp_reglages set etat_compte = 'ACCOUNT_OFFBOARDED' where organisation_id = '${C}'`);
 ok(!ligne((await etat(adminC, C)).rows, "whatsapp").fait, "compte retiré : WhatsApp à refaire");
-ok((await essaie(adminC, "select cocher_mise_en_route('liste_masquee')")).ok, "l'administrateur masque la liste");
+// R381-01 : masquer la liste quand la numérotation n'est pas confirmée laisserait l'agence sans issue (elle ne se coche que dans la liste).
+const refus = await essaie(adminC, "select cocher_mise_en_route('liste_masquee')");
+ok(!refus.ok && /taxes et la numérotation/.test(refus.err), "la base refuse de masquer tant qu'une étape de la liste seule reste à faire");
+ok(!ligne((await etat(adminC, C)).rows, "liste_masquee").fait, "la liste reste visible");
+ok((await essaie(adminC, "select cocher_mise_en_route('numerotation', $1)", [eC])).ok, "l'administrateur confirme la numérotation");
+ok((await essaie(adminC, "select cocher_mise_en_route('liste_masquee')")).ok, "puis peut masquer la liste");
 vc = await etat(adminC, C);
 ok(ligne(vc.rows, "liste_masquee").fait && !listeVisible(listeAccueil(vc.rows, { entiteId: eC })) && !ligne(vc.rows, "pret").fait, "liste masquée, organisation toujours pas prête");
 ok(!(await essaie(adminC, "select cocher_mise_en_route('liste_masquee', $1)", [eC])).ok, "masquer la liste ne porte pas d'entreprise");

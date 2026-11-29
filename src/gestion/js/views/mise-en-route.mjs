@@ -5,7 +5,7 @@
 import { etat, reglages, estAdmin, estSuperAdmin, entiteActive, moduleActif, organisation } from "../etat.mjs";
 import { reglagesIncomplets } from "../defauts.mjs";
 import { CONFIG } from "../config.mjs";
-import { h, toast } from "../ui.mjs";
+import { h, toast, confirmer } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { listeAccueil, listeVisible } from "../mise-en-route-calc.mjs";
 import { resumerEtapes } from "./commun.mjs";
@@ -87,6 +87,12 @@ export async function sectionMiseEnRoute() {
     return bandeauReglages();
   }
   const acc = listeAccueil(Array.isArray(lignes) ? lignes : [], { entiteId: etat.entiteId, partenaires: moduleActif("partenaires") });
+  // Liste masquée avant d'être prête : une ligne pour la retrouver, toujours (l'administrateur peut revenir sur son geste).
+  if (!acc.pret && acc.masquee) {
+    return h("p", { class: "bandeau-info mise-en-route-masquee", role: "status" },
+      pluriel(acc.restantes, N_("Mise en route masquée : il reste {n} étape obligatoire. "), N_("Mise en route masquée : il reste {n} étapes obligatoires. ")),
+      h("button", { class: "lien", type: "button", onclick: (e) => cocher("liste_masquee", null, false, e.currentTarget) }, tr("Afficher la liste")));
+  }
   if (!listeVisible(acc)) return bandeauReglages();
   const liste = h("ul", { class: "etapes" }, acc.etapes.map(ligneEtape));
   const section = h(
@@ -98,7 +104,11 @@ export async function sectionMiseEnRoute() {
       : tr("Les étapes obligatoires sont faites.")),
     liste,
     acc.autresEntreprises ? h("p", { class: "sous" }, pluriel(acc.autresEntreprises, N_("{n} étape reste à faire dans une autre entreprise : changez d'entreprise pour la voir."), N_("{n} étapes restent à faire dans les autres entreprises : changez d'entreprise pour les voir."))) : null,
-    h("p", { class: "plus" }, h("button", { class: "secondaire petit", type: "button", onclick: (e) => cocher("liste_masquee", null, true, e.currentTarget) }, tr("Masquer la liste")))
+    // Masquer : seulement quand plus rien ne se confirme dans la liste seule, et après confirmation (réversible par « Afficher la liste »).
+    acc.humainesRestantes ? null : h("p", { class: "plus" }, h("button", { class: "secondaire petit", type: "button", onclick: async (e) => {
+      const bouton = e.currentTarget;
+      if (await confirmer(tr("Masquer la liste de mise en route ? Une ligne sur l'accueil permet de la réafficher."), tr("Masquer la liste"))) cocher("liste_masquee", null, true, bouton);
+    } }, tr("Masquer la liste")))
   );
   resumerEtapes(liste);
   return section;

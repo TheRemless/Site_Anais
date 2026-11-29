@@ -86,6 +86,9 @@ export function listeAccueil(lignes, { entiteId = null, partenaires = false } = 
     restantes: obligatoires.filter((l) => !l.fait).length,
     // Étapes obligatoires d'autres entreprises de l'organisation encore à faire (on les règle en changeant d'entreprise).
     autresEntreprises: autres,
+    // Étapes qui ne se confirment que dans la liste (taxes, numérotation) encore à faire, dans toute l'organisation : tant qu'il en
+    // reste, la liste ne se masque pas (la base le refuse aussi), sinon l'organisation n'aurait plus aucun moyen de devenir prête.
+    humainesRestantes: obligatoires.filter((l) => !l.fait && definition(l.etape).humaine).length,
   };
 }
 
