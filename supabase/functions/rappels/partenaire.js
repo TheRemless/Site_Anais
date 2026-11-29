@@ -1,11 +1,11 @@
-// Notifications du partenaire chauffeur (Mr. Brown, VIP Taxi Lanta, migration 123), en thaï. Logique pure : la fonction « rappels » et les tests.
+// Notifications du partenaire chauffeur (Mr. Brown, VIP Taxi Lanta, migration 123), en thaï, ou en anglais pour un compte réglé en anglais. Logique pure : la fonction « rappels » et les tests.
 // Trois notifications, sur les seules courses de partenaire_notif_courses() (la règle de son écran, partenaire_courses_de en base) :
 //   1. une course nouvelle, modifiée, annulée ou qui ne lui est plus confiée (rendue par partenaire_notifs_changements(), qui regroupe une
 //      rafale de changements) ;
 //   2. le soir, à l'heure de la veille de l'entreprise Taxi, ses courses de demain : heure et trajet, sans nom de client ;
 //   3. une heure avant chaque prise en charge, au passage « h1 » (même fenêtre que les rappels des membres).
 // Aucun net, prix, commission, note ni référence n'arrive ici : la base ne les rend pas. Le nom du client n'est écrit que dans « nouvelle course »
-// (il est sur son écran). Aucun mot français ou anglais dans les textes : seuls les lieux restent tels qu'ils sont saisis.
+// (il est sur son écran). Aucun mot français ou anglais dans les textes thaïs : seuls les lieux restent tels qu'ils sont saisis.
 // Les dates et les personnes s'écrivent comme sur son écran (src/gestion/js/courses-partenaire-calc.mjs, que la fonction ne peut pas importer) :
 // un test vérifie que les deux écritures sont identiques.
 import { FENETRE_H1, debutService, servicesH1, rappelAvantActif, modeRappel } from "./calc.js";
@@ -37,35 +37,70 @@ export const TH_NOTIF = {
   h1_minutes: "อีก {m} นาที รับลูกค้า", // Dans {m} min : prise en charge du client
 };
 
+// Les mêmes textes en anglais.
+export const EN_NOTIF = {
+  nouvelle: "New job",
+  modifiee: "Job changed",
+  annulee: "Job cancelled",
+  retiree: "This job is no longer yours",
+  sans_date: "New date not set yet",
+  sans_date_avant: "was",
+  change: "Changed:",
+  c_date: "date",
+  c_heure: "pickup time",
+  c_pickup: "pickup place",
+  c_dropoff: "destination",
+  c_personnes: "number of people",
+  sans_heure: "No pickup time yet",
+  sans_lieu: "No pickup place yet",
+  retour: "There and back to the pickup place",
+  client: "Client",
+  adultes: "Adults",
+  enfants: "Children",
+  bebes: "Babies",
+  veille_titre: "Jobs tomorrow: {n}",
+  veille_plus: "and {n} more",
+  h1_heure: "Pickup in 1 h",
+  h1_minutes: "Pickup in {m} min",
+};
+
+// La langue d'un compte partenaire (profils.langue) : l'anglais s'il y est réglé, sinon le thaï. Les comptes qui existent portent la langue
+// de leur organisation sans l'avoir choisie : « fr » vaut donc thaï, comme avant.
+export const languePartenaire = (profil) => (profil && profil.langue === "en" ? "en" : "th");
+const textes = (langue) => (langue === "en" ? EN_NOTIF : TH_NOTIF);
+
 const JOURS_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์"];
 const MOIS_TH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const JOURS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MOIS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // « พุธ 25 พ.ย. » (identique à dateTh de l'écran).
-export function dateTh(iso) {
+export function dateTh(iso, langue = "th") {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
   if (!m) return "";
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return `${JOURS_TH[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS_TH[d.getUTCMonth()]}`;
+  const [jours, mois] = langue === "en" ? [JOURS_EN, MOIS_EN] : [JOURS_TH, MOIS_TH];
+  return `${jours[d.getUTCDay()]} ${d.getUTCDate()} ${mois[d.getUTCMonth()]}`;
 }
 // « ผู้ใหญ่ 2 · เด็ก 1 » (identique à personnesTh de l'écran).
-export function personnesTh(c = {}) {
-  return [[c.adultes, TH_NOTIF.adultes], [c.enfants, TH_NOTIF.enfants], [c.bebes, TH_NOTIF.bebes]]
+export function personnesTh(c = {}, t = TH_NOTIF) {
+  return [[c.adultes, t.adultes], [c.enfants, t.enfants], [c.bebes, t.bebes]]
     .filter(([n]) => Number(n) > 0)
     .map(([n, l]) => `${l} ${Number(n)}`)
     .join(" · ");
 }
 // La destination (identique à destinationTh de l'écran) : la dépose, ou « aller-retour » avec le programme.
-export function destinationTh(c = {}) {
-  if (c.retour) return [TH_NOTIF.retour, String(c.programme || "").trim()].filter(Boolean).join(" · ");
+export function destinationTh(c = {}, t = TH_NOTIF) {
+  if (c.retour) return [t.retour, String(c.programme || "").trim()].filter(Boolean).join(" · ");
   return String(c.dropoff || "").trim();
 }
 
 const texte = (v) => String(v ?? "").trim();
 // « Hotel A → Krabi Airport », avec « ยังไม่มีจุดรับ » quand le lieu manque.
-export function trajetTh(c = {}) {
-  return [texte(c.pickup) || TH_NOTIF.sans_lieu, destinationTh(c)].filter(Boolean).join(" → ");
+export function trajetTh(c = {}, t = TH_NOTIF) {
+  return [texte(c.pickup) || t.sans_lieu, destinationTh(c, t)].filter(Boolean).join(" → ");
 }
-const heureTh = (c) => texte(c.heure) || TH_NOTIF.sans_heure;
-const quand = (c) => [dateTh(c.date_service), heureTh(c)].filter(Boolean).join(" ");
+const heureCourse = (c, t) => texte(c.heure) || t.sans_heure;
+const quand = (c, langue) => [dateTh(c.date_service, langue), heureCourse(c, textes(langue))].filter(Boolean).join(" ");
 const URL_ECRAN = "/gestion/#/";
 // L'icône de VIP Taxi Lanta (copie de celle du site /taxi/, images/taxi/apple-touch-icon.png, 180 px), servie avec l'outil : il reconnaît
 // d'un coup d'œil d'où vient la notification.
@@ -73,48 +108,51 @@ export const ICONE = "/gestion/assets/vip-taxi-180.png";
 const avecIcone = (m) => ({ ...m, icone: ICONE });
 
 // Ce qui a changé entre la dernière notification et maintenant : les libellés, dans l'ordre de la course.
-export function changements(avant = {}, apres = {}) {
+export function changements(avant = {}, apres = {}, t = TH_NOTIF) {
   if (!avant || typeof avant !== "object") return [];
   const diff = (k) => texte(avant[k]).toLowerCase() !== texte(apres[k]).toLowerCase();
   const out = [];
-  if (diff("date_service")) out.push(TH_NOTIF.c_date);
-  if (diff("heure")) out.push(TH_NOTIF.c_heure);
-  if (diff("pickup")) out.push(TH_NOTIF.c_pickup);
-  if (diff("dropoff") || !!avant.retour !== !!apres.retour || diff("programme")) out.push(TH_NOTIF.c_dropoff);
-  if (["adultes", "enfants", "bebes"].some((k) => Number(avant[k] || 0) !== Number(apres[k] || 0))) out.push(TH_NOTIF.c_personnes);
+  if (diff("date_service")) out.push(t.c_date);
+  if (diff("heure")) out.push(t.c_heure);
+  if (diff("pickup")) out.push(t.c_pickup);
+  if (diff("dropoff") || !!avant.retour !== !!apres.retour || diff("programme")) out.push(t.c_dropoff);
+  if (["adultes", "enfants", "bebes"].some((k) => Number(avant[k] || 0) !== Number(apres[k] || 0))) out.push(t.c_personnes);
   return out;
 }
 
 // 1. Une course nouvelle, modifiée ou annulée. `n` : une ligne de partenaire_notifs_changements() { reservation_id, genre, apercu, apercu_avant }.
-export function messageChangement(n) {
+export function messageChangement(n, { langue = "th" } = {}) {
+  const t = textes(langue);
   const c = (n && n.apercu) || {};
   const id = (n && n.reservation_id) || c.id || "";
-  const base = [trajetTh(c), personnesTh(c)].filter(Boolean).join(" · ");
+  const base = [trajetTh(c, t), personnesTh(c, t)].filter(Boolean).join(" · ");
+  const titre = (debut, ...suite) => [debut, [...suite, quand(c, langue)].join(" ")].join(" · ");
   // Même tag pour toute la vie de la course : la dernière notification remplace la précédente sur le téléphone. Le service worker la fait
   // sonner de nouveau (renotify, tags « p- ») : une annulation n'arrive jamais en silence.
   const tag = `p-course-${id}`;
-  if (n.genre === "annulee") return avecIcone({ titre: `${TH_NOTIF.annulee} · ${quand(c)}`, corps: base, tag, url: URL_ECRAN });
+  if (n.genre === "annulee") return avecIcone({ titre: titre(t.annulee), corps: base, tag, url: URL_ECRAN });
   // Sortie de sa liste sans annulation (autre fiche, autre entreprise, supprimée) : ce qu'il avait vu, rien sur le pourquoi.
-  if (n.genre === "retiree") return avecIcone({ titre: `${TH_NOTIF.retiree} · ${quand(c)}`, corps: base, tag, url: URL_ECRAN });
+  if (n.genre === "retiree") return avecIcone({ titre: titre(t.retiree), corps: base, tag, url: URL_ECRAN });
   // Date effacée : la course quitte son écran tant qu'elle n'a pas de nouvelle date. On rappelle celle qu'il avait vue.
-  if (n.genre === "sans_date") return avecIcone({ titre: `${TH_NOTIF.sans_date} · ${TH_NOTIF.sans_date_avant} ${quand(c)}`, corps: base, tag, url: URL_ECRAN });
+  if (n.genre === "sans_date") return avecIcone({ titre: titre(t.sans_date, t.sans_date_avant), corps: base, tag, url: URL_ECRAN });
   if (n.genre === "modifiee") {
-    const quoi = changements(n.apercu_avant, c);
-    return avecIcone({ titre: `${TH_NOTIF.modifiee} · ${quand(c)}`, corps: [quoi.length ? `${TH_NOTIF.change} ${quoi.join(", ")}` : "", base].filter(Boolean).join("\n"), tag, url: URL_ECRAN });
+    const quoi = changements(n.apercu_avant, c, t);
+    return avecIcone({ titre: titre(t.modifiee), corps: [quoi.length ? `${t.change} ${quoi.join(", ")}` : "", base].filter(Boolean).join("\n"), tag, url: URL_ECRAN });
   }
   // Nouvelle course : le nom du client y est, comme sur son écran.
-  const client = texte(c.client) ? `${TH_NOTIF.client} ${texte(c.client)}` : "";
-  return avecIcone({ titre: `${TH_NOTIF.nouvelle} · ${quand(c)}`, corps: [base, client].filter(Boolean).join(" · "), tag, url: URL_ECRAN });
+  const client = texte(c.client) ? `${t.client} ${texte(c.client)}` : "";
+  return avecIcone({ titre: titre(t.nouvelle), corps: [base, client].filter(Boolean).join(" · "), tag, url: URL_ECRAN });
 }
 
 // 2. Le soir : ses courses de demain, heure et trajet, sans nom de client. null s'il n'en a aucune (rien n'est envoyé).
 export const VEILLE_MAX = 8;
-export function messageVeillePartenaire(courses = [], demain) {
+export function messageVeillePartenaire(courses = [], demain, { langue = "th" } = {}) {
+  const t = textes(langue);
   const liste = courses.filter((c) => c.date_service === demain).sort((a, b) => texte(a.heure).localeCompare(texte(b.heure)));
   if (!liste.length) return null;
-  const lignes = liste.slice(0, VEILLE_MAX).map((c) => `${heureTh(c)} ${trajetTh(c)}`);
-  if (liste.length > VEILLE_MAX) lignes.push(TH_NOTIF.veille_plus.replace("{n}", String(liste.length - VEILLE_MAX)));
-  return avecIcone({ titre: TH_NOTIF.veille_titre.replace("{n}", String(liste.length)), corps: lignes.join("\n"), tag: "p-veille", url: URL_ECRAN });
+  const lignes = liste.slice(0, VEILLE_MAX).map((c) => `${heureCourse(c, t)} ${trajetTh(c, t)}`);
+  if (liste.length > VEILLE_MAX) lignes.push(t.veille_plus.replace("{n}", String(liste.length - VEILLE_MAX)));
+  return avecIcone({ titre: t.veille_titre.replace("{n}", String(liste.length)), corps: lignes.join("\n"), tag: "p-veille", url: URL_ECRAN });
 }
 
 // 3. Une heure avant : ses courses dont la prise en charge tombe dans la fenêtre du passage « h1 » (40 à 60 minutes), dans le fuseau de
@@ -128,9 +166,10 @@ export function coursesH1(courses = [], maintenant, { fuseau, fenetre = FENETRE_
 // Le rappel n'existe que si l'entreprise l'a (Réglages, « Rappel 1 h avant ») et si le compte ne l'a pas coupé (profils.rappel_h1).
 export const h1Actif = (reglagesEntreprise, profil) => rappelAvantActif(reglagesEntreprise) && modeRappel(reglagesEntreprise) === "service" && !(profil && profil.rappel_h1 === false);
 
-export function messageH1Partenaire({ course: c, minutes }) {
-  const debut = minutes >= 55 && minutes <= 60 ? TH_NOTIF.h1_heure : TH_NOTIF.h1_minutes.replace("{m}", String(Math.max(0, minutes)));
-  return avecIcone({ titre: `${debut} · ${heureTh(c)}`, corps: [trajetTh(c), personnesTh(c)].filter(Boolean).join(" · "), tag: `p-h1-${c.id}`, url: URL_ECRAN });
+export function messageH1Partenaire({ course: c, minutes }, { langue = "th" } = {}) {
+  const t = textes(langue);
+  const debut = minutes >= 55 && minutes <= 60 ? t.h1_heure : t.h1_minutes.replace("{m}", String(Math.max(0, minutes)));
+  return avecIcone({ titre: `${debut} · ${heureCourse(c, t)}`, corps: [trajetTh(c, t), personnesTh(c, t)].filter(Boolean).join(" · "), tag: `p-h1-${c.id}`, url: URL_ECRAN });
 }
 
 // Clés des envois déjà faits (partenaires_notifs_envois) : un résumé par soir, un rappel par course et par heure de début.

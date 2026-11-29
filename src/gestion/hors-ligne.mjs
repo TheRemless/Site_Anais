@@ -2,10 +2,20 @@
 // que feuille-hors-ligne-lecture.mjs, car c'est la seule autre chose que le service worker garde pour le hors connexion. Aucun HTML construit à la main : tout est du texte.
 import { CLE_HORS_LIGNE, lireCopie } from "./js/feuille-hors-ligne-lecture.mjs";
 
-const en = /^en/i.test(navigator.language || "");
+// Anglais pour un téléphone en anglais, un choix « English » fait dans l'outil, ou un téléphone ni anglais ni français sans choix « français ».
+let choix = null;
+try {
+  choix = localStorage.getItem("gestion-langue");
+} catch {
+  choix = null;
+}
+const en = /^en/i.test(navigator.language || "") || choix === "en" || (choix !== "fr" && !/^fr/i.test(navigator.language || ""));
 const T = en
   ? { titre: "Gestion, offline", bandeau: "No connection. This is a read-only copy saved on {date}, with no prices or amounts.", aucune: "No copy is available on this phone. Reconnect to load today's sheet.", ancienne: "The saved copy is too old to be shown. Reconnect to refresh it.", reessayer: "Try again", aujourdhui: "Today", demain: "Tomorrow", vide: "Nothing planned this day.", chambre: "room", rien: "No services.", appeler: "Call", pers: "{a} adult(s), {e} child(ren)" }
   : { titre: "Gestion, hors connexion", bandeau: "Pas de réseau. Copie en lecture seule enregistrée le {date}, sans aucun prix ni montant.", aucune: "Aucune copie sur ce téléphone. Reconnectez-vous pour charger la feuille du jour.", ancienne: "La copie enregistrée est trop ancienne pour être affichée. Reconnectez-vous pour la renouveler.", reessayer: "Réessayer", aujourdhui: "Aujourd'hui", demain: "Demain", vide: "Rien de prévu ce jour-là.", chambre: "chambre", rien: "Aucun service.", appeler: "Appeler", pers: "{a} adulte(s), {e} enfant(s)" };
+
+document.documentElement.lang = en ? "en" : "fr";
+document.title = T.titre;
 
 const el = (nom, attrs = {}, ...enfants) => {
   const n = document.createElement(nom);

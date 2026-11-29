@@ -4,11 +4,14 @@ import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
 import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
-import { accesChoisis, messageInvitation, messageLien } from "../compte-calc.mjs";
+import { accesChoisis, messageInvitation as messageInvitationDe, messageLien } from "../compte-calc.mjs";
 import { h, champ, modal, toast, slug, confirmer, icone, saisie } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
 import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs";
+
+// Les refus d'invitation nomment le rôle d'administration comme l'organisation (L6).
+const messageInvitation = (code) => messageInvitationDe(code, organisation());
 
 const PORTEES = [
   ["toute", N_("Tous les dossiers de l'entreprise")],
