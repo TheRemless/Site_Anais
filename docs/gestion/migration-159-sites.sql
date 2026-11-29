@@ -45,12 +45,14 @@ create table if not exists sites (
   pages_privees jsonb not null default '[]'::jsonb check (jsonb_typeof(pages_privees) = 'array' and jsonb_array_length(pages_privees) <= 5 and length(pages_privees::text) <= 4000),
   -- Clé secrète Cloudflare Turnstile : identifiant d'un secret de Vault (jamais la clé). Posée par site_poser_turnstile.
   turnstile_secret_id uuid,
-  -- Sans jeton Turnstile, une demande est refusée (sinon elle passe tant que le site n'envoie pas encore de jeton).
-  turnstile_obligatoire boolean not null default false,
+  -- Sans jeton Turnstile valide, une demande est refusée. Vrai par défaut (R378-03) : un nouveau site n'accepte rien tant que sa clé n'est pas posée
+  -- et que son formulaire n'envoie pas de jeton. Zwald garde son régime d'avant (faux) jusqu'à la pose de sa clé.
+  turnstile_obligatoire boolean not null default true,
   actif boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table sites alter column turnstile_obligatoire set default true;
 create index if not exists sites_organisation on sites (organisation_id);
 create index if not exists sites_origines on sites using gin (origines);
 
@@ -221,12 +223,13 @@ begin
   if not exists (select 1 from organisations where id = zwald) then return; end if;
   select array_agg(slug order by slug) into ms from entites where organisation_id = zwald and publie_site;
   if ms is not null and not exists (select 1 from sites where organisation_id = zwald) then
-    insert into sites (organisation_id, nom, origines, marques, sections, pages_privees)
+    insert into sites (organisation_id, nom, origines, marques, sections, pages_privees, turnstile_obligatoire)
     values (zwald, 'Site public', array['https://secrettravelandtour.com', 'https://www.secrettravelandtour.com'], ms, -- code-en-dur: reprise Zwald
       array['islands', 'activities', 'transfers', 'rental', 'taxi'],
       case when 'secret' = any (ms) then jsonb_build_array(jsonb_build_object( -- code-en-dur: reprise Zwald
         'origines', jsonb_build_array('https://zwaldtravelplanner.com', 'https://www.zwaldtravelplanner.com'), -- code-en-dur: reprise Zwald
-        'chemin', '/carnet/', 'marques', jsonb_build_array('secret'), 'libelle', 'Carnet ZTP')) else '[]'::jsonb end); -- code-en-dur: reprise Zwald
+        'chemin', '/carnet/', 'marques', jsonb_build_array('secret'), 'libelle', 'Carnet ZTP')) else '[]'::jsonb end, -- code-en-dur: reprise Zwald
+      false);
   end if;
   -- Une demande reçue ne se modifie jamais (déclencheur figer de la migration 30) : il est coupé le temps de cette seule écriture, dans la transaction.
   alter table demandes_site disable trigger figer;

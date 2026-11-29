@@ -82,6 +82,7 @@ async function empreinte(ip: string) {
 }
 
 // Cloudflare Turnstile : vérifié si le site a une clé (Vault, ou le secret de repli). Sans jeton, la demande passe tant que la vérification n'est pas obligatoire.
+// Rend "verifie" pour un jeton valide, true pour une demande admise sans vérification, false pour un refus.
 async function turnstileOk(db: ReturnType<typeof createClient>, site: Site, jeton: unknown, ip: string) {
   const r = reglageTurnstile(site, ENV);
   if (!r.source) return !r.obligatoire;
@@ -102,7 +103,7 @@ async function turnstileOk(db: ReturnType<typeof createClient>, site: Site, jeto
     if (ip) corps.append("remoteip", ip);
     const rep = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: corps, signal: AbortSignal.timeout(4000) });
     const res = await rep.json();
-    return res.success === true;
+    return res.success === true ? "verifie" : false;
   } catch {
     // Cloudflare injoignable : on ne perd pas une vraie demande pour autant, sauf si la vérification est obligatoire.
     return !r.obligatoire;
@@ -164,7 +165,8 @@ Deno.serve(async (req) => {
   } catch {
     /* déjà lu plus haut */
   }
-  if (!(await turnstileOk(db, site, jeton, ip))) return repondre(REPONSES.captcha, origine, site);
+  const turnstile = await turnstileOk(db, site, jeton, ip);
+  if (!turnstile) return repondre(REPONSES.captcha, origine, site);
 
   try {
     // Sans adresse IP connue, pas de limite par appareil (tous les visiteurs partageraient la même) : seule la limite de l'organisation s'applique.
@@ -181,7 +183,7 @@ Deno.serve(async (req) => {
     const toutes = ids.length ? await db.from("demandes_site").select("id", { count: "exact", head: true }).in("entite_id", ids).gte("created_at", depuis(LIMITE_TOTALE.minutes)) : { count: 0, error: null };
     if (toutes.error) throw new Error(toutes.error.message);
     // Limites, puis marque inconnue, hors du site ou d'une autre organisation (la base la refuserait aussi, controler_marques_site) : rien n'est écrit.
-    const { reponse, entite } = choisirEntite({ marque: ligne.marque, entites: entites.data, marques: site.marques, appareil: appareil.count || 0, organisation: toutes.count || 0 });
+    const { reponse, entite } = choisirEntite({ marque: ligne.marque, entites: entites.data, marques: site.marques, appareil: appareil.count || 0, organisation: toutes.count || 0, verifie: turnstile === "verifie" });
     if (reponse) return repondre(reponse, origine, site);
 
     const ecrire = (l: Record<string, unknown>) => db.from("demandes_site").insert({ ...l, entite_id: entite.id, ip_empreinte: ipEmpreinte }).select("id, entite_id").single();

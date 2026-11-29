@@ -520,3 +520,15 @@ test("R378-02 : repli des secrets et chemin d'avant la migration 159, identiques
   assert.equal(tableAbsente({ code: "57014", message: "canceling statement due to statement timeout" }), false);
   assert.equal(tableAbsente(null), false);
 });
+
+test("R378-03 : un jeton Turnstile valide ne tombe jamais sous la limite de l'organisation, la limite par appareil reste", () => {
+  const entites = [{ id: "e1", nom: "A", slug: "secret" }];
+  assert.equal(choisirEntite({ marque: "secret", entites, organisation: LIMITE_TOTALE.nombre }).reponse, REPONSES.limite);
+  assert.equal(choisirEntite({ marque: "secret", entites, organisation: LIMITE_TOTALE.nombre, verifie: true }).entite, entites[0]);
+  assert.equal(choisirEntite({ marque: "secret", entites, appareil: LIMITE_APPAREIL.nombre, verifie: true }).reponse, REPONSES.limite);
+  const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
+  assert.match(src, /verifie: turnstile === "verifie"/);
+  assert.match(src, /return res\.success === true \? "verifie" : false;/);
+  const m159 = fs.readFileSync("docs/gestion/migration-159-sites.sql", "utf8");
+  assert.match(m159, /turnstile_obligatoire boolean not null default true/, "un nouveau site exige Turnstile");
+});

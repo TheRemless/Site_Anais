@@ -60,6 +60,7 @@ ok((await un("select count(*)::int n from sites")).n === 1, "une seule ligne de 
 ok(JSON.stringify(sZ.origines) === JSON.stringify(["https://secrettravelandtour.com", "https://www.secrettravelandtour.com"]), "les origines du site Secret d'aujourd'hui");
 ok(JSON.stringify(sZ.marques) === JSON.stringify(["secret", "taxi"]), "les marques : les entreprises de Zwald qui publient (Secret et Taxi), pas ZTP");
 ok(JSON.stringify(sZ.sections) === JSON.stringify(["islands", "activities", "transfers", "rental", "taxi"]), "les sections de la migration 30");
+ok(sZ.turnstile_obligatoire === false, "Zwald garde son régime Turnstile d'avant (pas obligatoire tant que sa clé n'est pas posée)");
 const pZ = sZ.pages_privees[0];
 ok(sZ.pages_privees.length === 1 && pZ.chemin === "/carnet/" && JSON.stringify(pZ.marques) === '["secret"]' && pZ.libelle === "Carnet ZTP" && pZ.origines.includes("https://zwaldtravelplanner.com") && pZ.origines.includes("https://www.zwaldtravelplanner.com"), "l'exception du carnet ZTP : ses deux origines, /carnet/, Secret seulement");
 ok((await un("select page_privee from demandes_site where id = $1", [dCarnet])).page_privee === "Carnet ZTP", "une demande déjà reçue du carnet porte le libellé de sa page privée");
@@ -95,6 +96,7 @@ const essaieEditeur = async (sql, p = []) => { await db.exec("select set_config(
 const creeB = await essaieEditeur(siteB, [ORG_B, ["https://agence-test.example"], ["agence"], ["tours", "transfers"]]);
 ok(creeB.ok, "l'éditeur crée le site d'Agence Test (une ligne, aucun déploiement)" + (creeB.ok ? "" : ` : ${creeB.err}`));
 const idB = creeB.rows?.[0]?.id;
+ok((await un("select turnstile_obligatoire from sites where id = $1", [idB])).turnstile_obligatoire === true, "un nouveau site exige Turnstile par défaut (R378-03)");
 ok(!(await essaieEditeur(siteB, [ORG_B, ["https://autre-b.example"], ["secret"], []])).ok, "pas avec une marque de Zwald");
 ok(!(await essaieEditeur(siteB, [ORG_B, ["https://secrettravelandtour.com"], ["agence"], []])).ok, "ni avec l'origine du site de Zwald");
 ok(!(await essaieEditeur(siteB, [ORG_B, ["https://zwaldtravelplanner.com"], ["agence"], []])).ok, "ni avec l'origine d'une page privée de Zwald");

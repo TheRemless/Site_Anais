@@ -303,8 +303,10 @@ export const reponseInvalide = (e) => ({ status: 400, corps: { ok: false, error:
 // Décide où écrire une demande valide : limite par appareil, limite de l'organisation (ses demandes seulement), puis marque.
 // entites : celles de l'organisation qui publient sur le site ({ id, nom, slug }). Renvoie { reponse } pour refuser, sinon { entite }.
 // `marques` : celles du site (null : toutes les entreprises reçues, repli transitoire).
-export function choisirEntite({ marque, entites, marques = null, appareil = 0, organisation = 0 }) {
-  if (appareil >= LIMITE_APPAREIL.nombre || organisation >= LIMITE_TOTALE.nombre) return { reponse: REPONSES.limite };
+// `verifie` : la demande porte un jeton Turnstile valide. Elle ne tombe alors jamais sous la limite de l'organisation (R378-03) : une rafale de fausses
+// demandes sans jeton ne bloque pas les vraies. La limite par appareil reste.
+export function choisirEntite({ marque, entites, marques = null, appareil = 0, organisation = 0, verifie = false }) {
+  if (appareil >= LIMITE_APPAREIL.nombre || (!verifie && organisation >= LIMITE_TOTALE.nombre)) return { reponse: REPONSES.limite };
   const entite = (entites || []).find((e) => e.slug === marque && (!Array.isArray(marques) || marques.includes(e.slug)));
   return entite ? { entite } : { reponse: reponseInvalide({ champ: "brand" }) };
 }
