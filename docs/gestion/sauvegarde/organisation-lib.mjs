@@ -41,6 +41,12 @@ export const PARENTS = {
   // entite_id vide tant que la conversation est à trier : la conversation fait foi.
   "public.whatsapp_propositions": ["conversation_id", "public.whatsapp_conversations", "id"],
 };
+// Tables où `entite_id` peut rester vide sans `organisation_id` : la ligne sans entreprise doit se rattacher autrement, sinon elle
+// disparaîtrait de l'export sans un mot. Une table nouvelle de cette forme arrête l'export tant qu'elle n'est pas déclarée ici (ou dans PARENTS).
+export const SANS_ENTREPRISE = {
+  // Usage de l'IA sans entreprise : rattaché à la personne.
+  "public.assistant_journal": (comptes) => `(entite_id is null and user_id in ${comptes})`,
+};
 // Une seule ligne ou des clés communes à toute la base : à la plateforme, jamais rendues à un client. Le jour où l'une d'elles reçoit une
 // colonne organisation_id ou entite_id, elle est exportée comme les autres (la règle 1 passe avant).
 export const PLATEFORME = {
@@ -100,8 +106,11 @@ export function filtres(colonnes, organisation) {
     const parts = [];
     if (a.has("organisation_id")) parts.push(`organisation_id = ${org}`);
     if (a.has("entite_id")) parts.push(`entite_id in ${entites}`);
-    // Usage de l'IA sans entreprise : rattaché à la personne.
-    if (nom === "public.assistant_journal") parts.push(`(entite_id is null and user_id in ${comptes})`);
+    const entiteVide = !a.has("organisation_id") && (colonnes[nom] || []).some((c) => c.colonne === "entite_id" && c.vide_permis);
+    if (entiteVide) {
+      if (!SANS_ENTREPRISE[nom]) return "";
+      parts.push(SANS_ENTREPRISE[nom](comptes));
+    }
     return parts.join(" or ");
   };
   for (const nom of Object.keys(colonnes).sort()) {
@@ -110,7 +119,7 @@ export function filtres(colonnes, organisation) {
     else if (PLATEFORME[nom]) ecartees.push(nom);
     else inconnues.push(nom);
   }
-  if (inconnues.length) throw new Error(`table(s) sans organisation connue : ${inconnues.join(", ")}. À classer dans organisation-lib.mjs (PARENTS ou PLATEFORME) avant tout export.`);
+  if (inconnues.length) throw new Error(`table(s) sans organisation connue : ${inconnues.join(", ")}. À classer dans organisation-lib.mjs (PARENTS, PLATEFORME ou SANS_ENTREPRISE) avant tout export.`);
   return { retenus, ecartees };
 }
 

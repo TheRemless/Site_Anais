@@ -89,6 +89,13 @@ test("tables des migrations 117 à 178 : classées, et sans effet tant qu'elles 
   assert.ok(!Object.keys(filtres(base, ORG).retenus).includes("public.agent_arrets"));
 });
 
+test("entite_id facultatif sans organisation_id : refusé tant que la table n'est pas déclarée", () => {
+  const vide = [{ colonne: "id" }, { colonne: "entite_id", vide_permis: true }];
+  assert.throws(() => filtres({ ...base, "public.nouvelle": vide }, ORG), /public\.nouvelle/);
+  assert.match(filtres({ ...base, "public.assistant_journal": [...vide, { colonne: "user_id" }] }, ORG).retenus["public.assistant_journal"], /entite_id is null and user_id in/);
+  assert.ok(filtres({ ...base, "public.journal": [...vide, { colonne: "organisation_id", vide_permis: true }] }, ORG).retenus["public.journal"]);
+});
+
 test("export modifié ou sauvegarde globale refusés ; la copie du client n'a pas les comptes", () => {
   const abime = faux();
   abime.tables["public.journal"][0].organisation_id = "autre";
