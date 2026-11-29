@@ -54,7 +54,9 @@ function decrireFoyer(racine) {
   if (!a || a === document.body || !racine.contains(a)) return null;
   const li = a.closest("li[data-tache]");
   if (li) return { tache: li.dataset.tache, role: a.dataset.role || "case" };
-  return a.id ? { id: a.id } : a.closest(".onglets") ? { onglet: true } : null;
+  if (a.id) return { id: a.id };
+  if (a.closest(".onglets")) return { onglet: true };
+  return a.tagName === "SUMMARY" && a.parentElement.querySelector(".taches-liste") ? { resume: true } : null;
 }
 
 const viser = (el) => el && el.focus({ preventScroll: true });
@@ -62,6 +64,7 @@ function rendreFoyer(racine, foyer, ordre) {
   if (!foyer) return;
   if (foyer.id) return viser(document.getElementById(foyer.id));
   if (foyer.onglet) return viser(racine.querySelector('.onglets [aria-pressed="true"]'));
+  if (foyer.resume) return viser(racine.querySelector("details:has(.taches-liste) > summary"));
   const presentes = lignes(racine).filter(affichee);
   const de = (id) => presentes.find((li) => li.dataset.tache === id);
   let li = foyer.quitte ? null : de(foyer.tache);
@@ -86,15 +89,28 @@ function rendreFoyer(racine, foyer, ordre) {
   }
 }
 
-// Un redessin demandé par le routeur lui-même (relecture des données) : l'écran des tâches rend le curseur à la ligne où il était.
-// Appelé pendant la construction du nouvel écran, quand l'ancien est encore en place.
-export function garderFoyer(noeud) {
-  const racine = document.getElementById("principal");
-  if (!racine || !racine.querySelector(".tache-form, .taches-liste")) return noeud;
+// Un redessin demandé par le routeur lui-même (relecture des données) : le curseur revient à la ligne où il était, sur l'écran des
+// tâches, l'accueil, la fiche d'un dossier ou d'un partenaire. À appeler pendant la construction du nouvel écran, l'ancien encore en place.
+let guetFoyer = null;
+export function garderFoyer() {
+  const racine = typeof document !== "undefined" ? document.getElementById("principal") : null;
+  if (!racine || guetFoyer || !racine.querySelector(".tache-form, .taches-liste")) return;
   const foyer = decrireFoyer(racine);
+  if (!foyer) return;
   const ordre = lignes(racine).filter(affichee).map((li) => li.dataset.tache);
-  if (foyer) noeud.apresInsertion = () => rendreFoyer(racine, foyer, ordre);
-  return noeud;
+  const adresse = location.hash;
+  const finir = () => {
+    clearTimeout(abandon);
+    guetFoyer.disconnect();
+    guetFoyer = null;
+  };
+  guetFoyer = new MutationObserver(() => {
+    finir();
+    // Seulement le même écran, et seulement si personne n'a repris le curseur entre-temps.
+    if (location.hash === adresse && (!document.activeElement || document.activeElement === document.body)) rendreFoyer(racine, foyer, ordre);
+  });
+  const abandon = setTimeout(finir, 10000);
+  guetFoyer.observe(racine, { childList: true });
 }
 
 // Ce que le formulaire d'ajout reprend après le redessin (rien de tapé n'est perdu).

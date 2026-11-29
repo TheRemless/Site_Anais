@@ -134,6 +134,11 @@ test("R386-01 : la tâche part avec un identifiant gardé hors de l'écran, avan
   assert.match(ecrire, /inserer\("taches", \{ id: idTache, \.\.\.ligne \}\)/);
 });
 
+test("fiche dossier et accueil : chaque liste de tâches garde le curseur pendant un redessin du routeur", () => {
+  const vue = require("node:fs").readFileSync("src/gestion/js/views/taches.mjs", "utf8");
+  assert.match(vue, /export function listeTaches\([^\n]*\{\n  garderFoyer\(\);/);
+});
+
 test("curseur : la ligne suivante encore affichée, sinon la précédente, sinon aucune", async () => {
   const { ligneSuivante } = await calc();
   const ordre = ["a", "b", "c", "d"];

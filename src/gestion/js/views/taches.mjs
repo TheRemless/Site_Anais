@@ -329,6 +329,7 @@ async function noms() {
 
 // Liste de tâches avec case à cocher. `avecDossier` affiche le dossier lié (inutile dans la fiche du dossier).
 export function listeTaches(taches, { avecDossier = true } = {}) {
+  garderFoyer();
   const ajd = aujourdhui();
   const ul = h("ul", { class: "taches-liste" });
   const spans = new Map();
@@ -572,7 +573,8 @@ export function vueTaches() {
       if (l.length) corps.append(h("section", null, h("h2", null, `${titre} (${l.length})`), listeTaches(l)));
     }
   };
+  garderFoyer();
   const onglets = h("div", { class: "onglets" }, FILTRES.map(([k, l]) => h("button", { type: "button", "aria-pressed": k === filtreCourant ? "true" : "false", onclick: (e) => { filtreCourant = k; for (const b of onglets.children) b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false"); dessiner(); } }, tr(l))));
   dessiner();
-  return garderFoyer(h("div", { "data-titre": tr("Tâches") }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Tâches")), h("p", { class: "sous" }, entiteActive().nom), h("p", { class: "aide aide-clavier" }, tr("Au clavier : Cmd+Z ou Ctrl+Z annule la dernière action tant que « Annuler » est proposé.")))), formulaireTache(null), h("div", { class: "barre-outils" }, onglets), corps));
+  return h("div", { "data-titre": tr("Tâches") }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Tâches")), h("p", { class: "sous" }, entiteActive().nom), h("p", { class: "aide aide-clavier" }, tr("Au clavier : Cmd+Z ou Ctrl+Z annule la dernière action tant que « Annuler » est proposé.")))), formulaireTache(null), h("div", { class: "barre-outils" }, onglets), corps);
 }
