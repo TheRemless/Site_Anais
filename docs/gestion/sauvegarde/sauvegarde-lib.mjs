@@ -150,6 +150,21 @@ ${bloc};`);
       sortie.push(`select setval(pg_get_serial_sequence('${ident(c.table_schema)}.${ident(c.table_name)}', '${c.column_name}'), coalesce((select max(${ident(c.column_name)}) from ${ident(c.table_schema)}.${ident(c.table_name)}), 1));`);
     }
   }
+  // Avant de valider : chaque table contient autant de lignes que le manifeste en annonce, sinon tout est annulé.
+  const attendues = Object.entries(sauvegarde.tables).map(([nom, lignes]) => ({ nom, t: nom.split(".").map(ident).join("."), n: sauvegarde.manifest.tables?.[nom]?.lignes ?? lignes.length }));
+  sortie.push(`do ${bloc}
+declare
+  a record;
+  n bigint;
+begin
+  for a in select * from jsonb_to_recordset(${donnees}${JSON.stringify(attendues)}${donnees}::jsonb) as x(nom text, t text, n bigint) loop
+    execute format('select count(*) from %s', a.t) into n;
+    if n <> a.n then
+      raise exception 'table % : % ligne(s) après chargement au lieu de %. Rien n''est écrit.', a.nom, n, a.n;
+    end if;
+  end loop;
+end
+${bloc};`);
   sortie.push("commit;", "");
   return sortie.join("\n");
 }

@@ -118,6 +118,14 @@ if (!echecSql) {
   ok(Number((await B.query("select sur_place from dossiers_resume where dossier_id = '00000000-0000-4000-8000-0000000000d1'")).rows[0].sur_place) === 900, "le résumé du dossier est revenu (sur place 900)");
   ok((await restaurer(B, sql)) === null, "relancé sur la même base, le script repasse");
 
+  console.log("Contrôle après chargement");
+  await B.exec(`create function avale() returns trigger language plpgsql as $$ begin return null; end $$;
+create trigger avale before insert on clients for each row execute function avale(); alter table clients enable always trigger avale; update clients set nom = 'intact';`);
+  const avalees = await restaurer(B, sql);
+  ok(/public\.clients : 0 ligne\(s\) après chargement au lieu de 2/.test(avalees || ""), `lignes perdues au chargement : refus (${avalees})`);
+  ok((await B.query("select count(*)::int n from clients where nom = 'intact'")).rows[0].n === 2, "après le refus, la base n'a pas changé");
+  await B.exec("drop trigger avale on clients; drop function avale()");
+
   console.log("Schéma de la base différent de celui de la sauvegarde");
   await B.exec("alter table clients add column ajoutee_depuis text not null default 'valeur de départ'");
   const recent = await restaurer(B, sql);
