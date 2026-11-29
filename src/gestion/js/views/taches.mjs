@@ -370,8 +370,12 @@ export function formulaireTache(dossierId = null) {
           try {
             await inserer("taches", { dossier_id: dossierId, titre: titre.value.trim(), description: "", echeance: echeance.value || null, assignee_id: sel.value || null, fait: false });
           } catch (err) {
+            console.warn(err);
             await attente.fin(tr("Réessayer"));
-            return erreur.replaceChildren(h("p", null, messageEchec(err)));
+            // Écran redessiné ou quitté pendant l'envoi : l'échec va au formulaire affiché, sinon dans un message.
+            const affiche = document.getElementById(id);
+            if (!affiche) return toast(tr("La tâche « {titre} » n'a pas été ajoutée. {message}", { titre: envoye[0].trim(), message: messageEchec(err) }), true);
+            return affiche.querySelector(".erreur-envoi").replaceChildren(h("p", null, messageEchec(err)));
           }
           toast(tr("Tâche ajoutée."));
           // Ajout au bouton : le curseur y reste ; ajout par Entrée : il reste dans le champ, prêt pour la suivante.

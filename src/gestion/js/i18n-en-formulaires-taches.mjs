@@ -1,5 +1,6 @@
 // Formulaires et tâches (audit du 29.11.2026 : MR-14, MR-15, MV-04) : traductions anglaises, à part.
 export const EN_FORMULAIRES_TACHES = {
+  "La tâche « {titre} » n'a pas été ajoutée. {message}": "The task “{titre}” was not added. {message}",
   "Cette tâche a changé ailleurs : rien n'a été écrasé, la liste est mise à jour.": "This task changed elsewhere: nothing was overwritten, the list is updated.",
   "Pas de réponse pour « {titre} » : rien n'est confirmé.": "No answer for “{titre}”: nothing is confirmed.",
   "Seul le client a été enregistré.": "Only the client was saved.",
