@@ -33,6 +33,7 @@ const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\
 ok(migrations.at(-1) === "migration-132-whatsapp-message-nuit.sql" || migrations.includes("migration-132-whatsapp-message-nuit.sql"), "la migration 132 passe après les autres");
 for (const f of migrations) await db.exec(lire(f));
 await db.exec(lire("migration-132-whatsapp-message-nuit.sql"));
+await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
 ok(true, "la migration 132 se rejoue sans erreur");
 
 async function essaie(userId, sql, params) {
@@ -156,7 +157,18 @@ ok((await reserver(deja2.message_id)).length === 0, "Nani a déjà écrit depuis
 // Une réponse de la veille au soir (avant le début de la nuit) n'empêche rien.
 const veille = await ranger("+66811110020", { sens: "sortant", origine: "app", type: "text", texte: "See you", medias: [], telnyx_id: "tx-n3", envoye_le: iso(maintenant - 4 * 3600_000) });
 const apres = await client("+66811110020");
-ok(veille && (await reserver(apres.message_id)).length === 1, "une réponse d'avant le début de la nuit n'empêche pas le message");
+ok(veille && (await reserver(apres.message_id)).length === 0, "migration 134 : quelqu'un à qui l'équipe a écrit avant cette nuit ne reçoit rien");
+// ---- Migration 134 : seulement les personnes qui n'avaient jamais écrit -------------------------------------------------------------
+await client("+66811110090", { envoye_le: iso(maintenant - 4 * 3600_000) });
+await rien("un client qui avait déjà écrit avant cette nuit ne reçoit rien", "+66811110090");
+await rien("une conversation ouverte avant cette nuit (anciens messages purgés) ne reçoit rien", "+66811110091", (c) => poser(c, "created_at = now() - interval '5 days'"));
+const cli = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Test', 'Client') returning id", [ent.secret])).id;
+await rien("une conversation reliée à une fiche client ne reçoit rien", "+66811110092", (c) => poser(c, `client_id = '${cli}'`));
+await db.exec(lire("retour-134-whatsapp-nuit-nouveaux.sql"));
+await client("+66811110093", { envoye_le: iso(maintenant - 4 * 3600_000) });
+const ancien = await client("+66811110093");
+ok((await reserver(ancien.message_id)).length === 1, "retour de la 134 : l'ancienne règle revient");
+await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
 // Un envoi de Gestion en échec n'est pas une réponse.
 const echecG = await client("+66811110021", { envoye_le: iso(maintenant - 120_000) });
 await db.query("insert into whatsapp_messages (conversation_id, sens, origine, type, texte, envoye_le, statut_envoi, erreur_envoi) values ($1, 'sortant', 'gestion', 'text', 'x', $2, 'echec', 'telnyx_refuse')", [echecG.conversation_id, iso(maintenant - 100_000)]);
@@ -390,6 +402,7 @@ ok(/order by d\.recu_le asc/.test(ordre), "les conversations sont prises de la p
 await db.query("update whatsapp_reglages set nuit_debut = '22:00', nuit_fin = '06:00' where organisation_id = $1", [ORG]);
 await db.exec("alter table whatsapp_reglages add constraint whatsapp_reglages_nuit_heures_check check (nuit_debut <> nuit_fin)");
 await db.exec(lire("migration-132-whatsapp-message-nuit.sql"));
+await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
 const def = (await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'whatsapp_reglages_nuit_heures_check'")).d;
 ok(/whatsapp_nuit_plage_valide/.test(def), "la contrainte des heures d'une version de travail est remplacée");
 let contrainte = null;
@@ -417,6 +430,7 @@ ok(reste.c === 0 && reste.t === null && reste.f === 0, "le retour en arrière en
 await client("+66811110040");
 ok(true, "après le retour, un message se range toujours (aperçu et recalcul d'avant)");
 await db.exec(lire("migration-132-whatsapp-message-nuit.sql"));
+await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
 ok(true, "la migration repasse après le retour en arrière");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
