@@ -2,6 +2,9 @@
 // et G2 (slugs et uuid d'organisation en dur), en cliquet. Règles et mode d'emploi dans aides-code-en-dur.js.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const a = require("./aides-code-en-dur.js");
 
 const plafonds = a.lirePlafonds();
@@ -118,6 +121,25 @@ test("G2 SQL : slug testé et uuid, sauf commentaire ou ligne de reprise marqué
   assert.deepEqual(sql("-- where slug = 'ztp'\n/* slug in ('a') */ select 1 where slug = p_slug;"), []);
   assert.deepEqual(sql(`create policy "voir l'équipe" on t using (true);\n-- where slug = 'ztp'\nselect 1;`), []);
   assert.deepEqual(sql("insert into t values ('00000000-0000-0000-0000-00000000a000'); -- code-en-dur: reprise Zwald"), []);
+});
+
+test("aucun nom de fichier ni de dossier n'exempte : seuls les chemins exacts le font", () => {
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), "code-en-dur-"));
+  const poser = (f, texte) => { fs.mkdirSync(path.dirname(path.join(racine, f)), { recursive: true }); fs.writeFileSync(path.join(racine, f), texte); };
+  for (const d of ["src/gestion/js", "supabase/functions", "docs/gestion"]) fs.mkdirSync(path.join(racine, d), { recursive: true });
+  const JS = 'tr("Nani"); x.slug === "taxi";';
+  const lus = ["src/gestion/js/neuf-demo.mjs", "src/gestion/js/vendor/x.mjs", "src/gestion/js/sous/textes-thai.mjs", "src/gestion/commun/x.mjs", "src/gestion/sw.js", "supabase/functions/a/store-local.mjs", "supabase/functions/a/x.cjs", "supabase/functions/a/x.tsx", "supabase/functions/a/vendor/tarifs-ia.js"];
+  for (const f of lus) poser(f, JS);
+  poser("src/gestion/index.html", "<!-- Mook --><title>Zwald</title>");
+  poser("supabase/functions/a/x.json", '{ "slug": "taxi", "nom": "Nani" }');
+  for (const f of ["src/gestion/js/demo-site.mjs", "src/gestion/vendor/lib.js"]) poser(f, JS);
+  poser("src/gestion/js/i18n-en-essai.mjs", 'export const EN_ESSAI = { "Nani": "Nani" }; export const autre = tr("Nani");');
+  const releve = a.releverTout(racine);
+  const vus = (c) => Object.keys(a.compter(releve[c])).sort();
+  assert.deepEqual(vus("G1"), [...lus, "src/gestion/index.html", "src/gestion/js/i18n-en-essai.mjs", "supabase/functions/a/x.json"].sort());
+  assert.deepEqual(a.compter(releve.G1)["src/gestion/js/i18n-en-essai.mjs"], { Nani: 1 }, "les paires d'un dictionnaire seules sont écartées");
+  assert.deepEqual(vus("G2"), [...lus, "supabase/functions/a/x.json"].sort());
+  fs.rmSync(racine, { recursive: true, force: true });
 });
 
 test("cliquet : une hausse ou une entrée nouvelle échoue, et « baisser » ne monte jamais un plafond", () => {

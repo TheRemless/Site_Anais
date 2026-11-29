@@ -65,6 +65,10 @@
   "src/gestion/js/whatsapp-calc.mjs": {
    "Telnyx": 2
   },
+  "src/gestion/sw.js": {
+   "Zwald": 2,
+   "GitHub": 2
+  },
   "supabase/functions/agent/ameliorer.js": {
    "GitHub": 1
   },
@@ -274,6 +278,12 @@
    "Nani": 8,
    "THB": 1,
    "CHF": 1
+  },
+  "src/gestion/index.html": {
+   "Zwald": 3
+  },
+  "src/gestion/manifest.webmanifest": {
+   "Zwald": 6
   }
  },
  "G1b": {

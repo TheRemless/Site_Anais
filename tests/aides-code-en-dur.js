@@ -17,20 +17,38 @@ const acorn = require("acorn");
 
 const RACINE = path.join(__dirname, "..");
 const PLAFONDS = path.join(__dirname, "code-en-dur-plafonds.json");
+const APPLI = "src/gestion";
 const FRONT = "src/gestion/js";
 const FONCTIONS = "supabase/functions";
 const SQL = "docs/gestion";
 // Les migrations antérieures sont déjà passées en production : G2 ne regarde que les suivantes.
 const PREMIERE_MIGRATION = 156;
 
+// ---------- Ce qui est lu, et les exceptions, toutes en chemins exacts ----------
+// Tout le code et les textes de l'application et des fonctions. Un nom de fichier ou de dossier n'exempte rien : seule cette liste le fait.
+const CODE = /\.(?:mjs|js|cjs|ts|tsx|jsx)$/;
+const TEXTE = /\.(?:html|webmanifest|json)$/;
+const BIBLIOTHEQUES = "src/gestion/vendor/"; // bibliothèques de tiers, recopiées telles quelles
+const DEMO = new Set([
+  "agent-demo", "agent-vouchers-demo", "agent-whatsapp-demo", "brochure-demo", "demo-agence", "demo-assistant", "demo-etapes", "demo-photos",
+  "demo-pret", "demo-site", "demo-stats", "demo-type-contact", "demo-whatsapp", "store-local",
+].map((n) => `${FRONT}/${n}.mjs`));
+const EDITEUR = `${FRONT}/views/admin.mjs`; // écran réservé à l'éditeur (G1, G1b)
+const THAI = `${FRONT}/textes-thai.mjs`; // textes thaïs de départ (G1, G1b)
+const EXEMPLES_GRIS = `${FRONT}/exemples.mjs`; // paires d'exemples (G1, G1b) ; slugs jusqu'au lot L3 (G2)
+const TARIFS = `${FONCTIONS}/_socle/tarifs-ia.js`; // noms de modèles (fournisseurs seulement)
+const CLASSEMENT_SECRETS = `${FONCTIONS}/secrets-classes.json`; // nomme les secrets, lu par G5
+// Dictionnaires anglais : leurs paires « texte français → traduction » recopient les clés de tr() ; tout le reste du fichier est lu.
+const DICTIONNAIRE = /^src\/gestion\/js\/i18n-en(?:-[a-z0-9-]+)?\.mjs$/;
+
 const lister = (dossier, filtre, racine = RACINE) => {
   const sortie = [];
   const voir = (rel) => {
     for (const e of fs.readdirSync(path.join(racine, rel), { withFileTypes: true })) {
       const chemin = `${rel}/${e.name}`;
-      if (e.isDirectory()) {
-        if (e.name !== "vendor" && e.name !== "node_modules") voir(chemin);
-      } else if (filtre(e.name)) sortie.push(chemin);
+      if (chemin.startsWith(BIBLIOTHEQUES) || `${chemin}/` === BIBLIOTHEQUES) continue;
+      if (e.isDirectory()) voir(chemin);
+      else if (filtre(e.name)) sortie.push(chemin);
     }
   };
   voir(dossier);
@@ -193,24 +211,26 @@ const FOURNISSEURS = new Set(["Anthropic", "Telnyx", "GitHub", "Supabase"]);
 // « SUPABASE_URL » : le nom d'un secret, classé par G5, n'est pas un texte.
 const NOM_DE_SECRET = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
 
-const estDemo = (nom) => /^demo-.*\.mjs$|-demo\.mjs$/.test(nom) || nom === "store-local.mjs";
-// Démo, dictionnaires anglais (miroirs des clés), écran réservé à l'éditeur, textes thaïs de départ.
-const horsG1Front = (f) => {
-  const nom = path.basename(f);
-  return estDemo(nom) || /^i18n-en.*\.mjs$/.test(nom) || nom === "textes-thai.mjs" || f === `${FRONT}/views/admin.mjs`;
-};
+const horsG1Front = (f) => DEMO.has(f) || f === THAI || f === EDITEUR;
+// Les paires « "français": "anglais" » d'un dictionnaire.
+function pairesDictionnaire(fichier, ast) {
+  const paires = [];
+  if (DICTIONNAIRE.test(fichier)) parcourir(ast, (n) => void (n.type === "Property" && !n.computed && texteColle(n.value) !== null && paires.push([n.start, n.end])));
+  return paires;
+}
+const ecartes = (fichier, ast) => [...pairesExemples(fichier, ast), ...pairesDictionnaire(fichier, ast)];
 
 // exemples.mjs : le premier élément de chaque paire est l'exemple réservé à l'organisation d'origine et à sa démo.
 function pairesExemples(fichier, ast) {
   const paires = [];
-  if (path.basename(fichier) === "exemples.mjs") parcourir(ast, (n) => void (n.type === "ArrayExpression" && n.elements.length === 2 && n.elements[0] && paires.push([n.elements[0].start, n.elements[0].end])));
+  if (fichier === EXEMPLES_GRIS) parcourir(ast, (n) => void (n.type === "ArrayExpression" && n.elements.length === 2 && n.elements[0] && paires.push([n.elements[0].start, n.elements[0].end])));
   return paires;
 }
 const dans = (plages, position) => plages.some(([a, b]) => position >= a && position < b);
 
 function g1Front(fichier, source) {
   const ast = analyser(source);
-  const paires = pairesExemples(fichier, ast);
+  const paires = ecartes(fichier, ast);
   const textes = textesTraduits(ast, (n) => dans(paires, n.start));
   return resultat(fichier, textes.flatMap((t) => chercher(sansAccents(t.valeur), t.ligne, REGLES_G1)), lireLexique(source).marqueurs);
 }
@@ -220,7 +240,7 @@ const DANS_LE_CODE = new Set(["Nani", "Anaïs", "Jérémy", "Mook", "Mr Brown", 
 function g1b(fichier, source) {
   const ast = analyser(source);
   // Déjà lus par G1 : les textes passés à tr(), N_() et pluriel().
-  const lus = pairesExemples(fichier, ast);
+  const lus = ecartes(fichier, ast);
   parcourir(ast, (n) => void (estTraduction(n) && n.arguments.slice(0, n.callee.name === "pluriel" ? 3 : 1).forEach((x, k) => (n.callee.name !== "pluriel" || k > 0) && lus.push([x.start, x.end]))));
   const { litteraux, motifs, code, marqueurs } = lireLexique(source);
   const regles = REGLES_G1.filter(([r]) => DANS_LE_CODE.has(r));
@@ -233,7 +253,7 @@ function g1b(fichier, source) {
 
 function g1Fonction(fichier, source) {
   const { litteraux, motifs, code, marqueurs } = lireLexique(source);
-  const regles = path.basename(fichier) === "tarifs-ia.js" ? REGLES_G1.filter(([r]) => !FOURNISSEURS.has(r)) : REGLES_G1;
+  const regles = fichier === TARIFS ? REGLES_G1.filter(([r]) => !FOURNISSEURS.has(r)) : REGLES_G1;
   const textes = litteraux.filter((l) => !NOM_DE_SECRET.test(l.valeur));
   return resultat(fichier, [
     ...textes.flatMap((l) => chercher(sansAccents(l.valeur), l.ligne, regles)),
@@ -246,6 +266,10 @@ function g1Sql(fichier, source) {
   const { code, marqueurs } = lireSql(source);
   return resultat(fichier, chercher(sansAccents(code), 1, [...REGLES_G1, ...REGLES_G1_CODE]), marqueurs);
 }
+
+// Pages, manifeste et JSON : tout le texte, commentaires HTML ôtés.
+const sansCommentairesHtml = (s) => s.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ""));
+const g1Texte = (fichier, source) => resultat(fichier, chercher(sansAccents(sansCommentairesHtml(source)), 1, [...REGLES_G1, ...REGLES_G1_CODE]), []);
 
 // ---------- G2 : slugs et uuid d'organisation en dur ----------
 
@@ -265,10 +289,14 @@ const REGLES_G2 = [
 const SLUG_DANS_UN_MOTIF = new RegExp(`(?<![a-z-])${SLUGS}(?![a-z-])`, "g");
 const REGLES_G2_SQL = [["slug en SQL", /slug\s+(?:not\s+)?in\s*\(\s*'|slug\s*(?:=|<>|!=)\s*(?:any\s*\()?\s*(?:array\s*\[\s*)?'/gi], ["slug écrit", new RegExp(`'${SLUGS}'`, "g")], UUID];
 
-const horsG2 = (f) => estDemo(path.basename(f)) || f === `${FRONT}/exemples.mjs`; // exemples.mjs : jusqu'au lot L3
+const horsG2 = (f) => DEMO.has(f) || f === EXEMPLES_GRIS;
+const g2Texte = (fichier, source) => resultat(fichier, chercher(sansCommentairesHtml(source), 1, [["slug écrit", new RegExp(`["']${SLUGS}["']`, "g")], UUID]), []);
 
 const g2Js = (fichier, source) => {
-  const { code, marqueurs, litteraux, motifs, cles } = lireLexique(source);
+  const lexique = lireLexique(source);
+  const { code, marqueurs, motifs, cles } = lexique;
+  const paires = DICTIONNAIRE.test(fichier) ? pairesDictionnaire(fichier, analyser(source)) : [];
+  const litteraux = lexique.litteraux.filter((l) => !dans(paires, l.debut));
   const ecrits = [...litteraux, ...cles].filter((l) => SLUG_SEUL.test(l.valeur)).map((l) => ({ regle: "slug écrit", ligne: l.ligne, extrait: l.valeur }));
   return resultat(fichier, [
     ...chercher(code, 1, REGLES_G2), ...ecrits,
@@ -333,13 +361,19 @@ function releverTout(racine = RACINE) {
     try { return controle(f, lire(f)); }
     catch (e) { throw new Error(`${f} : ${e.message}`); }
   };
-  const front = lister(FRONT, (n) => /\.m?js$/.test(n), racine);
-  const fonctions = lister(FONCTIONS, (n) => /\.(?:js|mjs|ts)$/.test(n), racine);
+  const appli = lister(APPLI, (n) => CODE.test(n) || TEXTE.test(n), racine);
+  const fonctions = lister(FONCTIONS, (n) => CODE.test(n) || TEXTE.test(n), racine).filter((f) => f !== CLASSEMENT_SECRETS);
   const migrations = lister(SQL, (n) => Number(/^migration-(\d+)-.*\.sql$/.exec(n)?.[1] ?? 0) >= PREMIERE_MIGRATION, racine);
+  // Un fichier à syntaxe propre (tsx, jsx) ne se découpe pas : il se lit comme un texte.
+  const lisible = (f) => CODE.test(f) && !/\.[tj]sx$/.test(f);
+  const front = appli.filter((f) => lisible(f) && f.startsWith(`${FRONT}/`));
+  // Le reste de l'application (service worker, page hors ligne) : toutes les chaînes, comme une fonction.
+  const autres = [...appli.filter((f) => lisible(f) && !f.startsWith(`${FRONT}/`)), ...fonctions.filter(lisible)];
+  const textes = [...appli, ...fonctions].filter((f) => !lisible(f));
   return {
-    G1: [...front.filter((f) => !horsG1Front(f)).map((f) => sur(g1Front, f)), ...fonctions.map((f) => sur(g1Fonction, f)), ...migrations.map((f) => sur(g1Sql, f))],
+    G1: [...front.filter((f) => !horsG1Front(f)).map((f) => sur(g1Front, f)), ...autres.map((f) => sur(g1Fonction, f)), ...textes.map((f) => sur(g1Texte, f)), ...migrations.map((f) => sur(g1Sql, f))],
     G1b: front.filter((f) => !horsG1Front(f)).map((f) => sur(g1b, f)),
-    G2: [...[...front, ...fonctions].filter((f) => !horsG2(f)).map((f) => sur(g2Js, f)), ...migrations.map((f) => sur(g2Sql, f))],
+    G2: [...[...front, ...autres].filter((f) => !horsG2(f)).map((f) => sur(g2Js, f)), ...textes.map((f) => sur(g2Texte, f)), ...migrations.map((f) => sur(g2Sql, f))],
     G4: front.filter((f) => f.startsWith(`${FRONT}/views/`) || new RegExp(`^${FRONT}/[^/]*-calc\\.mjs$`).test(f)).map((f) => sur(g4, f)),
   };
 }
