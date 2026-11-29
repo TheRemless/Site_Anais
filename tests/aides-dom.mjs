@@ -253,9 +253,30 @@ class Element extends Noeud {
     xs.forEach((x, i) => this._inserer(x, i));
   }
   insertBefore(x, ref) {
+    // Comme le navigateur : un nœud déjà dans ce parent est d'abord retiré, puis posé juste avant `ref`.
+    if (x instanceof Noeud) x.remove();
     const i = ref ? this.childNodes.indexOf(ref) : -1;
     this._inserer(x, i >= 0 ? i : this.childNodes.length);
     return x;
+  }
+  // Attributs, copie et texte HTML (mise à jour sur place de l'écran WhatsApp, 29.11.2026).
+  get attributes() {
+    return [...this.attributs].map(([name, value]) => ({ name, value }));
+  }
+  get lastElementChild() {
+    const l = this.children;
+    return l[l.length - 1] || null;
+  }
+  get outerHTML() {
+    const attrs = [...this.attributs].map(([k, v]) => ` ${k}="${v}"`).join("");
+    return `<${this.localName}${attrs}>${this.childNodes.map((n) => (n instanceof Element ? n.outerHTML : n.textContent)).join("")}</${this.localName}>`;
+  }
+  cloneNode(profond = false) {
+    const c = new Element(this.localName);
+    for (const [k, v] of this.attributs) c.attributs.set(k, v);
+    Object.assign(c.dataset, this.dataset);
+    if (profond) for (const n of this.childNodes) c.append(n instanceof Element ? n.cloneNode(true) : new Texte(n.textContent));
+    return c;
   }
   replaceChildren(...xs) {
     this.textContent = "";

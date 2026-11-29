@@ -173,7 +173,7 @@ function formulaireMessage(m, apres) {
     h("div", { class: "grille-form" }, champ(tr("Titre"), titre), champ(tr("Usage"), cle, tr("Quand l'outil propose ce message. Le même usage dans plusieurs langues : le bon est proposé selon la langue.")), champ(tr("Langue"), langue)),
     h("label", { class: "case", for: "m-actif" }, actif, tr("Proposer ce message")),
     h("p", { class: "aide" }, tr("Décoché, ni ce message ni le modèle de départ du même usage ne sont proposés : l'usage est désactivé dans cette langue.")),
-    champ(tr("Texte"), corps, tr("Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}. Envoi d'une facture : {bonjour} {numero} {total}")),
+    champ(tr("Texte"), corps, tr("Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}, seul {pickup} donne l'heure « around » d'un ramassage partagé. Envoi d'une facture : {bonjour} {numero} {total}")),
     h("div", { class: "actions" }, m.id ? h("button", { class: "danger", type: "button", onclick: async () => {
       // Supprimer le seul message d'un usage fait revenir le modèle de départ : on le dit, et on renvoie vers « Proposer ce message ».
       const defautRevient = defautsEntreprise().some((d) => d.cle === m.cle && d.langue === m.langue && !messagesTypes().some((x) => x.id !== m.id && x.cle === m.cle && x.langue === m.langue));
@@ -252,7 +252,7 @@ export function vueMessages() {
   dessiner();
   return h(
     "div",
-    { "data-titre": tr("Messages") },
+    { "data-titre": tr("Messages types") },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Messages types")), h("p", { class: "sous" }, modeTaxi() ? tr("Au client : confirmation, avis. Au chauffeur : la commission des courses de la veille. À copier depuis une réservation.") : tr("Au client : confirmation, rappel de la veille, avis, météo, réponse à une demande. À copier depuis une réservation ou une demande."))), admin ? h("div", { class: "entete-actions" }, manquants.length ? h("button", { class: "secondaire", type: "button", onclick: ajouterManquants }, tr("Ajouter les modèles manquants")) : null, h("button", { class: "secondaire", type: "button", onclick: remettre }, tr("Remettre ceux de départ")), h("button", { class: "principal", type: "button", onclick: () => ouvrir({}) }, tr("Nouveau message"))) : null),
     sousVoucher && sousVoucher.defaut ? h("p", { class: "aide note-voucher" }, tr("Utilisé sous le voucher : le modèle de départ « {titre} ».", { titre: sousVoucher.titre }), admin ? ` ${tr("Ajoutez les modèles manquants pour le modifier.")}` : "") : null,
     tous.length > 4 ? barre.noeud : null,

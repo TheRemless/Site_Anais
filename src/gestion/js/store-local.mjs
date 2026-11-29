@@ -17,11 +17,39 @@ import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
+// Vocal de la démonstration (WA-23) : deux secondes de son fabriquées en WAV, sans fichier ni réseau.
+let vocalDemoUrl = null;
+function vocalDemo() {
+  if (vocalDemoUrl) return vocalDemoUrl;
+  const taux = 8000;
+  const n = taux * 2;
+  const octets = new Uint8Array(44 + n);
+  const vue = new DataView(octets.buffer);
+  const ecrire = (i, t) => [...t].forEach((c, k) => (octets[i + k] = c.charCodeAt(0)));
+  ecrire(0, "RIFF");
+  vue.setUint32(4, 36 + n, true);
+  ecrire(8, "WAVEfmt ");
+  vue.setUint32(16, 16, true);
+  vue.setUint16(20, 1, true);
+  vue.setUint16(22, 1, true);
+  vue.setUint32(24, taux, true);
+  vue.setUint32(28, taux, true);
+  vue.setUint16(32, 1, true);
+  vue.setUint16(34, 8, true);
+  ecrire(36, "data");
+  vue.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) octets[44 + i] = 128 + Math.round(40 * Math.sin((2 * Math.PI * 330 * i) / taux) * Math.min(1, (n - i) / 800, i / 800));
+  let binaire = "";
+  for (const o of octets) binaire += String.fromCharCode(o);
+  vocalDemoUrl = `data:audio/wav;base64,${btoa(binaire)}`;
+  return vocalDemoUrl;
+}
 import { conversationPret } from "./demo-pret.mjs";
 import { conversationTypeDeduit } from "./demo-type-contact.mjs";
 import { etapeManuelleLocale, faitsDemo } from "./demo-etapes.mjs";
 import { marqueUnifiee, partageReciproque, partageClientsPermisUnifie, doublonsLocaux, peutFusionnerPaire } from "./espace-unifie-calc.mjs";
 import { marqueEntite, lecteurWhatsApp, apercuDepuisMessages, nettoyerNom } from "./whatsapp-calc.mjs";
+import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
@@ -93,6 +121,9 @@ export function creer() {
     }
     // Organisations (migration 42) et éditeur du logiciel (migration 45) : posés aussi dans une démo déjà enregistrée dans ce navigateur.
     if (!data.organisations) data.organisations = [{ id: ORG_DEMO, nom: "Organisation démo", fuseau: "Asia/Bangkok", langue: "en", statut: "actif", options: [], created_at: aujourdhui() }];
+    // Contexte d'organisation (migration 157) : les colonnes existent dans la démo comme en base. L'organisation de démo garde la Thaïlande,
+    // l'indicatif +66 et le format suisse (sa reprise) ; l'agence neutre et les organisations créées en démo n'ont rien (défaut neutre).
+    for (const o of data.organisations) if (!("pays" in o)) Object.assign(o, o.id === ORG_DEMO && !AGENCE ? { pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } : { pays: null, indicatif: null, locale: null, devise: null });
     for (const e of data.entites) if (!e.organisation_id) e.organisation_id = ORG_DEMO;
     for (const p of data.profils) if (!("organisation_id" in p)) p.organisation_id = ORG_DEMO;
     // L'éditeur a son compte dans l'organisation de démo (comme Jérémy chez Zwald) : elle n'est pas un de ses clients.
@@ -185,6 +216,8 @@ export function creer() {
     // conversation de l'Assistant dans chaque entreprise. Posé une fois, aussi dans une démo déjà enregistrée.
     const sansUnifie = !AGENCE && !data.demo_unifie;
     if (sansUnifie) semerUnifie();
+    // Assistant, vague 2 (audit produit AS-03) : posé une fois, aussi dans une démo déjà enregistrée.
+    if (!AGENCE && !data.demo_assistant_v2) (semerAssistantV2(), (data.demo_assistant_v2 = true));
     // Apporteurs d'affaires (migration 68) : posés une fois, aussi dans une démo déjà enregistrée.
     const sansApporteurs = !AGENCE && !data.demo_apporteurs;
     if (sansApporteurs) semerApporteurs();
@@ -203,6 +236,18 @@ export function creer() {
     let pose = false;
     for (const [s, c] of [[a.id, b.id], [b.id, a.id]]) if (!data.partages_clients.some((p) => p.source_id === s && p.cible_id === c)) (data.partages_clients.push({ source_id: s, cible_id: c, organisation_id: a.organisation_id }), (pose = true));
     return pose;
+  }
+  // La conversation semée de l'Assistant n'est plus vide, et l'Assistant est allumé dans les entreprises de la démo (la personne peut
+  // l'éteindre dans Réglages). Échange inventé, aucun vrai client.
+  function semerAssistantV2() {
+    data.agent_messages = data.agent_messages || [];
+    for (const e of data.entites) if (data.reglages && data.reglages[e.id]) data.reglages[e.id].agent_ia = true;
+    const c = (data.agent_conversations || []).find((x) => x.titre === "Transfert aéroport de Krabi" && !data.agent_messages.some((m) => m.conversation_id === x.id));
+    if (!c) return;
+    const le = c.cree_le || new Date().toISOString();
+    const suivant = () => data.agent_messages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0) + 1;
+    data.agent_messages.push({ id: suivant(), conversation_id: c.id, role: "user", contenu: [{ type: "text", text: "Transfert samedi pour 2 personnes de Hotel Sunset, Klong Dao à Krabi Airport, vol intérieur à 18:00." }], cree_le: le, auteur_id: c.user_id });
+    data.agent_messages.push({ id: suivant(), conversation_id: c.id, role: "assistant", contenu: [{ type: "text", text: "Vol intérieur à 18:00 : arrivée à l'aéroport à 16:00 au plus tard. Avec la route et le ferry, pickup vers 13:15 à Hotel Sunset, Klong Dao. Le prix reste à fixer par vous. Dites-moi les bagages et je prépare le dossier." }], cree_le: le, auteur_id: c.user_id });
   }
   function semerUnifie() {
     data.demo_unifie = 1;
@@ -282,6 +327,8 @@ export function creer() {
   };
   charge();
   const ecouteurs = new Set();
+  // Canal WhatsApp de la démonstration (bouchon de mesure) : son rappel, son état, et qui prévenir de cet état.
+  let canalDemo = null;
 
   // Résumé d'un dossier, comme le tient la base : seul le droit « montants » donne accès aux chiffres.
   const avecResume = (d, finances) => {
@@ -309,14 +356,17 @@ export function creer() {
   const financesDe = (entiteId) => permissionsDans(contexte(), entiteId).includes("finances.voir");
   // Boîte WhatsApp, comme whatsapp_admin et whatsapp_lit (migration 58) : un administrateur de Secret ou de Taxi lit les conversations de son
   // entreprise ; une conversation à trier se lit par un administrateur de l'une des deux.
-  const adminWhatsApp = (entiteId) => {
+  // Lot D (migration 146) : par permission, comme whatsapp_peut. adminWhatsApp garde son sens d'avant en base (répondre).
+  const peutWhatsApp = (entiteId, droit) => {
     const e = data.entites.find((x) => x.id === entiteId);
-    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), voitTout: voitTout(contexte(), entiteId) });
+    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), droit });
   };
+  const adminWhatsApp = (entiteId) => peutWhatsApp(entiteId, "whatsapp.repondre");
   // Migration 63 : la boîte est commune en LECTURE (un administrateur de Secret ou de Taxi lit toutes les conversations de l'organisation) ;
   // les écritures demandent toujours d'administrer l'entreprise de la conversation (whatsapp_ecrit).
-  const adminUneDesDeux = () => data.entites.some((e) => e.organisation_id === monOrg() && marqueEntite(e) && adminWhatsApp(e.id));
-  const litWhatsApp = (entiteId) => (!entiteId || (data.entites.find((e) => e.id === entiteId) || {}).organisation_id === monOrg()) && adminUneDesDeux();
+  const unDesDeux = (droit) => data.entites.some((e) => e.organisation_id === monOrg() && marqueEntite(e) && peutWhatsApp(e.id, droit));
+  const adminUneDesDeux = () => unDesDeux("whatsapp.repondre");
+  const litWhatsApp = (entiteId) => (!entiteId || (data.entites.find((e) => e.id === entiteId) || {}).organisation_id === monOrg()) && unDesDeux("whatsapp.lire");
   const ecritWhatsApp = (entiteId) => (entiteId ? adminWhatsApp(entiteId) : adminUneDesDeux());
   const conversationLue = (id) => data.whatsapp_conversations.find((c) => c.id === id && c.organisation_id === monOrg() && litWhatsApp(c.entite_id)) || null;
   // L'Assistant lit la boîte (PR A, agent-whatsapp-lecture.mjs) : les mêmes lignes que la base rendrait à la fonction « agent » avec la
@@ -401,6 +451,8 @@ export function creer() {
     if (table === "whatsapp_propositions") {
       if (ligne.statut !== "a_faire" || !["traitee", "ignoree"].includes(patch.statut) || !conversationEcrite(ligne.conversation_id) || (ligne.entite_id && !adminWhatsApp(ligne.entite_id))) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
       Object.assign(patch, { traitee_le: new Date().toISOString(), traitee_par: utilisateur.user_id, traitee_par_quoi: "outil" });
+      // Comme le déclencheur de la migration 136 : une proposition qui n'est plus à faire emporte ses brouillons.
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => b.proposition_id !== ligne.id);
       return;
     }
     if (table !== "whatsapp_conversations") return;
@@ -622,7 +674,7 @@ export function creer() {
         const nomOrg = String(corps.organisation || "").trim().slice(0, 120);
         if (!nomOrg) return { erreur: "organisation_invalide" };
         if (data.profils.some((p) => (p.email || "").toLowerCase() === email)) return { erreur: "deja_inscrit" };
-        const org = { id: uid(), nom: nomOrg, fuseau: corps.fuseau || "Asia/Bangkok", langue: corps.langue === "fr" ? "fr" : "en", statut: "actif", options: [], created_at: new Date().toISOString() };
+        const org = { id: uid(), nom: nomOrg, fuseau: corps.fuseau || "Asia/Bangkok", langue: corps.langue === "fr" ? "fr" : "en", statut: "actif", options: [], pays: null, indicatif: null, locale: null, devise: null, created_at: new Date().toISOString() };
         data.organisations.push(org);
         const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: true, plateforme: false, actif: true, organisation_id: org.id, langue: org.langue, connecte_le: null, created_at: new Date().toISOString() };
         data.profils.push(p);
@@ -783,11 +835,38 @@ export function creer() {
     // Boîte WhatsApp. En direct comme le reste de la démo (même liste d'écouteurs, prévenue à chaque écriture d'un autre onglet).
     ecouterWhatsApp(tables, rappel, { surEtat = () => {} } = {}) {
       const arreter = this.ecouter(tables, rappel);
-      // Pas de Realtime en démonstration : le « canal » est toujours là, aucun repli ni pastille.
+      // Pas de Realtime en démonstration : le « canal » est toujours là, aucun repli ni pastille, sauf coupure simulée (bouchon ci-dessous).
+      canalDemo = { rappel, surEtat, etat: "abonne" };
       setTimeout(() => surEtat("abonne"), 0);
-      return arreter;
+      return () => {
+        arreter();
+        canalDemo = null;
+      };
     },
-    etatDirect: () => ({ direct: "abonne", whatsapp: "abonne" }),
+    etatDirect: () => ({ direct: "abonne", whatsapp: canalDemo ? canalDemo.etat : "abonne" }),
+    // Bouchon du canal WhatsApp (29.11.2026, mesure de l'écran fluide, scripts/whatsapp-mesure-demo.js) : un événement Realtime avec sa charge
+    // utile, comme Supabase la donne (eventType, new, old). Canal coupé : l'événement est perdu, comme en vrai (aucun rejeu à la reconnexion).
+    simulerEvenementWhatsApp(table, charge) {
+      if (!canalDemo || canalDemo.etat !== "abonne") return false;
+      canalDemo.rappel(table, charge);
+      return true;
+    },
+    // L'état du canal simulé : « coupe » (CHANNEL_ERROR, TIMED_OUT, CLOSED), « reconnexion », « abonne ».
+    simulerCanalWhatsApp(etatCanal) {
+      if (!canalDemo) return false;
+      canalDemo.etat = etatCanal;
+      canalDemo.surEtat(etatCanal);
+      return true;
+    },
+    // Un statut d'envoi qui change (sent, finalized, read), annoncé par le canal simulé.
+    async simulerStatutWhatsApp(messageId, statut) {
+      const m = data.whatsapp_messages.find((x) => x.id === messageId);
+      if (!m) return null;
+      Object.assign(m, { statut_envoi: statut, statut_le: new Date().toISOString() });
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "UPDATE", new: { id: m.id, conversation_id: m.conversation_id } });
+      return structuredClone(m);
+    },
     async reveillerDirect() {},
     // Relecture ciblée de la boîte WhatsApp, avec les mêmes droits que le chargement complet.
     async chargerWhatsApp() {
@@ -800,9 +879,18 @@ export function creer() {
       const d = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && m.sens === "entrant").map((m) => m.envoye_le).sort().pop();
       return d || null;
     },
-    async whatsappMessages(conversationId) {
+    // Comme la base : quelques messages par identifiant, ceux de cette conversation seulement.
+    async whatsappMessagesIds(conversationId, ids) {
       if (!conversationLue(conversationId)) return [];
-      return structuredClone(data.whatsapp_messages.filter((m) => m.conversation_id === conversationId).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le)));
+      const voulus = new Set(ids || []);
+      return structuredClone(data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && voulus.has(m.id)));
+    },
+    async whatsappMessages(conversationId, { limite = 500, avant = "" } = {}) {
+      if (!conversationLue(conversationId)) return [];
+      // `avant` : curseur { le, id } comme la base (R371-03), même ordre que l'écran.
+      const tous = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && (!avant || avantCurseur(m, avant))).sort(ordreMessages);
+      // Comme la base : les plus récents seulement quand on en demande moins (repli de l'écran WhatsApp).
+      return structuredClone(limite < 500 || avant ? tous.slice(-Math.min(500, limite)) : tous);
     },
     // Comme whatsapp_rechercher (migration 67) : seulement les conversations que la personne lit, jamais un contact personnel (PR B).
     async whatsappRechercher(q, { lim = 20 } = {}) {
@@ -929,13 +1017,15 @@ export function creer() {
     // Le navigateur de démo ne garde aucun fichier : pas de lien, l'écran le dit. Sauf les photos dessinées de la conversation de démo
     // (demo-photos.mjs), rendues après un court délai, comme un lien signé demandé au stockage.
     async whatsappLienMedia(media) {
+      if (media && String(media.chemin || "").startsWith("demo-vocal:")) return vocalDemo();
       const image = imagePhotoDemo(media && media.chemin);
       if (!image) return null;
       await new Promise((r) => setTimeout(r, 150 + Math.round(Math.random() * 600)));
       return image;
     },
     // Démonstration : un message du client arrive dans une conversation, comme l'écrirait le webhook (vérifier le défilement en direct).
-    async simulerMessageWhatsApp(conversationId, { texte = "Another photo for you!", photo = true } = {}) {
+    // `direct` : annoncé par le canal simulé avec sa charge utile (message et conversation), au lieu de prévenir tous les écouteurs.
+    async simulerMessageWhatsApp(conversationId, { texte = "Another photo for you!", photo = true, direct = false } = {}) {
       const c = data.whatsapp_conversations.find((x) => x.id === conversationId);
       if (!c) return null;
       const le = new Date().toISOString();
@@ -943,15 +1033,154 @@ export function creer() {
       const medias = photo ? [{ type: "image", mime: "image/jpeg", legende: null, nom: `photo-${n}.jpg`, chemin: `demo/photos/${n}-1200x900.svg`, statut: "copie", taille: 120000 }] : [];
       const m = { id: uid(), conversation_id: c.id, sens: "entrant", origine: "client", type: photo ? "image" : "text", texte: photo ? null : texte, medias, envoye_le: le, recu_le: le, modifie_le: null, supprime_le: null };
       data.whatsapp_messages.push(m);
-      Object.assign(c, { dernier_message_le: le, dernier_sens: "entrant", updated_at: le }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
+      // Comme le déclencheur de la migration 138 : un message reçu sort la conversation des archives.
+      Object.assign(c, { dernier_message_le: le, dernier_sens: "entrant", updated_at: le, non_lus: (Number(c.non_lus) || 0) + 1, archivee_le: null }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
       sauve();
-      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      if (direct) {
+        this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
+        this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      } else setTimeout(() => ecouteurs.forEach((f) => f()), 0);
       return structuredClone(m);
     },
-    // Rien ne part en démonstration.
-    async whatsappEnvoyer() {
+    // Rien ne part en démonstration. Un message écrit dans le champ (identifiant d'envoi, WA-01) est ajouté au fil de la démo, avec les mêmes
+    // refus que la fonction : droit d'écrire, fenêtre de 24 h, identifiant déjà rangé (« deja_recu », migration 135).
+    async whatsappEnvoyer({ conversation_id, texte = "", envoi_id = null, proposition_id = null } = {}) {
       await new Promise((r) => setTimeout(r, 200));
-      return { demo: true };
+      if (!envoi_id) return { demo: true };
+      const c = conversationEcrite(conversation_id);
+      if (!c) return { erreur: "droit_manquant" };
+      const { fenetre, apercuDepuisMessages } = await import("./whatsapp-calc.mjs");
+      const deja = data.whatsapp_messages.find((m) => m.conversation_id === c.id && m.envoi_id === envoi_id);
+      if (deja) return { erreur: "deja_recu", message_id: deja.id };
+      if (!fenetre(data.whatsapp_messages.filter((m) => m.conversation_id === c.id)).ouverte) return { erreur: "fenetre_fermee" };
+      const propre = String(texte || "").replace(/\r\n?/g, "\n").trim();
+      if (!propre) return { erreur: "texte_vide" };
+      const maintenant = new Date().toISOString();
+      const m = { id: uid(), conversation_id: c.id, sens: "sortant", origine: "gestion", type: "text", texte: propre, medias: [], envoye_le: maintenant, recu_le: maintenant, modifie_le: null, supprime_le: null, statut_envoi: "envoye", erreur_envoi: null, statut_le: maintenant, envoi_id };
+      data.whatsapp_messages.push(m);
+      // Comme la migration 136 : le brouillon de ce qui part (message libre ou cette réponse préparée, R371-11) est vidé avec le rangement.
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id && (b.proposition_id || null) === (proposition_id || null)));
+      if (proposition_id) for (const p of data.whatsapp_propositions) if (p.conversation_id === c.id && ["a_faire", "en_cours", "envoi"].includes(p.statut)) Object.assign(p, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
+      Object.assign(c, { dernier_message_le: maintenant, dernier_sens: "sortant", non_lus: 0, updated_at: maintenant }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return { ok: true, message_id: m.id, demo: true };
+    },
+    // Photo ou document joint (WA-01, médias) : simulé, rien ne part. Mêmes refus que la fonction (droit d'écrire, fenêtre, identifiant déjà
+    // rangé, type et taille) ; le message apparaît dans le fil « envoyé », sans fichier gardé (comme en vrai).
+    async whatsappEnvoyerPiece({ conversation_id, envoi_id, legende = "", fichier } = {}) {
+      await new Promise((r) => setTimeout(r, 300));
+      const c = conversationEcrite(conversation_id);
+      if (!c) return { erreur: "droit_manquant" };
+      const { fenetre, apercuDepuisMessages } = await import("./whatsapp-calc.mjs");
+      const { natureFichier, IMAGE_MAX_OCTETS, legendeTropLongue } = await import("./whatsapp-piece-calc.mjs");
+      const deja = data.whatsapp_messages.find((m) => m.conversation_id === c.id && m.envoi_id === envoi_id);
+      if (deja) return { erreur: "deja_recu", message_id: deja.id };
+      if (!fenetre(data.whatsapp_messages.filter((m) => m.conversation_id === c.id)).ouverte) return { erreur: "fenetre_fermee" };
+      if (!fichier) return { erreur: "fichier_invalide" };
+      const n = natureFichier(fichier);
+      if (n.erreur) return { erreur: n.erreur };
+      if (n.genre === "image" && fichier.size > IMAGE_MAX_OCTETS) return { erreur: "image_trop_grosse" };
+      if (legendeTropLongue(legende)) return { erreur: "legende_trop_longue" };
+      const maintenant = new Date().toISOString();
+      const media = { type: n.genre, mime: fichier.type || null, taille: fichier.size, nom: String(fichier.name || "").slice(0, 120), statut: "piece", chemin_sortant: null };
+      const m = { id: uid(), conversation_id: c.id, sens: "sortant", origine: "gestion", type: n.genre, texte: String(legende || "").trim() || null, medias: [media], envoye_le: maintenant, recu_le: maintenant, modifie_le: null, supprime_le: null, statut_envoi: "envoye", erreur_envoi: null, statut_le: maintenant, envoi_id };
+      data.whatsapp_messages.push(m);
+      // Une pièce part comme un message libre : seul le brouillon libre est vidé (R371-11).
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id && !b.proposition_id));
+      Object.assign(c, { dernier_message_le: maintenant, dernier_sens: "sortant", non_lus: 0, updated_at: maintenant }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return { ok: true, message_id: m.id, demo: true };
+    },
+    // Notes internes (migration 139) : lues par qui lit la conversation, écrites par qui peut la ranger, effacées par leur auteur.
+    async whatsappNotes(conversationId) {
+      if (!conversationLue(conversationId)) return [];
+      return structuredClone((data.whatsapp_notes || []).filter((n) => n.conversation_id === conversationId).sort((a, b) => String(a.cree_le).localeCompare(String(b.cree_le))));
+    },
+    async whatsappAjouterNote({ conversation_id, texte = "" }) {
+      const c = conversationEcrite(conversation_id);
+      if (!c) throw new Error("droit_manquant");
+      const t = String(texte || "").trim();
+      if (!t || t.length > 2000) throw new Error("note_invalide");
+      const p = data.profils.find((x) => x.user_id === utilisateur.user_id) || {};
+      const n = { id: uid(), organisation_id: c.organisation_id, conversation_id: c.id, auteur: utilisateur.user_id, auteur_nom: (p.nom || String(p.email || "").split("@")[0] || "").trim(), texte: t, cree_le: new Date().toISOString() };
+      data.whatsapp_notes = [...(data.whatsapp_notes || []), n];
+      sauve();
+      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      return structuredClone(n);
+    },
+    async whatsappEffacerNote(id) {
+      const n = (data.whatsapp_notes || []).find((x) => x.id === id);
+      if (!n || n.auteur !== utilisateur.user_id || !conversationEcrite(n.conversation_id)) throw new Error("droit_manquant");
+      data.whatsapp_notes = data.whatsapp_notes.filter((x) => x.id !== id);
+      sauve();
+      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      return true;
+    },
+    ecouterNotesWhatsApp(rappel) {
+      return this.ecouter(["whatsapp_notes"], () => rappel({}));
+    },
+    // Comme whatsapp_equipe et whatsapp_lit_pour (migration 148) : les personnes de l'organisation qui lisent WhatsApp, pour qui lit lui-même.
+    async whatsappEquipe() {
+      if (!litWhatsApp(null)) return [];
+      const lit = (p) => p.actif !== false && (p.super_admin || data.membres.some((m) => m.user_id === p.user_id && marqueEntite(data.entites.find((e) => e.id === m.entite_id)) && (data.entites.find((e) => e.id === m.entite_id) || {}).organisation_id === monOrg() && ((r) => !!r && (r.tous_droits || (r.permissions || []).includes("whatsapp.lire")))(data.roles.find((r) => r.id === m.role_id))));
+      return data.profils.filter((p) => (!p.organisation_id || p.organisation_id === monOrg()) && lit(p)).map((p) => ({ user_id: p.user_id, nom: (p.nom || String(p.email || "").split("@")[0]).trim() })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+    },
+    // Comme whatsapp_attribuer : droit de répondre dans la conversation, personne qui lit WhatsApp, journal ; en direct pour les autres onglets.
+    async whatsappAttribuer(conversationId, userId) {
+      const c = conversationEcrite(conversationId);
+      if (!c) throw new Error("droit_manquant");
+      if (userId && !(await this.whatsappEquipe()).some((p) => p.user_id === userId)) throw new Error("personne_sans_acces");
+      if ((c.assigne_a || null) === (userId || null)) return { id: c.id, assigne_a: c.assigne_a || null, change: false };
+      data.whatsapp_attributions = [...(data.whatsapp_attributions || []), { conversation_id: c.id, de: c.assigne_a || null, vers: userId || null, par: utilisateur.user_id, le: new Date().toISOString() }];
+      Object.assign(c, { assigne_a: userId || null, assigne_le: userId ? new Date().toISOString() : null });
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return { id: c.id, assigne_a: c.assigne_a, assigne_le: c.assigne_le, change: true };
+    },
+    // Comme whatsapp_marquer (migration 138) : droit de ranger la conversation, une seule colonne change ; en direct pour les autres onglets.
+    async whatsappMarquer(conversationId, quoi, oui = true) {
+      const c = conversationEcrite(conversationId);
+      if (!c) throw new Error("droit_manquant");
+      const maintenant = new Date().toISOString();
+      if (quoi === "epingler") c.epinglee_le = oui ? c.epinglee_le || maintenant : null;
+      else if (quoi === "archiver") c.archivee_le = oui ? c.archivee_le || maintenant : null;
+      else if (quoi === "non_lu") Object.assign(c, { non_lu_manuel: !!oui }, oui ? {} : { non_lus: 0 });
+      else throw new Error("action_inconnue");
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return structuredClone({ id: c.id, epinglee_le: c.epinglee_le || null, archivee_le: c.archivee_le || null, non_lus: c.non_lus, non_lu_manuel: !!c.non_lu_manuel });
+    },
+    // Brouillons partagés entre appareils (migration 136) : ceux de la personne connectée, sur les conversations qu'elle lit encore. En démo,
+    // les « appareils » sont les onglets du même navigateur (stockage local commun).
+    async whatsappBrouillons() {
+      return structuredClone((data.whatsapp_brouillons || []).filter((b) => b.user_id === utilisateur.user_id && conversationLue(b.conversation_id)));
+    },
+    // Les brouillons écrits dans un autre onglet (l'« autre appareil » de la démo) arrivent par l'événement storage, comme le reste.
+    ecouterBrouillonsWhatsApp(rappel) {
+      return this.ecouter(["whatsapp_brouillons"], () => rappel({}));
+    },
+    // Comme whatsapp_garder_brouillon : droit de lire la conversation, proposition de cette conversation, texte vide = effacé, maj_le posé ici.
+    // R371-10 : une frappe plus ancienne que celle de la version gardée est refusée (« plus_recent »), comme la base.
+    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null, frappe_le = null } = {}) {
+      const c = conversationLue(conversation_id);
+      if (!c) throw new Error("droit_manquant");
+      if (proposition_id && !data.whatsapp_propositions.some((p) => p.id === proposition_id && p.conversation_id === c.id)) throw new Error("proposition_inconnue");
+      data.whatsapp_brouillons = data.whatsapp_brouillons || [];
+      const meme = (b) => b.user_id === utilisateur.user_id && b.conversation_id === c.id && (b.proposition_id || null) === (proposition_id || null);
+      const t = String(texte || "").slice(0, 8000);
+      const maj_le = new Date().toISOString();
+      const frappe = new Date(Math.min(Date.parse(frappe_le || "") || Date.now(), Date.now())).toISOString();
+      const avant = data.whatsapp_brouillons.find(meme);
+      if (avant && avant.frappe_le && Date.parse(avant.frappe_le) > Date.parse(frappe)) return { efface: false, refuse: "plus_recent", id: avant.id, texte: avant.texte, envoi_id: avant.envoi_id || null, maj_le: avant.maj_le };
+      if (!t.trim()) data.whatsapp_brouillons = data.whatsapp_brouillons.filter((b) => !meme(b));
+      else if (avant) Object.assign(avant, { texte: t, envoi_id, maj_le, frappe_le: frappe });
+      else data.whatsapp_brouillons.push({ id: uid(), user_id: utilisateur.user_id, organisation_id: c.organisation_id, conversation_id: c.id, proposition_id: proposition_id || null, texte: t, envoi_id, maj_le, frappe_le: frappe });
+      sauve();
+      return { efface: !t.trim(), maj_le };
     },
     // Voucher en image : simulé, sans appel réseau. Mêmes refus que la fonction (droit d'écrire, conversation du client du dossier, fenêtre de
     // 24 h), puis un message image « envoyé » apparaît dans le fil de la démo, sans fichier gardé.
@@ -1010,8 +1239,8 @@ export function creer() {
     // Message de nuit (migration 132) : mêmes contrôles que whatsapp_regler_nuit.
     async whatsappMessageNuit(organisationId, valeurs) {
       const r = data.whatsapp_reglages.find((x) => x.organisation_id === organisationId);
-      // Le droit d'écrire dans la boîte (whatsapp_ecrit), comme la base.
-      if (!r || organisationId !== monOrg() || !ecritWhatsApp(null)) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
+      // Le droit de régler WhatsApp (whatsapp_regle, migration 146), comme la base.
+      if (!r || organisationId !== monOrg() || !unDesDeux("whatsapp.regler")) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
       const lu = lireReglageNuit(valeurs);
       if (lu.erreur) throw new Error(tr(lu.erreur));
       if ((r.nuit_modifie_le || null) !== ((valeurs && valeurs.luLe) || null)) throw new Error(tr("Le message de nuit a été changé entre-temps sur un autre appareil. Rechargez la page pour voir la dernière version."));
@@ -1022,7 +1251,7 @@ export function creer() {
     },
     async whatsappReception(organisationId, actif) {
       const r = data.whatsapp_reglages.find((x) => x.organisation_id === organisationId);
-      if (!r || organisationId !== monOrg() || !litWhatsApp(null)) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
+      if (!r || organisationId !== monOrg() || !unDesDeux("whatsapp.regler")) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
       Object.assign(r, { reception_active: !!actif, updated_at: new Date().toISOString() });
       sauve();
       return structuredClone(r);
@@ -1051,10 +1280,14 @@ export function creer() {
       const miennes = new Set(data.agent_conversations.filter((c) => c.entite_id === entiteId && convAgentVisible(c)).map((c) => c.id));
       return data.agent_cartes.filter((c) => miennes.has(c.conversation_id) && c.statut === "proposee").map((c) => ({ conversation_id: c.conversation_id }));
     },
-    async agentFil(id) {
+    // Comme la base : les 400 derniers messages (ordre des id), `avant` pour la page précédente (sans les cartes), `plusAnciens` s'il en reste.
+    async agentFil(id, { avant = null } = {}) {
       const c = data.agent_conversations.find((x) => x.id === id && convAgentVisible(x));
       if (!c) return null;
-      return { messages: structuredClone(data.agent_messages.filter((m) => m.conversation_id === id)), cartes: structuredClone(data.agent_cartes.filter((x) => x.conversation_id === id)) };
+      const PAGE = 400;
+      const tous = data.agent_messages.filter((m) => m.conversation_id === id && (avant === null || avant === undefined || m.id < avant)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const avecCartes = avant === null || avant === undefined;
+      return { messages: structuredClone(tous.slice(-PAGE)), cartes: avecCartes ? structuredClone(data.agent_cartes.filter((x) => x.conversation_id === id)) : [], plusAnciens: tous.length > PAGE };
     },
     async agentMajConversation(id, patch) {
       const c = data.agent_conversations.find((x) => x.id === id && convAgentVisible(x));
@@ -1243,6 +1476,11 @@ export function creer() {
       const c = id ? data.agent_conversations.find((x) => x.id === id && convAgentVisible(x)) : null;
       if (c && reponseEnCours(c)) return { erreur: "conversation_occupee", ...(c.reponse_par ? { par: c.reponse_par } : {}) };
       if (c) (c.reponse_par = utilisateur.user_id), (c.reponse_le = new Date().toISOString()), sauve();
+      // Comme prendre_agent_conversation_envoi (migration 142) : le brouillon part avec l'envoi, celui de la conversation neuve aussi.
+      if (data.agent_brouillons && !corps.reprendre) {
+        data.agent_brouillons = data.agent_brouillons.filter((b) => !(b.user_id === utilisateur.user_id && b.entite_id === corps.entite_id && ((id && b.conversation_id === id) || (!id && !b.conversation_id))));
+        sauve();
+      }
       try {
         return await this.agentEnvoyerDemo(corps, surEvenement);
       } finally {
@@ -1251,8 +1489,31 @@ export function creer() {
       }
     },
     ecouterAgent(rappel) {
-      return this.ecouter(["agent_conversations", "agent_cartes"], rappel);
+      return this.ecouter(["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"], rappel);
     },
+    // ---- Assistant, vague 2 (PR 372) : comme la base (migrations 142 et 143), le brouillon de la personne seulement, l'heure « du serveur ».
+    async agentBrouillons(entiteId) {
+      return structuredClone((data.agent_brouillons || []).filter((b) => b.entite_id === entiteId && b.user_id === utilisateur.user_id).map(({ conversation_id, texte, pieces, maj_le }) => ({ conversation_id, texte, pieces, maj_le })));
+    },
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
+      data.agent_brouillons = data.agent_brouillons || [];
+      if (conversation_id && !data.agent_conversations.some((c) => c.id === conversation_id && c.entite_id === entite_id && convAgentVisible(c))) return { ok: false, raison: "introuvable" };
+      const meme = (b) => b.user_id === utilisateur.user_id && b.entite_id === entite_id && (b.conversation_id || null) === (conversation_id || null);
+      const maj_le = new Date().toISOString();
+      // Comme la base (R371-10) : une version tapée avant celle qui est gardée est refusée, la version gardée revient.
+      const frappe = frappe_le && frappe_le < maj_le ? frappe_le : maj_le;
+      const avant = data.agent_brouillons.find(meme);
+      if (avant && avant.frappe_le && avant.frappe_le > frappe) return { ok: false, refuse: "plus_recent", texte: avant.texte, pieces: avant.pieces, maj_le: avant.maj_le };
+      data.agent_brouillons = data.agent_brouillons.filter((b) => !meme(b));
+      const t = String(texte || "").slice(0, 8000);
+      if (t.trim()) data.agent_brouillons.push({ user_id: utilisateur.user_id, entite_id, conversation_id: conversation_id || null, texte: t, pieces: Math.min(Math.max(Number(pieces) || 0, 0), 20), maj_le, frappe_le: frappe });
+      sauve();
+      return t.trim() ? { ok: true, maj_le } : { ok: true, maj_le, vide: true };
+    },
+    async agentReponsesNonVues() {
+      return [];
+    },
+    async agentReponseVue() {},
     async agentEnvoyerDemo(corps, surEvenement) {
       const e = corps.entite_id;
       const regl = data.reglages[e] || {};
@@ -1310,7 +1571,9 @@ export function creer() {
         data.agent_conversations.push(conv);
       }
       // L'auteur réel, comme la base (migration 133) : la personne connectée, même dans la conversation d'une collègue.
-      const message = (role, contenu) => data.agent_messages.push({ id: data.agent_messages.length + 1, conversation_id: conv.id, role, contenu, cree_le: maintenant(), auteur_id: utilisateur.user_id });
+      // Identifiant toujours croissant, comme l'identité de la base : après une conversation supprimée, « nombre + 1 » pouvait redonner un id
+      // déjà pris, et le tri par id de agentFil devenait instable (relecture de la session Assistant, 29.11.2026).
+      const message = (role, contenu) => data.agent_messages.push({ id: data.agent_messages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0) + 1, conversation_id: conv.id, role, contenu, cree_le: maintenant(), auteur_id: utilisateur.user_id });
       surEvenement({ t: "conversation", id: conv.id, titre: conv.titre, dossier_id: conv.dossier_id, ...(conv.whatsapp_conversation_id ? { whatsapp_conversation_id: conv.whatsapp_conversation_id } : {}) });
       // Les mots qui guident la démonstration : la question, ou l'échange du client pour « Prépare les dossiers » (PR B).
       let texteGuide = texte;
@@ -1579,6 +1842,7 @@ export function creer() {
       out.whatsapp_propositions = data.whatsapp_propositions.filter((p) => convs.has(p.conversation_id));
       out.whatsapp_reglages = data.whatsapp_reglages.filter((r) => r.organisation_id === monOrg() && litWhatsApp(null));
       out.whatsapp_disponible = !AGENCE;
+      out.whatsapp_droits_en_base = true;
       out.whatsapp_propositions_disponible = !AGENCE;
       out.whatsapp_tri_disponible = !AGENCE;
       out.whatsapp_suivi_disponible = !AGENCE;
@@ -1586,6 +1850,8 @@ export function creer() {
       out.whatsapp_contacts_disponible = !AGENCE;
       // Nom saisi à la main (migration 70).
       out.whatsapp_nom_disponible = !AGENCE;
+      out.whatsapp_rangement_disponible = !AGENCE;
+      out.whatsapp_attribution_disponible = !AGENCE;
       // Prêt à réserver (migration 85).
       out.whatsapp_pret_disponible = !AGENCE;
       // Étapes des clients (migration 105).

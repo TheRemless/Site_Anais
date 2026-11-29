@@ -1259,12 +1259,14 @@ test("tarifs du carnet : la table clé vers identifiant est construite une seule
   assert.equal(estLExtra({ id: ID_TARIF(CLE_VIP_SET) }, EXTRAS_DU_SITE.find((x) => x.ligne === "VIP Set")), true);
   assert.equal(estLExtra({ id: "autre", details: {} }, EXTRAS_DU_SITE[0]), false);
   // 20 000 prestations de la base contre tous les extras : un temps de saisie, pas de parcours du catalogue du carnet.
-  const base = Array.from({ length: 20000 }, (_, i) => ({ id: `p${i}`, details: {} }));
-  const t0 = performance.now();
+  // Garde sur la complexité, pas sur le temps (relecture de la PR 371, R371-14) : le test d'appartenance lit chaque prestation un nombre fixe
+  // de fois, sans parcourir le carnet (la table IDS_TARIFS ci-dessus en est la preuve dans le code).
+  let lectures = 0;
+  const base = Array.from({ length: 20000 }, (_, i) => new Proxy({ id: `p${i}`, details: {} }, { get: (o, k, r) => (lectures++, Reflect.get(o, k, r)) }));
   let n = 0;
   for (const p of base) for (const x of EXTRAS_DU_SITE) if (estLExtra(p, x)) n++;
   assert.equal(n, 0);
-  assert.ok(performance.now() - t0 < 250, "le test d'appartenance reste instantané");
+  assert.ok(lectures <= base.length * EXTRAS_DU_SITE.length * 4, `${lectures} lectures pour ${base.length * EXTRAS_DU_SITE.length} tests`);
 });
 
 test("fichiers suivis du lot : aucune marge ni valeur de net ou de commission dite (ni égalité net-vente) dans le dépôt public", () => {

@@ -95,8 +95,11 @@ export function whatsappDemo({ entites, clients = [], dossiers = [], uid, organi
     const c = conversation({ telephone: "+447700900733", nom: "Sven", entite_id: taxi.id, entite_source: "manuel", non_lus: 1 });
     message(c, 60 * 3, "entrant", "Hello, how much is a taxi from Saladan pier to Long Beach?");
     message(c, 60 * 2 + 50, "sortant", "Hi Sven, it is a short ride, I will send you the price in a minute.", { origine: "gestion" });
+    // Un vocal (WA-23) : lu dans la bulle, le son est fabriqué par la démo (store-local.mjs, vocalDemo).
+    message(c, 60 * 2 + 20, "entrant", null, { type: "audio", medias: [{ type: "audio", mime: "audio/wav", chemin: "demo-vocal:sven", duree: 2 }] });
     const m = message(c, 1, "entrant", "Great, and can you also do Old Town tomorrow morning?");
-    message(c, 0.5, "entrant", "Sorry wrong photo", { supprime_le: il_y_a(0.2) });
+    // Supprimé par le client : texte et médias effacés tout de suite (règle de conservation, WA-22).
+    message(c, 0.5, "entrant", null, { supprime_le: il_y_a(0.2) });
     c.tri = { preparer: true, motif: "demande_client", entreprise: "taxi", le: il_y_a(1) };
     c.resume = "Demande le prix d'un taxi de Saladan pier à Long Beach.\nNani a promis le prix depuis Gestion.\nVeut aussi aller à Old Town demain matin.";
     c.resume_le = il_y_a(1);

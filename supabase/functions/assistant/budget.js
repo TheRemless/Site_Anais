@@ -42,13 +42,15 @@ export function etatBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT }) {
 // Les alertes à envoyer au plus une fois : le seuil du mois, le plafond du mois, et le crédit d'Anthropic épuisé (une fois par jour).
 // La clé sert de verrou en base (assistant_alertes) : deux appels en même temps n'envoient qu'une notification. Elle porte le plafond : un
 // plafond relevé en cours de mois peut de nouveau prévenir à 80 % du nouveau montant.
-export function alertesBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT, creditEpuise = false, maintenant = Date.now() }) {
+// Migration 156 : la clé commence par l'organisation dont c'est le budget (« <uuid>:2026-11:80:50 ») ; sans organisation, la clé d'avant.
+export function alertesBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT, creditEpuise = false, maintenant = Date.now(), organisation = null }) {
   const e = etatBudget({ cout, plafond, seuil });
   const mois = moisBangkok(maintenant);
+  const pre = organisation ? `${organisation}:` : "";
   const liste = [];
-  if (creditEpuise) liste.push({ cle: `credit:${jourBangkok(maintenant)}`, niveau: "credit" });
-  if (e.atteint) liste.push({ cle: `${mois}:100:${e.plafond}`, niveau: "plafond" });
-  else if (e.alerte) liste.push({ cle: `${mois}:${seuil}:${e.plafond}`, niveau: "seuil" });
+  if (creditEpuise) liste.push({ cle: `${pre}credit:${jourBangkok(maintenant)}`, niveau: "credit" });
+  if (e.atteint) liste.push({ cle: `${pre}${mois}:100:${e.plafond}`, niveau: "plafond" });
+  else if (e.alerte) liste.push({ cle: `${pre}${mois}:${seuil}:${e.plafond}`, niveau: "seuil" });
   return liste;
 }
 
@@ -80,9 +82,24 @@ export function estCreditEpuise(err) {
   return /credit balance is too low|purchase credits|billing/i.test(String(err.message || ""));
 }
 
-// Destinataires de l'alerte : les administratrices générales et, dans chaque entreprise, les rôles qui administrent et lisent le journal.
-export function destinatairesBudget({ profils = [], membres = [], roles = [] }) {
+// L'organisation éditrice (migration 156, organisation_editrice() en SQL, même règle) : celle du premier compte éditeur actif rattaché à une
+// organisation (profils.plateforme), sinon la plus ancienne organisation. Tant que le budget est commun (lot L9), c'est l'organisation du budget.
+export function organisationEditrice({ profils = [], organisations = [] }) {
+  const existe = new Set(organisations.map((o) => o.id));
+  const parDate = (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.user_id || a.id).localeCompare(String(b.user_id || b.id));
+  const editeur = profils.filter((p) => p.plateforme && p.actif && p.organisation_id && existe.has(p.organisation_id)).sort(parDate)[0];
+  if (editeur) return editeur.organisation_id;
+  const premiere = [...organisations].sort(parDate)[0];
+  return premiere ? premiere.id : null;
+}
+
+// Destinataires de l'alerte : les comptes éditeurs actifs et, dans l'organisation du budget seulement, les administrateurs généraux et les
+// rôles qui administrent et lisent le journal d'une de ses entreprises. Sans organisation connue : les éditeurs seuls. Avant la migration 156,
+// toutes les organisations recevaient l'alerte (IS-6, NO-10 de l'audit du 29.11.2026).
+export function destinatairesBudget({ profils = [], membres = [], roles = [], entites = [], organisation = null }) {
   const roleDe = new Map(roles.map((r) => [r.id, r]));
+  const orgDe = new Map(entites.map((e) => [e.id, e.organisation_id]));
+  const profilDe = new Map(profils.map((p) => [p.user_id, p]));
   const admin = (m) => {
     const r = roleDe.get(m.role_id);
     if (!r) return false;
@@ -90,7 +107,12 @@ export function destinatairesBudget({ profils = [], membres = [], roles = [] }) 
     return r.tous_droits === true || (p.includes("reglages.ecrire") && p.includes("journal.voir"));
   };
   const ids = new Set();
-  for (const p of profils) if (p.actif && p.super_admin) ids.add(p.user_id);
-  for (const m of membres) if (admin(m) && profils.some((p) => p.user_id === m.user_id && p.actif)) ids.add(m.user_id);
+  for (const p of profils) if (p.actif && p.plateforme) ids.add(p.user_id);
+  if (!organisation) return [...ids];
+  for (const p of profils) if (p.actif && p.super_admin && p.organisation_id === organisation) ids.add(p.user_id);
+  for (const m of membres) {
+    const p = profilDe.get(m.user_id);
+    if (p && p.actif && p.organisation_id === organisation && orgDe.get(m.entite_id) === organisation && admin(m)) ids.add(m.user_id);
+  }
   return [...ids];
 }

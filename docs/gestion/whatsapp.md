@@ -260,3 +260,55 @@ select m.sens, m.origine, m.type, left(m.texte, 40), m.envoye_le from whatsapp_m
 ## État du numéro et fenêtre de 24 heures
 
 Meta n'accepte la synchronisation que dans les 24 heures qui suivent l'inscription en coexistence. Telnyx affiche l'état du numéro : `sync_pending`, `syncing`, `sync_complete` puis `active`. L'envoi par l'API n'est possible qu'en `active`. En `sync_deadline_expired`, le numéro ne passera pas `active` (la doc ne dit pas ce que deviennent alors les webhooks) : déconnecter dans l'app WhatsApp Business (Réglages, Compte, Business Platform, Déconnecter), puis refaire l'inscription en coexistence chez Telnyx, ce qui ouvre une nouvelle fenêtre.
+
+## Écran fluide et temps réel (29.11.2026)
+
+Demande de Jérémy : « pas fluide du tout », il faut que ce soit à jour en temps réel même en restant dans une discussion, sans rien de saccadé.
+
+- **Cause mesurée.** Chaque événement (message reçu, statut, relecture au retour sur l'onglet, synchronisation de la minute) refaisait tout l'écran : avec 300 conversations et un fil de 500 messages, 7 200 nœuds retirés puis recréés et les 500 messages relus à chaque fois. Curseur dans la réponse préparée, le redessin était retenu : un message reçu n'apparaissait pas avant la fin de la frappe.
+- **Mise à jour sur place** (`views/whatsapp-sur-place.mjs`). L'écran neuf est construit en mémoire puis comparé morceau par morceau à celui affiché : un morceau identique reste (même nœud), un morceau changé est remplacé, les lignes de la liste et les bulles sont rangées par identifiant. Un morceau qui a le focus (réponse en cours de frappe, nom en cours de saisie) ou qui montre un retour bref (« Copié ») n'est ni remplacé ni déplacé : il suit quand le focus part. Les messages, eux, arrivent tout de suite.
+- **Relire seulement ce qui a changé** (`whatsapp-direct-calc.mjs`). Un lot d'événements Realtime (200 ms) relit la boîte, puis seulement les messages annoncés de la conversation ouverte, par identifiant (`whatsappMessagesIds`, avec la session de la personne). La charge utile Realtime ne sert qu'à savoir quoi relire, jamais comme contenu. Retour sur l'onglet, réseau revenu, canal rétabli, repli toutes les 5 s : tout le fil ouvert est relu (rien de manqué, rien en double).
+- **Passer d'une conversation à l'autre.** La liste reste telle quelle (défilement, lignes), seul le fil change. Une conversation déjà ouverte depuis le chargement s'affiche avec ses messages gardés en mémoire (15 fils au plus), puis se complète. Ouvrir ne retient plus l'affichage le temps d'écrire « lu ».
+- **Longues conversations.** Les 150 derniers messages, puis 150 de plus à chaque « Messages plus anciens » (ou en arrivant en haut), la lecture reste au même endroit. Le message cité par l'Assistant est toujours dans la fenêtre.
+- **Envoi depuis Gestion.** La bulle part tout de suite dans le fil, « envoi… ». Le fil est relu : le vrai message prend sa place (jamais deux fois, `remplaceLocal`). Refus sûr : la bulle sort et la réponse reste prête. Résultat inconnu : le message rangé « envoi » par la fonction la remplace, puis les seuils de 30 s et 5 min et `whatsapp_confirmer_envoi` comme avant (la bulle locale n'y entre jamais).
+- **Mémoire de l'écran.** Fils, brouillons et envois incertains sont vidés si une autre personne se connecte dans le même onglet.
+- **Mesure rejouable.** `scripts/whatsapp-mesure-demo.js`, à coller dans la console de `/gestion/?demo#/whatsapp` : `WA_MESURE.semer()` (300 conversations inventées, une de 500 messages), `ouvrir()`, `arrivee()`, `arriveeEnLisant()`, `arriveeEnEcrivant()`, `arriveeAilleurs()`, `statut()`, `repartir()`.
+
+## Mise en ligne de la vague 2 (PR 371) : ordre unique
+
+Relecture du 29.11.2026, constat R371-01. L'écran lit WhatsApp par permission (`whatsapp.lire`, `whatsapp.repondre`, `whatsapp.regler`). Ces droits n'arrivent aux rôles existants que par la migration 146. Si l'écran partait avant elle, une personne de Secret ou de Taxi avec `reglages.ecrire` sans « tous droits » perdrait le menu WhatsApp, le badge et le voucher par WhatsApp. D'où une seule séquence :
+
+1. **Migrations, avant la fusion dans `master`**, dans cet ordre : 135, 136, 137, 138, 139, puis 146, 147, 148. Chacune est idempotente. Retours dans l'ordre inverse (148, 147, 146, puis 139 à 135).
+2. **Fonctions**, une fois les huit migrations passées : `whatsapp-envoi` (identifiant d'envoi, pièces jointes, auteur passé au rangement) et `whatsapp` (elle embarque `whatsapp-envoi/calc.js` : reconnaissance des documents à effacer et purge paginée du bucket `whatsapp-sortant`). Sans `whatsapp` redéployée, un document envoyé n'est jamais effacé.
+3. **Écran** : fusion de la PR dans `master`, Netlify publie.
+
+Ceinture dans l'écran, si l'ordre n'était pas tenu : la boîte lit aussi le catalogue de la base (`toutes_permissions()`). Tant qu'il ne contient pas `whatsapp.lire`, `lecteurWhatsApp` garde l'ancienne règle (`reglages.ecrire` et portée « toute ») pour les trois droits. Catalogue illisible : l'une ou l'autre règle suffit, la base tranche. Tests : `tests/gestion-whatsapp-mise-en-ligne.test.js`.
+
+Avant la mise en ligne, compter chez chaque organisation les rôles du troisième cas de la reprise (rôle ordinaire, portée « toute », `reglages.ecrire`, dans Secret ou Taxi), ceux que la 146 complète. Lecture seule, à jouer par l'orchestration dans l'éditeur SQL :
+
+```sql
+-- Lecture seule : rôles que la migration 146 complète (ni « tous droits », portée « toute », reglages.ecrire, entreprise du numéro).
+select o.id as organisation_id, o.nom as organisation, e.slug as entreprise, r.id as role_id, r.nom as role,
+       (select count(*) from membres m where m.role_id = r.id) as membres,
+       r.permissions @> array['whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler']::text[] as deja_repris
+from roles r
+join entites e on e.id = r.entite_id
+join organisations o on o.id = e.organisation_id
+where not coalesce(r.tous_droits, false)
+  and r.portee = 'toute'
+  and 'reglages.ecrire' = any(r.permissions)
+  and e.slug in ('secret', 'taxi')
+order by o.nom, e.slug, r.nom;
+```
+
+## Pour le système de notifications (migration 147, reprise par le socle L19 et L21)
+
+La migration 147 écrit, en un seul endroit (`whatsapp_signaler`), trois événements dans `notifications_evenements` : `whatsapp.message_recu` (déclencheur sur un message entrant), `whatsapp.conversation_attribuee` (`whatsapp_attribuer`, migration 148) et `whatsapp.envoi_echoue` (déclencheur sur `statut_envoi` passé à « echec »). Seulement des identifiants et le type, jamais un texte. Personne ne lit la table depuis l'outil. `purger_whatsapp` efface les lignes de plus de 30 jours, traitées ou non (R371-06) : la table ne grossit pas tant que rien ne la consomme.
+
+Le socle des notifications (PR 382, lot L19, migrations 177 et 178) a son propre chemin : un émetteur appelle `notifier()`, qui écrit `notifications` et met les push en file dans `notifications_envois`. Ses types WhatsApp portent les trois mêmes noms (`supabase/functions/_socle/notifications-catalogue.js`). Pour qu'il n'existe jamais deux boîtes d'envoi durables, le lot L21 fait ceci, dans une seule migration :
+
+1. **Remplacer le corps de `whatsapp_signaler`** (seul écrivain de la 147) par un appel à `notifier()` dans la même transaction. Paramètres : `p_org`, le type, une cible, des textes sans contenu de message (« Nouveau message WhatsApp de {nom} », le nom lu dans la conversation), `lien` vers `#/whatsapp?c=<conversation>`, `cleUnique` = `<type>:<message_id>`, ou `<type>:<conversation_id>:<horodatage>` pour une attribution, et `cleGroupe` = `whatsapp:<conversation_id>` pour regrouper une rafale. Les déclencheurs et `whatsapp_attribuer` ne changent pas.
+2. **Cible.** Message reçu : la personne attribuée (`personnes`, raison `attribuee`) si `assigne_a` est posé, sinon les lecteurs. Attribution : la nouvelle personne (`sauf` : l'auteur). Échec d'envoi : l'auteur de l'envoi, sinon les lecteurs. Attention : la cible `permission` de `notifier()` compte un rôle « tous droits » quelle que soit sa portée, alors que `whatsapp_peut` (migration 146) exige la portée « toute ». Pour les lecteurs, passer donc `personnes` calculées par `whatsapp_lit_pour(user, org)` (migration 148), pas `permission: "whatsapp.lire"`. Sinon un « tous droits » à portée « mes dossiers » recevrait une notification d'une conversation qu'il ne peut pas lire.
+3. **Supprimer `notifications_evenements`** et la ligne de purge de `purger_whatsapp`, dans la même migration. Les lignes encore présentes ont moins de 30 jours et n'ont jamais été consommées : elles ne sont pas rejouées, pour ne pas faire partir après coup des notifications d'événements anciens. Le retour de L21 recrée la table et le corps de la 147.
+
+Rien de tout cela n'envoie de push WhatsApp tant que L21 n'est pas fait. La reprise de L19 coupe d'ailleurs le push de la catégorie `whatsapp` pour l'organisation d'origine.

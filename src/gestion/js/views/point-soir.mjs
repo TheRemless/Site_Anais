@@ -3,13 +3,13 @@
 // langue client et son modèle « rappel » (Réglages > Messages). Aucune notification, aucun envoi tout seul : chaque message part d'un
 // geste de Nani, par la conversation WhatsApp (whatsapp-envoi, fenêtre de 24 h ouverte, destinataire affiché) ou par un lien wa.me.
 // Un client ne reçoit jamais deux rappels : la trace details.pickup_annonce est partagée avec le bouton WhatsApp de « Demain » (dashboard).
-import { etat, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, organisation, entiteActive, partenaireDe } from "../etat.mjs";
+import { etat, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe } from "../etat.mjs";
 import { h, icone, toast, confirmer } from "../ui.mjs";
 import { tr, N_, langueActive, pluriel } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
 import { ajouterJours, personnesTexte, langueClient, variablesMessage, notePasseport } from "../operations-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
-import { dateDans, heureDans, FUSEAU_DEFAUT } from "../rappel-h1-calc.mjs";
+import { jourLocal, heureLocale, heureMinuteLocale, formatHeure } from "../contexte-org.mjs";
 import { ERREURS_ENVOI, envoiIncertain, nomConversation, motifRefusEnvoi, codeEnvoi } from "../whatsapp-calc.mjs";
 import { numeroMasque, numeroDifferent } from "../whatsapp-voucher-calc.mjs";
 import { lienWhatsApp as lienConversation } from "../agent-whatsapp-lecture.mjs";
@@ -20,7 +20,6 @@ import { vouchersDuDossier } from "./voucher.mjs";
 import { conversationPourVoucher, adminsWhatsApp } from "./voucher-whatsapp.mjs";
 import { envoyerVoucher } from "./voucher-envoi.mjs";
 
-const fuseau = () => (organisation() || {}).fuseau || FUSEAU_DEFAUT;
 const RAISONS = {
   heure: N_("Heure de pickup à saisir ou illisible : aucun message préparé."),
   lieu: N_("Lieu de pickup à saisir : aucun message préparé."),
@@ -32,11 +31,12 @@ const RAISONS = {
 const NOMS_VARIABLES = { prestation: N_("le service"), dropoff: N_("la dépose"), date: N_("la date"), prenom: N_("le prénom"), personnes: N_("les personnes"), entreprise: N_("le nom de l'entreprise") };
 
 // La section est-elle à l'accueil maintenant ? De 17h à 6h, à l'heure de l'organisation.
-export const pointSoirMaintenant = () => moduleActif("reservations") && pointSoirVisible(heureDans(fuseau()));
+export const pointSoirMaintenant = () => moduleActif("reservations") && pointSoirVisible(heureLocale());
 
 const noms = () => nomsInterdits({ partenaires: etat.brut.partenaires, conversations: etat.brut.whatsapp_conversations });
 const whatsappEcrit = () => !!etat.brut && etat.brut.whatsapp_disponible === true && adminsWhatsApp().includes(etat.entiteId);
-const heureCourte = (iso) => new Date(iso).toLocaleTimeString(langueActive() === "en" ? "en-GB" : "fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: fuseau() });
+// Heure d'un envoi, à l'heure et dans la locale de l'organisation (contexte-org.mjs).
+const heureCourte = (iso) => formatHeure(iso);
 const entreprise = () => ({ nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
 const courante = (r) => etat.db.reservations.find((x) => x.id === r.id) || r;
 
@@ -295,8 +295,8 @@ function cartePickup(r, { langue, mode, nomsPartenaires, ecrit, demain }) {
 }
 
 function blocPickups(jours, demain) {
-  const ajd = dateDans(fuseau());
-  const maintenant = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: fuseau() });
+  const ajd = jourLocal();
+  const maintenant = heureMinuteLocale();
   const liste = pickupsDuPoint(etat.db.reservations, jours, { ecartes: dossiersAnnules(), prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null, ajd, minuteMaintenant: Number(maintenant.slice(0, 2)) * 60 + Number(maintenant.slice(3, 5)) });
   const langue = langueClient(reglages());
   const mode = modeTaxi() ? "taxi" : modeExcursions() ? "excursions" : "voyages";
@@ -377,9 +377,9 @@ function blocWhatsApp() {
 
 // La section, à l'accueil comme sur l'écran #/soir (qui a déjà son titre : `titre: false`).
 export function sectionPointSoir({ titre = true } = {}) {
-  const ajd = dateDans(fuseau());
+  const ajd = jourLocal();
   const demain = ajouterJours(ajd, 1);
-  const jours = joursDuPoint(ajd, demain, heureDans(fuseau()));
+  const jours = joursDuPoint(ajd, demain, heureLocale());
   const blocs = [moduleActif("reservations") ? blocPickups(jours, demain) : null, moduleActif("reservations") ? blocEnvois([...jours, ajouterJours(demain, 1)]) : null, blocWhatsApp()].filter(Boolean);
   return h(
     "section",
