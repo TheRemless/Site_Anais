@@ -9,6 +9,7 @@ drop function if exists memoire_modifier(uuid, text);
 drop function if exists memoire_ajouter(uuid, text, uuid);
 drop function if exists memoire_retenir(uuid, text, uuid, uuid);
 drop function if exists memoire_controler(uuid, uuid, text, uuid);
+drop function if exists memoire_client_visible(uuid);
 drop table if exists agent_memoire_journal;
 drop table if exists agent_memoire;
 drop function if exists journaliser_agent_memoire();

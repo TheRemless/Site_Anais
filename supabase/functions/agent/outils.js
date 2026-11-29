@@ -2264,7 +2264,7 @@ export async function executer(nom, entree, ctx, memo) {
     // Les vouchers trouvés : l'écran en fait les cartes (même résultat que celui qui repart chez Claude, rien de plus).
     const vouchers = voucher && r.resultat && Array.isArray(r.resultat.reservations) && r.resultat.reservations.length ? { vouchers: r.resultat } : {};
     // Un souvenir retenu : l'écran l'affiche tout de suite sous la réponse (« Retenu : … », Oublier).
-    const souvenir = nom === "retenir" && r.resultat && r.resultat.retenu ? { souvenir: { id: r.resultat.id, texte: r.resultat.texte, client: r.resultat.client_nom || "" } } : {};
+    const souvenir = nom === "retenir" && r.resultat && r.resultat.retenu ? { souvenir: { id: r.resultat.id, texte: r.resultat.texte, client: r.resultat.client_nom || "", deja: !!r.resultat.deja_connu } } : {};
     return { contenu: r.resultat, ...(r.planning ? { planning: r.planning } : {}), ...vouchers, ...souvenir, erreur: !!(r.resultat && r.resultat.erreur) };
   } catch (err) {
     // Le motif (message d'erreur, jamais une donnée de client) part avec le résultat : il reste dans l'historique pour diagnostiquer.

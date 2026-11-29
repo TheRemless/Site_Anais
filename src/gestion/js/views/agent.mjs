@@ -669,7 +669,7 @@ export async function vueAgent(idOuvert = "") {
     // Les vouchers trouvés (trouver_vouchers) : une carte par dossier, avec l'aperçu et le bouton d'envoi.
     if (it.genre === "vouchers") return cartesVouchers(it.vouchers);
     // Un souvenir retenu (migration 186) : « Retenu : … » avec Oublier.
-    if (it.genre === "souvenir") return ligneSouvenir(it.souvenir, { admin: estAdmin() });
+    if (it.genre === "souvenir") return ligneSouvenir(it.souvenir, { admin: estAdmin(), t: it.t });
     return carte(it.carte);
   }
   // « écrit par Jérémy » (migration 133) : sous un message tapé par quelqu'un d'autre que la propriétaire de la conversation, discret.

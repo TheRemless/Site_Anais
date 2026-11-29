@@ -82,15 +82,30 @@ begin
 end
 $$;
 
+-- Un client que la personne voit, avec la même règle que la lecture des clients (schema.sql, « lire les clients ») : un rôle limité à ses
+-- propres dossiers ne lit ni n'écrit de souvenir sur le client d'une collègue, même en connaissant son identifiant.
+create or replace function memoire_client_visible(p_client uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from clients c
+    where c.id = p_client and a_permission(c.entite_id, 'clients.lire')
+      and (voit_tout(c.entite_id) or c.cree_par = auth.uid() or exists (
+        select 1 from dossiers d where d.client_id = c.id and a_permission(d.entite_id, 'dossiers.lire') and (voit_tout(d.entite_id) or d.responsable_id = auth.uid() or d.cree_par = auth.uid())
+      ))
+  )
+$$;
+revoke all on function memoire_client_visible(uuid) from public, anon, authenticated;
+
 -- Le contrôle commun à toute écriture : texte permis, client de la même entreprise, place libre, pas de doublon. Rend l'id du doublon
 -- quand le même souvenir existe déjà (rien n'est écrit), sinon null.
-create or replace function memoire_controler(p_entite uuid, p_client uuid, p_texte text, p_sauf uuid default null) returns uuid language plpgsql stable security definer set search_path = public as $$
+create or replace function memoire_controler(p_entite uuid, p_client uuid, p_texte text, p_sauf uuid default null) returns uuid language plpgsql volatile security definer set search_path = public as $$
 declare
   r text := memoire_refus(p_texte, p_client is not null);
   doublon uuid;
   place int := 60;
 begin
   if p_client is not null then place := 20; end if;
+  -- Deux écritures en même temps pour la même entreprise et le même client passent l'une après l'autre : ni doublon ni place dépassée.
+  perform pg_advisory_xact_lock(hashtext('agent_memoire:' || p_entite::text || ':' || coalesce(p_client::text, '')));
   if r is not null then raise exception 'memoire_refusee:%', r using errcode = '22023'; end if;
   if p_client is not null and not exists (select 1 from clients c where c.id = p_client and c.entite_id = p_entite) then
     raise exception 'memoire_client_autre_entreprise' using errcode = '42501';
@@ -119,7 +134,7 @@ begin
   if auth.uid() is null or not (a_permission(p_entite, 'dossiers.ecrire') and a_permission(p_entite, 'partenaires.lire')) then
     raise exception 'memoire_non_permise' using errcode = '42501';
   end if;
-  if p_client is not null and not a_permission(p_entite, 'clients.lire') then raise exception 'memoire_non_permise' using errcode = '42501'; end if;
+  if p_client is not null and not memoire_client_visible(p_client) then raise exception 'memoire_non_permise' using errcode = '42501'; end if;
   doublon := memoire_controler(p_entite, p_client, p_texte);
   if doublon is not null then
     select * into ligne from agent_memoire where id = doublon;
@@ -208,7 +223,7 @@ create or replace function memoire_pour_assistant(p_entites uuid[], p_clients uu
   souvenirs as (
     select m.id, m.entite_id, m.client_id, m.texte, m.cree_le, row_number() over (partition by m.client_id order by m.cree_le desc, m.id) as rang
     from agent_memoire m join permises p on p.e = m.entite_id
-    where m.client_id = any ((coalesce(p_clients, '{}'))[1:8]) and a_permission(m.entite_id, 'clients.lire')
+    where m.client_id = any ((coalesce(p_clients, '{}'))[1:8]) and memoire_client_visible(m.client_id)
   )
   select h.id, h.entite_id, h.client_id, h.texte, h.cree_le from habitudes h where h.rang <= 60
   union all

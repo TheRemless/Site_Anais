@@ -118,5 +118,5 @@ export function souvenirDuResultat(contenu) {
     return null;
   }
   if (!r || r.retenu !== true || typeof r.id !== "string" || typeof r.texte !== "string") return null;
-  return { id: r.id, texte: court(r.texte, TEXTE_MAX), client: typeof r.client_nom === "string" ? court(r.client_nom, 80) : "" };
+  return { id: r.id, texte: court(r.texte, TEXTE_MAX), client: typeof r.client_nom === "string" ? court(r.client_nom, 80) : "", deja: r.deja_connu === true };
 }

@@ -162,11 +162,24 @@ ok(r.ok && r.rows.length === 0, "ni l'Assistant d'une autre organisation, même 
 r = await comme("ailleurs_admin", "select id from agent_memoire_journal");
 ok(r.ok && r.rows.length === 0, "le journal de Zwald reste fermé à l'autre organisation");
 
+console.log("== Rôle limité à ses propres dossiers ==");
+for (const k of ["propre"]) U[k] = (await un("insert into auth.users (email) values ($1) returning id", [k + "@test"])).id;
+await db.exec(`update profils set organisation_id = '${ORG}', super_admin = false where user_id = '${U.propre}'`);
+await db.exec(`insert into roles (entite_id, nom, portee, permissions) values ('${ent.secret}', 'Propres dossiers', 'mes_dossiers', array['clients.lire','clients.ecrire','dossiers.lire','dossiers.ecrire','partenaires.lire'])`);
+await membre("propre", ent.secret, "Propres dossiers");
+r = await comme("propre", "select * from memoire_pour_assistant($1, $2, false)", [[ent.secret], [jade]]);
+ok(r.ok && r.rows.length === 0, "un rôle limité à ses dossiers ne relit pas les souvenirs d'un client qu'il ne voit pas");
+r = await retenir("propre", ent.secret, "Souvenir glissé sur un client invisible", jade);
+ok(!r.ok && /memoire_non_permise/.test(r.err), "ni n'en écrit");
+const sienne = (await comme("propre", "insert into clients (entite_id, nom) values ($1, 'Client de Propre') returning id", [ent.secret])).rows[0].id;
+r = await retenir("propre", ent.secret, "Préfère les départs tôt", sienne);
+ok(r.ok, "sur son propre client, oui");
+
 console.log("== Cloison à l'écriture ==");
 r = await retenir("nani", ent.secret, "Toujours un siège rehausseur", clientTaxi);
-ok(!r.ok && /memoire_client_autre_entreprise/.test(r.err), "un client de Taxi ne reçoit pas de souvenir dans Secret");
+ok(!r.ok && /memoire_client_autre_entreprise|memoire_non_permise/.test(r.err), "un client de Taxi ne reçoit pas de souvenir dans Secret");
 r = await retenir("nani", ent.secret, "Toujours un siège rehausseur", client2);
-ok(!r.ok && /memoire_client_autre_entreprise/.test(r.err), "un client d'une autre organisation non plus");
+ok(!r.ok && /memoire_client_autre_entreprise|memoire_non_permise/.test(r.err), "un client d'une autre organisation non plus");
 r = await retenir("nani", ent.taxi, "Habitude de Taxi");
 ok(!r.ok && /memoire_non_permise/.test(r.err), "Nani n'écrit pas dans une entreprise où elle n'est pas");
 r = await retenir("ailleurs", ent.secret, "Habitude glissée chez Zwald");
@@ -215,7 +228,7 @@ ok(r.ok && r.rows[0].r === true, "l'administratrice supprime");
 
 console.log("== Journal ==");
 const journal = (await db.query("select action, avant, apres, user_id from agent_memoire_journal where entite_id = $1 order by id", [ent.secret])).rows;
-ok(journal.filter((j) => j.action === "ajout").length === 5, "chaque ajout est noté");
+ok(journal.filter((j) => j.action === "ajout").length === 6, "chaque ajout est noté (cinq de Secret, un du rôle limité)");
 ok(journal.some((j) => j.action === "modification" && j.avant === "On travaille avec le même bateau pour les 4 îles" && j.user_id === U.anais), "la modification garde l'avant, l'après et son auteur");
 ok(journal.some((j) => j.action === "oubli" && j.avant === "Pickup à 8 h pour Phi Phi" && j.user_id === U.nani), "l'oubli est noté avec son auteur");
 ok(journal.some((j) => j.action === "suppression" && j.avant === "Toujours un siège bébé" && j.user_id === U.anais), "la suppression aussi");

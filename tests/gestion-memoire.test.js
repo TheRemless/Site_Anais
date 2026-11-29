@@ -94,7 +94,7 @@ test("outil retenir : écrit par ctx.retenir, rend « Retenu » pour l'écran ; 
   let r = await executer("retenir", { texte: "  Pickup à 8 h   pour l'excursion du matin ", client: "" }, ctx, memo());
   assert.deepEqual(appels, [{ texte: "Pickup à 8 h pour l'excursion du matin", client: "" }]);
   assert.equal(r.contenu.retenu, true);
-  assert.deepEqual(r.souvenir, { id: "m1", texte: "Pickup à 8 h pour l'excursion du matin", client: "" });
+  assert.deepEqual(r.souvenir, { id: "m1", texte: "Pickup à 8 h pour l'excursion du matin", client: "", deja: false });
   r = await executer("retenir", { texte: "Toujours un siège bébé", client: "C-1a2b3c4d" }, ctx, memo());
   assert.equal(r.souvenir.client, "Jade Exemple");
   r = await executer("retenir", { texte: "Diabétique", client: "C-1a2b3c4d" }, ctx, memo());
@@ -117,7 +117,7 @@ test("boucle : un souvenir retenu part vers l'écran (événement « souvenir »
   const evenements = [];
   const ctx = { permissions: ["partenaires.lire", "dossiers.ecrire"], retenir: async (x) => ({ id: "m9", texte: x.texte }) };
   await tourner({ anthropic, modele: "m", systeme: "s", contexte: "c", messages: [{ role: "user", content: "Retiens : pickup à 8 h" }], ctx, memo: memo(), garder: async () => {}, garderCarte: async () => null, envoyer: async (e) => evenements.push(e), appels: [] });
-  assert.deepEqual(evenements.find((e) => e.t === "souvenir"), { t: "souvenir", souvenir: { id: "m9", texte: "Pickup à 8 h pour l'excursion du matin", client: "" } });
+  assert.deepEqual(evenements.find((e) => e.t === "souvenir"), { t: "souvenir", souvenir: { id: "m9", texte: "Pickup à 8 h pour l'excursion du matin", client: "", deja: false } });
 });
 
 test("outils : retenir est proposé à l'Assistant, jamais à la préparation WhatsApp", () => {
@@ -225,7 +225,7 @@ test("fil de l'Assistant : « Retenu » se refait depuis l'historique, jamais po
     { role: "user", cree_le: "2026-11-29T10:00:01Z", contenu: [{ type: "tool_result", tool_use_id: "t1", content: JSON.stringify({ retenu: true, id: "m1", texte: "Pickup à 8 h", client_nom: "Jade" }) }, { type: "tool_result", tool_use_id: "t2", is_error: true, content: JSON.stringify({ erreur: "souvenir_refuse" }) }] },
   ];
   const items = filDepuis(messages, []).filter((i) => i.genre === "souvenir");
-  assert.deepEqual(items.map((i) => i.souvenir), [{ id: "m1", texte: "Pickup à 8 h", client: "Jade" }]);
+  assert.deepEqual(items.map((i) => i.souvenir), [{ id: "m1", texte: "Pickup à 8 h", client: "Jade", deja: false }]);
   assert.equal(souvenirDuResultat("{pas du json"), null);
 });
 
