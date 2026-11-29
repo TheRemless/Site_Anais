@@ -63,6 +63,8 @@ test("script de restauration : une insertion par table, triggers coupés, séque
   };
   const sql = sqlDeRestauration(s);
   assert.match(sql, /set local session_replication_role = replica/);
+  assert.ok(sql.indexOf("\\set ON_ERROR_STOP on") >= 0 && sql.indexOf("\\set ON_ERROR_STOP on") < sql.indexOf("begin;"), "psql s'arrête à la première erreur, même sans l'option");
+  assert.match(sql, /commit;\n\\echo 'Restauration terminée : 2 lignes dans 3 tables/);
   assert.match(sql, /truncate table "public"\."clients", "public"\."vide", "public"\."journal" cascade;/, "les tables sont vidées avant le chargement, y compris celles qui sont vides dans la sauvegarde");
   assert.ok(!/restart identity/.test(sql), "restart identity est refusé au rôle postgres de Supabase (séquences de auth)");
   assert.match(sql, /ATTENTION/);

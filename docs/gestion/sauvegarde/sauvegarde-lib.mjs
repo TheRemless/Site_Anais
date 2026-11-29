@@ -121,6 +121,8 @@ export function sqlDeRestauration(sauvegarde) {
     "-- À exécuter APRÈS avoir recréé le schéma (voir README). Contient des données personnelles : ne pas conserver ce fichier.",
     "-- ATTENTION : ce script VIDE les tables de la sauvegarde avant de les recharger (le schéma recréé contient déjà des données de départ : entreprises, rôles).",
     "-- Ne l'exécutez que sur la base à reconstruire, jamais sur une base en service dont vous voulez garder le contenu.",
+    // Sans cela, psql continue après une erreur et rend 0 : l'échec passerait pour une réussite.
+    "\\set ON_ERROR_STOP on",
     "\\if :{?ecraser}",
     "\\else",
     "\\set ecraser non",
@@ -189,7 +191,8 @@ begin
   end loop;
 end
 ${bloc};`);
-  sortie.push("commit;", "");
+  const total = attendues.reduce((somme, a) => somme + a.n, 0);
+  sortie.push("commit;", `\\echo 'Restauration terminée : ${total} lignes dans ${attendues.length} tables, comptées et conformes.'`, "");
   return sortie.join("\n");
 }
 
