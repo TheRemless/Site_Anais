@@ -1,0 +1,122 @@
+// Liste « reste à faire » et état « prêt à travailler » (lot L17, migration 176) : la règle de chaque étape, l'accueil, les traductions,
+// et l'accueil d'avant gardé pour la démo et les organisations prêtes.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { calculerEtapes, estPrete, listeAccueil, listeVisible, ETAPES } from "../src/gestion/js/mise-en-route-calc.mjs";
+import { departModele } from "../src/gestion/js/modeles-metier.mjs";
+import { EN } from "../src/gestion/js/i18n-en.mjs";
+
+const E1 = "e1";
+const neuve = (modele = "travel_planner") => ({ id: E1, reglages: departModele(modele, { nom: "Agence Neuve", devise: "EUR" }).reglages, catalogue: departModele(modele).catalogue, prestations: [] });
+const complete = () => {
+  const e = neuve();
+  e.reglages.emetteur.adresse = "1 rue Neuve";
+  e.reglages.emetteur.contact = "contact@agence.test";
+  e.reglages.paiement.texte = "IBAN FR76 0000";
+  e.reglages.textes.variantes[0].corps = "30 % à la réservation.";
+  e.catalogue = [{ kind: "formule", actif: true, prix: 900 }];
+  return e;
+};
+const fait = (lignes, etape) => lignes.find((l) => l.etape === etape).fait;
+
+test("une agence neuve du modèle travel planner : étapes dans l'ordre, l'obligatoire à faire", () => {
+  const l = calculerEtapes({ entreprises: [neuve()], profils: [{ actif: true }] });
+  assert.deepEqual(l.map((x) => x.etape), ["identite", "logo", "paiement", "taxes", "numerotation", "catalogue", "equipe", "site", "essai"]);
+  assert.equal(fait(l, "identite"), false, "adresse et coordonnées vides");
+  assert.equal(fait(l, "catalogue"), false, "le catalogue d'exemple n'a pas de prix");
+  assert.equal(fait(l, "equipe"), false, "une seule personne");
+  assert.equal(estPrete(l), false);
+  assert.ok(l.every((x) => Object.keys(x).sort().join() === "entite_id,etape,fait,obligatoire"), "aucune donnée métier dans une ligne");
+});
+
+test("identité et paiement suivent reglagesIncomplets sans le modifier", () => {
+  const e = complete();
+  let l = calculerEtapes({ entreprises: [e] });
+  assert.equal(fait(l, "identite"), true);
+  assert.equal(fait(l, "paiement"), true);
+  e.reglages.paiement.texte = "";
+  l = calculerEtapes({ entreprises: [e] });
+  assert.equal(fait(l, "identite"), true, "le paiement manquant ne touche pas l'identité");
+  assert.equal(fait(l, "paiement"), false);
+  e.reglages.apparence.qr_image = "qr.png";
+  assert.equal(fait(calculerEtapes({ entreprises: [e] }), "paiement"), true, "un QR code suffit, comme dans les réglages");
+  // Ancien format des coordonnées, repris par completerReglages.
+  const ancien = complete();
+  delete ancien.reglages.emetteur.contact;
+  ancien.reglages.emetteur.email = "a@b.test";
+  assert.equal(fait(calculerEtapes({ entreprises: [ancien] }), "identite"), true);
+});
+
+test("transferts : ni paiement ni taxes, le client paie le chauffeur", () => {
+  const l = calculerEtapes({ entreprises: [neuve("transfers")] });
+  assert.ok(!l.some((x) => x.etape === "paiement" || x.etape === "taxes"));
+  assert.ok(l.some((x) => x.etape === "numerotation"));
+});
+
+test("étapes humaines, équipe, site, WhatsApp selon l'option, premier document : l'agence passe prête", () => {
+  const e = complete();
+  const humaines = [{ etape: "taxes", entite_id: E1 }, { etape: "numerotation", entite_id: E1 }];
+  let l = calculerEtapes({ entreprises: [e], humaines });
+  assert.equal(estPrete(l), false, "il manque le premier document");
+  l = calculerEtapes({ entreprises: [e], humaines, documents: 1 });
+  assert.equal(estPrete(l), true);
+  assert.equal(fait(l, "logo"), false, "le logo est facultatif");
+  assert.equal(estPrete(calculerEtapes({ entreprises: [e], humaines: humaines.slice(0, 1), documents: 1 })), false, "numérotation pas confirmée");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], humaines, reservations: [{ details: { voucher_fige: {} } }] }), "essai"), true, "un voucher envoyé compte");
+  assert.equal(fait(calculerEtapes({ entreprises: [{ ...e, catalogue: [], prestations: [{ id: "p" }] }] }), "catalogue"), true, "une prestation de partenaire compte");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: false }] }), "equipe"), false, "un compte désactivé ne compte pas");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: true }] }), "equipe"), true);
+  assert.equal(fait(calculerEtapes({ entreprises: [e], demandesSite: 1 }), "site"), true);
+  assert.ok(!calculerEtapes({ entreprises: [e] }).some((x) => x.etape === "whatsapp"), "sans l'option, pas d'étape WhatsApp");
+  const avecWa = (whatsapp) => calculerEtapes({ entreprises: [e], humaines, documents: 1, options: ["whatsapp"], whatsapp });
+  assert.equal(estPrete(avecWa(null)), false, "option prise, rien de relié");
+  assert.equal(estPrete(avecWa({ numero: "+33600000000" })), true);
+  assert.equal(estPrete(avecWa({ numero: "+33600000000", etat_compte: "PARTNER_REMOVED" })), false);
+});
+
+test("accueil : l'entreprise active et l'organisation, les autres entreprises comptées à part", () => {
+  const lignes = [
+    { etape: "identite", entite_id: "a", obligatoire: true, fait: true },
+    { etape: "numerotation", entite_id: "a", obligatoire: true, fait: false },
+    { etape: "catalogue", entite_id: "a", obligatoire: true, fait: true },
+    { etape: "identite", entite_id: "b", obligatoire: true, fait: false },
+    { etape: "logo", entite_id: "b", obligatoire: false, fait: false },
+    { etape: "essai", entite_id: null, obligatoire: true, fait: false },
+    { etape: "pret", entite_id: null, obligatoire: false, fait: false },
+    { etape: "liste_masquee", entite_id: null, obligatoire: false, fait: false },
+  ];
+  const acc = listeAccueil(lignes, { entiteId: "a", partenaires: true });
+  assert.deepEqual(acc.etapes.map((x) => x.etape), ["identite", "numerotation", "catalogue", "essai"]);
+  assert.equal(acc.faites, 2);
+  assert.equal(acc.restantes, 3, "les obligatoires de toute l'organisation");
+  assert.equal(acc.autresEntreprises, 1);
+  assert.equal(acc.etapes.find((x) => x.etape === "catalogue").lien, "#/partenaires", "avec des partenaires, le catalogue mène à Partenaires");
+  assert.equal(acc.etapes.find((x) => x.etape === "numerotation").humaine, true);
+  assert.equal(listeVisible(acc), true);
+  assert.equal(listeVisible(listeAccueil(lignes.map((l) => (l.etape === "pret" ? { ...l, fait: true } : l)), { entiteId: "a" })), false, "prête : plus de liste");
+  assert.equal(listeVisible(listeAccueil(lignes.map((l) => (l.etape === "liste_masquee" ? { ...l, fait: true } : l)), { entiteId: "a" })), false, "masquée : plus de liste");
+  assert.equal(listeVisible(listeAccueil([], {})), false, "rien de la base : plus de liste");
+});
+
+test("chaque libellé et chaque aide a sa traduction anglaise", () => {
+  for (const d of ETAPES) {
+    assert.ok(EN[d.libelle], `traduction de « ${d.libelle} »`);
+    assert.ok(EN[d.aide], `traduction de « ${d.aide} »`);
+  }
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
+  for (const [, cle] of vue.matchAll(/(?:tr|N_)\("((?:[^"\\]|\\.)+)"/g)) assert.ok(EN[cle], `traduction de « ${cle} »`);
+});
+
+test("l'accueil : la liste remplace le bandeau, reglagesIncomplets lu sans être modifié, rien de nommé dans le code", () => {
+  const dash = fs.readFileSync(new URL("../src/gestion/js/views/dashboard.mjs", import.meta.url), "utf8");
+  assert.match(dash, /await sectionMiseEnRoute\(\)/);
+  assert.doesNotMatch(dash, /reglagesIncomplets/, "le bandeau vit dans views/mise-en-route.mjs");
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
+  assert.match(vue, /Les réglages de \{nom\} ne sont pas terminés/, "le bandeau d'avant est gardé tel quel pour la démo et les autres comptes");
+  assert.match(vue, /etat\.store\.mode !== "supabase" \|\| !estSuperAdmin\(\)/, "la démo et les comptes non administrateurs gardent l'accueil d'avant");
+  for (const f of ["../src/gestion/js/mise-en-route-calc.mjs", "../src/gestion/js/views/mise-en-route.mjs", "../docs/gestion/migration-176-mise-en-route.sql"]) {
+    const s = fs.readFileSync(new URL(f, import.meta.url), "utf8");
+    assert.doesNotMatch(s, /Zwald|Lanta|Krabi|Ana[iï]s|Nani|Bangkok|\+66|00000000-0000-0000-0000-00000000a000/i, f);
+  }
+});

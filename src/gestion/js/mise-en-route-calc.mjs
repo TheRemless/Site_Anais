@@ -1,0 +1,92 @@
+// Liste « reste à faire » d'une organisation neuve et état « prêt à travailler » (lot L17, migration 176).
+// Logique pure, sans écran ni base : la même règle que mise_en_route_calcul() en SQL (verif-mise-en-route-liste.mjs compare les deux).
+// La base fait foi sur un vrai compte (etat_mise_en_route) ; ce fichier donne l'ordre, les libellés, les liens et la règle de calcul.
+import { completerReglages, reglagesIncomplets } from "./defauts.mjs";
+import { N_ } from "./i18n.mjs";
+
+// Une étape : son libellé, ce qu'elle demande, l'écran qui la règle. `humaine` : seule une personne peut dire qu'elle est faite
+// (aucun champ de l'outil ne le prouve), l'administrateur la coche. `entreprise` : une ligne par entreprise de l'organisation.
+export const ETAPES = [
+  { etape: "identite", entreprise: true, libelle: N_("Identité de l'entreprise"), aide: N_("Nom, adresse, devise et coordonnées du pied de page (Réglages, onglet Entreprise)."), lien: "#/reglages" },
+  { etape: "logo", entreprise: true, libelle: N_("Logo"), aide: N_("Il s'imprime en tête des documents (Réglages, onglet Apparence)."), lien: "#/reglages" },
+  { etape: "paiement", entreprise: true, libelle: N_("Paiement et conditions"), aide: N_("Informations de paiement ou QR code, et conditions de paiement (Réglages)."), lien: "#/reglages" },
+  { etape: "taxes", entreprise: true, humaine: true, libelle: N_("Taxes"), aide: N_("Si l'entreprise est assujettie, la mention et le taux figurent dans les textes des documents ; sinon, confirmez qu'elle ne l'est pas."), lien: "#/reglages" },
+  { etape: "numerotation", entreprise: true, humaine: true, libelle: N_("Numérotation"), aide: N_("Vérifiez le préfixe des numéros de dossier (Réglages, onglet Dossiers et listes), même s'il reste vide."), lien: "#/reglages" },
+  { etape: "catalogue", entreprise: true, libelle: N_("Catalogue ou partenaires"), aide: N_("Au moins une formule avec son prix, ou une prestation d'un partenaire."), lien: "#/catalogue", lienPartenaires: "#/partenaires" },
+  { etape: "equipe", libelle: N_("Une personne invitée"), aide: N_("Invitez une collègue depuis Administration, Utilisateurs."), lien: "#/admin" },
+  { etape: "site", libelle: N_("Site relié"), aide: N_("Envoyez une demande d'essai depuis le formulaire de votre site : elle arrive dans Demandes du site."), lien: "#/demandes" },
+  { etape: "whatsapp", libelle: N_("WhatsApp relié"), aide: N_("Le numéro de l'entreprise reçoit et envoie ses messages dans l'outil."), lien: "#/whatsapp" },
+  { etape: "essai", libelle: N_("Premier document"), aide: N_("Faites un dossier d'essai jusqu'au devis, à la facture ou au voucher."), lien: "#/dossiers/nouveau" },
+];
+const PAR_CLE = Object.fromEntries(ETAPES.map((d, i) => [d.etape, { ...d, ordre: i }]));
+export const definition = (etape) => PAR_CLE[etape] || null;
+// Lignes d'état ajoutées par la base en fin de liste : jamais affichées comme étapes.
+const ETATS = new Set(["pret", "liste_masquee"]);
+
+const texte = (x) => String(x ?? "").trim() !== "";
+const compte = (x) => (Array.isArray(x) ? x.length : Number(x) || 0);
+
+// Les étapes d'une organisation, dans l'ordre de la base : chaque entreprise (par date de création), puis l'organisation.
+// entreprises : [{ id, reglages (enregistrés, complétés ici), catalogue: [lignes], prestations: [lignes] }] ;
+// humaines : [{ etape, entite_id }] (mise_en_route_etapes) ; profils : comptes de l'organisation ({ actif }) ;
+// demandesSite, documents, reservations : listes (ou nombres pour les deux premières) ; options : organisations.options ;
+// whatsapp : la ligne whatsapp_reglages de l'organisation, ou null.
+export function calculerEtapes({ entreprises = [], humaines = [], profils = [], demandesSite = 0, documents = 0, reservations = [], options = [], whatsapp = null } = {}) {
+  const coche = (etape, id) => humaines.some((h) => h.etape === etape && h.entite_id === id);
+  const lignes = [];
+  for (const e of entreprises) {
+    const r = completerReglages(e.reglages || {});
+    // reglagesIncomplets() lu sans être modifié : une entreprise de transferts s'arrête après l'identité, c'est donc la partie identité.
+    const identiteManque = reglagesIncomplets({ ...r, fonctionnement: "taxi" });
+    const taxi = r.fonctionnement === "taxi";
+    lignes.push({ etape: "identite", entite_id: e.id, obligatoire: true, fait: identiteManque.length === 0 });
+    lignes.push({ etape: "logo", entite_id: e.id, obligatoire: false, fait: texte(r.apparence && r.apparence.logo) });
+    if (!taxi) {
+      lignes.push({ etape: "paiement", entite_id: e.id, obligatoire: true, fait: reglagesIncomplets(r).length === identiteManque.length });
+      lignes.push({ etape: "taxes", entite_id: e.id, obligatoire: true, fait: coche("taxes", e.id) });
+    }
+    lignes.push({ etape: "numerotation", entite_id: e.id, obligatoire: true, fait: coche("numerotation", e.id) });
+    const formule = (e.catalogue || []).some((c) => c.actif !== false && c.prix !== null && c.prix !== undefined && c.prix !== "");
+    lignes.push({ etape: "catalogue", entite_id: e.id, obligatoire: true, fait: formule || compte(e.prestations) > 0 });
+  }
+  lignes.push({ etape: "equipe", entite_id: null, obligatoire: false, fait: profils.filter((p) => p.actif !== false).length >= 2 });
+  lignes.push({ etape: "site", entite_id: null, obligatoire: false, fait: compte(demandesSite) > 0 });
+  if ((options || []).includes("whatsapp")) {
+    const relie = !!(whatsapp && texte(whatsapp.numero) && !["ACCOUNT_OFFBOARDED", "PARTNER_REMOVED"].includes(whatsapp.etat_compte || ""));
+    lignes.push({ etape: "whatsapp", entite_id: null, obligatoire: true, fait: relie });
+  }
+  const voucher = (reservations || []).some((x) => x.details && Object.prototype.hasOwnProperty.call(x.details, "voucher_fige"));
+  lignes.push({ etape: "essai", entite_id: null, obligatoire: true, fait: compte(documents) > 0 || voucher });
+  return lignes;
+}
+
+// Prête quand toutes les étapes obligatoires sont faites (la base pose alors organisations.pret_le, une seule fois).
+export const estPrete = (lignes) => lignes.length > 0 && lignes.filter((l) => !ETATS.has(l.etape) && l.obligatoire).every((l) => l.fait);
+
+// Ce que l'accueil montre, d'après les lignes de la base (etat_mise_en_route) :
+// les étapes de l'entreprise active, puis celles de l'organisation ; les lignes d'autres entreprises comptent dans le reste à faire.
+// `partenaires` : l'entreprise travaille avec des partenaires (le lien du catalogue mène alors à Partenaires).
+export function listeAccueil(lignes, { entiteId = null, partenaires = false } = {}) {
+  const etat = (cle) => lignes.some((l) => l.etape === cle && l.fait);
+  const etapes = lignes.filter((l) => !ETATS.has(l.etape) && definition(l.etape));
+  const visibles = etapes
+    .filter((l) => l.entite_id === null || l.entite_id === entiteId)
+    .map((l) => {
+      const d = definition(l.etape);
+      return { ...l, libelle: d.libelle, aide: d.aide, humaine: !!d.humaine, lien: partenaires && d.lienPartenaires ? d.lienPartenaires : d.lien };
+    });
+  const obligatoires = etapes.filter((l) => l.obligatoire);
+  const autres = obligatoires.filter((l) => l.entite_id !== null && l.entite_id !== entiteId && !l.fait).length;
+  return {
+    pret: etat("pret"),
+    masquee: etat("liste_masquee"),
+    etapes: visibles,
+    faites: visibles.filter((l) => l.fait).length,
+    restantes: obligatoires.filter((l) => !l.fait).length,
+    // Étapes obligatoires d'autres entreprises de l'organisation encore à faire (on les règle en changeant d'entreprise).
+    autresEntreprises: autres,
+  };
+}
+
+// La liste s'affiche tant que l'organisation n'est pas prête et que l'administrateur ne l'a pas masquée.
+export const listeVisible = (accueil) => !!accueil && !accueil.pret && !accueil.masquee && accueil.etapes.length > 0;
