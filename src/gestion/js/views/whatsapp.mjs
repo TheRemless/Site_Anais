@@ -3162,18 +3162,28 @@ async function majSurPlace(plan) {
 }
 
 // Un morceau changé gardé tel quel parce qu'il a le focus ou montre un retour bref (« Copié ») : il se met à jour dès que c'est fini.
+// R371-09 : un seul écouteur de fin de retour bref, posé une fois sur le document, qui ne vise que l'écran en attente. Avant, chaque attente
+// posait le sien et gardait l'écran détaché (navigation entre-temps) jusqu'au prochain « Copié ».
+let ecranEnAttente = null;
+let ecouteEphemere = false;
 function reprendreApresFocus(live) {
   if (live.repriseFocus) return;
   live.repriseFocus = true;
+  if (!ecouteEphemere) {
+    ecouteEphemere = true;
+    document.addEventListener("wa-ephemere-fin", () => ecranEnAttente && ecranEnAttente.fin());
+  }
   const fin = () => {
     live.removeEventListener("focusout", fin);
-    document.removeEventListener("wa-ephemere-fin", fin);
+    if (ecranEnAttente && ecranEnAttente.live === live) ecranEnAttente = null;
     live.repriseFocus = false;
     // Le focus part d'un champ vers un autre : on attend qu'il soit posé.
     setTimeout(() => live.isConnected && actualiserWhatsApp({}), 0);
   };
   live.addEventListener("focusout", fin);
-  document.addEventListener("wa-ephemere-fin", fin);
+  // Un autre écran attendait encore (il a quitté la page) : il n'est plus retenu.
+  if (ecranEnAttente && ecranEnAttente.live !== live) ecranEnAttente.live.repriseFocus = false;
+  ecranEnAttente = { live, fin };
 }
 // Retour bref sur un bouton (« Copié », « Préparation demandée… ») : la mise à jour sur place ne le remplace pas avant la fin.
 function ephemere(bouton, ms) {

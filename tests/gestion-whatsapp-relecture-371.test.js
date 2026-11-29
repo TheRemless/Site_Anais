@@ -159,3 +159,13 @@ test("R371-08 : Maj+J, Maj+K et Maj+R ne déclenchent rien (seules les lettres s
   assert.match(clavier, /if \(!racine \|\| e\.defaultPrevented \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| e\.shiftKey \|\| document\.querySelector\("\.modal-fond"\)\) return;/);
   assert.ok(clavier.indexOf("e.shiftKey") < clavier.indexOf('k === "j"'), "la garde passe avant les raccourcis");
 });
+
+// ---- R371-09 : un seul écouteur de fin de retour bref --------------------------------------------------------------------------------------
+test("R371-09 : l'écouteur « wa-ephemere-fin » est posé une fois et ne retient pas un écran détaché", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  const r = vue.slice(vue.indexOf("let ecranEnAttente = null;"), vue.indexOf("// Retour bref sur un bouton (« Copié »"));
+  assert.equal((vue.match(/addEventListener\("wa-ephemere-fin"/g) || []).length, 1, "un seul endroit");
+  assert.match(r, /if \(!ecouteEphemere\) \{\n    ecouteEphemere = true;\n    document\.addEventListener\("wa-ephemere-fin", \(\) => ecranEnAttente && ecranEnAttente\.fin\(\)\);/);
+  assert.doesNotMatch(vue, /removeEventListener\("wa-ephemere-fin"/, "plus rien à retirer : l'écouteur global ne garde que l'écran en attente");
+  assert.match(r, /if \(ecranEnAttente && ecranEnAttente\.live !== live\) ecranEnAttente\.live\.repriseFocus = false;\n  ecranEnAttente = \{ live, fin \};/);
+});
