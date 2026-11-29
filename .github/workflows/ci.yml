@@ -27,13 +27,15 @@ jobs:
       # Les contrôles SQL rejouent schema.sql et les migrations sur un Postgres en mémoire (PGlite, installé hors du dépôt, aucun secret) :
       # droits par rôle, étanchéité entre organisations, nets et commissions, sauvegarde et corbeille. Un changement du SQL qui rouvre une fuite fait échouer la CI.
       # Tous les docs/gestion/verif-*.mjs sont lancés (garde-fou G6) : la liste ci-dessous passe d'abord, puis tous les autres.
-      # Un contrôle nouveau n'a donc rien à ajouter ici. Celui qui demande le réseau se dispense par une ligne « // ci: réseau » dans son en-tête.
+      # Un contrôle nouveau n'a donc rien à ajouter ici. Les dispenses sont dans tests/ci-dispenses.json, soumis au cliquet contre la base.
+      # Un échec n'arrête pas la suite : une seule passe montre tous les contrôles qui cassent.
       - name: Contrôles de la base (Postgres en mémoire)
         # Lancés même si les tests ont échoué : une seule passe de CI montre tout ce qui casse.
         if: ${{ !cancelled() }}
         run: |
           # pipefail : sans lui, « node … | tail » rend le code de tail et un contrôle en échec laissait la CI au vert.
           set -o pipefail
+          echecs=()
           mkdir -p /tmp/verif && cd /tmp/verif
           npm init -y >/dev/null
           npm i @electric-sql/pglite@0.2.17 --silent
@@ -41,20 +43,21 @@ jobs:
           export GESTION_SQL="$GITHUB_WORKSPACE/docs/gestion/" GESTION_SRC="file://$GITHUB_WORKSPACE/src/gestion/js/" GESTION_SAUV="file://$GITHUB_WORKSPACE/docs/gestion/sauvegarde/sauvegarde-lib.mjs"
           for f in verif-securite verif-securite-argent verif-sauvegarde verif-sauvegarde-archive verif-analyses verif-versions verif-fiduciaire verif-journal-nets verif-partenaires-supprimer verif-documents verif-fusion-clients verif-equipe-reglages verif-site verif-rappel-h1 verif-organisations verif-regles-partenaires verif-partage-clients verif-agent verif-agent-credit verif-ameliorations verif-encaisser-commissions verif-whatsapp verif-espace-unifie verif-whatsapp-fiabilite verif-assistant-whatsapp verif-contacts-apporteurs verif-ia-tous-contacts verif-whatsapp-nom verif-demandes-whatsapp verif-whatsapp-voucher verif-agent-apprendre-nani verif-whatsapp-manquants verif-whatsapp-pret verif-whatsapp-etapes verif-whatsapp-type-contact verif-hotels-lieux verif-acces-partenaire verif-courses-partenaire-details verif-corriger-commission verif-notifications-partenaire verif-brochure-ecriture verif-frais-parc verif-telephone-client verif-acompte-service verif-options-prestations; do
             echo "== $f"
-            node "$f.mjs" | tail -n 25
+            if node "$f.mjs" > sortie.log 2>&1; then tail -n 25 sortie.log; else cat sortie.log; echecs+=("$f"); fi
             : > "$f.fait"
           done
           # Tous les autres. Certains importent le code de l'outil par un chemin voisin (« ../src »).
           ln -sfn "$GITHUB_WORKSPACE/src" /tmp/src
-          echecs=()
+          dispense() { node -e 'const d = require(process.env.GITHUB_WORKSPACE + "/tests/ci-dispenses.json"); process.exit(process.argv[2] in d[process.argv[1]] ? 0 : 1)' "$1" "$2"; }
           for chemin in verif-*.mjs; do
             f="${chemin%.mjs}"
             if [ -e "$f.fait" ]; then continue; fi
-            if head -n 20 "$chemin" | grep -q '^// ci: réseau'; then echo "== $f : demande le réseau, non lancé"; continue; fi
+            if dispense reseau "$f"; then echo "::warning::$f non lancé : il demande le réseau"; continue; fi
             # verif-mise-en-route attend un chemin, les autres une adresse file://.
             src="$GESTION_SRC"
             if [ "$f" = verif-mise-en-route ]; then src="$GITHUB_WORKSPACE/src/gestion/js/"; fi
             echo "== $f"
             if GESTION_SRC="$src" node "$chemin" > sortie.log 2>&1; then tail -n 25 sortie.log; else cat sortie.log; echecs+=("$f"); fi
+            if dispense sans_donnees "$f"; then echo "::warning::$f ne vérifie rien ici : voir tests/ci-dispenses.json"; fi
           done
           if [ ${#echecs[@]} -gt 0 ]; then echo "Contrôles en échec : ${echecs[*]}"; exit 1; fi
