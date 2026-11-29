@@ -142,3 +142,22 @@ test("AS-11 : en anglais, les phrases, étapes et titres de cartes de la démo s
     i18n.forcerLangue("fr");
   }
 });
+
+// ---- AS-08 : la carte dit ce qui manque avant le clic --------------------------------------------------------------------------
+test("AS-08 : nom du client et prix hors catalogue manquants sont relevés ; un client connu ou un prix du catalogue ne manquent pas", async () => {
+  const { manquesDossier } = await import("../src/gestion/js/agent-calc.mjs");
+  const libre = { offre: null, origine_prix: "a_fixer", prix: null, libelle: "A → B" };
+  assert.deepEqual(manquesDossier({ client: { nom: "" }, services: [libre, { offre: { id: "p" }, origine_prix: "catalogue", prix: 100 }] }), [{ champ: "nom" }, { champ: "prix", i: 0 }]);
+  assert.deepEqual(manquesDossier({ client: { nom: "Client Exemple" }, services: [{ ...libre, prix: 0 }] }), [], "0 est un prix (offert)");
+  assert.deepEqual(manquesDossier({ client_id: "c1", client: { nom: "" }, services: [] }), []);
+  assert.deepEqual(manquesDossier({ client: { nom: "Client Exemple" }, services: [{ offre: { id: "p" }, origine_prix: "a_fixer", prix: null }] }), [], "une offre du catalogue se chiffre dans la fiche");
+});
+
+test("AS-08 : « Compléter » ouvre la fiche sur le champ, la carte sort du compte de « Tout valider », qui confirme avec la liste", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /action = \{ libelle: tr\("Compléter"\), faire: \(\) => ouvrirDossier\(c, \{ champ: manques\[0\] \}\), puis: null \};/);
+  assert.match(a, /VALIDABLES\.includes\(c\.genre\) && !aCompleter\(c\)/);
+  assert.match(a, /await confirmer\(tr\("Valider ces \{n\} propositions \? \{liste\}\.", /);
+  assert.match(a, /getElementById\("dem-nom"\)/);
+  assert.match(lire("src/gestion/js/views/demande.mjs"), /id: `dem-\$\{cle\}`/, "le champ du nom garde son identifiant dem-nom");
+});

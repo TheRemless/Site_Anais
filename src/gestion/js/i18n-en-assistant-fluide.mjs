@@ -53,4 +53,11 @@ export const EN_ASSISTANT_FLUIDE = {
   "Course du {date}": "Ride on {date}",
   "Plan de la course, prix à suivre": "Ride plan, price to follow",
   "J'ai préparé le dossier (prix à fixer) et la réponse au client. Rien n'est enregistré ni envoyé : à vous de valider.": "I've prepared the booking (price to set) and the reply to the client. Nothing is saved or sent: it's yours to approve.",
+  // AS-08 : cartes à compléter, « Tout valider » confirmé
+  "À compléter : {liste}.": "To complete: {liste}.",
+  "nom du client": "client name",
+  "prix de {service}": "price of {service}",
+  "un service": "a service",
+  "Valider ces {n} propositions ? {liste}.": "Approve these {n} suggestions? {liste}.",
+  "Tout valider": "Approve all",
 };

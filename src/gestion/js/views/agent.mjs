@@ -7,7 +7,7 @@
 import { etat, reglages, peut, naviguer, exemple, nomPartenaire, modeTaxi, estAdmin, enregistrerReglages, modifier, entitesAccessibles, changerEntite, confirmationPermise, permissionsDe, reglagesDe, voitToutDans } from "../etat.mjs";
 import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "../ui.mjs";
 import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
-import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien } from "../agent-calc.mjs";
+import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
 import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
 import { texteDuree } from "../agent-planifier.mjs";
 import { clePaire, detailMorceaux } from "../agent-temps.mjs";
@@ -1585,8 +1585,15 @@ const remarquesCarte = (s) => {
   const enAttente = () => {
     const vivantes = vivant ? vivant.items.filter((it) => it.genre === "carte").map((it) => it.carte) : [];
     const toutes = [...fil.cartes, ...vivantes.filter((v) => !fil.cartes.some((c) => c.id === v.id))];
-    return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre));
+    // Une carte à compléter (AS-08) ne se valide pas d'un geste : elle ne compte pas.
+    return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre) && !aCompleter(c));
   };
+  const aCompleter = (c) => c.genre === "dossier" && !estCourse(c) && !carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0;
+  // « nom du client, prix de Krabi → Lanta »
+  const texteManques = (manques, d) =>
+    manques
+      .map((m) => (m.champ === "nom" ? tr("nom du client") : tr("prix de {service}", { service: ((d.services || [])[m.i] || {}).libelle || ((d.services || [])[m.i] || {}).texte || tr("un service") })))
+      .join(", ");
 
   // Qui a écrit les nombres lus par le devis (migration 133) : la personne connectée ({ moi }), une seule autre personne ({ prenom }), ou
   // « l'équipe » quand plusieurs ont écrit. Un message sans auteur (d'avant) est celui de la propriétaire.
@@ -1625,6 +1632,13 @@ const remarquesCarte = (s) => {
       action = { libelle: mixte ? tr("Créer les deux dossiers") : ailleurs ? tr("Créer le dossier chez {nom}", { nom: libelleEntreprise(ids[0]) }) : tr("Créer le dossier"), faire: () => valider(c), puis: mixte || ailleurs || aChoisir ? null : { libelle: tr("Vérifier avant"), faire: () => ouvrirDossier(c) } };
       // Un lieu exigé qui manque (relecture de la PR 332) : la validation attend le champ rempli sur la carte (« Vérifier avant » reste là).
       if (lieuxCarte(c).length) action = { ...action, bloque: true };
+      // Nom du client ou prix hors catalogue absent (AS-08) : la fiche les refuserait après coup. « Compléter » l'ouvre sur le champ et dit
+      // ce qui manque ; « Vérifier avant » devient inutile (c'est la même fiche).
+      const manques = c.statut === "proposee" && !mixte && !ailleurs && !aChoisir ? manquesDossier(du) : [];
+      if (manques.length && !lieuxCarte(c).length) {
+        corps.push(h("p", { class: "agent-carte-manque" }, tr("À compléter : {liste}.", { liste: texteManques(manques, du) })));
+        action = { libelle: tr("Compléter"), faire: () => ouvrirDossier(c, { champ: manques[0] }), puis: null };
+      }
       // Envoyé par un apporteur (PR D) : son nom, et chaque entreprise de la carte où il n'a pas de fiche (le dossier s'y crée sans lui).
       if (d.apporteur && d.apporteur.nom) corps.push(...blocApporteurCarte(d.apporteur, u ? ids : [etat.entiteId]));
       // « Calculer le devis » (devis-carte.mjs) : lancé par Nani, seulement quand trajet, personnes et date sont connus.
@@ -2232,6 +2246,9 @@ const remarquesCarte = (s) => {
     barreTout.replaceChildren(h("button", { class: "principal", type: "button", onclick: (e) => toutValider(e.currentTarget) }, icone("coche", 18), tr("Tout valider ({n})", { n })));
   }
   async function toutValider(btn) {
+    // AS-08 : la liste de ce qui sera créé, avant de créer plusieurs dossiers ou services d'un coup.
+    const liste = enAttente().map((c) => c.titre || tr("Proposition"));
+    if (!(await confirmer(tr("Valider ces {n} propositions ? {liste}.", { n: liste.length, liste: liste.join(", ") }), tr("Tout valider")))) return;
     btn.disabled = true;
     let faites = 0;
     let echecs = 0;
@@ -2265,7 +2282,7 @@ const remarquesCarte = (s) => {
   }, 0);
   // Le contrôle final d'une fenêtre : le motif s'affiche dans la fenêtre, rien n'est écrit.
   const avantFenetre = (c) => () => controleAvantEcriture(c);
-  async function ouvrirDossier(c) {
+  async function ouvrirDossier(c, { champ = null } = {}) {
     // Migration 72 : même accord qu'à la validation d'un geste avant un second dossier pour ce client.
     if (!(await (await import("./demandes-whatsapp.mjs")).accordAvantDossier(donneesCarte(c), { whatsappId: conv && conv.whatsapp_conversation_id }))) return;
     if (!(await prendrePourFenetre(c))) return;
@@ -2274,6 +2291,13 @@ const remarquesCarte = (s) => {
     // `services` : ce que l'écran a fait de chaque service (prix tapé à la place de celui du catalogue), pour les apprentissages.
     const ouverte = (await import("./demande.mjs")).ouvrirDemande(null, await preparationComplete(vue), { titre: c.titre, whatsappLie: await conversationWaLiee(), surCree: ({ dossier, services, whatsappId }) => noterReussite(c, { ok: true, dossier, ecran: services, whatsappId }), ferme: rendreSiRien(c), avantCreer: avantFenetre(c) });
     if (!ouverte) rendreSiRien(c)();
+    else if (champ) placerSurChamp(champ);
+  }
+  // « Compléter » (AS-08) : le curseur dans le champ qui manque, dès que la fiche l'affiche (elle se construit après les hôtels lus).
+  function placerSurChamp(champ, essais = 20) {
+    const cible = champ.champ === "nom" ? document.getElementById("dem-nom") : [...document.querySelectorAll('.modal input[id^="svc"][id$="-prix"]')].find((x) => x.value === "");
+    if (cible) return cible.focus();
+    if (essais > 0) setTimeout(() => placerSurChamp(champ, essais - 1), 50);
   }
   async function ouvrirCourse(c) {
     // Même règle que la validation d'un geste (et que l'ancien écran) : une course depuis une confirmation se crée par une administratrice.
