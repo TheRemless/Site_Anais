@@ -1694,6 +1694,56 @@ function surlignerFil(deplacer) {
   if (deplacer && actif) actif.bulle.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
+// ---- Menu de bulle (lot C, point 2) ------------------------------------------------------------------------------------------------------
+// « Copier le message » : clic droit sur une bulle (appui long sur Android), ou le petit bouton qui apparaît au survol d'une bulle sur
+// ordinateur. Répondre à un message précis et réagir ne sont pas proposés : la doc Telnyx de la coexistence n'en dit rien et le schéma de
+// l'API n'a pas le champ de citation (lus le 29.11.2026) ; à tester avec Telnyx avant de les montrer.
+let menuBullePose = false;
+const texteDeBulle = (id) => {
+  const m = filAffiche && filAffiche.messages.find((x) => x.id === id);
+  if (!m || m.supprime_le) return "";
+  return [m.texte, ...(m.medias || []).map((x) => x && x.legende)].filter(Boolean).filter((x, i, t) => t.indexOf(x) === i).join("\n").trim();
+};
+function ouvrirMenuBulle(bulle, ancre) {
+  const texte = texteDeBulle(bulle.dataset.message);
+  if (!texte) return false;
+  let fermer = () => {};
+  const copierB = h("button", { type: "button", onclick: async () => {
+    fermer();
+    try {
+      await versPressePapiers(texte);
+      toast(tr("Message copié."));
+    } catch {
+      toast(tr("Copie impossible dans ce navigateur : sélectionnez le texte à la main."), true);
+    }
+  } }, icone("copier", 18), tr("Copier le message"));
+  fermer = menuAncre(ancre, tr("Message"), h("div", null, copierB));
+  return true;
+}
+function poserMenuBulle() {
+  if (menuBullePose || typeof document === "undefined") return;
+  menuBullePose = true;
+  document.addEventListener("contextmenu", (e) => {
+    const b = e.target && e.target.closest ? e.target.closest(".wa-fil .wa-bulle[data-message]") : null;
+    // Un texte sélectionné garde le menu du navigateur (Copier, Rechercher…).
+    if (!b || String(window.getSelection && window.getSelection()) || b.classList.contains("locale")) return;
+    if (ouvrirMenuBulle(b, b)) e.preventDefault();
+  });
+  // Ordinateur : un bouton « … » discret dans la bulle survolée (un seul, déplacé de bulle en bulle).
+  if (typeof matchMedia !== "function" || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  const outil = h("button", { class: "wa-bulle-outil", type: "button", "aria-label": tr("Actions du message"), title: tr("Actions du message"), "aria-haspopup": "menu" }, icone("ellipsis", 16));
+  outil.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const b = outil.closest(".wa-bulle");
+    if (b) ouvrirMenuBulle(b, outil);
+  });
+  document.addEventListener("mouseover", (e) => {
+    const b = e.target && e.target.closest ? e.target.closest(".wa-fil .wa-bulle[data-message]") : null;
+    if (!b || b.classList.contains("locale") || !texteDeBulle(b.dataset.message)) return;
+    if (outil.parentNode !== b) b.append(outil);
+  });
+}
+
 // ---- Clavier de la boîte (WA-09) --------------------------------------------------------------------------------------------------------
 // Hors d'un champ et sans fenêtre ouverte : J conversation suivante, K précédente, R répondre (focus dans le champ). Dans la liste, flèches
 // haut et bas d'une conversation à l'autre (Entrée l'ouvre). Listés dans l'aide « ? » (app.mjs). Posé une fois.
@@ -1775,6 +1825,7 @@ function poserDepot() {
 function placeSaisie(c, contexte) {
   poserDepot();
   poserClavier();
+  poserMenuBulle();
   const s = saisieDe(c);
   s.maj(contexte);
   if (rendreSurPlace && s.noeud.isConnected) {

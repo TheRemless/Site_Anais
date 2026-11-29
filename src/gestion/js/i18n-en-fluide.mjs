@@ -91,4 +91,7 @@ export const EN_FLUIDE = {
   "Aucun message type pour cette entreprise.": "No message templates for this company.",
   "Gérer les messages types": "Manage message templates",
   "À compléter avant d'envoyer : {liste}.": "Fill in before sending: {liste}.",
+  // Lot C, menu de bulle.
+  "Copier le message": "Copy message",
+  "Actions du message": "Message actions",
 };

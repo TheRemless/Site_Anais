@@ -3359,3 +3359,8 @@ html.clavier .barre-editeur-bas { display: none; }
 .wa-reponses-liste li:hover, .wa-reponses-liste li.active { background: var(--teal-100); }
 .wa-reponses .aide { margin: 0; }
 .wa-reponses-gerer { justify-self: start; display: inline-flex; align-items: center; min-height: var(--cible); font-size: var(--texte-s); }
+/* Lot C, point 2 : menu de bulle. Bouton « … » au survol (souris seulement), dans le coin de la bulle ; clic droit ou appui long ailleurs. */
+.wa-bulle { position: relative; }
+.wa-bulle-outil { position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-height: 32px; padding: 0; border: 1px solid var(--bord); border-radius: var(--rayon-puce); background: var(--surface); color: var(--texte-2); opacity: 0; transition: opacity 0.12s; }
+.wa-bulle:hover > .wa-bulle-outil, .wa-bulle-outil:focus-visible, .wa-bulle-outil[aria-expanded="true"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .wa-bulle-outil { transition: none; } }
