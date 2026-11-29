@@ -17,11 +17,13 @@ test("R373-02 : les rappels et les notifications partent dans la langue du compt
   assert.match(index, /select\("user_id, rappel_h1, langue"\)/);
 });
 
-// ameliorations-calc.mjs, sa copie et views/agent.mjs sont hors des fichiers de L6 (Assistant, PR 372).
-test("R373-08 : aucune phrase des améliorations ne nomme une personne (ID-17)", { todo: "à rattacher à un lot, après la fusion de la PR 372" }, () => {
+test("R373-08 : aucune phrase des améliorations ne nomme une personne (ID-17)", async () => {
+  const { notification } = await import("../src/gestion/js/ameliorations-calc.mjs");
   const restes = ["src/gestion/js/ameliorations-calc.mjs", "supabase/functions/ameliorations/calc.js", "src/gestion/js/views/agent.mjs"].flatMap((f) =>
     lire(f).split("\n").filter((l) => !/^\s*\/\//.test(l) && /["`][^"`]*Jérémy/.test(l)).map(() => f));
   assert.deepStrictEqual([...new Set(restes)], []);
+  // La notification d'une demande non retenue, dans les deux langues.
+  for (const [langue, qui] of [["fr", /demandez à l'éditeur du logiciel pourquoi/], ["en", /ask the software publisher why/]]) assert.match(notification("refusee", { id: "x", titre: "Essai" }, { langue }).corps, qui);
 });
 
 // i18n-en.mjs est en conflit avec cinq PR ouvertes : L6 n'y ajoute qu'une ligne. La clé morte se retire au recalage, avec REMPLACES.

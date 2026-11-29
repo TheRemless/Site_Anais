@@ -502,7 +502,7 @@ export const EN = {
   "Seule une administratrice peut appliquer ce changement.": "Only an administrator can apply this change.",
   "Titre de la demande": "Request title",
   "Texte de la demande": "Request text",
-  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. Jérémy relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. Jérémy reviews the prepared improvement and decides whether to put it online.",
+  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. L'éditeur du logiciel relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. The software publisher reviews the prepared improvement and decides whether to put it online.",
   "Le texte parle d'argent interne (net, commission) : vérifiez qu'aucun chiffre n'y figure.": "The text mentions internal money (net, commission): check that no figure appears in it.",
   "Demander cette amélioration": "Request this improvement",
   "Réglage": "Setting",
