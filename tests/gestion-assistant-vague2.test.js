@@ -264,7 +264,7 @@ test("brouillon : l'écran l'écrit en différé, le vide à l'envoi, le relit a
   assert.match(a, /if \(!ici \|\| document\.activeElement === champ \|\| !racine\.isConnected\) return;/);
   const m = lire("docs/gestion/migration-142-agent-brouillons.sql");
   assert.match(m, /create policy "brouillon a soi" on agent_brouillons for select to authenticated using \(user_id = auth\.uid\(\)\)/);
-  assert.match(m, /delete from agent_brouillons where user_id = auth\.uid\(\) and conversation_id = p_conversation;/);
+  assert.match(m, /perform agent_brouillon_parti\(p_conversation\);/, "l'envoi laisse une trace à son heure (migration 142)");
 });
 
 // ---- Fin de réponse : pastille et point de passage unique (migration 143) -------------------------------------------------------
@@ -451,7 +451,7 @@ test("question venue de WhatsApp : gardée pour la visite (deux minutes) et rend
 test("magasins : mêmes quatre méthodes et même forme dans la base et la démo, deux tables de plus dans le direct de l'Assistant", () => {
   for (const f of ["src/gestion/js/store-supabase.mjs", "src/gestion/js/store-local.mjs"]) {
     const s = lire(f);
-    for (const m of ["agentBrouillons(entiteId)", "agentGarderBrouillon({ entite_id, conversation_id = null, texte = \"\", pieces = 0, frappe_le = null })", "agentReponsesNonVues()", "agentReponseVue("]) assert.ok(s.includes(`async ${m}`), `${f} : ${m}`);
+    for (const m of ["agentBrouillons(entiteId)", "agentGarderBrouillon({ entite_id, conversation_id = null, texte = \"\", pieces = 0, frappe_il_y_a_ms = 0 })", "agentReponsesNonVues()", "agentReponseVue("]) assert.ok(s.includes(`async ${m}`), `${f} : ${m}`);
     assert.match(s, /\["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"\]/, f);
   }
   const l = lire("src/gestion/js/store-local.mjs");
@@ -484,7 +484,7 @@ test("relecture 1 : « chercher » et « arreter » passent le contrôle du mess
   assert.ok(i.indexOf("const demandeCourte") < i.indexOf('"message_invalide" }, 400);\n  const conversationId'));
 });
 
-test("relecture 2 : une écriture du brouillon partie avant l'envoi est effacée derrière, sans écraser un texte retapé", async () => {
+test("relecture 2 : une écriture du brouillon partie avant l'envoi n'est pas suivie d'un effacement « maintenant » (la trace de la base la refuse)", async () => {
   const { creerSynchro } = await import("../src/gestion/js/agent-brouillon.mjs");
   const ecrits = [];
   let lacher;
@@ -497,7 +497,7 @@ test("relecture 2 : une écriture du brouillon partie avant l'envoi est effacée
   lacher();
   await new Promise((r) => setTimeout(r, 0));
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(ecrits, ["texte envoyé", ""], "l'écriture tardive est suivie d'un effacement");
+  assert.deepEqual(ecrits, ["texte envoyé"], "aucun effacement derrière : il écraserait un texte tapé depuis sur un autre appareil");
   assert.equal(s._etat("c").sale, false);
 });
 
@@ -567,25 +567,39 @@ test("R372-06 et 10 : la limite coupe aussi un flux muet (minuterie) et l'appel 
   assert.match(lire("src/gestion/css/app.css"), /\.agent-fil-tete \.bouton-icone \{ min-width: var\(--cible\); min-height: var\(--cible\); \}/);
 });
 
-test("brouillon, même règle que WhatsApp (R371-10) : une version tapée avant celle de la base ne l'écrase pas, le texte d'ici reste proposé", async () => {
-  const { creerSynchro } = await import("../src/gestion/js/agent-brouillon.mjs");
+test("brouillon, même règle que WhatsApp (R371-10) : l'âge de la frappe part, jamais l'heure de l'appareil ; une version tapée avant celle de la base ne l'écrase pas", async () => {
+  const { creerSynchro, ageFrappe } = await import("../src/gestion/js/agent-brouillon.mjs");
   const m = new Map();
   const stockage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
-  let horloge = Date.parse("2026-11-01T10:01:00Z");
-  const base = { texte: "tapé ailleurs à 10:05", frappe_le: "2026-11-01T10:05:00Z" };
+  // Heure réelle (celle de la base) et horloge de l'appareil, en avance de 10 minutes.
+  let reel = Date.parse("2026-11-01T10:01:00Z");
+  const appareil = () => reel + 10 * 60_000;
+  const base = { texte: "tapé ailleurs à 10:05", frappe: Date.parse("2026-11-01T10:05:00Z") };
   const envoyes = [];
-  const depot = { lire: async () => [], garder: async (x) => (envoyes.push(x.frappe_le), x.frappe_le < base.frappe_le ? { ok: false, refuse: "plus_recent", texte: base.texte, pieces: 0, maj_le: "2026-11-01T10:05:01Z" } : { ok: true, maj_le: "x" }) };
+  const depot = { lire: async () => [], garder: async (x) => (envoyes.push(x.frappe_il_y_a_ms), reel - x.frappe_il_y_a_ms < base.frappe ? { ok: false, refuse: "plus_recent", texte: base.texte, pieces: 0, maj_le: "2026-11-01T10:05:01Z" } : { ok: true, maj_le: "x" }) };
   const conflits = [];
-  const s = creerSynchro({ depot, entiteId: "e", stockage, maintenant: () => horloge, minuteur: (f) => (f(), 1), annuler: () => {}, surConflit: (cle, c) => conflits.push([cle, c]) });
+  // Hors connexion : la minuterie ne part pas.
+  const s = creerSynchro({ depot, entiteId: "e", stockage, maintenant: appareil, minuteur: () => 1, annuler: () => {}, surConflit: (cle, c) => conflits.push([cle, c]) });
   s.taper("c", "tapé ici hors connexion à 10:01");
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(envoyes[0], "2026-11-01T10:01:00.000Z", "l'heure de la frappe part avec le texte");
+  const tape = appareil();
+  reel = Date.parse("2026-11-01T10:06:00Z");
+  await s.vider("c");
+  assert.deepEqual(envoyes, [5 * 60_000], "l'âge de la frappe (5 minutes) part, pas l'heure de l'appareil (10:11, qui aurait gagné)");
   assert.deepEqual(conflits, [["c", { texteIci: "tapé ici hors connexion à 10:01", texteBase: "tapé ailleurs à 10:05", pieces: 0 }]]);
   assert.equal(stockage.getItem("gestion-agent-brouillon:c"), "tapé ailleurs à 10:05", "la version la plus récente prend la place ici");
-  assert.equal(JSON.parse(stockage.getItem("gestion-agent-brouillon-meta:c")).frappe, horloge, "l'heure de frappe survit au rechargement");
+  assert.equal(JSON.parse(stockage.getItem("gestion-agent-brouillon-meta:c")).frappe, tape, "l'heure de frappe survit au rechargement");
+  assert.equal(ageFrappe(0, 123), 0, "sans heure de frappe connue : âge nul");
+  assert.equal(ageFrappe(200, 100), 0, "un âge négatif compte pour zéro");
   const a = lire("src/gestion/js/views/agent.mjs");
   assert.match(a, /tr\("Remettre le texte de cet appareil"\)/);
+  assert.match(a, /tr\("Ce brouillon a été envoyé ou vidé sur un autre appareil\."\)/);
   assert.match(a, /if \(cle !== cleConv\(\) \|\| !racine\.isConnected \|\| document\.activeElement === champ/);
-  assert.match(lire("src/gestion/js/store-local.mjs"), /if \(avant && avant\.frappe_le && avant\.frappe_le > frappe\) return \{ ok: false, refuse: "plus_recent"/);
-  assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_pieces: pieces, p_frappe_le: frappe_le \}/);
+  const l = lire("src/gestion/js/store-local.mjs");
+  assert.match(l, /if \(avant && avant\.frappe_le && avant\.frappe_le > frappe\) return \{ ok: false, refuse: "plus_recent"/);
+  assert.match(l, /const frappe = new Date\(Date\.parse\(maj_le\) - Math\.max\(0, Number\(frappe_il_y_a_ms\) \|\| 0\)\)\.toISOString\(\);/);
+  const sb = lire("src/gestion/js/store-supabase.mjs");
+  assert.match(sb, /p_pieces: pieces, p_frappe_il_y_a_ms: frappe_il_y_a_ms \}/);
+  assert.match(sb, /\.eq\("entite_id", entiteId\)\.neq\("texte", ""\);/, "une trace n'est jamais montrée");
+  const mg = lire("docs/gestion/migration-142-agent-brouillons.sql");
+  assert.match(mg, /frappe timestamptz := clock_timestamp\(\) - make_interval\(secs => greatest\(coalesce\(p_frappe_il_y_a_ms, 0\), 0\) \/ 1000\.0\);/, "même calcul que whatsapp_garder_brouillon (136)");
 });

@@ -1474,8 +1474,10 @@ export function creer() {
       if (c && reponseEnCours(c)) return { erreur: "conversation_occupee", ...(c.reponse_par ? { par: c.reponse_par } : {}) };
       if (c) (c.reponse_par = utilisateur.user_id), (c.reponse_le = new Date().toISOString()), sauve();
       // Comme prendre_agent_conversation_envoi (migration 142) : le brouillon part avec l'envoi, celui de la conversation neuve aussi.
+      // Une trace (texte vide, heure de l'envoi) reste, comme en base : une écriture tapée avant et arrivée après est refusée.
       if (data.agent_brouillons && !corps.reprendre) {
-        data.agent_brouillons = data.agent_brouillons.filter((b) => !(b.user_id === utilisateur.user_id && b.entite_id === corps.entite_id && ((id && b.conversation_id === id) || (!id && !b.conversation_id))));
+        const quand = new Date().toISOString();
+        for (const b of data.agent_brouillons) if (b.user_id === utilisateur.user_id && b.entite_id === corps.entite_id && ((id && b.conversation_id === id) || (!id && !b.conversation_id))) Object.assign(b, { texte: "", pieces: 0, maj_le: quand, frappe_le: quand });
         sauve();
       }
       try {
@@ -1490,20 +1492,21 @@ export function creer() {
     },
     // ---- Assistant, vague 2 (PR 372) : comme la base (migrations 142 et 143), le brouillon de la personne seulement, l'heure « du serveur ».
     async agentBrouillons(entiteId) {
-      return structuredClone((data.agent_brouillons || []).filter((b) => b.entite_id === entiteId && b.user_id === utilisateur.user_id).map(({ conversation_id, texte, pieces, maj_le }) => ({ conversation_id, texte, pieces, maj_le })));
+      return structuredClone((data.agent_brouillons || []).filter((b) => b.entite_id === entiteId && b.user_id === utilisateur.user_id && b.texte).map(({ conversation_id, texte, pieces, maj_le }) => ({ conversation_id, texte, pieces, maj_le })));
     },
-    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_il_y_a_ms = 0 }) {
       data.agent_brouillons = data.agent_brouillons || [];
       if (conversation_id && !data.agent_conversations.some((c) => c.id === conversation_id && c.entite_id === entite_id && convAgentVisible(c))) return { ok: false, raison: "introuvable" };
       const meme = (b) => b.user_id === utilisateur.user_id && b.entite_id === entite_id && (b.conversation_id || null) === (conversation_id || null);
       const maj_le = new Date().toISOString();
-      // Comme la base (R371-10) : une version tapée avant celle qui est gardée est refusée, la version gardée revient.
-      const frappe = frappe_le && frappe_le < maj_le ? frappe_le : maj_le;
+      // Comme la base (R371-10) : l'heure de la frappe se tire de son âge ; une version tapée avant celle qui est gardée (texte ou trace d'un
+      // brouillon vidé ou envoyé) est refusée, la version gardée revient.
+      const frappe = new Date(Date.parse(maj_le) - Math.max(0, Number(frappe_il_y_a_ms) || 0)).toISOString();
       const avant = data.agent_brouillons.find(meme);
       if (avant && avant.frappe_le && avant.frappe_le > frappe) return { ok: false, refuse: "plus_recent", texte: avant.texte, pieces: avant.pieces, maj_le: avant.maj_le };
       data.agent_brouillons = data.agent_brouillons.filter((b) => !meme(b));
       const t = String(texte || "").slice(0, 8000);
-      if (t.trim()) data.agent_brouillons.push({ user_id: utilisateur.user_id, entite_id, conversation_id: conversation_id || null, texte: t, pieces: Math.min(Math.max(Number(pieces) || 0, 0), 20), maj_le, frappe_le: frappe });
+      data.agent_brouillons.push({ user_id: utilisateur.user_id, entite_id, conversation_id: conversation_id || null, texte: t.trim() ? t : "", pieces: t.trim() ? Math.min(Math.max(Number(pieces) || 0, 0), 20) : 0, maj_le, frappe_le: frappe });
       sauve();
       return t.trim() ? { ok: true, maj_le } : { ok: true, maj_le, vide: true };
     },
