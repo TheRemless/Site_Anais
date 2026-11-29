@@ -5,6 +5,8 @@ begin;
 
 drop table if exists preferences_notifications;
 drop function if exists controler_preference_notification();
+drop trigger if exists controler_fuseau_organisation on organisations;
+drop function if exists controler_fuseau_organisation();
 
 create or replace function notification_canal_actif(p_user uuid, p_org uuid, p_entite uuid, p_type text, p_canal text) returns boolean
 language sql stable security definer set search_path = public as $$

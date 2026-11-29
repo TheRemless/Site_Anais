@@ -69,12 +69,12 @@ grant select, insert, update, delete on preferences_notifications to authenticat
 -- Lecture : les défauts de son organisation (organisation et rôles) et ses propres lignes. Les réglages d'une autre personne restent à elle.
 drop policy if exists "lire les preferences de notifications" on preferences_notifications;
 create policy "lire les preferences de notifications" on preferences_notifications for select to authenticated
-  using (organisation_id = mon_organisation() and (portee <> 'personne' or portee_id = auth.uid()));
+  using (organisation_id = (select mon_organisation()) and (portee <> 'personne' or portee_id = (select auth.uid())));
 -- Écriture : chacun ses lignes ; les administrateurs de l'organisation, celles de l'organisation et des rôles.
 drop policy if exists "ecrire les preferences de notifications" on preferences_notifications;
 create policy "ecrire les preferences de notifications" on preferences_notifications for all to authenticated
-  using (organisation_id = mon_organisation() and ((portee = 'personne' and portee_id = auth.uid()) or (portee <> 'personne' and est_super_admin())))
-  with check (organisation_id = mon_organisation() and ((portee = 'personne' and portee_id = auth.uid()) or (portee <> 'personne' and est_super_admin())));
+  using (organisation_id = (select mon_organisation()) and ((portee = 'personne' and portee_id = (select auth.uid())) or (portee <> 'personne' and (select est_super_admin()))))
+  with check (organisation_id = (select mon_organisation()) and ((portee = 'personne' and portee_id = (select auth.uid())) or (portee <> 'personne' and (select est_super_admin()))));
 
 -- Résolution d'un canal pour une personne : personne, puis rôle dans l'entreprise de la notification, puis organisation, puis catalogue.
 create or replace function notification_canal_actif(p_user uuid, p_org uuid, p_entite uuid, p_type text, p_canal text) returns boolean
@@ -136,6 +136,8 @@ begin
   begin
     v_local := p_a at time zone coalesce(nullif(v_fuseau, ''), 'UTC');
   exception when invalid_parameter_value then
+    -- R382-15 : repli signalé dans les journaux de la base (un fuseau inconnu ne passe plus à l'écriture, voir plus bas).
+    raise warning 'notification_fin_silence : fuseau inconnu « % » pour l''organisation %, heures de silence lues en UTC', v_fuseau, p_org;
     v_fuseau := 'UTC';
     v_local := p_a at time zone 'UTC';
   end;
@@ -148,6 +150,26 @@ begin
   return v_sortie;
 end
 $$;
+
+-- R382-15 : un fuseau inconnu est refusé à l'écriture de l'organisation (création ou réglage), pas découvert la nuit par les heures de
+-- silence. Les organisations existantes ne sont pas touchées : seule une nouvelle valeur est contrôlée.
+create or replace function controler_fuseau_organisation() returns trigger language plpgsql security definer set search_path = public as $$
+declare v timestamp;
+begin
+  if new.fuseau is not null and (tg_op = 'INSERT' or new.fuseau is distinct from old.fuseau) then
+    begin
+      v := now() at time zone new.fuseau;
+    exception when invalid_parameter_value then
+      raise exception 'fuseau horaire inconnu : %', new.fuseau using errcode = '22023';
+    end;
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists controler_fuseau_organisation on organisations;
+create trigger controler_fuseau_organisation before insert or update of fuseau on organisations
+  for each row execute function controler_fuseau_organisation();
+revoke all on function controler_fuseau_organisation() from public, anon, authenticated;
 
 revoke all on function controler_preference_notification() from public, anon, authenticated;
 revoke all on function notification_canal_actif(uuid, uuid, uuid, text, text) from public, anon, authenticated;

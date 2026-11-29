@@ -9,6 +9,8 @@
 //   fenetre   : secondes de regroupement. Un push normal attend la fin de la fenêtre et part en un seul message pour tout le groupe
 //               (même appareil, même cle_groupe). 0 = au prochain passage du distributeur, une minute au plus ;
 //   ttl       : secondes au bout desquelles un push pas encore parti n'a plus de sens (il est abandonné, la notification reste au centre) ;
+//   absence   : secondes (facultatif) ; le push ne part que si l'outil n'est pas ouvert sous les yeux de la personne depuis ce délai ;
+//   groupeType: vrai (facultatif) ; sur un appareil, les push dus de ce type partent ensemble, toutes cle_groupe confondues ;
 //   resume    : titre du push qui regroupe n éléments, par langue.
 // Le courriel figure au catalogue pour les préférences mais n'est pas encore envoyé : aucun canal de courriel n'est branché (L19).
 
@@ -42,7 +44,7 @@ export const CATALOGUE = {
     resume: { fr: (n) => `${n} départs demain`, en: (n) => `${n} departures tomorrow` },
   },
   "whatsapp.message_recu": {
-    categorie: "whatsapp", urgence: "normale", push: false, email: false, fenetre: 120, ttl: 21600,
+    categorie: "whatsapp", urgence: "normale", push: false, email: false, fenetre: 120, ttl: 21600, groupeType: true,
     resume: { fr: (n) => `${n} nouveaux messages WhatsApp`, en: (n) => `${n} new WhatsApp messages` },
   },
   "whatsapp.conversation_attribuee": {
@@ -54,7 +56,7 @@ export const CATALOGUE = {
     resume: { fr: (n) => `${n} envois WhatsApp en échec`, en: (n) => `${n} WhatsApp messages not sent` },
   },
   "assistant.reponse_terminee": {
-    categorie: "assistant", urgence: "normale", push: true, email: false, fenetre: 30, ttl: 3600,
+    categorie: "assistant", urgence: "normale", push: true, email: false, fenetre: 30, ttl: 3600, absence: 30,
     resume: { fr: (n) => `${n} réponses de l'Assistant`, en: (n) => `${n} Assistant replies` },
   },
   "paiement.recu": {
@@ -132,5 +134,5 @@ export function titreResume(type, n, langue) {
 
 // Les lignes de notifications_types telles que la migration 177 doit les écrire (comparées par le test).
 export function lignesCatalogue() {
-  return Object.entries(CATALOGUE).map(([type, t]) => ({ type, categorie: t.categorie, urgence: t.urgence, push: t.push, email: t.email, fenetre: t.fenetre, ttl: t.ttl }));
+  return Object.entries(CATALOGUE).map(([type, t]) => ({ type, categorie: t.categorie, urgence: t.urgence, push: t.push, email: t.email, fenetre: t.fenetre, ttl: t.ttl, absence: t.absence || 0, groupe_type: t.groupeType === true }));
 }

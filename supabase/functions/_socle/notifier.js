@@ -51,6 +51,7 @@ export function parametres({ organisation, type, cible, texte, langues = LANGUES
   if (!typeConnu(type)) throw new Error(`notifier : type inconnu « ${type} »`);
   if (!cible || typeof cible !== "object" || Array.isArray(cible) || !Object.keys(cible).length) throw new Error("notifier : cible manquante");
   if (lien != null && !/^(#\/|\/gestion\/|https:\/\/github\.com\/)/.test(lien)) throw new Error("notifier : lien hors de l'outil");
+  if (lien != null && String(lien).length > 500) throw new Error("notifier : lien trop long (500 caractères au plus)");
   if (!Array.isArray(langues) || !langues.length || !langues.every((l) => /^[a-z]{2}$/.test(l))) throw new Error("notifier : langues invalides");
   if (cible.langue != null && !/^[a-z]{2}$/.test(cible.langue)) throw new Error("notifier : langue invalide");
   const p_donnees = { ...(donnees || {}), textes: textesParLangue(texte, langues) };

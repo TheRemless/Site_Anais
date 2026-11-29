@@ -4,6 +4,16 @@ import { titreResume } from "../_socle/notifications-catalogue.js";
 // Taille maximale d'une charge Web Push chiffrée : 4 Ko. On garde de la marge pour le chiffrement (en-têtes, remplissage).
 export const CHARGE_MAX = 3000;
 
+// Délai maximal d'un envoi au service de push (millisecondes).
+export const DELAI_ENVOI = 10_000;
+
+// Découpe une liste en paquets de `taille` (les résultats d'un paquet sont notés avant d'envoyer le suivant).
+export function paquets(elements, taille) {
+  const sortie = [];
+  for (let i = 0; i < elements.length; i += taille) sortie.push(elements.slice(i, i + taille));
+  return sortie;
+}
+
 // L'adresse ouverte au toucher : un lien interne « #/… » devient « /gestion/#/… » (le service worker résout depuis l'origine).
 export function urlDe(lien) {
   if (!lien) return "/gestion/";
@@ -40,7 +50,8 @@ export function chargePush(groupe) {
 export function optionsPush(groupe, maintenant = new Date()) {
   const reste = Math.floor((new Date(groupe.expire_le).getTime() - maintenant.getTime()) / 1000);
   const urgency = groupe.urgence === "urgente" ? "high" : groupe.urgence === "basse" ? "low" : "normal";
-  return { TTL: Math.max(60, Math.min(reste, 7 * 86400)), urgency };
+  // R382-13 : un service de push qui ne répond pas ne bloque pas un ouvrier jusqu'à l'arrêt de la fonction.
+  return { TTL: Math.max(60, Math.min(reste, 7 * 86400)), urgency, timeout: DELAI_ENVOI };
 }
 
 // Ce que devient un envoi après la réponse du service de push. 404 et 410 : l'appareil s'est désabonné ou l'app a été supprimée.

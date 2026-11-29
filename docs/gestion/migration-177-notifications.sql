@@ -37,8 +37,15 @@ create table if not exists notifications_types (
   push boolean not null,
   email boolean not null,
   fenetre integer not null check (fenetre between 0 and 3600),
-  ttl integer not null check (ttl between 60 and 604800)
+  ttl integer not null check (ttl between 60 and 604800),
+  -- R382-19 : absence = secondes ; le push n'est envoyé que si l'outil n'est pas ouvert et visible chez la personne depuis ce délai
+  -- (0 = toujours). groupe_type : sur un même appareil, les push dus de ce type partent en un seul message, quelle que soit leur cle_groupe
+  -- (« 4 nouveaux messages WhatsApp » pour plusieurs conversations).
+  absence integer not null default 0 check (absence between 0 and 3600),
+  groupe_type boolean not null default false
 );
+alter table notifications_types add column if not exists absence integer not null default 0 check (absence between 0 and 3600);
+alter table notifications_types add column if not exists groupe_type boolean not null default false;
 -- Gabarits des émetteurs écrits en SQL (déclencheurs) : { fr: { titre, corps, titre_push, corps_push }, en: {…}, th: {…} }, où « {cle} »
 -- prend la valeur de p_donnees.valeurs.cle (R382-10). Vides ici : chaque lot qui branche un émetteur SQL les pose, en base et dans
 -- notifications-catalogue.js (comparés par le test). Un émetteur en JS passe ses textes et n'en a pas besoin.
@@ -49,30 +56,30 @@ grant select on notifications_types to authenticated;
 drop policy if exists "lire le catalogue des notifications" on notifications_types;
 create policy "lire le catalogue des notifications" on notifications_types for select to authenticated using (true);
 
-insert into notifications_types (type, categorie, urgence, push, email, fenetre, ttl) values
-  ('site.demande_recue', 'site', 'normale', true, false, 120, 86400),
-  ('rappel.veille', 'rappel', 'normale', true, false, 0, 21600),
-  ('rappel.lendemain', 'rappel', 'normale', true, false, 0, 21600),
-  ('rappel.h1', 'rappel', 'urgente', true, false, 0, 3600),
-  ('rappel.depart_demain', 'rappel', 'normale', true, false, 60, 21600),
-  ('whatsapp.message_recu', 'whatsapp', 'normale', false, false, 120, 21600),
-  ('whatsapp.conversation_attribuee', 'whatsapp', 'normale', true, false, 0, 86400),
-  ('whatsapp.envoi_echoue', 'whatsapp', 'urgente', true, false, 0, 21600),
-  ('assistant.reponse_terminee', 'assistant', 'normale', true, false, 30, 3600),
-  ('paiement.recu', 'paiement', 'basse', false, false, 0, 86400),
-  ('paiement.en_retard', 'paiement', 'basse', false, false, 0, 86400),
-  ('tache.due', 'tache', 'normale', true, false, 60, 43200),
-  ('quota.seuil', 'quota', 'normale', true, true, 0, 86400),
-  ('quota.atteint', 'quota', 'normale', true, true, 0, 86400),
-  ('abonnement.impaye', 'abonnement', 'urgente', false, true, 0, 86400),
-  ('abonnement.restreint', 'abonnement', 'urgente', false, true, 0, 86400),
-  ('version.nouvelle', 'version', 'basse', false, false, 0, 86400),
-  ('amelioration.suivi', 'amelioration', 'normale', true, false, 0, 86400),
-  ('plateforme.budget', 'plateforme', 'urgente', true, false, 0, 86400),
-  ('plateforme.credit', 'plateforme', 'urgente', true, false, 0, 86400),
-  ('plateforme.sauvegarde', 'plateforme', 'urgente', true, false, 0, 86400)
+insert into notifications_types (type, categorie, urgence, push, email, fenetre, ttl, absence, groupe_type) values
+  ('site.demande_recue', 'site', 'normale', true, false, 120, 86400, 0, false),
+  ('rappel.veille', 'rappel', 'normale', true, false, 0, 21600, 0, false),
+  ('rappel.lendemain', 'rappel', 'normale', true, false, 0, 21600, 0, false),
+  ('rappel.h1', 'rappel', 'urgente', true, false, 0, 3600, 0, false),
+  ('rappel.depart_demain', 'rappel', 'normale', true, false, 60, 21600, 0, false),
+  ('whatsapp.message_recu', 'whatsapp', 'normale', false, false, 120, 21600, 0, true),
+  ('whatsapp.conversation_attribuee', 'whatsapp', 'normale', true, false, 0, 86400, 0, false),
+  ('whatsapp.envoi_echoue', 'whatsapp', 'urgente', true, false, 0, 21600, 0, false),
+  ('assistant.reponse_terminee', 'assistant', 'normale', true, false, 30, 3600, 30, false),
+  ('paiement.recu', 'paiement', 'basse', false, false, 0, 86400, 0, false),
+  ('paiement.en_retard', 'paiement', 'basse', false, false, 0, 86400, 0, false),
+  ('tache.due', 'tache', 'normale', true, false, 60, 43200, 0, false),
+  ('quota.seuil', 'quota', 'normale', true, true, 0, 86400, 0, false),
+  ('quota.atteint', 'quota', 'normale', true, true, 0, 86400, 0, false),
+  ('abonnement.impaye', 'abonnement', 'urgente', false, true, 0, 86400, 0, false),
+  ('abonnement.restreint', 'abonnement', 'urgente', false, true, 0, 86400, 0, false),
+  ('version.nouvelle', 'version', 'basse', false, false, 0, 86400, 0, false),
+  ('amelioration.suivi', 'amelioration', 'normale', true, false, 0, 86400, 0, false),
+  ('plateforme.budget', 'plateforme', 'urgente', true, false, 0, 86400, 0, false),
+  ('plateforme.credit', 'plateforme', 'urgente', true, false, 0, 86400, 0, false),
+  ('plateforme.sauvegarde', 'plateforme', 'urgente', true, false, 0, 86400, 0, false)
 on conflict (type) do update set categorie = excluded.categorie, urgence = excluded.urgence, push = excluded.push, email = excluded.email,
-  fenetre = excluded.fenetre, ttl = excluded.ttl;
+  fenetre = excluded.fenetre, ttl = excluded.ttl, absence = excluded.absence, groupe_type = excluded.groupe_type;
 
 -- 2. Les notifications : une ligne par destinataire. Le texte est déjà dans la langue de la personne (profils.langue, sinon celle de
 -- l'organisation). raison : pourquoi elle la reçoit (code lu par l'écran, catalogue RAISONS). cle_unique : un émetteur qui rejoue le même
@@ -103,6 +110,9 @@ alter table notifications add column if not exists langue text check (langue ~ '
 alter table notifications add column if not exists titre_push text check (length(titre_push) between 1 and 120);
 alter table notifications add column if not exists corps_push text check (length(corps_push) <= 400);
 alter table notifications add column if not exists entites_droit uuid[];
+-- R382-14 : un lien borné (la charge du push doit tenir en 4 Ko, seul le corps se raccourcit).
+alter table notifications drop constraint if exists notifications_lien_longueur;
+alter table notifications add constraint notifications_lien_longueur check (length(lien) <= 500);
 -- R382-12 : unique par personne ET par type (deux émetteurs qui prennent la même clé pour deux types ne s'effacent pas).
 drop index if exists notifications_cle_unique;
 create unique index if not exists notifications_cle_unique_type on notifications (user_id, type, cle_unique) where cle_unique is not null;
@@ -113,6 +123,27 @@ alter table notifications enable row level security;
 revoke all on notifications from anon, authenticated;
 grant select on notifications to authenticated;
 -- La politique de lecture est posée au point 4, après les fonctions qu'elle appelle.
+
+-- 2 bis. R382-19 : l'outil ouvert et visible chez la personne (posé par l'écran, L20, au plus toutes les 20 s). Le distributeur garde au
+-- centre, sans push, un type qui a une « absence » quand la personne a l'outil sous les yeux.
+create table if not exists notifications_presence (
+  user_id uuid primary key references profils (user_id) on delete cascade,
+  vu_le timestamptz not null default now()
+);
+alter table notifications_presence enable row level security;
+revoke all on notifications_presence from anon, authenticated;
+grant select on notifications_presence to authenticated;
+drop policy if exists "voir sa presence" on notifications_presence;
+create policy "voir sa presence" on notifications_presence for select to authenticated using (user_id = (select auth.uid()));
+
+create or replace function signaler_presence() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Connexion requise' using errcode = '42501'; end if;
+  insert into notifications_presence (user_id, vu_le) values (auth.uid(), now())
+  on conflict (user_id) do update set vu_le = excluded.vu_le;
+end
+$$;
 
 -- 3. Les envois : une ligne par canal et par appareil. Lecture par l'éditeur seul (suivi technique) ; l'écran n'en a pas besoin.
 create table if not exists notifications_envois (
@@ -424,8 +455,38 @@ declare n integer;
 begin
   if auth.uid() is null then raise exception 'Connexion requise' using errcode = '42501'; end if;
   update notifications set lu_le = now()
-  where user_id = auth.uid() and lu_le is null and (organisation_id = mon_organisation() or est_plateforme())
+  where user_id = (select auth.uid()) and lu_le is null and (organisation_id = (select mon_organisation()) or (select est_plateforme()))
     and (p_ids is null or id = any (p_ids));
+  get diagnostics n = row_count;
+  return n;
+end
+$$;
+
+-- 7 bis. R382-16 : la personne archive (retire du centre) ses notifications, toutes si p_ids est null. Un push encore en file n'est pas
+-- envoyé. Rend le nombre de lignes changées.
+create or replace function archiver_notifications(p_ids uuid[] default null) returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  if auth.uid() is null then raise exception 'Connexion requise' using errcode = '42501'; end if;
+  update notifications set archive_le = now(), lu_le = coalesce(lu_le, now())
+  where user_id = auth.uid() and archive_le is null and (organisation_id = mon_organisation() or est_plateforme())
+    and (p_ids is null or id = any (p_ids));
+  get diagnostics n = row_count;
+  return n;
+end
+$$;
+
+-- 7 ter. R382-20 : ouvrir l'objet marque lues ses notifications (la pastille de l'Assistant, une conversation WhatsApp) : toutes celles de
+-- la personne qui portent cette cle_groupe (« assistant:<conversation> », « whatsapp:<conversation> »). Rend le nombre de lignes changées.
+create or replace function marquer_notifications_lues_groupe(p_cle_groupe text) returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  if auth.uid() is null then raise exception 'Connexion requise' using errcode = '42501'; end if;
+  if nullif(p_cle_groupe, '') is null then return 0; end if;
+  update notifications set lu_le = now()
+  where user_id = auth.uid() and lu_le is null and cle_groupe = p_cle_groupe and (organisation_id = mon_organisation() or est_plateforme());
   get diagnostics n = row_count;
   return n;
 end
@@ -440,7 +501,13 @@ declare
   v jsonb;
 begin
   update notifications_envois e set etat = 'annule', erreur = 'deja lue'
-  where e.etat = 'a_envoyer' and e.prevu_le <= now() and exists (select 1 from notifications n where n.id = e.notification_id and n.lu_le is not null);
+  where e.etat = 'a_envoyer' and e.prevu_le <= now()
+    and exists (select 1 from notifications n where n.id = e.notification_id and (n.lu_le is not null or n.archive_le is not null));
+  -- R382-19 : l'outil est ouvert sous les yeux de la personne, la notification est déjà visible au centre.
+  update notifications_envois e set etat = 'annule', erreur = 'outil ouvert'
+  from notifications n join notifications_types t on t.type = n.type join notifications_presence pr on pr.user_id = n.user_id
+  where n.id = e.notification_id and e.etat = 'a_envoyer' and e.prevu_le <= now() and t.absence > 0
+    and pr.vu_le > now() - make_interval(secs => t.absence);
   update notifications_envois set etat = 'annule', erreur = 'appareil retire' where etat in ('a_envoyer', 'en_cours') and abonnement_id is null;
   -- R382-01, R382-04 : compte désactivé, passé dans une autre organisation, administrateur retiré ou droit perdu depuis l'émission.
   update notifications_envois e set etat = 'annule', erreur = 'destinataire retire'
@@ -464,8 +531,9 @@ begin
   ), detail as (
     -- Le push montre le texte de l'écran verrouillé quand l'émetteur en a donné un (R382-09).
     select p.*, n.type, n.urgence, coalesce(n.titre_push, n.titre) as titre, coalesce(n.corps_push, n.corps) as corps, n.lien, n.cree_le, n.langue,
-           coalesce(p.cle_groupe, 'n:' || n.id::text) as groupe
-    from pris p join notifications n on n.id = p.notification_id
+           case when t.groupe_type then 'type:' || n.type else coalesce(p.cle_groupe, 'n:' || n.id::text) end as groupe,
+           (t.groupe_type or p.cle_groupe is not null) as nomme
+    from pris p join notifications n on n.id = p.notification_id join notifications_types t on t.type = n.type
   ), groupes as (
     select abonnement_id, groupe, min(user_id::text)::uuid as user_id, array_agg(id order by id) as envois, count(*)::integer as nombre,
            min(expire_le) as expire_le,
@@ -475,7 +543,7 @@ begin
            (array_agg(lien order by cree_le desc, id desc))[1] as lien,
            (array_agg(langue order by cree_le desc, id desc))[1] as langue,
            case when bool_or(urgence = 'urgente') then 'urgente' when bool_or(urgence = 'normale') then 'normale' else 'basse' end as urgence,
-           bool_or(cle_groupe is not null) as groupe_nomme
+           bool_or(nomme) as groupe_nomme
     from detail group by abonnement_id, groupe
   )
   select coalesce(jsonb_agg(jsonb_build_object(
@@ -517,10 +585,14 @@ begin
       delete from abonnements_push where id in (select abonnement_id from notifications_envois where id = any (v_ids));
       n_retires := n_retires + 1;
     else
-      update notifications_envois
-      set etat = case when tentatives >= 3 then 'echec' else 'a_envoyer' end,
-          prevu_le = now() + make_interval(mins => tentatives), erreur = left(r ->> 'erreur', 300)
-      where id = any (v_ids) and etat = 'en_cours';
+      -- R382-18 : la relance respecte les heures de silence (celles de l'éditeur pour ses alertes).
+      update notifications_envois e
+      set etat = case when e.tentatives >= 3 then 'echec' else 'a_envoyer' end,
+          prevu_le = notification_fin_silence(e.user_id, case when n.raison = 'plateforme' then pr.organisation_id else n.organisation_id end,
+                                              now() + make_interval(mins => e.tentatives), n.urgence),
+          erreur = left(r ->> 'erreur', 300)
+      from notifications n, profils pr
+      where n.id = e.notification_id and pr.user_id = e.user_id and e.id = any (v_ids) and e.etat = 'en_cours';
       n_echecs := n_echecs + 1;
     end if;
   end loop;
@@ -561,6 +633,12 @@ begin
 end $$;
 revoke all on function marquer_notifications_lues(uuid[]) from public, anon;
 grant execute on function marquer_notifications_lues(uuid[]) to authenticated;
+revoke all on function archiver_notifications(uuid[]) from public, anon;
+grant execute on function archiver_notifications(uuid[]) to authenticated;
+revoke all on function marquer_notifications_lues_groupe(text) from public, anon;
+grant execute on function marquer_notifications_lues_groupe(text) to authenticated;
+revoke all on function signaler_presence() from public, anon;
+grant execute on function signaler_presence() to authenticated;
 
 -- 11. Temps réel : le lu marqué sur un appareil se voit sur les autres (L20). RLS s'applique aux abonnés : chacun ne reçoit que les siennes.
 do $$

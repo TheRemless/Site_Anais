@@ -15,10 +15,14 @@ drop function if exists notifier_sans_echec(uuid, text, jsonb, jsonb, text, text
 drop function if exists notifier(uuid, text, jsonb, jsonb, text, text);
 drop function if exists notifications_reveiller();
 drop function if exists marquer_notifications_lues(uuid[]);
+drop function if exists archiver_notifications(uuid[]);
+drop function if exists marquer_notifications_lues_groupe(text);
+drop function if exists signaler_presence();
 drop function if exists notifications_a_distribuer(integer);
 drop function if exists notifications_distribuees(jsonb);
 drop function if exists purger_notifications();
 drop table if exists notifications_envois;
+drop table if exists notifications_presence;
 drop table if exists notifications;
 drop function if exists notification_encore_due(uuid, uuid, uuid[], text);
 drop function if exists notification_toujours_due(uuid, uuid, uuid, uuid[], text);

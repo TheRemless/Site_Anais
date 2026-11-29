@@ -3,7 +3,8 @@
 // administrateurs, éditeur et personnes nommées ; préférence personne > rôle > organisation > défaut ; reprise de l'organisation d'origine
 // rejouable ; heures de silence dans le fuseau de l'organisation ; regroupement et fenêtre ; distributeur (lu, expiré, 404/410, échec) ;
 // purge à 90 jours ; relecture R382 (compte désactivé ou déplacé, portée, droit retiré, ligne générale, rappel_h1, TTL et silence,
-// fuseau, langue imposée, écran verrouillé, gabarits, même clé pour deux types) ; retours arrière puis rejeu.
+// fuseau, langue imposée, écran verrouillé, gabarits, même clé pour deux types ; lien borné, fuseau refusé, archiver, lu par groupe,
+// présence, regroupement par type, relance hors silence) ; retours arrière puis rejeu.
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-notifications.mjs
 import { PGlite } from "@electric-sql/pglite";
@@ -397,7 +398,9 @@ ok(e7.prevu_le - new Date() > 2.9 * 3600_000 && e7.expire_le - e7.prevu_le === 3
 await db.query("delete from preferences_notifications where portee_id = $1", [u.empB]);
 // R382-02 : fuseau invalide sans pg_timezone_names, et coût
 await db.query("insert into preferences_notifications (organisation_id, portee, silence_debut, silence_fin) values ($1, 'organisation', '22:00', '07:00')", [B]);
-await db.query("update organisations set fuseau = 'Mars/Olympus' where id = $1", [B]);
+ok(!(await connecte(u.adminB, "update organisations set fuseau = 'Mars/Olympus' where id = $1", [B])).ok && !(await service("update organisations set fuseau = 'Mars/Olympus' where id = $1", [B])).ok, "R382-15 : un fuseau inconnu est refusé à l'écriture de l'organisation");
+ok((await service("update organisations set fuseau = 'Asia/Bangkok' where id = $1", [B])).ok, "R382-15 : un fuseau connu passe");
+await db.exec("set session_replication_role = replica"); await db.query("update organisations set fuseau = 'Mars/Olympus' where id = $1", [B]); await db.exec("set session_replication_role = origin");
 ok((await fin(u.empB, B, "2026-11-29T23:30:00Z")) === "2026-11-30T07:00:00.000Z", "R382-02 : fuseau inconnu, repli UTC sans erreur");
 await db.query("update organisations set fuseau = 'Europe/Lisbon' where id = $1", [B]);
 ok(!/from pg_timezone_names/.test((await un("select prosrc from pg_proc where proname = 'notification_fin_silence'")).prosrc), "R382-02 : notification_fin_silence ne lit plus pg_timezone_names");
@@ -436,6 +439,51 @@ const c2 = await notifier(B, "quota.seuil", { personnes: [u.empB] }, { textes: t
 const c3 = await notifier(B, "quota.seuil", { personnes: [u.empB] }, { textes: textes("Quota 382") }, "objet:12");
 ok(c1.creees === 1 && c2.creees === 1 && c3.doublons === 1, "R382-12 : la même clé pour deux types donne deux notifications, le rejeu reste un doublon");
 await service(`select notifications_distribuees('${JSON.stringify(((await service("select notifications_a_distribuer(1000) g")).rows[0].g).map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`);
+
+console.log("== Relecture R382, mineurs ==");
+// R382-14 : lien borné
+ok(!(await service("select notifier($1, 'rappel.h1', $2::jsonb, $3::jsonb)", [B, JSON.stringify({ personnes: [u.empB] }), JSON.stringify({ textes: textes("x"), lien: "#/" + "a".repeat(600) })])).ok, "R382-14 : un lien de plus de 500 caractères est refusé");
+// R382-16 : archiver
+await notifier(B, "tache.due", { personnes: [u.empB] }, { textes: textes("Tâche à archiver") }, "r382:16");
+const id16 = (await un("select id from notifications where cle_unique = 'r382:16'")).id;
+ok((await connecte(u.adminB, "select archiver_notifications(array[$1::uuid]) n", [id16])).rows[0].n === 0, "R382-16 : on n'archive pas la notification d'un autre");
+ok((await connecte(u.empB, "select archiver_notifications(array[$1::uuid]) n", [id16])).rows[0].n === 1 && (await un("select archive_le is not null a, lu_le is not null l from notifications where id = $1", [id16])).a, "R382-16 : la personne archive la sienne (elle devient lue)");
+g382 = await passer(abos.empB);
+ok(!g382.some((x) => x.titre === "Tâche à archiver"), "R382-16 : archivée avant l'envoi, son push ne part pas");
+ok(!(await essaie("anon", null, "select archiver_notifications()")).ok, "R382-16 : un anonyme n'archive rien");
+// R382-20 : lu par groupe
+await notifier(B, "assistant.reponse_terminee", { personnes: [u.empB, u.adminB] }, { textes: textes("Réponse prête") }, "r382:20", "assistant:c20");
+ok((await connecte(u.empB, "select marquer_notifications_lues_groupe('assistant:c20') n")).rows[0].n === 1, "R382-20 : ouvrir la conversation marque lue sa notification");
+ok((await un("select count(*)::int n from notifications where cle_unique = 'r382:20' and lu_le is null")).n === 1, "R382-20 : celle de l'autre personne reste non lue");
+await service(`select notifications_distribuees('${JSON.stringify(((await service("select notifications_a_distribuer(1000) g")).rows[0].g).map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`);
+// R382-19 : présence et absence
+await db.query("update notifications_envois set etat = 'annule' where etat = 'a_envoyer'");
+ok((await connecte(u.empB, "select signaler_presence()")).ok && (await connecte(u.empB, "select count(*)::int n from notifications_presence")).rows[0].n === 1 && (await connecte(u.adminB, "select count(*)::int n from notifications_presence")).rows[0].n === 0, "R382-19 : la présence se signale, chacun ne voit que la sienne");
+await notifier(B, "assistant.reponse_terminee", { personnes: [u.empB, u.adminB] }, { textes: textes("Réponse 19") }, "r382:19");
+await db.query("update notifications_envois set prevu_le = now() - interval '1 second' where etat = 'a_envoyer'");
+g382 = (await service("select notifications_a_distribuer(500) g")).rows[0].g;
+ok(!g382.some((x) => x.user_id === u.empB) && g382.some((x) => x.user_id === u.adminB) && (await un("select e.erreur from notifications_envois e join notifications n on n.id = e.notification_id where n.cle_unique = 'r382:19' and n.user_id = $1", [u.empB])).erreur === "outil ouvert", "R382-19 : outil ouvert depuis moins de 30 s, pas de push de l'Assistant ; les autres le reçoivent");
+await service(`select notifications_distribuees('${JSON.stringify(g382.map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`);
+await db.query("update notifications_presence set vu_le = now() - interval '5 minutes' where user_id = $1", [u.empB]);
+await notifier(B, "assistant.reponse_terminee", { personnes: [u.empB] }, { textes: textes("Réponse 19b") }, "r382:19b");
+await db.query("update notifications_envois set prevu_le = now() - interval '1 second' where etat = 'a_envoyer'");
+g382 = (await service("select notifications_a_distribuer(500) g")).rows[0].g;
+ok(g382.some((x) => x.user_id === u.empB && x.titre === "Réponse 19b"), "R382-19 : outil quitté depuis 5 min, le push part");
+await service(`select notifications_distribuees('${JSON.stringify(g382.map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`);
+await db.query("update notifications_types set push = true where type = 'whatsapp.message_recu'");
+for (const c of ["c1", "c2", "c3"]) await notifier(B, "whatsapp.message_recu", { personnes: [u.empB] }, { textes: textes(`Message ${c}`) }, `r382:19:${c}`, `whatsapp:${c}`);
+await db.query("update notifications_envois set prevu_le = now() - interval '1 second' where etat = 'a_envoyer'");
+g382 = (await service("select notifications_a_distribuer(500) g")).rows[0].g.filter((x) => x.user_id === u.empB);
+ok(g382.length === 1 && g382[0].nombre === 3 && g382[0].cle_groupe === "type:whatsapp.message_recu", "R382-19 : trois conversations WhatsApp dans la fenêtre, un seul push « 3 nouveaux messages »");
+await db.query("update notifications_types set push = false where type = 'whatsapp.message_recu'");
+// R382-18 : relance hors silence
+const gEchec = g382[0];
+await db.query("insert into preferences_notifications (organisation_id, portee, portee_id, silence_debut, silence_fin) values ($1, 'personne', $2, (now() at time zone (select fuseau from organisations where id = $1))::time - interval '1 hour', (now() at time zone (select fuseau from organisations where id = $1))::time + interval '2 hours')", [B, u.empB]);
+await service(`select notifications_distribuees('${JSON.stringify([{ envois: gEchec.envois, etat: "echec", erreur: "500" }])}'::jsonb)`);
+const relance18 = await un("select etat, prevu_le from notifications_envois where id = $1", [gEchec.envois[0]]);
+ok(relance18.etat === "a_envoyer" && relance18.prevu_le - new Date() > 1.9 * 3600_000, "R382-18 : une relance tombée dans le silence attend la fin du silence");
+await db.query("delete from preferences_notifications where portee_id = $1", [u.empB]);
+await db.query("update notifications_envois set etat = 'annule' where etat in ('a_envoyer', 'en_cours')");
 
 console.log("== Purge à 90 jours ==");
 await db.query("update notifications set cree_le = now() - interval '91 days' where cle_unique in ('demande:1', 'attr:1')");

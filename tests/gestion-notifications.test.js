@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { CATALOGUE, RAISONS, URGENCES, lignesCatalogue, titreResume, categories } from "../supabase/functions/_socle/notifications-catalogue.js";
 import { notifier, parametres, textesParLangue, nettoyer, reveillerDistributeur } from "../supabase/functions/_socle/notifier.js";
-import { chargePush, optionsPush, resultatEnvoi, urlDe, parPaquets, CHARGE_MAX } from "../supabase/functions/notifications/calc.js";
+import { chargePush, optionsPush, resultatEnvoi, urlDe, parPaquets, paquets, CHARGE_MAX, DELAI_ENVOI } from "../supabase/functions/notifications/calc.js";
 
 const racine = new URL("../", import.meta.url);
 const lire = (chemin) => fs.readFileSync(new URL(chemin, racine), "utf8");
@@ -14,8 +14,9 @@ const M178 = lire("docs/gestion/migration-178-preferences-notifications.sql");
 // Les lignes « ('type', 'categorie', 'urgence', push, email, fenetre, ttl) » de l'insertion du catalogue dans la migration 177.
 function catalogueSql() {
   const bloc = M177.slice(M177.indexOf("insert into notifications_types"), M177.indexOf("on conflict (type)"));
-  return [...bloc.matchAll(/\('([a-z0-9._]+)', '([a-z_]+)', '([a-z]+)', (true|false), (true|false), (\d+), (\d+)\)/g)].map((m) => ({
+  return [...bloc.matchAll(/\('([a-z0-9._]+)', '([a-z_]+)', '([a-z]+)', (true|false), (true|false), (\d+), (\d+), (\d+), (true|false)\)/g)].map((m) => ({
     type: m[1], categorie: m[2], urgence: m[3], push: m[4] === "true", email: m[5] === "true", fenetre: Number(m[6]), ttl: Number(m[7]),
+    absence: Number(m[8]), groupe_type: m[9] === "true",
   }));
 }
 
@@ -133,8 +134,8 @@ test("distributeur : la charge tient sous la limite Web Push", () => {
 
 test("distributeur : TTL restant, urgence, résultat de chaque envoi", () => {
   const maintenant = new Date("2026-11-29T10:00:00Z");
-  assert.deepEqual(optionsPush({ expire_le: "2026-11-29T11:00:00Z", urgence: "urgente" }, maintenant), { TTL: 3600, urgency: "high" });
-  assert.deepEqual(optionsPush({ expire_le: "2026-11-29T10:00:10Z", urgence: "basse" }, maintenant), { TTL: 60, urgency: "low" });
+  assert.deepEqual(optionsPush({ expire_le: "2026-11-29T11:00:00Z", urgence: "urgente" }, maintenant), { TTL: 3600, urgency: "high", timeout: 10_000 });
+  assert.deepEqual(optionsPush({ expire_le: "2026-11-29T10:00:10Z", urgence: "basse" }, maintenant), { TTL: 60, urgency: "low", timeout: 10_000 });
   assert.equal(optionsPush({ expire_le: "2026-11-29T12:00:00Z", urgence: "normale" }, maintenant).urgency, "normal");
   const g = { envois: [1, 2] };
   assert.deepEqual(resultatEnvoi(g, null), { envois: [1, 2], etat: "envoye" });
@@ -209,4 +210,16 @@ test("R382 : la migration 177 porte les corrections de la relecture", () => {
   assert.match(M177, /greatest\(v_prevu, now\(\)\) \+ make_interval\(secs => t\.ttl\)/);
   assert.ok(!/from pg_timezone_names/.test(M178));
   assert.match(lire(".github/workflows/ci.yml"), /verif-notifications; do/);
+});
+
+test("R382 mineurs : délai d'envoi, paquets notés, lien borné, absence et regroupement par type au catalogue", () => {
+  assert.equal(optionsPush({ expire_le: new Date(Date.now() + 3600_000).toISOString(), urgence: "normale" }).timeout, DELAI_ENVOI);
+  assert.deepEqual(paquets([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(paquets([], 20), []);
+  const base = { organisation: "o", type: "tache.due", cible: { administrateurs: true }, texte: () => ({ titre: "T" }) };
+  assert.throws(() => parametres({ ...base, lien: "#/" + "a".repeat(600) }), /trop long/);
+  assert.equal(CATALOGUE["assistant.reponse_terminee"].absence, 30);
+  assert.equal(CATALOGUE["whatsapp.message_recu"].groupeType, true);
+  const fonction = lire("supabase/functions/notifications/index.ts");
+  assert.match(fonction, /for \(const paquet of paquets\(groupes, NOTE\)\)/);
 });

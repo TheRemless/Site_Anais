@@ -7,7 +7,7 @@
 // - { "mode": "purger" } : les notifications de plus de 90 jours (le cron le fait aussi en SQL, une fois par jour).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { chargePush, optionsPush, parPaquets, resultatEnvoi } from "./calc.js";
+import { chargePush, optionsPush, paquets, parPaquets, resultatEnvoi } from "./calc.js";
 
 const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json" } });
 
@@ -32,6 +32,7 @@ async function autorise(jeton: string) {
 const LOT = 200; // envois pris par passage
 const PASSAGES = 5; // au plus 1 000 envois par appel ; le reste attend la minute suivante
 const LARGEUR = 10; // envois en parallèle
+const NOTE = 20; // groupes envoyés avant de noter leurs résultats (R382-13 : une coupure ne fait repartir que le paquet en cours)
 
 type Groupe = { envois: number[]; nombre: number; type: string; titre: string; corps: string; lien: string | null; urgence: string; expire_le: string; cle_groupe: string | null; endpoint: string; p256dh: string; auth: string; langue: string; nonlus: number };
 
@@ -44,20 +45,22 @@ async function distribuer(db: any) {
     if (pris.error) throw new Error(pris.error.message);
     const groupes = (pris.data || []) as Groupe[];
     if (!groupes.length) break;
-    const resultats = await parPaquets(groupes, LARGEUR, async (g: Groupe) => {
-      try {
-        await webpush.sendNotification({ endpoint: g.endpoint, keys: { p256dh: g.p256dh, auth: g.auth } }, chargePush(g), optionsPush(g));
-        return resultatEnvoi(g, null);
-      } catch (err) {
-        return resultatEnvoi(g, err);
-      }
-    });
-    const note = await db.rpc("notifications_distribuees", { p_resultats: resultats });
-    if (note.error) throw new Error(note.error.message);
+    for (const paquet of paquets(groupes, NOTE)) {
+      const resultats = await parPaquets(paquet, LARGEUR, async (g: Groupe) => {
+        try {
+          await webpush.sendNotification({ endpoint: g.endpoint, keys: { p256dh: g.p256dh, auth: g.auth } }, chargePush(g), optionsPush(g));
+          return resultatEnvoi(g, null);
+        } catch (err) {
+          return resultatEnvoi(g, err);
+        }
+      });
+      const note = await db.rpc("notifications_distribuees", { p_resultats: resultats });
+      if (note.error) throw new Error(note.error.message);
+      total.envoyes += note.data?.envoyes || 0;
+      total.echecs += note.data?.echecs || 0;
+      total.retires += note.data?.retires || 0;
+    }
     total.groupes += groupes.length;
-    total.envoyes += note.data?.envoyes || 0;
-    total.echecs += note.data?.echecs || 0;
-    total.retires += note.data?.retires || 0;
     if (groupes.reduce((n, g) => n + g.envois.length, 0) < LOT) break;
   }
   return total;
