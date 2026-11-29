@@ -594,8 +594,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || [];
     },
-    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null }) {
-      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id });
+    // frappe_le (R371-10) : l'heure de la frappe sur cet appareil ; la base refuse une version tapée avant la sienne (« plus_recent »).
+    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null, frappe_le = null }) {
+      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id, p_frappe_le: frappe_le });
       if (error) throw error;
       return data || {};
     },

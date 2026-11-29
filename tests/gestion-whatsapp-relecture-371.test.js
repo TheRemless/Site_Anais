@@ -291,3 +291,51 @@ test("R371-11 : avant l'envoi, seule l'écriture en attente du brouillon envoyé
   const lignes = [...base.lignes.values()];
   assert.deepEqual(lignes.map((x) => [x.proposition_id, x.texte]), [[null, "Message libre en cours"]], "le libre part encore vers la base, la réponse envoyée non");
 });
+
+// ---- R371-10 : une frappe hors connexion n'écrase plus une version plus récente --------------------------------------------------------
+test("R371-10 : l'appareil revenu en ligne garde son texte et le propose, la version plus récente reste en base et dans son champ", async () => {
+  // Base comme whatsapp_garder_brouillon : une frappe plus ancienne que la version gardée est refusée.
+  const lignes = new Map();
+  const ecrits = [];
+  const store = {
+    whatsappBrouillons: async () => [...lignes.values()].map((x) => ({ ...x })),
+    whatsappGarderBrouillon: async (v) => {
+      ecrits.push(v);
+      const cle = `${v.conversation_id}:${v.proposition_id || ""}`;
+      const avant = lignes.get(cle);
+      if (avant && Date.parse(avant.frappe_le) > Date.parse(v.frappe_le)) return { refuse: "plus_recent", texte: avant.texte, envoi_id: avant.envoi_id, maj_le: avant.maj_le };
+      const maj_le = new Date().toISOString();
+      lignes.set(cle, { conversation_id: v.conversation_id, proposition_id: v.proposition_id, texte: v.texte, envoi_id: v.envoi_id, maj_le, frappe_le: v.frappe_le });
+      return { maj_le };
+    },
+  };
+  // L'autre appareil a écrit « Y » dans l'avenir proche de la frappe locale.
+  lignes.set("c4:", { conversation_id: "c4", proposition_id: null, texte: "Y, tapé sur la tablette", envoi_id: null, maj_le: new Date().toISOString(), frappe_le: new Date(Date.now() + 60_000).toISOString() });
+  const propositions = [];
+  const appliques = [];
+  const champ = { mode: "libre", zone: {}, appliquer: (t) => appliques.push(t), proposerTexte: (t) => propositions.push(t) };
+  const libres = brouillonsLibres({ stockage: memoire(), proprietaire: () => "moi" });
+  const synchro = synchroBrouillons({ store, libres, brouillons: new Map(), champ: () => champ });
+  await synchro.demarrer();
+  // Le téléphone tape « X » (hors connexion jusque-là), puis l'écriture part.
+  libres.garder("c4", "X, tapé hors connexion");
+  synchro.frappe("c4", null, "X, tapé hors connexion");
+  await synchro.quitter("c4");
+  assert.ok(ecrits.at(-1).frappe_le, "l'heure de la frappe part avec le texte");
+  assert.equal(lignes.get("c4:").texte, "Y, tapé sur la tablette", "la base garde la plus récente");
+  assert.equal(appliques.at(-1), "Y, tapé sur la tablette", "le champ libre prend la plus récente");
+  assert.deepEqual(propositions, ["X, tapé hors connexion"], "le texte de cet appareil reste proposé");
+  assert.equal(libres.texte("c4"), "Y, tapé sur la tablette");
+});
+
+test("R371-10 : la ligne « Remettre le texte de cet appareil » est dans le champ, en français et en anglais", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /const autreAppareil = h\("p", \{ class: "wa-saisie-autre", role: "status", hidden: true \}\);/);
+  assert.match(vue, /s\.proposerTexte = \(texte\) => \{/);
+  assert.match(vue, /zone\.dispatchEvent\(new Event\("input"\)\);/, "remis, il devient la frappe la plus récente");
+  const en = lire("src/gestion/js/i18n-en-fluide.mjs");
+  assert.match(en, /"Remettre le texte de cet appareil": "Restore this device's text"/);
+  assert.match(en, /"Ce brouillon a été modifié sur un autre appareil\.": "This draft was changed on another device\."/);
+  assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_frappe_le: frappe_le \}\);/);
+  assert.match(lire("docs/gestion/migration-136-whatsapp-brouillons.sql"), /if avant\.id is not null and avant\.frappe_le is not null and avant\.frappe_le > frappe then/);
+});

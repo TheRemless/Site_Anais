@@ -2036,6 +2036,8 @@ function saisieDe(c) {
   const avs = h("ul", { class: "wa-avertissements", hidden: true });
   const fenetreNote = h("p", { class: "wa-saisie-fenetre", hidden: true });
   const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
+  // R371-10 : une version plus récente du brouillon, tapée sur un autre appareil, a remplacé le texte de celui-ci : il reste proposé ici.
+  const autreAppareil = h("p", { class: "wa-saisie-autre", role: "status", hidden: true });
   const morceaux = h("div", { class: "wa-morceaux", hidden: true });
   const pourquoi = h("p", { class: "wa-detail", hidden: true });
   const gestes = h("span", { class: "wa-saisie-gestes" });
@@ -2054,6 +2056,7 @@ function saisieDe(c) {
     fenetreNote,
     pieceBloc,
     reponsesBloc,
+    autreAppareil,
     ligne,
     alerte,
     outils,
@@ -2330,6 +2333,25 @@ function saisieDe(c) {
     ajuster();
     s.majBoutons();
   };
+  // R371-10 : le texte de cet appareil, remplacé par une version tapée plus tard ailleurs, reste à un geste. Le remettre en fait la version
+  // la plus récente (nouvelle frappe).
+  s.proposerTexte = (texte) => {
+    if (!String(texte || "").trim() || texte === zone.value) return;
+    autreAppareil.replaceChildren(
+      tr("Ce brouillon a été modifié sur un autre appareil."),
+      " ",
+      h("button", { class: "lien", type: "button", onclick: () => {
+        autreAppareil.hidden = true;
+        zone.value = texte;
+        zone.dispatchEvent(new Event("input"));
+        zone.focus();
+      } }, tr("Remettre le texte de cet appareil"))
+    );
+    autreAppareil.hidden = false;
+  };
+  zone.addEventListener("input", () => {
+    if (!autreAppareil.hidden && document.activeElement === zone) autreAppareil.hidden = true;
+  });
   s.remettre = (valeur) => {
     if (zone.value.trim()) return;
     zone.value = valeur;

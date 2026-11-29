@@ -25,6 +25,7 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
   const enreg = enregistreurBrouillons({
     ecrire: (cle, v) => store.whatsappGarderBrouillon(v),
     surEcrit: (cle, v, r) => {
+      if (r.refuse === "plus_recent") return perdu(cle, v, r);
       // Ce qui est parti est encore ce qui est affiché : propre. Sinon une frappe plus récente est déjà en attente.
       const encore = texteLocal(lireCle(cle)) === v.texte;
       etats.set(cle, { base: r.efface ? null : r.maj_le || etatDe(cle).base, sale: !encore });
@@ -40,6 +41,23 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
     const s = champ(conversationId);
     return !!s && typeof document !== "undefined" && document.activeElement === s.zone;
   };
+  // R371-10 : la base a gardé une version tapée après celle-ci sur un autre appareil (cet appareil revient d'une frappe hors connexion).
+  // Le plus récent reste en base et vient dans le champ s'il est libre ; le texte de cet appareil n'est pas perdu : le champ le propose
+  // (« Remettre le texte de cet appareil »). Sous les doigts, rien ne bouge : la frappe suivante, plus récente, passera.
+  function perdu(cle, v, r) {
+    const ref = lireCle(cle);
+    etats.set(cle, { base: r.maj_le || null, sale: false });
+    if (sousLesDoigts(ref.conversation_id) || texteLocal(ref) !== v.texte) return;
+    ecrireLocal(ref, r.texte || "");
+    if (!ref.proposition_id) libres.adopter(ref.conversation_id, r.texte || "", r.envoi_id);
+    const s = champ(ref.conversation_id);
+    if (s && (ref.proposition_id ? s.mode === "preparee" && s.propId === ref.proposition_id : s.mode === "libre")) {
+      s.appliquer(r.texte || "");
+      if (s.proposerTexte) s.proposerTexte(v.texte);
+    }
+  }
+  // L'heure de la dernière frappe dans cette conversation (celle du texte qui part), ou maintenant.
+  const heureFrappe = (conversationId) => new Date(frappes.get(conversationId) || Date.now()).toISOString();
 
   // Les versions du serveur : appliquées là où le champ est libre, poussées là où le local gagne.
   function recevoir(lignes) {
@@ -58,7 +76,7 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
         const s = champ(ref.conversation_id);
         // Seulement si le champ montre ce brouillon-là (le message libre, ou cette réponse préparée).
         if (s && (ref.proposition_id ? s.mode === "preparee" && s.propId === ref.proposition_id : s.mode === "libre")) s.appliquer(d.texte);
-      } else if (d.action === "pousser") enreg.noter(cle, { ...ref, texte: local.texte, envoi_id: envoiPartage(ref.conversation_id, ref.proposition_id, local.texte) });
+      } else if (d.action === "pousser") enreg.noter(cle, { ...ref, texte: local.texte, envoi_id: envoiPartage(ref.conversation_id, ref.proposition_id, local.texte), frappe_le: heureFrappe(ref.conversation_id) });
       else if (d.base !== undefined) etats.set(cle, { base: d.base, sale: false });
       // Même texte des deux côtés : l'identifiant d'envoi de la base est repris (deux onglets, un seul envoi).
       if (d.action === "garder" && serveur && !ref.proposition_id && serveur.texte === local.texte) libres.adopter(ref.conversation_id, local.texte, serveur.envoi_id);
@@ -110,7 +128,7 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
       if (!actif) return;
       const cle = cleBrouillon(conversationId, propositionId);
       etats.set(cle, { ...etatDe(cle), sale: true });
-      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: envoiPartage(conversationId, propositionId, texte) });
+      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: envoiPartage(conversationId, propositionId, texte), frappe_le: heureFrappe(conversationId) });
     },
     // On quitte la conversation : ce qui attend part maintenant.
     quitter: (conversationId) => (actif ? enreg.toutDeSuite(`${conversationId}:`) : Promise.resolve()),
@@ -128,7 +146,7 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
       if (!actif || !texte) return;
       const cle = cleBrouillon(conversationId, propositionId);
       etats.set(cle, { base: null, sale: true });
-      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: envoiPartage(conversationId, propositionId, texte) });
+      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: envoiPartage(conversationId, propositionId, texte), frappe_le: new Date().toISOString() });
     },
     relire,
     actif: () => actif,

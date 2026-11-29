@@ -2766,6 +2766,8 @@ html.clavier .wa-saisie { bottom: var(--clavier, 0px); }
 .wa-saisie-fenetre svg { flex: none; margin-top: 2px; }
 .wa-saisie-fenetre.fermee { color: #5a4300; }
 .wa-saisie-prete { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--texte-s); color: var(--teal-700); }
+/* R371-10 : version plus récente d'un autre appareil, le texte de celui-ci reste proposé. */
+.wa-saisie-autre { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
 .wa-saisie-prete .lien { min-height: var(--cible); padding: 0; font-weight: 700; }
 .wa-saisie .erreur-form, .wa-saisie .wa-detail, .wa-saisie .wa-morceaux { margin: 0; }
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {

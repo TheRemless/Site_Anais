@@ -1147,7 +1147,8 @@ export function creer() {
       return this.ecouter(["whatsapp_brouillons"], () => rappel({}));
     },
     // Comme whatsapp_garder_brouillon : droit de lire la conversation, proposition de cette conversation, texte vide = effacé, maj_le posé ici.
-    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null } = {}) {
+    // R371-10 : une frappe plus ancienne que celle de la version gardée est refusée (« plus_recent »), comme la base.
+    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null, frappe_le = null } = {}) {
       const c = conversationLue(conversation_id);
       if (!c) throw new Error("droit_manquant");
       if (proposition_id && !data.whatsapp_propositions.some((p) => p.id === proposition_id && p.conversation_id === c.id)) throw new Error("proposition_inconnue");
@@ -1155,10 +1156,12 @@ export function creer() {
       const meme = (b) => b.user_id === utilisateur.user_id && b.conversation_id === c.id && (b.proposition_id || null) === (proposition_id || null);
       const t = String(texte || "").slice(0, 8000);
       const maj_le = new Date().toISOString();
+      const frappe = new Date(Math.min(Date.parse(frappe_le || "") || Date.now(), Date.now())).toISOString();
       const avant = data.whatsapp_brouillons.find(meme);
+      if (avant && avant.frappe_le && Date.parse(avant.frappe_le) > Date.parse(frappe)) return { efface: false, refuse: "plus_recent", id: avant.id, texte: avant.texte, envoi_id: avant.envoi_id || null, maj_le: avant.maj_le };
       if (!t.trim()) data.whatsapp_brouillons = data.whatsapp_brouillons.filter((b) => !meme(b));
-      else if (avant) Object.assign(avant, { texte: t, envoi_id, maj_le });
-      else data.whatsapp_brouillons.push({ id: uid(), user_id: utilisateur.user_id, organisation_id: c.organisation_id, conversation_id: c.id, proposition_id: proposition_id || null, texte: t, envoi_id, maj_le });
+      else if (avant) Object.assign(avant, { texte: t, envoi_id, maj_le, frappe_le: frappe });
+      else data.whatsapp_brouillons.push({ id: uid(), user_id: utilisateur.user_id, organisation_id: c.organisation_id, conversation_id: c.id, proposition_id: proposition_id || null, texte: t, envoi_id, maj_le, frappe_le: frappe });
       sauve();
       return { efface: !t.trim(), maj_le };
     },
