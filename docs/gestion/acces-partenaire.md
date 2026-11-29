@@ -115,6 +115,17 @@ update reglages set valeur = jsonb_set(valeur, '{responsable}', coalesce(nullif(
 where entite_id = (select entite_id from partenaires where id = 'ID_DE_LA_FICHE_PARTENAIRE');
 ```
 
+La même migration écrit « fr » sur les comptes de Zwald qui n'ont pas de langue enregistrée. Ils lisaient le français, et la version publiée avec elle suivrait sinon la langue de leur appareil. À lire après l'avoir lancée :
+
+```sql
+select o.nom as organisation, e.nom as entreprise, r.valeur -> 'responsable' ->> 'nom_partenaire' as nom_partenaire,
+  (select count(*) from profils p where p.organisation_id = o.id and p.langue is null) as comptes_sans_langue
+from reglages r join entites e on e.id = r.entite_id join organisations o on o.id = e.organisation_id
+where r.valeur ->> 'fonctionnement' = 'taxi';
+```
+
+Attendu sur la ligne de Zwald : « Nani » et 0.
+
 ## Couper l'accès
 
 - Tout de suite : Gestion, Administration, Utilisateurs, désactiver le compte. Ou désactiver le partenaire.

@@ -70,9 +70,24 @@ const u = { a: await poserAcces("a", A, ent.taxi), b: await poserAcces("b", B, e
 u.autre = (await un("insert into auth.users (email) values ('autre@test') returning id")).id;
 const acces = async (user) => essaie(user, "select * from partenaire_mon_acces()");
 
+// Langue des comptes : colonne vide à sa création (migration 13), vide valait français. Un compte de chaque cas, dans les deux organisations.
+const compte = async (nom, org, langue) => {
+  const user = (await un("insert into auth.users (email) values ($1) returning id", [nom + "@test"])).id;
+  await db.query("update profils set organisation_id = $2, langue = $3 where user_id = $1", [user, org, langue]);
+  return user;
+};
+const comptes = { aVide: await compte("a-vide", A, null), aAnglais: await compte("a-en", A, "en"), bVide: await compte("b-vide", B, null) };
+await db.query("update profils set langue = null where user_id = $1", [u.a]);
+const langueDe = async (user) => (await un("select langue from profils where user_id = $1", [user])).langue;
+
 let r = await acces(u.a);
 ok(r.ok && r.rows.length === 1 && Object.keys(r.rows[0]).length === 4, "avant la 166 : quatre colonnes");
 await db.exec(lire(MIG));
+
+// ---- Reprise de la langue (R373-01) ---------------------------------------------------------------------------------------------------------
+ok((await langueDe(comptes.aVide)) === "fr" && (await langueDe(u.a)) === "fr", "reprise : les comptes de Zwald sans langue restent en français, partenaire compris");
+ok((await langueDe(comptes.aAnglais)) === "en", "reprise : un choix « en » de Zwald n'est pas touché");
+ok((await langueDe(comptes.bVide)) === null, "reprise : rien pour les comptes de l'organisation B");
 
 // ---- Reprise ------------------------------------------------------------------------------------------------------------------------------
 let v = await valeur(ent.taxi);
@@ -117,6 +132,7 @@ await db.exec(lire("migration-115-acces-partenaire.sql"));
 ok(true, "retour puis 115 : se rejoue");
 await db.exec(lire(MIG));
 ok((await acces(u.a)).rows[0]?.destinataire === "Nom choisi test", "166 rejouée après le retour : le nom revient");
+ok((await langueDe(comptes.aAnglais)) === "en" && (await langueDe(comptes.bVide)) === null, "rejouée : les langues choisies et celles de B ne bougent pas");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);
