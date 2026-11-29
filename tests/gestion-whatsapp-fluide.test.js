@@ -446,7 +446,7 @@ test("répondre de n'importe où : ouvrir une conversation ne change plus d'entr
   const etatSrc = source("src/gestion/js/etat.mjs");
   assert.match(etatSrc, /if \(!permissionsDans\(contexte\(\), d\.entite_id\)\.includes\("finances\.voir"\)\) return null;/);
   // Répondre (copier, ouvrir dans WhatsApp, envoyer, préparer) ne dépend que du droit d'écrire dans la conversation, pas de l'entreprise affichée.
-  assert.match(vue, /const peutEcrire = \(c\) => ecritConversation\(c, entitesWhatsApp\(\)\.map\(\(e\) => e\.id\)\);/);
+  assert.match(vue, /const peutEcrire = \(c\) => ecritConversation\(c, entitesRepondre\(\)\.map\(\(e\) => e\.id\)\);/);
 });
 
 test("retour bref : gardé si le bloc reste du même type ; la réponse préparée qui remplace « Préparer une réponse » passe tout de suite", async () => {

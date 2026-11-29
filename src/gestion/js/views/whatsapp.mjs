@@ -82,7 +82,12 @@ const marqueDe = (id) => marqueEntite(entite(id));
 const clientDe = (c) => (c && c.client_id ? (etat.brut.clients || []).find((x) => x.id === c.client_id) || null : null);
 // Migration 63 : la boîte est commune en lecture. Agir sur une conversation (ranger, relier, marquer lue, traiter, envoyer, préparer) demande
 // d'administrer son entreprise ; sinon l'écran la montre en lecture seule. `lectureSeule` vaut pour la conversation en cours de dessin.
-const peutEcrire = (c) => ecritConversation(c, entitesWhatsApp().map((e) => e.id));
+// Lot D : écrire demande « whatsapp.repondre » dans l'entreprise de la conversation (whatsapp_ecrit en base).
+export function entitesRepondre() {
+  if (!etat.brut) return [];
+  return entitesAccessibles().filter((e) => lecteurWhatsApp({ entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), droit: "whatsapp.repondre" }));
+}
+const peutEcrire = (c) => ecritConversation(c, entitesRepondre().map((e) => e.id));
 let lectureSeule = false;
 const nomEntrepriseConv = (c) => (entite(c.entite_id) || {}).nom || tr("l'autre entreprise");
 const dossierDe = (c) => (c && c.dossier_id ? (etat.brut.dossiers || []).find((x) => x.id === c.dossier_id) || null : null);
@@ -147,7 +152,8 @@ function ligneNeuve(c, prop, ouverte) {
           et.cle === "prete" ? h("span", { class: "wa-conv-prete", title: tr("Réponse prête"), "aria-label": tr("Réponse prête") }, icone("copier", 16)) : null,
           att ? h("span", { class: `wa-attente${att.urgent ? " urgente" : ""}`, title: tr("Le client attend depuis {duree}", { duree: att.texte }), "aria-label": tr("Le client attend depuis {duree}", { duree: att.texte }) }, icone("horloge", 14), att.texte) : null,
           nonLus ? h("span", { class: "agent-pastille", "aria-label": tr("{n} non lus", { n: nonLus }) }, nonLus) : null,
-          marqueeNonLue ? h("span", { class: "agent-pastille wa-non-lue-manuel", "aria-label": tr("Marquée non lue"), title: tr("Marquée non lue") }) : null
+          marqueeNonLue ? h("span", { class: "agent-pastille wa-non-lue-manuel", "aria-label": tr("Marquée non lue"), title: tr("Marquée non lue") }) : null,
+          attributionActive() && c.assigne_a ? h("span", { class: `wa-assigne${c.assigne_a === moiId() ? " moi" : ""}`, title: tr("Attribuée à {nom}", { nom: nomEquipier(c.assigne_a) || tr("une personne") }), "aria-label": tr("Attribuée à {nom}", { nom: nomEquipier(c.assigne_a) || tr("une personne") }) }, initiales(nomEquipier(c.assigne_a))) : null
         )
       ),
       // Repère discret (migration 100) : effacé au prochain message du client.
@@ -286,6 +292,54 @@ function menuAncre(bouton, titre, contenu) {
   return () => fermer();
 }
 
+// ---- Attribution (lot D, migration 148) ---------------------------------------------------------------------------------------------------
+// Une étiquette, pas une cloison : qui lit la boîte voit tout ; « Les miennes » et « Non attribuées » filtrent, les initiales disent qui s'en
+// occupe, « Me l'attribuer » en un geste. Rien de tout cela pour une organisation d'une seule personne (équipe de moins de deux).
+let equipeWhatsApp = null;
+let equipeEnCours = false;
+async function chargerEquipe() {
+  if (equipeEnCours || !etat.store.whatsappEquipe) return;
+  equipeEnCours = true;
+  try {
+    const l = await etat.store.whatsappEquipe();
+    const avant = JSON.stringify(equipeWhatsApp);
+    equipeWhatsApp = l || [];
+    if (JSON.stringify(equipeWhatsApp) !== avant) rafraichir();
+  } catch (err) {
+    console.warn(err);
+  } finally {
+    equipeEnCours = false;
+  }
+}
+const attributionActive = () => etat.brut.whatsapp_attribution_disponible === true && !!etat.store.whatsappAttribuer && Array.isArray(equipeWhatsApp) && equipeWhatsApp.length > 1;
+const nomEquipier = (id) => ((equipeWhatsApp || []).find((p) => p.user_id === id) || {}).nom || "";
+const initiales = (nom) => String(nom || "?").split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("") || "?";
+const moiId = () => (etat.session ? etat.session.id : null);
+async function attribuer(c, userId) {
+  const avant = { assigne_a: c.assigne_a || null, assigne_le: c.assigne_le || null };
+  Object.assign(c, { assigne_a: userId || null, assigne_le: userId ? new Date().toISOString() : null });
+  rafraichir();
+  try {
+    await etat.store.whatsappAttribuer(c.id, userId || null);
+    toast(!userId ? tr("Attribution retirée.") : userId === moiId() ? tr("Conversation attribuée à vous.") : tr("Conversation attribuée à {nom}.", { nom: nomEquipier(userId) }));
+  } catch (err) {
+    Object.assign(c, avant);
+    rafraichir();
+    toast(err.message === "droit_manquant" ? tr("Votre rôle ne permet pas d'attribuer cette conversation.") : err.message === "personne_sans_acces" ? tr("Cette personne ne lit pas WhatsApp.") : err.message, true);
+  }
+}
+function choisirEquipier(c) {
+  let fermer;
+  const liste = h(
+    "div",
+    { class: "agent-menu" },
+    ...(equipeWhatsApp || []).map((p) =>
+      h("button", { class: `secondaire${p.user_id === c.assigne_a ? " actif" : ""}`, type: "button", "aria-pressed": String(p.user_id === c.assigne_a), onclick: () => (fermer(), attribuer(c, p.user_id)) }, h("span", { class: "wa-assigne", "aria-hidden": "true" }, initiales(p.nom)), p.user_id === moiId() ? tr("{nom} (vous)", { nom: p.nom }) : p.nom)
+    )
+  );
+  fermer = modal(tr("Attribuer à"), liste, { feuille: true, protege: false });
+}
+
 // ---- Épingler, archiver, marquer non lue (lot C, point 3, migration 138) ------------------------------------------------------------------
 const rangementDisponible = () => etat.brut.whatsapp_rangement_disponible === true && !!etat.store.whatsappMarquer;
 const rangeable = (c) => rangementDisponible() && !lectureSeule && peutEcrire(c);
@@ -332,6 +386,10 @@ function menuConversation(c, bouton = null) {
       etat.brut.whatsapp_tri_disponible !== false && !lectureSeule ? item(reponsesDe(c) === "jamais" ? tr("Ce n'est plus un contact personnel") : tr("Marquer comme contact personnel (rien envoyé à l'IA)"), () => basculerReponses(c)) : null,
       // IA coupée pour cette conversation (migration 105), sans la classer en Contact personnel.
       etapesDisponibles() && !lectureSeule && reponsesDe(c) !== "jamais" ? item(c.ia_coupee ? tr("Rallumer l'IA pour cette conversation") : tr("Couper l'IA pour cette conversation"), () => basculerIA(c, rafraichir)) : null,
+      // Lot D : attribution (étiquette), en un geste pour soi.
+      attributionActive() && rangeable(c) && c.assigne_a !== moiId() ? item(tr("Me l'attribuer"), () => attribuer(c, moiId())) : null,
+      attributionActive() && rangeable(c) ? item(tr("Attribuer à…"), () => choisirEquipier(c)) : null,
+      attributionActive() && rangeable(c) && c.assigne_a ? item(tr("Retirer l'attribution"), () => attribuer(c, null)) : null,
       // Lot C, point 4 : une note pour l'équipe, jamais envoyée.
       notesPossibles(c) ? item(tr("Ajouter une note interne"), () => ecrireNote(c)) : null,
       // Lot C, point 3 (migration 138) : pour toute l'équipe, en direct chez les autres.
@@ -458,7 +516,7 @@ function enTete(c, prop) {
         // Téléphone : la liste (et sa pastille « Mise à jour toutes les 5 s ») est cachée pendant une conversation ; la pastille prend ici la place
         // du numéro, comme « connexion… » dans WhatsApp. Suivie par app.mjs comme l'autre (majRepli met à jour toutes les « .wa-direct »).
         h("span", { class: "wa-direct wa-direct-fil", role: "status", title: tr("Le temps réel est coupé : l'écran se met à jour toutes les 5 secondes en attendant qu'il revienne."), hidden: !directCoupe(etat.store.etatDirect ? etat.store.etatDirect().whatsapp : "abonne") }, tr("Mise à jour toutes les 5 s")),
-        h("p", { class: "wa-numero" }, numeroAffiche(c.telephone), sousTitreNom(c))
+        h("p", { class: "wa-numero" }, numeroAffiche(c.telephone), sousTitreNom(c), attributionActive() && c.assigne_a ? h("span", { class: "wa-numero-assigne" }, ` · ${c.assigne_a === moiId() ? tr("à vous") : tr("à {nom}", { nom: nomEquipier(c.assigne_a) })}`) : null)
       ),
       // L'Assistant de l'entreprise de la conversation, toujours à portée dans l'en-tête collé (26.11.2026) : la seule porte vers lui (WA-20).
       boutonAssistantTete(c, prop),
@@ -2422,6 +2480,8 @@ function garderSession() {
   if (id) void synchro.demarrer();
   notesParConv.clear();
   notesDisponibles = null;
+  equipeWhatsApp = null;
+  if (id) void chargerEquipe();
   if (id) ecouterNotes();
   else if (arretNotes) (arretNotes(), (arretNotes = null));
   fils.vider();
@@ -2742,7 +2802,15 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
       ? liste.filter(aTrierNonClient)
       : filtrerConversations(liste, f, marqueDe);
   // Lot C, point 3 : les archivées seulement sous « Archivées », jamais ailleurs.
-  const filtrerTout = (liste, f) => (f === "archivees" ? liste.filter(estArchivee) : filtrer(liste.filter((c) => !estArchivee(c)), f));
+  const filtrerTout = (liste, f) =>
+    f === "archivees"
+      ? liste.filter(estArchivee)
+      : f === "miennes"
+      ? liste.filter((c) => !estArchivee(c) && c.assigne_a === moiId())
+      : f === "non_attribuees"
+      ? liste.filter((c) => !estArchivee(c) && !c.assigne_a)
+      : filtrer(liste.filter((c) => !estArchivee(c)), f);
+  if ((filtre === "miennes" || filtre === "non_attribuees") && !attributionActive()) filtre = "toutes";
   if (filtre === null) filtre = filtreDeDepart(conversations);
   if (filtre === "archivees" && !rangementDisponible()) filtre = "toutes";
   // La conversation ouverte (notification, lien) reste visible dans la liste, quel que soit le filtre choisi.
@@ -2767,7 +2835,13 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
   const suite = FILTRES.slice(1).filter((f) => !etapes || f.valeur !== "a_trier" || nombres.a_trier || filtre === "a_trier");
   nombres.archivees = conversations.filter(estArchivee).length;
   const archives = rangementDisponible() && (nombres.archivees || filtre === "archivees") ? [{ valeur: "archivees", libelle: N_("Archivées") }] : [];
-  const filtres = [FILTRES[0], { valeur: "a_faire", libelle: N_("À faire") }, ...(etapes ? parEtape : filtrePretDisponible() ? [FILTRE_PRET] : []), ...suite, ...archives];
+  // Lot D : « Les miennes » et « Non attribuées », seulement à plusieurs.
+  if (attributionActive()) {
+    nombres.miennes = actives.filter((c) => c.assigne_a === moiId()).length;
+    nombres.non_attribuees = actives.filter((c) => !c.assigne_a).length;
+  }
+  const parPersonne = attributionActive() ? [{ valeur: "miennes", libelle: N_("Les miennes") }, { valeur: "non_attribuees", libelle: N_("Non attribuées") }] : [];
+  const filtres = [FILTRES[0], { valeur: "a_faire", libelle: N_("À faire") }, ...(etapes ? parEtape : filtrePretDisponible() ? [FILTRE_PRET] : []), ...parPersonne, ...suite, ...archives];
 
   // WA-06, WA-07 et D5 (vague 2) : une seule rangée. « Toutes » et « À faire » en puces, le reste (étapes, entreprises, à trier) dans un
   // menu « Filtrer ». Un nombre a un seul sens par pastille : « À faire » compte ce qui attend, chaque étape ou entreprise ses conversations,

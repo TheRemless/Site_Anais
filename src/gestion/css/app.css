@@ -2817,7 +2817,7 @@ html.clavier .wa-saisie { bottom: var(--clavier, 0px); }
 } }
 
 /* Réponse préparée pour une autre entreprise que celle de la conversation (à trier, ou rangée ailleurs depuis). */
-.wa-pour { margin-left: 4px; padding: 1px 8px; border-radius: var(--rayon-puce); background: #fff4d6; color: #5a4300; font-size: var(--texte-xs); font-weight: 600; }
+.wa-pour { margin-left: 4px; padding: 1px 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte); box-shadow: inset 0 0 0 1px var(--bord-champ); font-size: var(--texte-xs); font-weight: 600; }
 /* Tri des messages (migration 60) : réglage des réponses préparées par contact, raison quand rien n'est préparé. */
 .wa-reponses { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .wa-reponses-libelle { font-size: var(--texte-s); font-weight: 600; color: var(--texte-2); }
@@ -3373,3 +3373,8 @@ html.clavier .barre-editeur-bas { display: none; }
 .wa-note-tete time { margin-left: auto; font-weight: 400; }
 .wa-note-texte { margin: 0; font-size: var(--texte-s); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wa-note-effacer { min-height: var(--cible); padding: 0; font-size: var(--texte-xs); }
+/* Lot D : initiales de la personne à qui la conversation est attribuée (sur la ligne, dans la fenêtre « Attribuer à »). */
+.wa-assigne { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte); font-size: var(--texte-xs); font-weight: 700; box-shadow: inset 0 0 0 1px var(--bord-champ); }
+.wa-assigne.moi { background: var(--teal-100); color: var(--teal-700); box-shadow: inset 0 0 0 1px var(--teal-600); }
+.agent-menu .wa-assigne { margin-right: 8px; }
+.wa-numero-assigne { color: var(--texte-2); }

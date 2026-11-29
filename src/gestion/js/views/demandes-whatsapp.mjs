@@ -33,7 +33,7 @@ const lien = (href, texte) => h("a", { href, onclick: (e) => (e.preventDefault()
 // Qui relie une demande : qui lit les demandes de l'entreprise et y écrit les dossiers (le droit de « Confirmer »).
 const relieDemandes = (entiteId) => Array.isArray(etat.brut && etat.brut.demandes_site) && ["dossiers.lire", "dossiers.ecrire"].every((p) => permissionsDe(entiteId).includes(p)) && voitToutDans(entiteId);
 // Qui relie une conversation : l'administration de la boîte de cette entreprise (whatsapp_ecrit). Les autres n'ont pas la boîte : rien à dire.
-const ecritWhatsApp = (entiteId) => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ entite: entiteDe(entiteId), superAdmin: estSuperAdmin(), permissions: permissionsDe(entiteId), voitTout: voitToutDans(entiteId) });
+const ecritWhatsApp = (entiteId) => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ entite: entiteDe(entiteId), superAdmin: estSuperAdmin(), permissions: permissionsDe(entiteId), voitTout: voitToutDans(entiteId), droit: "whatsapp.repondre" });
 
 // La migration 72 manque : dit une seule fois par session.
 let absenceDite = false;

@@ -17,8 +17,11 @@ const MARQUES = { secret: "secret", excursions: "secret", taxi: "taxi" };
 export const marqueEntite = (e) => (e && MARQUES[e.slug]) || null;
 
 // Qui lit la boîte : un administrateur de Secret ou de Taxi (réglages et toute l'entreprise), ou le super admin. Mook n'a pas « reglages.ecrire ».
-export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voitTout = false, voucherSeul = false } = {}) =>
-  !!marqueEntite(entite) && !voucherSeul && (superAdmin || (permissions.includes("reglages.ecrire") && voitTout));
+// Lot D (migration 146) : par permission, comme whatsapp_peut en base. `droit` : « whatsapp.lire » (la boîte), « whatsapp.repondre » (écrire,
+// agir), « whatsapp.regler » (réglages). Les slugs du numéro restent la limite (point de jonction avec les comptes WhatsApp par organisation).
+// `voitTout` n'entre plus en compte (gardé dans la signature pour les appels existants).
+export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voucherSeul = false, droit = "whatsapp.lire" } = {}) =>
+  !!marqueEntite(entite) && !voucherSeul && (superAdmin || permissions.includes(droit));
 
 // ---- Fenêtre de 24 h ------------------------------------------------------------------------------------------------------------
 // WhatsApp n'accepte un message libre d'une entreprise que dans les 24 h qui suivent le dernier message du client.

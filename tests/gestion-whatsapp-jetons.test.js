@@ -30,6 +30,7 @@ test("D2, D3 : aucune taille de texte ni aucun rayon en dur dans une règle de l
 test("D7 : une entreprise n'a pas la couleur des alertes ; D8 : menu ancré sous « … » dès 900 px", () => {
   const css = lire("src/gestion/css/app.css");
   assert.doesNotMatch(css, /\.wa-marque\.taxi \{[^}]*#fff4d6/, "plus de jaune pour Taxi");
+  assert.doesNotMatch(css, /\.wa-pour \{[^}]*#fff4d6/, "ni pour « préparée pour … »");
   assert.match(css, /\.wa-attente\.urgente \{[^}]*#fff4d6/, "le jaune reste à l'attente urgente");
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /matchMedia\("\(min-width: 900px\) and \(hover: hover\) and \(pointer: fine\)"\)/);

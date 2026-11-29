@@ -415,7 +415,7 @@ test("revue n° 8 : bouton seulement pour qui écrit dans WhatsApp, jamais Mook 
   const vue = lire("views/proposer-excursion.mjs");
   assert.match(vue, /if \(!adminsWhatsApp\(\)\.includes\(dossier\.entite_id\)\) return null;/);
   // adminsWhatsApp : administrateur de Secret ou de Taxi (reglages.ecrire et toute l'entreprise), jamais vouchers.seul.
-  assert.match(lire("views/voucher-whatsapp.mjs"), /lecteurWhatsApp\(\{ entite: e, superAdmin: estSuperAdmin\(\), permissions: permissionsDe\(e\.id\), voitTout: voitToutDans\(e\.id\), voucherSeul: permissionsDe\(e\.id\)\.includes\("vouchers\.seul"\) \}\)/);
+  assert.match(lire("views/voucher-whatsapp.mjs"), /lecteurWhatsApp\(\{ entite: e, superAdmin: estSuperAdmin\(\), permissions: permissionsDe\(e\.id\), voitTout: voitToutDans\(e\.id\), voucherSeul: permissionsDe\(e\.id\)\.includes\("vouchers\.seul"\), droit: "whatsapp\.repondre" \}\)/);
 });
 
 test("noms interdits : partenaires et contacts WhatsApp typés, jamais un client", async () => {

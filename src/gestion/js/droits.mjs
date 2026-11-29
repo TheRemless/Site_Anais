@@ -45,6 +45,8 @@ export function droitsProposes(fonctionnement) {
     if (p.code.startsWith("fiduciaire.")) return mode !== "sur_mesure";
     if (p.code === "vouchers.seul") return mode === "taxi";
     if (p.code === "catalogue.ecrire") return mode === "sur_mesure";
+    // WhatsApp (lot D) : seulement les entreprises du numéro (excursions, taxi) ; la base garde la même règle (whatsapp_peut).
+    if (p.code.startsWith("whatsapp.")) return mode !== "sur_mesure";
     if (p.code.startsWith("documents.") && docs) return !!docs[p.code];
     return true;
   }).map((p) => (p.code.startsWith("documents.") && docs ? { ...p, groupe: docs.groupe, libelle: docs[p.code] } : p));

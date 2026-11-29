@@ -26,14 +26,17 @@ test("entreprises du numéro : Secret (excursions en démo) et Taxi, jamais ZTP"
   assert.equal(W.marqueEntite(null), null);
 });
 
-test("qui lit la boîte : un administrateur de Secret ou de Taxi qui voit toute l'entreprise, jamais Mook", () => {
-  const admin = { permissions: ["reglages.ecrire", "dossiers.lire"], voitTout: true };
-  assert.equal(W.lecteurWhatsApp({ entite: TAXI, ...admin }), true);
-  assert.equal(W.lecteurWhatsApp({ entite: ZTP, ...admin }), false, "ZTP n'a pas le numéro");
-  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["reglages.ecrire"], voitTout: false }), false, "portée « mes dossiers »");
-  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["dossiers.lire", "vouchers.seul"], voitTout: true }), false, "Mook n'a pas les réglages");
+test("qui lit la boîte (lot D, migration 146) : la permission « whatsapp.lire » dans Secret ou Taxi, jamais ZTP ni Mook", () => {
+  const lecteur = { permissions: ["whatsapp.lire", "dossiers.lire"] };
+  assert.equal(W.lecteurWhatsApp({ entite: TAXI, ...lecteur }), true);
+  assert.equal(W.lecteurWhatsApp({ entite: ZTP, ...lecteur }), false, "ZTP n'a pas le numéro");
+  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["reglages.ecrire"], voitTout: true }), false, "administrer l'entreprise ne suffit plus : la reprise a donné les droits WhatsApp aux rôles qui l'avaient");
+  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["dossiers.lire", "vouchers.seul"], voitTout: true }), false, "Mook n'a pas le droit WhatsApp");
   assert.equal(W.lecteurWhatsApp({ entite: TAXI, superAdmin: true, voucherSeul: true }), false, "l'écran « Nouveau voucher » seul n'a jamais la boîte");
   assert.equal(W.lecteurWhatsApp({ entite: SECRET, superAdmin: true }), true);
+  assert.equal(W.lecteurWhatsApp({ entite: SECRET, ...lecteur, droit: "whatsapp.repondre" }), false, "lire ne permet pas de répondre");
+  assert.equal(W.lecteurWhatsApp({ entite: SECRET, permissions: ["whatsapp.lire", "whatsapp.repondre"], droit: "whatsapp.repondre" }), true);
+  assert.equal(W.lecteurWhatsApp({ entite: SECRET, permissions: ["whatsapp.lire", "whatsapp.repondre"], droit: "whatsapp.regler" }), false, "répondre ne permet pas de régler");
 });
 
 test("liste : la plus récente en haut, une conversation sans message en bas", () => {

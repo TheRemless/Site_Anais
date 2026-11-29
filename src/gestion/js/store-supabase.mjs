@@ -217,14 +217,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // l'écran cache Épingler, Archiver, Marquer non lue et le filtre « Archivées ».
     const RANGEMENT = "epinglee_le, archivee_le, non_lu_manuel";
     let rangementDisponible = true;
+    // assigne_a, assigne_le (migration 148, lot D) : absentes, l'écran n'offre pas l'attribution.
+    const ATTRIBUTION = "assigne_a, assigne_le";
+    let attributionDisponible = true;
     const lireConversations = async () => {
-      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
+      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
       const BASE = `${COLONNES}, reponses, tri, ${SUIVI}, ${APERCU}, ${CONTACTS}, nom_source`;
       const lireBase = () => requete(manquesDisponible ? `${BASE}, manque_le, bsuid, meme_client_que` : BASE);
       let r = await lireBase();
       // Chaque migration récente (85, 100, 105, 110) peut manquer seule : on retire ses colonnes, puis on relit. Sans la 85, pas d'étapes non plus.
-      for (let essai = 0; essai < 5 && r.error; essai++) {
-        if (rangementDisponible && RANGEMENT.split(", ").some((c) => colonneAbsente(r.error, c))) rangementDisponible = false;
+      for (let essai = 0; essai < 6 && r.error; essai++) {
+        if (attributionDisponible && ATTRIBUTION.split(", ").some((c) => colonneAbsente(r.error, c))) attributionDisponible = false;
+        else if (rangementDisponible && RANGEMENT.split(", ").some((c) => colonneAbsente(r.error, c))) rangementDisponible = false;
         else if (typeDisponible && TYPE.split(", ").some((c) => colonneAbsente(r.error, c))) typeDisponible = false;
         else if (pretDisponible && etapesDisponible && ETAPES.split(", ").some((c) => colonneAbsente(r.error, c))) etapesDisponible = false;
         else if (pretDisponible && PRET.split(", ").some((c) => colonneAbsente(r.error, c))) {
@@ -277,6 +281,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       whatsapp_contacts_disponible: conversations !== null && contactsDisponible,
       whatsapp_nom_disponible: conversations !== null && nomDisponible,
       whatsapp_rangement_disponible: conversations !== null && rangementDisponible,
+      whatsapp_attribution_disponible: conversations !== null && attributionDisponible,
       whatsapp_pret_disponible: conversations !== null && pretDisponible,
       whatsapp_etapes_disponible: conversations !== null && pretDisponible && etapesDisponible,
     };
@@ -544,6 +549,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     ecouterNotesWhatsApp(rappel) {
       const moi = canalFiable("gestion-wa-notes", ["whatsapp_notes"], (t, charge) => rappel(charge));
       return () => moi.arreter();
+    },
+    // Attribution (migration 148, lot D) : les personnes qui lisent WhatsApp dans l'organisation, et attribuer (droit de répondre, vérifié par
+    // la base, journalisé). null sans la migration.
+    async whatsappEquipe() {
+      const { data, error } = await sb.rpc("whatsapp_equipe");
+      if (error) {
+        if (["PGRST202", "42883"].includes(error.code)) return null;
+        throw new Error(error.message);
+      }
+      return data || [];
+    },
+    async whatsappAttribuer(conversationId, userId) {
+      const { data, error } = await sb.rpc("whatsapp_attribuer", { p_conversation: conversationId, p_a: userId || null });
+      if (error) throw new Error(/droit_manquant/.test(error.message || "") ? "droit_manquant" : /personne_sans_acces/.test(error.message || "") ? "personne_sans_acces" : error.message);
+      return data;
     },
     // Épingler, archiver, marquer non lue (migration 138, lot C) : la base vérifie le droit de ranger la conversation. Rend la ligne à jour.
     async whatsappMarquer(conversationId, quoi, oui = true) {

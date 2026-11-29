@@ -16,7 +16,7 @@ const date = (iso) => (iso ? new Date(iso).toLocaleString(localeActive(), { week
 
 export function blocReglagesWhatsApp() {
   if (!etat.brut || etat.brut.whatsapp_disponible !== true) return null;
-  if (!lecteurWhatsApp({ entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutDans(etat.entiteId), voucherSeul: ecranVoucherSeul() })) return null;
+  if (!lecteurWhatsApp({ entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutDans(etat.entiteId), voucherSeul: ecranVoucherSeul(), droit: "whatsapp.regler" })) return null;
   const org = organisationActiveId();
   const r = (etat.brut.whatsapp_reglages || []).find((x) => x.organisation_id === org) || (etat.brut.whatsapp_reglages || [])[0] || null;
   if (!r) return h("fieldset", null, h("legend", null, tr("WhatsApp")), h("p", { class: "aide" }, tr("Le numéro WhatsApp n'est pas encore relié à cette organisation.")));

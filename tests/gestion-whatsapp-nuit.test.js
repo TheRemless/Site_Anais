@@ -342,7 +342,7 @@ test("I2, M5 à M8 : fiche partenaire, rattrapage par le cron, reprise courte, s
   assert.match(MIGRATION, /function whatsapp_recalculer_dernier\(p_conversation uuid\) returns void language sql security definer set search_path = public, pg_temp/);
   const nuitTs = lire("supabase/functions/whatsapp/nuit.ts");
   assert.equal((nuitTs.match(/console\.error\("message de nuit : TELNYX_API_KEY absente/g) || []).length, 2);
-  assert.match(lire("src/gestion/js/store-local.mjs"), /!ecritWhatsApp\(null\)\) throw new Error/);
+  assert.match(lire("src/gestion/js/store-local.mjs"), /!unDesDeux\("whatsapp\.regler"\)\) throw new Error/);
   assert.match(lire("src/gestion/js/views/whatsapp-reglages.mjs"), /lu\.valeurs\.luLe = reglageNuit\(r\)\.modifieLe/);
   assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_lu_le: luLe/);
 });

@@ -31,7 +31,8 @@ test("lot C3 : non lue à la main, archivée hors du badge", () => {
 test("lot C3 : branchements (fonction de la base, menu, filtre, lecture qui enlève la marque, migration et CI)", () => {
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /const rangeable = \(c\) => rangementDisponible\(\) && !lectureSeule && peutEcrire\(c\);/);
-  assert.match(vue, /f === "archivees" \? liste\.filter\(estArchivee\) : filtrer\(liste\.filter\(\(c\) => !estArchivee\(c\)\), f\)/);
+  assert.match(vue, /f === "archivees"\s+\? liste\.filter\(estArchivee\)/);
+  assert.match(vue, /: filtrer\(liste\.filter\(\(c\) => !estArchivee\(c\)\), f\);/);
   assert.match(vue, /etat\.store\.whatsappMarquer\(c\.id, "non_lu", false\)/, "ouvrir enlève la marque pour toute l'équipe");
   assert.match(vue, /const actives = conversations\.filter\(\(c\) => !estArchivee\(c\)\);/, "les chiffres des filtres sans les archivées");
   assert.match(lire("src/gestion/js/views/whatsapp-a-faire.mjs"), /filter\(\(c\) => !c\.archivee_le\)/, "ni dans « À faire »");

@@ -338,14 +338,17 @@ export function creer() {
   const financesDe = (entiteId) => permissionsDans(contexte(), entiteId).includes("finances.voir");
   // Boîte WhatsApp, comme whatsapp_admin et whatsapp_lit (migration 58) : un administrateur de Secret ou de Taxi lit les conversations de son
   // entreprise ; une conversation à trier se lit par un administrateur de l'une des deux.
-  const adminWhatsApp = (entiteId) => {
+  // Lot D (migration 146) : par permission, comme whatsapp_peut. adminWhatsApp garde son sens d'avant en base (répondre).
+  const peutWhatsApp = (entiteId, droit) => {
     const e = data.entites.find((x) => x.id === entiteId);
-    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), voitTout: voitTout(contexte(), entiteId) });
+    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), droit });
   };
+  const adminWhatsApp = (entiteId) => peutWhatsApp(entiteId, "whatsapp.repondre");
   // Migration 63 : la boîte est commune en LECTURE (un administrateur de Secret ou de Taxi lit toutes les conversations de l'organisation) ;
   // les écritures demandent toujours d'administrer l'entreprise de la conversation (whatsapp_ecrit).
-  const adminUneDesDeux = () => data.entites.some((e) => e.organisation_id === monOrg() && marqueEntite(e) && adminWhatsApp(e.id));
-  const litWhatsApp = (entiteId) => (!entiteId || (data.entites.find((e) => e.id === entiteId) || {}).organisation_id === monOrg()) && adminUneDesDeux();
+  const unDesDeux = (droit) => data.entites.some((e) => e.organisation_id === monOrg() && marqueEntite(e) && peutWhatsApp(e.id, droit));
+  const adminUneDesDeux = () => unDesDeux("whatsapp.repondre");
+  const litWhatsApp = (entiteId) => (!entiteId || (data.entites.find((e) => e.id === entiteId) || {}).organisation_id === monOrg()) && unDesDeux("whatsapp.lire");
   const ecritWhatsApp = (entiteId) => (entiteId ? adminWhatsApp(entiteId) : adminUneDesDeux());
   const conversationLue = (id) => data.whatsapp_conversations.find((c) => c.id === id && c.organisation_id === monOrg() && litWhatsApp(c.entite_id)) || null;
   // L'Assistant lit la boîte (PR A, agent-whatsapp-lecture.mjs) : les mêmes lignes que la base rendrait à la fonction « agent » avec la
@@ -1101,6 +1104,24 @@ export function creer() {
     ecouterNotesWhatsApp(rappel) {
       return this.ecouter(["whatsapp_notes"], () => rappel({}));
     },
+    // Comme whatsapp_equipe et whatsapp_lit_pour (migration 148) : les personnes de l'organisation qui lisent WhatsApp, pour qui lit lui-même.
+    async whatsappEquipe() {
+      if (!litWhatsApp(null)) return [];
+      const lit = (p) => p.actif !== false && (p.super_admin || data.membres.some((m) => m.user_id === p.user_id && marqueEntite(data.entites.find((e) => e.id === m.entite_id)) && (data.entites.find((e) => e.id === m.entite_id) || {}).organisation_id === monOrg() && ((r) => !!r && (r.tous_droits || (r.permissions || []).includes("whatsapp.lire")))(data.roles.find((r) => r.id === m.role_id))));
+      return data.profils.filter((p) => (!p.organisation_id || p.organisation_id === monOrg()) && lit(p)).map((p) => ({ user_id: p.user_id, nom: (p.nom || String(p.email || "").split("@")[0]).trim() })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+    },
+    // Comme whatsapp_attribuer : droit de répondre dans la conversation, personne qui lit WhatsApp, journal ; en direct pour les autres onglets.
+    async whatsappAttribuer(conversationId, userId) {
+      const c = conversationEcrite(conversationId);
+      if (!c) throw new Error("droit_manquant");
+      if (userId && !(await this.whatsappEquipe()).some((p) => p.user_id === userId)) throw new Error("personne_sans_acces");
+      if ((c.assigne_a || null) === (userId || null)) return { id: c.id, assigne_a: c.assigne_a || null, change: false };
+      data.whatsapp_attributions = [...(data.whatsapp_attributions || []), { conversation_id: c.id, de: c.assigne_a || null, vers: userId || null, par: utilisateur.user_id, le: new Date().toISOString() }];
+      Object.assign(c, { assigne_a: userId || null, assigne_le: userId ? new Date().toISOString() : null });
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      return { id: c.id, assigne_a: c.assigne_a, assigne_le: c.assigne_le, change: true };
+    },
     // Comme whatsapp_marquer (migration 138) : droit de ranger la conversation, une seule colonne change ; en direct pour les autres onglets.
     async whatsappMarquer(conversationId, quoi, oui = true) {
       const c = conversationEcrite(conversationId);
@@ -1196,8 +1217,8 @@ export function creer() {
     // Message de nuit (migration 132) : mêmes contrôles que whatsapp_regler_nuit.
     async whatsappMessageNuit(organisationId, valeurs) {
       const r = data.whatsapp_reglages.find((x) => x.organisation_id === organisationId);
-      // Le droit d'écrire dans la boîte (whatsapp_ecrit), comme la base.
-      if (!r || organisationId !== monOrg() || !ecritWhatsApp(null)) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
+      // Le droit de régler WhatsApp (whatsapp_regle, migration 146), comme la base.
+      if (!r || organisationId !== monOrg() || !unDesDeux("whatsapp.regler")) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
       const lu = lireReglageNuit(valeurs);
       if (lu.erreur) throw new Error(tr(lu.erreur));
       if ((r.nuit_modifie_le || null) !== ((valeurs && valeurs.luLe) || null)) throw new Error(tr("Le message de nuit a été changé entre-temps sur un autre appareil. Rechargez la page pour voir la dernière version."));
@@ -1208,7 +1229,7 @@ export function creer() {
     },
     async whatsappReception(organisationId, actif) {
       const r = data.whatsapp_reglages.find((x) => x.organisation_id === organisationId);
-      if (!r || organisationId !== monOrg() || !litWhatsApp(null)) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
+      if (!r || organisationId !== monOrg() || !unDesDeux("whatsapp.regler")) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
       Object.assign(r, { reception_active: !!actif, updated_at: new Date().toISOString() });
       sauve();
       return structuredClone(r);
@@ -1779,6 +1800,7 @@ export function creer() {
       // Nom saisi à la main (migration 70).
       out.whatsapp_nom_disponible = !AGENCE;
       out.whatsapp_rangement_disponible = !AGENCE;
+      out.whatsapp_attribution_disponible = !AGENCE;
       // Prêt à réserver (migration 85).
       out.whatsapp_pret_disponible = !AGENCE;
       // Étapes des clients (migration 105).

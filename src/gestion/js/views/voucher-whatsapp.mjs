@@ -17,7 +17,7 @@ import { vouchersDuDossier } from "./voucher.mjs";
 
 // Les entreprises du numéro que la personne administre (Secret, Taxi). Jamais l'écran thaï des vouchers (vouchers.seul).
 export const adminsWhatsApp = () =>
-  etat.brut ? entitesAccessibles().filter((e) => lecteurWhatsApp({ entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), voitTout: voitToutDans(e.id), voucherSeul: permissionsDe(e.id).includes("vouchers.seul") })).map((e) => e.id) : [];
+  etat.brut ? entitesAccessibles().filter((e) => lecteurWhatsApp({ entite: e, superAdmin: estSuperAdmin(), permissions: permissionsDe(e.id), voitTout: voitToutDans(e.id), voucherSeul: permissionsDe(e.id).includes("vouchers.seul"), droit: "whatsapp.repondre" })).map((e) => e.id) : [];
 
 // La conversation du client pour ce voucher (entreprise de la réservation ouverte), ou null.
 export function conversationPourVoucher(x) {
