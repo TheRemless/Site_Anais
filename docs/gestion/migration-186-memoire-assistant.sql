@@ -153,6 +153,26 @@ begin
 end
 $$;
 
+-- La clé des doublons (R385-09), mêmes étapes que cleSouvenir (ETAPES_CLE, memoire.js) : « à » seul retiré, heure écrite « 8h » ou « 8h30 »,
+-- zéro de tête, ponctuation et espaces retirés. Chaque étape passe deux fois (deux correspondances collées).
+create or replace function memoire_cle(t text) returns text language plpgsql immutable set search_path = public as $$
+declare
+  x text := memoire_plat(t);
+  e text[];
+begin
+  foreach e slice 1 in array array[
+    ['(^| )a( |$)', '\1\2'],
+    ['([0-9]) ?(h|:) ?00', '\1h'],
+    ['([0-9]) ?(h|:) ?([0-9])', '\1h\3'],
+    ['(^|[^0-9])0([0-9])', '\1\2'],
+    ['[^a-z0-9]+', '']
+  ] loop
+    x := regexp_replace(regexp_replace(x, e[1], e[2], 'g'), e[1], e[2], 'g');
+  end loop;
+  return x;
+end
+$$;
+
 -- Un client que la personne voit, avec la même règle que la lecture des clients (schema.sql, « lire les clients ») : un rôle limité à ses
 -- propres dossiers ne lit ni n'écrit de souvenir sur le client d'une collègue, même en connaissant son identifiant.
 create or replace function memoire_client_visible(p_client uuid) returns boolean language sql stable security definer set search_path = public as $$
@@ -184,7 +204,7 @@ begin
   end if;
   select m.id into doublon from agent_memoire m
    where m.entite_id = p_entite and m.client_id is not distinct from p_client and m.id is distinct from p_sauf
-     and rtrim(memoire_plat(m.texte), '.!… ') = rtrim(memoire_plat(p_texte), '.!… ')
+     and memoire_cle(m.texte) = memoire_cle(p_texte)
    limit 1;
   if doublon is not null then return doublon; end if;
   if p_sauf is null and (select count(*) from agent_memoire m where m.entite_id = p_entite and m.client_id is not distinct from p_client) >= place then
@@ -358,8 +378,8 @@ $$;
 drop trigger if exists purger_agent_memoire_journal on agent_memoire_journal;
 create trigger purger_agent_memoire_journal after insert on agent_memoire_journal for each statement execute function purger_agent_memoire_journal();
 
-revoke all on function memoire_propre(text), memoire_plat(text), memoire_motifs(text), memoire_effacer(text, text), memoire_refus(text, boolean) from public, anon;
-grant execute on function memoire_propre(text), memoire_plat(text), memoire_motifs(text), memoire_effacer(text, text), memoire_refus(text, boolean) to authenticated;
+revoke all on function memoire_propre(text), memoire_plat(text), memoire_motifs(text), memoire_effacer(text, text), memoire_cle(text), memoire_refus(text, boolean) from public, anon;
+grant execute on function memoire_propre(text), memoire_plat(text), memoire_motifs(text), memoire_effacer(text, text), memoire_cle(text), memoire_refus(text, boolean) to authenticated;
 revoke all on function memoire_retenir(uuid, text, uuid, uuid), memoire_ajouter(uuid, text, uuid), memoire_modifier(uuid, text), memoire_supprimer(uuid), memoire_oublier(uuid), memoire_pour_assistant(uuid[], uuid[], boolean) from public, anon;
 grant execute on function memoire_retenir(uuid, text, uuid, uuid), memoire_ajouter(uuid, text, uuid), memoire_modifier(uuid, text), memoire_supprimer(uuid), memoire_oublier(uuid), memoire_pour_assistant(uuid[], uuid[], boolean) to authenticated;
 revoke all on function journaliser_agent_memoire(), purger_agent_memoire_journal(), purger_journal_memoire() from public, anon, authenticated;

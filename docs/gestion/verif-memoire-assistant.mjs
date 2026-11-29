@@ -301,10 +301,16 @@ console.log("== Mêmes refus en base et dans le code (phrase par phrase) ==");
   ok(ecarts === 0, `${phrases.length * 2} refus identiques en base et dans le code`);
   let ecartsCle = 0;
   for (const t of phrases) {
-    const sq = (await un("select memoire_cle($1) r", [t]).catch(() => ({ r: undefined }))).r;
-    if (sq !== undefined && sq !== cleSouvenir(t)) (ecartsCle++, console.log("    écart de clé :", JSON.stringify(t), sq, cleSouvenir(t)));
+    const sq = (await un("select memoire_cle($1) r", [t])).r;
+    if (sq !== cleSouvenir(t)) (ecartsCle++, console.log("    écart de clé :", JSON.stringify(t), sq, cleSouvenir(t)));
   }
-  ok(ecartsCle === 0, "même clé de doublon en base et dans le code");
+  ok(ecartsCle === 0, `même clé de doublon en base et dans le code (${phrases.length} phrases)`);
+  // R385-09 : quatre écritures du même pickup, un seul souvenir.
+  const formes = ["Pickup à 8 h pour l'île du sud", "Pickup 8h pour l'île du sud", "pickup a 8 h pour l'ile-du-sud", "Pickup à 08:00 pour l'île du sud."];
+  const ids = [];
+  for (const f of formes) ids.push((await comme("ztp", "select memoire_ajouter($1, $2, null) r", [ent.ztp, f])).rows?.[0]?.r?.id);
+  const n = Number((await un("select count(*) n from agent_memoire where entite_id = $1 and texte ilike 'pickup%sud%'", [ent.ztp])).n);
+  ok(n === 1 && new Set(ids).size === 1, `quatre écritures du même pickup : ${n} ligne, le même id rendu (R385-09)`);
 }
 
 console.log("== Le client supprimé emporte ses souvenirs ==");

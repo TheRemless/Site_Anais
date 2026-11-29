@@ -497,3 +497,18 @@ test("R385-07 : après « Oublier », aucune ligne du journal ne garde le texte 
   assert.match(sql, /update agent_memoire_journal set avant = null, apres = null where memoire_id = old\.id;/);
   assert.match(lire("docs/gestion/cron-memoire-journal.sql"), /cron\.schedule\('memoire-journal-purge', '41 3 \* \* \*', 'select purger_journal_memoire\(\)'\)/);
 });
+
+// R385-09 : quatre écritures du même pickup ne font qu'un souvenir (code, démo et base, mêmes étapes).
+test("R385-09 : « Pickup à 8 h », « Pickup 8h », « pickup a 8 h », « Pickup à 08:00 » ont la même clé ; 8 h 30 et 9 h restent distincts", async () => {
+  const { cleSouvenir, ETAPES_CLE } = await import("../supabase/functions/agent/memoire.js");
+  const formes = ["Pickup à 8 h pour l'île du sud", "Pickup 8h pour l'île du sud", "pickup a 8 h pour l'ile-du-sud", "Pickup à 08:00 pour l'île du sud."];
+  assert.equal(new Set(formes.map(cleSouvenir)).size, 1);
+  assert.notEqual(cleSouvenir("Pickup à 8 h 30 pour l'île du sud"), cleSouvenir(formes[0]));
+  assert.notEqual(cleSouvenir("Pickup à 9 h pour l'île du sud"), cleSouvenir(formes[0]));
+  const { m } = demo();
+  const a = m.ajouter("e1", formes[0]);
+  for (const f of formes.slice(1)) assert.equal(m.ajouter("e1", f).id, a.id, `doublon : ${f}`);
+  const sql = lire("docs/gestion/migration-186-memoire-assistant.sql");
+  for (const [motif, remplacement] of ETAPES_CLE) assert.ok(sql.includes(`['${motif}', '${remplacement.replace(/\$(\d)/g, "\\$1")}']`), motif);
+  assert.match(sql, /and memoire_cle\(m\.texte\) = memoire_cle\(p_texte\)/);
+});

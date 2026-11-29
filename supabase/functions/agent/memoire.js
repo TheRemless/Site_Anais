@@ -151,7 +151,17 @@ export function origineRetenir(souvenir, demande) {
 }
 
 // Deux souvenirs qui ne diffèrent que par la casse, les accents ou la ponctuation finale sont le même : la base n'en garde qu'un.
-export const cleSouvenir = (t) => plat(t).replace(/[.!…\s]+$/, "");
+// R385-09 : la clé rapproche aussi « Pickup à 8 h », « Pickup 8h », « pickup a 8 h », « Pickup à 08:00 » : le « à » seul tombe, l'heure s'écrit
+// « 8h » ou « 8h30 », le zéro de tête et toute ponctuation ou espace tombent. Mêmes étapes en SQL (memoire_cle) : chaque motif est lu par les
+// deux moteurs ; le remplacement s'écrit $1 en JavaScript et \1 en SQL (la migration recopie la liste, un test le vérifie).
+export const ETAPES_CLE = [
+  ["(^| )a( |$)", "$1$2"],
+  ["([0-9]) ?(h|:) ?00", "$1h"],
+  ["([0-9]) ?(h|:) ?([0-9])", "$1h$3"],
+  ["(^|[^0-9])0([0-9])", "$1$2"],
+  ["[^a-z0-9]+", ""],
+];
+export const cleSouvenir = (t) => ETAPES_CLE.reduce((x, [m, r]) => x.replace(new RegExp(m, "g"), r).replace(new RegExp(m, "g"), r), plat(t));
 
 const court = (t, n) => {
   const x = propre(t);
