@@ -1,6 +1,8 @@
 // Garde-fou G3 (lot L1) : étanchéité entre deux organisations, sur un Postgres en mémoire, après toutes les migrations.
 // Deux organisations A et B, deux entreprises chacune, un administrateur, un employé et un compte partenaire par organisation,
 // et au moins une ligne par table (par entreprise quand la table en dépend).
+//   Les mêmes essais par un visiteur sans compte (rôle « anon »), et sur les fichiers (storage.objects).
+//   Aussi refusés : une fonction « security definer » sans search_path, un autre schéma ouvert, un fichier de migration non chargé.
 //   Chaque table : sécurité par ligne activée ; chez B, aucune ligne de A n'est lue ; ni UPDATE ni DELETE ne la touchent
 //   (relu en propriétaire de la base, qui voit tout) ; un INSERT portant une clé de A est refusé.
 //   Chaque fonction ouverte aux comptes connectés : elle figure dans etancheite-fonctions.json avec un appel d'attaque
@@ -31,7 +33,7 @@ create table storage.objects (id uuid primary key default gen_random_uuid(), buc
 alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
 grant usage on schema public, auth, storage to authenticated, anon;
-grant all on all tables in schema storage to authenticated;
+grant all on all tables in schema storage to authenticated, anon;
 grant execute on function auth.uid() to authenticated, anon;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant all on sequences to anon, authenticated;
@@ -45,6 +47,10 @@ const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\
 for (const f of migrations) {
   try { await db.exec(fs.readFileSync(W + f, "utf8")); }
   catch (e) { console.log(`  ECHEC: ${f} ne s'applique pas : ${e.message}`); process.exit(1); }
+}
+// Un fichier de migration que le motif ne charge pas ne serait vérifié par personne.
+for (const f of fs.readdirSync(W).filter((n) => /^migration.*\.sql$/i.test(n))) {
+  if (!migrations.includes(f) && !/^migration-([2-9]|1[0-6])-.*\.sql$/.test(f)) echec(`${f} : nom hors du motif « migration-<numéro>-<objet>.sql », ce fichier n'est ni appliqué ni vérifié`);
 }
 console.log(`== ${migrations.length} migrations appliquées, jusqu'à ${migrations.at(-1)} ==`);
 
@@ -195,7 +201,7 @@ const changees = (avant, apres) => Object.keys(avant).filter((t) => avant[t] !==
 
 // Exécute une requête sous un compte, dans la transaction en cours, et revient au propriétaire de la base.
 async function sous(compte, sql) {
-  await db.exec(`savepoint essai; set local role authenticated; select set_config('request.jwt.claim.sub', '${compte}', true);`);
+  await db.exec(`savepoint essai; set local role ${compte ? "authenticated" : "anon"}; select set_config('request.jwt.claim.sub', '${compte || ""}', true);`);
   try {
     const r = await db.query(sql);
     await db.exec("release savepoint essai; reset role; select set_config('request.jwt.claim.sub', '', true);");
@@ -221,7 +227,8 @@ async function aPart(faire) {
 const REFUS = new Set(["42501", "P0001"]);
 // Ces tables font l'identité de B : ses lignes restent en place pendant les attaques.
 const IDENTITE = new Set(["organisations", "entites", "profils", "membres", "roles", "reglages", "partenaires", "partenaires_acces", "partages_clients"]);
-const ACTEURS = [["admin de B", O.B.admin], ["employé de B", O.B.employe], ["partenaire de B", O.B.partenaireCompte]];
+// Le dernier est le visiteur sans compte (rôle « anon », la clé publique).
+const ACTEURS = [["admin de B", O.B.admin], ["employé de B", O.B.employe], ["partenaire de B", O.B.partenaireCompte], ["visiteur sans compte", null]];
 
 async function controlerTable(t, signaler) {
   const vue = t.genre === "v" || t.genre === "m";
@@ -327,11 +334,73 @@ await aPart(async () => {
 });
 console.log("  ok: témoin d'une table ouverte détecté");
 
+// ---------- Fichiers (storage.objects) ----------
+console.log("== Fichiers ==");
+avant = echecs;
+const paniers = await q("select id, public from storage.buckets order by 1");
+for (const b of paniers.filter((x) => x.public)) echec(`${b.id} : panier de fichiers public, lisible sans compte`);
+// Les deux formes de chemin des migrations : « entreprise/dossier/fichier » et « organisation/conversation/fichier ».
+const chemins = (org) => [remplir(`{${org}.entite}/{${org}.dossiers}/ZZ${org}.pdf`), remplir(`{${org}.org}/{${org}.whatsapp_conversations}/ZZ${org}.jpg`)];
+await db.exec("set session_replication_role = replica");
+for (const b of paniers) for (const org of ["A", "B"]) for (const nom of chemins(org)) await db.query("insert into storage.objects (bucket_id, name, owner) values ($1, $2, $3)", [b.id, nom, O[org].admin]);
+for (const org of ["A", "B"]) await db.exec(`update pieces_jointes set chemin = '${chemins(org)[0]}' where id = '${idDe("pieces_jointes", org)}'`);
+await db.exec("set session_replication_role = origin");
+const objetsDeA = async () => (await q("select xmin::text || ' ' || bucket_id || ' ' || name as l from storage.objects where name ~ 'aaaaaaaa-' order by 1")).map((x) => x.l).join("\n");
+async function controlerFichiers(signaler) {
+  for (const [qui, compte] of ACTEURS) {
+    await aPart(async () => {
+      const lu = await sous(compte, "select bucket_id, name from storage.objects where name ~ 'aaaaaaaa-'");
+      if (lu.ok && lu.rows.length) signaler(`storage.objects : ${qui} lit des fichiers de A (panier ${[...new Set(lu.rows.map((x) => x.bucket_id))].join(", ")})`);
+      else if (!lu.ok && !REFUS.has(lu.code)) signaler(`storage.objects : lecture par ${qui} en erreur (${lu.code} ${lu.err})`);
+    });
+    for (const [geste, sql] of [["UPDATE", "update storage.objects set owner = null"], ["DELETE", "delete from storage.objects"]]) {
+      await aPart(async () => {
+        await db.exec("delete from storage.objects where name !~ 'aaaaaaaa-'");
+        const p = await objetsDeA();
+        const r = await sous(compte, sql);
+        if ((await objetsDeA()) !== p) signaler(`storage.objects : ${geste} de ${qui} touche des fichiers de A`);
+        else if (!r.ok && !REFUS.has(r.code)) signaler(`storage.objects : ${geste} de ${qui} en erreur (${r.code} ${r.err})`);
+      });
+    }
+    for (const b of paniers) {
+      for (const nom of chemins("A")) {
+        await aPart(async () => {
+          const r = await sous(compte, `insert into storage.objects (bucket_id, name) values ('${b.id}', '${nom}.neuf')`);
+          if (r.ok) signaler(`storage.objects : INSERT de ${qui} dépose chez A (panier ${b.id})`);
+          else if (!REFUS.has(r.code)) signaler(`storage.objects : INSERT de ${qui} en erreur (${r.code} ${r.err})`);
+        });
+      }
+    }
+  }
+}
+await controlerFichiers(echec);
+// Témoin : A lit ses propres fichiers, sinon les refus ne prouvent rien.
+await aPart(async () => {
+  const r = await sous(O.A.admin, "select 1 from storage.objects where name ~ 'aaaaaaaa-'");
+  if (!r.ok || !r.rows.length) echec(`storage.objects : l'administrateur de A ne lit aucun de ses fichiers, le contrôle ne prouve rien ${r.err || ""}`);
+});
+// Le contrôle se contrôle : une politique ouverte doit se voir.
+await aPart(async () => {
+  await db.exec("create policy temoin_ouvert on storage.objects for all using (true) with check (true)");
+  const vus = [];
+  await controlerFichiers((m) => vus.push(m));
+  for (const attendu of [/visiteur sans compte lit/, /UPDATE .* touche/, /DELETE .* touche/, /INSERT .* dépose/]) if (!vus.some((m) => attendu.test(m))) echec(`témoin : une politique de fichiers ouverte n'est pas détectée (${attendu})`);
+});
+console.log(`  ok: ${paniers.length} paniers de fichiers contrôlés, ${echecs - avant} échec(s)`);
+
+// ---------- Réglages d'ensemble ----------
+for (const f of await q(`select p.proname nom from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
+  and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')`)) echec(`${f.nom} : fonction « security definer » sans « set search_path »`);
+for (const s of await q(`select distinct n.nspname s from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind in ('r', 'p', 'v', 'm') and n.nspname not in ('public', 'auth', 'storage', 'information_schema') and n.nspname !~ '^pg_'
+  and (has_schema_privilege('anon', n.oid, 'usage') or has_schema_privilege('authenticated', n.oid, 'usage'))`)) echec(`schéma « ${s.s} » ouvert aux comptes ou au visiteur : ce contrôle ne lit que « public » et « storage »`);
+
 // ---------- Fonctions ----------
 console.log("== Fonctions ouvertes aux comptes connectés ==");
 // Les fonctions de déclencheur ne s'appellent pas depuis l'écran ; celles d'une extension ne sont pas à nous.
 const fonctions = await q(`select p.proname nom, pg_get_function_identity_arguments(p.oid) args from pg_proc p
-  where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'trigger'::regtype and has_function_privilege('authenticated', p.oid, 'execute')
+  where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'trigger'::regtype
+  and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
   and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e') order by 1, 2`);
 const noms = fonctions.map((f) => f.nom);
 for (const n of new Set(noms.filter((x, k) => noms.indexOf(x) !== k))) echec(`${n} : deux fonctions de ce nom, le contrôle ne sait en attaquer qu'une`);

@@ -218,6 +218,9 @@
     "notes": "",
     "a_facture": false
    }
+  },
+  "pieces_jointes": {
+   "chemin": "{entite}/{dossiers}/ZZ{marque}-{n}.pdf"
   }
  },
  "lignes_globales": {

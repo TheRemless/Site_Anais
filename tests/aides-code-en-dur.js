@@ -377,6 +377,34 @@ function g4(fichier, source) {
   return resultat(fichier, occurrences, marqueurs);
 }
 
+// ---------- G7 : une table lue ou écrite par une fonction sans filtre d'organisation ----------
+// La clé de service ignore la sécurité par ligne : chaque « .from("table") » d'une fonction doit nommer organisation_id ou entite_id dans sa
+// suite d'appels. Le contrôle compte large (un client de session, tenu par la sécurité par ligne, compte aussi) : le plafond l'absorbe, et
+// une requête nouvelle sans filtre se voit.
+const PAS_UNE_TABLE = new Set(["storage", "Array", "Buffer", "Uint8Array", "Object"]);
+const OUVRE = new Set(["(", "[", "{", "${"]);
+const FERME = new Set([")", "]", "}"]);
+function g7(fichier, source) {
+  const { jetons, marqueurs } = lireLexique(source);
+  const occurrences = [];
+  jetons.forEach((j, i) => {
+    if (!(j.genre === "name" && j.valeur === "from" && jetons[i - 1] && [".", "?."].includes(jetons[i - 1].genre) && jetons[i + 1]?.genre === "(")) return;
+    const table = jetons[i + 2];
+    if (!table || !["string", "`"].includes(table.genre) || PAS_UNE_TABLE.has(String(jetons[i - 2]?.valeur))) return;
+    let profondeur = 0;
+    let filtre = false;
+    for (let k = i + 1; k < jetons.length && profondeur >= 0; k++) {
+      const x = jetons[k];
+      if (OUVRE.has(x.genre)) profondeur++;
+      else if (FERME.has(x.genre)) profondeur--;
+      else if (profondeur === 0 && (x.genre === ";" || x.genre === ",")) break;
+      else if (/organisation_id|entite_id/.test(String(x.valeur ?? ""))) filtre = true;
+    }
+    if (!filtre) occurrences.push({ regle: "table sans filtre d'organisation", ligne: j.ligne, extrait: String(table.valeur ?? "") });
+  });
+  return resultat(fichier, occurrences, marqueurs);
+}
+
 // ---------- Les trois contrôles sur le dépôt ----------
 
 function releverTout(racine = RACINE) {
@@ -400,6 +428,7 @@ function releverTout(racine = RACINE) {
     G1b: front.filter((f) => !horsG1Front(f)).map((f) => sur(g1b, f)),
     G2: [...[...front, ...autres].filter((f) => !horsG2(f)).map((f) => sur(g2Js, f)), ...textes.map((f) => sur(g2Texte, f)), ...migrations.map((f) => sur(g2Sql, f))],
     G4: front.filter((f) => !DEMO.has(f) && !DICTIONNAIRE.test(f)).map((f) => sur(g4, f)),
+    G7: fonctions.filter(lisible).map((f) => sur(g7, f)),
   };
 }
 
@@ -471,7 +500,7 @@ function abaisser(anciens, releve) {
 const lirePlafonds = () => JSON.parse(fs.readFileSync(PLAFONDS, "utf8"));
 const ecrirePlafonds = (p) => fs.writeFileSync(PLAFONDS, JSON.stringify(p, null, 1) + "\n");
 
-module.exports = { lireLexique, releverTout, sansRaison, justifiees, plafondsDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1b, g1Fonction, g1Sql, g2Js, g2Sql, g4 };
+module.exports = { lireLexique, releverTout, sansRaison, justifiees, plafondsDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1b, g1Fonction, g1Sql, g7, g2Js, g2Sql, g4 };
 
 if (require.main === module) {
   const geste = process.argv[2];

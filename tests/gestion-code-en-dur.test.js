@@ -19,6 +19,10 @@ test("G1b : aucun nouveau fuseau, devise, indicatif ni prénom dans le code des 
   assert.deepEqual(a.ecarts(releve.G1b, plafonds.G1b), [], AIDE);
 });
 
+test("G7 : aucune nouvelle table lue par une fonction sans filtre d'organisation", () => {
+  assert.deepEqual(a.ecarts(releve.G7, plafonds.G7), [], "Filtrez la requête par organisation_id ou entite_id (la clé de service ignore la sécurité par ligne).");
+});
+
 test("G1 : aucun nouveau nom propre, marque, lieu, fournisseur ni fuseau dans les textes", () => {
   assert.deepEqual(a.ecarts(releve.G1, plafonds.G1), [], AIDE);
 });
@@ -76,6 +80,13 @@ test("G1b : les chaînes hors tr() d'un écran, une seule fois", () => {
   assert.deepEqual(g1b('const d = x || "THB"; const z = "Asia/Bangkok"; const o = `${j}T23:59:59+07:00`; t.startsWith("+66");'), ["+07:00", "+66", "Asia/Bangkok", "THB"]);
   assert.deepEqual(g1b('const q = e.nom === "Nani"; const r = /^\\+66/; const s = 25200;'), ["+66", "Nani", "UTC+7 chiffré"]);
   assert.deepEqual(g1b('tr("Nani en THB"); pluriel(n, "THB", "THB"); const x = "Koh Lanta";'), [], "tr() relève de G1, les lieux hors tr() restent des données");
+});
+
+test("G7 : la suite d'appels après .from() doit nommer l'organisation ou l'entreprise", () => {
+  const g7 = (c) => a.g7("supabase/functions/x/index.ts", c).occurrences.map((o) => o.extrait);
+  assert.deepEqual(g7('const x = await db.from("clients").select("*").limit(10);'), ["clients"]);
+  assert.deepEqual(g7('await Promise.all([db.from("clients").select("id"), db.from("dossiers").select("id").eq("entite_id", e)]);'), ["clients"]);
+  assert.deepEqual(g7('db.from("a").select("id, entites!inner(organisation_id)").eq("entites.organisation_id", o); db.storage.from("pieces").remove([p]); Array.from("abc");'), []);
 });
 
 const g2 = (code) => regles(a.g2Js("src/gestion/js/essai.mjs", code));
