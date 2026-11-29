@@ -2036,7 +2036,9 @@ function saisieDe(c) {
   const pourquoi = h("p", { class: "wa-detail", hidden: true });
   const gestes = h("span", { class: "wa-saisie-gestes" });
   const ligne = h("div", { class: "wa-saisie-ligne" }, joindreBouton, selecteurFichier, zone, envoyerBouton);
-  const outils = h("div", { class: "wa-saisie-outils" }, preparerBouton, copierBouton, ouvrirLien, morceaux, gestes);
+  // WA-03 (relevé du 29.11.2026, réponse préparée à 1280×720) : « Marquer traitée » et « Ignorer » sont dans la rangée du badge, pas dans une
+  // seconde rangée d'outils ; les messages gardent leur part du fil.
+  const outils = h("div", { class: "wa-saisie-outils" }, preparerBouton, copierBouton, ouvrirLien, morceaux);
   const noeud = h(
     "section",
     // Hors saisie (audit dev B2) : le texte survit au redessin (brouillons, sessionStorage), il ne fige pas l'écran ; data-brouillon sur le
@@ -2122,7 +2124,7 @@ function saisieDe(c) {
     preparerBouton.disabled = enRoute;
     preparerBouton.replaceChildren(...(enRoute ? [h("span", { class: "agent-point", "aria-hidden": "true" }), h("span", null, tr("Préparation…"))] : [icone("etincelle", 18), h("span", null, tr("Préparer une réponse"))]));
     gestes.hidden = !gestes.childElementCount;
-    outils.hidden = [preparerBouton, copierBouton, ouvrirLien, morceaux, gestes].every((b) => b.hidden);
+    outils.hidden = [preparerBouton, copierBouton, ouvrirLien, morceaux].every((b) => b.hidden);
     // Rechargement retenu seulement pour une réponse préparée retouchée (son texte ne vit qu'en mémoire) ; le brouillon libre est gardé dans
     // l'onglet (sessionStorage) et survit au rechargement.
     zone.toggleAttribute("data-brouillon", !!p && brouillons.has(p.id));
@@ -2379,9 +2381,10 @@ function saisieDe(c) {
       traiteeB.addEventListener("click", () => traiter(aFaire, "traitee", [traiteeB, ignorerB]));
       ignorerB.addEventListener("click", () => ignorer(conv, aFaire, s));
       tete.replaceChildren(...[
-        h("span", { class: "wa-saisie-badge" }, icone("etincelle", 16), tr("Réponse préparée")),
+        h("span", { class: "wa-saisie-badge", ...(pour ? { title: tr("préparée pour {nom}", { nom: pour.nom }) } : {}) }, icone("etincelle", 16), tr("Réponse préparée"), pour ? h("span", { class: "visuellement-cache" }, ` (${tr("préparée pour {nom}", { nom: pour.nom })})`) : null),
         aFaire.langue ? h("span", { class: "tag" }, aFaire.langue.toUpperCase()) : null,
-        pour ? h("span", { class: "wa-pour" }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
+        pour ? h("span", { class: "wa-pour", title: tr("préparée pour {nom}", { nom: pour.nom }) }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
+        gestes,
       ].filter(Boolean));
       gestes.replaceChildren(...(lecture ? [] : [traiteeB, ignorerB]));
       const liste = avertissements({ ...aFaire, avertissements: filtre.visibles });

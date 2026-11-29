@@ -216,7 +216,7 @@ test("D11 : sans conversation ouverte, la file « À faire » dans la colonne de
 
 test("WA-03 : champ compact sur écran bas, outils en icônes dans une colonne étroite, issue « Ouvrir dans WhatsApp » à côté du champ fermé", () => {
   const css = lire("src/gestion/css/app.css");
-  assert.match(css, /@media \(max-height: 800px\) \{ \.wa-saisie \{ gap: 6px; \} \.wa-saisie-texte \{ max-height: clamp\(66px, 12vh, 200px\); \} \}/);
+  assert.match(css, /@media \(max-height: 800px\) \{ \.wa-saisie \{ gap: 4px; padding-top: 8px; padding-bottom: 8px; \} \.wa-saisie-texte \{ max-height: clamp\(60px, 10vh, 200px\); \}/);
   assert.match(css, /@container \(max-width: 520px\)/);
   assert.match(css, /@media \(max-width: 479px\) \{ \.wa-assistant \{ padding: 0; justify-content: center; \} \.wa-assistant span \{ display: none; \} \}/);
   const vue = lire("src/gestion/js/views/whatsapp.mjs");

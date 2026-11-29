@@ -50,3 +50,14 @@ test("D10 : une explication en clair la première visite, en infobulle ensuite ;
   assert.match(lire("src/gestion/js/views/whatsapp-etapes.mjs"), /explication\("ia-coupee", tr\(AIDE_IA_COUPEE\)/);
   assert.doesNotMatch(lire("src/gestion/js/views/whatsapp.mjs"), /explication\([^)]*(montant|retirer)/i, "les alertes de montant restent affichées");
 });
+
+test("WA-03 rejoué avec une réponse préparée (29.11.2026) : messages à 55,3 %, 55,1 % et 57,4 % du fil à 1440×900, 1280×720, 1024×768", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /const outils = h\("div", \{ class: "wa-saisie-outils" \}, preparerBouton, copierBouton, ouvrirLien, morceaux\);/, "les gestes ne font plus une seconde rangée d'outils");
+  assert.match(vue, /\}, tr\("préparée pour \{nom\}", \{ nom: pour\.nom \}\)\) : null,\n        gestes,/, "ils sont dans la rangée du badge");
+  const css = lire("src/gestion/css/app.css");
+  assert.match(css, /\.wa-saisie\.preparee \.wa-saisie-tete \{ flex-wrap: nowrap; min-width: 0; \}/);
+  assert.match(css, /@media not all and \(min-width: 900px\)[^{]*\{ \.wa-saisie\.preparee \.wa-saisie-tete \{ flex-wrap: wrap; \} \}/, "téléphone : retour à la ligne, aucun débordement");
+  assert.match(css, /@container \(max-width: 460px\) \{ \.wa-saisie\.preparee \.wa-saisie-tete \.wa-pour \{ display: none; \} \}/);
+  assert.match(vue, /h\("span", \{ class: "visuellement-cache" \}, ` \(\$\{tr\("préparée pour \{nom\}", \{ nom: pour\.nom \}\)\}\)`\)/, "l'information reste au lecteur d'écran");
+});

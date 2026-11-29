@@ -2746,7 +2746,7 @@ html.clavier .wa-saisie { bottom: var(--clavier, 0px); }
 .wa-media-absent.piece_envoyee { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .wa-saisie { container-type: inline-size; }
 /* Écran bas (1280×720, 1024×768) : le texte du champ défile plus tôt, les messages gardent au moins 55 % du fil. */
-@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-height: 800px) { .wa-saisie { gap: 6px; } .wa-saisie-texte { max-height: clamp(66px, 12vh, 200px); } } } }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-height: 800px) { .wa-saisie { gap: 4px; padding-top: 8px; padding-bottom: 8px; } .wa-saisie-texte { max-height: clamp(60px, 10vh, 200px); } .wa-saisie .wa-avertissements li { padding-top: 4px; padding-bottom: 4px; } } } }
 /* Champ étroit (colonne entre liste et fiche) : les outils gardent l'icône, le libellé passe en infobulle (aria-label inchangé). */
 @container (max-width: 520px) {
   .wa-saisie-outils .wa-copier .wa-copier-texte, .wa-saisie .wa-ouvrir span { display: none; }
@@ -3380,3 +3380,14 @@ html.clavier .barre-editeur-bas { display: none; }
 .wa-numero-assigne { color: var(--texte-2); }
 /* Relecture de sécurité : le contenu d'une pièce jointe n'est pas contrôlé, la personne le vérifie (alerte, toujours visible). */
 .wa-jointe-alerte { color: #5a4300; font-size: var(--texte-xs); }
+/* WA-03, réponse préparée : badge, langue, entreprise et gestes sur une seule rangée ; « préparée pour … » se raccourcit (texte entier en infobulle). */
+.wa-saisie.preparee .wa-saisie-tete { flex-wrap: nowrap; min-width: 0; }
+/* Champ étroit (téléphone) : la rangée reprend le retour à la ligne, jamais de débordement. */
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .wa-saisie.preparee .wa-saisie-tete { flex-wrap: wrap; } }
+.wa-saisie.preparee .wa-saisie-tete > .tag, .wa-saisie.preparee .wa-saisie-badge { flex: none; }
+.wa-saisie.preparee .wa-saisie-tete .wa-pour { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wa-saisie.preparee .wa-saisie-gestes { flex: none; }
+/* Colonne étroite du bureau (fiche ouverte) : « préparée pour … » ne tient pas ; il reste dans l'infobulle et le nom accessible du badge. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @container (max-width: 460px) { .wa-saisie.preparee .wa-saisie-tete .wa-pour { display: none; } } } }
+/* Le titre du fil reçoit le focus par programme (WA-09) : ce n'est pas une commande, pas de cadre. */
+.wa-fil h2[tabindex="-1"]:focus { outline: none; }
