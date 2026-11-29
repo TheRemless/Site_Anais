@@ -29,17 +29,17 @@ grant usage on schema public, auth, storage to authenticated, anon;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
-async function base() {
+async function base({ depart = true } = {}) {
   const db = new PGlite();
   await db.exec(harnais);
-  await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
+  await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + (depart ? fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8") : "")).replace("create extension if not exists pgcrypto;", ""));
   const migs = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
   for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
   return db;
 }
 // Sur Supabase, la restauration s'exécute avec le rôle postgres : ni super-utilisateur, ni propriétaire des tables de auth et storage, sur lesquelles il n'a que des droits.
 async function baseARestaurer() {
-  const db = await base();
+  const db = await base({ depart: false });
   await db.exec(`
 do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = 'public' loop execute format('alter table public.%I owner to restaurateur', t.tablename); end loop;
@@ -49,9 +49,12 @@ grant usage on schema auth, storage to restaurateur;
 grant all on all tables in schema auth, storage to restaurateur;`);
   return db;
 }
-async function restaurer(db, script) {
+// Ce que psql fait des lignes qui commencent par « \ » et de la variable passée par -v : PGlite ne les connaît pas.
+const commePsql = (script, variables = {}) => script.split("\n").filter((l) => !l.startsWith("\\")).join("\n")
+  .replace(/:'(ecraser|schema_different)'/g, (_, v) => `'${variables[v] || "non"}'`);
+async function restaurer(db, script, variables) {
   await db.exec("set role restaurateur");
-  try { await db.exec(script); return null; }
+  try { await db.exec(commePsql(script, variables)); return null; }
   catch (e) { await db.exec("rollback"); return e.message; }
   finally { await db.exec("reset role"); }
 }
@@ -116,22 +119,29 @@ if (!echecSql) {
     ok(r.suivant > r.max, `${t} : le prochain numéro (${r.suivant}) dépasse ceux de la sauvegarde (${r.max})`);
   }
   ok(Number((await B.query("select sur_place from dossiers_resume where dossier_id = '00000000-0000-4000-8000-0000000000d1'")).rows[0].sur_place) === 900, "le résumé du dossier est revenu (sur place 900)");
-  ok((await restaurer(B, sql)) === null, "relancé sur la même base, le script repasse");
+  console.log("Base déjà remplie");
+  await B.exec("insert into organisations (nom) values ('Organisation C')");
+  const occupee = await restaurer(B, sql);
+  ok(/contient déjà des comptes ou des organisations/.test(occupee || ""), `second passage : refus (${occupee})`);
+  ok((await B.query("select count(*)::int n from organisations where nom = 'Organisation C'")).rows[0].n === 1, "après le refus, l'organisation ajoutée est toujours là");
+  const forcee = await restaurer(B, sql, { ecraser: "oui" });
+  ok(forcee === null && (await B.query("select count(*)::int n from organisations where nom = 'Organisation C'")).rows[0].n === 0, "avec ecraser=oui, le contenu est remplacé" + (forcee ? ` : ${forcee}` : ""));
+  const remplacer = { ecraser: "oui" };
 
   console.log("Contrôle après chargement");
   await B.exec(`create function avale() returns trigger language plpgsql as $$ begin return null; end $$;
 create trigger avale before insert on clients for each row execute function avale(); alter table clients enable always trigger avale; update clients set nom = 'intact';`);
-  const avalees = await restaurer(B, sql);
+  const avalees = await restaurer(B, sql, remplacer);
   ok(/public\.clients : 0 ligne\(s\) après chargement au lieu de 2/.test(avalees || ""), `lignes perdues au chargement : refus (${avalees})`);
   ok((await B.query("select count(*)::int n from clients where nom = 'intact'")).rows[0].n === 2, "après le refus, la base n'a pas changé");
   await B.exec("drop trigger avale on clients; drop function avale()");
 
   console.log("Schéma de la base différent de celui de la sauvegarde");
   await B.exec("alter table clients add column ajoutee_depuis text not null default 'valeur de départ'");
-  const recent = await restaurer(B, sql);
+  const recent = await restaurer(B, sql, remplacer);
   ok(recent === null && (await B.query("select count(*)::int n from clients where ajoutee_depuis = 'valeur de départ'")).rows[0].n === 2, "colonne ajoutée depuis la sauvegarde : elle prend sa valeur par défaut" + (recent ? ` : ${recent}` : ""));
   await B.exec("alter table clients drop column ajoutee_depuis; alter table clients drop column telephone cascade; update clients set nom = 'intact'");
-  const ancien = await restaurer(B, sql);
+  const ancien = await restaurer(B, sql, remplacer);
   ok(/public\.clients.*telephone/.test(ancien || ""), `colonne absente de la base : refus qui la nomme (${ancien})`);
   ok((await B.query("select count(*)::int n from clients where nom = 'intact'")).rows[0].n === 2, "après le refus, la base n'a pas changé");
 }

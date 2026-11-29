@@ -121,8 +121,32 @@ export function sqlDeRestauration(sauvegarde) {
     "-- À exécuter APRÈS avoir recréé le schéma (voir README). Contient des données personnelles : ne pas conserver ce fichier.",
     "-- ATTENTION : ce script VIDE les tables de la sauvegarde avant de les recharger (le schéma recréé contient déjà des données de départ : entreprises, rôles).",
     "-- Ne l'exécutez que sur la base à reconstruire, jamais sur une base en service dont vous voulez garder le contenu.",
+    "\\if :{?ecraser}",
+    "\\else",
+    "\\set ecraser non",
+    "\\endif",
     "begin;",
     "set local session_replication_role = replica;",
+    "set local gestion.ecraser = :'ecraser';",
+    // Une base qui a déjà des comptes ou des organisations est peut-être en service : refus, sauf demande explicite (-v ecraser=oui).
+    `do ${bloc}
+declare
+  occupee boolean := false;
+begin
+  if current_setting('gestion.ecraser') = 'oui' then
+    return;
+  end if;
+  if to_regclass('auth.users') is not null then
+    execute 'select exists (select 1 from auth.users)' into occupee;
+  end if;
+  if not occupee and to_regclass('public.organisations') is not null then
+    execute 'select exists (select 1 from public.organisations)' into occupee;
+  end if;
+  if occupee then
+    raise exception 'Cette base contient déjà des comptes ou des organisations : rien n''est écrit. La restauration remplace tout son contenu ; si c''est bien voulu, relancez psql avec -v ecraser=oui.';
+  end if;
+end
+${bloc};`,
     `truncate table ${Object.keys(sauvegarde.tables).map((n) => n.split(".").map(ident).join(".")).join(", ")} cascade;`,
   ];
   for (const [nom, lignes] of Object.entries(sauvegarde.tables)) {
