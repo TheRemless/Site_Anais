@@ -27,14 +27,15 @@ const texte = (x) => String(x ?? "").trim() !== "";
 const compte = (x) => (Array.isArray(x) ? x.length : Number(x) || 0);
 
 // Les étapes d'une organisation, dans l'ordre de la base : chaque entreprise (par date de création), puis l'organisation.
-// entreprises : [{ id, reglages (enregistrés, complétés ici), catalogue: [lignes], prestations: [lignes] }] ;
+// entreprises : [{ id, actif, reglages (enregistrés, complétés ici), catalogue: [lignes], prestations: [lignes] }] ;
 // humaines : [{ etape, entite_id }] (mise_en_route_etapes) ; profils : comptes de l'organisation ({ actif }) ;
 // demandesSite, documents, reservations : listes (ou nombres pour les deux premières) ; options : organisations.options ;
 // whatsapp : la ligne whatsapp_reglages de l'organisation, ou null.
 export function calculerEtapes({ entreprises = [], humaines = [], profils = [], demandesSite = 0, documents = 0, reservations = [], options = [], whatsapp = null } = {}) {
   const coche = (etape, id) => humaines.some((h) => h.etape === etape && h.entite_id === id);
   const lignes = [];
-  for (const e of entreprises) {
+  // Une entreprise désactivée ne s'ouvre plus : ses étapes ne comptent pas (comme en SQL).
+  for (const e of entreprises.filter((x) => x.actif !== false)) {
     const r = completerReglages(e.reglages || {});
     // reglagesIncomplets() lu sans être modifié : une entreprise de transferts s'arrête après l'identité, c'est donc la partie identité.
     const identiteManque = reglagesIncomplets({ ...r, fonctionnement: "taxi" });
@@ -61,7 +62,7 @@ export function calculerEtapes({ entreprises = [], humaines = [], profils = [], 
 }
 
 // Prête quand toutes les étapes obligatoires sont faites (la base pose alors organisations.pret_le, une seule fois).
-export const estPrete = (lignes) => lignes.length > 0 && lignes.filter((l) => !ETATS.has(l.etape) && l.obligatoire).every((l) => l.fait);
+export const estPrete = (lignes) => lignes.some((l) => l.entite_id) && lignes.filter((l) => !ETATS.has(l.etape) && l.obligatoire).every((l) => l.fait);
 
 // Ce que l'accueil montre, d'après les lignes de la base (etat_mise_en_route) :
 // les étapes de l'entreprise active, puis celles de l'organisation ; les lignes d'autres entreprises comptent dans le reste à faire.

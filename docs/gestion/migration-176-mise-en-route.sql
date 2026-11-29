@@ -59,7 +59,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
   with e as (
     select en.id, coalesce(r.valeur, '{}'::jsonb) v, coalesce(r.valeur ->> 'fonctionnement', 'sur_mesure') = 'taxi' taxi, en.created_at
     from entites en left join reglages r on r.entite_id = en.id
-    where en.organisation_id = p_org
+    -- Une entreprise désactivée ne s'ouvre plus : ses étapes ne comptent pas.
+    where en.organisation_id = p_org and en.actif
   ),
   par_entreprise as (
     select e.id, e.created_at, e.taxi,
@@ -117,9 +118,11 @@ begin
   end if;
   select o.pret_le into v_pret from organisations o where o.id = v_org;
   if not found then raise exception 'Organisation inconnue' using errcode = 'P0002'; end if;
-  if v_pret is null and exists (select 1 from entites x where x.organisation_id = v_org)
+  if v_pret is null and exists (select 1 from entites x where x.organisation_id = v_org and x.actif)
      and not exists (select 1 from mise_en_route_calcul(v_org) c where c.obligatoire and not c.fait) then
-    update organisations set pret_le = now() where id = v_org and pret_le is null returning pret_le into v_pret;
+    update organisations set pret_le = now() where id = v_org and pret_le is null;
+    -- Relue : une autre lecture simultanée a pu la poser la première.
+    select o.pret_le into v_pret from organisations o where o.id = v_org;
   end if;
   return query
     select c.etape, c.entite_id, c.obligatoire, c.fait from mise_en_route_calcul(v_org) c

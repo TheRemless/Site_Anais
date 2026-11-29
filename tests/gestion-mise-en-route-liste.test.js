@@ -120,3 +120,13 @@ test("l'accueil : la liste remplace le bandeau, reglagesIncomplets lu sans être
     assert.doesNotMatch(s, /Zwald|Lanta|Krabi|Ana[iï]s|Nani|Bangkok|\+66|00000000-0000-0000-0000-00000000a000/i, f);
   }
 });
+
+test("une entreprise désactivée ne compte pas ; sans entreprise, jamais prête (comme la base)", () => {
+  const e = complete();
+  const humaines = [{ etape: "taxes", entite_id: E1 }, { etape: "numerotation", entite_id: E1 }];
+  const archivee = { id: "e2", actif: false, reglages: {}, catalogue: [], prestations: [] };
+  const l = calculerEtapes({ entreprises: [e, archivee], humaines, documents: 1 });
+  assert.ok(!l.some((x) => x.entite_id === "e2"));
+  assert.equal(estPrete(l), true);
+  assert.equal(estPrete(calculerEtapes({ entreprises: [], documents: 1 })), false);
+});

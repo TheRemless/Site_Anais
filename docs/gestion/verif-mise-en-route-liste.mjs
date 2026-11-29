@@ -171,15 +171,33 @@ await db.exec(`insert into reglages (entite_id, valeur) values ('${e2}', '{}')`)
 const vb = await etat(adminB, B);
 ok(ligne(vb.rows, "identite", e2) && !ligne(vb.rows, "identite", e2).fait && ligne(vb.rows, "pret").fait, "une seconde entreprise a ses étapes ; l'agence reste prête");
 ok(listeAccueil(vb.rows, { entiteId: eB }).autresEntreprises > 0, "l'accueil de la première compte ce qui reste dans l'autre");
+// Une entreprise désactivée sort du calcul : une agence neuve dont la seule entreprise en retard est désactivée devient prête.
+const adminD = await compte("admin-d@test", { nouvelle_organisation: "true" });
+const D = (await essaie(editeur, "select creer_organisation('Agence D', 'admin-d@test', 'Europe/Paris', 'fr') as id")).rows[0].id;
+const eD = (await essaie(editeur, "select installer_entreprise($1, $2, $3, $4, $5, $6) as id", [D, "Agence D", codeCourt("Agence D"), JSON.stringify(d.reglages), JSON.stringify(d.roles), JSON.stringify(d.catalogue)])).rows[0].id;
+await db.exec(`update reglages set valeur = (select valeur from reglages where entite_id = '${eB}') where entite_id = '${eD}'`);
+await db.exec(`update catalogue set prix = 500 where entite_id = '${eD}' and kind = 'formule'`);
+await essaie(adminD, "select cocher_mise_en_route('taxes', $1)", [eD]);
+await essaie(adminD, "select cocher_mise_en_route('numerotation', $1)", [eD]);
+await db.exec(`insert into clients (id, entite_id, nom) values ('55555555-5555-4555-8555-555555555555', '${eD}', 'Client D')`);
+const dosD = await un(`insert into dossiers (entite_id, ref, client_id) values ('${eD}', 'D-0001', '55555555-5555-4555-8555-555555555555') returning id`);
+await db.exec(`insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${eD}', '${dosD.id}', 'devis', current_date, '{}')`);
+const eD2 = (await un(`insert into entites (organisation_id, nom, slug) values ('${D}', 'Agence D bis', 'd-bis') returning id`)).id;
+await db.exec(`insert into reglages (entite_id, valeur) values ('${eD2}', '{}')`);
+ok(!ligne((await etat(adminD, D)).rows, "pret").fait, "une seconde entreprise active pas réglée bloque « prête »");
+await db.exec(`update entites set actif = false where id = '${eD2}'`);
+const vD = await etat(adminD, D);
+ok(!ligne(vD.rows, "identite", eD2) && ligne(vD.rows, "pret").fait, "désactivée, elle sort de la liste et l'agence passe prête");
 
 console.log("== La règle SQL et mise-en-route-calc.mjs donnent les mêmes étapes ==");
 for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {
   const base = (await etat(admin, org)).rows.filter((r) => !["pret", "liste_masquee"].includes(r.etape));
-  const ents = (await db.query("select id from entites where organisation_id = $1 order by created_at, id", [org])).rows;
+  const ents = (await db.query("select id, actif from entites where organisation_id = $1 order by created_at, id", [org])).rows;
   const entreprises = [];
-  for (const { id } of ents) {
+  for (const { id, actif } of ents) {
     entreprises.push({
       id,
+      actif,
       reglages: ((await un("select valeur from reglages where entite_id = $1", [id])) || {}).valeur || {},
       catalogue: (await db.query("select actif, prix from catalogue where entite_id = $1", [id])).rows,
       prestations: (await db.query("select id from prestations where entite_id = $1", [id])).rows,
