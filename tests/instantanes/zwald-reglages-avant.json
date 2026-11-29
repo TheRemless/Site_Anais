@@ -1,0 +1,30 @@
+{
+  "_lisez_moi": "Réglages d'entreprise type Zwald AVANT la migration 158 (lot L5) : seulement ce que les fonctions de l'agent et du tri lisent. Valeurs d'exemple, aucune donnée réelle.",
+  "ztp": {
+    "fonctionnement": "sur_mesure",
+    "agent_ia": true,
+    "responsable": { "prenom": "Anaïs" },
+    "assistant_voix": { "lieu": "Koh Lanta (Thaïlande)", "fr": "", "en": "" },
+    "voucher": {}
+  },
+  "secret": {
+    "fonctionnement": "excursions",
+    "agent_ia": true,
+    "responsable": { "prenom": "Nani" },
+    "assistant_voix": { "lieu": "Koh Lanta", "fr": "", "en": "" },
+    "voucher": {}
+  },
+  "taxi": {
+    "fonctionnement": "taxi",
+    "agent_ia": true,
+    "responsable": { "prenom": "Nani" },
+    "assistant_voix": { "lieu": "Koh Lanta", "fr": "", "en": "" },
+    "voucher": {}
+  },
+  "secret_regles_vides": {
+    "fonctionnement": "excursions",
+    "agent_ia": true,
+    "responsable": { "prenom": "Nani" },
+    "assistant_voix": { "lieu": "Koh Lanta", "fr": "", "en": "", "regles_reponse": "" }
+  }
+}
