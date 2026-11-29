@@ -65,6 +65,7 @@ export function pileAnnulable({ afficher }) {
 // au lancement suivant elles sont de nouveau proposées, avec « Annuler ».
 export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, garder = { lire: () => [], ecrire: () => {} } }) {
   const attente = new Map(); // id → { partie }
+  let auDepart = null; // ce qui attendait au lancement : un autre onglet ouvert au même moment garde ses propres suppressions
   async function executer(id) {
     const x = attente.get(id);
     if (!x || x.partie) return;
@@ -99,7 +100,11 @@ export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = (
     },
     executer,
     // Ce qu'une page précédente a laissé en attente, parmi les tâches connues : à reproposer.
-    laissees: (connues) => garder.lire().filter((id) => !attente.has(id) && connues.has(id)),
+    laissees(connues) {
+      const gardees = garder.lire();
+      auDepart ||= gardees;
+      return auDepart.filter((id) => gardees.includes(id) && !attente.has(id) && connues.has(id));
+    },
   };
 }
 

@@ -75,6 +75,9 @@ test("page fermée pendant l'attente : rien n'est écrit, la suppression est de 
   assert.deepEqual(apres.laissees(new Set(["t1"])), []);
   await apres.executer("t1");
   assert.deepEqual([journal, rangees], [["t1"], []]);
+  // Une attente née ensuite ailleurs (autre onglet) n'est pas reprise par une page déjà lancée.
+  rangees = ["t3"];
+  assert.deepEqual(apres.laissees(new Set(["t3"])), []);
 });
 
 test("deux appareils : un changement fait ailleurs se voit avant d'écrire, un vide vaut un vide", async () => {
