@@ -34,6 +34,8 @@ function tolerances(j) {
   for (const [nom, c] of Object.entries(j.fonctions || {})) {
     if (c.a_corriger) t.set(`fonction ${nom} : fuite tolérée (constat ${c.constat})`, true);
     if (c.attendu === "libre") t.set(`fonction ${nom} : attendu « libre »`, true);
+    if (c.attendu === "comme_inconnu") t.set(`fonction ${nom} : attendu « comme_inconnu » (${c.inconnu})`, true);
+    if (c.corrige_si) t.set(`fonction ${nom} : preuve de correction ${JSON.stringify(c.corrige_si)}`, true);
     if (c.temoin === "aucun") t.set(`fonction ${nom} : sans témoin`, true);
     for (const cle of ["touche", "codes"]) for (const v of c[cle] || []) t.set(`fonction ${nom} : « ${cle} » admet ${v}`, true);
     if (c.echo) t.set(`fonction ${nom} : « echo » admet ${c.echo}`, true);

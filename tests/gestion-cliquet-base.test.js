@@ -35,6 +35,8 @@ test("étanchéité : aucune tolérance ne s'ajoute ni ne s'élargit", () => {
     (t) => { t.etancheite.fonctions.recalculer_dossier.constat = "."; },
     (t) => { t.etancheite.fonctions.a_permission.attendu = "libre"; },
     (t) => { t.etancheite.fonctions.a_permission.temoin = "aucun"; },
+    (t) => { Object.assign(t.etancheite.fonctions.a_permission, { attendu: "comme_inconnu", inconnu: "select a_permission(null, null)" }); },
+    (t) => { t.etancheite.fonctions.a_permission.corrige_si = { fichier: "README.md", contient: ["."] }; },
     (t) => { t.etancheite.fonctions.a_permission.touche = ["clients"]; },
     (t) => { t.etancheite.fonctions.a_permission.codes = ["42883"]; },
     (t) => { delete t.etancheite.fonctions.assistant_budget_etat.interdit; },

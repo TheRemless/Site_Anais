@@ -9,7 +9,7 @@
 //   (des identifiants de A passés par B) et le résultat attendu. Une fonction absente du fichier fait échouer le contrôle.
 // Les fuites connues y portent « a_corriger » et « constat » : elles seules s'affichent en grand sans faire échouer. Une fuite corrigée fait échouer
 // tant que la mention reste : le lot qui corrige la retire dans le même commit.
-// « corrige_depuis » : la migration qui ferme la fuite, écrite d'avance elle aussi. Hors du SQL (« hors_base »), « corrige_si » nomme
+// « corrige_depuis » : la migration qui ferme la fuite, écrite d'avance elle aussi ; « corrige_si » : un texte qu'un fichier doit contenir. Hors du SQL (« hors_base »), « corrige_si » nomme
 // le fichier de la fonction et les motifs que son code doit contenir.
 // « depuis » : attaque écrite d'avance, active seulement quand la migration nommée est dans le dossier.
 // Une table nouvelle est remplie toute seule ; si une contrainte l'en empêche, donner ses valeurs dans « semis ».
@@ -68,10 +68,11 @@ const prouve = (p) => {
   if (!p) return false;
   const chemin = W + "../../" + p.fichier;
   if (!fs.existsSync(chemin)) return false;
-  const code = fs.readFileSync(chemin, "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const code = fs.readFileSync(chemin, "utf8").replace(/^\s*(?:\/\/|--).*$/gm, "");
   return p.contient.every((m) => new RegExp(m).test(code));
 };
-for (const c of [...Object.values(CONF.fonctions), ...Object.values(CONF.tables_sans_cle)]) if (corrige(c)) { c.fermee = true; delete c.a_corriger; }
+// Une fuite corrigée dans une migration pas encore en production ne se reconnaît pas à un nom de fichier : « corrige_si » lit son texte.
+for (const c of [...Object.values(CONF.fonctions), ...Object.values(CONF.tables_sans_cle)]) if (corrige(c) || prouve(c.corrige_si)) { c.fermee = true; delete c.a_corriger; }
 for (const c of CONF.hors_base || []) if (c.corrige_depuis) echec(`hors_base ${c.ref} : « corrige_depuis » ne prouve rien hors du SQL, écrire « corrige_si » (fichier et motifs)`);
 CONF.hors_base = (CONF.hors_base || []).filter((c) => !prouve(c.corrige_si));
 
@@ -224,7 +225,7 @@ async function sous(compte, sql) {
     return { ok: true, rows: r.rows, n: r.affectedRows || 0 };
   } catch (e) {
     await db.exec("rollback to savepoint essai; release savepoint essai; reset role; select set_config('request.jwt.claim.sub', '', true);");
-    return { ok: false, code: e.code, err: e.message };
+    return { ok: false, code: e.code, err: e.message, leve: /at RAISE/.test(e.where || "") };
   }
 }
 // Rien n'est gardé : chaque essai repart de la même base. Les essais s'emboîtent (points de reprise).
@@ -311,7 +312,14 @@ async function controlerTable(t, signaler) {
         await aPart(async () => {
           const avant = await lignesDeA(t.nom);
           const liste = colonnes.filter((c) => l[c.nom] !== null).map((c) => i(c.nom)).join(",");
-          const r = await sous(compte, `insert into ${i(t.nom)} (${liste}) select ${liste} from json_populate_record(null::${i(t.nom)}, $j$${JSON.stringify(l)}$j$::json)`);
+          const insertion = `insert into ${i(t.nom)} (${liste}) select ${liste} from json_populate_record(null::${i(t.nom)}, $j$${JSON.stringify(l)}$j$::json)`;
+          let r = await sous(compte, insertion);
+          // Un déclencheur « avant » qui refuse passe avant la sécurité par ligne : elle se vérifie alors seule, déclencheurs coupés.
+          if (!r.ok && r.leve && /^23/.test(r.code)) {
+            await db.exec("set local session_replication_role = replica");
+            r = await sous(compte, insertion);
+            await db.exec("set local session_replication_role = origin");
+          }
           if ((await lignesDeA(t.nom)) !== avant) signaler(`${t.nom} : INSERT de ${qui} (${forme}) écrit chez A`);
           else if (!r.ok && /^23/.test(r.code)) signaler(`${t.nom} : INSERT de ${qui} (${forme}) passe la sécurité et n'échoue que sur une contrainte (${r.err})`);
           else if (!r.ok && !REFUS.has(r.code)) signaler(`${t.nom} : INSERT de ${qui} (${forme}) en erreur inattendue (${r.code} ${r.err})`);
@@ -442,10 +450,10 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
   if (!noms.includes(nom)) continue;
   // L'attaque appelle bien la fonction qu'elle prétend éprouver.
   if (!new RegExp(`\\b${nom}\\s*\\(`).test(c.appel || "")) echec(`${nom} : l'appel d'attaque ne l'appelle pas (${c.appel})`);
-  const lancer = (compte) => aPart(async () => {
+  const lancer = (compte, appel = c.appel) => aPart(async () => {
     if (c.avant) await db.exec(`set local session_replication_role = replica; ${remplir(c.avant)}; set local session_replication_role = origin;`);
     const p = await photo();
-    const r = await sous(compte, remplir(c.appel));
+    const r = await sous(compte, remplir(appel));
     return { r, touchees: changees(p, await photo()) };
   });
   // Témoin : le même appel par l'administrateur de A, pour qu'une attaque ne réussisse pas « à vide » (mauvais argument, mauvais état).
@@ -470,7 +478,15 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
     if (c.attendu === "refus" && r.ok) problemes.push(`accepté au lieu d'être refusé : ${texteDe(r).slice(0, 160)}`);
     else if (c.attendu === "vide" && r.ok && !sansEffet(r.rows)) problemes.push(`résultat non vide : ${texteDe(r).slice(0, 160)}`);
     else if (c.attendu === "non" && r.ok && !refusMetier(r.rows)) problemes.push(`pas de refus dans la réponse : ${texteDe(r).slice(0, 160)}`);
-    else if (!["refus", "vide", "non", "libre"].includes(c.attendu)) echec(`${nom} : « attendu » vaut refus, vide, non ou libre`);
+    else if (c.attendu === "comme_inconnu") {
+      // La réponse pour un identifiant de A ne se distingue pas de celle pour un identifiant qui n'existe pas.
+      if (!c.inconnu || /\{A\./.test(c.inconnu) || !new RegExp(`\\b${nom}\\s*\\(`).test(c.inconnu)) echec(`${nom} : « comme_inconnu » demande « inconnu », le même appel avec un identifiant qui n'existe pas`);
+      else {
+        const temoinInconnu = await lancer(compte, c.inconnu);
+        if (texteDe(temoinInconnu.r) !== texteDe(r)) problemes.push(`répond autrement que pour un identifiant inconnu : ${texteDe(r).slice(0, 120)}`);
+      }
+    }
+    else if (!["refus", "vide", "non", "libre", "comme_inconnu"].includes(c.attendu)) echec(`${nom} : « attendu » vaut refus, vide, non, libre ou comme_inconnu`);
     if (c.attendu === "libre" && !c.pourquoi) echec(`${nom} : « libre » demande « pourquoi »`);
   }
   const uniques = [...new Set(problemes)];

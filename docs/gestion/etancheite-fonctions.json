@@ -587,11 +587,19 @@
   },
   "jour_organisation": {
    "appel": "select jour_organisation('{A.org}')",
-   "attendu": "vide",
+   "attendu": "comme_inconnu",
    "temoin": "non-vide",
+   "inconnu": "select jour_organisation('dddddddd-0000-4000-8000-000000000000')",
+   "avant": "update organisations set fuseau = case when extract(hour from now() at time zone 'UTC') >= 12 then 'Pacific/Kiritimati' else 'Etc/GMT+12' end where id = '{A.org}'",
+   "corrige_si": {
+    "fichier": "docs/gestion/migration-157-contexte-organisation.sql",
+    "contient": [
+     "organisation_visible\\(o\\.id\\)"
+    ]
+   },
    "a_corriger": "L4 (PR 375)",
    "ref": "nouveau, PR 375",
-   "constat": "\"jour_organisation\":\"\\d{4}-\\d{2}-\\d{2}",
+   "constat": "répond autrement que pour un identifiant inconnu",
    "raison": "aucun contrôle de l'appelant : tout compte connecté lit la date du jour dans le fuseau de n'importe quelle organisation."
   },
   "lire_prochain_numero": {
@@ -650,7 +658,8 @@
    "appel": "select organisation_de('{A.entite}')",
    "attendu": "vide",
    "temoin": "non-vide",
-   "a_corriger": "un lot à désigner",
+   "a_corriger": "L4 (PR 375)",
+   "corrige_depuis": "migration-160-organisation-de.sql",
    "ref": "nouveau, relevé par L1",
    "raison": "rend l'organisation de n'importe quelle entreprise dont on connaît l'identifiant (aucune autre donnée).",
    "constat": "\"organisation_de\":\"aaaaaaaa-0000-4000-8000-000000000001\""
