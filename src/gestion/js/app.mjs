@@ -67,6 +67,9 @@ const ROUTES = [
   [/^#\/taches$/, "taches", vers(() => import("./views/taches.mjs"), "vueTaches")],
   [/^#\/soir$/, "soir", vers(() => import("./views/point-soir.mjs"), "vuePointSoir")],
   [/^#\/composants$/, "composants", vers(() => import("./views/composants.mjs"), "vueComposants")],
+  // Import de tableurs et champs de l'agence (29.11.2026, constats AU-02 et AU-07).
+  [/^#\/import\b(?:\?.*)?$/, "import", vers(() => import("./views/import.mjs"), "vueImport")],
+  [/^#\/champs$/, "champs", vers(() => import("./views/champs.mjs"), "vueChamps")],
 ];
 
 const racine = document.getElementById("app");
@@ -253,6 +256,8 @@ function ecrans() {
         ...si(peut("partenaires.ecrire") || peut("dossiers.ecrire") || peut("clients.ecrire"), { href: "#/a-verifier", libelle: tr("À vérifier"), cle: "a-verifier", icone: "regles" }),
         ...si(peut("journal.voir"), { href: "#/journal", libelle: tr("Journal"), cle: "journal", icone: "journal" }),
         ...si(estAdmin(), { href: "#/reglages", libelle: tr("Réglages"), cle: "reglages", icone: "reglages" }),
+        ...si(peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")), { href: "#/import", libelle: tr("Importer"), cle: "import", icone: "telecharger" }),
+        ...si(estSuperAdmin(), { href: "#/champs", libelle: tr("Champs de l'agence"), cle: "champs", icone: "crayon" }),
         ...si(estSuperAdmin(), { href: "#/admin", libelle: tr("Administration"), cle: "admin", icone: "admin" }),
       ],
     },

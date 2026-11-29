@@ -8,7 +8,8 @@
 --     est notée dans imports_lignes avec sa clé. Un lot renvoyé après une coupure rend le même résultat sans rien recréer.
 -- Chaque fonction vérifie, sur l'identité de la personne connectée : l'entreprise est de son organisation, son rôle permet d'écrire
 -- l'objet dans cette entreprise ; et pour un tarif, le prix de vente (partenaires.prix) et les prix nets (partenaires.nets).
--- Chaque ligne est relue par la base : rien de ce que le navigateur a contrôlé n'est cru. Longueurs, téléphone au format international,
+-- Chaque ligne est relue par la base : rien de ce que le navigateur a contrôlé n'est cru. Seul un refus du navigateur (`refus` : une cellule
+-- qu'il n'a pas su lire, un montant « abc ») est noté tel quel en erreur, pour que les décomptes de l'import couvrent tout le fichier. Longueurs, téléphone au format international,
 -- e-mail, nombres, unité, famille, champs propres contre leurs définitions (migration 187), champs obligatoires.
 -- Clé d'import : md5 de l'objet et de la ligne normalisée. Une ligne déjà créée par un import non annulé revient en doublon.
 -- Plafond : 500 lignes par appel ; 10 000 par import (migration 188).
@@ -149,7 +150,8 @@ begin
     tel := regexp_replace(texte_import(x -> 'telephone'), '[\s.()-]', '', 'g'); mel := lower(texte_import(x -> 'email'));
     adr := texte_import(x -> 'adresse', true); nts := texte_import(x -> 'notes', true);
     ch := champs_import(org, 'client', x -> 'champs');
-    if nm = '' then motif := 'nom manquant';
+    if x ? 'refus' then motif := 'illisible dans le fichier : ' || left(texte_import(x -> 'refus'), 200);
+    elsif nm = '' then motif := 'nom manquant';
     elsif length(nm) > 150 or length(pre) > 100 or length(civ) > 30 then motif := 'nom ou prénom trop long';
     elsif length(adr) > 500 or length(nts) > 5000 then motif := 'adresse ou notes trop longues';
     else motif := coalesce(erreur_telephone_import(tel), erreur_email_import(mel), ch ->> 'erreur');
@@ -235,7 +237,8 @@ begin
         if texte_import(t) <> '' then mels := mels || jsonb_build_array(lower(texte_import(t))); end if;
       end loop;
     end if;
-    if nm = '' then motif := 'nom manquant';
+    if x ? 'refus' then motif := 'illisible dans le fichier : ' || left(texte_import(x -> 'refus'), 200);
+    elsif nm = '' then motif := 'nom manquant';
     elsif length(nm) > 120 or length(cat) > 60 or length(rol) > 120 or length(pers) > 120 or length(ligne_id) > 80 or length(web) > 300 then motif := 'une cellule est trop longue';
     elsif length(adr) > 500 or length(nts) > 5000 then motif := 'adresse ou notes trop longues';
     elsif jsonb_array_length(tels) > 5 or jsonb_array_length(mels) > 5 then motif := 'cinq téléphones et cinq e-mails au plus';
@@ -319,7 +322,8 @@ begin
     part := texte_import(x -> 'partenaire'); fam := coalesce(nullif(texte_import(x -> 'famille'), ''), 'autre'); lib := texte_import(x -> 'libelle');
     lib_en := texte_import(x -> 'libelle_en'); grp := texte_import(x -> 'groupe'); uni := texte_import(x -> 'unite');
     pv := x -> 'prix_vente'; pe := x -> 'prix_enfant'; nt := x -> 'net'; ne := x -> 'net_enfant';
-    if part = '' then motif := 'partenaire manquant';
+    if x ? 'refus' then motif := 'illisible dans le fichier : ' || left(texte_import(x -> 'refus'), 200);
+    elsif part = '' then motif := 'partenaire manquant';
     elsif not parts ? cle_nom_import(part) then motif := format('partenaire « %s » introuvable : importez-le d''abord', left(part, 80));
     elsif parts ->> cle_nom_import(part) = '?' then motif := format('deux partenaires s''appellent « %s » : renommez l''un d''eux', left(part, 80));
     elsif lib = '' then motif := 'libellé manquant';

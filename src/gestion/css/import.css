@@ -1,0 +1,129 @@
+/* Import de tableurs et champs de l'agence (29.11.2026). Chargée à la première utilisation (views/champs.mjs, chargerFeuilleImport).
+   Seulement les jetons de :root (app.css) : couleurs, tailles de texte, rayons, cible de 44 px. Les espacements et le trait en dérivent. */
+.import, .champs-ecran, .champs-propres, .champs-propres-fiche, .champs-case {
+  --esp-1: calc(var(--cible) / 11);
+  --esp-2: calc(var(--cible) / 5.5);
+  --esp-3: calc(var(--cible) / 11 * 3);
+  --esp-4: calc(var(--cible) / 11 * 4);
+  --esp-6: calc(var(--cible) / 11 * 6);
+  --trait: calc(var(--rayon-controle) / 6);
+}
+
+/* ---- Champs de l'agence dans les formulaires et la fiche ---- */
+.champs-propres:not([hidden]) { margin: 0 0 var(--esp-3); padding: var(--esp-2) var(--esp-3) 0; border: var(--trait) solid var(--bord); border-radius: var(--rayon-carte); }
+.champs-propres > legend { padding: 0 var(--esp-1); font-size: var(--texte-s); font-weight: 700; color: var(--texte-2); }
+.champs-propres-manque { margin: 0 0 var(--esp-2); color: var(--danger); font-weight: 600; }
+.champs-propres-fiche .champs-propres-liste { display: grid; grid-template-columns: minmax(calc(var(--cible) * 3), max-content) 1fr; gap: var(--esp-1) var(--esp-4); margin: 0 0 var(--esp-2); }
+.champs-propres-liste dt { color: var(--texte-2); font-size: var(--texte-s); }
+.champs-propres-liste dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---- Écran de réglage des champs ---- */
+.champs-intro { max-width: 70ch; margin-bottom: var(--esp-4); font-size: var(--texte-m); }
+.champs-objet { margin: 0 0 var(--esp-6); }
+.champs-objet-entete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); margin-bottom: var(--esp-2); }
+.champs-objet-entete h2 { margin: 0; }
+.champs-objet-entete button { margin-left: auto; }
+.champs-compte { font-size: var(--texte-s); color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.champs-liste { list-style: none; margin: 0; padding: 0; border: var(--trait) solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.champs-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); min-height: var(--cible); padding: var(--esp-2) var(--esp-3); }
+.champs-ligne + .champs-ligne { border-top: var(--trait) solid var(--bord); }
+.champs-ligne-texte { display: flex; flex-direction: column; flex: 1 1 calc(var(--cible) * 5); min-width: 0; overflow-wrap: anywhere; }
+.champs-ligne-texte .aide { margin: 0; }
+.champs-ligne-actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.champs-ligne-actions button { min-height: var(--cible); }
+.champs-ligne-actions .icone-seule { min-width: var(--cible); padding-inline: 0; font-size: var(--texte-l); }
+.champs-masques { margin-top: var(--esp-3); }
+.champs-masques > summary { display: flex; align-items: center; min-height: var(--cible); cursor: pointer; font-weight: 600; color: var(--teal-700); }
+
+/* ---- Import ---- */
+.import { max-width: calc(var(--cible) * 26); }
+.import-sous-titre { margin: calc(-1 * var(--esp-2)) 0 var(--esp-4); font-size: var(--texte-m); }
+.import-etapes { display: flex; flex-wrap: wrap; gap: var(--esp-2) var(--esp-4); list-style: none; margin: 0 0 var(--esp-4); padding: 0; font-size: var(--texte-s); color: var(--texte-2); }
+.import-etapes li { display: flex; align-items: center; gap: var(--esp-2); min-height: calc(var(--cible) / 1.4); }
+.import-etape-num { display: inline-grid; place-items: center; width: calc(var(--cible) / 1.6); height: calc(var(--cible) / 1.6); border: var(--trait) solid var(--bord-fort); border-radius: var(--rayon-puce); font-weight: 700; font-variant-numeric: tabular-nums; }
+.import-etapes li.en-cours { color: var(--texte); font-weight: 700; }
+.import-etapes li.en-cours .import-etape-num { background: var(--teal-700); border-color: var(--teal-700); color: var(--surface); }
+.import-etapes li.faite .import-etape-num { background: var(--teal-100); border-color: var(--teal-600); color: var(--teal-700); }
+.import-etape { margin-bottom: var(--esp-6); }
+/* Le titre de l'étape reçoit le focus à chaque étape (lecteur d'écran) : ce n'est pas une commande, pas de contour. */
+.import-etape > h2:focus, .import-etape > h2:focus-visible { outline: none; }
+.import-hors-ligne:not([hidden]) { margin: 0 0 var(--esp-3); padding: var(--esp-2) var(--esp-3); background: var(--danger-fond); color: var(--danger); border-radius: var(--rayon-controle); font-weight: 600; }
+
+.import-objets { display: flex; flex-wrap: wrap; gap: 0 var(--esp-6); margin: 0 0 var(--esp-3); padding: 0; border: 0; background: transparent; box-shadow: none; }
+.import-objets > legend { padding: 0; margin-bottom: var(--esp-1); font-weight: 600; }
+.import-objet { min-width: calc(var(--cible) * 3); }
+
+.import-depot { position: relative; margin: 0 0 var(--esp-3); padding: var(--esp-4); border: calc(var(--trait) * 2) dashed var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface); }
+.import-depot.survol { border-color: var(--teal-600); background: var(--teal-100); }
+.import-depot[aria-busy="true"] { opacity: 0.6; }
+.import-depot-libelle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); min-height: var(--cible); cursor: pointer; font-size: var(--texte-m); }
+.import-depot-libelle strong { display: inline-flex; align-items: center; min-height: var(--cible); padding: 0 var(--esp-4); border-radius: var(--rayon-controle); background: var(--teal-700); color: var(--surface); }
+.import-depot-libelle span { color: var(--texte-2); }
+/* Le vrai champ de fichier reste dans la page (clavier, lecteur d'écran) : il recouvre la zone, invisible, et prend le focus. */
+.import-entree { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.import-depot:focus-within { outline: calc(var(--trait) * 3) solid var(--teal-600); outline-offset: var(--trait); }
+.import-depot .aide { position: relative; pointer-events: none; }
+
+.import-historique { margin-top: var(--esp-2); }
+.import-hist-liste { list-style: none; margin: 0; padding: 0; border: var(--trait) solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.import-hist { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2) var(--esp-3); min-height: var(--cible); padding: var(--esp-2) var(--esp-3); }
+.import-hist + .import-hist { border-top: var(--trait) solid var(--bord); }
+.import-hist > div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.import-hist .aide { margin: 0; }
+.import-gardes { margin: 0 0 var(--esp-4); padding: var(--esp-3) var(--esp-4); border-radius: var(--rayon-carte); background: var(--surface-2); }
+.import-gardes h2:focus { outline: none; }
+
+.import-colonnes { list-style: none; margin: 0 0 var(--esp-4); padding: 0; border: var(--trait) solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.import-colonne { display: grid; grid-template-columns: minmax(0, 1fr) minmax(calc(var(--cible) * 4.5), calc(var(--cible) * 7)); align-items: center; gap: var(--esp-2) var(--esp-4); padding: var(--esp-2) var(--esp-3); }
+.import-colonne + .import-colonne { border-top: var(--trait) solid var(--bord); }
+.import-colonne-texte { display: flex; flex-direction: column; min-width: 0; }
+.import-colonne-texte label { font-weight: 700; overflow-wrap: anywhere; }
+.import-colonne-texte .aide { margin: 0; overflow-wrap: anywhere; }
+
+.import-progres { margin: var(--esp-3) 0; }
+.import-progres progress { width: 100%; height: var(--esp-3); accent-color: var(--teal-600); }
+.import-progres-texte { font-variant-numeric: tabular-nums; }
+
+.import-compteurs { display: flex; flex-wrap: wrap; gap: var(--esp-3); list-style: none; margin: 0 0 var(--esp-4); padding: 0; }
+.import-compteurs li { display: flex; align-items: baseline; gap: var(--esp-2); padding: var(--esp-2) var(--esp-4); border-radius: var(--rayon-carte); background: var(--surface); border: var(--trait) solid var(--bord); }
+.import-compteurs strong { font-size: var(--texte-l); font-variant-numeric: tabular-nums; }
+.import-compteurs .s-nouvelle strong { color: var(--teal-700); }
+.import-compteurs .s-erreur strong { color: var(--danger); }
+
+.import-tableau { margin: var(--esp-3) 0; }
+.import-defile { max-height: 60vh; overflow: auto; margin: var(--esp-2) 0; border: var(--trait) solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.import-defile:focus-visible { outline: calc(var(--trait) * 3) solid var(--teal-600); }
+.import-table { width: 100%; border-collapse: collapse; font-size: var(--texte-s); }
+.import-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); text-align: left; font-weight: 700; }
+.import-table th, .import-table td { padding: var(--esp-2) var(--esp-3); border-bottom: var(--trait) solid var(--bord); vertical-align: top; overflow-wrap: anywhere; }
+.import-table td:first-child, .import-table th:first-child { width: calc(var(--cible) * 1.6); font-variant-numeric: tabular-nums; }
+.import-statut { display: inline-block; padding: 0 var(--esp-2); border-radius: var(--rayon-puce); font-weight: 700; font-size: var(--texte-xs); white-space: nowrap; border: var(--trait) solid currentColor; }
+.import-statut.s-nouvelle, .import-statut.s-cree { color: var(--teal-700); background: var(--teal-100); }
+.import-statut.s-doublon { color: var(--texte-2); background: var(--surface-2); }
+.import-statut.s-erreur { color: var(--danger); background: var(--danger-fond); }
+.import-tableau > button[hidden] { display: none; }
+.import-fini h3 { margin-top: 0; font-size: var(--texte-l); }
+.import-fini h3:focus { outline: none; }
+
+/* Téléphone : une colonne, le tableau des lignes passe en cartes. */
+@media (max-width: 719px) {
+  /* Étapes sur une ligne : seul le nom de l'étape en cours se lit, les autres restent pour les lecteurs d'écran. */
+  .import-etapes { flex-wrap: nowrap; gap: var(--esp-2); }
+  .import-etapes li:not(.en-cours) .import-etape-texte { position: absolute; width: var(--trait); height: var(--trait); overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .import-colonne { grid-template-columns: 1fr; }
+  .import-defile { max-height: none; overflow: visible; border: 0; background: transparent; }
+  .import-table thead { position: absolute; width: var(--trait); height: var(--trait); overflow: hidden; clip: rect(0, 0, 0, 0); }
+  /* Une carte par ligne : « Ligne 12 » et le statut sur une ligne, puis le contenu, puis la raison s'il y en a une. */
+  .import-table, .import-table tbody { display: block; width: 100%; }
+  .import-table tr { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--esp-1) var(--esp-3); margin-bottom: var(--esp-2); padding: var(--esp-2) var(--esp-3); border: var(--trait) solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+  .import-table td { display: block; padding: 0; border: 0; }
+  .import-table td:first-child { width: auto; color: var(--texte-2); }
+  .import-table td:first-child::before { content: attr(data-label) " "; }
+  .import-table td:nth-child(3), .import-table td:nth-child(4) { grid-column: 1 / -1; }
+  .import-table td.sans-raison { display: none; }
+  .champs-objet-entete button { margin-left: 0; width: 100%; }
+  .champs-propres-fiche .champs-propres-liste { grid-template-columns: 1fr; }
+  .champs-propres-liste dd { margin-bottom: var(--esp-2); }
+}
+.champs-case { margin: 0 0 var(--esp-3); }
+.champs-case > .aide { margin: 0; }

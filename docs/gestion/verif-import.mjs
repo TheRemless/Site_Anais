@@ -124,6 +124,8 @@ const st = essai.r.map((x) => `${x.n}:${x.statut}`).join(" ");
 ok(essai.ok && st === "1:nouvelle 2:erreur 3:erreur 4:erreur 5:erreur 6:nouvelle 7:doublon 8:erreur", `classement de l'essai : ${st}`);
 ok(/nom manquant/.test(essai.r[1].raison) && /indicatif/.test(essai.r[2].raison) && /nombre de chiffres/.test(essai.r[3].raison) && /e-mail/.test(essai.r[4].raison) && /même téléphone/.test(essai.r[6].raison), "chaque refus porte sa raison écrite");
 ok((await un("select count(*)::int n from clients where entite_id = $1", [A1])).n === 0, "l'essai n'écrit rien");
+const refusNav = await appel(VENTES, "importer_clients", A1, null, lot([{ nom: "Lisible", refus: "montant" }]));
+ok(refusNav.ok && refusNav.r[0].statut === "erreur" && refusNav.r[0].raison === "illisible dans le fichier : montant", "une ligne que le navigateur n'a pas su lire est notée en erreur par la base");
 ok(!(await appel(VENTES, "importer_clients", A1, null, JSON.stringify(Array.from({ length: 501 }, (_, i) => ({ n: i + 1, nom: "x" }))))).ok, "un envoi de 501 lignes est refusé");
 ok(!(await appel(VENTES, "importer_clients", A1, null, JSON.stringify([{ n: 0, nom: "x" }]))).ok, "un numéro de ligne hors limites est refusé");
 ok(!(await appel(VENTES, "commencer_import", A1, "clients", "gros.csv", empreinte("ef"), 10001)).ok, "un import de 10 001 lignes est refusé");
