@@ -2582,6 +2582,13 @@ button.agent-joint { cursor: pointer; }
 .wa-statut.lu { color: var(--teal-700); font-weight: 600; }
 .wa-statut.echec, .wa-statut.doute { color: var(--danger); font-weight: 600; }
 .wa-bulle.non-remis { box-shadow: inset 0 0 0 1px var(--danger); }
+/* Écran fluide (29.11.2026). La bulle posée au toucher de « Envoyer », avant la réponse de la fonction : un peu plus pâle, « envoi… ».
+   Un message arrivé en direct entre en fondu court, sans glisser (rien ne bouge autour). « Messages plus anciens » en haut d'un long fil. */
+.wa-bulle.locale { opacity: 0.8; }
+.wa-bulle.wa-arrivee { animation: wa-arrivee 0.18s ease-out; }
+@keyframes wa-arrivee { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wa-bulle.wa-arrivee { animation: none; } }
+.wa-plus-anciens { align-self: center; min-height: 44px; padding: 0 16px; font-weight: 600; }
 .wa-repere-manque { align-self: center; margin: 6px auto 2px; font-size: 0.8125rem; font-style: italic; color: var(--texte-2); text-align: center; }
 .wa-bulle.wa-non-transmis { align-self: flex-start; display: flex; gap: 6px; align-items: flex-start; max-width: min(85%, 520px); margin: 4px 0; padding: 8px 12px; border: 1px dashed var(--bord-fort); border-radius: 12px; background: transparent; font-size: 0.9rem; color: var(--texte-2); }
 .wa-bulle.wa-non-transmis svg { flex: none; margin-top: 2px; }

@@ -41,9 +41,16 @@ import { FILTRE_PRET, filtrePretDisponible, filtrerPretes, nombrePretes, resumeL
 // Étapes des conversations de clients (migration 105), à part dans whatsapp-etapes.mjs.
 import { etapesDisponibles, conversationClient, filtresEtapes, estFiltreEtape, filtrerParEtape, dansEntreprise, aTrierNonClient, pastillesEtapes, blocEtapes, basculerIA } from "./whatsapp-etapes.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
+// Écran fluide (29.11.2026) : mise à jour sur place au lieu d'un redessin complet, fils gardés en mémoire, bulle « envoi en cours ».
+import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES } from "../whatsapp-direct-calc.mjs";
+import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
 
 let filtre = null;
-const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+// Après un geste (ranger, ignorer, envoyer, changer de filtre) ou une minuterie : l'écran se met à jour sur place s'il montre toujours la même
+// conversation, sinon il se refait (navigation).
+const rafraichir = (plan = {}) => {
+  void actualiserWhatsApp(plan).then((fait) => fait || window.dispatchEvent(new HashChangeEvent("hashchange")));
+};
 // Ce qui doit survivre à un redessin de l'écran (synchronisation, Realtime), par identifiant de proposition :
 //   brouillons : le texte modifié par Nani, remis dans la zone au rendu suivant ;
 //   envoisIncertains : un envoi au résultat inconnu (délai dépassé, coupure), le bouton Envoyer ne se rallume pas ;
@@ -83,7 +90,7 @@ function ligneConversation(c, prop, ouverte) {
     : h("span", { class: `wa-conv-etat ${et.cle}` }, et.libelle ? tr(et.libelle) : "");
   return h(
     "li",
-    null,
+    { "data-conv": c.id },
     h(
       "a",
       // La ligne touchée se marque tout de suite, avant que la conversation arrive (lot 2, design n° 13).
@@ -412,6 +419,7 @@ async function versPressePapiers(texte) {
 async function copierFait(bouton, texte) {
   try {
     await versPressePapiers(texte);
+    ephemere(bouton, 1600);
     bouton.classList.add("copie");
     bouton.setAttribute("aria-label", tr("Copié : {texte}", { texte }));
     const marque = bouton.querySelector(".wa-fait-copier");
@@ -848,13 +856,24 @@ function blocMedia(media) {
   return h("figure", { class: "wa-fichier" }, h("button", { type: "button", class: "secondaire petit", onclick: () => ouvrirMedia(media) }, icone(e === "document" ? "trombone" : "fleche", 16), libelle), legende);
 }
 
+// Mise à jour sur place (29.11.2026) : les bulles affichées, par identifiant, le temps de construire l'écran neuf. Une bulle inchangée n'est
+// pas refaite : l'écran neuf ne porte qu'un repère vers elle (`vivant`), et la bulle affichée reste où elle est (image chargée, aucune hauteur
+// qui bouge, rien de retiré puis remis).
+let reprise = null;
 function bulle(m) {
   // Repère discret avant une réponse de Nani : un message du client semble manquer avant elle (migration 100).
   const repere = repereManque(m) ? h("p", { class: "wa-repere-manque" }, tr(LIBELLE_MANQUE)) : null;
+  const empreinte = `${langueActive()}|${empreinteMessage(m)}`;
+  const vivante = reprise && reprise.get(m.id);
+  if (vivante && vivante.empreinte === empreinte) {
+    const tenant = h(vivante.tagName.toLowerCase(), { "data-message": m.id, hidden: true });
+    tenant.vivant = vivante;
+    return repere && !estNonTransmis(m) ? [repere, tenant] : tenant;
+  }
   // WhatsApp n'a pas transmis ce message du client : une ligne qui renvoie au téléphone, à la place de la bulle.
   const noeud = estNonTransmis(m) ? h("p", { class: "wa-bulle entrant wa-non-transmis", "data-message": m.id, role: "note" }, icone("alerte", 16), tr(TEXTE_NON_TRANSMIS, { heure: heureBangkok(m.envoye_le) })) : bulleMessage(m);
   // Ce que la bulle montre : un redessin reprend la bulle déjà affichée si rien n'a changé (reprendreBulles).
-  noeud.empreinte = `${langueActive()}|${empreinteMessage(m)}`;
+  noeud.empreinte = empreinte;
   return repere && !estNonTransmis(m) ? [repere, noeud] : noeud;
 }
 
@@ -868,7 +887,7 @@ function bulleMessage(m) {
   const meta = [heureBangkok(m.envoye_le), m.sens === "sortant" && !auto && ORIGINES[m.origine] ? tr(ORIGINES[m.origine]) : "", m.modifie_le ? tr("modifié") : ""].filter(Boolean).join(" · ");
   return h(
     "div",
-    { class: `wa-bulle ${m.sens}${m.supprime_le ? " supprime" : ""}${m.type === "reaction" ? " reaction" : ""}${statut && statut.cle === "echec" ? " non-remis" : ""}`, "data-message": m.id },
+    { class: `wa-bulle ${m.sens}${m.supprime_le ? " supprime" : ""}${m.type === "reaction" ? " reaction" : ""}${statut && statut.cle === "echec" ? " non-remis" : ""}${estLocal(m) ? " locale" : ""}`, "data-message": m.id },
     m.supprime_le ? h("p", { class: "wa-supprime" }, tr("Supprimé par le client")) : null,
     medias.map(blocMedia),
     texte ? h("p", { class: "wa-texte" }, m.type === "reaction" ? `${tr("Réaction")} ${texte}` : texte) : !medias.length ? h("p", { class: "wa-texte wa-type" }, tr(libelleType(m.type))) : null,
@@ -887,6 +906,7 @@ async function copier(c, p, zone, bouton, deplier = null) {
   }
   try {
     await versPressePapiers(zone.value);
+    ephemere(bouton, 2500);
     bouton.classList.add("fait");
     // Le libellé reste dans son span (caché sous 380 px, audit mobile n° 3) ; l'étiquette accessible suit.
     bouton.replaceChildren(icone("coche", 20), h("span", { class: "wa-copier-texte" }, tr("Copié")));
@@ -943,7 +963,27 @@ async function envoyer(c, p, zone, bouton, apres) {
   if (!(await confirmer(tr("Envoyer cette réponse à {nom} depuis Gestion ? Elle part tout de suite du numéro de l'entreprise.", { nom: nomConversation(c, clientDe(c)) }), tr("Envoyer")))) return;
   if (!toujoursCourante(c, p)) return perimee();
   bouton.disabled = true;
-  let r = await etat.store.whatsappEnvoyer({ conversation_id: c.id, texte: zone.value, proposition_id: p.id });
+  // La bulle part tout de suite dans le fil, « envoi… » (29.11.2026) : rien n'attend la réponse de la fonction pour se voir. Elle sort du fil si
+  // rien n'est parti ; le vrai message relu la remplace (jamais deux fois le même).
+  let locale = poserLocale(c.id, zone.value);
+  const sansLocale = () => {
+    retirerLocale(locale);
+    locale = null;
+  };
+  // Le fil relu d'abord (le vrai message prend la place de la bulle, sans qu'elle disparaisse un instant), puis la bulle part si rien ne l'a
+  // remplacée : elle ne reste jamais « envoi… » sans message en base.
+  const relireSansLocale = () =>
+    actualiserWhatsApp({ tout: true }).then((fait) => {
+      sansLocale();
+      return fait ? actualiserWhatsApp({}) : window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+  let r;
+  try {
+    r = await etat.store.whatsappEnvoyer({ conversation_id: c.id, texte: zone.value, proposition_id: p.id });
+  } catch (err) {
+    // Une exception (réseau) n'est pas un refus sûr : comme un délai dépassé, le message est peut-être parti. On relit le fil.
+    r = { erreur: "reseau", message: err && err.message };
+  }
   // Un montant égal au net d'un autre service du catalogue (whatsapp-envoi, 409) : rien n'est parti. Nani confirme d'un clic, le même texte
   // repart avec cette liste, que la fonction revérifie.
   const texte = zone.value;
@@ -951,14 +991,22 @@ async function envoyer(c, p, zone, bouton, apres) {
   if (question) {
     if (!(await confirmer(tr(question.texte, question.vars), tr("Envoyer quand même")))) {
       bouton.disabled = false;
+      sansLocale();
+      rafraichir();
       toast(tr("Rien n'est parti."));
       return apres();
     }
-    if (!toujoursCourante(c, p)) return perimee();
-    r = await etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, proposition_id: p.id, montants_confirmes: question.renvoi });
+    if (!toujoursCourante(c, p)) return (sansLocale(), perimee());
+    try {
+      r = await etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, proposition_id: p.id, montants_confirmes: question.renvoi });
+    } catch (err) {
+      r = { erreur: "reseau", message: err && err.message };
+    }
   }
   if (r && r.demo) {
     bouton.disabled = false;
+    sansLocale();
+    rafraichir();
     return toast(tr("En démo, rien n'est envoyé."));
   }
   if (!r || !r.ok) {
@@ -968,9 +1016,13 @@ async function envoyer(c, p, zone, bouton, apres) {
     if (envoiIncertain(code)) {
       envoisIncertains.add(p.id);
       if (p.statut === "a_faire") p.statut = "envoi";
+      // Le message rangé « envoi » par la fonction, s'il existe, prend la place de la bulle dans le fil relu.
       toast(tr(erreurEnvoi(code)), true);
-      return rafraichir();
+      return relireSansLocale();
     }
+    // Refus sûr : rien n'est parti, la bulle sort du fil et la réponse reste là, prête à renvoyer.
+    sansLocale();
+    rafraichir();
     bouton.disabled = false;
     // Fiches partenaires illisibles côté serveur (revue PR 298) : un message clair, rien à retirer du texte.
     // « montant_interne:1500 » ou « nom_prestataire:Jade » : la valeur seule, cherchée dans le texte (une valeur sans code reste telle quelle).
@@ -989,7 +1041,8 @@ async function envoyer(c, p, zone, bouton, apres) {
   for (const x of etat.brut.whatsapp_propositions || []) if (x.conversation_id === c.id && ["a_faire", "en_cours", "envoi"].includes(x.statut)) Object.assign(x, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
   brouillons.delete(p.id);
   toast(tr("Message envoyé."));
-  rafraichir();
+  // Le fil est relu : le vrai message remplace la bulle « envoi… » sans clignoter (même place, même texte).
+  return relireSansLocale();
 }
 
 const TRAITEE_PAR = { app: N_("Répondu depuis l'app"), gestion: N_("Envoyé depuis Gestion"), outil: N_("Marquée traitée dans Gestion") };
@@ -1000,6 +1053,8 @@ async function preparer(c, bouton) {
   bouton.disabled = true;
   const r = await etat.store.whatsappPreparer(c.id);
   if (r && r.ok) {
+    // La réponse arrive « en cours » par le temps réel : d'ici là, le bouton garde son état (une mise à jour sur place ne le rallume pas).
+    ephemere(bouton, 15000);
     bouton.replaceChildren(h("span", { class: "agent-point", "aria-hidden": "true" }), tr("Préparation demandée…"));
     return toast(tr("Préparation demandée. La réponse arrive dans un instant."));
   }
@@ -1202,21 +1257,66 @@ function carteProposition(c, p, messages) {
   return section;
 }
 
-async function fil(c, prop) {
-  let messages = [];
-  let erreur = null;
+// Les messages d'une conversation, lus avec la session de la personne. Le message cité par l'adresse est chargé même s'il est ancien (PR B).
+async function lireMessages(id) {
   try {
-    // Le message cité par l'adresse est chargé même s'il est ancien (PR B).
-    messages = await etat.store.whatsappMessages(c.id, { inclure: messageCible(lireAdresse(location.hash)) });
+    return { messages: await etat.store.whatsappMessages(id, { inclure: messageCible(lireAdresse(location.hash)) }), erreur: null };
   } catch (err) {
-    erreur = err;
+    return { messages: [], erreur: err };
   }
-  const jours = grouperParJour(messages);
+}
+const cleBloc = (n, valeur) => (n && n.nodeType === 1 ? ((n.dataset.cle = valeur), n) : n);
+// Les fils récemment ouverts (passer d'une conversation à l'autre sans attendre) et celui de la conversation affichée.
+const fils = cacheFils();
+let filAffiche = null;
+// Tout ce que l'écran garde en mémoire appartient à la personne connectée : une autre session dans le même onglet (déconnexion sans
+// rechargement) repart de zéro, sans fil, brouillon ni réponse dépliée de la précédente.
+let sessionVue = null;
+function garderSession() {
+  const id = etat.session ? etat.session.id : null;
+  if (id === sessionVue) return;
+  sessionVue = id;
+  fils.vider();
+  filAffiche = null;
+  brouillons.clear();
+  envoisIncertains.clear();
+  aRetirer.clear();
+  taillesFenetre.clear();
+}
+
+// Taille de la fenêtre de messages, par conversation (fenetreMessages) : grandit quand Nani remonte, gardée pendant la session.
+const taillesFenetre = new Map();
+function plusAnciens(c) {
+  const bouton = h("button", { class: "lien wa-plus-anciens", type: "button", "data-cle": "plus-anciens" }, tr("Messages plus anciens"));
+  const charger = () => {
+    if (bouton.disabled) return;
+    bouton.disabled = true;
+    taillesFenetre.set(c.id, (taillesFenetre.get(c.id) || FENETRE_MESSAGES) + FENETRE_MESSAGES);
+    rafraichir();
+  };
+  bouton.addEventListener("click", charger);
+  // Arrivé en haut du fil, la suite se charge seule ; la lecture reste au même endroit (actualiserWhatsApp tient le repère).
+  if (typeof IntersectionObserver === "function") {
+    const io = new IntersectionObserver((e) => {
+      if (!bouton.isConnected) return io.disconnect();
+      if (e.some((x) => x.isIntersecting) && suiviFil && !suiviFil.ctrl.colle) (io.disconnect(), charger());
+    });
+    requestAnimationFrame(() => bouton.isConnected && io.observe(bouton));
+  }
+  return bouton;
+}
+
+function fil(c, prop, messages, erreur) {
+  // Longue conversation : seulement la fin, le reste en remontant (fenetreMessages).
+  const { debut } = fenetreMessages(messages, { taille: taillesFenetre.get(c.id) || FENETRE_MESSAGES, cible: messageCible(lireAdresse(location.hash)) });
+  const jours = grouperParJour(messages.slice(debut));
   lectureSeule = !peutEcrire(c);
-  const doute = envoiEnDoute(messages);
-  // Un envoi qui passera « à vérifier » (30 s) ou « expiré » (5 min) : l'écran se redessine à ce moment-là, une seule minuterie à la fois.
+  // La bulle posée au toucher de « Envoyer » n'est pas encore en base : ni « à vérifier », ni minuterie pour elle.
+  const enBase = messages.filter((m) => !estLocal(m));
+  const doute = envoiEnDoute(enBase);
+  // Un envoi qui passera « à vérifier » (30 s) ou « expiré » (5 min) : l'écran se met à jour à ce moment-là, une seule minuterie à la fois.
   clearTimeout(minuterieEnvoi);
-  const delai = prochainChangement(messages);
+  const delai = prochainChangement(enBase);
   if (delai !== null) minuterieEnvoi = setTimeout(() => /^#\/whatsapp/.test(location.hash) && rafraichir(), delai);
   const noeud = h(
     "section",
@@ -1227,16 +1327,19 @@ async function fil(c, prop) {
       { class: "wa-messages" },
       erreur ? h("p", { class: "agent-erreur" }, tr("Les messages n'ont pas pu être lus ({message})", { message: erreur.message })) : null,
       !erreur && !messages.length ? h("p", { class: "aide" }, tr("Aucun message gardé pour cette conversation.")) : null,
-      jours.map((g) => h("div", { class: "wa-jour" }, h("p", { class: "wa-jour-titre" }, h("span", null, libelleJour(g.jour))), g.messages.map(bulle))),
+      debut > 0 ? plusAnciens(c) : null,
+      jours.map((g) => h("div", { class: "wa-jour", "data-jour": g.jour }, h("p", { class: "wa-jour-titre" }, h("span", null, libelleJour(g.jour))), g.messages.map(bulle))),
       lignesTaches(c),
       cartePaiement(c),
       cartePret(c, { lectureSeule, creerDossier: creerPret(c, prop), peutRelierDans: (id) => entitesWhatsApp().some((e) => e.id === id), rafraichir })
     ),
     // Le message automatique de nuit (migration 132) n'est pas une réponse : « Préparer une réponse » reste là au matin.
-    doute ? carteVerifier(c, doute) : null,
-    carteProposition(c, prop, messages.filter((m) => !m.automatique))
+    // Des clés fixes (views/whatsapp-sur-place.mjs) : la carte reste « la réponse » quelle que soit sa forme, et celle qui a le focus est
+    // remplacée sur place une fois le focus parti, jamais doublée.
+    cleBloc(doute ? carteVerifier(c, doute) : null, "verifier"),
+    cleBloc(carteProposition(c, prop, enBase.filter((m) => !m.automatique)), "proposition")
   );
-  return { noeud, messages };
+  return noeud;
 }
 
 // Marquer lue une conversation ouverte, seulement si l'écran est vraiment sous les yeux (onglet visible). Au retour sur l'onglet, la
@@ -1246,11 +1349,16 @@ async function marquerLue(id) {
   if (!c || document.visibilityState !== "visible") return false;
   // Une conversation d'une entreprise que la personne n'administre pas reste non lue (lecture seule, migration 63).
   if (!peutEcrire(c)) return false;
+  // Tout de suite à l'écran (29.11.2026) : ouvrir une conversation n'attend plus l'écriture pour se dessiner ; la pastille et le badge tombent
+  // aussitôt. Une écriture refusée remet le compteur.
+  const avant = c.non_lus;
+  c.non_lus = 0;
   try {
     await modifier("whatsapp_conversations", c.id, { non_lus: 0 });
     return true;
   } catch (err) {
     console.warn(err);
+    if (c.non_lus === 0) c.non_lus = avant;
     return false;
   }
 }
@@ -1289,12 +1397,62 @@ export async function vueWhatsApp() {
     return racine;
   }
   suivreVisibilite();
+  garderSession();
   const { conversation: idOuvert } = lireAdresse(location.hash);
   // L'écran tel qu'il était avant ce rendu (redessin à la même adresse) : la position de la liste et de la conversation à garder.
   const avant = document.querySelector("#principal > .wa");
+  // Ouvrir la conversation la marque lue (onglet visible) : la pastille tombe tout de suite, l'écriture suit sans retenir l'affichage.
+  if (idOuvert) void marquerLue(idOuvert);
+  const existe = idOuvert ? (etat.brut.whatsapp_conversations || []).find((x) => x.id === idOuvert) : null;
+  // Une conversation déjà ouverte depuis le chargement de la page s'affiche tout de suite avec ses messages gardés en mémoire ; la base est
+  // relue juste après et l'écran se complète sur place (passage d'une conversation à l'autre instantané).
+  let lu = { messages: [], erreur: null };
+  let depuisCache = false;
+  if (existe) {
+    const cache = fils.lire(idOuvert);
+    const cible = messageCible(lireAdresse(location.hash));
+    if (cache && (!cible || cache.some((m) => m.id === cible))) ((lu = { messages: cache, erreur: null }), (depuisCache = true));
+    else lu = await lireMessages(idOuvert);
+  }
+  const vue = construire({ idOuvert, messages: lu.messages, erreur: lu.erreur, avant });
+  if (depuisCache) {
+    const placer = vue.apresInsertion;
+    vue.apresInsertion = () => {
+      if (placer) placer();
+      setTimeout(() => actualiserWhatsApp({ tout: true }), 0);
+    };
+  }
+  vue.mettreAJour = actualiserWhatsApp;
+  // Passage d'une conversation à l'autre, retour à la liste (29.11.2026) : appelé par app.mjs une fois sûr que ce rendu est le dernier. La
+  // liste déjà affichée est mise à jour sur place (défilement, lignes inchangées, focus gardés), seul le fil change. Rend l'écran affiché, ou
+  // null s'il faut remplacer l'écran (première ouverture, autre écran avant).
+  vue.integrer = () => integrer(vue);
+  return vue;
+}
+
+function integrer(vue) {
+  const live = document.querySelector("#principal > .wa");
+  if (!live || live === vue || live.classList.contains("wa-indisponible") || vue.classList.contains("wa-indisponible")) return null;
+  const listeLive = [...live.children].find((n) => n.classList.contains("wa-liste"));
+  const listeNeuve = [...vue.children].find((n) => n.classList.contains("wa-liste"));
+  if (!listeLive || !listeNeuve) return null;
+  const bilan = transposer(listeLive, listeNeuve, { recursifs: (a) => a.matches(".wa-conversations") });
+  copierAttributs(listeLive, listeNeuve);
+  for (const n of [...live.children]) if (n !== listeLive) n.remove();
+  live.append(...[...vue.children].filter((n) => n !== listeNeuve));
+  copierAttributs(live, vue);
+  live.apresInsertion = vue.apresInsertion;
+  live.mettreAJour = vue.mettreAJour;
+  live.integrer = null;
+  if (bilan.differes.length) reprendreApresFocus(live);
+  return live;
+}
+
+// L'écran, construit d'un bloc à partir des données en mémoire et des messages lus : sans attente, pour qu'une mise à jour sur place se
+// fasse dans la même tâche (rien d'affiché à moitié). `surPlace` : l'écran neuf sert seulement de modèle à l'écran affiché.
+function construire({ idOuvert, messages, erreur, avant, surPlace = false }) {
+  const racine = h("div", { class: "wa", "data-titre": tr("WhatsApp") });
   const defilListe = avant ? (avant.querySelector(".wa-liste") || {}).scrollTop || 0 : 0;
-  // Ouvrir la conversation la marque lue (onglet visible), avant de dessiner la liste et le badge.
-  if (idOuvert) await marquerLue(idOuvert);
   // Ce que ce rendu montre de la conversation ouverte : le retour sur l'onglet ne marque lu que si rien n'est arrivé depuis.
   const vue = idOuvert ? (etat.brut.whatsapp_conversations || []).find((x) => x.id === idOuvert) : null;
   affiche = vue ? { id: idOuvert, dernier: vue.dernier_message_le || null } : null;
@@ -1370,8 +1528,17 @@ export async function vueWhatsApp() {
     racine.append(h("section", { class: "wa-fil wa-fil-vide" }, h("a", { class: "bouton-icone lien wa-retour", href: "#/whatsapp", "aria-label": tr("Retour aux conversations") }, icone("retour", 22)), h("p", { class: "aide" }, tr("Cette conversation n'existe plus ou n'est pas dans vos entreprises."))));
   } else if (ouverte) {
     racine.classList.add("avec-fil");
-    const { noeud, messages } = await fil(ouverte, courantes.get(ouverte.id) || null);
+    const noeud = fil(ouverte, courantes.get(ouverte.id) || null, messages, erreur);
     racine.append(noeud);
+    // Ce que l'écran montre, gardé pour la mise à jour sur place et pour rouvrir la conversation sans attendre.
+    filAffiche = { id: ouverte.id, messages };
+    if (!erreur) fils.garder(ouverte.id, messages);
+    // Mise à jour sur place : le défilement est tenu par actualiserWhatsApp, pas de placement ici.
+    if (surPlace) {
+      racine.dataset.conversation = ouverte.id;
+      racine.dataset.dernier = messages.length ? messages[messages.length - 1].id : "";
+      return racine;
+    }
     // Défilement (23.11.2026) : à l'ouverture, le dernier message ; ensuite, la conversation reste en bas tant que Nani n'a pas fait défiler
     // elle-même (images qui arrivent, message reçu). Si elle lit plus haut, rien ne la déplace : « Nouveaux messages ↓ » apparaît.
     const dernier = messages.length ? messages[messages.length - 1].id : "";
@@ -1408,13 +1575,15 @@ export async function vueWhatsApp() {
       // Un redessin (message reçu, synchronisation) reprend les bulles inchangées de l'écran qu'il remplace : leurs photos restent chargées.
       // Fait ici seulement, une fois l'ancien écran retiré : un rendu abandonné (un plus récent a pris le relais) ne lui vole rien.
       if (ancienneZone) reprendreBulles(ancienneZone, zone);
-      const colonne = racine.querySelector(".wa-liste");
+      // L'écran affiché : celui-ci, ou l'écran déjà en place qui l'a intégré (passage d'une conversation à l'autre, integrer).
+      const cadre = racine.isConnected ? racine : document.querySelector("#principal > .wa") || racine;
+      const colonne = cadre.querySelector(".wa-liste");
       if (colonne && defilListe) colonne.scrollTop = defilListe;
       if (suiviFil) suiviFil.ctrl.arreter();
       const ctrl = suivreFil(zone, { cibleFenetre: cibleTelephone, bouton });
       suiviFil = { zone, ctrl, bouton };
       // Montré, le message quitte l'adresse : un rechargement ou un redessin ne ramène plus dessus.
-      if (cle && cle !== messageMontre && montrerMessage(racine, cible)) {
+      if (cle && cle !== messageMontre && montrerMessage(cadre, cible)) {
         messageMontre = cle;
         history.replaceState(null, "", adresseConversation(ouverte));
         return void ctrl.garder(ctrl.instantane());
@@ -1423,6 +1592,8 @@ export async function vueWhatsApp() {
       else ctrl.garder(lectureAvant, { annoncer: decision === "annoncer" || dejaAnnonce });
     };
   } else {
+    filAffiche = null;
+    if (surPlace) return racine;
     if (suiviFil) (suiviFil.ctrl.arreter(), (suiviFil = null));
     racine.append(h("section", { class: "wa-fil wa-fil-vide seulement-bureau" }, h("p", { class: "aide" }, tr("Choisissez une conversation."))));
     // La liste garde sa position entre deux rendus.
@@ -1433,4 +1604,161 @@ export async function vueWhatsApp() {
       }), 0);
   }
   return racine;
+}
+
+// ---- Mise à jour sur place (29.11.2026) ----------------------------------------------------------------------------------------------
+// Un message reçu, un statut « remis » ou « lu », une réponse préparée, une relecture au retour sur l'onglet : l'écran affiché est mis à jour
+// morceau par morceau (views/whatsapp-sur-place.mjs) au lieu d'être refait. La liste garde son défilement, le fil garde sa position, le
+// brouillon, le curseur, le focus et le clavier du téléphone restent. Un morceau changé qui a le focus (réponse en cours de frappe, nom en
+// cours de saisie) attend que le focus le quitte ; tout le reste se met à jour tout de suite, messages compris.
+// `plan` (app.mjs, whatsapp-direct-calc.mjs) : { tout } relit tous les messages de la conversation ouverte, { ids, retires } seulement ceux-là ;
+// sans rien, seule la boîte en mémoire est redessinée. Rend faux si l'écran doit être refait (autre conversation, écran absent).
+let fileMaj = Promise.resolve(true);
+let planEnAttente = null;
+let promesseEnAttente = null;
+const unir = (a, b) => ({ tout: !!(a.tout || b.tout), ids: [...new Set([...(a.ids || []), ...(b.ids || [])])], retires: [...new Set([...(a.retires || []), ...(b.retires || [])])] });
+function ecranSurPlace() {
+  const live = document.querySelector("#principal > .wa");
+  if (!live || live.classList.contains("wa-indisponible") || !/^#\/whatsapp/.test(location.hash) || !etat.brut || !etat.brut.whatsapp_disponible) return null;
+  return surPlacePossible({ affichee: live.dataset.conversation || "", voulue: lireAdresse(location.hash).conversation || "" }) ? live : null;
+}
+export function actualiserWhatsApp(plan = {}) {
+  if (!ecranSurPlace()) return Promise.resolve(false);
+  // Une mise à jour à la fois ; ce qui arrive pendant ce temps se regroupe en une seule suivante (rien n'est perdu).
+  if (planEnAttente) {
+    planEnAttente = unir(planEnAttente, plan);
+    return promesseEnAttente;
+  }
+  planEnAttente = unir({}, plan);
+  promesseEnAttente = fileMaj = fileMaj.then(() => {
+    const p = planEnAttente;
+    planEnAttente = null;
+    return majSurPlace(p).catch((err) => (console.warn(err), false));
+  });
+  return promesseEnAttente;
+}
+
+// Le fil relu en entier (les 500 derniers, comme whatsappMessages) : au-delà, les plus anciens déjà affichés restent.
+const toutRelu = (affiches, relus) => fusionnerMessages(affiches, { relus, tout: true, tronque: relus.length >= 500 });
+async function majSurPlace(plan) {
+  const live = ecranSurPlace();
+  if (!live) return false;
+  if ((etat.session ? etat.session.id : null) !== sessionVue) return false;
+  const idOuvert = lireAdresse(location.hash).conversation || "";
+  if (idOuvert) void marquerLue(idOuvert);
+  const existe = idOuvert ? (etat.brut.whatsapp_conversations || []).find((x) => x.id === idOuvert) : null;
+  const memeFil = !!filAffiche && filAffiche.id === idOuvert;
+  let messages = memeFil ? filAffiche.messages : [];
+  let erreur = null;
+  if (existe) {
+    try {
+      if (plan.tout || !memeFil) messages = toutRelu(messages, await etat.store.whatsappMessages(idOuvert));
+      else if (plan.ids.length || plan.retires.length) {
+        // Seulement les messages annoncés (Realtime) ; sans lecture par identifiants (colonne absente, démonstration), tout le fil.
+        const relus = plan.ids.length && etat.store.whatsappMessagesIds ? await etat.store.whatsappMessagesIds(idOuvert, plan.ids) : [];
+        messages = relus === null ? toutRelu(messages, await etat.store.whatsappMessages(idOuvert)) : fusionnerMessages(messages, { relus, retires: plan.retires });
+      }
+    } catch (err) {
+      // Réseau coupé : les messages déjà affichés restent, la relecture suivante (retour du réseau, repli) complète.
+      console.warn(err);
+      if (!messages.length) erreur = err;
+    }
+  }
+  // Une navigation pendant la lecture : c'est elle qui dessine.
+  if (document.querySelector("#principal > .wa") !== live || (lireAdresse(location.hash).conversation || "") !== idOuvert) return true;
+  // Les bulles « envoi en cours » posées ou retirées pendant la lecture : la liste la plus récente fait foi.
+  if (filAffiche && filAffiche.id === idOuvert) messages = fusionnerMessages(messages.filter((m) => !estLocal(m)), { relus: filAffiche.messages.filter(estLocal) });
+  const zoneAvant = live.querySelector(".wa-messages");
+  const suivi = suiviFil && suiviFil.zone === zoneAvant && !suiviFil.ctrl.arrete ? suiviFil : null;
+  // Lu avant de toucher au fil : la personne est-elle en bas, ou lit-elle plus haut ?
+  const colle = suivi ? suivi.ctrl.colle : true;
+  // Ce que Nani lit plus haut : la même bulle reste au même endroit, même si des messages plus anciens s'ajoutent au-dessus.
+  const lecture = suivi && !colle ? suivi.ctrl.instantane() : null;
+  const dernierAvant = live.dataset.dernier || "";
+  reprise = new Map([...live.querySelectorAll(".wa-messages [data-message]")].filter((b) => b.empreinte).map((b) => [b.dataset.message, b]));
+  const dejaAffichees = [...reprise.keys()];
+  let neuf;
+  try {
+    neuf = construire({ idOuvert, messages, erreur, avant: live, surPlace: true });
+  } finally {
+    reprise = null;
+  }
+  const bilan = transposer(live, neuf, {
+    recursifs: (a) => a.matches(".wa-liste, .wa-fil, .wa-messages, .wa-jour, .wa-conversations"),
+    garderToujours: (a) => a.nodeType === 1 && a.classList.contains("wa-nouveaux"),
+  });
+  // Une bulle reprise qui n'a pas trouvé sa place (nouvelle journée, par exemple) : la bulle affichée prend la place de son repère.
+  for (const t of live.querySelectorAll(".wa-messages [data-message][hidden]")) if (t.vivant) t.replaceWith(t.vivant);
+  // Les messages arrivés depuis l'écran d'avant entrent en fondu (pas ceux d'une fenêtre agrandie vers le haut).
+  if (dernierAvant) {
+    const connues = new Set(dejaAffichees);
+    const bulles = [...live.querySelectorAll(".wa-messages .wa-bulle[data-message]")];
+    const iAvant = bulles.findIndex((b) => b.dataset.message === dernierAvant);
+    for (const b of bulles.slice(iAvant + 1)) {
+      if (connues.has(b.dataset.message)) continue;
+      b.classList.add("wa-arrivee");
+      b.addEventListener("animationend", () => b.classList.remove("wa-arrivee"), { once: true });
+    }
+  }
+  for (const k of ["conversation", "dernier"]) {
+    if (neuf.dataset[k] !== undefined) live.dataset[k] = neuf.dataset[k];
+    else delete live.dataset[k];
+  }
+  live.classList.toggle("avec-fil", neuf.classList.contains("avec-fil"));
+  // Le bouton « Nouveaux messages » reste le dernier du fil.
+  if (suivi && suivi.bouton && suivi.bouton.parentNode === zoneAvant && zoneAvant.lastElementChild !== suivi.bouton) zoneAvant.append(suivi.bouton);
+  if (suivi && live.querySelector(".wa-messages") === zoneAvant) {
+    suivi.ctrl.observer();
+    const dernier = live.dataset.dernier || "";
+    if (dernier && dernier !== dernierAvant) {
+      const m = messages[messages.length - 1];
+      const deMoi = !!m && m.sens === "sortant" && m.origine === "gestion";
+      // En bas, ou un message que Nani vient d'envoyer : le fil descend. Plus haut : rien ne bouge, « Nouveaux messages ↓ » apparaît.
+      if (colle || deMoi) suivi.ctrl.bas();
+      else {
+        suivi.ctrl.garder(lecture, { annoncer: true });
+      }
+    } else if (lecture) suivi.ctrl.garder(lecture, { annoncer: !!(suivi.bouton && !suivi.bouton.hidden) });
+  }
+  if (bilan.differes.length) reprendreApresFocus(live);
+  return true;
+}
+
+// Un morceau changé gardé tel quel parce qu'il a le focus ou montre un retour bref (« Copié ») : il se met à jour dès que c'est fini.
+function reprendreApresFocus(live) {
+  if (live.repriseFocus) return;
+  live.repriseFocus = true;
+  const fin = () => {
+    live.removeEventListener("focusout", fin);
+    document.removeEventListener("wa-ephemere-fin", fin);
+    live.repriseFocus = false;
+    // Le focus part d'un champ vers un autre : on attend qu'il soit posé.
+    setTimeout(() => live.isConnected && actualiserWhatsApp({}), 0);
+  };
+  live.addEventListener("focusout", fin);
+  document.addEventListener("wa-ephemere-fin", fin);
+}
+// Retour bref sur un bouton (« Copié », « Préparation demandée… ») : la mise à jour sur place ne le remplace pas avant la fin.
+function ephemere(bouton, ms) {
+  bouton.dataset.ephemere = "";
+  clearTimeout(bouton.finEphemere);
+  bouton.finEphemere = setTimeout(() => {
+    delete bouton.dataset.ephemere;
+    document.dispatchEvent(new Event("wa-ephemere-fin"));
+  }, ms);
+}
+
+// La bulle « envoi en cours » (envoyer) : posée tout de suite dans le fil affiché, retirée si rien n'est parti, remplacée par le vrai message
+// dès qu'il est relu (fusionnerMessages : jamais deux fois).
+let numeroLocal = 0;
+function poserLocale(conversationId, texte) {
+  if (!filAffiche || filAffiche.id !== conversationId) return null;
+  const m = bulleLocale({ conversationId, texte, n: ++numeroLocal });
+  filAffiche = { id: conversationId, messages: fusionnerMessages(filAffiche.messages, { relus: [m] }) };
+  void actualiserWhatsApp({});
+  return m;
+}
+function retirerLocale(m) {
+  if (!m || !filAffiche || filAffiche.id !== m.conversation_id) return;
+  filAffiche = { id: filAffiche.id, messages: filAffiche.messages.filter((x) => x.id !== m.id) };
 }

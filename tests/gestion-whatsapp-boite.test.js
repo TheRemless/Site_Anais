@@ -312,7 +312,7 @@ test("envoi : erreurs du serveur, résultat inconnu sans « réessayez », conte
   for (const code of ["non_connecte", "droit_manquant", "contenu_interne", "fenetre_fermee", "non_configure", "numero_inconnu", "telnyx_refuse", "base", "deja_traitee"]) assert.equal(W.envoiIncertain(code), false, code);
   for (const code of Object.keys(W.ERREURS_ENVOI)) if (W.envoiIncertain(code)) assert.doesNotMatch(W.ERREURS_ENVOI[code], /[Rr]éessayez(?! )|réessayez dans/, code);
   const vue = source("views/whatsapp.mjs");
-  assert.match(vue, /if \(envoiIncertain\(code\)\) \{\s+envoisIncertains\.add\(p\.id\);[\s\S]{0,200}return rafraichir\(\);\s+\}\s+bouton\.disabled = false;/, "après un résultat inconnu, Envoyer ne se rallume pas et le fil montre le message à vérifier");
+  assert.match(vue, /if \(envoiIncertain\(code\)\) \{\s+envoisIncertains\.add\(p\.id\);[\s\S]{0,400}return relireSansLocale\(\);\s+\}[\s\S]{0,200}bouton\.disabled = false;/, "après un résultat inconnu, Envoyer ne se rallume pas et le fil relu montre le message à vérifier");
   assert.match(vue, /boutonEnvoyer\.disabled = !ok\.ok \|\| reste\.length > 0 \|\| incertain;/);
   assert.match(vue, /const brut = \(\(r && r\.a_retirer\) \|\| \[\]\)\.filter\(\(x\) => x !== LECTURE_IMPOSSIBLE && x !== CONTROLE_IMPOSSIBLE\);/, "a_retirer gardé (sans la lecture impossible)");
   assert.match(vue, /aRetirer\.set\(p\.id, \{ \.\.\.b, noms: \[\.\.\.b\.noms/, "… et affiché sous le texte, valeurs sans leur code");
@@ -621,10 +621,11 @@ test("temps réel : canal Supabase qui se répare (retrait, jeton rafraîchi, r�
 
 test("temps réel : branchement dans l'outil (attente courte, relecture ciblée, repli, réveil, pastille)", () => {
   const app = source("app.mjs");
-  assert.match(app, /attenteWhatsApp = setTimeout\(\(\) => relireWhatsApp\(\{ redessiner: true \}\), ATTENTE_WHATSAPP_MS\);/);
+  // Un lot d'événements (29.11.2026) : la boîte et seulement les messages annoncés de la conversation ouverte (tests/gestion-whatsapp-fluide.test.js).
+  assert.match(app, /attenteWhatsApp = setTimeout\(\(\) => \{\n      const lot = evenementsWhatsApp;\n      evenementsWhatsApp = \[\];\n      relireWhatsApp\(\{ evenements: lot \}\);\n    \}, ATTENTE_WHATSAPP_MS\);/);
   assert.match(app, /appliquerWhatsApp\(await etat\.store\.chargerWhatsApp\(\)\)/);
   assert.doesNotMatch(app.slice(app.indexOf("async function relireWhatsApp")), /^\s*const r = await actualiser\(true\);/m, "plus de relecture complète pour un événement WhatsApp");
-  assert.match(app, /repli = setInterval\(\(\) => document\.visibilityState === "visible" && relireWhatsApp\(\), ms\);/);
+  assert.match(app, /repli = setInterval\(\(\) => document\.visibilityState === "visible" && relireWhatsApp\(\{ redessiner: surWhatsApp\(\) \}\), ms\);/);
   assert.match(app, /window\.addEventListener\("online", reveiller\);/);
   assert.match(app, /window\.addEventListener\("pageshow", \(e\) => e\.persisted && reveiller\(\)\);/);
   assert.match(source("views/whatsapp.mjs"), /tr\("Mise à jour toutes les 5 s"\)/);

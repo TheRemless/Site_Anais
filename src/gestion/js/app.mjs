@@ -19,6 +19,7 @@ import { bandeauSauvegarde } from "./views/bandeau-sauvegarde.mjs";
 import { lecteurWhatsApp, badgeWhatsApp, TABLES_WHATSAPP } from "./whatsapp-calc.mjs";
 import { CLE_RETOUR_ENTITE, entrepriseAAfficher } from "./whatsapp-relie-calc.mjs";
 import { ATTENTE_WHATSAPP_MS, intervalleRepli, signatureWhatsApp, directCoupe } from "./direct-reprise-calc.mjs";
+import { lireEvenement, planMessages } from "./whatsapp-direct-calc.mjs";
 import { etatBoutonPlus } from "./mobile-calc.mjs";
 
 // Chaque écran se charge à sa première visite : le premier affichage n'attend que l'accueil.
@@ -893,7 +894,11 @@ async function afficher() {
   } finally {
     clearTimeout(attente);
   }
-  principal.replaceChildren(noeud);
+  // Un écran qui sait s'intégrer à celui déjà affiché (WhatsApp : passer d'une conversation à l'autre garde la liste telle quelle) le fait ici,
+  // une fois sûr que ce rendu est le dernier ; sinon il remplace l'écran.
+  const integre = typeof noeud.integrer === "function" ? noeud.integrer() : null;
+  if (integre) noeud = integre;
+  else principal.replaceChildren(noeud);
   // Un nouvel écran : rien n'y est encore touché (un écran de saisie vide ne retient pas le rechargement d'une nouvelle version).
   nouvelEcran();
   principal.className = [noeud.dataset && noeud.dataset.large ? "large" : "", noeud.dataset && noeud.dataset.plein ? "plein" : ""].filter(Boolean).join(" ");
@@ -1143,6 +1148,18 @@ function ecranLibre() {
   return ecranDeLecture(location.hash) && !saisieEnCours() && !document.querySelector(".modal-fond") && !curseurDansUnChamp();
 }
 suivreSaisies();
+// L'écran WhatsApp se met à jour sur place (29.11.2026) : `mettreAJour` est posé par l'écran lui-même (views/whatsapp.mjs). Rend vrai si c'est
+// fait ; faux si l'écran doit être refait (pas d'écran WhatsApp affiché, autre conversation à l'adresse).
+async function majWhatsAppSurPlace(plan = {}) {
+  const vue = document.querySelector("#principal > .wa");
+  if (!vue || typeof vue.mettreAJour !== "function") return false;
+  try {
+    return await vue.mettreAJour(plan);
+  } catch (err) {
+    console.warn(err);
+    return false;
+  }
+}
 function surveillerDonnees() {
   let derniere = 0;
   let derniereReussite = Date.now();
@@ -1197,7 +1214,11 @@ function surveillerDonnees() {
     // Sur l'écran WhatsApp, la conversation se redessine sous les yeux : pas d'annonce en plus.
     const messagesWa = resultat === "modifie" && !/^#\/whatsapp/.test(location.hash) ? nouvellesDemandes(whatsappAvant, whatsappNonLus()) : 0;
     if (messagesWa) annoncerWhatsApp(messagesWa);
-    if (aRedessiner && etat.session && ecranLibre()) {
+    // Écran WhatsApp : mis à jour sur place, même pendant une saisie (le morceau qui a le focus attend, le reste suit).
+    if (aRedessiner && etat.session && (await majWhatsAppSurPlace())) {
+      retenir(false);
+      annoncer = false;
+    } else if (aRedessiner && etat.session && ecranLibre()) {
       retenir(false);
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       // Une demande du site arrivée se dit comme telle ; un autre changement reste « Données mises à jour ».
@@ -1208,8 +1229,10 @@ function surveillerDonnees() {
     return { resultat, erreur };
   };
   // Un redessin retenu par une saisie (fenêtre ouverte, champ en cours) se fait dès qu'elle est finie, sans attendre la relecture suivante.
-  setInterval(() => {
-    if (!aRedessiner || !etat.session || !ecranLibre()) return;
+  setInterval(async () => {
+    if (!aRedessiner || !etat.session) return;
+    if (await majWhatsAppSurPlace()) return void (retenir(false), (annoncer = false));
+    if (!ecranLibre()) return;
     retenir(false);
     annoncer = false;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -1238,10 +1261,12 @@ function surveillerDonnees() {
   const lecteurQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
   let lectureWhatsApp = false;
   let encoreWhatsApp = null;
-  async function relireWhatsApp({ redessiner = false } = {}) {
+  // `redessiner` : relire aussi tous les messages de la conversation ouverte (retour sur l'onglet, canal revenu, repli). `evenements` : ce que
+  // Realtime a annoncé (lireEvenement), pour ne relire que les messages concernés de la conversation ouverte.
+  async function relireWhatsApp({ redessiner = false, evenements = [] } = {}) {
     if (!etat.session || !etat.store.chargerWhatsApp || !lecteurQuelquePart()) return;
     // Une relecture à la fois ; ce qui arrive pendant la lecture la fait refaire juste après (rien n'est perdu).
-    if (lectureWhatsApp) return void (encoreWhatsApp = { redessiner: redessiner || (encoreWhatsApp && encoreWhatsApp.redessiner) });
+    if (lectureWhatsApp) return void (encoreWhatsApp = { redessiner: redessiner || !!(encoreWhatsApp && encoreWhatsApp.redessiner), evenements: [...((encoreWhatsApp && encoreWhatsApp.evenements) || []), ...evenements] });
     lectureWhatsApp = true;
     const signatureAvant = signatureWhatsApp(etat.brut);
     const nonLusAvant = whatsappNonLus();
@@ -1258,13 +1283,18 @@ function surveillerDonnees() {
     }
     if (panne) return;
     // Une écriture était en cours (marquer lu, ranger) : on relit un peu plus tard plutôt que de perdre l'événement.
-    if (!applique) return void setTimeout(() => relireWhatsApp({ redessiner }), 300);
+    if (!applique) return void setTimeout(() => relireWhatsApp({ redessiner, evenements }), 300);
     if (document.querySelector(".coque")) majBadges();
     const arrivees = surWhatsApp() ? 0 : nouvellesDemandes(nonLusAvant, whatsappNonLus());
     if (arrivees) annoncerWhatsApp(arrivees);
-    if (surWhatsApp() && (redessiner || signatureWhatsApp(etat.brut) !== signatureAvant)) {
-      // Rien à perdre : tout de suite. Une saisie en cours (réponse modifiée, curseur dans la zone) : dès qu'elle est finie (voir plus haut).
-      if (ecranLibre()) window.dispatchEvent(new HashChangeEvent("hashchange"));
+    const ouverte = surWhatsApp() ? new URLSearchParams(location.hash.split("?")[1] || "").get("c") || "" : "";
+    const plan = redessiner ? { tout: !!ouverte } : planMessages(evenements, ouverte);
+    const messagesAVoir = plan.tout || plan.ids.length > 0 || plan.retires.length > 0;
+    if (surWhatsApp() && (messagesAVoir || signatureWhatsApp(etat.brut) !== signatureAvant)) {
+      // Sur place : seuls les morceaux changés bougent, le brouillon, le curseur et le défilement restent (views/whatsapp.mjs). Sinon (écran
+      // pas encore affiché) : tout de suite s'il n'y a rien à perdre, ou dès que la saisie est finie (voir plus haut).
+      if (await majWhatsAppSurPlace(plan)) retenir(false);
+      else if (ecranLibre()) window.dispatchEvent(new HashChangeEvent("hashchange"));
       else retenir(true);
     }
     if (encoreWhatsApp) {
@@ -1274,9 +1304,17 @@ function surveillerDonnees() {
     }
   }
   let attenteWhatsApp = null;
-  const changementWhatsApp = () => {
+  let evenementsWhatsApp = [];
+  // Plusieurs lignes changent ensemble (message, conversation, proposition) : un seul passage après ATTENTE_WHATSAPP_MS, qui relit la boîte et
+  // seulement les messages annoncés de la conversation ouverte. La charge utile ne sert qu'à savoir quoi relire (lireEvenement).
+  const changementWhatsApp = (table, charge) => {
+    evenementsWhatsApp.push(lireEvenement(table, charge));
     clearTimeout(attenteWhatsApp);
-    attenteWhatsApp = setTimeout(() => relireWhatsApp({ redessiner: true }), ATTENTE_WHATSAPP_MS);
+    attenteWhatsApp = setTimeout(() => {
+      const lot = evenementsWhatsApp;
+      evenementsWhatsApp = [];
+      relireWhatsApp({ evenements: lot });
+    }, ATTENTE_WHATSAPP_MS);
   };
   // Repli tant que le canal WhatsApp n'est pas SUBSCRIBED : relecture ciblée toutes les 5 s sur l'écran WhatsApp, toutes les 20 s ailleurs
   // (badge). La pastille « Direct coupé » de l'écran suit l'état du canal.
@@ -1290,7 +1328,8 @@ function surveillerDonnees() {
     clearInterval(repli);
     repli = null;
     repliMs = ms;
-    if (ms) repli = setInterval(() => document.visibilityState === "visible" && relireWhatsApp(), ms);
+    // Sur l'écran WhatsApp, le fil ouvert est relu aussi : un statut « remis » ou « lu » ne change pas la liste, il se verrait sinon trop tard.
+    if (ms) repli = setInterval(() => document.visibilityState === "visible" && relireWhatsApp({ redessiner: surWhatsApp() }), ms);
   };
   // Le canal revient (« abonné » après une coupure ou une reconnexion forcée) : rien de ce qui est arrivé entre-temps n'a été annoncé, on
   // relit (audit I10). Le canal ne signale que les changements : un « abonné » après le premier est toujours un retour.

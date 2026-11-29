@@ -334,7 +334,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     const creer = () => {
       const moi = sb.channel(nom);
       ch = moi;
-      for (const t of tables) moi.on("postgres_changes", { event: "*", schema: "public", table: t }, () => rappel(t));
+      // La charge utile suit le nom de la table (29.11.2026) : l'écran WhatsApp n'y lit que l'identifiant de la ligne et sa conversation, pour
+      // ne relire que ce qui a changé ; le contenu est toujours relu avec la session. Les autres écoutes ne lisent que la table (signature inchangée).
+      for (const t of tables) moi.on("postgres_changes", { event: "*", schema: "public", table: t }, (charge) => rappel(t, charge));
       moi.subscribe((statut, err) => {
         // Un canal retiré par nous (réabonnement, arrêt) envoie CLOSED : ce n'est plus le canal courant, on l'ignore.
         if (arrete || moi !== ch) return;
@@ -468,6 +470,16 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         requete(colonnes).gt("envoye_le", t).order("envoye_le", { ascending: true }).limit(FENETRE_MESSAGE),
       ]);
       return fusionnerFenetre(lus, [...verifie(avant).reverse(), ...verifie(apres)]);
+    },
+    // Quelques messages d'une conversation, par identifiant (100 au plus) : ceux que Realtime vient d'annoncer (nouveau message, statut « remis »
+    // ou « lu »), au lieu des 500 derniers. Mêmes colonnes que whatsappMessages. null si une colonne manque (migration pas appliquée) : l'écran
+    // relit alors le fil entier, qui sait s'en passer.
+    async whatsappMessagesIds(conversationId, ids) {
+      const liste = [...new Set(ids || [])].filter(Boolean).slice(0, 100);
+      if (!liste.length) return [];
+      const r = await sb.from("whatsapp_messages").select("id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le, statut_envoi, erreur_envoi, statut_le, repere, automatique").eq("conversation_id", conversationId).in("id", liste);
+      if (["statut_envoi", "erreur_envoi", "statut_le", "repere", "automatique"].some((c) => colonneAbsente(r.error, c))) return null;
+      return verifie(r);
     },
     // Le dernier message du client d'une conversation (sa date seulement), pour la fenêtre de 24 h du point du soir : une ligne lue au lieu de
     // 500. null s'il n'a jamais écrit ; une erreur de lecture est levée (elle n'est jamais prise pour une fenêtre fermée).

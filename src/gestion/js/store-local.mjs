@@ -800,6 +800,12 @@ export function creer() {
       const d = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && m.sens === "entrant").map((m) => m.envoye_le).sort().pop();
       return d || null;
     },
+    // Comme la base : quelques messages par identifiant, ceux de cette conversation seulement.
+    async whatsappMessagesIds(conversationId, ids) {
+      if (!conversationLue(conversationId)) return [];
+      const voulus = new Set(ids || []);
+      return structuredClone(data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && voulus.has(m.id)));
+    },
     async whatsappMessages(conversationId) {
       if (!conversationLue(conversationId)) return [];
       return structuredClone(data.whatsapp_messages.filter((m) => m.conversation_id === conversationId).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le)));

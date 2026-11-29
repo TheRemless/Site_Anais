@@ -1,0 +1,110 @@
+// Écran WhatsApp fluide (29.11.2026, Jérémy : « pas fluide du tout », « rien de saccadé, à jour en temps réel même quand on reste dans
+// une discussion »). Partie calcul, sans écran, testée par tests/gestion-whatsapp-fluide.test.js :
+//   - ce qu'un lot d'événements Realtime demande de relire (la boîte, les messages de la conversation ouverte, tout ou seulement certains) ;
+//   - la fusion des messages relus avec ceux déjà affichés (par id, dans l'ordre d'envoi) ;
+//   - la bulle « en cours d'envoi » posée avant la réponse de la fonction, retirée dès que le vrai message est là (jamais de doublon) ;
+//   - les fils gardés en mémoire pour passer d'une conversation à l'autre sans attendre le réseau.
+
+// Identifiant d'une bulle posée par l'écran avant la réponse de whatsapp-envoi : jamais un id de la base.
+export const PREFIXE_LOCAL = "local:";
+export const estLocal = (m) => !!m && typeof m.id === "string" && m.id.startsWith(PREFIXE_LOCAL);
+
+// Un événement Realtime (table + charge utile de supabase-js) réduit à ce qui compte pour l'écran. La charge utile ne sert qu'à savoir quoi
+// relire, jamais comme contenu : l'écran relit la ligne avec la session de la personne (mêmes règles que la base).
+export function lireEvenement(table, charge) {
+  const neuf = (charge && charge.new) || {};
+  const vieux = (charge && charge.old) || {};
+  const type = (charge && charge.eventType) || "";
+  if (table === "whatsapp_messages") {
+    return { table, message: neuf.id || vieux.id || null, conversation: neuf.conversation_id || vieux.conversation_id || null, retire: type === "DELETE" };
+  }
+  if (table === "whatsapp_conversations") return { table, conversation: neuf.id || vieux.id || null };
+  return { table };
+}
+
+// Ce qu'un lot d'événements demande pour la conversation ouverte : `tout` (relire ses messages), des `ids` précis, ou rien.
+// Un message dont on ne sait pas la conversation (suppression sans l'ancienne ligne complète, charge utile absente en démonstration) fait
+// tout relire : mieux vaut une lecture de trop qu'un message manqué.
+export function planMessages(evenements, ouverte) {
+  const plan = { tout: false, ids: [], retires: [] };
+  if (!ouverte) return plan;
+  for (const e of evenements || []) {
+    if (!e || e.table !== "whatsapp_messages") continue;
+    if (!e.conversation || !e.message) {
+      plan.tout = true;
+      continue;
+    }
+    if (e.conversation !== ouverte) continue;
+    if (e.retire) plan.retires.push(e.message);
+    else if (!plan.ids.includes(e.message)) plan.ids.push(e.message);
+  }
+  if (plan.tout) return { tout: true, ids: [], retires: [] };
+  return plan;
+}
+
+const temps = (m) => Date.parse(m && m.envoye_le) || 0;
+const ordre = (a, b) => temps(a) - temps(b) || String(a.id).localeCompare(String(b.id));
+
+// Le même texte, aux espaces près : c'est ainsi qu'une bulle locale reconnaît le vrai message rangé par whatsapp-envoi.
+const pareilTexte = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === String(b || "").replace(/\s+/g, " ").trim();
+
+// Le vrai message qui remplace une bulle locale : sortant, envoyé depuis Gestion, même texte, rangé au plus tôt une minute avant elle.
+export const remplaceLocal = (local, m) => !estLocal(m) && m.sens === "sortant" && m.origine === "gestion" && pareilTexte(m.texte, local.texte) && temps(m) >= temps(local) - 60000;
+
+// Messages affichés + messages relus. `tout` : la liste relue remplace l'ancienne (une bulle locale encore en route reste, sauf si son vrai
+// message est arrivé, ou si elle a plus de deux minutes : aucun envoi n'attend aussi longtemps sa réponse). Sinon les relus remplacent les
+// mêmes ids, les nouveaux s'ajoutent, `retires` sortent. Toujours dans l'ordre d'envoi.
+export const VIE_LOCALE_MS = 2 * 60 * 1000;
+// `tronque` : la relecture complète s'est arrêtée aux 500 derniers messages ; les messages plus anciens déjà affichés (fil agrandi vers le haut,
+// message cité par l'Assistant) restent.
+export function fusionnerMessages(affiches, { relus = [], tout = false, retires = [], maintenant = Date.now(), tronque = false } = {}) {
+  const plancher = tout && tronque && (relus || []).length ? Math.min(...relus.map(temps)) : null;
+  const base = tout ? (affiches || []).filter((m) => (estLocal(m) && maintenant - temps(m) < VIE_LOCALE_MS) || (plancher !== null && !estLocal(m) && temps(m) < plancher)) : [...(affiches || [])];
+  const parId = new Map(base.map((m) => [m.id, m]));
+  for (const id of retires) parId.delete(id);
+  for (const m of relus || []) if (m && m.id) parId.set(m.id, m);
+  const liste = [...parId.values()];
+  // Une bulle locale part dès que son vrai message est là : jamais deux fois le même message à l'écran.
+  const reels = liste.filter((m) => !estLocal(m));
+  return liste.filter((m) => !estLocal(m) || !reels.some((r) => remplaceLocal(m, r))).sort(ordre);
+}
+
+// La bulle posée tout de suite au toucher de « Envoyer » : sortante, depuis Gestion, « envoi en cours ».
+export function bulleLocale({ conversationId, texte, maintenant = Date.now(), n = 0 }) {
+  const le = new Date(maintenant).toISOString();
+  return { id: `${PREFIXE_LOCAL}${maintenant}-${n}`, conversation_id: conversationId, sens: "sortant", origine: "gestion", type: "text", texte, medias: [], envoye_le: le, modifie_le: null, supprime_le: null, statut_envoi: "envoi", erreur_envoi: null, local: true };
+}
+
+// Les fils récemment ouverts, gardés en mémoire (15 au plus) : rouvrir une conversation montre ses messages tout de suite, puis l'écran
+// relit la base et complète sur place.
+export function cacheFils({ max = 15 } = {}) {
+  const fils = new Map();
+  return {
+    lire: (id) => (id && fils.has(id) ? fils.get(id) : null),
+    garder(id, messages) {
+      if (!id) return;
+      fils.delete(id);
+      fils.set(id, (messages || []).filter((m) => !estLocal(m)));
+      while (fils.size > max) fils.delete(fils.keys().next().value);
+    },
+    oublier: (id) => fils.delete(id),
+    vider: () => fils.clear(),
+    taille: () => fils.size,
+  };
+}
+
+// Une mise à jour sur place n'est possible que si l'écran affiché montre la même chose (même conversation, ou aucune) : sinon c'est une
+// navigation, l'écran se refait.
+export const surPlacePossible = ({ affichee = "", voulue = "" } = {}) => (affichee || "") === (voulue || "");
+
+// Longues conversations : le fil ne montre que les FENETRE_MESSAGES derniers messages, puis s'agrandit d'autant à chaque « plus anciens ».
+// Le message cité par l'adresse (lien de l'Assistant) est toujours dans la fenêtre. Rend { debut, caches } : l'index du premier montré et le
+// nombre de messages plus anciens non montrés.
+export const FENETRE_MESSAGES = 150;
+export function fenetreMessages(messages, { taille = FENETRE_MESSAGES, cible = "" } = {}) {
+  const n = (messages || []).length;
+  let debut = Math.max(0, n - Math.max(1, taille));
+  const i = cible ? messages.findIndex((m) => m.id === cible) : -1;
+  if (i >= 0 && i < debut) debut = Math.max(0, i - 10);
+  return { debut, caches: debut };
+}

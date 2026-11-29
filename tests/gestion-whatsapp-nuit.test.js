@@ -271,7 +271,8 @@ test("B1 : un seul message du client la nuit, puis le message automatique : aRep
 test("B1 : le bouton « Préparer une réponse » reste affiché au matin", () => {
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   // carteProposition (et ligneSansReponse qu'elle appelle) décide sur le dernier message : elle reçoit la liste sans le message de nuit.
-  assert.match(vue, /carteProposition\(c, prop, messages\.filter\(\(m\) => !m\.automatique\)\)/);
+  // enBase : les messages sans la bulle « envoi… » posée par l'écran (29.11.2026).
+  assert.match(vue, /carteProposition\(c, prop, enBase\.filter\(\(m\) => !m\.automatique\)\)/);
   assert.equal((vue.match(/carteProposition\(c, prop, /g) || []).length, 1);
   const decisifs = nuit.filter((m) => !m.automatique);
   assert.equal(decisifs[decisifs.length - 1].sens, "entrant", "condition du bouton : le dernier message décisif est du client");
