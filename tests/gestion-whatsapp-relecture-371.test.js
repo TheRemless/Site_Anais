@@ -341,6 +341,58 @@ test("R371-10 : la ligne « Remettre le texte de cet appareil » est dans le cha
   assert.match(lire("docs/gestion/migration-136-whatsapp-brouillons.sql"), /if avant\.id is not null and avant\.frappe_le is not null and avant\.frappe_le > frappe then/);
 });
 
+// ---- Revue de code du 29.11 (suite de R371-10) : un refus n'efface pas le « sale » d'un texte tapé depuis ----------------------------------
+test("R371-10, refus : le texte tapé pendant l'écriture refusée reste à envoyer, une relecture ne le remplace pas", async () => {
+  const serveur = { conversation_id: "c5", proposition_id: null, texte: "Y, tablette", envoi_id: null, maj_le: "2026-11-29T10:00:00.000Z" };
+  let laisser;
+  let horsLigne = true;
+  const ecrits = [];
+  const store = {
+    whatsappBrouillons: async () => [{ ...serveur }],
+    whatsappGarderBrouillon: async (v) => {
+      ecrits.push(v.texte);
+      if (ecrits.length === 1) await new Promise((ok) => (laisser = ok));
+      if (v.texte === "X, téléphone") return { refuse: "plus_recent", texte: serveur.texte, envoi_id: null, maj_le: serveur.maj_le };
+      if (horsLigne) throw new Error("hors connexion");
+      Object.assign(serveur, { texte: v.texte, maj_le: "2026-11-29T10:00:05.000Z" });
+      return { maj_le: serveur.maj_le };
+    },
+  };
+  const appliques = [];
+  const champ = { mode: "libre", zone: {}, appliquer: (t) => appliques.push(t), proposerTexte: () => {} };
+  const libres = brouillonsLibres({ stockage: memoire(), proprietaire: () => "moi" });
+  const synchro = synchroBrouillons({ store, libres, brouillons: new Map(), champ: () => champ });
+  libres.garder("c5", "Y, tablette");
+  await synchro.demarrer();
+  libres.garder("c5", "X, téléphone");
+  synchro.frappe("c5", null, "X, téléphone");
+  const premier = synchro.quitter("c5");
+  await new Promise((ok) => setImmediate(ok));
+  // Pendant que l'écriture de « X » est en route, la personne continue : « X2 » attend son tour.
+  libres.garder("c5", "X2, téléphone");
+  synchro.frappe("c5", null, "X2, téléphone");
+  laisser();
+  await premier;
+  await new Promise((ok) => setImmediate(ok));
+  // « X2 » n'a pas pu partir (hors connexion). Une relecture arrive 6 s plus tard (champ sans focus, plus de frappe récente) : le champ
+  // n'est pas remplacé par la version de la tablette.
+  // Entre-temps la tablette a réécrit (« Y2 ») : sans le « sale », cet appareil prenait Y2 et « X2 » disparaissait sans être proposé.
+  Object.assign(serveur, { texte: "Y2, tablette", maj_le: "2026-11-29T10:00:03.000Z" });
+  const vrai = Date.now;
+  Date.now = () => vrai() + 6000;
+  try {
+    await synchro.relire();
+  } finally {
+    Date.now = vrai;
+  }
+  horsLigne = false;
+  assert.equal(libres.texte("c5"), "X2, téléphone", "le texte le plus récent de cet appareil reste");
+  assert.deepEqual(appliques, [], "rien n'est écrit dans le champ");
+  await synchro.quitter("c5");
+  assert.equal(ecrits.at(-1), "X2, téléphone", "il part ensuite (la base départage : plus récent, il passe ; sinon il est proposé)");
+  synchro.arreter();
+});
+
 // ---- Revue de code du 29.11 (suite de R371-10) : une horloge d'appareil décalée ne bloque plus l'enregistrement ----------------------------
 test("R371-10, horloge : l'appareil envoie l'âge de sa frappe, la base calcule l'heure sur la sienne", () => {
   const maintenant = Date.parse("2026-11-29T10:00:00Z");
