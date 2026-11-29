@@ -4,13 +4,14 @@
 import { completerReglages, reglagesIncomplets } from "./defauts.mjs";
 import { N_ } from "./i18n.mjs";
 
-// Une étape : son libellé, ce qu'elle demande, l'écran qui la règle. `humaine` : seule une personne peut dire qu'elle est faite
+// Une étape : son libellé, ce qu'elle demande, l'écran qui la règle. Réglages s'ouvre toujours sur l'onglet Entreprise (la route
+// n'accepte aucun paramètre et l'écran appartient à un autre lot) : l'aide nomme donc l'onglet et le champ exacts. `humaine` : seule une personne peut dire qu'elle est faite
 // (aucun champ de l'outil ne le prouve), l'administrateur la coche. `entreprise` : une ligne par entreprise de l'organisation.
 export const ETAPES = [
-  { etape: "identite", entreprise: true, libelle: N_("Identité de l'entreprise"), aide: N_("Nom, adresse, devise et coordonnées du pied de page (Réglages, onglet Entreprise)."), lien: "#/reglages" },
-  { etape: "logo", entreprise: true, libelle: N_("Logo"), aide: N_("Il s'imprime en tête des documents (Réglages, onglet Apparence)."), lien: "#/reglages" },
-  { etape: "paiement", entreprise: true, libelle: N_("Paiement et conditions"), aide: N_("Informations de paiement ou QR code, et conditions de paiement (Réglages)."), lien: "#/reglages" },
-  { etape: "taxes", entreprise: true, humaine: true, libelle: N_("Taxes"), aide: N_("Si l'entreprise est assujettie, la mention et le taux figurent dans les textes des documents ; sinon, confirmez qu'elle ne l'est pas."), lien: "#/reglages" },
+  { etape: "identite", entreprise: true, libelle: N_("Identité de l'entreprise"), aide: N_("Nom, adresse et coordonnées du pied de page (Réglages, onglet Entreprise), devise (onglet Paiement)."), lien: "#/reglages" },
+  { etape: "logo", entreprise: true, libelle: N_("Logo"), aide: N_("Il s'imprime en tête des documents (Réglages, onglet Apparence, Logo)."), lien: "#/reglages" },
+  { etape: "paiement", entreprise: true, libelle: N_("Paiement et conditions"), aide: N_("Informations de paiement (Réglages, onglet Paiement) et conditions de paiement (onglet Textes des documents)."), lien: "#/reglages" },
+  { etape: "taxes", entreprise: true, humaine: true, libelle: N_("Taxes"), aide: N_("Si l'entreprise est assujettie, écrivez sa mention (Réglages, onglet Dossiers et listes, Mention de TVA). Ensuite, ou si elle ne l'est pas, touchez « C'est réglé »."), lien: "#/reglages" },
   { etape: "numerotation", entreprise: true, humaine: true, libelle: N_("Numérotation"), aide: N_("Vérifiez le préfixe des numéros de dossier (Réglages, onglet Dossiers et listes), même s'il reste vide."), lien: "#/reglages" },
   { etape: "catalogue", entreprise: true, libelle: N_("Catalogue ou partenaires"), aide: N_("Au moins une formule avec son prix, ou une prestation d'un partenaire."), lien: "#/catalogue", lienPartenaires: "#/partenaires" },
   { etape: "equipe", libelle: N_("Une personne invitée"), aide: N_("Invitez une collègue depuis Administration, Utilisateurs."), lien: "#/admin" },

@@ -146,3 +146,13 @@ test("R381-01 : tant que taxes ou numérotation restent à confirmer, la liste n
   assert.match(vue, /await confirmer\(/, "masquer demande une confirmation");
   assert.match(vue, /cocher\("liste_masquee", null, false/, "une ligne réaffiche la liste masquée");
 });
+
+test("R381-03 : chaque aide vers Réglages nomme un onglet qui existe dans l'écran Réglages", () => {
+  const reglages = fs.readFileSync(new URL("../src/gestion/js/views/reglages.mjs", import.meta.url), "utf8");
+  const onglets = [...reglages.matchAll(/\["[a-z]+", (?:taxi \? tr\("[^"]+"\) : )?tr\("([^"]+)"\)\]/g)].map((m) => m[1]);
+  for (const d of ETAPES.filter((x) => x.lien === "#/reglages")) {
+    const cites = [...d.aide.matchAll(/onglet ([A-ZÉ][^,).]+)/g)].map((m) => m[1].trim());
+    assert.ok(cites.length, `l'aide de ${d.etape} nomme un onglet`);
+    for (const c of cites) assert.ok(onglets.includes(c), `${d.etape} : onglet « ${c} » introuvable dans ${onglets.join(", ")}`);
+  }
+});
