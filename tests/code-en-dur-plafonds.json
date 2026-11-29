@@ -1,0 +1,469 @@
+{
+ "marqueurs": 0,
+ "G1": {
+  "src/gestion/js/assistant-suivi-calc.mjs": {
+   "Anthropic": 3
+  },
+  "src/gestion/js/client-calc.mjs": {
+   "+66": 2
+  },
+  "src/gestion/js/defauts.mjs": {
+   "TWINT": 1,
+   "PostFinance": 1
+  },
+  "src/gestion/js/reglages-calc.mjs": {
+   "Mook": 1
+  },
+  "src/gestion/js/views/agent.mjs": {
+   "Anthropic": 1,
+   "GitHub": 3,
+   "Jérémy": 3,
+   "Nani": 3
+  },
+  "src/gestion/js/views/assistant-suivi.mjs": {
+   "Bangkok": 3,
+   "Anthropic": 4
+  },
+  "src/gestion/js/views/brochure.mjs": {
+   "THB": 1,
+   "Anthropic": 1
+  },
+  "src/gestion/js/views/catalogue.mjs": {
+   "CHF": 1
+  },
+  "src/gestion/js/views/confirmation.mjs": {
+   "Secret Travel": 1,
+   "VIP Taxi": 1,
+   "Lanta": 1
+  },
+  "src/gestion/js/views/demandes-site.mjs": {
+   "ZTP": 1
+  },
+  "src/gestion/js/views/devis-carte.mjs": {
+   "Nani": 2
+  },
+  "src/gestion/js/views/dossier.mjs": {
+   "+66": 1
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "Thaïlande": 3,
+   "THB": 2,
+   "CHF": 2,
+   "Anthropic": 1
+  },
+  "src/gestion/js/views/temps-trajets.mjs": {
+   "Lanta": 1
+  },
+  "src/gestion/js/views/whatsapp-reglages.mjs": {
+   "Nani": 2,
+   "VIP Taxi": 1,
+   "Lanta": 1,
+   "Thaïlande": 1
+  },
+  "src/gestion/js/views/whatsapp.mjs": {
+   "Nani": 1
+  },
+  "src/gestion/js/whatsapp-calc.mjs": {
+   "Telnyx": 2
+  },
+  "supabase/functions/agent/ameliorer.js": {
+   "GitHub": 1
+  },
+  "supabase/functions/agent/apporteur.js": {
+   "Nani": 1
+  },
+  "supabase/functions/agent/apprendre-whatsapp.js": {
+   "Nani": 2
+  },
+  "supabase/functions/agent/apprendre.js": {
+   "Lanta": 1,
+   "Krabi": 1,
+   "Phuket": 1,
+   "THB": 1,
+   "CHF": 1
+  },
+  "supabase/functions/agent/discussion-pleine.js": {
+   "THB": 1
+  },
+  "supabase/functions/agent/estimation.js": {
+   "Thaïlande": 1
+  },
+  "supabase/functions/agent/index.ts": {
+   "Zwald": 1,
+   "Nani": 3,
+   "+07:00": 2,
+   "Anaïs": 2
+  },
+  "supabase/functions/agent/itineraire.js": {
+   "Lanta": 1,
+   "Krabi": 1
+  },
+  "supabase/functions/agent/maps.js": {
+   "Nani": 1
+  },
+  "supabase/functions/agent/outils.js": {
+   "Lanta": 11,
+   "Krabi": 3,
+   "Nani": 9,
+   "Mr Brown": 1,
+   "VIP Taxi": 1,
+   "Phuket": 1,
+   "Thaïlande": 1,
+   "THB": 2,
+   "CHF": 2
+  },
+  "supabase/functions/agent/page-carnet.js": {
+   "Lanta": 1
+  },
+  "supabase/functions/agent/planifier.js": {
+   "Lanta": 11,
+   "Krabi": 12,
+   "Phuket": 6
+  },
+  "supabase/functions/agent/prompt.js": {
+   "Jérémy": 2,
+   "Krabi": 1,
+   "GitHub": 1
+  },
+  "supabase/functions/agent/temps.js": {
+   "Lanta": 2,
+   "Krabi": 1,
+   "Thaïlande": 1,
+   "Bangkok": 1,
+   "Phuket": 1
+  },
+  "supabase/functions/agent/whatsapp-lecture.js": {
+   "+07:00": 2,
+   "Nani": 3
+  },
+  "supabase/functions/agent/whatsapp.js": {
+   "Nani": 1
+  },
+  "supabase/functions/ameliorations/calc.js": {
+   "Anaïs": 1,
+   "GitHub": 2,
+   "Jérémy": 3
+  },
+  "supabase/functions/ameliorations/envoi.js": {
+   "GitHub": 1
+  },
+  "supabase/functions/ameliorations/index.ts": {
+   "Zwald": 1,
+   "GitHub": 5
+  },
+  "supabase/functions/assistant/brochure.js": {
+   "Lanta": 3,
+   "Bangkok": 2,
+   "Thaïlande": 1,
+   "Saladan": 1,
+   "THB": 1
+  },
+  "supabase/functions/assistant/budget.js": {
+   "Anthropic": 6
+  },
+  "supabase/functions/assistant/calc.js": {
+   "THB": 1
+  },
+  "supabase/functions/assistant/index.ts": {
+   "Zwald": 1
+  },
+  "supabase/functions/assistant/itineraire.js": {
+   "Thaïlande": 2,
+   "THB": 1
+  },
+  "supabase/functions/demande-site/calc.js": {
+   "Zwald": 2,
+   "THB": 1,
+   "ZTP": 1
+  },
+  "supabase/functions/invitation/calc.js": {
+   "Bangkok": 1,
+   "Asia/Bangkok": 1
+  },
+  "supabase/functions/invitation/index.ts": {
+   "Zwald": 1
+  },
+  "supabase/functions/rappels/calc.js": {
+   "Bangkok": 1,
+   "Asia/Bangkok": 1
+  },
+  "supabase/functions/rappels/index.ts": {
+   "GitHub": 4
+  },
+  "supabase/functions/whatsapp-envoi/calc.js": {
+   "Telnyx": 2
+  },
+  "supabase/functions/whatsapp-envoi/index.ts": {
+   "Zwald": 1,
+   "Telnyx": 4
+  },
+  "supabase/functions/whatsapp-envoi/voucher.js": {
+   "Telnyx": 4
+  },
+  "supabase/functions/whatsapp-preparer/index.ts": {
+   "Zwald": 1
+  },
+  "supabase/functions/whatsapp/calc.js": {
+   "Telnyx": 3
+  },
+  "supabase/functions/whatsapp/etapes.js": {
+   "ZTP": 1
+  },
+  "supabase/functions/whatsapp/index.ts": {
+   "Telnyx": 7
+  },
+  "supabase/functions/whatsapp/nuit.js": {
+   "Thaïlande": 2,
+   "Bangkok": 1,
+   "Asia/Bangkok": 1,
+   "Telnyx": 1
+  },
+  "supabase/functions/whatsapp/nuit.ts": {
+   "Telnyx": 3
+  },
+  "supabase/functions/whatsapp/pret.js": {
+   "THB": 2,
+   "CHF": 1,
+   "Nani": 2
+  },
+  "supabase/functions/whatsapp/proposer.js": {
+   "Nani": 11,
+   "Secret Travel": 1,
+   "VIP Taxi": 1,
+   "Lanta": 2,
+   "Anaïs": 1
+  },
+  "supabase/functions/whatsapp/reponse.ts": {
+   "Anthropic": 1,
+   "Nani": 3,
+   "Anaïs": 2
+  },
+  "supabase/functions/whatsapp/suivi.js": {
+   "Nani": 2,
+   "Lanta": 1
+  },
+  "supabase/functions/whatsapp/ton.js": {
+   "Nani": 2
+  },
+  "supabase/functions/whatsapp/type-contact.js": {
+   "Nani": 8
+  }
+ },
+ "G2": {
+  "src/gestion/js/agent-temps.mjs": {
+   "uuid": 1
+  },
+  "src/gestion/js/agent-vouchers.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/agent-whatsapp-lecture.mjs": {
+   "liste de slugs": 1,
+   "MARQUES": 1
+  },
+  "src/gestion/js/assistant-suivi-calc.mjs": {
+   "uuid": 1
+  },
+  "src/gestion/js/carnet-produits.mjs": {
+   "uuid": 36
+  },
+  "src/gestion/js/defauts.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/devis-calc.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/espace-unifie-calc.mjs": {
+   "liste de slugs": 1,
+   "MARQUES": 2
+  },
+  "src/gestion/js/excursion-proposee-calc.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/fiduciaire-local.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/modules.mjs": {
+   "liste de slugs": 9
+  },
+  "src/gestion/js/rappel-h1-calc.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/site-produits.mjs": {
+   "uuid": 160
+  },
+  "src/gestion/js/telephone-carte-calc.mjs": {
+   "liste de slugs": 3
+  },
+  "src/gestion/js/textes-thai.mjs": {
+   "liste de slugs": 2
+  },
+  "src/gestion/js/views/champs-voucher.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/views/clients.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/views/fiduciaire-pdf.mjs": {
+   "slug comparé": 2
+  },
+  "src/gestion/js/views/messages.mjs": {
+   "liste de slugs": 8
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "liste de slugs": 3
+  },
+  "src/gestion/js/views/voucher-whatsapp.mjs": {
+   "uuid": 1
+  },
+  "src/gestion/js/views/voucher.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/views/whatsapp-etapes.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/views/whatsapp.mjs": {
+   "liste de slugs": 1
+  },
+  "src/gestion/js/whatsapp-calc.mjs": {
+   "MARQUES": 1
+  },
+  "src/gestion/js/whatsapp-etapes-calc.mjs": {
+   "liste de slugs": 4
+  },
+  "src/gestion/js/whatsapp-pret-calc.mjs": {
+   "liste de slugs": 2
+  },
+  "supabase/functions/agent/ameliorer.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/agent/apprendre-whatsapp.js": {
+   "slug filtré": 1,
+   "liste de slugs": 1
+  },
+  "supabase/functions/agent/index.ts": {
+   "slug filtré": 2,
+   "liste de slugs": 1
+  },
+  "supabase/functions/agent/prompt.js": {
+   "slug comparé": 1
+  },
+  "supabase/functions/agent/temps.js": {
+   "uuid": 1
+  },
+  "supabase/functions/agent/unifie.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/agent/vouchers.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/agent/whatsapp-lecture.js": {
+   "liste de slugs": 1,
+   "MARQUES": 1
+  },
+  "supabase/functions/agent/whatsapp.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/bandeau-site/index.ts": {
+   "uuid": 2
+  },
+  "supabase/functions/demande-site/calc.js": {
+   "liste de slugs": 1,
+   "uuid": 1
+  },
+  "supabase/functions/rappels/calc.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/rappels/index.ts": {
+   "uuid": 1
+  },
+  "supabase/functions/whatsapp-envoi/calc.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/whatsapp-envoi/index.ts": {
+   "slug filtré": 1,
+   "liste de slugs": 1,
+   "uuid": 1
+  },
+  "supabase/functions/whatsapp-envoi/voucher.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/whatsapp/etapes.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/whatsapp/index.ts": {
+   "uuid": 1
+  },
+  "supabase/functions/whatsapp/pret.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/whatsapp/pret.ts": {
+   "slug filtré": 1,
+   "liste de slugs": 1
+  },
+  "supabase/functions/whatsapp/proposer.js": {
+   "liste de slugs": 1
+  },
+  "supabase/functions/whatsapp/reponse.ts": {
+   "slug filtré": 5,
+   "liste de slugs": 5,
+   "uuid": 1
+  }
+ },
+ "G4": {
+  "src/gestion/js/ameliorations-calc.mjs": {
+   "ternaire de langue": 9
+  },
+  "src/gestion/js/assistant-calc.mjs": {
+   "ternaire de langue": 6
+  },
+  "src/gestion/js/compte-calc.mjs": {
+   "ternaire de langue": 4
+  },
+  "src/gestion/js/demande-calc.mjs": {
+   "ternaire de langue": 1
+  },
+  "src/gestion/js/documents-calc.mjs": {
+   "ternaire de langue": 2
+  },
+  "src/gestion/js/dossier-gestes-calc.mjs": {
+   "ternaire de langue": 2
+  },
+  "src/gestion/js/itineraire-calc.mjs": {
+   "ternaire de langue": 8
+  },
+  "src/gestion/js/operations-calc.mjs": {
+   "ternaire de langue": 16
+  },
+  "src/gestion/js/partenaires-calc.mjs": {
+   "ternaire de langue": 5
+  },
+  "src/gestion/js/views/bandeau-site.mjs": {
+   "attribut hors tr()": 2
+  },
+  "src/gestion/js/views/catalogue.mjs": {
+   "attribut hors tr()": 1
+  },
+  "src/gestion/js/views/course-libre.mjs": {
+   "attribut hors tr()": 1
+  },
+  "src/gestion/js/views/demande.mjs": {
+   "ternaire de langue": 2,
+   "attribut hors tr()": 2
+  },
+  "src/gestion/js/views/document-envoi.mjs": {
+   "ternaire de langue": 1
+  },
+  "src/gestion/js/views/editeur.mjs": {
+   "attribut hors tr()": 1
+  },
+  "src/gestion/js/views/groupe.mjs": {
+   "attribut hors tr()": 3
+  },
+  "src/gestion/js/views/partenaires.mjs": {
+   "attribut hors tr()": 2
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "attribut hors tr()": 3
+  }
+ }
+}

@@ -1,0 +1,84 @@
+// tests/gestion-code-en-dur.test.js : garde-fous G1 (noms propres, marques, lieux, fournisseurs, fuseaux dans les textes)
+// et G2 (slugs et uuid d'organisation en dur), en cliquet. Règles et mode d'emploi dans aides-code-en-dur.js.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const a = require("./aides-code-en-dur.js");
+
+const plafonds = a.lirePlafonds();
+const releve = a.releverTout();
+
+const AIDE = `
+Retirez le texte en dur (réglage de l'organisation, de l'entreprise ou variable).
+S'il est légitime, marquez la ligne : // code-en-dur: <raison> (le plafond « marqueurs » monte alors d'autant, dans le même commit).
+Ne montez pas un plafond de fichier. Après un nettoyage : node tests/aides-code-en-dur.js baisser`;
+
+test("G1 : aucun nouveau nom propre, marque, lieu, fournisseur ni fuseau dans les textes", () => {
+  assert.deepEqual(a.depassements(releve.G1, plafonds.G1), [], AIDE);
+});
+
+test("G2 : aucun nouveau slug ni uuid d'organisation en dur", () => {
+  assert.deepEqual(a.depassements(releve.G2, plafonds.G2), [], AIDE);
+});
+
+test("les marqueurs « code-en-dur » ont une raison et restent sous leur plafond", () => {
+  const marqueurs = [...a.marqueursDe(releve)];
+  assert.deepEqual(marqueurs.filter(([, m]) => !m.raison).map(([ou]) => ou), [], "marqueur sans raison");
+  assert.ok(marqueurs.length <= plafonds.marqueurs, `${marqueurs.length} marqueurs pour un plafond de ${plafonds.marqueurs} : ${marqueurs.map(([ou, m]) => `${ou} (${m.raison})`).join(" ; ")}`);
+});
+
+// ---------- Le contrôle lui-même : ce qu'il refuse et ce qu'il laisse passer ----------
+
+const regles = (r) => r.occurrences.map((o) => o.regle).sort();
+const front = (code, f = "src/gestion/js/essai.mjs") => regles(a.g1Front(f, code));
+const fonction = (code, f = "supabase/functions/essai/index.ts") => regles(a.g1Fonction(f, code));
+
+test("G1 écran : les textes de tr, N_ et pluriel, sans casse ni accents", () => {
+  assert.deepEqual(front('tr("Demandez à NANI")'), ["Nani"]);
+  assert.deepEqual(front('N_("Anaïs relit"); tr(`Départ de ${x} vers Koh Lanta`)'), ["Anaïs", "Lanta"]);
+  assert.deepEqual(front('tr(a ? "Mook" : "Mr. Brown"); pluriel(2, "dossier ZTP", "dossiers ZTP")'), ["Mook", "Mr Brown", "ZTP", "ZTP"]);
+  assert.deepEqual(front('tr("Un accord unanime pour la plantation")'), []);
+  assert.deepEqual(front('const x = "Nani"; // tr("Nani")'), [], "hors tr(), l'écran n'est pas contrôlé par G1");
+});
+
+test("G1 écran : le marqueur avec raison, et la première moitié des paires d'exemples", () => {
+  const marque = a.g1Front("src/gestion/js/essai.mjs", 'tr("Zwald"); // code-en-dur: mentions légales');
+  assert.deepEqual([marque.occurrences.length, marque.marqueurs.length], [0, 1]);
+  assert.equal(a.g1Front("src/gestion/js/essai.mjs", 'tr("Zwald"); // code-en-dur:').occurrences.length, 1, "sans raison, l'occurrence compte");
+  assert.deepEqual(front('const E = { de: [N_("Koh Lanta"), N_("Plage de Krabi")] };', "src/gestion/js/exemples.mjs"), ["Krabi"]);
+});
+
+test("G1 fonctions : toutes les chaînes, ni les commentaires, ni les imports, ni les noms de secrets", () => {
+  assert.deepEqual(fonction('const url: string = "https://api.telnyx.com"; // Nani\n/* Krabi */'), ["Telnyx"]);
+  assert.deepEqual(fonction("const t = `fuseau ${f} à +07:00, prix en thb`;"), ["+07:00", "THB"]);
+  assert.deepEqual(fonction('import { createClient } from "npm:@supabase/supabase-js@2"; Deno.env.get("SUPABASE_URL"); await import("../github.js");'), []);
+  assert.deepEqual(fonction('const m = "anthropic";', "supabase/functions/_socle/tarifs-ia.js"), []);
+});
+
+const g2 = (code) => regles(a.g2Js("src/gestion/js/essai.mjs", code));
+
+test("G2 écran et fonctions : slugs comparés, filtrés ou listés, MARQUES et uuid", () => {
+  assert.deepEqual(g2('if (e.slug === "taxi") x();'), ["slug comparé"]);
+  assert.deepEqual(g2('if ("secret" !== entite?.slug) x();'), ["slug comparé"]);
+  assert.deepEqual(g2('q.in("slug", ["secret", "taxi"]); const MARQUES = { a: 1 };'), ["MARQUES", "liste de slugs", "slug filtré"]);
+  assert.deepEqual(g2('const ORG = "12345678-90ab-cdef-1234-567890abcdef";'), ["uuid"]);
+  assert.deepEqual(g2('// e.slug === "taxi"\nif (e.slug === autre.slug) x(); const M = MARQUES == null;'), []);
+});
+
+test("G2 SQL : slug testé et uuid, sauf commentaire ou ligne de reprise marquée", () => {
+  const sql = (s) => regles(a.g2Sql("docs/gestion/migration-156-essai.sql", s));
+  assert.deepEqual(sql("select 1 from entites e where e.slug in ('secret','taxi');"), ["slug en SQL"]);
+  assert.deepEqual(sql("update entites set x = 1 where slug = 'ztp';"), ["slug en SQL"]);
+  assert.deepEqual(sql("-- where slug = 'ztp'\n/* slug in ('a') */ select 1 where slug = p_slug;"), []);
+  assert.deepEqual(sql("insert into t values ('00000000-0000-0000-0000-00000000a000'); -- code-en-dur: reprise Zwald"), []);
+});
+
+test("cliquet : une hausse ou une entrée nouvelle échoue, et « baisser » ne monte jamais un plafond", () => {
+  const r = [a.g2Js("f.mjs", 'a.slug === "x"; b.slug === "y";')];
+  assert.equal(a.depassements(r, { "f.mjs": { "slug comparé": 2 } }).length, 0);
+  assert.match(a.depassements(r, { "f.mjs": { "slug comparé": 1 } })[0], /2 pour un plafond de 1 \(lignes 1, 1\)/);
+  assert.equal(a.depassements(r, {}).length, 1);
+  const vide = { G1: [], G4: [], G2: r };
+  const neufs = a.abaisser({ marqueurs: 3, G1: { "g.mjs": { Nani: 2 } }, G2: { "f.mjs": { "slug comparé": 9, uuid: 1 } }, G4: {} }, vide);
+  assert.deepEqual(neufs, { marqueurs: 0, G1: {}, G2: { "f.mjs": { "slug comparé": 2 } }, G4: {} });
+  assert.deepEqual(a.abaisser({ marqueurs: 0, G1: {}, G2: {}, G4: {} }, vide).G2, {}, "rien de nouveau n'entre");
+});
