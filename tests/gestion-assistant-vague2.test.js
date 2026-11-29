@@ -433,3 +433,12 @@ test("WA-05 : les avertissements de prix de l'Assistant parlent du rôle, plus d
   const textes = [...a.matchAll(/N_\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.deepEqual(textes.filter((t) => /\bNani\b/.test(t)), []);
 });
+
+test("question venue de WhatsApp : gardée pour la visite (deux minutes) et rendue par l'historique, oubliée par « Nouvelle » et à l'envoi", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /if \(!questionWa && gardee && Date\.now\(\) - gardee\.le < 120_000\) questionWa = gardee\.question;/);
+  assert.match(a, /questionWa = question \|\| \(mq\.questionWa && Date\.now\(\) - mq\.questionWa\.le < 120_000 \? mq\.questionWa\.question : null\);/);
+  assert.match(a, /onclick: \(\) => \(\(nouvelleDemandee = true\), ouvrir\(""\)\)/);
+  assert.match(a, /questionWa = null;\n\s+delete memoire\(cle\)\.questionWa;/);
+  assert.match(a, /sessionStorage\.removeItem\(CLE_DEMANDE_AGENT\);/, "la demande du stockage reste lue une seule fois");
+});

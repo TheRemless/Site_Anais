@@ -407,7 +407,9 @@ export async function vueAgent(idOuvert = "") {
   }
   const listeUl = h("ul", { class: "agent-conversations" });
   const lignesListe = new Map();
-  const teteListe = h("div", { class: "agent-liste-tete" }, h("h1", null, tr("Assistant")), h("button", { class: "principal", type: "button", onclick: () => ouvrir("") }, icone("ajouter", 18), tr("Nouvelle")));
+  // « Nouvelle » touché : la question venue de WhatsApp gardée pour la visite est oubliée (ouvrir la lit et la remet à faux).
+  let nouvelleDemandee = false;
+  const teteListe = h("div", { class: "agent-liste-tete" }, h("h1", null, tr("Assistant")), h("button", { class: "principal", type: "button", onclick: () => ((nouvelleDemandee = true), ouvrir("")) }, icone("ajouter", 18), tr("Nouvelle")));
   function dessinerListe() {
     // La recherche dès deux conversations (design n° 9). La colonne n'est jamais vidée : ses enfants sont replacés (défilement gardé).
     // AS-06 : dès une conversation (la recherche lit aussi les messages).
@@ -578,7 +580,13 @@ export async function vueAgent(idOuvert = "") {
     depuisWhatsAppEcran = false;
     // La pastille de l'onglet tombe à l'ouverture de la conversation, sur tous les appareils (migration 143, si le magasin sait le faire).
     if (id && typeof etat.store.agentReponseVue === "function") etat.store.agentReponseVue(id).catch(() => {});
-    questionWa = question;
+    // Une question venue de WhatsApp reste attachée à sa conversation pour la visite (deux minutes) : rouverte par l'historique, elle
+    // revient ; seul « Nouvelle » l'oublie.
+    const mq = memoire(id || NOUVELLE);
+    if (question) mq.questionWa = { question, le: Date.now() };
+    else if (nouvelleDemandee) delete mq.questionWa;
+    nouvelleDemandee = false;
+    questionWa = question || (mq.questionWa && Date.now() - mq.questionWa.le < 120_000 ? mq.questionWa.question : null);
     if (id !== idOuvert) {
       idOuvert = id;
       history.replaceState(null, "", id ? `#/agent/${id}` : "#/agent/nouvelle");
@@ -636,6 +644,11 @@ export async function vueAgent(idOuvert = "") {
       const d = demandeAOuvrir(brut, { conv, entiteId: etat.entiteId });
       // « Demander à l'assistant » (PR B) : dans la nouvelle conversation, ou dans celle déjà liée à cette conversation WhatsApp.
       if (d && d.question) questionWa = d.question;
+      // Rouverte par l'historique (retour puis avance) : la question lue plus tôt dans la visite revient, deux minutes au plus, pour cette
+      // conversation seulement (jamais relue du stockage : la règle de la PR 297 reste).
+      const gardee = memoire(cleConv()).questionWa;
+      if (!questionWa && gardee && Date.now() - gardee.le < 120_000) questionWa = gardee.question;
+      if (questionWa) memoire(cleConv()).questionWa = { question: questionWa, le: (gardee && gardee.question === questionWa && gardee.le) || Date.now() };
       if (d && d.dossier) depuisWhatsApp = d.dossier;
       const brutQ = sessionStorage.getItem(CLE_QUESTION_AGENT);
       sessionStorage.removeItem(CLE_QUESTION_AGENT);
@@ -1228,9 +1241,10 @@ export async function vueAgent(idOuvert = "") {
     if (!donne && !reprendre) (synchro.envoye(cle), (noteBrouillon.hidden = true));
     else garderBrouillon(cle, champ.value);
     ajuster();
-    // Les questions rapides disparaissent dès qu'une question part.
+    // Les questions rapides disparaissent dès qu'une question part (et ne reviennent pas par l'historique).
     if (questionWa) {
       questionWa = null;
+      delete memoire(cle).questionWa;
       saisieQuestion();
     }
     // Les avis de la réponse précédente (erreur, réponse interrompue) laissent la place à la nouvelle.
