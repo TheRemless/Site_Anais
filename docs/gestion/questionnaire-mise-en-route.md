@@ -2,7 +2,7 @@
 
 Merci de répondre avant notre appel de lancement. Une réponse courte suffit. Ce que vous ne savez pas encore, laissez-le vide : nous le verrons ensemble pendant l'appel.
 
-Une réponse manquante devient une étape de la liste « Mise en route » sur votre accueil. Vous la réglerez vous-même ensuite.
+Ce qui reste à régler apparaît ensuite sur votre accueil, dans la liste « Mise en route ».
 
 ## Activité
 
@@ -26,7 +26,7 @@ Une réponse manquante devient une étape de la liste « Mise en route » sur vo
 
 10. Dans quelle devise travaillez-vous ? Quelles devises acceptez-vous, par quels moyens de paiement ? Quel acompte demandez-vous et dans quel délai le solde est-il dû ?
 11. Êtes-vous assujetti à une taxe sur la valeur ajoutée ? Si oui, quels taux et quelles mentions doivent figurer sur vos documents ?
-12. Payez-vous vos partenaires sur la base de prix nets ou de commissions ? Votre fiduciaire vous demande-t-elle des factures de commission ?
+12. Payez-vous vos partenaires sur la base de prix nets ou de commissions ? Votre comptable vous demande-t-il des factures de commission ?
 
 ## Catalogue
 
