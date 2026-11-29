@@ -45,6 +45,7 @@ import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId } from "../whatsapp-direct-calc.mjs";
 // Champ de saisie (vague 2, WA-01 et WA-02).
 import { synchroBrouillons } from "./whatsapp-brouillons.mjs";
+import { requete, conversationCorrespond, morceaux, extrait, resultatsMessages, occurrences, positionSuivante } from "../whatsapp-recherche-calc.mjs";
 import { ACCEPTE, natureFichier, doitReduire, dimensionsReduites, legendeTropLongue, tailleLisible, premierFichier, ERREURS_PIECE, IMAGE_MAX_OCTETS } from "../whatsapp-piece-calc.mjs";
 import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
 import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
@@ -380,9 +381,12 @@ function enTete(c, prop) {
       ),
       // L'Assistant de l'entreprise de la conversation, toujours à portée dans l'en-tête collé (26.11.2026) : la seule porte vers lui (WA-20).
       boutonAssistantTete(c, prop),
+      // WA-08 : la loupe ouvre la recherche dans la conversation, sous l'en-tête.
+      h("button", { class: "bouton-icone secondaire wa-loupe", type: "button", "aria-label": tr("Rechercher dans la conversation"), title: tr("Rechercher dans la conversation"), "aria-expanded": String(rechercheFil.id === c.id), onclick: () => basculerRechercheFil(c.id) }, icone("recherche", 20)),
       boutonFiche(c),
       h("button", { class: "bouton-icone secondaire wa-menu", type: "button", "aria-label": tr("Options de la conversation"), onclick: () => menuConversation(c) }, icone("ellipsis", 20))
     ),
+    rechercheFil.id === c.id ? barreRechercheFil() : null,
     ficheConversation(c, prop),
     // Même client depuis un autre numéro (migration 100) : sous l'en-tête, il change la lecture de toute la conversation.
     noteNouveauNumero(c),
@@ -1420,6 +1424,8 @@ let derniereOuverte = null;
 function changerOuverte(id) {
   const neuve = !!id && id !== derniereOuverte;
   if (derniereOuverte && derniereOuverte !== id) void synchro.quitter(derniereOuverte);
+  // La recherche dans le fil vaut pour la conversation où elle a été ouverte.
+  if (rechercheFil.id && rechercheFil.id !== id) fermerRechercheFil(false);
   derniereOuverte = id || null;
   return neuve;
 }
@@ -1475,6 +1481,175 @@ async function preparerPhoto(fichier, nature) {
     if (bmp.close) bmp.close();
   }
 }
+// ---- Recherche dans la liste (WA-08) ---------------------------------------------------------------------------------------------------
+// Le champ sous le titre : les conversations en mémoire filtrées tout de suite (nom, numéro, dernier message), puis les messages trouvés par
+// la base (whatsapp_rechercher : droits et entreprise appliqués par la base, jamais un contact personnel), surlignés ; un résultat ouvre la
+// conversation sur le message (messageCible). Le champ est refait à chaque rendu avec la même forme : la mise à jour sur place garde
+// l'affiché (texte, curseur, focus) ; son état vit ici.
+const rechercheListe = { q: "", pourQ: "", resultats: [], enCours: false, minuteur: null, tour: 0 };
+function chercherDansListe(valeur) {
+  rechercheListe.q = valeur;
+  const q = requete(valeur);
+  clearTimeout(rechercheListe.minuteur);
+  if (!q) {
+    Object.assign(rechercheListe, { pourQ: "", resultats: [], enCours: false });
+    return rafraichir();
+  }
+  rechercheListe.enCours = q !== rechercheListe.pourQ;
+  rafraichir();
+  const tour = ++rechercheListe.tour;
+  rechercheListe.minuteur = setTimeout(async () => {
+    let lignes = [];
+    try {
+      lignes = (etat.store.whatsappRechercher && (await etat.store.whatsappRechercher(q, { lim: 30 }))) || [];
+    } catch {
+      lignes = [];
+    }
+    if (tour !== rechercheListe.tour) return;
+    Object.assign(rechercheListe, { pourQ: q, resultats: lignes, enCours: false });
+    rafraichir();
+  }, 250);
+}
+function champRechercheListe() {
+  const champ = h("input", { type: "search", class: "wa-recherche-champ", autocomplete: "off", spellcheck: "false", enterkeyhint: "search", placeholder: tr("Nom, numéro ou message"), "aria-label": tr("Rechercher dans les conversations") });
+  champ.value = rechercheListe.q;
+  champ.addEventListener("input", () => chercherDansListe(champ.value));
+  champ.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && champ.value) (e.preventDefault(), e.stopPropagation(), (champ.value = ""), chercherDansListe(""));
+    // Flèche bas : le premier résultat.
+    if (e.key === "ArrowDown") {
+      const premier = champ.closest(".wa-liste") && champ.closest(".wa-liste").querySelector(".wa-recherche-resultats a");
+      if (premier) (e.preventDefault(), premier.focus());
+    }
+  });
+  return h("label", { class: "wa-recherche", "data-cle": "recherche" }, icone("recherche", 18), champ);
+}
+function resultatsRecherche(conversations, courantes, idOuvert) {
+  const q = requete(rechercheListe.q);
+  const parId = new Map(conversations.map((c) => [c.id, c]));
+  const trouvees = conversations.filter((c) => conversationCorrespond({ nom: nomConversation(c, clientDe(c)), telephone: c.telephone, apercu: c.dernier_texte || "" }, q));
+  const messages = rechercheListe.pourQ === q ? resultatsMessages(rechercheListe.resultats, parId) : [];
+  const marque = (texte) => morceaux(texte, q).map((m) => (m.trouve ? h("mark", null, m.texte) : m.texte));
+  return h(
+    "div",
+    { class: "wa-recherche-resultats", "data-cle": "resultats", role: "region", "aria-label": tr("Résultats de la recherche") },
+    h("p", { class: "wa-recherche-bilan", role: "status" }, rechercheListe.enCours ? tr("Recherche dans les messages…") : [trouvees.length ? (trouvees.length === 1 ? tr("1 conversation") : tr("{n} conversations", { n: trouvees.length })) : "", messages.length ? (messages.length === 1 ? tr("1 message") : tr("{n} messages", { n: messages.length })) : ""].filter(Boolean).join(" · ")),
+    trouvees.length ? h("h2", { class: "wa-recherche-titre" }, tr("Conversations")) : null,
+    trouvees.length ? h("ul", { class: "wa-conversations" }, trouvees.slice(0, 30).map((c) => ligneConversation(c, courantes.get(c.id), c.id === idOuvert))) : null,
+    messages.length ? h("h2", { class: "wa-recherche-titre" }, tr("Messages")) : null,
+    messages.length
+      ? h(
+          "ul",
+          { class: "wa-resultats" },
+          messages.map((r) => {
+            const c = parId.get(r.conversation_id);
+            return h(
+              "li",
+              { "data-message": r.message_id },
+              h(
+                "a",
+                { class: "wa-resultat", href: `#/whatsapp?c=${encodeURIComponent(r.conversation_id)}&m=${encodeURIComponent(r.message_id)}` },
+                h("span", { class: "wa-resultat-tete" }, h("strong", null, nomConversation(c, clientDe(c))), h("time", { datetime: r.envoye_le }, quand(r.envoye_le, { langue: langueActive() }))),
+                h("span", { class: "wa-resultat-extrait" }, ...marque(extrait(r.extrait, q)))
+              )
+            );
+          })
+        )
+      : null,
+    !trouvees.length && !messages.length && !rechercheListe.enCours ? h("p", { class: "aide wa-liste-vide" }, tr("Rien trouvé. Les contacts personnels ne sont jamais cherchés.")) : null
+  );
+}
+
+// ---- Recherche dans la conversation (WA-08) ---------------------------------------------------------------------------------------------
+// Les messages affichés (chargés), surlignés sans toucher aux bulles (API CSS Custom Highlight ; sans elle, la bulle trouvée est marquée),
+// « 2 sur 5 », Entrée ou ↓ suivant, Maj+Entrée ou ↑ précédent, Échap ferme. Un message plus ancien que ceux chargés : la recherche de la liste.
+const rechercheFil = { id: null, q: "", i: 0, compteur: "", observateur: null, minuteur: null };
+function basculerRechercheFil(id) {
+  if (rechercheFil.id === id) return fermerRechercheFil();
+  fermerRechercheFil(false);
+  Object.assign(rechercheFil, { id, q: "", i: 0, compteur: "" });
+  rafraichir();
+  setTimeout(() => {
+    const champ = document.querySelector(".wa-fil-recherche input");
+    if (champ) champ.focus();
+  }, 0);
+}
+function fermerRechercheFil(redessiner = true) {
+  if (rechercheFil.observateur) rechercheFil.observateur.disconnect();
+  clearTimeout(rechercheFil.minuteur);
+  Object.assign(rechercheFil, { id: null, q: "", i: 0, compteur: "", observateur: null });
+  if (typeof CSS !== "undefined" && CSS.highlights) (CSS.highlights.delete("wa-trouve"), CSS.highlights.delete("wa-trouve-actif"));
+  for (const b of document.querySelectorAll(".wa-bulle.wa-trouvee, .wa-bulle.wa-trouvee-active")) b.classList.remove("wa-trouvee", "wa-trouvee-active");
+  if (redessiner) {
+    rafraichir();
+    setTimeout(() => {
+      const loupe = document.querySelector(".wa-fil .wa-loupe");
+      if (loupe) loupe.focus();
+    }, 0);
+  }
+}
+function barreRechercheFil() {
+  const champ = h("input", { type: "search", class: "wa-fil-recherche-champ", autocomplete: "off", spellcheck: "false", enterkeyhint: "search", placeholder: tr("Chercher dans les messages"), "aria-label": tr("Chercher dans les messages") });
+  champ.value = rechercheFil.q;
+  champ.addEventListener("input", () => ((rechercheFil.q = champ.value), (rechercheFil.i = 0), surlignerFil(true)));
+  champ.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") return void (e.preventDefault(), e.stopPropagation(), fermerRechercheFil());
+    if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") (e.preventDefault(), allerTrouve(e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1));
+  });
+  return h(
+    "div",
+    { class: "wa-fil-recherche", "data-cle": "recherche-fil", role: "search" },
+    icone("recherche", 18),
+    champ,
+    h("span", { class: "wa-fil-recherche-compteur", role: "status" }, rechercheFil.compteur),
+    h("button", { class: "bouton-icone lien", type: "button", "aria-label": tr("Résultat précédent"), onclick: () => allerTrouve(-1) }, icone("chevron-gauche", 20)),
+    h("button", { class: "bouton-icone lien", type: "button", "aria-label": tr("Résultat suivant"), onclick: () => allerTrouve(1) }, icone("chevron-droite", 20)),
+    h("button", { class: "bouton-icone lien", type: "button", "aria-label": tr("Fermer la recherche"), onclick: () => fermerRechercheFil() }, icone("fermer", 20))
+  );
+}
+function allerTrouve(pas) {
+  rechercheFil.i = positionSuivante(rechercheFil.i, rechercheFil.total || 0, pas);
+  surlignerFil(true);
+}
+// Les passages trouvés dans les bulles affichées : surlignés, le courant mis en avant et amené au milieu si `deplacer`.
+function surlignerFil(deplacer) {
+  const zone = document.querySelector(".wa-fil .wa-messages");
+  const compteur = document.querySelector(".wa-fil-recherche-compteur");
+  if (!zone || !rechercheFil.id) return;
+  if (!rechercheFil.observateur && typeof MutationObserver === "function") {
+    rechercheFil.observateur = new MutationObserver(() => {
+      clearTimeout(rechercheFil.minuteur);
+      rechercheFil.minuteur = setTimeout(() => surlignerFil(false), 120);
+    });
+    rechercheFil.observateur.observe(zone, { childList: true, subtree: true, characterData: true });
+  }
+  const q = requete(rechercheFil.q);
+  const trouves = [];
+  if (q)
+    for (const el of zone.querySelectorAll(".wa-bulle:not([hidden]) .wa-texte, .wa-bulle:not([hidden]) figcaption")) {
+      const marche = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = marche.nextNode(); n; n = marche.nextNode())
+        for (const [a, b] of occurrences(n.data, q)) {
+          const r = document.createRange();
+          r.setStart(n, a);
+          r.setEnd(n, b);
+          trouves.push({ r, bulle: el.closest(".wa-bulle") });
+        }
+    }
+  rechercheFil.total = trouves.length;
+  if (rechercheFil.i >= trouves.length) rechercheFil.i = Math.max(0, trouves.length - 1);
+  const actif = trouves[rechercheFil.i] || null;
+  for (const b of zone.querySelectorAll(".wa-bulle.wa-trouvee, .wa-bulle.wa-trouvee-active")) b.classList.remove("wa-trouvee", "wa-trouvee-active");
+  if (typeof CSS !== "undefined" && CSS.highlights && typeof Highlight === "function") {
+    CSS.highlights.set("wa-trouve", new Highlight(...trouves.filter((t) => t !== actif).map((t) => t.r)));
+    if (actif) CSS.highlights.set("wa-trouve-actif", new Highlight(actif.r));
+    else CSS.highlights.delete("wa-trouve-actif");
+  } else for (const t of trouves) t.bulle.classList.add(t === actif ? "wa-trouvee-active" : "wa-trouvee");
+  rechercheFil.compteur = !q ? "" : trouves.length ? tr("{n} sur {total}", { n: rechercheFil.i + 1, total: trouves.length }) : tr("Aucun résultat dans les messages chargés");
+  if (compteur) compteur.textContent = rechercheFil.compteur;
+  if (deplacer && actif) actif.bulle.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
 // ---- Clavier de la boîte (WA-09) --------------------------------------------------------------------------------------------------------
 // Hors d'un champ et sans fenêtre ouverte : J conversation suivante, K précédente, R répondre (focus dans le champ). Dans la liste, flèches
 // haut et bas d'une conversation à l'autre (Entrée l'ouvre). Listés dans l'aide « ? » (app.mjs). Posé une fois.
@@ -2313,10 +2488,13 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
       // Le canal temps réel est coupé : l'écran se relit toutes les 5 s en attendant (app.mjs). La pastille suit l'état du canal sur place.
       h("span", { class: "wa-direct", role: "status", title: tr("Le temps réel est coupé : l'écran se met à jour toutes les 5 secondes en attendant qu'il revienne."), hidden: !directCoupe(etat.store.etatDirect ? etat.store.etatDirect().whatsapp : "abonne") }, tr("Mise à jour toutes les 5 s"))
     ),
+    champRechercheListe(),
     reglage && reglage.reception_active === false ? h("p", { class: "bandeau-info", role: "status" }, tr("Réception coupée dans les Réglages. Les nouveaux messages n'arrivent plus ici.")) : null,
     etat.brut.whatsapp_propositions_disponible === false ? h("p", { class: "bandeau-info", role: "status" }, tr("Les réponses préparées arriveront avec la migration 59.")) : null,
-    choix.noeud,
-    filtre === "a_faire"
+    requete(rechercheListe.q) ? null : choix.noeud,
+    requete(rechercheListe.q)
+      ? resultatsRecherche(conversations, courantes, idOuvert)
+      : filtre === "a_faire"
       ? listeAFaire(aFaireBoite, { entites: entitesWhatsApp(), idOuvert })
       : liste.length
       ? h("ul", { class: "wa-conversations" }, liste.map((c) => ligneConversation(c, courantes.get(c.id), c.id === idOuvert)))

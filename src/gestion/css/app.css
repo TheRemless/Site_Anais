@@ -3244,6 +3244,8 @@ html.clavier .barre-editeur-bas { display: none; }
   .wa-fil > [data-cle="proposition"] { grid-row: 5; grid-column: 1; }
   .wa-fil > .wa-saisie { grid-row: 6; grid-column: 1; }
   .wa-fil > .wa-fiche-voile { grid-row: 1 / -1; grid-column: 1 / -1; }
+  /* Recherche dans le fil (WA-08) : posée sous l'en-tête, par-dessus le haut des messages, sans rangée à elle (la grille ne bouge pas). */
+  .wa-fil > .wa-fil-recherche { position: absolute; z-index: 6; top: 64px; left: 0; right: 0; padding-left: 24px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06); }
   .wa-fil > .wa-sans-reponse { margin: 0; padding: 6px 28px; border-top: 1px solid var(--bord); }
   .wa-fil > .wa-prop-fait { margin: 0; padding: 6px 28px; border-top: 1px solid var(--bord); }
   /* Tiroir de 900 à 1279 px : au-dessus du fil, à droite. */
@@ -3308,3 +3310,27 @@ html.clavier .barre-editeur-bas { display: none; }
 /* Lien d'évitement (WA-09) : invisible jusqu'à la première tabulation, puis en haut à gauche, au-dessus de tout. */
 .lien-evitement { position: absolute; left: 8px; top: 8px; z-index: 1000; padding: 10px 14px; border-radius: var(--rayon-controle); background: var(--surface); color: var(--teal-700); font-weight: 700; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18); transform: translateY(-200%); }
 .lien-evitement:focus { transform: none; }
+/* Recherche de la boîte (WA-08) : champ sous le titre de la liste, résultats surlignés ; loupe et barre dans le fil, passages surlignés par
+   l'API CSS Custom Highlight (repli : bulle marquée). */
+.wa-recherche { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 12px; min-height: var(--cible); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); background: var(--surface); color: var(--texte-2); }
+.wa-recherche:focus-within { outline: 3px solid var(--teal-600); outline-offset: 1px; }
+.wa-recherche input.wa-recherche-champ, .wa-fil-recherche input.wa-fil-recherche-champ { flex: 1; width: auto; min-width: 0; min-height: 40px; margin: 0; border: 0; border-radius: 0; padding: 0; background: transparent; box-shadow: none; font: inherit; font-size: var(--texte-m); color: var(--texte); outline: none; }
+.wa-fil-recherche:focus-within { box-shadow: inset 0 -3px 0 var(--teal-600); }
+.wa-recherche-bilan { margin: 4px 0 8px; font-size: var(--texte-s); color: var(--texte-2); }
+.wa-recherche-titre { margin: 12px 0 6px; font-size: var(--texte-s); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--texte-2); }
+.wa-resultats { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wa-resultat { display: grid; gap: 2px; min-height: var(--cible); padding: 8px 10px; border-radius: var(--rayon-controle); color: inherit; text-decoration: none; }
+.wa-resultat:hover, .wa-resultat:focus-visible { background: var(--surface-2); }
+.wa-resultat-tete { display: flex; justify-content: space-between; gap: 8px; font-size: var(--texte-s); }
+.wa-resultat-tete time { color: var(--texte-2); white-space: nowrap; }
+.wa-resultat-extrait { font-size: var(--texte-s); color: var(--texte-2); line-height: 1.4; }
+.wa-recherche-resultats mark { background: #b9e6df; color: inherit; border-radius: 2px; padding: 0 1px; }
+.wa-fil-recherche { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--bord); background: var(--surface); color: var(--texte-2); }
+.wa-fil-recherche-compteur { flex: none; font-size: var(--texte-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wa-fil-recherche .bouton-icone { width: var(--cible); height: var(--cible); }
+::highlight(wa-trouve) { background-color: #b9e6df; }
+::highlight(wa-trouve-actif) { background-color: var(--teal-700); color: #fff; }
+.wa-bulle.wa-trouvee { outline: 2px solid #b9e6df; }
+.wa-bulle.wa-trouvee-active { outline: 3px solid var(--teal-700); }
+.wa-fil-tete .wa-loupe { flex: none; }
+.wa-fil-recherche-champ::-webkit-search-cancel-button { display: none; }

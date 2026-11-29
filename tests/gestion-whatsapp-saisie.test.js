@@ -185,7 +185,7 @@ test("WA-02 : « Ignorer » confirmé seulement si le texte a été retouché, �
 test("WA-03 : en-tête de 64 px, fiche à côté du fil (colonne de 300 px dès 1280 px, tiroir ou feuille en dessous), rangées fixes", () => {
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   const tete = vue.slice(vue.indexOf("function enTete("), vue.indexOf("// ---- Panneau « Fiche »"));
-  assert.match(tete, /boutonAssistantTete\(c, prop\),\s+boutonFiche\(c\),/);
+  assert.match(tete, /boutonAssistantTete\(c, prop\),\s+(?:\/\/[^\n]*\n\s+h\("button", \{ class: "bouton-icone secondaire wa-loupe"[^\n]*\n\s+)?boutonFiche\(c\),/);
   assert.match(tete, /ficheConversation\(c, prop\)/);
   assert.doesNotMatch(tete, /blocFaits|blocResume|selecteurType/, "plus rien de la fiche au-dessus des messages");
   assert.match(vue, /const FICHE_LARGE = "\(min-width: 1280px\)";/);
