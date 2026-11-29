@@ -63,6 +63,8 @@ const CATALOGUE = await compte("catalogue@alpha.test");
 await membre(CATALOGUE, A1, await role(A1, "Catalogue sans prix", ["partenaires.lire", "partenaires.ecrire"]));
 const TARIFS = await compte("tarifs@alpha.test");
 await membre(TARIFS, A1, await role(A1, "Tarifs complets", ["partenaires.lire", "partenaires.ecrire", "partenaires.prix", "partenaires.nets", "partenaires.supprimer"]));
+const LIMITE = await compte("limite@alpha.test");
+await membre(LIMITE, A1, (await un("insert into roles (entite_id, nom, portee, permissions) values ($1, 'Ventes, ses dossiers', 'mes_dossiers', $2) returning id", [A1, ["clients.lire", "clients.ecrire", "dossiers.lire", "dossiers.ecrire"]])).id);
 const SUPPR = await compte("suppr@alpha.test");
 await membre(SUPPR, A1, await role(A1, "Ventes et suppression", ["clients.lire", "clients.ecrire", "clients.supprimer", "dossiers.lire", "dossiers.ecrire"]));
 
@@ -147,6 +149,9 @@ const r1bis = await appel(VENTES, "importer_clients", A1, imp1, lot(fichier));
 ok(r1bis.ok && JSON.stringify(r1bis.r) === JSON.stringify(r1.r), "le même lot renvoyé après une coupure rend le même résultat");
 ok((await un("select count(*)::int n from clients where entite_id = $1", [A1])).n === 3, "et ne crée rien de plus (3 fiches)");
 ok(!(await appel(SUPPR, "importer_clients", A1, imp1, lot(fichier))).ok, "une autre personne ne peut pas écrire dans cet import");
+const limite = await appel(LIMITE, "importer_clients", A1, null, lot([{ nom: "Autre", telephone: "+41791234567" }]));
+ok(limite.ok && limite.r[0].statut === "doublon" && !/Martin|Lea/.test(limite.r[0].raison) && /fiche existante/.test(limite.r[0].raison), `un rôle limité à ses dossiers apprend le doublon sans le nom de la fiche : « ${limite.ok && limite.r[0].raison} »`);
+ok(/Lea Martin/.test((await appel(VENTES, "importer_clients", A1, null, lot([{ nom: "Autre", telephone: "+41791234567" }]))).r[0].raison), "un rôle qui voit tout lit le nom");
 ok(!(await appel(ADMIN_B, "importer_clients", B1, imp1, lot(fichier))).ok, "ni depuis une autre organisation");
 const fin1 = (await appel(VENTES, "terminer_import", imp1)).r;
 ok(fin1.crees === 3 && fin1.doublons === 1 && fin1.erreurs === 1 && fin1.statut === "termine", `décomptes tenus par la base : ${JSON.stringify(fin1)}`);

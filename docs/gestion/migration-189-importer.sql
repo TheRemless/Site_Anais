@@ -116,6 +116,8 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   essai boolean := p_import is null;
   org uuid := organisation_de(p_entite);
+  -- Le nom d'une fiche existante n'apparaît dans la raison d'un doublon que pour qui voit toutes les fiches de l'entreprise.
+  voit boolean := voit_tout(p_entite);
   tels jsonb;
   mails jsonb;
   noms jsonb;
@@ -135,10 +137,11 @@ declare
   cn text;
 begin
   perform ouvrir_lot_import(p_entite, 'clients', p_import, p_lignes);
-  select coalesce(jsonb_object_agg(regexp_replace(telephone, '\D', '', 'g'), btrim(coalesce(prenom, '') || ' ' || nom)) filter (where length(regexp_replace(coalesce(telephone, ''), '\D', '', 'g')) >= 8), '{}'),
-         coalesce(jsonb_object_agg(lower(btrim(email)), btrim(coalesce(prenom, '') || ' ' || nom)) filter (where coalesce(btrim(email), '') <> ''), '{}'),
-         coalesce(jsonb_object_agg(cle_nom_import(coalesce(prenom, '') || nom), btrim(coalesce(prenom, '') || ' ' || nom)) filter (where length(cle_nom_import(coalesce(prenom, '') || nom)) >= 3), '{}')
-    into tels, mails, noms from clients where entite_id = p_entite;
+  select coalesce(jsonb_object_agg(regexp_replace(telephone, '\D', '', 'g'), nv) filter (where length(regexp_replace(coalesce(telephone, ''), '\D', '', 'g')) >= 8), '{}'),
+         coalesce(jsonb_object_agg(lower(btrim(email)), nv) filter (where coalesce(btrim(email), '') <> ''), '{}'),
+         coalesce(jsonb_object_agg(cle_nom_import(coalesce(prenom, '') || nom), nv) filter (where length(cle_nom_import(coalesce(prenom, '') || nom)) >= 3), '{}')
+    into tels, mails, noms
+    from (select c.*, case when voit then btrim(coalesce(c.prenom, '') || ' ' || c.nom) else 'fiche existante' end nv from clients c where c.entite_id = p_entite) x;
   for x in select * from jsonb_array_elements(p_lignes) loop
     n := (x ->> 'n')::int;
     if not essai then
@@ -216,7 +219,7 @@ declare
   ordre_max integer;
 begin
   perform ouvrir_lot_import(p_entite, 'partenaires', p_import, p_lignes);
-  select coalesce(jsonb_object_agg(cle_nom_import(nom), nom), '{}'), coalesce(max(ordre), 0) into noms, ordre_max from partenaires where entite_id = p_entite;
+  select coalesce(jsonb_object_agg(cle_nom_import(nom), case when a_permission(p_entite, 'partenaires.lire') then nom else 'fiche existante' end), '{}'), coalesce(max(ordre), 0) into noms, ordre_max from partenaires where entite_id = p_entite;
   for x in select * from jsonb_array_elements(p_lignes) loop
     n := (x ->> 'n')::int;
     if not essai then
@@ -311,7 +314,7 @@ begin
   -- Un nom porté par deux partenaires de l'entreprise : « ? », la ligne est refusée plutôt que rattachée au hasard.
   select coalesce(jsonb_object_agg(k, case when c > 1 then '?' else i end), '{}') into parts
     from (select cle_nom_import(nom) k, count(*) c, min(id::text) i from partenaires where entite_id = p_entite group by 1) s;
-  select coalesce(jsonb_object_agg(coalesce(partenaire_id::text, '') || '|' || cle_nom_import(libelle), libelle), '{}'), coalesce(max(ordre), 0) into existants, ordre_max from prestations where entite_id = p_entite;
+  select coalesce(jsonb_object_agg(coalesce(partenaire_id::text, '') || '|' || cle_nom_import(libelle), case when a_permission(p_entite, 'partenaires.lire') then libelle else 'fiche existante' end), '{}'), coalesce(max(ordre), 0) into existants, ordre_max from prestations where entite_id = p_entite;
   for x in select * from jsonb_array_elements(p_lignes) loop
     n := (x ->> 'n')::int;
     if not essai then
