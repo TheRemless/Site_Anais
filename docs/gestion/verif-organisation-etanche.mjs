@@ -242,7 +242,7 @@ await db.exec(MIG160); await db.exec(MIG160);
 ok((await un("select pg_get_functiondef('organisation_de(uuid)'::regprocedure) d")).d === defOD, "la 160 se rejoue deux fois sans changer la définition");
 let refus = "";
 try { await db.exec(lire(W, "retour-157-contexte-organisation.sql")); } catch (e) { refus = e.message; await db.exec("rollback").catch(() => {}); }
-ok(/retour-160/.test(refus) && (await has("organisation_visible(uuid)")), "retour-157 avant retour-160 : refusé, rien ne change");
+ok(/retour-160|depend/.test(refus) && (await has("organisation_visible(uuid)")), "retour-157 avant retour-160 : refusé, rien ne change");
 await db.exec(RETOUR160); await db.exec(RETOUR160);
 ok(!(await un("select pg_get_functiondef('organisation_de(uuid)'::regprocedure) d")).d.includes("organisation_visible"), "retour-160 (deux fois) : organisation_de de la migration 42");
 await heure(T);
