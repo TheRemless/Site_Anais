@@ -1,6 +1,7 @@
 // Les mots du nouveau dossier selon le modèle métier (MR-15, 29.11.2026). La clé est la façon de travailler que le modèle écrit dans les
 // réglages (modeles-metier.mjs, `fonctionnement`) : jamais le nom ni le code d'une entreprise. Les lieux d'exemple viennent de exemple(cle) (exemples.mjs).
 import { N_ } from "./i18n.mjs";
+import { estTaxi } from "./taxi-calc.mjs";
 
 const EXCURSIONS = {
   presentation: N_("Indiquez le client et ses services. Les services et la facture se créent en même temps."),
@@ -37,5 +38,6 @@ const TRANSFERTS = {
   personnes: false,
 };
 
-export const LIBELLES_DOSSIER = { excursions: EXCURSIONS, taxi: TRANSFERTS };
-export const libellesDossier = (reglages) => LIBELLES_DOSSIER[reglages && reglages.fonctionnement] || EXCURSIONS;
+export const LIBELLES_DOSSIER = [EXCURSIONS, TRANSFERTS];
+// Les transferts se reconnaissent à la façon de travailler enregistrée (estTaxi), tout autre modèle de cet écran parle d'excursions.
+export const libellesDossier = (reglages) => (estTaxi(reglages) ? TRANSFERTS : EXCURSIONS);
