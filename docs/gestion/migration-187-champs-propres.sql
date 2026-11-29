@@ -152,6 +152,7 @@ declare
   v jsonb;
   d record;
   e text;
+  jour date;
 begin
   if current_user not in ('authenticated', 'anon') then return new; end if;
   if tg_op = 'UPDATE' and new.champs is not distinct from old.champs then return new; end if;
@@ -162,7 +163,33 @@ begin
     if not found then raise exception 'Champ inconnu « % » pour cette fiche.', k using errcode = '22023'; end if;
     if d.masque_le is not null and restauree then continue; end if;
     if d.masque_le is not null then raise exception 'Le champ « % » est supprimé : restaurez-le pour modifier sa valeur.', d.libelle using errcode = '22023'; end if;
-    e := erreur_champ(d.type, d.choix, v);
+    -- Même règle que erreur_champ(), écrite ici : ce déclencheur tourne avec les droits de la personne, et les outils de contrôle
+    -- restent fermés aux comptes (garde-fou G3). verif-champs éprouve les deux.
+    e := null;
+    if jsonb_typeof(v) <> 'null' then
+      if d.type = 'texte' then
+        e := case when jsonb_typeof(v) <> 'string' then 'texte attendu' when length(v #>> '{}') > 500 then 'texte de plus de 500 caractères' end;
+      elsif d.type = 'nombre' then
+        e := case when jsonb_typeof(v) <> 'number' then 'nombre attendu' when abs((v #>> '{}')::numeric) >= 1e12 then 'nombre trop grand' end;
+      elsif d.type = 'date' then
+        if jsonb_typeof(v) <> 'string' or (v #>> '{}') !~ '^\d{4}-\d{2}-\d{2}$' then
+          e := 'date attendue (AAAA-MM-JJ)';
+        else
+          begin
+            jour := (v #>> '{}')::date;
+            if to_char(jour, 'YYYY-MM-DD') <> (v #>> '{}') or extract(year from jour) not between 1900 and 2200 then e := 'date impossible'; end if;
+          exception when others then
+            e := 'date impossible';
+          end;
+        end if;
+      elsif d.type = 'oui_non' then
+        e := case when jsonb_typeof(v) <> 'boolean' then 'oui ou non attendu' end;
+      elsif d.type = 'liste' then
+        e := case when jsonb_typeof(v) <> 'string' or not ((v #>> '{}') = any (d.choix)) then 'valeur absente de la liste' end;
+      else
+        e := 'type inconnu';
+      end if;
+    end if;
     if e is not null then raise exception 'Champ « % » : %.', d.libelle, e using errcode = '22023'; end if;
   end loop;
   -- Une clé retirée de l'objet : seulement celle d'un champ actif (vider la valeur). Celle d'un champ masqué reste.
@@ -173,7 +200,7 @@ begin
   end loop;
   if not restauree and (tg_op = 'UPDATE' or new.champs <> '{}'::jsonb) then
     for d in select * from champs_definitions where organisation_id = org and objet = o and obligatoire and masque_le is null loop
-      if not champ_rempli(new.champs -> d.cle) then raise exception 'Champ obligatoire : « % ».', d.libelle using errcode = '22023'; end if;
+      if not (new.champs ? d.cle and jsonb_typeof(new.champs -> d.cle) <> 'null' and not (jsonb_typeof(new.champs -> d.cle) = 'string' and btrim(new.champs ->> d.cle) = '')) then raise exception 'Champ obligatoire : « % ».', d.libelle using errcode = '22023'; end if;
     end loop;
   end if;
   return new;
@@ -209,6 +236,7 @@ end
 $$;
 revoke all on function purger_champ(uuid) from public, anon;
 grant execute on function purger_champ(uuid) to authenticated;
-revoke all on function erreur_champ(text, text[], jsonb), champ_rempli(jsonb) from anon;
+-- Outils de contrôle, appelés seulement par les fonctions de la base : fermés aux comptes (garde-fou G3).
+revoke all on function erreur_champ(text, text[], jsonb), champ_rempli(jsonb) from public, anon, authenticated;
 
 commit;

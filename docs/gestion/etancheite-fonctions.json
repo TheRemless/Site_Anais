@@ -446,12 +446,6 @@
    "attendu": "refus",
    "temoin": "agit"
   },
-  "champ_rempli": {
-   "appel": "select champ_rempli('\"A\"'::jsonb)",
-   "attendu": "libre",
-   "temoin": "aucun",
-   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
-  },
   "chercher_agent": {
    "appel": "select * from chercher_agent('{A.entite}', 'recherche')",
    "attendu": "vide",
@@ -548,12 +542,6 @@
    "pourquoi": "liste de la seule organisation de l'appelant",
    "avant": "update clients set prenom = 'Jo', nom = '{marque} Doublon' where id in ('{A.clients}', '{A.clients.2}')"
   },
-  "droit_import": {
-   "appel": "select droit_import('clients', 'lire')",
-   "attendu": "libre",
-   "temoin": "aucun",
-   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
-  },
   "ecarter_agent_carte": {
    "appel": "select ecarter_agent_carte('{A.agent_cartes}')",
    "attendu": "non",
@@ -570,12 +558,6 @@
    "appel": "select * from equipe_de('{A.entite}')",
    "attendu": "vide",
    "temoin": "non-vide"
-  },
-  "erreur_champ": {
-   "appel": "select erreur_champ('texte', '{}'::text[], '\"A\"'::jsonb)",
-   "attendu": "libre",
-   "temoin": "aucun",
-   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
   },
   "est_membre": {
    "appel": "select est_membre('{A.entite}')",

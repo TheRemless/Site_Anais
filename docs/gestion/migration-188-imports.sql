@@ -72,9 +72,9 @@ create or replace function droit_import(p_objet text, p_action text) returns tex
 $$;
 
 drop policy if exists "lire les imports" on imports;
-create policy "lire les imports" on imports for select to authenticated using (a_permission(entite_id, droit_import(objet, 'lire')));
+create policy "lire les imports" on imports for select to authenticated using (a_permission(entite_id, case when objet = 'clients' then 'clients.lire' else 'partenaires.lire' end));
 drop policy if exists "lire les lignes d'import" on imports_lignes;
-create policy "lire les lignes d'import" on imports_lignes for select to authenticated using (a_permission(entite_id, droit_import(objet, 'lire')));
+create policy "lire les lignes d'import" on imports_lignes for select to authenticated using (a_permission(entite_id, case when objet = 'clients' then 'clients.lire' else 'partenaires.lire' end));
 drop policy if exists "lire les correspondances" on imports_correspondances;
 create policy "lire les correspondances" on imports_correspondances for select to authenticated using (organisation_id = mon_organisation());
 
@@ -236,6 +236,6 @@ revoke all on function exiger_droit_import(uuid, text, text), commencer_import(u
 -- Contrôle interne, appelé seulement par les fonctions de la base (garde-fou G3, verif-etancheite).
 revoke all on function exiger_droit_import(uuid, text, text) from authenticated;
 grant execute on function commencer_import(uuid, text, text, text, integer), terminer_import(uuid), annuler_import(uuid), memoriser_correspondance(uuid, text, jsonb) to authenticated;
-revoke all on function droit_import(text, text) from anon;
+revoke all on function droit_import(text, text) from public, anon, authenticated;
 
 commit;

@@ -117,6 +117,20 @@ for (const [champs, motif] of refus) {
   ok(!r.ok && motif.test(r.err), `refusé : ${JSON.stringify(champs).slice(0, 50)} (${r.err && r.err.slice(0, 60)})`);
 }
 ok(!(await comme(VENTES, "insert into clients (entite_id, nom, champs) values ($1, 'T', '[]')", [A1])).ok, "un tableau à la place de l'objet est refusé");
+// Le déclencheur porte sa propre copie de la règle (les outils sont fermés aux comptes) : même verdict que erreur_champ sur chaque cas.
+const CAS = [["regime", "Végétarien"], ["regime", "Vegan"], ["regime", 3], ["arrivee", "2026-12-03"], ["arrivee", "2026-02-30"], ["arrivee", "1899-12-31"], ["arrivee", "03.12.2026"], ["arrivee", true],
+  ["valises", 2], ["valises", 1e12], ["valises", "2"], ["vip", false], ["vip", "oui"], ["passeport", "x".repeat(500)], ["passeport", "x".repeat(501)], ["passeport", 12], ["passeport", null]];
+let pareils = 0;
+for (const [cle, v] of CAS) {
+  const d = await un("select type, choix from champs_definitions where organisation_id = $1 and objet = 'client' and cle = $2", [OA, cle]);
+  const attendu = (await un("select erreur_champ($1, $2, $3::jsonb) e", [d.type, d.choix, JSON.stringify(v)])).e;
+  const r = await ins(VENTES, { [cle]: v });
+  if (r.ok) await db.query("delete from clients where id = $1", [r.rows[0].id]);
+  if (r.ok === (attendu === null) && (r.ok || r.err.includes(attendu))) pareils++;
+  else console.log("    écart :", cle, JSON.stringify(v), attendu, r.err);
+}
+ok(pareils === CAS.length, `copie du contrôle dans le déclencheur : même verdict que erreur_champ sur ${pareils} cas sur ${CAS.length}`);
+ok(!(await comme(VENTES, "select erreur_champ('texte', '{}', '1')")).ok && !(await comme(VENTES, "select champ_rempli('1')")).ok && !(await comme(VENTES, "select droit_import('clients', 'lire')")).ok, "les outils de contrôle sont fermés aux comptes");
 ok((await comme(VENTES, "update clients set notes = 'vu' where id = $1 returning id", [C])).rows.length === 1, "une écriture qui ne touche pas aux champs passe sans contrôle");
 ok((await comme(VENTES, "insert into clients (entite_id, nom) values ($1, 'Sans champs') returning id", [A1])).ok, "une fiche créée sans champs (WhatsApp, Assistant) passe");
 const doss = await comme(VENTES, "insert into dossiers (entite_id, ref, client_id) values ($1, 'A-1', $2) returning id", [A1, C]);
