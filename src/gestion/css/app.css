@@ -2254,7 +2254,13 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-bulle.de-agent { align-self: flex-start; max-width: 68ch; line-height: 1.55; overflow-wrap: anywhere; }
 /* « Pas bien » sous une réponse de l'Assistant (migration 74) : discret, cible de 44 px au toucher. */
 .agent-avis { margin-top: 2px; }
-.agent-avis-bouton { min-height: 44px; padding: 0; color: var(--texte-2); font-size: 0.86rem; }
+.agent-avis-bouton { min-height: var(--cible); padding: 0; color: var(--texte-2); font-size: var(--texte-xs); }
+/* Gestes sous une réponse (AS-05, AS-12) : Copier et « Pas bien » en icônes de 44 px, discrets, sur une rangée. */
+.agent-gestes { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0; margin-top: 2px; }
+.agent-gestes > .agent-avis { margin-top: 0; flex: 1 1 auto; }
+.agent-geste { width: var(--cible); height: var(--cible); min-height: var(--cible); padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--texte-2); background: none; border: 0; border-radius: var(--rayon-controle); }
+.agent-geste:hover { color: var(--texte); background: var(--surface-2); }
+.agent-geste.fait { color: var(--teal-700); }
 .agent-avis-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .agent-avis-raison { flex: 1 1 220px; min-width: 0; min-height: 44px; }
 .agent-avis-form .erreur { flex-basis: 100%; margin: 0; color: var(--danger); font-size: 0.86rem; }
@@ -2275,7 +2281,8 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-envoyer { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .agent-vide { padding: 8px 0; color: var(--texte-2); }
 .agent-suggestions { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
-.agent-suggestions button { width: 100%; min-height: 44px; text-align: left; font-weight: 400; white-space: normal; }
+/* AS-07 : 10 px au-dessus et au-dessous du texte des exemples (0 avant, le texte touchait le bord). */
+.agent-suggestions button { width: 100%; min-height: var(--cible); padding: 10px 14px; line-height: 1.35; text-align: left; font-weight: 400; white-space: normal; }
 .agent-menu { display: grid; gap: 8px; }
 .agent-menu button { min-height: 44px; }
 .agent-choix-dossier { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
@@ -2525,7 +2532,10 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-joint img, .agent-joint-type { flex: none; width: 40px; height: 40px; border-radius: 4px; object-fit: cover; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-size: 0.8125rem; font-weight: 700; color: var(--teal-700); }
 .agent-joint-nom { display: flex; flex-direction: column; min-width: 0; max-width: 16rem; font-size: 0.9rem; overflow-wrap: anywhere; }
 .agent-joint-nom small { color: var(--texte-2); }
-.agent-joint .bouton-icone { width: 36px; height: 36px; }
+/* AS-14 : la croix qui retire une pièce jointe, 44 px comme toute cible (36 avant). */
+.agent-joint .bouton-icone { width: var(--cible); height: var(--cible); min-height: var(--cible); }
+/* AS-14 : « Choisir dans la base » de la fiche ouverte depuis une carte, 44 px de haut. */
+.dsv-titre .lien { min-height: var(--cible); }
 button.agent-joint { cursor: pointer; }
 .agent-joints-erreur { flex: 1 0 100%; margin: 0; color: var(--danger); font-size: 0.9rem; }
 .agent-joints-erreur:empty { display: none; }

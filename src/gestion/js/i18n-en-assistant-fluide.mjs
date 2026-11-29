@@ -62,4 +62,10 @@ export const EN_ASSISTANT_FLUIDE = {
   "Tout valider": "Approve all",
   // Brouillon partagé entre appareils (migration 142)
   "Brouillon repris d'un autre appareil : ses pièces jointes ({n}) y sont restées.": "Draft picked up from another device: its attachments ({n}) stayed there.",
+  // AS-05 et AS-09
+  "L'arrêt n'a pas pu être demandé : la réponse continue.": "The stop could not be requested: the reply goes on.",
+  "Arrêter la réponse": "Stop the reply",
+  "Réponse arrêtée.": "Reply stopped.",
+  "Copié": "Copied",
+  "Copie refusée par le navigateur : sélectionnez le texte.": "The browser refused to copy: select the text.",
 };

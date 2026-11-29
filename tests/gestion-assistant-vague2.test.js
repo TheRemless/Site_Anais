@@ -297,3 +297,68 @@ test("fin de réponse : un seul appel à assistant_signaler_fin, à la fin de l'
   assert.match(m, /'assistant\.reponse_terminee'/);
   assert.match(m, /insert into notifications_evenements \(type, organisation_id, conversation_id, message_id, details\)/, "même boîte d'envoi que la 147");
 });
+
+// ---- AS-05 : Arrêter, Copier -------------------------------------------------------------------------------------------------
+test("AS-05 : la boucle s'arrête dès que l'arrêt est lu, sans rien garder de partiel, et le dit", async () => {
+  const { tourner } = await import("../supabase/functions/agent/boucle.js");
+  let lus = 0;
+  let abandonne = false;
+  const anthropic = {
+    beta: {
+      messages: {
+        stream() {
+          return {
+            async *[Symbol.asyncIterator]() {
+              for (const t of ["Je ", "calcule ", "la ", "course"]) yield { type: "content_block_delta", delta: { type: "text_delta", text: t } };
+            },
+            abort: () => (abandonne = true),
+            finalMessage: async () => ({ content: [{ type: "text", text: "Je calcule la course" }], stop_reason: "end_turn", usage: {}, model: "m" }),
+          };
+        },
+      },
+    },
+  };
+  const evs = [];
+  const gardes = [];
+  const r = await tourner({ anthropic, systeme: "s", contexte: "", messages: [], ctx: { permissions: [] }, memo: {}, garder: async (role) => gardes.push(role), garderCarte: async () => null, envoyer: async (e) => evs.push(e), appels: [], arret: async () => ++lus >= 3 });
+  assert.equal(r.statut, "arret");
+  assert.ok(abandonne, "le flux d'Anthropic est coupé");
+  assert.deepEqual(gardes, [], "rien de partiel n'est gardé : « Relancer » repart du message");
+  assert.deepEqual(evs.filter((e) => e.t === "erreur"), [{ t: "erreur", erreur: "arret" }]);
+});
+
+test("AS-05 : « Arrêter » remplace Envoyer pendant la réponse de cet onglet (base réelle), la fonction pose l'arrêt sans plafond", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /const arretPossible = !!local && local\.conversationId && etat\.store\.mode === "supabase" && !preparation;/);
+  assert.match(a, /envoyerBouton\.dataset\.arret \? arreter\(\) : envoyer\(\)/);
+  assert.match(a, /arreter: true \}, \(\) => \{\}\)/);
+  assert.match(a, /arret: N_\("Réponse arrêtée\."\)/);
+  assert.match(a, /h\("div", \{ class: "agent-gestes" \}, boutonCopier\(texte\), boutonPasBien\(/);
+  const i = lire("supabase/functions/agent/index.ts");
+  const arret = i.indexOf("if (demande.arreter === true)");
+  assert.ok(arret > 0 && arret < i.indexOf("controlerAcces({"), "l'arrêt passe avant le plafond et les limites");
+  assert.match(i, /sb\.from\("agent_arrets"\)\.select\("jeton"\)\.eq\("jeton", verrou\.jeton\)/, "sur le jeton de cette réponse seulement");
+});
+
+// ---- AS-07, AS-09, AS-10, AS-12, AS-14 ----------------------------------------------------------------------------------------
+test("AS-09 : Envoyer grisé sans texte ni fichier ; AS-10 : curseur dans le champ à l'ouverture sur ordinateur", () => {
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /envoyerBouton\.disabled = arretPossible \? arretEnVol : occupe \|\| !\(champ\.value\.trim\(\) \|\| pieces\.fichiers\(\)\.length \|\| questionWa\);/);
+  assert.match(a, /champ\.addEventListener\("input", \(\) => majEtape\(\)\);/);
+  assert.match(a, /piecesSaisie\(\{ change: \(\) => setTimeout\(\(\) => \(majOccupe\(\), majEtape\(\)\), 0\) \}\)/);
+  assert.match(a, /matchMedia\("\(hover: hover\) and \(pointer: fine\)"\)\.matches\) requestAnimationFrame\(placerCurseur\);/);
+  assert.match(a, /if \(!document\.querySelector\("\.modal-fond, dialog\[open\]"\)\) champ\.focus\(\{ preventScroll: true \}\);/);
+  assert.match(a, /racine\.apresInsertion = \(\) => \{\n\s+if \(curseurEnAttente\) placerCurseur\(\);/, "premier affichage : à l'insertion");
+});
+
+test("AS-07, AS-12, AS-14 : exemples avec 10 px de marge, pouce de 44 px nommé « Pas bien », croix et « Choisir dans la base » à 44 px, jetons de design", () => {
+  const css = lire("src/gestion/css/app.css");
+  assert.match(css, /\.agent-suggestions button \{[^}]*padding: 10px 14px; line-height: 1\.35;/);
+  assert.match(css, /\.agent-joint \.bouton-icone \{ width: var\(--cible\); height: var\(--cible\);/);
+  assert.match(css, /\.dsv-titre \.lien \{ min-height: var\(--cible\); \}/);
+  assert.match(css, /\.agent-geste \{ width: var\(--cible\); height: var\(--cible\);[^}]*border-radius: var\(--rayon-controle\);/);
+  assert.equal((css.match(/--cible:/g) || []).length, 1, "aucun jeton redéclaré");
+  const r = lire("src/gestion/js/views/agent-retour.mjs");
+  assert.match(r, /"aria-label": tr\("Pas bien"\), title: tr\("Pas bien"\), onclick: \(\) => ouvrir\(\) \}, svgDe\(POUCE_BAS\)\)/);
+  assert.doesNotMatch(r, /\}, tr\("Pas bien"\)\);/, "plus de lien texte « Pas bien »");
+});

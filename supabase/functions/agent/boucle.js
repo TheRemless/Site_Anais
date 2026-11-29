@@ -12,10 +12,19 @@ import { OUTIL_AMELIORATION, outilsSelonEditrice } from "./editrice.js";
 // Rend { statut, dernierTexte } ; les erreurs du SDK remontent à l'appelant, qui les classe.
 // outils : facultatif, la liste envoyée à Claude (celle des droits par défaut). Passée, elle borne aussi l'exécution : un outil absent de
 // la liste est refusé, même si le modèle l'appelle.
-export async function tourner({ anthropic, modele, systeme, appris = "", contexte, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut = Date.now(), maintenant = () => Date.now(), outils }) {
+// arret : facultatif, () => Promise<boolean>, vrai quand la personne a demandé « Arrêter » (migration 144). Lu entre deux morceaux du flux
+// et avant chaque tour : le flux est coupé, rien de partiel n'est gardé, la boucle rend « arret ».
+export async function tourner({ anthropic, modele, systeme, appris = "", contexte, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut = Date.now(), maintenant = () => Date.now(), outils, arret = null }) {
   let statut = "ok";
   let dernierTexte = "";
+  const arrete = async () => {
+    if (!arret || !(await arret())) return null;
+    await envoyer({ t: "erreur", erreur: "arret" });
+    return { statut: "arret", dernierTexte };
+  };
   for (let tour = 0; tour < TOURS_MAX; tour++) {
+    const fin = await arrete();
+    if (fin) return fin;
     if (maintenant() - debut > DUREE_MAX_MS) {
       await envoyer({ t: "erreur", erreur: "trop_long" });
       return { statut: "trop_long", dernierTexte };
@@ -25,8 +34,18 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     // Hors de l'organisation éditrice (ctx.editrice === false), la demande d'amélioration de l'outil n'existe pas (editrice.js, AS-01).
     const p = parametres({ modele, systeme, appris, contexte, messages, outils: outilsDuContexte(ctx), ...(outils ? { outils } : {}) });
     const stream = anthropic.beta.messages.stream({ ...p, tools: outilsSelonEditrice(p.tools, ctx?.editrice !== false) });
+    let coupe = null;
     for await (const ev of stream) {
       if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") await envoyer({ t: "texte", delta: ev.delta.text });
+      if (arret && (coupe = await arrete())) break;
+    }
+    if (coupe) {
+      try {
+        stream.abort && stream.abort();
+      } catch {
+        // déjà fermé
+      }
+      return coupe;
     }
     const reponse = await stream.finalMessage();
     appels.push({ usage: reponse.usage, modele: reponse.model });

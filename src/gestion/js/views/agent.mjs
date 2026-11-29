@@ -31,7 +31,7 @@ import { apporteurConfirme, entreprisesSansFiche, lierDossierConversation, nomsA
 import { conversationDansEntreprise } from "../telephone-carte-calc.mjs";
 import { QUESTIONS_RAPIDES, CLE_QUESTION_AGENT, QUESTION_MAX, demandeAOuvrir, questionBoiteAOuvrir, questionsProposees } from "../whatsapp-relie-calc.mjs";
 import { cartesVouchers } from "./agent-cartes-voucher.mjs";
-import { boutonPasBien } from "./agent-retour.mjs";
+import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
@@ -57,6 +57,8 @@ const ERREURS = {
   occupe: N_("L'assistant est très demandé : réessayez dans une minute."),
   refus: N_("L'assistant n'a pas traité ce message."),
   coupe: N_("La réponse était trop longue : demandez la suite."),
+  // AS-05 : la personne a arrêté la réponse ; rien de partiel n'est gardé, « Relancer » repart du message.
+  arret: N_("Réponse arrêtée."),
   trop_long: N_("L'assistant a pris trop de temps : demandez-lui de continuer."),
   hors_ligne: N_("Pas de connexion : le message n'est pas parti."),
   coupure: N_("La connexion a coupé pendant la réponse : rouvrez la conversation."),
@@ -443,10 +445,34 @@ export async function vueAgent(idOuvert = "") {
   const envoyerBouton = h("button", { class: "principal agent-envoyer", type: "submit", "aria-label": tr("Envoyer") }, icone("fleche", 20));
   // Pièces jointes : trombone à gauche du champ, vignettes au-dessus, dépôt sur toute la colonne, capture collée dans le champ.
   // Une pièce ajoutée ou retirée change l'état occupé de l'écran (majOccupe, défini plus bas, appelé hors de ce passage).
-  const pieces = piecesSaisie({ change: () => setTimeout(() => majOccupe(), 0) });
+  const pieces = piecesSaisie({ change: () => setTimeout(() => (majOccupe(), majEtape()), 0) });
   // Un brouillon venu d'un autre appareil avec des pièces jointes : elles sont restées là-bas (seul le texte voyage).
   const noteBrouillon = h("p", { class: "aide agent-brouillon-note", role: "status", hidden: true });
-  const formulaire = h("form", { class: "agent-saisie", onsubmit: (e) => (e.preventDefault(), envoyer()) }, pieces.liste, pieces.erreur, noteBrouillon, pieces.entree, pieces.bouton, champ, envoyerBouton);
+  // « Arrêter » (AS-05) : le même bouton, pendant la réponse de cet onglet. Un carré plein, comme dans les assistants connus.
+  const iconeArret = () => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "20", height: "20", "aria-hidden": "true", focusable: "false" })) svg.setAttribute(k, v);
+    const r = document.createElementNS(ns, "rect");
+    for (const [k, v] of Object.entries({ x: "6", y: "6", width: "12", height: "12", rx: "2", fill: "currentColor" })) r.setAttribute(k, v);
+    svg.append(r);
+    return svg;
+  };
+  const iconeEnvoi = icone("fleche", 20);
+  const iconeStop = iconeArret();
+  let arretEnVol = false;
+  async function arreter() {
+    const e = vivant && vivant.envoi;
+    const id = e && e.conversationId;
+    if (!id || arretEnVol) return;
+    arretEnVol = true;
+    majEtape();
+    const r = await etat.store.agentEnvoyer({ entite_id: etat.entiteId, conversation_id: id, arreter: true }, () => {}).catch(() => null);
+    arretEnVol = false;
+    if (!r || r.erreur) toast(tr("L'arrêt n'a pas pu être demandé : la réponse continue."), true);
+    majEtape();
+  }
+  const formulaire = h("form", { class: "agent-saisie", onsubmit: (e) => (e.preventDefault(), envoyerBouton.dataset.arret ? arreter() : envoyer()) }, pieces.liste, pieces.erreur, noteBrouillon, pieces.entree, pieces.bouton, champ, envoyerBouton);
   pieces.attacher(colonneFil);
   pieces.coller(champ);
   const ajuster = () => {
@@ -454,6 +480,8 @@ export async function vueAgent(idOuvert = "") {
     champ.style.height = `${Math.min(champ.scrollHeight, 220)}px`;
   };
   champ.addEventListener("input", ajuster);
+  // AS-09 : le bouton suit le champ (et les pièces, ci-dessous) à chaque frappe.
+  champ.addEventListener("input", () => majEtape());
   // Le brouillon de chaque conversation est gardé à chaque frappe (onglet compris) : il survit à un autre écran, une autre conversation, un
   // rechargement.
   // Brouillon partagé entre appareils (migration 142) : gardé dans l'onglet à chaque frappe, en base 800 ms après la dernière.
@@ -493,6 +521,15 @@ export async function vueAgent(idOuvert = "") {
     const m = memoire(cleConv());
     if (m.pieces.length) pieces.ajouter(m.pieces);
     ajuster();
+    // AS-10 : sur ordinateur, le curseur dans le champ à l'ouverture d'une conversation (sur téléphone, le clavier ne s'ouvre pas tout seul).
+    if (matchMedia("(hover: hover) and (pointer: fine)").matches) requestAnimationFrame(placerCurseur);
+  }
+  // Pas encore dans la page (premier affichage) : à l'insertion (apresInsertion). Jamais par-dessus une fenêtre ouverte.
+  let curseurEnAttente = false;
+  function placerCurseur() {
+    if (!racine.isConnected) return void (curseurEnAttente = true);
+    curseurEnAttente = false;
+    if (!document.querySelector(".modal-fond, dialog[open]")) champ.focus({ preventScroll: true });
   }
   // Passer d'une conversation à l'autre : le dernier fil lu s'affiche tout de suite (à la position où on l'a laissé), puis il est relu. Une
   // ouverture plus récente l'emporte sur une lecture plus lente (deux taps rapides n'affichent jamais le fil de la mauvaise conversation).
@@ -765,6 +802,7 @@ export async function vueAgent(idOuvert = "") {
   // La position à prendre quand l'écran entre dans la page : la lecture gardée de la conversation, sinon le bas.
   let placementEnAttente = null;
   racine.apresInsertion = () => {
+    if (curseurEnAttente) placerCurseur();
     const p = placementEnAttente;
     placementEnAttente = null;
     if (!zoneFil.isConnected) return;
@@ -1008,8 +1046,16 @@ export async function vueAgent(idOuvert = "") {
     if (etapeNoeud.lastChild.textContent !== libelle) etapeNoeud.lastChild.textContent = libelle;
     const occupe = !!local || !!serveur || preparation;
     majOccupe();
-    envoyerBouton.disabled = occupe;
-    if (occupe) envoyerBouton.setAttribute("aria-busy", "true");
+    // Pendant la réponse de cet onglet, sur la vraie base : « Arrêter » (la démo ne sait pas arrêter sa réponse simulée).
+    const arretPossible = !!local && local.conversationId && etat.store.mode === "supabase" && !preparation;
+    if (arretPossible) envoyerBouton.dataset.arret = "1";
+    else delete envoyerBouton.dataset.arret;
+    const voulue = arretPossible ? iconeStop : iconeEnvoi;
+    if (envoyerBouton.firstChild !== voulue) envoyerBouton.replaceChildren(voulue);
+    envoyerBouton.setAttribute("aria-label", arretPossible ? tr("Arrêter la réponse") : tr("Envoyer"));
+    // AS-09 : rien à envoyer (ni texte ni fichier) : le bouton le dit en se grisant.
+    envoyerBouton.disabled = arretPossible ? arretEnVol : occupe || !(champ.value.trim() || pieces.fichiers().length || questionWa);
+    if (occupe && !arretPossible) envoyerBouton.setAttribute("aria-busy", "true");
     else envoyerBouton.removeAttribute("aria-busy");
     // Une réponse lue en base : relue toutes les 4 s tant qu'elle travaille (le temps réel peut être coupé au retour de veille).
     clearTimeout(minuteurServeur);
@@ -1074,7 +1120,8 @@ export async function vueAgent(idOuvert = "") {
   }
   // Le contenu d'une bulle de l'assistant : le texte, puis « Pas bien ». Aussi posé sur la bulle du flux à la fin de son tour (fermerBulle) :
   // la bulle reçue en flux devient la bulle gardée, sans être recréée.
-  const contenuAgent = (texte) => [...paragraphes(texte), boutonPasBien({ entiteId: entiteDuFil(), reponse: texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true })].filter(Boolean);
+  // Sous chaque réponse (AS-05, AS-12) : « Copier » et le pouce « Pas bien », deux icônes sur une rangée.
+  const contenuAgent = (texte) => [...paragraphes(texte), h("div", { class: "agent-gestes" }, boutonCopier(texte), boutonPasBien({ entiteId: entiteDuFil(), reponse: texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true }))].filter(Boolean);
   // « écrit par Jérémy » (migration 133) : sous un message tapé par quelqu'un d'autre que la propriétaire de la conversation, discret.
   function mentionAuteur(auteurId) {
     const a = auteurAffiche(auteurId, conv, optsEquipe);

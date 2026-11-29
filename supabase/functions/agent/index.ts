@@ -174,6 +174,16 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
   const userId = qui.user.id;
 
+  // « Arrêter » (AS-05, migration 144) : la personne pose un arrêt sur sa réponse en cours ; la réponse, qui tourne en tâche de fond, le lit
+  // et s'arrête. Rien d'autre n'est lu ni écrit, aucun plafond ne s'applique.
+  if (demande.arreter === true) {
+    const conv = typeof demande.conversation_id === "string" && UUID.test(demande.conversation_id) ? demande.conversation_id : null;
+    if (!conv) return json({ erreur: "demande_invalide" }, 400);
+    const r = await sb.rpc("arreter_agent_reponse", { p_conversation: conv });
+    const corps = r.error ? { ok: false, raison: "indisponible" } : r.data || { ok: false };
+    return new Response(`${JSON.stringify({ t: "arret", ...corps })}\n${JSON.stringify({ t: "fin", statut: "arret_demande" })}\n`, { headers: { ...entetes(req, "application/x-ndjson; charset=utf-8"), "Cache-Control": "no-store" } });
+  }
+
   const [regl, perms, echanges, mois, ent, budget, editeurs, organisations] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
@@ -1232,7 +1242,17 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
         const c = await sb.from("agent_cartes").insert({ conversation_id: conv!.id, genre: carte.genre, titre: carte.titre, donnees: carte.donnees, avertissements: carte.avertissements || [] }).select("id, genre, titre, donnees, avertissements, statut, cree_le").single();
         return c.error ? null : c.data;
       };
-      const r = await tourner({ anthropic, modele, systeme, appris, contexte, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut });
+      // L'arrêt demandé (migration 144) : lu au plus toutes les 1,5 s, sur le jeton de cette réponse.
+      let arretLu = 0;
+      let arretDemande = false;
+      const arret = async () => {
+        if (arretDemande || !verrou || Date.now() - arretLu < 1500) return arretDemande;
+        arretLu = Date.now();
+        const a = await sb.from("agent_arrets").select("jeton").eq("jeton", verrou.jeton).maybeSingle();
+        arretDemande = !a.error && !!a.data;
+        return arretDemande;
+      };
+      const r = await tourner({ anthropic, modele, systeme, appris, contexte, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret });
       statut = r.statut;
       dernierTexte = r.dernierTexte;
     } catch (err) {

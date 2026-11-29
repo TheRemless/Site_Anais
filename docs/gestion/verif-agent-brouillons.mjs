@@ -1,4 +1,4 @@
-// Vérifie les migrations 142 (brouillon de l'Assistant par personne) et 143 (fin de réponse, point de passage unique) sur un Postgres en
+// Vérifie les migrations 142 (brouillon de l'Assistant par personne), 143 (fin de réponse, point de passage unique) et 144 (arrêt) sur un Postgres en
 // mémoire : schema.sql puis toutes les migrations. Étanchéité entre collègues, brouillon vidé avec l'envoi, pastille par personne, rejeu,
 // retour. Données fictives.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-brouillons.mjs
@@ -105,7 +105,25 @@ await comme("nani", "select agent_reponse_vue($1)", [conv.id]);
 ok((await un("select count(*)::int n from agent_reponses_non_vues")).n === 0, "ouvrir la conversation efface la pastille");
 ok((await un("select count(*)::int n from pg_proc where proname = 'whatsapp_signaler'")).n === 1, "la 147 est en place à côté (même boîte d'envoi)");
 
+console.log("== Migration 144 : arrêter une réponse ==");
+const c4 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Arrêt') returning id", [ent.secret])).rows[0];
+ok((await comme("nani", "select arreter_agent_reponse($1) r", [c4.id])).rows[0].r.raison === "rien_en_cours", "rien en cours : rien à arrêter");
+const pa = (await comme("nani", "select prendre_agent_conversation($1) r", [c4.id])).rows[0].r;
+ok((await comme("mook", "select arreter_agent_reponse($1) r", [c4.id])).rows[0].r.ok === false, "un collègue n'arrête pas la réponse d'une autre");
+ok((await comme("nani", "select arreter_agent_reponse($1) r", [c4.id])).rows[0].r.ok === true, "la personne arrête sa réponse");
+ok((await comme("nani", "select count(*)::int n from agent_arrets where jeton = $1", [pa.jeton])).rows[0].n === 1, "l'arrêt porte le jeton de la réponse en cours, lu par sa personne");
+ok((await comme("mook", "select count(*)::int n from agent_arrets", [])).rows[0].n === 0, "… et par elle seule");
+ok(!(await comme("nani", "insert into agent_arrets (jeton, conversation_id, demande_par) values (gen_random_uuid(), $1, $2)", [c4.id, U.nani])).ok, "aucune écriture directe");
+await comme("nani", "select rendre_agent_conversation($1, $2)", [c4.id, pa.jeton]);
+const pb = (await comme("nani", "select prendre_agent_conversation($1) r", [c4.id])).rows[0].r;
+ok((await un("select count(*)::int n from agent_arrets where jeton = $1", [pb.jeton])).n === 0, "la réponse suivante n'hérite pas de l'arrêt");
+await comme("nani", "select rendre_agent_conversation($1, $2)", [c4.id, pb.jeton]);
+
 console.log("== Rejeu et retour en arrière ==");
+await db.exec(lire("migration-144-agent-arret.sql"));
+await db.exec(lire("retour-144-agent-arret.sql"));
+ok((await un("select count(*)::int n from information_schema.tables where table_name = 'agent_arrets'")).n === 0, "retour 144 : table retirée");
+await db.exec(lire("migration-144-agent-arret.sql"));
 for (const f of ["migration-142-agent-brouillons.sql", "migration-143-agent-fin-reponse.sql", "migration-147-whatsapp-notifications.sql"]) await db.exec(lire(f));
 ok(true, "142, 143 et 147 se rejouent sans effet, dans tous les ordres");
 await db.exec(lire("retour-143-agent-fin-reponse.sql"));
