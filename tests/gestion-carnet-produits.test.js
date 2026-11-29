@@ -150,7 +150,7 @@ test("demande-site : la page d'une requête est comparée à l'origine de la req
 });
 
 test("plus d'organisation ni d'adresse de Zwald dans la fonction : tout vient de la ligne « sites » reprise par la migration 159", () => {
-  const index = fs.readFileSync(new URL("../supabase/functions/demande-site/index.ts", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("../supabase/functions/demande-site/index.ts", import.meta.url), "utf8") + fs.readFileSync(new URL("../supabase/functions/demande-site/serveur.js", import.meta.url), "utf8");
   const calc = fs.readFileSync(new URL("../supabase/functions/demande-site/calc.js", import.meta.url), "utf8");
   const code = (t) => t.replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "");
   for (const [nom, t] of [["index.ts", index], ["calc.js", calc]]) {

@@ -66,8 +66,10 @@ test("fonction : le numéro et le nom complet arrivent dans la ligne ; sans num�
 });
 
 test("fonction : le numéro n'est écrit dans aucun journal", () => {
-  const index = source("supabase/functions/demande-site/index.ts");
-  for (const appel of index.match(/console\.(log|error|warn|info)\([^\n]*\)/g) || []) assert.doesNotMatch(appel, /ligne|telephone|corps\b|whatsapp/, appel);
+  const index = source("supabase/functions/demande-site/index.ts") + source("supabase/functions/demande-site/serveur.js");
+  const appels = index.match(/(console|journal)\.(log|error|warn|info)\([^\n]*\)/g) || [];
+  assert.ok(appels.length >= 4, "les journaux du gestionnaire sont bien relus");
+  for (const appel of appels) assert.doesNotMatch(appel, /ligne|telephone|corps\b|whatsapp/, appel);
 });
 
 test("demande sans numéro (avant le 17.11) : pas de lien, la carte le dit, la réponse reste à copier", () => {

@@ -379,7 +379,7 @@ test("demande-site : clé Turnstile par site (Vault), le secret d'environnement 
   // R378-05 : obligatoire sans clé, tout est refusé (la fonction rend « turnstile »), jamais laissé passer.
   assert.deepEqual(reglageTurnstile({ ...SITE, turnstile_obligatoire: true }, {}), { source: null, obligatoire: true });
   assert.deepEqual(reglageTurnstile(SITE, { organisation: SITE.organisation_id, obligatoire: "1" }), { source: null, obligatoire: false }, "TURNSTILE_OBLIGATOIRE sans TURNSTILE_SECRET : comme master, la demande passe");
-  assert.match(fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8"), /if \(!r\.source\) return !r\.obligatoire;/);
+  assert.match(fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8"), /if \(!r\.source\) return !r\.obligatoire;/);
   assert.deepEqual(reglageTurnstile(null, env), { source: null, obligatoire: false });
 });
 
@@ -390,7 +390,7 @@ test("demande-site : notification dans la langue de la personne", () => {
   assert.equal(notification(l, AJD, "", { langue: "en" }).titre, "New website request");
   assert.equal(notification(l, AJD, "Ride Co", { langue: "th" }).titre, "Nouvelle demande Ride Co", "une langue sans texte : le français");
   assert.match(notification({ ...l, date_service: "2027-01-05" }, AJD, "", { langue: "en" }).corps, /Tuesday 5 January$/);
-  const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
+  const src = fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8");
   assert.match(src, /select\("user_id, actif, super_admin, langue"\)\.eq\("organisation_id", organisation\)/, "la langue est lue avec le profil, dans l'organisation du site");
 });
 
@@ -403,7 +403,7 @@ test("demande du site : limite par organisation, puis marque de l'organisation (
   assert.equal(choisirEntite({ marque: "secret", entites, appareil: LIMITE_APPAREIL.nombre }).reponse, REPONSES.limite);
   assert.deepEqual(choisirEntite({ marque: "secret", entites, organisation: LIMITE_TOTALE.nombre - 1 }).entite, entites[0]);
   // La fonction compte les demandes des seules entreprises de l'organisation et passe par choisirEntite.
-  const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
+  const src = fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8");
   assert.match(src, /\.in\("entite_id", ids\)\.gte\("created_at", depuis\(LIMITE_TOTALE\.minutes\)\)/);
   assert.match(src, /choisirEntite\(\{ marque: ligne\.marque, entites: entites\.data, marques: site\.marques/);
   assert.doesNotMatch(src, /entite\.data/);
@@ -526,7 +526,7 @@ test("R378-03 : un jeton Turnstile valide ne tombe jamais sous la limite de l'or
   assert.equal(choisirEntite({ marque: "secret", entites, organisation: LIMITE_TOTALE.nombre }).reponse, REPONSES.limite);
   assert.equal(choisirEntite({ marque: "secret", entites, organisation: LIMITE_TOTALE.nombre, verifie: true }).entite, entites[0]);
   assert.equal(choisirEntite({ marque: "secret", entites, appareil: LIMITE_APPAREIL.nombre, verifie: true }).reponse, REPONSES.limite);
-  const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
+  const src = fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8");
   assert.match(src, /verifie: turnstile === "verifie"/);
   assert.match(src, /return jetonValide\(res, origine\) \? "verifie" : false;/);
   const m159 = fs.readFileSync("docs/gestion/migration-159-sites.sql", "utf8");
@@ -546,7 +546,7 @@ test("R378-06 : un jeton Turnstile n'est valide que sur le nom d'hôte de la req
 test("R378-07 : seule une origine lisible déclenche une lecture en base ; méthode contrôlée avant", () => {
   for (const o of ["https://secrettravelandtour.com", "https://agence-test.example:8443", "http://localhost:8080", "http://127.0.0.1:3000"]) assert.ok(origineLisible(o), o);
   for (const o of [null, "", "null", "http://secrettravelandtour.com", "https://x", "https://a.example/chemin", "file://", `https://${"a".repeat(200)}.example`, "HTTPS://SECRETTRAVELANDTOUR.COM"]) assert.equal(origineLisible(o), false, String(o));
-  const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
+  const src = fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8");
   assert.ok(src.indexOf('req.method !== "OPTIONS" && req.method !== "POST"') < src.indexOf("await siteDe(origine)"), "la méthode est contrôlée avant la lecture du site");
   assert.match(src, /if \(!origineLisible\(origine\)\) return null;/);
   assert.doesNotMatch(src, /CACHE\.clear\(\)/);
@@ -557,6 +557,6 @@ test("R378-09 : bandeau-site sans paramètre ni origine connue, avant et après 
   assert.equal(organisationDeRepli({}, { avant159: true }), ZWALD, "avant la 159 : les bandeaux de Zwald, comme master");
   assert.equal(organisationDeRepli({ organisation: ZWALD }, { avant159: false }), ZWALD, "après : SITE_ORGANISATION");
   assert.equal(organisationDeRepli({}, { avant159: false }), null, "après, sans secret : liste vide (à relever avant le déploiement)");
-  const src = fs.readFileSync("supabase/functions/bandeau-site/index.ts", "utf8");
+  const src = fs.readFileSync("supabase/functions/bandeau-site/serveur.js", "utf8");
   assert.match(src, /organisationDeRepli\(ENV, \{ avant159: tableAbsente\(lu\.error\) \}\)/);
 });
