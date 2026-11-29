@@ -173,7 +173,6 @@ export const EN = {
   "La conversation WhatsApp du client n'est plus disponible : utilisez l'envoi habituel.": "The client's WhatsApp chat is no longer available: use the usual sending.",
   "Voucher envoyé depuis Gestion (image non gardée)": "Voucher sent from Gestion (image not kept)",
   // Lot 2 des audits du 20.11.2026 (confort de Nani : WhatsApp et Assistant)
-  "Nom du client ou dossier": "Client name or file",
   "Chercher une conversation": "Search a conversation",
   "Aucune conversation pour « {q} ».": "No conversation for “{q}”.",
   "Retour à la conversation WhatsApp": "Back to the WhatsApp chat",

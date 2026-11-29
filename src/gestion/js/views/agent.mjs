@@ -8,7 +8,7 @@ import { etat, reglages, peut, naviguer, exemple, nomPartenaire, modeTaxi, estAd
 import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "../ui.mjs";
 import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
-import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
+import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte, extraitSurligne } from "../agent-calc.mjs";
 import { texteDuree } from "../agent-planifier.mjs";
 import { clePaire, detailMorceaux } from "../agent-temps.mjs";
 import { lireMessage } from "../demande-calc.mjs";
@@ -294,11 +294,39 @@ export async function vueAgent(idOuvert = "") {
   const titreDe = (c) => titreConversation(c, { client: clientDuDossier(c.dossier_id) });
   const refDe = (c) => ((c.dossier_id && (etat.brut.dossiers || []).find((x) => x.id === c.dossier_id)) || {}).ref || "";
   let recherche = "";
-  const champRecherche = h("input", { type: "search", class: "agent-recherche", placeholder: tr("Nom du client ou dossier"), "aria-label": tr("Chercher une conversation"), autocomplete: "off", enterkeyhint: "search" });
-  champRecherche.addEventListener("input", () => {
-    recherche = champRecherche.value;
+  const champRecherche = h("input", { type: "search", class: "agent-recherche", placeholder: tr("Client, dossier ou mot d'un message"), "aria-label": tr("Chercher une conversation"), autocomplete: "off", enterkeyhint: "search" });
+  // AS-06 : la recherche lit aussi les messages et les cartes, en base (migration 145, par la fonction « agent »), 300 ms après la frappe,
+  // dès 3 caractères ; le titre, le client et le dossier se filtrent tout de suite. Une réponse plus ancienne que la frappe est ignorée.
+  let trouves = new Map(); // id de conversation → extrait
+  let rechercheServeur = 0;
+  let minuteurRecherche = null;
+  const redessinerRecherche = () => {
     const liste = colonneListe.querySelector(".agent-conversations, .agent-liste-vide");
     if (liste) liste.replaceWith(listeDessinee());
+  };
+  async function chercherEnBase(q) {
+    const moiAussi = ++rechercheServeur;
+    if (etat.store.mode !== "supabase" || q.length < 3) return void ((trouves = new Map()), redessinerRecherche());
+    const ids = [etat.entiteId, ...(unifie ? [unifie.autre.id] : [])];
+    const lus = new Map();
+    await Promise.all(
+      ids.map((id) =>
+        etat.store
+          .agentEnvoyer({ entite_id: id, chercher: q }, (ev) => {
+            if (ev && ev.t === "resultats") for (const r of ev.resultats || []) if (r && r.conversation_id && !lus.has(r.conversation_id)) lus.set(r.conversation_id, String(r.extrait || ""));
+          })
+          .catch(() => null)
+      )
+    );
+    if (moiAussi !== rechercheServeur || champRecherche.value.trim() !== q) return;
+    trouves = lus;
+    redessinerRecherche();
+  }
+  champRecherche.addEventListener("input", () => {
+    recherche = champRecherche.value;
+    redessinerRecherche();
+    clearTimeout(minuteurRecherche);
+    minuteurRecherche = setTimeout(() => chercherEnBase(recherche.trim()), 300);
   });
   racine.classList.toggle("avec-fil", !!idOuvert);
 
@@ -307,7 +335,10 @@ export async function vueAgent(idOuvert = "") {
     const vues = (liste, id) => conversationsFiltrees(liste, { moi, filtre: filtreEquipe, equipe: equipeDans(id) });
     const propres = conversations ? listeConversations(vues(conversations, etat.entiteId), { enAttente: attente, archives }) : [];
     const toutes = unifie ? conversationsDesDeux([{ entite: unifie.active, conversations: propres }, { entite: unifie.autre, conversations: listeConversations(vues(conversationsAutre, unifie.autre.id), { archives }) }]) : propres;
-    const liste = chercherConversations(toutes, recherche, (c) => `${titreDe(c)} ${c.titre || ""} ${c.apercu || ""} ${refDe(c)}`);
+    const locales = chercherConversations(toutes, recherche, (c) => `${titreDe(c)} ${c.titre || ""} ${c.apercu || ""} ${refDe(c)}`);
+    const q = recherche.trim();
+    const liste = q && trouves.size ? toutes.filter((c) => locales.includes(c) || trouves.has(c.id)) : locales;
+    const extraitDe = (c) => (q && trouves.has(c.id) ? trouves.get(c.id) : "");
     // Une conversation de l'autre entreprise : on y passe (entreprise active), puis elle s'ouvre. La ligne touchée se marque tout de suite.
     // Une conversation de la même entreprise s'ouvre sur place (29.11.2026) : plus de reconstruction de tout l'écran ni de ses lectures
     // (liste, équipe, attente) à chaque tap ; le fil gardé s'affiche tout de suite. L'adresse suit (le bouton retour ramène à la liste).
@@ -338,7 +369,8 @@ export async function vueAgent(idOuvert = "") {
     const presentes = new Set();
     const lis = liste.map((c) => {
       const proprio = aMoi(c, moi) ? "" : proprietaireAffichee(c, optsEquipe);
-      const sig = JSON.stringify([titreDe(c), quand(c.maj_le, { langue: langueActive() }), c.apercu || "", c.attente || 0, c.id === idOuvert, c.entite_id || "", c.entreprise || "", proprio, c.whatsapp_conversation_id || "", !!unifie]);
+      const extrait = extraitDe(c);
+      const sig = JSON.stringify([titreDe(c), quand(c.maj_le, { langue: langueActive() }), c.apercu || "", c.attente || 0, c.id === idOuvert, c.entite_id || "", c.entreprise || "", proprio, c.whatsapp_conversation_id || "", !!unifie, extrait, extrait ? q : ""]);
       presentes.add(c.id);
       const l = lignesListe.get(c.id);
       if (l && l.sig === sig) {
@@ -359,7 +391,7 @@ export async function vueAgent(idOuvert = "") {
               c.whatsapp_conversation_id ? h("span", { class: "agent-conv-wa" }, icone("whatsapp", 14), tr("WhatsApp")) : null
             )
           : null,
-        h("span", { class: "agent-conv-ligne" }, h("span", { class: "agent-conv-apercu" }, c.apercu || ""), c.attente ? h("span", { class: "agent-pastille", "aria-label": pluriel(c.attente, N_("{n} proposition à valider"), N_("{n} propositions à valider")) }, c.attente) : null)
+        h("span", { class: "agent-conv-ligne" }, h("span", { class: "agent-conv-apercu" }, ...(extrait ? extraitSurligne(extrait, q).map((m) => (m.trouve ? h("mark", null, m.texte) : m.texte)) : [c.apercu || ""])), c.attente ? h("span", { class: "agent-pastille", "aria-label": pluriel(c.attente, N_("{n} proposition à valider"), N_("{n} propositions à valider")) }, c.attente) : null)
       );
       const li = h("li", null, lien);
       lignesListe.set(c.id, { sig, li, lien });
@@ -374,7 +406,8 @@ export async function vueAgent(idOuvert = "") {
   const teteListe = h("div", { class: "agent-liste-tete" }, h("h1", null, tr("Assistant")), h("button", { class: "principal", type: "button", onclick: () => ouvrir("") }, icone("ajouter", 18), tr("Nouvelle")));
   function dessinerListe() {
     // La recherche dès deux conversations (design n° 9). La colonne n'est jamais vidée : ses enfants sont replacés (défilement gardé).
-    const avecRecherche = !!conversations && conversations.length + conversationsAutre.length > 1;
+    // AS-06 : dès une conversation (la recherche lit aussi les messages).
+    const avecRecherche = !!conversations && conversations.length + conversationsAutre.length > 0;
     placerEnfants(colonneListe, [
       teteListe,
       filtreEquipeDessine(),

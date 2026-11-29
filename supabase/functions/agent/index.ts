@@ -174,6 +174,14 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
   const userId = qui.user.id;
 
+  // Chercher dans les messages et les cartes (AS-06, migration 145) : lu avec la session (RLS), rien d'autre, aucun plafond, aucun appel à
+  // Claude. Les textes visibles seulement (chercher_agent), jamais un résultat d'outil.
+  if (typeof demande.chercher === "string") {
+    const q = demande.chercher.trim().slice(0, 80);
+    const r = q.length >= 2 ? await sb.rpc("chercher_agent", { p_entite: entiteId, p_q: q }) : { data: [], error: null };
+    const lignes = r.error ? { t: "resultats", erreur: "indisponible", resultats: [] } : { t: "resultats", resultats: (r.data || []).slice(0, 60) };
+    return new Response(`${JSON.stringify(lignes)}\n${JSON.stringify({ t: "fin", statut: "recherche" })}\n`, { headers: { ...entetes(req, "application/x-ndjson; charset=utf-8"), "Cache-Control": "no-store" } });
+  }
   // « Arrêter » (AS-05, migration 144) : la personne pose un arrêt sur sa réponse en cours ; la réponse, qui tourne en tâche de fond, le lit
   // et s'arrête. Rien d'autre n'est lu ni écrit, aucun plafond ne s'applique.
   if (demande.arreter === true) {

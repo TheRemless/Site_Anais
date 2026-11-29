@@ -2280,6 +2280,8 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-saisie textarea { flex: 1; min-height: 44px; max-height: 220px; padding: 10px 12px; font-size: 16px; line-height: 1.4; resize: none; border-radius: 22px; }
 .agent-envoyer { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .agent-vide { padding: 8px 0; color: var(--texte-2); }
+/* AS-06 : le mot trouvé dans l'extrait d'une conversation. */
+.agent-conv-apercu mark { background: var(--teal-100); color: var(--texte); border-radius: 2px; padding: 0 1px; }
 .agent-suggestions { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 /* AS-07 : 10 px au-dessus et au-dessous du texte des exemples (0 avant, le texte touchait le bord). */
 .agent-suggestions button { width: 100%; min-height: var(--cible); padding: 10px 14px; line-height: 1.35; text-align: left; font-weight: 400; white-space: normal; }

@@ -119,7 +119,22 @@ const pb = (await comme("nani", "select prendre_agent_conversation($1) r", [c4.i
 ok((await un("select count(*)::int n from agent_arrets where jeton = $1", [pb.jeton])).n === 0, "la réponse suivante n'hérite pas de l'arrêt");
 await comme("nani", "select rendre_agent_conversation($1, $2)", [c4.id, pb.jeton]);
 
+console.log("== Migration 145 : chercher dans les messages ==");
+const c5 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Client fictif') returning id", [ent.secret])).rows[0];
+await comme("nani", `insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[{"type":"text","text":"Transfert vers airport de Krabi samedi"}]'), ($1, 'assistant', '[{"type":"tool_use","id":"t","name":"x","input":{"net":"secretnet"}}]'), ($1, 'user', '[{"type":"tool_result","tool_use_id":"t","content":"commission 100_% secretnet"}]')`, [c5.id]);
+const cherche = (k, q) => comme(k, "select * from chercher_agent($1, $2)", [ent.secret, q]);
+const t1 = await cherche("nani", "AIRPORT");
+ok(t1.ok && t1.rows.length === 1 && t1.rows[0].conversation_id === c5.id && /airport de Krabi/.test(t1.rows[0].extrait), "un mot d'un message est trouvé, casse ignorée, avec son extrait");
+ok((await cherche("nani", "secretnet")).rows.length === 0, "jamais dans un appel ni un résultat d'outil");
+ok((await cherche("nani", "100_%")).rows.length === 0 && (await cherche("nani", "%")).rows.length === 0, "« % » et « _ » pris tels quels, un caractère seul ne cherche rien");
+ok((await cherche("mook", "airport")).rows.length === 0, "un collègue hors équipe ne trouve rien dans les conversations d'une autre");
+ok((await cherche("adminZtp", "airport")).rows.length === 0, "une autre entreprise non plus");
+
 console.log("== Rejeu et retour en arrière ==");
+await db.exec(lire("migration-145-agent-recherche.sql"));
+await db.exec(lire("retour-145-agent-recherche.sql"));
+ok((await un("select count(*)::int n from pg_proc where proname = 'chercher_agent'")).n === 0, "retour 145 : fonction retirée");
+await db.exec(lire("migration-145-agent-recherche.sql"));
 await db.exec(lire("migration-144-agent-arret.sql"));
 await db.exec(lire("retour-144-agent-arret.sql"));
 ok((await un("select count(*)::int n from information_schema.tables where table_name = 'agent_arrets'")).n === 0, "retour 144 : table retirée");

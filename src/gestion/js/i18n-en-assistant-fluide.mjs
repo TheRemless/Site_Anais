@@ -68,4 +68,5 @@ export const EN_ASSISTANT_FLUIDE = {
   "Réponse arrêtée.": "Reply stopped.",
   "Copié": "Copied",
   "Copie refusée par le navigateur : sélectionnez le texte.": "The browser refused to copy: select the text.",
+  "Client, dossier ou mot d'un message": "Client, booking or word from a message",
 };
