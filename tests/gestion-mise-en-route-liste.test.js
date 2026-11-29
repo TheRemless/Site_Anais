@@ -190,3 +190,9 @@ test("R381-10 : l'aide Taxes ne promet aucun taux, nomme le champ et dit quoi fa
   assert.match(d.aide, /si elle ne l'est pas/);
   assert.ok(!calculerEtapes({ entreprises: [neuve("transfers")] }).some((x) => x.etape === "taxes"), "transferts : aucune facture, pas d'étape Taxes");
 });
+
+test("R381-13 : textes sans genre supposé", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
+  const calc = fs.readFileSync(new URL("../src/gestion/js/mise-en-route-calc.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(vue + calc, /administratrice|une collègue/);
+});

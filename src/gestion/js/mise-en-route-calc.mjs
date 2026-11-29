@@ -14,7 +14,7 @@ export const ETAPES = [
   { etape: "taxes", entreprise: true, humaine: true, libelle: N_("Taxes"), aide: N_("Si l'entreprise est assujettie, écrivez sa mention (Réglages, onglet Dossiers et listes, Mention de TVA). Ensuite, ou si elle ne l'est pas, touchez « C'est réglé »."), lien: "#/reglages" },
   { etape: "numerotation", entreprise: true, humaine: true, libelle: N_("Numérotation"), aide: N_("Vérifiez le préfixe des numéros de dossier (Réglages, onglet Dossiers et listes), même s'il reste vide."), lien: "#/reglages" },
   { etape: "catalogue", entreprise: true, libelle: N_("Catalogue ou partenaires"), aide: N_("Au moins une formule avec son prix, ou une prestation d'un partenaire."), lien: "#/catalogue", lienPartenaires: "#/partenaires" },
-  { etape: "equipe", libelle: N_("Une personne invitée"), aide: N_("Invitez une collègue depuis Administration, Utilisateurs."), lien: "#/admin" },
+  { etape: "equipe", libelle: N_("Une personne invitée"), aide: N_("Invitez une autre personne depuis Administration, Utilisateurs."), lien: "#/admin" },
   { etape: "site", libelle: N_("Site relié"), aide: N_("Envoyez une demande d'essai depuis le formulaire de votre site : elle arrive dans Demandes du site."), lien: "#/demandes" },
   // Pas de lien : le numéro se relie avec l'éditeur tant que le libre-service n'existe pas (lots L10 et L15). Facultative pour la même raison.
   { etape: "whatsapp", libelle: N_("WhatsApp relié"), aide: N_("Nous relions votre numéro avec vous. Les messages arrivent ensuite dans l'outil."), lien: null },
