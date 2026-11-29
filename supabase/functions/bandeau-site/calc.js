@@ -65,3 +65,19 @@ export function choisirBandeau(banners, { brand, section = null, product = null,
     .sort(trier);
   return visible[0] || null;
 }
+
+// ---- Quel site demande ses bandeaux (migration 159) ---------------------------------------------------------------------------------------
+// D'abord le paramètre « ?site=<identifiant> » (une adresse par site, que le cache partage entre tous les visiteurs), sinon l'origine de la page
+// (en-tête Origin, comme demande-site). Repli transitoire, à retirer au second temps du lot L12 (migration 175) : le secret SITE_ORGANISATION
+// d'avant la table, quand ni l'un ni l'autre ne donne un site. Aucune organisation par défaut : sans site, la liste est vide.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function siteDemande(url) {
+  try {
+    const v = new URL(String(url)).searchParams.get("site");
+    return v && UUID.test(v) ? v.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+// Les entreprises dont le site montre les bandeaux : celles de son organisation qui publient, et parmi ses marques (null : toutes, repli).
+export const entitesDuSite = (entites, marques) => (entites || []).filter((e) => e.publie_site !== false && (!Array.isArray(marques) || marques.includes(e.slug)));

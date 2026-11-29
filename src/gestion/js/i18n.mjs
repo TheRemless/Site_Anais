@@ -1,4 +1,5 @@
-// Langue de l'interface : français (par défaut) ou anglais.
+// Langue de l'interface : français ou anglais. Avant la connexion : celle gardée dans ce navigateur, sinon celle du navigateur si l'outil la propose,
+// sinon l'anglais. Hors navigateur (logique pure, tests, fonctions) : le français, langue dans laquelle les textes sont écrits.
 // Les textes du code sont écrits en français et servent de clé : tr("Nouveau dossier") rend le texte français tel quel
 // ou sa traduction (i18n-en.mjs). Une clé sans traduction s'affiche en français et se retrouve dans manquants().
 // Le fichier ne dépend pas du navigateur, pour que la logique pure et les tests puissent l'utiliser.
@@ -56,6 +57,24 @@ export function forcerLangue(code) {
   if (code === "en") chargerAnglais();
 }
 
+// La première langue préférée du navigateur que l'outil propose (« fr-BE » vaut « fr »), sinon l'anglais.
+export function langueDuNavigateur(preferences = []) {
+  for (const p of preferences) {
+    const code = String(p || "").toLowerCase().split("-")[0];
+    if (estLangue(code)) return code;
+  }
+  return "en";
+}
+
+// Au chargement dans un navigateur, avant la connexion (la langue du compte prend ensuite le relais). Rien n'est enregistré :
+// seul un choix de la personne est gardé.
+// Dans un navigateur seulement : sous Node (logique pure, tests, même avec une page simulée), la langue reste le français.
+const dansUnNavigateur = typeof document !== "undefined" && typeof navigator !== "undefined" && !String(navigator.userAgent || "Node.js").startsWith("Node.js");
+if (dansUnNavigateur) {
+  langue = langueStockee() || langueDuNavigateur(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+  if (document.documentElement) document.documentElement.lang = langue;
+}
+
 const remplacer = (texte, vars) => (vars ? texte.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : texte);
 
 // Texte de l'interface dans la langue active. Les variables {nom} sont remplacées par vars.nom.
@@ -68,6 +87,11 @@ export function tr(fr, vars) {
   }
   return remplacer(en, vars);
 }
+
+// Un texte dans la langue d'une AUTRE personne (message à un invité, réponse à un client), sans changer celle de l'interface.
+// `dictionnaire` : les traductions chargées d'emblée par l'appelant (i18n-en-neutre.mjs), le grand dictionnaire n'étant pas là quand
+// l'interface est en français. Marquer le texte avec N_() pour que le test de traduction le voie.
+export const trDans = (code, fr, vars, dictionnaire = {}) => remplacer(code === "fr" ? fr : dictionnaire[fr] ?? EN[fr] ?? fr, vars);
 
 // Marque un texte à traduire plus tard (constantes de module, listes) : on le traduit à l'affichage avec tr().
 export const N_ = (fr) => fr;

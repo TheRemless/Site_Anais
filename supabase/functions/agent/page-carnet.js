@@ -13,7 +13,9 @@ export const REFS_CARNET = { SAM: "koh-samui", AON: "aonang", LAN: "koh-lanta" }
 
 const LIGNE_REF = /^R[ée]f\s*:\s*(([A-Z]{3})-[A-Z0-9]{3,})$/i;
 const LIGNE_DEMANDE = /^(?:Booking request:|Demande de réservation\s*:)/i;
-const ACCUEIL = /^Bonjour Anaïs, voici ma demande de réservation\.?$/i;
+// La phrase d'accueil que le WhatsApp d'une page met devant sa demande, quel que soit le prénom salué. La marque technique reste la ligne de
+// demande suivie de la ligne de référence : la phrase seule ne fait pas un message de page.
+const ACCUEIL = /^Bonjour [^,\n]{1,40}, voici ma demande de réservation\.?$/i;
 // L'en-tête que l'agent met devant chaque message d'un échange WhatsApp joint (« [Client 14:02] texte »).
 const ENTETE = /^\[[^\]\n]{1,80}\]\s+/;
 

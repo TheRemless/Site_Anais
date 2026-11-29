@@ -11,7 +11,7 @@ import { exempleDe } from "../exemples.mjs";
 import { resteBloque } from "../agent-calc.mjs";
 import { marqueEntite, lienWhatsApp, fenetre, ERREURS_ENVOI, envoiIncertain, motifRefusEnvoi, codeEnvoi } from "../whatsapp-calc.mjs";
 import { conversationDuVoucher, contactVoucher } from "../whatsapp-voucher-calc.mjs";
-import { possibilites, choixParDefaut, messageExcursions, estTransfert, sejour, sensTransfert, joursLibres, lieuxExterieurs, reservationsDuDossierLie, voucherEnvoye, familleDe, nomService, prixTexte, nomsInterdits } from "../excursion-proposee-calc.mjs";
+import { possibilites, choixParDefaut, messageExcursions, estTransfert, sejour, sensTransfert, joursLibres, lieuxExterieurs, reservationsDuDossierLie, voucherEnvoye, familleDe, nomService, prixTexte, nomsInterdits, siteDeLEntreprise } from "../excursion-proposee-calc.mjs";
 import { adminsWhatsApp } from "./voucher-whatsapp.mjs";
 
 // Une ou deux sorties pour un client de Secret ; deux ou trois exemples pour un client de Taxi (question 7 de la PR 310).
@@ -61,7 +61,7 @@ export function contexteProposition(dossier) {
   const charges = nomsCharges({ secret, taxi: taxiE });
   const liste = possibilites(prestations.filter((p) => p.entite_id === secret.id), { noms, deja, enfants, jours: libres });
   if (!liste.length) return null;
-  return { dossier, client, liste, noms, charges, sejour: s, libres, taxi: marque === "taxi", devise: reglagesDe(secret.id).devise || "THB" };
+  return { dossier, client, liste, noms, charges, sejour: s, libres, taxi: marque === "taxi", devise: reglagesDe(secret.id).devise || "THB", site: siteDeLEntreprise(reglagesDe(secret.id), secret.organisation_id || organisationActiveId()) };
 }
 
 // Fiches partenaires de Secret et de Taxi lisibles (partenaires.lire) et conversations WhatsApp chargées.
@@ -77,12 +77,12 @@ export function boutonProposerExcursion({ dossier, conversation = null, classe =
 }
 
 function ouvrirProposition(ctx, conversationDonnee) {
-  const { dossier, client, liste, noms, charges, taxi, devise } = ctx;
+  const { dossier, client, liste, noms, charges, taxi, devise, site } = ctx;
   const max = taxi ? MAX_TAXI : MAX;
   let choisis = choixParDefaut(liste, max);
   let modifie = false;
   const prenom = (client && (client.prenom || client.nom)) || "";
-  const message = () => messageExcursions(liste.filter((x) => choisis.includes(x.prestation.id)), { prenom, devise, taxi });
+  const message = () => messageExcursions(liste.filter((x) => choisis.includes(x.prestation.id)), { prenom, devise, taxi, site });
 
   const zone = h("textarea", { id: "excursion-message", rows: 14, maxlength: 3000 });
   zone.value = message();

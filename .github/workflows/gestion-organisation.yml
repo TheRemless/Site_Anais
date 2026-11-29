@@ -1,0 +1,33 @@
+name: Gestion, export par organisation
+
+# Rejoue l'export et la restauration d'une seule organisation sur Postgres en mémoire (aucun secret), avec toutes les migrations du dépôt :
+# une table nouvelle rattachée à aucune organisation fait échouer la PR, avant le jour où un client demande ses données.
+# À part de ci.yml : ce contrôle vit dans docs/gestion/sauvegarde/, hors de sa boucle docs/gestion/verif-*.mjs.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/gestion/**'
+      - '.github/workflows/gestion-organisation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  organisation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Export et restauration d'une organisation
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/verif && cd /tmp/verif
+          npm init -y >/dev/null
+          npm i @electric-sql/pglite@0.2.17 --silent
+          cp "$GITHUB_WORKSPACE"/docs/gestion/sauvegarde/verif-organisation.mjs .
+          GESTION_SQL="$GITHUB_WORKSPACE/docs/gestion/" node verif-organisation.mjs

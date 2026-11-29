@@ -10,8 +10,9 @@
 // client par voucher.js, avec les mêmes garde-fous (session, whatsapp_peut_ecrire, fenêtre, contenuInterne, verrou, résultat incertain)
 // et en plus la coexistence et la fenêtre relues chez Telnyx. Même fonction que le texte : mêmes secrets, mêmes origines, un seul déploiement.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { lireEnvoi, corpsTelnyx, lireReponseTelnyx, lireEnvoiVoucher, imageAcceptee, controleEnvoi, refusEnvoi, entitesControlees, IMAGE_MAX_OCTETS, CORPS_MAX_OCTETS } from "./calc.js";
+import { lireEnvoi, corpsTelnyx, lireReponseTelnyx, lireEnvoiVoucher, imageAcceptee, controleEnvoi, refusEnvoi, entitesControlees, IMAGE_MAX_OCTETS, CORPS_MAX_OCTETS, lireEnvoiPiece, pieceAcceptee, PIECE_MAX_OCTETS, CORPS_PIECE_MAX_OCTETS, LECTURE_PIECE_MS } from "./calc.js";
 import { envoyerVoucherImage } from "./voucher.js";
+import { envoyerPiece } from "./piece.js";
 import { fenetreOuverte, servicesDeProposition } from "../whatsapp/proposer.js";
 import { dossierPourControle, netsPourControle } from "../agent/outils.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
@@ -35,7 +36,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ erreur: "methode" }, 405);
   const autorisation = req.headers.get("authorization") || "";
   if (!/^Bearer .+/.test(autorisation)) return json({ erreur: "non_connecte" }, 401);
-  if ((req.headers.get("content-type") || "").startsWith("multipart/form-data")) return json(...(await voucher(req, autorisation)));
+  if ((req.headers.get("content-type") || "").startsWith("multipart/form-data")) {
+    // Photo ou document joint depuis le champ de saisie (WA-01, médias) : « ?piece=1 ». Sinon le voucher, comme avant.
+    if (new URL(req.url).searchParams.get("piece") === "1") return json(...(await piece(req, autorisation)));
+    return json(...(await voucher(req, autorisation)));
+  }
   const demande = lireEnvoi(await req.json().catch(() => null));
   if ("erreur" in demande) return json({ erreur: demande.erreur }, 400);
 
@@ -71,14 +76,24 @@ Deno.serve(async (req) => {
   const { data: regl } = await admin.from("whatsapp_reglages").select("numero").eq("organisation_id", conv.organisation_id).maybeSingle();
   if (!regl?.numero) return json({ erreur: "numero_inconnu" }, 503);
 
-  // Verrou contre le double envoi (double tap, nouvel essai après un délai) :
+  // Verrou contre le double envoi (double tap, nouvel essai après un délai, réponse perdue puis renvoi) :
+  //  - identifiant d'envoi (migration 135, WA-01) : un message déjà rangé avec cet identifiant ne repart pas, la réponse redonne son id
+  //    (« deja_recu ») ; la vérification finale est faite sous verrou par whatsapp_ranger_envoi, dans la transaction du rangement ;
   //  - avec une proposition, elle passe de « a_faire » à « envoi » en une écriture ; si elle n'est plus à faire, rien ne part ;
-  //  - sans proposition, le même texte envoyé depuis Gestion dans la dernière minute ne repart pas.
+  //  - sans identifiant ni proposition (point du soir, « Proposer une excursion ») ou base sans la migration 135 : le même texte envoyé
+  //    depuis Gestion dans la dernière minute ne repart pas, comme avant.
+  let avecEnvoiId = !!demande.envoi_id;
+  if (avecEnvoiId) {
+    const { data: connu, error: errC } = await admin.from("whatsapp_messages").select("id").eq("conversation_id", conv.id).eq("envoi_id", demande.envoi_id).limit(1);
+    if (errC && errC.code === "42703") avecEnvoiId = false;
+    else if (errC) return json({ erreur: "base" }, 500);
+    else if (connu && connu.length) return json({ erreur: "deja_recu", message_id: connu[0].id }, 409);
+  }
   if (demande.proposition_id) {
     const { data: pris, error: errP } = await admin.from("whatsapp_propositions").update({ statut: "envoi" }).eq("id", demande.proposition_id).eq("conversation_id", conv.id).eq("statut", "a_faire").select("id");
     if (errP) return json({ erreur: "base" }, 500);
     if (!pris || !pris.length) return json({ erreur: "deja_traitee" }, 409);
-  } else {
+  } else if (!avecEnvoiId) {
     const { data: recent } = await admin.from("whatsapp_messages").select("id").eq("conversation_id", conv.id).eq("origine", "gestion").eq("texte", demande.texte).gte("envoye_le", new Date(Date.now() - 60_000).toISOString()).limit(1);
     if (recent && recent.length) return json({ erreur: "deja_traitee" }, 409);
   }
@@ -86,8 +101,22 @@ Deno.serve(async (req) => {
   const relacher = () => (demande.proposition_id ? admin.from("whatsapp_propositions").update({ statut: "a_faire" }).eq("id", demande.proposition_id).eq("statut", "envoi") : Promise.resolve());
 
   // 1. Le message est rangé avant l'appel (audit I1) : s'il ne peut pas l'être, rien ne part.
-  const { data: range, error: errR } = await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: { sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: new Date().toISOString(), statut_envoi: "envoi" } });
+  const aRanger = { sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: new Date().toISOString(), statut_envoi: "envoi" };
+  // Avec la migration 136, le brouillon de ce qui part (message libre ou cette réponse préparée, R371-11) est vidé dans la même transaction
+  // (tous les appareils de la personne).
+  // Base sans la 136 : la version à quatre arguments (135), le brouillon est alors vidé par l'écran seul.
+  let rangement = avecEnvoiId
+    ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id, auteur: qui.user.id, proposition: demande.proposition_id || null })
+    : await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: aRanger });
+  if (avecEnvoiId && rangement.error && ["PGRST202", "42883"].includes(rangement.error.code || ""))
+    rangement = await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id });
+  const { data: range, error: errR } = rangement;
   const messageId: string | null = range?.message_id || null;
+  // Course entre deux demandes du même message : la seconde a attendu le verrou et trouvé la première. Rien ne part une seconde fois.
+  if (!errR && range?.deja_recu) {
+    await relacher();
+    return json({ erreur: "deja_recu", message_id: messageId }, 409);
+  }
   if (errR || !messageId) {
     await relacher();
     console.error("whatsapp-envoi : message non rangé, rien n'est parti", errR?.message || "sans id");
@@ -136,7 +165,10 @@ Deno.serve(async (req) => {
     complete = true;
     // Plus de ligne à compléter : retiré entre-temps par « Pas parti » (appel très lent). Il est pourtant parti : on le range de nouveau.
     if (!maj || !maj.length) {
-      const { error: errN } = await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: { telnyx_id: lu.id, sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: maintenant, statut_envoi: "envoye" } });
+      const deNouveau = { telnyx_id: lu.id, sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: maintenant, statut_envoi: "envoye" };
+      const { error: errN } = avecEnvoiId
+        ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: deNouveau, envoi: demande.envoi_id })
+        : await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: deNouveau });
       if (errN) console.error("whatsapp-envoi : message parti mais non rangé de nouveau", errN.message);
     }
   }
@@ -149,7 +181,7 @@ Deno.serve(async (req) => {
     if (errP2) console.error("whatsapp-envoi : propositions non soldées", errP2.message);
     apprendreEnFond(admin, conv.id, messageId, { auteur: qui.user.id });
   }
-  return json({ ok: true, message_id: messageId, complet: complete });
+  return json({ ok: true, message_id: messageId, complet: complete, ...(avecEnvoiId ? { envoi_id: demande.envoi_id } : {}) });
 });
 
 // Voucher en image : session d'abord, puis le corps lu en flux (6 Mo au plus), puis voucher.js. Rend [corps, statut].
@@ -196,14 +228,69 @@ async function voucher(req: Request, autorisation: string): Promise<[unknown, nu
   }
 }
 
+// Pièce jointe du champ de saisie : session d'abord, puis le corps lu en flux (16 Mo et 60 s au plus : une lecture trop lente s'arrête avant
+// tout rangement, rien n'est parti), puis piece.js. Rend [corps, statut]. Même règle que le voucher : aucune lecture sans session valide.
+async function piece(req: Request, autorisation: string): Promise<[unknown, number]> {
+  try {
+    if (Number(req.headers.get("content-length") || 0) > CORPS_PIECE_MAX_OCTETS) return [{ erreur: "fichier_trop_gros" }, 413];
+    const URL_SB = Deno.env.get("SUPABASE_URL")!;
+    const sb = createClient(URL_SB, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: autorisation } }, auth: { persistSession: false } });
+    const { data: qui } = await sb.auth.getUser();
+    if (!qui?.user) {
+      await req.body?.cancel();
+      return [{ erreur: "non_connecte" }, 401];
+    }
+    const brut = await lireBorne(req, CORPS_PIECE_MAX_OCTETS, LECTURE_PIECE_MS);
+    if (brut === "lent") return [{ erreur: "trop_lent" }, 408];
+    if (!brut) return [{ erreur: "fichier_trop_gros" }, 413];
+    const form = await new Response(brut, { headers: { "content-type": req.headers.get("content-type") || "" } }).formData().catch(() => null);
+    if (!form) return [{ erreur: "demande_invalide" }, 400];
+    const champ = (k: string) => (typeof form.get(k) === "string" ? (form.get(k) as string) : undefined);
+    const demande = lireEnvoiPiece({ conversation_id: champ("conversation_id"), envoi_id: champ("envoi_id"), legende: champ("legende"), montants_confirmes: champ("montants_confirmes") });
+    if ("erreur" in demande) return [{ erreur: demande.erreur }, 400];
+    const fichier = form.get("fichier");
+    if (!(fichier instanceof File)) return [{ erreur: "fichier_invalide" }, 400];
+    if (fichier.size > PIECE_MAX_OCTETS) return [{ erreur: "fichier_trop_gros" }, 413];
+    const octets = new Uint8Array(await fichier.arrayBuffer());
+    const lu = pieceAcceptee(octets, String(fichier.name || ""));
+    if (!("ok" in lu)) return [{ erreur: lu.erreur }, 400];
+    const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const r = await envoyerPiece(
+      {
+        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
+        organisation: Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000",
+        uuid: () => crypto.randomUUID(), maintenant: () => Date.now(), journal: console.error, auteur: qui.user.id,
+      },
+      { ...demande, octets, piece: lu }
+    );
+    return [r.corps, r.status];
+  } catch (err) {
+    console.error("whatsapp-envoi : pièce, erreur avant le rangement, rien n'est parti", String((err as Error)?.message || err).slice(0, 200));
+    return [{ erreur: "base" }, 500];
+  }
+}
+
 // Lit un corps sans jamais garder plus de `max` octets en mémoire (un Content-Length peut manquer ou mentir). null si c'est plus gros.
-async function lireBorne(req: Request, max: number) {
+// `delai` (ms) : au-delà, la lecture s'arrête et rend « lent ».
+async function lireBorne(req: Request, max: number, delai = 0): Promise<Uint8Array | null | "lent"> {
   const lecteur = req.body?.getReader();
   if (!lecteur) return new Uint8Array();
   const morceaux: Uint8Array[] = [];
   let total = 0;
+  const fin = delai ? Date.now() + delai : 0;
   for (;;) {
-    const { done, value } = await lecteur.read();
+    let lu;
+    if (fin) {
+      const reste = fin - Date.now();
+      let minuteur = 0;
+      lu = await Promise.race([lecteur.read(), new Promise<null>((ok) => (minuteur = setTimeout(() => ok(null), Math.max(0, reste))))]);
+      clearTimeout(minuteur);
+      if (!lu) {
+        await lecteur.cancel().catch(() => {});
+        return "lent";
+      }
+    } else lu = await lecteur.read();
+    const { done, value } = lu;
     if (done) break;
     total += value.length;
     if (total > max) {

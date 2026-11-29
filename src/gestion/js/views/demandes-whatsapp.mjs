@@ -11,7 +11,7 @@
 // Un refus ne défait jamais le dossier créé : un message le dit. Rien ne part au client ni au prestataire.
 // Limite connue : deux appareils qui créent le dossier du même client à quelques millisecondes d'écart peuvent encore donner deux dossiers
 // (pas de réservation en base) ; la relecture, l'accord et le refus « doublon possible » réduisent la fenêtre.
-import { etat, permissionsDe, voitToutDans, estSuperAdmin, appliquerLignes, naviguer } from "../etat.mjs";
+import { etat, permissionsDe, droitsWhatsAppEnBase, voitToutDans, estSuperAdmin, appliquerLignes, naviguer } from "../etat.mjs";
 import { h, modal, toast, icone, confirmer } from "../ui.mjs";
 import { tr, localeActive } from "../i18n.mjs";
 import { aujourdhui } from "../calc.mjs";
@@ -33,7 +33,7 @@ const lien = (href, texte) => h("a", { href, onclick: (e) => (e.preventDefault()
 // Qui relie une demande : qui lit les demandes de l'entreprise et y écrit les dossiers (le droit de « Confirmer »).
 const relieDemandes = (entiteId) => Array.isArray(etat.brut && etat.brut.demandes_site) && ["dossiers.lire", "dossiers.ecrire"].every((p) => permissionsDe(entiteId).includes(p)) && voitToutDans(entiteId);
 // Qui relie une conversation : l'administration de la boîte de cette entreprise (whatsapp_ecrit). Les autres n'ont pas la boîte : rien à dire.
-const ecritWhatsApp = (entiteId) => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ entite: entiteDe(entiteId), superAdmin: estSuperAdmin(), permissions: permissionsDe(entiteId), voitTout: voitToutDans(entiteId) });
+const ecritWhatsApp = (entiteId) => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: entiteDe(entiteId), superAdmin: estSuperAdmin(), permissions: permissionsDe(entiteId), voitTout: voitToutDans(entiteId), droit: "whatsapp.repondre" });
 
 // La migration 72 manque : dit une seule fois par session.
 let absenceDite = false;

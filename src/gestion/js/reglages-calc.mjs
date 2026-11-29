@@ -25,7 +25,7 @@ const GROUPES = {
   voucher: N_("Vouchers"),
   taxi: N_("Booking confirmation"),
   fiduciaire: N_("Fiduciaire"),
-  textes_thai: N_("Textes thaïs de l'écran de Mook"),
+  textes_thai: N_("Textes thaïs de l'écran simple"),
 };
 export const nomGroupe = (cle) => GROUPES[cle] || cle;
 
@@ -34,6 +34,14 @@ const stable = (v) => (v && typeof v === "object" ? (Array.isArray(v) ? `[${v.ma
 export function groupesModifies(a, b) {
   const cles = [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])];
   return cles.filter((k) => stable((a || {})[k]) !== stable((b || {})[k])).sort((x, y) => Object.keys(GROUPES).indexOf(x) - Object.keys(GROUPES).indexOf(y));
+}
+
+// Reprendre une version ou un fichier de réglages remplace tout : le nom que le partenaire chauffeur lit (migration 166), qu'aucun champ ne
+// permet de remettre, est gardé quand la valeur reprise ne le porte pas.
+export function garderNomPartenaire(valeur, actuels) {
+  const nom = actuels?.responsable?.nom_partenaire;
+  if (nom === undefined || !valeur || valeur.responsable?.nom_partenaire !== undefined) return valeur;
+  return { ...valeur, responsable: { ...(valeur.responsable || {}), nom_partenaire: nom } };
 }
 
 // ---- Listes où l'on archive au lieu de supprimer (audit n° 37 et 75) -------------------------------------------------------------------

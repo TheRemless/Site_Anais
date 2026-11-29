@@ -47,18 +47,24 @@ export function instantLocal(fuseau, a, m, j, h, mi) {
 export const dateBangkok = (d = new Date()) => dateDans(FUSEAU_DEFAUT, d);
 export const decaler = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + n * 86400000).toISOString().slice(0, 10);
 
-// Textes des notifications dans la langue de la personne (profils.langue, français par défaut). Les rôles « vouchers.seul » (écran thaï) n'en reçoivent pas.
+// Textes des notifications dans la langue de la personne (profils.langue, français par défaut), pour les quatre rappels : veille, lendemain,
+// une heure avant et départ de demain. Les rôles « vouchers.seul » (écran thaï) n'en reçoivent pas.
 const TEXTES = {
   fr: {
     service: ["service", "services"], demain: "demain", sansHeure: "sans heure de pickup", sansLieu: "sans lieu de pickup", toutVa: "Chaque pickup a une heure et un lieu.",
     client: ["client", "clients"], aRecontacter: "à recontacter", hier: "Services d'hier : demandez-leur comment c'était.",
+    dans1h: "Dans 1 h", dansHeures: "Dans {h} h {m}", dansMinutes: "Dans {m} min", maintenant: "Maintenant", commence: "Commencé il y a {m} min",
+    adulte: ["adulte", "adultes"], enfant: ["enfant", "enfants"], bebe: ["bébé", "bébés"], titreH1: "{quand} : {quoi}", titreDepart: "Demain : départ de {nom}",
   },
   en: {
     service: ["service", "services"], demain: "tomorrow", sansHeure: "without a pickup time", sansLieu: "without a pickup place", toutVa: "Every pickup has a time and a place.",
     client: ["client", "clients"], aRecontacter: "to contact again", hier: "Yesterday's services: ask them how it went.",
+    dans1h: "In 1 h", dansHeures: "In {h} h {m}", dansMinutes: "In {m} min", maintenant: "Now", commence: "Started {m} min ago",
+    adulte: ["adult", "adults"], enfant: ["child", "children"], bebe: ["baby", "babies"], titreH1: "{quand}: {quoi}", titreDepart: "Tomorrow: {nom} departs",
   },
 };
 const textes = (langue) => TEXTES[langue] || TEXTES.fr;
+const remplir = (texte, vars) => texte.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 const pluriel = (n, [un, plusieurs]) => `${n} ${n > 1 ? plusieurs : un}`;
 
 // Heures des rappels, réglables par entreprise (reglages.valeur.rappels = { veille, lendemain }, heure de Bangkok de 0 à 23, null = coupé).
@@ -239,25 +245,26 @@ export const datesH1 = (maintenant, fuseaux = [FUSEAU_DEFAUT]) => {
   return [...dates].sort();
 };
 
-const personnesFr = (p = {}) => [p.adultes ? pluriel(p.adultes, ["adulte", "adultes"]) : "", p.enfants ? pluriel(p.enfants, ["enfant", "enfants"]) : "", p.bebes ? pluriel(p.bebes, ["bébé", "bébés"]) : ""].filter(Boolean).join(", ");
+const personnes = (p, t) => [p.adultes ? pluriel(p.adultes, t.adulte) : "", p.enfants ? pluriel(p.enfants, t.enfant) : "", p.bebes ? pluriel(p.bebes, t.bebe) : ""].filter(Boolean).join(", ");
 
 // « Dans 1 h : Sarah Miller, 4 Islands » / « 2 adultes, pickup 08:00, Hotel Sunset ». Le nom du client y est (Jérémy, 17.11.2026 : le téléphone
 // d'Anaïs ne montre le contenu d'une notification qu'une fois déverrouillé). `entreprise` : ajouté pour qui suit plusieurs entreprises.
 // Quand commence le service, dit comme le cron le dit (« Dans 1 h » de 55 à 60 minutes). Hors de la fenêtre, pour un envoi forcé : « Dans 2 h 05 »,
 // « Maintenant », « Commencé il y a 10 min ».
-export function quandH1(minutes) {
-  if (minutes >= 55 && minutes <= 60) return "Dans 1 h";
-  if (minutes > 60) return `Dans ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
-  if (minutes > 0) return `Dans ${minutes} min`;
-  if (minutes === 0) return "Maintenant";
-  return `Commencé il y a ${-minutes} min`;
+export function quandH1(minutes, langue = "fr") {
+  const t = textes(langue);
+  if (minutes >= 55 && minutes <= 60) return t.dans1h;
+  if (minutes > 60) return remplir(t.dansHeures, { h: Math.floor(minutes / 60), m: String(minutes % 60).padStart(2, "0") });
+  if (minutes > 0) return remplir(t.dansMinutes, { m: minutes });
+  if (minutes === 0) return t.maintenant;
+  return remplir(t.commence, { m: -minutes });
 }
 
-export function messageH1({ reservation: r, minutes }, { entreprise = "", client = "" } = {}) {
-  const quand = quandH1(minutes);
+export function messageH1({ reservation: r, minutes }, { entreprise = "", client = "", langue = "fr" } = {}) {
+  const t = textes(langue);
   const heure = heureService(r);
-  const corps = [entreprise, personnesFr(r.personnes || {}), heure ? `pickup ${heure}` : "", (r.lieu_pickup || "").trim()].filter(Boolean).join(", ");
-  return { titre: `${quand} : ${[client, r.libelle].filter(Boolean).join(", ")}`, corps, tag: `h1-${r.id}`, url: `/gestion/#/reservation/${r.id}?entite=${r.entite_id}` };
+  const corps = [entreprise, personnes(r.personnes || {}, t), heure ? `pickup ${heure}` : "", (r.lieu_pickup || "").trim()].filter(Boolean).join(", ");
+  return { titre: remplir(t.titreH1, { quand: quandH1(minutes, langue), quoi: [client, r.libelle].filter(Boolean).join(", ") }), corps, tag: `h1-${r.id}`, url: `/gestion/#/reservation/${r.id}?entite=${r.entite_id}` };
 }
 
 export const nomClient = (c) => (c ? [c.prenom, c.nom].filter(Boolean).join(" ").trim() : "");
@@ -276,9 +283,9 @@ export function departsDemain(dossiers, demain) {
   return dossiers.filter((d) => d.date_depart === demain && !d.annule && d.accepte_le && !d.sans_suite_le);
 }
 // « Demain : départ de famille Dupont » / « Thaïlande - décembre 2026 ». Le dossier ne dit ni l'itinéraire ni le nombre de voyageurs : rien d'inventé.
-export function messageDepart(d, { client = "", entreprise = "" } = {}) {
+export function messageDepart(d, { client = "", entreprise = "", langue = "fr" } = {}) {
   const corps = [entreprise, voyageTexte(d.bandeau, d.pays), d.ref].filter(Boolean).join(", ");
-  return { titre: `Demain : départ de ${client || d.ref}`, corps, tag: `depart-${d.id}`, url: `/gestion/#/dossier/${d.id}?entite=${d.entite_id}` };
+  return { titre: remplir(textes(langue).titreDepart, { nom: client || d.ref }), corps, tag: `depart-${d.id}`, url: `/gestion/#/dossier/${d.id}?entite=${d.entite_id}` };
 }
 
 // Qui reçoit le rappel d'un service d'une entreprise : ceux qui reçoivent ses rappels (entitesLisibles), sauf qui a coupé « Rappel 1 h avant » dans son profil.
