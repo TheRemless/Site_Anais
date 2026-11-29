@@ -13,8 +13,7 @@
   "src/gestion/js/views/agent.mjs": {
    "Anthropic": 1,
    "GitHub": 3,
-   "Nani": 1,
-   "Jérémy": 1
+   "Nani": 1
   },
   "src/gestion/js/views/assistant-suivi.mjs": {
    "Bangkok": 3,
@@ -146,7 +145,6 @@
   "supabase/functions/ameliorations/calc.js": {
    "Anaïs": 1,
    "GitHub": 2,
-   "Jérémy": 3,
    "THB": 2,
    "CHF": 2
   },
@@ -318,7 +316,6 @@
   },
   "src/gestion/js/ameliorations-calc.mjs": {
    "Anaïs": 1,
-   "Jérémy": 3,
    "THB": 2,
    "CHF": 2
   },
@@ -383,9 +380,6 @@
   },
   "src/gestion/js/fiduciaire-local.mjs": {
    "THB": 2
-  },
-  "src/gestion/js/i18n-en-neutre.mjs": {
-   "Mook": 1
   },
   "src/gestion/js/itineraire-calc.mjs": {
    "THB": 1

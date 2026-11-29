@@ -490,12 +490,14 @@ function abaisser(anciens, releve) {
     .map(([fichier, regles]) => [fichier, Object.entries(regles).map(([r, max]) => [r, Math.min(max, comptes[fichier]?.[r] || 0)]).filter(([, n]) => n > 0)])
     .filter(([, regles]) => regles.length)
     .map(([fichier, regles]) => [fichier, Object.fromEntries(regles)]));
-  const neufs = { marqueurs: {} };
+  // Même ordre que le relevé (« marqueurs » à la fin) : un nettoyage ne réécrit que ses propres lignes.
+  const neufs = {};
+  const marqueurs = {};
   for (const c of Object.keys(releve)) {
     neufs[c] = baisser(anciens[c], compter(releve[c]));
-    neufs.marqueurs[c] = baisser(anciens.marqueurs?.[c], compter(justifiees(releve[c])));
+    marqueurs[c] = baisser(anciens.marqueurs?.[c], compter(justifiees(releve[c])));
   }
-  return neufs;
+  return { ...neufs, marqueurs };
 }
 
 const lirePlafonds = () => JSON.parse(fs.readFileSync(PLAFONDS, "utf8"));
