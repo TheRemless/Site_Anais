@@ -276,6 +276,226 @@
    "CHF": 1
   }
  },
+ "G1b": {
+  "src/gestion/js/a-verifier-calc.mjs": {
+   "THB": 1,
+   "CHF": 1
+  },
+  "src/gestion/js/agent-apprendre-texte.mjs": {
+   "THB": 1,
+   "CHF": 1
+  },
+  "src/gestion/js/agent-calc.mjs": {
+   "Asia/Bangkok": 1,
+   "THB": 2,
+   "CHF": 2,
+   "UTC+7 chiffré": 2
+  },
+  "src/gestion/js/agent-whatsapp-lecture.mjs": {
+   "+07:00": 2,
+   "Nani": 3,
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/ameliorations-calc.mjs": {
+   "Anaïs": 1,
+   "Jérémy": 3,
+   "THB": 2,
+   "CHF": 2
+  },
+  "src/gestion/js/assistant-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/assistant-suivi-calc.mjs": {
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/bandeau-calc.mjs": {
+   "+07:00": 2
+  },
+  "src/gestion/js/brochure-calc.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/calc.mjs": {
+   "CHF": 2,
+   "THB": 2
+  },
+  "src/gestion/js/carnet-colle.mjs": {
+   "THB": 3
+  },
+  "src/gestion/js/client-calc.mjs": {
+   "+66": 3
+  },
+  "src/gestion/js/courses-partenaire-calc.mjs": {
+   "Nani": 3,
+   "THB": 5
+  },
+  "src/gestion/js/defauts.mjs": {
+   "TWINT": 1,
+   "PostFinance": 1,
+   "THB": 4,
+   "CHF": 11,
+   "Mook": 2
+  },
+  "src/gestion/js/demande-calc.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/demandes-site-calc.mjs": {
+   "THB": 5
+  },
+  "src/gestion/js/demandes-whatsapp-calc.mjs": {
+   "Nani": 1
+  },
+  "src/gestion/js/devis-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/documents-calc.mjs": {
+   "CHF": 1,
+   "THB": 1
+  },
+  "src/gestion/js/excursion-proposee-calc.mjs": {
+   "Mook": 1,
+   "THB": 3
+  },
+  "src/gestion/js/exemples.mjs": {
+   "THB": 3
+  },
+  "src/gestion/js/fiduciaire-local.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/itineraire-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/message-voucher-calc.mjs": {
+   "THB": 3
+  },
+  "src/gestion/js/modeles-metier.mjs": {
+   "CHF": 1,
+   "THB": 1
+  },
+  "src/gestion/js/operations-calc.mjs": {
+   "THB": 4,
+   "CHF": 1
+  },
+  "src/gestion/js/page-carnet.mjs": {
+   "Anaïs": 1
+  },
+  "src/gestion/js/partenaires-calc.mjs": {
+   "THB": 2,
+   "+66": 1
+  },
+  "src/gestion/js/rappel-h1-calc.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/site-produits.mjs": {
+   "Mook": 7
+  },
+  "src/gestion/js/taxi-calc.mjs": {
+   "THB": 4
+  },
+  "src/gestion/js/temps-site.mjs": {
+   "Jérémy": 1
+  },
+  "src/gestion/js/views/agent.mjs": {
+   "Nani": 1,
+   "THB": 2
+  },
+  "src/gestion/js/views/assistant-suivi.mjs": {
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/views/brochure.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/choix-prestation.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/composants.mjs": {
+   "CHF": 1
+  },
+  "src/gestion/js/views/course-libre.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/courses-partenaire.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/views/demande.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/demandes-site.mjs": {
+   "THB": 4
+  },
+  "src/gestion/js/views/devis-carte.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/dossier.mjs": {
+   "THB": 4,
+   "CHF": 2
+  },
+  "src/gestion/js/views/editeur.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/groupe.mjs": {
+   "CHF": 1
+  },
+  "src/gestion/js/views/options-reservation.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/paiement-service.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/proposer-excursion.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/rappels.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/views/reglages-vouchers.mjs": {
+   "Anaïs": 1,
+   "+66": 1
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/reservations.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/taxi-hier.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher-envoi.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher-secret.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher-taxi.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/views/whatsapp-reglages.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/views/whatsapp.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/voucher-rapide-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/whatsapp-calc.mjs": {
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/whatsapp-etapes-calc.mjs": {
+   "+07:00": 1,
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/whatsapp-nuit-calc.mjs": {
+   "Asia/Bangkok": 1,
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/whatsapp-type-calc.mjs": {
+   "Nani": 2
+  }
+ },
  "G2": {
   "src/gestion/js/agent-calc.mjs": {
    "slug écrit": 1
@@ -619,6 +839,7 @@
  },
  "marqueurs": {
   "G1": {},
+  "G1b": {},
   "G2": {},
   "G4": {}
  }

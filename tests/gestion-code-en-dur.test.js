@@ -12,6 +12,10 @@ Retirez le texte en dur (réglage de l'organisation, de l'entreprise ou variable
 S'il est légitime, marquez la ligne : // code-en-dur: <raison> (le plafond « marqueurs » monte alors d'autant, dans le même commit).
 Ne montez pas un plafond de fichier. Après un nettoyage : node tests/aides-code-en-dur.js baisser`;
 
+test("G1b : aucun nouveau fuseau, devise, indicatif ni prénom dans le code des écrans, hors tr()", () => {
+  assert.deepEqual(a.ecarts(releve.G1b, plafonds.G1b), [], AIDE);
+});
+
 test("G1 : aucun nouveau nom propre, marque, lieu, fournisseur ni fuseau dans les textes", () => {
   assert.deepEqual(a.ecarts(releve.G1, plafonds.G1), [], AIDE);
 });
@@ -62,6 +66,13 @@ test("G1 : le fuseau et l'indicatif en chiffres, en expression régulière ou co
   assert.deepEqual(fonction("const d = 17 * 3600; const n = 2520; const t = 66;"), []);
   const sql = a.g1Sql("docs/gestion/migration-160-x.sql", "select now() at time zone 'Asia/Bangkok'; -- Nani\nselect 'THB', '+66', 'Zwald';");
   assert.deepEqual(regles(sql), ["+66", "Asia/Bangkok", "Bangkok", "THB", "Zwald"]);
+});
+
+test("G1b : les chaînes hors tr() d'un écran, une seule fois", () => {
+  const g1b = (c) => regles(a.g1b("src/gestion/js/essai.mjs", c));
+  assert.deepEqual(g1b('const d = x || "THB"; const z = "Asia/Bangkok"; const o = `${j}T23:59:59+07:00`; t.startsWith("+66");'), ["+07:00", "+66", "Asia/Bangkok", "THB"]);
+  assert.deepEqual(g1b('const q = e.nom === "Nani"; const r = /^\\+66/; const s = 25200;'), ["+66", "Nani", "UTC+7 chiffré"]);
+  assert.deepEqual(g1b('tr("Nani en THB"); pluriel(n, "THB", "THB"); const x = "Koh Lanta";'), [], "tr() relève de G1, les lieux hors tr() restent des données");
 });
 
 const g2 = (code) => regles(a.g2Js("src/gestion/js/essai.mjs", code));

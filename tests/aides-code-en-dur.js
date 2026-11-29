@@ -200,13 +200,35 @@ const horsG1Front = (f) => {
   return estDemo(nom) || /^i18n-en.*\.mjs$/.test(nom) || nom === "textes-thai.mjs" || f === `${FRONT}/views/admin.mjs`;
 };
 
-function g1Front(fichier, source) {
-  const ast = analyser(source);
-  // exemples.mjs : le premier élément de chaque paire est l'exemple réservé à l'organisation d'origine et à sa démo.
+// exemples.mjs : le premier élément de chaque paire est l'exemple réservé à l'organisation d'origine et à sa démo.
+function pairesExemples(fichier, ast) {
   const paires = [];
   if (path.basename(fichier) === "exemples.mjs") parcourir(ast, (n) => void (n.type === "ArrayExpression" && n.elements.length === 2 && n.elements[0] && paires.push([n.elements[0].start, n.elements[0].end])));
-  const textes = textesTraduits(ast, (n) => paires.some(([a, b]) => n.start >= a && n.end <= b));
+  return paires;
+}
+const dans = (plages, position) => plages.some(([a, b]) => position >= a && position < b);
+
+function g1Front(fichier, source) {
+  const ast = analyser(source);
+  const paires = pairesExemples(fichier, ast);
+  const textes = textesTraduits(ast, (n) => dans(paires, n.start));
   return resultat(fichier, textes.flatMap((t) => chercher(sansAccents(t.valeur), t.ligne, REGLES_G1)), lireLexique(source).marqueurs);
+}
+
+// G1b : le fuseau, la devise, l'indicatif et les prénoms vivent hors des tr() (valeur de secours, comparaison, décalage).
+const DANS_LE_CODE = new Set(["Nani", "Anaïs", "Jérémy", "Mook", "Mr Brown", "Asia/Bangkok", "+07:00", "UTC+7", "+66", "THB", "CHF", "TWINT", "PostFinance"]);
+function g1b(fichier, source) {
+  const ast = analyser(source);
+  // Déjà lus par G1 : les textes passés à tr(), N_() et pluriel().
+  const lus = pairesExemples(fichier, ast);
+  parcourir(ast, (n) => void (estTraduction(n) && n.arguments.slice(0, n.callee.name === "pluriel" ? 3 : 1).forEach((x, k) => (n.callee.name !== "pluriel" || k > 0) && lus.push([x.start, x.end]))));
+  const { litteraux, motifs, code, marqueurs } = lireLexique(source);
+  const regles = REGLES_G1.filter(([r]) => DANS_LE_CODE.has(r));
+  const textes = litteraux.filter((l) => !dans(lus, l.debut));
+  return resultat(fichier, [
+    ...textes.flatMap((l) => chercher(sansAccents(l.valeur), l.ligne, regles)),
+    ...indicatifSeul(textes, regles), ...dansLesMotifs(motifs.filter((m) => !dans(lus, m.debut)), regles), ...chercher(code, 1, REGLES_G1_CODE),
+  ], marqueurs);
 }
 
 function g1Fonction(fichier, source) {
@@ -316,6 +338,7 @@ function releverTout(racine = RACINE) {
   const migrations = lister(SQL, (n) => Number(/^migration-(\d+)-.*\.sql$/.exec(n)?.[1] ?? 0) >= PREMIERE_MIGRATION, racine);
   return {
     G1: [...front.filter((f) => !horsG1Front(f)).map((f) => sur(g1Front, f)), ...fonctions.map((f) => sur(g1Fonction, f)), ...migrations.map((f) => sur(g1Sql, f))],
+    G1b: front.filter((f) => !horsG1Front(f)).map((f) => sur(g1b, f)),
     G2: [...[...front, ...fonctions].filter((f) => !horsG2(f)).map((f) => sur(g2Js, f)), ...migrations.map((f) => sur(g2Sql, f))],
     G4: front.filter((f) => f.startsWith(`${FRONT}/views/`) || new RegExp(`^${FRONT}/[^/]*-calc\\.mjs$`).test(f)).map((f) => sur(g4, f)),
   };
@@ -389,7 +412,7 @@ function abaisser(anciens, releve) {
 const lirePlafonds = () => JSON.parse(fs.readFileSync(PLAFONDS, "utf8"));
 const ecrirePlafonds = (p) => fs.writeFileSync(PLAFONDS, JSON.stringify(p, null, 1) + "\n");
 
-module.exports = { lireLexique, releverTout, sansRaison, justifiees, plafondsDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g1Sql, g2Js, g2Sql, g4 };
+module.exports = { lireLexique, releverTout, sansRaison, justifiees, plafondsDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1b, g1Fonction, g1Sql, g2Js, g2Sql, g4 };
 
 if (require.main === module) {
   const geste = process.argv[2];
