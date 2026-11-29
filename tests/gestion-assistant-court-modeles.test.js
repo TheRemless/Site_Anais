@@ -88,7 +88,8 @@ test("itinéraire : l'exécution ne refuse que le recalcul, sans rien lire ; sin
 });
 
 test("itinéraire : consigne, contexte de l'échange et branchement de la fonction", () => {
-  const c = consignes({ entreprise: "VIP Taxi Lanta", reglages: { fonctionnement: "taxi" }, prenomEquipe: "Nani" });
+  const c = consignes({ entreprise: "VIP Taxi Lanta", reglages: { fonctionnement: "taxi" }, prenomEquipe: "Nani", langueLocale: "thaï" });
+  assert.match(consignes({ entreprise: "Atelier", reglages: { fonctionnement: "taxi" } }), /Une demande peut venir dans une autre langue, d'une relance/, "sans pays : neutre (R377-02)");
   assert.match(c, /Calcul d'itinéraire seulement sur demande/);
   assert.match(c, /Une demande peut venir en thaï, d'une relance ou d'une tournure libre : dans le doute, calcule\./);
   assert.match(c, /Une heure de pickup donnée par le client ou par Nani se reprend telle quelle dans la carte : jamais recalculée/);
@@ -193,8 +194,8 @@ test("Secret : le modèle de Jérémy mot pour mot ; le pickup de la réservatio
 
 test("message avec le voucher : l'envoi direct, le lien wa.me et les cartes de l'Assistant ; une réservation par voucher", () => {
   const vue = lire("src/gestion/js/views/voucher-envoi.mjs");
-  assert.match(vue, /const trajet = !!sourcesVoucher\(r, x\.prestation \|\| null\)\.trajet;/);
-  assert.match(vue, /\.\.\.variablesVoucher\(\{ reservation: r, type: x\.type, trajet, paiement, solde: pay\.surPlace \|\| pay\.verse !== null \? pay\.reste : res\.reste > 0 \? res\.reste : null, devise, entreprise: nomEntreprise \}\)/);
+  assert.match(vue, /const src = sourcesVoucher\(r, x\.prestation \|\| null\);\n  const trajet = !!src\.trajet;/);
+  assert.match(vue, /\.\.\.variablesVoucher\(\{ reservation: r, type: x\.type, trajet, partage, mot: textesVoucher\(reglages\(\)\)\("environ"\), phrase: textesVoucher\(reglages\(\)\)\("phrase_ramassage"\), paiement, solde: pay\.surPlace \|\| pay\.verse !== null \? pay\.reste : res\.reste > 0 \? res\.reste : null, devise, entreprise: nomEntreprise \}\)/);
   assert.match(vue, /const pay = paiementDuService\(r, \{ resume: res \}\);\n  const paiement = pay\.statut;/);
   assert.doesNotMatch(vue, /hotelEtChambre/, "jamais l'hôtel de la fiche client pour le pickup");
   assert.doesNotMatch(vue, /x\.reservations/, "plus de code pour un voucher à plusieurs réservations : vouchersDuDossier en rend une par voucher");

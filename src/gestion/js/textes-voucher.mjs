@@ -2,6 +2,7 @@
 // Une clé par ligne, avec le texte d'aujourd'hui comme défaut : un champ vidé revient au défaut. Toujours en anglais (le client les lit).
 // Logique pure, sans DOM, testée dans tests/gestion-lot-b-vouchers.test.js.
 import { N_ } from "./i18n.mjs";
+import { PHRASE_RAMASSAGE } from "./message-voucher-calc.mjs";
 
 // Groupes affichés dans les réglages. `titre` : en français (interface) ; chaque ligne : [clé, texte par défaut].
 export const GROUPES_VOUCHER = [
@@ -44,6 +45,9 @@ export const GROUPES_VOUCHER = [
       ["embarcadere", "Departure Pier / Check-in Point"],
       ["pickup_hotel", "Hotel Pickup"],
       ["a_heure", "at"],
+      ["environ", "around"],
+      // La phrase du message sous le voucher pour un ramassage partagé (Jérémy, 29.11.2026, relecture de la PR 383, R383-08).
+      ["phrase_ramassage", PHRASE_RAMASSAGE],
       ["passagers", "Number of Passengers"],
       ["invites", "Number of Guests"],
       ["adultes", "Adults"],
@@ -118,7 +122,7 @@ export const GROUPES_VOUCHER = [
     titre: N_("Consignes"),
     cles: [
       ["checkin", "Check-in"],
-      ["lobby", "Please be ready in your hotel lobby 15 minutes before the pickup time, with this voucher and your passport or ID."],
+      ["lobby", "Please be ready in your hotel lobby a few minutes before the pickup time, with this voucher and your passport or ID."],
       ["conditions_location", "Rental terms"],
     ],
   },

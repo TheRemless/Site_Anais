@@ -34,15 +34,16 @@ export const REGLAGES_PERMIS = {
   "assistant_voix.regles_reponse": { nom: "Règles de réponse au client", type: "texte", max: 2000 },
 };
 
-// Règles de réponse au client (20.11.2026), une par ligne, modifiables par entreprise dans Réglages ou par une carte « reglage ». Tant que
-// l'entreprise ne les a jamais enregistrées, Secret et Taxi ont la règle de paiement d'avance des bateaux, demandée par Jérémy le 20.11.2026 ;
-// un texte vide enregistré veut dire « aucune règle ». Même texte que defauts.mjs (REGLE_BATEAUX), vérifié par les tests.
+// Règles de réponse au client (20.11.2026), une par ligne, modifiables par entreprise dans Réglages ou par une carte « reglage ». Le texte
+// livré est vide (lot L5, 29.11.2026) : aucune règle d'une agence ne s'applique d'office à une autre. Les règles de Zwald (paiement d'avance
+// des bateaux) sont écrites dans ses réglages par la migration 158. Même logique que defauts.mjs (reglesReponse), vérifiée par les tests.
 export const CHEMIN_REGLES = "assistant_voix.regles_reponse";
+// Le texte de Zwald (20.11.2026), écrit dans les réglages de ses entreprises d'excursions et de taxi par la migration 158. Plus aucun code
+// ne l'applique : il reste exporté pour les contrôles de la reprise.
 export const REGLE_BATEAUX = "Trajet en ferry ou en speedboat d'un lieu à un autre (pas une excursion à la journée) : dis que la réservation n'est confirmée qu'après paiement et que le paiement se fait à l'avance, par Wise, par virement international ou en cash à notre office. Ajoute que nous envoyons les détails de paiement. Jamais de coordonnées bancaires, de lien Wise ni d'adresse de l'office : tu ne les as pas, ne les invente pas.";
 export function reglesReponse(reglages) {
   const v = reglages && reglages.assistant_voix ? reglages.assistant_voix.regles_reponse : undefined;
-  if (typeof v === "string") return v.trim();
-  return reglages && ["excursions", "taxi"].includes(reglages.fonctionnement) ? REGLE_BATEAUX : "";
+  return typeof v === "string" ? v.trim() : "";
 }
 const valeurReglage = (r, chemin) => (chemin === CHEMIN_REGLES ? reglesReponse(r) : lire(r, chemin));
 const VOIX = { fr: "Voix de l'assistant en français", en: "Voix de l'assistant en anglais", lieu: "Lieu de l'entreprise" };

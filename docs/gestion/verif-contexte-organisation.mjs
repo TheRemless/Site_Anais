@@ -121,7 +121,9 @@ for (const z of ["Asia/Bali", "Bangkok", "+07", "UTC+7", "asia/bangkok", ""]) {
 }
 for (const z of ["Europe/Zurich", "Asia/Kathmandu", "UTC", "Europe/Lisbon"]) ok((await essaie(adminB, "update organisations set fuseau = $2 where id = $1", [B, z])).ok, `fuseau « ${z} » accepté`);
 ok(!(await essaie(editeur, "select creer_organisation('Agence Bali', 'personne-bali@test', 'Asia/Bali', 'en')")).ok, "creer_organisation refuse un fuseau inconnu");
-await db.exec(`alter table organisations disable trigger organisations_fuseau_valide; update organisations set fuseau = 'Asia/Bali' where id = '${B}'; alter table organisations enable trigger organisations_fuseau_valide;`);
+// Tous les déclencheurs de l'utilisateur coupés le temps de poser le fuseau inconnu : la migration 178 (PR 382) ajoute son propre
+// contrôle du fuseau (controler_fuseau_organisation) à côté de organisations_fuseau_valide.
+await db.exec(`alter table organisations disable trigger user; update organisations set fuseau = 'Asia/Bali' where id = '${B}'; alter table organisations enable trigger user;`);
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test' where id = $1", [B])).ok, "un fuseau inconnu déjà en base ne bloque pas les autres réglages");
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test', fuseau = 'Asia/Bali' where id = $1", [B])).ok, "ni le formulaire qui renvoie le même fuseau");
 await db.exec(lire(MIG));

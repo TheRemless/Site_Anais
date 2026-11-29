@@ -121,7 +121,7 @@ test("écran : filtre de 44 px gardé au retour, abonnement en direct arrêté e
   assert.match(vue, /localStorage\.setItem\(CLE_FILTRE_EQUIPE, f\)/);
   assert.match(vue, /if \(arretDirectAgent\) \(arretDirectAgent\(\), \(arretDirectAgent = null\)\);/);
   assert.match(vue, /etat\.store\.ecouterAgent\(\(\) => planifierRelecture\(\)\)/);
-  assert.match(vue, /if \(enCours \|\| enValidation\.size \|\| document\.querySelector/, "jamais de relecture pendant un échange ou une validation");
+  assert.match(vue, /if \(vivant \|\| enValidation\.size \|\| relectureEnVol \|\| document\.querySelector/, "jamais de relecture pendant un échange, une validation ou une autre relecture");
   // Les prénoms se lisent pour tout le monde : la saisie voit « écrit par Jérémy » dans sa propre conversation (vérifié à 390 px).
   assert.match(vue, /const lireEquipe = \(id\) => \(etat\.store\.equipe \? etat\.store\.equipe\(id\)/);
 });
@@ -254,7 +254,7 @@ test("point 4 : le verrou est rendu sur toute sortie (filet autour du traitement
   const src = fonctionSrc();
   assert.match(src, /Deno\.serve\(async \(req\) => \{\n\s+const sortie = \{ liberer: async \(\) => \{\}, nettoyer: async \(\) => \{\} \};\n\s+try \{\n\s+return await traiter\(req, sortie\);\n\s+\} catch \(err\) \{\n(?:\s+\/\/[^\n]*\n)?\s+await sortie\.nettoyer\(\)\.catch\(\(\) => \{\}\);\n\s+await sortie\.liberer\(\)/);
   assert.match(src, /sortie\.liberer = liberer;/);
-  assert.match(src, /\} finally \{\n\s+await liberer\(\)\.catch\(\(\) => \{\}\);\n\s+await ecrivain\.close\(\)/);
+  assert.match(src, /\} finally \{\n\s+if \(etapeEnVol\) await etapeEnVol\.catch\(\(\) => \{\}\);\n\s+await liberer\(\)\.catch\(\(\) => \{\}\);\n\s+try \{\n\s+globalThis\.removeEventListener\("beforeunload", surArret\);[\s\S]{0,80}\}\n\s+\/\/[^\n]*\n\s+ecrivain\.close\(\)\.catch\(\(\) => \{\}\);/);
 });
 
 test("point 5 : la discussion pleine est remplacée dans une seule transaction, le verrou passe sur la nouvelle", () => {
@@ -276,11 +276,15 @@ test("point 8 : le devis dit qui a écrit le nombre", () => {
   assert.match(vueSrc(), /auteur: \(\) => auteurDevis\(c\)/);
 });
 
-test("point 9 : réponse en cours à l'heure du serveur, prénom ou « une personne de l'équipe », « autre onglet » seulement pour soi", () => {
+test("point 9 : réponse en cours à l'heure du serveur, prénom ou « une personne de l'équipe » ; pour soi, l'étape en cours (29.11.2026)", () => {
   assert.deepEqual(reponseEnCours({ reponse_en_cours: true, reponse_par: NANI, reponse_le: "2000-01-01T00:00:00Z" }), { par: NANI }, "la base fait foi, pas l'horloge du poste");
   assert.equal(reponseEnCours({ reponse_en_cours: false, reponse_le: new Date().toISOString() }), null);
   const vue = vueSrc();
-  assert.match(vue, /moiAilleurs \? tr\("L'assistant vous répond dans un autre onglet…"\) : tr\("L'assistant répond à \{prenom\}…", \{ prenom: quiEst\(r\.par\) \}\)/);
+  // Une réponse de la même personne (flux coupé, rechargement, autre appareil) montre l'étape lue en base, plus « dans un autre onglet » (faux
+  // quand c'est ce même onglet après une mise en veille).
+  assert.match(vue, /serveur && serveur\.par && serveur\.par !== moi\n\s+\? tr\("L'assistant répond à \{prenom\}…", \{ prenom: quiEst\(serveur\.par\) \}\)/);
+  assert.match(vue, /tr\(ETAPES\[conv\.reponse_etape\] \|\| N_\("L'assistant prépare sa réponse"\)\)/);
+  assert.doesNotMatch(vue, /dans un autre onglet…/);
   assert.match(vue, /const quiEst = \(id\) => \(!id \? tr\("une personne de l'équipe"\)/);
   const sb = readFileSync(new URL("../src/gestion/js/store-supabase.mjs", import.meta.url), "utf8");
   assert.match(sb, /sb\.rpc\("agent_reponses_en_cours", \{ p_entite: entiteId \}\)/);
@@ -290,7 +294,8 @@ test("point 10 : le canal se ferme en quittant l'Assistant", () => {
   const vue = vueSrc();
   assert.match(vue, /window\.addEventListener\("hashchange", quitter\);/);
   assert.match(vue, /if \(\/\^#\\\/agent\(\\\/\|\$\)\/\.test\(location\.hash\) && racine\.isConnected\) return;/);
-  assert.match(vue, /arreterCanal\(\);\n\s+clearTimeout\(minuteurRelecture\);\n\s+window\.removeEventListener\("hashchange", quitter\);/);
+  assert.match(vue, /arreterCanal\(\);\n\s+clearTimeout\(minuteurRelecture\);\n\s+clearTimeout\(minuteurServeur\);\n\s+detacherVivant\(\);\n\s+window\.removeEventListener\("hashchange", quitter\);/);
+  assert.match(vue, /document\.removeEventListener\("visibilitychange", auRetour\);/, "plus aucun écouteur une fois sorti");
 });
 
 test("point 11 : la fiche du dossier dit « Conversation de Nani avec l'assistant »", () => {
@@ -383,8 +388,10 @@ test("relecture n° 4 : une tournure sûre de reprise donne une alerte à relire
   const sans = controlerReponse("Hello Jérémy, see you", { signer: false, prenoms: ["Nani", "Jérémy"] });
   assert.ok(sans.avertissements.includes("prenom_equipe"), "le prénom de l'auteur réel est un prénom de l'équipe");
   const f = fonctionSrc();
-  assert.match(f, /prenoms: \[\.\.\.new Set\(\[ra\.responsable, "Anaïs", "Nani", \.\.\.prenomsReprise\]\.filter\(Boolean\)\)\]/);
-  assert.match(f, /\.reprise = prenomsReprise\.length \? \[\.\.\.new Set\(\[\.\.\.prenomsReprise, ra\.responsable, "Anaïs", "Nani"\]\.filter\(Boolean\)\)\] : \[\];/, "seulement quand quelqu'un d'autre a écrit");
+  // Relecture R377-05 : les prénoms de l'équipe viennent des réglages (responsable et prénom WhatsApp, Zwald : Anaïs et Nani), plus du code.
+  assert.match(f, /prenoms: \[\.\.\.new Set\(\[ra\.responsable, \.\.\.prenomsDe\(\[reglages, reglagesAutre\]\), \.\.\.prenomsOrg, \.\.\.prenomsReprise\]\.filter\(Boolean\)\)\]/);
+  assert.doesNotMatch(f, /"Anaïs", "Nani"/);
+  assert.match(f, /\.reprise = prenomsReprise\.length \? \[\.\.\.new Set\(\[\.\.\.prenomsReprise, ra\.responsable, \.\.\.prenomsDe\(\[reglages, reglagesAutre\]\), \.\.\.prenomsOrg\]\.filter\(Boolean\)\)\] : \[\];/, "seulement quand quelqu'un d'autre a écrit");
   assert.match(f, /\.not\("auteur_id", "is", null\)\.neq\("auteur_id", conv!\.user_id\)/, "les auteurs passés de la conversation comptent");
 });
 

@@ -26,14 +26,17 @@ test("entreprises du numéro : Secret (excursions en démo) et Taxi, jamais ZTP"
   assert.equal(W.marqueEntite(null), null);
 });
 
-test("qui lit la boîte : un administrateur de Secret ou de Taxi qui voit toute l'entreprise, jamais Mook", () => {
-  const admin = { permissions: ["reglages.ecrire", "dossiers.lire"], voitTout: true };
-  assert.equal(W.lecteurWhatsApp({ entite: TAXI, ...admin }), true);
-  assert.equal(W.lecteurWhatsApp({ entite: ZTP, ...admin }), false, "ZTP n'a pas le numéro");
-  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["reglages.ecrire"], voitTout: false }), false, "portée « mes dossiers »");
-  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["dossiers.lire", "vouchers.seul"], voitTout: true }), false, "Mook n'a pas les réglages");
+test("qui lit la boîte (lot D, migration 146) : la permission « whatsapp.lire » dans Secret ou Taxi, jamais ZTP ni Mook", () => {
+  const lecteur = { permissions: ["whatsapp.lire", "dossiers.lire"] };
+  assert.equal(W.lecteurWhatsApp({ entite: TAXI, ...lecteur }), true);
+  assert.equal(W.lecteurWhatsApp({ entite: ZTP, ...lecteur }), false, "ZTP n'a pas le numéro");
+  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["reglages.ecrire"], voitTout: true }), false, "administrer l'entreprise ne suffit plus : la reprise a donné les droits WhatsApp aux rôles qui l'avaient");
+  assert.equal(W.lecteurWhatsApp({ entite: TAXI, permissions: ["dossiers.lire", "vouchers.seul"], voitTout: true }), false, "Mook n'a pas le droit WhatsApp");
   assert.equal(W.lecteurWhatsApp({ entite: TAXI, superAdmin: true, voucherSeul: true }), false, "l'écran « Nouveau voucher » seul n'a jamais la boîte");
   assert.equal(W.lecteurWhatsApp({ entite: SECRET, superAdmin: true }), true);
+  assert.equal(W.lecteurWhatsApp({ entite: SECRET, ...lecteur, droit: "whatsapp.repondre" }), false, "lire ne permet pas de répondre");
+  assert.equal(W.lecteurWhatsApp({ entite: SECRET, permissions: ["whatsapp.lire", "whatsapp.repondre"], droit: "whatsapp.repondre" }), true);
+  assert.equal(W.lecteurWhatsApp({ entite: SECRET, permissions: ["whatsapp.lire", "whatsapp.repondre"], droit: "whatsapp.regler" }), false, "répondre ne permet pas de régler");
 });
 
 test("liste : la plus récente en haut, une conversation sans message en bas", () => {
@@ -259,8 +262,11 @@ test("branchement : route, menu avec badge, direct sur un canal à part, réglag
   assert.match(vue, /navigator\.clipboard\.writeText/);
   assert.match(vue, /En démo, rien n'est envoyé\./);
   assert.match(vue, /modifier\("whatsapp_conversations", c\.id, \{ non_lus: 0 \}\)/, "ouvrir la conversation la marque lue");
-  assert.match(vue, /if \(!c \|\| document\.visibilityState !== "visible"\) return false;/, "seulement l'onglet visible");
-  assert.match(vue, /document\.addEventListener\("visibilitychange"/, "marquée au retour sur l'onglet");
+  assert.match(vue, /if \(!c \|\| document\.visibilityState !== "visible"(?: \|\| abandonnerLecture\.has\(id\))?\) return false;/, "seulement l'onglet visible");
+  // Retour sur l'onglet (29.11.2026) : la relecture du retour (app.mjs, raison « retour ») passe par la mise à jour sur place, qui marque lu si
+  // l'onglet est visible et le bas du fil en vue ; plus d'écouteur à part avec un délai fixe.
+  assert.match(vue, /if \(idOuvert && colle && document\.visibilityState === "visible"\) void marquerLue\(idOuvert\);/, "marquée au retour sur l'onglet");
+  assert.doesNotMatch(vue, /document\.addEventListener\("visibilitychange"/, "un seul chef d'orchestre du retour (app.mjs)");
   assert.doesNotMatch(vue, /[\u{1F300}-\u{1FAFF}]/u, "pas d'emoji dans l'interface");
 });
 
@@ -292,11 +298,11 @@ test("whatsapp écran : un montant interne ou un partenaire bloque la copie tant
   assert.equal(libelleAv("nom_prestataire:Lazy Day").vars.valeur, "Lazy Day");
   assert.match(erreurEnv("contenu_interne"), /net, une commission ou un nom de partenaire/);
   const vue = fs.readFileSync(new URL("../src/gestion/js/views/whatsapp.mjs", import.meta.url), "utf8");
-  assert.match(vue, /const bloque = !zone\.value\.trim\(\) \|\| reste\.length > 0;\n\s+boutonCopier\.disabled = bloque;/);
-  // Lot 2 : le lien « Ouvrir dans WhatsApp » ne part pas avec un texte bloqué.
-  assert.match(vue, /lienWhatsApp\(c\.telephone, bloque \? "" : zone\.value\)/);
-  assert.match(vue, /setAttribute\("aria-disabled", reste\.length > 0 \? "true" : "false"\)/);
-  assert.match(vue, /boutonEnvoyer\.disabled = !ok\.ok \|\| reste\.length > 0/);
+  assert.match(vue, /copierBouton\.disabled = sansTexte \|\| r\.length > 0;/);
+  // Lot 2 : le lien « Ouvrir dans WhatsApp » ne part pas avec un texte bloqué ; WA-19 : ni avec un champ vide.
+  assert.match(vue, /lienWhatsApp\(conv\.telephone, sansTexte \|\| r\.length \? "" : texte\(\)\)/);
+  assert.match(vue, /ouvrirLien\.setAttribute\("aria-disabled", sansTexte \|\| r\.length > 0 \? "true" : "false"\)/);
+  assert.match(vue, /envoyerBouton\.disabled = lecture \|\| vide \|\| legendeLongue \|\| aCompleter\.length > 0 \|\| !f\.ouverte \|\| r\.length > 0/);
 });
 
 // ---- Deuxième passe (revue du 20.11.2026, contrat serveur de la migration 59) -----------------------------------------------------------
@@ -312,10 +318,10 @@ test("envoi : erreurs du serveur, résultat inconnu sans « réessayez », conte
   for (const code of ["non_connecte", "droit_manquant", "contenu_interne", "fenetre_fermee", "non_configure", "numero_inconnu", "telnyx_refuse", "base", "deja_traitee"]) assert.equal(W.envoiIncertain(code), false, code);
   for (const code of Object.keys(W.ERREURS_ENVOI)) if (W.envoiIncertain(code)) assert.doesNotMatch(W.ERREURS_ENVOI[code], /[Rr]éessayez(?! )|réessayez dans/, code);
   const vue = source("views/whatsapp.mjs");
-  assert.match(vue, /if \(envoiIncertain\(code\)\) \{\s+envoisIncertains\.add\(p\.id\);[\s\S]{0,200}return rafraichir\(\);\s+\}\s+bouton\.disabled = false;/, "après un résultat inconnu, Envoyer ne se rallume pas et le fil montre le message à vérifier");
-  assert.match(vue, /boutonEnvoyer\.disabled = !ok\.ok \|\| reste\.length > 0 \|\| incertain;/);
+  assert.match(vue, /if \(envoiIncertain\(code\)\) \{\s+if \(p\) \{\s+envoisIncertains\.add\(p\.id\);[\s\S]{0,500}return relireSansLocale\(\);\s+\}[\s\S]{0,300}bouton\.disabled = false;/, "après un résultat inconnu, Envoyer ne se rallume pas et le fil relu montre le message à vérifier");
+  assert.match(vue, /envoyerBouton\.disabled = lecture \|\| vide \|\| legendeLongue \|\| aCompleter\.length > 0 \|\| !f\.ouverte \|\| r\.length > 0 \|\| incertain \|\| s\.envoiEnCours;/);
   assert.match(vue, /const brut = \(\(r && r\.a_retirer\) \|\| \[\]\)\.filter\(\(x\) => x !== LECTURE_IMPOSSIBLE && x !== CONTROLE_IMPOSSIBLE\);/, "a_retirer gardé (sans la lecture impossible)");
-  assert.match(vue, /aRetirer\.set\(p\.id, \{ \.\.\.b, noms: \[\.\.\.b\.noms/, "… et affiché sous le texte, valeurs sans leur code");
+  assert.match(vue, /aRetirer\.set\(cleBloque, \{ \.\.\.b, noms: \[\.\.\.b\.noms/, "… et affiché sous le texte, valeurs sans leur code");
   assert.match(source("store-supabase.mjs"), /a_retirer: lu && Array\.isArray\(lu\.a_retirer\)/);
   assert.match(source("store-supabase.mjs"), /erreur: \(lu && lu\.erreur\) \|\| "inconnu"/, "une réponse illisible est un résultat inconnu");
 });
@@ -324,7 +330,7 @@ test("envoi refusé à l'écran quand la proposition n'est plus la courante", ()
   const props = [{ id: "vieille", conversation_id: "a", statut: "a_faire", cree_le: "2026-11-20T08:00:00Z" }, { id: "neuve", conversation_id: "a", statut: "a_faire", cree_le: "2026-11-20T09:00:00Z" }];
   assert.equal(W.propositionCourante(props, "a").id, "neuve");
   assert.equal(W.etatConversation(conv("a"), { statut: "envoi" }).cle, "envoi", "statut « envoi » pendant whatsapp-envoi");
-  assert.match(source("views/whatsapp.mjs"), /if \(!toujoursCourante\(c, p\)\) return perimee\(\);[\s\S]*await confirmer[\s\S]*if \(!toujoursCourante\(c, p\)\) return perimee\(\);/, "vérifié avant et après la confirmation");
+  assert.match(source("views/whatsapp.mjs"), /if \(p && !toujoursCourante\(c, p\)\) return perimee\(\);[\s\S]*await confirmer[\s\S]*if \(p && !toujoursCourante\(c, p\)\) return perimee\(\);/, "vérifié avant et après la confirmation");
 });
 
 test("ligne « fait » seulement pour une proposition au moins aussi récente que le dernier message du client", () => {
@@ -350,7 +356,7 @@ test("entreprise proposée par l'agent : entreprise_proposee, sinon l'entreprise
 
 test("texte modifié gardé par proposition entre deux rendus, plus de data-pas-saisie après Copier", () => {
   const vue = source("views/whatsapp.mjs");
-  assert.match(vue, /zone\.value = brouillons\.has\(p\.id\) \? brouillons\.get\(p\.id\) : p\.texte \|\| "";/);
+  assert.match(vue, /zone\.value = brouillons\.has\(aFaire\.id\) \? brouillons\.get\(aFaire\.id\) : aFaire\.texte \|\| "";/);
   assert.match(vue, /if \(zone\.value !== \(p\.texte \|\| ""\)\) brouillons\.set\(p\.id, zone\.value\);/);
   assert.doesNotMatch(vue, /data-pas-saisie", ""\)/, "la zone de réponse n'est jamais sortie du suivi des saisies");
 });
@@ -492,11 +498,10 @@ test("préparer une réponse : chaque erreur de whatsapp-preparer a un libellé 
   assert.match(vue, /tr\("Marquer comme contact personnel \(rien envoyé à l'IA\)"\)/);
   assert.match(vue, /reponsesDe\(c\) === "jamais" \? h\("span", \{ class: "wa-jamais" \}/);
   assert.match(vue, /preparationAuto\(reglagesDe\(c\.entite_id \|\| suggeree\.id\)\)/, "le libellé suit le réglage que lit la fonction (entreprise de la conversation ou suggérée)");
-  // Plus d'icône d'alerte quand rien n'est préparé : le bouton, et ce que le tri a vu.
+  // Plus d'icône d'alerte quand rien n'est préparé : ce que le tri a vu, et « Préparer une réponse » dans le champ de saisie (vague 2).
   const ligne = vue.slice(vue.indexOf("function ligneSansReponse"), vue.indexOf("function carteProposition"));
   assert.doesNotMatch(ligne, /alerte/);
-  assert.match(ligne, /Préparer une réponse/);
-  assert.match(ligne, /class: "principal wa-preparer"/, "lot 2 : le geste principal, bouton plein");
+  assert.match(vue, /h\("button", \{ class: "secondaire wa-saisie-preparer", type: "button" \}, icone\("etincelle", 18\), h\("span", null, tr\("Préparer une réponse"\)\)\)/);
 });
 
 test("démo : réglage Jamais par contact et « Préparer une réponse » qui crée une proposition fictive", async () => {
@@ -621,10 +626,12 @@ test("temps réel : canal Supabase qui se répare (retrait, jeton rafraîchi, r�
 
 test("temps réel : branchement dans l'outil (attente courte, relecture ciblée, repli, réveil, pastille)", () => {
   const app = source("app.mjs");
-  assert.match(app, /attenteWhatsApp = setTimeout\(\(\) => relireWhatsApp\(\{ redessiner: true \}\), ATTENTE_WHATSAPP_MS\);/);
+  // Un lot d'événements (29.11.2026) : la boîte et seulement les messages annoncés de la conversation ouverte (tests/gestion-whatsapp-fluide.test.js).
+  // Le lot n'est pas repoussé par une rafale : toutes les 200 ms au plus.
+  assert.match(app, /if \(attenteWhatsApp\) return;\n    attenteWhatsApp = setTimeout\(\(\) => \{\n      attenteWhatsApp = null;\n      const lot = evenementsWhatsApp;\n      evenementsWhatsApp = \[\];\n      relireWhatsApp\(\{ evenements: lot \}\);\n    \}, ATTENTE_WHATSAPP_MS\);/);
   assert.match(app, /appliquerWhatsApp\(await etat\.store\.chargerWhatsApp\(\)\)/);
   assert.doesNotMatch(app.slice(app.indexOf("async function relireWhatsApp")), /^\s*const r = await actualiser\(true\);/m, "plus de relecture complète pour un événement WhatsApp");
-  assert.match(app, /repli = setInterval\(\(\) => document\.visibilityState === "visible" && relireWhatsApp\(\), ms\);/);
+  assert.match(app, /repli = setInterval\(\(\) => document\.visibilityState === "visible" && relireWhatsApp\(\{ recents: surWhatsApp\(\) \}\), ms\);/);
   assert.match(app, /window\.addEventListener\("online", reveiller\);/);
   assert.match(app, /window\.addEventListener\("pageshow", \(e\) => e\.persisted && reveiller\(\)\);/);
   assert.match(source("views/whatsapp.mjs"), /tr\("Mise à jour toutes les 5 s"\)/);
