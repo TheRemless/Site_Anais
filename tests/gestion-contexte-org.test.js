@@ -8,6 +8,7 @@ import * as F from "../supabase/functions/_socle/contexte.js";
 import * as A from "../supabase/functions/assistant/calc.js";
 import * as P from "../src/gestion/js/partenaires-calc.mjs";
 import { lienWhatsApp } from "../src/gestion/js/operations-calc.mjs";
+import * as C from "../src/gestion/js/calc.mjs";
 import { lignes } from "./instantanes/zwald-l4.mjs";
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), "utf8");
@@ -43,7 +44,10 @@ test("défauts neutres pour une organisation sans réglage, repli historique qua
   const avant = E.contexteDe(ZWALD_AVANT_157);
   assert.equal(avant.indicatif, "+66");
   assert.equal(avant.locale, "fr-CH");
-  assert.equal(E.contexteDe(null).fuseau, "Asia/Bangkok", "aucune organisation (écran avant chargement, fonction sans organisation) : comme avant");
+  // R375-10 : sans ligne d'organisation, le défaut neutre ; le repli historique seulement pour une ligne lue sans les colonnes.
+  assert.deepEqual({ ...E.contexteDe(null), id: undefined }, { ...E.DEFAUTS_ORGANISATION, id: undefined, options: [] }, "aucune organisation : défaut neutre");
+  assert.equal(E.contexteHistorique().fuseau, "Asia/Bangkok", "le contexte d'avant le lot, nommé, pour les enveloppes");
+  assert.equal(E.contexteHistorique().indicatif, "+66");
   assert.ok(E.optionActive(E.contexteDe(ZWALD), "assistant") && !E.optionActive(E.contexteDe(LISBONNE), "assistant"));
 });
 
@@ -74,7 +78,7 @@ test("Zwald : jours, heures, numéros et montants identiques à origin/master, a
   assert.equal(lignes(apresLot(ZWALD)), attendu);
   assert.equal(lignes(apresLot(ZWALD_AVANT_157)), attendu);
   // Les enveloppes de assistant/calc.js (appelants sans organisation) donnent le même jour qu'avant.
-  const enveloppes = { ...apresLot(null), jour: (d) => A.dateBangkok(d), debutJour: (d) => A.debutJourBangkok(d) };
+  const enveloppes = { ...apresLot({}), jour: (d) => A.dateBangkok(d), debutJour: (d) => A.debutJourBangkok(d) };
   assert.equal(lignes(enveloppes), attendu);
   // Sans contexte donné, partenaires-calc garde le repli historique (tests, outils, écran avant chargement).
   assert.equal(P.chiffres("081-9789025", { thaiLocal: true }), lire("tests/instantanes/zwald-l4-dates-numeros.txt").match(/partenaire «081-9789025» (\S+)/)[1]);
@@ -98,7 +102,7 @@ test("Agence Test à Lisbonne : son jour, ses heures d'été et ses liens wa.me"
   assert.equal(lien("351912345678"), "https://wa.me/351912345678?text=x");
   assert.equal(P.chiffres("081-9789025", { thaiLocal: true, contexte: ctx }), "", "un numéro thaï local n'est pas deviné à Lisbonne");
   assert.deepEqual(P.normaliserTelephone("912 345 678", { contexte: ctx }), { numero: "+912345678", raison: "" }, "client : la lecture d'avant, rien n'est ajouté");
-  assert.equal(E.formatMontant(12345.5, "EUR", ctx), `${new Intl.NumberFormat("pt-PT").format(12345.5)} EUR`);
+  assert.equal(E.formatMontant(12345.5, "EUR", ctx), `${new Intl.NumberFormat("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(12345.5)} EUR`);
 });
 
 test("une organisation sans indicatif : aucun numéro de partenaire deviné", () => {
@@ -111,8 +115,15 @@ test("une organisation sans indicatif : aucun numéro de partenaire deviné", ()
 test("montants : apostrophe suisse quelle que soit la version d'Intl, décimales lisibles", () => {
   const ctx = E.contexteDe(ZWALD);
   assert.equal(E.formatNombre(1500000, ctx), "1'500'000");
-  // Avant le lot, 12,5 sortait « 12'5 » (la virgule décimale remplacée par l'apostrophe) : seule différence voulue pour Zwald.
-  assert.equal(E.formatNombre(12.5, ctx), "12,5");
+  // R375-07 : les décimales suivent les documents de Zwald (calc.mjs formatNombre, taxi-calc prixBooking) : « 1'234.50 », point décimal,
+  // deux chiffres, rien pour un montant inconnu. Avant le lot, 1234,5 sortait « 1'234'5 » et null « NaN THB ».
+  assert.equal(E.formatNombre(12.5, ctx), "12.50");
+  assert.equal(E.formatNombre(1234.5, ctx), "1'234.50");
+  assert.equal(E.formatNombre(0.5, ctx), "0.50");
+  assert.equal(E.formatNombre(1234.567, ctx), "1'234.57");
+  for (const v of [null, undefined, "", "abc", NaN]) assert.equal(E.formatMontant(v, "THB", ctx), "", String(v));
+  for (const v of [0, 5, 999, 1000, 1234, 1234.5, 0.5, 12345.67, 1500000, 99.99]) assert.equal(E.formatNombre(v, ctx), C.formatNombre(v), `même écriture que les documents de Zwald pour ${v}`);
+  assert.equal(E.formatMontant(1234.5, "EUR", E.contexteDe(LISBONNE)), `${new Intl.NumberFormat("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234.5)} EUR`);
   assert.equal(E.formatMontant(1234, "", E.contexteDe(LISBONNE)), `${new Intl.NumberFormat("pt-PT").format(1234)} EUR`);
 });
 
@@ -149,7 +160,7 @@ test("lireContexte : une requête par organisation et par minute, relue sans les
   assert.equal(appels.length, 2);
   assert.equal(ctx.indicatif, "+66");
   assert.equal(ctx.fuseau, "Asia/Bangkok");
-  assert.equal((await F.lireContexte(ancienne, null)).fuseau, E.contexteDe(null).fuseau);
+  assert.equal((await F.lireContexte(ancienne, null)).fuseau, "UTC", "sans organisation : défaut neutre (R375-10)");
 });
 
 test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jour_organisation ouverte aux politiques, fuseau connu, retour", () => {
@@ -166,14 +177,14 @@ test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jou
   for (const c of ["pays", "indicatif", "locale", "devise"]) assert.match(r, new RegExp(`drop column if exists ${c};`));
   assert.match(r, /drop function if exists jour_organisation\(uuid\);/);
   assert.match(r, /drop trigger if exists organisations_fuseau_valide on organisations;/);
-  // R375-06 : le jour ne se lit que pour l'organisation de l'appelant ; retour-157 refusé tant que la 160 est en place.
+  // Fuite G3 (PR 379) : le jour ne se lit que pour l'organisation de l'appelant ; retour-157 refusé tant que la 160 est en place.
   assert.match(m, /where o\.id = p_org and organisation_visible\(o\.id\)\), 'UTC'\)\)::date/);
   assert.match(m, /revoke all on function organisation_visible\(uuid\) from public, anon, authenticated;/);
   assert.match(r, /drop function if exists organisation_visible\(uuid\);/);
   assert.match(r, /prosrc like '%organisation_visible%'/);
 });
 
-test("migration 160 : organisation_de ne répond qu'à qui voit l'organisation, mêmes droits, retour à la définition de la 42 (R375-06)", () => {
+test("migration 160 : organisation_de ne répond qu'à qui voit l'organisation, mêmes droits, retour à la définition de la 42 (fuite G3, PR 379)", () => {
   const m = lire("docs/gestion/migration-160-organisation-de.sql");
   assert.match(m, /select x\.organisation_id from entites x where x\.id = e and organisation_visible\(x\.organisation_id\)/);
   assert.match(m, /to_regprocedure\('public\.organisation_visible\(uuid\)'\) is null/, "refusée sans la 157");
@@ -191,7 +202,7 @@ test("écrans : le point du soir et l'administration passent par contexte-org.mj
   assert.doesNotMatch(ps, /rappel-h1-calc|timeZone|toLocaleTimeString\("en-GB"/);
   const ad = lire("src/gestion/js/views/admin.mjs");
   assert.match(ad, /"pays" in o && "indicatif" in o/);
-  assert.match(ad, /modifier\("organisations", o\.id, \{ pays:/);
+  assert.match(ad, /await modifier\("organisations", o\.id, patch\)/);
   assert.match(lire("src/gestion/js/contexte-org.mjs"), /reglerIndicatifPartenaires\(\(\) => contexteOrg\(\)\)/);
 });
 
@@ -253,8 +264,8 @@ test("fonctions : le jour et le compte du jour suivent le fuseau de l'organisati
   assert.equal(A.dateOrganisation(z, t), A.dateBangkok(t), "Zwald : le même jour qu'avant le lot");
   assert.equal(A.debutJourOrganisation(z, t), A.debutJourBangkok(t));
   assert.deepEqual(appels, ["entites", "organisations", "entites", "organisations"]);
-  assert.equal((await F.lireContexteEntite(base, "ent-sans")).fuseau, E.contexteDe(null).fuseau, "entreprise sans organisation : le repli historique");
-  assert.equal((await F.lireContexteEntite(base, null)).fuseau, E.contexteDe(null).fuseau);
+  assert.equal((await F.lireContexteEntite(base, "ent-sans")).fuseau, "UTC", "entreprise sans organisation : défaut neutre (R375-10)");
+  assert.equal((await F.lireContexteEntite(base, null)).fuseau, "UTC");
   const casse = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "délai dépassé" } }) }) }) }) };
   await assert.rejects(F.lireContexteEntite(casse, "ent-l"), /délai/);
   for (const [f, attendus] of [
@@ -280,4 +291,84 @@ test("Administration : aucun fuseau proposé que la base refuserait (R375-02)", 
   const courts = a.match(/const FUSEAUX_COURTS = \[([^\]]*)\]/)[1].match(/"[^"]+"/g).map((x) => x.slice(1, -1));
   for (const z of courts) assert.doesNotThrow(() => new Intl.DateTimeFormat("en", { timeZone: z }), z);
   assert.ok(!courts.includes("Asia/Bali"), "Asia/Bali n'est pas un fuseau IANA");
+});
+
+test("Administration : un pays hors de la liste reste choisi, Enregistrer sans rien toucher le garde (R375-06)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  // Le vrai code de optionsPays, exécuté avec la table PAYS du module et un nom de pays simple.
+  const src = a.match(/const optionsPays = [\s\S]*?\.sort\(\(a, b\) => a\.nom\.localeCompare\(b\.nom\)\);/)[0];
+  const optionsPays = new Function("PAYS", "nomPays", `${src} return optionsPays;`)(E.PAYS, (c) => "Pays " + c);
+  assert.ok(!E.PAYS.LK, "LK n'est pas dans la liste des 30");
+  const avecLK = optionsPays("LK").map((p) => p.code);
+  assert.ok(avecLK.includes("LK") && avecLK.length === Object.keys(E.PAYS).length + 1, "le pays enregistré est ajouté aux options");
+  assert.equal(optionsPays("PT").length, Object.keys(E.PAYS).length, "un pays déjà listé n'est pas doublé");
+  assert.equal(optionsPays(null).length, Object.keys(E.PAYS).length);
+  assert.match(a, /\.\.\.optionsPays\(o\.pays\)\.map\(/);
+  assert.match(a, /pays\.value = o\.pays \|\| "";/, "la valeur affichée est celle de la base, listée ou non");
+  assert.match(a, /if \(Object\.keys\(patch\)\.length\) await modifier\("organisations", o\.id, patch\);/);
+});
+
+test("Administration : seuls les champs modifiés partent en base, jamais un null sur un champ laissé tel quel (R375-06)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  const m = a.match(/const champsOrganisationModifies = [\s\S]*?\n};\n/);
+  assert.ok(m, "la règle d'écriture est une fonction à part, testable");
+  const f = new Function("indicatifValide", "indicatifDuPays", `${m[0]} return champsOrganisationModifies;`)(E.indicatifValide, E.indicatifDuPays);
+  assert.deepEqual(f({ pays: "LK", indicatif: "+94" }, { pays: "LK", indicatif: "+94" }), {}, "rien touché : rien n'est écrit");
+  assert.deepEqual(f({ pays: null, indicatif: null }, { pays: "", indicatif: "" }), {}, "vide reste vide sans écriture");
+  assert.deepEqual(f({ pays: "LK", indicatif: "+94" }, { pays: "PT", indicatif: "+94" }), { pays: "PT" }, "le pays seul change, l'indicatif tapé est gardé");
+  assert.deepEqual(f({ pays: null, indicatif: null }, { pays: "PT", indicatif: "" }), { pays: "PT", indicatif: "+351" }, "un pays choisi donne son indicatif");
+  assert.deepEqual(f({ pays: "PT", indicatif: "+351" }, { pays: "", indicatif: "" }), { pays: null, indicatif: null }, "vider volontairement écrit null");
+  assert.deepEqual(f({ pays: "TH", indicatif: "+66" }, { pays: "TH", indicatif: " +66 " }), {}, "espaces ignorés");
+  assert.match(a, /const patch = champsOrganisationModifies\(o, \{ pays: pays\.value, indicatif: indicatif\.value \}\);/);
+  assert.doesNotMatch(a, /modifier\("organisations", o\.id, \{ pays: pays\.value \|\| null/, "plus d'écriture systématique des deux champs");
+});
+
+test("début du jour : un passage à l'heure d'été qui saute minuit commence le jour à 01:00, pas à 23:00 la veille (R375-08)", () => {
+  const ctx = (fuseau) => E.contexteDe({ fuseau, pays: null, indicatif: null, locale: null, devise: null });
+  for (const [z, j, attendu] of [["America/Santiago", "2026-09-06", "2026-09-06T04:00:00.000Z"], ["America/Havana", "2027-03-14", "2027-03-14T05:00:00.000Z"]]) {
+    const d = E.debutJourLocal(ctx(z), new Date(`${j}T18:00:00Z`));
+    assert.equal(d, attendu, z);
+    assert.equal(E.jourLocal(ctx(z), new Date(d)), j, `${z} : le début est bien dans le jour`);
+    assert.equal(E.jourLocal(ctx(z), new Date(Date.parse(d) - 1)), new Date(Date.parse(`${j}T12:00:00Z`) - 864e5).toISOString().slice(0, 10), `${z} : la milliseconde d'avant est la veille`);
+  }
+  // Les fuseaux ordinaires et Zwald ne bougent pas.
+  for (const [z, j, attendu] of [["Europe/Lisbon", "2026-03-29", "2026-03-29T00:00:00.000Z"], ["Asia/Bangkok", "2026-11-30", "2026-11-29T17:00:00.000Z"], ["Pacific/Tongatapu", "2026-11-30", "2026-11-30T11:00:00.000Z"], ["Asia/Kathmandu", "2026-11-30", "2026-11-29T18:15:00.000Z"]]) {
+    assert.equal(E.debutJourLocal(ctx(z), new Date(`${j}T12:00:00Z`)), attendu, z);
+  }
+  assert.equal(F.debutJourLocal(ctx("America/Santiago"), new Date("2026-09-06T18:00:00Z")), "2026-09-06T04:00:00.000Z", "copie des fonctions identique");
+});
+
+test("migration 161 : pays et devise dans des listes fermées ISO, locale BCP 47, garde avant écriture, retour vers la 157 (R375-09)", () => {
+  const m = lire("docs/gestion/migration-161-contexte-contraintes.sql");
+  const m157 = lire("docs/gestion/migration-157-contexte-organisation.sql");
+  assert.match(m157, /check \(pays is null or pays ~ '\^\[A-Z\]\{2\}\$'\);/, "la 157 (en production, gelée) garde ses contraintes de forme");
+  assert.ok(m.indexOf("raise exception") < m.indexOf("alter table organisations drop constraint"), "la garde passe avant toute écriture");
+  for (const c of ["pays", "devise", "locale"]) assert.match(m, new RegExp(`organisations\\.${c} « % »`), `la garde nomme ${c} et sa valeur`);
+  const r = lire("docs/gestion/retour-161-contexte-contraintes.sql");
+  for (const l of m157.split("\n").filter((x) => /organisations_(pays|locale|devise)_format/.test(x))) assert.ok(r.includes(l), "retour : " + l.slice(0, 60));
+  const liste = (nom) => m.match(new RegExp(`constraint organisations_${nom}_format check \\(${nom} is null or ${nom} = any \\(array\\[([\\s\\S]*?)\\]\\)\\)`))[1].match(/'([A-Z]+)'/g).map((x) => x.slice(1, -1));
+  const pays = liste("pays");
+  const devises = liste("devise");
+  assert.equal(pays.length, 249, "ISO 3166-1 alpha-2");
+  assert.equal(new Set(pays).size, 249);
+  for (const c of Object.keys(E.PAYS)) assert.ok(pays.includes(c), `les pays proposés à la mise en route sont tous dans la liste (${c})`);
+  for (const c of ["UK", "EU", "XK", "QO", "SU", "ZZ"]) assert.ok(!pays.includes(c), `${c} n'est pas un code de pays ISO`);
+  assert.deepEqual(devises, Intl.supportedValuesOf("currency"));
+  for (const c of ["THB", "CHF", "EUR", "USD", "LKR"]) assert.ok(devises.includes(c), c);
+  const locale = new RegExp(m.match(/organisations_locale_format check \(locale is null or locale ~ '([^']+)'\)/)[1]);
+  for (const l of ["fr-CH", "en-GB", "pt-PT", "es-419", "zh-Hant-TW", "sr-Latn", "de"]) assert.ok(locale.test(l), l);
+  for (const l of ["pt_PT", "PT", "fr-ch", "zh-hant-TW"]) assert.ok(!locale.test(l), l);
+  assert.equal(E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: "es-419", devise: null }).locale, "es-419", "l'écran accepte la même forme");
+  assert.equal(E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: "zh-Hant-TW", devise: null }).locale, "zh-Hant-TW");
+});
+
+test("Administration : le fuseau enregistré est toujours proposé, « Enregistrer » sans rien toucher le renvoie tel quel (AU-05, R375-11)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  const courts = a.match(/const FUSEAUX_COURTS = \[[^\]]*\];/)[0];
+  const src = a.match(/const fuseaux = \(actuel = ""\) => \{[\s\S]*?\n\};/)[0];
+  const fuseaux = new Function(`${courts}\n${src}\nreturn fuseaux;`)();
+  for (const z of ["UTC", "Asia/Bangkok", "Europe/Lisbon", "America/Nuuk"]) assert.ok(fuseaux(z).includes(z), z);
+  assert.equal(new Set(fuseaux("UTC")).size, fuseaux("UTC").length, "sans doublon");
+  assert.match(a, /fuseaux\(o\.fuseau\)/, "la liste reçoit le fuseau de la ligne lue");
+  assert.match(a, /fuseau: fuseau\.value/, "le formulaire renvoie la valeur choisie, donc celle de la base si rien n'a bougé");
 });
