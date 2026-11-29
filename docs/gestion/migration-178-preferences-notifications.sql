@@ -1,4 +1,7 @@
--- Gestion : migration 178, préférences de notifications (lot L19, 29.11.2026). À passer après la 177.
+-- Gestion : migration 178, préférences de notifications (lot L19, 29.11.2026). À passer après la 177 et la 157.
+-- Dépend de la 157 (contexte de l'organisation) : son déclencheur organisations_fuseau_valide refuse un fuseau inconnu à l'écriture.
+-- La 178 n'a pas de contrôle de fuseau à elle (les préférences n'ont pas de fuseau propre, les heures de silence se lisent dans celui de
+-- l'organisation) ; elle échoue tout de suite si la 157 manque.
 -- Trois niveaux : la personne, son rôle dans l'entreprise de la notification, l'organisation. Une valeur absente prend le niveau du dessus,
 -- puis le défaut du catalogue (notifications_types). Dans un niveau, la ligne la plus précise l'emporte : type et canal, type, catégorie
 -- et canal, catégorie, canal seul, puis la ligne générale. Les heures de silence et « laisser passer l'urgent » vivent sur la ligne générale
@@ -8,6 +11,15 @@
 -- Retour arrière : retour-178.
 
 begin;
+
+do $$
+begin
+  if not exists (select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid
+                 where c.relname = 'organisations' and t.tgname = 'organisations_fuseau_valide' and not t.tgisinternal) then
+    raise exception 'migration 178 : la migration 157 (organisations_fuseau_valide) doit passer avant' using errcode = '55000';
+  end if;
+end
+$$;
 
 create table if not exists preferences_notifications (
   id uuid primary key default gen_random_uuid(),
@@ -132,11 +144,12 @@ begin
   if p_urgence = 'urgente' and v_urgent then return p_a; end if;
 
   select fuseau into v_fuseau from organisations where id = p_org;
-  -- R382-02 : un fuseau inconnu se détecte à la conversion (pg_timezone_names relit toute la base des fuseaux à chaque appel).
+  -- R382-02 : un fuseau inconnu se détecte à la conversion (pas de lecture de pg_timezone_names à chaque appel).
   begin
     v_local := p_a at time zone coalesce(nullif(v_fuseau, ''), 'UTC');
   exception when invalid_parameter_value then
-    -- R382-15 : repli signalé dans les journaux de la base (un fuseau inconnu ne passe plus à l'écriture, voir plus bas).
+    -- R382-15 : repli signalé dans les journaux de la base. Un fuseau inconnu ne passe plus à l'écriture (157) ; ce repli ne couvre qu'une
+    -- valeur posée en contournant les déclencheurs.
     raise warning 'notification_fin_silence : fuseau inconnu « % » pour l''organisation %, heures de silence lues en UTC', v_fuseau, p_org;
     v_fuseau := 'UTC';
     v_local := p_a at time zone 'UTC';
@@ -151,25 +164,10 @@ begin
 end
 $$;
 
--- R382-15 : un fuseau inconnu est refusé à l'écriture de l'organisation (création ou réglage), pas découvert la nuit par les heures de
--- silence. Les organisations existantes ne sont pas touchées : seule une nouvelle valeur est contrôlée.
-create or replace function controler_fuseau_organisation() returns trigger language plpgsql security definer set search_path = public as $$
-declare v timestamp;
-begin
-  if new.fuseau is not null and (tg_op = 'INSERT' or new.fuseau is distinct from old.fuseau) then
-    begin
-      v := now() at time zone new.fuseau;
-    exception when invalid_parameter_value then
-      raise exception 'fuseau horaire inconnu : %', new.fuseau using errcode = '22023';
-    end;
-  end if;
-  return new;
-end
-$$;
+-- R382-15 : un fuseau inconnu est refusé à l'écriture par le déclencheur organisations_fuseau_valide de la 157. Le contrôle que la
+-- 178 posait à côté (controler_fuseau_organisation) faisait double emploi : retiré, y compris là où une version précédente l'a posé.
 drop trigger if exists controler_fuseau_organisation on organisations;
-create trigger controler_fuseau_organisation before insert or update of fuseau on organisations
-  for each row execute function controler_fuseau_organisation();
-revoke all on function controler_fuseau_organisation() from public, anon, authenticated;
+drop function if exists controler_fuseau_organisation();
 
 revoke all on function controler_preference_notification() from public, anon, authenticated;
 revoke all on function notification_canal_actif(uuid, uuid, uuid, text, text) from public, anon, authenticated;

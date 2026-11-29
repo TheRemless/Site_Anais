@@ -5,6 +5,7 @@ begin;
 
 drop table if exists preferences_notifications;
 drop function if exists controler_preference_notification();
+-- Contrôle du fuseau d'une version précédente de la 178 (remplacé par celui de la 157, qui reste en place).
 drop trigger if exists controler_fuseau_organisation on organisations;
 drop function if exists controler_fuseau_organisation();
 
