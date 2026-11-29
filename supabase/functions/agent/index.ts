@@ -37,7 +37,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { estEditrice } from "./editrice.js";
-import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin, ligneLangue } from "./reprise.js";
+import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin, ligneLangue, donneesFin } from "./reprise.js";
 import { SANS_AMELIORATION } from "./editrice.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
@@ -130,6 +130,7 @@ Deno.serve(async (req) => {
 });
 
 async function traiter(req: Request, sortie: { liberer: () => Promise<void>; nettoyer: () => Promise<void> }): Promise<Response> {
+  const debutRequete = Date.now();
   const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: entetes(req) });
   if (req.method === "OPTIONS") return new Response("ok", { headers: entetes(req) });
   if (req.method !== "POST") return json({ erreur: "methode" }, 405);
@@ -1250,18 +1251,29 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (error) throw new Error(`message non enregistré : ${error.message}`);
   };
 
-  // Fin de la réponse (migration 143) : un seul point de passage, appelé une fois, quel que soit le chemin (fin, panne, limite de durée,
-  // arrêt demandé). Écrit l'événement assistant.reponse_terminee (boîte d'envoi de la 147) et la pastille de la personne. Sans la
-  // migration, l'appel échoue sans rien casser.
+  // Fin de la réponse : un seul point de passage, appelé une fois, quel que soit le chemin (fin, panne, limite de durée, arrêt demandé).
+  // 1. La pastille de la personne (migration 143), avec la clé de service : personne ne l'écrit depuis l'écran (R372-04).
+  // 2. La notification du socle (PR 382, migration 177) : notifier(), type assistant.reponse_terminee, la personne de la session pour cible,
+  //    une clé unique par réponse. Sans le socle (fonction absente) : rien, sans erreur. Jamais de push depuis ici : le socle décide.
   let statutFin = "echec";
   let finSignalee = false;
+  const absente = (e: { code?: string; message?: string } | null | undefined) => !!e && (e.code === "PGRST202" || e.code === "42883" || /Could not find the function|does not exist/i.test(e.message || ""));
   const signalerFin = (resultat: string) => {
     if (finSignalee || !conv) return Promise.resolve();
     finSignalee = true;
-    return Promise.resolve(sb.rpc("assistant_signaler_fin", { p_conversation: conv.id, p_resultat: resultatFin(resultat) })).then(
-      (r: { error?: { message?: string } | null }) => void (r && r.error && !/assistant_signaler_fin|PGRST202|does not exist/i.test(r.error.message || "") && console.error("agent : fin de réponse", r.error.message)),
+    const r = resultatFin(resultat);
+    const pastille = Promise.resolve(admin.rpc("assistant_signaler_fin", { p_conversation: conv.id, p_user: userId, p_resultat: r })).then(
+      (x: { error?: { code?: string; message?: string } | null }) => void (x && x.error && !absente(x.error) && console.error("agent : pastille de fin", x.error.message)),
       () => {}
     );
+    const org = ent.data?.organisation_id || null;
+    const avis = org
+      ? Promise.resolve(admin.rpc("notifier", { p_org: org, p_type: "assistant.reponse_terminee", p_cible: { personnes: [userId] }, p_donnees: donneesFin({ conversationId: conv.id, entiteId, resultat: r }), p_cle_unique: `assistant.reponse_terminee:${conv.id}:${debutRequete}` })).then(
+          (x: { error?: { code?: string; message?: string } | null }) => void (x && x.error && !absente(x.error) && console.error("agent : notification de fin", x.error.message)),
+          () => {}
+        )
+      : Promise.resolve();
+    return Promise.all([pastille, avis]);
   };
   const echange = async () => {
     let statut = "ok";

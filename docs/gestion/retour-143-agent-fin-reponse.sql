@@ -8,10 +8,6 @@ begin
 end
 $$;
 drop function if exists agent_reponse_vue(uuid);
-drop function if exists assistant_signaler_fin(uuid, text);
+drop function if exists assistant_signaler_fin(uuid, uuid, text);
 drop table if exists agent_reponses_non_vues;
-delete from notifications_evenements where type = 'assistant.reponse_terminee';
-alter table notifications_evenements drop constraint if exists notifications_evenements_type_check;
-alter table notifications_evenements add constraint notifications_evenements_type_check
-  check (type in ('whatsapp.message_recu', 'whatsapp.conversation_attribuee', 'whatsapp.envoi_echoue'));
 commit;

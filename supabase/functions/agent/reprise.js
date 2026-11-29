@@ -47,3 +47,18 @@ export function resultatFin(statut) {
 export function ligneLangue(langue) {
   return langue === "en" ? "\nLangue de l'écran de la personne : anglais. Réponds-lui en anglais, titres des cartes compris ; un message au client garde sa règle de langue." : "";
 }
+
+// Les données de la notification de fin de réponse pour notifier() du socle (PR 382) : textes en français et en anglais, sans rien de la
+// conversation (ni titre, ni client, ni message), le lien vers la conversation, l'entreprise et le résultat.
+export function donneesFin({ conversationId, entiteId, resultat }) {
+  const ok = resultat === "ok";
+  return {
+    textes: {
+      fr: { titre: ok ? "Réponse de l'assistant prête" : "Réponse de l'assistant interrompue", corps: ok ? "Ouvrez la conversation pour la lire." : "Ouvrez la conversation pour la relancer." },
+      en: { titre: ok ? "Assistant reply ready" : "Assistant reply interrupted", corps: ok ? "Open the conversation to read it." : "Open the conversation to restart it." },
+    },
+    lien: `#/agent/${conversationId}`,
+    entite: entiteId,
+    resultat,
+  };
+}

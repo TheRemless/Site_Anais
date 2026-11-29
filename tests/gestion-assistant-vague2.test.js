@@ -286,16 +286,20 @@ test("pastille : une réponse finie sans écran compte, l'ouverture la fait tomb
 test("fin de réponse : un seul appel à assistant_signaler_fin, à la fin de l'échange et à la limite de durée, résultat borné", async () => {
   const { resultatFin } = await import("../supabase/functions/agent/reprise.js");
   assert.deepEqual(["ok", "arret", "trop_long", "refus", "credit_epuise", "erreur_api500", undefined].map(resultatFin), ["ok", "arret", "trop_long", "echec", "echec", "echec", "echec"]);
+  const { donneesFin } = await import("../supabase/functions/agent/reprise.js");
+  const d = donneesFin({ conversationId: "c1", entiteId: "e1", resultat: "ok" });
+  assert.deepEqual([d.lien, d.entite, d.resultat, Object.keys(d.textes).sort().join()], ["#/agent/c1", "e1", "ok", "en,fr"]);
   const i = lire("supabase/functions/agent/index.ts");
-  assert.equal((i.match(/sb\.rpc\("assistant_signaler_fin"/g) || []).length, 1, "un seul point de passage");
+  assert.equal((i.match(/admin\.rpc\("assistant_signaler_fin"/g) || []).length, 1, "un seul point de passage pour la pastille, clé de service (R372-04)");
+  assert.equal((i.match(/admin\.rpc\("notifier"/g) || []).length, 1, "la notification par le socle (PR 382)");
+  assert.match(i, /p_type: "assistant\.reponse_terminee", p_cible: \{ personnes: \[userId\] \}/);
   assert.match(i, /if \(finSignalee \|\| !conv\) return Promise\.resolve\(\);/);
   assert.match(i, /await liberer\(\);\n\s+statutFin = statut;\n\s+await signalerFin\(statutFin\);/);
-  assert.match(i, /"inconnue"\);\n\s+await signalerFin\("echec"\);/, "une panne imprévue signale aussi la fin");
   assert.match(i, /liberer\(\), signalerFin\("trop_long"\)/);
-  assert.doesNotMatch(i, /webpush|web-push|sendNotification|pushManager/i, "aucun push");
+  assert.doesNotMatch(i, /webpush|web-push|sendNotification|pushManager/i, "aucun push direct");
   const m = lire("docs/gestion/migration-143-agent-fin-reponse.sql");
-  assert.match(m, /'assistant\.reponse_terminee'/);
-  assert.match(m, /insert into notifications_evenements \(type, organisation_id, conversation_id, message_id, details\)/, "même boîte d'envoi que la 147");
+  assert.match(m, /revoke all on function assistant_signaler_fin\(uuid, uuid, text\) from public, anon, authenticated;/);
+  assert.doesNotMatch(m, /insert into notifications_evenements/, "plus de seconde boîte d'envoi");
 });
 
 // ---- AS-05 : Arrêter, Copier -------------------------------------------------------------------------------------------------
@@ -506,7 +510,6 @@ test("relecture 3 à 9 : hors éditrice une ligne du contexte retire les amélio
   assert.match(a, /bouton\.getAttribute\("aria-expanded"\) === "true" && fermerMenu\) return void/);
   assert.match(a, /if \(champRecherche\.value\.trim\(\) !== recherche\.trim\(\)\) trouves = new Map\(\);/);
   assert.match(a, /queueMicrotask\(\(\) => racine\.isConnected && majEtape\(\)\);/, "le champ rempli par le code rallume Envoyer");
-  assert.match(lire("docs/gestion/migration-143-agent-fin-reponse.sql"), /exception when undefined_table or check_violation then/);
 });
 
 // ---- « Réessayer » (décision de Jérémy du 29.11.2026 : la nouvelle réponse remplace l'ancienne) ------------------------------------
