@@ -66,7 +66,7 @@ Plusieurs clés s'additionnent sans doublon ; une personne nommée garde sa rais
 | urgente | tout de suite : `notifier.js` réveille la fonction `notifications`, le cron de la minute rattrape un réveil manqué |
 | normale, basse | à la fin de la fenêtre du type (0 à 2 min), au passage suivant du cron |
 
-- Heures de silence : lues sur la ligne générale de la personne (sinon de l'organisation), dans `organisations.fuseau` (un fuseau inconnu est refusé à l'écriture de l'organisation ; une valeur ancienne inconnue est lue en UTC, avec un avertissement dans les journaux). Un push prévu dans la plage part à la fin de la plage. L'urgent passe si « laisser passer l'urgent » est vrai (vrai par défaut).
+- Heures de silence : lues sur la ligne générale de la personne (sinon de l'organisation), dans `organisations.fuseau` (un fuseau inconnu est refusé à l'écriture par le déclencheur `organisations_fuseau_valide` de la migration 157, seul contrôle du fuseau ; une valeur inconnue est lue en UTC, avec un avertissement dans les journaux). Un push prévu dans la plage part à la fin de la plage. L'urgent passe si « laisser passer l'urgent » est vrai (vrai par défaut).
 - Un push pas encore parti expire au bout du `ttl` du type, compté depuis l'heure où il a le droit de partir (fin de la fenêtre ou du silence) ; la notification reste au centre.
 - Le droit est revérifié avant chaque push et à chaque lecture du centre : compte désactivé ou passé dans une autre organisation, administrateur retiré, droit `permission:…` perdu dans les entreprises vérifiées à l'émission. La notification devient invisible et son push est annulé. Une personne nommée (`responsable`, `attribuee`, `auteur`) garde la sienne tant que son compte et son organisation ne changent pas.
 - Une notification lue avant le départ de son push n'est pas poussée.
@@ -89,7 +89,7 @@ Reprise de l'organisation d'origine (rejouable, jamais écrasée) : push coupé 
 
 ## Mise en ligne (pas faite par le lot)
 
-1. Migrations 177 puis 178 (aucune donnée existante touchée).
+1. Migration 157 (PR 375) déjà passée, puis 177 et 178 (aucune donnée existante touchée). La 178 refuse de passer sans la 157.
 2. `supabase functions deploy notifications` (les secrets `VAPID_*`, `RAPPELS_SECRET` existent déjà).
 3. `cron-notifications.sql`.
 

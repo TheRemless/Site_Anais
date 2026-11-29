@@ -2,7 +2,8 @@
 // Le stockage de l'onglet (sessionStorage, agent-envois.mjs) reste la première source : affichage immédiat, hors connexion. La base est la
 // copie partagée, écrite 800 ms après la dernière frappe (tout de suite en quittant), jamais à chaque touche. Au retour, la plus récente
 // gagne par l'heure du serveur (maj_le), et jamais contre un texte en cours de frappe. Une version tapée avant celle de la base (appareil
-// revenu en ligne) est refusée par la base : elle ne l'écrase pas, l'écran la propose (même règle que WhatsApp, R371-10).
+// revenu en ligne) est refusée par la base : elle ne l'écrase pas, l'écran la propose (même règle que WhatsApp, R371-10). L'appareil envoie
+// l'âge de sa frappe, mesuré sur sa seule horloge, jamais l'heure : la base la recalcule sur la sienne, une horloge décalée ne compte pas.
 // Logique sans écran, testée par tests/gestion-assistant-vague2.test.js.
 import { NOUVELLE, lireBrouillon, garderBrouillon } from "./agent-envois.mjs";
 
@@ -42,7 +43,13 @@ export function reconcilier({ local = "", sale = false, enFrappe = false, majSer
   return { action: "ecrire" };
 }
 
-// `depot` : { lire(entiteId) -> [{ conversation_id, texte, maj_le, pieces }], garder({ entite_id, conversation_id, texte, pieces }) -> { ok, maj_le } }
+// Âge d'une frappe en millisecondes, sur la seule horloge de cet appareil (même calcul que ageFrappe de WhatsApp). Sans heure connue : 0.
+export function ageFrappe(frappe, maintenant) {
+  const t = Number(frappe);
+  return t > 0 ? Math.max(0, Math.round(maintenant - t)) : 0;
+}
+
+// `depot` : { lire(entiteId) -> [{ conversation_id, texte, maj_le, pieces }], garder({ entite_id, conversation_id, texte, pieces, frappe_il_y_a_ms }) -> { ok, maj_le } }
 // (le magasin : agentBrouillons, agentGarderBrouillon). Sans dépôt (démonstration, magasin d'avant), tout reste local, comme avant.
 // `surConflit(cle, { texteIci, texteBase, pieces })` : la base a gardé une version tapée après celle de cet appareil (même règle que WhatsApp,
 // R371-10). Le texte de l'appareil n'est pas écrasé en base ; l'écran le propose (« Remettre le texte de cet appareil »).
@@ -78,8 +85,8 @@ export function creerSynchro({ depot = null, entiteId, delai = DELAI_MS, mainten
     const texte = lireBrouillon(cle, stockage);
     const gen = e.gen || 0;
     try {
-      const frappe_le = new Date(e.frappe || maintenant()).toISOString();
-      const r = await (e.enVol = depot.garder({ entite_id: entiteId, conversation_id: idConv(cle), texte, pieces: e.pieces, frappe_le }));
+      const frappe_il_y_a_ms = ageFrappe(e.frappe, maintenant());
+      const r = await (e.enVol = depot.garder({ entite_id: entiteId, conversation_id: idConv(cle), texte, pieces: e.pieces, frappe_il_y_a_ms }));
       if (r && r.refuse === "plus_recent") {
         // Tapé ailleurs après : la version de la base prend la place, celle d'ici reste proposée. Retapé entre-temps : rien ne bouge, la
         // frappe suivante (plus récente) passera.
@@ -133,12 +140,8 @@ export function creerSynchro({ depot = null, entiteId, delai = DELAI_MS, mainten
       const e = meta(cle);
       if (e.minuterie) (annuler(e.minuterie), (e.minuterie = null));
       e.gen = (e.gen || 0) + 1;
-      // Une écriture partie avant l'envoi peut arriver en base après la prise qui a vidé le brouillon : elle est effacée derrière, sauf si
-      // la personne a déjà retapé quelque chose ici (sa prochaine écriture remplacera la ligne).
-      if (e.enVol && depot) {
-        const conv = idConv(cle);
-        e.enVol.finally(() => !lireBrouillon(cle, stockage).trim() && depot.garder({ entite_id: entiteId, conversation_id: conv, texte: "", pieces: 0 }).catch(() => {}));
-      }
+      // Une écriture partie avant l'envoi et arrivée en base après la prise est refusée par la base : la prise laisse une trace à l'heure de
+      // l'envoi (migration 142). Rien à effacer derrière : un effacement « maintenant » écraserait un texte tapé depuis sur un autre appareil.
       e.sale = false;
       e.majServeur = null;
       e.pieces = 0;
