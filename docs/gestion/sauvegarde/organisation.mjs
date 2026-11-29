@@ -99,6 +99,7 @@ async function principal() {
     fs.writeFileSync(horsDepot(options.sortie), sqlDeRestaurationOrganisation(e, { schemaDifferent: options.schemaDifferent }), { mode: 0o600, flag: "wx" });
     resumer(e.manifest);
     console.log(`Script SQL écrit dans ${options.sortie} : il ajoute cette organisation, sans rien vider. Supprimez-le après usage.`);
+    if (e.manifest.fichiers.length) console.log(`Les ${e.manifest.fichiers.length} fichier(s) joint(s) ne sont pas dans ce script : les envoyer ensuite avec fichiers.mjs (organisation.md).`);
     return;
   }
   if (!["lister", "exporter"].includes(commande) || (commande === "exporter" && !cible) || !!options.base === !!options.projet) {

@@ -188,7 +188,7 @@ export async function exporterOrganisation(requete, organisation, { projet = "",
   const coupees = fermer(tables, colonnes, cles);
 
   // Les fichiers eux-mêmes ne sont pas dans la base : leur liste, et les pièces jointes dont le fichier manque au stockage.
-  const stockes = (tables["storage.objects"] || []).map((o) => ({ dossier: o.bucket_id, chemin: o.name, taille: o.metadata?.size ?? null }));
+  const stockes = (tables["storage.objects"] || []).map((o) => ({ dossier: o.bucket_id, chemin: o.name, taille: o.metadata?.size ?? null, type: o.metadata?.mimetype ?? null }));
   const connus = new Set(stockes.filter((f) => f.dossier === "pieces").map((f) => f.chemin));
   const manquants = (tables["public.pieces_jointes"] || []).filter((p) => !connus.has(p.chemin)).map((p) => ({ dossier: "pieces", chemin: p.chemin, taille: p.taille ?? null }));
 
@@ -254,7 +254,9 @@ export function sqlDeRestaurationOrganisation(export_, { schemaDifferent = false
   let tag;
   do tag = `gso${crypto.randomBytes(6).toString("hex")}`; while (tout.includes(tag));
   const dq = (texte) => `$${tag}$${texte}$${tag}$`;
-  const remplies = Object.entries(tables).filter(([, l]) => l.length);
+  // Les fiches du stockage ne sont jamais écrites : sans leur contenu, le fichier serait listé, illisible et refusé au renvoi. L'envoi
+  // des fichiers (fichiers.mjs) les recrée.
+  const remplies = Object.entries(tables).filter(([nom, l]) => l.length && nom !== "storage.objects");
   const attendues = remplies.map(([nom]) => ({ t: nom, c: structure[nom].filter((c) => !c.calculee).map((c) => c.colonne) }));
   const sortie = [
     `-- Restauration d'une organisation de Gestion, export du ${m.date}. Identifiant : ${m.organisation.id}.`,

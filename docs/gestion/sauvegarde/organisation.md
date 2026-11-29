@@ -24,7 +24,7 @@ psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
 | Contenu | Chaque table, par `organisation_id` ou par `entite_id` des entreprises du client, les tables filles par leur table mère, ses comptes (`auth.users`, `auth.identities`) |
 | Jamais exporté | `sauvegarde_suivi`, `assistant_budget` et les autres tables de la plateforme, le compte de l'éditeur s'il n'est pas dans l'organisation. D'`assistant_alertes`, seules les clés qui commencent par l'identifiant du client (migration 156) |
 | Événements WhatsApp sans organisation | Non exportés, listés à la fin de l'export. Marche à suivre plus bas |
-| Fichiers joints | Listés (dossier, chemin, taille), **pas contenus** : ils se téléchargent depuis le stockage |
+| Fichiers joints | Listés (dossier, chemin, taille), **pas contenus** : `fichiers.mjs` les copie (plus bas) |
 | Où | Jamais dans un dépôt git (refusé). Sans `--sortie`, dans `~/Documents/Sauvegardes Gestion/` |
 | Restauration globale | `restaurer.mjs` refuse un export d'une organisation (son script viderait les tables de tous les clients) |
 | Chiffrement | Même format et même phrase que la sauvegarde globale (trousseau, ou `GESTION_SAUVEGARDE_PHRASE`) |
@@ -32,7 +32,38 @@ psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
 | Restauration | Ajoute seulement. Refuse sans rien écrire si l'organisation existe déjà, si le schéma n'est pas celui de l'export ou si une ligne en heurte une autre. Un numéro de journal déjà pris est remplacé |
 | Export ancien, base plus récente | Refusé : les reprises de données des migrations passées depuis ne seraient pas rejouées. Recréer le schéma à la date de l'export (commit de ce jour), restaurer, puis passer les migrations suivantes. Pour une base en service plus récente, `sql … --schema-different` lève le refus, après avoir relu les `update` des migrations ajoutées et les avoir rejoués sur ce client |
 | Isolation | Refus si une ligne ou une référence obligatoire appartient à une autre organisation. Une référence facultative est vidée et signalée |
-| Après restauration | Recopier les fichiers dans le stockage. Chaque personne se reconnecte |
+| Après restauration | Envoyer les fichiers (plus bas). Chaque personne se reconnecte |
+
+## Les fichiers
+
+La restauration n'écrit aucune fiche du stockage : les pièces jointes restaurées pointent vers un fichier absent tant qu'il n'est pas envoyé. **Télécharger les fichiers tant que la source existe**, le même jour que l'export. Sans source (projet perdu), ils sont perdus : rien ne les sauvegarde aujourd'hui.
+
+| Variable | Valeur |
+|---|---|
+| `GESTION_STOCKAGE_URL` | `https://identifiant-de-projet.supabase.co`, identifiant lu dans Supabase, Project Settings, General, Reference ID |
+| `GESTION_STOCKAGE_CLE` | Clé `service_role` du même projet (Project Settings, API Keys). Elle ouvre tout : la saisir par `read -rs`, puis `unset` |
+
+Depuis le projet d'origine :
+
+```bash
+read -rs GESTION_STOCKAGE_CLE && export GESTION_STOCKAGE_CLE
+```
+
+```bash
+GESTION_STOCKAGE_URL=https://identifiant-de-projet.supabase.co node docs/gestion/sauvegarde/fichiers.mjs telecharger ~/Documents/client.gso --dossier ~/Documents/fichiers-client
+```
+
+Vers le projet restauré, après le script SQL, avec **sa** clé et **son** adresse :
+
+```bash
+GESTION_STOCKAGE_URL=https://identifiant-de-projet.supabase.co node docs/gestion/sauvegarde/fichiers.mjs envoyer ~/Documents/client.gso --dossier ~/Documents/fichiers-client
+```
+
+```bash
+unset GESTION_STOCKAGE_CLE
+```
+
+Chaque fichier en échec est nommé et la commande sort en erreur. Le dossier des fichiers sert aussi à les remettre au client ; le supprimer ensuite.
 
 ## Événements WhatsApp sans organisation
 

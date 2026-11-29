@@ -129,7 +129,9 @@ ok(err === null, "le script s'exécute" + (err ? ` : ${err}` : ""));
 const comparer = async (db, nom) => {
   const e2 = await exporterOrganisation(requeteDe(db), b.O);
   const norme = (l) => JSON.stringify(l.map((x) => JSON.stringify(x, Object.keys(x).sort())).sort());
-  const differentes = Object.keys(e.tables).filter((t) => norme(e.tables[t]) !== norme(e2.tables[t]));
+  // Les fiches du stockage ne sont pas restaurées : elles reviennent avec les fichiers (fichiers.mjs).
+  ok(e2.tables["storage.objects"].length === 0, `${nom} : aucune fiche de fichier sans contenu`);
+  const differentes = Object.keys(e.tables).filter((t) => t !== "storage.objects" && norme(e.tables[t]) !== norme(e2.tables[t]));
   ok(differentes.length === 0, `${nom} : le client 2 est identique à l'origine${differentes.length ? `, sauf ${differentes.join(", ")}` : ""}`);
 };
 await comparer(neuve, "base neuve");
@@ -151,7 +153,7 @@ ok(err2 === null, "le script s'exécute" + (err2 ? ` : ${err2}` : ""));
 const apres = await photo(partagee);
 const perdues = Object.keys(photoA).filter((t) => { const s = new Set(apres[t]); return photoA[t].some((l) => !s.has(l)); });
 ok(perdues.length === 0, `toutes les lignes du client 1 sont intactes${perdues.length ? `, sauf ${perdues.join(", ")}` : ""}`);
-ok(Object.keys(photoA).every((t) => apres[t].length === photoA[t].length + (e.tables[t]?.length || 0)), "seules les lignes du client 2 sont ajoutées");
+ok(Object.keys(photoA).every((t) => apres[t].length === photoA[t].length + (t === "storage.objects" ? 0 : e.tables[t]?.length || 0)), "seules les lignes du client 2 sont ajoutées");
 const A2 = await exporterOrganisation(requeteDe(partagee), b.O);
 ok(A2.tables["public.journal"].length === 2 && A2.tables["public.agent_messages"].length === 1, "journal et messages restaurés malgré des numéros déjà pris");
 

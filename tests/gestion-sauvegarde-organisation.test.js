@@ -9,6 +9,7 @@ import path from "node:path";
 import { filtres, verifierOrganisation, sqlDeRestaurationOrganisation, copiePourLeClient, PLATEFORME, VERSION } from "../docs/gestion/sauvegarde/organisation-lib.mjs";
 import { lireArguments, horsDepot } from "../docs/gestion/sauvegarde/organisation.mjs";
 import { verifier } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
+import { cheminLocal, telecharger, envoyer } from "../docs/gestion/sauvegarde/fichiers.mjs";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const cols = (...noms) => noms.map((colonne) => ({ colonne }));
@@ -108,6 +109,30 @@ test("un schéma différent de celui de l'export est refusé, sauf demande expre
   delete sans.manifest.empreinte_schema;
   assert.throws(() => sqlDeRestaurationOrganisation(sans), /empreinte/);
   assert.equal(lireArguments(["sql", "a.gso", "--schema-different", "--sortie", "b.sql"]).options.schemaDifferent, true);
+});
+
+test("fichiers joints : jamais de fiche du stockage dans le script, copie puis envoi avec remplacement", async () => {
+  const e = faux();
+  e.tables["storage.objects"] = [{ name: "o/c/a.jpg" }];
+  e.structure["storage.objects"] = [{ colonne: "name" }];
+  e.manifest.tables["storage.objects"] = { lignes: 1, sha256: crypto.createHash("sha256").update(JSON.stringify(e.tables["storage.objects"])).digest("hex") };
+  assert.ok(!sqlDeRestaurationOrganisation(e).includes('insert into "storage"."objects"'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "fichiers-"));
+  const fichiers = [{ dossier: "pieces", chemin: "e/d/billet é.pdf", taille: 5, type: "application/pdf" }, { dossier: "pieces", chemin: "e/d/perdu.pdf", taille: 1 }];
+  const appels = [];
+  const http = async (url, o = {}) => (appels.push({ url, ...o }), url.endsWith("perdu.pdf") ? new Response("absent", { status: 404 }) : new Response("salut"));
+  const rates = await telecharger({ fichiers, dossier: d, url: "http://127.0.0.1:1/", cle: "k", http });
+  assert.equal(rates.length, 1);
+  assert.match(rates[0], /perdu\.pdf : réponse 404/);
+  assert.equal(fs.readFileSync(path.join(d, "pieces/e/d/billet é.pdf"), "utf8"), "salut");
+  assert.equal(appels[0].url, "http://127.0.0.1:1/storage/v1/object/pieces/e/d/billet%20%C3%A9.pdf");
+  appels.length = 0;
+  assert.equal((await envoyer({ fichiers: [fichiers[0]], dossier: d, url: "http://127.0.0.1:1", cle: "k", http })).length, 0);
+  assert.equal(appels[0].method, "POST");
+  assert.equal(appels[0].headers["x-upsert"], "true");
+  assert.equal(appels[0].headers["content-type"], "application/pdf");
+  for (const chemin of ["../x", "a//b", "a/./b"]) assert.throws(() => cheminLocal(d, { dossier: "pieces", chemin }), /refusé/);
+  fs.rmSync(d, { recursive: true, force: true });
 });
 
 test("export modifié ou sauvegarde globale refusés ; la copie du client n'a pas les comptes", () => {
