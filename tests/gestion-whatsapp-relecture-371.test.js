@@ -191,3 +191,76 @@ test("R371-14 : les gardes de performance comptent des lectures, aucun test What
   assert.match(e, /assert\.ok\(suite === 0, `\$\{suite\} lectures d'éléments après l'indexation`\);/);
   assert.doesNotMatch(lire("tests/gestion-carnet-aonang-lanta.test.js"), /performance\.now\(\) - t0 < 250/);
 });
+
+// ---- R371-13 : deux onglets, même brouillon, un seul envoi ---------------------------------------------------------------------------------
+import { synchroBrouillons } from "../src/gestion/js/views/whatsapp-brouillons.mjs";
+import { brouillonsLibres } from "../src/gestion/js/whatsapp-saisie-calc.mjs";
+
+// Une base en mémoire comme whatsapp_brouillons (une ligne par personne, conversation, proposition), partagée par les deux onglets.
+function baseBrouillons() {
+  const lignes = new Map();
+  let n = 0;
+  return {
+    lignes,
+    whatsappBrouillons: async () => [...lignes.values()].map((x) => ({ ...x })),
+    whatsappGarderBrouillon: async ({ conversation_id, proposition_id = null, texte = "", envoi_id = null }) => {
+      const cle = `${conversation_id}:${proposition_id || ""}`;
+      const maj_le = new Date(Date.parse("2026-11-29T10:00:00Z") + ++n * 1000).toISOString();
+      if (!String(texte).trim()) return lignes.delete(cle), { efface: true, maj_le };
+      lignes.set(cle, { conversation_id, proposition_id, texte, envoi_id, maj_le });
+      return { efface: false, maj_le };
+    },
+  };
+}
+const memoire = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
+const onglet = (base, n) => {
+  let i = 0;
+  const libres = brouillonsLibres({ stockage: memoire(), tirer: () => `${n}${String(++i).padStart(7, "0")}-0000-4000-8000-000000000000`, proprietaire: () => "moi" });
+  const synchro = synchroBrouillons({ store: base, libres, brouillons: new Map() });
+  return { libres, synchro };
+};
+
+test("R371-13 : le même brouillon envoyé depuis deux onglets porte le même identifiant d'envoi", async () => {
+  const base = baseBrouillons();
+  const a = onglet(base, "a");
+  const b = onglet(base, "b");
+  await a.synchro.demarrer();
+  await b.synchro.demarrer();
+  // A écrit ; la copie partagée part (ici tout de suite, comme à la page cachée).
+  a.libres.garder("c1", "On arrive à 9 h");
+  a.synchro.frappe("c1", null, "On arrive à 9 h");
+  await a.synchro.quitter("c1");
+  const enBase = [...base.lignes.values()][0];
+  assert.ok(enBase.envoi_id && enBase.envoi_id.startsWith("a"), "la base garde l'identifiant tiré par A");
+  // B reçoit le brouillon (temps réel), puis les deux envoient le même texte.
+  await b.synchro.relire();
+  assert.equal(b.libres.texte("c1"), "On arrive à 9 h");
+  const idA = a.libres.envoiPour("c1", "On arrive à 9 h");
+  const idB = b.libres.envoiPour("c1", "On arrive à 9 h");
+  assert.equal(idB, idA, "même identifiant : la fonction ne fait partir qu'un message (deja_recu)");
+  // Le texte change dans B : nouvel identifiant, qui repasse par la base.
+  b.libres.garder("c1", "On arrive à 10 h");
+  b.synchro.frappe("c1", null, "On arrive à 10 h");
+  await b.synchro.quitter("c1");
+  assert.notEqual(b.libres.envoiPour("c1", "On arrive à 10 h"), idA);
+  // Un troisième onglet (A vient de taper : la règle des 5 s le protège) reçoit le nouveau texte avec l'identifiant de B.
+  const c = onglet(base, "c");
+  await c.synchro.demarrer();
+  assert.equal(c.libres.texte("c1"), "On arrive à 10 h");
+  assert.equal(c.libres.envoiPour("c1", "On arrive à 10 h"), b.libres.envoiPour("c1", "On arrive à 10 h"), "il reprend celui de B pour le nouveau texte");
+});
+
+test("R371-13 : deux onglets qui tapent le même texte chacun de son côté finissent sur l'identifiant de la base", async () => {
+  const base = baseBrouillons();
+  const a = onglet(base, "a");
+  const b = onglet(base, "b");
+  await a.synchro.demarrer();
+  await b.synchro.demarrer();
+  a.libres.garder("c2", "ok");
+  a.synchro.frappe("c2", null, "ok");
+  await a.synchro.quitter("c2");
+  b.libres.garder("c2", "ok");
+  assert.notEqual(b.libres.envoiPour("c2", "ok"), a.libres.envoiPour("c2", "ok"), "avant de se voir, chacun le sien");
+  await b.synchro.relire();
+  assert.equal(b.libres.envoiPour("c2", "ok"), a.libres.envoiPour("c2", "ok"), "même texte en base : B reprend l'identifiant de la base");
+});

@@ -93,6 +93,15 @@ export function brouillonsLibres({ stockage = null, tirer = nouvelEnvoiId, propr
       ecrire(id, { texte, envoiId: envoiId || null });
       return true;
     },
+    // R371-13 : l'identifiant venu du brouillon partagé (autre onglet, autre appareil) pour le même texte est repris ici. Deux onglets qui
+    // envoient le même brouillon envoient alors le même identifiant : un seul message part (« deja_recu » pour le second).
+    adopter(id, texte, envoiId) {
+      if (!envoiId || typeof envoiId !== "string") return false;
+      const avant = lire(id);
+      if (avant.texte !== texte || avant.envoiId === envoiId) return false;
+      ecrire(id, { texte, envoiId });
+      return true;
+    },
     vider: (id) => ecrire(id, null),
   };
 }

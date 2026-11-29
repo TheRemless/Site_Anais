@@ -33,6 +33,9 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
       // Hors connexion ou refus : la valeur reste en attente ; le retour en ligne la renvoie.
     },
   });
+  // R371-13 : le message libre porte son identifiant d'envoi dès la première version écrite en base (le même tant que le texte ne change
+  // pas). Un autre onglet qui reçoit ce texte reprend cet identifiant : envoyé des deux côtés, il ne part qu'une fois.
+  const envoiPartage = (conversationId, propositionId, texte) => (propositionId || !String(texte || "").trim() ? null : libres.envoiPour(conversationId, texte));
   const sousLesDoigts = (conversationId) => {
     const s = champ(conversationId);
     return !!s && typeof document !== "undefined" && document.activeElement === s.zone;
@@ -50,12 +53,15 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
       const d = reconcilier({ local, serveur, focus: sousLesDoigts(ref.conversation_id), derniereFrappe: frappes.get(ref.conversation_id) || 0 });
       if (d.action === "prendre") {
         ecrireLocal(ref, d.texte);
+        if (!ref.proposition_id && serveur) libres.adopter(ref.conversation_id, d.texte, serveur.envoi_id);
         etats.set(cle, { base: d.base, sale: false });
         const s = champ(ref.conversation_id);
         // Seulement si le champ montre ce brouillon-là (le message libre, ou cette réponse préparée).
         if (s && (ref.proposition_id ? s.mode === "preparee" && s.propId === ref.proposition_id : s.mode === "libre")) s.appliquer(d.texte);
-      } else if (d.action === "pousser") enreg.noter(cle, { ...ref, texte: local.texte, envoi_id: ref.proposition_id ? null : (libres.lire(ref.conversation_id) || {}).envoiId || null });
+      } else if (d.action === "pousser") enreg.noter(cle, { ...ref, texte: local.texte, envoi_id: envoiPartage(ref.conversation_id, ref.proposition_id, local.texte) });
       else if (d.base !== undefined) etats.set(cle, { base: d.base, sale: false });
+      // Même texte des deux côtés : l'identifiant d'envoi de la base est repris (deux onglets, un seul envoi).
+      if (d.action === "garder" && serveur && !ref.proposition_id && serveur.texte === local.texte) libres.adopter(ref.conversation_id, local.texte, serveur.envoi_id);
     }
   }
   async function relire() {
@@ -104,7 +110,7 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
       if (!actif) return;
       const cle = cleBrouillon(conversationId, propositionId);
       etats.set(cle, { ...etatDe(cle), sale: true });
-      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: propositionId ? null : (libres.lire(conversationId) || {}).envoiId || null });
+      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: envoiPartage(conversationId, propositionId, texte) });
     },
     // On quitte la conversation : ce qui attend part maintenant.
     quitter: (conversationId) => (actif ? enreg.toutDeSuite(`${conversationId}:`) : Promise.resolve()),
@@ -120,7 +126,7 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
       if (!actif || !texte) return;
       const cle = cleBrouillon(conversationId, propositionId);
       etats.set(cle, { base: null, sale: true });
-      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: null });
+      enreg.noter(cle, { conversation_id: conversationId, proposition_id: propositionId || null, texte, envoi_id: envoiPartage(conversationId, propositionId, texte) });
     },
     relire,
     actif: () => actif,
