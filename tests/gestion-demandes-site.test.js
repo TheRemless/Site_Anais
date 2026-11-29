@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { siteDeRepli, repliPour, tableAbsente } from "../supabase/functions/demande-site/repli.js";
+import { siteDeRepli, repliPour, tableAbsente, organisationDeRepli } from "../supabase/functions/demande-site/repli.js";
 import { origineAdmise, origineLisible, lireOrigines, reglageTurnstile, jetonValide, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
 import { reponsePublique, bandeauPublic, choisirBandeau, enLigne, resumeWhatsApp } from "../supabase/functions/bandeau-site/calc.js";
 import { texteDemande, changements, reponseConfirmation, reponseRefus, imposerTotal, chiffresDemandes, trierDemandes, dateAnglaise, montantAnglais, cheminPage, titreOption, nomProduit } from "../src/gestion/js/demandes-site-calc.mjs";
@@ -550,4 +550,13 @@ test("R378-07 : seule une origine lisible déclenche une lecture en base ; méth
   assert.ok(src.indexOf('req.method !== "OPTIONS" && req.method !== "POST"') < src.indexOf("await siteDe(origine)"), "la méthode est contrôlée avant la lecture du site");
   assert.match(src, /if \(!origineLisible\(origine\)\) return null;/);
   assert.doesNotMatch(src, /CACHE\.clear\(\)/);
+});
+
+test("R378-09 : bandeau-site sans paramètre ni origine connue, avant et après la migration 159", () => {
+  const ZWALD = "00000000-0000-0000-0000-00000000a000";
+  assert.equal(organisationDeRepli({}, { avant159: true }), ZWALD, "avant la 159 : les bandeaux de Zwald, comme master");
+  assert.equal(organisationDeRepli({ organisation: ZWALD }, { avant159: false }), ZWALD, "après : SITE_ORGANISATION");
+  assert.equal(organisationDeRepli({}, { avant159: false }), null, "après, sans secret : liste vide (à relever avant le déploiement)");
+  const src = fs.readFileSync("supabase/functions/bandeau-site/index.ts", "utf8");
+  assert.match(src, /organisationDeRepli\(ENV, \{ avant159: tableAbsente\(lu\.error\) \}\)/);
 });
