@@ -1000,10 +1000,14 @@ export function detailsSansEnvoi(details, cible = "client") {
 
 // Join ou privé, d'après le groupe ou le libellé de la prestation.
 // Privé ou partagé d'après un libellé (relecture de la PR 383, R383-09) : des mots entiers, jamais une sous-chaîne. « Non-private », « not
-// private », « Privilege », « privately » ne rendent pas privé ; « non-shared » ne rend pas partagé. « Semi-private » et « Privatisation » restent privés.
-export const RE_PRIVE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:private|priv[ée]e?s?|privati[sz]\p{L}*|charter)(?!\p{L})/iu;
+// private », « Privilege », « privately » ne rendent pas privé ; « non-shared » ne rend pas partagé. « Semi-private », « Privatisation », « privatif », « chartered » et « PrivateTour » restent privés.
+export const RE_PRIVE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:private|priv[ée]e?s?|privati\p{L}*|charter\p{L}*)(?!\p{L})/iu;
 export const RE_PARTAGE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:partag\p{L}*|shared|navettes?|join(?:t|ed|ing)?)(?!\p{L})/iu;
-export const estPrive = (prestation, reservation) => RE_PRIVE.test(`${(prestation && prestation.groupe) || ""} ${(prestation && prestation.libelle) || ""} ${(reservation && reservation.libelle) || ""}`);
+// Un libellé collé (« PrivateTour ») se lit mot par mot : une majuscule après une minuscule ouvre un nouveau mot.
+const mots = (t) => String(t || "").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
+export const lirePrive = (t) => RE_PRIVE.test(mots(t));
+export const lirePartage = (t) => RE_PARTAGE.test(mots(t));
+export const estPrive = (prestation, reservation) => lirePrive(`${(prestation && prestation.groupe) || ""} ${(prestation && prestation.libelle) || ""} ${(reservation && reservation.libelle) || ""}`);
 
 // Ramassage partagé (Jérémy, 29.11.2026) : le chauffeur prend d'autres clients en route, l'heure de pickup se donne « around ». Même lecture
 // que les cases du voucher : « Join Tour » pour un tour ou une activité, « Shared Minivan » pour un transfert. Un tour privé, un taxi ou un
@@ -1018,7 +1022,7 @@ export function ramassagePartage({ type = "", prestation = null, reservation = n
   // Un billet n'a ni « Join / Private » ni « Shared / Private » : seul le mode de son trajet du catalogue (le champ `mode` de la table
   // trajets) dit comment le client rejoint le quai. Hors catalogue, ou mode privé ou charter, l'heure reste ferme : on ne devine pas sur le
   // titre (relecture de la PR 383, R383-01).
-  if (type === "billet") return !!trajet && !!(reservation && reservation.trajet_id) && !RE_PRIVE.test(String(trajet.mode || "")) && !RE_QUAI.test(lieu) && !memeLieu(lieu, dt.embarquement);
+  if (type === "billet") return !!trajet && !!(reservation && reservation.trajet_id) && !lirePrive(trajet.mode) && !RE_QUAI.test(lieu) && !memeLieu(lieu, dt.embarquement);
   if (type === "transfert") return (dt.type_transfert || typeTransfert(prestation, reservation, trajet)) === "partage";
   return !(dt.type_tour ? dt.type_tour === "prive" : estPrive(prestation, reservation));
 }
@@ -1103,11 +1107,11 @@ export const venduParPersonne = (prestation) => !prestation || !prestation.unite
 export function typeTransfert(prestation, reservation, trajet = null) {
   if (trajet && reservation && reservation.trajet_id) {
     const m = String(trajet.mode || "");
-    if (RE_PRIVE.test(m)) return /\bpriv(?:ate|é|e)?\s+(?:taxi|car)\b|\b(?:taxi|voiture)\s+priv/i.test(m) ? "taxi" : "minivan";
+    if (lirePrive(m)) return /\bpriv(?:ate|é|e)?\s+(?:taxi|car)\b|\b(?:taxi|voiture)\s+priv/i.test(m) ? "taxi" : "minivan";
     return "partage";
   }
   const t = `${(prestation && prestation.groupe) || ""} ${(reservation && reservation.libelle) || ""}`;
-  if (RE_PARTAGE.test(t)) return "partage";
+  if (lirePartage(t)) return "partage";
   if (/taxi|berline|voiture|car\b/i.test(t)) return "taxi";
   return "minivan";
 }

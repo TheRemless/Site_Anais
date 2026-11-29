@@ -28,7 +28,7 @@ async function avecTextes(textes, fn) {
 // ---- R383-09 ----
 test("R383-09 : privé et partagé se lisent sur des mots entiers, jamais « non-private », « not private », « Privilege » ni « non-shared »", () => {
   const prive = (libelle) => O.estPrive({ groupe: "", libelle }, null);
-  for (const l of ["Private charter", "PRIVATE longtail", "Excursion privée", "Tour privé", "Bateau privatisé", "Privatisation Koh Exemple", "Charter", "Semi-private tour"]) assert.equal(prive(l), true, l);
+  for (const l of ["Private charter", "PRIVATE longtail", "Excursion privée", "Tour privé", "Bateau privatisé", "Privatisation Koh Exemple", "Transfert privatif", "Bateau privative", "Chartered longtail", "PrivateTour", "Charter", "Semi-private tour"]) assert.equal(prive(l), true, l);
   for (const l of ["Non-private longtail tour", "Join tour, not privately operated", "Privilege Islands", "Join tour", "Island tour", "non private tour"]) assert.equal(prive(l), false, l);
   const type = (libelle, trajet = null) => O.typeTransfert({ groupe: "", libelle: "" }, { libelle, trajet_id: trajet ? "T" : null }, trajet);
   assert.equal(type("Non-shared minivan"), "minivan");
