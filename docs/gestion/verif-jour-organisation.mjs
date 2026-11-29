@@ -110,11 +110,14 @@ const retour = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => retour[s].def === avant[s].def && retour[s].acl === avant[s].acl) && retour["jour_organisation(uuid)"].def === avant["jour_organisation(uuid)"].def, "retour-174 : les sept définitions d'avant, mot pour mot, mêmes droits ; jour_organisation intacte");
 await db.exec(lire(RETOUR));
 ok(true, "retour-174 rejoué deux fois sans erreur");
-// Dans le bon ordre, retour-157 passe : joué dans une transaction annulée, la 157 reste en place pour la suite.
+// Dans le bon ordre (retour-174, retour-160 s'il existe, retour-157), retour-157 passe : joué dans une transaction annulée, la 157 reste en place.
+const sansTransaction = (f) => lire(f).replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+const RETOUR160 = "retour-160-organisation-de.sql";
+const avant157 = fs.existsSync(W + RETOUR160) ? sansTransaction(RETOUR160) + "\n" : "";
 let ok157 = "";
-try { await db.exec("begin;\n" + lire(RETOUR157).replace(/^begin;$/m, "").replace(/^commit;$/m, "") + "\nselect 1;"); ok157 = (await un("select to_regprocedure('jour_organisation(uuid)') is null r")).r ? "retiree" : "encore là"; } catch (e) { ok157 = e.message; }
+try { await db.exec("begin;\n" + avant157 + sansTransaction(RETOUR157) + "\nselect 1;"); ok157 = (await un("select to_regprocedure('jour_organisation(uuid)') is null r")).r ? "retiree" : "encore là"; } catch (e) { ok157 = e.message; }
 await db.exec("rollback");
-ok(ok157 === "retiree" && sansEspaces(await photo())["jour_organisation(uuid)"], `retour-174 puis retour-157 : passe (${ok157}), essai annulé`);
+ok(ok157 === "retiree" && sansEspaces(await photo())["jour_organisation(uuid)"], `retour-174${avant157 ? ", retour-160" : ""} puis retour-157 : passe (${ok157}), essai annulé`);
 await db.exec(lire(MIG)); await db.exec(lire(MIG));
 const rejeu = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => rejeu[s].def === apres[s].def && rejeu[s].acl === apres[s].acl), "174 rejouée deux fois après le retour : mêmes définitions, mêmes droits");
@@ -220,10 +223,11 @@ ok(!anonyme, "la clé publique n'appelle pas jour_organisation");
 ok((await comme("cron", "select jour_organisation(organisation_de(gen_random_uuid()))::text j")).rows[0].j === "2026-11-29", "entreprise inconnue : le jour UTC (défaut neutre de jour_organisation)");
 const croise = await essai(async () => { const { r } = await service(ORGS[0], "2026-11-20"); return comme(ORGS[1].admin, "select emettre_facture_fiduciaire($1, null, null) id", [r]); });
 ok(!croise.ok, "l'administrateur de Lisbonne n'émet pas de facture pour un service de Zwald (" + (croise.err || "accepté") + ")");
-// R384-06, risque accepté (il relève de la 157, lot L4) : jour_organisation(uuid) rend à tout compte connecté le jour d'une organisation
-// dont il connaît l'uuid, donc son décalage horaire. Rien d'autre ne sort. Les sept fonctions de la 174 ne lisent jamais le jour d'une
-// autre organisation que celle de la ligne, et ne lui passent jamais null : chaque entreprise vient d'une colonne non nulle.
-ok((await comme(ORGS[1].admin, "select jour_organisation($1)::text j", [ZWALD])).rows[0].j === "2026-11-30", "risque accepté R384-06 : l'administrateur de Lisbonne lit le jour de Zwald (30.11 à 18:00 UTC), rien d'autre");
+// R384-06, fermé par la migration 160 (L4) : pour une organisation qu'il ne voit pas, un compte reçoit le jour UTC, comme pour un uuid
+// inconnu. Les sept fonctions de la 174 ne lisent que le jour de l'organisation de la ligne, et ne passent jamais null : chaque
+// entreprise vient d'une colonne non nulle.
+ok((await comme(ORGS[1].admin, "select jour_organisation($1)::text j", [ZWALD])).rows[0].j === "2026-11-29", "R384-06 fermé : à 18:00 UTC, l'administrateur de Lisbonne reçoit le jour UTC (29.11) pour Zwald, pas son jour local");
+ok((await comme(ORGS[0].admin, "select jour_organisation($1)::text j", [ZWALD])).rows[0].j === "2026-11-30", "l'administrateur de Zwald reçoit bien le 30.11");
 const nonNulles = await q(`select c.relname || '.' || a.attname col from pg_attribute a join pg_class c on c.oid = a.attrelid
   where c.relnamespace = 'public'::regnamespace and a.attnotnull and (c.relname, a.attname) in (('reservations', 'entite_id'), ('fiduciaire_factures', 'entite_id'), ('entites', 'organisation_id'), ('partenaires', 'entite_id'))`);
 // R384-07, changement annoncé : une liste vide ou un id inconnu avec une date future rendait une erreur, ils rendent 0 (rien n'est écrit).
@@ -428,7 +432,7 @@ const INSTANT = {
   // PR 382 à sa tête caa38220 (migration 177) et PR 385 (migration 186, mémoire de l'assistant). Les migrations 159 (378), 166 (373) et 176 (381)
   // ne lisent l'horloge que dans des fonctions déjà classées. 187 à 189 sont réservées et pas encore écrites : la PR fusionnée en second rejoue ce contrôle.
   archiver_notifications: "horodatage", marquer_notifications_lues_groupe: "horodatage", signaler_presence: "horodatage",
-  memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
+  agent_brouillon_parti: "verrou", memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
 const HORLOGE = /\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(|statement_timestamp\s*\(|transaction_timestamp\s*\(|localtimestamp|localtime|current_time|current_date|timeofday\s*\()|'now'/i;

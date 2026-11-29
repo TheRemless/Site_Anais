@@ -7,9 +7,12 @@
 -- propriétaire et les droits) sauf la source du jour. verif-jour-organisation.mjs compare pg_get_functiondef et proacl avant et après.
 -- Aucune date déjà enregistrée n'est réécrite. Aucune tâche pg_cron ne lit le jour en SQL : rappels-auto et whatsapp-reprise appellent
 -- des fonctions edge qui lisent déjà le fuseau de l'organisation (fn/rappels/calc.js) ; leur heure ne change pas.
--- Le jour vient de jour_organisation(organisation_de(entreprise)) : les deux sont ouvertes aux connectés (migration 157 pour la première),
--- donc utilisables aussi par corriger_commission, qui tourne avec les droits de l'appelant. Le fuseau est contrôlé par la 157.
--- Après la migration 157 corrigée : sinon la garde (section 0) arrête tout avant la première redéfinition. Rejouable sans effet. Retour : retour-174-jour-organisation.sql (à passer AVANT retour-157, qui retire
+-- Le jour vient de jour_organisation(organisation_de(entreprise)) : les deux sont exécutables par les connectés (migration 157 pour la
+-- première), donc utilisables aussi par corriger_commission, qui tourne avec les droits de l'appelant. Depuis la migration 160, elles ne
+-- répondent qu'à qui voit l'organisation (autrement : jour UTC, null) ; les sept fonctions ne travaillent que sur l'organisation de la
+-- ligne, que l'appelant voit, ou en security definer, clé de service et pg_cron. Le fuseau est contrôlé par la 157.
+-- Mise en ligne : 157, puis 160, puis 174.
+-- Après la migration 157 corrigée : sinon la garde (section 0) arrête tout avant la première redéfinition. Rejouable sans effet. Retour : retour-174-jour-organisation.sql (à passer AVANT retour-160 et retour-157 ; retour-157 retire
 -- jour_organisation ; la section 8 fait échouer retour-157 tant que retour-174 n'est pas passé). Contrôle : verif-jour-organisation.mjs (PGlite).
 begin;
 
