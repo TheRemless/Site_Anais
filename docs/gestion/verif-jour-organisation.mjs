@@ -433,6 +433,8 @@ const INSTANT = {
   // ne lisent l'horloge que dans des fonctions déjà classées. 187 à 189 sont réservées et pas encore écrites : la PR fusionnée en second rejoue ce contrôle.
   archiver_notifications: "horodatage", marquer_notifications_lues_groupe: "horodatage", signaler_presence: "horodatage",
   agent_brouillon_parti: "verrou", memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
+  // Rencontre 384 × 385 : purge quotidienne du journal de la mémoire à un an (R385-08, cron-memoire-journal.sql), un instant.
+  purger_journal_memoire: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
 const HORLOGE = /\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(|statement_timestamp\s*\(|transaction_timestamp\s*\(|localtimestamp|localtime|current_time|current_date|timeofday\s*\()|'now'/i;
