@@ -9,7 +9,7 @@
 --   1. sites : organisation, nom, origines (https, sans chemin), marques (slugs d'entreprises de l'organisation qui publient), sections du bandeau,
 --      pages privées (origines, chemin, marques admises, libellé de la notification), référence de la clé Turnstile, Turnstile obligatoire.
 --      Une origine n'appartient qu'à un site (site ou page privée), contrôlé par controler_site.
---   2. Lecture et écriture par l'administrateur de l'organisation seulement (RLS). La clé Turnstile n'est jamais dans la table : elle est dans Vault,
+--   2. Lecture et réglage par l'administrateur de l'organisation seulement (RLS) ; création et adresses (origines) par l'éditeur seulement. La clé Turnstile n'est jamais dans la table : elle est dans Vault,
 --      posée par site_poser_turnstile, lue par site_turnstile (clé de service seulement). Choix de Vault plutôt qu'une table fermée : la clé reste
 --      chiffrée au repos et dans chaque copie de la base (sauvegarde, export d'une organisation), la clé de chiffrement n'est pas dans la base.
 --   3. bandeaux_site.sections : la liste fixe de la migration 30 (islands, activities, transfers, rental, taxi) est rouverte ; une section doit être
@@ -61,6 +61,13 @@ declare
   toutes text[] := new.origines;
   o text;
 begin
+  -- Les origines prouvent qu'un site appartient à l'organisation : seul l'éditeur les pose (mise en route, clé de service ou SQL, sans compte connecté).
+  -- Un administrateur ne peut donc ni réserver l'adresse d'une autre agence, ni rediriger ses demandes ; il règle le reste (nom, marques, sections, Turnstile, actif).
+  if auth.uid() is not null and (tg_op = 'INSERT' or new.origines is distinct from old.origines
+    or (select array_agg(x order by x) from jsonb_array_elements(new.pages_privees) pp, jsonb_array_elements_text(pp->'origines') x)
+       is distinct from (select array_agg(x order by x) from jsonb_array_elements(old.pages_privees) pp, jsonb_array_elements_text(pp->'origines') x)) then
+    raise exception 'Les adresses d''un site sont posées par l''éditeur à la mise en route' using errcode = '42501';
+  end if;
   if exists (select 1 from unnest(new.marques) x where not exists (select 1 from entites e where e.organisation_id = new.organisation_id and e.slug = x and e.publie_site)) then
     raise exception 'Marque inconnue pour ce site' using errcode = '23514';
   end if;
@@ -98,11 +105,10 @@ alter table sites enable row level security;
 revoke all on sites from anon, authenticated;
 -- Lecture de toute la ligne (l'écran lit « * ») : turnstile_secret_id n'est qu'une référence, la clé ne se lit que par site_turnstile (clé de service).
 grant select on sites to authenticated;
-grant insert (organisation_id, nom, origines, marques, sections, pages_privees, turnstile_obligatoire, actif) on sites to authenticated;
 grant update (nom, origines, marques, sections, pages_privees, turnstile_obligatoire, actif) on sites to authenticated;
 grant delete on sites to authenticated;
 drop policy if exists "sites de son organisation" on sites;
-create policy "sites de son organisation" on sites for all to authenticated
+create policy "sites de son organisation" on sites for all to authenticated -- insert : aucun droit, l'éditeur crée la ligne
   using (est_super_admin() and organisation_id = mon_organisation())
   with check (est_super_admin() and organisation_id = mon_organisation());
 

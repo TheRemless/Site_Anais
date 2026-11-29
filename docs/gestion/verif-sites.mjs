@@ -90,21 +90,28 @@ const comme = (u, sql, p) => essaie("authenticated", U[u], sql, p);
 const service = (sql, p) => essaie("service_role", null, sql, p);
 const siteB = `insert into sites (organisation_id, nom, origines, marques, sections) values ($1, 'Site test', $2, $3, $4) returning id`;
 
-const creeB = await comme("marc", siteB, [ORG_B, ["https://agence-test.example"], ["agence"], ["tours", "transfers"]]);
-ok(creeB.ok, "l'administrateur d'Agence Test crée son site (une ligne, aucun déploiement)" + (creeB.ok ? "" : ` : ${creeB.err}`));
+// L'éditeur crée la ligne et pose les adresses (mise en route, sans compte connecté) ; l'administrateur règle le reste.
+const essaieEditeur = async (sql, p = []) => { await db.exec("select set_config('request.jwt.claim.sub', '', false)"); try { const r = await db.query(sql, p); return { ok: true, rows: r.rows }; } catch (e) { return { ok: false, err: e.message }; } };
+const creeB = await essaieEditeur(siteB, [ORG_B, ["https://agence-test.example"], ["agence"], ["tours", "transfers"]]);
+ok(creeB.ok, "l'éditeur crée le site d'Agence Test (une ligne, aucun déploiement)" + (creeB.ok ? "" : ` : ${creeB.err}`));
 const idB = creeB.rows?.[0]?.id;
-ok(!(await comme("marc", siteB, [ZWALD, ["https://pirate.example"], ["secret"], []])).ok, "il ne crée pas de site dans Zwald");
-ok(!(await comme("marc", siteB, [ORG_B, ["https://autre-b.example"], ["secret"], []])).ok, "ni avec une marque de Zwald");
-ok(!(await comme("marc", siteB, [ORG_B, ["https://secrettravelandtour.com"], ["agence"], []])).ok, "ni avec l'origine du site de Zwald");
-ok(!(await comme("marc", siteB, [ORG_B, ["https://zwaldtravelplanner.com"], ["agence"], []])).ok, "ni avec l'origine d'une page privée de Zwald");
-ok(!(await comme("lea", siteB, [ORG_B, ["https://lea.example"], ["agence"], []])).ok, "une employée d'Agence Test ne crée pas de site");
-ok(!(await comme("marc", siteB, [ORG_B, ["http://agence-test.example/chemin"], ["agence"], []])).ok, "une origine sans https ou avec un chemin est refusée");
+ok(!(await essaieEditeur(siteB, [ORG_B, ["https://autre-b.example"], ["secret"], []])).ok, "pas avec une marque de Zwald");
+ok(!(await essaieEditeur(siteB, [ORG_B, ["https://secrettravelandtour.com"], ["agence"], []])).ok, "ni avec l'origine du site de Zwald");
+ok(!(await essaieEditeur(siteB, [ORG_B, ["https://zwaldtravelplanner.com"], ["agence"], []])).ok, "ni avec l'origine d'une page privée de Zwald");
+ok(!(await essaieEditeur(siteB, [ORG_B, ["http://agence-test.example/chemin"], ["agence"], []])).ok, "une origine sans https ou avec un chemin est refusée");
+ok(!(await comme("marc", siteB, [ORG_B, ["https://marc.example"], ["agence"], []])).ok, "l'administrateur ne crée pas de site lui-même (il ne réserve pas l'adresse d'une autre agence)");
+ok(!(await comme("marc", siteB, [ZWALD, ["https://pirate.example"], ["secret"], []])).ok, "ni dans Zwald");
+ok(!(await comme("marc", `update sites set origines = '{https://pirate.example}' where id = '${idB}'`)).ok, "ni ne change les adresses de son site");
+ok((await comme("marc", `update sites set nom = 'Site Agence', sections = '{tours,transfers,city}', actif = true where id = '${idB}'`)).n === 1, "il règle le nom, les sections et l'état de son site");
+// Pages privées : l'éditeur pose leurs origines, l'administrateur garde les mêmes origines et règle chemin, marques et libellé.
 const malForme = `update sites set pages_privees = $1::jsonb where id = '${idB}'`;
-ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "/carnet/", marques: ["agence"] }])])).ok, "une page privée sans libellé est refusée");
-ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "carnet", marques: ["agence"], libelle: "Guide" }])])).ok, "une page privée sans chemin « /nom/ » est refusée");
-ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "/carnet/", marques: ["secret"], libelle: "Guide" }])])).ok, "une page privée vers une marque hors du site est refusée");
-ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://agence-test.example"], chemin: "/carnet/", marques: ["agence"], libelle: "Guide" }])])).ok, "une origine à la fois site et page privée est refusée");
-ok((await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive-b.example"], chemin: "/guide/", marques: ["agence"], libelle: "Guide" }])])).ok, "une page privée bien formée est admise");
+ok(!(await essaieEditeur(malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "/carnet/", marques: ["agence"] }])])).ok, "une page privée sans libellé est refusée");
+ok(!(await essaieEditeur(malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "carnet", marques: ["agence"], libelle: "Guide" }])])).ok, "une page privée sans chemin « /nom/ » est refusée");
+ok(!(await essaieEditeur(malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "/carnet/", marques: ["secret"], libelle: "Guide" }])])).ok, "une page privée vers une marque hors du site est refusée");
+ok(!(await essaieEditeur(malForme, [JSON.stringify([{ origines: ["https://agence-test.example"], chemin: "/carnet/", marques: ["agence"], libelle: "Guide" }])])).ok, "une origine à la fois site et page privée est refusée");
+ok((await essaieEditeur(malForme, [JSON.stringify([{ origines: ["https://prive-b.example"], chemin: "/guide/", marques: ["agence"], libelle: "Guide" }])])).ok, "une page privée bien formée est admise");
+ok((await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive-b.example"], chemin: "/carnet/", marques: ["agence"], libelle: "Carnet" }])])).ok, "l'administrateur renomme sa page privée sans toucher ses origines");
+ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://zwaldtravelplanner.example"], chemin: "/carnet/", marques: ["agence"], libelle: "Carnet" }])])).ok, "mais ne change pas ses origines");
 
 const lit = async (u) => ((await comme(u, "select organisation_id from sites")).rows || []).map((r) => r.organisation_id);
 ok(JSON.stringify(await lit("marc")) === JSON.stringify([ORG_B]), "Marc ne lit que le site d'Agence Test");
