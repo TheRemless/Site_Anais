@@ -1,5 +1,6 @@
 // Formulaires et tâches (audit du 29.11.2026 : MR-14, MR-15, MV-04) : traductions anglaises, à part.
 export const EN_FORMULAIRES_TACHES = {
+  "Impossible de vérifier ce qui a déjà été enregistré : rien n'est créé. Vérifiez le réseau, puis réessayez.": "Cannot check what was already saved, so nothing is created. Check the network, then try again.",
   "Votre rôle ne permet pas cet enregistrement.": "Your role does not allow this to be saved.",
   "Enregistrement refusé. Réessayez, et signalez-le si cela continue.": "Saving was refused. Try again, and report it if it keeps happening.",
   "{n} points à corriger": "{n} things to fix",

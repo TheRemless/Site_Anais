@@ -18,7 +18,7 @@ import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreat
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { ouvrirCourseLibre } from "./course-libre.mjs";
 import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire.mjs";
-import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec } from "../formulaires-calc.mjs";
+import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
 
 export function nouveauDossierExcursions() {
@@ -292,8 +292,9 @@ export function nouveauDossierExcursions() {
       vidangerDessin();
       if (aEchoue) {
         const relecture = boutonEnCours(bouton, { attente: tr("Vérification…"), long: patience });
-        await synchroniser().catch(() => {});
+        const relu = await relireVraiment(synchroniser);
         await relecture.fin(tr("Réessayer"));
+        if (!relu) return void erreur.replaceChildren(h("p", null, tr("Impossible de vérifier ce qui a déjà été enregistré : rien n'est créé. Vérifiez le réseau, puis réessayez.")));
         if (reprendre()) return;
       }
       erreur.replaceChildren();

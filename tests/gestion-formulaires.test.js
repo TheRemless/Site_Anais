@@ -126,6 +126,17 @@ test("numéro refusé : seul un doublon de numéro renvoie au numéro, et le cli
   assert.ok(vue.indexOf("if (reprendre()) return;\n        if (estDoublonNumero(err))") > 0, "la reprise passe avant le message sur le numéro");
 });
 
+test("reprise : une relecture ignorée est redemandée ; sans vraie relecture, on ne crée rien", async () => {
+  const { relireVraiment } = await calc();
+  const sans = { attendre: async () => {} };
+  let reponses = ["ignore", "ignore", "propre"];
+  assert.equal(await relireVraiment(async () => reponses.shift(), sans), true);
+  let n = 0;
+  assert.equal(await relireVraiment(async () => (n++, "ignore"), { ...sans, essais: 4 }), false);
+  assert.equal(n, 4);
+  assert.equal(await relireVraiment(async () => { throw new Error("Failed to fetch"); }, sans), false);
+});
+
 test("défilement : sous l'en-tête collant ; à la souris seulement si le champ est hors de vue, au toucher toujours en haut", async () => {
   const { cibleDefilement } = await calc();
   assert.equal(cibleDefilement({ haut: 200, bas: 270, y: 500, enTete: 56, hauteur: 844 }), null);

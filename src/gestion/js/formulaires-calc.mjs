@@ -112,6 +112,21 @@ export function aReprendre({ avant, clients = [], dossiers = [], clientChoisi = 
   return { clientId, dossier };
 }
 
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+// Avant de reprendre après un échec, il faut avoir réellement relu la base. « ignore » (une relecture court déjà) ne prouve rien : on
+// attend et on redemande. Rend false si la relecture n'a pas pu se faire : rien ne doit alors être créé.
+export async function relireVraiment(synchroniser, { essais = 12, pause = 500, attendre = dormir } = {}) {
+  for (let i = 0; i < essais; i++) {
+    try {
+      if ((await synchroniser()) !== "ignore") return true;
+    } catch {
+      return false;
+    }
+    if (i < essais - 1) await attendre(pause);
+  }
+  return false;
+}
+
 // Où faire défiler pour montrer un champ en erreur, sous l'en-tête collant et au-dessus du clavier ou de la barre du bas.
 // Au toucher, le champ se place en haut : le clavier qui s'ouvre ne le recouvre pas. À la souris, on ne bouge que s'il est hors de vue.
 // Rend la position de défilement, ou null s'il n'y a rien à faire. `haut`/`bas` : le bloc du champ, dans la fenêtre.
