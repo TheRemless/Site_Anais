@@ -42,7 +42,7 @@ import { FILTRE_PRET, filtrePretDisponible, filtrerPretes, nombrePretes, resumeL
 import { etapesDisponibles, conversationClient, filtresEtapes, estFiltreEtape, filtrerParEtape, dansEntreprise, aTrierNonClient, pastillesEtapes, blocEtapes, basculerIA } from "./whatsapp-etapes.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 // Écran fluide (29.11.2026) : mise à jour sur place au lieu d'un redessin complet, fils gardés en mémoire, bulle « envoi en cours ».
-import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId } from "../whatsapp-direct-calc.mjs";
+import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId, curseurDe } from "../whatsapp-direct-calc.mjs";
 // Champ de saisie (vague 2, WA-01 et WA-02).
 import { synchroBrouillons } from "./whatsapp-brouillons.mjs";
 import { explication } from "./whatsapp-explication.mjs";
@@ -2509,12 +2509,12 @@ function reduireFenetre(id, messages) {
 // Conversations dont le tout premier message est en mémoire : plus rien à demander à la base vers le passé.
 const debutAtteint = new Set();
 // Au-delà de ce qui est en mémoire (500 derniers, puis pages de 150), la page précédente est lue à la base par curseur (envoye_le < le plus
-// ancien en mémoire), fusionnée, puis la fenêtre s'agrandit ; la lecture reste au même endroit.
+// ancien en mémoire, date puis identifiant : R371-03), fusionnée, puis la fenêtre s'agrandit ; la lecture reste au même endroit.
 async function pagePrecedente(c, deja) {
   if (debutAtteint.has(c.id) || deja.length < 500 || !filAffiche || filAffiche.id !== c.id) return false;
   const plusAncien = filAffiche.messages.find((m) => !estLocal(m));
   if (!plusAncien) return false;
-  const lus = await etat.store.whatsappMessages(c.id, { avant: plusAncien.envoye_le, limite: FENETRE_MESSAGES });
+  const lus = await etat.store.whatsappMessages(c.id, { avant: curseurDe(plusAncien), limite: FENETRE_MESSAGES });
   if (lus.length < FENETRE_MESSAGES) debutAtteint.add(c.id);
   if (!filAffiche || filAffiche.id !== c.id) return false;
   filAffiche = { id: c.id, messages: fusionnerMessages(filAffiche.messages, { relus: lus }) };

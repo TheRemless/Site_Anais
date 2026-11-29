@@ -53,3 +53,41 @@ test("R371-02 : la fonction whatsapp purge par pages, et whatsapp est à redépl
   assert.doesNotMatch(wa, /limit: 100, sortBy/);
   assert.match(lire("docs/gestion/whatsapp.md"), /\*\*Fonctions\*\*, une fois les huit migrations passées : `whatsapp-envoi`[^\n]*et `whatsapp` \(elle embarque `whatsapp-envoi\/calc\.js`/);
 });
+
+// ---- R371-03 : page précédente par curseur composé (date, id) -------------------------------------------------------------------------
+import { curseurDe, avantCurseur, filtreAvant, ordreMessages, fusionnerMessages } from "../src/gestion/js/whatsapp-direct-calc.mjs";
+
+test("R371-03 : quatre messages de la même seconde à cheval sur la coupure, aucun sauté en remontant", () => {
+  const base = Date.parse("2026-11-20T08:00:00Z");
+  // 520 messages ; les n° 19 à 22 (en partant du plus ancien, 1 à 520) partagent la même seconde.
+  const tous = Array.from({ length: 520 }, (_, i) => {
+    const n = i + 1;
+    const t = n >= 19 && n <= 22 ? base + 19_000 : base + n * 1000;
+    return { id: `m-${String(n).padStart(4, "0")}`, conversation_id: "c", sens: "entrant", envoye_le: new Date(t).toISOString() };
+  }).sort(() => Math.random() - 0.5);
+  const tries = [...tous].sort(ordreMessages);
+  const premiers = tries.slice(-500); // lecture initiale : les 500 derniers (coupure entre le n° 20 et le n° 21)
+  assert.equal(premiers[0].id, "m-0021");
+  // La base (et la démo) : strictement avant le curseur, les plus récents d'abord, 150 au plus.
+  const lirePage = (curseur, limite = 150) => tous.filter((m) => avantCurseur(m, curseur)).sort(ordreMessages).slice(-limite);
+  const page = lirePage(curseurDe(premiers[0]));
+  assert.deepEqual(page.map((m) => m.id), tries.slice(0, 20).map((m) => m.id), "les n° 1 à 20, dont 19 et 20 de la même seconde que 21 et 22");
+  const fil = fusionnerMessages(premiers, { relus: page });
+  assert.equal(fil.length, 520);
+  assert.equal(new Set(fil.map((m) => m.id)).size, 520, "aucun doublon");
+  // L'ancien curseur (date seule) aurait sauté les n° 19 et 20.
+  const ancien = tous.filter((m) => Date.parse(m.envoye_le) < Date.parse(premiers[0].envoye_le));
+  assert.ok(!ancien.some((m) => m.id === "m-0019" || m.id === "m-0020"));
+});
+
+test("R371-03 : le filtre PostgREST et les deux magasins suivent le même curseur", () => {
+  assert.equal(filtreAvant({ le: "2026-11-20T08:00:19+00:00", id: "ab" }), 'envoye_le.lt."2026-11-20T08:00:19+00:00",and(envoye_le.eq."2026-11-20T08:00:19+00:00",id.lt."ab")');
+  assert.equal(filtreAvant("2026-11-20T08:00:19Z"), 'envoye_le.lt."2026-11-20T08:00:19Z"', "une date seule reste acceptée");
+  assert.equal(filtreAvant(null), null);
+  const sb = lire("src/gestion/js/store-supabase.mjs");
+  assert.match(sb, /return avantLe \? q\.or\(filtreAvant\(avantLe\)\) : q;/);
+  assert.match(sb, /const recents = \(q\) => q\.order\("envoye_le", \{ ascending: false \}\)\.order\("id", \{ ascending: false \}\)\.limit\(max\);/);
+  assert.doesNotMatch(sb, /q\.lt\("envoye_le", avantLe\)/);
+  assert.match(lire("src/gestion/js/store-local.mjs"), /\(!avant \|\| avantCurseur\(m, avant\)\)\)\.sort\(ordreMessages\)/);
+  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /whatsappMessages\(c\.id, \{ avant: curseurDe\(plusAncien\), limite: FENETRE_MESSAGES \}\)/);
+});

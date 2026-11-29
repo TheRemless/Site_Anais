@@ -343,9 +343,10 @@ test("long fil revenu en bas : la fenêtre revient aux 150 derniers ; page préc
   const r = vue.slice(vue.indexOf("function reduireFenetre("), vue.indexOf("// Conversations dont le tout premier"));
   assert.match(r, /if \(messages\.length - debut <= 2 \* FENETRE_MESSAGES\) return false;/);
   assert.match(vue, /if \(idOuvert && colle\) reduireFenetre\(idOuvert, messages\);/);
-  assert.match(vue, /await etat\.store\.whatsappMessages\(c\.id, \{ avant: plusAncien\.envoye_le, limite: FENETRE_MESSAGES \}\)/);
+  assert.match(vue, /await etat\.store\.whatsappMessages\(c\.id, \{ avant: curseurDe\(plusAncien\), limite: FENETRE_MESSAGES \}\)/);
   const sb = source("src/gestion/js/store-supabase.mjs");
-  assert.match(sb, /return avantLe \? q\.lt\("envoye_le", avantLe\) : q;/);
+  // R371-03 : curseur composé (date, id), voir gestion-whatsapp-relecture-371.
+  assert.match(sb, /return avantLe \? q\.or\(filtreAvant\(avantLe\)\) : q;/);
 });
 
 test("bouchon du canal en démonstration : charge utile comme Supabase, événement perdu quand le canal est coupé, état suivi par l'écran", async () => {

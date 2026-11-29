@@ -43,7 +43,31 @@ export function planMessages(evenements, ouverte) {
 }
 
 const temps = (m) => Date.parse(m && m.envoye_le) || 0;
-const ordre = (a, b) => temps(a) - temps(b) || String(a.id).localeCompare(String(b.id));
+// Ordre d'un fil : date d'envoi, puis identifiant comparé octet par octet, comme `order by envoye_le, id` en base (un uuid se compare en
+// Postgres comme sa forme texte en minuscules). Pas de localeCompare : son ordre ne suit pas celui de la base.
+const parId = (a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+const ordre = (a, b) => temps(a) - temps(b) || parId(a.id, b.id);
+export const ordreMessages = ordre;
+
+// ---- Page précédente d'un long fil (R371-03, relecture du 29.11.2026) ----------------------------------------------------------------------
+// Les messages reçus sont datés à la seconde (Meta) : plusieurs messages d'une rafale ont la même date. Un curseur par date seule
+// (« envoye_le < plus ancien affiché ») sautait ceux de la même seconde restés de l'autre côté de la coupure. Curseur composé (date, id),
+// dans l'ordre de `ordre` : strictement avant = date plus ancienne, ou même date et identifiant plus petit.
+export const curseurDe = (m) => (m && m.envoye_le ? { le: m.envoye_le, id: String(m.id || "") } : null);
+export function avantCurseur(m, curseur) {
+  if (!curseur) return true;
+  const c = typeof curseur === "string" ? { le: curseur, id: "" } : curseur;
+  const d = temps(m) - (Date.parse(c.le) || 0);
+  if (d) return d < 0;
+  return !!c.id && parId(m.id, c.id) < 0;
+}
+// Le même curseur pour PostgREST (`or`), valeurs entre guillemets (la date porte « : » et « . »).
+export function filtreAvant(curseur) {
+  if (!curseur) return null;
+  const c = typeof curseur === "string" ? { le: curseur, id: "" } : curseur;
+  const le = `"${String(c.le).replace(/"/g, "")}"`;
+  return c.id ? `envoye_le.lt.${le},and(envoye_le.eq.${le},id.lt."${String(c.id).replace(/"/g, "")}")` : `envoye_le.lt.${le}`;
+}
 
 // Le même texte, aux espaces près : c'est ainsi qu'une bulle locale reconnaît le vrai message rangé par whatsapp-envoi.
 const pareilTexte = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === String(b || "").replace(/\s+/g, " ").trim();

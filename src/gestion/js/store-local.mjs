@@ -49,6 +49,7 @@ import { conversationTypeDeduit } from "./demo-type-contact.mjs";
 import { etapeManuelleLocale, faitsDemo } from "./demo-etapes.mjs";
 import { marqueUnifiee, partageReciproque, partageClientsPermisUnifie, doublonsLocaux, peutFusionnerPaire } from "./espace-unifie-calc.mjs";
 import { marqueEntite, lecteurWhatsApp, apercuDepuisMessages, nettoyerNom } from "./whatsapp-calc.mjs";
+import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
@@ -869,8 +870,8 @@ export function creer() {
     },
     async whatsappMessages(conversationId, { limite = 500, avant = "" } = {}) {
       if (!conversationLue(conversationId)) return [];
-      const borne = avant ? Date.parse(avant) : Infinity;
-      const tous = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && Date.parse(m.envoye_le) < borne).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le));
+      // `avant` : curseur { le, id } comme la base (R371-03), même ordre que l'écran.
+      const tous = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && (!avant || avantCurseur(m, avant))).sort(ordreMessages);
       // Comme la base : les plus récents seulement quand on en demande moins (repli de l'écran WhatsApp).
       return structuredClone(limite < 500 || avant ? tous.slice(-Math.min(500, limite)) : tous);
     },
