@@ -31,7 +31,27 @@ async function changeeAilleurs(ecran) {
 }
 const ecransDeSuppression = new Map(); // id → l'écran d'où la suppression est partie
 const vuesSupprimees = new Map(); // id → la tâche telle qu'elle était à l'écran au moment de « Supprimer »
+// Les suppressions pas encore écrites, gardées dans ce navigateur, personne par personne.
+const cleAttente = () => `gestion-taches-a-supprimer:${etat.session ? etat.session.id : ""}`;
+const garder = {
+  lire() {
+    try {
+      return JSON.parse(localStorage.getItem(cleAttente()) || "[]");
+    } catch {
+      return [];
+    }
+  },
+  ecrire(ids) {
+    try {
+      if (ids.length) localStorage.setItem(cleAttente(), JSON.stringify(ids));
+      else localStorage.removeItem(cleAttente());
+    } catch {
+      // stockage refusé : l'attente ne survit pas à la page, rien d'autre ne change
+    }
+  },
+};
 const suppressions = suppressionsDifferees({
+  garder,
   supprimer: async (id) => {
     const base = await lireTache(id);
     const vue = vuesSupprimees.get(id);
@@ -45,7 +65,19 @@ const suppressions = suppressionsDifferees({
     redessiner({ ecran: ecransDeSuppression.get(id) });
   },
 });
-export const tachesDe = (filtre) => etat.db.taches.filter((t) => !suppressions.masquee(t.id) && filtre(t)).sort(par);
+// Une page fermée avant la fin d'un « Annuler » : la suppression est de nouveau proposée, la tâche reste masquée.
+function reprendreSuppressions() {
+  for (const id of suppressions.laissees(new Set(etat.db.taches.map((t) => t.id)))) {
+    const t = etat.db.taches.find((x) => x.id === id);
+    suppressions.demander(id);
+    vuesSupprimees.set(id, { ...t });
+    setTimeout(() => proposerSuppression(t, location.hash), 0);
+  }
+}
+export const tachesDe = (filtre) => {
+  reprendreSuppressions();
+  return etat.db.taches.filter((t) => !suppressions.masquee(t.id) && filtre(t)).sort(par);
+};
 // Les tâches d'un dossier annulé n'ont plus à être faites : masquées des listes de travail (Mes tâches, Toute l'équipe, tableau de bord, pastille du menu),
 // elles restent sur la fiche du dossier et reviennent si le dossier est rétabli (audit n° 77).
 export const tacheActive = (t, annules) => !t.fait && !(t.dossier_id && annules.has(t.dossier_id));
@@ -83,9 +115,6 @@ function afficherMessage({ n, genre }, annuler, parti) {
 }
 const actions = pileAnnulable({ afficher: afficherMessage });
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  // Page quittée ou mise en arrière-plan : les suppressions en attente partent (un téléphone ne rend pas toujours la main ensuite).
-  window.addEventListener("pagehide", () => suppressions.vider());
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && suppressions.vider());
   document.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== "z") return;
     const derniere = actions.derniere();
@@ -258,13 +287,8 @@ async function basculer(t, caseTache) {
   redessiner({ ecran, acteur: { id: t.id, role: "case", quitte: true } });
 }
 
-// Supprimer : la ligne s'en va tout de suite, « Annuler » reste 6 secondes ; la base n'est touchée qu'ensuite.
-async function retirer(t, li) {
-  if (!suppressions.demander(t.id)) return;
-  const ecran = location.hash;
-  ecransDeSuppression.set(t.id, ecran);
-  vuesSupprimees.set(t.id, { ...t });
-  const sortie = animerSortie(li);
+// Le message « Tâche supprimée » et son « Annuler » : la base n'est touchée qu'à son départ.
+function proposerSuppression(t, ecran) {
   actions.ajouter({
     genre: "supprimee",
     ecran,
@@ -275,6 +299,16 @@ async function retirer(t, li) {
       redessiner({ ecran, acteur: { id: t.id, role: "supprimer", imposer: true } });
     },
   });
+}
+
+// Supprimer : la ligne s'en va tout de suite, « Annuler » reste 6 secondes ; la base n'est touchée qu'ensuite.
+async function retirer(t, li) {
+  if (!suppressions.demander(t.id)) return;
+  const ecran = location.hash;
+  ecransDeSuppression.set(t.id, ecran);
+  vuesSupprimees.set(t.id, { ...t });
+  const sortie = animerSortie(li);
+  proposerSuppression(t, ecran);
   if (sortie) await fini(sortie);
   // Annulée pendant le fondu : l'annulation a déjà redessiné l'écran.
   if (suppressions.masquee(t.id)) redessiner({ ecran, acteur: { id: t.id, role: "supprimer", quitte: true } });

@@ -57,6 +57,26 @@ test("suppression : une fois partie vers la base, « Annuler » le dit", async (
   assert.equal(f.masquee("t1"), false);
 });
 
+test("page fermée pendant l'attente : rien n'est écrit, la suppression est de nouveau proposée au lancement suivant", async () => {
+  const { suppressionsDifferees } = await calc();
+  let rangees = [];
+  const garder = { lire: () => rangees, ecrire: (ids) => (rangees = ids) };
+  const journal = [];
+  const avant = suppressionsDifferees({ supprimer: async (id) => journal.push(id), garder });
+  avant.demander("t1");
+  avant.demander("t2");
+  avant.annuler("t2");
+  assert.deepEqual(rangees, ["t1"]);
+  // La page suivante : rien n'a été écrit, la tâche encore là est à reproposer.
+  const apres = suppressionsDifferees({ supprimer: async (id) => journal.push(id), garder });
+  assert.deepEqual(apres.laissees(new Set(["t1", "t3"])), ["t1"]);
+  assert.deepEqual(journal, []);
+  apres.demander("t1");
+  assert.deepEqual(apres.laissees(new Set(["t1"])), []);
+  await apres.executer("t1");
+  assert.deepEqual([journal, rangees], [["t1"], []]);
+});
+
 test("deux appareils : un changement fait ailleurs se voit avant d'écrire, un vide vaut un vide", async () => {
   const { changeAilleurs } = await calc();
   const vue = { titre: "Rappeler", description: "", echeance: null, assignee_id: "u1", fait: false };

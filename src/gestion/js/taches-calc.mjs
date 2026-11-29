@@ -55,7 +55,9 @@ export function pileAnnulable({ afficher }) {
 
 // Suppression annulable : la tâche est masquée tout de suite et n'est retirée de la base qu'une fois le message « Annuler » parti
 // (`executer`, appelé par pileAnnulable). « Annuler » avant cela ne perd rien : aucune écriture n'a eu lieu. Un échec la fait revenir.
-export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {} }) {
+// `garder` : là où les suppressions en attente survivent à la fermeture de la page ({ lire(), ecrire(ids) }). Rien n'est écrit en urgence :
+// au lancement suivant elles sont de nouveau proposées, avec « Annuler ».
+export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, garder = { lire: () => [], ecrire: () => {} } }) {
   const attente = new Map(); // id → { partie }
   async function executer(id) {
     const x = attente.get(id);
@@ -64,17 +66,21 @@ export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = (
     try {
       await supprimer(id);
       attente.delete(id);
+      oublier(id);
       reussie(id);
     } catch (err) {
       attente.delete(id);
+      oublier(id);
       echec(id, err);
     }
   }
+  const oublier = (id) => garder.ecrire(garder.lire().filter((x) => x !== id));
   return {
     masquee: (id) => attente.has(id),
     demander(id) {
       if (attente.has(id)) return false;
       attente.set(id, { partie: false });
+      garder.ecrire([...new Set([...garder.lire(), id])]);
       return true;
     },
     // true si la suppression est bien annulée ; false si elle est déjà partie vers la base.
@@ -82,11 +88,12 @@ export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = (
       const x = attente.get(id);
       if (!x || x.partie) return false;
       attente.delete(id);
+      oublier(id);
       return true;
     },
     executer,
-    // La page se ferme : ce qui attend part maintenant.
-    vider: () => Promise.all([...attente.keys()].map(executer)),
+    // Ce qu'une page précédente a laissé en attente, parmi les tâches connues : à reproposer.
+    laissees: (connues) => garder.lire().filter((id) => !attente.has(id) && connues.has(id)),
   };
 }
 
