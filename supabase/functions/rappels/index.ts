@@ -13,7 +13,8 @@
 //   niveau ; { "type": "budget", "credit_epuise": true } quand Anthropic refuse faute de crédit (une fois par jour).
 // Elle lit les réservations avec la clé de service, calcule le texte de chaque personne selon les entreprises qu'elle voit et dans sa langue,
 // puis envoie une notification Web Push à chacun de ses appareils abonnés. Les résumés de la veille et du lendemain ne contiennent aucun nom de client.
-// Le partenaire chauffeur (partenaires_acces, migration 123) reçoit les siennes en thaï, à part et après celles des membres (partenaire.js) :
+// Le partenaire chauffeur (partenaires_acces, migration 123) reçoit les siennes en thaï (en anglais si son compte le dit), à part et après
+// celles des membres (partenaire.js) :
 // au passage « h1 », ses courses nouvelles, modifiées ou annulées et le rappel d'une heure avant ; au passage de la veille de l'entreprise Taxi,
 // ses courses de demain. Une panne de ce passage ne touche jamais les envois des membres.
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -145,7 +146,7 @@ Deno.serve(async (req) => {
           erreur = [erreur, `départs : ${String((err && err.message) || err)}`].filter(Boolean).join(" ; ").slice(0, 300);
         }
       }
-      // Le partenaire chauffeur : ses courses de demain, en thaï, à l'heure de la veille de son entreprise (comptes à part, hors du suivi des membres).
+      // Le partenaire chauffeur : ses courses de demain, dans la langue de son compte, à l'heure de la veille de son entreprise (comptes à part, hors du suivi des membres).
       let partenaires: Record<string, unknown> | null = null;
       if (t === "veille" && retenues.length) {
         try {
@@ -610,7 +611,7 @@ async function suivreAmeliorations() {
   return json({ suivies: (lignes.data || []).length, changees, envoyes });
 }
 
-// ---- Partenaire chauffeur (migration 123) : notifications en thaï ------------------------------------------------------------------------
+// ---- Partenaire chauffeur (migration 123) : notifications dans sa langue ------------------------------------------------------------------------
 // Jamais de lecture des réservations ici : ses courses viennent de partenaire_notif_courses(user), la règle de son écran (partenaire_courses_de),
 // réduite aux colonnes d'une notification. Un compte désactivé ou dont l'accès est retiré n'a plus de course : rien ne part.
 // Avant la migration 123 (fonctions absentes), rien n'est fait, sans erreur toutes les 5 minutes.
