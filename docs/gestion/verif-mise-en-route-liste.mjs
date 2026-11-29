@@ -92,9 +92,10 @@ ok((await un("select pret_le from organisations where id = $1", [B])).pret_le ==
 let vu = await etat(adminB, B);
 ok(vu.ok, "son administrateur lit son état " + (vu.err || ""));
 const etapes = vu.rows.filter((r) => !["pret", "liste_masquee"].includes(r.etape)).map((r) => r.etape);
-ok(etapes.join() === "identite,logo,paiement,taxes,numerotation,catalogue,equipe,site,essai", "les étapes, dans l'ordre : " + etapes.join());
+ok(etapes.join() === "identite,logo,paiement,taxes,numerotation,catalogue,equipe,essai", "les étapes, dans l'ordre : " + etapes.join());
 ok(ligne(vu.rows, "identite", eB).fait === false && ligne(vu.rows, "catalogue", eB).fait === false, "identité incomplète (adresse vide) et catalogue d'exemple sans prix : à faire");
 ok(!ligne(vu.rows, "whatsapp"), "sans l'option WhatsApp, pas d'étape WhatsApp");
+ok(!ligne(vu.rows, "site"), "voyages sur mesure, aucune entreprise sur un site : pas d'étape Site (R381-04)");
 ok(vu.rows.every((r) => Object.keys(r).sort().join() === "entite_id,etape,fait,obligatoire"), "chaque ligne ne porte que étape, entreprise, obligatoire, fait");
 ok(listeVisible(listeAccueil(vu.rows, { entiteId: eB })), "la liste s'affiche sur son accueil");
 
@@ -141,7 +142,7 @@ vu = await etat(adminB, B);
 ok(ligne(vu.rows, "pret").fait, "à la lecture suivante, l'agence est prête, sans geste de l'éditeur");
 ok((await un("select pret_le from organisations where id = $1", [B])).pret_le !== null, "organisations.pret_le est posée");
 ok(!listeVisible(listeAccueil(vu.rows, { entiteId: eB })), "la liste disparaît de l'accueil");
-ok(!ligne(vu.rows, "site").fait && !ligne(vu.rows, "logo", eB).fait, "les étapes facultatives (logo, site) restent à faire sans bloquer");
+ok(!ligne(vu.rows, "logo", eB).fait, "l'étape facultative du logo reste à faire sans bloquer");
 ok(ligne((await etat(editeur, B)).rows, "pret").fait, "l'éditeur voit l'agence prête");
 await essaie(adminB, "select cocher_mise_en_route('numerotation', $1, false)", [eB]);
 ok(ligne((await etat(adminB, B)).rows, "pret").fait, "décocher une étape ensuite ne retire pas « prête »");
@@ -175,6 +176,10 @@ const e2 = (await un(`insert into entites (organisation_id, nom, slug) values ('
 await db.exec(`insert into reglages (entite_id, valeur) values ('${e2}', '{}')`);
 const vb = await etat(adminB, B);
 ok(ligne(vb.rows, "identite", e2) && !ligne(vb.rows, "identite", e2).fait && ligne(vb.rows, "pret").fait, "une seconde entreprise a ses étapes ; l'agence reste prête");
+// Transferts qui publient sur un site : l'étape Site apparaît, faite à la première demande reçue.
+ok(!ligne((await etat(adminC, C)).rows, "site"), "transferts sans site : pas d'étape Site");
+await db.exec(`update entites set publie_site = true where id = '${eC}'`);
+ok(ligne((await etat(adminC, C)).rows, "site") && !ligne((await etat(adminC, C)).rows, "site").fait, "transferts qui publient : étape Site, à faire");
 ok(listeAccueil(vb.rows, { entiteId: eB }).autresEntreprises > 0, "l'accueil de la première compte ce qui reste dans l'autre");
 // Une entreprise désactivée sort du calcul : une agence neuve dont la seule entreprise en retard est désactivée devient prête.
 const adminD = await compte("admin-d@test", { nouvelle_organisation: "true" });
@@ -199,12 +204,13 @@ ok(!ligne(vD.rows, "identite", eD2) && ligne(vD.rows, "pret").fait, "désactivé
 console.log("== La règle SQL et mise-en-route-calc.mjs donnent les mêmes étapes ==");
 for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {
   const base = (await etat(admin, org)).rows.filter((r) => !["pret", "liste_masquee"].includes(r.etape));
-  const ents = (await db.query("select id, actif from entites where organisation_id = $1 order by created_at, id", [org])).rows;
+  const ents = (await db.query("select id, actif, publie_site from entites where organisation_id = $1 order by created_at, id", [org])).rows;
   const entreprises = [];
-  for (const { id, actif } of ents) {
+  for (const { id, actif, publie_site } of ents) {
     entreprises.push({
       id,
       actif,
+      publie_site,
       reglages: ((await un("select valeur from reglages where entite_id = $1", [id])) || {}).valeur || {},
       catalogue: (await db.query("select actif, prix from catalogue where entite_id = $1", [id])).rows,
       prestations: (await db.query("select id from prestations where entite_id = $1", [id])).rows,

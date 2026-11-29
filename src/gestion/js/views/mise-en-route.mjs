@@ -86,7 +86,7 @@ export async function sectionMiseEnRoute() {
     // Migration 176 pas appliquée, réseau coupé, session à rafraîchir : rien ne casse, le bandeau d'avant.
     return bandeauReglages();
   }
-  const acc = listeAccueil(Array.isArray(lignes) ? lignes : [], { entiteId: etat.entiteId, partenaires: moduleActif("partenaires") });
+  const acc = listeAccueil(Array.isArray(lignes) ? lignes : [], { entiteId: etat.entiteId, partenaires: moduleActif("partenaires"), site: moduleActif("demandes_site") });
   // Liste masquée avant d'être prête : une ligne pour la retrouver, toujours (l'administrateur peut revenir sur son geste).
   if (!acc.pret && acc.masquee) {
     return h("p", { class: "bandeau-info mise-en-route-masquee", role: "status" },

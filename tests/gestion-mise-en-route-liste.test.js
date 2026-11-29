@@ -22,7 +22,7 @@ const fait = (lignes, etape) => lignes.find((l) => l.etape === etape).fait;
 
 test("une agence neuve du modèle travel planner : étapes dans l'ordre, l'obligatoire à faire", () => {
   const l = calculerEtapes({ entreprises: [neuve()], profils: [{ actif: true }] });
-  assert.deepEqual(l.map((x) => x.etape), ["identite", "logo", "paiement", "taxes", "numerotation", "catalogue", "equipe", "site", "essai"]);
+  assert.deepEqual(l.map((x) => x.etape), ["identite", "logo", "paiement", "taxes", "numerotation", "catalogue", "equipe", "essai"]);
   assert.equal(fait(l, "identite"), false, "adresse et coordonnées vides");
   assert.equal(fait(l, "catalogue"), false, "le catalogue d'exemple n'a pas de prix");
   assert.equal(fait(l, "equipe"), false, "une seule personne");
@@ -67,7 +67,10 @@ test("étapes humaines, équipe, site, WhatsApp selon l'option, premier document
   assert.equal(fait(calculerEtapes({ entreprises: [{ ...e, catalogue: [], prestations: [{ id: "p" }] }] }), "catalogue"), true, "une prestation de partenaire compte");
   assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: false }] }), "equipe"), false, "un compte désactivé ne compte pas");
   assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: true }] }), "equipe"), true);
-  assert.equal(fait(calculerEtapes({ entreprises: [e], demandesSite: 1 }), "site"), true);
+  assert.ok(!calculerEtapes({ entreprises: [e], demandesSite: 1 }).some((x) => x.etape === "site"), "voyages sur mesure : pas d'écran des demandes, pas d'étape Site (R381-04)");
+  const exc = { ...neuve("tour_agency"), publie_site: true };
+  assert.equal(fait(calculerEtapes({ entreprises: [exc], demandesSite: 1 }), "site"), true);
+  assert.ok(!calculerEtapes({ entreprises: [{ ...exc, publie_site: false }] }).some((x) => x.etape === "site"), "sans site publié, pas d'étape");
   assert.ok(!calculerEtapes({ entreprises: [e] }).some((x) => x.etape === "whatsapp"), "sans l'option, pas d'étape WhatsApp");
   const avecWa = (whatsapp) => calculerEtapes({ entreprises: [e], humaines, documents: 1, options: ["whatsapp"], whatsapp });
   // R381-02 : facultative, le numéro se relie avec l'éditeur ; l'agence devient prête sans lui.

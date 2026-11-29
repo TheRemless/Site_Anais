@@ -57,7 +57,9 @@ create or replace function mise_en_route_calcul(p_org uuid)
 returns table (etape text, entite_id uuid, obligatoire boolean, fait boolean)
 language sql stable security definer set search_path = public, pg_temp as $$
   with e as (
-    select en.id, coalesce(r.valeur, '{}'::jsonb) v, coalesce(r.valeur ->> 'fonctionnement', 'sur_mesure') = 'taxi' taxi, en.created_at
+    select en.id, coalesce(r.valeur, '{}'::jsonb) v, coalesce(r.valeur ->> 'fonctionnement', 'sur_mesure') = 'taxi' taxi, en.created_at,
+      -- L'écran « Demandes du site » n'existe que pour une entreprise qui publie sur un site, en excursions ou en transferts (modules.mjs).
+      en.publie_site and coalesce(r.valeur ->> 'fonctionnement', 'sur_mesure') in ('excursions', 'taxi') site
     from entites en left join reglages r on r.entite_id = en.id
     -- Une entreprise désactivée ne s'ouvre plus : ses étapes ne comptent pas.
     where en.organisation_id = p_org and en.actif
@@ -90,8 +92,10 @@ language sql stable security definer set search_path = public, pg_temp as $$
     union all select 60, x.created_at, 'catalogue', x.id, true, x.catalogue from par_entreprise x
     union all select 110, null, 'equipe', null, false,
       (select count(*) from profils p where p.organisation_id = p_org and p.actif) >= 2
+    -- Site : seulement si une entreprise a l'écran des demandes du site, sinon l'étape n'aurait aucun écran où se faire (R381-04).
     union all select 120, null, 'site', null, false,
       exists (select 1 from demandes_site d join entites en on en.id = d.entite_id where en.organisation_id = p_org)
+      where exists (select 1 from e where e.site)
     -- WhatsApp : seulement si l'option est prise. Relié quand le numéro est connu et que le compte n'a pas été retiré.
     -- Facultative : le numéro se relie avec l'éditeur tant que le libre-service (lots L10 et L15) n'existe pas ; obligatoire, elle
     -- empêcherait l'organisation de devenir prête seule (relecture R381-02).

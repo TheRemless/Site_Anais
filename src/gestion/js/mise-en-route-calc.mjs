@@ -29,7 +29,7 @@ const texte = (x) => String(x ?? "").trim() !== "";
 const compte = (x) => (Array.isArray(x) ? x.length : Number(x) || 0);
 
 // Les étapes d'une organisation, dans l'ordre de la base : chaque entreprise (par date de création), puis l'organisation.
-// entreprises : [{ id, actif, reglages (enregistrés, complétés ici), catalogue: [lignes], prestations: [lignes] }] ;
+// entreprises : [{ id, actif, publie_site, reglages (enregistrés, complétés ici), catalogue: [lignes], prestations: [lignes] }] ;
 // humaines : [{ etape, entite_id }] (mise_en_route_etapes) ; profils : comptes de l'organisation ({ actif }) ;
 // demandesSite, documents, reservations : listes (ou nombres pour les deux premières) ; options : organisations.options ;
 // whatsapp : la ligne whatsapp_reglages de l'organisation, ou null.
@@ -53,7 +53,9 @@ export function calculerEtapes({ entreprises = [], humaines = [], profils = [], 
     lignes.push({ etape: "catalogue", entite_id: e.id, obligatoire: true, fait: formule || compte(e.prestations) > 0 });
   }
   lignes.push({ etape: "equipe", entite_id: null, obligatoire: false, fait: profils.filter((p) => p.actif !== false).length >= 2 });
-  lignes.push({ etape: "site", entite_id: null, obligatoire: false, fait: compte(demandesSite) > 0 });
+  // Site : seulement si une entreprise active a l'écran « Demandes du site » (publie sur un site, en excursions ou en transferts).
+  const avecSite = entreprises.some((e) => e.actif !== false && e.publie_site === true && ["excursions", "taxi"].includes(completerReglages(e.reglages || {}).fonctionnement));
+  if (avecSite) lignes.push({ etape: "site", entite_id: null, obligatoire: false, fait: compte(demandesSite) > 0 });
   if ((options || []).includes("whatsapp")) {
     const relie = !!(whatsapp && texte(whatsapp.numero) && !["ACCOUNT_OFFBOARDED", "PARTNER_REMOVED"].includes(whatsapp.etat_compte || ""));
     lignes.push({ etape: "whatsapp", entite_id: null, obligatoire: false, fait: relie });
@@ -69,14 +71,16 @@ export const estPrete = (lignes) => lignes.some((l) => l.entite_id) && lignes.fi
 // Ce que l'accueil montre, d'après les lignes de la base (etat_mise_en_route) :
 // les étapes de l'entreprise active, puis celles de l'organisation ; les lignes d'autres entreprises comptent dans le reste à faire.
 // `partenaires` : l'entreprise travaille avec des partenaires (le lien du catalogue mène alors à Partenaires).
-export function listeAccueil(lignes, { entiteId = null, partenaires = false } = {}) {
+// `site` : l'entreprise active a l'écran « Demandes du site » ; sinon l'étape Site s'affiche sans bouton (elle se fait dans une autre entreprise).
+export function listeAccueil(lignes, { entiteId = null, partenaires = false, site = true } = {}) {
   const etat = (cle) => lignes.some((l) => l.etape === cle && l.fait);
   const etapes = lignes.filter((l) => !ETATS.has(l.etape) && definition(l.etape));
   const visibles = etapes
     .filter((l) => l.entite_id === null || l.entite_id === entiteId)
     .map((l) => {
       const d = definition(l.etape);
-      return { ...l, libelle: d.libelle, aide: d.aide, humaine: !!d.humaine, lien: partenaires && d.lienPartenaires ? d.lienPartenaires : d.lien };
+      const lien = l.etape === "site" && !site ? null : partenaires && d.lienPartenaires ? d.lienPartenaires : d.lien;
+      return { ...l, libelle: d.libelle, aide: d.aide, humaine: !!d.humaine, lien };
     });
   const obligatoires = etapes.filter((l) => l.obligatoire);
   const autres = obligatoires.filter((l) => l.entite_id !== null && l.entite_id !== entiteId && !l.fait).length;
