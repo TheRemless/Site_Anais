@@ -2,6 +2,9 @@ name: CI
 
 on:
   pull_request: {}
+  # Deux PR vertes séparément peuvent rendre master rouge : la CI se rejoue sur master après chaque fusion.
+  push:
+    branches: [master]
 
 permissions:
   contents: read
