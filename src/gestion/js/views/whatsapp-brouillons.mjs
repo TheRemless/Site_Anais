@@ -44,10 +44,13 @@ export function synchroBrouillons({ store, libres, brouillons, champ = () => nul
   // R371-10 : la base a gardé une version tapée après celle-ci sur un autre appareil (cet appareil revient d'une frappe hors connexion).
   // Le plus récent reste en base et vient dans le champ s'il est libre ; le texte de cet appareil n'est pas perdu : le champ le propose
   // (« Remettre le texte de cet appareil »). Sous les doigts, rien ne bouge : la frappe suivante, plus récente, passera.
+  // Le texte a changé depuis l'envoi refusé : la frappe plus récente attend son tour, le champ reste « sale » (revue de code du 29.11 : sinon
+  // une relecture arrivée avant elle la remplaçait par la version de l'autre appareil).
   function perdu(cle, v, r) {
     const ref = lireCle(cle);
-    etats.set(cle, { base: r.maj_le || null, sale: false });
-    if (sousLesDoigts(ref.conversation_id) || texteLocal(ref) !== v.texte) return;
+    const encore = texteLocal(ref) === v.texte;
+    etats.set(cle, { base: r.maj_le || null, sale: !encore });
+    if (!encore || sousLesDoigts(ref.conversation_id)) return;
     ecrireLocal(ref, r.texte || "");
     if (!ref.proposition_id) libres.adopter(ref.conversation_id, r.texte || "", r.envoi_id);
     const s = champ(ref.conversation_id);

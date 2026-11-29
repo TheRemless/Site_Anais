@@ -85,3 +85,10 @@ export function enregistreurBrouillons({ ecrire, delai = DELAI_BROUILLON_MS, min
     taille: () => attente.size + enCours.size,
   };
 }
+
+// Âge d'une frappe en millisecondes, mesuré sur la seule horloge de cet appareil au moment de l'envoi (revue de code du 29.11.2026) : la base
+// en tire l'heure de la frappe sur la sienne. Un appareil qui retarde de 5 minutes n'est plus refusé 5 minutes durant. Sans heure : 0.
+export function ageFrappe(frappeLe, maintenant = Date.now()) {
+  const t = Date.parse(frappeLe || "");
+  return Number.isFinite(t) ? Math.max(0, Math.round(maintenant - t)) : 0;
+}

@@ -159,11 +159,25 @@ test("totaux de vente : prix × quantité, somme des services avec ou sans ferry
   assert.deepEqual(t([6063, 7127], [1001, 1002, 1004, 1008, 1016, 1032, 1064]), [6063]);
   assert.deepEqual(t([1234.5], [617.25]), [1234.5], "centimes");
   assert.deepEqual(t([5000], []), []);
-  // Pire cas borné : 60 éléments sans diviseur commun, un montant de près de 60 000 : rapide.
-  const debut = Date.now();
-  totauxDeVente([59999, 12345], Array.from({ length: 80 }, (_, i) => 1001 + i * 37));
-  totauxDeVente([600000], Array.from({ length: 80 }, (_, i) => 1001 + i * 37));
-  assert.ok(Date.now() - debut < 1500, `${Date.now() - debut} ms`);
+  // Pire cas borné : 60 éléments sans diviseur commun, un montant de près de 60 000. Garde sur le travail fait, pas sur un chrono
+  // (relecture de la PR 371, R371-14 : un chrono rougit au hasard sous charge) : chaque passe du calcul copie la table des sommes une fois.
+  const copie = Uint8Array.prototype.slice;
+  const passes = [];
+  Uint8Array.prototype.slice = function (...a) {
+    passes.push(this.length);
+    return copie.apply(this, a);
+  };
+  try {
+    totauxDeVente([59999, 12345], Array.from({ length: 80 }, (_, i) => 1001 + i * 37));
+    assert.ok(passes.length > 0 && passes.length <= 60, `${passes.length} passes, 60 éléments au plus`);
+    assert.ok(Math.max(...passes) <= 60_001, `table de ${Math.max(...passes)} cases, 60 000 au plus`);
+    passes.length = 0;
+    // Au-delà de 60 000 cases : pas de table, seulement les paires.
+    totauxDeVente([600000], Array.from({ length: 80 }, (_, i) => 1001 + i * 37));
+    assert.equal(passes.length, 0);
+  } finally {
+    Uint8Array.prototype.slice = copie;
+  }
 });
 
 test("totaux : un composant doit figurer dans le texte ; un montant rond sans composant reste montant_non_source", () => {
