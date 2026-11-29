@@ -364,10 +364,11 @@ export function reprendreClientModal(client, apres = () => {}) {
 }
 
 function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourClient = false }) {
-  const message = messageLien({ lien, langue, type, nom });
+  const langueOrganisation = (organisation() || {}).langue;
+  const message = messageLien({ lien, langue, type, nom, langueOrganisation });
   const zone = h("textarea", { id: "lien-texte", rows: 7, readonly: true });
   zone.value = message;
-  const objet = objetLien({ langue, type });
+  const objet = objetLien({ langue, type, langueOrganisation });
   let fermer;
   fermer = modal(
     titre,
