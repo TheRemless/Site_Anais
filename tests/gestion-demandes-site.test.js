@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { origineAdmise, lireOrigines, ORIGINES_DEFAUT, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
+import { origineAdmise, lireOrigines, siteDeRepli, repliPour, reglageTurnstile, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
 import { reponsePublique, bandeauPublic, choisirBandeau, enLigne, resumeWhatsApp } from "../supabase/functions/bandeau-site/calc.js";
 import { texteDemande, changements, reponseConfirmation, reponseRefus, imposerTotal, chiffresDemandes, trierDemandes, dateAnglaise, montantAnglais, cheminPage, titreOption, nomProduit } from "../src/gestion/js/demandes-site-calc.mjs";
 import { MODELES, texteBandeau, verifierBandeau, finProposee, etiquetteCarte, ligneBandeau, etatBandeau, libelleLien, pagesLien, TEXTE_MAX, TEXTE_REPLIE, estLong, nettoyerTexteLibre, longueurTexte } from "../src/gestion/js/bandeau-calc.mjs";
@@ -12,28 +12,36 @@ import { lireMessage } from "../src/gestion/js/demande-calc.mjs";
 const AJD = "2026-11-16";
 const corps = (o) => JSON.stringify({ brand: "secret", product_id: "4-islands", product: "4 Islands", option: "join-in-longtail", option_label: "Join-in longtail", date: "2026-11-18", adults: 2, children: 1, pickup: "Lanta Sand Resort", name: "Anna Keller", estimated_total: 3000, currency: "THB", ref: "FOUR-7K3Q", page_url: "https://secrettravelandtour.com/tours/4-islands/", message: "Booking request: 4 Islands – Join-in longtail\nDate: Wed 18 Nov 2026\nGuests: 2 adults, 1 child (age 7)\nName: Anna Keller", ...o });
 const erreurDe = (f) => { try { f(); return null; } catch (e) { return { code: e.code, champ: e.champ }; } };
+// Un site public de la table « sites » (migration 159), marques ouvertes : le contrôle de forme seul décide ici.
+const SITE = { id: "site-1", organisation_id: "00000000-0000-0000-0000-00000000a000", origines: ["https://secrettravelandtour.com", "https://www.secrettravelandtour.com"], marques: null, pages_privees: [], turnstile: false, turnstile_obligatoire: false };
 
-test("demande-site : seul le site (et la machine de développement) est une origine admise", () => {
-  assert.ok(origineAdmise("https://secrettravelandtour.com"));
-  assert.ok(origineAdmise("https://www.secrettravelandtour.com"));
-  assert.ok(origineAdmise("http://localhost:8080"));
-  assert.ok(origineAdmise("http://127.0.0.1:3000"));
-  for (const o of [null, "", "https://secrettravelandtour.com.evil.example", "http://secrettravelandtour.com", "https://evil.example", "http://localhost.evil.example", "null"]) assert.equal(origineAdmise(o), false, o);
+test("demande-site : seules les origines du site reconnu sont admises (la machine de développement, pour le repli seulement)", () => {
+  assert.ok(origineAdmise("https://secrettravelandtour.com", SITE));
+  assert.ok(origineAdmise("https://www.secrettravelandtour.com", SITE));
+  assert.equal(origineAdmise("http://localhost:8080", SITE), false);
+  const repli = siteDeRepli({ organisation: SITE.organisation_id, origines: "https://secrettravelandtour.com" });
+  assert.ok(origineAdmise("http://localhost:8080", repli));
+  assert.ok(origineAdmise("http://127.0.0.1:3000", repli));
+  for (const o of [null, "", "https://secrettravelandtour.com.evil.example", "http://secrettravelandtour.com", "https://evil.example", "http://localhost.evil.example", "null"]) {
+    assert.equal(origineAdmise(o, SITE), false, o);
+    assert.equal(origineAdmise(o, repli), false, o);
+  }
 });
 
 test("demande-site : une demande correcte donne la ligne à écrire, rien de plus", () => {
-  const l = lireDemande(corps({ extra: "ignoré", ip_empreinte: "x", statut: "confirmee", entite_id: "y" }), { aujourdhui: AJD });
-  assert.deepEqual(Object.keys(l).sort(), ["adultes", "date_service", "devise", "enfants", "heure", "marque", "message", "nom", "option_id", "option_titre", "page_url", "pickup", "produit", "produit_id", "ref", "telephone", "telephone_saisi", "total_estime"].sort());
+  const l = lireDemande(corps({ extra: "ignoré", ip_empreinte: "x", statut: "confirmee", entite_id: "y" }), { aujourdhui: AJD, site: SITE });
+  assert.deepEqual(Object.keys(l).sort(), ["adultes", "date_service", "devise", "enfants", "heure", "marque", "message", "nom", "option_id", "option_titre", "page_privee", "page_url", "pickup", "produit", "produit_id", "ref", "telephone", "telephone_saisi", "total_estime"].sort());
+  assert.equal(l.page_privee, null, "une demande du site public n'est pas d'une page privée");
   assert.equal(l.marque, "secret");
   assert.equal(l.date_service, "2026-11-18");
   assert.equal(l.adultes, 2);
   assert.equal(l.total_estime, 3000);
   assert.equal(l.message.split("\n").length, 4, "le message garde ses lignes");
-  assert.equal(lireDemande(corps({ brand: "taxi", product_id: "krabi-airport-koh-lanta", time: "14:30" }), { aujourdhui: AJD }).heure, "14:30");
+  assert.equal(lireDemande(corps({ brand: "taxi", product_id: "krabi-airport-koh-lanta", time: "14:30" }), { aujourdhui: AJD, site: SITE }).heure, "14:30");
 });
 
 test("demande-site : formats, tailles et types sont contrôlés", () => {
-  const o = { aujourdhui: AJD };
+  const o = { aujourdhui: AJD, site: SITE };
   // La forme seulement : l'existence de la marque (entreprise de l'organisation qui publie sur le site) est vérifiée dans la base.
   for (const brand of ["Secret", "../x", "a b", "x".repeat(41), 42, ["secret"]]) assert.deepEqual(erreurDe(() => lireDemande(corps({ brand }), o)), { code: "marque", champ: "brand" }, String(brand));
   assert.equal(lireDemande(corps({ brand: "ride-co" }), o).marque, "ride-co", "une marque d'un autre client passe le contrôle de forme");
@@ -58,7 +66,7 @@ test("demande-site : formats, tailles et types sont contrôlés", () => {
 });
 
 test("demande-site : le champ piège rempli par un robot donne « ok » sans rien écrire", () => {
-  assert.deepEqual(lireDemande(corps({ website: "http://spam.example" }), { aujourdhui: AJD }), { piege: true });
+  assert.deepEqual(lireDemande(corps({ website: "http://spam.example" }), { aujourdhui: AJD, site: SITE }), { piege: true });
 });
 
 test("demande-site : date valide entre hier et 400 jours ; IP posée par Cloudflare avant celle que le client peut écrire", () => {
@@ -71,7 +79,7 @@ test("demande-site : date valide entre hier et 400 jours ; IP posée par Cloudfl
 });
 
 test("demande-site : la notification dit la sortie, les personnes et le jour, jamais le nom ni l'hôtel", () => {
-  const l = lireDemande(corps(), { aujourdhui: AJD });
+  const l = lireDemande(corps(), { aujourdhui: AJD, site: SITE });
   const n = notification(l, AJD);
   assert.equal(n.titre, "Nouvelle demande du site");
   assert.equal(n.corps, "4 Islands (Join-in longtail), 2 adultes, 1 enfant, mercredi 18");
@@ -141,11 +149,11 @@ test("changements : ce qui diffère de la demande ; une heure que le site n'a pa
 });
 
 test("réponse de confirmation : anglais, récapitulatif, référence, changements dits", () => {
-  const sans = reponseConfirmation(D, { date: "2026-11-18", heure: "08:30", adultes: 2, enfants: 1, total: 3000, devise: "THB" }, { aujourdhui: AJD });
+  const sans = reponseConfirmation(D, { date: "2026-11-18", heure: "08:30", adultes: 2, enfants: 1, total: 3000, devise: "THB" }, { aujourdhui: AJD, site: SITE });
   assert.equal(sans, ["Hi Anna,", "", "Your booking is confirmed.", "", "4 Islands – Join-in longtail", "Wednesday 18 November, pickup 08:30", "2 adults, 1 child", "Pickup: Lanta Sand Resort", "Total: 3,000 THB", "", "Reference: FOUR-7K3Q"].join("\n"));
-  const avec = reponseConfirmation(D, { date: "2026-11-19", adultes: 2, enfants: 1, total: 3200, devise: "THB" }, { aujourdhui: AJD });
+  const avec = reponseConfirmation(D, { date: "2026-11-19", adultes: 2, enfants: 1, total: 3200, devise: "THB" }, { aujourdhui: AJD, site: SITE });
   assert.match(avec, /confirmed with these changes:\nDate: Thursday 19 November instead of Wednesday 18 November\nPrice: 3,200 THB instead of 3,000 THB/);
-  const taxi = reponseConfirmation({ ...D, marque: "taxi", produit: "Krabi Airport to Koh Lanta", option_titre: null, option_id: null }, { date: "2026-11-18", heure: "14:30", adultes: 2, enfants: 1, total: null }, { aujourdhui: AJD });
+  const taxi = reponseConfirmation({ ...D, marque: "taxi", produit: "Krabi Airport to Koh Lanta", option_titre: null, option_id: null }, { date: "2026-11-18", heure: "14:30", adultes: 2, enfants: 1, total: null }, { aujourdhui: AJD, site: SITE });
   assert.match(taxi, /Your transfer is confirmed\./);
   assert.match(taxi, /Payment in cash to the driver on the day\./);
   assert.ok(!/Total:/.test(taxi), "pas de total inventé");
@@ -155,14 +163,14 @@ test("réponse de confirmation : anglais, récapitulatif, référence, changemen
 test("réponse de confirmation à plusieurs services : chacun sa ligne, aucun faux changement", () => {
   const final = { services: [{ titre: "4 Islands", date: "2026-11-18", heure: "08:30", adultes: 2 }, { titre: "Koh Rok", date: "2026-11-20", adultes: 2 }], date: "2026-11-18", adultes: 2, total: 5000, devise: "THB" };
   assert.deepEqual(changements(D, final), []);
-  const r = reponseConfirmation(D, final, { aujourdhui: AJD });
+  const r = reponseConfirmation(D, final, { aujourdhui: AJD, site: SITE });
   assert.match(r, /Your booking is confirmed\.\n\n4 Islands, Wednesday 18 November, pickup 08:30, 2 adults\nKoh Rok, Friday 20 November, 2 adults\nPickup: Lanta Sand Resort\nTotal: 5,000 THB/);
 });
 
 test("réponse de refus : motif, autre date ou autre sortie, référence", () => {
-  const r = reponseRefus(D, { motif: "mer", alternative: { date: "2026-11-20", produit_id: "koh-phi-phi" } }, { aujourdhui: AJD });
+  const r = reponseRefus(D, { motif: "mer", alternative: { date: "2026-11-20", produit_id: "koh-phi-phi" } }, { aujourdhui: AJD, site: SITE });
   assert.match(r, /^Hi Anna,\n\nThank you for your request for 4 Islands on Wednesday 18 November\.\nUnfortunately the sea is too rough for this trip that day\.\nWe can offer Koh Phi Phi on Friday 20 November instead\.\nWould that work for you\?\n\nReference: FOUR-7K3Q$/);
-  assert.match(reponseRefus({ ...D, nom: "", ref: null }, {}, { aujourdhui: AJD }), /^Hi,\n[\s\S]*We hope to see you another time\.$/);
+  assert.match(reponseRefus({ ...D, nom: "", ref: null }, {}, { aujourdhui: AJD, site: SITE }), /^Hi,\n[\s\S]*We hope to see you another time\.$/);
 });
 
 test("imposerTotal : le prix convenu devient le total des lignes, l'écart sur la première ligne chiffrée", () => {
@@ -330,19 +338,55 @@ test("contrats du site : les deux documents existent et donnent l'adresse des fo
   assert.match(bandeau, /functions\/v1\/bandeau-site/);
 });
 
-test("demande-site : les adresses du site viennent de SITE_ORIGINES, celui d'Anaïs sans réglage", () => {
-  assert.deepEqual(lireOrigines(undefined), ORIGINES_DEFAUT);
-  assert.deepEqual(lireOrigines("http://ride.example, https://ride.example/chemin, javascript:x"), ORIGINES_DEFAUT, "rien de valable");
-  const o = lireOrigines(" https://Ride.example/ ,https://www.ride.example,https://ride.example");
-  assert.deepEqual(o, ["https://ride.example", "https://www.ride.example"]);
-  assert.ok(origineAdmise("https://ride.example", o));
-  assert.ok(origineAdmise("http://localhost:8080", o), "la machine de développement reste admise");
-  assert.equal(origineAdmise("https://secrettravelandtour.com", o), false, "un client ne reçoit pas les demandes du site d'Anaïs");
-  const page = (url, origines) => lireDemande(corps({ page_url: url }), { aujourdhui: AJD, origines }).page_url;
-  assert.equal(page("https://ride.example/tours/a/?x=1", o), "https://ride.example/tours/a/?x=1");
-  assert.equal(page("https://ride.example.evil.example/", o), null);
-  assert.equal(page("https://secrettravelandtour.com/tours/", o), null);
-  assert.equal(page("https://secrettravelandtour.com/tours/"), "https://secrettravelandtour.com/tours/");
+test("demande-site : repli transitoire SITE_ORGANISATION et SITE_ORIGINES, sans organisation ni adresse par défaut", () => {
+  assert.deepEqual(lireOrigines(undefined), []);
+  assert.deepEqual(lireOrigines("http://ride.example, https://ride.example/chemin, javascript:x"), [], "rien de valable");
+  assert.deepEqual(lireOrigines(" https://Ride.example/ ,https://www.ride.example,https://ride.example"), ["https://ride.example", "https://www.ride.example"]);
+  assert.equal(siteDeRepli({}), null, "sans SITE_ORGANISATION, pas de repli");
+  assert.equal(siteDeRepli({ organisation: "zwald" }), null, "un identifiant qui n'est pas un uuid non plus");
+  const repli = siteDeRepli({ organisation: "11111111-1111-1111-1111-111111111111", origines: "https://ride.example" });
+  assert.equal(repli.marques, null, "le repli sert toutes les entreprises de l'organisation qui publient, comme avant");
+  assert.equal(repliPour(repli, "https://ride.example"), repli);
+  assert.equal(repliPour(repli, "http://localhost:8080"), repli);
+  assert.equal(repliPour(repli, "https://secrettravelandtour.com"), null, "un client ne reçoit pas les demandes d'un autre site");
+  assert.equal(repliPour(null, "https://ride.example"), null);
+  const site = { ...SITE, origines: ["https://ride.example"] };
+  const page = (url, s = site, origine = null) => lireDemande(corps({ page_url: url }), { aujourdhui: AJD, site: s, origine }).page_url;
+  assert.equal(page("https://ride.example/tours/a/?x=1"), "https://ride.example/tours/a/?x=1");
+  assert.equal(page("https://ride.example.evil.example/"), null);
+  assert.equal(page("https://secrettravelandtour.com/tours/"), null);
+  assert.equal(page("https://secrettravelandtour.com/tours/", SITE), "https://secrettravelandtour.com/tours/");
+  assert.equal(page("https://ride.example/x/", null), null, "sans site, aucune page n'est gardée");
+});
+
+test("demande-site : les marques du site bornent la demande", () => {
+  const site = { ...SITE, marques: ["secret"] };
+  assert.equal(lireDemande(corps({}), { aujourdhui: AJD, site }).marque, "secret");
+  assert.deepEqual(erreurDe(() => lireDemande(corps({ brand: "taxi" }), { aujourdhui: AJD, site })), { code: "marque", champ: "brand" });
+  const entites = [{ id: "e1", nom: "A", slug: "secret" }, { id: "e2", nom: "B", slug: "taxi" }];
+  assert.equal(choisirEntite({ marque: "taxi", entites, marques: ["secret"] }).reponse.corps.field, "brand", "une entreprise qui publie mais hors du site ne reçoit rien");
+  assert.equal(choisirEntite({ marque: "taxi", entites, marques: null }).entite, entites[1]);
+});
+
+test("demande-site : clé Turnstile par site (Vault), le secret d'environnement seulement en repli pour son organisation", () => {
+  const env = { organisation: SITE.organisation_id, secret: "cle-env", obligatoire: "1" };
+  assert.deepEqual(reglageTurnstile({ ...SITE, turnstile: true }, {}), { source: "vault", obligatoire: false });
+  assert.deepEqual(reglageTurnstile({ ...SITE, turnstile: true, turnstile_obligatoire: true }, {}), { source: "vault", obligatoire: true });
+  assert.deepEqual(reglageTurnstile(SITE, env), { source: "env", obligatoire: true }, "Zwald garde TURNSTILE_SECRET tant que sa clé n'est pas dans Vault");
+  assert.deepEqual(reglageTurnstile({ ...SITE, organisation_id: "11111111-1111-1111-1111-111111111111" }, env), { source: null, obligatoire: false }, "un autre client n'hérite jamais de la clé de Zwald");
+  assert.deepEqual(reglageTurnstile(SITE, {}), { source: null, obligatoire: false });
+  assert.deepEqual(reglageTurnstile(null, env), { source: null, obligatoire: false });
+});
+
+test("demande-site : notification dans la langue de la personne", () => {
+  const l = lireDemande(corps(), { aujourdhui: AJD, site: SITE });
+  assert.deepEqual(notification(l, AJD, "Ride Co", { langue: "en" }), { titre: "New request Ride Co", corps: "4 Islands (Join-in longtail), 2 adults, 1 child, Wednesday 18", tag: "demande-site-secret" });
+  assert.equal(notification({ ...l, date_service: "2026-11-17" }, AJD, "", { langue: "en" }).corps.endsWith("tomorrow"), true);
+  assert.equal(notification(l, AJD, "", { langue: "en" }).titre, "New website request");
+  assert.equal(notification(l, AJD, "Ride Co", { langue: "th" }).titre, "Nouvelle demande Ride Co", "une langue sans texte : le français");
+  assert.match(notification({ ...l, date_service: "2027-01-05" }, AJD, "", { langue: "en" }).corps, /Tuesday 5 January$/);
+  const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
+  assert.match(src, /select\("user_id, actif, super_admin, langue"\)\.eq\("organisation_id", organisation\)/, "la langue est lue avec le profil, dans l'organisation du site");
 });
 
 test("demande du site : limite par organisation, puis marque de l'organisation (choisirEntite, fonction demande-site)", () => {
@@ -356,7 +400,7 @@ test("demande du site : limite par organisation, puis marque de l'organisation (
   // La fonction compte les demandes des seules entreprises de l'organisation et passe par choisirEntite.
   const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
   assert.match(src, /\.in\("entite_id", ids\)\.gte\("created_at", depuis\(LIMITE_TOTALE\.minutes\)\)/);
-  assert.match(src, /choisirEntite\(\{ marque: ligne\.marque, entites: entites\.data/);
+  assert.match(src, /choisirEntite\(\{ marque: ligne\.marque, entites: entites\.data, marques: site\.marques/);
   assert.doesNotMatch(src, /entite\.data/);
 });
 

@@ -14,7 +14,8 @@
 --      chiffrée au repos et dans chaque copie de la base (sauvegarde, export d'une organisation), la clé de chiffrement n'est pas dans la base.
 --   3. bandeaux_site.sections : la liste fixe de la migration 30 (islands, activities, transfers, rental, taxi) est rouverte ; une section doit être
 --      celle d'un site de l'organisation (controler_sections_bandeau). Une organisation sans site garde la liste de départ.
---   4. demandes_site.page_privee : la fonction écrit si la demande vient d'une page privée du site. L'écran n'a plus à recopier les adresses du carnet.
+--   4. demandes_site.page_privee : la fonction y écrit le libellé de la page privée d'où vient la demande (null sinon). L'écran le montre et n'a plus
+--      à recopier les adresses du carnet ; la notification le met en tête.
 --   5. Reprise de Zwald (rejouable sans effet) : sa ligne « sites » reprend les adresses, les marques et l'exception du carnet ZTP d'aujourd'hui,
 --      les demandes déjà reçues des pages du carnet sont marquées page_privee, et le réglage site_url de l'entreprise « secret » reprend l'adresse
 --      que l'écran « Proposer une excursion » écrivait en dur (SITE_SECRET).
@@ -67,10 +68,10 @@ begin
     if jsonb_typeof(p) <> 'object' or jsonb_typeof(p->'origines') <> 'array' or jsonb_typeof(p->'marques') <> 'array'
       or jsonb_array_length(p->'origines') not between 1 and 5 or jsonb_array_length(p->'marques') not between 1 and 10
       or coalesce(p->>'chemin', '') !~ '^/[a-z0-9-]{1,40}/$'
-      or (p ? 'libelle' and (jsonb_typeof(p->'libelle') <> 'string' or length(p->>'libelle') > 40))
+      or jsonb_typeof(p->'libelle') is distinct from 'string' or length(trim(p->>'libelle')) not between 1 and 40
       or exists (select 1 from jsonb_array_elements(p->'origines') x where jsonb_typeof(x) <> 'string' or x #>> '{}' !~ '^https://[a-z0-9.-]+\.[a-z]{2,}(:[0-9]{1,5})?$')
       or exists (select 1 from jsonb_array_elements(p->'marques') x where jsonb_typeof(x) <> 'string' or not ((x #>> '{}') = any (new.marques))) then
-      raise exception 'Page privée mal formée (origines https, chemin « /nom/ », marques du site, libellé de 40 caractères au plus)' using errcode = '23514';
+      raise exception 'Page privée mal formée (origines https, chemin « /nom/ », marques du site, libellé de 1 à 40 caractères)' using errcode = '23514';
     end if;
     toutes := toutes || array(select jsonb_array_elements_text(p->'origines'));
   end loop;
@@ -202,7 +203,7 @@ drop trigger if exists controler_sections_bandeau on bandeaux_site;
 create trigger controler_sections_bandeau before insert or update of sections, entite_id on bandeaux_site for each row execute function controler_sections_bandeau();
 
 -- 4. Demande venue d'une page privée ----------------------------------------------------------------------------------------------------------------------
-alter table demandes_site add column if not exists page_privee boolean not null default false;
+alter table demandes_site add column if not exists page_privee text check (page_privee is null or length(page_privee) between 1 and 40);
 
 -- 5. Reprise de Zwald (rejouable : rien n'est écrit deux fois, une valeur réglée depuis n'est pas écrasée) --------------------------------------------------
 do $$
@@ -222,8 +223,8 @@ begin
   end if;
   -- Une demande reçue ne se modifie jamais (déclencheur figer de la migration 30) : il est coupé le temps de cette seule écriture, dans la transaction.
   alter table demandes_site disable trigger figer;
-  update demandes_site d set page_privee = true
-  where not d.page_privee and d.page_url ~ '^https://(www\.)?zwaldtravelplanner\.com/carnet/' -- code-en-dur: reprise Zwald
+  update demandes_site d set page_privee = 'Carnet ZTP' -- code-en-dur: reprise Zwald
+  where d.page_privee is null and d.page_url ~ '^https://(www\.)?zwaldtravelplanner\.com/carnet/' -- code-en-dur: reprise Zwald
     and d.entite_id in (select id from entites where organisation_id = zwald);
   alter table demandes_site enable trigger figer;
   update reglages r set valeur = r.valeur || jsonb_build_object('site_url', 'https://secrettravelandtour.com') -- code-en-dur: reprise Zwald

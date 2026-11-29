@@ -61,7 +61,7 @@ export function contexteProposition(dossier) {
   const charges = nomsCharges({ secret, taxi: taxiE });
   const liste = possibilites(prestations.filter((p) => p.entite_id === secret.id), { noms, deja, enfants, jours: libres });
   if (!liste.length) return null;
-  return { dossier, client, liste, noms, charges, sejour: s, libres, taxi: marque === "taxi", devise: reglagesDe(secret.id).devise || "THB" };
+  return { dossier, client, liste, noms, charges, sejour: s, libres, taxi: marque === "taxi", devise: reglagesDe(secret.id).devise || "THB", site: reglagesDe(secret.id).site_url || "" };
 }
 
 // Fiches partenaires de Secret et de Taxi lisibles (partenaires.lire) et conversations WhatsApp chargées.
@@ -77,12 +77,12 @@ export function boutonProposerExcursion({ dossier, conversation = null, classe =
 }
 
 function ouvrirProposition(ctx, conversationDonnee) {
-  const { dossier, client, liste, noms, charges, taxi, devise } = ctx;
+  const { dossier, client, liste, noms, charges, taxi, devise, site } = ctx;
   const max = taxi ? MAX_TAXI : MAX;
   let choisis = choixParDefaut(liste, max);
   let modifie = false;
   const prenom = (client && (client.prenom || client.nom)) || "";
-  const message = () => messageExcursions(liste.filter((x) => choisis.includes(x.prestation.id)), { prenom, devise, taxi });
+  const message = () => messageExcursions(liste.filter((x) => choisis.includes(x.prestation.id)), { prenom, devise, taxi, site });
 
   const zone = h("textarea", { id: "excursion-message", rows: 14, maxlength: 3000 });
   zone.value = message();

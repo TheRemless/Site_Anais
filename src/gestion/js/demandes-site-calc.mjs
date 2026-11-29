@@ -338,19 +338,25 @@ export function imposerTotal(lignes, total) {
   return lignes.map((l) => (l !== premiere ? l : juste ? { ...l, unite: parUnite } : { ...l, unite: Math.round(montant * 100) / 100, qte: 1 }));
 }
 
-// ---- Demandes venues d'une page privée du carnet de ZTP ----------------------------------------------------------------------
-// Une page « /carnet/… » du site de ZTP envoie sa demande à la même fonction que le site Secret (brand « secret » : elle arrive dans Secret).
-// On la reconnaît à l'adresse de la page (page_url), jamais à un mot du texte : le client ne voit pas le nom de Secret sur ces pages.
-// Une demande est « du carnet » si sa page est sur l'origine d'un site de ZTP ET sous le chemin du carnet : le chemin seul ne suffit pas (une page /carnet/ du site
-// Secret n'est pas un carnet). La fonction ne garde d'ailleurs page_url que si elle est sur l'origine de la requête.
-export function estCarnet(d) {
+// ---- Demandes venues d'une page privée d'un site (le carnet de ZTP chez Zwald) ----------------------------------------------------------
+// Une page privée envoie sa demande à la même fonction que le site public. La fonction écrit dans page_privee le libellé de la page (« Carnet ZTP »),
+// tiré de la ligne « sites » de l'organisation (migration 159) : on la reconnaît à ce champ, jamais à un mot du texte (le client ne voit pas le nom de
+// l'entreprise sur ces pages). Une ligne sans le champ (lue avant la migration 159) se reconnaît encore à son adresse : origine des pages du carnet ET
+// chemin du carnet (carnet-produits.mjs, repli transitoire). Le chemin seul ne suffit pas.
+const parAdresse = (d) => {
   try {
     const u = new URL(d && d.page_url);
     return ORIGINES_CARNET.includes(u.origin) && u.pathname.startsWith(CHEMIN_CARNET);
   } catch {
     return false;
   }
+};
+export function estCarnet(d) {
+  if (d && Object.prototype.hasOwnProperty.call(d, "page_privee")) return typeof d.page_privee === "string" && d.page_privee.trim() !== "";
+  return parAdresse(d);
 }
+// Le libellé montré sur la carte d'une demande d'une page privée : celui que l'organisation a donné à la page (l'écran le passe par tr(), « Carnet ZTP » a sa traduction), ou « Carnet ZTP » pour une ligne d'avant la migration 159.
+export const libelleCarnet = (d) => (!estCarnet(d) ? "" : typeof (d && d.page_privee) === "string" ? d.page_privee.trim() : "Carnet ZTP"); // code-en-dur: repli transitoire L12
 // La demande comme Gestion la tarife : un enfant d'une sortie du carnet plus âgé que le barème de la sortie compte adulte (ajusterAgesCarnet). Les adultes, enfants et
 // bébés viennent du message (agesDuMessage), comme dans la fenêtre de création, et non du compteur de la table qui compte tous les enfants : une seule source
 // pour tous les chemins (fenêtre de création, changements, réponse de confirmation).

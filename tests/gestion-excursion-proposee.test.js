@@ -195,7 +195,9 @@ test("question 7 : client de Taxi, le texte de Jérémy mot pour mot, deux ou tr
   const liste = possibilites([presta("4 Islands by longtail", { prix_vente: 1000 }), presta("Thai cooking class", { famille: "activite", prix_vente: 1650 }), presta("Elephant sanctuary, half day", { famille: "activite", prix_vente: 1800 })]);
   const choisis = liste.filter((x) => choixParDefaut(liste, 3).includes(x.prestation.id));
   assert.equal(choisis.length, 3);
-  const texte = messageExcursions(choisis, { prenom: "Ben", taxi: true });
+  // Le site de Secret vient de son réglage site_url (repris par la migration 159), plus d'une adresse écrite dans le code.
+  const SITE = "https://secrettravelandtour.com";
+  const texte = messageExcursions(choisis, { prenom: "Ben", taxi: true, site: SITE });
   assert.equal(
     texte,
     [
@@ -210,7 +212,12 @@ test("question 7 : client de Taxi, le texte de Jérémy mot pour mot, deux ou tr
   // Le message part juste après le voucher : ni « Hello » ni prénom, même quand il est connu.
   assert.doesNotMatch(texte, /Hello|Ben|Nani|Anaïs|Best|Regards|Cheers|net|commission|Secret Travel/i);
   assert.doesNotMatch(JSON.stringify(MODELES.taxi), /[—–]|\{prenom\}/);
-  assert.equal(messageExcursions(choisis.slice(0, 2), { taxi: true }).split("\n").length, 5);
+  assert.equal(messageExcursions(choisis.slice(0, 2), { taxi: true, site: SITE }).split("\n").length, 5);
+  // Sans site réglé (une autre agence), la ligne des sorties est omise : jamais l'adresse d'un autre client.
+  const sans = messageExcursions(choisis.slice(0, 2), { taxi: true });
+  assert.equal(sans.split("\n").length, 4);
+  assert.doesNotMatch(sans, /https?:|secrettravelandtour/);
+  assert.equal(messageExcursions(choisis.slice(0, 2), { taxi: true, site: "https://site.example/" }).split("\n")[3], "All our tours: https://site.example/tours/");
 });
 
 test("question 7 : chez Taxi, le bouton n'apparaît qu'une fois le voucher du transfert envoyé au client ; Secret ne change pas", async () => {
@@ -277,9 +284,15 @@ test("page du site : nom de la page et de l'option, lien vers la page", async ()
   const page = PRODUITS_SITE.find((p) => p.id === "4-islands");
   const tarif = page.options[0].tarifs[0];
   const [x] = possibilites([presta(tarif.prestation, { libelle: tarif.libelle })]);
-  const texte = messageExcursions([x], { prenom: "Lea" });
+  const texte = messageExcursions([x], { prenom: "Lea", site: "https://secrettravelandtour.com" });
   assert.match(texte, new RegExp(`\\*4 Islands: ${page.options[0].titre}\\*`));
   assert.match(texte, /https:\/\/secrettravelandtour\.com\/tours\/4-islands\//);
+  assert.doesNotMatch(messageExcursions([x], { prenom: "Lea" }), /https?:/, "sans site réglé, pas de lien");
+  assert.doesNotMatch(messageExcursions([x], { prenom: "Lea", site: "javascript:alert(1)" }), /javascript|https?:/, "une adresse qui n'est pas un site https est ignorée");
+  // L'écran passe le réglage site_url de l'entreprise qui propose.
+  const vue = lire("views/proposer-excursion.mjs");
+  assert.match(vue, /site: reglagesDe\(secret\.id\)\.site_url \|\| ""/);
+  assert.match(vue, /messageExcursions\(.*, \{ prenom, devise, taxi, site \}\)/);
 });
 
 test("modèles : chaque famille en a un, sans tiret d'incise, sans fait hors registre connu", async () => {

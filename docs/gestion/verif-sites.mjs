@@ -61,8 +61,8 @@ ok(JSON.stringify(sZ.marques) === JSON.stringify(["secret", "taxi"]), "les marqu
 ok(JSON.stringify(sZ.sections) === JSON.stringify(["islands", "activities", "transfers", "rental", "taxi"]), "les sections de la migration 30");
 const pZ = sZ.pages_privees[0];
 ok(sZ.pages_privees.length === 1 && pZ.chemin === "/carnet/" && JSON.stringify(pZ.marques) === '["secret"]' && pZ.libelle === "Carnet ZTP" && pZ.origines.includes("https://zwaldtravelplanner.com") && pZ.origines.includes("https://www.zwaldtravelplanner.com"), "l'exception du carnet ZTP : ses deux origines, /carnet/, Secret seulement");
-ok((await un("select page_privee from demandes_site where id = $1", [dCarnet])).page_privee === true, "une demande déjà reçue du carnet est marquée page privée");
-ok((await un("select page_privee from demandes_site where id = $1", [dSite])).page_privee === false, "une demande du site Secret ne l'est pas");
+ok((await un("select page_privee from demandes_site where id = $1", [dCarnet])).page_privee === "Carnet ZTP", "une demande déjà reçue du carnet porte le libellé de sa page privée");
+ok((await un("select page_privee from demandes_site where id = $1", [dSite])).page_privee === null, "une demande du site Secret n'en porte pas");
 ok((await un("select valeur->>'site_url' u from reglages where entite_id = $1", [ent.secret])).u === "https://secrettravelandtour.com", "le réglage site_url de Secret reprend l'adresse des liens d'excursion");
 ok((await un("select valeur ? 'site_url' x from reglages where entite_id = $1", [ent.taxi]))?.x !== true, "Taxi ne reçoit pas de site_url");
 await db.exec(`update reglages set valeur = valeur || '{"site_url":"https://autre.example"}' where entite_id = '${ent.secret}'`);
@@ -99,9 +99,10 @@ ok(!(await comme("marc", siteB, [ORG_B, ["https://zwaldtravelplanner.com"], ["ag
 ok(!(await comme("lea", siteB, [ORG_B, ["https://lea.example"], ["agence"], []])).ok, "une employée d'Agence Test ne crée pas de site");
 ok(!(await comme("marc", siteB, [ORG_B, ["http://agence-test.example/chemin"], ["agence"], []])).ok, "une origine sans https ou avec un chemin est refusée");
 const malForme = `update sites set pages_privees = $1::jsonb where id = '${idB}'`;
-ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "carnet", marques: ["agence"] }])])).ok, "une page privée sans chemin « /nom/ » est refusée");
-ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "/carnet/", marques: ["secret"] }])])).ok, "une page privée vers une marque hors du site est refusée");
-ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://agence-test.example"], chemin: "/carnet/", marques: ["agence"] }])])).ok, "une origine à la fois site et page privée est refusée");
+ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "/carnet/", marques: ["agence"] }])])).ok, "une page privée sans libellé est refusée");
+ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "carnet", marques: ["agence"], libelle: "Guide" }])])).ok, "une page privée sans chemin « /nom/ » est refusée");
+ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive.example"], chemin: "/carnet/", marques: ["secret"], libelle: "Guide" }])])).ok, "une page privée vers une marque hors du site est refusée");
+ok(!(await comme("marc", malForme, [JSON.stringify([{ origines: ["https://agence-test.example"], chemin: "/carnet/", marques: ["agence"], libelle: "Guide" }])])).ok, "une origine à la fois site et page privée est refusée");
 ok((await comme("marc", malForme, [JSON.stringify([{ origines: ["https://prive-b.example"], chemin: "/guide/", marques: ["agence"], libelle: "Guide" }])])).ok, "une page privée bien formée est admise");
 
 const lit = async (u) => ((await comme(u, "select organisation_id from sites")).rows || []).map((r) => r.organisation_id);
