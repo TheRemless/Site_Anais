@@ -255,6 +255,26 @@ ok(!r.ok, "la base borne la longueur même pour la clé de service");
 r = await db.query("update agent_memoire set entite_id = $1 where entite_id = $2 and client_id is null", [ent.taxi, ent.secret]).then(() => ({ ok: true }), (e) => ({ ok: false, err: e.message }));
 ok(!r.ok && /memoire_deplacement_interdit/.test(r.err), "un souvenir ne change jamais d'entreprise");
 
+console.log("== Plafond en caractères (R385-02) ==");
+{
+  // 8 souvenirs de 150 caractères = 1 200, le plafond relu pour un client : le suivant est refusé « plein ».
+  const max = await client(ent.secret, "Max Exemple");
+  for (let k = 0; k < 8; k++) {
+    const a = await comme("anais", "select memoire_ajouter($1, $2, $3) r", [ent.secret, `Souvenir ${String.fromCharCode(97 + k)} `.padEnd(150, "y"), max]);
+    if (!a.ok) console.log("    ", a.err);
+  }
+  const plein = await comme("anais", "select memoire_ajouter($1, $2, $3) r", [ent.secret, "Un de plus pour ce client", max]);
+  ok(!plein.ok && /memoire_refusee:plein/.test(plein.err), "1 200 caractères par client : le suivant est refusé « plein », rien n'est gardé sans être relu");
+  const total = Number((await un("select sum(length(texte)) n from agent_memoire where client_id = $1", [max])).n);
+  ok(total === 1200, `total gardé pour ce client : ${total} caractères`);
+  const id = (await un("select id from agent_memoire where client_id = $1 limit 1", [max])).id;
+  const plusLong = await comme("anais", "select memoire_modifier($1, $2) r", [id, "z".repeat(160)]);
+  ok(!plusLong.ok && /memoire_refusee:plein/.test(plusLong.err), "une modification qui ferait dépasser est refusée aussi");
+  const plusCourt = await comme("anais", "select memoire_modifier($1, $2) r", [id, "Préfère le bateau du matin"]);
+  ok(plusCourt.ok, "une modification plus courte passe");
+  await db.query("delete from clients where id = $1", [max]);
+}
+
 console.log("== Mêmes refus en base et dans le code (phrase par phrase) ==");
 {
   // Les phrases du banc de la relecture R385-04 (tests/fixtures/memoire-filtres.json) : la base et le code (agent-memoire.mjs, copie de

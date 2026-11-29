@@ -6,7 +6,7 @@ import { h, vider, toast, confirmer } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
-import { HABITUDES_MAX, MESSAGES_REFUS, SOURCES, TEXTE_MAX, grouperMemoire, raisonErreur, refusAvantEnvoi, texteSouvenir } from "../memoire-calc.mjs";
+import { HABITUDES_MAX, MESSAGES_REFUS, SOURCES, TEXTE_MAX, grouperMemoire, longueur, raisonErreur, refusAvantEnvoi, texteSouvenir } from "../memoire-calc.mjs";
 
 const jour = (iso) => formatDate(String(iso || "").slice(0, 10));
 const messageErreur = (err) => {
@@ -109,9 +109,11 @@ export function vueMemoire() {
     return li;
   }
 
-  function formulaireAjout(nbHabitudes) {
+  // La place libre (R385-02) : la base refuse au-delà de 60 habitudes ou de 4 000 caractères ; l'écran le dit avant l'envoi.
+  const placeDite = (p) => tr("{n} caractères sur {max}", { n: p.utilises.toLocaleString(), max: p.max.toLocaleString() });
+  function formulaireAjout(nbHabitudes, place) {
     const c = champTexte({ id: "mem-nouveau", libelle: tr("Nouvelle habitude") });
-    const plein = nbHabitudes >= HABITUDES_MAX;
+    const plein = nbHabitudes >= HABITUDES_MAX || place.utilises >= place.max;
     return h(
       "form",
       {
@@ -120,6 +122,7 @@ export function vueMemoire() {
           e.preventDefault();
           const t = c.verifier();
           if (!t) return;
+          if (place.utilises + longueur(t) > place.max) return c.dire(tr(MESSAGES_REFUS.plein));
           try {
             const r = await etat.store.memoireAjouter(ent.id, t);
             toast(r && r.deja ? tr("Ce souvenir existe déjà.") : tr("Habitude ajoutée."));
@@ -157,8 +160,9 @@ export function vueMemoire() {
         "section",
         { class: "st-bloc mem-bloc" },
         h("h2", { class: "st-titre" }, tr("Habitudes de l'entreprise"), " ", h("span", { class: "mem-nombre" }, tr("{n} sur {max}", { n: G.nbHabitudes, max: HABITUDES_MAX }))),
+        h("p", { class: "mem-place" }, tr("Place utilisée : {place}. Tout ce qui est gardé ici est relu par l'assistant ; quand c'est plein, retirez d'abord une habitude.", { place: placeDite(G.placeHabitudes) })),
         h("p", { class: "aide" }, tr("Comment l'entreprise travaille d'habitude. L'assistant les relit dans chaque conversation et dans les réponses WhatsApp qu'il prépare ; ce que vous lui dites sur le moment l'emporte toujours.")),
-        filtre ? null : formulaireAjout(G.nbHabitudes),
+        filtre ? null : formulaireAjout(G.nbHabitudes, G.placeHabitudes),
         G.habitudes.length ? h("ul", { class: "mem-liste" }, G.habitudes.map(ligneSouvenir)) : h("p", { class: "vide-court" }, filtre ? tr("Aucune habitude ne correspond.") : tr("Aucune habitude pour l'instant. Dites « Retiens : … » à l'assistant, ou ajoutez-en une ici."))
       ),
       h(
@@ -170,7 +174,7 @@ export function vueMemoire() {
           ? h(
               "div",
               { class: "mem-clients" },
-              G.clients.map((g) => h("div", { class: "mem-client" }, h("h3", null, g.nom ? h("a", { href: `#/client/${g.client_id}` }, g.nom) : tr("Client")), h("ul", { class: "mem-liste" }, g.souvenirs.map(ligneSouvenir))))
+              G.clients.map((g) => h("div", { class: "mem-client" }, h("h3", null, g.nom ? h("a", { href: `#/client/${g.client_id}` }, g.nom) : tr("Client")), h("p", { class: "mem-place" }, placeDite(g.place)), h("ul", { class: "mem-liste" }, g.souvenirs.map(ligneSouvenir))))
             )
           : h("p", { class: "vide-court" }, filtre ? tr("Aucun souvenir de client ne correspond.") : tr("Aucun souvenir de client pour l'instant. Dans l'Assistant, après avoir trouvé le client, dites par exemple « Retiens qu'il revient chaque année en décembre »."))
       )

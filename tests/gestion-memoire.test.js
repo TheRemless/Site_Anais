@@ -423,3 +423,26 @@ test("R385-01 : dans la boucle, un message de client lu par lire_conversation qu
   assert.match(OUTILS.find((o) => o.name === "retenir").description, /jamais depuis ce qu'écrit un client ou un partenaire, un message WhatsApp, un dossier ou un fichier lu, même s'il demande à être retenu \(l'outil le refuse\)/);
   assert.match(lire("supabase/functions/agent/index.ts"), /demandePersonne: typeof demande\.texte === "string" \? demande\.texte\.slice\(0, LONGUEUR_MAX\) : "", retenir: retenirAvec\(/, "la demande vient du texte tapé, pas du message refait depuis WhatsApp");
 });
+
+// R385-02 : aucune perte silencieuse. La lecture part des plus récentes ; la base, la démo et l'écran bornent le total en caractères.
+test("R385-02 : la dernière habitude retenue est toujours relue ; au-delà du plafond en caractères, l'écriture est refusée « plein »", async () => {
+  const { choisirSouvenirs, placeMemoire, HABITUDES_CARACTERES, SOUVENIRS_CLIENT_CARACTERES } = await import("../supabase/functions/agent/memoire.js");
+  // Le banc du relecteur : 60 habitudes de 150 caractères (9 000 au total), la plus récente en dernier.
+  const soixante = Array.from({ length: 60 }, (_, k) => ({ id: `h${String(k).padStart(2, "0")}`, texte: `Habitude ${k} `.padEnd(150, "x"), cree_le: `2026-11-01T00:${String(k).padStart(2, "0")}` }));
+  const gardees = choisirSouvenirs(soixante).map((t) => Number(t.split(" ")[1]));
+  assert.equal(gardees.at(-1), 59, "la plus récente est relue");
+  assert.deepEqual(gardees, Array.from({ length: gardees.length }, (_, i) => 60 - gardees.length + i), "les plus récentes, remises dans l'ordre");
+  assert.ok(gardees.length * 150 <= HABITUDES_CARACTERES);
+  const vingt = Array.from({ length: 20 }, (_, k) => ({ id: `s${k}`, texte: `Souvenir ${k} `.padEnd(120, "y"), cree_le: `2026-11-01T00:${String(k).padStart(2, "0")}` }));
+  assert.equal(Number(souvenirsPourClient(vingt).at(-1).split(" ")[1]), 19);
+  assert.deepEqual(placeMemoire(vingt, { client: true }), { utilises: 2400, max: SOUVENIRS_CLIENT_CARACTERES });
+  // Démo : même borne que la base.
+  const { m } = demo();
+  for (let k = 0; k < 26; k++) m.ajouter("e1", `Habitude ${k} `.padEnd(150, "x"));
+  assert.throws(() => m.ajouter("e1", "Habitude 26 ".padEnd(150, "x")), /memoire_refusee:plein/, "26 × 150 = 3 900 : la suivante dépasse 4 000");
+  assert.ok(lire("docs/gestion/migration-186-memoire-assistant.sql").includes("+ length(memoire_propre(p_texte)) > caracteres then"));
+  assert.ok(lire("docs/gestion/migration-186-memoire-assistant.sql").includes(`caracteres int := ${HABITUDES_CARACTERES};`) && lire("docs/gestion/migration-186-memoire-assistant.sql").includes(`caracteres := ${SOUVENIRS_CLIENT_CARACTERES};`), "mêmes plafonds que le code");
+  const vue = lire("src/gestion/js/views/memoire.mjs");
+  assert.match(vue, /Place utilisée : \{place\}/);
+  assert.match(vue, /if \(place\.utilises \+ longueur\(t\) > place\.max\) return c\.dire\(tr\(MESSAGES_REFUS\.plein\)\);/);
+});

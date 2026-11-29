@@ -157,24 +157,30 @@ const court = (t, n) => {
   const x = propre(t);
   return x.length > n ? `${x.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : x;
 };
-// Les lignes gardées, des plus anciennes aux plus récentes (texte stable d'un message à l'autre), bornées en nombre et en caractères.
-// Une ligne refusée par les règles d'aujourd'hui (écrite avant un durcissement) ne part jamais.
+// Les lignes gardées (R385-02) : on part des plus récentes et on s'arrête au plafond (nombre, puis caractères), puis on les remet de la plus
+// ancienne à la plus récente (texte stable d'un message à l'autre). La dernière retenue est donc toujours relue. La base borne aussi le
+// total en caractères (memoire_controler, refus « plein »), si bien que rien n'est écarté en silence. Une ligne refusée par les règles
+// d'aujourd'hui (écrite avant un durcissement) ne part jamais.
+export const longueur = (t) => [...String(t ?? "")].length;
 export function choisirSouvenirs(lignes = [], { max = HABITUDES_MAX, caracteres = HABITUDES_CARACTERES, client = false } = {}) {
   const vues = new Set();
-  const ordre = [...(lignes || [])].filter((l) => l && typeof l.texte === "string").sort((a, b) => String(a.cree_le || "").localeCompare(String(b.cree_le || "")) || String(a.id || "").localeCompare(String(b.id || "")));
+  const recentes = [...(lignes || [])].filter((l) => l && typeof l.texte === "string").sort((a, b) => String(b.cree_le || "").localeCompare(String(a.cree_le || "")) || String(a.id || "").localeCompare(String(b.id || "")));
   const out = [];
   let total = 0;
-  for (const l of ordre.slice(-max)) {
+  for (const l of recentes) {
+    if (out.length >= max) break;
     const t = court(l.texte, TEXTE_MAX);
     const cle = cleSouvenir(t);
     if (!t || vues.has(cle) || raisonRefus(t, { client })) continue;
-    if (total + t.length > caracteres) break;
+    if (total + longueur(t) > caracteres) break;
     vues.add(cle);
     out.push(t);
-    total += t.length;
+    total += longueur(t);
   }
-  return out;
+  return out.reverse();
 }
+// La place prise (écran « Mémoire de l'assistant ») : caractères utilisés sur le plafond relu, pour les habitudes ou un client.
+export const placeMemoire = (lignes = [], { client = false } = {}) => ({ utilises: (lignes || []).reduce((n, l) => n + longueur(l && l.texte), 0), max: client ? SOUVENIRS_CLIENT_CARACTERES : HABITUDES_CARACTERES });
 
 // Le bloc du prompt, placé juste avant « Règles de la plateforme » (agent/prompt.js, consignes). Vide sans habitude : le prompt reste
 // celui d'avant la mémoire, au caractère près.

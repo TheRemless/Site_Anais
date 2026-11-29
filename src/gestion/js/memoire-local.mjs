@@ -1,6 +1,6 @@
 // La mémoire de l'assistant en démonstration (?demo, store-local.mjs) : mêmes données et mêmes règles que la migration 186 (droits, refus,
 // bornes, doublons, Oublier pendant 24 heures, journal). Tout reste dans le navigateur. Testé par tests/gestion-memoire.test.js.
-import { HABITUDES_MAX, SOUVENIRS_CLIENT_MAX, cleSouvenir, propre, raisonRefus } from "./agent-memoire.mjs";
+import { HABITUDES_CARACTERES, HABITUDES_MAX, SOUVENIRS_CLIENT_CARACTERES, SOUVENIRS_CLIENT_MAX, cleSouvenir, longueur, propre, raisonRefus } from "./agent-memoire.mjs";
 
 const JOUR_MS = 24 * 3600 * 1000;
 const refus = (raison) => new Error(`memoire_refusee:${raison}`);
@@ -22,6 +22,7 @@ export function memoireLocale({ data, permsDe, userId, uid, maintenant = () => n
     const doublon = memes.find((m) => cleSouvenir(m.texte) === cleSouvenir(texte));
     if (doublon) return doublon;
     if (!sauf && memes.length >= (clientId ? SOUVENIRS_CLIENT_MAX : HABITUDES_MAX)) throw refus("plein");
+    if (memes.reduce((n, m) => n + longueur(m.texte), 0) + longueur(propre(texte)) > (clientId ? SOUVENIRS_CLIENT_CARACTERES : HABITUDES_CARACTERES)) throw refus("plein");
     return null;
   }
   function inserer(entiteId, texte, clientId, source, conversationId = null) {

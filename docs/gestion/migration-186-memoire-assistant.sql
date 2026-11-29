@@ -173,8 +173,9 @@ declare
   r text := memoire_refus(p_texte, p_client is not null);
   doublon uuid;
   place int := 60;
+  caracteres int := 4000;
 begin
-  if p_client is not null then place := 20; end if;
+  if p_client is not null then place := 20; caracteres := 1200; end if;
   -- Deux écritures en même temps pour la même entreprise et le même client passent l'une après l'autre : ni doublon ni place dépassée.
   perform pg_advisory_xact_lock(hashtext('agent_memoire:' || p_entite::text || ':' || coalesce(p_client::text, '')));
   if r is not null then raise exception 'memoire_refusee:%', r using errcode = '22023'; end if;
@@ -187,6 +188,12 @@ begin
    limit 1;
   if doublon is not null then return doublon; end if;
   if p_sauf is null and (select count(*) from agent_memoire m where m.entite_id = p_entite and m.client_id is not distinct from p_client) >= place then
+    raise exception 'memoire_refusee:plein' using errcode = '22023';
+  end if;
+  -- R385-02 : le total en caractères est borné comme à la lecture (4 000 pour les habitudes, 1 200 par client, HABITUDES_CARACTERES et
+  -- SOUVENIRS_CLIENT_CARACTERES de memoire.js) : tout ce qui est gardé est relu, rien n'est écarté en silence.
+  if (select coalesce(sum(length(m.texte)), 0) from agent_memoire m where m.entite_id = p_entite and m.client_id is not distinct from p_client and m.id is distinct from p_sauf)
+     + length(memoire_propre(p_texte)) > caracteres then
     raise exception 'memoire_refusee:plein' using errcode = '22023';
   end if;
   return null;

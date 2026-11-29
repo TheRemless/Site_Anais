@@ -1,9 +1,9 @@
 // Écran « Mémoire de l'assistant » (#/memoire, migration 186) : calculs sans affichage, testés par tests/gestion-memoire.test.js.
 // Les règles du texte (longueur, refus) viennent de agent-memoire.mjs, copie identique de supabase/functions/agent/memoire.js.
 import { N_ } from "./i18n.mjs";
-import { HABITUDES_MAX, SOUVENIRS_CLIENT_MAX, TEXTE_MAX, raisonRefus, propre } from "./agent-memoire.mjs";
+import { HABITUDES_MAX, SOUVENIRS_CLIENT_MAX, TEXTE_MAX, longueur, placeMemoire, raisonRefus, propre } from "./agent-memoire.mjs";
 
-export { HABITUDES_MAX, SOUVENIRS_CLIENT_MAX, TEXTE_MAX };
+export { HABITUDES_MAX, SOUVENIRS_CLIENT_MAX, TEXTE_MAX, longueur, placeMemoire };
 
 // Ce que l'écran dit d'un refus (base, démo ou contrôle avant envoi). Des mots de tous les jours, jamais un code.
 export const MESSAGES_REFUS = {
@@ -49,8 +49,11 @@ export function grouperMemoire(lignes = [], { filtre = "" } = {}) {
     g.souvenirs.push(l);
     parClient.set(l.client_id, g);
   }
+  // La place prise se compte sur toutes les lignes (pas seulement celles que la recherche montre).
+  for (const g of parClient.values()) g.place = placeMemoire(toutes.filter((l) => l.client_id === g.client_id), { client: true });
   return {
     habitudes,
+    placeHabitudes: placeMemoire(toutes.filter((l) => !l.client_id)),
     clients: [...parClient.values()],
     nbHabitudes: toutes.filter((l) => !l.client_id).length,
     nbClients: new Set(toutes.filter((l) => l.client_id).map((l) => l.client_id)).size,
