@@ -335,6 +335,9 @@ export function listeTaches(taches, { avecDossier = true } = {}) {
   return ul;
 }
 
+// L'envoi d'un ajout vit hors de l'écran : un formulaire redessiné pendant l'attente reste en attente, sans second envoi possible.
+const ajouts = new Map(); // identifiant du formulaire → sa garde
+
 // Formulaire d'ajout. `dossierId` lie la tâche à un dossier, sinon elle est libre.
 export function formulaireTache(dossierId = null) {
   if (!peut("taches.ecrire")) return null;
@@ -352,43 +355,60 @@ export function formulaireTache(dossierId = null) {
   const erreur = h("div", { class: "erreur-envoi", role: "alert" });
   const patience = h("p", { class: "aide", role: "status" });
   const bouton = h("button", { class: "secondaire", type: "submit", id: `t-ajouter-${cle}` }, tr("Ajouter la tâche"));
-  const garde = gardeEnvoi();
+  if (!ajouts.has(id)) ajouts.set(id, gardeEnvoi());
+  const garde = ajouts.get(id);
+  if (garde.occupe) {
+    bouton.disabled = true;
+    bouton.setAttribute("aria-busy", "true");
+    bouton.textContent = tr("Ajout…");
+  }
   const form = h(
     "form",
     {
       class: "formulaire en-ligne tache-form",
       id,
-      onsubmit: (e) => {
+      onsubmit: async (e) => {
         e.preventDefault();
-        garde.lancer(async () => {
-          erreur.replaceChildren();
-          if (!controle.soumettre()) return;
-          const ecran = location.hash;
-          const depuisBouton = document.activeElement === bouton;
-          const envoye = [titre.value, echeance.value, sel.value];
-          const attente = boutonEnCours(bouton, { attente: tr("Ajout…"), long: patience });
+        if (garde.occupe) return;
+        erreur.replaceChildren();
+        if (!controle.soumettre()) return;
+        const ecran = location.hash;
+        const depuisBouton = document.activeElement === bouton;
+        const envoye = [titre.value, echeance.value, sel.value];
+        const attente = boutonEnCours(bouton, { attente: tr("Ajout…"), long: patience });
+        let refus = null;
+        await garde.lancer(async () => {
           try {
-            await inserer("taches", { dossier_id: dossierId, titre: titre.value.trim(), description: "", echeance: echeance.value || null, assignee_id: sel.value || null, fait: false });
+            await inserer("taches", { dossier_id: dossierId, titre: envoye[0].trim(), description: "", echeance: envoye[1] || null, assignee_id: envoye[2] || null, fait: false });
           } catch (err) {
-            console.warn(err);
-            await attente.fin(tr("Réessayer"));
-            // Écran redessiné ou quitté pendant l'envoi : l'échec va au formulaire affiché, sinon dans un message.
-            const affiche = document.getElementById(id);
-            if (!affiche) return toast(tr("La tâche « {titre} » n'a pas été ajoutée. {message}", { titre: envoye[0].trim(), message: messageEchec(err) }), true);
-            return affiche.querySelector(".erreur-envoi").replaceChildren(h("p", null, messageEchec(err)));
+            refus = err;
           }
-          toast(tr("Tâche ajoutée."));
-          // Ajout au bouton : le curseur y reste ; ajout par Entrée : il reste dans le champ, prêt pour la suivante.
-          if (depuisBouton) {
-            bouton.disabled = false;
-            bouton.focus({ preventScroll: true });
-          }
-          // Les champs enregistrés repartent à vide ; ce qui a été tapé pendant l'enregistrement reste.
-          if (titre.value === envoye[0]) titre.value = "";
-          if (echeance.value === envoye[1]) echeance.value = "";
-          if (sel.value === envoye[2]) sel.value = etat.session.id;
-          redessiner({ ecran });
         });
+        // Le formulaire à l'écran n'est peut-être plus celui qui a envoyé.
+        const affiche = document.getElementById(id);
+        const envoi = affiche && affiche.querySelector('button[type="submit"]');
+        if (refus) {
+          console.warn(refus);
+          await attente.fin(tr("Réessayer"));
+          // Écran quitté pendant l'envoi : l'échec va dans un message ; sinon sous le formulaire affiché.
+          if (!affiche) return toast(tr("La tâche « {titre} » n'a pas été ajoutée. {message}", { titre: envoye[0].trim(), message: messageEchec(refus) }), true);
+          if (affiche !== form) {
+            envoi.disabled = false;
+            envoi.removeAttribute("aria-busy");
+            envoi.textContent = tr("Réessayer");
+          }
+          return affiche.querySelector(".erreur-envoi").replaceChildren(h("p", null, messageEchec(refus)));
+        }
+        toast(tr("Tâche ajoutée."));
+        // Ajout au bouton : le curseur y reste ; ajout par Entrée : il reste dans le champ, prêt pour la suivante.
+        if (depuisBouton && affiche === form) {
+          bouton.disabled = false;
+          bouton.focus({ preventScroll: true });
+        }
+        // Les champs enregistrés repartent à vide ; ce qui a été tapé pendant l'enregistrement reste.
+        const champs = [...(affiche || form).querySelectorAll("[data-champ]")];
+        champs.forEach((c, i) => c.value === envoye[i] && (c.value = c.dataset.champ === "qui" ? etat.session.id : ""));
+        redessiner({ ecran });
       },
     },
     h("div", { class: "grille-form" }, champ(tr("Nouvelle tâche"), titre), champ(tr("Pour le"), echeance), champ(tr("Confiée à"), sel)),
