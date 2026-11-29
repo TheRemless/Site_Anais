@@ -25,7 +25,7 @@ test("WA-09 : focus sur le titre à l'ouverture, jamais pris à un champ", () =>
 
 test("WA-09 : J, K, R hors d'un champ, flèches dans la liste, rien avec une fenêtre ouverte ni un modificateur", () => {
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
-  assert.match(vue, /if \(!racine \|\| e\.defaultPrevented \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| document\.querySelector\("\.modal-fond"\)\) return;/);
+  assert.match(vue, /if \(!racine \|\| e\.defaultPrevented \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey \|\| e\.shiftKey \|\| document\.querySelector\("\.modal-fond"\)\) return;/);
   assert.match(vue, /if \(dansChamp\) return;/);
   assert.match(vue, /if \(k === "j" \|\| k === "k"\)/);
   assert.match(vue, /else if \(k === "r"\)/);
