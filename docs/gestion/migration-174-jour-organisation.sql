@@ -9,9 +9,24 @@
 -- des fonctions edge qui lisent déjà le fuseau de l'organisation (fn/rappels/calc.js) ; leur heure ne change pas.
 -- Le jour vient de jour_organisation(organisation_de(entreprise)) : les deux sont ouvertes aux connectés (migration 157 pour la première),
 -- donc utilisables aussi par corriger_commission, qui tourne avec les droits de l'appelant. Le fuseau est contrôlé par la 157.
--- Après la migration 157. Rejouable sans effet. Retour : retour-174-jour-organisation.sql (à passer AVANT retour-157, qui retire
+-- Après la migration 157 corrigée : sinon la garde (section 0) arrête tout avant la première redéfinition. Rejouable sans effet. Retour : retour-174-jour-organisation.sql (à passer AVANT retour-157, qui retire
 -- jour_organisation : les fonctions en plpgsql qui l'appellent échoueraient à l'appel). Contrôle : verif-jour-organisation.mjs (PGlite).
 begin;
+
+-- 0. Garde : la 174 suppose la 157 corrigée (jour_organisation ouverte aux connectés, fuseau contrôlé par organisations_fuseau_valide).
+-- Sur l'ancienne 157, corriger_commission (droits de l'appelant) échouerait à l'appel dès qu'une correction solde la commission.
+do $$
+begin
+  if to_regprocedure('public.jour_organisation(uuid)') is null then
+    raise exception 'Migration 174 refusée : jour_organisation(uuid) est absente. Appliquer d''abord la migration 157 corrigée.';
+  end if;
+  if not has_function_privilege('authenticated', 'public.jour_organisation(uuid)', 'execute') then
+    raise exception 'Migration 174 refusée : jour_organisation(uuid) n''est pas ouverte à authenticated (ancienne 157). Appliquer d''abord la migration 157 corrigée.';
+  end if;
+  if not exists (select 1 from pg_trigger where tgname = 'organisations_fuseau_valide' and tgrelid = 'public.organisations'::regclass) then
+    raise exception 'Migration 174 refusée : le déclencheur organisations_fuseau_valide manque (ancienne 157). Appliquer d''abord la migration 157 corrigée.';
+  end if;
+end $$;
 
 -- 1. Facture pour la fiduciaire : « date de réception dans le futur » et date de l'avoir par défaut, au jour de l'entreprise du service.
 CREATE OR REPLACE FUNCTION public.emettre_facture_fiduciaire(p_res uuid, p_date date DEFAULT NULL::date, p_attendu text DEFAULT NULL::text)

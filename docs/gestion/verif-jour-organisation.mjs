@@ -55,6 +55,26 @@ console.log("== Définitions : seule la source du jour change ==");
 const avant = sansEspaces(await photo());
 const nbFonctionsAvant = (await un("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace")).n;
 ok(REDEFINIES.every((s) => avant[s]) && avant["jour_organisation(uuid)"], "les sept fonctions et jour_organisation existent avant la 174");
+// La garde de la 174 : posée sans la 157 corrigée, elle s'arrête tout de suite avec un message clair et ne change rien.
+const refus = async (preparer, defaire, attendu, msg) => {
+  await db.exec(preparer);
+  let err = "";
+  try { await db.exec(lire(MIG)); } catch (e) { err = e.message; }
+  await db.exec("rollback");
+  await db.exec(defaire);
+  const p = sansEspaces(await photo());
+  ok(err.startsWith("Migration 174 refusée") && err.includes(attendu) && REDEFINIES.every((s) => p[s].def === avant[s].def && p[s].acl === avant[s].acl),
+    `${msg} : la 174 s'arrête à la garde (« ${err.slice(0, 90)}… ») et les sept définitions restent celles d'avant`);
+};
+const declencheur = (await un("select pg_get_triggerdef(oid) d from pg_trigger where tgname = 'organisations_fuseau_valide'")).d;
+await refus("revoke execute on function jour_organisation(uuid) from authenticated", "grant execute on function jour_organisation(uuid) to authenticated",
+  "ouverte à authenticated", "ancienne 157 (jour_organisation fermée aux connectés)");
+await refus("drop trigger organisations_fuseau_valide on organisations", declencheur, "organisations_fuseau_valide", "ancienne 157 (sans le contrôle du fuseau)");
+await refus("alter function jour_organisation(uuid) rename to jour_organisation_cachee", "alter function jour_organisation_cachee(uuid) rename to jour_organisation",
+  "est absente", "sans aucune 157");
+const droits = (a) => a.replace(/[{}]/g, "").split(",").sort().join(",");
+ok(droits(sansEspaces(await photo())["jour_organisation(uuid)"].acl) === droits(avant["jour_organisation(uuid)"].acl), "après ces essais, jour_organisation a retrouvé ses droits (dans un autre ordre, sans effet)");
+
 await db.exec(lire(MIG));
 const apres = sansEspaces(await photo());
 const LIGNE_DATE = /current_date|jour_organisation|Asia\/Bangkok|left join organisations o on/i;
@@ -70,7 +90,7 @@ for (const s of REDEFINIES) {
 }
 ok(!/current_date|Asia\/Bangkok/i.test(REDEFINIES.map((s) => apres[s].def).join("\n")), "plus aucun current_date ni Asia/Bangkok dans les sept fonctions");
 for (const s of ["jour_organisation(uuid)", "organisation_de(uuid)"]) {
-  ok(apres[s].def === avant[s].def && apres[s].acl === avant[s].acl && /authenticated=X/.test(apres[s].acl) && !/anon=X/.test(apres[s].acl),
+  ok(apres[s].def === avant[s].def && droits(apres[s].acl) === droits(avant[s].acl) && /authenticated=X/.test(apres[s].acl) && !/anon=X/.test(apres[s].acl),
     `${s.split("(")[0]} : intacte, ouverte aux connectés et fermée à anon (${apres[s].acl}) : corriger_commission, qui tourne avec les droits de l'appelant, peut l'appeler`);
 }
 ok(nbFonctionsAvant === (await un("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace")).n, "aucune fonction ajoutée ni retirée : la 174 ne fait que redéfinir");
