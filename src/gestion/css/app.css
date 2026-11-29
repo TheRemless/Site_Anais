@@ -472,7 +472,7 @@ html.hors-ligne button.principal:not([data-lecture]), html.hors-ligne .bouton-pl
 .sous-onglets { margin: 0 0 20px; overflow-x: auto; flex-wrap: nowrap; border-bottom: 1px solid var(--bord); }
 /* FI-07 : sur ordinateur les onglets passent à la ligne, tous visibles ; en dessous de 900 px un menu de sections les remplace
    (mouvement.mjs, menuSections). */
-@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .sous-onglets { flex-wrap: wrap; overflow-x: visible; } .st-nav ul { flex-wrap: wrap; overflow-x: visible; } } }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .sous-onglets { flex-wrap: wrap; overflow-x: visible; } } }
 .sous-onglets button { white-space: nowrap; }
 .reglages-grille { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); align-items: start; max-width: none; }
 @media (min-width: 1180px) { .reglages-grille { grid-template-columns: minmax(420px, 560px) minmax(0, 1fr); } .reglages-grille .apercu { position: sticky; top: 16px; } }
@@ -542,7 +542,7 @@ input.couleur { width: 72px; padding: 2px; }
 .liste-regles li { margin-bottom: 4px; }
 .tels { display: flex; flex-direction: column; gap: 4px; }
 .tel { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-.tel .bouton-icone { width: 2rem; height: 2rem; color: var(--texte-2); }
+.tel .bouton-icone { width: var(--cible); height: var(--cible); color: var(--texte-2); }
 .guichets { margin-top: 12px; }
 .guichet { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--bord); font-size: var(--texte-s); }
 .guichet:last-child { border-bottom: 0; }
@@ -1373,7 +1373,7 @@ a.st-tuile-lien:active { background: var(--surface-2); }
 .st-mini { display: block; width: 120px; height: 30px; margin-top: auto; padding-top: 8px; overflow: visible; }
 .st-mini-ligne { fill: none; stroke: var(--teal-600); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .st-mini-point { fill: var(--teal-600); }
-.st-info { position: absolute; top: 2px; right: 2px; width: 40px; height: 40px; min-height: 0; padding: 0; background: none; border: 0; color: var(--texte-2); }
+.st-info { position: absolute; top: 2px; right: 2px; width: var(--cible); height: var(--cible); min-height: 0; padding: 0; background: none; border: 0; color: var(--texte-2); }
 .st-info:hover { color: var(--teal-700); background: var(--surface-2); }
 @media (pointer: coarse) { .st-info { width: 44px; height: 44px; } }
 
@@ -3563,10 +3563,19 @@ a:not(.bouton):active { color: var(--teal-700); }
    dessin ; leur zone de clic s'étend dans le remplissage de la cellule jusqu'à 44 px. Titres de résumé, en-têtes de tri et zones de
    texte d'une ligne à 44 px. */
 .tableau td a { position: relative; }
-.tableau td a::after { content: ""; position: absolute; inset: -13px -4px; }
+.tableau td a::after { content: ""; position: absolute; inset: -14px -4px; }
 .enc-texte a.enc-client { position: relative; }
 .enc-texte a.enc-client::after { content: ""; position: absolute; inset: -8px -4px; }
 .resume-titre { min-height: var(--cible); }
 .tri-entete { min-width: var(--cible); }
 :is(h2, h3) > a:only-child { position: relative; }
 :is(h2, h3) > a:only-child::after { content: ""; position: absolute; inset: -13px -4px; }
+/* FI-07 : onglets des Statistiques à la ligne sur ordinateur (après la règle .st-nav ul, qui les gardait sur une ligne). */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .st-nav ul { flex-wrap: wrap; } } }
+/* FI-12 (fin) : liens d'une fiche (téléphone, e-mail) et lien-bouton court (« PDF »). */
+.ligne-info a { position: relative; }
+.ligne-info a::after { content: ""; position: absolute; inset: -14px -4px; }
+.lien { min-width: var(--cible); justify-content: center; }
+/* FI-12 : une étiquette cliquable (référence de dossier) garde son dessin à la souris et reçoit une zone de clic de 44 px de haut ; au
+   doigt elle grandit déjà par son remplissage (règle pointer: coarse plus haut). */
+@media not all and (pointer: coarse) { a.tag { position: relative; } a.tag::after { content: ""; position: absolute; inset: -12px -4px; } }
