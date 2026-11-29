@@ -73,11 +73,16 @@ export function infoApporteur({ conv = null, reliee = null, candidats = [], enti
 
 // La consigne de l'agent, ajoutée au prompt système de chaque échange de la conversation liée. Ni le nom ni le numéro de la fiche : la
 // référence seulement.
-export function blocApporteur(info, { qui = "l'équipe", unifie = false } = {}) {
+// `accordDefaut` : l'accord par défaut de l'entreprise (reglages-agent.js, accordApporteurDefaut), pour une fiche qui ne dit rien ou un
+// apporteur sans fiche (R377-03 : Zwald garde « aucun accord » même sans fiche).
+export function blocApporteur(info, { qui = "l'équipe", unifie = false, accordDefaut = null } = {}) {
   if (!info) return "";
-  // L'accord : celui de toutes les fiches du contact quand elles disent la même chose, sinon inconnu.
-  const accords = [...new Set((info.fiches || []).map((f) => f.accord || null))];
-  const accord = accords.length === 1 ? accords[0] : null;
+  // L'accord : celui de toutes les fiches du contact quand elles disent la même chose (une fiche muette prend l'accord par défaut), sinon
+  // inconnu ; sans fiche, l'accord par défaut.
+  const defaut = ACCORDS_APPORTEUR.includes(accordDefaut) ? accordDefaut : null;
+  const fiches = info.fiches || [];
+  const accords = [...new Set(fiches.map((f) => f.accord || defaut))];
+  const accord = fiches.length ? (accords.length === 1 ? accords[0] : null) : defaut;
   const phraseAccord = accord === "aucune" ? " Il n'y a aucun accord : l'apporteur ne touche rien." : accord === "convenue" ? ` Un accord existe avec lui : ${qui} le gère, jamais toi.` : "";
   const ligneAccord =
     accord === "convenue"

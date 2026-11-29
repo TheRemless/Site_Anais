@@ -163,7 +163,8 @@ test("chercher_conversations : 20 au plus, les plus récentes d'abord", () => {
 test("lire_conversation : dans l'ordre, 40 par défaut, 200 au plus, chaque message avec son lien", () => {
   const c = conv();
   const messages = Array.from({ length: 250 }, (_, i) => msg(c, 250 - i, i % 2 ? "sortant" : "entrant", `Message ${i}`));
-  let r = L.lireConversation({ conversation: c.id, depuis: "", derniers: 0 }, { conversation: c, messages, entites: ENTITES });
+  let r = L.lireConversation({ conversation: c.id, depuis: "", derniers: 0 }, { conversation: c, messages, entites: ENTITES }, { qui: "Nani" });
+  assert.ok(L.lireConversation({ conversation: c.id, depuis: "", derniers: 0 }, { conversation: c, messages, entites: ENTITES }).messages.some((m) => m.de === "l'équipe"), "sans prénom : « l'équipe » (R377-05)");
   assert.equal(r.messages.length, 40);
   assert.equal(r.messages.at(-1).texte, "Message 249", "les plus récents");
   assert.ok(r.messages.every((m, i) => !i || m.le >= r.messages[i - 1].le), "dans l'ordre");
@@ -424,7 +425,7 @@ test("fonction « agent » : lecture avec la session de la personne, jamais avec
   // un client). L'identifiant ne sort jamais de la lecture (tests/gestion-whatsapp-nom.test.js) ; aucune table de partenaire n'est lue.
   assert.doesNotMatch(bloc.replace(/const NIVEAUX_CONV = \[[^\n]*\];/, ""), /reservations_nets|prestations_nets|trajets_nets|partenaires_prives|partenaire_id/, "aucun net ni partenaire");
   assert.doesNotMatch(bloc, /from\("partenaires"\)/);
-  assert.match(ts, /whatsapp: !!whatsapp \}\);/, "les consignes savent si la boîte est lisible");
+  assert.match(ts, /whatsapp: !!whatsapp, langueLocale: marcheDe\(paysOrg\)\.langue \}\);/, "les consignes savent si la boîte est lisible");
   assert.match(ts, /\.\.\.\(whatsapp \? \{ whatsapp \} : \{\}\)/);
   // Aucun appel à l'IA dans les outils : ils sont du SQL et du JS.
   assert.doesNotMatch(lireFichier("supabase/functions/agent/whatsapp-lecture.js"), /new Anthropic|messages\.create|fetch\(/);

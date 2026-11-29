@@ -1,0 +1,55 @@
+{
+  "_lisez_moi": "Réglages de Zwald comme la migration 44 les a écrits (responsable Anaïs aussi chez Secret et Taxi, lieu « Koh Lanta (Thaïlande) »), avant la migration 158. Valeurs d exemple, aucune donnée réelle. Instantanés zwald44/*.txt pris sur master f48c600f avec tests/instantanes/generer-zwald.mjs.",
+  "ztp": {
+    "fonctionnement": "sur_mesure",
+    "agent_ia": true,
+    "responsable": {
+      "prenom": "Anaïs"
+    },
+    "assistant_voix": {
+      "lieu": "Koh Lanta (Thaïlande)",
+      "fr": "",
+      "en": ""
+    },
+    "voucher": {}
+  },
+  "secret": {
+    "fonctionnement": "excursions",
+    "agent_ia": true,
+    "responsable": {
+      "prenom": "Anaïs"
+    },
+    "assistant_voix": {
+      "lieu": "Koh Lanta (Thaïlande)",
+      "fr": "",
+      "en": ""
+    },
+    "voucher": {}
+  },
+  "taxi": {
+    "fonctionnement": "taxi",
+    "agent_ia": true,
+    "responsable": {
+      "prenom": "Anaïs"
+    },
+    "assistant_voix": {
+      "lieu": "Koh Lanta (Thaïlande)",
+      "fr": "",
+      "en": ""
+    },
+    "voucher": {}
+  },
+  "secret_regles_vides": {
+    "fonctionnement": "excursions",
+    "agent_ia": true,
+    "responsable": {
+      "prenom": "Anaïs"
+    },
+    "assistant_voix": {
+      "lieu": "Koh Lanta (Thaïlande)",
+      "fr": "",
+      "en": "",
+      "regles_reponse": ""
+    }
+  }
+}

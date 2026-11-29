@@ -38,7 +38,8 @@ const re = (corps) => new RegExp(`${L}(?:${corps})${R}`, "u");
 const reG = (corps) => new RegExp(`${L}(?:${corps})`, "u");
 // Repères par marché (lot L5, 29.11.2026) : la langue locale (écriture, particules de politesse, question, mot de la commission) et
 // l'indicatif du pays du numéro. Un pays sans paquet : aucun repère de langue locale, un numéro étranger est un numéro d'un autre indicatif
-// que celui donné. Pays inconnu : repli sur la Thaïlande (le seul marché servi au 29.11.2026), sans rien casser.
+// que celui donné. Pays inconnu (organisations.pays vide) : aucun repère de langue locale, tout numéro international compte comme étranger
+// (relecture R377-02 : plus de repli sur la Thaïlande ; Zwald a pays = TH, migrations 157 et 158).
 export const MARCHES = {
   TH: {
     indicatif: "66",
@@ -49,10 +50,9 @@ export const MARCHES = {
     commission: "ค่าคอม",
   },
 };
-export const PAYS_REPLI = "TH";
 export function marcheDe(pays = null, indicatif = null) {
-  const code = typeof pays === "string" && /^[A-Za-z]{2}$/.test(pays) ? pays.toUpperCase() : PAYS_REPLI;
-  const m = MARCHES[code] || { indicatif: "", langue: "" };
+  const code = typeof pays === "string" && /^[A-Za-z]{2}$/.test(pays) ? pays.toUpperCase() : "";
+  const m = (code && MARCHES[code]) || { indicatif: "", langue: "" };
   const ind = String(indicatif || "").replace(/\D/g, "") || m.indicatif;
   return { ...m, pays: code, indicatif: ind };
 }

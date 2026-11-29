@@ -9,7 +9,7 @@ import { sectionDoublons } from "./doublons-unifies.mjs";
 import { h, champ, confirmer, toast, num, chargerImage, slug } from "../ui.mjs";
 import { aujourdhui, formatDate, STATUTS } from "../calc.mjs";
 import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne } from "../defauts.mjs";
-import { CONSIGNES_AGENCE, LIBELLES_LANGUES_REPONSE, METIERS_LIVRES, VOIX_LIVREES, signerDe } from "../agent-reglages.mjs";
+import { CONSIGNES_AGENCE, LIBELLES_ACCORDS_APPORTEUR, LIBELLES_LANGUES_REPONSE, METIERS_LIVRES, VOIX_LIVREES, signerDe } from "../agent-reglages.mjs";
 // Lot C1 (devis et factures) : corbeille des documents, prochain numéro, noms des devises.
 import { sectionCorbeilleDocuments } from "./corbeille-documents.mjs";
 import { blocProchainNumero } from "./prochain-numero.mjs";
@@ -325,6 +325,9 @@ export function vueReglages() {
     N_("Celle du client"),
     N_("Anglais (français si le client écrit en français)"),
     N_("Français (sa langue si le client en écrit une autre)"),
+    N_("Non précisé"),
+    N_("Aucun accord : l'apporteur ne touche rien"),
+    N_("Un accord existe, l'équipe le gère"),
   ];
   // Consignes de l'agence pour l'assistant (lot L5, 29.11.2026) : tout ce que le code disait pour une seule agence vit ici, par entreprise.
   // Un champ vide : le texte livré (neutre, ou rien) s'applique ; « Revenir au texte livré » retire le texte de l'entreprise.
@@ -372,6 +375,8 @@ export function vueReglages() {
       livre("fr", tr("Voix en français"), { rows: 4, placeholder: (signeLivre ? VOIX_LIVREES.signe : VOIX_LIVREES.conversation).fr, aide: tr("{prenom} et {entreprise} se remplissent seuls.") }),
       livre("en", tr("Voix en anglais"), { rows: 4, placeholder: (signeLivre ? VOIX_LIVREES.signe : VOIX_LIVREES.conversation).en }),
       ...CONSIGNES_AGENCE.map((c) => livre(c.cle, tr(c.libelle), { dans: "consignes", aide: `${tr(c.aide)} ${tr("{prenom} devient le prénom du responsable.")}` })),
+      choix("accord_apporteur", tr("Accord avec les apporteurs d'affaires"), Object.entries(LIBELLES_ACCORDS_APPORTEUR).map(([v, t]) => [v, tr(t)]), tr("Ce que l'assistant sait d'un apporteur dont la fiche ne dit rien. Il n'en parle jamais au client ni à l'apporteur.")),
+      ztp ? null : livre("prenom_whatsapp", tr("Prénom de la personne qui répond sur WhatsApp"), { multi: false, placeholder: (r.responsable && r.responsable.prenom) || "", aide: tr("Pour le tri, les résumés et la lecture des conversations. Vide : le prénom du responsable.") }),
       ztp ? null : livre("hors_catalogue_entreprise", tr("Ce que l'entreprise prend hors catalogue"), { multi: false, aide: tr("Quand plusieurs entreprises partagent un numéro : par exemple « une course, un taxi ou un transfert privé à prix libre ». Vide : l'assistant demande.") }),
       ztp ? null : livre("description_tri", tr("Description pour le tri des messages WhatsApp"), { multi: false, placeholder: METIERS_LIVRES[fon] || "", aide: tr("Ce que fait l'entreprise, pour reconnaître à qui va un message.") }),
       ztp ? null : livre("description_suivi", tr("Description pour les résumés WhatsApp"), { multi: false, aide: tr("Par exemple « agence d'excursions et de taxis ». Vide : rien.") })

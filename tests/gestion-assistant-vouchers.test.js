@@ -279,7 +279,7 @@ test("fonction : lecture avec la session, colonnes sans montant ni partenaire, c
   assert.match(bloc, /const COL_RES_VOUCHER = "id, dossier_id, prestation_id, trajet_id, libelle, date_service, heure_pickup, lieu_pickup, statut, entite_id, modele_voucher:details->>modele_voucher, drop_off:details->>drop_off";/);
   assert.doesNotMatch(bloc.match(/COL_[A-Z_]+ = "[^"]*"/g).join(" "), /montant|partenaire|net|telephone/);
   assert.match(f, /vouchers, aujourdhui, reglages,/);
-  assert.match(f, /vouchers: avecVouchers, whatsapp: !!whatsapp \}\);/);
+  assert.match(f, /vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe\(paysOrg\)\.langue \}\);/);
   assert.match(lire("supabase/functions/agent/boucle.js"), /if \(r\.vouchers\) await envoyer\(\{ t: "vouchers", vouchers: r\.vouchers \}\);/);
 });
 

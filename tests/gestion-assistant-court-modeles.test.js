@@ -88,7 +88,8 @@ test("itinéraire : l'exécution ne refuse que le recalcul, sans rien lire ; sin
 });
 
 test("itinéraire : consigne, contexte de l'échange et branchement de la fonction", () => {
-  const c = consignes({ entreprise: "VIP Taxi Lanta", reglages: { fonctionnement: "taxi" }, prenomEquipe: "Nani" });
+  const c = consignes({ entreprise: "VIP Taxi Lanta", reglages: { fonctionnement: "taxi" }, prenomEquipe: "Nani", langueLocale: "thaï" });
+  assert.match(consignes({ entreprise: "Atelier", reglages: { fonctionnement: "taxi" } }), /Une demande peut venir dans une autre langue, d'une relance/, "sans pays : neutre (R377-02)");
   assert.match(c, /Calcul d'itinéraire seulement sur demande/);
   assert.match(c, /Une demande peut venir en thaï, d'une relance ou d'une tournure libre : dans le doute, calcule\./);
   assert.match(c, /Une heure de pickup donnée par le client ou par Nani se reprend telle quelle dans la carte : jamais recalculée/);

@@ -460,8 +460,8 @@ export async function avecLieuxMaps(resultat, ctx = {}, memo = {}) {
 export const lieuxMapsPourCtx = (options = {}) => sessionMaps(options);
 async function executerWhatsApp(nom, e, ctx, memo = {}) {
   const w = ctx.whatsapp;
-  if (nom === "chercher_conversations") return { resultat: chercherConversations(e, await w.candidats(e)) };
-  if (nom === "lire_conversation") return { resultat: await avecLieuxMaps(lireConversation(e, await w.conversation(e.conversation, messagesAPrendre(e)), { qui: w.qui || "Nani" }), ctx, memo) };
+  if (nom === "chercher_conversations") return { resultat: chercherConversations(e, await w.candidats(e), { qui: w.qui || "l'équipe" }) };
+  if (nom === "lire_conversation") return { resultat: await avecLieuxMaps(lireConversation(e, await w.conversation(e.conversation, messagesAPrendre(e)), { qui: w.qui || "l'équipe" }), ctx, memo) };
   return { resultat: aFaireWhatsApp(await w.aFaire(), { maintenant: ctx.maintenant ? ctx.maintenant() : Date.now(), ...(typeof w.typeContact === "function" ? { typeContact: w.typeContact } : {}) }) };
 }
 // ---- Vouchers (21.11.2026) -------------------------------------------------------------------------------------------------------

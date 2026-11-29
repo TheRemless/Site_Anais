@@ -36,4 +36,11 @@ export const EN_CONSIGNES = {
   "Ce que fait l'entreprise, pour reconnaître à qui va un message.": "What the company does, to tell which company a message is for.",
   "Description pour les résumés WhatsApp": "Description for WhatsApp summaries",
   "Par exemple « agence d'excursions et de taxis ». Vide : rien.": "For example “tour and taxi agency”. Empty: nothing.",
+  "Accord avec les apporteurs d'affaires": "Agreement with referral partners",
+  "Non précisé": "Not specified",
+  "Aucun accord : l'apporteur ne touche rien": "No agreement: the referral partner gets nothing",
+  "Un accord existe, l'équipe le gère": "There is an agreement, the team handles it",
+  "Ce que l'assistant sait d'un apporteur dont la fiche ne dit rien. Il n'en parle jamais au client ni à l'apporteur.": "What the assistant knows about a referral partner whose record says nothing. It never mentions it to the client or the partner.",
+  "Prénom de la personne qui répond sur WhatsApp": "First name of the person who answers on WhatsApp",
+  "Pour le tri, les résumés et la lecture des conversations. Vide : le prénom du responsable.": "Used to sort, summarise and read conversations. Empty: the first name of the person in charge.",
 };

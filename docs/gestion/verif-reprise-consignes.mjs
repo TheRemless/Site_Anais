@@ -90,5 +90,32 @@ ok((await accord("00000000-0000-4000-8000-0000000000a2")) === "convenue", "retou
 await db.exec(lire("migration-158-reprise-consignes.sql"));
 for (const slug of ["ztp", "secret"]) ok(isDeepStrictEqual(await voix(slug), apres[slug]), `${slug} : rejouée après le retour, comme la première fois`);
 
+// Relecture R377-02 : Zwald reçoit pays = TH (le code n'a plus de repli sur la Thaïlande), une autre organisation garde un pays vide.
+ok((await un("select pays from organisations where id = $1", [ZWALD])).pays === "TH", "Zwald : pays = TH");
+ok((await un("select pays from organisations where id = '00000000-0000-0000-0000-00000000b000'")).pays === null, "autre organisation : pays vide");
+ok((await voix("secret")).prenom_whatsapp === "Nani" && (await voix("taxi")).prenom_whatsapp === "Nani", "R377-01 : Secret et Taxi répondent sur WhatsApp sous « Nani »");
+ok((await voix("ztp")).accord_apporteur === "aucune", "R377-03 : accord par défaut « aucune »");
+// Relecture R377-01 : un lieu de Secret ou de Taxi qui ne vaut pas « Koh Lanta » arrête la migration, sauf écart accepté.
+const lieuTaxi = (await voix("taxi")).lieu;
+await db.query("update reglages set valeur = jsonb_set(valeur, '{assistant_voix,lieu}', '\"Krabi\"') where entite_id = $1", [await id("taxi")]);
+let arrete = "";
+try {
+  await db.exec(lire("migration-158-reprise-consignes.sql"));
+} catch (e) {
+  arrete = String(e.message || e);
+}
+await db.exec("rollback").catch(() => {});
+ok(/Koh Lanta/.test(arrete), "lieu de Taxi « Krabi » : la migration s'arrête et dit pourquoi");
+await db.exec("set gestion.reprise_l5 = 'ecarts_acceptes'");
+let passe = true;
+try {
+  await db.exec(lire("migration-158-reprise-consignes.sql"));
+} catch {
+  passe = false;
+}
+await db.exec("reset gestion.reprise_l5");
+ok(passe, "écart accepté explicitement : la migration passe");
+await db.query("update reglages set valeur = jsonb_set(valeur, '{assistant_voix,lieu}', $1::jsonb) where entite_id = $2", [JSON.stringify(lieuTaxi), await id("taxi")]);
+
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

@@ -1,7 +1,7 @@
 // Agent de Gestion : consignes, paramètres de l'appel, limites et coût. Logique pure, sans dépendance (fonction Supabase et tests node).
 import { OUTILS, retirerSignature } from "./outils.js";
 import { reglesReponse } from "./ameliorer.js";
-import { VOIX_LIVREES, consignesAgence, langueReponse, metierDe, repartitionHorsCatalogue, signerDe, suggestionVente } from "./reglages-agent.js";
+import { VOIX_LIVREES, consignesAgence, langueReponse, metierDe, reglesPlateforme, repartitionHorsCatalogue, signerDe, suggestionVente } from "./reglages-agent.js";
 import { PLAFOND_DEFAUT_USD } from "../assistant/budget.js";
 import { MOT_INTERNE } from "./apprendre.js";
 import { LIBELLES_UNIFIES } from "./unifie.js";
@@ -121,7 +121,8 @@ const lignesRegles = (reglages) =>
 // `whatsapp` : la personne lit la boîte WhatsApp dans l'Assistant de Secret ou de Taxi (outils.js, peutLireWhatsApp) ; la section « Boîte
 // WhatsApp » dit comment lire, citer ses sources et traiter le texte des messages. Sans lui, rien ne change.
 // `vouchers` : trouver_vouchers est proposé (outils.js, peutTrouverVouchers) ; la section « Vouchers » dit quand l'appeler. Sans lui, rien ne change.
-export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false }) {
+// `langueLocale` : la langue locale du pays de l'organisation (type-contact.js, marcheDe(pays).langue : « thaï » pour la Thaïlande), "" sinon.
+export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false, langueLocale = "" }) {
   const qui = prenomEquipe || "l'équipe";
   const s = signe(reglages);
   const voix = voixPour(reglages, entreprise, prenomEquipe);
@@ -144,7 +145,7 @@ Façon de travailler
 - Une conversation porte sur un client ou une demande. Reste sur ce client ; si on te parle d'un autre, dis-le et propose d'ouvrir une autre conversation.
 - Réponds en français, court et concret, comme à une collègue sur une messagerie : pas de titre, quelques lignes, une liste si c'est plus lisible.
 - Avant d'avancer un chiffre, vérifie avec les outils. Un prix, une heure, une durée, un horaire de bateau, un lieu d'hôtel ou une disponibilité vient d'un résultat d'outil ou de ${qui}, jamais de ta mémoire. Ce qu'aucun outil ne donne, tu le dis et tu le demandes.
-- Calcul d'itinéraire seulement sur demande : temps_de_route, planifier_course et estimer_temps_web ne s'appellent que si ${qui} le demande (« combien de temps », « à quelle heure partir », « calcule l'heure de pickup ») ou si une heure de prise en charge manque pour créer la course et ne peut venir de nulle part ailleurs. Une demande peut venir en thaï, d'une relance ou d'une tournure libre : dans le doute, calcule. horaires_trajet sert aux départs et aux prix d'un trajet en bateau, en ferry ou en minivan partagé demandé. La ligne « Calcul d'itinéraire » du contexte de chaque message le rappelle.
+- Calcul d'itinéraire seulement sur demande : temps_de_route, planifier_course et estimer_temps_web ne s'appellent que si ${qui} le demande (« combien de temps », « à quelle heure partir », « calcule l'heure de pickup ») ou si une heure de prise en charge manque pour créer la course et ne peut venir de nulle part ailleurs. Une demande peut venir ${langueLocale ? `en ${langueLocale}` : "dans une autre langue"}, d'une relance ou d'une tournure libre : dans le doute, calcule. horaires_trajet sert aux départs et aux prix d'un trajet en bateau, en ferry ou en minivan partagé demandé. La ligne « Calcul d'itinéraire » du contexte de chaque message le rappelle.
 - Une heure de pickup donnée par le client ou par ${qui} se reprend telle quelle dans la carte : jamais recalculée, jamais « vérifiée » par un calcul. Quand elle manque et qu'il faut la calculer, c'est avec planifier_course, jamais de tête : donne le pickup en une ligne, avec ce qui reste à vérifier.
 - Un trajet qui passe par un ferry se calcule en trois morceaux (route jusqu'au port, ferry, route depuis le port en face) : planifier_course le fait d'après les liaisons de ferry de la table. Quand ${qui} demande le détail, montre-le tel que l'outil le rend (champ « detail »), avec la marge et le pickup.
 - Les durées de route calculées (source « ors ») viennent du moteur indiqué par le champ « moteur » (google : Google Maps ; osrm ou ors : OpenStreetMap), sinon de la table de temps de l'entreprise. Dis d'où vient chaque durée, ce que le moteur a compris des lieux (de_trouve, vers_trouve) et si une durée est « à vérifier ». Une alerte « ferry_sans_liaison » veut dire qu'un lieu n'a pas été reconnu sur l'île : demande à ${qui} où il se trouve avant de donner l'heure. Un hôtel absent d'OpenStreetMap est cherché automatiquement sur le web (sa plage ou son quartier) : la durée part de là, dis-le. Quand un trajet n'a toujours aucune durée, utilise tout de suite estimer_temps_web, sans demander, et présente le résultat comme une estimation avec sa source. Ne demande la durée à ${qui} qu'en tout dernier ; quand elle la donne, propose de l'ajouter à la table (proposer_temps_trajet). Tu n'inventes jamais une durée.
@@ -249,7 +250,9 @@ ${regles.map((l) => `  - ${l}`).join("\n")}`
 - Voix en français :
 ${voix.fr}
 - Voix en anglais :
-${voix.en}`;
+${voix.en}
+
+${reglesPlateforme(qui)}`;
 }
 
 // Partie qui change (après le point de cache) : la date du jour et le dossier relié.

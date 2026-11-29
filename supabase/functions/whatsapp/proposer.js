@@ -4,7 +4,7 @@ import { OUTILS, OUTILS_UNIFIES, partenairesCites, refDe } from "../agent/outils
 import { consignes, contexteDuJour, blocApprentissages, signe } from "../agent/prompt.js";
 import { jourSemaine, lieuCourt, reglagesAssistant } from "../assistant/calc.js";
 import { lignesReperes, lireTypeDecision, marcheDe, signauxPartenaire } from "./type-contact.js";
-import { descriptionTri } from "../agent/reglages-agent.js";
+import { descriptionTri, prenomWhatsApp } from "../agent/reglages-agent.js";
 
 // Attente après un message du client avant de préparer la réponse : un client écrit souvent en deux ou trois messages de suite.
 export const ATTENTE_MS = 8000;
@@ -185,7 +185,8 @@ const lieuCommun = (entreprises) => {
   const l = [...new Set(entreprises.map((e) => lieuCourt(reglagesAssistant(e.reglages).lieu)))];
   return l.length === 1 ? l[0] : "";
 };
-export const prenomTri = (entreprises = []) => (entreprises || []).map((e) => reglagesAssistant(e && e.reglages).responsable).find(Boolean) || "l'équipe";
+// Qui répond sur le numéro : le prénom WhatsApp de la première entreprise qui en a un (assistant_voix.prenom_whatsapp, sinon son responsable).
+export const prenomTri = (entreprises = []) => (entreprises || []).map((e) => prenomWhatsApp(e && e.reglages)).find(Boolean) || "l'équipe";
 export function demandeTri(messages = [], { aTrier = true, debut = null, signaux = null, entreprises = [], pays = null } = {}) {
   const ents = (entreprises || []).filter((e) => e && typeof e.slug === "string" && e.slug);
   const qui = prenomTri(ents);
@@ -196,7 +197,7 @@ export function demandeTri(messages = [], { aTrier = true, debut = null, signaux
   const premiers = (debut ? debut.filter((m) => !m.supprime_le && m.type !== "reaction") : vivants.slice(0, -8)).filter((m) => !m.id || !vus.has(m.id)).slice(0, DEBUT_TRI);
   const lignes = derniers.map((m) => ligneMessage(m, { qui })).filter(Boolean).join("\n");
   const lignesDebut = premiers.map((m) => ligneMessage(m, { qui })).filter(Boolean).join("\n");
-  const reperes = lignesReperes(signaux && signaux.codes ? signaux : signauxPartenaire(vivants, { pays }), { qui }).join(" ; ");
+  const reperes = lignesReperes(signaux && signaux.codes ? signaux : signauxPartenaire(vivants, { pays }), { qui, pays }).join(" ; ");
   const lieu = lieuCommun(ents);
   const numero = ents.length > 1 ? `au numéro commun de ${NOMBRES[ents.length] || ents.length} entreprises${lieu ? ` de ${lieu}` : ""}` : `au numéro de ${ents.length ? ents[0].nom || ents[0].slug : "l'entreprise"}`;
   const liste = ents.map((e) => `- ${e.slug} : ${[e.nom || e.slug, descriptionTri(e)].filter(Boolean).join(", ")}`).join(" ;\n");
@@ -376,15 +377,17 @@ export const langueSure = (l) => (typeof l === "string" && /^[a-z]{2}$/.test(l) 
 //   - texte : la demande WhatsApp (demandeAgent).
 // Testé par tests/gestion-whatsapp.test.js : ce que l'on règle pour l'Assistant s'applique aux réponses WhatsApp.
 // `unifie` : l'espace unifié Secret et Taxi, { entreprises: [{ nom, slug, reglages }] } (consignes, agent/prompt.js), ou null.
-export function promptPreparation({ entreprise, reglages, apprentissages = [], messages = [], nomProfil = "", nomSource = null, client = null, dossier = null, aujourdhui, ton = "", unifie = null, contact = null, prixRepris = true }) {
+// `pays` : organisations.pays (reponse.ts, paysOrganisation) ; il donne la langue locale dite dans les consignes.
+export function promptPreparation({ entreprise, reglages, apprentissages = [], messages = [], nomProfil = "", nomSource = null, client = null, dossier = null, aujourdhui, ton = "", unifie = null, contact = null, prixRepris = true, pays = null }) {
   const ra = reglagesAssistant(reglages);
-  const qui = ra.responsable || "l'équipe";
+  // Comme master : le responsable, sinon qui répond sur WhatsApp (Zwald : « Nani »), sinon « l'équipe ».
+  const qui = ra.responsable || prenomWhatsApp(reglages) || "l'équipe";
   const derniersClient = messages.filter((m) => m.sens === "entrant").slice(-3).map((m) => m.texte || "").join(" ");
   const relie = dossier ? { ref_courte: refDe("D", dossier.id), reference: dossier.ref } : null;
   return {
     qui,
     ra,
-    systeme: consignes({ entreprise, reglages, lieu: ra.lieu, prenomEquipe: qui, unifie }),
+    systeme: consignes({ entreprise, reglages, lieu: ra.lieu, prenomEquipe: qui, unifie, langueLocale: marcheDe(pays).langue }),
     // Les corrections de l'Assistant, puis le ton de Nani (ton.js : ses vraies réponses et ses réécritures), dans le bloc mis en cache.
     appris: [blocApprentissages(apprentissages, { qui, premierMessage: derniersClient, signatures: signe(reglages) ? null : [entreprise, ...((unifie && unifie.entreprises) || []).map((e) => e.nom)].filter(Boolean) }), ton].filter(Boolean).join("\n\n"),
     contexte: contexteDuJour({ aujourdhui, jour: jourSemaine(aujourdhui), lieuCourt: lieuCourt(ra.lieu), dossier: relie }),

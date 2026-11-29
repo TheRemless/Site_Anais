@@ -26,7 +26,8 @@ export const MESSAGES = [
 // `R` : les réglages par entreprise ; `appels` : comment chaque fonction est appelée (master ou après le lot).
 export function generer(R, appels = {}) {
   const unifie = (actif) => ({ entreprises: [actif, actif === "secret" ? "taxi" : "secret"].map((s) => ({ nom: NOMS[s], slug: s, reglages: R[s] })) });
-  const c = (slug, opts = {}) => consignes({ entreprise: NOMS[slug], reglages: R[slug], lieu: lieu(R[slug]), prenomEquipe: qui(R[slug]), ...opts });
+  // langueLocale et pays : ce que la fonction passe pour Zwald (organisations.pays = TH) ; master les ignore.
+  const c = (slug, opts = {}) => consignes({ entreprise: NOMS[slug], reglages: R[slug], lieu: lieu(R[slug]), prenomEquipe: qui(R[slug]), langueLocale: "thaï", ...opts });
   const out = {};
   out["prompt-ztp"] = c("ztp", { partenaires: true, nets: true, vouchers: true });
   out["prompt-ztp-sans-nets"] = c("ztp", { partenaires: true, nets: false });
@@ -34,17 +35,17 @@ export function generer(R, appels = {}) {
   out["prompt-taxi"] = c("taxi", { partenaires: true, nets: true, whatsapp: true, vouchers: true });
   out["prompt-secret-unifie"] = c("secret", { partenaires: true, nets: true, whatsapp: true, vouchers: true, unifie: unifie("secret") });
   out["prompt-taxi-unifie"] = c("taxi", { partenaires: true, nets: false, whatsapp: true, unifie: unifie("taxi") });
-  out["prompt-secret-regles-vides"] = consignes({ entreprise: NOMS.secret, reglages: R.secret_regles_vides, lieu: "Koh Lanta", prenomEquipe: "Nani" });
+  out["prompt-secret-regles-vides"] = consignes({ entreprise: NOMS.secret, reglages: R.secret_regles_vides, lieu: "Koh Lanta", prenomEquipe: "Nani", langueLocale: "thaï" });
   const fiches = [{ id: "11111111-1111-4111-8111-111111111111", entite_id: "e-secret", entreprise: "secret", nom: "Jade" }];
   const entites = [{ id: "e-secret", slug: "secret", nom: NOMS.secret }, { id: "e-taxi", slug: "taxi", nom: NOMS.taxi }];
   const app = appels.apporteur || ((info, o) => blocApporteur(info, o));
-  out["apporteur-unifie"] = app({ nom: "Jade", ref: "A-11111111", fiches, entites }, { qui: "Nani", unifie: true });
-  out["apporteur-sans-fiche"] = app({ nom: "", ref: null, fiches: [], entites: entites.slice(0, 1) }, { qui: "Nani", unifie: false });
+  out["apporteur-unifie"] = app({ nom: "Jade", ref: "A-11111111", fiches, entites }, { qui: "Nani", unifie: true }, R);
+  out["apporteur-sans-fiche"] = app({ nom: "", ref: null, fiches: [], entites: entites.slice(0, 1) }, { qui: "Nani", unifie: false }, R);
   const tri = appels.tri || ((messages, o) => demandeTri(messages, o));
   out["tri-a-trier"] = tri(MESSAGES, { aTrier: true }, R);
   out["tri-range"] = tri(MESSAGES, { aTrier: false, debut: MESSAGES.slice(0, 1) }, R);
   for (const slug of ["secret", "taxi"]) {
-    const p = promptPreparation({ entreprise: NOMS[slug], reglages: R[slug], messages: MESSAGES, nomProfil: "Stefan", aujourdhui: "2026-11-29", unifie: unifie(slug) });
+    const p = promptPreparation({ entreprise: NOMS[slug], reglages: R[slug], messages: MESSAGES, nomProfil: "Stefan", aujourdhui: "2026-11-29", unifie: unifie(slug), pays: "TH" });
     out[`whatsapp-preparation-${slug}`] = [p.qui, p.systeme, p.appris, p.contexte, p.texte].join("\n\n=====\n\n");
   }
   const resume = appels.resume || ((m) => parametresResume(m));

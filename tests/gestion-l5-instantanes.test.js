@@ -14,6 +14,8 @@ import { demandeTri, lireDecision, promptPreparation } from "../supabase/functio
 import { descriptionAgence, parametresPromesse, parametresResume } from "../supabase/functions/whatsapp/suivi.js";
 import { blocTon } from "../supabase/functions/whatsapp/ton.js";
 import { reglesReponse } from "../supabase/functions/agent/ameliorer.js";
+import { accordApporteurDefaut, prenomWhatsApp, reglesPlateforme } from "../supabase/functions/agent/reglages-agent.js";
+import { prenomTri } from "../supabase/functions/whatsapp/proposer.js";
 
 const ICI = path.join(path.dirname(new URL(import.meta.url).pathname), "instantanes");
 const REPRISE = JSON.parse(fs.readFileSync(path.join(ICI, "zwald-reprise-158.json"), "utf8")).reprise;
@@ -32,31 +34,65 @@ const APRES = {
 };
 const NOMS = { secret: "Secret Travel & Tour", taxi: "VIP Taxi Lanta" };
 const entreprisesNumero = (R) => ["secret", "taxi"].map((s) => ({ slug: s, nom: NOMS[s], reglages: R[s] }));
-const qui = (R) => R.secret.responsable.prenom;
+// Comme les vrais appels (reponse.ts, suivi.ts, agent/index.ts) : qui répond sur WhatsApp = prenomTri (assistant_voix.prenom_whatsapp,
+// « Nani » écrit par la migration 158), accord par défaut de l'entreprise pour l'apporteur.
 const APPELS = {
   tri: (m, o, R) => demandeTri(m, { ...o, entreprises: entreprisesNumero(R), pays: "TH" }),
-  resume: (m, R) => parametresResume(m, { qui: qui(R), agence: descriptionAgence(entreprisesNumero(R)) }),
-  promesse: (t, a, R) => parametresPromesse(t, a, { qui: qui(R) }),
-  ton: (o, R) => blocTon({ ...o, qui: qui(R) }),
-  // Les fiches d'apporteur de Zwald reçoivent « aucune » par la migration 158.
-  apporteur: (info, o) => blocApporteur({ ...info, fiches: info.fiches.map((f) => ({ ...f, accord: "aucune" })) }, o),
+  resume: (m, R) => parametresResume(m, { qui: prenomTri(entreprisesNumero(R)), agence: descriptionAgence(entreprisesNumero(R)) }),
+  promesse: (t, a, R) => parametresPromesse(t, a, { qui: prenomTri(entreprisesNumero(R)) }),
+  ton: (o, R) => blocTon({ ...o, qui: prenomWhatsApp(R.secret) || "l'équipe" }),
+  // Les fiches d'apporteur de Zwald reçoivent « aucune » par la migration 158, et l'accord par défaut de l'entreprise aussi.
+  apporteur: (info, o, R) => blocApporteur({ ...info, fiches: info.fiches.map((f) => ({ ...f, accord: "aucune" })) }, { ...o, accordDefaut: accordApporteurDefaut(R.secret) }),
 };
 
 const D4 = ["- Calcul d'itinéraire seulement sur demande (Jérémy, 22.11.2026) :", "- Calcul d'itinéraire seulement sur demande :"];
 const D9 = ["la carte montre déjà tout (Jérémy, 22.11.2026 : « un big texte qui est inutile »).", "la carte montre déjà tout."];
 const D17 = ["- Chaque client va dans sa bonne entreprise : une excursion chez Secret, un taxi chez Taxi.", "- Chaque client va dans sa bonne entreprise, celle de son service (voir « Deux entreprises »)."];
-// Sans fiche, l'accord est inconnu : la phrase « aucun accord » ne se dit plus, la règle « ne demande jamais » reste.
-const SANS_ACCORD = [[" Il n'y a aucun accord : l'apporteur ne touche rien.", ""]];
 // Écarts voulus, par instantané : [texte de master, texte après le lot].
 const ECARTS = {
   "apporteur-unifie": [D17],
-  "apporteur-sans-fiche": SANS_ACCORD,
 };
 // Exemple de lieu du catalogue, neutre (E de l'audit).
 const EXEMPLE = ["ni le nom du tarif du catalogue (« Krabi Airport », « Ao Nang »)", "ni le nom du tarif du catalogue (« Airport », « Town »)"];
 const ecartsDe = (nom) => (nom.startsWith("prompt-") || nom.startsWith("whatsapp-preparation-") ? [D4, D9, EXEMPLE] : ECARTS[nom] || []);
 
+// Relecture R377-06 : le bloc « Règles de la plateforme » s'ajoute à la fin des consignes (prompt de l'agent et préparation WhatsApp).
+const QUI_PROMPT = { "prompt-ztp": "Anaïs", "prompt-ztp-sans-nets": "Anaïs" };
+function avecPlateforme(nom, t, quiPrompt = (n) => QUI_PROMPT[n] || "Nani") {
+  if (nom.startsWith("prompt-")) return `${t}\n\n${reglesPlateforme(quiPrompt(nom))}`;
+  if (!nom.startsWith("whatsapp-preparation-")) return t;
+  const p = t.split("\n\n=====\n\n");
+  p[1] = `${p[1]}\n\n${reglesPlateforme(p[0])}`;
+  return p.join("\n\n=====\n\n");
+}
 export const _APRES = () => generer(APRES, APPELS);
+
+// Relecture R377-01 : en production, la migration 44 a écrit le responsable « Anaïs » aussi chez Secret et Taxi, alors que master disait
+// « Nani » en dur dans le tri, le résumé, la promesse, le ton et la lecture de la boîte. Instantanés pris sur master avec ces réglages.
+const ICI44 = path.join(ICI, "zwald44");
+const AVANT44 = JSON.parse(fs.readFileSync(path.join(ICI44, "reglages-avant.json"), "utf8"));
+const APRES44 = {
+  ztp: appliquerReprise(AVANT44.ztp, REPRISE.ztp),
+  secret: appliquerReprise(AVANT44.secret, REPRISE.secret),
+  taxi: appliquerReprise(AVANT44.taxi, REPRISE.taxi),
+  secret_regles_vides: appliquerReprise(AVANT44.secret_regles_vides, REPRISE.secret),
+};
+test("L5 : réglages de la migration 44 (responsable Anaïs partout) : « Nani » reste dans les textes WhatsApp, rien d'autre ne bouge", () => {
+  const apres = generer(APRES44, APPELS);
+  const fichiers = fs.readdirSync(ICI44).filter((f) => f.endsWith(".txt"));
+  assert.equal(fichiers.length, Object.keys(apres).length);
+  for (const f of fichiers) {
+    const nom = f.replace(/\.txt$/, "");
+    let attendu = fs.readFileSync(path.join(ICI44, f), "utf8");
+    for (const [a, b] of ecartsDe(nom)) {
+      assert.ok(attendu.includes(a), `${nom} : écart voulu présent sur master`);
+      attendu = attendu.replace(a, b);
+    }
+    attendu = avecPlateforme(nom, attendu, (n) => (n === "prompt-secret-regles-vides" ? "Nani" : "Anaïs"));
+    assert.equal(apres[nom], attendu, `${nom} identique (migration 44)`);
+  }
+  assert.match(apres["tri-a-trier"], /Nani répond elle-même/);
+});
 export const _ECARTS = ecartsDe;
 test("L5 : prompts et tri de Zwald identiques après reprise (écarts voulus seulement)", () => {
   const apres = generer(APRES, APPELS);
@@ -69,6 +105,7 @@ test("L5 : prompts et tri de Zwald identiques après reprise (écarts voulus seu
       assert.ok(attendu.includes(a), `${nom} : l'écart voulu « ${a.slice(0, 50)} » existe sur master`);
       attendu = attendu.replace(a, b);
     }
+    attendu = avecPlateforme(nom, attendu);
     assert.equal(apres[nom], attendu, `${nom} identique`);
   }
 });

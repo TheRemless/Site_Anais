@@ -105,7 +105,7 @@ test("fonction agent : type et fiche lus avec la session, repli sans la colonne,
   assert.doesNotMatch(bloc, /partenaires_prives|admin\.from|nets/, "session de la personne, jamais les données privées");
   assert.match(ts, /if \(contactApporteur\(waLiee\)\)/);
   assert.match(ts, /if \(waEcrit\) waLiee = wc\.data;/, "lecture seule : aucune carte, pas d'apporteur");
-  assert.match(ts, /const systeme = systemeBase \+ blocApporteur\(apporteur, \{ qui: ra\.responsable \|\| "l'équipe", unifie: !!unifie \}\);/);
+  assert.match(ts, /const systeme = systemeBase \+ blocApporteur\(apporteur, \{ qui: ra\.responsable \|\| "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut\(reglages\) \}\);/);
   assert.match(ts, /\.\.\.\(apporteur \? \{ apporteur \} : \{\}\)/);
   assert.match(ts, /apporteur: waEcrit && contactApporteur\(wc\.data\), question: waQuestion, lectureSeule: !waEcrit \}\);/);
   // Aucun appel à l'IA en plus : le module est du JS pur.

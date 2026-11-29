@@ -1,5 +1,5 @@
 {
-  "_lisez_moi": "Ce que la migration 158 ajoute aux réglages de Zwald (assistant_voix), clé par clé, seulement quand la clé est absente. Le contrôle PGlite (verif-reprise-consignes.mjs) vérifie que le SQL écrit exactement ceci.",
+  "_lisez_moi": "Ce que la migration 158 ajoute aux réglages de Zwald (assistant_voix), clé par clé, seulement quand la clé est absente. Le contrôle PGlite (verif-reprise-consignes.mjs) vérifie que le SQL écrit exactement ceci. Relecture R377 : prenom_whatsapp (qui répond sur WhatsApp, « Nani » écrit en dur sur master dans le tri, le résumé, la promesse, le ton et la lecture de la boîte) et accord_apporteur (« aucun accord » dit même sans fiche, comme master).",
   "reprise": {
     "ztp": {
       "signer": true,
@@ -14,7 +14,8 @@
         "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte.",
         "demande_ailleurs": "Une demande « Transfer request » du formulaire du site de l'entreprise de taxi : elle se traite dans l'Assistant de cette entreprise. Ne propose pas de dossier ici ; dis-le en une phrase (un bouton au-dessus de la conversation y passe avec le message).",
         "style": "Pas de virgule avant « et », pas de tiret pour une incise."
-      }
+      },
+      "accord_apporteur": "aucune"
     },
     "secret": {
       "signer": false,
@@ -31,7 +32,9 @@
         "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte.",
         "demande_ailleurs": "Une demande « Transfer request » du formulaire du site de l'entreprise de taxi : elle se traite dans l'Assistant de cette entreprise. Ne propose pas de dossier ici ; dis-le en une phrase (un bouton au-dessus de la conversation y passe avec le message).",
         "style": "Pas de virgule avant « et », pas de tiret pour une incise."
-      }
+      },
+      "accord_apporteur": "aucune",
+      "prenom_whatsapp": "Nani"
     },
     "taxi": {
       "signer": false,
@@ -47,7 +50,9 @@
         "pied_voucher": "le paiement en espèces au chauffeur et l'attente au point de rendez-vous",
         "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte.",
         "style": "Pas de virgule avant « et », pas de tiret pour une incise."
-      }
+      },
+      "accord_apporteur": "aucune",
+      "prenom_whatsapp": "Nani"
     }
   }
 }
