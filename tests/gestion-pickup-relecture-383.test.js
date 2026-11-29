@@ -122,3 +122,30 @@ test("R383-12 : « around » seulement devant une heure HH:MM ; espaces, « arou
   assert.equal(M.heureAutour("around 07:15", true), "around 07:15");
   assert.equal(M.heureAutour("07:15", false), "07:15");
 });
+
+// ---- R383-10 ----
+// Chaque cas par le vrai message (messageClientVoucher) et le vrai voucher. Secret : around seulement pour le tour, le transfert partagé et le
+// billet partagé avec pickup. ZTP et Taxi : jamais.
+const ATTENDU_SECRET = {
+  tour_bateau: true,
+  transfert_partage: true,
+  transfert_prive: false,
+  billet_partage_pickup: true,
+  billet_partage_sans_pickup: false,
+  billet_prive: false,
+  combine_prive: false,
+};
+test("R383-10 : la matrice par le vrai message et le vrai voucher, Secret, ZTP et Taxi", async () => {
+  for (const cas of CAS) {
+    const r = await rendre("excursions", cas);
+    assert.equal(autour(r), ATTENDU_SECRET[cas], `Secret ${cas} : ${JSON.stringify(lignesPickup(r))}`);
+    if (ATTENDU_SECRET[cas]) {
+      assert.ok(r.message.includes(PHRASE), `Secret ${cas} : la phrase de Jérémy mot pour mot`);
+      assert.ok(r.voucher.some((l) => /around 08:00/.test(l)), `Secret ${cas} : la ligne du voucher dit la même chose`);
+    } else assert.ok(!r.message.includes(PHRASE));
+    for (const slug of ["agence", "taxi"]) {
+      const z = await rendre(slug, cas);
+      assert.ok(!autour(z), `${slug} ${cas} : ${JSON.stringify(lignesPickup(z))}`);
+    }
+  }
+});
