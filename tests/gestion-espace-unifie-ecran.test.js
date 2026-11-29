@@ -97,7 +97,7 @@ test("WhatsApp commun en lecture : écrire seulement dans l'entreprise qu'on adm
   assert.equal(U.ecritConversation({ entite_id: null }, []), false);
   const vue = source("views/whatsapp.mjs");
   assert.match(vue, /tr\("Lecture seule : conversation de \{entreprise\}"/);
-  for (const garde of ["if (lectureSeule) return null;", "lecture ? null : h(\"span\", { class: \"wa-saisie-gestes\" }", "envoyerBouton.hidden = lecture;", "!lecture && reponsesDe(conv) !== \"jamais\" && !!dernier && dernier.sens === \"entrant\"", "if (!peutEcrire(c)) return false;"]) assert.ok(vue.includes(garde), garde);
+  for (const garde of ["if (lectureSeule) return null;", "gestes.replaceChildren(...(lecture ? [] : [traiteeB, ignorerB]));", "envoyerBouton.hidden = lecture || issue;", "!lecture && reponsesDe(conv) !== \"jamais\" && !!dernier && dernier.sens === \"entrant\"", "if (!peutEcrire(c)) return false;"]) assert.ok(vue.includes(garde), garde);
 });
 
 test("doublons Secret et Taxi : même téléphone ou même nom, la plus ancienne d'abord ; fusion réservée à l'administration", () => {

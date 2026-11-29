@@ -360,8 +360,8 @@ function editerNom(c, zone) {
 }
 
 function enTete(c, prop) {
-  // Sur téléphone, seule la ligne du nom reste collée en haut : l'entreprise et les faits défilent avec les messages.
-  // Les réglages tiennent sur une ligne (lot 2, design n° 6 et 7) : l'entreprise en segments, le reste dans le menu « … ».
+  // En-tête de 64 px (WA-03 et D1, vague 2) : nom, numéro ou état du temps réel, l'Assistant, « Fiche » et « … ». Les réglages du contact
+  // (entreprise, type), les faits et le résumé sont dans le panneau « Fiche » : colonne de droite à partir de 1280 px, tiroir en dessous.
   return [
     h(
       "header",
@@ -376,18 +376,68 @@ function enTete(c, prop) {
         h("span", { class: "wa-direct wa-direct-fil", role: "status", title: tr("Le temps réel est coupé : l'écran se met à jour toutes les 5 secondes en attendant qu'il revienne."), hidden: !directCoupe(etat.store.etatDirect ? etat.store.etatDirect().whatsapp : "abonne") }, tr("Mise à jour toutes les 5 s")),
         h("p", { class: "wa-numero" }, numeroAffiche(c.telephone), sousTitreNom(c))
       ),
-      // L'Assistant de l'entreprise de la conversation, toujours à portée dans l'en-tête collé (26.11.2026) : le bouton des faits restait
-      // tout en haut de la conversation, hors de l'écran dès qu'elle s'ouvre sur le dernier message.
+      // L'Assistant de l'entreprise de la conversation, toujours à portée dans l'en-tête collé (26.11.2026) : la seule porte vers lui (WA-20).
       boutonAssistantTete(c, prop),
+      boutonFiche(c),
       h("button", { class: "bouton-icone secondaire wa-menu", type: "button", "aria-label": tr("Options de la conversation"), onclick: () => menuConversation(c) }, icone("ellipsis", 20))
     ),
-    h("div", { class: "wa-fil-infos" }, selecteurEntreprise(c, prop), selecteurType(c)),
-    bandeauFiche(c),
-    blocFaits(c, prop),
-    blocResume(c),
-    // Même client depuis un autre numéro (migration 100).
+    ficheConversation(c, prop),
+    // Même client depuis un autre numéro (migration 100) : sous l'en-tête, il change la lecture de toute la conversation.
     noteNouveauNumero(c),
   ];
+}
+
+// ---- Panneau « Fiche » (WA-03, D1, D6, D11, vague 2) ---------------------------------------------------------------------------------
+// Ce qui décrit le contact, à côté des messages au lieu d'au-dessus : entreprise et type, nom écrit par le client, dossier et faits à copier,
+// résumé. Ouvert d'office à partir de 1280 px (colonne de 300 px, qu'on peut fermer) ; en dessous, un tiroir (tablette) ou une feuille
+// (téléphone) ouvert par « Fiche » et fermé par Échap, le bouton Fermer ou un toucher à côté.
+const FICHE_LARGE = "(min-width: 1280px)";
+let ficheFermeeLarge = (() => {
+  try {
+    return localStorage.getItem("gestion-wa-fiche") === "fermee";
+  } catch {
+    return false;
+  }
+})();
+let ficheOuvertePetit = false;
+const ficheLarge = () => typeof matchMedia === "function" && matchMedia(FICHE_LARGE).matches;
+function basculerFiche(ouvrir = null) {
+  const live = document.querySelector("#principal > .wa .wa-fil");
+  if (ficheLarge()) {
+    ficheFermeeLarge = ouvrir === null ? !ficheFermeeLarge : !ouvrir;
+    try {
+      localStorage.setItem("gestion-wa-fiche", ficheFermeeLarge ? "fermee" : "ouverte");
+    } catch {
+      // préférence gardée pour la visite seulement
+    }
+  } else ficheOuvertePetit = ouvrir === null ? !ficheOuvertePetit : ouvrir;
+  if (!live) return;
+  majClassesFiche(live);
+  const panneau = live.querySelector(".wa-fiche");
+  // Tiroir ou feuille ouverts : le focus y entre ; refermés, il revient sur « Fiche ».
+  if (!ficheLarge() && ficheOuvertePetit && panneau) requestAnimationFrame(() => (panneau.querySelector(".wa-fiche-fermer") || panneau).focus());
+  else if (!ficheLarge() && !ficheOuvertePetit) {
+    const b = live.querySelector(".wa-fiche-bouton");
+    if (b) b.focus();
+  }
+}
+function majClassesFiche(fil) {
+  fil.classList.toggle("fiche-fermee", ficheFermeeLarge);
+  fil.classList.toggle("fiche-ouverte", ficheOuvertePetit);
+  const b = fil.querySelector(".wa-fiche-bouton");
+  if (b) b.setAttribute("aria-expanded", String(ficheLarge() ? !ficheFermeeLarge : ficheOuvertePetit));
+}
+function boutonFiche(c) {
+  return h("button", { class: "secondaire wa-fiche-bouton", type: "button", "aria-controls": `wa-fiche-${c.id}`, "aria-expanded": String(ficheLarge() ? !ficheFermeeLarge : ficheOuvertePetit), title: tr("Fiche du contact"), onclick: () => basculerFiche() }, icone("panneau", 18), h("span", null, tr("Fiche")));
+}
+function ficheConversation(c, prop) {
+  const contenu = [h("div", { class: "wa-fil-infos" }, selecteurEntreprise(c, prop), selecteurType(c)), bandeauFiche(c), blocFaits(c, prop), blocResume(c)].filter(Boolean);
+  return h(
+    "aside",
+    { class: "wa-fiche", id: `wa-fiche-${c.id}`, "data-cle": "fiche", "aria-label": tr("Fiche du contact"), tabindex: "-1" },
+    h("div", { class: "wa-fiche-tete" }, h("h2", null, tr("Fiche")), h("button", { class: "bouton-icone lien wa-fiche-fermer", type: "button", "aria-label": tr("Fermer la fiche"), onclick: () => basculerFiche(false) }, icone("fermer", 20))),
+    ...contenu
+  );
 }
 
 // Même client (même BSUID) qui écrit depuis un autre numéro (migration 100) : le numéro n'est jamais changé seul, Nani voit l'ancienne
@@ -481,10 +531,11 @@ function blocFaits(c, prop) {
   // Le reste à payer d'un dossier de l'autre entreprise aussi (répondre de n'importe où), avec les droits de cette entreprise.
   const r = dossier ? resumeDossierDans(dossier.id) : null;
   const taxi = !!dossier && marqueEntite(entite(dossier.entite_id)) === "taxi";
-  const lignes = faitsClient({ dossier, reservations: etat.brut.reservations || [], resume: r, aujourdhui: aujourdhui(), taxi, jour: jourCourt, montant: (n, d) => formatMontant(n, d || undefined), intervalle: (a, b) => tr("{debut} au {fin}", { debut: a, fin: b }) });
-  // En lecture seule, « Demander à l'assistant » reste quand l'Assistant de l'entreprise de la conversation est permis (PR B).
-  const demanderSeul = lectureSeule ? boutonDemander(c, prop) : null;
-  const actions = actionsDossier(c, prop, dossier) || (demanderSeul ? h("div", { class: "wa-actions-dossier", "data-pas-saisie": "" }, demanderSeul) : null);
+  const brutes = faitsClient({ dossier, reservations: etat.brut.reservations || [], resume: r, aujourdhui: aujourdhui(), taxi, jour: jourCourt, montant: (n, d) => formatMontant(n, d || undefined), intervalle: (a, b) => tr("{debut} au {fin}", { debut: a, fin: b }) });
+  // « Demander à l'assistant » n'est plus ici (WA-20) : le bouton « Assistant » de l'en-tête est la seule porte.
+  const actions = actionsDossier(c, prop, dossier);
+  // Le reste à payer en premier (WA-10) : c'est le fait qu'on vérifie avant de répondre.
+  const lignes = [...brutes.filter((l) => l.cle === "reste"), ...brutes.filter((l) => l.cle !== "reste")];
   if (!dossier && !client && !actions) return null;
   const tete = h(
     "div",
@@ -749,7 +800,6 @@ const creerPret = (c, prop) =>
 // lui) ; le voucher se fait dans l'entreprise ouverte.
 function actionsDossier(c, prop, dossier = null) {
   if (lectureSeule) return null;
-  const demander = boutonDemander(c, prop);
   // Un client est commun à Secret et à Taxi : « Créer le dossier » reste proposé où que la conversation soit rangée (l'entreprise est demandée).
   const commun = clientCommun(c);
   // Dans l'une ou l'autre entreprise de la boîte, pas seulement celle affichée : l'Assistant s'ouvre dans la bonne (versAssistant).
@@ -760,9 +810,9 @@ function actionsDossier(c, prop, dossier = null) {
   const assistant = reponsesDe(c) !== "jamais" && (commun || !c.entite_id ? entitesWhatsApp().some((e) => assistantDans(e.id)) : assistantDans(c.entite_id));
   const voucherDe = dossier && boiteDe(dossier.entite_id) ? dossier : null;
   const boutons = [
-    assistant && ici ? h("button", { type: "button", class: "secondaire petit", onclick: () => versAssistant(c, prop) }, icone("assistant", 16), relie ? tr("Mettre à jour le dossier") : tr("Créer le dossier")) : null,
-    voucherDe ? h("button", { type: "button", class: "secondaire petit", onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("whatsapp", 16), marqueEntite(entite(voucherDe.entite_id)) === "taxi" ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
-    demander,
+    // Icônes distinctes (WA-20) : dossier, billet ; la bulle reste à l'Assistant de l'en-tête.
+    assistant && ici ? h("button", { type: "button", class: "secondaire petit", onclick: () => versAssistant(c, prop) }, icone("dossiers", 16), relie ? tr("Mettre à jour le dossier") : tr("Créer le dossier")) : null,
+    voucherDe ? h("button", { type: "button", class: "secondaire petit", onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("billet", 16), marqueEntite(entite(voucherDe.entite_id)) === "taxi" ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
   ].filter(Boolean);
   return boutons.length ? h("div", { class: "wa-actions-dossier", "data-pas-saisie": "" }, boutons) : null;
 }
@@ -1293,8 +1343,8 @@ const envoisPrepares = new Map();
 const preparationsDemandees = new Map();
 // Rendu en cours sur place : le champ affiché est désigné par un repère, il ne quitte jamais l'écran.
 let rendreSurPlace = false;
-const tactile = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
-const ecranEtroit = () => typeof matchMedia === "function" && matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
+// Téléphone (même requête que la feuille de style) ou écran tactile sans souris : Entrée va à la ligne, le bouton envoie.
+const tactile = () => typeof matchMedia === "function" && (matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches || matchMedia("(hover: none) and (pointer: coarse)").matches);
 const propositionAFaire = (p) => !!p && p.statut === "a_faire" && !ignoresEnAttente.has(p.id);
 
 function placeSaisie(c, contexte) {
@@ -1319,7 +1369,8 @@ function saisieDe(c) {
   const preparerBouton = h("button", { class: "secondaire wa-saisie-preparer", type: "button" }, icone("etincelle", 18), h("span", null, tr("Préparer une réponse")));
   const copierBouton = h("button", { class: "secondaire wa-copier", type: "button" }, icone("copier", 18), h("span", { class: "wa-copier-texte" }, tr("Copier")));
   copierBouton.setAttribute("aria-label", tr("Copier"));
-  const ouvrirLien = h("a", { class: "bouton secondaire wa-ouvrir", target: "_blank", rel: "noopener" }, icone("whatsapp", 18), h("span", null, tr("Ouvrir dans WhatsApp")));
+  copierBouton.setAttribute("title", tr("Copier"));
+  const ouvrirLien = h("a", { class: "bouton secondaire wa-ouvrir", target: "_blank", rel: "noopener", "aria-label": tr("Ouvrir dans WhatsApp"), title: tr("Ouvrir dans WhatsApp") }, icone("whatsapp", 18), h("span", null, tr("Ouvrir dans WhatsApp")));
   const tete = h("div", { class: "wa-saisie-tete" });
   const prete = h("div", { class: "wa-saisie-prete", role: "status", hidden: true });
   const avs = h("ul", { class: "wa-avertissements", hidden: true });
@@ -1327,7 +1378,9 @@ function saisieDe(c) {
   const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
   const morceaux = h("div", { class: "wa-morceaux", hidden: true });
   const pourquoi = h("p", { class: "wa-detail", hidden: true });
-  const outils = h("div", { class: "wa-saisie-outils" }, preparerBouton, copierBouton, ouvrirLien);
+  const gestes = h("span", { class: "wa-saisie-gestes" });
+  const ligne = h("div", { class: "wa-saisie-ligne" }, zone, envoyerBouton);
+  const outils = h("div", { class: "wa-saisie-outils" }, preparerBouton, copierBouton, ouvrirLien, morceaux, gestes);
   const noeud = h(
     "section",
     // Hors saisie (audit dev B2) : le texte survit au redessin (brouillons, sessionStorage), il ne fige pas l'écran ; data-brouillon sur le
@@ -1337,9 +1390,8 @@ function saisieDe(c) {
     tete,
     avs,
     fenetreNote,
-    h("div", { class: "wa-saisie-ligne" }, zone, envoyerBouton),
+    ligne,
     alerte,
-    morceaux,
     outils,
     pourquoi
   );
@@ -1350,7 +1402,9 @@ function saisieDe(c) {
   const ajuster = () => {
     if (!zone.isConnected) return;
     zone.style.height = "auto";
-    zone.style.height = `${hauteurChamp(zone.scrollHeight + 2, { max: ecranEtroit() ? 160 : 220 })}px`;
+    // Hauteur maximale de la feuille de style (bornée par la hauteur de l'écran) : le fil garde la place.
+    const max = parseFloat(getComputedStyle(zone).maxHeight) || 220;
+    zone.style.height = `${hauteurChamp(zone.scrollHeight + 2, { max })}px`;
   };
   s.ajuster = ajuster;
   // Ce qui bloque l'envoi et la copie : ce que l'IA a signalé dans sa réponse, ce que whatsapp-envoi a refusé.
@@ -1385,6 +1439,11 @@ function saisieDe(c) {
     if (!f.ouverte && lien) ouvrirLien.setAttribute("aria-disabled", "false");
     copierBouton.hidden = s.mode !== "preparee";
     ouvrirLien.hidden = !lien || (s.mode !== "preparee" && f.ouverte);
+    // Fenêtre fermée et rien de préparé : « Ouvrir dans WhatsApp » prend la place d'Envoyer, à côté du champ éteint.
+    const issue = !f.ouverte && s.mode === "libre" && !lecture;
+    envoyerBouton.hidden = lecture || issue;
+    if (issue && ouvrirLien.parentNode !== ligne) ligne.append(ouvrirLien);
+    else if (!issue && ouvrirLien.parentNode !== outils) outils.insertBefore(ouvrirLien, morceaux);
     const m = s.mode === "preparee" ? morceauxReponse(texte()) : [];
     morceaux.hidden = m.length < 2;
     morceaux.replaceChildren(...(m.length < 2 ? [] : [h("span", { class: "wa-note" }, tr("{n} messages courts", { n: m.length })), ...m.map((x, i) => h("button", { class: "lien", type: "button", onclick: (e) => copierFait(e.currentTarget, x) }, tr("Copier le {n}", { n: i + 1 })))]));
@@ -1393,7 +1452,8 @@ function saisieDe(c) {
     const enRoute = preparationsDemandees.has(id) || (ctx.p && ctx.p.statut === "en_cours");
     preparerBouton.disabled = enRoute;
     preparerBouton.replaceChildren(...(enRoute ? [h("span", { class: "agent-point", "aria-hidden": "true" }), h("span", null, tr("Préparation…"))] : [icone("etincelle", 18), h("span", null, tr("Préparer une réponse"))]));
-    outils.hidden = [preparerBouton, copierBouton, ouvrirLien].every((b) => b.hidden);
+    gestes.hidden = !gestes.childElementCount;
+    outils.hidden = [preparerBouton, copierBouton, ouvrirLien, morceaux, gestes].every((b) => b.hidden);
     // Rechargement retenu seulement pour une réponse préparée retouchée (son texte ne vit qu'en mémoire) ; le brouillon libre est gardé dans
     // l'onglet (sessionStorage) et survit au rechargement.
     zone.toggleAttribute("data-brouillon", !!p && brouillons.has(p.id));
@@ -1502,13 +1562,14 @@ function saisieDe(c) {
         h("span", { class: "wa-saisie-badge" }, icone("etincelle", 16), tr("Réponse préparée")),
         aFaire.langue ? h("span", { class: "tag" }, aFaire.langue.toUpperCase()) : null,
         pour ? h("span", { class: "wa-pour" }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
-        lecture ? null : h("span", { class: "wa-saisie-gestes" }, traiteeB, ignorerB)
       ].filter(Boolean));
+      gestes.replaceChildren(...(lecture ? [] : [traiteeB, ignorerB]));
       const liste = avertissements({ ...aFaire, avertissements: filtre.visibles });
       avs.hidden = !liste.length;
       avs.replaceChildren(...liste.map((a) => h("li", { class: a.niveau }, icone(a.niveau === "alerte" ? "alerte" : "coche", 16), h("span", null, tr(a.texte, a.vars)))));
     } else {
       tete.replaceChildren();
+      gestes.replaceChildren();
       avs.hidden = true;
       avs.replaceChildren();
     }
@@ -1518,13 +1579,12 @@ function saisieDe(c) {
     // Lecture seule (réponse d'une autre entreprise) : le texte se lit et se copie, rien ne s'envoie.
     zone.disabled = !lecture && ferme && s.mode === "libre";
     zone.readOnly = lecture;
-    envoyerBouton.hidden = lecture;
     zone.setAttribute("placeholder", ferme ? tr("Fenêtre de 24 h fermée") : tr("Écrire un message"));
     fenetreNote.className = `wa-saisie-fenetre${ferme ? " fermee" : ""}`;
     fenetreNote.hidden = !(ferme || f.bientot);
     fenetreNote.replaceChildren(
       ...(ferme
-        ? [icone("horloge", 16), h("span", null, f.jamais ? tr("Le client n'a encore rien écrit : un premier message ne part que depuis l'app WhatsApp.") : tr("Plus de 24 h depuis son dernier message : WhatsApp n'accepte plus de message libre depuis Gestion. Répondez depuis l'app."))]
+        ? [icone("horloge", 16), h("span", null, f.jamais ? tr("Le client n'a encore rien écrit : seule l'app WhatsApp peut lui écrire.") : tr("Plus de 24 h depuis son dernier message : seule l'app WhatsApp peut lui écrire."))]
         : f.bientot
           ? [icone("horloge", 16), h("span", null, tr("Encore {h} h {min} pour répondre depuis Gestion (fenêtre de 24 h).", { h: f.heures, min: String(f.minutes).padStart(2, "0") }))]
           : [])
@@ -1698,8 +1758,14 @@ function fil(c, prop, messages, erreur, chargement = false) {
     cleBloc(doute ? carteVerifier(c, doute) : null, "verifier"),
     chargement ? null : cleBloc(carteProposition(c, prop, enBase.filter((m) => !m.automatique)), "proposition"),
     // Le champ de saisie (WA-01) : pour qui peut écrire, toujours là sous le fil, jamais refait.
-    chargement || (lectureSeule && !propositionAFaire(prop)) ? null : placeSaisie(c, { c, p: prop, messages: enBase.filter((m) => !m.automatique), lecture: lectureSeule })
+    chargement || (lectureSeule && !propositionAFaire(prop)) ? null : placeSaisie(c, { c, p: prop, messages: enBase.filter((m) => !m.automatique), lecture: lectureSeule }),
+    // Sous 1280 px, la fiche ouverte couvre le fil : un toucher à côté la ferme.
+    h("div", { class: "wa-fiche-voile", "data-cle": "voile", "aria-hidden": "true", onclick: () => basculerFiche(false) })
   );
+  majClassesFiche(noeud);
+  noeud.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !ficheLarge() && ficheOuvertePetit && e.target.closest && e.target.closest(".wa-fiche")) (e.stopPropagation(), basculerFiche(false));
+  });
   return noeud;
 }
 
@@ -1803,6 +1869,8 @@ export async function vueWhatsApp() {
 // tout de suite et un squelette dans le fil, remplacé sur place dès la réponse. Rend false pour laisser le routeur refaire l'écran (conversation
 // introuvable, message cité hors de ce qui est en mémoire, autre session).
 function naviguerWhatsApp(live) {
+  // Une autre conversation : la fiche ouverte en tiroir ou en feuille se referme (la colonne des grands écrans reste comme choisie).
+  ficheOuvertePetit = false;
   if (!live.isConnected || !etat.brut || !etat.brut.whatsapp_disponible || live.classList.contains("wa-indisponible")) return false;
   if ((etat.session ? etat.session.id : null) !== sessionVue) return false;
   const adresse = lireAdresse(location.hash);
@@ -2002,7 +2070,15 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
     filAffiche = null;
     if (surPlace) return racine;
     if (suiviFil) (suiviFil.ctrl.arreter(), suiviFil.retirer && suiviFil.retirer(), (suiviFil = null));
-    racine.append(h("section", { class: "wa-fil wa-fil-vide seulement-bureau" }, h("p", { class: "aide" }, tr("Choisissez une conversation."))));
+    // D11 (vague 2) : sans conversation ouverte, la colonne de droite montre ce qui attend (« À faire »), sauf si la liste le montre déjà.
+    const fileAFaire = filtre !== "a_faire" && aFaireBoite.nombre > 0;
+    racine.append(
+      h(
+        "section",
+        { class: `wa-fil wa-fil-vide seulement-bureau${fileAFaire ? " avec-afaire" : ""}`, "aria-label": fileAFaire ? tr("À faire") : null },
+        fileAFaire ? [h("h2", { class: "wa-vide-titre" }, tr("À faire")), listeAFaire(aFaireBoite, { entites: entitesWhatsApp(), idOuvert: "" })] : h("p", { class: "aide" }, tr("Choisissez une conversation."))
+      )
+    );
     // La liste garde sa position entre deux rendus.
     if (defilListe)
       setTimeout(() => requestAnimationFrame(() => {

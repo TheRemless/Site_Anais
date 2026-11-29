@@ -156,6 +156,7 @@ test("WA-01 : le champ, posé sous le fil pour qui écrit, jamais refait, envoi 
   assert.match(vue, /let locale = poserLocale\(c\.id, texte, envoiId\);\s+if \(s\) s\.vider\(\);/, "bulle tout de suite, champ vidé");
   assert.match(vue, /const dejaRecu = !!r && r\.erreur === "deja_recu";/);
   assert.match(vue, /zone\.disabled = !lecture && ferme && s\.mode === "libre";/, "fenêtre fermée : champ visible mais éteint");
+  assert.match(vue, /if \(issue && ouvrirLien\.parentNode !== ligne\) ligne\.append\(ouvrirLien\);/, "… et l'issue à côté : ouvrir l'app");
   assert.match(vue, /zone\.setAttribute\("enterkeyhint", tactile\(\) \? "enter" : "send"\);/);
   assert.match(vue, /reponsesDe\(conv\) !== "jamais"/, "Contact personnel : pas d'IA, l'écriture à la main reste");
   assert.match(vue, /if \(!parti && libre && libres\.remettre\(c\.id, libre\.texte, libre\.envoiId\)\)/, "« Pas parti » rend le message au champ");
@@ -180,3 +181,44 @@ test("WA-02 : « Ignorer » confirmé seulement si le texte a été retouché, �
   assert.match(vue, /preparerBouton\.hidden = !ctx\.preparable \|\| s\.mode !== "libre" \|\| !vide;/, "« Préparer une réponse » revient après Ignorer");
 });
 
+// ---- WA-03, D1, D6, D11, D12 ---------------------------------------------------------------------------------------------------------
+test("WA-03 : en-tête de 64 px, fiche à côté du fil (colonne de 300 px dès 1280 px, tiroir ou feuille en dessous), rangées fixes", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  const tete = vue.slice(vue.indexOf("function enTete("), vue.indexOf("// ---- Panneau « Fiche »"));
+  assert.match(tete, /boutonAssistantTete\(c, prop\),\s+boutonFiche\(c\),/);
+  assert.match(tete, /ficheConversation\(c, prop\)/);
+  assert.doesNotMatch(tete, /blocFaits|blocResume|selecteurType/, "plus rien de la fiche au-dessus des messages");
+  assert.match(vue, /const FICHE_LARGE = "\(min-width: 1280px\)";/);
+  assert.match(vue, /if \(e\.key === "Escape" && !ficheLarge\(\) && ficheOuvertePetit/, "Échap ferme le tiroir");
+  const css = lire("src/gestion/css/app.css");
+  assert.match(css, /grid-template-rows: auto auto minmax\(0, 1fr\) auto auto auto;/);
+  assert.match(css, /\.wa-fil > \.wa-fil-tete \{ grid-row: 1; grid-column: 1; box-sizing: border-box; height: 64px;/);
+  assert.match(css, /\.wa\.avec-fil \.wa-fil:not\(\.wa-fil-vide\):not\(\.fiche-fermee\) \{ grid-template-columns: minmax\(0, 1fr\) 300px; \}/);
+  assert.match(css, /\.wa > \.wa-liste, \.wa > \.wa-fil \{ margin-bottom: 0; \}/, "D12 : plus de bande de 36 px sous la boîte");
+});
+
+test("WA-10 et WA-20 : reste à payer en premier, plus de « Demander à l'assistant » dans les faits, icônes distinctes", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /const lignes = \[\.\.\.brutes\.filter\(\(l\) => l\.cle === "reste"\), \.\.\.brutes\.filter\(\(l\) => l\.cle !== "reste"\)\];/);
+  const actions = vue.slice(vue.indexOf("function actionsDossier("), vue.indexOf("// Le résumé en trois lignes"));
+  assert.doesNotMatch(actions, /boutonDemander/);
+  assert.match(actions, /icone\("dossiers", 16\)/);
+  assert.match(actions, /icone\("billet", 16\)/);
+  const faits = vue.slice(vue.indexOf("function blocFaits("), vue.indexOf("// ---- Suivi (migrations 61 et 62)"));
+  assert.doesNotMatch(faits, /boutonDemander/);
+});
+
+test("D11 : sans conversation ouverte, la file « À faire » dans la colonne de droite (sauf si la liste la montre déjà)", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /const fileAFaire = filtre !== "a_faire" && aFaireBoite\.nombre > 0;/);
+  assert.match(vue, /fileAFaire \? \[h\("h2", \{ class: "wa-vide-titre" \}, tr\("À faire"\)\), listeAFaire\(aFaireBoite, \{ entites: entitesWhatsApp\(\), idOuvert: "" \}\)\]/);
+});
+
+test("WA-03 : champ compact sur écran bas, outils en icônes dans une colonne étroite, issue « Ouvrir dans WhatsApp » à côté du champ fermé", () => {
+  const css = lire("src/gestion/css/app.css");
+  assert.match(css, /@media \(max-height: 800px\) \{ \.wa-saisie \{ gap: 6px; \} \.wa-saisie-texte \{ max-height: clamp\(66px, 12vh, 200px\); \} \}/);
+  assert.match(css, /@container \(max-width: 520px\)/);
+  assert.match(css, /@media \(max-width: 479px\) \{ \.wa-assistant \{ padding: 0; justify-content: center; \} \.wa-assistant span \{ display: none; \} \}/);
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /"aria-label": tr\("Ouvrir dans WhatsApp"\), title: tr\("Ouvrir dans WhatsApp"\)/, "icône seule : le nom reste lu et en infobulle");
+});

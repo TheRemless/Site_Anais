@@ -2698,14 +2698,25 @@ html.clavier .wa-saisie { bottom: var(--clavier, 0px); }
 .wa-saisie.preparee { border-top: 2px solid var(--teal-600); }
 .wa-saisie[hidden], .wa-saisie [hidden] { display: none !important; }
 .wa-saisie-ligne { display: flex; align-items: flex-end; gap: 8px; }
-.wa-saisie-texte { flex: 1; min-width: 0; min-height: var(--cible); max-height: 220px; padding: 10px 12px; font: inherit; font-size: var(--texte-m); line-height: 1.45; border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface); resize: none; overflow-y: auto; }
+.wa-saisie-ligne .wa-ouvrir { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); padding: 0 14px; border-radius: var(--rayon-carte); font-size: var(--texte-s); font-weight: 700; text-decoration: none; }
+.wa-saisie-texte { flex: 1; min-width: 0; min-height: var(--cible); max-height: clamp(88px, 15vh, 200px); padding: 10px 12px; font: inherit; font-size: var(--texte-m); line-height: 1.45; border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface); resize: none; overflow-y: auto; }
 .wa-saisie-texte:disabled { background: var(--surface-2); color: var(--texte-2); cursor: not-allowed; }
 .wa-saisie.preparee .wa-saisie-texte { background: #f4fafa; }
 .wa-envoyer { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: var(--cible); min-height: var(--cible); padding: 0 16px; border-radius: var(--rayon-carte); font-weight: 700; }
 .wa-envoyer svg { color: #fff; }
-.wa-saisie-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.wa-saisie-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 20px; line-height: 1.3; }
+.wa-saisie { container-type: inline-size; }
+/* Écran bas (1280×720, 1024×768) : le texte du champ défile plus tôt, les messages gardent au moins 55 % du fil. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-height: 800px) { .wa-saisie { gap: 6px; } .wa-saisie-texte { max-height: clamp(66px, 12vh, 200px); } } } }
+/* Champ étroit (colonne entre liste et fiche) : les outils gardent l'icône, le libellé passe en infobulle (aria-label inchangé). */
+@container (max-width: 520px) {
+  .wa-saisie-outils .wa-copier .wa-copier-texte, .wa-saisie .wa-ouvrir span { display: none; }
+  .wa-saisie-outils .wa-copier, .wa-saisie .wa-ouvrir { width: var(--cible); padding: 0; justify-content: center; }
+  .wa-saisie-outils .wa-morceaux > .wa-note { display: none; }
+}
 .wa-saisie-badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: var(--texte-s); color: var(--teal-700); }
 .wa-saisie-gestes { display: inline-flex; gap: 0 16px; margin-left: auto; }
+.wa-saisie-outils .wa-morceaux { display: inline-flex; }
 .wa-saisie-gestes .lien { min-height: var(--cible); padding: 0; font-size: var(--texte-s); font-weight: 600; }
 .wa-saisie .wa-avertissements { margin: 0; }
 .wa-saisie-outils { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -2873,7 +2884,8 @@ button.agent-badge-entreprise { cursor: pointer; }
 /* L'Assistant depuis la conversation (26.11.2026) : toujours visible dans l'en-tête collé, 44 px, l'icône seule sous 360 px. */
 .wa-assistant { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 12px; font-size: 0.9rem; border-radius: 22px; }
 .wa-assistant svg { color: var(--teal-700); }
-@media (max-width: 359px) { .wa-assistant { padding: 0; justify-content: center; } .wa-assistant span { display: none; } }
+/* Téléphone (vague 2) : l'en-tête porte aussi « Fiche » ; l'Assistant garde son icône, le nom du contact garde la place. */
+@media (max-width: 479px) { .wa-assistant { padding: 0; justify-content: center; } .wa-assistant span { display: none; } }
 /* Faits du client : le dossier, les dates, l'hôtel, le prochain pickup, les prix donnés, le reste à payer. Un tap copie le fait. */
 .wa-faits { margin: 0 -16px; padding: 8px 16px 12px; background: var(--surface); border-bottom: 1px solid var(--bord); }
 .wa-faits > summary { display: flex; align-items: baseline; gap: 8px; min-height: 36px; cursor: pointer; font-weight: 700; }
@@ -3155,3 +3167,68 @@ html.clavier .barre-editeur-bas { display: none; }
   input[type="date"].vide::before { content: attr(data-vide); color: var(--texte-2); opacity: 0.8; }
 }
 
+/* ---- WhatsApp, vague 2 (29.11.2026) : disposition du fil (WA-03, D1, D11, D12) et panneau « Fiche » ----------------------------------
+   En-tête de 64 px ; les messages prennent toute la hauteur libre ; la fiche (entreprise, type, faits, résumé) est une colonne de 300 px à
+   partir de 1280 px, un tiroir de 900 à 1279 px, une feuille sur téléphone. Grille à rangées fixes : un bloc absent ne décale rien. */
+.wa-fiche-bouton { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); padding: 0 12px; border-radius: var(--rayon-controle); font-weight: 600; font-size: var(--texte-s); }
+.wa-fiche-bouton[aria-expanded="true"] { background: var(--surface-2); border-color: var(--texte-2); }
+.wa-fiche-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--cible); padding: 0 8px 0 16px; border-bottom: 1px solid var(--bord); }
+.wa-fiche-tete h2 { margin: 0; font-size: var(--texte-m); }
+.wa-fiche-fermer { width: var(--cible); height: var(--cible); }
+.wa-fiche { display: none; flex-direction: column; background: var(--surface); }
+.wa-fiche:focus { outline: none; }
+.wa-fiche .wa-fil-infos { display: grid; gap: 10px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--bord); }
+.wa-fiche .wa-faits, .wa-fiche .wa-resume { margin: 0; padding: 10px 16px 12px; border-bottom: 1px solid var(--bord); max-height: none; overflow: visible; }
+.wa-fiche .wa-fiche-nom { margin: 12px 16px 0; }
+.wa-fiche .wa-faits-tete { display: grid; justify-content: stretch; gap: 8px; }
+.wa-fiche .wa-actions-dossier { display: grid; gap: 8px; }
+.wa-fiche .wa-actions-dossier button, .wa-fiche .wa-faits-tete > .secondaire { justify-content: flex-start; width: 100%; min-height: var(--cible); }
+.wa-fiche .wa-faits-liste { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; overflow: visible; }
+.wa-fiche .wa-contacts { margin: 0; padding: 0; flex-wrap: wrap; overflow: visible; }
+.wa-fiche-voile { display: none; }
+/* Téléphone : feuille plein écran entre la barre du haut et les onglets. */
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-fil.fiche-ouverte .wa-fiche { display: flex; position: fixed; z-index: 30; top: var(--haut-barre); left: 0; right: 0; bottom: var(--barre-basse); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--ombre-forte); }
+  .wa-fiche-bouton span { display: none; }
+  .wa-fiche-bouton { width: var(--cible); padding: 0; justify-content: center; }
+  .wa-fil-tete { min-height: 64px; }
+}
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa.avec-fil .wa-fil:not(.wa-fil-vide), .wa-fil:not(.wa-fil-vide) { display: grid; position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; min-height: 0; overflow: hidden; }
+  .wa-fil > .wa-fil-tete { grid-row: 1; grid-column: 1; box-sizing: border-box; height: 64px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--bord); gap: 8px; }
+  .wa-fil > .wa-nouveau-numero { grid-row: 2; grid-column: 1; margin: 0; padding: 8px 24px; border-bottom: 1px solid var(--bord); }
+  .wa-fil > .wa-messages { grid-row: 3; grid-column: 1; min-height: 0; }
+  .wa-fil > [data-cle="verifier"] { grid-row: 4; grid-column: 1; }
+  .wa-fil > [data-cle="proposition"] { grid-row: 5; grid-column: 1; }
+  .wa-fil > .wa-saisie { grid-row: 6; grid-column: 1; }
+  .wa-fil > .wa-fiche-voile { grid-row: 1 / -1; grid-column: 1 / -1; }
+  .wa-fil > .wa-sans-reponse { margin: 0; padding: 6px 28px; border-top: 1px solid var(--bord); }
+  .wa-fil > .wa-prop-fait { margin: 0; padding: 6px 28px; border-top: 1px solid var(--bord); }
+  /* Tiroir de 900 à 1279 px : au-dessus du fil, à droite. */
+  .wa-fiche { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; width: min(360px, 92%); overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--bord); box-shadow: var(--ombre-forte); }
+  .wa-fil.fiche-ouverte > .wa-fiche { display: flex; }
+  .wa-fil.fiche-ouverte > .wa-fiche-voile { display: block; z-index: 19; background: rgba(20, 40, 40, 0.18); }
+  /* D12 : la liste et le fil n'ont plus la marge basse des sections (36 px de bande vide sous la boîte). */
+  .wa > .wa-liste, .wa > .wa-fil { margin-bottom: 0; }
+} }
+.wa-fil-tete .wa-fil-titre h2, .wa-fil-tete .wa-numero { line-height: 1.3; }
+.wa-fil-tete .wa-numero { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wa-fil-tete .wa-numero > * { overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-width: 1599px) { .wa-fil-tete .wa-fiche-bouton span { display: none; } .wa-fil-tete .wa-fiche-bouton { width: var(--cible); padding: 0; justify-content: center; } } } }
+@media (min-width: 1280px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-fiche .wa-faits-liste { grid-template-columns: minmax(0, 1fr); }
+  .wa.avec-fil .wa-fil:not(.wa-fil-vide):not(.fiche-fermee) { grid-template-columns: minmax(0, 1fr) 300px; }
+  .wa-fil:not(.fiche-fermee) > .wa-fiche { display: flex; position: static; grid-column: 2; grid-row: 1 / -1; width: auto; box-shadow: none; z-index: auto; }
+  .wa-fil > .wa-fiche-voile { display: none !important; }
+  .wa-fiche-fermer { display: none; }
+} }
+/* D11 : la file « À faire » dans la colonne de droite quand aucune conversation n'est ouverte. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-fil-vide.avec-afaire { display: block; align-items: stretch; justify-content: flex-start; overflow-y: auto; padding: 20px 28px; }
+  .wa-fil-vide.avec-afaire > * { max-width: 720px; }
+  .wa-vide-titre { margin: 0 0 8px; font-size: var(--texte-l); }
+} }
+/* Colonne de la liste plus étroite sous 1440 px : le fil garde de la largeur à côté de la fiche. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-width: 1439px) {
+  .wa:not(.wa-indisponible) { grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); }
+} } }
