@@ -166,6 +166,23 @@ test("migration 157 : colonnes, droit de l'administrateur, reprise de Zwald, jou
   for (const c of ["pays", "indicatif", "locale", "devise"]) assert.match(r, new RegExp(`drop column if exists ${c};`));
   assert.match(r, /drop function if exists jour_organisation\(uuid\);/);
   assert.match(r, /drop trigger if exists organisations_fuseau_valide on organisations;/);
+  // R375-06 : le jour ne se lit que pour l'organisation de l'appelant ; retour-157 refusé tant que la 160 est en place.
+  assert.match(m, /where o\.id = p_org and organisation_visible\(o\.id\)\), 'UTC'\)\)::date/);
+  assert.match(m, /revoke all on function organisation_visible\(uuid\) from public, anon, authenticated;/);
+  assert.match(r, /drop function if exists organisation_visible\(uuid\);/);
+  assert.match(r, /prosrc like '%organisation_visible%'/);
+});
+
+test("migration 160 : organisation_de ne répond qu'à qui voit l'organisation, mêmes droits, retour à la définition de la 42 (R375-06)", () => {
+  const m = lire("docs/gestion/migration-160-organisation-de.sql");
+  assert.match(m, /select x\.organisation_id from entites x where x\.id = e and organisation_visible\(x\.organisation_id\)/);
+  assert.match(m, /to_regprocedure\('public\.organisation_visible\(uuid\)'\) is null/, "refusée sans la 157");
+  assert.doesNotMatch(m.replace(/^--.*$/gm, ""), /\b(grant|revoke)\b/, "create or replace garde les droits de la migration 42");
+  const r = lire("docs/gestion/retour-160-organisation-de.sql");
+  assert.match(r, /select organisation_id from entites where id = e\n\$\$;/);
+  const v = lire("docs/gestion/verif-organisation-etanche.mjs");
+  for (const q of ["editeur", "adminA", "employeA", "partenaireA", "adminB", "anon", "service", "cron"]) assert.match(v, new RegExp(`"${q}"`));
+  assert.match(v, /INSTANTS\.length === 24/);
 });
 
 test("écrans : le point du soir et l'administration passent par contexte-org.mjs", () => {
