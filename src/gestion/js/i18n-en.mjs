@@ -4814,3 +4814,5 @@ for (const [k, v] of Object.entries(EN_NUIT)) if (!(k in EN)) EN[k] = v;
 // Consignes de l'agence pour l'assistant (lot L5) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_CONSIGNES } from "./i18n-en-consignes.mjs";
 for (const [k, v] of Object.entries(EN_CONSIGNES)) if (!(k in EN)) EN[k] = v;
+import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
+for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;

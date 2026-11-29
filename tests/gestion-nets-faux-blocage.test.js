@@ -366,7 +366,8 @@ test("écran WhatsApp : le 409 se confirme d'un clic et repart avec la liste att
 
 test("boîte WhatsApp : nets du service en cours = ceux du dossier relié à la conversation", () => {
   const wa = lire("supabase/functions/whatsapp/reponse.ts");
-  assert.match(wa, /const lusNets = await netsPourControle\(db, ids\);\n    memo\.nets = lusNets\.nets;\n/);
+  // Migration 186 : les nets sont lus une fois, plus tôt (ils écartent aussi les souvenirs de la mémoire), toujours pour le contrôle.
+  assert.match(wa, /const lusNets = await netsPourControle\(db, ids\);[\s\S]*\n    memo\.nets = lusNets\.nets;\n/);
   assert.match(wa, /const relie = await dossierPourControle\(db, dossier \? dossier\.id : null, \[ent\.id\]\);\n    memo\.servicesEnCours = relie\.services;\n    for \(const n of relie\.internes\) memo\.internes\.add\(n\);/);
   // Le dossier n'est relié que pour un client de l'entreprise (jamais pour un partenaire) : const dossier = … && !partenaire.
   assert.match(wa, /const dossier = conv\.dossier_id && conv\.entite_id === ent\.id && !partenaire \?/);

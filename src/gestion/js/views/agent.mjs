@@ -31,6 +31,7 @@ import { apporteurConfirme, entreprisesSansFiche, lierDossierConversation, nomsA
 import { conversationDansEntreprise } from "../telephone-carte-calc.mjs";
 import { QUESTIONS_RAPIDES, CLE_QUESTION_AGENT, QUESTION_MAX, demandeAOuvrir, questionBoiteAOuvrir, questionsProposees } from "../whatsapp-relie-calc.mjs";
 import { cartesVouchers } from "./agent-cartes-voucher.mjs";
+import { ligneSouvenir } from "./agent-souvenir.mjs";
 import { boutonPasBien } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
@@ -186,6 +187,7 @@ const ETAPES = {
   lire_conversation: N_("Je lis la conversation WhatsApp"),
   a_faire_whatsapp: N_("Je regarde ce qui attend dans WhatsApp"),
   trouver_vouchers: N_("Je cherche les vouchers"),
+  retenir: N_("Je le note pour les prochaines fois"),
 };
 
 const disponible = () => agentActif(reglages()) && peut("partenaires.lire") && peut("dossiers.ecrire");
@@ -666,6 +668,8 @@ export async function vueAgent(idOuvert = "") {
     if (it.genre === "planning") return frise(it.planning);
     // Les vouchers trouvés (trouver_vouchers) : une carte par dossier, avec l'aperçu et le bouton d'envoi.
     if (it.genre === "vouchers") return cartesVouchers(it.vouchers);
+    // Un souvenir retenu (migration 186) : « Retenu : … » avec Oublier.
+    if (it.genre === "souvenir") return ligneSouvenir(it.souvenir, { admin: estAdmin() });
     return carte(it.carte);
   }
   // « écrit par Jérémy » (migration 133) : sous un message tapé par quelqu'un d'autre que la propriétaire de la conversation, discret.
@@ -776,6 +780,10 @@ export async function vueAgent(idOuvert = "") {
         bulle.replaceChildren(...paragraphes(texteRecu));
       } else if (ev.t === "planning") {
         etape.before(frise(ev.planning));
+        bulle = null;
+        texteRecu = "";
+      } else if (ev.t === "souvenir") {
+        etape.before(ligneSouvenir(ev.souvenir, { admin: estAdmin() }));
         bulle = null;
         texteRecu = "";
       } else if (ev.t === "vouchers") {

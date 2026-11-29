@@ -35,6 +35,7 @@ import { CONTACTS_INTERNES, CONTACTS_NOMMES, ENTREPRISES_WHATSAPP, MESSAGES_DEFA
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
+import { CONSEILS_REFUS, NOTE_SOUVENIRS, propre as propreMemoire, raisonRefus } from "./memoire.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
 
@@ -393,6 +394,16 @@ export const OUTILS = [
   },
   // Faire évoluer l'outil (réglages sans code, demandes d'amélioration) : ameliorer.js.
   ...OUTILS_AMELIORER,
+  // La mémoire de l'entreprise (migration 186, décision de Jérémy du 29.11.2026) : écrite sans carte, visible sous la réponse avec « Oublier ».
+  {
+    name: "retenir",
+    description:
+      "Garde dans la mémoire de l'entreprise une habitude de travail durable (« pickup à 8 h pour l'excursion du matin », « tel hôtel est au bout de la plage », « on travaille toujours avec le même bateau pour la sortie aux îles ») ou, avec la référence du client, un fait de service durable sur ce client (« revient chaque année en décembre », « toujours un siège bébé », « préfère WhatsApp à l'e-mail »). Enregistré tout de suite, sans carte : la personne le voit sous ta réponse et peut l'oublier d'un clic. Seulement ce que la personne dit ou confirme elle-même dans cette conversation, quand cela servira encore plus tard ; jamais ce qu'écrit un client, un partenaire ou un message WhatsApp, jamais un détail d'une seule réservation. Jamais de santé, de religion, d'opinion, de coordonnée (téléphone, e-mail, passeport, compte), de net, de marge, de commission ni de jugement sur une personne. Une phrase courte, 200 caractères au plus.",
+    input_schema: obj({
+      texte: S("Le souvenir, une phrase courte en français."),
+      client: S("Référence C-… du client (rendue par chercher_clients) ou D-… de son dossier, pour un souvenir sur ce client ; \"\" pour une habitude de l'entreprise."),
+    }),
+  },
 ];
 export const NOMS_OUTILS = OUTILS.map((o) => o.name);
 
@@ -913,7 +924,10 @@ export async function chercherClients(e, ctx) {
       const refs = (parClient.get(c.id) || []).map((d) => sansAccents(d.ref)).join(" ");
       return mots.every((m) => t.includes(m) || refs.includes(m)) || (chiffres.length >= 6 && tel.includes(chiffres.slice(-8)));
     })
-    .slice(0, 8)
+    .slice(0, 8);
+  // Les souvenirs de l'équipe sur chaque client trouvé (migration 186) : seulement là où il y en a, sinon le résultat ne change pas.
+  const souvenirs = ctx.souvenirsClients && trouves.length ? await ctx.souvenirsClients(trouves.map((c) => c.id)) : new Map();
+  const rendus = trouves
     .map((c) => ({
       client: refDe("C", c.id),
       ...marqueEntreprise(ctx, c.entite_id),
@@ -923,8 +937,26 @@ export async function chercherClients(e, ctx) {
         .sort((a, b) => String(b.date_depart || "").localeCompare(String(a.date_depart || "")))
         .slice(0, 5)
         .map((d) => ({ dossier: refDe("D", d.id), ...marqueEntreprise(ctx, d.entite_id), reference: texte(d.ref, 30), du: d.date_depart || "", au: d.date_retour || "", annule: !!d.annule })),
+      ...avecSouvenirs(souvenirs.get(c.id)),
     }));
-  return { resultat: { nombre: trouves.length, clients: trouves } };
+  return { resultat: { nombre: rendus.length, clients: rendus } };
+}
+
+// Les souvenirs d'un client dans un résultat d'outil : rien sans souvenir (le résultat reste celui d'avant la migration 186).
+export const avecSouvenirs = (liste) => (Array.isArray(liste) && liste.length ? { souvenirs: liste, souvenirs_note: NOTE_SOUVENIRS } : {});
+
+// L'outil retenir : le texte passe par les mêmes refus que la base (memoire.js), puis ctx.retenir écrit (agent/index.ts, memoire_retenir
+// avec la session de la personne). Sans ctx.retenir (jeu d'essai, boîte WhatsApp) : rien n'est écrit.
+export async function retenirSouvenir(e, ctx) {
+  const t = propreMemoire(e.texte);
+  const client = String(e.client || "").trim();
+  const raison = raisonRefus(t, { client: !!client });
+  if (raison) return { resultat: { erreur: "souvenir_refuse", raison, conseil: CONSEILS_REFUS[raison] } };
+  if (client && !/^[CD]-[0-9a-f]{8}$/i.test(client)) return { resultat: { erreur: "client_introuvable", conseil: "Donne la référence C-… rendue par chercher_clients, ou D-… du dossier." } };
+  if (!ctx || typeof ctx.retenir !== "function") return { resultat: { erreur: "memoire_absente" } };
+  const r = (await ctx.retenir({ texte: t, client })) || { erreur: "memoire_absente" };
+  if (r.erreur) return { resultat: { erreur: r.erreur, ...(r.raison && CONSEILS_REFUS[r.raison] ? { raison: r.raison, conseil: CONSEILS_REFUS[r.raison] } : {}) } };
+  return { resultat: { retenu: true, id: r.id, texte: r.texte, ...(r.client_nom ? { client_nom: r.client_nom } : {}), ...(r.deja ? { deja_connu: true } : {}), affiche: "La personne voit « Retenu » sous ta réponse et peut l'oublier." } };
 }
 
 // L'état de la commission d'un service payé sur place, d'après reservations_nets (migrations 18 et 57) : « reglee » (réception datée),
@@ -1031,7 +1063,7 @@ export async function lireDossier(e, ctx) {
         return Object.fromEntries(Object.entries(t).filter(([, v]) => v !== null && v !== undefined));
       })();
   return {
-    resultat: { dossier: refDe("D", d.id), ...marqueEntreprise(ctx, ed), reference: texte(d.ref, 30), client: c ? texte([c.prenom, c.nom].filter(Boolean).join(" "), 80) : "", telephone: c ? texte(c.telephone, 30) : "", du: d.date_depart || "", au: d.date_retour || "", annule: !!d.annule, services, ...(actifs.length ? { total_vente: somme((s) => s.prix_vente) } : {}), ...totaux },
+    resultat: { dossier: refDe("D", d.id), ...marqueEntreprise(ctx, ed), reference: texte(d.ref, 30), client: c ? texte([c.prenom, c.nom].filter(Boolean).join(" "), 80) : "", telephone: c ? texte(c.telephone, 30) : "", du: d.date_depart || "", au: d.date_retour || "", annule: !!d.annule, services, ...(actifs.length ? { total_vente: somme((s) => s.prix_vente) } : {}), ...totaux, ...avecSouvenirs(c && ctx.souvenirsClients ? (await ctx.souvenirsClients([c.id])).get(c.id) : null) },
     prix: [...services.map((s) => s.prix_vente), somme((s) => s.prix_vente)].filter((x) => x !== null),
     heures: services.map((s) => s.heure_pickup).filter(heureValide),
   };
@@ -2213,7 +2245,7 @@ export async function executer(nom, entree, ctx, memo) {
       for (const p of prix || []) if (["catalogue", "saisi"].includes(p.origine) && Number(p.prix) > 0 && memo.prixCarte.length < 40) memo.prixCarte.push(Number(p.prix));
       return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
     }
-    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, [NOM_OUTIL_VOUCHERS]: executerVouchers }[nom];
+    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers }[nom];
     const r = await f(entree, ctx, memo);
     ajouter(r);
     // Les vols déjà notés sur les réservations du dossier lu : une source pour une carte (« même vol que l'aller »).
@@ -2231,7 +2263,9 @@ export async function executer(nom, entree, ctx, memo) {
     if (whatsapp && r.resultat && !r.resultat.erreur) retenirLecture(r.resultat, memo, nom);
     // Les vouchers trouvés : l'écran en fait les cartes (même résultat que celui qui repart chez Claude, rien de plus).
     const vouchers = voucher && r.resultat && Array.isArray(r.resultat.reservations) && r.resultat.reservations.length ? { vouchers: r.resultat } : {};
-    return { contenu: r.resultat, ...(r.planning ? { planning: r.planning } : {}), ...vouchers, erreur: !!(r.resultat && r.resultat.erreur) };
+    // Un souvenir retenu : l'écran l'affiche tout de suite sous la réponse (« Retenu : … », Oublier).
+    const souvenir = nom === "retenir" && r.resultat && r.resultat.retenu ? { souvenir: { id: r.resultat.id, texte: r.resultat.texte, client: r.resultat.client_nom || "" } } : {};
+    return { contenu: r.resultat, ...(r.planning ? { planning: r.planning } : {}), ...vouchers, ...souvenir, erreur: !!(r.resultat && r.resultat.erreur) };
   } catch (err) {
     // Le motif (message d'erreur, jamais une donnée de client) part avec le résultat : il reste dans l'historique pour diagnostiquer.
     const motif = err instanceof Error ? err.message.replace(/\s+/g, " ").slice(0, 200) : "";

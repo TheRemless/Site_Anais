@@ -3084,3 +3084,26 @@ html.clavier .barre-editeur-bas { display: none; }
 @supports (-webkit-touch-callout: none) {
   input[type="date"].vide::before { content: attr(data-vide); color: var(--texte-2); opacity: 0.8; }
 }
+
+/* Mémoire de l'assistant (migration 186) : « Retenu » sous une réponse de l'Assistant, et l'écran #/memoire. */
+.agent-souvenir { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0 8px; padding: 6px 12px; border-left: 3px solid var(--bord); color: var(--texte-2); font-size: 0.9rem; }
+.agent-souvenir-texte { flex: 1 1 220px; }
+.agent-souvenir-texte strong { color: var(--texte); font-weight: 600; }
+.agent-souvenir .lien { min-height: 44px; padding: 0 4px; }
+.agent-souvenir.oublie .agent-souvenir-texte { text-decoration: line-through; }
+.memoire .mem-recherche { max-width: 420px; }
+.memoire .mem-recherche input { width: 100%; min-height: 44px; }
+.mem-nombre { color: var(--texte-2); font-size: 0.85rem; font-weight: 500; }
+.mem-ajout, .mem-edition { display: grid; gap: 8px; margin: 12px 0; }
+.mem-ajout button, .mem-edition button { justify-self: start; }
+.mem-zone { width: 100%; min-height: 64px; resize: vertical; font: inherit; }
+.mem-compte { display: block; color: var(--texte-2); font-size: 0.8rem; margin-top: 2px; }
+.mem-liste { margin: 8px 0 0; padding: 0; list-style: none; }
+.mem-ligne { padding: 12px 0; border-top: 1px solid var(--bord); }
+.mem-texte { margin: 0; line-height: 1.45; max-width: 72ch; }
+.mem-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 4px 0 0; color: var(--texte-2); font-size: 0.82rem; }
+.mem-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.mem-actions button { min-height: 44px; min-width: 44px; }
+.mem-clients { display: grid; gap: 20px; margin-top: 12px; }
+.mem-client h3 { margin: 0; font-size: 1rem; }
+@media (min-width: 1180px) { .mem-clients { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; } }
