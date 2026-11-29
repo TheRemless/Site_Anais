@@ -18,3 +18,9 @@ test("R373-08 : aucune phrase des améliorations ne nomme une personne (ID-17)",
     lire(f).split("\n").filter((l) => !/^\s*\/\//.test(l) && /["`][^"`]*Jérémy/.test(l)).map(() => f));
   assert.deepStrictEqual([...new Set(restes)], []);
 });
+
+// i18n-en.mjs est en conflit avec cinq PR ouvertes : L6 n'y ajoute qu'une ligne. La clé morte se retire au recalage, avec REMPLACES.
+test("R373-09 : la clé de l'ancien libellé n'est plus dans i18n-en.mjs", { todo: "au recalage : retirer la ligne de i18n-en.mjs et REMPLACES de i18n-en-neutre.mjs" }, () => {
+  assert.doesNotMatch(lire("src/gestion/js/i18n-en.mjs"), /Textes thaïs de l'écran de Mook/);
+  assert.doesNotMatch(lire("src/gestion/js/i18n-en-neutre.mjs"), /REMPLACES/);
+});
