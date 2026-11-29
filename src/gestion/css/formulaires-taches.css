@@ -48,3 +48,6 @@ button.en-cours::after { content: ""; display: inline-block; width: 1em; height:
   button.en-cours::after { animation: none; }
 }
 .combo > .erreur-champ { margin: 0 0 8px; }
+
+/* Le raccourci ne se montre qu'avec une souris ou un pavé. */
+@media (pointer: coarse) { .aide-clavier { display: none; } }

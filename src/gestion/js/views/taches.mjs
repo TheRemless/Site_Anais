@@ -100,6 +100,8 @@ function afficherMessage({ n, genre }, annuler, parti) {
   toast(RESUMES[genre](n), false, { action: tr("Annuler l'action"), faire: annuler });
   const zone = document.getElementById("toasts");
   const message = zone.lastElementChild;
+  const bouton = message.querySelector("button");
+  if (bouton) bouton.setAttribute("aria-keyshortcuts", "Meta+Z Control+Z");
   const guet = new MutationObserver(() => {
     if (message.isConnected) return;
     guet.disconnect();
@@ -542,5 +544,5 @@ export function vueTaches() {
   };
   const onglets = h("div", { class: "onglets" }, FILTRES.map(([k, l]) => h("button", { type: "button", "aria-pressed": k === filtreCourant ? "true" : "false", onclick: (e) => { filtreCourant = k; for (const b of onglets.children) b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false"); dessiner(); } }, tr(l))));
   dessiner();
-  return garderFoyer(h("div", { "data-titre": tr("Tâches") }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Tâches")), h("p", { class: "sous" }, entiteActive().nom))), formulaireTache(null), h("div", { class: "barre-outils" }, onglets), corps));
+  return garderFoyer(h("div", { "data-titre": tr("Tâches") }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Tâches")), h("p", { class: "sous" }, entiteActive().nom), h("p", { class: "aide aide-clavier" }, tr("Au clavier : Cmd+Z ou Ctrl+Z annule la dernière action tant que « Annuler » est proposé.")))), formulaireTache(null), h("div", { class: "barre-outils" }, onglets), corps));
 }

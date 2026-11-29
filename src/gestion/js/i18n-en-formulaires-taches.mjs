@@ -1,5 +1,6 @@
 // Formulaires et tâches (audit du 29.11.2026 : MR-14, MR-15, MV-04) : traductions anglaises, à part.
 export const EN_FORMULAIRES_TACHES = {
+  "Au clavier : Cmd+Z ou Ctrl+Z annule la dernière action tant que « Annuler » est proposé.": "Keyboard: Cmd+Z or Ctrl+Z undoes the last action while “Undo” is offered.",
   "{n} tâches faites.": "{n} tasks done.",
   "{n} tâches remises à faire.": "{n} tasks back to do.",
   "{n} tâches supprimées.": "{n} tasks deleted.",
