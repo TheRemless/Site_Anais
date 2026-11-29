@@ -21,6 +21,7 @@ import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
 import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
 import { contexteDe, lireContexte } from "../_socle/contexte.js";
+import { lireOption } from "../_socle/options.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
@@ -180,6 +181,9 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
 
 // Réception et assistant relus à chaque fois (pas de cache) : une lecture impossible ferme. Sert aussi au suivi (suivi.ts).
 export async function iaOuverte(db: SupabaseClient, conv: Conv) {
+  // Option « assistant » de l'organisation (lot L8, migration 162) : sans elle, aucun tri ni suivi par l'IA. Lecture en échec : fermé.
+  const option = await lireOption(db, conv.organisation_id, "assistant");
+  if (!option.ok || !option.active) return false;
   const [recep, ents] = await Promise.all([
     db.from("whatsapp_reglages").select("reception_active").eq("organisation_id", conv.organisation_id).maybeSingle(),
     db.from("entites").select("id").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]),

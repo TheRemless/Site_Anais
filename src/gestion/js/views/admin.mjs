@@ -11,6 +11,7 @@ import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
 import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs";
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
+import { sectionOptionsEditeur } from "./options-organisation.mjs";
 
 // Les refus d'invitation nomment le rôle d'administration comme l'organisation (L6).
 const messageInvitation = (code) => messageInvitationDe(code, organisation());
@@ -620,6 +621,8 @@ export function vueAdmin() {
     ),
     entites.length > 1 ? blocPartageClients(entites) : null,
     etat.moi && etat.moi.plateforme ? listeClientsPlateforme({ apres: rafraichir, admin: true }) : null,
+    // Options payantes des organisations (lot L8) : l'éditeur seul.
+    sectionOptionsEditeur(rafraichir),
     h(
       "section",
       null,

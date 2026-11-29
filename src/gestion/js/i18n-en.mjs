@@ -4820,3 +4820,5 @@ import { EN_MISE_EN_ROUTE } from "./i18n-en-mise-en-route.mjs";
 for (const [k, v] of Object.entries(EN_MISE_EN_ROUTE)) if (!(k in EN)) EN[k] = v;
 
 import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // textes neutres (lot L6)
+
+import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)

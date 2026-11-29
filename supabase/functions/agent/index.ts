@@ -56,6 +56,7 @@ import { blocFichier, fichiersRetenus, historiquePourClaude, contenuPourClaude, 
 import { fonctionAbsente, ligneAuteur, lirePrise, prenomProfil, proprietaireSuite } from "./equipe.js";
 import { dateOrganisation, debutJourOrganisation, jourSemaine, lieuCourt, reglagesAssistant } from "../assistant/calc.js";
 import { lireContexteEntite } from "../_socle/contexte.js";
+import { verifierOptions } from "../_socle/options.js";
 import { lieuxDuCatalogue, lireSituer, nomPourRecherche, parametresSituer, promptSituer, validerSituer } from "../assistant/itineraire.js";
 import { avecAutomatique } from "../whatsapp/automatique.js";
 import { paysOrganisation } from "../whatsapp/pays.ts";
@@ -186,6 +187,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const { data: qui, error: errQui } = await sb.auth.getUser();
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
   const userId = qui.user.id;
+  // Option « assistant » (lot L8, migration 162), lue avec la session : avant toute lecture de contenu, tout plafond et tout appel à Claude.
+  const optionAssistant = await verifierOptions(sb, { entiteId }, ["assistant"]);
+  if (!optionAssistant.ok) return json(optionAssistant.corps, optionAssistant.statut);
 
   // Chercher dans les messages et les cartes (AS-06, migration 145) : lu avec la session (RLS), rien d'autre, aucun plafond, aucun appel à
   // Claude. Les textes visibles seulement (chercher_agent), jamais un résultat d'outil.

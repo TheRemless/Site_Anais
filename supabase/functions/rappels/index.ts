@@ -21,6 +21,7 @@ import webpush from "npm:web-push@3.6.7";
 import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, organisationEditrice, plafondRetenu, tableAbsente } from "../assistant/budget.js";
 import { destinatairesRelecture } from "./destinataires.js";
 import { STATUTS_SUIVIS, DEPOT, changement, lireSuivi, notification } from "../ameliorations/calc.js";
+import { cacheOption, lireOption } from "../_socle/options.js";
 import { dateDans, heureDans, fuseauValide, dateCible, entitesLisibles, rappelDuType, entitesDuRappel, entitesDuDepart, restreindre, TYPES, rappelAvantActif, modeRappel, servicesH1, datesH1, messageH1, destinatairesH1, nomClient, departsDemain, messageDepart, serviceForce, avecFamilles } from "./calc.js";
 import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
 
@@ -566,7 +567,13 @@ async function suivreAmeliorations() {
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
   let changees = 0;
   let envoyes = 0;
+  // Option « ameliorations » (lot L8, migration 162) : une organisation qui ne l'a plus garde ses demandes telles quelles, ni relues sur
+  // GitHub ni notifiées ; le suivi reprend à la réactivation. Lecture en échec : la ligne attend le passage suivant.
+  const optionDe = cacheOption((org: string, option: string) => lireOption(db, org, option));
   for (const l of lignes.data || []) {
+    const org = ((l as { entites?: { organisation_id?: string } | null }).entites || {}).organisation_id || null;
+    const option = org ? await optionDe(org, "ameliorations") : { ok: true, active: false };
+    if (!option.ok || !(option as { active?: boolean }).active) continue;
     const [issue, commentaires] = await Promise.all([gh(`/issues/${l.issue_numero}`), gh(`/issues/${l.issue_numero}/comments?per_page=100`)]);
     if (!issue) continue;
     const suivi = lireSuivi(issue, Array.isArray(commentaires) ? commentaires : []);

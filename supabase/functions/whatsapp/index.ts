@@ -24,6 +24,7 @@ import { messageDeNuit, reprendreNuit } from "./nuit.ts";
 import { verifierSignature, lireEnveloppe, interpreter, cheminMedia, sourceMedia, mediaCopie, mediaApresErreur, resteACopier, REPONSES, TAILLE_MAX, MEDIA_MAX } from "./calc.js";
 import { interpreterStatut, statutsRemplacables, aReprendre, limiteEnvoi, ESSAIS_MAX, STATUT_FENETRE_MS, ATTENTE } from "./fiabilite.js";
 import { interpreterWaba, rattrapageAttend, sembleManquer, citationDatable, repereAutorise, REPERE } from "./manquants.js";
+import { cacheOption, lireOption } from "../_socle/options.js";
 import { BUCKET_SORTANT, cheminsSortants, sansFichierSortant, statutLibereFichier, purgerDossierSortant, dimensionsImage } from "../whatsapp-envoi/calc.js";
 
 const ORGANISATION = Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000";
@@ -31,6 +32,10 @@ const entetes = { "Content-Type": "application/json", "Cache-Control": "no-store
 const repondre = (r: { status: number; corps: unknown }) => new Response(JSON.stringify(r.corps), { status: r.status, headers: entetes });
 
 const base = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+
+// Option « whatsapp » de l'organisation (lot L8, migration 162), relue au plus toutes les 30 secondes par instance. Sans elle : rien n'est
+// écrit ni traité, aucun appel à Telnyx ni à l'IA ; l'événement est noté dans le journal de la fonction par son type seulement, puis 200.
+const optionLue = cacheOption((org: string, option: string) => lireOption(base(), org, option));
 
 // L'interrupteur est relu au plus toutes les 30 secondes par instance.
 let reglagesLus: { quand: number; active: boolean; numero: string | null; purge_le: string | null } | null = null;
@@ -89,6 +94,10 @@ Deno.serve(async (req) => {
     if (!(await appelCron(req))) return repondre(REPONSES.signature);
     await req.body?.cancel();
     try {
+      const option = await optionLue(ORGANISATION, "whatsapp");
+      if (!option.ok) return repondre(REPONSES.serveur);
+      // Option retirée : ni reprise, ni purge, ni message de nuit. Les données restent telles quelles (rien n'est supprimé).
+      if (!option.active) return new Response(JSON.stringify({ ok: true, ignore: "option_inactive" }), { status: 200, headers: entetes });
       const bilan = await traiterEnAttente(base(), null);
       return new Response(JSON.stringify({ ok: true, ...bilan }), { status: 200, headers: entetes });
     } catch (err) {
@@ -123,6 +132,13 @@ Deno.serve(async (req) => {
   }
 
   const db = base();
+  const option = await optionLue(ORGANISATION, "whatsapp").catch(() => ({ ok: false }));
+  // 500 : Telnyx renvoie l'événement plus tard (lecture de l'option en échec, jamais « ouvert »).
+  if (!option.ok) return repondre(REPONSES.serveur);
+  if (!(option as { active?: boolean }).active) {
+    console.warn("whatsapp : option inactive pour l'organisation, événement ignoré :", String(ev.type || "").slice(0, 60));
+    return repondre(REPONSES.ok);
+  }
   try {
     const r = await reglages(db);
     if (!r.active) return repondre(REPONSES.ok);

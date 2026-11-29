@@ -8,6 +8,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { lireContexteEntite } from "../_socle/contexte.js";
+import { verifierOptions } from "../_socle/options.js";
 import {
   LIMITE_JOUR_DEFAUT,
   LONGUEUR_MAX_MESSAGE,
@@ -94,6 +95,9 @@ Deno.serve(async (req) => {
   const { data: qui, error: errQui } = await sb.auth.getUser();
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
   const userId = qui.user.id;
+  // Option « assistant » (lot L8, migration 162), lue avec la session : avant le journal, le plafond et tout appel à Claude.
+  const verrou = await verifierOptions(sb, { entiteId }, ["assistant"]);
+  if (!verrou.ok) return json(verrou.corps, verrou.statut);
 
   // Le jour se compte dans le fuseau de l'organisation de l'entreprise (lot L4) : appels du jour et « aujourd'hui » lu par l'IA.
   let contexteJour;
