@@ -68,6 +68,8 @@ L'imitation ne voit pas tout : après un changement des comptes, du stockage ou 
 
 Les tests de rotation, d'échec et d'alerte sont dans `tests/gestion-sauvegarde-auto.test.js`.
 
-## Sauvegarde par GitHub (depuis le 21.11.2026)
+## Sauvegarde de chaque nuit (depuis le 21.11.2026)
 
-La sauvegarde de chaque nuit tourne maintenant sur GitHub, dans le dépôt `TheRemless/gestion-sauvegardes` (script `outils/sauvegarder.mjs`, même format `.gsb`, même phrase de chiffrement). Elle se connecte avec le rôle `sauvegarde_gestion` (migration 66), qui n'a aucun droit sur les tables et ne peut qu'appeler `sauvegarde_tables()`, `sauvegarde_table()`, `sauvegarde_schema()` et `sauvegarde_noter()`. Gestion affiche un bandeau rouge aux administrateurs après 30 heures sans réussite (`sauvegarde_etat()`). La sauvegarde du Mac est coupée après la première nuit réussie sur GitHub. La marche à suivre pour restaurer est dans le README de ce dépôt. Ce dépôt a sa propre copie de `sauvegarde-lib.mjs` : tant que la correction de la restauration (29.11.2026) n'y est pas recopiée, générer `restauration.sql` avec le `restaurer.mjs` d'ici (même format de fichier).
+La sauvegarde de chaque nuit tourne sur GitHub, hors de ce dépôt (même format `.gsb`, même phrase de chiffrement). Elle se connecte avec le rôle `sauvegarde_gestion` (migration 66), qui n'a aucun droit sur les tables et ne peut qu'appeler `sauvegarde_tables()`, `sauvegarde_table()`, `sauvegarde_schema()` et `sauvegarde_noter()`. Gestion affiche un bandeau rouge aux administrateurs après 30 heures sans réussite (`sauvegarde_etat()`). La sauvegarde du Mac est coupée après la première nuit réussie sur GitHub.
+
+**Pour restaurer, suivre uniquement « Restaurer après un sinistre » ci-dessus, avec le `restaurer.mjs` d'ici**, quel que soit l'endroit d'où vient le fichier. Après toute modification de `sauvegarde-lib.mjs` ou de `restaurer.mjs`, les recopier à côté de la sauvegarde de nuit et y mettre à jour la marche de restauration.
