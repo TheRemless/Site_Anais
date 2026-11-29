@@ -144,18 +144,23 @@ test("n° 8 : performance : 500 conversations et 2 000 clients, cinq appels par 
   const tel = (i) => "+4477009" + String(i).padStart(5, "0");
   const C = 2000;
   const N = 500;
-  const clients = Array.from({ length: C }, (_, i) => ({ id: "c" + i, telephone: tel(i) }));
-  const dossiers = Array.from({ length: C }, (_, i) => ({ id: "d" + i, client_id: "c" + i, entite_id: i % 2 ? "t" : "s", created_at: "2026-11-01T00:00:00Z" }));
-  const reservations = dossiers.map((d, i) => ({ id: "r" + i, dossier_id: d.id, statut: "confirme", date_service: "2026-12-01", details: {} }));
+  // Garde sur la complexité, pas sur le temps (R371-14, relecture de la PR 371 : un chrono échouait sous charge). Chaque lecture d'un
+  // élément des trois tableaux est comptée : indexés une fois (WeakMap), ils sont parcourus une fois en tout, quel que soit le nombre d'appels.
+  let lectures = 0;
+  const compte = (t) => new Proxy(t, { get: (o, k, r) => (typeof k === "string" && /^\d+$/.test(k) && lectures++, Reflect.get(o, k, r)) });
+  const clients = compte(Array.from({ length: C }, (_, i) => ({ id: "c" + i, telephone: tel(i) })));
+  const dossiers = compte(Array.from({ length: C }, (_, i) => ({ id: "d" + i, client_id: "c" + i, entite_id: i % 2 ? "t" : "s", created_at: "2026-11-01T00:00:00Z" })));
+  const reservations = compte(Array.from({ length: C }, (_, i) => ({ id: "r" + i, dossier_id: "d" + i, statut: "confirme", date_service: "2026-12-01", details: {} })));
   const convs = Array.from({ length: N }, (_, i) => ({ id: "w" + i, telephone: tel(i * 3), reponses: "auto", tri: { motif: "demande_client" }, avancee: { v: 2, par: {} } }));
   const marqueDe = (id) => (id === "s" ? "secret" : id === "t" ? "taxi" : null);
   E.etapesConversation(convs[0], { dossiers, clients, reservations, marqueDe, aujourdhui: AUJ });
-  const t0 = performance.now();
+  const premier = lectures;
+  assert.ok(premier >= 3 * C, "le premier appel indexe les trois tableaux");
   for (let k = 0; k < 5; k++) for (const c of convs) E.etapesConversation(c, { dossiers, clients, reservations, marqueDe, aujourdhui: AUJ });
-  const ms = performance.now() - t0;
-  console.log(`étapes : ${ms.toFixed(1)} ms pour 500 conversations × 5 appels, 2 000 clients`);
-  // Marge pour une machine de CI plus lente ; mesuré en local sous 30 ms.
-  assert.ok(ms < 150, `${ms.toFixed(0)} ms`);
+  const suite = lectures - premier;
+  // 2 500 appels : plus aucun parcours des 6 000 éléments (sans index : 2 500 × 6 000 = 15 millions de lectures).
+  assert.ok(suite === 0, `${suite} lectures d'éléments après l'indexation`);
+  assert.ok(premier <= 6 * C, `${premier} lectures pour indexer (quelques passages de chaque tableau, jamais un par conversation)`);
   assert.match(lire("src/gestion/js/views/whatsapp-etapes.mjs"), /if \(cache\.brut !== etat\.brut \|\| cache\.jour !== jour\)/, "une fois par rendu");
 });
 

@@ -180,3 +180,14 @@ test("R371-12 : verif-equipe-reglages et verif-partenaires-supprimer comparent l
     assert.match(v, /ok\((migsSuite|migs)\.includes\("migration-146-whatsapp-droits\.sql"\), "la migration 146 est jouée"\);/, f);
   }
 });
+
+// ---- R371-14 : plus de chrono dans les tests de cette PR -----------------------------------------------------------------------------------
+test("R371-14 : les gardes de performance comptent des lectures, aucun test WhatsApp ne mesure un temps", () => {
+  for (const f of fs.readdirSync(new URL("./", import.meta.url)).filter((n) => /whatsapp.*\.test\.js$/.test(n) && n !== "gestion-whatsapp-relecture-371.test.js")) {
+    const t = lire(`tests/${f}`);
+    assert.doesNotMatch(t, /assert\.ok\([^)]*(performance\.now\(\)|ms <)/, f);
+  }
+  const e = lire("tests/gestion-whatsapp-etapes-relecture.test.js");
+  assert.match(e, /assert\.ok\(suite === 0, `\$\{suite\} lectures d'éléments après l'indexation`\);/);
+  assert.doesNotMatch(lire("tests/gestion-carnet-aonang-lanta.test.js"), /performance\.now\(\) - t0 < 250/);
+});
