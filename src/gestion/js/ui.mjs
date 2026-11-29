@@ -3,6 +3,7 @@
 import { tr } from "./i18n.mjs";
 import { confirmation } from "./confirmation.mjs";
 import { etatClavier, ouvreClavier, aChange, lireBrouillon, ecrireBrouillon, SAISIES } from "./mobile-calc.mjs";
+import { sortie, finDuMouvement, enCours, boutonQuiEcrit, horsAttente, habillerFichier, majInertie } from "./mouvement.mjs";
 import { fermeturesAuRetour, pasSuivant, PAS_MAX, entreeAjoutee, posApresChangementDAdresse, adresseApresDeplacement, entreePourOuverture, entreeApresFermeture, entreeAuDemarrage, fermeturesAuChangementDEcran } from "./fenetres-historique-calc.mjs";
 
 export function h(tag, attrs, ...enfants) {
@@ -10,7 +11,7 @@ export function h(tag, attrs, ...enfants) {
   let valeur;
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), avecAttente(el, k, v));
     else if (k === "class") el.className = v;
     else if (k === "value") valeur = v;
     else if (k === "checked" || k === "disabled" || k === "selected") el[k] = true;
@@ -20,6 +21,29 @@ export function h(tag, attrs, ...enfants) {
   // La valeur d'un select se pose après ses options.
   if (valeur !== undefined) el.value = valeur;
   return el;
+}
+
+// Un bouton qui écrit montre l'état « en cours » sans que son écran ait à le demander (MV-05) : son gestionnaire de clic rend une
+// promesse (écriture, envoi), ou c'est le bouton d'envoi d'un formulaire dont l'envoi rend une promesse. Choix du bouton dans
+// boutonQuiEcrit (mouvement.mjs). La promesse est rendue telle quelle : une erreur non traitée reste signalée comme avant.
+export { enCours };
+function avecAttente(el, k, v) {
+  if (k === "onclick" && el.tagName === "BUTTON")
+    return function (e) {
+      const r = v.call(this, e);
+      if (r && typeof r.then === "function" && boutonQuiEcrit(el)) enCours(el, r);
+      return r;
+    };
+  if (k === "onsubmit" && el.tagName === "FORM")
+    return function (e) {
+      const r = v.call(this, e);
+      if (r && typeof r.then === "function") {
+        const b = (e && e.submitter) || el.querySelector("[type=submit], button:not([type])");
+        if (b && !horsAttente(b)) enCours(b, r);
+      }
+      return r;
+    };
+  return v;
 }
 
 export function ajouter(parent, enfants) {
@@ -41,18 +65,51 @@ export function champ(libelle, controle, aide) {
   return h("div", { class: "champ" }, h("label", { for: id }, libelle), controle, aide ? h("p", { class: "aide" }, aide) : null);
 }
 
-// `{ action, faire }` ajoute un bouton au message (« Annuler » après une suppression, relecture de la PR #360) : le message reste
-// alors 6 secondes pour laisser le temps de toucher, et disparaît dès que le bouton a servi.
+// Messages passagers (MV-03). Une réussite s'efface seule après 3 s, un message avec action (« Annuler » après une suppression) après
+// 6 s ; une ERREUR reste jusqu'à ce qu'on la ferme (bouton « Fermer »), annoncée en role="alert". Le décompte s'arrête tant que la
+// souris est sur le message ou que le focus y est. Entrée et sortie en fondu court (jetons de app.css), pile dans l'ordre d'arrivée,
+// quatre messages au plus : le plus ancien qui n'est pas une erreur part en premier.
+const DUREE_REUSSITE = 3000;
+const DUREE_ACTION = 6000;
+const PILE_MAX = 4;
 export function toast(message, erreur = false, { action = null, faire = null } = {}) {
   let zone = document.getElementById("toasts");
   if (!zone) {
     zone = h("div", { id: "toasts", "aria-live": "polite" });
     document.body.append(zone);
   }
-  const bouton = action && faire ? h("button", { class: "toast-action", type: "button", onclick: () => (t.remove(), faire()) }, action) : null;
-  const t = h("div", { class: [erreur ? "toast erreur" : "toast", bouton ? "avec-action" : ""].filter(Boolean).join(" "), role: erreur ? "alert" : "status" }, bouton ? h("span", null, message) : message, bouton);
+  let reste = erreur ? Infinity : action && faire ? DUREE_ACTION : DUREE_REUSSITE;
+  let minuterie = null;
+  let depuis = 0;
+  const partir = () => {
+    clearTimeout(minuterie);
+    if (t.classList.contains("sort")) return;
+    t.classList.add("sort");
+    finDuMouvement(t).then(() => t.remove());
+  };
+  const lancer = () => {
+    if (!Number.isFinite(reste) || minuterie || t.classList.contains("sort")) return;
+    depuis = performance.now();
+    minuterie = setTimeout(partir, reste);
+  };
+  const suspendre = () => {
+    if (!minuterie) return;
+    clearTimeout(minuterie);
+    minuterie = null;
+    reste = Math.max(1000, reste - (performance.now() - depuis));
+  };
+  const bouton = action && faire ? h("button", { class: "toast-action", type: "button", onclick: () => (partir(), faire()) }, action) : null;
+  const fermer = erreur ? h("button", { class: "toast-fermer", type: "button", onclick: partir, "aria-label": tr("Fermer"), title: tr("Fermer") }, icone("fermer", 18)) : null;
+  const t = h("div", { class: ["toast", erreur && "erreur", (bouton || fermer) && "avec-action"].filter(Boolean).join(" "), role: erreur ? "alert" : "status" }, bouton || fermer ? h("span", null, message) : message, bouton, fermer);
+  t.addEventListener("mouseenter", suspendre);
+  t.addEventListener("mouseleave", () => !t.contains(document.activeElement) && lancer());
+  t.addEventListener("focusin", suspendre);
+  t.addEventListener("focusout", (e) => !t.contains(e.relatedTarget) && !t.matches(":hover") && lancer());
   zone.append(t);
-  setTimeout(() => t.remove(), erreur || bouton ? 6000 : 3000);
+  const presents = [...zone.children].filter((x) => x.classList.contains("toast") && !x.classList.contains("sort"));
+  for (const ancien of presents.filter((x) => !x.classList.contains("erreur")).slice(0, Math.max(0, presents.length - PILE_MAX))) ancien.dispatchEvent(new Event("toast-partir"));
+  t.addEventListener("toast-partir", partir);
+  lancer();
 }
 
 // ---- Clavier et viewport visuel ----------------------------------------------------------------------------------
@@ -100,6 +157,9 @@ suivreClavier();
 // `protege: false` pour fermer sans confirmation, `brouillon: "clé"` pour garder la saisie d'une fenêtre fermée par erreur
 // (rendue à la réouverture dans la même session), `ferme` appelée une fois la fenêtre fermée.
 let ouvertes = 0;
+const SEUIL_DISTANCE = 96;
+const SEUIL_VITESSE = 0.5;
+const COUP_MIN = 24;
 const clesBrouillon = (cle) => `gestion-brouillon:${cle}`;
 // À la déconnexion : un brouillon peut porter des montants confidentiels, il ne reste pas pour la personne suivante sur cet appareil.
 export function purgerBrouillons() {
@@ -253,12 +313,14 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     if (close) return;
     close = true;
     if (brouillon && !garder) effacer();
-    fond.remove();
+    // Sortie plus courte que l'entrée (MV-01) ; la fenêtre cesse tout de suite de compter, le fond redevient actif avant le focus.
+    sortie(fond);
     const i = pileFenetres.indexOf(placeDansPile);
     if (i >= 0) (pileFenetres.splice(i, 1), sortirHistorique(placeDansPile.n));
     document.removeEventListener("keydown", surTouche);
     ouvertes = Math.max(0, ouvertes - 1);
     if (!ouvertes) document.documentElement.classList.remove("modal-ouverte");
+    majInertie();
     if (precedent && precedent.focus && document.contains(precedent)) precedent.focus();
     if (apres) apres();
   };
@@ -296,28 +358,49 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     e.preventDefault();
     demanderFermeture();
   };
-  // Glissement de la poignée vers le bas : la feuille suit le doigt, elle se ferme au-delà de 90 px.
+  // Glissement de la poignée vers le bas (MV-02) : la feuille suit le doigt. Elle se ferme au lâcher si elle est descendue de 96 px au
+  // moins (SEUIL_DISTANCE), ou d'un coup sec : vitesse de 0,5 px/ms au moins sur les 100 dernières ms (SEUIL_VITESSE), après 24 px
+  // (COUP_MIN, pour qu'un tapotement ne ferme pas). La sortie part de la position du doigt. Sinon la feuille remonte avec le ressort
+  // léger (--courbe-ressort, classe `relache`). Avec une saisie à protéger, elle remonte puis la confirmation s'ouvre.
   const poignee = h("div", { class: "modal-poignee", "aria-hidden": "true" }, h("span"));
   let y0 = null;
   let dy = 0;
+  let traces = [];
   poignee.addEventListener("pointerdown", (e) => {
     y0 = e.clientY;
     dy = 0;
-    poignee.setPointerCapture(e.pointerId);
+    traces = [{ y: e.clientY, t: e.timeStamp }];
+    try {
+      poignee.setPointerCapture(e.pointerId);
+    } catch {
+      // pointeur déjà relâché : le glissement suit quand même les événements de la poignée
+    }
+    boite.classList.remove("relache");
     boite.style.transition = "none";
     boite.style.animation = "none";
   });
   poignee.addEventListener("pointermove", (e) => {
     if (y0 === null) return;
     dy = Math.max(0, e.clientY - y0);
+    traces.push({ y: e.clientY, t: e.timeStamp });
+    while (traces.length > 2 && e.timeStamp - traces[0].t > 100) traces.shift();
     boite.style.transform = `translateY(${dy}px)`;
   });
   const lacher = () => {
     if (y0 === null) return;
     y0 = null;
+    const a = traces[0];
+    const z = traces[traces.length - 1];
+    const vitesse = z && a && z.t > a.t ? (z.y - a.y) / (z.t - a.t) : 0;
+    const ferme = dy >= SEUIL_DISTANCE || (vitesse >= SEUIL_VITESSE && dy >= COUP_MIN);
     boite.style.transition = "";
-    boite.style.transform = "";
-    if (dy > 90) demanderFermeture();
+    if (ferme && !modifie()) return fermer();
+    if (dy > 0) {
+      boite.classList.add("relache");
+      boite.style.transform = "";
+      finDuMouvement(boite).then(() => boite.classList.remove("relache"));
+    } else boite.style.transform = "";
+    if (ferme) demanderFermeture();
   };
   poignee.addEventListener("pointerup", lacher);
   poignee.addEventListener("pointercancel", lacher);
@@ -530,6 +613,16 @@ export function inline(texte) {
 }
 
 export const num = (v) => (v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
+
+// Champ de fichier au style de l'outil (FI-15) : zone de dépôt, formats et poids admis, nom et poids du fichier choisi, retrait,
+// erreur de type ou de poids, utilisable au clavier. Les champs de fichier visibles déjà écrits par les écrans sont habillés de même
+// (mouvement.mjs) ; un écran neuf appelle depot(). `max` en octets.
+export function depot({ id, accept = "", multiple = false, max = 0, onchange = null } = {}) {
+  const input = h("input", { id, type: "file", accept: accept || null, multiple, "data-poids-max": max || null, onchange });
+  const cadre = h("div", { class: "depot-cadre" }, input);
+  habillerFichier(input);
+  return cadre;
+}
 
 // Charge une image choisie par l'utilisateur, la réduit et la renvoie en adresse de données (stockée dans les réglages).
 export function chargerImage(fichier, maxPx = 800) {
