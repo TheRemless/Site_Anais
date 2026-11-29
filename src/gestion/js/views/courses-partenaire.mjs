@@ -1,16 +1,18 @@
-// Écran du partenaire chauffeur (22.11.2026, migrations 115 et 116), en thaï : Mr. Brown voit ses courses de VIP Taxi Lanta, jour par jour, et saisit
-// sur chacune la commission qu'il doit à Nani. Le total dû est en tête. Un seul champ par course, gros caractères, prévu pour un téléphone.
+// Écran du partenaire chauffeur (22.11.2026, migrations 115 et 116), en thaï : le chauffeur voit ses courses, jour par jour, et saisit
+// sur chacune la commission qu'il doit à l'entreprise. Le total dû est en tête. Un seul champ par course, gros caractères, prévu pour un téléphone.
 // Rien d'autre : ni menu, ni entreprise, ni réglages. Les données viennent des fonctions de la base (store : partenaireCourses,
 // partenaireSaisirCommission), jamais des tables. Logique et textes : courses-partenaire-calc.mjs.
 import { etat } from "../etat.mjs";
 import { h, vider, icone } from "../ui.mjs";
 import { aujourdhui } from "../calc.mjs";
 import { situation, activer, desactiver, essai } from "../rappels.mjs";
-import { TH, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCourse, lireMontant, erreurMontant, verrouillee, resteDu, posee_par_equipe, suivreRetour } from "../courses-partenaire-calc.mjs";
+import { TH, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCourse, lireMontant, erreurMontant, verrouillee, resteDu, posee_par_equipe, suivreRetour, reglerDestinataire } from "../courses-partenaire-calc.mjs";
 
 const telLien = (t) => `tel:${String(t || "").replace(/[^\d+]/g, "")}`;
 
 export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null }) {
+  // Le nom que ses textes citent (migration 176), avant de dessiner quoi que ce soit.
+  reglerDestinataire(acces.destinataire);
   const devise = acces.devise || "THB";
   let courses = [];
   const totalValeur = h("strong", { class: "cp-total-montant" }, "");

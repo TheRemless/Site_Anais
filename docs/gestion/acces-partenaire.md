@@ -26,7 +26,7 @@ Ne sortent pas non plus les champs qu'aucun document de Taxi n'imprime (remarque
 
 Les champs de `details` qui sortent sont une liste blanche (`partenaire_champs_details()` en base, `CHAMPS_COURSE` dans le code, comparées par `verif-courses-partenaire-details.mjs`). Ne sortent jamais : nets, marges, notes internes (réservation, dossier, client, Mook), traces d'envoi, prix d'origine, nom ou référence d'un autre prestataire.
 
-Rejouer la migration 115 après la 116 rend l'ancienne fonction : relancer alors la 116.
+Rejouer la migration 115 après la 116 rend l'ancienne fonction : relancer alors la 116. Après la 176, rejouer la 115 demande d'abord `retour-176-nom-partenaire.sql`, puis la 115, la 116 et la 176.
 
 ## Créer le compte (Jérémy)
 
@@ -106,6 +106,15 @@ La réponse de la fonction (journal Supabase, passage « h1 ») porte un bloc `p
 
 Rejouer les migrations 116 ou 119, ou leur retour en arrière, rend à `partenaire_courses()` sa forme d'avant : l'écran reste juste, mais la règle n'est plus commune. Relancer alors la 123.
 
+## Le nom que le partenaire lit (migration 176)
+
+Son écran dit à qui la commission est due. Le nom est un réglage de l'entreprise, `reglages.valeur.responsable.nom_partenaire`, distinct des prénoms des écrans de l'équipe. Vide : « ทีมงาน » (l'équipe). La migration 176 pose « Nani » pour l'entreprise taxi de Zwald et se lance **avant** de publier l'outil. Il n'y a pas encore de champ dans Réglages : pour une autre entreprise, dans le SQL Editor,
+
+```sql
+update reglages set valeur = jsonb_set(valeur, '{responsable}', coalesce(nullif(valeur->'responsable', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object('nom_partenaire', 'NOM_A_AFFICHER'))
+where entite_id = (select entite_id from partenaires where id = 'ID_DE_LA_FICHE_PARTENAIRE');
+```
+
 ## Couper l'accès
 
 - Tout de suite : Gestion, Administration, Utilisateurs, désactiver le compte. Ou désactiver le partenaire.
@@ -115,7 +124,7 @@ Rejouer les migrations 116 ou 119, ou leur retour en arrière, rend à `partenai
 
 Notifications : `supabase/functions/rappels/partenaire.js` (objet `TH_NOTIF`), bouton de l'écran : `TH.notif_*` dans `courses-partenaire-calc.mjs`. Le français est en commentaire à côté de chaque texte.
 
-Tous dans `src/gestion/js/courses-partenaire-calc.mjs` (objet `TH`, le français en commentaire). À faire relire par Nani ou Mook, surtout :
+Tous dans `src/gestion/js/courses-partenaire-calc.mjs` (objet `TH`, le français en commentaire). À faire relire par un Thaï, surtout :
 
 - `ค่าคอมที่ต้องจ่ายให้ Nani` (commission à payer à Nani) et `รวมทุกงานที่ยังไม่ได้จ่าย` (total des courses pas encore payées) ;
 - `งานรับส่งลูกค้า` (titre de l'écran) ;

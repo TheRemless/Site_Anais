@@ -260,6 +260,8 @@ ok(/en double/.test(e5 || "") && !(await un("select 1 x from partenaires_acces w
 // ---- Se rejoue, retour en arrière ------------------------------------------------------------------------------------------------------
 const photo = async () => JSON.stringify((await db.query("select * from partenaires_acces order by user_id")).rows) + JSON.stringify((await db.query("select reservation_id, commission_prevue from reservations_nets order by reservation_id")).rows);
 const p1 = await photo();
+// La migration 176 a changé le type de retour de partenaire_mon_acces() : avant de rejouer la 115, son retour (comme le dit son en-tête).
+await db.exec(lire("retour-176-nom-partenaire.sql"));
 await db.exec(lire(MIG));
 ok((await photo()) === p1, "la migration 115 se rejoue sans effet");
 r = await essaie(u.brown, "select * from partenaire_courses()");

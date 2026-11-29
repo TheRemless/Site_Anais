@@ -21,7 +21,7 @@ import webpush from "npm:web-push@3.6.7";
 import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, plafondRetenu, tableAbsente } from "../assistant/budget.js";
 import { STATUTS_SUIVIS, DEPOT, changement, lireSuivi, notification } from "../ameliorations/calc.js";
 import { dateDans, heureDans, fuseauValide, dateCible, entitesLisibles, rappelDuType, entitesDuRappel, entitesDuDepart, restreindre, TYPES, rappelAvantActif, modeRappel, servicesH1, datesH1, messageH1, destinatairesH1, nomClient, departsDemain, messageDepart, serviceForce, avecFamilles } from "./calc.js";
-import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, languePartenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
+import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
 
 // La famille de la prestation de chaque réservation (une prestation « frais » est un frais de parc, quel que soit son libellé : revue du
 // 24.11.2026). Rend une Map id de prestation → famille ; une erreur de lecture rend une Map vide (la règle du libellé reste).
@@ -375,7 +375,7 @@ async function envoyerH1(db: ReturnType<typeof createClient>, aRappeler: Array<{
   const clientIds = [...new Set(dossiers.map((d) => d.client_id).filter(Boolean))];
   const [abos, profils, membres, roles, entites, clients] = await Promise.all([
     requeteAbos,
-    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id, langue"),
+    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id"),
     db.from("membres").select("user_id, entite_id, role_id"),
     db.from("roles").select("*"),
     db.from("entites").select("id, nom, organisation_id"),
@@ -402,7 +402,6 @@ async function envoyerH1(db: ReturnType<typeof createClient>, aRappeler: Array<{
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
   const ctx = { profils: profils.data!, membres: membres.data!, roles: roles.data!, entites: entites.data! };
   const nomEntite = (id: string) => (entites.data!.find((e) => e.id === id) || { nom: "" }).nom;
-  const langueDe = (id: string) => (ctx.profils.find((p) => p.user_id === id)?.langue === "en" ? "en" : "fr");
   // Le nom de l'entreprise n'est ajouté que pour qui en suit plusieurs (Anaïs : Secret et Taxi).
   const plusieurs = (id: string) => {
     const profil = ctx.profils.find((p) => p.user_id === id);
@@ -415,7 +414,7 @@ async function envoyerH1(db: ReturnType<typeof createClient>, aRappeler: Array<{
   const retiresIds = new Set();
   for (const service of nouveaux) {
     for (const destinataire of destinatairesH1(ctx, service.reservation.entite_id)) {
-      const charge = JSON.stringify(messageH1(service, { entreprise: plusieurs(destinataire) ? nomEntite(service.reservation.entite_id) : "", client: clientDe(service.reservation), langue: langueDe(destinataire) }));
+      const charge = JSON.stringify(messageH1(service, { entreprise: plusieurs(destinataire) ? nomEntite(service.reservation.entite_id) : "", client: clientDe(service.reservation) }));
       for (const abo of abos.data!.filter((a) => a.user_id === destinataire && !retiresIds.has(a.id))) {
         try {
           // TTL court : un rappel « dans 1 h » qui arrive deux heures plus tard n'a plus de sens.
@@ -447,7 +446,7 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
   if (demande.user_id) requeteAbos = requeteAbos.eq("user_id", demande.user_id);
   const [abos, profils, membres, roles, entites, clients] = await Promise.all([
     requeteAbos,
-    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id, langue"),
+    db.from("profils").select("user_id, actif, super_admin, rappel_h1, organisation_id"),
     db.from("membres").select("user_id, entite_id, role_id"),
     db.from("roles").select("*"),
     db.from("entites").select("id, nom, organisation_id"),
@@ -474,7 +473,7 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
   for (const d of nouveaux) {
     for (const userId of destinatairesH1(ctx, d.entite_id)) {
       const ids = entitesLisibles({ profil: ctx.profils.find((p) => p.user_id === userId), membres: ctx.membres, roles: ctx.roles, entites: ctx.entites });
-      const charge = JSON.stringify(messageDepart(d, { client: nomClient(clients.data!.find((c) => c.id === d.client_id)), entreprise: ids === null || ids.length > 1 ? nomEntite(d.entite_id) : "", langue: ctx.profils.find((p) => p.user_id === userId)?.langue === "en" ? "en" : "fr" }));
+      const charge = JSON.stringify(messageDepart(d, { client: nomClient(clients.data!.find((c) => c.id === d.client_id)), entreprise: ids === null || ids.length > 1 ? nomEntite(d.entite_id) : "" }));
       for (const abo of abos.data!.filter((a) => a.user_id === userId && !retiresIds.has(a.id))) {
         try {
           await webpush.sendNotification({ endpoint: abo.endpoint, keys: { p256dh: abo.p256dh, auth: abo.auth } }, charge, { TTL: 6 * 3600 });
@@ -604,7 +603,7 @@ async function comptesPartenaires(db: Db, demande: { user_id?: string }) {
   if (acces.error) return fonctionAbsente(acces.error) ? null : Promise.reject(new Error(acces.error.message));
   const ids = [...new Set((acces.data || []).map((a) => a.user_id))];
   if (!ids.length) return { ids: [], abos: [], profils: [] };
-  const [abos, profils] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids), db.from("profils").select("user_id, rappel_h1, langue").in("user_id", ids)]);
+  const [abos, profils] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids), db.from("profils").select("user_id, rappel_h1").in("user_id", ids)]);
   for (const r of [abos, profils]) if (r.error) throw new Error(r.error.message);
   const abonnes = new Set((abos.data || []).map((a) => a.user_id));
   return { ids: ids.filter((id) => abonnes.has(id)), abos: abos.data || [], profils: profils.data || [] };
@@ -674,7 +673,7 @@ async function partenairesH1(db: Db, maintenant: number, demande: { user_id?: st
       if (abosApres.error) throw new Error(abosApres.error.message);
       for (const n of prets) {
         compte.changements++;
-        await envoyerAuPartenaire(db, abosApres.data || [], n.user_id, messageChangement(n, { langue: languePartenaire(comptes.profils.find((p) => p.user_id === n.user_id)) }), { TTL: 12 * 3600, urgency: "high" }, compte);
+        await envoyerAuPartenaire(db, abosApres.data || [], n.user_id, messageChangement(n), { TTL: 12 * 3600, urgency: "high" }, compte);
       }
     } catch (err) {
       erreur = `changements : ${String((err && err.message) || err)}`.slice(0, 300);
@@ -704,7 +703,7 @@ async function partenairesH1(db: Db, maintenant: number, demande: { user_id?: st
       if (!cle || !(await marquer(db, userId, cle, !!demande.user_id))) continue;
       compte.h1++;
       // TTL court : un rappel « dans 1 h » qui arrive deux heures plus tard n'a plus de sens.
-      await envoyerAuPartenaire(db, comptes.abos, userId, messageH1Partenaire(x, { langue: languePartenaire(comptes.profils.find((p) => p.user_id === userId)) }), { TTL: 3600, urgency: "high" }, compte);
+      await envoyerAuPartenaire(db, comptes.abos, userId, messageH1Partenaire(x), { TTL: 3600, urgency: "high" }, compte);
     }
   }
   return fin();
@@ -720,7 +719,7 @@ async function partenairesVeille(db: Db, retenues: string[], demain: string, dem
     const courses = await coursesDuPartenaire(db, userId);
     if (!courses || !courses.length || !retenues.includes(courses[0].entite_id)) continue;
     compte.comptes++;
-    const message = messageVeillePartenaire(courses, demain, { langue: languePartenaire(comptes.profils.find((p) => p.user_id === userId)) });
+    const message = messageVeillePartenaire(courses, demain);
     if (!message || !(await marquer(db, userId, cleVeille(demain), !!demande.user_id))) continue;
     compte.resumes++;
     await envoyerAuPartenaire(db, comptes.abos, userId, message, { TTL: 6 * 3600 }, compte);

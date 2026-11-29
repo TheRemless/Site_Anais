@@ -18,7 +18,8 @@ async function instantane() {
   i18n.forcerLangue("fr");
   await i18n.pretLangue();
 
-  // Écran du partenaire chauffeur (thaï).
+  // Écran du partenaire chauffeur (thaï), avec le nom que la migration 176 pose chez Zwald (le code le portait avant le lot).
+  ecran.reglerDestinataire?.("Nani");
   const course = (o = {}) => ({ id: "c1", date_service: "2026-11-25", heure: "09:30", pickup: "Hotel Test A", dropoff: "Airport Test", retour: false, programme: "", adultes: 2, enfants: 1, bebes: 0, client: "Test Client", telephone: "+44 7700 900111", vol: "XX123", prix: 1800, commission: null, commission_payee: null, reglee: false, par_moi: false, libelle: "Private minivan: Hotel Test A → Airport Test", service: "Private Taxi", ref: "T-001", reference_partenaire: "P-9", vehicules: 1, paiement: "acompte_partage", a_encaisser: null, details: { hotel: "Hotel Test A", chambre: "12", bagages: "3", sieges: 1, remarques: "Remarque test" }, ...o });
   note("ecran.TH", Object.entries(ecran.TH).map(([k, v]) => `${k} = ${v}`).join("\n"));
   note("ecran.lignesCourse", ecran.lignesCourse(course()));
@@ -125,11 +126,8 @@ test("rappels d'une heure avant et départ de demain : dans la langue du compte"
   assert.equal(m.corps, "1 adult, 2 children, 1 baby, pickup 08:00, Hotel Test");
   assert.deepEqual([125, 47, 0, -10].map((x) => calc.quandH1(x, "en")), ["In 2 h 05", "In 47 min", "Now", "Started 10 min ago"]);
   assert.equal(calc.messageDepart({ id: "d1", entite_id: "e1", ref: "T-001" }, { client: "Sarah Test", langue: "en" }).titre, "Tomorrow: Sarah Test departs");
-  // La fonction passe bien la langue du profil à ces deux envois.
-  const index = fs.readFileSync(path.join(racine, "supabase/functions/rappels/index.ts"), "utf8");
-  assert.match(index, /messageH1\(service, \{[^\n]*langue: langueDe\(destinataire\)/);
-  assert.match(index, /messageDepart\(d, \{[^\n]*langue: /);
-  assert.equal([...index.matchAll(/rappel_h1, organisation_id, langue"/g)].length, 2);
+  // Sans langue passée (rappels/index.ts à adapter après le lot L2), le comportement ne change pas : français.
+  assert.equal(calc.messageH1({ reservation: resa, minutes: 60 }, {}).titre, "Dans 1 h : Test tour");
 });
 
 test("notifications du partenaire : anglais pour un compte réglé en anglais, thaï sinon (dont les comptes « fr » qui existent)", async () => {
@@ -190,4 +188,28 @@ test("carnet : la phrase d'accueil de n'importe quelle agence est reconnue, jama
   }
   assert.equal(blocDeLaPage(`Salut, j'ai une question\n${demande}`), null);
   assert.equal(blocDeLaPage("Bonjour Marie, voici ma demande de réservation.\nRéf : AON-AB12"), null);
+});
+
+test("écran du partenaire : le nom vient de l'entreprise ; vide, les textes disent « l'équipe » en thaï, sans prénom de Zwald", async () => {
+  const ecran = await js("courses-partenaire-calc.mjs");
+  const cites = () => [ecran.TH.total, ecran.TH.commission, ecran.TH.posee_equipe, ecran.TH.p_acompte_partage, ecran.TH.p_en_attente];
+  try {
+    for (const vide of ["", "   ", undefined, null]) {
+      ecran.reglerDestinataire(vide);
+      for (const t of cites()) {
+        assert.ok(t.includes("ทีมงาน"), t);
+        assert.doesNotMatch(t, /Nani|[A-Za-z]|\{|undefined|null/, t);
+      }
+      assert.equal(ecran.TH.total, "ค่าคอมที่ต้องจ่ายให้ทีมงาน");
+      assert.equal(ecran.TH.p_en_attente, "ยังไม่ได้จ่าย ถามทีมงานก่อน");
+    }
+    ecran.reglerDestinataire(" Alex ");
+    assert.equal(ecran.TH.total, "ค่าคอมที่ต้องจ่ายให้ Alex");
+    assert.equal(ecran.TH.p_en_attente, "ยังไม่ได้จ่าย ถาม Alex ก่อน");
+    assert.equal(ecran.paiementTh({ paiement: "en_attente" }), ecran.TH.p_en_attente);
+  } finally {
+    ecran.reglerDestinataire("");
+  }
+  const vue = fs.readFileSync(path.join(racine, "src/gestion/js/views/courses-partenaire.mjs"), "utf8");
+  assert.match(vue, /reglerDestinataire\(acces\.destinataire\)/);
 });

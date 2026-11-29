@@ -1,5 +1,5 @@
-// Écran du partenaire chauffeur (22.11.2026, migration 115) : Mr. Brown, qui fait les courses de VIP Taxi Lanta, voit en thaï ses courses
-// d'aujourd'hui, de demain et des jours suivants, et saisit sur chacune la commission qu'il doit à Nani. L'outil fait le total.
+// Écran du partenaire chauffeur (22.11.2026, migration 115) : le chauffeur voit en thaï ses courses d'aujourd'hui, de demain et des jours
+// suivants, et saisit sur chacune la commission qu'il doit à l'entreprise. L'outil fait le total.
 // Logique pure, sans DOM, testée dans tests/gestion-courses-partenaire.test.js. La base fait foi (partenaire_courses,
 // partenaire_saisir_commission) : la démonstration rejoue ici les mêmes règles (coursesLocales, saisieLocale).
 
@@ -7,13 +7,19 @@ import { RETOUR_DEPART } from "./trajet-calc.mjs";
 import { separerChambreLigne, imputationDossier } from "./operations-calc.mjs";
 import { siegesLus } from "./sieges-calc.mjs";
 
-// La personne à qui la commission est due, nommée comme les Thaïs l'appellent (voir la mémoire « Anaïs = Nani en Thaïlande »).
-export const DESTINATAIRE = "Nani";
+// La personne ou l'équipe à qui la commission est due, telle que le partenaire la lit : réglage de l'entreprise (migration 176,
+// reglages.valeur.responsable.nom_partenaire), rendu par partenaire_mon_acces(). Vide : « l'équipe ».
+export const DESTINATAIRE_NEUTRE = "ทีมงาน"; // l'équipe
+let destinataire = DESTINATAIRE_NEUTRE;
+export const reglerDestinataire = (nom) => void (destinataire = String(nom || "").trim() || DESTINATAIRE_NEUTRE);
+// Le thaï ne met pas d'espace entre deux mots : un nom écrit en thaï se colle à la phrase, un nom en lettres latines en est séparé.
+const espace = () => (/^[\u0e00-\u0e7f]/.test(destinataire) ? "" : " ");
+const avant = (debut) => `${debut}${espace()}${destinataire}`;
 
-// Textes de l'écran, en thaï simple et court. Le français en commentaire sert à la relecture par un Thaï (Nani ou Mook).
+// Textes de l'écran, en thaï simple et court. Le français en commentaire sert à la relecture par un Thaï.
 export const TH = {
   titre: "งานรับส่งลูกค้า", // Les courses (prises en charge de clients)
-  total: `ค่าคอมที่ต้องจ่ายให้ ${DESTINATAIRE}`, // Commission à payer à Nani
+  get total() { return avant("ค่าคอมที่ต้องจ่ายให้"); }, // Commission à payer à {destinataire}
   total_aide: "รวมทุกงานที่ยังไม่ได้จ่าย", // Total de toutes les courses pas encore payées
   aujourdhui: "วันนี้", // Aujourd'hui
   demain: "พรุ่งนี้", // Demain
@@ -32,7 +38,7 @@ export const TH = {
   telephone: "โทร", // Téléphone
   vol: "เที่ยวบิน", // Vol
   prix: "ลูกค้าจ่าย", // Le client paie
-  commission: `ค่าคอมให้ ${DESTINATAIRE}`, // Commission pour Nani
+  get commission() { return avant("ค่าคอมให้"); }, // Commission pour {destinataire}
   enregistrer: "บันทึก", // Enregistrer
   enregistre: "บันทึกแล้ว", // Enregistré
   en_cours: "กำลังบันทึก…", // Enregistrement…
@@ -43,7 +49,7 @@ export const TH = {
   erreur_trop: "ค่าคอมมากกว่าราคาที่ลูกค้าจ่าย", // La commission est plus élevée que le prix payé par le client
   erreur_payee: "จ่ายแล้ว แก้ไม่ได้", // Déjà payée, ne se modifie plus
   erreur_zero: "ใส่ตัวเลขมากกว่า 0", // Mettre un nombre plus grand que 0
-  posee_equipe: `${DESTINATAIRE} ใส่ค่าคอมนี้แล้ว แก้ไม่ได้`, // Nani a déjà mis cette commission, elle ne se modifie pas
+  get posee_equipe() { return `${destinataire}${espace()}ใส่ค่าคอมนี้แล้ว แก้ไม่ได้`; }, // {destinataire} a déjà mis cette commission, elle ne se modifie pas
   erreur_reseau: "บันทึกไม่ได้ ลองใหม่อีกครั้ง", // Pas enregistré, réessayer
   chargement: "กำลังโหลด…", // Chargement…
   erreur_chargement: "โหลดไม่ได้", // Chargement impossible
@@ -59,8 +65,8 @@ export const TH = {
   p_sur_place: "คนขับเก็บเงินสด {montant}", // Le chauffeur encaisse {montant} en espèces
   p_paye: "ลูกค้าจ่ายแล้ว ไม่ต้องเก็บเงิน", // Le client a déjà payé, rien à encaisser
   p_acompte: "ลูกค้าจ่ายแล้วบางส่วน คนขับเก็บ {montant}", // Le client a payé une partie, le chauffeur encaisse {montant}
-  p_acompte_partage: "ลูกค้าจ่ายมัดจำแล้ว ถามยอดที่ต้องเก็บกับ Nani", // Acompte versé, demander à Nani le montant à encaisser
-  p_en_attente: "ยังไม่ได้จ่าย ถาม Nani ก่อน", // Pas encore payé, demander à Nani
+  get p_acompte_partage() { return avant("ลูกค้าจ่ายมัดจำแล้ว ถามยอดที่ต้องเก็บกับ"); }, // Acompte versé, demander à {destinataire} le montant à encaisser
+  get p_en_attente() { return `${avant("ยังไม่ได้จ่าย ถาม")}${espace()}ก่อน`; }, // Pas encore payé, demander à {destinataire}
   hotel: "โรงแรม", // Hôtel
   chambre: "ห้อง", // Chambre
   bagages: "กระเป๋า", // Bagages
