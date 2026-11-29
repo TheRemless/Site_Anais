@@ -37,7 +37,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { estEditrice } from "./editrice.js";
-import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin } from "./reprise.js";
+import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin, ligneLangue } from "./reprise.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
@@ -1092,6 +1092,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const textesGardes = ([...(anciens.data || [])].reverse() as { role: string; contenu: unknown }[]).filter((l) => l.role === "user" && Array.isArray(l.contenu)).flatMap((l) => (l.contenu as { type: string; text?: string }[]).filter((b) => b.type === "text").map((b) => b.text || ""));
   const itineraire = decisionItineraire({ texte: message, precedents: textesGardes, modeWa: waId ? waMode : "" });
   const contexte = contexteDuJour({ aujourdhui, jour: jourSemaine(aujourdhui), lieuCourt: lieuCourt(ra.lieu), dossier: dossierRelie, itineraire: ligneItineraire(itineraire) }) + (quiEcrit ? `\n${quiEcrit}` : "");
+  // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle.
+  const contexteEcran = contexte + ligneLangue(demande.langue);
   // L'historique tel qu'il est gardé (blocs « fichier »), puis tel qu'il part chez Claude (images et documents).
   // Les lectures de la boîte WhatsApp des messages précédents ne repartent pas (whatsapp-lecture.js, retirerLecturesWhatsApp) : l'agent
   // relit avec l'outil, sous les règles du moment (un contact passé en « jamais » n'est plus renvoyé).
@@ -1260,7 +1262,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
         arretDemande = !a.error && !!a.data;
         return arretDemande;
       };
-      const r = await tourner({ anthropic, modele, systeme, appris, contexte, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret });
+      const r = await tourner({ anthropic, modele, systeme, appris, contexte: contexteEcran, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret });
       statut = r.statut;
       dernierTexte = r.dernierTexte;
     } catch (err) {

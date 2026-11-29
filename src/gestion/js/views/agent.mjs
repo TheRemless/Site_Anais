@@ -1246,6 +1246,8 @@ export async function vueAgent(idOuvert = "") {
         : reprendre
           ? { entite_id: etat.entiteId, conversation_id: conv.id, texte: "", reprendre: true }
           : { entite_id: etat.entiteId, conversation_id: conv ? conv.id : null, texte, ...(fichiers.length ? { fichiers } : {}), envoi_id: envoiId };
+    // AS-11 : la langue de l'écran, pour que l'agent réponde dans celle de la personne.
+    if (langueActive() === "en") corps.langue = "en";
     // La lecture du flux, hors de l'écran (agent-envois.mjs). Compatibilité avec une fonction agent pas encore redéployée (22.11.2026) : elle
     // ne connaît la discussion liée que pour une question et répond « message_invalide » à un dossier envoyé dedans. La demande repart alors
     // une fois, sans conversation_id (une nouvelle discussion), sans erreur affichée. Rien n'avait été gardé par la fonction.

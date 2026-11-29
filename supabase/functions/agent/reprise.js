@@ -41,3 +41,9 @@ export function resultatFin(statut) {
   if (statut === "ok" || statut === "arret" || statut === "trop_long") return statut;
   return "echec";
 }
+
+// La langue de l'écran de la personne (AS-11) : en anglais, l'agent lui répond en anglais, cartes et titres compris. Les messages au client
+// suivent leur règle (langue du client). Seulement « en » : le français est la langue des consignes, rien à ajouter.
+export function ligneLangue(langue) {
+  return langue === "en" ? "\nLangue de l'écran de la personne : anglais. Réponds-lui en anglais, titres des cartes compris ; un message au client garde sa règle de langue." : "";
+}

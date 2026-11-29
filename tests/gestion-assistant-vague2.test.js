@@ -385,3 +385,12 @@ test("AS-13 : remarques d'un service sans « rien » vide, « Calculer le devis 
   assert.doesNotMatch(a, /interne \|\| tr\("rien"\)/);
   assert.match(lire("src/gestion/css/app.css"), /\.agent-carte \.devis-carte > button \{[^}]*text-decoration: underline;/);
 });
+
+test("AS-11 : la langue de l'écran part avec la demande et devient une ligne du contexte (anglais seulement)", async () => {
+  const { ligneLangue } = await import("../supabase/functions/agent/reprise.js");
+  assert.equal(ligneLangue("fr"), "");
+  assert.equal(ligneLangue(undefined), "");
+  assert.match(ligneLangue("en"), /Réponds-lui en anglais, titres des cartes compris ; un message au client garde sa règle de langue\./);
+  assert.match(lire("src/gestion/js/views/agent.mjs"), /if \(langueActive\(\) === "en"\) corps\.langue = "en";/);
+  assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\);[\s\S]*contexte: contexteEcran,/);
+});
