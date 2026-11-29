@@ -69,6 +69,8 @@ export function lancerEnvoi({ cle, executer, apres = null, horloge = maintenant 
       envoi.cle = ev.id;
       envois.set(ev.id, envoi);
     }
+    // L'id de la conversation (créée, ou celle qui en remplace une pleine) : le titre, le fil relu et les avis de la fin s'y rangent.
+    if (ev.t === "conversation" && ev.id) envoi.conversationId = ev.id;
     prevenir(ev);
   };
   envoi.promesse = (async () => {

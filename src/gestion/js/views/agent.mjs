@@ -305,13 +305,17 @@ export async function vueAgent(idOuvert = "") {
       e.currentTarget.setAttribute("aria-current", "page");
       e.preventDefault();
       if (unifie && c.entite_id !== etat.entiteId) {
+        // Le changement d'entreprise refait l'écran : la conversation quittée garde d'abord sa position et ses pièces.
+        sauverConversation();
         changerEntite(c.entite_id, { naviguer: false });
         naviguer(`#/agent/${c.id}`);
         return;
       }
       if (c.id === idOuvert && racine.classList.contains("avec-fil")) return;
-      history.pushState(null, "", `#/agent/${c.id}`);
-      adressePoussee = true;
+      // Une adresse de plus seulement en venant de la liste (le retour y ramène) ; d'une conversation à l'autre, l'adresse est remplacée
+      // (la flèche retour ramène toujours à la liste, jamais à la conversation d'avant).
+      if (racine.classList.contains("avec-fil")) history.replaceState(null, "", `#/agent/${c.id}`);
+      else (history.pushState(null, "", `#/agent/${c.id}`), (adressePoussee = true));
       ouvrir(c.id);
     };
     if (conversations === null) return h("p", { class: "aide agent-liste-vide" }, erreurTexte("migration_manquante"));
@@ -559,6 +563,9 @@ export async function vueAgent(idOuvert = "") {
     racine.classList.remove("avec-fil");
     history.replaceState(null, "", "#/agent");
     dessinerListe();
+    // Sur ordinateur, la colonne du fil reste visible : elle montre une nouvelle conversation, plus le fil quitté (ou supprimé). Sur téléphone
+    // elle est cachée : rien n'est redessiné (la liste ne défile pas).
+    if (colonneFil.isConnected && getComputedStyle(colonneFil).display !== "none") dessinerFil({ forcer: true });
   }
 
   // La conversation WhatsApp liée (migration 61) ou en attente de la première question (PR B), et son lien, construit par lienWhatsApp

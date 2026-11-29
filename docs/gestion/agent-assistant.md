@@ -214,6 +214,26 @@ Les fichiers ne sont pas dans les messages : ils vivent dans la table `agent_fic
 
 Une conversation sans nouveau message depuis 90 jours est supprimée avec ses messages, ses cartes et ses pièces jointes (`AGENT_CONSERVATION_JOURS`). Les pièces jointes partent au plus tard 30 jours après l'envoi. Les dossiers créés restent.
 
+## Changer de fenêtre et revenir (29.11.2026)
+
+Jérémy, 29.11.2026 : « l'Assistant bug si on change de fenêtre et qu'on revient ». Causes trouvées et corrigées :
+
+| Ce qui cassait | Cause | Maintenant |
+|---|---|---|
+| Au retour (autre écran, autre conversation), plus d'indicateur, bouton d'envoi actif, réponse finie jamais affichée sans rouvrir | La réponse vivait dans l'écran : l'écran refait repartait de zéro, la lecture du flux écrivait dans l'ancien | La réponse vit hors de l'écran (`agent-envois.mjs`) : l'écran qui revient reprend l'étape, le texte du tour et les cartes, puis suit en direct |
+| iPhone mis en arrière-plan : réponse perdue ou figée | Le flux coupé, la fonction pouvait s'arrêter avec lui (aucun `waitUntil`), et rien ne relisait au retour | L'échange tourne en tâche de fond gardée en vie (`EdgeRuntime.waitUntil`), le flux n'est jamais attendu ; l'écran relit au retour sur l'onglet, au réseau revenu, à la page restaurée, et toutes les 4 s tant que la base dit la réponse en cours |
+| Fonction arrêtée (panne, délai) : message sans réponse, rien à faire | Aucun geste de reprise | « La réponse de l'assistant n'est pas arrivée » et « Relancer » (`reprendre: true`, `agent/reprise.js`) : la fonction repart du message gardé sans le réécrire ; refusé si la réponse est déjà là (`rien_a_reprendre`) |
+| Réponse au client retouchée effacée par un signal en direct | Chaque relecture refaisait tout le fil (environ 2 000 nœuds pour 240 messages) | Fil par clés : un élément inchangé garde son nœud ; les textes retouchés, lieux tapés, quantités, motifs et validations en cours sont gardés hors de l'écran |
+| Brouillon perdu en changeant d'écran, ou passé dans une autre conversation | Un seul champ pour toutes les conversations, vidé à chaque écran | Brouillon par conversation (onglet compris, survit à un rechargement), pièces jointes et position de lecture par conversation |
+| Ouvrir une conversation refaisait tout l'écran (5 lectures) ; deux taps rapides pouvaient montrer le fil de la mauvaise | Lien vers l'adresse, routeur, nouvelle vue | Ouverture sur place, dernier fil gardé affiché tout de suite puis relu ; la dernière ouverture l'emporte |
+| « L'assistant vous répond dans un autre onglet » alors que c'était le même onglet | Libellé faux après une coupure | L'étape lue en base (« Je calcule les horaires de la course… ») ; pour une autre personne, « L'assistant répond à Nani… » |
+
+**Migration 140** (`migration-140-agent-etape.sql`, retour `retour-140-agent-etape.sql`, vérification `verif-agent-etape.mjs`) : `agent_conversations.reponse_etape` et `noter_agent_etape(conversation, jeton, étape)`, seulement avec le jeton de la réponse en cours (lu avec « for update ») ; elle renouvelle aussi la prise, une longue réponse ne se fait plus reprendre au bout de 3 minutes. Sans la migration, la fonction marche comme avant (l'étape n'est simplement pas notée).
+
+**Changement demandé au magasin de données** (`store-supabase.mjs`, fichier de la session WhatsApp, pas fait ici) : `agentConversations` doit lire `reponse_etape` (avec repli si la colonne manque). Sans lui, un écran qui n'a pas lancé la réponse (rechargement, autre appareil, flux coupé) affiche « L'assistant prépare sa réponse… » au lieu de l'étape exacte ; tout le reste marche.
+
+Mise en service : sauvegarde, migration 140, puis déploiement de la fonction `agent` depuis master à jour (l'ordre inverse marche aussi). Tests : `tests/gestion-agent-envois.test.js`.
+
 ## Mise en service (chaque étape avec le oui de Jérémy)
 
 1. Sauvegarde forcée, puis migration 52 (SQL Editor).

@@ -26,6 +26,7 @@ test("la réponse vit hors de l'écran : un écran qui revient la retrouve, avec
   f.pousser({ t: "conversation", id: "conv-a" });
   assert.equal(envoiDe(NOUVELLE), null, "la conversation créée prend la place de « nouvelle »");
   assert.equal(envoiDe("conv-a"), envoi);
+  assert.equal(envoi.conversationId, "conv-a", "le titre, le fil relu et les avis de la fin vont à la conversation créée");
   f.pousser({ t: "texte", delta: "Je regarde. " });
   f.pousser({ t: "etape", outil: "planifier_course" });
   f.pousser({ t: "texte", delta: "Pickup à " });
@@ -216,7 +217,10 @@ test("fonction agent : l'échange va au bout même si l'écran part, n'attend ja
   assert.match(f, /ecrivain\.write\(enc\.encode\(`\$\{JSON\.stringify\(ev\)\}\\n`\)\)\.catch\(\(\) => \{\}\);\n\s+return Promise\.resolve\(\);/);
   assert.match(f, /sb\.rpc\("noter_agent_etape", \{ p_conversation: verrou\.id, p_jeton: verrou\.jeton, p_etape: e\.slice\(0, 60\) \}\)/);
   assert.match(f, /if \(!reprise\) await garder\("user", contenuPersonne/);
-  assert.match(f, /if \(reprise && !attendReponse\(\(anciens\.data \|\| \[\]\)\[0\]\)\) return repondre\(\{ erreur: "rien_a_reprendre" \}, 409\);/);
+  // Jamais dans une discussion pleine remplacée à l'instant : abandonner rouvre l'ancienne et retire la nouvelle.
+  assert.match(f, /if \(reprise && \(remplace \|\| !attendReponse\(\(anciens\.data \|\| \[\]\)\[0\]\)\)\) return abandonner\(\{ erreur: "rien_a_reprendre" \}, 409\);/);
+  assert.ok(f.indexOf("if (reprise && (remplace") > f.indexOf("const abandonner = async"));
+  assert.doesNotMatch(f, /await ecrivain\.close\(\)/, "la fin n'attend pas un navigateur qui ne lit plus");
   const m = lire("docs/gestion/migration-140-agent-etape.sql");
   assert.match(m, /create or replace function noter_agent_etape\(p_conversation uuid, p_jeton uuid, p_etape text\) returns boolean language plpgsql security invoker/);
   assert.match(m, /where id = p_conversation and reponse_jeton = p_jeton for update;/, "seulement avec le jeton, lu avec « for update »");
@@ -231,7 +235,7 @@ test("écran : relecture au retour sur l'onglet, fil par clés, retouche et posi
   assert.doesNotMatch(v, /zoneFil\.replaceChildren\(\.\.\.\[bandeauAutreEntreprise\(\)/);
   assert.match(v, /zone\.value = textesSaisis\.has\(c\.id\) \? textesSaisis\.get\(c\.id\) : d\.message \|\| "";/, "la réponse au client retouchée survit à un redessin");
   assert.match(v, /racine\.apresInsertion = \(\) => \{/, "la position se place quand l'écran est dans la page");
-  assert.match(v, /history\.pushState\(null, "", `#\/agent\/\$\{c\.id\}`\);\n\s+adressePoussee = true;\n\s+ouvrir\(c\.id\);/, "une conversation s'ouvre sans reconstruire l'écran");
+  assert.match(v, /if \(racine\.classList\.contains\("avec-fil"\)\) history\.replaceState\(null, "", `#\/agent\/\$\{c\.id\}`\);\n\s+else \(history\.pushState\(null, "", `#\/agent\/\$\{c\.id\}`\), \(adressePoussee = true\)\);\n\s+ouvrir\(c\.id\);/, "une conversation s'ouvre sans reconstruire l'écran ; le retour ramène à la liste");
   assert.match(v, /if \(cetteOuverture !== ouverture\) return;/, "deux taps rapides n'affichent jamais le fil de la mauvaise conversation");
   assert.match(v, /if \(e && !e\.fini\) attacher\(e, \{ rejeu: true \}\);/);
   // Les avis (erreur avec « Renvoyer », réponse interrompue avec « Relancer ») sont gardés comme données et dessinés par l'écran affiché :

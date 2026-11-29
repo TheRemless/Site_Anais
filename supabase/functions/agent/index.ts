@@ -468,8 +468,6 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   }
   const anciens = await sb.from("agent_messages").select("role, contenu").eq("conversation_id", conv!.id).order("id", { ascending: false }).limit(400);
   if (anciens.error) return repondre({ erreur: "base" }, 500);
-  // Une reprise ne vaut que si le dernier message gardé attend encore sa réponse : relancer deux fois ne refait pas deux réponses.
-  if (reprise && !attendReponse((anciens.data || [])[0])) return repondre({ erreur: "rien_a_reprendre" }, 409);
   // Les pièces jointes de la conversation (migration 55) : leurs métadonnées, puis les données de celles qui partent à cet appel. Sans la
   // table (migration pas encore passée), une conversation sans fichier marche comme avant ; un envoi de fichier est refusé.
   // Un refus après la création d'une nouvelle conversation la retire : pas de conversation vide dans la liste.
@@ -479,6 +477,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (remplace) await sb.from("agent_conversations").update({ statut: "ouverte" }).eq("id", remplace);
     return repondre(corps, status);
   };
+  // Une reprise ne vaut que si le dernier message gardé attend encore sa réponse : relancer deux fois ne refait pas deux réponses. Jamais
+  // dans une discussion pleine remplacée à l'instant (sa nouvelle discussion n'a rien à reprendre) : abandonner rouvre l'ancienne.
+  if (reprise && (remplace || !attendReponse((anciens.data || [])[0]))) return abandonner({ erreur: "rien_a_reprendre" }, 409);
   const meta = await sb.from("agent_fichiers").select("id, nom, media_type, taille, cree_le").eq("conversation_id", conv!.id).order("cree_le", { ascending: true }).limit(100);
   if (meta.error && (avecFichiers || meta.error.code !== "42P01")) return abandonner({ erreur: meta.error.code === "42P01" ? "migration_manquante" : "base" }, 500);
   const fichiersConv: { id: string; nom: string; media_type: string; taille: number; cree_le?: string }[] = meta.data || [];
@@ -1237,7 +1238,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     } finally {
       if (etapeEnVol) await etapeEnVol.catch(() => {});
       await liberer().catch(() => {});
-      await ecrivain.close().catch(() => {});
+      // Pas attendu : un navigateur connecté qui ne lit plus (veille) garderait la tâche de fond en vie jusqu'à la limite de la fonction.
+      ecrivain.close().catch(() => {});
     }
   })());
 
