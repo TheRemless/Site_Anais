@@ -1,5 +1,5 @@
 // Constats de la relecture de la PR 373 dont la correction est hors de portée de ce lot. Chaque test est « todo » : il tourne, il échoue
-// aujourd'hui sans faire échouer la suite, et passera quand le lot nommé aura fait la correction (retirer alors le « todo »).
+// aujourd'hui sans faire échouer la suite. Il passera quand le lot nommé aura fait la correction (retirer alors le « todo »).
 const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
