@@ -202,6 +202,11 @@ export function chiffresFiltres(conversations = [], propositions = [], marqueDe 
     toutes: compte(conversations),
   };
 }
+// Une rangée de filtres (WA-06, D5, vague 2) : « Toutes » et « À faire » en puces, le reste dans un menu.
+export const FILTRES_PRINCIPAUX = ["toutes", "a_faire"];
+export function rangeeFiltres(filtres = []) {
+  return { principales: filtres.filter((f) => FILTRES_PRINCIPAUX.includes(f.valeur)), autres: filtres.filter((f) => !FILTRES_PRINCIPAUX.includes(f.valeur)) };
+}
 // Filtre de départ : toutes (lot 2 : une conversation à trier se traite comme les autres, rien n'oblige à la ranger d'abord).
 export const filtreDeDepart = () => "toutes";
 

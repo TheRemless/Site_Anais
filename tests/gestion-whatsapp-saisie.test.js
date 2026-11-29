@@ -235,3 +235,22 @@ test("WA-14 : carte « Vérifiez dans WhatsApp », les boutons passent à la lig
   assert.match(css, /\.wa-verifier \.wa-prop-actions \{ position: static; flex-wrap: wrap;/);
   assert.match(css, /\.wa-verifier \.wa-ouvrir \{ flex: 1 1 100%;/);
 });
+
+test("WA-06, WA-07, D5 : une rangée de filtres (Toutes, À faire, menu Filtrer), un sens par nombre, « Toutes » sans nombre", async () => {
+  const W = await import("../src/gestion/js/whatsapp-calc.mjs");
+  const f = [{ valeur: "toutes" }, { valeur: "a_faire" }, { valeur: "etape:nouvelle" }, { valeur: "a_trier" }, { valeur: "secret" }];
+  const r = W.rangeeFiltres(f);
+  assert.deepEqual(r.principales.map((x) => x.valeur), ["toutes", "a_faire"]);
+  assert.deepEqual(r.autres.map((x) => x.valeur), ["etape:nouvelle", "a_trier", "secret"]);
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /const nombreDe = \(f\) => \(f\.valeur === "toutes" \? null : nombres\[f\.valeur\] \|\| null\);/);
+  assert.match(vue, /for \(const m of \["secret", "taxi"\]\) nombres\[m\] = conversations\.filter\(\(c\) => dansEntreprise\(c, m\)\)\.length;/, "entreprise : ses conversations, comme une étape");
+  assert.match(vue, /"aria-label": tr\("Filtrer par étape ou entreprise"\)/);
+  assert.doesNotMatch(lire("src/gestion/css/app.css"), /\.wa-liste \.puces \{ flex-wrap: wrap; overflow: visible; \}/);
+});
+
+test("D11 : la colonne de droite reste après une mise à jour sur place sans conversation ouverte (filtre changé)", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  const branche = vue.slice(vue.indexOf("    filAffiche = null;\n"), vue.indexOf("  return racine;\n}\n\n// ---- Mise à jour sur place"));
+  assert.ok(branche.indexOf("racine.append(") < branche.indexOf("if (surPlace) return racine;"), "colonne posée avant le retour de la mise à jour sur place");
+});

@@ -22,7 +22,7 @@ import {
   etatConversation, nomConversation, numeroAffiche, lienWhatsApp, lireAdresse, fenetre, envoiPossible, avertissements,
   grouperParJour, heureBangkok, jourBangkok, etatMedia, LIBELLES_MEDIA, libelleType, ORIGINES, erreurEnvoi, envoiIncertain, codeEnvoi, aConfirmerEnvoi, ficheAMettreAJour, LECTURE_IMPOSSIBLE, propositionCourante,
   propositionAJour, entrepriseProposee, reponsesDe, preparationAuto, raisonSansReponse, erreurPreparer, libelleErreurProposition,
-  apercuConversation, attenteClient, LIBELLE_SUPPRIME, morceauxReponse, entreprisePourAssistant, nomSaisi, patchNom, NOM_MAX, aTraiter, adresseDansBoite,
+  apercuConversation, attenteClient, LIBELLE_SUPPRIME, morceauxReponse, entreprisePourAssistant, nomSaisi, patchNom, NOM_MAX, aTraiter, adresseDansBoite, rangeeFiltres,
 } from "../whatsapp-calc.mjs";
 import { envoiAVerifier, envoiEnDoute, envoiConfirme, statutEnvoi, prochainChangement } from "../whatsapp-fiabilite-calc.mjs";
 import { TYPES_CONTACT, typeContact, patchType, toastType } from "../apporteurs-calc.mjs";
@@ -1966,13 +1966,31 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
   const parEtape = etapes ? filtresEtapes(conversations, filtre) : [];
   for (const f of parEtape) nombres[f.valeur] = f.nombre;
   if (etapes) {
-    for (const m of ["secret", "taxi"]) nombres[m] = conversations.filter((c) => dansEntreprise(c, m) && aTraiter(c, courantes.get(c.id))).length;
+    for (const m of ["secret", "taxi"]) nombres[m] = conversations.filter((c) => dansEntreprise(c, m)).length;
     nombres.a_trier = conversations.filter(aTrierNonClient).length;
   }
   const suite = FILTRES.slice(1).filter((f) => !etapes || f.valeur !== "a_trier" || nombres.a_trier || filtre === "a_trier");
   const filtres = [FILTRES[0], { valeur: "a_faire", libelle: N_("À faire") }, ...(etapes ? parEtape : filtrePretDisponible() ? [FILTRE_PRET] : []), ...suite];
 
-  const choix = puces({ libelle: tr("Afficher"), valeur: filtre, options: filtres.map((f) => ({ valeur: f.valeur, libelle: tr(f.libelle), nombre: nombres[f.valeur] || null })), onchange: (v) => ((filtre = v), rafraichir()) });
+  // WA-06, WA-07 et D5 (vague 2) : une seule rangée. « Toutes » et « À faire » en puces, le reste (étapes, entreprises, à trier) dans un
+  // menu « Filtrer ». Un nombre a un seul sens par pastille : « À faire » compte ce qui attend, chaque étape ou entreprise ses conversations,
+  // « Toutes » n'en porte pas.
+  const { principales, autres } = rangeeFiltres(filtres);
+  const nombreDe = (f) => (f.valeur === "toutes" ? null : nombres[f.valeur] || null);
+  const choix = puces({ libelle: tr("Afficher"), valeur: filtre, options: principales.map((f) => ({ valeur: f.valeur, libelle: tr(f.libelle), nombre: nombreDe(f) })), onchange: (v) => ((filtre = v), rafraichir()) });
+  if (autres.length) {
+    const dansMenu = autres.some((f) => f.valeur === filtre);
+    const menu = h(
+      "select",
+      { class: `wa-filtre-plus${dansMenu ? " actif" : ""}`, "aria-label": tr("Filtrer par étape ou entreprise") },
+      h("option", { value: "" }, tr("Filtrer")),
+      autres.map((f) => h("option", { value: f.valeur, selected: f.valeur === filtre }, nombreDe(f) ? `${tr(f.libelle)} (${nombreDe(f)})` : tr(f.libelle)))
+    );
+    if (!dansMenu) menu.value = "";
+    menu.addEventListener("change", () => ((filtre = menu.value || "toutes"), rafraichir()));
+    choix.noeud.append(menu);
+  }
+  choix.noeud.classList.add("wa-filtres");
   const colonneListe = h(
     "section",
     { class: "wa-liste", "aria-label": tr("Conversations") },
@@ -2068,8 +2086,7 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
     };
   } else {
     filAffiche = null;
-    if (surPlace) return racine;
-    if (suiviFil) (suiviFil.ctrl.arreter(), suiviFil.retirer && suiviFil.retirer(), (suiviFil = null));
+    if (!surPlace && suiviFil) (suiviFil.ctrl.arreter(), suiviFil.retirer && suiviFil.retirer(), (suiviFil = null));
     // D11 (vague 2) : sans conversation ouverte, la colonne de droite montre ce qui attend (« À faire »), sauf si la liste le montre déjà.
     const fileAFaire = filtre !== "a_faire" && aFaireBoite.nombre > 0;
     racine.append(
@@ -2079,6 +2096,8 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
         fileAFaire ? [h("h2", { class: "wa-vide-titre" }, tr("À faire")), listeAFaire(aFaireBoite, { entites: entitesWhatsApp(), idOuvert: "" })] : h("p", { class: "aide" }, tr("Choisissez une conversation."))
       )
     );
+    // Mise à jour sur place (filtre changé, message reçu) : la colonne de droite fait partie de l'écran modèle, sinon elle disparaît.
+    if (surPlace) return racine;
     // La liste garde sa position entre deux rendus.
     if (defilListe)
       setTimeout(() => requestAnimationFrame(() => {

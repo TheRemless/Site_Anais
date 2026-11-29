@@ -26,4 +26,5 @@ export const EN_FLUIDE = {
   "Encore {h} h {min} pour répondre depuis Gestion (fenêtre de 24 h).": "{h} h {min} left to reply from Gestion (24-hour window).",
   "Ignorer cette réponse préparée ? Vos retouches seront perdues.": "Dismiss this prepared reply? Your edits will be lost.",
   "Réponse préparée ignorée.": "Prepared reply dismissed.",
+  "Filtrer par étape ou entreprise": "Filter by stage or company",
 };
