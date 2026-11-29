@@ -121,6 +121,9 @@ export function creer() {
     }
     // Organisations (migration 42) et éditeur du logiciel (migration 45) : posés aussi dans une démo déjà enregistrée dans ce navigateur.
     if (!data.organisations) data.organisations = [{ id: ORG_DEMO, nom: "Organisation démo", fuseau: "Asia/Bangkok", langue: "en", statut: "actif", options: [], created_at: aujourdhui() }];
+    // Contexte d'organisation (migration 157) : les colonnes existent dans la démo comme en base. L'organisation de démo garde la Thaïlande,
+    // l'indicatif +66 et le format suisse (sa reprise) ; l'agence neutre et les organisations créées en démo n'ont rien (défaut neutre).
+    for (const o of data.organisations) if (!("pays" in o)) Object.assign(o, o.id === ORG_DEMO && !AGENCE ? { pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } : { pays: null, indicatif: null, locale: null, devise: null });
     for (const e of data.entites) if (!e.organisation_id) e.organisation_id = ORG_DEMO;
     for (const p of data.profils) if (!("organisation_id" in p)) p.organisation_id = ORG_DEMO;
     // L'éditeur a son compte dans l'organisation de démo (comme Jérémy chez Zwald) : elle n'est pas un de ses clients.
@@ -671,7 +674,7 @@ export function creer() {
         const nomOrg = String(corps.organisation || "").trim().slice(0, 120);
         if (!nomOrg) return { erreur: "organisation_invalide" };
         if (data.profils.some((p) => (p.email || "").toLowerCase() === email)) return { erreur: "deja_inscrit" };
-        const org = { id: uid(), nom: nomOrg, fuseau: corps.fuseau || "Asia/Bangkok", langue: corps.langue === "fr" ? "fr" : "en", statut: "actif", options: [], created_at: new Date().toISOString() };
+        const org = { id: uid(), nom: nomOrg, fuseau: corps.fuseau || "Asia/Bangkok", langue: corps.langue === "fr" ? "fr" : "en", statut: "actif", options: [], pays: null, indicatif: null, locale: null, devise: null, created_at: new Date().toISOString() };
         data.organisations.push(org);
         const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: true, plateforme: false, actif: true, organisation_id: org.id, langue: org.langue, connecte_le: null, created_at: new Date().toISOString() };
         data.profils.push(p);

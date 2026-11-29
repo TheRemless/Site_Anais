@@ -1,6 +1,14 @@
 // Logique pure du module Partenaires : familles, unités, marges, recherche de trajets.
 // Aucune dépendance au navigateur pour pouvoir la tester avec node --test.
 import { N_, tr, langueActive } from "./i18n.mjs";
+import { contexteDe, formatMontant, numeroLocal } from "./defauts-organisation.mjs";
+
+// Contexte de l'organisation (indicatif et pays des numéros locaux de partenaires, locale des montants) : donné par contexte-org.mjs au
+// chargement de l'écran. Sans lui (tests, outils), le repli historique de defauts-organisation.mjs.
+let contextePartenaires = () => contexteDe(null);
+export function reglerIndicatifPartenaires(lire) {
+  contextePartenaires = typeof lire === "function" ? lire : () => contexteDe(null);
+}
 
 export const FAMILLES = [
   ["excursion", N_("Excursions")],
@@ -341,7 +349,7 @@ export function reglerCompagnies(noms = []) {
 // La ligne garde la prestation, le partenaire, le net et la date du service : le document reste lisible seul
 // (le net n'est visible que par qui lit le document, donc qui a déjà le droit « montants »).
 const nouvelId = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-const texteMontant = (n, devise) => `${Number(n).toLocaleString("fr-CH").replace(/ | |,/g, "'")} ${devise}`;
+const texteMontant = (n, devise) => formatMontant(n, devise, contextePartenaires());
 
 // Note « à régler sur place » d'un frais que le client paie lui-même (droit de parc, entrée). Le montant n'est écrit que s'il est connu, avec l'unité
 // du tarif (par adulte, par personne, par véhicule…) ; le prix enfant (`details.enfant`) ne s'ajoute qu'à un tarif par adulte ou par personne.
@@ -463,8 +471,10 @@ function ajouter(iso, n) {
 }
 
 // Une seule normalisation des numéros, pour les liens d'appel et WhatsApp. Renvoie { numero: "+41791234567" | "", raison: "" | "vide" | "trop_court" | "sans_indicatif" }.
-// Un numéro commençant par 0 n'a pas d'indicatif : il n'est jamais deviné pour un client (« sans_indicatif »). Seuls les numéros de partenaires thaïs au
-// format local (« 081-9789025 » devient +66819789025) passent avec `{ thaiLocal: true }`.
+// Un numéro commençant par 0 n'a pas d'indicatif : il n'est jamais deviné pour un client (« sans_indicatif »). Seuls les numéros de partenaires au
+// format local du pays de l'organisation passent, avec `{ local: true }` (ancien nom `thaiLocal`, gardé pour les appelants) : « 081-9789025 »
+// perd son 0 et prend l'indicatif d'une organisation en Thaïlande, « 912 345 678 » devient +351912345678 au Portugal. Sans indicatif d'organisation :
+// « sans_indicatif », comme pour un client.
 // Un numéro copié depuis un iPhone ou WhatsApp porte des caractères invisibles ou typographiques : « +1 (555) 010-4477 (trait d’union insécable) » entouré de U+202A et U+202C (marques de sens
 // U+202A et U+202C, trait d'union insécable U+2011). Avant le 26.11.2026, la lecture s'arrêtait au U+2011 et gardait « +1555010 » sans rien
 // dire. Ils deviennent des espaces ou des tirets ordinaires ; les chiffres et le plus pleine chasse deviennent des chiffres.
@@ -478,7 +488,7 @@ export function nettoyerTelephone(brut) {
     // « +41 (0)79 123 45 67 » : le 0 entre parenthèses ne se compose pas depuis l'étranger.
     .replace(/(\+\d{1,3})\s*\(\s*0\s*\)/g, "$1 ");
 }
-export function normaliserTelephone(brut, { thaiLocal = false } = {}) {
+export function normaliserTelephone(brut, { thaiLocal = false, local = thaiLocal, contexte = null } = {}) {
   const texte = nettoyerTelephone(brut);
   // « / » reste une coupure : « 081-978-9025 / 089-123-4567 » donne le premier numéro, jamais les deux collés (liens d'appel et wa.me).
   const m = texte.match(/\+?\d[\d\s\-().]{6,}\d/);
@@ -486,12 +496,17 @@ export function normaliserTelephone(brut, { thaiLocal = false } = {}) {
   const d = m[0].replace(/[^\d+]/g, "");
   if (d[0] === "+") return { numero: d, raison: "" };
   if (d.startsWith("00")) return { numero: `+${d.slice(2)}`, raison: "" };
-  if (d[0] === "0") return thaiLocal ? { numero: `+66${d.slice(1)}`, raison: "" } : { numero: "", raison: "sans_indicatif" };
+  if (local) {
+    const n = numeroLocal(d, contexte || contextePartenaires());
+    if (n) return { numero: n, raison: "" };
+  }
+  if (d[0] === "0") return { numero: "", raison: "sans_indicatif" };
   // Indicatif écrit sans le plus (« 41 79 123 45 67 », « 66819789025 ») : le numéro est déjà international.
   return { numero: `+${d}`, raison: "" };
 }
 
-// Le numéro seulement, sous la forme « +41791234567 » (vide quand il manque l'indicatif ou que le numéro est illisible). `thaiLocal` : numéros de partenaires thaïs.
+// Le numéro seulement, sous la forme « +41791234567 » (vide quand il manque l'indicatif ou que le numéro est illisible). `local` : numéros de partenaires
+// écrits dans le format du pays de l'organisation.
 export const chiffres = (numero, options) => normaliserTelephone(numero, options).numero;
 
 // Numéro WhatsApp d'un partenaire : le premier marqué WhatsApp, sinon le premier numéro.

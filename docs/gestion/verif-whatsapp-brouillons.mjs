@@ -106,24 +106,28 @@ r = await essaie("", "select whatsapp_garder_brouillon($1, null, 'x')", [CONV]).
 ok(!r.ok, "sans session : refusé");
 
 // R371-10 : une frappe plus ancienne que la version en base (appareil revenu en ligne) est refusée, la version gardée est rendue.
-const frappe = (qui, texte, le, prop = null) => essaie(qui, "select whatsapp_garder_brouillon($1, $2, $3, null, $4::timestamptz) r", [CONV, prop, texte, le]);
-const ilYa = (min) => new Date(Date.now() - min * 60000).toISOString();
+// L'appareil envoie l'âge de sa frappe (ms), mesuré sur sa seule horloge ; la base en tire l'heure sur la sienne (revue de code du 29.11).
+const frappe = (qui, texte, ilYaMs, prop = null) => essaie(qui, "select whatsapp_garder_brouillon($1, $2, $3, null, $4::bigint) r", [CONV, prop, texte, ilYaMs]);
+const min = (n) => n * 60000;
 await garder(u.a, "");
-r = await frappe(u.a, "Tapé sur la tablette", ilYa(2));
+r = await frappe(u.a, "Tapé sur la tablette", min(2));
 ok(r.ok && !r.rows[0].r.refuse, "B (autre appareil de A, en ligne) : la version tapée il y a 2 min est gardée");
-r = await frappe(u.a, "Tapé hors connexion sur le téléphone", ilYa(10));
+r = await frappe(u.a, "Tapé hors connexion sur le téléphone", min(10));
 ok(r.ok && r.rows[0].r.refuse === "plus_recent" && r.rows[0].r.texte === "Tapé sur la tablette", "A revient en ligne avec une frappe de il y a 10 min : refusée, la version plus récente est rendue");
 r = await essaie(u.a, "select texte from whatsapp_brouillons where proposition_id is null and conversation_id = $1", [CONV]);
 ok(r.rows[0].texte === "Tapé sur la tablette", "la base garde la plus récente");
-r = await frappe(u.a, "", ilYa(10));
+r = await frappe(u.a, "", min(10));
 ok(r.ok && r.rows[0].r.refuse === "plus_recent", "un effacement tapé avant la version en base est refusé aussi");
-r = await frappe(u.a, "Plus tard sur le téléphone", ilYa(1));
+r = await frappe(u.a, "Plus tard sur le téléphone", min(1));
 ok(r.ok && !r.rows[0].r.refuse, "une frappe plus récente passe");
-r = await frappe(u.a, "Heure du téléphone dans le futur", new Date(Date.now() + 3600e3).toISOString());
+// L'heure de l'appareil n'entre plus : un téléphone qui retarde de 5 min et vient de taper envoie un âge de 0, il passe (avant : refusé 5 min).
+r = await frappe(u.a, "Téléphone dont l'horloge retarde, frappe à l'instant", 0);
+ok(r.ok && !r.rows[0].r.refuse, "horloge de l'appareil en retard : la frappe faite à l'instant passe");
+r = await frappe(u.a, "Âge négatif", -3600e3);
 const futur = await un("select frappe_le <= now() + interval '1 second' ok from whatsapp_brouillons where user_id = $1 and proposition_id is null and conversation_id = $2", [u.a, CONV]);
-ok(r.ok && futur.ok, "une heure de frappe dans le futur compte pour maintenant : elle ne verrouille pas le brouillon");
-r = await frappe(u.a, "Puis de nouveau la tablette", ilYa(0));
-ok(r.ok && !r.rows[0].r.refuse, "après elle, une frappe faite maintenant passe encore");
+ok(r.ok && futur.ok, "un âge négatif compte pour zéro : il ne verrouille pas le brouillon");
+r = await frappe(u.a, "Puis de nouveau la tablette", 0);
+ok(r.ok && !r.rows[0].r.refuse, "après lui, une frappe faite maintenant passe encore");
 r = await garder(u.a, "Bonjour, je regarde et je reviens");
 ok(r.ok && !r.rows[0].r.refuse, "sans heure de frappe (ancienne version de l'écran) : maintenant");
 

@@ -835,6 +835,14 @@ async function versAssistant(c, prop) {
   naviguer(liee ? `#/agent/${liee.id}` : "#/agent/nouvelle");
 }
 // ---- Demander à l'assistant (PR B, 21.11.2026) ----------------------------------------------------------------------------------------
+// R371-15 (relecture du 29.11.2026) : la mise à jour sur place garde un morceau dont le HTML n'a pas changé, avec ses gestionnaires d'origine.
+// Tout objet qu'un gestionnaire utilise (proposition, dossier, preuve) met donc son identifiant dans un attribut data-, qui entre dans la
+// signature (views/whatsapp-sur-place.mjs) : une proposition remplacée par une autre au texte identique refait le bouton.
+const idDe = (o, cle = "id") => (o && o[cle] != null ? String(o[cle]) : "");
+const lier = (el, ids) => {
+  if (el) for (const [k, v] of Object.entries(ids)) el.setAttribute(`data-${k}`, v);
+  return el;
+};
 // L'Assistant s'ouvre lié à cette conversation (agent_conversations.whatsapp_conversation_id, comme « Créer le dossier »), dans l'entreprise de
 // la conversation, sinon celle proposée par le tri. Une conversation de l'Assistant déjà liée est rouverte. Rien ne part avant que la
 // personne tape ou choisisse sa question ; la fonction joint alors les derniers messages. Jamais pour un contact personnel.
@@ -842,12 +850,12 @@ function boutonDemander(c, prop) {
   // IA coupée (migration 105) : seul l'automatique est coupé, la demande de Nani reste permise (décision du 22.11.2026).
   if (!demandePermise(c)) return null;
   const possible = c.entite_id ? assistantDans(c.entite_id) : entitesWhatsApp().some((e) => assistantDans(e.id));
-  return possible ? h("button", { type: "button", class: "secondaire petit wa-demander", onclick: () => demanderAssistant(c, prop) }, icone("assistant", 16), tr("Demander à l'assistant")) : null;
+  return possible ? h("button", { type: "button", class: "secondaire petit wa-demander", "data-proposition": idDe(prop), onclick: () => demanderAssistant(c, prop) }, icone("assistant", 16), tr("Demander à l'assistant")) : null;
 }
 // Le même « Demander à l'assistant », en tête de la conversation : 44 px, libellé court, mêmes conditions que boutonDemander.
 function boutonAssistantTete(c, prop) {
   if (!boutonDemander(c, prop)) return null;
-  return h("button", { type: "button", class: "secondaire wa-assistant", "aria-label": tr("Demander à l'assistant"), onclick: (e) => demanderAssistant(c, prop, e.currentTarget) }, icone("assistant", 18), h("span", null, tr("Assistant")));
+  return h("button", { type: "button", class: "secondaire wa-assistant", "aria-label": tr("Demander à l'assistant"), "data-proposition": idDe(prop), onclick: (e) => demanderAssistant(c, prop, e.currentTarget) }, icone("assistant", 18), h("span", null, tr("Assistant")));
 }
 async function demanderAssistant(c, prop, bouton = null) {
   if (!demandePermise(c)) return;
@@ -960,8 +968,8 @@ function actionsDossier(c, prop, dossier = null) {
   const voucherDe = dossier && boiteDe(dossier.entite_id) ? dossier : null;
   const boutons = [
     // Icônes distinctes (WA-20) : dossier, billet ; la bulle reste à l'Assistant de l'en-tête.
-    assistant && ici ? h("button", { type: "button", class: "secondaire petit", onclick: () => versAssistant(c, prop) }, icone("dossiers", 16), relie ? tr("Mettre à jour le dossier") : tr("Créer le dossier")) : null,
-    voucherDe ? h("button", { type: "button", class: "secondaire petit", onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("billet", 16), marqueEntite(entite(voucherDe.entite_id)) === "taxi" ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
+    assistant && ici ? h("button", { type: "button", class: "secondaire petit", "data-proposition": idDe(prop), onclick: () => versAssistant(c, prop) }, icone("dossiers", 16), relie ? tr("Mettre à jour le dossier") : tr("Créer le dossier")) : null,
+    voucherDe ? h("button", { type: "button", class: "secondaire petit", "data-dossier": idDe(voucherDe), onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("billet", 16), marqueEntite(entite(voucherDe.entite_id)) === "taxi" ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
   ].filter(Boolean);
   return boutons.length ? h("div", { class: "wa-actions-dossier", "data-pas-saisie": "" }, boutons) : null;
 }
@@ -1016,7 +1024,7 @@ function cartePaiement(c) {
       "div",
       { class: "wa-suivi-actions", "data-pas-saisie": "" },
       // WA-16 : la saisie s'ouvre au-dessus de la conversation, la preuve du client sous les yeux (views/whatsapp-paiement.mjs).
-      peutNoter ? h("button", { class: "secondaire petit", type: "button", onclick: () => noterPaiementDepuis(c, dossier, p) }, tr("Noter un paiement")) : null,
+      peutNoter ? h("button", { class: "secondaire petit", type: "button", "data-dossier": idDe(dossier), "data-preuve": idDe(p, "message_id"), onclick: () => noterPaiementDepuis(c, dossier, p) }, tr("Noter un paiement")) : null,
       h("button", { class: "lien", type: "button", onclick: ignorer }, tr("Ignorer"))
     )
   );
@@ -2611,7 +2619,7 @@ function fil(c, prop, messages, erreur, chargement = false) {
       jours.map((g) => h("div", { class: "wa-jour", "data-jour": g.jour }, h("p", { class: "wa-jour-titre" }, h("span", null, libelleJour(g.jour))), g.messages.map((x) => (x.type === "note" && x.note ? bulleNote(x.note) : bulle(x))))),
       lignesTaches(c),
       cartePaiement(c),
-      cartePret(c, { lectureSeule, creerDossier: creerPret(c, prop), peutRelierDans: (id) => entitesWhatsApp().some((e) => e.id === id), rafraichir })
+      lier(cartePret(c, { lectureSeule, creerDossier: creerPret(c, prop), peutRelierDans: (id) => entitesWhatsApp().some((e) => e.id === id), rafraichir }), { proposition: idDe(prop) })
     ),
     // Le message automatique de nuit (migration 132) n'est pas une réponse : « Préparer une réponse » reste là au matin.
     // Des clés fixes (views/whatsapp-sur-place.mjs) : la carte reste « la réponse » quelle que soit sa forme, et celle qui a le focus est

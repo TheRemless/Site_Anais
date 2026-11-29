@@ -46,11 +46,18 @@ Deno.serve(async (req) => {
   const { data: qui, error: errQui } = await sb.auth.getUser();
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
 
+  // La limite du jour se compte dans l'organisation de l'entreprise (migration 156, IS-5) : les demandes d'une autre organisation n'entrent pas
+  // dans le compte. Entreprise inconnue : aucune organisation, les droits la refusent plus bas.
+  const orgEnt = await admin.from("entites").select("organisation_id").eq("id", d.entite_id).maybeSingle();
+  if (orgEnt.error) return json({ erreur: "base" }, 500);
+  const organisation = orgEnt.data?.organisation_id || null;
   const [perms, carte, jour, ent, partenaires, reglages, deja, editeurs, organisations] = await Promise.all([
     sb.rpc("permissions_dans", { e: d.entite_id }),
     // Lue avec la session : une carte d'une autre personne n'est pas lisible.
     sb.from("agent_cartes").select("id, conversation_id, genre, statut, donnees, agent_conversations!inner(entite_id)").eq("id", d.carte_id).maybeSingle(),
-    admin.from("ameliorations").select("id", { count: "exact", head: true }).gte("cree_le", debutJourBangkok()),
+    organisation
+      ? admin.from("ameliorations").select("id, entites!inner(organisation_id)", { count: "exact", head: true }).eq("entites.organisation_id", organisation).gte("cree_le", debutJourBangkok())
+      : Promise.resolve({ count: 0, error: null }),
     sb.from("entites").select("nom, organisation_id").eq("id", d.entite_id).maybeSingle(),
     sb.from("partenaires").select("nom").eq("entite_id", d.entite_id).limit(2000),
     sb.from("reglages").select("valeur").eq("entite_id", d.entite_id).maybeSingle(),
