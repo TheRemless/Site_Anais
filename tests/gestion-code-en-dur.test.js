@@ -61,6 +61,8 @@ test("G2 écran et fonctions : slugs comparés, filtrés ou listés, MARQUES et 
   assert.deepEqual(g2('if ("secret" !== entite?.slug) x();'), ["slug comparé"]);
   assert.deepEqual(g2('q.in("slug", ["secret", "taxi"]); const MARQUES = { a: 1 };'), ["MARQUES", "liste de slugs", "slug filtré"]);
   assert.deepEqual(g2('const ORG = "12345678-90ab-cdef-1234-567890abcdef";'), ["uuid"]);
+  assert.deepEqual(g2('q.eq("slug", "taxi")'), ["slug filtré"]);
+  assert.deepEqual(g2('q.eq("slug", slug).neq("slug", e.slug)'), []);
   assert.deepEqual(g2('// e.slug === "taxi"\nif (e.slug === autre.slug) x(); const M = MARQUES == null;'), []);
 });
 
@@ -69,6 +71,7 @@ test("G2 SQL : slug testé et uuid, sauf commentaire ou ligne de reprise marqué
   assert.deepEqual(sql("select 1 from entites e where e.slug in ('secret','taxi');"), ["slug en SQL"]);
   assert.deepEqual(sql("update entites set x = 1 where slug = 'ztp';"), ["slug en SQL"]);
   assert.deepEqual(sql("-- where slug = 'ztp'\n/* slug in ('a') */ select 1 where slug = p_slug;"), []);
+  assert.deepEqual(sql(`create policy "voir l'équipe" on t using (true);\n-- where slug = 'ztp'\nselect 1;`), []);
   assert.deepEqual(sql("insert into t values ('00000000-0000-0000-0000-00000000a000'); -- code-en-dur: reprise Zwald"), []);
 });
 

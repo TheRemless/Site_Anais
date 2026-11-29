@@ -6,7 +6,8 @@
 //   node tests/aides-code-en-dur.js baisser     (ne fait que baisser, ne monte jamais rien)
 //   node tests/aides-code-en-dur.js etat        (totaux par contrôle et fichiers les plus hauts)
 // Une occurrence légitime se marque en fin de ligne : « // code-en-dur: <raison> » (SQL : « -- code-en-dur: <raison> »).
-// La raison est obligatoire et le nombre de marqueurs a son propre plafond.
+// La raison est obligatoire et le nombre de marqueurs a son propre plafond. Au milieu d'un texte de plusieurs lignes, aucun commentaire
+// n'est possible : sortir le passage dans une constante d'une ligne, marquée.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -69,11 +70,11 @@ function sansCommentaires(source, commentaires) {
   return { code: code + source.slice(fin), marqueurs };
 }
 
-// SQL : les commentaires sont effacés, les chaînes gardées (une apostrophe dans un commentaire ne compte pas).
+// SQL : les commentaires sont effacés, les chaînes et les noms entre guillemets gardés (« "voir l'équipe" » n'ouvre pas une chaîne).
 function lireSql(source) {
   const marqueurs = [];
-  const code = source.replace(/('(?:[^']|'')*')|(--[^\n]*)|(\/\*[\s\S]*?\*\/)/g, (tout, chaine, ligne, bloc, position) => {
-    if (chaine) return chaine;
+  const code = source.replace(/('(?:[^']|'')*'|"(?:[^"]|"")*")|(--[^\n]*)|(\/\*[\s\S]*?\*\/)/g, (tout, garde, ligne, bloc, position) => {
+    if (garde) return garde;
     const m = /^--\s*code-en-dur\s*:(.*)$/.exec(ligne || "");
     if (m) marqueurs.push({ ligne: source.slice(0, position).split("\n").length, raison: m[1].trim() });
     return tout.replace(/[^\n]/g, " ");
@@ -175,7 +176,8 @@ const SLUGS = "(?:secret|taxi|ztp|excursions)";
 const UUID = ["uuid", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi];
 const REGLES_G2 = [
   ["slug comparé", new RegExp(`slug\\s*(?:===?|!==?)\\s*["'\`]|["'\`]${SLUGS}["'\`]\\s*(?:===?|!==?)\\s*[\\w$.?]*slug\\b`, "gi")],
-  ["slug filtré", /\.(?:in|eq|neq)\(\s*["']slug["']/g],
+  // .eq("slug", variable) n'a rien d'écrit en dur : seul un texte compte.
+  ["slug filtré", /\.in\(\s*["']slug["']|\.(?:eq|neq)\(\s*["']slug["']\s*,\s*["'`]/g],
   ["liste de slugs", new RegExp(`\\[\\s*["'\`]${SLUGS}["'\`]`, "g")],
   ["MARQUES", /MARQUES\s*=(?!=)/g],
   UUID,
@@ -306,7 +308,7 @@ function abaisser(anciens, releve) {
 const lirePlafonds = () => JSON.parse(fs.readFileSync(PLAFONDS, "utf8"));
 const ecrirePlafonds = (p) => fs.writeFileSync(PLAFONDS, JSON.stringify(p, null, 1) + "\n");
 
-module.exports = { releverTout, marqueursDe, compter, depassements, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g2Js, g2Sql, g4 };
+module.exports = { lireLexique, releverTout, marqueursDe, compter, depassements, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g2Js, g2Sql, g4 };
 
 if (require.main === module) {
   const geste = process.argv[2];

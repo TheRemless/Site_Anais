@@ -1,5 +1,5 @@
 {
- "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. L'audit du 29.11.2026 donnait IS-1 à IS-9 au lot L2 ; le budget IA commun (IS-1 à IS-3) revient au lot L9 (PR 374).",
+ "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. L'audit du 29.11.2026 donnait IS-1 à IS-9 au lot L2 ; le budget IA commun (IS-1 à IS-3) revient au lot L9 (PR 374).",
  "tables_sans_cle": {
   "abonnements_push": {
    "cle": "user_id",
@@ -255,7 +255,8 @@
    "a_corriger": "L2",
    "ref": "IS-8",
    "corrige_depuis": "migration-156-fuites-organisations.sql",
-   "raison": "répond vrai ou faux pour toute carte, sans contrôle d'organisation."
+   "raison": "répond vrai ou faux pour toute carte, sans contrôle d'organisation.",
+   "constat": "\"agent_carte_envoyee\":true"
   },
   "agent_envoi_connu": {
    "appel": "select agent_envoi_connu('{A.org}')",
@@ -305,7 +306,8 @@
    "pourquoi": "chacun lit le budget de sa propre organisation ; la dépense de A (222) ne doit pas y entrer",
    "a_corriger": "L9",
    "ref": "IS-1",
-   "raison": "la dépense IA de toutes les organisations est additionnée et rendue à tout administrateur."
+   "raison": "la dépense IA de toutes les organisations est additionnée et rendue à tout administrateur.",
+   "constat": "résultat interdit \\(222\\)"
   },
   "brochure_ecrire_ligne": {
    "appel": "select brochure_ecrire_ligne('{\"entite_id\": \"{A.entite}\", \"table\": \"prestations\", \"action\": \"modifier\", \"id\": \"{A.prestations}\", \"valeurs\": {\"prix_vente\": \"7\"}}')",
@@ -502,7 +504,8 @@
    "temoin": "non-vide",
    "a_corriger": "un lot à désigner",
    "ref": "nouveau, relevé par L1",
-   "raison": "rend l'organisation de n'importe quelle entreprise dont on connaît l'identifiant (aucune autre donnée)."
+   "raison": "rend l'organisation de n'importe quelle entreprise dont on connaît l'identifiant (aucune autre donnée).",
+   "constat": "\"organisation_de\":\"aaaaaaaa-0000-4000-8000-000000000001\""
   },
   "partage_clients_permis": {
    "appel": "select partage_clients_permis('{A.entite}', '{A.entite.2}')",
@@ -603,7 +606,8 @@
    "a_corriger": "L2",
    "ref": "IS-7",
    "corrige_depuis": "migration-156-fuites-organisations.sql",
-   "raison": "tout compte connecté recalcule le résumé d'un dossier d'une autre organisation."
+   "raison": "tout compte connecté recalcule le résumé d'un dossier d'une autre organisation.",
+   "constat": "modifie chez A ou la plateforme : dossiers_resume$|^accepté au lieu d'être refusé : \\[\\{\"recalculer_dossier\":\"\"\\}\\]$"
   },
   "regler_plafond_assistant": {
    "appel": "select regler_plafond_assistant(500, 80::smallint)",
@@ -612,7 +616,8 @@
    "pourquoi": "chacun ne règle au plus que le plafond de sa propre organisation",
    "a_corriger": "L9",
    "ref": "IS-2",
-   "raison": "tout administrateur règle le plafond IA de toute la plateforme."
+   "raison": "tout administrateur règle le plafond IA de toute la plateforme.",
+   "constat": "modifie chez A ou la plateforme : assistant_budget$"
   },
   "remplacer_agent_conversation": {
    "appel": "select remplacer_agent_conversation('{A.agent_conversations}', '{A.org}')",
@@ -651,7 +656,8 @@
    "a_corriger": "L2",
    "ref": "IS-9",
    "corrige_depuis": "migration-156-fuites-organisations.sql",
-   "raison": "l'état de la sauvegarde de la plateforme est rendu aux administrateurs de toute organisation."
+   "raison": "l'état de la sauvegarde de la plateforme est rendu aux administrateurs de toute organisation.",
+   "constat": "\"sauvegarde_etat\":\\{\"dernier_essai\""
   },
   "tableau_analytique": {
    "appel": "select tableau_analytique('{A.entite}', '2026-01-01', '2026-12-31', '2026-11-29')",

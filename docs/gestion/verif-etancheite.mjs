@@ -5,7 +5,7 @@
 //   (relu en propriétaire de la base, qui voit tout) ; un INSERT portant une clé de A est refusé.
 //   Chaque fonction ouverte aux comptes connectés : elle figure dans etancheite-fonctions.json avec un appel d'attaque
 //   (des identifiants de A passés par B) et le résultat attendu. Une fonction absente du fichier fait échouer le contrôle.
-// Les fuites connues y portent « a_corriger » : elles s'affichent en grand sans faire échouer. Une fuite corrigée fait échouer
+// Les fuites connues y portent « a_corriger » et « constat » : elles seules s'affichent en grand sans faire échouer. Une fuite corrigée fait échouer
 // tant que la mention reste : le lot qui corrige la retire dans le même commit.
 // « corrige_depuis » : la migration qui ferme la fuite, écrite d'avance elle aussi.
 // « depuis » : attaque écrite d'avance, active seulement quand la migration nommée est dans le dossier.
@@ -382,8 +382,12 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
   }
   const uniques = [...new Set(problemes)];
   if (c.a_corriger) {
-    if (uniques.length) connues.push(`${nom} (${c.ref}) : ${c.raison} À corriger par ${c.a_corriger}. Constaté : ${uniques[0]}`);
-    else echec(`${nom} : la fuite ${c.ref} ne se reproduit plus, retirez « a_corriger » (et « ref », « raison ») de etancheite-fonctions.json`);
+    // Seule la fuite décrite par « constat » est tolérée : une autre, sur la même fonction, fait échouer.
+    if (!c.constat) echec(`${nom} : « a_corriger » demande « constat », le motif de la fuite tolérée`);
+    const decrite = uniques.filter((p) => c.constat && new RegExp(c.constat).test(p));
+    for (const p of uniques.filter((x) => !decrite.includes(x))) echec(`${nom} : autre chose que la fuite ${c.ref} : ${p}`);
+    if (decrite.length) connues.push(`${nom} (${c.ref}) : ${c.raison} À corriger par ${c.a_corriger}. Constaté : ${decrite[0]}`);
+    else echec(`${nom} : la fuite ${c.ref} ne se reproduit plus, retirez « a_corriger » (et « ref », « raison », « constat ») de etancheite-fonctions.json`);
   } else for (const p of uniques) echec(`${nom} : ${p}`);
 }
 console.log(`  ok: ${fonctions.length} fonctions attaquées`);

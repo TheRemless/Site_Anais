@@ -4,16 +4,17 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { lireLexique } = require("./aides-code-en-dur.js");
 
 const RACINE = path.join(__dirname, "..");
 const classes = require("../supabase/functions/secrets-classes.json");
 
 // Lectures d'un fichier : noms écrits en toutes lettres, et le nombre des autres accès à Deno.env.
 function lectures(source) {
-  // Les commentaires ne lisent rien (« // » d'une adresse dans une chaîne compris : il suit « : »).
-  const code = source.replace(/\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\n]*/g, "");
+  // Les commentaires ne lisent rien. Découpage lexical : un « /* » écrit dans un texte (« image/* ») n'ouvre pas un commentaire.
+  const { code } = lireLexique(source);
   const noms = [...code.matchAll(/Deno\.env\.get\(\s*(["'`])([A-Za-z0-9_]+)\1\s*,?\s*\)/g)].map((m) => m[2]);
-  return { noms, indirectes: [...code.matchAll(/Deno\.env\b/g)].length - noms.length };
+  return { noms, indirectes: [...code.matchAll(/Deno\.env\b/g)].length - noms.length, code };
 }
 
 function fichiers(dossier) {
@@ -25,11 +26,16 @@ function ecarts(parFichier, declare, aujourdhui) {
   const sortie = [];
   const lus = new Set();
   const indirectes = declare.lectures_indirectes || {};
-  for (const [fichier, { noms, indirectes: n }] of Object.entries(parFichier)) {
+  for (const [fichier, { noms, indirectes: n, code }] of Object.entries(parFichier)) {
     noms.forEach((x) => lus.add(x));
     const attendu = indirectes[fichier]?.nombre || 0;
     if (n !== attendu) sortie.push(`${fichier} : ${n} lecture(s) de Deno.env sans nom écrit, ${attendu} déclarée(s) dans lectures_indirectes`);
-    if (n) indirectes[fichier]?.noms.forEach((x) => lus.add(x));
+    const liste = indirectes[fichier]?.noms;
+    if (!n || !liste) continue;
+    liste.forEach((x) => lus.add(x));
+    // La liste déclarée figure telle quelle dans le code : un nom ajouté ne passe pas inaperçu.
+    const ecrite = `[${liste.map((x) => `"${x}"`).join(", ")}]`;
+    if (!code.includes(ecrite)) sortie.push(`${fichier} : la liste des secrets lus sans nom écrit n'est plus ${ecrite}`);
   }
   for (const f of Object.keys(indirectes)) if (!parFichier[f]?.indirectes) sortie.push(`${f} : déclaré dans lectures_indirectes, plus aucune lecture indirecte`);
   for (const nom of lus) if (!declare.secrets[nom]) sortie.push(`${nom} : secret non classé (plateforme ou client-transitoire)`);
@@ -59,5 +65,9 @@ test("G5 refuse un secret non classé, oublié, indirect ou en retard", () => {
   assert.match(ecarts(lu, { ...declare, secrets: { URL: declare.secrets.URL } }, "2026-01-01")[0], /CLE : secret non classé/);
   assert.match(ecarts({ "a.ts": lectures('Deno.env.get("URL")') }, declare, "2026-01-01")[0], /CLE : classé mais plus lu/);
   assert.match(ecarts({ ...lu, "b.ts": lectures("Deno.env.get(nom)") }, declare, "2026-01-01")[0], /b\.ts : 1 lecture/);
+  assert.deepEqual(lectures('const a = "image/*"; Deno.env.get("CACHE"); /* fin */').noms, ["CACHE"]);
+  const indirect = { ...declare, lectures_indirectes: { "b.ts": { nombre: 1, noms: ["URL"] } } };
+  assert.deepEqual(ecarts({ ...lu, "b.ts": lectures('for (const n of ["URL"]) Deno.env.get(n)') }, indirect, "2026-01-01"), []);
+  assert.match(ecarts({ ...lu, "b.ts": lectures('for (const n of ["URL", "NEUF"]) Deno.env.get(n)') }, indirect, "2026-01-01")[0], /n'est plus \["URL"\]/);
   assert.match(ecarts(lu, { ...declare, secrets: { ...declare.secrets, CLE: { classe: "client-transitoire", lot: "L99" } } }, "2026-01-01")[0], /sans lot connu/);
 });
