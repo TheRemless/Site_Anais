@@ -4,7 +4,7 @@
 //   node organisation.mjs lister    (--base <url> | --projet <ref>)
 //   node organisation.mjs exporter  <uuid ou nom exact> (--base <url> | --projet <ref>) [--sortie fichier.gso] [--pour-le-client fichier.json]
 //   node organisation.mjs verifier  <fichier.gso>
-//   node organisation.mjs sql       <fichier.gso> --sortie restauration.sql
+//   node organisation.mjs sql       <fichier.gso> --sortie restauration.sql [--schema-different]
 //
 //   --base    connexion psql à une base locale (Gestion-Test), ex. postgresql://postgres@127.0.0.1:54322/postgres, mot de passe dans PGPASSWORD
 //   --projet  base distante, lue par `supabase db query --read-only`
@@ -39,6 +39,7 @@ export function lireArguments(args) {
   const options = {};
   const libres = [];
   for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--schema-different") { options.schemaDifferent = true; continue; }
     const m = /^--(base|projet|sortie|pour-le-client)$/.exec(args[i]);
     if (m) {
       if (!args[i + 1] || args[i + 1].startsWith("--")) throw new Error(`valeur attendue après ${args[i]}`);
@@ -65,7 +66,7 @@ const USAGE = `Usage :
   node organisation.mjs lister    (--base <url> | --projet <ref>)
   node organisation.mjs exporter  <uuid ou nom exact> (--base <url> | --projet <ref>) [--sortie fichier.gso] [--pour-le-client fichier.json]
   node organisation.mjs verifier  <fichier.gso>
-  node organisation.mjs sql       <fichier.gso> --sortie restauration.sql`;
+  node organisation.mjs sql       <fichier.gso> --sortie restauration.sql [--schema-different]`;
 
 const phrase = () => phraseDuTrousseau();
 const ouvrir = (fichier) => {
@@ -95,7 +96,7 @@ async function principal() {
   if (commande === "verifier" && cible) return resumer(ouvrir(cible).manifest);
   if (commande === "sql" && cible && options.sortie) {
     const e = ouvrir(cible);
-    fs.writeFileSync(horsDepot(options.sortie), sqlDeRestaurationOrganisation(e), { mode: 0o600, flag: "wx" });
+    fs.writeFileSync(horsDepot(options.sortie), sqlDeRestaurationOrganisation(e, { schemaDifferent: options.schemaDifferent }), { mode: 0o600, flag: "wx" });
     resumer(e.manifest);
     console.log(`Script SQL écrit dans ${options.sortie} : il ajoute cette organisation, sans rien vider. Supprimez-le après usage.`);
     return;

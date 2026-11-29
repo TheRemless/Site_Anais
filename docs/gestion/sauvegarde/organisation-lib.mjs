@@ -78,6 +78,18 @@ const SQL_CLES = `select cn.nspname || '.' || cc.relname as enfant, pn.nspname |
   from pg_constraint f join pg_class cc on cc.oid = f.conrelid join pg_namespace cn on cn.oid = cc.relnamespace join pg_class pc on pc.oid = f.confrelid join pg_namespace pn on pn.oid = pc.relnamespace
   where f.contype = 'f' order by 1, 2, f.conname`;
 
+// Empreinte du schéma public : colonnes et fonctions. La base ne note pas ses migrations ; deux schémas issus des mêmes migrations ont la même
+// empreinte, une migration de plus ou de moins la change (table, colonne ou fonction). Les objets d'une extension ne comptent pas.
+export const SQL_EMPREINTE = `md5(
+  coalesce((select string_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by (c.relname || '.' || a.attname) collate "C")
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid
+    where n.nspname = 'public' and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped), '')
+  || '|' ||
+  coalesce((select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' || md5(replace(p.prosrc, chr(13), '')), ','
+      order by (p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')') collate "C")
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')), ''))`;
+
 export async function lireStructure(requete) {
   const colonnes = {};
   for (const c of await agreger(requete, SQL_COLONNES)) (colonnes[c.table_nom] ||= []).push(c);
@@ -185,8 +197,10 @@ export async function exporterOrganisation(requete, organisation, { projet = "",
     ? await agreger(requete, "select id, type, recu_le, traite_le is null as en_attente from public.whatsapp_evenements where organisation_id is null order by recu_le")
     : [];
 
+  const [{ empreinte }] = await agreger(requete, `select ${SQL_EMPREINTE} as empreinte`);
+
   const manifest = {
-    version: VERSION, type: "organisation", organisation: { id: org.id, nom: org.nom }, projet, date: maintenant.toISOString(),
+    version: VERSION, type: "organisation", organisation: { id: org.id, nom: org.nom }, projet, date: maintenant.toISOString(), empreinte_schema: empreinte,
     tables: {}, total_lignes: 0, fichiers: stockes, fichiers_absents_du_stockage: manquants,
     tables_plateforme: ecartees, references_coupees: coupees, evenements_sans_organisation: sansOrganisation,
   };
@@ -227,12 +241,15 @@ export function copiePourLeClient(export_) {
 
 // ---- Restauration -------------------------------------------------------------------------------------------------------------------------------------------
 // Script SQL qui AJOUTE l'organisation à une base dont le schéma existe déjà. Il ne vide, ne modifie et n'efface rien. Il s'arrête, sans rien
-// écrire (une seule transaction), si l'organisation est déjà là, s'il manque une table ou une colonne, ou si une ligne en heurte une autre.
+// écrire (une seule transaction), si l'organisation est déjà là, s'il manque une table ou une colonne, si le schéma n'est pas celui de l'export
+// (les reprises de données des migrations passées depuis ne seraient pas rejouées), ou si une ligne en heurte une autre.
+// `schemaDifferent` lève ce dernier refus : à n'employer qu'après avoir vérifié ce que les migrations ajoutées font aux données.
 // Déclencheurs et clés étrangères coupés pendant le chargement : la cohérence des références a été contrôlée à l'export.
-export function sqlDeRestaurationOrganisation(export_) {
+export function sqlDeRestaurationOrganisation(export_, { schemaDifferent = false } = {}) {
   const problemes = verifierOrganisation(export_);
   if (problemes.length) throw new Error(`export incohérent : ${problemes.slice(0, 3).join(" ; ")}`);
   const { manifest: m, tables, structure } = export_;
+  if (!/^[0-9a-f]{32}$/.test(m.empreinte_schema || "")) throw new Error("export sans empreinte de schéma : refaites l'export");
   const tout = JSON.stringify([tables, structure, m.organisation]);
   let tag;
   do tag = `gso${crypto.randomBytes(6).toString("hex")}`; while (tout.includes(tag));
@@ -257,6 +274,11 @@ begin
   cross join lateral jsonb_array_elements_text(e.c) as c(nom)
   where not exists (select 1 from information_schema.columns i where i.table_schema || '.' || i.table_name = e.t and i.column_name = c.nom);
   if manque is not null then raise exception 'schéma de la base trop ancien, colonne(s) absente(s) : %. Passez les migrations puis recommencez.', manque; end if;
+  if (select ${SQL_EMPREINTE}) <> ${lit(m.empreinte_schema)} then
+    ${schemaDifferent
+      ? "raise warning 'schéma différent de celui de l''export, accepté à la demande : les reprises de données des migrations ne sont pas rejouées';"
+      : "raise exception 'le schéma de la base n''est pas celui de l''export (migrations en plus ou en moins) : rien n''est écrit. Recréez le schéma à la date de l''export, restaurez, puis passez les migrations suivantes.';"}
+  end if;
 end
 `)};`,
   ];

@@ -29,7 +29,8 @@ psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
 | Restauration globale | `restaurer.mjs` refuse un export d'une organisation (son script viderait les tables de tous les clients) |
 | Chiffrement | Même format et même phrase que la sauvegarde globale (trousseau, ou `GESTION_SAUVEGARDE_PHRASE`) |
 | Remettre au client | `--pour-le-client ~/Documents/copie.json` : données lisibles, sans comptes de connexion, clés de notification, coût de l'IA ni événements bruts WhatsApp. Fichier en clair, à supprimer après envoi. Ne jamais donner la phrase globale |
-| Restauration | Ajoute seulement. Refuse sans rien écrire si l'organisation existe déjà, si le schéma est trop ancien ou si une ligne en heurte une autre. Un numéro de journal déjà pris est remplacé |
+| Restauration | Ajoute seulement. Refuse sans rien écrire si l'organisation existe déjà, si le schéma n'est pas celui de l'export ou si une ligne en heurte une autre. Un numéro de journal déjà pris est remplacé |
+| Export ancien, base plus récente | Refusé : les reprises de données des migrations passées depuis ne seraient pas rejouées. Recréer le schéma à la date de l'export (commit de ce jour), restaurer, puis passer les migrations suivantes. Pour une base en service plus récente, `sql … --schema-different` lève le refus, après avoir relu les `update` des migrations ajoutées et les avoir rejoués sur ce client |
 | Isolation | Refus si une ligne ou une référence obligatoire appartient à une autre organisation. Une référence facultative est vidée et signalée |
 | Après restauration | Recopier les fichiers dans le stockage. Chaque personne se reconnecte |
 

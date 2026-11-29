@@ -56,7 +56,7 @@ function faux() {
   };
   const sha = (l) => crypto.createHash("sha256").update(JSON.stringify(l)).digest("hex");
   return {
-    manifest: { version: VERSION, type: "organisation", organisation: { id: ORG, nom: "Agence d'essai" }, date: "2026-11-29T00:00:00Z", fichiers: [], fichiers_absents_du_stockage: [], evenements_sans_organisation: [], tables: Object.fromEntries(Object.entries(tables).map(([n, l]) => [n, { lignes: l.length, sha256: sha(l) }])) },
+    manifest: { version: VERSION, type: "organisation", organisation: { id: ORG, nom: "Agence d'essai" }, date: "2026-11-29T00:00:00Z", fichiers: [], fichiers_absents_du_stockage: [], evenements_sans_organisation: [], empreinte_schema: "0".repeat(32), tables: Object.fromEntries(Object.entries(tables).map(([n, l]) => [n, { lignes: l.length, sha256: sha(l) }])) },
     tables,
     structure: {
       "public.organisations": [{ colonne: "id" }, { colonne: "nom" }],
@@ -97,6 +97,17 @@ test("entite_id facultatif sans organisation_id : refusé tant que la table n'es
   assert.throws(() => filtres({ ...base, "public.nouvelle": vide }, ORG), /public\.nouvelle/);
   assert.match(filtres({ ...base, "public.assistant_journal": [...vide, { colonne: "user_id" }] }, ORG).retenus["public.assistant_journal"], /entite_id is null and user_id in/);
   assert.ok(filtres({ ...base, "public.journal": [...vide, { colonne: "organisation_id", vide_permis: true }] }, ORG).retenus["public.journal"]);
+});
+
+test("un schéma différent de celui de l'export est refusé, sauf demande expresse", () => {
+  assert.match(sqlDeRestaurationOrganisation(faux()), /raise exception 'le schéma de la base n''est pas celui de l''export/);
+  const force = sqlDeRestaurationOrganisation(faux(), { schemaDifferent: true });
+  assert.match(force, /raise warning 'schéma différent/);
+  assert.ok(!force.includes("raise exception 'le schéma de la base n''est pas celui"));
+  const sans = faux();
+  delete sans.manifest.empreinte_schema;
+  assert.throws(() => sqlDeRestaurationOrganisation(sans), /empreinte/);
+  assert.equal(lireArguments(["sql", "a.gso", "--schema-different", "--sortie", "b.sql"]).options.schemaDifferent, true);
 });
 
 test("export modifié ou sauvegarde globale refusés ; la copie du client n'a pas les comptes", () => {

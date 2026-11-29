@@ -173,5 +173,10 @@ const vieille = await base();
 await vieille.exec("alter table clients drop column notes");
 ok(/clients\.notes/.test((await executer(vieille, sql)) || "") && (await vieille.query("select count(*)::int n from organisations")).rows[0].n === 0, "un schéma trop ancien est refusé sans rien écrire");
 
+const recente = await base();
+await recente.exec("create or replace function migration_de_plus() returns int language sql as $$ select 1 $$");
+ok(/n'est pas celui de l'export/.test((await executer(recente, sql)) || "") && (await recente.query("select count(*)::int n from organisations")).rows[0].n === 0, "un schéma plus récent que l'export est refusé sans rien écrire");
+const forcee = await executer(recente, sqlDeRestaurationOrganisation(relu, { schemaDifferent: true }));
+ok(forcee === null, "la demande expresse lève ce refus" + (forcee ? ` : ${forcee}` : ""));
 console.log(echecs ? `\n${echecs} ÉCHEC(S)` : "\nTOUT EST BON");
 process.exit(echecs ? 1 : 0);
