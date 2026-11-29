@@ -104,8 +104,12 @@ ok(verifier(trafiquee).some((p) => /empreinte/.test(p)), "une table modifiée à
 
 console.log("Restauration dans une base neuve, avec un rôle qui n'est pas propriétaire de auth ni de storage");
 for (const t of ["auth.users", "auth.identities", "storage.objects"]) ok(sauvegarde.tables[t].length === 1, `${t} : une ligne à restaurer, avec sa colonne calculée`);
-const B = await baseARestaurer();
-await B.exec("create table essai_json (id int primary key, valeur jsonb not null, brute json not null, libre jsonb); alter table essai_json owner to restaurateur");
+async function baseCible() {
+  const db = await baseARestaurer();
+  await db.exec("create table essai_json (id int primary key, valeur jsonb not null, brute json not null, libre jsonb); alter table essai_json owner to restaurateur");
+  return db;
+}
+const B = await baseCible();
 const sql = sqlDeRestauration(relue);
 const echecSql = await restaurer(B, sql);
 ok(echecSql === null, "le script de restauration s'exécute sans erreur" + (echecSql ? ` : ${echecSql}` : ""));
@@ -123,6 +127,9 @@ if (!echecSql) {
     ok(r.suivant > r.max, `${t} : le prochain numéro (${r.suivant}) dépasse ceux de la sauvegarde (${r.max})`);
   }
   ok(Number((await B.query("select sur_place from dossiers_resume where dossier_id = '00000000-0000-4000-8000-0000000000d1'")).rows[0].sur_place) === 900, "le résumé du dossier est revenu (sur place 900)");
+  const parLignes = await restaurer(await baseCible(), sqlDeRestauration(relue, { taillePaquet: 1 }));
+  ok(parLignes === null, "une ligne par paquet : le chargement passe aussi" + (parLignes ? ` : ${parLignes}` : ""));
+
   console.log("Base déjà remplie");
   await B.exec("insert into organisations (nom) values ('Organisation C')");
   const occupee = await restaurer(B, sql);

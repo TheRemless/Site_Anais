@@ -109,7 +109,22 @@ export function verifier(sauvegarde) {
 // Il s'exécute avec le rôle postgres de Supabase, qui n'est pas propriétaire de auth ni de storage : pas de « restart identity », qui l'exige pour les séquences atteintes
 // en cascade. Les colonnes écrites sont lues dans la base qui reçoit, au moment de l'exécution (le fichier .gsb ne dit pas lesquelles sont calculées) : les colonnes
 // calculées sont refaites par la base, un schéma public plus récent que la sauvegarde est refusé, une colonne remplie qui n'existe plus arrête tout.
-export function sqlDeRestauration(sauvegarde) {
+// Les lignes d'une table partent par paquets : PostgreSQL refuse un jsonb de plus de 256 Mo (les fichiers de l'assistant pèsent jusqu'à 14 Mo par ligne).
+// Une ligne plus grosse qu'un paquet part seule.
+function paquets(lignes, taille) {
+  const sortie = [];
+  let paquet = [], poids = 0;
+  for (const ligne of lignes) {
+    const json = JSON.stringify(ligne);
+    if (paquet.length && poids + json.length > taille) { sortie.push(paquet); paquet = []; poids = 0; }
+    paquet.push(json);
+    poids += json.length;
+  }
+  if (paquet.length) sortie.push(paquet);
+  return sortie.map((p) => `[${p.join(",")}]`);
+}
+
+export function sqlDeRestauration(sauvegarde, { taillePaquet = 8 * 1024 * 1024 } = {}) {
   const tout = JSON.stringify(sauvegarde.tables);
   let alea;
   do alea = crypto.randomBytes(6).toString("hex"); while (tout.includes(alea));
@@ -188,12 +203,11 @@ end
 ${bloc};`);
   }
   for (const [nom, lignes] of Object.entries(sauvegarde.tables)) {
-    if (!lignes.length) continue;
     const table = nom.split(".").map(ident).join(".");
     const colonnes = `from pg_attribute a where a.attrelid = ${texte(table)}::regclass and a.attnum > 0 and not a.attisdropped`;
-    sortie.push(`do ${bloc}
+    for (const paquet of paquets(lignes, taillePaquet)) sortie.push(`do ${bloc}
 declare
-  d jsonb := ${donnees}${JSON.stringify(lignes)}${donnees}::jsonb;
+  d jsonb := ${donnees}${paquet}${donnees}::jsonb;
   ecrites text;
   lues text;
   absentes text;

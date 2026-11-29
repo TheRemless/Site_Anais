@@ -103,6 +103,15 @@ test("restaurer.mjs : le script en clair ne s'écrit ni dans un dépôt git ni p
   assert.match(lancer(bon).stderr, /existe déjà/);
 });
 
+test("script de restauration : les lignes partent par paquets, une ligne trop grosse part seule, aucune n'est perdue", () => {
+  const lignes = Array.from({ length: 7 }, (_, i) => ({ id: i, data: "x".repeat(i === 3 ? 500 : 40) }));
+  const sql = sqlDeRestauration({ manifest: { date: "2026-11-12" }, tables: { "public.gros": lignes } }, { taillePaquet: 150 });
+  const envois = [...sql.matchAll(/d jsonb := \$(gsb[0-9a-f]+)\$(.*?)\$\1\$::jsonb;/g)].map((m) => JSON.parse(m[2]));
+  assert.ok(envois.length > 2);
+  assert.deepEqual(envois.flat(), lignes);
+  for (const e of envois) assert.ok(e.length === 1 || JSON.stringify(e).length < 160);
+});
+
 // ---- Orchestration : dossiers temporaires, fausse base, fausses notifications -------------------------------------------------------------------------------
 import fs from "node:fs";
 import os from "node:os";
