@@ -230,6 +230,20 @@ create trigger controler_sections_bandeau before insert or update of sections, e
 -- 4. Demande venue d'une page privée ----------------------------------------------------------------------------------------------------------------------
 alter table demandes_site add column if not exists page_privee text check (page_privee is null or length(page_privee) between 1 and 40);
 
+-- 4 bis. site_url ne se perd pas en silence (R378-13) : une restauration de réglages exportés avant cette migration, ou un écran qui réécrit toute
+-- la valeur sans cette clé, la garde. Pour couper les liens, on écrit site_url à vide (la clé reste présente).
+create or replace function reglages_garder_site_url() returns trigger language plpgsql as $$
+begin
+  if old.valeur ? 'site_url' and not (new.valeur ? 'site_url') then
+    new.valeur := new.valeur || jsonb_build_object('site_url', old.valeur->'site_url');
+  end if;
+  return new;
+end
+$$;
+revoke all on function reglages_garder_site_url() from public, anon, authenticated;
+drop trigger if exists reglages_garder_site_url on reglages;
+create trigger reglages_garder_site_url before update of valeur on reglages for each row execute function reglages_garder_site_url();
+
 -- 5. Reprise de Zwald (rejouable : rien n'est écrit deux fois, une valeur réglée depuis n'est pas écrasée) --------------------------------------------------
 do $$
 declare

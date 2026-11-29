@@ -14,6 +14,8 @@ alter table bandeaux_site drop constraint if exists bandeaux_site_sections_check
 alter table bandeaux_site add constraint bandeaux_site_sections_check check (sections <@ array['islands', 'activities', 'transfers', 'rental', 'taxi']);
 
 alter table demandes_site drop column if exists page_privee;
+drop trigger if exists reglages_garder_site_url on reglages;
+drop function if exists reglages_garder_site_url();
 
 do $$
 begin

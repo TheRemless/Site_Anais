@@ -71,6 +71,13 @@ await db.exec(`update reglages set valeur = valeur || '{"site_url":"https://autr
 await db.exec(m159);
 ok((await un("select valeur->>'site_url' u from reglages where entite_id = $1", [ent.secret])).u === "https://autre.example", "rejouer la reprise n'écrase pas un site_url réglé depuis");
 
+// R378-13 : une restauration ou un écran qui réécrit toute la valeur sans site_url ne le perd pas ; un site_url vide est un vrai réglage.
+await db.exec(`update reglages set valeur = '{"devise":"THB"}' where entite_id = '${ent.secret}'`);
+ok((await un("select valeur->>'site_url' u, valeur->>'devise' d from reglages where entite_id = $1", [ent.secret])).u === "https://autre.example", "R378-13 : réécrire la valeur sans site_url le garde");
+await db.exec(`update reglages set valeur = '{"devise":"THB","site_url":""}' where entite_id = '${ent.secret}'`);
+ok((await un("select valeur->>'site_url' u from reglages where entite_id = $1", [ent.secret])).u === "", "un site_url vide est enregistré (liens coupés)");
+await db.exec(`update reglages set valeur = '{"site_url":"https://autre.example"}' where entite_id = '${ent.secret}'`);
+
 console.log("== Deux organisations ==");
 const ORG_B = (await un("insert into organisations (nom, fuseau, langue) values ('Agence Test', 'Europe/Lisbon', 'en') returning id")).id;
 const entB = (await un("insert into entites (slug, nom, organisation_id, publie_site) values ('agence', 'Agence Test', $1, true) returning id", [ORG_B])).id;
@@ -181,6 +188,7 @@ console.log("== Retour arrière ==");
 await db.exec(`update bandeaux_site set cible = 'sections', sections = '{tours}' where entite_id = '${entB}'`);
 await db.exec(fs.readFileSync(W + "retour-159-sites.sql", "utf8"));
 ok((await un("select to_regclass('public.sites') t")).t === null, "la table sites est retirée");
+ok((await un("select count(*)::int n from pg_trigger where tgname = 'reglages_garder_site_url'")).n === 0, "le déclencheur de site_url est retiré");
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'demandes_site' and column_name = 'page_privee'")).n === 0, "la colonne page_privee est retirée");
 ok(!(await bandeau(entB, "agence", ["tours"])) && (await bandeau(ent.secret, "secret", ["islands"])), "la liste fixe des sections est revenue");
 ok((await un("select cible from bandeaux_site where entite_id = $1 limit 1", [entB])).cible === "tout", "un bandeau à section inconnue est ramené à tout le site");
