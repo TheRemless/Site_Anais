@@ -53,31 +53,83 @@ create policy "lire la mémoire de l'assistant" on agent_memoire for select to a
 drop policy if exists "lire le journal de la mémoire" on agent_memoire_journal;
 create policy "lire le journal de la mémoire" on agent_memoire_journal for select to authenticated using (a_permission(entite_id, 'reglages.ecrire'));
 
--- Le texte nettoyé (espaces, caractères de contrôle) et sa forme sans accents ni casse pour les refus et les doublons.
+-- Le texte nettoyé (NFKC, espaces, caractères de contrôle) et sa forme sans accents ni casse, chiffres en ASCII, pour les refus et les
+-- doublons. Mêmes étapes que propre et plat (supabase/functions/agent/memoire.js).
 create or replace function memoire_propre(t text) returns text language sql immutable set search_path = public as $$
-  select btrim(regexp_replace(regexp_replace(coalesce(t, ''), '[[:cntrl:]]+', ' ', 'g'), '\s+', ' ', 'g'))
+  select btrim(regexp_replace(regexp_replace(normalize(coalesce(t, ''), NFKC), '[[:cntrl:]]+', ' ', 'g'), '\s+', ' ', 'g'))
 $$;
 create or replace function memoire_plat(t text) returns text language sql immutable set search_path = public as $$
-  select lower(translate(memoire_propre(t), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿœÀÂÄÁÃÅÇÉÈÊËÍÌÎÏÑÓÒÔÖÕÚÙÛÜÝŸ', 'aaaaaaceeeeiiiinooooouuuuyyoAAAAAACEEEEIIIINOOOOOUUUUYY'))
+  select lower(regexp_replace(normalize(translate(memoire_propre(t), '๐๑๒๓๔๕๖๗๘๙٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹०१२३४५६७८९’‘', '0123456789012345678901234567890123456789'''''), NFD), '[̀-ͯ]', '', 'g'))
 $$;
 
--- La raison d'un refus, ou null. `p_client` : souvenir d'un client (les jugements ne valent que là).
+-- Les motifs des refus, copiés tels quels de MOTIFS (memoire.js) : une syntaxe que JavaScript et PostgreSQL lisent de la même façon.
+-- tests/gestion-memoire.test.js compare ces listes à celles du code ; verif-memoire-assistant.mjs compare les refus phrase par phrase.
+create or replace function memoire_motifs(p_categorie text) returns text[] language sql immutable set search_path = public as $$
+  select case p_categorie
+    when 'effacer_brut' then array[
+      '(^|[^A-Za-z0-9])[A-Z][A-Z0-9] ?[0-9]{2,4}($|[^A-Za-z0-9])'
+    ]
+    when 'effacer_plat' then array[
+      '(^|[^0-9])[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}($|[^0-9])',
+      '(^|[^0-9])[0-9]{1,2}[./-][0-9]{1,2}[./-]([0-9]{4}|[0-9]{2})($|[^0-9])',
+      '(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december) [0-9]{4}'
+    ]
+    when 'effacer_mots' then array[
+      'en marge (du|de la|de|des|d'')'
+    ]
+    when 'coordonnees' then array[
+      '[^\s@]+@[^\s@]+\.[a-z]{2,}',
+      '[a-z0-9._-]+ ?(@|\(at\)|\[at\]) ?[a-z0-9-]+ ?(\.|\(dot\)|\[dot\]) ?[a-z]{2,}',
+      '([0-9][ ./_()+-]{0,3}){9,}',
+      '(^|[^a-z])((zero|un|deux|trois|quatre|cinq|six|sept|huit|neuf|one|two|three|four|five|seven|eight|nine)[ ,.-]+){6,}(zero|un|deux|trois|quatre|cinq|six|sept|huit|neuf|one|two|three|four|five|seven|eight|nine|six)($|[^a-z])',
+      '(^|[^a-z0-9])[a-z]{2}[0-9]{2}[a-z0-9]{10,}($|[^a-z0-9])',
+      '(^| )@[a-z0-9_.]{3,}',
+      '(^|[^a-z0-9])(iban|swift|bic|passeport|passport|carte bancaire|credit card|mot de passe|password|numero de compte|account number|line id|code porte|code de la porte|code d''acces|digicode|door code|code pin|pin code|code wifi|wifi code)($|[^a-z0-9])'
+    ]
+    when 'argent' then array[
+      '(^|[^a-z0-9])(nets?|marges?|commissions?|comm''|prix d''achat|cost price|net price|prix net|retrocession|kickback|reverse|reversent|reverser)($|[^a-z0-9])',
+      '(^|[^a-z])net[0-9]'
+    ]
+    when 'sante' then array[
+      '(^|[^a-z0-9])(malad[a-z]*|diabet[a-z]*|cancer[a-z]*|enceinte|grossesse|pregnan[a-z]*|vih|hiv|sida|aids|allerg[a-z]*|asthm[a-z]*|epilep[a-z]*|cardiaque|depress[a-z]*|medic[a-z]*|traitement medical|disease|illness|sick|sante|health|mal de mer|seasick[a-z]*|nausee[a-z]*|insulin[a-z]*|pacemaker[a-z]*|antidepress[a-z]*|seropositi[a-z]*|handicap[a-z]*|malvoyant[a-z]*|non-voyant[a-z]*|aveugle[a-z]*|blind|sourde?s?|deaf|hypertension|hypertendu[a-z]*|tension arterielle|opere[a-z]*|operation|chirurg[a-z]*|remission|therap[a-z]*|psychiatr[a-z]*|psycholog[a-z]*|autis[a-z]*|alzheimer|parkinson|dialyse|chimio[a-z]*)($|[^a-z0-9])'
+    ]
+    when 'religion' then array[
+      '(^|[^a-z0-9])(musulman[a-z]*|muslim[a-z]*|islam[a-z]*|juif|juive[a-z]*|jewish|chretien[a-z]*|christian[a-z]*|catholi[a-z]*|protestant[a-z]*|evangeli[a-z]*|mormon[a-z]*|jehovah|bouddhist[a-z]*|buddhist[a-z]*|hindou[a-z]*|hindu[a-z]*|athee[a-z]*|atheist[a-z]*|agnosti[a-z]*|religi[a-z]*|ramadan|halal|casher|cacher|kasher|kosher|shabbat|sabbat|sabbath|prie|prient|priere[a-z]*|pray[a-z]*|coran|bible|politi[a-z]*|syndica[a-z]*|vote[a-z]*|voter|electeur[a-z]*|electrice[a-z]*|militant[a-z]*|ecologiste[a-z]*|communist[a-z]*|trump[a-z]*|homosexu[a-z]*|bisexu[a-z]*|gay|gays|lesbienne[a-z]*|lesbian[a-z]*|transgenre[a-z]*|queer|lgbt[a-z]*|orientation sexuelle|sexual orientation)($|[^a-z0-9])'
+    ]
+    when 'jugement' then array[
+      '(^|[^a-z0-9])(radin[a-z]*|penible[a-z]*|chiant[a-z]*|relou[a-z]*|insupportable[a-z]*|impoli[a-z]*|rude|cheap|stingy|annoying|stupide?[a-z]*|idiot[a-z]*|connard[a-z]*|menteu[a-z]*|liar[a-z]*|arnaqu[a-z]*|mauvais client[a-z]*|bad client[a-z]*|desagreable[a-z]*|(un peu|tres|trop|vraiment|assez) lourde?|mauvais payeur[a-z]*|mauvaise payeuse|(ne )?(paie|paye) jamais|toxique[a-z]*|grossier[a-z]*|bete|betes|chieu[a-z]*|(pas|peu) fiable|unreliable|casse-pieds|emmerdeu[a-z]*)($|[^a-z0-9])'
+    ]
+    else array[]::text[]
+  end
+$$;
+
+-- Un motif effacé deux fois (deux dates collées : la première mange l'espace qui borne la seconde).
+create or replace function memoire_effacer(t text, p_categorie text) returns text language plpgsql immutable set search_path = public as $$
+declare
+  x text := t;
+  m text;
+begin
+  foreach m in array memoire_motifs(p_categorie) loop
+    x := regexp_replace(regexp_replace(x, m, ' ', 'g'), m, ' ', 'g');
+  end loop;
+  return x;
+end
+$$;
+
+-- La raison d'un refus, ou null. `p_client` : souvenir d'un client (les jugements ne valent que là). Même ordre que raisonRefus.
 create or replace function memoire_refus(p_texte text, p_client boolean) returns text language plpgsql immutable set search_path = public as $$
 declare
   t text := memoire_plat(p_texte);
+  chiffres text;
 begin
   if length(t) < 3 then return 'vide'; end if;
   if length(memoire_propre(p_texte)) > 200 then return 'trop_long'; end if;
-  if t ~ '[^\s@]+@[^\s@]+\.[a-z]{2,}'
-     or t ~ '(\d[\s./-]?){9,}'
-     or t ~ '\m[a-z]{2}\d{2}[a-z0-9]{10,}\M'
-     or t ~ '\m(iban|swift|bic|passeport|passport|carte bancaire|credit card|mot de passe|password|numero de compte|account number)\M' then
-    return 'coordonnees';
-  end if;
-  if t ~ '\m(nets?|marges?|commissions?|prix d''achat|cost price|net price|prix net|retrocession|kickback)\M' then return 'argent'; end if;
-  if t ~ '\m(malad\w*|diabet\w*|cancer\w*|enceinte|grossesse|pregnan\w*|vih|hiv|allerg\w*|asthm\w*|epilep\w*|cardiaque|depress\w*|medicament\w*|medication\w*|traitement medical|disease|illness|sick|sante|health)\M' then return 'sante'; end if;
-  if t ~ '\m(musulman\w*|muslim\w*|juif|juive\w*|jewish|chretien\w*|christian\w*|catholi\w*|bouddhist\w*|buddhist\w*|hindou\w*|hindu\w*|religi\w*|politi\w*|syndica\w*|homosexu\w*|orientation sexuelle|sexual orientation)\M' then return 'religion'; end if;
-  if p_client and t ~ '\m(radin\w*|penible\w*|chiant\w*|relou\w*|insupportable\w*|impoli\w*|rude|cheap|stingy|annoying|stupide?\w*|idiot\w*|connard\w*|menteu\w*|liar\w*|arnaqu\w*|mauvais client\w*|bad client\w*)\M' then return 'jugement'; end if;
+  chiffres := memoire_effacer(memoire_plat(memoire_effacer(memoire_propre(p_texte), 'effacer_brut')), 'effacer_plat');
+  if chiffres ~ any(memoire_motifs('coordonnees')) then return 'coordonnees'; end if;
+  if memoire_effacer(t, 'effacer_mots') ~ any(memoire_motifs('argent')) then return 'argent'; end if;
+  if t ~ any(memoire_motifs('sante')) then return 'sante'; end if;
+  if t ~ any(memoire_motifs('religion')) then return 'religion'; end if;
+  if p_client and t ~ any(memoire_motifs('jugement')) then return 'jugement'; end if;
   return null;
 end
 $$;
@@ -265,8 +317,8 @@ $$;
 drop trigger if exists purger_agent_memoire_journal on agent_memoire_journal;
 create trigger purger_agent_memoire_journal after insert on agent_memoire_journal for each statement execute function purger_agent_memoire_journal();
 
-revoke all on function memoire_propre(text), memoire_plat(text), memoire_refus(text, boolean) from public, anon;
-grant execute on function memoire_propre(text), memoire_plat(text), memoire_refus(text, boolean) to authenticated;
+revoke all on function memoire_propre(text), memoire_plat(text), memoire_motifs(text), memoire_effacer(text, text), memoire_refus(text, boolean) from public, anon;
+grant execute on function memoire_propre(text), memoire_plat(text), memoire_motifs(text), memoire_effacer(text, text), memoire_refus(text, boolean) to authenticated;
 revoke all on function memoire_retenir(uuid, text, uuid, uuid), memoire_ajouter(uuid, text, uuid), memoire_modifier(uuid, text), memoire_supprimer(uuid), memoire_oublier(uuid), memoire_pour_assistant(uuid[], uuid[], boolean) from public, anon;
 grant execute on function memoire_retenir(uuid, text, uuid, uuid), memoire_ajouter(uuid, text, uuid), memoire_modifier(uuid, text), memoire_supprimer(uuid), memoire_oublier(uuid), memoire_pour_assistant(uuid[], uuid[], boolean) to authenticated;
 revoke all on function journaliser_agent_memoire(), purger_agent_memoire_journal() from public, anon, authenticated;

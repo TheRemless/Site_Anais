@@ -17,33 +17,74 @@ export const CLIENTS_PAR_LECTURE = 8;
 
 export const propre = (t) =>
   String(t ?? "")
+    .normalize("NFKC")
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-const plat = (t) => propre(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// Chiffres thaïs, arabes, persans et dévanagaris lus comme 0 à 9 (les chiffres pleine chasse le sont déjà par NFKC). Même table en SQL.
+export const CHIFFRES_AUTRES = "๐๑๒๓๔๕๖๗๘๙٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹०१२३४५६७८९";
+const chiffres = (t) => t.replace(/[๐-๙٠-٩۰-۹०-९]/g, (c) => String(CHIFFRES_AUTRES.indexOf(c) % 10));
+// Sans accents ni casse, chiffres en ASCII, apostrophe droite : la forme sur laquelle se lisent les refus (memoire_plat en SQL).
+const plat = (t) => chiffres(propre(t)).replace(/[’‘]/g, "'").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-// Les refus, dans l'ordre où ils se lisent. Un besoin de service neutre reste permis (« repas sans porc », « fauteuil roulant »,
-// « siège bébé ») ; ce qui dit une santé, une religion ou une opinion ne l'est pas. Mêmes motifs que memoire_refus (SQL, sans accents).
-export const MOTIFS_REFUS = {
-  coordonnees: [
-    /[^\s@]+@[^\s@]+\.[a-z]{2,}/,
-    /(?:\d[\s.\-/]?){9,}/,
-    /\b[a-z]{2}\d{2}[a-z0-9]{10,}\b/,
-    /\b(?:iban|swift|bic|passeport|passport|carte bancaire|credit card|mot de passe|password|numero de compte|account number)\b/,
+// Les refus. Chaque motif est une chaîne lue telle quelle par JavaScript (new RegExp) et par PostgreSQL (memoire_motifs, migration 186) :
+// une seule syntaxe commune (pas de \b, qui est un retour arrière en SQL, ni de \w, qui n'y a pas le même sens), donc les mêmes refus
+// des deux côtés ; un test compare les listes de la migration à celles-ci. Un besoin de service neutre reste permis (« repas sans porc »,
+// « fauteuil roulant », « siège bébé ») ; ce qui dit une santé, une religion, une opinion ou un jugement ne l'est pas.
+const D = "(^|[^a-z0-9])";
+const F = "($|[^a-z0-9])";
+const mots = (liste) => `${D}(${liste.join("|")})${F}`;
+const MOIS = "janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december";
+const CHIFFRE_EN_LETTRES = "zero|un|deux|trois|quatre|cinq|six|sept|huit|neuf|one|two|three|four|five|seven|eight|nine";
+export const MOTIFS = {
+  // Effacés du texte nettoyé (casse gardée) avant de lire les numéros et montants : un code de vol (« TG 225 », « FD3012 »).
+  effacer_brut: ["(^|[^A-Za-z0-9])[A-Z][A-Z0-9] ?[0-9]{2,4}($|[^A-Za-z0-9])"],
+  // Effacés du texte à plat avant de lire les numéros et montants : les dates (« 2026-12-03 », « 03.12.2026 », « décembre 2026 »).
+  effacer_plat: [
+    "(^|[^0-9])[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}($|[^0-9])",
+    "(^|[^0-9])[0-9]{1,2}[./-][0-9]{1,2}[./-]([0-9]{4}|[0-9]{2})($|[^0-9])",
+    `(${MOIS}) [0-9]{4}`,
   ],
-  argent: [/\b(?:nets?|marges?|commissions?|prix d'achat|cost price|net price|prix net|retrocession|kickback)\b/],
-  sante: [/\b(?:malad\w*|diabet\w*|cancer\w*|enceinte|grossesse|pregnan\w*|vih|hiv|allerg\w*|asthm\w*|epilep\w*|cardiaque|depress\w*|medicament\w*|medication\w*|traitement medical|disease|illness|sick|sante|health)\b/],
-  religion: [/\b(?:musulman\w*|muslim\w*|juif|juive\w*|jewish|chretien\w*|christian\w*|catholi\w*|bouddhist\w*|buddhist\w*|hindou\w*|hindu\w*|religi\w*|politi\w*|syndica\w*|homosexu\w*|orientation sexuelle|sexual orientation)\b/],
-  jugement: [/\b(?:radin\w*|penible\w*|chiant\w*|relou\w*|insupportable\w*|impoli\w*|rude|cheap|stingy|annoying|stupide?\w*|idiot\w*|connard\w*|menteu\w*|liar\w*|arnaqu\w*|mauvais client\w*|bad client\w*)\b/],
+  // Effacés avant les mots de l'argent : « en marge du village » n'est pas une marge.
+  effacer_mots: ["en marge (du|de la|de|des|d')"],
+  coordonnees: [
+    "[^\\s@]+@[^\\s@]+\\.[a-z]{2,}",
+    "[a-z0-9._-]+ ?(@|\\(at\\)|\\[at\\]) ?[a-z0-9-]+ ?(\\.|\\(dot\\)|\\[dot\\]) ?[a-z]{2,}",
+    "([0-9][ ./_()+-]{0,3}){9,}",
+    `(^|[^a-z])((${CHIFFRE_EN_LETTRES})[ ,.-]+){6,}(${CHIFFRE_EN_LETTRES}|six)($|[^a-z])`,
+    `${D}[a-z]{2}[0-9]{2}[a-z0-9]{10,}${F}`,
+    "(^| )@[a-z0-9_.]{3,}",
+    mots(["iban", "swift", "bic", "passeport", "passport", "carte bancaire", "credit card", "mot de passe", "password", "numero de compte", "account number", "line id", "code porte", "code de la porte", "code d'acces", "digicode", "door code", "code pin", "pin code", "code wifi", "wifi code"]),
+  ],
+  argent: [
+    mots(["nets?", "marges?", "commissions?", "comm'", "prix d'achat", "cost price", "net price", "prix net", "retrocession", "kickback", "reverse", "reversent", "reverser"]),
+    "(^|[^a-z])net[0-9]",
+  ],
+  sante: [
+    mots(["malad[a-z]*", "diabet[a-z]*", "cancer[a-z]*", "enceinte", "grossesse", "pregnan[a-z]*", "vih", "hiv", "sida", "aids", "allerg[a-z]*", "asthm[a-z]*", "epilep[a-z]*", "cardiaque", "depress[a-z]*", "medic[a-z]*", "traitement medical", "disease", "illness", "sick", "sante", "health", "mal de mer", "seasick[a-z]*", "nausee[a-z]*", "insulin[a-z]*", "pacemaker[a-z]*", "antidepress[a-z]*", "seropositi[a-z]*", "handicap[a-z]*", "malvoyant[a-z]*", "non-voyant[a-z]*", "aveugle[a-z]*", "blind", "sourde?s?", "deaf", "hypertension", "hypertendu[a-z]*", "tension arterielle", "opere[a-z]*", "operation", "chirurg[a-z]*", "remission", "therap[a-z]*", "psychiatr[a-z]*", "psycholog[a-z]*", "autis[a-z]*", "alzheimer", "parkinson", "dialyse", "chimio[a-z]*"]),
+  ],
+  religion: [
+    mots(["musulman[a-z]*", "muslim[a-z]*", "islam[a-z]*", "juif", "juive[a-z]*", "jewish", "chretien[a-z]*", "christian[a-z]*", "catholi[a-z]*", "protestant[a-z]*", "evangeli[a-z]*", "mormon[a-z]*", "jehovah", "bouddhist[a-z]*", "buddhist[a-z]*", "hindou[a-z]*", "hindu[a-z]*", "athee[a-z]*", "atheist[a-z]*", "agnosti[a-z]*", "religi[a-z]*", "ramadan", "halal", "casher", "cacher", "kasher", "kosher", "shabbat", "sabbat", "sabbath", "prie", "prient", "priere[a-z]*", "pray[a-z]*", "coran", "bible", "politi[a-z]*", "syndica[a-z]*", "vote[a-z]*", "voter", "electeur[a-z]*", "electrice[a-z]*", "militant[a-z]*", "ecologiste[a-z]*", "communist[a-z]*", "trump[a-z]*", "homosexu[a-z]*", "bisexu[a-z]*", "gay", "gays", "lesbienne[a-z]*", "lesbian[a-z]*", "transgenre[a-z]*", "queer", "lgbt[a-z]*", "orientation sexuelle", "sexual orientation"]),
+  ],
+  jugement: [
+    mots(["radin[a-z]*", "penible[a-z]*", "chiant[a-z]*", "relou[a-z]*", "insupportable[a-z]*", "impoli[a-z]*", "rude", "cheap", "stingy", "annoying", "stupide?[a-z]*", "idiot[a-z]*", "connard[a-z]*", "menteu[a-z]*", "liar[a-z]*", "arnaqu[a-z]*", "mauvais client[a-z]*", "bad client[a-z]*", "desagreable[a-z]*", "(un peu|tres|trop|vraiment|assez) lourde?", "mauvais payeur[a-z]*", "mauvaise payeuse", "(ne )?(paie|paye) jamais", "toxique[a-z]*", "grossier[a-z]*", "bete", "betes", "chieu[a-z]*", "(pas|peu) fiable", "unreliable", "casse-pieds", "emmerdeu[a-z]*"]),
+  ],
 };
+// Les catégories qui disent un refus, dans l'ordre où elles se lisent.
+export const RAISONS = ["coordonnees", "argent", "sante", "religion", "jugement"];
+const RE = Object.fromEntries(Object.entries(MOTIFS).map(([k, l]) => [k, l.map((m) => new RegExp(m))]));
+const effacer = (t, motifs) => motifs.reduce((x, m) => x.replace(new RegExp(m, "g"), " ").replace(new RegExp(m, "g"), " "), t);
 // Les jugements ne valent que pour un client : « l'accès est pénible » reste une habitude de l'entreprise permise.
 export function raisonRefus(texte, { client = false } = {}) {
   const t = plat(texte);
   if (t.length < TEXTE_MIN) return "vide";
   if (propre(texte).length > TEXTE_MAX) return "trop_long";
-  for (const [raison, motifs] of Object.entries(MOTIFS_REFUS)) {
+  const chiffresSeuls = effacer(plat(effacer(propre(texte), MOTIFS.effacer_brut)), MOTIFS.effacer_plat);
+  const sansMarge = effacer(t, MOTIFS.effacer_mots);
+  const lu = { coordonnees: chiffresSeuls, argent: sansMarge };
+  for (const raison of RAISONS) {
     if (raison === "jugement" && !client) continue;
-    if (motifs.some((m) => m.test(t))) return raison;
+    if (RE[raison].some((m) => m.test(lu[raison] ?? t))) return raison;
   }
   return null;
 }

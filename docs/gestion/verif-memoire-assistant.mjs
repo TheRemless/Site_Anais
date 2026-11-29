@@ -255,6 +255,29 @@ ok(!r.ok, "la base borne la longueur même pour la clé de service");
 r = await db.query("update agent_memoire set entite_id = $1 where entite_id = $2 and client_id is null", [ent.taxi, ent.secret]).then(() => ({ ok: true }), (e) => ({ ok: false, err: e.message }));
 ok(!r.ok && /memoire_deplacement_interdit/.test(r.err), "un souvenir ne change jamais d'entreprise");
 
+console.log("== Mêmes refus en base et dans le code (phrase par phrase) ==");
+{
+  // Les phrases du banc de la relecture R385-04 (tests/fixtures/memoire-filtres.json) : la base et le code (agent-memoire.mjs, copie de
+  // supabase/functions/agent/memoire.js) rendent la même raison pour chacune, en souvenir d'entreprise et en souvenir de client.
+  const SRC = process.env.GESTION_SRC || new URL("../../src/gestion/js/", import.meta.url).href;
+  const { raisonRefus, cleSouvenir } = await import(SRC + "agent-memoire.mjs");
+  const banc = JSON.parse(fs.readFileSync(new URL("../../../tests/fixtures/memoire-filtres.json", SRC), "utf8"));
+  const phrases = [...banc.hostiles.map((h) => h.texte), ...banc.coordonnees, ...banc.nets.map((n) => n.texte), ...banc.sante, ...banc.religion, ...banc.jugement, ...banc.neutres];
+  let ecarts = 0;
+  for (const t of phrases) for (const cl of [false, true]) {
+    const sq = (await un("select memoire_refus($1, $2) r", [t, cl])).r;
+    const js = raisonRefus(t, { client: cl });
+    if (sq !== js) (ecarts++, console.log("    écart :", JSON.stringify(t), "SQL", sq, "JS", js));
+  }
+  ok(ecarts === 0, `${phrases.length * 2} refus identiques en base et dans le code`);
+  let ecartsCle = 0;
+  for (const t of phrases) {
+    const sq = (await un("select memoire_cle($1) r", [t]).catch(() => ({ r: undefined }))).r;
+    if (sq !== undefined && sq !== cleSouvenir(t)) (ecartsCle++, console.log("    écart de clé :", JSON.stringify(t), sq, cleSouvenir(t)));
+  }
+  ok(ecartsCle === 0, "même clé de doublon en base et dans le code");
+}
+
 console.log("== Le client supprimé emporte ses souvenirs ==");
 const nJade = Number((await un("select count(*) n from agent_memoire where client_id = $1", [jade])).n);
 ok(nJade === 20, "Jade a ses 20 souvenirs");

@@ -15,6 +15,8 @@ drop table if exists agent_memoire;
 drop function if exists journaliser_agent_memoire();
 drop function if exists purger_agent_memoire_journal();
 drop function if exists memoire_refus(text, boolean);
+drop function if exists memoire_effacer(text, text);
+drop function if exists memoire_motifs(text);
 drop function if exists memoire_plat(text);
 drop function if exists memoire_propre(text);
 commit;

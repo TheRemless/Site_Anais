@@ -318,3 +318,28 @@ test("R385-06 : un souvenir vivant et le même relu de l'historique ont la même
   assert.match(vue, /ev\.t === "souvenir" \? \{ genre: "souvenir", souvenir: ev\.souvenir \}/, "itemDe connaît le souvenir");
   assert.equal((vue.match(/estEvenementItem\(ev\)/g) || []).length, 2, "flux vivant et rejeu passent par la même liste");
 });
+
+// R385-04 : les refus relus sur le banc de la relecture (tests/fixtures/memoire-filtres.json). Santé, religion et opinions, jugements :
+// tout est refusé ; les phrases neutres passent (seule « le net du guide », qui parle d'un net, est refusée et c'est voulu).
+const BANC = JSON.parse(lire("tests/fixtures/memoire-filtres.json"));
+const passent = (liste, client = true) => liste.filter((t) => !raisonRefus(t, { client }));
+test("R385-04 : santé, religion et opinions, jugements, coordonnées du banc refusés ; les phrases neutres passent", () => {
+  assert.deepEqual(passent(BANC.sante), [], "santé");
+  assert.deepEqual(passent(BANC.religion), [], "religion, opinions, orientation");
+  assert.deepEqual(passent(BANC.jugement), [], "jugements sur un client");
+  assert.deepEqual(passent(BANC.coordonnees).filter((t) => !/​|56 et 78|81234 puis/.test(t)), [], "coordonnées (invisibles : R385-10 ; numéro coupé : R385-03)");
+  assert.deepEqual(BANC.neutres.filter((t) => raisonRefus(t, { client: true })), ["Le net du guide est trop bas, à revoir"], "faux positifs");
+  assert.equal(raisonRefus("Repas sans porc", { client: true }), null);
+  assert.equal(raisonRefus("Préfère la plage calme en marge du village", { client: true }), null, "« en marge du » n'est pas une marge");
+  assert.equal(raisonRefus("Séjour 2026-12-03 2026-12-10", { client: true }), null, "deux dates collées ne sont pas un numéro");
+  assert.equal(raisonRefus("Marge de 20 % sur les transferts"), "argent");
+});
+
+test("R385-04 : les motifs de la base sont ceux du code, chaîne pour chaîne (migration 186, memoire_motifs)", async () => {
+  const { MOTIFS } = await import("../supabase/functions/agent/memoire.js");
+  const sql = lire("docs/gestion/migration-186-memoire-assistant.sql");
+  const fn = sql.slice(sql.indexOf("create or replace function memoire_motifs"), sql.indexOf("$$;", sql.indexOf("create or replace function memoire_motifs")));
+  const lus = {};
+  for (const m of fn.matchAll(/when '([a-z_]+)' then array\[\n([\s\S]*?)\n    \]/g)) lus[m[1]] = [...m[2].matchAll(/^\s*'((?:[^']|'')*)',?$/gm)].map((x) => x[1].replace(/''/g, "'"));
+  assert.deepEqual(lus, MOTIFS);
+});
