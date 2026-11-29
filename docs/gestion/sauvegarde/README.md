@@ -25,7 +25,14 @@ Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table
 
 ## Restaurer après un sinistre
 1. Créer un nouveau projet Supabase (ou une base Supabase vide).
-2. Recréer le schéma, avec le rôle `postgres` : exécuter `docs/gestion/schema.sql` puis, dans l'ordre numérique, les `docs/gestion/migration-N-*.sql` à partir de la 17 (la table des rappels sur téléphone n'est pas dans `schema.sql`). Les fichiers `retour-*.sql` ne se lancent pas.
+2. Recréer le schéma **tel qu'il était à la date de la sauvegarde**, avec le rôle `postgres`. La date est affichée par `restaurer.mjs` (« Sauvegarde du … »). Dans le dépôt, à jour :
+   ```bash
+   git fetch origin && git worktree add --detach ~/schema-sauvegarde "$(git rev-list -1 --first-parent --before='AAAA-MM-JJTHH:MM:SSZ' origin/master)"
+   ```
+   Mettre dans `BASE` la connexion à la base à remplir (étape 4), puis passer `schema.sql` et les migrations à partir de la 17 (la table des rappels sur téléphone n'est pas dans `schema.sql`), dans l'ordre numérique. Les fichiers `retour-*.sql` ne se lancent pas.
+   ```bash
+   cd ~/schema-sauvegarde/docs/gestion && for f in schema.sql $(ls migration-*.sql | awk -F- '$2>=17' | sort -t- -k2 -n); do psql -X -q -v ON_ERROR_STOP=1 "$BASE" -f "$f" || { echo "ARRÊT sur $f"; break; }; done
+   ```
 3. Générer le script de données, depuis la racine de ce dépôt à jour : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql ~/restauration.sql`. Le script contient toute la base en clair et ce dépôt est public : `restaurer.mjs` refuse de l'écrire dans un dépôt git ou par-dessus un fichier existant. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
 4. Exécuter `restauration.sql` sur la nouvelle base avec `psql` et la chaîne de connexion du projet (rôle `postgres`) :
    ```bash
@@ -36,15 +43,26 @@ Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table
 
 | Message de la restauration | Cause et geste |
 |---|---|
-| `colonne(s) de la sauvegarde absente(s) de la table …` | Une colonne remplie dans la sauvegarde n'existe pas dans la base : recréer le schéma avec toutes les migrations (celles de la date de la sauvegarde au moins) |
+| `Le schéma de la base est plus récent que la sauvegarde` | Des migrations postérieures sont passées sur la base vide : leurs reprises de données seraient écrasées. Recommencer sur une base vide avec le commit de la date. Si une migration fusionnée avant cette date n'était pas encore passée en production, la retirer. `-v schema_different=oui` seulement après avoir compris chaque ajout nommé |
+| `colonne(s) de la sauvegarde absente(s) de la table …` | Le schéma recréé est plus ancien que la sauvegarde (migration passée en production avant sa fusion) : passer la migration qui manque |
 | `relation … does not exist` | Même cause, pour une table entière |
+| `Cette base contient déjà des comptes ou des organisations` | Mauvaise adresse, ou restauration à refaire (`-v ecraser=oui`) |
+| `… ligne(s) après chargement au lieu de …` | Chargement incomplet, rien n'est écrit : garder le message entier et ne pas forcer |
 
-Les colonnes calculées (`auth.users.confirmed_at`, `auth.identities.email`, `storage.objects.path_tokens`) sont refaites par la base. Une colonne ajoutée depuis la sauvegarde prend sa valeur par défaut.
+La comparaison porte sur les tables, les colonnes et les fonctions de `public`. Une migration qui ne fait que modifier des données ne se voit pas : seul le commit de la date l'écarte. La base ne tient pas la liste des migrations passées, le fichier de sauvegarde non plus.
+
+Les colonnes calculées (`auth.users.confirmed_at`, `auth.identities.email`, `storage.objects.path_tokens`) sont refaites par la base. Une colonne que Supabase a ajoutée à `auth` ou `storage` depuis la sauvegarde prend sa valeur par défaut.
+
+**Ensuite seulement**, une fois « Restauration terminée » affiché, passer les migrations postérieures, dans l'ordre numérique, depuis le dépôt à jour :
+
+```bash
+git diff --name-only --diff-filter=A "$(git -C ~/schema-sauvegarde rev-parse HEAD)" origin/master -- 'docs/gestion/migration-*.sql' | sort -t- -k2 -n
+```
 
 ## Preuve
 `docs/gestion/verif-sauvegarde-archive.mjs` rejoue ce parcours sur Postgres en mémoire (jamais sur la production) : base d'origine, export, chiffrement, déchiffrement, script SQL, base neuve : mêmes lignes dans toutes les tables, séquences remises. Les comptes y sont imités avec leurs colonnes calculées, et le script s'exécute avec un rôle qui n'est pas propriétaire de `auth` ni de `storage`, comme `postgres` sur Supabase. Il tourne dans la CI.
 
-Essai sur une vraie base Supabase locale (29.11.2026, schéma à la migration 134, données fictives) : schéma recréé selon la marche ci-dessus sur une base vide, restauration avec le rôle `postgres`, lignes identiques dans les 68 tables, séquences au-delà des numéros restaurés. Pas encore essayé sur un projet Supabase en ligne.
+Essai sur une vraie base Supabase locale (29.11.2026, schéma à la migration 134, données fictives) : schéma recréé sur une base vide, restauration avec le rôle `postgres`, lignes identiques dans les 68 tables, séquences au-delà des numéros restaurés. Pas encore essayé sur un projet Supabase en ligne.
 
 L'imitation ne voit pas tout : après un changement des comptes, du stockage ou de `sqlDeRestauration`, refaire cet essai sur une base Supabase.
 

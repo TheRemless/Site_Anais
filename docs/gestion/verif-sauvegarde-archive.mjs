@@ -131,16 +131,21 @@ if (!echecSql) {
   console.log("Contrôle après chargement");
   await B.exec(`create function avale() returns trigger language plpgsql as $$ begin return null; end $$;
 create trigger avale before insert on clients for each row execute function avale(); alter table clients enable always trigger avale; update clients set nom = 'intact';`);
-  const avalees = await restaurer(B, sql, remplacer);
+  // La fonction ajoutée pour l'essai n'est pas dans la photo du schéma : on passe outre ce premier contrôle.
+  const avalees = await restaurer(B, sql, { ...remplacer, schema_different: "oui" });
   ok(/public\.clients : 0 ligne\(s\) après chargement au lieu de 2/.test(avalees || ""), `lignes perdues au chargement : refus (${avalees})`);
   ok((await B.query("select count(*)::int n from clients where nom = 'intact'")).rows[0].n === 2, "après le refus, la base n'a pas changé");
   await B.exec("drop trigger avale on clients; drop function avale()");
 
   console.log("Schéma de la base différent de celui de la sauvegarde");
   await B.exec("alter table clients add column ajoutee_depuis text not null default 'valeur de départ'");
-  const recent = await restaurer(B, sql, remplacer);
-  ok(recent === null && (await B.query("select count(*)::int n from clients where ajoutee_depuis = 'valeur de départ'")).rows[0].n === 2, "colonne ajoutée depuis la sauvegarde : elle prend sa valeur par défaut" + (recent ? ` : ${recent}` : ""));
-  await B.exec("alter table clients drop column ajoutee_depuis; alter table clients drop column telephone cascade; update clients set nom = 'intact'");
+  await B.exec("create table nouvelle_depuis (id int); create function nouvelle_fonction() returns int language sql as 'select 1'; update clients set nom = 'intact'");
+  const refusRecent = await restaurer(B, sql, remplacer);
+  ok(/plus récent.*colonne clients\.ajoutee_depuis, fonction nouvelle_fonction, table nouvelle_depuis\./.test(refusRecent || ""), `schéma plus récent : refus qui nomme les ajouts (${refusRecent})`);
+  ok((await B.query("select count(*)::int n from clients where nom = 'intact'")).rows[0].n === 2, "après le refus, la base n'a pas changé");
+  const recent = await restaurer(B, sql, { ...remplacer, schema_different: "oui" });
+  ok(recent === null && (await B.query("select count(*)::int n from clients where ajoutee_depuis = 'valeur de départ'")).rows[0].n === 2, "avec schema_different=oui : la colonne ajoutée prend sa valeur par défaut" + (recent ? ` : ${recent}` : ""));
+  await B.exec("drop table nouvelle_depuis; drop function nouvelle_fonction(); alter table clients drop column ajoutee_depuis; alter table clients drop column telephone cascade; update clients set nom = 'intact'");
   const ancien = await restaurer(B, sql, remplacer);
   ok(/public\.clients.*telephone/.test(ancien || ""), `colonne absente de la base : refus qui la nomme (${ancien})`);
   ok((await B.query("select count(*)::int n from clients where nom = 'intact'")).rows[0].n === 2, "après le refus, la base n'a pas changé");
