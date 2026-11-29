@@ -767,15 +767,24 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return error ? [] : (data || []).map((c) => ({ conversation_id: c.conversation_id }));
     },
     // auteur_id et decide_par (migration 133) : qui a écrit, qui a validé. Relus sans eux tant que la migration n'est pas appliquée.
-    async agentFil(id) {
-      const messages = (cols) => sb.from("agent_messages").select(cols).eq("conversation_id", id).order("id", { ascending: true }).limit(400);
+    // Le fil d'une conversation de l'Assistant (29.11.2026, défaut B4 de la session Assistant) : les 400 DERNIERS messages, dans l'ordre (avant :
+    // les 400 premiers, la dernière réponse disparaissait au-delà). `avant` (id d'un message) : la page précédente, les 400 messages d'id
+    // inférieur, sans les cartes. `plusAnciens` : il en reste avant le premier rendu.
+    async agentFil(id, { avant = null } = {}) {
+      const PAGE = 400;
+      const messages = (cols) => {
+        const q = sb.from("agent_messages").select(cols).eq("conversation_id", id);
+        return (avant !== null && avant !== undefined ? q.lt("id", avant) : q).order("id", { ascending: false }).limit(PAGE + 1);
+      };
       const cartes = (cols) => sb.from("agent_cartes").select(cols).eq("conversation_id", id).order("cree_le", { ascending: true });
       const COL_CARTE = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le";
-      let [m, c] = await Promise.all([messages("id, role, contenu, cree_le, auteur_id"), cartes(`${COL_CARTE}, decide_par`)]);
+      const avecCartes = avant === null || avant === undefined;
+      let [m, c] = await Promise.all([messages("id, role, contenu, cree_le, auteur_id"), avecCartes ? cartes(`${COL_CARTE}, decide_par`) : { data: [], error: null }]);
       if (colonneAbsente(m.error, "auteur_id")) m = await messages("id, role, contenu, cree_le");
-      if (colonneAbsente(c.error, "decide_par")) c = await cartes(COL_CARTE);
+      if (avecCartes && colonneAbsente(c.error, "decide_par")) c = await cartes(COL_CARTE);
       if (m.error || c.error) throw new Error((m.error || c.error).message);
-      return { messages: m.data || [], cartes: c.data || [] };
+      const lus = m.data || [];
+      return { messages: lus.slice(0, PAGE).reverse(), cartes: c.data || [], plusAnciens: lus.length > PAGE };
     },
     async agentMajConversation(id, patch) {
       const valeurs = Object.fromEntries(Object.entries(patch).filter(([k]) => ["titre", "statut", "dossier_id"].includes(k)));

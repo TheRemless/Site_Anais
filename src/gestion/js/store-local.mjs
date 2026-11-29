@@ -1093,10 +1093,14 @@ export function creer() {
       const miennes = new Set(data.agent_conversations.filter((c) => c.entite_id === entiteId && convAgentVisible(c)).map((c) => c.id));
       return data.agent_cartes.filter((c) => miennes.has(c.conversation_id) && c.statut === "proposee").map((c) => ({ conversation_id: c.conversation_id }));
     },
-    async agentFil(id) {
+    // Comme la base : les 400 derniers messages (ordre des id), `avant` pour la page précédente (sans les cartes), `plusAnciens` s'il en reste.
+    async agentFil(id, { avant = null } = {}) {
       const c = data.agent_conversations.find((x) => x.id === id && convAgentVisible(x));
       if (!c) return null;
-      return { messages: structuredClone(data.agent_messages.filter((m) => m.conversation_id === id)), cartes: structuredClone(data.agent_cartes.filter((x) => x.conversation_id === id)) };
+      const PAGE = 400;
+      const tous = data.agent_messages.filter((m) => m.conversation_id === id && (avant === null || avant === undefined || m.id < avant)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const avecCartes = avant === null || avant === undefined;
+      return { messages: structuredClone(tous.slice(-PAGE)), cartes: avecCartes ? structuredClone(data.agent_cartes.filter((x) => x.conversation_id === id)) : [], plusAnciens: tous.length > PAGE };
     },
     async agentMajConversation(id, patch) {
       const c = data.agent_conversations.find((x) => x.id === id && convAgentVisible(x));

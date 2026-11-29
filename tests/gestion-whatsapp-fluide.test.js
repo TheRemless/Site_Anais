@@ -382,3 +382,42 @@ test("téléphone : la pastille « Mise à jour toutes les 5 s » est aussi dans
   assert.match(css, /html\.synchro-visible:not\(\.clavier\) \.wa-prop-actions, html\.synchro-visible:not\(\.clavier\) \.wa-sans-reponse\.avec-bouton \{ bottom: calc\(var\(--barre-basse\) \+ var\(--haut-synchro, 32px\)\); \}/);
   assert.doesNotMatch(css.slice(css.indexOf(".wa-direct[hidden]"), css.indexOf(".wa-direct[hidden]") + 900), /:has\(/, "pas de :has() (iOS 15.0 à 15.3)");
 });
+
+// ---- Fil de l'Assistant au-delà de 400 messages (demande de la session Assistant, défaut B4) ---------------------------------------------
+test("agentFil : les 400 derniers messages (et non plus les 400 premiers), page précédente par « avant », plusAnciens", async () => {
+  const sb = source("src/gestion/js/store-supabase.mjs");
+  const f = sb.slice(sb.indexOf("async agentFil(id, { avant = null } = {})"), sb.indexOf("async agentMajConversation("));
+  assert.match(f, /\.order\("id", \{ ascending: false \}\)\.limit\(PAGE \+ 1\)/);
+  assert.match(f, /q\.lt\("id", avant\)/);
+  assert.match(f, /return \{ messages: lus\.slice\(0, PAGE\)\.reverse\(\), cartes: c\.data \|\| \[\], plusAnciens: lus\.length > PAGE \};/);
+  assert.match(f, /if \(colonneAbsente\(m\.error, "auteur_id"\)\)/, "replis gardés");
+  assert.match(f, /if \(avecCartes && colonneAbsente\(c\.error, "decide_par"\)\)/);
+  // Démonstration : même contrat, vérifié sur 450 messages.
+  const stockage = new Map();
+  globalThis.localStorage = { getItem: (k) => stockage.get(k) ?? null, setItem: (k, v) => stockage.set(k, String(v)), removeItem: (k) => stockage.delete(k) };
+  const { creer } = await import(`../src/gestion/js/store-local.mjs?agentfil=${Date.now()}`);
+  const store = creer();
+  const d = await store.charger();
+  const admin = d.profils.find((p) => p.super_admin && p.email === "admin@demo.local");
+  const ent = d.entites[0].id;
+  await store.enregistrerReglages(ent, { ...d.reglages[ent], agent_ia: true });
+  store.changerUtilisateurDemo(admin.user_id);
+  const ev = [];
+  await store.agentEnvoyer({ entite_id: ent, texte: "Test de fil long", conversation_id: null }, (x) => ev.push(x));
+  const convId = ev.find((x) => x.t === "conversation").id;
+  const brut = JSON.parse([...stockage.values()].find((v) => v.includes('"agent_messages"')));
+  const base = brut.agent_messages.length;
+  for (let i = 0; i < 450; i++) brut.agent_messages.push({ id: base + 1 + i, conversation_id: convId, role: i % 2 ? "assistant" : "user", contenu: [{ type: "text", text: `m${i}` }], cree_le: new Date().toISOString() });
+  for (const [k, v] of stockage) if (v.includes('"agent_messages"')) stockage.set(k, JSON.stringify(brut));
+  const store2 = creer();
+  await store2.charger();
+  store2.changerUtilisateurDemo(admin.user_id);
+  const fil = await store2.agentFil(convId);
+  assert.equal(fil.messages.length, 400);
+  assert.equal(fil.messages[fil.messages.length - 1].contenu[0].text, "m449", "la dernière réponse est là");
+  assert.equal(fil.plusAnciens, true);
+  const page = await store2.agentFil(convId, { avant: fil.messages[0].id });
+  assert.ok(page.messages.length > 0 && page.messages.every((m) => m.id < fil.messages[0].id));
+  assert.deepEqual(page.cartes, []);
+  assert.equal(page.plusAnciens, false);
+});
