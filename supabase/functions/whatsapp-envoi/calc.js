@@ -66,9 +66,15 @@ export function refusEnvoi(controle, confirmes = []) {
   return null;
 }
 
+// Profil de messagerie (secret TELNYX_MESSAGING_PROFILE_ID) : le numéro de Nani n'est pas un numéro Telnyx (coexistence), sans ce champ
+// Telnyx refuse tout envoi (erreur 10004, panne de la nuit du 28 au 29.11.2026). Absent, le champ n'est pas envoyé.
+// https://developers.telnyx.com/docs/messaging/whatsapp/send-messages
+const profilTelnyx = (profil) => (typeof profil === "string" && profil.trim() ? { messaging_profile_id: profil.trim() } : {});
+
 // Corps de POST https://api.telnyx.com/v2/messages/whatsapp (texte libre, possible dans la fenêtre de 24 h).
 // webhook : adresse des statuts de ce message (message.sent, message.finalized, message.read), sinon celle du profil de messagerie.
-export const corpsTelnyx = ({ de, vers, texte, webhook }) => ({
+export const corpsTelnyx = ({ de, vers, texte, webhook, profil }) => ({
+  ...profilTelnyx(profil),
   from: de,
   to: vers,
   whatsapp_message: { type: "text", text: { body: texte, preview_url: false } },
@@ -284,7 +290,8 @@ export function numeroDifferent(telConversation, telFiche) {
 
 // ---- Telnyx -------------------------------------------------------------------------------------------------------------------------
 // Corps de POST https://api.telnyx.com/v2/messages/whatsapp pour une image par lien (seule voie documentée de bout en bout).
-export const corpsTelnyxImage = ({ de, vers, lien, legende, webhook }) => ({
+export const corpsTelnyxImage = ({ de, vers, lien, legende, webhook, profil }) => ({
+  ...profilTelnyx(profil),
   from: de,
   to: vers,
   whatsapp_message: { type: "image", image: { link: lien, ...(legende ? { caption: legende } : {}) } },

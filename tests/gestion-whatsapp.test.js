@@ -179,7 +179,7 @@ test("whatsapp : Telnyx reçoit 200 dès que l'événement est gardé ; la fonct
 
 // ---- Phase 2 : réponse préparée par l'agent, tri, notification, envoi depuis Gestion ----------------------------------------------
 import { OUTILS_WHATSAPP, outilsWhatsapp, demandeAgent, demandeTri, aRepondre, fenetreOuverte, ligneMessage, avertissementsSurs, langueSure, FENETRE_MS } from "../supabase/functions/whatsapp/proposer.js";
-import { lireEnvoi, corpsTelnyx, lireReponseTelnyx, TEXTE_MAX_OCTETS } from "../supabase/functions/whatsapp-envoi/calc.js";
+import { lireEnvoi, corpsTelnyx, corpsTelnyxImage, lireReponseTelnyx, TEXTE_MAX_OCTETS } from "../supabase/functions/whatsapp-envoi/calc.js";
 import { parametres } from "../supabase/functions/agent/prompt.js";
 import { OUTILS } from "../supabase/functions/agent/outils.js";
 
@@ -289,6 +289,17 @@ test("whatsapp : un net dans la réponse est signalé « montant_interne », un 
   assert.ok(!v.avertissements.some((a) => a.startsWith("montant_interne")));
   const p = controlerReponse("Our partner Lazy Day will pick you up.", { signer: false, prestataires: ["Lazy Day"] });
   assert.ok(p.avertissements.some((a) => a.startsWith("nom_prestataire")));
+});
+
+test("envois Telnyx : le profil de messagerie part avec le texte, l'image et le message de nuit (erreur 10004 sans lui)", () => {
+  const base = { de: "+66800000001", vers: "+41790000002", profil: " 40000000-aaaa " };
+  assert.equal(corpsTelnyx({ ...base, texte: "Hi" }).messaging_profile_id, "40000000-aaaa");
+  assert.equal(corpsTelnyxImage({ ...base, lien: "https://x/y.png" }).messaging_profile_id, "40000000-aaaa");
+  assert.equal("messaging_profile_id" in corpsTelnyx({ ...base, profil: "", texte: "Hi" }), false);
+  const lire = (f) => fs.readFileSync(new URL(`../supabase/functions/${f}`, import.meta.url), "utf8");
+  for (const f of ["whatsapp/nuit.ts", "whatsapp-envoi/index.ts"]) assert.match(lire(f), /corpsTelnyx\([^\n]*profil: Deno\.env\.get\("TELNYX_MESSAGING_PROFILE_ID"\)/, f);
+  assert.match(lire("whatsapp-envoi/index.ts"), /sb, admin, fetch,[^\n]*profil: Deno\.env\.get\("TELNYX_MESSAGING_PROFILE_ID"\)/);
+  assert.match(lire("whatsapp-envoi/voucher.js"), /corpsTelnyxImage\([^\n]*profil: ctx\.profil/);
 });
 
 test("whatsapp-envoi : le serveur refuse un texte avec un net ou un partenaire (contenu_interne)", () => {

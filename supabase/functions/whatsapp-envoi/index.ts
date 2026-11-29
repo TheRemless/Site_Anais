@@ -106,7 +106,7 @@ Deno.serve(async (req) => {
     rep = await fetch("https://api.telnyx.com/v2/messages/whatsapp", {
       method: "POST",
       headers: { Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
-      body: JSON.stringify(corpsTelnyx({ de: regl.numero, vers: conv.telephone, texte: demande.texte, webhook: `${URL_SB}/functions/v1/whatsapp` })),
+      body: JSON.stringify(corpsTelnyx({ de: regl.numero, vers: conv.telephone, texte: demande.texte, profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${URL_SB}/functions/v1/whatsapp` })),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
@@ -182,7 +182,7 @@ async function voucher(req: Request, autorisation: string): Promise<[unknown, nu
     const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
     const r = await envoyerVoucherImage(
       {
-        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
+        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
         // L'organisation servie par la fonction « whatsapp » (même secret, même défaut) : sa purge ne parcourt que ce dossier du bucket.
         organisation: Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000",
         uuid: () => crypto.randomUUID(), maintenant: () => Date.now(), journal: console.error,

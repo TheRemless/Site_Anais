@@ -22,7 +22,7 @@ Les messages envoyés depuis l'app restent gratuits. `message.echo` n'arrive que
 - L'événement brut est écrit une fois dans `whatsapp_evenements` (clé = `data.id`), puis la fonction répond 200 tout de suite. Le rangement du message et la copie des médias se font ensuite. Un traitement raté reste « à traiter » et se reprend à l'appel suivant et toutes les 5 minutes par le cron `whatsapp-reprise` (5 essais, comptés dès la réservation). Voir « Fiabilité » plus bas.
 - Médias : copiés dans le stockage privé `whatsapp` dès réception (20 Mo au plus par fichier), parce que les liens expirent. Si Telnyx ne donne qu'un id Meta, la fonction passe par `GET /v2/whatsapp/media/{numéro}/{id}` avec `TELNYX_API_KEY`. La clé ne part jamais vers une autre machine que `*.telnyx.com`.
 - Interrupteur : `whatsapp_reglages.reception_active`. Éteint, la fonction répond 200 sans rien écrire.
-- Secrets : `TELNYX_PUBLIC_KEY` (obligatoire), `TELNYX_API_KEY` (médias sans lien direct, puis envoi depuis Gestion), `WHATSAPP_ORGANISATION` (Zwald par défaut).
+- Secrets : `TELNYX_PUBLIC_KEY` (obligatoire), `TELNYX_API_KEY` (médias sans lien direct, puis envoi depuis Gestion), `TELNYX_MESSAGING_PROFILE_ID` (obligatoire pour tout envoi, message de nuit compris : le numéro n'est pas un numéro Telnyx, sans lui erreur 10004 ; identifiant du profil de messagerie, présent dans les webhooks reçus), `WHATSAPP_ORGANISATION` (Zwald par défaut).
 
 ## Droits
 

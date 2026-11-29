@@ -56,7 +56,7 @@ async function fenetreTelnyx(ctx, numero, client) {
   }
 }
 
-// ctx : { sb (session), admin (clé de service), fetch, cle (TELNYX_API_KEY ou ""), webhook, organisation (WHATSAPP_ORGANISATION),
+// ctx : { sb (session), admin (clé de service), fetch, cle (TELNYX_API_KEY ou ""), profil (TELNYX_MESSAGING_PROFILE_ID), webhook, organisation (WHATSAPP_ORGANISATION),
 //         contenuInterne(admin, conv, texte) → { a_retirer, a_confirmer }, uuid(), maintenant(), journal(...) }
 // demande : { conversation_id, reservation_id, essai_id, legende, numero_confirme, montants_confirmes, octets (Uint8Array), mime, nom }
 // Rend { status, corps }. Une exception avant le rangement est rendue « base » par index.ts ; après, elle est prise ici.
@@ -182,7 +182,7 @@ export async function envoyerVoucherImage(ctx, demande) {
     reponse = await ctx.fetch("https://api.telnyx.com/v2/messages/whatsapp", {
       method: "POST",
       headers: { Authorization: `Bearer ${ctx.cle}`, "Content-Type": "application/json" },
-      body: JSON.stringify(corpsTelnyxImage({ de: numero, vers: conv.telephone, lien, legende: demande.legende, webhook: ctx.webhook })),
+      body: JSON.stringify(corpsTelnyxImage({ de: numero, vers: conv.telephone, lien, legende: demande.legende, profil: ctx.profil, webhook: ctx.webhook })),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
