@@ -208,6 +208,13 @@ test("sortie d'écran et rechargement : l'envoi non confirmé garde son identifi
   assert.deepEqual(envoiGarde(() => { throw new Error("refusé"); }, "c").lire(), null);
 });
 
+test("R386-21 : l'exemple d'hôtel passe par exemple(cle), propre à chaque organisation", async () => {
+  const vue = require("node:fs").readFileSync("src/gestion/js/views/nouveau-excursions.mjs", "utf8");
+  assert.match(vue, /id: "hotel", autocapitalize: "words", placeholder: exemple\("hotel"\)/);
+  const { exempleDe } = await import("../src/gestion/js/exemples.mjs");
+  assert.equal(exempleDe("hotel", "00000000-0000-4000-8000-000000000001"), "Hotel Sunset, Beach Road");
+});
+
 test("défilement : sous l'en-tête collant ; à la souris seulement si le champ est hors de vue, au toucher toujours en haut", async () => {
   const { cibleDefilement } = await calc();
   assert.equal(cibleDefilement({ haut: 200, bas: 270, y: 500, enTete: 56, hauteur: 844 }), null);
