@@ -138,6 +138,48 @@ export async function relireVraiment(synchroniser, { essais = 12, pause = 500, a
   return false;
 }
 
+// Écrire une seule fois, côté base : la ligne porte un identifiant choisi avant l'envoi (clé primaire). Réponse perdue puis nouvel essai :
+// la base refuse le doublon, ou la ligne se retrouve à la relecture ; dans les deux cas elle est déjà là.
+export const estDoublonCle = (err) => estDoublon(err) && !/constraint "(?![^"]*_pkey")[^"]+"/i.test(String((err && err.message) || ""));
+export async function ecrireUneFois({ existe = async () => false, inserer }) {
+  if ((await existe()) === true) return "deja";
+  try {
+    await inserer();
+    return "ecrit";
+  } catch (err) {
+    if (estDoublonCle(err)) return "deja";
+    throw err;
+  }
+}
+// Ce qui part et n'est pas encore confirmé, gardé dans le navigateur : il survit à un changement d'écran et à un rechargement.
+export function envoiGarde(stockage, cle) {
+  return {
+    lire() {
+      try {
+        return JSON.parse(stockage().getItem(cle) || "null");
+      } catch {
+        return null;
+      }
+    },
+    garder(valeur) {
+      try {
+        stockage().setItem(cle, JSON.stringify(valeur));
+      } catch {
+        // stockage refusé : l'identifiant vit le temps de l'écran
+      }
+    },
+    oublier() {
+      try {
+        stockage().removeItem(cle);
+      } catch {
+        // idem
+      }
+    },
+  };
+}
+// L'identifiant d'un nouveau client : celui de l'envoi non confirmé quand c'est la même personne, sinon un neuf.
+export const identifiantPour = (garde, personne, nouveau) => (garde && garde.personne === JSON.stringify(personne) ? garde.id : nouveau());
+
 // Où faire défiler pour montrer un champ en erreur, sous l'en-tête collant et au-dessus du clavier ou de la barre du bas.
 // Au toucher, le champ se place en haut : le clavier qui s'ouvre ne le recouvre pas. À la souris, on ne bouge que s'il est hors de vue.
 // Rend la position de défilement, ou null s'il n'y a rien à faire. `haut`/`bas` : le bloc du champ, dans la fenêtre.

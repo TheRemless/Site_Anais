@@ -157,6 +157,57 @@ test("un seul état « en cours » : nos formulaires sont exclus de l'état comm
   assert.equal(lire("taches.mjs").match(/"data-sans-attente": ""/g).length, 2);
 });
 
+// Une base avec sa clé primaire, dont la réponse peut se perdre après l'écriture.
+function base() {
+  const lignes = new Map();
+  let perdre = 0, hors = false;
+  return {
+    lignes,
+    perdreLaReponse: () => perdre++,
+    couper: (v) => (hors = v),
+    async inserer(l) {
+      if (hors) throw new Error("Failed to fetch");
+      if (lignes.has(l.id)) throw Object.assign(new Error('duplicate key value violates unique constraint "clients_pkey"'), { code: "23505" });
+      lignes.set(l.id, l);
+      if (perdre) { perdre--; throw new Error("Failed to fetch"); }
+    },
+  };
+}
+
+test("R386-01 et R386-03, côté base : réponse perdue, hors ligne et double envoi n'écrivent qu'une ligne", async () => {
+  const { ecrireUneFois, estDoublonCle } = await calc();
+  const b = base();
+  const envoyer = () => ecrireUneFois({ inserer: () => b.inserer({ id: "u-1" }) });
+  b.couper(true);
+  await assert.rejects(envoyer(), /Failed to fetch/);
+  assert.equal(b.lignes.size, 0);
+  b.couper(false);
+  b.perdreLaReponse();
+  await assert.rejects(envoyer(), /Failed to fetch/);
+  // La page ne sait pas que c'est écrit : le nouvel essai est refusé par la clé, donc réussi.
+  assert.equal(await envoyer(), "deja");
+  const deux = await Promise.all([envoyer(), envoyer()]);
+  assert.deepEqual(deux, ["deja", "deja"]);
+  assert.equal(b.lignes.size, 1);
+  assert.equal(await ecrireUneFois({ existe: async () => true, inserer: () => assert.fail("rien à écrire") }), "deja");
+  assert.equal(estDoublonCle(new Error('duplicate key value violates unique constraint "dossiers_entite_id_ref_key"')), false);
+});
+
+test("sortie d'écran et rechargement : l'envoi non confirmé garde son identifiant pour la même personne", async () => {
+  const { envoiGarde, identifiantPour } = await calc();
+  const m = new Map();
+  const stockage = () => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) });
+  const personne = ["Ada", "Example", ""];
+  envoiGarde(stockage, "c").garder({ id: "u-1", personne: JSON.stringify(personne) });
+  // Un autre écran, ou la page rechargée.
+  const relu = envoiGarde(stockage, "c").lire();
+  assert.equal(identifiantPour(relu, personne, () => "neuf"), "u-1");
+  assert.equal(identifiantPour(relu, ["Bo", "Example", ""], () => "neuf"), "neuf");
+  envoiGarde(stockage, "c").oublier();
+  assert.equal(identifiantPour(envoiGarde(stockage, "c").lire(), personne, () => "neuf"), "neuf");
+  assert.deepEqual(envoiGarde(() => { throw new Error("refusé"); }, "c").lire(), null);
+});
+
 test("défilement : sous l'en-tête collant ; à la souris seulement si le champ est hors de vue, au toucher toujours en haut", async () => {
   const { cibleDefilement } = await calc();
   assert.equal(cibleDefilement({ haut: 200, bas: 270, y: 500, enTete: 56, hauteur: 844 }), null);

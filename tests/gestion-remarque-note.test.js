@@ -61,7 +61,7 @@ test("Nouveau dossier : chaque service propose la remarque imprimée, Taxi comme
   const vue = source("views/nouveau-excursions.mjs");
   assert.match(vue, /champ\(tr\("Note interne du dossier \(jamais imprimée\)"\), notes,/);
   assert.match(vue, /const demandeEnvoi = \{ client: .*, notes: notes\.value, /);
-  assert.match(vue, /creerDossierExcursions\(\{ \.\.\.demandeEnvoi, ref: ref\.value \}\)/);
+  assert.match(vue, /creerDossierExcursions\(\{ \.\.\.demandeEnvoi, client, ref: ref\.value \}\)/);
   // La même clé que l'édition du voucher (reservations.mjs) : `remarques` dans les détails de la réservation.
   assert.match(source("views/champs-voucher.mjs"), /remarques: \(\) => champ\(tr\("Remarques sur le voucher"\), remarques\)/);
 });

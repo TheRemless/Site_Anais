@@ -1,6 +1,6 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
-import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser } from "../etat.mjs";
+import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser, inserer } from "../etat.mjs";
 import { h, champ, vider, toast } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { descriptionService, personnesTexte } from "../operations-calc.mjs";
@@ -13,12 +13,12 @@ import { creerDossierExcursions, langueDocuments, refProposee as refPropose, ref
 import { lireBrouillon, viderBrouillon } from "./demande.mjs";
 import { clientsProches } from "../demande-calc.mjs";
 import { tr } from "../i18n.mjs";
-import { identiteDepuisSaisie } from "../client-calc.mjs";
+import { identiteDepuisSaisie, verifierTelephoneClient } from "../client-calc.mjs";
 import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreation, blocOuvert, libelleCourseSuivi, boutsDuTrajet, avecSiegesRequis } from "../creation-voucher-calc.mjs";
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { ouvrirCourseLibre } from "./course-libre.mjs";
 import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire.mjs";
-import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment, avecDelai, ATTENTE } from "../formulaires-calc.mjs";
+import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment, avecDelai, ATTENTE, ecrireUneFois, envoiGarde, identifiantPour } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
 
 export function nouveauDossierExcursions() {
@@ -270,9 +270,10 @@ export function nouveauDossierExcursions() {
   const garde = gardeEnvoi();
   let avantEnvoi = null;
   let nouveauSaisi = null;
+  let refEnvoyee = ""; // le numéro réellement parti : c'est lui que la reprise cherche, même s'il a été changé depuis
   let aEchoue = false;
   function reprendre() {
-    const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: ref.value });
+    const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: refEnvoyee || ref.value });
     if (r.clientId && selClient.nouveau) selClient.choisirId(r.clientId);
     if (!r.dossier) return false;
     viderBrouillon();
@@ -309,7 +310,7 @@ export function nouveauDossierExcursions() {
   function echec(err) {
     console.warn(err);
     if (!formulaire.isConnected) {
-      const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: ref.value });
+      const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: refEnvoyee || ref.value });
       if (r.dossier) return toast(tr("Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.", { ref: r.dossier.ref }), true, ouvrir(r.dossier));
       const reste = r.clientId && selClient.nouveau ? tr("Seul le client a été enregistré.") : "";
       return toast([tr("Le dossier n'a pas été créé."), reste, messageEchec(err)].filter(Boolean).join(" "), true);
@@ -358,6 +359,28 @@ export function nouveauDossierExcursions() {
       );
   }
 
+  // Le nouveau client est écrit d'ici, avec un identifiant fixé avant l'envoi : un nouvel essai, un retour sur l'écran ou un rechargement
+  // retombent sur la même ligne. Mêmes champs que creerDossierExcursions, à qui l'on passe ensuite le client existant.
+  const enAttente = envoiGarde(() => sessionStorage, `gestion-nouveau-client:${etat.session.id}:${etat.entiteId}`);
+  async function assurerClient(c) {
+    const personne = [c.prenom.trim(), c.nom.trim(), c.telephone.trim()];
+    const garde_ = enAttente.lire();
+    const id = identifiantPour(garde_, personne, () => crypto.randomUUID());
+    const reprise = !!garde_ && garde_.id === id;
+    enAttente.garder({ id, personne: JSON.stringify(personne) });
+    const ici = () => etat.db.clients.some((x) => x.id === id);
+    const adresse = [c.hotel.trim(), c.chambre.trim() ? `Room ${c.chambre.trim()}` : ""].filter(Boolean).join(", ");
+    const r = await ecrireUneFois({
+      existe: async () => {
+        if (reprise && !ici() && !(await relireVraiment(synchroniser))) throw new Error("Failed to fetch");
+        return ici();
+      },
+      inserer: () => inserer("clients", { id, civilite: "", prenom: c.prenom.trim(), nom: c.nom.trim(), adresse, telephone: verifierTelephoneClient(c.telephone.trim(), "").valeur, email: "", notes: "" }),
+    });
+    if (r === "deja" && !ici()) await synchroniser();
+    return id;
+  }
+
   async function creer(e) {
     e.preventDefault();
     await garde.lancer(async () => {
@@ -380,7 +403,11 @@ export function nouveauDossierExcursions() {
       const demandeEnvoi = { client: selClient.valeur ? { id: selClient.valeur } : { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value, hotel: nvHotel.value, chambre: nvChambre.value }, lignes: [...lignes], notes: notes.value, parService: parServiceCreation(services(), saisies), personnes: personnesSaisies() };
       const envoi = (async () => {
         ref.value = await refDefinitive(ref.value, refProposee, regl);
-        return creerDossierExcursions({ ...demandeEnvoi, ref: ref.value });
+        refEnvoyee = ref.value;
+        const client = demandeEnvoi.client.id ? demandeEnvoi.client : { id: await assurerClient(demandeEnvoi.client) };
+        const d = await creerDossierExcursions({ ...demandeEnvoi, client, ref: ref.value });
+        enAttente.oublier();
+        return d;
       })();
       await attendreEnvoi(envoi, attente);
     });
