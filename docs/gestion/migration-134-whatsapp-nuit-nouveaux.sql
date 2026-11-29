@@ -34,7 +34,7 @@ begin
   -- avant le début de cette nuit, ou une fiche client ou un dossier relié. Le message automatique ne compte pas. L'historique de Gestion
   -- commence le 20.11.2026.
   if exists (select 1 from whatsapp_conversations w where w.id = c.id
-      and (w.client_id is not null or w.dossier_id is not null or w.created_at < ((nuit + r.nuit_debut) at time zone 'Asia/Bangkok')))
+      and (w.client_id is not null or w.dossier_id is not null or w.meme_client_que is not null or w.created_at < ((nuit + r.nuit_debut) at time zone 'Asia/Bangkok')))
     or exists (select 1 from whatsapp_messages s where s.conversation_id = c.id and s.automatique is null
       and s.envoye_le < ((nuit + r.nuit_debut) at time zone 'Asia/Bangkok')) then
     motif := 'deja_connu'; return;

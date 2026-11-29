@@ -164,6 +164,8 @@ await rien("un client qui avait déjà écrit avant cette nuit ne reçoit rien",
 await rien("une conversation ouverte avant cette nuit (anciens messages purgés) ne reçoit rien", "+66811110091", (c) => poser(c, "created_at = now() - interval '5 days'"));
 const cli = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Test', 'Client') returning id", [ent.secret])).id;
 await rien("une conversation reliée à une fiche client ne reçoit rien", "+66811110092", (c) => poser(c, `client_id = '${cli}'`));
+const vieux = await client("+66811110094", { envoye_le: iso(maintenant - 4 * 3600_000) });
+await rien("le nouveau numéro d'un client déjà connu ne reçoit rien", "+66811110095", (c) => poser(c, `meme_client_que = '${vieux.conversation_id}'`));
 await db.exec(lire("retour-134-whatsapp-nuit-nouveaux.sql"));
 await client("+66811110093", { envoye_le: iso(maintenant - 4 * 3600_000) });
 const ancien = await client("+66811110093");
