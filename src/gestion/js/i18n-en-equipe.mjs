@@ -17,7 +17,6 @@ export const EN_EQUIPE = {
   "une personne de l'équipe": "a team member",
   "l'équipe": "the team",
   vous: "you",
-  "L'assistant vous répond dans un autre onglet…": "The assistant is answering you in another tab…",
   "Cette carte a déjà été écartée par {qui} : rien n'est créé.": "This card was already dismissed by {qui}: nothing is created.",
   "Cette carte a déjà été validée par {qui} : rien n'est créé une seconde fois.": "This card was already approved by {qui}: nothing is created twice.",
   "Cette carte est déjà en cours de validation dans un autre onglet : rien n'est créé deux fois.": "This card is already being approved in another tab: nothing is created twice.",

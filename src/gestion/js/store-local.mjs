@@ -213,6 +213,8 @@ export function creer() {
     // conversation de l'Assistant dans chaque entreprise. Posé une fois, aussi dans une démo déjà enregistrée.
     const sansUnifie = !AGENCE && !data.demo_unifie;
     if (sansUnifie) semerUnifie();
+    // Assistant, vague 2 (audit produit AS-03) : posé une fois, aussi dans une démo déjà enregistrée.
+    if (!AGENCE && !data.demo_assistant_v2) (semerAssistantV2(), (data.demo_assistant_v2 = true));
     // Apporteurs d'affaires (migration 68) : posés une fois, aussi dans une démo déjà enregistrée.
     const sansApporteurs = !AGENCE && !data.demo_apporteurs;
     if (sansApporteurs) semerApporteurs();
@@ -231,6 +233,18 @@ export function creer() {
     let pose = false;
     for (const [s, c] of [[a.id, b.id], [b.id, a.id]]) if (!data.partages_clients.some((p) => p.source_id === s && p.cible_id === c)) (data.partages_clients.push({ source_id: s, cible_id: c, organisation_id: a.organisation_id }), (pose = true));
     return pose;
+  }
+  // La conversation semée de l'Assistant n'est plus vide, et l'Assistant est allumé dans les entreprises de la démo (la personne peut
+  // l'éteindre dans Réglages). Échange inventé, aucun vrai client.
+  function semerAssistantV2() {
+    data.agent_messages = data.agent_messages || [];
+    for (const e of data.entites) if (data.reglages && data.reglages[e.id]) data.reglages[e.id].agent_ia = true;
+    const c = (data.agent_conversations || []).find((x) => x.titre === "Transfert aéroport de Krabi" && !data.agent_messages.some((m) => m.conversation_id === x.id));
+    if (!c) return;
+    const le = c.cree_le || new Date().toISOString();
+    const suivant = () => data.agent_messages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0) + 1;
+    data.agent_messages.push({ id: suivant(), conversation_id: c.id, role: "user", contenu: [{ type: "text", text: "Transfert samedi pour 2 personnes de Hotel Sunset, Klong Dao à Krabi Airport, vol intérieur à 18:00." }], cree_le: le, auteur_id: c.user_id });
+    data.agent_messages.push({ id: suivant(), conversation_id: c.id, role: "assistant", contenu: [{ type: "text", text: "Vol intérieur à 18:00 : arrivée à l'aéroport à 16:00 au plus tard. Avec la route et le ferry, pickup vers 13:15 à Hotel Sunset, Klong Dao. Le prix reste à fixer par vous. Dites-moi les bagages et je prépare le dossier." }], cree_le: le, auteur_id: c.user_id });
   }
   function semerUnifie() {
     data.demo_unifie = 1;
@@ -1459,6 +1473,11 @@ export function creer() {
       const c = id ? data.agent_conversations.find((x) => x.id === id && convAgentVisible(x)) : null;
       if (c && reponseEnCours(c)) return { erreur: "conversation_occupee", ...(c.reponse_par ? { par: c.reponse_par } : {}) };
       if (c) (c.reponse_par = utilisateur.user_id), (c.reponse_le = new Date().toISOString()), sauve();
+      // Comme prendre_agent_conversation_envoi (migration 142) : le brouillon part avec l'envoi, celui de la conversation neuve aussi.
+      if (data.agent_brouillons && !corps.reprendre) {
+        data.agent_brouillons = data.agent_brouillons.filter((b) => !(b.user_id === utilisateur.user_id && b.entite_id === corps.entite_id && ((id && b.conversation_id === id) || (!id && !b.conversation_id))));
+        sauve();
+      }
       try {
         return await this.agentEnvoyerDemo(corps, surEvenement);
       } finally {
@@ -1467,8 +1486,31 @@ export function creer() {
       }
     },
     ecouterAgent(rappel) {
-      return this.ecouter(["agent_conversations", "agent_cartes"], rappel);
+      return this.ecouter(["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"], rappel);
     },
+    // ---- Assistant, vague 2 (PR 372) : comme la base (migrations 142 et 143), le brouillon de la personne seulement, l'heure « du serveur ».
+    async agentBrouillons(entiteId) {
+      return structuredClone((data.agent_brouillons || []).filter((b) => b.entite_id === entiteId && b.user_id === utilisateur.user_id).map(({ conversation_id, texte, pieces, maj_le }) => ({ conversation_id, texte, pieces, maj_le })));
+    },
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
+      data.agent_brouillons = data.agent_brouillons || [];
+      if (conversation_id && !data.agent_conversations.some((c) => c.id === conversation_id && c.entite_id === entite_id && convAgentVisible(c))) return { ok: false, raison: "introuvable" };
+      const meme = (b) => b.user_id === utilisateur.user_id && b.entite_id === entite_id && (b.conversation_id || null) === (conversation_id || null);
+      const maj_le = new Date().toISOString();
+      // Comme la base (R371-10) : une version tapée avant celle qui est gardée est refusée, la version gardée revient.
+      const frappe = frappe_le && frappe_le < maj_le ? frappe_le : maj_le;
+      const avant = data.agent_brouillons.find(meme);
+      if (avant && avant.frappe_le && avant.frappe_le > frappe) return { ok: false, refuse: "plus_recent", texte: avant.texte, pieces: avant.pieces, maj_le: avant.maj_le };
+      data.agent_brouillons = data.agent_brouillons.filter((b) => !meme(b));
+      const t = String(texte || "").slice(0, 8000);
+      if (t.trim()) data.agent_brouillons.push({ user_id: utilisateur.user_id, entite_id, conversation_id: conversation_id || null, texte: t, pieces: Math.min(Math.max(Number(pieces) || 0, 0), 20), maj_le, frappe_le: frappe });
+      sauve();
+      return t.trim() ? { ok: true, maj_le } : { ok: true, maj_le, vide: true };
+    },
+    async agentReponsesNonVues() {
+      return [];
+    },
+    async agentReponseVue() {},
     async agentEnvoyerDemo(corps, surEvenement) {
       const e = corps.entite_id;
       const regl = data.reglages[e] || {};

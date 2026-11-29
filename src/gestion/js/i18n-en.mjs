@@ -95,10 +95,8 @@ export const EN = {
   "Hôtel, aéroport, embarcadère": "Hotel, airport, pier",
   "Le prix écrit par le client est au niveau du net ou en dessous : fixez-le avec « Vérifier avant ».": "The price written by the client is at or below the net: set it with “Check first”.",
   "catalogue : {prix}": "catalogue: {prix}",
-  "Un prix vient du client et Nani ne l'a pas corrigé : vérifiez-le avant de valider.": "A price comes from the client and Nani did not correct it: check it before validating.",
   "La discussion était pleine : elle est archivée, une nouvelle reprend son résumé.": "The discussion was full: it is archived and a new one picks up its summary.",
   "Suite d'une discussion pleine, archivée : client, dossiers et dernier prix accepté repris.": "Continued from a full discussion, now archived: client, bookings and last accepted price carried over.",
-  "Un prix vient d'un message de Nani à un contact pas encore relié à une fiche client : vérifiez-le avant de valider.": "A price comes from a message Nani sent to a contact not yet linked to a client record: check it before validating.",
   "Un prix proposé est égal à un net interne : il a été laissé vide.": "A proposed price equals an internal net: it was left empty.",
   "Un montant interne (net, marge ou commission) est dans la réponse. À retirer.": "An internal amount (net, margin or commission) is in the reply. Remove it.",
   "« {nom} » écrit par le contact": "“{nom}” written by the contact",
@@ -173,7 +171,6 @@ export const EN = {
   "La conversation WhatsApp du client n'est plus disponible : utilisez l'envoi habituel.": "The client's WhatsApp chat is no longer available: use the usual sending.",
   "Voucher envoyé depuis Gestion (image non gardée)": "Voucher sent from Gestion (image not kept)",
   // Lot 2 des audits du 20.11.2026 (confort de Nani : WhatsApp et Assistant)
-  "Nom du client ou dossier": "Client name or file",
   "Chercher une conversation": "Search a conversation",
   "Aucune conversation pour « {q} ».": "No conversation for “{q}”.",
   "Retour à la conversation WhatsApp": "Back to the WhatsApp chat",
@@ -492,10 +489,8 @@ export const EN = {
   "un texte vide": "an empty text",
   "un texte trop long": "a text that is too long",
   "Envoyée, en préparation": "Sent, being prepared",
-  "Prête, Jérémy relit": "Ready, Jérémy is reviewing",
   "Acceptée, en ligne": "Accepted, online",
   "Non retenue": "Not kept",
-  "En attente de Jérémy": "Waiting for Jérémy",
   "Je lis les réglages": "Reading the settings",
   "Je prépare le réglage": "Preparing the setting",
   "Je prépare la demande d'amélioration": "Preparing the improvement request",
@@ -4146,7 +4141,6 @@ export const EN = {
   "Copie impossible : sélectionnez le texte et copiez-le.": "Copy failed: select the text and copy it.",
   "Copier la réponse": "Copy the reply",
   "Course du {date}": "Ride on {date}",
-  "Course samedi : pickup à {hotel}, rendez-vous à 16:00, une heure d'attente, puis {aeroport}.": "Ride on Saturday: pickup at {hotel}, appointment at 16:00, one hour of waiting, then {aeroport}.",
   "Heure sans source dans la conversation : {v}. À vérifier.": "Time with no source in the conversation: {v}. Please check.",
   "Je calcule le temps de route": "Working out the driving time",
   "Je calcule les horaires de la course": "Working out the ride times",
@@ -4808,3 +4802,7 @@ for (const [k, v] of Object.entries(EN_NUIT)) if (!(k in EN)) EN[k] = v;
 // Écran WhatsApp fluide (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_FLUIDE } from "./i18n-en-fluide.mjs";
 for (const [k, v] of Object.entries(EN_FLUIDE)) if (!(k in EN)) EN[k] = v;
+
+// L'Assistant qui tient quand on change de fenêtre (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_ASSISTANT_FLUIDE } from "./i18n-en-assistant-fluide.mjs";
+for (const [k, v] of Object.entries(EN_ASSISTANT_FLUIDE)) if (!(k in EN)) EN[k] = v;

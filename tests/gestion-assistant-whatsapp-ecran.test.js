@@ -45,7 +45,7 @@ test("demander : la demande « question » passe par la clé de « Créer le dos
   const vue = lire("src/gestion/js/views/agent.mjs");
   // La question n'est envoyée qu'au clic (question rapide ou bouton Envoyer) : ouvrir ne fait qu'afficher les questions rapides.
   assert.match(vue, /if \(questionWa\) \{\n\s+depuisWhatsAppEcran = true;\n\s+dessinerFil\(\{ forcer: true \}\);\n\s+\}/);
-  assert.match(vue, /whatsapp_mode: "question", whatsapp_pieces: \[\], texte \}/);
+  assert.match(vue, /whatsapp_mode: "question", whatsapp_pieces: \[\], texte, envoi_id: envoiId \}/);
   assert.deepEqual(R.QUESTIONS_RAPIDES, ["Qu'y a-t-il à faire ?", "Résume", "Prépare les dossiers"]);
 });
 

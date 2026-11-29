@@ -262,7 +262,8 @@ ok(!(await un("select count(*)::int n from pg_proc where proname in ('prendre_ag
 ok((await un("select count(*)::int n from agent_messages where conversation_id = $1", [cN.id])).n === 3, "retour : aucun message supprimé");
 const KR = await carte("nani", cN.id);
 ok((await prendre("nani", KR)) === true && (await prendre("nani", KR)) === false, "retour : la carte se prend comme avec la migration 120");
-ok(!(await db.query("select tablename from pg_publication_tables where pubname = 'supabase_realtime'")).rows.some((r) => r.tablename.startsWith("agent_")), "retour : plus de temps réel sur l'Assistant");
+// Le brouillon et la pastille (migrations 142 et 143, PR 372) gardent leur temps réel : le retour de la 133 ne les retire pas.
+ok(!(await db.query("select tablename from pg_publication_tables where pubname = 'supabase_realtime'")).rows.some((r) => r.tablename.startsWith("agent_") && !["agent_brouillons", "agent_reponses_non_vues"].includes(r.tablename)), "retour : plus de temps réel sur les conversations et les cartes de l'Assistant");
 await db.exec(lire(MIG));
 ok((await voit("admin")).includes(cN.id), "et la 133 se repose après le retour");
 

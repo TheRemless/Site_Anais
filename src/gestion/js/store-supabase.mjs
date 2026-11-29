@@ -451,7 +451,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // table remonte ; l'écran relit avec sa session (RLS). Sans la migration, le canal ne reçoit rien : l'écran relit à chaque échange.
     ecouterAgent(rappel) {
       if (canalAgent) canalAgent.arreter();
-      const moi = canalFiable("gestion-agent", ["agent_conversations", "agent_cartes"], rappel);
+      const moi = canalFiable("gestion-agent", ["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"], rappel);
       canalAgent = moi;
       return () => {
         moi.arreter();
@@ -1093,6 +1093,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if (done) break;
       }
       return fini ? { ok: true } : { erreur: "coupure" };
+    },
+    // ---- Assistant, vague 2 (PR 372, migrations 142 et 143) : brouillon partagé et pastille de fin de réponse. Table ou fonction absente
+    // (migration pas encore passée) : liste vide ou rien, l'écran reste sur le brouillon de l'onglet et la pastille de la visite.
+    async agentBrouillons(entiteId) {
+      const { data, error } = await sb.from("agent_brouillons").select("conversation_id, texte, pieces, maj_le").eq("entite_id", entiteId);
+      if (error) {
+        if (["42P01", "PGRST205"].includes(error.code)) return [];
+        throw new Error(error.message);
+      }
+      return data || [];
+    },
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
+      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces, p_frappe_le: frappe_le });
+      if (error) {
+        if (["42883", "PGRST202"].includes(error.code)) return { ok: false, raison: "migration_manquante" };
+        throw new Error(error.message);
+      }
+      return data || { ok: false };
+    },
+    async agentReponsesNonVues() {
+      const { data, error } = await sb.from("agent_reponses_non_vues").select("conversation_id, entite_id, resultat, fini_le");
+      return error ? [] : data || [];
+    },
+    async agentReponseVue(conversationId) {
+      await sb.rpc("agent_reponse_vue", { p_conversation: conversationId });
     },
     // Assistant IA (fonction « assistant ») : appelé avec la session de la personne, qui vérifie ses droits côté serveur.
     // Renvoie toujours un objet : la réponse, ou { erreur } avec le code rendu par la fonction (droit, limite, indisponible).
