@@ -1005,12 +1005,16 @@ export const RE_PARTAGE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:partag\p{L}*|
 export const estPrive = (prestation, reservation) => RE_PRIVE.test(`${(prestation && prestation.groupe) || ""} ${(prestation && prestation.libelle) || ""} ${(reservation && reservation.libelle) || ""}`);
 
 // Ramassage partagé (Jérémy, 29.11.2026) : le chauffeur prend d'autres clients en route, l'heure de pickup se donne « around ». Même lecture
-// que les cases du voucher : « Join Tour » pour un tour ou une activité, « Shared Minivan » pour un transfert, et un billet avec pickup (le
-// minivan vers le quai). Un tour privé, un taxi ou un minivan privé et une location gardent une heure ferme.
+// que les cases du voucher : « Join Tour » pour un tour ou une activité, « Shared Minivan » pour un transfert. Un tour privé, un taxi ou un
+// minivan privé et une location gardent une heure ferme. Sans lieu de ramassage saisi sur la réservation, personne ne passe prendre le client :
+// rien d'approximatif (relecture de la PR 383, R383-02). Un billet donné au quai garde l'heure du bateau.
+const RE_QUAI = /(?<!\p{L})(?:piers?|quais?|jett(?:y|ies)|wharf|port)(?!\p{L})/iu;
+const memeLieu = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 export function ramassagePartage({ type = "", prestation = null, reservation = null, trajet = null } = {}) {
   const dt = (reservation && reservation.details) || {};
-  if (!type || type === "location") return false;
-  if (type === "billet") return true;
+  const lieu = String((reservation && reservation.lieu_pickup) || "").trim();
+  if (!type || type === "location" || !lieu) return false;
+  if (type === "billet") return !RE_QUAI.test(lieu) && !memeLieu(lieu, dt.embarquement);
   if (type === "transfert") return (dt.type_transfert || typeTransfert(prestation, reservation, trajet)) === "partage";
   return !(dt.type_tour ? dt.type_tour === "prive" : estPrive(prestation, reservation));
 }

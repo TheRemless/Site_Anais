@@ -28,3 +28,17 @@ test("R383-09 : privé et partagé se lisent sur des mots entiers, jamais « non
   assert.equal(type("x", { mode: "Private minivan" }), "minivan");
   assert.equal(type("x", { mode: "Private taxi" }), "taxi");
 });
+
+// ---- R383-02 ----
+test("R383-02 : sans lieu de ramassage, ou au quai, l'heure reste ferme (billet compris)", async () => {
+  const sans = await rendre("excursions", "billet_partage_sans_pickup");
+  assert.ok(!autour(sans), JSON.stringify(lignesPickup(sans)));
+  assert.ok(sans.voucher.includes("Hotel Pickup: at 08:00"), sans.voucher.join(" | "));
+  for (const quai of ["Saladan Pier", "Quai de Koh Exemple", "Exemple Jetty", "Port de Koh Exemple"]) {
+    const r = await rendre("excursions", "billet_partage_pickup", { lieu_pickup: quai });
+    assert.ok(!autour(r), `${quai} : ${JSON.stringify(lignesPickup(r))}`);
+  }
+  const tourSansLieu = await rendre("excursions", "tour_bateau", { lieu_pickup: "" });
+  assert.ok(!autour(tourSansLieu), "sans lieu saisi sur la réservation, rien d'approximatif");
+  assert.equal(O.ramassagePartage({ type: "bateau", prestation: { groupe: "Join tour" }, reservation: { lieu_pickup: "  " } }), false);
+});
