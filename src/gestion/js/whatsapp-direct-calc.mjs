@@ -98,13 +98,19 @@ export function cacheFils({ max = 15 } = {}) {
 export const surPlacePossible = ({ affichee = "", voulue = "" } = {}) => (affichee || "") === (voulue || "");
 
 // Longues conversations : le fil ne montre que les FENETRE_MESSAGES derniers messages, puis s'agrandit d'autant à chaque « plus anciens ».
-// Le message cité par l'adresse (lien de l'Assistant) est toujours dans la fenêtre. Rend { debut, caches } : l'index du premier montré et le
-// nombre de messages plus anciens non montrés.
+// La fenêtre est ancrée sur la date du plus ancien message montré (`depuis`) : un message qui arrive s'ajoute en bas sans faire sortir celui du
+// haut (sinon le fil raccourcit par le haut à chaque message, mesuré le 29.11.2026). Le message cité par l'adresse (lien de l'Assistant) est
+// toujours dans la fenêtre. Rend { debut, caches, depuis } : l'index du premier montré, le nombre de plus anciens non montrés, et l'ancre.
 export const FENETRE_MESSAGES = 150;
-export function fenetreMessages(messages, { taille = FENETRE_MESSAGES, cible = "" } = {}) {
+export function fenetreMessages(messages, { taille = FENETRE_MESSAGES, cible = "", depuis = "" } = {}) {
   const n = (messages || []).length;
   let debut = Math.max(0, n - Math.max(1, taille));
+  if (depuis) {
+    const borne = Date.parse(depuis);
+    const i = messages.findIndex((m) => temps(m) >= borne);
+    debut = i < 0 ? debut : i;
+  }
   const i = cible ? messages.findIndex((m) => m.id === cible) : -1;
   if (i >= 0 && i < debut) debut = Math.max(0, i - 10);
-  return { debut, caches: debut };
+  return { debut, caches: debut, depuis: n ? messages[debut].envoye_le : "" };
 }

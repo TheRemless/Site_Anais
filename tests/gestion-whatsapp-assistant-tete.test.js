@@ -69,7 +69,7 @@ test("carte « dossier » depuis WhatsApp : le numéro complet de la conversatio
 
 test("écran WhatsApp : « Assistant » dans l'en-tête collé, 44 px, un seul départ par toucher ; numéro dans l'Assistant ; anglais", () => {
   const wa = fs.readFileSync(new URL("../src/gestion/js/views/whatsapp.mjs", import.meta.url), "utf8");
-  const tete = wa.slice(wa.indexOf("function enTete(c, prop)"), wa.indexOf("function enTete(c, prop)") + 1200);
+  const tete = wa.slice(wa.indexOf("function enTete(c, prop)"), wa.indexOf("function enTete(c, prop)") + 2400);
   assert.match(tete, /boutonAssistantTete\(c, prop\)/);
   assert.match(wa, /function boutonAssistantTete[\s\S]{0,200}if \(!boutonDemander\(c, prop\)\) return null;/);
   assert.match(wa, /if \(bouton\.disabled\) return;/);

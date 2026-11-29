@@ -282,6 +282,8 @@ export function creer() {
   };
   charge();
   const ecouteurs = new Set();
+  // Canal WhatsApp de la démonstration (bouchon de mesure) : son rappel, son état, et qui prévenir de cet état.
+  let canalDemo = null;
 
   // Résumé d'un dossier, comme le tient la base : seul le droit « montants » donne accès aux chiffres.
   const avecResume = (d, finances) => {
@@ -783,11 +785,38 @@ export function creer() {
     // Boîte WhatsApp. En direct comme le reste de la démo (même liste d'écouteurs, prévenue à chaque écriture d'un autre onglet).
     ecouterWhatsApp(tables, rappel, { surEtat = () => {} } = {}) {
       const arreter = this.ecouter(tables, rappel);
-      // Pas de Realtime en démonstration : le « canal » est toujours là, aucun repli ni pastille.
+      // Pas de Realtime en démonstration : le « canal » est toujours là, aucun repli ni pastille, sauf coupure simulée (bouchon ci-dessous).
+      canalDemo = { rappel, surEtat, etat: "abonne" };
       setTimeout(() => surEtat("abonne"), 0);
-      return arreter;
+      return () => {
+        arreter();
+        canalDemo = null;
+      };
     },
-    etatDirect: () => ({ direct: "abonne", whatsapp: "abonne" }),
+    etatDirect: () => ({ direct: "abonne", whatsapp: canalDemo ? canalDemo.etat : "abonne" }),
+    // Bouchon du canal WhatsApp (29.11.2026, mesure de l'écran fluide, scripts/whatsapp-mesure-demo.js) : un événement Realtime avec sa charge
+    // utile, comme Supabase la donne (eventType, new, old). Canal coupé : l'événement est perdu, comme en vrai (aucun rejeu à la reconnexion).
+    simulerEvenementWhatsApp(table, charge) {
+      if (!canalDemo || canalDemo.etat !== "abonne") return false;
+      canalDemo.rappel(table, charge);
+      return true;
+    },
+    // L'état du canal simulé : « coupe » (CHANNEL_ERROR, TIMED_OUT, CLOSED), « reconnexion », « abonne ».
+    simulerCanalWhatsApp(etatCanal) {
+      if (!canalDemo) return false;
+      canalDemo.etat = etatCanal;
+      canalDemo.surEtat(etatCanal);
+      return true;
+    },
+    // Un statut d'envoi qui change (sent, finalized, read), annoncé par le canal simulé.
+    async simulerStatutWhatsApp(messageId, statut) {
+      const m = data.whatsapp_messages.find((x) => x.id === messageId);
+      if (!m) return null;
+      Object.assign(m, { statut_envoi: statut, statut_le: new Date().toISOString() });
+      sauve();
+      this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "UPDATE", new: { id: m.id, conversation_id: m.conversation_id } });
+      return structuredClone(m);
+    },
     async reveillerDirect() {},
     // Relecture ciblée de la boîte WhatsApp, avec les mêmes droits que le chargement complet.
     async chargerWhatsApp() {
@@ -806,11 +835,12 @@ export function creer() {
       const voulus = new Set(ids || []);
       return structuredClone(data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && voulus.has(m.id)));
     },
-    async whatsappMessages(conversationId, { limite = 500 } = {}) {
+    async whatsappMessages(conversationId, { limite = 500, avant = "" } = {}) {
       if (!conversationLue(conversationId)) return [];
-      const tous = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le));
+      const borne = avant ? Date.parse(avant) : Infinity;
+      const tous = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && Date.parse(m.envoye_le) < borne).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le));
       // Comme la base : les plus récents seulement quand on en demande moins (repli de l'écran WhatsApp).
-      return structuredClone(limite < 500 ? tous.slice(-limite) : tous);
+      return structuredClone(limite < 500 || avant ? tous.slice(-Math.min(500, limite)) : tous);
     },
     // Comme whatsapp_rechercher (migration 67) : seulement les conversations que la personne lit, jamais un contact personnel (PR B).
     async whatsappRechercher(q, { lim = 20 } = {}) {
@@ -943,7 +973,8 @@ export function creer() {
       return image;
     },
     // Démonstration : un message du client arrive dans une conversation, comme l'écrirait le webhook (vérifier le défilement en direct).
-    async simulerMessageWhatsApp(conversationId, { texte = "Another photo for you!", photo = true } = {}) {
+    // `direct` : annoncé par le canal simulé avec sa charge utile (message et conversation), au lieu de prévenir tous les écouteurs.
+    async simulerMessageWhatsApp(conversationId, { texte = "Another photo for you!", photo = true, direct = false } = {}) {
       const c = data.whatsapp_conversations.find((x) => x.id === conversationId);
       if (!c) return null;
       const le = new Date().toISOString();
@@ -951,9 +982,12 @@ export function creer() {
       const medias = photo ? [{ type: "image", mime: "image/jpeg", legende: null, nom: `photo-${n}.jpg`, chemin: `demo/photos/${n}-1200x900.svg`, statut: "copie", taille: 120000 }] : [];
       const m = { id: uid(), conversation_id: c.id, sens: "entrant", origine: "client", type: photo ? "image" : "text", texte: photo ? null : texte, medias, envoye_le: le, recu_le: le, modifie_le: null, supprime_le: null };
       data.whatsapp_messages.push(m);
-      Object.assign(c, { dernier_message_le: le, dernier_sens: "entrant", updated_at: le }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
+      Object.assign(c, { dernier_message_le: le, dernier_sens: "entrant", updated_at: le, non_lus: (Number(c.non_lus) || 0) + 1 }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
       sauve();
-      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      if (direct) {
+        this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
+        this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
+      } else setTimeout(() => ecouteurs.forEach((f) => f()), 0);
       return structuredClone(m);
     },
     // Rien ne part en démonstration.

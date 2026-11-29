@@ -90,14 +90,19 @@ test("fils gardés en mémoire : 15 au plus, sans bulle « envoi… », le plus 
   assert.equal(c.taille(), 3);
 });
 
-test("longue conversation : les 150 derniers messages, le message cité toujours dedans", async () => {
+test("longue conversation : les 150 derniers messages, ancrés (un message reçu ne fait rien sortir en haut), le message cité toujours dedans", async () => {
   const { fenetreMessages, FENETRE_MESSAGES } = await D();
   const liste = Array.from({ length: 500 }, (_, i) => msg(`m${i}`, i));
   assert.equal(FENETRE_MESSAGES, 150);
-  assert.deepEqual(fenetreMessages(liste), { debut: 350, caches: 350 });
-  assert.deepEqual(fenetreMessages(liste, { taille: 300 }), { debut: 200, caches: 200 });
-  assert.deepEqual(fenetreMessages(liste, { cible: "m40" }), { debut: 30, caches: 30 }, "le lien de l'Assistant vers un vieux message l'ouvre");
-  assert.deepEqual(fenetreMessages(liste.slice(0, 20)), { debut: 0, caches: 0 });
+  const f = fenetreMessages(liste);
+  assert.deepEqual([f.debut, f.caches, f.depuis], [350, 350, liste[350].envoye_le]);
+  assert.equal(fenetreMessages(liste, { taille: 300 }).debut, 200);
+  assert.equal(fenetreMessages(liste, { cible: "m40" }).debut, 30, "le lien de l'Assistant vers un vieux message l'ouvre");
+  assert.equal(fenetreMessages(liste.slice(0, 20)).debut, 0);
+  // Ancrée : un message de plus en bas, le premier montré reste le même (mesuré : sans ancre, le fil raccourcissait par le haut, CLS 0,24).
+  const plus = [...liste, msg("m500", 500)];
+  assert.equal(fenetreMessages(plus, { depuis: f.depuis }).debut, 350);
+  assert.equal(fenetreMessages(plus, { depuis: liste[100].envoye_le }).debut, 100, "fil agrandi vers le haut");
 });
 
 test("sur place seulement pour la même conversation", async () => {
@@ -228,21 +233,19 @@ test("signature : la hauteur d'un champ, un bloc déplié et la ligne touchée n
 test("app.mjs : un événement WhatsApp met l'écran à jour sur place, sans redessin complet ni attente de la fin d'une saisie", () => {
   const app = source("src/gestion/js/app.mjs");
   assert.match(app, /const changementWhatsApp = \(table, charge\) => \{\n    evenementsWhatsApp\.push\(lireEvenement\(table, charge\)\);/);
-  assert.match(app, /const plan = redessiner \? \{ tout: !!ouverte \} : \{ \.\.\.planMessages\(evenements, ouverte\), recents: recents && !!ouverte \};/);
-  assert.match(app, /if \(await majWhatsAppSurPlace\(plan\)\) retenir\(false\);\n      else if \(ecranLibre\(\)\) window\.dispatchEvent\(new HashChangeEvent\("hashchange"\)\);/);
+  assert.match(app, /const plan = redessiner \? \{ tout: !!ouverte, ids: \[\], retires: \[\] \} : \{ \.\.\.planMessages\(evenements, ouverte\), recents: recents && !!ouverte \};/);
   // La synchronisation complète et le redessin retenu passent aussi par la mise à jour sur place.
-  assert.match(app, /if \(aRedessiner && etat\.session && \(await majWhatsAppSurPlace\(\)\)\) \{/);
-  assert.match(app, /if \(await majWhatsAppSurPlace\(\)\) return void \(retenir\(false\), \(annoncer = false\)\);/);
+  assert.match(app, /if \(aRedessiner && etat\.session && \(await actualiserEcran\("synchro"\)\)\) \{/);
+  assert.match(app, /if \(await actualiserEcran\("synchro"\)\) return void \(retenir\(false\), \(annoncer = false\)\);/);
   // Repli (canal coupé) : les 50 derniers messages du fil ouvert sont relus aussi, pour les statuts, sans relire tout le fil.
   assert.match(app, /relireWhatsApp\(\{ recents: surWhatsApp\(\) \}\), ms\)/);
-  assert.match(source("src/gestion/js/views/whatsapp.mjs"), /await etat\.store\.whatsappMessages\(idOuvert, \{ limite: 50 \}\);/);
+  assert.match(source("src/gestion/js/views/whatsapp.mjs"), /await lire\(etat\.store\.whatsappMessages\(idOuvert, \{ limite: 50 \}\)\);/);
   assert.match(source("src/gestion/js/store-supabase.mjs"), /const max = Math\.min\(500, Math\.max\(1, Number\(limite\) \|\| 500\)\);/);
   // Une demande du site arrivée reste annoncée sur l'écran WhatsApp.
   assert.match(app, /annoncer = false;\n      if \(arrivees\) annoncerArrivees\(arrivees\);/);
-  // Pas de squelette d'une conversation à l'autre.
-  assert.match(app, /const attente = hash !== derniereVue && !memeEcranWhatsApp \?/);
-  // Passer d'une conversation à l'autre garde la liste (integrer).
-  assert.match(app, /const integre = typeof noeud\.integrer === "function" \? noeud\.integrer\(\) : null;/);
+  assert.match(app, /if \(await actualiserEcran\(redessiner \? "retour" : "direct", plan\)\) retenir\(false\);/);
+  // Rafale : le lot ne se repousse pas.
+  assert.match(app, /if \(attenteWhatsApp\) return;/);
 });
 
 test("store : la charge utile Realtime suit le nom de la table ; lecture de quelques messages par identifiant, droits compris", async () => {
@@ -282,7 +285,100 @@ test("un geste qui finit après une navigation ne redessine pas l'écran suivant
 test("mémoire de l'écran : une autre personne connectée dans le même onglet repart de zéro (fils, brouillons, envois)", () => {
   const vue = source("src/gestion/js/views/whatsapp.mjs");
   const g = vue.slice(vue.indexOf("function garderSession()"), vue.indexOf("function garderSession()") + 500);
-  for (const x of ["fils.vider()", "filAffiche = null", "brouillons.clear()", "envoisIncertains.clear()", "aRetirer.clear()", "taillesFenetre.clear()"]) assert.ok(g.includes(x), x);
-  assert.match(vue, /suivreVisibilite\(\);\n  garderSession\(\);/);
+  for (const x of ["fils.vider()", "filAffiche = null", "brouillons.clear()", "textesEnvoyes.clear()", "envoisIncertains.clear()", "aRetirer.clear()", "ancresFenetre.clear()", "debutAtteint.clear()"]) assert.ok(g.includes(x), x);
+  assert.match(vue, /  garderSession\(\);\n  const \{ conversation: idOuvert \} = lireAdresse\(location\.hash\);/);
+  assert.match(vue, /if \(\(etat\.session \? etat\.session\.id : null\) !== sessionVue\) return false;\n  const adresse = lireAdresse/, "naviguer non plus");
   assert.match(vue, /if \(\(etat\.session \? etat\.session\.id : null\) !== sessionVue\) return false;/, "pas de mise à jour sur place pour une autre session");
+});
+
+// ---- Contrat de routeur (complément de l'orchestration, 29.11.2026) ---------------------------------------------------------------------
+test("routeur : naviguer et actualiser seulement si l'écran monté les définit ; les autres écrans sont rendus exactement comme avant", () => {
+  const app = source("src/gestion/js/app.mjs");
+  const aff = app.slice(app.indexOf("async function afficher()"), app.indexOf("// Badges du menu"));
+  // naviguer : seulement pour la même route, sur l'écran encore monté, et seulement si la méthode rend exactement true.
+  assert.match(aff, /if \(monte && monte\.dataset && monte\.dataset\.route === cleRoute && typeof monte\.naviguer === "function"\) \{/);
+  assert.match(aff, /pris = monte\.naviguer\(hash\) === true;/);
+  assert.match(aff, /if \(pris\) \{\n      \/\/ [^\n]+\n      \+\+rendu;\n      return void finirAffichage\(principal, monte, cleRoute, hash\);/);
+  // Rendu complet inchangé pour tous : squelette, remplacement, route notée, puis la même fin d'affichage qu'avant.
+  assert.match(aff, /const attente = hash !== derniereVue \? setTimeout\(\(\) => moi === rendu && principal\.replaceChildren\(squelette\(4\)\), 150\) : null;/);
+  assert.match(aff, /  principal\.replaceChildren\(noeud\);\n[^\n]+\n  if \(noeud\.dataset\) noeud\.dataset\.route = cleRoute;/);
+  const fin = app.slice(app.indexOf("function finirAffichage("), app.indexOf("// Badges du menu"));
+  for (const x of ["nouvelEcran();", "document.title =", "restaurerDefilement(hash);", 'if (typeof noeud.apresInsertion === "function") noeud.apresInsertion();', "indicesDefilement(principal);", "derniereVue = hash;", "majBadges();"]) assert.ok(fin.includes(x), x);
+  // actualiser : appelé à la place du hashchange synthétique, seulement s'il existe et rend true.
+  const act = app.slice(app.indexOf("async function actualiserEcran("), app.indexOf("function surveillerDonnees()"));
+  assert.match(act, /if \(!vue \|\| typeof vue\.actualiser !== "function"\) return false;/);
+  assert.match(act, /return \(await vue\.actualiser\(\{ \.\.\.plan, raison \}\)\) === true;/);
+  // Aucun autre écran que WhatsApp ne définit ces méthodes dans cette PR (l'Assistant les ajoute de son côté).
+  const vues = fs.readdirSync(path.join(RACINE, "src/gestion/js/views")).filter((f) => f.endsWith(".mjs") && !/^whatsapp|^agent/.test(f));
+  for (const f of vues) assert.doesNotMatch(source(`src/gestion/js/views/${f}`), /\.naviguer = |\.actualiser = /, f);
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /vue\.actualiser = \(o = \{\}\) => actualiserWhatsApp\(o\);\n  vue\.naviguer = \(\) => naviguerWhatsApp\(vue\);/);
+});
+
+test("naviguer : liste gardée, fil changé ; jamais lu : en-tête et squelette tout de suite, puis relecture ; introuvable : rendu complet", () => {
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  const nav = vue.slice(vue.indexOf("function naviguerWhatsApp("), vue.indexOf("// Les lignes de la liste affichée"));
+  assert.match(nav, /if \(id && !existe\) return false;/);
+  assert.match(nav, /if \(cible && !\(enMemoire \|\| \[\]\)\.some\(\(m\) => m\.id === cible\)\) return false;/, "message cité hors mémoire : rendu complet qui le charge");
+  assert.match(nav, /const chargement = !!id && !enMemoire;/);
+  assert.match(nav, /setTimeout\(\(\) => actualiserWhatsApp\(\{ tout: true \}\), 0\);/);
+  assert.match(vue, /chargement \? h\("div", \{ class: "wa-squelette", "data-cle": "chargement" \}, squelette\(5, \{ cartes: false \}\)\) : null,/);
+  assert.match(vue, /if \(!erreur && !chargement\) fils\.garder\(ouverte\.id, messages\);/, "un fil en chargement n'est jamais gardé vide");
+  // La route posée par app.mjs survit à l'intégration (sinon le changement suivant referait l'écran).
+  assert.match(vue, /const route = live\.dataset\.route;\n  copierAttributs\(live, vue\);\n  if \(route\) live\.dataset\.route = route;/);
+});
+
+test("statut sur place : « remis » puis « lu » changent la ligne de l'heure, la bulle (et sa photo) reste ; l'état « envoi… » suit l'heure", () => {
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /base: `\$\{langue\}\|\$\{empreinteMessage\(\{ \.\.\.m, statut_envoi: null, statut_le: null, erreur_envoi: null \}\)\}`/);
+  assert.match(vue, /vivante\.empreinteBase === base && !estNonTransmis\(m\) && majStatutSurPlace\(vivante, m, empreinte\)/);
+  assert.match(vue, /const empreinte = m\.origine === "gestion" \? `\$\{fixe\}\|\$\{envoiAVerifier\(m\) \|\| ""\}` : fixe;/, "30 s plus tard, « envoi… » devient « envoi non confirmé » sur la bulle");
+  const maj = vue.slice(vue.indexOf("function majStatutSurPlace("), vue.indexOf("function bulleMessage("));
+  assert.match(maj, /metaV\.replaceWith\(metaN\);/);
+  assert.doesNotMatch(maj, /blocMedia|wa-image/, "les photos ne sont jamais refaites");
+});
+
+test("long fil revenu en bas : la fenêtre revient aux 150 derniers ; page précédente lue à la base par curseur", () => {
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  const r = vue.slice(vue.indexOf("function reduireFenetre("), vue.indexOf("// Conversations dont le tout premier"));
+  assert.match(r, /if \(messages\.length - debut <= 2 \* FENETRE_MESSAGES\) return false;/);
+  assert.match(vue, /if \(idOuvert && colle\) reduireFenetre\(idOuvert, messages\);/);
+  assert.match(vue, /await etat\.store\.whatsappMessages\(c\.id, \{ avant: plusAncien\.envoye_le, limite: FENETRE_MESSAGES \}\)/);
+  const sb = source("src/gestion/js/store-supabase.mjs");
+  assert.match(sb, /return avantLe \? q\.lt\("envoye_le", avantLe\) : q;/);
+});
+
+test("bouchon du canal en démonstration : charge utile comme Supabase, événement perdu quand le canal est coupé, état suivi par l'écran", async () => {
+  const local = source("src/gestion/js/store-local.mjs");
+  assert.match(local, /simulerEvenementWhatsApp\(table, charge\) \{\n      if \(!canalDemo \|\| canalDemo\.etat !== "abonne"\) return false;/);
+  assert.match(local, /etatDirect: \(\) => \(\{ direct: "abonne", whatsapp: canalDemo \? canalDemo\.etat : "abonne" \}\),/);
+  assert.match(local, /this\.simulerEvenementWhatsApp\("whatsapp_messages", \{ eventType: "INSERT", new: \{ id: m\.id, conversation_id: c\.id \} \}\);/);
+});
+
+test("défauts vus aux captures : retour du canal sans conversation ouverte, lecture qui ne répond pas, première ouverture figée", () => {
+  const app = source("src/gestion/js/app.mjs");
+  // Canal rétabli sur la liste (aucune conversation ouverte) : le plan a toujours ses listes (avant : exception « reading 'length' »).
+  assert.match(app, /redessiner \? \{ tout: !!ouverte, ids: \[\], retires: \[\] \}/);
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  // Une lecture ne retient jamais la file des mises à jour : 12 s au plus, abandonnée en changeant de conversation.
+  assert.match(vue, /export const DELAI_LECTURE_MS = 12000;/);
+  assert.match(vue, /return Promise\.race\(\[promesse, abandon, delai\]\)\.finally\(\(\) => clearTimeout\(minuterie\)\);/);
+  for (const appel of ["lire(etat.store.whatsappMessages(idOuvert))", "lire(etat.store.whatsappMessagesIds(idOuvert, plan.ids))"]) assert.ok(vue.includes(appel), appel);
+  assert.match(vue, /\/\/ Une lecture encore en route pour la conversation d'avant ne retient plus rien\.\n  abandonner\(\);/);
+  // Première ouverture : l'écran ne fait plus attendre la lecture (sauf message cité, borné à 12 s).
+  assert.match(vue, /else \(chargement = true\), \(depuisCache = true\);/);
+  assert.match(vue, /else if \(cible\) lu = await Promise\.race\(\[lireMessages\(idOuvert\), new Promise\(\(ok\) => setTimeout\(/);
+  // Lecture ratée : message et « Réessayer ».
+  assert.match(vue, /tr\("Réessayer"\)\)\) : null,/);
+  // Une rafale s'affiche au fil de l'eau (le lot ne se repousse pas).
+  assert.match(app, /if \(attenteWhatsApp\) return;/);
+});
+
+test("téléphone : la pastille « Mise à jour toutes les 5 s » est aussi dans l'en-tête du fil ; le bandeau hors connexion ne couvre pas la barre d'action", () => {
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /h\("span", \{ class: "wa-direct wa-direct-fil", role: "status"/);
+  const css = source("src/gestion/css/app.css");
+  assert.match(css, /\.wa-direct-fil:not\(\[hidden\]\) \+ \.wa-numero \{ display: none; \}/);
+  assert.match(css, /html\.synchro-visible:not\(\.clavier\) \.wa-prop-actions, html\.synchro-visible:not\(\.clavier\) \.wa-sans-reponse\.avec-bouton \{ bottom: calc\(var\(--barre-basse\) \+ var\(--haut-synchro, 32px\)\); \}/);
+  assert.doesNotMatch(css.slice(css.indexOf(".wa-direct[hidden]"), css.indexOf(".wa-direct[hidden]") + 900), /:has\(/, "pas de :has() (iOS 15.0 à 15.3)");
 });

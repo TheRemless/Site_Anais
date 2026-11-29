@@ -260,7 +260,10 @@ test("branchement : route, menu avec badge, direct sur un canal à part, réglag
   assert.match(vue, /En démo, rien n'est envoyé\./);
   assert.match(vue, /modifier\("whatsapp_conversations", c\.id, \{ non_lus: 0 \}\)/, "ouvrir la conversation la marque lue");
   assert.match(vue, /if \(!c \|\| document\.visibilityState !== "visible"\) return false;/, "seulement l'onglet visible");
-  assert.match(vue, /document\.addEventListener\("visibilitychange"/, "marquée au retour sur l'onglet");
+  // Retour sur l'onglet (29.11.2026) : la relecture du retour (app.mjs, raison « retour ») passe par la mise à jour sur place, qui marque lu si
+  // l'onglet est visible et le bas du fil en vue ; plus d'écouteur à part avec un délai fixe.
+  assert.match(vue, /if \(idOuvert && colle && document\.visibilityState === "visible"\) void marquerLue\(idOuvert\);/, "marquée au retour sur l'onglet");
+  assert.doesNotMatch(vue, /document\.addEventListener\("visibilitychange"/, "un seul chef d'orchestre du retour (app.mjs)");
   assert.doesNotMatch(vue, /[\u{1F300}-\u{1FAFF}]/u, "pas d'emoji dans l'interface");
 });
 
@@ -622,7 +625,8 @@ test("temps réel : canal Supabase qui se répare (retrait, jeton rafraîchi, r�
 test("temps réel : branchement dans l'outil (attente courte, relecture ciblée, repli, réveil, pastille)", () => {
   const app = source("app.mjs");
   // Un lot d'événements (29.11.2026) : la boîte et seulement les messages annoncés de la conversation ouverte (tests/gestion-whatsapp-fluide.test.js).
-  assert.match(app, /attenteWhatsApp = setTimeout\(\(\) => \{\n      const lot = evenementsWhatsApp;\n      evenementsWhatsApp = \[\];\n      relireWhatsApp\(\{ evenements: lot \}\);\n    \}, ATTENTE_WHATSAPP_MS\);/);
+  // Le lot n'est pas repoussé par une rafale : toutes les 200 ms au plus.
+  assert.match(app, /if \(attenteWhatsApp\) return;\n    attenteWhatsApp = setTimeout\(\(\) => \{\n      attenteWhatsApp = null;\n      const lot = evenementsWhatsApp;\n      evenementsWhatsApp = \[\];\n      relireWhatsApp\(\{ evenements: lot \}\);\n    \}, ATTENTE_WHATSAPP_MS\);/);
   assert.match(app, /appliquerWhatsApp\(await etat\.store\.chargerWhatsApp\(\)\)/);
   assert.doesNotMatch(app.slice(app.indexOf("async function relireWhatsApp")), /^\s*const r = await actualiser\(true\);/m, "plus de relecture complète pour un événement WhatsApp");
   assert.match(app, /repli = setInterval\(\(\) => document\.visibilityState === "visible" && relireWhatsApp\(\{ recents: surWhatsApp\(\) \}\), ms\);/);

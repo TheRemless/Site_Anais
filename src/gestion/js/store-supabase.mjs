@@ -450,14 +450,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // statut_envoi, erreur_envoi (migration 64) : relus sans eux tant que la migration n'est pas appliquée.
     // `inclure` (PR B, « aller au message ») : un message plus ancien que les 500 derniers est chargé quand même, avec une fenêtre autour de
     // lui (FENETRE_MESSAGE avant et après), ajoutée aux 500 derniers. Aussi ancien soit-il, il est trouvé.
-    async whatsappMessages(conversationId, { inclure = "", limite = 500 } = {}) {
+    async whatsappMessages(conversationId, { inclure = "", limite = 500, avant: avantLe = "" } = {}) {
       // `limite` (repli de l'écran WhatsApp, 29.11.2026) : moins de messages, les plus récents ; 500 au plus.
+      // `avant` (pagination vers le passé) : seulement les messages envoyés avant cette date, les plus récents d'abord.
       const max = Math.min(500, Math.max(1, Number(limite) || 500));
       const base = "id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le";
       // repere (migration 100) : relu sans lui tant que la migration n'est pas appliquée.
       // automatique (migration 132) : relu sans lui tant que la migration n'est pas appliquée.
       let colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique`;
-      const requete = (cols) => sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId);
+      const requete = (cols) => {
+        const q = sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId);
+        return avantLe ? q.lt("envoye_le", avantLe) : q;
+      };
       let r = await requete(colonnes).order("envoye_le", { ascending: false }).limit(max);
       if (colonneAbsente(r.error, "automatique")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere`)).order("envoye_le", { ascending: false }).limit(max);
       if (colonneAbsente(r.error, "repere")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le`)).order("envoye_le", { ascending: false }).limit(max);
@@ -742,7 +746,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // n'est pas appliquée. 600 lignes : l'équipe entière tient dans la liste.
       const requete = (colonnes) => sb.from("agent_conversations").select(colonnes).eq("entite_id", entiteId).order("maj_le", { ascending: false }).limit(600);
       const base = "id, entite_id, titre, apercu, dossier_id, statut, cree_le, maj_le, user_id";
-      let { data, error } = await requete(`${base}, whatsapp_conversation_id, reponse_par, reponse_le`);
+      // reponse_etape (migration 140, session Assistant) : l'outil en cours côté serveur ; relue sans elle tant que la migration manque.
+      let { data, error } = await requete(`${base}, whatsapp_conversation_id, reponse_par, reponse_le, reponse_etape`);
+      if (error && colonneAbsente(error, "reponse_etape")) ({ data, error } = await requete(`${base}, whatsapp_conversation_id, reponse_par, reponse_le`));
       if (error && colonneAbsente(error, "reponse_par")) ({ data, error } = await requete(`${base}, whatsapp_conversation_id`));
       if (error && colonneAbsente(error, "whatsapp_conversation_id")) ({ data, error } = await requete(base));
       if (error) return null;

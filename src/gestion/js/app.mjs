@@ -877,14 +877,28 @@ async function afficher() {
     return;
   }
   const principal = document.getElementById("principal");
+  // Contrat de routeur (29.11.2026, écrans WhatsApp et Assistant) : l'écran encore monté pour la même route peut prendre le changement d'adresse
+  // à son compte (`naviguer(hash)` rend true) ; rien n'est alors remplacé (liste gardée, défilement, focus). Sans cette méthode, ou si elle
+  // rend autre chose que true, l'écran est refait comme avant : les autres écrans ne changent pas.
+  const monte = principal.firstElementChild;
+  if (monte && monte.dataset && monte.dataset.route === cleRoute && typeof monte.naviguer === "function") {
+    let pris = false;
+    try {
+      pris = monte.naviguer(hash) === true;
+    } catch (err) {
+      console.warn(err);
+    }
+    if (pris) {
+      // Un rendu complet encore en route pour une adresse précédente est abandonné.
+      ++rendu;
+      return void finirAffichage(principal, monte, cleRoute, hash);
+    }
+  }
   document.documentElement.classList.remove("a-barre-action", "plus-replie");
   const moi = ++rendu;
   let noeud;
   // Une première visite d'un écran télécharge son code : au-delà de 150 ms, un squelette tient la place plutôt qu'un écran figé.
-  // Pas de squelette d'une conversation WhatsApp à l'autre : l'écran affiché reste (la ligne touchée est marquée) et la liste est gardée par
-  // integrer ; un squelette l'effacerait dès que la lecture dépasse 150 ms (29.11.2026).
-  const memeEcranWhatsApp = cleRoute === "whatsapp" && !!principal.querySelector(":scope > .wa");
-  const attente = hash !== derniereVue && !memeEcranWhatsApp ? setTimeout(() => moi === rendu && principal.replaceChildren(squelette(4)), 150) : null;
+  const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && principal.replaceChildren(squelette(4)), 150) : null;
   try {
     noeud = await vue(...hash.match(re).slice(1));
     // Une navigation plus récente a pris le relais pendant le chargement : on abandonne celle-ci.
@@ -897,17 +911,20 @@ async function afficher() {
   } finally {
     clearTimeout(attente);
   }
-  // Un écran qui sait s'intégrer à celui déjà affiché (WhatsApp : passer d'une conversation à l'autre garde la liste telle quelle) le fait ici,
-  // une fois sûr que ce rendu est le dernier ; sinon il remplace l'écran.
-  const integre = typeof noeud.integrer === "function" ? noeud.integrer() : null;
-  if (integre) noeud = integre;
-  else principal.replaceChildren(noeud);
+  principal.replaceChildren(noeud);
+  // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
+  if (noeud.dataset) noeud.dataset.route = cleRoute;
+  // Les pages à deux volets prennent exactement la hauteur restante de la fenêtre, bandeaux éventuels compris.
+  document.documentElement.style.setProperty("--decalage", `${Math.round(principal.getBoundingClientRect().top + window.scrollY + 48)}px`);
+  finirAffichage(principal, noeud, cleRoute, hash);
+}
+
+// Ce qui suit l'affichage d'un écran, qu'il soit neuf ou qu'il ait pris lui-même le changement d'adresse (naviguer).
+function finirAffichage(principal, noeud, cleRoute, hash) {
   // Un nouvel écran : rien n'y est encore touché (un écran de saisie vide ne retient pas le rechargement d'une nouvelle version).
   nouvelEcran();
   principal.className = [noeud.dataset && noeud.dataset.large ? "large" : "", noeud.dataset && noeud.dataset.plein ? "plein" : ""].filter(Boolean).join(" ");
   document.title = `${(noeud.dataset && noeud.dataset.titre) || tr("Gestion")} - ${entiteActive().nom}`;
-  // Les pages à deux volets prennent exactement la hauteur restante de la fenêtre, bandeaux éventuels compris.
-  document.documentElement.style.setProperty("--decalage", `${Math.round(principal.getBoundingClientRect().top + window.scrollY + 48)}px`);
   // L'onglet « Plus » est marqué quand l'écran ouvert n'a pas d'onglet à lui.
   for (const a of document.querySelectorAll("nav [data-cle]")) a.toggleAttribute("aria-current", a.dataset.cle === cleRoute || (a.dataset.cle === "plus" && !ongletsMobiles().includes(cleRoute)));
   document.querySelector(".coque").classList.toggle("avec-plus", ECRANS_AVEC_PLUS.test(hash) && !!document.querySelector(".bouton-plus"));
@@ -1151,13 +1168,15 @@ function ecranLibre() {
   return ecranDeLecture(location.hash) && !saisieEnCours() && !document.querySelector(".modal-fond") && !curseurDansUnChamp();
 }
 suivreSaisies();
-// L'écran WhatsApp se met à jour sur place (29.11.2026) : `mettreAJour` est posé par l'écran lui-même (views/whatsapp.mjs). Rend vrai si c'est
-// fait ; faux si l'écran doit être refait (pas d'écran WhatsApp affiché, autre conversation à l'adresse).
-async function majWhatsAppSurPlace(plan = {}) {
-  const vue = document.querySelector("#principal > .wa");
-  if (!vue || typeof vue.mettreAJour !== "function") return false;
+// Contrat de routeur, second volet (29.11.2026) : des données ont changé, l'écran monté se met à jour lui-même (`actualiser({ raison, … })`,
+// raison « direct », « synchro » ou « retour ») au lieu d'un hashchange synthétique qui le referait en entier. Rend vrai s'il l'a fait ; un
+// écran sans cette méthode est refait comme avant.
+async function actualiserEcran(raison, plan = {}) {
+  const principal = document.getElementById("principal");
+  const vue = principal && principal.firstElementChild;
+  if (!vue || typeof vue.actualiser !== "function") return false;
   try {
-    return await vue.mettreAJour(plan);
+    return (await vue.actualiser({ ...plan, raison })) === true;
   } catch (err) {
     console.warn(err);
     return false;
@@ -1218,7 +1237,7 @@ function surveillerDonnees() {
     const messagesWa = resultat === "modifie" && !/^#\/whatsapp/.test(location.hash) ? nouvellesDemandes(whatsappAvant, whatsappNonLus()) : 0;
     if (messagesWa) annoncerWhatsApp(messagesWa);
     // Écran WhatsApp : mis à jour sur place, même pendant une saisie (le morceau qui a le focus attend, le reste suit).
-    if (aRedessiner && etat.session && (await majWhatsAppSurPlace())) {
+    if (aRedessiner && etat.session && (await actualiserEcran("synchro"))) {
       retenir(false);
       annoncer = false;
       if (arrivees) annoncerArrivees(arrivees);
@@ -1235,7 +1254,7 @@ function surveillerDonnees() {
   // Un redessin retenu par une saisie (fenêtre ouverte, champ en cours) se fait dès qu'elle est finie, sans attendre la relecture suivante.
   setInterval(async () => {
     if (!aRedessiner || !etat.session) return;
-    if (await majWhatsAppSurPlace()) return void (retenir(false), (annoncer = false));
+    if (await actualiserEcran("synchro")) return void (retenir(false), (annoncer = false));
     if (!ecranLibre()) return;
     retenir(false);
     annoncer = false;
@@ -1292,12 +1311,12 @@ function surveillerDonnees() {
     const arrivees = surWhatsApp() ? 0 : nouvellesDemandes(nonLusAvant, whatsappNonLus());
     if (arrivees) annoncerWhatsApp(arrivees);
     const ouverte = surWhatsApp() ? new URLSearchParams(location.hash.split("?")[1] || "").get("c") || "" : "";
-    const plan = redessiner ? { tout: !!ouverte } : { ...planMessages(evenements, ouverte), recents: recents && !!ouverte };
+    const plan = redessiner ? { tout: !!ouverte, ids: [], retires: [] } : { ...planMessages(evenements, ouverte), recents: recents && !!ouverte };
     const messagesAVoir = plan.tout || plan.recents || plan.ids.length > 0 || plan.retires.length > 0;
     if (surWhatsApp() && (messagesAVoir || signatureWhatsApp(etat.brut) !== signatureAvant)) {
       // Sur place : seuls les morceaux changés bougent, le brouillon, le curseur et le défilement restent (views/whatsapp.mjs). Sinon (écran
       // pas encore affiché) : tout de suite s'il n'y a rien à perdre, ou dès que la saisie est finie (voir plus haut).
-      if (await majWhatsAppSurPlace(plan)) retenir(false);
+      if (await actualiserEcran(redessiner ? "retour" : "direct", plan)) retenir(false);
       else if (ecranLibre()) window.dispatchEvent(new HashChangeEvent("hashchange"));
       else retenir(true);
     }
@@ -1311,10 +1330,13 @@ function surveillerDonnees() {
   let evenementsWhatsApp = [];
   // Plusieurs lignes changent ensemble (message, conversation, proposition) : un seul passage après ATTENTE_WHATSAPP_MS, qui relit la boîte et
   // seulement les messages annoncés de la conversation ouverte. La charge utile ne sert qu'à savoir quoi relire (lireEvenement).
+  // Le premier événement ouvre le lot, les suivants s'y ajoutent sans repousser l'échéance : une rafale (20 messages en 2 s) s'affiche au fil de
+  // l'eau, toutes les 200 ms au plus, au lieu d'attendre qu'elle s'arrête (mesuré le 29.11.2026).
   const changementWhatsApp = (table, charge) => {
     evenementsWhatsApp.push(lireEvenement(table, charge));
-    clearTimeout(attenteWhatsApp);
+    if (attenteWhatsApp) return;
     attenteWhatsApp = setTimeout(() => {
+      attenteWhatsApp = null;
       const lot = evenementsWhatsApp;
       evenementsWhatsApp = [];
       relireWhatsApp({ evenements: lot });

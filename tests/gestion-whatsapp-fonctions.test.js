@@ -177,5 +177,6 @@ test("branchement : boutons de l'en-tête, Assistant, voucher, paiement, résum�
   const sb = source("store-supabase.mjs");
   assert.match(sb, /resume, resume_le, paiement_signale, promesse_le/);
   // Migration 133 : relue d'abord avec le verrou de réponse, puis sans lui, puis sans la colonne de la migration 61.
-  assert.match(sb, /whatsapp_conversation_id, reponse_par, reponse_le`\);\n\s+if \(error && colonneAbsente\(error, "reponse_par"\)\)[^\n]+\n\s+if \(error && colonneAbsente\(error, "whatsapp_conversation_id"\)\)/, "relu sans la colonne avant la migration 61");
+  // reponse_etape (migration 140) lue d'abord, puis l'ancienne lecture.
+  assert.match(sb, /whatsapp_conversation_id, reponse_par, reponse_le, reponse_etape`\);\n\s+if \(error && colonneAbsente\(error, "reponse_etape"\)\)[^\n]+\n\s+if \(error && colonneAbsente\(error, "reponse_par"\)\)[^\n]+\n\s+if \(error && colonneAbsente\(error, "whatsapp_conversation_id"\)\)/, "relu sans la colonne avant la migration 61");
 });
