@@ -8,6 +8,7 @@ import * as F from "../supabase/functions/_socle/contexte.js";
 import * as A from "../supabase/functions/assistant/calc.js";
 import * as P from "../src/gestion/js/partenaires-calc.mjs";
 import { lienWhatsApp } from "../src/gestion/js/operations-calc.mjs";
+import * as C from "../src/gestion/js/calc.mjs";
 import { lignes } from "./instantanes/zwald-l4.mjs";
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), "utf8");
@@ -98,7 +99,7 @@ test("Agence Test à Lisbonne : son jour, ses heures d'été et ses liens wa.me"
   assert.equal(lien("351912345678"), "https://wa.me/351912345678?text=x");
   assert.equal(P.chiffres("081-9789025", { thaiLocal: true, contexte: ctx }), "", "un numéro thaï local n'est pas deviné à Lisbonne");
   assert.deepEqual(P.normaliserTelephone("912 345 678", { contexte: ctx }), { numero: "+912345678", raison: "" }, "client : la lecture d'avant, rien n'est ajouté");
-  assert.equal(E.formatMontant(12345.5, "EUR", ctx), `${new Intl.NumberFormat("pt-PT").format(12345.5)} EUR`);
+  assert.equal(E.formatMontant(12345.5, "EUR", ctx), `${new Intl.NumberFormat("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(12345.5)} EUR`);
 });
 
 test("une organisation sans indicatif : aucun numéro de partenaire deviné", () => {
@@ -111,8 +112,15 @@ test("une organisation sans indicatif : aucun numéro de partenaire deviné", ()
 test("montants : apostrophe suisse quelle que soit la version d'Intl, décimales lisibles", () => {
   const ctx = E.contexteDe(ZWALD);
   assert.equal(E.formatNombre(1500000, ctx), "1'500'000");
-  // Avant le lot, 12,5 sortait « 12'5 » (la virgule décimale remplacée par l'apostrophe) : seule différence voulue pour Zwald.
-  assert.equal(E.formatNombre(12.5, ctx), "12,5");
+  // R375-07 : les décimales suivent les documents de Zwald (calc.mjs formatNombre, taxi-calc prixBooking) : « 1'234.50 », point décimal,
+  // deux chiffres, rien pour un montant inconnu. Avant le lot, 1234,5 sortait « 1'234'5 » et null « NaN THB ».
+  assert.equal(E.formatNombre(12.5, ctx), "12.50");
+  assert.equal(E.formatNombre(1234.5, ctx), "1'234.50");
+  assert.equal(E.formatNombre(0.5, ctx), "0.50");
+  assert.equal(E.formatNombre(1234.567, ctx), "1'234.57");
+  for (const v of [null, undefined, "", "abc", NaN]) assert.equal(E.formatMontant(v, "THB", ctx), "", String(v));
+  for (const v of [0, 5, 999, 1000, 1234, 1234.5, 0.5, 12345.67, 1500000, 99.99]) assert.equal(E.formatNombre(v, ctx), C.formatNombre(v), `même écriture que les documents de Zwald pour ${v}`);
+  assert.equal(E.formatMontant(1234.5, "EUR", E.contexteDe(LISBONNE)), `${new Intl.NumberFormat("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234.5)} EUR`);
   assert.equal(E.formatMontant(1234, "", E.contexteDe(LISBONNE)), `${new Intl.NumberFormat("pt-PT").format(1234)} EUR`);
 });
 

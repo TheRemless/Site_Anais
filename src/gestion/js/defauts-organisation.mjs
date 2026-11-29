@@ -139,18 +139,24 @@ export function debutJourLocal(ctx, d = new Date()) {
 
 // ---- Formats -----------------------------------------------------------------------------------------------------------------------
 const localeDe = (ctx) => (ctx && localeConnue(ctx.locale) ? ctx.locale : DEFAUTS_ORGANISATION.locale);
-// Un nombre dans la locale de l'organisation. En Suisse, les milliers s'écrivent avec l'apostrophe droite, quelle que soit la version
-// d'Intl du navigateur (certaines rendent une espace fine) : c'est le format des documents de Zwald depuis le début.
+// Un montant dans la locale de l'organisation : entier sans décimales, sinon deux décimales (arrondi au centime). En Suisse, l'apostrophe
+// droite pour les milliers et le point décimal, quelle que soit la version d'Intl (certaines rendent une espace fine ou une virgule) :
+// « 1'234.50 », le format des documents de Zwald (calc.mjs formatNombre, taxi-calc prixBooking). Un montant inconnu ne s'écrit pas.
 export function formatNombre(n, ctx) {
+  if (n === null || n === undefined || n === "" || !Number.isFinite(Number(n))) return "";
+  const v = Math.round(Number(n) * 100) / 100;
   const locale = localeDe(ctx);
-  const parts = new Intl.NumberFormat(locale).formatToParts(Number(n) || 0);
+  const decimales = Number.isInteger(v) ? 0 : 2;
+  const parts = new Intl.NumberFormat(locale, { minimumFractionDigits: decimales, maximumFractionDigits: decimales }).formatToParts(v);
   const suisse = /-CH$/.test(locale);
-  return parts.map((p) => (p.type === "group" ? (suisse ? "'" : p.value) : p.value)).join("");
+  return parts.map((p) => (suisse && p.type === "group" ? "'" : suisse && p.type === "decimal" ? "." : p.value)).join("");
 }
-// « 1'234 THB » : le montant puis le code de la devise (celle donnée, sinon celle de l'organisation).
+// « 1'234 THB » : le montant puis le code de la devise (celle donnée, sinon celle de l'organisation). Rien pour un montant inconnu.
 export function formatMontant(n, devise, ctx) {
+  const x = formatNombre(n, ctx);
+  if (!x) return "";
   const d = String(devise || (ctx && ctx.devise) || "").trim();
-  return d ? `${formatNombre(n, ctx)} ${d}` : formatNombre(n, ctx);
+  return d ? `${x} ${d}` : x;
 }
 // Une date « AAAA-MM-JJ » (ou un instant) dans la locale de l'organisation. `style` : "court" (chiffres) ou "long" (mois en lettres).
 export function formatDate(valeur, ctx, { style = "court" } = {}) {
