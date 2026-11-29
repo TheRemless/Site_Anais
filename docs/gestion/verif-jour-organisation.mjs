@@ -378,6 +378,14 @@ const JOUR = {
   notification_fin_silence: "PR 382 (L19) : heure locale lue dans le fuseau de l'organisation",
   controler_fuseau_organisation: "PR 382 (L19, migration 178) : validation du fuseau à l'écriture, lit now() at time zone sans dater ; double le déclencheur organisations_fuseau_valide de la 157",
 };
+// JOUR_ORG : lit le jour local par jour_organisation(), la voie voulue. Listées quand même, pour qu'une fonction de INSTANT ne se mette
+// pas à compter des jours sans que le contrôle le voie.
+const JOUR_ORG = {
+  emettre_facture_fiduciaire: "migration 174 : date de réception et de l'avoir", annuler_facture_fiduciaire: "migration 174 : date de l'avoir",
+  marquer_envoyee_fiduciaire: "migration 174 : borne « dans le futur »", analyse_faits: "migration 174 : jour par défaut",
+  tableau_analytique: "migration 174 : jour par défaut", corriger_commission: "migration 174 : jour de réception soldée, plus l'horodatage de la correction",
+  partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
+};
 const INSTANT_RAISONS = {
   horodatage: "horodatage de création, de modification ou d'action, en UTC",
   verrou: "verrou de prise ou de réponse de quelques minutes",
@@ -386,7 +394,7 @@ const INSTANT_RAISONS = {
 };
 const INSTANT = {
   agent_conversation_libre: "verrou", agent_reponses_en_cours: "verrou", archiver_document: "purge", archiver_dossier: "purge", archiver_nets_document: "purge",
-  brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", corriger_commission: "horodatage", demande_site_delier: "purge", demande_site_relier: "horodatage",
+  brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",
   noter_agent_message: "verrou", noter_assistant_retouche: "horodatage", noter_hotel_lieu: "horodatage", noter_temps_trajet: "horodatage",
   partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
@@ -450,8 +458,16 @@ ok(dynNonListees.length === 0, "chaque fonction qui exécute du SQL construit es
 // En begin atomic, 'today'::date est figé à la date de création : pg_get_functiondef ne montre plus qu'une date. On lit donc aussi le texte des migrations.
 const figees = migrations.filter((f) => /'(today|tomorrow|yesterday)'/i.test(sansCommentaires(lire(f))));
 ok(figees.length === 0, "aucune migration n'écrit 'today', 'tomorrow' ni 'yesterday'" + (figees.length ? " : " + figees.join(", ") : ""));
+const ORG_RE = /\bjour_organisation\s*\(/i;
+const parOrg = [...new Set(fns.filter((f) => f.nom !== "jour_organisation" && ORG_RE.test(sansCommentaires(f.def).replace(/^CREATE OR REPLACE FUNCTION[^\n]*/, ""))).map((f) => f.nom))];
+const orgNonListe = parOrg.filter((n) => !JOUR_ORG[n]);
+ok(orgNonListe.length === 0, `les ${parOrg.length} fonctions qui appellent jour_organisation() sont listées dans JOUR_ORG` + (orgNonListe.length ? " ; manquent : " + orgNonListe.join(", ") : ""));
+const orgAilleurs = parOrg.filter((n) => INSTANT[n] || JOUR[n]);
+ok(orgAilleurs.length === 0, "aucune d'elles n'est aussi classée INSTANT ou JOUR" + (orgAilleurs.length ? " : " + orgAilleurs.join(", ") : ""));
+const orgPerimes = Object.keys(JOUR_ORG).filter((n) => fns.some((f) => f.nom === n) && !parOrg.includes(n));
+if (orgPerimes.length) console.log("  note : n'appellent plus jour_organisation(), retirez-les de JOUR_ORG :", orgPerimes.join(", "));
 const jourNonListe = [...lus].filter(([n, j]) => j && !JOUR[n]).map(([n]) => n);
-const horlogeNonListee = [...lus].filter(([n, j]) => !j && !JOUR[n] && !INSTANT[n]).map(([n]) => n);
+const horlogeNonListee = [...lus].filter(([n, j]) => !j && !JOUR[n] && !INSTANT[n] && !JOUR_ORG[n]).map(([n]) => n);
 ok(jourNonListe.length === 0, "aucune fonction ne lit le jour courant (current_date, at time zone, ::date sur now()…) hors de la liste JOUR" + (jourNonListe.length ? " : " + jourNonListe.join(", ") : ""));
 ok(horlogeNonListee.length === 0, `les ${[...lus].filter(([, j]) => !j).length} fonctions qui lisent un instant sont toutes listées avec leur raison` + (horlogeNonListee.length ? " ; manquent : " + horlogeNonListee.join(", ") : ""));
 ok(Object.values(INSTANT).every((r) => INSTANT_RAISONS[r]), "chaque instant listé porte une raison connue");
