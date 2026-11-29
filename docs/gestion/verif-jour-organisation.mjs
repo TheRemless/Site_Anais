@@ -410,12 +410,46 @@ const INSTANT = {
   memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
-const HORLOGE = /\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(|statement_timestamp\s*\(|transaction_timestamp\s*\(|localtimestamp|localtime|current_time|current_date|timeofday\s*\()/i;
-const JOUR_RE = /\b(current_date|localtimestamp|localtime|current_time\b)|at\s+time\s+zone|\btimezone\s*\(|::\s*date\b[^\n]*\b(now|current_timestamp|clock_timestamp)\b|\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(\s*\))\s*\)?\s*::\s*date|date_trunc\s*\(\s*'(day|week|month|quarter|year)'|extract\s*\([^)]*from\s+(now|current_timestamp|clock_timestamp)|date_part\s*\([^)]*(now|current_timestamp)|to_char\s*\(\s*(now|current_timestamp|clock_timestamp)/i;
+const HORLOGE = /\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(|statement_timestamp\s*\(|transaction_timestamp\s*\(|localtimestamp|localtime|current_time|current_date|timeofday\s*\()|'now'/i;
+const T = "(now|current_timestamp|clock_timestamp|statement_timestamp|transaction_timestamp|localtimestamp)";
+const JOUR_RE = new RegExp([
+  String.raw`\b(current_date|localtimestamp|localtime|current_time\b)`, String.raw`at\s+time\s+zone`, String.raw`\btimezone\s*\(`,
+  String.raw`::\s*date\b[^\n]*\b(now|current_timestamp|clock_timestamp)\b`,
+  // une horloge suivie d'un ::date, avec ou sans cast intermédiaire (::timestamp, ::text) et parenthèses de pg_get_functiondef
+  String.raw`\b${T}\b(\s*\(\s*\))?(\s*\)?\s*::\s*[a-z][a-z ]*?)*?\s*\)?\s*::\s*date\b`,
+  String.raw`\bdate\s*\(\s*${T}\b`, String.raw`\bcast\s*\(\s*\(?\s*${T}\b[^;]*?\bas\s+date\b`,
+  String.raw`'(today|tomorrow|yesterday)'`, String.raw`'now'\s*(::\s*[a-z][a-z ]*?\s*)*::\s*date\b`,
+  String.raw`date_trunc\s*\(\s*'(day|week|month|quarter|year)'`, String.raw`extract\s*\([^)]*from\s+${T}`, String.raw`date_part\s*\([^)]*${T}`,
+  String.raw`to_char\s*\(\s*${T}`,
+].join("|"), "i");
+// SQL construit à l'exécution : le cliquet ne lit pas le texte final, chaque fonction est donc écrite ici avec ce qu'elle construit.
+const DYNAMIQUE_RE = /\bexecute\s+(format\s*\(|[^;]*\|\|)/i;
 const sansCommentaires = (t) => t.replace(/--[^\n]*/g, "");
+const PLANTES = ["return current_date;", "return localtimestamp;", "return timezone('Asia/Bangkok', now())::date;", "return clock_timestamp()::date;",
+  "return to_char(now(), 'YYYY');", "return extract(year from now());", "return 'today'::date;", "return 'tomorrow'::date;", "return 'now'::text::date;",
+  "return 'now'::date;", "return date(now());", "return cast(now() as date);", "SELECT CAST(now() AS date);", "return now()::timestamp::date;",
+  "SELECT ((now())::timestamp without time zone)::date;", "SELECT (now())::date;", "return statement_timestamp()::date;", "return transaction_timestamp()::date;",
+  "return date(current_timestamp);", "return date_trunc('month', now());"];
+const rates = PLANTES.filter((t) => !JOUR_RE.test(t));
+ok(rates.length === 0, `le cliquet reconnaît comme lecture du jour les ${PLANTES.length} formes plantées` + (rates.length ? " ; ratées : " + rates.join(" | ") : ""));
+const INSTANTS_PURS = ["update t set le = now();", "where cree_le > now() - interval '24 hours'", "values (now(), p_jour::date)", "select clock_timestamp();"];
+ok(INSTANTS_PURS.every((t) => !JOUR_RE.test(t)), "un horodatage ou une fenêtre par âge n'est pas pris pour une lecture du jour");
+ok(DYNAMIQUE_RE.test("execute 'select current' || '_date' into d;") && DYNAMIQUE_RE.test("execute format('select %I', c);"), "un execute de SQL construit est repéré");
 const fns = await q(`select p.proname nom, pg_get_functiondef(p.oid) def from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')`);
 const lus = new Map();
 for (const f of fns) { const t = sansCommentaires(f.def); if (HORLOGE.test(t) || JOUR_RE.test(t)) lus.set(f.nom, (lus.get(f.nom) || false) || JOUR_RE.test(t)); }
+const DYNAMIQUE = {
+  nettoyer_reference: "format() sur des noms de table et de colonne (restauration), sans horloge",
+  restaurer_lignes: "format() sur des noms de table et de colonne (restauration), sans horloge",
+  sauvegarde_table: "format() sur un nom de schéma et de table (sauvegarde), sans horloge",
+  whatsapp_rattacher: "format() sur des noms de table et de colonne (fusion de conversations), sans horloge",
+  notifications_reveiller: "PR 382 (migration 177) : texte fixe, le || est dans les paramètres (jeton), sans horloge",
+};
+const dynNonListees = [...new Set(fns.filter((f) => DYNAMIQUE_RE.test(sansCommentaires(f.def))).map((f) => f.nom))].filter((n) => !DYNAMIQUE[n]);
+ok(dynNonListees.length === 0, "chaque fonction qui exécute du SQL construit est listée avec ce qu'elle construit" + (dynNonListees.length ? " ; manquent : " + dynNonListees.join(", ") : ""));
+// En begin atomic, 'today'::date est figé à la date de création : pg_get_functiondef ne montre plus qu'une date. On lit donc aussi le texte des migrations.
+const figees = migrations.filter((f) => /'(today|tomorrow|yesterday)'/i.test(sansCommentaires(lire(f))));
+ok(figees.length === 0, "aucune migration n'écrit 'today', 'tomorrow' ni 'yesterday'" + (figees.length ? " : " + figees.join(", ") : ""));
 const jourNonListe = [...lus].filter(([n, j]) => j && !JOUR[n]).map(([n]) => n);
 const horlogeNonListee = [...lus].filter(([n, j]) => !j && !JOUR[n] && !INSTANT[n]).map(([n]) => n);
 ok(jourNonListe.length === 0, "aucune fonction ne lit le jour courant (current_date, at time zone, ::date sur now()…) hors de la liste JOUR" + (jourNonListe.length ? " : " + jourNonListe.join(", ") : ""));
