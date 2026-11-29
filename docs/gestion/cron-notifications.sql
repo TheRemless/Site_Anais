@@ -31,6 +31,12 @@ begin
   perform cron.schedule('notifications-purge', '17 3 * * *', 'select purger_notifications()');
 end $$;
 
+-- 2 bis. Facultatif (R382-10) : réveil immédiat du distributeur par la base, pour l'urgent écrit par un déclencheur. Deux secrets Vault,
+-- à poser à la main dans l'éditeur SQL, valeurs jamais écrites dans le dépôt : l'adresse de la fonction et le jeton du cron.
+-- select vault.create_secret('https://<projet>.supabase.co/functions/v1/notifications', 'notifications_url');
+-- select vault.create_secret('<RAPPELS_SECRET>', 'notifications_jeton');
+-- Sans eux, l'urgent écrit en SQL part au passage suivant du job (une minute au plus) ; celui écrit par notifier.js part aussitôt.
+
 -- 3. Contrôle : notifications-distribuer vers /functions/v1/notifications avec {"mode": "distribuer"}, puis les derniers passages.
 select jobname, schedule, active, regexp_replace(command, 'Bearer [^"'' ]+', 'Bearer ***', 'g') as commande
 from cron.job where jobname like 'notifications-%';
@@ -40,3 +46,4 @@ from cron.job where jobname like 'notifications-%';
 -- Retour en arrière :
 -- select cron.unschedule('notifications-distribuer');
 -- select cron.unschedule('notifications-purge');
+-- delete from vault.secrets where name in ('notifications_url', 'notifications_jeton');

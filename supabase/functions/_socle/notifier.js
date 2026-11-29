@@ -5,7 +5,8 @@
 //   await notifier(db, {
 //     organisation, type: "site.demande_recue",
 //     cible: { permission: "dossiers.ecrire", entites: [entiteId] },
-//     texte: (langue) => ({ titre: …, corps: … }),       // appelé pour chaque langue de l'outil
+//     texte: (langue) => ({ titre: …, corps: …,          // appelé pour chaque langue de l'outil
+//                           titre_push: …, corps_push: … }), // écran verrouillé, sans nom ni montant (facultatif)
 //     lien: "#/demandes?d=…", entite: entiteId, donnees: { demande: id },
 //     cleUnique: `demande:${id}`, cleGroupe: `demandes:${entiteId}`,
 //   });
@@ -18,18 +19,24 @@ import { CATALOGUE, LANGUES, typeConnu } from "./notifications-catalogue.js";
 
 const LIMITES = { titre: 120, corps: 400 };
 
+const uneLigne = (x) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITES.titre);
+const unCorps = (x) => String(x ?? "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, LIMITES.corps);
+
 // Un texte propre : une ligne de titre, un corps sans espaces superflus, coupés aux limites de la table (le push iOS tient en 4 Ko).
+// titre_push et corps_push (écran verrouillé) ne sont gardés que s'ils sont donnés.
 export function nettoyer(texte) {
   const t = texte && typeof texte === "object" ? texte : {};
-  const titre = String(t.titre ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITES.titre);
-  const corps = String(t.corps ?? "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, LIMITES.corps);
-  return { titre, corps };
+  const sortie = { titre: uneLigne(t.titre), corps: unCorps(t.corps) };
+  if (uneLigne(t.titre_push)) sortie.titre_push = uneLigne(t.titre_push);
+  if (t.corps_push != null) sortie.corps_push = unCorps(t.corps_push);
+  return sortie;
 }
 
-// Les textes de chaque langue de l'outil. `texte` est une fonction (langue) => { titre, corps } ou un objet { fr: {…}, en: {…} }.
-export function textesParLangue(texte) {
+// Les textes de chaque langue demandée (celles de l'outil par défaut). `texte` est une fonction (langue) => { titre, corps } ou un objet
+// { fr: {…}, en: {…} }.
+export function textesParLangue(texte, langues = LANGUES) {
   const sortie = {};
-  for (const langue of LANGUES) {
+  for (const langue of langues) {
     const brut = typeof texte === "function" ? texte(langue) : texte && texte[langue];
     const propre = nettoyer(brut);
     if (propre.titre) sortie[langue] = propre;
@@ -39,12 +46,14 @@ export function textesParLangue(texte) {
 }
 
 // Les paramètres de l'appel SQL, vérifiés avant de partir (un appel mal formé échoue ici, avec un message clair, plutôt qu'en base).
-export function parametres({ organisation, type, cible, texte, lien = null, entite = null, donnees = {}, cleUnique = null, cleGroupe = null }) {
+export function parametres({ organisation, type, cible, texte, langues = LANGUES, lien = null, entite = null, donnees = {}, cleUnique = null, cleGroupe = null }) {
   if (!organisation) throw new Error("notifier : organisation manquante");
   if (!typeConnu(type)) throw new Error(`notifier : type inconnu « ${type} »`);
   if (!cible || typeof cible !== "object" || Array.isArray(cible) || !Object.keys(cible).length) throw new Error("notifier : cible manquante");
   if (lien != null && !/^(#\/|\/gestion\/|https:\/\/github\.com\/)/.test(lien)) throw new Error("notifier : lien hors de l'outil");
-  const p_donnees = { ...(donnees || {}), textes: textesParLangue(texte) };
+  if (!Array.isArray(langues) || !langues.length || !langues.every((l) => /^[a-z]{2}$/.test(l))) throw new Error("notifier : langues invalides");
+  if (cible.langue != null && !/^[a-z]{2}$/.test(cible.langue)) throw new Error("notifier : langue invalide");
+  const p_donnees = { ...(donnees || {}), textes: textesParLangue(texte, langues) };
   if (lien) p_donnees.lien = lien;
   if (entite) p_donnees.entite = entite;
   return {
@@ -82,8 +91,9 @@ export async function notifier(db, options, { reveil = reveillerDistributeur } =
   const { data, error } = await db.rpc("notifier", parametres(options));
   if (error) throw new Error(`notifier : ${error.message}`);
   const resultat = { ...(data || {}) };
-  resultat.reveil = false;
-  if (resultat.immediats > 0) {
+  resultat.reveil = resultat.reveil_sql ? "base" : false;
+  // La base a déjà réveillé le distributeur (pg_net, R382-10) : pas de second appel.
+  if (resultat.immediats > 0 && !resultat.reveil_sql) {
     // Sur Supabase, le réveil continue après la réponse de l'émetteur (un webhook ne l'attend pas) ; ailleurs, il est attendu.
     const enCours = reveil();
     const runtime = globalThis.EdgeRuntime;

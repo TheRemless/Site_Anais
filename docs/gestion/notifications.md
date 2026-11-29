@@ -33,23 +33,30 @@ await notifier(db, {
 });
 ```
 
-`db` est un client créé avec la clé de service. Le résultat : `{ creees, doublons, coupees, envois, immediats, reveil }`.
+`db` est un client créé avec la clé de service. Le résultat : `{ creees, doublons, coupees, envois, immediats, reveil_sql, reveil }`.
+
+Écran verrouillé : `texte(langue)` peut rendre aussi `titre_push` et `corps_push`, le texte du push quand le centre montre un nom de client, un extrait de message ou un montant. Sans eux, le push reprend le titre et le corps du centre.
+
+### Depuis la base (déclencheur, fonction SQL)
+
+Un émetteur SQL appelle `notifier_sans_echec(...)` (mêmes paramètres) : une panne de notification n'annule jamais l'écriture qui l'a provoquée. Ses textes viennent des `gabarits` du type (`notifications_types.gabarits`, `{ fr: { titre, corps, titre_push, corps_push }, en: {…} }`), où `{cle}` prend la valeur de `p_donnees.valeurs.cle`. Le lot qui branche l'émetteur pose ces gabarits dans la migration et dans le catalogue. L'urgent réveille le distributeur par `pg_net` si les secrets Vault `notifications_url` et `notifications_jeton` existent (`cron-notifications.sql`), sinon au cron de la minute.
 
 ### La cible
 
 | Clé | Qui | Raison posée |
 |---|---|---|
 | `personnes: [user_id…]` | personnes nommées, actives, de l'organisation | `raison` fournie (`responsable`, `attribuee`, `auteur`), sinon `personne` |
-| `permission: "droit"` + `entites` | administrateurs de l'organisation et membres dont le rôle porte ce droit (ou « tous droits ») dans une de ces entreprises ; sans `entites`, l'entreprise de la notification, sinon toutes | `permission:droit` |
+| `permission: "droit"` + `entites` | administrateurs de l'organisation et membres dont le rôle, à portée « toute », porte ce droit (ou « tous droits ») dans une de ces entreprises ; sans `entites`, l'entreprise de la notification, sinon toutes. Un rôle « mes dossiers » n'est jamais atteint ainsi : le nommer dans `personnes` quand l'objet est le sien | `permission:droit` |
 | `administrateurs: true` | administrateurs actifs de l'organisation | `administrateur` |
 | `plateforme: true` | l'éditeur (`profils.plateforme`), quelle que soit son organisation | `plateforme` |
 | `sauf: [user_id…]` | jamais destinataires (l'auteur d'une attribution) | |
+| `langue: "th"` | langue imposée à tous les destinataires de l'appel (partenaire chauffeur, L34), avec `langues: ["fr", "en", "th"]` côté `notifier.js` | |
 
 Plusieurs clés s'additionnent sans doublon ; une personne nommée garde sa raison. Une entreprise d'une autre organisation, un type inconnu, un appel sans titre ou un lien hors de l'outil sont refusés.
 
 ### Les deux clés
 
-- `cleUnique` : rejouer le même événement ne crée pas de seconde ligne pour la même personne (`notifications_cle_unique`, unique par personne). À donner à chaque émetteur qui peut repasser (cron, reprise d'un webhook).
+- `cleUnique` : rejouer le même événement ne crée pas de seconde ligne pour la même personne et le même type (`notifications_cle_unique_type`). À donner à chaque émetteur qui peut repasser (cron, reprise d'un webhook).
 - `cleGroupe` : les push normaux d'un même groupe, sur le même appareil, partent ensemble à la fin de la fenêtre du type, en un seul message « 3 nouvelles demandes du site ». Le regroupement se fait au serveur parce que `tag` est sans effet sur Safari iOS.
 
 ## Envoi
@@ -60,7 +67,8 @@ Plusieurs clés s'additionnent sans doublon ; une personne nommée garde sa rais
 | normale, basse | à la fin de la fenêtre du type (0 à 2 min), au passage suivant du cron |
 
 - Heures de silence : lues sur la ligne générale de la personne (sinon de l'organisation), dans `organisations.fuseau`. Un push prévu dans la plage part à la fin de la plage. L'urgent passe si « laisser passer l'urgent » est vrai (vrai par défaut).
-- Un push pas encore parti expire au bout du `ttl` du type ; la notification reste au centre.
+- Un push pas encore parti expire au bout du `ttl` du type, compté depuis l'heure où il a le droit de partir (fin de la fenêtre ou du silence) ; la notification reste au centre.
+- Le droit est revérifié avant chaque push et à chaque lecture du centre : compte désactivé ou passé dans une autre organisation, administrateur retiré, droit `permission:…` perdu dans les entreprises vérifiées à l'émission. La notification devient invisible et son push est annulé. Une personne nommée (`responsable`, `attribuee`, `auteur`) garde la sienne tant que son compte et son organisation ne changent pas.
 - Une notification lue avant le départ de son push n'est pas poussée.
 - 404 ou 410 du service de push : l'abonnement de l'appareil est supprimé. Autre échec : nouvelle tentative une, puis deux minutes plus tard, abandon après trois.
 - Charge du push : `{ titre, corps, url, tag, type, nonlus }`, 3 000 octets au plus. `nonlus` servira à la pastille (`setAppBadge`, L20). `tag` vaut `n-<cleGroupe>` ou `gestion` (comme les rappels d'aujourd'hui).
@@ -68,11 +76,11 @@ Plusieurs clés s'additionnent sans doublon ; une personne nommée garde sa rais
 
 ## Préférences
 
-Une ligne vise un type ou une catégorie (ou rien), un canal (`centre`, `push`, `email`, ou tous) et dit `actif`. Résolution pour une personne : sa ligne, puis celle de son rôle dans l'entreprise de la notification, puis celle de l'organisation, puis le catalogue. Dans un niveau, la plus précise l'emporte (type et canal, type, catégorie et canal, catégorie, canal seul, générale). Couper le centre supprime la notification pour cette personne ; couper le push la laisse au centre.
+Une ligne vise un type ou une catégorie (ou rien), un canal (`centre`, `push`, `email`, ou tous) et dit `actif`. Résolution pour une personne : sa ligne, puis celle de son rôle dans l'entreprise de la notification, puis celle de l'organisation, puis le catalogue. Dans un niveau, la plus précise l'emporte (type et canal, type, catégorie et canal, catégorie, canal seul, générale). Couper le centre supprime la notification pour cette personne ; couper le push la laisse au centre. Une ligne générale (sans type ni catégorie) ne peut que couper : « tout couper » est un interrupteur de la personne, rallumer se fait par catégorie ou par type. Une ligne générale ne rallume donc jamais ce que l'organisation a coupé.
 
 Droits : chacun écrit ses lignes ; un administrateur écrit celles de l'organisation et des rôles. Personne ne lit les lignes personnelles d'un autre.
 
-Reprise de l'organisation d'origine (rejouable, jamais écrasée) : push coupé pour `whatsapp`, `assistant`, `paiement`, `tache`, `quota`, `abonnement`, `version` ; courriel coupé partout. Restent poussés comme aujourd'hui les rappels, les demandes du site, le suivi des améliorations et les alertes de la plateforme. Une nouvelle organisation prend les défauts du catalogue.
+Reprise de l'organisation d'origine (rejouable, jamais écrasée) : push coupé pour `whatsapp`, `assistant`, `paiement`, `tache`, `quota`, `abonnement`, `version` ; courriel coupé partout ; pour chaque personne qui a coupé « Rappel 1 h avant » (`profils.rappel_h1`), push coupé pour `rappel.h1` et `rappel.depart_demain`. Restent poussés comme aujourd'hui les rappels, les demandes du site, le suivi des améliorations et les alertes de la plateforme. Une nouvelle organisation prend les défauts du catalogue.
 
 ## Mise en ligne (pas faite par le lot)
 
@@ -85,4 +93,6 @@ Retour : `cron.unschedule` des deux jobs, `retour-178`, puis `retour-177`.
 ## Pour L20 (écran) et L21 (émetteurs)
 
 - L20 lit `notifications` (RLS : les siennes, dans son organisation), appelle `marquer_notifications_lues(ids)` ou `marquer_notifications_lues()` pour tout, s'abonne au temps réel de `notifications` (déjà dans la publication), lit et écrit `preferences_notifications`, affiche les raisons avec `RAISONS` du catalogue. Le service worker reçoit `nonlus` dans chaque push.
-- L21 remplace chaque `webpush.sendNotification` par `notifier()` avec une `cleUnique` stable et ajoute `verif-notifications` à la boucle de la CI si L1 ne l'a pas déjà rendue automatique.
+- L21 remplace chaque `webpush.sendNotification` par `notifier()` avec une `cleUnique` stable. La preuve « mêmes destinataires » est l'instantané des envois de L21 : la reprise ne porte que les canaux. Après L21, l'interrupteur « Rappel 1 h avant » du profil doit écrire la préférence (ou disparaître) : `profils.rappel_h1` n'est repris qu'une fois. Le rappel une heure avant du partenaire (`rappels/partenaire.js`) le lit encore : à reprendre en L34.
+- Points de passage des vagues 2 : `whatsapp_signaler` (147) et le bloc d'insertion de `assistant_signaler_fin` (143) appellent `notifier_sans_echec()` avec les gabarits de leurs types, `cle_unique` `<type>:<message_id>` (attribution : `<type>:<conversation>:<horodatage>`, Assistant : `<type>:<conversation>:<fini_le>`), puis `notifications_evenements` et sa ligne dans `purger_whatsapp` sont supprimées. Lecteurs WhatsApp : `permission: "whatsapp.lire"` suffit désormais (portée « toute » exigée). La pastille de l'Assistant (`agent_reponses_non_vues`) et `lu_le` doivent n'être qu'un seul état.
+- `verif-notifications` tourne dans la CI.

@@ -39,6 +39,10 @@ create table if not exists notifications_types (
   fenetre integer not null check (fenetre between 0 and 3600),
   ttl integer not null check (ttl between 60 and 604800)
 );
+-- Gabarits des émetteurs écrits en SQL (déclencheurs) : { fr: { titre, corps, titre_push, corps_push }, en: {…}, th: {…} }, où « {cle} »
+-- prend la valeur de p_donnees.valeurs.cle (R382-10). Vides ici : chaque lot qui branche un émetteur SQL les pose, en base et dans
+-- notifications-catalogue.js (comparés par le test). Un émetteur en JS passe ses textes et n'en a pas besoin.
+alter table notifications_types add column if not exists gabarits jsonb not null default '{}' check (jsonb_typeof(gabarits) = 'object');
 alter table notifications_types enable row level security;
 revoke all on notifications_types from anon, authenticated;
 grant select on notifications_types to authenticated;
@@ -92,18 +96,23 @@ create table if not exists notifications (
   lu_le timestamptz,
   archive_le timestamptz
 );
-create unique index if not exists notifications_cle_unique on notifications (user_id, cle_unique) where cle_unique is not null;
+-- R382-08 : la langue retenue pour cette personne (le distributeur titre le résumé dans cette langue, thaï compris).
+-- R382-09 : un texte plus court pour l'écran verrouillé (vide = celui du centre).
+-- R382-04 : les entreprises où le droit de la raison « permission:… » a été vérifié, revérifié à la lecture et avant l'envoi.
+alter table notifications add column if not exists langue text check (langue ~ '^[a-z]{2}$');
+alter table notifications add column if not exists titre_push text check (length(titre_push) between 1 and 120);
+alter table notifications add column if not exists corps_push text check (length(corps_push) <= 400);
+alter table notifications add column if not exists entites_droit uuid[];
+-- R382-12 : unique par personne ET par type (deux émetteurs qui prennent la même clé pour deux types ne s'effacent pas).
+drop index if exists notifications_cle_unique;
+create unique index if not exists notifications_cle_unique_type on notifications (user_id, type, cle_unique) where cle_unique is not null;
 create index if not exists notifications_personne on notifications (user_id, cree_le desc);
 create index if not exists notifications_non_lues on notifications (user_id) where lu_le is null;
 create index if not exists notifications_age on notifications (cree_le);
 alter table notifications enable row level security;
 revoke all on notifications from anon, authenticated;
 grant select on notifications to authenticated;
--- Chacun ne lit que les siennes, et seulement dans son organisation actuelle (un compte passé dans une autre organisation ne relit pas
--- celles de l'ancienne). L'éditeur lit les siennes quelle que soit l'organisation concernée (alertes de la plateforme).
-drop policy if exists "lire ses notifications" on notifications;
-create policy "lire ses notifications" on notifications for select to authenticated
-  using (user_id = auth.uid() and (organisation_id = mon_organisation() or est_plateforme()));
+-- La politique de lecture est posée au point 4, après les fonctions qu'elle appelle.
 
 -- 3. Les envois : une ligne par canal et par appareil. Lecture par l'éditeur seul (suivi technique) ; l'écran n'en a pas besoin.
 create table if not exists notifications_envois (
@@ -132,15 +141,50 @@ create policy "envois lus par l'editeur" on notifications_envois for select to a
 
 -- 4. Le droit d'une personne donnée dans une entreprise (permissions_dans() ne vaut que pour la personne connectée).
 -- Administrateur de l'organisation, rôle « tous droits » ou droit écrit sur son rôle dans cette entreprise ; compte actif de la même organisation.
+-- R382-03 : le rôle doit voir toute l'entreprise (portée « toute », comme voit_tout() et whatsapp_peut()). Un rôle « mes dossiers » ne reçoit
+-- rien par la cible « permission » : l'émetteur le nomme dans « personnes » quand l'objet est le sien (responsable, auteur).
 create or replace function notification_permet(p_user uuid, p_entite uuid, p_droit text) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from profils pr join entites en on en.id = p_entite
     where pr.user_id = p_user and pr.actif and pr.organisation_id = en.organisation_id
       and (pr.super_admin or exists (select 1 from membres m join roles r on r.id = m.role_id
-                                     where m.user_id = p_user and m.entite_id = p_entite and (r.tous_droits or p_droit = any (r.permissions))))
+                                     where m.user_id = p_user and m.entite_id = p_entite and r.portee = 'toute'
+                                       and (r.tous_droits or p_droit = any (r.permissions))))
   )
 $$;
+
+-- R382-01 et R382-04 : la personne a-t-elle encore droit à cette notification ? Compte actif ; organisation de la notification (sauf l'éditeur
+-- pour ses alertes) ; administrateur encore administrateur ; droit « permission:… » encore tenu dans une des entreprises vérifiées à
+-- l'émission. Une personne nommée par l'émetteur (responsable, attribuée, auteur) garde sa notification tant que son compte et son
+-- organisation ne changent pas : le socle ne connaît pas l'objet, l'émetteur ne nomme que qui peut l'ouvrir.
+create or replace function notification_toujours_due(p_user uuid, p_org uuid, p_entite uuid, p_entites uuid[], p_raison text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((
+    select case
+      when not pr.actif then false
+      when p_raison = 'plateforme' then pr.plateforme
+      when pr.organisation_id is distinct from p_org then false
+      when p_raison = 'administrateur' then pr.super_admin
+      when p_raison like 'permission:%' then exists (
+        select 1 from unnest(coalesce(p_entites, case when p_entite is null then '{}'::uuid[] else array[p_entite] end)) e
+        where notification_permet(p_user, e, substr(p_raison, 12)))
+      else true end
+    from profils pr where pr.user_id = p_user), false)
+$$;
+
+-- La même question pour la personne connectée, seule forme ouverte aux connectés (politique de lecture).
+create or replace function notification_encore_due(p_org uuid, p_entite uuid, p_entites uuid[], p_raison text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select notification_toujours_due(auth.uid(), p_org, p_entite, p_entites, p_raison)
+$$;
+
+-- Chacun ne lit que les siennes, dans son organisation actuelle (l'éditeur, les siennes partout), et seulement s'il y a encore droit :
+-- un rôle retiré cache aussitôt le titre et le corps reçus par ce rôle (R382-04).
+drop policy if exists "lire ses notifications" on notifications;
+create policy "lire ses notifications" on notifications for select to authenticated
+  using (user_id = (select auth.uid()) and (organisation_id = (select mon_organisation()) or (select est_plateforme()))
+         and notification_encore_due(organisation_id, entite_id, entites_droit, raison));
 
 -- 5. Préférences : version « défaut du catalogue » (la migration 178 la remplace par la résolution personne, rôle, organisation).
 create or replace function notification_canal_actif(p_user uuid, p_org uuid, p_entite uuid, p_type text, p_canal text) returns boolean
@@ -155,6 +199,27 @@ language sql stable security definer set search_path = public as $$
   select p_a
 $$;
 
+-- 5 bis. Réveil du distributeur depuis la base (R382-10), pour l'urgent écrit par un déclencheur : pg_net poste à la fonction
+-- « notifications » avec l'adresse et le jeton gardés dans Vault (noms notifications_url et notifications_jeton, posés par
+-- cron-notifications.sql). Sans pg_net, sans Vault ou sans ces secrets : rien, le cron de la minute prend le relais. Jamais d'erreur.
+create or replace function notifications_reveiller() returns boolean
+language plpgsql security definer set search_path = public as $$
+declare
+  v_url text;
+  v_jeton text;
+begin
+  if to_regproc('net.http_post') is null or to_regclass('vault.decrypted_secrets') is null then return false; end if;
+  execute $q$select (select decrypted_secret from vault.decrypted_secrets where name = 'notifications_url'),
+                    (select decrypted_secret from vault.decrypted_secrets where name = 'notifications_jeton')$q$ into v_url, v_jeton;
+  if v_url is null or v_jeton is null then return false; end if;
+  execute 'select net.http_post(url := $1, body := $2, headers := $3, timeout_milliseconds := 5000)'
+    using v_url, '{"mode": "distribuer"}'::jsonb, jsonb_build_object('Authorization', 'Bearer ' || v_jeton, 'Content-Type', 'application/json');
+  return true;
+exception when others then
+  return false;
+end
+$$;
+
 -- 6. Le seul point d'émission. p_cible (au moins une clé) :
 --   personnes      : [user_id, …] nommés par l'émetteur (responsable, auteur, personne attribuée), comptes actifs de l'organisation ;
 --   raison         : code de raison des personnes nommées (« responsable », « attribuee », « auteur » ; « personne » par défaut) ;
@@ -162,10 +227,13 @@ $$;
 --                    p_donnees.entite, sinon toutes celles de l'organisation). Les administrateurs de l'organisation l'ont toujours ;
 --   administrateurs: true, les administrateurs actifs de l'organisation ;
 --   plateforme     : true, l'éditeur (profils.plateforme), quelle que soit son organisation ;
---   sauf           : [user_id, …] jamais destinataires (l'auteur d'une attribution).
--- p_donnees : textes { fr: { titre, corps }, en: { … } } (obligatoire, mis en forme par _socle/notifier.js), lien, entite, et toute
--- donnée utile à l'écran (gardée dans notifications.donnees, sans les textes).
--- Rend { creees, doublons, coupees, envois, immediats } : immediats > 0 dit à l'appelant de réveiller le distributeur tout de suite.
+--   sauf           : [user_id, …] jamais destinataires (l'auteur d'une attribution) ;
+--   langue         : langue imposée à tous les destinataires de l'appel (« th » pour le partenaire chauffeur, L34), sinon celle de chacun.
+-- p_donnees : textes { fr: { titre, corps, titre_push, corps_push }, en: { … }, … } (mis en forme par _socle/notifier.js), ou, pour un
+-- émetteur SQL, valeurs { cle: texte } qui remplissent les gabarits du type ; lien, entite, et toute donnée utile à l'écran (gardée dans
+-- notifications.donnees, sans les textes ni les valeurs). titre_push et corps_push : texte de l'écran verrouillé, sans nom ni montant.
+-- Rend { creees, doublons, coupees, envois, immediats, reveil_sql } : immediats > 0 sans reveil_sql dit à l'appelant de réveiller le
+-- distributeur tout de suite (notifier.js le fait) ; reveil_sql vrai : la base l'a déjà fait par pg_net.
 create or replace function notifier(p_org uuid, p_type text, p_cible jsonb, p_donnees jsonb, p_cle_unique text default null, p_cle_groupe text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
@@ -194,6 +262,16 @@ declare
   n_coupees integer := 0;
   n_envois integer := 0;
   n_immediats integer := 0;
+  g record;
+  c record;
+  v record;
+  v_champs jsonb;
+  v_texte text;
+  v_langue_forcee text;
+  v_bloc jsonb;
+  v_titre_push text;
+  v_corps_push text;
+  v_reveil boolean := false;
 begin
   select * into t from notifications_types where type = p_type;
   if not found then raise exception 'type de notification inconnu : %', p_type using errcode = '22023'; end if;
@@ -203,8 +281,23 @@ begin
   if p_donnees is null or jsonb_typeof(p_donnees) <> 'object' then raise exception 'données manquantes' using errcode = '22023'; end if;
 
   v_textes := p_donnees -> 'textes';
+  -- Émetteur SQL : les textes viennent des gabarits du type, « {cle} » remplacé par p_donnees.valeurs.cle.
+  if v_textes is null and t.gabarits <> '{}'::jsonb then
+    v_textes := '{}'::jsonb;
+    for g in select key as langue, value as champs from jsonb_each(t.gabarits) loop
+      v_champs := '{}'::jsonb;
+      for c in select key as nom, value #>> '{}' as texte from jsonb_each(g.champs) loop
+        v_texte := c.texte;
+        for v in select key, value #>> '{}' as valeur from jsonb_each(coalesce(p_donnees -> 'valeurs', '{}'::jsonb)) loop
+          v_texte := replace(v_texte, '{' || v.key || '}', coalesce(v.valeur, ''));
+        end loop;
+        v_champs := v_champs || jsonb_build_object(c.nom, v_texte);
+      end loop;
+      v_textes := v_textes || jsonb_build_object(g.langue, v_champs);
+    end loop;
+  end if;
   if jsonb_typeof(v_textes) is distinct from 'object'
-     or coalesce(nullif(btrim(v_textes -> 'fr' ->> 'titre'), ''), nullif(btrim(v_textes -> 'en' ->> 'titre'), '')) is null then
+     or not exists (select 1 from jsonb_each(v_textes) x where jsonb_typeof(x.value) = 'object' and nullif(btrim(x.value ->> 'titre'), '') is not null) then
     raise exception 'textes manquants' using errcode = '22023';
   end if;
   v_lien := nullif(p_donnees ->> 'lien', '');
@@ -212,7 +305,9 @@ begin
   if v_entite is not null and not exists (select 1 from entites where id = v_entite and organisation_id = p_org) then
     raise exception 'entreprise hors de l''organisation' using errcode = '42501';
   end if;
-  v_donnees := p_donnees - 'textes';
+  v_donnees := p_donnees - 'textes' - 'valeurs';
+  v_langue_forcee := nullif(p_cible ->> 'langue', '');
+  if v_langue_forcee is not null and v_langue_forcee !~ '^[a-z]{2}$' then raise exception 'langue invalide' using errcode = '22023'; end if;
 
   v_droit := nullif(p_cible ->> 'permission', '');
   if jsonb_typeof(p_cible -> 'entites') = 'array' then
@@ -258,16 +353,24 @@ begin
       n_coupees := n_coupees + 1;
       continue;
     end if;
-    v_langue := coalesce(d.langue, v_langue_org, 'fr');
-    v_titre := coalesce(nullif(btrim(v_textes -> v_langue ->> 'titre'), ''), nullif(btrim(v_textes -> 'fr' ->> 'titre'), ''), btrim(v_textes -> 'en' ->> 'titre'));
-    -- Le corps vient toujours de la même langue que le titre (vide s'il manque).
-    v_corps := coalesce(case when nullif(btrim(v_textes -> v_langue ->> 'titre'), '') is not null then coalesce(v_textes -> v_langue ->> 'corps', '')
-                             when nullif(btrim(v_textes -> 'fr' ->> 'titre'), '') is not null then coalesce(v_textes -> 'fr' ->> 'corps', '')
-                             else v_textes -> 'en' ->> 'corps' end, '');
+    v_langue := coalesce(v_langue_forcee, d.langue, v_langue_org, 'fr');
+    -- Tous les textes (titre, corps, écran verrouillé) viennent d'une seule langue : la sienne, sinon le français, sinon l'anglais.
+    if nullif(btrim(v_textes -> v_langue ->> 'titre'), '') is null then
+      select x.key into v_langue from jsonb_each(v_textes) x
+      where jsonb_typeof(x.value) = 'object' and nullif(btrim(x.value ->> 'titre'), '') is not null
+      order by x.key <> 'fr', x.key <> 'en', x.key limit 1;
+    end if;
+    v_bloc := v_textes -> v_langue;
+    v_titre := btrim(v_bloc ->> 'titre');
+    v_corps := coalesce(v_bloc ->> 'corps', '');
+    v_titre_push := nullif(btrim(coalesce(v_bloc ->> 'titre_push', '')), '');
+    v_corps_push := v_bloc ->> 'corps_push';
     v_id := null;
-    insert into notifications (organisation_id, entite_id, user_id, type, urgence, titre, corps, lien, donnees, cle_unique, cle_groupe, raison)
-    values (p_org, v_entite, d.user_id, p_type, t.urgence, left(v_titre, 120), left(v_corps, 400), v_lien, v_donnees, p_cle_unique, p_cle_groupe, d.raison)
-    on conflict (user_id, cle_unique) where cle_unique is not null do nothing
+    insert into notifications (organisation_id, entite_id, user_id, type, urgence, titre, corps, lien, donnees, cle_unique, cle_groupe, raison,
+                               langue, titre_push, corps_push, entites_droit)
+    values (p_org, v_entite, d.user_id, p_type, t.urgence, left(v_titre, 120), left(v_corps, 400), v_lien, v_donnees, p_cle_unique, p_cle_groupe, d.raison,
+            v_langue, left(v_titre_push, 120), left(v_corps_push, 400), case when d.raison like 'permission:%' then v_entites end)
+    on conflict (user_id, type, cle_unique) where cle_unique is not null do nothing
     returning id into v_id;
     if v_id is null then
       n_doublons := n_doublons + 1;
@@ -288,14 +391,29 @@ begin
           v_prevu := coalesce(v_joint, now() + make_interval(secs => t.fenetre));
         end if;
         v_prevu := notification_fin_silence(d.user_id, v_org_pref, v_prevu, t.urgence);
+        -- R382-07 : le TTL compte à partir du moment où le push a le droit de partir (fin de la fenêtre ou du silence).
         insert into notifications_envois (notification_id, user_id, abonnement_id, canal, cle_groupe, prevu_le, expire_le)
-        values (v_id, d.user_id, a.id, 'push', p_cle_groupe, v_prevu, now() + make_interval(secs => t.ttl));
+        values (v_id, d.user_id, a.id, 'push', p_cle_groupe, v_prevu, greatest(v_prevu, now()) + make_interval(secs => t.ttl));
         n_envois := n_envois + 1;
         if v_prevu <= now() then n_immediats := n_immediats + 1; end if;
       end loop;
     end if;
   end loop;
-  return jsonb_build_object('creees', n_creees, 'doublons', n_doublons, 'coupees', n_coupees, 'envois', n_envois, 'immediats', n_immediats);
+  if n_immediats > 0 then v_reveil := notifications_reveiller(); end if;
+  return jsonb_build_object('creees', n_creees, 'doublons', n_doublons, 'coupees', n_coupees, 'envois', n_envois, 'immediats', n_immediats,
+                            'reveil_sql', v_reveil);
+end
+$$;
+
+-- R382-10 : pour un déclencheur. Une panne de notification ne doit jamais annuler l'écriture qui l'a provoquée (un message WhatsApp
+-- rangé, une réponse de l'Assistant) : l'erreur est rendue et signalée dans les journaux de la base, la transaction continue.
+create or replace function notifier_sans_echec(p_org uuid, p_type text, p_cible jsonb, p_donnees jsonb, p_cle_unique text default null, p_cle_groupe text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  return notifier(p_org, p_type, p_cible, p_donnees, p_cle_unique, p_cle_groupe);
+exception when others then
+  raise warning 'notifier % : %', p_type, sqlerrm;
+  return jsonb_build_object('erreur', left(sqlerrm, 300));
 end
 $$;
 
@@ -324,6 +442,11 @@ begin
   update notifications_envois e set etat = 'annule', erreur = 'deja lue'
   where e.etat = 'a_envoyer' and e.prevu_le <= now() and exists (select 1 from notifications n where n.id = e.notification_id and n.lu_le is not null);
   update notifications_envois set etat = 'annule', erreur = 'appareil retire' where etat in ('a_envoyer', 'en_cours') and abonnement_id is null;
+  -- R382-01, R382-04 : compte désactivé, passé dans une autre organisation, administrateur retiré ou droit perdu depuis l'émission.
+  update notifications_envois e set etat = 'annule', erreur = 'destinataire retire'
+  from notifications n
+  where n.id = e.notification_id and e.etat = 'a_envoyer' and e.prevu_le <= now()
+    and not notification_toujours_due(n.user_id, n.organisation_id, n.entite_id, n.entites_droit, n.raison);
   update notifications_envois set etat = 'expire' where etat in ('a_envoyer', 'en_cours') and expire_le <= now();
   update notifications_envois set etat = case when tentatives >= 3 then 'echec' else 'a_envoyer' end, erreur = 'sans reponse du distributeur'
   where etat = 'en_cours' and pris_le < now() - interval '5 minutes';
@@ -339,7 +462,8 @@ begin
     from dus where e.id = dus.id
     returning e.id, e.notification_id, e.user_id, e.abonnement_id, e.cle_groupe, e.expire_le
   ), detail as (
-    select p.*, n.type, n.urgence, n.titre, n.corps, n.lien, n.cree_le,
+    -- Le push montre le texte de l'écran verrouillé quand l'émetteur en a donné un (R382-09).
+    select p.*, n.type, n.urgence, coalesce(n.titre_push, n.titre) as titre, coalesce(n.corps_push, n.corps) as corps, n.lien, n.cree_le, n.langue,
            coalesce(p.cle_groupe, 'n:' || n.id::text) as groupe
     from pris p join notifications n on n.id = p.notification_id
   ), groupes as (
@@ -349,6 +473,7 @@ begin
            (array_agg(titre order by cree_le desc, id desc))[1] as titre,
            (array_agg(corps order by cree_le desc, id desc))[1] as corps,
            (array_agg(lien order by cree_le desc, id desc))[1] as lien,
+           (array_agg(langue order by cree_le desc, id desc))[1] as langue,
            case when bool_or(urgence = 'urgente') then 'urgente' when bool_or(urgence = 'normale') then 'normale' else 'basse' end as urgence,
            bool_or(cle_groupe is not null) as groupe_nomme
     from detail group by abonnement_id, groupe
@@ -357,7 +482,7 @@ begin
            'envois', g.envois, 'nombre', g.nombre, 'type', g.type, 'titre', g.titre, 'corps', g.corps, 'lien', g.lien,
            'urgence', g.urgence, 'expire_le', g.expire_le, 'cle_groupe', case when g.groupe_nomme then g.groupe end,
            'user_id', g.user_id, 'abonnement_id', g.abonnement_id, 'endpoint', ab.endpoint, 'p256dh', ab.p256dh, 'auth', ab.auth,
-           'langue', coalesce(pr.langue, o.langue, 'fr'),
+           'langue', coalesce(g.langue, pr.langue, o.langue, 'fr'),
            'nonlus', (select count(*) from notifications nn where nn.user_id = g.user_id and nn.lu_le is null and nn.archive_le is null
                      and (nn.organisation_id = pr.organisation_id or pr.plateforme))
          )), '[]'::jsonb)
@@ -416,6 +541,12 @@ $$;
 
 -- 10. Droits : notifier() et le distributeur restent à la clé de service (fonctions et déclencheurs) ; la personne n'a que le marquage lu.
 revoke all on function notification_permet(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function notification_toujours_due(uuid, uuid, uuid, uuid[], text) from public, anon, authenticated;
+revoke all on function notifications_reveiller() from public, anon, authenticated;
+revoke all on function notifier_sans_echec(uuid, text, jsonb, jsonb, text, text) from public, anon, authenticated;
+-- Ouverte aux connectés pour la politique de lecture : elle ne répond que pour la personne connectée.
+revoke all on function notification_encore_due(uuid, uuid, uuid[], text) from public, anon;
+grant execute on function notification_encore_due(uuid, uuid, uuid[], text) to authenticated;
 revoke all on function notification_canal_actif(uuid, uuid, uuid, text, text) from public, anon, authenticated;
 revoke all on function notification_fin_silence(uuid, uuid, timestamptz, text) from public, anon, authenticated;
 revoke all on function notifier(uuid, text, jsonb, jsonb, text, text) from public, anon, authenticated;
@@ -425,7 +556,7 @@ revoke all on function purger_notifications() from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    execute 'grant execute on function notifier(uuid, text, jsonb, jsonb, text, text), notifications_a_distribuer(integer), notifications_distribuees(jsonb), purger_notifications() to service_role';
+    execute 'grant execute on function notifier(uuid, text, jsonb, jsonb, text, text), notifier_sans_echec(uuid, text, jsonb, jsonb, text, text), notifications_a_distribuer(integer), notifications_distribuees(jsonb), purger_notifications() to service_role';
   end if;
 end $$;
 revoke all on function marquer_notifications_lues(uuid[]) from public, anon;

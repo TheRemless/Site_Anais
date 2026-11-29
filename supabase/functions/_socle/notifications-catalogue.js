@@ -16,6 +16,8 @@ const pluriel = (n, un, plusieurs) => (n > 1 ? plusieurs : un);
 
 export const URGENCES = ["urgente", "normale", "basse"];
 export const CANAUX = ["centre", "push", "email"];
+// Langues de l'outil : un émetteur écrit au moins celles-ci. Une notification peut en porter d'autres (« th » pour le partenaire
+// chauffeur, L34) : notifier({ langues: [...LANGUES, "th"], cible: { langue: "th", … } }). Un type qui en a besoin ajoute ce résumé.
 export const LANGUES = ["fr", "en"];
 
 export const CATALOGUE = {
@@ -123,8 +125,8 @@ export const categories = () => [...new Set(Object.values(CATALOGUE).map((t) => 
 // Titre d'un push qui regroupe n éléments, dans la langue de la personne (français par défaut).
 export function titreResume(type, n, langue) {
   const t = CATALOGUE[type];
-  const l = LANGUES.includes(langue) ? langue : "fr";
-  if (!t) return l === "en" ? `${n} notifications` : `${n} notifications`;
+  if (!t) return `${n} notifications`;
+  const l = t.resume[langue] ? langue : "fr";
   return t.resume[l](n);
 }
 

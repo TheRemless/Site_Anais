@@ -2,7 +2,8 @@
 // Une même cle_unique deux fois = une ligne ; une personne de B ne lit rien de A ; notifier() fermée aux connectés ; destinataires par droit,
 // administrateurs, éditeur et personnes nommées ; préférence personne > rôle > organisation > défaut ; reprise de l'organisation d'origine
 // rejouable ; heures de silence dans le fuseau de l'organisation ; regroupement et fenêtre ; distributeur (lu, expiré, 404/410, échec) ;
-// purge à 90 jours ; retours arrière puis rejeu.
+// purge à 90 jours ; relecture R382 (compte désactivé ou déplacé, portée, droit retiré, ligne générale, rappel_h1, TTL et silence,
+// fuseau, langue imposée, écran verrouillé, gabarits, même clé pour deux types) ; retours arrière puis rejeu.
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-notifications.mjs
 import { PGlite } from "@electric-sql/pglite";
@@ -220,7 +221,7 @@ ok(!(await pref(u.adminB, "insert into preferences_notifications (organisation_i
 ok(!(await pref(u.adminB, "insert into preferences_notifications (organisation_id, portee, portee_id, canal, actif) values ($1, 'role', $2, 'push', false)", [B, rVendeurA])).ok, "ni un rôle de A dans B");
 ok(!(await pref(u.adminB, "insert into preferences_notifications (organisation_id, portee, categorie, canal, actif) values ($1, 'organisation', 'inconnue', 'push', false)", [B])).ok, "catégorie inconnue refusée");
 ok(!(await pref(u.empB, "insert into preferences_notifications (organisation_id, portee, portee_id, type, silence_debut, silence_fin) values ($1, 'personne', $2, 'tache.due', '22:00', '07:00')", [B, u.empB])).ok, "les heures de silence ne vont que sur la ligne générale");
-await pref(u.empA, "insert into preferences_notifications (organisation_id, portee, portee_id, canal, actif) values ($1, 'personne', $2, 'push', true)", [A, u.empA]);
+await pref(u.empA, "insert into preferences_notifications (organisation_id, portee, portee_id, canal, actif) values ($1, 'personne', $2, 'push', false)", [A, u.empA]);
 ok((await pref(u.adminA, "select * from preferences_notifications where portee = 'personne'")).rows.length === 0, "l'administrateur ne lit pas les réglages personnels de son équipe");
 ok((await pref(u.adminB, "select * from preferences_notifications where organisation_id = $1", [A])).rows.length === 0, "B ne lit aucune préférence de A");
 ok((await pref(u.empA, "select * from preferences_notifications where portee = 'organisation'")).rows.length > 0, "un employé lit les défauts de son organisation");
@@ -332,6 +333,109 @@ const g4 = (await service("select notifications_a_distribuer(100) g")).rows[0].g
 ok(g4.length === 1 && g4[0].titre === "Oublié", "pris puis oublié (fonction coupée) : repris au passage suivant");
 await service("select notifications_distribuees($1::jsonb)", [JSON.stringify(g4.map((x) => ({ envois: x.envois, etat: "envoye" })))]);
 ok(!(await service("select notifications_distribuees('{}'::jsonb)")).ok, "résultats mal formés refusés");
+
+console.log("== Relecture R382 ==");
+const passer = async (idAbo) => { await db.query("update notifications_envois set prevu_le = now() - interval '1 second' where abonnement_id = $1 and etat = 'a_envoyer'", [idAbo]); const g = (await service("select notifications_a_distribuer(500) g")).rows[0].g; await service(`select notifications_distribuees('${JSON.stringify(g.map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`); return g; };
+await service(`select notifications_distribuees('${JSON.stringify(((await service("select notifications_a_distribuer(1000) g")).rows[0].g).map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`);
+// R382-01 : compte désactivé, compte passé dans une autre organisation
+u.depart = await compte("depart-a@test.local", A, { admin: true, langue: "fr" });
+const aboDepart = await abo(u.depart);
+await notifier(A, "site.demande_recue", { administrateurs: true }, { textes: textes("Demande 382-1") }, "r382:1");
+await db.query("update profils set actif = false where user_id = $1", [u.depart]);
+let g382 = await passer(aboDepart);
+ok(!g382.some((x) => x.user_id === u.depart) && (await un("select e.etat, e.erreur from notifications_envois e join notifications n on n.id = e.notification_id where n.cle_unique = 'r382:1' and n.user_id = $1", [u.depart])).erreur === "destinataire retire", "R382-01 : compte désactivé avant l'envoi, push annulé");
+u.deplace = await compte("deplace-a@test.local", A, { langue: "fr" });
+const aboDeplace = await abo(u.deplace);
+await notifier(A, "site.demande_recue", { personnes: [u.deplace] }, { textes: textes("Demande 382-2") }, "r382:2");
+await changerOrg(u.deplace, B);
+g382 = await passer(aboDeplace);
+ok(!g382.some((x) => x.user_id === u.deplace), "R382-01 : compte passé dans une autre organisation, push annulé");
+// R382-03 : portée « mes dossiers »
+const rMes = (await un("insert into roles (entite_id, nom, permissions, portee) values ($1, 'Mes dossiers', '{dossiers.lire}', 'mes_dossiers') returning id", [ent.secret])).id;
+const rTdm = (await un("insert into roles (entite_id, nom, permissions, portee, tous_droits) values ($1, 'Tous droits mes dossiers', '{}', 'mes_dossiers', true) returning id", [ent.taxi])).id;
+u.mes = await compte("mes-a@test.local", A); u.tdm = await compte("tdm-a@test.local", A);
+await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3), ($4, $5, $6)", [u.mes, ent.secret, rMes, u.tdm, ent.taxi, rTdm]);
+await notifier(A, "site.demande_recue", { permission: "dossiers.lire", entites: [ent.secret, ent.taxi] }, { textes: textes("Dossier 382-3") }, "r382:3");
+ok((await un("select count(*)::int n from notifications where cle_unique = 'r382:3' and user_id in ($1, $2)", [u.mes, u.tdm])).n === 0, "R382-03 : un rôle « mes dossiers » (tous droits compris) n'est pas atteint par la cible permission");
+// R382-04 : droit retiré après l'émission
+const rLit = await role(ent.secret, "Lecteur 382", ["dossiers.lire"]);
+u.perd = await compte("perd-a@test.local", A, { langue: "fr" });
+await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [u.perd, ent.secret, rLit]);
+const aboPerd = await abo(u.perd);
+await notifier(A, "site.demande_recue", { permission: "dossiers.lire", entites: [ent.secret] }, { textes: textes("Demande 382-4") }, "r382:4");
+ok((await connecte(u.perd, "select count(*)::int n from notifications where cle_unique = 'r382:4'")).rows[0].n === 1, "R382-04 : avec le droit, la notification se lit");
+await db.query("delete from membres where user_id = $1", [u.perd]);
+ok((await connecte(u.perd, "select count(*)::int n from notifications where cle_unique = 'r382:4'")).rows[0].n === 0, "R382-04 : droit retiré, la notification ne se lit plus");
+g382 = await passer(aboPerd);
+ok(!g382.some((x) => x.user_id === u.perd), "R382-04 : droit retiré, le push en file est annulé");
+await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [u.perd, ent.secret, rLit]);
+ok((await connecte(u.perd, "select count(*)::int n from notifications where cle_unique = 'r382:4'")).rows[0].n === 1, "R382-04 : droit rendu, elle se relit");
+ok(!(await essaie("anon", null, "select notification_encore_due($1, null, null, 'personne')", [A])).ok && !(await connecte(u.perd, "select notification_toujours_due($1, $2, null, null, 'personne')", [u.adminA, A])).ok, "R382-04 : la question ne se pose que pour soi (anonyme refusé, autre personne refusée)");
+// R382-05 : une ligne générale ne rallume rien
+r = await connecte(u.empA, "insert into preferences_notifications (organisation_id, portee, portee_id, canal, actif) values ($1, 'personne', $2, 'push', true)", [A, u.empA]);
+ok(!r.ok && /generale_coupe/.test(r.err), "R382-05 : une ligne générale « push oui » est refusée");
+ok(!(await connecte(u.empA, "insert into preferences_notifications (organisation_id, portee, portee_id, actif) values ($1, 'personne', $2, true)", [A, u.empA])).ok, "R382-05 : une ligne générale « tout oui » aussi");
+r = await connecte(u.empA, "insert into preferences_notifications (organisation_id, portee, portee_id, categorie, canal, actif) values ($1, 'personne', $2, 'whatsapp', 'push', true)", [A, u.empA]);
+ok(r.ok && (await canal(u.empA, A, ent.secret, "whatsapp.conversation_attribuee", "push")) === true && (await canal(u.emp2A, A, ent.secret, "whatsapp.conversation_attribuee", "push")) === false, "R382-05 : rallumer WhatsApp se fait par catégorie, pour soi seul");
+await db.query("delete from preferences_notifications where portee = 'personne' and portee_id = $1", [u.empA]);
+// R382-06 : rappel_h1 coupé dans le profil
+await db.query("update profils set rappel_h1 = false where user_id = $1", [u.emp2A]);
+await changerOrg(u.emp2A, A);
+await db.exec(lire(M178));
+ok((await canal(u.emp2A, A, ent.secret, "rappel.h1", "push")) === false && (await canal(u.emp2A, A, ent.secret, "rappel.depart_demain", "push")) === false && (await canal(u.emp2A, A, ent.secret, "rappel.veille", "push")) === true, "R382-06 : « Rappel 1 h avant » coupé dans le profil devient la préférence (une heure avant, départ de demain)");
+ok((await canal(u.adminA, A, ent.secret, "rappel.h1", "push")) === true, "R382-06 : les autres gardent le rappel une heure avant");
+await db.exec(lire(M178));
+ok((await un("select count(*)::int n from preferences_notifications where portee_id = $1", [u.emp2A])).n === 2, "R382-06 : rejouée, toujours deux lignes");
+await db.query("delete from preferences_notifications where portee_id = $1", [u.emp2A]);
+await db.query("update profils set rappel_h1 = true where user_id = $1", [u.emp2A]);
+await changerOrg(u.emp2A, B);
+// R382-07 : TTL compté depuis la fin du silence
+await db.query("insert into preferences_notifications (organisation_id, portee, portee_id, silence_debut, silence_fin) values ($1, 'personne', $2, (now() at time zone (select fuseau from organisations where id = $1))::time - interval '1 hour', (now() at time zone (select fuseau from organisations where id = $1))::time + interval '3 hours')", [B, u.empB]);
+await notifier(B, "assistant.reponse_terminee", { personnes: [u.empB] }, { textes: textes("Réponse 382-7") }, "r382:7");
+const e7 = await un("select e.prevu_le, e.expire_le from notifications_envois e join notifications n on n.id = e.notification_id where n.cle_unique = 'r382:7'");
+ok(e7.prevu_le - new Date() > 2.9 * 3600_000 && e7.expire_le - e7.prevu_le === 3600_000, "R382-07 : retenu 3 h par le silence, il expire une heure (TTL) après la fin du silence, pas avant");
+await db.query("delete from preferences_notifications where portee_id = $1", [u.empB]);
+// R382-02 : fuseau invalide sans pg_timezone_names, et coût
+await db.query("insert into preferences_notifications (organisation_id, portee, silence_debut, silence_fin) values ($1, 'organisation', '22:00', '07:00')", [B]);
+await db.query("update organisations set fuseau = 'Mars/Olympus' where id = $1", [B]);
+ok((await fin(u.empB, B, "2026-11-29T23:30:00Z")) === "2026-11-30T07:00:00.000Z", "R382-02 : fuseau inconnu, repli UTC sans erreur");
+await db.query("update organisations set fuseau = 'Europe/Lisbon' where id = $1", [B]);
+ok(!/from pg_timezone_names/.test((await un("select prosrc from pg_proc where proname = 'notification_fin_silence'")).prosrc), "R382-02 : notification_fin_silence ne lit plus pg_timezone_names");
+let t382 = performance.now();
+for (let i = 0; i < 30; i++) await fin(u.empB, B, "2026-11-29T23:30:00Z");
+const msParAppel = (performance.now() - t382) / 30;
+ok(msParAppel < 20, `R382-02 : fin de silence en ${msParAppel.toFixed(1)} ms par appel (moins de 20 ms)`);
+await db.query("delete from preferences_notifications where organisation_id = $1 and portee = 'organisation'", [B]);
+// R382-08 : langue imposée (partenaire en thaï), textes sans français
+r = await notifier(B, "rappel.veille", { personnes: [u.empB], langue: "th" }, { textes: { th: { titre: "ทดสอบ", corps: "หนึ่ง" }, en: { titre: "Test", corps: "one" } } }, "r382:8");
+let n8 = await un("select titre, langue from notifications where cle_unique = 'r382:8'");
+ok(r.creees === 1 && n8.titre === "ทดสอบ" && n8.langue === "th", "R382-08 : langue imposée par la cible, texte thaï gardé");
+await notifier(B, "rappel.veille", { personnes: [u.empB] }, { textes: { th: { titre: "ทดสอบ" } } }, "r382:8b");
+ok((await un("select titre, langue from notifications where cle_unique = 'r382:8b'")).langue === "th", "R382-08 : une seule langue fournie, elle est prise");
+ok(!(await service("select notifier($1, 'rappel.veille', '{\"personnes\": [], \"langue\": \"thai\"}', $2::jsonb)", [B, JSON.stringify({ textes: textes("x") })])).ok, "R382-08 : langue mal formée refusée");
+// R382-09 : texte de l'écran verrouillé
+await notifier(B, "rappel.h1", { personnes: [u.empB] }, { textes: { fr: { titre: "Dans 1 h : M. Client", corps: "Hôtel X", titre_push: "Dans 1 h : un service", corps_push: "" } } }, "r382:9");
+g382 = (await service("select notifications_a_distribuer(500) g")).rows[0].g.filter((x) => x.user_id === u.empB && x.type === "rappel.h1");
+ok(g382.length > 0 && g382.every((x) => x.titre === "Dans 1 h : un service" && x.corps === "") && (await un("select titre from notifications where cle_unique = 'r382:9'")).titre === "Dans 1 h : M. Client", "R382-09 : le push montre le texte de l'écran verrouillé, le centre garde le texte complet");
+await service(`select notifications_distribuees('${JSON.stringify(g382.map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`);
+// R382-10 : gabarits, notifier_sans_echec, réveil sans pg_net
+await db.query(`update notifications_types set gabarits = '{"fr": {"titre": "Message de {nom}", "titre_push": "Nouveau message"}, "en": {"titre": "Message from {nom}"}}' where type = 'whatsapp.envoi_echoue'`);
+await db.query("update profils set langue = 'fr' where user_id = $1", [u.empB]);
+r = await notifier(B, "whatsapp.envoi_echoue", { personnes: [u.empB, u.adminB] }, { valeurs: { nom: "Client B" }, conversation: "c1" }, "r382:10");
+const n10 = await tous("select user_id, titre, titre_push, donnees from notifications where cle_unique = 'r382:10'");
+ok(r.creees === 2 && n10.some((x) => x.titre === "Message de Client B" && x.titre_push === "Nouveau message") && n10.some((x) => x.titre === "Message from Client B") && n10.every((x) => !("valeurs" in x.donnees) && x.donnees.conversation === "c1"), "R382-10 : textes tirés des gabarits du type, dans la langue de chacun, valeurs non gardées");
+ok(r.reveil_sql === false, "R382-10 : sans pg_net ni Vault, la base ne réveille rien et le dit");
+await db.query("update notifications_types set gabarits = '{}' where type = 'whatsapp.envoi_echoue'");
+await db.query("update profils set langue = null where user_id = $1", [u.empB]);
+r = await service("select notifier_sans_echec($1, 'type.inconnu', '{}', '{}') r", [B]);
+ok(r.ok && /inconnu/.test(r.rows[0].r.erreur), "R382-10 : notifier_sans_echec rend l'erreur sans casser la transaction de l'appelant");
+ok(!(await connecte(u.adminA, "select notifier_sans_echec($1, 'site.demande_recue', '{\"administrateurs\": true}', $2::jsonb)", [A, JSON.stringify({ textes: textes("x") })])).ok, "R382-10 : notifier_sans_echec fermée aux connectés");
+// R382-12 : même clé pour deux types
+const c1 = await notifier(B, "tache.due", { personnes: [u.empB] }, { textes: textes("Tâche 382") }, "objet:12");
+const c2 = await notifier(B, "quota.seuil", { personnes: [u.empB] }, { textes: textes("Quota 382") }, "objet:12");
+const c3 = await notifier(B, "quota.seuil", { personnes: [u.empB] }, { textes: textes("Quota 382") }, "objet:12");
+ok(c1.creees === 1 && c2.creees === 1 && c3.doublons === 1, "R382-12 : la même clé pour deux types donne deux notifications, le rejeu reste un doublon");
+await service(`select notifications_distribuees('${JSON.stringify(((await service("select notifications_a_distribuer(1000) g")).rows[0].g).map((x) => ({ envois: x.envois, etat: "envoye" })))}'::jsonb)`);
 
 console.log("== Purge à 90 jours ==");
 await db.query("update notifications set cree_le = now() - interval '91 days' where cle_unique in ('demande:1', 'attr:1')");

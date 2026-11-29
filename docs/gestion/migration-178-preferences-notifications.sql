@@ -32,6 +32,12 @@ create table if not exists preferences_notifications (
          or (portee in ('organisation', 'personne') and type is null and categorie is null and canal is null)),
   check (actif is not null or silence_debut is not null or laisser_urgent is not null)
 );
+-- R382-05 : une ligne générale (ni type ni catégorie) ne peut que couper. « Tout couper » reste un interrupteur de la personne ;
+-- rallumer se fait par catégorie ou par type, donc une ligne générale ne rallume jamais ce que l'organisation a coupé (WhatsApp chez
+-- l'organisation d'origine).
+alter table preferences_notifications drop constraint if exists preferences_notifications_generale_coupe;
+alter table preferences_notifications add constraint preferences_notifications_generale_coupe
+  check (actif is not true or type is not null or categorie is not null);
 create unique index if not exists preferences_notifications_cle on preferences_notifications
   (organisation_id, portee, coalesce(portee_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(type, ''), coalesce(categorie, ''), coalesce(canal, ''));
 create index if not exists preferences_notifications_portee on preferences_notifications (organisation_id, portee, portee_id);
@@ -126,8 +132,14 @@ begin
   if p_urgence = 'urgente' and v_urgent then return p_a; end if;
 
   select fuseau into v_fuseau from organisations where id = p_org;
-  if v_fuseau is null or not exists (select 1 from pg_timezone_names where name = v_fuseau) then v_fuseau := 'UTC'; end if;
-  v_local := p_a at time zone v_fuseau;
+  -- R382-02 : un fuseau inconnu se détecte à la conversion (pg_timezone_names relit toute la base des fuseaux à chaque appel).
+  begin
+    v_local := p_a at time zone coalesce(nullif(v_fuseau, ''), 'UTC');
+  exception when invalid_parameter_value then
+    v_fuseau := 'UTC';
+    v_local := p_a at time zone 'UTC';
+  end;
+  v_fuseau := coalesce(nullif(v_fuseau, ''), 'UTC');
   v_t := v_local::time;
   v_dedans := case when v_debut < v_fin then v_t >= v_debut and v_t < v_fin else v_t >= v_debut or v_t < v_fin end;
   if not v_dedans then return p_a; end if;
@@ -153,5 +165,18 @@ insert into preferences_notifications (organisation_id, portee, canal, actif)
 select o.id, 'organisation', 'email', false from organisations o
 where o.id = '00000000-0000-0000-0000-00000000a000' -- code-en-dur: reprise Zwald
 on conflict do nothing;
+-- R382-06 : « Rappel 1 h avant » coupé dans le profil (profils.rappel_h1, migration 31) coupe aujourd'hui le rappel une heure avant et le
+-- départ de demain. Il devient une préférence de la personne, pour ces deux types. Une ligne déjà posée n'est pas écrasée.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profils' and column_name = 'rappel_h1') then
+    insert into preferences_notifications (organisation_id, portee, portee_id, type, canal, actif)
+    select p.organisation_id, 'personne', p.user_id, t, 'push', false
+    from profils p cross join unnest(array['rappel.h1', 'rappel.depart_demain']) t
+    where p.organisation_id = '00000000-0000-0000-0000-00000000a000' -- code-en-dur: reprise Zwald
+      and p.rappel_h1 = false
+    on conflict do nothing;
+  end if;
+end $$;
 
 commit;

@@ -182,3 +182,31 @@ test("L19 : textes du socle sans nom propre, lieu ni fournisseur (G1)", () => {
     }
   }
 });
+
+test("R382 : texte de l'écran verrouillé, langues en plus, langue imposée", () => {
+  assert.deepEqual(nettoyer({ titre: "Dans 1 h : M. X", corps: "Hôtel", titre_push: " Dans 1 h ", corps_push: "" }), { titre: "Dans 1 h : M. X", corps: "Hôtel", titre_push: "Dans 1 h", corps_push: "" });
+  assert.deepEqual(Object.keys(nettoyer({ titre: "T" })), ["titre", "corps"]);
+  assert.deepEqual(Object.keys(textesParLangue((l) => ({ titre: `T ${l}` }), ["fr", "en", "th"])), ["fr", "en", "th"]);
+  const base = { organisation: "o", type: "rappel.veille", cible: { personnes: ["u"], langue: "th" }, texte: (l) => ({ titre: `T ${l}` }), langues: ["th"] };
+  assert.deepEqual(parametres(base).p_donnees.textes, { th: { titre: "T th", corps: "" } });
+  assert.throws(() => parametres({ ...base, langues: ["thai"] }), /langues/);
+  assert.throws(() => parametres({ ...base, cible: { personnes: ["u"], langue: "thai" } }), /langue invalide/);
+  assert.equal(titreResume("site.demande_recue", 2, "th"), titreResume("site.demande_recue", 2, "fr"), "résumé absent dans une langue : français");
+});
+
+test("R382 : la base a déjà réveillé le distributeur, notifier.js ne le refait pas", async () => {
+  let reveils = 0;
+  const db = { rpc: async () => ({ data: { creees: 1, immediats: 1, reveil_sql: true }, error: null }) };
+  const r = await notifier(db, { organisation: "o", type: "rappel.h1", cible: { personnes: ["u"] }, texte: () => ({ titre: "T" }) }, { reveil: async () => { reveils++; return true; } });
+  assert.equal(reveils, 0);
+  assert.equal(r.reveil, "base");
+});
+
+test("R382 : la migration 177 porte les corrections de la relecture", () => {
+  assert.match(M177, /create unique index if not exists notifications_cle_unique_type on notifications \(user_id, type, cle_unique\)/);
+  assert.match(M177, /on conflict \(user_id, type, cle_unique\) where cle_unique is not null do nothing/);
+  assert.match(M177, /r\.portee = 'toute'/);
+  assert.match(M177, /greatest\(v_prevu, now\(\)\) \+ make_interval\(secs => t\.ttl\)/);
+  assert.ok(!/from pg_timezone_names/.test(M178));
+  assert.match(lire(".github/workflows/ci.yml"), /verif-notifications; do/);
+});
