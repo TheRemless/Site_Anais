@@ -90,6 +90,14 @@ create or replace function memoire_motifs(p_categorie text) returns text[] langu
       '(^|[^a-z0-9])(nets?|marges?|commissions?|comm''|prix d''achat|cost price|net price|prix net|retrocession|kickback|reverse|reversent|reverser)($|[^a-z0-9])',
       '(^|[^a-z])net[0-9]'
     ]
+    when 'montant' then array[
+      '[0-9][0-9o]{2,}',
+      '([0-9] ){3,}[0-9]',
+      '[0-9]([.,][0-9]+)? ?k($|[^a-z])',
+      '[0-9] ?%',
+      '[฿$€£¥]',
+      '(^|[^a-z0-9])(pour ?cent|percent|baht|bahts|thb|eur|euros?|chf|francs?|usd|dollars?|cents?|mille|milles|hundred|thousand)($|[^a-z0-9])'
+    ]
     when 'sante' then array[
       '(^|[^a-z0-9])(malad[a-z]*|diabet[a-z]*|cancer[a-z]*|enceinte|grossesse|pregnan[a-z]*|vih|hiv|sida|aids|allerg[a-z]*|asthm[a-z]*|epilep[a-z]*|cardiaque|depress[a-z]*|medic[a-z]*|traitement medical|disease|illness|sick|sante|health|mal de mer|seasick[a-z]*|nausee[a-z]*|insulin[a-z]*|pacemaker[a-z]*|antidepress[a-z]*|seropositi[a-z]*|handicap[a-z]*|malvoyant[a-z]*|non-voyant[a-z]*|aveugle[a-z]*|blind|sourde?s?|deaf|hypertension|hypertendu[a-z]*|tension arterielle|opere[a-z]*|operation|chirurg[a-z]*|remission|therap[a-z]*|psychiatr[a-z]*|psycholog[a-z]*|autis[a-z]*|alzheimer|parkinson|dialyse|chimio[a-z]*)($|[^a-z0-9])'
     ]
@@ -127,6 +135,7 @@ begin
   chiffres := memoire_effacer(memoire_plat(memoire_effacer(memoire_propre(p_texte), 'effacer_brut')), 'effacer_plat');
   if chiffres ~ any(memoire_motifs('coordonnees')) then return 'coordonnees'; end if;
   if memoire_effacer(t, 'effacer_mots') ~ any(memoire_motifs('argent')) then return 'argent'; end if;
+  if chiffres ~ any(memoire_motifs('montant')) then return 'montant'; end if;
   if t ~ any(memoire_motifs('sante')) then return 'sante'; end if;
   if t ~ any(memoire_motifs('religion')) then return 'religion'; end if;
   if p_client and t ~ any(memoire_motifs('jugement')) then return 'jugement'; end if;

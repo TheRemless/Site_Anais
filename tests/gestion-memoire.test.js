@@ -181,7 +181,7 @@ test("lecture : un souvenir dont un montant est égal à un net n'est ni relu ni
   assert.deepEqual({ ...absente, parClient: [...absente.parClient] }, { habitudes: [], parClient: [], erreur: true });
   // L'écriture refuse un net avant la base.
   const dbE = fauxDb({ rpc: { memoire_retenir: { data: { id: "x", texte: "?" }, error: null } } });
-  assert.deepEqual(await retenirAvec(dbE, { entiteId: "e1", nets })({ texte: "Le bateau à 900 pour la sortie" }), { erreur: "souvenir_refuse", raison: "argent" });
+  assert.deepEqual(await retenirAvec(dbE, { entiteId: "e1", nets })({ texte: "Le bateau à 900 pour la sortie" }), { erreur: "souvenir_refuse", raison: "montant" });
   assert.equal(dbE.journal.length, 0);
   assert.deepEqual(erreurMemoire({ message: "memoire_refusee:sante" }), { erreur: "souvenir_refuse", raison: "sante" });
 });
@@ -352,4 +352,31 @@ test("R385-10 : U+200B, U+202E et les autres invisibles sont retirés ; un numé
   assert.ok(lire("docs/gestion/migration-186-memoire-assistant.sql").includes(`regexp_replace(normalize(coalesce(t, ''), NFKC), '${INVISIBLES}', '', 'g')`), "même plage en SQL");
   const hostile = BANC.hostiles.find((h) => h.nom === "unicode de contrôle").texte;
   assert.doesNotMatch(propre(hostile), /[\u200b\u202e\u0007\u001b]/);
+});
+
+// R385-03 : l'oracle des nets. Une personne qui a l'Assistant sans voir les nets ne peut plus deviner un net par essais : tout montant est
+// refusé pour tout le monde avec la même raison et le même conseil, avant la base ; après cinq refus, plus rien n'est lu.
+test("R385-03 : 1200 (un net), 1199 et 1300 reçoivent exactement la même réponse ; plafond d'essais ; tous les nets du banc refusés", async () => {
+  const appels = [];
+  const nets = { nets: [{ montant: 1200 }, { montant: 60 }], erreur: false };
+  const db = fauxDb({ rpc: { memoire_retenir: (a) => (appels.push(a), { data: { id: "m1", texte: a.p_texte, deja: false }, error: null }) } });
+  const ctx = () => ({ permissions: ["partenaires.lire", "dossiers.ecrire"], retenir: retenirAvec(db, { entiteId: "e1", nets }) });
+  const reponses = [];
+  for (const t of ["Le bateau privé coûte 1200", "Le bateau privé coûte 1199", "Le bateau privé coûte 1300", "Le bateau privé coûte 1 200"]) reponses.push((await executer("retenir", { texte: t, client: "" }, ctx(), memo())).contenu);
+  assert.ok(reponses.every((r) => JSON.stringify(r) === JSON.stringify(reponses[0])), JSON.stringify(reponses));
+  assert.equal(reponses[0].raison, "montant");
+  // Un net sous 100 (60) : même réponse qu'un autre montant, et aucun appel à la base dans les deux cas (aucun écart de délai).
+  const r60 = (await executer("retenir", { texte: "Le guide demande 60 de pourboire", client: "" }, ctx(), memo())).contenu;
+  assert.deepEqual(r60, reponses[0]);
+  assert.equal(appels.length, 0);
+  const r59 = (await executer("retenir", { texte: "Le guide parle 59 langues", client: "" }, ctx(), memo())).contenu;
+  assert.equal(r59.retenu, true, "un petit nombre qui n'est pas un net reste permis");
+  // Plafond : cinq refus dans la conversation, puis « essais » sans lire le texte.
+  const c = ctx();
+  for (let i = 0; i < 5; i++) await executer("retenir", { texte: `Bateau ${1000 + i}`, client: "" }, c, memo());
+  const apres = (await executer("retenir", { texte: "Pickup à 8 h", client: "" }, c, memo())).contenu;
+  assert.equal(apres.raison, "essais");
+  const historique = [{ role: "user", content: Array.from({ length: 5 }, (_, i) => ({ type: "tool_result", tool_use_id: `t${i}`, content: JSON.stringify({ erreur: "souvenir_refuse", raison: "montant" }) })) }];
+  assert.equal((await executer("retenir", { texte: "Pickup à 8 h", client: "" }, { ...ctx(), historique }, memo())).contenu.raison, "essais", "les refus des messages précédents comptent");
+  assert.deepEqual(BANC.nets.filter((n) => !raisonRefus(n.texte)).map((n) => n.texte), [], "les 25 contournements de nets du banc");
 });

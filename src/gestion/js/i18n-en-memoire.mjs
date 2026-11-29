@@ -55,6 +55,7 @@ export const EN_MEMOIRE = {
   "200 caractères au plus : gardez l'essentiel en une phrase.": "200 characters at most: keep the essentials in one sentence.",
   "Pas de téléphone, d'e-mail, de numéro de compte ni de passeport : ces données restent sur la fiche du client.": "No phone, email, account or passport number: these stay on the client's record.",
   "Pas de prix d'achat, de marge ni de commission dans la mémoire.": "No cost price, margin or commission in the memory.",
+  "Pas de montant dans la mémoire : ni prix, ni somme, ni pourcentage, ni nombre de 100 ou plus.": "No amount in the memory: no price, sum, percentage or number of 100 or more.",
   "Pas de donnée de santé. Un besoin de service reste permis, comme « fauteuil roulant ».": "No health information. A service need is fine, such as “wheelchair”.",
   "Pas de religion ni d'opinion. Un besoin de service reste permis, comme « repas sans porc ».": "No religion or opinions. A service need is fine, such as “no pork meals”.",
   "Pas de jugement sur une personne : seulement un fait utile au service.": "No judgement about a person: only a fact that helps the service.",

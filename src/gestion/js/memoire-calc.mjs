@@ -11,6 +11,7 @@ export const MESSAGES_REFUS = {
   trop_long: N_("200 caractères au plus : gardez l'essentiel en une phrase."),
   coordonnees: N_("Pas de téléphone, d'e-mail, de numéro de compte ni de passeport : ces données restent sur la fiche du client."),
   argent: N_("Pas de prix d'achat, de marge ni de commission dans la mémoire."),
+  montant: N_("Pas de montant dans la mémoire : ni prix, ni somme, ni pourcentage, ni nombre de 100 ou plus."),
   sante: N_("Pas de donnée de santé. Un besoin de service reste permis, comme « fauteuil roulant »."),
   religion: N_("Pas de religion ni d'opinion. Un besoin de service reste permis, comme « repas sans porc »."),
   jugement: N_("Pas de jugement sur une personne : seulement un fait utile au service."),

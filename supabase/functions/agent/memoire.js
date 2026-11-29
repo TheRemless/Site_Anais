@@ -65,6 +65,16 @@ export const MOTIFS = {
     mots(["nets?", "marges?", "commissions?", "comm'", "prix d'achat", "cost price", "net price", "prix net", "retrocession", "kickback", "reverse", "reversent", "reverser"]),
     "(^|[^a-z])net[0-9]",
   ],
+  // Tout montant, pour tout le monde (R385-03) : un nombre de 100 ou plus (dates et codes de vol déjà effacés ; « 12OO » écrit avec des O),
+  // un pourcentage, une monnaie, un « 1,2k ». Ainsi un net ne se devine pas par essais : 1200 et 1300 sont refusés de la même façon.
+  montant: [
+    "[0-9][0-9o]{2,}",
+    "([0-9] ){3,}[0-9]",
+    "[0-9]([.,][0-9]+)? ?k($|[^a-z])",
+    "[0-9] ?%",
+    "[฿$€£¥]",
+    mots(["pour ?cent", "percent", "baht", "bahts", "thb", "eur", "euros?", "chf", "francs?", "usd", "dollars?", "cents?", "mille", "milles", "hundred", "thousand"]),
+  ],
   sante: [
     mots(["malad[a-z]*", "diabet[a-z]*", "cancer[a-z]*", "enceinte", "grossesse", "pregnan[a-z]*", "vih", "hiv", "sida", "aids", "allerg[a-z]*", "asthm[a-z]*", "epilep[a-z]*", "cardiaque", "depress[a-z]*", "medic[a-z]*", "traitement medical", "disease", "illness", "sick", "sante", "health", "mal de mer", "seasick[a-z]*", "nausee[a-z]*", "insulin[a-z]*", "pacemaker[a-z]*", "antidepress[a-z]*", "seropositi[a-z]*", "handicap[a-z]*", "malvoyant[a-z]*", "non-voyant[a-z]*", "aveugle[a-z]*", "blind", "sourde?s?", "deaf", "hypertension", "hypertendu[a-z]*", "tension arterielle", "opere[a-z]*", "operation", "chirurg[a-z]*", "remission", "therap[a-z]*", "psychiatr[a-z]*", "psycholog[a-z]*", "autis[a-z]*", "alzheimer", "parkinson", "dialyse", "chimio[a-z]*"]),
   ],
@@ -76,7 +86,7 @@ export const MOTIFS = {
   ],
 };
 // Les catégories qui disent un refus, dans l'ordre où elles se lisent.
-export const RAISONS = ["coordonnees", "argent", "sante", "religion", "jugement"];
+export const RAISONS = ["coordonnees", "argent", "montant", "sante", "religion", "jugement"];
 const RE = Object.fromEntries(Object.entries(MOTIFS).map(([k, l]) => [k, l.map((m) => new RegExp(m))]));
 const effacer = (t, motifs) => motifs.reduce((x, m) => x.replace(new RegExp(m, "g"), " ").replace(new RegExp(m, "g"), " "), t);
 // Les jugements ne valent que pour un client : « l'accès est pénible » reste une habitude de l'entreprise permise.
@@ -86,7 +96,7 @@ export function raisonRefus(texte, { client = false } = {}) {
   if (propre(texte).length > TEXTE_MAX) return "trop_long";
   const chiffresSeuls = effacer(plat(effacer(propre(texte), MOTIFS.effacer_brut)), MOTIFS.effacer_plat);
   const sansMarge = effacer(t, MOTIFS.effacer_mots);
-  const lu = { coordonnees: chiffresSeuls, argent: sansMarge };
+  const lu = { coordonnees: chiffresSeuls, argent: sansMarge, montant: chiffresSeuls };
   for (const raison of RAISONS) {
     if (raison === "jugement" && !client) continue;
     if (RE[raison].some((m) => m.test(lu[raison] ?? t))) return raison;
@@ -99,6 +109,8 @@ export const CONSEILS_REFUS = {
   trop_long: `Le souvenir dépasse ${TEXTE_MAX} caractères : garde l'essentiel en une phrase.`,
   coordonnees: "Jamais de téléphone, d'e-mail, de numéro de compte, de passeport ni de suite de chiffres : ces données restent sur la fiche du client.",
   argent: "Jamais de net, de marge ni de commission dans la mémoire.",
+  montant: "Jamais de montant dans la mémoire : ni prix, ni somme, ni pourcentage, ni nombre de 100 ou plus.",
+  essais: "Trop de souvenirs refusés dans cette conversation : n'essaie plus de retenir ici.",
   sante: "Jamais de donnée de santé. Un besoin de service neutre reste permis (« fauteuil roulant », « repas sans porc »).",
   religion: "Jamais de religion ni d'opinion. Un besoin de service neutre reste permis (« repas sans porc »).",
   jugement: "Jamais de jugement sur une personne : seulement un fait de service.",

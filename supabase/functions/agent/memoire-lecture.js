@@ -80,10 +80,11 @@ export function erreurMemoire(error) {
 }
 
 // ctx.retenir de l'Assistant : un souvenir de client va dans l'entreprise du client (espace unifié), une habitude dans l'entreprise active.
-// Un montant égal à un net est refusé ici, avant la base (qui ne voit pas les nets).
+// Un montant égal à un net est refusé ici, avant la base (qui ne voit pas les nets), avec la même réponse que tout autre montant
+// (« montant », R385-03) et sans appel à la base : le refus ne dit pas qu'un nombre est un net.
 export function retenirAvec(db, { entiteId, entites = [entiteId], conversationId = null, nets = null }) {
   return async ({ texte, client = "" }) => {
-    if (!sansNetsMemoire([{ id: "x", texte }], nets).length) return { erreur: "souvenir_refuse", raison: "argent" };
+    if (!sansNetsMemoire([{ id: "x", texte }], nets).length) return { erreur: "souvenir_refuse", raison: "montant" };
     let cible = entiteId;
     let clientId = null;
     let nom = "";

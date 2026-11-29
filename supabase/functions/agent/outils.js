@@ -947,14 +947,29 @@ export const avecSouvenirs = (liste) => (Array.isArray(liste) && liste.length ? 
 
 // L'outil retenir : le texte passe par les mêmes refus que la base (memoire.js), puis ctx.retenir écrit (agent/index.ts, memoire_retenir
 // avec la session de la personne). Sans ctx.retenir (jeu d'essai, boîte WhatsApp) : rien n'est écrit.
+// Plafond d'essais (R385-03) : après ESSAIS_MEMOIRE refus dans la conversation (historique compris), plus aucun texte n'est lu.
+export const ESSAIS_MEMOIRE = 5;
+const refusVus = (ctx) => {
+  let n = (ctx && ctx.refusMemoire) || 0;
+  for (const m of (ctx && Array.isArray(ctx.historique) && ctx.historique) || []) {
+    for (const b of Array.isArray(m && m.content) ? m.content : []) if (b && b.type === "tool_result" && String(typeof b.content === "string" ? b.content : JSON.stringify(b.content || "")).includes('"erreur":"souvenir_refuse"')) n++;
+  }
+  return n;
+};
+const refuser = (ctx, raison) => {
+  if (ctx) ctx.refusMemoire = (ctx.refusMemoire || 0) + 1;
+  return { resultat: { erreur: "souvenir_refuse", raison, conseil: CONSEILS_REFUS[raison] } };
+};
 export async function retenirSouvenir(e, ctx) {
+  if (refusVus(ctx) >= ESSAIS_MEMOIRE) return { resultat: { erreur: "souvenir_refuse", raison: "essais", conseil: CONSEILS_REFUS.essais } };
   const t = propreMemoire(e.texte);
   const client = String(e.client || "").trim();
   const raison = raisonRefus(t, { client: !!client });
-  if (raison) return { resultat: { erreur: "souvenir_refuse", raison, conseil: CONSEILS_REFUS[raison] } };
+  if (raison) return refuser(ctx, raison);
   if (client && !/^[CD]-[0-9a-f]{8}$/i.test(client)) return { resultat: { erreur: "client_introuvable", conseil: "Donne la référence C-… rendue par chercher_clients, ou D-… du dossier." } };
   if (!ctx || typeof ctx.retenir !== "function") return { resultat: { erreur: "memoire_absente" } };
   const r = (await ctx.retenir({ texte: t, client })) || { erreur: "memoire_absente" };
+  if (r.erreur === "souvenir_refuse" && CONSEILS_REFUS[r.raison]) return refuser(ctx, r.raison);
   if (r.erreur) return { resultat: { erreur: r.erreur, ...(r.raison && CONSEILS_REFUS[r.raison] ? { raison: r.raison, conseil: CONSEILS_REFUS[r.raison] } : {}) } };
   return { resultat: { retenu: true, id: r.id, texte: r.texte, ...(r.client_nom ? { client_nom: r.client_nom } : {}), ...(r.deja ? { deja_connu: true } : {}), affiche: "La personne voit « Retenu » sous ta réponse et peut l'oublier." } };
 }
