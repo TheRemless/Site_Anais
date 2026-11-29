@@ -1,5 +1,5 @@
 import { etat, modifier, resumes, netReservation, nomClient, nomPartenaire, reglages, peut, paiementsPeriode, moduleActif, dossiersAnnules, modeExcursions, modeTaxi } from "../etat.mjs";
-import { sectionMiseEnRoute } from "./mise-en-route.mjs";
+import { zonesMiseEnRoute } from "./mise-en-route.mjs";
 import { boutonAssistant } from "./commun.mjs";
 import { sectionCommissionsHier } from "./taxi-hier.mjs";
 import { h, icone } from "../ui.mjs";
@@ -74,9 +74,8 @@ const listeServices = (rs, options = {}) => h("ul", { class: "services" }, rs.ma
 export async function tableauDeBord() {
   const ajd = aujourdhui();
   // Liste « reste à faire » d'une organisation neuve (migration 176), ou le bandeau des réglages pas terminés.
-  // Le bandeau garde sa place d'avant, au-dessus du titre ; la liste vient sous le titre.
-  const miseEnRoute = await sectionMiseEnRoute();
-  const bandeau = miseEnRoute && miseEnRoute.classList.contains("bandeau-info") ? miseEnRoute : null;
+  // Le bandeau garde sa place d'avant, au-dessus du titre ; la liste vient sous le titre. Rien n'attend la base : elle remplit après.
+  const miseEnRoute = zonesMiseEnRoute();
   const rs = resumes();
   const encaisser = rs.filter((r) => r.statut === "accepte" || r.statut === "acompte");
   const attente = rs.filter((r) => r.statut === "devis_envoye");
@@ -119,10 +118,10 @@ export async function tableauDeBord() {
   return h(
     "div",
     { "data-titre": tr("Aujourd'hui") },
-    bandeau,
+    miseEnRoute.haut,
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Aujourd'hui")), h("p", { class: "sous" }, dateLongue())), peut("dossiers.ecrire") ? h("div", { class: "entete-actions" }, boutonAssistant(), h("a", { class: "bouton principal seulement-bureau", href: "#/dossiers/nouveau" }, tr("Nouveau dossier"))) : null),
     // Liste « reste à faire » d'une organisation neuve (administrateur seul).
-    bandeau ? null : miseEnRoute,
+    miseEnRoute.bas,
     // Demandes arrivées du site (Secret et Taxi) : en tête, c'est ce qui attend une réponse.
     sectionDemandesAccueil(),
     // Les services qui partent dans les deux heures, avec l'état de leur rappel (client, partenaire) : la notification « Dans 1 h » y mène aussi.

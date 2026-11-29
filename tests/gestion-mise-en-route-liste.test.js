@@ -118,11 +118,14 @@ test("chaque libellé et chaque aide a sa traduction anglaise", () => {
 
 test("l'accueil : la liste remplace le bandeau, reglagesIncomplets lu sans être modifié, rien de nommé dans le code", () => {
   const dash = fs.readFileSync(new URL("../src/gestion/js/views/dashboard.mjs", import.meta.url), "utf8");
-  assert.match(dash, /await sectionMiseEnRoute\(\)/);
+  assert.match(dash, /zonesMiseEnRoute\(\)/);
+  assert.doesNotMatch(dash, /await zonesMiseEnRoute/, "l'accueil n'attend pas la base (R381-07)");
   assert.doesNotMatch(dash, /reglagesIncomplets/, "le bandeau vit dans views/mise-en-route.mjs");
   const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
   assert.match(vue, /Les réglages de \{nom\} ne sont pas terminés/, "le bandeau d'avant est gardé tel quel pour la démo et les autres comptes");
   assert.match(vue, /etat\.store\.mode !== "supabase" \|\| !estSuperAdmin\(\)/, "la démo et les comptes non administrateurs gardent l'accueil d'avant");
+  assert.match(vue, /delai = 4000/, "lecture : délai maximal de 4 s");
+  assert.match(vue, /delai: 15000/, "écriture : 15 s");
   for (const f of ["../src/gestion/js/mise-en-route-calc.mjs", "../src/gestion/js/views/mise-en-route.mjs", "../docs/gestion/migration-176-mise-en-route.sql"]) {
     const s = fs.readFileSync(new URL(f, import.meta.url), "utf8");
     assert.doesNotMatch(s, /Zwald|Lanta|Krabi|Ana[iï]s|Nani|Bangkok|\+66|00000000-0000-0000-0000-00000000a000/i, f);

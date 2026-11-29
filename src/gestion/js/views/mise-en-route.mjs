@@ -24,13 +24,15 @@ function jeton() {
     return null;
   }
 }
-async function appeler(fonction, params) {
+async function appeler(fonction, params, { delai = 4000 } = {}) {
   const t = jeton();
   if (!t) throw new Error("session");
   const rep = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/rpc/${fonction}`, {
     method: "POST",
     headers: { apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
     body: JSON.stringify(params || {}),
+    // Base lente ou muette : une lecture abandonne au bout de 4 s, l'accueil garde le bandeau d'avant (R381-07). Une écriture attend plus.
+    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(delai) : undefined,
   });
   const corps = rep.status === 204 ? null : await rep.json().catch(() => null);
   if (!rep.ok) throw new Error((corps && corps.message) || `HTTP ${rep.status}`);
@@ -44,12 +46,22 @@ export function bandeauReglages() {
   return h("div", { class: "bandeau-info", role: "status" }, tr("Les réglages de {nom} ne sont pas terminés : il manque {liste}. ", { nom: entiteActive().nom, liste: manque.map((x) => tr(x)).join(", ") }), estAdmin() ? h("a", { href: "#/reglages" }, tr("Les compléter")) : tr("Prévenez l'administratrice."));
 }
 
-const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+// Organisation prête et message fermé : gardé sur cet appareil pour ne plus interroger la base à chaque accueil (R381-07).
+const CLE_FINIE = (org) => `gestion-mise-en-route-finie:${org}`;
+const finie = (org) => { try { return localStorage.getItem(CLE_FINIE(org)) === "1"; } catch { return false; } };
+const noterFinie = (org) => { try { localStorage.setItem(CLE_FINIE(org), "1"); } catch { /* stockage refusé : on relira la base */ } };
+
+// Les deux emplacements de l'accueil : `haut` au-dessus du titre (bandeau, liste masquée), `bas` sous le titre (liste, message « prête »).
+// Les emplacements de chaque accueil dessiné (il peut l'être plusieurs fois de suite).
+const ZONES = new WeakMap();
 async function cocher(etape, entite, fait, bouton) {
   bouton.disabled = true;
   try {
-    await appeler("cocher_mise_en_route", { p_etape: etape, p_entite: entite, p_fait: fait });
-    rafraichir();
+    await appeler("cocher_mise_en_route", { p_etape: etape, p_entite: entite, p_fait: fait }, { delai: 15000 });
+    // L'accueil a pu être redessiné pendant l'appel ou la confirmation : on remplit les emplacements affichés, sinon on le redessine.
+    const affichees = [...document.querySelectorAll(".mise-en-route-bas")].map((x) => ZONES.get(x)).filter(Boolean);
+    if (affichees.length) await Promise.all(affichees.map(remplir));
+    else window.dispatchEvent(new HashChangeEvent("hashchange"));
   } catch (err) {
     bouton.disabled = false;
     toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
@@ -76,32 +88,23 @@ function ligneEtape(l) {
   );
 }
 
-// La section de l'accueil, ou le bandeau d'avant, ou rien.
-export async function sectionMiseEnRoute() {
-  if (!etat.store || etat.store.mode !== "supabase" || !estSuperAdmin() || !organisation()) return bandeauReglages();
-  let lignes;
-  try {
-    lignes = await appeler("etat_mise_en_route", { p_org: organisation().id });
-  } catch {
-    // Migration 176 pas appliquée, réseau coupé, session à rafraîchir : rien ne casse, le bandeau d'avant.
-    return bandeauReglages();
-  }
-  const acc = listeAccueil(Array.isArray(lignes) ? lignes : [], { entiteId: etat.entiteId, partenaires: moduleActif("partenaires"), site: moduleActif("demandes_site") });
+// Ce que montre l'accueil d'après l'état lu dans la base : { haut, bas }.
+function rendu(acc) {
   // Liste masquée avant d'être prête : une ligne pour la retrouver, toujours (l'administrateur peut revenir sur son geste).
   if (!acc.pret && acc.masquee) {
-    return h("p", { class: "bandeau-info mise-en-route-masquee", role: "status" },
+    return { haut: h("p", { class: "bandeau-info mise-en-route-masquee", role: "status" },
       pluriel(acc.restantes, N_("Mise en route masquée : il reste {n} étape obligatoire. "), N_("Mise en route masquée : il reste {n} étapes obligatoires. ")),
-      h("button", { class: "lien", type: "button", onclick: (e) => cocher("liste_masquee", null, false, e.currentTarget) }, tr("Afficher la liste")));
+      h("button", { class: "lien", type: "button", onclick: (e) => cocher("liste_masquee", null, false, e.currentTarget) }, tr("Afficher la liste"))), bas: null };
   }
   if (messagePret(acc)) {
-    return h("section", { class: "mise-en-route", "aria-labelledby": "titre-mise-en-route" },
+    return { haut: bandeauReglages(), bas: h("section", { class: "mise-en-route", "aria-labelledby": "titre-mise-en-route" },
       h("h2", { id: "titre-mise-en-route" }, tr("Votre agence est prête")),
       h("p", { class: "sous" }, tr("Les étapes obligatoires sont faites. Vous pouvez travailler sur vos vrais dossiers.")),
       h("p", { class: "entete-actions" },
         h("a", { class: "bouton principal", href: "#/dossiers/nouveau" }, tr("Nouveau dossier")),
-        h("button", { class: "secondaire", type: "button", onclick: (e) => cocher("pret_vu", null, true, e.currentTarget) }, tr("Fermer"))));
+        h("button", { class: "secondaire", type: "button", onclick: (e) => cocher("pret_vu", null, true, e.currentTarget) }, tr("Fermer")))) };
   }
-  if (!listeVisible(acc)) return bandeauReglages();
+  if (!listeVisible(acc)) return { haut: bandeauReglages(), bas: null };
   const liste = h("ul", { class: "etapes" }, acc.etapes.map(ligneEtape));
   const section = h(
     "section",
@@ -118,6 +121,39 @@ export async function sectionMiseEnRoute() {
       if (await confirmer(tr("Masquer la liste de mise en route ? Une ligne sur l'accueil permet de la réafficher."), tr("Masquer la liste"))) cocher("liste_masquee", null, true, bouton);
     } }, tr("Masquer la liste")))
   );
-  resumerEtapes(liste);
-  return section;
+  return { haut: null, bas: section, liste };
+}
+
+// Lit l'état dans la base et remplit les deux emplacements. En cas d'échec (migration absente, réseau, délai) : le bandeau d'avant.
+async function remplir(z) {
+  const org = organisation().id;
+  let r;
+  try {
+    const lignes = await appeler("etat_mise_en_route", { p_org: org });
+    const acc = listeAccueil(Array.isArray(lignes) ? lignes : [], { entiteId: etat.entiteId, partenaires: moduleActif("partenaires"), site: moduleActif("demandes_site") });
+    if (acc.pret && acc.pretVu) noterFinie(org);
+    r = rendu(acc);
+  } catch {
+    r = { haut: bandeauReglages(), bas: null };
+  }
+  z.haut.replaceChildren(...(r.haut ? [r.haut] : []));
+  z.bas.replaceChildren(...(r.bas ? [r.bas] : []));
+  if (r.liste) resumerEtapes(r.liste);
+}
+
+// L'accueil reçoit tout de suite ses deux emplacements et ne s'attarde jamais sur la base (R381-07) :
+// démo, autres comptes, organisation finie sur cet appareil : le bandeau d'avant, sans appel. Sinon, la base remplit les emplacements.
+export function zonesMiseEnRoute() {
+  const haut = h("div", { class: "mise-en-route-haut" });
+  const bas = h("div", { class: "mise-en-route-bas" });
+  if (!etat.store || etat.store.mode !== "supabase" || !estSuperAdmin() || !organisation() || finie(organisation().id)) {
+    const b = bandeauReglages();
+    if (b) haut.append(b);
+    return { haut, bas };
+  }
+  const z = { haut, bas };
+  ZONES.set(haut, z);
+  ZONES.set(bas, z);
+  remplir(z);
+  return z;
 }
