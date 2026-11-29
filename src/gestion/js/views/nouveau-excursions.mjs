@@ -1,6 +1,6 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
-import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes } from "../etat.mjs";
+import { etat, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes } from "../etat.mjs";
 import { h, champ, toast, vider, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { descriptionService, personnesTexte } from "../operations-calc.mjs";
@@ -17,23 +17,25 @@ import { identiteDepuisSaisie, verifierNouveauClient, messageTelephone } from ".
 import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreation, blocOuvert, libelleCourseSuivi, boutsDuTrajet, trajetIncomplet, siegesIncomplets, avecSiegesRequis } from "../creation-voucher-calc.mjs";
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { ouvrirCourseLibre } from "./course-libre.mjs";
+import { libellesDossier } from "../libelles-modele.mjs";
 
 export function nouveauDossierExcursions() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const regl = reglages();
   const langue = langueDocuments(regl);
-  // Taxi : pas de facture, une course payée au chauffeur ; les mots de l'écran le disent.
+  // Taxi : pas de facture, une course payée au chauffeur ; les mots de l'écran suivent le modèle métier (libelles-modele.mjs).
   const taxi = estTaxi(regl);
+  const mots = libellesDossier(regl);
   // Une demande collée peut avoir reconnu un client déjà connu.
   const demande = params.get("demande") ? lireBrouillon() : null;
   const selClient = selecteurClient({ valeur: params.get("client") || (demande && demande.client_id) || "", avecNouveau: peut("clients.ecrire"), surChangement: () => majClient() });
   const nvPrenom = h("input", { id: "prenom", autocomplete: "given-name" });
   const nvNom = h("input", { id: "nom", autocomplete: "family-name" });
   const nvTel = h("input", { id: "tel", type: "tel", inputmode: "tel", autocomplete: "off", placeholder: "+33 6 00 00 00 00" });
-  const nvHotel = h("input", { id: "hotel", autocomplete: "off", placeholder: exemple("hotel") });
+  const nvHotel = h("input", { id: "hotel", autocomplete: "off", placeholder: tr(mots.exempleHotel) });
   const nvChambre = h("input", { id: "chambre", autocomplete: "off" });
-  const blocNouveau = h("div", { class: "grille-form" }, champ(tr("Prénom"), nvPrenom), champ(tr("Nom"), nvNom), champ(tr("WhatsApp"), nvTel), champ(tr("Hôtel"), nvHotel), champ(tr("Chambre"), nvChambre));
+  const blocNouveau = h("div", { class: "grille-form" }, champ(tr("Prénom"), nvPrenom), champ(tr("Nom de famille"), nvNom), champ(tr("WhatsApp"), nvTel, tr("Facultatif. Avec l'indicatif du pays.")), champ(tr(mots.hotel), nvHotel), champ(tr("Chambre"), nvChambre));
   // Un client qui existe déjà (même téléphone ou même nom) : on le propose avant d'en créer un second.
   const doublon = h("p", { class: "demande-client", role: "status", hidden: true });
   const chercherDoublon = () => {
@@ -116,7 +118,7 @@ export function nouveauDossierExcursions() {
   const total = h("p", { class: "total-edition" });
   function dessiner() {
     vider(liste);
-    if (!lignes.length) liste.append(h("p", { class: "vide-court" }, taxi ? tr("Aucune course pour l'instant. Ajoutez une course du catalogue, ou une course hors catalogue avec son pickup et son drop-off.") : tr("Aucun service pour l'instant. Ajoutez une excursion, un transfert ou une activité de la base partenaires.")));
+    if (!lignes.length) liste.append(h("p", { class: "vide-court" }, tr(mots.aucunService)));
     // La description sur la facture se recalcule (prestation, personnes, date) tant qu'elle n'a pas été corrigée à la main.
     const description = (l) => (l.description_fixe ? l.description : descriptionService({ ...l, libelle: l.titre || l.libelle }, langue));
     // Le bloc du voucher se pose sous la première ligne du service (une ligne enfant partage celui de sa ligne adulte).
@@ -141,24 +143,24 @@ export function nouveauDossierExcursions() {
             : [
                 h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", value: l.date_service || "", onchange: (e) => ((l.date_service = e.target.value || null), dessiner()) })), parGroupeLibre(l) ? null : champ(tr("Quantité"), h("input", { id: `s${i}-q`, type: "number", min: "1", step: "1", inputmode: "numeric", value: l.qte, onchange: (e) => ((l.qte = Number(e.target.value) || 1), dessiner()) })), champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), h("input", { id: `s${i}-p`, type: "number", min: "0", step: "1", inputmode: "numeric", value: l.unite ?? "", disabled: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }), title: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: (e) => ((l.unite = e.target.value === "" ? null : Number(e.target.value)), dessiner()) }))),
                 l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), h("input", { id: `s${i}-a`, type: "number", min: "0", step: "1", inputmode: "numeric", value: (l.personnes && l.personnes.adultes) || 0, onchange: (e) => changerParticipants(l, "adultes", e.target.value) })), champ(tr("Enfants"), h("input", { id: `s${i}-e`, type: "number", min: "0", step: "1", inputmode: "numeric", value: (l.personnes && l.personnes.enfants) || 0, onchange: (e) => changerParticipants(l, "enfants", e.target.value) }))) : null,
-                champ(taxi ? tr("Libellé de la course") : tr("Description sur la facture"), h("input", { id: `s${i}-desc`, value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", tr("Texte vu par le client, en anglais. Modifiable.")].filter(Boolean).join(" · ")),
+                champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
                 blocVoucher(l),
               ]
         )
       )
     );
     const somme = lignes.filter((l) => l.kind !== "texte").reduce((s, l) => s + (Number(l.unite) || 0) * (Number(l.qte) || 0), 0);
-    total.textContent = !lignes.length ? "" : taxi ? tr("Prix de la course : {montant}, payé au chauffeur", { montant: formatMontant(somme) }) : tr("Total de la facture : {montant}", { montant: formatMontant(somme) });
+    total.textContent = !lignes.length ? "" : tr(mots.total, { montant: formatMontant(somme) });
   }
   dessiner();
 
   const ref = h("input", { id: "ref", value: refPropose(regl) });
   const refProposee = ref.value;
   // Note interne du dossier (`dossiers.notes`, 19.11.2026) : la même que « Coller une confirmation » et l'écran de Mook, jamais imprimée.
-  const notes = h("textarea", { id: "notes", rows: 2, placeholder: tr("Vol, allergies, demande particulière") });
+  const notes = h("textarea", { id: "notes", rows: 2, placeholder: tr(mots.exempleNote) });
   if (demande) notes.value = demande.notes;
   const erreur = h("p", { class: "erreur-form", role: "alert" });
-  const libelleCreer = () => (taxi ? tr("Créer la réservation") : tr("Créer la facture"));
+  const libelleCreer = () => tr(mots.creer);
   const bouton = h("button", { class: "principal", type: "submit" }, libelleCreer());
 
   async function creer(e) {
@@ -172,8 +174,8 @@ export function nouveauDossierExcursions() {
       const verif = verifierNouveauClient({ nom: nvNom.value, telephone: nvTel.value });
       if (!verif.ok && verif.champ === "telephone") return erreurChamp(nvTel, messageTelephone(verif.raison, verif.proposition)), nvTel.focus();
     }
-    if (!lignes.some((l) => l.kind !== "texte")) return (erreur.textContent = tr("Ajoutez au moins un service."));
-    if (!ref.value.trim()) return (erreur.textContent = taxi ? tr("Indiquez le numéro de réservation.") : tr("Indiquez le numéro de facture."));
+    if (!lignes.some((l) => l.kind !== "texte")) return (erreur.textContent = tr(mots.serviceManquant));
+    if (!ref.value.trim()) return (erreur.textContent = tr(mots.numeroManquant));
     if (refExiste(ref.value)) return (erreur.textContent = tr("Ce numéro existe déjà. Modifiez-le.")), ref.focus();
     // Retour au point de départ sans programme (ou durée illisible) : le service se déplie et le champ prend le focus.
     // Sièges (relecture de la PR 327) : 10 au plus, et avec un enfant ou un bébé sur un transfert, child seat, baby seat ou aucun siège.
@@ -209,13 +211,13 @@ export function nouveauDossierExcursions() {
   return h(
     "div",
     { "data-titre": tr("Nouveau dossier") },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Nouveau dossier")), h("p", { class: "sous" }, taxi ? tr("Indiquez le client et sa course. La réservation et sa Booking confirmation se créent en même temps.") : tr("Indiquez le client et ses services. Les services et la facture se créent en même temps.")))),
+    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Nouveau dossier")), h("p", { class: "sous" }, tr(mots.presentation)))),
     h(
       "form",
       { class: "formulaire", onsubmit: creer },
       h("fieldset", null, h("legend", null, tr("Client")), selClient.noeud, doublon, blocNouveau),
-      h("fieldset", null, h("legend", null, tr("Services")), taxi ? null : h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nbAdultes), champ(tr("Enfants"), nbEnfants, tr("Le prix enfant du catalogue sert dès l'ajout d'un service."))), liste, h("div", { class: "ajouts" }, h("button", { class: "principal petit", type: "button", onclick: () => choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, defauts: defautsAjout(), onAjout: (nouvelles) => { nouvelles.forEach((l) => lignes.push({ ...l, titre: l.kind === "texte" ? undefined : l.libelle })); dernierAjout = (nouvelles.find((l) => l.kind !== "texte") || {}).id || dernierAjout; dessiner(); } }) }, taxi ? tr("Course du catalogue") : tr("Ajouter un service")), taxi ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirCourseLibre({ date: defautsAjout().date, onAjout: ({ ligne, saisie }) => { lignes.push(ligne); saisies.set(ligne.id, saisie); coursesLibres.add(ligne.id); dernierAjout = ligne.id; dessiner(); } }) }, tr("Course hors catalogue")) : null), total),
-      h("fieldset", null, h("legend", null, taxi ? tr("Réservation") : tr("Facture")), h("div", { class: "grille-form" }, champ(tr("Numéro"), ref, tr("Numéro suivant de l'année pour cette entreprise, modifiable.")), champ(tr("Note interne du dossier (jamais imprimée)"), notes, taxi ? tr("La remarque imprimée sur la Booking confirmation se saisit avec chaque course.") : tr("La remarque imprimée sur le voucher se saisit avec chaque service.")))),
+      h("fieldset", null, h("legend", null, tr(mots.services)), !mots.personnes ? null : h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nbAdultes), champ(tr("Enfants"), nbEnfants, tr("Le prix enfant du catalogue sert dès l'ajout d'un service."))), liste, h("div", { class: "ajouts" }, h("button", { class: "principal petit", type: "button", onclick: () => choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, defauts: defautsAjout(), onAjout: (nouvelles) => { nouvelles.forEach((l) => lignes.push({ ...l, titre: l.kind === "texte" ? undefined : l.libelle })); dernierAjout = (nouvelles.find((l) => l.kind !== "texte") || {}).id || dernierAjout; dessiner(); } }) }, tr(mots.ajouter)), taxi ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirCourseLibre({ date: defautsAjout().date, onAjout: ({ ligne, saisie }) => { lignes.push(ligne); saisies.set(ligne.id, saisie); coursesLibres.add(ligne.id); dernierAjout = ligne.id; dessiner(); } }) }, tr("Course hors catalogue")) : null), total),
+      h("fieldset", null, h("legend", null, tr(mots.document)), h("div", { class: "grille-form" }, champ(tr("Numéro"), ref, tr("Numéro suivant de l'année pour cette entreprise, modifiable.")), champ(tr("Note interne du dossier (jamais imprimée)"), notes, tr(mots.aideNote)))),
       erreur,
       h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Annuler")), bouton)
     )

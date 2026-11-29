@@ -118,11 +118,13 @@ test("n° 67 : le nom tapé est repris et le téléphone sans indicatif est refu
 });
 
 // ---- n° 54 : textes du nouveau dossier ------------------------------------------------------------------------------------
-test("n° 54 : le nouveau dossier Excursions ne parle plus de « réservations auprès des partenaires »", () => {
+test("n° 54 : le nouveau dossier Excursions ne parle plus de « réservations auprès des partenaires »", async () => {
   const ecran = fs.readFileSync(new URL("../src/gestion/js/views/nouveau-excursions.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(ecran, /auprès des partenaires/);
-  assert.match(ecran, /Les services et la facture se créent en même temps/);
-  assert.match(ecran, /h\("legend", null, tr\("Services"\)\)/);
+  const { libellesDossier } = await import("../src/gestion/js/libelles-modele.mjs");
+  const mots = libellesDossier({ fonctionnement: "excursions" });
+  assert.match(mots.presentation, /Les services et la facture se créent en même temps/);
+  assert.equal(mots.services, "Services");
 });
 
 // ---- Enfant ajouté : la ligne enfant de la facture --------------------------------------------------------------------------
