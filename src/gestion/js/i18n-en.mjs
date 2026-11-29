@@ -4815,4 +4815,8 @@ for (const [k, v] of Object.entries(EN_CONTEXTE)) if (!(k in EN)) EN[k] = v;
 import { EN_CONSIGNES } from "./i18n-en-consignes.mjs";
 for (const [k, v] of Object.entries(EN_CONSIGNES)) if (!(k in EN)) EN[k] = v;
 
+// Liste « reste à faire » de l'accueil (migration 176) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_MISE_EN_ROUTE } from "./i18n-en-mise-en-route.mjs";
+for (const [k, v] of Object.entries(EN_MISE_EN_ROUTE)) if (!(k in EN)) EN[k] = v;
+
 import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // textes neutres (lot L6)
