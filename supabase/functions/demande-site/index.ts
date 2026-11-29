@@ -84,7 +84,7 @@ async function empreinte(ip: string) {
 // Cloudflare Turnstile : vérifié si le site a une clé (Vault, ou le secret de repli). Sans jeton, la demande passe tant que la vérification n'est pas obligatoire.
 async function turnstileOk(db: ReturnType<typeof createClient>, site: Site, jeton: unknown, ip: string) {
   const r = reglageTurnstile(site, ENV);
-  if (!r.source) return true;
+  if (!r.source) return !r.obligatoire;
   let secret = r.source === "env" ? ENV.turnstile : "";
   if (r.source === "vault") {
     const { data, error } = await db.rpc("site_turnstile", { p_site: site.id });

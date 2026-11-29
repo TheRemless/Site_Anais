@@ -59,13 +59,15 @@ export function sansCode(url, pages = []) {
 export const effacerCodes = (texteLibre, pages = []) => (texteLibre === null ? null : texteLibre.replace(/https?:\/\/[^\s)]+/g, (u) => (estPagePrivee(u, pages) ? sansCode(u, pages) : u)));
 
 // Clé Turnstile du site : celle de Vault (site.turnstile), sinon, en repli transitoire, le secret TURNSTILE_SECRET pour l'organisation de SITE_ORGANISATION.
-// Renvoie { source: "vault" | "env" | null, obligatoire }.
+// Renvoie { source: "vault" | "env" | null, obligatoire }. Sans source, la demande passe seulement si la vérification n'est pas obligatoire.
 export function reglageTurnstile(site, { organisation = "", secret = "", obligatoire = "" } = {}) {
   if (!site) return { source: null, obligatoire: false };
   const ancien = !!organisation && site.organisation_id === String(organisation).trim();
   const obligatoireEnv = ancien && obligatoire === "1";
   if (site.turnstile) return { source: "vault", obligatoire: site.turnstile_obligatoire === true || obligatoireEnv };
   if (ancien && secret) return { source: "env", obligatoire: site.turnstile_obligatoire === true || obligatoireEnv };
+  // Obligatoire sans clé (R378-05) : rien ne peut être vérifié, donc tout est refusé. L'administrateur voit tout de suite que la clé manque.
+  if (site.turnstile_obligatoire === true || obligatoireEnv) return { source: null, obligatoire: true };
   return { source: null, obligatoire: false };
 }
 

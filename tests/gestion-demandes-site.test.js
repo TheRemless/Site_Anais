@@ -376,6 +376,10 @@ test("demande-site : clé Turnstile par site (Vault), le secret d'environnement 
   assert.deepEqual(reglageTurnstile(SITE, env), { source: "env", obligatoire: true }, "Zwald garde TURNSTILE_SECRET tant que sa clé n'est pas dans Vault");
   assert.deepEqual(reglageTurnstile({ ...SITE, organisation_id: "11111111-1111-1111-1111-111111111111" }, env), { source: null, obligatoire: false }, "un autre client n'hérite jamais de la clé de Zwald");
   assert.deepEqual(reglageTurnstile(SITE, {}), { source: null, obligatoire: false });
+  // R378-05 : obligatoire sans clé, tout est refusé (la fonction rend « turnstile »), jamais laissé passer.
+  assert.deepEqual(reglageTurnstile({ ...SITE, turnstile_obligatoire: true }, {}), { source: null, obligatoire: true });
+  assert.deepEqual(reglageTurnstile(SITE, { organisation: SITE.organisation_id, obligatoire: "1" }), { source: null, obligatoire: true }, "TURNSTILE_OBLIGATOIRE sans TURNSTILE_SECRET : refus aussi");
+  assert.match(fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8"), /if \(!r\.source\) return !r\.obligatoire;/);
   assert.deepEqual(reglageTurnstile(null, env), { source: null, obligatoire: false });
 });
 
