@@ -108,7 +108,7 @@ Rejouer les migrations 116 ou 119, ou leur retour en arrière, rend à `partenai
 
 ## Le nom que le partenaire lit (migration 166)
 
-Son écran dit à qui la commission est due. Le nom est un réglage de l'entreprise, `reglages.valeur.responsable.nom_partenaire`, distinct des prénoms des écrans de l'équipe. Vide : « ทีมงาน » (l'équipe). La migration 166 pose « Nani » pour l'entreprise taxi de Zwald et se lance **avant** de publier l'outil. Il n'y a pas encore de champ dans Réglages : pour une autre entreprise, dans le SQL Editor,
+Son écran dit à qui la commission est due. Le nom est un réglage de l'entreprise, `reglages.valeur.responsable.nom_partenaire`, distinct des prénoms des écrans de l'équipe. Vide : « ทีมงาน » (l'équipe). La migration 166 pose « Nani » pour l'entreprise taxi de Zwald et se lance **avant** de publier l'outil. « Revenir à cette version » et l'import de réglages le gardent quand la valeur reprise ne le porte pas. Il n'y a pas encore de champ dans Réglages : pour une autre entreprise, dans le SQL Editor,
 
 ```sql
 update reglages set valeur = jsonb_set(valeur, '{responsable}', coalesce(nullif(valeur->'responsable', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object('nom_partenaire', 'NOM_A_AFFICHER'))

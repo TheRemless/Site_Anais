@@ -19,7 +19,7 @@ import { tr, N_, localeActive } from "../i18n.mjs";
 import { etatRappels, heureDepart } from "../rappels-etat.mjs";
 import { reglagesFid } from "../fiduciaire-calc.mjs";
 // Lot D (équipe, réglages, messages) : historique, archives, moyens de paiement, textes thaïs de l'écran de Mook.
-import { groupesModifies, nomGroupe, archiverVariante, reactiverVariante, variantesActives, identifiantMoyen } from "../reglages-calc.mjs";
+import { groupesModifies, nomGroupe, garderNomPartenaire, archiverVariante, reactiverVariante, variantesActives, identifiantMoyen } from "../reglages-calc.mjs";
 import { ecransThaiPour, texteValide, variablesDe, prenomThai } from "../textes-thai.mjs";
 // Migration 44 : la personne responsable, le libellé de licence et la voix de l'assistant viennent des réglages, plus du code.
 import { responsableDe, remplirResponsable, prenomDe, administrateursDe } from "../noms-calc.mjs";
@@ -110,7 +110,7 @@ async function importer(fichier) {
     // L'import a réussi : seulement maintenant on retire ce que le fichier ne contient plus. Une erreur plus haut n'a rien supprimé.
     if (remplace) await etat.store.supprimerAbsents(etat.entiteId, absents);
     const caseReglages = document.getElementById("import-reglages");
-    if (data.reglages && caseReglages && caseReglages.checked) await enregistrerReglages(data.reglages);
+    if (data.reglages && caseReglages && caseReglages.checked) await enregistrerReglages(garderNomPartenaire(data.reglages, reglages()));
     await recharger();
     toast(tr("Import terminé."));
     naviguer("#/dossiers");
@@ -654,7 +654,7 @@ export function vueReglages() {
         "ul",
         { class: "cartes" },
         versions.map((v) => {
-          const groupes = groupesModifies(v.valeur, actuelle);
+          const groupes = groupesModifies(garderNomPartenaire(v.valeur, actuelle), actuelle);
           return h(
             "li",
             { class: "carte" },
@@ -676,7 +676,7 @@ export function vueReglages() {
                         const texte = tr("Revenir aux réglages de cette version ? Ce qui change : {liste}. La version actuelle est gardée dans l'historique : vous pourrez y revenir.", { liste: groupes.map((g) => tr(nomGroupe(g))).join(", ") }) + (modifie ? tr(" Les modifications non enregistrées de cet écran seront perdues.") : "");
                         if (!(await confirmer(texte, tr("Revenir à cette version")))) return;
                         try {
-                          await enregistrerReglages(structuredClone(v.valeur), versionLue);
+                          await enregistrerReglages(garderNomPartenaire(structuredClone(v.valeur), actuelle), versionLue);
                           modifie = false;
                           toast(tr("Réglages remis comme dans cette version."));
                           window.dispatchEvent(new HashChangeEvent("hashchange"));
