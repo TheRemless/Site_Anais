@@ -23,8 +23,8 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     // La boîte WhatsApp passe sa propre liste (outils) : elle remplace celle des droits. Sinon, celle des droits de la personne ; en espace
     // unifié Secret et Taxi, celle des deux entreprises (outils.js, outilsDuContexte).
     // Hors de l'organisation éditrice (ctx.editrice === false), la demande d'amélioration de l'outil n'existe pas (editrice.js, AS-01).
-    const liste = outilsSelonEditrice(outils || outilsDuContexte(ctx), ctx?.editrice !== false);
-    const stream = anthropic.beta.messages.stream(parametres({ modele, systeme, appris, contexte, messages, outils: liste }));
+    const p = parametres({ modele, systeme, appris, contexte, messages, outils: outilsDuContexte(ctx), ...(outils ? { outils } : {}) });
+    const stream = anthropic.beta.messages.stream({ ...p, tools: outilsSelonEditrice(p.tools, ctx?.editrice !== false) });
     for await (const ev of stream) {
       if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") await envoyer({ t: "texte", delta: ev.delta.text });
     }

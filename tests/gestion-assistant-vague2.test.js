@@ -75,7 +75,7 @@ test("AS-01 : la fonction « ameliorations » refuse hors de l'organisation édi
   assert.match(a, /reserve_editrice: N_\(/);
   assert.doesNotMatch(a, /N_\("Prête, Jérémy relit"\)|N_\("En attente de Jérémy"\)/);
   const i = lire("supabase/functions/agent/index.ts");
-  assert.match(i, /const ctx = \{ editrice,/);
+  assert.match(i, /const ctx = \{ itineraire, editrice,/);
 });
 
 // ---- AS-04 : le choix de fichier caché n'élargit plus la page -------------------------------------------------------------------
