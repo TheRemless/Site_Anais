@@ -375,3 +375,11 @@ test("relecture n° 2 : apprendre de Nani ignore le message de nuit", async () =
   assert.equal(propositionAComparer({ propositions: [p], messages: [client, auto], message: auto }), null, "le message de nuit n'est jamais appris");
   assert.match(lire("supabase/functions/agent/apprendre-whatsapp.js"), /const \{ data: recents, error: errL \} = await avecAutomatique\(/);
 });
+
+test("migration 134 : même fonction que la 132 plus la seule règle « jamais écrit », retour à la version de la 132", () => {
+  const corps = (sql) => sql.slice(sql.indexOf("create or replace function whatsapp_nuit_motif"), sql.indexOf("$$;\n", sql.indexOf("create or replace function whatsapp_nuit_motif")));
+  const m134 = lire("docs/gestion/migration-134-whatsapp-nuit-nouveaux.sql");
+  assert.match(corps(m134), /motif := 'deja_connu'/);
+  assert.equal(corps(m134).replace(/  -- Migration 134[\s\S]*?motif := 'deja_connu'; return;\n  end if;\n/, ""), corps(MIGRATION));
+  assert.equal(corps(lire("docs/gestion/retour-134-whatsapp-nuit-nouveaux.sql")), corps(MIGRATION));
+});
