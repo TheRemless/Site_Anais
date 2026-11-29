@@ -49,7 +49,8 @@ test("consigne : un dossier par client au nom du client, jamais d'accord ni de c
   const info = infoApporteur({ conv, reliee: jadeSecret, candidats: [jadeSecret], entites: unifie.entites });
   assert.equal(info.ref, refApporteur(JADE_S));
   const b = blocApporteur(info, { qui: "Nani", unifie: true });
-  for (const m of [/ce contact est un apporteur d'affaires|Ce contact est un apporteur d'affaires/, /Chaque client qu'il envoie est un dossier à part, au nom du client/, /Ne demande jamais d'accord ni de commission/, /une carte proposer_dossier par client, jamais un seul dossier pour tout le monde/, /L'apporteur n'est jamais le client/, /une excursion chez Secret, un taxi chez Taxi/, /Ne parle jamais de l'apporteur au client/, /aucune fiche chez Taxi/]) assert.match(b, m);
+  for (const m of [/ce contact est un apporteur d'affaires|Ce contact est un apporteur d'affaires/, /Chaque client qu'il envoie est un dossier à part, au nom du client/, /Ne demande jamais d'accord ni de commission/, /une carte proposer_dossier par client, jamais un seul dossier pour tout le monde/, /L'apporteur n'est jamais le client/, /Chaque client va dans sa bonne entreprise, celle de son service/, /Ne parle jamais de l'apporteur au client/, /aucune fiche chez Taxi/]) assert.match(b, m);
+  assert.doesNotMatch(b, /une excursion chez|un taxi chez/, "lot L5 : aucune répartition Secret / Taxi écrite dans le code");
   assert.ok(b.includes(`apporteur « ${refApporteur(JADE_S)} »`));
   // Ni le nom ni le numéro de la fiche, ni son identifiant entier.
   assert.doesNotMatch(b, /Jade|7700|900955/);
@@ -104,7 +105,7 @@ test("fonction agent : type et fiche lus avec la session, repli sans la colonne,
   assert.doesNotMatch(bloc, /partenaires_prives|admin\.from|nets/, "session de la personne, jamais les données privées");
   assert.match(ts, /if \(contactApporteur\(waLiee\)\)/);
   assert.match(ts, /if \(waEcrit\) waLiee = wc\.data;/, "lecture seule : aucune carte, pas d'apporteur");
-  assert.match(ts, /const systeme = systemeBase \+ blocApporteur\(apporteur, \{ qui: ra\.responsable \|\| "l'équipe", unifie: !!unifie \}\);/);
+  assert.match(ts, /const systeme = systemeBase \+ blocApporteur\(apporteur, \{ qui: ra\.responsable \|\| "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut\(reglages\) \}\);/);
   assert.match(ts, /\.\.\.\(apporteur \? \{ apporteur \} : \{\}\)/);
   assert.match(ts, /apporteur: waEcrit && contactApporteur\(wc\.data\), question: waQuestion, lectureSeule: !waEcrit \}\);/);
   // Aucun appel à l'IA en plus : le module est du JS pur.
@@ -476,12 +477,12 @@ test("revue 298, point 8 : whatsapp-envoi ferme si les fiches sont illisibles, l
   assert.equal(W.codeEnvoi("base", []), "base");
   assert.equal(W.envoiIncertain("partenaires_illisibles"), false, "rien n'est parti");
   assert.match(W.erreurEnvoi("partenaires_illisibles"), /fiches partenaires n'ont pas pu être relues/);
-  assert.match(source("src/gestion/js/views/whatsapp.mjs"), /toast\(tr\(erreurEnvoi\(codeEnvoi\(code, r && r\.a_retirer\)\)\), true\);/);
+  assert.match(source("src/gestion/js/views/whatsapp.mjs"), /toast\(tr\(\(piece && ERREURS_PIECE\[code\]\) \|\| erreurEnvoi\(codeEnvoi\(code, r && r\.a_retirer\)\)\), true\);/);
 });
 
 test("envoi refusé (contenu_interne) : les valeurs à retirer sont cherchées sans leur code", () => {
   const vue = source("src/gestion/js/views/whatsapp.mjs");
-  assert.match(vue, /const b = bloquantsReponse\(brut\);\n[\s\S]{0,200}aRetirer\.set\(p\.id, \{ \.\.\.b, noms: \[\.\.\.b\.noms, \.\.\.brut\.filter/);
+  assert.match(vue, /const b = bloquantsReponse\(brut\);\n[\s\S]{0,200}aRetirer\.set\(cleBloque, \{ \.\.\.b, noms: \[\.\.\.b\.noms, \.\.\.brut\.filter/);
   // Revue de la PR 306 : l'empreinte d'un montant masqué se recalcule sur le texte corrigé.
-  assert.match(vue, /const duServeur = resteBloque\(zone\.value, aRetirer\.get\(p\.id\) \|\| \{\}\);/);
+  assert.match(vue, /const duServeur = resteBloque\(texte\(\), aRetirer\.get\(p \? p\.id : `libre:\$\{id\}`\) \|\| \{\}\);/);
 });

@@ -2,6 +2,7 @@
 // filtre, la ligne de la liste et l'en-tête de la conversation. Aucun appel à l'IA : whatsapp-etapes-calc.mjs combine les faits gardés par
 // la fonction « whatsapp » avec les dossiers, les réservations et les vouchers. Secret et Taxi partagent le numéro : une étape par
 // entreprise, plus « Nouvelle demande » tant que l'entreprise n'est pas connue. Rien ne part au client ni au prestataire.
+import { explication } from "./whatsapp-explication.mjs";
 import { etat, modifier } from "../etat.mjs";
 import { h, toast, modal } from "../ui.mjs";
 import { tr, N_ } from "../i18n.mjs";
@@ -72,7 +73,8 @@ export function blocEtapes(c, { lectureSeule = false, rafraichir = () => {} } = 
     lectureSeule ? null : h("button", { class: "lien", type: "button", onclick: () => choisirEtape(c, etapes, rafraichir) }, tr("Changer l'étape")),
     c.ia_coupee ? h("span", { class: "wa-marque wa-ia-coupee" }, tr("IA coupée")) : null,
     // Ce que fait le réglage (décision du 22.11.2026) : seul l'automatique est coupé, Nani garde l'IA à sa demande.
-    c.ia_coupee ? h("p", { class: "aide wa-ia-coupee-aide" }, tr(AIDE_IA_COUPEE)) : null
+    // D10 : l'explication se lit en clair la première fois, ensuite en infobulle à côté de « IA coupée ».
+    c.ia_coupee ? explication("ia-coupee", tr(AIDE_IA_COUPEE), { classe: "aide wa-ia-coupee-aide", balise: "p" }) : null
   );
 }
 

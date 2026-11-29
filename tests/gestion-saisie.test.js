@@ -184,7 +184,9 @@ test("app.mjs : une saisie, c'est un champ changé et pas enregistré ; une fen�
   const rien = app.slice(app.indexOf("function rienAPerdre()"), app.indexOf("function ecranLibre()"));
   assert.match(rien, /if \(saisieEnCours\(\)\) return false;\n(?:\s+\/\/[^\n]*\n\s+if \(document\.querySelector\("#principal \[data-brouillon\]"\)\) return false;\n)?\s+if \(etat\.garde && etat\.garde\(\)\) return false;\n\s+return ecranDeLecture\(location\.hash\) \|\| !ecranTouche\(\);/);
   assert.match(app, /if \(!rienAPerdre\(\) && !\(await confirmer\(/, "le bouton du bandeau suit la même règle, réglages non enregistrés compris");
-  assert.match(app, /principal\.replaceChildren\(noeud\);\n[^\n]*\n\s+nouvelEcran\(\);/, "chaque écran affiché repart intouché");
+  // Rendu complet ou écran qui prend lui-même le changement d'adresse (naviguer, 29.11.2026) : les deux passent par finirAffichage.
+  assert.match(app, /function finirAffichage\(principal, noeud, cleRoute, hash\) \{\n[^\n]*\n\s+nouvelEcran\(\);/, "chaque écran affiché repart intouché");
+  assert.match(app, /principal\.replaceChildren\(noeud\);[\s\S]{0,900}finirAffichage\(principal, noeud, cleRoute, hash\);/);
   // Redessiner reste plus prudent : pas sous une fenêtre ouverte, pas pendant la frappe d'une recherche.
   assert.match(app, /return ecranDeLecture\(location\.hash\) && !saisieEnCours\(\) && !document\.querySelector\("\.modal-fond"\) && !curseurDansUnChamp\(\);/);
   assert.match(app, /suivreSaisies\(\);/);

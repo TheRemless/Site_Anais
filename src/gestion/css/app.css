@@ -36,6 +36,17 @@
   --barre-basse: calc(64px + env(safe-area-inset-bottom));
   --haut-barre: calc(56px + env(safe-area-inset-top));
   --clavier: 0px;
+  /* Jetons de design (vague 2 de WhatsApp, D2 à D4, 29.11.2026) : cinq tailles de texte, trois rayons, une cible tactile. Appliqués aux
+     règles .wa-* ; l'Assistant les reprend sous les mêmes noms. */
+  --texte-xs: 13px;
+  --texte-s: 14.4px;
+  --texte-m: 16px;
+  --texte-l: 18.4px;
+  --texte-xl: 28.8px;
+  --rayon-controle: 6px;
+  --rayon-carte: 12px;
+  --rayon-puce: 999px;
+  --cible: 44px;
 }
 
 * { box-sizing: border-box; }
@@ -576,7 +587,7 @@ input.couleur { width: 72px; padding: 2px; }
 /* Voucher envoyé dans la conversation WhatsApp du client (voucher-whatsapp.mjs) : destinataire, image plus petite, message modifiable. */
 .wa-voucher .wa-voucher-a { margin: 0 0 12px; overflow-wrap: anywhere; }
 .wa-voucher .wa-voucher-numero { color: var(--texte-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wa-voucher .envoi-apercu img { max-height: 34vh; }
+.wa-voucher .envoi-apercu img { max-height: min(34vh, 220px); }
 .wa-voucher .champ { margin: 14px 0 0; }
 .wa-voucher .champ .aide { margin: 4px 0 0; }
 .wa-voucher .champ .aide.erreur-form { color: var(--danger); }
@@ -848,6 +859,9 @@ details summary { cursor: pointer; margin: 8px 0; color: var(--teal-700); font-w
 
 /* ==== Session C (mobile) : composants réutilisables ============================================================ */
 .visuellement-cache { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+/* Un champ caché (choix de fichier de l'Assistant) : la règle des champs (largeur 100 %, 44 px, marges) l'emporte sur .visuellement-cache et
+   élargissait la page de 15 px sur mobile et tablette (audit produit AS-04, 29.11.2026). Même spécificité que cette règle, plus la classe. */
+input.visuellement-cache:not([type="checkbox"]):not([type="radio"]), select.visuellement-cache, textarea.visuellement-cache { width: 1px; min-width: 0; height: 1px; min-height: 0; padding: 0; border: 0; }
 .erreur-champ { margin: 4px 0 0; font-size: 0.88rem; font-weight: 600; color: var(--danger); }
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 3px 0 0 var(--danger); }
 
@@ -2218,9 +2232,9 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-conv[aria-current] { background: var(--teal-100); }
 .agent-conv-ligne { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
 .agent-conv-ligne strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-conv time { flex: none; font-size: 0.82rem; color: var(--texte-2); font-variant-numeric: tabular-nums; }
-.agent-conv-apercu { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; color: var(--texte-2); }
-.agent-pastille { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--teal-700); color: #fff; font-size: 0.8125rem; font-weight: 700; line-height: 22px; text-align: center; }
+.agent-conv time { flex: none; font-size: var(--texte-xs); color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.agent-conv-apercu { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--texte-s); color: var(--texte-2); }
+.agent-pastille { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--rayon-puce); background: var(--teal-700); color: #fff; font-size: var(--texte-xs); font-weight: 700; line-height: 22px; text-align: center; }
 .agent-liste-vide { margin-top: 16px; }
 .agent-archives { margin-top: 12px; }
 
@@ -2229,82 +2243,100 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent.avec-fil .agent-fil { display: flex; flex-direction: column; min-height: calc(100dvh - var(--haut-barre) - var(--barre-basse) - 40px); }
 .agent.avec-fil .agent-messages { flex: 1; }
 .agent-fil-tete { position: sticky; top: var(--haut-barre); z-index: 5; display: flex; align-items: center; gap: 6px; margin: -16px -16px 0; padding: 6px 8px; background: rgba(245, 248, 248, 0.94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--bord); }
+/* R372-10 : « Options de la conversation » à 44 × 44 px (40 de large avant). */
+.agent-fil-tete .bouton-icone { min-width: var(--cible); min-height: var(--cible); }
 .agent-fil-titre { flex: 1; min-width: 0; }
-.agent-fil-titre h2 { margin: 0; font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-dossier { font-size: 0.86rem; }
+.agent-fil-titre h2 { margin: 0; font-size: var(--texte-m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-dossier { font-size: var(--texte-xs); }
 .agent-retour { width: 44px; height: 44px; }
 .agent-messages { display: flex; flex-direction: column; gap: 14px; padding: 16px 0 8px; }
 .agent-bulle p { margin: 0 0 0.6em; }
 .agent-bulle p:last-child { margin-bottom: 0; }
-.agent-bulle.de-personne { align-self: flex-end; max-width: 85%; padding: 10px 14px; background: var(--teal-100); border-radius: 16px 16px 4px 16px; overflow-wrap: anywhere; }
+.agent-bulle.de-personne { align-self: flex-end; max-width: 85%; padding: 10px 14px; background: var(--teal-100); border-radius: var(--rayon-carte) var(--rayon-carte) 4px var(--rayon-carte); overflow-wrap: anywhere; }
 .agent-bulle.de-agent { align-self: flex-start; max-width: 68ch; line-height: 1.55; overflow-wrap: anywhere; }
 /* « Pas bien » sous une réponse de l'Assistant (migration 74) : discret, cible de 44 px au toucher. */
 .agent-avis { margin-top: 2px; }
-.agent-avis-bouton { min-height: 44px; padding: 0; color: var(--texte-2); font-size: 0.86rem; }
+.agent-avis-bouton { min-height: var(--cible); padding: 0; color: var(--texte-2); font-size: var(--texte-xs); }
+/* Gestes sous une réponse (AS-05, AS-12) : Copier et « Pas bien » en icônes de 44 px, discrets, sur une rangée. */
+.agent-gestes { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0; margin-top: 2px; }
+.agent-gestes > .agent-avis { margin-top: 0; flex: 1 1 auto; }
+.agent-geste { width: var(--cible); height: var(--cible); min-height: var(--cible); padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--texte-2); background: none; border: 0; border-radius: var(--rayon-controle); }
+.agent-geste:hover { color: var(--texte); background: var(--surface-2); }
+.agent-geste.fait { color: var(--teal-700); }
 .agent-avis-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .agent-avis-raison { flex: 1 1 220px; min-width: 0; min-height: 44px; }
-.agent-avis-form .erreur { flex-basis: 100%; margin: 0; color: var(--danger); font-size: 0.86rem; }
+.agent-avis-form .erreur { flex-basis: 100%; margin: 0; color: var(--danger); font-size: var(--texte-xs); }
 .agent-avis-form .erreur:empty { display: none; }
 .agent-avis-note { margin: 4px 0 0; }
 .agent-avis-question { margin-top: 6px; }
-.agent-avis-question p { margin: 0 0 6px; font-size: 0.92rem; }
+.agent-avis-question p { margin: 0 0 6px; font-size: var(--texte-s); }
 .agent-avis-choix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .agent-avis-choix button { min-height: 44px; }
 .as-appris-interne { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 0.78rem; font-weight: 600; }
-.agent-etape { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--texte-2); font-size: 0.92rem; }
-.agent-point { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); animation: agent-pouls 1.2s ease-in-out infinite; }
+.agent-etape { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
+.agent-point { width: 8px; height: 8px; border-radius: var(--rayon-puce); background: var(--teal); animation: agent-pouls 1.2s ease-in-out infinite; }
 @keyframes agent-pouls { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .agent-point { animation: none; } }
-.agent-erreur { margin: 0; padding: 8px 12px; border-radius: var(--rayon); background: var(--danger-fond); color: var(--danger); }
+.agent-erreur { margin: 0; padding: 8px 12px; border-radius: var(--rayon-controle); background: var(--danger-fond); color: var(--danger); }
 .agent-saisie { position: sticky; bottom: var(--barre-basse); z-index: 5; display: flex; align-items: flex-end; gap: 8px; margin: 0 -16px; padding: 8px 16px; background: rgba(245, 248, 248, 0.96); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-top: 1px solid var(--bord); }
-.agent-saisie textarea { flex: 1; min-height: 44px; max-height: 220px; padding: 10px 12px; font-size: 16px; line-height: 1.4; resize: none; border-radius: 22px; }
-.agent-envoyer { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.agent-saisie textarea { flex: 1; min-height: 44px; max-height: 220px; padding: 10px 12px; font-size: var(--texte-m); line-height: 1.4; resize: none; border-radius: var(--rayon-carte); }
+.agent-envoyer { flex: none; width: 44px; height: 44px; padding: 0; border-radius: var(--rayon-puce); display: inline-flex; align-items: center; justify-content: center; }
 .agent-vide { padding: 8px 0; color: var(--texte-2); }
+/* AS-13 : dans une carte de l'Assistant, « Calculer le devis » est un lien près des prix, pas un quatrième bouton. */
+.agent-carte .devis-carte > button { min-height: var(--cible); padding: 0; background: none; border: 0; color: var(--teal-700); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+/* « Réessayer » sous la dernière réponse : un lien discret, cible de 44 px. */
+.agent-reessai { display: flex; margin: -4px 0 4px; }
+.agent-reessayer { display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); padding: 0 4px; color: var(--texte-2); font-size: var(--texte-s); font-weight: 600; }
+/* AS-06 : le mot trouvé dans l'extrait d'une conversation. */
+.agent-conv-apercu mark { background: var(--teal-100); color: var(--texte); border-radius: 2px; padding: 0 1px; }
 .agent-suggestions { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
-.agent-suggestions button { width: 100%; min-height: 44px; text-align: left; font-weight: 400; white-space: normal; }
+/* AS-07 : 10 px au-dessus et au-dessous du texte des exemples (0 avant, le texte touchait le bord). */
+.agent-suggestions button { width: 100%; min-height: var(--cible); padding: 10px 14px; line-height: 1.35; text-align: left; font-weight: 400; white-space: normal; }
 .agent-menu { display: grid; gap: 8px; }
 .agent-menu button { min-height: 44px; }
 .agent-choix-dossier { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
 .agent-choix-dossier button { width: 100%; text-align: left; }
 
 /* Frise d'une course */
-.agent-frise { margin: 0; padding: 14px 16px 12px; background: var(--surface); border: 1px solid var(--bord); border-radius: 10px; max-width: 34rem; }
+.agent-frise { margin: 0; padding: 14px 16px 12px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); max-width: 34rem; }
 .agent-frise figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-weight: 600; }
-.agent-simule { padding: 1px 8px; border-radius: 999px; border: 1px solid #d9b45a; background: #fff4d6; color: #6b4a00; font-size: 0.8125rem; font-weight: 600; }
+.agent-simule { padding: 1px 8px; border-radius: var(--rayon-puce); border: 1px solid #d9b45a; background: #fff4d6; color: #6b4a00; font-size: var(--texte-xs); font-weight: 600; }
 .agent-frise ol { list-style: none; margin: 0; padding: 0; }
 .agent-point-course { position: relative; display: grid; grid-template-columns: 4.1em 1fr; gap: 14px; padding-bottom: 18px; }
 .agent-point-course:last-child { padding-bottom: 0; }
 /* Le rail : un trait entre les points, un rond sur chaque point (plein au pickup, cerclé au rendez-vous). */
 .agent-point-course::before { content: ""; position: absolute; left: calc(4.1em + 6px); top: 0.55em; bottom: -0.55em; width: 2px; background: var(--teal-100); }
 .agent-point-course:last-child::before { display: none; }
-.agent-point-course::after { content: ""; position: absolute; left: calc(4.1em + 2px); top: 0.42em; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--teal-600); }
+.agent-point-course::after { content: ""; position: absolute; left: calc(4.1em + 2px); top: 0.42em; width: 10px; height: 10px; border-radius: var(--rayon-puce); background: var(--surface); border: 2px solid var(--teal-600); }
 .agent-point-course.depart::after { background: var(--teal-700); border-color: var(--teal-700); }
 .agent-point-course.rdv::after { box-shadow: 0 0 0 3px var(--teal-100); }
-.agent-heure { font-size: 1.45rem; font-weight: 700; line-height: 1.1; color: var(--texte); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.agent-heure { font-size: var(--texte-l); font-weight: 700; line-height: 1.1; color: var(--texte); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .agent-point-course.depart .agent-heure { color: var(--teal-700); }
 .agent-lieu { display: grid; gap: 2px; padding-left: 14px; min-width: 0; }
 .agent-lieu strong { overflow-wrap: anywhere; }
-.agent-lieu span { font-size: 0.9rem; color: var(--texte-2); }
-.agent-lieu .agent-trajet { margin-top: 6px; font-size: 0.84rem; }
-.agent-vol { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 8px 12px; border-radius: var(--rayon); font-weight: 600; }
+.agent-lieu span { font-size: var(--texte-s); color: var(--texte-2); }
+.agent-lieu .agent-trajet { margin-top: 6px; font-size: var(--texte-xs); }
+.agent-vol { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 8px 12px; border-radius: var(--rayon-controle); font-weight: 600; }
 .agent-vol svg { flex: none; margin-top: 2px; }
 .agent-vol.tenable { background: var(--teal-100); color: var(--teal-700); }
 .agent-vol.juste { background: #fff4d6; color: #5a4300; }
 .agent-vol.pas_tenable { background: var(--danger-fond); color: var(--danger); }
-.agent-hypotheses { margin-top: 10px; font-size: 0.86rem; color: var(--texte-2); }
-.agent-hypotheses summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.agent-hypotheses { margin-top: 10px; font-size: var(--texte-xs); color: var(--texte-2); }
+.agent-hypotheses summary { cursor: pointer; min-height: var(--cible); display: flex; align-items: center; }
 .agent-hypotheses ul { margin: 4px 0 0; padding-left: 18px; }
 
 /* Cartes à valider */
-.agent-carte { max-width: 34rem; padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--bord); border-left: 3px solid var(--teal-600); border-radius: 10px; }
+.agent-carte { max-width: 34rem; padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--bord); border-left: 3px solid var(--teal-600); border-radius: var(--rayon-carte); }
 .agent-carte header { margin-bottom: 8px; }
-.agent-carte-genre { font-size: 0.84rem; color: var(--teal-700); font-weight: 600; }
-.agent-carte h3 { margin: 2px 0 0; font-size: 1.02rem; }
+.agent-carte-genre { font-size: var(--texte-xs); color: var(--teal-700); font-weight: 600; }
+.agent-carte h3 { margin: 2px 0 0; font-size: var(--texte-m); }
 .agent-carte p { margin: 0 0 8px; }
 .agent-carte-client { color: var(--texte-2); }
 /* Carte d'un apporteur (PR D) : « Envoyé par Jade », et l'entreprise où il n'a pas de fiche. */
-.agent-carte-apporteur { display: flex; align-items: center; gap: 6px; color: var(--texte-2); font-size: 0.9rem; }
-.agent-carte-apporteur.sans-fiche { font-size: 0.84rem; }
+.agent-carte-apporteur { display: flex; align-items: center; gap: 6px; color: var(--texte-2); font-size: var(--texte-s); }
+/* Ce qui manque avant de créer le dossier (AS-08) : dit sur la carte, avant le clic. */
+.agent-carte-manque { margin: 8px 0 0; font-size: var(--texte-s); font-weight: 600; color: var(--texte); }
+.agent-carte-apporteur.sans-fiche { font-size: var(--texte-xs); }
 /* Réponse dans une conversation d'apporteur : à qui elle va (revue PR 298). */
 .agent-destinataire { font-weight: 600; color: var(--teal-700); }
 .agent-destinataire.apporteur { color: var(--texte); }
@@ -2314,24 +2346,24 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-services small { color: var(--texte-2); }
 /* Relecture de la PR 332 : le pickup ou le drop-off qu'une carte n'a pas, à remplir sous le service (cible tactile de 44 px). */
 .agent-services li.agent-lieux { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; padding-top: 0; border-top: 0; }
-.agent-lieu-saisie { display: grid; gap: 4px; font-size: 0.875rem; color: var(--texte-2); }
+.agent-lieu-saisie { display: grid; gap: 4px; font-size: var(--texte-s); color: var(--texte-2); }
 .agent-lieu-champ { min-height: 44px; width: 100%; box-sizing: border-box; }
 .agent-prix { flex: none; display: grid; justify-items: end; font-weight: 700; font-variant-numeric: tabular-nums; }
-.agent-prix small { font-weight: 400; font-size: 0.8125rem; }
-.agent-prix.vide { padding: 1px 8px; border-radius: 999px; border: 1px dashed var(--bord-fort); color: var(--texte-2); font-weight: 600; font-size: 0.86rem; }
+.agent-prix small { font-weight: 400; font-size: var(--texte-xs); }
+.agent-prix.vide { padding: 1px 8px; border-radius: var(--rayon-puce); border: 1px dashed var(--bord-fort); color: var(--texte-2); font-weight: 600; font-size: var(--texte-xs); }
 .agent-modif { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-variant-numeric: tabular-nums; }
 .agent-modif del { color: var(--texte-2); }
 .agent-modif ins { text-decoration: none; font-weight: 700; }
-.agent-reponse { width: 100%; margin-bottom: 10px; font-size: 16px; line-height: 1.45; }
+.agent-reponse { width: 100%; margin-bottom: 10px; font-size: var(--texte-m); line-height: 1.45; }
 /* Faire évoluer l'outil (20.11.2026) : réglage sans code et demande d'amélioration. */
-.agent-texte-long { white-space: pre-wrap; padding: 8px 10px; background: var(--fond); border-radius: 8px; font-size: 0.95rem; line-height: 1.45; }
-.agent-avant summary { color: var(--texte-2); font-size: 0.9rem; cursor: pointer; margin-bottom: 6px; }
+.agent-texte-long { white-space: pre-wrap; padding: 8px 10px; background: var(--fond); border-radius: var(--rayon-carte); font-size: var(--texte-m); line-height: 1.45; }
+.agent-avant summary { color: var(--texte-2); font-size: var(--texte-s); cursor: pointer; margin-bottom: 6px; }
 .agent-avant .agent-texte-long { color: var(--texte-2); }
-.agent-amelioration-titre { width: 100%; margin-bottom: 8px; font-size: 16px; font-weight: 600; }
+.agent-amelioration-titre { width: 100%; margin-bottom: 8px; font-size: var(--texte-m); font-weight: 600; }
 .agent-ameliorations { margin-top: 16px; border-top: 1px solid var(--bord); padding-top: 12px; }
 .agent-ameliorations summary { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 .agent-ameliorations ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
-.agent-amelioration { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--bord); border-radius: 8px; font-size: 0.92rem; }
+.agent-amelioration { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); font-size: var(--texte-s); }
 .agent-amelioration .agent-conv-ligne { color: var(--texte-2); }
 .agent-amelioration.pr_prete .agent-conv-ligne span:first-child { color: var(--teal-700); font-weight: 600; }
 .agent-carte .actions { margin-top: 4px; }
@@ -2352,7 +2384,7 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-voucher .avertissements-voucher { margin: 0 0 8px; }
 /* Place réservée (23.11.2026) : la boîte a d'emblée les proportions d'un voucher (1588 × 1900 px). Avant, elle passait de 96 à 380 px quand
    l'image arrivait et le fil de l'Assistant sautait d'autant à chaque carte. */
-.agent-voucher-apercu { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 320px; aspect-ratio: 1588 / 1900; min-height: 0; margin: 0 0 8px; padding: 0; background: var(--surface-2); border: 1px solid var(--bord); border-radius: 8px; overflow: hidden; font-weight: 400; }
+.agent-voucher-apercu { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 320px; aspect-ratio: 1588 / 1900; min-height: 0; margin: 0 0 8px; padding: 0; background: var(--surface-2); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; font-weight: 400; }
 .agent-voucher-apercu img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: top; background: #fff; }
 .agent-voucher-apercu > .aide, .agent-voucher-apercu > .erreur-form { display: block; margin: 0; padding: 12px; text-align: center; }
 .agent-tout-valider { display: flex; justify-content: flex-end; padding: 8px 0 0; }
@@ -2382,7 +2414,7 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .temps-duree { font-weight: 700; font-variant-numeric: tabular-nums; justify-self: end; }
 .temps-details { grid-column: 1; font-size: 0.86rem; color: var(--texte-2); }
 .temps-ligne .assistant-confiance { grid-column: 2; justify-self: end; align-self: start; }
-.agent-mention { margin: 8px 0 0; font-size: 0.8125rem; color: var(--texte-2); }
+.agent-mention { margin: 8px 0 0; font-size: var(--texte-xs); color: var(--texte-2); }
 /* ==== Importer une brochure (20.11.2026) ======================================================================== */
 /* Une ligne par tarif ou horaire lu : case, statut, puis les prix. L'écart de prix (« 3 900 → 4 200 ») est ce que l'œil doit trouver d'abord. */
 .brochure-choix { flex-wrap: wrap; }
@@ -2459,7 +2491,20 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .as-derniers { margin: 8px 0 0; padding-left: 18px; }
 .as-derniers li { margin-bottom: 4px; overflow-wrap: anywhere; }
 .as-quand { font-variant-numeric: tabular-nums; color: var(--texte-2); }
-.agent-erreur-detail { display: block; margin-top: 4px; font-size: 0.8125rem; opacity: 0.85; overflow-wrap: anywhere; }
+.agent-erreur-detail { display: block; margin-top: 4px; font-size: var(--texte-xs); opacity: 0.85; overflow-wrap: anywhere; }
+/* Une erreur avec un geste pour reprendre (« Renvoyer »), et une réponse interrompue gardée en base (« Relancer ») : le message, puis le bouton,
+   44 px au doigt. La réponse interrompue n'est pas une alerte rouge : rien n'est perdu (29.11.2026). */
+.agent-erreur-geste, .agent-reprise { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.agent-erreur-geste p, .agent-reprise p { flex: 1 1 16em; margin: 0; }
+.agent-erreur-geste .petit, .agent-reprise .petit { min-height: 44px; }
+.agent-reprise { margin: 0; padding: 8px 12px; border-radius: var(--rayon-controle); background: var(--surface-2); color: var(--texte); }
+.agent-reprise .petit svg { margin-right: 6px; vertical-align: -3px; }
+/* Ce qui arrive pendant une réponse (message envoyé, carte, frise, début du texte) apparaît en douceur : opacité et translation seulement,
+   180 ms, rien quand la personne réduit les animations. Le bouton des messages plus anciens tient en haut du fil, 44 px. */
+.agent-arrivee { animation: agent-arrivee 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes agent-arrivee { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .agent-arrivee { animation: none; } }
+.agent-plus-anciens { align-self: center; min-height: 44px; }
 
 /* Crédit de l'assistant (migration 54) : bandeau des administratrices, tuile et réglage du plafond, apprentissages de l'agent. */
 .bandeau-credit { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 16px; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--bord-fort); border-left: 4px solid #b7791f; border-radius: var(--rayon); font-size: 0.92rem; }
@@ -2487,18 +2532,21 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .dossier-agent a { white-space: nowrap; }
 /* Assistant : pièces jointes (20.11.2026). Trombone à gauche du champ, vignettes au-dessus, contour pendant un glisser-déposer. */
 .agent-saisie { flex-wrap: wrap; }
-.agent-joindre { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; }
+.agent-joindre { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--rayon-puce); cursor: pointer; }
 /* Le champ fichier caché précède le trombone : son focus clavier se voit sur le trombone. */
 .agent-saisie input[type="file"]:focus-visible + .agent-joindre { outline: 2px solid var(--teal-600); outline-offset: 2px; }
 .agent-joints { flex: 1 0 100%; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .agent-joints:empty { display: none; }
-.agent-joint { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 2px 4px 2px 2px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); color: inherit; font: inherit; font-weight: 400; text-align: left; }
-.agent-joint img, .agent-joint-type { flex: none; width: 40px; height: 40px; border-radius: 4px; object-fit: cover; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-size: 0.8125rem; font-weight: 700; color: var(--teal-700); }
-.agent-joint-nom { display: flex; flex-direction: column; min-width: 0; max-width: 16rem; font-size: 0.9rem; overflow-wrap: anywhere; }
+.agent-joint { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 2px 4px 2px 2px; border: 1px solid var(--bord); border-radius: var(--rayon-controle); background: var(--surface); color: inherit; font: inherit; font-weight: 400; text-align: left; }
+.agent-joint img, .agent-joint-type { flex: none; width: 40px; height: 40px; border-radius: var(--rayon-controle); object-fit: cover; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-size: var(--texte-xs); font-weight: 700; color: var(--teal-700); }
+.agent-joint-nom { display: flex; flex-direction: column; min-width: 0; max-width: 16rem; font-size: var(--texte-s); overflow-wrap: anywhere; }
 .agent-joint-nom small { color: var(--texte-2); }
-.agent-joint .bouton-icone { width: 36px; height: 36px; }
+/* AS-14 : la croix qui retire une pièce jointe, 44 px comme toute cible (36 avant). */
+.agent-joint .bouton-icone { width: var(--cible); height: var(--cible); min-height: var(--cible); }
+/* AS-14 : « Choisir dans la base » de la fiche ouverte depuis une carte, 44 px de haut. */
+.dsv-titre .lien { min-height: var(--cible); }
 button.agent-joint { cursor: pointer; }
-.agent-joints-erreur { flex: 1 0 100%; margin: 0; color: var(--danger); font-size: 0.9rem; }
+.agent-joints-erreur { flex: 1 0 100%; margin: 0; color: var(--danger); font-size: var(--texte-s); }
 .agent-joints-erreur:empty { display: none; }
 .agent-bulle.agent-pieces { padding: 6px; background: transparent; }
 .agent-joints.envoyes { justify-content: flex-end; }
@@ -2521,15 +2569,16 @@ button.agent-joint { cursor: pointer; }
 .wa-conv-ligne { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .wa-conv-ligne strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .wa-conv.non-lue strong { font-weight: 800; }
-.wa-conv time { flex: none; font-size: 0.82rem; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.wa-conv time { flex: none; font-size: var(--texte-xs); color: var(--texte-2); font-variant-numeric: tabular-nums; }
 .wa-conv.non-lue time { color: var(--teal-700); font-weight: 700; }
-.wa-conv-etat { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; color: var(--texte-2); }
+.wa-conv-etat { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--texte-s); color: var(--texte-2); }
 .wa-conv-etat.prete { color: var(--teal-700); font-weight: 700; }
 .wa-conv-etat.echec { color: var(--danger); }
 .wa-conv-droite { flex: none; display: inline-flex; align-items: center; gap: 6px; }
-.wa-marque { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.wa-marque { flex: none; padding: 1px 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 600; white-space: nowrap; }
 .wa-marque.secret { background: var(--teal-100); color: var(--teal-700); }
-.wa-marque.taxi { background: #fff4d6; color: #5a4300; }
+/* D7 : une entreprise n'a pas la couleur des alertes. Le jaune reste à « À trier », à l'attente urgente et aux montants à vérifier. */
+.wa-marque.taxi { background: var(--surface); color: var(--texte); box-shadow: inset 0 0 0 1px var(--bord-champ); }
 .wa-marque.a-trier { background: #fff4d6; color: #5a4300; }
 .wa-liste-vide { margin-top: 16px; }
 
@@ -2540,27 +2589,27 @@ button.agent-joint { cursor: pointer; }
 .wa-fil-infos { display: grid; gap: 8px; margin: 0 -16px; padding: 10px 16px; border-bottom: 1px solid var(--bord); }
 .wa-retour { flex: none; width: 44px; height: 44px; }
 .wa-fil-titre { flex: 1; min-width: 0; }
-.wa-fil-titre h2 { margin: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-fil-titre h2 { margin: 0; font-size: var(--texte-m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Nom du contact saisi à la main (migration 70) : le nom est un bouton, un tap ouvre le champ sur place. */
 .wa-nom-bouton { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .wa-nom-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wa-nom-bouton svg { flex: none; color: var(--texte-2); }
 .wa-nom-bouton:hover svg, .wa-nom-bouton:focus-visible svg { color: var(--teal-700); }
 .wa-nom-form { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.wa-nom-form input { flex: 1; min-width: 0; min-height: 40px; font-size: 16px; }
+.wa-nom-form input { flex: 1; min-width: 0; min-height: 40px; font-size: var(--texte-m); }
 .wa-nom-form .principal { flex: none; min-height: 40px; }
 .wa-nom-form .bouton-icone { flex: none; width: 40px; height: 40px; }
-.wa-numero { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0; font-size: 0.85rem; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.wa-numero { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0; font-size: var(--texte-s); color: var(--texte-2); font-variant-numeric: tabular-nums; }
 .wa-ouvrir-tete { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .wa-ouvrir-tete svg, .wa-ouvrir svg { color: #128c4a; }
 .wa-entreprise { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.wa-segments { display: inline-flex; border: 1px solid var(--bord-champ); border-radius: 999px; padding: 2px; background: var(--surface); }
-.wa-segment { min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--texte); font-weight: 600; font-size: 0.9rem; }
+.wa-segments { display: inline-flex; border: 1px solid var(--bord-champ); border-radius: var(--rayon-puce); padding: 2px; background: var(--surface); }
+.wa-segment { min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--rayon-puce); background: none; color: var(--texte); font-weight: 600; font-size: var(--texte-s); }
 .wa-segment[aria-pressed="true"] { background: var(--teal-600); color: #fff; }
 .wa-segment.propose:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 2px var(--teal-600); color: var(--teal-700); }
-.wa-note { font-size: 0.84rem; color: var(--texte-2); }
+.wa-note { font-size: var(--texte-s); color: var(--texte-2); }
 .wa-note.propose { color: var(--teal-700); font-weight: 600; }
-.wa-relations { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; font-size: 0.9rem; }
+.wa-relations { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; font-size: var(--texte-s); }
 .wa-relations .lien { min-height: 36px; padding: 0; }
 .wa-lien-fiche { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-weight: 600; }
 .wa-sans { color: var(--texte-2); }
@@ -2568,39 +2617,55 @@ button.agent-joint { cursor: pointer; }
 .wa-messages { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; flex: 1; }
 .wa-jour { display: flex; flex-direction: column; gap: 6px; }
 .wa-jour-titre { display: flex; justify-content: center; margin: 10px 0 4px; }
-.wa-jour-titre span { padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 0.8125rem; font-weight: 600; }
-.wa-bulle { max-width: min(80%, 34rem); padding: 8px 12px 6px; border-radius: 14px; overflow-wrap: anywhere; }
+.wa-jour-titre span { padding: 2px 10px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 600; }
+.wa-bulle { max-width: min(80%, 34rem); padding: 8px 12px 6px; border-radius: var(--rayon-carte); overflow-wrap: anywhere; }
 .wa-bulle.entrant { align-self: flex-start; background: var(--surface); border: 1px solid var(--bord); border-bottom-left-radius: 4px; }
 .wa-bulle.sortant { align-self: flex-end; background: var(--teal-100); border-bottom-right-radius: 4px; }
-.wa-bulle.reaction { padding: 4px 10px; font-size: 0.9rem; }
+.wa-bulle.reaction { padding: 4px 10px; font-size: var(--texte-s); }
 .wa-bulle.supprime .wa-texte { color: var(--texte-2); text-decoration: line-through; }
 .wa-texte { margin: 0; white-space: pre-wrap; line-height: 1.45; }
 .wa-type { color: var(--texte-2); font-style: italic; }
-.wa-supprime { margin: 0 0 2px; font-size: 0.8125rem; font-weight: 700; color: var(--danger); }
-.wa-meta { margin: 2px 0 0; text-align: right; font-size: 0.8125rem; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.wa-supprime { margin: 0 0 2px; font-size: var(--texte-xs); font-weight: 700; color: var(--danger); }
+.wa-meta { margin: 2px 0 0; text-align: right; font-size: var(--texte-xs); color: var(--texte-2); font-variant-numeric: tabular-nums; }
 /* Statut d'envoi (migration 64) : discret à la suite de l'heure ; « lu » en teal, un échec en rouge avec sa raison sous la bulle. */
 .wa-statut.lu { color: var(--teal-700); font-weight: 600; }
 .wa-statut.echec, .wa-statut.doute { color: var(--danger); font-weight: 600; }
 .wa-bulle.non-remis { box-shadow: inset 0 0 0 1px var(--danger); }
-.wa-repere-manque { align-self: center; margin: 6px auto 2px; font-size: 0.8125rem; font-style: italic; color: var(--texte-2); text-align: center; }
-.wa-bulle.wa-non-transmis { align-self: flex-start; display: flex; gap: 6px; align-items: flex-start; max-width: min(85%, 520px); margin: 4px 0; padding: 8px 12px; border: 1px dashed var(--bord-fort); border-radius: 12px; background: transparent; font-size: 0.9rem; color: var(--texte-2); }
+/* Écran fluide (29.11.2026). La bulle posée au toucher de « Envoyer », avant la réponse de la fonction : un peu plus pâle, « envoi… ».
+   Un message arrivé en direct entre en fondu court, sans glisser (rien ne bouge autour). « Messages plus anciens » en haut d'un long fil. */
+.wa-bulle.locale { opacity: 0.8; }
+.wa-bulle.wa-arrivee { animation: wa-arrivee 0.18s ease-out; }
+@keyframes wa-arrivee { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wa-bulle.wa-arrivee { animation: none; } }
+.wa-plus-anciens { align-self: center; min-height: 44px; padding: 0 16px; font-weight: 600; }
+/* Fil pas encore lu : squelette sous l'en-tête. Lecture ratée : le message et « Réessayer » (44 px). */
+.wa-squelette { padding: 8px 0; }
+.wa-erreur-fil { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 0; }
+.wa-erreur-fil .agent-erreur { margin: 0; }
+.wa-erreur-fil button { min-height: 44px; }
+.wa-repere-manque { align-self: center; margin: 6px auto 2px; font-size: var(--texte-xs); font-style: italic; color: var(--texte-2); text-align: center; }
+.wa-bulle.wa-non-transmis { align-self: flex-start; display: flex; gap: 6px; align-items: flex-start; max-width: min(85%, 520px); margin: 4px 0; padding: 8px 12px; border: 1px dashed var(--bord-fort); border-radius: var(--rayon-carte); background: transparent; font-size: var(--texte-s); color: var(--texte-2); }
 .wa-bulle.wa-non-transmis svg { flex: none; margin-top: 2px; }
-.wa-nouveau-numero { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; font-size: 0.9rem; color: var(--texte-2); }
-.wa-statut-detail { margin: 4px 0 0; font-size: 0.84rem; color: var(--danger); text-align: right; }
+.wa-nouveau-numero { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; font-size: var(--texte-s); color: var(--texte-2); }
+.wa-statut-detail { margin: 4px 0 0; font-size: var(--texte-s); color: var(--danger); text-align: right; }
 .wa-verifier { border-top-color: var(--danger); }
 .wa-verifier > p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; }
 .wa-verifier > p:first-child svg { color: var(--danger); flex: none; }
-.wa-verifier .wa-prop-actions .principal, .wa-verifier .wa-prop-actions .secondaire.petit { flex: 1 1 40%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; }
+/* WA-14 : trois boutons lisibles à 390 px ; « Ouvrir dans WhatsApp » passe sur sa ligne. La rangée n'est plus collée en bas (le champ de
+   saisie l'est, vague 2) : elle reste dans la carte. */
+.wa-verifier .wa-prop-actions { position: static; flex-wrap: wrap; margin: 10px 0 0; padding: 0; border-top: 0; background: none; }
+.wa-verifier .wa-ouvrir { flex: 1 1 100%; min-height: var(--cible); font-size: var(--texte-m); white-space: normal; }
+.wa-verifier .wa-prop-actions .principal, .wa-verifier .wa-prop-actions .secondaire.petit { flex: 1 1 40%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--rayon-carte); }
 .wa-reception { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .wa-reception.attention { color: #5a4300; }
 .wa-reception.alerte { color: var(--danger); font-weight: 600; }
 .wa-image, .wa-fichier { margin: 0 0 6px; }
-.wa-image figcaption, .wa-fichier figcaption { margin-top: 4px; font-size: 0.92rem; white-space: pre-wrap; }
-.wa-vignette { display: block; padding: 0; border: 0; background: none; border-radius: 10px; overflow: hidden; min-height: 0; }
+.wa-image figcaption, .wa-fichier figcaption { margin-top: 4px; font-size: var(--texte-s); white-space: pre-wrap; }
+.wa-vignette { display: block; padding: 0; border: 0; background: none; border-radius: var(--rayon-carte); overflow: hidden; min-height: 0; }
 /* Place réservée avant le chargement (23.11.2026) : la boîte a les proportions de la photo quand on les connaît (--ratio, relevées par le
    webhook), sinon un carré fixe, et garde la même taille avec ou sans image. Plus aucun saut quand les photos arrivent. La photo est
    toujours entière (contain) sur un fond neutre : une ancienne photo sans dimensions ou une capture très haute n'est jamais coupée. */
-.wa-vignette-boite { display: block; width: min(260px, 62vw, calc(320px * var(--ratio, 1))); aspect-ratio: var(--ratio, 1); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.wa-vignette-boite { display: block; width: min(260px, 62vw, calc(320px * var(--ratio, 1))); aspect-ratio: var(--ratio, 1); border-radius: var(--rayon-carte); overflow: hidden; background: var(--surface-2); }
 .wa-vignette-boite img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .wa-vignette-boite .wa-vignette-vide { width: 100%; height: 100%; border-radius: 0; }
 /* « Nouveaux messages ↓ » : Nani lit plus haut, un message arrive. Collé en bas du fil (bureau), au-dessus de la barre d'action (téléphone). */
@@ -2618,25 +2683,46 @@ button.agent-joint { cursor: pointer; }
 .visionneuse-original { display: inline-flex; align-items: center; min-height: 44px; color: #fff; text-decoration: underline; }
 .visionneuse-cadre { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 8px 12px; }
 .visionneuse-image { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; touch-action: pinch-zoom; }
-.wa-vignette-vide { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 220px; max-width: 100%; height: 140px; border-radius: 10px; background: var(--surface-2); color: var(--texte-2); font-size: 0.82rem; font-weight: 500; text-align: center; padding: 8px; }
+/* WA-13 : compteur, Télécharger, précédente et suivante (44 px, sur les côtés, masquées aux bornes), zoom au double clic. */
+.visionneuse-outils { display: inline-flex; align-items: center; gap: 8px; }
+.visionneuse-compteur { color: #fff; font-size: var(--texte-s); font-variant-numeric: tabular-nums; min-width: 4.5em; text-align: right; }
+.visionneuse-telecharger { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 22px; background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 600; text-decoration: none; }
+.visionneuse-telecharger[hidden] { display: none; }
+.visionneuse-nav { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px; background: rgba(255, 255, 255, 0.16); color: #fff; }
+.visionneuse-nav.precedente { left: calc(12px + env(safe-area-inset-left)); }
+.visionneuse-nav.suivante { right: calc(12px + env(safe-area-inset-right)); }
+.visionneuse-nav:disabled { visibility: hidden; }
+.visionneuse-nav:hover, .visionneuse-telecharger:hover, .visionneuse-fermer:hover { background: rgba(255, 255, 255, 0.26); }
+.visionneuse.plusieurs .visionneuse-cadre { padding: 0 72px 12px; touch-action: pan-y pinch-zoom; }
+.visionneuse-image { transition: transform 0.15s ease; cursor: zoom-in; }
+.visionneuse-image.zoom { transform: scale(2); cursor: zoom-out; }
+.visionneuse .visionneuse-cadre:has(.zoom) { overflow: auto; }
+@media (max-width: 640px) {
+  .visionneuse.plusieurs .visionneuse-cadre { padding: 0 8px 72px; }
+  .visionneuse-nav { top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); transform: none; }
+  .visionneuse-telecharger span { display: none; }
+  .visionneuse-telecharger { width: 44px; padding: 0; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .visionneuse-image { transition: none; } }
+.wa-vignette-vide { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 220px; max-width: 100%; height: 140px; border-radius: var(--rayon-carte); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 500; text-align: center; padding: 8px; }
 .wa-fichier button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
-.wa-media-absent { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); color: var(--texte-2); font-size: 0.86rem; }
+.wa-media-absent { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; padding: 6px 10px; border-radius: var(--rayon-carte); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-s); }
 
 /* La réponse préparée : en bas de la conversation, le bouton Copier collé au-dessus des onglets sur téléphone. */
 .wa-prop { margin: 8px -16px 0; padding: 14px 16px 12px; background: var(--surface); border-top: 2px solid var(--teal-600); }
-.wa-prop h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; font-size: 1rem; }
-.wa-prop textarea { width: 100%; min-height: 9.5em; font: inherit; font-size: 16px; line-height: 1.45; resize: vertical; }
+.wa-prop h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; font-size: var(--texte-m); }
+.wa-prop textarea { width: 100%; min-height: 9.5em; font: inherit; font-size: var(--texte-m); line-height: 1.45; resize: vertical; }
 .wa-avertissements { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
-.wa-avertissements li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border-radius: 8px; font-size: 0.9rem; line-height: 1.4; }
+.wa-avertissements li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border-radius: var(--rayon-carte); font-size: var(--texte-s); line-height: 1.4; }
 .wa-avertissements svg { flex: none; margin-top: 2px; }
 .wa-avertissements .alerte { background: #fff4d6; color: #5a4300; }
 .wa-avertissements .info { color: var(--texte-2); padding-top: 0; padding-bottom: 0; }
 .wa-prop-actions { position: sticky; bottom: var(--barre-basse); z-index: 4; display: flex; gap: 8px; margin: 10px -16px 0; padding: 8px 16px; background: var(--surface); border-top: 1px solid var(--bord); }
 /* « Ouvrir dans WhatsApp » avec la réponse déjà écrite : le geste principal. « Copier » à côté, plus petit. */
-.wa-ouvrir { flex: 2 1 0; min-height: 54px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; font-size: 1.05rem; font-weight: 700; text-decoration: none; }
+.wa-ouvrir { flex: 2 1 0; min-height: 54px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--rayon-carte); font-size: var(--texte-m); font-weight: 700; text-decoration: none; }
 .wa-ouvrir.principal svg { color: #fff; }
 .wa-ouvrir[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
-.wa-copier { flex: 1 1 0; min-height: 54px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; border-radius: 12px; }
+.wa-copier { flex: 1 1 0; min-height: 54px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; border-radius: var(--rayon-carte); }
 .wa-copier.fait { background: var(--teal-100); color: var(--teal-700); border-color: var(--teal-600); }
 /* Audit mobile n° 3 (26.11.2026) : « Ouvrir dans WhatsApp » ne rétrécissait pas (nowrap, largeur minimale du contenu) et poussait « Copier »
    12 px hors de l'écran à 375 px, la page glissait de côté. Les deux boutons rétrécissent ; le libellé long passe à la ligne s'il le faut. */
@@ -2650,10 +2736,10 @@ button.agent-joint { cursor: pointer; }
 .wa-apercu, .wa-replier { display: none; }
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .wa-prop.repliee textarea, .wa-prop.repliee .wa-morceaux:not([hidden]) { display: none; }
-  .wa-prop.repliee .wa-apercu { display: grid; gap: 4px; width: 100%; min-height: 44px; margin: 0; padding: 10px 12px; text-align: left; background: var(--surface-2); border: 1px solid var(--bord-champ); border-radius: 10px; color: var(--texte); font: inherit; font-weight: 400; cursor: pointer; }
+  .wa-prop.repliee .wa-apercu { display: grid; gap: 4px; width: 100%; min-height: 44px; margin: 0; padding: 10px 12px; text-align: left; background: var(--surface-2); border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); color: var(--texte); font: inherit; font-weight: 400; cursor: pointer; }
   .wa-apercu-texte { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
   .wa-apercu-voir { font-weight: 700; color: var(--teal-700); }
-  .wa-prop:not(.repliee) .wa-replier { display: inline-flex; align-items: center; min-height: 44px; margin-left: auto; padding: 0; font-size: 0.9rem; font-weight: 600; }
+  .wa-prop:not(.repliee) .wa-replier { display: inline-flex; align-items: center; min-height: 44px; margin-left: auto; padding: 0; font-size: var(--texte-s); font-weight: 600; }
   .wa-prop textarea { min-height: 4.5em; resize: none; overflow: hidden; }
 }
 .wa-morceaux { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin: 6px 0 0; }
@@ -2663,11 +2749,74 @@ button.agent-joint { cursor: pointer; }
 .wa-prop-suite { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 4px; }
 .wa-prop-suite .lien { min-height: 44px; padding: 0; }
 .wa-prop-suite .secondaire { margin-left: auto; }
-.wa-detail { margin: 4px 0 0; font-size: 0.84rem; color: var(--texte-2); }
+.wa-detail { margin: 4px 0 0; font-size: var(--texte-s); color: var(--texte-2); }
 .wa-prop.en-cours, .wa-prop.echec { border-top-color: var(--bord-fort); }
 .wa-prop.echec { color: var(--texte); }
 .wa-prop.echec p { margin: 0; }
-.wa-prop-fait { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 0 0; font-size: 0.86rem; color: var(--texte-2); }
+.wa-prop-fait { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 0 0; font-size: var(--texte-s); color: var(--texte-2); }
+/* Champ de saisie (WA-01, vague 2 du 29.11.2026) : une seule zone d'écriture sous le fil, message libre ou réponse préparée. Téléphone :
+   collé en bas au-dessus des onglets, puis au-dessus du clavier (--clavier). Ordinateur : bas de la colonne, le fil prend le reste. */
+.wa-saisie { position: sticky; bottom: var(--barre-basse); z-index: 4; display: grid; gap: 8px; margin: 8px -16px 0; padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--bord); }
+html.clavier .wa-saisie { bottom: var(--clavier, 0px); }
+.wa-saisie.preparee { border-top: 2px solid var(--teal-600); }
+.wa-saisie[hidden], .wa-saisie [hidden] { display: none !important; }
+.wa-saisie-ligne { display: flex; align-items: flex-end; gap: 8px; }
+.wa-saisie-ligne .wa-ouvrir { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); padding: 0 14px; border-radius: var(--rayon-carte); font-size: var(--texte-s); font-weight: 700; text-decoration: none; }
+.wa-saisie-texte { flex: 1; min-width: 0; min-height: var(--cible); max-height: clamp(88px, 15vh, 200px); padding: 10px 12px; font: inherit; font-size: var(--texte-m); line-height: 1.45; border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface); resize: none; overflow-y: auto; }
+.wa-saisie-texte:disabled { background: var(--surface-2); color: var(--texte-2); cursor: not-allowed; }
+.wa-saisie.preparee .wa-saisie-texte { background: #f4fafa; }
+.wa-envoyer { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: var(--cible); min-height: var(--cible); padding: 0 16px; border-radius: var(--rayon-carte); font-weight: 700; }
+.wa-envoyer svg { color: #fff; }
+.wa-saisie-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 20px; line-height: 1.3; }
+/* Pièce jointe (WA-01, médias) : trombone à gauche du champ, pièce au-dessus (vignette ou icône, nom, poids, Retirer), dépôt sur le fil. */
+.wa-joindre { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--cible); min-height: var(--cible); padding: 0; border-radius: var(--rayon-carte); }
+.wa-joindre svg { color: var(--texte-2); }
+.wa-joindre:hover svg, .wa-joindre:focus-visible svg { color: var(--teal-700); }
+.wa-jointe { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 6px 6px 8px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface-2); }
+.wa-jointe-vignette { flex: none; width: 44px; height: 44px; object-fit: cover; border-radius: var(--rayon-controle); background: var(--surface); }
+.wa-jointe-icone { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: var(--rayon-controle); background: var(--surface); color: var(--teal-700); }
+.wa-jointe-texte { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: var(--texte-s); line-height: 1.3; }
+.wa-jointe-texte strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wa-jointe-retirer { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--cible); height: var(--cible); padding: 0; color: var(--texte-2); }
+.wa-fil.wa-depot { outline: 3px dashed var(--teal-600); outline-offset: -6px; }
+.wa-fil.wa-depot .wa-saisie { background: #f4fafa; }
+.wa-media-absent.piece_envoyee { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.wa-saisie { container-type: inline-size; }
+/* Écran bas (1280×720, 1024×768) : le texte du champ défile plus tôt, les messages gardent au moins 55 % du fil. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-height: 800px) { .wa-saisie { gap: 4px; padding-top: 8px; padding-bottom: 8px; } .wa-saisie-texte { max-height: clamp(60px, 10vh, 200px); } .wa-saisie .wa-avertissements li { padding-top: 4px; padding-bottom: 4px; } } } }
+/* Champ étroit (colonne entre liste et fiche) : les outils gardent l'icône, le libellé passe en infobulle (aria-label inchangé). */
+@container (max-width: 520px) {
+  .wa-saisie-outils .wa-copier .wa-copier-texte, .wa-saisie .wa-ouvrir span { display: none; }
+  .wa-saisie-outils .wa-copier, .wa-saisie .wa-ouvrir { width: var(--cible); padding: 0; justify-content: center; }
+  .wa-saisie-outils .wa-morceaux > .wa-note { display: none; }
+}
+.wa-saisie-badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: var(--texte-s); color: var(--teal-700); }
+.wa-saisie-gestes { display: inline-flex; gap: 0 16px; margin-left: auto; }
+.wa-saisie-outils .wa-morceaux { display: inline-flex; }
+.wa-saisie-gestes .lien { min-height: var(--cible); padding: 0; font-size: var(--texte-s); font-weight: 600; }
+.wa-saisie .wa-avertissements { margin: 0; }
+.wa-saisie-outils { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wa-saisie-outils .secondaire, .wa-saisie-outils .bouton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--cible); padding: 0 14px; border-radius: var(--rayon-controle); font-size: var(--texte-s); font-weight: 600; text-decoration: none; flex: none; }
+.wa-saisie-outils .wa-ouvrir, .wa-saisie-outils .wa-copier { flex: none; min-height: var(--cible); font-size: var(--texte-s); }
+.wa-saisie-preparer svg { color: var(--teal-700); }
+.wa-saisie-fenetre { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
+.wa-saisie-fenetre svg { flex: none; margin-top: 2px; }
+.wa-saisie-fenetre.fermee { color: #5a4300; }
+.wa-saisie-prete { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--texte-s); color: var(--teal-700); }
+/* R371-10 : version plus récente d'un autre appareil, le texte de celui-ci reste proposé. */
+.wa-saisie-autre { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
+.wa-saisie-prete .lien { min-height: var(--cible); padding: 0; font-weight: 700; }
+.wa-saisie .erreur-form, .wa-saisie .wa-detail, .wa-saisie .wa-morceaux { margin: 0; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  html.synchro-visible:not(.clavier) .wa-saisie { bottom: calc(var(--barre-basse) + var(--haut-synchro, 32px)); }
+  .wa-saisie { gap: 6px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px) * 0); }
+  .wa-envoyer { padding: 0; width: var(--cible); }
+  .wa-envoyer-texte { display: none; }
+  .wa-saisie-outils .secondaire, .wa-saisie-outils .bouton { padding: 0 12px; }
+}
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-saisie { position: static; flex: none; margin: 0; padding: 10px 28px 12px; }
+} }
 .wa-reglages-etat { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0 0; font-size: 0.92rem; }
 .wa-reglages-etat dt { color: var(--texte-2); }
 .wa-reglages-etat dd { margin: 0; }
@@ -2688,7 +2837,7 @@ button.agent-joint { cursor: pointer; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .wa:not(.wa-indisponible) { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 0; height: calc(100dvh - var(--decalage, 80px)); margin: -32px -40px -48px; border-top: 1px solid var(--bord); }
   .wa-liste .puces { flex-wrap: nowrap; gap: 6px; margin: 0; padding: 2px 0 8px; }
-  .wa-liste .puce { padding: 0 9px; font-size: 0.88rem; }
+  .wa-liste .puce { padding: 0 9px; font-size: var(--texte-s); }
   .wa-liste, .wa.avec-fil .wa-liste { display: block; overflow-y: auto; padding: 20px 16px; border-right: 1px solid var(--bord); background: var(--surface); }
   .wa-fil, .wa.avec-fil .wa-fil { display: flex; flex-direction: column; min-height: 0; }
   .wa-fil-vide { align-items: center; justify-content: center; }
@@ -2700,23 +2849,23 @@ button.agent-joint { cursor: pointer; }
   .wa-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 28px; }
   /* Le bouton Copier reste toujours visible : c'est le texte qui rétrécit quand la place manque. */
   .wa-prop { flex: none; display: flex; flex-direction: column; margin: 0; padding: 12px 28px 10px; max-height: 68%; overflow-y: auto; border-top-width: 2px; }
-  .wa-prop textarea { flex: 1 1 8em; min-height: 5.5em; font-size: 0.98rem; }
+  .wa-prop textarea { flex: 1 1 8em; min-height: 5.5em; font-size: var(--texte-m); }
   .wa-messages { min-height: 120px; }
   .wa-prop-actions { position: static; margin: 10px 0 0; padding: 0; }
   .wa-prop-fait { margin: 0; padding: 10px 28px; border-top: 1px solid var(--bord); }
 } }
 
 /* Réponse préparée pour une autre entreprise que celle de la conversation (à trier, ou rangée ailleurs depuis). */
-.wa-pour { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: #fff4d6; color: #5a4300; font-size: 0.8125rem; font-weight: 600; }
+.wa-pour { margin-left: 4px; padding: 1px 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte); box-shadow: inset 0 0 0 1px var(--bord-champ); font-size: var(--texte-xs); font-weight: 600; }
 /* Tri des messages (migration 60) : réglage des réponses préparées par contact, raison quand rien n'est préparé. */
 .wa-reponses { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.wa-reponses-libelle { font-size: 0.86rem; font-weight: 600; color: var(--texte-2); }
-.wa-reponses .wa-segment { min-height: 36px; padding: 0 12px; font-size: 0.86rem; }
+.wa-reponses-libelle { font-size: var(--texte-s); font-weight: 600; color: var(--texte-2); }
+.wa-reponses .wa-segment { min-height: 36px; padding: 0 12px; font-size: var(--texte-s); }
 .wa-sans-reponse { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; margin: 12px 0 0; }
 /* « Préparer une réponse » : le geste principal depuis le 20.11.2026, plein et collé en bas sous le pouce comme Copier (lot 2, design n° 3). */
 .wa-sans-reponse.avec-bouton { position: sticky; bottom: var(--barre-basse); z-index: 4; flex-direction: column; align-items: stretch; gap: 6px; margin: 12px -16px 0; padding: 8px 16px 10px; background: var(--surface); border-top: 1px solid var(--bord); }
 .wa-sans-reponse.avec-bouton .wa-note { text-align: center; }
-.wa-preparer { width: 100%; min-height: 54px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 1.05rem; font-weight: 700; border-radius: 12px; }
+.wa-preparer { width: 100%; min-height: 54px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: var(--texte-m); font-weight: 700; border-radius: var(--rayon-carte); }
 .wa-preparer svg { color: #fff; }
 .wa-prop.echec .wa-sans-reponse.avec-bouton { margin-top: 10px; }
 .wa-sans-reponse .wa-prop-fait, .wa-sans-reponse .wa-note { margin: 0; }
@@ -2724,21 +2873,31 @@ button.agent-joint { cursor: pointer; }
 .wa-conv-etat.sans { color: var(--texte-2); font-style: italic; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .wa-sans-reponse { margin: 0; padding: 10px 28px; border-top: 1px solid var(--bord); } .wa-sans-reponse .wa-prop-fait { border-top: 0; padding: 0; } } }
 /* Temps réel coupé (canal Realtime en erreur) : discret, à côté du titre, tant que l'écran se relit toutes les 5 s. */
-.wa-direct { align-self: center; padding: 1px 8px; border: 1px solid #e8d49a; border-radius: 999px; background: #fff4d6; color: #5a4300; font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.wa-direct { align-self: center; padding: 1px 8px; border: 1px solid #e8d49a; border-radius: var(--rayon-puce); background: #fff4d6; color: #5a4300; font-size: var(--texte-xs); font-weight: 600; white-space: nowrap; }
 .wa-direct[hidden] { display: none; }
+/* La pastille du fil ne sert que sur téléphone (la liste et sa pastille y sont cachées pendant une conversation). Bandeau « Hors connexion »
+   ou « Connexion perdue » posé sur la barre d'onglets : la barre d'action du fil remonte de sa hauteur, rien n'est recouvert. */
+.wa-direct-fil { display: inline-block; margin-top: 2px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-direct-fil:not([hidden]) + .wa-numero { display: none; }
+}
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .wa-direct-fil { display: none !important; } } }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  html.synchro-visible:not(.clavier) .wa-prop-actions, html.synchro-visible:not(.clavier) .wa-sans-reponse.avec-bouton { bottom: calc(var(--barre-basse) + var(--haut-synchro, 32px)); }
+}
 /* Suivi des conversations WhatsApp (migrations 61 et 62) : dossier et voucher, résumé, paiement signalé, promesses. */
 .wa-actions-dossier { display: flex; flex-wrap: wrap; gap: 8px; }
 .wa-actions-dossier button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
-.wa-resume { margin: 0 -16px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--bord); font-size: 0.9rem; }
+.wa-resume { margin: 0 -16px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--bord); font-size: var(--texte-s); }
 .wa-resume summary { display: flex; align-items: baseline; gap: 8px; min-height: 32px; cursor: pointer; font-weight: 700; color: var(--texte); }
-.wa-resume-le { font-weight: 400; font-size: 0.8125rem; color: var(--texte-2); }
+.wa-resume-le { font-weight: 400; font-size: var(--texte-xs); color: var(--texte-2); }
 .wa-resume ul { margin: 2px 0 2px; padding-left: 18px; color: var(--texte); line-height: 1.45; }
-.wa-suivi { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--surface); }
-.wa-suivi p { margin: 0; font-size: 0.92rem; line-height: 1.45; }
+.wa-suivi { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.wa-suivi p { margin: 0; font-size: var(--texte-s); line-height: 1.45; }
 .wa-suivi p svg { display: inline; vertical-align: -3px; margin-right: 6px; color: var(--teal-700); }
 .wa-suivi-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; }
 .wa-suivi-actions .lien { min-height: 40px; padding: 0; }
-.wa-tache { margin: 10px 0 0; font-size: 0.86rem; line-height: 1.45; color: var(--texte-2); }
+.wa-tache { margin: 10px 0 0; font-size: var(--texte-s); line-height: 1.45; color: var(--texte-2); }
 .wa-tache svg { display: inline; vertical-align: -3px; margin-right: 6px; }
 .wa-tache a { margin-left: 8px; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
@@ -2757,18 +2916,18 @@ button.agent-joint { cursor: pointer; }
 .wa-piece-texte strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .wa-piece-texte span { color: var(--texte-2); font-size: 0.82rem; }
 /* Espace unifié (migration 63) : conversation WhatsApp d'une entreprise que la personne n'administre pas. */
-.wa-lecture-seule { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 0.86rem; font-weight: 600; }
+.wa-lecture-seule { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 10px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-s); font-weight: 600; }
 .dossier-lie { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 0.92rem; }
 .dossier-lie svg { color: var(--teal-700); flex: none; }
 .dossier-lie a { font-weight: 600; }
 /* Espace unifié Secret et Taxi (migration 63) : entreprise de chaque service, conversations des deux entreprises, doublons. */
-.agent-badge-entreprise { display: inline-flex; align-items: center; justify-content: center; margin-top: 4px; min-height: 28px; padding: 0 10px; border: 1px solid var(--bord-champ); border-radius: 999px; background: var(--surface); color: var(--texte); font-size: 0.8125rem; font-weight: 700; width: fit-content; }
+.agent-badge-entreprise { display: inline-flex; align-items: center; justify-content: center; margin-top: 4px; min-height: var(--cible); padding: 0 10px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-puce); background: var(--surface); color: var(--texte); font-size: var(--texte-xs); font-weight: 700; width: fit-content; }
 button.agent-badge-entreprise { cursor: pointer; }
 .agent-badge-entreprise.secret { border-color: var(--teal-600); background: var(--teal-100); color: var(--teal-700); }
 .agent-badge-entreprise.taxi { border-color: #c9a227; background: #fff4d6; color: #5a4300; }
 .agent-badge-entreprise.a-choisir { border-style: dashed; border-color: var(--danger); background: var(--danger-fond); color: var(--danger); }
 @media (pointer: coarse) { button.agent-badge-entreprise { min-height: 36px; padding: 0 14px; } }
-.agent-conv-entreprise { justify-self: start; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 0.8125rem; font-weight: 700; }
+.agent-conv-entreprise { justify-self: start; padding: 0 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 700; }
 .agent-conv-entreprise.secret { background: var(--teal-100); color: var(--teal-700); }
 .agent-conv-entreprise.taxi { background: #fff4d6; color: #5a4300; }
 .doublons { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
@@ -2781,42 +2940,43 @@ button.agent-badge-entreprise { cursor: pointer; }
 /* Liste WhatsApp : le début du dernier message, comme dans WhatsApp, et depuis combien de temps le client attend. */
 .wa-conv-nom { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .wa-conv-nom strong { min-width: 0; }
-.wa-conv-apercu { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; color: var(--texte-2); }
+.wa-conv-apercu { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--texte-s); color: var(--texte-2); }
 .wa-conv.non-lue .wa-conv-apercu { color: var(--texte); }
 /* Audit mobile n° 31 (26.11.2026) : « Message supprimé » n'est pas un message à lire, en italique gris même non lu ; le nom garde sa place,
    les pastilles passent dessous quand la ligne est trop étroite. */
 .wa-conv-apercu.supprime, .wa-conv.non-lue .wa-conv-apercu.supprime { font-style: italic; color: var(--texte-2); }
 .wa-conv-nom { flex-wrap: wrap; row-gap: 4px; }
 /* Messages manquants (migration 100) : repère discret sur la carte et dans la conversation, ligne « non transmis » à la place d'une bulle. */
-.wa-conv-manque { display: block; margin-top: 2px; font-size: 0.8125rem; color: var(--texte-2); font-style: italic; }
+.wa-conv-manque { display: block; margin-top: 2px; font-size: var(--texte-xs); color: var(--texte-2); font-style: italic; }
 .wa-conv-vous { color: var(--texte-2); }
 .wa-conv-prete { display: inline-flex; color: var(--teal-700); }
-.wa-attente { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8125rem; font-weight: 600; color: var(--texte-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wa-attente.urgente { padding: 1px 7px; border-radius: 999px; background: #fff4d6; color: #6b4a00; }
+.wa-attente { display: inline-flex; align-items: center; gap: 3px; font-size: var(--texte-xs); font-weight: 600; color: var(--texte-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wa-attente.urgente { padding: 1px 7px; border-radius: var(--rayon-puce); background: #fff4d6; color: #6b4a00; }
 .wa-conv.en-ouverture { background: var(--teal-100); }
 /* Les quatre filtres tiennent en 390 px (design n° 14). */
 .wa-liste .puces { gap: 6px; }
-.wa-liste .puce { padding: 0 10px; font-size: 0.9rem; }
+.wa-liste .puce { padding: 0 10px; font-size: var(--texte-s); }
 .wa-liste .puce-nombre { min-width: 20px; padding: 0 5px; }
-.wa-jamais { padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 0.8125rem; font-weight: 600; }
+.wa-jamais { padding: 1px 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 600; }
 .wa-menu { flex: none; width: 44px; height: 44px; }
 /* L'Assistant depuis la conversation (26.11.2026) : toujours visible dans l'en-tête collé, 44 px, l'icône seule sous 360 px. */
-.wa-assistant { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 12px; font-size: 0.9rem; border-radius: 22px; }
+.wa-assistant { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 12px; font-size: var(--texte-s); border-radius: var(--rayon-puce); }
 .wa-assistant svg { color: var(--teal-700); }
-@media (max-width: 359px) { .wa-assistant { padding: 0; justify-content: center; } .wa-assistant span { display: none; } }
+/* Téléphone (vague 2) : l'en-tête porte aussi « Fiche » ; l'Assistant garde son icône, le nom du contact garde la place. */
+@media (max-width: 479px) { .wa-assistant { padding: 0; justify-content: center; } .wa-assistant span { display: none; } }
 /* Faits du client : le dossier, les dates, l'hôtel, le prochain pickup, les prix donnés, le reste à payer. Un tap copie le fait. */
 .wa-faits { margin: 0 -16px; padding: 8px 16px 12px; background: var(--surface); border-bottom: 1px solid var(--bord); }
 .wa-faits > summary { display: flex; align-items: baseline; gap: 8px; min-height: 36px; cursor: pointer; font-weight: 700; }
-.wa-faits-aide { font-weight: 400; font-size: 0.8125rem; color: var(--texte-2); }
-.wa-faits-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 2px 0 8px; font-size: 0.92rem; }
+.wa-faits-aide { font-weight: 400; font-size: var(--texte-xs); color: var(--texte-2); }
+.wa-faits-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 2px 0 8px; font-size: var(--texte-s); }
 section.wa-faits .wa-faits-tete { margin: 0; }
 .wa-faits-liste { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.wa-fait { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-content: stretch; gap: 1px; width: 100%; min-height: 56px; padding: 7px 30px 7px 10px; border: 1px solid var(--bord); border-radius: 10px; background: var(--fond); color: var(--texte); font: inherit; font-weight: 400; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.wa-fait { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-content: stretch; gap: 1px; width: 100%; min-height: 56px; padding: 7px 30px 7px 10px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--fond); color: var(--texte); font: inherit; font-weight: 400; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 0.15s ease, border-color 0.15s ease; }
 .wa-fait:hover { border-color: var(--bord-fort); }
 .wa-fait:active { background: var(--surface-2); }
-.wa-fait-libelle { font-size: 0.8125rem; color: var(--texte-2); }
-.wa-fait-valeur { font-size: 0.98rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.wa-fait-sous { font-size: 0.8125rem; color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-fait-libelle { font-size: var(--texte-xs); color: var(--texte-2); }
+.wa-fait-valeur { font-size: var(--texte-m); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.wa-fait-sous { font-size: var(--texte-xs); color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wa-fait-copier { position: absolute; top: 8px; right: 8px; color: var(--texte-2); display: inline-flex; }
 .wa-fait.a-voir { border-color: #d9b45a; background: #fffaf0; }
 .wa-fait.copie { border-color: var(--teal-600); background: var(--teal-100); }
@@ -2847,34 +3007,34 @@ html.clavier .barre-fixe { bottom: calc(var(--clavier) + 8px); }
   .wa-preparer { width: auto; min-width: 260px; }
 } }
 /* Assistant : recherche, conversation venue de WhatsApp, échange du client à gauche, suite d'une carte validée. */
-.agent-recherche { width: 100%; min-height: 44px; margin: 0 0 10px; font-size: 16px; }
+.agent-recherche { width: 100%; min-height: 44px; margin: 0 0 10px; font-size: var(--texte-m); }
 .agent-conv-marques { display: flex; flex-wrap: wrap; gap: 6px; }
-.agent-conv-wa { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 0.8125rem; font-weight: 600; }
+.agent-conv-wa { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 600; }
 .agent-conv-wa svg { color: #128c4a; }
 /* L'Assistant en équipe (migration 133) : filtre « Les miennes / Toute l'équipe », prénom de la propriétaire, auteur réel d'un message. */
-.agent-filtre-equipe { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 0 10px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
-.agent-filtre-bouton { min-height: 44px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--texte-2); font-weight: 600; }
+.agent-filtre-equipe { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 0 10px; padding: 3px; border-radius: var(--rayon-carte); background: var(--surface-2); }
+.agent-filtre-bouton { min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--rayon-carte); background: transparent; color: var(--texte-2); font-weight: 600; }
 .agent-filtre-bouton[aria-pressed="true"] { background: var(--surface); color: var(--texte); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
-.agent-conv-proprio { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--bord); border-radius: 999px; background: var(--surface); color: var(--texte); font-size: 0.8125rem; font-weight: 600; }
-.agent-auteur { display: block; margin-top: 4px; color: var(--texte-2); font-size: 0.8125rem; text-align: right; }
-.agent-fil-proprio { margin: 2px 0 0; color: var(--texte-2); font-size: 0.86rem; }
-.agent-occupe { margin: 0; padding: 6px 12px; color: var(--texte-2); font-size: 0.9rem; }
+.agent-conv-proprio { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--bord); border-radius: var(--rayon-puce); background: var(--surface); color: var(--texte); font-size: var(--texte-xs); font-weight: 600; }
+.agent-auteur { display: block; margin-top: 4px; color: var(--texte-2); font-size: var(--texte-xs); text-align: right; }
+.agent-fil-proprio { margin: 2px 0 0; color: var(--texte-2); font-size: var(--texte-xs); }
+.agent-occupe { margin: 0; padding: 6px 12px; color: var(--texte-2); font-size: var(--texte-s); }
 .agent-carte-par { font-weight: 400; color: var(--texte-2); }
 .agent-fil-liens { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; }
-.agent-fil-liens a { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; }
+.agent-fil-liens a { display: inline-flex; align-items: center; gap: 4px; min-height: var(--cible); }
 .agent-fil-liens svg { color: #128c4a; }
-.agent-wa-numero { display: inline-flex; align-items: center; min-height: 28px; font-size: 0.85rem; color: var(--texte-2); font-variant-numeric: tabular-nums; }
-.agent-bulle.agent-whatsapp { align-self: flex-start; max-width: min(92%, 34rem); padding: 8px 12px; background: var(--surface); border: 1px solid var(--bord); border-radius: 16px 16px 16px 4px; }
-.agent-whatsapp summary { display: flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; font-weight: 600; }
+.agent-wa-numero { display: inline-flex; align-items: center; min-height: 28px; font-size: var(--texte-xs); color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.agent-bulle.agent-whatsapp { align-self: flex-start; max-width: min(92%, 34rem); padding: 8px 12px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte) var(--rayon-carte) var(--rayon-carte) 4px; }
+.agent-whatsapp summary { display: flex; align-items: center; gap: 6px; min-height: var(--cible); cursor: pointer; font-weight: 600; }
 .agent-whatsapp summary svg { flex: none; color: #128c4a; }
 .agent-whatsapp-fil { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 6px; }
-.agent-whatsapp-fil li { display: grid; gap: 1px; padding: 6px 10px; border-radius: 10px; background: var(--fond); font-size: 0.95rem; line-height: 1.4; overflow-wrap: anywhere; }
+.agent-whatsapp-fil li { display: grid; gap: 1px; padding: 6px 10px; border-radius: var(--rayon-carte); background: var(--fond); font-size: var(--texte-m); line-height: 1.4; overflow-wrap: anywhere; }
 .agent-whatsapp-fil li.nani { background: var(--teal-100); }
-.agent-whatsapp-qui { font-size: 0.8125rem; font-weight: 700; color: var(--texte-2); font-variant-numeric: tabular-nums; }
-.agent-etape-wa { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--texte-2); font-size: 0.92rem; }
+.agent-whatsapp-qui { font-size: var(--texte-xs); font-weight: 700; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.agent-etape-wa { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
 .agent-etape-wa svg { color: #128c4a; }
 .agent-suite-liens { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 2px 0 0; }
-.agent-suite-liens a { display: inline-flex; align-items: center; min-height: 40px; font-weight: 600; }
+.agent-suite-liens a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
 .agent-a-fixer { color: #6b4a00; font-weight: 600; }
 .agent-conv[aria-current] { transition: background-color 0.1s ease; }
 
@@ -2882,14 +3042,14 @@ html.clavier .barre-fixe { bottom: calc(var(--clavier) + 8px); }
 .wa-contact { display: grid; gap: 6px; min-width: 0; }
 .wa-contacts { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; -webkit-overflow-scrolling: touch; }
 .wa-contacts::-webkit-scrollbar { display: none; }
-.wa-contact-puce { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--bord-champ); border-radius: 999px; background: var(--surface); color: var(--texte); font-weight: 600; font-size: 0.86rem; }
+.wa-contact-puce { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-puce); background: var(--surface); color: var(--texte); font-weight: 600; font-size: var(--texte-s); }
 .wa-contact-puce[aria-pressed="true"] { background: var(--surface-2); border-color: var(--texte-2); color: var(--texte); box-shadow: inset 0 0 0 1px var(--texte-2); }
 /* Migration 110 : partenaire déduit ou probable, sous les puces du type. */
 .wa-type-deduit, .wa-type-suggere { margin: 0; }
 .wa-type-deduit .lien { min-height: 36px; padding: 0 0 0 6px; }
-.wa-deduit { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--texte); font-weight: 600; font-size: 0.82rem; }
+.wa-deduit { display: inline-block; padding: 1px 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte); font-weight: 600; font-size: var(--texte-xs); }
 @media (pointer: coarse) { .wa-type-deduit .lien { min-height: 44px; } }
-.wa-apporteur { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 0.9rem; }
+.wa-apporteur { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: var(--texte-s); }
 .wa-apporteur a { font-weight: 600; }
 .wa-apporteur .lien { min-height: 36px; padding: 0; }
 /* « Personnel » est une des puces du type : la pastille « Contact personnel » d'avant ne se répète pas. */
@@ -2901,10 +3061,10 @@ html.clavier .barre-fixe { bottom: calc(var(--clavier) + 8px); }
 .wa-afaire-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 0 8px; }
 .wa-afaire-tete .aide { margin: 0; }
 .wa-afaire-commenter { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
-.wa-afaire-quoi { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; font-size: 0.95rem; color: var(--texte-2); }
+.wa-afaire-quoi { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; font-size: var(--texte-s); color: var(--texte-2); }
 .wa-afaire-quoi strong { font-weight: 600; color: var(--texte); }
 .wa-afaire.urgent .wa-afaire-quoi strong { color: #6b4a00; }
-.wa-afaire .wa-conv-apercu { font-size: 0.9rem; }
+.wa-afaire .wa-conv-apercu { font-size: var(--texte-s); }
 .wa-afaire-vide .aide { margin-top: 8px; }
 .wa-bulle { transition: box-shadow 0.3s ease, background-color 0.3s ease; }
 .wa-bulle.wa-bulle-ciblee { box-shadow: 0 0 0 3px #f2c94c; background-color: #fff8dc; }
@@ -2913,25 +3073,28 @@ html.clavier .barre-fixe { bottom: calc(var(--clavier) + 8px); }
 .agent-wa-questions p svg { flex: none; margin-top: 3px; color: #128c4a; }
 .agent-wa-rapides { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .agent-wa-rapides button { min-height: 44px; }
-.agent-wa-nouvelle { margin-top: 10px; min-height: 40px; }
+.agent-wa-nouvelle { margin-top: 10px; min-height: var(--cible); }
 .palette-texte mark { background: #fff4d6; color: inherit; border-radius: 3px; padding: 0 1px; }
 @media (prefers-reduced-motion: reduce) { .wa-bulle { transition: none; } }
 /* Cinq filtres avec « À faire » : sur ordinateur ils passent à la ligne au lieu de défiler. */
-@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .wa-liste .puces { flex-wrap: wrap; overflow: visible; } } }
+/* WA-06 (vague 2) : une seule rangée, « Toutes », « À faire » et le menu « Filtrer » (étapes, entreprises, à trier). */
+.wa-liste .wa-filtres { flex-wrap: nowrap; align-items: center; overflow: visible; }
+.wa-filtre-plus { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; min-height: var(--cible); padding: 0 32px 0 14px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-puce); background-color: var(--surface); color: var(--texte); font: inherit; font-weight: 600; font-size: var(--texte-s); text-overflow: ellipsis; cursor: pointer; }
+.wa-filtre-plus.actif { background-color: var(--teal-100); border-color: var(--teal-600); color: var(--teal-700); box-shadow: inset 0 0 0 1px var(--teal-600); }
 /* Revue de la PR 297 : trombone éteint pendant une question WhatsApp, limite de longueur dite sous le champ. */
 .agent-joindre.desactive { opacity: 0.45; cursor: not-allowed; }
 .agent-wa-longueur:empty { display: none; }
 .agent-joints-erreur.info { color: var(--texte-2); }
 
 /* WhatsApp, filtre « Prêt à réserver » (migration 85) : la ligne sous l'aperçu et la carte pré-remplie dans la conversation. */
-.wa-conv-pret { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 0.85rem; color: var(--teal-700); }
+.wa-conv-pret { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--texte-s); color: var(--teal-700); }
 .wa-conv-pret svg { flex: none; }
 .wa-conv-pret span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wa-pret-carte { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: 0.92rem; line-height: 1.4; }
+.wa-pret-carte { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: var(--texte-s); line-height: 1.4; }
 .wa-pret-carte dt { color: var(--texte-2); }
 .wa-pret-carte dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .wa-suivi-pret .principal.petit svg { margin-right: 6px; vertical-align: -3px; }
-.wa-suivi .wa-pret-dossier { margin-top: 8px; font-size: 0.9rem; color: var(--texte-2); }
+.wa-suivi .wa-pret-dossier { margin-top: 8px; font-size: var(--texte-s); color: var(--texte-2); }
 
 /* WhatsApp, étapes des clients (migration 105) : une pastille par entreprise dans la liste et l'en-tête, la fenêtre « Changer l'étape ». */
 .wa-etapes { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
@@ -2940,7 +3103,8 @@ html.clavier .barre-fixe { bottom: calc(var(--clavier) + 8px); }
 .wa-etapes-bloc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .wa-etapes-bloc .lien { min-height: 40px; padding: 0; }
 .wa-choix-etapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
-.wa-choix-entreprise { justify-content: flex-start; }
+/* WA-11 : la rangée des entreprises n'est plus une barre collée à marge négative : elle ne recouvre plus la première rangée d'étapes. */
+.barre-modal.wa-choix-entreprise { position: static; justify-content: flex-start; margin: 8px 0 0; padding: 0; border-top: 0; background: none; }
 .wa-marque.wa-ia-coupee { background: var(--surface-2); color: var(--texte-2); }
 .wa-ia-coupee-aide { flex: 1 0 100%; margin: 0; }
 
@@ -3042,7 +3206,7 @@ html.clavier .barre-fixe { bottom: calc(var(--clavier) + 8px); }
 .sieges-aucun { min-height: 44px; }
 
 /* Les deux remarques d'un service sur une carte de l'Assistant : « Sur le voucher » et « Interne » (22.11.2026). */
-.agent-remarques { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: 2px 12px; margin-top: 4px; font-size: 0.85rem; }
+.agent-remarques { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: 2px 12px; margin-top: 4px; font-size: var(--texte-xs); }
 .agent-remarques p { margin: 0; }
 
 /* ---- Relecture de la PR #360 (fiche dossier et éditeur sur téléphone, 26.11.2026) ---------------------------------- */
@@ -3084,3 +3248,190 @@ html.clavier .barre-editeur-bas { display: none; }
 @supports (-webkit-touch-callout: none) {
   input[type="date"].vide::before { content: attr(data-vide); color: var(--texte-2); opacity: 0.8; }
 }
+
+/* ---- WhatsApp, vague 2 (29.11.2026) : disposition du fil (WA-03, D1, D11, D12) et panneau « Fiche » ----------------------------------
+   En-tête de 64 px ; les messages prennent toute la hauteur libre ; la fiche (entreprise, type, faits, résumé) est une colonne de 300 px à
+   partir de 1280 px, un tiroir de 900 à 1279 px, une feuille sur téléphone. Grille à rangées fixes : un bloc absent ne décale rien. */
+.wa-fiche-bouton { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); padding: 0 12px; border-radius: var(--rayon-controle); font-weight: 600; font-size: var(--texte-s); }
+.wa-fiche-bouton[aria-expanded="true"] { background: var(--surface-2); border-color: var(--texte-2); }
+.wa-fiche-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--cible); padding: 0 8px 0 16px; border-bottom: 1px solid var(--bord); }
+.wa-fiche-tete h2 { margin: 0; font-size: var(--texte-m); }
+.wa-fiche-fermer { width: var(--cible); height: var(--cible); }
+.wa-fiche { display: none; flex-direction: column; background: var(--surface); }
+.wa-fiche:focus { outline: none; }
+.wa-fiche .wa-fil-infos { display: grid; gap: 10px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--bord); }
+.wa-fiche .wa-faits, .wa-fiche .wa-resume { margin: 0; padding: 10px 16px 12px; border-bottom: 1px solid var(--bord); max-height: none; overflow: visible; }
+.wa-fiche .wa-fiche-nom { margin: 12px 16px 0; }
+.wa-fiche .wa-faits-tete { display: grid; justify-content: stretch; gap: 8px; }
+.wa-fiche .wa-actions-dossier { display: grid; gap: 8px; }
+.wa-fiche .wa-actions-dossier button, .wa-fiche .wa-faits-tete > .secondaire { justify-content: flex-start; width: 100%; min-height: var(--cible); }
+.wa-fiche .wa-faits-liste { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; overflow: visible; }
+.wa-fiche .wa-contacts { margin: 0; padding: 0; flex-wrap: wrap; overflow: visible; }
+.wa-fiche-voile { display: none; }
+/* Téléphone : feuille plein écran entre la barre du haut et les onglets. */
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-fil.fiche-ouverte .wa-fiche { display: flex; position: fixed; z-index: 30; top: var(--haut-barre); left: 0; right: 0; bottom: var(--barre-basse); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--ombre-forte); }
+  .wa-fiche-bouton span { display: none; }
+  .wa-fiche-bouton { width: var(--cible); padding: 0; justify-content: center; }
+  .wa-fil-tete { min-height: 64px; }
+}
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa.avec-fil .wa-fil:not(.wa-fil-vide), .wa-fil:not(.wa-fil-vide) { display: grid; position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; min-height: 0; overflow: hidden; }
+  .wa-fil > .wa-fil-tete { grid-row: 1; grid-column: 1; box-sizing: border-box; height: 64px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--bord); gap: 8px; }
+  .wa-fil > .wa-nouveau-numero { grid-row: 2; grid-column: 1; margin: 0; padding: 8px 24px; border-bottom: 1px solid var(--bord); }
+  .wa-fil > .wa-messages { grid-row: 3; grid-column: 1; min-height: 0; }
+  .wa-fil > [data-cle="verifier"] { grid-row: 4; grid-column: 1; }
+  .wa-fil > [data-cle="proposition"] { grid-row: 5; grid-column: 1; }
+  .wa-fil > .wa-saisie { grid-row: 6; grid-column: 1; }
+  .wa-fil > .wa-fiche-voile { grid-row: 1 / -1; grid-column: 1 / -1; }
+  /* Recherche dans le fil (WA-08) : posée sous l'en-tête, par-dessus le haut des messages, sans rangée à elle (la grille ne bouge pas). */
+  .wa-fil > .wa-fil-recherche { position: absolute; z-index: 6; top: 64px; left: 0; right: 0; padding-left: 24px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06); }
+  .wa-fil > .wa-sans-reponse { margin: 0; padding: 6px 28px; border-top: 1px solid var(--bord); }
+  .wa-fil > .wa-prop-fait { margin: 0; padding: 6px 28px; border-top: 1px solid var(--bord); }
+  /* Tiroir de 900 à 1279 px : au-dessus du fil, à droite. */
+  .wa-fiche { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; width: min(360px, 92%); overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--bord); box-shadow: var(--ombre-forte); }
+  .wa-fil.fiche-ouverte > .wa-fiche { display: flex; }
+  .wa-fil.fiche-ouverte > .wa-fiche-voile { display: block; z-index: 19; background: rgba(20, 40, 40, 0.18); }
+  /* D12 : la liste et le fil n'ont plus la marge basse des sections (36 px de bande vide sous la boîte). */
+  .wa > .wa-liste, .wa > .wa-fil { margin-bottom: 0; }
+} }
+.wa-fil-tete .wa-fil-titre h2, .wa-fil-tete .wa-numero { line-height: 1.3; }
+.wa-fil-tete .wa-numero { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wa-fil-tete .wa-numero > * { overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-width: 1599px) { .wa-fil-tete .wa-fiche-bouton span { display: none; } .wa-fil-tete .wa-fiche-bouton { width: var(--cible); padding: 0; justify-content: center; } } } }
+@media (min-width: 1280px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-fiche .wa-faits-liste { grid-template-columns: minmax(0, 1fr); }
+  .wa.avec-fil .wa-fil:not(.wa-fil-vide):not(.fiche-fermee) { grid-template-columns: minmax(0, 1fr) 300px; }
+  .wa-fil:not(.fiche-fermee) > .wa-fiche { display: flex; position: static; grid-column: 2; grid-row: 1 / -1; width: auto; box-shadow: none; z-index: auto; }
+  .wa-fil > .wa-fiche-voile { display: none !important; }
+  .wa-fil .wa-fiche .wa-fiche-fermer { display: none; }
+} }
+/* D11 : la file « À faire » dans la colonne de droite quand aucune conversation n'est ouverte. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-fil-vide.avec-afaire { display: block; align-items: stretch; justify-content: flex-start; overflow-y: auto; padding: 20px 28px; }
+  .wa-fil-vide.avec-afaire > * { max-width: 720px; }
+  .wa-vide-titre { margin: 0 0 8px; font-size: var(--texte-l); }
+} }
+/* Colonne de la liste plus étroite sous 1440 px : le fil garde de la largeur à côté de la fiche. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-width: 1439px) {
+  .wa:not(.wa-indisponible) { grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); }
+} } }
+/* WA-17 et D4 (vague 2) : cibles de 44 px dans le fil et la fiche. */
+.wa-contact-puce, .wa-nom-bouton, .wa-lien-fiche, .wa-fil .lien, .wa-fiche .lien, .wa-tache a, .wa-apporteur a { min-height: var(--cible); }
+.wa-segment, .wa-fil .secondaire.petit, .wa-fil .principal.petit, .wa-actions-dossier button { min-height: var(--cible); }
+.wa-fil .lien, .wa-fiche .lien, .wa-tache a, .wa-apporteur a, .wa-lien-fiche { display: inline-flex; align-items: center; }
+.wa-relations .lien, .wa-etapes-bloc .lien, .wa-apporteur .lien, .wa-type-deduit .lien, .wa-suivi-actions .lien, .wa-morceaux .lien { min-height: var(--cible); }
+/* WA-18 : bords des faits à 3 pour 1, état de survol sur les puces et les liens de l'écran. */
+.wa-fait { border-color: var(--bord-champ); }
+@media (hover: hover) {
+  .wa .puce:hover, .wa-contact-puce:hover, .wa-filtre-plus:hover { background-color: var(--surface-2); }
+  .wa .puce[aria-pressed="true"]:hover { background-color: var(--teal-100); }
+  .wa-contact-puce[aria-pressed="true"]:hover { background-color: var(--surface-2); }
+  .wa .lien:hover { color: var(--teal-700); text-decoration-thickness: 2px; }
+  .wa-fait:hover { border-color: var(--texte-2); }
+}
+/* WA-15 : ouverte depuis une conversation, la fenêtre du voucher n'a qu'un envoi principal ; le reste est replié. */
+.envoi-autres { flex: 1 0 100%; margin-top: 4px; }
+.envoi-autres > summary { display: inline-flex; align-items: center; min-height: var(--cible); cursor: pointer; font-weight: 600; color: var(--teal-700); }
+.envoi-autres > .actions { margin-top: 6px; }
+/* WA-16 : la preuve de paiement du client au-dessus de la saisie. */
+.wa-paiement-preuve { margin: 0 0 10px; text-align: center; }
+.wa-paiement-preuve img { display: block; max-width: 100%; max-height: 220px; margin: 0 auto; border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.wa-paiement-preuve a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+/* WA-23 : lecteur de vocal dans la bulle, place réservée (la bulle ne change pas de taille au chargement). */
+.wa-vocal-boite { display: flex; align-items: center; width: min(280px, 62vw); min-height: 54px; }
+.wa-vocal { display: block; width: 100%; height: 44px; }
+/* Après la règle des liens de 44 px (WA-17) : la flèche de retour reste cachée sur ordinateur ; le titre du résumé passe à la ligne dans la
+   colonne Fiche. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .wa-fil .wa-fil-tete .wa-retour { display: none; }
+} }
+.wa-fiche .wa-resume summary { flex-wrap: wrap; gap: 0 8px; }
+/* Lien d'évitement (WA-09) : invisible jusqu'à la première tabulation, puis en haut à gauche, au-dessus de tout. */
+.lien-evitement { position: absolute; left: 8px; top: 8px; z-index: 1000; padding: 10px 14px; border-radius: var(--rayon-controle); background: var(--surface); color: var(--teal-700); font-weight: 700; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18); transform: translateY(-200%); }
+.lien-evitement:focus { transform: none; }
+/* Recherche de la boîte (WA-08) : champ sous le titre de la liste, résultats surlignés ; loupe et barre dans le fil, passages surlignés par
+   l'API CSS Custom Highlight (repli : bulle marquée). */
+.wa-recherche { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 12px; min-height: var(--cible); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); background: var(--surface); color: var(--texte-2); }
+.wa-recherche:focus-within { outline: 3px solid var(--teal-600); outline-offset: 1px; }
+.wa-recherche input.wa-recherche-champ, .wa-fil-recherche input.wa-fil-recherche-champ { flex: 1; width: auto; min-width: 0; min-height: var(--cible); margin: 0; border: 0; border-radius: 0; padding: 0; background: transparent; box-shadow: none; font: inherit; font-size: var(--texte-m); color: var(--texte); outline: none; }
+.wa-fil-recherche:focus-within { box-shadow: inset 0 -3px 0 var(--teal-600); }
+.wa-recherche-bilan { margin: 4px 0 8px; font-size: var(--texte-s); color: var(--texte-2); }
+.wa-recherche-titre { margin: 12px 0 6px; font-size: var(--texte-s); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--texte-2); }
+.wa-resultats { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wa-resultat { display: grid; gap: 2px; min-height: var(--cible); padding: 8px 10px; border-radius: var(--rayon-controle); color: inherit; text-decoration: none; }
+.wa-resultat:hover, .wa-resultat:focus-visible { background: var(--surface-2); }
+.wa-resultat-tete { display: flex; justify-content: space-between; gap: 8px; font-size: var(--texte-s); }
+.wa-resultat-tete time { color: var(--texte-2); white-space: nowrap; }
+.wa-resultat-extrait { font-size: var(--texte-s); color: var(--texte-2); line-height: 1.4; }
+.wa-recherche-resultats mark { background: #b9e6df; color: inherit; border-radius: var(--rayon-controle); padding: 0 1px; }
+/* R371-07 : tout bouton à icône de l'écran WhatsApp fait au moins une cible (44 px), quelle que soit la largeur. */
+.wa .bouton-icone { min-width: var(--cible); min-height: var(--cible); }
+.wa-fil-recherche { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--bord); background: var(--surface); color: var(--texte-2); }
+.wa-fil-recherche-compteur { flex: none; font-size: var(--texte-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wa-fil-recherche .bouton-icone { width: var(--cible); height: var(--cible); }
+::highlight(wa-trouve) { background-color: #b9e6df; }
+::highlight(wa-trouve-actif) { background-color: var(--teal-700); color: #fff; }
+.wa-bulle.wa-trouvee { outline: 2px solid #b9e6df; }
+.wa-bulle.wa-trouvee-active { outline: 3px solid var(--teal-700); }
+.wa-fil-tete .wa-loupe { flex: none; }
+.wa-fil-recherche-champ::-webkit-search-cancel-button { display: none; }
+/* D2, D3 (vague 2) : classes communes affichées dans la boîte, ramenées aux jetons sans toucher aux autres écrans. */
+.wa .tag { font-size: var(--texte-xs); }
+.wa .secondaire.petit { font-size: var(--texte-s); border-radius: var(--rayon-controle); }
+.wa .agent-etape { font-size: var(--texte-s); }
+.wa .agent-point { border-radius: var(--rayon-puce); }
+.wa-fil-titre .wa-nom-texte, .wa-fil-titre h2 { font-size: var(--texte-l); }
+/* D8 : menu « … » ancré sous son bouton à partir de 900 px (souris). Entrées de 44 px, alignées à gauche, pas pleine largeur d'écran. */
+.wa-menu-ancre { position: fixed; z-index: 60; display: grid; min-width: 260px; max-width: 360px; padding: 6px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); box-shadow: var(--ombre-forte); }
+.wa-menu-ancre > button, .wa-menu-ancre > a { display: flex; align-items: center; gap: 8px; justify-content: flex-start; width: 100%; min-height: var(--cible); padding: 0 12px; border: 0; border-radius: var(--rayon-controle); background: none; color: var(--texte); font: inherit; font-size: var(--texte-s); font-weight: 500; text-align: left; text-decoration: none; box-shadow: none; }
+.wa-menu-ancre > button:hover, .wa-menu-ancre > a:hover, .wa-menu-ancre > :focus-visible { background: var(--surface-2); }
+/* D8 : « Supprimer » dans le menu ancré de l'Assistant garde la couleur d'une action qui efface. */
+.wa-menu-ancre > button.danger { color: var(--danger); }
+/* D10 : explication devenue infobulle (icone de 16 px dans une cible de 44 px, titre au survol, nom accessible au clavier). */
+/* R371-07 : cible de 44 px, marges négatives pour ne pas écarter les lignes du texte voisin. */
+.explication-info { display: inline-flex; align-items: center; justify-content: center; min-width: var(--cible); min-height: var(--cible); margin-block: -10px; color: var(--texte-2); cursor: help; vertical-align: middle; }
+.explication-info:focus-visible { outline: 3px solid var(--teal-600); outline-offset: 1px; border-radius: var(--rayon-controle); }
+/* Lot C, point 1 : réponses enregistrées, ouvertes par « / » dans le champ, au-dessus de lui. */
+.wa-reponses { display: grid; gap: 6px; max-height: min(320px, 40vh); overflow-y: auto; padding: 8px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface); box-shadow: var(--ombre-forte); }
+.wa-reponses-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--texte-xs); font-weight: 700; color: var(--texte-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.wa-reponses-langues { display: inline-flex; gap: 4px; text-transform: none; letter-spacing: 0; }
+.wa-reponses-langues .puce { min-height: var(--cible); padding: 0 12px; font-size: var(--texte-xs); }
+.wa-reponses-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wa-reponses-liste li { display: grid; gap: 2px; min-height: var(--cible); padding: 6px 10px; border-radius: var(--rayon-controle); cursor: pointer; font-size: var(--texte-s); }
+.wa-reponses-liste li span { color: var(--texte-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wa-reponses-liste li:hover, .wa-reponses-liste li.active { background: var(--teal-100); }
+.wa-reponses .aide { margin: 0; }
+.wa-reponses-gerer { justify-self: start; display: inline-flex; align-items: center; min-height: var(--cible); font-size: var(--texte-s); }
+/* Lot C, point 2 : menu de bulle. Bouton « … » au survol (souris seulement), dans le coin de la bulle ; clic droit ou appui long ailleurs. */
+.wa-bulle { position: relative; }
+.wa-bulle-outil { position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-height: 32px; padding: 0; border: 1px solid var(--bord); border-radius: var(--rayon-puce); background: var(--surface); color: var(--texte-2); opacity: 0; transition: opacity 0.12s; }
+.wa-bulle:hover > .wa-bulle-outil, .wa-bulle-outil:focus-visible, .wa-bulle-outil[aria-expanded="true"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .wa-bulle-outil { transition: none; } }
+/* Lot C, point 3 : épinglée (icône avant le nom), marquée non lue (point sans chiffre). */
+.wa-conv-epingle { display: inline-flex; color: var(--teal-700); margin-right: 2px; vertical-align: -2px; }
+.agent-pastille.wa-non-lue-manuel { width: 12px; min-width: 12px; height: 12px; padding: 0; }
+/* Lot C, point 4 : note interne, au milieu du fil, ni bulle du client ni bulle envoyée : bord pointillé, fond neutre, auteur en tête. */
+.wa-note-interne { align-self: center; width: min(90%, 34rem); margin: 6px auto; padding: 8px 12px; border: 1px dashed var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface-2); }
+.wa-note-tete { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: var(--texte-xs); font-weight: 700; color: var(--texte-2); }
+.wa-note-tete time { margin-left: auto; font-weight: 400; }
+.wa-note-texte { margin: 0; font-size: var(--texte-s); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wa-note-effacer { min-height: var(--cible); padding: 0; font-size: var(--texte-xs); }
+/* Lot D : initiales de la personne à qui la conversation est attribuée (sur la ligne, dans la fenêtre « Attribuer à »). */
+.wa-assigne { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte); font-size: var(--texte-xs); font-weight: 700; box-shadow: inset 0 0 0 1px var(--bord-champ); }
+.wa-assigne.moi { background: var(--teal-100); color: var(--teal-700); box-shadow: inset 0 0 0 1px var(--teal-600); }
+.agent-menu .wa-assigne { margin-right: 8px; }
+.wa-numero-assigne { color: var(--texte-2); }
+/* Relecture de sécurité : le contenu d'une pièce jointe n'est pas contrôlé, la personne le vérifie (alerte, toujours visible). */
+.wa-jointe-alerte { color: #5a4300; font-size: var(--texte-xs); }
+/* WA-03, réponse préparée : badge, langue, entreprise et gestes sur une seule rangée ; « préparée pour … » se raccourcit (texte entier en infobulle). */
+.wa-saisie.preparee .wa-saisie-tete { flex-wrap: nowrap; min-width: 0; }
+/* Champ étroit (téléphone) : la rangée reprend le retour à la ligne, jamais de débordement. */
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .wa-saisie.preparee .wa-saisie-tete { flex-wrap: wrap; } }
+.wa-saisie.preparee .wa-saisie-tete > .tag, .wa-saisie.preparee .wa-saisie-badge { flex: none; }
+.wa-saisie.preparee .wa-saisie-tete .wa-pour { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wa-saisie.preparee .wa-saisie-gestes { flex: none; }
+/* Colonne étroite du bureau (fiche ouverte) : « préparée pour … » ne tient pas ; il reste dans l'infobulle et le nom accessible du badge. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @container (max-width: 460px) { .wa-saisie.preparee .wa-saisie-tete .wa-pour { display: none; } } } }
+/* Le titre du fil reçoit le focus par programme (WA-09) : ce n'est pas une commande, pas de cadre. */
+.wa-fil h2[tabindex="-1"]:focus { outline: none; }

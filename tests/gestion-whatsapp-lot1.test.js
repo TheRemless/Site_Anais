@@ -80,15 +80,16 @@ test("dev I3 : un média en erreur passagère garde sa source et sera repris, é
 
 test("dev B2 : une réponse retouchée ne fige plus l'écran, pas de « lu » tant qu'un redessin attend, copie contrôlée", () => {
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
-  assert.match(vue, /\{ class: "wa-prop", "aria-label": tr\("Réponse préparée"\), "data-pas-saisie": "" \}/);
+  assert.match(vue, /\{ class: "wa-saisie", "data-cle": "saisie", "aria-label": tr\("Écrire au client"\), "data-pas-saisie": "", "data-conversation": id \}/);
   const copier = vue.slice(vue.indexOf("async function copier("), vue.indexOf("// Marquer traitée ou ignorer"));
   assert.ok(copier.indexOf("toujoursCourante(c, p)") < copier.indexOf("versPressePapiers("), "contrôle avant la copie (lot 2 : presse-papiers avec repli)");
-  assert.match(vue, /copier\(c, p, zone, e\.currentTarget[,)]/);
-  const visibilite = vue.slice(vue.indexOf("function suivreVisibilite"), vue.indexOf("// ---- Écran"));
-  assert.ok(visibilite.indexOf("if (etat.redessinEnAttente ||") > 0 && visibilite.indexOf("if (etat.redessinEnAttente ||") < visibilite.indexOf("marquerLue("), "pas de lu tant qu'un redessin attend");
-  assert.ok(visibilite.indexOf("affiche.dernier !== (c.dernier_message_le || null)") < visibilite.indexOf("marquerLue("), "ni si un message est arrivé depuis le rendu");
+  assert.match(vue, /copier\(s\.ctx\.c, s\.ctx\.p, zone, e\.currentTarget[,)]/);
+  // Écran fluide (29.11.2026) : plus de redessin qui attend ; « lu » suit l'état, seulement quand le bas du fil est en vue, onglet visible.
+  const lecture = vue.slice(vue.indexOf("function suivreLecture"), vue.indexOf("// ---- Écran"));
+  assert.ok(lecture.indexOf('document.visibilityState !== "visible" || !suiviFil || suiviFil.zone !== zone || !suiviFil.ctrl.colle') < lecture.indexOf("marquerLue("), "pas de lu en lisant plus haut ni onglet caché");
+  assert.match(vue, /if \(idOuvert && colle && document\.visibilityState === "visible"\) void marquerLue\(idOuvert\);/, "ni si un message arrive pendant qu'on lit plus haut");
   assert.match(vue, /affiche = vue \? \{ id: idOuvert, dernier: vue\.dernier_message_le \|\| null \} : null;/);
-  assert.match(vue, /zone\.toggleAttribute\("data-brouillon", brouillons\.has\(p\.id\)\)/);
+  assert.match(vue, /zone\.toggleAttribute\("data-brouillon", !!p && brouillons\.has\(p\.id\)\)/);
   const app = lire("src/gestion/js/app.mjs");
   assert.match(app, /const retenir = \(v\) => void \(\(aRedessiner = v\), \(etat\.redessinEnAttente = v\)\);/);
   assert.doesNotMatch(app, /[^t] aRedessiner = (true|false);/, "toute écriture passe par retenir()");

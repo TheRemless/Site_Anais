@@ -12,7 +12,7 @@ const AJD = "2026-11-25"; // un mercredi
 test("textes : tout l'écran est en thaï, sans mot anglais hors noms propres", () => {
   for (const [cle, v] of Object.entries(TH)) {
     assert.match(v, /[฀-๿]/, cle);
-    assert.doesNotMatch(v.replace("Nani", "").replace(/\{[a-z_]+\}/g, ""), /[A-Za-z]{2,}/, cle);
+    assert.doesNotMatch(v.replace(/\{[a-z_]+\}/g, ""), /[A-Za-z]{2,}/, cle);
   }
 });
 
@@ -226,7 +226,7 @@ test("l'écran du partenaire ne lit aucune table : seulement les fonctions de la
 });
 
 // ---- Migration 116 : tout ce qu'imprime la Booking confirmation, sauf l'interne ----------------------------------------------------------
-import { lignesCourse, CHAMPS_COURSE, CHAMPS_INTERNES, CHAMPS_HORS_TAXI, CHAMPS_MOOK_INTERNES, nomZone, vehiculeTh, bagagesTh, paiementTh, hebergementTh } from "../src/gestion/js/courses-partenaire-calc.mjs";
+import { lignesCourse, CHAMPS_COURSE, CHAMPS_INTERNES, CHAMPS_HORS_TAXI, CHAMPS_MOOK_INTERNES, nomZone, vehiculeTh, bagagesTh, paiementTh, hebergementTh, reglerDestinataire } from "../src/gestion/js/courses-partenaire-calc.mjs";
 import { champsBooking } from "../src/gestion/js/taxi-calc.mjs";
 import { textesVoucher } from "../src/gestion/js/textes-voucher.mjs";
 import { CHAMPS_VOUCHER } from "../src/gestion/js/operations-calc.mjs";
@@ -313,10 +313,14 @@ test("116 : véhicule, bagages, paiement et hôtel en thaï", () => {
   assert.equal(paiementTh({ paiement: "sur_place", a_encaisser: 2300 }), "คนขับเก็บเงินสด 2,300 บาท");
   assert.equal(paiementTh({ paiement: "paye", a_encaisser: 0 }), "ลูกค้าจ่ายแล้ว ไม่ต้องเก็บเงิน");
   assert.equal(paiementTh({ paiement: "acompte", a_encaisser: 1800 }), "ลูกค้าจ่ายแล้วบางส่วน คนขับเก็บ 1,800 บาท");
+  // Le nom cité vient de l'entreprise (migration 166) ; vide, « l'équipe ».
+  assert.match(paiementTh({ paiement: "en_attente" }), /ทีมงาน/);
+  reglerDestinataire("Nani");
   assert.match(paiementTh({ paiement: "en_attente" }), /Nani/);
   // Revue de sécurité : un acompte réparti sur plusieurs courses n'affiche aucun montant deviné.
   assert.equal(paiementTh({ paiement: "acompte_partage", a_encaisser: null, prix: 1500 }), "ลูกค้าจ่ายมัดจำแล้ว ถามยอดที่ต้องเก็บกับ Nani");
   assert.doesNotMatch(paiementTh({ paiement: "acompte_partage", prix: 1500 }), /1,500/);
+  reglerDestinataire("");
   assert.deepEqual(hebergementTh({ adresse_client: "Lanta Resort, Room 12", details: {} }), { hotel: "Lanta Resort", chambre: "12" });
   assert.deepEqual(hebergementTh({ adresse_client: "Lanta Resort", details: { hotel: "Autre Hotel", chambre: "5" } }), { hotel: "Autre Hotel", chambre: "5" });
   for (const v of Object.values(TH)) assert.match(v, /[฀-๿]|\{montant\}/);

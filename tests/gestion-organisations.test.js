@@ -24,11 +24,13 @@ test("les fonctions serveur lisent l'organisation", () => {
   const rappels = fs.readFileSync(new URL("../supabase/functions/rappels/index.ts", import.meta.url), "utf8");
   assert.equal((rappels.match(/entitesLisibles\(\{[^}]*entites/g) || []).length, 3, "chaque appel transmet les entreprises");
   assert.doesNotMatch(rappels, /select\("id, nom"\)/, "les entreprises sont lues avec leur organisation");
-  const demande = fs.readFileSync(new URL("../supabase/functions/demande-site/index.ts", import.meta.url), "utf8");
-  assert.match(demande, /from\("entites"\)\.select\("id, nom, slug"\)\.eq\("organisation_id", ORGANISATION\)\.eq\("publie_site", true\)/);
-  assert.match(demande, /from\("profils"\)\.select\("user_id, actif, super_admin"\)\.eq\("organisation_id", ORGANISATION\)/);
+  const demande = fs.readFileSync(new URL("../supabase/functions/demande-site/serveur.js", import.meta.url), "utf8");
+  // L'organisation est celle du site reconnu par son origine (table « sites », migration 159).
+  assert.match(demande, /from\("entites"\)\.select\("id, nom, slug"\)\.eq\("organisation_id", site\.organisation_id\)\.eq\("publie_site", true\)/);
+  assert.match(demande, /from\("profils"\)\.select\("user_id, actif, super_admin, langue"\)\.eq\("organisation_id", organisation\)/);
+  assert.match(demande, /prevenir\(db, site\.organisation_id,/);
   assert.doesNotMatch(demande, /const SLUG/);
-  const bandeau = fs.readFileSync(new URL("../supabase/functions/bandeau-site/index.ts", import.meta.url), "utf8");
+  const bandeau = fs.readFileSync(new URL("../supabase/functions/bandeau-site/serveur.js", import.meta.url), "utf8");
   assert.match(bandeau, /\.in\("entite_id", /);
 });
 

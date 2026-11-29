@@ -99,15 +99,17 @@ test("démonstration : « Créer le dossier » dans la discussion déjà liée n
 test("compatibilité : avec l'ancienne fonction agent, « Créer le dossier » retombe sur une nouvelle discussion, sans erreur", () => {
   const vue = lire("src/gestion/js/views/agent.mjs");
   // L'ancienne fonction (avant cette PR) n'acceptait la discussion liée que pour une question : un dossier y répondait message_invalide.
-  assert.match(vue, /let r = await etat\.store\.agentEnvoyer\(corps, surEvenement\)\.catch\(\(\) => \(\{ erreur: "coupure" \}\)\);/);
-  const repli = vue.slice(vue.indexOf('if (r && r.erreur === "message_invalide"'), vue.indexOf("    etape.remove();", vue.indexOf('if (r && r.erreur === "message_invalide"')));
+  // Depuis le 29.11.2026, la lecture du flux vit hors de l'écran (agent-envois.mjs) : le repli est dans `executer`.
+  assert.match(vue, /const r = await etat\.store\.agentEnvoyer\(corps, surEvenement\)\.catch\(\(\) => \(\{ erreur: "coupure" \}\)\);/);
+  const repli = vue.slice(vue.indexOf('if (r && r.erreur === "message_invalide"'), vue.indexOf("      return r;", vue.indexOf('if (r && r.erreur === "message_invalide"')));
   assert.match(repli, /^if \(r && r\.erreur === "message_invalide" && whatsapp && corps\.conversation_id\) \{/, "seulement un dossier WhatsApp envoyé dans une discussion liée");
   assert.match(repli, /const \{ conversation_id: _liee, \.\.\.sansLiee \} = corps;/);
-  assert.match(repli, /conv = null;\n\s+idOuvert = "";/, "la nouvelle discussion prend la place de l'ancienne à l'écran");
-  assert.match(repli, /r = await etat\.store\.agentEnvoyer\(sansLiee, surEvenement\)/, "une seule nouvelle tentative, avec le même suivi des événements");
+  assert.match(vue, /function adopterConversation\(ev\) \{\n\s+if \(conv && conv\.id === ev\.id\) return;/, "la nouvelle discussion prend la place de l'ancienne à l'écran (événement « conversation »)");
+  assert.match(repli, /return etat\.store\.agentEnvoyer\(sansLiee, surEvenement\)/, "une seule nouvelle tentative, avec le même suivi des événements");
   assert.equal((repli.match(/agentEnvoyer/g) || []).length, 1, "jamais de boucle");
-  // L'erreur n'est montrée qu'après le repli : r est la réponse de la seconde tentative.
-  assert.ok(vue.indexOf("if (r && r.erreur) {") > vue.indexOf('r = await etat.store.agentEnvoyer(sansLiee, surEvenement)'));
+  // L'erreur n'est montrée qu'après le repli : `executer` rend la réponse de la seconde tentative, l'écran la lit à la fin (terminer).
+  assert.match(repli, /^if \(r && r\.erreur === "message_invalide"[^\n]*\n[^\n]*\n\s+return etat\.store\.agentEnvoyer\(sansLiee, surEvenement\)[^\n]*\n\s+\}\n$/);
+  assert.match(vue, /const r = envoi\.resultat \|\| \{\};\n\s+const ui = envoi\.ui \|\| \{\};/);
 });
 
 // ---- 2. Le prix écrit par Nani à un nouveau client ---------------------------------------------------------------------------------
@@ -148,8 +150,9 @@ test("un nouveau client (sans type, sans fiche, tri « demande_client ») : le p
   // Remonté sur la carte et dit à l'écran, en français et en anglais.
   const c = (await executer("proposer_dossier", carte(), ctx, memoDepuis([{ role: "user", content: texteDepuisWhatsApp({ mode: "creer", conv: NOUVEAU, messages: MESSAGES }) }], { conversationClient: true, clientProbable: true, conversationLiee: W }))).carte;
   assert.ok((c.avertissements || []).includes("prix_nani_a_verifier"));
-  assert.match(lire("src/gestion/js/views/agent.mjs"), /prix_nani_a_verifier: N_\("Un prix vient d'un message de Nani/);
-  assert.match(lire("src/gestion/js/i18n-en.mjs"), /"A price comes from a message Nani sent to a contact not yet linked to a client record: check it before validating\."/);
+  // Le rôle à la place du prénom (vague 2 de l'Assistant, WA-05 de l'audit du 29.11.2026).
+  assert.match(lire("src/gestion/js/views/agent.mjs"), /prix_nani_a_verifier: N_\("Un prix vient d'un message de l'équipe/);
+  assert.match(lire("src/gestion/js/i18n-en-assistant-fluide.mjs"), /"A price comes from a team message to a contact not yet linked to a client record: check it before approving\."/);
   // Un client confirmé (fiche reliée) : repris sans avertissement de plus, comme avant.
   const confirme = await service({ ...NOUVEAU, client_id: "c1" });
   assert.deepEqual([confirme.prix, confirme.origine_prix], [2500, "saisi"]);
@@ -397,7 +400,7 @@ test("constat 4 : une discussion liée pleine est archivée et remplacée, avec 
   assert.doesNotMatch(f.slice(f.indexOf("let remplace"), f.indexOf("const anciens")), /conversation_pleine/, "jamais d'échec « conversation_pleine » pour une discussion liée");
   // L'écran : la nouvelle discussion prend la place de l'ancienne, marquée archivée.
   const vue = lire("src/gestion/js/views/agent.mjs");
-  assert.match(vue, /if \(ev\.t === "conversation" && conv && ev\.remplace && ev\.remplace === conv\.id && ev\.id !== conv\.id\) \{\n\s+conversations = \(conversations \|\| \[\]\)\.map\(\(c\) => \(c\.id === ev\.remplace \? \{ \.\.\.c, statut: "archivee" \} : c\)\);\n\s+conv = null;/);
+  assert.match(vue, /if \(ev\.remplace && ancienne && ev\.remplace === ancienne\.id\) \{\n\s+conversations = \(conversations \|\| \[\]\)\.map\(\(c\) => \(c\.id === ev\.remplace \? \{ \.\.\.c, statut: "archivee" \} : c\)\);/);
   assert.match(vue, /const \{ resume, reste \} = separerResume\(it\.texte\);/);
   assert.match(lire("src/gestion/js/i18n-en.mjs"), /"The discussion was full: it is archived and a new one picks up its summary\."/);
 });

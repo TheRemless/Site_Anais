@@ -231,7 +231,7 @@ test("point 5 : « Préparer une réponse » est refusé pour un contact personn
   assert.ok(demande.indexOf("const refus = refusDemande(lu.conv);\n  if (refus) return { erreur: refus };") > 0);
   assert.ok(demande.indexOf("refusDemande(lu.conv)") < demande.indexOf("ANTHROPIC_API_KEY") && demande.indexOf("refusDemande(lu.conv)") < demande.indexOf("budgetOuvert("), "avant tout le reste");
   assert.match(lire("supabase/functions/whatsapp-preparer/index.ts"), /contact_personnel: 403/);
-  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /const bouton = !lectureSeule && reponsesDe\(c\) !== "jamais" && dernier/);
+  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /preparable: !lecture && reponsesDe\(conv\) !== "jamais" && !!dernier/);
   assert.equal(W.erreurPreparer("contact_personnel"), "Contact personnel : rien n'est envoyé à l'IA. Répondez depuis l'app.");
   assert.ok(EN[W.ERREURS_PREPARER.contact_personnel]);
   assert.doesNotMatch(rep, /même pour un contact réglé sur « jamais »/);

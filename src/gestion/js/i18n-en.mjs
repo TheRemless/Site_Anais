@@ -95,10 +95,8 @@ export const EN = {
   "Hôtel, aéroport, embarcadère": "Hotel, airport, pier",
   "Le prix écrit par le client est au niveau du net ou en dessous : fixez-le avec « Vérifier avant ».": "The price written by the client is at or below the net: set it with “Check first”.",
   "catalogue : {prix}": "catalogue: {prix}",
-  "Un prix vient du client et Nani ne l'a pas corrigé : vérifiez-le avant de valider.": "A price comes from the client and Nani did not correct it: check it before validating.",
   "La discussion était pleine : elle est archivée, une nouvelle reprend son résumé.": "The discussion was full: it is archived and a new one picks up its summary.",
   "Suite d'une discussion pleine, archivée : client, dossiers et dernier prix accepté repris.": "Continued from a full discussion, now archived: client, bookings and last accepted price carried over.",
-  "Un prix vient d'un message de Nani à un contact pas encore relié à une fiche client : vérifiez-le avant de valider.": "A price comes from a message Nani sent to a contact not yet linked to a client record: check it before validating.",
   "Un prix proposé est égal à un net interne : il a été laissé vide.": "A proposed price equals an internal net: it was left empty.",
   "Un montant interne (net, marge ou commission) est dans la réponse. À retirer.": "An internal amount (net, margin or commission) is in the reply. Remove it.",
   "« {nom} » écrit par le contact": "“{nom}” written by the contact",
@@ -173,7 +171,6 @@ export const EN = {
   "La conversation WhatsApp du client n'est plus disponible : utilisez l'envoi habituel.": "The client's WhatsApp chat is no longer available: use the usual sending.",
   "Voucher envoyé depuis Gestion (image non gardée)": "Voucher sent from Gestion (image not kept)",
   // Lot 2 des audits du 20.11.2026 (confort de Nani : WhatsApp et Assistant)
-  "Nom du client ou dossier": "Client name or file",
   "Chercher une conversation": "Search a conversation",
   "Aucune conversation pour « {q} ».": "No conversation for “{q}”.",
   "Retour à la conversation WhatsApp": "Back to the WhatsApp chat",
@@ -284,8 +281,6 @@ export const EN = {
   "Contact personnel : plus rien n'est envoyé à l'IA.": "Personal contact: nothing is sent to the AI any more.",
   "Réponses préparées automatiques pour ce contact.": "Automatic prepared replies for this contact.",
   "Réponses sur demande pour ce contact.": "Replies on request for this contact.",
-  "Préparation demandée…": "Preparation requested…",
-  "Préparation demandée. La réponse arrive dans un instant.": "Preparation requested. The reply will arrive in a moment.",
   "Préparer une réponse": "Prepare a reply",
   "Un remerciement": "A thank-you",
   "Message personnel": "Personal message",
@@ -371,13 +366,9 @@ export const EN = {
   "Envoyé depuis Gestion": "Sent from Gestion",
   "Marquée traitée dans Gestion": "Marked as handled in Gestion",
   "Réponse en préparation…": "Preparing a reply…",
-  "Répondez depuis l'app comme d'habitude.": "Reply from the app as usual.",
   "Réponse préparée ignorée": "Prepared reply ignored",
   "Répondu": "Answered",
   "Réponse préparée": "Prepared reply",
-  "Envoyer depuis Gestion": "Send from Gestion",
-  "Envoi depuis Gestion fermé, le client a écrit il y a plus de 24 h.": "Sending from Gestion is closed, the client wrote more than 24 h ago.",
-  "La réponse est vide.": "The reply is empty.",
   "Marquer traitée": "Mark as handled",
   "Ignorer": "Ignore",
   "Les messages n'ont pas pu être lus ({message})": "The messages could not be read ({message})",
@@ -498,10 +489,8 @@ export const EN = {
   "un texte vide": "an empty text",
   "un texte trop long": "a text that is too long",
   "Envoyée, en préparation": "Sent, being prepared",
-  "Prête, Jérémy relit": "Ready, Jérémy is reviewing",
   "Acceptée, en ligne": "Accepted, online",
   "Non retenue": "Not kept",
-  "En attente de Jérémy": "Waiting for Jérémy",
   "Je lis les réglages": "Reading the settings",
   "Je prépare le réglage": "Preparing the setting",
   "Je prépare la demande d'amélioration": "Preparing the improvement request",
@@ -513,7 +502,7 @@ export const EN = {
   "Seule une administratrice peut appliquer ce changement.": "Only an administrator can apply this change.",
   "Titre de la demande": "Request title",
   "Texte de la demande": "Request text",
-  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. Jérémy relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. Jérémy reviews the prepared improvement and decides whether to put it online.",
+  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. L'éditeur du logiciel relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. The software publisher reviews the prepared improvement and decides whether to put it online.",
   "Le texte parle d'argent interne (net, commission) : vérifiez qu'aucun chiffre n'y figure.": "The text mentions internal money (net, commission): check that no figure appears in it.",
   "Demander cette amélioration": "Request this improvement",
   "Réglage": "Setting",
@@ -3527,7 +3516,6 @@ export const EN = {
   "Modifier les prix de vente des tarifs et des trajets": "Edit the sale prices of rates and routes",
   "Prix de vente, prix enfant et unité d'un tarif ; prix adulte et enfant d'un trajet. Sans ce droit, un tarif ou un trajet créé naît sans prix.": "Sale price, child price and unit of a rate; adult and child price of a route. Without this right, a new rate or route is created without a price.",
   "Identité et contact": "Identity and contact",
-  "Textes thaïs de l'écran de Mook": "Thai texts of Mook's screen",
   "Le prix de vente est réservé aux personnes qui ont le droit « Modifier les prix de vente ». Laissez le prix tel quel, ou demandez à l'administratrice.": "The sale price is reserved for people with the “Edit the sale prices” right. Leave the price as it is, or ask the administrator.",
   "Le mot de passe actuel n'est pas le bon.": "The current password is not correct.",
   "Le nouveau mot de passe doit être différent de l'ancien.": "The new password must be different from the old one.",
@@ -4152,7 +4140,6 @@ export const EN = {
   "Copie impossible : sélectionnez le texte et copiez-le.": "Copy failed: select the text and copy it.",
   "Copier la réponse": "Copy the reply",
   "Course du {date}": "Ride on {date}",
-  "Course samedi : pickup à {hotel}, rendez-vous à 16:00, une heure d'attente, puis {aeroport}.": "Ride on Saturday: pickup at {hotel}, appointment at 16:00, one hour of waiting, then {aeroport}.",
   "Heure sans source dans la conversation : {v}. À vérifier.": "Time with no source in the conversation: {v}. Please check.",
   "Je calcule le temps de route": "Working out the driving time",
   "Je calcule les horaires de la course": "Working out the ride times",
@@ -4810,3 +4797,25 @@ for (const [k, v] of Object.entries(EN_DEFILEMENT)) if (!(k in EN)) EN[k] = v;
 // Message automatique de nuit (migration 132) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_NUIT } from "./i18n-en-nuit.mjs";
 for (const [k, v] of Object.entries(EN_NUIT)) if (!(k in EN)) EN[k] = v;
+
+// Écran WhatsApp fluide (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_FLUIDE } from "./i18n-en-fluide.mjs";
+for (const [k, v] of Object.entries(EN_FLUIDE)) if (!(k in EN)) EN[k] = v;
+
+// L'Assistant qui tient quand on change de fenêtre (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_ASSISTANT_FLUIDE } from "./i18n-en-assistant-fluide.mjs";
+for (const [k, v] of Object.entries(EN_ASSISTANT_FLUIDE)) if (!(k in EN)) EN[k] = v;
+
+// Contexte d'organisation (lot L4, migration 157) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_CONTEXTE } from "./i18n-en-contexte.mjs";
+for (const [k, v] of Object.entries(EN_CONTEXTE)) if (!(k in EN)) EN[k] = v;
+
+// Consignes de l'agence pour l'assistant (lot L5) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_CONSIGNES } from "./i18n-en-consignes.mjs";
+for (const [k, v] of Object.entries(EN_CONSIGNES)) if (!(k in EN)) EN[k] = v;
+
+// Liste « reste à faire » de l'accueil (migration 176) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_MISE_EN_ROUTE } from "./i18n-en-mise-en-route.mjs";
+for (const [k, v] of Object.entries(EN_MISE_EN_ROUTE)) if (!(k in EN)) EN[k] = v;
+
+import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // textes neutres (lot L6)
