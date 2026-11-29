@@ -2,6 +2,7 @@
 // Partagé par gestion-code-en-dur.test.js (G1, G2) et gestion-i18n-visible.test.js (G4). Ce fichier n'est pas un test.
 //
 // Cliquet : code-en-dur-plafonds.json donne, par contrôle, par fichier et par règle, le nombre d'occurrences tolérées.
+// La CI refuse aussi toute hausse par rapport à la branche visée (aides-cliquet-base.js).
 // Un plafond vaut exactement le compte. Un nombre qui monte ou une entrée nouvelle fait échouer le test. Un nombre qui baisse aussi,
 // tant que le lot qui nettoie n'a pas baissé le plafond dans le même commit :
 //   node tests/aides-code-en-dur.js baisser     (ne fait que baisser, ne monte jamais rien)

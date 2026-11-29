@@ -1,7 +1,9 @@
 name: CI
 
 on:
-  pull_request: {}
+  pull_request:
+    # « labeled » : l'étiquette qui accepte une hausse du cliquet relance la CI.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   # Deux PR vertes séparément peuvent rendre master rouge : la CI se rejoue sur master après chaque fusion.
   push:
     branches: [master]
@@ -24,6 +26,19 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
+
+      # Aucun plafond ne monte et aucune tolérance ne s'ajoute par rapport à la branche visée : sinon la PR qui ajoute une
+      # violation desserre le contrôle dans le même commit. Seule l'étiquette « cliquet-hausse-acceptee » (posée par Jérémy) l'accepte.
+      - name: Cliquet contre la base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+          HAUSSE_ACCEPTEE: ${{ contains(github.event.pull_request.labels.*.name, 'cliquet-hausse-acceptee') }}
+        run: |
+          # Le contrôle joué est celui de la base quand elle l'a : une PR ne réécrit pas son juge.
+          script=tests/aides-cliquet-base.js
+          if git show "origin/$BASE:$script" > "$RUNNER_TEMP/cliquet.js" 2>/dev/null; then script="$RUNNER_TEMP/cliquet.js"; fi
+          node "$script" "origin/$BASE"
 
       - run: npm ci
 
