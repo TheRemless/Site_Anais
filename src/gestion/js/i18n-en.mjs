@@ -4819,3 +4819,7 @@ import { EN_MISE_EN_ROUTE } from "./i18n-en-mise-en-route.mjs";
 for (const [k, v] of Object.entries(EN_MISE_EN_ROUTE)) if (!(k in EN)) EN[k] = v;
 
 import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // textes neutres (lot L6)
+
+// Mémoire de l'assistant (migration 186) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
+for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;
