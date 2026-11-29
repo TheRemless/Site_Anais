@@ -2270,7 +2270,7 @@ function saisieDe(c) {
     });
     pieceBloc.replaceChildren(
       pc.genre === "image" && pc.apercu ? h("img", { class: "wa-jointe-vignette", src: pc.apercu, alt: "" }) : h("span", { class: "wa-jointe-icone", "aria-hidden": "true" }, icone("trombone", 20)),
-      h("span", { class: "wa-jointe-texte" }, h("strong", null, pc.nom), h("span", { class: "wa-note" }, `${pc.genre === "image" ? tr("Photo") : tr("Document")} · ${tailleLisible(pc.fichier.size, langueActive())}`, " · ", explication("piece-legende", tr("le texte du champ sera sa légende"), { classe: "wa-note" }))),
+      h("span", { class: "wa-jointe-texte" }, h("strong", null, pc.nom), h("span", { class: "wa-jointe-alerte" }, tr("Gestion ne lit pas l'intérieur du fichier : vérifiez qu'il ne montre ni prix net ni commission.")), h("span", { class: "wa-note" }, `${pc.genre === "image" ? tr("Photo") : tr("Document")} · ${tailleLisible(pc.fichier.size, langueActive())}`, " · ", explication("piece-legende", tr("le texte du champ sera sa légende"), { classe: "wa-note" }))),
       retirer
     );
   };

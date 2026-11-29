@@ -3378,3 +3378,5 @@ html.clavier .barre-editeur-bas { display: none; }
 .wa-assigne.moi { background: var(--teal-100); color: var(--teal-700); box-shadow: inset 0 0 0 1px var(--teal-600); }
 .agent-menu .wa-assigne { margin-right: 8px; }
 .wa-numero-assigne { color: var(--texte-2); }
+/* Relecture de sécurité : le contenu d'une pièce jointe n'est pas contrôlé, la personne le vérifie (alerte, toujours visible). */
+.wa-jointe-alerte { color: #5a4300; font-size: var(--texte-xs); }

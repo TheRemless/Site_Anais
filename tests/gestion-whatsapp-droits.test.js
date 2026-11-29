@@ -53,3 +53,15 @@ test("lot D : point de passage des notifications, unique, sans envoi", () => {
   // Aucun push WhatsApp rallumé.
   for (const f of ["supabase/functions/whatsapp/index.ts", "src/gestion/js/views/whatsapp.mjs"]) assert.doesNotMatch(lire(f), /notifications_evenements/, f);
 });
+
+test("relecture de sécurité : un rôle « tous droits » à portée « mes dossiers » n'a pas WhatsApp, à l'écran comme en base", async () => {
+  const { permissionsDans } = await import("../src/gestion/js/droits.mjs");
+  const ctx = (portee) => ({ profil: { user_id: "u", actif: true }, membres: [{ user_id: "u", entite_id: "e", role_id: "r" }], roles: [{ id: "r", tous_droits: true, portee }] });
+  assert.ok(permissionsDans(ctx("toute"), "e").includes("whatsapp.lire"));
+  assert.ok(!permissionsDans(ctx("mes_dossiers"), "e").some((p) => p.startsWith("whatsapp.")));
+  assert.ok(permissionsDans(ctx("mes_dossiers"), "e").includes("dossiers.lire"), "le reste ne change pas");
+  assert.match(lire("docs/gestion/migration-146-whatsapp-droits.sql"), /and \(voit_tout\(e\) or not exists \(select 1 from membres m join roles r/);
+  assert.match(lire("docs/gestion/migration-146-whatsapp-droits.sql"), /'where whatsapp_regle\(null, r\.organisation_id\)'\);\n  elsif position\('where whatsapp_regle\(null, r\.organisation_id\)' in def\) = 0 then\n    raise exception 'whatsapp_etat_reception/);
+  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /Gestion ne lit pas l'intérieur du fichier/, "le contenu d'une pièce n'est pas contrôlé : la personne est prévenue");
+});
+

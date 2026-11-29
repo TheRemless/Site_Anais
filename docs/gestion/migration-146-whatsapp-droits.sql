@@ -31,10 +31,14 @@ where not coalesce(r.tous_droits, false) and r.portee = 'toute' and 'reglages.ec
   and not (r.permissions @> array['whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler']::text[]);
 
 -- 3. Une permission WhatsApp dans une entreprise du numéro (slugs de la migration 58 : point de jonction, voir l'en-tête).
+--    Un rôle « tous droits » ne la donne qu'avec la portée « toute » : avant, WhatsApp demandait voit_tout ; un « tous droits » à portée
+--    « mes dossiers » n'y avait pas accès et n'y gagne rien (relecture de sécurité du 29.11.2026). Un droit donné explicitement vaut, quelle
+--    que soit la portée (un employé de l'accueil).
 create or replace function whatsapp_peut(e uuid, p text) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select p in ('whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler')
     and exists (select 1 from entites x where x.id = e and x.slug in ('secret', 'taxi'))
     and a_permission(e, p)
+    and (voit_tout(e) or not exists (select 1 from membres m join roles r on r.id = m.role_id where m.user_id = auth.uid() and m.entite_id = e and coalesce(r.tous_droits, false)))
 $$;
 -- Sur une entreprise (e) ou, pour une conversation à trier (e vide), sur l'une des deux de l'organisation.
 create or replace function whatsapp_peut_dans(e uuid, org uuid, p text) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
@@ -66,7 +70,8 @@ drop policy if exists "suspendre la réception WhatsApp" on whatsapp_reglages;
 create policy "suspendre la réception WhatsApp" on whatsapp_reglages for update to authenticated
   using (whatsapp_regle(null, organisation_id)) with check (whatsapp_regle(null, organisation_id));
 
--- 5. Message de nuit (migration 132) et relance des événements (migration 64) : le contrôle passe de « écrire » à « régler ». Le corps des
+-- 5. Message de nuit (migration 132), relance des événements et état de la réception (migration 64, erreurs internes comprises) : le
+--    contrôle passe à « régler ». Le corps des
 --    fonctions est repris tel qu'il est en base, seule la condition de droit change (aucune copie à tenir à jour).
 do $$
 declare
@@ -83,6 +88,12 @@ begin
     execute replace(def, 'where whatsapp_ecrit(null, r.organisation_id)', 'where whatsapp_regle(null, r.organisation_id)');
   elsif position('where whatsapp_regle(null, r.organisation_id)' in def) = 0 then
     raise exception 'whatsapp_relancer_evenements : contrôle de droit introuvable, migration arrêtée';
+  end if;
+  select pg_get_functiondef('whatsapp_etat_reception()'::regprocedure) into def;
+  if position('where whatsapp_lit(null, r.organisation_id)' in def) > 0 then
+    execute replace(def, 'where whatsapp_lit(null, r.organisation_id)', 'where whatsapp_regle(null, r.organisation_id)');
+  elsif position('where whatsapp_regle(null, r.organisation_id)' in def) = 0 then
+    raise exception 'whatsapp_etat_reception : contrôle de droit introuvable, migration arrêtée';
   end if;
 end $$;
 

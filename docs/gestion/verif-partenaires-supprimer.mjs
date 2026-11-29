@@ -8,6 +8,7 @@ import fs from "node:fs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { TOUTES_PERMISSIONS } = await import(SRC + "defauts.mjs");
+// Les trois droits WhatsApp arrivent avec la migration 146 (après celles jouées ici) : contrôlés par verif-whatsapp-droits.mjs.
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const lignes = (r) => (r.ok ? r.rows.length : `erreur : ${r.err}`);
@@ -44,7 +45,7 @@ const secret = (await un("select id from entites where slug = 'secret'")).id;
 
 const base = (await un("select toutes_permissions() t")).t;
 ok(base.includes("partenaires.supprimer"), "le droit entre dans « tous les droits »");
-ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS].sort()), "la liste de la base est celle de l'outil (defauts.mjs)");
+ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS.filter((p) => !p.startsWith("whatsapp."))].sort()), "la liste de la base est celle de l'outil (defauts.mjs)");
 const roles = (await db.query("select nom, permissions from roles where entite_id = $1", [secret])).rows;
 const droitsDe = (nom) => (roles.find((r) => r.nom === nom) || { permissions: [] }).permissions;
 ok(droitsDe("Administrateur").includes("partenaires.supprimer"), "le rôle Administrateur reçoit le droit");

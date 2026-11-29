@@ -30,6 +30,8 @@ begin
   execute replace(def, 'not whatsapp_regle(null, p_org)', 'not whatsapp_ecrit(null, p_org)');
   select pg_get_functiondef('whatsapp_relancer_evenements()'::regprocedure) into def;
   execute replace(def, 'where whatsapp_regle(null, r.organisation_id)', 'where whatsapp_ecrit(null, r.organisation_id)');
+  select pg_get_functiondef('whatsapp_etat_reception()'::regprocedure) into def;
+  execute replace(def, 'where whatsapp_regle(null, r.organisation_id)', 'where whatsapp_lit(null, r.organisation_id)');
 end $$;
 drop function if exists whatsapp_regle(uuid, uuid);
 drop function if exists whatsapp_peut_dans(uuid, uuid, text);

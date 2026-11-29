@@ -105,6 +105,20 @@ ok(r.ok && r.rows.length === 0, "l'employé n'obtient pas la liste de l'équipe"
 r = await essaie(u.admin, "select whatsapp_lit_pour($1, $2)", [u.admin, ORG]);
 ok(!r.ok, "whatsapp_lit_pour ne s'appelle pas depuis l'outil");
 
+// Autre organisation (relecture de sécurité) : ni attribuer vers elle, ni voir son équipe, ni un brouillon chez nous.
+const org2 = (await un("insert into organisations (nom) values ('Autre agence') returning id")).id;
+const sec2 = (await un("insert into entites (organisation_id, nom, slug) values ($1, 'Secret 2', 'secret-2') returning id", [org2])).id;
+const etr = (await un("insert into auth.users (email) values ('etranger@test') returning id")).id;
+await db.query("update profils set organisation_id = $1, super_admin = true where user_id = $2", [org2, etr]);
+r = await attribuer("admin", etr);
+ok(!r.ok && /personne_sans_acces/.test(r.err), "jamais vers une personne d'une autre organisation");
+r = await essaie(etr, "select user_id from whatsapp_equipe()");
+ok(r.ok && !r.rows.some((x) => x.user_id === u.repondeur), "l'équipe d'une autre organisation reste invisible");
+r = await essaie(etr, "select whatsapp_garder_brouillon($1, null, 'x')", [CONV]);
+ok(!r.ok && /droit_manquant/.test(r.err), "ni un brouillon sur une conversation d'une autre organisation");
+r = await essaie(etr, "select whatsapp_attribuer($1, $2)", [CONV, etr]);
+ok(!r.ok && /droit_manquant/.test(r.err), "ni attribuer une conversation d'une autre organisation");
+
 await db.exec(lire("retour-148-whatsapp-attribution.sql"));
 const col = await un("select count(*)::int n from information_schema.columns where table_name = 'whatsapp_conversations' and column_name in ('assigne_a', 'assigne_le')");
 ok(col.n === 0, "retour en arrière : colonnes, journal et fonctions retirés");

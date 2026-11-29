@@ -37,9 +37,9 @@ drop policy if exists "effacer ses brouillons WhatsApp" on whatsapp_brouillons;
 create policy "effacer ses brouillons WhatsApp" on whatsapp_brouillons for delete to authenticated
   using (user_id = auth.uid());
 -- Écriture par whatsapp_garder_brouillon seulement (aucune politique d'insertion ni de mise à jour).
-revoke all on whatsapp_brouillons from anon;
-revoke insert, update on whatsapp_brouillons from authenticated;
+revoke all on whatsapp_brouillons from public, anon, authenticated;
 grant select, delete on whatsapp_brouillons to authenticated;
+-- Temps réel : la table garde « replica identity default » (jamais « full ») : un effacement n'annonce que l'identifiant de la ligne.
 
 create or replace function whatsapp_garder_brouillon(p_conversation uuid, p_proposition uuid, p_texte text, p_envoi uuid default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -92,7 +92,7 @@ create trigger whatsapp_brouillons_proposition after update of statut on whatsap
   for each row execute function whatsapp_brouillons_suivre_proposition();
 
 create or replace function whatsapp_ranger_envoi(org uuid, tel text, m jsonb, envoi uuid, auteur uuid) returns jsonb
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   r jsonb;
 begin

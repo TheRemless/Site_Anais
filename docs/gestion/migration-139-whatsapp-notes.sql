@@ -32,9 +32,9 @@ create policy "écrire une note WhatsApp" on whatsapp_notes for insert to authen
 drop policy if exists "effacer sa note WhatsApp" on whatsapp_notes;
 create policy "effacer sa note WhatsApp" on whatsapp_notes for delete to authenticated
   using (auteur = auth.uid() and exists (select 1 from whatsapp_conversations c where c.id = conversation_id and whatsapp_ecrit(c.entite_id, c.organisation_id)));
-revoke all on whatsapp_notes from anon;
-revoke update on whatsapp_notes from authenticated;
+revoke all on whatsapp_notes from public, anon, authenticated;
 grant select, insert, delete on whatsapp_notes to authenticated;
+-- Temps réel : « replica identity default » (jamais « full ») : un effacement n'annonce que l'identifiant de la note.
 
 -- L'auteur, la date et le nom sont posés par la base, jamais par l'écran.
 create or replace function whatsapp_notes_poser() returns trigger

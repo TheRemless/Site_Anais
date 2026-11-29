@@ -43,7 +43,7 @@ create or replace function whatsapp_lit_pour(p_user uuid, p_org uuid) returns bo
       and (p.super_admin or exists (
         select 1 from membres m join roles r on r.id = m.role_id join entites e on e.id = m.entite_id
         where m.user_id = p_user and e.organisation_id = p_org and e.slug in ('secret', 'taxi')
-          and (coalesce(r.tous_droits, false) or 'whatsapp.lire' = any(r.permissions))
+          and ((coalesce(r.tous_droits, false) and r.portee = 'toute') or 'whatsapp.lire' = any(r.permissions))
       ))
   )
 $$;

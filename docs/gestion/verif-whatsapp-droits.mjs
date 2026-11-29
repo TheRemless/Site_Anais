@@ -153,6 +153,19 @@ ok(r.ok && r.rows[0].r === false, "sans session : aucun droit");
 r = await rpc("admin", "select whatsapp_peut($1, 'reglages.ecrire') r", [ent.secret]);
 ok(r.ok && r.rows[0].r === false, "whatsapp_peut ne répond que pour les trois droits WhatsApp");
 
+// ---- Relecture de sécurité (29.11.2026) : un rôle « tous droits » à portée « mes dossiers » n'avait pas WhatsApp et ne l'a toujours pas ;
+//      l'état de la réception (erreurs internes) demande de régler, pas seulement de lire.
+u.tousLimite = (await un("insert into auth.users (email) values ('tous-limite@test') returning id")).id;
+await db.query("insert into roles (entite_id, nom, portee, permissions, tous_droits) values ($1, 'Tous droits limité', 'mes_dossiers', '{}', true)", [ent.secret]);
+await membre("tousLimite", ent.secret, "Tous droits limité");
+ok(!(await lit("tousLimite")), "un rôle « tous droits » à portée « mes dossiers » ne gagne pas WhatsApp");
+r = await rpc("tousLimite", "select whatsapp_peut_ecrire($1) r", [CONV]);
+ok(r.ok && r.rows[0].r === false, "ni l'écriture");
+r = await rpc("lecteur", "select whatsapp_etat_reception() r");
+ok(r.ok && r.rows[0].r === null, "le lecteur ne voit pas l'état de la réception (erreurs internes)");
+r = await rpc("regleur", "select whatsapp_etat_reception() r");
+ok(r.ok && r.rows[0].r !== null, "qui règle le voit");
+
 // ---- Retour en arrière : comme avant (administrateurs seulement)
 await db.exec(lire("retour-146-whatsapp-droits.sql"));
 ok(await lit("admin") && await lit("ancienAdmin") && !(await lit("lecteur")) && !(await lit("employe")), "retour : seuls les administrateurs lisent, comme avant");

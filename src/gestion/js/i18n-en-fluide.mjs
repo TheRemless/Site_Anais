@@ -144,4 +144,5 @@ export const EN_FLUIDE = {
   "à {nom}": "assigned to {nom}",
   "Les miennes": "Mine",
   "Non attribuées": "Unassigned",
+  "Gestion ne lit pas l'intérieur du fichier : vérifiez qu'il ne montre ni prix net ni commission.": "Gestion doesn't read inside the file: check that it shows no net price or commission.",
 };
