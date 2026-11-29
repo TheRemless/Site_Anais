@@ -25,21 +25,38 @@ Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table
 
 ## Restaurer après un sinistre
 1. Créer un nouveau projet Supabase (ou une base Supabase vide).
-2. Recréer le schéma **tel qu'il était à la date de la sauvegarde**, avec le rôle `postgres`. La date est affichée par `restaurer.mjs` (« Sauvegarde du … »). Dans le dépôt, à jour :
+2. Réunir le fichier, la phrase et la connexion, sur un poste avec Node 20 ou plus, git et `psql` 17. Aucun mot de passe ne s'écrit sur une ligne de commande (historique du terminal, liste des processus).
+
+   | Quoi | Où le prendre |
+   |---|---|
+   | `gestion-AAAA-MM-JJ.gsb` | La sauvegarde de nuit la plus récente (hors de ce dépôt). Plus anciennes : `~/Documents/Sauvegardes Gestion/` sur le Mac et les dossiers de `copies.txt`. Le garder hors du dépôt |
+   | Phrase de chiffrement | Gestionnaire de mots de passe (« Sauvegardes Gestion »). Sur le Mac d'origine, elle est lue seule dans le trousseau |
+   | Connexion à la base à remplir | Tableau de bord du nouveau projet, bouton **Connect** : hôte, port et utilisateur, sans le mot de passe |
+
+   ```bash
+   read -rs "GESTION_SAUVEGARDE_PHRASE?Phrase de chiffrement : " && export GESTION_SAUVEGARDE_PHRASE && echo
+   ```
+   ```bash
+   read -rs "PGPASSWORD?Mot de passe de la base : " && export PGPASSWORD && echo
+   ```
+   ```bash
+   BASE="host=HOTE port=5432 dbname=postgres user=UTILISATEUR sslmode=require"
+   ```
+3. Depuis un clone à jour du dépôt, générer le script de données, depuis la racine de ce dépôt à jour : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql ~/restauration.sql`. Le script contient toute la base en clair et ce dépôt est public : `restaurer.mjs` refuse de l'écrire dans un dépôt git ou par-dessus un fichier existant. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
+4. Recréer le schéma **tel qu'il était à la date de la sauvegarde**, avec le rôle `postgres`. La date et l'heure sont affichées à l'étape 3 (« Sauvegarde du … ») : les mettre à la place de `AAAA-MM-JJTHH:MM:SSZ`.
    ```bash
    git fetch origin && git worktree add --detach ~/schema-sauvegarde "$(git rev-list -1 --first-parent --before='AAAA-MM-JJTHH:MM:SSZ' origin/master)"
    ```
-   Mettre dans `BASE` la connexion à la base à remplir (étape 4), puis passer `schema.sql` et les migrations à partir de la 17 (la table des rappels sur téléphone n'est pas dans `schema.sql`), dans l'ordre numérique. Les fichiers `retour-*.sql` ne se lancent pas.
+   Passer ensuite `schema.sql` et les migrations à partir de la 17 (la table des rappels sur téléphone n'est pas dans `schema.sql`), dans l'ordre numérique. Les fichiers `retour-*.sql` ne se lancent pas.
    ```bash
-   cd ~/schema-sauvegarde/docs/gestion && for f in schema.sql $(ls migration-*.sql | awk -F- '$2>=17' | sort -t- -k2 -n); do psql -X -q -v ON_ERROR_STOP=1 "$BASE" -f "$f" || { echo "ARRÊT sur $f"; break; }; done
+   ( cd ~/schema-sauvegarde/docs/gestion && for f in schema.sql $(ls migration-*.sql | awk -F- '$2>=17' | sort -t- -k2 -n); do psql -X -q -v ON_ERROR_STOP=1 "$BASE" -f "$f" || { echo "ARRÊT sur $f"; break; }; done )
    ```
-3. Générer le script de données, depuis la racine de ce dépôt à jour : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql ~/restauration.sql`. Le script contient toute la base en clair et ce dépôt est public : `restaurer.mjs` refuse de l'écrire dans un dépôt git ou par-dessus un fichier existant. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
-4. Exécuter `restauration.sql` sur la nouvelle base avec `psql` et la chaîne de connexion du projet (rôle `postgres`) :
+5. Exécuter `restauration.sql` sur la nouvelle base avec `psql` (rôle `postgres`) :
    ```bash
-   psql -X -v ON_ERROR_STOP=1 "<connexion à la base à remplir>" -f ~/restauration.sql
+   psql -X -v ON_ERROR_STOP=1 "$BASE" -f ~/restauration.sql
    ```
    **Il vide les tables de la sauvegarde avant de les recharger**, ainsi que les tables qui en dépendent (sessions de connexion comprises). Il refuse une base qui a déjà des comptes ou des organisations. Pour la remplacer quand même (restauration à refaire, premier compte créé à la main), ajouter `-v ecraser=oui` à la commande, après avoir vérifié deux fois l'adresse. Il coupe les déclencheurs pendant le chargement et remet les séquences. Tout se fait en une transaction : à la moindre erreur, rien n'est écrit et `psql` rend un code d'échec. **La restauration n'a réussi que si la dernière ligne dit « Restauration terminée ».** `supabase db query -f` ne convient pas (une seule instruction à la fois avec `--db-url`).
-5. Mettre à jour l'adresse et la clé du projet dans `src/gestion/js/config.mjs` et la politique de sécurité de `netlify.toml` (`connect-src`, `img-src`), les secrets de la fonction `rappels` et le cron. Chaque personne se reconnecte. Supprimer `~/restauration.sql` (données personnelles).
+6. Mettre à jour l'adresse et la clé du projet dans `src/gestion/js/config.mjs` et la politique de sécurité de `netlify.toml` (`connect-src`, `img-src`), les secrets de la fonction `rappels` et le cron. Chaque personne se reconnecte. Supprimer `~/restauration.sql` (données personnelles), puis `unset PGPASSWORD GESTION_SAUVEGARDE_PHRASE`.
 
 | Message de la restauration | Cause et geste |
 |---|---|
