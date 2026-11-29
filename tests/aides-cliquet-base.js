@@ -42,7 +42,10 @@ function tolerances(j) {
     if (c.plateforme) t.set(`table ${nom} : commune à la plateforme`, true);
     if (c.a_corriger) t.set(`table ${nom} : fuite tolérée`, true);
   }
-  for (const [nom, c] of Object.entries(j.semis || {})) if (c._globale) t.set(`table ${nom} : lue comme table globale`, true);
+  for (const [nom, c] of Object.entries(j.semis || {})) {
+    if (c._globale) t.set(`table ${nom} : lue comme table globale`, true);
+    if (c._catalogue) t.set(`table ${nom} : catalogue lisible par tous`, true);
+  }
   for (const h of j.hors_base || []) t.set(`hors base : ${h.ref}`, true);
   return t;
 }
@@ -75,7 +78,7 @@ function haussesSecrets(base, tete, sortie) {
   }
   for (const [f, i] of Object.entries(tete.lectures_indirectes || {})) {
     const a = base.lectures_indirectes?.[f];
-    if (!a || i.nombre > a.nombre || i.noms.some((n) => !a.noms.includes(n))) noter(`${f} : lecture sans nom écrit ajoutée ou élargie`);
+    if (!a || i.nombre > a.nombre || i.appel !== a.appel || i.noms.some((n) => !a.noms.includes(n))) noter(`${f} : lecture sans nom écrit ajoutée ou élargie`);
   }
 }
 

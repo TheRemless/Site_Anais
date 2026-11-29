@@ -250,7 +250,8 @@ async function controlerTable(t, signaler) {
     return;
   }
   const filtre = filtreA(t.nom);
-  for (const [qui, compte] of ACTEURS) {
+  // Un catalogue du produit (« _catalogue ») se lit par tous : seules ses écritures sont attaquées.
+  for (const [qui, compte] of CONF.semis[t.nom]?._catalogue ? [] : ACTEURS) {
     await aPart(async () => {
       const lu = await sous(compte, `select 1 from ${i(t.nom)} t where ${filtre} limit 1`);
       if (lu.ok && lu.rows.length) signaler(`${t.nom} : ${qui} lit ${global ? "une table de la plateforme" : "des lignes de A"}`);
@@ -421,7 +422,9 @@ for (const f of fonctions) if (!CONF.fonctions[f.nom]) echec(`${f.nom}(${f.args}
 for (const [n, c] of Object.entries(CONF.fonctions)) if (c.fermee && !noms.includes(n)) delete CONF.fonctions[n];
 for (const n of Object.keys(CONF.fonctions)) if (!noms.includes(n)) echec(`etancheite-fonctions.json : « ${n} » n'est plus ouverte aux connectés, retirez-la`);
 
-const vide = (v) => v === null || v === false || v === 0 || v === "" || v === "0" || v === "0.00" || (typeof v === "object" && Object.values(v).every(vide));
+// Une date est une réponse (un objet sans propriété passerait sinon pour vide).
+const vide = (v) => v === null || v === false || v === 0 || v === "" || v === "0" || v === "0.00" || (typeof v === "object" && !(v instanceof Date) && Object.values(v).every(vide));
+if (vide(new Date()) || vide({ jour: new Date() }) || !vide({ ok: false, n: 0, l: [] })) echec("témoin : une réponse vide est mal reconnue");
 const sansEffet = (rows) => rows.every((l) => Object.values(l).every(vide));
 const refusMetier = (rows) => rows.length === 1 && Object.values(rows[0]).every((v) => v && typeof v === "object" && ["ok", "relie", "delie"].some((k) => v[k] === false));
 // Un motif de fuite tolérée ne doit reconnaître aucun de ces problèmes quelconques.

@@ -22,7 +22,7 @@ function lectures(source) {
   const est = (k, mot) => jetons[k] && (jetons[k].genre === mot || (jetons[k].genre === "name" && jetons[k].valeur === mot));
   jetons.forEach((j, i) => {
     if (j.genre !== "name") return;
-    if (j.valeur === "process" && est(i + 1, ".") && est(i + 2, "env")) indirectes++;
+    if (j.valeur === "process" && (est(i + 1, ".") || est(i + 1, "?.")) && est(i + 2, "env")) indirectes++;
     if (j.valeur !== "Deno") return;
     // Deno.serve et les autres ne lisent pas l'environnement.
     if (est(i + 1, ".") && jetons[i + 2]?.genre === "name" && jetons[i + 2].valeur !== "env") return;
@@ -51,7 +51,14 @@ function ecarts(parFichier, declare, aujourdhui) {
     const liste = indirectes[fichier]?.noms;
     if (!n || !liste) continue;
     liste.forEach(lire);
-    // La liste déclarée figure telle quelle dans le code : un nom ajouté ne passe pas inaperçu.
+    // « appel » : les noms passent par une petite fonction ; ses appels doivent nommer exactement les noms déclarés.
+    const appel = indirectes[fichier].appel;
+    if (appel) {
+      const appeles = [...code.matchAll(new RegExp(`(?<![\\w.])${appel}\\(\\s*"([A-Z0-9_]+)"`, "g"))].map((m) => m[1]);
+      if ([...new Set(appeles)].sort().join() !== [...liste].sort().join()) sortie.push(`${fichier} : ${appel}() lit ${appeles.join(", ")}, déclaré ${liste.join(", ")}`);
+      continue;
+    }
+    // Sinon la liste déclarée figure telle quelle dans le code : un nom ajouté ne passe pas inaperçu.
     const ecrite = `[${liste.map((x) => `"${x}"`).join(", ")}]`;
     if (!code.includes(ecrite)) sortie.push(`${fichier} : la liste des secrets lus sans nom écrit n'est plus ${ecrite}`);
   }
@@ -85,6 +92,10 @@ test("G5 refuse un secret non classé, oublié, indirect ou en retard", () => {
   assert.match(ecarts(lu, { ...declare, secrets: { URL: declare.secrets.URL } }, "2026-01-01")[0], /CLE : secret non classé/);
   assert.match(ecarts({ "a.ts": lectures('Deno.env.get("URL")') }, declare, "2026-01-01")[0], /CLE : classé mais plus lu/);
   assert.match(ecarts({ ...lu, "b.ts": lectures("Deno.env.get(nom)") }, declare, "2026-01-01")[0], /b\.ts : 1 lecture/);
+  const parAppel = { ...declare, lectures_indirectes: { "d.js": { nombre: 1, appel: "env", noms: ["URL"] } } };
+  assert.deepEqual(ecarts({ ...lu, "d.js": lectures('const env = (n) => Deno.env.get(n); env("URL");') }, parAppel, "2026-01-01"), []);
+  assert.match(ecarts({ ...lu, "d.js": lectures('const env = (n) => Deno.env.get(n); env("URL"); env("NEUF");') }, parAppel, "2026-01-01")[0], /env\(\) lit URL, NEUF/);
+  assert.equal(lectures("globalThis.process?.env?.[n]").indirectes, 1);
   for (const c of ['Deno?.env.get("X")', "const { env } = Deno;", 'Deno["env"].get("X")', "process.env.X", "Deno.env.toObject()"]) assert.equal(lectures(c).indirectes, 1, c);
   assert.deepEqual(lectures('Deno.serve(f); globalThis.Deno.env.get("X"); const t = "Deno.env"; // Deno?.env').noms, ["X"]);
   assert.equal(lectures('Deno.serve(f); const t = "Deno.env"; // Deno?.env').indirectes, 0);
