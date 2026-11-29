@@ -5,8 +5,9 @@
 // Trois cas pour chaque champ d'une ligne `organisations` :
 //   - la valeur est là : elle sert ;
 //   - la colonne est lue mais vide (null) : le défaut neutre (fuseau UTC, locale en-GB, pas d'indicatif, aucune option) ;
-//   - la colonne n'est pas lue du tout (base sans la migration 157, écran qui ne sélectionne pas encore la colonne, pas d'organisation) :
-//     le repli historique, c'est-à-dire exactement le comportement d'avant le lot. Ce repli disparaît au lot de nettoyage.
+//   - la colonne n'est pas lue du tout (base sans la migration 157, écran qui ne sélectionne pas encore la colonne) : le repli historique,
+//     c'est-à-dire exactement le comportement d'avant le lot. Ce repli disparaît au lot de nettoyage.
+// Aucune ligne (organisation pas encore chargée, fonction sans organisation) : le défaut neutre, pour tous les champs (R375-10).
 
 export const DEFAUTS_ORGANISATION = Object.freeze({ fuseau: "UTC", pays: "", indicatif: "", locale: "en-GB", devise: "", langue: "en", options: Object.freeze([]) });
 // Valeurs d'avant le lot L4, quand rien ne dit autre chose (voir plus haut).
@@ -66,7 +67,7 @@ const fuseauConnu = (z) => {
   }
 };
 const localeConnue = (l) => {
-  if (typeof l !== "string" || !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(l)) return false;
+  if (typeof l !== "string" || !/^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$/.test(l)) return false; // même forme que la base (R375-09)
   try {
     return Intl.NumberFormat.supportedLocalesOf([l]).length > 0;
   } catch {
@@ -78,10 +79,14 @@ const paysValide = (x) => (typeof x === "string" && /^[A-Za-z]{2}$/.test(x.trim(
 const deviseValide = (x) => (typeof x === "string" && /^[A-Za-z]{3}$/.test(x.trim()) ? x.trim().toUpperCase() : "");
 
 // Le contexte d'une ligne `organisations` (ou de rien). Toujours complet, toujours valide : un fuseau ou une locale inconnus prennent le défaut.
+// Le contexte d'avant le lot, nommé : pour les seuls appelants qui le veulent tel quel (enveloppes dateBangkok de assistant/calc.js,
+// partenaires-calc avant que l'écran ne donne l'organisation). C'est une ligne sans aucune colonne lue, donc le repli historique.
+export const contexteHistorique = () => contexteDe({});
 export function contexteDe(o) {
   const ligne = o && typeof o === "object" ? o : null;
   const lue = (cle) => !!ligne && cle in ligne;
-  const champ = (cle, valide) => (lue(cle) ? valide(ligne[cle]) : valide(REPLI_HISTORIQUE[cle])) || DEFAUTS_ORGANISATION[cle];
+  // Ligne lue sans la colonne (base d'avant la 157) : le repli historique. Aucune ligne : le défaut neutre (R375-10).
+  const champ = (cle, valide) => (lue(cle) ? valide(ligne[cle]) : ligne ? valide(REPLI_HISTORIQUE[cle]) : "") || DEFAUTS_ORGANISATION[cle];
   const pays = champ("pays", paysValide);
   // Colonne lue mais indicatif vide, pays connu : l'indicatif du pays.
   const indicatif = champ("indicatif", indicatifValide) || (lue("indicatif") ? indicatifDuPays(pays) : "");
@@ -131,26 +136,35 @@ export function instantLocal(ctx, a, m, j, h = 0, mi = 0) {
   const naif = Date.UTC(a, m - 1, j, h, mi);
   return naif - decalage(fuseau, naif - decalage(fuseau, naif));
 }
-// Minuit local du jour de `d`, en ISO UTC : le début du jour pour compter les appels.
+// Minuit local du jour de `d`, en ISO UTC : le début du jour pour compter les appels. Quand le passage à l'heure d'été saute minuit
+// (Santiago, La Havane), minuit n'existe pas : le jour commence à 01:00, le premier instant qui lui appartient (R375-08).
 export function debutJourLocal(ctx, d = new Date()) {
   const j = jourLocal(ctx, d);
-  return new Date(instantLocal(ctx, +j.slice(0, 4), +j.slice(5, 7), +j.slice(8, 10))).toISOString();
+  let t = instantLocal(ctx, +j.slice(0, 4), +j.slice(5, 7), +j.slice(8, 10));
+  for (let i = 0; i < 4 && jourLocal(ctx, new Date(t)) !== j; i++) t += 3600 * 1000;
+  return new Date(t).toISOString();
 }
 
 // ---- Formats -----------------------------------------------------------------------------------------------------------------------
 const localeDe = (ctx) => (ctx && localeConnue(ctx.locale) ? ctx.locale : DEFAUTS_ORGANISATION.locale);
-// Un nombre dans la locale de l'organisation. En Suisse, les milliers s'écrivent avec l'apostrophe droite, quelle que soit la version
-// d'Intl du navigateur (certaines rendent une espace fine) : c'est le format des documents de Zwald depuis le début.
+// Un montant dans la locale de l'organisation : entier sans décimales, sinon deux décimales (arrondi au centime). En Suisse, l'apostrophe
+// droite pour les milliers et le point décimal, quelle que soit la version d'Intl (certaines rendent une espace fine ou une virgule) :
+// « 1'234.50 », le format des documents de Zwald (calc.mjs formatNombre, taxi-calc prixBooking). Un montant inconnu ne s'écrit pas.
 export function formatNombre(n, ctx) {
+  if (n === null || n === undefined || n === "" || !Number.isFinite(Number(n))) return "";
+  const v = Math.round(Number(n) * 100) / 100;
   const locale = localeDe(ctx);
-  const parts = new Intl.NumberFormat(locale).formatToParts(Number(n) || 0);
+  const decimales = Number.isInteger(v) ? 0 : 2;
+  const parts = new Intl.NumberFormat(locale, { minimumFractionDigits: decimales, maximumFractionDigits: decimales }).formatToParts(v);
   const suisse = /-CH$/.test(locale);
-  return parts.map((p) => (p.type === "group" ? (suisse ? "'" : p.value) : p.value)).join("");
+  return parts.map((p) => (suisse && p.type === "group" ? "'" : suisse && p.type === "decimal" ? "." : p.value)).join("");
 }
-// « 1'234 THB » : le montant puis le code de la devise (celle donnée, sinon celle de l'organisation).
+// « 1'234 THB » : le montant puis le code de la devise (celle donnée, sinon celle de l'organisation). Rien pour un montant inconnu.
 export function formatMontant(n, devise, ctx) {
+  const x = formatNombre(n, ctx);
+  if (!x) return "";
   const d = String(devise || (ctx && ctx.devise) || "").trim();
-  return d ? `${formatNombre(n, ctx)} ${d}` : formatNombre(n, ctx);
+  return d ? `${x} ${d}` : x;
 }
 // Une date « AAAA-MM-JJ » (ou un instant) dans la locale de l'organisation. `style` : "court" (chiffres) ou "long" (mois en lettres).
 export function formatDate(valeur, ctx, { style = "court" } = {}) {
@@ -201,7 +215,7 @@ export async function lireContexte(admin, organisationId, { cache = null, mainte
 }
 
 // Le contexte de l'organisation d'une entreprise (fonctions qui ne reçoivent que `entite_id` : assistant, agent). Deux lectures, la ligne de
-// l'organisation gardée par le même cache. Une entreprise sans organisation : le repli historique, comme avant le lot.
+// l'organisation gardée par le même cache. Une entreprise sans organisation : le défaut neutre (R375-10).
 export async function lireContexteEntite(admin, entiteId, options = {}) {
   if (!entiteId) return contexteDe(null);
   const { data, error } = await admin.from("entites").select("organisation_id").eq("id", entiteId).maybeSingle();

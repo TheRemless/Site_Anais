@@ -1,13 +1,13 @@
 // Logique pure du module Partenaires : familles, unités, marges, recherche de trajets.
 // Aucune dépendance au navigateur pour pouvoir la tester avec node --test.
 import { N_, tr, langueActive } from "./i18n.mjs";
-import { contexteDe, formatMontant, numeroLocal } from "./defauts-organisation.mjs";
+import { contexteHistorique, formatMontant, numeroLocal } from "./defauts-organisation.mjs";
 
 // Contexte de l'organisation (indicatif et pays des numéros locaux de partenaires, locale des montants) : donné par contexte-org.mjs au
 // chargement de l'écran. Sans lui (tests, outils), le repli historique de defauts-organisation.mjs.
-let contextePartenaires = () => contexteDe(null);
+let contextePartenaires = () => contexteHistorique();
 export function reglerIndicatifPartenaires(lire) {
-  contextePartenaires = typeof lire === "function" ? lire : () => contexteDe(null);
+  contextePartenaires = typeof lire === "function" ? lire : () => contexteHistorique();
 }
 
 export const FAMILLES = [

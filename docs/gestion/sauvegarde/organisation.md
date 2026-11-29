@@ -1,6 +1,6 @@
 # Export et restauration d'une seule organisation (depuis le 29.11.2026)
 
-Pour rendre ses données à un client, ou remettre un seul client sans toucher aux autres. La sauvegarde globale, celle du sinistre, est décrite dans `README.md` et ne change pas. Depuis la racine du dépôt :
+Pour rendre ses données à un client, ou remettre un seul client sans toucher aux autres. La sauvegarde globale, celle du sinistre, est un autre outil, décrit dans [README.md](README.md) : sa restauration remplace toute la base, celle-ci ajoute un seul client. Depuis la racine du dépôt :
 
 ```bash
 node docs/gestion/sauvegarde/organisation.mjs lister --projet identifiant-de-projet

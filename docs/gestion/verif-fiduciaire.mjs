@@ -148,7 +148,8 @@ ok(mookListe.ok && parRes[R.surPlace] && Number(parRes[R.surPlace].montant) === 
 ok(parRes[R.chezNous] && Number(parRes[R.chezNous].montant) === 500, "Mook voit la marge à facturer (500), sans le détail du calcul");
 ok(!parRes[R.nonSolde] && !parRes[R.pasRecue] && !parRes[R.perte], "rien pour un client non soldé, une commission non reçue, une marge négative");
 ok(mookListe.rows.every((x) => x.ecart === null), "Mook ne voit aucun écart avec la commission prévue (donnée des nets)");
-ok(!JSON.stringify(mookListe.rows.map(({ reservation_id, entite_id, ...reste }) => reste)).match(/2400|2500|3200/), "aucun net dans ce que Mook reçoit (les identifiants mis à part)");
+// Tous les identifiants sont retirés, « destinataire_cle » (uuid du prestataire) compris : « 2400 » peut en sortir par hasard.
+ok(!JSON.stringify(mookListe.rows).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<id>").match(/2400|2500|3200/), "aucun net dans ce que Mook reçoit (les identifiants mis à part)");
 ok((await essaie(U.mook, "select * from reservations_nets")).rows.length === 0, "Mook ne lit toujours pas les nets");
 const anaisListe = await essaie(U.anais, "select * from fiduciaire_a_preparer()");
 ok(anaisListe.rows.find((x) => x.reservation_id === R.partielle && Number(x.ecart) === -100), "Anaïs voit l'écart de la commission partielle (−100)");
