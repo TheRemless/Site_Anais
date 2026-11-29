@@ -191,7 +191,7 @@ test("écrans : le point du soir et l'administration passent par contexte-org.mj
   assert.doesNotMatch(ps, /rappel-h1-calc|timeZone|toLocaleTimeString\("en-GB"/);
   const ad = lire("src/gestion/js/views/admin.mjs");
   assert.match(ad, /"pays" in o && "indicatif" in o/);
-  assert.match(ad, /modifier\("organisations", o\.id, \{ pays:/);
+  assert.match(ad, /await modifier\("organisations", o\.id, patch\)/);
   assert.match(lire("src/gestion/js/contexte-org.mjs"), /reglerIndicatifPartenaires\(\(\) => contexteOrg\(\)\)/);
 });
 
@@ -294,5 +294,20 @@ test("Administration : un pays hors de la liste reste choisi, Enregistrer sans r
   assert.equal(optionsPays(null).length, Object.keys(E.PAYS).length);
   assert.match(a, /\.\.\.optionsPays\(o\.pays\)\.map\(/);
   assert.match(a, /pays\.value = o\.pays \|\| "";/, "la valeur affichée est celle de la base, listée ou non");
-  assert.match(a, /pays: pays\.value \|\| null/);
+  assert.match(a, /if \(Object\.keys\(patch\)\.length\) await modifier\("organisations", o\.id, patch\);/);
+});
+
+test("Administration : seuls les champs modifiés partent en base, jamais un null sur un champ laissé tel quel (R375-06)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  const m = a.match(/const champsOrganisationModifies = [\s\S]*?\n};\n/);
+  assert.ok(m, "la règle d'écriture est une fonction à part, testable");
+  const f = new Function("indicatifValide", "indicatifDuPays", `${m[0]} return champsOrganisationModifies;`)(E.indicatifValide, E.indicatifDuPays);
+  assert.deepEqual(f({ pays: "LK", indicatif: "+94" }, { pays: "LK", indicatif: "+94" }), {}, "rien touché : rien n'est écrit");
+  assert.deepEqual(f({ pays: null, indicatif: null }, { pays: "", indicatif: "" }), {}, "vide reste vide sans écriture");
+  assert.deepEqual(f({ pays: "LK", indicatif: "+94" }, { pays: "PT", indicatif: "+94" }), { pays: "PT" }, "le pays seul change, l'indicatif tapé est gardé");
+  assert.deepEqual(f({ pays: null, indicatif: null }, { pays: "PT", indicatif: "" }), { pays: "PT", indicatif: "+351" }, "un pays choisi donne son indicatif");
+  assert.deepEqual(f({ pays: "PT", indicatif: "+351" }, { pays: "", indicatif: "" }), { pays: null, indicatif: null }, "vider volontairement écrit null");
+  assert.deepEqual(f({ pays: "TH", indicatif: "+66" }, { pays: "TH", indicatif: " +66 " }), {}, "espaces ignorés");
+  assert.match(a, /const patch = champsOrganisationModifies\(o, \{ pays: pays\.value, indicatif: indicatif\.value \}\);/);
+  assert.doesNotMatch(a, /modifier\("organisations", o\.id, \{ pays: pays\.value \|\| null/, "plus d'écriture systématique des deux champs");
 });
