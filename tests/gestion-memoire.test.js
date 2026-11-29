@@ -295,3 +295,26 @@ test("écran : habitudes puis clients groupés, la recherche porte sur le texte 
   assert.equal(raisonErreur(new Error("memoire_non_permise")), "non_permise");
   assert.equal(raisonErreur(new Error('relation "agent_memoire" does not exist')), "absente");
 });
+
+// R385-06 (fusion avec la 372) : l'événement « souvenir » vivant pose un élément du fil, avec la même clé que relu en base ; la ligne
+// « Retenu » n'apparaît qu'une fois, pendant la réponse puis après rechargement (agent-envois.mjs, clesDuFil).
+test("R385-06 : un souvenir vivant et le même relu de l'historique ont la même clé ; une seule ligne « Retenu »", async () => {
+  const { clesDuFil, estEvenementItem, noterEvenement, EVENEMENTS_ITEM } = await import("../src/gestion/js/agent-envois.mjs");
+  assert.deepEqual(EVENEMENTS_ITEM, ["carte", "planning", "vouchers", "souvenir"]);
+  assert.equal(estEvenementItem({ t: "souvenir", souvenir: { id: "m1" } }), true);
+  assert.equal(estEvenementItem({ t: "texte" }), false);
+  const envoi = { etape: "", texte: "Je le note" };
+  noterEvenement(envoi, { t: "souvenir", souvenir: { id: "m1" } });
+  assert.equal(envoi.texte, "", "le texte du tour repart à zéro après la ligne, comme après une carte");
+  const messages = [
+    { role: "assistant", cree_le: "2026-11-29T10:00:00Z", contenu: [{ type: "tool_use", id: "t1", name: "retenir", input: {} }] },
+    { role: "user", cree_le: "2026-11-29T10:00:01Z", contenu: [{ type: "tool_result", tool_use_id: "t1", content: JSON.stringify({ retenu: true, id: "m1", texte: "Pickup à 8 h" }) }] },
+  ];
+  const relu = filDepuis(messages, []).filter((i) => i.genre === "souvenir");
+  const vivant = { genre: "souvenir", souvenir: { id: "m1", texte: "Pickup à 8 h", client: "", deja: false } };
+  assert.deepEqual(clesDuFil(relu), clesDuFil([vivant]), "même clé : le fil relu remplace la ligne vivante sans la doubler");
+  assert.notDeepEqual(clesDuFil([vivant]), clesDuFil([{ ...vivant, souvenir: { ...vivant.souvenir, id: "m2" } }]), "deux souvenirs, deux lignes");
+  const vue = lire("src/gestion/js/views/agent.mjs");
+  assert.match(vue, /ev\.t === "souvenir" \? \{ genre: "souvenir", souvenir: ev\.souvenir \}/, "itemDe connaît le souvenir");
+  assert.equal((vue.match(/estEvenementItem\(ev\)/g) || []).length, 2, "flux vivant et rejeu passent par la même liste");
+});
