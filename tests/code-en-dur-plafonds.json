@@ -802,6 +802,9 @@
   "docs/gestion/migration-166-nom-partenaire.sql": {
    "slug écrit": 1
   },
+  "docs/gestion/migration-174-jour-organisation.sql": {
+   "slug écrit": 2
+  },
   "docs/gestion/migration-176-mise-en-route.sql": {
    "slug écrit": 3
   }
