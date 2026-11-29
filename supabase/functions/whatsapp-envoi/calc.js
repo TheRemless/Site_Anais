@@ -352,6 +352,31 @@ export function sortantsAPurger(objets = [], dossier, maintenant = Date.now(), d
     .map((o) => `${dossier}/${o.name}`)
     .filter((c) => cheminSortantValide(c, dossier));
 }
+// Purge du dossier entier (R371-02, relecture du 29.11.2026) : le stockage liste 100 fichiers à la fois, les plus anciens d'abord. Avant,
+// seule la première page était lue : 100 fichiers non reconnus en tête (ou trop récents) et plus rien n'était purgé. Ici, page après page
+// jusqu'à une page incomplète ou un fichier trop récent (la liste est triée par date), puis effacement par paquets de 100.
+// `lister(offset, limite)` rend { data, error } comme storage.list ; `effacer(chemins)` rend { error } comme storage.remove.
+export async function purgerDossierSortant({ lister, effacer, dossier, maintenant = Date.now(), duree = SORTANT_DUREE_MS, limite = 100, maxPages = 200 }) {
+  const aEffacer = [];
+  let offset = 0;
+  for (let page = 0; page < maxPages; page++) {
+    const { data, error } = await lister(offset, limite);
+    if (error) throw new Error(error.message || String(error));
+    const objets = data || [];
+    aEffacer.push(...sortantsAPurger(objets, dossier, maintenant, duree));
+    const recent = objets.some((o) => {
+      const t = Date.parse((o && o.created_at) || "");
+      return Number.isFinite(t) && maintenant - t <= duree;
+    });
+    if (objets.length < limite || recent) break;
+    offset += objets.length;
+  }
+  for (let i = 0; i < aEffacer.length; i += 100) {
+    const { error } = await effacer(aEffacer.slice(i, i + 100));
+    if (error) throw new Error(error.message || String(error));
+  }
+  return aEffacer.length;
+}
 // La clé du verrou : la réservation et l'identifiant de la confirmation ouverte par la personne (un rejeu de la même demande ne range rien).
 export const cleVerrouVoucher = (reservationId, essaiId) => `gestion-voucher:${reservationId}:${essaiId}`;
 // Refus de whatsapp_ranger_voucher (migration 73) : a_verifier (un envoi précédent du voucher au résultat inconnu, levé seulement par
