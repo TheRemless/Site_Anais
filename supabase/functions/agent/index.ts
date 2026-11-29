@@ -58,6 +58,9 @@ import { dateOrganisation, debutJourOrganisation, jourSemaine, lieuCourt, reglag
 import { lireContexteEntite } from "../_socle/contexte.js";
 import { lieuxDuCatalogue, lireSituer, nomPourRecherche, parametresSituer, promptSituer, validerSituer } from "../assistant/itineraire.js";
 import { avecAutomatique } from "../whatsapp/automatique.js";
+import { paysOrganisation } from "../whatsapp/pays.ts";
+import { marcheDe } from "../whatsapp/type-contact.js";
+import { accordApporteurDefaut, prenomWhatsApp, prenomsDe } from "./reglages-agent.js";
 
 const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim());
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -240,6 +243,20 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Espace unifié : l'autre entreprise (Secret ou Taxi) de la même organisation, ses droits et ses réglages, lus avec la session. Éteint
   // sans le secret AGENT_UNIFIE=1 ; une lecture refusée, des droits manquants ou l'agent éteint dans l'autre entreprise laissent
   // l'Assistant tel qu'avant, limité à l'entreprise active.
+  // Pays de l'organisation (organisations.pays, migrations 157 et 158 ; relecture R377-02) : borne du géocodage et langue locale dite dans les
+  // consignes. Vide ou illisible : neutre, jamais la Thaïlande par défaut.
+  const paysOrg = await paysOrganisation(sb as any, ent.data?.organisation_id);
+  // Les prénoms de l'équipe de l'organisation (responsable et prénom WhatsApp de chaque entreprise) : bloqués dans une réponse au client.
+  // Remplace « Anaïs » et « Nani » écrits en dur (R377-05). Lus avec la session (RLS : les entreprises que la personne peut lire) ; lecture
+  // en échec : les prénoms des réglages déjà lus.
+  const prenomsOrg: string[] = await (async () => {
+    if (!ent.data?.organisation_id) return [];
+    const e = await sb.from("entites").select("id").eq("organisation_id", ent.data.organisation_id);
+    if (e.error || !e.data || !e.data.length) return [];
+    const rg = await sb.from("reglages").select("valeur").in("entite_id", e.data.map((x: { id: string }) => x.id));
+    if (rg.error) console.error("agent : prénoms de l'équipe", rg.error.message);
+    return rg.error ? [] : prenomsDe((rg.data || []).map((x: { valeur: unknown }) => x.valeur));
+  })();
   let unifie: { entites: { id: string; slug: string; nom: string }[]; permissionsPar: Record<string, string[]> } | null = null;
   let reglagesAutre: Record<string, unknown> | null = null;
   const interrupteur = Deno.env.get("AGENT_UNIFIE") || "";
@@ -845,7 +862,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       whatsapp = {
         permis: true,
         slug: ent.data.slug,
-        qui: "Nani",
+        // Qui répond sur le numéro (assistant_voix.prenom_whatsapp, sinon le responsable ; Zwald : « Nani », migration 158).
+        qui: prenomWhatsApp(reglages) || "l'équipe",
         // Contacts typés (migration 68) : « nouveau client envoyé par un apporteur » dans a_faire_whatsapp.
         typeContact: (c: Record<string, any>) => (c && typeof c.type_contact === "string" ? c.type_contact : null),
         // Les conversations candidates : la base filtre ce qui est simple (client, dossier, non-lus, période), l'outil refait tout le tri.
@@ -1009,9 +1027,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       if (connu.data) return { lon: Number(connu.data.lon), lat: Number(connu.data.lat), label: connu.data.label };
     }
     if (moteur === "google") return lirePlaces(await appel(GOOGLE_PLACES, { method: "POST", headers: { "X-Goog-FieldMask": CHAMPS_PLACES }, body: JSON.stringify(corpsPlaces(v)) }), v);
-    if (moteur === "ors") return lireGeocode(await appel(`${orsUrl}${ORS_GEOCODE}?${parametresGeocode(v)}`, { method: "GET" }));
+    if (moteur === "ors") return lireGeocode(await appel(`${orsUrl}${ORS_GEOCODE}?${parametresGeocode(v, { pays: paysOrg })}`, { method: "GET" }));
     // Photon n'est plus appelé : refusé à Supabase et faux une fois sur trois sur les lieux réels (20.11.2026).
-    return lireNominatim(await appel(`${NOMINATIM_BASE}/search?${parametresNominatim(v)}`));
+    return lireNominatim(await appel(`${NOMINATIM_BASE}/search?${parametresNominatim(v, { pays: paysOrg })}`));
   };
   const geo = new Map<string, { lon: number; lat: number; label: string } | null>();
   const situer = async (lieu: string) => {
@@ -1115,8 +1133,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Un contact WhatsApp apporteur (PR D) : sa consigne s'ajoute à chaque échange de la conversation liée.
   // trouver_vouchers proposé ou non : les mêmes droits que l'exécution (outils.js, peutTrouverVouchers).
   const avecVouchers = peutTrouverVouchers({ permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), vouchers });
-  const systemeBase = consignes({ entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp });
-  const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie });
+  const systemeBase = consignes({ entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue });
+  const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   // Calcul d'itinéraire seulement sur demande (itineraire.js, 22.11.2026) : décidé sur le message de cet échange et les textes déjà gardés de
   // la personne. Le modèle le lit dans le contexte ; l'exécution ne refuse qu'un pickup recalculé (outils.js, executer, bloquerRecalcul).
   // anciens.data va du plus récent au plus ancien : remis dans l'ordre, les deux derniers sont les plus récents.
@@ -1159,9 +1177,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const lieuxMaps = lieuxMapsPourCtx();
   const maps = message ? await lieuxMaps(message) : { texte: message, lieux: [] };
   message = maps.texte;
-  const memo = memoDepuis([...messages, { role: "user", content: message ? [{ type: "text", text: message }] : [] }], { signer: signe(reglages), prestataires, entreprise: ent.data?.nom || "", entreprises: unifie ? unifie.entites.filter((e) => e.id !== entiteId).map((e) => e.nom) : [], prenoms: [...new Set([ra.responsable, "Anaïs", "Nani", ...prenomsReprise].filter(Boolean))], conversationInterne: CONTACTS_INTERNES.includes(typeLu), conversationClient: clientPourPrixDeNani(waLue, slugsDossier), clientProbable: !clientConfirme(waLue) && clientProbable(waLue, slugsDossier), conversationLiee: waLue ? waLue.id : null, textesPage });
+  const memo = memoDepuis([...messages, { role: "user", content: message ? [{ type: "text", text: message }] : [] }], { signer: signe(reglages), prestataires, entreprise: ent.data?.nom || "", entreprises: unifie ? unifie.entites.filter((e) => e.id !== entiteId).map((e) => e.nom) : [], prenoms: [...new Set([ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg, ...prenomsReprise].filter(Boolean))], conversationInterne: CONTACTS_INTERNES.includes(typeLu), conversationClient: clientPourPrixDeNani(waLue, slugsDossier), clientProbable: !clientConfirme(waLue) && clientProbable(waLue, slugsDossier), conversationLiee: waLue ? waLue.id : null, textesPage });
   // Relecture n° 2 de la PR 366 : « reprend la conversation de Nani » et les tournures qui citent ces prénoms bloquent la réponse au client.
-  (memo as Record<string, unknown>).reprise = prenomsReprise.length ? [...new Set([...prenomsReprise, ra.responsable, "Anaïs", "Nani"].filter(Boolean))] : [];
+  (memo as Record<string, unknown>).reprise = prenomsReprise.length ? [...new Set([...prenomsReprise, ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg].filter(Boolean))] : [];
   if (prestatairesVersApporteur) (memo as Record<string, unknown>).prestatairesApporteur = prestatairesVersApporteur;
   // L'apporteur lié : son propre nom reste permis vers lui (PR 298). Tout autre nom lu ou joint est bloqué dans les deux listes.
   (memo as Record<string, unknown>).contactLie = apporteur && waLiee ? waLiee.id : null;

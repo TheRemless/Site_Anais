@@ -10,6 +10,7 @@
 // nombres, jamais un texte), et le type « partenaire » est déduit si les décisions du tri le disent déjà (reponse.ts, poserTypeDeduit).
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { MESSAGES_LUS, etatPret, pretChange, memeNumero } from "./pret.js";
+import { paysOrganisation } from "./pays.ts";
 import { faitsAvancee, entrepriseDuMessage } from "./etapes.js";
 import { signauxPartenaire, typeADeduire } from "./type-contact.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
@@ -88,7 +89,8 @@ export async function pretApresMessage(db: SupabaseClient, conversationId: strin
     }
     let signaux = null;
     if (avecType) {
-      signaux = signauxPartenaire(messages, { conv });
+      // Repères de la langue locale et de l'indicatif du pays de l'organisation (R377-02 ; vide : aucun repère de langue locale).
+      signaux = signauxPartenaire(messages, { conv, pays: await paysOrganisation(db, conv.organisation_id) });
       if (pretChange(conv.type_signaux, signaux)) patch.type_signaux = signaux;
     }
     if (Object.keys(patch).length) {

@@ -4810,3 +4810,7 @@ for (const [k, v] of Object.entries(EN_ASSISTANT_FLUIDE)) if (!(k in EN)) EN[k] 
 // Contexte d'organisation (lot L4, migration 157) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_CONTEXTE } from "./i18n-en-contexte.mjs";
 for (const [k, v] of Object.entries(EN_CONTEXTE)) if (!(k in EN)) EN[k] = v;
+
+// Consignes de l'agence pour l'assistant (lot L5) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_CONSIGNES } from "./i18n-en-consignes.mjs";
+for (const [k, v] of Object.entries(EN_CONSIGNES)) if (!(k in EN)) EN[k] = v;
