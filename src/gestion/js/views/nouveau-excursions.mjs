@@ -1,6 +1,6 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
-import { etat, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser } from "../etat.mjs";
+import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser } from "../etat.mjs";
 import { h, champ, vider } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { descriptionService, personnesTexte } from "../operations-calc.mjs";
@@ -37,7 +37,7 @@ export function nouveauDossierExcursions() {
   const nvPrenom = duClient({ id: "prenom", autocapitalize: "words", spellcheck: "false" });
   const nvNom = duClient({ id: "nom", autocapitalize: "words", spellcheck: "false", "aria-required": "true" });
   const nvTel = duClient({ id: "tel", type: "tel", inputmode: "tel", placeholder: "+33 6 00 00 00 00" });
-  const nvHotel = duClient({ id: "hotel", autocapitalize: "words", placeholder: tr(mots.exempleHotel) });
+  const nvHotel = duClient({ id: "hotel", autocapitalize: "words", placeholder: exemple("hotel") });
   const nvChambre = duClient({ id: "chambre" });
   const blocNouveau = h("div", { class: "grille-form" }, champ(tr("Prénom"), nvPrenom), champ(tr("Nom de famille"), nvNom), champ(tr("WhatsApp"), nvTel, tr("Facultatif. Avec l'indicatif du pays.")), champ(tr(mots.hotel), nvHotel), champ(tr("Chambre"), nvChambre));
   const saisieClient = selClient.noeud.querySelector("input");

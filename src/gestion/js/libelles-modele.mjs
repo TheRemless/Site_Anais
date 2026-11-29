@@ -1,5 +1,5 @@
 // Les mots du nouveau dossier selon le modèle métier (MR-15, 29.11.2026). La clé est la façon de travailler que le modèle écrit dans les
-// réglages (modeles-metier.mjs, `fonctionnement`) : jamais le nom ni le code d'une entreprise. Aucun lieu ni prénom d'une agence réelle.
+// réglages (modeles-metier.mjs, `fonctionnement`) : jamais le nom ni le code d'une entreprise. Les lieux d'exemple viennent de exemple(cle) (exemples.mjs).
 import { N_ } from "./i18n.mjs";
 
 const EXCURSIONS = {
@@ -10,7 +10,6 @@ const EXCURSIONS = {
   ajouter: N_("Ajouter un service"),
   libelleLigne: N_("Description sur la facture"),
   hotel: N_("Hôtel"),
-  exempleHotel: N_("Hotel Sunset, Beach Road"),
   exempleNote: N_("Vol, allergies, demande particulière"),
   aideNote: N_("La remarque imprimée sur le voucher se saisit avec chaque service."),
   document: N_("Facture"),
@@ -29,7 +28,6 @@ const TRANSFERTS = {
   ajouter: N_("Course du catalogue"),
   libelleLigne: N_("Libellé de la course"),
   hotel: N_("Hôtel ou adresse"),
-  exempleHotel: N_("Hotel Sunset, Beach Road"),
   exempleNote: N_("Vol, bagages volumineux, demande particulière"),
   aideNote: N_("La remarque imprimée sur la Booking confirmation se saisit avec chaque course."),
   document: N_("Réservation"),
