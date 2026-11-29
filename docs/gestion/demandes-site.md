@@ -11,8 +11,9 @@ POST https://lkxqcmzeidlyssoqmqkh.supabase.co/functions/v1/demande-site
 ```
 
 - Pas de clé, pas de jeton : la fonction est publique (`verify_jwt = false`) et se protège elle-même.
-- Origines admises : `https://secrettravelandtour.com`, `https://www.secrettravelandtour.com`, `https://zwaldtravelplanner.com` et `https://www.zwaldtravelplanner.com` (pages privées du carnet, voir « Pages du carnet de ZTP »), `http://localhost:<port>` et `http://127.0.0.1:<port>` pour les essais. Tout autre site reçoit 403. Les deux adresses de ZTP sont écrites dans le code de la fonction (`ORIGINES_CARNET`, `calc.js`) et ne comptent que pour l'organisation Zwald : elles ne passent pas par `SITE_ORIGINES`.
-- Autre client du logiciel : le secret `SITE_ORGANISATION` donne son organisation et `SITE_ORIGINES` ses adresses (https, séparées par des virgules). Sans `SITE_ORIGINES`, ce sont celles de secrettravelandtour.com.
+- Le site est reconnu par son origine (migration 159, 29.11.2026) : une ligne de la table `sites` donne l'organisation, les adresses, les marques, les pages privées et la clé Turnstile. Chez Zwald : `https://secrettravelandtour.com`, `https://www.secrettravelandtour.com`, plus les pages privées du carnet sur `https://zwaldtravelplanner.com` et `https://www.zwaldtravelplanner.com` (marque `secret`, chemin `/carnet/`, libellé « Carnet ZTP »). Tout autre site reçoit 403.
+- Autre client du logiciel : une ligne de `sites` pour son organisation, aucun déploiement. Les secrets `SITE_ORGANISATION` et `SITE_ORIGINES` ne servent plus qu'en repli transitoire (origine inconnue de la table), comme `http://localhost:<port>` et `http://127.0.0.1:<port>` pour les essais. Ils seront retirés au second temps du lot L12 (migration 175).
+- Une demande d'une page privée porte dans `demandes_site.page_privee` le libellé de sa page (« Carnet ZTP »), null sinon.
 - En-tête `Content-Type: text/plain;charset=UTF-8` (le corps reste du JSON). C'est voulu : une requête « simple » n'a pas de requête de contrôle CORS, ce qui rend l'envoi `keepalive` fiable sur iPhone. `application/json` est aussi accepté.
 - 4 096 octets au plus.
 
@@ -265,16 +266,18 @@ Ajouter dans la feuille un champ invisible pour un humain, que les robots rempli
 
 Ne pas utiliser `display: none` (certains robots l'ignorent). Le champ ne passe pas dans le message WhatsApp.
 
-## Cloudflare Turnstile (plus tard)
+## Cloudflare Turnstile, par site (migration 159)
 
-Prêt côté Gestion, éteint tant que Jérémy n'a pas donné de clé :
+Chaque site a sa clé, rangée dans Vault (chiffrée, jamais dans une table ni dans une sauvegarde en clair) :
 
-1. Jérémy crée un widget Turnstile pour `secrettravelandtour.com` (mode « Invisible » ou « Managed ») et obtient une clé de site et une clé secrète.
-2. Clé secrète posée dans Supabase : `supabase secrets set TURNSTILE_SECRET=… --project-ref lkxqcmzeidlyssoqmqkh`. Dès ce moment, un jeton envoyé est vérifié ; une demande **sans** jeton passe encore.
+1. Le client crée un widget Turnstile pour son site et obtient une clé de site et une clé secrète.
+2. L'administrateur de l'organisation pose la clé secrète : `select site_poser_turnstile('<id du site>', '<clé secrète>')` (rend `true`). Un texte vide la retire. Dès ce moment, un jeton envoyé est vérifié ; une demande **sans** jeton passe encore.
 3. Le site charge le widget (`https://challenges.cloudflare.com/turnstile/v0/api.js`) et envoie `turnstile_token`.
-4. Quand tout marche, `supabase secrets set TURNSTILE_OBLIGATOIRE=1` rend le jeton obligatoire.
+4. Quand tout marche, `update sites set turnstile_obligatoire = true where id = '<id du site>'` rend le jeton obligatoire (pris en compte en une minute).
 
-Le widget ne doit pas retarder WhatsApp : si le jeton n'est pas prêt au moment de l'envoi, envoyer sans jeton (tant que `TURNSTILE_OBLIGATOIRE` n'est pas à 1).
+Repli transitoire : tant que le site de Zwald n'a pas de clé dans Vault, les secrets `TURNSTILE_SECRET` et `TURNSTILE_OBLIGATOIRE` valent pour l'organisation de `SITE_ORGANISATION` seulement, jamais pour un autre client.
+
+Le widget ne doit pas retarder WhatsApp : si le jeton n'est pas prêt au moment de l'envoi, envoyer sans jeton (tant que le jeton n'est pas obligatoire).
 
 ## Données personnelles
 

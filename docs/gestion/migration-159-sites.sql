@@ -96,7 +96,8 @@ create trigger controler_site before insert or update on sites for each row exec
 -- 2. Droits : l'administrateur de l'organisation lit et règle ses sites ; personne d'autre, et jamais le public (les fonctions passent par la clé de service).
 alter table sites enable row level security;
 revoke all on sites from anon, authenticated;
-grant select (id, organisation_id, nom, origines, marques, sections, pages_privees, turnstile_obligatoire, actif, created_at, updated_at) on sites to authenticated;
+-- Lecture de toute la ligne (l'écran lit « * ») : turnstile_secret_id n'est qu'une référence, la clé ne se lit que par site_turnstile (clé de service).
+grant select on sites to authenticated;
 grant insert (organisation_id, nom, origines, marques, sections, pages_privees, turnstile_obligatoire, actif) on sites to authenticated;
 grant update (nom, origines, marques, sections, pages_privees, turnstile_obligatoire, actif) on sites to authenticated;
 grant delete on sites to authenticated;

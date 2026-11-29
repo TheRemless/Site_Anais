@@ -11,6 +11,8 @@ GET https://lkxqcmzeidlyssoqmqkh.supabase.co/functions/v1/bandeau-site
 ```
 
 - Publique, sans clé. `Access-Control-Allow-Origin: *` (aucune donnée privée).
+- Le site est reconnu par `?site=<identifiant de sa ligne sites>` (conseillé : une seule adresse en cache pour tous les visiteurs), sinon par l'origine de la page (`Origin`, réponse `Vary: Origin`), comme `demande-site` (migration 159). Seuls les bandeaux des marques de ce site partent. Sans site reconnu : liste vide ; le secret `SITE_ORGANISATION` sert encore de repli transitoire pour un appel sans paramètre ni origine connue (retiré au second temps du lot L12).
+- Les sections qu'un bandeau peut viser sont celles du site (`sites.sections`) ; une organisation sans site garde `islands, activities, transfers, rental, taxi`.
 - `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=300` : « Éteindre » dans Gestion se voit sur le site en une minute environ.
 - En cas de panne, la fonction répond 200 avec une liste vide : le site n'affiche simplement rien.
 

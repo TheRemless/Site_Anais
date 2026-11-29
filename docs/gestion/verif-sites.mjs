@@ -113,7 +113,7 @@ ok(!(await essaie("anon", null, "select 1 from sites")).ok, "le public ne lit pa
 ok((await comme("marc", `update sites set nom = 'pris' where organisation_id = '${ZWALD}'`)).n === 0, "Marc ne modifie pas le site de Zwald");
 ok((await comme("marc", `delete from sites where organisation_id = '${ZWALD}'`)).n === 0, "ni ne le supprime");
 ok(!(await comme("marc", `update sites set turnstile_secret_id = gen_random_uuid() where id = '${idB}'`)).ok, "personne ne pointe la référence Turnstile à la main");
-ok(!(await comme("marc", "select turnstile_secret_id from sites")).ok, "la référence Turnstile n'est pas lisible par l'écran");
+ok((await comme("marc", "select * from sites")).ok, "l'écran lit toute la ligne (select *, comme l'API après une écriture)");
 
 console.log("== Site trouvé par son origine (clé de service) ==");
 const parOrigine = async (o) => (await service("select * from site_de_l_origine($1)", [o])).rows;
@@ -140,6 +140,7 @@ ok((await un("select turnstile_secret_id is not null x from sites where id = $1"
 ok((await service("select site_turnstile($1) k", [idB])).rows[0].k === "0x4AAAAAAAtestcleB", "la fonction (clé de service) lit la clé");
 ok((await service("select site_turnstile($1) k", [sZ.id])).rows[0].k === null, "le site de Zwald n'a pas de clé : rien");
 ok(!(await comme("marc", "select site_turnstile($1)", [idB])).ok, "un connecté ne lit jamais la clé, même la sienne");
+ok(!(await comme("marc", "select d.decrypted_secret from sites s join vault.decrypted_secrets d on d.id = s.turnstile_secret_id")).ok, "ni par la référence lue dans sa ligne");
 ok((await comme("marc", "select site_poser_turnstile($1, '0x4AAAAAAAnouvelle')", [idB])).ok && (await un("select count(*)::int n from vault.secrets")).n === 1, "changer la clé met à jour le même secret");
 ok(!(await comme("marc", "select site_poser_turnstile($1, 'x'' or 1=1 --')", [idB])).ok, "une clé mal formée est refusée");
 ok((await comme("marc", "select site_poser_turnstile($1, '') r", [idB])).rows?.[0]?.r === false && (await un("select count(*)::int n from vault.secrets")).n === 0, "la retirer efface le secret");
