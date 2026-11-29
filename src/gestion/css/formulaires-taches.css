@@ -1,0 +1,32 @@
+/* Formulaires et tâches (audit du 29.11.2026 : MR-14, MV-04). Chargée par js/feuille-formulaires.mjs, après app.css.
+   Les jetons --cible et --rayon-… sont ceux de la PR 371 : leur valeur de repli est à retirer après sa fusion. */
+
+/* ---- Erreurs ------------------------------------------------------------------------------------------------------ */
+.resume-erreurs { margin: 0 0 20px; padding: 12px 16px 4px; border: 1px solid var(--danger); border-left-width: 4px; border-radius: var(--rayon-carte, 12px); background: var(--danger-fond); }
+.resume-erreurs[hidden] { display: none; }
+.resume-erreurs-titre { margin: 0 0 4px; font-weight: 700; color: var(--danger); }
+.resume-erreurs ul { margin: 0; padding: 0; list-style: none; }
+.resume-erreurs a { display: flex; align-items: center; min-height: var(--cible, 44px); padding-block: 6px; color: var(--danger); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.formulaire-dossier .erreur-champ, .formulaire-tache .erreur-champ, .tache-form .erreur-champ { margin-top: 6px; }
+.formulaire-dossier .ajouts + .erreur-champ, .formulaire-dossier fieldset > .erreur-champ { margin: 4px 0 12px; }
+button[data-invalide] { outline: 2px solid var(--danger); outline-offset: 2px; }
+button[data-invalide]:focus-visible { outline-width: 3px; }
+/* Le champ amené à l'écran (clavier, lien du résumé) garde son libellé sous l'en-tête collant. */
+.formulaire-dossier :is(input, select, textarea, button), .tache-form :is(input, select) { scroll-margin-top: calc(var(--haut-barre, 56px) + 40px); scroll-margin-bottom: calc(var(--barre-basse, 0px) + 48px); }
+.erreur-envoi p { margin: 0 0 12px; padding: 12px 16px; border: 1px solid var(--danger); border-radius: var(--rayon-carte, 12px); background: var(--danger-fond); color: var(--danger); font-weight: 600; }
+.formulaire-dossier > .aide[role="status"]:empty, .tache-form > .aide[role="status"]:empty, .formulaire-tache > .aide[role="status"]:empty { display: none; }
+
+/* ---- Enregistrement en cours -------------------------------------------------------------------------------------- */
+button.en-cours::after { content: ""; display: inline-block; width: 1em; height: 1em; margin-left: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-top-color: transparent; border-radius: var(--rayon-puce, 999px); animation: formulaire-attente 0.9s linear infinite; }
+@keyframes formulaire-attente { to { transform: rotate(360deg); } }
+
+/* ---- Cibles ------------------------------------------------------------------------------------------------------- */
+.formulaire-dossier .petit, .formulaire-dossier .combo-choisi .lien, .formulaire-dossier .carte-ligne-tete .lien, .formulaire-dossier .demande-client button,
+.tache-boutons .petit, .tache-boutons .lien, .rappels-rapides .petit { min-height: var(--cible, 44px); }
+.formulaire-dossier .combo-choisi .lien, .formulaire-dossier .carte-ligne-tete .lien, .tache-boutons .lien { display: inline-flex; align-items: center; justify-content: center; min-width: var(--cible, 44px); }
+
+.formulaire-dossier .creation-voucher > summary { min-height: var(--cible, 44px); padding-block: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  button.en-cours::after { animation: none; }
+}

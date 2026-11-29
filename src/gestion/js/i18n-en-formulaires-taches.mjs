@@ -1,11 +1,24 @@
 // Formulaires et tâches (audit du 29.11.2026 : MR-14, MR-15, MV-04) : traductions anglaises, à part.
 export const EN_FORMULAIRES_TACHES = {
+  "{n} points à corriger": "{n} things to fix",
+  "{n} points à corriger avant de créer": "{n} things to fix before creating",
+  "L'enregistrement est long. Gardez cet écran ouvert.": "Saving is taking a while. Keep this screen open.",
+  "Saisissez un nombre entier, {min} ou plus.": "Enter a whole number, {min} or more.",
+  "Saisissez un nombre, {min} ou plus.": "Enter a number, {min} or more.",
+  "Complétez la date, ou videz le champ.": "Complete the date, or clear the field.",
+  "Complétez l'heure, ou videz le champ.": "Complete the time, or clear the field.",
+  "Choisissez un client dans la liste, ou créez-en un.": "Pick a client from the list, or create one.",
+  "Indiquez le nom de famille du client.": "Enter the client's last name.",
+  "Connexion impossible : rien de ce que vous avez saisi n'est perdu. Vérifiez le réseau, puis réessayez.": "No connection: nothing you typed is lost. Check the network, then try again.",
   "Courses": "Rides",
   "Ajoutez au moins une course.": "Add at least one ride.",
   "Vol, bagages volumineux, demande particulière": "Flight, bulky luggage, special request",
   "Nom de famille": "Last name",
   "Facultatif. Avec l'indicatif du pays.": "Optional. With the country code.",
+  "Retirer « {titre} »": "Remove “{titre}”",
   "Texte vu par le client. Modifiable.": "Text seen by the client. Editable.",
+  "Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.": "File {ref} was created, but saving was interrupted. Open it to complete it.",
+  "Vérification…": "Checking…",
 };
 
 // Libellés de i18n-en.mjs rendus plus justes ici (le texte français ne change pas) : « For » ne disait pas qu'il s'agit de l'échéance.

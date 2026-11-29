@@ -1,8 +1,130 @@
-// MR-15 (audit du 29.11.2026) : libellés par modèle métier.
+// MR-14 et MR-15 (audit du 29.11.2026) : validation champ par champ, ordre des erreurs, garde de double envoi, reprise après un échec,
+// libellés par modèle métier. Données inventées.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+const calc = () => import("../src/gestion/js/formulaires-calc.mjs");
 const libelles = () => import("../src/gestion/js/libelles-modele.mjs");
+
+test("client : choisir ou créer ; le message dit quoi faire, selon ce qui est tapé", async () => {
+  const { erreurClient, erreurNomClient } = await calc();
+  assert.equal(erreurClient({ choisi: "c1" }), "");
+  assert.equal(erreurClient({ nouveau: true }), "");
+  assert.equal(erreurClient({}), "Choisissez un client, ou créez-en un.");
+  assert.equal(erreurClient({ tape: " Jan " }), "Choisissez un client dans la liste, ou créez-en un.");
+  assert.equal(erreurNomClient("  "), "Indiquez le nom de famille du client.");
+  assert.equal(erreurNomClient("Example"), "");
+});
+
+test("téléphone : facultatif, refusé sans indicatif, l'erreur disparaît dès que le numéro devient valide", async () => {
+  const { erreurTelephone } = await calc();
+  assert.equal(erreurTelephone(""), "");
+  assert.match(erreurTelephone("079 123 45 67"), /indicatif/);
+  assert.notEqual(erreurTelephone("+41 7"), "");
+  assert.equal(erreurTelephone("+41 79 123 45 67"), "");
+});
+
+test("nombres : vide accepté, négatif, décimale d'un nombre de personnes et saisie illisible refusés", async () => {
+  const { erreurNombre } = await calc();
+  assert.equal(erreurNombre("", { entier: true }), "");
+  assert.equal(erreurNombre("2", { entier: true }), "");
+  assert.equal(erreurNombre("-1", { entier: true }), "Saisissez un nombre entier, 0 ou plus.");
+  assert.equal(erreurNombre("1.5", { entier: true }), "Saisissez un nombre entier, 0 ou plus.");
+  assert.equal(erreurNombre(0, { min: 1, entier: true }), "Saisissez un nombre entier, 1 ou plus.");
+  assert.equal(erreurNombre("12,5"), "", "un prix à décimales est un prix");
+  assert.equal(erreurNombre("-3"), "Saisissez un nombre, 0 ou plus.");
+  assert.equal(erreurNombre("", { illisible: true }), "Saisissez un nombre.");
+  assert.equal(erreurNombre("deux"), "Saisissez un nombre.");
+});
+
+test("date et heure à moitié saisies : le message dit de compléter ou de vider", async () => {
+  const { erreurNavigateur } = await calc();
+  assert.equal(erreurNavigateur({ type: "date", illisible: true }), "Complétez la date, ou videz le champ.");
+  assert.equal(erreurNavigateur({ type: "time", illisible: true }), "Complétez l'heure, ou videz le champ.");
+  assert.equal(erreurNavigateur({ type: "text", motif: true }), "Saisissez un nombre entier, 0 ou plus.");
+  assert.equal(erreurNavigateur({ type: "date" }), "");
+});
+
+test("numéro : manquant, déjà pris, refusé par la base tant qu'il n'a pas changé", async () => {
+  const { erreurNumero } = await calc();
+  const existe = (r) => r === "2026-0001";
+  assert.equal(erreurNumero(" ", { manquant: "Indiquez le numéro de facture." }), "Indiquez le numéro de facture.");
+  assert.equal(erreurNumero("2026-0001", { existe }), "Ce numéro existe déjà. Modifiez-le.");
+  const refus = { valeur: "2026-0002", message: "Ce numéro existe déjà. Modifiez-le." };
+  assert.equal(erreurNumero("2026-0002", { existe, refus }), refus.message);
+  assert.equal(erreurNumero("2026-0003", { existe, refus }), "");
+});
+
+test("services : tous les champs bloquants de tous les services, dans l'ordre", async () => {
+  const { erreursServices } = await calc();
+  const r = erreursServices([
+    { ligneIds: ["a"], details: {} },
+    { ligneIds: ["b"], details: { type_trajet: "retour_depart", duree_h: "trois" } },
+    { ligneIds: ["c"], details: {}, siegesRequis: true, personnes: { adultes: 2, enfants: 1 } },
+  ]);
+  assert.deepEqual(r.map((e) => [e.index, e.ligneIds[0], e.suffixe]), [[1, "b", "programme-trajet"], [1, "b", "duree-h"], [2, "c", "sieges"]]);
+});
+
+test("double envoi : tant qu'un envoi court, les suivants sont ignorés ; après un échec, on peut réessayer", async () => {
+  const { gardeEnvoi } = await calc();
+  const garde = gardeEnvoi();
+  let n = 0;
+  let finir;
+  const premier = garde.lancer(() => new Promise((r) => { n++; finir = r; }));
+  assert.equal(garde.occupe, true);
+  assert.equal(await garde.lancer(async () => n++), false);
+  assert.equal(await garde.lancer(async () => n++), false);
+  finir();
+  assert.equal(await premier, true);
+  assert.equal(n, 1);
+  await assert.rejects(garde.lancer(async () => { throw new Error("coupure"); }));
+  assert.equal(garde.occupe, false);
+  assert.equal(await garde.lancer(async () => n++), true);
+  assert.equal(n, 2);
+});
+
+test("échec d'enregistrement : une coupure de réseau se dit en clair, le reste garde son message", async () => {
+  const { messageEchec, estDoublon } = await calc();
+  for (const m of ["Failed to fetch", "TypeError: Load failed", "NetworkError when attempting to fetch resource."]) assert.match(messageEchec(new Error(m)), /rien de ce que vous avez saisi n'est perdu/, m);
+  assert.equal(messageEchec(new Error("droit refusé")), "Enregistrement impossible : droit refusé");
+  assert.equal(estDoublon(new Error('duplicate key value violates unique constraint "dossiers_ref"')), true);
+  assert.equal(estDoublon(new Error("Failed to fetch")), false);
+});
+
+test("reprise : le client et le dossier déjà écrits par l'essai raté sont réutilisés, jamais ceux d'avant", async () => {
+  const { aReprendre } = await calc();
+  const avant = { clients: new Set(["ancien"]), dossiers: new Set(["d-ancien"]) };
+  const nouveau = { prenom: "Ada ", nom: "Example", telephone: "+41 79 123 45 67" };
+  const homonyme = { id: "ancien", prenom: "Ada", nom: "Example", telephone: "+41791234567" };
+  // Rien d'écrit : rien à reprendre, même avec un homonyme ancien.
+  assert.deepEqual(aReprendre({ avant, clients: [homonyme], nouveau, ref: "F-2" }), { clientId: "", dossier: null });
+  // Le client seul a été écrit : il est réutilisé.
+  const cree = { ...homonyme, id: "neuf" };
+  assert.deepEqual(aReprendre({ avant, clients: [homonyme, cree], nouveau, ref: "F-2" }), { clientId: "neuf", dossier: null });
+  // Le dossier aussi : on l'ouvre au lieu d'en créer un second.
+  const dossier = { id: "d-neuf", ref: "F-2", client_id: "neuf" };
+  assert.equal(aReprendre({ avant, clients: [cree], dossiers: [dossier], nouveau, ref: "F-2" }).dossier, dossier);
+  // Un dossier au même numéro pour un autre client n'est pas le nôtre ; un dossier d'avant non plus.
+  assert.equal(aReprendre({ avant, clients: [cree], dossiers: [{ ...dossier, client_id: "x" }], nouveau, ref: "F-2" }).dossier, null);
+  assert.equal(aReprendre({ avant, dossiers: [{ id: "d-ancien", ref: "F-2", client_id: "c1" }], clientChoisi: "c1", ref: "F-2" }).dossier, null);
+});
+
+test("défilement : sous l'en-tête collant ; à la souris seulement si le champ est hors de vue, au toucher toujours en haut", async () => {
+  const { cibleDefilement } = await calc();
+  assert.equal(cibleDefilement({ haut: 200, bas: 270, y: 500, enTete: 56, hauteur: 844 }), null);
+  assert.equal(cibleDefilement({ haut: 200, bas: 270, y: 500, enTete: 56, hauteur: 844, tactile: true }), 500 + 200 - 56 - 16);
+  assert.equal(cibleDefilement({ haut: 20, bas: 90, y: 500, enTete: 56, hauteur: 844 }), 448);
+  assert.equal(cibleDefilement({ haut: 800, bas: 870, y: 0, enTete: 56, piedFixe: 64, hauteur: 844 }), 728);
+  assert.equal(cibleDefilement({ haut: 10, bas: 80, y: 0, enTete: 56, hauteur: 400 }), null, "déjà tout en haut : rien à faire");
+});
+
+test("attente : le libellé montré reste 400 ms au moins ; non montré, aucune attente", async () => {
+  const { attenteRestante, ATTENTE } = await calc();
+  assert.deepEqual(ATTENTE, { apres: 200, minimum: 400, long: 10000 });
+  assert.equal(attenteRestante(null, 1000), 0);
+  assert.equal(attenteRestante(1000, 1100), 300);
+  assert.equal(attenteRestante(1000, 2000), 0);
+});
 
 test("libellés par modèle métier : ils suivent la façon de travailler des modèles, jamais une entreprise", async () => {
   const { libellesDossier, LIBELLES_DOSSIER } = await libelles();
@@ -26,6 +148,7 @@ test("libellés : chaque mot d'écran a son anglais, « Last name » pour le nom
   const { LIBELLES_DOSSIER } = await libelles();
   for (const mots of Object.values(LIBELLES_DOSSIER)) for (const v of Object.values(mots)) if (typeof v === "string") assert.ok(EN[v], v);
   assert.equal(EN["Nom de famille"], "Last name");
+  assert.equal(EN["Indiquez le nom de famille du client."], "Enter the client's last name.");
   assert.equal(EN["Pour le"], "Due date");
   assert.equal(EN["Pour le {date}"], "Due {date}");
 });

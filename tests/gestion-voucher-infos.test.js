@@ -257,7 +257,9 @@ test("relecture 4 : la création complète contrôle les sièges (10 au plus, ch
   assert.equal(siegesIncomplets([{ ...p[0], details: { sans_siege: true } }, p[1]]), null);
   assert.equal(siegesIncomplets([{ ...p[0], sieges: 6, details: { sieges_bebe: 5 } }]).code, "e_sieges_max");
   assert.equal(avecSiegesRequis([tour], [{ ligneIds: ["l3"], details: {} }], { taxi: true })[0].siegesRequis, true, "chez Taxi, toute course");
-  assert.match(lire("src/gestion/js/views/nouveau-excursions.mjs"), /trajetIncomplet\(parService\) \|\| siegesIncomplets\(parService\)/);
+  // La création complète refuse les deux : le trajet de retour incomplet et les sièges à choisir (formulaires-calc.mjs).
+  const { erreursServices } = await import("../src/gestion/js/formulaires-calc.mjs");
+  assert.deepEqual(erreursServices([{ ...p[0], ligneIds: ["l1"] }, { ligneIds: ["l2"], details: { type_trajet: "retour_depart" } }]).map((e) => [e.index, e.suffixe, e.code]), [[0, "sieges", "e_sieges_choix"], [1, "programme-trajet", "e_programme"]]);
 });
 
 test("relecture 5 : demande collée et formulaire du site, « Baby seat needed » et « Child seat needed » donnent un siège, les bagages vont sur le voucher", async () => {

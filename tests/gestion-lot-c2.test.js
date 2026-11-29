@@ -106,13 +106,15 @@ test("n° 66 : le droit « Fusionner deux fiches » existe, suppose de modifier 
 });
 
 // ---- n° 67 : nouveau client depuis un nouveau dossier ------------------------------------------------------------------
-test("n° 67 : le nom tapé est repris et le téléphone sans indicatif est refusé, comme sur la fiche client", () => {
+test("n° 67 : le nom tapé est repris et le téléphone sans indicatif est refusé, comme sur la fiche client", async () => {
   assert.deepEqual(identiteDepuisSaisie("  Jane   Example "), { prenom: "Jane", nom: "Example" });
   assert.equal(verifierNouveauClient({ nom: "Example", telephone: "081 234 5678" }).raison, "sans_indicatif");
   assert.equal(verifierNouveauClient({ nom: "Example", telephone: "+66 81 234 5678" }).valeurs.telephone, "+66812345678");
   const ecran = fs.readFileSync(new URL("../src/gestion/js/views/nouveau-excursions.mjs", import.meta.url), "utf8");
   assert.match(ecran, /identiteDepuisSaisie\(selClient\.texteSaisi\)/, "l'écran Excursions reprend le nom tapé");
-  assert.match(ecran, /verifierNouveauClient\(/, "et contrôle l'indicatif");
+  const { erreurTelephone } = await import("../src/gestion/js/formulaires-calc.mjs");
+  assert.match(erreurTelephone("081 234 5678"), /indicatif/, "et contrôle l'indicatif");
+  assert.equal(erreurTelephone("+66 81 234 5678"), "");
   const creation = fs.readFileSync(new URL("../src/gestion/js/views/creation-excursions.mjs", import.meta.url), "utf8");
   assert.match(creation, /verifierTelephoneClient\(telephone, ""\)/, "la création (aussi par « Coller une demande ») refuse un numéro sans indicatif, même sans nom");
 });

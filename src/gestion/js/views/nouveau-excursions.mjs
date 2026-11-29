@@ -1,7 +1,7 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
-import { etat, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes } from "../etat.mjs";
-import { h, champ, toast, vider, erreurChamp } from "../ui.mjs";
+import { etat, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser } from "../etat.mjs";
+import { h, champ, vider } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { descriptionService, personnesTexte } from "../operations-calc.mjs";
 import { vide } from "./commun.mjs";
@@ -13,10 +13,12 @@ import { creerDossierExcursions, langueDocuments, refProposee as refPropose, ref
 import { lireBrouillon, viderBrouillon } from "./demande.mjs";
 import { clientsProches } from "../demande-calc.mjs";
 import { tr } from "../i18n.mjs";
-import { identiteDepuisSaisie, verifierNouveauClient, messageTelephone } from "../client-calc.mjs";
-import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreation, blocOuvert, libelleCourseSuivi, boutsDuTrajet, trajetIncomplet, siegesIncomplets, avecSiegesRequis } from "../creation-voucher-calc.mjs";
+import { identiteDepuisSaisie } from "../client-calc.mjs";
+import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreation, blocOuvert, libelleCourseSuivi, boutsDuTrajet, avecSiegesRequis } from "../creation-voucher-calc.mjs";
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { ouvrirCourseLibre } from "./course-libre.mjs";
+import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire.mjs";
+import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublon, messageEchec } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
 
 export function nouveauDossierExcursions() {
@@ -30,12 +32,16 @@ export function nouveauDossierExcursions() {
   // Une demande collée peut avoir reconnu un client déjà connu.
   const demande = params.get("demande") ? lireBrouillon() : null;
   const selClient = selecteurClient({ valeur: params.get("client") || (demande && demande.client_id) || "", avecNouveau: peut("clients.ecrire"), surChangement: () => majClient() });
-  const nvPrenom = h("input", { id: "prenom", autocomplete: "given-name" });
-  const nvNom = h("input", { id: "nom", autocomplete: "family-name" });
-  const nvTel = h("input", { id: "tel", type: "tel", inputmode: "tel", autocomplete: "off", placeholder: "+33 6 00 00 00 00" });
-  const nvHotel = h("input", { id: "hotel", autocomplete: "off", placeholder: tr(mots.exempleHotel) });
-  const nvChambre = h("input", { id: "chambre", autocomplete: "off" });
+  // Les coordonnées sont celles d'un client, pas de la personne qui saisit : aucun remplissage automatique du navigateur.
+  const duClient = (attrs) => h("input", { autocomplete: "off", enterkeyhint: "go", ...attrs });
+  const nvPrenom = duClient({ id: "prenom", autocapitalize: "words", spellcheck: "false" });
+  const nvNom = duClient({ id: "nom", autocapitalize: "words", spellcheck: "false", "aria-required": "true" });
+  const nvTel = duClient({ id: "tel", type: "tel", inputmode: "tel", placeholder: "+33 6 00 00 00 00" });
+  const nvHotel = duClient({ id: "hotel", autocapitalize: "words", placeholder: tr(mots.exempleHotel) });
+  const nvChambre = duClient({ id: "chambre" });
   const blocNouveau = h("div", { class: "grille-form" }, champ(tr("Prénom"), nvPrenom), champ(tr("Nom de famille"), nvNom), champ(tr("WhatsApp"), nvTel, tr("Facultatif. Avec l'indicatif du pays.")), champ(tr(mots.hotel), nvHotel), champ(tr("Chambre"), nvChambre));
+  const saisieClient = selClient.noeud.querySelector("input");
+  if (saisieClient) for (const [k, v] of [["enterkeyhint", "go"], ["autocapitalize", "words"], ["spellcheck", "false"]]) saisieClient.setAttribute(k, v);
   // Un client qui existe déjà (même téléphone ou même nom) : on le propose avant d'en créer un second.
   const doublon = h("p", { class: "demande-client", role: "status", hidden: true });
   const chercherDoublon = () => {
@@ -45,8 +51,11 @@ export function nouveauDossierExcursions() {
     doublon.replaceChildren(h("span", null, x.raison === "telephone" ? tr("Ce numéro est déjà celui de {nom}.", { nom: nomClient(x.client) }) : tr("Un client porte déjà ce nom : {nom}.", { nom: nomClient(x.client) })), h("button", { class: "secondaire petit", type: "button", onclick: () => selClient.choisirId(x.client.id) }, tr("Utiliser ce client")));
   };
   for (const i of [nvPrenom, nvNom, nvTel]) i.addEventListener("input", chercherDoublon);
+  let controle = null; // l'affichage des erreurs, posé une fois le formulaire construit
   const majClient = () => {
     blocNouveau.hidden = !selClient.nouveau;
+    // Après le choix : les erreurs des champs masqués s'en vont, celle du choix aussi.
+    if (controle) queueMicrotask(controle.rafraichir);
     if (!selClient.nouveau) return void (doublon.hidden = true);
     // Le nom tapé dans la recherche est repris (prénom et nom séparés), sans écraser ce qui est déjà écrit dans ces champs.
     if (!nvPrenom.value && !nvNom.value && selClient.texteSaisi) {
@@ -91,8 +100,9 @@ export function nouveauDossierExcursions() {
   // Adultes et enfants du dossier (Secret, contrôle du 17.11.2026, D8) : le prix enfant et le nombre de personnes servent dès l'ajout d'un service,
   // et un service sans tarif enfant ou par véhicule compte les enfants du dossier. Une demande collée les préremplit.
   const pDemande = (demande && demande.personnes) || {};
-  const nbAdultes = h("input", { id: "nd-adultes", type: "number", min: "0", step: "1", inputmode: "numeric", value: pDemande.adultes ?? "" });
-  const nbEnfants = h("input", { id: "nd-enfants", type: "number", min: "0", step: "1", inputmode: "numeric", value: pDemande.enfants ?? "" });
+  const nombre = (attrs) => h("input", { type: "number", min: "0", step: "1", inputmode: "numeric", autocomplete: "off", enterkeyhint: "go", ...attrs });
+  const nbAdultes = nombre({ id: "nd-adultes", value: pDemande.adultes ?? "" });
+  const nbEnfants = nombre({ id: "nd-enfants", value: pDemande.enfants ?? "" });
   const personnesSaisies = () => {
     const a = Math.max(0, Math.floor(Number(nbAdultes.value) || 0));
     const e = Math.max(0, Math.floor(Number(nbEnfants.value) || 0));
@@ -106,17 +116,41 @@ export function nouveauDossierExcursions() {
   // Service hors catalogue à prix de groupe (18.11.2026) : pas de quantité, le prix est le total ; ses participants restent modifiables.
   const parGroupeLibre = (l) => !!l.libre && l.par === "grp";
   // Prix par personne hors catalogue : la quantité suit les participants tant qu'elle était leur nombre.
-  const changerParticipants = (l, cle, valeur) => {
+  const changerParticipants = (l, cle, entree) => {
+    const valeur = entree.value;
+    // Un nombre refusé reste dans le champ, avec son message : rien n'est corrigé en silence.
+    if (erreurNombre(valeur, { entier: true, illisible: entree.validity && entree.validity.badInput })) return;
     const avant = { adultes: 0, enfants: 0, ...(l.personnes || {}) };
     const apres = { ...avant, [cle]: Math.max(0, Math.floor(Number(valeur) || 0)) };
     if (l.par === "pp" && Number(l.qte) === avant.adultes + avant.enfants && apres.adultes + apres.enfants > 0) l.qte = apres.adultes + apres.enfants;
     if (apres.adultes + apres.enfants) l.personnes = { adultes: apres.adultes, enfants: apres.enfants };
     else delete l.personnes;
-    dessiner();
+    redessiner();
   };
   const liste = h("div");
   const total = h("p", { class: "total-edition" });
+  // Redessin après une saisie dans une ligne : au tour suivant (le focus a fini de se déplacer), et pour une date en cours de frappe, quand
+  // on la quitte seulement (la redessiner à chaque chiffre de l'année interromprait la saisie).
+  let aDessiner = null;
+  function redessiner() {
+    if (aDessiner) return;
+    // Après le relâchement d'un clic en cours : le bouton visé n'est pas remplacé sous la souris.
+    aDessiner = true;
+    apresLeClic(() => {
+      if (!aDessiner) return;
+      const a = document.activeElement;
+      if (a && a.type === "date" && liste.contains(a)) {
+        aDessiner = null;
+        return void a.addEventListener("blur", redessiner, { once: true });
+      }
+      dessiner();
+    });
+  }
+  const vidangerDessin = () => aDessiner && dessiner();
   function dessiner() {
+    aDessiner = null;
+    // Le champ qui a le curseur le retrouve après le redessin.
+    const actif = document.activeElement && liste.contains(document.activeElement) ? document.activeElement.id : "";
     vider(liste);
     if (!lignes.length) liste.append(h("p", { class: "vide-court" }, tr(mots.aucunService)));
     // La description sur la facture se recalcule (prestation, personnes, date) tant qu'elle n'a pas été corrigée à la main.
@@ -137,13 +171,13 @@ export function nouveauDossierExcursions() {
         h(
           "div",
           { class: "carte-ligne" },
-          h("div", { class: "carte-ligne-tete" }, h("strong", { id: `s${i}-titre` }, l.kind === "texte" ? tr("Note") : l.titre || l.libelle), h("span", { class: "calc" }, l.kind === "texte" ? "" : formatMontant((Number(l.unite) || 0) * (Number(l.qte) || 0))), h("span", { class: "outils" }, h("button", { class: "lien danger-texte", type: "button", onclick: () => (lignes.splice(i, 1), dessiner()) }, tr("Retirer")))),
+          h("div", { class: "carte-ligne-tete" }, h("strong", { id: `s${i}-titre` }, l.kind === "texte" ? tr("Note") : l.titre || l.libelle), h("span", { class: "calc" }, l.kind === "texte" ? "" : formatMontant((Number(l.unite) || 0) * (Number(l.qte) || 0))), h("span", { class: "outils" }, h("button", { class: "lien danger-texte", type: "button", id: `s${i}-retirer`, "aria-label": tr("Retirer « {titre} »", { titre: l.kind === "texte" ? tr("Note") : l.titre || l.libelle }), onclick: () => retirer(i) }, tr("Retirer")))),
           l.kind === "texte"
             ? h("p", { class: "aide" }, l.libelle)
             : [
-                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", value: l.date_service || "", onchange: (e) => ((l.date_service = e.target.value || null), dessiner()) })), parGroupeLibre(l) ? null : champ(tr("Quantité"), h("input", { id: `s${i}-q`, type: "number", min: "1", step: "1", inputmode: "numeric", value: l.qte, onchange: (e) => ((l.qte = Number(e.target.value) || 1), dessiner()) })), champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), h("input", { id: `s${i}-p`, type: "number", min: "0", step: "1", inputmode: "numeric", value: l.unite ?? "", disabled: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }), title: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: (e) => ((l.unite = e.target.value === "" ? null : Number(e.target.value)), dessiner()) }))),
-                l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), h("input", { id: `s${i}-a`, type: "number", min: "0", step: "1", inputmode: "numeric", value: (l.personnes && l.personnes.adultes) || 0, onchange: (e) => changerParticipants(l, "adultes", e.target.value) })), champ(tr("Enfants"), h("input", { id: `s${i}-e`, type: "number", min: "0", step: "1", inputmode: "numeric", value: (l.personnes && l.personnes.enfants) || 0, onchange: (e) => changerParticipants(l, "enfants", e.target.value) }))) : null,
-                champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
+                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), nombre({ id: `s${i}-p`, step: "any", inputmode: "decimal", value: l.unite ?? "", disabled: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }), title: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.unite = e.target.value === "" ? null : Number(e.target.value); redessiner(); } }))),
+                l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nombre({ id: `s${i}-a`, value: (l.personnes && l.personnes.adultes) || 0, onchange: (e) => changerParticipants(l, "adultes", e.target) })), champ(tr("Enfants"), nombre({ id: `s${i}-e`, value: (l.personnes && l.personnes.enfants) || 0, onchange: (e) => changerParticipants(l, "enfants", e.target) }))) : null,
+                champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, autocomplete: "off", enterkeyhint: "go", value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
                 blocVoucher(l),
               ]
         )
@@ -151,77 +185,160 @@ export function nouveauDossierExcursions() {
     );
     const somme = lignes.filter((l) => l.kind !== "texte").reduce((s, l) => s + (Number(l.unite) || 0) * (Number(l.qte) || 0), 0);
     total.textContent = !lignes.length ? "" : tr(mots.total, { montant: formatMontant(somme) });
+    // Les champs partagés du voucher : pas de remplissage automatique (ce sont les données d'un client), Entrée envoie le formulaire.
+    for (const x of liste.querySelectorAll('.creation-voucher input:not([type="checkbox"])')) {
+      x.setAttribute("autocomplete", "off");
+      x.setAttribute("enterkeyhint", "go");
+    }
+    if (actif) {
+      const x = document.getElementById(actif);
+      if (x) x.focus({ preventScroll: true });
+    }
+    if (controle) controle.rafraichir();
+  }
+  // Service retiré : le focus passe au suivant, sinon au précédent, sinon au bouton d'ajout.
+  function retirer(i) {
+    lignes.splice(i, 1);
+    dessiner();
+    const suite = document.getElementById(`s${Math.min(i, lignes.length - 1)}-retirer`) || document.getElementById("nd-ajouter");
+    if (suite) suite.focus({ preventScroll: true });
   }
   dessiner();
 
-  const ref = h("input", { id: "ref", value: refPropose(regl) });
+  const ref = h("input", { id: "ref", value: refPropose(regl), autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go", "aria-required": "true" });
   const refProposee = ref.value;
   // Note interne du dossier (`dossiers.notes`, 19.11.2026) : la même que « Coller une confirmation » et l'écran de Mook, jamais imprimée.
-  const notes = h("textarea", { id: "notes", rows: 2, placeholder: tr(mots.exempleNote) });
+  const notes = h("textarea", { id: "notes", rows: 2, enterkeyhint: "enter", placeholder: tr(mots.exempleNote) });
   if (demande) notes.value = demande.notes;
-  const erreur = h("p", { class: "erreur-form", role: "alert" });
+  // Échec de l'enregistrement : le message près du bouton, tout ce qui est saisi reste.
+  const erreur = h("div", { class: "erreur-envoi", role: "alert" });
+  const patience = h("p", { class: "aide", role: "status" });
   const libelleCreer = () => tr(mots.creer);
-  const bouton = h("button", { class: "principal", type: "submit" }, libelleCreer());
+  const bouton = h("button", { class: "principal", type: "submit", id: "nd-creer" }, libelleCreer());
+  const ajouterService = h("button", { class: "principal petit", type: "button", id: "nd-ajouter", onclick: () => choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, defauts: defautsAjout(), onAjout: (nouvelles) => { nouvelles.forEach((l) => lignes.push({ ...l, titre: l.kind === "texte" ? undefined : l.libelle })); dernierAjout = (nouvelles.find((l) => l.kind !== "texte") || {}).id || dernierAjout; dessiner(); } }) }, tr(mots.ajouter));
+
+  // Toutes les erreurs du moment, champ par champ (règles dans formulaires-calc.mjs).
+  let refusNumero = null;
+  function collecter() {
+    const out = [];
+    const noter = (id, message, contexte = "") => message && out.push({ id, message, contexte });
+    const illisible = (id) => {
+      const x = document.getElementById(id);
+      return !!(x && x.validity && x.validity.badInput);
+    };
+    const saisi = (id) => (document.getElementById(id) || {}).value;
+    noter("client", erreurClient({ choisi: selClient.valeur, nouveau: selClient.nouveau, tape: saisieClient ? saisieClient.value : "" }));
+    if (selClient.nouveau) {
+      noter("nom", erreurNomClient(nvNom.value));
+      noter("tel", erreurTelephone(nvTel.value));
+    }
+    if (mots.personnes) for (const x of [nbAdultes, nbEnfants]) noter(x.id, erreurNombre(x.value, { entier: true, illisible: x.validity && x.validity.badInput }));
+    lignes.forEach((l, i) => {
+      if (l.kind === "texte") return;
+      const titre = l.titre || l.libelle;
+      if (illisible(`s${i}-d`)) noter(`s${i}-d`, erreurNavigateur({ type: "date", illisible: true }), titre);
+      noter(`s${i}-q`, erreurNombre(l.qte, { min: 1, entier: true, illisible: illisible(`s${i}-q`) }), titre);
+      if (!prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") })) noter(`s${i}-p`, erreurNombre(l.unite ?? "", { illisible: illisible(`s${i}-p`) }), titre);
+      for (const k of ["a", "e"]) noter(`s${i}-${k}`, erreurNombre(saisi(`s${i}-${k}`), { entier: true, illisible: illisible(`s${i}-${k}`) }), titre);
+    });
+    if (!lignes.some((l) => l.kind !== "texte")) noter("nd-ajouter", tr(mots.serviceManquant));
+    // Retour au point de départ sans programme (ou durée illisible), sièges : 10 au plus, et avec un enfant ou un bébé sur un transfert,
+    // child seat, baby seat ou aucun siège (relecture de la PR 327).
+    const parService = avecSiegesRequis(services(), parServiceCreation(services(), saisies), { taxi });
+    for (const e of erreursServices(parService)) {
+      const cle = e.ligneIds.find((id) => document.getElementById(`s-${id}-${e.suffixe}`));
+      // Champ absent du bloc : le message se pose sur la ligne du service, qui bloque quand même la création.
+      const repli = `s${Math.max(0, lignes.findIndex((l) => e.ligneIds.includes(l.id)))}-desc`;
+      noter(cle ? `s-${cle}-${e.suffixe}` : repli, tr(ERREURS_TRAJET[e.code]), titreDe(e.ligneIds));
+    }
+    // Ce que le navigateur refuserait seul dans les champs du voucher (heure à moitié saisie, nombre illisible).
+    for (const x of liste.querySelectorAll(".creation-voucher input")) if (x.validity && (x.validity.badInput || x.validity.patternMismatch)) noter(x.id, erreurNavigateur({ type: x.type, illisible: x.validity.badInput, motif: x.validity.patternMismatch }), titreDe([x.id]));
+    noter("ref", erreurNumero(ref.value, { existe: refExiste, manquant: tr(mots.numeroManquant), refus: refusNumero }));
+    return out;
+  }
+  const titreDe = (ids) => {
+    const l = lignes.find((x) => ids.some((id) => id === x.id || String(id).startsWith(`s-${x.id}-`)));
+    return l ? l.titre || l.libelle : "";
+  };
+
+  // Un échec a pu laisser une partie écrite (le client, puis le dossier) : on la retrouve avant de réessayer, sans rien créer deux fois.
+  const garde = gardeEnvoi();
+  let avantEnvoi = null;
+  let nouveauSaisi = null;
+  let aEchoue = false;
+  function reprendre() {
+    const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: ref.value });
+    if (r.clientId && selClient.nouveau) selClient.choisirId(r.clientId);
+    if (!r.dossier) return false;
+    viderBrouillon();
+    // Le numéro est désormais celui de ce dossier : plus d'erreur à montrer sur ce formulaire.
+    controle.oublier();
+    const lien = h("a", { class: "bouton principal", href: `#/dossier/${r.dossier.id}` }, tr("Ouvrir le dossier {ref}", { ref: r.dossier.ref }));
+    erreur.replaceChildren(h("p", null, tr("Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.", { ref: r.dossier.ref })));
+    bouton.replaceWith(lien);
+    lien.focus();
+    return true;
+  }
 
   async function creer(e) {
     e.preventDefault();
-    erreur.textContent = "";
-    if (!selClient.valeur && !selClient.nouveau) return (erreur.textContent = tr("Choisissez un client, ou créez-en un.")), document.getElementById("client").focus();
-    if (selClient.nouveau && !nvNom.value.trim()) return (erreur.textContent = tr("Indiquez le nom du client.")), nvNom.focus();
-    // Le téléphone garde la règle des fiches client : indicatif obligatoire (+41, +33, +66…), jamais deviné. Sans lui, pas de bouton WhatsApp.
-    erreurChamp(nvTel, "");
-    if (selClient.nouveau) {
-      const verif = verifierNouveauClient({ nom: nvNom.value, telephone: nvTel.value });
-      if (!verif.ok && verif.champ === "telephone") return erreurChamp(nvTel, messageTelephone(verif.raison, verif.proposition)), nvTel.focus();
-    }
-    if (!lignes.some((l) => l.kind !== "texte")) return (erreur.textContent = tr(mots.serviceManquant));
-    if (!ref.value.trim()) return (erreur.textContent = tr(mots.numeroManquant));
-    if (refExiste(ref.value)) return (erreur.textContent = tr("Ce numéro existe déjà. Modifiez-le.")), ref.focus();
-    // Retour au point de départ sans programme (ou durée illisible) : le service se déplie et le champ prend le focus.
-    // Sièges (relecture de la PR 327) : 10 au plus, et avec un enfant ou un bébé sur un transfert, child seat, baby seat ou aucun siège.
-    const parService = avecSiegesRequis(services(), parServiceCreation(services(), saisies), { taxi });
-    const incomplet = trajetIncomplet(parService) || siegesIncomplets(parService);
-    if (incomplet) {
-      erreur.textContent = tr(ERREURS_TRAJET[incomplet.code]);
-      const suffixe = incomplet.champ === "duree_h" ? "duree-h" : incomplet.champ === "sieges" ? "sieges" : "programme-trajet";
-      const cle = incomplet.ligneIds.find((id) => document.getElementById(`s-${id}-${suffixe}`)) || incomplet.ligneIds[0];
-      const champ_ = document.getElementById(`s-${cle}-${suffixe}`);
-      if (champ_) {
-        const bloc = champ_.closest("details");
-        if (bloc) bloc.open = true;
-        champ_.focus();
+    await garde.lancer(async () => {
+      if (!bouton.isConnected) return;
+      vidangerDessin();
+      if (aEchoue) {
+        const relecture = boutonEnCours(bouton, { attente: tr("Vérification…"), long: patience });
+        await synchroniser().catch(() => {});
+        await relecture.fin(tr("Réessayer"));
+        if (reprendre()) return;
       }
-      return;
-    }
-    bouton.disabled = true;
-    bouton.textContent = tr("Création…");
-    try {
-      ref.value = await refDefinitive(ref.value, refProposee, regl);
-      const d = await creerDossierExcursions({ client: selClient.valeur ? { id: selClient.valeur } : { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value, hotel: nvHotel.value, chambre: nvChambre.value }, lignes, notes: notes.value, ref: ref.value, parService: parServiceCreation(services(), saisies), personnes: personnesSaisies() });
-      viderBrouillon();
-      naviguer(`#/dossier/${d.id}`);
-    } catch (err) {
-      erreur.textContent = /duplicate|unique|23505/i.test(err.message) ? tr("Ce numéro existe déjà. Modifiez-le.") : err.message;
-      bouton.disabled = false;
-      bouton.textContent = libelleCreer();
-    }
+      erreur.replaceChildren();
+      if (!controle.soumettre()) return;
+      const attente = boutonEnCours(bouton, { attente: tr("Création…"), long: patience });
+      racine.setAttribute("data-occupe", "");
+      avantEnvoi ||= { clients: new Set(etat.db.clients.map((c) => c.id)), dossiers: new Set(etat.db.dossiers.map((d) => d.id)) };
+      if (selClient.nouveau) nouveauSaisi = { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value };
+      try {
+        ref.value = await refDefinitive(ref.value, refProposee, regl);
+        const d = await creerDossierExcursions({ client: selClient.valeur ? { id: selClient.valeur } : { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value, hotel: nvHotel.value, chambre: nvChambre.value }, lignes, notes: notes.value, ref: ref.value, parService: parServiceCreation(services(), saisies), personnes: personnesSaisies() });
+        viderBrouillon();
+        naviguer(`#/dossier/${d.id}`);
+      } catch (err) {
+        console.warn(err);
+        racine.removeAttribute("data-occupe");
+        await attente.fin(tr("Réessayer"));
+        if (estDoublon(err)) {
+          refusNumero = { valeur: ref.value, message: tr("Ce numéro existe déjà. Modifiez-le.") };
+          controle.soumettre();
+          return;
+        }
+        aEchoue = true;
+        if (reprendre()) return;
+        erreur.replaceChildren(h("p", null, messageEchec(err)));
+        erreur.scrollIntoView({ block: "nearest" });
+      }
+    });
   }
   majClient();
 
-  return h(
+  const formulaire = h(
+    "form",
+    { class: "formulaire formulaire-dossier", id: "nouveau-dossier", onsubmit: creer },
+    h("fieldset", null, h("legend", null, tr("Client")), selClient.noeud, doublon, blocNouveau),
+    h("fieldset", null, h("legend", null, tr(mots.services)), mots.personnes ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nbAdultes), champ(tr("Enfants"), nbEnfants, tr("Le prix enfant du catalogue sert dès l'ajout d'un service."))) : null, liste, h("div", { class: "ajouts" }, ajouterService, taxi ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirCourseLibre({ date: defautsAjout().date, onAjout: ({ ligne, saisie }) => { lignes.push(ligne); saisies.set(ligne.id, saisie); coursesLibres.add(ligne.id); dernierAjout = ligne.id; dessiner(); } }) }, tr("Course hors catalogue")) : null), total),
+    h("fieldset", null, h("legend", null, tr(mots.document)), h("div", { class: "grille-form" }, champ(tr("Numéro"), ref, tr("Numéro suivant de l'année pour cette entreprise, modifiable.")), champ(tr("Note interne du dossier (jamais imprimée)"), notes, tr(mots.aideNote)))),
+    erreur,
+    patience,
+    h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Annuler")), bouton)
+  );
+  controle = suivreErreurs(formulaire, collecter, { titreResume: (n) => tr("{n} points à corriger avant de créer", { n }) });
+
+  const racine = h(
     "div",
     { "data-titre": tr("Nouveau dossier") },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Nouveau dossier")), h("p", { class: "sous" }, tr(mots.presentation)))),
-    h(
-      "form",
-      { class: "formulaire", onsubmit: creer },
-      h("fieldset", null, h("legend", null, tr("Client")), selClient.noeud, doublon, blocNouveau),
-      h("fieldset", null, h("legend", null, tr(mots.services)), !mots.personnes ? null : h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nbAdultes), champ(tr("Enfants"), nbEnfants, tr("Le prix enfant du catalogue sert dès l'ajout d'un service."))), liste, h("div", { class: "ajouts" }, h("button", { class: "principal petit", type: "button", onclick: () => choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, defauts: defautsAjout(), onAjout: (nouvelles) => { nouvelles.forEach((l) => lignes.push({ ...l, titre: l.kind === "texte" ? undefined : l.libelle })); dernierAjout = (nouvelles.find((l) => l.kind !== "texte") || {}).id || dernierAjout; dessiner(); } }) }, tr(mots.ajouter)), taxi ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirCourseLibre({ date: defautsAjout().date, onAjout: ({ ligne, saisie }) => { lignes.push(ligne); saisies.set(ligne.id, saisie); coursesLibres.add(ligne.id); dernierAjout = ligne.id; dessiner(); } }) }, tr("Course hors catalogue")) : null), total),
-      h("fieldset", null, h("legend", null, tr(mots.document)), h("div", { class: "grille-form" }, champ(tr("Numéro"), ref, tr("Numéro suivant de l'année pour cette entreprise, modifiable.")), champ(tr("Note interne du dossier (jamais imprimée)"), notes, tr(mots.aideNote)))),
-      erreur,
-      h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Annuler")), bouton)
-    )
+    formulaire
   );
+  return racine;
 }
 
 export { personnesTexte, formatDate };
