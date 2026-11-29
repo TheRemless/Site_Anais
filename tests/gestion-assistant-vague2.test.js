@@ -77,3 +77,14 @@ test("AS-01 : la fonction « ameliorations » refuse hors de l'organisation édi
   const i = lire("supabase/functions/agent/index.ts");
   assert.match(i, /const ctx = \{ editrice,/);
 });
+
+// ---- AS-04 : le choix de fichier caché n'élargit plus la page -------------------------------------------------------------------
+test("AS-04 : un champ .visuellement-cache garde 1 px malgré la règle des champs (page de 390 px pour 375 sans la règle)", () => {
+  const css = lire("src/gestion/css/app.css");
+  const regle = css.match(/input\.visuellement-cache:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\)[^{]*\{([^}]*)\}/);
+  assert.ok(regle, "règle au moins aussi précise que celle des champs");
+  for (const d of ["width: 1px", "min-height: 0", "padding: 0"]) assert.ok(regle[1].includes(d), d);
+  // Elle vient après la règle des champs (même spécificité ou plus).
+  assert.ok(css.indexOf("input.visuellement-cache:not(") > css.indexOf('input:not([type="checkbox"]):not([type="radio"]), select, textarea {'));
+  assert.match(lire("src/gestion/js/views/agent-pieces.mjs"), /type: "file"[^}]*class: "visuellement-cache"/);
+});

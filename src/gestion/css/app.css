@@ -859,6 +859,9 @@ details summary { cursor: pointer; margin: 8px 0; color: var(--teal-700); font-w
 
 /* ==== Session C (mobile) : composants réutilisables ============================================================ */
 .visuellement-cache { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+/* Un champ caché (choix de fichier de l'Assistant) : la règle des champs (largeur 100 %, 44 px, marges) l'emporte sur .visuellement-cache et
+   élargissait la page de 15 px sur mobile et tablette (audit produit AS-04, 29.11.2026). Même spécificité que cette règle, plus la classe. */
+input.visuellement-cache:not([type="checkbox"]):not([type="radio"]), select.visuellement-cache, textarea.visuellement-cache { width: 1px; min-width: 0; height: 1px; min-height: 0; padding: 0; border: 0; }
 .erreur-champ { margin: 4px 0 0; font-size: 0.88rem; font-weight: 600; color: var(--danger); }
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 3px 0 0 var(--danger); }
 
