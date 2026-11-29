@@ -92,8 +92,12 @@ export function ranger(parent, voulus) {
 // `recursifs` : les morceaux à comparer dedans plutôt qu'en bloc (la zone des messages, une journée de messages, la colonne de la liste).
 // `garderToujours` : un nœud affiché à garder même absent de l'écran neuf (le bouton « Nouveaux messages », tenu par le suivi du défilement).
 // Rend { remplaces, differes } : combien de morceaux ont changé, et ceux qui attendent que le focus les quitte.
-// Un morceau affiché qu'on ne remplace pas maintenant : il a le focus, ou il montre un retour bref (data-ephemere : « Copié »).
-export const aRetenir = (n) => contientFocus(n) || (n.nodeType === 1 && (n.hasAttribute("data-ephemere") || !!n.querySelector("[data-ephemere]")));
+// Un morceau affiché qu'on ne remplace pas maintenant : il a le focus, ou il montre un retour bref (data-ephemere : « Copié », « Préparation
+// demandée… ») et le morceau neuf est du même type. Un bloc qui change de type (la réponse préparée arrive à la place de « Préparer une
+// réponse ») passe tout de suite, retour bref ou non.
+const premiereClasse = (n) => (n && n.nodeType === 1 ? String(n.getAttribute("class") || "").trim().split(/\s+/)[0] : "");
+const ephemere = (n) => n.nodeType === 1 && (n.hasAttribute("data-ephemere") || !!n.querySelector("[data-ephemere]"));
+export const aRetenir = (n, neuf = null) => contientFocus(n) || (!!neuf && ephemere(n) && premiereClasse(n) === premiereClasse(neuf));
 
 export function transposer(ancien, neuf, { recursifs = () => false, garderToujours = () => false, apresRemplacement = null } = {}) {
   const bilan = { remplaces: 0, differes: [] };
@@ -123,7 +127,7 @@ export function transposer(ancien, neuf, { recursifs = () => false, garderToujou
       return void voulus.push(a);
     }
     if (signature(a) === signature(n)) return void voulus.push(a);
-    if (aRetenir(a)) {
+    if (aRetenir(a, n)) {
       bilan.differes.push(a);
       return void voulus.push(a);
     }

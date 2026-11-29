@@ -5,7 +5,7 @@
 // conversation à droite (même mise en page que l'onglet Assistant).
 // Réservé aux administrateurs de Secret et de Taxi (la base l'impose, le menu aussi) : Mook ne voit ni l'écran ni le menu.
 // Une notification ouvre « #/whatsapp?c=<conversation>&entite=<entreprise> » : app.mjs passe dans l'entreprise, l'écran ouvre la conversation.
-import { etat, modifier, entitesAccessibles, estSuperAdmin, permissionsDe, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, peut, modeTaxi, resumeDossier } from "../etat.mjs";
+import { etat, modifier, entitesAccessibles, estSuperAdmin, permissionsDe, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans } from "../etat.mjs";
 import { h, toast, confirmer, icone, puces, modal, champ, squelette } from "../ui.mjs";
 import { formatMontant, aujourdhui } from "../calc.mjs";
 import { clientPourFaits, dossierPourFaits, faitsClient } from "../whatsapp-faits-calc.mjs";
@@ -19,10 +19,10 @@ import { ecritConversation, avertissementsVisibles } from "../espace-unifie-calc
 import { directCoupe } from "../direct-reprise-calc.mjs";
 import {
   marqueEntite, lecteurWhatsApp, trierConversations, filtrerConversations, chiffresFiltres, filtreDeDepart, FILTRES, propositionsCourantes,
-  etatConversation, nomConversation, numeroAffiche, lienWhatsApp, lireAdresse, adresseConversation, fenetre, envoiPossible, avertissements,
+  etatConversation, nomConversation, numeroAffiche, lienWhatsApp, lireAdresse, fenetre, envoiPossible, avertissements,
   grouperParJour, heureBangkok, jourBangkok, etatMedia, LIBELLES_MEDIA, libelleType, ORIGINES, erreurEnvoi, envoiIncertain, codeEnvoi, aConfirmerEnvoi, ficheAMettreAJour, LECTURE_IMPOSSIBLE, propositionCourante,
   propositionAJour, entrepriseProposee, reponsesDe, preparationAuto, raisonSansReponse, erreurPreparer, libelleErreurProposition,
-  apercuConversation, attenteClient, LIBELLE_SUPPRIME, morceauxReponse, entreprisePourAssistant, nomSaisi, patchNom, NOM_MAX, aTraiter,
+  apercuConversation, attenteClient, LIBELLE_SUPPRIME, morceauxReponse, entreprisePourAssistant, nomSaisi, patchNom, NOM_MAX, aTraiter, adresseDansBoite,
 } from "../whatsapp-calc.mjs";
 import { envoiAVerifier, envoiEnDoute, envoiConfirme, statutEnvoi, prochainChangement } from "../whatsapp-fiabilite-calc.mjs";
 import { TYPES_CONTACT, typeContact, patchType, toastType } from "../apporteurs-calc.mjs";
@@ -121,7 +121,7 @@ function ligneNeuve(c, prop, ouverte) {
     h(
       "a",
       // La ligne touchée se marque tout de suite, avant que la conversation arrive (lot 2, design n° 13).
-      { href: adresseConversation(c), class: `wa-conv${nonLus ? " non-lue" : ""}`, "aria-current": ouverte ? "page" : null, onclick: (e) => marquerTouchee(e.currentTarget) },
+      { href: adresseDansBoite(c), class: `wa-conv${nonLus ? " non-lue" : ""}`, "aria-current": ouverte ? "page" : null, onclick: (e) => marquerTouchee(e.currentTarget) },
       h(
         "span",
         { class: "wa-conv-ligne" },
@@ -174,7 +174,7 @@ function selecteurEntreprise(c, prop) {
       // Comme la base : les propositions ouvertes préparées pour une autre entreprise sont remplacées. On le montre sans attendre la relecture.
       for (const x of etat.brut.whatsapp_propositions || []) if (x.conversation_id === c.id && ["a_faire", "en_cours"].includes(x.statut) && x.entite_id !== e.id) (x.statut = "remplacee"), brouillons.delete(x.id);
       toast(tr("Conversation rangée dans {nom}.", { nom: e.nom }));
-      naviguer(adresseConversation(r));
+      naviguer(adresseDansBoite(r));
     } catch (err) {
       toast(err.message, true);
     }
@@ -398,7 +398,7 @@ function noteNouveauNumero(c) {
     { class: "wa-nouveau-numero", role: "note" },
     icone("alerte", 16),
     tr(LIBELLE_NOUVEAU_NUMERO),
-    ancienne ? h("a", { href: adresseConversation(ancienne), class: "lien" }, tr("Voir la conversation de l'ancien numéro")) : null
+    ancienne ? h("a", { href: adresseDansBoite(ancienne), class: "lien" }, tr("Voir la conversation de l'ancien numéro")) : null
   );
 }
 
@@ -408,7 +408,8 @@ function noteNouveauNumero(c) {
 const fichesIgnorees = new Set();
 function bandeauFiche(c) {
   const client = clientDe(c);
-  const maj = !lectureSeule && peut("clients.ecrire") && !fichesIgnorees.has(c.id) ? ficheAMettreAJour(c, client) : null;
+  // Droit de l'entreprise de la fiche (répondre de n'importe où) : la fiche se met à jour sans changer d'entreprise.
+  const maj = !lectureSeule && client && permissionsDe(client.entite_id || etat.entiteId).includes("clients.ecrire") && !fichesIgnorees.has(c.id) ? ficheAMettreAJour(c, client) : null;
   if (!maj) return null;
   const oui = h("button", { class: "secondaire petit", type: "button" }, tr("Mettre à jour la fiche"));
   const non = h("button", { class: "lien", type: "button" }, tr("Pas maintenant"));
@@ -475,7 +476,8 @@ function blocFaits(c, prop) {
   const dansBoite = (x) => !c.entite_id ? ids.has(x.entite_id) : x.entite_id === c.entite_id;
   const client = clientPourFaits(c, (etat.brut.clients || []).filter(dansBoite));
   const dossier = dossierPourFaits({ conv: c, client, dossiers: (etat.brut.dossiers || []).filter(dansBoite), reservations: etat.brut.reservations || [], aujourdhui: aujourdhui() });
-  const r = dossier && dossier.entite_id === etat.entiteId ? resumeDossier(dossier.id) : null;
+  // Le reste à payer d'un dossier de l'autre entreprise aussi (répondre de n'importe où), avec les droits de cette entreprise.
+  const r = dossier ? resumeDossierDans(dossier.id) : null;
   const taxi = !!dossier && marqueEntite(entite(dossier.entite_id)) === "taxi";
   const lignes = faitsClient({ dossier, reservations: etat.brut.reservations || [], resume: r, aujourdhui: aujourdhui(), taxi, jour: jourCourt, montant: (n, d) => formatMontant(n, d || undefined), intervalle: (a, b) => tr("{debut} au {fin}", { debut: a, fin: b }) });
   // En lecture seule, « Demander à l'assistant » reste quand l'Assistant de l'entreprise de la conversation est permis (PR B).
@@ -718,8 +720,20 @@ function montrerMessage(racine, id) {
 }
 
 // Le voucher du dossier relié (Booking confirmation chez Taxi), par l'écran d'envoi habituel (partage de l'image sur iPhone).
+// Répondre de n'importe où (29.11.2026) : la conversation s'ouvre dans l'entreprise affichée. Une action qui travaille dans les données d'une
+// entreprise (voucher, Booking confirmation) y passe d'abord ; la conversation reste ouverte et le dit.
+const boiteDe = (id) => !!id && entitesWhatsApp().some((e) => e.id === id);
+function passerDans(entiteId) {
+  if (!entiteId || entiteId === etat.entiteId) return;
+  changerEntite(entiteId, { naviguer: false });
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const e = entite(entiteId);
+  if (e) toast(tr("Vous êtes maintenant dans {nom}.", { nom: e.nom }));
+}
 async function envoyerVoucherDuDossier(dossierId) {
   const [{ courseDuDossier }, { envoyerVoucher }] = await Promise.all([import("./creation-course.mjs"), import("./voucher-envoi.mjs")]);
+  const d = (etat.brut.dossiers || []).find((y) => y.id === dossierId);
+  if (d) passerDans(d.entite_id);
   const x = courseDuDossier(dossierId);
   if (!x.reservation) return toast(tr("Ce dossier n'a pas encore de service à mettre sur un voucher."), true);
   envoyerVoucher(x);
@@ -728,7 +742,7 @@ async function envoyerVoucherDuDossier(dossierId) {
 // Pour un client, l'entreprise est demandée à chaque fois (versAssistant) : il suffit qu'un des deux Assistants soit permis.
 const creerPret = (c, prop) =>
   // Jamais pour un Contact personnel (relecture de la PR 317) : rien de lui ne part chez l'IA.
-  !lectureSeule && reponsesDe(c) !== "jamais" && (clientCommun(c) ? entitesWhatsApp().some((e) => assistantDans(e.id)) : (!c.entite_id || c.entite_id === etat.entiteId) && (c.entite_id ? assistantDans(c.entite_id) : entitesWhatsApp().some((e) => assistantDans(e.id)))) ? () => versAssistant(c, prop) : null;
+  !lectureSeule && reponsesDe(c) !== "jamais" && (clientCommun(c) ? entitesWhatsApp().some((e) => assistantDans(e.id)) : (!c.entite_id || boiteDe(c.entite_id)) && (c.entite_id ? assistantDans(c.entite_id) : entitesWhatsApp().some((e) => assistantDans(e.id)))) ? () => versAssistant(c, prop) : null;
 // `dossier` : celui de la fiche des faits (relié, ou trouvé par le client). « Mettre à jour » demande un dossier relié (l'Assistant ne lit que
 // lui) ; le voucher se fait dans l'entreprise ouverte.
 function actionsDossier(c, prop, dossier = null) {
@@ -736,15 +750,16 @@ function actionsDossier(c, prop, dossier = null) {
   const demander = boutonDemander(c, prop);
   // Un client est commun à Secret et à Taxi : « Créer le dossier » reste proposé où que la conversation soit rangée (l'entreprise est demandée).
   const commun = clientCommun(c);
-  const ici = commun || !c.entite_id || c.entite_id === etat.entiteId;
-  const relie = c.entite_id === etat.entiteId ? dossierDe(c) : null;
+  // Dans l'une ou l'autre entreprise de la boîte, pas seulement celle affichée : l'Assistant s'ouvre dans la bonne (versAssistant).
+  const ici = commun || !c.entite_id || boiteDe(c.entite_id);
+  const relie = boiteDe(c.entite_id) ? dossierDe(c) : null;
   // IA coupée pour cette conversation (migration 105) : l'Assistant s'ouvre toujours à la demande (décision du 22.11.2026).
   // Jamais pour un Contact personnel (relecture de la PR 317).
   const assistant = reponsesDe(c) !== "jamais" && (commun || !c.entite_id ? entitesWhatsApp().some((e) => assistantDans(e.id)) : assistantDans(c.entite_id));
-  const voucherDe = dossier && dossier.entite_id === etat.entiteId ? dossier : null;
+  const voucherDe = dossier && boiteDe(dossier.entite_id) ? dossier : null;
   const boutons = [
     assistant && ici ? h("button", { type: "button", class: "secondaire petit", onclick: () => versAssistant(c, prop) }, icone("assistant", 16), relie ? tr("Mettre à jour le dossier") : tr("Créer le dossier")) : null,
-    voucherDe ? h("button", { type: "button", class: "secondaire petit", onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("whatsapp", 16), modeTaxi() ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
+    voucherDe ? h("button", { type: "button", class: "secondaire petit", onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("whatsapp", 16), marqueEntite(entite(voucherDe.entite_id)) === "taxi" ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
     demander,
   ].filter(Boolean);
   return boutons.length ? h("div", { class: "wa-actions-dossier", "data-pas-saisie": "" }, boutons) : null;
@@ -778,9 +793,11 @@ function blocResume(c) {
 function cartePaiement(c) {
   const p = paiementSignale(c);
   if (!p) return null;
-  const ici = c.entite_id === etat.entiteId;
+  // Le dossier de l'entreprise de la conversation, affichée ou non : « Noter un paiement » ouvre le dossier dans son entreprise.
+  const ici = boiteDe(c.entite_id);
   const dossier = ici ? dossierDe(c) : null;
-  const peutNoter = !!dossier && peut("paiements.ecrire") && peut("finances.voir") && !modeTaxi();
+  const droits = ici ? permissionsDe(c.entite_id) : [];
+  const peutNoter = !!dossier && droits.includes("paiements.ecrire") && droits.includes("finances.voir") && marqueEntite(entite(c.entite_id)) !== "taxi";
   const ignorer = async (e) => {
     e.currentTarget.disabled = true;
     try {
@@ -800,7 +817,7 @@ function cartePaiement(c) {
       : h(
       "div",
       { class: "wa-suivi-actions", "data-pas-saisie": "" },
-      peutNoter ? h("button", { class: "secondaire petit", type: "button", onclick: () => naviguer(`#/dossier/${dossier.id}?paiement=1`) }, tr("Noter un paiement")) : null,
+      peutNoter ? h("button", { class: "secondaire petit", type: "button", onclick: () => naviguer(`#/dossier/${dossier.id}?paiement=1${dossier.entite_id !== etat.entiteId ? `&entite=${dossier.entite_id}` : ""}`) }, tr("Noter un paiement")) : null,
       h("button", { class: "lien", type: "button", onclick: ignorer }, tr("Ignorer"))
     )
   );
@@ -1741,7 +1758,7 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
       // Montré, le message quitte l'adresse : un rechargement ou un redessin ne ramène plus dessus.
       if (cle && cle !== messageMontre && montrerMessage(cadre, cible)) {
         messageMontre = cle;
-        history.replaceState(null, "", adresseConversation(ouverte));
+        history.replaceState(null, "", adresseDansBoite(ouverte));
         return void ctrl.garder(ctrl.instantane());
       }
       if (decision === "bas") ctrl.bas({ ecart: ecartAvant });

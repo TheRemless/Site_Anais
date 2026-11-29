@@ -640,6 +640,21 @@ export const resumeDossier = (id) => {
   const d = etat.db.dossiers.find((x) => x.id === id);
   return d ? resume(d, etat.db, etat.db.reglages) : null;
 };
+// Le résumé d'un dossier de n'importe quelle entreprise lue (écran WhatsApp, 29.11.2026 : répondre de n'importe où), calculé sur une copie de
+// travail de son entreprise, comme rebatir. Sans le droit de voir les montants dans cette entreprise : null (rien n'est montré).
+export const resumeDossierDans = (id) => {
+  const d = (etat.brut.dossiers || []).find((x) => x.id === id);
+  if (!d) return null;
+  if (d.entite_id === etat.entiteId) return resumeDossier(id);
+  if (!permissionsDans(contexte(), d.entite_id).includes("finances.voir")) return null;
+  const e = d.entite_id;
+  const db = {};
+  for (const t of TABLES) db[t] = (etat.brut[t] || []).filter((r) => r.entite_id === e);
+  db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
+  db.reglages = completerReglages(etat.brut.reglages[e]);
+  db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
+  return resume(d, db, db.reglages);
+};
 
 const sansAccents = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 

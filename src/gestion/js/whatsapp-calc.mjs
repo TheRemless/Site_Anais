@@ -469,6 +469,9 @@ export function morceauxCitations(texte = "") {
 }
 
 export const adresseConversation = (conv) => (conv ? `#/whatsapp?c=${conv.id}${conv.entite_id ? `&entite=${conv.entite_id}` : ""}` : "#/whatsapp");
+// Dans l'écran WhatsApp (29.11.2026, Jérémy : « ce serait bien qu'on puisse répondre de n'importe où ») : ouvrir une conversation ne change
+// plus d'entreprise, la boîte est la même dans Secret et dans Taxi. Le lien avec « entite » reste pour les notifications et l'Assistant.
+export const adresseDansBoite = (conv) => (conv ? `#/whatsapp?c=${conv.id}` : "#/whatsapp");
 
 // ---- Réglages -------------------------------------------------------------------------------------------------------------------------
 // État du compte vu par Telnyx (whatsapp.account.update, par exemple « ACCOUNT_OFFBOARDED »), en clair. Un code inconnu s'affiche tel quel.

@@ -84,7 +84,7 @@ test("liens : seulement la forme #/whatsapp?c=… construite par le code ; le me
   const wa = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(wa, /"data-message": m\.id/);
   assert.match(wa, /whatsappMessages\(id, \{ inclure: messageCible\(lireAdresse\(location\.hash\)\) \}\)/, "le message ancien est chargé");
-  assert.match(wa, /if \(cle && cle !== messageMontre && montrerMessage\(cadre, cible\)\) \{\n\s+messageMontre = cle;\n\s+history\.replaceState\(null, "", adresseConversation\(ouverte\)\);/, "montré une fois, puis retiré de l'adresse");
+  assert.match(wa, /if \(cle && cle !== messageMontre && montrerMessage\(cadre, cible\)\) \{\n\s+messageMontre = cle;\n\s+history\.replaceState\(null, "", adresseDansBoite\(ouverte\)\);/, "montré une fois, puis retiré de l'adresse");
   assert.equal(R.SURBRILLANCE_MS, 2000);
   const sb = lire("src/gestion/js/store-supabase.mjs");
   assert.match(sb, /if \(!inclure \|\| lus\.length < 500 \|\| lus\.some\(\(m\) => m\.id === inclure\)\) return lus;/);

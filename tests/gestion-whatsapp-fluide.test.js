@@ -427,3 +427,35 @@ test("démonstration : les identifiants des messages de l'Assistant restent uniq
   assert.match(local, /id: data\.agent_messages\.reduce\(\(max, m\) => Math\.max\(max, Number\(m\.id\) \|\| 0\), 0\) \+ 1,/);
   assert.doesNotMatch(local, /id: data\.agent_messages\.length \+ 1/);
 });
+
+// ---- Répondre de n'importe où (Jérémy, 29.11.2026 : « ce serait bien qu'on puisse répondre de n'importe où ») ------------------------------
+test("répondre de n'importe où : ouvrir une conversation ne change plus d'entreprise ; voucher et paiement passent dans la bonne", async () => {
+  const W = await import("../src/gestion/js/whatsapp-calc.mjs");
+  assert.equal(W.adresseDansBoite({ id: "c1", entite_id: "taxi" }), "#/whatsapp?c=c1", "sans « entite » : pas de bascule");
+  assert.equal(W.adresseConversation({ id: "c1", entite_id: "taxi" }), "#/whatsapp?c=c1&entite=taxi", "notifications et Assistant : inchangé");
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /\{ href: adresseDansBoite\(c\), class: `wa-conv/);
+  assert.doesNotMatch(vue, /adresseConversation\(/, "aucun lien de l'écran ne fait changer d'entreprise");
+  // Les actions de dossier restent proposées pour une conversation de l'autre entreprise de la boîte.
+  assert.match(vue, /const ici = commun \|\| !c\.entite_id \|\| boiteDe\(c\.entite_id\);/);
+  assert.match(vue, /const voucherDe = dossier && boiteDe\(dossier\.entite_id\) \? dossier : null;/);
+  assert.match(vue, /if \(d\) passerDans\(d\.entite_id\);\n  const x = courseDuDossier\(dossierId\);/, "le voucher se fait dans l'entreprise du dossier");
+  assert.match(vue, /const peutNoter = !!dossier && droits\.includes\("paiements\.ecrire"\) && droits\.includes\("finances\.voir"\) && marqueEntite\(entite\(c\.entite_id\)\) !== "taxi";/);
+  // Le reste à payer d'un dossier de l'autre entreprise, avec les droits de cette entreprise.
+  assert.match(vue, /const r = dossier \? resumeDossierDans\(dossier\.id\) : null;/);
+  const etatSrc = source("src/gestion/js/etat.mjs");
+  assert.match(etatSrc, /if \(!permissionsDans\(contexte\(\), d\.entite_id\)\.includes\("finances\.voir"\)\) return null;/);
+  // Répondre (copier, ouvrir dans WhatsApp, envoyer, préparer) ne dépend que du droit d'écrire dans la conversation, pas de l'entreprise affichée.
+  assert.match(vue, /const peutEcrire = \(c\) => ecritConversation\(c, entitesWhatsApp\(\)\.map\(\(e\) => e\.id\)\);/);
+});
+
+test("retour bref : gardé si le bloc reste du même type ; la réponse préparée qui remplace « Préparer une réponse » passe tout de suite", async () => {
+  const { transposer } = await P();
+  const bouton = el("button", { class: "principal wa-preparer", "data-ephemere": "" }, "Préparation demandée…");
+  const sans = el("div", { class: "wa-sans-reponse avec-bouton", "data-cle": "proposition" }, bouton);
+  const fil = el("section", {}, sans);
+  const neuf = el("section", {}, el("section", { class: "wa-prop", "data-cle": "proposition" }, el("textarea")));
+  const bilan = transposer(fil, neuf);
+  assert.equal(fil.children[0].getAttribute("class"), "wa-prop", "la réponse préparée est là tout de suite");
+  assert.deepEqual(bilan.differes, []);
+});
