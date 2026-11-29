@@ -1345,14 +1345,17 @@ export function creer() {
     },
     // Mémoire de l'assistant (migration 186), même forme que store-supabase.mjs.
     async memoireLister(entiteId) {
+      if (!optionDemo("assistant")) return [];
       return memoire().lister(entiteId);
     },
     async memoireAjouter(entiteId, texte, clientId = null) {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
       const r = memoire().ajouter(entiteId, texte, clientId);
       sauve();
       return r;
     },
     async memoireModifier(id, texte) {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
       const r = memoire().modifier(id, texte);
       sauve();
       return r;

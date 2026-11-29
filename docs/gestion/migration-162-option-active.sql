@@ -21,8 +21,12 @@
 --     quatre fonctions qui gardent les fonctions security definer (whatsapp_peut, whatsapp_lit_pour, agent_ma_conversation, agent_membre_de) ;
 --   * plateforme_reglages : réglages de l'éditeur lus par tous les comptes connectés. Une clé pour l'instant, contact_options, le moyen de
 --     demander une option (libellé et lien), posé par l'éditeur dans Administration, jamais écrit dans le dépôt.
+--   * mémoire de l'assistant (migration 186) : deux politiques restrictives, un déclencheur d'écriture et memoire_pour_assistant avec
+--     l'option, posés seulement si la 186 est passée (section 9).
 -- Désactiver une option ne supprime rien : les lignes restent, masquées par les politiques, et reviennent à la réactivation.
--- Rejouable. Retour : retour-162-option-active.sql.
+-- Ne modifie aucune migration gelée (135 à 148, 156 à 160, 166, 176 à 178) : tout passe ici par « create or replace » et des politiques
+-- ajoutées. À appliquer après toutes les autres, 186 comprise ; si la 186 passe après elle, rejouer la 162 (même résultat).
+-- Rejouable. Retour : retour-162-option-active.sql, qui rend les définitions d'avant à l'identique (vérifié par verif-options.mjs).
 
 begin;
 
@@ -140,7 +144,8 @@ begin
   end if;
   if length(libelle) > 80 or length(lien) > 300 then raise exception 'Texte trop long' using errcode = '22023'; end if;
   if lien !~* '^(https://[^\s<>"]+|mailto:[^\s<>"@]+@[^\s<>"]+|tel:\+?[0-9 ().-]{4,30})$' then raise exception 'Lien refusé : https:, mailto: ou tel:' using errcode = '22023'; end if;
-  insert into plateforme_reglages (cle, valeur, maj_le, maj_par) values (p_cle, jsonb_build_object('libelle', libelle, 'lien', lien), now(), auth.uid())
+  -- maj_le : la valeur par défaut de la colonne (excluded la porte), sans lecture de l'horloge dans la fonction.
+  insert into plateforme_reglages (cle, valeur, maj_par) values (p_cle, jsonb_build_object('libelle', libelle, 'lien', lien), auth.uid())
   on conflict (cle) do update set valeur = excluded.valeur, maj_le = excluded.maj_le, maj_par = excluded.maj_par;
 end
 $$;
@@ -163,7 +168,8 @@ begin
     ('agent_conversations', 'assistant'), ('agent_messages', 'assistant'), ('agent_cartes', 'assistant'),
     ('agent_fichiers', 'assistant'), ('agent_apprentissages', 'assistant'), ('agent_brouillons', 'assistant'),
     ('agent_arrets', 'assistant'), ('agent_reponses_non_vues', 'assistant'), ('assistant_retouches', 'assistant'),
-    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant')
+    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant'),
+    ('agent_memoire', 'assistant'), ('agent_memoire_journal', 'assistant')
   ) v(t, o) loop
     if to_regclass('public.' || t) is not null then
       execute format('drop policy if exists %I on %I', 'option ' || o, t);
@@ -210,5 +216,51 @@ create or replace function agent_membre_de(u uuid, e uuid) returns boolean langu
       and ((p.super_admin and p.organisation_id = organisation_de(e)) or exists (select 1 from membres m where m.user_id = u and m.entite_id = e))
   );
 $$;
+
+-- 9. Mémoire de l'assistant (migration 186, PR 385) : verrouillée derrière l'option « assistant » sans toucher la 186. Posé seulement si la
+--    table existe : la 162 se rejoue après la 186 si celle-ci passe après elle (rejouable, même résultat).
+--    * lecture : les deux politiques restrictives de la section 7, et memoire_pour_assistant (security definer) redéfinie avec l'option ;
+--    * écriture : un déclencheur refuse l'ajout et la modification par un compte connecté sans l'option (memoire_retenir, _ajouter,
+--      _modifier passent par lui). La suppression reste ouverte : la cascade d'un client ou d'une entreprise ne doit jamais être bloquée,
+--      et retirer sa propre donnée n'ouvre rien.
+create or replace function option_assistant_memoire() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is not null and not option_active(organisation_de(new.entite_id), 'assistant') then
+    raise exception 'option_inactive:assistant' using errcode = '42501';
+  end if;
+  return new;
+end
+$$;
+revoke all on function option_assistant_memoire() from public, anon, authenticated;
+do $do$
+begin
+  if to_regclass('public.agent_memoire') is not null then
+    execute 'drop trigger if exists option_assistant_memoire on agent_memoire';
+    execute 'create trigger option_assistant_memoire before insert or update on agent_memoire for each row execute function option_assistant_memoire()';
+  end if;
+  if to_regprocedure('memoire_pour_assistant(uuid[], uuid[], boolean)') is not null then
+    execute $fn$
+create or replace function memoire_pour_assistant(p_entites uuid[], p_clients uuid[] default '{}', p_habitudes boolean default true) returns table (id uuid, entite_id uuid, client_id uuid, texte text, cree_le timestamptz) language sql stable security definer set search_path = public as $body$
+  with permises as (
+    select e from unnest(coalesce(p_entites, '{}')) as e
+    where a_permission(e, 'dossiers.ecrire') and a_permission(e, 'partenaires.lire') and option_active(organisation_de(e), 'assistant')
+  ),
+  habitudes as (
+    select m.id, m.entite_id, m.client_id, m.texte, m.cree_le, row_number() over (partition by m.entite_id order by m.cree_le desc, m.id) as rang
+    from agent_memoire m join permises p on p.e = m.entite_id where m.client_id is null and coalesce(p_habitudes, true)
+  ),
+  souvenirs as (
+    select m.id, m.entite_id, m.client_id, m.texte, m.cree_le, row_number() over (partition by m.client_id order by m.cree_le desc, m.id) as rang
+    from agent_memoire m join permises p on p.e = m.entite_id
+    where m.client_id = any ((coalesce(p_clients, '{}'))[1:8]) and memoire_client_visible(m.client_id)
+  )
+  select h.id, h.entite_id, h.client_id, h.texte, h.cree_le from habitudes h where h.rang <= 60
+  union all
+  select s.id, s.entite_id, s.client_id, s.texte, s.cree_le from souvenirs s where s.rang <= 20
+$body$
+$fn$;
+  end if;
+end
+$do$;
 
 commit;

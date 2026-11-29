@@ -27,9 +27,10 @@ export const MODULES = [
   { id: "bandeau_site", nom: N_("Bandeau du site"), aide: N_("Le message affiché en haut des pages du site."), ecrans: ["bandeau"], pour: ["excursions", "taxi"], site: true },
   { id: "fiduciaire", nom: N_("Factures pour la fiduciaire"), aide: "", ecrans: ["fiduciaire"], pour: ["excursions", "taxi"], reglable: false },
   // Options payantes : réglées par l'éditeur (Administration), allumées ensuite par l'entreprise dans ses propres réglages (Assistant IA,
-  // Réglages WhatsApp). « Suivi de l'assistant » (#/assistant) a la clé de route « reglages » : app.mjs le rattache par son adresse.
+  // Réglages WhatsApp). « Suivi de l'assistant » (#/assistant) et « Mémoire de l'assistant » (#/memoire, migration 186) ont la clé de
+  // route « reglages » : app.mjs les rattache par leur adresse.
   { id: "whatsapp", nom: N_("WhatsApp"), aide: N_("La boîte WhatsApp partagée : messages des clients, réponses, vouchers envoyés."), ecrans: ["whatsapp"], pour: FONCTIONNEMENTS, option: "whatsapp", reglable: false },
-  { id: "assistant", nom: N_("Assistant IA"), aide: N_("L'onglet Assistant, l'import de brochures et les réponses WhatsApp préparées."), ecrans: ["agent", "temps-trajets"], adresses: ["#/assistant"], pour: FONCTIONNEMENTS, option: "assistant", reglable: false },
+  { id: "assistant", nom: N_("Assistant IA"), aide: N_("L'onglet Assistant, l'import de brochures et les réponses WhatsApp préparées."), ecrans: ["agent", "temps-trajets"], adresses: ["#/assistant", "#/memoire"], pour: FONCTIONNEMENTS, option: "assistant", reglable: false },
   { id: "ameliorations", nom: N_("Demandes d'amélioration"), aide: N_("Demander un changement de l'outil depuis l'Assistant."), ecrans: [], pour: FONCTIONNEMENTS, option: "ameliorations", requiert: "assistant", reglable: false },
 ];
 export const OPTIONS = MODULES.filter((m) => m.option).map((m) => m.option);

@@ -1005,16 +1005,19 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Mémoire de l'assistant (migration 186) ----
     // L'écran (administratrice de l'entreprise, RLS) : habitudes et souvenirs des clients, avec le nom du client. null sans la migration.
     async memoireLister(entiteId) {
+      if (!optionLue("assistant")) return [];
       const { data, error } = await sb.from("agent_memoire").select("id, entite_id, client_id, texte, source, user_id, cree_le, modifie_le, clients(prenom, nom)").eq("entite_id", entiteId).order("cree_le", { ascending: false }).limit(2000);
       if (error) return /agent_memoire|schema cache|does not exist/i.test(error.message || "") ? null : verifie({ data, error });
       return (data || []).map(({ clients: c, ...l }) => ({ ...l, client_nom: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "" }));
     },
     async memoireAjouter(entiteId, texte, clientId = null) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
       const { data, error } = await sb.rpc("memoire_ajouter", { p_entite: entiteId, p_texte: texte, p_client: clientId });
       if (error) throw new Error(error.message);
       return data;
     },
     async memoireModifier(id, texte) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
       const { data, error } = await sb.rpc("memoire_modifier", { p_id: id, p_texte: texte });
       if (error) throw new Error(error.message);
       return data;

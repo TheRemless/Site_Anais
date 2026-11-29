@@ -32,6 +32,7 @@ test("modules à option : jamais proposés dans « Écrans », écrans et adress
   assert.equal(M.moduleDeLEcran("agent").id, "assistant");
   assert.equal(M.moduleDeLEcran("temps-trajets").id, "assistant");
   assert.equal(M.moduleDeLAdresse("#/assistant?entite=x").id, "assistant");
+  assert.equal(M.moduleDeLAdresse("#/memoire").id, "assistant", "mémoire de l'assistant (migration 186)");
   assert.equal(M.moduleDeLAdresse("#/reglages"), null);
   // Les modules sans option ne changent pas : une liste d'options absente ne les ferme pas.
   assert.equal(M.moduleAllume("catalogue", { reglages: { fonctionnement: "sur_mesure" } }), true);
@@ -196,6 +197,8 @@ test("magasin Supabase : sans l'option, aucune requête vers WhatsApp, la pastil
   assert.equal((await store.chargerWhatsApp()).whatsapp_disponible, false);
   assert.deepEqual(await store.agentReponsesNonVues(), []);
   assert.deepEqual(await store.ameliorations("e1"), []);
+  assert.deepEqual(await store.memoireLister("e1"), []);
+  await assert.rejects(store.memoireAjouter("e1", "Toujours confirmer"), /option_inactive/);
   assert.deepEqual(await store.assistant({ usage: "lire" }), { erreur: "option_inactive", option: "assistant" });
   assert.deepEqual(sans.lus.filter((t) => t.startsWith("whatsapp_") || t.startsWith("agent_") || t === "ameliorations"), []);
   assert.ok(!sans.rpcs.includes("fn:assistant"));

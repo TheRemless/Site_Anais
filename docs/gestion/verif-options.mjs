@@ -31,14 +31,36 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const M162 = "migration-162-option-active.sql";
 const R162 = "retour-162-option-active.sql";
 
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+ok(migrations.includes(M162), "la migration 162 est dans la liste");
+// Ordre des numéros (base neuve, CI des autres contrôles) : la 162 passe avant la 186, puis se rejoue après elle sans erreur.
+{
+  const neuve = new PGlite();
+  await neuve.exec(harnais);
+  await neuve.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+  for (const f of migrations) await neuve.exec(lire(f));
+  await neuve.exec(lire(M162));
+  ok(true, "ordre des numéros : la 162 passe, puis se rejoue après toutes les autres");
+  await neuve.close();
+}
+// Ordre de production (29.11.2026) : toutes les autres migrations sont en ligne, la 162 arrive après elles.
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-ok(migrations.includes(M162), "la migration 162 passe avec les autres, dans l'ordre, sur la base de départ");
-for (const f of migrations) await db.exec(lire(f));
+for (const f of migrations.filter((x) => x !== M162)) await db.exec(lire(f));
+// Les définitions d'aujourd'hui, que le retour arrière doit rendre à l'identique.
+const GARDES = ["whatsapp_peut", "whatsapp_lit_pour", "agent_ma_conversation", "agent_membre_de", "memoire_pour_assistant"];
+const photo = async () => ({
+  fonctions: Object.fromEntries(await Promise.all(GARDES.map(async (f) => [f, (await db.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows.map((r) => r.d).join("\n")]))),
+  politiques: (await db.query("select tablename, policyname, permissive, cmd, qual, with_check from pg_policies order by 1, 2")).rows,
+  declencheurs: (await db.query("select tgrelid::regclass::text t, tgname from pg_trigger where not tgisinternal order by 1, 2")).rows,
+  contrainte: (await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'organisations_options_check'")).rows[0].d,
+});
+const aujourdhui = await photo();
+ok(aujourdhui.fonctions.memoire_pour_assistant.length > 0, "la mémoire de l'assistant (migration 186) est là avant la 162");
 await db.exec(lire(M162));
-ok(true, "la migration 162 se rejoue sans erreur");
+await db.exec(lire(M162));
+ok(true, "la migration 162 passe après toutes les autres et se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(role, userId, sql, params = []) {
@@ -81,9 +103,10 @@ for (const k of Object.keys(ORGS)) {
   await db.query("insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]'::jsonb)", [ac]);
   await db.query("insert into agent_cartes (conversation_id, genre, titre) values ($1, 'dossier', 'Carte')", [ac]);
   await db.query("insert into ameliorations (entite_id, user_id, titre, texte) values ($1, $2, 'Titre', 'Texte de la demande')", [ent[k], u[k].admin]);
+  await db.query("insert into agent_memoire (entite_id, texte, source, user_id) values ($1, 'Pickup toujours au lobby', 'ecran', $2)", [ent[k], u[k].admin]);
   donnees[k] = { conv, ac };
 }
-const nombre = async (t, org) => (await un(`select count(*)::int n from ${t} where ${["agent_messages", "agent_cartes", "whatsapp_messages"].includes(t) ? `conversation_id in (select id from ${t.startsWith("agent") ? "agent_conversations" : "whatsapp_conversations"} where ${t.startsWith("agent") ? "entite_id" : "organisation_id"} = $1)` : t === "agent_conversations" || t === "ameliorations" ? "entite_id = $1" : "organisation_id = $1"}`, [t === "agent_conversations" || t === "ameliorations" || t === "agent_messages" || t === "agent_cartes" ? ent[org] : ORGS[org]])).n;
+const nombre = async (t, org) => (await un(`select count(*)::int n from ${t} where ${["agent_messages", "agent_cartes", "whatsapp_messages"].includes(t) ? `conversation_id in (select id from ${t.startsWith("agent") ? "agent_conversations" : "whatsapp_conversations"} where ${t.startsWith("agent") ? "entite_id" : "organisation_id"} = $1)` : t === "agent_conversations" || t === "ameliorations" || t === "agent_memoire" ? "entite_id = $1" : "organisation_id = $1"}`, [t === "agent_conversations" || t === "ameliorations" || t === "agent_memoire" || t === "agent_messages" || t === "agent_cartes" ? ent[org] : ORGS[org]])).n;
 
 // ---- Matrice -------------------------------------------------------------------------------------------------------------------------
 const OPT = { Z: ["whatsapp", "assistant", "ameliorations"], A0: [], AW: ["whatsapp"], AA: ["assistant"] };
@@ -96,6 +119,7 @@ const TABLES = [
   ["agent_messages", "assistant", null],
   ["agent_cartes", "assistant", null],
   ["ameliorations", "ameliorations", "entite_id"],
+  ["agent_memoire", "assistant", "entite_id"],
 ];
 const lignes = [];
 const caseM = (org, role, surface, attendu, obtenu) => {
@@ -104,7 +128,7 @@ const caseM = (org, role, surface, attendu, obtenu) => {
   if (!bon) { echecs++; console.log(`  ECHEC: ${NOMS[org]} · ${role} · ${surface} : attendu ${attendu}, obtenu ${obtenu}`); }
 };
 const lus = async (role, user, t, org) => {
-  const filtre = t === "whatsapp_messages" ? `conversation_id = '${donnees[org].conv}'` : t === "agent_messages" || t === "agent_cartes" ? `conversation_id = '${donnees[org].ac}'` : t === "agent_conversations" || t === "ameliorations" ? `entite_id = '${ent[org]}'` : `organisation_id = '${ORGS[org]}'`;
+  const filtre = t === "whatsapp_messages" ? `conversation_id = '${donnees[org].conv}'` : t === "agent_messages" || t === "agent_cartes" ? `conversation_id = '${donnees[org].ac}'` : t === "agent_conversations" || t === "ameliorations" || t === "agent_memoire" ? `entite_id = '${ent[org]}'` : `organisation_id = '${ORGS[org]}'`;
   const r = await essaie(role, user, `select count(*)::int n from ${t} where ${filtre}`);
   return r.ok ? r.rows[0].n : "refus";
 };
@@ -123,7 +147,8 @@ async function passerMatrice(etiquette) {
         // agent_voit_equipe), l'administratrice seule pour les améliorations (reglages.ecrire). L'éditeur et le compte partenaire ne lisent
         // jamais les données d'une agence ; anon n'en reçoit aucune ligne (refus ou zéro ligne, les deux comptent).
         const lecteur = nomRole === "administratrice" || nomRole === "employé";
-        const attendu = role === "anon" ? "aucune ligne" : lecteur && a(option) && !(t === "ameliorations" && nomRole === "employé") ? 1 : 0;
+        const adminSeule = t === "ameliorations" || t === "agent_memoire";
+        const attendu = role === "anon" ? "aucune ligne" : lecteur && a(option) && !(adminSeule && nomRole === "employé") && !(t === "ameliorations" && !a("assistant")) ? 1 : 0;
         const brut = await lus(role, user, t, org);
         caseM(org, nomRole, `table ${t}`, attendu, role === "anon" && (brut === 0 || brut === "refus") ? "aucune ligne" : brut);
       }
@@ -141,6 +166,12 @@ async function passerMatrice(etiquette) {
       const lecteurAg = (nomRole === "administratrice" || nomRole === "employé") && a("assistant");
       caseM(org, nomRole, "agent_ma_conversation(conversation de l'employé)", role === "anon" ? "refus" : String(lecteurAg), await fn(role, user, "select agent_ma_conversation($1)", [donnees[org].ac]));
       caseM(org, nomRole, "chercher_agent (résultats)", role === "anon" ? "refus" : "0", await (async () => { const r = await essaie(role, user, "select count(*)::int n from chercher_agent($1, 'zzzz')", [ent[org]]); return r.ok ? String(r.rows[0].n) : "refus"; })());
+      // Mémoire de l'assistant (186) : lecture par l'Assistant et ajout depuis l'écran, avec l'option seulement.
+      const lecteurMem = (nomRole === "administratrice" || nomRole === "employé") && a("assistant");
+      caseM(org, nomRole, "memoire_pour_assistant (lignes)", role === "anon" ? "refus" : lecteurMem ? "1" : "0", await (async () => { const r = await essaie(role, user, "select count(*)::int n from memoire_pour_assistant($1::uuid[], '{}'::uuid[], true)", [[ent[org]]]); return r.ok ? String(r.rows[0].n) : "refus"; })());
+      const ajout = await essaie(role, user, "select memoire_ajouter($1, 'Toujours confirmer la veille', null)", [ent[org]]);
+      caseM(org, nomRole, "memoire_ajouter", nomRole === "administratrice" && a("assistant") ? "permis" : "refus", ajout.ok ? "permis" : "refus");
+      if (ajout.ok) await db.query("delete from agent_memoire where texte = 'Toujours confirmer la veille'");
       // Écriture des options : l'éditeur seul.
       const regle = await essaie(role, user, "select regler_option_organisation($1, 'whatsapp', $2)", [ORGS[org], a("whatsapp")]);
       caseM(org, nomRole, "regler_option_organisation (sans changement)", nomRole === "éditeur" ? "permis" : "refus", regle.ok ? "permis" : "refus");
@@ -218,13 +249,19 @@ for (const f of ["whatsapp_peut", "whatsapp_lit_pour", "agent_ma_conversation", 
   ok(/option_active\(/.test(def), `${f} garde option_active après toutes les migrations (L10 qui la redéfinit doit la garder)`);
 }
 const restrictives = (await un("select count(*)::int n from pg_policies where policyname like 'option %' and permissive = 'RESTRICTIVE'")).n;
-ok(restrictives === 20, `20 politiques restrictives posées, dont deux sur ameliorations (${restrictives})`);
+ok(restrictives === 22, `22 politiques restrictives posées, dont deux sur ameliorations et deux sur la mémoire (${restrictives})`);
+ok((await un("select count(*)::int n from pg_trigger where tgname = 'option_assistant_memoire'")).n === 1, "déclencheur de la mémoire posé");
 
 // ---- Retour arrière rejoué deux fois, puis la migration ------------------------------------------------------------------------------
 console.log("== Retour arrière ==");
 await db.exec(lire(R162));
 await db.exec(lire(R162));
 ok(true, "le retour arrière se rejoue sans erreur");
+const apresRetour = await photo();
+for (const f of GARDES) ok(apresRetour.fonctions[f] === aujourdhui.fonctions[f], `retour : ${f} rendue à l'identique de sa définition d'aujourd'hui`);
+ok(JSON.stringify(apresRetour.politiques) === JSON.stringify(aujourdhui.politiques), `retour : politiques identiques (${aujourdhui.politiques.length})`);
+ok(JSON.stringify(apresRetour.declencheurs) === JSON.stringify(aujourdhui.declencheurs), "retour : déclencheurs identiques");
+ok(apresRetour.contrainte === aujourdhui.contrainte, "retour : contrainte de options identique");
 ok((await un("select count(*)::int n from pg_policies where policyname like 'option %'")).n === 0, "plus de politique restrictive");
 ok((await un("select to_regproc('option_active') is null as absente")).absente, "option_active retirée");
 ok((await un("select count(*)::int n from organisations where 'ameliorations' = any (options)")).n === 0, "ameliorations retirée de la contrainte et des organisations");
