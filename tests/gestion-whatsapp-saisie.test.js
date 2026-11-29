@@ -229,3 +229,9 @@ test("WA-12 : envoi du voucher dans la conversation, Annuler et Envoyer collés 
   assert.match(lire("src/gestion/css/app.css"), /\.wa-voucher \.envoi-apercu img \{ max-height: min\(34vh, 220px\); \}/);
   assert.match(lire("src/gestion/css/app.css"), /\.barre-modal \{ position: sticky; bottom: 0;/);
 });
+
+test("WA-14 : carte « Vérifiez dans WhatsApp », les boutons passent à la ligne, rien ne déborde", () => {
+  const css = lire("src/gestion/css/app.css");
+  assert.match(css, /\.wa-verifier \.wa-prop-actions \{ position: static; flex-wrap: wrap;/);
+  assert.match(css, /\.wa-verifier \.wa-ouvrir \{ flex: 1 1 100%;/);
+});

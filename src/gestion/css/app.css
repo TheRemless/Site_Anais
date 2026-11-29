@@ -2613,6 +2613,10 @@ button.agent-joint { cursor: pointer; }
 .wa-verifier { border-top-color: var(--danger); }
 .wa-verifier > p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; }
 .wa-verifier > p:first-child svg { color: var(--danger); flex: none; }
+/* WA-14 : trois boutons lisibles à 390 px ; « Ouvrir dans WhatsApp » passe sur sa ligne. La rangée n'est plus collée en bas (le champ de
+   saisie l'est, vague 2) : elle reste dans la carte. */
+.wa-verifier .wa-prop-actions { position: static; flex-wrap: wrap; margin: 10px 0 0; padding: 0; border-top: 0; background: none; }
+.wa-verifier .wa-ouvrir { flex: 1 1 100%; min-height: var(--cible); font-size: var(--texte-m); white-space: normal; }
 .wa-verifier .wa-prop-actions .principal, .wa-verifier .wa-prop-actions .secondaire.petit { flex: 1 1 40%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; }
 .wa-reception { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .wa-reception.attention { color: #5a4300; }
