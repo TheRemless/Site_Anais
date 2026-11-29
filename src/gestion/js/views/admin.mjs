@@ -4,7 +4,7 @@ import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
 import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
-import { accesChoisis, messageInvitation as messageInvitationDe, messageLien } from "../compte-calc.mjs";
+import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien } from "../compte-calc.mjs";
 import { h, champ, modal, toast, slug, confirmer, icone, saisie } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
@@ -367,7 +367,7 @@ function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourC
   const message = messageLien({ lien, langue, type, nom });
   const zone = h("textarea", { id: "lien-texte", rows: 7, readonly: true });
   zone.value = message;
-  const objet = langue === "en" ? (type === "invite" ? "Your access to Gestion" : "Your Gestion password") : type === "invite" ? "Votre accès à Gestion" : "Votre mot de passe Gestion";
+  const objet = objetLien({ langue, type });
   let fermer;
   fermer = modal(
     titre,

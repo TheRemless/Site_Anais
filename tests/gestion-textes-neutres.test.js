@@ -171,6 +171,13 @@ test("compte anglais d'une autre agence : invitations, libellés et réponses sa
   }
   assert.equal(compte.messageInvitation("droit_manquant"), "Seule l'administration de l'organisation peut faire ce geste.");
   assert.equal(compte.messageInvitation("droit_manquant", { libelle_admin: "Gérant" }), "Seul le rôle « Gérant » peut faire ce geste.");
+  // L'objet de l'e-mail suit la même règle que le message.
+  assert.equal(compte.objetLien({ langue: "", type: "invite" }), "Votre accès à Gestion");
+  assert.equal(compte.objetLien({ langue: "en", type: "recovery" }), "Your Gestion password");
+  i18n.forcerLangue("en");
+  assert.equal(compte.objetLien({ langue: null, type: "invite" }), "Your access to Gestion");
+  i18n.forcerLangue("fr");
+  assert.equal(compte.objetLien({ langue: "fr", type: "recovery" }), "Votre mot de passe Gestion");
   // L'invitation écrite dans la langue de l'invité, l'interface restant en français.
   assert.match(compte.messageLien({ lien: "https://example.com/l", langue: "en" }), /^Hello,\n\nHere is your access/);
 });

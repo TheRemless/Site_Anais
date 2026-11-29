@@ -2,6 +2,8 @@
 // Petit fichier chargé d'emblée par les modules qui écrivent dans la langue d'une autre personne (trDans, i18n.mjs), et ajouté au grand
 // dictionnaire par la dernière ligne de i18n-en.mjs.
 export const EN_NEUTRE = {
+  "Votre accès à Gestion": "Your access to Gestion",
+  "Votre mot de passe Gestion": "Your Gestion password",
   "Bonjour,": "Hello,",
   "Bonjour {nom},": "Hello {nom},",
   "Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :": "Here is your access to Gestion. Open this link and choose your password:",

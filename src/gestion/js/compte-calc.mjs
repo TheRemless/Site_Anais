@@ -70,9 +70,15 @@ export function messageInvitation(code, organisation = null) {
 // Accès demandés dans la fenêtre « Inviter une personne » : une entreprise, un rôle. Les entreprises laissées sur « Aucun accès » ne comptent pas.
 export const accesChoisis = (choix) => (choix || []).filter((c) => c && c.entite_id && c.role_id).map((c) => ({ entite_id: c.entite_id, role_id: c.role_id }));
 
-// Message prêt à envoyer avec le lien (WhatsApp ou e-mail), dans la langue de la personne invitée ; sans langue choisie, dans celle de l'interface.
+// La langue de ce qu'on envoie à une personne : la sienne ; sans langue choisie, celle de l'interface.
+const langueEnvoi = (langue) => (estLangue(langue) ? langue : langueActive());
+
+// Objet de l'e-mail qui porte le message ci-dessous, dans la même langue.
+export const objetLien = ({ langue, type = "invite" }) => trDans(langueEnvoi(langue), type === "invite" ? N_("Votre accès à Gestion") : N_("Votre mot de passe Gestion"), null, EN_NEUTRE);
+
+// Message prêt à envoyer avec le lien (WhatsApp ou e-mail), dans la langue de la personne invitée.
 export function messageLien({ lien, langue, type = "invite", nom = "" }) {
-  const code = estLangue(langue) ? langue : langueActive();
+  const code = langueEnvoi(langue);
   const dire = (fr, vars) => trDans(code, fr, vars, EN_NEUTRE);
   const salut = nom ? dire(N_("Bonjour {nom},"), { nom }) : dire(N_("Bonjour,"));
   const corps = type === "invite"
