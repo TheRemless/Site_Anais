@@ -148,7 +148,7 @@ test("R371-07 : champs de recherche, boutons à icône et icône d'explication �
   const css = lire("src/gestion/css/app.css");
   assert.match(css, /\.wa-recherche input\.wa-recherche-champ, \.wa-fil-recherche input\.wa-fil-recherche-champ \{[^}]*min-height: var\(--cible\);/);
   assert.match(css, /\.wa \.bouton-icone \{ min-width: var\(--cible\); min-height: var\(--cible\); \}/);
-  assert.match(css, /\.explication-info \{[^}]*min-width: var\(--cible\); min-height: var\(--cible\); margin-block: -10px;/);
+  assert.match(css, /\.explication-info \{[^}]*min-width: var\(--cible\); min-height: var\(--cible\); margin-block: -12px;/); // pas de 4 px (lot L12) : 44 - 20 = 24, -12 de chaque côté
   assert.doesNotMatch(css.slice(css.indexOf(".wa-recherche {")), /min-height: 40px/);
 });
 

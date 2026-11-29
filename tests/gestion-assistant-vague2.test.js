@@ -357,7 +357,7 @@ test("AS-09 : Envoyer grisé sans texte ni fichier ; AS-10 : curseur dans le cha
 
 test("AS-07, AS-12, AS-14 : exemples avec 10 px de marge, pouce de 44 px nommé « Pas bien », croix et « Choisir dans la base » à 44 px, jetons de design", () => {
   const css = lire("src/gestion/css/app.css");
-  assert.match(css, /\.agent-suggestions button \{[^}]*padding: 10px 14px; line-height: 1\.35;/);
+  assert.match(css, /\.agent-suggestions button \{[^}]*padding: 12px 16px; line-height: 1\.35;/); // pas de 4 px du lot L12 (10 et 14 px ramenés à 12 et 16)
   assert.match(css, /\.agent-joint \.bouton-icone \{ width: var\(--cible\); height: var\(--cible\);/);
   assert.match(css, /\.dsv-titre \.lien \{ min-height: var\(--cible\); \}/);
   assert.match(css, /\.agent-geste \{ width: var\(--cible\); height: var\(--cible\);[^}]*border-radius: var\(--rayon-controle\);/);
