@@ -49,6 +49,7 @@ export const decaler = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slic
 
 // Textes des notifications dans la langue de la personne (profils.langue, français par défaut), pour les quatre rappels : veille, lendemain,
 // une heure avant et départ de demain. Les rôles « vouchers.seul » (écran thaï) n'en reçoivent pas.
+// À faire après le lot L2 : index.ts ne passe pas encore la langue à messageH1 ni à messageDepart, qui partent donc en français.
 const TEXTES = {
   fr: {
     service: ["service", "services"], demain: "demain", sansHeure: "sans heure de pickup", sansLieu: "sans lieu de pickup", toutVa: "Chaque pickup a une heure et un lieu.",

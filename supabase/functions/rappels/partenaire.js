@@ -1,4 +1,5 @@
-// Notifications du partenaire chauffeur (Mr. Brown, VIP Taxi Lanta, migration 123), en thaï, ou en anglais pour un compte réglé en anglais. Logique pure : la fonction « rappels » et les tests.
+// Notifications du partenaire chauffeur (Mr. Brown, VIP Taxi Lanta, migration 123), en thaï. Logique pure : la fonction « rappels » et les tests.
+// Les textes anglais sont prêts (languePartenaire) ; index.ts ne les demande pas encore (à faire après le lot L2).
 // Trois notifications, sur les seules courses de partenaire_notif_courses() (la règle de son écran, partenaire_courses_de en base) :
 //   1. une course nouvelle, modifiée, annulée ou qui ne lui est plus confiée (rendue par partenaire_notifs_changements(), qui regroupe une
 //      rafale de changements) ;
