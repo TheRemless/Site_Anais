@@ -1,0 +1,102 @@
+// MV-04 (audit du 29.11.2026) : suppression annulable, curseur après le départ d'une ligne, déplacements sans saut.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const calc = () => import("../src/gestion/js/taches-calc.mjs");
+
+// Un minuteur à la main : rien ne dépend de l'horloge.
+function horloge() {
+  const prevus = new Map();
+  let n = 0;
+  return {
+    planifier: (f) => (prevus.set(++n, f), n),
+    deplanifier: (m) => prevus.delete(m),
+    echoir: async () => { for (const [m, f] of [...prevus]) { prevus.delete(m); await f(); } },
+    prevus,
+  };
+}
+async function file({ echouer = false } = {}) {
+  const { suppressionsDifferees } = await calc();
+  const h = horloge();
+  const journal = [];
+  const f = suppressionsDifferees({
+    supprimer: async (id) => { if (echouer) throw new Error("coupure"); journal.push(`supprimé ${id}`); },
+    echec: (id, err) => journal.push(`échec ${id} ${err.message}`),
+    planifier: h.planifier,
+    deplanifier: h.deplanifier,
+  });
+  return { f, h, journal };
+}
+
+test("suppression : masquée tout de suite, écrite seulement après le délai, jamais deux fois", async () => {
+  const { f, h, journal } = await file();
+  assert.equal(f.demander("t1"), true);
+  assert.equal(f.demander("t1"), false);
+  assert.equal(f.masquee("t1"), true);
+  assert.deepEqual(journal, []);
+  await h.echoir();
+  assert.deepEqual(journal, ["supprimé t1"]);
+  assert.equal(f.masquee("t1"), false);
+});
+
+test("suppression annulée avant le délai : rien n'est écrit", async () => {
+  const { f, h, journal } = await file();
+  f.demander("t1");
+  assert.equal(f.annuler("t1"), true);
+  assert.equal(f.annuler("t1"), false);
+  assert.equal(f.masquee("t1"), false);
+  assert.equal(h.prevus.size, 0);
+  await h.echoir();
+  assert.deepEqual(journal, []);
+});
+
+test("suppression refusée : la tâche revient et l'échec se dit", async () => {
+  const { f, h, journal } = await file({ echouer: true });
+  f.demander("t1");
+  await h.echoir();
+  assert.equal(f.masquee("t1"), false);
+  assert.deepEqual(journal, ["échec t1 coupure"]);
+});
+
+test("suppression : une fois partie vers la base, « Annuler » le dit ; à la fermeture, ce qui attend part", async () => {
+  const { suppressionsDifferees } = await calc();
+  const h = horloge();
+  let finir;
+  const partis = [];
+  const f = suppressionsDifferees({ supprimer: (id) => new Promise((r) => { partis.push(id); finir = r; }), planifier: h.planifier, deplanifier: h.deplanifier });
+  f.demander("t1");
+  const fin = f.vider();
+  assert.deepEqual(partis, ["t1"]);
+  assert.equal(f.annuler("t1"), false);
+  assert.equal(f.masquee("t1"), true, "encore masquée tant que la base n'a pas répondu");
+  finir();
+  await fin;
+  assert.equal(f.masquee("t1"), false);
+});
+
+test("curseur : la ligne suivante encore affichée, sinon la précédente, sinon aucune", async () => {
+  const { ligneSuivante } = await calc();
+  const ordre = ["a", "b", "c", "d"];
+  assert.equal(ligneSuivante(ordre, "b", ["a", "c", "d"]), "c");
+  assert.equal(ligneSuivante(ordre, "b", ["a", "d"]), "d");
+  assert.equal(ligneSuivante(ordre, "d", ["a", "b"]), "b");
+  assert.equal(ligneSuivante(ordre, "a", []), null);
+  assert.equal(ligneSuivante(ordre, "z", ["a"]), null);
+});
+
+test("déplacements : de combien ramener chaque bloc, les lignes nouvelles apparaissent, l'immobile ne bouge pas", async () => {
+  const { deplacements } = await calc();
+  const r = (top, left = 0) => ({ top, left });
+  const avant = new Map([["t:a", r(100)], ["t:b", r(160)], ["b:H2#1", r(300)]]);
+  const apres = new Map([["t:b", r(100)], ["b:H2#1", r(300.2)], ["t:n", r(160)], ["b:P#1", r(400)]]);
+  assert.deepEqual(deplacements(avant, apres), [{ cle: "t:b", dx: 0, dy: 60 }, { cle: "t:n", entre: true }]);
+});
+
+test("grille de mouvement : trois durées, courbes d'entrée et de sortie, « Annuler » 6 s", async () => {
+  const { MOUVEMENT, erreurTitre } = await calc();
+  assert.deepEqual([MOUVEMENT.appui, MOUVEMENT.petit, MOUVEMENT.sortie, MOUVEMENT.annulation], [100, 180, 120, 6000]);
+  assert.equal(MOUVEMENT.entree, "cubic-bezier(0.2, 0, 0, 1)");
+  assert.equal(MOUVEMENT.courbeSortie, "cubic-bezier(0.3, 0, 1, 1)");
+  assert.equal(erreurTitre("  "), "Indiquez la tâche à faire.");
+  assert.equal(erreurTitre("Rappeler"), "");
+});

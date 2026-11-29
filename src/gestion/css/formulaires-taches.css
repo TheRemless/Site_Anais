@@ -27,6 +27,19 @@ button.en-cours::after { content: ""; display: inline-block; width: 1em; height:
 
 .formulaire-dossier .creation-voucher > summary { min-height: var(--cible, 44px); padding-block: 10px; }
 
+/* ---- Liste des tâches ---------------------------------------------------------------------------------------------
+   Chaque ligne porte son fond et ses bords : elle se déplace entière quand la liste se réordonne. */
+.taches-liste { border: 0; background: transparent; }
+.taches-liste:empty { display: none; }
+.taches-liste .tache { background: var(--surface); border: 1px solid var(--bord); border-bottom-width: 0; transition: background-color 100ms var(--courbe); }
+/* « .jour » désigne aussi un bloc de l'agenda dans app.css : sans cela, la tâche du jour garde un vide sous elle. */
+.taches-liste .tache.jour { margin-bottom: 0; }
+.taches-liste .tache:first-child { border-radius: var(--rayon-carte, 12px) var(--rayon-carte, 12px) 0 0; }
+.taches-liste .tache:last-child { border-bottom-width: 1px; border-radius: 0 0 var(--rayon-carte, 12px) var(--rayon-carte, 12px); }
+.taches-liste .tache:only-child { border-radius: var(--rayon-carte, 12px); }
+.taches-liste .tache.sortante { background: var(--teal-100); }
+
 @media (prefers-reduced-motion: reduce) {
+  .taches-liste .tache { transition: none; }
   button.en-cours::after { animation: none; }
 }

@@ -1,14 +1,28 @@
 // Tâches et rappels : un écran pour toute l'entreprise, une section dans chaque dossier, un résumé sur le tableau de bord.
 import { etat, peut, equipe, modifier, inserer, supprimer, entiteActive, nomClient, dossiersAnnules } from "../etat.mjs";
-import { h, champ, modal, toast, confirmer, vider } from "../ui.mjs";
+import { h, champ, modal, toast, vider } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { vide, lienDossier } from "./commun.mjs";
 import { reportsProposes } from "../feuille-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { MOUVEMENT, erreurTitre, suppressionsDifferees } from "../taches-calc.mjs";
+import { redessiner, animerSortie, repriseDe, garderFoyer } from "../taches-mouvement.mjs";
+import { suivreErreurs, boutonEnCours } from "../erreurs-formulaire.mjs";
+import { erreurNavigateur, gardeEnvoi, messageEchec } from "../formulaires-calc.mjs";
 
 const par = (a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999") || a.created_at.localeCompare(b.created_at);
 
-export const tachesDe = (filtre) => etat.db.taches.filter(filtre).sort(par);
+// Une tâche supprimée est masquée tout de suite et retirée de la base après le délai d'annulation (6 s).
+const ecransDeSuppression = new Map(); // id → l'écran d'où la suppression est partie
+const suppressions = suppressionsDifferees({
+  supprimer: (id) => supprimer("taches", id),
+  echec: (id, err) => {
+    toast(tr("Suppression impossible : {message}", { message: err.message }), true);
+    redessiner({ ecran: ecransDeSuppression.get(id) });
+  },
+  delai: MOUVEMENT.annulation + 250,
+});
+export const tachesDe = (filtre) => etat.db.taches.filter((t) => !suppressions.masquee(t.id) && filtre(t)).sort(par);
 // Les tâches d'un dossier annulé n'ont plus à être faites : masquées des listes de travail (Mes tâches, Toute l'équipe, tableau de bord, pastille du menu),
 // elles restent sur la fiche du dossier et reviennent si le dossier est rétabli (audit n° 77).
 export const tacheActive = (t, annules) => !t.fait && !(t.dossier_id && annules.has(t.dossier_id));
@@ -19,7 +33,35 @@ export const mesTaches = () => {
 export const classe = (t, ajd) => (t.fait ? "" : t.echeance && t.echeance < ajd ? "retard" : t.echeance === ajd ? "jour" : "");
 
 const ajouterJours = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + n * 86400000).toISOString().slice(0, 10);
-const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+// La dernière action annulable, aussi au clavier (Cmd+Z ou Ctrl+Z sur le même écran, hors d'un champ de texte) tant que « Annuler » est proposé.
+let derniere = null;
+function proposerAnnulation(message, faire) {
+  let faite = false;
+  const une = () => {
+    if (faite) return;
+    faite = true;
+    if (derniere && derniere.faire === une) derniere = null;
+    faire();
+  };
+  derniere = { faire: une, ecran: location.hash, jusqua: Date.now() + MOUVEMENT.annulation };
+  toast(message, false, { action: tr("Annuler l'action"), faire: une });
+}
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  // Page quittée ou mise en arrière-plan : les suppressions en attente partent (un téléphone ne rend pas toujours la main ensuite).
+  window.addEventListener("pagehide", () => suppressions.vider());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && suppressions.vider());
+  document.addEventListener("keydown", (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== "z") return;
+    if (!derniere || Date.now() > derniere.jusqua || location.hash !== derniere.ecran) return;
+    if (e.target.matches?.('textarea, select, [contenteditable], input:not([type="checkbox"])') || document.querySelector(".modal-fond")) return;
+    e.preventDefault();
+    // Le message de l'action annulée s'en va ; ceux d'avant gardent leur bouton.
+    const dernier = [...document.querySelectorAll(".toast-action")].pop();
+    if (dernier) dernier.closest(".toast").remove();
+    derniere.faire();
+  });
+}
 
 // Reporter une tâche : demain, dans 2 jours, lundi, dans une semaine. Un choix, c'est fait.
 function reporter(t) {
@@ -29,10 +71,11 @@ function reporter(t) {
     tr("Reporter « {titre} »", { titre: t.titre }),
     h("div", { class: "modal-corps reporter" }, choix.map(([libelle, jour]) => h("button", { class: "secondaire", type: "button", onclick: async () => {
       fermer();
+      const ecran = location.hash;
       try {
         await modifier("taches", t.id, { echeance: jour });
         toast(tr("Reportée au {date}.", { date: formatDate(jour) }));
-        rafraichir();
+        redessiner({ ecran, acteur: { id: t.id, role: "reporter" } });
       } catch (err) {
         toast(tr("Modification impossible : {message}", { message: err.message }), true);
       }
@@ -43,10 +86,10 @@ function reporter(t) {
 
 // Corriger une tâche en place : titre, note, échéance, personne. Réservé au droit « tâches » (la personne à qui elle est confiée peut la cocher et la reporter).
 function modifierTache(t) {
-  const titre = h("input", { id: "tm-titre", required: true, value: t.titre });
-  const description = h("textarea", { id: "tm-desc", rows: 3 });
+  const titre = h("input", { id: "tm-titre", autocomplete: "off", enterkeyhint: "done", "aria-required": "true", value: t.titre });
+  const description = h("textarea", { id: "tm-desc", rows: 3, enterkeyhint: "enter" });
   description.value = t.description || "";
-  const echeance = h("input", { id: "tm-ech", type: "date", value: t.echeance || "" });
+  const echeance = h("input", { id: "tm-ech", type: "date", autocomplete: "off", enterkeyhint: "done", value: t.echeance || "" });
   // La personne actuelle est choisie d'emblée : un enregistrement avant le chargement de l'équipe ne la retire pas.
   const sel = h("select", { id: "tm-qui" }, h("option", { value: "" }, tr("Personne")), t.assignee_id ? h("option", { value: t.assignee_id, selected: true }, t.assignee_id === etat.session.id ? tr("Moi") : "…") : null);
   equipe().then((gens) => {
@@ -55,32 +98,115 @@ function modifierTache(t) {
     if (choisi && !gens.some((p) => p.user_id === choisi)) sel.append(h("option", { value: choisi }, "…"));
     sel.value = choisi;
   });
+  const erreur = h("div", { class: "erreur-envoi", role: "alert" });
+  const patience = h("p", { class: "aide", role: "status" });
+  const bouton = h("button", { class: "principal", type: "submit" }, tr("Enregistrer"));
+  const garde = gardeEnvoi();
   const form = h(
     "form",
     {
-      class: "modal-corps",
-      onsubmit: async (e) => {
+      class: "modal-corps formulaire-tache",
+      id: "tm-form",
+      onsubmit: (e) => {
         e.preventDefault();
-        if (!titre.value.trim()) return titre.focus();
-        try {
-          await modifier("taches", t.id, { titre: titre.value.trim(), description: description.value.trim(), echeance: echeance.value || null, assignee_id: sel.value || null });
-          fermer(true);
-          toast(tr("Tâche modifiée."));
-          rafraichir();
-        } catch (err) {
-          toast(tr("Modification impossible : {message}", { message: err.message }), true);
-        }
+        garde.lancer(async () => {
+          erreur.replaceChildren();
+          if (!controle.soumettre()) return;
+          const ecran = location.hash;
+          const attente = boutonEnCours(bouton, { attente: tr("Enregistrement…"), long: patience });
+          try {
+            await modifier("taches", t.id, { titre: titre.value.trim(), description: description.value.trim(), echeance: echeance.value || null, assignee_id: sel.value || null });
+            fermer(true);
+            toast(tr("Tâche modifiée."));
+            redessiner({ ecran, acteur: { id: t.id, role: "modifier" } });
+          } catch (err) {
+            await attente.fin(tr("Réessayer"));
+            // Fenêtre fermée pendant l'enregistrement : l'échec se dit quand même.
+            if (!form.isConnected) return toast(tr("Modification impossible : {message}", { message: err.message }), true);
+            erreur.replaceChildren(h("p", null, messageEchec(err)));
+          }
+        });
       },
     },
     h("div", { class: "grille-form" }, champ(tr("Tâche"), titre), champ(tr("Pour le"), echeance, tr("Vide : sans échéance.")), champ(tr("Confiée à"), sel)),
     champ(tr("Note"), description),
-    h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
+    erreur,
+    patience,
+    h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), bouton)
   );
+  const controle = suivreErreurs(form, () => erreursTache(titre, echeance));
   const fermer = modal(tr("Modifier la tâche"), form);
 }
 
+// Les erreurs d'un formulaire de tâche : le titre, et une date à moitié saisie.
+const erreursTache = (titre, echeance) => [
+  { id: titre.id, message: erreurTitre(titre.value) },
+  { id: echeance.id, message: echeance.validity && echeance.validity.badInput ? erreurNavigateur({ type: "date", illisible: true }) : "" },
+].filter((e) => e.message);
+
+// Cocher ou décocher : la case change tout de suite, la ligne s'efface pendant l'enregistrement, puis l'écran se réordonne sans saut.
+// Un échec remet la ligne comme elle était.
+const enCours = new Map(); // id → état visé, tant que l'enregistrement court
+async function basculer(t, caseTache) {
+  const vise = caseTache.checked;
+  if (enCours.has(t.id)) return void (caseTache.checked = enCours.get(t.id));
+  enCours.set(t.id, vise);
+  const li = caseTache.closest("li");
+  const ecran = location.hash;
+  const avant = { fait: t.fait, fait_le: t.fait_le ?? null, fait_par: t.fait_par ?? null };
+  li.classList.toggle("faite", vise);
+  li.classList.add("sortante");
+  const sortie = animerSortie(li, { delai: MOUVEMENT.appui });
+  try {
+    await modifier("taches", t.id, { fait: vise, fait_le: vise ? new Date().toISOString() : null, fait_par: vise ? etat.session.id : null });
+  } catch (err) {
+    enCours.delete(t.id);
+    if (sortie) sortie.cancel();
+    li.classList.remove("sortante");
+    li.classList.toggle("faite", !!avant.fait);
+    caseTache.checked = !!avant.fait;
+    // L'écran a été redessiné pendant l'attente : la nouvelle ligne montre encore l'état visé.
+    if (!li.isConnected) redessiner({ ecran });
+    return toast(tr("Modification impossible : {message}", { message: err.message }), true);
+  }
+  if (sortie) await fini(sortie);
+  enCours.delete(t.id);
+  proposerAnnulation(vise ? tr("Tâche faite.") : tr("Tâche remise à faire."), async () => {
+    try {
+      await modifier("taches", t.id, avant);
+      toast(tr("Modification annulée."));
+      redessiner({ ecran, acteur: { id: t.id, role: "case", imposer: true } });
+    } catch (err) {
+      toast(tr("Modification impossible : {message}", { message: err.message }), true);
+    }
+  });
+  redessiner({ ecran, acteur: { id: t.id, role: "case", quitte: true } });
+}
+
+// Supprimer : la ligne s'en va tout de suite, « Annuler » reste 6 secondes ; la base n'est touchée qu'ensuite.
+async function retirer(t, li) {
+  if (!suppressions.demander(t.id)) return;
+  const ecran = location.hash;
+  ecransDeSuppression.set(t.id, ecran);
+  const sortie = animerSortie(li);
+  proposerAnnulation(tr("Tâche supprimée."), () => {
+    if (!suppressions.annuler(t.id)) return toast(tr("La tâche est déjà supprimée."), true);
+    toast(tr("Suppression annulée."));
+    redessiner({ ecran, acteur: { id: t.id, role: "supprimer", imposer: true } });
+  });
+  if (sortie) await fini(sortie);
+  // Annulée pendant le fondu : l'annulation a déjà redessiné l'écran.
+  if (suppressions.masquee(t.id)) redessiner({ ecran, acteur: { id: t.id, role: "supprimer", quitte: true } });
+}
+
+// La fin d'un fondu, sans jamais l'attendre au-delà : un onglet caché ne joue pas ses animations.
+const fini = (animation) => Promise.race([animation.finished.catch(() => {}), new Promise((r) => setTimeout(r, MOUVEMENT.appui + MOUVEMENT.sortie + 80))]);
+
+// Les noms de l'équipe, gardés d'un redessin à l'autre : la ligne ne change pas de hauteur quand ils arrivent.
+let nomsConnus = new Map();
 async function noms() {
-  return new Map((await equipe()).map((p) => [p.user_id, p.nom || p.email]));
+  nomsConnus = new Map((await equipe()).map((p) => [p.user_id, p.nom || p.email]));
+  return nomsConnus;
 }
 
 // Liste de tâches avec case à cocher. `avecDossier` affiche le dossier lié (inutile dans la fiche du dossier).
@@ -88,31 +214,28 @@ export function listeTaches(taches, { avecDossier = true } = {}) {
   const ajd = aujourdhui();
   const ul = h("ul", { class: "taches-liste" });
   const spans = new Map();
+  const signer = (el, t, m) => (el.textContent = t.assignee_id && m.get(t.assignee_id) ? ` · ${m.get(t.assignee_id)}` : "");
   for (const t of taches) {
+    if (suppressions.masquee(t.id)) continue;
+    const fait = enCours.has(t.id) ? enCours.get(t.id) : t.fait;
     const dossier = t.dossier_id ? etat.db.dossiers.find((d) => d.id === t.dossier_id) : null;
     const moi = t.assignee_id === etat.session.id;
     const modifiable = moi || peut("taches.ecrire");
     const qui = h("span", null);
     spans.set(t, qui);
+    signer(qui, t, nomsConnus);
     ul.append(
       h(
         "li",
-        { class: `tache ${t.fait ? "faite" : ""} ${classe(t, ajd)}` },
+        { class: `tache ${fait ? "faite" : ""} ${classe(t, ajd)}`, "data-tache": t.id },
         h("label", { class: "case-tache" },
           h("input", {
             type: "checkbox",
-            checked: t.fait,
+            "data-role": "case",
+            checked: fait,
             disabled: !modifiable,
             "aria-label": t.fait ? tr("Marquer « {titre} » comme à faire", { titre: t.titre }) : tr("Marquer « {titre} » comme faite", { titre: t.titre }),
-            onchange: async (e) => {
-              try {
-                await modifier("taches", t.id, { fait: e.target.checked, fait_le: e.target.checked ? new Date().toISOString() : null, fait_par: e.target.checked ? etat.session.id : null });
-                window.dispatchEvent(new HashChangeEvent("hashchange"));
-              } catch (err) {
-                toast(tr("Modification impossible : {message}", { message: err.message }), true);
-                e.target.checked = t.fait;
-              }
-            },
+            onchange: (e) => basculer(t, e.target),
           })
         ),
         h(
@@ -124,21 +247,17 @@ export function listeTaches(taches, { avecDossier = true } = {}) {
         ),
         // Les boutons dans leur propre bloc : sur téléphone, ils passent sous le texte au lieu de déborder (trois boutons depuis « Modifier »).
         h("div", { class: "tache-boutons" },
-          !t.fait && modifiable ? h("button", { class: "secondaire petit", type: "button", "aria-label": tr("Reporter la tâche « {titre} »", { titre: t.titre }), onclick: () => reporter(t) }, tr("Reporter")) : null,
-          peut("taches.ecrire") ? h("button", { class: "secondaire petit", type: "button", "aria-label": tr("Modifier la tâche « {titre} »", { titre: t.titre }), onclick: () => modifierTache(t) }, tr("Modifier")) : null,
+          !t.fait && modifiable ? h("button", { class: "secondaire petit", type: "button", "data-role": "reporter", "aria-label": tr("Reporter la tâche « {titre} »", { titre: t.titre }), onclick: () => reporter(t) }, tr("Reporter")) : null,
+          peut("taches.ecrire") ? h("button", { class: "secondaire petit", type: "button", "data-role": "modifier", "aria-label": tr("Modifier la tâche « {titre} »", { titre: t.titre }), onclick: () => modifierTache(t) }, tr("Modifier")) : null,
           peut("taches.ecrire")
             ? h(
                 "button",
                 {
                   class: "lien danger-texte",
                   type: "button",
+                  "data-role": "supprimer",
                   "aria-label": tr("Supprimer la tâche « {titre} »", { titre: t.titre }),
-                  onclick: async () => {
-                    if (await confirmer(tr("Supprimer la tâche « {titre} » ?", { titre: t.titre }), tr("Supprimer"), true)) {
-                      await supprimer("taches", t.id);
-                      window.dispatchEvent(new HashChangeEvent("hashchange"));
-                    }
-                  },
+                  onclick: (e) => retirer(t, e.currentTarget.closest("li")),
                 },
                 tr("Supprimer")
               )
@@ -147,38 +266,69 @@ export function listeTaches(taches, { avecDossier = true } = {}) {
       )
     );
   }
-  noms().then((m) => spans.forEach((el, t) => (el.textContent = t.assignee_id && m.get(t.assignee_id) ? ` · ${m.get(t.assignee_id)}` : "")));
+  noms().then((m) => spans.forEach((el, t) => signer(el, t, m)));
   return ul;
 }
 
 // Formulaire d'ajout. `dossierId` lie la tâche à un dossier, sinon elle est libre.
 export function formulaireTache(dossierId = null) {
   if (!peut("taches.ecrire")) return null;
-  const titre = h("input", { id: `t-titre-${dossierId || "libre"}`, required: true, placeholder: tr("Par exemple : rappeler le client") });
-  const echeance = h("input", { id: `t-ech-${dossierId || "libre"}`, type: "date" });
-  const sel = h("select", { id: `t-qui-${dossierId || "libre"}` }, h("option", { value: etat.session.id }, tr("Moi")));
+  const cle = dossierId || "libre";
+  const id = `tache-form-${cle}`;
+  // Après le redessin d'une autre action (une case cochée), ce qui était tapé revient.
+  const repris = repriseDe(id) || {};
+  const titre = h("input", { id: `t-titre-${cle}`, "data-champ": "titre", autocomplete: "off", enterkeyhint: "send", "aria-required": "true", placeholder: tr("Par exemple : rappeler le client"), value: repris.titre || "" });
+  const echeance = h("input", { id: `t-ech-${cle}`, "data-champ": "echeance", type: "date", autocomplete: "off", enterkeyhint: "send", value: repris.echeance || "" });
+  const sel = h("select", { id: `t-qui-${cle}`, "data-champ": "qui" }, h("option", { value: etat.session.id }, tr("Moi")));
   equipe().then((gens) => {
     sel.replaceChildren(h("option", { value: "" }, tr("Personne")), ...gens.map((p) => h("option", { value: p.user_id }, p.user_id === etat.session.id ? tr("Moi") : p.nom || p.email)));
-    sel.value = etat.session.id;
+    sel.value = "qui" in repris ? repris.qui : etat.session.id;
   });
-  return h(
+  const erreur = h("div", { class: "erreur-envoi", role: "alert" });
+  const patience = h("p", { class: "aide", role: "status" });
+  const bouton = h("button", { class: "secondaire", type: "submit", id: `t-ajouter-${cle}` }, tr("Ajouter la tâche"));
+  const garde = gardeEnvoi();
+  const form = h(
     "form",
     {
       class: "formulaire en-ligne tache-form",
-      onsubmit: async (e) => {
+      id,
+      onsubmit: (e) => {
         e.preventDefault();
-        try {
-          await inserer("taches", { dossier_id: dossierId, titre: titre.value.trim(), description: "", echeance: echeance.value || null, assignee_id: sel.value || null, fait: false });
+        garde.lancer(async () => {
+          erreur.replaceChildren();
+          if (!controle.soumettre()) return;
+          const ecran = location.hash;
+          const depuisBouton = document.activeElement === bouton;
+          const envoye = [titre.value, echeance.value, sel.value];
+          const attente = boutonEnCours(bouton, { attente: tr("Ajout…"), long: patience });
+          try {
+            await inserer("taches", { dossier_id: dossierId, titre: titre.value.trim(), description: "", echeance: echeance.value || null, assignee_id: sel.value || null, fait: false });
+          } catch (err) {
+            await attente.fin(tr("Réessayer"));
+            return erreur.replaceChildren(h("p", null, messageEchec(err)));
+          }
           toast(tr("Tâche ajoutée."));
-          window.dispatchEvent(new HashChangeEvent("hashchange"));
-        } catch (err) {
-          toast(tr("Ajout impossible : {message}", { message: err.message }), true);
-        }
+          // Ajout au bouton : le curseur y reste ; ajout par Entrée : il reste dans le champ, prêt pour la suivante.
+          if (depuisBouton) {
+            bouton.disabled = false;
+            bouton.focus({ preventScroll: true });
+          }
+          // Les champs enregistrés repartent à vide ; ce qui a été tapé pendant l'enregistrement reste.
+          if (titre.value === envoye[0]) titre.value = "";
+          if (echeance.value === envoye[1]) echeance.value = "";
+          if (sel.value === envoye[2]) sel.value = etat.session.id;
+          redessiner({ ecran });
+        });
       },
     },
     h("div", { class: "grille-form" }, champ(tr("Nouvelle tâche"), titre), champ(tr("Pour le"), echeance), champ(tr("Confiée à"), sel)),
-    h("div", { class: "actions" }, h("button", { class: "secondaire", type: "submit" }, tr("Ajouter la tâche")))
+    erreur,
+    patience,
+    h("div", { class: "actions" }, bouton)
   );
+  const controle = suivreErreurs(form, () => erreursTache(titre, echeance));
+  return form;
 }
 
 // « Me le rappeler » depuis un dossier : une tâche pour moi, à la date choisie, nommée d'après le client.
@@ -191,17 +341,18 @@ function rappelsRapides(dossierId) {
   const creer = async (jours) => {
     if (encours) return;
     encours = true;
+    const ecran = location.hash;
     try {
       const jour = ajouterJours(aujourdhui(), jours);
       await inserer("taches", { dossier_id: dossierId, titre, description: "", echeance: jour, assignee_id: etat.session.id, fait: false });
       toast(tr("Rappel pour le {date}.", { date: formatDate(jour) }));
-      rafraichir();
+      redessiner({ ecran });
     } catch (err) {
       toast(tr("Ajout impossible : {message}", { message: err.message }), true);
       encours = false;
     }
   };
-  return h("div", { class: "rappels-rapides" }, h("span", { class: "aide" }, tr("Me le rappeler")), [[tr("Demain"), 1], [tr("Dans 2 jours"), 2], [tr("Dans une semaine"), 7]].map(([libelle, n]) => h("button", { class: "secondaire petit", type: "button", onclick: () => creer(n) }, libelle)));
+  return h("div", { class: "rappels-rapides" }, h("span", { class: "aide" }, tr("Me le rappeler")), [[tr("Demain"), 1], [tr("Dans 2 jours"), 2], [tr("Dans une semaine"), 7]].map(([libelle, n]) => h("button", { class: "secondaire petit", type: "button", id: `rappel-${dossierId}-${n}`, onclick: () => creer(n) }, libelle)));
 }
 
 export function sectionTachesDossier(dossierId) {
@@ -230,7 +381,7 @@ export function vueTaches() {
   const tout = {
     mes: tachesDe((t) => tacheActive(t, annules) && t.assignee_id === etat.session.id),
     equipe: tachesDe((t) => tacheActive(t, annules)),
-    faites: etat.db.taches.filter((t) => t.fait).sort((a, b) => (b.fait_le || "").localeCompare(a.fait_le || "")),
+    faites: etat.db.taches.filter((t) => t.fait && !suppressions.masquee(t.id)).sort((a, b) => (b.fait_le || "").localeCompare(a.fait_le || "")),
   };
   const groupes = [
     [tr("En retard"), (t) => t.echeance && t.echeance < ajd],
@@ -251,5 +402,5 @@ export function vueTaches() {
   };
   const onglets = h("div", { class: "onglets" }, FILTRES.map(([k, l]) => h("button", { type: "button", "aria-pressed": k === filtreCourant ? "true" : "false", onclick: (e) => { filtreCourant = k; for (const b of onglets.children) b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false"); dessiner(); } }, tr(l))));
   dessiner();
-  return h("div", { "data-titre": tr("Tâches") }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Tâches")), h("p", { class: "sous" }, entiteActive().nom))), formulaireTache(null), h("div", { class: "barre-outils" }, onglets), corps);
+  return garderFoyer(h("div", { "data-titre": tr("Tâches") }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Tâches")), h("p", { class: "sous" }, entiteActive().nom))), formulaireTache(null), h("div", { class: "barre-outils" }, onglets), corps));
 }

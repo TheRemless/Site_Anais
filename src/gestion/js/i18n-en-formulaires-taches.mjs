@@ -13,18 +13,29 @@ export const EN_FORMULAIRES_TACHES = {
   "Courses": "Rides",
   "Ajoutez au moins une course.": "Add at least one ride.",
   "Vol, bagages volumineux, demande particulière": "Flight, bulky luggage, special request",
+  "Indiquez la tâche à faire.": "Enter what needs to be done.",
   "Nom de famille": "Last name",
   "Facultatif. Avec l'indicatif du pays.": "Optional. With the country code.",
   "Retirer « {titre} »": "Remove “{titre}”",
   "Texte vu par le client. Modifiable.": "Text seen by the client. Editable.",
   "Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.": "File {ref} was created, but saving was interrupted. Open it to complete it.",
   "Vérification…": "Checking…",
+  "Tâche faite.": "Task done.",
+  "Tâche remise à faire.": "Task back to do.",
+  "Tâche supprimée.": "Task deleted.",
+  "La tâche est déjà supprimée.": "The task is already deleted.",
+  "Suppression annulée.": "Deletion undone.",
+  "Ajout…": "Adding…",
+  "Annuler l'action": "Undo",
 };
 
 // Libellés de i18n-en.mjs rendus plus justes ici (le texte français ne change pas) : « For » ne disait pas qu'il s'agit de l'échéance.
 const CORRIGEES = { "Pour le": "Due date", "Pour le {date}": "Due {date}" };
+// La suppression d'une tâche ne demande plus confirmation (elle s'annule) : cette question n'a plus d'usage.
+const RETIREES = ["Supprimer la tâche « {titre} » ?"];
 
 export function ajouterTraductions(en) {
   for (const [k, v] of Object.entries(EN_FORMULAIRES_TACHES)) if (!(k in en)) en[k] = v;
   Object.assign(en, CORRIGEES);
+  for (const k of RETIREES) delete en[k];
 }

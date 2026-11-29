@@ -1,0 +1,69 @@
+// Tâches (MV-04, 29.11.2026) : ce qui se vérifie sans écran (tests/gestion-taches-mouvement.test.js). L'animation est dans taches-mouvement.mjs.
+import { tr } from "./i18n.mjs";
+
+// La grille de mouvement commune (audit du 29.11.2026) : trois durées, une courbe d'entrée et de déplacement, une courbe de sortie.
+export const MOUVEMENT = { appui: 100, petit: 180, sortie: 120, annulation: 6000, entree: "cubic-bezier(0.2, 0, 0, 1)", courbeSortie: "cubic-bezier(0.3, 0, 1, 1)" };
+
+export const erreurTitre = (titre) => (String(titre ?? "").trim() ? "" : tr("Indiquez la tâche à faire."));
+
+// Suppression annulable : la tâche est masquée tout de suite et n'est retirée de la base qu'après le délai. « Annuler » avant ce délai ne
+// perd rien (aucune écriture n'a eu lieu). Un échec la fait revenir. `planifier` et `deplanifier` sont remplaçables dans les tests.
+export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, delai = MOUVEMENT.annulation, planifier = (f, ms) => setTimeout(f, ms), deplanifier = (m) => clearTimeout(m) }) {
+  const attente = new Map(); // id → { minuteur, partie }
+  async function executer(id) {
+    const x = attente.get(id);
+    if (!x || x.partie) return;
+    x.partie = true;
+    deplanifier(x.minuteur);
+    try {
+      await supprimer(id);
+      attente.delete(id);
+      reussie(id);
+    } catch (err) {
+      attente.delete(id);
+      echec(id, err);
+    }
+  }
+  return {
+    masquee: (id) => attente.has(id),
+    demander(id) {
+      if (attente.has(id)) return false;
+      attente.set(id, { partie: false, minuteur: planifier(() => executer(id), delai) });
+      return true;
+    },
+    // true si la suppression est bien annulée ; false si elle est déjà partie vers la base.
+    annuler(id) {
+      const x = attente.get(id);
+      if (!x || x.partie) return false;
+      deplanifier(x.minuteur);
+      attente.delete(id);
+      return true;
+    },
+    // La page se ferme : ce qui attend part maintenant.
+    vider: () => Promise.all([...attente.keys()].map(executer)),
+  };
+}
+
+// La ligne qui reçoit le curseur quand celle qu'on vient de traiter s'en va : la suivante encore affichée, sinon la précédente.
+export function ligneSuivante(ordre, id, presentes) {
+  const la = new Set(presentes);
+  const i = ordre.indexOf(id);
+  if (i < 0) return null;
+  return ordre.slice(i + 1).find((x) => la.has(x)) ?? ordre.slice(0, i).reverse().find((x) => la.has(x)) ?? null;
+}
+
+// Positions d'avant et d'après un redessin : ce qui s'est déplacé (de combien le ramener au départ) et ce qui apparaît.
+export function deplacements(avant, apres) {
+  const out = [];
+  for (const [cle, b] of apres) {
+    const a = avant.get(cle);
+    if (!a) {
+      if (cle.startsWith("t:")) out.push({ cle, entre: true });
+      continue;
+    }
+    const dx = Math.round(a.left - b.left);
+    const dy = Math.round(a.top - b.top);
+    if (dx || dy) out.push({ cle, dx, dy });
+  }
+  return out;
+}
