@@ -18,7 +18,8 @@
 // ses courses de demain. Une panne de ce passage ne touche jamais les envois des membres.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, plafondRetenu, tableAbsente } from "../assistant/budget.js";
+import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, organisationEditrice, plafondRetenu, tableAbsente } from "../assistant/budget.js";
+import { destinatairesRelecture } from "./destinataires.js";
 import { STATUTS_SUIVIS, DEPOT, changement, lireSuivi, notification } from "../ameliorations/calc.js";
 import { dateDans, heureDans, fuseauValide, dateCible, entitesLisibles, rappelDuType, entitesDuRappel, entitesDuDepart, restreindre, TYPES, rappelAvantActif, modeRappel, servicesH1, datesH1, messageH1, destinatairesH1, nomClient, departsDemain, messageDepart, serviceForce, avecFamilles } from "./calc.js";
 import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
@@ -494,6 +495,8 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
 // ---- Crédit de l'assistant IA ----------------------------------------------------------------------------------------------------------
 // La dépense du mois (toutes entreprises) et le plafond réglé par Jérémy. Chaque alerte pose d'abord sa clé dans assistant_alertes : une clé déjà là
 // veut dire « déjà envoyée », rien ne repart. Sans la migration 54, rien n'est fait.
+// Migration 156 : tant que le budget est commun (lot L9), il est celui de l'organisation éditrice. L'alerte ne part qu'aux éditeurs et aux
+// administrateurs de cette organisation (destinatairesBudget), jamais à ceux d'une autre organisation ; sa clé commence par l'organisation.
 async function verifierBudget({ creditEpuise = false }: { creditEpuise?: boolean }) {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const [budget, mois] = await Promise.all([db.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(), db.rpc("assistant_cout_depuis", { debut: debutMois() })]);
@@ -501,16 +504,22 @@ async function verifierBudget({ creditEpuise = false }: { creditEpuise?: boolean
   if (mois.error) throw new Error(mois.error.message);
   const { plafond, seuil } = plafondRetenu(budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
   const etatMois = etatBudget({ cout: Number(mois.data) || 0, plafond, seuil });
-  const aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise });
+  const [profils, organisations] = await Promise.all([db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id, langue, created_at"), db.from("organisations").select("id, created_at")]);
+  for (const r of [profils, organisations]) if (r.error) throw new Error(r.error.message);
+  const organisation = organisationEditrice({ profils: profils.data!, organisations: organisations.data! });
+  const aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise, organisation });
   if (!aEnvoyer.length) return { alertes: [], ...etatMois };
   const { data: posees, error } = await db.from("assistant_alertes").upsert(aEnvoyer.map((a) => ({ cle: a.cle })), { onConflict: "cle", ignoreDuplicates: true }).select("cle");
   if (error) throw new Error(error.message);
   const nouvelles = aEnvoyer.filter((a) => (posees || []).some((p) => p.cle === a.cle));
   if (!nouvelles.length) return { alertes: [], ...etatMois };
-  const [abos, profils, membres, roles] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth"), db.from("profils").select("user_id, actif, super_admin, langue"), db.from("membres").select("user_id, entite_id, role_id"), db.from("roles").select("id, permissions, tous_droits")]);
-  for (const r of [abos, profils, membres, roles]) if (r.error) throw new Error(r.error.message);
+  const [membres, roles, entites] = await Promise.all([db.from("membres").select("user_id, entite_id, role_id"), db.from("roles").select("id, permissions, tous_droits"), db.from("entites").select("id, organisation_id")]);
+  for (const r of [membres, roles, entites]) if (r.error) throw new Error(r.error.message);
+  const ids = destinatairesBudget({ profils: profils.data!, membres: membres.data!, roles: roles.data!, entites: entites.data!, organisation });
+  if (!ids.length) return { alertes: nouvelles.map((a) => a.cle), envoyes: 0, echecs: 0, ...etatMois };
+  const abos = await db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids);
+  if (abos.error) throw new Error(abos.error.message);
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
-  const ids = destinatairesBudget({ profils: profils.data!, membres: membres.data!, roles: roles.data! });
   let envoyes = 0;
   let echecs = 0;
   for (const a of nouvelles) {
@@ -542,7 +551,7 @@ async function suivreAmeliorations() {
   // rien (la fonction manque), le suivi continue.
   const cartes = await db.rpc("valider_cartes_ameliorations_envoyees");
   if (cartes.error && !["PGRST202", "42883"].includes(cartes.error.code || "")) console.error("ameliorations : cartes envoyées", cartes.error.message);
-  const lignes = await db.from("ameliorations").select("id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(30);
+  const lignes = await db.from("ameliorations").select("id, entite_id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible, entites(organisation_id)").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(30);
   // Avant la migration 56, la table manque : rien à suivre, sans erreur toutes les 10 minutes.
   if (lignes.error) return ["42P01", "PGRST205"].includes(lignes.error.code) ? json({ suivies: 0, note: "table ameliorations absente" }) : json({ erreur: lignes.error.message }, 500);
   if (!(lignes.data || []).length) return json({ suivies: 0 });
@@ -564,12 +573,18 @@ async function suivreAmeliorations() {
     }
     changees++;
     if (!ch.prevenir) continue;
-    // Destinataires : l'administration générale (Jérémy) pour relire, ou l'autrice de la demande.
+    // Destinataires : l'éditeur et l'administration générale de l'organisation de la demande (migration 156 : jamais celle d'une autre
+    // organisation), ou l'autrice de la demande.
     let ids: string[] = [];
     if (ch.prevenir === "autrice") ids = [l.user_id];
     else {
-      const p = await db.from("profils").select("user_id").eq("super_admin", true).eq("actif", true);
-      ids = (p.data || []).map((x) => x.user_id);
+      const organisation = (l as { entites?: { organisation_id?: string } | null }).entites?.organisation_id || null;
+      const p = await db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id").eq("actif", true).or("super_admin.eq.true,plateforme.eq.true");
+      if (p.error) {
+        console.error("ameliorations : destinataires", p.error.message);
+        continue;
+      }
+      ids = destinatairesRelecture({ profils: p.data || [], organisation });
     }
     if (!ids.length) continue;
     const [abos, profils] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids), db.from("profils").select("user_id, langue").in("user_id", ids)]);

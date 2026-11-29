@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { alertesBudget, debutMois, destinatairesBudget, estCreditEpuise, etatBudget, messageBudget, plafondRetenu, reprise } from "../supabase/functions/assistant/budget.js";
+import { alertesBudget, debutMois, destinatairesBudget, estCreditEpuise, etatBudget, messageBudget, organisationEditrice, plafondRetenu, reprise } from "../supabase/functions/assistant/budget.js";
+import { destinatairesRelecture } from "../supabase/functions/rappels/destinataires.js";
 import { blocApprentissages, choisirAppris, parametres } from "../supabase/functions/agent/prompt.js";
 import { anonymiser, apparier, correctionsDepuisCarte, dossierDeLaCarte } from "../src/gestion/js/agent-apprendre.mjs";
 import { etatCredit, resteDuMois } from "../src/gestion/js/assistant-suivi-calc.mjs";
@@ -59,16 +60,57 @@ test("budget : crédit épuisé reconnu (402, billing_error, ancien message), pa
   assert.equal(estCreditEpuise(null), false);
 });
 
-test("budget : l'alerte va aux administratrices générales et aux rôles qui règlent et lisent le journal", () => {
+test("budget : l'alerte va aux administratrices générales et aux rôles qui règlent et lisent le journal, de l'organisation du budget seulement", () => {
   const profils = [
-    { user_id: "jeremy", actif: true, super_admin: true },
-    { user_id: "anais", actif: true, super_admin: false },
-    { user_id: "mook", actif: true, super_admin: false },
-    { user_id: "ancienne", actif: false, super_admin: false },
+    { user_id: "jeremy", actif: true, super_admin: true, organisation_id: "zw" },
+    { user_id: "anais", actif: true, super_admin: false, organisation_id: "zw" },
+    { user_id: "mook", actif: true, super_admin: false, organisation_id: "zw" },
+    { user_id: "ancienne", actif: false, super_admin: false, organisation_id: "zw" },
+    { user_id: "marc", actif: true, super_admin: true, organisation_id: "test" },
+    { user_id: "adminTest", actif: true, super_admin: false, organisation_id: "test" },
+    { user_id: "editeur", actif: true, super_admin: false, plateforme: true, organisation_id: null },
   ];
   const roles = [{ id: "admin", tous_droits: true, permissions: [] }, { id: "editeur", permissions: ["dossiers.ecrire", "reglages.ecrire"] }, { id: "adm2", permissions: ["reglages.ecrire", "journal.voir"] }];
-  const membres = [{ user_id: "anais", role_id: "admin" }, { user_id: "mook", role_id: "editeur" }, { user_id: "ancienne", role_id: "adm2" }];
-  assert.deepEqual(destinatairesBudget({ profils, membres, roles }).sort(), ["anais", "jeremy"]);
+  const entites = [{ id: "secret", organisation_id: "zw" }, { id: "agence", organisation_id: "test" }];
+  const membres = [{ user_id: "anais", entite_id: "secret", role_id: "admin" }, { user_id: "mook", entite_id: "secret", role_id: "editeur" }, { user_id: "ancienne", entite_id: "secret", role_id: "adm2" }, { user_id: "adminTest", entite_id: "agence", role_id: "admin" }];
+  assert.deepEqual(destinatairesBudget({ profils, membres, roles, entites, organisation: "zw" }).sort(), ["anais", "editeur", "jeremy"]);
+  assert.deepEqual(destinatairesBudget({ profils, membres, roles, entites, organisation: "test" }).sort(), ["adminTest", "editeur", "marc"]);
+  // Sans organisation connue : l'éditeur seul, jamais toutes les organisations (IS-6, NO-10).
+  assert.deepEqual(destinatairesBudget({ profils, membres, roles, entites }), ["editeur"]);
+  // Un rôle d'administration dans une entreprise d'une autre organisation n'ouvre rien.
+  assert.deepEqual(destinatairesBudget({ profils, membres: [{ user_id: "adminTest", entite_id: "secret", role_id: "admin" }], roles, entites, organisation: "zw" }).sort(), ["editeur", "jeremy"]);
+});
+
+test("budget : l'organisation éditrice et les clés d'alerte par organisation (migration 156)", () => {
+  const organisations = [{ id: "b", created_at: "2026-11-25" }, { id: "zw", created_at: "2026-11-01" }];
+  assert.equal(organisationEditrice({ profils: [{ user_id: "j", actif: true, plateforme: true, organisation_id: "b" }], organisations }), "b");
+  assert.equal(organisationEditrice({ profils: [{ user_id: "j", actif: true, plateforme: true, organisation_id: null }], organisations }), "zw");
+  assert.equal(organisationEditrice({ profils: [{ user_id: "j", actif: false, plateforme: true, organisation_id: "b" }], organisations }), "zw");
+  assert.equal(organisationEditrice({ profils: [], organisations: [] }), null);
+  const NOV = Date.parse("2026-11-20T05:00:00Z");
+  assert.deepEqual(alertesBudget({ cout: 40, plafond: 50, maintenant: NOV, organisation: "zw" }), [{ cle: "zw:2026-11:80:50", niveau: "seuil" }]);
+  assert.deepEqual(alertesBudget({ cout: 1, plafond: 50, creditEpuise: true, maintenant: NOV, organisation: "zw" }), [{ cle: "zw:credit:2026-11-20", niveau: "credit" }]);
+  const rappels = lire("supabase/functions/rappels/index.ts");
+  assert.match(rappels, /alertesBudget\(\{ cout: etatMois\.cout, plafond, seuil, creditEpuise, organisation \}\)/);
+  assert.match(rappels, /destinatairesBudget\(\{ profils: profils\.data!, membres: membres\.data!, roles: roles\.data!, entites: entites\.data!, organisation \}\)/);
+  assert.doesNotMatch(rappels, /\.eq\("super_admin", true\)\.eq\("actif", true\);/);
+});
+
+test("améliorations : « prête à relire » ne part qu'à l'éditeur et à l'organisation de la demande, la limite du jour se compte par organisation", () => {
+  const profils = [
+    { user_id: "anais", actif: true, super_admin: true, organisation_id: "zw" },
+    { user_id: "marc", actif: true, super_admin: true, organisation_id: "test" },
+    { user_id: "ancien", actif: false, super_admin: true, organisation_id: "zw" },
+    { user_id: "jeremy", actif: true, super_admin: false, plateforme: true, organisation_id: null },
+  ];
+  assert.deepEqual(destinatairesRelecture({ profils, organisation: "zw" }).sort(), ["anais", "jeremy"]);
+  assert.deepEqual(destinatairesRelecture({ profils, organisation: "test" }).sort(), ["jeremy", "marc"]);
+  assert.deepEqual(destinatairesRelecture({ profils, organisation: null }), ["jeremy"]);
+  const rappels = lire("supabase/functions/rappels/index.ts");
+  assert.match(rappels, /select\("id, entite_id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible, entites\(organisation_id\)"\)/);
+  assert.match(rappels, /ids = destinatairesRelecture\(\{ profils: p\.data \|\| \[\], organisation \}\)/);
+  const am = lire("supabase/functions/ameliorations/index.ts");
+  assert.match(am, /select\("id, entites!inner\(organisation_id\)", \{ count: "exact", head: true \}\)\.eq\("entites\.organisation_id", organisation\)\.gte\("cree_le", debutJourBangkok\(\)\)/);
 });
 
 test("budget : l'agent et l'assistant refusent au plafond, avec la dépense et la date de reprise", () => {
