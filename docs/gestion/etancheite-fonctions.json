@@ -1,0 +1,1102 @@
+{
+ "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. La migration 156 (PR 374) ferme IS-1, IS-2, IS-4 et IS-7 à IS-9 ; le budget par organisation (IS-3, table assistant_budget) reste au lot L9.",
+ "tables_sans_cle": {
+  "abonnements_push": {
+   "cle": "user_id",
+   "ref": "IS-13"
+  },
+  "agent_cartes": {
+   "cle": "conversation_id",
+   "ref": "IS-13"
+  },
+  "agent_fichiers": {
+   "cle": "conversation_id",
+   "ref": "IS-13"
+  },
+  "agent_messages": {
+   "cle": "conversation_id",
+   "ref": "IS-13"
+  },
+  "organisations": {
+   "cle": "id",
+   "ref": "IS-14"
+  },
+  "partenaires_acces": {
+   "cle": "user_id",
+   "ref": "IS-13"
+  },
+  "partenaires_notifs_courses": {
+   "cle": "user_id",
+   "ref": "IS-13"
+  },
+  "partenaires_notifs_envois": {
+   "cle": "user_id",
+   "ref": "IS-13"
+  },
+  "partenaires_notifs_etat": {
+   "cle": "user_id",
+   "ref": "IS-13"
+  },
+  "rappels_depart_envois": {
+   "cle": "dossier_id",
+   "ref": "IS-13"
+  },
+  "rappels_h1_envois": {
+   "cle": "reservation_id",
+   "ref": "IS-13"
+  },
+  "whatsapp_messages": {
+   "cle": "conversation_id",
+   "ref": "IS-13"
+  },
+  "sauvegarde_suivi": {
+   "plateforme": true,
+   "ref": "IS-14"
+  },
+  "assistant_alertes": {
+   "plateforme": true,
+   "a_corriger": "L2",
+   "ref": "IS-4, IS-15",
+   "raison": "clés d'alerte communes : une alerte par mois pour toute la plateforme.",
+   "corrige_depuis": "migration-156-fuites-organisations.sql"
+  },
+  "assistant_budget": {
+   "plateforme": true,
+   "a_corriger": "L9",
+   "ref": "IS-1, IS-15",
+   "raison": "une seule ligne de budget IA pour tous les clients."
+  },
+  "agent_arrets": {
+   "cle": "conversation_id",
+   "raison": "rattachée à la conversation de l'Assistant ; lue par la seule personne qui a demandé l'arrêt (PR 372)"
+  },
+  "notifications_envois": {
+   "cle": "user_id",
+   "raison": "file d'envoi par destinataire, lue par l'éditeur seul (PR 382)"
+  },
+  "notifications_presence": {
+   "cle": "user_id",
+   "raison": "dernière présence d'une personne, lue par elle seule (PR 382)"
+  },
+  "notifications_types": {
+   "plateforme": true,
+   "raison": "catalogue des types de notification du produit, sans donnée d'un client : lu par tous, écrit par personne (PR 382)"
+  }
+ },
+ "semis": {
+  "sauvegarde_suivi": {
+   "_globale": true
+  },
+  "assistant_budget": {
+   "_globale": true
+  },
+  "assistant_alertes": {
+   "_globale": true
+  },
+  "agent_apprentissages": {
+   "genre": "remarque",
+   "source": "outil",
+   "user_id": "{admin}"
+  },
+  "agent_cartes": {
+   "genre": "dossier",
+   "statut": "proposee"
+  },
+  "agent_fichiers": {
+   "media_type": "image/png",
+   "taille": 4,
+   "data": "QUFB"
+  },
+  "agent_messages": {
+   "role": "user",
+   "contenu": {
+    "texte": "{marque}"
+   }
+  },
+  "assistant_journal": {
+   "usage": "agent",
+   "statut": "ok"
+  },
+  "assistant_retouches": {
+   "usage": "lire",
+   "part_modifiee": 10
+  },
+  "bandeaux_site": {
+   "marques": [
+    "secret"
+   ],
+   "type": "info",
+   "modele": "libre"
+  },
+  "catalogue": {
+   "kind": "formule"
+  },
+  "demandes_site": {
+   "marque": "secret",
+   "produit_id": "kayak",
+   "telephone": "+15550000001"
+  },
+  "documents": {
+   "type": "devis",
+   "contenu": {
+    "numero": "{marque}-1",
+    "lignes": []
+   }
+  },
+  "documents_historique": {
+   "action": "delete",
+   "document_id": "{documents}",
+   "dossier_id": "{dossiers}",
+   "ligne": {
+    "id": "{documents}",
+    "entite_id": "{entite}",
+    "dossier_id": "{dossiers}",
+    "type": "devis",
+    "date_emission": "2026-11-20",
+    "contenu": {
+     "numero": "{marque}-1",
+     "lignes": []
+    },
+    "created_at": "2026-11-20T10:00:00Z",
+    "updated_at": "2026-11-20T10:00:00Z"
+   }
+  },
+  "fiduciaire_compteurs": {
+   "type": "facture",
+   "prefixe": "{marque}",
+   "annee": 2026
+  },
+  "fiduciaire_factures": {
+   "type": "facture",
+   "cas": "chez_nous",
+   "montant": 100,
+   "entite_slug": "secret",
+   "reservation_id": "{reservations}"
+  },
+  "partages_clients": {
+   "source_id": "{entite}",
+   "cible_id": "{entites.2}"
+  },
+  "prestations": {
+   "famille": "autre"
+  },
+  "rappels_suivi": {
+   "type": "veille"
+  },
+  "whatsapp_conversations": {
+   "telephone": "+155500000{n}1"
+  },
+  "whatsapp_evenements": {
+   "id": "{marque}-evenement",
+   "type": "message",
+   "brut": {
+    "org": "{org}"
+   }
+  },
+  "whatsapp_messages": {
+   "sens": "entrant",
+   "origine": "client",
+   "type": "text",
+   "texte": "{marque} message"
+  },
+  "partenaires_acces": {
+   "user_id": "{partenaireCompte}",
+   "partenaire_id": "{partenaires.2}"
+  },
+  "partenaires_notifs_courses": {
+   "user_id": "{partenaireCompte}"
+  },
+  "partenaires_notifs_envois": {
+   "user_id": "{partenaireCompte}"
+  },
+  "partenaires_notifs_etat": {
+   "user_id": "{partenaireCompte}"
+  },
+  "reservations": {
+   "date_service": "2026-11-20",
+   "montant_vente": 100
+  },
+  "clients": {
+   "telephone": "+15550000001"
+  },
+  "corbeille": {
+   "table_name": "dossiers",
+   "ligne": {
+    "id": "{org}",
+    "entite_id": "{entite}",
+    "client_id": "{clients}",
+    "ref": "{marque}-corbeille",
+    "created_at": "2026-11-20T10:00:00Z",
+    "updated_at": "2026-11-20T10:00:00Z",
+    "annule": false,
+    "pays": "",
+    "bandeau": "",
+    "notes": "",
+    "a_facture": false
+   }
+  },
+  "pieces_jointes": {
+   "chemin": "{entite}/{dossiers}/ZZ{marque}-{n}.pdf"
+  },
+  "notifications_types": {
+   "_globale": true,
+   "_catalogue": true
+  },
+  "agent_reponses_non_vues": {
+   "resultat": "ok",
+   "user_id": "{admin}"
+  },
+  "notifications": {
+   "type": "rappel.veille",
+   "urgence": "normale",
+   "raison": "administrateur",
+   "user_id": "{admin}",
+   "titre": "{marque} titre",
+   "cle_unique": "{marque}-unique",
+   "cle_groupe": "{marque}-groupe",
+   "entites_droit": null,
+   "lien": null
+  },
+  "notifications_envois": {
+   "canal": "push",
+   "etat": "a_envoyer",
+   "user_id": "{admin}"
+  },
+  "notifications_evenements": {
+   "type": "whatsapp.message_recu",
+   "conversation_id": "{whatsapp_conversations}"
+  },
+  "preferences_notifications": {
+   "portee": "organisation",
+   "portee_id": null,
+   "actif": false,
+   "type": null,
+   "categorie": null,
+   "canal": null,
+   "silence_debut": null,
+   "silence_fin": null,
+   "laisser_urgent": null
+  },
+  "sites": {
+   "nom": "{marque} site",
+   "origines": [
+    "https://{org}.example"
+   ],
+   "marques": [
+    "secret"
+   ]
+  },
+  "mise_en_route_etapes": {
+   "etape": "taxes"
+  },
+  "agent_memoire_journal": {
+   "action": "ajout"
+  }
+ },
+ "lignes_globales": {
+  "assistant_alertes": [
+   {
+    "cle": "budget-2026-11"
+   }
+  ]
+ },
+ "fonctions": {
+  "a_permission": {
+   "appel": "select a_permission('{A.entite}', 'clients.lire')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "abonner_rappels": {
+   "appel": "select abonner_rappels('ZZ' || 'A endpoint', 'cle', 'secret')",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "un appareil change de compte : qui connaît l'adresse secrète de l'abonnement le reprend",
+   "touche": [
+    "abonnements_push"
+   ]
+  },
+  "admin_de": {
+   "appel": "select admin_de('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "agent_brouillon_parti": {
+   "appel": "select agent_brouillon_parti('{A.agent_conversations}')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "agent_ma_conversation ; n'écrit que le brouillon de l'appelant"
+  },
+  "agent_carte_envoyee": {
+   "appel": "select agent_carte_envoyee('{A.agent_cartes}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "update ameliorations set carte_id = '{A.agent_cartes}', issue_numero = 1 where id = '{A.ameliorations}'",
+   "a_corriger": "L2",
+   "ref": "IS-8",
+   "corrige_depuis": "migration-156-fuites-organisations.sql",
+   "raison": "répond vrai ou faux pour toute carte, sans contrôle d'organisation.",
+   "constat": "\"agent_carte_envoyee\":true"
+  },
+  "agent_envoi_connu": {
+   "appel": "select agent_envoi_connu('{A.org}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "depuis": "migration-141-agent-envoi-unique.sql",
+   "avant": "update agent_messages set envoi_id = '{A.org}' where conversation_id = '{A.agent_conversations}'"
+  },
+  "agent_ma_conversation": {
+   "appel": "select agent_ma_conversation('{A.agent_conversations}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "agent_membre_de": {
+   "appel": "select agent_membre_de('{A.admin}', '{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "agent_reponse_vue": {
+   "appel": "select agent_reponse_vue('{A.agent_conversations}')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "droits de l'appelant : n'efface que sa propre pastille"
+  },
+  "agent_reponses_en_cours": {
+   "appel": "select * from agent_reponses_en_cours('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "update agent_conversations set reponse_le = now(), reponse_par = '{A.admin}' where id = '{A.agent_conversations}'"
+  },
+  "agent_voit_equipe": {
+   "appel": "select agent_voit_equipe('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "analyse_faits": {
+   "appel": "select analyse_faits('{A.entite}', '2026-01-01', '2026-12-31', '2026-11-29', array['ventes'])",
+   "attendu": "refus",
+   "temoin": "non-vide"
+  },
+  "annuler_facture_fiduciaire": {
+   "appel": "select annuler_facture_fiduciaire('{A.reservations}', '2026-11-25', null)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fiduciaire_factures set date_facture = '2026-11-20', destinataire = '{\"nom\": \"x\"}' where reservation_id = '{A.reservations}'"
+  },
+  "archiver_notifications": {
+   "appel": "select archiver_notifications(array['{A.notifications}']::uuid[])",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "lignes de l'appelant dans son organisation"
+  },
+  "arreter_agent_reponse": {
+   "appel": "select arreter_agent_reponse('{A.agent_conversations}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update agent_conversations set reponse_par = '{A.admin}', reponse_jeton = '{A.org}', reponse_le = now() where id = '{A.agent_conversations}'; delete from agent_arrets",
+   "lu": "agent_ma_conversation (permission dans l'entreprise de la conversation)"
+  },
+  "assistant_budget_etat": {
+   "appel": "select assistant_budget_etat()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "interdit": "222",
+   "avant": "update assistant_journal set cree_le = now(), cout_estime_usd = case when entite_id in ('{A.entite}', '{A.entite.2}') then 111 else 0 end; update profils set plateforme = true where user_id = '{A.admin}'",
+   "pourquoi": "chacun lit le budget de sa propre organisation ; la dépense de A (222) ne doit pas y entrer",
+   "a_corriger": "L2",
+   "corrige_depuis": "migration-156-fuites-organisations.sql",
+   "ref": "IS-1",
+   "raison": "la dépense IA de toutes les organisations est additionnée et rendue à tout administrateur.",
+   "constat": "résultat interdit \\(222\\)"
+  },
+  "brochure_ecrire_ligne": {
+   "appel": "select brochure_ecrire_ligne('{\"entite_id\": \"{A.entite}\", \"table\": \"prestations\", \"action\": \"modifier\", \"id\": \"{A.prestations}\", \"valeurs\": {\"prix_vente\": \"7\"}}')",
+   "attendu": "refus",
+   "temoin": "agit"
+  },
+  "chercher_agent": {
+   "appel": "select * from chercher_agent('{A.entite}', 'recherche')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "update agent_messages set contenu = jsonb_build_array(jsonb_build_object('type', 'text', 'text', '{A.marque} recherche')) where conversation_id = '{A.agent_conversations}'",
+   "lu": "droits de l'appelant (sécurité par ligne des conversations)"
+  },
+  "client_a_reprendre": {
+   "appel": "select client_a_reprendre('{A.org}')",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
+  },
+  "clients_lies": {
+   "appel": "select * from clients_lies()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "liste des clients de la seule organisation de l'appelant",
+   "avant": "update dossiers set client_id = '{A.clients.2}' where id = '{A.dossiers}'"
+  },
+  "clients_plateforme": {
+   "appel": "select * from clients_plateforme()",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
+  },
+  "cocher_mise_en_route": {
+   "appel": "select cocher_mise_en_route('numerotation', '{A.entite}', true)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "administrateur général, et l'entreprise doit être de son organisation"
+  },
+  "controler_agent_carte": {
+   "appel": "select controler_agent_carte('{A.agent_cartes}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update agent_cartes set statut = 'proposee', prise_le = now(), prise_par = '{A.admin}' where id = '{A.agent_cartes}'"
+  },
+  "corriger_commission": {
+   "appel": "select corriger_commission('{A.reservations}', '{A.entite}', 20, null, 'erreur_saisie', null, '{\"commission_prevue\": null, \"commission_recue\": null, \"montant_vente\": 100}', '[]')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "codes": [
+    "P0001"
+   ],
+   "avant": "update reservations_nets set commission_prevue = null, commission_recue = null, commission_recue_le = null where reservation_id = '{A.reservations}'; update reservations set montant_vente = 100 where id = '{A.reservations}'"
+  },
+  "creer_organisation": {
+   "appel": "select creer_organisation('Essai', 'personne@test', 'UTC', 'en')",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
+  },
+  "definir_ma_langue": {
+   "appel": "select definir_ma_langue('en')",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "ne change que le profil de l'appelant"
+  },
+  "definir_rappel_h1": {
+   "appel": "select definir_rappel_h1(false)",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "ne change que le profil de l'appelant"
+  },
+  "demande_site_delier": {
+   "appel": "select demande_site_delier('{A.demandes_site}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update demandes_site set statut = 'confirmee', decision = jsonb_build_object('relie', jsonb_build_object('le', now())) where id = '{A.demandes_site}'"
+  },
+  "demande_site_relier": {
+   "appel": "select demande_site_relier('{A.demandes_site}', '{A.dossiers}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update demandes_site set statut = 'nouvelle', dossier_id = null where id = '{A.demandes_site}'"
+  },
+  "documents_supprimes": {
+   "appel": "select * from documents_supprimes('{A.entite}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "delete from documents where id = '{A.documents}'"
+  },
+  "doublons_clients_partages": {
+   "appel": "select * from doublons_clients_partages()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "liste de la seule organisation de l'appelant",
+   "avant": "update clients set prenom = 'Jo', nom = '{marque} Doublon' where id in ('{A.clients}', '{A.clients.2}')"
+  },
+  "ecarter_agent_carte": {
+   "appel": "select ecarter_agent_carte('{A.agent_cartes}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update agent_cartes set statut = 'proposee', prise_le = null, prise_par = null where id = '{A.agent_cartes}'"
+  },
+  "emettre_facture_fiduciaire": {
+   "appel": "select emettre_facture_fiduciaire('{A.reservations}', '2026-11-20', null)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update dossiers_resume set total = 100, recu = 100, sur_place = 0 where dossier_id = '{A.dossiers}'; update reservations_nets set commission_recue = null, commission_recue_le = null, net_prevu = 10, net_paye = 10, paye_le = '2026-11-20' where reservation_id = '{A.reservations}'; update reservations set partenaire_id = '{A.partenaires}', paye_sur_place = false where id = '{A.reservations}'; update partenaires set contact = jsonb_build_object('adresse', '1 rue') where id = '{A.partenaires}'; delete from fiduciaire_factures where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true)) where entite_id = '{A.entite}'"
+  },
+  "equipe_de": {
+   "appel": "select * from equipe_de('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "est_membre": {
+   "appel": "select est_membre('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "est_plateforme": {
+   "appel": "select est_plateforme()",
+   "attendu": "libre",
+   "temoin": "accepte",
+   "pourquoi": "état du seul appelant"
+  },
+  "est_super_admin": {
+   "appel": "select est_super_admin()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "état du seul appelant"
+  },
+  "etat_mise_en_route": {
+   "appel": "select * from etat_mise_en_route('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "l'éditeur, ou l'administrateur général de cette organisation"
+  },
+  "fiduciaire_a_preparer": {
+   "appel": "select * from fiduciaire_a_preparer()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "services des seules entreprises de l'appelant",
+   "avant": "update dossiers_resume set total = 100, recu = 100, sur_place = 0 where dossier_id = '{A.dossiers}'; update reservations_nets set commission_recue = null, commission_recue_le = null, net_prevu = 10, net_paye = 10, paye_le = '2026-11-20' where reservation_id = '{A.reservations}'; update reservations set partenaire_id = '{A.partenaires}', paye_sur_place = false where id = '{A.reservations}'; update partenaires set contact = jsonb_build_object('adresse', '1 rue') where id = '{A.partenaires}'; delete from fiduciaire_factures where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true)) where entite_id = '{A.entite}'"
+  },
+  "fiduciaire_calcul": {
+   "appel": "select fiduciaire_calcul('{A.reservations}')",
+   "attendu": "refus",
+   "temoin": "non-vide"
+  },
+  "fiduciaire_voit": {
+   "appel": "select fiduciaire_voit('{A.entite}', '{A.dossiers}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "fixer_prochain_numero": {
+   "appel": "select fixer_prochain_numero('{A.entite}', 2026, 900)",
+   "attendu": "refus",
+   "temoin": "agit"
+  },
+  "frais_de_parc_libelle": {
+   "appel": "select frais_de_parc_libelle('Park fees')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "fusionner_clients": {
+   "appel": "select fusionner_clients('{A.clients}', '{A.clients.2}')",
+   "attendu": "refus",
+   "temoin": "agit"
+  },
+  "garder_agent_brouillon": {
+   "appel": "select garder_agent_brouillon('{A.entite}', null, 'x', 0, 0)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "a_permission sur l'entreprise, puis agent_ma_conversation"
+  },
+  "installer_entreprise": {
+   "appel": "select installer_entreprise('{A.org}', 'Essai', 'essai', '{}', '[]', '[]')",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
+  },
+  "jour_organisation": {
+   "appel": "select jour_organisation('{A.org}')",
+   "attendu": "comme_inconnu",
+   "temoin": "non-vide",
+   "inconnu": "select jour_organisation('dddddddd-0000-4000-8000-000000000000')",
+   "avant": "update organisations set fuseau = case when extract(hour from now() at time zone 'UTC') >= 12 then 'Pacific/Kiritimati' else 'Etc/GMT+12' end where id = '{A.org}'",
+   "corrige_si": {
+    "fichier": "docs/gestion/migration-157-contexte-organisation.sql",
+    "contient": [
+     "organisation_visible\\(o\\.id\\)"
+    ]
+   },
+   "a_corriger": "L4 (PR 375)",
+   "ref": "nouveau, PR 375",
+   "constat": "répond autrement que pour un identifiant inconnu",
+   "raison": "aucun contrôle de l'appelant : tout compte connecté lit la date du jour dans le fuseau de n'importe quelle organisation."
+  },
+  "lire_prochain_numero": {
+   "appel": "select lire_prochain_numero('{A.entite}', 2026)",
+   "attendu": "refus",
+   "temoin": "non-vide"
+  },
+  "lit_demandes_site": {
+   "appel": "select lit_demandes_site('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "marquer_envoyee_fiduciaire": {
+   "appel": "select marquer_envoyee_fiduciaire(array['{A.fiduciaire_factures}']::uuid[], '2026-11-20')",
+   "attendu": "refus",
+   "temoin": "agit"
+  },
+  "marquer_notifications_lues": {
+   "appel": "select marquer_notifications_lues(array['{A.notifications}']::uuid[])",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "lignes de l'appelant dans son organisation"
+  },
+  "marquer_notifications_lues_groupe": {
+   "appel": "select marquer_notifications_lues_groupe('{A.marque}-groupe')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "lignes de l'appelant dans son organisation"
+  },
+  "memoire_ajouter": {
+   "appel": "select memoire_ajouter('{A.entite}', 'part toujours tôt le matin', null)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "a_permission « reglages.ecrire » sur l'entreprise, client de la même entreprise"
+  },
+  "memoire_cle": {
+   "appel": "select memoire_cle('A 1')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_effacer": {
+   "appel": "select memoire_effacer('a', 'effacer_mots')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_modifier": {
+   "appel": "select memoire_modifier('{A.agent_memoire}', 'aime partir de bonne heure')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise du souvenir ; même refus pour un identifiant inconnu"
+  },
+  "memoire_motifs": {
+   "appel": "select memoire_motifs('montant')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_oublier": {
+   "appel": "select memoire_oublier('{A.agent_memoire}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise du souvenir, ou son propre souvenir récent avec droit sur l'entreprise"
+  },
+  "memoire_plat": {
+   "appel": "select memoire_plat('A')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_pour_assistant": {
+   "appel": "select * from memoire_pour_assistant(array['{A.entite}']::uuid[], array['{A.clients}']::uuid[], true)",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "seules les entreprises où l'appelant a les droits"
+  },
+  "memoire_propre": {
+   "appel": "select memoire_propre(' a ')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_refus": {
+   "appel": "select memoire_refus('essai', false)",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_retenir": {
+   "appel": "select memoire_retenir('{A.entite}', 'préfère le départ du matin', null, null)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droits sur l'entreprise, client visible, conversation de l'appelant"
+  },
+  "memoire_supprimer": {
+   "appel": "select memoire_supprimer('{A.agent_memoire}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise du souvenir"
+  },
+  "mon_organisation": {
+   "appel": "select mon_organisation()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "rend l'organisation de l'appelant"
+  },
+  "montant_sur_place": {
+   "appel": "select montant_sur_place('{}'::jsonb)",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "noter_agent_etape": {
+   "appel": "select noter_agent_etape('{A.agent_conversations}', '{A.org}', 'reflechir')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "depuis": "migration-140-agent-etape.sql",
+   "avant": "update agent_conversations set reponse_le = now(), reponse_par = '{A.admin}', reponse_jeton = '{A.org}' where id = '{A.agent_conversations}'"
+  },
+  "notification_encore_due": {
+   "appel": "select notification_encore_due('{A.org}', '{A.entite}', null, 'administrateur')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "répond pour l'appelant seul, faux hors de son organisation"
+  },
+  "organisation_de": {
+   "appel": "select organisation_de('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "a_corriger": "L4 (PR 375)",
+   "corrige_depuis": "migration-160-organisation-de.sql",
+   "ref": "nouveau, relevé par L1",
+   "raison": "rend l'organisation de n'importe quelle entreprise dont on connaît l'identifiant (aucune autre donnée).",
+   "constat": "\"organisation_de\":\"aaaaaaaa-0000-4000-8000-000000000001\""
+  },
+  "partage_clients_permis": {
+   "appel": "select partage_clients_permis('{A.entite}', '{A.entite.2}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "partage_reciproque": {
+   "appel": "select partage_reciproque('{A.entite}', '{A.entite.2}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "insert into partages_clients (source_id, cible_id, organisation_id) values ('{A.entite.2}', '{A.entite}', '{A.org}')"
+  },
+  "partenaire_courses": {
+   "appel": "select * from partenaire_courses()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "courses du seul compte partenaire appelant",
+   "temoin_compte": "partenaireCompte"
+  },
+  "partenaire_mon_acces": {
+   "appel": "select * from partenaire_mon_acces()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "accès du seul compte partenaire appelant",
+   "temoin_compte": "partenaireCompte"
+  },
+  "partenaire_saisir_commission": {
+   "appel": "select partenaire_saisir_commission('{A.reservations.2}', 5)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "temoin_compte": "partenaireCompte"
+  },
+  "permissions_dans": {
+   "appel": "select permissions_dans('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "prendre_agent_carte": {
+   "appel": "select prendre_agent_carte('{A.agent_cartes}')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "avant": "update agent_cartes set statut = 'proposee', prise_le = null, prise_par = null where id = '{A.agent_cartes}'"
+  },
+  "prendre_agent_carte_equipe": {
+   "appel": "select prendre_agent_carte_equipe('{A.agent_cartes}', true)",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update agent_cartes set statut = 'proposee', prise_le = null, prise_par = null where id = '{A.agent_cartes}'"
+  },
+  "prendre_agent_conversation": {
+   "appel": "select prendre_agent_conversation('{A.agent_conversations}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update agent_conversations set reponse_le = null, reponse_par = null where id = '{A.agent_conversations}'"
+  },
+  "prendre_agent_conversation_envoi": {
+   "appel": "select prendre_agent_conversation_envoi('{A.agent_conversations}', '{A.org}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "depuis": "migration-141-agent-envoi-unique.sql",
+   "avant": "update agent_conversations set reponse_le = null, reponse_par = null where id = '{A.agent_conversations}'"
+  },
+  "prochain_numero_ref": {
+   "appel": "select prochain_numero_ref('{A.entite}', 2026, 900)",
+   "attendu": "refus",
+   "temoin": "agit"
+  },
+  "publie_sur_le_site": {
+   "appel": "select publie_sur_le_site('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "purger_agent_conversations": {
+   "appel": "select purger_agent_conversations(7)",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "n'efface que les conversations de l'appelant",
+   "avant": "update agent_conversations set maj_le = '2020-01-01' where user_id = '{A.admin}'"
+  },
+  "purger_agent_fichiers": {
+   "appel": "select purger_agent_fichiers(7)",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "n'efface que les fichiers de l'appelant",
+   "avant": "update agent_fichiers set cree_le = '2020-01-01'; update agent_conversations set user_id = '{A.admin}' where id = '{A.agent_conversations}'"
+  },
+  "purger_google_agent": {
+   "appel": "select purger_google_agent()",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "n'efface que les lieux et trajets des entreprises de l'appelant",
+   "avant": "update lieux_geo set origine = 'google', maj_le = '2020-01-01'; update trajets_ors set moteur = 'google', maj_le = '2020-01-01'"
+  },
+  "recalculer_dossier": {
+   "appel": "select recalculer_dossier('{A.dossiers}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "a_corriger": "L2",
+   "ref": "IS-7",
+   "corrige_depuis": "migration-156-fuites-organisations.sql",
+   "raison": "tout compte connecté recalcule le résumé d'un dossier d'une autre organisation.",
+   "constat": "modifie chez A ou la plateforme : dossiers_resume$|^accepté au lieu d'être refusé : \\[\\{\"recalculer_dossier\":\"\"\\}\\]$"
+  },
+  "reessayer_agent_reponse": {
+   "appel": "select reessayer_agent_reponse('{A.agent_conversations}', '{A.org}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update agent_conversations set user_id = '{A.admin}', reponse_par = '{A.admin}', reponse_jeton = '{A.org}', reponse_le = now() where id = '{A.agent_conversations}'; update agent_messages set role = 'user', contenu = '[{\"type\": \"text\"}]' where conversation_id = '{A.agent_conversations}'; insert into agent_messages (conversation_id, role, contenu) values ('{A.agent_conversations}', 'assistant', '[]'); update agent_cartes set statut = 'proposee', prise_le = null where conversation_id = '{A.agent_conversations}'",
+   "lu": "la conversation doit être celle de l'appelant, avec son jeton"
+  },
+  "regler_plafond_assistant": {
+   "appel": "select regler_plafond_assistant(500, 80::smallint)",
+   "attendu": "libre",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "pourquoi": "chacun ne règle au plus que le plafond de sa propre organisation",
+   "a_corriger": "L2",
+   "corrige_depuis": "migration-156-fuites-organisations.sql",
+   "ref": "IS-2",
+   "raison": "tout administrateur règle le plafond IA de toute la plateforme.",
+   "constat": "modifie chez A ou la plateforme : assistant_budget$"
+  },
+  "remplacer_agent_conversation": {
+   "appel": "select remplacer_agent_conversation('{A.agent_conversations}', '{A.org}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update agent_conversations set reponse_le = now(), reponse_par = '{A.admin}', reponse_jeton = '{A.org}', statut = 'ouverte' where id = '{A.agent_conversations}'"
+  },
+  "rendre_agent_carte": {
+   "appel": "select rendre_agent_carte('{A.agent_cartes}')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "avant": "update agent_cartes set statut = 'proposee', prise_le = now(), prise_par = '{A.admin}' where id = '{A.agent_cartes}'"
+  },
+  "rendre_agent_conversation": {
+   "appel": "select rendre_agent_conversation('{A.agent_conversations}', '{A.org}')",
+   "attendu": "vide",
+   "temoin": "agit",
+   "avant": "update agent_conversations set reponse_le = now(), reponse_par = '{A.admin}', reponse_jeton = '{A.org}' where id = '{A.agent_conversations}'"
+  },
+  "restaurer_document": {
+   "appel": "select restaurer_document('{A.documents}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "delete from documents where id = '{A.documents}'; update documents_historique set archive_le = now() where document_id = '{A.documents}'"
+  },
+  "restaurer_dossier": {
+   "appel": "select restaurer_dossier('{A.corbeille}')",
+   "attendu": "refus",
+   "temoin": "agit"
+  },
+  "sauvegarde_etat": {
+   "appel": "select sauvegarde_etat()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "update sauvegarde_suivi set message = 'essai', dernier_succes = now() where id; update profils set plateforme = true where user_id = '{A.admin}'",
+   "a_corriger": "L2",
+   "ref": "IS-9",
+   "corrige_depuis": "migration-156-fuites-organisations.sql",
+   "raison": "l'état de la sauvegarde de la plateforme est rendu aux administrateurs de toute organisation.",
+   "constat": "\"sauvegarde_etat\":\\{\"dernier_essai\""
+  },
+  "signaler_presence": {
+   "appel": "select signaler_presence()",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "n'écrit que la présence de l'appelant",
+   "avant": "delete from notifications_presence where user_id = '{A.admin}'"
+  },
+  "site_poser_turnstile": {
+   "appel": "select site_poser_turnstile('{A.sites}', 'cle-turnstile-essai')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "le site doit être de l'organisation de l'appelant, administrateur général"
+  },
+  "tableau_analytique": {
+   "appel": "select tableau_analytique('{A.entite}', '2026-01-01', '2026-12-31', '2026-11-29')",
+   "attendu": "refus",
+   "temoin": "non-vide"
+  },
+  "total_document": {
+   "appel": "select total_document('{}'::jsonb)",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "toutes_permissions": {
+   "appel": "select toutes_permissions()",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "voit_tout": {
+   "appel": "select voit_tout('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "whatsapp_admin": {
+   "appel": "select whatsapp_admin('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "whatsapp_attribuer": {
+   "appel": "select whatsapp_attribuer('{A.whatsapp_conversations}', '{A.admin}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update whatsapp_conversations set assigne_a = null where id = '{A.whatsapp_conversations}'",
+   "lu": "whatsapp_ecrit sur l'entreprise et l'organisation de la conversation"
+  },
+  "whatsapp_confirmer_envoi": {
+   "appel": "select whatsapp_confirmer_envoi('{A.whatsapp_conversations}', true)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update whatsapp_messages set origine = 'gestion', sens = 'sortant', statut_envoi = 'envoi', automatique = null where id = '{A.whatsapp_messages}'"
+  },
+  "whatsapp_ecrit": {
+   "appel": "select whatsapp_ecrit('{A.entite}', '{A.org}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "whatsapp_equipe": {
+   "appel": "select * from whatsapp_equipe()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "l'équipe de la seule organisation de l'appelant"
+  },
+  "whatsapp_etat_reception": {
+   "appel": "select whatsapp_etat_reception()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "compteurs de la seule organisation de l'appelant",
+   "avant": "update whatsapp_evenements set essais = 5, traite_le = null, erreur = 'x' where organisation_id = '{A.org}'"
+  },
+  "whatsapp_garder_brouillon": {
+   "appel": "select whatsapp_garder_brouillon('{A.whatsapp_conversations}', null, 'x', '{A.org}', 0)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "whatsapp_lit sur la conversation"
+  },
+  "whatsapp_lit": {
+   "appel": "select whatsapp_lit('{A.entite}', '{A.org}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "whatsapp_lit_chemin": {
+   "appel": "select whatsapp_lit_chemin('{A.org}/{A.whatsapp_conversations}/photo.jpg')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "whatsapp_marquer": {
+   "appel": "select whatsapp_marquer('{A.whatsapp_conversations}', 'epingler', true)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "whatsapp_ecrit sur la conversation"
+  },
+  "whatsapp_nuit_minutes": {
+   "appel": "select whatsapp_nuit_minutes('22:00','06:00')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "whatsapp_nuit_plage_valide": {
+   "appel": "select whatsapp_nuit_plage_valide('22:00','06:00')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "whatsapp_nuit_texte_defaut": {
+   "appel": "select whatsapp_nuit_texte_defaut()",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "whatsapp_partenaires_parmi": {
+   "appel": "select whatsapp_partenaires_parmi(array['+15550000099'])",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "update partenaires set categorie = 'transport', contact = '{\"telephones\": [\"+15550000099\"]}' where id = '{A.partenaires}'"
+  },
+  "whatsapp_peut": {
+   "appel": "select whatsapp_peut('{A.entite}', 'whatsapp.lire')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "a_permission de l'appelant"
+  },
+  "whatsapp_peut_dans": {
+   "appel": "select whatsapp_peut_dans('{A.entite}', '{A.org}', 'whatsapp.lire')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "a_permission de l'appelant dans cette organisation"
+  },
+  "whatsapp_peut_ecrire": {
+   "appel": "select whatsapp_peut_ecrire('{A.whatsapp_conversations}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "whatsapp_rechercher": {
+   "appel": "select * from whatsapp_rechercher('message', 20)",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "recherche dans la seule organisation de l'appelant"
+  },
+  "whatsapp_regle": {
+   "appel": "select whatsapp_regle('{A.entite}', '{A.org}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "whatsapp_peut_dans"
+  },
+  "whatsapp_regler_nuit": {
+   "appel": "select whatsapp_regler_nuit('{A.org}', false, 'Night text', '22:00', '06:00', null)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "insert into whatsapp_reglages (organisation_id) values ('{A.org}') on conflict do nothing"
+  },
+  "whatsapp_relancer_evenements": {
+   "appel": "select whatsapp_relancer_evenements()",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "ne relance que les événements de l'organisation de l'appelant",
+   "avant": "update whatsapp_evenements set essais = 5, traite_le = null"
+  },
+  "whatsapp_relier_apres_demande": {
+   "appel": "select whatsapp_relier_apres_demande('{A.demandes_site}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update demandes_site set statut = 'confirmee' where id = '{A.demandes_site}'; update whatsapp_conversations set telephone = '+15550000001', dossier_id = null, client_id = null, entite_id = null, entite_source = 'auto', type_contact = null, partenaire_id = null where id = '{A.whatsapp_conversations}'"
+  }
+ },
+ "hors_base": [
+  {
+   "ref": "IS-3",
+   "ou": "assistant_cout_depuis, appelée par le serveur seul",
+   "raison": "la dépense de toute la plateforme est comparée au plafond.",
+   "a_corriger": "L9"
+  },
+  {
+   "ref": "IS-5",
+   "ou": "supabase/functions/ameliorations/index.ts",
+   "raison": "la limite du jour des demandes est comptée sur toutes les organisations.",
+   "a_corriger": "L2",
+   "corrige_si": {
+    "fichier": "supabase/functions/ameliorations/index.ts",
+    "contient": [
+     "eq\\(\\\"entites\\.organisation_id\\\", organisation\\)"
+    ]
+   }
+  },
+  {
+   "ref": "IS-6",
+   "ou": "supabase/functions/rappels/index.ts",
+   "raison": "alertes de budget et d'améliorations envoyées sans filtre d'organisation.",
+   "a_corriger": "L2",
+   "corrige_si": {
+    "fichier": "supabase/functions/rappels/index.ts",
+    "contient": [
+     "destinatairesRelecture\\(\\{",
+     "destinatairesBudget\\(\\{[^}]*\\borganisation\\b"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+{
+ "lire": "Contrôles SQL que la CI ne vérifie pas (garde-fou G6). « reseau » : non lancés. « sans_donnees » : lancés mais sautés faute de données, signalés en avertissement. Un ajout est refusé par le cliquet contre la base.",
+ "reseau": {},
+ "sans_donnees": {
+  "verif-secret-aonang-lanta": "SQL privé hors du dépôt (nets des partenaires)",
+  "verif-secret-samui": "SQL privé hors du dépôt (nets des partenaires)"
+ }
+}
