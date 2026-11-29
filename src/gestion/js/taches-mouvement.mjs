@@ -1,15 +1,28 @@
 // Tâches (MV-04, 29.11.2026) : le redessin d'un écran de tâches sans saut. Les lignes et les blocs qui suivent glissent de leur ancienne
 // place à la nouvelle (transform et opacity seulement), le curseur reste sur la ligne ou passe à la suivante, ce qui était tapé reste.
 // Mouvement réduit : tout change d'un coup. L'écran est redessiné par le routeur (app.mjs), à qui on le demande comme avant.
-import { MOUVEMENT, ligneSuivante, deplacements } from "./taches-calc.mjs";
+import { MOUVEMENT, ligneSuivante, deplacements, enMs } from "./taches-calc.mjs";
 import "./feuille-formulaires.mjs";
 
 export const sansMouvement = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Durées et courbes lues sur :root (app.css, puis lot de style) ; la grille de l'audit sert de repli.
+export function jetons() {
+  const s = getComputedStyle(document.documentElement);
+  const lire = (nom) => s.getPropertyValue(nom).trim();
+  return {
+    petit: enMs(lire("--duree"), MOUVEMENT.petit),
+    sortie: enMs(lire("--duree-court"), MOUVEMENT.sortie),
+    entree: lire("--courbe-entree") || lire("--courbe") || MOUVEMENT.entree,
+    courbeSortie: lire("--courbe-sortie") || MOUVEMENT.courbeSortie,
+  };
+}
+
 // La ligne quitte sa liste : un fondu court, après que son nouvel état s'est vu. Rend l'animation (à annuler si l'enregistrement échoue).
 export function animerSortie(li, { delai = 0 } = {}) {
   if (!li || sansMouvement() || !li.animate) return null;
-  return li.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOUVEMENT.sortie, delay: delai, easing: MOUVEMENT.courbeSortie, fill: "forwards" });
+  const j = jetons();
+  return li.animate([{ opacity: 1 }, { opacity: 0 }], { duration: j.sortie, delay: delai, easing: j.courbeSortie, fill: "forwards" });
 }
 
 const lignes = (racine) => [...racine.querySelectorAll("li[data-tache]")];
@@ -109,10 +122,11 @@ export function redessiner({ acteur = null, ecran = location.hash } = {}) {
     reprises = new Map();
     if (!avant) return;
     const carte = blocs(racine);
+    const j = jetons();
     for (const m of deplacements(avant, positions(carte))) {
       const el = carte.get(m.cle);
       if (!el.animate) continue;
-      el.animate(m.entre ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: `translate(${m.dx}px, ${m.dy}px)` }, { transform: "none" }], { duration: MOUVEMENT.petit, easing: MOUVEMENT.entree });
+      el.animate(m.entre ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: `translate(${m.dx}px, ${m.dy}px)` }, { transform: "none" }], { duration: j.petit, easing: j.entree });
     }
   };
   // Appelé avant le prochain affichage : l'ancienne position et la nouvelle ne se voient jamais l'une après l'autre.

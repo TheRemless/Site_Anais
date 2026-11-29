@@ -5,8 +5,8 @@ import { aujourdhui, formatDate } from "../calc.mjs";
 import { vide, lienDossier } from "./commun.mjs";
 import { reportsProposes } from "../feuille-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { MOUVEMENT, erreurTitre, suppressionsDifferees, changeAilleurs, pileAnnulable } from "../taches-calc.mjs";
-import { redessiner, animerSortie, repriseDe, garderFoyer } from "../taches-mouvement.mjs";
+import { erreurTitre, suppressionsDifferees, changeAilleurs, pileAnnulable } from "../taches-calc.mjs";
+import { redessiner, animerSortie, repriseDe, garderFoyer, jetons } from "../taches-mouvement.mjs";
 import { suivreErreurs, boutonEnCours } from "../erreurs-formulaire.mjs";
 import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE } from "../formulaires-calc.mjs";
 
@@ -318,7 +318,7 @@ async function retirer(t, li) {
 }
 
 // La fin d'un fondu, sans jamais l'attendre au-delà : un onglet caché ne joue pas ses animations.
-const fini = (animation) => Promise.race([animation.finished.catch(() => {}), new Promise((r) => setTimeout(r, MOUVEMENT.appui + MOUVEMENT.sortie + 80))]);
+const fini = (animation) => Promise.race([animation.finished.catch(() => {}), new Promise((r) => setTimeout(r, jetons().sortie + 180))]);
 
 // Les noms de l'équipe, gardés d'un redessin à l'autre : la ligne ne change pas de hauteur quand ils arrivent.
 let nomsConnus = new Map();

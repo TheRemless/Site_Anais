@@ -113,6 +113,16 @@ test("un seul message : remplacé à chaque action, « Annuler » défait la der
   assert.equal(pile.annulerDerniere(), false);
 });
 
+test("jetons : les durées viennent de :root, la grille sert de repli ; la feuille n'écrit plus de repli des jetons présents", async () => {
+  const { enMs } = await calc();
+  assert.equal(enMs("0.18s", 1), 180);
+  assert.equal(enMs(" 200ms ", 1), 200);
+  assert.equal(enMs("", 120), 120);
+  const css = require("node:fs").readFileSync("src/gestion/css/formulaires-taches.css", "utf8");
+  assert.doesNotMatch(css, /var\(--(cible|rayon-carte|rayon-puce|haut-barre),/);
+  for (const m of css.matchAll(/(?:^|[;{]\s*)(?:margin|padding)[a-z-]*:\s*([^;}]+)/gm)) for (const v of m[1].matchAll(/(?<![\w.-])(\d+)px/g)) assert.equal(Number(v[1]) % 4, 0, m[0]);
+});
+
 test("curseur : la ligne suivante encore affichée, sinon la précédente, sinon aucune", async () => {
   const { ligneSuivante } = await calc();
   const ordre = ["a", "b", "c", "d"];
