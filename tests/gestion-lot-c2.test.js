@@ -115,6 +115,7 @@ test("n° 67 : le nom tapé est repris et le téléphone sans indicatif est refu
   const { erreurTelephone } = await import("../src/gestion/js/formulaires-calc.mjs");
   assert.match(erreurTelephone("081 234 5678"), /indicatif/, "et contrôle l'indicatif");
   assert.equal(erreurTelephone("+66 81 234 5678"), "");
+  assert.match(ecran, /noter\("tel", erreurTelephone\(nvTel\.value\)\)/, "câblage : l'écran contrôle le téléphone saisi");
   const creation = fs.readFileSync(new URL("../src/gestion/js/views/creation-excursions.mjs", import.meta.url), "utf8");
   assert.match(creation, /verifierTelephoneClient\(telephone, ""\)/, "la création (aussi par « Coller une demande ») refuse un numéro sans indicatif, même sans nom");
 });
@@ -127,6 +128,8 @@ test("n° 54 : le nouveau dossier Excursions ne parle plus de « réservations a
   const mots = libellesDossier({ fonctionnement: "excursions" });
   assert.match(mots.presentation, /Les services et la facture se créent en même temps/);
   assert.equal(mots.services, "Services");
+  assert.match(ecran, /h\("legend", null, tr\(mots\.services\)\)/, "câblage : la légende vient du modèle");
+  assert.match(ecran, /tr\(mots\.presentation\)/, "câblage : la présentation vient du modèle");
 });
 
 // ---- Enfant ajouté : la ligne enfant de la facture --------------------------------------------------------------------------
