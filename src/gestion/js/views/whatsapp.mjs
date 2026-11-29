@@ -1409,6 +1409,24 @@ const nouvelleSynchro = () =>
   });
 let synchro = nouvelleSynchro();
 let derniereOuverte = null;
+// Changement de conversation : le brouillon de la précédente part tout de suite vers les autres appareils. Rend vrai si une autre
+// conversation s'ouvre (le focus va alors sur son titre, WA-09).
+function changerOuverte(id) {
+  const neuve = !!id && id !== derniereOuverte;
+  if (derniereOuverte && derniereOuverte !== id) void synchro.quitter(derniereOuverte);
+  derniereOuverte = id || null;
+  return neuve;
+}
+// WA-09 : à l'ouverture d'une conversation (clic, Entrée, J ou K), le focus va sur son titre ; Tab mène ensuite au fil et au champ. Jamais
+// pris à un champ où l'on écrit (recherche, nom) : seulement si le focus était sur la page, dans la liste ou déjà dans le fil.
+function focusTitre(racine) {
+  const titre = racine && racine.querySelector(".wa-fil .wa-fil-titre h2, .wa-fil h2");
+  if (!titre) return;
+  const actif = document.activeElement;
+  if (actif && actif !== document.body && !actif.closest(".wa-liste, .wa-fil") && actif.id !== "principal") return;
+  titre.tabIndex = -1;
+  titre.focus({ preventScroll: true });
+}
 const saisies = new Map();
 // Réponse préparée mise dans le champ à la demande (elle était arrivée pendant que la personne écrivait autre chose) : conversation → proposition.
 const choisies = new Map();
@@ -1451,6 +1469,45 @@ async function preparerPhoto(fichier, nature) {
     if (bmp.close) bmp.close();
   }
 }
+// ---- Clavier de la boîte (WA-09) --------------------------------------------------------------------------------------------------------
+// Hors d'un champ et sans fenêtre ouverte : J conversation suivante, K précédente, R répondre (focus dans le champ). Dans la liste, flèches
+// haut et bas d'une conversation à l'autre (Entrée l'ouvre). Listés dans l'aide « ? » (app.mjs). Posé une fois.
+let clavierPose = false;
+export const liensConversations = (racine) => [...racine.querySelectorAll(".wa-liste a[href*='?c=']")].filter((a) => a.offsetParent !== null || a.getClientRects().length);
+function poserClavier() {
+  if (clavierPose || typeof document === "undefined") return;
+  clavierPose = true;
+  document.addEventListener("keydown", (e) => {
+    const racine = document.querySelector("#principal > .wa");
+    if (!racine || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".modal-fond")) return;
+    const cible = e.target;
+    const dansChamp = cible && cible.matches && cible.matches("input, textarea, select, [contenteditable]");
+    const liens = liensConversations(racine);
+    const ici = cible && cible.closest ? cible.closest(".wa-liste a[href*='?c=']") : null;
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && ici && !dansChamp) {
+      const i = liens.indexOf(ici);
+      const suivant = liens[i + (e.key === "ArrowDown" ? 1 : -1)];
+      if (suivant) (e.preventDefault(), suivant.focus());
+      return;
+    }
+    if (dansChamp) return;
+    const k = e.key.toLowerCase();
+    if (k === "j" || k === "k") {
+      const ouverte = lireAdresse(location.hash).conversation || "";
+      const i = liens.findIndex((a) => a.getAttribute("href").includes(`c=${ouverte}`));
+      const suivant = i < 0 ? liens[0] : liens[i + (k === "j" ? 1 : -1)];
+      if (!suivant) return;
+      e.preventDefault();
+      location.hash = suivant.getAttribute("href");
+    } else if (k === "r") {
+      const zone = racine.querySelector(".wa-fil .wa-saisie-texte");
+      if (!zone || zone.disabled) return;
+      e.preventDefault();
+      zone.focus();
+    }
+  });
+}
+
 // Glisser-déposer un fichier sur la conversation ouverte : il devient la pièce jointe de son champ (WA-01, médias). Posé une fois.
 let depotPose = false;
 function poserDepot() {
@@ -1492,6 +1549,7 @@ function poserDepot() {
 
 function placeSaisie(c, contexte) {
   poserDepot();
+  poserClavier();
   const s = saisieDe(c);
   s.maj(contexte);
   if (rendreSurPlace && s.noeud.isConnected) {
@@ -2064,10 +2122,9 @@ export async function vueWhatsApp() {
     return racine;
   }
   garderSession();
+  poserClavier();
   const { conversation: idOuvert } = lireAdresse(location.hash);
-  // Changement de conversation : le brouillon de la précédente part tout de suite vers les autres appareils.
-  if (derniereOuverte && derniereOuverte !== idOuvert) void synchro.quitter(derniereOuverte);
-  derniereOuverte = idOuvert || null;
+  const ouvertureNeuve = changerOuverte(idOuvert);
   // L'écran tel qu'il était avant ce rendu (redessin à la même adresse) : la position de la liste et de la conversation à garder.
   const avant = document.querySelector("#principal > .wa");
   // Ouvrir la conversation la marque lue (onglet visible) : la pastille tombe tout de suite, l'écriture suit sans retenir l'affichage.
@@ -2089,6 +2146,13 @@ export async function vueWhatsApp() {
     else (chargement = true), (depuisCache = true);
   }
   const vue = construire({ idOuvert, messages: lu.messages, erreur: lu.erreur, avant, chargement });
+  if (ouvertureNeuve) {
+    const placerAvant = vue.apresInsertion;
+    vue.apresInsertion = () => {
+      if (placerAvant) placerAvant();
+      focusTitre(vue);
+    };
+  }
   if (depuisCache) {
     const placer = vue.apresInsertion;
     vue.apresInsertion = () => {
@@ -2120,6 +2184,7 @@ function naviguerWhatsApp(live) {
   const enMemoire = !id ? [] : filAffiche && filAffiche.id === id && !filAffiche.chargement ? filAffiche.messages : fils.lire(id);
   if (cible && !(enMemoire || []).some((m) => m.id === cible)) return false;
   if (id) void marquerLue(id);
+  const ouvertureNeuve = changerOuverte(id);
   // Une lecture encore en route pour la conversation d'avant ne retient plus rien.
   abandonner();
   const chargement = !!id && !enMemoire;
@@ -2136,6 +2201,7 @@ function naviguerWhatsApp(live) {
     const placer = live.apresInsertion;
     live.apresInsertion = () => {
       if (placer) placer();
+      if (ouvertureNeuve) focusTitre(live);
       setTimeout(() => actualiserWhatsApp({ tout: true }), 0);
     };
   }

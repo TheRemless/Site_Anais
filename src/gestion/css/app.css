@@ -3284,3 +3284,6 @@ html.clavier .barre-editeur-bas { display: none; }
   .wa-fil .wa-fil-tete .wa-retour { display: none; }
 } }
 .wa-fiche .wa-resume summary { flex-wrap: wrap; gap: 0 8px; }
+/* Lien d'évitement (WA-09) : invisible jusqu'à la première tabulation, puis en haut à gauche, au-dessus de tout. */
+.lien-evitement { position: absolute; left: 8px; top: 8px; z-index: 1000; padding: 10px 14px; border-radius: var(--rayon-controle); background: var(--surface); color: var(--teal-700); font-weight: 700; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18); transform: translateY(-200%); }
+.lien-evitement:focus { transform: none; }

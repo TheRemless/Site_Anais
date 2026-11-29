@@ -53,4 +53,16 @@ export const EN_FLUIDE = {
   "Légende trop longue : 1 024 caractères au plus avec une pièce jointe.": "Caption too long: 1,024 characters at most with an attachment.",
   "L'envoi du fichier a pris trop de temps. Rien n'est parti : réessayez sur un meilleur réseau.": "Uploading the file took too long. Nothing was sent: try again on a better connection.",
   "Le numéro WhatsApp n'est pas relié à Gestion pour l'instant. Rien n'est parti.": "The WhatsApp number isn't connected to Gestion right now. Nothing was sent.",
+  // WA-09, clavier.
+  "Aller au contenu": "Skip to content",
+  "Dans WhatsApp": "In WhatsApp",
+  "Conversation suivante": "Next conversation",
+  "Conversation précédente": "Previous conversation",
+  "↓ ou ↑": "↓ or ↑",
+  "Passer d'une conversation à l'autre dans la liste": "Move between conversations in the list",
+  "Répondre (aller au champ de saisie)": "Reply (go to the text box)",
+  "Entrée ↵": "Enter ↵",
+  "Envoyer le message (ordinateur)": "Send the message (computer)",
+  "Aller à la ligne": "New line",
+  "Envoyer, même sur une tablette": "Send, even on a tablet",
 };

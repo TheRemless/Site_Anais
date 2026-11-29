@@ -286,7 +286,7 @@ test("mémoire de l'écran : une autre personne connectée dans le même onglet 
   const vue = source("src/gestion/js/views/whatsapp.mjs");
   const g = vue.slice(vue.indexOf("function garderSession()"), vue.indexOf("function garderSession()") + 500);
   for (const x of ["fils.vider()", "filAffiche = null", "brouillons.clear()", "textesEnvoyes.clear()", "envoisIncertains.clear()", "aRetirer.clear()", "ancresFenetre.clear()", "debutAtteint.clear()"]) assert.ok(g.includes(x), x);
-  assert.match(vue, /  garderSession\(\);\n  const \{ conversation: idOuvert \} = lireAdresse\(location\.hash\);/);
+  assert.match(vue, /  garderSession\(\);\n  poserClavier\(\);\n  const \{ conversation: idOuvert \} = lireAdresse\(location\.hash\);/);
   assert.match(vue, /if \(\(etat\.session \? etat\.session\.id : null\) !== sessionVue\) return false;\n  const adresse = lireAdresse/, "naviguer non plus");
   assert.match(vue, /if \(\(etat\.session \? etat\.session\.id : null\) !== sessionVue\) return false;/, "pas de mise à jour sur place pour une autre session");
 });
