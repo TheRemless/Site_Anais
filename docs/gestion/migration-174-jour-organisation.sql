@@ -458,7 +458,12 @@ create or replace function public.retour_174_avant_retour_157() returns date
 begin atomic
   select jour_organisation(null::uuid);
 end;
-revoke all on function public.retour_174_avant_retour_157() from public, anon, authenticated, service_role;
+revoke all on function public.retour_174_avant_retour_157() from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    revoke all on function public.retour_174_avant_retour_157() from service_role;
+  end if;
+end $$;
 comment on function public.retour_174_avant_retour_157() is 'Garde de la migration 174 : passer retour-174 avant retour-157.';
 
 commit;
