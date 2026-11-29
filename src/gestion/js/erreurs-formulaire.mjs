@@ -155,7 +155,13 @@ export function suivreErreurs(form, collecter, { titreResume = (n) => tr("{n} po
     const liste = courantes();
     const e = liste.find((x) => x.id === id);
     if (!e) effacer(id);
-    else if (soumis || touches.has(id) || montrees.has(id)) poser(e);
+    else if (soumis || touches.has(id) || montrees.has(id)) {
+      // Une erreur qui apparaît à la sortie du champ se dit une fois, avec le nom du champ.
+      const neuve = montrees.get(id) !== e.message;
+      poser(e);
+      const libelle = e.controle.labels && e.controle.labels[0] ? e.controle.labels[0].textContent.trim() : "";
+      if (neuve) annonce.textContent = libelle ? `${libelle} : ${e.message}` : e.message;
+    }
     majResume(liste);
   }
 
