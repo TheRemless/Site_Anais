@@ -169,3 +169,14 @@ test("R371-09 : l'écouteur « wa-ephemere-fin » est posé une fois et ne retie
   assert.doesNotMatch(vue, /removeEventListener\("wa-ephemere-fin"/, "plus rien à retirer : l'écouteur global ne garde que l'écran en attente");
   assert.match(r, /if \(ecranEnAttente && ecranEnAttente\.live !== live\) ecranEnAttente\.live\.repriseFocus = false;\n  ecranEnAttente = \{ live, fin \};/);
 });
+
+// ---- R371-12 : les contrôles du catalogue jouent la 146 ----------------------------------------------------------------------------------
+test("R371-12 : verif-equipe-reglages et verif-partenaires-supprimer comparent le catalogue entier, migration 146 jouée", () => {
+  for (const f of ["docs/gestion/verif-equipe-reglages.mjs", "docs/gestion/verif-partenaires-supprimer.mjs"]) {
+    const v = lire(f);
+    assert.doesNotMatch(v, /TOUTES_PERMISSIONS\.filter\(\(p\) => !p\.startsWith\("whatsapp\."\)\)/, f);
+    assert.match(v, /JSON\.stringify\(\[\.\.\.TOUTES_PERMISSIONS\]\.sort\(\)\)/, f);
+    assert.match(v, /1\\d\\d/, `${f} : les migrations 100 et suivantes sont lues`);
+    assert.match(v, /ok\((migsSuite|migs)\.includes\("migration-146-whatsapp-droits\.sql"\), "la migration 146 est jouée"\);/, f);
+  }
+});

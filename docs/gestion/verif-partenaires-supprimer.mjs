@@ -28,7 +28,8 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+// 18 et suivantes, 100 et plus compris (R371-12 : la 146 complète le catalogue des droits WhatsApp).
+const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 for (const f of migs.filter((n) => parseInt(n.split("-")[1]) <= 33)) await db.exec(fs.readFileSync(W + f, "utf8"));
 // Deux fois : la migration se rejoue sans erreur ni doublon. Puis les migrations suivantes (34 à 39), comme en production.
 await db.exec(fs.readFileSync(W + "migration-33-partenaires-supprimer.sql", "utf8"));
@@ -45,7 +46,8 @@ const secret = (await un("select id from entites where slug = 'secret'")).id;
 
 const base = (await un("select toutes_permissions() t")).t;
 ok(base.includes("partenaires.supprimer"), "le droit entre dans « tous les droits »");
-ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS.filter((p) => !p.startsWith("whatsapp."))].sort()), "la liste de la base est celle de l'outil (defauts.mjs)");
+ok(migs.includes("migration-146-whatsapp-droits.sql"), "la migration 146 est jouée");
+ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS].sort()), "la liste de la base est celle de l'outil (defauts.mjs), droits WhatsApp compris");
 const roles = (await db.query("select nom, permissions from roles where entite_id = $1", [secret])).rows;
 const droitsDe = (nom) => (roles.find((r) => r.nom === nom) || { permissions: [] }).permissions;
 ok(droitsDe("Administrateur").includes("partenaires.supprimer"), "le rôle Administrateur reçoit le droit");
