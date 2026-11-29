@@ -137,6 +137,13 @@ console.log("== Rejeu, retour, rejeu ==");
 await db.exec(`update organisations set locale = 'de-CH' where id = '${ZWALD}'`);
 await db.exec(lire(MIG));
 ok((await un("select locale from organisations where id = $1", [ZWALD])).locale === "de-CH", "la migration se rejoue sans écraser un réglage fait depuis");
+// Ordre des retours : retour-174 (L13) avant retour-157. La 174 pose une garde qui fait refuser retour-157 tant qu'elle est en place.
+if (fs.existsSync(W + "retour-174-jour-organisation.sql")) {
+  let refuse = "";
+  try { await db.exec(lire(RETOUR)); } catch (e) { refuse = e.message; await db.exec("rollback"); }
+  ok(/depend/.test(refuse), "retour-157 avant retour-174 : refusé, rien ne change");
+  await db.exec(lire("retour-174-jour-organisation.sql"));
+}
 await db.exec(lire(RETOUR));
 const cols = await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name in ('pays', 'indicatif', 'locale', 'devise')");
 ok(cols.n === 0 && !(await un("select count(*)::int n from pg_proc where proname in ('jour_organisation', 'organisations_fuseau_valide')")).n, "retour : colonnes, fonctions et déclencheur retirés");
