@@ -1,7 +1,8 @@
 // Le brouillon de l'Assistant suit la personne sur ses appareils (décision de Jérémy du 29.11.2026, vague 2, migration 142).
 // Le stockage de l'onglet (sessionStorage, agent-envois.mjs) reste la première source : affichage immédiat, hors connexion. La base est la
 // copie partagée, écrite 800 ms après la dernière frappe (tout de suite en quittant), jamais à chaque touche. Au retour, la plus récente
-// gagne par l'heure du serveur (maj_le), jamais par l'horloge du poste, et jamais contre un texte en cours de frappe.
+// gagne par l'heure du serveur (maj_le), et jamais contre un texte en cours de frappe. Une version tapée avant celle de la base (appareil
+// revenu en ligne) est refusée par la base : elle ne l'écrase pas, l'écran la propose (même règle que WhatsApp, R371-10).
 // Logique sans écran, testée par tests/gestion-assistant-vague2.test.js.
 import { NOUVELLE, lireBrouillon, garderBrouillon } from "./agent-envois.mjs";
 
@@ -43,25 +44,27 @@ export function reconcilier({ local = "", sale = false, enFrappe = false, majSer
 
 // `depot` : { lire(entiteId) -> [{ conversation_id, texte, maj_le, pieces }], garder({ entite_id, conversation_id, texte, pieces }) -> { ok, maj_le } }
 // (le magasin : agentBrouillons, agentGarderBrouillon). Sans dépôt (démonstration, magasin d'avant), tout reste local, comme avant.
-export function creerSynchro({ depot = null, entiteId, delai = DELAI_MS, maintenant = () => Date.now(), minuteur = setTimeout, annuler = clearTimeout, stockage = sessionSure() } = {}) {
+// `surConflit(cle, { texteIci, texteBase, pieces })` : la base a gardé une version tapée après celle de cet appareil (même règle que WhatsApp,
+// R371-10). Le texte de l'appareil n'est pas écrasé en base ; l'écran le propose (« Remettre le texte de cet appareil »).
+export function creerSynchro({ depot = null, entiteId, delai = DELAI_MS, maintenant = () => Date.now(), minuteur = setTimeout, annuler = clearTimeout, stockage = sessionSure(), surConflit = () => {} } = {}) {
   const etats = new Map();
   const meta = (cle) => {
     const k = cle || NOUVELLE;
     if (!etats.has(k)) {
-      let m = { sale: false, majServeur: null };
+      let m = { sale: false, majServeur: null, frappe: 0 };
       try {
         const lu = stockage && JSON.parse(stockage.getItem(CLE_META(k)) || "null");
-        if (lu && typeof lu === "object") m = { sale: !!lu.sale, majServeur: lu.majServeur || null };
+        if (lu && typeof lu === "object") m = { sale: !!lu.sale, majServeur: lu.majServeur || null, frappe: Number(lu.frappe) || 0 };
       } catch {
         // méta illisible : on repart de zéro, la base départage
       }
-      etats.set(k, { ...m, minuterie: null, frappe: 0, pieces: 0, enVol: null });
+      etats.set(k, { ...m, minuterie: null, pieces: 0, enVol: null });
     }
     return etats.get(k);
   };
   const noter = (cle, e) => {
     try {
-      if (stockage) stockage.setItem(CLE_META(cle || NOUVELLE), JSON.stringify({ sale: e.sale, majServeur: e.majServeur }));
+      if (stockage) stockage.setItem(CLE_META(cle || NOUVELLE), JSON.stringify({ sale: e.sale, majServeur: e.majServeur, frappe: e.frappe || 0 }));
     } catch {
       // stockage plein ou refusé : la méta vit pour la visite
     }
@@ -75,7 +78,19 @@ export function creerSynchro({ depot = null, entiteId, delai = DELAI_MS, mainten
     const texte = lireBrouillon(cle, stockage);
     const gen = e.gen || 0;
     try {
-      const r = await (e.enVol = depot.garder({ entite_id: entiteId, conversation_id: idConv(cle), texte, pieces: e.pieces }));
+      const frappe_le = new Date(e.frappe || maintenant()).toISOString();
+      const r = await (e.enVol = depot.garder({ entite_id: entiteId, conversation_id: idConv(cle), texte, pieces: e.pieces, frappe_le }));
+      if (r && r.refuse === "plus_recent") {
+        // Tapé ailleurs après : la version de la base prend la place, celle d'ici reste proposée. Retapé entre-temps : rien ne bouge, la
+        // frappe suivante (plus récente) passera.
+        if (lireBrouillon(cle, stockage) !== texte || (e.gen || 0) !== gen) return false;
+        garderBrouillon(cle, r.texte || "", stockage);
+        e.sale = false;
+        e.majServeur = r.maj_le || e.majServeur;
+        noter(cle, e);
+        surConflit(cle, { texteIci: texte, texteBase: r.texte || "", pieces: Number(r.pieces) || 0 });
+        return false;
+      }
       if (!r || r.ok === false) return false;
       // Envoyé entre-temps : cette écriture ne compte plus (envoye l'efface derrière).
       if ((e.gen || 0) !== gen) return false;

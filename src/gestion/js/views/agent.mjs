@@ -534,8 +534,21 @@ export async function vueAgent(idOuvert = "") {
   // Le brouillon de chaque conversation est gardé à chaque frappe (onglet compris) : il survit à un autre écran, une autre conversation, un
   // rechargement.
   // Brouillon partagé entre appareils (migration 142) : gardé dans l'onglet à chaque frappe, en base 800 ms après la dernière.
-  const synchro = creerSynchro({ depot: depotDuMagasin(etat.store), entiteId: etat.entiteId });
-  champ.addEventListener("input", () => synchro.taper(cleConv(), champ.value, { pieces: pieces.fichiers().length }));
+  const synchro = creerSynchro({ depot: depotDuMagasin(etat.store), entiteId: etat.entiteId, surConflit: (cle, c) => conflitBrouillon(cle, c) });
+  // Une version tapée après celle-ci sur un autre appareil a gagné (même règle que WhatsApp, R371-10) : elle vient dans le champ s'il est
+  // libre, le texte de cet appareil reste à un geste. Sous les doigts, rien ne bouge.
+  function conflitBrouillon(cle, { texteIci, texteBase }) {
+    if (cle !== cleConv() || !racine.isConnected || document.activeElement === champ || !String(texteIci || "").trim()) return;
+    champ.value = texteBase;
+    ajuster();
+    noteBrouillon.replaceChildren(
+      tr("Ce brouillon a été modifié sur un autre appareil."),
+      " ",
+      h("button", { class: "lien", type: "button", onclick: () => ((noteBrouillon.hidden = true), (champ.value = texteIci), champ.dispatchEvent(new Event("input")), champ.focus()) }, tr("Remettre le texte de cet appareil"))
+    );
+    noteBrouillon.hidden = false;
+  }
+  champ.addEventListener("input", () => (synchro.taper(cleConv(), champ.value, { pieces: pieces.fichiers().length }), document.activeElement === champ && (noteBrouillon.hidden = true)));
   async function relireBrouillons() {
     const pris = await synchro.relire({ enFrappe: (cle) => cle === cleConv() && document.activeElement === champ, cles: [cleConv()] });
     const ici = pris.find((p) => p.cle === cleConv());

@@ -1492,14 +1492,18 @@ export function creer() {
     async agentBrouillons(entiteId) {
       return structuredClone((data.agent_brouillons || []).filter((b) => b.entite_id === entiteId && b.user_id === utilisateur.user_id).map(({ conversation_id, texte, pieces, maj_le }) => ({ conversation_id, texte, pieces, maj_le })));
     },
-    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0 }) {
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
       data.agent_brouillons = data.agent_brouillons || [];
       if (conversation_id && !data.agent_conversations.some((c) => c.id === conversation_id && c.entite_id === entite_id && convAgentVisible(c))) return { ok: false, raison: "introuvable" };
       const meme = (b) => b.user_id === utilisateur.user_id && b.entite_id === entite_id && (b.conversation_id || null) === (conversation_id || null);
       const maj_le = new Date().toISOString();
+      // Comme la base (R371-10) : une version tapée avant celle qui est gardée est refusée, la version gardée revient.
+      const frappe = frappe_le && frappe_le < maj_le ? frappe_le : maj_le;
+      const avant = data.agent_brouillons.find(meme);
+      if (avant && avant.frappe_le && avant.frappe_le > frappe) return { ok: false, refuse: "plus_recent", texte: avant.texte, pieces: avant.pieces, maj_le: avant.maj_le };
       data.agent_brouillons = data.agent_brouillons.filter((b) => !meme(b));
       const t = String(texte || "").slice(0, 8000);
-      if (t.trim()) data.agent_brouillons.push({ user_id: utilisateur.user_id, entite_id, conversation_id: conversation_id || null, texte: t, pieces: Math.min(Math.max(Number(pieces) || 0, 0), 20), maj_le });
+      if (t.trim()) data.agent_brouillons.push({ user_id: utilisateur.user_id, entite_id, conversation_id: conversation_id || null, texte: t, pieces: Math.min(Math.max(Number(pieces) || 0, 0), 20), maj_le, frappe_le: frappe });
       sauve();
       return t.trim() ? { ok: true, maj_le } : { ok: true, maj_le, vide: true };
     },

@@ -1104,8 +1104,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || [];
     },
-    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0 }) {
-      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces });
+    async agentGarderBrouillon({ entite_id, conversation_id = null, texte = "", pieces = 0, frappe_le = null }) {
+      const { data, error } = await sb.rpc("garder_agent_brouillon", { p_entite: entite_id, p_conversation: conversation_id, p_texte: texte, p_pieces: pieces, p_frappe_le: frappe_le });
       if (error) {
         if (["42883", "PGRST202"].includes(error.code)) return { ok: false, raison: "migration_manquante" };
         throw new Error(error.message);

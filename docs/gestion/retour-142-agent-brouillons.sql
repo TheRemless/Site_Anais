@@ -8,6 +8,7 @@ begin
   end if;
 end
 $$;
+drop function if exists garder_agent_brouillon(uuid, uuid, text, integer, timestamptz);
 drop function if exists garder_agent_brouillon(uuid, uuid, text, integer);
 drop table if exists agent_brouillons;
 create or replace function prendre_agent_conversation_envoi(p_conversation uuid, p_envoi uuid) returns jsonb language plpgsql security invoker set search_path = public as $$

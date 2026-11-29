@@ -257,7 +257,7 @@ test("brouillon : A tape, B l'ouvre ; jamais à chaque touche ; B tape pendant q
 
 test("brouillon : l'écran l'écrit en différé, le vide à l'envoi, le relit au retour et ne le remplace pas sous le curseur", () => {
   const a = lire("src/gestion/js/views/agent.mjs");
-  assert.match(a, /champ\.addEventListener\("input", \(\) => synchro\.taper\(cleConv\(\), champ\.value/);
+  assert.match(a, /champ\.addEventListener\("input", \(\) => \(synchro\.taper\(cleConv\(\), champ\.value/);
   assert.match(a, /synchro\.envoye\(cle\)/);
   assert.match(a, /document\.visibilityState === "hidden"\) return void synchro\.viderTout\(\)/);
   assert.match(a, /enFrappe: \(cle\) => cle === cleConv\(\) && document\.activeElement === champ/);
@@ -451,7 +451,7 @@ test("question venue de WhatsApp : gardée pour la visite (deux minutes) et rend
 test("magasins : mêmes quatre méthodes et même forme dans la base et la démo, deux tables de plus dans le direct de l'Assistant", () => {
   for (const f of ["src/gestion/js/store-supabase.mjs", "src/gestion/js/store-local.mjs"]) {
     const s = lire(f);
-    for (const m of ["agentBrouillons(entiteId)", "agentGarderBrouillon({ entite_id, conversation_id = null, texte = \"\", pieces = 0 })", "agentReponsesNonVues()", "agentReponseVue("]) assert.ok(s.includes(`async ${m}`), `${f} : ${m}`);
+    for (const m of ["agentBrouillons(entiteId)", "agentGarderBrouillon({ entite_id, conversation_id = null, texte = \"\", pieces = 0, frappe_le = null })", "agentReponsesNonVues()", "agentReponseVue("]) assert.ok(s.includes(`async ${m}`), `${f} : ${m}`);
     assert.match(s, /\["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"\]/, f);
   }
   const l = lire("src/gestion/js/store-local.mjs");
@@ -565,4 +565,27 @@ test("R372-06 et 10 : la limite coupe aussi un flux muet (minuterie) et l'appel 
   assert.ok(evs.some((e) => e.erreur === "trop_long"));
   assert.match(lire("supabase/functions/agent/index.ts"), /signalerFin\("trop_long"\), admin\.from\("assistant_journal"\)\.insert\(ligneArret\)/);
   assert.match(lire("src/gestion/css/app.css"), /\.agent-fil-tete \.bouton-icone \{ min-width: var\(--cible\); min-height: var\(--cible\); \}/);
+});
+
+test("brouillon, même règle que WhatsApp (R371-10) : une version tapée avant celle de la base ne l'écrase pas, le texte d'ici reste proposé", async () => {
+  const { creerSynchro } = await import("../src/gestion/js/agent-brouillon.mjs");
+  const m = new Map();
+  const stockage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  let horloge = Date.parse("2026-11-01T10:01:00Z");
+  const base = { texte: "tapé ailleurs à 10:05", frappe_le: "2026-11-01T10:05:00Z" };
+  const envoyes = [];
+  const depot = { lire: async () => [], garder: async (x) => (envoyes.push(x.frappe_le), x.frappe_le < base.frappe_le ? { ok: false, refuse: "plus_recent", texte: base.texte, pieces: 0, maj_le: "2026-11-01T10:05:01Z" } : { ok: true, maj_le: "x" }) };
+  const conflits = [];
+  const s = creerSynchro({ depot, entiteId: "e", stockage, maintenant: () => horloge, minuteur: (f) => (f(), 1), annuler: () => {}, surConflit: (cle, c) => conflits.push([cle, c]) });
+  s.taper("c", "tapé ici hors connexion à 10:01");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(envoyes[0], "2026-11-01T10:01:00.000Z", "l'heure de la frappe part avec le texte");
+  assert.deepEqual(conflits, [["c", { texteIci: "tapé ici hors connexion à 10:01", texteBase: "tapé ailleurs à 10:05", pieces: 0 }]]);
+  assert.equal(stockage.getItem("gestion-agent-brouillon:c"), "tapé ailleurs à 10:05", "la version la plus récente prend la place ici");
+  assert.equal(JSON.parse(stockage.getItem("gestion-agent-brouillon-meta:c")).frappe, horloge, "l'heure de frappe survit au rechargement");
+  const a = lire("src/gestion/js/views/agent.mjs");
+  assert.match(a, /tr\("Remettre le texte de cet appareil"\)/);
+  assert.match(a, /if \(cle !== cleConv\(\) \|\| !racine\.isConnected \|\| document\.activeElement === champ/);
+  assert.match(lire("src/gestion/js/store-local.mjs"), /if \(avant && avant\.frappe_le && avant\.frappe_le > frappe\) return \{ ok: false, refuse: "plus_recent"/);
+  assert.match(lire("src/gestion/js/store-supabase.mjs"), /p_pieces: pieces, p_frappe_le: frappe_le \}/);
 });

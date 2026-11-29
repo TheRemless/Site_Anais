@@ -54,7 +54,7 @@ console.log("== Migration 142 : brouillon par personne ==");
 const garder = (k, e, c, t) => comme(k, "select garder_agent_brouillon($1, $2, $3) r", [e, c, t]);
 const conv = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Brouillon test') returning id", [ent.secret])).rows[0];
 const g1 = await garder("nani", ent.secret, conv.id, "Course samedi");
-ok((await comme("nani", "select garder_agent_brouillon($1, $2, $3, 99) r", [ent.secret, null, "avec pièces"])).ok && (await un("select pieces from agent_brouillons where conversation_id is null")).pieces === 20, "le nombre de pièces est gardé, borné à 20 (les fichiers restent sur l'appareil)");
+ok((await comme("nani", "select garder_agent_brouillon($1, $2, $3, 99, null) r", [ent.secret, null, "avec pièces"])).ok && (await un("select pieces from agent_brouillons where conversation_id is null")).pieces === 20, "le nombre de pièces est gardé, borné à 20 (les fichiers restent sur l'appareil)");
 await garder("nani", ent.secret, null, "");
 ok(g1.ok && g1.rows[0].r.ok === true && g1.rows[0].r.maj_le, "le brouillon s'enregistre et rend l'heure du serveur");
 const g2 = await garder("nani", ent.secret, conv.id, "Course samedi, 2 personnes");
@@ -74,6 +74,16 @@ await garder("nani", ent.secret, null, "Nouvelle demande, suite");
 ok((await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null", [U.nani])).n === 1, "… une seule ligne pour la conversation neuve");
 const vide = await garder("nani", ent.secret, conv.id, "   ");
 ok(vide.rows[0].r.vide === true && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [conv.id])).n === 0, "un texte vide efface le brouillon");
+
+console.log("== Frappe plus ancienne (même règle que WhatsApp, R371-10) ==");
+const gf = (t, frappe) => comme("nani", "select garder_agent_brouillon($1, $2, $3, 0, $4) r", [ent.secret, conv.id, t, frappe]);
+ok((await gf("tapé sur le téléphone à 10:05", "2026-11-01T10:05:00Z")).rows[0].r.ok === true, "une version avec son heure de frappe s'enregistre");
+const vieux = (await gf("tapé hors connexion à 10:01", "2026-11-01T10:01:00Z")).rows[0].r;
+ok(vieux.ok === false && vieux.refuse === "plus_recent" && vieux.texte === "tapé sur le téléphone à 10:05", "une version tapée avant est refusée, la version gardée revient");
+ok((await gf("", "2026-11-01T10:02:00Z")).rows[0].r.refuse === "plus_recent", "… même pour effacer");
+ok((await gf("tapé à 10:07", "2026-11-01T10:07:00Z")).rows[0].r.ok === true, "une frappe plus récente passe");
+ok((await gf("heure dans le futur", "2099-01-01T00:00:00Z")).rows[0].r.ok === true && (await gf("juste après", null)).rows[0].r.ok === true, "une heure dans le futur compte pour maintenant (elle ne bloque pas la suite)");
+await gf("", null);
 
 console.log("== Envoi : le brouillon part dans la même transaction ==");
 await garder("nani", ent.secret, conv.id, "texte à envoyer");

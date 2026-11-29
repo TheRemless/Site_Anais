@@ -5,8 +5,10 @@
 -- 1. agent_brouillons : un brouillon par personne, par entreprise et par conversation (conversation vide = conversation pas encore créée).
 --    Lu et écrit par sa seule personne (RLS user_id = auth.uid()), jamais par un collègue, même administrateur, même en équipe (133).
 --    Supprimé avec la conversation ou l'entreprise (on delete cascade). Les pièces jointes restent sur l'appareil : seul le texte est gardé.
--- 2. garder_agent_brouillon(entite, conversation, texte, pieces) : enregistre (upsert) ou efface (texte vide) et rend maj_le, l'heure du serveur,
---    qui départage deux appareils (jamais l'horloge du poste).
+-- 2. garder_agent_brouillon(entite, conversation, texte, pieces, frappe_le) : enregistre (upsert) ou efface (texte vide) et rend maj_le,
+--    l'heure du serveur. frappe_le est l'heure de la frappe sur l'appareil (même règle que WhatsApp, R371-10) : une version tapée avant
+--    celle qui est en base (appareil revenu en ligne après une frappe hors connexion) est refusée (« plus_recent », avec la version gardée) ;
+--    l'appareil garde son texte et le propose. Une heure dans le futur compte pour maintenant.
 -- 3. prendre_agent_conversation_envoi (141) vide le brouillon de la conversation, et celui d'une conversation neuve encore sans message,
 --    dans la même transaction que la prise : un second appareil ne garde pas un texte parti.
 -- 4. Le direct (supabase_realtime) porte la table : le second appareil voit le brouillon arriver. RLS : chacun ne reçoit que les siens.
@@ -20,8 +22,10 @@ create table if not exists agent_brouillons (
   texte text not null check (length(texte) between 1 and 8000),
   -- Le nombre de pièces jointes choisies sur l'appareil (elles y restent) : l'autre appareil le dit, sans les fichiers.
   pieces smallint not null default 0 check (pieces between 0 and 20),
-  maj_le timestamptz not null default now()
+  maj_le timestamptz not null default now(),
+  frappe_le timestamptz
 );
+alter table agent_brouillons add column if not exists frappe_le timestamptz;
 create unique index if not exists agent_brouillons_cle on agent_brouillons (user_id, entite_id, coalesce(conversation_id, '00000000-0000-0000-0000-000000000000'::uuid));
 alter table agent_brouillons enable row level security;
 revoke all on agent_brouillons from public, anon;
@@ -33,11 +37,15 @@ drop policy if exists "brouillon efface par soi" on agent_brouillons;
 create policy "brouillon efface par soi" on agent_brouillons for delete to authenticated using (user_id = auth.uid());
 
 -- L'écriture passe par la fonction : l'entreprise et la conversation doivent être lisibles par la personne (RLS des tables appelées).
-create or replace function garder_agent_brouillon(p_entite uuid, p_conversation uuid, p_texte text, p_pieces integer default 0) returns jsonb
+-- Une première version avait quatre arguments : retirée, pour qu'un appel sans l'heure de frappe trouve celle-ci.
+drop function if exists garder_agent_brouillon(uuid, uuid, text, integer);
+create or replace function garder_agent_brouillon(p_entite uuid, p_conversation uuid, p_texte text, p_pieces integer default 0, p_frappe_le timestamptz default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   moi uuid := auth.uid();
   t text := left(coalesce(p_texte, ''), 8000);
+  frappe timestamptz := least(coalesce(p_frappe_le, clock_timestamp()), clock_timestamp());
+  avant agent_brouillons%rowtype;
   quand timestamptz;
 begin
   if moi is null then raise exception 'Connexion requise' using errcode = '42501'; end if;
@@ -48,20 +56,26 @@ begin
   if p_conversation is not null and not exists (select 1 from agent_conversations where id = p_conversation and entite_id = p_entite) then
     return jsonb_build_object('ok', false, 'raison', 'introuvable');
   end if;
+  select * into avant from agent_brouillons
+    where user_id = moi and entite_id = p_entite and conversation_id is not distinct from p_conversation for update;
+  -- La version en base a été tapée après celle-ci (autre appareil) : rien n'est écrasé ni effacé, l'appareil reçoit la version gardée.
+  if avant.id is not null and avant.frappe_le is not null and avant.frappe_le > frappe then
+    return jsonb_build_object('ok', false, 'refuse', 'plus_recent', 'texte', avant.texte, 'pieces', avant.pieces, 'maj_le', avant.maj_le);
+  end if;
   if btrim(t) = '' then
     delete from agent_brouillons where user_id = moi and entite_id = p_entite and conversation_id is not distinct from p_conversation;
     return jsonb_build_object('ok', true, 'maj_le', now(), 'vide', true);
   end if;
-  insert into agent_brouillons (user_id, entite_id, conversation_id, texte, pieces, maj_le)
-  values (moi, p_entite, p_conversation, t, least(greatest(coalesce(p_pieces, 0), 0), 20), clock_timestamp())
+  insert into agent_brouillons (user_id, entite_id, conversation_id, texte, pieces, maj_le, frappe_le)
+  values (moi, p_entite, p_conversation, t, least(greatest(coalesce(p_pieces, 0), 0), 20), clock_timestamp(), frappe)
   on conflict (user_id, entite_id, coalesce(conversation_id, '00000000-0000-0000-0000-000000000000'::uuid))
-  do update set texte = excluded.texte, pieces = excluded.pieces, maj_le = excluded.maj_le
+  do update set texte = excluded.texte, pieces = excluded.pieces, maj_le = excluded.maj_le, frappe_le = excluded.frappe_le
   returning maj_le into quand;
   return jsonb_build_object('ok', true, 'maj_le', quand);
 end
 $$;
-revoke all on function garder_agent_brouillon(uuid, uuid, text, integer) from public, anon;
-grant execute on function garder_agent_brouillon(uuid, uuid, text, integer) to authenticated;
+revoke all on function garder_agent_brouillon(uuid, uuid, text, integer, timestamptz) from public, anon;
+grant execute on function garder_agent_brouillon(uuid, uuid, text, integer, timestamptz) to authenticated;
 
 -- 141, plus : le brouillon part avec l'envoi, sous la même prise.
 create or replace function prendre_agent_conversation_envoi(p_conversation uuid, p_envoi uuid) returns jsonb language plpgsql security invoker set search_path = public as $$
