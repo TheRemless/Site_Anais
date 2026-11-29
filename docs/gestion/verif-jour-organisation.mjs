@@ -220,6 +220,13 @@ ok(!anonyme, "la clé publique n'appelle pas jour_organisation");
 ok((await comme("cron", "select jour_organisation(organisation_de(gen_random_uuid()))::text j")).rows[0].j === "2026-11-29", "entreprise inconnue : le jour UTC (défaut neutre de jour_organisation)");
 const croise = await essai(async () => { const { r } = await service(ORGS[0], "2026-11-20"); return comme(ORGS[1].admin, "select emettre_facture_fiduciaire($1, null, null) id", [r]); });
 ok(!croise.ok, "l'administrateur de Lisbonne n'émet pas de facture pour un service de Zwald (" + (croise.err || "accepté") + ")");
+// R384-06, risque accepté (il relève de la 157, lot L4) : jour_organisation(uuid) rend à tout compte connecté le jour d'une organisation
+// dont il connaît l'uuid, donc son décalage horaire. Rien d'autre ne sort. Les sept fonctions de la 174 ne lisent jamais le jour d'une
+// autre organisation que celle de la ligne, et ne lui passent jamais null : chaque entreprise vient d'une colonne non nulle.
+ok((await comme(ORGS[1].admin, "select jour_organisation($1)::text j", [ZWALD])).rows[0].j === "2026-11-30", "risque accepté R384-06 : l'administrateur de Lisbonne lit le jour de Zwald (30.11 à 18:00 UTC), rien d'autre");
+const nonNulles = await q(`select c.relname || '.' || a.attname col from pg_attribute a join pg_class c on c.oid = a.attrelid
+  where c.relnamespace = 'public'::regnamespace and a.attnotnull and (c.relname, a.attname) in (('reservations', 'entite_id'), ('fiduciaire_factures', 'entite_id'), ('entites', 'organisation_id'), ('partenaires', 'entite_id'))`);
+ok(nonNulles.length === 4, "les colonnes d'où les sept fonctions tirent l'entreprise ou l'organisation sont non nulles (" + nonNulles.map((r) => r.col).join(", ") + ")");
 
 console.log("\n== Facture et avoir pour la fiduciaire ==");
 for (const [iso, nom] of INSTANTS) {
