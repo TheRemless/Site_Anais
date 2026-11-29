@@ -3516,7 +3516,6 @@ export const EN = {
   "Modifier les prix de vente des tarifs et des trajets": "Edit the sale prices of rates and routes",
   "Prix de vente, prix enfant et unité d'un tarif ; prix adulte et enfant d'un trajet. Sans ce droit, un tarif ou un trajet créé naît sans prix.": "Sale price, child price and unit of a rate; adult and child price of a route. Without this right, a new rate or route is created without a price.",
   "Identité et contact": "Identity and contact",
-  "Textes thaïs de l'écran de Mook": "Thai texts of Mook's screen",
   "Le prix de vente est réservé aux personnes qui ont le droit « Modifier les prix de vente ». Laissez le prix tel quel, ou demandez à l'administratrice.": "The sale price is reserved for people with the “Edit the sale prices” right. Leave the price as it is, or ask the administrator.",
   "Le mot de passe actuel n'est pas le bon.": "The current password is not correct.",
   "Le nouveau mot de passe doit être différent de l'ancien.": "The new password must be different from the old one.",

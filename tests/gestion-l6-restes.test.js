@@ -1,5 +1,5 @@
-// Constats de la relecture de la PR 373 dont la correction est hors de portée de ce lot. Chaque test est « todo » : il tourne, il échoue
-// aujourd'hui sans faire échouer la suite. Il passera quand le lot nommé aura fait la correction (retirer alors le « todo »).
+// Trois constats de la relecture de la PR 373 qui touchaient des fichiers tenus par d'autres lots, fermés après la fusion de la branche
+// d'assemblage (29.11.2026).
 const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -26,8 +26,7 @@ test("R373-08 : aucune phrase des améliorations ne nomme une personne (ID-17)",
   for (const [langue, qui] of [["fr", /demandez à l'éditeur du logiciel pourquoi/], ["en", /ask the software publisher why/]]) assert.match(notification("refusee", { id: "x", titre: "Essai" }, { langue }).corps, qui);
 });
 
-// i18n-en.mjs est en conflit avec cinq PR ouvertes : L6 n'y ajoute qu'une ligne. La clé morte se retire au recalage, avec REMPLACES.
-test("R373-09 : la clé de l'ancien libellé n'est plus dans i18n-en.mjs", { todo: "au recalage : retirer la ligne de i18n-en.mjs et REMPLACES de i18n-en-neutre.mjs" }, () => {
+test("R373-09 : la clé de l'ancien libellé n'est plus dans i18n-en.mjs", () => {
   assert.doesNotMatch(lire("src/gestion/js/i18n-en.mjs"), /Textes thaïs de l'écran de Mook/);
   assert.doesNotMatch(lire("src/gestion/js/i18n-en-neutre.mjs"), /REMPLACES/);
 });
