@@ -93,6 +93,14 @@ test("notifier.js : appelle la base, réveille le distributeur seulement s'il y 
   assert.equal(r.reveil, false);
   assert.equal(reveils, 1);
   await assert.rejects(() => notifier(db(null, { message: "refusé" }), base, { reveil }), /notifier : refusé/);
+  // Sur Supabase : le réveil part en arrière-plan, l'émetteur n'attend pas.
+  let attendu = null;
+  globalThis.EdgeRuntime = { waitUntil: (p) => { attendu = p; } };
+  try {
+    r = await notifier(db({ creees: 1, immediats: 1 }), base, { reveil });
+    assert.equal(r.reveil, "lance");
+    assert.ok(attendu instanceof Promise);
+  } finally { delete globalThis.EdgeRuntime; }
 });
 
 test("notifier.js : le réveil poste mode distribuer avec la clé, et ne casse rien en cas de panne", async () => {

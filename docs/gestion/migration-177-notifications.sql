@@ -179,6 +179,8 @@ declare
   v_droit text;
   v_sauf uuid[];
   v_raison_nommee text;
+  v_org_pref uuid;
+  v_entite_pref uuid;
   d record;
   a record;
   v_id uuid;
@@ -243,21 +245,25 @@ begin
       select pr.user_id, 'plateforme', 4 from profils pr
       where (p_cible ->> 'plateforme') = 'true' and pr.plateforme and pr.actif
     )
-    select distinct on (dm.user_id) dm.user_id, dm.raison, pr.langue
+    select distinct on (dm.user_id) dm.user_id, dm.raison, pr.langue, pr.organisation_id as organisation_dest
     from demandes dm join profils pr on pr.user_id = dm.user_id and pr.actif
     where (pr.organisation_id = p_org or (dm.rang = 4 and pr.plateforme))
       and not (dm.user_id = any (v_sauf))
     order by dm.user_id, dm.rang
   loop
-    if not notification_canal_actif(d.user_id, p_org, v_entite, p_type, 'centre') then
+    -- L'éditeur suit ses propres préférences (celles de son organisation), jamais celles du client concerné par l'alerte.
+    v_org_pref := case when d.raison = 'plateforme' then d.organisation_dest else p_org end;
+    v_entite_pref := case when d.raison = 'plateforme' then null else v_entite end;
+    if not notification_canal_actif(d.user_id, v_org_pref, v_entite_pref, p_type, 'centre') then
       n_coupees := n_coupees + 1;
       continue;
     end if;
     v_langue := coalesce(d.langue, v_langue_org, 'fr');
     v_titre := coalesce(nullif(btrim(v_textes -> v_langue ->> 'titre'), ''), nullif(btrim(v_textes -> 'fr' ->> 'titre'), ''), btrim(v_textes -> 'en' ->> 'titre'));
-    v_corps := coalesce(case when nullif(btrim(v_textes -> v_langue ->> 'titre'), '') is not null then v_textes -> v_langue ->> 'corps' end,
-                        case when nullif(btrim(v_textes -> 'fr' ->> 'titre'), '') is not null then v_textes -> 'fr' ->> 'corps' end,
-                        v_textes -> 'en' ->> 'corps', '');
+    -- Le corps vient toujours de la même langue que le titre (vide s'il manque).
+    v_corps := coalesce(case when nullif(btrim(v_textes -> v_langue ->> 'titre'), '') is not null then coalesce(v_textes -> v_langue ->> 'corps', '')
+                             when nullif(btrim(v_textes -> 'fr' ->> 'titre'), '') is not null then coalesce(v_textes -> 'fr' ->> 'corps', '')
+                             else v_textes -> 'en' ->> 'corps' end, '');
     v_id := null;
     insert into notifications (organisation_id, entite_id, user_id, type, urgence, titre, corps, lien, donnees, cle_unique, cle_groupe, raison)
     values (p_org, v_entite, d.user_id, p_type, t.urgence, left(v_titre, 120), left(v_corps, 400), v_lien, v_donnees, p_cle_unique, p_cle_groupe, d.raison)
@@ -269,7 +275,7 @@ begin
     end if;
     n_creees := n_creees + 1;
 
-    if notification_canal_actif(d.user_id, p_org, v_entite, p_type, 'push') then
+    if notification_canal_actif(d.user_id, v_org_pref, v_entite_pref, p_type, 'push') then
       for a in select id from abonnements_push where user_id = d.user_id loop
         v_prevu := now();
         if t.urgence <> 'urgente' and t.fenetre > 0 then
@@ -281,7 +287,7 @@ begin
           end if;
           v_prevu := coalesce(v_joint, now() + make_interval(secs => t.fenetre));
         end if;
-        v_prevu := notification_fin_silence(d.user_id, p_org, v_prevu, t.urgence);
+        v_prevu := notification_fin_silence(d.user_id, v_org_pref, v_prevu, t.urgence);
         insert into notifications_envois (notification_id, user_id, abonnement_id, canal, cle_groupe, prevu_le, expire_le)
         values (v_id, d.user_id, a.id, 'push', p_cle_groupe, v_prevu, now() + make_interval(secs => t.ttl));
         n_envois := n_envois + 1;
@@ -293,7 +299,7 @@ begin
 end
 $$;
 
--- 7. La personne marque ses notifications lues (toutes si p_ids est vide). Rend le nombre de lignes changées.
+-- 7. La personne marque ses notifications lues : toutes si p_ids est null (une liste vide ne marque rien). Rend le nombre de lignes changées.
 create or replace function marquer_notifications_lues(p_ids uuid[] default null) returns integer
 language plpgsql security definer set search_path = public as $$
 declare n integer;
@@ -352,7 +358,8 @@ begin
            'urgence', g.urgence, 'expire_le', g.expire_le, 'cle_groupe', case when g.groupe_nomme then g.groupe end,
            'user_id', g.user_id, 'abonnement_id', g.abonnement_id, 'endpoint', ab.endpoint, 'p256dh', ab.p256dh, 'auth', ab.auth,
            'langue', coalesce(pr.langue, o.langue, 'fr'),
-           'nonlus', (select count(*) from notifications nn where nn.user_id = g.user_id and nn.lu_le is null and nn.archive_le is null)
+           'nonlus', (select count(*) from notifications nn where nn.user_id = g.user_id and nn.lu_le is null and nn.archive_le is null
+                     and (nn.organisation_id = pr.organisation_id or pr.plateforme))
          )), '[]'::jsonb)
   into v
   from groupes g

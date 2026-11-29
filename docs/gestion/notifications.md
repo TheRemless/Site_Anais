@@ -85,4 +85,4 @@ Retour : `cron.unschedule` des deux jobs, `retour-178`, puis `retour-177`.
 ## Pour L20 (écran) et L21 (émetteurs)
 
 - L20 lit `notifications` (RLS : les siennes, dans son organisation), appelle `marquer_notifications_lues(ids)` ou `marquer_notifications_lues()` pour tout, s'abonne au temps réel de `notifications` (déjà dans la publication), lit et écrit `preferences_notifications`, affiche les raisons avec `RAISONS` du catalogue. Le service worker reçoit `nonlus` dans chaque push.
-- L21 remplace chaque `webpush.sendNotification` par `notifier()` avec une `cleUnique` stable, et ajoute `verif-notifications` à la boucle de la CI si L1 ne l'a pas déjà rendue automatique.
+- L21 remplace chaque `webpush.sendNotification` par `notifier()` avec une `cleUnique` stable et ajoute `verif-notifications` à la boucle de la CI si L1 ne l'a pas déjà rendue automatique.

@@ -145,6 +145,16 @@ for (const [quoi, appel] of [
   ok(refuse, `refusé : ${quoi}`);
 }
 
+r = await notifier(A, "tache.due", { personnes: [u.adminA] }, { textes: { en: { titre: "Task" }, fr: { titre: "Tâche", corps: "Corps français" } } }, "langue:1");
+dest = await un("select titre, corps from notifications where cle_unique = 'langue:1'");
+ok(dest.titre === "Task" && dest.corps === "", "corps toujours de la langue du titre (vide s'il manque, jamais celui d'une autre langue)");
+await db.query("insert into preferences_notifications (organisation_id, portee, categorie, canal, actif) values ($1, 'organisation', 'plateforme', 'centre', false)", [B]);
+await db.query("insert into preferences_notifications (organisation_id, portee, silence_debut, silence_fin) values ($1, 'organisation', '00:00', '23:59')", [B]);
+r = await notifier(B, "plateforme.credit", { plateforme: true, administrateurs: true }, { textes: textes("Crédit") }, "credit:b");
+dest = await tous("select n.user_id, e.prevu_le from notifications n left join notifications_envois e on e.notification_id = n.id where n.cle_unique = 'credit:b'");
+ok(ids(dest) === u.editeur && new Date(dest[0].prevu_le) - new Date() < 60_000, "alerte de l'éditeur : ni les préférences ni le silence de l'organisation cliente ne la coupent ou la retardent");
+await db.query("delete from preferences_notifications where organisation_id = $1", [B]);
+
 console.log("== Étanchéité ==");
 ok((await connecte(u.adminB, "select * from notifications")).rows.length === 1, "l'administrateur de B ne lit que la sienne");
 ok((await connecte(u.empB, "select * from notifications")).rows.length === 0, "un employé de B ne lit rien de A");

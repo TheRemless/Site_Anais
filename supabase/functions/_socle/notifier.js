@@ -77,12 +77,21 @@ export async function reveillerDistributeur({ url = env("SUPABASE_URL"), cle = e
 }
 
 // L'appel complet. `db` : client Supabase créé avec la clé de service. Rend le résultat de notifier() :
-// { creees, doublons, coupees, envois, immediats, reveil }.
+// { creees, doublons, coupees, envois, immediats, reveil } (reveil : true ou false une fois fait, « lance » s'il continue en arrière-plan).
 export async function notifier(db, options, { reveil = reveillerDistributeur } = {}) {
   const { data, error } = await db.rpc("notifier", parametres(options));
   if (error) throw new Error(`notifier : ${error.message}`);
   const resultat = { ...(data || {}) };
-  resultat.reveil = resultat.immediats > 0 ? await reveil() : false;
+  resultat.reveil = false;
+  if (resultat.immediats > 0) {
+    // Sur Supabase, le réveil continue après la réponse de l'émetteur (un webhook ne l'attend pas) ; ailleurs, il est attendu.
+    const enCours = reveil();
+    const runtime = globalThis.EdgeRuntime;
+    if (runtime && typeof runtime.waitUntil === "function") {
+      runtime.waitUntil(enCours);
+      resultat.reveil = "lance";
+    } else resultat.reveil = await enCours;
+  }
   return resultat;
 }
 
