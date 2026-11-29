@@ -351,12 +351,11 @@ const parAdresse = (d) => {
     return false;
   }
 };
-export function estCarnet(d) {
-  if (d && Object.prototype.hasOwnProperty.call(d, "page_privee")) return typeof d.page_privee === "string" && d.page_privee.trim() !== "";
-  return parAdresse(d);
-}
+// page_privee null : une ligne écrite par la fonction d'avant (entre la migration et son redéploiement) se reconnaît encore à son adresse.
+const libelleLu = (d) => (d && typeof d.page_privee === "string" ? d.page_privee.trim() : "");
+export const estCarnet = (d) => !!libelleLu(d) || parAdresse(d);
 // Le libellé montré sur la carte d'une demande d'une page privée : celui que l'organisation a donné à la page (l'écran le passe par tr(), « Carnet ZTP » a sa traduction), ou « Carnet ZTP » pour une ligne d'avant la migration 159.
-export const libelleCarnet = (d) => (!estCarnet(d) ? "" : typeof (d && d.page_privee) === "string" ? d.page_privee.trim() : "Carnet ZTP"); // code-en-dur: repli transitoire L12
+export const libelleCarnet = (d) => libelleLu(d) || (parAdresse(d) ? "Carnet ZTP" : ""); // code-en-dur: repli transitoire L12
 // La demande comme Gestion la tarife : un enfant d'une sortie du carnet plus âgé que le barème de la sortie compte adulte (ajusterAgesCarnet). Les adultes, enfants et
 // bébés viennent du message (agesDuMessage), comme dans la fenêtre de création, et non du compteur de la table qui compte tous les enfants : une seule source
 // pour tous les chemins (fenêtre de création, changements, réponse de confirmation).

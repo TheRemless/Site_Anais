@@ -228,6 +228,7 @@ begin
   where d.page_privee is null and d.page_url ~ '^https://(www\.)?zwaldtravelplanner\.com/carnet/' -- code-en-dur: reprise Zwald
     and d.entite_id in (select id from entites where organisation_id = zwald);
   alter table demandes_site enable trigger figer;
+  insert into reglages (entite_id, valeur) select id, '{}'::jsonb from entites where organisation_id = zwald and slug = 'secret' on conflict (entite_id) do nothing; -- code-en-dur: reprise Zwald
   update reglages r set valeur = r.valeur || jsonb_build_object('site_url', 'https://secrettravelandtour.com') -- code-en-dur: reprise Zwald
   where not (r.valeur ? 'site_url') and r.entite_id in (select id from entites where organisation_id = zwald and slug = 'secret'); -- code-en-dur: reprise Zwald
 end

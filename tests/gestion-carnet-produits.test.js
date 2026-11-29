@@ -12,7 +12,7 @@ import { origineAdmise, originesDuSite, privePourOrigine, estPagePrivee, sansCod
 import { PRODUITS_CARNET, CHEMIN_CARNET, ORIGINES_CARNET } from "../src/gestion/js/carnet-produits.mjs";
 import { PRODUITS_SITE } from "../src/gestion/js/site-produits.mjs";
 import { lireMessage, ajusterAgesCarnet, offresDuService, clientsProches, indexClientsParTelephone, clientParTelephone, fichesParNumero, optionDuSite, notesDemande } from "../src/gestion/js/demande-calc.mjs";
-import { estCarnet, carnetDeLaDemande, titreCarnet, champsCarnet, autresSorties, texteDemande, nomProduit, titreOption, optionsProduit, demandeTarifee, changements, reponseConfirmation } from "../src/gestion/js/demandes-site-calc.mjs";
+import { estCarnet, libelleCarnet, carnetDeLaDemande, titreCarnet, champsCarnet, autresSorties, texteDemande, nomProduit, titreOption, optionsProduit, demandeTarifee, changements, reponseConfirmation } from "../src/gestion/js/demandes-site-calc.mjs";
 import { typeVoucherDeduit, commissionPrevue, fraisDeParc } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-11-22";
@@ -520,6 +520,12 @@ test("« du carnet » : l'origine de la page compte autant que son chemin, côt�
   assert.ok(estCarnet(D) && estCarnet({ ...D, page_url: "https://www.zwaldtravelplanner.com/carnet/essai-abc123/" }));
   // Les adresses de repli de l'outil sont celles de la page privée de Zwald (reprise de la migration 159).
   assert.deepEqual(ORIGINES_CARNET, PAGES[0].origines);
+  // Ligne écrite par la fonction d'avant juste après la migration (page_privee null) : encore reconnue par son adresse, même étiquette.
+  assert.ok(estCarnet({ ...D, page_privee: null }));
+  assert.equal(libelleCarnet({ ...D, page_privee: null }), "Carnet ZTP");
+  assert.equal(libelleCarnet({ ...D, page_privee: "Guide privé" }), "Guide privé");
+  assert.equal(estCarnet({ ...D, page_url: fauxSecret, page_privee: null }), false);
+  assert.equal(libelleCarnet({ ...D, page_url: fauxSecret, page_privee: null }), "");
 });
 
 test("âges : l'enfant compté adulte quitte la liste des âges (il n'est plus compté deux fois), ses âges déclarés restent dans les notes du dossier", () => {

@@ -181,8 +181,14 @@ Deno.serve(async (req) => {
     const { reponse, entite } = choisirEntite({ marque: ligne.marque, entites: entites.data, marques: site.marques, appareil: appareil.count || 0, organisation: toutes.count || 0 });
     if (reponse) return repondre(reponse, origine, site);
 
-    const { data: ecrite, error } = await db.from("demandes_site").insert({ ...ligne, entite_id: entite.id, ip_empreinte: ipEmpreinte }).select("id, entite_id").single();
-    if (error) throw new Error(error.message);
+    const ecrire = (l: Record<string, unknown>) => db.from("demandes_site").insert({ ...l, entite_id: entite.id, ip_empreinte: ipEmpreinte }).select("id, entite_id").single();
+    let { data: ecrite, error } = await ecrire(ligne);
+    // Fonction déployée avant la migration 159 (colonne page_privee absente) : la demande est écrite sans ce champ plutôt que perdue.
+    if (error && (error.code === "42703" || error.code === "PGRST204") && /page_privee/.test(error.message || "")) {
+      const { page_privee: _ignore, ...sans } = ligne;
+      ({ data: ecrite, error } = await ecrire(sans));
+    }
+    if (error || !ecrite) throw new Error(error ? error.message : "demande non relue");
 
     // La notification part après la réponse : le site n'attend pas Apple ni Google.
     const envoi = prevenir(db, site.organisation_id, ecrite, ligne, aujourdhui, entite.nom).catch((err) => console.error("notification non envoyée :", String(err?.message || err)));

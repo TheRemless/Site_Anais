@@ -44,7 +44,8 @@ for (const s of ["ztp", "secret", "taxi"]) ent[s] = (await un("select id from en
 const demande = (page) => un(`insert into demandes_site (entite_id, marque, produit_id, page_url) values ($1, 'secret', '4-islands', $2) returning id`, [ent.secret, page]);
 const dCarnet = (await demande("https://www.zwaldtravelplanner.com/carnet/koh-samui-excursions/")).id;
 const dSite = (await demande("https://secrettravelandtour.com/tours/4-islands/")).id;
-await db.exec(`insert into reglages (entite_id, valeur) values ('${ent.secret}', '{}') on conflict (entite_id) do nothing`);
+// Secret n'a pas encore de ligne de réglages : la reprise la crée pour y écrire site_url.
+await db.exec(`delete from reglages where entite_id = '${ent.secret}'`);
 for (const f of migrations.filter((f) => num(f) >= 159)) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec(fs.readFileSync(W + M159, "utf8"));
 ok(true, "la migration 159 se rejoue sans erreur");
