@@ -5,7 +5,7 @@ La base Supabase n'a aucune sauvegarde du fournisseur (pas de plan payant). Ce d
 ## Ce qui se passe
 - **Quand** : toutes les heures et à l'ouverture de session. Le script ne fait quelque chose que si la sauvegarde du jour manque : un Mac éteint ou en veille rattrape dès qu'il se rallume.
 - **Comment** : `supabase db query --remote=<projet> --read-only` (transaction en lecture seule, aucune écriture, aucune confirmation demandée). Pas de Docker, pas de `pg_dump`, pas de mot de passe de base.
-- **Contenu** : toutes les tables de `public`, les comptes (`auth.users`, `auth.identities`, mots de passe hachés compris), la liste des dossiers de fichiers, et une photo du schéma (fonctions, politiques, déclencheurs). **Les fichiers joints eux-mêmes ne sont pas dans la base** : il y en a 0 aujourd'hui, le journal le signale s'il y en a.
+- **Contenu** (voir aussi « Fichiers joints ») : toutes les tables de `public`, les comptes (`auth.users`, `auth.identities`, mots de passe hachés compris), la liste des dossiers de fichiers, et une photo du schéma (fonctions, politiques, déclencheurs). **Les fichiers joints eux-mêmes ne sont pas dans la base** : il y en a 0 aujourd'hui, le journal le signale s'il y en a.
 - **Chiffrement** : AES-256-GCM (un fichier modifié est refusé), clé dérivée par scrypt d'une phrase stockée dans le trousseau macOS (service « Sauvegardes Gestion »), jamais dans un fichier du dépôt.
 - **Où** : `~/Documents/Sauvegardes Gestion/gestion-AAAA-MM-JJ.gsb` (droits 600) et `journal.log`. Une copie dans iCloud Drive si le dossier existe, et dans chaque dossier listé dans `~/Library/Application Support/Sauvegardes Gestion/copies.txt` (un chemin par ligne : clé USB, autre disque).
 - **Rotation** : 30 sauvegardes quotidiennes et 12 mensuelles (la plus ancienne de chaque mois).
@@ -95,6 +95,23 @@ Le fichier ne contient que des lignes. Ni les migrations ni la restauration ne p
 - [ ] **Fichiers joints** : voir la section suivante.
 - [ ] **Sauvegarde de nuit** : redonner un mot de passe au rôle, recréé sans (`psql "$BASE"` puis `\password sauvegarde_gestion`), mettre à jour les secrets de l'outil de sauvegarde et l'adresse du projet écrite dans son code, lancer une sauvegarde à la main et vérifier qu'elle réussit. Sans cela, la nouvelle base n'est pas sauvegardée.
 - [ ] **Chaque personne se reconnecte.**
+
+## Fichiers joints : à renvoyer à la main
+
+**Les fichiers eux-mêmes ne sont pas sauvegardés** (ni par cet outil, ni par Supabase). Leurs fiches (`storage.objects`) sont restaurées : sur une base neuve chaque pièce est listée mais son téléchargement répond 500, et un envoi simple du fichier retrouvé est refusé (409 « already exists »). Seul un envoi **avec remplacement** passe.
+
+La liste des fichiers attendus :
+```sql
+select bucket_id, name, metadata->>'mimetype' as type from storage.objects order by 1, 2;
+```
+Les octets viennent de l'ancien projet s'il répond encore, sinon des originaux. Pour chacun, avec la clé `service_role` du nouveau projet (`TYPE`, `DOSSIER` et `CHEMIN` pris dans la liste, espaces et accents du chemin encodés) :
+```bash
+read -rs "CLE?Clé service_role : " && echo
+```
+```bash
+printf 'header = "Authorization: Bearer %s"\nheader = "apikey: %s"\n' "$CLE" "$CLE" | curl --fail-with-body --config - -X POST -H "x-upsert: true" -H "Content-Type: TYPE" --data-binary @FICHIER "https://PROJET.supabase.co/storage/v1/object/DOSSIER/CHEMIN"
+```
+Il manque encore une sauvegarde des octets : c'est un lot à part, à ouvrir.
 
 ## Preuve
 `docs/gestion/verif-sauvegarde-archive.mjs` rejoue ce parcours sur Postgres en mémoire (jamais sur la production) : base d'origine, export, chiffrement, déchiffrement, script SQL, base neuve : mêmes lignes dans toutes les tables, séquences remises. Les comptes y sont imités avec leurs colonnes calculées, et le script s'exécute avec un rôle qui n'est pas propriétaire de `auth` ni de `storage`, comme `postgres` sur Supabase. Il tourne dans la CI.
