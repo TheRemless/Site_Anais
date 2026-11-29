@@ -9,30 +9,48 @@ const { lireLexique } = require("./aides-code-en-dur.js");
 const RACINE = path.join(__dirname, "..");
 const classes = require("../supabase/functions/secrets-classes.json");
 
-// Lectures d'un fichier : noms écrits en toutes lettres, et le nombre des autres accès à Deno.env.
+// Lectures d'un fichier : les noms écrits en toutes lettres (« Deno.env.get("X") », une occurrence par lecture) et le nombre de tous les
+// autres accès à l'environnement : Deno.env.get(nom), Deno?.env, Deno["env"], const { env } = Deno, process.env.
 function lectures(source) {
-  // Les commentaires ne lisent rien. Découpage lexical : un « /* » écrit dans un texte (« image/* ») n'ouvre pas un commentaire.
-  const { code } = lireLexique(source);
-  const noms = [...code.matchAll(/Deno\.env\.get\(\s*(["'`])([A-Za-z0-9_]+)\1\s*,?\s*\)/g)].map((m) => m[2]);
-  return { noms, indirectes: [...code.matchAll(/Deno\.env\b/g)].length - noms.length, code };
+  let lu;
+  // Un tsx ou un jsx ne se découpe pas : tout son texte est lu, commentaires compris.
+  try { lu = lireLexique(source); }
+  catch { lu = { code: source, jetons: (source.match(/[A-Za-z_$][\w$]*|"[^"\n]*"|'[^'\n]*'|\?\.|\S/g) || []).map((v) => (/^["']/.test(v) ? { genre: "string", valeur: v.slice(1, -1) } : { genre: /^[A-Za-z_$]/.test(v) ? "name" : v, valeur: v })) }; }
+  const { jetons, code } = lu;
+  const noms = [];
+  let indirectes = 0;
+  const est = (k, mot) => jetons[k] && (jetons[k].genre === mot || (jetons[k].genre === "name" && jetons[k].valeur === mot));
+  jetons.forEach((j, i) => {
+    if (j.genre !== "name") return;
+    if (j.valeur === "process" && est(i + 1, ".") && est(i + 2, "env")) indirectes++;
+    if (j.valeur !== "Deno") return;
+    // Deno.serve et les autres ne lisent pas l'environnement.
+    if (est(i + 1, ".") && jetons[i + 2]?.genre === "name" && jetons[i + 2].valeur !== "env") return;
+    const ecrit = est(i + 1, ".") && est(i + 2, "env") && est(i + 3, ".") && est(i + 4, "get") && est(i + 5, "(") && jetons[i + 6]?.genre === "string" && (est(i + 7, ")") || (est(i + 7, ",") && est(i + 8, ")")));
+    if (ecrit) noms.push(String(jetons[i + 6].valeur));
+    else indirectes++;
+  });
+  return { noms, indirectes, code };
 }
 
 function fichiers(dossier) {
-  return fs.readdirSync(path.join(RACINE, dossier), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? fichiers(`${dossier}/${e.name}`) : /\.(ts|js|mjs)$/.test(e.name) ? [`${dossier}/${e.name}`] : []));
+  return fs.readdirSync(path.join(RACINE, dossier), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? fichiers(`${dossier}/${e.name}`) : /\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(e.name) ? [`${dossier}/${e.name}`] : []));
 }
 
 // Tout ce qui ne va pas entre les lectures et le classement.
 function ecarts(parFichier, declare, aujourdhui) {
   const sortie = [];
   const lus = new Set();
+  const fois = {}; // lectures par secret
+  const lire = (x) => { lus.add(x); fois[x] = (fois[x] || 0) + 1; };
   const indirectes = declare.lectures_indirectes || {};
   for (const [fichier, { noms, indirectes: n, code }] of Object.entries(parFichier)) {
-    noms.forEach((x) => lus.add(x));
+    noms.forEach(lire);
     const attendu = indirectes[fichier]?.nombre || 0;
     if (n !== attendu) sortie.push(`${fichier} : ${n} lecture(s) de Deno.env sans nom écrit, ${attendu} déclarée(s) dans lectures_indirectes`);
     const liste = indirectes[fichier]?.noms;
     if (!n || !liste) continue;
-    liste.forEach((x) => lus.add(x));
+    liste.forEach(lire);
     // La liste déclarée figure telle quelle dans le code : un nom ajouté ne passe pas inaperçu.
     const ecrite = `[${liste.map((x) => `"${x}"`).join(", ")}]`;
     if (!code.includes(ecrite)) sortie.push(`${fichier} : la liste des secrets lus sans nom écrit n'est plus ${ecrite}`);
@@ -43,6 +61,8 @@ function ecarts(parFichier, declare, aujourdhui) {
     if (!lus.has(nom)) sortie.push(`${nom} : classé mais plus lu, retirez-le du fichier`);
     if (s.classe === "plateforme") continue;
     if (s.classe !== "client-transitoire") { sortie.push(`${nom} : classe inconnue « ${s.classe} »`); continue; }
+    // Un réglage de client ne gagne pas de lecteur en attendant son lot.
+    if (lus.has(nom) && s.lectures !== fois[nom]) sortie.push(`${nom} : ${fois[nom]} lecture(s) pour « lectures » : ${s.lectures ?? "absent"}`);
     const lot = declare.lots[s.lot];
     if (!lot) sortie.push(`${nom} : client-transitoire sans lot connu`);
     else if (lot.echeance !== null && !/^\d{4}-\d{2}-\d{2}$/.test(lot.echeance || "")) sortie.push(`${s.lot} : échéance à écrire AAAA-MM-JJ ou null`);
@@ -59,15 +79,20 @@ test("G5 : chaque secret lu est classé, chaque secret classé est lu, aucune é
 
 test("G5 refuse un secret non classé, oublié, indirect ou en retard", () => {
   const lu = { "a.ts": lectures('const u = Deno.env.get("URL"); // Deno.env.get("COMMENTAIRE")\nconst s = "https://x"; Deno.env.get("CLE");') };
-  const declare = { lots: { L9: { echeance: "2027-01-31" } }, secrets: { URL: { classe: "plateforme" }, CLE: { classe: "client-transitoire", lot: "L9" } } };
+  const declare = { lots: { L9: { echeance: "2027-01-31" } }, secrets: { URL: { classe: "plateforme" }, CLE: { classe: "client-transitoire", lot: "L9", lectures: 1 } } };
   assert.deepEqual(ecarts(lu, declare, "2027-01-31"), []);
   assert.match(ecarts(lu, declare, "2027-02-01")[0], /CLE : le lot L9 devait le retirer/);
   assert.match(ecarts(lu, { ...declare, secrets: { URL: declare.secrets.URL } }, "2026-01-01")[0], /CLE : secret non classé/);
   assert.match(ecarts({ "a.ts": lectures('Deno.env.get("URL")') }, declare, "2026-01-01")[0], /CLE : classé mais plus lu/);
   assert.match(ecarts({ ...lu, "b.ts": lectures("Deno.env.get(nom)") }, declare, "2026-01-01")[0], /b\.ts : 1 lecture/);
+  for (const c of ['Deno?.env.get("X")', "const { env } = Deno;", 'Deno["env"].get("X")', "process.env.X", "Deno.env.toObject()"]) assert.equal(lectures(c).indirectes, 1, c);
+  assert.deepEqual(lectures('Deno.serve(f); globalThis.Deno.env.get("X"); const t = "Deno.env"; // Deno?.env').noms, ["X"]);
+  assert.equal(lectures('Deno.serve(f); const t = "Deno.env"; // Deno?.env').indirectes, 0);
+  assert.deepEqual(lectures('const x = <a>{Deno.env.get("TSX")}</a>;').noms, ["TSX"]);
+  assert.match(ecarts({ ...lu, "c.ts": lectures('Deno.env.get("CLE")') }, declare, "2026-01-01")[0], /CLE : 2 lecture\(s\) pour « lectures » : 1/);
   assert.deepEqual(lectures('const a = "image/*"; Deno.env.get("CACHE"); /* fin */').noms, ["CACHE"]);
   const indirect = { ...declare, lectures_indirectes: { "b.ts": { nombre: 1, noms: ["URL"] } } };
   assert.deepEqual(ecarts({ ...lu, "b.ts": lectures('for (const n of ["URL"]) Deno.env.get(n)') }, indirect, "2026-01-01"), []);
   assert.match(ecarts({ ...lu, "b.ts": lectures('for (const n of ["URL", "NEUF"]) Deno.env.get(n)') }, indirect, "2026-01-01")[0], /n'est plus \["URL"\]/);
-  assert.match(ecarts(lu, { ...declare, secrets: { ...declare.secrets, CLE: { classe: "client-transitoire", lot: "L99" } } }, "2026-01-01")[0], /sans lot connu/);
+  assert.match(ecarts(lu, { ...declare, secrets: { ...declare.secrets, CLE: { classe: "client-transitoire", lot: "L99", lectures: 1 } } }, "2026-01-01")[0], /sans lot connu/);
 });
