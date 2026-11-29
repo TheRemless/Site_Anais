@@ -104,6 +104,8 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
         if (r.planning) await envoyer({ t: "planning", planning: r.planning });
         // Les vouchers trouvés (trouver_vouchers) : l'écran en fait les cartes, avec l'aperçu fabriqué dans le navigateur.
         if (r.vouchers) await envoyer({ t: "vouchers", vouchers: r.vouchers });
+        // Un souvenir retenu (outil retenir, migration 186) : « Retenu : … » sous la réponse, avec Oublier.
+        if (r.souvenir) await envoyer({ t: "souvenir", souvenir: r.souvenir });
         if (r.carte) {
           const c = await garderCarte(r.carte);
           if (!c) return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify({ erreur: "carte_non_enregistree" }), is_error: true };

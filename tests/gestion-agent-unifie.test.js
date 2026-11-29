@@ -345,7 +345,17 @@ test("revue 6 : la boîte WhatsApp ne charge aucun net pour les outils, seulemen
   const colonnes = ctxSrc.slice(0, ctxSrc.indexOf("};"));
   assert.doesNotMatch(colonnes, /prestations_nets:|trajets_nets:|partenaires_prives:/);
   // Revue de sécurité de la PR 299 : la lecture des nets pour le contrôle est commune à la boîte et à l'Assistant (agent/outils.js).
-  assert.match(wa, /const lusNets = await netsPourControle\(db, ids\);\n    memo\.nets = lusNets\.nets;/);
+  // Migration 186 : les nets sont lus une fois, plus tôt (ils écartent aussi les souvenirs de la mémoire), toujours pour le contrôle.
+  assert.match(wa, /const lusNets = await netsPourControle\(db, ids\);[\s\S]*\n    memo\.nets = lusNets\.nets;/);
+  assert.equal((wa.match(/netsPourControle\(/g) || []).length, 1);
+  // R385-11 : entre la lecture et le contrôle, les nets ne vont qu'au filtre de la mémoire (lireMemoire) et à memo ; jamais dans le prompt.
+  {
+    const appel = wa.slice(wa.indexOf("promptPreparation({", wa.indexOf("const lusNets = await netsPourControle(db, ids);")));
+    assert.doesNotMatch(appel.slice(0, appel.indexOf("});")), /lusNets|nets/, "promptPreparation ne reçoit aucun net");
+    const entre = wa.slice(wa.indexOf("const lusNets = await netsPourControle(db, ids);"), wa.indexOf("memo.nets = lusNets.nets;"));
+    assert.deepEqual([...entre.matchAll(/lusNets(?!\.)/g)].length, 2, "lusNets nommé deux fois : sa lecture et lireMemoire");
+    assert.match(entre, /lireMemoire\(db, \{ entites: \[ent\.id\], clients: client \? \[client\.id\] : \[\], nets: lusNets, service: true \}\)/);
+  }
   const outilsSrc = readFileSync(new URL("../supabase/functions/agent/outils.js", import.meta.url), "utf8");
   assert.match(outilsSrc, /export async function netsPourControle\(db, ids = \[\]\)/);
   assert.match(outilsSrc, /toutes\("prestations_nets", "prestation_id, net, net_enfant"\), toutes\("trajets_nets", "trajet_id, net_adulte, net_enfant"\)/);

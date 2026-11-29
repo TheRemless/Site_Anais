@@ -99,10 +99,14 @@ export function lancerEnvoi({ cle, executer, apres = null, horloge = maintenant 
 
 // Ce que l'écran a besoin de savoir à tout moment, sans rejouer : l'outil en cours et le texte du tour en cours (pas encore gardé en base
 // tant que le tour n'est pas fini).
+// Les événements du flux qui posent un élément à eux dans le fil (pas du texte) : carte, frise, vouchers, souvenir retenu (migration 186).
+export const EVENEMENTS_ITEM = ["carte", "planning", "vouchers", "souvenir"];
+export const estEvenementItem = (ev) => !!ev && EVENEMENTS_ITEM.includes(ev.t);
+
 export function noterEvenement(envoi, ev) {
   if (ev.t === "etape") (envoi.etape = ev.outil || ""), (envoi.texte = "");
   else if (ev.t === "texte") envoi.texte += ev.delta || "";
-  else if (ev.t === "planning" || ev.t === "vouchers" || ev.t === "carte") envoi.texte = "";
+  else if (estEvenementItem(ev)) envoi.texte = "";
 }
 
 export function suivreEnvoi(envoi, fn) {
@@ -250,6 +254,7 @@ const contenuCle = (it) => {
   if (it.genre === "pieces") return (it.fichiers || []).map((f) => f.id || f.nom).join(",");
   if (it.genre === "planning") return empreinte(JSON.stringify(it.planning || null));
   if (it.genre === "vouchers") return empreinte(JSON.stringify(it.vouchers || null));
+  if (it.genre === "souvenir") return (it.souvenir && it.souvenir.id) || "";
   return empreinte(String(it.texte || "").trim());
 };
 
