@@ -260,9 +260,6 @@
    "liste de slugs": 1,
    "MARQUES": 1
   },
-  "src/gestion/js/assistant-suivi-calc.mjs": {
-   "uuid": 1
-  },
   "src/gestion/js/carnet-produits.mjs": {
    "uuid": 36
   },
@@ -311,9 +308,6 @@
   },
   "src/gestion/js/views/reglages.mjs": {
    "liste de slugs": 3
-  },
-  "src/gestion/js/views/voucher-whatsapp.mjs": {
-   "uuid": 1
   },
   "src/gestion/js/views/voucher.mjs": {
    "liste de slugs": 1
@@ -364,7 +358,7 @@
    "liste de slugs": 1
   },
   "supabase/functions/bandeau-site/index.ts": {
-   "uuid": 2
+   "uuid": 1
   },
   "supabase/functions/demande-site/calc.js": {
    "liste de slugs": 1,
@@ -372,9 +366,6 @@
   },
   "supabase/functions/rappels/calc.js": {
    "liste de slugs": 1
-  },
-  "supabase/functions/rappels/index.ts": {
-   "uuid": 1
   },
   "supabase/functions/whatsapp-envoi/calc.js": {
    "liste de slugs": 1
@@ -405,8 +396,7 @@
   },
   "supabase/functions/whatsapp/reponse.ts": {
    "slug filtré": 5,
-   "liste de slugs": 5,
-   "uuid": 1
+   "liste de slugs": 5
   }
  },
  "G4": {

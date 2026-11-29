@@ -118,8 +118,8 @@ function textesTraduits(ast, exclus = () => false) {
 // Une occurrence par correspondance ; la ligne tient compte des retours à la ligne d'un gabarit.
 function chercher(texte, ligneDeDepart, regles) {
   const trouvees = [];
-  for (const [regle, motif] of regles) {
-    for (const m of texte.matchAll(motif)) trouvees.push({ regle, ligne: ligneDeDepart + texte.slice(0, m.index).split("\n").length - 1, extrait: m[0] });
+  for (const [regle, motif, retenir] of regles) {
+    for (const m of texte.matchAll(motif)) if (!retenir || retenir(m[0])) trouvees.push({ regle, ligne: ligneDeDepart + texte.slice(0, m.index).split("\n").length - 1, extrait: m[0] });
   }
   return trouvees;
 }
@@ -173,9 +173,12 @@ function g1Fonction(fichier, source) {
 // ---------- G2 : slugs et uuid d'organisation en dur ----------
 
 const SLUGS = "(?:secret|taxi|ztp|excursions)";
-const UUID = ["uuid", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi];
+// L'uuid nul (index « coalesce ») et le gabarit d'un uuid tiré au hasard ne désignent personne.
+const UUID_ADMIS = new Set(["00000000-0000-0000-0000-000000000000", "10000000-1000-4000-8000-100000000000"]);
+const UUID = ["uuid", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (m) => !UUID_ADMIS.has(m)];
 const REGLES_G2 = [
-  ["slug comparé", new RegExp(`slug\\s*(?:===?|!==?)\\s*["'\`]|["'\`]${SLUGS}["'\`]\\s*(?:===?|!==?)\\s*[\\w$.?]*slug\\b`, "gi")],
+  // « typeof e.slug === "string" » compare un type, pas un slug.
+  ["slug comparé", new RegExp(`(?<!typeof\\s+[\\w$.?]*)slug\\s*(?:===?|!==?)\\s*["'\`]|["'\`]${SLUGS}["'\`]\\s*(?:===?|!==?)\\s*[\\w$.?]*slug\\b`, "gi")],
   // .eq("slug", variable) n'a rien d'écrit en dur : seul un texte compte.
   ["slug filtré", /\.in\(\s*["']slug["']|\.(?:eq|neq)\(\s*["']slug["']\s*,\s*["'`]/g],
   ["liste de slugs", new RegExp(`\\[\\s*["'\`]${SLUGS}["'\`]`, "g")],

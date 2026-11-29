@@ -66,6 +66,12 @@ test("G2 écran et fonctions : slugs comparés, filtrés ou listés, MARQUES et 
   assert.deepEqual(g2('// e.slug === "taxi"\nif (e.slug === autre.slug) x(); const M = MARQUES == null;'), []);
 });
 
+test("G2 admet un contrôle de type, l'uuid nul et le gabarit d'un uuid au hasard", () => {
+  assert.deepEqual(g2('if (typeof e.slug === "string" && typeof slug !== "undefined") x();'), []);
+  assert.deepEqual(g2('const vide = "00000000-0000-0000-0000-000000000000", g = "10000000-1000-4000-8000-100000000000";'), []);
+  assert.deepEqual(g2('const a = "00000000-0000-0000-0000-00000000a000";'), ["uuid"]);
+});
+
 test("G2 SQL : slug testé et uuid, sauf commentaire ou ligne de reprise marquée", () => {
   const sql = (s) => regles(a.g2Sql("docs/gestion/migration-156-essai.sql", s));
   assert.deepEqual(sql("select 1 from entites e where e.slug in ('secret','taxi');"), ["slug en SQL"]);
