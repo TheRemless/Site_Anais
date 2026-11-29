@@ -1015,8 +1015,11 @@ function majStatutSurPlace(vivante, m, empreinte) {
 }
 
 function bulleMessage(m) {
-  const medias = Array.isArray(m.medias) ? m.medias : [];
-  const texte = m.texte && !(medias.length && medias.some((x) => x.legende === m.texte)) ? m.texte : "";
+  // WA-22 : un message supprimé par le client ne montre plus rien de son contenu (règle de conservation : texte et médias effacés), même
+  // si une ligne ancienne en garde encore la trace.
+  const supprime = !!m.supprime_le;
+  const medias = !supprime && Array.isArray(m.medias) ? m.medias : [];
+  const texte = !supprime && m.texte && !(medias.length && medias.some((x) => x.legende === m.texte)) ? m.texte : "";
   // Statut d'envoi (migration 64) : envoyé, remis, lu, ou non remis avec la raison de WhatsApp. Discret, à la suite de l'heure.
   const statut = statutEnvoi(m);
   // Message automatique de nuit (migration 132) : envoyé par Gestion à la place de Nani, marqué comme tel au lieu de « Envoyé depuis Gestion ».
@@ -1027,7 +1030,7 @@ function bulleMessage(m) {
     { class: `wa-bulle ${m.sens}${m.supprime_le ? " supprime" : ""}${m.type === "reaction" ? " reaction" : ""}${statut && statut.cle === "echec" ? " non-remis" : ""}${estLocal(m) ? " locale" : ""}`, "data-message": m.id },
     m.supprime_le ? h("p", { class: "wa-supprime" }, tr("Supprimé par le client")) : null,
     medias.map(blocMedia),
-    texte ? h("p", { class: "wa-texte" }, m.type === "reaction" ? `${tr("Réaction")} ${texte}` : texte) : !medias.length ? h("p", { class: "wa-texte wa-type" }, tr(libelleType(m.type))) : null,
+    texte ? h("p", { class: "wa-texte" }, m.type === "reaction" ? `${tr("Réaction")} ${texte}` : texte) : !medias.length && !supprime ? h("p", { class: "wa-texte wa-type" }, tr(libelleType(m.type))) : null,
     h("p", { class: "wa-meta" }, meta, auto ? h("span", { class: "wa-auto" }, ` · ${tr("Message automatique de nuit")}`) : null, statut ? h("span", { class: `wa-statut ${statut.cle}` }, ` · ${tr(statut.libelle)}`) : null),
     statut && statut.cle === "echec" && m.statut_envoi === "echec" && m.erreur_envoi !== "sans_confirmation" ? h("p", { class: "wa-statut-detail" }, statut.detail ? tr(statut.detail) : m.erreur_envoi || tr("WhatsApp n'a pas remis ce message.")) : null
   );

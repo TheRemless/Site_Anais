@@ -96,7 +96,8 @@ export function whatsappDemo({ entites, clients = [], dossiers = [], uid, organi
     message(c, 60 * 3, "entrant", "Hello, how much is a taxi from Saladan pier to Long Beach?");
     message(c, 60 * 2 + 50, "sortant", "Hi Sven, it is a short ride, I will send you the price in a minute.", { origine: "gestion" });
     const m = message(c, 1, "entrant", "Great, and can you also do Old Town tomorrow morning?");
-    message(c, 0.5, "entrant", "Sorry wrong photo", { supprime_le: il_y_a(0.2) });
+    // Supprimé par le client : texte et médias effacés tout de suite (règle de conservation, WA-22).
+    message(c, 0.5, "entrant", null, { supprime_le: il_y_a(0.2) });
     c.tri = { preparer: true, motif: "demande_client", entreprise: "taxi", le: il_y_a(1) };
     c.resume = "Demande le prix d'un taxi de Saladan pier à Long Beach.\nNani a promis le prix depuis Gestion.\nVeut aussi aller à Old Town demain matin.";
     c.resume_le = il_y_a(1);
