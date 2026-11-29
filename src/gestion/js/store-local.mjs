@@ -1073,6 +1073,34 @@ export function creer() {
       this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
       return { ok: true, message_id: m.id, demo: true };
     },
+    // Notes internes (migration 139) : lues par qui lit la conversation, écrites par qui peut la ranger, effacées par leur auteur.
+    async whatsappNotes(conversationId) {
+      if (!conversationLue(conversationId)) return [];
+      return structuredClone((data.whatsapp_notes || []).filter((n) => n.conversation_id === conversationId).sort((a, b) => String(a.cree_le).localeCompare(String(b.cree_le))));
+    },
+    async whatsappAjouterNote({ conversation_id, texte = "" }) {
+      const c = conversationEcrite(conversation_id);
+      if (!c) throw new Error("droit_manquant");
+      const t = String(texte || "").trim();
+      if (!t || t.length > 2000) throw new Error("note_invalide");
+      const p = data.profils.find((x) => x.user_id === utilisateur.user_id) || {};
+      const n = { id: uid(), organisation_id: c.organisation_id, conversation_id: c.id, auteur: utilisateur.user_id, auteur_nom: (p.nom || String(p.email || "").split("@")[0] || "").trim(), texte: t, cree_le: new Date().toISOString() };
+      data.whatsapp_notes = [...(data.whatsapp_notes || []), n];
+      sauve();
+      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      return structuredClone(n);
+    },
+    async whatsappEffacerNote(id) {
+      const n = (data.whatsapp_notes || []).find((x) => x.id === id);
+      if (!n || n.auteur !== utilisateur.user_id || !conversationEcrite(n.conversation_id)) throw new Error("droit_manquant");
+      data.whatsapp_notes = data.whatsapp_notes.filter((x) => x.id !== id);
+      sauve();
+      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      return true;
+    },
+    ecouterNotesWhatsApp(rappel) {
+      return this.ecouter(["whatsapp_notes"], () => rappel({}));
+    },
     // Comme whatsapp_marquer (migration 138) : droit de ranger la conversation, une seule colonne change ; en direct pour les autres onglets.
     async whatsappMarquer(conversationId, quoi, oui = true) {
       const c = conversationEcrite(conversationId);

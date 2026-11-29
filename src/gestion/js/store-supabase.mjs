@@ -520,6 +520,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.storage.from("whatsapp").createSignedUrl(media.chemin, 300, telecharger ? { download: media.nom || true } : undefined);
       return error || !data ? null : data.signedUrl;
     },
+    // Notes internes d'une conversation (migration 139, lot C) : jamais des messages. null sans la migration (l'écran cache les notes).
+    async whatsappNotes(conversationId) {
+      const { data, error } = await sb.from("whatsapp_notes").select("id, conversation_id, auteur, auteur_nom, texte, cree_le").eq("conversation_id", conversationId).order("cree_le", { ascending: true }).limit(200);
+      if (error) {
+        if (["42P01", "PGRST205"].includes(error.code)) return null;
+        throw new Error(error.message);
+      }
+      return data || [];
+    },
+    // L'auteur, la date et le nom sont posés par la base (déclencheur) ; la RLS vérifie le droit de ranger la conversation.
+    async whatsappAjouterNote({ conversation_id, organisation_id, texte }) {
+      const { data, error } = await sb.from("whatsapp_notes").insert({ conversation_id, organisation_id, texte }).select("id, conversation_id, auteur, auteur_nom, texte, cree_le").single();
+      if (error) throw new Error(error.code === "42501" ? "droit_manquant" : error.message);
+      return data;
+    },
+    async whatsappEffacerNote(id) {
+      const { data, error } = await sb.from("whatsapp_notes").delete().eq("id", id).select("id");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) throw new Error("droit_manquant");
+      return true;
+    },
+    ecouterNotesWhatsApp(rappel) {
+      const moi = canalFiable("gestion-wa-notes", ["whatsapp_notes"], (t, charge) => rappel(charge));
+      return () => moi.arreter();
+    },
     // Épingler, archiver, marquer non lue (migration 138, lot C) : la base vérifie le droit de ranger la conversation. Rend la ligne à jour.
     async whatsappMarquer(conversationId, quoi, oui = true) {
       const { data, error } = await sb.rpc("whatsapp_marquer", { p_conversation: conversationId, p_quoi: quoi, p_oui: !!oui });

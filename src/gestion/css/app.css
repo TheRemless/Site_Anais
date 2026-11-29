@@ -3367,3 +3367,9 @@ html.clavier .barre-editeur-bas { display: none; }
 /* Lot C, point 3 : épinglée (icône avant le nom), marquée non lue (point sans chiffre). */
 .wa-conv-epingle { display: inline-flex; color: var(--teal-700); margin-right: 2px; vertical-align: -2px; }
 .agent-pastille.wa-non-lue-manuel { width: 12px; min-width: 12px; height: 12px; padding: 0; }
+/* Lot C, point 4 : note interne, au milieu du fil, ni bulle du client ni bulle envoyée : bord pointillé, fond neutre, auteur en tête. */
+.wa-note-interne { align-self: center; width: min(90%, 34rem); margin: 6px auto; padding: 8px 12px; border: 1px dashed var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface-2); }
+.wa-note-tete { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: var(--texte-xs); font-weight: 700; color: var(--texte-2); }
+.wa-note-tete time { margin-left: auto; font-weight: 400; }
+.wa-note-texte { margin: 0; font-size: var(--texte-s); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wa-note-effacer { min-height: var(--cible); padding: 0; font-size: var(--texte-xs); }

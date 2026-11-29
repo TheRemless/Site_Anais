@@ -109,4 +109,16 @@ export const EN_FLUIDE = {
   "Épinglée en haut de la liste.": "Pinned to the top of the list.",
   "Désépinglée.": "Unpinned.",
   "Votre rôle ne permet pas de ranger cette conversation.": "Your role doesn't allow you to organise this conversation.",
+  // Lot C, notes internes.
+  "La note est vide.": "The note is empty.",
+  "Enregistrer la note": "Save note",
+  "Note ajoutée. Elle ne part jamais au client.": "Note added. It is never sent to the client.",
+  "Votre rôle ne permet pas d'écrire dans cette conversation.": "Your role doesn't allow you to write in this conversation.",
+  "Note interne": "Internal note",
+  "Note pour l'équipe": "Note for the team",
+  "Visible par l'équipe seulement. Jamais envoyée au client, jamais lue par l'IA.": "Visible to the team only. Never sent to the client, never read by the AI.",
+  "Effacer cette note interne ?": "Delete this internal note?",
+  "Seul son auteur peut effacer une note.": "Only its author can delete a note.",
+  "Note interne de {nom}": "Internal note from {nom}",
+  "Ajouter une note interne": "Add an internal note",
 };

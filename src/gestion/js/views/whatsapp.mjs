@@ -332,6 +332,8 @@ function menuConversation(c, bouton = null) {
       etat.brut.whatsapp_tri_disponible !== false && !lectureSeule ? item(reponsesDe(c) === "jamais" ? tr("Ce n'est plus un contact personnel") : tr("Marquer comme contact personnel (rien envoyé à l'IA)"), () => basculerReponses(c)) : null,
       // IA coupée pour cette conversation (migration 105), sans la classer en Contact personnel.
       etapesDisponibles() && !lectureSeule && reponsesDe(c) !== "jamais" ? item(c.ia_coupee ? tr("Rallumer l'IA pour cette conversation") : tr("Couper l'IA pour cette conversation"), () => basculerIA(c, rafraichir)) : null,
+      // Lot C, point 4 : une note pour l'équipe, jamais envoyée.
+      notesPossibles(c) ? item(tr("Ajouter une note interne"), () => ecrireNote(c)) : null,
       // Lot C, point 3 (migration 138) : pour toute l'équipe, en direct chez les autres.
       rangeable(c) ? item(tr("Marquer comme non lue"), () => marquerConversation(c, "non_lu", true)) : null,
       rangeable(c) ? item(estEpinglee(c) ? tr("Désépingler") : tr("Épingler en haut de la liste"), () => marquerConversation(c, "epingler", !estEpinglee(c))) : null,
@@ -1498,10 +1500,87 @@ const nouvelleSynchro = () =>
   });
 let synchro = nouvelleSynchro();
 let derniereOuverte = null;
+// ---- Notes internes (lot C, point 4, migration 139) -------------------------------------------------------------------------------------
+// Écrites par l'équipe pour l'équipe, à côté des messages, dans une table à part : jamais envoyées, jamais lues par l'IA ni exportées vers
+// le client (tout cela lit whatsapp_messages). Gardées ici par conversation, relues à l'ouverture et à chaque changement annoncé en direct.
+const notesParConv = new Map();
+let notesDisponibles = null;
+let arretNotes = null;
+async function chargerNotes(id) {
+  if (!id || !etat.store.whatsappNotes) return;
+  let lues;
+  try {
+    lues = await etat.store.whatsappNotes(id);
+  } catch (err) {
+    return console.warn(err);
+  }
+  if (lues === null) return void (notesDisponibles = false);
+  notesDisponibles = true;
+  if (JSON.stringify(notesParConv.get(id) || []) === JSON.stringify(lues)) return;
+  notesParConv.set(id, lues);
+  if (lireAdresse(location.hash).conversation === id) rafraichir();
+}
+function ecouterNotes() {
+  if (arretNotes) arretNotes();
+  arretNotes = etat.store.ecouterNotesWhatsApp ? etat.store.ecouterNotesWhatsApp(() => derniereOuverte && chargerNotes(derniereOuverte)) : null;
+}
+const notesPossibles = (c) => notesDisponibles === true && !lectureSeule && peutEcrire(c) && !!etat.store.whatsappAjouterNote;
+function ecrireNote(c) {
+  const zone = h("textarea", { id: "wa-note-texte", rows: 4, maxlength: 2000, "aria-describedby": "wa-note-aide" });
+  const erreur = h("p", { class: "erreur-form", role: "alert", hidden: true });
+  const enregistrer = h("button", { class: "principal", type: "button" }, tr("Enregistrer la note"));
+  let fermer;
+  enregistrer.addEventListener("click", async () => {
+    const texte = zone.value.trim();
+    if (!texte) return void ((erreur.hidden = false), (erreur.textContent = tr("La note est vide.")));
+    enregistrer.disabled = true;
+    try {
+      const n = await etat.store.whatsappAjouterNote({ conversation_id: c.id, organisation_id: c.organisation_id, texte });
+      notesParConv.set(c.id, [...(notesParConv.get(c.id) || []), n]);
+      fermer();
+      toast(tr("Note ajoutée. Elle ne part jamais au client."));
+      rafraichir();
+    } catch (err) {
+      enregistrer.disabled = false;
+      erreur.hidden = false;
+      erreur.textContent = err.message === "droit_manquant" ? tr("Votre rôle ne permet pas d'écrire dans cette conversation.") : err.message;
+    }
+  });
+  fermer = modal(
+    tr("Note interne"),
+    h("div", { class: "modal-corps" }, h("label", { for: "wa-note-texte" }, tr("Note pour l'équipe")), zone, h("p", { class: "aide", id: "wa-note-aide" }, tr("Visible par l'équipe seulement. Jamais envoyée au client, jamais lue par l'IA.")), erreur, h("div", { class: "barre-modal" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), enregistrer)),
+    { feuille: true }
+  );
+  setTimeout(() => zone.focus(), 0);
+}
+function bulleNote(n) {
+  const moi = etat.session && n.auteur === etat.session.id;
+  const effacer = async (e) => {
+    const b = e.currentTarget;
+    if (!(await confirmer(tr("Effacer cette note interne ?"), tr("Effacer")))) return;
+    b.disabled = true;
+    try {
+      await etat.store.whatsappEffacerNote(n.id);
+      notesParConv.set(n.conversation_id, (notesParConv.get(n.conversation_id) || []).filter((x) => x.id !== n.id));
+      rafraichir();
+    } catch (err) {
+      b.disabled = false;
+      toast(err.message === "droit_manquant" ? tr("Seul son auteur peut effacer une note.") : err.message, true);
+    }
+  };
+  return h(
+    "div",
+    { class: "wa-note-interne", "data-message": `note:${n.id}`, role: "note", "aria-label": tr("Note interne") },
+    h("p", { class: "wa-note-tete" }, icone("crayon", 14), h("span", null, n.auteur_nom ? tr("Note interne de {nom}", { nom: n.auteur_nom }) : tr("Note interne")), h("time", { datetime: n.cree_le }, heureBangkok(n.cree_le))),
+    h("p", { class: "wa-note-texte" }, n.texte),
+    moi && !lectureSeule ? h("button", { class: "lien wa-note-effacer", type: "button", onclick: effacer }, tr("Effacer")) : null
+  );
+}
 // Changement de conversation : le brouillon de la précédente part tout de suite vers les autres appareils. Rend vrai si une autre
 // conversation s'ouvre (le focus va alors sur son titre, WA-09).
 function changerOuverte(id) {
   const neuve = !!id && id !== derniereOuverte;
+  if (neuve) void chargerNotes(id);
   if (derniereOuverte && derniereOuverte !== id) void synchro.quitter(derniereOuverte);
   // La recherche dans le fil vaut pour la conversation où elle a été ouverte.
   if (rechercheFil.id && rechercheFil.id !== id) fermerRechercheFil(false);
@@ -2341,6 +2420,10 @@ function garderSession() {
   synchro.arreter();
   synchro = nouvelleSynchro();
   if (id) void synchro.demarrer();
+  notesParConv.clear();
+  notesDisponibles = null;
+  if (id) ecouterNotes();
+  else if (arretNotes) (arretNotes(), (arretNotes = null));
   fils.vider();
   filAffiche = null;
   brouillons.clear();
@@ -2411,7 +2494,10 @@ function fil(c, prop, messages, erreur, chargement = false) {
   const fenetreVue = fenetreMessages(messages, { cible: messageCible(lireAdresse(location.hash)), depuis: ancresFenetre.get(c.id) || "" });
   const { debut } = fenetreVue;
   if (!chargement && fenetreVue.depuis) ancresFenetre.set(c.id, fenetreVue.depuis);
-  const jours = grouperParJour(messages.slice(debut));
+  // Les notes internes de la période affichée, rangées avec les messages (lot C, point 4).
+  const premierAffiche = messages[debut] ? messages[debut].envoye_le : "";
+  const notesIci = (notesParConv.get(c.id) || []).filter((n) => !debut || n.cree_le >= premierAffiche).map((n) => ({ id: `note:${n.id}`, envoye_le: n.cree_le, type: "note", note: n }));
+  const jours = grouperParJour([...messages.slice(debut), ...notesIci]);
   lectureSeule = !peutEcrire(c);
   // La bulle posée au toucher de « Envoyer » n'est pas encore en base : ni « à vérifier », ni minuterie pour elle.
   const enBase = messages.filter((m) => !estLocal(m));
@@ -2433,7 +2519,7 @@ function fil(c, prop, messages, erreur, chargement = false) {
       chargement ? h("div", { class: "wa-squelette", "data-cle": "chargement" }, squelette(5, { cartes: false })) : null,
       !erreur && !chargement && !messages.length ? h("p", { class: "aide" }, tr("Aucun message gardé pour cette conversation.")) : null,
       !chargement && (debut > 0 || (messages.filter((m) => !estLocal(m)).length >= 500 && !debutAtteint.has(c.id))) ? plusAnciens(c, messages, debut) : null,
-      jours.map((g) => h("div", { class: "wa-jour", "data-jour": g.jour }, h("p", { class: "wa-jour-titre" }, h("span", null, libelleJour(g.jour))), g.messages.map(bulle))),
+      jours.map((g) => h("div", { class: "wa-jour", "data-jour": g.jour }, h("p", { class: "wa-jour-titre" }, h("span", null, libelleJour(g.jour))), g.messages.map((x) => (x.type === "note" && x.note ? bulleNote(x.note) : bulle(x))))),
       lignesTaches(c),
       cartePaiement(c),
       cartePret(c, { lectureSeule, creerDossier: creerPret(c, prop), peutRelierDans: (id) => entitesWhatsApp().some((e) => e.id === id), rafraichir })
