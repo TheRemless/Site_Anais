@@ -73,6 +73,9 @@ const dansUnNavigateur = typeof document !== "undefined" && typeof navigator !==
 if (dansUnNavigateur) {
   langue = langueStockee() || langueDuNavigateur(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
   if (document.documentElement) document.documentElement.lang = langue;
+  // Le dictionnaire est attendu ici : quel que soit le chemin qui dessine le premier écran (jeton refusé, base injoignable), l'anglais est là.
+  // S'il ne vient pas, l'outil démarre quand même et un prochain appel le redemande.
+  if (langue === "en") await chargerAnglais().catch(() => void (chargement = null));
 }
 
 const remplacer = (texte, vars) => (vars ? texte.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : texte);
