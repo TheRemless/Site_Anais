@@ -95,3 +95,5 @@ begin
 end $$;
 
 commit;
+
+-- Essai du lot L1 : retiré au commit suivant.
