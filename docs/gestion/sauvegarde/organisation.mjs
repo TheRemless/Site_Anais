@@ -1,4 +1,4 @@
-// Export et restauration d'une seule organisation de Gestion (README.md, « Une seule organisation »). Lecture seule : aucune commande d'ici
+// Export et restauration d'une seule organisation de Gestion (organisation.md). Lecture seule : aucune commande d'ici
 // n'écrit dans une base. La restauration est un script SQL que l'on exécute à la main.
 //
 //   node organisation.mjs lister    (--base <url> | --projet <ref>)

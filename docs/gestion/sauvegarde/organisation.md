@@ -1,0 +1,37 @@
+# Export et restauration d'une seule organisation (depuis le 29.11.2026)
+
+Pour rendre ses données à un client, ou remettre un seul client sans toucher aux autres. La sauvegarde globale, celle du sinistre, est décrite dans `README.md` et ne change pas. Depuis la racine du dépôt :
+
+```bash
+node docs/gestion/sauvegarde/organisation.mjs lister --projet identifiant-de-projet
+```
+
+```bash
+node docs/gestion/sauvegarde/organisation.mjs exporter "Nom exact" --projet identifiant-de-projet --sortie ~/Documents/client.gso
+```
+
+```bash
+node docs/gestion/sauvegarde/organisation.mjs sql ~/Documents/client.gso --sortie ~/Documents/restauration.sql
+```
+
+```bash
+psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
+```
+
+| Point | Comportement |
+|---|---|
+| Lecture | `--projet` lit par `supabase db query --read-only`, `--base <url>` par `psql` en lecture seule (Gestion-Test). Toutes les tables sont lues en une instruction |
+| Contenu | Chaque table, par `organisation_id` ou par `entite_id` des entreprises du client, les tables filles par leur table mère, ses comptes (`auth.users`, `auth.identities`) |
+| Jamais exporté | `sauvegarde_suivi`, `assistant_budget`, `assistant_alertes` (plateforme), et le compte de l'éditeur s'il n'est pas dans l'organisation |
+| Fichiers joints | Listés (dossier, chemin, taille), **pas contenus** : ils se téléchargent depuis le stockage |
+| Où | Jamais dans un dépôt git (refusé). Sans `--sortie`, dans `~/Documents/Sauvegardes Gestion/` |
+| Restauration globale | `restaurer.mjs` refuse un export d'une organisation (son script viderait les tables de tous les clients) |
+| Chiffrement | Même format et même phrase que la sauvegarde globale (trousseau, ou `GESTION_SAUVEGARDE_PHRASE`) |
+| Remettre au client | `--pour-le-client ~/Documents/copie.json` : données lisibles, sans comptes de connexion, clés de notification, coût de l'IA ni événements bruts WhatsApp. Fichier en clair, à supprimer après envoi. Ne jamais donner la phrase globale |
+| Restauration | Ajoute seulement. Refuse sans rien écrire si l'organisation existe déjà, si le schéma est trop ancien ou si une ligne en heurte une autre. Un numéro de journal déjà pris est remplacé |
+| Isolation | Refus si une ligne ou une référence obligatoire appartient à une autre organisation. Une référence facultative est vidée et signalée |
+| Après restauration | Recopier les fichiers dans le stockage. Chaque personne se reconnecte |
+
+Pour remettre un client dont les données sont abîmées mais présentes, il faut d'abord les effacer : aucun outil ne le fait encore (voir `../exploitation.md`).
+
+Preuve : `verif-organisation.mjs` (PGlite, deux organisations, base neuve et base partagée), et le 29.11.2026 sur Gestion-Test (export d'« Agence Test », restauration seule sur une base vide, puis à côté d'une autre organisation restée identique). Pas encore essayé sur le Supabase en ligne.
