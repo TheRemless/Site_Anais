@@ -49,6 +49,8 @@ const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"))
 //   envoisIncertains : un envoi au résultat inconnu (délai dépassé, coupure), le bouton Envoyer ne se rallume pas ;
 //   aRetirer : ce que whatsapp-envoi a trouvé dans le texte (contenu_interne), lu par bloquantsReponse (montants, empreintes, noms).
 const brouillons = new Map();
+// Texte parti depuis cet écran, par proposition (envoiConfirme) : le brouillon, lui, est effacé dès que la proposition n'est plus à faire.
+const textesEnvoyes = new Map();
 const envoisIncertains = new Set();
 const aRetirer = new Map();
 
@@ -943,6 +945,7 @@ async function envoyer(c, p, zone, bouton, apres) {
   if (!(await confirmer(tr("Envoyer cette réponse à {nom} depuis Gestion ? Elle part tout de suite du numéro de l'entreprise.", { nom: nomConversation(c, clientDe(c)) }), tr("Envoyer")))) return;
   if (!toujoursCourante(c, p)) return perimee();
   bouton.disabled = true;
+  textesEnvoyes.set(p.id, zone.value);
   let r = await etat.store.whatsappEnvoyer({ conversation_id: c.id, texte: zone.value, proposition_id: p.id });
   // Un montant égal au net d'un autre service du catalogue (whatsapp-envoi, 409) : rien n'est parti. Nani confirme d'un clic, le même texte
   // repart avec cette liste, que la fonction revérifie.
@@ -1063,7 +1066,7 @@ function carteProposition(c, p, messages) {
     // Moins de 30 secondes : l'appel est peut-être encore en cours. Au-delà, la carte « Vérifiez dans WhatsApp » du fil prend le relais ;
     // une réponse restée « envoi » sans message (avant la migration 64) l'a aussi.
     if (messages.some((m) => envoiAVerifier(m) === "attente")) return h("section", { class: "wa-prop en-cours", "aria-live": "polite" }, h("p", { class: "agent-etape" }, h("span", { class: "agent-point", "aria-hidden": "true" }), tr("Envoi en cours depuis Gestion…")));
-    if (envoiConfirme(p, messages)) return h("p", { class: "wa-prop-fait" }, icone("coche", 16), tr(TRAITEE_PAR.gestion));
+    if (envoiConfirme(p, messages, textesEnvoyes.get(p.id))) return h("p", { class: "wa-prop-fait" }, icone("coche", 16), tr(TRAITEE_PAR.gestion));
     return envoiEnDoute(messages) ? null : carteVerifier(c, null);
   }
   // « Fait » ne vaut que pour une proposition au moins aussi récente que le dernier message du client.

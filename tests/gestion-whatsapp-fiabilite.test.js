@@ -210,8 +210,8 @@ test("temps réel I9 et I10 : rechargement après connexion, relecture au retour
 });
 
 test("carte « Vérifiez dans WhatsApp » : jamais quand le message parti après la réponse préparée est déjà confirmé (test du 29.11.2026)", () => {
-  const p = { statut: "envoi", cree_le: "2026-11-29T00:40:40Z" };
-  const m = (statut_envoi, o = {}) => ({ origine: "gestion", sens: "sortant", envoye_le: "2026-11-29T00:41:20Z", statut_envoi, ...o });
+  const p = { statut: "envoi", cree_le: "2026-11-29T00:40:40Z", texte: "Hi" };
+  const m = (statut_envoi, o = {}) => ({ origine: "gestion", sens: "sortant", type: "text", texte: "Hi", envoye_le: "2026-11-29T00:41:20Z", statut_envoi, ...o });
   for (const s of ["envoye", "remis", "lu"]) assert.equal(E.envoiConfirme(p, [m(s)]), true, s);
   assert.equal(E.envoiConfirme(p, []), false, "aucun message : la carte reste");
   assert.equal(E.envoiConfirme(p, [m("echec")]), false);
@@ -219,5 +219,9 @@ test("carte « Vérifiez dans WhatsApp » : jamais quand le message parti après
   assert.equal(E.envoiConfirme(p, [m("envoye", { origine: "app" })]), false);
   assert.equal(E.envoiConfirme(p, [m("envoye", { automatique: "nuit" })]), false);
   assert.equal(E.envoiConfirme(p, [m("envoye"), m("envoi", { envoye_le: "2026-11-29T00:42:00Z" })]), false, "un autre envoi encore incertain");
-  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /if \(envoiConfirme\(p, messages\)\) return h\("p", \{ class: "wa-prop-fait" \}/);
+  assert.equal(E.envoiConfirme(p, [m("envoye", { type: "image", texte: "Voucher" })]), false, "un voucher confirmé ne vaut pas pour la réponse");
+  assert.equal(E.envoiConfirme(p, [m("envoye", { texte: "Autre" })]), false, "un autre envoi confirmé non plus");
+  assert.equal(E.envoiConfirme(p, [m("envoye", { texte: "Retouchée" })], "Retouchée "), true, "le texte retouché envoyé depuis cet écran");
+  assert.equal(E.envoiConfirme(p, [m("envoye"), m("echec", { erreur_envoi: "sans_confirmation" })]), false, "un envoi jamais confirmé garde la carte");
+  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /if \(envoiConfirme\(p, messages, textesEnvoyes\.get\(p\.id\)\)\) return h\("p", \{ class: "wa-prop-fait" \}/);
 });
