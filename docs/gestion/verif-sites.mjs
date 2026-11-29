@@ -78,6 +78,11 @@ await db.exec(`update reglages set valeur = '{"devise":"THB","site_url":""}' whe
 ok((await un("select valeur->>'site_url' u from reglages where entite_id = $1", [ent.secret])).u === "", "un site_url vide est enregistré (liens coupés)");
 await db.exec(`update reglages set valeur = '{"site_url":"https://autre.example"}' where entite_id = '${ent.secret}'`);
 
+// Fenêtre de déploiement : l'ancienne fonction (master) écrit sans page_privee après la migration. La demande passe, page_privee vaut null,
+// et l'écran neuf la reconnaît encore par son adresse (demandes-site-calc.mjs, estCarnet).
+const ancienne = await un(`insert into demandes_site (entite_id, marque, produit_id, page_url) values ($1, 'secret', 'x', 'https://zwaldtravelplanner.com/carnet/koh-samui/') returning page_privee`, [ent.secret]);
+ok(ancienne.page_privee === null, "ancienne fonction après la migration : demande écrite, page_privee null");
+
 console.log("== Deux organisations ==");
 const ORG_B = (await un("insert into organisations (nom, fuseau, langue) values ('Agence Test', 'Europe/Lisbon', 'en') returning id")).id;
 const entB = (await un("insert into entites (slug, nom, organisation_id, publie_site) values ('agence', 'Agence Test', $1, true) returning id", [ORG_B])).id;
