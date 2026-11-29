@@ -67,7 +67,8 @@ export function reglageTurnstile(site, { organisation = "", secret = "", obligat
   if (site.turnstile) return { source: "vault", obligatoire: site.turnstile_obligatoire === true || obligatoireEnv };
   if (ancien && secret) return { source: "env", obligatoire: site.turnstile_obligatoire === true || obligatoireEnv };
   // Obligatoire sans clé (R378-05) : rien ne peut être vérifié, donc tout est refusé. L'administrateur voit tout de suite que la clé manque.
-  if (site.turnstile_obligatoire === true || obligatoireEnv) return { source: null, obligatoire: true };
+  // TURNSTILE_OBLIGATOIRE sans TURNSTILE_SECRET garde le comportement de master (la demande passe) : seul le réglage du site refuse.
+  if (site.turnstile_obligatoire === true) return { source: null, obligatoire: true };
   return { source: null, obligatoire: false };
 }
 
