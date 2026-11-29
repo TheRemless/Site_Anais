@@ -106,10 +106,16 @@ export function verifier(sauvegarde) {
 // Script SQL qui recharge les données dans une base dont le schéma est déjà recréé (docs/gestion/sauvegarde/README.md) : il vide d'abord les tables de la sauvegarde. Les déclencheurs et les clés étrangères sont
 // coupés pendant le chargement (session_replication_role = replica) : l'ordre des tables n'a pas d'importance et les résumés ne sont pas recalculés. Les colonnes
 // d'identité reçoivent leurs valeurs d'origine, puis leur séquence est remise après la plus grande.
+// Il s'exécute avec le rôle postgres de Supabase, qui n'est pas propriétaire de auth ni de storage : pas de « restart identity », qui l'exige pour les séquences atteintes
+// en cascade. Les colonnes écrites sont lues dans la base qui reçoit, au moment de l'exécution (le fichier .gsb ne dit pas lesquelles sont calculées) : les colonnes
+// calculées sont refaites par la base, une colonne ajoutée depuis la sauvegarde prend sa valeur par défaut, une colonne remplie qui n'existe plus arrête tout.
 export function sqlDeRestauration(sauvegarde) {
   const tout = JSON.stringify(sauvegarde.tables);
-  let tag;
-  do tag = `gsb${crypto.randomBytes(6).toString("hex")}`; while (tout.includes(`$${tag}$`));
+  let alea;
+  do alea = crypto.randomBytes(6).toString("hex"); while (tout.includes(alea));
+  const donnees = `$gsb${alea}$`;
+  const bloc = `$bloc${alea}$`;
+  const texte = (s) => `'${String(s).replaceAll("'", "''")}'`;
   const sortie = [
     `-- Restauration de la sauvegarde Gestion du ${sauvegarde.manifest.date}${sauvegarde.manifest.projet ? ` (projet ${sauvegarde.manifest.projet})` : ""}.`,
     "-- À exécuter APRÈS avoir recréé le schéma (voir README). Contient des données personnelles : ne pas conserver ce fichier.",
@@ -117,15 +123,30 @@ export function sqlDeRestauration(sauvegarde) {
     "-- Ne l'exécutez que sur la base à reconstruire, jamais sur une base en service dont vous voulez garder le contenu.",
     "begin;",
     "set local session_replication_role = replica;",
-    `truncate table ${Object.keys(sauvegarde.tables).map((n) => n.split(".").map(ident).join(".")).join(", ")} restart identity cascade;`,
+    `truncate table ${Object.keys(sauvegarde.tables).map((n) => n.split(".").map(ident).join(".")).join(", ")} cascade;`,
   ];
   for (const [nom, lignes] of Object.entries(sauvegarde.tables)) {
     if (!lignes.length) continue;
-    const [s, t] = nom.split(".");
-    sortie.push(`insert into ${ident(s)}.${ident(t)} overriding system value select * from jsonb_populate_recordset(null::${ident(s)}.${ident(t)}, $${tag}$${JSON.stringify(lignes)}$${tag}$::jsonb);`);
+    const table = nom.split(".").map(ident).join(".");
+    const colonnes = `from pg_attribute a where a.attrelid = ${texte(table)}::regclass and a.attnum > 0 and not a.attisdropped`;
+    sortie.push(`do ${bloc}
+declare
+  d jsonb := ${donnees}${JSON.stringify(lignes)}${donnees}::jsonb;
+  ecrites text;
+  absentes text;
+begin
+  select string_agg(k, ', ' order by k) into absentes from jsonb_object_keys(d -> 0) k
+    where not exists (select 1 ${colonnes} and a.attname = k) and exists (select 1 from jsonb_array_elements(d) l where l -> k <> 'null'::jsonb);
+  if absentes is not null then
+    raise exception 'colonne(s) de la sauvegarde absente(s) de la table % : %. Recréez le schéma avec toutes les migrations puis recommencez.', ${texte(nom)}, absentes;
+  end if;
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into ecrites ${colonnes} and a.attgenerated = '' and (d -> 0) ? a.attname::text;
+  execute format('insert into %s (%s) overriding system value select %s from jsonb_populate_recordset(null::%s, $1)', ${texte(table)}, ecrites, ecrites, ${texte(table)}) using d;
+end
+${bloc};`);
   }
   for (const c of (sauvegarde.schema && sauvegarde.schema.colonnes) || []) {
-    if (c.is_identity === "YES" && (sauvegarde.tables[`${c.table_schema}.${c.table_name}`] || []).length) {
+    if ((c.is_identity === "YES" || String(c.column_default || "").startsWith("nextval(")) && (sauvegarde.tables[`${c.table_schema}.${c.table_name}`] || []).length) {
       sortie.push(`select setval(pg_get_serial_sequence('${ident(c.table_schema)}.${ident(c.table_name)}', '${c.column_name}'), coalesce((select max(${ident(c.column_name)}) from ${ident(c.table_schema)}.${ident(c.table_name)}), 1));`);
     }
   }

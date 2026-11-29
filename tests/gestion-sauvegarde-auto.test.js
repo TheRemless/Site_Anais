@@ -63,13 +63,16 @@ test("script de restauration : une insertion par table, triggers coupés, séque
   };
   const sql = sqlDeRestauration(s);
   assert.match(sql, /set local session_replication_role = replica/);
-  assert.match(sql, /truncate table "public"\."clients", "public"\."vide", "public"\."journal" restart identity cascade/, "les tables sont vidées avant le chargement, y compris celles qui sont vides dans la sauvegarde");
+  assert.match(sql, /truncate table "public"\."clients", "public"\."vide", "public"\."journal" cascade;/, "les tables sont vidées avant le chargement, y compris celles qui sont vides dans la sauvegarde");
+  assert.ok(!/restart identity/.test(sql), "restart identity est refusé au rôle postgres de Supabase (séquences de auth)");
   assert.match(sql, /ATTENTION/);
-  assert.match(sql, /insert into "public"\."clients" overriding system value select \* from jsonb_populate_recordset\(null::"public"\."clients"/);
-  assert.ok(!/insert into "public"\."vide"/.test(sql), "table vide : rien à insérer");
+  assert.ok(!/select \* from jsonb_populate_recordset/.test(sql), "jamais toutes les colonnes : Supabase refuse les colonnes calculées");
+  assert.match(sql, /a\.attgenerated = ''/);
+  assert.equal(sql.match(/execute format\('insert into %s \(%s\) overriding system value/g).length, 2, "une insertion par table remplie");
+  assert.ok(!sql.includes(`'"public"."vide"'::regclass`), "table vide : rien à insérer");
   assert.match(sql, /setval\(pg_get_serial_sequence\('"public"\."journal"', 'id'\)/);
-  const tag = sql.match(/\$(gsb[0-9a-f]+)\$/)[1];
-  assert.ok(!JSON.stringify(s).includes(`$${tag}$`));
+  const alea = sql.match(/\$gsb([0-9a-f]+)\$/)[1];
+  assert.ok(!JSON.stringify(s).includes(alea));
 });
 
 // ---- Orchestration : dossiers temporaires, fausse base, fausses notifications -------------------------------------------------------------------------------

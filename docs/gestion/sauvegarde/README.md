@@ -24,15 +24,32 @@ node ~/Library/Application\ Support/Sauvegardes\ Gestion/bin/restaurer.mjs ~/Doc
 Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table) et liste le contenu.
 
 ## Restaurer après un sinistre
-1. Créer un nouveau projet Supabase (ou une base vide).
-2. Recréer le schéma : exécuter `docs/gestion/schema.sql` puis, dans l'ordre numérique, les `docs/gestion/migration-N-*.sql` à partir de la 18.
+1. Créer un nouveau projet Supabase (ou une base Supabase vide).
+2. Recréer le schéma, avec le rôle `postgres` : exécuter `docs/gestion/schema.sql` puis, dans l'ordre numérique, les `docs/gestion/migration-N-*.sql` à partir de la 17 (la table des rappels sur téléphone n'est pas dans `schema.sql`). Les fichiers `retour-*.sql` ne se lancent pas.
 3. Générer le script de données : `node restaurer.mjs <fichier.gsb> --sql restauration.sql`.
-4. Exécuter `restauration.sql` sur la nouvelle base (SQL Editor ou `supabase db query --remote=<projet> -f restauration.sql`). **Il vide les tables de la sauvegarde avant de les recharger** : ne le lancer que sur la base à reconstruire. Il coupe les déclencheurs pendant le chargement et remet les séquences.
-5. Mettre à jour l'adresse et la clé du projet dans `src/gestion/js/config.mjs` et la politique de sécurité de `netlify.toml` (`connect-src`, `img-src`), les secrets de la fonction `rappels` et le cron. Supprimer `restauration.sql` (données personnelles).
+4. Exécuter `restauration.sql` sur la nouvelle base avec `psql` et la chaîne de connexion du projet (rôle `postgres`) :
+   ```bash
+   psql -X -v ON_ERROR_STOP=1 "<connexion à la base à remplir>" -f restauration.sql
+   ```
+   **Il vide les tables de la sauvegarde avant de les recharger**, ainsi que les tables qui en dépendent (sessions de connexion comprises) : ne le lancer que sur la base à reconstruire. Il coupe les déclencheurs pendant le chargement et remet les séquences. Tout se fait en une transaction : à la moindre erreur, rien n'est écrit. `supabase db query -f` ne convient pas (une seule instruction à la fois avec `--db-url`).
+5. Mettre à jour l'adresse et la clé du projet dans `src/gestion/js/config.mjs` et la politique de sécurité de `netlify.toml` (`connect-src`, `img-src`), les secrets de la fonction `rappels` et le cron. Chaque personne se reconnecte. Supprimer `restauration.sql` (données personnelles).
+
+| Message de la restauration | Cause et geste |
+|---|---|
+| `colonne(s) de la sauvegarde absente(s) de la table …` | Une colonne remplie dans la sauvegarde n'existe pas dans la base : recréer le schéma avec toutes les migrations (celles de la date de la sauvegarde au moins) |
+| `relation … does not exist` | Même cause, pour une table entière |
+
+Les colonnes calculées (`auth.users.confirmed_at`, `auth.identities.email`, `storage.objects.path_tokens`) sont refaites par la base. Une colonne ajoutée depuis la sauvegarde prend sa valeur par défaut.
 
 ## Preuve
-`docs/gestion/verif-sauvegarde-archive.mjs` rejoue ce parcours sur Postgres en mémoire (jamais sur la production) : base d'origine, export, chiffrement, déchiffrement, script SQL, base neuve : mêmes lignes dans les 30 tables, séquences remises. Il tourne dans la CI. Les tests de rotation, d'échec et d'alerte sont dans `tests/gestion-sauvegarde-auto.test.js`.
+`docs/gestion/verif-sauvegarde-archive.mjs` rejoue ce parcours sur Postgres en mémoire (jamais sur la production) : base d'origine, export, chiffrement, déchiffrement, script SQL, base neuve : mêmes lignes dans toutes les tables, séquences remises. Les comptes y sont imités avec leurs colonnes calculées, et le script s'exécute avec un rôle qui n'est pas propriétaire de `auth` ni de `storage`, comme `postgres` sur Supabase. Il tourne dans la CI.
+
+Essai sur une vraie base Supabase locale (29.11.2026, schéma à la migration 134, données fictives) : schéma recréé selon la marche ci-dessus sur une base vide, restauration avec le rôle `postgres`, lignes identiques dans les 68 tables, séquences au-delà des numéros restaurés. Pas encore essayé sur un projet Supabase en ligne.
+
+L'imitation ne voit pas tout : après un changement des comptes, du stockage ou de `sqlDeRestauration`, refaire cet essai sur une base Supabase.
+
+Les tests de rotation, d'échec et d'alerte sont dans `tests/gestion-sauvegarde-auto.test.js`.
 
 ## Sauvegarde par GitHub (depuis le 21.11.2026)
 
-La sauvegarde de chaque nuit tourne maintenant sur GitHub, dans le dépôt `TheRemless/gestion-sauvegardes` (script `outils/sauvegarder.mjs`, même format `.gsb`, même phrase de chiffrement). Elle se connecte avec le rôle `sauvegarde_gestion` (migration 66), qui n'a aucun droit sur les tables et ne peut qu'appeler `sauvegarde_tables()`, `sauvegarde_table()`, `sauvegarde_schema()` et `sauvegarde_noter()`. Gestion affiche un bandeau rouge aux administrateurs après 30 heures sans réussite (`sauvegarde_etat()`). La sauvegarde du Mac est coupée après la première nuit réussie sur GitHub. La marche à suivre pour restaurer est dans le README de ce dépôt.
+La sauvegarde de chaque nuit tourne maintenant sur GitHub, dans le dépôt `TheRemless/gestion-sauvegardes` (script `outils/sauvegarder.mjs`, même format `.gsb`, même phrase de chiffrement). Elle se connecte avec le rôle `sauvegarde_gestion` (migration 66), qui n'a aucun droit sur les tables et ne peut qu'appeler `sauvegarde_tables()`, `sauvegarde_table()`, `sauvegarde_schema()` et `sauvegarde_noter()`. Gestion affiche un bandeau rouge aux administrateurs après 30 heures sans réussite (`sauvegarde_etat()`). La sauvegarde du Mac est coupée après la première nuit réussie sur GitHub. La marche à suivre pour restaurer est dans le README de ce dépôt. Ce dépôt a sa propre copie de `sauvegarde-lib.mjs` : tant que la correction de la restauration (29.11.2026) n'y est pas recopiée, générer `restauration.sql` avec le `restaurer.mjs` d'ici (même format de fichier).
