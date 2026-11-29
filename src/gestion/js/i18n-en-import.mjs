@@ -160,7 +160,7 @@ export const EN_IMPORT = {
   "{n} erreur": "{n} error",
   "{n} erreurs": "{n} errors",
   "Annuler cet import": "Undo this import",
-  "Annuler cet import ? Les fiches qu'il a créées et que personne n'a modifiées depuis sont retirées. Les autres restent, et la liste dit pourquoi.": "Undo this import? The records it created that nobody has changed since are removed. The others stay, and the list says why.",
+  "Annuler cet import ? Les fiches qu'il a créées et que personne n'a modifiées depuis sont retirées. Les autres restent et la liste dit pourquoi.": "Undo this import? The records it created that nobody has changed since are removed. The others stay, and the list says why.",
   "Annuler l'import": "Undo the import",
   "{n} fiche retirée.": "{n} record removed.",
   "{n} fiches retirées.": "{n} records removed.",

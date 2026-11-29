@@ -133,7 +133,8 @@ export function lireCsv(texte, sep = detecterSeparateur(texte)) {
     ligne.push(cellule);
     lignes.push(ligne);
   }
-  return lignes.map((l) => l.map((x) => x.replace(/\r\n?/g, "\n"))).filter((l) => l.some((x) => x.trim() !== ""));
+  // Chaque ligne garde son rang dans le tableur (`rang`, 1 pour l'en-tête) : une ligne vide sautée ne décale pas les numéros.
+  return lignes.map((l, i) => Object.assign(l.map((x) => x.replace(/\r\n?/g, "\n")), { rang: i + 1 })).filter((l) => l.some((x) => x.trim() !== ""));
 }
 
 // ---- XLSX : zip et XML lus sans bibliothèque ------------------------------------------------------------------------------------
@@ -212,9 +213,10 @@ export async function lireXlsx(octets) {
   const chaines = partages ? [...partages.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textesDe(m[1])) : [];
   const dates = stylesDates(await extraire(o, z["xl/styles.xml"], budget));
   const lignes = [];
-  for (const r of feuille.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+  for (const r of feuille.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
     const ligne = [];
-    for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    ligne.rang = Number((r[1].match(/\br="(\d+)"/) || [])[1]) || lignes.length + 1;
+    for (const c of r[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const attrs = c[1];
       const ref = (attrs.match(/\br="([A-Z]+)\d+"/) || [])[1];
       const t = (attrs.match(/\bt="(\w+)"/) || [])[1] || "n";
@@ -305,7 +307,8 @@ export function normaliserTelephone(brut, indicatif = "") {
   if (/^'/.test(t)) t = t.slice(1);
   if (/^00[1-9]/.test(t)) t = `+${t.slice(2)}`;
   const ind = String(indicatif || "").replace(/\D/g, "");
-  if (!t.startsWith("+") && ind) t = `+${ind}${t.replace(/^0/, "")}`;
+  // « 41791234567 » : l'indicatif est déjà écrit, sans le « + » ; il n'est pas ajouté une seconde fois.
+  if (!t.startsWith("+") && ind) t = !t.startsWith("0") && t.startsWith(ind) && t.length >= ind.length + 8 ? `+${t}` : `+${ind}${t.replace(/^0/, "")}`;
   if (/^\d+(\.\d+)?e\+?\d+$/i.test(String(brut).trim())) return { valeur: t, erreur: "telephone_scientifique" };
   return { valeur: t, erreur: erreurTelephone(t) };
 }
@@ -405,14 +408,14 @@ const LONGUEURS = { nom: 150, prenom: 100, civilite: 30, adresse: 500, notes: 50
 // Prépare chaque ligne du fichier (sans l'en-tête) : { n, valeurs (ce qui part en base), erreurs (codes), resume (pour l'aperçu) }.
 // `n` est le numéro de la ligne dans le tableur (l'en-tête est la ligne 1). Les erreurs viennent des mêmes règles que la base ;
 // la base refait tout à l'envoi et c'est son classement qui compte.
-export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {} } = {}) {
+export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {}, decalage = 0 } = {}) {
   const cibles = ciblesImport(objet, defs);
   const colonnes = Object.fromEntries(choix.map((c, i) => [c, i]).filter(([c]) => c));
   // Une apostrophe posée devant « = + - @ » par un export neutralisé (le modèle, un compte rendu) est retirée à la lecture.
   const cell = (l, cle) => (colonnes[cle] === undefined ? "" : String(l[colonnes[cle]] ?? "").trim().replace(/^'(?=[=+\-@\uff1d\uff0b\uff0d\uff20])/, ""));
   if (objet === "partenaires" && colonnes.nom === undefined) return [];
   return lignes.map((l, k) => {
-    const n = k + 2;
+    const n = l.rang || k + 2 + decalage;
     const v = { n };
     const erreurs = [];
     for (const t of TEXTES[objet]) {
@@ -606,8 +609,9 @@ export function modeleImport(objet, { libelle = (x) => x, defs = [] } = {}) {
 export function compteRendu(entetes, lignes, resultats, { libelleStatut = (x) => x, raison = (x) => x, colonnes = [] } = {}) {
   const parN = new Map(resultats.map((r) => [r.n, r]));
   return [[...colonnes, ...entetes], ...lignes.map((l, k) => {
-    const r = parN.get(k + 2) || { statut: "non_envoyee", raison: "" };
-    return [String(k + 2), libelleStatut(r.statut), raison(r), ...l];
+    const n = l.rang || k + 2;
+    const r = parN.get(n) || { statut: "non_envoyee", raison: "" };
+    return [String(n), libelleStatut(r.statut), raison(r), ...l];
   })];
 }
 

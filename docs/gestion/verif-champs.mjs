@@ -131,6 +131,9 @@ ok((await comme(VENTES, "insert into reservations (entite_id, dossier_id, libell
 ok(!(await comme(ADMIN_B, "insert into clients (entite_id, nom, champs) values ($1, 'B', '{\"regime\": \"Végétarien\"}')", [B1])).ok, "chez B, la clé « regime » de A est inconnue");
 ok((await comme(ADMIN_B, "insert into clients (entite_id, nom, champs) values ($1, 'B', '{\"passeport\": \"B-1\"}') returning id", [B1])).ok, "B écrit sa propre clé « passeport »");
 
+const restaure = await comme(VENTES, "insert into clients (entite_id, nom, created_at, champs) values ($1, 'Sauvegarde', now() - interval '30 days', '{\"ancienne_cle\": \"x\", \"passeport\": \"P-9\"}') returning id", [A1]);
+ok(restaure.ok, "une fiche restaurée d'une sauvegarde (date d'origine) garde ses valeurs, même d'une clé effacée depuis");
+ok(!(await comme(VENTES, "insert into clients (entite_id, nom, created_at, champs) values ($1, 'Sauvegarde', now() - interval '30 days', '{\"valises\": \"deux\"}')", [A1])).ok, "mais le type d'un champ actif reste contrôlé");
 console.log("Champ supprimé (masqué), restauré, purgé :");
 await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'passeport'");
 ok((await un("select champs->>'passeport' p from clients where id = $1", [C])).p === "X123", "la valeur reste en base");
@@ -145,7 +148,7 @@ await comme(ADMIN_A, "update champs_definitions set masque_le = null where cle =
 ok((await comme(VENTES, "update clients set champs = champs || '{\"passeport\": \"Y\"}' where id = $1 returning id", [C])).rows.length === 1, "restauré, il se modifie de nouveau");
 await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'passeport'");
 const purge = await comme(ADMIN_A, "select purger_champ(id) n from champs_definitions where cle = 'passeport'");
-ok(purge.ok && purge.rows[0].n === 1, "purge : une fiche de A touchée");
+ok(purge.ok && purge.rows[0].n === 2, "purge : les deux fiches de A qui portent la valeur (dont la fiche restaurée)");
 ok((await un("select count(*)::int n from clients where champs ? 'passeport'")).n === 1 && (await un("select champs->>'passeport' p from clients where entite_id = $1", [B1])).p === "B-1", "la valeur de B, même clé, est restée");
 
 console.log("Import avec champs propres (189) :");

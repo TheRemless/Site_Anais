@@ -58,14 +58,17 @@ test("CSV : séparateur deviné, guillemets, retours à la ligne et séparateur 
   assert.equal(detecterSeparateur("a\tb\tc\n1\t2,5\t3"), "\t");
   assert.equal(detecterSeparateur('nom;note\n"Dupont, Marc";"a;b"\nX;Y'), ";");
   const t = 'Nom;Notes\r\n"Dupont; Marc";"Ligne 1\r\nLigne 2, avec ""guillemets"""\r\n\r\nNg;\n';
-  assert.deepEqual(lireCsv(t), [["Nom", "Notes"], ["Dupont; Marc", 'Ligne 1\nLigne 2, avec "guillemets"'], ["Ng", ""]]);
+  const lu = lireCsv(t);
+  assert.deepEqual(lu.map((l) => [...l]), [["Nom", "Notes"], ["Dupont; Marc", 'Ligne 1\nLigne 2, avec "guillemets"'], ["Ng", ""]]);
+  assert.deepEqual(lu.map((l) => l.rang), [1, 2, 4], "la ligne vide sautée ne décale pas le rang de « Ng »");
 });
 
 test("XLSX lu sans bibliothèque : chaînes partagées, texte en ligne, dates au format date, colonnes sautées", async () => {
   const { lireXlsx, lireFichier } = await imp();
   for (const compresser of [true, false]) {
     const lignes = await lireXlsx(zip(XLSX, { compresser }));
-    assert.deepEqual(lignes, [["Prénom", "Nom", "Téléphone", "", "Arrivée"], ["Léa Marie", "Exemple & Cie", "+41 79 000 00 01", "", "2026-01-01"], ["", "Seul", "", "12.5"]]);
+    assert.deepEqual(lignes.map((l) => l.rang), [1, 2, 4]);
+    assert.deepEqual(lignes.map((l) => [...l]), [["Prénom", "Nom", "Téléphone", "", "Arrivée"], ["Léa Marie", "Exemple & Cie", "+41 79 000 00 01", "", "2026-01-01"], ["", "Seul", "", "12.5"]]);
   }
   const lu = await lireFichier(zip(XLSX), "clients.xlsx");
   assert.equal(lu.format, "XLSX");
@@ -100,6 +103,7 @@ test("téléphones : format international, indicatif choisi pour les numéros lo
   assert.deepEqual(normaliserTelephone("0041 (79) 123-45-67"), { valeur: "+41791234567", erreur: null });
   assert.deepEqual(normaliserTelephone("079 123 45 67", "+41"), { valeur: "+41791234567", erreur: null });
   assert.deepEqual(normaliserTelephone("06 12 34 56 78", "33"), { valeur: "+33612345678", erreur: null });
+  assert.deepEqual(normaliserTelephone("41791234567", "+41"), { valeur: "+41791234567", erreur: null }, "indicatif déjà écrit sans « + » : pas ajouté deux fois");
   assert.equal(normaliserTelephone("079 123 45 67").erreur, "telephone_sans_indicatif");
   assert.equal(normaliserTelephone("+41 79 123 45").erreur, "telephone_longueur");
   assert.equal(normaliserTelephone("6.6812345678E+10").erreur, "telephone_scientifique");

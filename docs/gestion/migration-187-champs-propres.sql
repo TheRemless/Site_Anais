@@ -144,6 +144,10 @@ declare
   o text := case tg_table_name when 'clients' then 'client' when 'dossiers' then 'dossier' else 'reservation' end;
   org uuid := organisation_de(new.entite_id);
   ancien jsonb := case when tg_op = 'UPDATE' then coalesce(old.champs, '{}'::jsonb) else '{}'::jsonb end;
+  -- Une ligne restaurée d'une sauvegarde (insérée avec sa date de création d'origine) : ses valeurs sont reprises telles quelles, même
+  -- celles d'un champ masqué, effacé ou devenu obligatoire depuis. Seul le type d'un champ actif est contrôlé. Écrire une vieille date
+  -- de création ne contourne ni les droits ni le contrôle du type.
+  restauree boolean := tg_op = 'INSERT' and new.created_at < now() - interval '1 minute';
   k text;
   v jsonb;
   d record;
@@ -154,7 +158,9 @@ begin
   for k, v in select * from jsonb_each(new.champs) loop
     continue when ancien -> k is not distinct from v;
     select * into d from champs_definitions where organisation_id = org and objet = o and cle = k;
+    if not found and restauree then continue; end if;
     if not found then raise exception 'Champ inconnu « % » pour cette fiche.', k using errcode = '22023'; end if;
+    if d.masque_le is not null and restauree then continue; end if;
     if d.masque_le is not null then raise exception 'Le champ « % » est supprimé : restaurez-le pour modifier sa valeur.', d.libelle using errcode = '22023'; end if;
     e := erreur_champ(d.type, d.choix, v);
     if e is not null then raise exception 'Champ « % » : %.', d.libelle, e using errcode = '22023'; end if;
@@ -165,7 +171,7 @@ begin
       raise exception 'La valeur d''un champ supprimé reste gardée : elle ne s''efface pas ici.' using errcode = '22023';
     end if;
   end loop;
-  if tg_op = 'UPDATE' or new.champs <> '{}'::jsonb then
+  if not restauree and (tg_op = 'UPDATE' or new.champs <> '{}'::jsonb) then
     for d in select * from champs_definitions where organisation_id = org and objet = o and obligatoire and masque_le is null loop
       if not champ_rempli(new.champs -> d.cle) then raise exception 'Champ obligatoire : « % ».', d.libelle using errcode = '22023'; end if;
     end loop;

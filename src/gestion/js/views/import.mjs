@@ -191,7 +191,7 @@ export async function vueImport() {
   }
 
   async function annuler(id, apres) {
-    if (!(await confirmer(tr("Annuler cet import ? Les fiches qu'il a créées et que personne n'a modifiées depuis sont retirées. Les autres restent, et la liste dit pourquoi."), tr("Annuler l'import"), true, tr("Garder")))) return;
+    if (!(await confirmer(tr("Annuler cet import ? Les fiches qu'il a créées et que personne n'a modifiées depuis sont retirées. Les autres restent et la liste dit pourquoi."), tr("Annuler l'import"), true, tr("Garder")))) return;
     try {
       const r = await etat.store.importAnnuler(id);
       await recharger().catch(() => {});
@@ -286,7 +286,7 @@ export async function vueImport() {
       // Préparation par tranches : l'écran reste réactif sur 10 000 lignes.
       const prepares = [];
       for (let i = 0; i < s.donnees.length; i += 1000) {
-        prepares.push(...preparerLignes(s.donnees.slice(i, i + 1000), s.choix, s.objet, { indicatif: s.indicatif, defs: s.defs, ordres: s.ordres }).map((p) => ({ ...p, n: p.n + i, valeurs: { ...p.valeurs, n: p.valeurs.n + i } })));
+        prepares.push(...preparerLignes(s.donnees.slice(i, i + 1000), s.choix, s.objet, { indicatif: s.indicatif, defs: s.defs, ordres: s.ordres, decalage: i }));
         b.poser(i, s.donnees.length * 2, tr("Lecture des lignes : {fait} sur {total}", { fait: nombre(Math.min(i + 1000, s.donnees.length)), total: nombre(s.donnees.length) }));
         await pause();
         if (!section.isConnected) return;
@@ -386,7 +386,10 @@ export async function vueImport() {
       try {
         if (!s.importId) {
           await etat.store.importMemoriser(etat.entiteId, s.objet, correspondanceARetenir(s.entetes, s.choix)).catch(() => {});
-          s.importId = await etat.store.importCommencer({ entiteId: etat.entiteId, objet: s.objet, fichier: s.fichier.nom, empreinte: s.fichier.empreinte, lignes: s.donnees.length });
+          // L'empreinte couvre le fichier ET ses réglages : le même fichier remis avec d'autres colonnes ou un autre indicatif est un nouvel import,
+          // pas la reprise de l'ancien (dont les lignes déjà reçues garderaient leur premier résultat).
+          const reglages = new TextEncoder().encode(JSON.stringify([s.fichier.empreinte, s.objet, s.choix, s.indicatif, s.ordres]));
+          s.importId = await etat.store.importCommencer({ entiteId: etat.entiteId, objet: s.objet, fichier: s.fichier.nom, empreinte: await empreinteFichier(reglages), lignes: s.donnees.length });
           s.lotSuivant = 0;
         }
       } catch (err) {

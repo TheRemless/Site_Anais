@@ -1580,6 +1580,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
     },
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
+    // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
     // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
     async champsDefinitions() {
       const { data, error } = await sb.from("champs_definitions").select("*").order("objet").order("ordre").order("libelle");
@@ -1592,7 +1593,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie(await sb.from("champs_definitions").insert(valeurs).select().single());
     },
     async purgerChamp(id) {
-      return verifie(await sb.rpc("purger_champ", { p_id: id }));
+      return avecCode(await sb.rpc("purger_champ", { p_id: id }));
     },
     async importCorrespondance(objet) {
       const { data, error } = await sb.from("imports_correspondances").select("correspondance").eq("objet", objet).maybeSingle();
@@ -1600,10 +1601,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return (data && data.correspondance) || {};
     },
     async importMemoriser(entiteId, objet, correspondance) {
-      verifie(await sb.rpc("memoriser_correspondance", { p_entite: entiteId, p_objet: objet, p_correspondance: correspondance }));
+      avecCode(await sb.rpc("memoriser_correspondance", { p_entite: entiteId, p_objet: objet, p_correspondance: correspondance }));
     },
     async importCommencer({ entiteId, objet, fichier, empreinte, lignes }) {
-      return verifie(await sb.rpc("commencer_import", { p_entite: entiteId, p_objet: objet, p_fichier: fichier, p_empreinte: empreinte, p_lignes: lignes }));
+      return avecCode(await sb.rpc("commencer_import", { p_entite: entiteId, p_objet: objet, p_fichier: fichier, p_empreinte: empreinte, p_lignes: lignes }));
     },
     // Un lot de 500 lignes au plus. `importId` nul : essai (rien n'est écrit). Une coupure remonte avec `reseau` pour être reprise.
     async importLot({ objet, entiteId, importId = null, lignes }) {
@@ -1615,14 +1616,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         throw Object.assign(new Error(e.message || String(e)), { reseau: true });
       }
       if (rep.error && !rep.error.code && /fetch|network/i.test(rep.error.message || "")) throw Object.assign(new Error(rep.error.message), { reseau: true });
-      return verifie(rep);
+      return avecCode(rep);
     },
     async importTerminer(id) {
-      return verifie(await sb.rpc("terminer_import", { p_import: id }));
+      return avecCode(await sb.rpc("terminer_import", { p_import: id }));
     },
     async importAnnuler(id) {
       catalogueAChange = true;
-      return verifie(await sb.rpc("annuler_import", { p_import: id }));
+      return avecCode(await sb.rpc("annuler_import", { p_import: id }));
     },
     async imports(entiteId) {
       const { data, error } = await sb.from("imports").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(20);
@@ -1630,4 +1631,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie({ data, error });
     },
   };
+}
+
+// Import de tableurs (29.11.2026) : comme verifie(), le code SQL de l'erreur en plus (42501 : refus de droit).
+function avecCode({ data, error }) {
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return data;
 }
