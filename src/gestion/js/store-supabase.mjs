@@ -514,6 +514,26 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.storage.from("whatsapp").createSignedUrl(media.chemin, 300, telecharger ? { download: media.nom || true } : undefined);
       return error || !data ? null : data.signedUrl;
     },
+    // Brouillons partagés entre appareils (migration 136) : la RLS ne rend que ceux de la personne, sur les conversations qu'elle lit.
+    // null sans la migration (l'écran garde alors ses brouillons dans l'onglet) ; une autre erreur est levée (rien n'est effacé sur un doute).
+    async whatsappBrouillons() {
+      const { data, error } = await sb.from("whatsapp_brouillons").select("id, conversation_id, proposition_id, texte, envoi_id, maj_le").limit(500);
+      if (error) {
+        if (["42P01", "PGRST205"].includes(error.code)) return null;
+        throw error;
+      }
+      return data || [];
+    },
+    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null }) {
+      const { data, error } = await sb.rpc("whatsapp_garder_brouillon", { p_conversation: conversation_id, p_proposition: proposition_id, p_texte: texte, p_envoi: envoi_id });
+      if (error) throw error;
+      return data || {};
+    },
+    // Les brouillons de la personne en direct, sur un canal à part : la boîte n'en dépend pas (base sans la migration 136 : rien n'arrive).
+    ecouterBrouillonsWhatsApp(rappel) {
+      const moi = canalFiable("gestion-wa-brouillons", ["whatsapp_brouillons"], (t, charge) => rappel(charge));
+      return () => moi.arreter();
+    },
     // Envoi depuis Gestion (fonction « whatsapp-envoi », avec le jeton de la personne). Rend { ok, message_id } ou { erreur }.
     async whatsappEnvoyer(corps) {
       const { data: s } = await sb.auth.getSession();

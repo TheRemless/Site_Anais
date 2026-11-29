@@ -44,6 +44,7 @@ import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 // Écran fluide (29.11.2026) : mise à jour sur place au lieu d'un redessin complet, fils gardés en mémoire, bulle « envoi en cours ».
 import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId } from "../whatsapp-direct-calc.mjs";
 // Champ de saisie (vague 2, WA-01 et WA-02).
+import { synchroBrouillons } from "./whatsapp-brouillons.mjs";
 import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
 import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
 
@@ -1167,6 +1168,7 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
     if (p) brouillons.set(p.id, texte);
     else libres.remettre(c.id, texte, envoiId);
     if (s) s.remettre(texte);
+    synchro.rendu(c.id, p ? p.id : null, texte);
   };
   const sansLocale = () => {
     retirerLocale(locale);
@@ -1180,6 +1182,8 @@ async function envoyer(c, p, zone, bouton, apres, s = null) {
       return fait ? actualiserWhatsApp({}) : redessinerSiWhatsApp();
     });
   const appel = (montants) => etat.store.whatsappEnvoyer({ conversation_id: c.id, texte, ...(p ? { proposition_id: p.id } : {}), envoi_id: envoiId, ...(montants ? { montants_confirmes: montants } : {}) });
+  // Le brouillon partagé est vidé par la base dans la transaction de l'envoi : plus aucune écriture en retard ne doit le recréer.
+  await synchro.avantEnvoi(c.id);
   let r;
   try {
     r = await appel();
@@ -1303,6 +1307,7 @@ async function confirmerEnvoi(c, parti, boutons) {
     const libre = enDouteLibre.get(c.id);
     enDouteLibre.delete(c.id);
     if (!parti && libre && libres.remettre(c.id, libre.texte, libre.envoiId)) {
+      synchro.rendu(c.id, null, libre.texte);
       const s = saisies.get(c.id);
       if (s && s.mode === "libre") s.remettre(libre.texte);
     }
@@ -1371,7 +1376,23 @@ function carteProposition(c, p, messages) {
 // Curseur, sélection, clavier du téléphone et composition (accents) restent. L'envoi passe par la même fonction que la réponse préparée
 // (whatsapp-envoi : droit d'écrire, fenêtre de 24 h, contenuInterne, montants à confirmer), avec un identifiant d'envoi (migration 135).
 // Un Contact personnel reçoit des messages écrits à la main : seule l'IA est coupée pour lui (pas de « Préparer une réponse »).
-const libres = brouillonsLibres({ stockage: (() => { try { return typeof sessionStorage !== "undefined" ? sessionStorage : null; } catch { return null; } })() });
+const libres = brouillonsLibres({ stockage: (() => { try { return typeof sessionStorage !== "undefined" ? sessionStorage : null; } catch { return null; } })(), proprietaire: () => sessionVue || "" });
+// Copie partagée des brouillons entre les appareils de la personne (migration 136) : refaite à chaque changement de session (garderSession).
+const storeBrouillons = {
+  get whatsappBrouillons() { return etat.store.whatsappBrouillons && (() => etat.store.whatsappBrouillons()); },
+  get whatsappGarderBrouillon() { return etat.store.whatsappGarderBrouillon && ((v) => etat.store.whatsappGarderBrouillon(v)); },
+  get ecouterBrouillonsWhatsApp() { return etat.store.ecouterBrouillonsWhatsApp && ((f) => etat.store.ecouterBrouillonsWhatsApp(f)); },
+};
+const nouvelleSynchro = () =>
+  synchroBrouillons({
+    store: storeBrouillons,
+    libres,
+    brouillons,
+    champ: (id) => saisies.get(id) || null,
+    propositionOuverte: (pid) => (etat.brut.whatsapp_propositions || []).some((x) => x.id === pid && x.statut === "a_faire"),
+  });
+let synchro = nouvelleSynchro();
+let derniereOuverte = null;
 const saisies = new Map();
 // Réponse préparée mise dans le champ à la demande (elle était arrivée pendant que la personne écrivait autre chose) : conversation → proposition.
 const choisies = new Map();
@@ -1508,6 +1529,7 @@ function saisieDe(c) {
       if (zone.value !== (p.texte || "")) brouillons.set(p.id, zone.value);
       else brouillons.delete(p.id);
     } else libres.garder(id, zone.value);
+    synchro.frappe(id, s.mode === "preparee" && s.ctx && s.ctx.p ? s.ctx.p.id : null, zone.value);
     ajuster();
     s.majBoutons();
   });
@@ -1546,6 +1568,13 @@ function saisieDe(c) {
   s.vider = () => {
     zone.value = "";
     ajuster();
+  };
+  // Une version écrite sur un autre appareil (synchro des brouillons, jamais sous les doigts) : le champ la prend sur place.
+  s.appliquer = (valeur) => {
+    if (zone.value === valeur) return;
+    zone.value = valeur;
+    ajuster();
+    s.majBoutons();
   };
   s.remettre = (valeur) => {
     if (zone.value.trim()) return;
@@ -1698,6 +1727,9 @@ function garderSession() {
   const id = etat.session ? etat.session.id : null;
   if (id === sessionVue) return;
   sessionVue = id;
+  synchro.arreter();
+  synchro = nouvelleSynchro();
+  if (id) void synchro.demarrer();
   fils.vider();
   filAffiche = null;
   brouillons.clear();
@@ -1872,6 +1904,9 @@ export async function vueWhatsApp() {
   }
   garderSession();
   const { conversation: idOuvert } = lireAdresse(location.hash);
+  // Changement de conversation : le brouillon de la précédente part tout de suite vers les autres appareils.
+  if (derniereOuverte && derniereOuverte !== idOuvert) void synchro.quitter(derniereOuverte);
+  derniereOuverte = idOuvert || null;
   // L'écran tel qu'il était avant ce rendu (redessin à la même adresse) : la position de la liste et de la conversation à garder.
   const avant = document.querySelector("#principal > .wa");
   // Ouvrir la conversation la marque lue (onglet visible) : la pastille tombe tout de suite, l'écriture suit sans retenir l'affichage.

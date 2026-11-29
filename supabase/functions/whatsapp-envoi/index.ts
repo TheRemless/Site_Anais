@@ -97,9 +97,14 @@ Deno.serve(async (req) => {
 
   // 1. Le message est rangé avant l'appel (audit I1) : s'il ne peut pas l'être, rien ne part.
   const aRanger = { sens: "sortant", origine: "gestion", type: "text", texte: demande.texte, medias: [], envoye_le: new Date().toISOString(), statut_envoi: "envoi" };
-  const { data: range, error: errR } = avecEnvoiId
-    ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id })
+  // Avec la migration 136, les brouillons de la personne sur cette conversation sont vidés dans la même transaction (tous ses appareils).
+  // Base sans la 136 : la version à quatre arguments (135), le brouillon est alors vidé par l'écran seul.
+  let rangement = avecEnvoiId
+    ? await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id, auteur: qui.user.id })
     : await admin.rpc("whatsapp_ranger", { org: conv.organisation_id, tel: conv.telephone, nom_profil: null, m: aRanger });
+  if (avecEnvoiId && rangement.error && ["PGRST202", "42883"].includes(rangement.error.code || ""))
+    rangement = await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m: aRanger, envoi: demande.envoi_id });
+  const { data: range, error: errR } = rangement;
   const messageId: string | null = range?.message_id || null;
   // Course entre deux demandes du même message : la seconde a attendu le verrou et trouvé la première. Rien ne part une seconde fois.
   if (!errR && range?.deja_recu) {

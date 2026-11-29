@@ -39,11 +39,14 @@ export const hauteurChamp = (scrollHeight, { min = 44, max = 200 } = {}) => Math
 // page ne le perd pas. Avec lui, l'identifiant d'envoi tiré au premier « Envoyer » : un renvoi du même texte (réponse perdue) garde le même,
 // et la fonction ne fait partir qu'un message. Un texte modifié reçoit un nouvel identifiant.
 const CLE = "gestion-wa-brouillon:";
-export function brouillonsLibres({ stockage = null, tirer = nouvelEnvoiId } = {}) {
+// `proprietaire` : l'identifiant de la personne connectée. La clé le porte : une autre session dans le même onglet (déconnexion puis connexion,
+// même après rechargement) ne lit jamais les brouillons de la précédente.
+export function brouillonsLibres({ stockage = null, tirer = nouvelEnvoiId, proprietaire = () => "" } = {}) {
   const memoire = new Map();
+  const cle = (id) => `${CLE}${proprietaire() || ""}:${id}`;
   const lireStock = (id) => {
     try {
-      const brut = stockage && stockage.getItem(CLE + id);
+      const brut = stockage && stockage.getItem(cle(id));
       const v = brut ? JSON.parse(brut) : null;
       return v && typeof v.texte === "string" ? { texte: v.texte, envoiId: typeof v.envoiId === "string" ? v.envoiId : null } : null;
     } catch {
@@ -52,22 +55,22 @@ export function brouillonsLibres({ stockage = null, tirer = nouvelEnvoiId } = {}
   };
   const ecrire = (id, v) => {
     if (!v || !v.texte) {
-      memoire.delete(id);
+      memoire.delete(cle(id));
       try {
-        if (stockage) stockage.removeItem(CLE + id);
+        if (stockage) stockage.removeItem(cle(id));
       } catch {
         // stockage plein ou refusé : la mémoire suffit pour la visite
       }
       return;
     }
-    memoire.set(id, v);
+    memoire.set(cle(id), v);
     try {
-      if (stockage) stockage.setItem(CLE + id, JSON.stringify(v));
+      if (stockage) stockage.setItem(cle(id), JSON.stringify(v));
     } catch {
       // idem
     }
   };
-  const lire = (id) => (id ? memoire.get(id) || lireStock(id) || { texte: "", envoiId: null } : { texte: "", envoiId: null });
+  const lire = (id) => (id ? memoire.get(cle(id)) || lireStock(id) || { texte: "", envoiId: null } : { texte: "", envoiId: null });
   return {
     lire,
     texte: (id) => lire(id).texte,

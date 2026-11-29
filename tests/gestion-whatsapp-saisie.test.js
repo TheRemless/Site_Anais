@@ -49,7 +49,7 @@ test("WA-01 : migration 135 dans la plage, retour, vérification en CI, fonction
   assert.match(m, /for update;[\s\S]*'deja_recu', true[\s\S]*r := whatsapp_ranger\(org, tel, null, m\);[\s\S]*update whatsapp_messages set envoi_id = envoi/);
   assert.match(m, /revoke all on function whatsapp_ranger_envoi\(uuid, text, jsonb, uuid\) from public, anon, authenticated;/);
   assert.match(lire("docs/gestion/retour-135-whatsapp-envoi-id.sql"), /drop function if exists whatsapp_ranger_envoi/);
-  assert.match(lire(".github/workflows/ci.yml"), /verif-whatsapp-envoi-id; do/);
+  assert.match(lire(".github/workflows/ci.yml"), /verif-whatsapp-envoi-id[ ;]/);
   const f = lire("supabase/functions/whatsapp-envoi/index.ts");
   assert.match(f, /eq\("envoi_id", demande\.envoi_id\)[\s\S]{0,200}errC\.code === "42703"\) avecEnvoiId = false/, "base sans la migration : l'ancien garde-fou");
   assert.match(f, /return json\(\{ erreur: "deja_recu", message_id: connu\[0\]\.id \}, 409\);/);

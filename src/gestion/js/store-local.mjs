@@ -430,6 +430,8 @@ export function creer() {
     if (table === "whatsapp_propositions") {
       if (ligne.statut !== "a_faire" || !["traitee", "ignoree"].includes(patch.statut) || !conversationEcrite(ligne.conversation_id) || (ligne.entite_id && !adminWhatsApp(ligne.entite_id))) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
       Object.assign(patch, { traitee_le: new Date().toISOString(), traitee_par: utilisateur.user_id, traitee_par_quoi: "outil" });
+      // Comme le déclencheur de la migration 136 : une proposition qui n'est plus à faire emporte ses brouillons.
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => b.proposition_id !== ligne.id);
       return;
     }
     if (table !== "whatsapp_conversations") return;
@@ -1034,12 +1036,39 @@ export function creer() {
       const maintenant = new Date().toISOString();
       const m = { id: uid(), conversation_id: c.id, sens: "sortant", origine: "gestion", type: "text", texte: propre, medias: [], envoye_le: maintenant, recu_le: maintenant, modifie_le: null, supprime_le: null, statut_envoi: "envoye", erreur_envoi: null, statut_le: maintenant, envoi_id };
       data.whatsapp_messages.push(m);
+      // Comme la migration 136 : les brouillons de la personne sur cette conversation sont vidés avec le rangement de l'envoi.
+      data.whatsapp_brouillons = (data.whatsapp_brouillons || []).filter((b) => !(b.user_id === utilisateur.user_id && b.conversation_id === c.id));
       if (proposition_id) for (const p of data.whatsapp_propositions) if (p.conversation_id === c.id && ["a_faire", "en_cours", "envoi"].includes(p.statut)) Object.assign(p, { statut: "traitee", traitee_le: maintenant, traitee_par_quoi: "gestion" });
       Object.assign(c, { dernier_message_le: maintenant, dernier_sens: "sortant", non_lus: 0, updated_at: maintenant }, apercuDepuisMessages(data.whatsapp_messages.filter((x) => x.conversation_id === c.id)));
       sauve();
       this.simulerEvenementWhatsApp("whatsapp_messages", { eventType: "INSERT", new: { id: m.id, conversation_id: c.id } });
       this.simulerEvenementWhatsApp("whatsapp_conversations", { eventType: "UPDATE", new: { id: c.id } });
       return { ok: true, message_id: m.id, demo: true };
+    },
+    // Brouillons partagés entre appareils (migration 136) : ceux de la personne connectée, sur les conversations qu'elle lit encore. En démo,
+    // les « appareils » sont les onglets du même navigateur (stockage local commun).
+    async whatsappBrouillons() {
+      return structuredClone((data.whatsapp_brouillons || []).filter((b) => b.user_id === utilisateur.user_id && conversationLue(b.conversation_id)));
+    },
+    // Les brouillons écrits dans un autre onglet (l'« autre appareil » de la démo) arrivent par l'événement storage, comme le reste.
+    ecouterBrouillonsWhatsApp(rappel) {
+      return this.ecouter(["whatsapp_brouillons"], () => rappel({}));
+    },
+    // Comme whatsapp_garder_brouillon : droit de lire la conversation, proposition de cette conversation, texte vide = effacé, maj_le posé ici.
+    async whatsappGarderBrouillon({ conversation_id, proposition_id = null, texte = "", envoi_id = null } = {}) {
+      const c = conversationLue(conversation_id);
+      if (!c) throw new Error("droit_manquant");
+      if (proposition_id && !data.whatsapp_propositions.some((p) => p.id === proposition_id && p.conversation_id === c.id)) throw new Error("proposition_inconnue");
+      data.whatsapp_brouillons = data.whatsapp_brouillons || [];
+      const meme = (b) => b.user_id === utilisateur.user_id && b.conversation_id === c.id && (b.proposition_id || null) === (proposition_id || null);
+      const t = String(texte || "").slice(0, 8000);
+      const maj_le = new Date().toISOString();
+      const avant = data.whatsapp_brouillons.find(meme);
+      if (!t.trim()) data.whatsapp_brouillons = data.whatsapp_brouillons.filter((b) => !meme(b));
+      else if (avant) Object.assign(avant, { texte: t, envoi_id, maj_le });
+      else data.whatsapp_brouillons.push({ id: uid(), user_id: utilisateur.user_id, organisation_id: c.organisation_id, conversation_id: c.id, proposition_id: proposition_id || null, texte: t, envoi_id, maj_le });
+      sauve();
+      return { efface: !t.trim(), maj_le };
     },
     // Voucher en image : simulé, sans appel réseau. Mêmes refus que la fonction (droit d'écrire, conversation du client du dossier, fenêtre de
     // 24 h), puis un message image « envoyé » apparaît dans le fil de la démo, sans fichier gardé.
