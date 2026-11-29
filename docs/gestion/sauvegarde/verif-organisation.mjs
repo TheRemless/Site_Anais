@@ -82,6 +82,7 @@ async function client(db, n) {
     insert into journal (entite_id, table_name, action) values ('${E1}', 'clients', 'insert');
     insert into journal (organisation_id, table_name, action, user_id) values ('${O}', 'comptes', 'insert', '${A}');
     insert into assistant_journal (user_id, usage, statut) values ('${A}', 'agent', 'ok');
+    insert into whatsapp_evenements (id, type, brut) values ('sans-organisation-${n}', 'message.received', '{}');
     set session_replication_role = origin;
   `);
   return { O, E1, E2, A, CL, D, C };
@@ -103,6 +104,7 @@ const avant = await photo(origine);
 console.log("== Export du client 2 ==");
 const e = await exporterOrganisation(requete, b.O, { projet: "essai", maintenant: new Date("2026-11-29T03:00:00Z") });
 const dump = JSON.stringify(e.tables);
+ok(e.manifest.evenements_sans_organisation.length === 2 && e.tables["public.whatsapp_evenements"].length === 0, "les événements WhatsApp sans organisation sont listés, pas exportés");
 ok(verifierOrganisation(e).length === 0, `${e.manifest.total_lignes} lignes dans ${Object.keys(e.tables).length} tables, manifeste vérifié`);
 ok(![a.O, a.E1, a.E2, a.A, a.D, "admin1@test.local", "Client 1"].some((x) => dump.includes(x)), "aucune donnée du client 1 dans l'export");
 for (const t of ["organisations", "profils", "clients", "dossiers", "documents", "paiements", "reservations", "rappels_h1_envois", "pieces_jointes", "abonnements_push", "agent_messages", "whatsapp_messages", "whatsapp_propositions", "assistant_journal"]) ok(e.tables[`public.${t}`].length > 0, `public.${t} exportée`);

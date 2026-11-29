@@ -82,7 +82,11 @@ function resumer(m) {
   for (const f of m.fichiers) console.log(`  ${f.dossier}/${f.chemin}${f.taille ? ` (${f.taille} octets)` : ""}`);
   for (const f of m.fichiers_absents_du_stockage) console.log(`  ATTENTION, pièce jointe sans fichier au stockage : ${f.dossier}/${f.chemin}`);
   for (const c of m.references_coupees) console.log(`  ATTENTION : ${c.lignes} référence(s) ${c.table}.${c.colonne} vidée(s), leur cible (${c.vers}) n'est pas dans cette organisation.`);
-  if (m.evenements_sans_organisation) console.log(`  Note : ${m.evenements_sans_organisation} événement(s) WhatsApp sans organisation dans la base, non exportés.`);
+  const orphelins = m.evenements_sans_organisation;
+  if (orphelins.length) {
+    console.log(`  ATTENTION : ${orphelins.length} événement(s) WhatsApp sans organisation, NON exportés (voir organisation.md avant de rendre ou de restaurer ce client) :`);
+    for (const e of orphelins) console.log(`    ${e.id} ${e.type} reçu le ${e.recu_le}${e.en_attente ? ", pas encore traité" : ""}`);
+  }
   console.log(`Tables de la plateforme, non exportées : ${m.tables_plateforme.join(", ") || "aucune"}.`);
 }
 

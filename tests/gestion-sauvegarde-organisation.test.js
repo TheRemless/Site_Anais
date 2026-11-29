@@ -33,6 +33,9 @@ test("filtres : par organisation, par entreprise, par la table mère ; la platef
   assert.match(retenus["public.rappels_h1_envois"], /^"reservation_id" in \(select "id" from "public"\."reservations" where entite_id in /);
   assert.match(retenus["auth.users"], /^id in \(select user_id from public\.profils/);
   assert.deepEqual(ecartees, ["public.assistant_budget"]);
+  const alertes = filtres({ ...base, "public.assistant_alertes": cols("cle", "cree_le") }, ORG);
+  assert.equal(alertes.retenus["public.assistant_alertes"], `"cle" like '${ORG}:%'`);
+  assert.ok(!alertes.ecartees.includes("public.assistant_alertes"));
 });
 
 test("filtres : une table nouvelle est prise seule si elle porte l'organisation, sinon l'export s'arrête", () => {
@@ -53,7 +56,7 @@ function faux() {
   };
   const sha = (l) => crypto.createHash("sha256").update(JSON.stringify(l)).digest("hex");
   return {
-    manifest: { version: VERSION, type: "organisation", organisation: { id: ORG, nom: "Agence d'essai" }, date: "2026-11-29T00:00:00Z", fichiers: [], fichiers_absents_du_stockage: [], tables: Object.fromEntries(Object.entries(tables).map(([n, l]) => [n, { lignes: l.length, sha256: sha(l) }])) },
+    manifest: { version: VERSION, type: "organisation", organisation: { id: ORG, nom: "Agence d'essai" }, date: "2026-11-29T00:00:00Z", fichiers: [], fichiers_absents_du_stockage: [], evenements_sans_organisation: [], tables: Object.fromEntries(Object.entries(tables).map(([n, l]) => [n, { lignes: l.length, sha256: sha(l) }])) },
     tables,
     structure: {
       "public.organisations": [{ colonne: "id" }, { colonne: "nom" }],

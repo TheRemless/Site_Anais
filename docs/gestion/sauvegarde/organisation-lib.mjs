@@ -57,6 +57,9 @@ export const PLATEFORME = {
   "public.prix_site_attente": "une seule ligne : prix du site à republier",
 };
 
+// Tables de la plateforme dont certaines lignes sont à un client : leur clé commence par son identifiant (« <uuid>:… », migration 156).
+export const PREFIXEES = { "public.assistant_alertes": "cle" };
+
 // ---- Lecture de la structure --------------------------------------------------------------------------------------------------------------------------------
 const json = (valeur) => (typeof valeur === "string" ? JSON.parse(valeur) : valeur);
 async function agreger(requete, sql) {
@@ -111,6 +114,7 @@ export function filtres(colonnes, organisation) {
       if (!SANS_ENTREPRISE[nom]) return "";
       parts.push(SANS_ENTREPRISE[nom](comptes));
     }
+    if (!parts.length && PREFIXEES[nom] && a.has(PREFIXEES[nom])) return `${ident(PREFIXEES[nom])} like ${lit(`${organisation}:%`)}`;
     return parts.join(" or ");
   };
   for (const nom of Object.keys(colonnes).sort()) {
@@ -176,9 +180,10 @@ export async function exporterOrganisation(requete, organisation, { projet = "",
   const connus = new Set(stockes.filter((f) => f.dossier === "pieces").map((f) => f.chemin));
   const manquants = (tables["public.pieces_jointes"] || []).filter((p) => !connus.has(p.chemin)).map((p) => ({ dossier: "pieces", chemin: p.chemin, taille: p.taille ?? null }));
 
+  // Événements rattachés à personne : ils peuvent être ceux de ce client. Listés (sans leur contenu), à trancher à la main (organisation.md).
   const sansOrganisation = colonnes["public.whatsapp_evenements"]
-    ? Number((await agreger(requete, "select count(*) as n from public.whatsapp_evenements where organisation_id is null"))[0].n)
-    : 0;
+    ? await agreger(requete, "select id, type, recu_le, traite_le is null as en_attente from public.whatsapp_evenements where organisation_id is null order by recu_le")
+    : [];
 
   const manifest = {
     version: VERSION, type: "organisation", organisation: { id: org.id, nom: org.nom }, projet, date: maintenant.toISOString(),

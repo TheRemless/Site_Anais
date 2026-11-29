@@ -22,7 +22,8 @@ psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
 |---|---|
 | Lecture | `--projet` lit par `supabase db query --read-only`, `--base <url>` par `psql` en lecture seule (Gestion-Test). Toutes les tables sont lues en une instruction |
 | Contenu | Chaque table, par `organisation_id` ou par `entite_id` des entreprises du client, les tables filles par leur table mère, ses comptes (`auth.users`, `auth.identities`) |
-| Jamais exporté | `sauvegarde_suivi`, `assistant_budget`, `assistant_alertes` (plateforme), et le compte de l'éditeur s'il n'est pas dans l'organisation |
+| Jamais exporté | `sauvegarde_suivi`, `assistant_budget` et les autres tables de la plateforme, le compte de l'éditeur s'il n'est pas dans l'organisation. D'`assistant_alertes`, seules les clés qui commencent par l'identifiant du client (migration 156) |
+| Événements WhatsApp sans organisation | Non exportés, listés à la fin de l'export. Marche à suivre plus bas |
 | Fichiers joints | Listés (dossier, chemin, taille), **pas contenus** : ils se téléchargent depuis le stockage |
 | Où | Jamais dans un dépôt git (refusé). Sans `--sortie`, dans `~/Documents/Sauvegardes Gestion/` |
 | Restauration globale | `restaurer.mjs` refuse un export d'une organisation (son script viderait les tables de tous les clients) |
@@ -31,6 +32,24 @@ psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
 | Restauration | Ajoute seulement. Refuse sans rien écrire si l'organisation existe déjà, si le schéma est trop ancien ou si une ligne en heurte une autre. Un numéro de journal déjà pris est remplacé |
 | Isolation | Refus si une ligne ou une référence obligatoire appartient à une autre organisation. Une référence facultative est vidée et signalée |
 | Après restauration | Recopier les fichiers dans le stockage. Chaque personne se reconnecte |
+
+## Événements WhatsApp sans organisation
+
+La fonction `whatsapp` écrit toujours l'organisation : une ligne sans elle est ancienne ou posée à la main. La liste affichée à l'export donne l'identifiant, le type et la date. Pour savoir à qui elle est, la lire dans SQL Editor et comparer le numéro de l'entreprise contenu dans `brut` à celui de `whatsapp_reglages` :
+
+```sql
+select e.id, e.recu_le, e.brut, r.organisation_id, r.numero
+from whatsapp_evenements e cross join whatsapp_reglages r
+where e.organisation_id is null and r.numero <> '' and position(r.numero in e.brut::text) > 0;
+```
+
+Vérifier dans `brut` que ce numéro est bien celui qui **reçoit** (un autre client peut l'avoir écrit comme expéditeur). Si c'est le cas, poser l'organisation puis refaire l'export :
+
+```sql
+update whatsapp_evenements set organisation_id = 'identifiant-de-l-organisation' where id = 'identifiant-de-l-evenement' and organisation_id is null;
+```
+
+Une ligne qui ne correspond à aucun numéro reste à la plateforme. Elle est effacée au plus tard après 90 jours (`purger_whatsapp`).
 
 Pour remettre un client dont les données sont abîmées mais présentes, il faut d'abord les effacer : aucun outil ne le fait encore (voir `../exploitation.md`).
 
