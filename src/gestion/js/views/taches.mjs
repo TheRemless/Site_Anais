@@ -5,7 +5,7 @@ import { aujourdhui, formatDate } from "../calc.mjs";
 import { vide, lienDossier } from "./commun.mjs";
 import { reportsProposes } from "../feuille-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { MOUVEMENT, erreurTitre, suppressionsDifferees, changeAilleurs } from "../taches-calc.mjs";
+import { MOUVEMENT, erreurTitre, suppressionsDifferees, changeAilleurs, pileAnnulable } from "../taches-calc.mjs";
 import { redessiner, animerSortie, repriseDe, garderFoyer } from "../taches-mouvement.mjs";
 import { suivreErreurs, boutonEnCours } from "../erreurs-formulaire.mjs";
 import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE } from "../formulaires-calc.mjs";
@@ -58,32 +58,43 @@ export const classe = (t, ajd) => (t.fait ? "" : t.echeance && t.echeance < ajd 
 
 const ajouterJours = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + n * 86400000).toISOString().slice(0, 10);
 
-// La dernière action annulable, aussi au clavier (Cmd+Z ou Ctrl+Z sur le même écran, hors d'un champ de texte) tant que « Annuler » est proposé.
-let derniere = null;
-function proposerAnnulation(message, faire) {
-  let faite = false;
-  const une = () => {
-    if (faite) return;
-    faite = true;
-    if (derniere && derniere.faire === une) derniere = null;
-    faire();
+// Les actions annulables : un seul message, « Annuler » défait la dernière (aussi par Cmd+Z ou Ctrl+Z, hors d'un champ de texte).
+const RESUMES = {
+  faite: (n) => (n === 1 ? tr("Tâche faite.") : tr("{n} tâches faites.", { n })),
+  remise: (n) => (n === 1 ? tr("Tâche remise à faire.") : tr("{n} tâches remises à faire.", { n })),
+  supprimee: (n) => (n === 1 ? tr("Tâche supprimée.") : tr("{n} tâches supprimées.", { n })),
+  mixte: (n) => tr("{n} actions sur les tâches.", { n }),
+};
+function afficherMessage({ n, genre }, annuler, parti) {
+  toast(RESUMES[genre](n), false, { action: tr("Annuler l'action"), faire: annuler });
+  const zone = document.getElementById("toasts");
+  const message = zone.lastElementChild;
+  const guet = new MutationObserver(() => {
+    if (message.isConnected) return;
+    guet.disconnect();
+    parti();
+  });
+  guet.observe(zone, { childList: true });
+  return {
+    retirer() {
+      guet.disconnect();
+      message.remove();
+    },
   };
-  derniere = { faire: une, ecran: location.hash, jusqua: Date.now() + MOUVEMENT.annulation };
-  toast(message, false, { action: tr("Annuler l'action"), faire: une });
 }
+const actions = pileAnnulable({ afficher: afficherMessage });
 if (typeof window !== "undefined" && typeof document !== "undefined") {
   // Page quittée ou mise en arrière-plan : les suppressions en attente partent (un téléphone ne rend pas toujours la main ensuite).
   window.addEventListener("pagehide", () => suppressions.vider());
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && suppressions.vider());
   document.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== "z") return;
-    if (!derniere || Date.now() > derniere.jusqua || location.hash !== derniere.ecran) return;
+    const derniere = actions.derniere();
+    // Sur l'écran de l'action ou un écran qui montre des tâches : ailleurs (éditeur de document), Cmd+Z a son propre sens.
+    if (!derniere || (location.hash !== derniere.ecran && !document.querySelector("#principal .taches-liste"))) return;
     if (e.target.matches?.('textarea, select, [contenteditable], input:not([type="checkbox"])') || document.querySelector(".modal-fond")) return;
     e.preventDefault();
-    // Le message de l'action annulée s'en va ; ceux d'avant gardent leur bouton.
-    const dernier = [...document.querySelectorAll(".toast-action")].pop();
-    if (dernier) dernier.closest(".toast").remove();
-    derniere.faire();
+    actions.annulerDerniere();
   });
 }
 
@@ -196,19 +207,20 @@ async function basculer(t, caseTache) {
     // L'écran a été redessiné pendant l'attente : la nouvelle ligne montre encore l'état visé.
     if (!li.isConnected) redessiner({ ecran });
   };
-  const reussi = () =>
-    proposerAnnulation(vise ? tr("Tâche faite.") : tr("Tâche remise à faire."), async () => {
-      const base = await lireTache(t.id);
-      if (base === undefined || (base && changeAilleurs(patch, base, ["fait"]))) return changeeAilleurs(ecran);
-      try {
-        await modifier("taches", t.id, avant);
-        toast(tr("Modification annulée."));
-        redessiner({ ecran, acteur: { id: t.id, role: "case", imposer: true } });
-      } catch (err) {
-        console.warn(err);
-        toast(messageEchec(err), true);
-      }
-    });
+  const annuler = async (restantes) => {
+    const base = await lireTache(t.id);
+    if (base === undefined || (base && changeAilleurs(patch, base, ["fait"]))) return changeeAilleurs(ecran);
+    try {
+      await modifier("taches", t.id, avant);
+      // Tant que d'autres actions restent annulables, leur message suffit.
+      if (!restantes) toast(tr("Modification annulée."));
+      redessiner({ ecran, acteur: { id: t.id, role: "case", imposer: true } });
+    } catch (err) {
+      console.warn(err);
+      toast(messageEchec(err), true);
+    }
+  };
+  const reussi = () => actions.ajouter({ genre: vise ? "faite" : "remise", ecran, annuler });
   const base = await lireTache(t.id);
   if (base === undefined || (base && changeAilleurs(avant, base, ["fait"]))) {
     remettre();
@@ -254,10 +266,14 @@ async function retirer(t, li) {
   ecransDeSuppression.set(t.id, ecran);
   vuesSupprimees.set(t.id, { ...t });
   const sortie = animerSortie(li);
-  proposerAnnulation(tr("Tâche supprimée."), () => {
-    if (!suppressions.annuler(t.id)) return toast(tr("La tâche est déjà supprimée."), true);
-    toast(tr("Suppression annulée."));
-    redessiner({ ecran, acteur: { id: t.id, role: "supprimer", imposer: true } });
+  actions.ajouter({
+    genre: "supprimee",
+    ecran,
+    annuler: (restantes) => {
+      if (!suppressions.annuler(t.id)) return toast(tr("La tâche est déjà supprimée."), true);
+      if (!restantes) toast(tr("Suppression annulée."));
+      redessiner({ ecran, acteur: { id: t.id, role: "supprimer", imposer: true } });
+    },
   });
   if (sortie) await fini(sortie);
   // Annulée pendant le fondu : l'annulation a déjà redessiné l'écran.

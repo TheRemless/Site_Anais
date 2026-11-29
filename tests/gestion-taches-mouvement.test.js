@@ -83,6 +83,33 @@ test("deux appareils : un changement fait ailleurs se voit avant d'écrire, un v
   assert.equal(changeAilleurs({ fait: true }, { ...vue, fait: true, titre: "autre" }, ["fait"]), false);
 });
 
+// Un message factice : ce qu'il affiche, et de quoi le faire partir tout seul.
+function messages() {
+  const vus = [];
+  return { vus, afficher: (resume, annuler, parti) => { const m = { resume, annuler, parti, retire: false, retirer() { this.retire = true; } }; vus.push(m); return m; } };
+}
+
+test("un seul message : remplacé à chaque action, « Annuler » défait la dernière", async () => {
+  const { pileAnnulable } = await calc();
+  const { vus, afficher } = messages();
+  const pile = pileAnnulable({ afficher });
+  const journal = [];
+  const action = (genre, nom) => ({ genre, annuler: (n) => journal.push(`annulé ${nom}, reste ${n}`), valider: () => journal.push(`définitif ${nom}`) });
+  pile.ajouter(action("faite", "a"));
+  pile.ajouter(action("faite", "b"));
+  assert.deepEqual(vus.map((m) => [m.resume.n, m.resume.genre, m.retire]), [[1, "faite", true], [2, "faite", false]]);
+  vus[0].parti();
+  assert.deepEqual(journal, [], "un message remplacé ne valide rien");
+  pile.ajouter(action("supprimee", "c"));
+  assert.equal(vus.at(-1).resume.genre, "mixte");
+  assert.equal(pile.annulerDerniere(), true);
+  assert.deepEqual(journal, ["annulé c, reste 2"]);
+  assert.deepEqual([vus.at(-1).resume.n, vus.at(-1).resume.genre], [2, "faite"]);
+  vus.at(-1).parti();
+  assert.deepEqual(journal.slice(1), ["définitif a", "définitif b"]);
+  assert.equal(pile.annulerDerniere(), false);
+});
+
 test("curseur : la ligne suivante encore affichée, sinon la précédente, sinon aucune", async () => {
   const { ligneSuivante } = await calc();
   const ordre = ["a", "b", "c", "d"];

@@ -10,6 +10,49 @@ export const erreurTitre = (titre) => (String(titre ?? "").trim() ? "" : tr("Ind
 export const CHAMPS_TACHE = ["titre", "description", "echeance", "assignee_id", "fait"];
 export const changeAilleurs = (vue, base, champs = CHAMPS_TACHE) => champs.some((c) => (vue[c] || "") !== (base[c] || ""));
 
+// Un seul message « Annuler » à la fois pour toutes les actions sur les tâches : il est remplacé à chaque nouvelle action et « Annuler »
+// défait la dernière. `afficher(resume, annuler, parti)` montre le message et rend { retirer() } ; `parti()` s'appelle quand il s'en va
+// de lui-même : les actions qu'il couvrait sont alors définitives (`valider`).
+export function pileAnnulable({ afficher }) {
+  let pile = [];
+  let message = null;
+  const oter = () => {
+    const m = message;
+    message = null;
+    if (m) m.retirer();
+  };
+  function montrer() {
+    oter();
+    if (!pile.length) return;
+    const genres = new Set(pile.map((a) => a.genre));
+    let moi = null;
+    moi = afficher({ n: pile.length, genre: genres.size === 1 ? pile[0].genre : "mixte" }, annulerDerniere, () => {
+      if (message !== moi) return;
+      const couvertes = pile;
+      pile = [];
+      message = null;
+      for (const a of couvertes) a.valider && a.valider();
+    });
+    message = moi;
+  }
+  function annulerDerniere() {
+    const action = pile.pop();
+    if (!action) return false;
+    oter();
+    action.annuler(pile.length);
+    montrer();
+    return true;
+  }
+  return {
+    ajouter(action) {
+      pile.push(action);
+      montrer();
+    },
+    annulerDerniere,
+    derniere: () => pile[pile.length - 1] || null,
+  };
+}
+
 // Suppression annulable : la tâche est masquée tout de suite et n'est retirée de la base qu'après le délai. « Annuler » avant ce délai ne
 // perd rien (aucune écriture n'a eu lieu). Un échec la fait revenir. `planifier` et `deplanifier` sont remplaçables dans les tests.
 export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, delai = MOUVEMENT.annulation, planifier = (f, ms) => setTimeout(f, ms), deplanifier = (m) => clearTimeout(m) }) {
