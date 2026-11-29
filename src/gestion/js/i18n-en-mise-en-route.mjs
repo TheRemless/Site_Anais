@@ -2,6 +2,8 @@
 // (i18n-en.mjs) sans remplacer une clé déjà là.
 export const EN_MISE_EN_ROUTE = {
   "Mise en route": "Getting started",
+  "Votre agence est prête": "Your agency is ready",
+  "Les étapes obligatoires sont faites. Vous pouvez travailler sur vos vrais dossiers.": "The required steps are done. You can work on your real files.",
   "Facultatif": "Optional",
   "C'est réglé": "Mark as done",
   "Masquer la liste": "Hide the list",

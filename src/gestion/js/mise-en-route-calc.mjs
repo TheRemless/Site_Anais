@@ -23,7 +23,7 @@ export const ETAPES = [
 const PAR_CLE = Object.fromEntries(ETAPES.map((d, i) => [d.etape, { ...d, ordre: i }]));
 export const definition = (etape) => PAR_CLE[etape] || null;
 // Lignes d'état ajoutées par la base en fin de liste : jamais affichées comme étapes.
-const ETATS = new Set(["pret", "liste_masquee"]);
+const ETATS = new Set(["pret", "liste_masquee", "pret_vu"]);
 
 const texte = (x) => String(x ?? "").trim() !== "";
 const compte = (x) => (Array.isArray(x) ? x.length : Number(x) || 0);
@@ -89,6 +89,7 @@ export function listeAccueil(lignes, { entiteId = null, partenaires = false, sit
   return {
     pret: etat("pret"),
     masquee: etat("liste_masquee"),
+    pretVu: etat("pret_vu"),
     etapes: visibles,
     faites: visibles.filter((l) => l.fait).length,
     restantes: obligatoires.filter((l) => !l.fait).length,
@@ -102,3 +103,5 @@ export function listeAccueil(lignes, { entiteId = null, partenaires = false, sit
 
 // La liste s'affiche tant que l'organisation n'est pas prête et que l'administrateur ne l'a pas masquée.
 export const listeVisible = (accueil) => !!accueil && !accueil.pret && !accueil.masquee && accueil.etapes.length > 0;
+// Une fois prête, un message dit que c'est fini et propose la suite, jusqu'à ce que l'administrateur le ferme (R381-06).
+export const messagePret = (accueil) => !!accueil && accueil.pret && !accueil.pretVu;

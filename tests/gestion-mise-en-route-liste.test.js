@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { calculerEtapes, estPrete, listeAccueil, listeVisible, ETAPES } from "../src/gestion/js/mise-en-route-calc.mjs";
+import { calculerEtapes, estPrete, listeAccueil, listeVisible, messagePret, ETAPES } from "../src/gestion/js/mise-en-route-calc.mjs";
 import { departModele } from "../src/gestion/js/modeles-metier.mjs";
 import { EN } from "../src/gestion/js/i18n-en.mjs";
 
@@ -160,4 +160,12 @@ test("R381-03 : chaque aide vers Réglages nomme un onglet qui existe dans l'éc
     assert.ok(cites.length, `l'aide de ${d.etape} nomme un onglet`);
     for (const c of cites) assert.ok(onglets.includes(c), `${d.etape} : onglet « ${c} » introuvable dans ${onglets.join(", ")}`);
   }
+});
+
+test("R381-06 : une fois prête, un message unique propose la suite, jusqu'à ce qu'il soit fermé", () => {
+  const l = (pret, vu) => [{ etape: "essai", entite_id: null, obligatoire: true, fait: true }, { etape: "pret", entite_id: null, obligatoire: false, fait: pret }, { etape: "pret_vu", entite_id: null, obligatoire: false, fait: vu }];
+  assert.equal(messagePret(listeAccueil(l(true, false))), true);
+  assert.equal(messagePret(listeAccueil(l(true, true))), false);
+  assert.equal(messagePret(listeAccueil(l(false, false))), false);
+  assert.deepEqual(listeAccueil(l(true, false)).etapes.map((x) => x.etape), ["essai"], "pret_vu n'est pas une étape affichée");
 });

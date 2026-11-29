@@ -17,15 +17,16 @@ begin;
 -- 1. Date du passage à « prêt ». Lue par les membres avec le reste de l'organisation, jamais écrite par eux (pas dans le grant update).
 alter table organisations add column if not exists pret_le timestamptz;
 
--- 2. Étapes humaines confirmées. Une étape d'entreprise porte son entreprise, la liste masquée porte l'organisation seule.
+-- 2. Étapes humaines confirmées. Une étape d'entreprise porte son entreprise ; la liste masquée et le message « prête » fermé
+-- (pret_vu) portent l'organisation seule.
 create table if not exists mise_en_route_etapes (
   id uuid primary key default gen_random_uuid(),
   organisation_id uuid not null references organisations (id) on delete cascade,
   entite_id uuid references entites (id) on delete cascade,
-  etape text not null check (etape in ('taxes', 'numerotation', 'liste_masquee')),
+  etape text not null check (etape in ('taxes', 'numerotation', 'liste_masquee', 'pret_vu')),
   fait_le timestamptz not null default now(),
   fait_par uuid default auth.uid(),
-  check ((etape = 'liste_masquee') = (entite_id is null))
+  check ((etape in ('liste_masquee', 'pret_vu')) = (entite_id is null))
 );
 create unique index if not exists mise_en_route_etapes_une on mise_en_route_etapes (organisation_id, etape, coalesce(entite_id, '00000000-0000-0000-0000-000000000000'::uuid));
 alter table mise_en_route_etapes enable row level security;
@@ -112,7 +113,8 @@ $$;
 revoke all on function mise_en_route_texte(jsonb, text[]), mise_en_route_whatsapp(uuid), mise_en_route_calcul(uuid) from public, anon, authenticated;
 
 -- 4. Ce que l'accueil et l'éditeur lisent. Pose pret_le la première fois que tout l'obligatoire est fait (jamais retiré ensuite).
--- Deux lignes d'état en fin de liste : 'pret' (organisation prête) et 'liste_masquee' (l'administrateur a masqué la liste).
+-- Trois lignes d'état en fin de liste : 'pret' (organisation prête), 'liste_masquee' (l'administrateur a masqué la liste) et
+-- 'pret_vu' (le message « prête » a été fermé).
 create or replace function etat_mise_en_route(p_org uuid default null)
 returns table (etape text, entite_id uuid, obligatoire boolean, fait boolean)
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
@@ -134,7 +136,9 @@ begin
   return query
     select c.etape, c.entite_id, c.obligatoire, c.fait from mise_en_route_calcul(v_org) c
     union all select 'pret', null::uuid, false, v_pret is not null
-    union all select 'liste_masquee', null::uuid, false, exists (select 1 from mise_en_route_etapes m where m.organisation_id = v_org and m.etape = 'liste_masquee');
+    union all select 'liste_masquee', null::uuid, false, exists (select 1 from mise_en_route_etapes m where m.organisation_id = v_org and m.etape = 'liste_masquee')
+    -- Message « votre agence est prête » fermé (R381-06).
+    union all select 'pret_vu', null::uuid, false, exists (select 1 from mise_en_route_etapes m where m.organisation_id = v_org and m.etape = 'pret_vu');
 end
 $$;
 revoke all on function etat_mise_en_route(uuid) from public, anon;
@@ -147,8 +151,8 @@ declare
   v_org uuid := mon_organisation();
 begin
   if v_org is null or not est_super_admin() then raise exception 'Accès refusé' using errcode = '42501'; end if;
-  if p_etape not in ('taxes', 'numerotation', 'liste_masquee') then raise exception 'Étape inconnue' using errcode = '22023'; end if;
-  if (p_etape = 'liste_masquee') <> (p_entite is null) then raise exception 'Entreprise attendue pour cette étape' using errcode = '22023'; end if;
+  if p_etape not in ('taxes', 'numerotation', 'liste_masquee', 'pret_vu') then raise exception 'Étape inconnue' using errcode = '22023'; end if;
+  if (p_etape in ('liste_masquee', 'pret_vu')) <> (p_entite is null) then raise exception 'Entreprise attendue pour cette étape' using errcode = '22023'; end if;
   if p_entite is not null and not exists (select 1 from entites x where x.id = p_entite and x.organisation_id = v_org) then
     raise exception 'Accès refusé' using errcode = '42501';
   end if;
@@ -174,5 +178,11 @@ grant execute on function cocher_mise_en_route(text, uuid, boolean) to authentic
 update organisations o set pret_le = now()
 where o.pret_le is null and o.created_at < timestamptz '2026-11-30 00:00:00+00'
   and exists (select 1 from entites en join dossiers d on d.entite_id = en.id where en.organisation_id = o.id);
+-- Ces organisations travaillent déjà : le message « votre agence est prête » ne leur est jamais montré.
+insert into mise_en_route_etapes (organisation_id, entite_id, etape)
+select o.id, null, 'pret_vu' from organisations o
+where o.pret_le is not null and o.created_at < timestamptz '2026-11-30 00:00:00+00'
+  and exists (select 1 from entites en join dossiers d on d.entite_id = en.id where en.organisation_id = o.id)
+on conflict (organisation_id, etape, coalesce(entite_id, '00000000-0000-0000-0000-000000000000'::uuid)) do nothing;
 
 commit;

@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC ? (process.env.GESTION_SRC.startsWith("file:") ? new URL(process.env.GESTION_SRC.replace(/\/?$/, "/")) : pathToFileURL(process.env.GESTION_SRC.replace(/\/?$/, "/"))) : new URL("../../src/gestion/js/", import.meta.url);
 const { departModele, codeCourt } = await import(new URL("modeles-metier.mjs", SRC));
-const { calculerEtapes, estPrete, listeAccueil, listeVisible } = await import(new URL("mise-en-route-calc.mjs", SRC));
+const { calculerEtapes, estPrete, listeAccueil, listeVisible, messagePret } = await import(new URL("mise-en-route-calc.mjs", SRC));
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = `
@@ -74,6 +74,7 @@ const lu = await etat(adminA, A);
 ok(lu.ok && ligne(lu.rows, "pret").fait, "son administrateur lit « prête »");
 const accA = listeAccueil(lu.rows || [], { entiteId: entA[0] });
 ok(!listeVisible(accA), "la liste n'apparaît pas sur son accueil");
+ok(ligne(lu.rows, "pret_vu").fait && !messagePret(accA), "ni le message « prête » (R381-06 : la reprise le marque vu)");
 ok((await un("select string_agg(valeur::text, '|' order by entite_id) v from reglages")).v === reglagesAvant, "aucun réglage touché");
 const pretA = (await un("select pret_le::text p from organisations where id = $1", [A])).p;
 await db.exec(lire(MIG));
@@ -91,7 +92,7 @@ const eB = inst.rows[0].id;
 ok((await un("select pret_le from organisations where id = $1", [B])).pret_le === null, "l'agence neuve n'est pas prête");
 let vu = await etat(adminB, B);
 ok(vu.ok, "son administrateur lit son état " + (vu.err || ""));
-const etapes = vu.rows.filter((r) => !["pret", "liste_masquee"].includes(r.etape)).map((r) => r.etape);
+const etapes = vu.rows.filter((r) => !["pret", "liste_masquee", "pret_vu"].includes(r.etape)).map((r) => r.etape);
 ok(etapes.join() === "identite,logo,paiement,taxes,numerotation,catalogue,equipe,essai", "les étapes, dans l'ordre : " + etapes.join());
 ok(ligne(vu.rows, "identite", eB).fait === false && ligne(vu.rows, "catalogue", eB).fait === false, "identité incomplète (adresse vide) et catalogue d'exemple sans prix : à faire");
 ok(!ligne(vu.rows, "whatsapp"), "sans l'option WhatsApp, pas d'étape WhatsApp");
@@ -144,6 +145,9 @@ vu = await etat(adminB, B);
 ok(ligne(vu.rows, "pret").fait, "à la lecture suivante, l'agence est prête, sans geste de l'éditeur");
 ok((await un("select pret_le from organisations where id = $1", [B])).pret_le !== null, "organisations.pret_le est posée");
 ok(!listeVisible(listeAccueil(vu.rows, { entiteId: eB })), "la liste disparaît de l'accueil");
+ok(messagePret(listeAccueil(vu.rows, { entiteId: eB })), "à la place, le message « votre agence est prête » (R381-06)");
+ok((await essaie(adminB, "select cocher_mise_en_route('pret_vu')")).ok && !messagePret(listeAccueil((await etat(adminB, B)).rows, { entiteId: eB })), "fermé, il ne revient plus");
+ok(!(await essaie(adminB, "select cocher_mise_en_route('pret_vu', $1)", [eB])).ok, "le message fermé ne porte pas d'entreprise");
 ok(!ligne(vu.rows, "logo", eB).fait, "l'étape facultative du logo reste à faire sans bloquer");
 ok(ligne((await etat(editeur, B)).rows, "pret").fait, "l'éditeur voit l'agence prête");
 await essaie(adminB, "select cocher_mise_en_route('numerotation', $1, false)", [eB]);
@@ -205,7 +209,7 @@ ok(!ligne(vD.rows, "identite", eD2) && ligne(vD.rows, "pret").fait, "désactivé
 
 console.log("== La règle SQL et mise-en-route-calc.mjs donnent les mêmes étapes ==");
 for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {
-  const base = (await etat(admin, org)).rows.filter((r) => !["pret", "liste_masquee"].includes(r.etape));
+  const base = (await etat(admin, org)).rows.filter((r) => !["pret", "liste_masquee", "pret_vu"].includes(r.etape));
   const ents = (await db.query("select id, actif, publie_site from entites where organisation_id = $1 order by created_at, id", [org])).rows;
   const entreprises = [];
   for (const { id, actif, publie_site } of ents) {

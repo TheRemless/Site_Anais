@@ -7,7 +7,7 @@ import { reglagesIncomplets } from "../defauts.mjs";
 import { CONFIG } from "../config.mjs";
 import { h, toast, confirmer } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { listeAccueil, listeVisible } from "../mise-en-route-calc.mjs";
+import { listeAccueil, listeVisible, messagePret } from "../mise-en-route-calc.mjs";
 import { resumerEtapes } from "./commun.mjs";
 
 // Appel d'une fonction de la base avec la session ouverte. Le magasin (store-supabase.mjs) n'a pas d'appel générique et appartient à
@@ -92,6 +92,14 @@ export async function sectionMiseEnRoute() {
     return h("p", { class: "bandeau-info mise-en-route-masquee", role: "status" },
       pluriel(acc.restantes, N_("Mise en route masquée : il reste {n} étape obligatoire. "), N_("Mise en route masquée : il reste {n} étapes obligatoires. ")),
       h("button", { class: "lien", type: "button", onclick: (e) => cocher("liste_masquee", null, false, e.currentTarget) }, tr("Afficher la liste")));
+  }
+  if (messagePret(acc)) {
+    return h("section", { class: "mise-en-route", "aria-labelledby": "titre-mise-en-route" },
+      h("h2", { id: "titre-mise-en-route" }, tr("Votre agence est prête")),
+      h("p", { class: "sous" }, tr("Les étapes obligatoires sont faites. Vous pouvez travailler sur vos vrais dossiers.")),
+      h("p", { class: "entete-actions" },
+        h("a", { class: "bouton principal", href: "#/dossiers/nouveau" }, tr("Nouveau dossier")),
+        h("button", { class: "secondaire", type: "button", onclick: (e) => cocher("pret_vu", null, true, e.currentTarget) }, tr("Fermer"))));
   }
   if (!listeVisible(acc)) return bandeauReglages();
   const liste = h("ul", { class: "etapes" }, acc.etapes.map(ligneEtape));
