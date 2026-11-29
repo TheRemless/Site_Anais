@@ -355,3 +355,14 @@ test("migration 157 : pays et devise dans des listes fermées ISO, locale BCP 47
   assert.equal(E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: "es-419", devise: null }).locale, "es-419", "l'écran accepte la même forme");
   assert.equal(E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: "zh-Hant-TW", devise: null }).locale, "zh-Hant-TW");
 });
+
+test("Administration : le fuseau enregistré est toujours proposé, « Enregistrer » sans rien toucher le renvoie tel quel (AU-05, R375-11)", () => {
+  const a = lire("src/gestion/js/views/admin.mjs");
+  const courts = a.match(/const FUSEAUX_COURTS = \[[^\]]*\];/)[0];
+  const src = a.match(/const fuseaux = \(actuel = ""\) => \{[\s\S]*?\n\};/)[0];
+  const fuseaux = new Function(`${courts}\n${src}\nreturn fuseaux;`)();
+  for (const z of ["UTC", "Asia/Bangkok", "Europe/Lisbon", "America/Nuuk"]) assert.ok(fuseaux(z).includes(z), z);
+  assert.equal(new Set(fuseaux("UTC")).size, fuseaux("UTC").length, "sans doublon");
+  assert.match(a, /fuseaux\(o\.fuseau\)/, "la liste reçoit le fuseau de la ligne lue");
+  assert.match(a, /fuseau: fuseau\.value/, "le formulaire renvoie la valeur choisie, donc celle de la base si rien n'a bougé");
+});
