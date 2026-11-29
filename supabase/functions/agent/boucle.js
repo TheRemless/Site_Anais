@@ -2,6 +2,7 @@
 // l'écran sont passés en paramètres. Le même code sert à la fonction Supabase (index.ts) et au jeu d'essai (scripts/eval-agent).
 import { DUREE_MAX_MS, TOURS_MAX, parametres, texteVisible } from "./prompt.js";
 import { executer, outilsDuContexte } from "./outils.js";
+import { OUTIL_AMELIORATION, outilsSelonEditrice } from "./editrice.js";
 
 // anthropic : le client du SDK (anthropic.beta.messages.stream).
 // messages  : l'historique au format de l'API, complété en place (message de la personne déjà ajouté par l'appelant).
@@ -21,7 +22,9 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     }
     // La boîte WhatsApp passe sa propre liste (outils) : elle remplace celle des droits. Sinon, celle des droits de la personne ; en espace
     // unifié Secret et Taxi, celle des deux entreprises (outils.js, outilsDuContexte).
-    const stream = anthropic.beta.messages.stream(parametres({ modele, systeme, appris, contexte, messages, outils: outilsDuContexte(ctx), ...(outils ? { outils } : {}) }));
+    // Hors de l'organisation éditrice (ctx.editrice === false), la demande d'amélioration de l'outil n'existe pas (editrice.js, AS-01).
+    const liste = outilsSelonEditrice(outils || outilsDuContexte(ctx), ctx?.editrice !== false);
+    const stream = anthropic.beta.messages.stream(parametres({ modele, systeme, appris, contexte, messages, outils: liste }));
     for await (const ev of stream) {
       if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") await envoyer({ t: "texte", delta: ev.delta.text });
     }
@@ -47,7 +50,7 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     // Les outils d'un même tour s'exécutent ensemble ; leurs résultats repartent dans un seul message.
     const resultats = await Promise.all(
       appelsOutils.map(async (b) => {
-        if (outils && !outils.some((o) => o.name === b.name)) return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify({ erreur: "outil_non_permis" }), is_error: true };
+        if ((outils && !outils.some((o) => o.name === b.name)) || (b.name === OUTIL_AMELIORATION && ctx?.editrice === false)) return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify({ erreur: "outil_non_permis" }), is_error: true };
         await envoyer({ t: "etape", outil: b.name });
         const r = await executer(b.name, b.input, ctx, memo);
         if (r.panne) console.error("agent : outil", b.name, r.panne);

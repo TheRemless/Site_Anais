@@ -36,6 +36,7 @@
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { estEditrice } from "./editrice.js";
 import { lireReprise, attendReponse, lireEnvoi, dejaRecu } from "./reprise.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
@@ -173,7 +174,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
   const userId = qui.user.id;
 
-  const [regl, perms, echanges, mois, ent, budget] = await Promise.all([
+  const [regl, perms, echanges, mois, ent, budget, editeurs, organisations] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
     admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("usage", "agent").gte("cree_le", debutJourBangkok()),
@@ -182,6 +183,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     sb.from("entites").select("nom, organisation_id, slug").eq("id", entiteId).maybeSingle(),
     // Le plafond réglé par Jérémy (migration 54) ; sans la table, le secret AGENT_PLAFOND_MOIS_USD, sinon 50 $.
     admin.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
+    // L'organisation éditrice (editrice.js, AS-01) : les comptes éditeurs et les organisations, quelques lignes.
+    admin.from("profils").select("user_id, organisation_id, plateforme, actif, created_at").eq("plateforme", true),
+    admin.from("organisations").select("id, created_at"),
   ]);
   if (regl.error || perms.error || echanges.error || mois.error) return json({ erreur: "base" }, 500);
   if (ent.error) console.error("agent : entreprise", ent.error.message);
@@ -1152,7 +1156,10 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // « dossier » (whatsapp.js, telephoneDeCarte), jamais une forme raccourcie par le modèle (26.11.2026).
   // Seulement un contact de client (telephoneDeConversation, relecture de la PR 355) : ni partenaire, ni apporteur, ni contact personnel.
   const telephoneWa = waLiee && !contactApporteur(waLiee) ? telephoneDeConversation(waLiee) : "";
-  const ctx = { itineraire, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}) };
+  // Hors de l'organisation éditrice, pas de demande d'amélioration de l'outil (issue publique chez l'éditeur) : boucle.js la retire.
+  if (editeurs.error || organisations.error) console.error("agent : organisation éditrice", (editeurs.error || organisations.error)?.message);
+  const editrice = estEditrice(ent.data?.organisation_id || null, editeurs.error || organisations.error ? null : { profils: editeurs.data || [], organisations: organisations.data || [] });
+  const ctx = { editrice, itineraire, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 
   const debut = Date.now();

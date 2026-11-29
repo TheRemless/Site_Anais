@@ -84,6 +84,8 @@ function erreurTexte(code, detail = null) {
 // Demandes d'amélioration (fonction « ameliorations ») : motifs d'un refus et statut de chaque demande.
 const ERREURS_AMELIORATION = {
   reserve_admin: N_("Seule une administratrice peut demander une amélioration."),
+  // AS-01 : la demande part chez l'éditeur du logiciel, en public ; une agence cliente n'en envoie pas.
+  reserve_editrice: N_("Les demandes d'amélioration se font auprès du support : rien n'est parti."),
   carte_introuvable: N_("Cette proposition n'existe plus."),
   deja_decidee: N_("Cette demande a déjà été envoyée ou écartée."),
   limite_du_jour: N_("Assez de demandes pour aujourd'hui : envoyez celle-ci demain."),
@@ -110,10 +112,10 @@ const MOTIFS_TEXTE = {
 };
 const STATUTS_AMELIORATION = {
   envoyee: N_("Envoyée, en préparation"),
-  pr_prete: N_("Prête, Jérémy relit"),
+  pr_prete: N_("Prête, en relecture"),
   en_ligne: N_("Acceptée, en ligne"),
   refusee: N_("Non retenue"),
-  echec: N_("En attente de Jérémy"),
+  echec: N_("En attente de l'éditeur"),
 };
 
 const AVERTISSEMENTS = {
