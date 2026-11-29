@@ -79,7 +79,8 @@
    "Krabi": 1,
    "Phuket": 1,
    "THB": 1,
-   "CHF": 1
+   "CHF": 1,
+   "Bangkok": 1
   },
   "supabase/functions/agent/discussion-pleine.js": {
    "THB": 1
@@ -103,21 +104,25 @@
   "supabase/functions/agent/outils.js": {
    "Lanta": 11,
    "Krabi": 3,
-   "Nani": 9,
+   "Nani": 10,
    "Mr Brown": 1,
    "VIP Taxi": 1,
    "Phuket": 1,
    "Thaïlande": 1,
-   "THB": 2,
-   "CHF": 2
+   "THB": 3,
+   "CHF": 3,
+   "Anaïs": 2,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/agent/page-carnet.js": {
-   "Lanta": 1
+   "Lanta": 1,
+   "Anaïs": 1
   },
   "supabase/functions/agent/planifier.js": {
-   "Lanta": 2,
-   "Krabi": 2,
-   "Phuket": 2
+   "Lanta": 14,
+   "Krabi": 15,
+   "Phuket": 9,
+   "Saladan": 1
   },
   "supabase/functions/agent/prompt.js": {
    "Jérémy": 2,
@@ -125,7 +130,7 @@
    "GitHub": 1
   },
   "supabase/functions/agent/temps.js": {
-   "Lanta": 2,
+   "Lanta": 3,
    "Krabi": 1,
    "Thaïlande": 1,
    "Bangkok": 1,
@@ -133,22 +138,26 @@
   },
   "supabase/functions/agent/whatsapp-lecture.js": {
    "+07:00": 2,
-   "Nani": 3
+   "Nani": 3,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/agent/whatsapp.js": {
-   "Nani": 1
+   "Nani": 1,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/ameliorations/calc.js": {
    "Anaïs": 1,
    "GitHub": 2,
-   "Jérémy": 3
+   "Jérémy": 3,
+   "THB": 2,
+   "CHF": 2
   },
   "supabase/functions/ameliorations/envoi.js": {
    "GitHub": 1
   },
   "supabase/functions/ameliorations/index.ts": {
    "Zwald": 1,
-   "GitHub": 4
+   "GitHub": 5
   },
   "supabase/functions/assistant/brochure.js": {
    "Lanta": 3,
@@ -158,17 +167,22 @@
    "THB": 1
   },
   "supabase/functions/assistant/budget.js": {
-   "Anthropic": 6
+   "Anthropic": 6,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/assistant/calc.js": {
-   "THB": 1
+   "THB": 3,
+   "CHF": 2,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/assistant/index.ts": {
    "Zwald": 1
   },
   "supabase/functions/assistant/itineraire.js": {
    "Thaïlande": 2,
-   "THB": 1
+   "THB": 1,
+   "Nani": 1,
+   "Anaïs": 2
   },
   "supabase/functions/demande-site/calc.js": {
    "Zwald": 2,
@@ -187,7 +201,7 @@
    "Asia/Bangkok": 1
   },
   "supabase/functions/rappels/index.ts": {
-   "GitHub": 3
+   "GitHub": 4
   },
   "supabase/functions/whatsapp-envoi/calc.js": {
    "Telnyx": 2
@@ -206,16 +220,23 @@
    "Telnyx": 3
   },
   "supabase/functions/whatsapp/etapes.js": {
-   "ZTP": 1
+   "ZTP": 1,
+   "THB": 1,
+   "CHF": 1
   },
   "supabase/functions/whatsapp/index.ts": {
    "Telnyx": 7
+  },
+  "supabase/functions/whatsapp/manquants.js": {
+   "THB": 1,
+   "CHF": 1
   },
   "supabase/functions/whatsapp/nuit.js": {
    "Thaïlande": 2,
    "Bangkok": 1,
    "Asia/Bangkok": 1,
-   "Telnyx": 1
+   "Telnyx": 1,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/whatsapp/nuit.ts": {
    "Telnyx": 3
@@ -230,7 +251,8 @@
    "Secret Travel": 1,
    "VIP Taxi": 1,
    "Lanta": 2,
-   "Anaïs": 1
+   "Anaïs": 1,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/whatsapp/reponse.ts": {
    "Anthropic": 1,
@@ -239,13 +261,19 @@
   },
   "supabase/functions/whatsapp/suivi.js": {
    "Nani": 2,
-   "Lanta": 1
+   "Lanta": 1,
+   "THB": 1,
+   "CHF": 1,
+   "UTC+7 chiffré": 1
   },
   "supabase/functions/whatsapp/ton.js": {
-   "Nani": 2
+   "Nani": 2,
+   "Bangkok": 1
   },
   "supabase/functions/whatsapp/type-contact.js": {
-   "Nani": 8
+   "Nani": 8,
+   "THB": 1,
+   "CHF": 1
   }
  },
  "G2": {

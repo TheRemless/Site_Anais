@@ -53,6 +53,17 @@ test("G1 fonctions : toutes les chaînes, ni les commentaires, ni les imports, n
   assert.deepEqual(fonction('const m = "anthropic";', "supabase/functions/_socle/tarifs-ia.js"), []);
 });
 
+test("G1 : le fuseau et l'indicatif en chiffres, en expression régulière ou coupés en morceaux, et le SQL à venir", () => {
+  for (const c of ["const d = 25200;", "const d = 25200_000;", "const d = 7 * 3600 * 1000;", "const d = 3600e3 * 7;"]) assert.deepEqual(fonction(c), ["UTC+7 chiffré"], c);
+  assert.deepEqual(fonction('const f = "+0700", g = "GMT+7";'), ["+07:00", "UTC+7"]);
+  for (const c of ["const r = /^\\+66/;", "const r = /^66/;", 't.startsWith("66");', 'const i = "66";']) assert.deepEqual(fonction(c), ["+66"], c);
+  assert.deepEqual(fonction('const q = "Na" + "ni";'), ["Nani"]);
+  assert.deepEqual(front('tr("Demandez à Na" + "ni")'), ["Nani"]);
+  assert.deepEqual(fonction("const d = 17 * 3600; const n = 2520; const t = 66;"), []);
+  const sql = a.g1Sql("docs/gestion/migration-160-x.sql", "select now() at time zone 'Asia/Bangkok'; -- Nani\nselect 'THB', '+66', 'Zwald';");
+  assert.deepEqual(regles(sql), ["+66", "Asia/Bangkok", "Bangkok", "THB", "Zwald"]);
+});
+
 const g2 = (code) => regles(a.g2Js("src/gestion/js/essai.mjs", code));
 
 test("un marqueur ne couvre qu'une règle, sauf à les nommer, et chaque occurrence couverte se compte", () => {
@@ -73,6 +84,8 @@ test("G2 écran et fonctions : slugs comparés, filtrés ou listés, MARQUES et 
   for (const c of ['e.slug === ("samui")', 'e["slug"] === "samui"']) assert.deepEqual(g2(c), ["slug comparé"], c);
   assert.deepEqual(g2('q.filter("slug", "eq", "samui")'), ["slug filtré"]);
   assert.deepEqual(g2('const a = "123456781234123412341234567890ab"; const b = "12345678-90ab-cdef" + "-1234-567890abcdef";'), ["uuid", "uuid"]);
+  assert.deepEqual(g2('x = { "taxi": 1 }'), ["slug écrit"]);
+  assert.deepEqual(fonction('const T = { "lanta|krabi": 1 };'), ["Krabi", "Lanta"]);
   assert.deepEqual(g2('const t = "un taxi privé"; const s = "taxi_defaut"; const r = e.taxi ? 1 : 2;'), []);
   assert.deepEqual(g2('const ORG = "12345678-90ab-cdef-1234-567890abcdef";'), ["uuid"]);
   assert.deepEqual(g2('q.eq("slug", "taxi")'), ["slug filtré", "slug écrit"]);

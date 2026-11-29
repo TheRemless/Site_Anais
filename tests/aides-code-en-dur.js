@@ -57,7 +57,8 @@ function lireLexique(source) {
   jetons.forEach((j, i) => {
     const avant = jetons[i - 1]?.genre === "name" ? String(jetons[i - 1].valeur) : jetons[i - 1]?.genre;
     const estImport = avant === "from" || avant === "import" || (avant === "(" && String(jetons[i - 2]?.valeur) === "import");
-    if ((j.genre === "name" || j.genre === "string") && jetons[i + 1]?.genre === ":" && ["{", ","].includes(jetons[i - 1]?.genre)) cles.push({ valeur: String(j.valeur), ligne: j.ligne });
+    // Une clé écrite entre guillemets reste un texte : seules les clés nues sont rangées à part.
+    if (j.genre === "name" && jetons[i + 1]?.genre === ":" && ["{", ","].includes(jetons[i - 1]?.genre)) cles.push({ valeur: String(j.valeur), ligne: j.ligne });
     else if (j.genre === "regexp") motifs.push({ valeur: j.valeur.pattern, ligne: j.ligne, debut: j.debut });
     else if (j.genre === "string" || j.genre === "template") {
       if (estImport) return;
@@ -116,6 +117,14 @@ function parcourir(noeud, voir) {
 const TRADUCTIONS = new Set(["tr", "N_", "pluriel"]);
 const estTraduction = (n) => n.type === "CallExpression" && n.callee.type === "Identifier" && TRADUCTIONS.has(n.callee.name);
 
+// « "Na" + "ni" » se lit « Nani ».
+const texteColle = (n) => {
+  if (n.type === "Literal") return typeof n.value === "string" ? n.value : null;
+  if (n.type !== "BinaryExpression" || n.operator !== "+") return null;
+  const g = texteColle(n.left), d = texteColle(n.right);
+  return g === null || d === null ? null : g + d;
+};
+
 // Littéraux passés à tr(), N_() et pluriel(), y compris dans un ternaire, une concaténation ou un gabarit.
 function textesTraduits(ast, exclus = () => false) {
   const textes = [];
@@ -123,6 +132,8 @@ function textesTraduits(ast, exclus = () => false) {
     if (!estTraduction(n) || exclus(n)) return;
     const args = n.callee.name === "pluriel" ? n.arguments.slice(1, 3) : n.arguments.slice(0, 1);
     for (const a of args) {
+      const colle = texteColle(a);
+      if (colle !== null) { textes.push({ valeur: colle, ligne: a.loc.start.line, noeud: a }); continue; }
       parcourir(a, (x) => {
         if (x !== a && estTraduction(x)) return false; // lu à son tour
         if (x.type === "Literal" && typeof x.value === "string") textes.push({ valeur: x.value, ligne: x.loc.start.line });
@@ -164,8 +175,20 @@ const REGLES_G1 = [
   ["Zwald", partout("zwald")], ["Secret Travel", partout("secret travel")], ["VIP Taxi", partout("vip taxi")], ["ZTP", /(?<![a-z0-9])ztp(?![a-z0-9])/gi],
   ["Lanta", mot("lanta")], ["Krabi", mot("krabi")], ["Phuket", partout("phuket")], ["Thaïlande", partout("thailande?")], ["Bangkok", partout("bangkok")], ["Saladan", partout("saladan")], ["Klong Dao", partout("klong dao")],
   ["Anthropic", partout("anthropic")], ["Telnyx", partout("telnyx")], ["GitHub", partout("github")], ["Supabase", partout("supabase")],
-  ["Asia/Bangkok", partout("asia/bangkok")], ["+07:00", partout("\\+07:00")], ["UTC+7", partout("utc\\+7")], ["+66", partout("\\+66")], ["THB", /\bTHB\b/gi], ["CHF", /\bCHF\b/gi], ["TWINT", partout("twint")], ["PostFinance", partout("postfinance")],
+  ["Asia/Bangkok", partout("asia/bangkok")], ["+07:00", partout("\\+07(?::?00)?(?![0-9])")], ["UTC+7", partout("(?:utc|gmt)\\s*\\+\\s*0?7(?![0-9])")], ["+66", partout("\\+66")], ["THB", /\bTHB\b/gi], ["CHF", /\bCHF\b/gi], ["TWINT", partout("twint")], ["PostFinance", partout("postfinance")],
 ];
+// Le fuseau et l'indicatif écrits en chiffres ou en code, sans le texte « +07:00 » ni « +66 ».
+const REGLES_G1_CODE = [
+  ["UTC+7 chiffré", /(?<![\w.])25_?200(?:_?000)?(?![\w])|(?<![\w.])7\s*\*\s*(?:3_?600(?:_?000|e3)?|60\s*\*\s*60|36e5)(?![\d_])|(?<![\w.])(?:36e5|3_?600(?:_?000|e3)?|60\s*\*\s*60)\s*\*\s*7(?![\w.])/g],
+];
+// Une expression régulière lue sans ses barres obliques inverses (« /^\+66/ » donne « ^+66 »).
+const dansLesMotifs = (motifs, regles) => motifs.flatMap((m) => {
+  const nu = sansAccents(m.valeur.replaceAll("\\", ""));
+  return [...chercher(nu, m.ligne, regles), ...chercher(nu, m.ligne, [["+66", /\^\(?66/g]])];
+});
+// « "66" » seul : l'indicatif sans son signe.
+const indicatifSeul = (litteraux, regles) => (regles.some(([r]) => r === "+66") ? litteraux.filter((l) => l.valeur === "66").map((l) => ({ regle: "+66", ligne: l.ligne, extrait: l.valeur })) : []);
+
 const FOURNISSEURS = new Set(["Anthropic", "Telnyx", "GitHub", "Supabase"]);
 // « SUPABASE_URL » : le nom d'un secret, classé par G5, n'est pas un texte.
 const NOM_DE_SECRET = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
@@ -187,9 +210,19 @@ function g1Front(fichier, source) {
 }
 
 function g1Fonction(fichier, source) {
-  const { litteraux, marqueurs } = lireLexique(source);
+  const { litteraux, motifs, code, marqueurs } = lireLexique(source);
   const regles = path.basename(fichier) === "tarifs-ia.js" ? REGLES_G1.filter(([r]) => !FOURNISSEURS.has(r)) : REGLES_G1;
-  return resultat(fichier, litteraux.filter((l) => !NOM_DE_SECRET.test(l.valeur)).flatMap((l) => chercher(sansAccents(l.valeur), l.ligne, regles)), marqueurs);
+  const textes = litteraux.filter((l) => !NOM_DE_SECRET.test(l.valeur));
+  return resultat(fichier, [
+    ...textes.flatMap((l) => chercher(sansAccents(l.valeur), l.ligne, regles)),
+    ...indicatifSeul(textes, regles), ...dansLesMotifs(motifs, regles), ...chercher(code, 1, REGLES_G1_CODE),
+  ], marqueurs);
+}
+
+// Migrations à venir : tout le SQL hors commentaires.
+function g1Sql(fichier, source) {
+  const { code, marqueurs } = lireSql(source);
+  return resultat(fichier, chercher(sansAccents(code), 1, [...REGLES_G1, ...REGLES_G1_CODE]), marqueurs);
 }
 
 // ---------- G2 : slugs et uuid d'organisation en dur ----------
@@ -282,7 +315,7 @@ function releverTout(racine = RACINE) {
   const fonctions = lister(FONCTIONS, (n) => /\.(?:js|mjs|ts)$/.test(n), racine);
   const migrations = lister(SQL, (n) => Number(/^migration-(\d+)-.*\.sql$/.exec(n)?.[1] ?? 0) >= PREMIERE_MIGRATION, racine);
   return {
-    G1: [...front.filter((f) => !horsG1Front(f)).map((f) => sur(g1Front, f)), ...fonctions.map((f) => sur(g1Fonction, f))],
+    G1: [...front.filter((f) => !horsG1Front(f)).map((f) => sur(g1Front, f)), ...fonctions.map((f) => sur(g1Fonction, f)), ...migrations.map((f) => sur(g1Sql, f))],
     G2: [...[...front, ...fonctions].filter((f) => !horsG2(f)).map((f) => sur(g2Js, f)), ...migrations.map((f) => sur(g2Sql, f))],
     G4: front.filter((f) => f.startsWith(`${FRONT}/views/`) || new RegExp(`^${FRONT}/[^/]*-calc\\.mjs$`).test(f)).map((f) => sur(g4, f)),
   };
@@ -356,7 +389,7 @@ function abaisser(anciens, releve) {
 const lirePlafonds = () => JSON.parse(fs.readFileSync(PLAFONDS, "utf8"));
 const ecrirePlafonds = (p) => fs.writeFileSync(PLAFONDS, JSON.stringify(p, null, 1) + "\n");
 
-module.exports = { lireLexique, releverTout, sansRaison, justifiees, plafondsDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g2Js, g2Sql, g4 };
+module.exports = { lireLexique, releverTout, sansRaison, justifiees, plafondsDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g1Sql, g2Js, g2Sql, g4 };
 
 if (require.main === module) {
   const geste = process.argv[2];
