@@ -16,6 +16,7 @@ import { donneesDemoAgence, ORG_AGENCE } from "./demo-agence.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
+import { memoireAllumee } from "./agent-memoire.mjs";
 import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
 // Vocal de la démonstration (WA-23) : deux secondes de son fabriquées en WAV, sans fichier ni réseau.
@@ -1711,7 +1712,8 @@ export function creer() {
       }
       // « Retiens : … » (migration 186) : l'outil retenir sur les données de la démo, avec les droits de la personne ; la ligne « Retenu »
       // se refait dans l'écran depuis le résultat gardé dans le fil, comme avec la fonction.
-      const aRetenir = !wc ? souvenirDemande(texte) : "";
+      // Mémoire éteinte pour l'entreprise (assistant_voix.memoire, R385-14) : la démo ne retient rien, comme la fonction.
+      const aRetenir = !wc && memoireAllumee((data.reglages || {})[e]) ? souvenirDemande(texte) : "";
       if (aRetenir) {
         const appel = { type: "tool_use", id: `toolu_demo_${uid().slice(0, 8)}`, name: "retenir", input: { texte: aRetenir, client: "" } };
         let resultat;

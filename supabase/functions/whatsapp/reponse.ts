@@ -17,6 +17,7 @@ import { clesHotelPossibles, memoDepuis, montantsInternesDe, montantsSortants, n
 import { tourner } from "../agent/boucle.js";
 import { lireApprentissages } from "../agent/apprentissages.js";
 import { lireMemoire } from "../agent/memoire-lecture.js";
+import { memoireAllumee } from "../agent/memoire.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
@@ -377,7 +378,8 @@ async function preparer(
     const lusNets = await netsPourControle(db, ids);
     // Mémoire de l'entreprise (migration 186), en lecture seule : ses habitudes et les souvenirs du client relié à la conversation, jamais
     // ceux d'un partenaire ou d'un contact sans fiche. La préparation n'écrit jamais dans la mémoire (retenir n'est pas dans ses outils).
-    const memoire = await lireMemoire(db, { entites: [ent.id], clients: client ? [client.id] : [], nets: lusNets, service: true });
+    // Interrupteur de l'entreprise (assistant_voix.memoire, R385-14) : éteint, la préparation ne relit rien.
+    const memoire = memoireAllumee(reglages) ? await lireMemoire(db, { entites: [ent.id], clients: client ? [client.id] : [], nets: lusNets, service: true }) : { habitudes: [], parClient: new Map(), erreur: false };
     const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, habitudes: memoire.habitudes, souvenirs: client ? memoire.parClient.get(client.id) || [] : [], aujourdhui: jourOrganisation, ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv), pays: await paysOrganisation(db, conv.organisation_id) });
     const historique: Record<string, unknown>[] = [{ role: "user", content: [{ type: "text", text: texte }] }];
     // Le contrôle de la réponse ne compte comme « source » que les prix et heures rendus par les outils : pas les montants écrits par le client.

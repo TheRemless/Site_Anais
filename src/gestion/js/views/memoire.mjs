@@ -1,7 +1,8 @@
 // Écran « Mémoire de l'assistant » (#/memoire, migration 186) : ce que l'assistant a retenu de l'entreprise (habitudes) et de ses clients,
 // pour l'administratrice de l'entreprise seule (réglages.ecrire) : voir, chercher, ajouter une habitude, modifier, supprimer. Les mêmes
 // refus que la base avant l'envoi (memoire-calc.mjs). Les souvenirs d'un client s'ajoutent depuis l'Assistant ; ils partent avec sa fiche.
-import { etat, entiteActive, peut } from "../etat.mjs";
+import { etat, entiteActive, peut, enregistrerReglages } from "../etat.mjs";
+import { memoireAllumee } from "../agent-memoire.mjs";
 import { h, vider, toast, confirmer } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -181,11 +182,41 @@ export function vueMemoire() {
     );
   }
 
+  // L'interrupteur de l'entreprise (R385-14, réglage assistant_voix.memoire) : éteint, l'assistant ne retient plus et ne relit plus rien,
+  // dans l'Assistant comme dans les réponses WhatsApp préparées ; la mémoire reste ici, intacte. Allumé : la clé est retirée (le réglage
+  // d'avant la mémoire, au caractère près).
+  function interrupteur() {
+    const actuels = () => (etat.brut && etat.brut.reglages && etat.brut.reglages[ent.id]) || {};
+    const caseMemoire = h("input", { id: "mem-active", type: "checkbox", checked: memoireAllumee(actuels()) });
+    const etatTexte = h("p", { class: "aide", role: "status" });
+    const dire = () => (etatTexte.textContent = caseMemoire.checked ? tr("Allumée : l'assistant retient ce que vous lui demandez de retenir et relit cette mémoire.") : tr("Éteinte : l'assistant ne retient plus rien et ne relit plus cette mémoire. Rien n'est effacé."));
+    caseMemoire.addEventListener("change", async () => {
+      const v = structuredClone(actuels());
+      v.assistant_voix = { ...(v.assistant_voix && typeof v.assistant_voix === "object" ? v.assistant_voix : {}) };
+      if (caseMemoire.checked) delete v.assistant_voix.memoire;
+      else v.assistant_voix.memoire = false;
+      caseMemoire.disabled = true;
+      try {
+        await enregistrerReglages(v);
+        toast(caseMemoire.checked ? tr("Mémoire allumée.") : tr("Mémoire éteinte."));
+      } catch (err) {
+        caseMemoire.checked = !caseMemoire.checked;
+        toast(tr("Impossible d'enregistrer : {message}", { message: err.message }), true);
+      } finally {
+        caseMemoire.disabled = false;
+        dire();
+      }
+    });
+    dire();
+    return h("section", { class: "st-bloc mem-bloc" }, h("label", { class: "mem-interrupteur", for: "mem-active" }, caseMemoire, h("span", null, tr("L'assistant utilise cette mémoire"))), etatTexte);
+  }
+
   charger();
   return h(
     "div",
     { class: "st memoire", "data-titre": tr("Mémoire de l'assistant") },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Mémoire de l'assistant")), h("p", { class: "sous" }, ent.nom)), h("a", { class: "bouton secondaire petit", href: "#/reglages" }, tr("Réglages"))),
+    interrupteur(),
     corps
   );
 }

@@ -118,14 +118,10 @@ test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", a
     attendu = attendu.replaceAll(JSON.stringify(a).slice(1, -1), JSON.stringify(b).slice(1, -1));
   }
   const apres = await outilsTexte(path.join(ICI, "..", ".."));
-  // Mémoire de l'assistant (migration 186, annoncée à Jérémy le 29.11.2026) : le seul ajout, l'outil retenir en fin des listes de
-  // l'Assistant, jamais dans celles de la boîte WhatsApp. Sans lui, tout est identique.
+  // Mémoire de l'assistant (migration 186, R385-05) : l'outil retenir n'est dans aucune liste de base. outilsPour l'ajoute en dernier,
+  // seulement quand l'entreprise a la mémoire allumée et que l'écran sait montrer « Retenu » : sans cela, les listes sont celles d'avant.
   const listes = JSON.parse(apres);
-  for (const nom of ["OUTILS", "OUTILS_UNIFIES"]) {
-    assert.equal(listes[nom].at(-1).name, "retenir", `${nom} : retenir ajouté à la fin`);
-    listes[nom] = listes[nom].slice(0, -1);
-  }
-  for (const nom of ["OUTILS_WHATSAPP_LECTURE", "OUTILS_AMELIORER"]) assert.ok(!listes[nom].some((o) => o.name === "retenir"), `${nom} sans retenir`);
+  for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "retenir"), `${nom} sans retenir`);
   assert.equal(JSON.stringify(listes, null, 1), attendu);
   assert.doesNotMatch(apres, /Nani|Ana[iï]s|J[ée]r[ée]my|Zwald|Secret Travel|VIP Taxi|Krabi|Phuket|Phi Phi|Jai Tiki|Mr\. Brown/);
 });

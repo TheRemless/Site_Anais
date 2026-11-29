@@ -3445,6 +3445,8 @@ html.clavier .barre-editeur-bas { display: none; }
 .memoire .mem-recherche input { width: 100%; min-height: var(--cible); }
 .mem-nombre { color: var(--texte-2); font-size: var(--texte-s); font-weight: 500; }
 .mem-place { margin: 2px 0 0; color: var(--texte-2); font-size: var(--texte-xs); }
+.mem-interrupteur { display: flex; align-items: center; gap: 12px; min-height: var(--cible); font-weight: 600; cursor: pointer; }
+.mem-interrupteur input { width: 22px; height: 22px; margin: 0; }
 .mem-ajout, .mem-edition { display: grid; gap: 8px; margin: 12px 0; }
 .mem-ajout button, .mem-edition button { justify-self: start; }
 .mem-zone { width: 100%; min-height: 64px; resize: vertical; font: inherit; }

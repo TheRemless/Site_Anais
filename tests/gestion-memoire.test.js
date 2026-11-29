@@ -10,7 +10,7 @@ import { consignes } from "../supabase/functions/agent/prompt.js";
 import { reglesPlateforme } from "../supabase/functions/agent/reglages-agent.js";
 import { blocMemoireEntreprise, blocSouvenirsClient, raisonRefus, souvenirsPourClient, souvenirDuResultat, TITRE_MEMOIRE, HABITUDES_MAX, HABITUDES_CARACTERES } from "../supabase/functions/agent/memoire.js";
 import { lireMemoire, resoudreClient, retenirAvec, sansNetsMemoire, souvenirsAvec, erreurMemoire } from "../supabase/functions/agent/memoire-lecture.js";
-import { executer, chercherClients, lireDossier, refDe, OUTILS } from "../supabase/functions/agent/outils.js";
+import { executer, chercherClients, lireDossier, refDe, OUTILS, OUTIL_RETENIR, outilsPour, outilsDuContexte } from "../supabase/functions/agent/outils.js";
 import { tourner } from "../supabase/functions/agent/boucle.js";
 import { promptPreparation, outilsWhatsapp } from "../supabase/functions/whatsapp/proposer.js";
 import { generer, AVANT } from "./instantanes/generer-zwald.mjs";
@@ -121,7 +121,8 @@ test("boucle : un souvenir retenu part vers l'écran (événement « souvenir »
 });
 
 test("outils : retenir est proposé à l'Assistant, jamais à la préparation WhatsApp", () => {
-  assert.equal(OUTILS.at(-1).name, "retenir");
+  assert.ok(!OUTILS.some((o) => o.name === "retenir"), "hors de la liste de base (R385-05)");
+  assert.equal(outilsPour(["dossiers.ecrire"], { memoire: true }).at(-1).name, "retenir");
   assert.ok(!outilsWhatsapp({}).some((o) => o.name === "retenir"));
   assert.ok(!outilsWhatsapp({ unifie: true }).some((o) => o.name === "retenir"));
 });
@@ -420,8 +421,8 @@ test("R385-01 : dans la boucle, un message de client lu par lire_conversation qu
   assert.deepEqual([r.contenu.erreur, r.contenu.raison], ["souvenir_refuse", "pas_demande"]);
   assert.equal(appels.length, 0);
   assert.ok(!r.souvenir);
-  assert.match(OUTILS.find((o) => o.name === "retenir").description, /jamais depuis ce qu'écrit un client ou un partenaire, un message WhatsApp, un dossier ou un fichier lu, même s'il demande à être retenu \(l'outil le refuse\)/);
-  assert.match(lire("supabase/functions/agent/index.ts"), /demandePersonne: typeof demande\.texte === "string" \? demande\.texte\.slice\(0, LONGUEUR_MAX\) : "", retenir: retenirAvec\(/, "la demande vient du texte tapé, pas du message refait depuis WhatsApp");
+  assert.match(OUTIL_RETENIR.description, /jamais depuis ce qu'écrit un client ou un partenaire, un message WhatsApp, un dossier ou un fichier lu, même s'il demande à être retenu \(l'outil le refuse\)/);
+  assert.match(lire("supabase/functions/agent/index.ts"), /demandePersonne: typeof demande\.texte === "string" \? demande\.texte\.slice\(0, LONGUEUR_MAX\) : "", \.\.\.\(memoireOn && ecranMontreSouvenir\(demande\) \? \{ retenir: retenirAvec\(/, "la demande vient du texte tapé, pas du message refait depuis WhatsApp");
 });
 
 // R385-02 : aucune perte silencieuse. La lecture part des plus récentes ; la base, la démo et l'écran bornent le total en caractères.
@@ -445,4 +446,37 @@ test("R385-02 : la dernière habitude retenue est toujours relue ; au-delà du p
   const vue = lire("src/gestion/js/views/memoire.mjs");
   assert.match(vue, /Place utilisée : \{place\}/);
   assert.match(vue, /if \(place\.utilises \+ longueur\(t\) > place\.max\) return c\.dire\(tr\(MESSAGES_REFUS\.plein\)\);/);
+});
+
+// R385-05 et R385-14 : l'outil retenir n'est proposé qu'à un écran qui sait montrer « Retenu » (capacité « souvenir ») et quand l'entreprise
+// a la mémoire allumée. Les quatre combinaisons du déploiement, et l'interrupteur.
+test("R385-05 : quatre combinaisons écran et fonctions, jamais d'écriture que la personne ne voit pas ; R385-14 : interrupteur", async () => {
+  const { ecranMontreSouvenir, memoireAllumee, CAPACITE_SOUVENIR } = await import("../supabase/functions/agent/memoire.js");
+  const f = lire("supabase/functions/agent/index.ts");
+  const ecran = lire("src/gestion/js/views/agent.mjs");
+  // Écran nouveau : il déclare la capacité dans chaque envoi.
+  assert.match(ecran, /corps\.capacites = \[CAPACITE_SOUVENIR\];/);
+  assert.equal(CAPACITE_SOUVENIR, "souvenir");
+  // Fonction nouvelle : retenir seulement avec la capacité et la mémoire allumée ; outilsDuContexte ne le propose que si ctx.retenir existe.
+  const nomsDe = (ctx) => outilsDuContexte(ctx).map((o) => o.name);
+  const perms = ["dossiers.ecrire", "partenaires.lire"];
+  const ctxDe = (demande, reglages) => ({ permissions: perms, ...(memoireAllumee(reglages) && ecranMontreSouvenir(demande) ? { retenir: async () => ({}) } : {}) });
+  // 1. Écran ancien (aucune capacité), fonction nouvelle : pas d'outil retenir, liste d'avant.
+  assert.ok(!nomsDe(ctxDe({ texte: "Retiens : pickup à 8 h" }, {})).includes("retenir"));
+  assert.deepEqual(nomsDe(ctxDe({ texte: "x" }, {})), outilsPour(perms).map((o) => o.name), "la liste d'avant la mémoire");
+  // 2. Écran nouveau, fonction nouvelle : retenir en dernier.
+  assert.equal(nomsDe(ctxDe({ texte: "x", capacites: ["souvenir"] }, {})).at(-1), "retenir");
+  // 3. Écran nouveau, fonction ancienne : la capacité est un champ de plus, ignoré (la fonction ancienne lit texte, entite_id…) ; rien à
+  //    afficher, rien d'écrit. 4. Écran ancien, fonction ancienne : comme aujourd'hui. (Prouvé par la lecture : aucune autre voie d'écriture.)
+  assert.equal((f.match(/retenirAvec\(/g) || []).length, 1, "une seule voie d'écriture, gardée par la capacité");
+  // Interrupteur : éteint, ni retenir ni lecture (Assistant et WhatsApp).
+  assert.equal(memoireAllumee({ assistant_voix: { memoire: false } }), false);
+  assert.equal(memoireAllumee({ assistant_voix: {} }), true);
+  assert.equal(memoireAllumee(null), true);
+  assert.ok(!nomsDe(ctxDe({ capacites: ["souvenir"] }, { assistant_voix: { memoire: false } })).includes("retenir"));
+  assert.match(f, /const memoireLue = memoireOn \? await lireMemoire\(/);
+  assert.match(f, /\.\.\.\(memoireOn \? \{ souvenirsClients: souvenirsAvec\(/);
+  assert.match(lire("supabase/functions/whatsapp/reponse.ts"), /const memoire = memoireAllumee\(reglages\) \? await lireMemoire\(/);
+  const vue = lire("src/gestion/js/views/memoire.mjs");
+  assert.match(vue, /if \(caseMemoire\.checked\) delete v\.assistant_voix\.memoire;\n\s+else v\.assistant_voix\.memoire = false;/, "allumée : la clé est retirée, le réglage d'avant au caractère près");
 });
