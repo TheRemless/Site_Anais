@@ -104,6 +104,10 @@
   "supabase/functions/agent/maps.js": {
    "Nani": 1
   },
+  "supabase/functions/agent/memoire.js": {
+   "THB": 1,
+   "CHF": 1
+  },
   "supabase/functions/agent/outils.js": {
    "Lanta": 6,
    "Nani": 3,
@@ -293,6 +297,10 @@
   "docs/gestion/migration-177-notifications.sql": {
    "GitHub": 1,
    "Supabase": 3
+  },
+  "docs/gestion/migration-186-memoire-assistant.sql": {
+   "THB": 1,
+   "CHF": 1
   }
  },
  "G1b": {
@@ -309,6 +317,10 @@
    "THB": 2,
    "CHF": 2,
    "UTC+7 chiffré": 2
+  },
+  "src/gestion/js/agent-memoire.mjs": {
+   "THB": 1,
+   "CHF": 1
   },
   "src/gestion/js/agent-whatsapp-lecture.mjs": {
    "+07:00": 2,

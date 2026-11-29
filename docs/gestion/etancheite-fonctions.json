@@ -288,6 +288,9 @@
   },
   "mise_en_route_etapes": {
    "etape": "taxes"
+  },
+  "agent_memoire_journal": {
+   "action": "ajout"
   }
  },
  "lignes_globales": {
@@ -628,6 +631,78 @@
    "attendu": "vide",
    "temoin": "agit",
    "lu": "lignes de l'appelant dans son organisation"
+  },
+  "memoire_ajouter": {
+   "appel": "select memoire_ajouter('{A.entite}', 'part toujours tôt le matin', null)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "a_permission « reglages.ecrire » sur l'entreprise, client de la même entreprise"
+  },
+  "memoire_cle": {
+   "appel": "select memoire_cle('A 1')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_effacer": {
+   "appel": "select memoire_effacer('a', 'effacer_mots')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_modifier": {
+   "appel": "select memoire_modifier('{A.agent_memoire}', 'aime partir de bonne heure')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise du souvenir ; même refus pour un identifiant inconnu"
+  },
+  "memoire_motifs": {
+   "appel": "select memoire_motifs('montant')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_oublier": {
+   "appel": "select memoire_oublier('{A.agent_memoire}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise du souvenir, ou son propre souvenir récent avec droit sur l'entreprise"
+  },
+  "memoire_plat": {
+   "appel": "select memoire_plat('A')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_pour_assistant": {
+   "appel": "select * from memoire_pour_assistant(array['{A.entite}']::uuid[], array['{A.clients}']::uuid[], true)",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "seules les entreprises où l'appelant a les droits"
+  },
+  "memoire_propre": {
+   "appel": "select memoire_propre(' a ')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_refus": {
+   "appel": "select memoire_refus('essai', false)",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "memoire_retenir": {
+   "appel": "select memoire_retenir('{A.entite}', 'préfère le départ du matin', null, null)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droits sur l'entreprise, client visible, conversation de l'appelant"
+  },
+  "memoire_supprimer": {
+   "appel": "select memoire_supprimer('{A.agent_memoire}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise du souvenir"
   },
   "mon_organisation": {
    "appel": "select mon_organisation()",
