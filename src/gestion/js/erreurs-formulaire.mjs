@@ -205,6 +205,8 @@ export function suivreErreurs(form, collecter, { titreResume = (n) => tr("{n} po
   };
 }
 
+// Ces formulaires portent « data-sans-attente » : l'état « en cours » commun (lot de style, PR 389) ne s'y ajoute pas à celui-ci, qui
+// a en plus son libellé d'attente. À remplacer par le commun quand il saura changer le libellé.
 // Bouton d'envoi : inactif dès le premier geste, libellé d'attente après 200 ms (gardé 400 ms au moins), message au-delà de 10 s.
 // Rend { fin() } : à appeler quand l'enregistrement a échoué (après une réussite, l'écran change).
 export function boutonEnCours(bouton, { attente = tr("Enregistrement…"), long = null } = {}) {

@@ -151,6 +151,12 @@ test("sans réponse : au bout du délai on le sait, et la même promesse peut ê
   await assert.rejects(avecDelai(Promise.reject(new Error("coupure")), 10, horloge), /coupure/);
 });
 
+test("un seul état « en cours » : nos formulaires sont exclus de l'état commun du lot de style", () => {
+  const lire = (f) => require("node:fs").readFileSync(`src/gestion/js/views/${f}`, "utf8");
+  assert.equal(lire("nouveau-excursions.mjs").match(/"data-sans-attente": ""/g).length, 1);
+  assert.equal(lire("taches.mjs").match(/"data-sans-attente": ""/g).length, 2);
+});
+
 test("défilement : sous l'en-tête collant ; à la souris seulement si le champ est hors de vue, au toucher toujours en haut", async () => {
   const { cibleDefilement } = await calc();
   assert.equal(cibleDefilement({ haut: 200, bas: 270, y: 500, enTete: 56, hauteur: 844 }), null);

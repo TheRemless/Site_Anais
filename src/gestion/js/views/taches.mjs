@@ -172,6 +172,7 @@ function modifierTache(t) {
     {
       class: "modal-corps formulaire-tache",
       id: "tm-form",
+      "data-sans-attente": "",
       onsubmit: (e) => {
         e.preventDefault();
         garde.lancer(async () => {
@@ -419,6 +420,7 @@ export function formulaireTache(dossierId = null) {
     {
       class: "formulaire en-ligne tache-form",
       id,
+      "data-sans-attente": "",
       onsubmit: async (e) => {
         e.preventDefault();
         if (garde.occupe) return;

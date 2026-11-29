@@ -389,7 +389,7 @@ export function nouveauDossierExcursions() {
 
   const formulaire = h(
     "form",
-    { class: "formulaire formulaire-dossier", id: "nouveau-dossier", onsubmit: creer },
+    { class: "formulaire formulaire-dossier", id: "nouveau-dossier", "data-sans-attente": "", onsubmit: creer },
     h("fieldset", null, h("legend", null, tr("Client")), selClient.noeud, doublon, blocNouveau),
     h("fieldset", null, h("legend", null, tr(mots.services)), mots.personnes ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nbAdultes), champ(tr("Enfants"), nbEnfants, tr("Le prix enfant du catalogue sert dès l'ajout d'un service."))) : null, liste, h("div", { class: "ajouts" }, ajouterService, taxi ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirCourseLibre({ date: defautsAjout().date, onAjout: ({ ligne, saisie }) => { lignes.push(ligne); saisies.set(ligne.id, saisie); coursesLibres.add(ligne.id); dernierAjout = ligne.id; dessiner(); } }) }, tr("Course hors catalogue")) : null), total),
     h("fieldset", null, h("legend", null, tr(mots.document)), h("div", { class: "grille-form" }, champ(tr("Numéro"), ref, tr("Numéro suivant de l'année pour cette entreprise, modifiable.")), champ(tr("Note interne du dossier (jamais imprimée)"), notes, tr(mots.aideNote)))),

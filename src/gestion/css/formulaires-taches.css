@@ -19,6 +19,7 @@ button[data-invalide]:focus-visible { outline-width: 3px; }
 /* ---- Enregistrement en cours -------------------------------------------------------------------------------------- */
 button.en-cours::after { content: ""; display: inline-block; width: 1em; height: 1em; margin-left: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-top-color: transparent; border-radius: var(--rayon-puce, 999px); animation: formulaire-attente 0.9s linear infinite; }
 @keyframes formulaire-attente { to { transform: rotate(360deg); } }
+@keyframes formulaire-pouls { 50% { opacity: 0.35; } }
 
 /* ---- Cibles ------------------------------------------------------------------------------------------------------- */
 .formulaire-dossier .petit, .formulaire-dossier .combo-choisi .lien, .formulaire-dossier .carte-ligne-tete .lien, .formulaire-dossier .demande-client button,
@@ -45,7 +46,9 @@ button.en-cours::after { content: ""; display: inline-block; width: 1em; height:
 
 @media (prefers-reduced-motion: reduce) {
   .taches-liste .tache { transition: none; }
-  button.en-cours::after { animation: none; }
+  /* Mouvement réduit : plus de rotation, mais un signe d'attente reste (grille de mouvement, règle 10). Plus précis que la coupure
+     générale d'app.css. */
+  button.en-cours::after, .taches-liste .tache.attente .case-tache::after { border-top-color: currentColor; animation: formulaire-pouls 1.6s linear infinite !important; }
 }
 .combo > .erreur-champ { margin: 0 0 8px; }
 
