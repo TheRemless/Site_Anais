@@ -276,6 +276,18 @@
    "silence_debut": null,
    "silence_fin": null,
    "laisser_urgent": null
+  },
+  "sites": {
+   "nom": "{marque} site",
+   "origines": [
+    "https://{org}.example"
+   ],
+   "marques": [
+    "secret"
+   ]
+  },
+  "mise_en_route_etapes": {
+   "etape": "taxes"
   }
  },
  "lignes_globales": {
@@ -418,6 +430,12 @@
    "temoin": "aucun",
    "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
   },
+  "cocher_mise_en_route": {
+   "appel": "select cocher_mise_en_route('numerotation', '{A.entite}', true)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "administrateur général, et l'entreprise doit être de son organisation"
+  },
   "controler_agent_carte": {
    "appel": "select controler_agent_carte('{A.agent_cartes}')",
    "attendu": "non",
@@ -509,6 +527,12 @@
    "attendu": "libre",
    "temoin": "non-vide",
    "pourquoi": "état du seul appelant"
+  },
+  "etat_mise_en_route": {
+   "appel": "select * from etat_mise_en_route('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "l'éditeur, ou l'administrateur général de cette organisation"
   },
   "fiduciaire_a_preparer": {
    "appel": "select * from fiduciaire_a_preparer()",
@@ -792,6 +816,12 @@
    "temoin": "agit",
    "pourquoi": "n'écrit que la présence de l'appelant",
    "avant": "delete from notifications_presence where user_id = '{A.admin}'"
+  },
+  "site_poser_turnstile": {
+   "appel": "select site_poser_turnstile('{A.sites}', 'cle-turnstile-essai')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "le site doit être de l'organisation de l'appelant, administrateur général"
   },
   "tableau_analytique": {
    "appel": "select tableau_analytique('{A.entite}', '2026-01-01', '2026-12-31', '2026-11-29')",

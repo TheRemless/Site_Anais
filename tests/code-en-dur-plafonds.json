@@ -10,9 +10,6 @@
    "TWINT": 1,
    "PostFinance": 1
   },
-  "src/gestion/js/reglages-calc.mjs": {
-   "Mook": 1
-  },
   "src/gestion/js/views/agent.mjs": {
    "Anthropic": 1,
    "GitHub": 3,
@@ -120,8 +117,7 @@
    "UTC+7 chiffré": 1
   },
   "supabase/functions/agent/page-carnet.js": {
-   "Lanta": 1,
-   "Anaïs": 1
+   "Lanta": 1
   },
   "supabase/functions/agent/planifier.js": {
    "Lanta": 14,
@@ -186,8 +182,10 @@
    "Anaïs": 2
   },
   "supabase/functions/demande-site/calc.js": {
+   "THB": 1
+  },
+  "supabase/functions/demande-site/repli.js": {
    "Zwald": 2,
-   "THB": 1,
    "ZTP": 1
   },
   "supabase/functions/invitation/calc.js": {
@@ -286,6 +284,14 @@
    "ZTP": 2,
    "Lanta": 3
   },
+  "docs/gestion/migration-159-sites.sql": {
+   "Zwald": 4
+  },
+  "docs/gestion/migration-166-nom-partenaire.sql": {
+   "Nani": 1,
+   "Zwald": 2,
+   "THB": 1
+  },
   "docs/gestion/migration-177-notifications.sql": {
    "GitHub": 1,
    "Supabase": 3
@@ -339,7 +345,6 @@
    "+66": 3
   },
   "src/gestion/js/courses-partenaire-calc.mjs": {
-   "Nani": 3,
    "THB": 5
   },
   "src/gestion/js/defauts-organisation.mjs": {
@@ -379,6 +384,9 @@
   "src/gestion/js/fiduciaire-local.mjs": {
    "THB": 2
   },
+  "src/gestion/js/i18n-en-neutre.mjs": {
+   "Mook": 1
+  },
   "src/gestion/js/itineraire-calc.mjs": {
    "THB": 1
   },
@@ -392,9 +400,6 @@
   "src/gestion/js/operations-calc.mjs": {
    "THB": 4,
    "CHF": 1
-  },
-  "src/gestion/js/page-carnet.mjs": {
-   "Anaïs": 1
   },
   "src/gestion/js/partenaires-calc.mjs": {
    "THB": 2
@@ -589,6 +594,9 @@
   "src/gestion/js/groupe.mjs": {
    "slug écrit": 1
   },
+  "src/gestion/js/mise-en-route-calc.mjs": {
+   "slug écrit": 4
+  },
   "src/gestion/js/modeles-metier.mjs": {
    "slug écrit": 2
   },
@@ -751,14 +759,7 @@
   "supabase/functions/ameliorations/calc.js": {
    "slug écrit": 3
   },
-  "supabase/functions/bandeau-site/index.ts": {
-   "uuid": 1
-  },
-  "supabase/functions/demande-site/calc.js": {
-   "slug écrit": 1,
-   "uuid": 1
-  },
-  "supabase/functions/demande-site/index.ts": {
+  "supabase/functions/demande-site/serveur.js": {
    "slug écrit": 1
   },
   "supabase/functions/rappels/calc.js": {
@@ -799,6 +800,16 @@
    "slug en SQL": 2,
    "slug écrit": 8,
    "uuid": 3
+  },
+  "docs/gestion/migration-159-sites.sql": {
+   "slug en SQL": 2,
+   "slug écrit": 4
+  },
+  "docs/gestion/migration-166-nom-partenaire.sql": {
+   "slug écrit": 1
+  },
+  "docs/gestion/migration-176-mise-en-route.sql": {
+   "slug écrit": 3
   }
  },
  "G4": {
@@ -815,9 +826,6 @@
   "src/gestion/js/calc.mjs": {
    "ternaire de langue": 4
   },
-  "src/gestion/js/compte-calc.mjs": {
-   "ternaire de langue": 4
-  },
   "src/gestion/js/demande-calc.mjs": {
    "ternaire de langue": 1
   },
@@ -830,9 +838,6 @@
   },
   "src/gestion/js/dossier-gestes-calc.mjs": {
    "ternaire de langue": 2
-  },
-  "src/gestion/js/itineraire-calc.mjs": {
-   "ternaire de langue": 8
   },
   "src/gestion/js/operations-calc.mjs": {
    "ternaire de langue": 16
@@ -912,7 +917,7 @@
   "supabase/functions/assistant/index.ts": {
    "table sans filtre d'organisation": 6
   },
-  "supabase/functions/demande-site/index.ts": {
+  "supabase/functions/demande-site/serveur.js": {
    "table sans filtre d'organisation": 4
   },
   "supabase/functions/invitation/index.ts": {
@@ -959,6 +964,13 @@
    },
    "docs/gestion/migration-158-reprise-consignes.sql": {
     "Lanta": 1
+   },
+   "docs/gestion/migration-159-sites.sql": {
+    "Zwald": 7,
+    "ZTP": 2
+   },
+   "docs/gestion/migration-166-nom-partenaire.sql": {
+    "Zwald": 1
    }
   },
   "G1b": {
@@ -967,10 +979,24 @@
    }
   },
   "G2": {
+   "src/gestion/js/excursion-proposee-calc.mjs": {
+    "uuid": 1
+   },
+   "supabase/functions/demande-site/repli.js": {
+    "slug écrit": 1,
+    "uuid": 1
+   },
    "docs/gestion/migration-157-contexte-organisation.sql": {
     "uuid": 1
    },
    "docs/gestion/migration-158-reprise-consignes.sql": {
+    "uuid": 1
+   },
+   "docs/gestion/migration-159-sites.sql": {
+    "slug écrit": 2,
+    "uuid": 1
+   },
+   "docs/gestion/migration-166-nom-partenaire.sql": {
     "uuid": 1
    },
    "docs/gestion/migration-178-preferences-notifications.sql": {
