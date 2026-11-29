@@ -1,7 +1,7 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
 import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser } from "../etat.mjs";
-import { h, champ, vider } from "../ui.mjs";
+import { h, champ, vider, toast } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { descriptionService, personnesTexte } from "../operations-calc.mjs";
 import { vide } from "./commun.mjs";
@@ -299,12 +299,21 @@ export function nouveauDossierExcursions() {
       if (surLaPhrase && bouton.isConnected) bouton.focus({ preventScroll: true });
     }
   }
+  const ouvrir = (d) => ({ action: tr("Ouvrir"), faire: () => naviguer(`#/dossier/${d.id}`) });
   function reussie(d) {
     viderBrouillon();
+    // La personne est partie ailleurs : on le lui dit sans la ramener de force.
+    if (!formulaire.isConnected) return toast(tr("Dossier {ref} créé.", { ref: d.ref }), false, ouvrir(d));
     naviguer(`#/dossier/${d.id}`);
   }
   function echec(err) {
     console.warn(err);
+    if (!formulaire.isConnected) {
+      const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: ref.value });
+      if (r.dossier) return toast(tr("Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.", { ref: r.dossier.ref }), true, ouvrir(r.dossier));
+      const reste = r.clientId && selClient.nouveau ? tr("Seul le client a été enregistré.") : "";
+      return toast([tr("Le dossier n'a pas été créé."), reste, messageEchec(err)].filter(Boolean).join(" "), true);
+    }
     // Le client a pu être écrit avant le refus : on le reprend dans tous les cas, jamais un second.
     aEchoue = true;
     if (reprendre()) return;

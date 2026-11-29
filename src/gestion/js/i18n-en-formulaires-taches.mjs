@@ -1,5 +1,7 @@
 // Formulaires et tâches (audit du 29.11.2026 : MR-14, MR-15, MV-04) : traductions anglaises, à part.
 export const EN_FORMULAIRES_TACHES = {
+  "Seul le client a été enregistré.": "Only the client was saved.",
+  "Le dossier n'a pas été créé.": "The file was not created.",
   "Enregistrement en cours.": "Saving.",
   "Pas de réponse pour l'instant. « Réessayer » attend celle de l'envoi en cours : rien n'est créé deux fois.": "No answer yet. “Try again” waits for the one already sent: nothing is created twice.",
   "Impossible de vérifier ce qui a déjà été enregistré : rien n'est créé. Vérifiez le réseau, puis réessayez.": "Cannot check what was already saved, so nothing is created. Check the network, then try again.",
