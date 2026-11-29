@@ -24,6 +24,8 @@ node ~/Library/Application\ Support/Sauvegardes\ Gestion/bin/restaurer.mjs ~/Doc
 Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table) et liste le contenu.
 
 ## Restaurer après un sinistre
+Pour rendre ses données à un seul client ou le remettre sans toucher aux autres : [organisation.md](organisation.md). Pour essayer une restauration sans projet en ligne, [base-recette.sh](base-recette.sh) crée une base locale jetable au schéma de ce dépôt.
+
 1. Créer un nouveau projet Supabase (ou une base Supabase vide).
 2. Réunir le fichier, la phrase et la connexion, sur un poste avec Node 20 ou plus, git et `psql` 17. Aucun mot de passe ne s'écrit sur une ligne de commande (historique du terminal, liste des processus).
 
@@ -83,7 +85,7 @@ Le fichier ne contient que des lignes. Ni les migrations ni la restauration ne p
 - [ ] **Extensions** : `create extension if not exists pg_cron; create extension if not exists pg_net;`
 - [ ] **Fonctions** : poser les secrets depuis un fichier hors du dépôt (`supabase secrets set --env-file ~/secrets-gestion.env --remote=PROJET`, puis supprimer le fichier). Leurs noms : `git grep -ho 'Deno.env.get("[A-Z_0-9]*")' supabase/functions | sort -u` (les `SUPABASE_…` sont fournis par Supabase). Valeurs dans le gestionnaire de mots de passe ou à régénérer chez chaque fournisseur. Une paire VAPID neuve oblige chaque appareil à réactiver ses notifications.
 - [ ] **Déployer les fonctions**, depuis un worktree propre sur `origin/master` : `GESTION_PROJET=PROJET scripts/deployer-gestion.sh --tout` (voir `../deployer-gestion.md`).
-- [ ] **Tâches pg_cron** (SQL Editor, `PROJET` et `RAPPELS_SECRET` remplacés, la requête effacée de l'historique ensuite), puis `../cron-whatsapp-reprise.sql`, qui se copie du job `rappels-h1` :
+- [ ] **Tâches pg_cron** (SQL Editor, `PROJET` et `RAPPELS_SECRET` remplacés, la requête effacée de l'historique ensuite), puis `../cron-whatsapp-reprise.sql`, qui se copie du job `rappels-h1`. Le gabarit [cron-rappels-h1.sql](../cron-rappels-h1.sql) pose le premier job avec des contrôles et donne les suivants ; à défaut :
   ```sql
   select cron.schedule('rappels-h1', '*/5 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type":"h1"}'::jsonb, timeout_milliseconds := 30000)$$);
   select cron.schedule('rappels-auto', '0 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type":"auto"}'::jsonb, timeout_milliseconds := 30000)$$);
