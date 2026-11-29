@@ -7,7 +7,7 @@ Créé le 20.11.2026 après l'audit dev (B1 et I26). Les fonctions s'importent e
 1. Il refuse de partir si le dossier n'est pas exactement sur `origin/master` à jour : fichier suivi modifié, branche en retard ou en avance, ou fichier embarqué absent de git.
 2. Pour chaque fonction de `supabase/functions/`, il liste ce qu'elle embarque : son `index.ts` et tous les imports relatifs, de proche en proche (`scripts/deployer-gestion-dependances.mjs`), plus `supabase/config.toml` pour `verify_jwt`.
 3. Il compare avec le commit de son dernier déploiement noté dans le journal. Une fonction dont un de ces fichiers a changé part, avec la liste des fichiers en cause. Une fonction sans déploiement noté part aussi.
-4. Il demande `o`, déploie une fonction à la fois (`supabase functions deploy <nom> --remote=lkxqcmzeidlyssoqmqkh --use-api --yes`) et note chaque réussite tout de suite. Une erreur arrête la suite et dit ce qui n'est pas parti.
+4. Il demande si le commit a été essayé sur Gestion-Test (voir plus bas), puis `o`, déploie une fonction à la fois (`supabase functions deploy <nom> --remote=identifiant-de-projet --use-api --yes`) et note chaque réussite tout de suite. Une erreur arrête la suite et dit ce qui n'est pas parti.
 
 Il ne pose, ne lit et n'affiche aucun secret. Les secrets restent ceux du projet (`supabase secrets list`).
 
@@ -37,13 +37,19 @@ cd /tmp/gestion-deploiement && scripts/deployer-gestion.sh --essai
 cd /tmp/gestion-deploiement && scripts/deployer-gestion.sh
 ```
 
+## Essai sur Gestion-Test obligatoire (29.11.2026)
+
+Rien ne part sans la confirmation que le commit a été essayé sur la préproduction Gestion-Test (`exploitation.md`). Dans un terminal, le script pose la question. Avec `--oui` ou sans terminal, ajouter `--teste-sur-gestion-test <commit>`, le commit essayé (`git rev-parse --short HEAD`) : un autre commit que celui qui partirait est refusé. Les deux questions affichent le projet visé. En urgence, `--sans-essai "motif"` passe outre. Les deux sont notés au journal avant le premier envoi, sur une ligne « (essai-gestion-test) » ou « (sans-essai) » avec le motif.
+
 Options :
 
 | Option | Effet |
 |---|---|
 | `--essai` | liste ce qui partirait et pourquoi, rien ne part |
 | `--tout` | toutes les fonctions, changées ou non |
-| `--oui` | sans question (seulement après le oui de Jérémy) |
+| `--oui` | sans question (seulement après le oui de Jérémy), avec l'une des deux options suivantes |
+| `--teste-sur-gestion-test <commit>` | confirme l'essai de ce commit sur Gestion-Test, refusé pour tout autre |
+| `--sans-essai "motif"` | passe outre, motif noté au journal |
 | `agent whatsapp` | seulement ces fonctions, si elles ont changé (ou avec `--tout`) |
 
 ## Ordre avec les migrations

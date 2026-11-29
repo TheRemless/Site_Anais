@@ -13,7 +13,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { DEPOT, LABEL, LIMITE_JOUR_DEFAUT, controlerDemande, corpsIssue, titreIssue } from "./calc.js";
 import { envoyerAvecCarte } from "./envoi.js";
 import { dateBangkok, debutJourBangkok } from "../assistant/calc.js";
-import { estEditrice } from "../agent/editrice.js";
+import { estEditriceLue, lireOrganisationEditrice } from "../agent/editrice.js";
 
 const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim());
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,25 +46,31 @@ Deno.serve(async (req) => {
   const { data: qui, error: errQui } = await sb.auth.getUser();
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
 
-  const [perms, carte, jour, ent, partenaires, reglages, deja, editeurs, organisations] = await Promise.all([
+  // La limite du jour se compte dans l'organisation de l'entreprise (migration 156, IS-5) : les demandes d'une autre organisation n'entrent pas
+  // dans le compte. Entreprise inconnue : aucune organisation, les droits la refusent plus bas.
+  const orgEnt = await admin.from("entites").select("organisation_id").eq("id", d.entite_id).maybeSingle();
+  if (orgEnt.error) return json({ erreur: "base" }, 500);
+  const organisation = orgEnt.data?.organisation_id || null;
+  const [perms, carte, jour, ent, partenaires, reglages, deja, editriceLue] = await Promise.all([
     sb.rpc("permissions_dans", { e: d.entite_id }),
     // Lue avec la session : une carte d'une autre personne n'est pas lisible.
     sb.from("agent_cartes").select("id, conversation_id, genre, statut, donnees, agent_conversations!inner(entite_id)").eq("id", d.carte_id).maybeSingle(),
-    admin.from("ameliorations").select("id", { count: "exact", head: true }).gte("cree_le", debutJourBangkok()),
+    organisation
+      ? admin.from("ameliorations").select("id, entites!inner(organisation_id)", { count: "exact", head: true }).eq("entites.organisation_id", organisation).gte("cree_le", debutJourBangkok())
+      : Promise.resolve({ count: 0, error: null }),
     sb.from("entites").select("nom, organisation_id").eq("id", d.entite_id).maybeSingle(),
     sb.from("partenaires").select("nom").eq("entite_id", d.entite_id).limit(2000),
     sb.from("reglages").select("valeur").eq("entite_id", d.entite_id).maybeSingle(),
     // Une carte n'envoie qu'une demande, même si sa mise à jour a échoué après l'issue ou si l'appui a été doublé.
     admin.from("ameliorations").select("id", { count: "exact", head: true }).eq("carte_id", d.carte_id),
     // Réservé à l'organisation éditrice (AS-01, agent/editrice.js) : l'issue est publique, sur le dépôt de l'éditeur.
-    admin.from("profils").select("user_id, organisation_id, plateforme, actif, created_at").eq("plateforme", true),
-    admin.from("organisations").select("id, created_at"),
+    // Une lecture, organisation_editrice() de la 156 (R372-12).
+    lireOrganisationEditrice(admin),
   ]);
   const manquante = (e: { code?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205");
   if (perms.error || carte.error || jour.error || deja.error) return json({ erreur: manquante(jour.error) || manquante(deja.error) ? "migration_manquante" : "base" }, 500);
   if ((deja.count || 0) > 0) return json({ erreur: "deja_decidee" }, 409);
-  const lecture = editeurs.error || organisations.error ? null : { profils: editeurs.data || [], organisations: organisations.data || [] };
-  if (!estEditrice((ent.data as { organisation_id?: string } | null)?.organisation_id || null, lecture)) return json({ erreur: "reserve_editrice" }, 403);
+  if (!estEditriceLue((ent.data as { organisation_id?: string } | null)?.organisation_id || null, editriceLue)) return json({ erreur: "reserve_editrice" }, 403);
   const c = carte.data ? { ...carte.data, entite_id: (carte.data as any).agent_conversations?.entite_id } : null;
   const controle = controlerDemande({
     permissions: perms.data || [],

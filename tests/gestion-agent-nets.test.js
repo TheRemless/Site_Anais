@@ -175,7 +175,7 @@ test("consignes : la section des chiffres internes suit les droits, et rien ne v
   const lecture = consignes({ entreprise: "Secret Travel & Tour", reglages: {}, prenomEquipe: "Nani", partenaires: true });
   assert.match(lecture, /chez quel partenaire/);
   assert.match(lecture, /ne vois ni les nets ni les commissions/);
-  const nets = consignes({ entreprise: "Secret Travel & Tour", reglages: {}, prenomEquipe: "Nani", partenaires: true, nets: true });
+  const nets = consignes({ entreprise: "Secret Travel & Tour", reglages: { assistant_voix: { suggestion_vente: true } }, prenomEquipe: "Nani", partenaires: true, nets: true });
   assert.match(nets, /compare le champ « gain »/);
   assert.match(nets, /bloque la copie d'une réponse/);
   assert.match(nets, /Jamais de prix d'achat, de net, de marge, de commission, de nom de prestataire/);

@@ -1,0 +1,700 @@
+## ecran.TH
+titre = งานรับส่งลูกค้า
+total = ค่าคอมที่ต้องจ่ายให้ Nani
+total_aide = รวมทุกงานที่ยังไม่ได้จ่าย
+aujourdhui = วันนี้
+demain = พรุ่งนี้
+passees = งานที่ผ่านมา ยังไม่ได้จ่ายค่าคอม
+aucune = ยังไม่มีงาน
+aucune_jour = ไม่มีงาน
+heure = เวลารับ
+pickup = จุดรับ
+dropoff = จุดส่ง
+retour = ไปแล้วกลับมาจุดรับเดิม
+personnes = จำนวนคน
+adultes = ผู้ใหญ่
+enfants = เด็ก
+bebes = ทารก
+client = ลูกค้า
+telephone = โทร
+vol = เที่ยวบิน
+prix = ลูกค้าจ่าย
+commission = ค่าคอมให้ Nani
+enregistrer = บันทึก
+enregistre = บันทึกแล้ว
+en_cours = กำลังบันทึก…
+payee = จ่ายแล้ว
+payee_partie = จ่ายแล้วบางส่วน
+reste = เหลือ
+erreur_montant = ใส่ตัวเลขเท่านั้น เช่น 300
+erreur_trop = ค่าคอมมากกว่าราคาที่ลูกค้าจ่าย
+erreur_payee = จ่ายแล้ว แก้ไม่ได้
+erreur_zero = ใส่ตัวเลขมากกว่า 0
+posee_equipe = Nani ใส่ค่าคอมนี้แล้ว แก้ไม่ได้
+erreur_reseau = บันทึกไม่ได้ ลองใหม่อีกครั้ง
+chargement = กำลังโหลด…
+erreur_chargement = โหลดไม่ได้
+reessayer = ลองใหม่
+deconnexion = ออกจากระบบ
+vehicule = รถ
+cnt_vehicules = คัน
+v_taxi = แท็กซี่
+v_minivan = รถตู้
+v_partage = รถตู้รวม
+paiement = เงินค่ารถ
+p_sur_place = คนขับเก็บเงินสด {montant}
+p_paye = ลูกค้าจ่ายแล้ว ไม่ต้องเก็บเงิน
+p_acompte = ลูกค้าจ่ายแล้วบางส่วน คนขับเก็บ {montant}
+p_acompte_partage = ลูกค้าจ่ายมัดจำแล้ว ถามยอดที่ต้องเก็บกับ Nani
+p_en_attente = ยังไม่ได้จ่าย ถาม Nani ก่อน
+hotel = โรงแรม
+chambre = ห้อง
+bagages = กระเป๋า
+cnt_bagages = ใบ
+oui = มี
+sieges = คาร์ซีทเด็ก
+sieges_bebe = คาร์ซีทเด็กเล็ก
+sans_siege = ไม่ต้องใช้คาร์ซีท
+rendez_vous = จุดนัดพบ
+zone = โซนรับ
+duree = ใช้เวลา
+heures = ชั่วโมง
+retour_date = วันกลับ
+retour_heure = เวลากลับ
+retour_lieu = จุดรับขากลับ
+remarques = หมายเหตุ
+service = บริการ
+ref = เลขที่จอง
+ref_partenaire = เลขอ้างอิงของคุณ
+reglages = ตั้งค่า
+notif_activer = เปิดการแจ้งเตือน
+notif_aide = แจ้งเตือนเมื่อมีงานใหม่หรืองานเปลี่ยน สรุปงานพรุ่งนี้ตอนเย็น และก่อนรับลูกค้า 1 ชั่วโมง
+notif_actives = เปิดการแจ้งเตือนแล้ว
+notif_couper = ปิดการแจ้งเตือน
+notif_confirmer = ปิดการแจ้งเตือนบนโทรศัพท์เครื่องนี้ใช่ไหม จะไม่รู้เมื่อมีงานใหม่หรืองานเปลี่ยน
+notif_oui_couper = ปิด
+notif_garder = ไม่ปิด
+notif_en_cours = กำลังเปิด…
+notif_erreur = เปิดไม่ได้ ลองใหม่อีกครั้ง
+notif_iphone = บนไอโฟน ต้องเพิ่มแอปนี้ไปที่หน้าจอโฮมก่อน กดปุ่มแชร์ แล้วเลือก “เพิ่มไปยังหน้าจอโฮม” จากนั้นเปิดแอปจากหน้าจอโฮม
+notif_refusees = โทรศัพท์ปิดการแจ้งเตือนของแอปนี้ไว้ เปิดได้ที่การตั้งค่าของโทรศัพท์
+notif_indisponible = โทรศัพท์เครื่องนี้รับการแจ้งเตือนไม่ได้
+notif_demo = ทดลองใช้ ไม่มีการแจ้งเตือนจริง
+notif_essai = จะแจ้งเตือนงานของคุณที่นี่
+
+## ecran.lignesCourse
+{
+ "essentiel": [
+  {
+   "cle": "pickup",
+   "libelle": "จุดรับ",
+   "valeur": "Hotel Test A"
+  },
+  {
+   "cle": "dropoff",
+   "libelle": "จุดส่ง",
+   "valeur": "Airport Test"
+  },
+  {
+   "cle": "vol",
+   "libelle": "เที่ยวบิน",
+   "valeur": "XX123"
+  },
+  {
+   "cle": "personnes",
+   "libelle": "จำนวนคน",
+   "valeur": "ผู้ใหญ่ 2 · เด็ก 1 · คาร์ซีทเด็ก 1"
+  },
+  {
+   "cle": "bagages",
+   "libelle": "กระเป๋า",
+   "valeur": "3 ใบ"
+  },
+  {
+   "cle": "vehicule",
+   "libelle": "รถ",
+   "valeur": "รถตู้ 1 คัน"
+  },
+  {
+   "cle": "paiement",
+   "libelle": "เงินค่ารถ",
+   "valeur": "ลูกค้าจ่ายมัดจำแล้ว ถามยอดที่ต้องเก็บกับ Nani"
+  },
+  {
+   "cle": "prix",
+   "libelle": "ลูกค้าจ่าย",
+   "valeur": "1,800 บาท"
+  }
+ ],
+ "details": [
+  {
+   "cle": "hotel",
+   "libelle": "โรงแรม",
+   "valeur": "Hotel Test A · ห้อง 12"
+  },
+  {
+   "cle": "remarques",
+   "libelle": "หมายเหตุ",
+   "valeur": "Remarque test"
+  },
+  {
+   "cle": "service",
+   "libelle": "บริการ",
+   "valeur": "Private minivan: Hotel Test A → Airport Test"
+  },
+  {
+   "cle": "ref",
+   "libelle": "เลขที่จอง",
+   "valeur": "T-001"
+  },
+  {
+   "cle": "ref_partenaire",
+   "libelle": "เลขอ้างอิงของคุณ",
+   "valeur": "P-9"
+  }
+ ]
+}
+
+## ecran.paiement.sur_place
+คนขับเก็บเงินสด 500 บาท
+
+## ecran.paiement.paye
+ลูกค้าจ่ายแล้ว ไม่ต้องเก็บเงิน
+
+## ecran.paiement.acompte
+ลูกค้าจ่ายแล้วบางส่วน คนขับเก็บ 500 บาท
+
+## ecran.paiement.acompte_partage
+ลูกค้าจ่ายมัดจำแล้ว ถามยอดที่ต้องเก็บกับ Nani
+
+## ecran.paiement.en_attente
+ยังไม่ได้จ่าย ถาม Nani ก่อน
+
+## ecran.erreur_equipe
+Nani ใส่ค่าคอมนี้แล้ว แก้ไม่ได้
+
+## partenaire.nouvelle
+{
+ "titre": "งานใหม่ · พุธ 25 พ.ย. 09:30",
+ "corps": "Hotel Test A → Airport Test · ผู้ใหญ่ 2 · เด็ก 1 · ลูกค้า Test Client",
+ "tag": "p-course-r1",
+ "url": "/gestion/#/",
+ "icone": "/gestion/assets/vip-taxi-180.png"
+}
+
+## partenaire.modifiee
+{
+ "titre": "งานมีการเปลี่ยนแปลง · พุธ 25 พ.ย. 09:30",
+ "corps": "เปลี่ยน: เวลารับ, จุดรับ\nHotel Test A → Airport Test · ผู้ใหญ่ 2 · เด็ก 1",
+ "tag": "p-course-r1",
+ "url": "/gestion/#/",
+ "icone": "/gestion/assets/vip-taxi-180.png"
+}
+
+## partenaire.annulee
+{
+ "titre": "ยกเลิกงานแล้ว · พุธ 25 พ.ย. 09:30",
+ "corps": "Hotel Test A → Airport Test · ผู้ใหญ่ 2 · เด็ก 1",
+ "tag": "p-course-r1",
+ "url": "/gestion/#/",
+ "icone": "/gestion/assets/vip-taxi-180.png"
+}
+
+## partenaire.retiree
+{
+ "titre": "งานนี้ไม่ใช่ของคุณแล้ว · พุธ 25 พ.ย. 09:30",
+ "corps": "Hotel Test A → Airport Test · ผู้ใหญ่ 2 · เด็ก 1",
+ "tag": "p-course-r1",
+ "url": "/gestion/#/",
+ "icone": "/gestion/assets/vip-taxi-180.png"
+}
+
+## partenaire.sans_date
+{
+ "titre": "งานนี้ยังไม่กำหนดวันใหม่ · เดิม พุธ 25 พ.ย. 09:30",
+ "corps": "Hotel Test A → Airport Test · ผู้ใหญ่ 2 · เด็ก 1",
+ "tag": "p-course-r1",
+ "url": "/gestion/#/",
+ "icone": "/gestion/assets/vip-taxi-180.png"
+}
+
+## partenaire.veille
+{
+ "titre": "พรุ่งนี้มี 10 งาน",
+ "corps": "08:00 Hotel Test A → Airport Test\n09:00 Hotel Test A → Airport Test\n10:00 Hotel Test A → Airport Test\n11:00 Hotel Test A → Airport Test\n12:00 Hotel Test A → Airport Test\n13:00 Hotel Test A → Airport Test\n14:00 Hotel Test A → Airport Test\n15:00 Hotel Test A → Airport Test\nและอีก 2 งาน",
+ "tag": "p-veille",
+ "url": "/gestion/#/",
+ "icone": "/gestion/assets/vip-taxi-180.png"
+}
+
+## partenaire.h1
+[
+ {
+  "titre": "อีก 1 ชั่วโมง รับลูกค้า · 09:30",
+  "corps": "Hotel Test A → Airport Test · ผู้ใหญ่ 2 · เด็ก 1",
+  "tag": "p-h1-c1",
+  "url": "/gestion/#/",
+  "icone": "/gestion/assets/vip-taxi-180.png"
+ },
+ {
+  "titre": "อีก 47 นาที รับลูกค้า · 09:30",
+  "corps": "Hotel Test A → Airport Test · ผู้ใหญ่ 2 · เด็ก 1",
+  "tag": "p-h1-c1",
+  "url": "/gestion/#/",
+  "icone": "/gestion/assets/vip-taxi-180.png"
+ }
+]
+
+## equipe.h1.60
+{
+ "titre": "Dans 1 h : Sarah Test, Excursion test",
+ "corps": "Entreprise Test, 2 adultes, 1 enfant, 1 bébé, pickup 08:00, Hotel Test A",
+ "tag": "h1-r1",
+ "url": "/gestion/#/reservation/r1?entite=e1"
+}
+
+## equipe.h1.125
+{
+ "titre": "Dans 2 h 05 : Sarah Test, Excursion test",
+ "corps": "Entreprise Test, 2 adultes, 1 enfant, 1 bébé, pickup 08:00, Hotel Test A",
+ "tag": "h1-r1",
+ "url": "/gestion/#/reservation/r1?entite=e1"
+}
+
+## equipe.h1.47
+{
+ "titre": "Dans 47 min : Sarah Test, Excursion test",
+ "corps": "Entreprise Test, 2 adultes, 1 enfant, 1 bébé, pickup 08:00, Hotel Test A",
+ "tag": "h1-r1",
+ "url": "/gestion/#/reservation/r1?entite=e1"
+}
+
+## equipe.h1.0
+{
+ "titre": "Maintenant : Sarah Test, Excursion test",
+ "corps": "Entreprise Test, 2 adultes, 1 enfant, 1 bébé, pickup 08:00, Hotel Test A",
+ "tag": "h1-r1",
+ "url": "/gestion/#/reservation/r1?entite=e1"
+}
+
+## equipe.h1.-10
+{
+ "titre": "Commencé il y a 10 min : Sarah Test, Excursion test",
+ "corps": "Entreprise Test, 2 adultes, 1 enfant, 1 bébé, pickup 08:00, Hotel Test A",
+ "tag": "h1-r1",
+ "url": "/gestion/#/reservation/r1?entite=e1"
+}
+
+## equipe.h1.defaut
+{
+ "titre": "Dans 1 h : Excursion test",
+ "corps": "1 adulte, pickup 08:00, Hotel Test A",
+ "tag": "h1-r1",
+ "url": "/gestion/#/reservation/r1?entite=e1"
+}
+
+## equipe.depart
+{
+ "titre": "Demain : départ de Sarah Test",
+ "corps": "Entreprise Test, Testland - décembre 2026, T-001",
+ "tag": "depart-d1",
+ "url": "/gestion/#/dossier/d1?entite=e1"
+}
+
+## equipe.veille
+{
+ "titre": "1 service demain",
+ "corps": "Chaque pickup a une heure et un lieu.",
+ "tag": "veille"
+}
+
+## equipe.lendemain
+{
+ "titre": "1 client à recontacter",
+ "corps": "Services d'hier : demandez-leur comment c'était.",
+ "tag": "lendemain"
+}
+
+## compte.erreur.non_connecte
+Votre session a expiré : reconnectez-vous, puis recommencez.
+
+## compte.erreur.droit_manquant
+Seule l'administratrice générale peut faire ce geste.
+
+## compte.erreur.demande_invalide
+La demande est incomplète.
+
+## compte.erreur.action_inconnue
+La demande est incomplète.
+
+## compte.erreur.email_invalide
+Cette adresse e-mail n'est pas valide.
+
+## compte.erreur.acces_invalide
+Un des accès choisis ne correspond pas à son entreprise. Rechargez la page et recommencez.
+
+## compte.erreur.retour_refuse
+Cette adresse de l'outil n'est pas autorisée pour les liens. Ouvrez l'outil à son adresse habituelle.
+
+## compte.erreur.deja_inscrit
+Cette adresse a déjà un compte. Retrouvez la personne dans la liste et réglez ses accès avec « Gérer l'accès ».
+
+## compte.erreur.personne_invalide
+Personne introuvable. Rechargez la page.
+
+## compte.erreur.personne_inconnue
+Personne introuvable. Rechargez la page.
+
+## compte.erreur.soi_meme
+Vous ne pouvez pas supprimer votre propre compte.
+
+## compte.erreur.derniere_administratrice
+C'est la seule administratrice générale : donnez d'abord ce rôle à une autre personne.
+
+## compte.erreur.profil_impossible
+Le compte est créé, mais son nom et sa langue n'ont pas pu être enregistrés : réglez-les avec « Gérer l'accès ».
+
+## compte.erreur.acces_impossible
+Le compte est créé, mais ses accès n'ont pas pu être enregistrés : réglez-les avec « Gérer l'accès ».
+
+## compte.erreur.organisation_invalide
+Donnez un nom à l'organisation du client.
+
+## compte.erreur.organisation_impossible
+L'organisation n'a pas pu être créée. Le compte a été retiré : réessayez.
+
+## compte.erreur.client_en_service
+Quelqu'un de ce client s'est déjà connecté : son administrateur règle la suite lui-même (« Mot de passe oublié » sur l'écran de connexion).
+
+## compte.erreur.lien_impossible
+Le lien n'a pas pu être créé. Réessayez dans un moment.
+
+## compte.erreur.indisponible
+La fonction d'invitation ne répond pas. Elle n'est peut-être pas encore installée (voir docs/gestion/mise-en-route.md).
+
+## compte.erreur.inconnu
+L'opération n'a pas abouti. Réessayez dans un moment.
+
+## compte.lien.fr.invite.
+Bonjour,
+
+Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :
+https://example.com/l
+
+Le lien ne sert qu'une fois et expire vite.
+
+## compte.lien.fr.invite.Mook
+Bonjour Mook,
+
+Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :
+https://example.com/l
+
+Le lien ne sert qu'une fois et expire vite.
+
+## compte.lien.fr.recovery.
+Bonjour,
+
+Ouvrez ce lien pour choisir un nouveau mot de passe pour Gestion :
+https://example.com/l
+
+Le lien ne sert qu'une fois et expire vite.
+
+## compte.lien.fr.recovery.Mook
+Bonjour Mook,
+
+Ouvrez ce lien pour choisir un nouveau mot de passe pour Gestion :
+https://example.com/l
+
+Le lien ne sert qu'une fois et expire vite.
+
+## compte.lien.en.invite.
+Hello,
+
+Here is your access to Gestion. Open this link and choose your password:
+https://example.com/l
+
+The link works once and expires soon.
+
+## compte.lien.en.invite.Mook
+Hello Mook,
+
+Here is your access to Gestion. Open this link and choose your password:
+https://example.com/l
+
+The link works once and expires soon.
+
+## compte.lien.en.recovery.
+Hello,
+
+Open this link to choose a new password for Gestion:
+https://example.com/l
+
+The link works once and expires soon.
+
+## compte.lien.en.recovery.Mook
+Hello Mook,
+
+Open this link to choose a new password for Gestion:
+https://example.com/l
+
+The link works once and expires soon.
+
+## compte.lien.sans_langue
+Bonjour,
+
+Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :
+https://example.com/l
+
+Le lien ne sert qu'une fois et expire vite.
+
+## compte.motdepasse
+[
+ "Au moins 8 caractères.",
+ "Pas d'espace au début ni à la fin.",
+ "Les deux mots de passe ne sont pas identiques."
+]
+
+## itineraire.faits.fr.0
+{
+ "langue": "fr",
+ "prenom": "Sarah",
+ "adultes": 0,
+ "enfants": 0,
+ "bebes": 0,
+ "devise": "THB",
+ "trajets": [
+  {
+   "date": "2027-01-21",
+   "de": "Ile Test",
+   "vers": "Port Test",
+   "au_catalogue": true,
+   "mode": "bateau",
+   "duree": "2 h",
+   "horaires": [
+    {
+     "depart": "08:00",
+     "arrivee": "06:00",
+     "lendemain": true
+    }
+   ],
+   "prix_adulte": 900,
+   "prix_enfant": 500,
+   "a_payer_sur_place": false
+  },
+  {
+   "date": "2027-01-25",
+   "de": "Port Test",
+   "vers": "Autre Test",
+   "au_catalogue": false,
+   "mode": "",
+   "duree": "",
+   "horaires": [],
+   "prix_adulte": null,
+   "prix_enfant": null,
+   "a_payer_sur_place": false
+  }
+ ]
+}
+
+## itineraire.reponse.fr.0
+{
+ "ok": true,
+ "usage": "repondre_itineraire",
+ "modele": "simulation",
+ "message": "Bonjour Sarah,\n\nMerci beaucoup pour votre message 😊 Voici les horaires et les tarifs de vos trajets :\n\n📍 21 janvier, Ile Test → Port Test\n→ 08:00 - 06:00 (le lendemain)\n900 THB par adulte, 500 THB par enfant\n\n📍 25 janvier, Port Test → Autre Test\nNous ne proposons pas ce trajet, mais je peux me renseigner.\n\nDites-moi quels horaires vous conviennent le mieux.",
+ "manques": [
+  "nombre de personnes"
+ ],
+ "avertissements": []
+}
+
+## itineraire.faits.fr.2
+{
+ "langue": "fr",
+ "prenom": "Sarah",
+ "adultes": 2,
+ "enfants": 0,
+ "bebes": 0,
+ "devise": "THB",
+ "trajets": [
+  {
+   "date": "2027-01-21",
+   "de": "Ile Test",
+   "vers": "Port Test",
+   "au_catalogue": true,
+   "mode": "bateau",
+   "duree": "2 h",
+   "horaires": [
+    {
+     "depart": "08:00",
+     "arrivee": "06:00",
+     "lendemain": true
+    }
+   ],
+   "prix_adulte": 900,
+   "prix_enfant": 500,
+   "a_payer_sur_place": false
+  },
+  {
+   "date": "2027-01-25",
+   "de": "Port Test",
+   "vers": "Autre Test",
+   "au_catalogue": false,
+   "mode": "",
+   "duree": "",
+   "horaires": [],
+   "prix_adulte": null,
+   "prix_enfant": null,
+   "a_payer_sur_place": false
+  }
+ ]
+}
+
+## itineraire.reponse.fr.2
+{
+ "ok": true,
+ "usage": "repondre_itineraire",
+ "modele": "simulation",
+ "message": "Bonjour Sarah,\n\nMerci beaucoup pour votre message 😊 Voici les horaires et les tarifs de vos trajets :\n\n📍 21 janvier, Ile Test → Port Test\n→ 08:00 - 06:00 (le lendemain)\n900 THB par adulte, 500 THB par enfant\n\n📍 25 janvier, Port Test → Autre Test\nNous ne proposons pas ce trajet, mais je peux me renseigner.\n\nDites-moi quels horaires vous conviennent le mieux.",
+ "manques": [],
+ "avertissements": []
+}
+
+## itineraire.faits.en.0
+{
+ "langue": "en",
+ "prenom": "Sarah",
+ "adultes": 0,
+ "enfants": 0,
+ "bebes": 0,
+ "devise": "THB",
+ "trajets": [
+  {
+   "date": "2027-01-21",
+   "de": "Ile Test",
+   "vers": "Port Test",
+   "au_catalogue": true,
+   "mode": "bateau",
+   "duree": "2 h",
+   "horaires": [
+    {
+     "depart": "08:00",
+     "arrivee": "06:00",
+     "lendemain": true
+    }
+   ],
+   "prix_adulte": 900,
+   "prix_enfant": 500,
+   "a_payer_sur_place": false
+  },
+  {
+   "date": "2027-01-25",
+   "de": "Port Test",
+   "vers": "Autre Test",
+   "au_catalogue": false,
+   "mode": "",
+   "duree": "",
+   "horaires": [],
+   "prix_adulte": null,
+   "prix_enfant": null,
+   "a_payer_sur_place": false
+  }
+ ]
+}
+
+## itineraire.reponse.en.0
+{
+ "ok": true,
+ "usage": "repondre_itineraire",
+ "modele": "simulation",
+ "message": "Hello Sarah,\n\nThank you for your message 😊 Here are the times and prices for your transfers:\n\n📍 21 January, Ile Test → Port Test\n→ 08:00 - 06:00 (next day)\n900 THB per adult, 500 THB per child\n\n📍 25 January, Port Test → Autre Test\nWe don't offer this route, but I can look into it for you.\n\nLet me know which departure times suit you best.",
+ "manques": [
+  "number of people"
+ ],
+ "avertissements": []
+}
+
+## itineraire.faits.en.2
+{
+ "langue": "en",
+ "prenom": "Sarah",
+ "adultes": 2,
+ "enfants": 0,
+ "bebes": 0,
+ "devise": "THB",
+ "trajets": [
+  {
+   "date": "2027-01-21",
+   "de": "Ile Test",
+   "vers": "Port Test",
+   "au_catalogue": true,
+   "mode": "bateau",
+   "duree": "2 h",
+   "horaires": [
+    {
+     "depart": "08:00",
+     "arrivee": "06:00",
+     "lendemain": true
+    }
+   ],
+   "prix_adulte": 900,
+   "prix_enfant": 500,
+   "a_payer_sur_place": false
+  },
+  {
+   "date": "2027-01-25",
+   "de": "Port Test",
+   "vers": "Autre Test",
+   "au_catalogue": false,
+   "mode": "",
+   "duree": "",
+   "horaires": [],
+   "prix_adulte": null,
+   "prix_enfant": null,
+   "a_payer_sur_place": false
+  }
+ ]
+}
+
+## itineraire.reponse.en.2
+{
+ "ok": true,
+ "usage": "repondre_itineraire",
+ "modele": "simulation",
+ "message": "Hello Sarah,\n\nThank you for your message 😊 Here are the times and prices for your transfers:\n\n📍 21 January, Ile Test → Port Test\n→ 08:00 - 06:00 (next day)\n900 THB per adult, 500 THB per child\n\n📍 25 January, Port Test → Autre Test\nWe don't offer this route, but I can look into it for you.\n\nLet me know which departure times suit you best.",
+ "manques": [],
+ "avertissements": []
+}
+
+## carnet.bloc
+{
+ "lignes": [
+  "Demande de réservation : Excursion test",
+  "2 adultes",
+  "Réf : AON-AB12"
+ ],
+ "ref": "AON-AB12",
+ "prefixe": "AON",
+ "guide": "aonang"
+}
+
+## carnet.joint
+Demande de réservation : Excursion test
+2 adultes
+Réf : AON-AB12
+
+## reglages.groupes
+[
+ "Apparence",
+ "Textes des documents",
+ "Conditions de paiement proposées",
+ "Messages types",
+ "Écrans",
+ "Façon de travailler",
+ "Assistant IA",
+ "Voix de l'assistant IA",
+ "Personne responsable",
+ "Vouchers",
+ "Booking confirmation",
+ "Fiduciaire"
+]

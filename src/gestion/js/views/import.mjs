@@ -10,6 +10,7 @@ import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { chargerChamps, chargerFeuilleImport } from "./champs.mjs";
+import { contexteOrg } from "../contexte-org.mjs";
 import { PLAFONDS, OBJETS_IMPORT, droitImport, lireFichier, ciblesImport, devinerCorrespondance, correspondanceARetenir, obligatoiresManquants, preparerLignes, doublonsDansLeFichier, raisonLisible, versCsv, modeleImport, compteRendu, empreinteFichier, lots, estCoupureReseau, ordreDates } from "../import-calc.mjs";
 
 const pause = () => new Promise((r) => setTimeout(r, 0));
@@ -42,7 +43,8 @@ export async function vueImport() {
     entetes: [],
     donnees: [],
     choix: [],
-    indicatif: "",
+    // L'indicatif de l'organisation (lot L4, migration 157), modifiable pour un fichier d'un autre pays ; vide si elle n'en a pas.
+    indicatif: contexteOrg().indicatif || "",
     ordres: {},
     defs: [],
     prepares: [],

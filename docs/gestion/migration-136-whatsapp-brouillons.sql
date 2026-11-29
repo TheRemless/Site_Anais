@@ -5,14 +5,16 @@
 -- Même vocabulaire que l'Assistant (agent_brouillons) : une personne, une conversation. Le brouillon n'est jamais visible d'un collègue.
 -- 1. whatsapp_brouillons : le texte en cours dans le champ de saisie d'une conversation, par personne. proposition_id renseigné : c'est une
 --    réponse préparée retouchée (badge et avertissements gardés). Une ligne par personne, conversation et proposition (ou message libre).
---    maj_le est posé par la base : c'est lui qui départage deux appareils. frappe_le est l'heure de la frappe sur l'appareil (relecture du
+--    maj_le est posé par la base : c'est lui qui départage deux appareils. frappe_le est l'heure de la frappe, sur l'horloge de la base (relecture du
 --    29.11.2026, R371-10) : une version tapée avant celle qui est en base (appareil revenu en ligne après une frappe hors connexion) est
 --    refusée, l'appareil garde son texte et le propose au lieu d'écraser le plus récent.
 -- 2. RLS : lecture, écriture et effacement par la personne seule (user_id = auth.uid()), et seulement sur une conversation qu'elle lit encore
 --    (whatsapp_lit). Perdre le droit de lire la conversation rend ses brouillons invisibles.
--- 3. whatsapp_garder_brouillon(conversation, proposition, texte, envoi, frappe_le) : enregistre (ou efface si le texte est vide) et rend
---    maj_le. Contrôle le droit de lire la conversation et que la proposition est bien de cette conversation. Une frappe plus ancienne que
---    celle de la version en base est refusée (« plus_recent », avec la version gardée) ; une heure dans le futur compte pour maintenant.
+-- 3. whatsapp_garder_brouillon(conversation, proposition, texte, envoi, frappe_il_y_a_ms) : enregistre (ou efface si le texte est vide) et
+--    rend maj_le. Contrôle le droit de lire la conversation et que la proposition est bien de cette conversation. Une frappe plus ancienne
+--    que celle de la version en base est refusée (« plus_recent », avec la version gardée). L'appareil envoie l'âge de sa frappe (mesuré sur
+--    sa seule horloge), la base en tire l'heure sur la sienne : un appareil dont l'horloge retarde ou avance n'est ni bloqué ni prioritaire
+--    (revue de code du 29.11.2026). Un âge négatif compte pour zéro.
 -- 4. Une proposition traitée, ignorée ou remplacée emporte ses brouillons (déclencheur), sur tous les appareils.
 -- 5. whatsapp_ranger_envoi(org, tel, m, envoi, auteur, proposition) : comme la 135, et dans la même transaction efface le brouillon de
 --    l'auteur pour ce qui vient de partir, et lui seul : le message libre (proposition nulle) ou la réponse préparée envoyée (relecture du
@@ -48,9 +50,11 @@ revoke all on whatsapp_brouillons from public, anon, authenticated;
 grant select, delete on whatsapp_brouillons to authenticated;
 -- Temps réel : la table garde « replica identity default » (jamais « full ») : un effacement n'annonce que l'identifiant de la ligne.
 
--- Une première version de cette migration avait quatre arguments : retirée, pour qu'un appel sans l'heure de frappe trouve celle-ci.
+-- Les premières versions de cette migration avaient quatre arguments, puis l'heure de frappe de l'appareil : retirées, pour qu'un appel
+-- sans l'âge de la frappe trouve celle-ci.
 drop function if exists whatsapp_garder_brouillon(uuid, uuid, text, uuid);
-create or replace function whatsapp_garder_brouillon(p_conversation uuid, p_proposition uuid, p_texte text, p_envoi uuid default null, p_frappe_le timestamptz default null) returns jsonb
+drop function if exists whatsapp_garder_brouillon(uuid, uuid, text, uuid, timestamptz);
+create or replace function whatsapp_garder_brouillon(p_conversation uuid, p_proposition uuid, p_texte text, p_envoi uuid default null, p_frappe_il_y_a_ms bigint default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   moi uuid := auth.uid();
@@ -59,7 +63,7 @@ declare
   r whatsapp_brouillons%rowtype;
   avant whatsapp_brouillons%rowtype;
   vide constant uuid := '00000000-0000-0000-0000-000000000000';
-  frappe timestamptz := least(coalesce(p_frappe_le, clock_timestamp()), clock_timestamp());
+  frappe timestamptz := clock_timestamp() - make_interval(secs => greatest(coalesce(p_frappe_il_y_a_ms, 0), 0) / 1000.0);
 begin
   if moi is null then
     raise exception 'non_connecte' using errcode = '42501';
@@ -89,8 +93,8 @@ begin
   return jsonb_build_object('efface', false, 'id', r.id, 'maj_le', r.maj_le);
 end
 $$;
-revoke all on function whatsapp_garder_brouillon(uuid, uuid, text, uuid, timestamptz) from public, anon;
-grant execute on function whatsapp_garder_brouillon(uuid, uuid, text, uuid, timestamptz) to authenticated;
+revoke all on function whatsapp_garder_brouillon(uuid, uuid, text, uuid, bigint) from public, anon;
+grant execute on function whatsapp_garder_brouillon(uuid, uuid, text, uuid, bigint) to authenticated;
 
 -- Une proposition qui n'est plus à faire (traitée, ignorée, remplacée, échec) emporte ses brouillons. « envoi » les garde : un refus sûr
 -- remet la proposition à faire et le texte doit encore être là.

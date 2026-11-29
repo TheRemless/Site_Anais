@@ -105,6 +105,8 @@ test("téléphones : format international, indicatif choisi pour les numéros lo
   assert.deepEqual(normaliserTelephone("06 12 34 56 78", "33"), { valeur: "+33612345678", erreur: null });
   assert.deepEqual(normaliserTelephone("41791234567", "+41"), { valeur: "+41791234567", erreur: null }, "indicatif déjà écrit sans « + » : pas ajouté deux fois");
   assert.equal(normaliserTelephone("079 123 45 67").erreur, "telephone_sans_indicatif");
+  assert.equal(normaliserTelephone("06 1234 5678", "+39").valeur, "+390612345678", "Italie : le 0 reste (règle de la PR 375)");
+  assert.equal(normaliserTelephone("791234567", "+41").erreur, "telephone_sans_indicatif", "sans 0 ni indicatif, rien n'est deviné");
   assert.equal(normaliserTelephone("+41 79 123 45").erreur, "telephone_longueur");
   assert.equal(normaliserTelephone("6.6812345678E+10").erreur, "telephone_scientifique");
   assert.deepEqual(normaliserTelephone(""), { valeur: "" });

@@ -388,8 +388,10 @@ test("relecture n° 4 : une tournure sûre de reprise donne une alerte à relire
   const sans = controlerReponse("Hello Jérémy, see you", { signer: false, prenoms: ["Nani", "Jérémy"] });
   assert.ok(sans.avertissements.includes("prenom_equipe"), "le prénom de l'auteur réel est un prénom de l'équipe");
   const f = fonctionSrc();
-  assert.match(f, /prenoms: \[\.\.\.new Set\(\[ra\.responsable, "Anaïs", "Nani", \.\.\.prenomsReprise\]\.filter\(Boolean\)\)\]/);
-  assert.match(f, /\.reprise = prenomsReprise\.length \? \[\.\.\.new Set\(\[\.\.\.prenomsReprise, ra\.responsable, "Anaïs", "Nani"\]\.filter\(Boolean\)\)\] : \[\];/, "seulement quand quelqu'un d'autre a écrit");
+  // Relecture R377-05 : les prénoms de l'équipe viennent des réglages (responsable et prénom WhatsApp, Zwald : Anaïs et Nani), plus du code.
+  assert.match(f, /prenoms: \[\.\.\.new Set\(\[ra\.responsable, \.\.\.prenomsDe\(\[reglages, reglagesAutre\]\), \.\.\.prenomsOrg, \.\.\.prenomsReprise\]\.filter\(Boolean\)\)\]/);
+  assert.doesNotMatch(f, /"Anaïs", "Nani"/);
+  assert.match(f, /\.reprise = prenomsReprise\.length \? \[\.\.\.new Set\(\[\.\.\.prenomsReprise, ra\.responsable, \.\.\.prenomsDe\(\[reglages, reglagesAutre\]\), \.\.\.prenomsOrg\]\.filter\(Boolean\)\)\] : \[\];/, "seulement quand quelqu'un d'autre a écrit");
   assert.match(f, /\.not\("auteur_id", "is", null\)\.neq\("auteur_id", conv!\.user_id\)/, "les auteurs passés de la conversation comptent");
 });
 

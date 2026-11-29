@@ -4,6 +4,8 @@
 // ligne dans une cellule) et XLSX (zip lu à la main, décompression par DecompressionStream du navigateur : aucune bibliothèque, ce fichier).
 import { N_ } from "./i18n.mjs";
 import { actives, erreurValeur, champRempli } from "./champs-calc.mjs";
+// Règle du numéro local par pays (lot L4, PR 375) : la même que les écrans, l'Italie garde son 0.
+import { numeroLocal } from "./defauts-organisation.mjs";
 
 // Plafonds : 5 Mo par fichier, 10 000 lignes par import, 500 lignes par envoi à la base, 60 colonnes lues, 20 Mo décompressés pour un XLSX.
 export const PLAFONDS = { octets: 5 * 1024 * 1024, lignes: 10000, lot: 500, colonnes: 60, decompresse: 20 * 1024 * 1024 };
@@ -308,7 +310,7 @@ export function normaliserTelephone(brut, indicatif = "") {
   if (/^00[1-9]/.test(t)) t = `+${t.slice(2)}`;
   const ind = String(indicatif || "").replace(/\D/g, "");
   // « 41791234567 » : l'indicatif est déjà écrit, sans le « + » ; il n'est pas ajouté une seconde fois.
-  if (!t.startsWith("+") && ind) t = !t.startsWith("0") && t.startsWith(ind) && t.length >= ind.length + 8 ? `+${t}` : `+${ind}${t.replace(/^0/, "")}`;
+  if (!t.startsWith("+") && ind) t = !t.startsWith("0") && t.startsWith(ind) && t.length >= ind.length + 8 ? `+${t}` : numeroLocal(t, { indicatif: `+${ind}` }) || t;
   if (/^\d+(\.\d+)?e\+?\d+$/i.test(String(brut).trim())) return { valeur: t, erreur: "telephone_scientifique" };
   return { valeur: t, erreur: erreurTelephone(t) };
 }

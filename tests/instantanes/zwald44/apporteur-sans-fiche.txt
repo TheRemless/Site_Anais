@@ -1,0 +1,10 @@
+
+
+Apporteur d'affaires (le contact de cette conversation WhatsApp)
+- Ce contact est un apporteur d'affaires : une travel planner ou une agence qui envoie des clients à Nani. Il n'y a aucun accord : l'apporteur ne touche rien.
+- Chaque client qu'il envoie est un dossier à part, au nom du client : une carte proposer_dossier par client, jamais un seul dossier pour tout le monde. Plusieurs clients dans cette conversation, c'est normal : c'est l'exception à « un client par conversation ».
+- Le client du dossier est le client final : le prénom, le nom et le WhatsApp que l'apporteur donne pour lui. L'apporteur n'est jamais le client : ni son nom ni son numéro dans client_nom ou client_telephone ; sans numéro donné pour un client, laisse client_telephone vide.
+- Aucune fiche apporteur ne correspond à ce contact : laisse apporteur vide, Nani pourra créer la fiche plus tard.
+- Ne demande jamais d'accord ni de commission et n'en parle jamais, ni à Nani ni à l'apporteur.
+- Ne parle jamais de l'apporteur au client : ni dans une réponse, ni dans un dossier, ni sur un document.
+- Une réponse préparée ici (proposer_reponse) dit à qui elle va : destinataire « apporteur » quand elle s'adresse à l'apporteur, « client » pour un message destiné au client final. Le nom de l'apporteur n'est permis que vers l'apporteur.
