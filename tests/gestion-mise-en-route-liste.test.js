@@ -172,3 +172,11 @@ test("R381-06 : une fois prête, un message unique propose la suite, jusqu'à ce
   assert.equal(messagePret(listeAccueil(l(false, false))), false);
   assert.deepEqual(listeAccueil(l(true, false)).etapes.map((x) => x.etape), ["essai"], "pret_vu n'est pas une étape affichée");
 });
+
+test("R381-09 : noms accessibles par étape, focus rendu, annonce persistante", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
+  for (const cle of ["Ouvrir : {etape}", "C'est réglé : {etape}", "Annuler : {etape}"]) assert.ok(vue.includes(`tr("${cle}"`), cle);
+  assert.match(vue, /id: "annonces-mise-en-route"[^\n]*role: "status"/);
+  assert.match(vue, /document\.body\.append\(zone\)/, "la zone d'annonce vit hors des emplacements redessinés");
+  assert.match(vue, /cible\.focus\(\)/);
+});

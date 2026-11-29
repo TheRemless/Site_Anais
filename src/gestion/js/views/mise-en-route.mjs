@@ -7,7 +7,7 @@ import { reglagesIncomplets } from "../defauts.mjs";
 import { CONFIG } from "../config.mjs";
 import { h, toast, confirmer } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { listeAccueil, listeVisible, messagePret } from "../mise-en-route-calc.mjs";
+import { listeAccueil, listeVisible, messagePret, definition } from "../mise-en-route-calc.mjs";
 import { resumerEtapes } from "./commun.mjs";
 
 // Appel d'une fonction de la base avec la session ouverte. Le magasin (store-supabase.mjs) n'a pas d'appel générique et appartient à
@@ -54,10 +54,38 @@ const noterFinie = (org) => { try { localStorage.setItem(CLE_FINIE(org), "1"); }
 // Les deux emplacements de l'accueil : `haut` au-dessus du titre (bandeau, liste masquée), `bas` sous le titre (liste, message « prête »).
 // Les emplacements de chaque accueil dessiné (il peut l'être plusieurs fois de suite).
 const ZONES = new WeakMap();
+// Après un geste, l'écran n'est pas redessiné en entier : le focus revient à la ligne touchée et une zone qui reste en place, hors des
+// emplacements remplis, annonce le résultat (R381-09). `deplie` garde ouvertes au téléphone les étapes faites que la personne a dépliées.
+let apresGeste = null;
+let deplie = false;
+function annoncer(texte) {
+  let zone = document.getElementById("annonces-mise-en-route");
+  if (!zone) {
+    zone = h("div", { id: "annonces-mise-en-route", class: "visuellement-cache", role: "status", "aria-live": "polite" });
+    document.body.append(zone);
+  }
+  zone.textContent = "";
+  setTimeout(() => (zone.textContent = texte), 50);
+}
+function rendreFocus() {
+  if (!apresGeste) return;
+  const { etape } = apresGeste;
+  apresGeste = null;
+  const ligne = etape && document.querySelector(`.mise-en-route [data-etape="${etape}"]`);
+  // Le bouton de la ligne d'abord (« C'est réglé » après une annulation, « Annuler » après une coche), sinon son lien.
+  const cible = (ligne && (ligne.querySelector("button") || ligne.querySelector("a")))
+    || document.querySelector(".mise-en-route-masquee button") || document.getElementById("titre-mise-en-route");
+  if (cible) cible.focus();
+}
+const nomEtape = (etape) => { const d = definition(etape); return d ? tr(d.libelle) : ""; };
 async function cocher(etape, entite, fait, bouton) {
   bouton.disabled = true;
   try {
     await appeler("cocher_mise_en_route", { p_etape: etape, p_entite: entite, p_fait: fait }, { delai: 15000 });
+    apresGeste = { etape: ["taxes", "numerotation"].includes(etape) ? etape : null };
+    annoncer(etape === "liste_masquee" ? (fait ? tr("Liste de mise en route masquée.") : tr("Liste de mise en route affichée."))
+      : etape === "pret_vu" ? tr("Message fermé.")
+      : fait ? tr("{etape} : fait.", { etape: nomEtape(etape) }) : tr("{etape} : à faire.", { etape: nomEtape(etape) }));
     // L'accueil a pu être redessiné pendant l'appel ou la confirmation : on remplit les emplacements affichés, sinon on le redessine.
     const affichees = [...document.querySelectorAll(".mise-en-route-bas")].map((x) => ZONES.get(x)).filter(Boolean);
     if (affichees.length) await Promise.all(affichees.map(remplir));
@@ -69,21 +97,22 @@ async function cocher(etape, entite, fait, bouton) {
 }
 
 function ligneEtape(l) {
+  const nom = tr(l.libelle);
   const etatTexte = l.fait ? tr("Fait") : l.obligatoire ? tr("À faire") : tr("Facultatif");
   const action = l.humaine
     ? l.fait
-      ? h("button", { class: "lien", type: "button", onclick: (e) => cocher(l.etape, l.entite_id, false, e.currentTarget) }, tr("Annuler"))
+      ? h("button", { class: "lien", type: "button", "aria-label": tr("Annuler : {etape}", { etape: nom }), onclick: (e) => cocher(l.etape, l.entite_id, false, e.currentTarget) }, tr("Annuler"))
       : h("span", { class: "entete-actions" },
-          h("a", { class: "bouton secondaire petit", href: l.lien }, tr("Ouvrir")),
-          h("button", { class: "principal petit", type: "button", onclick: (e) => cocher(l.etape, l.entite_id, true, e.currentTarget) }, tr("C'est réglé")))
+          h("a", { class: "bouton secondaire petit", href: l.lien, "aria-label": tr("Ouvrir : {etape}", { etape: nom }) }, tr("Ouvrir")),
+          h("button", { class: "principal petit", type: "button", "aria-label": tr("C'est réglé : {etape}", { etape: nom }), onclick: (e) => cocher(l.etape, l.entite_id, true, e.currentTarget) }, tr("C'est réglé")))
     : l.fait || !l.lien
       ? null
-      : h("a", { class: "bouton secondaire petit", href: l.lien }, tr("Ouvrir"));
+      : h("a", { class: "bouton secondaire petit", href: l.lien, "aria-label": tr("Ouvrir : {etape}", { etape: nom }) }, tr("Ouvrir"));
   return h(
     "li",
     { class: l.fait ? "etape fait" : "etape", "data-etape": l.etape },
     h("span", { class: "etape-etat" }, etatTexte),
-    h("div", { class: "etape-texte" }, h("strong", null, tr(l.libelle)), h("span", null, tr(l.aide))),
+    h("div", { class: "etape-texte" }, h("strong", null, nom), h("span", null, tr(l.aide))),
     action
   );
 }
@@ -98,7 +127,7 @@ function rendu(acc) {
   }
   if (messagePret(acc)) {
     return { haut: bandeauReglages(), bas: h("section", { class: "mise-en-route", "aria-labelledby": "titre-mise-en-route" },
-      h("h2", { id: "titre-mise-en-route" }, tr("Votre agence est prête")),
+      h("h2", { id: "titre-mise-en-route", tabindex: "-1" }, tr("Votre agence est prête")),
       h("p", { class: "sous" }, tr("Les étapes obligatoires sont faites. Vous pouvez travailler sur vos vrais dossiers.")),
       h("p", { class: "entete-actions" },
         h("a", { class: "bouton principal", href: "#/dossiers/nouveau" }, tr("Nouveau dossier")),
@@ -109,7 +138,7 @@ function rendu(acc) {
   const section = h(
     "section",
     { class: "mise-en-route", "aria-labelledby": "titre-mise-en-route" },
-    h("h2", { id: "titre-mise-en-route" }, tr("Mise en route"), h("span", { class: "tag" }, `${acc.faites}/${acc.etapes.length}`)),
+    h("h2", { id: "titre-mise-en-route", tabindex: "-1" }, tr("Mise en route"), h("span", { class: "tag" }, `${acc.faites}/${acc.etapes.length}`)),
     h("p", { class: "sous" }, acc.restantes
       ? pluriel(acc.restantes, N_("Il reste {n} étape obligatoire avant de travailler."), N_("Il reste {n} étapes obligatoires avant de travailler."))
       : tr("Les étapes obligatoires sont faites.")),
@@ -138,7 +167,15 @@ async function remplir(z) {
   }
   z.haut.replaceChildren(...(r.haut ? [r.haut] : []));
   z.bas.replaceChildren(...(r.bas ? [r.bas] : []));
-  if (r.liste) resumerEtapes(r.liste);
+  // Au téléphone, les étapes faites se replient, sauf si la personne les a dépliées (elles le restent après un geste).
+  // Un geste vient d'avoir lieu : la ligne touchée reste visible pour recevoir le focus.
+  if (apresGeste) deplie = true;
+  if (r.liste && !deplie) {
+    resumerEtapes(r.liste);
+    const voir = r.liste.previousElementSibling;
+    if (voir && voir.classList.contains("etapes-voir")) voir.addEventListener("click", () => (deplie = !r.liste.classList.contains("etapes-resumees")));
+  }
+  rendreFocus();
 }
 
 // L'accueil reçoit tout de suite ses deux emplacements et ne s'attarde jamais sur la base (R381-07) :
