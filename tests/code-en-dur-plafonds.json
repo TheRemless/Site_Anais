@@ -289,6 +289,10 @@
   "docs/gestion/migration-159-sites.sql": {
    "Zwald": 4
   },
+  "docs/gestion/migration-161-contexte-contraintes.sql": {
+   "THB": 2,
+   "CHF": 2
+  },
   "docs/gestion/migration-166-nom-partenaire.sql": {
    "Nani": 1,
    "Zwald": 2,
