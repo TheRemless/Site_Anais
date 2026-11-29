@@ -66,11 +66,16 @@ test("un marqueur ne couvre qu'une règle, sauf à les nommer, et chaque occurre
 });
 
 test("G2 écran et fonctions : slugs comparés, filtrés ou listés, MARQUES et uuid", () => {
-  assert.deepEqual(g2('if (e.slug === "taxi") x();'), ["slug comparé"]);
-  assert.deepEqual(g2('if ("secret" !== entite?.slug) x();'), ["slug comparé"]);
-  assert.deepEqual(g2('q.in("slug", ["secret", "taxi"]); const MARQUES = { a: 1 };'), ["MARQUES", "liste de slugs", "slug filtré"]);
+  assert.deepEqual(g2('if (e.slug === "taxi") x();'), ["slug comparé", "slug écrit"]);
+  assert.deepEqual(g2('if ("secret" !== entite?.slug) x();'), ["slug écrit"]);
+  assert.deepEqual(g2('q.in("slug", ["secret", "taxi"]); const MARQUES = { a: 1 };'), ["MARQUES", "slug filtré", "slug écrit", "slug écrit"]);
+  for (const c of ['x = ["samui", "taxi"]', 'const s = "ta" + "xi"', 'switch (e.slug) { case "taxi": break; }', "x = ({ autre: 1, taxi: 2 })[e.slug]", "/^(secret)$/.test(e.slug)", "x = `taxi`"]) assert.ok(g2(c).includes("slug écrit"), c);
+  for (const c of ['e.slug === ("samui")', 'e["slug"] === "samui"']) assert.deepEqual(g2(c), ["slug comparé"], c);
+  assert.deepEqual(g2('q.filter("slug", "eq", "samui")'), ["slug filtré"]);
+  assert.deepEqual(g2('const a = "123456781234123412341234567890ab"; const b = "12345678-90ab-cdef" + "-1234-567890abcdef";'), ["uuid", "uuid"]);
+  assert.deepEqual(g2('const t = "un taxi privé"; const s = "taxi_defaut"; const r = e.taxi ? 1 : 2;'), []);
   assert.deepEqual(g2('const ORG = "12345678-90ab-cdef-1234-567890abcdef";'), ["uuid"]);
-  assert.deepEqual(g2('q.eq("slug", "taxi")'), ["slug filtré"]);
+  assert.deepEqual(g2('q.eq("slug", "taxi")'), ["slug filtré", "slug écrit"]);
   assert.deepEqual(g2('q.eq("slug", slug).neq("slug", e.slug)'), []);
   assert.deepEqual(g2('// e.slug === "taxi"\nif (e.slug === autre.slug) x(); const M = MARQUES == null;'), []);
 });
@@ -83,8 +88,9 @@ test("G2 admet un contrôle de type, l'uuid nul et le gabarit d'un uuid au hasar
 
 test("G2 SQL : slug testé et uuid, sauf commentaire ou ligne de reprise marquée", () => {
   const sql = (s) => regles(a.g2Sql("docs/gestion/migration-156-essai.sql", s));
-  assert.deepEqual(sql("select 1 from entites e where e.slug in ('secret','taxi');"), ["slug en SQL"]);
-  assert.deepEqual(sql("update entites set x = 1 where slug = 'ztp';"), ["slug en SQL"]);
+  assert.deepEqual(sql("select 1 from entites e where e.slug in ('secret','taxi');"), ["slug en SQL", "slug écrit", "slug écrit"]);
+  assert.deepEqual(sql("update entites set x = 1 where slug = 'ztp';"), ["slug en SQL", "slug écrit"]);
+  assert.deepEqual(sql("select case e.slug when 'taxi' then 1 end; select 1 where 'se' || 'cret' = e.slug;"), ["slug écrit", "slug écrit"]);
   assert.deepEqual(sql("-- where slug = 'ztp'\n/* slug in ('a') */ select 1 where slug = p_slug;"), []);
   assert.deepEqual(sql(`create policy "voir l'équipe" on t using (true);\n-- where slug = 'ztp'\nselect 1;`), []);
   assert.deepEqual(sql("insert into t values ('00000000-0000-0000-0000-00000000a000'); -- code-en-dur: reprise Zwald"), []);

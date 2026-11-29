@@ -115,9 +115,9 @@
    "Lanta": 1
   },
   "supabase/functions/agent/planifier.js": {
-   "Lanta": 11,
-   "Krabi": 12,
-   "Phuket": 6
+   "Lanta": 2,
+   "Krabi": 2,
+   "Phuket": 2
   },
   "supabase/functions/agent/prompt.js": {
    "Jérémy": 2,
@@ -148,7 +148,7 @@
   },
   "supabase/functions/ameliorations/index.ts": {
    "Zwald": 1,
-   "GitHub": 5
+   "GitHub": 4
   },
   "supabase/functions/assistant/brochure.js": {
    "Lanta": 3,
@@ -187,7 +187,7 @@
    "Asia/Bangkok": 1
   },
   "supabase/functions/rappels/index.ts": {
-   "GitHub": 4
+   "GitHub": 3
   },
   "supabase/functions/whatsapp-envoi/calc.js": {
    "Telnyx": 2
@@ -249,153 +249,287 @@
   }
  },
  "G2": {
+  "src/gestion/js/agent-calc.mjs": {
+   "slug écrit": 1
+  },
   "src/gestion/js/agent-temps.mjs": {
    "uuid": 1
   },
   "src/gestion/js/agent-vouchers.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "src/gestion/js/agent-whatsapp-lecture.mjs": {
-   "liste de slugs": 1,
-   "MARQUES": 1
+   "MARQUES": 1,
+   "slug écrit": 8
+  },
+  "src/gestion/js/ameliorations-calc.mjs": {
+   "slug écrit": 3
+  },
+  "src/gestion/js/bandeau-calc.mjs": {
+   "slug écrit": 5
+  },
+  "src/gestion/js/carnet-ages.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/carnet-colle.mjs": {
+   "slug écrit": 1
   },
   "src/gestion/js/carnet-produits.mjs": {
+   "slug écrit": 26,
    "uuid": 36
   },
+  "src/gestion/js/confirmation-calc.mjs": {
+   "slug écrit": 15
+  },
+  "src/gestion/js/courses-partenaire-calc.mjs": {
+   "slug écrit": 4
+  },
   "src/gestion/js/defauts.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 11
+  },
+  "src/gestion/js/demande-calc.mjs": {
+   "slug écrit": 10
+  },
+  "src/gestion/js/demandes-site-calc.mjs": {
+   "slug écrit": 4
   },
   "src/gestion/js/devis-calc.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 5
+  },
+  "src/gestion/js/document.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/droits.mjs": {
+   "slug écrit": 5
   },
   "src/gestion/js/espace-unifie-calc.mjs": {
-   "liste de slugs": 1,
-   "MARQUES": 2
+   "MARQUES": 2,
+   "slug écrit": 11
+  },
+  "src/gestion/js/etat.mjs": {
+   "slug écrit": 1
   },
   "src/gestion/js/excursion-proposee-calc.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 6
+  },
+  "src/gestion/js/fiduciaire-calc.mjs": {
+   "slug écrit": 1
   },
   "src/gestion/js/fiduciaire-local.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 2
+  },
+  "src/gestion/js/groupe.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/modeles-metier.mjs": {
+   "slug écrit": 2
   },
   "src/gestion/js/modules.mjs": {
-   "liste de slugs": 9
+   "slug écrit": 17
+  },
+  "src/gestion/js/operations-calc.mjs": {
+   "slug écrit": 9
+  },
+  "src/gestion/js/point-soir-calc.mjs": {
+   "slug écrit": 6
   },
   "src/gestion/js/rappel-h1-calc.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 2
+  },
+  "src/gestion/js/reglages-calc.mjs": {
+   "slug écrit": 1
   },
   "src/gestion/js/site-produits.mjs": {
+   "slug écrit": 56,
    "uuid": 160
   },
+  "src/gestion/js/taxi-calc.mjs": {
+   "slug écrit": 2
+  },
   "src/gestion/js/telephone-carte-calc.mjs": {
-   "liste de slugs": 3
+   "slug écrit": 7
   },
   "src/gestion/js/textes-thai.mjs": {
-   "liste de slugs": 2
+   "slug écrit": 3
+  },
+  "src/gestion/js/trajet-calc.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/a-verifier.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/admin.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/agent-cartes-voucher.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/agent-valider.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/views/agent.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/analyses.mjs": {
+   "slug écrit": 5
+  },
+  "src/gestion/js/views/bandeau-site.mjs": {
+   "slug écrit": 3
   },
   "src/gestion/js/views/champs-voucher.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 1
   },
   "src/gestion/js/views/clients.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/confirmation.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/demande.mjs": {
+   "slug écrit": 6
+  },
+  "src/gestion/js/views/demandes-site.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/devis-carte.mjs": {
+   "slug écrit": 1
   },
   "src/gestion/js/views/fiduciaire-pdf.mjs": {
-   "slug comparé": 2
+   "slug comparé": 2,
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/groupe.mjs": {
+   "slug écrit": 1
   },
   "src/gestion/js/views/messages.mjs": {
-   "liste de slugs": 8
+   "slug écrit": 21
+  },
+  "src/gestion/js/views/point-soir.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/proposer-excursion.mjs": {
+   "slug écrit": 10
   },
   "src/gestion/js/views/reglages.mjs": {
-   "liste de slugs": 3
+   "slug écrit": 12
+  },
+  "src/gestion/js/views/saisie-net.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/voucher-envoi.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/voucher-rapide.mjs": {
+   "slug écrit": 1
   },
   "src/gestion/js/views/voucher.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/whatsapp-a-faire.mjs": {
+   "slug écrit": 2
   },
   "src/gestion/js/views/whatsapp-etapes.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 4
   },
   "src/gestion/js/views/whatsapp.mjs": {
-   "liste de slugs": 1
+   "slug écrit": 5
+  },
+  "src/gestion/js/voucher-rapide-calc.mjs": {
+   "slug écrit": 2
   },
   "src/gestion/js/whatsapp-calc.mjs": {
-   "MARQUES": 1
+   "MARQUES": 1,
+   "slug écrit": 14
   },
   "src/gestion/js/whatsapp-etapes-calc.mjs": {
-   "liste de slugs": 4
+   "slug écrit": 9
   },
   "src/gestion/js/whatsapp-pret-calc.mjs": {
-   "liste de slugs": 2
+   "slug écrit": 4
   },
   "supabase/functions/agent/ameliorer.js": {
-   "liste de slugs": 1
+   "slug écrit": 3
+  },
+  "supabase/functions/agent/apporteur.js": {
+   "slug écrit": 3
   },
   "supabase/functions/agent/apprendre-whatsapp.js": {
    "slug filtré": 1,
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "supabase/functions/agent/index.ts": {
    "slug filtré": 2,
-   "liste de slugs": 1
+   "slug écrit": 2
+  },
+  "supabase/functions/agent/outils.js": {
+   "slug écrit": 12
   },
   "supabase/functions/agent/prompt.js": {
-   "slug comparé": 1
+   "slug comparé": 1,
+   "slug écrit": 6
   },
   "supabase/functions/agent/temps.js": {
    "uuid": 1
   },
   "supabase/functions/agent/unifie.js": {
-   "liste de slugs": 1
+   "slug écrit": 4
   },
   "supabase/functions/agent/vouchers.js": {
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "supabase/functions/agent/whatsapp-lecture.js": {
-   "liste de slugs": 1,
-   "MARQUES": 1
+   "MARQUES": 1,
+   "slug écrit": 8
   },
   "supabase/functions/agent/whatsapp.js": {
-   "liste de slugs": 1
+   "slug écrit": 2
+  },
+  "supabase/functions/ameliorations/calc.js": {
+   "slug écrit": 3
   },
   "supabase/functions/bandeau-site/index.ts": {
    "uuid": 1
   },
   "supabase/functions/demande-site/calc.js": {
-   "liste de slugs": 1,
+   "slug écrit": 1,
    "uuid": 1
   },
+  "supabase/functions/demande-site/index.ts": {
+   "slug écrit": 1
+  },
   "supabase/functions/rappels/calc.js": {
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "supabase/functions/whatsapp-envoi/calc.js": {
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "supabase/functions/whatsapp-envoi/index.ts": {
    "slug filtré": 1,
-   "liste de slugs": 1,
+   "slug écrit": 2,
    "uuid": 1
   },
   "supabase/functions/whatsapp-envoi/voucher.js": {
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "supabase/functions/whatsapp/etapes.js": {
-   "liste de slugs": 1
+   "slug écrit": 7
   },
   "supabase/functions/whatsapp/index.ts": {
    "uuid": 1
   },
   "supabase/functions/whatsapp/pret.js": {
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "supabase/functions/whatsapp/pret.ts": {
    "slug filtré": 1,
-   "liste de slugs": 1
+   "slug écrit": 2
   },
   "supabase/functions/whatsapp/proposer.js": {
-   "liste de slugs": 1
+   "slug écrit": 5
   },
   "supabase/functions/whatsapp/reponse.ts": {
    "slug filtré": 5,
-   "liste de slugs": 5
+   "slug écrit": 12
   }
  },
  "G4": {

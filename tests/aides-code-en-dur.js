@@ -40,23 +40,34 @@ const lister = (dossier, filtre, racine = RACINE) => {
 // ---------- Lecture du JavaScript et du TypeScript ----------
 
 // Découpage lexical (acorn) : il vaut aussi pour les .ts, dont seuls les textes et les commentaires comptent ici.
-// Rend les littéraux de chaîne (hors chemins d'import), le code sans ses commentaires et les marqueurs.
+// Rend les littéraux (chaînes et gabarits hors chemins d'import ; « "Na" + "ni" » est recollé), les expressions régulières, les clés
+// d'objet écrites, le code sans ses commentaires, les marqueurs et les jetons.
 function lireLexique(source) {
   const commentaires = [];
-  const litteraux = [];
-  const jetons = acorn.tokenizer(source, { ecmaVersion: "latest", sourceType: "module", locations: true, allowHashBang: true, onComment: commentaires });
-  let precedents = ["", ""];
+  const jetons = [];
+  const flux = acorn.tokenizer(source, { ecmaVersion: "latest", sourceType: "module", locations: true, allowHashBang: true, onComment: commentaires });
   for (;;) {
-    const j = jetons.getToken();
+    const j = flux.getToken();
     if (j.type === acorn.tokTypes.eof) break;
-    if (j.type === acorn.tokTypes.string || j.type === acorn.tokTypes.template) {
-      const [avant, juste] = precedents;
-      const estImport = juste === "from" || juste === "import" || (avant === "import" && juste === "(");
-      if (!estImport) litteraux.push({ valeur: String(j.value ?? source.slice(j.start, j.end)), ligne: j.loc.start.line });
-    }
-    precedents = [precedents[1], j.type.label === "name" || j.type.keyword ? String(j.value) : j.type.label];
+    jetons.push({ genre: j.type.keyword ? "name" : j.type.label, valeur: j.value, debut: j.start, fin: j.end, ligne: j.loc.start.line });
   }
-  return { litteraux, ...sansCommentaires(source, commentaires) };
+  const litteraux = [];
+  const motifs = [];
+  const cles = [];
+  jetons.forEach((j, i) => {
+    const avant = jetons[i - 1]?.genre === "name" ? String(jetons[i - 1].valeur) : jetons[i - 1]?.genre;
+    const estImport = avant === "from" || avant === "import" || (avant === "(" && String(jetons[i - 2]?.valeur) === "import");
+    if ((j.genre === "name" || j.genre === "string") && jetons[i + 1]?.genre === ":" && ["{", ","].includes(jetons[i - 1]?.genre)) cles.push({ valeur: String(j.valeur), ligne: j.ligne });
+    else if (j.genre === "regexp") motifs.push({ valeur: j.valeur.pattern, ligne: j.ligne, debut: j.debut });
+    else if (j.genre === "string" || j.genre === "template") {
+      if (estImport) return;
+      const valeur = String(j.valeur ?? source.slice(j.debut, j.fin));
+      const precedent = litteraux.at(-1);
+      if (j.genre === "string" && precedent?.indice === i - 2 && String(jetons[i - 1].valeur) === "+") Object.assign(precedent, { valeur: precedent.valeur + valeur, indice: i });
+      else litteraux.push({ valeur, ligne: j.ligne, debut: j.debut, indice: j.genre === "string" ? i : -9 });
+    }
+  });
+  return { litteraux, motifs, cles, jetons, ...sansCommentaires(source, commentaires) };
 }
 
 const MARQUEUR = /^\s*code-en-dur\s*(?:\[([^\]]*)\])?\s*:(.*)$/s;
@@ -78,12 +89,14 @@ function sansCommentaires(source, commentaires) {
 // SQL : les commentaires sont effacés, les chaînes et les noms entre guillemets gardés (« "voir l'équipe" » n'ouvre pas une chaîne).
 function lireSql(source) {
   const marqueurs = [];
-  const code = source.replace(/('(?:[^']|'')*'|"(?:[^"]|"")*")|(--[^\n]*)|(\/\*[\s\S]*?\*\/)/g, (tout, garde, ligne, bloc, position) => {
+  const net = source.replace(/('(?:[^']|'')*'|"(?:[^"]|"")*")|(--[^\n]*)|(\/\*[\s\S]*?\*\/)/g, (tout, garde, ligne, bloc, position) => {
     if (garde) return garde;
     const m = MARQUEUR.exec((ligne || "").slice(2));
     if (ligne && m) marqueurs.push(marqueur(source.slice(0, position).split("\n").length, m));
     return tout.replace(/[^\n]/g, " ");
   });
+  // « 'se' || 'cret' » est recollé sans déplacer les lignes.
+  const code = net.replace(/'(\s*\|\|\s*)'/g, (tout, entre) => entre.replace(/[^\n]/g, ""));
   return { code, marqueurs };
 }
 
@@ -182,25 +195,31 @@ function g1Fonction(fichier, source) {
 // ---------- G2 : slugs et uuid d'organisation en dur ----------
 
 const SLUGS = "(?:secret|taxi|ztp|excursions)";
+const SLUG_SEUL = new RegExp(`^${SLUGS}$`);
 // L'uuid nul (index « coalesce ») et le gabarit d'un uuid tiré au hasard ne désignent personne.
-const UUID_ADMIS = new Set(["00000000-0000-0000-0000-000000000000", "10000000-1000-4000-8000-100000000000"]);
-const UUID = ["uuid", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (m) => !UUID_ADMIS.has(m)];
+const UUID_ADMIS = new Set(["00000000000000000000000000000000", "10000000100040008000100000000000"]);
+const UUID = ["uuid", /(?<![0-9a-f])(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})(?![0-9a-f])/gi, (m) => !UUID_ADMIS.has(m.replaceAll("-", ""))];
 const REGLES_G2 = [
   // « typeof e.slug === "string" » compare un type, pas un slug.
-  ["slug comparé", new RegExp(`(?<!typeof\\s+[\\w$.?]*)slug\\s*(?:===?|!==?)\\s*["'\`]|["'\`]${SLUGS}["'\`]\\s*(?:===?|!==?)\\s*[\\w$.?]*slug\\b`, "gi")],
+  ["slug comparé", /(?<!typeof\s+[\w$.?]*)slug(?:["'`]\s*\])?\s*(?:===?|!==?)\s*\(?\s*["'`]/gi],
   // .eq("slug", variable) n'a rien d'écrit en dur : seul un texte compte.
-  ["slug filtré", /\.in\(\s*["']slug["']|\.(?:eq|neq)\(\s*["']slug["']\s*,\s*["'`]/g],
-  ["liste de slugs", new RegExp(`\\[\\s*["'\`]${SLUGS}["'\`]`, "g")],
+  ["slug filtré", /\.in\(\s*["']slug["']|\.(?:eq|neq)\(\s*["']slug["']\s*,\s*["'`]|\.filter\(\s*["']slug["']\s*,\s*["'][a-z.]+["']\s*,\s*["'`]/g],
   ["MARQUES", /MARQUES\s*=(?!=)/g],
-  UUID,
 ];
-const REGLES_G2_SQL = [["slug en SQL", /slug\s+(?:not\s+)?in\s*\(\s*'|slug\s*(?:=|<>|!=)\s*(?:any\s*\()?\s*(?:array\s*\[\s*)?'/gi], UUID];
+// Le slug écrit, quelle que soit la façon de s'en servir : texte, « case », clé d'objet, expression régulière.
+const SLUG_DANS_UN_MOTIF = new RegExp(`(?<![a-z-])${SLUGS}(?![a-z-])`, "g");
+const REGLES_G2_SQL = [["slug en SQL", /slug\s+(?:not\s+)?in\s*\(\s*'|slug\s*(?:=|<>|!=)\s*(?:any\s*\()?\s*(?:array\s*\[\s*)?'/gi], ["slug écrit", new RegExp(`'${SLUGS}'`, "g")], UUID];
 
 const horsG2 = (f) => estDemo(path.basename(f)) || f === `${FRONT}/exemples.mjs`; // exemples.mjs : jusqu'au lot L3
 
 const g2Js = (fichier, source) => {
-  const { code, marqueurs } = lireLexique(source);
-  return resultat(fichier, chercher(code, 1, REGLES_G2), marqueurs);
+  const { code, marqueurs, litteraux, motifs, cles } = lireLexique(source);
+  const ecrits = [...litteraux, ...cles].filter((l) => SLUG_SEUL.test(l.valeur)).map((l) => ({ regle: "slug écrit", ligne: l.ligne, extrait: l.valeur }));
+  return resultat(fichier, [
+    ...chercher(code, 1, REGLES_G2), ...ecrits,
+    ...motifs.flatMap((m) => chercher(m.valeur, m.ligne, [["slug écrit", SLUG_DANS_UN_MOTIF]])),
+    ...litteraux.flatMap((l) => chercher(l.valeur, l.ligne, [UUID])),
+  ], marqueurs);
 };
 const g2Sql = (fichier, source) => {
   const { code, marqueurs } = lireSql(source);
