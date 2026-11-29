@@ -1,7 +1,12 @@
 name: CI
 
 on:
-  pull_request: {}
+  pull_request:
+    # « labeled » : l'étiquette qui accepte une hausse du cliquet relance la CI.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  # Deux PR vertes séparément peuvent rendre master rouge : la CI se rejoue sur master après chaque fusion.
+  push:
+    branches: [master]
 
 permissions:
   contents: read
@@ -10,12 +15,30 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Actions épinglées par empreinte (l'étiquette v4 peut être déplacée). Historique complet pour comparer à la base,
+      # sans garder le jeton dans la copie.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
           cache: 'npm'
+
+      # Aucun plafond ne monte et aucune tolérance ne s'ajoute par rapport à la branche visée : sinon la PR qui ajoute une
+      # violation desserre le contrôle dans le même commit. Seule l'étiquette « cliquet-hausse-acceptee » (posée par Jérémy) l'accepte.
+      - name: Cliquet contre la base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+          HAUSSE_ACCEPTEE: ${{ contains(github.event.pull_request.labels.*.name, 'cliquet-hausse-acceptee') }}
+        run: |
+          # Le contrôle joué est celui de la base quand elle l'a : une PR ne réécrit pas son juge.
+          script=tests/aides-cliquet-base.js
+          if git show "origin/$BASE:$script" > "$RUNNER_TEMP/cliquet.js" 2>/dev/null; then script="$RUNNER_TEMP/cliquet.js"; fi
+          node "$script" "origin/$BASE"
 
       - run: npm ci
 
@@ -25,26 +48,46 @@ jobs:
       - run: npm test
 
       # Les contrôles SQL rejouent schema.sql et les migrations sur un Postgres en mémoire (PGlite, installé hors du dépôt, aucun secret) :
-      # droits par rôle, nets et commissions, statistiques, sauvegarde et corbeille. Un changement du SQL qui rouvre une fuite fait échouer la CI.
+      # droits par rôle, étanchéité entre organisations, nets et commissions, sauvegarde et corbeille. Un changement du SQL qui rouvre une fuite fait échouer la CI.
+      # Tous les docs/gestion/verif-*.mjs sont lancés (garde-fou G6) : la liste ci-dessous passe d'abord, puis tous les autres.
+      # Un contrôle nouveau n'a donc rien à ajouter ici. Les dispenses sont dans tests/ci-dispenses.json, soumis au cliquet contre la base.
+      # Un échec n'arrête pas la suite : une seule passe montre tous les contrôles qui cassent.
       - name: Contrôles de la base (Postgres en mémoire)
+        # Lancés même si les tests ont échoué : une seule passe de CI montre tout ce qui casse.
+        if: ${{ !cancelled() }}
         run: |
           # pipefail : sans lui, « node … | tail » rend le code de tail et un contrôle en échec laissait la CI au vert.
           set -o pipefail
+          echecs=()
           mkdir -p /tmp/verif && cd /tmp/verif
-          npm init -y >/dev/null
-          npm i @electric-sql/pglite@0.2.17 --silent
+          # PGlite verrouillé (version et empreinte) par docs/gestion/ci/package-lock.json.
+          cp "$GITHUB_WORKSPACE"/docs/gestion/ci/package.json "$GITHUB_WORKSPACE"/docs/gestion/ci/package-lock.json .
+          npm ci --silent --ignore-scripts
           cp "$GITHUB_WORKSPACE"/docs/gestion/verif-*.mjs "$GITHUB_WORKSPACE"/docs/gestion/schema-v1-reference.sql .
-          export GESTION_SQL="$GITHUB_WORKSPACE/docs/gestion/" GESTION_SRC="file://$GITHUB_WORKSPACE/src/gestion/js/" GESTION_SAUV="file://$GITHUB_WORKSPACE/docs/gestion/sauvegarde/sauvegarde-lib.mjs"
-          for f in verif-securite verif-securite-argent verif-sauvegarde verif-sauvegarde-archive verif-analyses verif-versions verif-fiduciaire verif-journal-nets verif-partenaires-supprimer verif-documents verif-fusion-clients verif-equipe-reglages verif-site verif-rappel-h1 verif-organisations verif-regles-partenaires verif-partage-clients verif-agent verif-agent-credit verif-ameliorations verif-encaisser-commissions verif-whatsapp verif-espace-unifie verif-whatsapp-fiabilite verif-assistant-whatsapp verif-contacts-apporteurs verif-ia-tous-contacts verif-whatsapp-nom verif-demandes-whatsapp verif-whatsapp-voucher verif-agent-apprendre-nani verif-whatsapp-manquants verif-whatsapp-pret verif-whatsapp-etapes verif-whatsapp-type-contact verif-hotels-lieux verif-acces-partenaire verif-courses-partenaire-details verif-corriger-commission verif-notifications-partenaire verif-brochure-ecriture verif-frais-parc verif-telephone-client verif-acompte-service verif-options-prestations verif-whatsapp-envoi-id verif-whatsapp-brouillons verif-whatsapp-pieces verif-whatsapp-epingler verif-whatsapp-notes verif-whatsapp-droits verif-whatsapp-notifications verif-whatsapp-attribution verif-notifications; do
-            echo "== $f"
-            node "$f.mjs" | tail -n 25
+          # Les contrôles rangés dans un sous-dossier aussi (sauvegarde/) ; deux fichiers de même nom s'écraseraient : refusé.
+          for chemin in "$GITHUB_WORKSPACE"/docs/gestion/*/verif-*.mjs; do
+            [ -e "$chemin" ] || continue
+            if [ -e "$(basename "$chemin")" ]; then echo "Deux contrôles nommés $(basename "$chemin")"; exit 1; fi
+            cp "$chemin" .
           done
-          # L'Assistant en équipe (migration 133) : droits par rôle, verrou de réponse, rejeu et retour.
-          echo "== verif-assistant-equipe"
-          node verif-assistant-equipe.mjs | tail -n 25
-          # Ces deux contrôles lisent le code de l'outil par un chemin (GESTION_SRC sans file://, ou ../src depuis leur dossier).
-          echo "== verif-mise-en-route"
-          GESTION_SRC="$GITHUB_WORKSPACE/src/gestion/js/" node verif-mise-en-route.mjs | tail -n 25
-          echo "== verif-noms-marques"
+          export GESTION_SQL="$GITHUB_WORKSPACE/docs/gestion/" GESTION_SRC="file://$GITHUB_WORKSPACE/src/gestion/js/" GESTION_SAUV="file://$GITHUB_WORKSPACE/docs/gestion/sauvegarde/sauvegarde-lib.mjs"
+          for f in verif-securite verif-securite-argent verif-sauvegarde verif-sauvegarde-archive verif-analyses verif-versions verif-fiduciaire verif-journal-nets verif-partenaires-supprimer verif-documents verif-fusion-clients verif-equipe-reglages verif-site verif-rappel-h1 verif-organisations verif-regles-partenaires verif-partage-clients verif-agent verif-agent-credit verif-ameliorations verif-encaisser-commissions verif-whatsapp verif-espace-unifie verif-whatsapp-fiabilite verif-assistant-whatsapp verif-contacts-apporteurs verif-ia-tous-contacts verif-whatsapp-nom verif-demandes-whatsapp verif-whatsapp-voucher verif-agent-apprendre-nani verif-whatsapp-manquants verif-whatsapp-pret verif-whatsapp-etapes verif-whatsapp-type-contact verif-hotels-lieux verif-acces-partenaire verif-courses-partenaire-details verif-corriger-commission verif-notifications-partenaire verif-brochure-ecriture verif-frais-parc verif-telephone-client verif-acompte-service verif-options-prestations verif-whatsapp-envoi-id verif-whatsapp-brouillons verif-whatsapp-pieces verif-whatsapp-epingler verif-whatsapp-notes verif-whatsapp-droits verif-whatsapp-notifications verif-whatsapp-attribution verif-jour-organisation verif-memoire-assistant verif-notifications; do
+            echo "== $f"
+            if node "$f.mjs" > sortie.log 2>&1; then tail -n 25 sortie.log; else cat sortie.log; echecs+=("$f"); fi
+            : > "$f.fait"
+          done
+          # Tous les autres. Certains importent le code de l'outil par un chemin voisin (« ../src »).
           ln -sfn "$GITHUB_WORKSPACE/src" /tmp/src
-          node verif-noms-marques.mjs | tail -n 25
+          dispense() { node -e 'const d = require(process.env.GITHUB_WORKSPACE + "/tests/ci-dispenses.json"); process.exit(process.argv[2] in d[process.argv[1]] ? 0 : 1)' "$1" "$2"; }
+          for chemin in verif-*.mjs; do
+            f="${chemin%.mjs}"
+            if [ -e "$f.fait" ]; then continue; fi
+            if dispense reseau "$f"; then echo "::warning::$f non lancé : il demande le réseau"; continue; fi
+            # verif-mise-en-route attend un chemin, les autres une adresse file://.
+            src="$GESTION_SRC"
+            if [ "$f" = verif-mise-en-route ]; then src="$GITHUB_WORKSPACE/src/gestion/js/"; fi
+            echo "== $f"
+            if GESTION_SRC="$src" node "$chemin" > sortie.log 2>&1; then tail -n 25 sortie.log; else cat sortie.log; echecs+=("$f"); fi
+            if dispense sans_donnees "$f"; then echo "::warning::$f ne vérifie rien ici : voir tests/ci-dispenses.json"; fi
+          done
+          if [ ${#echecs[@]} -gt 0 ]; then echo "Contrôles en échec : ${echecs[*]}"; exit 1; fi

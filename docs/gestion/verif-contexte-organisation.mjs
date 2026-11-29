@@ -75,10 +75,14 @@ ok(!(await essaie(adminB, "update organisations set statut = 'actif', options = 
 const lu = await essaie(adminB, "select id, pays, indicatif from organisations");
 ok(lu.ok && lu.rows.length === 1 && lu.rows[0].id === B, "Agence Test ne lit que sa propre organisation");
 
-console.log("== Formats refusés ==");
-for (const [col, val] of [["pays", "pt"], ["pays", "PRT"], ["indicatif", "351"], ["indicatif", "+0351"], ["indicatif", "+12345"], ["locale", "pt_PT"], ["locale", "PT"], ["devise", "eur"], ["devise", "EURO"]]) {
+console.log("== Formats refusés (157, resserrés par la 161) ==");
+for (const [col, val] of [["pays", "XX"], ["pays", "UK"], ["pays", "QO"], ["devise", "XXX"], ["devise", "ABC"], ["pays", "pt"], ["pays", "PRT"], ["indicatif", "351"], ["indicatif", "+0351"], ["indicatif", "+12345"], ["locale", "pt_PT"], ["locale", "PT"], ["devise", "eur"], ["devise", "EURO"]]) {
   const r = await essaie(adminB, `update organisations set ${col} = $2 where id = $1`, [B, val]);
   ok(!r.ok, `${col} « ${val} » refusé`);
+}
+for (const [col, val] of [["pays", "LK"], ["pays", "GB"], ["devise", "THB"], ["devise", "CHF"], ["locale", "es-419"], ["locale", "zh-Hant-TW"], ["locale", "de-CH"]]) {
+  const r = await essaie(adminB, `update organisations set ${col} = $2 where id = $1`, [B, val]);
+  ok(r.ok, `${col} « ${val} » accepté (liste ISO, BCP 47) ` + (r.err || ""));
 }
 ok((await essaie(adminB, "update organisations set pays = null, indicatif = null, locale = null, devise = null where id = $1", [B])).ok, "chaque champ peut redevenir vide");
 await db.exec(`update organisations set pays = 'PT', indicatif = '+351', locale = 'pt-PT' where id = '${B}'`);
@@ -136,6 +140,13 @@ console.log("== Rejeu, retour, rejeu ==");
 await db.exec(`update organisations set locale = 'de-CH' where id = '${ZWALD}'`);
 await db.exec(lire(MIG));
 ok((await un("select locale from organisations where id = $1", [ZWALD])).locale === "de-CH", "la migration se rejoue sans écraser un réglage fait depuis");
+// Ordre des retours : retour-174 (L13), puis retour-160, puis retour-157. La 174 pose une garde qui fait refuser retour-157 tant qu'elle est en place.
+if (fs.existsSync(W + "retour-174-jour-organisation.sql")) {
+  let refuse = "";
+  try { await db.exec(lire(RETOUR)); } catch (e) { refuse = e.message; await db.exec("rollback"); }
+  ok(/depend/.test(refuse), "retour-157 avant retour-174 : refusé, rien ne change");
+  await db.exec(lire("retour-174-jour-organisation.sql"));
+}
 // La migration 160 (organisation_de) appelle organisation_visible() de la 157 : retour-157 est refusé tant que retour-160 n'est pas passé.
 let refus157 = "";
 try { await db.exec(lire(RETOUR)); } catch (e) { refus157 = e.message; await db.exec("rollback").catch(() => {}); }
@@ -150,6 +161,45 @@ await db.exec(lire("migration-160-organisation-de.sql"));
 const z2 = await un("select pays, indicatif, locale from organisations where id = $1", [ZWALD]);
 ok(z2.pays === "TH" && z2.indicatif === "+66" && z2.locale === "fr-CH", "la 157 se repose après le retour, reprise de Zwald comprise");
 ok((await essaie(adminB, "update organisations set pays = 'PT' where id = $1", [B])).ok, "et le droit de l'administrateur revient");
+
+// ---------------------------------------------------------------- Migration 161 : listes ISO et locale BCP 47 (R375-09)
+console.log("== Migration 161 : garde, rejeu, retour ==");
+const MIG161 = "migration-161-contexte-contraintes.sql";
+const RETOUR161 = "retour-161-contexte-contraintes.sql";
+const contraintes = async () => (await db.query("select conname, pg_get_constraintdef(oid) d from pg_constraint where conrelid = 'organisations'::regclass and conname in ('organisations_pays_format', 'organisations_locale_format', 'organisations_devise_format') order by conname")).rows.map((r) => r.conname + " " + r.d).join("\n");
+// Le rejeu de la 157 plus haut a remis ses contraintes de forme : c'est l'état de la production avant la 161.
+const formes157 = await contraintes();
+ok(/\^\[A-Z\]\{2\}\$/.test(formes157) && !/ANY/.test(formes157), "état de départ : les contraintes de forme de la 157");
+const zProd = await un("select pays, indicatif, locale, devise, fuseau from organisations where id = $1", [ZWALD]);
+ok(zProd.pays === "TH" && zProd.indicatif === "+66" && zProd.locale === "fr-CH" && zProd.fuseau === "Asia/Bangkok", `Zwald comme en production : TH, +66, fr-CH, Asia/Bangkok, devise ${zProd.devise === null ? "vide" : zProd.devise}`);
+// Garde : une valeur que la 161 refuse arrête tout, message qui nomme la colonne et la valeur, rien n'est écrit.
+for (const [col, val] of [["pays", "XX"], ["devise", "ABC"], ["locale", "pt-pt"]]) {
+  await db.exec("alter table organisations drop constraint if exists organisations_locale_format");
+  await db.query(`update organisations set ${col} = $2 where id = $1`, [B, val]);
+  let refus = "";
+  try { await db.exec(lire(MIG161)); } catch (e) { refus = e.message; await db.exec("rollback").catch(() => {}); }
+  ok(refus.includes(`organisations.${col} « ${val} »`) && refus.includes("rien n'est écrit"), `garde : ${col} « ${val} » arrête la 161 (« ${refus.slice(0, 90)}… »)`);
+  await db.query(`update organisations set ${col} = $2 where id = $1`, [B, col === "pays" ? "PT" : col === "devise" ? null : "pt-PT"]);
+  await db.exec(lire(RETOUR161));
+  ok((await contraintes()) === formes157, `après le refus sur ${col}, rien n'a changé : contraintes de la 157`);
+}
+// Zwald en production passe la garde, sa devise lue telle quelle.
+await db.exec(lire(MIG161)); await db.exec(lire(MIG161));
+const formes161 = await contraintes();
+ok(formes161 !== formes157 && /ANY/.test(formes161), "161 jouée deux fois : listes fermées en place");
+const z161 = await un("select pays, indicatif, locale, devise, fuseau from organisations where id = $1", [ZWALD]);
+ok(JSON.stringify(z161) === JSON.stringify(zProd), "Zwald inchangée par la 161");
+for (const [col, val] of [["pays", "XX"], ["pays", "UK"], ["devise", "ABC"], ["locale", "pt_PT"]]) ok(!(await essaie(adminB, `update organisations set ${col} = $2 where id = $1`, [B, val])).ok, `après la 161 : ${col} « ${val} » refusé`);
+for (const [col, val] of [["pays", "LK"], ["devise", "EUR"], ["locale", "es-419"], ["locale", "zh-Hant-TW"]]) ok((await essaie(adminB, `update organisations set ${col} = $2 where id = $1`, [B, val])).ok, `après la 161 : ${col} « ${val} » accepté`);
+// B garde une locale que seule la 161 accepte (zh-Hant-TW) : le retour s'arrête sans rien écrire.
+let refusRetour = "";
+try { await db.exec(lire(RETOUR161)); } catch (e) { refusRetour = e.message; await db.exec("rollback").catch(() => {}); }
+ok(refusRetour.includes("organisations.locale « zh-Hant-TW »") && (await contraintes()) === formes161, `garde du retour : locale « zh-Hant-TW » l'arrête, contraintes de la 161 intactes`);
+await db.query("update organisations set pays = 'PT', devise = null, locale = 'pt-PT' where id = $1", [B]);
+await db.exec(lire(RETOUR161)); await db.exec(lire(RETOUR161));
+ok((await contraintes()) === formes157, "retour-161 joué deux fois : les contraintes de la 157 à l'identique");
+await db.exec(lire(MIG161));
+ok((await contraintes()) === formes161, "la 161 se repose après le retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

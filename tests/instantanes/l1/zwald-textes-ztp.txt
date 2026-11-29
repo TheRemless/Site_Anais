@@ -1,0 +1,440 @@
+===== réglages livrés (messages, conditions, libellés, civilités) =====
+{
+ "messages": [
+  {
+   "id": "confirmation-fr",
+   "pour": "client",
+   "cle": "confirmation",
+   "titre": "Confirmation au client",
+   "langue": "fr",
+   "corps": "Bonjour {prenom},\n\nVotre réservation est confirmée :\n• {prestation}\n• Date : {date}\n• {personnes}\n• Prise en charge : {hotel}{a_heure}\n\nSi quelque chose change, écrivez-nous ici. Merci d'avoir réservé avec {entreprise}, à très bientôt !\n{telephone}"
+  },
+  {
+   "id": "confirmation-en",
+   "pour": "client",
+   "cle": "confirmation",
+   "titre": "Confirmation to the client",
+   "langue": "en",
+   "corps": "Hello {prenom},\n\nYour booking is confirmed:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nIf anything changes, just message us here. Thank you for booking with {entreprise}, see you soon!\n{telephone}"
+  },
+  {
+   "id": "rappel-fr",
+   "pour": "client",
+   "cle": "rappel",
+   "titre": "Rappel de la veille",
+   "langue": "fr",
+   "corps": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\nPensez à l'eau, à la crème solaire et à des espèces pour les éventuels frais de parc national.\n\nBonne journée,\n{entreprise}"
+  },
+  {
+   "id": "rappel-en",
+   "pour": "client",
+   "cle": "rappel",
+   "titre": "Reminder for tomorrow",
+   "langue": "en",
+   "corps": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\nBring water, sunscreen and some cash for any national park fees.\n\nHave a great day,\n{entreprise}"
+  },
+  {
+   "id": "avis-fr",
+   "pour": "client",
+   "cle": "avis",
+   "titre": "Demande d'avis après le voyage",
+   "langue": "fr",
+   "corps": "Bonjour {prenom},\n\nNous espérons que {prestation} vous a plu ! Si vous avez deux minutes, un avis Google nous aiderait beaucoup :\n{lien_avis}\nMerci d'avance.\n\nÀ bientôt,\n{entreprise}"
+  },
+  {
+   "id": "avis-en",
+   "pour": "client",
+   "cle": "avis",
+   "titre": "Review request after the trip",
+   "langue": "en",
+   "corps": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nHope to see you again,\n{entreprise}"
+  },
+  {
+   "id": "meteo-fr",
+   "pour": "client",
+   "cle": "meteo",
+   "titre": "Météo, report ou annulation",
+   "langue": "fr",
+   "corps": "Bonjour {prenom},\n\nLa météo du {date} ne permet pas de maintenir {prestation} en toute sécurité. Nous pouvons reporter à une autre date ou vous rembourser intégralement. Dites-nous ce que vous préférez.\n\nDésolés pour ce contretemps,\n{entreprise}"
+  },
+  {
+   "id": "meteo-en",
+   "pour": "client",
+   "cle": "meteo",
+   "titre": "Weather, postponement or cancellation",
+   "langue": "en",
+   "corps": "Hello {prenom},\n\nThe weather on {date} does not allow us to run {prestation} safely. We can move it to another date or refund you in full. Let us know what you prefer.\n\nSorry for the inconvenience,\n{entreprise}"
+  },
+  {
+   "id": "reponse-fr",
+   "pour": "client",
+   "cle": "reponse",
+   "titre": "Réponse à une demande",
+   "langue": "fr",
+   "corps": "{bonjour}\n\nMerci pour votre message. Voici ce que nous pouvons vous proposer :\n\n{services}\n\nTotal : {total}\n\nSouhaitez-vous que je réserve ?\n{entreprise}"
+  },
+  {
+   "id": "reponse-en",
+   "pour": "client",
+   "cle": "reponse",
+   "titre": "Reply to a request",
+   "langue": "en",
+   "corps": "{bonjour}\n\nThank you for your message. Here is what we can offer:\n\n{services}\n\nTotal: {total}\n\nWould you like me to book it?\n{entreprise}"
+  },
+  {
+   "id": "envoi-devis-fr",
+   "pour": "client",
+   "cle": "envoi_devis",
+   "titre": "Envoi du devis",
+   "langue": "fr",
+   "corps": "{bonjour} voici votre devis {numero}."
+  },
+  {
+   "id": "envoi-facture-fr",
+   "pour": "client",
+   "cle": "envoi_facture",
+   "titre": "Envoi de la facture",
+   "langue": "fr",
+   "corps": "{bonjour} voici votre facture {numero}."
+  },
+  {
+   "id": "objet-devis-fr",
+   "pour": "client",
+   "cle": "objet_devis",
+   "titre": "Objet de l'e-mail du devis",
+   "langue": "fr",
+   "corps": "Votre devis {numero}"
+  },
+  {
+   "id": "objet-facture-fr",
+   "pour": "client",
+   "cle": "objet_facture",
+   "titre": "Objet de l'e-mail de la facture",
+   "langue": "fr",
+   "corps": "Votre facture {numero}"
+  },
+  {
+   "id": "envoi-devis-en",
+   "pour": "client",
+   "cle": "envoi_devis",
+   "titre": "Sending the quote",
+   "langue": "en",
+   "corps": "{bonjour} here is your quote {numero}."
+  },
+  {
+   "id": "envoi-facture-en",
+   "pour": "client",
+   "cle": "envoi_facture",
+   "titre": "Sending the invoice",
+   "langue": "en",
+   "corps": "{bonjour} here is your invoice {numero}."
+  },
+  {
+   "id": "objet-devis-en",
+   "pour": "client",
+   "cle": "objet_devis",
+   "titre": "Email subject for the quote",
+   "langue": "en",
+   "corps": "Your quote {numero}"
+  },
+  {
+   "id": "objet-facture-en",
+   "pour": "client",
+   "cle": "objet_facture",
+   "titre": "Email subject for the invoice",
+   "langue": "en",
+   "corps": "Your invoice {numero}"
+  },
+  {
+   "id": "renvoi-facture-fr",
+   "pour": "client",
+   "cle": "renvoi_facture",
+   "titre": "Renvoi de la facture mise à jour",
+   "langue": "fr",
+   "corps": "{bonjour} voici votre facture {numero} mise à jour. Elle remplace celle envoyée plus tôt."
+  },
+  {
+   "id": "objet-renvoi-facture-fr",
+   "pour": "client",
+   "cle": "objet_renvoi_facture",
+   "titre": "Objet de l'e-mail de la facture mise à jour",
+   "langue": "fr",
+   "corps": "Votre facture {numero} mise à jour"
+  },
+  {
+   "id": "renvoi-facture-en",
+   "pour": "client",
+   "cle": "renvoi_facture",
+   "titre": "Sending the updated invoice",
+   "langue": "en",
+   "corps": "{bonjour} here is your updated invoice {numero}. It replaces the one we sent earlier."
+  },
+  {
+   "id": "objet-renvoi-facture-en",
+   "pour": "client",
+   "cle": "objet_renvoi_facture",
+   "titre": "Email subject for the updated invoice",
+   "langue": "en",
+   "corps": "Your updated invoice {numero}"
+  },
+  {
+   "id": "partenaire-en",
+   "pour": "partenaire",
+   "cle": "partenaire",
+   "titre": "Booking request",
+   "langue": "en",
+   "corps": "Hello {partenaire},\n\nBooking request from {entreprise}:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n• Guest: {client}\n• Our ref: {reference}\n\nCould you please confirm availability and the pickup time? Thank you!"
+  },
+  {
+   "id": "relance-en",
+   "pour": "partenaire",
+   "cle": "relance",
+   "titre": "Follow-up, no answer yet",
+   "langue": "en",
+   "corps": "Hello {partenaire},\n\nJust following up on our booking request {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCould you confirm? Thank you!"
+  },
+  {
+   "id": "modification-en",
+   "pour": "partenaire",
+   "cle": "modification",
+   "titre": "Change on a booking",
+   "langue": "en",
+   "corps": "Hello {partenaire},\n\nChange on our booking {reference} ({client}):\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nPlease confirm the change. Thank you!"
+  },
+  {
+   "id": "annulation-en",
+   "pour": "partenaire",
+   "cle": "annulation",
+   "titre": "Cancellation",
+   "langue": "en",
+   "corps": "Hello {partenaire},\n\nPlease cancel our booking {reference}: {prestation} on {date}, guest {client}.\nSorry for the inconvenience, and thank you!"
+  },
+  {
+   "id": "partenaire-th",
+   "pour": "partenaire",
+   "cle": "partenaire",
+   "titre": "ขอจอง (à relire)",
+   "langue": "th",
+   "corps": "สวัสดีค่ะ {partenaire}\n\nขอจองจาก {entreprise} ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n• ชื่อลูกค้า: {client}\n• เลขอ้างอิง: {reference}\n\nรบกวนยืนยันที่ว่างและเวลารับด้วยนะคะ ขอบคุณค่ะ"
+  },
+  {
+   "id": "relance-th",
+   "pour": "partenaire",
+   "cle": "relance",
+   "titre": "ติดตามการจอง (à relire)",
+   "langue": "th",
+   "corps": "สวัสดีค่ะ {partenaire}\n\nขอติดตามการจอง {reference} ค่ะ: {prestation} วันที่ {date} {personnes} ลูกค้า {client}\nรบกวนยืนยันด้วยนะคะ ขอบคุณค่ะ"
+  },
+  {
+   "id": "modification-th",
+   "pour": "partenaire",
+   "cle": "modification",
+   "titre": "แก้ไขการจอง (à relire)",
+   "langue": "th",
+   "corps": "สวัสดีค่ะ {partenaire}\n\nขอแก้ไขการจอง {reference} ({client}) ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n\nรบกวนยืนยันการแก้ไขด้วยนะคะ ขอบคุณค่ะ"
+  },
+  {
+   "id": "annulation-th",
+   "pour": "partenaire",
+   "cle": "annulation",
+   "titre": "ยกเลิกการจอง (à relire)",
+   "langue": "th",
+   "corps": "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ"
+  }
+ ],
+ "modules": {
+  "partenaires": null,
+  "reservations": null,
+  "messages": null,
+  "catalogue": null
+ },
+ "fonctionnement": "sur_mesure",
+ "assistant_ia": false,
+ "agent_ia": false,
+ "whatsapp_reponses_auto": false,
+ "voucher": {
+  "nom": "",
+  "sous_titre": "",
+  "adresse": "",
+  "whatsapp": "",
+  "email": "",
+  "licence": "",
+  "merci": "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.",
+  "merci_transfert": "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.",
+  "note_transfert": "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible.",
+  "whatsapp_anais": ""
+ },
+ "emetteur": {
+  "nom": "",
+  "sous_titre": "",
+  "adresse": "",
+  "telephone": "",
+  "licence": "",
+  "licence_libelle": "",
+  "licence_libelle_en": "",
+  "contact": ""
+ },
+ "responsable": {
+  "user_id": "",
+  "prenom": "",
+  "prenom_th": ""
+ },
+ "assistant_voix": {
+  "lieu": "",
+  "fr": "",
+  "en": ""
+ },
+ "paiement": {
+  "texte": "",
+  "nom": "",
+  "autres": []
+ },
+ "devise": "",
+ "conditions": {
+  "acompte_pct": 0,
+  "delai_jours": 10,
+  "relance_jours": 7,
+  "solde_jours": 30,
+  "tva_mention": "",
+  "tva_mention_en": "",
+  "cgv_url": ""
+ },
+ "taux": {
+  "eur": 1.058,
+  "thb": 40.54
+ },
+ "numerotation": {
+  "mode": "sequence",
+  "prefixe": "",
+  "chiffres": 4
+ },
+ "dossier": {
+  "modele_bandeau": "{PAYS} - {PERIODE}",
+  "libelle_pays": "Pays"
+ },
+ "listes": {
+  "pays": [],
+  "civilites": [
+   "Madame",
+   "Monsieur",
+   "Mademoiselle"
+  ],
+  "moyens": [
+   {
+    "id": "virement",
+    "label": "Virement bancaire"
+   },
+   {
+    "id": "wise",
+    "label": "Wise"
+   },
+   {
+    "id": "paypal",
+    "label": "PayPal"
+   },
+   {
+    "id": "twint",
+    "label": "TWINT"
+   },
+   {
+    "id": "postfinance",
+    "label": "PostFinance"
+   },
+   {
+    "id": "especes",
+    "label": "Espèces"
+   },
+   {
+    "id": "autre",
+    "label": "Autre"
+   }
+  ],
+  "devises": [
+   "CHF",
+   "EUR",
+   "THB",
+   "USD"
+  ]
+ },
+ "apparence": {
+  "couleur": "#0b9999",
+  "couleur_clair": "#53b7b7",
+  "entete": "classique",
+  "logo": "",
+  "titre_image": "",
+  "type_images": null,
+  "titre_texte": "",
+  "qr_image": "",
+  "qr_pseudo": ""
+ },
+ "libelles": {
+  "devis": "DEVIS",
+  "facture": "FACTURE",
+  "facture_locale": "",
+  "ref_devis": "Devis: réf.",
+  "ref_facture": "Facture: réf.",
+  "date_emission": "Date d'émission:",
+  "unite": "UNITÉ",
+  "qte": "QTÉ",
+  "total": "TOTAL",
+  "colonne_montant": "",
+  "total_final": "",
+  "sous_total": "SOUS-TOTAL",
+  "remise": "Remise",
+  "montant_recu": "Montant reçu",
+  "equivalent": "Équivalent indicatif :",
+  "conditions": "CONDITIONS DE PAIEMENT",
+  "signature_1": "NOM, PRENOM, DATE ET SIGNATURE DU CLIENT",
+  "signature_2": "précédé de la mention “Bon pour accord”",
+  "coordonnees": "COORDONNÉES",
+  "infos_paiement": "INFORMATIONS DE PAIEMENT",
+  "pied_court": "voir les instructions de paiement transmises par e-mail.",
+  "qr_titre": "",
+  "facture_a": "",
+  "prestataire": "Prestataire :",
+  "note_devise": "",
+  "pied_note": "",
+  "cgv": "Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel."
+ },
+ "libelles_en": {
+  "devis": "QUOTE",
+  "facture": "INVOICE",
+  "facture_locale": "",
+  "ref_devis": "Quote: ref.",
+  "ref_facture": "Invoice: ref.",
+  "date_emission": "Date of issue:",
+  "unite": "UNIT",
+  "qte": "QTY",
+  "total": "TOTAL",
+  "colonne_montant": "",
+  "total_final": "",
+  "sous_total": "SUBTOTAL",
+  "remise": "Discount",
+  "montant_recu": "Amount received",
+  "equivalent": "Indicative equivalent:",
+  "conditions": "PAYMENT TERMS",
+  "signature_1": "FULL NAME, DATE AND SIGNATURE OF THE CLIENT",
+  "signature_2": "preceded by the words “Approved”",
+  "coordonnees": "CONTACT",
+  "infos_paiement": "PAYMENT DETAILS",
+  "pied_court": "see the payment instructions sent by e-mail.",
+  "qr_titre": "",
+  "facture_a": "",
+  "prestataire": "Service provider:",
+  "note_devise": "",
+  "pied_note": "",
+  "cgv": "The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them in full. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment."
+ },
+ "textes": {
+  "variantes": [
+   {
+    "id": "standard",
+    "nom": "Standard",
+    "corps": "",
+    "cloture": ""
+   }
+  ]
+ },
+ "destinations_passeport": [],
+ "compagnies": []
+}

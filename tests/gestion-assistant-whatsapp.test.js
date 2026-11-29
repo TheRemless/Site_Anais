@@ -425,7 +425,7 @@ test("fonction « agent » : lecture avec la session de la personne, jamais avec
   // un client). L'identifiant ne sort jamais de la lecture (tests/gestion-whatsapp-nom.test.js) ; aucune table de partenaire n'est lue.
   assert.doesNotMatch(bloc.replace(/const NIVEAUX_CONV = \[[^\n]*\];/, ""), /reservations_nets|prestations_nets|trajets_nets|partenaires_prives|partenaire_id/, "aucun net ni partenaire");
   assert.doesNotMatch(bloc, /from\("partenaires"\)/);
-  assert.match(ts, /whatsapp: !!whatsapp, langueLocale: marcheDe\(paysOrg\)\.langue \}\);/, "les consignes savent si la boîte est lisible");
+  assert.match(ts, /whatsapp: !!whatsapp, langueLocale: marcheDe\(paysOrg\)\.langue, memoire \}\);/, "les consignes savent si la boîte est lisible");
   assert.match(ts, /\.\.\.\(whatsapp \? \{ whatsapp \} : \{\}\)/);
   // Aucun appel à l'IA dans les outils : ils sont du SQL et du JS.
   assert.doesNotMatch(lireFichier("supabase/functions/agent/whatsapp-lecture.js"), /new Anthropic|messages\.create|fetch\(/);
