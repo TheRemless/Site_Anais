@@ -11,6 +11,7 @@ import { libelleClient, modeEn } from "../partenaires-calc.mjs";
 import { estTaxi, estBookingSecret, estBookingConfirmation, bagagesBooking, volDejaDans } from "../taxi-calc.mjs";
 import { estRetourDepart, dureeAnglais } from "../trajet-calc.mjs";
 import { textesVoucher } from "../textes-voucher.mjs";
+import { heureAutour } from "../message-voucher-calc.mjs";
 import { prestationEnfant } from "../demande-calc.mjs";
 import { renderBookingConfirmation, ajusterHorsEcran } from "./voucher-taxi.mjs";
 import { renderBookingSecret } from "./voucher-secret.mjs";
@@ -196,7 +197,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const transfert = dt.type_transfert || typeTransfert(p, r, trajet);
   // Ramassage partagé chez Secret (29.11.2026) : « Pickup Time: around 08:00 », le chauffeur prend d'autres clients en route. Un tour privé,
   // un taxi ou un minivan privé gardent l'heure ferme. Même règle que le message sous le voucher (voucher-envoi.mjs).
-  const heurePickup = r.heure_pickup && regl.fonctionnement === "excursions" && ramassagePartage({ type, prestation: p, reservation: r, trajet }) ? `${t("environ")} ${r.heure_pickup}` : r.heure_pickup;
+  const heurePickup = heureAutour(r.heure_pickup, regl.fonctionnement === "excursions" && ramassagePartage({ type, prestation: p, reservation: r, trajet }), t("environ"));
   const pers = r.personnes || {};
   const a = Number(pers.adultes) || 0;
   const en_ = Number(pers.enfants) || 0;

@@ -34,11 +34,16 @@ export function pickupDuVoucher(reservation, { type = "", trajet = false } = {})
 // `partage` : ramassage partagé (ramassagePartage, operations-calc.mjs) : l'heure devient « around » et le client sait que le chauffeur
 // prend d'autres clients en route (Jérémy, 29.11.2026). Sans heure, rien à nuancer.
 export const PHRASE_RAMASSAGE = "The driver picks up other guests along the way and may come a little earlier or later, so please be ready a few minutes before.";
+// « around » seulement devant une heure saisie au format HH:MM (relecture de la PR 383, R383-12) : des espaces, « around 07:15 », une plage
+// ou « TBC » restent tels quels, sans phrase sur le chauffeur. Sert au voucher (views/voucher.mjs) et au message.
+const RE_HEURE = /^\s*\d{1,2}:\d{2}(?::\d{2})?\s*$/;
+export const heureNette = (heure) => RE_HEURE.test(String(heure ?? ""));
+export const heureAutour = (heure, partage, mot = "around") => (partage && heureNette(heure) ? `${mot || "around"} ${String(heure).trim()}` : heure);
 // `mot` et `phrase` : le mot et la phrase réglables dans Réglages > Vouchers (clés « environ » et « phrase_ramassage »), le mot le même que sur
 // le voucher (relecture de la PR 383, R383-07 et R383-08). La phrase de Jérémy par défaut.
 export function lignePickup(p, { partage = false, mot = "around", phrase = PHRASE_RAMASSAGE } = {}) {
   if (!p) return "";
-  const approx = partage && !!p.heure;
+  const approx = partage && heureNette(p.heure);
   const ou = [p.heure ? `${approx ? `${mot || "around"} ${p.heure}` : `at ${p.heure}`}` : "", p.lieu ? `at ${p.lieu}` : ""].filter(Boolean).join(" ");
   return ou ? `Your pickup will be ${ou}.${approx && phrase ? ` ${phrase}` : ""}` : "";
 }

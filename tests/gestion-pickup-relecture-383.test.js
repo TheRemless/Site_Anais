@@ -109,3 +109,16 @@ test("R383-08 : la phrase sur le chauffeur se règle comme les autres textes, la
     assert.match(r.message, /Your pickup will be around 08:00 at Test Beach Hotel\. Other guests share the ride\./);
   });
 });
+
+// ---- R383-12 ----
+test("R383-12 : « around » seulement devant une heure HH:MM ; espaces, « around 07:15 », plage ou « TBC » restent tels quels", async () => {
+  const cas = [["   ", "Pickup Time:"], ["around 07:15", "Pickup Time: around 07:15"], ["07:15 - 07:30", "Pickup Time: 07:15 - 07:30"], ["TBC", "Pickup Time: TBC"], ["7:15", "Pickup Time: around 7:15"], ["08:00:00", "Pickup Time: around 08:00:00"]];
+  for (const [heure, attendu] of cas) {
+    const r = await rendre("excursions", "tour_bateau", { heure_pickup: heure });
+    assert.ok(r.voucher.includes(attendu), `${JSON.stringify(heure)} : ${r.voucher.filter((l) => l.startsWith("Pickup Time")).join(" | ")}`);
+    assert.doesNotMatch(r.message, /around around/);
+  }
+  assert.equal(M.lignePickup({ heure: "TBC", lieu: "" }, { partage: true }), "Your pickup will be at TBC.");
+  assert.equal(M.heureAutour("around 07:15", true), "around 07:15");
+  assert.equal(M.heureAutour("07:15", false), "07:15");
+});
