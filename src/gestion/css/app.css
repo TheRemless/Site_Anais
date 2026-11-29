@@ -2471,6 +2471,13 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .as-derniers li { margin-bottom: 4px; overflow-wrap: anywhere; }
 .as-quand { font-variant-numeric: tabular-nums; color: var(--texte-2); }
 .agent-erreur-detail { display: block; margin-top: 4px; font-size: 0.8125rem; opacity: 0.85; overflow-wrap: anywhere; }
+/* Une erreur avec un geste pour reprendre (« Renvoyer »), et une réponse interrompue gardée en base (« Relancer ») : le message, puis le bouton,
+   44 px au doigt. La réponse interrompue n'est pas une alerte rouge : rien n'est perdu (29.11.2026). */
+.agent-erreur-geste, .agent-reprise { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.agent-erreur-geste p, .agent-reprise p { flex: 1 1 16em; margin: 0; }
+.agent-erreur-geste .petit, .agent-reprise .petit { min-height: 44px; }
+.agent-reprise { margin: 0; padding: 8px 12px; border-radius: var(--rayon); background: var(--surface-2); color: var(--texte); }
+.agent-reprise .petit svg { margin-right: 6px; vertical-align: -3px; }
 
 /* Crédit de l'assistant (migration 54) : bandeau des administratrices, tuile et réglage du plafond, apprentissages de l'agent. */
 .bandeau-credit { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 16px; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--bord-fort); border-left: 4px solid #b7791f; border-radius: var(--rayon); font-size: 0.92rem; }

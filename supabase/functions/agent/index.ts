@@ -36,6 +36,7 @@
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { lireReprise, attendReponse } from "./reprise.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
@@ -80,7 +81,12 @@ function entetes(req: Request, type = "application/json") {
 // (notification, une fois par alerte). Appelée avec la clé de service ; une panne ne gêne pas l'échange.
 // Lancée en tâche de fond : la réponse n'attend pas, et le runtime garde la fonction en vie jusqu'à la fin de l'appel (EdgeRuntime.waitUntil).
 function alerterEnFond(corps: Record<string, unknown>) {
-  const tache = alerterBudget(corps);
+  return enFond(alerterBudget(corps));
+}
+// Une tâche que le runtime garde en vie jusqu'à sa fin, même si le navigateur est parti (EdgeRuntime.waitUntil). Utilisée aussi pour
+// l'échange avec Claude (29.11.2026) : l'iPhone qui passe dans une autre app, l'onglet fermé ou le réseau coupé coupent le flux vers
+// l'écran, jamais la réponse ; elle va au bout, est gardée en base et se relit au retour.
+function enFond<T>(tache: Promise<T>): Promise<T> {
   try {
     (globalThis as unknown as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil(tache);
   } catch {
@@ -150,7 +156,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Un message peut n'être que des pièces jointes (photos, captures, PDF). Contrôlées une seule fois : ici pour une nouvelle conversation
   // (rien n'est encore gardé), plus bas avec ce que garde déjà une conversation existante.
   const avecFichiers = Array.isArray(demande.fichiers) && demande.fichiers.length > 0;
-  if (((!message && !avecFichiers) || message.length > LONGUEUR_MAX) && !waId) return json({ erreur: "message_invalide" }, 400);
+  // « Relancer » une réponse interrompue (reprise.js) : sans texte ni fichier, dans une conversation existante ; le message déjà gardé repart.
+  const lueReprise = lireReprise(demande);
+  if (lueReprise.erreur) return json({ erreur: lueReprise.erreur }, 400);
+  const reprise = !!lueReprise.reprise;
+  if (((!message && !avecFichiers && !reprise) || message.length > LONGUEUR_MAX) && !waId) return json({ erreur: "message_invalide" }, 400);
   const conversationId = demande.conversation_id && UUID.test(demande.conversation_id) ? demande.conversation_id : null;
   let controle = conversationId ? null : verifierPieces(demande.fichiers);
   if (controle && !controle.ok) return json({ erreur: controle.erreur }, 400);
@@ -458,6 +468,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   }
   const anciens = await sb.from("agent_messages").select("role, contenu").eq("conversation_id", conv!.id).order("id", { ascending: false }).limit(400);
   if (anciens.error) return repondre({ erreur: "base" }, 500);
+  // Une reprise ne vaut que si le dernier message gardé attend encore sa réponse : relancer deux fois ne refait pas deux réponses.
+  if (reprise && !attendReponse((anciens.data || [])[0])) return repondre({ erreur: "rien_a_reprendre" }, 409);
   // Les pièces jointes de la conversation (migration 55) : leurs métadonnées, puis les données de celles qui partent à cet appel. Sans la
   // table (migration pas encore passée), une conversation sans fichier marche comme avant ; un envoi de fichier est refusé.
   // Un refus après la création d'une nouvelle conversation la retire : pas de conversation vide dans la liste.
@@ -1134,7 +1146,33 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const flux = new TransformStream<Uint8Array, Uint8Array>();
   const ecrivain = flux.writable.getWriter();
   const enc = new TextEncoder();
-  const envoyer = (ev: Record<string, unknown>) => ecrivain.write(enc.encode(`${JSON.stringify(ev)}\n`)).catch(() => {});
+  // Jamais attendu (29.11.2026) : un navigateur encore connecté qui ne lit plus (iPhone en veille, onglet gelé) ne bloque plus l'échange sur
+  // la contre-pression du flux ; les morceaux attendent dans la file, ou se perdent si l'écran est parti. L'échange, lui, va au bout.
+  const envoyer = (ev: Record<string, unknown>) => {
+    if (ev.t === "etape") noterEtape(String(ev.outil || ""));
+    ecrivain.write(enc.encode(`${JSON.stringify(ev)}\n`)).catch(() => {});
+    return Promise.resolve();
+  };
+  // L'étape en cours notée en base (migration 140, noter_agent_etape) : un écran qui revient, un autre onglet ou l'autre appareil la voient
+  // (« Je calcule les horaires de la course… ») ; la prise de la conversation se renouvelle à chaque étape, une longue réponse ne la perd
+  // pas au bout de 3 minutes. Sans la migration, rien ne change. Une écriture à la fois, la dernière étape gagne.
+  let etapeEnVol: Promise<unknown> | null = null;
+  let etapeSuivante: string | null = null;
+  const noterEtape = (outil: string) => {
+    if (!verrou) return;
+    etapeSuivante = outil;
+    if (etapeEnVol) return;
+    const ecrire = async () => {
+      while (etapeSuivante !== null && verrou) {
+        const e = etapeSuivante;
+        etapeSuivante = null;
+        const r = await sb.rpc("noter_agent_etape", { p_conversation: verrou.id, p_jeton: verrou.jeton, p_etape: e.slice(0, 60) });
+        if (r.error && !/noter_agent_etape|PGRST202|42883/.test(`${r.error.code} ${r.error.message}`)) console.error("agent : étape", r.error.message);
+      }
+      etapeEnVol = null;
+    };
+    etapeEnVol = ecrire();
+  };
 
   // Ajoute un message à l'historique et à la base (avec la session de la personne). Un échec d'écriture arrête l'échange : sans historique
   // complet, la conversation ne pourrait pas reprendre.
@@ -1152,7 +1190,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     try {
       await envoyer({ t: "conversation", id: conv!.id, titre: conv!.titre, dossier_id: conv!.dossier_id, ...(waId && waEcrit ? { whatsapp_conversation_id: waId } : {}), ...(remplace ? { remplace, whatsapp_conversation_id: conv!.whatsapp_conversation_id } : {}) });
       const contenuPersonne = [...blocsNouveaux, ...(message ? [{ type: "text", text: message }] : [])];
-      await garder("user", contenuPersonne, contenuPourClaude(contenuPersonne, donnees));
+      // Une reprise repart de l'historique gardé : le message de la personne y est déjà (reprise.js).
+      if (!reprise) await garder("user", contenuPersonne, contenuPourClaude(contenuPersonne, donnees));
+      noterEtape("reflechir");
       const garderCarte = async (carte: { genre: string; titre: string; donnees: unknown; avertissements?: string[] }) => {
         const c = await sb.from("agent_cartes").insert({ conversation_id: conv!.id, genre: carte.genre, titre: carte.titre, donnees: carte.donnees, avertissements: carte.avertissements || [] }).select("id, genre, titre, donnees, avertissements, statut, cree_le").single();
         return c.error ? null : c.data;
@@ -1187,17 +1227,19 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (statut === "credit_epuise" || etatBudget({ cout: coutDuMois + (Number(ligne.cout_estime_usd) || 0), plafond, seuil }).alerte) alerterEnFond(statut === "credit_epuise" ? { credit_epuise: true } : {});
     await envoyer({ t: "fin", statut, cout_usd: ligne.cout_estime_usd, modele: ligne.modele });
   };
-  // Le verrou est rendu quoi qu'il arrive à la fin de l'échange (point 4), et le flux se ferme.
-  (async () => {
+  // Le verrou est rendu quoi qu'il arrive à la fin de l'échange (point 4), et le flux se ferme. L'échange tourne en tâche de fond gardée en vie
+  // par le runtime (enFond) : un écran parti ne l'arrête pas.
+  enFond((async () => {
     try {
       await echange();
     } catch (err) {
       console.error("agent : fin d'échange", err instanceof Error ? err.message.replace(/\s+/g, " ").slice(0, 300) : "inconnue");
     } finally {
+      if (etapeEnVol) await etapeEnVol.catch(() => {});
       await liberer().catch(() => {});
       await ecrivain.close().catch(() => {});
     }
-  })();
+  })());
 
   return new Response(flux.readable, { headers: { ...entetes(req, "application/x-ndjson; charset=utf-8"), "Cache-Control": "no-store" } });
 }

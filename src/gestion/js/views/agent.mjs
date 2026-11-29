@@ -36,6 +36,7 @@ import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
 import { suivreFil } from "../fil-defilement.mjs";
+import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
 const LIBELLES_MODIF = { vol: N_("Numéro de vol"), sieges: N_("Sièges enfant"), sieges_bebe: N_("Sièges bébé"), sans_siege: N_("Aucun siège enfant ni bébé"), bagages: N_("Bagages"), drop_off: N_("Dépose"), remarque_voucher: N_("Remarque sur le voucher"), note_interne: N_("Note interne"), remarque: N_("Note interne"), option: N_("Option") };
@@ -58,6 +59,8 @@ const ERREURS = {
   trop_long: N_("L'assistant a pris trop de temps : demandez-lui de continuer."),
   hors_ligne: N_("Pas de connexion : le message n'est pas parti."),
   coupure: N_("La connexion a coupé pendant la réponse : rouvrez la conversation."),
+  // « Relancer » une réponse déjà arrivée (autre onglet, autre appareil) : rien n'est refait.
+  rien_a_reprendre: N_("La réponse est déjà arrivée : rien à relancer."),
   migration_manquante: N_("Les conversations ne sont pas encore installées dans la base."),
   conversation_introuvable: N_("Cette conversation n'existe plus."),
   // Migration 133 : une réponse est déjà en cours dans cette conversation (autre personne, autre onglet). Rien n'est parti.
@@ -164,6 +167,8 @@ function texteAvertissement(a) {
 
 // Ce que l'agent est en train de faire, par outil (la fonction envoie le nom de l'outil).
 const ETAPES = {
+  // Notée par la fonction au début de chaque réponse (migration 140), avant le premier outil.
+  reflechir: N_("L'assistant réfléchit"),
   chercher_catalogue: N_("Je cherche dans le catalogue"),
   horaires_trajet: N_("Je regarde les horaires"),
   situer_hotels: N_("Je situe les hôtels"),
@@ -196,7 +201,32 @@ const disponible = () => agentActif(reglages()) && peut("partenaires.lire") && p
 let suiviAgent = null;
 // L'Assistant en équipe en direct (migration 133) : un seul abonnement à la fois, arrêté quand l'écran est refait ou quitté.
 let arretDirectAgent = null;
+// L'état des cartes pendant la visite, par id de carte (unique) : gardé hors de l'écran (29.11.2026). Revenir sur la conversation, en ouvrir
+// une autre ou un écran refait par la synchronisation ne perdent plus un motif, une validation en cours, un lieu tapé sur la carte, une
+// quantité, une entreprise corrigée d'un tap ni une réponse au client retouchée.
+// Ce qu'une validation a créé pendant cette visite (dossier, course) : la carte validée montre ensuite le voucher et le message.
+const resultats = new Map();
+// Le motif d'une carte qui n'a pas pu être enregistrée d'un geste, avec l'entreprise où la passer s'il y a lieu.
+const motifs = new Map();
+// Cartes en cours de validation (INV-2026-046 et 047, 23.11.2026 : un second tap pendant les 4 secondes d'enregistrement a créé un second
+// dossier). Un second geste sur la même carte ne relance rien, même depuis un écran refait ; la base, elle, ne laisse prendre une carte
+// qu'une fois (migration 120).
+const enValidation = new Set();
+// Cartes qui ont déjà enregistré quelque chose (relecture de la PR 337) : notées dès la création, dans l'écran et dans l'onglet
+// (sessionStorage), avant même que la base les dise validées. Un nouveau tap ne refait jamais rien : il ne fait que noter la carte validée.
+const cartesFaites = new Set();
+// Espace unifié : l'entreprise d'un service corrigée d'un tap avant de valider (carte -> { index du service: { id, slug } }).
+const corrections = new Map();
+// Les lieux remplis sur la carte par la personne (relecture de la PR 332) : carte -> index du service -> { lieu_pickup, vers }.
+const lieuxSaisis = new Map();
+// La quantité d'une option par personne changée sur la carte (relecture de la PR 359, N5) : carte -> « service:option » -> quantité.
+const qtesSaisies = new Map();
+// Les textes retouchés sur une carte (réponse au client, demande d'amélioration) : « carte » ou « carte:champ » -> texte.
+const textesSaisis = new Map();
+// L'écran Assistant affiché : une validation finie dans un écran qu'on a quitté le prévient (la carte se redessine, le fil se relit).
+let vueActive = null;
 export async function vueAgent(idOuvert = "") {
+  if (vueActive) vueActive.quitter();
   if (arretDirectAgent) (arretDirectAgent(), (arretDirectAgent = null));
   if (!disponible()) {
     const racine = h("div", { "data-titre": tr("Assistant") });
@@ -266,13 +296,23 @@ export async function vueAgent(idOuvert = "") {
     const toutes = unifie ? conversationsDesDeux([{ entite: unifie.active, conversations: propres }, { entite: unifie.autre, conversations: listeConversations(vues(conversationsAutre, unifie.autre.id), { archives }) }]) : propres;
     const liste = chercherConversations(toutes, recherche, (c) => `${titreDe(c)} ${c.titre || ""} ${c.apercu || ""} ${refDe(c)}`);
     // Une conversation de l'autre entreprise : on y passe (entreprise active), puis elle s'ouvre. La ligne touchée se marque tout de suite.
+    // Une conversation de la même entreprise s'ouvre sur place (29.11.2026) : plus de reconstruction de tout l'écran ni de ses lectures
+    // (liste, équipe, attente) à chaque tap ; le fil gardé s'affiche tout de suite. L'adresse suit (le bouton retour ramène à la liste).
+    // Un clic avec Cmd ou Ctrl (nouvel onglet) reste celui du navigateur.
     const allerA = (c) => (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) return;
       for (const a of colonneListe.querySelectorAll(".agent-conv[aria-current]")) a.removeAttribute("aria-current");
       e.currentTarget.setAttribute("aria-current", "page");
-      if (!unifie || c.entite_id === etat.entiteId) return;
       e.preventDefault();
-      changerEntite(c.entite_id, { naviguer: false });
-      naviguer(`#/agent/${c.id}`);
+      if (unifie && c.entite_id !== etat.entiteId) {
+        changerEntite(c.entite_id, { naviguer: false });
+        naviguer(`#/agent/${c.id}`);
+        return;
+      }
+      if (c.id === idOuvert && racine.classList.contains("avec-fil")) return;
+      history.pushState(null, "", `#/agent/${c.id}`);
+      adressePoussee = true;
+      ouvrir(c.id);
     };
     if (conversations === null) return h("p", { class: "aide agent-liste-vide" }, erreurTexte("migration_manquante"));
     if (!liste.length) return h("p", { class: "aide agent-liste-vide" }, recherche.trim() ? tr("Aucune conversation pour « {q} ».", { q: recherche.trim() }) : archives ? tr("Aucune conversation archivée.") : filtreEquipe === "equipe" && avecEquipe ? tr("Aucune conversation dans l'équipe.") : tr("Aucune conversation. Commencez par une demande de client : une conversation par client garde tout en ordre."));
@@ -361,7 +401,8 @@ export async function vueAgent(idOuvert = "") {
   }
 
   // ---- Fil ------------------------------------------------------------------------------------------------------------------------
-  let enCours = false;
+  // Pièces jointes en préparation (images réduites) : un second appui n'envoie pas deux fois.
+  let preparation = false;
   // La conversation a été ouverte depuis l'écran WhatsApp (« Créer le dossier ») : la flèche retour y ramène.
   let depuisWhatsAppEcran = false;
   // « Demander à l'assistant » depuis une conversation WhatsApp (PR B) : la question attend que la personne la tape ou la choisisse.
@@ -369,6 +410,8 @@ export async function vueAgent(idOuvert = "") {
   let questionWa = null;
   let conv = null; // la conversation ouverte (null : nouvelle)
   let fil = { messages: [], cartes: [] };
+  // La clé de la conversation affichée pour ce qui est gardé hors de l'écran (agent-envois.mjs) : son id, ou « nouvelle ».
+  const cleConv = () => (conv ? conv.id : NOUVELLE);
   const zoneFil = h("div", { class: "agent-messages" });
   const champ = h("textarea", { id: "agent-message", rows: 1, maxlength: 8000, "aria-label": tr("Message à l'assistant"), placeholder: tr("Écrire à l'assistant") });
   const envoyerBouton = h("button", { class: "principal agent-envoyer", type: "submit", "aria-label": tr("Envoyer") }, icone("fleche", 20));
@@ -382,6 +425,9 @@ export async function vueAgent(idOuvert = "") {
     champ.style.height = `${Math.min(champ.scrollHeight, 220)}px`;
   };
   champ.addEventListener("input", ajuster);
+  // Le brouillon de chaque conversation est gardé à chaque frappe (onglet compris) : il survit à un autre écran, une autre conversation, un
+  // rechargement.
+  champ.addEventListener("input", () => garderBrouillon(cleConv(), champ.value));
   // Ordinateur : Entrée envoie, Maj+Entrée va à la ligne. Téléphone : Entrée va à la ligne, le bouton envoie.
   champ.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover: hover) and (pointer: fine)").matches) {
@@ -390,7 +436,27 @@ export async function vueAgent(idOuvert = "") {
     }
   });
 
+  // La conversation quittée garde ses pièces jointes choisies et la position de lecture (agent-envois.mjs, memoire) ; son brouillon est gardé
+  // à chaque frappe. Rien d'une conversation ne passe dans une autre.
+  function sauverConversation() {
+    const m = memoire(cleConv());
+    m.pieces = pieces.fichiers();
+    if (suiviAgent && suiviAgent.zone === zoneFil && zoneFil.isConnected && !suiviAgent.ctrl.arrete) m.lecture = suiviAgent.ctrl.colle ? null : suiviAgent.ctrl.instantane();
+  }
+  function restaurerSaisie() {
+    champ.value = lireBrouillon(cleConv());
+    pieces.vider();
+    const m = memoire(cleConv());
+    if (m.pieces.length) pieces.ajouter(m.pieces);
+    ajuster();
+  }
+  // Passer d'une conversation à l'autre : le dernier fil lu s'affiche tout de suite (à la position où on l'a laissé), puis il est relu. Une
+  // ouverture plus récente l'emporte sur une lecture plus lente (deux taps rapides n'affichent jamais le fil de la mauvaise conversation).
+  let ouverture = 0;
   async function ouvrir(id, { question = null } = {}) {
+    sauverConversation();
+    detacherVivant();
+    const cetteOuverture = ++ouverture;
     depuisWhatsAppEcran = false;
     questionWa = question;
     if (id !== idOuvert) {
@@ -403,20 +469,39 @@ export async function vueAgent(idOuvert = "") {
     // pour la montrer, sans changer le choix gardé.
     if (conv && !aMoi(conv, moi) && filtreEquipe !== "equipe") filtreEquipe = "equipe";
     fil = { messages: [], cartes: [] };
+    restaurerSaisie();
     if (id && !conv) {
       dessinerFil({ forcer: true });
       zoneFil.replaceChildren(h("p", { class: "aide" }, erreurTexte("conversation_introuvable")));
       return;
     }
+    let lecture = null;
+    let dejaDessine = false;
     if (conv) {
-      // Un squelette tient la place du fil pendant sa lecture (lot 2, design n° 13) : le toucher montre tout de suite quelque chose.
+      const m = memoire(conv.id);
+      lecture = m.lecture;
       dessinerListe();
-      colonneFil.replaceChildren(enTete(), zoneFil, formulaire);
-      zoneFil.replaceChildren(squelette(3, { cartes: false }));
-      fil = (await etat.store.agentFil(conv.id)) || fil;
+      if (m.fil) {
+        fil = m.fil;
+        dessinerFil(lecture ? { lecture } : { forcer: true });
+        dejaDessine = true;
+      } else {
+        // Un squelette tient la place du fil pendant sa première lecture (lot 2, design n° 13).
+        noeudsDe = null;
+        placerEnfants(colonneFil, [enTete(), zoneFil, barreTout, formulaire]);
+        zoneFil.replaceChildren(squelette(3, { cartes: false }));
+      }
+      const lu = await etat.store.agentFil(conv.id).catch(() => null);
+      // (L'écran n'est pas encore dans la page à sa première ouverture : app.mjs l'y met après vueAgent.)
+      if (cetteOuverture !== ouverture) return;
+      if (lu) fil = m.fil = lu;
     }
     dessinerListe();
-    dessinerFil({ forcer: true });
+    // Une réponse lancée dans cette conversation depuis cet onglet : reprise là où elle en est, ou ses erreurs si elle a fini entre-temps.
+    const e = envoiDe(cleConv());
+    if (e && !e.fini) attacher(e, { rejeu: true });
+    else if (e && e.fini) montrerFin(e);
+    dessinerFil(dejaDessine ? {} : lecture ? { lecture } : { forcer: true });
     // Message venu d'une autre entreprise (« Passer à … ») : il attend dans la zone de saisie, la personne l'envoie.
     // « Créer le dossier » ou « Mettre à jour le dossier » depuis l'écran WhatsApp (migration 61) : la demande part aussitôt, la fonction lit
     // elle-même l'échange (texte, photos, PDF). Seulement dans l'entreprise de la conversation, une seule fois, dans la conversation déjà
@@ -456,7 +541,20 @@ export async function vueAgent(idOuvert = "") {
     champ.focus({ preventScroll: true });
   }
 
+  // Ouverte depuis la liste de cet écran (adresse poussée) : le retour revient à l'entrée d'avant, sans en laisser une en double.
+  let adressePoussee = false;
   function fermer() {
+    sauverConversation();
+    // La conversation est quittée : sa position et ses pièces sont gardées ; la liste qui s'affiche ne les écrase plus (téléphone, où la
+    // page défile). La réponse en cours continue hors de l'écran et se reprend à la réouverture.
+    detacherVivant();
+    conv = null;
+    fil = { messages: [], cartes: [] };
+    restaurerSaisie();
+    if (adressePoussee) {
+      adressePoussee = false;
+      return void history.back();
+    }
     idOuvert = "";
     racine.classList.remove("avec-fil");
     history.replaceState(null, "", "#/agent");
@@ -602,19 +700,74 @@ export async function vueAgent(idOuvert = "") {
     avertissementLongueur.textContent = questionWa && champ.value.length >= QUESTION_MAX ? tr("Une question sur WhatsApp tient en {max} caractères au plus.", { max: QUESTION_MAX }) : "";
   }
   champ.addEventListener("input", verifierLongueur);
-  // `forcer` : à l'ouverture d'une conversation, le dernier message. Sinon (fil relu après une réponse, renommage), la position de la personne
-  // est gardée si elle lisait plus haut.
-  function dessinerFil({ forcer = false } = {}) {
-    const lisaitPlusHaut = !forcer && suiviAgent && suiviAgent.zone === zoneFil && !suiviAgent.ctrl.colle ? suiviAgent.ctrl.instantane() : null;
+  // ---- Fil affiché par clés (29.11.2026, « l'Assistant n'est pas fluide ») ----------------------------------------------------------
+  // Avant, chaque relecture (réponse finie, signal en direct, carte validée ailleurs) refaisait tout le fil : environ 2 000 nœuds pour une
+  // conversation de 240 messages, un clignotement, une réponse au client retouchée remise à zéro. Chaque élément a maintenant une clé
+  // (agent-envois.mjs, clesDuFil) et une signature : un élément inchangé garde son nœud, seul ce qui a changé est refait ou déplacé.
+  let noeuds = new Map(); // clé -> nœud, pour la conversation affichée
+  let noeudsDe = null; // la conversation de ces nœuds
+  let corpsCourant = []; // les nœuds du fil gardé en base, dans l'ordre, du dernier dessin
+  let teteCourante = null; // le bandeau « Passer à … » du dernier dessin
+  // La position à prendre quand l'écran entre dans la page : la lecture gardée de la conversation, sinon le bas.
+  let placementEnAttente = null;
+  racine.apresInsertion = () => {
+    const p = placementEnAttente;
+    placementEnAttente = null;
+    if (!zoneFil.isConnected) return;
+    if (p && p.lecture) (suiviFil().observer(), suiviFil().garder(p.lecture));
+    else descendre({ forcer: true });
+  };
+  // Ce qui, en plus de la base, change l'aspect d'un élément : une carte (sa validation en cours, son motif, le devis, le suivi d'une
+  // amélioration, le dossier créé), le premier message d'une conversation WhatsApp (le nom du contact).
+  function signature(it, i) {
+    if (it.genre === "carte") {
+      const c = it.carte;
+      const r = c.statut === "validee" ? resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes }) : null;
+      const m = motifs.get(c.id);
+      return [signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? marqueFil() : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
+    }
+    if (it.genre === "personne") return [i === 0 && conv && conv.whatsapp_conversation_id ? `wa:${conv ? titreDe(conv) : ""}` : "", it.auteur || "", nomWaLiee()].join("|");
+    if (it.genre === "pieces") return it.auteur || "";
+    return "";
+  }
+  function noeudDe(it, i, cle) {
+    const sig = signature(it, i);
+    const ancien = noeuds.get(cle);
+    if (ancien && ancien._sig === sig) return ancien;
+    const n = element(it, i);
+    n.dataset.message = cle;
+    n._sig = sig;
+    noeuds.set(cle, n);
+    return n;
+  }
+  // `forcer` : à l'ouverture d'une conversation, le dernier message. `lecture` : la position gardée de cette conversation (on y revient).
+  // Sinon (fil relu après une réponse, signal en direct), la position de la personne est gardée si elle lisait plus haut.
+  function dessinerFil({ forcer = false, lecture = null } = {}) {
+    const ici = cleConv();
+    if (noeudsDe !== ici) ((noeuds = new Map()), (noeudsDe = ici));
+    // L'écran n'est pas encore dans la page (app.mjs l'y met après vueAgent) : le défilement se place à l'insertion (apresInsertion).
+    const horsPage = !racine.isConnected;
+    const lisaitPlusHaut = lecture || (horsPage ? (!forcer && placementEnAttente && placementEnAttente.lecture) || null : !forcer && suiviAgent && suiviAgent.zone === zoneFil && zoneFil.isConnected && !suiviAgent.ctrl.arrete && !suiviAgent.ctrl.colle ? suiviAgent.ctrl.instantane() : null);
     const items = filDepuis(fil.messages, fil.cartes);
-    zoneFil.replaceChildren(...[bandeauAutreEntreprise(), ...(items.length ? items.map((it, i) => element(it, i)) : questionWa ? [] : [suggestions()]), questionsRapides()].filter(Boolean));
+    const cles = clesDuFil(items);
+    const gardees = new Set(cles);
+    for (const k of [...noeuds.keys()]) if (!gardees.has(k) && !(vivant && vivant.noeuds.includes(noeuds.get(k)))) noeuds.delete(k);
+    corpsCourant = items.length ? items.map((it, i) => noeudDe(it, i, cles[i])) : questionWa || vivant ? [] : [suggestions()];
+    teteCourante = bandeauAutreEntreprise();
+    placerFil();
     majToutValider();
-    colonneFil.replaceChildren(enTete(), zoneFil, barreTout, formulaire);
-    majOccupation();
-    if (lisaitPlusHaut === null) return descendre({ forcer: true });
-    zoneFil.append(boutonNouveaux);
+    placerEnfants(colonneFil, [enTete(), zoneFil, barreTout, formulaire]);
+    majEtape();
+    if (horsPage) return void (placementEnAttente = lisaitPlusHaut ? { lecture: lisaitPlusHaut } : null);
+    if (!lisaitPlusHaut) return descendre({ forcer: true });
     suiviFil().observer();
     suiviFil().garder(lisaitPlusHaut, { annoncer: !boutonNouveaux.hidden });
+  }
+  // Les enfants du fil, sans rien recalculer : la base (corpsCourant), puis la réponse en cours, puis les avis (erreur, réponse interrompue).
+  function placerFil() {
+    const vivants = vivant ? vivant.noeuds.filter((n) => !corpsCourant.includes(n)) : [];
+    const enCoursIci = !!vivant || !!serveurEnCours();
+    placerEnfants(zoneFil, [teteCourante, ...corpsCourant, ...vivants, enCoursIci ? etapeNoeud : null, ...(vivant ? vivant.avis.map(noeudAvis) : []), ...avisDuFil(), questionsRapides(), boutonNouveaux].filter(Boolean));
   }
   // Défilement (23.11.2026, fil-defilement.mjs) : le fil reste en bas pendant que les cartes et les images de voucher arrivent, tant que la
   // personne n'a pas fait défiler elle-même. Si elle lit plus haut, la réponse qui arrive ne la déplace pas : « Nouveaux messages ↓ ».
@@ -635,6 +788,139 @@ export async function vueAgent(idOuvert = "") {
     if (forcer || ctrl.colle) ctrl.bas();
     else boutonNouveaux.hidden = false;
   };
+
+  // ---- Réponse en cours (agent-envois.mjs) ----------------------------------------------------------------------------------------
+  // La réponse vit hors de l'écran : cet écran l'affiche quand il montre sa conversation (vivant), et la reprend là où elle en est quand on
+  // revient (autre écran, autre conversation, onglet changé). Une réponse demandée ailleurs (autre onglet, autre appareil, ou dont le flux a
+  // été coupé par la mise en veille de l'iPhone) se lit en base : la conversation est prise (reponse_en_cours) et son étape (migration 140).
+  const etapeNoeud = h("p", { class: "agent-etape", role: "status" }, h("span", { class: "agent-point", "aria-hidden": "true" }), h("span", null, tr("L'assistant réfléchit")));
+  let vivant = null; // { envoi, items, noeuds, bulle, texteBulle, avis, desabonner }
+  const serveurEnCours = () => (conv && !vivant ? reponseEnCours(conv) : null);
+  function detacherVivant() {
+    if (vivant && vivant.desabonner) vivant.desabonner();
+    vivant = null;
+  }
+  // Un élément arrivé pendant la réponse (texte d'un tour fini, frise, vouchers, carte) : même clé que celui que la base rendra à la fin, le
+  // passage de l'un à l'autre ne redessine rien. `deja` : les clés déjà dans le fil (reprise après un retour), jamais affichées deux fois.
+  function ajouterItemVivant(it, deja = null) {
+    const cle = clesDuFil([...filDepuis(fil.messages, fil.cartes), ...vivant.items, it]).pop();
+    if (deja && deja.has(cle)) return;
+    vivant.items.push(it);
+    vivant.noeuds.push(noeudDe(it, -1, cle));
+  }
+  function majBulle() {
+    if (!vivant.bulle) {
+      vivant.bulle = h("div", { class: "agent-bulle de-agent" });
+      vivant.noeuds.push(vivant.bulle);
+    }
+    vivant.bulle.replaceChildren(...paragraphes(vivant.texteBulle));
+  }
+  // Le texte du tour est fini (outil, carte, fin) : la bulle devient l'élément définitif, avec « Pas bien ».
+  function fermerBulle() {
+    if (!vivant) return;
+    const t = vivant.texteBulle.trim();
+    if (vivant.bulle) vivant.noeuds = vivant.noeuds.filter((n) => n !== vivant.bulle);
+    vivant.bulle = null;
+    vivant.texteBulle = "";
+    if (t) ajouterItemVivant({ genre: "agent", texte: t });
+  }
+  const itemDe = (ev) => (ev.t === "carte" ? { genre: "carte", carte: ev.carte } : ev.t === "planning" ? { genre: "planning", planning: ev.planning } : { genre: "vouchers", vouchers: ev.vouchers });
+  function noeudErreurFlux(ev) {
+    if (ev.erreur === "credit_epuise") return h("div", { class: "agent-bulle de-agent agent-arret", role: "alert" }, h("p", null, erreurTexte(ev.erreur)));
+    return h("p", { class: "agent-erreur", role: "alert" }, erreurTexte(ev.erreur), ev.detail ? h("small", { class: "agent-erreur-detail" }, ev.detail) : null);
+  }
+  // S'abonner à une réponse. `rejeu` : l'écran revient sur une réponse déjà commencée ; ce que la base a déjà gardé n'est pas remontré.
+  function attacher(envoi, { rejeu = false, items = [], noeudsAvant = [] } = {}) {
+    detacherVivant();
+    vivant = { envoi, items: [...items], noeuds: [...noeudsAvant], bulle: null, texteBulle: "", avis: [], desabonner: null };
+    if (rejeu) {
+      const deja = new Set(clesDuFil(filDepuis(fil.messages, fil.cartes)));
+      for (const ev of envoi.evenements) {
+        if (ev.t === "carte" || ev.t === "planning" || ev.t === "vouchers") ajouterItemVivant(itemDe(ev), deja);
+        else if (ev.t === "erreur") vivant.avis.push({ flux: ev });
+      }
+      const dejaDit = filDepuis(fil.messages, []).filter((x) => x.genre === "agent").map((x) => x.texte);
+      vivant.texteBulle = envoi.texte;
+      if (envoi.texte.trim() && !dejaDit.includes(envoi.texte.trim())) majBulle();
+      else vivant.texteBulle = "";
+    }
+    vivant.desabonner = suivreEnvoi(envoi, surEvenementVivant);
+    majEtape();
+  }
+  function surEvenementVivant(ev, envoi) {
+    if (!vivant || vivant.envoi !== envoi || !racine.isConnected) return;
+    if (ev.t === "__fin") return void terminer(envoi);
+    if (ev.t === "conversation") adopterConversation(ev);
+    else if (ev.t === "etape") fermerBulle();
+    else if (ev.t === "texte") ((vivant.texteBulle += ev.delta || ""), majBulle());
+    else if (ev.t === "planning" || ev.t === "vouchers" || ev.t === "carte") (fermerBulle(), ajouterItemVivant(itemDe(ev)));
+    else if (ev.t === "erreur") (fermerBulle(), vivant.avis.push({ flux: ev }));
+    majEtape();
+    placerFil();
+    if (ev.t === "carte") majToutValider();
+    descendre();
+  }
+  // La conversation créée par la fonction (ou la discussion neuve qui remplace une discussion pleine) devient celle de l'écran.
+  function adopterConversation(ev) {
+    if (conv && conv.id === ev.id) return;
+    const ancienne = conv;
+    if (ev.remplace && ancienne && ev.remplace === ancienne.id) {
+      conversations = (conversations || []).map((c) => (c.id === ev.remplace ? { ...c, statut: "archivee" } : c));
+      toast(tr("La discussion était pleine : elle est archivée, une nouvelle reprend son résumé."));
+    }
+    const connue = (conversations || []).find((c) => c.id === ev.id);
+    conv = connue || { id: ev.id, entite_id: etat.entiteId, titre: ev.titre, apercu: "", dossier_id: ev.dossier_id || null, statut: "ouverte", maj_le: new Date().toISOString(), whatsapp_conversation_id: ev.whatsapp_conversation_id || null, user_id: (ev.remplace && ancienne && ancienne.user_id) || moi };
+    if (!connue) conversations = [conv, ...(conversations || [])];
+    if (!ancienne || ev.remplace) renommerMemoire(ancienne ? ancienne.id : NOUVELLE, ev.id);
+    noeudsDe = ev.id;
+    idOuvert = ev.id;
+    history.replaceState(null, "", `#/agent/${ev.id}`);
+    colonneFil.querySelector(".agent-fil-tete")?.replaceWith(enTete());
+    dessinerListe();
+  }
+  // L'étape affichée : celle de la réponse de cet onglet, sinon celle lue en base. Le bouton d'envoi attend la fin (double envoi impossible).
+  let minuteurServeur = null;
+  function majEtape() {
+    const local = vivant ? vivant.envoi : null;
+    const serveur = serveurEnCours();
+    const libelle = local
+      ? `${tr(ETAPES[local.etape] || N_("L'assistant réfléchit"))}…`
+      : serveur && serveur.par && serveur.par !== moi
+        ? tr("L'assistant répond à {prenom}…", { prenom: quiEst(serveur.par) })
+        : serveur
+          ? `${tr(ETAPES[conv.reponse_etape] || N_("L'assistant prépare sa réponse"))}…`
+          : "";
+    if (etapeNoeud.lastChild.textContent !== libelle) etapeNoeud.lastChild.textContent = libelle;
+    const occupe = !!local || !!serveur || preparation;
+    envoyerBouton.disabled = occupe;
+    if (occupe) envoyerBouton.setAttribute("aria-busy", "true");
+    else envoyerBouton.removeAttribute("aria-busy");
+    // Une réponse lue en base : relue toutes les 4 s tant qu'elle travaille (le temps réel peut être coupé au retour de veille).
+    clearTimeout(minuteurServeur);
+    if (serveur && racine.isConnected) minuteurServeur = setTimeout(() => (document.visibilityState === "visible" ? relire() : majEtape()), 4000);
+  }
+  // Les avis sous le fil : les erreurs de la dernière réponse de cette conversation (gardées pour la visite), et une réponse interrompue
+  // (la base garde le message, sans réponse) avec « Relancer ».
+  // Les avis sont gardés comme données (memoire) et dessinés par cet écran : leur bouton (« Renvoyer », « Relancer ») agit toujours sur
+  // l'écran affiché, jamais sur un écran quitté.
+  const noeudsAvis = new WeakMap();
+  function noeudAvis(a) {
+    if (!noeudsAvis.has(a)) noeudsAvis.set(a, a.flux ? noeudErreurFlux(a.flux) : noeudErreurFin(a.fin));
+    return noeudsAvis.get(a);
+  }
+  let reprise = null; // { de: id de conversation, noeud }
+  function avisDuFil() {
+    if (vivant || !conv) return (memoire(cleConv()).avis || []).map(noeudAvis);
+    const avis = (memoire(conv.id).avis || []).map(noeudAvis);
+    if (etatReponse({ enCoursBase: !!reponseEnCours(conv), messages: fil.messages }) !== "interrompue") return avis;
+    if (!reprise || reprise.de !== conv.id) {
+      // La démonstration ne connaît pas la reprise (store-local.mjs) : la consigne remplace le bouton, jamais un bouton qui échoue.
+      const demo = etat.store.mode !== "supabase";
+      const bouton = demo ? null : h("button", { class: "secondaire petit", type: "button", onclick: () => envoyer({ reprendre: true }) }, icone("actualiser", 16), tr("Relancer"));
+      reprise = { de: conv.id, noeud: h("div", { class: "agent-reprise", role: "status" }, h("p", null, tr("La réponse de l'assistant n'est pas arrivée : votre message est gardé, rien n'est perdu."), demo ? ` ${tr("En démonstration, renvoyez le message.")}` : null), bouton) };
+    }
+    return [...avis, reprise.noeud];
+  }
 
   // « Pas bien » (migration 74) : dans l'entreprise de la conversation, pour qui peut y noter un apprentissage (agent-retour.mjs).
   const entiteDuFil = () => (conv && conv.entite_id) || etat.entiteId;
@@ -696,213 +982,246 @@ export async function vueAgent(idOuvert = "") {
   }
 
   // ---- Envoi ------------------------------------------------------------------------------------------------------------------
-  async function envoyer({ whatsapp = null, texte: donne = "" } = {}) {
-    const texte = whatsapp ? "" : (donne || champ.value).trim();
+  // `reprendre` : « Relancer » une réponse interrompue (la fonction repart du message gardé, sans le réécrire, agent/reprise.js).
+  async function envoyer({ whatsapp = null, texte: donne = "", reprendre = false } = {}) {
+    const texte = whatsapp || reprendre ? "" : (donne || champ.value).trim();
     // La première question sur une conversation WhatsApp (PR B) : la fonction joint l'échange elle-même, sans pièce jointe tapée ici.
     // Dans une conversation déjà liée et rouverte depuis WhatsApp (point 4 de la revue de la PR 297) : la fonction joint aussi l'échange frais.
-    const question = questionWa && !whatsapp ? questionWa : null;
-    const joints = whatsapp || question ? [] : pieces.noms();
-    if ((!texte && !joints.length && !whatsapp) || enCours) return;
+    const question = questionWa && !whatsapp && !reprendre ? questionWa : null;
+    const joints = whatsapp || question || reprendre ? [] : pieces.noms();
+    if (!texte && !joints.length && !whatsapp && !reprendre) return;
+    if (reprendre && !conv) return;
+    const cle = cleConv();
+    // Une seule réponse à la fois dans une conversation, même depuis un écran refait ou un double appui (agent-envois.mjs) ; une réponse en
+    // cours ailleurs (base) aussi : le message reste dans la zone de saisie.
+    if (preparation || envoiEnCours(cle) || serveurEnCours()) {
+      if (!reprendre && texte) toast(erreurTexte("conversation_occupee"), true);
+      return;
+    }
     if (question && texte.length > QUESTION_MAX) return void (avertissementLongueur.textContent = tr("Une question sur WhatsApp tient en {max} caractères au plus.", { max: QUESTION_MAX }));
     // Bloqué dès maintenant : un second appui pendant la réduction des images n'envoie pas deux fois.
-    enCours = true;
+    preparation = true;
+    majEtape();
     // Les fichiers sont préparés (images réduites) avant l'envoi ; une erreur les garde joints et dit quoi faire.
     let fichiers = [];
     if (joints.length) {
       try {
-        envoyerBouton.setAttribute("aria-busy", "true");
         fichiers = await pieces.prets();
       } catch (err) {
-        envoyerBouton.removeAttribute("aria-busy");
         pieces.erreur.textContent = erreurFichier(err && err.message) || erreurFichier("fichier_illisible");
-        enCours = false;
+        preparation = false;
+        majEtape();
         return;
       }
     }
-    envoyerBouton.disabled = true;
-    envoyerBouton.setAttribute("aria-busy", "true");
-    if (!donne) champ.value = "";
+    preparation = false;
+    if (!donne && !reprendre) champ.value = "";
+    garderBrouillon(cle, champ.value);
     ajuster();
     // Les questions rapides disparaissent dès qu'une question part.
     if (questionWa) {
       questionWa = null;
-      const q = zoneFil.querySelector(".agent-wa-questions");
-      if (q) q.remove();
       saisieQuestion();
     }
-    if (!zoneFil.querySelector(".agent-bulle, .agent-frise, .agent-carte")) zoneFil.replaceChildren();
-    if (joints.length) zoneFil.append(bullePieces(joints));
-    if (texte) zoneFil.append(h("div", { class: "agent-bulle de-personne" }, paragraphes(texte), mentionAuteur(moi)));
-    if (whatsapp) zoneFil.append(h("p", { class: "agent-etape-wa" }, icone("whatsapp", 16), whatsapp.whatsapp_mode === "maj" ? tr("Mise à jour du dossier d'après la conversation WhatsApp") : tr("Dossier d'après la conversation WhatsApp")));
-    if (question) zoneFil.append(h("p", { class: "agent-etape-wa" }, icone("whatsapp", 16), tr("Avec les derniers messages de la conversation WhatsApp")));
+    // Les avis de la réponse précédente (erreur, réponse interrompue) laissent la place à la nouvelle.
+    const m = memoire(cle);
+    m.avis = [];
+    reprise = null;
     // Les fichiers choisis restent en mémoire : si l'envoi échoue, ils reviennent dans la zone de saisie.
     const choisis = pieces.fichiers();
     pieces.vider();
-    const etape = h("p", { class: "agent-etape", role: "status" }, h("span", { class: "agent-point", "aria-hidden": "true" }), tr("L'assistant réfléchit"));
-    let bulle = null;
-    let texteRecu = "";
-    zoneFil.append(etape);
-    // La personne vient d'écrire : son message et la réponse qui arrive, en bas.
-    descendre({ forcer: true });
+    m.pieces = [];
     const corps = whatsapp
       ? { entite_id: etat.entiteId, ...(conv ? { conversation_id: conv.id } : {}), whatsapp_conversation_id: whatsapp.whatsapp_conversation_id, whatsapp_mode: whatsapp.whatsapp_mode, whatsapp_pieces: whatsapp.whatsapp_pieces || [], texte: "" }
       : question
         ? { entite_id: etat.entiteId, ...(conv ? { conversation_id: conv.id } : {}), whatsapp_conversation_id: question.whatsapp_conversation_id, whatsapp_mode: "question", whatsapp_pieces: [], texte }
-        : { entite_id: etat.entiteId, conversation_id: conv ? conv.id : null, texte, ...(fichiers.length ? { fichiers } : {}) };
-    // Une exception (connexion coupée, écran qui lève) ne laisse jamais « L'assistant réfléchit » ni le bouton éteint (audit I7).
-    const surEvenement = (ev) => {
-      // La discussion liée était pleine (relecture de la PR 318) : la fonction l'a archivée et en a ouvert une nouvelle, qui prend sa place.
-      if (ev.t === "conversation" && conv && ev.remplace && ev.remplace === conv.id && ev.id !== conv.id) {
-        conversations = (conversations || []).map((c) => (c.id === ev.remplace ? { ...c, statut: "archivee" } : c));
-        conv = null;
-        toast(tr("La discussion était pleine : elle est archivée, une nouvelle reprend son résumé."));
+        : reprendre
+          ? { entite_id: etat.entiteId, conversation_id: conv.id, texte: "", reprendre: true }
+          : { entite_id: etat.entiteId, conversation_id: conv ? conv.id : null, texte, ...(fichiers.length ? { fichiers } : {}) };
+    // La lecture du flux, hors de l'écran (agent-envois.mjs). Compatibilité avec une fonction agent pas encore redéployée (22.11.2026) : elle
+    // ne connaît la discussion liée que pour une question et répond « message_invalide » à un dossier envoyé dedans. La demande repart alors
+    // une fois, sans conversation_id (une nouvelle discussion), sans erreur affichée. Rien n'avait été gardé par la fonction.
+    const executer = async (surEvenement) => {
+      const r = await etat.store.agentEnvoyer(corps, surEvenement).catch(() => ({ erreur: "coupure" }));
+      if (r && r.erreur === "message_invalide" && whatsapp && corps.conversation_id) {
+        const { conversation_id: _liee, ...sansLiee } = corps;
+        return etat.store.agentEnvoyer(sansLiee, surEvenement).catch(() => ({ erreur: "coupure" }));
       }
-      if (ev.t === "conversation" && !conv) {
-        conv = { id: ev.id, entite_id: etat.entiteId, titre: ev.titre, apercu: "", dossier_id: ev.dossier_id || null, statut: "ouverte", maj_le: new Date().toISOString(), whatsapp_conversation_id: ev.whatsapp_conversation_id || null };
-        conversations = [conv, ...(conversations || [])];
-        idOuvert = ev.id;
-        history.replaceState(null, "", `#/agent/${ev.id}`);
-        colonneFil.querySelector(".agent-fil-tete").replaceWith(enTete());
-      } else if (ev.t === "etape") {
-        etape.lastChild.textContent = `${tr(ETAPES[ev.outil] || N_("L'assistant réfléchit"))}…`;
-        bulle = null;
-        texteRecu = "";
-      } else if (ev.t === "texte") {
-        if (!bulle) {
-          bulle = h("div", { class: "agent-bulle de-agent" });
-          etape.before(bulle);
-        }
-        texteRecu += ev.delta;
-        bulle.replaceChildren(...paragraphes(texteRecu));
-      } else if (ev.t === "planning") {
-        etape.before(frise(ev.planning));
-        bulle = null;
-        texteRecu = "";
-      } else if (ev.t === "vouchers") {
-        etape.before(cartesVouchers(ev.vouchers));
-        bulle = null;
-        texteRecu = "";
-      } else if (ev.t === "carte") {
-        fil.cartes.push(ev.carte);
-        etape.before(carte(ev.carte));
-        bulle = null;
-        texteRecu = "";
-      } else if (ev.t === "erreur") {
-        if (ev.erreur === "credit_epuise") etape.before(h("div", { class: "agent-bulle de-agent agent-arret", role: "alert" }, h("p", null, erreurTexte(ev.erreur))));
-        else etape.before(h("p", { class: "agent-erreur", role: "alert" }, erreurTexte(ev.erreur), ev.detail ? h("small", { class: "agent-erreur-detail" }, ev.detail) : null));
-      }
-      descendre();
+      return r;
     };
-    let r = await etat.store.agentEnvoyer(corps, surEvenement).catch(() => ({ erreur: "coupure" }));
-    // Compatibilité avec une fonction agent pas encore redéployée (22.11.2026) : elle ne connaît la discussion liée que pour une question
-    // et répond « message_invalide » à un dossier envoyé dedans. L'écran retombe alors sur l'ancien chemin, une nouvelle discussion, sans
-    // erreur affichée. Rien n'a été gardé par la fonction : la demande repart une fois, sans conversation_id.
-    if (r && r.erreur === "message_invalide" && whatsapp && corps.conversation_id) {
-      const { conversation_id: _liee, ...sansLiee } = corps;
-      conv = null;
-      idOuvert = "";
-      r = await etat.store.agentEnvoyer(sansLiee, surEvenement).catch(() => ({ erreur: "coupure" }));
-    }
-    etape.remove();
-    if (r && r.erreur) {
-      // Plafond ou crédit : l'assistant le dit dans le fil, comme une réponse, pour que ce soit clair et non une panne obscure.
-      if (r.erreur === "plafond_du_mois" || r.erreur === "credit_epuise") zoneFil.append(h("div", { class: "agent-bulle de-agent agent-arret", role: "alert" }, h("p", null, erreurTexte(r.erreur, r))));
-      else if (r.erreur === "conversation_occupee" && r.par && r.par !== moi && prenomEquipe(equipe, r.par)) zoneFil.append(h("p", { class: "agent-erreur", role: "alert" }, tr("L'assistant répond déjà à {prenom} dans cette conversation. Votre message n'est pas parti : il reste dans la zone de saisie, renvoyez-le dans un instant.", { prenom: prenomEquipe(equipe, r.par) })));
-      else zoneFil.append(h("p", { class: "agent-erreur", role: "alert" }, erreurTexte(r.erreur)));
-      // Le texte revient dans la zone, sauf après une coupure en cours de réponse : le serveur l'a déjà gardé, la relecture le montre.
-      if ((!conv || r.erreur !== "coupure") && !champ.value.trim()) champ.value = texte;
-      // La question n'est pas partie : elle reste liée à WhatsApp pour le prochain essai (sauf contact personnel ou lecture seule refusée).
-      if (question && !["contact_personnel", "whatsapp_introuvable"].includes(r.erreur)) (questionWa = question), saisieQuestion();
+    // Ce qui doit avoir lieu même si personne ne regarde : le texte et les fichiers d'un message qui n'est pas parti reviennent dans le
+    // brouillon de la conversation ; le titre devient le nom du client dès qu'une carte le donne ; le bandeau du crédit se relit.
+    const titreAvant = conv ? conv.titre : "";
+    const apres = async (envoi) => {
+      rafraichirBandeauCredit();
+      const r = envoi.resultat || {};
+      const ici = envoi.conversationId || NOUVELLE;
+      if (r.erreur && r.erreur !== "coupure" && !reprendre) {
+        if (texte && !lireBrouillon(ici)) garderBrouillon(ici, texte);
+        if (choisis.length && !memoire(ici).pieces.length) memoire(ici).pieces = choisis;
+      }
+      if (!envoi.conversationId) return;
+      const lu = await etat.store.agentFil(envoi.conversationId).catch(() => null);
+      if (!lu) return;
+      memoire(envoi.conversationId).fil = lu;
+      envoi.filLu = lu;
+      const titre = ((conversations || []).find((c) => c.id === envoi.conversationId) || {}).titre || titreAvant;
+      const nom = titreAutomatique(titre) ? nomDepuisCartes(lu.cartes) : "";
+      if (nom && nom !== titre) await etat.store.agentMajConversation(envoi.conversationId, { titre: nom }).catch(() => null);
+    };
+    const envoi = lancerEnvoi({ cle, executer, apres });
+    if (!envoi) {
+      // Une réponse vient de partir dans cette conversation (autre geste, autre écran) : rien n'est parti deux fois.
+      if (texte) ((champ.value = texte), garderBrouillon(cle, texte), ajuster());
       if (choisis.length) pieces.ajouter(choisis);
+      return void toast(erreurTexte("conversation_occupee"), true);
     }
-    enCours = false;
-    // La dépense vient de bouger : le bandeau du crédit (administratrices) se relit.
-    rafraichirBandeauCredit();
-    envoyerBouton.disabled = false;
-    envoyerBouton.removeAttribute("aria-busy");
+    envoi.ui = { texte, question, choisis };
+    // Ce que la personne vient d'envoyer, tout de suite dans le fil (même clé que la ligne que la base rendra : rien ne bouge à la fin).
+    if (!zoneFil.querySelector(".agent-bulle, .agent-frise, .agent-carte")) corpsCourant = [];
+    const noeudsAvant = [];
+    if (joints.length) noeudsAvant.push(bullePieces(joints));
+    if (whatsapp) noeudsAvant.push(h("p", { class: "agent-etape-wa" }, icone("whatsapp", 16), whatsapp.whatsapp_mode === "maj" ? tr("Mise à jour du dossier d'après la conversation WhatsApp") : tr("Dossier d'après la conversation WhatsApp")));
+    if (question) noeudsAvant.push(h("p", { class: "agent-etape-wa" }, icone("whatsapp", 16), tr("Avec les derniers messages de la conversation WhatsApp")));
+    attacher(envoi, { noeudsAvant });
+    if (texte) ajouterItemVivant({ genre: "personne", texte, auteur: moi });
+    placerFil();
+    // La personne vient d'écrire : son message et la réponse qui arrive, en bas.
+    descendre({ forcer: true });
+  }
+
+  // La réponse de cet onglet est finie (l'écran la regardait) : erreur dite dans le fil, fil relu en base, liste à jour. Un flux coupé
+  // (iPhone en arrière-plan, réseau) n'est pas une erreur : la fonction continue (EdgeRuntime.waitUntil) ; l'écran suit alors la base.
+  async function terminer(envoi) {
+    if (!vivant || vivant.envoi !== envoi) return;
+    fermerBulle();
+    const r = envoi.resultat || {};
+    const ui = envoi.ui || {};
+    const avis = [...vivant.avis];
+    if (r.erreur && r.erreur !== "coupure") avis.push({ fin: r });
+    if (envoi.conversationId || !conv) memoire(envoi.conversationId || NOUVELLE).avis = avis;
+    if (r.erreur && r.erreur !== "coupure") {
+      // Le texte et les fichiers reviennent dans la zone (apres les a gardés dans le brouillon de la conversation).
+      if (!champ.value.trim()) ((champ.value = lireBrouillon(cleConv())), ajuster());
+      const m = memoire(cleConv());
+      if (m.pieces.length && !pieces.fichiers().length) (pieces.ajouter(m.pieces), (m.pieces = []));
+      // La question n'est pas partie : elle reste liée à WhatsApp pour le prochain essai (sauf contact personnel ou lecture seule refusée).
+      if (ui.question && !["contact_personnel", "whatsapp_introuvable"].includes(r.erreur)) ((questionWa = ui.question), saisieQuestion());
+    }
+    detacherVivant();
+    oublierEnvoi(envoi);
     if (conv) {
       // Relecture depuis la base : le fil affiché est exactement celui qui repartira chez l'assistant.
-      fil = (await etat.store.agentFil(conv.id)) || fil;
-      // Le titre devient le nom du client dès qu'une carte le donne (design n° 9), sauf si la personne a renommé la conversation.
-      const nom = titreAutomatique(conv.titre) ? nomDepuisCartes(fil.cartes) : "";
-      if (nom && nom !== conv.titre) await etat.store.agentMajConversation(conv.id, { titre: nom }).catch(() => null);
-      conversations = (await etat.store.agentConversations(etat.entiteId)) || conversations;
-      conv = conversations.find((c) => c.id === conv.id) || conv;
-      await rafraichirAttente();
+      fil = envoi.filLu || (await etat.store.agentFil(conv.id).catch(() => null)) || fil;
+      memoire(conv.id).fil = fil;
+      conversations = (await etat.store.agentConversations(etat.entiteId).catch(() => null)) || conversations;
+      conv = (conversations || []).find((c) => c.id === conv.id) || conv;
+      await rafraichirAttente().catch(() => {});
+      if (!racine.isConnected) return;
       dessinerListe();
-      dessinerFil();
     }
+    dessinerFil();
+    if (r.erreur === "coupure") planifierRelecture();
     // Un changement arrivé d'ailleurs pendant la réponse : relu maintenant.
     if (relectureEnAttente) planifierRelecture();
   }
+  // L'erreur qui a arrêté une réponse, dite dans le fil comme une réponse (plafond, crédit), ou en ligne d'erreur avec un geste pour reprendre.
+  function noeudErreurFin(r) {
+    if (r.erreur === "plafond_du_mois" || r.erreur === "credit_epuise") return h("div", { class: "agent-bulle de-agent agent-arret", role: "alert" }, h("p", null, erreurTexte(r.erreur, r)));
+    const texte = r.erreur === "conversation_occupee" && r.par && r.par !== moi && prenomEquipe(equipe, r.par) ? tr("L'assistant répond déjà à {prenom} dans cette conversation. Votre message n'est pas parti : il reste dans la zone de saisie, renvoyez-le dans un instant.", { prenom: prenomEquipe(equipe, r.par) }) : erreurTexte(r.erreur);
+    const renvoyable = ["hors_ligne", "occupe", "indisponible", "conversation_occupee", "base", "non_connecte"].includes(r.erreur);
+    return h("div", { class: "agent-erreur agent-erreur-geste", role: "alert" }, h("p", null, texte), renvoyable ? h("button", { class: "secondaire petit", type: "button", onclick: () => envoyer() }, tr("Renvoyer")) : null);
+  }
+  // Une réponse finie pendant qu'on était ailleurs : ses erreurs se disent au retour (le brouillon est déjà revenu, apres).
+  function montrerFin(envoi) {
+    const r = envoi.resultat || {};
+    const avis = envoi.evenements.filter((ev) => ev.t === "erreur").map((ev) => ({ flux: ev }));
+    if (r.erreur && r.erreur !== "coupure") avis.push({ fin: r });
+    if (avis.length) memoire(envoi.conversationId || NOUVELLE).avis = avis;
+    if (envoi.filLu && envoi.conversationId === (conv && conv.id)) fil = envoi.filLu;
+    oublierEnvoi(envoi);
+  }
 
   // ---- En direct (migration 133) ---------------------------------------------------------------------------------------------------
-  // Une conversation ou une carte a changé (l'autre personne écrit, valide, renomme) : la liste et le fil ouvert se relisent avec la
-  // session, une demi-seconde après le dernier signal. Jamais pendant un échange ni une validation de cet écran : la relecture attend.
+  // Une conversation ou une carte a changé (l'autre personne écrit, valide, renomme ; une étape de la réponse est notée) : la liste et le fil
+  // ouvert se relisent avec la session, une demi-seconde après le dernier signal. Jamais pendant une réponse de cet écran ni une validation :
+  // la relecture attend.
   let minuteurRelecture = null;
   let relectureEnAttente = false;
-  const empreinte = (f) => JSON.stringify([f.messages.length, f.messages.length ? f.messages[f.messages.length - 1].id : 0, f.cartes.map((c) => `${c.id}:${c.statut}`)]);
-  function planifierRelecture() {
+  const empreinteFil = (f) => JSON.stringify([f.messages.length, f.messages.length ? f.messages[f.messages.length - 1].id : 0, f.cartes.map((c) => `${c.id}:${c.statut}`)]);
+  function planifierRelecture(delai = 500) {
     clearTimeout(minuteurRelecture);
-    minuteurRelecture = setTimeout(relire, 500);
+    minuteurRelecture = setTimeout(relire, delai);
   }
+  let relectureEnVol = false;
   async function relire() {
-    if (!racine.isConnected) {
-      if (arretDirectAgent) (arretDirectAgent(), (arretDirectAgent = null));
-      return;
-    }
-    if (enCours || enValidation.size || document.querySelector(".modal-fond, dialog[open]")) {
+    if (!racine.isConnected) return;
+    if (vivant || enValidation.size || relectureEnVol || document.querySelector(".modal-fond, dialog[open]")) {
       relectureEnAttente = true;
       return void (minuteurRelecture = setTimeout(relire, 2000));
     }
     relectureEnAttente = false;
-    const [lues, autre] = await Promise.all([etat.store.agentConversations(etat.entiteId).catch(() => null), unifie ? etat.store.agentConversations(unifie.autre.id).catch(() => null) : null]);
-    if (!racine.isConnected || enCours) return;
-    if (lues) conversations = lues;
-    if (autre) conversationsAutre = autre;
-    await rafraichirAttente().catch(() => {});
-    // La recherche en cours de frappe n'est pas coupée : seule la liste se refait.
-    if (document.activeElement === champRecherche) {
-      const liste = colonneListe.querySelector(".agent-conversations, .agent-liste-vide");
-      if (liste) liste.replaceWith(listeDessinee());
-    } else dessinerListe();
-    if (!conv) return;
-    const neuve = (conversations || []).find((c) => c.id === conv.id);
-    if (!neuve) {
-      // Supprimée ailleurs.
-      conv = null;
-      zoneFil.replaceChildren(h("p", { class: "aide" }, erreurTexte("conversation_introuvable")));
-      return;
+    relectureEnVol = true;
+    try {
+      const [lues, autre] = await Promise.all([etat.store.agentConversations(etat.entiteId).catch(() => null), unifie ? etat.store.agentConversations(unifie.autre.id).catch(() => null) : null]);
+      if (!racine.isConnected || vivant) return;
+      if (lues) conversations = lues;
+      if (autre) conversationsAutre = autre;
+      await rafraichirAttente().catch(() => {});
+      // La recherche en cours de frappe n'est pas coupée : seule la liste se refait.
+      if (document.activeElement === champRecherche) {
+        const liste = colonneListe.querySelector(".agent-conversations, .agent-liste-vide");
+        if (liste) liste.replaceWith(listeDessinee());
+      } else dessinerListe();
+      if (!conv) return;
+      const neuve = (conversations || []).find((c) => c.id === conv.id);
+      if (!neuve) {
+        // Supprimée ailleurs.
+        if (lues) {
+          conv = null;
+          zoneFil.replaceChildren(h("p", { class: "aide" }, erreurTexte("conversation_introuvable")));
+        }
+        return;
+      }
+      conv = neuve;
+      const id = conv.id;
+      const lu = await etat.store.agentFil(id).catch(() => null);
+      if (!lu || !racine.isConnected || vivant || enValidation.size || !conv || conv.id !== id) return;
+      const change = empreinteFil(lu) !== empreinteFil(fil);
+      fil = lu;
+      memoire(id).fil = lu;
+      if (change) dessinerFil();
+      else {
+        colonneFil.querySelector(".agent-fil-tete")?.replaceWith(enTete());
+        placerFil();
+        majEtape();
+      }
+    } finally {
+      relectureEnVol = false;
     }
-    conv = neuve;
-    const lu = await etat.store.agentFil(conv.id).catch(() => null);
-    if (!lu || !racine.isConnected || enCours || enValidation.size) return;
-    const change = empreinte(lu) !== empreinte(fil);
-    fil = lu;
-    if (change) dessinerFil();
-    else colonneFil.querySelector(".agent-fil-tete")?.replaceWith(enTete());
-    majOccupation();
-  }
-  // « L'assistant répond à Nani… » au-dessus de la saisie, tant qu'une réponse demandée ailleurs est en cours (verrou de la base).
-  const bandeauOccupe = h("p", { class: "agent-occupe", role: "status", hidden: true });
-  function majOccupation() {
-    const r = conv && !enCours ? reponseEnCours(conv) : null;
-    const moiAilleurs = !!r && !!r.par && r.par === moi;
-    bandeauOccupe.hidden = !r;
-    bandeauOccupe.textContent = !r ? "" : moiAilleurs ? tr("L'assistant vous répond dans un autre onglet…") : tr("L'assistant répond à {prenom}…", { prenom: quiEst(r.par) });
-    if (r && !bandeauOccupe.isConnected) formulaire.before(bandeauOccupe);
   }
   // Le canal se ferme dès qu'on quitte l'Assistant (changement d'adresse), pas au signal suivant : reveillerDirect ne le relance plus.
+  // Retour sur l'onglet, réseau revenu, page restaurée (iPhone) : le temps réel a pu manquer des signaux pendant l'absence, l'écran relit.
+  const auRetour = () => {
+    if (document.visibilityState === "visible" && racine.isConnected) planifierRelecture(150);
+  };
+  const auRetourPage = (e) => e.persisted && auRetour();
   if (etat.store.ecouterAgent) {
     const arreterCanal = etat.store.ecouterAgent(() => planifierRelecture());
     const quitter = () => {
+      if (racine.isConnected) sauverConversation();
       if (/^#\/agent(\/|$)/.test(location.hash) && racine.isConnected) return;
       arretDirectAgent && arretDirectAgent();
     };
     arretDirectAgent = () => {
       arreterCanal();
       clearTimeout(minuteurRelecture);
+      clearTimeout(minuteurServeur);
+      detacherVivant();
       window.removeEventListener("hashchange", quitter);
+      document.removeEventListener("visibilitychange", auRetour);
+      window.removeEventListener("online", auRetour);
+      window.removeEventListener("pageshow", auRetourPage);
       // Les cartes tenues (validation ou « Vérifier avant » en cours) se rendent : personne ne les attend 2 minutes (relecture n° 2).
       for (const id of [...tenues.keys()]) {
         lacher({ id });
@@ -911,6 +1230,9 @@ export async function vueAgent(idOuvert = "") {
       arretDirectAgent = null;
     };
     window.addEventListener("hashchange", quitter);
+    document.addEventListener("visibilitychange", auRetour);
+    window.addEventListener("online", auRetour);
+    window.addEventListener("pageshow", auRetourPage);
   }
 
   // ---- Frise d'une course -------------------------------------------------------------------------------------------------------
@@ -1020,16 +1342,6 @@ const remarquesCarte = (s) => {
   };
   const pickupTexte = (s) => (s.heure_pickup ? tr("pickup {h}", { h: s.heure_pickup }) : h("span", { class: "agent-a-fixer" }, tr("heure de pickup à fixer")));
 
-  // Ce qu'une validation a créé pendant cette visite (dossier, course) : la carte validée montre ensuite le voucher et le message.
-  const resultats = new Map();
-  // Le motif d'une carte qui n'a pas pu être enregistrée d'un geste, avec l'entreprise où la passer s'il y a lieu.
-  const motifs = new Map();
-  // Cartes en cours de validation (INV-2026-046 et 047, 23.11.2026 : un second tap pendant les 4 secondes d'enregistrement a créé un second
-  // dossier). Un second geste sur la même carte ne relance rien ; la base, elle, ne laisse prendre une carte qu'une fois (migration 120).
-  const enValidation = new Set();
-  // Cartes qui ont déjà enregistré quelque chose (relecture de la PR 337) : notées dès la création, dans l'écran et dans l'onglet
-  // (sessionStorage), avant même que la base les dise validées. Un nouveau tap ne refait jamais rien : il ne fait que noter la carte validée.
-  const cartesFaites = new Set();
   const CLE_FAITE = (id) => `gestion-carte-faite:${id}`;
   const faite = (id) => {
     if (cartesFaites.has(id)) return true;
@@ -1047,21 +1359,14 @@ const remarquesCarte = (s) => {
       // stockage refusé : la mémoire de l'écran suffit pour cette visite
     }
   };
-  // Espace unifié : l'entreprise d'un service corrigée d'un tap avant de valider (carte -> { index du service: { id, slug } }).
-  const corrections = new Map();
   // Le devis calculé par Nani sur cette carte (devis-carte.mjs) passe aussi : « Créer le dossier » reprend ses véhicules et son total.
   // Le devis n'est repris que si l'échange n'a pas de nouveau message depuis son calcul (marqueFil).
   const marqueFil = () => {
     const m = fil.messages || [];
     return `${m.length}:${(m[m.length - 1] || {}).cree_le || ""}`;
   };
-  // Les lieux remplis sur la carte par la personne (relecture de la PR 332) : carte -> index du service -> { lieu_pickup, vers }.
-  const lieuxSaisis = new Map();
   // La carte avec ses entreprises corrigées d'un tap (espace unifié), sans les lieux saisis : ce qu'elle dit elle-même.
   const donneesBrutes = (c) => (carteUnifiee(c.donnees) ? avecCorrections(c.donnees, corrections.get(c.id) || {}) : c.donnees);
-  // La quantité d'une option par personne changée sur la carte (relecture de la PR 359, N5) : carte -> « service:option » -> quantité. Le prix
-  // de l'option suit (prix unitaire × quantité). Un seul plongeur sur deux prend la plongée en plus.
-  const qtesSaisies = new Map();
   const avecQtes = (donnees, edits) => {
     if (!edits || !donnees) return donnees;
     const maj = (sv, i) =>
@@ -1162,7 +1467,12 @@ const remarquesCarte = (s) => {
   // « Tout valider » : les cartes qui s'enregistrent par le code habituel. Une réponse se copie à la main (le presse-papiers n'en garde
   // qu'une) ; un réglage, une demande d'amélioration et une brochure se relisent une à une.
   const VALIDABLES = ["dossier", "reservation", "modification", "temps"];
-  const enAttente = () => fil.cartes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre));
+  // Les cartes du fil, et celles arrivées pendant la réponse en cours (pas encore relues en base).
+  const enAttente = () => {
+    const vivantes = vivant ? vivant.items.filter((it) => it.genre === "carte").map((it) => it.carte) : [];
+    const toutes = [...fil.cartes, ...vivantes.filter((v) => !fil.cartes.some((c) => c.id === v.id))];
+    return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre));
+  };
 
   // Qui a écrit les nombres lus par le devis (migration 133) : la personne connectée ({ moi }), une seule autre personne ({ prenom }), ou
   // « l'équipe » quand plusieurs ont écrit. Un message sans auteur (d'avant) est celui de la propriétaire.
@@ -1234,9 +1544,11 @@ const remarquesCarte = (s) => {
       if (envoyee && (envoyee.pr_url || envoyee.issue_url)) corps.push(h("p", null, h("a", { href: envoyee.pr_url || envoyee.issue_url, target: "_blank", rel: "noopener" }, envoyee.pr_url ? tr("Voir la PR") : tr("Voir la demande"))));
     } else if (c.genre === "amelioration") {
       const titre = h("input", { type: "text", class: "agent-amelioration-titre", maxlength: 80, "aria-label": tr("Titre de la demande") });
-      titre.value = d.titre || c.titre || "";
+      titre.value = textesSaisis.has(`${c.id}:titre`) ? textesSaisis.get(`${c.id}:titre`) : d.titre || c.titre || "";
+      titre.addEventListener("input", () => textesSaisis.set(`${c.id}:titre`, titre.value));
       const zone = h("textarea", { class: "agent-reponse", rows: 9, maxlength: 3000, "aria-label": tr("Texte de la demande") });
-      zone.value = d.texte || "";
+      zone.value = textesSaisis.has(`${c.id}:texte`) ? textesSaisis.get(`${c.id}:texte`) : d.texte || "";
+      zone.addEventListener("input", () => textesSaisis.set(`${c.id}:texte`, zone.value));
       corps.push(titre, zone, h("p", { class: "aide" }, tr("Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. Jérémy relit l'amélioration préparée et décide de la mettre en ligne.")));
       if ((c.avertissements || []).some((a) => String(a).startsWith("mot_interne"))) corps.push(h("p", { class: "aide" }, tr("Le texte parle d'argent interne (net, commission) : vérifiez qu'aucun chiffre n'y figure.")));
       action = estAdmin() ? { libelle: tr("Demander cette amélioration"), faire: (bouton) => demanderAmelioration(c, titre.value, zone.value, bouton) } : null;
@@ -1246,7 +1558,9 @@ const remarquesCarte = (s) => {
       const versApporteur = d.destinataire === "apporteur";
       if (d.destinataire) corps.push(h("p", { class: `agent-destinataire ${versApporteur ? "apporteur" : "client"}` }, versApporteur ? tr("Réponse à {nom} (apporteur)", { nom: d.apporteur_nom || tr("l'apporteur") }) : tr("Réponse au client")));
       const zone = h("textarea", { class: "agent-reponse", rows: 8, "aria-label": versApporteur ? tr("Réponse à l'apporteur") : tr("Réponse au client"), lang: d.langue === "en" ? "en" : "fr" });
-      zone.value = d.message || "";
+      // La retouche de Nani survit à un redessin, un retour sur la conversation ou un autre écran (textesSaisis).
+      zone.value = textesSaisis.has(c.id) ? textesSaisis.get(c.id) : d.message || "";
+      zone.addEventListener("input", () => textesSaisis.set(c.id, zone.value));
       // Un montant interne ou un nom de partenaire signalé bloque la copie tant qu'il reste dans le texte (agent-calc.mjs, resteBloque).
       const bloquants = bloquantsReponse(c.avertissements);
       const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
@@ -1371,9 +1685,17 @@ const remarquesCarte = (s) => {
   const voucherDans = (d) => ouvrirDansEntreprise({ id: d.entite_id, origine: etat.entiteId, changer: changerSansNaviguer, charger: chargerVoucher, ouvrir: (m, revenir) => ouvrirVoucher(m, d.id, revenir) });
   const voucher = async (dossierId) => ouvrirVoucher(await chargerVoucher(), dossierId, null);
 
+  // Une carte refaite seule (motif, validation, suite) : son nœud prend la place de l'ancien, sous la même clé (le fil n'est pas refait).
   function redessiner(c) {
-    const ancien = zoneFil.querySelector(`[data-carte="${c.id}"]`);
-    if (ancien) ancien.replaceWith(carte(c));
+    const cle = `carte:${c.id}`;
+    const ancien = noeuds.get(cle) || zoneFil.querySelector(`[data-carte="${c.id}"]`);
+    const n = carte(c);
+    n.dataset.message = cle;
+    n._sig = signature({ genre: "carte", carte: c }, -1);
+    noeuds.set(cle, n);
+    corpsCourant = corpsCourant.map((x) => (x === ancien ? n : x));
+    if (vivant) vivant.noeuds = vivant.noeuds.map((x) => (x === ancien ? n : x));
+    if (ancien && ancien.isConnected) ancien.replaceWith(n);
     majToutValider();
   }
   // ---- Prise d'une carte en équipe (migration 133, relecture de la PR 366) -------------------------------------------------------
@@ -1464,6 +1786,8 @@ const remarquesCarte = (s) => {
   async function decider(c, statut) {
     const maj = await etat.store.agentCarte(c.id, statut);
     fil.cartes = fil.cartes.map((x) => (x.id === maj.id ? maj : x));
+    // Une carte arrivée pendant la réponse en cours n'est pas encore dans le fil relu : son élément vivant suit.
+    if (vivant) vivant.items = vivant.items.map((it) => (it.genre === "carte" && it.carte.id === maj.id ? { ...it, carte: maj } : it));
     await rafraichirAttente();
     dessinerListe();
     redessiner(maj);
@@ -1623,6 +1947,8 @@ const remarquesCarte = (s) => {
       // La carte redessinée pendant l'enregistrement (motif) avait son bouton en attente : elle se redessine, bouton rendu.
       const actuelle = fil.cartes.find((x) => x.id === c.id);
       if (actuelle && actuelle.statut === "proposee") redessiner(actuelle);
+      // La personne a quitté l'écran pendant la validation : l'écran affiché maintenant redessine la carte et relit le fil.
+      if (!racine.isConnected && vueActive) vueActive.carteChangee(c.id);
     }
   }
   async function validerUneFois(c, { seule }) {
@@ -1943,8 +2269,7 @@ const remarquesCarte = (s) => {
     fil.cartes = fil.cartes.map((x) => (x.id === maj.id ? maj : x));
     await rafraichirAttente();
     dessinerListe();
-    const ancien = zoneFil.querySelector(`[data-carte="${c.id}"]`);
-    if (ancien) ancien.replaceWith(carte(maj));
+    redessiner(maj);
   }
   async function copier(c, texte) {
     try {
@@ -1979,12 +2304,23 @@ const remarquesCarte = (s) => {
   }
   const texteDe = (m) => (typeof m.contenu === "string" ? m.contenu : Array.isArray(m.contenu) ? m.contenu.filter((b) => b && b.type === "text").map((b) => b.text).join("\n") : "");
 
+  vueActive = {
+    quitter: () => racine.isConnected && sauverConversation(),
+    carteChangee: (id) => {
+      if (!racine.isConnected) return;
+      const c = fil.cartes.find((x) => x.id === id);
+      if (c) redessiner(c);
+      planifierRelecture();
+    },
+  };
   dessinerListe();
   if (idOuvert) await ouvrir(idOuvert === "nouvelle" ? "" : idOuvert);
   else if (!matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) {
     // Ordinateur : le fil d'une nouvelle conversation est prêt à droite.
     colonneFil.replaceChildren(enTete(), zoneFil, formulaire);
     zoneFil.replaceChildren(suggestions());
+    // Le brouillon et les pièces d'une nouvelle conversation, gardés pendant qu'on était ailleurs.
+    restaurerSaisie();
   }
   return racine;
 }
