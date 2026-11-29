@@ -41,6 +41,7 @@ import { suivreFil } from "../fil-defilement.mjs";
 import { creerSynchro, depotDuMagasin } from "../agent-brouillon.mjs";
 import { menuAncre, menuAncrePossible } from "./agent-menu.mjs";
 import { explication } from "./whatsapp-explication.mjs";
+import { chargerPastille, pastilleVue } from "../agent-envois.mjs";
 import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
@@ -579,7 +580,7 @@ export async function vueAgent(idOuvert = "") {
     const cetteOuverture = ++ouverture;
     depuisWhatsAppEcran = false;
     // La pastille de l'onglet tombe à l'ouverture de la conversation, sur tous les appareils (migration 143, si le magasin sait le faire).
-    if (id && typeof etat.store.agentReponseVue === "function") etat.store.agentReponseVue(id).catch(() => {});
+    if (id && typeof etat.store.agentReponseVue === "function") (pastilleVue(id), etat.store.agentReponseVue(id).catch(() => {}));
     // Une question venue de WhatsApp reste attachée à sa conversation pour la visite (deux minutes) : rouverte par l'historique, elle
     // revient ; seul « Nouvelle » l'oublie.
     const mq = memoire(id || NOUVELLE);
@@ -1394,7 +1395,7 @@ export async function vueAgent(idOuvert = "") {
     minuteurRelecture = setTimeout(relire, delai);
     // Un signal en direct ou un retour : le brouillon partagé se relit aussi (migration 142), à part du fil.
     clearTimeout(minuteurBrouillon);
-    minuteurBrouillon = setTimeout(relireBrouillons, delai);
+    minuteurBrouillon = setTimeout(() => (relireBrouillons(), chargerPastille(etat.store)), delai);
   }
   let minuteurBrouillon = null;
   let relectureEnVol = false;

@@ -135,8 +135,27 @@ export function reponsesNonVues() {
   purger();
   return [...envois.values()].filter((e) => e.fini && !e.vu).map((e) => e.conversationId || e.cle);
 }
+// Les lignes de la base (agent_reponses_non_vues), relues par chargerPastille : au démarrage, au retour sur l'onglet, sur un signal en direct.
+let serveurNonVues = [];
+let lectureEnVol = null;
+export function chargerPastille(store) {
+  if (!store || typeof store.agentReponsesNonVues !== "function") return Promise.resolve();
+  if (lectureEnVol) return lectureEnVol;
+  lectureEnVol = store
+    .agentReponsesNonVues()
+    .then((l) => ((serveurNonVues = Array.isArray(l) ? l : []), prevenirPastille()))
+    .catch(() => {})
+    .finally(() => (lectureEnVol = null));
+  return lectureEnVol;
+}
+// L'ouverture d'une conversation la retire tout de suite (la base l'efface aussi, agent_reponse_vue).
+export function pastilleVue(conversationId) {
+  const avant = serveurNonVues.length;
+  serveurNonVues = serveurNonVues.filter((l) => l.conversation_id !== conversationId);
+  if (serveurNonVues.length !== avant) prevenirPastille();
+}
 // Le nombre à montrer sur l'onglet : conversations distinctes, de la visite ou de la base.
-export function pastilleAssistant(serveur = []) {
+export function pastilleAssistant(serveur = serveurNonVues) {
   return new Set([...reponsesNonVues(), ...(serveur || []).map((l) => l && l.conversation_id).filter(Boolean)]).size;
 }
 export function ecouterPastille(fn) {

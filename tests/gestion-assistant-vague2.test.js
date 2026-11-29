@@ -442,3 +442,32 @@ test("question venue de WhatsApp : gardée pour la visite (deux minutes) et rend
   assert.match(a, /questionWa = null;\n\s+delete memoire\(cle\)\.questionWa;/);
   assert.match(a, /sessionStorage\.removeItem\(CLE_DEMANDE_AGENT\);/, "la demande du stockage reste lue une seule fois");
 });
+
+// ---- Magasins et badge (autorisés par l'orchestration le 29.11.2026, périmètre strict) ----------------------------------------
+test("magasins : mêmes quatre méthodes et même forme dans la base et la démo, deux tables de plus dans le direct de l'Assistant", () => {
+  for (const f of ["src/gestion/js/store-supabase.mjs", "src/gestion/js/store-local.mjs"]) {
+    const s = lire(f);
+    for (const m of ["agentBrouillons(entiteId)", "agentGarderBrouillon({ entite_id, conversation_id = null, texte = \"\", pieces = 0 })", "agentReponsesNonVues()", "agentReponseVue("]) assert.ok(s.includes(`async ${m}`), `${f} : ${m}`);
+    assert.match(s, /\["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"\]/, f);
+  }
+  const l = lire("src/gestion/js/store-local.mjs");
+  assert.match(l, /b\.entite_id === entiteId && b\.user_id === utilisateur\.user_id/, "démo : le brouillon de la personne seulement");
+  assert.match(l, /if \(data\.agent_brouillons && !corps\.reprendre\) \{/, "démo : le brouillon part avec l'envoi, comme la base");
+  assert.match(l, /if \(!AGENCE && !data\.demo_assistant_v2\) \(semerAssistantV2\(\), \(data\.demo_assistant_v2 = true\)\);/);
+});
+
+test("démo : la conversation semée a son échange et l'Assistant est allumé ; app : badge de l'onglet Assistant", async () => {
+  const l = lire("src/gestion/js/store-local.mjs");
+  assert.match(l, /for \(const e of data\.entites\) if \(data\.reglages && data\.reglages\[e\.id\]\) data\.reglages\[e\.id\]\.agent_ia = true;/);
+  assert.match(l, /x\.titre === "Transfert aéroport de Krabi" && !data\.agent_messages\.some/);
+  const app = lire("src/gestion/js/app.mjs");
+  assert.match(app, /cle: "agent", icone: "assistant", badge: pastilleAssistant\(\), badgeLibelle: tr\("\{badge\} réponses à lire"/);
+  assert.match(app, /ecouterPastille\(\(\) => document\.querySelector\("\.coque"\) && majBadges\(\)\);/);
+  const E = await import("../src/gestion/js/agent-envois.mjs");
+  E._viderEnvois();
+  await E.chargerPastille({ agentReponsesNonVues: async () => [{ conversation_id: "a" }, { conversation_id: "b" }] });
+  assert.equal(E.pastilleAssistant(), 2);
+  E.pastilleVue("a");
+  assert.equal(E.pastilleAssistant(), 1);
+  E.pastilleVue("b");
+});

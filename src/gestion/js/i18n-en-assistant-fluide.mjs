@@ -72,4 +72,5 @@ export const EN_ASSISTANT_FLUIDE = {
   // WA-05 dans l'Assistant : le rôle à la place du prénom
   "Un prix vient du client et n'a pas été corrigé : vérifiez-le avant de valider.": "A price comes from the client and has not been corrected: check it before approving.",
   "Un prix vient d'un message de l'équipe à un contact pas encore relié à une fiche client : vérifiez-le avant de valider.": "A price comes from a team message to a contact not yet linked to a client record: check it before approving.",
+  "{badge} réponses à lire": "{badge} replies to read",
 };
