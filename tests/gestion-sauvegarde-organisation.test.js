@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { filtres, verifierOrganisation, sqlDeRestaurationOrganisation, copiePourLeClient, PLATEFORME, VERSION } from "../docs/gestion/sauvegarde/organisation-lib.mjs";
+import { filtres, verifierOrganisation, sqlDeRestaurationOrganisation, copiePourLeClient, comparerExports, PLATEFORME, VERSION } from "../docs/gestion/sauvegarde/organisation-lib.mjs";
 import { lireArguments, horsDepot } from "../docs/gestion/sauvegarde/organisation.mjs";
 import { verifier } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
 import { cheminLocal, telecharger, envoyer } from "../docs/gestion/sauvegarde/fichiers.mjs";
@@ -133,6 +133,13 @@ test("fichiers joints : jamais de fiche du stockage dans le script, copie puis e
   assert.equal(appels[0].headers["content-type"], "application/pdf");
   for (const chemin of ["../x", "a//b", "a/./b"]) assert.throws(() => cheminLocal(d, { dossier: "pieces", chemin }), /refusé/);
   fs.rmSync(d, { recursive: true, force: true });
+});
+
+test("comparaison d'essai : ordre des lignes indifférent, une ligne changée ou perdue est nommée", () => {
+  const a = { tables: { "public.a": [{ id: 1, t: "x" }, { id: 2, t: "y" }], "storage.objects": [{ id: 9 }] } };
+  assert.deepEqual(comparerExports(a, { tables: { "public.a": [{ t: "y", id: 2 }, { t: "x", id: 1 }], "storage.objects": [] } }), []);
+  assert.deepEqual(comparerExports(a, { tables: { "public.a": [{ id: 1, t: "x" }] } }), [{ table: "public.a", origine: 2, restauree: 1 }]);
+  assert.equal(lireArguments(["comparer", "a.gso", "b.gso"]).autre, "b.gso");
 });
 
 test("export modifié ou sauvegarde globale refusés ; la copie du client n'a pas les comptes", () => {

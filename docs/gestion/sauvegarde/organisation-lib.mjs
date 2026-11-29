@@ -230,6 +230,15 @@ export function verifierOrganisation(export_) {
   return problemes;
 }
 
+// Deux exports de la même organisation (l'origine, puis la base restaurée) : les tables dont les lignes diffèrent. Les fiches du stockage
+// ne comptent pas, la restauration ne les écrit pas.
+export function comparerExports(origine, restauree) {
+  const empreinte = (l) => sha256(JSON.stringify((l || []).map((x) => JSON.stringify(x, Object.keys(x).sort())).sort()));
+  return [...new Set([...Object.keys(origine.tables), ...Object.keys(restauree.tables)])].sort()
+    .filter((t) => t !== "storage.objects" && empreinte(origine.tables[t]) !== empreinte(restauree.tables[t]))
+    .map((t) => ({ table: t, origine: (origine.tables[t] || []).length, restauree: (restauree.tables[t] || []).length }));
+}
+
 // Copie lisible à remettre au client : sans les comptes de connexion (mots de passe hachés), les clés de notification de ses appareils,
 // le coût et le modèle de l'IA, ni les événements bruts du fournisseur WhatsApp (ses messages sont dans whatsapp_messages).
 export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements"];

@@ -5,6 +5,7 @@
 //   node organisation.mjs exporter  <uuid ou nom exact> (--base <url> | --projet <ref>) [--sortie fichier.gso] [--pour-le-client fichier.json]
 //   node organisation.mjs verifier  <fichier.gso>
 //   node organisation.mjs sql       <fichier.gso> --sortie restauration.sql [--schema-different]
+//   node organisation.mjs comparer  <origine.gso> <restauree.gso>    sort en erreur à la moindre ligne différente
 //
 //   --base    connexion psql à une base locale (Gestion-Test), ex. postgresql://postgres@127.0.0.1:54322/postgres. Jamais de mot de passe
 //             dans l'adresse (refusé) : « read -rs PGPASSWORD && export PGPASSWORD »
@@ -21,7 +22,7 @@ import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { chiffrer, dechiffrer, serialiser, deserialiser } from "./sauvegarde-lib.mjs";
 import { requeteSupabase, phraseDuTrousseau, CHEMINS } from "./sauvegarder.mjs";
-import { exporterOrganisation, verifierOrganisation, copiePourLeClient, sqlDeRestaurationOrganisation, listerOrganisations, UUID } from "./organisation-lib.mjs";
+import { exporterOrganisation, verifierOrganisation, copiePourLeClient, sqlDeRestaurationOrganisation, listerOrganisations, comparerExports, UUID } from "./organisation-lib.mjs";
 
 // psql : la requête passe par un fichier, la session est en lecture seule, la réponse est le JSON agrégé par la base.
 export function requetePsql(url, bin = process.env.PSQL_BIN || "psql") {
@@ -52,8 +53,8 @@ export function lireArguments(args) {
     else libres.push(args[i]);
   }
   if (options.base && porteUnMotDePasse(options.base)) throw new Error("--base ne doit pas contenir de mot de passe : le saisir avec « read -rs PGPASSWORD && export PGPASSWORD »");
-  const [commande, cible] = libres;
-  return { commande, cible, options };
+  const [commande, cible, autre] = libres;
+  return { commande, cible, ...(autre === undefined ? {} : { autre }), options };
 }
 
 // Un fichier de données d'un client ne s'écrit jamais dans un dépôt (un « git add » suffirait à le publier).
@@ -71,7 +72,8 @@ const USAGE = `Usage :
   node organisation.mjs lister    (--base <url> | --projet <ref>)
   node organisation.mjs exporter  <uuid ou nom exact> (--base <url> | --projet <ref>) [--sortie fichier.gso] [--pour-le-client fichier.json]
   node organisation.mjs verifier  <fichier.gso>
-  node organisation.mjs sql       <fichier.gso> --sortie restauration.sql [--schema-different]`;
+  node organisation.mjs sql       <fichier.gso> --sortie restauration.sql [--schema-different]
+  node organisation.mjs comparer  <origine.gso> <restauree.gso>`;
 
 const phrase = () => phraseDuTrousseau();
 const ouvrir = (fichier) => {
@@ -97,7 +99,16 @@ function resumer(m) {
 }
 
 async function principal() {
-  const { commande, cible, options } = lireArguments(process.argv.slice(2));
+  const { commande, cible, autre, options } = lireArguments(process.argv.slice(2));
+  if (commande === "comparer" && cible && autre) {
+    const [a, b] = [ouvrir(cible), ouvrir(autre)];
+    if (a.manifest.organisation.id !== b.manifest.organisation.id) throw new Error("ces deux exports ne sont pas de la même organisation");
+    const ecarts = comparerExports(a, b);
+    for (const e of ecarts) console.log(`  DIFFÉRENT ${e.table} : ${e.origine} ligne(s) à l'origine, ${e.restauree} après restauration`);
+    console.log(`${new Date().toISOString().slice(0, 10)} « ${a.manifest.organisation.nom} » : ${a.manifest.total_lignes} lignes à l'origine, ${ecarts.length} table(s) différente(s).`);
+    if (ecarts.length) process.exit(1);
+    return;
+  }
   if (commande === "verifier" && cible) return resumer(ouvrir(cible).manifest);
   if (commande === "sql" && cible && options.sortie) {
     const e = ouvrir(cible);
