@@ -12,7 +12,7 @@ import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE } from "
 
 const par = (a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999") || a.created_at.localeCompare(b.created_at);
 
-// Une tâche supprimée est masquée tout de suite et retirée de la base après le délai d'annulation (6 s).
+// Une tâche supprimée est masquée tout de suite et retirée de la base quand le message « Annuler » s'en va.
 // La tâche telle qu'elle est dans la base à cet instant, avant d'écrire par-dessus : un autre appareil a pu la changer (la table n'a pas
 // de numéro de version). undefined : elle n'existe plus. null : illisible (réseau), l'écriture dira elle-même ce qu'il en est.
 async function lireTache(id) {
@@ -44,7 +44,6 @@ const suppressions = suppressionsDifferees({
     toast(messageEchec(err), true);
     redessiner({ ecran: ecransDeSuppression.get(id) });
   },
-  delai: MOUVEMENT.annulation + 250,
 });
 export const tachesDe = (filtre) => etat.db.taches.filter((t) => !suppressions.masquee(t.id) && filtre(t)).sort(par);
 // Les tâches d'un dossier annulé n'ont plus à être faites : masquées des listes de travail (Mes tâches, Toute l'équipe, tableau de bord, pastille du menu),
@@ -269,6 +268,7 @@ async function retirer(t, li) {
   actions.ajouter({
     genre: "supprimee",
     ecran,
+    valider: () => suppressions.executer(t.id),
     annuler: (restantes) => {
       if (!suppressions.annuler(t.id)) return toast(tr("La tâche est déjà supprimée."), true);
       if (!restantes) toast(tr("Suppression annulée."));

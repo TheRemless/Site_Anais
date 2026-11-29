@@ -4,69 +4,52 @@ const assert = require("node:assert/strict");
 
 const calc = () => import("../src/gestion/js/taches-calc.mjs");
 
-// Un minuteur à la main : rien ne dépend de l'horloge.
-function horloge() {
-  const prevus = new Map();
-  let n = 0;
-  return {
-    planifier: (f) => (prevus.set(++n, f), n),
-    deplanifier: (m) => prevus.delete(m),
-    echoir: async () => { for (const [m, f] of [...prevus]) { prevus.delete(m); await f(); } },
-    prevus,
-  };
-}
 async function file({ echouer = false } = {}) {
   const { suppressionsDifferees } = await calc();
-  const h = horloge();
   const journal = [];
   const f = suppressionsDifferees({
     supprimer: async (id) => { if (echouer) throw new Error("coupure"); journal.push(`supprimé ${id}`); },
     echec: (id, err) => journal.push(`échec ${id} ${err.message}`),
-    planifier: h.planifier,
-    deplanifier: h.deplanifier,
   });
-  return { f, h, journal };
+  return { f, journal };
 }
 
-test("suppression : masquée tout de suite, écrite seulement après le délai, jamais deux fois", async () => {
-  const { f, h, journal } = await file();
+test("suppression : masquée tout de suite, écrite seulement quand le message s'en va, jamais deux fois", async () => {
+  const { f, journal } = await file();
   assert.equal(f.demander("t1"), true);
   assert.equal(f.demander("t1"), false);
   assert.equal(f.masquee("t1"), true);
   assert.deepEqual(journal, []);
-  await h.echoir();
+  await f.executer("t1");
+  await f.executer("t1");
   assert.deepEqual(journal, ["supprimé t1"]);
   assert.equal(f.masquee("t1"), false);
 });
 
-test("suppression annulée avant le délai : rien n'est écrit", async () => {
-  const { f, h, journal } = await file();
+test("suppression annulée avant le départ du message : rien n'est écrit", async () => {
+  const { f, journal } = await file();
   f.demander("t1");
   assert.equal(f.annuler("t1"), true);
   assert.equal(f.annuler("t1"), false);
   assert.equal(f.masquee("t1"), false);
-  assert.equal(h.prevus.size, 0);
-  await h.echoir();
+  await f.executer("t1");
   assert.deepEqual(journal, []);
 });
 
 test("suppression refusée : la tâche revient et l'échec se dit", async () => {
-  const { f, h, journal } = await file({ echouer: true });
+  const { f, journal } = await file({ echouer: true });
   f.demander("t1");
-  await h.echoir();
+  await f.executer("t1");
   assert.equal(f.masquee("t1"), false);
   assert.deepEqual(journal, ["échec t1 coupure"]);
 });
 
-test("suppression : une fois partie vers la base, « Annuler » le dit ; à la fermeture, ce qui attend part", async () => {
+test("suppression : une fois partie vers la base, « Annuler » le dit", async () => {
   const { suppressionsDifferees } = await calc();
-  const h = horloge();
   let finir;
-  const partis = [];
-  const f = suppressionsDifferees({ supprimer: (id) => new Promise((r) => { partis.push(id); finir = r; }), planifier: h.planifier, deplanifier: h.deplanifier });
+  const f = suppressionsDifferees({ supprimer: () => new Promise((r) => (finir = r)) });
   f.demander("t1");
-  const fin = f.vider();
-  assert.deepEqual(partis, ["t1"]);
+  const fin = f.executer("t1");
   assert.equal(f.annuler("t1"), false);
   assert.equal(f.masquee("t1"), true, "encore masquée tant que la base n'a pas répondu");
   finir();

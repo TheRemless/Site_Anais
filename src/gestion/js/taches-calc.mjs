@@ -53,15 +53,14 @@ export function pileAnnulable({ afficher }) {
   };
 }
 
-// Suppression annulable : la tâche est masquée tout de suite et n'est retirée de la base qu'après le délai. « Annuler » avant ce délai ne
-// perd rien (aucune écriture n'a eu lieu). Un échec la fait revenir. `planifier` et `deplanifier` sont remplaçables dans les tests.
-export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, delai = MOUVEMENT.annulation, planifier = (f, ms) => setTimeout(f, ms), deplanifier = (m) => clearTimeout(m) }) {
-  const attente = new Map(); // id → { minuteur, partie }
+// Suppression annulable : la tâche est masquée tout de suite et n'est retirée de la base qu'une fois le message « Annuler » parti
+// (`executer`, appelé par pileAnnulable). « Annuler » avant cela ne perd rien : aucune écriture n'a eu lieu. Un échec la fait revenir.
+export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {} }) {
+  const attente = new Map(); // id → { partie }
   async function executer(id) {
     const x = attente.get(id);
     if (!x || x.partie) return;
     x.partie = true;
-    deplanifier(x.minuteur);
     try {
       await supprimer(id);
       attente.delete(id);
@@ -75,17 +74,17 @@ export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = (
     masquee: (id) => attente.has(id),
     demander(id) {
       if (attente.has(id)) return false;
-      attente.set(id, { partie: false, minuteur: planifier(() => executer(id), delai) });
+      attente.set(id, { partie: false });
       return true;
     },
     // true si la suppression est bien annulée ; false si elle est déjà partie vers la base.
     annuler(id) {
       const x = attente.get(id);
       if (!x || x.partie) return false;
-      deplanifier(x.minuteur);
       attente.delete(id);
       return true;
     },
+    executer,
     // La page se ferme : ce qui attend part maintenant.
     vider: () => Promise.all([...attente.keys()].map(executer)),
   };
