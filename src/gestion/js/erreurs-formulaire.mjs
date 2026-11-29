@@ -110,7 +110,9 @@ export function suivreErreurs(form, collecter, { titreResume = (n) => tr("{n} po
     if (!p) {
       p = h("p", { id: `${id}-erreur`, class: "erreur-champ" });
       const zone = controle.closest(".champ");
-      if (zone) zone.append(p);
+      // Un champ à liste déroulante : la liste s'ouvre au focus sous le champ, le message se pose donc au-dessus de lui.
+      if (zone && controle.getAttribute("role") === "combobox") controle.before(p);
+      else if (zone) zone.append(p);
       else (controle.closest(".ajouts") || controle).after(p);
     }
     // Posée par un bloc partagé (erreurChamp) : le résumé et ce module l'annoncent, pas deux fois.

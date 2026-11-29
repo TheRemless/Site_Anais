@@ -43,3 +43,4 @@ button.en-cours::after { content: ""; display: inline-block; width: 1em; height:
   .taches-liste .tache { transition: none; }
   button.en-cours::after { animation: none; }
 }
+.combo > .erreur-champ { margin: 0 0 8px; }
