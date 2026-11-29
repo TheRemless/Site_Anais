@@ -142,3 +142,12 @@ test("R371-06 : purger_whatsapp efface les événements de plus de 30 jours ; le
   assert.match(doc, /\*\*Supprimer `notifications_evenements`\*\*/);
   assert.match(doc, /whatsapp_lit_pour\(user, org\)/);
 });
+
+// ---- R371-07 : cibles de 44 px ------------------------------------------------------------------------------------------------------------
+test("R371-07 : champs de recherche, boutons à icône et icône d'explication à 44 px au moins", () => {
+  const css = lire("src/gestion/css/app.css");
+  assert.match(css, /\.wa-recherche input\.wa-recherche-champ, \.wa-fil-recherche input\.wa-fil-recherche-champ \{[^}]*min-height: var\(--cible\);/);
+  assert.match(css, /\.wa \.bouton-icone \{ min-width: var\(--cible\); min-height: var\(--cible\); \}/);
+  assert.match(css, /\.explication-info \{[^}]*min-width: var\(--cible\); min-height: var\(--cible\); margin-block: -10px;/);
+  assert.doesNotMatch(css.slice(css.indexOf(".wa-recherche {")), /min-height: 40px/);
+});

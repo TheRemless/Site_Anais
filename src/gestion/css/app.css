@@ -3315,7 +3315,7 @@ html.clavier .barre-editeur-bas { display: none; }
    l'API CSS Custom Highlight (repli : bulle marquée). */
 .wa-recherche { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 12px; min-height: var(--cible); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); background: var(--surface); color: var(--texte-2); }
 .wa-recherche:focus-within { outline: 3px solid var(--teal-600); outline-offset: 1px; }
-.wa-recherche input.wa-recherche-champ, .wa-fil-recherche input.wa-fil-recherche-champ { flex: 1; width: auto; min-width: 0; min-height: 40px; margin: 0; border: 0; border-radius: 0; padding: 0; background: transparent; box-shadow: none; font: inherit; font-size: var(--texte-m); color: var(--texte); outline: none; }
+.wa-recherche input.wa-recherche-champ, .wa-fil-recherche input.wa-fil-recherche-champ { flex: 1; width: auto; min-width: 0; min-height: var(--cible); margin: 0; border: 0; border-radius: 0; padding: 0; background: transparent; box-shadow: none; font: inherit; font-size: var(--texte-m); color: var(--texte); outline: none; }
 .wa-fil-recherche:focus-within { box-shadow: inset 0 -3px 0 var(--teal-600); }
 .wa-recherche-bilan { margin: 4px 0 8px; font-size: var(--texte-s); color: var(--texte-2); }
 .wa-recherche-titre { margin: 12px 0 6px; font-size: var(--texte-s); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--texte-2); }
@@ -3326,6 +3326,8 @@ html.clavier .barre-editeur-bas { display: none; }
 .wa-resultat-tete time { color: var(--texte-2); white-space: nowrap; }
 .wa-resultat-extrait { font-size: var(--texte-s); color: var(--texte-2); line-height: 1.4; }
 .wa-recherche-resultats mark { background: #b9e6df; color: inherit; border-radius: var(--rayon-controle); padding: 0 1px; }
+/* R371-07 : tout bouton à icône de l'écran WhatsApp fait au moins une cible (44 px), quelle que soit la largeur. */
+.wa .bouton-icone { min-width: var(--cible); min-height: var(--cible); }
 .wa-fil-recherche { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--bord); background: var(--surface); color: var(--texte-2); }
 .wa-fil-recherche-compteur { flex: none; font-size: var(--texte-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wa-fil-recherche .bouton-icone { width: var(--cible); height: var(--cible); }
@@ -3346,7 +3348,8 @@ html.clavier .barre-editeur-bas { display: none; }
 .wa-menu-ancre > button, .wa-menu-ancre > a { display: flex; align-items: center; gap: 8px; justify-content: flex-start; width: 100%; min-height: var(--cible); padding: 0 12px; border: 0; border-radius: var(--rayon-controle); background: none; color: var(--texte); font: inherit; font-size: var(--texte-s); font-weight: 500; text-align: left; text-decoration: none; box-shadow: none; }
 .wa-menu-ancre > button:hover, .wa-menu-ancre > a:hover, .wa-menu-ancre > :focus-visible { background: var(--surface-2); }
 /* D10 : explication devenue infobulle (icone de 16 px dans une cible de 44 px, titre au survol, nom accessible au clavier). */
-.explication-info { display: inline-flex; align-items: center; justify-content: center; min-width: var(--cible); min-height: 24px; color: var(--texte-2); cursor: help; vertical-align: middle; }
+/* R371-07 : cible de 44 px, marges négatives pour ne pas écarter les lignes du texte voisin. */
+.explication-info { display: inline-flex; align-items: center; justify-content: center; min-width: var(--cible); min-height: var(--cible); margin-block: -10px; color: var(--texte-2); cursor: help; vertical-align: middle; }
 .explication-info:focus-visible { outline: 3px solid var(--teal-600); outline-offset: 1px; border-radius: var(--rayon-controle); }
 /* Lot C, point 1 : réponses enregistrées, ouvertes par « / » dans le champ, au-dessus de lui. */
 .wa-reponses { display: grid; gap: 6px; max-height: min(320px, 40vh); overflow-y: auto; padding: 8px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface); box-shadow: var(--ombre-forte); }
