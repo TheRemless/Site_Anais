@@ -12,6 +12,18 @@ after(() => setTimeout(() => process.exit(process.exitCode || 0), 50).unref());
 
 const PHRASE = "The driver picks up other guests along the way and may come a little earlier or later, so please be ready a few minutes before.";
 const autour = (r) => r.voucher.some((l) => /around/.test(l)) || /around|other guests/.test(r.message);
+// Des textes de voucher réglés pour Secret le temps d'un essai : les réglages enregistrés de l'entreprise, relus à chaque changement d'entreprise.
+async function avecTextes(textes, fn) {
+  const id = E.etat.brut.entites.find((e) => e.slug === "excursions").id;
+  const regl = E.etat.brut.reglages[id];
+  const avant = regl.voucher;
+  regl.voucher = { ...(avant || {}), textes: { ...((avant && avant.textes) || {}), ...textes } };
+  try {
+    return await fn();
+  } finally {
+    regl.voucher = avant;
+  }
+}
 
 // ---- R383-09 ----
 test("R383-09 : privé et partagé se lisent sur des mots entiers, jamais « non-private », « not private », « Privilege » ni « non-shared »", () => {
@@ -75,4 +87,15 @@ test("R383-05 : le modèle « activité » propose le type de tour, une activit�
   const prive = await rendre("excursions", "tour_bateau", { prestation_id: null, libelle: "Cooking class", details: { modele_voucher: "activite", type_tour: "prive" } });
   assert.equal(prive.type, "activite");
   assert.ok(!autour(prive), JSON.stringify(lignesPickup(prive)));
+});
+
+// ---- R383-07 ----
+test("R383-07 : le mot réglable dans Réglages > Vouchers vaut aussi pour le message", async () => {
+  await avecTextes({ environ: "approx." }, async () => {
+    const r = await rendre("excursions", "tour_bateau");
+    assert.ok(r.voucher.includes("Pickup Time: approx. 08:00"), r.voucher.join(" | "));
+    assert.match(r.message, /Your pickup will be approx\. 08:00 at Test Beach Hotel\./);
+    assert.doesNotMatch(r.message, /around/);
+  });
+  assert.equal(M.lignePickup({ heure: "08:00", lieu: "" }, { partage: true, mot: "approx." }), `Your pickup will be approx. 08:00. ${PHRASE}`);
 });

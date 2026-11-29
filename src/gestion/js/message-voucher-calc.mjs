@@ -34,10 +34,11 @@ export function pickupDuVoucher(reservation, { type = "", trajet = false } = {})
 // `partage` : ramassage partagé (ramassagePartage, operations-calc.mjs) : l'heure devient « around » et le client sait que le chauffeur
 // prend d'autres clients en route (Jérémy, 29.11.2026). Sans heure, rien à nuancer.
 export const PHRASE_RAMASSAGE = "The driver picks up other guests along the way and may come a little earlier or later, so please be ready a few minutes before.";
-export function lignePickup(p, { partage = false } = {}) {
+// `mot` : le mot réglable dans Réglages > Vouchers (clé « environ »), le même que sur le voucher (relecture de la PR 383, R383-07).
+export function lignePickup(p, { partage = false, mot = "around" } = {}) {
   if (!p) return "";
   const approx = partage && !!p.heure;
-  const ou = [p.heure ? `${approx ? "around" : "at"} ${p.heure}` : "", p.lieu ? `at ${p.lieu}` : ""].filter(Boolean).join(" ");
+  const ou = [p.heure ? `${approx ? `${mot || "around"} ${p.heure}` : `at ${p.heure}`}` : "", p.lieu ? `at ${p.lieu}` : ""].filter(Boolean).join(" ");
   return ou ? `Your pickup will be ${ou}.${approx ? ` ${PHRASE_RAMASSAGE}` : ""}` : "";
 }
 
@@ -49,10 +50,10 @@ export function phrasePaiement({ paiement = "", solde = null, devise = "THB" } =
   return PAIEMENT_CHAUFFEUR;
 }
 
-export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, paiement = "", solde = null, devise = "THB", entreprise = "" } = {}) {
+export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", paiement = "", solde = null, devise = "THB", entreprise = "" } = {}) {
   return {
     paiement: phrasePaiement({ paiement, solde, devise }),
-    pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet }), { partage }),
+    pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet }), { partage, mot }),
     jour: TYPES_TRAJET.includes(type) ? "trip" : type === "transfert" ? "transfer" : "activity",
     ENTREPRISE: propre(entreprise).toUpperCase(),
   };
