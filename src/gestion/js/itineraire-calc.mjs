@@ -6,6 +6,12 @@
 //   3. les faits envoyés pour rédiger la réponse : dates, lieux, horaires, prix de vente. Jamais un net, une marge ni un nom de compagnie.
 //   4. les services qui ouvrent « Coller une demande » déjà remplie, pour créer le dossier d'un geste.
 import { proposable, trajetDisponible, sansAccents, libelleClient } from "./partenaires-calc.mjs";
+import { tr, N_, trDans } from "./i18n.mjs";
+import { EN_NEUTRE } from "./i18n-en-neutre.mjs";
+
+// Les langues dans lesquelles on répond au client, et la façon d'y écrire une date.
+const LOCALES_CLIENT = { fr: "fr-FR", en: "en-GB" };
+const langueClient = (code) => (Object.hasOwn(LOCALES_CLIENT, code) ? code : "fr");
 
 // ---- Lieux --------------------------------------------------------------------------------------------------------------------------------
 
@@ -168,7 +174,8 @@ export function departsDuTrajet(leg, { trajets = [], partenaires = [], netDe = (
 // `propositions` : [{ leg, departs }] avec `departs` = departsDuTrajet(leg). Les trajets « même lieu » ne sont pas dans la réponse.
 // `compagnies` : les noms des prestataires, retirés du mode s'ils y sont écrits (« Satun speedboat » devient « speedboat »).
 export function faitsReponse({ itineraire = {}, propositions = [], devise = "THB", langue = "fr", compagnies = [] }) {
-  const en = langue === "en";
+  const code = langueClient(langue);
+  const en = code === "en";
   const lieu = (l) => (en ? libelleClient(l) : l);
   const echappe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const noms = compagnies.map((c) => String(c || "").trim()).filter((c) => c.length > 1).sort((a, b) => b.length - a.length);
@@ -190,7 +197,7 @@ export function faitsReponse({ itineraire = {}, propositions = [], devise = "THB
     }
     trajets.push(...groupes.values());
   }
-  return { langue: en ? "en" : "fr", prenom: itineraire.prenom || "", adultes: itineraire.adultes || 0, enfants: itineraire.enfants || 0, bebes: itineraire.bebes || 0, devise, trajets };
+  return { langue: code, prenom: itineraire.prenom || "", adultes: itineraire.adultes || 0, enfants: itineraire.enfants || 0, bebes: itineraire.bebes || 0, devise, trajets };
 }
 
 // ---- 4. Création du dossier ----------------------------------------------------------------------------------------------------------
@@ -275,7 +282,7 @@ export function simulerItineraire(texte, aujourdhui) {
     etapes.push({ hotel, lieu_ecrit: "", du: iso(m[1], debut, aujourdhui), au: iso(m[3], fin, aujourdhui) });
   }
   const fr = /\b(bonjour|merci|nous|vous|nos|hôtels?)\b/i.test(t);
-  return { ok: true, usage: "itineraire", modele: "simulation", itineraire: { prenom: "", langue: fr ? "fr" : "en", adultes: 0, enfants: 0, ages_enfants: [], bebes: 0, etapes, remarques: "Réponse simulée (mode démo) : aucun appel à Claude." }, avertissements: [] };
+  return { ok: true, usage: "itineraire", modele: "simulation", itineraire: { prenom: "", langue: fr ? "fr" : "en", adultes: 0, enfants: 0, ages_enfants: [], bebes: 0, etapes, remarques: tr("Réponse simulée (mode démo) : aucun appel à Claude.") }, avertissements: [] };
 }
 
 // Situe un hôtel quand son nom contient un lieu du catalogue (« Paradise Resort Phi Phi ») ; sinon la recherche « ne tranche pas ».
@@ -288,31 +295,30 @@ export function simulerSituer(hotels, lieux) {
       const n = ` ${cleLieu(nom)} `;
       const lieu = lieux.filter((l) => cleLieu(l) && n.includes(` ${cleLieu(l)} `)).sort((a, b) => cleLieu(b).length - cleLieu(a).length)[0] || "";
       return lieu
-        ? { nom, lieu, zone: "", localite: lieu, source: { url: "https://example.com/demo", titre: "Source simulée (démo)" }, certitude: "probable", explication: "Démo : le nom de l'hôtel contient le lieu." }
-        : { nom, lieu: "", zone: "", localite: "", source: null, certitude: "inconnue", explication: "Démo : aucune source, le lieu reste à choisir." };
+        ? { nom, lieu, zone: "", localite: lieu, source: { url: "https://example.com/demo", titre: tr("Source simulée (démo)") }, certitude: "probable", explication: tr("Démo : le nom de l'hôtel contient le lieu.") }
+        : { nom, lieu: "", zone: "", localite: "", source: null, certitude: "inconnue", explication: tr("Démo : aucune source, le lieu reste à choisir.") };
     }),
   };
 }
 
 const fmt = (n, devise) => `${Number(n).toLocaleString("en-US")} ${devise}`;
-const dateCourte = (d, en) => {
+const dateCourte = (d, code) => {
   if (!d) return "";
   const x = new Date(`${d}T12:00:00Z`);
-  return x.toLocaleDateString(en ? "en-GB" : "fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
+  return x.toLocaleDateString(LOCALES_CLIENT[code], { day: "numeric", month: "long", timeZone: "UTC" });
 };
 
 export function simulerReponse(faits) {
-  const en = faits.langue === "en";
+  const code = langueClient(faits.langue);
+  const dire = (fr, vars) => trDans(code, fr, vars, EN_NEUTRE);
   const blocs = faits.trajets.map((t) => {
-    const tete = `${en ? "📍" : "📍"} ${dateCourte(t.date, en)}, ${t.de} → ${t.vers}`;
-    if (!t.au_catalogue) return [tete, en ? "We don't offer this route, but I can look into it for you." : "Nous ne proposons pas ce trajet, mais je peux me renseigner."].join("\n");
-    const prix = [t.prix_adulte !== null ? `${fmt(t.prix_adulte, faits.devise)} ${en ? "per adult" : "par adulte"}` : "", t.prix_enfant !== null ? `${fmt(t.prix_enfant, faits.devise)} ${en ? "per child" : "par enfant"}` : ""].filter(Boolean).join(", ");
-    const horaires = t.horaires.map((h) => `→ ${h.depart}${h.arrivee ? ` - ${h.arrivee}${h.lendemain ? (en ? " (next day)" : " (le lendemain)") : ""}` : ""}`);
+    const tete = `📍 ${dateCourte(t.date, code)}, ${t.de} → ${t.vers}`;
+    if (!t.au_catalogue) return [tete, dire(N_("Nous ne proposons pas ce trajet, mais je peux me renseigner."))].join("\n");
+    const prix = [t.prix_adulte !== null ? `${fmt(t.prix_adulte, faits.devise)} ${dire(N_("par adulte"))}` : "", t.prix_enfant !== null ? `${fmt(t.prix_enfant, faits.devise)} ${dire(N_("par enfant"))}` : ""].filter(Boolean).join(", ");
+    const horaires = t.horaires.map((h) => `→ ${h.depart}${h.arrivee ? ` - ${h.arrivee}${h.lendemain ? dire(N_(" (le lendemain)")) : ""}` : ""}`);
     return [tete, ...horaires, prix].filter(Boolean).join("\n");
   });
-  const prenom = faits.prenom ? ` ${faits.prenom}` : "";
-  const message = en
-    ? [`Hello${prenom},`, "", "Thank you for your message 😊 Here are the times and prices for your transfers:", "", blocs.join("\n\n"), "", "Let me know which departure times suit you best."].join("\n")
-    : [`Bonjour${prenom},`, "", "Merci beaucoup pour votre message 😊 Voici les horaires et les tarifs de vos trajets :", "", blocs.join("\n\n"), "", "Dites-moi quels horaires vous conviennent le mieux."].join("\n");
-  return { ok: true, usage: "repondre_itineraire", modele: "simulation", message, manques: faits.adultes ? [] : [en ? "number of people" : "nombre de personnes"], avertissements: [] };
+  const salut = faits.prenom ? dire(N_("Bonjour {nom},"), { nom: faits.prenom }) : dire(N_("Bonjour,"));
+  const message = [salut, "", dire(N_("Merci beaucoup pour votre message 😊 Voici les horaires et les tarifs de vos trajets :")), "", blocs.join("\n\n"), "", dire(N_("Dites-moi quels horaires vous conviennent le mieux."))].join("\n");
+  return { ok: true, usage: "repondre_itineraire", modele: "simulation", message, manques: faits.adultes ? [] : [dire(N_("nombre de personnes"))], avertissements: [] };
 }
