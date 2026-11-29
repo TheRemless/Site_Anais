@@ -75,7 +75,10 @@ function rendreFocus() {
   // Le bouton de la ligne d'abord (« C'est réglé » après une annulation, « Annuler » après une coche), sinon son lien.
   const cible = (ligne && (ligne.querySelector("button") || ligne.querySelector("a")))
     || document.querySelector(".mise-en-route-masquee button") || document.getElementById("titre-mise-en-route");
-  if (cible) cible.focus();
+  // Message fermé ou liste masquée sans ligne à suivre : le titre de la page reçoit le focus.
+  const titre = !cible && document.querySelector("main h1");
+  if (titre && !titre.hasAttribute("tabindex")) titre.setAttribute("tabindex", "-1");
+  (cible || titre)?.focus();
 }
 const nomEtape = (etape) => { const d = definition(etape); return d ? tr(d.libelle) : ""; };
 async function cocher(etape, entite, fait, bouton) {

@@ -180,7 +180,7 @@ test("R381-09 : noms accessibles par étape, focus rendu, annonce persistante", 
   for (const cle of ["Ouvrir : {etape}", "C'est réglé : {etape}", "Annuler : {etape}"]) assert.ok(vue.includes(`tr("${cle}"`), cle);
   assert.match(vue, /id: "annonces-mise-en-route"[^\n]*role: "status"/);
   assert.match(vue, /document\.body\.append\(zone\)/, "la zone d'annonce vit hors des emplacements redessinés");
-  assert.match(vue, /cible\.focus\(\)/);
+  assert.ok(vue.includes("(cible || titre)?.focus()"), "focus rendu à la ligne, sinon au titre");
 });
 
 test("R381-10 : l'aide Taxes ne promet aucun taux, nomme le champ et dit quoi faire si l'entreprise n'est pas assujettie", () => {
