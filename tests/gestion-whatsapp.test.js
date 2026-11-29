@@ -251,7 +251,7 @@ test("whatsapp : garde-fous sur la carte de l'agent", () => {
 
 test("whatsapp-envoi : demande, corps Telnyx et réponse", () => {
   const C = "3f2a1b4c-0000-4000-8000-000000000001";
-  assert.deepEqual(lireEnvoi({ conversation_id: C, texte: "  Hi!\r\nSee you  " }), { conversation_id: C, texte: "Hi!\nSee you", proposition_id: null, montants_confirmes: [] });
+  assert.deepEqual(lireEnvoi({ conversation_id: C, texte: "  Hi!\r\nSee you  " }), { conversation_id: C, texte: "Hi!\nSee you", proposition_id: null, envoi_id: null, montants_confirmes: [] });
   assert.equal(lireEnvoi({ conversation_id: "x", texte: "a" }).erreur, "conversation_invalide");
   assert.equal(lireEnvoi({ conversation_id: C, texte: "   " }).erreur, "texte_vide");
   assert.equal(lireEnvoi({ conversation_id: C, texte: "é".repeat(TEXTE_MAX_OCTETS) }).erreur, "texte_trop_long");

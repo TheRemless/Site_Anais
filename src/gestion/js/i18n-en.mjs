@@ -284,8 +284,6 @@ export const EN = {
   "Contact personnel : plus rien n'est envoyé à l'IA.": "Personal contact: nothing is sent to the AI any more.",
   "Réponses préparées automatiques pour ce contact.": "Automatic prepared replies for this contact.",
   "Réponses sur demande pour ce contact.": "Replies on request for this contact.",
-  "Préparation demandée…": "Preparation requested…",
-  "Préparation demandée. La réponse arrive dans un instant.": "Preparation requested. The reply will arrive in a moment.",
   "Préparer une réponse": "Prepare a reply",
   "Un remerciement": "A thank-you",
   "Message personnel": "Personal message",
@@ -371,13 +369,9 @@ export const EN = {
   "Envoyé depuis Gestion": "Sent from Gestion",
   "Marquée traitée dans Gestion": "Marked as handled in Gestion",
   "Réponse en préparation…": "Preparing a reply…",
-  "Répondez depuis l'app comme d'habitude.": "Reply from the app as usual.",
   "Réponse préparée ignorée": "Prepared reply ignored",
   "Répondu": "Answered",
   "Réponse préparée": "Prepared reply",
-  "Envoyer depuis Gestion": "Send from Gestion",
-  "Envoi depuis Gestion fermé, le client a écrit il y a plus de 24 h.": "Sending from Gestion is closed, the client wrote more than 24 h ago.",
-  "La réponse est vide.": "The reply is empty.",
   "Marquer traitée": "Mark as handled",
   "Ignorer": "Ignore",
   "Les messages n'ont pas pu être lus ({message})": "The messages could not be read ({message})",
@@ -4810,3 +4804,7 @@ for (const [k, v] of Object.entries(EN_DEFILEMENT)) if (!(k in EN)) EN[k] = v;
 // Message automatique de nuit (migration 132) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_NUIT } from "./i18n-en-nuit.mjs";
 for (const [k, v] of Object.entries(EN_NUIT)) if (!(k in EN)) EN[k] = v;
+
+// Écran WhatsApp fluide (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_FLUIDE } from "./i18n-en-fluide.mjs";
+for (const [k, v] of Object.entries(EN_FLUIDE)) if (!(k in EN)) EN[k] = v;

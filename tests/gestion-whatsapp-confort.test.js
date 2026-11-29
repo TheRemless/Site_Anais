@@ -135,8 +135,9 @@ test("faits du client : branchés sous l'en-tête, copiés d'un tap, sans appel 
   assert.match(bloc, /montant: \(n, d\) => formatMontant\(n, d \|\| undefined\)/, "prix comme partout dans Gestion");
   assert.doesNotMatch(bloc, /store\.(agent|whatsappPreparer)|anthropic/i, "aucun appel à l'IA");
   // Migration 68 : le type du contact se range à côté de l'entreprise.
-  assert.match(vue, /h\("div", \{ class: "wa-fil-infos" \}, selecteurEntreprise\(c, prop\)(?:, selecteurType\(c\))?\),\n\s+(?:bandeauFiche\(c\),\n\s+)?blocFaits\(c, prop\),/);
-  assert.match(vue, /function menuConversation\(c\)/, "les réglages rares dans le menu « … »");
+  // Vague 2 (WA-03) : dans le panneau « Fiche », entreprise et type d'abord, puis le nom écrit, les faits et le résumé.
+  assert.match(vue, /\[h\("div", \{ class: "wa-fil-infos" \}, selecteurEntreprise\(c, prop\), selecteurType\(c\)\), bandeauFiche\(c\), blocFaits\(c, prop\), blocResume\(c\)\]/);
+  assert.match(vue, /function menuConversation\(c(?:, bouton = null)?\)/, "les réglages rares dans le menu « … »");
 });
 
 test("réponses courtes : longueur cible et plafond tirés des messages de Nani, plusieurs messages plutôt qu'un pavé", async () => {

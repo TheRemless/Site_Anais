@@ -15,7 +15,9 @@ const jourCourt = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateStrin
 
 // Ce qui attend, pour les entreprises de la boîte où la personne lit WhatsApp (`entites`). Les montants seulement avec « finances.voir ».
 export function aFaireDeLaBoite(entites = []) {
-  const donnees = donneesAFaire(etat.brut, {
+  // Lot C, point 3 : une conversation archivée sort de « À faire » (un message reçu la sort des archives).
+  const brut = { ...etat.brut, whatsapp_conversations: (etat.brut.whatsapp_conversations || []).filter((c) => !c.archivee_le) };
+  const donnees = donneesAFaire(brut, {
     entites,
     resumeDe: (d) => (d.entite_id === etat.entiteId ? resumeDossier(d.id) : { total: d.total, recu: d.recu, devise: d.devise }) || {},
     finances: (id) => permissionsDe(id).includes("finances.voir"),

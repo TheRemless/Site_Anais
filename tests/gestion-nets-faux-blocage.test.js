@@ -354,14 +354,15 @@ test("écran WhatsApp : le 409 se confirme d'un clic et repart avec la liste att
   assert.match(masque.texte, /égal à un net interne/);
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /const question = aConfirmerEnvoi\(r, texte\);/);
-  assert.match(vue, /r = await etat\.store\.whatsappEnvoyer\(\{ conversation_id: c\.id, texte, proposition_id: p\.id, montants_confirmes: question\.renvoi \}\);/);
+  assert.match(vue, /: etat\.store\.whatsappEnvoyer\(\{ conversation_id: c\.id, texte, \.\.\.\(p \? \{ proposition_id: p\.id \} : \{\}\), envoi_id: envoiId, \.\.\.\(montants \? \{ montants_confirmes: montants \} : \{\}\) \}\);/);
+  assert.match(vue, /r = await appel\(question\.renvoi\);/, "le même texte, le même identifiant d'envoi, la liste confirmée");
   const voucher = lire("src/gestion/js/views/voucher-whatsapp.mjs");
   assert.match(voucher, /encore\.addEventListener\("click", \(\) => partir\(question\.renvoi\)\);/);
   assert.match(voucher, /montants_confirmes: confirmes, fichier/);
   assert.match(voucher, /envoyer\.addEventListener\("click", \(\) => partir\(\)\);/, "le clic ne passe pas l'événement comme liste");
   const store = lire("src/gestion/js/store-supabase.mjs");
   assert.match(store, /if \(montants_confirmes\.length\) corps\.append\("montants_confirmes", montants_confirmes\.join\(","\)\);/);
-  assert.equal((store.match(/a_confirmer: montantsLus\(lu\), masque: !!\(lu && lu\.masque\)/g) || []).length, 2);
+  assert.equal((store.match(/a_confirmer: montantsLus\(lu\), masque: !!\(lu && lu\.masque\)/g) || []).length, 3, "texte, voucher et pièce jointe (WA-01)");
 });
 
 test("boîte WhatsApp : nets du service en cours = ceux du dossier relié à la conversation", () => {

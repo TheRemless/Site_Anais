@@ -17,8 +17,20 @@ const MARQUES = { secret: "secret", excursions: "secret", taxi: "taxi" };
 export const marqueEntite = (e) => (e && MARQUES[e.slug]) || null;
 
 // Qui lit la boîte : un administrateur de Secret ou de Taxi (réglages et toute l'entreprise), ou le super admin. Mook n'a pas « reglages.ecrire ».
-export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voitTout = false, voucherSeul = false } = {}) =>
-  !!marqueEntite(entite) && !voucherSeul && (superAdmin || (permissions.includes("reglages.ecrire") && voitTout));
+// Lot D (migration 146) : par permission, comme whatsapp_peut en base. `droit` : « whatsapp.lire » (la boîte), « whatsapp.repondre » (écrire,
+// agir), « whatsapp.regler » (réglages). Les slugs du numéro restent la limite (point de jonction avec les comptes WhatsApp par organisation).
+// Mise en ligne (R371-01, relecture du 29.11.2026) : tant que la base ne connaît pas « whatsapp.lire » (catalogue toutes_permissions() lu
+// avec la boîte, `droitsEnBase` faux), l'écran garde l'ancienne règle « reglages.ecrire » et toute l'entreprise, pour tous les droits : une
+// personne de Secret ou de Taxi ne perd rien si l'écran part avant la migration 146. Catalogue illisible (`droitsEnBase` nul) : l'une ou
+// l'autre règle suffit, la base tranche. Catalogue à jour : la permission seule ; `voitTout` n'y entre plus.
+export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voitTout = false, voucherSeul = false, droit = "whatsapp.lire", droitsEnBase = true } = {}) => {
+  if (!marqueEntite(entite) || voucherSeul) return false;
+  if (superAdmin) return true;
+  const parPermission = permissions.includes(droit);
+  if (droitsEnBase === true) return parPermission;
+  const ancienne = permissions.includes("reglages.ecrire") && !!voitTout;
+  return droitsEnBase === false ? ancienne : parPermission || ancienne;
+};
 
 // ---- Fenêtre de 24 h ------------------------------------------------------------------------------------------------------------
 // WhatsApp n'accepte un message libre d'une entreprise que dans les 24 h qui suivent le dernier message du client.
@@ -165,7 +177,12 @@ export function raisonSansReponse(conv, messages = []) {
 }
 
 // Une conversation demande quelque chose : des messages non lus, ou une réponse prête à copier (sauf si le tri a dit non).
-export const aTraiter = (conv, prop) => !!conv && ((Number(conv.non_lus) || 0) > 0 || (!!prop && prop.statut === "a_faire" && !triDitNon(conv, prop)));
+// Lot C, point 3 (migration 138) : marquée non lue à la main, archivée.
+export const nonLue = (c) => !!c && ((Number(c.non_lus) || 0) > 0 || !!c.non_lu_manuel);
+export const estArchivee = (c) => !!c && !!c.archivee_le;
+export const estEpinglee = (c) => !!c && !!c.epinglee_le;
+// Une conversation archivée ne compte plus (un message reçu la sort des archives).
+export const aTraiter = (conv, prop) => !!conv && !estArchivee(conv) && (nonLue(conv) || (!!prop && prop.statut === "a_faire" && !triDitNon(conv, prop)));
 // Badge du menu : le nombre de conversations qui demandent quelque chose.
 export function badgeWhatsApp(conversations = [], propositions = []) {
   const props = propositionsCourantes(propositions);
@@ -181,9 +198,11 @@ export const FILTRES = [
   { valeur: "taxi", libelle: N_("Taxi") },
 ];
 // La plus récente en haut ; sans message (conversation neuve) en bas, par date de création.
+// Les épinglées d'abord (la dernière épinglée en haut), puis les autres.
 export function trierConversations(conversations = []) {
   const t = (c) => Date.parse(c.dernier_message_le || "") || 0;
-  return [...conversations].sort((a, b) => t(b) - t(a) || (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
+  const ep = (c) => Date.parse(c.epinglee_le || "") || 0;
+  return [...conversations].sort((a, b) => (ep(b) > 0) - (ep(a) > 0) || ep(b) - ep(a) || t(b) - t(a) || (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
 }
 // `marqueDe(entite_id)` : « secret », « taxi » ou null. Une conversation rangée dans une entreprise inconnue reste dans « Toutes ».
 export function filtrerConversations(conversations = [], filtre = "toutes", marqueDe = () => null) {
@@ -201,6 +220,11 @@ export function chiffresFiltres(conversations = [], propositions = [], marqueDe 
     taxi: compte(filtrerConversations(conversations, "taxi", marqueDe)),
     toutes: compte(conversations),
   };
+}
+// Une rangée de filtres (WA-06, D5, vague 2) : « Toutes » et « À faire » en puces, le reste dans un menu.
+export const FILTRES_PRINCIPAUX = ["toutes", "a_faire"];
+export function rangeeFiltres(filtres = []) {
+  return { principales: filtres.filter((f) => FILTRES_PRINCIPAUX.includes(f.valeur)), autres: filtres.filter((f) => !FILTRES_PRINCIPAUX.includes(f.valeur)) };
 }
 // Filtre de départ : toutes (lot 2 : une conversation à trier se traite comme les autres, rien n'oblige à la ranger d'abord).
 export const filtreDeDepart = () => "toutes";
@@ -261,6 +285,9 @@ export function etatMedia(media) {
   const m = media || {};
   // Voucher envoyé depuis Gestion (migration 73) : l'image n'est pas gardée, seul son envoi est montré.
   if (m.statut === "voucher") return "voucher_envoye";
+  // Photo ou document joint depuis le champ (WA-01, médias) : comme le voucher, le fichier n'est pas gardé. En route, l'aperçu local.
+  if (m.statut === "local") return m.type === "image" && m.apercu ? "apercu_local" : "piece_envoyee";
+  if (m.statut === "piece") return "piece_envoyee";
   if (m.statut === "efface") return "expire";
   if (m.statut === "trop_gros") return "trop_gros";
   if (m.statut === "echec") return "echec";
@@ -469,6 +496,9 @@ export function morceauxCitations(texte = "") {
 }
 
 export const adresseConversation = (conv) => (conv ? `#/whatsapp?c=${conv.id}${conv.entite_id ? `&entite=${conv.entite_id}` : ""}` : "#/whatsapp");
+// Dans l'écran WhatsApp (29.11.2026, Jérémy : « ce serait bien qu'on puisse répondre de n'importe où ») : ouvrir une conversation ne change
+// plus d'entreprise, la boîte est la même dans Secret et dans Taxi. Le lien avec « entite » reste pour les notifications et l'Assistant.
+export const adresseDansBoite = (conv) => (conv ? `#/whatsapp?c=${conv.id}` : "#/whatsapp");
 
 // ---- Réglages -------------------------------------------------------------------------------------------------------------------------
 // État du compte vu par Telnyx (whatsapp.account.update, par exemple « ACCOUNT_OFFBOARDED »), en clair. Un code inconnu s'affiche tel quel.
