@@ -232,7 +232,13 @@ Jérémy, 29.11.2026 : « l'Assistant bug si on change de fenêtre et qu'on revi
 
 **Changement demandé au magasin de données** (`store-supabase.mjs`, fichier de la session WhatsApp, pas fait ici) : `agentConversations` doit lire `reponse_etape` (avec repli si la colonne manque). Sans lui, un écran qui n'a pas lancé la réponse (rechargement, autre appareil, flux coupé) affiche « L'assistant prépare sa réponse… » au lieu de l'étape exacte ; tout le reste marche.
 
-Mise en service : sauvegarde, migration 140, puis déploiement de la fonction `agent` depuis master à jour (l'ordre inverse marche aussi). Tests : `tests/gestion-agent-envois.test.js`.
+**Migration 141** (`migration-141-agent-envoi-unique.sql`, retour `retour-141-agent-envoi-unique.sql`, vérifiée dans `verif-agent-etape.mjs`) : chaque message porte un identifiant d'envoi tiré par l'écran (`agent_messages.envoi_id`, unique par conversation). « Pas de connexion » alors que la requête était arrivée, puis « Renvoyer » : le serveur répond `deja_recu` (vérifié sous le même « for update » que la prise, `prendre_agent_conversation_envoi`), rien n'est gardé ni répondu deux fois, et l'écran suit la conversation. Pour une conversation pas encore créée, `agent_envoi_connu` évite une seconde conversation.
+
+**Limite de durée** (docs Supabase lues le 29.11.2026 : 150 s en offre gratuite, 400 s en payante, 2 s de CPU ; `waitUntil` garde l'instance jusqu'à la fin de la promesse) : à l'arrêt, l'événement `beforeunload` rend la conversation et note l'échec dans l'aperçu ; l'écran propose « Relancer ».
+
+**Écran** : occupé (`data-occupe`) pendant une réponse, une validation ou des pièces jointes choisies, donc pas de rechargement de nouvelle version à ce moment ; contrat de routeur (`racine.naviguer`, `racine.actualiser`) ; liste à clé (la colonne n'est plus vidée) ; texte du flux dessiné au plus une fois par image ; la bulle du flux devient la bulle gardée (0 bulle recréée en fin d'échange, 246 avant pour une conversation de 240 messages) ; « Messages plus anciens » dès que le magasin lit les 400 derniers (demandé à la session WhatsApp).
+
+Mise en service : sauvegarde, migrations 140 puis 141, puis déploiement de la fonction `agent` depuis master à jour (sans les migrations, la fonction marche comme avant). Tests : `tests/gestion-agent-envois.test.js`.
 
 ## Mise en service (chaque étape avec le oui de Jérémy)
 
