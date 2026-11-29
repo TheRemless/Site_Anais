@@ -61,10 +61,16 @@ function rendreFoyer(racine, foyer, ordre) {
     role = "case";
   }
   if (li) return viser(li.querySelector(`[data-role="${role}"]:not([disabled])`) || li.querySelector("input, button, a"));
-  // Plus aucune ligne : l'onglet ouvert, sinon le titre de la liste, jamais le haut de la page.
-  const repli = racine.querySelector('.onglets [aria-pressed="true"]') || racine.querySelector("section h2") || racine.querySelector("h1");
-  if (repli && !repli.matches("button, a, input")) repli.setAttribute("tabindex", "-1");
-  viser(repli);
+  // Plus aucune ligne : l'onglet ouvert, sinon ce qui reste près des tâches (fiche d'un dossier : « tâches terminées », les rappels, le
+  // formulaire d'ajout), sinon un titre. Le premier qui prend réellement le curseur : un élément masqué ne le prend pas.
+  for (const choix of ['.onglets [aria-pressed="true"]', "details:has(.taches-liste) > summary", ".rappels-rapides button", ".tache-form button[type=submit]", "section:has(.taches-liste) h2", "h2", "h1"]) {
+    for (const el of racine.querySelectorAll(choix)) {
+      if (!affichee(el) || !el.getClientRects().length) continue;
+      if (!el.matches("button, a, input, summary")) el.setAttribute("tabindex", "-1");
+      viser(el);
+      if (document.activeElement === el) return;
+    }
+  }
 }
 
 // Un redessin demandé par le routeur lui-même (relecture des données) : l'écran des tâches rend le curseur à la ligne où il était.
