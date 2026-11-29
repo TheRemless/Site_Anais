@@ -11,7 +11,7 @@ import { TH, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCo
 const telLien = (t) => `tel:${String(t || "").replace(/[^\d+]/g, "")}`;
 
 export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null }) {
-  // Le nom que ses textes citent (migration 176), avant de dessiner quoi que ce soit.
+  // Le nom que ses textes citent (migration 166), avant de dessiner quoi que ce soit.
   reglerDestinataire(acces.destinataire);
   const devise = acces.devise || "THB";
   let courses = [];

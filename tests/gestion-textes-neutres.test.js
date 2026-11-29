@@ -18,7 +18,7 @@ async function instantane() {
   i18n.forcerLangue("fr");
   await i18n.pretLangue();
 
-  // Écran du partenaire chauffeur (thaï), avec le nom que la migration 176 pose chez Zwald (le code le portait avant le lot).
+  // Écran du partenaire chauffeur (thaï), avec le nom que la migration 166 pose chez Zwald (le code le portait avant le lot).
   ecran.reglerDestinataire?.("Nani");
   const course = (o = {}) => ({ id: "c1", date_service: "2026-11-25", heure: "09:30", pickup: "Hotel Test A", dropoff: "Airport Test", retour: false, programme: "", adultes: 2, enfants: 1, bebes: 0, client: "Test Client", telephone: "+44 7700 900111", vol: "XX123", prix: 1800, commission: null, commission_payee: null, reglee: false, par_moi: false, libelle: "Private minivan: Hotel Test A → Airport Test", service: "Private Taxi", ref: "T-001", reference_partenaire: "P-9", vehicules: 1, paiement: "acompte_partage", a_encaisser: null, details: { hotel: "Hotel Test A", chambre: "12", bagages: "3", sieges: 1, remarques: "Remarque test" }, ...o });
   note("ecran.TH", Object.entries(ecran.TH).map(([k, v]) => `${k} = ${v}`).join("\n"));

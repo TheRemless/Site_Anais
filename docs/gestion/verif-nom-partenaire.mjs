@@ -1,4 +1,4 @@
-// Vérifie la migration 176 (nom que le partenaire chauffeur lit sur son écran) sur un Postgres en mémoire, avec deux organisations : la reprise
+// Vérifie la migration 166 (nom que le partenaire chauffeur lit sur son écran) sur un Postgres en mémoire, avec deux organisations : la reprise
 // ne pose « Nani » que pour l'entreprise taxi de Zwald ; partenaire_mon_acces() rend ce seul nom en plus, jamais un réglage ni un net ; un
 // partenaire de l'organisation B ne lit jamais le nom de A ; la migration se rejoue sans écraser ; retour en arrière. Données inventées.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-nom-partenaire.mjs
@@ -23,16 +23,16 @@ grant execute on function auth.uid() to authenticated, anon;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
-const MIG = "migration-176-nom-partenaire.sql";
-const RETOUR = "retour-176-nom-partenaire.sql";
+const MIG = "migration-166-nom-partenaire.sql";
+const RETOUR = "retour-166-nom-partenaire.sql";
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const numero = (n) => parseInt(n.split("-")[1], 10);
 const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => numero(a) - numero(b));
-ok(migrations.includes(MIG), "la migration 176 est là");
-for (const f of migrations.filter((n) => numero(n) < 176)) await db.exec(lire(f));
+ok(migrations.includes(MIG), "la migration 166 est là");
+for (const f of migrations.filter((n) => numero(n) < 166)) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
@@ -71,7 +71,7 @@ u.autre = (await un("insert into auth.users (email) values ('autre@test') return
 const acces = async (user) => essaie(user, "select * from partenaire_mon_acces()");
 
 let r = await acces(u.a);
-ok(r.ok && r.rows.length === 1 && Object.keys(r.rows[0]).length === 4, "avant la 176 : quatre colonnes");
+ok(r.ok && r.rows.length === 1 && Object.keys(r.rows[0]).length === 4, "avant la 166 : quatre colonnes");
 await db.exec(lire(MIG));
 
 // ---- Reprise ------------------------------------------------------------------------------------------------------------------------------
@@ -116,7 +116,7 @@ ok((await valeur(ent.taxi)).responsable.nom_partenaire === "Nom choisi test", "r
 await db.exec(lire("migration-115-acces-partenaire.sql"));
 ok(true, "retour puis 115 : se rejoue");
 await db.exec(lire(MIG));
-ok((await acces(u.a)).rows[0]?.destinataire === "Nom choisi test", "176 rejouée après le retour : le nom revient");
+ok((await acces(u.a)).rows[0]?.destinataire === "Nom choisi test", "166 rejouée après le retour : le nom revient");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

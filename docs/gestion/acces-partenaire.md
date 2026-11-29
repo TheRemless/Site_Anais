@@ -26,7 +26,7 @@ Ne sortent pas non plus les champs qu'aucun document de Taxi n'imprime (remarque
 
 Les champs de `details` qui sortent sont une liste blanche (`partenaire_champs_details()` en base, `CHAMPS_COURSE` dans le code, comparées par `verif-courses-partenaire-details.mjs`). Ne sortent jamais : nets, marges, notes internes (réservation, dossier, client, Mook), traces d'envoi, prix d'origine, nom ou référence d'un autre prestataire.
 
-Rejouer la migration 115 après la 116 rend l'ancienne fonction : relancer alors la 116. Après la 176, rejouer la 115 demande d'abord `retour-176-nom-partenaire.sql`, puis la 115, la 116 et la 176.
+Rejouer la migration 115 après la 116 rend l'ancienne fonction : relancer alors la 116. Après la 166, rejouer la 115 demande d'abord `retour-166-nom-partenaire.sql`, puis la 115, la 116 et la 166.
 
 ## Créer le compte (Jérémy)
 
@@ -106,9 +106,9 @@ La réponse de la fonction (journal Supabase, passage « h1 ») porte un bloc `p
 
 Rejouer les migrations 116 ou 119, ou leur retour en arrière, rend à `partenaire_courses()` sa forme d'avant : l'écran reste juste, mais la règle n'est plus commune. Relancer alors la 123.
 
-## Le nom que le partenaire lit (migration 176)
+## Le nom que le partenaire lit (migration 166)
 
-Son écran dit à qui la commission est due. Le nom est un réglage de l'entreprise, `reglages.valeur.responsable.nom_partenaire`, distinct des prénoms des écrans de l'équipe. Vide : « ทีมงาน » (l'équipe). La migration 176 pose « Nani » pour l'entreprise taxi de Zwald et se lance **avant** de publier l'outil. Il n'y a pas encore de champ dans Réglages : pour une autre entreprise, dans le SQL Editor,
+Son écran dit à qui la commission est due. Le nom est un réglage de l'entreprise, `reglages.valeur.responsable.nom_partenaire`, distinct des prénoms des écrans de l'équipe. Vide : « ทีมงาน » (l'équipe). La migration 166 pose « Nani » pour l'entreprise taxi de Zwald et se lance **avant** de publier l'outil. Il n'y a pas encore de champ dans Réglages : pour une autre entreprise, dans le SQL Editor,
 
 ```sql
 update reglages set valeur = jsonb_set(valeur, '{responsable}', coalesce(nullif(valeur->'responsable', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object('nom_partenaire', 'NOM_A_AFFICHER'))

@@ -7,7 +7,7 @@ import { RETOUR_DEPART } from "./trajet-calc.mjs";
 import { separerChambreLigne, imputationDossier } from "./operations-calc.mjs";
 import { siegesLus } from "./sieges-calc.mjs";
 
-// La personne ou l'équipe à qui la commission est due, telle que le partenaire la lit : réglage de l'entreprise (migration 176,
+// La personne ou l'équipe à qui la commission est due, telle que le partenaire la lit : réglage de l'entreprise (migration 166,
 // reglages.valeur.responsable.nom_partenaire), rendu par partenaire_mon_acces(). Vide : « l'équipe ».
 export const DESTINATAIRE_NEUTRE = "ทีมงาน"; // l'équipe
 let destinataire = DESTINATAIRE_NEUTRE;

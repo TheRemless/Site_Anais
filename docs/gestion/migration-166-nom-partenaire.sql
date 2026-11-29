@@ -1,6 +1,6 @@
--- Gestion : migration 176 (29.11.2026), le nom que le partenaire chauffeur lit sur son écran (« commission à payer à … »).
+-- Gestion : migration 166 (29.11.2026), le nom que le partenaire chauffeur lit sur son écran (« commission à payer à … »).
 -- À exécuter une seule fois, AVANT de publier la version de l'outil qui l'utilise : sans elle, son écran dit « l'équipe ». Rejouable.
--- Retour en arrière : retour-176-nom-partenaire.sql.
+-- Retour en arrière : retour-166-nom-partenaire.sql.
 --
 -- Le nom était écrit dans le code. Il devient un réglage de l'entreprise, reglages.valeur.responsable.nom_partenaire (migration 44 : la
 -- personne responsable), distinct de `prenom` et `prenom_th` qui servent aux écrans de l'équipe. Vide par défaut : l'écran dit « l'équipe ».
@@ -8,7 +8,7 @@
 -- taxi, migration 115 : une entreprise d'excursions n'en a pas). Une valeur déjà écrite, même vide, n'est jamais remplacée.
 --
 -- partenaire_mon_acces() rend en plus ce seul nom (`destinataire`) : ni réglage entier, ni net. Après cette migration, rejouer la 115 seule
--- échoue sur cette fonction (son type de retour a changé) : exécuter d'abord le retour de la 176, puis la 115, puis la 176.
+-- échoue sur cette fonction (son type de retour a changé) : exécuter d'abord le retour de la 166, puis la 115, puis la 166.
 
 begin;
 

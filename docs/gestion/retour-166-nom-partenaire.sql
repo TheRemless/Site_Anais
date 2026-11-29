@@ -1,6 +1,6 @@
--- Retour en arrière de la migration 176 (nom lu par le partenaire chauffeur) : partenaire_mon_acces() reprend la forme de la migration 115.
--- Le réglage reglages.valeur.responsable.nom_partenaire reste en place (rien n'est perdu, la 176 rejouée le retrouve). La version de l'outil
--- publiée avec la 176 affiche alors « l'équipe » au partenaire : revenir aussi à la version précédente de l'outil.
+-- Retour en arrière de la migration 166 (nom lu par le partenaire chauffeur) : partenaire_mon_acces() reprend la forme de la migration 115.
+-- Le réglage reglages.valeur.responsable.nom_partenaire reste en place (rien n'est perdu, la 166 rejouée le retrouve). La version de l'outil
+-- publiée avec la 166 affiche alors « l'équipe » au partenaire : revenir aussi à la version précédente de l'outil.
 begin;
 
 drop function if exists partenaire_mon_acces();

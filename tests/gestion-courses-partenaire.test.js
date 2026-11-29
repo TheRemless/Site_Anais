@@ -313,7 +313,7 @@ test("116 : véhicule, bagages, paiement et hôtel en thaï", () => {
   assert.equal(paiementTh({ paiement: "sur_place", a_encaisser: 2300 }), "คนขับเก็บเงินสด 2,300 บาท");
   assert.equal(paiementTh({ paiement: "paye", a_encaisser: 0 }), "ลูกค้าจ่ายแล้ว ไม่ต้องเก็บเงิน");
   assert.equal(paiementTh({ paiement: "acompte", a_encaisser: 1800 }), "ลูกค้าจ่ายแล้วบางส่วน คนขับเก็บ 1,800 บาท");
-  // Le nom cité vient de l'entreprise (migration 176) ; vide, « l'équipe ».
+  // Le nom cité vient de l'entreprise (migration 166) ; vide, « l'équipe ».
   assert.match(paiementTh({ paiement: "en_attente" }), /ทีมงาน/);
   reglerDestinataire("Nani");
   assert.match(paiementTh({ paiement: "en_attente" }), /Nani/);
