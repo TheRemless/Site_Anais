@@ -60,3 +60,8 @@ export function vueDu() {
         }).noeud
   );
 }
+
+// Essai du lot L1 : retiré au commit suivant.
+export const essaiL1Texte = () => tr("Demandez à Nani");
+export const essaiL1Slug = (e) => e.slug === "taxi";
+export const essaiL1Visible = (champ) => (champ.title = "Nom du client");

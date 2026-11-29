@@ -65,3 +65,6 @@ export function choisirBandeau(banners, { brand, section = null, product = null,
     .sort(trier);
   return visible[0] || null;
 }
+
+// Essai du lot L1 : retiré au commit suivant.
+export const essaiL1 = () => Deno.env.get("ESSAI_L1_NON_CLASSE");
