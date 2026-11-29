@@ -971,6 +971,28 @@ function blocMedia(media) {
     }
     return h("figure", { class: "wa-image" }, h("button", { type: "button", class: "wa-vignette", "aria-label": tr("Ouvrir la photo"), onclick: () => agrandirPhoto(media, alt) }, boite), legende);
   }
+  // WA-23 : un vocal se lit dans la bulle (lecteur du navigateur, place réservée). Le lien court est demandé tout de suite, rien n'est
+  // téléchargé avant « lecture » (preload none) ; un lien expiré est redemandé une fois.
+  if (e === "audio") {
+    const boite = h("span", { class: "wa-vocal-boite" });
+    const lecteur = h("audio", { controls: true, preload: "none", class: "wa-vocal", "aria-label": tr("Message vocal") });
+    let reessai = false;
+    const indispo = (texte) => boite.replaceChildren(h("span", { class: "wa-media-absent" }, icone("alerte", 16), texte));
+    const charger = (neuf = false) =>
+      lienPhoto(media, { neuf }).then((lien) => {
+        if (!lien) return indispo(etat.store.mode === "demo" ? tr("Aperçu indisponible en démonstration") : tr("Vocal indisponible"));
+        lecteur.src = lien;
+        if (!lecteur.isConnected) boite.replaceChildren(lecteur);
+      });
+    lecteur.addEventListener("error", () => {
+      if (reessai) return indispo(tr("Vocal indisponible"));
+      reessai = true;
+      void charger(true);
+    });
+    boite.append(lecteur);
+    void charger();
+    return h("figure", { class: "wa-fichier wa-vocal-media" }, boite, legende);
+  }
   const libelle = media.nom || tr(libelleType(e));
   return h("figure", { class: "wa-fichier" }, h("button", { type: "button", class: "secondaire petit", onclick: () => ouvrirMedia(media) }, icone(e === "document" ? "trombone" : "fleche", 16), libelle), legende);
 }

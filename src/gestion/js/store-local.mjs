@@ -17,6 +17,33 @@ import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
+// Vocal de la démonstration (WA-23) : deux secondes de son fabriquées en WAV, sans fichier ni réseau.
+let vocalDemoUrl = null;
+function vocalDemo() {
+  if (vocalDemoUrl) return vocalDemoUrl;
+  const taux = 8000;
+  const n = taux * 2;
+  const octets = new Uint8Array(44 + n);
+  const vue = new DataView(octets.buffer);
+  const ecrire = (i, t) => [...t].forEach((c, k) => (octets[i + k] = c.charCodeAt(0)));
+  ecrire(0, "RIFF");
+  vue.setUint32(4, 36 + n, true);
+  ecrire(8, "WAVEfmt ");
+  vue.setUint32(16, 16, true);
+  vue.setUint16(20, 1, true);
+  vue.setUint16(22, 1, true);
+  vue.setUint32(24, taux, true);
+  vue.setUint32(28, taux, true);
+  vue.setUint16(32, 1, true);
+  vue.setUint16(34, 8, true);
+  ecrire(36, "data");
+  vue.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) octets[44 + i] = 128 + Math.round(40 * Math.sin((2 * Math.PI * 330 * i) / taux) * Math.min(1, (n - i) / 800, i / 800));
+  let binaire = "";
+  for (const o of octets) binaire += String.fromCharCode(o);
+  vocalDemoUrl = `data:audio/wav;base64,${btoa(binaire)}`;
+  return vocalDemoUrl;
+}
 import { conversationPret } from "./demo-pret.mjs";
 import { conversationTypeDeduit } from "./demo-type-contact.mjs";
 import { etapeManuelleLocale, faitsDemo } from "./demo-etapes.mjs";
@@ -967,6 +994,7 @@ export function creer() {
     // Le navigateur de démo ne garde aucun fichier : pas de lien, l'écran le dit. Sauf les photos dessinées de la conversation de démo
     // (demo-photos.mjs), rendues après un court délai, comme un lien signé demandé au stockage.
     async whatsappLienMedia(media) {
+      if (media && String(media.chemin || "").startsWith("demo-vocal:")) return vocalDemo();
       const image = imagePhotoDemo(media && media.chemin);
       if (!image) return null;
       await new Promise((r) => setTimeout(r, 150 + Math.round(Math.random() * 600)));

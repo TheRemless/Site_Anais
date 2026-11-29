@@ -298,3 +298,12 @@ test("WA-16 : « Noter un paiement » s'ouvre au-dessus de la conversation, mont
   assert.match(vue, /onclick: \(\) => noterPaiementDepuis\(c, dossier, p\)/);
   assert.doesNotMatch(vue, /paiement=1/, "on ne quitte plus la conversation");
 });
+
+test("WA-23 : un vocal se lit dans la bulle, lien redemandé une fois, place réservée ; vocal fabriqué en démo", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /h\("audio", \{ controls: true, preload: "none", class: "wa-vocal", "aria-label": tr\("Message vocal"\) \}\)/);
+  assert.match(vue, /if \(reessai\) return indispo\(tr\("Vocal indisponible"\)\);/);
+  assert.match(lire("src/gestion/css/app.css"), /\.wa-vocal-boite \{ display: flex; align-items: center; width: min\(280px, 62vw\); min-height: 54px; \}/);
+  assert.match(lire("src/gestion/js/store-local.mjs"), /if \(media && String\(media\.chemin \|\| ""\)\.startsWith\("demo-vocal:"\)\) return vocalDemo\(\);/);
+  assert.match(lire("src/gestion/css/app.css"), /\.wa-fil \.wa-fil-tete \.wa-retour \{ display: none; \}/);
+});

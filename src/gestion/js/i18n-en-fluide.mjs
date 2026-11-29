@@ -35,4 +35,5 @@ export const EN_FLUIDE = {
   "Preuve de paiement envoyée par le client": "Proof of payment sent by the client",
   "Dossier {ref} : reste à payer {reste}.": "Booking {ref}: {reste} left to pay.",
   "Le dossier n'a pas pu être lu ({message})": "The booking could not be loaded ({message})",
+  "Vocal indisponible": "Voice message unavailable",
 };
