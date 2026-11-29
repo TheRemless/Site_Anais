@@ -148,7 +148,7 @@ export function sectionOptionsEditeur(apres = () => {}) {
 
   // Le moyen de contact montré aux agences pour une option inactive.
   const libelle = h("input", { id: "contact-options-libelle", type: "text", maxlength: 80, autocomplete: "off" });
-  const lien = h("input", { id: "contact-options-lien", type: "text", inputmode: "url", maxlength: 300, autocomplete: "off", placeholder: "https://… · mailto:… · tel:…" });
+  const lien = h("input", { id: "contact-options-lien", type: "text", inputmode: "url", maxlength: 300, autocomplete: "off", placeholder: tr("https://… · mailto:… · tel:…") });
   contactOptions().then((c) => {
     if (c) (libelle.value = c.libelle), (lien.value = c.lien);
   });

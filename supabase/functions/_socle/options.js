@@ -11,17 +11,16 @@ export const corpsOptionInactive = (option) => ({ erreur: "option_inactive", opt
 const ABSENTE = ["PGRST202", "42883"];
 
 // Lit l'option d'une organisation. `client` : la session de la personne (option_active ne répond alors que pour son organisation, false
-// ailleurs) ou la clé de service (toutes les organisations). Sans la migration 162 (fonction absente) : la colonne options, même règle.
-// Rend { ok: true, active } ou { ok: false } (lecture en échec : l'appelant répond « base », jamais « ouvert »).
+// ailleurs) ou la clé de service (toutes les organisations). Sans la migration 162 (pas encore passée, ou retirée par son retour) : comme
+// avant le lot, les options ne ferment rien ({ active: true, sans162: true }). Toute autre erreur de lecture rend { ok: false } : l'appelant
+// répond « base », jamais « ouvert ». Aucune table n'est lue ici (garde-fou G7) : option_active() seule.
 export async function lireOption(client, organisationId, option) {
   if (!OPTIONS.includes(option)) return { ok: true, active: false };
   if (!organisationId) return { ok: true, active: false };
   const r = await client.rpc("option_active", { p_org: organisationId, p_option: option });
   if (!r.error) return { ok: true, active: r.data === true };
   if (!ABSENTE.includes(r.error.code)) return { ok: false };
-  const o = await client.from("organisations").select("options").eq("id", organisationId).maybeSingle();
-  if (o.error) return { ok: false };
-  return { ok: true, active: !!o.data && Array.isArray(o.data.options) && o.data.options.includes(option) };
+  return { ok: true, active: true, sans162: true };
 }
 
 // L'organisation d'une entreprise, lue avec le même client (avec la session : une entreprise hors de ses accès ne se lit pas, l'option

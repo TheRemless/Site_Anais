@@ -13,16 +13,18 @@
 -- Ce que la migration fait :
 --   * option_active(org, option) : la seule question posée à la base. Un compte connecté n'interroge que son organisation (une autre rend
 --     false, sans dire si elle existe) ; l'éditeur (est_plateforme) et la clé de service lisent toutes les organisations ;
---   * 'ameliorations' entre dans la contrainte de organisations.options ; Zwald (seule) la reçoit, et garde 'whatsapp' et 'assistant' ;
+--   * 'ameliorations' entre dans la contrainte de organisations.options ; l'organisation éditrice (Zwald) seule la reçoit, et garde
+--     'whatsapp' et 'assistant' ;
 --   * écriture de options réservée à l'éditeur : regler_option_organisation() (journal options_journal : qui, quand, quelle option, avant,
 --     après) et un déclencheur qui refuse tout autre chemin, même si une politique ou un « grant update » futur l'ouvrait ;
 --   * verrou dans la base : une politique restrictive par table de WhatsApp, de l'Assistant et des améliorations (celles-ci demandent
 --     aussi l'Assistant, comme l'écran et la fonction edge), plus l'option dans les
---     quatre fonctions qui gardent les fonctions security definer (whatsapp_peut, whatsapp_lit_pour, agent_ma_conversation, agent_membre_de) ;
+--     quatre fonctions qui gardent les fonctions security definer (whatsapp_peut, whatsapp_lit_pour, agent_ma_conversation, agent_membre_de),
+--     greffée dans leur définition en place ;
 --   * plateforme_reglages : réglages de l'éditeur lus par tous les comptes connectés. Une clé pour l'instant, contact_options, le moyen de
 --     demander une option (libellé et lien), posé par l'éditeur dans Administration, jamais écrit dans le dépôt.
 --   * mémoire de l'assistant (migration 186) : deux politiques restrictives, un déclencheur d'écriture et memoire_pour_assistant avec
---     l'option, posés seulement si la 186 est passée (section 9).
+--     l'option, posés seulement si la 186 est passée (sections 9 et 10).
 -- Désactiver une option ne supprime rien : les lignes restent, masquées par les politiques, et reviennent à la réactivation.
 -- Ne modifie aucune migration gelée (135 à 148, 156 à 160, 166, 176 à 178) : tout passe ici par « create or replace » et des politiques
 -- ajoutées. À appliquer après toutes les autres, 186 comprise ; si la 186 passe après elle, rejouer la 162 (même résultat).
@@ -56,12 +58,6 @@ begin
   end if;
 end
 $$;
-
--- 3. Reprise : Zwald seule reçoit 'ameliorations' (organisation éditrice, AS-01), et garde ce qu'elle a.
-update organisations
-set options = array(select distinct x from unnest(options || array['whatsapp', 'assistant', 'ameliorations']) x order by x)
-where id = '00000000-0000-0000-0000-00000000a000' -- code-en-dur: reprise de l'organisation d'origine (migration 42), une fois
-  and not (options @> array['whatsapp', 'assistant', 'ameliorations']);
 
 -- 4. Journal des options : une ligne par changement réel (rien n'est noté si l'option était déjà dans cet état).
 create table if not exists options_journal (
@@ -179,47 +175,46 @@ begin
 end
 $$;
 
--- 8. Verrou des fonctions security definer (elles passent outre les politiques) : l'option entre dans les quatre gardes qu'elles appellent.
---    Corps repris tels quels des migrations 146, 148 et 133, plus la ligne de l'option. L10 (migration 167) qui retirera les slugs de
---    whatsapp_peut et whatsapp_lit_pour garde cette ligne : verif-options.mjs rejoue toutes les migrations et le vérifie.
-create or replace function whatsapp_peut(e uuid, p text) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select p in ('whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler')
-    and exists (select 1 from entites x where x.id = e and x.slug in ('secret', 'taxi')) -- code-en-dur: corps repris des migrations 146 et 148, slugs retirés par L10 (167)
-    and option_active(organisation_de(e), 'whatsapp')
-    and a_permission(e, p)
-    and (voit_tout(e) or not exists (select 1 from membres m join roles r on r.id = m.role_id where m.user_id = auth.uid() and m.entite_id = e and coalesce(r.tous_droits, false)))
-$$;
+-- 8. Reprise : l'organisation éditrice (Zwald, organisation_editrice() de la migration 156, AS-01) reçoit 'ameliorations' et garde ce
+--    qu'elle a. Une seule fois : si l'éditeur la lui a déjà retirée (journal), un rejeu ne la remet pas.
+update organisations o
+set options = array(select distinct x from unnest(o.options || array['whatsapp', 'assistant', 'ameliorations']) x order by x)
+where o.id = organisation_editrice()
+  and not (o.options @> array['whatsapp', 'assistant', 'ameliorations'])
+  and not exists (select 1 from options_journal j where j.organisation_id = o.id);
 
-create or replace function whatsapp_lit_pour(p_user uuid, p_org uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select option_active(p_org, 'whatsapp') and exists (
-    select 1 from profils p
-    where p.user_id = p_user and p.actif and p.organisation_id = p_org
-      and (p.super_admin or exists (
-        select 1 from membres m join roles r on r.id = m.role_id join entites e on e.id = m.entite_id
-        where m.user_id = p_user and e.organisation_id = p_org and e.slug in ('secret', 'taxi') -- code-en-dur: corps repris des migrations 146 et 148, slugs retirés par L10 (167)
-          and ((coalesce(r.tous_droits, false) and r.portee = 'toute') or 'whatsapp.lire' = any(r.permissions))
-      ))
-  )
-$$;
+-- 9. Verrou des fonctions security definer (elles passent outre les politiques) : l'option est greffée dans les gardes qu'elles appellent.
+--    Greffe et non recopie : la définition en place (pg_get_functiondef) reçoit une condition de plus à un point d'ancrage, rien d'autre ne
+--    change. Une garde redéfinie plus tard (L10, migration 167, qui retire les slugs) garde l'ancre : la 162 rejouée regreffe, et une ancre
+--    perdue arrête la migration au lieu de laisser la garde ouverte. Le retour enlève exactement le texte greffé.
+--    Mémoire de l'assistant (migration 186) : greffée seulement si elle est passée ; sinon rejouer la 162 après elle.
+do $do$
+declare
+  g record;
+  def text;
+begin
+  for g in select * from (values
+    ('whatsapp_peut(uuid,text)', 'and a_permission(e, p)', 'and option_active(organisation_de(e), ''whatsapp'') and a_permission(e, p)', true),
+    ('whatsapp_lit_pour(uuid,uuid)', 'select exists (', 'select option_active(p_org, ''whatsapp'') and exists (', true),
+    ('agent_ma_conversation(uuid)', 'where a.id = c and a_permission(', 'where a.id = c and option_active(organisation_de(a.entite_id), ''assistant'') and a_permission(', true),
+    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists (', true),
+    ('memoire_pour_assistant(uuid[],uuid[],boolean)', 'and a_permission(e, ''partenaires.lire'')', 'and a_permission(e, ''partenaires.lire'') and option_active(organisation_de(e), ''assistant'')', false)
+  ) v(fn, ancre, greffe, obligatoire) loop
+    if to_regprocedure(g.fn) is null then
+      if g.obligatoire then raise exception 'option_active : % introuvable', g.fn; end if;
+      continue;
+    end if;
+    def := pg_get_functiondef(to_regprocedure(g.fn));
+    continue when position(g.greffe in def) > 0;
+    if position(g.ancre in def) = 0 then raise exception 'option_active : ancre introuvable dans %', g.fn; end if;
+    execute replace(def, g.ancre, g.greffe);
+  end loop;
+end
+$do$;
 
-create or replace function agent_ma_conversation(c uuid) returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from agent_conversations a
-    where a.id = c and option_active(organisation_de(a.entite_id), 'assistant') and a_permission(a.entite_id, 'dossiers.ecrire') and (a.user_id = auth.uid() or agent_voit_equipe(a.entite_id))
-  );
-$$;
-
-create or replace function agent_membre_de(u uuid, e uuid) returns boolean language sql stable security definer set search_path = public as $$
-  select est_membre(e) and option_active(organisation_de(e), 'assistant') and exists (
-    select 1 from profils p
-    where p.user_id = u and p.actif
-      and ((p.super_admin and p.organisation_id = organisation_de(e)) or exists (select 1 from membres m where m.user_id = u and m.entite_id = e))
-  );
-$$;
-
--- 9. Mémoire de l'assistant (migration 186, PR 385) : verrouillée derrière l'option « assistant » sans toucher la 186. Posé seulement si la
+-- 10. Mémoire de l'assistant (migration 186, PR 385) : verrouillée derrière l'option « assistant » sans toucher la 186. Posé seulement si la
 --    table existe : la 162 se rejoue après la 186 si celle-ci passe après elle (rejouable, même résultat).
---    * lecture : les deux politiques restrictives de la section 7, et memoire_pour_assistant (security definer) redéfinie avec l'option ;
+--    * lecture : les deux politiques restrictives de la section 7, et memoire_pour_assistant greffée en section 9 ;
 --    * écriture : un déclencheur refuse l'ajout et la modification par un compte connecté sans l'option (memoire_retenir, _ajouter,
 --      _modifier passent par lui). La suppression reste ouverte : la cascade d'un client ou d'une entreprise ne doit jamais être bloquée,
 --      et retirer sa propre donnée n'ouvre rien.
@@ -237,28 +232,6 @@ begin
   if to_regclass('public.agent_memoire') is not null then
     execute 'drop trigger if exists option_assistant_memoire on agent_memoire';
     execute 'create trigger option_assistant_memoire before insert or update on agent_memoire for each row execute function option_assistant_memoire()';
-  end if;
-  if to_regprocedure('memoire_pour_assistant(uuid[], uuid[], boolean)') is not null then
-    execute $fn$
-create or replace function memoire_pour_assistant(p_entites uuid[], p_clients uuid[] default '{}', p_habitudes boolean default true) returns table (id uuid, entite_id uuid, client_id uuid, texte text, cree_le timestamptz) language sql stable security definer set search_path = public as $body$
-  with permises as (
-    select e from unnest(coalesce(p_entites, '{}')) as e
-    where a_permission(e, 'dossiers.ecrire') and a_permission(e, 'partenaires.lire') and option_active(organisation_de(e), 'assistant')
-  ),
-  habitudes as (
-    select m.id, m.entite_id, m.client_id, m.texte, m.cree_le, row_number() over (partition by m.entite_id order by m.cree_le desc, m.id) as rang
-    from agent_memoire m join permises p on p.e = m.entite_id where m.client_id is null and coalesce(p_habitudes, true)
-  ),
-  souvenirs as (
-    select m.id, m.entite_id, m.client_id, m.texte, m.cree_le, row_number() over (partition by m.client_id order by m.cree_le desc, m.id) as rang
-    from agent_memoire m join permises p on p.e = m.entite_id
-    where m.client_id = any ((coalesce(p_clients, '{}'))[1:8]) and memoire_client_visible(m.client_id)
-  )
-  select h.id, h.entite_id, h.client_id, h.texte, h.cree_le from habitudes h where h.rang <= 60
-  union all
-  select s.id, s.entite_id, s.client_id, s.texte, s.cree_le from souvenirs s where s.rang <= 20
-$body$
-$fn$;
   end if;
 end
 $do$;

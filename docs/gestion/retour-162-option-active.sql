@@ -1,8 +1,8 @@
--- Retour en arrière de la migration 162 : les options ne ferment plus rien dans la base. Les quatre gardes reprennent leur corps des
--- migrations 146, 148 et 133, les politiques restrictives sont retirées, la contrainte revient à 'whatsapp' et 'assistant'.
+-- Retour en arrière de la migration 162 : les options ne ferment plus rien dans la base. Les gardes perdent leur greffe et redeviennent
+-- leur définition d'avant, les politiques restrictives sont retirées, la contrainte revient à 'whatsapp' et 'assistant'.
 -- 'ameliorations' est retirée des organisations qui l'avaient (sinon la contrainte refuse). Le journal des options et les réglages de la
 -- plateforme sont supprimés. Aucune donnée de WhatsApp, de l'Assistant ni des améliorations n'est touchée. Rejouable.
--- À jouer seulement avant la migration 167 (L10) : après elle, les corps remis ici ramèneraient les slugs qu'elle retire.
+-- Valable aussi après une redéfinition des gardes (L10, migration 167) : seul le texte greffé est retiré, le reste de la définition en place reste.
 begin;
 
 do $$
@@ -27,67 +27,32 @@ begin
 end
 $$;
 
-create or replace function whatsapp_peut(e uuid, p text) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select p in ('whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler')
-    and exists (select 1 from entites x where x.id = e and x.slug in ('secret', 'taxi'))
-    and a_permission(e, p)
-    and (voit_tout(e) or not exists (select 1 from membres m join roles r on r.id = m.role_id where m.user_id = auth.uid() and m.entite_id = e and coalesce(r.tous_droits, false)))
-$$;
+-- Les greffes de la 162 sont retirées : chaque garde redevient sa définition d'avant, au caractère près (verif-options.mjs compare).
+do $do$
+declare
+  g record;
+  def text;
+begin
+  for g in select * from (values
+    ('whatsapp_peut(uuid,text)', 'and a_permission(e, p)', 'and option_active(organisation_de(e), ''whatsapp'') and a_permission(e, p)'),
+    ('whatsapp_lit_pour(uuid,uuid)', 'select exists (', 'select option_active(p_org, ''whatsapp'') and exists ('),
+    ('agent_ma_conversation(uuid)', 'where a.id = c and a_permission(', 'where a.id = c and option_active(organisation_de(a.entite_id), ''assistant'') and a_permission('),
+    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists ('),
+    ('memoire_pour_assistant(uuid[],uuid[],boolean)', 'and a_permission(e, ''partenaires.lire'')', 'and a_permission(e, ''partenaires.lire'') and option_active(organisation_de(e), ''assistant'')')
+  ) v(fn, ancre, greffe) loop
+    continue when to_regprocedure(g.fn) is null;
+    def := pg_get_functiondef(to_regprocedure(g.fn));
+    continue when position(g.greffe in def) = 0;
+    execute replace(def, g.greffe, g.ancre);
+  end loop;
+end
+$do$;
 
-create or replace function whatsapp_lit_pour(p_user uuid, p_org uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (
-    select 1 from profils p
-    where p.user_id = p_user and p.actif and p.organisation_id = p_org
-      and (p.super_admin or exists (
-        select 1 from membres m join roles r on r.id = m.role_id join entites e on e.id = m.entite_id
-        where m.user_id = p_user and e.organisation_id = p_org and e.slug in ('secret', 'taxi')
-          and ((coalesce(r.tous_droits, false) and r.portee = 'toute') or 'whatsapp.lire' = any(r.permissions))
-      ))
-  )
-$$;
-
-create or replace function agent_ma_conversation(c uuid) returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from agent_conversations a
-    where a.id = c and a_permission(a.entite_id, 'dossiers.ecrire') and (a.user_id = auth.uid() or agent_voit_equipe(a.entite_id))
-  );
-$$;
-
-create or replace function agent_membre_de(u uuid, e uuid) returns boolean language sql stable security definer set search_path = public as $$
-  select est_membre(e) and exists (
-    select 1 from profils p
-    where p.user_id = u and p.actif
-      and ((p.super_admin and p.organisation_id = organisation_de(e)) or exists (select 1 from membres m where m.user_id = u and m.entite_id = e))
-  );
-$$;
-
--- Mémoire de l'assistant : le déclencheur part, memoire_pour_assistant reprend le corps de la migration 186 à l'identique.
+-- Mémoire de l'assistant : le déclencheur part.
 do $do$
 begin
   if to_regclass('public.agent_memoire') is not null then
     execute 'drop trigger if exists option_assistant_memoire on agent_memoire';
-  end if;
-  if to_regprocedure('memoire_pour_assistant(uuid[], uuid[], boolean)') is not null then
-    execute $fn$
-create or replace function memoire_pour_assistant(p_entites uuid[], p_clients uuid[] default '{}', p_habitudes boolean default true) returns table (id uuid, entite_id uuid, client_id uuid, texte text, cree_le timestamptz) language sql stable security definer set search_path = public as $body$
-  with permises as (
-    select e from unnest(coalesce(p_entites, '{}')) as e
-    where a_permission(e, 'dossiers.ecrire') and a_permission(e, 'partenaires.lire')
-  ),
-  habitudes as (
-    select m.id, m.entite_id, m.client_id, m.texte, m.cree_le, row_number() over (partition by m.entite_id order by m.cree_le desc, m.id) as rang
-    from agent_memoire m join permises p on p.e = m.entite_id where m.client_id is null and coalesce(p_habitudes, true)
-  ),
-  souvenirs as (
-    select m.id, m.entite_id, m.client_id, m.texte, m.cree_le, row_number() over (partition by m.client_id order by m.cree_le desc, m.id) as rang
-    from agent_memoire m join permises p on p.e = m.entite_id
-    where m.client_id = any ((coalesce(p_clients, '{}'))[1:8]) and memoire_client_visible(m.client_id)
-  )
-  select h.id, h.entite_id, h.client_id, h.texte, h.cree_le from habitudes h where h.rang <= 60
-  union all
-  select s.id, s.entite_id, s.client_id, s.texte, s.cree_le from souvenirs s where s.rang <= 20
-$body$
-$fn$;
   end if;
 end
 $do$;

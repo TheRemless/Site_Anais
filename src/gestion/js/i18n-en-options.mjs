@@ -46,6 +46,7 @@ export const EN_OPTIONS = {
   "Texte du lien de contact": "Contact link text",
   "Par exemple « Écrire au support ». Vide : « Nous contacter ».": "For example “Write to support”. Empty: “Contact us”.",
   "Lien de contact": "Contact link",
+  "https://… · mailto:… · tel:…": "https://… · mailto:… · tel:…",
   "https:, mailto: ou tel:. Montré aux agences à côté de « Disponible sur demande ». Tout vider retire le lien.": "https:, mailto: or tel:. Shown to agencies next to “Available on request”. Clearing everything removes the link.",
   "Enregistrer le contact": "Save the contact",
   "Contact enregistré.": "Contact saved.",

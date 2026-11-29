@@ -95,10 +95,10 @@ test("verrou edge : refus stable sans l'option, base en échec jamais ouverte, r
   // Lecture en échec : « base », jamais ouvert.
   r = await O.verifierOptions(client({ rpc: { option_active: { data: null, error: { code: "57014", message: "délai" } } }, tables: ent }), { entiteId: "e1" }, ["whatsapp"]);
   assert.deepEqual(r, { ok: false, statut: 500, corps: { erreur: "base" } });
-  // Sans la 162 : la colonne options.
-  const repli = client({ tables: { ...ent, organisations: () => ({ data: { options: ["whatsapp"] }, error: null }) } });
+  // Sans la 162 (pas encore passée ou retirée par son retour) : comme avant le lot, rien n'est fermé, et aucune table n'est lue (G7).
+  const repli = client({ tables: ent });
   assert.equal((await O.verifierOptions(repli, { entiteId: "e1" }, ["whatsapp"])).ok, true);
-  assert.equal((await O.verifierOptions(repli, { entiteId: "e1" }, ["assistant"])).statut, 403);
+  assert.ok(!repli.appels.some(([t, n]) => t === "from" && n === "organisations"));
   // Option inconnue : fermée sans appel.
   const c = client();
   assert.deepEqual(await O.lireOption(c, ORG, "autre"), { ok: true, active: false });
