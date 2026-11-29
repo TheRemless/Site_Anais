@@ -15,9 +15,14 @@ export const HABITUDES_CARACTERES = 4000;
 export const SOUVENIRS_CLIENT_CARACTERES = 1200;
 export const CLIENTS_PAR_LECTURE = 8;
 
+// Caractères invisibles et de sens d'écriture (U+200B, U+202E…) : retirés partout (base, écran, prompt). Ils coupaient un numéro aux yeux du
+// filtre et pouvaient retourner l'affichage d'une ligne (R385-10). Même plage en SQL (memoire_propre).
+export const INVISIBLES = "[\\u00ad\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\ufeff]";
+const RE_INVISIBLES = new RegExp(INVISIBLES, "g");
 export const propre = (t) =>
   String(t ?? "")
     .normalize("NFKC")
+    .replace(RE_INVISIBLES, "")
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();

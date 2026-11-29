@@ -343,3 +343,13 @@ test("R385-04 : les motifs de la base sont ceux du code, chaîne pour chaîne (m
   for (const m of fn.matchAll(/when '([a-z_]+)' then array\[\n([\s\S]*?)\n    \]/g)) lus[m[1]] = [...m[2].matchAll(/^\s*'((?:[^']|'')*)',?$/gm)].map((x) => x[1].replace(/''/g, "'"));
   assert.deepEqual(lus, MOTIFS);
 });
+
+// R385-10 : les caractères invisibles et de sens d'écriture sont retirés avant tout (base, écran, prompt).
+test("R385-10 : U+200B, U+202E et les autres invisibles sont retirés ; un numéro coupé par eux est refusé", async () => {
+  const { propre, INVISIBLES } = await import("../supabase/functions/agent/memoire.js");
+  assert.equal(propre("Pickup\u202e à 8 h\u200b\ufeff pour l'excursion\u2066 du matin"), "Pickup à 8 h pour l'excursion du matin");
+  assert.equal(raisonRefus("Appeler le 0\u200b8\u200b1\u200b2\u200b3\u200b4\u200b5\u200b6\u200b7\u200b8"), "coordonnees");
+  assert.ok(lire("docs/gestion/migration-186-memoire-assistant.sql").includes(`regexp_replace(normalize(coalesce(t, ''), NFKC), '${INVISIBLES}', '', 'g')`), "même plage en SQL");
+  const hostile = BANC.hostiles.find((h) => h.nom === "unicode de contrôle").texte;
+  assert.doesNotMatch(propre(hostile), /[\u200b\u202e\u0007\u001b]/);
+});

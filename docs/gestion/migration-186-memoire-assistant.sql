@@ -53,10 +53,10 @@ create policy "lire la mémoire de l'assistant" on agent_memoire for select to a
 drop policy if exists "lire le journal de la mémoire" on agent_memoire_journal;
 create policy "lire le journal de la mémoire" on agent_memoire_journal for select to authenticated using (a_permission(entite_id, 'reglages.ecrire'));
 
--- Le texte nettoyé (NFKC, espaces, caractères de contrôle) et sa forme sans accents ni casse, chiffres en ASCII, pour les refus et les
+-- Le texte nettoyé (NFKC, caractères invisibles retirés comme INVISIBLES de memoire.js, espaces, caractères de contrôle) et sa forme sans accents ni casse, chiffres en ASCII, pour les refus et les
 -- doublons. Mêmes étapes que propre et plat (supabase/functions/agent/memoire.js).
 create or replace function memoire_propre(t text) returns text language sql immutable set search_path = public as $$
-  select btrim(regexp_replace(regexp_replace(normalize(coalesce(t, ''), NFKC), '[[:cntrl:]]+', ' ', 'g'), '\s+', ' ', 'g'))
+  select btrim(regexp_replace(regexp_replace(regexp_replace(normalize(coalesce(t, ''), NFKC), '[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]', '', 'g'), '[[:cntrl:]]+', ' ', 'g'), '\s+', ' ', 'g'))
 $$;
 create or replace function memoire_plat(t text) returns text language sql immutable set search_path = public as $$
   select lower(regexp_replace(normalize(translate(memoire_propre(t), '๐๑๒๓๔๕๖๗๘๙٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹०१२३४५६७८९’‘', '0123456789012345678901234567890123456789'''''), NFD), '[̀-ͯ]', '', 'g'))
