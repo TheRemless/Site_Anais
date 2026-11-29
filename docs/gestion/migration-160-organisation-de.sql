@@ -1,4 +1,4 @@
--- Migration 160 (lot L4, relecture R375-06, 29.11.2026) : organisation_de(e) ne répond plus qu'à qui voit l'organisation de l'entreprise.
+-- Migration 160 (lot L4, fuite relevée par le garde-fou G3 de la PR 379, 29.11.2026) : organisation_de(e) ne répond plus qu'à qui voit l'organisation de l'entreprise.
 -- Depuis la migration 42, tout compte connecté apprenait à quelle organisation appartient n'importe quelle entreprise dont il connaît
 -- l'identifiant. Désormais, pour un compte (rôle authenticated ou anon) : son organisation, ou toutes pour l'éditeur ; pour une
 -- entreprise d'une autre organisation, la même réponse que pour un identifiant inconnu (null). La clé de service, pg_cron et le

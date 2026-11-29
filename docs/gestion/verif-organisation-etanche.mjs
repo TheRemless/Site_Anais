@@ -1,4 +1,4 @@
-// Vérifie la migration 160 et la correction R375-06 de la 157 sur un Postgres en mémoire : jour_organisation() et organisation_de() ne
+// Vérifie la migration 160 et la correction de la 157 (fuite G3, PR 379) sur un Postgres en mémoire : jour_organisation() et organisation_de() ne
 // répondent plus qu'à qui voit l'organisation. Comptes, organisations et entreprises inventés (sauf Zwald, reprise de la 157).
 //   1. Matrice : 8 appelants x 4 cibles x 2 fonctions, avant (anciennes définitions) et après.
 //   2. Zwald sur 24 instants : pour chaque appelant légitime, les deux fonctions et 13 appelants rendent la même chose avant et après.
@@ -51,7 +51,7 @@ const defOD = (await un("select pg_get_functiondef('organisation_de(uuid)'::regp
 ok(defJO.split("now()").length === 2 && defJO.split("organisation_visible(o.id)").length === 2, "jour_organisation lit now() une fois et organisation_visible() une fois");
 ok(defOD.includes("organisation_visible(x.organisation_id)"), "organisation_de passe par organisation_visible()");
 const NOUVEAU_JO = defJO.replace("now()", "verif.horloge()");
-// Avant la correction : la même définition sans le contrôle (157 d'avant R375-06) ; organisation_de de la migration 42 (retour-160).
+// Avant la correction : la même définition sans le contrôle (157 d'avant la correction G3) ; organisation_de de la migration 42 (retour-160).
 const ANCIEN_JO = NOUVEAU_JO.replace(" AND organisation_visible(o.id)", "").replace(" and organisation_visible(o.id)", "");
 ok(ANCIEN_JO !== NOUVEAU_JO && !ANCIEN_JO.includes("organisation_visible"), "l'ancienne jour_organisation ne diffère que par le contrôle");
 const RETOUR160 = lire(W, "retour-160-organisation-de.sql");
