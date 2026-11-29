@@ -2,6 +2,7 @@
 // Aucune dépendance réseau : la fonction « whatsapp » (index.ts) et les tests (tests/gestion-whatsapp.test.js) l'importent.
 import { OUTILS, OUTILS_UNIFIES, partenairesCites, refDe } from "../agent/outils.js";
 import { consignes, contexteDuJour, blocApprentissages, signe } from "../agent/prompt.js";
+import { blocMemoireEntreprise, blocSouvenirsClient } from "../agent/memoire.js";
 import { jourSemaine, lieuCourt, reglagesAssistant } from "../assistant/calc.js";
 import { lignesReperes, lireTypeDecision, marcheDe, signauxPartenaire } from "./type-contact.js";
 import { descriptionTri, prenomWhatsApp } from "../agent/reglages-agent.js";
@@ -378,7 +379,9 @@ export const langueSure = (l) => (typeof l === "string" && /^[a-z]{2}$/.test(l) 
 // Testé par tests/gestion-whatsapp.test.js : ce que l'on règle pour l'Assistant s'applique aux réponses WhatsApp.
 // `unifie` : l'espace unifié Secret et Taxi, { entreprises: [{ nom, slug, reglages }] } (consignes, agent/prompt.js), ou null.
 // `pays` : organisations.pays (reponse.ts, paysOrganisation) ; il donne la langue locale dite dans les consignes.
-export function promptPreparation({ entreprise, reglages, apprentissages = [], messages = [], nomProfil = "", nomSource = null, client = null, dossier = null, aujourdhui, ton = "", unifie = null, contact = null, prixRepris = true, pays = null }) {
+// `habitudes` : la mémoire de l'entreprise (migration 186, agent_memoire sans client), dans les consignes comme dans l'Assistant.
+// `souvenirs` : ceux du client relié à la conversation, dans le contexte. Vides : le texte d'avant la mémoire, au caractère près.
+export function promptPreparation({ entreprise, reglages, apprentissages = [], messages = [], nomProfil = "", nomSource = null, client = null, dossier = null, aujourdhui, ton = "", unifie = null, contact = null, prixRepris = true, pays = null, habitudes = [], souvenirs = [] }) {
   const ra = reglagesAssistant(reglages);
   // Comme master : le responsable, sinon qui répond sur WhatsApp (Zwald : « Nani »), sinon « l'équipe ».
   const qui = ra.responsable || prenomWhatsApp(reglages) || "l'équipe";
@@ -387,10 +390,10 @@ export function promptPreparation({ entreprise, reglages, apprentissages = [], m
   return {
     qui,
     ra,
-    systeme: consignes({ entreprise, reglages, lieu: ra.lieu, prenomEquipe: qui, unifie, langueLocale: marcheDe(pays).langue }),
+    systeme: consignes({ entreprise, reglages, lieu: ra.lieu, prenomEquipe: qui, unifie, langueLocale: marcheDe(pays).langue, memoire: blocMemoireEntreprise(habitudes, { qui }) }),
     // Les corrections de l'Assistant, puis le ton de Nani (ton.js : ses vraies réponses et ses réécritures), dans le bloc mis en cache.
     appris: [blocApprentissages(apprentissages, { qui, premierMessage: derniersClient, signatures: signe(reglages) ? null : [entreprise, ...((unifie && unifie.entreprises) || []).map((e) => e.nom)].filter(Boolean) }), ton].filter(Boolean).join("\n\n"),
-    contexte: contexteDuJour({ aujourdhui, jour: jourSemaine(aujourdhui), lieuCourt: lieuCourt(ra.lieu), dossier: relie }),
+    contexte: [contexteDuJour({ aujourdhui, jour: jourSemaine(aujourdhui), lieuCourt: lieuCourt(ra.lieu), dossier: relie }), client ? blocSouvenirsClient(souvenirs) : ""].filter(Boolean).join("\n"),
     texte: demandeAgent({ messages, nomProfil, nomSource, client, dossier: relie, qui, entreprise, contact, prixRepris }),
   };
 }

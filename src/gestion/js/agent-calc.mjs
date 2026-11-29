@@ -4,6 +4,7 @@
 //   - la liste des conversations, rangée comme une messagerie ;
 //   - une carte « dossier » vers l'écran « Coller une demande » déjà rempli (la création reste celle de l'outil).
 
+import { souvenirDuResultat } from "./agent-memoire.mjs";
 import { reglesReponse } from "./defauts.mjs";
 import { siegesLus, siegesTotal, detailsAvecSieges, siegesAChoisir as siegesAChoisirCalc } from "./sieges-calc.mjs";
 
@@ -64,6 +65,11 @@ export function filDepuis(messages = [], cartes = []) {
           } catch {
             // résultat illisible : rien à montrer
           }
+        }
+        // Un souvenir retenu (outil retenir, migration 186) : « Retenu : … » avec Oublier, refait à chaque ouverture.
+        if (b.type === "tool_result" && outils.get(b.tool_use_id) === "retenir" && !b.is_error) {
+          const sv = souvenirDuResultat(b.content);
+          if (sv) items.push({ genre: "souvenir", souvenir: sv, t });
         }
         // Les vouchers trouvés (trouver_vouchers, agent-vouchers.mjs) : les cartes se refont à chaque ouverture, avec les données du moment.
         if (b.type === "tool_result" && outils.get(b.tool_use_id) === "trouver_vouchers" && !b.is_error) {

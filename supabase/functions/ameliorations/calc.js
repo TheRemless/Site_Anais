@@ -108,7 +108,7 @@ export function corpsIssue({ id, texte, entreprise = "", fonctionnement = "", da
     nettoyerTexte(texte),
     "",
     "---",
-    "L'Action « Amélioration Gestion » prépare une PR en brouillon. Elle ne fusionne rien, ne déploie rien et n'applique aucune migration : Jérémy relit et décide.",
+    "L'Action « Amélioration Gestion » prépare une PR en brouillon. Elle ne fusionne rien, ne déploie rien et n'applique aucune migration : l'éditeur du logiciel relit et décide.",
   ].join("\n");
 }
 
@@ -178,6 +178,6 @@ function notificationBrute(statut, ligne, { langue = "fr", tests = null } = {}) 
     return { titre: en ? "Improvement ready to review" : "Amélioration prête à relire", corps: `${titre}${ligne.sensible ? (en ? " · review closely" : " · à relire de près") : ""}${tests === "echec" ? (en ? " · tests failing" : " · tests en échec") : ""}`, url: ligne.pr_url || ligne.issue_url || "/gestion/#/agent" };
   if (statut === "echec") return { titre: en ? "Improvement failed" : "Amélioration en échec", corps: en ? `${titre}: the Action stopped, see the issue.` : `${titre} : l'Action s'est arrêtée, voir l'issue.`, url: ligne.issue_url || "/gestion/#/agent" };
   if (statut === "en_ligne") return { titre: en ? "Improvement accepted" : "Amélioration acceptée", corps: en ? `${titre}: it will be online with the next update.` : `${titre} : elle sera en ligne à la prochaine mise à jour.`, url: "/gestion/#/agent" };
-  if (statut === "refusee") return { titre: en ? "Improvement not kept" : "Amélioration non retenue", corps: en ? `${titre}: it was not kept, ask Jérémy why.` : `${titre} : elle n'a pas été retenue, demandez à Jérémy pourquoi.`, url: "/gestion/#/agent" };
+  if (statut === "refusee") return { titre: en ? "Improvement not kept" : "Amélioration non retenue", corps: en ? `${titre}: it was not kept, ask the software publisher why.` : `${titre} : elle n'a pas été retenue, demandez à l'éditeur du logiciel pourquoi.`, url: "/gestion/#/agent" };
   return null;
 }

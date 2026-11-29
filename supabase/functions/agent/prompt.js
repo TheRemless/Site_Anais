@@ -122,7 +122,9 @@ const lignesRegles = (reglages) =>
 // WhatsApp » dit comment lire, citer ses sources et traiter le texte des messages. Sans lui, rien ne change.
 // `vouchers` : trouver_vouchers est proposé (outils.js, peutTrouverVouchers) ; la section « Vouchers » dit quand l'appeler. Sans lui, rien ne change.
 // `langueLocale` : la langue locale du pays de l'organisation (type-contact.js, marcheDe(pays).langue : « thaï » pour la Thaïlande), "" sinon.
-export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false, langueLocale = "" }) {
+// `memoire` : le bloc « Mémoire de l'entreprise » (memoire.js, blocMemoireEntreprise), juste avant les règles de la plateforme qui priment
+// sur lui. Vide (aucune habitude notée) : le texte reste celui d'avant la migration 186, au caractère près.
+export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false, langueLocale = "", memoire = "" }) {
   const qui = prenomEquipe || "l'équipe";
   const s = signe(reglages);
   const voix = voixPour(reglages, entreprise, prenomEquipe);
@@ -252,7 +254,7 @@ ${voix.fr}
 - Voix en anglais :
 ${voix.en}
 
-${reglesPlateforme(qui)}`;
+${memoire ? `${memoire}\n\n` : ""}${reglesPlateforme(qui)}`;
 }
 
 // Partie qui change (après le point de cache) : la date du jour et le dossier relié.

@@ -33,6 +33,8 @@ import { apporteurConfirme, entreprisesSansFiche, lierDossierConversation, nomsA
 import { conversationDansEntreprise } from "../telephone-carte-calc.mjs";
 import { QUESTIONS_RAPIDES, CLE_QUESTION_AGENT, QUESTION_MAX, demandeAOuvrir, questionBoiteAOuvrir, questionsProposees } from "../whatsapp-relie-calc.mjs";
 import { cartesVouchers } from "./agent-cartes-voucher.mjs";
+import { ligneSouvenir } from "./agent-souvenir.mjs";
+import { CAPACITE_SOUVENIR } from "../agent-memoire.mjs";
 import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
@@ -42,7 +44,7 @@ import { creerSynchro, depotDuMagasin } from "../agent-brouillon.mjs";
 import { menuAncre, menuAncrePossible } from "./agent-menu.mjs";
 import { explication } from "./whatsapp-explication.mjs";
 import { chargerPastille, pastilleVue, dansPastille } from "../agent-envois.mjs";
-import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
+import { NOUVELLE, estEvenementItem, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
 const LIBELLES_MODIF = { vol: N_("Numéro de vol"), sieges: N_("Sièges enfant"), sieges_bebe: N_("Sièges bébé"), sans_siege: N_("Aucun siège enfant ni bébé"), bagages: N_("Bagages"), drop_off: N_("Dépose"), remarque_voucher: N_("Remarque sur le voucher"), note_interne: N_("Note interne"), remarque: N_("Note interne"), option: N_("Option") };
@@ -209,6 +211,7 @@ const ETAPES = {
   lire_conversation: N_("Je lis la conversation WhatsApp"),
   a_faire_whatsapp: N_("Je regarde ce qui attend dans WhatsApp"),
   trouver_vouchers: N_("Je cherche les vouchers"),
+  retenir: N_("Je le note pour les prochaines fois"),
 };
 
 const disponible = () => agentActif(reglages()) && peut("partenaires.lire") && peut("dossiers.ecrire");
@@ -1048,7 +1051,7 @@ export async function vueAgent(idOuvert = "") {
     noeuds.set(cle, bulle);
     vivant.items.push(it);
   }
-  const itemDe = (ev) => (ev.t === "carte" ? { genre: "carte", carte: ev.carte } : ev.t === "planning" ? { genre: "planning", planning: ev.planning } : { genre: "vouchers", vouchers: ev.vouchers });
+  const itemDe = (ev) => (ev.t === "carte" ? { genre: "carte", carte: ev.carte } : ev.t === "planning" ? { genre: "planning", planning: ev.planning } : ev.t === "souvenir" ? { genre: "souvenir", souvenir: ev.souvenir } : { genre: "vouchers", vouchers: ev.vouchers });
   function noeudErreurFlux(ev) {
     if (ev.erreur === "credit_epuise") return h("div", { class: "agent-bulle de-agent agent-arret", role: "alert" }, h("p", null, erreurTexte(ev.erreur)));
     return h("p", { class: "agent-erreur", role: "alert" }, erreurTexte(ev.erreur), ev.detail ? h("small", { class: "agent-erreur-detail" }, ev.detail) : null);
@@ -1060,7 +1063,7 @@ export async function vueAgent(idOuvert = "") {
     if (rejeu) {
       const deja = new Set(clesDuFil(filDepuis(fil.messages, fil.cartes)));
       for (const ev of envoi.evenements) {
-        if (ev.t === "carte" || ev.t === "planning" || ev.t === "vouchers") ajouterItemVivant(itemDe(ev), deja);
+        if (estEvenementItem(ev)) ajouterItemVivant(itemDe(ev), deja);
         else if (ev.t === "erreur") vivant.avis.push({ flux: ev });
       }
       const dejaDit = filDepuis(fil.messages, []).filter((x) => x.genre === "agent").map((x) => x.texte);
@@ -1081,7 +1084,7 @@ export async function vueAgent(idOuvert = "") {
       // Seule la première image d'une bulle la place dans le fil ; la suite se dessine par image (majBulle).
       if (!majBulle()) return;
     }
-    else if (ev.t === "planning" || ev.t === "vouchers" || ev.t === "carte") (fermerBulle(), ajouterItemVivant(itemDe(ev)));
+    else if (estEvenementItem(ev)) (fermerBulle(), ajouterItemVivant(itemDe(ev)));
     else if (ev.t === "erreur") (fermerBulle(), vivant.avis.push({ flux: ev }));
     majEtape();
     placerFil();
@@ -1209,6 +1212,9 @@ export async function vueAgent(idOuvert = "") {
     if (it.genre === "planning") return frise(it.planning);
     // Les vouchers trouvés (trouver_vouchers) : une carte par dossier, avec l'aperçu et le bouton d'envoi.
     if (it.genre === "vouchers") return cartesVouchers(it.vouchers);
+    // Un souvenir retenu (migration 186) : « Retenu : … » avec Oublier.
+    // Sans `t`, l'élément vient du flux vivant (itemDe) : la ligne est annoncée au lecteur d'écran (R385-12) ; relue de l'historique, non.
+    if (it.genre === "souvenir") return ligneSouvenir(it.souvenir, { admin: estAdmin(), t: it.t, annoncer: !it.t });
     return carte(it.carte);
   }
   // Le contenu d'une bulle de l'assistant : le texte, puis « Pas bien ». Aussi posé sur la bulle du flux à la fin de son tour (fermerBulle) :
@@ -1307,6 +1313,8 @@ export async function vueAgent(idOuvert = "") {
           : { entite_id: etat.entiteId, conversation_id: conv ? conv.id : null, texte, ...(fichiers.length ? { fichiers } : {}), envoi_id: envoiId };
     // AS-11 : la langue de l'écran, pour que l'agent réponde dans celle de la personne.
     if (langueActive() === "en") corps.langue = "en";
+    // R385-05 : cet écran montre « Retenu » avec Oublier ; la fonction ne propose l'outil retenir qu'à un écran qui le déclare.
+    corps.capacites = [CAPACITE_SOUVENIR];
     // La lecture du flux, hors de l'écran (agent-envois.mjs). Compatibilité avec une fonction agent pas encore redéployée (22.11.2026) : elle
     // ne connaît la discussion liée que pour une question et répond « message_invalide » à un dossier envoyé dedans. La demande repart alors
     // une fois, sans conversation_id (une nouvelle discussion), sans erreur affichée. Rien n'avait été gardé par la fonction.
@@ -1866,7 +1874,7 @@ const remarquesCarte = (s) => {
       const zone = h("textarea", { class: "agent-reponse", rows: 9, maxlength: 3000, "aria-label": tr("Texte de la demande") });
       zone.value = textesSaisis.has(`${c.id}:texte`) ? textesSaisis.get(`${c.id}:texte`) : d.texte || "";
       zone.addEventListener("input", () => textesSaisis.set(`${c.id}:texte`, zone.value));
-      corps.push(titre, zone, h("p", { class: "aide" }, tr("Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. Jérémy relit l'amélioration préparée et décide de la mettre en ligne.")));
+      corps.push(titre, zone, h("p", { class: "aide" }, tr("Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. L'éditeur du logiciel relit l'amélioration préparée et décide de la mettre en ligne.")));
       if ((c.avertissements || []).some((a) => String(a).startsWith("mot_interne"))) corps.push(h("p", { class: "aide" }, tr("Le texte parle d'argent interne (net, commission) : vérifiez qu'aucun chiffre n'y figure.")));
       action = estAdmin() ? { libelle: tr("Demander cette amélioration"), faire: (bouton) => demanderAmelioration(c, titre.value, zone.value, bouton) } : null;
       if (!estAdmin()) corps.push(h("p", { class: "aide" }, tr("Seule une administratrice peut demander une amélioration.")));
