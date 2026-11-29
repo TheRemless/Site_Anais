@@ -165,7 +165,8 @@ export function confirmerVoucherWhatsApp(x, { conversation: c, fichier, legende 
       fen,
       h("p", { class: "aide" }, tr("L'image part du numéro de l'entreprise dans cette conversation seulement. Vous la verrez aussi dans WhatsApp sur votre téléphone.")),
       etatEnvoi,
-      h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), envoyer)
+      // WA-12 : Annuler et Envoyer collés en bas de la fenêtre, toujours visibles quelle que soit la hauteur de l'écran.
+      h("div", { class: "barre-modal" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), envoyer)
     ),
     { protege: false, ferme: () => avantNavigation && avantNavigation() }
   );

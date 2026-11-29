@@ -587,7 +587,7 @@ input.couleur { width: 72px; padding: 2px; }
 /* Voucher envoyé dans la conversation WhatsApp du client (voucher-whatsapp.mjs) : destinataire, image plus petite, message modifiable. */
 .wa-voucher .wa-voucher-a { margin: 0 0 12px; overflow-wrap: anywhere; }
 .wa-voucher .wa-voucher-numero { color: var(--texte-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wa-voucher .envoi-apercu img { max-height: 34vh; }
+.wa-voucher .envoi-apercu img { max-height: min(34vh, 220px); }
 .wa-voucher .champ { margin: 14px 0 0; }
 .wa-voucher .champ .aide { margin: 4px 0 0; }
 .wa-voucher .champ .aide.erreur-form { color: var(--danger); }

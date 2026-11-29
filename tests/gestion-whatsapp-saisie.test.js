@@ -222,3 +222,10 @@ test("WA-03 : champ compact sur écran bas, outils en icônes dans une colonne �
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /"aria-label": tr\("Ouvrir dans WhatsApp"\), title: tr\("Ouvrir dans WhatsApp"\)/, "icône seule : le nom reste lu et en infobulle");
 });
+
+test("WA-12 : envoi du voucher dans la conversation, Annuler et Envoyer collés en bas de la fenêtre, aperçu de 220 px au plus", () => {
+  const v = lire("src/gestion/js/views/voucher-whatsapp.mjs");
+  assert.match(v, /h\("div", \{ class: "barre-modal" \}, h\("button", \{ class: "secondaire", type: "button", onclick: \(\) => fermer\(\) \}, tr\("Annuler"\)\), envoyer\)/);
+  assert.match(lire("src/gestion/css/app.css"), /\.wa-voucher \.envoi-apercu img \{ max-height: min\(34vh, 220px\); \}/);
+  assert.match(lire("src/gestion/css/app.css"), /\.barre-modal \{ position: sticky; bottom: 0;/);
+});
