@@ -341,6 +341,7 @@ const JOUR = {
   whatsapp_nuit_cle: "classe c : nuit 22:00-06:00 à Bangkok, miroir de js/whatsapp-nuit-calc.mjs et fn/whatsapp/nuit.js ; audit TE-5, lot à part",
   whatsapp_nuit_motif: "classe c : même nuit (TE-5)",
   notification_fin_silence: "PR 382 (L19) : heure locale lue dans le fuseau de l'organisation",
+  controler_fuseau_organisation: "PR 382 (L19, migration 178) : validation du fuseau à l'écriture, lit now() at time zone sans dater ; double le déclencheur organisations_fuseau_valide de la 157",
 };
 const INSTANT_RAISONS = {
   horodatage: "horodatage de création, de modification ou d'action, en UTC",
@@ -368,6 +369,10 @@ const INSTANT = {
   notifications_a_distribuer: "file", notifications_distribuees: "file", notifier: "file", prendre_agent_conversation_envoi: "verrou",
   purger_notifications: "purge", reessayer_agent_reponse: "verrou", whatsapp_attribuer: "horodatage", whatsapp_garder_brouillon: "horodatage",
   whatsapp_marquer: "horodatage", whatsapp_notes_poser: "horodatage",
+  // PR 382 à sa tête caa38220 (migration 177) et PR 385 (migration 186, mémoire de l'assistant). Les migrations 159 (378), 166 (373) et 176 (381)
+  // ne lisent l'horloge que dans des fonctions déjà classées. 187 à 189 sont réservées et pas encore écrites : la PR fusionnée en second rejoue ce contrôle.
+  archiver_notifications: "horodatage", marquer_notifications_lues_groupe: "horodatage", signaler_presence: "horodatage",
+  memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
 const HORLOGE = /\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(|statement_timestamp\s*\(|transaction_timestamp\s*\(|localtimestamp|localtime|current_time|current_date|timeofday\s*\()/i;
