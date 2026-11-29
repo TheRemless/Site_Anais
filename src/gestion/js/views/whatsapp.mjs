@@ -929,13 +929,19 @@ async function lienPhoto(media, { neuf = false } = {}) {
 }
 // La photo en grand, par-dessus la conversation (visionneuse.mjs) : on revient exactement où on lisait.
 let agrandissement = false;
+// Les photos d'un fil (médias « image » lisibles, messages non supprimés), dans l'ordre (WA-13).
+export const photosDuFil = (messages = []) => messages.filter((m) => !m.supprime_le && !estLocal(m)).flatMap((m) => (m.medias || []).filter((x) => etatMedia(x) === "image"));
 async function agrandirPhoto(media, alt) {
   // Un second toucher pendant la lecture du lien n'ouvre pas une deuxième photo.
   if (agrandissement) return;
   agrandissement = true;
   const lien = await lienPhoto(media).finally(() => (agrandissement = false));
   if (!lien) return toast(etat.store.mode === "demo" ? tr("Aperçu indisponible en démonstration.") : tr("Ce fichier n'est plus disponible."), true);
-  ouvrirVisionneuse({ src: lien, alt, original: /^https:/.test(lien) ? lien : null });
+  // WA-13 : toutes les photos lisibles de la conversation affichée, dans l'ordre du fil ; on ouvre sur celle touchée.
+  const photos = filAffiche ? photosDuFil(filAffiche.messages) : [];
+  const index = photos.findIndex((m) => m.chemin === media.chemin);
+  const liste = index < 0 ? null : photos.map((m) => ({ alt: m.legende || tr("Photo envoyée par le client"), nom: m.nom || `photo-${String(m.chemin || "").split("/").pop()}`, lien: () => lienPhoto(m), telecharger: () => (etat.store.mode === "demo" ? lienPhoto(m) : etat.store.whatsappLienMedia(m, { telecharger: true })) }));
+  ouvrirVisionneuse({ src: lien, alt, original: /^https:/.test(lien) ? lien : null, liste, index: Math.max(0, index) });
 }
 function blocMedia(media) {
   const e = etatMedia(media);

@@ -2645,6 +2645,27 @@ button.agent-joint { cursor: pointer; }
 .visionneuse-original { display: inline-flex; align-items: center; min-height: 44px; color: #fff; text-decoration: underline; }
 .visionneuse-cadre { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 8px 12px; }
 .visionneuse-image { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; touch-action: pinch-zoom; }
+/* WA-13 : compteur, Télécharger, précédente et suivante (44 px, sur les côtés, masquées aux bornes), zoom au double clic. */
+.visionneuse-outils { display: inline-flex; align-items: center; gap: 8px; }
+.visionneuse-compteur { color: #fff; font-size: var(--texte-s); font-variant-numeric: tabular-nums; min-width: 4.5em; text-align: right; }
+.visionneuse-telecharger { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 22px; background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 600; text-decoration: none; }
+.visionneuse-telecharger[hidden] { display: none; }
+.visionneuse-nav { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px; background: rgba(255, 255, 255, 0.16); color: #fff; }
+.visionneuse-nav.precedente { left: calc(12px + env(safe-area-inset-left)); }
+.visionneuse-nav.suivante { right: calc(12px + env(safe-area-inset-right)); }
+.visionneuse-nav:disabled { visibility: hidden; }
+.visionneuse-nav:hover, .visionneuse-telecharger:hover, .visionneuse-fermer:hover { background: rgba(255, 255, 255, 0.26); }
+.visionneuse.plusieurs .visionneuse-cadre { padding: 0 72px 12px; touch-action: pan-y pinch-zoom; }
+.visionneuse-image { transition: transform 0.15s ease; cursor: zoom-in; }
+.visionneuse-image.zoom { transform: scale(2); cursor: zoom-out; }
+.visionneuse .visionneuse-cadre:has(.zoom) { overflow: auto; }
+@media (max-width: 640px) {
+  .visionneuse.plusieurs .visionneuse-cadre { padding: 0 8px 72px; }
+  .visionneuse-nav { top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); transform: none; }
+  .visionneuse-telecharger span { display: none; }
+  .visionneuse-telecharger { width: 44px; padding: 0; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .visionneuse-image { transition: none; } }
 .wa-vignette-vide { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 220px; max-width: 100%; height: 140px; border-radius: 10px; background: var(--surface-2); color: var(--texte-2); font-size: 0.82rem; font-weight: 500; text-align: center; padding: 8px; }
 .wa-fichier button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .wa-media-absent { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); color: var(--texte-2); font-size: 0.86rem; }

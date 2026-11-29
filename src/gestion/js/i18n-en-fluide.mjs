@@ -65,4 +65,8 @@ export const EN_FLUIDE = {
   "Envoyer le message (ordinateur)": "Send the message (computer)",
   "Aller à la ligne": "New line",
   "Envoyer, même sur une tablette": "Send, even on a tablet",
+  // WA-13, visionneuse.
+  "Photo précédente": "Previous photo",
+  "Photo suivante": "Next photo",
+  "{n} sur {total}": "{n} of {total}",
 };
