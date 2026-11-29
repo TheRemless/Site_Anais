@@ -107,7 +107,7 @@ function blocMessageNuit(r) {
     { class: "wa-nuit" },
     h("h3", null, tr("Message de nuit")),
     h("label", { class: "case", for: "wa-nuit-active" }, caseNuit, tr("Répondre automatiquement la nuit")),
-    h("p", { class: "aide" }, tr("Quand le téléphone de Nani est en mode avion, Gestion envoie ce message à un client ou à un inconnu qui écrit pendant ces heures (heure de Thaïlande). Une seule fois par personne et par nuit, jamais à un Contact personnel, un partenaire ou un apporteur, ni si l'équipe a déjà répondu cette nuit-là.")),
+    h("p", { class: "aide" }, tr("Quand le téléphone de Nani est en mode avion, Gestion envoie ce message à une personne qui écrit pour la première fois pendant ces heures (heure de Thaïlande). Jamais à quelqu'un qui a déjà écrit ou à qui l'équipe a déjà écrit, à un Contact personnel, un partenaire ou un apporteur.")),
     h(
       "div",
       { class: "wa-nuit-heures" },

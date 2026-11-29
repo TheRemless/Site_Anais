@@ -44,13 +44,16 @@ export function envoiEnDoute(messages, maintenant = Date.now()) {
   return liste.length ? liste[liste.length - 1] : null;
 }
 
-// Une réponse préparée restée « envoi » à l'écran alors que son message est confirmé (Telnyx l'a pris) : la boîte n'a pas encore relu la
-// proposition, ou son solde a échoué. Rien à vérifier. Un envoi encore sans résultat dans la conversation garde la carte.
+// Une réponse préparée restée « envoi » à l'écran alors que SON message est confirmé (Telnyx l'a pris) : la boîte n'a pas encore relu la
+// proposition, ou son solde a échoué. Rien à vérifier. Le message est reconnu à son texte (celui de la proposition, ou celui envoyé depuis cet
+// écran) : un voucher ou un autre envoi confirmé ne vaut pas pour elle. Un envoi encore incertain dans la conversation garde la carte.
 const CONFIRMES = new Set(["envoye", "remis", "lu"]);
-export function envoiConfirme(p, messages) {
+export function envoiConfirme(p, messages, texteEnvoye) {
   const depuis = Date.parse((p && p.cree_le) || "");
+  const textes = new Set([p && p.texte, texteEnvoye].map((t) => String(t || "").trim()).filter(Boolean));
   const envois = (messages || []).filter((m) => m && m.origine === "gestion" && !m.automatique && Date.parse(m.envoye_le) >= depuis);
-  return envois.some((m) => CONFIRMES.has(m.statut_envoi)) && !envois.some((m) => m.statut_envoi === "envoi");
+  const incertain = envois.some((m) => m.statut_envoi === "envoi" || (m.statut_envoi === "echec" && m.erreur_envoi === "sans_confirmation"));
+  return !incertain && envois.some((m) => m.type === "text" && CONFIRMES.has(m.statut_envoi) && textes.has(String(m.texte || "").trim()));
 }
 
 // Libellé discret du statut d'un message sortant, sous la bulle. Rien pour un message du client ou sans statut connu.
