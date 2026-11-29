@@ -54,7 +54,8 @@ import { MESSAGES_MAX as MESSAGES_MAX_WA, MODES_DEMANDE as MODES_WA, QUESTION_MA
 import { decisionItineraire, ligneItineraire } from "./itineraire.js";
 import { blocFichier, fichiersRetenus, historiquePourClaude, contenuPourClaude, titreFichiers, verifierPieces } from "./fichiers.js";
 import { fonctionAbsente, ligneAuteur, lirePrise, prenomProfil, proprietaireSuite } from "./equipe.js";
-import { dateBangkok, debutJourBangkok, jourSemaine, lieuCourt, reglagesAssistant } from "../assistant/calc.js";
+import { dateOrganisation, debutJourOrganisation, jourSemaine, lieuCourt, reglagesAssistant } from "../assistant/calc.js";
+import { lireContexteEntite } from "../_socle/contexte.js";
 import { lieuxDuCatalogue, lireSituer, nomPourRecherche, parametresSituer, promptSituer, validerSituer } from "../assistant/itineraire.js";
 import { avecAutomatique } from "../whatsapp/automatique.js";
 
@@ -174,6 +175,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const URL_SB = Deno.env.get("SUPABASE_URL")!;
   const sb = createClient(URL_SB, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: autorisation } }, auth: { persistSession: false } });
   const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  // Jour de l'organisation de l'entreprise (lot L4) : échanges du jour et « aujourd'hui » lu par l'agent. Lu en même temps que la session.
+  const contexteJourLu = lireContexteEntite(admin, entiteId).then((c) => ({ c, erreur: null }), (err) => {
+    console.error("agent : contexte de l'organisation", String((err as Error)?.message || err).slice(0, 200));
+    return { c: null, erreur: String((err as Error)?.message || err) };
+  });
   const { data: qui, error: errQui } = await sb.auth.getUser();
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
   const userId = qui.user.id;
@@ -199,7 +205,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const [regl, perms, echanges, mois, ent, budget, editeurs, organisations] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
-    admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("usage", "agent").gte("cree_le", debutJourBangkok()),
+    contexteJourLu.then(({ c, erreur }) => (c ? admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("usage", "agent").gte("cree_le", debutJourOrganisation(c)) : { count: null, error: { message: `contexte : ${erreur}` } })),
     // Le plafond du mois compte toute la dépense de l'assistant (tous usages, toutes personnes) : il protège le crédit.
     admin.rpc("assistant_cout_depuis", { debut: debutMois() }),
     sb.from("entites").select("nom, organisation_id, slug").eq("id", entiteId).maybeSingle(),
@@ -1090,7 +1096,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   };
 
   const ra = reglagesAssistant(reglages);
-  const aujourdhui = dateBangkok();
+  const aujourdhui = dateOrganisation((await contexteJourLu).c);
   let dossierRelie = null;
   if (conv!.dossier_id) {
     const d = await sb.from("dossiers").select("id, ref").eq("id", conv!.dossier_id).maybeSingle();

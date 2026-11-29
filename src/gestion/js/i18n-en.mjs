@@ -4806,3 +4806,7 @@ for (const [k, v] of Object.entries(EN_FLUIDE)) if (!(k in EN)) EN[k] = v;
 // L'Assistant qui tient quand on change de fenêtre (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_ASSISTANT_FLUIDE } from "./i18n-en-assistant-fluide.mjs";
 for (const [k, v] of Object.entries(EN_ASSISTANT_FLUIDE)) if (!(k in EN)) EN[k] = v;
+
+// Contexte d'organisation (lot L4, migration 157) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_CONTEXTE } from "./i18n-en-contexte.mjs";
+for (const [k, v] of Object.entries(EN_CONTEXTE)) if (!(k in EN)) EN[k] = v;
