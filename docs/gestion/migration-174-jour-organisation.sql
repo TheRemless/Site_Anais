@@ -7,44 +7,13 @@
 -- propriétaire et les droits) sauf la source du jour. verif-jour-organisation.mjs compare pg_get_functiondef et proacl avant et après.
 -- Aucune date déjà enregistrée n'est réécrite. Aucune tâche pg_cron ne lit le jour en SQL : rappels-auto et whatsapp-reprise appellent
 -- des fonctions edge qui lisent déjà le fuseau de l'organisation (fn/rappels/calc.js) ; leur heure ne change pas.
--- Après la migration 157 (jour_organisation). Rejouable sans effet. Retour : retour-174-jour-organisation.sql (à passer AVANT
--- retour-157, qui retire jour_organisation dont jour_entite dépend). Contrôle : verif-jour-organisation.mjs (PGlite).
+-- Le jour vient de jour_organisation(organisation_de(entreprise)) : les deux sont ouvertes aux connectés (migration 157 pour la première),
+-- donc utilisables aussi par corriger_commission, qui tourne avec les droits de l'appelant. Le fuseau est contrôlé par la 157.
+-- Après la migration 157. Rejouable sans effet. Retour : retour-174-jour-organisation.sql (à passer AVANT retour-157, qui retire
+-- jour_organisation : les fonctions en plpgsql qui l'appellent échoueraient à l'appel). Contrôle : verif-jour-organisation.mjs (PGlite).
 begin;
 
--- 1. Le fuseau de l'organisation devient porteur : un nom inconnu ferait échouer chaque facture. Il doit être un nom de la base des fuseaux
--- (« Asia/Bangkok », « Europe/Lisbon », « UTC »), comme ceux que l'écran propose. Les lignes existantes ne sont pas relues ici.
-create or replace function controler_fuseau_organisation() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if not exists (select 1 from pg_timezone_names z where z.name = new.fuseau) then
-    raise exception 'Fuseau horaire inconnu : %', new.fuseau using errcode = '22023';
-  end if;
-  return new;
-end
-$$;
-revoke all on function controler_fuseau_organisation() from public, anon, authenticated;
-drop trigger if exists controler_fuseau_organisation on organisations;
-create trigger controler_fuseau_organisation before insert or update of fuseau on organisations
-  for each row execute function controler_fuseau_organisation();
-
--- 2. Le jour d'une entreprise : celui de son organisation (jour_organisation, migration 157). Ouverte aux comptes connectés parce que
--- corriger_commission tourne avec les droits de l'appelant ; elle refuse une entreprise d'une autre organisation (le fuseau d'autrui ne
--- se lit pas). Sans utilisateur (clé de service, pg_cron), elle répond pour toute entreprise. Entreprise inconnue : UTC, comme jour_organisation.
-create or replace function jour_entite(p_entite uuid) returns date
-language plpgsql stable security definer set search_path = public as $$
-declare
-  org uuid := organisation_de(p_entite);
-begin
-  if auth.uid() is not null and org is distinct from mon_organisation() then
-    raise exception 'Entreprise d''une autre organisation' using errcode = '42501';
-  end if;
-  return jour_organisation(org);
-end
-$$;
-revoke all on function jour_entite(uuid) from public, anon;
-grant execute on function jour_entite(uuid) to authenticated;
-
--- 3. Facture pour la fiduciaire : « date de réception dans le futur » et date de l'avoir par défaut, au jour de l'entreprise du service.
+-- 1. Facture pour la fiduciaire : « date de réception dans le futur » et date de l'avoir par défaut, au jour de l'entreprise du service.
 CREATE OR REPLACE FUNCTION public.emettre_facture_fiduciaire(p_res uuid, p_date date DEFAULT NULL::date, p_attendu text DEFAULT NULL::text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -96,13 +65,13 @@ begin
 
   if genre = 'facture' then
     -- Une facture prend la date de réception, jamais une date à venir (faute de frappe : le numéro porterait la mauvaise année).
-    if c.date_cible > jour_entite(r.entite_id) then raise exception 'La date de réception (%) est dans le futur : corrigez-la avant de facturer', c.date_cible; end if;
+    if c.date_cible > jour_organisation(organisation_de(r.entite_id)) then raise exception 'La date de réception (%) est dans le futur : corrigez-la avant de facturer', c.date_cible; end if;
     jour := c.date_cible;
   else
-    jour := coalesce(p_date, jour_entite(r.entite_id));
+    jour := coalesce(p_date, jour_organisation(organisation_de(r.entite_id)));
     select * into precedente from fiduciaire_factures f where f.reservation_id = p_res and f.type = 'facture'
       and (f.destinataire_id = c.destinataire_id or (f.destinataire_id is null and f.destinataire->>'nom' = nom)) order by f.created_at desc limit 1;
-    if jour > jour_entite(r.entite_id) or (precedente.id is not null and jour < precedente.date_facture) then raise exception 'La date de l''avoir doit se situer entre la date de la facture et aujourd''hui'; end if;
+    if jour > jour_organisation(organisation_de(r.entite_id)) or (precedente.id is not null and jour < precedente.date_facture) then raise exception 'La date de l''avoir doit se situer entre la date de la facture et aujourd''hui'; end if;
   end if;
 
   select * into num from fiduciaire_prochain_numero(genre, jour, case when genre = 'avoir' then g->>'prefixe_avoir' else g->>'prefixe_facture' end);
@@ -114,7 +83,7 @@ begin
 end
 $function$;
 
--- 4. Avoir d'annulation : date par défaut et borne « aujourd'hui » au jour de l'entreprise de la facture.
+-- 2. Avoir d'annulation : date par défaut et borne « aujourd'hui » au jour de l'entreprise de la facture.
 CREATE OR REPLACE FUNCTION public.annuler_facture_fiduciaire(p_res uuid, p_date date DEFAULT NULL::date, p_destinataire text DEFAULT NULL::text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -144,8 +113,8 @@ begin
   cle := coalesce(derniere.destinataire_id::text, 'nom:' || coalesce(derniere.destinataire->>'nom', ''));
   select coalesce(sum(f.montant), 0) into total from fiduciaire_factures f where f.reservation_id = p_res and coalesce(f.destinataire_id::text, 'nom:' || coalesce(f.destinataire->>'nom', '')) = cle;
   if total <= 0 then raise exception 'Rien à annuler : le total facturé pour ce service est déjà à zéro'; end if;
-  jour := coalesce(p_date, jour_entite(derniere.entite_id));
-  if jour > jour_entite(derniere.entite_id) or jour < derniere.date_facture then raise exception 'La date de l''avoir doit se situer entre la date de la facture et aujourd''hui'; end if;
+  jour := coalesce(p_date, jour_organisation(organisation_de(derniere.entite_id)));
+  if jour > jour_organisation(organisation_de(derniere.entite_id)) or jour < derniere.date_facture then raise exception 'La date de l''avoir doit se situer entre la date de la facture et aujourd''hui'; end if;
   select * into num from fiduciaire_prochain_numero('avoir', jour, fiduciaire_reglages(derniere.entite_id)->>'prefixe_avoir');
   insert into fiduciaire_factures (entite_id, entite_slug, reservation_id, type, annee, seq, numero, date_facture, montant, devise, libelle, cas, destinataire, destinataire_id, emetteur, avoir_de, avoir_de_numero)
   values (derniere.entite_id, derniere.entite_slug, p_res, 'avoir', num.o_annee, num.o_seq, num.o_numero, jour, -total, derniere.devise, derniere.libelle, derniere.cas, derniere.destinataire, derniere.destinataire_id, derniere.emetteur, derniere.id, derniere.numero)
@@ -154,7 +123,7 @@ begin
 end
 $function$;
 
--- 5. Mention d'envoi : « pas dans le futur » au jour de l'entreprise de chaque facture (plusieurs entreprises possibles dans un appel).
+-- 3. Mention d'envoi : « pas dans le futur » au jour de l'entreprise de chaque facture (plusieurs entreprises possibles dans un appel).
 CREATE OR REPLACE FUNCTION public.marquer_envoyee_fiduciaire(p_ids uuid[], p_date date)
  RETURNS integer
  LANGUAGE plpgsql
@@ -165,7 +134,7 @@ declare
   f fiduciaire_factures;
   n integer := 0;
 begin
-  if p_date is not null and exists (select 1 from fiduciaire_factures x where x.id = any (p_ids) and p_date > jour_entite(x.entite_id)) then raise exception 'La date d''envoi ne peut pas être dans le futur'; end if;
+  if p_date is not null and exists (select 1 from fiduciaire_factures x where x.id = any (p_ids) and p_date > jour_organisation(organisation_de(x.entite_id))) then raise exception 'La date d''envoi ne peut pas être dans le futur'; end if;
   for f in select * from fiduciaire_factures where id = any (p_ids) for update loop
     if not a_permission(f.entite_id, 'fiduciaire.preparer') then raise exception 'Droit insuffisant' using errcode = '42501'; end if;
     if (p_date is null or f.envoyee_le is not null) and not a_permission(f.entite_id, 'fiduciaire.gerer') then
@@ -178,7 +147,7 @@ begin
 end
 $function$;
 
--- 6. Faits des statistiques : sans jour donné, le jour de l'entreprise analysée. Un défaut de paramètre ne peut pas lire l'entreprise :
+-- 4. Faits des statistiques : sans jour donné, le jour de l'entreprise analysée. Un défaut de paramètre ne peut pas lire l'entreprise :
 -- il passe à null et la fonction le remplit après le contrôle des droits. L'écran envoie toujours son jour : rien ne change pour lui.
 CREATE OR REPLACE FUNCTION public.analyse_faits(e uuid, debut date, fin date, jour date DEFAULT NULL::date, parties text[] DEFAULT NULL::text[])
  RETURNS jsonb
@@ -194,7 +163,7 @@ begin
   if not (a_permission(e, 'analytics.voir') and a_permission(e, 'finances.voir')) then
     raise exception 'Droit insuffisant pour voir les analyses' using errcode = '42501';
   end if;
-  jour := coalesce(jour, jour_entite(e));
+  jour := coalesce(jour, jour_organisation(organisation_de(e)));
   nets := a_permission(e, 'partenaires.nets');
   select coalesce(valeur->>'devise', '') into dev from reglages where entite_id = e;
   dev := coalesce(dev, '');
@@ -275,7 +244,7 @@ begin
 end
 $function$;
 
--- 7. Tableau analytique : même règle.
+-- 5. Tableau analytique : même règle.
 CREATE OR REPLACE FUNCTION public.tableau_analytique(e uuid, du date, au date, jour date DEFAULT NULL::date)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -289,7 +258,7 @@ begin
   if not (a_permission(e, 'analytics.voir') and a_permission(e, 'finances.voir')) then
     raise exception 'Droit insuffisant pour voir les analyses' using errcode = '42501';
   end if;
-  jour := coalesce(jour, jour_entite(e));
+  jour := coalesce(jour, jour_organisation(organisation_de(e)));
   select coalesce(valeur->>'devise', '') into dev from reglages where entite_id = e;
   dev := coalesce(dev, '');
   with dos as (
@@ -349,7 +318,7 @@ begin
 end
 $function$;
 
--- 8. Correction de commission soldée : date de réception au jour de l'entreprise ('Asia/Bangkok' écrit en dur avant).
+-- 6. Correction de commission soldée : date de réception au jour de l'entreprise ('Asia/Bangkok' écrit en dur avant).
 CREATE OR REPLACE FUNCTION public.corriger_commission(p_reservation uuid, p_entite uuid, p_commission numeric, p_prix numeric, p_motif text, p_note text, p_lu jsonb, p_documents jsonb DEFAULT '[]'::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -417,7 +386,7 @@ begin
     commission_corrigee_note = note,
     commission_partenaire = null,
     commission_partenaire_le = null,
-    commission_recue_le = case when solde then coalesce(n.commission_partielle_le, jour_entite(r.entite_id)) end,
+    commission_recue_le = case when solde then coalesce(n.commission_partielle_le, jour_organisation(organisation_de(r.entite_id))) end,
     commission_soldee_par_correction = solde
   where id = n.id
   returning * into n;
@@ -441,7 +410,7 @@ begin
 end
 $function$;
 
--- 9. Accès partenaire : même jour qu'avant (fuseau de l'organisation), lu par jour_organisation au lieu d'un repli Bangkok écrit en dur.
+-- 7. Accès partenaire : même jour qu'avant (fuseau de l'organisation), lu par jour_organisation au lieu d'un repli Bangkok écrit en dur.
 -- Le repli ne servait jamais : sans organisation, la condition sur pr.organisation_id ne rend aucune ligne.
 CREATE OR REPLACE FUNCTION public.partenaire_acces_de(p_user uuid)
  RETURNS TABLE(partenaire_id uuid, entite_id uuid, jour date)

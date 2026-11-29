@@ -1,5 +1,5 @@
 -- Retour en arrière de la migration 174 : les sept fonctions reprennent leur définition précédente (jour UTC de la base, Bangkok écrit en dur
--- pour corriger_commission et partenaire_acces_de), jour_entite et le contrôle du fuseau disparaissent. À passer avant retour-157.
+-- pour corriger_commission et partenaire_acces_de). À passer avant retour-157.
 -- Rejouable sans effet.
 begin;
 
@@ -412,9 +412,5 @@ AS $function$
     and not exists (select 1 from membres m where m.user_id = a.user_id)
   limit 1
 $function$;
-
-drop function if exists jour_entite(uuid);
-drop trigger if exists controler_fuseau_organisation on organisations;
-drop function if exists controler_fuseau_organisation();
 
 commit;

@@ -49,14 +49,15 @@ const REDEFINIES = ["emettre_facture_fiduciaire(uuid,date,text)", "annuler_factu
   "partenaire_acces_de(uuid)"];
 const photo = async () => Object.fromEntries((await q(`select p.oid::regprocedure::text sig, pg_get_functiondef(p.oid) def, coalesce(p.proacl::text, '') acl,
   pg_get_userbyid(p.proowner) proprio, p.provolatile vol, p.prosecdef definer, coalesce(p.proconfig::text, '') config, pg_get_function_result(p.oid) rend
-  from pg_proc p where p.pronamespace = 'public'::regnamespace and p.oid::regprocedure::text = any ($1)`, [[...REDEFINIES, "jour_entite(uuid)"]])).map((r) => [r.sig.replace(/, /g, ","), r]));
+  from pg_proc p where p.pronamespace = 'public'::regnamespace and p.oid::regprocedure::text = any ($1)`, [[...REDEFINIES, "jour_organisation(uuid)", "organisation_de(uuid)"]])).map((r) => [r.sig.replace(/, /g, ","), r]));
 const sansEspaces = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k.replace(/ /g, ""), v]));
 console.log("== Définitions : seule la source du jour change ==");
 const avant = sansEspaces(await photo());
-ok(REDEFINIES.every((s) => avant[s]) && !avant["jour_entite(uuid)"], "les sept fonctions existent avant la 174, jour_entite non");
+const nbFonctionsAvant = (await un("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace")).n;
+ok(REDEFINIES.every((s) => avant[s]) && avant["jour_organisation(uuid)"], "les sept fonctions et jour_organisation existent avant la 174");
 await db.exec(lire(MIG));
 const apres = sansEspaces(await photo());
-const LIGNE_DATE = /current_date|jour_entite|jour_organisation|Asia\/Bangkok|left join organisations o on/i;
+const LIGNE_DATE = /current_date|jour_organisation|Asia\/Bangkok|left join organisations o on/i;
 for (const s of REDEFINIES) {
   const a = avant[s], b = apres[s];
   ok(a.proprio === b.proprio && a.acl === b.acl && a.vol === b.vol && a.definer === b.definer && a.config === b.config && a.rend === b.rend,
@@ -68,21 +69,20 @@ for (const s of REDEFINIES) {
     `${s.split("(")[0]} : ${ote.length} ligne(s) ôtée(s), ${ajoute.length} ajoutée(s), toutes sur la date`);
 }
 ok(!/current_date|Asia\/Bangkok/i.test(REDEFINIES.map((s) => apres[s].def).join("\n")), "plus aucun current_date ni Asia/Bangkok dans les sept fonctions");
-const je = apres["jour_entite(uuid)"];
-ok(je && je.definer && je.vol === "s" && je.config === "{search_path=public}" && /authenticated=X/.test(je.acl) && !/anon=X/.test(je.acl) && !/^=X|,=X/.test(je.acl),
-  `jour_entite : stable, security definer, search_path public, ouverte aux connectés seulement (${je && je.acl})`);
-const jo = (await un("select coalesce(proacl::text, '') acl from pg_proc where oid = 'jour_organisation(uuid)'::regprocedure")).acl;
-ok(!/authenticated=X|anon=X/.test(jo), "jour_organisation reste fermée à l'API (droits de la migration 157 intacts)");
+for (const s of ["jour_organisation(uuid)", "organisation_de(uuid)"]) {
+  ok(apres[s].def === avant[s].def && apres[s].acl === avant[s].acl && /authenticated=X/.test(apres[s].acl) && !/anon=X/.test(apres[s].acl),
+    `${s.split("(")[0]} : intacte, ouverte aux connectés et fermée à anon (${apres[s].acl}) : corriger_commission, qui tourne avec les droits de l'appelant, peut l'appeler`);
+}
+ok(nbFonctionsAvant === (await un("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace")).n, "aucune fonction ajoutée ni retirée : la 174 ne fait que redéfinir");
 
 await db.exec(lire(RETOUR));
 const retour = sansEspaces(await photo());
-ok(REDEFINIES.every((s) => retour[s].def === avant[s].def && retour[s].acl === avant[s].acl) && !retour["jour_entite(uuid)"], "retour-174 : les sept définitions d'avant, mot pour mot, mêmes droits ; jour_entite retirée");
-ok(!(await un("select 1 x from pg_trigger where tgname = 'controler_fuseau_organisation'")), "retour-174 : le contrôle du fuseau est retiré");
+ok(REDEFINIES.every((s) => retour[s].def === avant[s].def && retour[s].acl === avant[s].acl) && retour["jour_organisation(uuid)"].def === avant["jour_organisation(uuid)"].def, "retour-174 : les sept définitions d'avant, mot pour mot, mêmes droits ; jour_organisation intacte");
 await db.exec(lire(RETOUR));
 ok(true, "retour-174 rejoué deux fois sans erreur");
 await db.exec(lire(MIG)); await db.exec(lire(MIG));
 const rejeu = sansEspaces(await photo());
-ok([...REDEFINIES, "jour_entite(uuid)"].every((s) => rejeu[s].def === apres[s].def && rejeu[s].acl === apres[s].acl), "174 rejouée deux fois après le retour : mêmes définitions, mêmes droits");
+ok(REDEFINIES.every((s) => rejeu[s].def === apres[s].def && rejeu[s].acl === apres[s].acl), "174 rejouée deux fois après le retour : mêmes définitions, mêmes droits");
 for (const f of migrations.filter((n) => num(n) > 174)) await db.exec(lire(f));
 
 // ---------------------------------------------------------------- 2. Horloge simulée et anciennes définitions
@@ -158,14 +158,15 @@ const INSTANTS = [
 ];
 const ZTEST = [["2026-11-29T12:00:00Z", "12:00 UTC"], ["2026-11-29T18:00:00Z", "18:00 UTC"]];
 
-console.log("\n== jour_entite et partenaire_acces_de : un compte, la clé de service, pg_cron ==");
+console.log("\n== Jour de l'entreprise et partenaire_acces_de : un compte, la clé de service, pg_cron ==");
 for (const [iso, nom] of INSTANTS) {
   await heure(iso);
   for (const o of ORGS) {
     const L = local(iso, o.tz);
-    const u = await comme(o.admin, "select jour_entite($1)::text j", [o.e]);
-    const s = await comme("service", "select jour_entite($1)::text j", [o.e]);
-    const c = await comme("cron", "select jour_entite($1)::text j", [o.e]);
+    const JE = "select jour_organisation(organisation_de($1))::text j";
+    const u = await comme(o.admin, JE, [o.e]);
+    const s = await comme("service", JE, [o.e]);
+    const c = await comme("cron", JE, [o.e]);
     // L'accès chauffeur : ses courses (compte connecté) commencent au jour local ; les rappels (clé de service) lisent la colonne jour.
     const [pa, ps, pc] = await essai(async () => {
       await service(o, veille(L)); await service(o, L);
@@ -179,11 +180,11 @@ for (const [iso, nom] of INSTANTS) {
   }
 }
 await heure("2026-11-29T18:00:00Z");
-const croise = await comme(ORGS[1].admin, "select jour_entite($1)::text j", [ORGS[0].e]);
-ok(!croise.ok && croise.code === "42501", "l'administrateur de Lisbonne ne lit pas le jour d'une entreprise de Zwald (refus 42501)");
-const anonyme = await (async () => { await db.exec("set role anon"); try { await db.query("select jour_entite($1)", [ORGS[0].e]); return true; } catch { return false; } finally { await db.exec("reset role"); } })();
-ok(!anonyme, "la clé publique n'appelle pas jour_entite");
-ok((await comme("cron", "select jour_entite(gen_random_uuid())::text j")).rows[0].j === "2026-11-29", "entreprise inconnue, sans utilisateur : le jour UTC (défaut neutre de jour_organisation)");
+const anonyme = await (async () => { await db.exec("set role anon"); try { await db.query("select jour_organisation(organisation_de($1))", [ORGS[0].e]); return true; } catch { return false; } finally { await db.exec("reset role"); } })();
+ok(!anonyme, "la clé publique n'appelle pas jour_organisation");
+ok((await comme("cron", "select jour_organisation(organisation_de(gen_random_uuid()))::text j")).rows[0].j === "2026-11-29", "entreprise inconnue : le jour UTC (défaut neutre de jour_organisation)");
+const croise = await essai(async () => { const { r } = await service(ORGS[0], "2026-11-20"); return comme(ORGS[1].admin, "select emettre_facture_fiduciaire($1, null, null) id", [r]); });
+ok(!croise.ok, "l'administrateur de Lisbonne n'émet pas de facture pour un service de Zwald (" + (croise.err || "accepté") + ")");
 
 console.log("\n== Facture et avoir pour la fiduciaire ==");
 for (const [iso, nom] of INSTANTS) {
@@ -332,8 +333,8 @@ ok(!cr.ok, "une organisation neuve au fuseau inconnu est refusée");
 // ---------------------------------------------------------------- 5. Le cliquet
 // Toute fonction, valeur par défaut, contrainte, index, vue ou politique qui lit l'horloge doit figurer ici avec sa raison.
 // JOUR : lit un jour ou une heure locale (classe a, laissée exprès, ou c). INSTANT : horodatage, âge, verrou ou purge en UTC (classe b).
-// Une fonction métier neuve qui lit current_date, ou l'horloge sans être listée, fait échouer ce contrôle : passez par jour_entite()
-// ou jour_organisation(), ou ajoutez-la à INSTANT avec sa raison si c'est vraiment un instant.
+// Une fonction métier neuve qui lit current_date, ou l'horloge sans être listée, fait échouer ce contrôle : passez par jour_organisation()
+// ou jour_organisation(organisation_de(…)), ou ajoutez-la à INSTANT avec sa raison si c'est vraiment un instant.
 const JOUR = {
   jour_organisation: "la source du jour local (migration 157)",
   assistant_budget_etat: "classe c : mois du budget IA commun à la plateforme, pas à une organisation ; lot L9 et PR 374 (migration 156) le redéfinissent",
