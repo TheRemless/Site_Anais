@@ -998,7 +998,11 @@ export function detailsSansEnvoi(details, cible = "client") {
 }
 
 // Join ou privé, d'après le groupe ou le libellé de la prestation.
-export const estPrive = (prestation, reservation) => /priv|charter/i.test(`${(prestation && prestation.groupe) || ""} ${(prestation && prestation.libelle) || ""} ${(reservation && reservation.libelle) || ""}`);
+// Privé ou partagé d'après un libellé (relecture de la PR 383, R383-09) : des mots entiers, jamais une sous-chaîne. « Non-private », « not
+// private », « Privilege », « privately » ne rendent pas privé ; « non-shared » ne rend pas partagé. « Semi-private » et « Privatisation » restent privés.
+export const RE_PRIVE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:private|priv[ée]e?s?|privati[sz]\p{L}*|charter)(?!\p{L})/iu;
+export const RE_PARTAGE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:partag\p{L}*|shared|navettes?|join(?:t|ed|ing)?)(?!\p{L})/iu;
+export const estPrive = (prestation, reservation) => RE_PRIVE.test(`${(prestation && prestation.groupe) || ""} ${(prestation && prestation.libelle) || ""} ${(reservation && reservation.libelle) || ""}`);
 
 // Ramassage partagé (Jérémy, 29.11.2026) : le chauffeur prend d'autres clients en route, l'heure de pickup se donne « around ». Même lecture
 // que les cases du voucher : « Join Tour » pour un tour ou une activité, « Shared Minivan » pour un transfert, et un billet avec pickup (le
@@ -1091,11 +1095,11 @@ export const venduParPersonne = (prestation) => !prestation || !prestation.unite
 export function typeTransfert(prestation, reservation, trajet = null) {
   if (trajet && reservation && reservation.trajet_id) {
     const m = String(trajet.mode || "");
-    if (/priv|charter/i.test(m)) return /\bpriv(?:ate|é|e)?\s+(?:taxi|car)\b|\b(?:taxi|voiture)\s+priv/i.test(m) ? "taxi" : "minivan";
+    if (RE_PRIVE.test(m)) return /\bpriv(?:ate|é|e)?\s+(?:taxi|car)\b|\b(?:taxi|voiture)\s+priv/i.test(m) ? "taxi" : "minivan";
     return "partage";
   }
   const t = `${(prestation && prestation.groupe) || ""} ${(reservation && reservation.libelle) || ""}`;
-  if (/partag|shared|navette|join/i.test(t)) return "partage";
+  if (RE_PARTAGE.test(t)) return "partage";
   if (/taxi|berline|voiture|car\b/i.test(t)) return "taxi";
   return "minivan";
 }
