@@ -74,6 +74,15 @@ test("suppression : une fois partie vers la base, « Annuler » le dit ; à la f
   assert.equal(f.masquee("t1"), false);
 });
 
+test("deux appareils : un changement fait ailleurs se voit avant d'écrire, un vide vaut un vide", async () => {
+  const { changeAilleurs } = await calc();
+  const vue = { titre: "Rappeler", description: "", echeance: null, assignee_id: "u1", fait: false };
+  assert.equal(changeAilleurs(vue, { ...vue, description: null, echeance: "" }), false);
+  assert.equal(changeAilleurs(vue, { ...vue, titre: "Rappeler demain" }), true);
+  assert.equal(changeAilleurs(vue, { ...vue, fait: true }, ["fait"]), true);
+  assert.equal(changeAilleurs({ fait: true }, { ...vue, fait: true, titre: "autre" }, ["fait"]), false);
+});
+
 test("curseur : la ligne suivante encore affichée, sinon la précédente, sinon aucune", async () => {
   const { ligneSuivante } = await calc();
   const ordre = ["a", "b", "c", "d"];

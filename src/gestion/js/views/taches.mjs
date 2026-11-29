@@ -1,11 +1,11 @@
 // Tâches et rappels : un écran pour toute l'entreprise, une section dans chaque dossier, un résumé sur le tableau de bord.
-import { etat, peut, equipe, modifier, inserer, supprimer, entiteActive, nomClient, dossiersAnnules } from "../etat.mjs";
+import { etat, peut, equipe, modifier, inserer, supprimer, entiteActive, nomClient, dossiersAnnules, toutesTaches, synchroniser } from "../etat.mjs";
 import { h, champ, modal, toast, vider } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { vide, lienDossier } from "./commun.mjs";
 import { reportsProposes } from "../feuille-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { MOUVEMENT, erreurTitre, suppressionsDifferees } from "../taches-calc.mjs";
+import { MOUVEMENT, erreurTitre, suppressionsDifferees, changeAilleurs } from "../taches-calc.mjs";
 import { redessiner, animerSortie, repriseDe, garderFoyer } from "../taches-mouvement.mjs";
 import { suivreErreurs, boutonEnCours } from "../erreurs-formulaire.mjs";
 import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE } from "../formulaires-calc.mjs";
@@ -13,11 +13,34 @@ import { erreurNavigateur, gardeEnvoi, messageEchec, avecDelai, ATTENTE } from "
 const par = (a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999") || a.created_at.localeCompare(b.created_at);
 
 // Une tâche supprimée est masquée tout de suite et retirée de la base après le délai d'annulation (6 s).
+// La tâche telle qu'elle est dans la base à cet instant, avant d'écrire par-dessus : un autre appareil a pu la changer (la table n'a pas
+// de numéro de version). undefined : elle n'existe plus. null : illisible (réseau), l'écriture dira elle-même ce qu'il en est.
+async function lireTache(id) {
+  try {
+    const r = await avecDelai(toutesTaches(), 4000);
+    return r.fini ? r.valeur.find((x) => x.id === id) : null;
+  } catch (err) {
+    console.warn(err);
+    return null;
+  }
+}
+async function changeeAilleurs(ecran) {
+  await synchroniser().catch((err) => console.warn(err));
+  toast(tr("Cette tâche a changé ailleurs : rien n'a été écrasé, la liste est mise à jour."), true);
+  redessiner({ ecran });
+}
 const ecransDeSuppression = new Map(); // id → l'écran d'où la suppression est partie
+const vuesSupprimees = new Map(); // id → la tâche telle qu'elle était à l'écran au moment de « Supprimer »
 const suppressions = suppressionsDifferees({
-  supprimer: (id) => supprimer("taches", id),
+  supprimer: async (id) => {
+    const base = await lireTache(id);
+    const vue = vuesSupprimees.get(id);
+    if (base && vue && changeAilleurs(vue, base)) throw Object.assign(new Error("conflit"), { conflit: true });
+    await supprimer("taches", id);
+  },
   echec: (id, err) => {
     console.warn(err);
+    if (err && err.conflit) return void changeeAilleurs(ecransDeSuppression.get(id));
     toast(messageEchec(err), true);
     redessiner({ ecran: ecransDeSuppression.get(id) });
   },
@@ -155,7 +178,8 @@ async function basculer(t, caseTache) {
   enCours.set(t.id, vise);
   const li = caseTache.closest("li");
   const ecran = location.hash;
-  const avant = { fait: t.fait, fait_le: t.fait_le ?? null, fait_par: t.fait_par ?? null };
+  let avant = { fait: t.fait, fait_le: t.fait_le ?? null, fait_par: t.fait_par ?? null };
+  const patch = { fait: vise, fait_le: vise ? new Date().toISOString() : null, fait_par: vise ? etat.session.id : null };
   li.classList.toggle("faite", vise);
   li.classList.add("sortante");
   const attente = setTimeout(() => li.classList.add("attente"), ATTENTE.apres);
@@ -174,6 +198,8 @@ async function basculer(t, caseTache) {
   };
   const reussi = () =>
     proposerAnnulation(vise ? tr("Tâche faite.") : tr("Tâche remise à faire."), async () => {
+      const base = await lireTache(t.id);
+      if (base === undefined || (base && changeAilleurs(patch, base, ["fait"]))) return changeeAilleurs(ecran);
       try {
         await modifier("taches", t.id, avant);
         toast(tr("Modification annulée."));
@@ -183,7 +209,13 @@ async function basculer(t, caseTache) {
         toast(messageEchec(err), true);
       }
     });
-  const ecriture = modifier("taches", t.id, { fait: vise, fait_le: vise ? new Date().toISOString() : null, fait_par: vise ? etat.session.id : null });
+  const base = await lireTache(t.id);
+  if (base === undefined || (base && changeAilleurs(avant, base, ["fait"]))) {
+    remettre();
+    return changeeAilleurs(ecran);
+  }
+  if (base) avant = { fait: base.fait, fait_le: base.fait_le ?? null, fait_par: base.fait_par ?? null };
+  const ecriture = modifier("taches", t.id, patch);
   let reponse;
   try {
     reponse = await avecDelai(ecriture, ATTENTE.long);
@@ -220,6 +252,7 @@ async function retirer(t, li) {
   if (!suppressions.demander(t.id)) return;
   const ecran = location.hash;
   ecransDeSuppression.set(t.id, ecran);
+  vuesSupprimees.set(t.id, { ...t });
   const sortie = animerSortie(li);
   proposerAnnulation(tr("Tâche supprimée."), () => {
     if (!suppressions.annuler(t.id)) return toast(tr("La tâche est déjà supprimée."), true);

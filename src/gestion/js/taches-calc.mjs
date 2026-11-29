@@ -6,6 +6,10 @@ export const MOUVEMENT = { appui: 100, petit: 180, sortie: 120, annulation: 6000
 
 export const erreurTitre = (titre) => (String(titre ?? "").trim() ? "" : tr("Indiquez la tâche à faire."));
 
+// Une tâche a-t-elle changé ailleurs ? Les échéances et les cases comparées telles quelles, un vide valant un autre vide.
+export const CHAMPS_TACHE = ["titre", "description", "echeance", "assignee_id", "fait"];
+export const changeAilleurs = (vue, base, champs = CHAMPS_TACHE) => champs.some((c) => (vue[c] || "") !== (base[c] || ""));
+
 // Suppression annulable : la tâche est masquée tout de suite et n'est retirée de la base qu'après le délai. « Annuler » avant ce délai ne
 // perd rien (aucune écriture n'a eu lieu). Un échec la fait revenir. `planifier` et `deplanifier` sont remplaçables dans les tests.
 export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, delai = MOUVEMENT.annulation, planifier = (f, ms) => setTimeout(f, ms), deplanifier = (m) => clearTimeout(m) }) {
