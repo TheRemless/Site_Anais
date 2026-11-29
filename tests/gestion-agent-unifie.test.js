@@ -10,6 +10,7 @@ import { modeUnifie as modeUnifieBrut, modeUnifieSansDroits as sansDroitsBrut, p
 import { consignes, blocApprentissages, apprentissagesUnifies, APPRIS_LUS_ACTIVE, APPRIS_LUS_AUTRE, APPRIS_AUTRE_MAX } from "../supabase/functions/agent/prompt.js";
 import { REGLE_BATEAUX, proposerReglage } from "../supabase/functions/agent/ameliorer.js";
 import { outilsWhatsapp, promptPreparation } from "../supabase/functions/whatsapp/proposer.js";
+import { zwald } from "./aides-zwald.mjs";
 
 const ORG = "00000000-0000-0000-0000-00000000a000";
 const SECRET = { id: "5ec00000-0000-4000-8000-000000000001", slug: "secret", nom: "Secret Travel & Tour", organisation_id: ORG };
@@ -194,8 +195,8 @@ test("nets d'une ligne masqués sans le droit dans SON entreprise", async () => 
 });
 
 test("consignes : les deux entreprises, leurs règles sous leur nom, la voix de l'entreprise active", () => {
-  const unifie = { entreprises: [{ nom: SECRET.nom, slug: "secret", reglages: { fonctionnement: "excursions" } }, { nom: TAXI.nom, slug: "taxi", reglages: { fonctionnement: "taxi", assistant_voix: { regles_reponse: "- Toujours demander le nombre de bagages." } } }] };
-  const s = consignes({ entreprise: SECRET.nom, reglages: { fonctionnement: "excursions" }, prenomEquipe: "Nani", partenaires: true, unifie });
+  const unifie = { entreprises: [{ nom: SECRET.nom, slug: "secret", reglages: zwald({ fonctionnement: "excursions" }) }, { nom: TAXI.nom, slug: "taxi", reglages: zwald({ fonctionnement: "taxi", assistant_voix: { regles_reponse: "- Toujours demander le nombre de bagages." } }) }] };
+  const s = consignes({ entreprise: SECRET.nom, reglages: zwald({ fonctionnement: "excursions" }), prenomEquipe: "Nani", partenaires: true, unifie });
   assert.match(s, /pour Secret Travel & Tour \(une agence d'excursions, de bateaux et de transferts\) et VIP Taxi Lanta \(un service de taxi/);
   assert.match(s, /Deux entreprises : Secret Travel & Tour et VIP Taxi Lanta/);
   assert.match(s, /« taxi » pour une course, un taxi ou un transfert privé à prix libre/);
@@ -211,11 +212,12 @@ test("consignes : les deux entreprises, leurs règles sous leur nom, la voix de 
   assert.match(reponse, /Sans aucune signature/);
   assert.match(s, /La voix de la réponse au client reste celle de Secret Travel & Tour/);
   assert.doesNotMatch(s, /Transfer request/);
-  // Réglages de l'autre entreprise illisibles : les règles par défaut de son métier.
-  const sansReglages = consignes({ entreprise: SECRET.nom, reglages: { fonctionnement: "excursions" }, prenomEquipe: "Nani", unifie: { entreprises: [unifie.entreprises[0], { nom: TAXI.nom, slug: "taxi", reglages: null }] } });
-  assert.ok(sansReglages.includes(`  - VIP Taxi Lanta :\n    - ${REGLE_BATEAUX}`));
+  // Réglages de l'autre entreprise illisibles (lot L5) : aucune règle ni aucun métier pour elle, jamais ceux d'une autre agence.
+  const sansReglages = consignes({ entreprise: SECRET.nom, reglages: zwald({ fonctionnement: "excursions" }), prenomEquipe: "Nani", unifie: { entreprises: [unifie.entreprises[0], { nom: TAXI.nom, slug: "taxi", reglages: null }] } });
+  assert.ok(!sansReglages.includes("  - VIP Taxi Lanta :"));
+  assert.match(sansReglages, /de bateaux et de transferts\) et VIP Taxi Lanta\. /);
   // La boîte WhatsApp reçoit les mêmes consignes, et les outils des deux catalogues.
-  const p = promptPreparation({ entreprise: SECRET.nom, reglages: { fonctionnement: "excursions" }, messages: [], aujourdhui: "2026-11-20", unifie });
+  const p = promptPreparation({ entreprise: SECRET.nom, reglages: zwald({ fonctionnement: "excursions" }), messages: [], aujourdhui: "2026-11-20", unifie });
   assert.match(p.systeme, /Deux entreprises : Secret Travel & Tour et VIP Taxi Lanta/);
   assert.match(outilsWhatsapp({ unifie: true }).find((o) => o.name === "chercher_catalogue").description, /deux catalogues/);
 });

@@ -23,7 +23,7 @@ import { dateBangkok, reglagesAssistant } from "../assistant/calc.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
-import { ATTENTE_MS, DUREE_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, parametresTri, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
+import { ATTENTE_MS, DUREE_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
 
 const AUCUN = "00000000-0000-0000-0000-000000000000"; // user_id du journal : aucune personne, la boîte WhatsApp
@@ -68,9 +68,13 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         // Le début de la conversation : ses vrais premiers messages (lus à part quand la conversation dépasse les 40 lus), et les repères
         // déjà calculés sans IA sur 60 messages (type_signaux), donnés à Haiku comme des indices.
         const debut = messages.length >= 40 ? await premiersMessages(db, conv.id) : null;
+        // Lot L5 : la consigne du tri décrit les entreprises du numéro, d'après leurs réglages, et le pays de l'organisation.
+        // triPour (proposer.js) rend parametresTri avec ces entreprises et ce pays déjà posés.
+        const ctxTri = await contexteTri(db, conv);
+        const parametresTri = triPour(ctxTri);
         const m = await anthropic!.messages.create(parametresTri(messages, { aTrier: !conv.entite_id || clientCommun(conv), debut, signaux: conv.type_signaux || null }) as any);
         appels.push({ usage: m.usage as unknown as Record<string, unknown>, modele: m.model });
-        decision = decisionDepuisReponse(m);
+        decision = decisionDepuisReponse(m, { slugs: ctxTri.entreprises.map((e) => e.slug) });
         if (decision.motif === "tri_illisible") console.error("whatsapp : tri illisible", m.stop_reason, (m.usage as { output_tokens?: number })?.output_tokens);
       } catch (err) {
         console.error("whatsapp : tri en panne", err instanceof Error ? err.message.slice(0, 200) : "");
@@ -102,6 +106,30 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
   } catch (err) {
     console.error("whatsapp : après message", String((err as Error)?.message || err).slice(0, 200));
   }
+}
+
+// Lot L5 (29.11.2026) : ce que le tri sait des entreprises du numéro (identifiant, nom, réglages, dans l'ordre des entreprises) et le pays de
+// l'organisation (organisations.pays, lot L4 ; colonne absente ou vide : null, le tri retombe sur la Thaïlande). La liste des entreprises
+// du numéro reste celle d'aujourd'hui (WA-07 de l'audit du 29.11, lot L10).
+export async function contexteTri(db: SupabaseClient, conv: Conv) {
+  const { data: ents } = await db.from("entites").select("id, slug, nom, ordre").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+  const liste = [...(ents || [])].sort((a: any, b: any) => (a.ordre ?? 0) - (b.ordre ?? 0) || String(a.slug).localeCompare(String(b.slug)));
+  const ids = liste.map((e: any) => e.id);
+  const regl = ids.length ? await db.from("reglages").select("entite_id, valeur").in("entite_id", ids) : { data: [], error: null };
+  const org = await db.from("organisations").select("pays").eq("id", conv.organisation_id).maybeSingle();
+  const pays = !org.error && org.data && typeof (org.data as any).pays === "string" ? (org.data as any).pays : null;
+  // deno-lint-ignore no-explicit-any
+  const valeur = (id: string) => ((regl.data || []).find((r: any) => r.entite_id === id) as any)?.valeur || null;
+  return { entreprises: liste.map((e: any) => ({ id: e.id as string, slug: e.slug as string, nom: e.nom as string, reglages: valeur(e.id) })), pays };
+}
+// Les prénoms de l'équipe (responsable.prenom de chaque entreprise de l'organisation) : un client ne peut pas se donner l'un d'eux, une
+// réponse ne les cite pas. Lot L5 : plus aucun prénom écrit dans le code. Une lecture en échec rend une liste vide.
+export async function prenomsEquipe(db: SupabaseClient, organisationId: string) {
+  const { data: ents, error } = await db.from("entites").select("id").eq("organisation_id", organisationId);
+  if (error || !ents || !ents.length) return [];
+  const { data: regl } = await db.from("reglages").select("valeur").in("entite_id", ents.map((e: { id: string }) => e.id));
+  // deno-lint-ignore no-explicit-any
+  return [...new Set((regl || []).map((r: any) => reglagesAssistant(r.valeur || {}).responsable || "").filter(Boolean))];
 }
 
 // « Préparer une réponse » touché par Nani (fonction whatsapp-preparer) : sans tri, dans les limites du budget. Jamais pour un Contact
@@ -208,7 +236,7 @@ async function nomsInterdits(db: SupabaseClient, conv: Conv) {
   const [pa, regl, types] = await Promise.all([db.from("partenaires").select("id, nom").in("entite_id", ids).limit(2000), db.from("reglages").select("valeur").in("entite_id", ids), nomsContactsTypes(db, conv.organisation_id)]);
   if (pa.error || regl.error || types.erreur) return null;
   // deno-lint-ignore no-explicit-any
-  const prenoms = ["Nani", "Anaïs", ...(regl.data || []).map((r: any) => reglagesAssistant(r.valeur || {}).responsable || "")].filter(Boolean);
+  const prenoms = [...new Set([...(await prenomsEquipe(db, conv.organisation_id)), ...(regl.data || []).map((r: any) => reglagesAssistant(r.valeur || {}).responsable || "")].filter(Boolean))];
   return { interdits: [...nomsABloquer((pa.data || []) as { id: string; nom: string }[]), ...types.noms], prenoms };
 }
 
@@ -328,7 +356,7 @@ async function preparer(
     // Mêmes consignes, voix, règles de réponse et corrections apprises que l'onglet Assistant (proposer.js, promptPreparation).
     // Chez Secret et Taxi, les exemples perdent leur signature (« VIP Taxi Lanta 🌴 » d'un message type) : l'agent ne la recopie pas.
     const signatures = signe(reglages) ? null : [ent.nom, ...(unifie && autre ? [autre.nom] : [])];
-    const ton = await tonDeNani(db, ent.id, conv.id, messages, signatures).catch((err) => {
+    const ton = await tonDeNani(db, ent.id, conv.id, messages, signatures, reglagesAssistant(reglages || {}).responsable || "l'équipe").catch((err) => {
       console.error("whatsapp : ton de Nani", String(err?.message || err).slice(0, 120));
       return "";
     });
@@ -336,7 +364,7 @@ async function preparer(
     const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, aujourdhui: dateBangkok(), ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv) });
     const historique: Record<string, unknown>[] = [{ role: "user", content: [{ type: "text", text: texte }] }];
     // Le contrôle de la réponse ne compte comme « source » que les prix et heures rendus par les outils : pas les montants écrits par le client.
-    const memo = memoDepuis([], { signer: signe(reglages), prestataires, entreprise: ent.nom, entreprises: unifie && autre ? [autre.nom] : [], prenoms: [ra.responsable, "Anaïs", "Nani"].filter(Boolean) });
+    const memo = memoDepuis([], { signer: signe(reglages), prestataires, entreprise: ent.nom, entreprises: unifie && autre ? [autre.nom] : [], prenoms: [...new Set([ra.responsable, ...(await prenomsEquipe(db, conv.organisation_id))].filter(Boolean))] });
     // Garde-fou de la PR 278 : un montant égal à un net d'un service de la demande en cours (rendu par un outil, ou du dossier relié à la
     // conversation) et à aucun prix de vente est signalé « montant_interne » et bloque la copie dans l'écran. Le net d'un autre service du
     // catalogue n'est qu'un avertissement (montant_egal_net, faux blocage du 21.11.2026). Les nets restent ici, dans la fonction : ils ne
@@ -400,7 +428,7 @@ async function preparer(
 
 // Le ton de Nani (ton.js) : ses réponses envoyées depuis l'app dans les autres conversations de cette entreprise (les 400 derniers messages de
 // ses 60 conversations les plus récentes), et ses réécritures des réponses préparées. Lu avec la clé de service, limité à l'entreprise.
-async function tonDeNani(db: SupabaseClient, entiteId: string, conversationId: string, messages: Record<string, any>[], signatures: string[] | null = null) {
+async function tonDeNani(db: SupabaseClient, entiteId: string, conversationId: string, messages: Record<string, any>[], signatures: string[] | null = null, qui = "l'équipe") {
   // Revue de sécurité de la PR 299 : un Contact personnel ne sert jamais d'exemple de ton (rien de lui ne part chez Anthropic).
   const { data: convs } = await db.from("whatsapp_conversations").select("id").eq("entite_id", entiteId).neq("reponses", "jamais").order("dernier_message_le", { ascending: false }).limit(60);
   const ids = (convs || []).map((c) => c.id);
@@ -412,7 +440,7 @@ async function tonDeNani(db: SupabaseClient, entiteId: string, conversationId: s
   ]);
   const tous = sansAutomatiques(msgs.data);
   const texteClient = messages.filter((m) => m.sens === "entrant").slice(-3).map((m) => m.texte || "").join(" ");
-  return blocTon({ paires: pairesReponses(tous, { exclure: conversationId }), corrections: pairesCorrections(props.data || [], tous), texteClient, signatures });
+  return blocTon({ paires: pairesReponses(tous, { exclure: conversationId }), corrections: pairesCorrections(props.data || [], tous), texteClient, signatures, qui });
 }
 
 // Une préparation qui s'arrête avant l'agent laisse toujours une trace : une proposition « echec » avec son motif (l'écran l'explique) et une

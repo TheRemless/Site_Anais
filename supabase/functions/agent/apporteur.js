@@ -1,5 +1,6 @@
-// Agent de Gestion : un contact WhatsApp de type « apporteur » (migration 68, PR D du 21.11.2026, décision de Jérémy). Une travel planner
-// envoie des clients à Nani, souvent plusieurs dans un même message, sans aucun accord : l'apporteur ne touche rien. Logique pure, sans
+// Agent de Gestion : un contact WhatsApp de type « apporteur » (migration 68, PR D du 21.11.2026). Une travel planner envoie des clients
+// à l'équipe, souvent plusieurs dans un même message. L'accord avec l'apporteur est une propriété de sa fiche (lot L5, 29.11.2026 :
+// contact.commission_apporteur, « aucune » ou « convenue », migration 158) : jamais un montant ni un taux chez Anthropic. Logique pure, sans
 // dépendance : la fonction « agent » (index.ts) lit les lignes avec la session de la personne ; les tests (tests/gestion-cartes-apporteur.test.js)
 // passent des tableaux.
 //
@@ -11,13 +12,20 @@
 // l'autre entreprise de l'espace unifié, la fiche « apporteur » de cette entreprise au même numéro que la conversation (un nom seul ne suffit pas). Une par entreprise au plus ;
 // sans fiche dans une entreprise, rien n'est posé sur ses dossiers (le déclencheur controler_apporteur_dossier refuse une fiche d'ailleurs).
 import { CONTACTS_NOMMES, cleNumero } from "./whatsapp-lecture.js";
+import { LIBELLES_UNIFIES } from "./unifie.js";
 
 export const CATEGORIE_APPORTEUR = "apporteur";
 // Exactement la catégorie que contrôle la base (controler_apporteur_dossier, migration 68).
 export const estFicheApporteur = (p) => !!p && typeof p === "object" && p.categorie === CATEGORIE_APPORTEUR && !!p.id && !!p.entite_id;
 export const refApporteur = (id) => `A-${String(id || "").replace(/-/g, "").slice(0, 8).toLowerCase()}`;
-const LIBELLES = { secret: "Secret", excursions: "Secret", taxi: "Taxi" };
-const libelle = (e) => (e ? LIBELLES[e.slug] || String(e.nom || "") : "");
+const libelle = (e) => (e ? LIBELLES_UNIFIES[e.slug] || String(e.nom || "") : "");
+// L'accord noté sur la fiche (contact.commission_apporteur) : « aucune » (l'apporteur ne touche rien), « convenue » (l'équipe le gère),
+// sinon inconnu (null).
+export const ACCORDS_APPORTEUR = ["aucune", "convenue"];
+export const accordDe = (p) => {
+  const v = p && p.contact && typeof p.contact === "object" ? p.contact.commission_apporteur : null;
+  return ACCORDS_APPORTEUR.includes(v) ? v : null;
+};
 
 // Le contact de la conversation WhatsApp liée est-il un apporteur ? Un contact personnel (réponses « jamais ») ne l'est jamais : rien de lui
 // ne part, pas même son type.
@@ -57,7 +65,7 @@ export function infoApporteur({ conv = null, reliee = null, candidats = [], enti
       const parTel = tel ? ici.filter((p) => telephonesDe(p).has(tel)) : [];
       choix = parTel.length === 1 ? parTel[0] : null;
     }
-    if (choix) fiches.push({ id: choix.id, entite_id: e.id, entreprise: e.slug, nom: String(choix.nom || "").slice(0, 80) });
+    if (choix) fiches.push({ id: choix.id, entite_id: e.id, entreprise: e.slug, nom: String(choix.nom || "").slice(0, 80), accord: accordDe(choix) });
   }
   const principale = (base && fiches.find((f) => f.id === base.id)) || fiches[0] || null;
   return { nom: principale ? principale.nom : "", ref: principale ? refApporteur(principale.id) : null, fiches, entites: propres };
@@ -65,8 +73,16 @@ export function infoApporteur({ conv = null, reliee = null, candidats = [], enti
 
 // La consigne de l'agent, ajoutée au prompt système de chaque échange de la conversation liée. Ni le nom ni le numéro de la fiche : la
 // référence seulement.
-export function blocApporteur(info, { qui = "Nani", unifie = false } = {}) {
+export function blocApporteur(info, { qui = "l'équipe", unifie = false } = {}) {
   if (!info) return "";
+  // L'accord : celui de toutes les fiches du contact quand elles disent la même chose, sinon inconnu.
+  const accords = [...new Set((info.fiches || []).map((f) => f.accord || null))];
+  const accord = accords.length === 1 ? accords[0] : null;
+  const phraseAccord = accord === "aucune" ? " Il n'y a aucun accord : l'apporteur ne touche rien." : accord === "convenue" ? ` Un accord existe avec lui : ${qui} le gère, jamais toi.` : "";
+  const ligneAccord =
+    accord === "convenue"
+      ? `- Ne parle jamais de cet accord ni d'une commission, ni à l'apporteur ni au client, et n'en propose jamais un autre.`
+      : `- Ne demande jamais d'accord ni de commission et n'en parle jamais, ni à ${qui} ni à l'apporteur.`;
   const manque = (info.entites || []).filter((e) => !(info.fiches || []).some((f) => f.entite_id === e.id)).map(libelle).filter(Boolean);
   const fiche = info.ref
     ? `- Sur chaque carte proposer_dossier, passe apporteur « ${info.ref} » pour le confirmer : l'outil note l'apporteur sur chaque dossier, dans chaque entreprise où il a une fiche${manque.length ? ` (aucune fiche chez ${manque.join(" ni chez ")} : le dossier s'y crée sans apporteur, ${qui} pourra créer la fiche plus tard)` : ""}. Ne pose aucune question à ce sujet.`
@@ -74,16 +90,16 @@ export function blocApporteur(info, { qui = "Nani", unifie = false } = {}) {
   return `
 
 Apporteur d'affaires (le contact de cette conversation WhatsApp)
-- Ce contact est un apporteur d'affaires : une travel planner ou une agence qui envoie des clients à ${qui}. Il n'y a aucun accord : l'apporteur ne touche rien.
+- Ce contact est un apporteur d'affaires : une travel planner ou une agence qui envoie des clients à ${qui}.${phraseAccord}
 - Chaque client qu'il envoie est un dossier à part, au nom du client : une carte proposer_dossier par client, jamais un seul dossier pour tout le monde. Plusieurs clients dans cette conversation, c'est normal : c'est l'exception à « un client par conversation ».
 - Le client du dossier est le client final : le prénom, le nom et le WhatsApp que l'apporteur donne pour lui. L'apporteur n'est jamais le client : ni son nom ni son numéro dans client_nom ou client_telephone ; sans numéro donné pour un client, laisse client_telephone vide.${
     unifie
       ? `
-- Chaque client va dans sa bonne entreprise : une excursion chez Secret, un taxi chez Taxi. Un client qui a les deux reçoit une seule carte, qui donnera deux dossiers liés.`
+- Chaque client va dans sa bonne entreprise, celle de son service (voir « Deux entreprises »). Un client qui a les deux reçoit une seule carte, qui donnera deux dossiers liés.`
       : ""
   }
 ${fiche}
-- Ne demande jamais d'accord ni de commission et n'en parle jamais, ni à ${qui} ni à l'apporteur.
+${ligneAccord}
 - Ne parle jamais de l'apporteur au client : ni dans une réponse, ni dans un dossier, ni sur un document.
 - Une réponse préparée ici (proposer_reponse) dit à qui elle va : destinataire « apporteur » quand elle s'adresse à l'apporteur, « client » pour un message destiné au client final. Le nom de l'apporteur n'est permis que vers l'apporteur.`;
 }

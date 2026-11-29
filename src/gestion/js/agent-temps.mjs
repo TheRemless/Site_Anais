@@ -302,7 +302,10 @@ export async function situerLieu(lieu, { chercher, hotels = [], situerHotel = nu
 }
 
 // Requête de géocodage : le nom du lieu seul (jamais un nom de client), en Thaïlande, un résultat.
-export const parametresGeocode = (lieu) => new URLSearchParams({ text: String(lieu || "").slice(0, 200), "boundary.country": "TH", size: "1" });
+// Pays de la recherche : celui de l'organisation (organisations.pays, ISO 2, lot L4), sinon la Thaïlande (le seul marché servi au 29.11.2026).
+export const PAYS_GEOCODAGE_REPLI = "th";
+export const paysGeocodage = (pays) => (typeof pays === "string" && /^[A-Za-z]{2}$/.test(pays) ? pays.toLowerCase() : PAYS_GEOCODAGE_REPLI);
+export const parametresGeocode = (lieu, { pays = null } = {}) => new URLSearchParams({ text: String(lieu || "").slice(0, 200), "boundary.country": paysGeocodage(pays).toUpperCase(), size: "1" });
 export function lireGeocode(json) {
   const f = json && Array.isArray(json.features) ? json.features[0] : null;
   const c = f && f.geometry && Array.isArray(f.geometry.coordinates) ? f.geometry.coordinates : null;
@@ -328,7 +331,7 @@ export function lireItineraire(json) {
 export const ORGANISATIONS_OSRM = ["00000000-0000-0000-0000-00000000a000"];
 export const OSRM_BASE = "https://router.project-osrm.org";
 export const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
-export const USER_AGENT = "Gestion-agent-planification/1.0 (outil interne d'agence, Koh Lanta)";
+export const USER_AGENT = "Gestion-agent-planification/1.0 (outil interne d'agence)";
 export const MENTION_OSM = "Itinéraire OSRM, données © contributeurs OpenStreetMap";
 
 // Itinéraire en voiture : GET /route/v1/driving/{lon},{lat};{lon},{lat}?overview=false (documentation OSRM v5).
@@ -344,7 +347,7 @@ export function lireOsrm(json) {
 }
 
 // Recherche d'un lieu par Nominatim : le nom seul, en Thaïlande, un résultat. Jamais une recherche à la frappe (interdite par Nominatim).
-export const parametresNominatim = (lieu) => new URLSearchParams({ q: String(lieu || "").slice(0, 200), format: "jsonv2", limit: "1", countrycodes: "th" });
+export const parametresNominatim = (lieu, { pays = null } = {}) => new URLSearchParams({ q: String(lieu || "").slice(0, 200), format: "jsonv2", limit: "1", countrycodes: paysGeocodage(pays) });
 export function lireNominatim(json) {
   const r = Array.isArray(json) ? json[0] : null;
   const lat = r ? Number(r.lat) : NaN;
