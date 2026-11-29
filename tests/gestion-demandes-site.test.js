@@ -558,5 +558,5 @@ test("R378-09 : bandeau-site sans paramètre ni origine connue, avant et après 
   assert.equal(organisationDeRepli({ organisation: ZWALD }, { avant159: false }), ZWALD, "après : SITE_ORGANISATION");
   assert.equal(organisationDeRepli({}, { avant159: false }), null, "après, sans secret : liste vide (à relever avant le déploiement)");
   const src = fs.readFileSync("supabase/functions/bandeau-site/serveur.js", "utf8");
-  assert.match(src, /organisationDeRepli\(ENV, \{ avant159: tableAbsente\(lu\.error\) \}\)/);
+  assert.match(src, /organisationDeRepli\(env, \{ avant159: tableAbsente\(lu\.error\) \}\)/);
 });
