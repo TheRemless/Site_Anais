@@ -1,0 +1,113 @@
+// Export d'une seule organisation (lot L14) : classement des tables, filtres, script de restauration. Le parcours complet sur une base est dans
+// docs/gestion/sauvegarde/verif-organisation.mjs (PGlite).
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { filtres, verifierOrganisation, sqlDeRestaurationOrganisation, copiePourLeClient, PLATEFORME, VERSION } from "../docs/gestion/sauvegarde/organisation-lib.mjs";
+import { lireArguments, horsDepot } from "../docs/gestion/sauvegarde/organisation.mjs";
+import { verifier } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const cols = (...noms) => noms.map((colonne) => ({ colonne }));
+const base = {
+  "public.organisations": cols("id"),
+  "public.entites": cols("id", "organisation_id"),
+  "public.profils": cols("user_id", "organisation_id"),
+  "public.dossiers": cols("id", "entite_id"),
+  "public.reservations": cols("id", "entite_id"),
+  "public.rappels_h1_envois": cols("reservation_id", "debut"),
+  "public.journal": cols("id", "entite_id", "organisation_id"),
+  "public.assistant_budget": cols("id"),
+  "auth.users": cols("id"),
+  "storage.objects": cols("name"),
+};
+
+test("filtres : par organisation, par entreprise, par la table mère ; la plateforme reste dehors", () => {
+  const { retenus, ecartees } = filtres(base, ORG);
+  assert.equal(retenus["public.organisations"], `id = '${ORG}'`);
+  assert.match(retenus["public.dossiers"], /^entite_id in \(select id from public\.entites where organisation_id = /);
+  assert.match(retenus["public.journal"], /^organisation_id = '.+' or entite_id in /);
+  assert.match(retenus["public.rappels_h1_envois"], /^"reservation_id" in \(select "id" from "public"\."reservations" where entite_id in /);
+  assert.match(retenus["auth.users"], /^id in \(select user_id from public\.profils/);
+  assert.deepEqual(ecartees, ["public.assistant_budget"]);
+});
+
+test("filtres : une table nouvelle est prise seule si elle porte l'organisation, sinon l'export s'arrête", () => {
+  assert.ok(filtres({ ...base, "public.sites": cols("id", "organisation_id") }, ORG).retenus["public.sites"]);
+  assert.throws(() => filtres({ ...base, "public.mystere": cols("id") }, ORG), /public\.mystere/);
+  // Une table de la plateforme qui reçoit une organisation (lot L9) est exportée.
+  const apres = filtres({ ...base, "public.assistant_budget": cols("organisation_id") }, ORG);
+  assert.ok(apres.retenus["public.assistant_budget"] && PLATEFORME["public.assistant_budget"]);
+  assert.throws(() => filtres(base, "x' or true --"), /uuid/);
+});
+
+function faux() {
+  const tables = {
+    "public.organisations": [{ id: ORG, nom: "Agence d'essai" }],
+    "public.journal": [{ id: 7, organisation_id: ORG }],
+    "auth.users": [{ id: "u", encrypted_password: "$2a$hache", confirmed_at: null }],
+    "public.vide": [],
+  };
+  const sha = (l) => crypto.createHash("sha256").update(JSON.stringify(l)).digest("hex");
+  return {
+    manifest: { version: VERSION, type: "organisation", organisation: { id: ORG, nom: "Agence d'essai" }, date: "2026-11-29T00:00:00Z", fichiers: [], fichiers_absents_du_stockage: [], tables: Object.fromEntries(Object.entries(tables).map(([n, l]) => [n, { lignes: l.length, sha256: sha(l) }])) },
+    tables,
+    structure: {
+      "public.organisations": [{ colonne: "id" }, { colonne: "nom" }],
+      "public.journal": [{ colonne: "id", identite: true }, { colonne: "organisation_id" }],
+      "auth.users": [{ colonne: "id" }, { colonne: "encrypted_password" }, { colonne: "confirmed_at", calculee: true }],
+      "public.vide": [{ colonne: "id" }],
+    },
+    designees: [],
+  };
+}
+
+test("script de restauration : ajoute seulement, refuse une organisation déjà là, jamais de colonne calculée", () => {
+  const sql = sqlDeRestaurationOrganisation(faux());
+  const ordres = sql.split("\n").filter((l) => !l.startsWith("insert ") && !l.startsWith("--"));
+  assert.ok(!/\b(truncate|delete|update|drop|alter)\b/i.test(ordres.join("\n")));
+  assert.match(sql, /^\\set ON_ERROR_STOP on$/m);
+  assert.match(sql, /existe déjà dans la base : rien n''est écrit/);
+  assert.match(sql, /insert into "auth"\."users" \("id", "encrypted_password"\) select/);
+  assert.ok(!/insert into "public"\."vide"/.test(sql));
+  assert.match(sql, /overriding system value[^\n]*nextval/);
+});
+
+test("export modifié ou sauvegarde globale refusés ; la copie du client n'a pas les comptes", () => {
+  const abime = faux();
+  abime.tables["public.journal"][0].organisation_id = "autre";
+  assert.match(verifierOrganisation(abime).join(), /empreinte/);
+  assert.throws(() => sqlDeRestaurationOrganisation(abime), /incohérent/);
+  assert.match(verifierOrganisation({ manifest: { version: 1 }, tables: {} }).join(), /pas l'export d'une organisation/);
+  const copie = JSON.stringify(copiePourLeClient(faux()));
+  assert.ok(copie.includes("Agence d'essai") && !copie.includes("$2a$hache"));
+});
+
+test("la restauration globale, qui vide les tables, refuse l'export d'une organisation", () => {
+  const e = faux();
+  e.tables["public.dossiers"] = [];
+  e.manifest.tables["public.dossiers"] = { lignes: 0, sha256: crypto.createHash("sha256").update("[]").digest("hex") };
+  assert.deepEqual(verifierOrganisation(e), []);
+  assert.match(verifier(e).join(), /autre version/);
+});
+
+test("aucun fichier de client dans un dépôt git", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "hors-depot-"));
+  fs.mkdirSync(path.join(d, "depot", ".git"), { recursive: true });
+  fs.mkdirSync(path.join(d, "worktree"));
+  fs.writeFileSync(path.join(d, "worktree", ".git"), "gitdir: ailleurs\n");
+  fs.symlinkSync(path.join(d, "depot"), path.join(d, "lien"));
+  for (const f of ["depot/a.gso", "depot/neuf/sous/a.sql", "worktree/a.json", "lien/a.gso"]) assert.throws(() => horsDepot(path.join(d, f)), /dépôt git/, f);
+  assert.equal(horsDepot(path.join(d, "ailleurs", "a.gso")), path.join(d, "ailleurs", "a.gso"));
+  assert.throws(() => horsDepot("restauration.sql"), /dépôt git/);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test("ligne de commande : options connues seulement", () => {
+  assert.deepEqual(lireArguments(["exporter", "Agence Test", "--base", "postgresql://x", "--sortie", "a.gso"]), { commande: "exporter", cible: "Agence Test", options: { base: "postgresql://x", sortie: "a.gso" } });
+  assert.throws(() => lireArguments(["exporter", "x", "--base"]), /valeur attendue/);
+  assert.throws(() => lireArguments(["sql", "x", "--force"]), /inconnue/);
+});

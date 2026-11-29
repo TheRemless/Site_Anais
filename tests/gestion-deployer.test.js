@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { importsRelatifs, dependances, fonctions } from "../scripts/deployer-gestion-dependances.mjs";
 
@@ -37,4 +39,61 @@ test("script : refuse hors d'origin/master à jour, journal du commit, aucun sec
   assert.match(sh, /printf '%s\\t%s\\t%s\\t%s\\n' "\$\(date -u \+%Y-%m-%dT%H:%M:%SZ\)" "\$f" "\$TETE"/, "chaque réussite notée avec son commit");
   assert.doesNotMatch(sh, /secrets set|SERVICE_ROLE|TELNYX_|ANTHROPIC_API_KEY/, "aucun secret posé ni lu");
   assert.ok(fs.existsSync(path.join(RACINE, "docs/gestion/deployer-gestion.md")), "documenté");
+});
+
+// Garde « essai sur Gestion-Test » (lot L14) : le vrai script, dans un dépôt jetable, avec une fausse CLI supabase.
+function bacASable() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "deployer-"));
+  const depot = path.join(d, "depot");
+  const origine = path.join(d, "origine.git");
+  const bin = path.join(d, "bin");
+  fs.mkdirSync(path.join(depot, "scripts"), { recursive: true });
+  fs.mkdirSync(path.join(depot, "supabase/functions/essai"), { recursive: true });
+  fs.mkdirSync(bin);
+  for (const f of ["deployer-gestion.sh", "deployer-gestion-dependances.mjs"]) fs.copyFileSync(path.join(RACINE, "scripts", f), path.join(depot, "scripts", f));
+  fs.writeFileSync(path.join(depot, "supabase/functions/essai/index.ts"), "export {};\n");
+  fs.writeFileSync(path.join(depot, "supabase/config.toml"), 'project_id = "essai"\n');
+  const appels = path.join(d, "appels.log");
+  fs.writeFileSync(path.join(bin, "supabase"), `#!/bin/sh\necho "$@" >> "${appels}"\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GESTION_DEPLOIEMENTS: path.join(d, "journal.tsv"), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@test.local", ...a], { cwd: depot, env, stdio: "pipe" });
+  execFileSync("git", ["init", "--quiet", "--bare", origine], { env });
+  git("init", "--quiet");
+  git("checkout", "--quiet", "-b", "master");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "essai");
+  git("remote", "add", "origin", origine);
+  git("push", "--quiet", "origin", "master");
+  const lancer = (...args) => spawnSync("bash", ["scripts/deployer-gestion.sh", ...args], { cwd: depot, env, encoding: "utf8", input: "" });
+  const lire = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
+  return { d, lancer, partis: () => lire(appels), journal: () => lire(env.GESTION_DEPLOIEMENTS) };
+}
+
+test("script : sans essai sur Gestion-Test confirmé, rien ne part, même avec --oui", () => {
+  const b = bacASable();
+  for (const args of [[], ["--oui"], ["--oui", "--tout"], ["--sans-essai"], ["--oui", "--sans-essai", "  "], ["--sans-essai", "--oui"], ["--oui", "--teste-sur-gestion-test", "--sans-essai", "x"]]) {
+    const r = b.lancer(...args);
+    assert.notEqual(r.status, 0, args.join(" "));
+    assert.equal(b.partis(), "", args.join(" "));
+    assert.equal(b.journal(), "", args.join(" "));
+  }
+  assert.match(b.lancer("--oui").stderr, /Gestion-Test/);
+  // La simulation reste libre.
+  assert.equal(b.lancer("--essai").status, 0);
+  assert.equal(b.partis(), "");
+  fs.rmSync(b.d, { recursive: true, force: true });
+});
+
+test("script : confirmation ou passage outre notés au journal, cible par défaut inchangée", () => {
+  const b = bacASable();
+  const r = b.lancer("--oui", "--teste-sur-gestion-test");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(b.partis(), /functions deploy essai --remote=[a-z]{20} --use-api --yes/);
+  assert.match(b.journal(), /\t\(essai-gestion-test\)\t[0-9a-f]{40}\t[^\t]+\t\n/);
+  assert.match(b.journal(), /\tessai\t[0-9a-f]{40}\t/);
+  assert.equal(b.lancer("--oui").stdout.includes("Rien à déployer"), true, "les lignes de confirmation ne comptent pas comme un déploiement");
+  const s = b.lancer("--oui", "--tout", "--sans-essai", "panne\ten production");
+  assert.equal(s.status, 0, s.stderr);
+  assert.match(b.journal(), /\t\(sans-essai\)\t[0-9a-f]{40}\t[^\t]+\tpanne en production\n/);
+  fs.rmSync(b.d, { recursive: true, force: true });
 });
