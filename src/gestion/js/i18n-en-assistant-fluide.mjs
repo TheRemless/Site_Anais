@@ -79,4 +79,6 @@ export const EN_ASSISTANT_FLUIDE = {
   "Il n'y a pas de réponse à refaire.": "There is no reply to redo.",
   "Une carte de cette réponse est déjà validée : elle ne se refait pas. Écrivez plutôt ce qui doit changer.": "A card from this reply is already approved: it cannot be redone. Write what should change instead.",
   "Seule la personne qui a ouvert la conversation peut refaire sa réponse.": "Only the person who opened the conversation can redo its reply.",
+  // Brouillon partagé : envoyé ou vidé ailleurs après la frappe d'ici (migration 142)
+  "Ce brouillon a été envoyé ou vidé sur un autre appareil.": "This draft was sent or cleared on another device.",
 };
