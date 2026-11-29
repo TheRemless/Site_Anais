@@ -3474,7 +3474,8 @@ html.clavier .barre-editeur-bas { display: none; }
    d'épaisseur de soulignement, sans mouvement. Désactivé : opacité 0,5, curseur interdit, aucun calque. Focus : contour de 3 px au
    clavier seulement (:focus-visible). Les lignes de tableau gardent un fond au survol (une couche sur une ligne de tableau ne se pose
    pas proprement). */
-:is(.principal, .danger, .secondaire, .bouton-icone, .puce, .st-puce, .onglets button, .st-onglet, .lien-ecran, .carte-lien, .toast-action, .toast-fermer, .langues .langue, .depot) { position: relative; isolation: isolate; }
+/* :where (spécificité nulle) : une position déjà déclarée (icône d'info des tuiles, en absolu) garde la main. */
+:where(.principal, .danger, .secondaire, .bouton-icone, .puce, .st-puce, .onglets button, .st-onglet, .lien-ecran, .carte-lien, .toast-action, .toast-fermer, .langues .langue, .depot) { position: relative; isolation: isolate; }
 :is(.principal, .danger, .secondaire, .bouton-icone, .puce, .st-puce, .onglets button, .st-onglet, .lien-ecran, .carte-lien, .toast-action, .toast-fermer, .langues .langue)::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--calque); opacity: 0; pointer-events: none; transition: opacity var(--duree-court) var(--courbe-entree); }
 @media (hover: hover) {
   :is(.principal, .danger, .secondaire, .bouton-icone, .puce, .st-puce, .onglets button, .st-onglet, .lien-ecran, .carte-lien, .toast-action, .toast-fermer, .langues .langue):hover:not(:disabled, [aria-disabled="true"])::after { opacity: var(--calque-survol); }

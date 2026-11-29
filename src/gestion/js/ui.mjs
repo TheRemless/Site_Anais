@@ -68,7 +68,7 @@ export function champ(libelle, controle, aide) {
 // Messages passagers (MV-03). Une réussite s'efface seule après 3 s, un message avec action (« Annuler » après une suppression) après
 // 6 s ; une ERREUR reste jusqu'à ce qu'on la ferme (bouton « Fermer »), annoncée en role="alert". Le décompte s'arrête tant que la
 // souris est sur le message ou que le focus y est. Entrée et sortie en fondu court (jetons de app.css), pile dans l'ordre d'arrivée,
-// quatre messages au plus : le plus ancien qui n'est pas une erreur part en premier.
+// quatre messages au plus : le plus ancien qui n'est pas une erreur part en premier ; trois erreurs au plus.
 const DUREE_REUSSITE = 3000;
 const DUREE_ACTION = 6000;
 const PILE_MAX = 4;
@@ -108,6 +108,9 @@ export function toast(message, erreur = false, { action = null, faire = null } =
   zone.append(t);
   const presents = [...zone.children].filter((x) => x.classList.contains("toast") && !x.classList.contains("sort"));
   for (const ancien of presents.filter((x) => !x.classList.contains("erreur")).slice(0, Math.max(0, presents.length - PILE_MAX))) ancien.dispatchEvent(new Event("toast-partir"));
+  // Les erreurs restent jusqu'à fermeture, trois au plus : la plus ancienne part quand une quatrième arrive.
+  const erreurs = presents.filter((x) => x.classList.contains("erreur"));
+  for (const ancienne of erreurs.slice(0, Math.max(0, erreurs.length - 3))) ancienne.dispatchEvent(new Event("toast-partir"));
   t.addEventListener("toast-partir", partir);
   lancer();
 }
