@@ -7,8 +7,12 @@
 --
 -- AVANT D'EXÉCUTER, remplacer les deux variables du bloc 2 dans SQL Editor, jamais dans ce fichier (dépôt public) :
 --   __ADRESSE_PROJET__   adresse du projet, sans barre finale : https://identifiant-de-projet.supabase.co
+--                        (identifiant : Supabase, le projet, Project Settings, General, Reference ID)
 --   __JETON_CRON__       la valeur du secret de fonction RAPPELS_SECRET (16 caractères au moins, lettres, chiffres et + / = . _ - seulement).
 --                        Nouvelle base : en créer un (openssl rand -hex 32), puis supabase secrets set RAPPELS_SECRET=...
+-- APRÈS : SQL Editor garde les requêtes. Ne pas enregistrer celle-ci en extrait, vider l'éditeur, et supprimer la requête de son historique
+-- ou de ses extraits privés si elle y apparaît (comportement de l'éditeur en ligne non vérifié). Un jeton resté lisible se remplace : nouveau
+-- secret RAPPELS_SECRET, puis les jobs reposés.
 -- Prérequis : les extensions pg_cron et pg_net, la migration 31, la fonction « rappels » déployée.
 
 -- 1. Lecture (sans le jeton) : les jobs actuels.

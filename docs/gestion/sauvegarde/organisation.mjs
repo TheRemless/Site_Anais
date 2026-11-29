@@ -6,7 +6,8 @@
 //   node organisation.mjs verifier  <fichier.gso>
 //   node organisation.mjs sql       <fichier.gso> --sortie restauration.sql [--schema-different]
 //
-//   --base    connexion psql à une base locale (Gestion-Test), ex. postgresql://postgres@127.0.0.1:54322/postgres, mot de passe dans PGPASSWORD
+//   --base    connexion psql à une base locale (Gestion-Test), ex. postgresql://postgres@127.0.0.1:54322/postgres. Jamais de mot de passe
+//             dans l'adresse (refusé) : « read -rs PGPASSWORD && export PGPASSWORD »
 //   --projet  base distante, lue par `supabase db query --read-only`
 //
 // Les fichiers produits (données personnelles) sont refusés à l'intérieur d'un dépôt git : celui de Gestion est public. Sans --sortie,
@@ -35,6 +36,9 @@ export function requetePsql(url, bin = process.env.PSQL_BIN || "psql") {
   };
 }
 
+// Un mot de passe sur la ligne de commande reste dans l'historique du Terminal et dans la liste des processus : psql le lit dans PGPASSWORD.
+export const porteUnMotDePasse = (base) => /^postgres(ql)?:\/\/[^/?#]*:[^/?#]*@/i.test(base) || /(^|[\s?&])password\s*=/i.test(base);
+
 export function lireArguments(args) {
   const options = {};
   const libres = [];
@@ -47,6 +51,7 @@ export function lireArguments(args) {
     } else if (args[i].startsWith("--")) throw new Error(`option inconnue : ${args[i]}`);
     else libres.push(args[i]);
   }
+  if (options.base && porteUnMotDePasse(options.base)) throw new Error("--base ne doit pas contenir de mot de passe : le saisir avec « read -rs PGPASSWORD && export PGPASSWORD »");
   const [commande, cible] = libres;
   return { commande, cible, options };
 }

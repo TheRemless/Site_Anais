@@ -169,4 +169,6 @@ test("ligne de commande : options connues seulement", () => {
   assert.deepEqual(lireArguments(["exporter", "Agence Test", "--base", "postgresql://x", "--sortie", "a.gso"]), { commande: "exporter", cible: "Agence Test", options: { base: "postgresql://x", sortie: "a.gso" } });
   assert.throws(() => lireArguments(["exporter", "x", "--base"]), /valeur attendue/);
   assert.throws(() => lireArguments(["sql", "x", "--force"]), /inconnue/);
+  for (const base of ["postgresql://postgres:secret@127.0.0.1:54322/postgres", "postgres://u:p%40@h/db", "host=h user=u password=secret", "postgresql://h/db?password=x"]) assert.throws(() => lireArguments(["lister", "--base", base]), /mot de passe/, base);
+  for (const base of ["postgresql://postgres@127.0.0.1:54322/postgres", "postgresql://127.0.0.1:54322/postgres", "host=h user=u dbname=d"]) assert.equal(lireArguments(["lister", "--base", base]).options.base, base);
 });

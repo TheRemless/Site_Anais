@@ -15,7 +15,15 @@ node docs/gestion/sauvegarde/organisation.mjs sql ~/Documents/client.gso --sorti
 ```
 
 ```bash
-psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
+read -rs PGPASSWORD && export PGPASSWORD
+```
+
+```bash
+psql -X -v ON_ERROR_STOP=1 "<connexion sans mot de passe>" -f ~/Documents/restauration.sql
+```
+
+```bash
+unset PGPASSWORD
 ```
 
 | Point | Comportement |
@@ -33,6 +41,14 @@ psql -X "<connexion à la base à remplir>" -f ~/Documents/restauration.sql
 | Export ancien, base plus récente | Refusé : les reprises de données des migrations passées depuis ne seraient pas rejouées. Recréer le schéma à la date de l'export (commit de ce jour), restaurer, puis passer les migrations suivantes. Pour une base en service plus récente, `sql … --schema-different` lève le refus, après avoir relu les `update` des migrations ajoutées et les avoir rejoués sur ce client |
 | Isolation | Refus si une ligne ou une référence obligatoire appartient à une autre organisation. Une référence facultative est vidée et signalée |
 | Après restauration | Envoyer les fichiers (plus bas). Chaque personne se reconnecte |
+
+## Identifiant et mots de passe
+
+| Besoin | Où le lire, comment le donner |
+|---|---|
+| `identifiant-de-projet` | Supabase, le projet, Project Settings, General, Reference ID |
+| Connexion à la base à remplir | Supabase, bouton Connect. Copier l'adresse **sans** le mot de passe (retirer `:[YOUR-PASSWORD]`) |
+| Mot de passe de la base | `read -rs PGPASSWORD && export PGPASSWORD`, puis `unset PGPASSWORD`. Jamais sur la ligne de commande : elle reste dans l'historique et dans la liste des processus. `organisation.mjs` refuse une adresse qui en porte un |
 
 ## Les fichiers
 
