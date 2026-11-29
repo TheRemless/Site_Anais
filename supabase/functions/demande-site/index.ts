@@ -12,8 +12,9 @@
 // lus seulement pour une origine qu'aucune ligne de « sites » ne connaît (et, pour Turnstile, un site de l'organisation SITE_ORGANISATION sans clé à lui).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { origineAdmise, siteDeRepli, repliPour, reglageTurnstile, lireDemande, adresseIP, notification, langueNotification, destinataires, REPONSES, reponseInvalide, choisirEntite, TAILLE_MAX, LIMITE_APPAREIL, LIMITE_TOTALE } from "./calc.js";
+import { origineAdmise, reglageTurnstile, lireDemande, adresseIP, notification, langueNotification, destinataires, REPONSES, reponseInvalide, choisirEntite, TAILLE_MAX, LIMITE_APPAREIL, LIMITE_TOTALE } from "./calc.js";
 import { dateDans, fuseauValide } from "../rappels/calc.js";
+import { siteDeRepli, repliPour, tableAbsente } from "./repli.js";
 
 type Site = { id: string | null; organisation_id: string; origines: string[]; marques: string[] | null; pages_privees: Array<Record<string, unknown>>; turnstile_obligatoire: boolean; turnstile: boolean; repli?: boolean };
 const ENV = {
@@ -23,6 +24,7 @@ const ENV = {
   obligatoire: Deno.env.get("TURNSTILE_OBLIGATOIRE") || "",
 };
 const REPLI = siteDeRepli(ENV);
+const REPLI_AVANT_159 = siteDeRepli(ENV, { avant159: true });
 const base = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
 // Le site d'une origine, gardé une minute par instance (une origine inconnue aussi, pour qu'un robot ne fasse pas une lecture par requête).
@@ -37,7 +39,8 @@ async function siteDe(origine: string | null): Promise<Site | null> {
   if (error) console.error("site non lu :", error.message);
   else site = (Array.isArray(data) ? data[0] : data) || null;
   if (!site) {
-    site = repliPour(REPLI, origine);
+    // Migration 159 pas encore appliquée : le chemin de master (repli.js). Sinon le repli des secrets, pour une origine que la table ne connaît pas.
+    site = repliPour(tableAbsente(error) ? REPLI_AVANT_159 : REPLI, origine);
     if (site) console.warn("site reconnu par le repli SITE_ORGANISATION :", origine);
   }
   // Une erreur de lecture n'est pas gardée : l'appel suivant relit.

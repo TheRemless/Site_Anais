@@ -79,6 +79,5 @@ export function siteDemande(url) {
     return null;
   }
 }
-export const organisationDeRepli = (brut) => (UUID.test(String(brut || "").trim()) ? String(brut).trim() : null);
 // Les entreprises dont le site montre les bandeaux : celles de son organisation qui publient, et parmi ses marques (null : toutes, repli).
 export const entitesDuSite = (entites, marques) => (entites || []).filter((e) => e.publie_site !== false && (!Array.isArray(marques) || marques.includes(e.slug)));

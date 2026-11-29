@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { origineAdmise, originesDuSite, privePourOrigine, estPagePrivee, sansCode, siteDeRepli, lireDemande, notification, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
+import { siteDeRepli } from "../supabase/functions/demande-site/repli.js";
+import { origineAdmise, originesDuSite, privePourOrigine, estPagePrivee, sansCode, lireDemande, notification, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
 import { PRODUITS_CARNET, CHEMIN_CARNET, ORIGINES_CARNET } from "../src/gestion/js/carnet-produits.mjs";
 import { PRODUITS_SITE } from "../src/gestion/js/site-produits.mjs";
 import { lireMessage, ajusterAgesCarnet, offresDuService, clientsProches, indexClientsParTelephone, clientParTelephone, fichesParNumero, optionDuSite, notesDemande } from "../src/gestion/js/demande-calc.mjs";
@@ -69,8 +70,9 @@ test("demande-site : les pages privées ne comptent que pour le site qui les dé
   assert.equal(origineAdmise("https://zwaldtravelplanner.com", autre), false);
   assert.equal(privePourOrigine(autre, "https://zwaldtravelplanner.com"), null);
   assert.ok(origineAdmise("https://ride.example", autre));
-  // Le repli transitoire n'a pas de pages privées : le carnet passe uniquement par la ligne « sites » de Zwald.
-  assert.deepEqual(siteDeRepli({ organisation: SITE_ZWALD.organisation_id, origines: "https://ride.example" }).pages_privees, []);
+  // Le repli transitoire (repli.js) ne porte le carnet que pour l'organisation de Zwald, comme master.
+  assert.deepEqual(siteDeRepli({ organisation: "11111111-1111-1111-1111-111111111111", origines: "https://ride.example" }).pages_privees, []);
+  assert.deepEqual(siteDeRepli({ organisation: SITE_ZWALD.organisation_id, origines: "https://ride.example" }).pages_privees, PAGES);
   assert.equal(siteDeRepli({ organisation: "", origines: "https://ride.example" }), null, "sans SITE_ORGANISATION, aucun repli : plus d'organisation par défaut");
 });
 
@@ -156,6 +158,9 @@ test("plus d'organisation ni d'adresse de Zwald dans la fonction : tout vient de
     assert.doesNotMatch(code(t), /zwaldtravelplanner|secrettravelandtour|\/carnet\/|ORGANISATION_ZWALD|\["secret"|=== "secret"/, `${nom} : ni adresse, ni marque, ni chemin de Zwald`);
   }
   assert.match(index, /rpc\("site_de_l_origine"/);
+  // Le repli transitoire est le seul fichier qui garde Zwald, chaque ligne marquée, et il disparaît avec la migration 175.
+  const repli = fs.readFileSync(new URL("../supabase/functions/demande-site/repli.js", import.meta.url), "utf8");
+  for (const ligne of repli.split("\n").filter((l) => !l.trim().startsWith("//")).filter((l) => /[0-9a-f]{8}-[0-9a-f]{4}-|zwaldtravelplanner|secrettravelandtour/.test(l))) assert.match(ligne, /code-en-dur: repli transitoire L12/, ligne);
   // L'outil garde ces adresses en repli transitoire (lignes d'avant la migration 159) : ce sont celles de la reprise de Zwald.
   const m159 = fs.readFileSync(new URL("../docs/gestion/migration-159-sites.sql", import.meta.url), "utf8");
   for (const o of ORIGINES_CARNET) assert.ok(m159.includes(`'${o}'`), o);

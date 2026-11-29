@@ -4,7 +4,8 @@
 // « éteindre » dans Gestion se voie vite sur le site sans appeler la base à chaque visite. Contrat : docs/gestion/bandeau-site.md.
 // Repli transitoire, à retirer au second temps du lot L12 (migration 175) : SITE_ORGANISATION, pour un appel qu'aucune ligne de « sites » ne reconnaît.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { reponsePublique, siteDemande, organisationDeRepli, entitesDuSite } from "./calc.js";
+import { reponsePublique, siteDemande, entitesDuSite } from "./calc.js";
+import { organisationDeRepli, tableAbsente } from "../demande-site/repli.js";
 
 const ENTETES = {
   "Content-Type": "application/json; charset=utf-8",
@@ -16,7 +17,7 @@ const ENTETES = {
   "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
   "X-Content-Type-Options": "nosniff",
 };
-const REPLI = organisationDeRepli(Deno.env.get("SITE_ORGANISATION"));
+const ENV = { organisation: Deno.env.get("SITE_ORGANISATION") || "" };
 const vide = (maintenant: string, cache = "public, max-age=15") => new Response(JSON.stringify({ version: 1, generated_at: maintenant, banners: [] }), { status: 200, headers: { ...ENTETES, "Cache-Control": cache } });
 
 Deno.serve(async (req) => {
@@ -34,7 +35,8 @@ Deno.serve(async (req) => {
   if (lu.error) console.error("site non lu :", lu.error.message);
   const site = (Array.isArray(lu.data) ? lu.data[0] : lu.data) || null;
   // Un site demandé par son identifiant et inconnu n'a pas de repli : le repli ne vaut que pour l'ancien appel sans paramètre.
-  const organisation = site ? site.organisation_id : parametre ? null : REPLI;
+  // Sans site : le repli des secrets ; avant la migration 159, l'organisation de master (repli.js).
+  const organisation = site ? site.organisation_id : parametre ? null : organisationDeRepli(ENV, { avant159: tableAbsente(lu.error) });
   if (!organisation) return vide(maintenant, lu.error ? "public, max-age=15" : "public, max-age=60");
   if (!site) console.warn("bandeaux servis par le repli SITE_ORGANISATION");
   // Seulement les bandeaux des entreprises de l'organisation du site qui publient, parmi les marques du site.

@@ -17,20 +17,11 @@ const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 const ORIGINE = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/;
 export const origineLocale = (origine) => !!origine && LOCAL.test(origine);
 
-// Repli transitoire (à retirer au second temps du lot L12, migration 175) : les secrets SITE_ORGANISATION et SITE_ORIGINES d'avant la table.
-// Lu seulement quand aucune ligne de « sites » ne connaît l'origine reçue. Sans SITE_ORGANISATION, pas de repli : plus aucune organisation par défaut.
+// Adresses d'un secret (SITE_ORIGINES, repli transitoire de ./repli.js) : seules les adresses https complètes, sans chemin.
 export function lireOrigines(brut) {
   const liste = String(brut || "").split(",").map((x) => x.trim().toLowerCase().replace(/\/+$/, "")).filter((x) => ORIGINE.test(x));
   return [...new Set(liste)];
 }
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function siteDeRepli({ organisation, origines } = {}) {
-  const org = String(organisation || "").trim();
-  if (!UUID.test(org)) return null;
-  return { id: null, organisation_id: org, origines: lireOrigines(origines), marques: null, pages_privees: [], turnstile_obligatoire: false, turnstile: false, repli: true };
-}
-// Le site de repli ne sert que pour ses propres origines et pour la machine de développement (les essais).
-export const repliPour = (repli, origine) => (repli && origine && (repli.origines.includes(origine) || origineLocale(origine)) ? repli : null);
 
 // Toutes les origines admises d'un site : les siennes et celles de ses pages privées.
 export const originesDuSite = (site) => (site ? [...new Set([...(site.origines || []), ...pagesDe(site).flatMap((p) => p.origines || [])])] : []);

@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { origineAdmise, lireOrigines, siteDeRepli, repliPour, reglageTurnstile, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
+import { siteDeRepli, repliPour, tableAbsente } from "../supabase/functions/demande-site/repli.js";
+import { origineAdmise, lireOrigines, reglageTurnstile, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
 import { reponsePublique, bandeauPublic, choisirBandeau, enLigne, resumeWhatsApp } from "../supabase/functions/bandeau-site/calc.js";
 import { texteDemande, changements, reponseConfirmation, reponseRefus, imposerTotal, chiffresDemandes, trierDemandes, dateAnglaise, montantAnglais, cheminPage, titreOption, nomProduit } from "../src/gestion/js/demandes-site-calc.mjs";
 import { MODELES, texteBandeau, verifierBandeau, finProposee, etiquetteCarte, ligneBandeau, etatBandeau, libelleLien, pagesLien, TEXTE_MAX, TEXTE_REPLIE, estLong, nettoyerTexteLibre, longueurTexte } from "../src/gestion/js/bandeau-calc.mjs";
@@ -483,4 +484,35 @@ test("bandeau long : caractères comptés en points de code (emoji, drapeaux), c
   assert.equal(resumeWhatsApp(vague.repeat(140)), vague.repeat(140), "140 emoji : message tel quel");
   const r = resumeWhatsApp(`${"Rough sea ".repeat(20)}${vague}`);
   assert.ok(Array.from(r).length <= 140 && r.endsWith("…"), r);
+});
+
+// R378-02 : fenêtre de déploiement. Le repli reproduit master, carnet de ZTP et ses règles compris ; avant la migration 159, les défauts de master.
+test("R378-02 : repli des secrets et chemin d'avant la migration 159, identiques à master pour Zwald", () => {
+  const ZWALD = "00000000-0000-0000-0000-00000000a000";
+  const AJD2 = "2026-11-29";
+  const carnet = JSON.stringify({ brand: "secret", product_id: "x", page_url: "https://zwaldtravelplanner.com/carnet/koh-samui-abc123/", message: "Voir https://zwaldtravelplanner.com/carnet/koh-samui-abc123/" });
+  const taxiCarnet = JSON.stringify({ brand: "taxi", product_id: "x", page_url: "https://zwaldtravelplanner.com/carnet/koh-samui-abc123/" });
+  // (a) SITE_ORIGINES = les deux adresses Secret : le carnet passe quand même, avec ses règles.
+  const r2 = siteDeRepli({ organisation: ZWALD, origines: "https://secrettravelandtour.com,https://www.secrettravelandtour.com" });
+  assert.equal(repliPour(r2, "https://zwaldtravelplanner.com"), r2);
+  const l = lireDemande(carnet, { aujourdhui: AJD2, site: r2, origine: "https://zwaldtravelplanner.com" });
+  assert.equal(l.page_url, "https://zwaldtravelplanner.com/carnet/koh-samui/", "code d'accès effacé comme sur master");
+  assert.doesNotMatch(l.message, /abc123/);
+  assert.equal(l.page_privee, "Carnet ZTP");
+  // (b) Carnet listé dans SITE_ORIGINES : mêmes règles, taxi refusé.
+  const r4 = siteDeRepli({ organisation: ZWALD, origines: "https://secrettravelandtour.com,https://zwaldtravelplanner.com" });
+  assert.deepEqual(erreurDe(() => lireDemande(taxiCarnet, { aujourdhui: AJD2, site: r4, origine: "https://zwaldtravelplanner.com" })), { code: "marque", champ: "brand" });
+  // Un autre client du repli n'a jamais le carnet de Zwald.
+  assert.equal(repliPour(siteDeRepli({ organisation: "11111111-1111-1111-1111-111111111111", origines: "https://ride.example" }), "https://zwaldtravelplanner.com"), null);
+  // (c) Table absente (migration pas encore appliquée), sans aucun secret : le chemin de master, Zwald et le site Secret par défaut.
+  assert.equal(siteDeRepli({}), null, "table présente, sans SITE_ORGANISATION : pas de repli");
+  const avant = siteDeRepli({}, { avant159: true });
+  assert.equal(avant.organisation_id, ZWALD);
+  for (const o of ["https://secrettravelandtour.com", "https://www.secrettravelandtour.com", "https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com", "http://localhost:8080"]) assert.equal(repliPour(avant, o), avant, o);
+  assert.equal(repliPour(avant, "https://evil.example"), null);
+  // La fonction ne prend ce chemin que sur « fonction introuvable », jamais sur une autre erreur.
+  assert.ok(tableAbsente({ code: "PGRST202", message: "Could not find the function public.site_de_l_origine" }));
+  assert.ok(tableAbsente({ code: "42883", message: "function site_de_l_origine(text) does not exist" }));
+  assert.equal(tableAbsente({ code: "57014", message: "canceling statement due to statement timeout" }), false);
+  assert.equal(tableAbsente(null), false);
 });
