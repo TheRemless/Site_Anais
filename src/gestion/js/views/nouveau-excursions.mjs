@@ -237,8 +237,9 @@ export function nouveauDossierExcursions() {
       if (l.kind === "texte") return;
       const titre = l.titre || l.libelle;
       if (illisible(`s${i}-d`)) noter(`s${i}-d`, erreurNavigateur({ type: "date", illisible: true }), titre);
-      noter(`s${i}-q`, erreurNombre(l.qte, { min: 1, entier: true, illisible: illisible(`s${i}-q`) }), titre);
-      if (!prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") })) noter(`s${i}-p`, erreurNombre(l.unite ?? "", { illisible: illisible(`s${i}-p`) }), titre);
+      // La valeur à l'écran, avant même que la ligne la reprenne (à la sortie du champ) : l'erreur part dès qu'elle est valide.
+      noter(`s${i}-q`, erreurNombre(saisi(`s${i}-q`) ?? l.qte, { min: 1, entier: true, illisible: illisible(`s${i}-q`) }), titre);
+      if (!prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") })) noter(`s${i}-p`, erreurNombre(saisi(`s${i}-p`) ?? l.unite ?? "", { illisible: illisible(`s${i}-p`) }), titre);
       for (const k of ["a", "e"]) noter(`s${i}-${k}`, erreurNombre(saisi(`s${i}-${k}`), { entier: true, illisible: illisible(`s${i}-${k}`) }), titre);
     });
     if (!lignes.some((l) => l.kind !== "texte")) noter("nd-ajouter", tr(mots.serviceManquant));
