@@ -39,7 +39,8 @@ create policy "mise en route : administrateur et éditeur" on mise_en_route_etap
 -- 3. Le calcul, étape par étape. Interne : seul etat_mise_en_route() l'appelle, après avoir vérifié qui demande.
 -- Réglages enregistrés lus comme completerReglages() les complète (valeurs vides par défaut, ancien format des coordonnées et du paiement).
 create or replace function mise_en_route_texte(v jsonb, chemin text[]) returns boolean language sql immutable set search_path = public, pg_temp as $$
-  select coalesce(btrim(v #>> chemin), '') <> ''
+  -- Au moins un caractère visible, comme trim() dans l'outil : espaces, tabulations et retours à la ligne seuls ne comptent pas (R381-11).
+  select coalesce(v #>> chemin, '') ~ '\S'
 $$;
 
 -- WhatsApp relié : numéro connu et compte pas retiré. Une base sans le module WhatsApp (migration 58 absente) répond « non » au lieu d'échouer.
@@ -76,7 +77,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
       (mise_en_route_texte(e.v, '{paiement,texte}') or (e.v #> '{paiement,texte}' is null and (mise_en_route_texte(e.v, '{paiement,banque}') or mise_en_route_texte(e.v, '{paiement,iban}')))
         or mise_en_route_texte(e.v, '{apparence,qr_image}'))
         and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(e.v #> '{textes,variantes}') = 'array' then e.v #> '{textes,variantes}' else '[]'::jsonb end) x
-          where coalesce(btrim(x ->> 'corps'), '') <> '') paiement,
+          where coalesce(x ->> 'corps', '') ~ '\S') paiement,
       exists (select 1 from mise_en_route_etapes m where m.organisation_id = p_org and m.entite_id = e.id and m.etape = 'taxes') taxes,
       exists (select 1 from mise_en_route_etapes m where m.organisation_id = p_org and m.entite_id = e.id and m.etape = 'numerotation') numerotation,
       -- Une formule avec un prix (le catalogue d'exemple du modèle n'en a pas) ou une prestation de partenaire.

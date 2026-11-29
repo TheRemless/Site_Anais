@@ -99,6 +99,16 @@ ok(!ligne(vu.rows, "whatsapp"), "sans l'option WhatsApp, pas d'étape WhatsApp")
 ok(!ligne(vu.rows, "site"), "voyages sur mesure, aucune entreprise sur un site : pas d'étape Site (R381-04)");
 ok(vu.rows.every((r) => Object.keys(r).sort().join() === "entite_id,etape,fait,obligatoire"), "chaque ligne ne porte que étape, entreprise, obligatoire, fait");
 ok(listeVisible(listeAccueil(vu.rows, { entiteId: eB })), "la liste s'affiche sur son accueil");
+// R381-11 : une adresse faite de retours à la ligne est vide pour la base comme pour l'outil.
+await db.exec(`update reglages set valeur = jsonb_set(jsonb_set(jsonb_set(valeur, '{emetteur,adresse}', '"\\n\\n"'), '{emetteur,contact}', '"x@y.test"'), '{textes,variantes}', '[{"id":"standard","nom":"Standard","corps":"\\n \\t","cloture":""}]') where entite_id = '${eB}'`);
+await db.exec(`update reglages set valeur = jsonb_set(valeur, '{paiement,texte}', '"IBAN"') where entite_id = '${eB}'`);
+{
+  const r = (await etat(adminB, B)).rows;
+  const v = (await un("select valeur from reglages where entite_id = $1", [eB])).valeur;
+  const js = calculerEtapes({ entreprises: [{ id: eB, reglages: v, catalogue: [], prestations: [] }] });
+  ok(v.emetteur.adresse === "\n\n" && !ligne(r, "identite", eB).fait && !js.find((x) => x.etape === "identite").fait, "adresse « \\n\\n » : identité à faire en SQL et en JS");
+  ok(!ligne(r, "paiement", eB).fait && !js.find((x) => x.etape === "paiement").fait, "conditions faites de blancs : paiement à faire en SQL et en JS");
+}
 
 console.log("== Qui lit, qui coche ==");
 ok(!(await etat(adminB, A)).ok, "l'administrateur de B ne lit pas l'état de A");
