@@ -7,7 +7,8 @@
 //   node tests/aides-code-en-dur.js baisser     (ne fait que baisser, ne monte jamais rien)
 //   node tests/aides-code-en-dur.js etat        (totaux par contrôle et fichiers les plus hauts)
 // Une occurrence légitime se marque en fin de ligne : « // code-en-dur: <raison> » (SQL : « -- code-en-dur: <raison> »).
-// La raison est obligatoire et le nombre de marqueurs a son propre plafond. Au milieu d'un texte de plusieurs lignes, aucun commentaire
+// Sans règle nommée, le marqueur ne vaut que si la ligne n'enfreint qu'une règle ; sinon les nommer : « code-en-dur[uuid,slug écrit]: … ».
+// La raison est obligatoire. Chaque occurrence ainsi justifiée est comptée, par fichier et par règle (« marqueurs » du fichier de plafonds). Au milieu d'un texte de plusieurs lignes, aucun commentaire
 // n'est possible : sortir le passage dans une constante d'une ligne, marquée.
 "use strict";
 const fs = require("node:fs");
@@ -58,6 +59,9 @@ function lireLexique(source) {
   return { litteraux, ...sansCommentaires(source, commentaires) };
 }
 
+const MARQUEUR = /^\s*code-en-dur\s*(?:\[([^\]]*)\])?\s*:(.*)$/s;
+const marqueur = (ligne, m) => ({ ligne, regles: m[1] === undefined ? null : m[1].split(",").map((x) => x.trim()).filter(Boolean), raison: m[2].trim() });
+
 function sansCommentaires(source, commentaires) {
   let code = "";
   let fin = 0;
@@ -65,8 +69,8 @@ function sansCommentaires(source, commentaires) {
   for (const c of commentaires) {
     code += source.slice(fin, c.start) + source.slice(c.start, c.end).replace(/[^\n]/g, " ");
     fin = c.end;
-    const m = /^\s*code-en-dur\s*:(.*)$/s.exec(c.value);
-    if (m) marqueurs.push({ ligne: c.loc.start.line, raison: m[1].trim() });
+    const m = MARQUEUR.exec(c.value);
+    if (m) marqueurs.push(marqueur(c.loc.start.line, m));
   }
   return { code: code + source.slice(fin), marqueurs };
 }
@@ -76,8 +80,8 @@ function lireSql(source) {
   const marqueurs = [];
   const code = source.replace(/('(?:[^']|'')*'|"(?:[^"]|"")*")|(--[^\n]*)|(\/\*[\s\S]*?\*\/)/g, (tout, garde, ligne, bloc, position) => {
     if (garde) return garde;
-    const m = /^--\s*code-en-dur\s*:(.*)$/.exec(ligne || "");
-    if (m) marqueurs.push({ ligne: source.slice(0, position).split("\n").length, raison: m[1].trim() });
+    const m = MARQUEUR.exec((ligne || "").slice(2));
+    if (ligne && m) marqueurs.push(marqueur(source.slice(0, position).split("\n").length, m));
     return tout.replace(/[^\n]/g, " ");
   });
   return { code, marqueurs };
@@ -125,10 +129,14 @@ function chercher(texte, ligneDeDepart, regles) {
   return trouvees;
 }
 
-// Sépare les occurrences marquées sur leur ligne de celles qui comptent.
+// Sépare les occurrences justifiées par un marqueur de leur ligne de celles qui comptent.
 function resultat(fichier, occurrences, marqueurs) {
-  const marquees = new Set(marqueurs.filter((m) => m.raison).map((m) => m.ligne));
-  return { fichier, occurrences: occurrences.filter((o) => !marquees.has(o.ligne)), marqueurs };
+  const couverte = (o) => marqueurs.some((m) => {
+    if (m.ligne !== o.ligne || !m.raison) return false;
+    if (m.regles) return m.regles.includes(o.regle);
+    return occurrences.every((x) => x.ligne !== o.ligne || x.regle === o.regle);
+  });
+  return { fichier, occurrences: occurrences.filter((o) => !couverte(o)), justifiees: occurrences.filter(couverte), marqueurs };
 }
 
 // ---------- G1 : noms propres, marques, lieux, fournisseurs, fuseaux ----------
@@ -261,12 +269,15 @@ function releverTout(racine = RACINE) {
   };
 }
 
-// Marqueurs de tous les fichiers lus, chacun compté une fois.
-function marqueursDe(releve) {
-  const vus = new Map();
-  for (const r of Object.values(releve).flat()) for (const m of r.marqueurs) vus.set(`${r.fichier}:${m.ligne}`, m);
-  return vus;
-}
+// Marqueurs sans raison, tous contrôles confondus.
+const sansRaison = (releve) => [...new Set(Object.values(releve).flat().flatMap((r) => r.marqueurs.filter((m) => !m.raison).map((m) => `${r.fichier}:${m.ligne}`)))];
+// Les résultats d'un contrôle, vus du côté des occurrences justifiées.
+const justifiees = (resultats) => resultats.map((r) => ({ fichier: r.fichier, occurrences: r.justifiees }));
+// Plafonds d'un relevé : { G1: { fichier: { règle: n } }, …, marqueurs: { G1: …, … } }
+const plafondsDe = (releve) => ({
+  ...Object.fromEntries(Object.keys(releve).map((c) => [c, compter(releve[c])])),
+  marqueurs: Object.fromEntries(Object.keys(releve).map((c) => [c, compter(justifiees(releve[c]))])),
+});
 
 // { fichier: { règle: nombre } }
 function compter(resultats) {
@@ -311,14 +322,14 @@ function depassements(resultats, plafonds = {}) {
 
 // Nouveaux plafonds : jamais plus hauts que les anciens, les entrées vides disparaissent.
 function abaisser(anciens, releve) {
-  const neufs = { marqueurs: Math.min(anciens.marqueurs, marqueursDe(releve).size) };
-  for (const c of ["G1", "G2", "G4"]) {
-    const comptes = compter(releve[c]);
-    neufs[c] = {};
-    for (const [fichier, regles] of Object.entries(anciens[c])) {
-      const gardees = Object.entries(regles).map(([r, max]) => [r, Math.min(max, comptes[fichier]?.[r] || 0)]).filter(([, n]) => n > 0);
-      if (gardees.length) neufs[c][fichier] = Object.fromEntries(gardees);
-    }
+  const baisser = (plafonds = {}, comptes) => Object.fromEntries(Object.entries(plafonds)
+    .map(([fichier, regles]) => [fichier, Object.entries(regles).map(([r, max]) => [r, Math.min(max, comptes[fichier]?.[r] || 0)]).filter(([, n]) => n > 0)])
+    .filter(([, regles]) => regles.length)
+    .map(([fichier, regles]) => [fichier, Object.fromEntries(regles)]));
+  const neufs = { marqueurs: {} };
+  for (const c of Object.keys(releve)) {
+    neufs[c] = baisser(anciens[c], compter(releve[c]));
+    neufs.marqueurs[c] = baisser(anciens.marqueurs?.[c], compter(justifiees(releve[c])));
   }
   return neufs;
 }
@@ -326,7 +337,7 @@ function abaisser(anciens, releve) {
 const lirePlafonds = () => JSON.parse(fs.readFileSync(PLAFONDS, "utf8"));
 const ecrirePlafonds = (p) => fs.writeFileSync(PLAFONDS, JSON.stringify(p, null, 1) + "\n");
 
-module.exports = { lireLexique, releverTout, marqueursDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g2Js, g2Sql, g4 };
+module.exports = { lireLexique, releverTout, sansRaison, justifiees, plafondsDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g2Js, g2Sql, g4 };
 
 if (require.main === module) {
   const geste = process.argv[2];
@@ -335,12 +346,12 @@ if (require.main === module) {
     ecrirePlafonds(abaisser(lirePlafonds(), releve));
     console.log("Plafonds abaissés. Un nombre en hausse reste refusé par les tests.");
   } else if (geste === "etat") {
-    for (const c of ["G1", "G2", "G4"]) {
+    for (const c of Object.keys(releve)) {
       const totaux = Object.entries(compter(releve[c])).map(([f, r]) => [f, Object.values(r).reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1]);
       console.log(`\n${c} : ${totaux.reduce((a, [, n]) => a + n, 0)} occurrences dans ${totaux.length} fichiers`);
       for (const [f, n] of totaux.slice(0, 10)) console.log(`  ${String(n).padStart(4)}  ${f}`);
     }
-    console.log(`\nMarqueurs « code-en-dur » : ${marqueursDe(releve).size}`);
+    console.log(`\nOccurrences justifiées par un marqueur « code-en-dur » : ${Object.values(releve).flat().reduce((n, r) => n + r.justifiees.length, 0)}`);
   } else {
     console.log("Usage : node tests/aides-code-en-dur.js baisser | etat");
     process.exitCode = 1;

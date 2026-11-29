@@ -1,5 +1,4 @@
 {
- "marqueurs": 0,
  "G1": {
   "src/gestion/js/assistant-suivi-calc.mjs": {
    "Anthropic": 3
@@ -455,5 +454,10 @@
   "src/gestion/js/views/reglages.mjs": {
    "attribut hors tr()": 3
   }
+ },
+ "marqueurs": {
+  "G1": {},
+  "G2": {},
+  "G4": {}
  }
 }

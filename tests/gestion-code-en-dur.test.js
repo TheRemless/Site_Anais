@@ -20,10 +20,9 @@ test("G2 : aucun nouveau slug ni uuid d'organisation en dur", () => {
   assert.deepEqual(a.ecarts(releve.G2, plafonds.G2), [], AIDE);
 });
 
-test("les marqueurs « code-en-dur » ont une raison et valent leur plafond", () => {
-  const marqueurs = [...a.marqueursDe(releve)];
-  assert.deepEqual(marqueurs.filter(([, m]) => !m.raison).map(([ou]) => ou), [], "marqueur sans raison");
-  assert.ok(marqueurs.length === plafonds.marqueurs, `${marqueurs.length} marqueurs pour un plafond de ${plafonds.marqueurs} : ${marqueurs.map(([ou, m]) => `${ou} (${m.raison})`).join(" ; ")}`);
+test("les marqueurs « code-en-dur » ont une raison et justifient exactement le nombre inscrit, par fichier et par règle", () => {
+  assert.deepEqual(a.sansRaison(releve), [], "marqueur sans raison");
+  for (const c of Object.keys(releve)) assert.deepEqual(a.ecarts(a.justifiees(releve[c]), plafonds.marqueurs[c]), [], `occurrences justifiées de ${c} : « marqueurs » de code-en-dur-plafonds.json`);
 });
 
 // ---------- Le contrôle lui-même : ce qu'il refuse et ce qu'il laisse passer ----------
@@ -55,6 +54,16 @@ test("G1 fonctions : toutes les chaînes, ni les commentaires, ni les imports, n
 });
 
 const g2 = (code) => regles(a.g2Js("src/gestion/js/essai.mjs", code));
+
+test("un marqueur ne couvre qu'une règle, sauf à les nommer, et chaque occurrence couverte se compte", () => {
+  const lire = (marque) => a.g1Fonction("supabase/functions/essai/index.ts", `const x = "Nani Mook Mook"; ${marque}`);
+  const etat = (m) => [lire(m).occurrences.length, lire(m).justifiees.length];
+  assert.deepEqual(etat("// code-en-dur: x"), [3, 0], "trois occurrences de deux règles : un marqueur sans nom ne couvre rien");
+  assert.deepEqual(etat("// code-en-dur[Mook]: équipe"), [1, 2]);
+  assert.deepEqual(etat("// code-en-dur[Mook, Nani]: équipe"), [0, 3]);
+  assert.deepEqual(etat("// code-en-dur[Mook]:"), [3, 0], "sans raison");
+  assert.deepEqual(a.compter(a.justifiees([lire("// code-en-dur[Mook]: équipe")])), { "supabase/functions/essai/index.ts": { Mook: 2 } });
+});
 
 test("G2 écran et fonctions : slugs comparés, filtrés ou listés, MARQUES et uuid", () => {
   assert.deepEqual(g2('if (e.slug === "taxi") x();'), ["slug comparé"]);
@@ -89,8 +98,8 @@ test("cliquet : une hausse ou une entrée nouvelle échoue, et « baisser » ne 
   assert.deepEqual(a.ecarts(r, { "f.mjs": { "slug comparé": 2 } }), []);
   assert.match(a.ecarts(r, { "f.mjs": { "slug comparé": 3 } })[0], /2 pour un plafond de 3 : lancez/);
   assert.match(a.ecarts(r, { "f.mjs": { "slug comparé": 2 }, "parti.mjs": { uuid: 1 } })[0], /parti\.mjs : « uuid » 0 pour un plafond de 1/);
-  const vide = { G1: [], G4: [], G2: r };
-  const neufs = a.abaisser({ marqueurs: 3, G1: { "g.mjs": { Nani: 2 } }, G2: { "f.mjs": { "slug comparé": 9, uuid: 1 } }, G4: {} }, vide);
-  assert.deepEqual(neufs, { marqueurs: 0, G1: {}, G2: { "f.mjs": { "slug comparé": 2 } }, G4: {} });
-  assert.deepEqual(a.abaisser({ marqueurs: 0, G1: {}, G2: {}, G4: {} }, vide).G2, {}, "rien de nouveau n'entre");
+  const releve1 = { G2: r };
+  const neufs = a.abaisser({ marqueurs: { G2: { "f.mjs": { uuid: 3 } } }, G2: { "f.mjs": { "slug comparé": 9, uuid: 1 }, "g.mjs": { uuid: 2 } } }, releve1);
+  assert.deepEqual(neufs, { marqueurs: { G2: {} }, G2: { "f.mjs": { "slug comparé": 2 } } });
+  assert.deepEqual(a.abaisser({ marqueurs: {}, G2: {} }, releve1).G2, {}, "rien de nouveau n'entre");
 });

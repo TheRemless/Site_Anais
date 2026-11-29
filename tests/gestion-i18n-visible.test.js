@@ -27,4 +27,5 @@ test("G4 laisse passer tr(), les variables, les symboles, les unités et les exc
   assert.deepEqual(g4('e.textContent = ""; e.textContent = `${n} km`; e.textContent = "→ 3 h"; e.title = "Booking confirmation";'), []);
   assert.deepEqual(g4('h("select", { "aria-label": "Langue / Language" }); const ouvert = bien ?? "x"; // en ? "x"'), []);
   assert.deepEqual(g4('e.textContent = "Wise"; // code-en-dur: nom de produit'), []);
+  assert.deepEqual(g4('e.textContent = en ? "Wise" : x; // code-en-dur: x'), ["attribut hors tr()", "ternaire de langue"]);
 });
