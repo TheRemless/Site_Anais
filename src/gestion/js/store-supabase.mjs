@@ -277,9 +277,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   }
 
   // L'organisation de la personne connectée (migration 42) : nom, fuseau, langue. Avant la migration la table manque : liste vide, rien ne casse.
-  // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas.
+  // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas. Pays, indicatif, locale et devise (migration 157,
+  // lus par contexte-org.mjs) : relus sans eux tant que la base ne les a pas, le contexte garde alors son repli historique.
   async function lireOrganisations() {
-    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`);
+    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise`);
+    if (error && /column [^ ]*(?:pays|indicatif|locale|devise)[^ ]* does not exist|Could not find the '(?:pays|indicatif|locale|devise)' column/i.test(error.message || "")) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`));
     if (error && colonneAbsente(error, "libelle_admin")) ({ data, error } = await sb.from("organisations").select(COLONNES_ORGANISATION));
     if (!error) return data || [];
     if (error.code === "42P01" || error.code === "PGRST205" || /relation "[^"]*organisations" does not exist|Could not find the table/i.test(error.message || "")) return [];

@@ -173,3 +173,48 @@ test("écrans : le point du soir et l'administration passent par contexte-org.mj
   assert.match(ad, /modifier\("organisations", o\.id, \{ pays:/);
   assert.match(lire("src/gestion/js/contexte-org.mjs"), /reglerIndicatifPartenaires\(\(\) => contexteOrg\(\)\)/);
 });
+
+// store-supabase.mjs (fichier partagé avec la PR 371) : seule la lecture des organisations change. Le corps réel de lireOrganisations est
+// exécuté contre une base simulée avec et sans les colonnes 157, puis sans libelle_admin.
+test("lecture des organisations : colonnes 157 lues quand la base les a, repli sans elles, Zwald inchangée", async () => {
+  const src = lire("src/gestion/js/store-supabase.mjs");
+  const debut = src.indexOf("  async function lireOrganisations() {");
+  const corps = src.slice(debut, src.indexOf("\n  }\n", debut) + 4);
+  const { COLONNES_ORGANISATION, colonneAbsente } = await import("../src/gestion/js/store-supabase.mjs");
+  const lecture = (colonnesBase, ligne) => {
+    const demandes = [];
+    const sb = {
+      from: () => ({
+        select: async (cols) => {
+          demandes.push(cols);
+          const manque = cols.split(",").map((c) => c.trim()).find((c) => !colonnesBase.includes(c));
+          if (manque) return { data: null, error: { code: "42703", message: `column organisations.${manque} does not exist` } };
+          return { data: [Object.fromEntries(cols.split(",").map((c) => c.trim()).map((c) => [c, ligne[c] ?? null]))], error: null };
+        },
+      }),
+    };
+    const lire = new Function("sb", "COLONNES_ORGANISATION", "colonneAbsente", `${corps}\nreturn lireOrganisations;`)(sb, COLONNES_ORGANISATION, colonneAbsente);
+    return { lire, demandes };
+  };
+  const base = ["id", "nom", "fuseau", "langue", "statut", "options", "created_at"];
+  const zwald = { id: "org-z", nom: "Org Z", fuseau: "Asia/Bangkok", langue: "fr", statut: "actif", options: ["whatsapp"], created_at: "2026-11-18", libelle_admin: null, pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null };
+  // Base avec la 157 : les colonnes arrivent à l'écran, une seule requête.
+  const a = lecture([...base, "libelle_admin", "pays", "indicatif", "locale", "devise"], zwald);
+  const [avec] = await a.lire();
+  assert.equal(a.demandes.length, 1);
+  assert.equal(E.contexteDe(avec).indicatif, "+66");
+  // Base sans la 157 (production aujourd'hui) : relue sans les colonnes, rien ne casse, contexte identique pour Zwald.
+  const b = lecture([...base, "libelle_admin"], zwald);
+  const [sans] = await b.lire();
+  assert.equal(b.demandes.length, 2);
+  assert.ok(!("pays" in sans) && "libelle_admin" in sans);
+  assert.deepEqual(E.contexteDe(sans), E.contexteDe(avec));
+  // Base sans la 44 ni la 157 : l'erreur nomme libelle_admin, la lecture d'avant (sans aucune des colonnes) part tout de suite.
+  const c = lecture(base, zwald);
+  const [nue] = await c.lire();
+  assert.equal(c.demandes.length, 2);
+  assert.equal(nue.fuseau, "Asia/Bangkok");
+  assert.equal(E.contexteDe(nue).indicatif, "+66");
+  // Rien d'autre ne change dans le fichier : la constante est celle d'avant.
+  assert.equal(COLONNES_ORGANISATION, "id, nom, fuseau, langue, statut, options, created_at");
+});
