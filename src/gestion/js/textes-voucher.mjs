@@ -122,7 +122,7 @@ export const GROUPES_VOUCHER = [
     titre: N_("Consignes"),
     cles: [
       ["checkin", "Check-in"],
-      ["lobby", "Please be ready in your hotel lobby 15 minutes before the pickup time, with this voucher and your passport or ID."],
+      ["lobby", "Please be ready in your hotel lobby a few minutes before the pickup time, with this voucher and your passport or ID."],
       ["conditions_location", "Rental terms"],
     ],
   },

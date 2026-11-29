@@ -149,3 +149,13 @@ test("R383-10 : la matrice par le vrai message et le vrai voucher, Secret, ZTP e
     }
   }
 });
+
+// ---- R383-11 ----
+test("R383-11 : la consigne de hall dit « a few minutes », comme le message (Jérémy, 29.11.2026)", async () => {
+  assert.equal(T.DEFAUTS_TEXTES.lobby, "Please be ready in your hotel lobby a few minutes before the pickup time, with this voucher and your passport or ID.");
+  // Billet avec un lieu de pickup et sans point d'embarquement : la consigne de hall s'imprime.
+  const r = await rendre("excursions", "tour_bateau", { prestation_id: null, libelle: "Speedboat to Koh Exemple" });
+  assert.equal(r.type, "billet");
+  assert.ok(r.voucher.some((l) => /hotel lobby a few minutes before/.test(l)), r.voucher.join(" | "));
+  assert.ok(!r.voucher.some((l) => /15 minutes/.test(l)));
+});
