@@ -99,6 +99,18 @@ update whatsapp_evenements set organisation_id = 'identifiant-de-l-organisation'
 
 Une ligne qui ne correspond à aucun numéro reste à la plateforme. Elle est effacée au plus tard après 90 jours (`purger_whatsapp`).
 
-Pour remettre un client dont les données sont abîmées mais présentes, il faut d'abord les effacer : aucun outil ne le fait encore (voir `../exploitation.md`).
+## Ce qui n'est pas couvert : effacer un client
+
+Aucun outil n'efface une organisation. Un client dont les données sont abîmées mais présentes **ne peut donc pas être remis** par cette restauration, qui refuse une organisation déjà là. C'est un lot à part, avec la purge à la résiliation. Ne pas effacer à la main : l'état constaté le 29.11.2026 est le suivant.
+
+| Geste ou donnée | Ce qui se passe |
+|---|---|
+| `delete from organisations` | Refusé, les entreprises la désignent |
+| `delete from entites` | Refusé, les clients et d'autres tables les désignent |
+| `documents_historique`, `documents_nets_corbeille`, `corbeille` | Aucune clé vers l'entreprise : leurs lignes resteraient après un effacement en cascade |
+| `documents_nets` | Aucune clé vers l'entreprise, les lignes ne partent qu'avec leur document |
+| Journal | À décider : effacer ou conserver |
+| Comptes de connexion, fichiers du stockage | Rien ne les efface avec l'organisation |
+| Sauvegardes | Les anciennes gardent le client |
 
 Preuve : `verif-organisation.mjs` (PGlite, deux organisations, base neuve et base partagée), et le 29.11.2026 sur Gestion-Test (export d'« Agence Test », restauration seule sur une base vide, puis à côté d'une autre organisation restée identique). Pas encore essayé sur le Supabase en ligne.
