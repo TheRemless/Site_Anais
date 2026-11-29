@@ -26,7 +26,7 @@ Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table
 ## Restaurer après un sinistre
 1. Créer un nouveau projet Supabase (ou une base Supabase vide).
 2. Recréer le schéma, avec le rôle `postgres` : exécuter `docs/gestion/schema.sql` puis, dans l'ordre numérique, les `docs/gestion/migration-N-*.sql` à partir de la 17 (la table des rappels sur téléphone n'est pas dans `schema.sql`). Les fichiers `retour-*.sql` ne se lancent pas.
-3. Générer le script de données : `node restaurer.mjs <fichier.gsb> --sql restauration.sql`.
+3. Générer le script de données, depuis la racine de ce dépôt à jour : `node docs/gestion/sauvegarde/restaurer.mjs <fichier.gsb> --sql restauration.sql`. La copie installée sur le Mac n'est à jour qu'après un nouveau `installer.sh`.
 4. Exécuter `restauration.sql` sur la nouvelle base avec `psql` et la chaîne de connexion du projet (rôle `postgres`) :
    ```bash
    psql -X -v ON_ERROR_STOP=1 "<connexion à la base à remplir>" -f restauration.sql
