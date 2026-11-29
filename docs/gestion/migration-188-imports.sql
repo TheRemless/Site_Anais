@@ -127,6 +127,19 @@ begin
 end
 $$;
 
+-- Le client a-t-il des souvenirs de l'assistant (migration 186) ? Faux si la table n'existe pas encore.
+create or replace function souvenirs_client(p_client uuid) returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  r boolean := false;
+begin
+  if to_regclass('public.agent_memoire') is not null then
+    execute 'select exists (select 1 from agent_memoire where client_id = $1)' into r using p_client;
+  end if;
+  return r;
+end
+$$;
+revoke all on function souvenirs_client(uuid) from public, anon, authenticated;
+
 -- Annuler un import : retire chaque fiche créée par lui et pas modifiée depuis (même version qu'à sa création), qui ne sert nulle part ;
 -- garde les autres et dit pourquoi. Il faut le droit de supprimer l'objet dans l'entreprise. Rend { retires, gardes: [{numero, raison}] }.
 create or replace function annuler_import(p_import uuid) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
@@ -150,6 +163,8 @@ begin
       if not found then motif := 'fiche déjà supprimée';
       elsif maj is distinct from l.cible_maj then motif := 'fiche modifiée depuis l''import';
       elsif exists (select 1 from dossiers where client_id = l.cible_id) then motif := 'fiche utilisée par un dossier';
+      -- Mémoire de l'assistant (migration 186, on delete cascade) : supprimer la fiche effacerait ses souvenirs. Elle reste.
+      elsif to_regclass('public.agent_memoire') is not null and souvenirs_client(l.cible_id) then motif := 'fiche qui a des souvenirs de l''assistant';
       end if;
     elsif imp.objet = 'partenaires' then
       select updated_at into maj from partenaires where id = l.cible_id;

@@ -502,7 +502,7 @@ export const EN = {
   "Seule une administratrice peut appliquer ce changement.": "Only an administrator can apply this change.",
   "Titre de la demande": "Request title",
   "Texte de la demande": "Request text",
-  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. Jérémy relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. Jérémy reviews the prepared improvement and decides whether to put it online.",
+  "Ce texte sera public sur GitHub, sur le dépôt du site : rien d'un client, d'un prestataire ni aucun montant. L'éditeur du logiciel relit l'amélioration préparée et décide de la mettre en ligne.": "This text will be public on GitHub, in the website repository: nothing about a client or a supplier and no amount. The software publisher reviews the prepared improvement and decides whether to put it online.",
   "Le texte parle d'argent interne (net, commission) : vérifiez qu'aucun chiffre n'y figure.": "The text mentions internal money (net, commission): check that no figure appears in it.",
   "Demander cette amélioration": "Request this improvement",
   "Réglage": "Setting",
@@ -3516,7 +3516,6 @@ export const EN = {
   "Modifier les prix de vente des tarifs et des trajets": "Edit the sale prices of rates and routes",
   "Prix de vente, prix enfant et unité d'un tarif ; prix adulte et enfant d'un trajet. Sans ce droit, un tarif ou un trajet créé naît sans prix.": "Sale price, child price and unit of a rate; adult and child price of a route. Without this right, a new rate or route is created without a price.",
   "Identité et contact": "Identity and contact",
-  "Textes thaïs de l'écran de Mook": "Thai texts of Mook's screen",
   "Le prix de vente est réservé aux personnes qui ont le droit « Modifier les prix de vente ». Laissez le prix tel quel, ou demandez à l'administratrice.": "The sale price is reserved for people with the “Edit the sale prices” right. Leave the price as it is, or ask the administrator.",
   "Le mot de passe actuel n'est pas le bon.": "The current password is not correct.",
   "Le nouveau mot de passe doit être différent de l'ancien.": "The new password must be different from the old one.",
@@ -4820,6 +4819,10 @@ import { EN_MISE_EN_ROUTE } from "./i18n-en-mise-en-route.mjs";
 for (const [k, v] of Object.entries(EN_MISE_EN_ROUTE)) if (!(k in EN)) EN[k] = v;
 
 import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // textes neutres (lot L6)
+
+// Mémoire de l'assistant (migration 186) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
+for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;
 
 // Import de tableurs et champs de l'agence (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_IMPORT } from "./i18n-en-import.mjs";

@@ -67,7 +67,7 @@ La base refuse l'accès si le compte est déjà membre d'une entreprise, adminis
 
 ## Notifications sur son téléphone (migration 123)
 
-Trois notifications en thaï, sur les seules courses de son écran (même règle en base : `partenaire_courses_de`, appelée par `partenaire_courses()` et par la fonction d'envoi) :
+Trois notifications, en thaï (en anglais si son compte est réglé en « en »), sur les seules courses de son écran (même règle en base : `partenaire_courses_de`, appelée par `partenaire_courses()` et par la fonction d'envoi) :
 
 | Quand | Ce qu'elle dit | Ce qu'elle ne dit jamais |
 |---|---|---|
@@ -78,6 +78,22 @@ Trois notifications en thaï, sur les seules courses de son écran (même règle
 Une rafale de changements sur une course ne donne qu'une notification : elle part quand la course n'a plus bougé depuis 10 minutes (empreinte dans `partenaires_notifs_courses`). Une course créée puis annulée dans ces 10 minutes ne donne rien. Le premier passage après l'activation enregistre ses courses sans rien envoyer. Une course déjà notifiée qui sort de sa liste sans être annulée (confiée à une autre fiche, passée chez Secret, supprimée), alors que sa date est encore à venir, lui est annoncée à part : « งานนี้ไม่ใช่ของคุณแล้ว » (cette course ne vous est plus confiée), avec la date, l'heure et le trajet. Une course dont la date est effacée sort de son écran : il reçoit « งานนี้ยังไม่กำหนดวันใหม่ · เดิม … » (nouvelle date pas encore fixée, avec la date et l'heure d'origine), puis « nouvelle course » quand une date revient. Si, sans date, elle est ensuite confiée à une autre fiche, supprimée ou annulée, il reçoit « ne vous est plus confiée » ou « annulée », une seule fois (migration 125). Seules les sorties par la date restent silencieuses : course passée, ou repoussée au-delà de 60 jours. Une course réservée à plus de 60 jours arrive comme « nouvelle » le jour où elle entre dans sa liste. Les frais de parc ne sont jamais notifiés (ils restent sur son écran) : une prestation de la famille « frais », ou, sans partenaire, un libellé qui contient un frais (« Koh Rok park fee », « Frais d'entrée du parc », « Park entrance fee »). Une course qui nomme seulement un parc (« Hotel → Mu Ko Lanta National Park ») est notifiée. Depuis la migration 125, c'est la même règle (`FRAIS_PARC`) que pour l'équipe : feuille du jour, point du soir, « À vérifier » et rappels d'une heure avant ne prennent plus une course vers un parc pour des frais.
 
 Chaque notification est marquée envoyée **avant** l'envoi, dans la même transaction que la lecture : deux passages qui se chevauchent n'envoient jamais deux fois la même. En échange, un téléphone injoignable à ce moment (réseau Apple ou Google en panne) ne la reçoit pas et elle n'est pas renvoyée ; l'écran, lui, est toujours juste. Les notifications d'une même course remplacent la précédente sur le téléphone et sonnent à chaque fois, avec l'icône de VIP Taxi Lanta.
+
+### Sa langue
+
+Les notifications suivent la langue de son compte, `profils.langue`. Son écran reste en thaï. Un compte a pu passer à « en » par un appui sur « English » à la connexion : **avant** de déployer `rappels`, lire la valeur,
+
+```sql
+select p.email, p.langue from profils p join partenaires_acces a on a.user_id = p.user_id;
+```
+
+et, pour un chauffeur qui lit le thaï mais dont le compte dit « en » :
+
+```sql
+update profils set langue = 'fr' where email = 'EMAIL_DE_MR_BROWN';
+```
+
+Toute valeur autre que « en » donne le thaï.
 
 ### Mise en route (Jérémy)
 

@@ -9,5 +9,6 @@ drop table if exists imports_lignes;
 drop table if exists imports;
 drop table if exists imports_correspondances;
 drop function if exists exiger_droit_import(uuid, text, text);
+drop function if exists souvenirs_client(uuid);
 drop function if exists droit_import(text, text);
 commit;

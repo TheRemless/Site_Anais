@@ -15,6 +15,8 @@ import { demandesDemo, bandeauxDemo, demandesWhatsAppDemo } from "./demo-site.mj
 import { donneesDemoAgence, ORG_AGENCE } from "./demo-agence.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
+import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
+import { memoireAllumee } from "./agent-memoire.mjs";
 import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
 // Vocal de la démonstration (WA-23) : deux secondes de son fabriquées en WAV, sans fichier ni réseau.
@@ -230,7 +232,18 @@ export function creer() {
       data.demo_demandes_wa = 1;
       data.demandes_site.push(...demandesWhatsAppDemo({ entites: data.entites, conversations: data.whatsapp_conversations, dossiers: data.dossiers, clients: data.clients, reservations: data.reservations, ajd: aujourdhui(), ajouterJours, uid }));
     }
-    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos) sauve();
+    // Mémoire de l'assistant (migration 186) : trois habitudes et deux souvenirs d'un client fictifs par entreprise, posés une fois, dans
+    // les deux démos (version 2 : chaque entreprise, pas seulement les excursions).
+    const sansMemoire = data.demo_memoire !== 2;
+    if (sansMemoire) {
+      data.demo_memoire = 2;
+      const deja = new Set((data.agent_memoire || []).map((m) => m.entite_id));
+      for (const entM of data.entites.filter((e) => !deja.has(e.id))) {
+        const clientM = (data.clients || []).find((c) => c.entite_id === entM.id);
+        data.agent_memoire = [...(data.agent_memoire || []), ...souvenirsDemo({ entiteId: entM.id, clientId: clientM ? clientM.id : null, uid })];
+      }
+    }
+    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.
@@ -508,6 +521,8 @@ export function creer() {
   };
 
   const contexte = () => ({ profil: utilisateur, membres: data.membres, roles: data.roles });
+  // La mémoire de l'assistant (migration 186) : mêmes règles que la base (memoire-local.mjs).
+  const memoire = () => memoireLocale({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
   // Une conversation de l'Assistant lisible, comme la base (migration 133, agent_ma_conversation) : la mienne, ou celle de l'équipe pour
   // l'administration de son entreprise, toujours dans une entreprise où j'écris des dossiers.
   const priseRecente = (c) => !!c.prise_le && Date.now() - Date.parse(c.prise_le) < 2 * 60 * 1000;
@@ -1321,6 +1336,30 @@ export function creer() {
     async agentApprentissages(entiteIds) {
       return structuredClone((data.agent_apprentissages || []).filter((l) => entiteIds.includes(l.entite_id)).sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le))));
     },
+    // Mémoire de l'assistant (migration 186), même forme que store-supabase.mjs.
+    async memoireLister(entiteId) {
+      return memoire().lister(entiteId);
+    },
+    async memoireAjouter(entiteId, texte, clientId = null) {
+      const r = memoire().ajouter(entiteId, texte, clientId);
+      sauve();
+      return r;
+    },
+    async memoireModifier(id, texte) {
+      const r = memoire().modifier(id, texte);
+      sauve();
+      return r;
+    },
+    async memoireSupprimer(id) {
+      const r = memoire().supprimer(id);
+      sauve();
+      return r;
+    },
+    async memoireOublier(id) {
+      const r = memoire().oublier(id);
+      sauve();
+      return r;
+    },
     async agentSupprimerApprentissage(id) {
       const l = (data.agent_apprentissages || []).find((x) => x.id === id);
       if (!l) return;
@@ -1677,6 +1716,34 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
         return { ok: true };
       }
+      // « Retiens : … » (migration 186) : l'outil retenir sur les données de la démo, avec les droits de la personne ; la ligne « Retenu »
+      // se refait dans l'écran depuis le résultat gardé dans le fil, comme avec la fonction.
+      // Mémoire éteinte pour l'entreprise (assistant_voix.memoire, R385-14) : la démo ne retient rien, comme la fonction.
+      const aRetenir = !wc && memoireAllumee((data.reglages || {})[e]) ? souvenirDemande(texte) : "";
+      if (aRetenir) {
+        const appel = { type: "tool_use", id: `toolu_demo_${uid().slice(0, 8)}`, name: "retenir", input: { texte: aRetenir, client: "" } };
+        let resultat;
+        try {
+          const r = memoire().retenir(e, aRetenir, null, conv.id);
+          resultat = { retenu: true, id: r.id, texte: r.texte, ...(r.deja ? { deja_connu: true } : {}) };
+        } catch (err) {
+          const raison = (/memoire_refusee:([a-z_]+)/.exec(err.message) || [])[1] || "";
+          resultat = { erreur: "souvenir_refuse", raison };
+        }
+        surEvenement({ t: "etape", outil: "retenir" });
+        message("assistant", [appel]);
+        message("user", [{ type: "tool_result", tool_use_id: appel.id, content: JSON.stringify(resultat), ...(resultat.erreur ? { is_error: true } : {}) }]);
+        if (resultat.retenu) surEvenement({ t: "souvenir", souvenir: { id: resultat.id, texte: resultat.texte, client: "", deja: !!resultat.deja_connu } });
+        // R385-16 : la réponse de la démo suit la langue de l'écran.
+        const phrase = resultat.retenu ? (resultat.deja_connu ? tr("C'était déjà dans la mémoire de l'entreprise.") : tr("C'est noté pour les prochaines fois.")) : tr("Je ne garde pas ce genre d'information dans la mémoire.");
+        surEvenement({ t: "texte", delta: phrase });
+        message("assistant", [{ type: "text", text: phrase }]);
+        conv.apercu = phrase;
+        conv.maj_le = maintenant();
+        sauve();
+        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+        return { ok: true };
+      }
       // Espace unifié (migration 63) : une demande qui mêle une excursion et un transfert donne une seule carte, chaque service avec son
       // entreprise (le troisième, hors catalogue, sans entreprise : la personne choisit), comme la fonction en mode unifié.
       const carteMixte = carteMixteDemo(e, texteGuide);
@@ -1985,6 +2052,8 @@ export function creer() {
         for (const d of data.dossiers) if (d.apporteur_id === id) d.apporteur_id = null;
         for (const c of data.whatsapp_conversations || []) if (c.partenaire_id === id) c.partenaire_id = null;
       }
+      // Comme la base (migration 186, on delete cascade) : la fiche emporte les souvenirs de l'assistant sur ce client et leur journal.
+      if (table === "clients") memoire().clientSupprime(id);
       if (table === "dossiers") {
         data.documents = data.documents.filter((d) => d.dossier_id !== id);
         data.paiements = data.paiements.filter((p) => p.dossier_id !== id);

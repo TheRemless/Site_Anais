@@ -558,6 +558,7 @@ const MOTIFS_BASE = [
   [/^tarif utilisé par une réservation$/, N_("Tarif utilisé par une réservation.")],
   [/^partenaire qui a des tarifs/, N_("Partenaire qui a des tarifs, des trajets ou des réservations.")],
   [/^fiche utilisée ailleurs$/, N_("Fiche utilisée ailleurs.")],
+  [/^fiche qui a des souvenirs de l'assistant$/, N_("Fiche qui a des souvenirs de l'assistant : la supprimer les effacerait.")],
 ];
 // Les raisons des valeurs (champs-calc et base) : elles se traduisent à part.
 export const RAISONS_VALEUR = [N_("texte attendu"), N_("texte de plus de 500 caractères"), N_("nombre attendu"), N_("nombre trop grand"), N_("date attendue (AAAA-MM-JJ)"), N_("date impossible"), N_("oui ou non attendu"), N_("valeur absente de la liste"), N_("valeur illisible")];
@@ -780,6 +781,7 @@ export function annulerLocal({ data, imp, droit, utilisateurId, maintenant = () 
     if (!fiche) motif = imp.objet === "tarifs" ? "tarif déjà supprimé" : "fiche déjà supprimée";
     else if ((fiche.updated_at || fiche.created_at) !== l.cible_maj) motif = imp.objet === "tarifs" ? "tarif modifié depuis l'import" : "fiche modifiée depuis l'import";
     else if (imp.objet === "clients" && (data.dossiers || []).some((d) => d.client_id === fiche.id)) motif = "fiche utilisée par un dossier";
+    else if (imp.objet === "clients" && (data.agent_memoire || []).some((m) => m.client_id === fiche.id)) motif = "fiche qui a des souvenirs de l'assistant";
     else if (imp.objet === "partenaires" && ((data.prestations || []).some((p) => p.partenaire_id === fiche.id) || (data.trajets || []).some((p) => p.partenaire_id === fiche.id) || (data.reservations || []).some((p) => p.partenaire_id === fiche.id) || (data.dossiers || []).some((d) => d.apporteur_id === fiche.id))) motif = "partenaire qui a des tarifs, des trajets ou des réservations";
     else if (imp.objet === "tarifs") {
       const n = (data.prestations_nets || []).find((x) => x.prestation_id === fiche.id);

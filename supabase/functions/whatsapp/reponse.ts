@@ -16,6 +16,8 @@ import { DUREE_MAX_MS, MODELE_DEFAUT, ligneJournal, signe } from "../agent/promp
 import { clesHotelPossibles, memoDepuis, montantsInternesDe, montantsSortants, netsPourControle, dossierPourControle, prefixeRef } from "../agent/outils.js";
 import { tourner } from "../agent/boucle.js";
 import { lireApprentissages } from "../agent/apprentissages.js";
+import { lireMemoire } from "../agent/memoire-lecture.js";
+import { memoireAllumee } from "../agent/memoire.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
@@ -346,7 +348,7 @@ async function preparer(
     // relié, donc aucun prix de vente, total ni solde d'un client ne peut être lu pour lui répondre.
     const partenaire = versPartenaire(conv);
     const ctx = contexteOutils(db, ent.id, reglages, conv.entite_id === ent.id && !partenaire ? { clientId: conv.client_id, dossierId: conv.dossier_id } : { clientId: null, dossierId: null }, unifie);
-    const client = conv.client_id && conv.entite_id === ent.id && !partenaire ? (await db.from("clients").select("prenom").eq("id", conv.client_id).eq("entite_id", ent.id).maybeSingle()).data : null;
+    const client = conv.client_id && conv.entite_id === ent.id && !partenaire ? (await db.from("clients").select("id, prenom").eq("id", conv.client_id).eq("entite_id", ent.id).maybeSingle()).data : null;
     const dossier = conv.dossier_id && conv.entite_id === ent.id && !partenaire ? (await db.from("dossiers").select("id, ref").eq("id", conv.dossier_id).eq("entite_id", ent.id).maybeSingle()).data : null;
     // Les noms de partenaires bloqués dans la réponse. Le contact est un apporteur (migration 68) : la réponse lui est adressée, ses propres
     // fiches sortent de la liste (agent/apporteur.js) ; tout autre partenaire reste bloqué. Sans les colonnes, conv n'a pas de type : rien ne change.
@@ -372,7 +374,13 @@ async function preparer(
     // « Aujourd'hui » dans le fuseau de l'organisation de la conversation (lot L4). Illisible : le repli historique, comme avant le lot.
     const jourOrganisation = dateOrganisation(await lireContexte(db, conv.organisation_id).catch(() => contexteDe(null)));
     const unifieConsignes = unifie && autre ? { entreprises: [{ nom: ent.nom, slug: ent.slug, reglages }, { nom: autre.nom, slug: autre.slug, reglages: reglagesAutre }] } : null;
-    const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, aujourdhui: jourOrganisation, ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv), pays: await paysOrganisation(db, conv.organisation_id) });
+    // Les nets du catalogue : ils écartent les souvenirs dont un montant leur est égal (agent/memoire-lecture.js), puis servent au contrôle.
+    const lusNets = await netsPourControle(db, ids);
+    // Mémoire de l'entreprise (migration 186), en lecture seule : ses habitudes et les souvenirs du client relié à la conversation, jamais
+    // ceux d'un partenaire ou d'un contact sans fiche. La préparation n'écrit jamais dans la mémoire (retenir n'est pas dans ses outils).
+    // Interrupteur de l'entreprise (assistant_voix.memoire, R385-14) : éteint, la préparation ne relit rien.
+    const memoire = memoireAllumee(reglages) ? await lireMemoire(db, { entites: [ent.id], clients: client ? [client.id] : [], nets: lusNets, service: true }) : { habitudes: [], parClient: new Map(), erreur: false };
+    const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, habitudes: memoire.habitudes, souvenirs: client ? memoire.parClient.get(client.id) || [] : [], aujourdhui: jourOrganisation, ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv), pays: await paysOrganisation(db, conv.organisation_id) });
     const historique: Record<string, unknown>[] = [{ role: "user", content: [{ type: "text", text: texte }] }];
     // Le contrôle de la réponse ne compte comme « source » que les prix et heures rendus par les outils : pas les montants écrits par le client.
     const memo = memoDepuis([], { signer: signe(reglages), prestataires, entreprise: ent.nom, entreprises: unifie && autre ? [autre.nom] : [], prenoms: [...new Set([ra.responsable, ...((await prenomsEquipe(db, conv.organisation_id)) || [])].filter(Boolean))] });
@@ -380,7 +388,6 @@ async function preparer(
     // conversation) et à aucun prix de vente est signalé « montant_interne » et bloque la copie dans l'écran. Le net d'un autre service du
     // catalogue n'est qu'un avertissement (montant_egal_net, faux blocage du 21.11.2026). Les nets restent ici, dans la fonction : ils ne
     // partent jamais chez Claude.
-    const lusNets = await netsPourControle(db, ids);
     memo.nets = lusNets.nets;
     memo.controleImpossible = lusNets.erreur;
     // Le dossier relié : ses services (leurs nets bloquent), ses nets, marges et commissions (bloquent aussi).

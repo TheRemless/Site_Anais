@@ -57,6 +57,7 @@ export const EN_IMPORT = {
   "Tarif utilisé par une réservation.": "Rate used by a reservation.",
   "Partenaire qui a des tarifs, des trajets ou des réservations.": "Partner with rates, routes or reservations.",
   "Fiche utilisée ailleurs.": "Record used elsewhere.",
+  "Fiche qui a des souvenirs de l'assistant : la supprimer les effacerait.": "Record with Assistant memories: deleting it would erase them.",
   "texte attendu": "text expected",
   "texte de plus de 500 caractères": "text longer than 500 characters",
   "nombre attendu": "number expected",
