@@ -806,9 +806,11 @@ export function creer() {
       const voulus = new Set(ids || []);
       return structuredClone(data.whatsapp_messages.filter((m) => m.conversation_id === conversationId && voulus.has(m.id)));
     },
-    async whatsappMessages(conversationId) {
+    async whatsappMessages(conversationId, { limite = 500 } = {}) {
       if (!conversationLue(conversationId)) return [];
-      return structuredClone(data.whatsapp_messages.filter((m) => m.conversation_id === conversationId).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le)));
+      const tous = data.whatsapp_messages.filter((m) => m.conversation_id === conversationId).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le));
+      // Comme la base : les plus récents seulement quand on en demande moins (repli de l'écran WhatsApp).
+      return structuredClone(limite < 500 ? tous.slice(-limite) : tous);
     },
     // Comme whatsapp_rechercher (migration 67) : seulement les conversations que la personne lit, jamais un contact personnel (PR B).
     async whatsappRechercher(q, { lim = 20 } = {}) {

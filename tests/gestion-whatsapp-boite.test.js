@@ -625,7 +625,7 @@ test("temps réel : branchement dans l'outil (attente courte, relecture ciblée,
   assert.match(app, /attenteWhatsApp = setTimeout\(\(\) => \{\n      const lot = evenementsWhatsApp;\n      evenementsWhatsApp = \[\];\n      relireWhatsApp\(\{ evenements: lot \}\);\n    \}, ATTENTE_WHATSAPP_MS\);/);
   assert.match(app, /appliquerWhatsApp\(await etat\.store\.chargerWhatsApp\(\)\)/);
   assert.doesNotMatch(app.slice(app.indexOf("async function relireWhatsApp")), /^\s*const r = await actualiser\(true\);/m, "plus de relecture complète pour un événement WhatsApp");
-  assert.match(app, /repli = setInterval\(\(\) => document\.visibilityState === "visible" && relireWhatsApp\(\{ redessiner: surWhatsApp\(\) \}\), ms\);/);
+  assert.match(app, /repli = setInterval\(\(\) => document\.visibilityState === "visible" && relireWhatsApp\(\{ recents: surWhatsApp\(\) \}\), ms\);/);
   assert.match(app, /window\.addEventListener\("online", reveiller\);/);
   assert.match(app, /window\.addEventListener\("pageshow", \(e\) => e\.persisted && reveiller\(\)\);/);
   assert.match(source("views/whatsapp.mjs"), /tr\("Mise à jour toutes les 5 s"\)/);

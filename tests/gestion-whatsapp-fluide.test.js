@@ -228,13 +228,19 @@ test("signature : la hauteur d'un champ, un bloc déplié et la ligne touchée n
 test("app.mjs : un événement WhatsApp met l'écran à jour sur place, sans redessin complet ni attente de la fin d'une saisie", () => {
   const app = source("src/gestion/js/app.mjs");
   assert.match(app, /const changementWhatsApp = \(table, charge\) => \{\n    evenementsWhatsApp\.push\(lireEvenement\(table, charge\)\);/);
-  assert.match(app, /const plan = redessiner \? \{ tout: !!ouverte \} : planMessages\(evenements, ouverte\);/);
+  assert.match(app, /const plan = redessiner \? \{ tout: !!ouverte \} : \{ \.\.\.planMessages\(evenements, ouverte\), recents: recents && !!ouverte \};/);
   assert.match(app, /if \(await majWhatsAppSurPlace\(plan\)\) retenir\(false\);\n      else if \(ecranLibre\(\)\) window\.dispatchEvent\(new HashChangeEvent\("hashchange"\)\);/);
   // La synchronisation complète et le redessin retenu passent aussi par la mise à jour sur place.
   assert.match(app, /if \(aRedessiner && etat\.session && \(await majWhatsAppSurPlace\(\)\)\) \{/);
   assert.match(app, /if \(await majWhatsAppSurPlace\(\)\) return void \(retenir\(false\), \(annoncer = false\)\);/);
-  // Repli (canal coupé) : le fil ouvert est relu aussi, pour les statuts.
-  assert.match(app, /relireWhatsApp\(\{ redessiner: surWhatsApp\(\) \}\), ms\)/);
+  // Repli (canal coupé) : les 50 derniers messages du fil ouvert sont relus aussi, pour les statuts, sans relire tout le fil.
+  assert.match(app, /relireWhatsApp\(\{ recents: surWhatsApp\(\) \}\), ms\)/);
+  assert.match(source("src/gestion/js/views/whatsapp.mjs"), /await etat\.store\.whatsappMessages\(idOuvert, \{ limite: 50 \}\);/);
+  assert.match(source("src/gestion/js/store-supabase.mjs"), /const max = Math\.min\(500, Math\.max\(1, Number\(limite\) \|\| 500\)\);/);
+  // Une demande du site arrivée reste annoncée sur l'écran WhatsApp.
+  assert.match(app, /annoncer = false;\n      if \(arrivees\) annoncerArrivees\(arrivees\);/);
+  // Pas de squelette d'une conversation à l'autre.
+  assert.match(app, /const attente = hash !== derniereVue && !memeEcranWhatsApp \?/);
   // Passer d'une conversation à l'autre garde la liste (integrer).
   assert.match(app, /const integre = typeof noeud\.integrer === "function" \? noeud\.integrer\(\) : null;/);
 });
@@ -265,6 +271,12 @@ test("textes neufs en français et en anglais", async () => {
   const { EN } = await import("../src/gestion/js/i18n-en.mjs");
 
   for (const t of ["Messages plus anciens"]) assert.ok(EN[t], t);
+});
+
+test("un geste qui finit après une navigation ne redessine pas l'écran suivant", () => {
+  const vue = source("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /const redessinerSiWhatsApp = \(\) => \/\^#\\\/whatsapp\/\.test\(location\.hash\) && window\.dispatchEvent/);
+  assert.doesNotMatch(vue.slice(vue.indexOf("const rafraichir")), /fait \|\| window\.dispatchEvent/);
 });
 
 test("mémoire de l'écran : une autre personne connectée dans le même onglet repart de zéro (fils, brouillons, envois)", () => {

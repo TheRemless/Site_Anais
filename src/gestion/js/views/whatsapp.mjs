@@ -48,8 +48,11 @@ import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
 let filtre = null;
 // Après un geste (ranger, ignorer, envoyer, changer de filtre) ou une minuterie : l'écran se met à jour sur place s'il montre toujours la même
 // conversation, sinon il se refait (navigation).
+// Le redessin complet seulement si l'écran WhatsApp est toujours à l'adresse : un geste qui finit après une navigation ne redessine pas
+// l'écran suivant (une saisie en cours y serait perdue).
+const redessinerSiWhatsApp = () => /^#\/whatsapp/.test(location.hash) && window.dispatchEvent(new HashChangeEvent("hashchange"));
 const rafraichir = (plan = {}) => {
-  void actualiserWhatsApp(plan).then((fait) => fait || window.dispatchEvent(new HashChangeEvent("hashchange")));
+  void actualiserWhatsApp(plan).then((fait) => fait || redessinerSiWhatsApp());
 };
 // Ce qui doit survivre à un redessin de l'écran (synchronisation, Realtime), par identifiant de proposition :
 //   brouillons : le texte modifié par Nani, remis dans la zone au rendu suivant ;
@@ -975,7 +978,7 @@ async function envoyer(c, p, zone, bouton, apres) {
   const relireSansLocale = () =>
     actualiserWhatsApp({ tout: true }).then((fait) => {
       sansLocale();
-      return fait ? actualiserWhatsApp({}) : window.dispatchEvent(new HashChangeEvent("hashchange"));
+      return fait ? actualiserWhatsApp({}) : redessinerSiWhatsApp();
     });
   let r;
   try {
@@ -1616,7 +1619,7 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false }) {
 let fileMaj = Promise.resolve(true);
 let planEnAttente = null;
 let promesseEnAttente = null;
-const unir = (a, b) => ({ tout: !!(a.tout || b.tout), ids: [...new Set([...(a.ids || []), ...(b.ids || [])])], retires: [...new Set([...(a.retires || []), ...(b.retires || [])])] });
+const unir = (a, b) => ({ tout: !!(a.tout || b.tout), recents: !!(a.recents || b.recents), ids: [...new Set([...(a.ids || []), ...(b.ids || [])])], retires: [...new Set([...(a.retires || []), ...(b.retires || [])])] });
 function ecranSurPlace() {
   const live = document.querySelector("#principal > .wa");
   if (!live || live.classList.contains("wa-indisponible") || !/^#\/whatsapp/.test(location.hash) || !etat.brut || !etat.brut.whatsapp_disponible) return null;
@@ -1653,7 +1656,11 @@ async function majSurPlace(plan) {
   if (existe) {
     try {
       if (plan.tout || !memeFil) messages = toutRelu(messages, await etat.store.whatsappMessages(idOuvert));
-      else if (plan.ids.length || plan.retires.length) {
+      else if (plan.recents) {
+        // Repli (canal coupé) : les 50 derniers suffisent pour un message reçu ou un statut ; les plus anciens affichés restent.
+        const relus = await etat.store.whatsappMessages(idOuvert, { limite: 50 });
+        messages = fusionnerMessages(messages, { relus, tout: true, tronque: relus.length >= 50 });
+      } else if (plan.ids.length || plan.retires.length) {
         // Seulement les messages annoncés (Realtime) ; sans lecture par identifiants (colonne absente, démonstration), tout le fil.
         const relus = plan.ids.length && etat.store.whatsappMessagesIds ? await etat.store.whatsappMessagesIds(idOuvert, plan.ids) : [];
         messages = relus === null ? toutRelu(messages, await etat.store.whatsappMessages(idOuvert)) : fusionnerMessages(messages, { relus, retires: plan.retires });

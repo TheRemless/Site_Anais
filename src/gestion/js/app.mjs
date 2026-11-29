@@ -881,7 +881,10 @@ async function afficher() {
   const moi = ++rendu;
   let noeud;
   // Une première visite d'un écran télécharge son code : au-delà de 150 ms, un squelette tient la place plutôt qu'un écran figé.
-  const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && principal.replaceChildren(squelette(4)), 150) : null;
+  // Pas de squelette d'une conversation WhatsApp à l'autre : l'écran affiché reste (la ligne touchée est marquée) et la liste est gardée par
+  // integrer ; un squelette l'effacerait dès que la lecture dépasse 150 ms (29.11.2026).
+  const memeEcranWhatsApp = cleRoute === "whatsapp" && !!principal.querySelector(":scope > .wa");
+  const attente = hash !== derniereVue && !memeEcranWhatsApp ? setTimeout(() => moi === rendu && principal.replaceChildren(squelette(4)), 150) : null;
   try {
     noeud = await vue(...hash.match(re).slice(1));
     // Une navigation plus récente a pris le relais pendant le chargement : on abandonne celle-ci.
@@ -1218,6 +1221,7 @@ function surveillerDonnees() {
     if (aRedessiner && etat.session && (await majWhatsAppSurPlace())) {
       retenir(false);
       annoncer = false;
+      if (arrivees) annoncerArrivees(arrivees);
     } else if (aRedessiner && etat.session && ecranLibre()) {
       retenir(false);
       window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -1263,10 +1267,10 @@ function surveillerDonnees() {
   let encoreWhatsApp = null;
   // `redessiner` : relire aussi tous les messages de la conversation ouverte (retour sur l'onglet, canal revenu, repli). `evenements` : ce que
   // Realtime a annoncé (lireEvenement), pour ne relire que les messages concernés de la conversation ouverte.
-  async function relireWhatsApp({ redessiner = false, evenements = [] } = {}) {
+  async function relireWhatsApp({ redessiner = false, evenements = [], recents = false } = {}) {
     if (!etat.session || !etat.store.chargerWhatsApp || !lecteurQuelquePart()) return;
     // Une relecture à la fois ; ce qui arrive pendant la lecture la fait refaire juste après (rien n'est perdu).
-    if (lectureWhatsApp) return void (encoreWhatsApp = { redessiner: redessiner || !!(encoreWhatsApp && encoreWhatsApp.redessiner), evenements: [...((encoreWhatsApp && encoreWhatsApp.evenements) || []), ...evenements] });
+    if (lectureWhatsApp) return void (encoreWhatsApp = { redessiner: redessiner || !!(encoreWhatsApp && encoreWhatsApp.redessiner), recents: recents || !!(encoreWhatsApp && encoreWhatsApp.recents), evenements: [...((encoreWhatsApp && encoreWhatsApp.evenements) || []), ...evenements] });
     lectureWhatsApp = true;
     const signatureAvant = signatureWhatsApp(etat.brut);
     const nonLusAvant = whatsappNonLus();
@@ -1283,13 +1287,13 @@ function surveillerDonnees() {
     }
     if (panne) return;
     // Une écriture était en cours (marquer lu, ranger) : on relit un peu plus tard plutôt que de perdre l'événement.
-    if (!applique) return void setTimeout(() => relireWhatsApp({ redessiner, evenements }), 300);
+    if (!applique) return void setTimeout(() => relireWhatsApp({ redessiner, evenements, recents }), 300);
     if (document.querySelector(".coque")) majBadges();
     const arrivees = surWhatsApp() ? 0 : nouvellesDemandes(nonLusAvant, whatsappNonLus());
     if (arrivees) annoncerWhatsApp(arrivees);
     const ouverte = surWhatsApp() ? new URLSearchParams(location.hash.split("?")[1] || "").get("c") || "" : "";
-    const plan = redessiner ? { tout: !!ouverte } : planMessages(evenements, ouverte);
-    const messagesAVoir = plan.tout || plan.ids.length > 0 || plan.retires.length > 0;
+    const plan = redessiner ? { tout: !!ouverte } : { ...planMessages(evenements, ouverte), recents: recents && !!ouverte };
+    const messagesAVoir = plan.tout || plan.recents || plan.ids.length > 0 || plan.retires.length > 0;
     if (surWhatsApp() && (messagesAVoir || signatureWhatsApp(etat.brut) !== signatureAvant)) {
       // Sur place : seuls les morceaux changés bougent, le brouillon, le curseur et le défilement restent (views/whatsapp.mjs). Sinon (écran
       // pas encore affiché) : tout de suite s'il n'y a rien à perdre, ou dès que la saisie est finie (voir plus haut).
@@ -1329,7 +1333,8 @@ function surveillerDonnees() {
     repli = null;
     repliMs = ms;
     // Sur l'écran WhatsApp, le fil ouvert est relu aussi : un statut « remis » ou « lu » ne change pas la liste, il se verrait sinon trop tard.
-    if (ms) repli = setInterval(() => document.visibilityState === "visible" && relireWhatsApp({ redessiner: surWhatsApp() }), ms);
+    // Seulement les 50 derniers (réseau faible, c'est justement là que le canal tombe) : les plus anciens affichés restent.
+    if (ms) repli = setInterval(() => document.visibilityState === "visible" && relireWhatsApp({ recents: surWhatsApp() }), ms);
   };
   // Le canal revient (« abonné » après une coupure ou une reconnexion forcée) : rien de ce qui est arrivé entre-temps n'a été annoncé, on
   // relit (audit I10). Le canal ne signale que les changements : un « abonné » après le premier est toujours un retour.

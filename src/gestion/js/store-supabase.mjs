@@ -450,16 +450,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // statut_envoi, erreur_envoi (migration 64) : relus sans eux tant que la migration n'est pas appliquée.
     // `inclure` (PR B, « aller au message ») : un message plus ancien que les 500 derniers est chargé quand même, avec une fenêtre autour de
     // lui (FENETRE_MESSAGE avant et après), ajoutée aux 500 derniers. Aussi ancien soit-il, il est trouvé.
-    async whatsappMessages(conversationId, { inclure = "" } = {}) {
+    async whatsappMessages(conversationId, { inclure = "", limite = 500 } = {}) {
+      // `limite` (repli de l'écran WhatsApp, 29.11.2026) : moins de messages, les plus récents ; 500 au plus.
+      const max = Math.min(500, Math.max(1, Number(limite) || 500));
       const base = "id, conversation_id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le";
       // repere (migration 100) : relu sans lui tant que la migration n'est pas appliquée.
       // automatique (migration 132) : relu sans lui tant que la migration n'est pas appliquée.
       let colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere, automatique`;
       const requete = (cols) => sb.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId);
-      let r = await requete(colonnes).order("envoye_le", { ascending: false }).limit(500);
-      if (colonneAbsente(r.error, "automatique")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere`)).order("envoye_le", { ascending: false }).limit(500);
-      if (colonneAbsente(r.error, "repere")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le`)).order("envoye_le", { ascending: false }).limit(500);
-      if (colonneAbsente(r.error, "statut_envoi")) r = await requete((colonnes = base)).order("envoye_le", { ascending: false }).limit(500);
+      let r = await requete(colonnes).order("envoye_le", { ascending: false }).limit(max);
+      if (colonneAbsente(r.error, "automatique")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le, repere`)).order("envoye_le", { ascending: false }).limit(max);
+      if (colonneAbsente(r.error, "repere")) r = await requete((colonnes = `${base}, statut_envoi, erreur_envoi, statut_le`)).order("envoye_le", { ascending: false }).limit(max);
+      if (colonneAbsente(r.error, "statut_envoi")) r = await requete((colonnes = base)).order("envoye_le", { ascending: false }).limit(max);
       const lus = verifie(r).reverse();
       if (!inclure || lus.length < 500 || lus.some((m) => m.id === inclure)) return lus;
       const cible = await sb.from("whatsapp_messages").select("envoye_le").eq("id", inclure).eq("conversation_id", conversationId).maybeSingle();
