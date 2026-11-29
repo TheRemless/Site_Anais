@@ -10,7 +10,7 @@
 -- Le jour vient de jour_organisation(organisation_de(entreprise)) : les deux sont ouvertes aux connectés (migration 157 pour la première),
 -- donc utilisables aussi par corriger_commission, qui tourne avec les droits de l'appelant. Le fuseau est contrôlé par la 157.
 -- Après la migration 157 corrigée : sinon la garde (section 0) arrête tout avant la première redéfinition. Rejouable sans effet. Retour : retour-174-jour-organisation.sql (à passer AVANT retour-157, qui retire
--- jour_organisation : les fonctions en plpgsql qui l'appellent échoueraient à l'appel). Contrôle : verif-jour-organisation.mjs (PGlite).
+-- jour_organisation ; la section 8 fait échouer retour-157 tant que retour-174 n'est pas passé). Contrôle : verif-jour-organisation.mjs (PGlite).
 begin;
 
 -- 0. Garde : la 174 suppose la 157 corrigée (jour_organisation ouverte aux connectés, fuseau contrôlé par organisations_fuseau_valide).
@@ -447,5 +447,17 @@ AS $function$
     and not exists (select 1 from membres m where m.user_id = a.user_id)
   limit 1
 $function$;
+
+-- 8. Garde de l'ordre des retours. Postgres ne suit pas les appels faits dans un corps plpgsql ou sql entre $$ : retour-157 passé avant
+-- retour-174 réussirait, puis les sept fonctions ci-dessus échoueraient à chaque appel. Cette fonction en begin atomic dépend de
+-- jour_organisation, dépendance que Postgres suit : le drop function de retour-157 est alors refusé et rien ne change. Elle n'est
+-- appelée par personne et fermée à tous les rôles de l'API. retour-174 la retire en premier.
+create or replace function public.retour_174_avant_retour_157() returns date
+ language sql stable
+begin atomic
+  select jour_organisation(null::uuid);
+end;
+revoke all on function public.retour_174_avant_retour_157() from public, anon, authenticated, service_role;
+comment on function public.retour_174_avant_retour_157() is 'Garde de la migration 174 : passer retour-174 avant retour-157.';
 
 commit;

@@ -3,6 +3,8 @@
 -- Rejouable sans effet.
 begin;
 
+drop function if exists public.retour_174_avant_retour_157();
+
 CREATE OR REPLACE FUNCTION public.emettre_facture_fiduciaire(p_res uuid, p_date date DEFAULT NULL::date, p_attendu text DEFAULT NULL::text)
  RETURNS uuid
  LANGUAGE plpgsql

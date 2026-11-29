@@ -93,13 +93,28 @@ for (const s of ["jour_organisation(uuid)", "organisation_de(uuid)"]) {
   ok(apres[s].def === avant[s].def && droits(apres[s].acl) === droits(avant[s].acl) && /authenticated=X/.test(apres[s].acl) && !/anon=X/.test(apres[s].acl),
     `${s.split("(")[0]} : intacte, ouverte aux connectés et fermée à anon (${apres[s].acl}) : corriger_commission, qui tourne avec les droits de l'appelant, peut l'appeler`);
 }
-ok(nbFonctionsAvant === (await un("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace")).n, "aucune fonction ajoutée ni retirée : la 174 ne fait que redéfinir");
+ok(nbFonctionsAvant + 1 === (await un("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace")).n, "une seule fonction ajoutée, la garde des retours ; aucune retirée");
+const garde = await un("select coalesce(proacl::text, '') acl, prosqlbody is not null atomique from pg_proc where oid = 'retour_174_avant_retour_157()'::regprocedure");
+ok(garde.atomique && !/(anon|authenticated|service_role)=|^\{=|,=/.test(garde.acl), `garde des retours : begin atomic, fermée à tous les rôles de l'API (${garde.acl})`);
+// retour-157 avant retour-174 : refusé sur son drop function, rien ne change.
+const RETOUR157 = "retour-157-contexte-organisation.sql";
+let err157 = "";
+try { await db.exec(lire(RETOUR157)); } catch (e) { err157 = e.message; await db.exec("rollback"); }
+const apres157 = sansEspaces(await photo());
+ok(/depend/i.test(err157) && apres157["jour_organisation(uuid)"] && REDEFINIES.every((s) => apres157[s].def === apres[s].def),
+  `retour-157 passé avant retour-174 : refusé (« ${err157.slice(0, 80)}… »), jour_organisation et les sept fonctions intactes`);
+ok((await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name = 'devise'")).n === 1, "ce refus laisse aussi les colonnes de la 157 en place");
 
 await db.exec(lire(RETOUR));
 const retour = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => retour[s].def === avant[s].def && retour[s].acl === avant[s].acl) && retour["jour_organisation(uuid)"].def === avant["jour_organisation(uuid)"].def, "retour-174 : les sept définitions d'avant, mot pour mot, mêmes droits ; jour_organisation intacte");
 await db.exec(lire(RETOUR));
 ok(true, "retour-174 rejoué deux fois sans erreur");
+// Dans le bon ordre, retour-157 passe : joué dans une transaction annulée, la 157 reste en place pour la suite.
+let ok157 = "";
+try { await db.exec("begin;\n" + lire(RETOUR157).replace(/^begin;$/m, "").replace(/^commit;$/m, "") + "\nselect 1;"); ok157 = (await un("select to_regprocedure('jour_organisation(uuid)') is null r")).r ? "retiree" : "encore là"; } catch (e) { ok157 = e.message; }
+await db.exec("rollback");
+ok(ok157 === "retiree" && sansEspaces(await photo())["jour_organisation(uuid)"], `retour-174 puis retour-157 : passe (${ok157}), essai annulé`);
 await db.exec(lire(MIG)); await db.exec(lire(MIG));
 const rejeu = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => rejeu[s].def === apres[s].def && rejeu[s].acl === apres[s].acl), "174 rejouée deux fois après le retour : mêmes définitions, mêmes droits");
