@@ -137,3 +137,17 @@ test("L5 : replis neutres du WhatsApp (prénom, résumé, promesse, ton)", () =>
   assert.doesNotMatch(blocTon({ paires: [] }), ZWALD);
   assert.doesNotMatch(blocApporteur({ nom: "", ref: null, fiches: [], entites: [] }), ZWALD);
 });
+
+test("L5 : les réglages de l'agent sont le même fichier côté fonction et côté écran", () => {
+  const a = fs.readFileSync(new URL("../supabase/functions/agent/reglages-agent.js", import.meta.url), "utf8");
+  const b = fs.readFileSync(new URL("../src/gestion/js/agent-reglages.mjs", import.meta.url), "utf8");
+  assert.equal(a, b);
+});
+
+test("L5 : l'écran Réglages édite chaque consigne, avec « Revenir au texte livré »", () => {
+  const v = fs.readFileSync(new URL("../src/gestion/js/views/reglages.mjs", import.meta.url), "utf8");
+  for (const cle of ["metier", "signer", "langue_reponse", "suggestion_vente", "hors_catalogue_entreprise", "description_tri", "description_suivi", '"fr"', '"en"']) assert.ok(v.includes(cle), cle);
+  assert.match(v, /CONSIGNES_AGENCE\.map\(\(c\) => livre\(c\.cle/);
+  assert.match(v, /tr\("Revenir au texte livré"\)/);
+  assert.match(v, /consignesAgenceChamps\(\),/);
+});

@@ -17,6 +17,19 @@ const propre = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim(
 const voixDe = (r) => (r && typeof r === "object" && r.assistant_voix && typeof r.assistant_voix === "object" ? r.assistant_voix : {});
 const court = (t, n) => (t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : t);
 
+// ---- Voix livrées --------------------------------------------------------------------------------------------------------------------
+// Voix par défaut, neutre, quand l'entreprise n'a pas écrit la sienne (assistant_voix.fr et .en, Réglages > Assistant IA).
+export const VOIX_LIVREES = {
+  signe: {
+    fr: `Vouvoiement, ton chaleureux et concret. Ouverture « Bonjour Prénom, ». Les services en liste, une ligne chacun. Un ou deux emoji par paragraphe au plus. Pas de superlatif touristique, pas de pression commerciale. Quand une information manque, dis qu'elle sera vérifiée. Fin : une formule courte, puis « {prenom}, {entreprise} ».`,
+    en: `Warm, concrete, plain English. Open with "Hello Firstname,". Services as a list, one line each. One or two emoji per paragraph at most. No tourist superlatives, no sales pressure. If something is unknown, say it will be checked. End with a short closing line, then "{prenom}, {entreprise}".`,
+  },
+  conversation: {
+    fr: `Conversation WhatsApp déjà commencée : naturelle, chaleureuse et courte. Vouvoiement. Ouverture « Bonjour Prénom, » au premier message seulement. Phrases concrètes, un emoji par paragraphe au plus. Pas de superlatif touristique, pas de pression commerciale. Quand une information manque, demande-la simplement. Aucune signature : ni prénom, ni nom d'entreprise, ni « Belle journée » en bas.`,
+    en: `An ongoing WhatsApp chat: natural, warm and short, in plain English. "Hello Firstname," on the first message only. Concrete sentences, one emoji per paragraph at most. No tourist superlatives, no sales pressure. When something is missing, ask for it simply. No sign-off at all: no name, no company name, no "Have a nice day" at the bottom.`,
+  },
+};
+
 // ---- Signature et métier ------------------------------------------------------------------------------------------------------------
 export const fonctionnementDe = (r) => (r && typeof r === "object" && r.fonctionnement) || "sur_mesure";
 export function signerDe(r) {

@@ -1,7 +1,7 @@
 // Agent de Gestion : consignes, paramètres de l'appel, limites et coût. Logique pure, sans dépendance (fonction Supabase et tests node).
 import { OUTILS, retirerSignature } from "./outils.js";
 import { reglesReponse } from "./ameliorer.js";
-import { consignesAgence, langueReponse, metierDe, repartitionHorsCatalogue, signerDe, suggestionVente } from "./reglages-agent.js";
+import { VOIX_LIVREES, consignesAgence, langueReponse, metierDe, repartitionHorsCatalogue, signerDe, suggestionVente } from "./reglages-agent.js";
 import { PLAFOND_DEFAUT_USD } from "../assistant/budget.js";
 import { MOT_INTERNE } from "./apprendre.js";
 import { LIBELLES_UNIFIES } from "./unifie.js";
@@ -91,19 +91,8 @@ export function controlerAcces({ entiteId, permissions, reglages, echangesDuJour
 export const signe = signerDe;
 const metier = (reglages) => metierDe(reglages);
 
-// Voix par défaut, neutre, quand l'entreprise n'a pas écrit la sienne (assistant_voix.fr et .en, Réglages > Assistant IA).
-const VOIX = {
-  signe: {
-    fr: `Vouvoiement, ton chaleureux et concret. Ouverture « Bonjour Prénom, ». Les services en liste, une ligne chacun. Un ou deux emoji par paragraphe au plus. Pas de superlatif touristique, pas de pression commerciale. Quand une information manque, dis qu'elle sera vérifiée. Fin : une formule courte, puis « {prenom}, {entreprise} ».`,
-    en: `Warm, concrete, plain English. Open with "Hello Firstname,". Services as a list, one line each. One or two emoji per paragraph at most. No tourist superlatives, no sales pressure. If something is unknown, say it will be checked. End with a short closing line, then "{prenom}, {entreprise}".`,
-  },
-  conversation: {
-    fr: `Conversation WhatsApp déjà commencée : naturelle, chaleureuse et courte. Vouvoiement. Ouverture « Bonjour Prénom, » au premier message seulement. Phrases concrètes, un emoji par paragraphe au plus. Pas de superlatif touristique, pas de pression commerciale. Quand une information manque, demande-la simplement. Aucune signature : ni prénom, ni nom d'entreprise, ni « Belle journée » en bas.`,
-    en: `An ongoing WhatsApp chat: natural, warm and short, in plain English. "Hello Firstname," on the first message only. Concrete sentences, one emoji per paragraph at most. No tourist superlatives, no sales pressure. When something is missing, ask for it simply. No sign-off at all: no name, no company name, no "Have a nice day" at the bottom.`,
-  },
-};
-// Les voix livrées, pour le bouton « Revenir au texte livré » de l'écran (vide : la voix livrée s'applique).
-export const VOIX_LIVREES = VOIX;
+// Voix par défaut, neutre, quand l'entreprise n'a pas écrit la sienne (reglages-agent.js, VOIX_LIVREES).
+const VOIX = VOIX_LIVREES;
 export function voixPour(reglages, entreprise, prenom) {
   const a = (reglages && reglages.assistant_voix) || {};
   const s = signe(reglages);
