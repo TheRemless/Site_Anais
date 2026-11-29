@@ -58,6 +58,19 @@ export function sansCode(url, pages = []) {
 // Le même effacement dans un texte : toute adresse d'une page privée du site y perd son code.
 export const effacerCodes = (texteLibre, pages = []) => (texteLibre === null ? null : texteLibre.replace(/https?:\/\/[^\s)]+/g, (u) => (estPagePrivee(u, pages) ? sansCode(u, pages) : u)));
 
+// Réponse de Cloudflare (siteverify) pour un jeton : valide ET émise sur le nom d'hôte de la requête, « www. » près (R378-06). Un jeton obtenu sur un autre
+// nom d'hôte du même widget est refusé. Pour la machine de développement (essais), le nom d'hôte n'est pas comparé.
+export function jetonValide(reponse, origine) {
+  if (!reponse || reponse.success !== true) return false;
+  if (origineLocale(origine)) return true;
+  try {
+    const attendu = new URL(String(origine)).hostname.replace(/^www\./, "");
+    return typeof reponse.hostname === "string" && reponse.hostname.toLowerCase().replace(/^www\./, "") === attendu;
+  } catch {
+    return false;
+  }
+}
+
 // Clé Turnstile du site : celle de Vault (site.turnstile), sinon, en repli transitoire, le secret TURNSTILE_SECRET pour l'organisation de SITE_ORGANISATION.
 // Renvoie { source: "vault" | "env" | null, obligatoire }. Sans source, la demande passe seulement si la vérification n'est pas obligatoire.
 export function reglageTurnstile(site, { organisation = "", secret = "", obligatoire = "" } = {}) {

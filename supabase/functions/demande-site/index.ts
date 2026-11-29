@@ -12,7 +12,7 @@
 // lus seulement pour une origine qu'aucune ligne de « sites » ne connaît (et, pour Turnstile, un site de l'organisation SITE_ORGANISATION sans clé à lui).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { origineAdmise, reglageTurnstile, lireDemande, adresseIP, notification, langueNotification, destinataires, REPONSES, reponseInvalide, choisirEntite, TAILLE_MAX, LIMITE_APPAREIL, LIMITE_TOTALE } from "./calc.js";
+import { origineAdmise, reglageTurnstile, jetonValide, lireDemande, adresseIP, notification, langueNotification, destinataires, REPONSES, reponseInvalide, choisirEntite, TAILLE_MAX, LIMITE_APPAREIL, LIMITE_TOTALE } from "./calc.js";
 import { dateDans, fuseauValide } from "../rappels/calc.js";
 import { siteDeRepli, repliPour, tableAbsente } from "./repli.js";
 
@@ -83,7 +83,7 @@ async function empreinte(ip: string) {
 
 // Cloudflare Turnstile : vérifié si le site a une clé (Vault, ou le secret de repli). Sans jeton, la demande passe tant que la vérification n'est pas obligatoire.
 // Rend "verifie" pour un jeton valide, true pour une demande admise sans vérification, false pour un refus.
-async function turnstileOk(db: ReturnType<typeof createClient>, site: Site, jeton: unknown, ip: string) {
+async function turnstileOk(db: ReturnType<typeof createClient>, site: Site, jeton: unknown, ip: string, origine: string | null) {
   const r = reglageTurnstile(site, ENV);
   if (!r.source) return !r.obligatoire;
   let secret = r.source === "env" ? ENV.turnstile : "";
@@ -103,7 +103,7 @@ async function turnstileOk(db: ReturnType<typeof createClient>, site: Site, jeto
     if (ip) corps.append("remoteip", ip);
     const rep = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: corps, signal: AbortSignal.timeout(4000) });
     const res = await rep.json();
-    return res.success === true ? "verifie" : false;
+    return jetonValide(res, origine) ? "verifie" : false;
   } catch {
     // Cloudflare injoignable : on ne perd pas une vraie demande pour autant, sauf si la vérification est obligatoire.
     return !r.obligatoire;
@@ -165,7 +165,7 @@ Deno.serve(async (req) => {
   } catch {
     /* déjà lu plus haut */
   }
-  const turnstile = await turnstileOk(db, site, jeton, ip);
+  const turnstile = await turnstileOk(db, site, jeton, ip, origine);
   if (!turnstile) return repondre(REPONSES.captcha, origine, site);
 
   try {

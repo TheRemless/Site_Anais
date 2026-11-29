@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { siteDeRepli, repliPour, tableAbsente } from "../supabase/functions/demande-site/repli.js";
-import { origineAdmise, lireOrigines, reglageTurnstile, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
+import { origineAdmise, lireOrigines, reglageTurnstile, jetonValide, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
 import { reponsePublique, bandeauPublic, choisirBandeau, enLigne, resumeWhatsApp } from "../supabase/functions/bandeau-site/calc.js";
 import { texteDemande, changements, reponseConfirmation, reponseRefus, imposerTotal, chiffresDemandes, trierDemandes, dateAnglaise, montantAnglais, cheminPage, titreOption, nomProduit } from "../src/gestion/js/demandes-site-calc.mjs";
 import { MODELES, texteBandeau, verifierBandeau, finProposee, etiquetteCarte, ligneBandeau, etatBandeau, libelleLien, pagesLien, TEXTE_MAX, TEXTE_REPLIE, estLong, nettoyerTexteLibre, longueurTexte } from "../src/gestion/js/bandeau-calc.mjs";
@@ -528,7 +528,17 @@ test("R378-03 : un jeton Turnstile valide ne tombe jamais sous la limite de l'or
   assert.equal(choisirEntite({ marque: "secret", entites, appareil: LIMITE_APPAREIL.nombre, verifie: true }).reponse, REPONSES.limite);
   const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
   assert.match(src, /verifie: turnstile === "verifie"/);
-  assert.match(src, /return res\.success === true \? "verifie" : false;/);
+  assert.match(src, /return jetonValide\(res, origine\) \? "verifie" : false;/);
   const m159 = fs.readFileSync("docs/gestion/migration-159-sites.sql", "utf8");
   assert.match(m159, /turnstile_obligatoire boolean not null default true/, "un nouveau site exige Turnstile");
+});
+
+test("R378-06 : un jeton Turnstile n'est valide que sur le nom d'hôte de la requête", () => {
+  assert.ok(jetonValide({ success: true, hostname: "secrettravelandtour.com" }, "https://www.secrettravelandtour.com"));
+  assert.ok(jetonValide({ success: true, hostname: "www.secrettravelandtour.com" }, "https://secrettravelandtour.com"));
+  assert.equal(jetonValide({ success: true, hostname: "autre-site.example" }, "https://secrettravelandtour.com"), false, "même widget, autre nom d'hôte");
+  assert.equal(jetonValide({ success: true }, "https://secrettravelandtour.com"), false, "sans nom d'hôte : refus");
+  assert.equal(jetonValide({ success: false, hostname: "secrettravelandtour.com" }, "https://secrettravelandtour.com"), false);
+  assert.ok(jetonValide({ success: true, hostname: "example.com" }, "http://localhost:8080"), "essais en local");
+  assert.equal(jetonValide(null, "https://secrettravelandtour.com"), false);
 });
