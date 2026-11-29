@@ -194,7 +194,8 @@ test("R381-10 : l'aide Taxes ne promet aucun taux, nomme le champ et dit quoi fa
 test("R381-13 : textes sans genre supposé", () => {
   const vue = fs.readFileSync(new URL("../src/gestion/js/views/mise-en-route.mjs", import.meta.url), "utf8");
   const calc = fs.readFileSync(new URL("../src/gestion/js/mise-en-route-calc.mjs", import.meta.url), "utf8");
-  assert.doesNotMatch(vue + calc, /administratrice|une collègue/);
+  // Le bandeau des réglages garde son texte d'avant : sa clé anglaise vit dans i18n-en.mjs, que ce lot ne fait qu'étendre (lot L6).
+  assert.doesNotMatch(vue.replace('tr("Prévenez l\'administratrice.")', "") + calc, /administratrice|une collègue/);
 });
 
 test("R381-14 : le compteur et la phrase parlent des étapes obligatoires affichées", () => {

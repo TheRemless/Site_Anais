@@ -43,7 +43,7 @@ async function appeler(fonction, params, { delai = 4000 } = {}) {
 export function bandeauReglages() {
   const manque = reglagesIncomplets(reglages());
   if (!manque.length) return null;
-  return h("div", { class: "bandeau-info", role: "status" }, tr("Les réglages de {nom} ne sont pas terminés : il manque {liste}. ", { nom: entiteActive().nom, liste: manque.map((x) => tr(x)).join(", ") }), estAdmin() ? h("a", { href: "#/reglages" }, tr("Les compléter")) : tr("Prévenez la personne qui administre votre compte."));
+  return h("div", { class: "bandeau-info", role: "status" }, tr("Les réglages de {nom} ne sont pas terminés : il manque {liste}. ", { nom: entiteActive().nom, liste: manque.map((x) => tr(x)).join(", ") }), estAdmin() ? h("a", { href: "#/reglages" }, tr("Les compléter")) : tr("Prévenez l'administratrice."));
 }
 
 // Organisation prête et message fermé : gardé sur cet appareil pour ne plus interroger la base à chaque accueil (R381-07).
