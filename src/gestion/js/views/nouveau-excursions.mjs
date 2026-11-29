@@ -116,10 +116,14 @@ export function nouveauDossierExcursions() {
   // Service hors catalogue à prix de groupe (18.11.2026) : pas de quantité, le prix est le total ; ses participants restent modifiables.
   const parGroupeLibre = (l) => !!l.libre && l.par === "grp";
   // Prix par personne hors catalogue : la quantité suit les participants tant qu'elle était leur nombre.
+  // Participants refusés : la saisie reste sur la ligne et revient à chaque redessin, avec son message.
+  const refusees = new Map(); // « ligne-clé » → texte saisi
+  const participant = (l, cle) => refusees.get(`${l.id}-${cle}`) ?? ((l.personnes && l.personnes[cle]) || 0);
   const changerParticipants = (l, cle, entree) => {
     const valeur = entree.value;
     // Un nombre refusé reste dans le champ, avec son message : rien n'est corrigé en silence.
-    if (erreurNombre(valeur, { entier: true, illisible: entree.validity && entree.validity.badInput })) return;
+    if (erreurNombre(valeur, { entier: true, illisible: entree.validity && entree.validity.badInput })) return void refusees.set(`${l.id}-${cle}`, valeur);
+    refusees.delete(`${l.id}-${cle}`);
     const avant = { adultes: 0, enfants: 0, ...(l.personnes || {}) };
     const apres = { ...avant, [cle]: Math.max(0, Math.floor(Number(valeur) || 0)) };
     if (l.par === "pp" && Number(l.qte) === avant.adultes + avant.enfants && apres.adultes + apres.enfants > 0) l.qte = apres.adultes + apres.enfants;
@@ -176,7 +180,7 @@ export function nouveauDossierExcursions() {
             ? h("p", { class: "aide" }, l.libelle)
             : [
                 h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), nombre({ id: `s${i}-p`, step: "any", inputmode: "decimal", value: l.unite ?? "", disabled: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }), title: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.unite = e.target.value === "" ? null : Number(e.target.value); redessiner(); } }))),
-                l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nombre({ id: `s${i}-a`, value: (l.personnes && l.personnes.adultes) || 0, onchange: (e) => changerParticipants(l, "adultes", e.target) })), champ(tr("Enfants"), nombre({ id: `s${i}-e`, value: (l.personnes && l.personnes.enfants) || 0, onchange: (e) => changerParticipants(l, "enfants", e.target) }))) : null,
+                l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nombre({ id: `s${i}-a`, value: participant(l, "adultes"), onchange: (e) => changerParticipants(l, "adultes", e.target) })), champ(tr("Enfants"), nombre({ id: `s${i}-e`, value: participant(l, "enfants"), onchange: (e) => changerParticipants(l, "enfants", e.target) }))) : null,
                 champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, autocomplete: "off", enterkeyhint: "go", value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
                 blocVoucher(l),
               ]
