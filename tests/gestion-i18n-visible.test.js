@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const a = require("./aides-code-en-dur.js");
 
 test("G4 : aucun nouveau texte visible hors tr()", () => {
-  assert.deepEqual(a.depassements(a.releverTout().G4, a.lirePlafonds().G4), [], `
+  assert.deepEqual(a.ecarts(a.releverTout().G4, a.lirePlafonds().G4), [], `
 Passez le texte par tr("…") (et sa traduction dans un fichier i18n-en) au lieu d'un ternaire « en ? … » ou d'un littéral.
 S'il est légitime, marquez la ligne : // code-en-dur: <raison>. Après un nettoyage : node tests/aides-code-en-dur.js baisser`);
 });

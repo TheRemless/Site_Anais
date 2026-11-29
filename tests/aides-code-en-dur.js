@@ -2,7 +2,8 @@
 // Partagé par gestion-code-en-dur.test.js (G1, G2) et gestion-i18n-visible.test.js (G4). Ce fichier n'est pas un test.
 //
 // Cliquet : code-en-dur-plafonds.json donne, par contrôle, par fichier et par règle, le nombre d'occurrences tolérées.
-// Un nombre qui monte ou une entrée nouvelle fait échouer le test. Un lot qui nettoie baisse les plafonds dans le même commit :
+// Un plafond vaut exactement le compte. Un nombre qui monte ou une entrée nouvelle fait échouer le test. Un nombre qui baisse aussi,
+// tant que le lot qui nettoie n'a pas baissé le plafond dans le même commit :
 //   node tests/aides-code-en-dur.js baisser     (ne fait que baisser, ne monte jamais rien)
 //   node tests/aides-code-en-dur.js etat        (totaux par contrôle et fichiers les plus hauts)
 // Une occurrence légitime se marque en fin de ligne : « // code-en-dur: <raison> » (SQL : « -- code-en-dur: <raison> »).
@@ -279,6 +280,20 @@ function compter(resultats) {
   return comptes;
 }
 
+// Le plafond vaut exactement le compte : une hausse échoue, une baisse aussi tant que le plafond ne descend pas dans le même commit
+// (sinon la place libérée resterait prenable par un texte neuf).
+function ecarts(resultats, plafonds = {}) {
+  const comptes = compter(resultats);
+  const sortie = depassements(resultats, plafonds);
+  for (const [fichier, regles] of Object.entries(plafonds)) {
+    for (const [regle, max] of Object.entries(regles)) {
+      const n = comptes[fichier]?.[regle] || 0;
+      if (n < max) sortie.push(`${fichier} : « ${regle} » ${n} pour un plafond de ${max} : lancez « node tests/aides-code-en-dur.js baisser »`);
+    }
+  }
+  return sortie;
+}
+
 // Dépassements : lignes lisibles, avec les numéros de ligne de toutes les occurrences du fichier pour la règle.
 function depassements(resultats, plafonds = {}) {
   const comptes = compter(resultats);
@@ -311,7 +326,7 @@ function abaisser(anciens, releve) {
 const lirePlafonds = () => JSON.parse(fs.readFileSync(PLAFONDS, "utf8"));
 const ecrirePlafonds = (p) => fs.writeFileSync(PLAFONDS, JSON.stringify(p, null, 1) + "\n");
 
-module.exports = { lireLexique, releverTout, marqueursDe, compter, depassements, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g2Js, g2Sql, g4 };
+module.exports = { lireLexique, releverTout, marqueursDe, compter, depassements, ecarts, abaisser, lirePlafonds, ecrirePlafonds, g1Front, g1Fonction, g2Js, g2Sql, g4 };
 
 if (require.main === module) {
   const geste = process.argv[2];

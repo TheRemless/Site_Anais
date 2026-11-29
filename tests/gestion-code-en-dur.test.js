@@ -13,17 +13,17 @@ S'il est légitime, marquez la ligne : // code-en-dur: <raison> (le plafond « m
 Ne montez pas un plafond de fichier. Après un nettoyage : node tests/aides-code-en-dur.js baisser`;
 
 test("G1 : aucun nouveau nom propre, marque, lieu, fournisseur ni fuseau dans les textes", () => {
-  assert.deepEqual(a.depassements(releve.G1, plafonds.G1), [], AIDE);
+  assert.deepEqual(a.ecarts(releve.G1, plafonds.G1), [], AIDE);
 });
 
 test("G2 : aucun nouveau slug ni uuid d'organisation en dur", () => {
-  assert.deepEqual(a.depassements(releve.G2, plafonds.G2), [], AIDE);
+  assert.deepEqual(a.ecarts(releve.G2, plafonds.G2), [], AIDE);
 });
 
-test("les marqueurs « code-en-dur » ont une raison et restent sous leur plafond", () => {
+test("les marqueurs « code-en-dur » ont une raison et valent leur plafond", () => {
   const marqueurs = [...a.marqueursDe(releve)];
   assert.deepEqual(marqueurs.filter(([, m]) => !m.raison).map(([ou]) => ou), [], "marqueur sans raison");
-  assert.ok(marqueurs.length <= plafonds.marqueurs, `${marqueurs.length} marqueurs pour un plafond de ${plafonds.marqueurs} : ${marqueurs.map(([ou, m]) => `${ou} (${m.raison})`).join(" ; ")}`);
+  assert.ok(marqueurs.length === plafonds.marqueurs, `${marqueurs.length} marqueurs pour un plafond de ${plafonds.marqueurs} : ${marqueurs.map(([ou, m]) => `${ou} (${m.raison})`).join(" ; ")}`);
 });
 
 // ---------- Le contrôle lui-même : ce qu'il refuse et ce qu'il laisse passer ----------
@@ -86,6 +86,9 @@ test("cliquet : une hausse ou une entrée nouvelle échoue, et « baisser » ne 
   assert.equal(a.depassements(r, { "f.mjs": { "slug comparé": 2 } }).length, 0);
   assert.match(a.depassements(r, { "f.mjs": { "slug comparé": 1 } })[0], /2 pour un plafond de 1 \(lignes 1, 1\)/);
   assert.equal(a.depassements(r, {}).length, 1);
+  assert.deepEqual(a.ecarts(r, { "f.mjs": { "slug comparé": 2 } }), []);
+  assert.match(a.ecarts(r, { "f.mjs": { "slug comparé": 3 } })[0], /2 pour un plafond de 3 : lancez/);
+  assert.match(a.ecarts(r, { "f.mjs": { "slug comparé": 2 }, "parti.mjs": { uuid: 1 } })[0], /parti\.mjs : « uuid » 0 pour un plafond de 1/);
   const vide = { G1: [], G4: [], G2: r };
   const neufs = a.abaisser({ marqueurs: 3, G1: { "g.mjs": { Nani: 2 } }, G2: { "f.mjs": { "slug comparé": 9, uuid: 1 } }, G4: {} }, vide);
   assert.deepEqual(neufs, { marqueurs: 0, G1: {}, G2: { "f.mjs": { "slug comparé": 2 } }, G4: {} });
