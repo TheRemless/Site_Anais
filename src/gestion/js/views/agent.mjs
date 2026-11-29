@@ -36,7 +36,7 @@ import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
 import { suivreFil } from "../fil-defilement.mjs";
-import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse } from "../agent-envois.mjs";
+import { NOUVELLE, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
 const LIBELLES_MODIF = { vol: N_("Numéro de vol"), sieges: N_("Sièges enfant"), sieges_bebe: N_("Sièges bébé"), sans_siege: N_("Aucun siège enfant ni bébé"), bagages: N_("Bagages"), drop_off: N_("Dépose"), remarque_voucher: N_("Remarque sur le voucher"), note_interne: N_("Note interne"), remarque: N_("Note interne"), option: N_("Option") };
@@ -66,6 +66,10 @@ const ERREURS = {
   // Migration 133 : une réponse est déjà en cours dans cette conversation (autre personne, autre onglet). Rien n'est parti.
   conversation_occupee: N_("L'assistant répond déjà dans cette conversation. Votre message n'est pas parti : il reste dans la zone de saisie, renvoyez-le dans un instant."),
   message_invalide: N_("Le message est vide ou trop long."),
+  // 29.11.2026 : une panne dite clairement, avec ce qui arrive au message (il reste dans la zone de saisie, « Renvoyer »).
+  non_connecte: N_("Votre session a expiré : reconnectez-vous. Votre message reste dans la zone de saisie."),
+  indisponible: N_("L'assistant ne répond pas pour l'instant. Votre message reste dans la zone de saisie : renvoyez-le dans un instant."),
+  base: N_("L'assistant ne répond pas pour l'instant. Votre message reste dans la zone de saisie : renvoyez-le dans un instant."),
 };
 // Le plafond du mois atteint : la fonction dit combien a été dépensé et quand l'assistant reprend.
 function erreurTexte(code, detail = null) {
@@ -223,6 +227,10 @@ const lieuxSaisis = new Map();
 const qtesSaisies = new Map();
 // Les textes retouchés sur une carte (réponse au client, demande d'amélioration) : « carte » ou « carte:champ » -> texte.
 const textesSaisis = new Map();
+// Un échec qui laisse le message à renvoyer : ni une coupure (la fonction continue), ni un message déjà reçu par le serveur (migration 141).
+const echecReel = (r) => !!r && !!r.erreur && !["coupure", "deja_recu"].includes(r.erreur);
+// L'identifiant d'envoi d'un message (migration 141) : tiré ici, gardé pour un renvoi du même texte.
+const nouvelEnvoi = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (Math.random() * 16) >> (Number(c) / 4)).toString(16)));
 // L'écran Assistant affiché : une validation finie dans un écran qu'on a quitté le prévient (la carte se redessine, le fil se relit).
 let vueActive = null;
 export async function vueAgent(idOuvert = "") {
@@ -320,45 +328,56 @@ export async function vueAgent(idOuvert = "") {
     };
     if (conversations === null) return h("p", { class: "aide agent-liste-vide" }, erreurTexte("migration_manquante"));
     if (!liste.length) return h("p", { class: "aide agent-liste-vide" }, recherche.trim() ? tr("Aucune conversation pour « {q} ».", { q: recherche.trim() }) : archives ? tr("Aucune conversation archivée.") : filtreEquipe === "equipe" && avecEquipe ? tr("Aucune conversation dans l'équipe.") : tr("Aucune conversation. Commencez par une demande de client : une conversation par client garde tout en ordre."));
-    return h(
-      "ul",
-      { class: "agent-conversations" },
-      liste.map((c) =>
-        h(
-          "li",
-          null,
-          h(
-            "a",
-            { href: `#/agent/${c.id}`, class: "agent-conv", "aria-current": c.id === idOuvert ? "page" : null, onclick: allerA(c) },
-            h("span", { class: "agent-conv-ligne" }, h("strong", null, titreDe(c) || tr("Nouvelle conversation")), h("time", { datetime: c.maj_le }, quand(c.maj_le, { langue: langueActive() }))),
-            unifie || c.whatsapp_conversation_id || !aMoi(c, moi)
-              ? h(
-                  "span",
-                  { class: "agent-conv-marques" },
-                  unifie ? h("span", { class: `agent-conv-entreprise ${marqueUnifiee(entitesAccessibles().find((x) => x.id === c.entite_id)) || ""}` }, c.entreprise) : null,
-                  // « Toute l'équipe » : le prénom de la propriétaire (migration 133).
-                  !aMoi(c, moi) ? h("span", { class: "agent-conv-proprio", title: tr("Conversation de {prenom}", { prenom: proprietaireAffichee(c, optsEquipe) }) }, proprietaireAffichee(c, optsEquipe)) : null,
-                  c.whatsapp_conversation_id ? h("span", { class: "agent-conv-wa" }, icone("whatsapp", 14), tr("WhatsApp")) : null
-                )
-              : null,
-            h("span", { class: "agent-conv-ligne" }, h("span", { class: "agent-conv-apercu" }, c.apercu || ""), c.attente ? h("span", { class: "agent-pastille", "aria-label": pluriel(c.attente, N_("{n} proposition à valider"), N_("{n} propositions à valider")) }, c.attente) : null)
-          )
-        )
-      )
-    );
+    // Liste à clé (29.11.2026) : une ligne inchangée garde son nœud ; un signal en direct, une réponse finie ou une recherche ne refont que
+    // les lignes qui changent, sans vider la colonne (plus de saut du défilement de la liste).
+    const presentes = new Set();
+    const lis = liste.map((c) => {
+      const proprio = aMoi(c, moi) ? "" : proprietaireAffichee(c, optsEquipe);
+      const sig = JSON.stringify([titreDe(c), quand(c.maj_le, { langue: langueActive() }), c.apercu || "", c.attente || 0, c.id === idOuvert, c.entite_id || "", c.entreprise || "", proprio, c.whatsapp_conversation_id || "", !!unifie]);
+      presentes.add(c.id);
+      const l = lignesListe.get(c.id);
+      if (l && l.sig === sig) {
+        l.lien.onclick = allerA(c);
+        return l.li;
+      }
+      const lien = h(
+        "a",
+        { href: `#/agent/${c.id}`, class: "agent-conv", "aria-current": c.id === idOuvert ? "page" : null, onclick: allerA(c) },
+        h("span", { class: "agent-conv-ligne" }, h("strong", null, titreDe(c) || tr("Nouvelle conversation")), h("time", { datetime: c.maj_le }, quand(c.maj_le, { langue: langueActive() }))),
+        unifie || c.whatsapp_conversation_id || !aMoi(c, moi)
+          ? h(
+              "span",
+              { class: "agent-conv-marques" },
+              unifie ? h("span", { class: `agent-conv-entreprise ${marqueUnifiee(entitesAccessibles().find((x) => x.id === c.entite_id)) || ""}` }, c.entreprise) : null,
+              // « Toute l'équipe » : le prénom de la propriétaire (migration 133).
+              proprio ? h("span", { class: "agent-conv-proprio", title: tr("Conversation de {prenom}", { prenom: proprio }) }, proprio) : null,
+              c.whatsapp_conversation_id ? h("span", { class: "agent-conv-wa" }, icone("whatsapp", 14), tr("WhatsApp")) : null
+            )
+          : null,
+        h("span", { class: "agent-conv-ligne" }, h("span", { class: "agent-conv-apercu" }, c.apercu || ""), c.attente ? h("span", { class: "agent-pastille", "aria-label": pluriel(c.attente, N_("{n} proposition à valider"), N_("{n} propositions à valider")) }, c.attente) : null)
+      );
+      const li = h("li", null, lien);
+      lignesListe.set(c.id, { sig, li, lien });
+      return li;
+    });
+    for (const k of [...lignesListe.keys()]) if (!presentes.has(k)) lignesListe.delete(k);
+    placerEnfants(listeUl, lis);
+    return listeUl;
   }
+  const listeUl = h("ul", { class: "agent-conversations" });
+  const lignesListe = new Map();
+  const teteListe = h("div", { class: "agent-liste-tete" }, h("h1", null, tr("Assistant")), h("button", { class: "principal", type: "button", onclick: () => ouvrir("") }, icone("ajouter", 18), tr("Nouvelle")));
   function dessinerListe() {
-    vider(colonneListe);
-    // La recherche dès deux conversations (design n° 9).
+    // La recherche dès deux conversations (design n° 9). La colonne n'est jamais vidée : ses enfants sont replacés (défilement gardé).
     const avecRecherche = !!conversations && conversations.length + conversationsAutre.length > 1;
-    ajouter(colonneListe, [
-      h("div", { class: "agent-liste-tete" }, h("h1", null, tr("Assistant")), h("button", { class: "principal", type: "button", onclick: () => ouvrir("") }, icone("ajouter", 18), tr("Nouvelle"))),
+    placerEnfants(colonneListe, [
+      teteListe,
       filtreEquipeDessine(),
       avecRecherche ? champRecherche : null,
       listeDessinee(),
       conversations && conversations.some((c) => c.statut === "archivee") ? h("button", { class: "lien agent-archives", type: "button", onclick: () => ((archives = !archives), dessinerListe()) }, archives ? tr("Conversations ouvertes") : tr("Conversations archivées")) : null,
       blocAmeliorations(),
-    ]);
+    ].filter(Boolean));
   }
 
   // « Les miennes / Toute l'équipe » (migration 133), seulement pour l'administration. Deux boutons de 44 px, l'état gardé au retour.
@@ -420,7 +439,8 @@ export async function vueAgent(idOuvert = "") {
   const champ = h("textarea", { id: "agent-message", rows: 1, maxlength: 8000, "aria-label": tr("Message à l'assistant"), placeholder: tr("Écrire à l'assistant") });
   const envoyerBouton = h("button", { class: "principal agent-envoyer", type: "submit", "aria-label": tr("Envoyer") }, icone("fleche", 20));
   // Pièces jointes : trombone à gauche du champ, vignettes au-dessus, dépôt sur toute la colonne, capture collée dans le champ.
-  const pieces = piecesSaisie();
+  // Une pièce ajoutée ou retirée change l'état occupé de l'écran (majOccupe, défini plus bas, appelé hors de ce passage).
+  const pieces = piecesSaisie({ change: () => setTimeout(() => majOccupe(), 0) });
   const formulaire = h("form", { class: "agent-saisie", onsubmit: (e) => (e.preventDefault(), envoyer()) }, pieces.liste, pieces.erreur, pieces.entree, pieces.bouton, champ, envoyerBouton);
   pieces.attacher(colonneFil);
   pieces.coller(champ);
@@ -498,7 +518,7 @@ export async function vueAgent(idOuvert = "") {
       const lu = await etat.store.agentFil(conv.id).catch(() => null);
       // (L'écran n'est pas encore dans la page à sa première ouverture : app.mjs l'y met après vueAgent.)
       if (cetteOuverture !== ouverture) return;
-      if (lu) fil = m.fil = lu;
+      if (lu) fil = m.fil = fusionnerFil(m.fil, lu);
     }
     dessinerListe();
     // Une réponse lancée dans cette conversation depuis cet onglet : reprise là où elle en est, ou ses erreurs si elle a fini entre-temps.
@@ -548,6 +568,16 @@ export async function vueAgent(idOuvert = "") {
   // Ouverte depuis la liste de cet écran (adresse poussée) : le retour revient à l'entrée d'avant, sans en laisser une en double.
   let adressePoussee = false;
   function fermer() {
+    if (adressePoussee) {
+      // L'entrée d'avant est la liste : le retour du navigateur y ramène (racine.naviguer, ou l'écran refait sans le routeur neuf).
+      sauverConversation();
+      adressePoussee = false;
+      return void history.back();
+    }
+    montrerListe();
+    history.replaceState(null, "", "#/agent");
+  }
+  function montrerListe() {
     sauverConversation();
     // La conversation est quittée : sa position et ses pièces sont gardées ; la liste qui s'affiche ne les écrase plus (téléphone, où la
     // page défile). La réponse en cours continue hors de l'écran et se reprend à la réouverture.
@@ -555,13 +585,8 @@ export async function vueAgent(idOuvert = "") {
     conv = null;
     fil = { messages: [], cartes: [] };
     restaurerSaisie();
-    if (adressePoussee) {
-      adressePoussee = false;
-      return void history.back();
-    }
     idOuvert = "";
     racine.classList.remove("avec-fil");
-    history.replaceState(null, "", "#/agent");
     dessinerListe();
     // Sur ordinateur, la colonne du fil reste visible : elle montre une nouvelle conversation, plus le fil quitté (ou supprimé). Sur téléphone
     // elle est cachée : rien n'est redessiné (la liste ne défile pas).
@@ -774,7 +799,25 @@ export async function vueAgent(idOuvert = "") {
   function placerFil() {
     const vivants = vivant ? vivant.noeuds.filter((n) => !corpsCourant.includes(n)) : [];
     const enCoursIci = !!vivant || !!serveurEnCours();
-    placerEnfants(zoneFil, [teteCourante, ...corpsCourant, ...vivants, enCoursIci ? etapeNoeud : null, ...(vivant ? vivant.avis.map(noeudAvis) : []), ...avisDuFil(), questionsRapides(), boutonNouveaux].filter(Boolean));
+    placerEnfants(zoneFil, [teteCourante, fil.plusAnciens && conv ? boutonPlusAnciens : null, ...corpsCourant, ...vivants, enCoursIci ? etapeNoeud : null, ...(vivant ? vivant.avis.map(noeudAvis) : []), ...avisDuFil(), questionsRapides(), boutonNouveaux].filter(Boolean));
+  }
+  // Une conversation de plus de 400 messages : les plus anciens se chargent à la demande, au-dessus, sans déplacer ce qu'on lit (l'élément
+  // lu garde sa place, fil-defilement.mjs). Seulement quand le magasin le dit (plusAnciens).
+  const boutonPlusAnciens = h("button", { class: "secondaire agent-plus-anciens", type: "button", onclick: () => chargerPlusAnciens() }, tr("Messages plus anciens"));
+  async function chargerPlusAnciens() {
+    if (!conv || !fil.messages.length || boutonPlusAnciens.disabled) return;
+    const id = conv.id;
+    boutonPlusAnciens.disabled = true;
+    boutonPlusAnciens.setAttribute("aria-busy", "true");
+    const r = await etat.store.agentFil(id, { avant: fil.messages[0].id }).catch(() => null);
+    boutonPlusAnciens.disabled = false;
+    boutonPlusAnciens.removeAttribute("aria-busy");
+    if (!conv || conv.id !== id) return;
+    if (!r) return void toast(erreurTexte("hors_ligne"), true);
+    const connus = new Set(fil.messages.map((m) => m.id));
+    fil = { ...fil, messages: [...(r.messages || []).filter((m) => !connus.has(m.id)), ...fil.messages], plusAnciens: !!r.plusAnciens };
+    memoire(id).fil = fil;
+    dessinerFil();
   }
   // Défilement (23.11.2026, fil-defilement.mjs) : le fil reste en bas pendant que les cartes et les images de voucher arrivent, tant que la
   // personne n'a pas fait défiler elle-même. Si elle lit plus haut, la réponse qui arrive ne la déplace pas : « Nouveaux messages ↓ ».
@@ -809,27 +852,61 @@ export async function vueAgent(idOuvert = "") {
   }
   // Un élément arrivé pendant la réponse (texte d'un tour fini, frise, vouchers, carte) : même clé que celui que la base rendra à la fin, le
   // passage de l'un à l'autre ne redessine rien. `deja` : les clés déjà dans le fil (reprise après un retour), jamais affichées deux fois.
-  function ajouterItemVivant(it, deja = null) {
+  // `animer` : une apparition douce (opacité et translation, 180 ms) ; jamais pour la bulle de texte qui devient définitive (déjà visible).
+  function ajouterItemVivant(it, deja = null, animer = true) {
     const cle = clesDuFil([...filDepuis(fil.messages, fil.cartes), ...vivant.items, it]).pop();
     if (deja && deja.has(cle)) return;
     vivant.items.push(it);
-    vivant.noeuds.push(noeudDe(it, -1, cle));
+    const connu = noeuds.has(cle);
+    const n = noeudDe(it, -1, cle);
+    if (animer && !connu) arrivee(n);
+    vivant.noeuds.push(n);
   }
+  // Un élément qui arrive pendant la réponse apparaît en douceur (styles : .agent-arrivee, opacité et translation, réduit si la personne
+  // le demande). La classe part à la fin : un nœud déplacé ensuite ne rejoue jamais l'apparition.
+  function arrivee(n) {
+    n.classList.add("agent-arrivee");
+    n.addEventListener("animationend", () => n.classList.remove("agent-arrivee"), { once: true });
+    return n;
+  }
+  // Le texte arrive par petits morceaux (des dizaines par seconde) : la bulle se refait au plus une fois par image (requestAnimationFrame),
+  // jamais une tâche longue pendant le flux. Onglet caché : rien n'est dessiné, le texte attend dans vivant.texteBulle.
+  let imageBulle = 0;
+  const parImage = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 16);
+  const annulerImage = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : clearTimeout;
   function majBulle() {
-    if (!vivant.bulle) {
-      vivant.bulle = h("div", { class: "agent-bulle de-agent" });
+    const neuve = !vivant.bulle;
+    if (neuve) {
+      vivant.bulle = arrivee(h("div", { class: "agent-bulle de-agent" }));
       vivant.noeuds.push(vivant.bulle);
     }
-    vivant.bulle.replaceChildren(...paragraphes(vivant.texteBulle));
+    if (imageBulle) return neuve;
+    imageBulle = parImage(() => {
+      imageBulle = 0;
+      if (!vivant || !vivant.bulle) return;
+      vivant.bulle.replaceChildren(...paragraphes(vivant.texteBulle));
+      descendre();
+    });
+    return neuve;
   }
   // Le texte du tour est fini (outil, carte, fin) : la bulle devient l'élément définitif, avec « Pas bien ».
   function fermerBulle() {
     if (!vivant) return;
     const t = vivant.texteBulle.trim();
-    if (vivant.bulle) vivant.noeuds = vivant.noeuds.filter((n) => n !== vivant.bulle);
+    if (imageBulle) (annulerImage(imageBulle), (imageBulle = 0));
+    const bulle = vivant.bulle;
     vivant.bulle = null;
     vivant.texteBulle = "";
-    if (t) ajouterItemVivant({ genre: "agent", texte: t });
+    if (!bulle) return;
+    if (!t) return void (vivant.noeuds = vivant.noeuds.filter((n) => n !== bulle));
+    // La bulle du flux devient l'élément définitif, à la même clé que celle que la base rendra : le même nœud, complété.
+    const it = { genre: "agent", texte: t };
+    const cle = clesDuFil([...filDepuis(fil.messages, fil.cartes), ...vivant.items, it]).pop();
+    bulle.replaceChildren(...contenuAgent(t));
+    bulle.dataset.message = cle;
+    bulle._sig = signature(it, -1);
+    noeuds.set(cle, bulle);
+    vivant.items.push(it);
   }
   const itemDe = (ev) => (ev.t === "carte" ? { genre: "carte", carte: ev.carte } : ev.t === "planning" ? { genre: "planning", planning: ev.planning } : { genre: "vouchers", vouchers: ev.vouchers });
   function noeudErreurFlux(ev) {
@@ -859,7 +936,11 @@ export async function vueAgent(idOuvert = "") {
     if (ev.t === "__fin") return void terminer(envoi);
     if (ev.t === "conversation") adopterConversation(ev);
     else if (ev.t === "etape") fermerBulle();
-    else if (ev.t === "texte") ((vivant.texteBulle += ev.delta || ""), majBulle());
+    else if (ev.t === "texte") {
+      vivant.texteBulle += ev.delta || "";
+      // Seule la première image d'une bulle la place dans le fil ; la suite se dessine par image (majBulle).
+      if (!majBulle()) return;
+    }
     else if (ev.t === "planning" || ev.t === "vouchers" || ev.t === "carte") (fermerBulle(), ajouterItemVivant(itemDe(ev)));
     else if (ev.t === "erreur") (fermerBulle(), vivant.avis.push({ flux: ev }));
     majEtape();
@@ -885,6 +966,11 @@ export async function vueAgent(idOuvert = "") {
     colonneFil.querySelector(".agent-fil-tete")?.replaceWith(enTete());
     dessinerListe();
   }
+  // L'écran est occupé (réponse de cet onglet, pièces jointes en préparation ou choisies, validation de carte) : app.mjs ne recharge pas
+  // l'outil pour une nouvelle version et ne le redessine pas (saisieEnCours lit data-occupe sous #principal).
+  function majOccupe() {
+    racine.toggleAttribute("data-occupe", !!vivant || preparation || enValidation.size > 0 || pieces.fichiers().length > 0);
+  }
   // L'étape affichée : celle de la réponse de cet onglet, sinon celle lue en base. Le bouton d'envoi attend la fin (double envoi impossible).
   let minuteurServeur = null;
   function majEtape() {
@@ -899,6 +985,7 @@ export async function vueAgent(idOuvert = "") {
           : "";
     if (etapeNoeud.lastChild.textContent !== libelle) etapeNoeud.lastChild.textContent = libelle;
     const occupe = !!local || !!serveur || preparation;
+    majOccupe();
     envoyerBouton.disabled = occupe;
     if (occupe) envoyerBouton.setAttribute("aria-busy", "true");
     else envoyerBouton.removeAttribute("aria-busy");
@@ -926,7 +1013,9 @@ export async function vueAgent(idOuvert = "") {
       const bouton = demo ? null : h("button", { class: "secondaire petit", type: "button", onclick: () => envoyer({ reprendre: true }) }, icone("actualiser", 16), tr("Relancer"));
       reprise = { de: conv.id, noeud: h("div", { class: "agent-reprise", role: "status" }, h("p", null, tr("La réponse de l'assistant n'est pas arrivée : votre message est gardé, rien n'est perdu."), demo ? ` ${tr("En démonstration, renvoyez le message.")}` : null), bouton) };
     }
-    return [...avis, reprise.noeud];
+    // La réponse interrompue concerne le dernier message gardé ; une erreur d'envoi, le geste le plus récent : elle vient en dernier, près
+    // de la zone de saisie.
+    return [reprise.noeud, ...avis];
   }
 
   // « Pas bien » (migration 74) : dans l'entreprise de la conversation, pour qui peut y noter un apprentissage (agent-retour.mjs).
@@ -954,13 +1043,16 @@ export async function vueAgent(idOuvert = "") {
     }
     // « Pas bien » : la raison et un extrait sans montant (la réponse à l'équipe peut citer des nets, des marges ou des gains), jamais la
     // question tapée (elle peut contenir le message d'un client collé). Relu par l'Assistant seulement, pas par la boîte WhatsApp.
-    if (it.genre === "agent") return h("div", { class: "agent-bulle de-agent" }, paragraphes(it.texte), boutonPasBien({ entiteId: entiteDuFil(), reponse: it.texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true }));
+    if (it.genre === "agent") return h("div", { class: "agent-bulle de-agent" }, contenuAgent(it.texte));
     if (it.genre === "pieces") return bullePieces(it.fichiers);
     if (it.genre === "planning") return frise(it.planning);
     // Les vouchers trouvés (trouver_vouchers) : une carte par dossier, avec l'aperçu et le bouton d'envoi.
     if (it.genre === "vouchers") return cartesVouchers(it.vouchers);
     return carte(it.carte);
   }
+  // Le contenu d'une bulle de l'assistant : le texte, puis « Pas bien ». Aussi posé sur la bulle du flux à la fin de son tour (fermerBulle) :
+  // la bulle reçue en flux devient la bulle gardée, sans être recréée.
+  const contenuAgent = (texte) => [...paragraphes(texte), boutonPasBien({ entiteId: entiteDuFil(), reponse: texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true })].filter(Boolean);
   // « écrit par Jérémy » (migration 133) : sous un message tapé par quelqu'un d'autre que la propriétaire de la conversation, discret.
   function mentionAuteur(auteurId) {
     const a = auteurAffiche(auteurId, conv, optsEquipe);
@@ -1038,13 +1130,16 @@ export async function vueAgent(idOuvert = "") {
     const choisis = pieces.fichiers();
     pieces.vider();
     m.pieces = [];
+    // Le même texte renvoyé après un échec garde son identifiant d'envoi : le serveur ne le garde qu'une fois (migration 141).
+    const envoiId = reprendre ? null : m.envoiEnAttente && m.envoiEnAttente.texte === texte && !!texte ? m.envoiEnAttente.id : nouvelEnvoi();
+    m.envoiEnAttente = null;
     const corps = whatsapp
-      ? { entite_id: etat.entiteId, ...(conv ? { conversation_id: conv.id } : {}), whatsapp_conversation_id: whatsapp.whatsapp_conversation_id, whatsapp_mode: whatsapp.whatsapp_mode, whatsapp_pieces: whatsapp.whatsapp_pieces || [], texte: "" }
+      ? { entite_id: etat.entiteId, ...(conv ? { conversation_id: conv.id } : {}), whatsapp_conversation_id: whatsapp.whatsapp_conversation_id, whatsapp_mode: whatsapp.whatsapp_mode, whatsapp_pieces: whatsapp.whatsapp_pieces || [], texte: "", envoi_id: envoiId }
       : question
-        ? { entite_id: etat.entiteId, ...(conv ? { conversation_id: conv.id } : {}), whatsapp_conversation_id: question.whatsapp_conversation_id, whatsapp_mode: "question", whatsapp_pieces: [], texte }
+        ? { entite_id: etat.entiteId, ...(conv ? { conversation_id: conv.id } : {}), whatsapp_conversation_id: question.whatsapp_conversation_id, whatsapp_mode: "question", whatsapp_pieces: [], texte, envoi_id: envoiId }
         : reprendre
           ? { entite_id: etat.entiteId, conversation_id: conv.id, texte: "", reprendre: true }
-          : { entite_id: etat.entiteId, conversation_id: conv ? conv.id : null, texte, ...(fichiers.length ? { fichiers } : {}) };
+          : { entite_id: etat.entiteId, conversation_id: conv ? conv.id : null, texte, ...(fichiers.length ? { fichiers } : {}), envoi_id: envoiId };
     // La lecture du flux, hors de l'écran (agent-envois.mjs). Compatibilité avec une fonction agent pas encore redéployée (22.11.2026) : elle
     // ne connaît la discussion liée que pour une question et répond « message_invalide » à un dossier envoyé dedans. La demande repart alors
     // une fois, sans conversation_id (une nouvelle discussion), sans erreur affichée. Rien n'avait été gardé par la fonction.
@@ -1062,10 +1157,14 @@ export async function vueAgent(idOuvert = "") {
     const apres = async (envoi) => {
       rafraichirBandeauCredit();
       const r = envoi.resultat || {};
+      // Déjà reçu (un renvoi, migration 141) : la conversation existe, la réponse y est en cours ou gardée.
+      if (r.erreur === "deja_recu" && r.conversation_id && !envoi.conversationId) envoi.conversationId = r.conversation_id;
       const ici = envoi.conversationId || NOUVELLE;
-      if (r.erreur && r.erreur !== "coupure" && !reprendre) {
+      if (echecReel(r) && !reprendre) {
         if (texte && !lireBrouillon(ici)) garderBrouillon(ici, texte);
         if (choisis.length && !memoire(ici).pieces.length) memoire(ici).pieces = choisis;
+        // Renvoyé tel quel, il garde son identifiant : si la requête était arrivée malgré l'erreur, rien n'est gardé deux fois.
+        if (texte) memoire(ici).envoiEnAttente = { texte, id: envoiId };
       }
       if (!envoi.conversationId) return;
       const lu = await etat.store.agentFil(envoi.conversationId).catch(() => null);
@@ -1105,9 +1204,9 @@ export async function vueAgent(idOuvert = "") {
     const r = envoi.resultat || {};
     const ui = envoi.ui || {};
     const avis = [...vivant.avis];
-    if (r.erreur && r.erreur !== "coupure") avis.push({ fin: r });
+    if (echecReel(r)) avis.push({ fin: r });
     if (envoi.conversationId || !conv) memoire(envoi.conversationId || NOUVELLE).avis = avis;
-    if (r.erreur && r.erreur !== "coupure") {
+    if (echecReel(r)) {
       // Le texte et les fichiers reviennent dans la zone (apres les a gardés dans le brouillon de la conversation).
       if (!champ.value.trim()) ((champ.value = lireBrouillon(cleConv())), ajuster());
       const m = memoire(cleConv());
@@ -1117,9 +1216,14 @@ export async function vueAgent(idOuvert = "") {
     }
     detacherVivant();
     oublierEnvoi(envoi);
+    // Le serveur avait déjà ce message (renvoi) : l'écran passe sur sa conversation et suit sa réponse, rien n'est montré comme une erreur.
+    if (r.erreur === "deja_recu" && r.conversation_id && (!conv || conv.id !== r.conversation_id)) {
+      conversations = (await etat.store.agentConversations(etat.entiteId).catch(() => null)) || conversations;
+      if ((conversations || []).some((c) => c.id === r.conversation_id)) adopterConversation({ t: "conversation", id: r.conversation_id, titre: "" });
+    }
     if (conv) {
       // Relecture depuis la base : le fil affiché est exactement celui qui repartira chez l'assistant.
-      fil = envoi.filLu || (await etat.store.agentFil(conv.id).catch(() => null)) || fil;
+      fil = fusionnerFil(fil, envoi.filLu || (await etat.store.agentFil(conv.id).catch(() => null))) || fil;
       memoire(conv.id).fil = fil;
       conversations = (await etat.store.agentConversations(etat.entiteId).catch(() => null)) || conversations;
       conv = (conversations || []).find((c) => c.id === conv.id) || conv;
@@ -1128,7 +1232,7 @@ export async function vueAgent(idOuvert = "") {
       dessinerListe();
     }
     dessinerFil();
-    if (r.erreur === "coupure") planifierRelecture();
+    if (r.erreur === "coupure" || r.erreur === "deja_recu") planifierRelecture();
     // Un changement arrivé d'ailleurs pendant la réponse : relu maintenant.
     if (relectureEnAttente) planifierRelecture();
   }
@@ -1143,7 +1247,7 @@ export async function vueAgent(idOuvert = "") {
   function montrerFin(envoi) {
     const r = envoi.resultat || {};
     const avis = envoi.evenements.filter((ev) => ev.t === "erreur").map((ev) => ({ flux: ev }));
-    if (r.erreur && r.erreur !== "coupure") avis.push({ fin: r });
+    if (echecReel(r)) avis.push({ fin: r });
     if (avis.length) memoire(envoi.conversationId || NOUVELLE).avis = avis;
     if (envoi.filLu && envoi.conversationId === (conv && conv.id)) fil = envoi.filLu;
     oublierEnvoi(envoi);
@@ -1194,9 +1298,10 @@ export async function vueAgent(idOuvert = "") {
       const id = conv.id;
       const lu = await etat.store.agentFil(id).catch(() => null);
       if (!lu || !racine.isConnected || vivant || enValidation.size || !conv || conv.id !== id) return;
-      const change = empreinteFil(lu) !== empreinteFil(fil);
-      fil = lu;
-      memoire(id).fil = lu;
+      const relu = fusionnerFil(fil, lu);
+      const change = empreinteFil(relu) !== empreinteFil(fil);
+      fil = relu;
+      memoire(id).fil = relu;
       if (change) dessinerFil();
       else {
         colonneFil.querySelector(".agent-fil-tete")?.replaceWith(enTete());
@@ -1945,12 +2050,14 @@ const remarquesCarte = (s) => {
   async function valider(c, { seule = true } = {}) {
     if (enValidation.has(c.id)) return false;
     enValidation.add(c.id);
+    majOccupe();
     try {
       // Déjà enregistrée (la base n'a pas pu la noter validée) : rien n'est recréé, la carte est seulement notée validée.
       if (faite(c.id)) return await marquerValidee(c);
       return await validerUneFois(c, { seule });
     } finally {
       enValidation.delete(c.id);
+      majOccupe();
       // La carte redessinée pendant l'enregistrement (motif) avait son bouton en attente : elle se redessine, bouton rendu.
       const actuelle = fil.cartes.find((x) => x.id === c.id);
       if (actuelle && actuelle.statut === "proposee") redessiner(actuelle);
@@ -2311,6 +2418,28 @@ const remarquesCarte = (s) => {
   }
   const texteDe = (m) => (typeof m.contenu === "string" ? m.contenu : Array.isArray(m.contenu) ? m.contenu.filter((b) => b && b.type === "text").map((b) => b.text).join("\n") : "");
 
+  // Contrat de routeur (app.mjs, session WhatsApp) : un changement d'adresse dans l'Assistant se fait sur place, sans refaire la liste ni
+  // fermer le canal ; une demande d'actualisation relit sans redessiner. Rendent false quand l'écran ne peut pas le prendre (le routeur refait
+  // alors l'écran, qui reste correct grâce à la mémoire hors de l'écran).
+  racine.naviguer = (hash) => {
+    const m = /^#\/agent(?:\/([\w-]+))?$/.exec(hash || "");
+    if (!m || !racine.isConnected) return false;
+    const id = m[1] || "";
+    if (!id) {
+      adressePoussee = false;
+      if (racine.classList.contains("avec-fil")) montrerListe();
+      return true;
+    }
+    if (id === "nouvelle") return void ouvrir(""), true;
+    if (!(conversations || []).some((c) => c.id === id)) return false;
+    if (id !== idOuvert || !racine.classList.contains("avec-fil") || !conv || conv.id !== id) ouvrir(id);
+    return true;
+  };
+  racine.actualiser = () => {
+    if (!racine.isConnected) return false;
+    planifierRelecture(100);
+    return true;
+  };
   vueActive = {
     quitter: () => racine.isConnected && sauverConversation(),
     carteChangee: (id) => {

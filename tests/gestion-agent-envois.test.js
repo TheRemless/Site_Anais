@@ -5,9 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NOUVELLE, lancerEnvoi, envoiDe, envoiEnCours, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, empreinte, _viderEnvois, _viderMemoires } from "../src/gestion/js/agent-envois.mjs";
+import { fusionnerFil, NOUVELLE, lancerEnvoi, envoiDe, envoiEnCours, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, empreinte, _viderEnvois, _viderMemoires } from "../src/gestion/js/agent-envois.mjs";
 import { filDepuis } from "../src/gestion/js/agent-calc.mjs";
-import { lireReprise, attendReponse } from "../supabase/functions/agent/reprise.js";
+import { lireReprise, attendReponse, lireEnvoi, dejaRecu } from "../supabase/functions/agent/reprise.js";
 
 const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 const attendre = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -231,7 +231,7 @@ test("fonction agent : l'échange va au bout même si l'écran part, n'attend ja
 test("écran : relecture au retour sur l'onglet, fil par clés, retouche et position gardées, conversation ouverte sur place", () => {
   const v = lire("src/gestion/js/views/agent.mjs");
   assert.match(v, /document\.addEventListener\("visibilitychange", auRetour\);\n\s+window\.addEventListener\("online", auRetour\);\n\s+window\.addEventListener\("pageshow", auRetourPage\);/, "le temps réel a pu manquer des signaux pendant l'absence");
-  assert.match(v, /placerEnfants\(zoneFil, \[teteCourante, \.\.\.corpsCourant/, "plus de replaceChildren de tout le fil");
+  assert.match(v, /placerEnfants\(zoneFil, \[teteCourante, fil\.plusAnciens && conv \? boutonPlusAnciens : null, \.\.\.corpsCourant/, "plus de replaceChildren de tout le fil");
   assert.doesNotMatch(v, /zoneFil\.replaceChildren\(\.\.\.\[bandeauAutreEntreprise\(\)/);
   assert.match(v, /zone\.value = textesSaisis\.has\(c\.id\) \? textesSaisis\.get\(c\.id\) : d\.message \|\| "";/, "la réponse au client retouchée survit à un redessin");
   assert.match(v, /racine\.apresInsertion = \(\) => \{/, "la position se place quand l'écran est dans la page");
@@ -241,9 +241,58 @@ test("écran : relecture au retour sur l'onglet, fil par clés, retouche et posi
   // Les avis (erreur avec « Renvoyer », réponse interrompue avec « Relancer ») sont gardés comme données et dessinés par l'écran affiché :
   // leur bouton n'agit jamais sur un écran quitté.
   assert.match(v, /vivant\.avis\.push\(\{ flux: ev \}\)/);
-  assert.match(v, /if \(r\.erreur && r\.erreur !== "coupure"\) avis\.push\(\{ fin: r \}\);/);
+  assert.match(v, /if \(echecReel\(r\)\) avis\.push\(\{ fin: r \}\);/);
   assert.match(v, /const noeudsAvis = new WeakMap\(\);/);
   assert.doesNotMatch(v, /\.avis\.push\(noeud/);
   // L'état des cartes vit hors de l'écran (motif, validation en cours, lieux, quantités) : déclaré au niveau du module.
   for (const nom of ["resultats", "motifs", "enValidation", "corrections", "lieuxSaisis", "qtesSaisies", "textesSaisis"]) assert.match(v, new RegExp(`^const ${nom} = new (Map|Set)\\(\\);$`, "m"), nom);
+});
+
+test("plus de 400 messages : une relecture garde les pages plus anciennes déjà chargées, sans doublon ; la démo n'est pas touchée", () => {
+  const m = (id) => ({ id, role: "user", contenu: [] });
+  const ancien = { messages: [m(1), m(2), m(3), m(4), m(5)], cartes: [], plusAnciens: false };
+  // La relecture rend les derniers (3 à 6) et dit qu'il y en a d'autres avant.
+  const lu = { messages: [m(3), m(4), m(5), m(6)], cartes: [{ id: "k" }], plusAnciens: true };
+  const f = fusionnerFil(ancien, lu);
+  assert.deepEqual(f.messages.map((x) => x.id), [1, 2, 3, 4, 5, 6]);
+  assert.equal(f.plusAnciens, false, "tout le début est déjà là");
+  assert.deepEqual(f.cartes, [{ id: "k" }]);
+  assert.equal(fusionnerFil(ancien, { ...lu, plusAnciens: false }).messages.length, 4, "une relecture complète fait foi");
+  const demo = { messages: [{ id: "b" }, { id: "c" }], cartes: [], plusAnciens: true };
+  assert.equal(fusionnerFil({ messages: [{ id: "a" }] }, demo), demo, "ids texte (démo) : jamais de fusion");
+  assert.equal(fusionnerFil(null, lu), lu);
+  assert.equal(fusionnerFil(ancien, null), ancien);
+});
+
+test("identifiant d'envoi (migration 141) : seulement un uuid, jamais pour une reprise ; « deja_recu » suit la conversation", () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  assert.equal(lireEnvoi({ envoi_id: id }), id);
+  assert.equal(lireEnvoi({ envoi_id: id.toUpperCase() }), id);
+  assert.equal(lireEnvoi({ envoi_id: "pas un uuid" }), null);
+  assert.equal(lireEnvoi({ envoi_id: id, reprendre: true }), null);
+  assert.deepEqual(dejaRecu({ data: { ok: false, raison: "deja_recu" } }, "c1"), { corps: { erreur: "deja_recu", conversation_id: "c1" }, status: 409 });
+  assert.equal(dejaRecu({ data: { ok: true, jeton: id } }, "c1"), null);
+  assert.equal(dejaRecu({ error: { code: "PGRST202" } }, "c1"), null);
+  const f = lire("supabase/functions/agent/index.ts");
+  assert.match(f, /const connu = await sb\.rpc\("agent_envoi_connu", \{ p_envoi: envoiId \}\);/, "un renvoi ne crée pas une seconde conversation");
+  assert.match(f, /if \(!brute \|\| fonctionAbsente\(brute\.error\)\) brute = await sb\.rpc\("prendre_agent_conversation", \{ p_conversation: conv!\.id \}\);/, "sans la migration 141 : la prise de la 133");
+  assert.match(f, /globalThis\.addEventListener\("beforeunload", surArret\);/, "limite de durée : conversation rendue, échec noté");
+  const v = lire("src/gestion/js/views/agent.mjs");
+  assert.match(v, /const envoiId = reprendre \? null : m\.envoiEnAttente && m\.envoiEnAttente\.texte === texte && !!texte \? m\.envoiEnAttente\.id : nouvelEnvoi\(\);/, "« Renvoyer » garde l'identifiant");
+  assert.match(v, /const echecReel = \(r\) => !!r && !!r\.erreur && !\["coupure", "deja_recu"\]\.includes\(r\.erreur\);/);
+  const m = lire("docs/gestion/migration-141-agent-envoi-unique.sql");
+  assert.match(m, /create unique index if not exists agent_messages_envoi_unique on agent_messages \(conversation_id, envoi_id\) where envoi_id is not null;/);
+  assert.match(m, /from agent_conversations where id = p_conversation for update;\n\s+if not found then[\s\S]{0,120}\n\s+if p_envoi is not null and exists \(select 1 from agent_messages where conversation_id = p_conversation and envoi_id = p_envoi\)/, "vérifié sous le même « for update » que la prise");
+});
+
+test("écran : occupé pendant une réponse (pas de rechargement de version), contrat de routeur, texte par image, liste à clé", () => {
+  const v = lire("src/gestion/js/views/agent.mjs");
+  assert.match(v, /racine\.toggleAttribute\("data-occupe", !!vivant \|\| preparation \|\| enValidation\.size > 0 \|\| pieces\.fichiers\(\)\.length > 0\);/);
+  assert.match(lire("src/gestion/js/app.mjs"), /if \(document\.querySelector\("#principal \[data-occupe\]"\)\) return true;/, "app.mjs lit data-occupe (saisieEnCours)");
+  assert.match(v, /racine\.naviguer = \(hash\) => \{/);
+  assert.match(v, /racine\.actualiser = \(\) => \{/);
+  assert.match(v, /imageBulle = parImage\(\(\) => \{/, "la bulle se refait au plus une fois par image");
+  assert.match(v, /placerEnfants\(listeUl, lis\);/, "liste à clé");
+  assert.doesNotMatch(v, /vider\(colonneListe\)/, "la colonne de la liste n'est plus vidée (défilement gardé)");
+  assert.match(lire("src/gestion/css/app.css"), /@media \(prefers-reduced-motion: reduce\) \{ \.agent-arrivee \{ animation: none; \} \}/);
 });

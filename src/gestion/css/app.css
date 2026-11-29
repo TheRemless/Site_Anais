@@ -2478,6 +2478,12 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent-erreur-geste .petit, .agent-reprise .petit { min-height: 44px; }
 .agent-reprise { margin: 0; padding: 8px 12px; border-radius: var(--rayon); background: var(--surface-2); color: var(--texte); }
 .agent-reprise .petit svg { margin-right: 6px; vertical-align: -3px; }
+/* Ce qui arrive pendant une réponse (message envoyé, carte, frise, début du texte) apparaît en douceur : opacité et translation seulement,
+   180 ms, rien quand la personne réduit les animations. Le bouton des messages plus anciens tient en haut du fil, 44 px. */
+.agent-arrivee { animation: agent-arrivee 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes agent-arrivee { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .agent-arrivee { animation: none; } }
+.agent-plus-anciens { align-self: center; min-height: 44px; }
 
 /* Crédit de l'assistant (migration 54) : bandeau des administratrices, tuile et réglage du plafond, apprentissages de l'agent. */
 .bandeau-credit { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 16px; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--bord-fort); border-left: 4px solid #b7791f; border-radius: var(--rayon); font-size: 0.92rem; }

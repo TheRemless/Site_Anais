@@ -201,7 +201,7 @@ test("Assistant I7 : une coupure du flux (iPhone en arrière-plan) rend « coupu
   const envois = lire("src/gestion/js/agent-envois.mjs");
   assert.match(envois, /\} catch \{\n\s+r = \{ erreur: "coupure" \};\n\s+\}/);
   assert.match(envois, /envoi\.fini = true;\n\s+envoi\.finLe = horloge\(\);\n\s+prevenir\(\{ t: "__fin" \}\);/);
-  assert.match(vue, /if \(r\.erreur && r\.erreur !== "coupure" && !reprendre\) \{\n\s+if \(texte && !lireBrouillon\(ici\)\) garderBrouillon\(ici, texte\);/, "texte remis après une erreur propre, même dans une conversation existante");
+  assert.match(vue, /if \(echecReel\(r\) && !reprendre\) \{\n\s+if \(texte && !lireBrouillon\(ici\)\) garderBrouillon\(ici, texte\);/, "texte remis après une erreur propre, même dans une conversation existante");
 });
 
 test("temps réel I9 et I10 : rechargement après connexion, relecture au retour du canal, canaux refaits après une longue veille", () => {

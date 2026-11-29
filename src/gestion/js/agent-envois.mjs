@@ -235,3 +235,18 @@ export function etatReponse({ enCoursBase = false, messages = [] } = {}) {
   if (dernier.role === "assistant" && blocs.some((b) => b && b.type === "tool_use")) return "interrompue";
   return "";
 }
+
+// ---- Messages plus anciens ---------------------------------------------------------------------------------------------------------------
+// Le magasin rend les 400 derniers messages et `plusAnciens` (store-supabase.mjs, agentFil, demandé à la session WhatsApp le 29.11.2026).
+// Une relecture (réponse finie, signal en direct) rend de nouveau les 400 derniers : les pages plus anciennes déjà chargées par la personne
+// sont gardées devant, sans doublon. Seulement quand la relecture dit qu'il y en a d'autres avant (sinon elle rend tout) et pour des ids
+// numériques (la base ; la démonstration a des ids texte et rend toujours tout).
+export function fusionnerFil(ancien, lu) {
+  if (!lu) return ancien;
+  if (!ancien || !lu.plusAnciens || !lu.messages || !lu.messages.length) return lu;
+  const premier = lu.messages[0].id;
+  if (typeof premier !== "number") return lu;
+  const avant = (ancien.messages || []).filter((m) => typeof m.id === "number" && m.id < premier);
+  if (!avant.length) return lu;
+  return { ...lu, messages: [...avant, ...lu.messages], plusAnciens: !!ancien.plusAnciens };
+}

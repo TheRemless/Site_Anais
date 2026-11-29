@@ -254,7 +254,7 @@ test("point 4 : le verrou est rendu sur toute sortie (filet autour du traitement
   const src = fonctionSrc();
   assert.match(src, /Deno\.serve\(async \(req\) => \{\n\s+const sortie = \{ liberer: async \(\) => \{\}, nettoyer: async \(\) => \{\} \};\n\s+try \{\n\s+return await traiter\(req, sortie\);\n\s+\} catch \(err\) \{\n(?:\s+\/\/[^\n]*\n)?\s+await sortie\.nettoyer\(\)\.catch\(\(\) => \{\}\);\n\s+await sortie\.liberer\(\)/);
   assert.match(src, /sortie\.liberer = liberer;/);
-  assert.match(src, /\} finally \{\n\s+if \(etapeEnVol\) await etapeEnVol\.catch\(\(\) => \{\}\);\n\s+await liberer\(\)\.catch\(\(\) => \{\}\);\n\s+\/\/[^\n]*\n\s+ecrivain\.close\(\)\.catch\(\(\) => \{\}\);/);
+  assert.match(src, /\} finally \{\n\s+if \(etapeEnVol\) await etapeEnVol\.catch\(\(\) => \{\}\);\n\s+await liberer\(\)\.catch\(\(\) => \{\}\);\n\s+try \{\n\s+globalThis\.removeEventListener\("beforeunload", surArret\);[\s\S]{0,80}\}\n\s+\/\/[^\n]*\n\s+ecrivain\.close\(\)\.catch\(\(\) => \{\}\);/);
 });
 
 test("point 5 : la discussion pleine est remplacée dans une seule transaction, le verrou passe sur la nouvelle", () => {

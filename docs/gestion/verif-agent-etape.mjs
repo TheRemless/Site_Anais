@@ -1,4 +1,4 @@
-// Vérifie la migration 140 (étape en cours de l'Assistant) sur un Postgres en mémoire : schema.sql puis toutes les migrations.
+// Vérifie les migrations 140 (étape en cours de l'Assistant) et 141 (un message gardé une seule fois) sur un Postgres en mémoire : schema.sql puis toutes les migrations.
 // L'étape ne s'écrit qu'avec le jeton de la réponse en cours (lu avec « for update »), renouvelle la prise, se vide quand la conversation est
 // rendue ou remplacée, ne s'écrit jamais par une mise à jour ordinaire ; une autre personne ne la note pas ; rejeu ; retour. Données fictives.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-etape.mjs
@@ -89,7 +89,32 @@ const rp = (await comme("nani", "select remplacer_agent_conversation($1, $2) r",
 ok(rp.ok === true && (await etat()).reponse_etape === null, "discussion pleine remplacée : l'ancienne n'a plus d'étape");
 ok((await un("select reponse_etape from agent_conversations where id = $1", [rp.id])).reponse_etape === null, "… et la nouvelle commence sans étape");
 
+console.log("== Migration 141 : un message n'est gardé qu'une fois ==");
+const c2 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Envoi test') returning id", [ent.secret])).rows[0];
+const ENVOI = "11111111-2222-4333-8444-555555555555";
+const prendreEnvoi = (k, env) => comme(k, "select prendre_agent_conversation_envoi($1, $2) r", [c2.id, env]);
+const pe1 = (await prendreEnvoi("nani", ENVOI)).rows[0].r;
+ok(pe1.ok === true && pe1.jeton, "premier envoi : la conversation est prise");
+const ins = await comme("nani", "insert into agent_messages (conversation_id, role, contenu, envoi_id) values ($1, 'user', '[{\"type\":\"text\",\"text\":\"Bonjour\"}]', $2) returning id", [c2.id, ENVOI]);
+ok(ins.ok, "le message est gardé avec son identifiant d'envoi");
+await comme("nani", "select rendre_agent_conversation($1, $2)", [c2.id, pe1.jeton]);
+const pe2 = (await prendreEnvoi("nani", ENVOI)).rows[0].r;
+ok(pe2.ok === false && pe2.raison === "deja_recu", "renvoi du même message : refusé « deja_recu », sans prise");
+ok((await un("select reponse_jeton from agent_conversations where id = $1", [c2.id])).reponse_jeton === null, "… et la conversation reste libre");
+const double = await comme("nani", "insert into agent_messages (conversation_id, role, contenu, envoi_id) values ($1, 'user', '[]', $2)", [c2.id, ENVOI]);
+ok(!double.ok, "même passé directement, un second message au même identifiant est refusé (index unique)");
+ok((await comme("nani", "select agent_envoi_connu($1) c", [ENVOI])).rows[0].c === c2.id, "agent_envoi_connu retrouve la conversation (pas de seconde conversation)");
+ok((await comme("mook", "select agent_envoi_connu($1) c", [ENVOI])).rows[0].c === null, "… jamais pour une personne qui ne lit pas la conversation");
+ok((await prendreEnvoi("nani", "22222222-2222-4333-8444-555555555555")).rows[0].r.ok === true, "un autre message se prend normalement");
+const sansEnvoi = await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'assistant', '[]'), ($1, 'assistant', '[]')", [c2.id]);
+ok(sansEnvoi.ok, "les messages sans identifiant (réponses, messages d'avant) ne sont pas concernés");
+
 console.log("== Rejeu et retour en arrière ==");
+await db.exec(lire("migration-141-agent-envoi-unique.sql"));
+ok((await un("select count(*)::int n from pg_proc where proname = 'prendre_agent_conversation_envoi'")).n === 1, "la migration 141 se rejoue sans effet");
+await db.exec(lire("retour-141-agent-envoi-unique.sql"));
+ok((await un("select count(*)::int n from information_schema.columns where table_name = 'agent_messages' and column_name = 'envoi_id'")).n === 0 && !(await un("select count(*)::int n from pg_proc where proname in ('prendre_agent_conversation_envoi', 'agent_envoi_connu')")).n, "retour 141 : colonne et fonctions retirées");
+await db.exec(lire("migration-141-agent-envoi-unique.sql"));
 await db.exec(lire(MIG));
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'agent_conversations' and column_name = 'reponse_etape'")).n === 1, "la migration 140 se rejoue sans effet");
 await db.exec(lire(RETOUR));

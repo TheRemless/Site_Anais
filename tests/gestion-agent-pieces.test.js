@@ -320,7 +320,7 @@ test("migration 55 : fichiers liés à la conversation (cascade), droits de la c
 
 test("fonction agent : les messages gardent les blocs « fichier », les données partent seulement à l'appel", () => {
   const index = readFileSync(new URL("../supabase/functions/agent/index.ts", import.meta.url), "utf8");
-  assert.match(index, /garder\("user", contenuPersonne, contenuPourClaude\(contenuPersonne, donnees\)\)/);
+  assert.match(index, /garder\("user", contenuPersonne, contenuPourClaude\(contenuPersonne, donnees\), envoiId\)/);
   assert.match(index, /from\("agent_fichiers"\)\.insert/);
   assert.match(index, /purger_agent_fichiers/);
   // Sans la migration 55, une conversation sans fichier marche comme avant.

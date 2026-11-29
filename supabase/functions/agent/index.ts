@@ -36,7 +36,7 @@
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { lireReprise, attendReponse } from "./reprise.js";
+import { lireReprise, attendReponse, lireEnvoi, dejaRecu } from "./reprise.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
@@ -160,6 +160,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const lueReprise = lireReprise(demande);
   if (lueReprise.erreur) return json({ erreur: lueReprise.erreur }, 400);
   const reprise = !!lueReprise.reprise;
+  const envoiId = lireEnvoi(demande);
   if (((!message && !avecFichiers && !reprise) || message.length > LONGUEUR_MAX) && !waId) return json({ erreur: "message_invalide" }, 400);
   const conversationId = demande.conversation_id && UUID.test(demande.conversation_id) ? demande.conversation_id : null;
   let controle = conversationId ? null : verifierPieces(demande.fichiers);
@@ -341,6 +342,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       if (!w.error && w.data && !dansEntreprise) conversationAutreEntreprise = cartesRefuseesAutreEntreprise(w.data, { entitesUnifiees: unifie ? unifie.entites.map((e) => e.id) : [] });
     }
   } else {
+    // Un renvoi d'un message déjà gardé (migration 141) : la conversation existe déjà, aucune seconde conversation n'est créée.
+    if (envoiId) {
+      const connu = await sb.rpc("agent_envoi_connu", { p_envoi: envoiId });
+      if (!connu.error && typeof connu.data === "string" && UUID.test(connu.data)) return json({ erreur: "deja_recu", conversation_id: connu.data }, 409);
+    }
     const dossierId = waDossier || (typeof demande.dossier_id === "string" && UUID.test(demande.dossier_id) ? demande.dossier_id : null);
     const titre = waId ? titreWhatsApp(waConv) : titreDepuis(message || titreFichiers(controle?.fichiers || []));
     // En lecture seule, la conversation de l'Assistant n'est pas liée : rien ne pourrait s'écrire sur la conversation WhatsApp.
@@ -357,7 +363,13 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // rendue à la fin de l'échange ou à son refus. Une seconde demande, de la même personne ou d'une autre, reçoit « conversation_occupee » et
   // le nom de qui l'occupe ; rien n'est écrit. Une prise de plus de 3 minutes (fonction arrêtée) se reprend. Sans la migration : comme avant.
   let verrou: { id: string; jeton: string } | null = null;
-  const prise: { jeton?: string; libre?: boolean; refus?: { corps: Record<string, unknown>; status: number } } = lirePrise(await sb.rpc("prendre_agent_conversation", { p_conversation: conv!.id }));
+  // Avec un identifiant d'envoi (migration 141) : la prise refuse aussi, sous le même « for update », un message déjà gardé (deja_recu).
+  // Sans la migration 141 : la prise de la migration 133.
+  let brute = envoiId ? await sb.rpc("prendre_agent_conversation_envoi", { p_conversation: conv!.id, p_envoi: envoiId }) : null;
+  if (!brute || fonctionAbsente(brute.error)) brute = await sb.rpc("prendre_agent_conversation", { p_conversation: conv!.id });
+  const deja = dejaRecu(brute, conv!.id);
+  if (deja) return json(deja.corps, deja.status);
+  const prise: { jeton?: string; libre?: boolean; refus?: { corps: Record<string, unknown>; status: number } } = lirePrise(brute);
   if (prise.refus) {
     // Une conversation neuve ne peut pas être occupée ; un refus la retire, comme les autres refus.
     if (!conversationId) await sb.from("agent_conversations").delete().eq("id", conv!.id);
@@ -1178,9 +1190,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Ajoute un message à l'historique et à la base (avec la session de la personne). Un échec d'écriture arrête l'échange : sans historique
   // complet, la conversation ne pourrait pas reprendre.
   // `pourClaude` : ce qui part à l'appel quand il diffère de ce qui est gardé (les blocs « fichier » deviennent des images et des documents).
-  const garder = async (role: "user" | "assistant", contenu: unknown, pourClaude: unknown = contenu) => {
+  // `envoi` : l'identifiant d'envoi du message de la personne (migration 141, unique par conversation) ; sans la colonne, gardé sans lui.
+  const garder = async (role: "user" | "assistant", contenu: unknown, pourClaude: unknown = contenu, envoi: string | null = null) => {
     messages.push({ role, content: pourClaude });
-    const { error } = await sb.from("agent_messages").insert({ conversation_id: conv!.id, role, contenu });
+    let { error } = await sb.from("agent_messages").insert({ conversation_id: conv!.id, role, contenu, ...(envoi ? { envoi_id: envoi } : {}) });
+    if (error && envoi && /envoi_id/.test(error.message || "") && /column|schema cache/i.test(error.message || "")) ({ error } = await sb.from("agent_messages").insert({ conversation_id: conv!.id, role, contenu }));
     if (error) throw new Error(`message non enregistré : ${error.message}`);
   };
 
@@ -1192,7 +1206,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       await envoyer({ t: "conversation", id: conv!.id, titre: conv!.titre, dossier_id: conv!.dossier_id, ...(waId && waEcrit ? { whatsapp_conversation_id: waId } : {}), ...(remplace ? { remplace, whatsapp_conversation_id: conv!.whatsapp_conversation_id } : {}) });
       const contenuPersonne = [...blocsNouveaux, ...(message ? [{ type: "text", text: message }] : [])];
       // Une reprise repart de l'historique gardé : le message de la personne y est déjà (reprise.js).
-      if (!reprise) await garder("user", contenuPersonne, contenuPourClaude(contenuPersonne, donnees));
+      if (!reprise) await garder("user", contenuPersonne, contenuPourClaude(contenuPersonne, donnees), envoiId);
       noterEtape("reflechir");
       const garderCarte = async (carte: { genre: string; titre: string; donnees: unknown; avertissements?: string[] }) => {
         const c = await sb.from("agent_cartes").insert({ conversation_id: conv!.id, genre: carte.genre, titre: carte.titre, donnees: carte.donnees, avertissements: carte.avertissements || [] }).select("id, genre, titre, donnees, avertissements, statut, cree_le").single();
@@ -1228,6 +1242,18 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (statut === "credit_epuise" || etatBudget({ cout: coutDuMois + (Number(ligne.cout_estime_usd) || 0), plafond, seuil }).alerte) alerterEnFond(statut === "credit_epuise" ? { credit_epuise: true } : {});
     await envoyer({ t: "fin", statut, cout_usd: ligne.cout_estime_usd, modele: ligne.modele });
   };
+  // La limite de durée de la fonction atteinte (150 s en offre gratuite, 400 s en payante : docs Supabase « Limits ») : le runtime prévient
+  // par « beforeunload » avant d'arrêter. La conversation est rendue et l'aperçu dit l'échec : jamais une conversation « occupée » sans fin,
+  // et l'écran propose « Relancer » (le message est gardé).
+  const surArret = () => {
+    if (!verrou) return;
+    enFond(Promise.all([sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: "Erreur : réponse arrêtée par la limite de durée, à relancer." }).eq("id", conv!.id), liberer()]).catch(() => {}));
+  };
+  try {
+    globalThis.addEventListener("beforeunload", surArret);
+  } catch {
+    // Hors de Supabase (essais) : rien à écouter.
+  }
   // Le verrou est rendu quoi qu'il arrive à la fin de l'échange (point 4), et le flux se ferme. L'échange tourne en tâche de fond gardée en vie
   // par le runtime (enFond) : un écran parti ne l'arrête pas.
   enFond((async () => {
@@ -1238,6 +1264,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     } finally {
       if (etapeEnVol) await etapeEnVol.catch(() => {});
       await liberer().catch(() => {});
+      try {
+        globalThis.removeEventListener("beforeunload", surArret);
+      } catch {
+        // rien à retirer
+      }
       // Pas attendu : un navigateur connecté qui ne lit plus (veille) garderait la tâche de fond en vie jusqu'à la limite de la fonction.
       ecrivain.close().catch(() => {});
     }

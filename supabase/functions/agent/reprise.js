@@ -20,3 +20,17 @@ export function attendReponse(dernier) {
   if (dernier.role === "user") return true;
   return dernier.role === "assistant" && blocs.some((b) => b && b.type === "tool_use");
 }
+
+// L'identifiant d'envoi tiré par l'écran (migration 141) : un message renvoyé (« Pas de connexion » alors que la requête était arrivée,
+// double appui ailleurs) n'est gardé qu'une fois. Seulement un uuid, et jamais pour une reprise (elle n'écrit pas de message).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function lireEnvoi(demande) {
+  if (!demande || demande.reprendre === true) return null;
+  return typeof demande.envoi_id === "string" && UUID.test(demande.envoi_id) ? demande.envoi_id.toLowerCase() : null;
+}
+// Le refus « deja_recu » de prendre_agent_conversation_envoi : rien n'est écrit, l'écran suit la conversation (la réponse est en cours ou
+// gardée). Rend null pour toute autre réponse (lue par lirePrise).
+export function dejaRecu(r, conversationId) {
+  const d = r && r.data && typeof r.data === "object" ? r.data : null;
+  return d && d.ok === false && d.raison === "deja_recu" ? { corps: { erreur: "deja_recu", conversation_id: conversationId }, status: 409 } : null;
+}
