@@ -47,6 +47,14 @@ export const adresseSite = (brut) => {
   const v = String(brut || "").trim().replace(/\/+$/, "");
   return /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/i.test(v) ? v : "";
 };
+// Repli transitoire L12 (R378-01), retiré par la migration 175 : tant que le réglage n'existe pas (écran mis en ligne avant la migration 159, ou démo),
+// l'organisation de Zwald et la démo d'Anaïs gardent exactement l'adresse d'avant. Toute autre agence n'a aucun lien sans réglage.
+const REPLI_SITE = { organisations: ["00000000-0000-0000-0000-00000000a000", "demo-organisation"], url: "https://secrettravelandtour.com" }; // code-en-dur: repli transitoire L12, retiré par la migration 175
+// L'adresse du site d'une entreprise : son réglage site_url s'il existe (même vide : un réglage vide coupe les liens), sinon le repli ci-dessus.
+export const siteDeLEntreprise = (reglages, organisationId) => {
+  if (reglages && Object.prototype.hasOwnProperty.call(reglages, "site_url")) return adresseSite(reglages.site_url);
+  return !organisationId || REPLI_SITE.organisations.includes(organisationId) ? REPLI_SITE.url : "";
+};
 
 // Sans page du site (démonstration, prestation ajoutée depuis), la famille se lit dans le libellé.
 const MOTS = [

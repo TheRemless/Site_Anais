@@ -17,6 +17,16 @@ POST https://lkxqcmzeidlyssoqmqkh.supabase.co/functions/v1/demande-site
 - En-tête `Content-Type: text/plain;charset=UTF-8` (le corps reste du JSON). C'est voulu : une requête « simple » n'a pas de requête de contrôle CORS, ce qui rend l'envoi `keepalive` fiable sur iPhone. `application/json` est aussi accepté.
 - 4 096 octets au plus.
 
+## Ordre de mise en ligne (migration 159, lot L12)
+
+1. Relever les secrets `SITE_ORGANISATION`, `SITE_ORIGINES`, `TURNSTILE_SECRET` et `TURNSTILE_OBLIGATOIRE` du projet. Toute adresse de `SITE_ORIGINES` en plus des quatre de la reprise s'ajoute à la ligne `sites` de Zwald.
+2. Appliquer la migration 159.
+3. Vérifier `site_de_l_origine` pour les quatre adresses et `site_url` de Secret.
+4. Déployer `demande-site` et `bandeau-site`.
+5. Fusionner la PR (Netlify met l'écran en ligne).
+
+Si l'ordre n'est pas tenu, rien n'est perdu : voir le tableau des fenêtres de déploiement dans la PR 378.
+
 ## Corps (JSON)
 
 Ce que la feuille sait déjà, plus le numéro WhatsApp du visiteur (depuis le 17.11.2026, voir « Numéro WhatsApp et nom complet »). Pas d'e-mail.

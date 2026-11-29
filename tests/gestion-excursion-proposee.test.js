@@ -291,7 +291,7 @@ test("page du site : nom de la page et de l'option, lien vers la page", async ()
   assert.doesNotMatch(messageExcursions([x], { prenom: "Lea", site: "javascript:alert(1)" }), /javascript|https?:/, "une adresse qui n'est pas un site https est ignorée");
   // L'écran passe le réglage site_url de l'entreprise qui propose.
   const vue = lire("views/proposer-excursion.mjs");
-  assert.match(vue, /site: reglagesDe\(secret\.id\)\.site_url \|\| ""/);
+  assert.match(vue, /site: siteDeLEntreprise\(reglagesDe\(secret\.id\), secret\.organisation_id \|\| organisationActiveId\(\)\)/);
   assert.match(vue, /messageExcursions\(.*, \{ prenom, devise, taxi, site \}\)/);
 });
 
@@ -448,4 +448,27 @@ test("écran : bouton sur la fiche du dossier et sur la carte WhatsApp, rien n'e
   assert.doesNotMatch(vue + lire("excursion-proposee-calc.mjs"), /_nets|netPrestation|netReservation|\.net\b/);
   // La copie et le lien wa.me sont bloqués tant qu'un nom interdit reste dans le texte.
   assert.match(vue, /resteBloque\(texte, \{ noms \}\)/);
+});
+
+// R378-01 (relecture de la PR 378) : l'écran peut être en ligne avant la migration 159. Le message de Zwald et de la démo d'Anaïs doit rester, caractère
+// pour caractère, celui de master : réglage site_url absent (repli) comme réglage repris par la migration. Référence : messages produits par le fichier de master.
+test("R378-01 : Zwald et sa démo, réglage site_url absent puis présent : messages identiques à master", async () => {
+  const { possibilites, messageExcursions, siteDeLEntreprise } = await load();
+  const { PRODUITS_SITE } = await import("../src/gestion/js/site-produits.mjs");
+  const MASTER = JSON.parse(fs.readFileSync("tests/fixtures/excursion-proposee-master.json", "utf8"));
+  const t = (pid) => PRODUITS_SITE.find((p) => p.id === pid).options[0].tarifs[0];
+  const liste = possibilites(["4-islands", "elephant-sanctuary", "cooking-class"].map((id) => presta(t(id).prestation, { libelle: t(id).libelle, prix_vente: 1500 })));
+  const ZWALD = "00000000-0000-0000-0000-00000000a000";
+  for (const [cas, reglages, org] of [["absent, Zwald", {}, ZWALD], ["absent, démo", {}, "demo-organisation"], ["absent, sans organisation", {}, null], ["repris par la 159", { site_url: "https://secrettravelandtour.com" }, ZWALD]]) {
+    const site = siteDeLEntreprise(reglages, org);
+    assert.equal(messageExcursions(liste.slice(0, 1), { prenom: "Lea", site }), MASTER.secret_un, cas);
+    assert.equal(messageExcursions(liste.slice(0, 2), { prenom: "Lea", site }), MASTER.secret_deux, cas);
+    assert.equal(messageExcursions(liste.slice(0, 2), { taxi: true, site }), MASTER.taxi_deux, cas);
+    assert.equal(messageExcursions(liste, { taxi: true, devise: "THB", site }), MASTER.taxi_trois, cas);
+  }
+  // Une autre agence sans réglage : aucun lien (master lui donnait celui de Zwald). Un réglage vide coupe les liens, un autre site les remplace.
+  assert.equal(siteDeLEntreprise({}, "11111111-1111-1111-1111-111111111111"), "");
+  assert.equal(siteDeLEntreprise({ site_url: "" }, ZWALD), "");
+  assert.equal(siteDeLEntreprise({ site_url: "https://site.example/" }, ZWALD), "https://site.example");
+  assert.doesNotMatch(messageExcursions(liste.slice(0, 1), { prenom: "Lea", site: siteDeLEntreprise({}, "11111111-1111-1111-1111-111111111111") }), /https?:/);
 });
