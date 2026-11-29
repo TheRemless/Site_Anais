@@ -155,11 +155,21 @@ function rendu(acc) {
 }
 
 // Lit l'état dans la base et remplit les deux emplacements. En cas d'échec (migration absente, réseau, délai) : le bandeau d'avant.
+// Dernier état lu, par organisation, pour cette page : une lecture lente ou coupée (retour d'un autre écran sur un réseau faible)
+// réaffiche cet état au lieu de faire disparaître la liste.
+const derniers = new Map();
 async function remplir(z) {
   const org = organisation().id;
   let r;
   try {
-    const lignes = await appeler("etat_mise_en_route", { p_org: org });
+    let lignes;
+    try {
+      lignes = await appeler("etat_mise_en_route", { p_org: org });
+      derniers.set(org, lignes);
+    } catch (err) {
+      if (!derniers.has(org)) throw err;
+      lignes = derniers.get(org);
+    }
     const acc = listeAccueil(Array.isArray(lignes) ? lignes : [], { entiteId: etat.entiteId, partenaires: moduleActif("partenaires"), site: moduleActif("demandes_site") });
     if (acc.pret && acc.pretVu) noterFinie(org);
     r = rendu(acc);
