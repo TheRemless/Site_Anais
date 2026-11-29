@@ -1,5 +1,5 @@
 // tests/gestion-i18n-visible.test.js : garde-fou G4, toute chaîne visible passe par tr(), en cliquet.
-// Écrans (views/) et logique d'affichage (*-calc.mjs). Mode d'emploi des plafonds dans aides-code-en-dur.js.
+// Tout le code des écrans (js/**, démo et dictionnaires anglais exceptés). Mode d'emploi des plafonds dans aides-code-en-dur.js.
 // La traduction de chaque tr() est déjà contrôlée par gestion-i18n.test.js.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -20,6 +20,13 @@ test("G4 refuse les ternaires de langue et les attributs visibles écrits en dur
   assert.deepEqual(g4('h("button", { title: x ? "Fermer" : tr("Ouvrir"), "aria-label": `Dossier ${n}` });'), [ATTRIBUT, ATTRIBUT]);
   assert.deepEqual(g4('e.textContent = "Envoyé"; e.title = nom || "Sans nom"; e.setAttribute("aria-label", "Menu");'), [ATTRIBUT, ATTRIBUT, ATTRIBUT]);
   assert.deepEqual(g4('const html = `<input placeholder="Rechercher">`;'), [ATTRIBUT]);
+});
+
+test("G4 refuse les textes enfants de h(), les messages, les images et le HTML écrits en dur", () => {
+  const TEXTE = "texte hors tr()";
+  for (const c of ['h("p", null, "Bonjour à tous")', 'h("p", {}, ok ? [tr("a"), "Fermé"] : null)', 'toast("Envoyé")', 'confirm("Supprimer ?")', 'window.alert("Erreur")', 'e.innerHTML = "Fermé"', 'x = `<b>Fermé</b>`', 'e.innerHTML = "<b>Fermé</b>"', 'h("x", { text: "Fermé" })', 'e.append("Fermé")']) assert.deepEqual(g4(c), [TEXTE], c);
+  assert.deepEqual(g4('h("img", { alt: "Plage" })'), [ATTRIBUT]);
+  assert.deepEqual(g4('h("div", { class: "carte" }, nom, tr("Oui"), " · ", `${n} km`); form.append("fichier", f); toast(tr("Envoyé")); x = `<p>${nom}</p>`;'), []);
 });
 
 test("G4 laisse passer tr(), les variables, les symboles, les unités et les exceptions", () => {

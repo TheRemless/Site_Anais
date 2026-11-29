@@ -794,14 +794,25 @@
   "src/gestion/js/ameliorations-calc.mjs": {
    "ternaire de langue": 9
   },
+  "src/gestion/js/app.mjs": {
+   "texte hors tr()": 6,
+   "attribut hors tr()": 1
+  },
   "src/gestion/js/assistant-calc.mjs": {
    "ternaire de langue": 6
+  },
+  "src/gestion/js/calc.mjs": {
+   "ternaire de langue": 4
   },
   "src/gestion/js/compte-calc.mjs": {
    "ternaire de langue": 4
   },
   "src/gestion/js/demande-calc.mjs": {
    "ternaire de langue": 1
+  },
+  "src/gestion/js/document.mjs": {
+   "ternaire de langue": 1,
+   "attribut hors tr()": 1
   },
   "src/gestion/js/documents-calc.mjs": {
    "ternaire de langue": 2
@@ -818,14 +829,28 @@
   "src/gestion/js/partenaires-calc.mjs": {
    "ternaire de langue": 5
   },
+  "src/gestion/js/views/agent-pieces.mjs": {
+   "texte hors tr()": 3
+  },
+  "src/gestion/js/views/analyses.mjs": {
+   "texte hors tr()": 1
+  },
   "src/gestion/js/views/bandeau-site.mjs": {
+   "texte hors tr()": 3,
    "attribut hors tr()": 2
   },
+  "src/gestion/js/views/brochure.mjs": {
+   "texte hors tr()": 2
+  },
   "src/gestion/js/views/catalogue.mjs": {
-   "attribut hors tr()": 1
+   "attribut hors tr()": 1,
+   "texte hors tr()": 1
   },
   "src/gestion/js/views/course-libre.mjs": {
    "attribut hors tr()": 1
+  },
+  "src/gestion/js/views/courses-partenaire.mjs": {
+   "texte hors tr()": 1
   },
   "src/gestion/js/views/demande.mjs": {
    "ternaire de langue": 2,
@@ -834,6 +859,9 @@
   "src/gestion/js/views/document-envoi.mjs": {
    "ternaire de langue": 1
   },
+  "src/gestion/js/views/dossier.mjs": {
+   "texte hors tr()": 3
+  },
   "src/gestion/js/views/editeur.mjs": {
    "attribut hors tr()": 1
   },
@@ -841,10 +869,14 @@
    "attribut hors tr()": 3
   },
   "src/gestion/js/views/partenaires.mjs": {
+   "texte hors tr()": 3,
    "attribut hors tr()": 2
   },
   "src/gestion/js/views/reglages.mjs": {
    "attribut hors tr()": 3
+  },
+  "src/gestion/js/views/trajets.mjs": {
+   "texte hors tr()": 2
   }
  },
  "marqueurs": {

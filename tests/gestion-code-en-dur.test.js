@@ -137,6 +137,7 @@ test("aucun nom de fichier ni de dossier n'exempte : seuls les chemins exacts le
   const releve = a.releverTout(racine);
   const vus = (c) => Object.keys(a.compter(releve[c])).sort();
   assert.deepEqual(vus("G1"), [...lus, "src/gestion/index.html", "src/gestion/js/i18n-en-essai.mjs", "supabase/functions/a/x.json"].sort());
+  assert.ok("src/gestion/js/neuf-demo.mjs" in a.compter(releve.G1), "un « -demo » nouveau est lu");
   assert.deepEqual(a.compter(releve.G1)["src/gestion/js/i18n-en-essai.mjs"], { Nani: 1 }, "les paires d'un dictionnaire seules sont écartées");
   assert.deepEqual(vus("G2"), [...lus, "supabase/functions/a/x.json"].sort());
   fs.rmSync(racine, { recursive: true, force: true });

@@ -311,8 +311,8 @@ const g2Sql = (fichier, source) => {
 
 // ---------- G4 : toute chaîne visible passe par tr() ----------
 
-const ATTRIBUTS = new Set(["placeholder", "title", "aria-label", "ariaLabel"]);
-const PROPRIETES = new Set(["textContent", "title", "placeholder", "ariaLabel"]);
+const ATTRIBUTS = new Set(["placeholder", "title", "aria-label", "ariaLabel", "alt"]);
+const PROPRIETES = new Set(["textContent", "title", "placeholder", "ariaLabel", "alt"]);
 const ADMIS = new Set(["Booking confirmation", "Langue / Language"]);
 // Unités et symboles : ce qui reste après les avoir ôtés ne contient plus de lettre.
 const UNITES = /(?<![\p{L}])(?:km|cm|mm|m|h|min|s|kg|g|px|Ko|Mo|Go|KB|MB|CHF|THB|EUR|USD)(?![\p{L}])/gu;
@@ -333,21 +333,46 @@ function textesNus(n, sortie = []) {
 
 const nomDe = (k) => (k.type === "Identifier" ? k.name : k.type === "Literal" ? String(k.value) : "");
 
+// Appels dont le premier texte s'affiche.
+const AFFICHENT = new Set(["toast", "confirm", "alert", "prompt"]);
+// Du texte entre deux balises d'un gabarit HTML.
+const TEXTE_BALISE = />([^<>{}]*\p{L}{2,}[^<>{}]*)</gu;
+// .append("fichier", f) d'un formulaire nomme un champ ; un texte affiché porte une espace, une majuscule ou un accent.
+const aAllureDeTexte = (t) => /[\p{Lu}\s]|[^\x00-\x7f]/u.test(t.type === "Literal" ? t.value : t.quasis.map((q) => q.value.raw).join(""));
+
 function g4(fichier, source) {
   const { code, marqueurs, litteraux } = lireLexique(source);
   const occurrences = chercher(code, 1, [["ternaire de langue", /\ben\s*\?\s*["'`]/g]]);
-  const noter = (valeur, extrait) => textesNus(valeur).forEach((t) => occurrences.push({ regle: "attribut hors tr()", ligne: t.loc.start.line, extrait }));
+  const noter = (regle, valeur, extrait, garder = () => true) => textesNus(valeur).filter(garder).forEach((t) => occurrences.push({ regle, ligne: t.loc.start.line, extrait }));
+  const ATTRIBUT = "attribut hors tr()";
+  const TEXTE_NU = "texte hors tr()";
   parcourir(analyser(source), (n) => {
-    // h("input", { placeholder: …, "aria-label": … })
-    if (n.type === "Property" && !n.computed && ATTRIBUTS.has(nomDe(n.key)) && n.value.type !== "AssignmentPattern") noter(n.value, nomDe(n.key));
-    // element.textContent = … ; element.title = …
-    if (n.type === "AssignmentExpression" && n.left.type === "MemberExpression" && !n.left.computed && PROPRIETES.has(n.left.property.name)) noter(n.right, n.left.property.name);
+    // h("input", { placeholder: …, "aria-label": …, text: … })
+    if (n.type === "Property" && !n.computed && n.value.type !== "AssignmentPattern") {
+      const nom = nomDe(n.key);
+      if (ATTRIBUTS.has(nom)) noter(ATTRIBUT, n.value, nom);
+      else if (nom === "text") noter(TEXTE_NU, n.value, nom);
+    }
+    // element.textContent = … ; element.title = … ; element.innerHTML = "Fermé" (les gabarits à balises sont lus plus bas)
+    if (n.type === "AssignmentExpression" && n.left.type === "MemberExpression" && !n.left.computed) {
+      const nom = n.left.property.name;
+      if (PROPRIETES.has(nom)) noter(ATTRIBUT, n.right, nom);
+      else if (nom === "innerHTML" || nom === "innerText") noter(TEXTE_NU, n.right, nom, (t) => !(t.type === "Literal" ? t.value : t.quasis.map((q) => q.value.raw).join("")).includes("<"));
+    }
+    if (n.type !== "CallExpression") return;
+    const direct = n.callee.type === "Identifier" ? n.callee.name : "";
+    const membre = n.callee.type === "MemberExpression" && !n.callee.computed ? n.callee.property.name : "";
+    // h("p", attributs, "Bonjour", …)
+    if (direct === "h") n.arguments.slice(2).forEach((x) => noter(TEXTE_NU, x, "h()"));
+    if (AFFICHENT.has(direct) || (AFFICHENT.has(membre) && n.callee.object.name === "window")) noter(TEXTE_NU, n.arguments[0], direct || membre);
+    if (membre === "append" || membre === "prepend") n.arguments.forEach((x) => noter(TEXTE_NU, x, membre, aAllureDeTexte));
     // element.setAttribute("title", …)
-    if (n.type === "CallExpression" && n.callee.type === "MemberExpression" && n.callee.property.name === "setAttribute" && n.arguments[0] && ATTRIBUTS.has(String(n.arguments[0].value))) noter(n.arguments[1], String(n.arguments[0].value));
+    if (membre === "setAttribute" && n.arguments[0] && ATTRIBUTS.has(String(n.arguments[0].value))) noter(ATTRIBUT, n.arguments[1], String(n.arguments[0].value));
   });
-  // Un attribut écrit dans du HTML en texte : <input placeholder="…">
+  // Dans du HTML écrit en texte : <input placeholder="…"> et <b>Fermé</b>
   for (const l of litteraux) {
-    for (const m of l.valeur.matchAll(/(?<![\w-])(placeholder|title|aria-label)=["']([^"'<>]*)["']/g)) if (aUnTexte(m[2])) occurrences.push({ regle: "attribut hors tr()", ligne: l.ligne, extrait: m[0] });
+    for (const m of l.valeur.matchAll(/(?<![\w-])(placeholder|title|aria-label|alt)=["']([^"'<>]*)["']/g)) if (aUnTexte(m[2])) occurrences.push({ regle: ATTRIBUT, ligne: l.ligne, extrait: m[0] });
+    if (/<[a-zA-Z\/]/.test(l.valeur)) for (const m of l.valeur.matchAll(TEXTE_BALISE)) if (aUnTexte(m[1].replace(/&\w+;/g, ""))) occurrences.push({ regle: TEXTE_NU, ligne: l.ligne, extrait: m[0] });
   }
   return resultat(fichier, occurrences, marqueurs);
 }
@@ -374,7 +399,7 @@ function releverTout(racine = RACINE) {
     G1: [...front.filter((f) => !horsG1Front(f)).map((f) => sur(g1Front, f)), ...autres.map((f) => sur(g1Fonction, f)), ...textes.map((f) => sur(g1Texte, f)), ...migrations.map((f) => sur(g1Sql, f))],
     G1b: front.filter((f) => !horsG1Front(f)).map((f) => sur(g1b, f)),
     G2: [...[...front, ...autres].filter((f) => !horsG2(f)).map((f) => sur(g2Js, f)), ...textes.map((f) => sur(g2Texte, f)), ...migrations.map((f) => sur(g2Sql, f))],
-    G4: front.filter((f) => f.startsWith(`${FRONT}/views/`) || new RegExp(`^${FRONT}/[^/]*-calc\\.mjs$`).test(f)).map((f) => sur(g4, f)),
+    G4: front.filter((f) => !DEMO.has(f) && !DICTIONNAIRE.test(f)).map((f) => sur(g4, f)),
   };
 }
 
