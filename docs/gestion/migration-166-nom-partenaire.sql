@@ -1,4 +1,4 @@
--- Gestion : migration 166 (29.11.2026), le nom que le partenaire chauffeur lit sur son écran (« commission à payer à … »), et la langue
+-- Gestion : migration 166 (29.11.2026), le nom que le partenaire chauffeur lit sur son écran (« commission à payer à … ») et la langue
 -- des comptes de Zwald qui n'en avaient pas.
 -- À exécuter une seule fois, AVANT de publier la version de l'outil qui l'utilise : sans elle, son écran dit « l'équipe ». Rejouable.
 -- Retour en arrière : retour-166-nom-partenaire.sql.

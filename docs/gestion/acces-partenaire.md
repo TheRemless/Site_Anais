@@ -115,7 +115,7 @@ update reglages set valeur = jsonb_set(valeur, '{responsable}', coalesce(nullif(
 where entite_id = (select entite_id from partenaires where id = 'ID_DE_LA_FICHE_PARTENAIRE');
 ```
 
-La même migration écrit « fr » sur les comptes de Zwald qui n'ont pas de langue enregistrée. Ils lisaient le français, et la version publiée avec elle suivrait sinon la langue de leur appareil. À lire après l'avoir lancée :
+La même migration écrit « fr » sur les comptes de Zwald qui n'ont pas de langue enregistrée. Ils lisaient le français. Sans cela, la version publiée avec elle suivrait la langue de leur appareil. À lire après l'avoir lancée :
 
 ```sql
 select o.nom as organisation, e.nom as entreprise, r.valeur -> 'responsable' ->> 'nom_partenaire' as nom_partenaire,
