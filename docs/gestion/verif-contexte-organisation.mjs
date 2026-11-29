@@ -76,9 +76,13 @@ const lu = await essaie(adminB, "select id, pays, indicatif from organisations")
 ok(lu.ok && lu.rows.length === 1 && lu.rows[0].id === B, "Agence Test ne lit que sa propre organisation");
 
 console.log("== Formats refusés ==");
-for (const [col, val] of [["pays", "pt"], ["pays", "PRT"], ["indicatif", "351"], ["indicatif", "+0351"], ["indicatif", "+12345"], ["locale", "pt_PT"], ["locale", "PT"], ["devise", "eur"], ["devise", "EURO"]]) {
+for (const [col, val] of [["pays", "XX"], ["pays", "UK"], ["pays", "QO"], ["devise", "XXX"], ["devise", "ABC"], ["pays", "pt"], ["pays", "PRT"], ["indicatif", "351"], ["indicatif", "+0351"], ["indicatif", "+12345"], ["locale", "pt_PT"], ["locale", "PT"], ["devise", "eur"], ["devise", "EURO"]]) {
   const r = await essaie(adminB, `update organisations set ${col} = $2 where id = $1`, [B, val]);
   ok(!r.ok, `${col} « ${val} » refusé`);
+}
+for (const [col, val] of [["pays", "LK"], ["pays", "GB"], ["devise", "THB"], ["devise", "CHF"], ["locale", "es-419"], ["locale", "zh-Hant-TW"], ["locale", "de-CH"]]) {
+  const r = await essaie(adminB, `update organisations set ${col} = $2 where id = $1`, [B, val]);
+  ok(r.ok, `${col} « ${val} » accepté (liste ISO, BCP 47) ` + (r.err || ""));
 }
 ok((await essaie(adminB, "update organisations set pays = null, indicatif = null, locale = null, devise = null where id = $1", [B])).ok, "chaque champ peut redevenir vide");
 await db.exec(`update organisations set pays = 'PT', indicatif = '+351', locale = 'pt-PT' where id = '${B}'`);

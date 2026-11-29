@@ -66,7 +66,7 @@ const fuseauConnu = (z) => {
   }
 };
 const localeConnue = (l) => {
-  if (typeof l !== "string" || !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(l)) return false;
+  if (typeof l !== "string" || !/^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$/.test(l)) return false; // même forme que la base (R375-09)
   try {
     return Intl.NumberFormat.supportedLocalesOf([l]).length > 0;
   } catch {

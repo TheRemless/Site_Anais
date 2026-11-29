@@ -334,3 +334,21 @@ test("début du jour : un passage à l'heure d'été qui saute minuit commence l
   }
   assert.equal(F.debutJourLocal(ctx("America/Santiago"), new Date("2026-09-06T18:00:00Z")), "2026-09-06T04:00:00.000Z", "copie des fonctions identique");
 });
+
+test("migration 157 : pays et devise dans des listes fermées ISO, locale BCP 47 (R375-09)", () => {
+  const m = lire("docs/gestion/migration-157-contexte-organisation.sql");
+  const liste = (nom) => m.match(new RegExp(`constraint organisations_${nom}_format check \\(${nom} is null or ${nom} = any \\(array\\[([\\s\\S]*?)\\]\\)\\)`))[1].match(/'([A-Z]+)'/g).map((x) => x.slice(1, -1));
+  const pays = liste("pays");
+  const devises = liste("devise");
+  assert.equal(pays.length, 249, "ISO 3166-1 alpha-2");
+  assert.equal(new Set(pays).size, 249);
+  for (const c of Object.keys(E.PAYS)) assert.ok(pays.includes(c), `les pays proposés à la mise en route sont tous dans la liste (${c})`);
+  for (const c of ["UK", "EU", "XK", "QO", "SU", "ZZ"]) assert.ok(!pays.includes(c), `${c} n'est pas un code de pays ISO`);
+  assert.deepEqual(devises, Intl.supportedValuesOf("currency"));
+  for (const c of ["THB", "CHF", "EUR", "USD", "LKR"]) assert.ok(devises.includes(c), c);
+  const locale = new RegExp(m.match(/organisations_locale_format check \(locale is null or locale ~ '([^']+)'\)/)[1]);
+  for (const l of ["fr-CH", "en-GB", "pt-PT", "es-419", "zh-Hant-TW", "sr-Latn", "de"]) assert.ok(locale.test(l), l);
+  for (const l of ["pt_PT", "PT", "fr-ch", "zh-hant-TW"]) assert.ok(!locale.test(l), l);
+  assert.equal(E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: "es-419", devise: null }).locale, "es-419", "l'écran accepte la même forme");
+  assert.equal(E.contexteDe({ fuseau: "UTC", pays: null, indicatif: null, locale: "zh-Hant-TW", devise: null }).locale, "zh-Hant-TW");
+});
