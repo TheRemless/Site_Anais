@@ -289,9 +289,13 @@ function revoirReponse(d) {
 
 // ---- Carte ---------------------------------------------------------------------------------------------------------------
 // Fiche d'une demande venue d'une page du carnet : tout ce que le client a envoyé, une ligne par champ (date, personnes et âges, hôtel, nom, WhatsApp, total estimé).
-// Le libellé de la page privée vient de la demande (page_privee, ligne « sites » de l'organisation) et passe par tr() : celui que la migration 159 reprend
-// pour Zwald garde sa traduction anglaise.
-N_("Carnet ZTP");
+// Le libellé de la page privée vient de la demande (page_privee, ligne « sites » de l'organisation). Seul celui que la migration 159 reprend pour Zwald
+// passe par tr() et garde sa traduction anglaise ; un libellé choisi par une agence s'affiche tel quel (jamais une clé du dictionnaire, R378-11).
+const LIBELLE_REPRIS = N_("Carnet ZTP");
+const libelleAffiche = (d) => {
+  const l = libelleCarnet(d);
+  return l === LIBELLE_REPRIS ? tr(LIBELLE_REPRIS) : l;
+};
 function champsDuCarnet(d) {
   const c = champsCarnet(d);
   const ligne = (libelle, valeur, manque = false) => (valeur ? h("div", { class: `dsite-champ${manque ? " manque" : ""}` }, h("dt", null, libelle), h("dd", null, valeur)) : null);
@@ -329,7 +333,7 @@ function carte(d, trouverFiche) {
   return h(
     "li",
     { class: `dsite-carte s-${d.statut}`, "data-id": d.id },
-    h("div", { class: "dsite-tete" }, blocReference(d), h("span", { class: "dsite-recue" }, carnet ? h("span", { class: "tag dsite-source" }, tr(libelleCarnet(d))) : null, recue(d.created_at))),
+    h("div", { class: "dsite-tete" }, blocReference(d), h("span", { class: "dsite-recue" }, carnet ? h("span", { class: "tag dsite-source" }, libelleAffiche(d)) : null, recue(d.created_at))),
     h("h3", { class: "dsite-produit" }, titreDemande(d), option ? h("span", null, option) : null),
     // Une demande du carnet montre tous ses champs dans la liste ci-dessous : pas de doublon en tête de carte.
     carnet ? null : h("p", { class: "dsite-quand" }, [quand || tr("Date à préciser"), personnes(d)].filter(Boolean).join(" · ")),

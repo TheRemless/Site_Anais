@@ -723,3 +723,13 @@ test("une seule définition de « page du carnet » : la fonction et l'outil dé
     if (origineCarnet(origine)) assert.equal(!!ligne, attendu, `une requête de ZTP n'est admise que pour une page du carnet : ${url}`);
   }
 });
+
+test("R378-11 : un libellé de page privée choisi par une agence n'est jamais lu comme une clé du dictionnaire", async () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/demandes-site.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(vue, /tr\(libelleCarnet\(/, "plus de tr() sur un libellé libre");
+  assert.match(vue, /l === LIBELLE_REPRIS \? tr\(LIBELLE_REPRIS\) : l/);
+  // Le danger reproduit : une clé comme « constructor » existe sur tout objet du dictionnaire.
+  const { EN } = await import("../src/gestion/js/i18n-en.mjs");
+  assert.equal(typeof EN.constructor, "function");
+  assert.equal(libelleCarnet({ page_privee: "constructor" }), "constructor", "le libellé reste un texte");
+});
