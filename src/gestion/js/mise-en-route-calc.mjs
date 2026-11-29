@@ -44,6 +44,8 @@ export function calculerEtapes({ entreprises = [], humaines = [], profils = [], 
     const taxi = r.fonctionnement === "taxi";
     lignes.push({ etape: "identite", entite_id: e.id, obligatoire: true, fait: identiteManque.length === 0 });
     lignes.push({ etape: "logo", entite_id: e.id, obligatoire: false, fait: texte(r.apparence && r.apparence.logo) });
+    // Transferts : le client paie le chauffeur, l'outil n'émet aucune facture (reglagesIncomplets s'arrête aussi à l'identité) ; ni paiement
+    // ni taxes à régler, même pour une entreprise assujettie, dont la mention n'aurait aucun document où s'imprimer (R381-10).
     if (!taxi) {
       lignes.push({ etape: "paiement", entite_id: e.id, obligatoire: true, fait: reglagesIncomplets(r).length === identiteManque.length });
       lignes.push({ etape: "taxes", entite_id: e.id, obligatoire: true, fait: coche("taxes", e.id) });

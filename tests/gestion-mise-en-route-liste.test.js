@@ -180,3 +180,11 @@ test("R381-09 : noms accessibles par étape, focus rendu, annonce persistante", 
   assert.match(vue, /document\.body\.append\(zone\)/, "la zone d'annonce vit hors des emplacements redessinés");
   assert.match(vue, /cible\.focus\(\)/);
 });
+
+test("R381-10 : l'aide Taxes ne promet aucun taux, nomme le champ et dit quoi faire si l'entreprise n'est pas assujettie", () => {
+  const d = ETAPES.find((x) => x.etape === "taxes");
+  assert.doesNotMatch(d.aide, /taux/i);
+  assert.match(d.aide, /Mention de TVA/);
+  assert.match(d.aide, /si elle ne l'est pas/);
+  assert.ok(!calculerEtapes({ entreprises: [neuve("transfers")] }).some((x) => x.etape === "taxes"), "transferts : aucune facture, pas d'étape Taxes");
+});
