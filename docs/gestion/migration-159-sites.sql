@@ -108,7 +108,17 @@ revoke all on sites from anon, authenticated;
 -- Lecture de toute la ligne (l'écran lit « * ») : turnstile_secret_id n'est qu'une référence, la clé ne se lit que par site_turnstile (clé de service).
 grant select on sites to authenticated;
 grant update (nom, origines, marques, sections, pages_privees, turnstile_obligatoire, actif) on sites to authenticated;
-grant delete on sites to authenticated;
+-- Pas de suppression par l'API (R378-04) : l'administrateur éteint son site (actif = false), qu'il ne pourrait pas recréer. L'éditeur supprime par SQL,
+-- et sa clé Turnstile quitte Vault avec la ligne (site_effacer_cle).
+create or replace function site_effacer_cle() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.turnstile_secret_id is not null then delete from vault.secrets where id = old.turnstile_secret_id; end if;
+  return old;
+end
+$$;
+revoke all on function site_effacer_cle() from public, anon, authenticated;
+drop trigger if exists site_effacer_cle on sites;
+create trigger site_effacer_cle after delete on sites for each row execute function site_effacer_cle();
 drop policy if exists "sites de son organisation" on sites;
 create policy "sites de son organisation" on sites for all to authenticated -- insert : aucun droit, l'éditeur crée la ligne
   using (est_super_admin() and organisation_id = mon_organisation())

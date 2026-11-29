@@ -27,6 +27,7 @@ drop function if exists site_turnstile(uuid);
 drop function if exists site_par_id(uuid);
 drop function if exists site_de_l_origine(text);
 drop table if exists sites;
+drop function if exists site_effacer_cle();
 drop function if exists controler_site();
 
 -- Le réglage site_url écrit par la reprise reste dans reglages.valeur de Secret : l'écran d'avant ne le lit pas, il est sans effet.

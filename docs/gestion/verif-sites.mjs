@@ -121,7 +121,9 @@ ok(JSON.stringify(await lit("anais")) === JSON.stringify([ZWALD]), "Anaïs ne li
 ok((await lit("employe")).length === 0 && (await lit("lea")).length === 0, "un employé ne lit aucun site");
 ok(!(await essaie("anon", null, "select 1 from sites")).ok, "le public ne lit pas la table");
 ok((await comme("marc", `update sites set nom = 'pris' where organisation_id = '${ZWALD}'`)).n === 0, "Marc ne modifie pas le site de Zwald");
-ok((await comme("marc", `delete from sites where organisation_id = '${ZWALD}'`)).n === 0, "ni ne le supprime");
+ok(!(await comme("marc", `delete from sites where organisation_id = '${ZWALD}'`)).ok, "ni ne le supprime");
+ok(!(await comme("anais", `delete from sites where organisation_id = '${ZWALD}'`)).ok, "R378-04 : l'administratrice de Zwald ne supprime pas son propre site (elle l'éteint)");
+ok((await comme("anais", `update sites set actif = true where organisation_id = '${ZWALD}'`)).n === 1, "elle peut l'éteindre ou le rallumer");
 ok(!(await comme("marc", `update sites set turnstile_secret_id = gen_random_uuid() where id = '${idB}'`)).ok, "personne ne pointe la référence Turnstile à la main");
 ok((await comme("marc", "select * from sites")).ok, "l'écran lit toute la ligne (select *, comme l'API après une écriture)");
 
@@ -155,6 +157,12 @@ ok((await comme("marc", "select site_poser_turnstile($1, '0x4AAAAAAAnouvelle')",
 ok(!(await comme("marc", "select site_poser_turnstile($1, 'x'' or 1=1 --')", [idB])).ok, "une clé mal formée est refusée");
 ok((await comme("marc", "select site_poser_turnstile($1, '') r", [idB])).rows?.[0]?.r === false && (await un("select count(*)::int n from vault.secrets")).n === 0, "la retirer efface le secret");
 ok(!(await essaie("anon", null, "select 1 from vault.secrets")).ok, "le public ne lit pas Vault");
+await db.exec("select set_config('request.jwt.claim.sub', '', false)");
+const temp = (await un("insert into sites (organisation_id, nom, origines, marques) values ($1, 'Temp', '{https://temp.example}', '{agence}') returning id", [ORG_B])).id;
+await db.exec(`update sites set turnstile_secret_id = vault.create_secret('0x4AAAAAAAtempcle', 'turnstile-site-temp', '') where id = '${temp}'`);
+const avantSuppr = (await un("select count(*)::int n from vault.secrets")).n;
+await db.exec(`delete from sites where id = '${temp}'`);
+ok((await un("select count(*)::int n from vault.secrets")).n === avantSuppr - 1, "un site supprimé par l'éditeur emporte sa clé de Vault");
 
 console.log("== Sections du bandeau par site ==");
 const bandeau = (e, marque, sections) => db.query(`insert into bandeaux_site (entite_id, marques, type, modele, texte, cible, sections) values ($1, $2, 'info', 'libre', 'Hello', 'sections', $3) returning id`, [e, [marque], sections]).then(() => true, () => false);
