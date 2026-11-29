@@ -8,7 +8,7 @@ import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
 import { sectionDoublons } from "./doublons-unifies.mjs";
 import { h, champ, confirmer, toast, num, chargerImage, slug } from "../ui.mjs";
 import { aujourdhui, formatDate, STATUTS } from "../calc.mjs";
-import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne, reglesReponse } from "../defauts.mjs";
+import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne } from "../defauts.mjs";
 import { CONSIGNES_AGENCE, LIBELLES_LANGUES_REPONSE, METIERS_LIVRES, VOIX_LIVREES, signerDe } from "../agent-reglages.mjs";
 // Lot C1 (devis et factures) : corbeille des documents, prochain numéro, noms des devises.
 import { sectionCorbeilleDocuments } from "./corbeille-documents.mjs";
@@ -306,8 +306,8 @@ export function vueReglages() {
     return champ(tr(libelle), el, aide);
   };
   const reglesReponseChamp = () => {
+    // Lot L5 : rien n'est écrit tant que la personne ne tape pas (une clé vide enregistrée empêcherait la reprise de la migration 158).
     if (!r.assistant_voix || typeof r.assistant_voix !== "object") r.assistant_voix = { lieu: "", fr: "", en: "" };
-    if (typeof r.assistant_voix.regles_reponse !== "string") r.assistant_voix.regles_reponse = reglesReponse(r);
     return texte(N_("Règles de réponse au client"), "assistant_voix.regles_reponse", { multi: true, rows: 5, aide: tr("Une règle par ligne. L'assistant les applique dans chaque réponse au client qu'il prépare, quand elles concernent ce qu'il propose. Jamais de coordonnées bancaires ici.") });
   };
   // Les libellés des consignes viennent de agent-reglages.mjs (fichier partagé avec la fonction, sans tr) : marqués ici pour la traduction.
@@ -331,16 +331,21 @@ export function vueReglages() {
   const consignesAgenceChamps = () => {
     if (!r.assistant_voix || typeof r.assistant_voix !== "object") r.assistant_voix = { lieu: "", fr: "", en: "" };
     const av = r.assistant_voix;
-    const objet = (dans) => (dans ? (av[dans] && typeof av[dans] === "object" ? av[dans] : (av[dans] = {})) : av);
+    // L'objet des consignes n'est créé qu'à la première saisie : une clé vide enregistrée empêcherait la reprise de la migration 158.
+    const objet = (dans, creer = false) => {
+      if (!dans) return av;
+      if (av[dans] && typeof av[dans] === "object") return av[dans];
+      return creer ? (av[dans] = {}) : null;
+    };
     const livre = (cle, libelle, { dans = null, multi = true, rows = 2, aide = "", placeholder = "" } = {}) => {
-      const o = objet(dans);
       const el = multi ? h("textarea", { id: uid(), rows, placeholder }) : h("input", { id: uid(), type: "text", placeholder });
-      el.value = typeof o[cle] === "string" ? o[cle] : "";
+      const lu = objet(dans);
+      el.value = lu && typeof lu[cle] === "string" ? lu[cle] : "";
       el.addEventListener("input", () => {
-        o[cle] = el.value;
+        objet(dans, true)[cle] = el.value;
         marque();
       });
-      const revenir = h("button", { type: "button", class: "secondaire petit", onclick: () => ((el.value = ""), delete o[cle], marque()) }, tr("Revenir au texte livré"));
+      const revenir = h("button", { type: "button", class: "secondaire petit", onclick: () => ((el.value = ""), objet(dans) && delete objet(dans)[cle], marque()) }, tr("Revenir au texte livré"));
       return h("div", null, champ(libelle, el, aide), h("div", { class: "actions gauche" }, revenir));
     };
     const choix = (cle, libelle, options, aide) => {
@@ -353,7 +358,8 @@ export function vueReglages() {
       });
       return champ(libelle, el, aide);
     };
-    const signeLivre = signerDe({ fonctionnement: r.fonctionnement });
+    // La voix livrée suit la signature réglée (assistant_voix.signer), sinon le métier.
+    const signeLivre = signerDe(r);
     return h(
       "details",
       { class: "consignes-agence" },

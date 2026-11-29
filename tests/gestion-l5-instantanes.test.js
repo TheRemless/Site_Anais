@@ -151,3 +151,10 @@ test("L5 : l'écran Réglages édite chaque consigne, avec « Revenir au texte l
   assert.match(v, /tr\("Revenir au texte livré"\)/);
   assert.match(v, /consignesAgenceChamps\(\),/);
 });
+
+test("L5 : l'écran n'écrit aucune clé vide avant une saisie (la reprise de la migration 158 reste possible)", () => {
+  const v = fs.readFileSync(new URL("../src/gestion/js/views/reglages.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(v, /regles_reponse = reglesReponse\(r\)/);
+  assert.doesNotMatch(v, /: \(av\[dans\] = \{\}\)\) : av\)/);
+  assert.match(v, /objet\(dans, true\)\[cle\] = el\.value/);
+});

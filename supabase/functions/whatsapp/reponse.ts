@@ -123,11 +123,13 @@ export async function contexteTri(db: SupabaseClient, conv: Conv) {
   return { entreprises: liste.map((e: any) => ({ id: e.id as string, slug: e.slug as string, nom: e.nom as string, reglages: valeur(e.id) })), pays };
 }
 // Les prénoms de l'équipe (responsable.prenom de chaque entreprise de l'organisation) : un client ne peut pas se donner l'un d'eux, une
-// réponse ne les cite pas. Lot L5 : plus aucun prénom écrit dans le code. Une lecture en échec rend une liste vide.
-export async function prenomsEquipe(db: SupabaseClient, organisationId: string) {
+// réponse ne les cite pas. Lot L5 : plus aucun prénom écrit dans le code. Une lecture en échec rend null : l'appelant ferme.
+export async function prenomsEquipe(db: SupabaseClient, organisationId: string): Promise<string[] | null> {
   const { data: ents, error } = await db.from("entites").select("id").eq("organisation_id", organisationId);
-  if (error || !ents || !ents.length) return [];
-  const { data: regl } = await db.from("reglages").select("valeur").in("entite_id", ents.map((e: { id: string }) => e.id));
+  if (error || !ents) return null;
+  if (!ents.length) return [];
+  const { data: regl, error: errR } = await db.from("reglages").select("valeur").in("entite_id", ents.map((e: { id: string }) => e.id));
+  if (errR) return null;
   // deno-lint-ignore no-explicit-any
   return [...new Set((regl || []).map((r: any) => reglagesAssistant(r.valeur || {}).responsable || "").filter(Boolean))];
 }
@@ -236,7 +238,10 @@ async function nomsInterdits(db: SupabaseClient, conv: Conv) {
   const [pa, regl, types] = await Promise.all([db.from("partenaires").select("id, nom").in("entite_id", ids).limit(2000), db.from("reglages").select("valeur").in("entite_id", ids), nomsContactsTypes(db, conv.organisation_id)]);
   if (pa.error || regl.error || types.erreur) return null;
   // deno-lint-ignore no-explicit-any
-  const prenoms = [...new Set([...(await prenomsEquipe(db, conv.organisation_id)), ...(regl.data || []).map((r: any) => reglagesAssistant(r.valeur || {}).responsable || "")].filter(Boolean))];
+  // Prénoms de l'équipe illisibles : aucun nom écrit (comme les autres lectures en échec).
+  const equipe = await prenomsEquipe(db, conv.organisation_id);
+  if (!equipe) return null;
+  const prenoms = [...new Set([...equipe, ...(regl.data || []).map((r: any) => reglagesAssistant(r.valeur || {}).responsable || "")].filter(Boolean))];
   return { interdits: [...nomsABloquer((pa.data || []) as { id: string; nom: string }[]), ...types.noms], prenoms };
 }
 
@@ -364,7 +369,7 @@ async function preparer(
     const { systeme, appris, contexte, texte, ra } = promptPreparation({ entreprise: ent.nom, reglages, apprentissages: lus.erreur ? [] : lignesAppris, messages, nomProfil: conv.nom || "", nomSource: conv.nom_source || null, client, dossier, aujourdhui: dateBangkok(), ton, unifie: unifieConsignes, contact: partenaire ? "partenaire" : null, prixRepris: prixDeVentePermis(conv) });
     const historique: Record<string, unknown>[] = [{ role: "user", content: [{ type: "text", text: texte }] }];
     // Le contrôle de la réponse ne compte comme « source » que les prix et heures rendus par les outils : pas les montants écrits par le client.
-    const memo = memoDepuis([], { signer: signe(reglages), prestataires, entreprise: ent.nom, entreprises: unifie && autre ? [autre.nom] : [], prenoms: [...new Set([ra.responsable, ...(await prenomsEquipe(db, conv.organisation_id))].filter(Boolean))] });
+    const memo = memoDepuis([], { signer: signe(reglages), prestataires, entreprise: ent.nom, entreprises: unifie && autre ? [autre.nom] : [], prenoms: [...new Set([ra.responsable, ...((await prenomsEquipe(db, conv.organisation_id)) || [])].filter(Boolean))] });
     // Garde-fou de la PR 278 : un montant égal à un net d'un service de la demande en cours (rendu par un outil, ou du dossier relié à la
     // conversation) et à aucun prix de vente est signalé « montant_interne » et bloque la copie dans l'écran. Le net d'un autre service du
     // catalogue n'est qu'un avertissement (montant_egal_net, faux blocage du 21.11.2026). Les nets restent ici, dans la fonction : ils ne

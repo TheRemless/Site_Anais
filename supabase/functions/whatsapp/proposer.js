@@ -277,7 +277,7 @@ export function lireDecision(texte, { slugs = null } = {}) {
 // « Taxi ») fait tout ignorer.
 const INVISIBLES_NOM = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 const CIVILITES = new Set(["mr", "mrs", "ms", "miss", "mister", "dr", "monsieur", "madame", "mme", "mlle", "herr", "frau", "sir", "madam"]);
-const PAS_UN_NOM = new Set(["hello", "hi", "hey", "hallo", "bonjour", "salut", "thanks", "thank", "thx", "merci", "danke", "you", "ok", "okay", "yes", "no", "please", "dear", "client", "customer", "guest", "booking", "taxi", "driver", "transfer", "family", "team", "nani", "anais", "regards", "best", "cheers", "kind", "unknown", "name", "whatsapp", "hotel", "resort", "villa", "the", "and", "me", "my", "i", "im", "is", "here", "from"]);
+const PAS_UN_NOM = new Set(["hello", "hi", "hey", "hallo", "bonjour", "salut", "thanks", "thank", "thx", "merci", "danke", "you", "ok", "okay", "yes", "no", "please", "dear", "client", "customer", "guest", "booking", "taxi", "driver", "transfer", "family", "team", "regards", "best", "cheers", "kind", "unknown", "name", "whatsapp", "hotel", "resort", "villa", "the", "and", "me", "my", "i", "im", "is", "here", "from"]);
 const plat = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 export function nomClientSur(v) {
   if (typeof v !== "string") return "";
