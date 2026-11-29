@@ -82,6 +82,10 @@ test("levée : seul le prix de vente d'un service de la demande en cours lève u
 });
 
 // ---- 5. Valeur d'un montant interne sans le droit ----------------------------------------------------------------------------------
+// L'empreinte d'un montant masqué (« montant_interne:#sel:empreinte ») est tirée au hasard : « 1000 » peut en sortir. Elle est retirée avant
+// de chercher le montant, qui ne s'écrit jamais dedans.
+const sansEmpreintes = (x) => JSON.stringify(x).replace(/montant_interne:#[0-9a-f]+:[0-9a-f,]+/g, "montant_interne:#empreinte");
+
 test("sans partenaires.nets : montant_interne sans sa valeur, avec une empreinte salée ; l'écran bloque sans afficher le chiffre", async () => {
   // L'empreinte : le même SHA-256 des deux côtés.
   for (const x of ["", "abc", "a1b2c3d4e5f60718:1000", "é".repeat(80)]) {
@@ -104,7 +108,7 @@ test("sans partenaires.nets : montant_interne sans sa valeur, avec une empreinte
   const memo = memoDepuis([]);
   memo.internes.add(1000);
   const sans = (await executer("proposer_reponse", { titre: "t", langue: "en", message: "Tour 1,000 THB", destinataire: "client" }, ctx, memo)).carte.avertissements;
-  assert.ok(sans.some((x) => x.startsWith("montant_interne:#")) && !JSON.stringify(sans).includes("1000"));
+  assert.ok(sans.some((x) => x.startsWith("montant_interne:#")) && !sansEmpreintes(sans).includes("1000"));
   const avec = (await executer("proposer_reponse", { titre: "t", langue: "en", message: "Tour 1,000 THB", destinataire: "client" }, ctxNets, memo)).carte.avertissements;
   assert.ok(avec.includes("montant_interne:1000"));
   // Sonde F5 : à l'envoi, 422 sans la valeur.
@@ -112,7 +116,7 @@ test("sans partenaires.nets : montant_interne sans sa valeur, avec une empreinte
   assert.ok(e.a_retirer[0].startsWith("montant_interne:#"));
   const refus = refusEnvoi(e, []);
   assert.equal(refus.status, 422);
-  assert.doesNotMatch(JSON.stringify(refus.corps), /1000/);
+  assert.doesNotMatch(sansEmpreintes(refus.corps), /1000/);
   assert.deepEqual(resteBloque("Minivan 1,000 THB", bloquantsReponse(refus.corps.a_retirer)), [MONTANT_MASQUE]);
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /x === MONTANT_MASQUE \? tr\("un montant égal à un net interne"\) : x/);

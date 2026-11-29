@@ -326,10 +326,10 @@ export function normaliserTelephone(brut, indicatif = "") {
 export function erreurTelephone(t) {
   if (!t) return null;
   if (!/^\+[1-9]\d{7,14}$/.test(t)) return "telephone_sans_indicatif";
-  if (/^\+(1|33|41|66[689])/.test(t) && t.length !== 12) return "telephone_longueur";
+  if (/^\+(1|33|41)/.test(t) && t.length !== 12) return "telephone_longueur";
   return null;
 }
-// Plusieurs numéros dans une cellule (« +66 81 … / +66 89 … ») : séparés par « / », « ; », « , » ou un retour à la ligne.
+// Plusieurs numéros dans une cellule (« +41 79 … / +41 78 … ») : séparés par « / », « ; », « , » ou un retour à la ligne.
 export const plusieurs = (brut) => String(brut ?? "").split(/[\/;,\n]+/).map((x) => x.trim()).filter(Boolean);
 
 export const normaliserEmail = (brut) => String(brut ?? "").trim().replace(/^mailto:/i, "").toLowerCase();
@@ -400,7 +400,10 @@ export function lireOuiNon(brut) {
 }
 
 // Famille d'un tarif : le code, ou son nom en français ou en anglais. « » donne « autre ». Rend le code ou null.
-const FAMILLES_NOMS = { excursion: "excursion", excursions: "excursion", tour: "excursion", tours: "excursion", activite: "activite", activites: "activite", activity: "activite", activities: "activite", location: "location", locations: "location", rental: "location", rentals: "location", transfert: "transfert", transferts: "transfert", transfer: "transfert", transfers: "transfert", frais: "frais", "frais de parc": "frais", fee: "frais", fees: "frais", "park fee": "frais", "park fees": "frais", autre: "autre", autres: "autre", other: "autre", others: "autre" };
+// Chaque nom, au singulier et au pluriel (un « s » de plus), en français et en anglais.
+const FAMILLES_NOMS = Object.fromEntries(
+  [["excursion", ["excursion", "tour"]], ["activite", ["activite", "activity", "activitie"]], ["location", ["location", "rental"]], ["transfert", ["transfert", "transfer"]], ["frais", ["frais", "frais de parc", "fee", "park fee"]], ["autre", ["autre", "other"]]].flatMap(([code, noms]) => noms.flatMap((n) => [[n, code], [`${n}s`, code]]))
+);
 export const lireFamille = (brut) => {
   const t = normaliserEntete(brut);
   return t ? FAMILLES_NOMS[t] || null : "autre";

@@ -233,6 +233,8 @@ end
 $$;
 
 revoke all on function exiger_droit_import(uuid, text, text), commencer_import(uuid, text, text, text, integer), terminer_import(uuid), annuler_import(uuid), memoriser_correspondance(uuid, text, jsonb) from public, anon;
+-- Contrôle interne, appelé seulement par les fonctions de la base (garde-fou G3, verif-etancheite).
+revoke all on function exiger_droit_import(uuid, text, text) from authenticated;
 grant execute on function commencer_import(uuid, text, text, text, integer), terminer_import(uuid), annuler_import(uuid), memoriser_correspondance(uuid, text, jsonb) to authenticated;
 revoke all on function droit_import(text, text) from anon;
 

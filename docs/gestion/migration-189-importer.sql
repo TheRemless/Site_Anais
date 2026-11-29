@@ -26,12 +26,12 @@ create or replace function cle_nom_import(t text) returns text language sql immu
   select lower(regexp_replace(translate(coalesce(t, ''), 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿÀÂÄÁÃÅÇÉÈÊËÍÌÎÏÑÓÒÔÖÕÚÙÛÜÝ', 'aaaaaaceeeeiiiinooooouuuuyyAAAAAACEEEEIIIINOOOOOUUUUY'), '[^a-zA-Z0-9]', '', 'g'))
 $$;
 
--- Téléphone importé : vide, ou « + » puis 8 à 15 chiffres (règles de longueur de la migration 129, mobile thaï compris). Rend l'erreur ou null.
+-- Téléphone importé : vide, ou « + » puis 8 à 15 chiffres (règles de longueur de la migration 129 : +1, +33, +41). Rend l'erreur ou null.
 create or replace function erreur_telephone_import(t text) returns text language sql immutable as $$
   select case
     when coalesce(t, '') = '' then null
     when t !~ '^\+[1-9][0-9]{7,14}$' then 'téléphone sans indicatif international (+…)'
-    when (t ~ '^\+1' or t ~ '^\+33' or t ~ '^\+41' or t ~ '^\+66[689]') and length(t) <> 12 then 'téléphone au mauvais nombre de chiffres pour son pays'
+    when (t ~ '^\+1' or t ~ '^\+33' or t ~ '^\+41') and length(t) <> 12 then 'téléphone au mauvais nombre de chiffres pour son pays'
     else null end
 $$;
 create or replace function erreur_email_import(t text) returns text language sql immutable as $$
@@ -379,7 +379,8 @@ begin
 end
 $$;
 
-revoke all on function texte_import(jsonb, boolean), cle_nom_import(text), erreur_telephone_import(text), erreur_email_import(text), erreur_montant_import(jsonb), montant_import(jsonb) from anon;
+-- Outils internes des fonctions d'import : fermés aux comptes (garde-fou G3, verif-etancheite).
+revoke all on function texte_import(jsonb, boolean), cle_nom_import(text), erreur_telephone_import(text), erreur_email_import(text), erreur_montant_import(jsonb), montant_import(jsonb) from public, anon, authenticated;
 revoke all on function ouvrir_lot_import(uuid, text, uuid, jsonb), champs_import(uuid, text, jsonb), ligne_deja_recue(uuid, integer), ligne_deja_importee(uuid, text, text, uuid) from public, anon, authenticated;
 revoke all on function importer_clients(uuid, uuid, jsonb), importer_partenaires(uuid, uuid, jsonb), importer_tarifs(uuid, uuid, jsonb) from public, anon;
 grant execute on function importer_clients(uuid, uuid, jsonb), importer_partenaires(uuid, uuid, jsonb), importer_tarifs(uuid, uuid, jsonb) to authenticated;
