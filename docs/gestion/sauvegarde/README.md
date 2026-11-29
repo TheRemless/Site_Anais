@@ -56,7 +56,7 @@ Déchiffre, vérifie le manifeste (nombre de lignes et empreinte de chaque table
    psql -X -v ON_ERROR_STOP=1 "$BASE" -f ~/restauration.sql
    ```
    **Il vide les tables de la sauvegarde avant de les recharger**, ainsi que les tables qui en dépendent (sessions de connexion comprises). Il refuse une base qui a déjà des comptes ou des organisations. Pour la remplacer quand même (restauration à refaire, premier compte créé à la main), ajouter `-v ecraser=oui` à la commande, après avoir vérifié deux fois l'adresse. Il coupe les déclencheurs pendant le chargement et remet les séquences. Tout se fait en une transaction : à la moindre erreur, rien n'est écrit et `psql` rend un code d'échec. **La restauration n'a réussi que si la dernière ligne dit « Restauration terminée ».** `supabase db query -f` ne convient pas (une seule instruction à la fois avec `--db-url`).
-6. Mettre à jour l'adresse et la clé du projet dans `src/gestion/js/config.mjs` et la politique de sécurité de `netlify.toml` (`connect-src`, `img-src`), les secrets de la fonction `rappels` et le cron. Chaque personne se reconnecte. Supprimer `~/restauration.sql` (données personnelles), puis `unset PGPASSWORD GESTION_SAUVEGARDE_PHRASE`.
+6. Une fois les migrations postérieures passées (plus bas), faire toute la liste « Remettre en marche ».
 
 | Message de la restauration | Cause et geste |
 |---|---|
@@ -75,6 +75,26 @@ Les colonnes calculées (`auth.users.confirmed_at`, `auth.identities.email`, `st
 ```bash
 git diff --name-only --diff-filter=A "$(git -C ~/schema-sauvegarde rev-parse HEAD)" origin/master -- 'docs/gestion/migration-*.sql' | sort -t- -k2 -n
 ```
+
+## Remettre en marche ce que la sauvegarde ne contient pas
+
+Le fichier ne contient que des lignes. Ni les migrations ni la restauration ne posent ce qui suit.
+
+- [ ] **Extensions** : `create extension if not exists pg_cron; create extension if not exists pg_net;`
+- [ ] **Fonctions** : poser les secrets depuis un fichier hors du dépôt (`supabase secrets set --env-file ~/secrets-gestion.env --project-ref PROJET`, puis supprimer le fichier). Leurs noms : `git grep -ho 'Deno.env.get("[A-Z_0-9]*")' supabase/functions | sort -u` (les `SUPABASE_…` sont fournis par Supabase). Valeurs dans le gestionnaire de mots de passe ou à régénérer chez chaque fournisseur. Une paire VAPID neuve oblige chaque appareil à réactiver ses notifications.
+- [ ] **Déployer les fonctions**, depuis un worktree propre sur `origin/master` : `GESTION_PROJET=PROJET scripts/deployer-gestion.sh --tout` (voir `../deployer-gestion.md`).
+- [ ] **Tâches pg_cron** (SQL Editor, `PROJET` et `RAPPELS_SECRET` remplacés, la requête effacée de l'historique ensuite), puis `../cron-whatsapp-reprise.sql`, qui se copie du job `rappels-h1` :
+  ```sql
+  select cron.schedule('rappels-h1', '*/5 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type": "h1"}'::jsonb, timeout_milliseconds := 30000)$$);
+  select cron.schedule('rappels-auto', '0 * * * *', $$select net.http_post(url := 'https://PROJET.supabase.co/functions/v1/rappels', headers := '{"Content-Type": "application/json", "Authorization": "Bearer RAPPELS_SECRET"}'::jsonb, body := '{"type": "auto"}'::jsonb, timeout_milliseconds := 30000)$$);
+  ```
+- [ ] **Secrets Vault** : à recréer s'il y en avait (aucune migration jusqu'à la 134 n'en pose).
+- [ ] **Authentification** (tableau de bord) : inscriptions fermées, **Site URL** et **Redirect URLs** (`../mise-en-route.md`), envoi d'e-mails (SMTP).
+- [ ] **Adresse et clé publique du nouveau projet** : `git grep -l ANCIEN_PROJET` donne les fichiers (dont `src/gestion/js/config.mjs`, la politique de sécurité de `netlify.toml`, `src/js/carnet-booking.js`, `scripts/deployer-gestion.sh`), puis publier.
+- [ ] **Fournisseurs** qui appellent le projet (webhook WhatsApp, Turnstile) : nouvelle adresse.
+- [ ] **Fichiers joints** : voir la section suivante.
+- [ ] **Sauvegarde de nuit** : redonner un mot de passe au rôle, recréé sans (`psql "$BASE"` puis `\password sauvegarde_gestion`), mettre à jour les secrets de l'outil de sauvegarde et l'adresse du projet écrite dans son code, lancer une sauvegarde à la main et vérifier qu'elle réussit. Sans cela, la nouvelle base n'est pas sauvegardée.
+- [ ] **Chaque personne se reconnecte.**
 
 ## Preuve
 `docs/gestion/verif-sauvegarde-archive.mjs` rejoue ce parcours sur Postgres en mémoire (jamais sur la production) : base d'origine, export, chiffrement, déchiffrement, script SQL, base neuve : mêmes lignes dans toutes les tables, séquences remises. Les comptes y sont imités avec leurs colonnes calculées, et le script s'exécute avec un rôle qui n'est pas propriétaire de `auth` ni de `storage`, comme `postgres` sur Supabase. Il tourne dans la CI.
