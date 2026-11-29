@@ -42,3 +42,20 @@ test("R383-02 : sans lieu de ramassage, ou au quai, l'heure reste ferme (billet 
   assert.ok(!autour(tourSansLieu), "sans lieu saisi sur la réservation, rien d'approximatif");
   assert.equal(O.ramassagePartage({ type: "bateau", prestation: { groupe: "Join tour" }, reservation: { lieu_pickup: "  " } }), false);
 });
+
+// ---- R383-01 ----
+test("R383-01 : un billet n'est partagé que par le mode de son trajet du catalogue ; privé ou hors catalogue, l'heure reste ferme", async () => {
+  const partage = await rendre("excursions", "billet_partage_pickup");
+  assert.ok(partage.voucher.includes(`Hotel Pickup: ${HOTEL} at around 08:00`), partage.voucher.join(" | "));
+  for (const cas of ["billet_prive", "combine_prive"]) {
+    const r = await rendre("excursions", cas);
+    assert.ok(!autour(r), `${cas} : ${JSON.stringify(lignesPickup(r))}`);
+  }
+  // Hors catalogue : ni trajet ni champ « Shared / Private » sur un billet, on ne devine pas sur le titre.
+  const hors = await rendre("excursions", "tour_bateau", { prestation_id: null, libelle: "Speedboat to Koh Exemple" });
+  assert.equal(hors.type, "billet");
+  assert.ok(!autour(hors), JSON.stringify(lignesPickup(hors)));
+  const charter = await rendre("excursions", "tour_bateau", { details: { modele_voucher: "billet" } });
+  assert.equal(charter.type, "billet");
+  assert.ok(!autour(charter), "un tour forcé en billet sans trajet : heure ferme");
+});

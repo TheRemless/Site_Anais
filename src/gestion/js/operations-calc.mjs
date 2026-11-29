@@ -1014,7 +1014,10 @@ export function ramassagePartage({ type = "", prestation = null, reservation = n
   const dt = (reservation && reservation.details) || {};
   const lieu = String((reservation && reservation.lieu_pickup) || "").trim();
   if (!type || type === "location" || !lieu) return false;
-  if (type === "billet") return !RE_QUAI.test(lieu) && !memeLieu(lieu, dt.embarquement);
+  // Un billet n'a ni « Join / Private » ni « Shared / Private » : seul le mode de son trajet du catalogue (le champ `mode` de la table
+  // trajets) dit comment le client rejoint le quai. Hors catalogue, ou mode privé ou charter, l'heure reste ferme : on ne devine pas sur le
+  // titre (relecture de la PR 383, R383-01).
+  if (type === "billet") return !!trajet && !!(reservation && reservation.trajet_id) && !RE_PRIVE.test(String(trajet.mode || "")) && !RE_QUAI.test(lieu) && !memeLieu(lieu, dt.embarquement);
   if (type === "transfert") return (dt.type_transfert || typeTransfert(prestation, reservation, trajet)) === "partage";
   return !(dt.type_tour ? dt.type_tour === "prive" : estPrive(prestation, reservation));
 }

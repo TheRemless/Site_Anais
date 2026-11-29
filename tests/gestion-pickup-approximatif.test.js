@@ -64,7 +64,8 @@ test("règle : partagé comme les cases du voucher (Join Tour, Shared Minivan, b
   assert.equal(ramassagePartage({ type: "transfert", reservation: resa({ libelle: "Private minivan: Koh Lanta → Krabi Airport" }) }), false);
   assert.equal(ramassagePartage({ type: "transfert", reservation: resa({ libelle: "Private taxi to the pier" }) }), false);
   assert.equal(ramassagePartage({ type: "transfert", reservation: resa({ libelle: "Shared minivan", details: { type_transfert: "minivan" } }) }), false, "le type de transfert choisi passe avant");
-  assert.equal(ramassagePartage({ type: "billet", reservation: resa() }), true);
+  assert.equal(ramassagePartage({ type: "billet", reservation: resa({ trajet_id: "T1" }), trajet: { mode: "Speedboat" } }), true, "billet d'un trajet partagé du catalogue");
+  assert.equal(ramassagePartage({ type: "billet", reservation: resa() }), false, "billet hors catalogue : heure ferme (R383-01)");
   assert.equal(ramassagePartage({ type: "location", reservation: resa() }), false);
   assert.equal(ramassagePartage({ type: "", reservation: resa() }), false);
 });
