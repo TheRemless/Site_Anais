@@ -38,14 +38,27 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     const p = parametres({ modele, systeme, appris, contexte, messages, outils: outilsDuContexte(ctx), ...(outils ? { outils } : {}) });
     const stream = anthropic.beta.messages.stream({ ...p, tools: outilsSelonEditrice(p.tools, ctx?.editrice !== false) });
     let coupe = null;
-    for await (const ev of stream) {
-      if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") await envoyer({ t: "texte", delta: ev.delta.text });
-      if (arret && (coupe = await arrete())) break;
-      if (limiteMur && maintenant() - debut > limiteMur) {
-        await envoyer({ t: "erreur", erreur: "trop_long" });
-        coupe = { statut: "trop_long", dernierTexte };
-        break;
+    // R372-06 : une minuterie indépendante coupe aussi le flux qui n'envoie plus rien (attente du premier morceau, réflexion longue).
+    let depasse = false;
+    const reste = limiteMur ? limiteMur - (maintenant() - debut) : 0;
+    const minuterie = limiteMur && reste > 0 && typeof setTimeout === "function" ? setTimeout(() => ((depasse = true), stream.abort && stream.abort()), reste) : null;
+    try {
+      for await (const ev of stream) {
+        if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") await envoyer({ t: "texte", delta: ev.delta.text });
+        if (arret && (coupe = await arrete())) break;
+        if (depasse || (limiteMur && maintenant() - debut > limiteMur)) {
+          depasse = true;
+          break;
+        }
       }
+    } catch (err) {
+      if (!depasse) throw err;
+    } finally {
+      if (minuterie) clearTimeout(minuterie);
+    }
+    if (depasse && !coupe) {
+      await envoyer({ t: "erreur", erreur: "trop_long" });
+      coupe = { statut: "trop_long", dernierTexte };
     }
     if (coupe) {
       // Les jetons déjà comptés par Anthropic pour l'appel coupé (tout le contexte en entrée) vont au journal et au plafond du mois.

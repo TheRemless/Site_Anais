@@ -553,3 +553,16 @@ test("R372-05 : la conversation neuve porte l'identifiant d'envoi ; un doublon s
   assert.match(i, /if \(c\.error && envoiId && c\.error\.code === "23505"\)/);
   assert.match(lire("docs/gestion/migration-141-agent-envoi-unique.sql"), /create unique index if not exists agent_conversations_envoi_unique on agent_conversations \(user_id, envoi_id\) where envoi_id is not null;/);
 });
+
+test("R372-06 et 10 : la limite coupe aussi un flux muet (minuterie) et l'appel arrêté est journalisé ; bouton « … » de 44 px", async () => {
+  const { tourner } = await import("../supabase/functions/agent/boucle.js");
+  let abandonne = false;
+  const anthropic = { beta: { messages: { stream: () => { let reveil; const fin = new Promise((r) => (reveil = r)); return { async *[Symbol.asyncIterator]() { await fin; throw new Error("aborted"); }, abort() { abandonne = true; reveil(); }, finalMessage: async () => ({}) }; } } } };
+  const evs = [];
+  const r = await tourner({ anthropic, systeme: "s", contexte: "", messages: [], ctx: { permissions: [] }, memo: {}, garder: async () => {}, garderCarte: async () => null, envoyer: async (e) => evs.push(e), appels: [], debut: Date.now(), limiteMur: 30 });
+  assert.equal(r.statut, "trop_long");
+  assert.ok(abandonne, "le flux muet est coupé par la minuterie");
+  assert.ok(evs.some((e) => e.erreur === "trop_long"));
+  assert.match(lire("supabase/functions/agent/index.ts"), /signalerFin\("trop_long"\), admin\.from\("assistant_journal"\)\.insert\(ligneArret\)/);
+  assert.match(lire("src/gestion/css/app.css"), /\.agent-fil-tete \.bouton-icone \{ min-width: var\(--cible\); min-height: var\(--cible\); \}/);
+});

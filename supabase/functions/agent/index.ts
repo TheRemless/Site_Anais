@@ -1338,7 +1338,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // et l'écran propose « Relancer » (le message est gardé).
   const surArret = () => {
     if (!verrou) return;
-    enFond(Promise.all([sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: "Erreur : réponse arrêtée par la limite de durée, à relancer." }).eq("id", conv!.id), liberer(), signalerFin("trop_long")]).catch(() => {}));
+    // R372-06 : l'appel arrêté par la limite compte aussi dans le journal (et le plafond du mois).
+    const ligneArret = ligneJournal({ userId, entiteId, statut: "trop_long", appels, dureeMs: Date.now() - debut });
+    enFond(Promise.all([sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: "Erreur : réponse arrêtée par la limite de durée, à relancer." }).eq("id", conv!.id), liberer(), signalerFin("trop_long"), admin.from("assistant_journal").insert(ligneArret)]).catch(() => {}));
   };
   try {
     globalThis.addEventListener("beforeunload", surArret);

@@ -2243,6 +2243,8 @@ h1 .etiquette-partage { font-size: 0.8rem; vertical-align: 4px; }
 .agent.avec-fil .agent-fil { display: flex; flex-direction: column; min-height: calc(100dvh - var(--haut-barre) - var(--barre-basse) - 40px); }
 .agent.avec-fil .agent-messages { flex: 1; }
 .agent-fil-tete { position: sticky; top: var(--haut-barre); z-index: 5; display: flex; align-items: center; gap: 6px; margin: -16px -16px 0; padding: 6px 8px; background: rgba(245, 248, 248, 0.94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-bottom: 1px solid var(--bord); }
+/* R372-10 : « Options de la conversation » à 44 × 44 px (40 de large avant). */
+.agent-fil-tete .bouton-icone { min-width: var(--cible); min-height: var(--cible); }
 .agent-fil-titre { flex: 1; min-width: 0; }
 .agent-fil-titre h2 { margin: 0; font-size: var(--texte-m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-dossier { font-size: var(--texte-xs); }

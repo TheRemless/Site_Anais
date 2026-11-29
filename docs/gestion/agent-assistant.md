@@ -298,3 +298,15 @@ Mise en service : sauvegarde, migrations 140 puis 141, puis déploiement de la f
   après chaque carte enregistrée.
 
 Mise en production : sauvegarde forcée, migration 54, puis déploiement de `agent`, `assistant` et `rappels` depuis master à jour.
+
+## Vague 2 (29.11.2026) : limites assumées
+
+- **Brouillon partagé (migration 142)** : la plus récente gagne par l'heure du serveur au moment de l'écriture. Un appareil revenu de hors
+  connexion avec un texte tapé pendant la coupure l'écrit à son retour, même si un texte plus récent a été tapé ailleurs entre-temps
+  (relecture de la PR 372, R372-08) : le dernier enregistré gagne. Les pièces jointes restent sur leur appareil.
+- **Pastille (migration 143)** : relue au démarrage, au retour sur l'onglet et sur un signal en direct reçu par l'écran Assistant ; une
+  réponse finie sur un autre appareil pendant qu'on est sur un autre écran apparaît au prochain retour sur l'onglet.
+- **Démo** : `semerAssistantV2` allume l'Assistant une fois dans les entreprises de la démo, aussi dans une démo déjà enregistrée où il
+  avait été éteint (R372-14) ; il se rééteint dans Réglages et ne se rallume plus.
+- **Coupure à 135 s** (`AGENT_LIMITE_MUR_MS`) : comptée depuis le début de l'échange, pas de la requête.
+
