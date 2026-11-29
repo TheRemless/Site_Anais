@@ -254,3 +254,16 @@ test("D11 : la colonne de droite reste après une mise à jour sur place sans co
   const branche = vue.slice(vue.indexOf("    filAffiche = null;\n"), vue.indexOf("  return racine;\n}\n\n// ---- Mise à jour sur place"));
   assert.ok(branche.indexOf("racine.append(") < branche.indexOf("if (surPlace) return racine;"), "colonne posée avant le retour de la mise à jour sur place");
 });
+
+test("WA-11, WA-17, WA-18, WA-22 : étapes entières, cibles de 44 px, bords à 3 pour 1 et survol, message supprimé sans contenu", () => {
+  const css = lire("src/gestion/css/app.css");
+  assert.match(css, /\.barre-modal\.wa-choix-entreprise \{ position: static;/);
+  assert.match(css, /\.wa-contact-puce, \.wa-nom-bouton, \.wa-lien-fiche, \.wa-fil \.lien, \.wa-fiche \.lien, \.wa-tache a, \.wa-apporteur a \{ min-height: var\(--cible\); \}/);
+  assert.match(css, /\.wa-segment, \.wa-fil \.secondaire\.petit, \.wa-fil \.principal\.petit, \.wa-actions-dossier button \{ min-height: var\(--cible\); \}/);
+  assert.match(css, /\.wa-fait \{ border-color: var\(--bord-champ\); \}/);
+  assert.match(css, /@media \(hover: hover\) \{\n  \.wa \.puce:hover, \.wa-contact-puce:hover, \.wa-filtre-plus:hover \{ background-color: var\(--surface-2\); \}/);
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /const medias = !supprime && Array\.isArray\(m\.medias\) \? m\.medias : \[\];/);
+  assert.match(vue, /const texte = !supprime && m\.texte/);
+  assert.match(lire("src/gestion/js/demo-whatsapp.mjs"), /message\(c, 0\.5, "entrant", null, \{ supprime_le: il_y_a\(0\.2\) \}\);/);
+});

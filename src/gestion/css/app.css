@@ -3029,7 +3029,8 @@ html.clavier .barre-fixe { bottom: calc(var(--clavier) + 8px); }
 .wa-etapes-bloc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .wa-etapes-bloc .lien { min-height: 40px; padding: 0; }
 .wa-choix-etapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
-.wa-choix-entreprise { justify-content: flex-start; }
+/* WA-11 : la rangée des entreprises n'est plus une barre collée à marge négative : elle ne recouvre plus la première rangée d'étapes. */
+.barre-modal.wa-choix-entreprise { position: static; justify-content: flex-start; margin: 8px 0 0; padding: 0; border-top: 0; background: none; }
 .wa-marque.wa-ia-coupee { background: var(--surface-2); color: var(--texte-2); }
 .wa-ia-coupee-aide { flex: 1 0 100%; margin: 0; }
 
@@ -3239,3 +3240,17 @@ html.clavier .barre-editeur-bas { display: none; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { @media (max-width: 1439px) {
   .wa:not(.wa-indisponible) { grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); }
 } } }
+/* WA-17 et D4 (vague 2) : cibles de 44 px dans le fil et la fiche. */
+.wa-contact-puce, .wa-nom-bouton, .wa-lien-fiche, .wa-fil .lien, .wa-fiche .lien, .wa-tache a, .wa-apporteur a { min-height: var(--cible); }
+.wa-segment, .wa-fil .secondaire.petit, .wa-fil .principal.petit, .wa-actions-dossier button { min-height: var(--cible); }
+.wa-fil .lien, .wa-fiche .lien, .wa-tache a, .wa-apporteur a, .wa-lien-fiche { display: inline-flex; align-items: center; }
+.wa-relations .lien, .wa-etapes-bloc .lien, .wa-apporteur .lien, .wa-type-deduit .lien, .wa-suivi-actions .lien, .wa-morceaux .lien { min-height: var(--cible); }
+/* WA-18 : bords des faits à 3 pour 1, état de survol sur les puces et les liens de l'écran. */
+.wa-fait { border-color: var(--bord-champ); }
+@media (hover: hover) {
+  .wa .puce:hover, .wa-contact-puce:hover, .wa-filtre-plus:hover { background-color: var(--surface-2); }
+  .wa .puce[aria-pressed="true"]:hover { background-color: var(--teal-100); }
+  .wa-contact-puce[aria-pressed="true"]:hover { background-color: var(--surface-2); }
+  .wa .lien:hover { color: var(--teal-700); text-decoration-thickness: 2px; }
+  .wa-fait:hover { border-color: var(--texte-2); }
+}
