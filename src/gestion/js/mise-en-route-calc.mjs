@@ -30,7 +30,7 @@ const compte = (x) => (Array.isArray(x) ? x.length : Number(x) || 0);
 
 // Les étapes d'une organisation, dans l'ordre de la base : chaque entreprise (par date de création), puis l'organisation.
 // entreprises : [{ id, actif, publie_site, reglages (enregistrés, complétés ici), catalogue: [lignes], prestations: [lignes] }] ;
-// humaines : [{ etape, entite_id }] (mise_en_route_etapes) ; profils : comptes de l'organisation ({ actif }) ;
+// humaines : [{ etape, entite_id }] (mise_en_route_etapes) ; profils : comptes de l'organisation ({ actif, super_admin, membre }) ;
 // demandesSite, documents, reservations : listes (ou nombres pour les deux premières) ; options : organisations.options ;
 // whatsapp : la ligne whatsapp_reglages de l'organisation, ou null.
 export function calculerEtapes({ entreprises = [], humaines = [], profils = [], demandesSite = 0, documents = 0, reservations = [], options = [], whatsapp = null } = {}) {
@@ -51,10 +51,13 @@ export function calculerEtapes({ entreprises = [], humaines = [], profils = [], 
       lignes.push({ etape: "taxes", entite_id: e.id, obligatoire: true, fait: coche("taxes", e.id) });
     }
     lignes.push({ etape: "numerotation", entite_id: e.id, obligatoire: true, fait: coche("numerotation", e.id) });
-    const formule = (e.catalogue || []).some((c) => c.actif !== false && c.prix !== null && c.prix !== undefined && c.prix !== "");
-    lignes.push({ etape: "catalogue", entite_id: e.id, obligatoire: true, fait: formule || compte(e.prestations) > 0 });
+    // Une formule active au prix positif, ou une prestation active (un supplément seul ou un prix à 0 ne suffit pas).
+    const formule = (e.catalogue || []).some((c) => c.actif !== false && (c.kind || "formule") === "formule" && Number(c.prix) > 0);
+    const prestations = Array.isArray(e.prestations) ? e.prestations.filter((p) => p.actif !== false).length : compte(e.prestations);
+    lignes.push({ etape: "catalogue", entite_id: e.id, obligatoire: true, fait: formule || prestations > 0 });
   }
-  lignes.push({ etape: "equipe", entite_id: null, obligatoire: false, fait: profils.filter((p) => p.actif !== false).length >= 2 });
+  // Équipe : comptes actifs qui administrent ou ont un rôle (`membre`) ; un compte sans rôle ne compte pas.
+  lignes.push({ etape: "equipe", entite_id: null, obligatoire: false, fait: profils.filter((p) => p.actif !== false && (p.super_admin || p.membre)).length >= 2 });
   // Site : seulement si une entreprise active a l'écran « Demandes du site » (publie sur un site, en excursions ou en transferts).
   const avecSite = entreprises.some((e) => e.actif !== false && e.publie_site === true && ["excursions", "taxi"].includes(completerReglages(e.reglages || {}).fonctionnement));
   if (avecSite) lignes.push({ etape: "site", entite_id: null, obligatoire: false, fait: compte(demandesSite) > 0 });

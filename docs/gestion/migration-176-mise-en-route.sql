@@ -81,7 +81,9 @@ language sql stable security definer set search_path = public, pg_temp as $$
       exists (select 1 from mise_en_route_etapes m where m.organisation_id = p_org and m.entite_id = e.id and m.etape = 'taxes') taxes,
       exists (select 1 from mise_en_route_etapes m where m.organisation_id = p_org and m.entite_id = e.id and m.etape = 'numerotation') numerotation,
       -- Une formule avec un prix (le catalogue d'exemple du modèle n'en a pas) ou une prestation de partenaire.
-      exists (select 1 from catalogue c where c.entite_id = e.id and c.actif and c.prix is not null) or exists (select 1 from prestations p where p.entite_id = e.id) catalogue
+      -- Une formule active au prix positif (un supplément seul ou un prix à 0 ne fait pas un catalogue) ou une prestation active (R381-12).
+      exists (select 1 from catalogue c where c.entite_id = e.id and c.actif and c.kind = 'formule' and c.prix > 0)
+        or exists (select 1 from prestations p where p.entite_id = e.id and p.actif) catalogue
     from e
   ),
   lignes as (
@@ -93,7 +95,10 @@ language sql stable security definer set search_path = public, pg_temp as $$
     union all select 50, x.created_at, 'numerotation', x.id, true, x.numerotation from par_entreprise x
     union all select 60, x.created_at, 'catalogue', x.id, true, x.catalogue from par_entreprise x
     union all select 110, null, 'equipe', null, false,
-      (select count(*) from profils p where p.organisation_id = p_org and p.actif) >= 2
+      -- Deux personnes qui travaillent dans l'outil : comptes actifs qui administrent l'organisation ou ont un rôle dans l'une de ses
+      -- entreprises (un compte sans rôle ou un partenaire n'en est pas une, R381-12).
+      (select count(*) from profils p where p.organisation_id = p_org and p.actif
+        and (p.super_admin or exists (select 1 from membres m join entites en on en.id = m.entite_id where m.user_id = p.user_id and en.organisation_id = p_org))) >= 2
     -- Site : seulement si une entreprise a l'écran des demandes du site, sinon l'étape n'aurait aucun écran où se faire (R381-04).
     union all select 120, null, 'site', null, false,
       exists (select 1 from demandes_site d join entites en on en.id = d.entite_id where en.organisation_id = p_org)

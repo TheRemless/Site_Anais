@@ -133,11 +133,21 @@ const membreB = await compte("membre-b@test");
 await db.exec(`update profils set organisation_id = '${B}', actif = true where user_id = '${membreB}'`);
 await db.exec(`insert into membres values ('${membreB}', '${eB}', (select id from roles where entite_id = '${eB}' order by nom limit 1)) on conflict do nothing`);
 ok(!(await etat(membreB, A)).ok && !(await etat(membreB, B)).ok, "un membre de B (non administrateur) ne lit l'état ni de A ni de B");
+// R381-12 : membreB a un rôle, il compte ; un compte rattaché sans rôle ne compterait pas.
+ok(ligne((await etat(adminB, B)).rows, "equipe").fait, "deux personnes avec un rôle : équipe faite");
+await db.exec(`delete from membres where user_id = '${membreB}'`);
+ok(!ligne((await etat(adminB, B)).rows, "equipe").fait, "un second compte sans rôle ne fait pas une équipe (R381-12)");
+await db.exec(`insert into membres values ('${membreB}', '${eB}', (select id from roles where entite_id = '${eB}' order by nom limit 1)) on conflict do nothing`);
 ok(!(await essaie(membreB, "select cocher_mise_en_route('taxes', $1)", [eB])).ok, "un membre non administrateur ne coche rien");
 
 console.log("== L'agence fait ses étapes, la base la passe prête ==");
 await db.exec(`update reglages set valeur = jsonb_set(jsonb_set(jsonb_set(valeur, '{emetteur,adresse}', '"Rua 1, Lisboa"'), '{paiement,texte}', '"IBAN PT50 0000"'), '{emetteur,contact}', '"hello@agence-b.test"') where entite_id = '${eB}'`);
 await db.exec(`update reglages set valeur = jsonb_set(valeur, '{textes,variantes}', '[{"id":"standard","nom":"Standard","corps":"30 % deposit.","cloture":""}]') where entite_id = '${eB}'`);
+// R381-12 : un supplément avec prix, une formule à 0 et une prestation inactive ne font pas un catalogue.
+await db.exec(`update catalogue set prix = 50 where entite_id = '${eB}' and kind = 'supplement'`);
+await db.exec(`update catalogue set prix = 0 where entite_id = '${eB}' and kind = 'formule'`);
+await db.exec(`insert into prestations (entite_id, famille, libelle, actif) values ('${eB}', 'autre', 'Inactive', false)`);
+ok(!ligne((await etat(adminB, B)).rows, "catalogue", eB).fait, "supplément seul, formule à 0, prestation inactive : catalogue à faire (R381-12)");
 await db.exec(`update catalogue set prix = 900 where entite_id = '${eB}' and kind = 'formule'`);
 ok((await essaie(adminB, "select cocher_mise_en_route('taxes', $1)", [eB])).ok, "l'administrateur confirme les taxes");
 ok((await essaie(adminB, "select cocher_mise_en_route('numerotation', $1)", [eB])).ok, "et la numérotation");
@@ -228,14 +238,14 @@ for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {
       actif,
       publie_site,
       reglages: ((await un("select valeur from reglages where entite_id = $1", [id])) || {}).valeur || {},
-      catalogue: (await db.query("select actif, prix from catalogue where entite_id = $1", [id])).rows,
-      prestations: (await db.query("select id from prestations where entite_id = $1", [id])).rows,
+      catalogue: (await db.query("select actif, kind, prix from catalogue where entite_id = $1", [id])).rows,
+      prestations: (await db.query("select actif from prestations where entite_id = $1", [id])).rows,
     });
   }
   const js = calculerEtapes({
     entreprises,
     humaines: (await db.query("select etape, entite_id from mise_en_route_etapes where organisation_id = $1", [org])).rows,
-    profils: (await db.query("select actif from profils where organisation_id = $1", [org])).rows,
+    profils: (await db.query("select p.actif, p.super_admin, exists (select 1 from membres m join entites e on e.id = m.entite_id where m.user_id = p.user_id and e.organisation_id = $1) membre from profils p where p.organisation_id = $1", [org])).rows,
     demandesSite: (await un("select count(*)::int n from demandes_site d join entites e on e.id = d.entite_id where e.organisation_id = $1", [org])).n,
     documents: (await db.query("select d.envoye_le from documents d join entites e on e.id = d.entite_id where e.organisation_id = $1", [org])).rows,
     reservations: (await db.query("select r.details from reservations r join entites e on e.id = r.entite_id where e.organisation_id = $1", [org])).rows,

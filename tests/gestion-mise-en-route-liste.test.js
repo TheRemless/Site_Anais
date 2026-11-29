@@ -66,9 +66,11 @@ test("étapes humaines, équipe, site, WhatsApp selon l'option, premier document
   assert.equal(fait(calculerEtapes({ entreprises: [e], humaines, reservations: [{ details: { voucher_fige: {} } }] }), "essai"), true, "un voucher envoyé compte");
   assert.equal(fait(calculerEtapes({ entreprises: [e], humaines, documents: [{ envoye_le: null }] }), "essai"), false, "un brouillon ne compte pas (R381-05)");
   assert.equal(fait(calculerEtapes({ entreprises: [e], humaines, documents: [{ envoye_le: "2026-11-29" }] }), "essai"), true);
-  assert.equal(fait(calculerEtapes({ entreprises: [{ ...e, catalogue: [], prestations: [{ id: "p" }] }] }), "catalogue"), true, "une prestation de partenaire compte");
-  assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: false }] }), "equipe"), false, "un compte désactivé ne compte pas");
-  assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true }, { actif: true }] }), "equipe"), true);
+  assert.equal(fait(calculerEtapes({ entreprises: [{ ...e, catalogue: [], prestations: [{ actif: true }] }] }), "catalogue"), true, "une prestation active de partenaire compte");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true, super_admin: true }, { actif: false, membre: true }] }), "equipe"), false, "un compte désactivé ne compte pas");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true, super_admin: true }, { actif: true }] }), "equipe"), false, "un compte sans rôle ne compte pas (R381-12)");
+  assert.equal(fait(calculerEtapes({ entreprises: [e], profils: [{ actif: true, super_admin: true }, { actif: true, membre: true }] }), "equipe"), true);
+  assert.equal(fait(calculerEtapes({ entreprises: [{ ...e, catalogue: [{ kind: "supplement", actif: true, prix: 50 }, { kind: "formule", actif: true, prix: 0 }], prestations: [{ actif: false }] }] }), "catalogue"), false, "supplément seul, prix à 0, prestation inactive (R381-12)");
   assert.ok(!calculerEtapes({ entreprises: [e], demandesSite: 1 }).some((x) => x.etape === "site"), "voyages sur mesure : pas d'écran des demandes, pas d'étape Site (R381-04)");
   const exc = { ...neuve("tour_agency"), publie_site: true };
   assert.equal(fait(calculerEtapes({ entreprises: [exc], demandesSite: 1 }), "site"), true);
