@@ -158,3 +158,13 @@ export function fenetreMessages(messages, { taille = FENETRE_MESSAGES, cible = "
   if (i >= 0 && i < debut) debut = Math.max(0, i - 10);
   return { debut, caches: debut, depuis: n ? messages[debut].envoye_le : "" };
 }
+
+// ---- Annonce aux lecteurs d'écran (R371-05, relecture du 29.11.2026) ---------------------------------------------------------------------
+// Les messages du client arrivés dans la conversation ouverte depuis le dernier affiché, une annonce par lot. Rien pour les messages
+// sortants, les statuts ni une fenêtre agrandie vers le haut (`connues` : bulles déjà affichées ; `dernierAvant` : id du dernier affiché).
+export function entrantsArrives(messages = [], { connues = new Set(), dernierAvant = "" } = {}) {
+  if (!dernierAvant) return 0;
+  const i = messages.findIndex((m) => m && m.id === dernierAvant);
+  if (i < 0) return 0;
+  return messages.slice(i + 1).filter((m) => m && m.sens === "entrant" && !estLocal(m) && !connues.has(m.id)).length;
+}

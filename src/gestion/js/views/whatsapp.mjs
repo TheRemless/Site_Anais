@@ -42,7 +42,7 @@ import { FILTRE_PRET, filtrePretDisponible, filtrerPretes, nombrePretes, resumeL
 import { etapesDisponibles, conversationClient, filtresEtapes, estFiltreEtape, filtrerParEtape, dansEntreprise, aTrierNonClient, pastillesEtapes, blocEtapes, basculerIA, etapesDe } from "./whatsapp-etapes.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 // Écran fluide (29.11.2026) : mise à jour sur place au lieu d'un redessin complet, fils gardés en mémoire, bulle « envoi en cours ».
-import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId, curseurDe } from "../whatsapp-direct-calc.mjs";
+import { fusionnerMessages, bulleLocale, estLocal, cacheFils, surPlacePossible, fenetreMessages, FENETRE_MESSAGES, nouvelEnvoiId, curseurDe, entrantsArrives } from "../whatsapp-direct-calc.mjs";
 // Champ de saisie (vague 2, WA-01 et WA-02).
 import { synchroBrouillons } from "./whatsapp-brouillons.mjs";
 import { explication } from "./whatsapp-explication.mjs";
@@ -3005,6 +3005,26 @@ function ecranSurPlace() {
   if (!live || live.classList.contains("wa-indisponible") || !/^#\/whatsapp/.test(location.hash) || !etat.brut || !etat.brut.whatsapp_disponible) return null;
   return surPlacePossible({ affichee: live.dataset.conversation || "", voulue: lireAdresse(location.hash).conversation || "" }) ? live : null;
 }
+// Région d'annonce des messages reçus (R371-05) : une seule, hors de la liste des bulles (que la mise à jour sur place remplace) et hors de
+// l'écran, polie. Vidée puis remplie au tour suivant : deux annonces identiques de suite sont lues toutes les deux.
+let regionArrivees = null;
+function annoncerArrivee(n, nom) {
+  if (!regionArrivees || !regionArrivees.isConnected) {
+    regionArrivees = h("div", { class: "visuellement-cache wa-annonce", role: "status", "aria-live": "polite", "aria-atomic": "true" });
+    document.body.append(regionArrivees);
+  }
+  const texte = n > 1 ? tr("{n} nouveaux messages de {nom}", { n, nom }) : tr("Nouveau message de {nom}", { nom });
+  regionArrivees.textContent = "";
+  clearTimeout(annonceVidee);
+  setTimeout(() => {
+    if (regionArrivees) regionArrivees.textContent = texte;
+  }, 50);
+  // Le nom du client ne reste pas dans la page (autre personne dans le même onglet) : l'annonce est lue, puis vidée.
+  annonceVidee = setTimeout(() => {
+    if (regionArrivees) regionArrivees.textContent = "";
+  }, 8000);
+}
+let annonceVidee = 0;
 export function actualiserWhatsApp(plan = {}) {
   if (!ecranSurPlace()) return Promise.resolve(false);
   // Une mise à jour à la fois ; ce qui arrive pendant ce temps se regroupe en une seule suivante (rien n'est perdu).
@@ -3113,6 +3133,9 @@ async function majSurPlace(plan) {
       b.addEventListener("animationend", () => b.classList.remove("wa-arrivee"), { once: true });
     }
   }
+  // R371-05 : un message du client arrivé dans la conversation ouverte est annoncé aux lecteurs d'écran, une fois par lot.
+  const arrives = idOuvert && existe ? entrantsArrives(messages, { connues: new Set(dejaAffichees), dernierAvant }) : 0;
+  if (arrives) annoncerArrivee(arrives, nomConversation(existe, clientDe(existe)));
   for (const k of ["conversation", "dernier"]) {
     if (neuf.dataset[k] !== undefined) live.dataset[k] = neuf.dataset[k];
     else delete live.dataset[k];

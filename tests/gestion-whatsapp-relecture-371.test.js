@@ -104,3 +104,27 @@ test("R371-04 : une ligne est refaite quand ses étapes ou le nom de l'équipier
   for (const lu of ["pastillesEtapes(c)", "nomEquipier(c.assigne_a)", "moiId()", "attenteClient(c, prop)", "nomConversation(c, clientDe(c))"]) assert.ok(ligne.includes(lu), lu);
   for (const cles of ["etapesDe(c)", "nomEquipier(c.assigne_a)", "moiId()", "attenteClient(c, prop)", "nomConversation(c, clientDe(c))"]) assert.ok(cle.includes(cles), cles);
 });
+
+// ---- R371-05 : annonce des messages reçus aux lecteurs d'écran -----------------------------------------------------------------------------
+import { entrantsArrives } from "../src/gestion/js/whatsapp-direct-calc.mjs";
+
+test("R371-05 : un lot de messages du client est compté une fois ; rien pour les sortants, les statuts ni le passé", () => {
+  const m = (id, sens = "entrant", extra = {}) => ({ id, sens, envoye_le: `2026-11-29T10:00:0${id.length}Z`, ...extra });
+  const avant = [m("a"), m("b", "sortant")];
+  assert.equal(entrantsArrives([...avant, m("c"), m("d")], { connues: new Set(["a", "b"]), dernierAvant: "b" }), 2, "deux messages reçus d'un coup : une annonce de 2");
+  assert.equal(entrantsArrives([...avant, m("c", "sortant", { origine: "gestion" })], { connues: new Set(["a", "b"]), dernierAvant: "b" }), 0, "un message envoyé : rien");
+  assert.equal(entrantsArrives(avant, { connues: new Set(["a", "b"]), dernierAvant: "b" }), 0, "un statut changé (aucun nouveau message) : rien");
+  assert.equal(entrantsArrives([m("z"), ...avant], { connues: new Set(["a", "b"]), dernierAvant: "b" }), 0, "messages plus anciens chargés au-dessus : rien");
+  assert.equal(entrantsArrives([...avant, m("c")], { connues: new Set(["a", "b"]), dernierAvant: "" }), 0, "première ouverture : rien");
+  assert.equal(entrantsArrives([...avant, { id: "local:1", local: true, sens: "entrant" }], { connues: new Set(), dernierAvant: "b" }), 0, "jamais une bulle locale");
+});
+
+test("R371-05 : une région polie, hors de la liste des bulles, alimentée par la mise à jour sur place", () => {
+  const vue = lire("src/gestion/js/views/whatsapp.mjs");
+  assert.match(vue, /regionArrivees = h\("div", \{ class: "visuellement-cache wa-annonce", role: "status", "aria-live": "polite", "aria-atomic": "true" \}\);\n    document\.body\.append\(regionArrivees\);/);
+  assert.match(vue, /const arrives = idOuvert && existe \? entrantsArrives\(messages, \{ connues: new Set\(dejaAffichees\), dernierAvant \}\) : 0;/);
+  assert.doesNotMatch(vue, /\{ class: "wa-messages", [^}]*aria-live/, "pas sur la liste des bulles elle-même");
+  const en = lire("src/gestion/js/i18n-en-fluide.mjs");
+  assert.match(en, /"Nouveau message de \{nom\}": "New message from \{nom\}"/);
+  assert.match(en, /"\{n\} nouveaux messages de \{nom\}": "\{n\} new messages from \{nom\}"/);
+});
