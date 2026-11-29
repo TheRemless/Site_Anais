@@ -292,6 +292,9 @@ export function habillerFichier(input) {
     input.dispatchEvent(new Event("change", { bubbles: true }));
     input.focus();
   });
+  // Contour de focus sur la zone (le champ, invisible, le reçoit) : clavier seulement, comme :focus-visible partout ailleurs.
+  input.addEventListener("focus", () => zone.classList.toggle("focus", input.matches(":focus-visible")));
+  input.addEventListener("blur", () => zone.classList.remove("focus"));
   let profondeur = 0;
   zone.addEventListener("dragenter", (e) => (e.preventDefault(), profondeur++, zone.classList.add("survol")));
   zone.addEventListener("dragover", (e) => e.preventDefault());

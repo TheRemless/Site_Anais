@@ -3535,7 +3535,7 @@ a:not(.bouton):active { color: var(--teal-700); }
 .depot-texte { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; font-size: var(--texte-s); }
 .depot-texte strong { color: var(--texte); font-weight: 600; }
 .depot-texte small { flex: 1 0 100%; font-size: var(--texte-xs); }
-.depot:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.depot.focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 .depot.survol { border-style: solid; border-color: var(--teal-600); background: var(--teal-100); }
 .depot.refuse { border-color: var(--danger); }
 .depot-etat:empty, .depot-erreur[hidden] { display: none; }
