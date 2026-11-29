@@ -9,7 +9,8 @@
 //   (des identifiants de A passés par B) et le résultat attendu. Une fonction absente du fichier fait échouer le contrôle.
 // Les fuites connues y portent « a_corriger » et « constat » : elles seules s'affichent en grand sans faire échouer. Une fuite corrigée fait échouer
 // tant que la mention reste : le lot qui corrige la retire dans le même commit.
-// « corrige_depuis » : la migration qui ferme la fuite, écrite d'avance elle aussi.
+// « corrige_depuis » : la migration qui ferme la fuite, écrite d'avance elle aussi. Hors du SQL (« hors_base »), « corrige_si » nomme
+// le fichier de la fonction et les motifs que son code doit contenir.
 // « depuis » : attaque écrite d'avance, active seulement quand la migration nommée est dans le dossier.
 // Une table nouvelle est remplie toute seule ; si une contrainte l'en empêche, donner ses valeurs dans « semis ».
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
@@ -56,8 +57,17 @@ console.log(`== ${migrations.length} migrations appliquées, jusqu'à ${migratio
 
 // « corrige_depuis » : avec la migration qui ferme une fuite, elle n'est plus tolérée ; la mention peut s'ôter ensuite.
 const corrige = (c) => c.corrige_depuis && migrations.includes(c.corrige_depuis);
+// Hors de portée du SQL : la preuve se lit dans le code de la fonction, jamais sur la seule présence d'une migration.
+const prouve = (p) => {
+  if (!p) return false;
+  const chemin = W + "../../" + p.fichier;
+  if (!fs.existsSync(chemin)) return false;
+  const code = fs.readFileSync(chemin, "utf8").replace(/^\s*\/\/.*$/gm, "");
+  return p.contient.every((m) => new RegExp(m).test(code));
+};
 for (const c of [...Object.values(CONF.fonctions), ...Object.values(CONF.tables_sans_cle)]) if (corrige(c)) { c.fermee = true; delete c.a_corriger; }
-CONF.hors_base = (CONF.hors_base || []).filter((c) => !corrige(c));
+for (const c of CONF.hors_base || []) if (c.corrige_depuis) echec(`hors_base ${c.ref} : « corrige_depuis » ne prouve rien hors du SQL, écrire « corrige_si » (fichier et motifs)`);
+CONF.hors_base = (CONF.hors_base || []).filter((c) => !prouve(c.corrige_si));
 
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const i = (nom) => `"${nom.replace(/"/g, '""')}"`;
@@ -414,10 +424,15 @@ for (const n of Object.keys(CONF.fonctions)) if (!noms.includes(n)) echec(`etanc
 const vide = (v) => v === null || v === false || v === 0 || v === "" || v === "0" || v === "0.00" || (typeof v === "object" && Object.values(v).every(vide));
 const sansEffet = (rows) => rows.every((l) => Object.values(l).every(vide));
 const refusMetier = (rows) => rows.length === 1 && Object.values(rows[0]).every((v) => v && typeof v === "object" && ["ok", "relie", "delie"].some((k) => v[k] === false));
+// Un motif de fuite tolérée ne doit reconnaître aucun de ces problèmes quelconques.
+const QUELCONQUES = ["", "x", "admin de B reçoit une donnée de A : []", "accepté au lieu d'être refusé : []", "résultat non vide : []", "pas de refus dans la réponse : []", "visiteur sans compte modifie chez A ou la plateforme : clients"];
+const TROP_LARGE = (motif) => motif.length < 15 || QUELCONQUES.some((p) => new RegExp(motif).test(p));
 const texteDe = (r) => (r.ok ? JSON.stringify(r.rows) : r.err);
 
 for (const [nom, c] of Object.entries(CONF.fonctions)) {
   if (!noms.includes(nom)) continue;
+  // L'attaque appelle bien la fonction qu'elle prétend éprouver.
+  if (!new RegExp(`\\b${nom}\\s*\\(`).test(c.appel || "")) echec(`${nom} : l'appel d'attaque ne l'appelle pas (${c.appel})`);
   const lancer = (compte) => aPart(async () => {
     if (c.avant) await db.exec(`set local session_replication_role = replica; ${remplir(c.avant)}; set local session_replication_role = origin;`);
     const p = await photo();
@@ -453,6 +468,7 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
   if (c.a_corriger) {
     // Seule la fuite décrite par « constat » est tolérée : une autre, sur la même fonction, fait échouer.
     if (!c.constat) echec(`${nom} : « a_corriger » demande « constat », le motif de la fuite tolérée`);
+    else if (TROP_LARGE(c.constat)) echec(`${nom} : « constat » trop large (${c.constat}) : il tolérerait d'autres fuites que celle décrite`);
     const decrite = uniques.filter((p) => c.constat && new RegExp(c.constat).test(p));
     for (const p of uniques.filter((x) => !decrite.includes(x))) echec(`${nom} : autre chose que la fuite ${c.ref} : ${p}`);
     if (decrite.length) connues.push(`${nom} (${c.ref}) : ${c.raison} À corriger par ${c.a_corriger}. Constaté : ${decrite[0]}`);

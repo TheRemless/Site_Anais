@@ -784,14 +784,25 @@
    "ou": "supabase/functions/ameliorations/index.ts",
    "raison": "la limite du jour des demandes est comptée sur toutes les organisations.",
    "a_corriger": "L2",
-   "corrige_depuis": "migration-156-fuites-organisations.sql"
+   "corrige_si": {
+    "fichier": "supabase/functions/ameliorations/index.ts",
+    "contient": [
+     "eq\\(\\\"entites\\.organisation_id\\\", organisation\\)"
+    ]
+   }
   },
   {
    "ref": "IS-6",
    "ou": "supabase/functions/rappels/index.ts",
    "raison": "alertes de budget et d'améliorations envoyées sans filtre d'organisation.",
    "a_corriger": "L2",
-   "corrige_depuis": "migration-156-fuites-organisations.sql"
+   "corrige_si": {
+    "fichier": "supabase/functions/rappels/index.ts",
+    "contient": [
+     "destinatairesRelecture\\(\\{",
+     "destinatairesBudget\\(\\{[^}]*\\borganisation\\b"
+    ]
+   }
   }
  ]
 }
