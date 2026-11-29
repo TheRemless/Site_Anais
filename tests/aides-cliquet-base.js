@@ -12,6 +12,7 @@ const FICHIERS = {
   etancheite: "docs/gestion/etancheite-fonctions.json",
   secrets: "supabase/functions/secrets-classes.json",
   dispenses: "tests/ci-dispenses.json",
+  migrations: "tests/migrations-appliquees.json",
 };
 
 // Plafonds : { G1: { fichier: { règle: n } }, …, marqueurs: { G1: … } }. Un contrôle absent de la base est un contrôle neuf : son relevé passe.
@@ -92,7 +93,13 @@ function haussesDispenses(base, tete, sortie) {
   }
 }
 
-const COMPARER = { plafonds: haussesPlafonds, etancheite: haussesEtancheite, secrets: haussesSecrets, dispenses: haussesDispenses };
+// Migrations gelées : en ajouter après une mise en ligne est normal, en retirer une ou changer son empreinte ne l'est pas.
+function haussesMigrations(base, tete, sortie) {
+  for (const n of base.numeros || []) if (!(tete.numeros || []).includes(n)) sortie.push(`${FICHIERS.migrations} : migration ${n} retirée de la liste des appliquées`);
+  for (const [nom, e] of Object.entries(base.empreintes || {})) if (tete.empreintes?.[nom] !== e) sortie.push(`${FICHIERS.migrations} : empreinte de ${nom} changée ou retirée (migration appliquée en production : créer une nouvelle migration)`);
+}
+
+const COMPARER = { plafonds: haussesPlafonds, etancheite: haussesEtancheite, secrets: haussesSecrets, dispenses: haussesDispenses, migrations: haussesMigrations };
 // Un fichier absent de la base n'a rien à comparer (premier jour du contrôle).
 function hausses(base, tete) {
   const sortie = [];

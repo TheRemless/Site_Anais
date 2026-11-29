@@ -63,6 +63,14 @@ test("secrets et dispenses : ni secret neuf, ni reclassement, ni lecteur de plus
   for (const e of [null, "2027-06-30"]) { const t = copie(dates); t.lots.L9.echeance = e; assert.equal(hausses({ secrets: dates }, { secrets: t }).length, 1); }
 });
 
+test("migrations gelées : ni numéro retiré ni empreinte changée, les ajouts passent", () => {
+  const nom = Object.keys(reel.migrations.empreintes)[0];
+  assert.equal(apres((t) => { t.migrations.empreintes[nom] = "0"; }).length, 1);
+  assert.equal(apres((t) => { delete t.migrations.empreintes[nom]; }).length, 1);
+  assert.equal(apres((t) => { t.migrations.numeros.pop(); }).length, 1);
+  assert.deepEqual(apres((t) => { t.migrations.numeros.push(999); t.migrations.empreintes["migration-999-x.sql"] = "0"; }), []);
+});
+
 test("en ligne de commande : la PR qui monte son plafond échoue, sauf l'étiquette", () => {
   const depot = fs.mkdtempSync(path.join(os.tmpdir(), "cliquet-"));
   const git = (...a) => execFileSync("git", ["-c", "user.name=essai", "-c", "user.email=essai@test", "-c", "commit.gpgsign=false", ...a], { cwd: depot, stdio: "ignore" });
