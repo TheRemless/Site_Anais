@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { siteDeRepli, repliPour, tableAbsente } from "../supabase/functions/demande-site/repli.js";
-import { origineAdmise, lireOrigines, reglageTurnstile, jetonValide, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
+import { origineAdmise, origineLisible, lireOrigines, reglageTurnstile, jetonValide, lireDemande, dateValide, adresseIP, notification, destinataires, REPONSES, reponseInvalide, choisirEntite, LIMITE_APPAREIL, LIMITE_TOTALE, TAILLE_MAX } from "../supabase/functions/demande-site/calc.js";
 import { reponsePublique, bandeauPublic, choisirBandeau, enLigne, resumeWhatsApp } from "../supabase/functions/bandeau-site/calc.js";
 import { texteDemande, changements, reponseConfirmation, reponseRefus, imposerTotal, chiffresDemandes, trierDemandes, dateAnglaise, montantAnglais, cheminPage, titreOption, nomProduit } from "../src/gestion/js/demandes-site-calc.mjs";
 import { MODELES, texteBandeau, verifierBandeau, finProposee, etiquetteCarte, ligneBandeau, etatBandeau, libelleLien, pagesLien, TEXTE_MAX, TEXTE_REPLIE, estLong, nettoyerTexteLibre, longueurTexte } from "../src/gestion/js/bandeau-calc.mjs";
@@ -541,4 +541,13 @@ test("R378-06 : un jeton Turnstile n'est valide que sur le nom d'hôte de la req
   assert.equal(jetonValide({ success: false, hostname: "secrettravelandtour.com" }, "https://secrettravelandtour.com"), false);
   assert.ok(jetonValide({ success: true, hostname: "example.com" }, "http://localhost:8080"), "essais en local");
   assert.equal(jetonValide(null, "https://secrettravelandtour.com"), false);
+});
+
+test("R378-07 : seule une origine lisible déclenche une lecture en base ; méthode contrôlée avant", () => {
+  for (const o of ["https://secrettravelandtour.com", "https://agence-test.example:8443", "http://localhost:8080", "http://127.0.0.1:3000"]) assert.ok(origineLisible(o), o);
+  for (const o of [null, "", "null", "http://secrettravelandtour.com", "https://x", "https://a.example/chemin", "file://", `https://${"a".repeat(200)}.example`, "HTTPS://SECRETTRAVELANDTOUR.COM"]) assert.equal(origineLisible(o), false, String(o));
+  const src = fs.readFileSync("supabase/functions/demande-site/index.ts", "utf8");
+  assert.ok(src.indexOf('req.method !== "OPTIONS" && req.method !== "POST"') < src.indexOf("await siteDe(origine)"), "la méthode est contrôlée avant la lecture du site");
+  assert.match(src, /if \(!origineLisible\(origine\)\) return null;/);
+  assert.doesNotMatch(src, /CACHE\.clear\(\)/);
 });

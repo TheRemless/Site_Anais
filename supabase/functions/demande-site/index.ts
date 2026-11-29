@@ -12,7 +12,7 @@
 // lus seulement pour une origine qu'aucune ligne de « sites » ne connaît (et, pour Turnstile, un site de l'organisation SITE_ORGANISATION sans clé à lui).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { origineAdmise, reglageTurnstile, jetonValide, lireDemande, adresseIP, notification, langueNotification, destinataires, REPONSES, reponseInvalide, choisirEntite, TAILLE_MAX, LIMITE_APPAREIL, LIMITE_TOTALE } from "./calc.js";
+import { origineAdmise, origineLisible, reglageTurnstile, jetonValide, lireDemande, adresseIP, notification, langueNotification, destinataires, REPONSES, reponseInvalide, choisirEntite, TAILLE_MAX, LIMITE_APPAREIL, LIMITE_TOTALE } from "./calc.js";
 import { dateDans, fuseauValide } from "../rappels/calc.js";
 import { siteDeRepli, repliPour, tableAbsente } from "./repli.js";
 
@@ -31,7 +31,7 @@ const base = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUP
 const CACHE = new Map<string, { site: Site | null; t: number }>();
 const DUREE = 60_000;
 async function siteDe(origine: string | null): Promise<Site | null> {
-  if (!origine || origine.length > 200) return null;
+  if (!origineLisible(origine)) return null;
   const vu = CACHE.get(origine);
   if (vu && Date.now() - vu.t < DUREE) return vu.site;
   let site: Site | null = null;
@@ -45,7 +45,9 @@ async function siteDe(origine: string | null): Promise<Site | null> {
   }
   // Une erreur de lecture n'est pas gardée : l'appel suivant relit.
   if (!error) {
-    if (CACHE.size > 500) CACHE.clear();
+    // Au-delà de 500 origines, la plus ancienne sort (une Map garde l'ordre d'écriture) : les vrais sites restent en cache.
+    CACHE.delete(origine);
+    if (CACHE.size >= 500) CACHE.delete(CACHE.keys().next().value!);
     CACHE.set(origine, { site, t: Date.now() });
   }
   return site;
@@ -134,10 +136,11 @@ async function lireCorps(req: Request) {
 
 Deno.serve(async (req) => {
   const origine = req.headers.get("origin");
+  // Méthode contrôlée avant toute lecture en base.
+  if (req.method !== "OPTIONS" && req.method !== "POST") return repondre(REPONSES.methode, origine, null);
   const site = await siteDe(origine);
   const admise = origineAdmise(origine, site);
   if (req.method === "OPTIONS") return new Response(null, { status: admise ? 204 : 403, headers: entetesCors(origine, site) });
-  if (req.method !== "POST") return repondre(REPONSES.methode, origine, site);
   // Un navigateur envoie toujours l'origine sur un POST d'une autre adresse : sans elle, ou d'un site inconnu, on refuse.
   if (!admise || !site) return repondre(REPONSES.origine, origine, site);
   const type = (req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();

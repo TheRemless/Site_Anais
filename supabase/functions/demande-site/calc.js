@@ -16,6 +16,8 @@ export const LIMITE_TOTALE = { nombre: 300, minutes: 60 }; // garde-fou par orga
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 const ORIGINE = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/;
 export const origineLocale = (origine) => !!origine && LOCAL.test(origine);
+// Une origine qui peut désigner un site (https, nom d'hôte, port facultatif) ou la machine de développement : toute autre est refusée sans lecture en base (R378-07).
+export const origineLisible = (origine) => typeof origine === "string" && origine.length <= 200 && (ORIGINE.test(origine) || LOCAL.test(origine));
 
 // Adresses d'un secret (SITE_ORIGINES, repli transitoire de ./repli.js) : seules les adresses https complètes, sans chemin.
 export function lireOrigines(brut) {
