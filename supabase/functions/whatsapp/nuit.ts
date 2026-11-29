@@ -49,7 +49,7 @@ async function envoyer(db: SupabaseClient, p: APartir, cle: string) {
     const rep = await fetch("https://api.telnyx.com/v2/messages/whatsapp", {
       method: "POST",
       headers: { Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
-      body: JSON.stringify(corpsTelnyx({ de: p.numero, vers: p.telephone, texte: p.texte, webhook: `${Deno.env.get("SUPABASE_URL")}/functions/v1/whatsapp` })),
+      body: JSON.stringify(corpsTelnyx({ de: p.numero, vers: p.telephone, texte: p.texte, profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${Deno.env.get("SUPABASE_URL")}/functions/v1/whatsapp` })),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
