@@ -67,9 +67,36 @@ test("AS-01 : hors organisation éditrice, proposer_amelioration n'est pas envoy
   }
 });
 
+test("R372-12 : l'organisation éditrice se lit en une fois (organisation_editrice, migration 156), repli sur les listes sans la 156", async () => {
+  const { lireOrganisationEditrice, estEditriceLue } = await import("../supabase/functions/agent/editrice.js");
+  const lectures = [];
+  const faux = (rpc, listes = {}) => ({
+    rpc: async (nom) => (lectures.push(nom), rpc),
+    from: (t) => ({ select: () => { lectures.push(t); const r = listes[t] || { data: [], error: null }; return Object.assign(Promise.resolve(r), { eq: () => Promise.resolve(r) }); } }),
+  });
+  const lue = await lireOrganisationEditrice(faux({ data: "org-b", error: null }));
+  assert.deepEqual(lue, { ok: true, organisation: "org-b" });
+  assert.deepEqual(lectures, ["organisation_editrice"], "une seule lecture, aucune liste");
+  assert.equal(estEditriceLue("org-b", lue), true);
+  assert.equal(estEditriceLue("org-a", lue), false);
+  lectures.length = 0;
+  const repli = await lireOrganisationEditrice(faux({ data: null, error: { code: "PGRST202", message: "absente" } }, { profils: { data: [{ user_id: "u", organisation_id: "org-b", plateforme: true, actif: true, created_at: "2026-01-02" }], error: null }, organisations: { data: [{ id: "org-a", created_at: "2026-01-01" }, { id: "org-b", created_at: "2026-01-02" }], error: null } }));
+  assert.deepEqual(repli, { ok: true, organisation: "org-b" }, "sans la 156 : même règle sur les listes");
+  assert.deepEqual(lectures, ["organisation_editrice", "profils", "organisations"]);
+  const panne = await lireOrganisationEditrice(faux({ data: null, error: { code: "57014", message: "délai" } }));
+  assert.equal(panne.ok, false);
+  assert.equal(estEditriceLue("org-b", panne), false, "une lecture en échec ne rend jamais éditrice");
+  assert.equal(estEditriceLue(null, lue), false);
+  for (const f of ["supabase/functions/agent/index.ts", "supabase/functions/ameliorations/index.ts"]) {
+    const t = lire(f);
+    assert.match(t, /lireOrganisationEditrice\(admin\),/, f);
+    assert.doesNotMatch(t, /admin\.from\("organisations"\)\.select\("id, created_at"\)/, `${f} : plus de lecture de toutes les organisations`);
+  }
+});
+
 test("AS-01 : la fonction « ameliorations » refuse hors de l'organisation éditrice, l'écran le dit, sans prénom dans les statuts", () => {
   const f = lire("supabase/functions/ameliorations/index.ts");
-  assert.match(f, /estEditrice\(/);
+  assert.match(f, /if \(!estEditriceLue\(/);
   assert.match(f, /reserve_editrice/);
   const a = lire("src/gestion/js/views/agent.mjs");
   assert.match(a, /reserve_editrice: N_\(/);
