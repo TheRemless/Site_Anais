@@ -93,7 +93,9 @@ language sql stable security definer set search_path = public, pg_temp as $$
     union all select 120, null, 'site', null, false,
       exists (select 1 from demandes_site d join entites en on en.id = d.entite_id where en.organisation_id = p_org)
     -- WhatsApp : seulement si l'option est prise. Relié quand le numéro est connu et que le compte n'a pas été retiré.
-    union all select 130, null, 'whatsapp', null, true, mise_en_route_whatsapp(p_org)
+    -- Facultative : le numéro se relie avec l'éditeur tant que le libre-service (lots L10 et L15) n'existe pas ; obligatoire, elle
+    -- empêcherait l'organisation de devenir prête seule (relecture R381-02).
+    union all select 130, null, 'whatsapp', null, false, mise_en_route_whatsapp(p_org)
       from organisations o where o.id = p_org and 'whatsapp' = any (o.options)
     -- Premier document produit : un devis, une facture ou un voucher envoyé (voucher figé au premier envoi).
     union all select 140, null, 'essai', null, true,

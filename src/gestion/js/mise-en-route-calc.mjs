@@ -15,7 +15,8 @@ export const ETAPES = [
   { etape: "catalogue", entreprise: true, libelle: N_("Catalogue ou partenaires"), aide: N_("Au moins une formule avec son prix, ou une prestation d'un partenaire."), lien: "#/catalogue", lienPartenaires: "#/partenaires" },
   { etape: "equipe", libelle: N_("Une personne invitée"), aide: N_("Invitez une collègue depuis Administration, Utilisateurs."), lien: "#/admin" },
   { etape: "site", libelle: N_("Site relié"), aide: N_("Envoyez une demande d'essai depuis le formulaire de votre site : elle arrive dans Demandes du site."), lien: "#/demandes" },
-  { etape: "whatsapp", libelle: N_("WhatsApp relié"), aide: N_("Le numéro de l'entreprise reçoit et envoie ses messages dans l'outil."), lien: "#/whatsapp" },
+  // Pas de lien : le numéro se relie avec l'éditeur tant que le libre-service n'existe pas (lots L10 et L15). Facultative pour la même raison.
+  { etape: "whatsapp", libelle: N_("WhatsApp relié"), aide: N_("Nous relions votre numéro avec vous. Les messages arrivent ensuite dans l'outil."), lien: null },
   { etape: "essai", libelle: N_("Premier document"), aide: N_("Faites un dossier d'essai jusqu'au devis, à la facture ou au voucher."), lien: "#/dossiers/nouveau" },
 ];
 const PAR_CLE = Object.fromEntries(ETAPES.map((d, i) => [d.etape, { ...d, ordre: i }]));
@@ -54,7 +55,7 @@ export function calculerEtapes({ entreprises = [], humaines = [], profils = [], 
   lignes.push({ etape: "site", entite_id: null, obligatoire: false, fait: compte(demandesSite) > 0 });
   if ((options || []).includes("whatsapp")) {
     const relie = !!(whatsapp && texte(whatsapp.numero) && !["ACCOUNT_OFFBOARDED", "PARTNER_REMOVED"].includes(whatsapp.etat_compte || ""));
-    lignes.push({ etape: "whatsapp", entite_id: null, obligatoire: true, fait: relie });
+    lignes.push({ etape: "whatsapp", entite_id: null, obligatoire: false, fait: relie });
   }
   const voucher = (reservations || []).some((x) => x.details && Object.prototype.hasOwnProperty.call(x.details, "voucher_fige"));
   lignes.push({ etape: "essai", entite_id: null, obligatoire: true, fait: compte(documents) > 0 || voucher });

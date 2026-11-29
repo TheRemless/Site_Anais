@@ -70,9 +70,12 @@ test("étapes humaines, équipe, site, WhatsApp selon l'option, premier document
   assert.equal(fait(calculerEtapes({ entreprises: [e], demandesSite: 1 }), "site"), true);
   assert.ok(!calculerEtapes({ entreprises: [e] }).some((x) => x.etape === "whatsapp"), "sans l'option, pas d'étape WhatsApp");
   const avecWa = (whatsapp) => calculerEtapes({ entreprises: [e], humaines, documents: 1, options: ["whatsapp"], whatsapp });
-  assert.equal(estPrete(avecWa(null)), false, "option prise, rien de relié");
-  assert.equal(estPrete(avecWa({ numero: "+33600000000" })), true);
-  assert.equal(estPrete(avecWa({ numero: "+33600000000", etat_compte: "PARTNER_REMOVED" })), false);
+  // R381-02 : facultative, le numéro se relie avec l'éditeur ; l'agence devient prête sans lui.
+  assert.equal(estPrete(avecWa(null)), true, "option prise, rien de relié : prête quand même");
+  assert.equal(fait(avecWa({ numero: "+33600000000" }), "whatsapp"), true);
+  assert.equal(fait(avecWa({ numero: "+33600000000", etat_compte: "PARTNER_REMOVED" }), "whatsapp"), false);
+  assert.equal(avecWa(null).find((x) => x.etape === "whatsapp").obligatoire, false);
+  assert.equal(ETAPES.find((d) => d.etape === "whatsapp").lien, null, "aucun bouton qui ramènerait à l'accueil");
 });
 
 test("accueil : l'entreprise active et l'organisation, les autres entreprises comptées à part", () => {

@@ -155,7 +155,7 @@ const eC = (await essaie(editeur, "select installer_entreprise($1, $2, $3, $4, $
 await db.exec(`update organisations set options = array['whatsapp'] where id = '${C}'`);
 let vc = await etat(adminC, C);
 ok(!ligne(vc.rows, "paiement", eC) && !ligne(vc.rows, "taxes", eC), "transferts : ni paiement ni taxes (le client paie le chauffeur)");
-ok(ligne(vc.rows, "whatsapp") && ligne(vc.rows, "whatsapp").obligatoire && !ligne(vc.rows, "whatsapp").fait, "option WhatsApp prise : étape obligatoire, à faire");
+ok(ligne(vc.rows, "whatsapp") && !ligne(vc.rows, "whatsapp").obligatoire && !ligne(vc.rows, "whatsapp").fait, "option WhatsApp prise : étape facultative, à faire (R381-02 : le numéro se relie avec l'éditeur)");
 await db.exec(`insert into whatsapp_reglages (organisation_id, numero) values ('${C}', '+33600000000') on conflict (organisation_id) do update set numero = excluded.numero`);
 ok(ligne((await etat(adminC, C)).rows, "whatsapp").fait, "numéro connu : WhatsApp relié");
 await db.exec(`update whatsapp_reglages set etat_compte = 'ACCOUNT_OFFBOARDED' where organisation_id = '${C}'`);
@@ -191,8 +191,10 @@ const eD2 = (await un(`insert into entites (organisation_id, nom, slug) values (
 await db.exec(`insert into reglages (entite_id, valeur) values ('${eD2}', '{}')`);
 ok(!ligne((await etat(adminD, D)).rows, "pret").fait, "une seconde entreprise active pas réglée bloque « prête »");
 await db.exec(`update entites set actif = false where id = '${eD2}'`);
+// R381-02 : l'option WhatsApp prise, sans numéro relié, ne bloque pas « prête » (le numéro se relie avec l'éditeur).
+await db.exec(`update organisations set options = array['whatsapp'] where id = '${D}'`);
 const vD = await etat(adminD, D);
-ok(!ligne(vD.rows, "identite", eD2) && ligne(vD.rows, "pret").fait, "désactivée, elle sort de la liste et l'agence passe prête");
+ok(!ligne(vD.rows, "identite", eD2) && ligne(vD.rows, "pret").fait, "désactivée, elle sort de la liste et l'agence passe prête, option WhatsApp prise sans numéro relié");
 
 console.log("== La règle SQL et mise-en-route-calc.mjs donnent les mêmes étapes ==");
 for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {

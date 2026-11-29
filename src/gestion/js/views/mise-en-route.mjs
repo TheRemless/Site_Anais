@@ -64,7 +64,7 @@ function ligneEtape(l) {
       : h("span", { class: "entete-actions" },
           h("a", { class: "bouton secondaire petit", href: l.lien }, tr("Ouvrir")),
           h("button", { class: "principal petit", type: "button", onclick: (e) => cocher(l.etape, l.entite_id, true, e.currentTarget) }, tr("C'est réglé")))
-    : l.fait
+    : l.fait || !l.lien
       ? null
       : h("a", { class: "bouton secondaire petit", href: l.lien }, tr("Ouvrir"));
   return h(
