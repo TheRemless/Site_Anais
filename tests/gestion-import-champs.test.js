@@ -48,6 +48,7 @@ test("encodages : UTF-8 avec et sans BOM, Windows-1252, UTF-16", async () => {
   assert.deepEqual(decoderOctets(new Uint8Array([0xef, 0xbb, 0xbf, ...Buffer.from("Prénom")])), { texte: "Prénom", encodage: "UTF-8 (BOM)" });
   assert.equal(decoderOctets(Buffer.from("Zoé;Noël")).texte, "Zoé;Noël");
   assert.deepEqual(decoderOctets(new Uint8Array([0x5a, 0x6f, 0xe9, 0x3b, 0x80])), { texte: "Zoé;€", encodage: "Windows-1252" });
+  assert.equal(decoderOctets(new Uint8Array([0x8c, 0x75, 0x76, 0x72, 0x65, 0x20, 0x93, 0x61, 0x94, 0x20, 0x96, 0x20, 0x9c])).texte, "Œuvre “a” – œ", "toute la plage 0x80 à 0x9F, sans dépendre de l'ICU de Node");
   assert.equal(decoderOctets(new Uint8Array([0xff, 0xfe, ...Buffer.from("Léa", "utf16le")])).texte, "Léa");
 });
 

@@ -58,6 +58,14 @@ export const sansAccents = (t) => String(t || "").normalize("NFD").replace(/[̀-
 export const normaliserEntete = (t) => sansAccents(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 // ---- Lecture des octets ---------------------------------------------------------------------------------------------------------
+// Windows-1252 décodé ici : Node sans ICU complet (Node 20 de la CI) lit « windows-1252 » comme du Latin-1 et rend \x80 au lieu de €.
+// Latin-1 partout, sauf 0x80 à 0x9F (euro, guillemets, tirets, Œ, Š…), d'après la table de WHATWG.
+const CP1252 = "\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178";
+export function windows1252(o) {
+  let t = "";
+  for (let i = 0; i < o.length; i += 8192) t += String.fromCharCode(...Array.from(o.subarray(i, i + 8192), (b) => (b >= 0x80 && b <= 0x9f ? CP1252.charCodeAt(b - 0x80) : b)));
+  return t;
+}
 // UTF-8 avec BOM, UTF-16 avec BOM (« Texte Unicode » d'Excel), UTF-8 sans BOM s'il se décode sans faute, sinon Windows-1252 (Excel sous Windows).
 export function decoderOctets(octets) {
   const o = octets instanceof Uint8Array ? octets : new Uint8Array(octets);
@@ -67,7 +75,7 @@ export function decoderOctets(octets) {
   try {
     return { texte: new TextDecoder("utf-8", { fatal: true }).decode(o), encodage: "UTF-8" };
   } catch {
-    return { texte: new TextDecoder("windows-1252").decode(o), encodage: "Windows-1252" };
+    return { texte: windows1252(o), encodage: "Windows-1252" };
   }
 }
 
