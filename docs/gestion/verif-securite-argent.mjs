@@ -182,6 +182,8 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
   insert into dossiers (id, entite_id, ref, client_id, annule) values ('${D}', '${S}', 'S1', '${id(41)}', false), ('${DANN}', '${S}', 'S2', '${id(41)}', true), ('${DT}', '${T}', 'T1', '${id(42)}', false);
   `);
   const netsDe = async (rid) => (await db.query(`select net_prevu::float8 as net, commission_prevue::float8 as com, net_prevu_auto::float8 as net_auto, commission_prevue_auto::float8 as com_auto from reservations_nets where reservation_id = '${rid}'`)).rows;
+  // Sans les identifiants ni les heures (uuid aléatoires, microsecondes) : « 2100 » peut en sortir par hasard.
+  const sansHasard = (j) => j.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<id>").replace(/\d{4}-\d{2}-\d{2}[T ][\d:.+]+/g, "<heure>");
   const insererPar = (u, champs) => essaie(U[u], `insert into reservations (${Object.keys(champs).join(", ")}) values (${Object.values(champs).map((v) => (v === null ? "null" : typeof v === "object" ? `'${JSON.stringify(v)}'` : `'${v}'`)).join(", ")}) returning id`);
   const base = (rid, extra) => ({ id: rid, entite_id: S, dossier_id: D, libelle: "Service", statut: "confirme", ...extra });
 
@@ -190,7 +192,7 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
   ok(r.ok, "Mook crée une réservation (droits inchangés) " + (r.err || ""));
   ok(JSON.stringify(await netsDe(id(51))) === JSON.stringify([{ net: 2100, com: null, net_auto: 2100, com_auto: null }]), "net prévu = net par personne × (adultes + enfants), aucune commission pour un service payé chez nous");
   ok((await essaie(U.mook, `select * from reservations_nets`)).rows.length === 0, "Mook ne lit toujours aucun net");
-  ok((await essaie(U.mook, `select to_jsonb(x)::text as j from reservations x where id = '${id(51)}'`)).rows.every((l) => !l.j.includes("2100")), "ni dans la réservation qu'elle lit");
+  ok((await essaie(U.mook, `select to_jsonb(x)::text as j from reservations x where id = '${id(51)}'`)).rows.every((l) => !sansHasard(l.j).includes("2100")), "ni dans la réservation qu'elle lit");
   r = await insererPar("mook", base(id(52), { trajet_id: TR, partenaire_id: P_NOUS, personnes: { adultes: 2, enfants: 1 }, montant_vente: 5200 }));
   ok(JSON.stringify(await netsDe(id(52))) === JSON.stringify([{ net: 4000, com: null, net_auto: 4000, com_auto: null }]), "trajet : adultes × net adulte + enfants × net enfant");
   r = await insererPar("mook", base(id(53), { prestation_id: Y, partenaire_id: P_PLACE, personnes: { adultes: 2, enfants: 0 }, montant_vente: 3000, paye_sur_place: true }));
