@@ -526,3 +526,17 @@ test("R385-12 : « Retenu » annoncé pendant la réponse (pas à la relecture),
   assert.match(vue, /interrupteur\(\),\n\s+bilan,\n\s+corps/, "hors du corps refait à chaque frappe");
   assert.match(lire("src/gestion/css/app.css"), /\.mem-client h3 a \{ display: inline-flex; align-items: center; min-height: var\(--cible\); \}/);
 });
+
+// R385-13 : supprimer ou oublier un id inconnu reçoit le même refus qu'un souvenir hors de ses droits (base et démo).
+test("R385-13 : un id inconnu ou déjà oublié donne memoire_non_permise, jamais « faux »", () => {
+  const { m, comme } = demo();
+  comme("admin");
+  assert.throws(() => m.supprimer("inconnu"), /memoire_non_permise/);
+  assert.throws(() => m.oublier("inconnu"), /memoire_non_permise/);
+  const a = m.ajouter("e1", "Pickup à 7 h pour le bateau du matin");
+  assert.equal(m.oublier(a.id), true);
+  assert.throws(() => m.oublier(a.id), /memoire_non_permise/, "déjà oublié");
+  const sql = lire("docs/gestion/migration-186-memoire-assistant.sql");
+  assert.equal((sql.match(/if m\.id is null then raise exception 'memoire_non_permise' using errcode = '42501'; end if;/g) || []).length, 2);
+  assert.doesNotMatch(sql, /if m\.id is null then return false; end if;/);
+});

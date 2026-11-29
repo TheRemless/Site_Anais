@@ -29,7 +29,7 @@ export function ligneSouvenir(sv, { admin = false, t = Date.now(), annoncer = fa
         } catch (err) {
           bouton.disabled = false;
           const r = raisonErreur(err);
-          toast(r === "non_permise" ? tr("Trop tard pour l'oublier ici : l'administratrice peut le retirer dans la mémoire de l'assistant.") : r ? tr(MESSAGES_REFUS[r]) : err.message, true);
+          toast(r === "non_permise" ? tr("Déjà retiré, ou trop tard pour l'oublier ici : l'administratrice peut le retirer dans la mémoire de l'assistant.") : r ? tr(MESSAGES_REFUS[r]) : err.message, true);
         }
       },
     },

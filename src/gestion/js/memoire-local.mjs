@@ -64,7 +64,8 @@ export function memoireLocale({ data, permsDe, userId, uid, maintenant = () => n
     },
     supprimer(id, action = "suppression") {
       const m = data.agent_memoire.find((x) => x.id === id);
-      if (!m) return false;
+      // Un id inconnu : le même refus qu'hors de ses droits (R385-13), comme la base.
+      if (!m) throw interdit();
       const perms = permsDe(m.entite_id);
       const auteur = m.user_id === userId() && m.source === "assistant" && Date.parse(maintenant()) - Date.parse(m.cree_le) < JOUR_MS && perms.includes("dossiers.ecrire");
       if (!(estAdmin(perms) || (action === "oubli" && auteur))) throw interdit();

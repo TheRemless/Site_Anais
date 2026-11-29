@@ -222,7 +222,11 @@ ok(!r.ok, "après 24 heures, Nani ne peut plus oublier son souvenir (l'administr
 r = await comme("nani", "select memoire_oublier($1) r", [pickup]);
 ok(r.ok && r.rows[0].r === true, "Nani oublie son souvenir dans les 24 heures");
 r = await comme("nani", "select memoire_oublier($1) r", [pickup]);
-ok(r.ok && r.rows[0].r === false, "déjà oublié : faux, sans erreur");
+ok(!r.ok && /memoire_non_permise/.test(r.err), "déjà oublié : même refus qu'un id inconnu (R385-13)");
+for (const [qui, fn] of [["anais", "memoire_supprimer"], ["anais", "memoire_oublier"], ["lecteur", "memoire_supprimer"], ["ailleurs", "memoire_oublier"]]) {
+  r = await comme(qui, `select ${fn}($1) r`, ["00000000-0000-4000-8000-0000000000ff"]);
+  ok(!r.ok && /memoire_non_permise/.test(r.err), `${fn} d'un id inconnu par ${qui} : memoire_non_permise, comme hors de ses droits (R385-13)`);
+}
 r = await comme("anais", "select memoire_supprimer($1) r", [siege]);
 ok(r.ok && r.rows[0].r === true, "l'administratrice supprime");
 

@@ -45,7 +45,7 @@ export const EN_MEMOIRE = {
   "Retenu :": "Remembered:",
   "Oublié.": "Forgotten.",
   "Déjà retiré de la mémoire.": "Already removed from the memory.",
-  "Trop tard pour l'oublier ici : l'administratrice peut le retirer dans la mémoire de l'assistant.": "Too late to forget it here: the administrator can remove it in the assistant memory.",
+  "Déjà retiré, ou trop tard pour l'oublier ici : l'administratrice peut le retirer dans la mémoire de l'assistant.": "Already removed, or too late to forget it here: the admin can remove it in the assistant's memory.",
   "Oublier": "Forget",
   "Voir la mémoire": "See the memory",
   "Je le note pour les prochaines fois": "Noting it for next time",

@@ -282,7 +282,8 @@ declare
   m agent_memoire;
 begin
   select * into m from agent_memoire where id = p_id;
-  if m.id is null then return false; end if;
+  -- R385-13 : un id inconnu reçoit la même réponse qu'un souvenir hors de ses droits ; on n'apprend pas qu'un id existe.
+  if m.id is null then raise exception 'memoire_non_permise' using errcode = '42501'; end if;
   if auth.uid() is null or not a_permission(m.entite_id, 'reglages.ecrire') then raise exception 'memoire_non_permise' using errcode = '42501'; end if;
   perform set_config('gestion.memoire_action', 'suppression', true);
   delete from agent_memoire where id = p_id;
@@ -290,13 +291,15 @@ begin
 end
 $$;
 
--- « Oublier » sous la réponse : la personne qui l'a fait retenir, pendant 24 heures, ou l'administratrice. Rend faux si déjà oublié.
+-- « Oublier » sous la réponse : la personne qui l'a fait retenir, pendant 24 heures, ou l'administratrice. Déjà oublié : refus, comme un id
+-- inconnu (R385-13).
 create or replace function memoire_oublier(p_id uuid) returns boolean language plpgsql security definer set search_path = public as $$
 declare
   m agent_memoire;
 begin
   select * into m from agent_memoire where id = p_id;
-  if m.id is null then return false; end if;
+  -- R385-13 : un id inconnu reçoit la même réponse qu'un souvenir hors de ses droits ; on n'apprend pas qu'un id existe.
+  if m.id is null then raise exception 'memoire_non_permise' using errcode = '42501'; end if;
   if auth.uid() is null or not (a_permission(m.entite_id, 'reglages.ecrire') or (m.user_id = auth.uid() and m.source = 'assistant' and m.cree_le > now() - interval '24 hours' and a_permission(m.entite_id, 'dossiers.ecrire'))) then
     raise exception 'memoire_non_permise' using errcode = '42501';
   end if;
