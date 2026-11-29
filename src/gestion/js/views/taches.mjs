@@ -395,7 +395,9 @@ const ajouts = new Map(); // identifiant du formulaire → sa garde
 // rechargement, ne peut pas la créer deux fois, et rien de tapé n'est perdu.
 const envoiDe = (id) => envoiGarde(() => localStorage, `gestion-tache-a-envoyer:${etat.session.id}:${etat.entiteId}:${id}`);
 async function ecrireTache(garde, ligne) {
-  const avant = garde.lire();
+  // Le même titre : le même envoi qu'on reprend. Un autre titre est une autre tâche : rien d'une tâche déjà écrite n'est remplacé.
+  const gardee = garde.lire();
+  const avant = gardee && gardee.champs[0] === ligne.titre ? gardee : null;
   const idTache = avant ? avant.id : crypto.randomUUID();
   garde.garder({ id: idTache, champs: [ligne.titre, ligne.echeance || "", ligne.assignee_id || ""] });
   let ecrite = null;
@@ -407,7 +409,7 @@ async function ecrireTache(garde, ligne) {
     // Déjà là depuis un essai sans réponse : ce qui a été corrigé entre-temps s'applique à elle.
     ecrite ||= await lireTache(idTache);
     await synchroniser();
-    const corrige = { titre: ligne.titre, echeance: ligne.echeance, assignee_id: ligne.assignee_id };
+    const corrige = { echeance: ligne.echeance, assignee_id: ligne.assignee_id };
     if (ecrite && changeAilleurs(corrige, ecrite, Object.keys(corrige))) await modifier("taches", idTache, corrige);
   }
   garde.oublier();
