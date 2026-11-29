@@ -226,6 +226,12 @@ ok(!croise.ok, "l'administrateur de Lisbonne n'émet pas de facture pour un serv
 ok((await comme(ORGS[1].admin, "select jour_organisation($1)::text j", [ZWALD])).rows[0].j === "2026-11-30", "risque accepté R384-06 : l'administrateur de Lisbonne lit le jour de Zwald (30.11 à 18:00 UTC), rien d'autre");
 const nonNulles = await q(`select c.relname || '.' || a.attname col from pg_attribute a join pg_class c on c.oid = a.attrelid
   where c.relnamespace = 'public'::regnamespace and a.attnotnull and (c.relname, a.attname) in (('reservations', 'entite_id'), ('fiduciaire_factures', 'entite_id'), ('entites', 'organisation_id'), ('partenaires', 'entite_id'))`);
+// R384-07, changement annoncé : une liste vide ou un id inconnu avec une date future rendait une erreur, ils rendent 0 (rien n'est écrit).
+for (const [ids, quoi] of [[[], "liste vide"], [["00000000-0000-0000-0000-0000000f0f0f"], "id de facture inconnu"]]) {
+  const nouv = await comme(ORGS[1].admin, "select marquer_envoyee_fiduciaire($1::uuid[], '2026-12-05') n", [ids]);
+  const anc = await comme(ORGS[1].admin, "select ancien.marquer_envoyee_fiduciaire($1::uuid[], '2026-12-05') n", [ids]);
+  ok(nouv.ok && nouv.rows[0].n === 0 && !anc.ok, `envoi daté du futur, ${quoi} : 0 aujourd'hui, erreur avant (${anc.err})`);
+}
 ok(nonNulles.length === 4, "les colonnes d'où les sept fonctions tirent l'entreprise ou l'organisation sont non nulles (" + nonNulles.map((r) => r.col).join(", ") + ")");
 
 console.log("\n== Facture et avoir pour la fiduciaire ==");

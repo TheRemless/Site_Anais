@@ -139,6 +139,7 @@ end
 $function$;
 
 -- 3. Mention d'envoi : « pas dans le futur » au jour de l'entreprise de chaque facture (plusieurs entreprises possibles dans un appel).
+-- Sans facture à borner (liste vide ou id inconnu), une date future ne lève plus d'erreur : l'appel rend 0 et n'écrit rien.
 CREATE OR REPLACE FUNCTION public.marquer_envoyee_fiduciaire(p_ids uuid[], p_date date)
  RETURNS integer
  LANGUAGE plpgsql
