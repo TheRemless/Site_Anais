@@ -267,3 +267,17 @@ test("WA-11, WA-17, WA-18, WA-22 : étapes entières, cibles de 44 px, bords à 
   assert.match(vue, /const texte = !supprime && m\.texte/);
   assert.match(lire("src/gestion/js/demo-whatsapp.mjs"), /message\(c, 0\.5, "entrant", null, \{ supprime_le: il_y_a\(0\.2\) \}\);/);
 });
+
+test("WA-15 : ouverte depuis une conversation, un seul envoi principal, le reste sous « Autres façons d'envoyer »", () => {
+  const v = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.match(v, /export function envoyerVoucher\(x, \{ avantNavigation = null, depuisConversation = false \} = \{\}\)/);
+  assert.match(v, /const unSeulEnvoi = depuisConversation && !!conversation && directOuvert;/);
+  assert.match(v, /h\("details", \{ class: "envoi-autres" \}, h\("summary", null, tr\("Autres façons d'envoyer"\)\)/);
+  assert.match(v, /libelle: unSeulEnvoi \? tr\("Envoyer dans la conversation"\) : tr\("Envoyer depuis Gestion \(WhatsApp\)"\)/);
+  assert.match(lire("src/gestion/js/views/whatsapp.mjs"), /envoyerVoucher\(x, \{ depuisConversation: true \}\);/);
+  assert.doesNotMatch(v.slice(v.indexOf("const poserActions")), /actions\.replaceChildren\(\s*boutonConversation\(\)/, "chaque chemin passe par poserActions");
+});
+
+test("WA-03 : à partir de 1280 px, le bouton Fermer de la fiche reste caché malgré la règle des liens du fil", () => {
+  assert.match(lire("src/gestion/css/app.css"), /\.wa-fil \.wa-fiche \.wa-fiche-fermer \{ display: none; \}/);
+});

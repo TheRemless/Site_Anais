@@ -789,7 +789,7 @@ async function envoyerVoucherDuDossier(dossierId) {
   if (d) passerDans(d.entite_id);
   const x = courseDuDossier(dossierId);
   if (!x.reservation) return toast(tr("Ce dossier n'a pas encore de service à mettre sur un voucher."), true);
-  envoyerVoucher(x);
+  envoyerVoucher(x, { depuisConversation: true });
 }
 // « Prêt à réserver » (migration 85) : le même « Créer le dossier » que la fiche des faits, ou null.
 // Pour un client, l'entreprise est demandée à chaque fois (versAssistant) : il suffit qu'un des deux Assistants soit permis.

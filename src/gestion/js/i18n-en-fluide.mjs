@@ -27,4 +27,5 @@ export const EN_FLUIDE = {
   "Ignorer cette réponse préparée ? Vos retouches seront perdues.": "Dismiss this prepared reply? Your edits will be lost.",
   "Réponse préparée ignorée.": "Prepared reply dismissed.",
   "Filtrer par étape ou entreprise": "Filter by stage or company",
+  "Autres façons d'envoyer": "Other ways to send",
 };

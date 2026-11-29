@@ -3228,7 +3228,7 @@ html.clavier .barre-editeur-bas { display: none; }
   .wa.avec-fil .wa-fil:not(.wa-fil-vide):not(.fiche-fermee) { grid-template-columns: minmax(0, 1fr) 300px; }
   .wa-fil:not(.fiche-fermee) > .wa-fiche { display: flex; position: static; grid-column: 2; grid-row: 1 / -1; width: auto; box-shadow: none; z-index: auto; }
   .wa-fil > .wa-fiche-voile { display: none !important; }
-  .wa-fiche-fermer { display: none; }
+  .wa-fil .wa-fiche .wa-fiche-fermer { display: none; }
 } }
 /* D11 : la file « À faire » dans la colonne de droite quand aucune conversation n'est ouverte. */
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
@@ -3254,3 +3254,7 @@ html.clavier .barre-editeur-bas { display: none; }
   .wa .lien:hover { color: var(--teal-700); text-decoration-thickness: 2px; }
   .wa-fait:hover { border-color: var(--texte-2); }
 }
+/* WA-15 : ouverte depuis une conversation, la fenêtre du voucher n'a qu'un envoi principal ; le reste est replié. */
+.envoi-autres { flex: 1 0 100%; margin-top: 4px; }
+.envoi-autres > summary { display: inline-flex; align-items: center; min-height: var(--cible); cursor: pointer; font-weight: 600; color: var(--teal-700); }
+.envoi-autres > .actions { margin-top: 6px; }
