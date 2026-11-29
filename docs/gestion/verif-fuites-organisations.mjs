@@ -40,8 +40,10 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-ok(migrations.includes(MIG) && migrations.at(-1) === MIG, "la migration 156 est la dernière, sur une base vide");
-for (const f of migrations.filter((f) => f !== MIG)) await db.exec(lire(f));
+// Les migrations d'avant la 156 d'abord ; les suivantes (157 et plus, venues d'autres PR) sont jouées juste après la 156, dans l'ordre de mise en ligne.
+const num = (f) => parseInt(f.split("-")[1]);
+ok(migrations.includes(MIG), "la migration 156 passe avec les autres, sur une base vide");
+for (const f of migrations.filter((f) => num(f) < 156)) await db.exec(lire(f));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ent = {};
@@ -132,6 +134,8 @@ await db.exec(lire(MIG));
 ok(true, "la migration 156 passe");
 await db.exec(lire(MIG));
 ok(true, "… et se rejoue sans erreur");
+for (const f of migrations.filter((f) => num(f) > 156)) await db.exec(lire(f));
+ok(true, "les migrations suivantes passent après la 156");
 
 console.log("== recalculer_dossier : déclencheurs seulement ==");
 for (const k of ["marc", "anais"]) {
