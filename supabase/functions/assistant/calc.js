@@ -8,7 +8,7 @@
 // Un seul usage en service depuis le 19.11.2026 : « lire ». La rédaction de la réponse est retirée (Anaïs écrit ses réponses, décision de Jérémy) :
 // la fonction la refuse, l'écran n'a plus de bouton. Sa logique pure (promptRedaction, validerRedaction…) reste ici, testée, pour un retour éventuel.
 
-import { contexteDe, jourLocal, debutJourLocal } from "../_socle/contexte.js";
+import { contexteHistorique, jourLocal, debutJourLocal } from "../_socle/contexte.js";
 
 // Claude Haiku 5.5 pour lire (décision de Jérémy du 19.11.2026) : environ 0,01 $ par lecture à froid au lieu de 0,29 $ avec Opus 5.5, pour un
 // catalogue Secret d'environ 56 000 jetons. Au-delà de 100 000 jetons de prompt, Haiku passe à 0,50 $ / 2,50 $ par million : à surveiller si le
@@ -48,8 +48,8 @@ export const dateOrganisation = (ctx, d = new Date()) => jourLocal(ctx, d);
 export const debutJourOrganisation = (ctx, d = new Date()) => debutJourLocal(ctx, d);
 // Enveloppes gardées pour les appelants qui ne connaissent pas encore l'organisation (fonctions assistant, agent, améliorations, whatsapp) :
 // le repli historique de _socle/contexte.js, donc le même jour qu'avant le lot. À retirer quand chaque appelant passe son contexte.
-export const dateBangkok = (d = new Date()) => jourLocal(contexteDe(null), d);
-export const debutJourBangkok = (d = new Date()) => debutJourLocal(contexteDe(null), d);
+export const dateBangkok = (d = new Date()) => jourLocal(contexteHistorique(), d);
+export const debutJourBangkok = (d = new Date()) => debutJourLocal(contexteHistorique(), d);
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 export const jourSemaine = (iso) => JOURS[new Date(`${iso}T12:00:00Z`).getUTCDay()];
