@@ -11,6 +11,7 @@ import { servicesSuivantAdresse, fusionClients } from "../dossier-gestes-calc.mj
 import { aujourdhui } from "../calc.mjs";
 import { selecteurClient } from "./selecteur-client.mjs";
 import { dossiersAilleurs } from "../partage-clients-calc.mjs";
+import { civiliteImprimee } from "../documents-reglages-calc.mjs";
 
 // Fiche partagée par une autre entreprise (migration 46) : le sigle de son entreprise à côté du nom.
 const etiquette = (c) => {
@@ -19,12 +20,12 @@ const etiquette = (c) => {
 };
 
 function formulaireClient(client, apres) {
-  // Secret et Taxi n'ont pas de civilité : le champ n'apparaît pas et la valeur déjà enregistrée reste telle quelle (rien n'est imposé).
-  // En voyages sur mesure (ZTP), la civilité garde sa liste et sa première valeur par défaut.
+  // Une entreprise qui n'imprime pas de civilité (réglage `documents.civilite`, lot L7) : le champ n'apparaît pas et la valeur déjà
+  // enregistrée reste telle quelle (rien n'est imposé). Sinon, la civilité garde sa liste et sa première valeur par défaut.
   // Une fiche partagée par une autre entreprise (ZTP ouverte dans Secret) garde la forme de son entreprise : civilité, adresse postale.
   const etrangere = clientEtranger(client);
   const reglagesFiche = etrangere ? reglagesDe(client.entite_id) : reglages();
-  const sansCivilite = etrangere ? ["excursions", "taxi"].includes(reglagesFiche.fonctionnement) : modeExcursions();
+  const sansCivilite = !civiliteImprimee(reglagesFiche);
   const civilites = [...reglagesFiche.listes.civilites];
   if (client.civilite && !civilites.includes(client.civilite)) civilites.push(client.civilite);
   const civ = h("select", { id: "c-civ" }, sansCivilite ? [h("option", { value: client.civilite || "" }, client.civilite || "")] : civilites.map((x) => h("option", { value: x }, tr(x))));

@@ -1,0 +1,71 @@
+// Réglages des documents d'une entreprise (lot L7, migration 190) : ce que le code déduisait du modèle métier ou écrivait pour Zwald
+// devient un réglage lu ici, une fois. Logique pure, sans DOM, testée dans tests/gestion-l7-documents.test.js.
+//
+//   documents.langue        « fr » ou « en » : langue des mentions écrites par l'outil sur un document laissé en « langue principale »
+//                           (« pay on arrival », « Complimentary », libellé de licence) et de l'aperçu des réglages (MR-06, MR-07) ;
+//   documents.civilite      true : la civilité du client s'imprime devant son nom ;
+//   voucher.pickup_environ  true : l'heure d'un ramassage partagé s'imprime « around 08:00 » avec la phrase sur le chauffeur (PR 383) ;
+//   voucher.booking_direct  true : un transfert payé au chauffeur sans partenaire sort en « Booking confirmation » (le taxi indépendant) ;
+//   voucher.booking_image   image de fond de cette Booking confirmation (vide : aucune) ;
+//   voucher.booking_couleurs « apparence » : la Booking confirmation prend les couleurs de Réglages > Apparence (MR-05) ;
+//   voucher.whatsapp_responsable  le WhatsApp de la personne responsable qui reçoit les vouchers (ancienne clé `whatsapp_anais`) ;
+//   partenaires.seuil_marge marge en dessous de laquelle la liste des tarifs la montre en orange (AR-10).
+//
+// Une entreprise neuve reçoit ces clés de son modèle (modeles-metier.mjs), selon la langue de l'organisation. La migration 190 les écrit
+// pour les entreprises existantes avec la valeur que le code en déduisait. Tant qu'une entreprise n'a pas le bloc `documents` (démo locale
+// d'avant le lot, base pas encore reprise), le repli ci-dessous rend exactement ce que le code rendait : il se retire avec l'ancien écran.
+import { modeleDuFonctionnement, MODELE_DEFAUT } from "./modeles-metier.mjs";
+
+const MODELE_EXCURSIONS = "tour_agency";
+const modeleDe = (r) => modeleDuFonctionnement(r && r.fonctionnement).id;
+const bloc = (r, cle) => (r && r[cle] && typeof r[cle] === "object" ? r[cle] : {});
+// Réglages d'avant la migration 190 : pas de bloc `documents`.
+export const avant190 = (r) => !(r && r.documents && typeof r.documents === "object");
+
+// Ce que le code d'avant le lot déduisait du modèle métier (et la migration 190 écrit) : une seule fonction, retirée avec l'ancien écran.
+export function repli190(r) {
+  const horsSurMesure = modeleDe(r) !== MODELE_DEFAUT;
+  const excursions = modeleDe(r) === MODELE_EXCURSIONS;
+  return {
+    documents: { langue: horsSurMesure ? "en" : "fr", civilite: !horsSurMesure },
+    voucher: { pickup_environ: excursions, booking_direct: excursions, booking_image: excursions ? IMAGE_BOOKING_HISTORIQUE : "" },
+  };
+}
+// L'habillage de la Booking confirmation des transferts sans partenaire, tel qu'il s'imprimait. Une entreprise neuve n'en a pas.
+const IMAGE_BOOKING_HISTORIQUE = "assets/secret-lignes.png";
+
+const lu = (r, cle, sous) => {
+  const v = bloc(r, cle)[sous];
+  return v === undefined || v === null ? repli190(r)[cle][sous] : v;
+};
+
+export const langueDocuments = (r) => (["fr", "en"].includes(bloc(r, "documents").langue) ? bloc(r, "documents").langue : repli190(r).documents.langue);
+// La langue des mentions d'un document : la sienne s'il en a une, sinon celle de l'entreprise.
+export const langueDuDocument = (contenu, r) => (contenu && ["fr", "en"].includes(contenu.langue) ? contenu.langue : langueDocuments(r));
+export const civiliteImprimee = (r) => lu(r, "documents", "civilite") !== false;
+export const pickupEnviron = (r) => lu(r, "voucher", "pickup_environ") === true;
+export const bookingDirect = (r) => lu(r, "voucher", "booking_direct") === true;
+export const imageBookingDirect = (r) => String(lu(r, "voucher", "booking_image") || "");
+// Les variables de couleur de la Booking confirmation (feuille de style : --vt-bleu, --vt-cle, --vt-or…). null : celles de la feuille.
+export function couleursBooking(r) {
+  if (bloc(r, "voucher").booking_couleurs !== "apparence") return null;
+  const a = bloc(r, "apparence");
+  const fonce = couleurValide(a.couleur) || "#2f4858";
+  const clair = couleurValide(a.couleur_clair) || fonce;
+  return `--vt-bleu: ${fonce}; --vt-cle: ${fonce}; --vt-or: ${clair}; --vt-or-clair: #ffffff; --vt-bleu-pale: #ffffff`;
+}
+const couleurValide = (c) => (/^#[0-9a-f]{6}$/i.test(String(c || "").trim()) ? String(c).trim() : "");
+
+// Le WhatsApp de la personne responsable. La migration 190 recopie l'ancienne clé dans la nouvelle ; l'ancien écran de réglages, tant qu'il
+// tourne, n'écrit que l'ancienne : elle passe donc d'abord quand elle est remplie. Le nouvel écran écrit la nouvelle et vide l'ancienne.
+export const whatsappResponsable = (r) => String(bloc(r, "voucher").whatsapp_anais || bloc(r, "voucher").whatsapp_responsable || "").trim();
+
+export const SEUIL_MARGE_DEFAUT = 12;
+export function seuilMarge(r) {
+  const v = bloc(r, "partenaires").seuil_marge;
+  return v === "" || v === null || v === undefined || !Number.isFinite(Number(v)) ? SEUIL_MARGE_DEFAUT : Number(v);
+}
+
+// La devise d'un voucher, d'une booking ou de leur message : celle du dossier, de l'entreprise, puis de l'organisation. Jamais une devise
+// écrite dans le code : sans aucune, le montant s'imprime seul.
+export const deviseDe = (...sources) => sources.map((x) => String(x || "").trim()).find(Boolean) || "";

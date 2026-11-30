@@ -110,9 +110,15 @@ test("décision 8 : la ligne offerte s'imprime « Offert », « Complimentary »
   assert.match(source("document.mjs"), /l\.offert \? texteOffert\(enClient\)/);
 });
 
-test("« (à payer sur place) » : en anglais sur une facture de Secret ou de Taxi, même en langue principale", () => {
+test("« (à payer sur place) » : en anglais sur une facture de Secret ou de Taxi, même en langue principale", async () => {
   const doc = source("document.mjs");
-  assert.match(doc, /const enClient = en \|\| \(!c\.langue && \(reglagesDuJour\.fonctionnement === "excursions" \|\| reglagesDuJour\.fonctionnement === "taxi"\)\);/);
+  // Lot L7 : la langue des documents de l'entreprise (réglage `documents.langue`), avec le repli d'avant la migration 190 qui rend la même chose.
+  assert.match(doc, /const enClient = en \|\| langueDuDocument\(c, reglagesDuJour\) === "en";/);
+  const { langueDuDocument } = await import("../src/gestion/js/documents-reglages-calc.mjs");
+  for (const f of ["excursions", "taxi"]) assert.equal(langueDuDocument({ langue: "" }, { fonctionnement: f }), "en", f);
+  assert.equal(langueDuDocument({ langue: "" }, { fonctionnement: "sur_mesure" }), "fr");
+  assert.equal(langueDuDocument({ langue: "" }, { fonctionnement: "sur_mesure", documents: { langue: "en" } }), "en", "une agence sur mesure anglaise");
+  assert.equal(langueDuDocument({ langue: "" }, { fonctionnement: "taxi", documents: { langue: "fr" } }), "fr", "une agence de taxis française");
   assert.match(doc, /const TXT_PLACE = enClient\s*\?\s*\{ court: "pay on arrival"/);
 });
 

@@ -5,6 +5,7 @@ import { totaux, afficherSousTotal, formatMontant, formatDate, equivalents, lign
 import { h, markup, inline } from "./ui.mjs";
 import { LIBELLES_EN, phraseCgv, conditionsDocument, mentionTva } from "./defauts.mjs";
 import { reglagesDuDocument, paiementDuDocument, infoDevise, texteOffert } from "./documents-calc.mjs";
+import { langueDuDocument, civiliteImprimee } from "./documents-reglages-calc.mjs";
 
 const lignes = (texte) => (texte || "").split("\n").filter((l) => l.trim() !== "");
 
@@ -15,9 +16,9 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
   const t = totaux(c, recu);
   const e = reglages.emetteur;
   const en = c.langue === "en";
-  // Secret et Taxi écrivent à leurs clients en anglais, même quand le document reste en « langue principale » (leurs libellés sont anglais) :
-  // les mentions écrites ici (« pay on arrival », « Complimentary », licence) suivent, au lieu de sortir en français sur une facture anglaise.
-  const enClient = en || (!c.langue && (reglagesDuJour.fonctionnement === "excursions" || reglagesDuJour.fonctionnement === "taxi"));
+  // Les mentions écrites ici (« pay on arrival », « Complimentary », licence) suivent la langue du document, sinon la langue des documents
+  // de l'entreprise (réglage `documents.langue`, lot L7) : une entreprise qui écrit en anglais n'imprime pas de français sur sa facture.
+  const enClient = en || langueDuDocument(c, reglagesDuJour) === "en";
   // Document en anglais : textes fixes anglais des réglages (ceux de la langue principale ne sont pas touchés).
   const lb = en ? { ...LIBELLES_EN, ...(reglages.libelles_en || {}) } : reglages.libelles;
   const ap = reglages.apparence;
@@ -133,8 +134,9 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
   const centre = ap.entete === "centre";
   const refTexte = `${estFacture ? lb.ref_facture : lb.ref_devis} ${numero}`;
   const dateTexte = `${lb.date_emission} ${formatDate(doc.date_emission)}`;
-  // Secret et Taxi n'ont pas de civilité : une valeur laissée par l'ancien formulaire (« Madame » par défaut) ne s'imprime pas sur leurs documents.
-  const sansCivilite = reglages.fonctionnement === "excursions" || reglages.fonctionnement === "taxi";
+  // Civilité imprimée ou non : réglage `documents.civilite` de l'entreprise (lot L7). Sans civilité, une valeur laissée par l'ancien
+  // formulaire (« Madame » par défaut) ne s'imprime pas.
+  const sansCivilite = !civiliteImprimee(reglages);
   const nomClient = client ? [sansCivilite ? "" : client.civilite, [client.prenom, client.nom].filter(Boolean).join(" "), ...lignes(client.adresse)].filter(Boolean) : [];
 
   return h(
