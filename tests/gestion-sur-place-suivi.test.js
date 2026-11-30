@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { noteSurPlace, ligneDepuisPrestation, surPlacePossible } from "../src/gestion/js/partenaires-calc.mjs";
 import { contenuAvecService, contenuAvecReservation, ecartReservation, attenduDepuisFacture, descriptionService } from "../src/gestion/js/operations-calc.mjs";
 import { aVerifier } from "../src/gestion/js/a-verifier-calc.mjs";
-import { donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { totaux } from "../src/gestion/js/calc.mjs";
 
 const ajouterJours = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);

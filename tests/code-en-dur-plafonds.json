@@ -366,10 +366,7 @@
   },
   "src/gestion/js/defauts.mjs": {
    "TWINT": 1,
-   "PostFinance": 1,
-   "THB": 4,
-   "CHF": 11,
-   "Mook": 2
+   "PostFinance": 1
   },
   "src/gestion/js/demande-calc.mjs": {
    "THB": 2
@@ -456,10 +453,6 @@
   },
   "src/gestion/js/views/devis-carte.mjs": {
    "THB": 1
-  },
-  "src/gestion/js/views/dossier.mjs": {
-   "THB": 4,
-   "CHF": 2
   },
   "src/gestion/js/views/editeur.mjs": {
    "THB": 1
@@ -568,7 +561,7 @@
    "slug écrit": 4
   },
   "src/gestion/js/defauts.mjs": {
-   "slug écrit": 9
+   "slug écrit": 5
   },
   "src/gestion/js/demande-calc.mjs": {
    "slug écrit": 10
@@ -987,6 +980,13 @@
    },
    "docs/gestion/migration-166-nom-partenaire.sql": {
     "Zwald": 1
+   },
+   "docs/gestion/migration-171-images-entreprises.sql": {
+    "Lanta": 1,
+    "THB": 4,
+    "CHF": 10,
+    "TWINT": 2,
+    "PostFinance": 2
    }
   },
   "G1b": {
@@ -1017,6 +1017,10 @@
    },
    "docs/gestion/migration-178-preferences-notifications.sql": {
     "uuid": 3
+   },
+   "docs/gestion/migration-171-images-entreprises.sql": {
+    "slug écrit": 2,
+    "uuid": 1
    }
   },
   "G4": {},

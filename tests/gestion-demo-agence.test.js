@@ -47,3 +47,12 @@ test("démo agence : servie par ?demo=agence, à part de la démo d'Anaïs", () 
   const p = fs.readFileSync(new URL("../src/gestion/js/views/partenaires.mjs", import.meta.url), "utf8");
   assert.ok(!p.includes('modeTaxi() ? null : h("a", { class: "bouton secondaire", href: "#/trajets" }'));
 });
+
+test("MR-10 : des clients aux noms distincts, un seul doublon voulu pour montrer la fusion", () => {
+  const noms = d.clients.map((c) => `${c.prenom} ${c.nom}`);
+  const doublons = noms.filter((n, i) => noms.indexOf(n) !== i);
+  assert.equal(doublons.length, 1, doublons.join(", "));
+  const parClient = {};
+  for (const x of d.dossiers) parClient[x.client_id] = (parClient[x.client_id] || 0) + 1;
+  assert.ok(Math.max(...Object.values(parClient)) <= 5, "aucun client à six dossiers dans la recherche");
+});

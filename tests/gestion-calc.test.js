@@ -314,9 +314,13 @@ test("À faire : un trop-perçu apparaît, un dossier annulé ou juste soldé n'
 });
 
 test("conditions d'un document en anglais : version anglaise de la variante, sinon celle de départ si le texte n'a pas été modifié, sinon signalé", async () => {
-  const { conditionsDocument, mentionTva, COND_QR, COND_EMAIL, COND_QR_EN, COND_EMAIL_EN, CLOTURE_EN } = await import("../src/gestion/js/defauts.mjs");
+  const { conditionsDocument, mentionTva, CLOTURE_EN } = await import("../src/gestion/js/defauts.mjs");
+  const { COND_QR, COND_EMAIL, COND_QR_EN, COND_EMAIL_EN, TRADUCTIONS_ZTP } = await import("../src/gestion/js/demo-anais.mjs");
   const cloture = "Merci pour votre confiance !\nJe reste à votre disposition pour toute question ou demande supplémentaire.\nCordialement,";
-  const regl = { textes: { variantes: [{ id: "qr", corps: COND_QR, cloture }, { id: "email", corps: COND_EMAIL, cloture }, { id: "modifiee", corps: "Texte modifié par Anaïs", cloture: "Merci" }, { id: "traduite", corps: "FR", corps_en: "EN", cloture: "Merci", cloture_en: "Thanks" }] } };
+  // Lot L3 : la version anglaise de départ des conditions de ZTP vit dans ses réglages (traduction_depart, migration 171), plus dans le code.
+  const sansReprise = conditionsDocument({ textes: { variantes: [{ id: "qr", corps: COND_QR, cloture }] } }, { variante: "qr" }, true);
+  assert.deepEqual(sansReprise, { corps: COND_QR, cloture: CLOTURE_EN, manqueEn: true }, "une agence neuve qui écrirait le texte de ZTP n'en reçoit pas la traduction");
+  const regl = { textes: { variantes: [{ id: "qr", corps: COND_QR, cloture, traduction_depart: TRADUCTIONS_ZTP.qr }, { id: "email", corps: COND_EMAIL, cloture, traduction_depart: TRADUCTIONS_ZTP.email }, { id: "modifiee", corps: "Texte modifié par Anaïs", cloture: "Merci" }, { id: "traduite", corps: "FR", corps_en: "EN", cloture: "Merci", cloture_en: "Thanks" }] } };
   assert.deepEqual(conditionsDocument(regl, { variante: "qr" }, false), { corps: COND_QR, cloture, manqueEn: false }, "en français rien ne change");
   assert.deepEqual(conditionsDocument(regl, { variante: "qr" }, true), { corps: COND_QR_EN, cloture: CLOTURE_EN, manqueEn: false });
   assert.equal(conditionsDocument(regl, { variante: "email" }, true).corps, COND_EMAIL_EN);
