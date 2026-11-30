@@ -69,7 +69,7 @@ ok(isDeepStrictEqual(z("ztp").documents, { langue: "fr", civilite: true, reprise
 ok(z("secret").documents.langue === "en" && z("secret").documents.civilite === false && z("secret").voucher.booking_direct === true && z("secret").voucher.booking_image === "assets/secret-lignes.png", "Secret : anglais, sans civilité, Booking confirmation des transferts sans partenaire avec son image");
 ok(z("secret").voucher.textes.b_paiement_wise === T.HISTORIQUE_190.b_paiement_wise, "Secret : un texte fait d'espaces reçoit le texte d'avant");
 ok(z("taxi").voucher.textes.b_merci === "Merci écrit à la main", "Taxi : un texte écrit à la main est gardé");
-ok(z("taxi").voucher.whatsapp_responsable === "+66 00 000 0000" && z("taxi").voucher.whatsapp_anais === "+66 00 000 0000", "Taxi : WhatsApp de la responsable recopié, l'ancienne clé gardée");
+ok(!("whatsapp_responsable" in z("taxi").voucher) && R.whatsappResponsable(z("taxi")) === "+66 00 000 0000", "Taxi : l'ancienne clé du WhatsApp gardée telle quelle et lue, rien de recopié");
 ok(isDeepStrictEqual(apres["agence-test@00000000-0000-0000-0000-00000000b000"], avant["agence-test@00000000-0000-0000-0000-00000000b000"]), "une entreprise qui a déjà le bloc documents n'est pas touchée");
 ok(!R.bookingDirect(apres["agence-test@00000000-0000-0000-0000-00000000b000"]) && R.langueDocuments(apres["agence-test@00000000-0000-0000-0000-00000000b000"]) === "fr", "agence d'excursions française : français, pas de booking directe");
 // Les textes historiques de la migration sont ceux du code, mot pour mot.

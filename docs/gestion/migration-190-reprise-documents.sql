@@ -3,14 +3,14 @@
 -- Booking confirmation des transferts sans partenaire, son image ni l'heure « around » d'un ramassage partagé : il lit des réglages
 -- (src/gestion/js/documents-reglages-calc.mjs). Cette migration les écrit dans chaque entreprise existante avec la valeur que le code en
 -- déduisait (repli190, même règle) ; le rendu ne change donc pas. Elle écrit aussi, quand l'entreprise ne les avait pas changés, les textes
--- de booking d'avant le lot (HISTORIQUE_190 de textes-voucher.mjs) dont le défaut devient neutre, et recopie voucher.whatsapp_anais dans
--- voucher.whatsapp_responsable.
+-- de booking d'avant le lot (HISTORIQUE_190 de textes-voucher.mjs) dont le défaut devient neutre. Le WhatsApp de la personne responsable
+-- n'est pas recopié : le code lit l'ancienne clé tant qu'elle est remplie, le nouvel écran écrit la nouvelle et vide l'ancienne.
 -- Aucune organisation ni entreprise n'est nommée : toute entreprise sans bloc « documents » est reprise une fois, la règle est la même pour
 -- toutes. Une entreprise qui a déjà le bloc (créée par un modèle après le lot, ou déjà reprise) n'est pas touchée : la migration se rejoue
 -- sans effet. Ce qui a été changé (textes ajoutés avec leur valeur d'avant, voucher ou textes absents) est noté dans documents.reprise_190
 -- pour que le retour rende les réglages d'avant à l'octet.
--- Tolérante à l'ancien écran : l'ancien code ignore ces clés ; l'ancien écran de réglages qui écrit voucher.whatsapp_anais reste lu
--- (whatsappResponsable lit l'ancienne clé d'abord).
+-- Tolérante à l'ancien écran : l'ancien code ignore ces clés ; l'ancien écran de réglages qui écrit l'ancienne clé du WhatsApp reste lu
+-- (whatsappResponsable la lit d'abord).
 -- Mise en ligne : le nouvel écran d'abord (sans bloc « documents », il rend la même chose grâce à repli190), puis cette migration.
 -- Retour en arrière : docs/gestion/retour-190-reprise-documents.sql. Contrôle : docs/gestion/verif-reprise-documents.mjs.
 
@@ -36,7 +36,6 @@ declare
   }$h$::jsonb;
   avant jsonb := '{}'::jsonb;
   k text;
-  ancienne constant text := 'whatsapp_anais'; -- code-en-dur[Anaïs]: nom de la clé historique, lu pour la reprise
 begin
   if jsonb_typeof(v -> 'documents') = 'object' then
     return v;
@@ -47,9 +46,6 @@ begin
       textes := textes || jsonb_build_object(k, historique -> k);
     end if;
   end loop;
-  if coalesce(btrim(voucher ->> 'whatsapp_responsable'), '') = '' and coalesce(btrim(voucher ->> ancienne), '') <> '' then
-    voucher := voucher || jsonb_build_object('whatsapp_responsable', voucher -> ancienne);
-  end if;
   voucher := jsonb_build_object('pickup_environ', hors, 'booking_direct', hors, 'booking_image', case when hors then 'assets/secret-lignes.png' else '' end)
              || voucher || jsonb_build_object('textes', textes);
   return (case when jsonb_typeof(v) = 'object' then v else '{}'::jsonb end)
