@@ -562,7 +562,8 @@ export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}
   const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
   const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
   const depart = modele ? departModele(modele, { nom, devise }) : null;
-  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom } }, { langue: langueOrganisation() });
+  // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
+  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
   await etat.store.enregistrerReglages(e.id, base);
   // `tous_droits` (migration 38) n'est écrit que si la base a déjà la colonne : avant la migration, l'insertion échouerait.
   // Sans aucun rôle chargé (première entreprise d'un nouveau client), la base a forcément la colonne : les organisations (migration 42) viennent après.

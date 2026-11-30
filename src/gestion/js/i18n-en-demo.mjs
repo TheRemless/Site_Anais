@@ -14,4 +14,6 @@ export const EN_DEMO = {
   "En attente du paiement ({moyens}).": "Waiting for payment ({moyens}).",
   "En attente du paiement.": "Waiting for payment.",
   "En attente du paiement": "Awaiting payment",
+  // Bandeau du site (MR-04) : l'aide ne cite la mer que si le bandeau part sur « Mer et météo ».
+  "Information, fermeture de saison, nouveauté : choisissez un modèle, l'outil écrit le texte anglais.": "Information, season closing, something new: pick a template, the tool writes the English text.",
 };
