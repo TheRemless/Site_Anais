@@ -176,6 +176,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     return { demandes_site: demandes || [], bandeaux_site: bandeaux || [], site_disponible: demandes !== null && bandeaux !== null };
   }
 
+  // Options payantes de l'organisation (lot L8, migration 162), relues à chaque chargement avec l'organisation. Sans l'option, aucune
+  // requête vers les tables ou les fonctions qu'elle ouvre : la base les refuserait de toute façon (politiques restrictives).
+  // null : pas encore lues. Le premier chargement les lit avant la boîte ; un appel fait avant lui (aucun écran ne le fait) passe comme
+  // avant le lot et la base décide. L'éditeur lit toutes les organisations : l'option vaut si l'une d'elles l'a (ses propres lignes
+  // seules lui sont rendues).
+  let optionsLues = null;
+  const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
+  const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
+  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
+  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [] });
+
   // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
   // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
   // au lieu d'échouer. Les messages se lisent à l'ouverture d'une conversation (whatsappMessages), comme les documents d'un dossier.
@@ -471,7 +482,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     // Relecture ciblée de la boîte WhatsApp (conversations, propositions, réglage), sans les dossiers ni les clients. Les messages de la
     // conversation ouverte sont relus par l'écran à son redessin (whatsappMessages).
-    chargerWhatsApp: () => lireWhatsApp(),
+    chargerWhatsApp: () => (optionLue("whatsapp") ? lireWhatsApp() : Promise.resolve(sansWhatsApp())),
     // Les messages d'une conversation, les 500 plus récents, dans l'ordre d'envoi.
     // statut_envoi, erreur_envoi (migration 64) : relus sans eux tant que la migration n'est pas appliquée.
     // `inclure` (PR B, « aller au message ») : un message plus ancien que les 500 derniers est chargé quand même, avec une fenêtre autour de
@@ -995,16 +1006,19 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Mémoire de l'assistant (migration 186) ----
     // L'écran (administratrice de l'entreprise, RLS) : habitudes et souvenirs des clients, avec le nom du client. null sans la migration.
     async memoireLister(entiteId) {
+      if (!optionLue("assistant")) return [];
       const { data, error } = await sb.from("agent_memoire").select("id, entite_id, client_id, texte, source, user_id, cree_le, modifie_le, clients(prenom, nom)").eq("entite_id", entiteId).order("cree_le", { ascending: false }).limit(2000);
       if (error) return /agent_memoire|schema cache|does not exist/i.test(error.message || "") ? null : verifie({ data, error });
       return (data || []).map(({ clients: c, ...l }) => ({ ...l, client_nom: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "" }));
     },
     async memoireAjouter(entiteId, texte, clientId = null) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
       const { data, error } = await sb.rpc("memoire_ajouter", { p_entite: entiteId, p_texte: texte, p_client: clientId });
       if (error) throw new Error(error.message);
       return data;
     },
     async memoireModifier(id, texte) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
       const { data, error } = await sb.rpc("memoire_modifier", { p_id: id, p_texte: texte });
       if (error) throw new Error(error.message);
       return data;
@@ -1034,8 +1048,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { error } = await sb.rpc("regler_plafond_assistant", { plafond, seuil });
       if (error) throw new Error(error.message);
     },
+    // Options payantes (lot L8, migration 162). L'éditeur coche une option d'une organisation : la base vérifie qu'il est l'éditeur, écrit
+    // le journal et rend la nouvelle liste. Sans la migration, l'erreur le dit.
+    async reglerOptionOrganisation(organisationId, option, active) {
+      const { data, error } = await sb.rpc("regler_option_organisation", { p_org: organisationId, p_option: option, p_active: !!active });
+      if (error) throw new Error(fonctionAbsente(error) ? tr("La base n'a pas encore la migration 162.") : error.message);
+      return Array.isArray(data) ? data : [];
+    },
+    // Journal des options (éditeur seul) : les derniers changements, toutes organisations.
+    async journalOptions({ limite = 30 } = {}) {
+      let { data, error } = await sb.from("options_journal").select("id, organisation_id, option, avant, apres, par, par_nom, le").order("le", { ascending: false }).limit(limite);
+      if (colonneAbsente(error, "par_nom")) ({ data, error } = await sb.from("options_journal").select("id, organisation_id, option, avant, apres, par, le").order("le", { ascending: false }).limit(limite));
+      return error ? [] : data || [];
+    },
+    // Réglages de la plateforme (moyen de demander une option) : lus par tout compte connecté. Sans la migration : vides.
+    async plateformeReglages() {
+      const { data, error } = await sb.from("plateforme_reglages").select("cle, valeur");
+      return error ? {} : Object.fromEntries((data || []).map((l) => [l.cle, l.valeur]));
+    },
+    async reglerPlateforme(cle, valeur) {
+      const { error } = await sb.rpc("regler_plateforme", { p_cle: cle, p_valeur: valeur });
+      if (error) throw new Error(fonctionAbsente(error) ? tr("La base n'a pas encore la migration 162.") : error.message);
+    },
     // Demandes d'amélioration de l'outil (migration 56) : lues par les administratrices de l'entreprise. null tant que la table manque.
     async ameliorations(entiteId) {
+      if (!optionLue("ameliorations")) return [];
       const { data, error } = await sb.from("ameliorations").select("id, entite_id, carte_id, titre, texte, statut, issue_url, pr_url, sensible, cree_le, maj_le").eq("entite_id", entiteId).order("cree_le", { ascending: false }).limit(50);
       return error ? null : data || [];
     },
@@ -1148,6 +1185,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return data || { ok: false };
     },
     async agentReponsesNonVues() {
+      if (!optionLue("assistant")) return [];
       const { data, error } = await sb.from("agent_reponses_non_vues").select("conversation_id, entite_id, resultat, fini_le");
       return error ? [] : data || [];
     },
@@ -1157,6 +1195,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // Assistant IA (fonction « assistant ») : appelé avec la session de la personne, qui vérifie ses droits côté serveur.
     // Renvoie toujours un objet : la réponse, ou { erreur } avec le code rendu par la fonction (droit, limite, indisponible).
     async assistant(corps) {
+      if (!optionLue("assistant")) return { erreur: "option_inactive", option: "assistant" };
       const { data, error } = await sb.functions.invoke("assistant", { body: corps });
       if (!error) return data;
       try {
@@ -1296,6 +1335,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       const tables = ["entites", "profils", "roles", "membres", ...CHARGEES.filter((t) => relire || !CATALOGUE.includes(t))];
       // Toutes les lectures partent ensemble (elles étaient faites l'une après l'autre).
+      // WhatsApp attend l'organisation (une lecture courte, en même temps que les autres) : sans l'option, la boîte n'est pas demandée.
+      const organisationsLues = lireOrganisations();
       const [lues, resumeLignes, taches, reglagesLignes, site, organisations, partages, whatsapp] = await Promise.all([
         Promise.all(tables.map((t) => toutes(t))),
         toutes("dossiers_resume"),
@@ -1306,9 +1347,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         })(),
         toutes("reglages"),
         lireSite(),
-        lireOrganisations(),
+        organisationsLues,
         lirePartages(),
-        lireWhatsApp(),
+        organisationsLues.then((orgs) => {
+          optionsLues = optionsDe(orgs);
+          return optionLue("whatsapp") ? lireWhatsApp() : sansWhatsApp();
+        }),
       ]);
       tables.forEach((t, i) => (out[t] = lues[i]));
       out.organisations = organisations;
@@ -1621,5 +1665,62 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         for (let i = 0; i < nets.length; i += 200) verifie(await sb.from("documents_nets").upsert(nets.slice(i, i + 200)).select("document_id"));
       }
     },
+    // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
+    // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
+    // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
+    async champsDefinitions() {
+      const { data, error } = await sb.from("champs_definitions").select("*").order("objet").order("ordre").order("libelle");
+      if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return [];
+      return verifie({ data, error });
+    },
+    async enregistrerChamp(def) {
+      const { id, ...valeurs } = def;
+      if (id) return verifie(await sb.from("champs_definitions").update(valeurs).eq("id", id).select().single());
+      return verifie(await sb.from("champs_definitions").insert(valeurs).select().single());
+    },
+    async purgerChamp(id) {
+      return avecCode(await sb.rpc("purger_champ", { p_id: id }));
+    },
+    async importCorrespondance(objet) {
+      const { data, error } = await sb.from("imports_correspondances").select("correspondance").eq("objet", objet).maybeSingle();
+      if (error) return {};
+      return (data && data.correspondance) || {};
+    },
+    async importMemoriser(entiteId, objet, correspondance) {
+      avecCode(await sb.rpc("memoriser_correspondance", { p_entite: entiteId, p_objet: objet, p_correspondance: correspondance }));
+    },
+    async importCommencer({ entiteId, objet, fichier, empreinte, lignes }) {
+      return avecCode(await sb.rpc("commencer_import", { p_entite: entiteId, p_objet: objet, p_fichier: fichier, p_empreinte: empreinte, p_lignes: lignes }));
+    },
+    // Un lot de 500 lignes au plus. `importId` nul : essai (rien n'est écrit). Une coupure remonte avec `reseau` pour être reprise.
+    async importLot({ objet, entiteId, importId = null, lignes }) {
+      if (objet !== "clients") catalogueAChange = true;
+      let rep;
+      try {
+        rep = await sb.rpc(`importer_${objet}`, { p_entite: entiteId, p_import: importId, p_lignes: lignes });
+      } catch (e) {
+        throw Object.assign(new Error(e.message || String(e)), { reseau: true });
+      }
+      if (rep.error && !rep.error.code && /fetch|network/i.test(rep.error.message || "")) throw Object.assign(new Error(rep.error.message), { reseau: true });
+      return avecCode(rep);
+    },
+    async importTerminer(id) {
+      return avecCode(await sb.rpc("terminer_import", { p_import: id }));
+    },
+    async importAnnuler(id, { essai = false } = {}) {
+      if (!essai) catalogueAChange = true;
+      return avecCode(await sb.rpc("annuler_import", { p_import: id, p_essai: essai }));
+    },
+    async imports(entiteId) {
+      const { data, error } = await sb.from("imports").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(20);
+      if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return null;
+      return verifie({ data, error });
+    },
   };
+}
+
+// Import de tableurs (29.11.2026) : comme verifie(), le code SQL de l'erreur en plus (42501 : refus de droit).
+function avecCode({ data, error }) {
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return data;
 }

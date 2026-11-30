@@ -435,6 +435,10 @@ const INSTANT = {
   agent_brouillon_parti: "verrou", memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
   // Rencontre 384 × 385 : purge quotidienne du journal de la mémoire à un an (R385-08, cron-memoire-journal.sql), un instant.
   purger_journal_memoire: "purge",
+  // Import et champs de l'agence (migrations 187 à 189, PR 388) : horodatages d'action en UTC ; controler_champs reconnaît une ligne restaurée
+  // d'une sauvegarde à sa date de création de plus d'une minute (fenêtre par âge, aucun jour lu).
+  annuler_import: "horodatage", controler_champ_definition: "horodatage", controler_champs: "purge", memoriser_correspondance: "horodatage",
+  terminer_import: "horodatage",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
 const HORLOGE = /\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(|statement_timestamp\s*\(|transaction_timestamp\s*\(|localtimestamp|localtime|current_time|current_date|timeofday\s*\()|'now'/i;
@@ -471,6 +475,8 @@ const DYNAMIQUE = {
   sauvegarde_table: "format() sur un nom de schéma et de table (sauvegarde), sans horloge",
   whatsapp_rattacher: "format() sur des noms de table et de colonne (fusion de conversations), sans horloge",
   notifications_reveiller: "PR 382 (migration 177) : texte fixe, le || est dans les paramètres (jeton), sans horloge",
+  purger_champ: "PR 388 (migration 187) : format() sur un nom de table fixe (clients, dossiers ou reservations), sans horloge",
+  fiche_liee: "PR 388 (migration 188) : format() sur une table et une colonne lues dans pg_constraint (clés étrangères), sans horloge",
 };
 const dynNonListees = [...new Set(fns.filter((f) => DYNAMIQUE_RE.test(sansCommentaires(f.def))).map((f) => f.nom))].filter((n) => !DYNAMIQUE[n]);
 ok(dynNonListees.length === 0, "chaque fonction qui exécute du SQL construit est listée avec ce qu'elle construit" + (dynNonListees.length ? " ; manquent : " + dynNonListees.join(", ") : ""));

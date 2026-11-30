@@ -50,6 +50,9 @@
 
 .sheet .lignes { padding: 3.5mm 0 2.5mm; }
 .sheet .lignes.sous { padding: 2.5mm 0 3mm; }
+/* Le document ne suit pas l'interface : la marge haute venait de la classe .sous de app.css (6 px). Figée ici depuis que l'interface
+   passe au pas de 4 px (lot L12, R389-01), pour que la facture imprimée et le PDF ne bougent pas d'un pixel. */
+.sheet .lignes.sous { margin-top: 6px; }
 .sheet .ligne { padding: 0.45mm 0; }
 .sheet .desc { padding-left: 7.4mm; padding-right: 2mm; }
 .sheet .desc strong { font-weight: 700; font-size: 9.5pt; letter-spacing: 0.1em; }

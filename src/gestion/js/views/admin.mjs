@@ -11,6 +11,7 @@ import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
 import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs";
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
+import { sectionOptionsEditeur } from "./options-organisation.mjs";
 
 // Les refus d'invitation nomment le rôle d'administration comme l'organisation (L6).
 const messageInvitation = (code) => messageInvitationDe(code, organisation());
@@ -422,7 +423,7 @@ function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourC
       champ(tr("Message à envoyer, lien compris"), zone),
       // Lien d'un client (éditeur) : l'ouvrir soi-même connecterait l'éditeur au compte du client et compterait comme sa première connexion.
       pourClient ? h("p", { class: "bandeau-info", role: "note" }, tr("À envoyer au client sans l'ouvrir vous-même : ce lien connecte à son compte.")) : null,
-      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : tr("Le lien ne sert qu'une fois et expire vite (une heure si rien n'a été réglé dans Supabase) : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
+      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
       h(
         "div",
         { class: "actions" },
@@ -635,6 +636,8 @@ export function vueAdmin() {
     ),
     entites.length > 1 ? blocPartageClients(entites) : null,
     etat.moi && etat.moi.plateforme ? listeClientsPlateforme({ apres: rafraichir, admin: true }) : null,
+    // Options payantes des organisations (lot L8) : l'éditeur seul.
+    sectionOptionsEditeur(rafraichir),
     h(
       "section",
       null,
