@@ -383,6 +383,8 @@ if (NAVIGATEUR && typeof MutationObserver === "function" && document.addEventLis
     }).observe(document.body, { childList: true, subtree: true });
   };
   document.addEventListener("keydown", tenirFocus);
+  // Clic sur le fond d'une fenêtre (R389-07) : le navigateur ne déplace pas le focus vers <body> ; la fermeture le rend au déclencheur.
+  document.addEventListener("mousedown", (e) => e.target && e.target.classList && e.target.classList.contains("modal-fond") && e.preventDefault(), true);
   document.addEventListener("click", refuserOccupe, true);
   document.addEventListener("submit", refuserOccupe, true);
   if (document.body) demarrer();
