@@ -170,7 +170,12 @@ ok(complete.taux.eur === 1.058 && complete.listes.devises.includes("CHF") && com
 ok(!(await un("select 1 x from reglages r join entites e on e.id = r.entite_id where e.organisation_id = $1 and e.id not in (select entite_id from reglages)", [AUTRE])), "une autre organisation ne reçoit aucune ligne");
 
 // ---- Retour ----------------------------------------------------------------------------------------------------------------------
+// Secret : une règle changée dans Réglages après la migration et une sous-clé ajoutée plus tard à « options » restent (R395-08).
+await db.query(`update reglages set valeur = jsonb_set(jsonb_set(valeur, '{paiement_chauffeur,frais_pct}', '5'), '{options,autre}', 'true') where entite_id = $1`, [ent.secret]);
 await db.exec(lire("retour-171-images-entreprises.sql"));
+const secretRetour = await reglagesDe("secret");
+ok(secretRetour.paiement_chauffeur && secretRetour.paiement_chauffeur.frais_pct === 5 && secretRetour.options && secretRetour.options.autre === true, "retour : une valeur changée après la migration reste");
+ok(!("bandeau_site" in secretRetour) && !("exemples" in secretRetour) && !("moyens_attente" in (secretRetour.dossier || {})), "retour : les clés restées à la valeur de la reprise sont retirées");
 ok((await un("select count(*)::int n from pg_policies where schemaname = 'storage' and policyname like 'images : %'")).n === 0, "retour : politiques retirées");
 ok(!(await un("select 1 x from pg_proc where proname = 'entite_de_l_image'")), "aucune fonction ouverte aux connectés ajoutée, ni avant ni après le retour");
 const ztpRetour = await reglagesDe("ztp");
