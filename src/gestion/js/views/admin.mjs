@@ -423,7 +423,7 @@ function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourC
       champ(tr("Message à envoyer, lien compris"), zone),
       // Lien d'un client (éditeur) : l'ouvrir soi-même connecterait l'éditeur au compte du client et compterait comme sa première connexion.
       pourClient ? h("p", { class: "bandeau-info", role: "note" }, tr("À envoyer au client sans l'ouvrir vous-même : ce lien connecte à son compte.")) : null,
-      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : tr("Le lien ne sert qu'une fois et expire vite (une heure si rien n'a été réglé dans Supabase) : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
+      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
       h(
         "div",
         { class: "actions" },

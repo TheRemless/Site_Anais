@@ -3529,7 +3529,7 @@ export const EN = {
   "Retirer ces droits": "Remove these rights",
   "Tous les droits, calculés : un droit ajouté plus tard à l'outil arrive seul dans ce rôle, sans rien régler.": "All rights, calculated: a right added to the tool later arrives in this role by itself, with nothing to set.",
   "Message à envoyer, lien compris": "Message to send, link included",
-  "Le lien ne sert qu'une fois et expire vite (une heure si rien n'a été réglé dans Supabase) : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».": "The link works only once and expires soon (one hour if nothing was set in Supabase): send it right away. Expired? “Manage access”, then “Link to choose a password”.",
+  "Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».": "The link works only once and expires soon: send it right away. Expired? “Manage access”, then “Link to choose a password”.",
   "Par e-mail": "By email",
   "Par WhatsApp": "By WhatsApp",
   "Celle de son navigateur": "Their browser's language",
