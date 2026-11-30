@@ -95,7 +95,9 @@ export function majInertie() {
   if (!NAVIGATEUR || !document.body) return;
   const dessus = fenetreDuDessus();
   for (const el of document.body.children) {
-    const doit = Boolean(dessus) && el !== dessus && el.id !== "toasts" && !el.classList.contains("fond-sortant");
+    // Les zones d'annonce posées sur <body> (arrivée d'un message WhatsApp, mise en route, « tirer ») restent lues (R389-03).
+    const annonce = el.matches("[aria-live], [role=status], [role=alert]");
+    const doit = Boolean(dessus) && el !== dessus && el.id !== "toasts" && !annonce && !el.classList.contains("fond-sortant");
     if (doit && !el.inert) (el.inert = true, el.setAttribute("data-inerte-fenetre", ""));
     else if (!doit && el.hasAttribute("data-inerte-fenetre")) (el.inert = false, el.removeAttribute("data-inerte-fenetre"));
   }

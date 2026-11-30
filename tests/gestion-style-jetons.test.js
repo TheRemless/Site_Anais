@@ -118,3 +118,10 @@ test("documents : .sheet .lignes.sous garde sa marge de 6 px, quoi que devienne 
   const doc = fs.readFileSync(path.join(__dirname, "..", "src/gestion/css/document.css"), "utf8");
   assert.match(doc, /\.sheet \.lignes\.sous \{ margin-top: 6px; \}/);
 });
+
+// R389-03 : une fenêtre ouverte rend le reste de la page inerte, mais pas les zones d'annonce posées sur <body>.
+test("inertie : les zones d'annonce (aria-live, role status ou alert) restent hors de l'inertie", () => {
+  const m = fs.readFileSync(path.join(__dirname, "..", "src/gestion/js/mouvement.mjs"), "utf8");
+  assert.match(m, /el\.matches\("\[aria-live\], \[role=status\], \[role=alert\]"\)/);
+  assert.match(m, /!annonce/);
+});
