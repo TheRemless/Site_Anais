@@ -10,7 +10,7 @@ import { codeCourt, departModele } from "./modeles-metier.mjs";
 import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
 import { tr, definirLangue, langueStockee, estLangue, pretLangue } from "./i18n.mjs";
-import { exempleDe } from "./exemples.mjs";
+import { exempleDe, noterExemples } from "./exemples.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
 import { reglerCompagnies } from "./partenaires-calc.mjs";
 import { hotelConnu } from "./itineraire-calc.mjs";
@@ -225,6 +225,8 @@ function rebatir() {
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
   db.reglages = completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() });
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
+  // Exemples en gris de l'organisation (lot L3) : ceux de l'île si ses réglages le disent (exemples.mjs).
+  noterExemples(organisationActiveId(), db.reglages.exemples);
   etat.db = db;
   // « par X » se traduit « by X » pour les partenaires de l'entreprise et les compagnies de ses réglages (migration 43).
   reglerCompagnies([...(db.partenaires || []).map((p) => p.nom), ...(db.reglages.compagnies || [])]);
@@ -657,6 +659,8 @@ export const resumeDossierDans = (id) => {
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
   db.reglages = completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() });
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
+  // Exemples en gris de l'organisation (lot L3) : ceux de l'île si ses réglages le disent (exemples.mjs).
+  noterExemples(organisationActiveId(), db.reglages.exemples);
   return resume(d, db, db.reglages);
 };
 

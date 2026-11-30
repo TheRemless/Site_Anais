@@ -8,7 +8,7 @@ import { completerReglages, reglagesNeutre, MESSAGES_DEFAUT, conditionsDocument 
 import { repriseZwald, completerZwald, REPRISE_ZWALD, TRADUCTIONS_ZTP, COND_QR, COND_QR_EN } from "../src/gestion/js/demo-anais.mjs";
 
 const INSTANTANE = JSON.parse(fs.readFileSync(new URL("./instantanes/zwald-reglages-l3.json", import.meta.url)));
-const NOUVELLES = ["options", "paiement_chauffeur", "bandeau_site", "facture_locale"];
+const NOUVELLES = ["options", "paiement_chauffeur", "bandeau_site", "facture_locale", "exemples"];
 const sansNouvelles = (o) => {
   const c = structuredClone(o);
   for (const k of NOUVELLES) delete c[k];
@@ -21,7 +21,7 @@ test("réglages complétés de ZTP, Secret et Taxi identiques avec la reprise, p
   for (const [slug, brut] of Object.entries(INSTANTANE.brut)) {
     assert.deepEqual(sansNouvelles(completerZwald(brut)), INSTANTANE.complete[slug], slug);
     const apres = completerZwald(brut);
-    for (const k of NOUVELLES) assert.deepEqual(apres[k], { ...reglagesNeutre("fr")[k], ...REPRISE_ZWALD[k] }, `${slug} : ${k} vient de la reprise`);
+    for (const k of NOUVELLES) assert.deepEqual(apres[k], typeof REPRISE_ZWALD[k] === "string" ? REPRISE_ZWALD[k] : { ...reglagesNeutre("fr")[k], ...REPRISE_ZWALD[k] }, `${slug} : ${k} vient de la reprise`);
     assert.deepEqual(apres.dossier.moyens_attente, REPRISE_ZWALD.dossier.moyens_attente);
   }
 });

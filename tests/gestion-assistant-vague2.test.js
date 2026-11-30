@@ -128,7 +128,10 @@ test("AS-03 : « pickup at X » se lit X (et non « t X »), un lieu en deux mor
 
 test("AS-03 : les trois exemples de la conversation vide (lieux de la démo) aboutissent : planning, puis une carte de réponse", async () => {
   const { repondreDemo } = await import("../src/gestion/js/agent-demo.mjs");
-  const { exempleDe } = await import("../src/gestion/js/exemples.mjs");
+  const { exempleDe, noterExemples } = await import("../src/gestion/js/exemples.mjs");
+  const { REPRISE_ZWALD } = await import("../src/gestion/js/demo-anais.mjs");
+  // Lot L3 : l'organisation de démo a les exemples de l'île par ses réglages (reprise), comme etat.mjs les note à l'ouverture.
+  noterExemples("demo-organisation", REPRISE_ZWALD.exemples);
   const a = lire("src/gestion/js/views/agent.mjs");
   assert.match(a, /rendez-vous à \{lieu\} à 16:00[^"]*", \{ hotel: exemple\("hotel"\), lieu: exemple\("rendez_vous"\)/);
   const org = "demo-organisation";

@@ -328,6 +328,8 @@ export function reglagesNeutre(langue = "fr") {
     bandeau_site: { type: "", modele: "" },
     // Facture locale (la même facture dans la devise du pays) : la devise proposée d'office. Vide : la première autre devise de la liste.
     facture_locale: { devise: "" },
+    // Exemples en gris des champs (exemples.mjs) : vides = exemples neutres.
+    exemples: "",
   };
 }
 export const REGLAGES_NEUTRE = reglagesNeutre("fr");

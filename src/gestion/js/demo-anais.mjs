@@ -63,6 +63,8 @@ export const REPRISE_ZWALD = {
   bandeau_site: { type: "sea", modele: "sea-today" },
   // Facture locale (comptabilité du pays) : la devise proposée d'office.
   facture_locale: { devise: "THB" },
+  // Exemples en gris des champs : ceux de Koh Lanta (exemples.mjs).
+  exemples: "lanta",
 };
 // Liste des moyens d'une entreprise sur mesure de Zwald jamais enregistrée : la liste complète d'avant (avec TWINT et PostFinance).
 export const MOYENS_ZTP = ["virement", "wise", "paypal", "twint", "postfinance", "especes", "autre"];
