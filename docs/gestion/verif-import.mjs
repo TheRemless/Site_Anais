@@ -210,6 +210,8 @@ ok(rT.ok && rT.r.map((x) => x.statut).join(",") === "cree,cree,erreur,erreur,err
 const tour = await un("select p.prix_vente, p.details, n.net, n.net_enfant from prestations p join prestations_nets n on n.prestation_id = p.id where p.libelle = 'Tour du lac'");
 ok(Number(tour.prix_vente) === 120 && tour.details.enfant === 60 && Number(tour.net) === 90 && Number(tour.net_enfant) === 45, "prix de vente, prix enfant et nets enregistrés");
 await appel(TARIFS, "terminer_import", impT);
+ok((await comme(CATALOGUE, "select valeurs from imports_lignes where objet = 'tarifs'")).rows.length === 0 && (await comme(CATALOGUE, "select net from prestations_nets")).rows.length === 0, "sans le droit des nets, ni les nets ni les lignes d'import de tarifs ne se lisent (R388-02)");
+ok((await comme(TARIFS, "select valeurs from imports_lignes where objet = 'tarifs' and valeurs ? 'net'")).rows.length >= 1, "avec le droit des nets, les lignes de tarifs se lisent");
 
 // ---- Annulation ---------------------------------------------------------------------------------------------------------------
 console.log("Annuler un import :");

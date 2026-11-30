@@ -74,7 +74,10 @@ $$;
 drop policy if exists "lire les imports" on imports;
 create policy "lire les imports" on imports for select to authenticated using (a_permission(entite_id, case when objet = 'clients' then 'clients.lire' else 'partenaires.lire' end));
 drop policy if exists "lire les lignes d'import" on imports_lignes;
-create policy "lire les lignes d'import" on imports_lignes for select to authenticated using (a_permission(entite_id, case when objet = 'clients' then 'clients.lire' else 'partenaires.lire' end));
+-- Une ligne de tarif garde les nets écrits (pour savoir à l'annulation s'ils ont changé) : elle ne se lit qu'avec le droit des nets,
+-- comme prestations_nets (relecture R388-02). Une empreinte md5 ne suffirait pas : des nets de quelques chiffres se retrouvent en un instant.
+create policy "lire les lignes d'import" on imports_lignes for select to authenticated
+  using (a_permission(entite_id, case when objet = 'clients' then 'clients.lire' else 'partenaires.lire' end) and (objet <> 'tarifs' or a_permission(entite_id, 'partenaires.nets')));
 drop policy if exists "lire les correspondances" on imports_correspondances;
 create policy "lire les correspondances" on imports_correspondances for select to authenticated using (organisation_id = mon_organisation());
 
