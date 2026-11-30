@@ -2,6 +2,7 @@
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { donneesDemo, uid, REGLAGES_NEUTRE } from "./defauts.mjs";
+import { nettoyerSaisie } from "./essai-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
@@ -2342,7 +2343,8 @@ export function creer() {
       data.demandes_essai = data.demandes_essai || [];
       if (corps.controle_vide) return { ok: true };
       if (!data.demandes_essai.some((d) => d.cle_envoi === corps.cle) && data.demandes_essai.filter((d) => d.email === corps.email).length < 2) {
-        const { cle, controle_vide: _l, turnstile_token: _t, consentement: _c, ...champs } = corps;
+        const { cle, controle_vide: _l, turnstile_token: _t, consentement: _c, ...brut } = corps;
+        const champs = { ...brut, nom: nettoyerSaisie(brut.nom), agence: nettoyerSaisie(brut.agence), message: nettoyerSaisie(brut.message, { lignes: true }) };
         data.demandes_essai.unshift({ id: uid(), cree_le: new Date().toISOString(), ...champs, etat: "nouvelle", note: null, etat_le: new Date().toISOString(), cle_envoi: cle });
         sauve();
       }

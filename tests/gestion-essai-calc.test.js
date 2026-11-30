@@ -110,6 +110,17 @@ test("R393-12 : les durées promises à l'écran sont celles de la purge SQL", (
   assert.ok(lire("docs/gestion/cron-demandes-essai.sql").includes(`${traitee} jours`) && lire("docs/gestion/cron-demandes-essai.sql").includes(`${maximum} jours`));
 });
 
+test("R393-13 : la démo nettoie comme la fonction (contrôles, bidi, largeur nulle, retours à la ligne)", async () => {
+  const { nettoyerSaisie } = await import("../src/gestion/js/essai-calc.mjs");
+  const { texte } = await import("../supabase/functions/demande-essai/calc.js");
+  const essais = ["Nom\u0007 normal", "\u202Eevil\u200B", "a\u2028b", "  deux   espaces ", "<img src=x>", "L1\r\nL2\n\n\n\nL3\u0009fin", "\uFEFFdébut", "é".normalize("NFD")];
+  for (const e of essais) {
+    assert.equal(nettoyerSaisie(e), texte(e, 10_000, "x"), JSON.stringify(e));
+    assert.equal(nettoyerSaisie(e, { lignes: true }), texte(e, 10_000, "x", { lignes: true }), JSON.stringify(e));
+  }
+  assert.match(lire("src/gestion/js/store-local.mjs"), /message: nettoyerSaisie\(brut\.message, \{ lignes: true \}\)/);
+});
+
 test("aucun innerHTML ni insertAdjacentHTML dans les écrans d'essai", () => {
   for (const f of ["src/gestion/js/views/essai.mjs", "src/gestion/js/views/demandes-essai.mjs", "src/gestion/js/essai-calc.mjs"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lire(f)), f);
 });

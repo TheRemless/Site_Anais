@@ -22,6 +22,16 @@ export const nomEtat = (id) => (ETATS.find((e) => e.id === id) || ETATS[0]).nom;
 export const aTraiter = (d) => d.etat === "nouvelle" || d.etat === "rappelee";
 
 // Même règle que la fonction : pas d'espace ni de caractère de balise ou de liste dans une adresse.
+// Même nettoyage que la fonction demande-essai (calc.js, texte()) : la démonstration garde ce que la production garderait (R393-13).
+// Caractères de contrôle et de mise en forme invisibles retirés, espaces resserrés ; `lignes` garde les retours à la ligne (message).
+const CONTROLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+export function nettoyerSaisie(v, { lignes = false } = {}) {
+  if (typeof v !== "string") return v ?? null;
+  const s = v.normalize("NFC").replace(/\r\n?/g, "\n").replace(CONTROLE, "");
+  const propre = lignes ? s.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim() : s.replace(/\s+/g, " ").trim();
+  return propre || null;
+}
+
 const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/;
 const E164 = /^\+[1-9]\d{6,14}$/;
 const longueur = (s) => Array.from(String(s || "")).length;
