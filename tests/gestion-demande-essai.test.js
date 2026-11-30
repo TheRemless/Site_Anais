@@ -51,7 +51,7 @@ function monde({ config = { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAs
   return { gerer, lignes, appels };
 }
 const poster = (gerer, corps, { origine = OUTIL, type = "application/json", ip = "203.0.113.7", entetes = {} } = {}) =>
-  gerer(new Request("https://fn.example/demande-essai", { method: "POST", headers: { origin: origine, "content-type": type, "cf-connecting-ip": ip, ...entetes }, body: typeof corps === "string" ? corps : JSON.stringify(corps) }));
+  gerer(new Request("https://fn.example/demande-essai", { method: "POST", headers: { origin: origine, "content-type": type, ...(ip ? { "cf-connecting-ip": ip } : {}), ...entetes }, body: typeof corps === "string" ? corps : JSON.stringify(corps) }));
 const json = async (r) => ({ status: r.status, corps: await r.json(), cors: r.headers.get("access-control-allow-origin") });
 
 test("envoi normal : écrite, réponse « reçue », numéro mis en E.164, IP jamais gardée en clair, éditeur prévenu sans donnée personnelle", async () => {
@@ -72,7 +72,7 @@ test("envoi normal : écrite, réponse « reçue », numéro mis en E.164, IP ja
   assert.equal(n.lien, "#/demandes-essai");
   const textes = JSON.stringify([n.texte("fr"), n.texte("en"), n.donnees || {}]);
   for (const v of ["Fictive", "prospect", "+66", "TH", "Bonjour"]) assert.ok(!textes.includes(v), v);
-  assert.equal(m.appels.journal.length, 0);
+  assert.deepEqual(m.appels.journal, ['demande-essai : en-têtes d\'adresse présents {"cf-connecting-ip":true,"x-real-ip":false,"x-forwarded-for":false}'], "la présence seule, une fois");
 });
 
 test("double clic : la même clé d'envoi deux fois ne donne qu'une demande et la même réponse", async () => {
@@ -178,6 +178,15 @@ test("lecture stricte : chaque champ faux est refusé avec son nom, jamais sa va
   assert.equal(m.lignes.length, 0);
   assert.equal(m.appels.cloudflare.length, 0, "rien n'est vérifié chez Cloudflare pour une demande mal formée");
   assert.equal(m.appels.journal.length, 0, "rien n'est écrit au journal pour une demande mal formée");
+});
+
+test("R393-03 : sans aucun en-tête d'adresse, les envois partagent un seau commun et le quota par appareil s'applique", async () => {
+  const m = monde();
+  const codes = [];
+  for (let i = 0; i < 6; i++) codes.push((await poster(m.gerer, demande({ email: `sans-ip${i}@example.invalid` }), { ip: null })).status);
+  assert.deepEqual(codes, [200, 200, 200, 429, 429, 429]);
+  assert.ok(m.lignes.every((l) => /^[0-9a-f]{32}$/.test(l.ip)), "toujours une empreinte, jamais null");
+  assert.deepEqual(m.appels.journal, ['demande-essai : en-têtes d\'adresse présents {"cf-connecting-ip":false,"x-real-ip":false,"x-forwarded-for":false}'], "une seule ligne par instance, sans valeur");
 });
 
 test("clé Turnstile illisible dans Vault : « indisponible », jamais « vérification » (le prospect n'y peut rien)", async () => {

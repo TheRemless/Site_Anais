@@ -15,6 +15,8 @@ import { notifier as notifierParDefaut } from "../_socle/notifier.js";
 // base() : un client Supabase (clé de service). env : { origines, sel }. attendre(promesse) : garder la fonction en vie après la réponse.
 export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, attendre = null, journal = console, notifier = notifierParDefaut }) {
   const ORIGINES = lireOrigines(env.origines);
+  const ENTETES_ADRESSE = ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"];
+  let entetesNotes = false;
   if (!ORIGINES.length) journal.error("demande-essai : INVITATION_ORIGINES vide, toute requête est refusée");
 
   function entetes(origine) {
@@ -124,6 +126,12 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
     const cfg = configPublique(await configuration(db));
     if (!cfg.pret) return repondre(REPONSES.fermee, origine);
     const ip = adresseIP(req.headers);
+    // R393-03 : quel en-tête d'adresse la plateforme pose et écrase devant la fonction n'est pas encore prouvé. Une fois par instance, le
+    // journal dit lesquels sont PRÉSENTS (oui ou non, jamais leur valeur), pour le vérifier sur le projet avant l'ouverture.
+    if (!entetesNotes) {
+      entetesNotes = true;
+      (journal.warn || journal.error).call(journal, "demande-essai : en-têtes d'adresse présents", JSON.stringify(Object.fromEntries(ENTETES_ADRESSE.map((n) => [n, req.headers.has(n)]))));
+    }
     const verifie = await turnstileOk(db, lu.jeton, ip, origine);
     if (verifie === "cle") return repondre(REPONSES.indisponible, origine);
     if (verifie !== "ok") return repondre(REPONSES.verification, origine);
@@ -133,7 +141,8 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
     }
 
     try {
-      const ipEmpreinte = ip ? await empreinte(ip) : null;
+      // Sans adresse lisible, la demande compte dans un seau commun au lieu d'échapper au quota par appareil (R393-03).
+      const ipEmpreinte = await empreinte(ip || "adresse-inconnue");
       const { data, error } = await db.rpc("deposer_demande_essai", { p_demande: lu.demande, p_ip: ipEmpreinte, p_cle: lu.cle });
       if (error) throw Object.assign(new Error("depot"), { code: error.code || "" });
       const resultat = data && data.resultat;
