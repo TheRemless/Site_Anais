@@ -109,6 +109,19 @@ test("caractère nul ou de contrôle loin dans un CSV, ou &#0; dans un XLSX : re
   assert.deepEqual([...x.lignes[0]], ["Nom"]);
 });
 
+test("XLSX : la première feuille visible est lue, pas une feuille masquée placée avant elle, et son nom est rendu (R388-12)", async () => {
+  const { lireFichier } = await imp();
+  const masquee = {
+    ...XLSX,
+    "xl/workbook.xml": '<workbook xmlns:r="r"><sheets><sheet name="Brouillon" sheetId="1" state="hidden" r:id="rId1"/><sheet name="Clients &amp; co" sheetId="2" r:id="rId7"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/cachee.xml"/><Relationship Id="rId7" Type="worksheet" Target="worksheets/feuille.xml"/></Relationships>',
+    "xl/worksheets/cachee.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>LIGNE CACHEE</t></is></c></row></sheetData></worksheet>',
+  };
+  const lu = await lireFichier(zip(masquee));
+  assert.equal(lu.lignes[0][0], "Prénom");
+  assert.equal(lu.feuille, "Clients & co");
+});
+
 test("correspondance devinée par les en-têtes en français et en anglais, la retenue d'abord, chaque champ une fois", async () => {
   const { devinerCorrespondance, obligatoiresManquants, correspondanceARetenir } = await imp();
   assert.deepEqual(devinerCorrespondance(["Prénom", "Nom", "Téléphone portable", "E-mail", "Hôtel", "Remarques", "Divers"], "clients"), ["prenom", "nom", "telephone", "email", "adresse", "notes", ""]);

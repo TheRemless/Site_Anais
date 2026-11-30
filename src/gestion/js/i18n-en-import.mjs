@@ -200,6 +200,7 @@ export const EN_IMPORT = {
   "{fichier} : {lignes}, {format}. Chaque colonne va dans un champ de l'outil, ou n'est pas importée. Vos choix sont retenus pour le prochain fichier.": "{fichier}: {lignes}, {format}. Each column goes into a field of the tool, or is not imported. Your choices are kept for the next file.",
   "{n} ligne": "{n} row",
   "colonne vide": "empty column",
+  "Feuille lue : {feuille}.": "Sheet read: {feuille}.",
   "Indicatif des numéros locaux": "Country code for local numbers",
   "Pour les numéros écrits sans indicatif (079…, 06…). Rien n'est deviné : laissé vide, ces lignes sont en erreur.": "For numbers written without a country code (079…, 06…). Nothing is guessed: left empty, these rows are errors.",
   "Autre fichier": "Another file",

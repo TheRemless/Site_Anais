@@ -234,7 +234,10 @@ export async function lireXlsx(octets) {
   const budget = { reste: PLAFONDS.decompresse };
   const classeur = (await extraire(o, z["xl/workbook.xml"], budget)) || "";
   const rels = (await extraire(o, z["xl/_rels/workbook.xml.rels"], budget)) || "";
-  const premiere = (classeur.match(/<sheet\s[^>]*r:id="([^"]+)"/) || [])[1];
+  // La première feuille visible : une feuille masquée (brouillon, calculs) placée en premier n'est pas celle qu'on veut importer (R388-12).
+  const feuilles = [...classeur.matchAll(/<sheet\s([^>]*)\/?>/g)].map((m) => ({ id: (m[1].match(/r:id="([^"]+)"/) || [])[1], nom: decoderXml((m[1].match(/\bname="([^"]*)"/) || [])[1] || ""), masquee: /\bstate="(hidden|veryHidden)"/.test(m[1]) }));
+  const visible = feuilles.find((f) => !f.masquee) || feuilles[0] || {};
+  const premiere = visible.id;
   const cible = premiere && (rels.match(new RegExp(`<Relationship\\s[^>]*Id="${premiere}"[^>]*Target="([^"]+)"`)) || rels.match(new RegExp(`<Relationship\\s[^>]*Target="([^"]+)"[^>]*Id="${premiere}"`)) || [])[1];
   const chemin = cible ? (cible.startsWith("/") ? cible.slice(1) : `xl/${cible}`) : "xl/worksheets/sheet1.xml";
   const feuille = await extraire(o, z[chemin] || z["xl/worksheets/sheet1.xml"], budget);
@@ -267,7 +270,7 @@ export async function lireXlsx(octets) {
     lignes.push(ligne);
     if (lignes.length > PLAFONDS.lignes + 2) break;
   }
-  return lignes.filter((l) => l.some((x) => String(x).trim() !== ""));
+  return Object.assign(lignes.filter((l) => l.some((x) => String(x).trim() !== "")), { feuille: visible.nom || "" });
 }
 
 // Fichier → { lignes, format, encodage }. XLSX reconnu à sa signature zip, le reste lu comme du texte. Erreur : { erreur: code }.
@@ -276,7 +279,10 @@ export async function lireFichier(octets, nom = "") {
   if (o.length > PLAFONDS.octets) return { erreur: "trop_gros" };
   if (!o.length) return { erreur: "vide" };
   try {
-    if (o[0] === 0x50 && o[1] === 0x4b) return { lignes: await lireXlsx(o), format: "XLSX", encodage: "" };
+    if (o[0] === 0x50 && o[1] === 0x4b) {
+      const lignes = await lireXlsx(o);
+      return { lignes, format: "XLSX", encodage: "", feuille: lignes.feuille };
+    }
     if (/\.(xls|numbers|ods)$/i.test(nom) || (o[0] === 0xd0 && o[1] === 0xcf)) return { erreur: "format" };
     const { texte, encodage } = decoderOctets(o);
     if (/\u0000/.test(texte.slice(0, 2000))) return { erreur: "format" };

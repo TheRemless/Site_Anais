@@ -276,7 +276,7 @@ export async function vueImport() {
       "section",
       { class: "import-etape", "aria-labelledby": "import-t2" },
       h("h2", { id: "import-t2", tabindex: "-1" }, tr("2. Les colonnes")),
-      h("p", { class: "aide" }, tr("{fichier} : {lignes}, {format}. Chaque colonne va dans un champ de l'outil, ou n'est pas importée. Vos choix sont retenus pour le prochain fichier.", { fichier: s.fichier.nom, lignes: pluriel(s.donnees.length, N_("{n} ligne"), N_("{n} lignes")), format: [s.lu.format, s.lu.encodage].filter(Boolean).join(" ") })),
+      h("p", { class: "aide" }, tr("{fichier} : {lignes}, {format}. Chaque colonne va dans un champ de l'outil, ou n'est pas importée. Vos choix sont retenus pour le prochain fichier.", { fichier: s.fichier.nom, lignes: pluriel(s.donnees.length, N_("{n} ligne"), N_("{n} lignes")), format: [s.lu.format, s.lu.encodage].filter(Boolean).join(" ") }), s.lu.feuille ? ` ${tr("Feuille lue : {feuille}.", { feuille: s.lu.feuille })}` : null),
       h("ul", { class: "import-colonnes" }, s.entetes.map((e, i) => h("li", { class: "import-colonne" }, h("div", { class: "import-colonne-texte" }, h("label", { for: `import-col-${i}` }, e), h("span", { class: "aide" }, exemples(i).map((x) => (x.length > 40 ? `${x.slice(0, 40)}…` : x)).join(" · ") || tr("colonne vide"))), selects[i]))),
       avecTel ? champ(tr("Indicatif des numéros locaux"), indicatif, tr("Pour les numéros écrits sans indicatif (079…, 06…). Rien n'est deviné : laissé vide, ces lignes sont en erreur.")) : null,
       avecTel ? infoIndicatif : null,
