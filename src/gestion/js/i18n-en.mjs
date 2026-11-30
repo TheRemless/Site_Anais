@@ -4819,6 +4819,6 @@ import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // text
 import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
 for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;
 
-// Démo, défauts et textes neutres (lot L3) : traductions à part, ajoutées sans remplacer une clé déjà là.
-import { EN_DEMO } from "./i18n-en-demo.mjs";
-for (const [k, v] of Object.entries(EN_DEMO)) if (!(k in EN)) EN[k] = v;
+// Textes neutres du lot L3 (défauts, fiche dossier) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_NEUTRE_L3 } from "./i18n-en-neutre-l3.mjs";
+for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;

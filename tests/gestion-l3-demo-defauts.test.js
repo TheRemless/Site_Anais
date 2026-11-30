@@ -79,3 +79,11 @@ test("bandeau du site : « Information » proposé d'office, « Mer et météo �
   assert.deepEqual(bandeauDepart(completerZwald({ fonctionnement: "excursions" })), { type: "sea", modele: "sea-today" });
   assert.equal(bandeauDepart({ bandeau_site: { modele: "inconnu", type: "inconnu" } }).type, "info");
 });
+
+test("R395-09 : les traductions du lot L3 chargées en production ne portent pas « demo » dans leur nom", async () => {
+  const fs = await import("node:fs");
+  assert.ok(!fs.existsSync(new URL("../src/gestion/js/i18n-en-demo.mjs", import.meta.url)));
+  const { EN_NEUTRE_L3 } = await import("../src/gestion/js/i18n-en-neutre-l3.mjs");
+  const { EN } = await import("../src/gestion/js/i18n-en.mjs");
+  for (const k of Object.keys(EN_NEUTRE_L3)) assert.ok(k in EN, k);
+});
