@@ -5,6 +5,9 @@
 -- Valable aussi après une redéfinition des gardes (L10, migration 167) : seul le texte greffé est retiré, le reste de la définition en place reste.
 begin;
 
+-- La 192 (mémoire) s'appuie sur option_active : son retour passe avant celui-ci.
+do $g$ begin if to_regproc('option_assistant_memoire') is not null then raise exception 'Jouer d''abord retour-192-option-memoire.sql'; end if; end $g$;
+
 do $$
 declare
   t text;
@@ -17,8 +20,7 @@ begin
     ('agent_conversations', 'assistant'), ('agent_messages', 'assistant'), ('agent_cartes', 'assistant'),
     ('agent_fichiers', 'assistant'), ('agent_apprentissages', 'assistant'), ('agent_brouillons', 'assistant'),
     ('agent_arrets', 'assistant'), ('agent_reponses_non_vues', 'assistant'), ('assistant_retouches', 'assistant'),
-    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant'),
-    ('agent_memoire', 'assistant'), ('agent_memoire_journal', 'assistant')
+    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant')
   ) v(t, o) loop
     if to_regclass('public.' || t) is not null then
       execute format('drop policy if exists %I on %I', 'option ' || o, t);
@@ -37,8 +39,7 @@ begin
     ('whatsapp_peut(uuid,text)', 'and a_permission(e, p)', 'and option_active(organisation_de(e), ''whatsapp'') and a_permission(e, p)'),
     ('whatsapp_lit_pour(uuid,uuid)', 'select exists (', 'select option_active(p_org, ''whatsapp'') and exists ('),
     ('agent_ma_conversation(uuid)', 'where a.id = c and a_permission(', 'where a.id = c and option_active(organisation_de(a.entite_id), ''assistant'') and a_permission('),
-    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists ('),
-    ('memoire_pour_assistant(uuid[],uuid[],boolean)', 'and a_permission(e, ''partenaires.lire'')', 'and a_permission(e, ''partenaires.lire'') and option_active(organisation_de(e), ''assistant'')')
+    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists (')
   ) v(fn, ancre, greffe) loop
     continue when to_regprocedure(g.fn) is null;
     def := pg_get_functiondef(to_regprocedure(g.fn));
@@ -48,15 +49,6 @@ begin
 end
 $do$;
 
--- Mémoire de l'assistant : le déclencheur part.
-do $do$
-begin
-  if to_regclass('public.agent_memoire') is not null then
-    execute 'drop trigger if exists option_assistant_memoire on agent_memoire';
-  end if;
-end
-$do$;
-drop function if exists option_assistant_memoire();
 
 drop function if exists regler_plateforme(text, jsonb);
 drop table if exists plateforme_reglages;

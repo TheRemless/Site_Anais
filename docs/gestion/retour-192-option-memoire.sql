@@ -1,0 +1,27 @@
+-- Retour en arrière de la migration 192 : la mémoire de l'assistant ne dépend plus de l'option. Politiques et déclencheur retirés, les deux
+-- greffes enlevées (memoire_pour_assistant et memoire_controler redeviennent celles de la 186 au caractère près). Aucune donnée touchée.
+-- À jouer avant retour-162-option-active.sql. Rejouable.
+begin;
+
+drop policy if exists "option assistant" on agent_memoire;
+drop policy if exists "option assistant" on agent_memoire_journal;
+drop trigger if exists option_assistant_memoire on agent_memoire;
+drop function if exists option_assistant_memoire();
+
+do $do$
+declare
+  g record;
+  def text;
+begin
+  for g in select * from (values
+    ('memoire_pour_assistant(uuid[],uuid[],boolean)', 'and a_permission(e, ''partenaires.lire'')', 'and a_permission(e, ''partenaires.lire'') and option_active(organisation_de(e), ''assistant'')'))
+  ) v(fn, ancre, greffe) loop
+    continue when to_regprocedure(g.fn) is null;
+    def := pg_get_functiondef(to_regprocedure(g.fn));
+    continue when position(g.greffe in def) = 0;
+    execute replace(def, g.greffe, g.ancre);
+  end loop;
+end
+$do$;
+
+commit;

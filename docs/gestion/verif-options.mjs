@@ -30,26 +30,37 @@ alter default privileges in schema public grant execute on functions to anon, au
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const M162 = "migration-162-option-active.sql";
 const R162 = "retour-162-option-active.sql";
+const M192 = "migration-192-option-memoire.sql";
+const R192 = "retour-192-option-memoire.sql";
+const NOTRES = [M162, M192];
 
 const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-ok(migrations.includes(M162), "la migration 162 est dans la liste");
-// Ordre des numéros (base neuve, CI des autres contrôles) : la 162 passe avant la 186, puis se rejoue après elle sans erreur.
+ok(NOTRES.every((m) => migrations.includes(m)), "les migrations 162 et 192 sont dans la liste");
+// Gardes greffées et leur état de référence : la mémoire (192) en a deux.
+const GARDES = ["whatsapp_peut", "whatsapp_lit_pour", "agent_ma_conversation", "agent_membre_de", "reessayer_agent_reponse", "memoire_pour_assistant", "memoire_controler"];
+const verrouMemoire = async (base) => ({
+  politiques: (await base.query("select count(*)::int n from pg_policies where tablename in ('agent_memoire', 'agent_memoire_journal') and policyname = 'option assistant' and permissive = 'RESTRICTIVE'")).rows[0].n,
+  declencheur: (await base.query("select count(*)::int n from pg_trigger where tgname = 'option_assistant_memoire'")).rows[0].n,
+  lecture: /option_active/.test((await base.query("select pg_get_functiondef('memoire_pour_assistant(uuid[],uuid[],boolean)'::regprocedure) d")).rows[0].d),
+  controle: /option_active/.test((await base.query("select pg_get_functiondef('memoire_controler(uuid,uuid,text,uuid)'::regprocedure) d")).rows[0].d),
+});
+// Ordre des numéros (base neuve, Gestion-Test par base-recette.sh), sans aucun rejeu : le verrou de la mémoire est posé (R390-04).
 {
   const neuve = new PGlite();
   await neuve.exec(harnais);
   await neuve.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
   for (const f of migrations) await neuve.exec(lire(f));
-  await neuve.exec(lire(M162));
-  ok(true, "ordre des numéros : la 162 passe, puis se rejoue après toutes les autres");
+  const v = await verrouMemoire(neuve);
+  ok(v.politiques === 2 && v.declencheur === 1 && v.lecture && v.controle, `ordre des numéros, sans rejeu : mémoire verrouillée (${JSON.stringify(v)})`);
+  for (const f of GARDES.slice(0, 5)) ok(/option_active/.test((await neuve.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows[0].d), `ordre des numéros : ${f} greffée`);
   await neuve.close();
 }
-// Ordre de production (29.11.2026) : toutes les autres migrations sont en ligne, la 162 arrive après elles.
+// Ordre de production (29.11.2026) : toutes les autres migrations sont en ligne, la 162 puis la 192 arrivent après elles.
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((x) => x !== M162)) await db.exec(lire(f));
-// Les définitions d'aujourd'hui, que le retour arrière doit rendre à l'identique.
-const GARDES = ["whatsapp_peut", "whatsapp_lit_pour", "agent_ma_conversation", "agent_membre_de", "memoire_pour_assistant"];
+for (const f of migrations.filter((x) => !NOTRES.includes(x))) await db.exec(lire(f));
+// Les définitions d'aujourd'hui, que les retours arrière doivent rendre à l'identique.
 const photo = async () => ({
   fonctions: Object.fromEntries(await Promise.all(GARDES.map(async (f) => [f, (await db.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows.map((r) => r.d).join("\n")]))),
   politiques: (await db.query("select tablename, policyname, permissive, cmd, qual, with_check from pg_policies order by 1, 2")).rows,
@@ -57,10 +68,12 @@ const photo = async () => ({
   contrainte: (await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'organisations_options_check'")).rows[0].d,
 });
 const aujourdhui = await photo();
-ok(aujourdhui.fonctions.memoire_pour_assistant.length > 0, "la mémoire de l'assistant (migration 186) est là avant la 162");
-await db.exec(lire(M162));
-await db.exec(lire(M162));
-ok(true, "la migration 162 passe après toutes les autres et se rejoue sans erreur");
+ok(GARDES.every((f) => aujourdhui.fonctions[f].length > 0), "les sept gardes existent avant la 162");
+for (const m of NOTRES) {
+  await db.exec(lire(m));
+  await db.exec(lire(m));
+}
+ok(true, "les migrations 162 puis 192 passent après toutes les autres et se rejouent sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(role, userId, sql, params = []) {
@@ -169,6 +182,9 @@ async function passerMatrice(etiquette) {
       // Mémoire de l'assistant (186) : lecture par l'Assistant et ajout depuis l'écran, avec l'option seulement.
       const lecteurMem = (nomRole === "administratrice" || nomRole === "employé") && a("assistant");
       caseM(org, nomRole, "memoire_pour_assistant (lignes)", role === "anon" ? "refus" : lecteurMem ? "1" : "0", await (async () => { const r = await essaie(role, user, "select count(*)::int n from memoire_pour_assistant($1::uuid[], '{}'::uuid[], true)", [[ent[org]]]); return r.ok ? String(r.rows[0].n) : "refus"; })());
+      // R390-03 : un souvenir déjà là (masqué sans l'option) ne se révèle pas par la voie « doublon » de memoire_retenir.
+      const retenu = await essaie(role, user, "select memoire_retenir($1, 'Pickup toujours au lobby', null, null) r", [ent[org]]);
+      caseM(org, nomRole, "memoire_retenir (souvenir existant)", lecteurMem ? "permis" : "refus", retenu.ok ? "permis" : "refus");
       const ajout = await essaie(role, user, "select memoire_ajouter($1, 'Toujours confirmer la veille', null)", [ent[org]]);
       caseM(org, nomRole, "memoire_ajouter", nomRole === "administratrice" && a("assistant") ? "permis" : "refus", ajout.ok ? "permis" : "refus");
       if (ajout.ok) await db.query("delete from agent_memoire where texte = 'Toujours confirmer la veille'");
@@ -221,8 +237,9 @@ for (const [t] of TABLES) ok((await nombre(t, "Z")) === avant[t], `${t} : ${avan
 ok((await lus("authenticated", u.Z.employe, "whatsapp_conversations", "Z")) === 0 && (await lus("authenticated", u.Z.employe, "agent_conversations", "Z")) === 0 && (await lus("authenticated", u.Z.admin, "ameliorations", "Z")) === 0, "masquées pour l'équipe de Zwald");
 r = await essaie("authenticated", u.Z.employe, "insert into agent_conversations (entite_id, titre) values ($1, 'Neuve')", [ent.Z]);
 ok(!r.ok, "sans l'option, aucune conversation de l'Assistant ne s'ouvre");
-const j = await essaie("authenticated", editeur, "select option, avant, apres, par from options_journal where organisation_id = $1 order by id", [Z]);
+const j = await essaie("authenticated", editeur, "select option, avant, apres, par, par_nom from options_journal where organisation_id = $1 order by id", [Z]);
 ok(j.ok && j.rows.length === 3 && j.rows.every((l) => l.avant === true && l.apres === false && l.par === editeur), "journal : trois lignes, qui, avant et après");
+ok(j.ok && j.rows.every((l) => l.par_nom === "editeur@test.local"), "journal : le nom de l'auteur est gardé avec la ligne (R390-12)");
 ok((await essaie("authenticated", u.Z.admin, "select count(*)::int n from options_journal")).rows[0].n === 0, "le journal ne se lit que par l'éditeur");
 await essaie("authenticated", editeur, "select regler_option_organisation($1, 'whatsapp', false)", [Z]);
 ok((await un("select count(*)::int n from options_journal where organisation_id = $1", [Z])).n === 3, "un retrait sans changement n'ajoute aucune ligne");
@@ -254,8 +271,10 @@ ok((await un("select count(*)::int n from pg_trigger where tgname = 'option_assi
 
 // ---- Retour arrière rejoué deux fois, puis la migration ------------------------------------------------------------------------------
 console.log("== Retour arrière ==");
-await db.exec(lire(R162));
-await db.exec(lire(R162));
+let ordreRetour = null;
+try { await db.exec(lire(R162)); } catch (e) { ordreRetour = e.message; await db.exec("rollback"); }
+ok(/retour-192/.test(ordreRetour || ""), "retour 162 refusé tant que la 192 est en place (" + ordreRetour + ")");
+for (const r of [R192, R192, R162, R162]) await db.exec(lire(r));
 ok(true, "le retour arrière se rejoue sans erreur");
 const apresRetour = await photo();
 for (const f of GARDES) ok(apresRetour.fonctions[f] === aujourdhui.fonctions[f], `retour : ${f} rendue à l'identique de sa définition d'aujourd'hui`);
@@ -264,10 +283,11 @@ ok(JSON.stringify(apresRetour.declencheurs) === JSON.stringify(aujourdhui.declen
 ok(apresRetour.contrainte === aujourdhui.contrainte, "retour : contrainte de options identique");
 ok((await un("select count(*)::int n from pg_policies where policyname like 'option %'")).n === 0, "plus de politique restrictive");
 ok((await un("select to_regproc('option_active') is null as absente")).absente, "option_active retirée");
+ok((await un("select to_regproc('option_assistant_memoire') is null as absente")).absente, "déclencheur de la mémoire retiré");
 ok((await un("select count(*)::int n from organisations where 'ameliorations' = any (options)")).n === 0, "ameliorations retirée de la contrainte et des organisations");
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 1, "après retour : la règle d'avant (droits seuls) rouvre WhatsApp à l'agence sans option, comme avant le lot");
 for (const [t] of TABLES) ok((await nombre(t, "Z")) === avant[t], `${t} : rien de perdu au retour`);
-await db.exec(lire(M162));
+for (const m of NOTRES) await db.exec(lire(m));
 ok(JSON.stringify((await un("select options from organisations where id = $1", [Z])).options) === JSON.stringify(["ameliorations", "assistant", "whatsapp"]), "migration rejouée : Zwald retrouve ses trois options");
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 0, "migration rejouée : l'agence sans option est refermée");
 await passerMatrice("après retour puis migration rejouée");

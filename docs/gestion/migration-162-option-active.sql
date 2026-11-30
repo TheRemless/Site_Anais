@@ -23,8 +23,7 @@
 --     greffée dans leur définition en place ;
 --   * plateforme_reglages : réglages de l'éditeur lus par tous les comptes connectés. Une clé pour l'instant, contact_options, le moyen de
 --     demander une option (libellé et lien), posé par l'éditeur dans Administration, jamais écrit dans le dépôt.
---   * mémoire de l'assistant (migration 186) : deux politiques restrictives, un déclencheur d'écriture et memoire_pour_assistant avec
---     l'option, posés seulement si la 186 est passée (sections 9 et 10).
+--   * mémoire de l'assistant (migration 186) : verrouillée par la migration 192, numérotée après elle (R390-04).
 -- Désactiver une option ne supprime rien : les lignes restent, masquées par les politiques, et reviennent à la réactivation.
 -- Ne modifie aucune migration gelée (135 à 148, 156 à 160, 166, 176 à 178) : tout passe ici par « create or replace » et des politiques
 -- ajoutées. À appliquer après toutes les autres, 186 comprise ; si la 186 passe après elle, rejouer la 162 (même résultat).
@@ -164,8 +163,7 @@ begin
     ('agent_conversations', 'assistant'), ('agent_messages', 'assistant'), ('agent_cartes', 'assistant'),
     ('agent_fichiers', 'assistant'), ('agent_apprentissages', 'assistant'), ('agent_brouillons', 'assistant'),
     ('agent_arrets', 'assistant'), ('agent_reponses_non_vues', 'assistant'), ('assistant_retouches', 'assistant'),
-    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant'),
-    ('agent_memoire', 'assistant'), ('agent_memoire_journal', 'assistant')
+    ('ameliorations', 'ameliorations'), ('ameliorations', 'assistant')
   ) v(t, o) loop
     if to_regclass('public.' || t) is not null then
       execute format('drop policy if exists %I on %I', 'option ' || o, t);
@@ -187,7 +185,6 @@ where o.id = organisation_editrice()
 --    Greffe et non recopie : la définition en place (pg_get_functiondef) reçoit une condition de plus à un point d'ancrage, rien d'autre ne
 --    change. Une garde redéfinie plus tard (L10, migration 167, qui retire les slugs) garde l'ancre : la 162 rejouée regreffe, et une ancre
 --    perdue arrête la migration au lieu de laisser la garde ouverte. Le retour enlève exactement le texte greffé.
---    Mémoire de l'assistant (migration 186) : greffée seulement si elle est passée ; sinon rejouer la 162 après elle.
 do $do$
 declare
   g record;
@@ -197,8 +194,7 @@ begin
     ('whatsapp_peut(uuid,text)', 'and a_permission(e, p)', 'and option_active(organisation_de(e), ''whatsapp'') and a_permission(e, p)', true),
     ('whatsapp_lit_pour(uuid,uuid)', 'select exists (', 'select option_active(p_org, ''whatsapp'') and exists (', true),
     ('agent_ma_conversation(uuid)', 'where a.id = c and a_permission(', 'where a.id = c and option_active(organisation_de(a.entite_id), ''assistant'') and a_permission(', true),
-    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists (', true),
-    ('memoire_pour_assistant(uuid[],uuid[],boolean)', 'and a_permission(e, ''partenaires.lire'')', 'and a_permission(e, ''partenaires.lire'') and option_active(organisation_de(e), ''assistant'')', false)
+    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists (', true)
   ) v(fn, ancre, greffe, obligatoire) loop
     if to_regprocedure(g.fn) is null then
       if g.obligatoire then raise exception 'option_active : % introuvable', g.fn; end if;
@@ -209,30 +205,6 @@ begin
     if position(g.ancre in def) = 0 then raise exception 'option_active : ancre introuvable dans %', g.fn; end if;
     execute replace(def, g.ancre, g.greffe);
   end loop;
-end
-$do$;
-
--- 10. Mémoire de l'assistant (migration 186, PR 385) : verrouillée derrière l'option « assistant » sans toucher la 186. Posé seulement si la
---    table existe : la 162 se rejoue après la 186 si celle-ci passe après elle (rejouable, même résultat).
---    * lecture : les deux politiques restrictives de la section 7, et memoire_pour_assistant greffée en section 9 ;
---    * écriture : un déclencheur refuse l'ajout et la modification par un compte connecté sans l'option (memoire_retenir, _ajouter,
---      _modifier passent par lui). La suppression reste ouverte : la cascade d'un client ou d'une entreprise ne doit jamais être bloquée,
---      et retirer sa propre donnée n'ouvre rien.
-create or replace function option_assistant_memoire() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-begin
-  if auth.uid() is not null and not option_active(organisation_de(new.entite_id), 'assistant') then
-    raise exception 'option_inactive:assistant' using errcode = '42501';
-  end if;
-  return new;
-end
-$$;
-revoke all on function option_assistant_memoire() from public, anon, authenticated;
-do $do$
-begin
-  if to_regclass('public.agent_memoire') is not null then
-    execute 'drop trigger if exists option_assistant_memoire on agent_memoire';
-    execute 'create trigger option_assistant_memoire before insert or update on agent_memoire for each row execute function option_assistant_memoire()';
-  end if;
 end
 $do$;
 
