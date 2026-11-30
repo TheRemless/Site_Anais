@@ -254,7 +254,7 @@ const prenomDe = (nom) => String(nom || "").trim().split(/\s+/)[0] || "";
 
 // Le texte anglais à relire par Nani : chaque service, sa date, ses personnes, son prix, le total, la question de la réservation. Aucune
 // signature, aucun net, aucun nom de partenaire (le contrôle de l'écran bloque la copie s'il en reste). Rien sans devis complet.
-export function reponseDevis(devis, { client = {}, devise = "THB" } = {}) {
+export function reponseDevis(devis, { client = {}, devise = "" } = {}) {
   if (!devis || !devis.complet) return "";
   const prenom = prenomDe(client && client.nom);
   const out = [`Hello${prenom ? ` ${prenom}` : ""},`, "", devis.lignes.length > 1 ? "Here are the prices for your request:" : "Here is the price for your request:"];

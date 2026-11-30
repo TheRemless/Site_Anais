@@ -29,7 +29,7 @@ function iconeWhatsapp() {
 
 // `regl` : réglages de l'entreprise ; le reste vient de renderVoucher (pickup et dépose déjà déduits de la réservation).
 // `nomSociete` : le nom de l'entreprise (bloc Vouchers des réglages, sinon l'émetteur) ; `retour` : { programme, duree } ou null.
-export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "THB", whatsapp = "", nomSociete = "", retour = null, paiement = null, options = "" }) {
+export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", nomSociete = "", retour = null, paiement = null, options = "" }) {
   const v = regl.voucher || {};
   const textes = textesVoucher(regl);
   // Le modèle de Secret n'écrit rien après le prix (pas de « (all fees included) »).

@@ -59,7 +59,7 @@ export function ajusterHorsEcran(noeud) {
 
 // `regl` : réglages de l'entreprise ; le reste vient de renderVoucher (pickup et dépose déjà déduits de la réservation).
 // `retour` : { programme, duree } pour un retour au point de départ (16.11.2026), sinon null.
-export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "THB", whatsapp = "", email = "", adresse = "", retour = null, nomSociete = "", paiement = null, options = "" }) {
+export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", email = "", adresse = "", retour = null, nomSociete = "", paiement = null, options = "" }) {
   const v = regl.voucher || {};
   // {ENTREPRISE} : le nom de l'entreprise du voucher en capitales (pied de page, migration 44).
   const textes = textesVoucher(regl);

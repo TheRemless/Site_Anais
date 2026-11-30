@@ -160,7 +160,7 @@ export function emettreLocal(data, { droit, resumeDe, voit, utilisateurId, aujou
     numero: formaterNumero(emission.type, annee, seq, prefixe),
     date_facture: jour,
     montant: emission.type === "avoir" ? -emission.montant : emission.montant,
-    devise: reg.devise || "THB",
+    devise: reg.devise || "",
     libelle: libelleDe(data, r, cible.cas),
     cas: cible.cas,
     destinataire: dest,

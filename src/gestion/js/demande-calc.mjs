@@ -936,7 +936,7 @@ const nombreLangue = (n, langue) => nombreTexte(n, langue === "fr" ? "fr" : "en"
 
 // Variables du modèle « réponse au client » : un seul message qui reprend chaque service avec SA date, son prix, et le total. Tout est dans la langue
 // demandée, un prix ou une date inconnus sont dits en toutes lettres, jamais laissés vides. `services` : [{ offre, phrase, date, adultes, enfants, bebes }].
-export function varsReponse({ d, services, devise = "THB", langue = "en", entreprise = {}, partenaireDe = () => null, destinations = [] }) {
+export function varsReponse({ d, services, devise = "", langue = "en", entreprise = {}, partenaireDe = () => null, destinations = [] }) {
   const fr = langue === "fr";
   const prenom = prenomDe(d.nom);
   let total = 0;
@@ -1476,7 +1476,7 @@ const prenomDe = (nom) => (nom || "").trim().split(/\s+/)[0] || "";
 const nombre = (n) => nombreTexte(n, "en");
 
 // Texte anglais à envoyer au client : ce qui a été demandé, le prix de la base, et la question de la réservation. Rien d'autre.
-export function reponsePrix(d, offre, { devise = "THB", partenaire = null, destinations = [] } = {}) {
+export function reponsePrix(d, offre, { devise = "", partenaire = null, destinations = [] } = {}) {
   const prenom = prenomDe(d.nom);
   const lignes = [`Hello${prenom ? ` ${prenom}` : ""},`, ""];
   lignes.push(offre.titre);

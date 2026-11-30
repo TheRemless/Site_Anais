@@ -121,7 +121,7 @@ export function lieuxAvecVol(pickup = "", dropoff = "", vol = "") {
 // `paiement` : paiementDuService (operations-calc.mjs). Un acompte déjà versé ajoute « ALREADY PAID » et « BALANCE TO PAY » sous
 // le prix ; un service sans part imputée par la base (dossiers_resume.parts) : rien de plus.
 // `options` (26.11.2026) : les options du service en anglais (optionsVoucher), une ligne « OPTIONS » sous les passagers.
-export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "THB", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null) }) {
+export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null) }) {
   ({ pickup, dropoff } = lieuxAvecVol(pickup, retour ? "" : dropoff, vol));
   const rem = String(remarques || "").trim();
   return [

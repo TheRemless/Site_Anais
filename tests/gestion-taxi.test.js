@@ -33,7 +33,7 @@ test("Booking confirmation : date, heure, passagers et prix comme sur le modèle
   assert.equal(prixBooking(2700, "THB"), "2'700 THB (all fees included)");
   assert.equal(prixBooking(15000.5, "THB"), "15'000.50 THB (all fees included)");
   assert.equal(prixBooking(null), "", "sans prix, la ligne reste à remplir");
-  const champs = champsBooking({ nom: "Maxime Kremer", date: "2026-11-12", pickup: "Venice Krabi Villa Resort", heure: "11:00", dropoff: "Moonlight Bay Resort", personnes: { adultes: 4 }, bagages: "oui", montant: 2700 });
+  const champs = champsBooking({ devise: "THB", nom: "Maxime Kremer", date: "2026-11-12", pickup: "Venice Krabi Villa Resort", heure: "11:00", dropoff: "Moonlight Bay Resort", personnes: { adultes: 4 }, bagages: "oui", montant: 2700 });
   assert.deepEqual(champs.map((c) => [c.cle, c.valeur]), [
     ["NAME", "Maxime Kremer"],
     ["DATE", "November 12th 2026"],
@@ -189,9 +189,9 @@ test("LUGGAGE (18.11.2026) : sur sa propre ligne sous PASSENGERS, seulement s'il
   assert.equal(bagagesBooking("2 big bags"), "2 big bags");
   for (const rien of ["", "0", "no", "none", null, undefined]) assert.equal(bagagesBooking(rien), "", String(rien));
   const base = { nom: "Varrin", date: "2026-12-25", pickup: "Suvarnabhumi Airport", heure: "10:05", dropoff: "Miami Hotel", personnes: { adultes: 2, enfants: 1 }, sieges: 1, montant: 700 };
-  const avec = champsBooking({ ...base, bagages: "3", remarques: "Gate 3" }).map((c) => c.cle);
+  const avec = champsBooking({ devise: "THB", ...base, bagages: "3", remarques: "Gate 3" }).map((c) => c.cle);
   assert.deepEqual(avec, ["NAME", "DATE", "PICK UP LOCATION", "PICK UP TIME", "DROP OFF LOCATION", "PASSENGERS", "LUGGAGE", "TOTAL PRICE", "REMARKS"]);
-  const sans = champsBooking({ ...base, bagages: "" });
+  const sans = champsBooking({ devise: "THB", ...base, bagages: "" });
   assert.ok(!sans.some((c) => c.cle === "LUGGAGE"));
   assert.equal(sans.find((c) => c.cle === "PASSENGERS").valeur, "2 adults, 1 child (1 child seat)");
   assert.ok(!sans.some((c) => /luggage/i.test(c.valeur)), "jamais « no luggage »");
