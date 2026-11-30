@@ -1090,8 +1090,9 @@
   "essai_poser_turnstile": {
    "appel": "select essai_poser_turnstile('0x4AAAAAAAsitesite', '0x4AAAAAAAsecretsecret')",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "réservée à l'éditeur du logiciel (migration 194) : un compte d'agence est refusé"
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : un compte d'agence est refusé, l'éditeur pose les clés du formulaire « Demander un essai » (migration 194)"
   }
  },
  "hors_base": [
