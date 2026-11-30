@@ -1,0 +1,56 @@
+/* « Demander un essai » (migration 194) et l'écran Demandes d'essai de l'éditeur. Chargée par ces deux écrans seulement (views/essai.mjs,
+   views/demandes-essai.mjs). Jetons de :root (app.css) tels quels, aucune couleur ni taille propre. */
+
+.connexion.essai { max-width: 520px; margin-top: 6vh; padding-bottom: 48px; }
+.essai h2 { margin: 24px 0 8px; font-size: var(--texte-l); }
+.essai-form { margin-top: 20px; }
+.essai-form input:not([type="checkbox"]), .essai-form select, .essai-form textarea { width: 100%; }
+.essai-form textarea { resize: vertical; min-height: 96px; }
+.essai-telephone { display: flex; gap: 8px; }
+.essai-champ-telephone { margin-bottom: 4px; }
+.essai-form input[type="tel"], .essai-form input[type="number"], .essai-infos dd { font-variant-numeric: lining-nums tabular-nums; }
+.essai-telephone input:first-child { flex: 0 0 5.5em; width: 5.5em; }
+.essai-telephone input:last-child { flex: 1 1 auto; min-width: 0; }
+/* .champ label (app.css) passe en bloc : la case et son texte restent côte à côte. */
+.essai .champ label.case, .demandes-essai label.case { display: flex; margin-bottom: 0; font-size: var(--texte-s); font-weight: 500; }
+.essai .case-haut { align-items: flex-start; line-height: 1.4; }
+.essai .case-haut input { margin-top: 2px; }
+.essai-compteur { text-align: right; }
+.essai-turnstile { min-height: 0; margin: 12px 0; }
+.essai-statut { min-height: 0; margin: 8px 0 12px; font-weight: 600; }
+.essai-statut.erreur { color: var(--danger); }
+.essai-form + p, .essai > .aide + p { margin-top: 20px; }
+.essai-suite { padding-left: 1.3em; }
+.essai-suite li { margin-bottom: 6px; }
+/* Liens seuls sur leur ligne : une cible de 44 px (R393-10). */
+.essai-lien { display: inline-flex; align-items: center; min-height: var(--cible); }
+.essai h1:focus { outline: none; }
+.essai h1:focus-visible { outline: 2px solid var(--teal-600); outline-offset: 4px; }
+/* Champ leurre : hors de l'écran sans display:none (certains robots sautent les champs cachés). */
+.essai-leurre { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+
+/* Écran de l'éditeur */
+.demandes-essai { max-width: 900px; margin: 24px auto; padding: 0 20px 48px; }
+.demandes-essai .filtres-essai { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.essai-carte { margin-bottom: 14px; padding: 14px 16px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); box-shadow: var(--ombre); }
+.essai-carte-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.essai-carte-tete strong { font-size: var(--texte-m); }
+.essai-carte-tete .date { margin-left: auto; color: var(--texte-2); font-size: var(--texte-s); }
+.essai-etat { display: inline-block; padding: 2px 10px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte); font-size: var(--texte-xs); font-weight: 700; }
+.essai-etat.nouvelle { background: var(--teal-100); color: var(--teal-700); }
+.essai-infos { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 10px; font-size: var(--texte-s); }
+.essai-infos dt { color: var(--texte-2); }
+.essai-infos dd { margin: 0; overflow-wrap: anywhere; }
+.essai-message { white-space: pre-line; overflow-wrap: anywhere; margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid var(--bord-fort); background: var(--fond); font-size: var(--texte-s); }
+.essai-suivi { display: grid; grid-template-columns: 200px 1fr; gap: 10px; align-items: start; }
+.essai-suivi textarea { width: 100%; min-height: 64px; }
+.essai-carte .actions { margin-bottom: 0; }
+.essai-reglages { margin-top: 32px; padding-top: 8px; border-top: 1px solid var(--bord); }
+.essai-reglages input[type="number"] { width: 8em; }
+.essai-reglages input[type="text"], .essai-reglages input[type="password"] { width: 100%; max-width: 420px; }
+@media (max-width: 719px) {
+  .essai-suivi { grid-template-columns: 1fr; }
+  .essai-carte-tete .date { margin-left: 0; width: 100%; }
+  .essai-carte .actions { justify-content: stretch; }
+  .essai-carte .actions > * { flex: 1 1 auto; }
+}

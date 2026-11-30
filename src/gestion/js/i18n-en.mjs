@@ -687,7 +687,6 @@ export const EN = {
   "Déconnexion impossible : {message}": "Logout failed: {message}",
   "Déconnecter tous mes appareils": "Log out all my devices",
   "Téléphone perdu ou volé": "Lost or stolen phone",
-  "Pour couper l'accès tout de suite, l'administratrice générale décoche « Compte actif » pour cette personne dans Administration.": "To cut access immediately, the main administrator unticks “Active account” for this person in Administration.",
   "Aucun rappel n'a encore été envoyé depuis la mise en place du suivi.": "No reminder has been sent yet since tracking was set up.",
   "Dernier rappel le {date} : {envoyes} envoyé(s), {echecs} échec(s).": "Last reminder on {date}: {envoyes} sent, {echecs} failed.",
   "Le dernier rappel (le {date}) a échoué : {erreur}": "The last reminder (on {date}) failed: {erreur}",
@@ -2109,7 +2108,6 @@ export const EN = {
   "Voir les trajets": "See the routes",
   "Voir les vouchers": "See the vouchers",
   "Vol, allergies, demande particulière": "Flight, allergies, special request",
-  "Votre compte ({email}) n'a pas encore accès à une entreprise. Demandez à l'administratrice de vous en donner un.": "Your account ({email}) does not have access to a company yet. Ask the administrator to give you access to one.",
   "Votre rôle ne permet pas de créer un dossier.": "Your role does not allow you to create a file.",
   "Vouchers": "Vouchers",
   "Vouchers envoyés": "Vouchers sent",
@@ -3482,8 +3480,6 @@ export const EN = {
   "Ce service a plusieurs lignes adultes sur la facture : ajoutez la ligne enfant dans la facture.": "This service has several adult lines on the invoice: add the child line in the invoice.",
   // Lot D (17.11.2026) : équipe, comptes, réglages, messages.
   "Mot de passe oublié ?": "Forgot your password?",
-  "Ce lien a expiré ou a déjà servi. Demandez-en un nouveau à l'administratrice, ou utilisez « Mot de passe oublié ».": "This link has expired or has already been used. Ask the administrator for a new one, or use “Forgot your password”.",
-  "Ce lien n'a pas pu être utilisé. Demandez-en un nouveau à l'administratrice, ou utilisez « Mot de passe oublié ».": "This link could not be used. Ask the administrator for a new one, or use “Forgot your password”.",
   "Mon compte": "My account",
   "Mon compte : {nom}": "My account: {nom}",
   "Mot de passe - Gestion": "Password - Gestion",
@@ -3556,7 +3552,6 @@ export const EN = {
   "Appareils": "Devices",
   "En démonstration, le mot de passe et les appareils ne se gèrent pas.": "In the demo, the password and devices are not managed.",
   "Sur un autre appareil, ouvrez « Mon compte » (votre nom, en bas du menu), puis « Déconnecter tous mes appareils ». Un appareil déjà ouvert peut encore servir jusqu'à une heure.": "On another device, open “My account” (your name, at the bottom of the menu), then “Sign out all my devices”. A device already open can still work for up to one hour.",
-  "Changez ensuite le mot de passe (« Changer mon mot de passe », ou un lien envoyé par l'administratrice), puis faites réactiver le compte.": "Then change the password (“Change my password”, or a link sent by the administrator), then have the account reactivated.",
   "Bienvenue : choisissez votre mot de passe": "Welcome: choose your password",
   "Choisissez un nouveau mot de passe": "Choose a new password",
   "Enregistrer et ouvrir l'outil": "Save and open the tool",
@@ -3565,7 +3560,6 @@ export const EN = {
   "Mot de passe oublié": "Forgot your password",
   "Si un compte existe pour cette adresse, un e-mail vient de partir avec un lien pour choisir un nouveau mot de passe. Regardez aussi dans les indésirables.": "If an account exists for this address, an email has just been sent with a link to choose a new password. Check the spam folder too.",
   "L'e-mail n'a pas pu partir : {message}": "The email could not be sent: {message}",
-  "Rien reçu ? Demandez à l'administratrice un lien : Administration, « Gérer l'accès », « Lien pour choisir un mot de passe ». Elle vous l'envoie par WhatsApp.": "Nothing received? Ask the administrator for a link: Administration, “Manage access”, “Link to choose a password”. She sends it to you by WhatsApp.",
   "Confirmation de la réservation": "Booking confirmation",
   "Message avec le voucher": "Message with the voucher",
   "Utilisé sous le voucher": "Used with the voucher",
@@ -4829,3 +4823,4 @@ import { EN_NEUTRE_L3 } from "./i18n-en-neutre-l3.mjs";
 for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;
 
 import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)
+import { EN_ESSAI } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; // « Demander un essai » (migration 194) et MR-08
