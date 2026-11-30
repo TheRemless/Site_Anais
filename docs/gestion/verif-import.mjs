@@ -172,6 +172,16 @@ const reprise = (await appel(VENTES, "commencer_import", A1, "clients", "x.csv",
 ok((await appel(VENTES, "commencer_import", A1, "clients", "x.csv", empreinte("22"), 2)).r === reprise, "le même fichier remis pendant un import en cours reprend cet import");
 
 // ---- Cloison entre organisations ----------------------------------------------------------------------------------------------
+const defs189 = (await un("select string_agg(pg_get_functiondef(oid), ' ') d from pg_proc where proname in ('ouvrir_lot_import', 'importer_clients', 'importer_partenaires', 'importer_tarifs')")).d;
+ok(/pg_advisory_xact_lock\(hashtext\('import:'/.test(defs189) && !/on conflict do nothing/.test(defs189) && (defs189.match(/on conflict \(import_id, numero\) do nothing/g) || []).length === 3, "un lot à la fois par entreprise et par objet ; une clé d'import déjà prise annule le lot au lieu d'être avalée (R388-05)");
+// La même clé déjà créée par un autre import pendant ce lot (course simulée en écrivant la ligne entre l'aperçu et l'écriture) : erreur, rien de créé.
+const avantCourse = (await un("select count(*)::int n from clients where entite_id = $1", [A1])).n;
+const impC = (await appel(VENTES, "commencer_import", A1, "clients", "course.csv", empreinte("c0"), 1)).r;
+await db.query("create or replace function course_import() returns trigger language plpgsql as $$ begin if new.nom = 'Course' then insert into imports_lignes (import_id, numero, entite_id, objet, statut, cle) select $1, 9999, entite_id, 'clients', 'cree', md5('clients|' || jsonb_build_object('civilite', '', 'prenom', '', 'nom', 'Course', 'telephone', '', 'email', '', 'adresse', '', 'notes', '', 'champs', '{}'::jsonb)::text) from imports where id = $1; end if; return new; end $$".replaceAll("$1", `'${imp2}'`));
+await db.query("create trigger course_import after insert on clients for each row execute function course_import()");
+const course = await appel(VENTES, "importer_clients", A1, impC, lot([{ nom: "Course" }]));
+await db.exec("drop trigger course_import on clients; drop function course_import();");
+ok(!course.ok && /imports_lignes_cle/.test(course.err) && (await un("select count(*)::int n from clients where entite_id = $1", [A1])).n === avantCourse && !(await un("select 1 x from imports_lignes where numero = 9999")), "une course perdue sur la clé d'import lève une erreur et ne laisse aucune fiche hors suivi (R388-05)");
 console.log("Cloison entre organisations :");
 const impB = (await appel(ADMIN_B, "commencer_import", B1, "clients", "b.csv", empreinte("33"), 1)).r;
 const rB = await appel(ADMIN_B, "importer_clients", B1, impB, lot([{ nom: "Martin", prenom: "Lea", telephone: "+41791234567", email: "lea@example.test" }]));

@@ -68,6 +68,10 @@ begin
       raise exception 'Import refusé : il appartient à une autre personne ou à une autre entreprise.' using errcode = '42501';
     end if;
     if imp.statut <> 'en_cours' then raise exception 'Cet import est terminé.' using errcode = '22023'; end if;
+    -- Un seul lot à la fois par entreprise et par objet, jusqu'à la fin de la transaction : deux personnes qui importent le même fichier
+    -- en même temps ne voient pas toutes les deux « aucune ligne déjà importée » (relecture R388-05). Et si la clé d'import d'une ligne
+    -- est déjà prise, l'erreur de l'index unique annule le lot au lieu d'être avalée.
+    perform pg_advisory_xact_lock(hashtext('import:' || p_entite::text || ':' || p_objet));
     if exists (select 1 from jsonb_array_elements(p_lignes) x where (x ->> 'n')::int > imp.lignes) then raise exception 'Ligne hors du fichier annoncé.' using errcode = '22023'; end if;
   end if;
 end
@@ -191,7 +195,7 @@ begin
       insert into imports_lignes (import_id, numero, entite_id, objet, statut, raison, cle, cible_id, cible_maj)
       -- La raison gardée en base ne nomme jamais une fiche : la ligne se relit par tout rôle « clients.lire », même limité à ses dossiers
       -- (relecture R388-04). Le nom ne part que dans la réponse à la personne qui importe, si elle voit toute l'entreprise.
-      values (p_import, n, p_entite, 'clients', statut, left(regexp_replace(coalesce(motif, ''), '« [^»]* »', '« fiche existante »', 'g'), 300), cle, cid, cmaj) on conflict do nothing;
+      values (p_import, n, p_entite, 'clients', statut, left(regexp_replace(coalesce(motif, ''), '« [^»]* »', '« fiche existante »', 'g'), 300), cle, cid, cmaj) on conflict (import_id, numero) do nothing;
     end if;
     res := res || jsonb_build_array(jsonb_build_object('n', n, 'statut', statut, 'raison', coalesce(motif, ''), 'id', cid));
   end loop;
@@ -277,7 +281,7 @@ begin
     end if;
     if not essai then
       insert into imports_lignes (import_id, numero, entite_id, objet, statut, raison, cle, cible_id, cible_maj)
-      values (p_import, n, p_entite, 'partenaires', statut, left(coalesce(motif, ''), 300), cle, cid, cmaj) on conflict do nothing;
+      values (p_import, n, p_entite, 'partenaires', statut, left(coalesce(motif, ''), 300), cle, cid, cmaj) on conflict (import_id, numero) do nothing;
     end if;
     res := res || jsonb_build_array(jsonb_build_object('n', n, 'statut', statut, 'raison', coalesce(motif, ''), 'id', cid));
   end loop;
@@ -373,7 +377,7 @@ begin
     end if;
     if not essai then
       insert into imports_lignes (import_id, numero, entite_id, objet, statut, raison, cle, cible_id, cible_maj, valeurs)
-      values (p_import, n, p_entite, 'tarifs', statut, left(coalesce(motif, ''), 300), cle, cid, cmaj, vals) on conflict do nothing;
+      values (p_import, n, p_entite, 'tarifs', statut, left(coalesce(motif, ''), 300), cle, cid, cmaj, vals) on conflict (import_id, numero) do nothing;
     end if;
     res := res || jsonb_build_array(jsonb_build_object('n', n, 'statut', statut, 'raison', coalesce(motif, ''), 'id', cid));
   end loop;
