@@ -3,6 +3,7 @@
 // Rien n'est inventé : un prix vient d'une ligne de la base, et sans correspondance on propose seulement de chercher à la main.
 import { sansAccents, trajetDisponible, libelleUnite, libelleClient, personnesSupplementaires, prefixeProgramme, proposable, quantiteParDefaut, nettoyerTelephone } from "./partenaires-calc.mjs";
 import { dateTexte, personnesTexte, notePasseport } from "./operations-calc.mjs";
+import { nombreTexte } from "./calc.mjs";
 import { LIGNE_SITE, dureeSite, lireRetourDepartLibre, phraseProgramme } from "./trajet-calc.mjs";
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { PRODUITS_CARNET, EXTRAS_DU_SITE, guideDeSortie, extrasDuGuide } from "./carnet-produits.mjs";
@@ -921,7 +922,7 @@ export function langueDuMessage(texte) {
   return fr > en ? "fr" : "en";
 }
 
-const nombreLangue = (n, langue) => (langue === "fr" ? new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(n).replace(/[  ]/g, " ") : nombre(n));
+const nombreLangue = (n, langue) => nombreTexte(n, langue === "fr" ? "fr" : "en");
 
 // Variables du modèle « réponse au client » : un seul message qui reprend chaque service avec SA date, son prix, et le total. Tout est dans la langue
 // demandée, un prix ou une date inconnus sont dits en toutes lettres, jamais laissés vides. `services` : [{ offre, phrase, date, adultes, enfants, bebes }].
@@ -1462,7 +1463,7 @@ export function proposerOffres(d, { prestations = [], trajets = [], nomPartenair
 
 // ---- Réponse au client ---------------------------------------------------------------------------------------------
 const prenomDe = (nom) => (nom || "").trim().split(/\s+/)[0] || "";
-const nombre = (n) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
+const nombre = (n) => nombreTexte(n, "en");
 
 // Texte anglais à envoyer au client : ce qui a été demandé, le prix de la base, et la question de la réservation. Rien d'autre.
 export function reponsePrix(d, offre, { devise = "THB", partenaire = null, destinations = [] } = {}) {

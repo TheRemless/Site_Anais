@@ -7,6 +7,7 @@
 import { textesVoucher, DEFAUTS_TEXTES } from "./textes-voucher.mjs";
 import { siegesAnglais } from "./sieges-calc.mjs";
 import { bookingDirect } from "./documents-reglages-calc.mjs";
+import { formatNombre } from "./calc.mjs";
 
 export const FONCTIONNEMENT_TAXI = "taxi";
 export const estTaxi = (reglages) => !!reglages && reglages.fonctionnement === FONCTIONNEMENT_TAXI;
@@ -80,13 +81,11 @@ export function bagagesBooking(bagages = "") {
 // « 2'700 THB (all fees included) » : l'apostrophe des milliers du modèle. Sans prix, rien (la ligne reste à remplir).
 // `t` : les textes de la Booking confirmation (textesVoucher), « (all fees included) » se règle dans Réglages.
 // Un montant seul, à la manière de prixBooking (« 1'650 THB »), sans « (all fees included) ».
-export const montantBooking = (montant, devise = "THB") => prixBooking(montant, devise, () => "");
-export function prixBooking(montant, devise = "THB", t = textesVoucher(null)) {
+export const montantBooking = (montant, devise = "") => prixBooking(montant, devise, () => "");
+export function prixBooking(montant, devise = "", t = textesVoucher(null)) {
   if (montant === null || montant === undefined || montant === "" || !Number.isFinite(Number(montant))) return "";
-  const n = Math.round(Number(montant) * 100) / 100;
-  const [ent, dec] = n.toFixed(2).split(".");
-  const milliers = ent.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
-  return `${milliers}${dec === "00" ? "" : `.${dec}`} ${devise || "THB"} ${t("b_tous_frais")}`.trim();
+  // Le format de nombre de l'organisation (calc.mjs, lot L7) ; sans devise connue, le montant seul.
+  return [Number(montant) < 0 ? `-${formatNombre(montant)}` : formatNombre(montant), devise, t("b_tous_frais")].filter(Boolean).join(" ");
 }
 
 // Ce que dit le voucher, champ par champ. `pickup` et `dropoff` viennent de la réservation (ou du trajet), jamais devinés.

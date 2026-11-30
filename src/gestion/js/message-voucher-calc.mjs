@@ -15,12 +15,14 @@
 
 // La phrase sur le paiement au chauffeur se règle (clé « m_paiement » de Réglages > Vouchers, textes-voucher.mjs, lot L7) : celle-ci est le
 // défaut neutre, sans moyen de paiement propre à une agence.
+import { nombreTexte } from "./calc.mjs";
+
 export const PAIEMENT_CHAUFFEUR = "Payment will be collected in cash directly by the driver.";
 export const DEJA_PAYE = "Your transfer is already paid.";
 export const TYPES_TRAJET = ["billet", "bateau"];
 
 const propre = (v) => String(v || "").replace(/\s+/g, " ").trim();
-const montant = (n) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
+const montant = (n) => nombreTexte(n, "en");
 
 // Le voucher imprime-t-il un pickup ? Comme views/voucher.mjs (pickupInclus) : une heure ou un lieu saisis sur la réservation ; pour un
 // billet ou un bateau, seulement avec un trajet du catalogue ou un lieu de pickup saisi. Une location n'en a jamais.

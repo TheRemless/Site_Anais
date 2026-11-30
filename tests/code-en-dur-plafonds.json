@@ -405,7 +405,7 @@
    "THB": 1
   },
   "src/gestion/js/operations-calc.mjs": {
-   "THB": 4,
+   "THB": 3,
    "CHF": 1
   },
   "src/gestion/js/partenaires-calc.mjs": {
@@ -418,7 +418,7 @@
    "Mook": 7
   },
   "src/gestion/js/taxi-calc.mjs": {
-   "THB": 4
+   "THB": 1
   },
   "src/gestion/js/temps-site.mjs": {
    "Jérémy": 1
