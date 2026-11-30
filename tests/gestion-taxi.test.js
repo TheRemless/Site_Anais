@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estTaxi, lignesSurPlace, dateBookingTexte, dateBooking, heureBooking, passagersBooking, prixBooking, champsBooking, commissionsADemander, commissionsParChauffeur, ligneCommission, varsCommissions, JOURS_COMMISSION, valeursCommission, PIED_BOOKING, lignesEnPlus } from "../src/gestion/js/taxi-calc.mjs";
+import { textesVoucher } from "../src/gestion/js/textes-voucher.mjs";
 import { MESSAGES_TAXI, MESSAGES_DEFAUT, MESSAGES_VOUCHER_EXCURSIONS, messagesDefautPour, completerReglages } from "../src/gestion/js/defauts.mjs";
 
 test("mode taxi : réglé par l'entreprise, toutes les lignes payées au chauffeur", () => {
@@ -43,7 +44,10 @@ test("Booking confirmation : date, heure, passagers et prix comme sur le modèle
     ["LUGGAGE", "Yes"],
     ["TOTAL PRICE", "2'700 THB (all fees included)"],
   ]);
-  assert.match(PIED_BOOKING.paiement_wise, /Wise with a 3% fee/);
+  // Lot L7 : le défaut est neutre ; la phrase Wise de Zwald vit dans ses réglages (migration 190) et dans HISTORIQUE_190 avant la reprise.
+  assert.doesNotMatch(PIED_BOOKING.paiement_wise, /Wise/);
+  assert.match(textesVoucher({ fonctionnement: "taxi" })("b_paiement_wise"), /Wise with a 3% fee/, "avant la reprise : le texte d'avant");
+  assert.doesNotMatch(textesVoucher({ fonctionnement: "taxi", documents: { langue: "en" } })("b_paiement_wise"), /Wise/, "entreprise reprise sans texte saisi : le défaut neutre");
 });
 
 test("commissions à demander : toute course passée sans commission sur 14 jours, saisies d'hier gardées, annulées écartées", () => {

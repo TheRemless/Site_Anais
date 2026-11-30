@@ -400,9 +400,6 @@
   "src/gestion/js/itineraire-calc.mjs": {
    "THB": 1
   },
-  "src/gestion/js/message-voucher-calc.mjs": {
-   "THB": 3
-  },
   "src/gestion/js/modeles-metier.mjs": {
    "CHF": 1,
    "THB": 1
