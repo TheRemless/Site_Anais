@@ -5,7 +5,8 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { dateBangkok } from "../assistant/calc.js";
-import { contexteTri, iaOuverte, journalEnCours, plafondsOuverts } from "./reponse.ts";
+import { contexteTri, iaOuverte, journalEnCours } from "./reponse.ts";
+import { quotaWhatsapp } from "../_socle/quota.js";
 import { prenomTri } from "./proposer.js";
 import { RESUME_ATTENTE_MS, descriptionAgence, lirePromesse, lireResume, parametresPromesse, parametresResume, peutEtrePromesse, resumeAFaire, sansColonneConversation, signalPaiement, tachePromesse } from "./suivi.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
@@ -77,7 +78,7 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
   // Une tâche par conversation et par jour ; seulement dans une conversation rangée (la tâche appartient à une entreprise). Le jour est
   // réservé avant l'appel à Claude, en une écriture : deux messages rapprochés ne créent jamais deux tâches.
   if (!conv.entite_id || conv.promesse_le === ajd) return;
-  if (!(await plafondsOuverts(db))) return;
+  if (!(await quotaWhatsapp(db, conv))) return;
   const avant = conv.promesse_le ?? null;
   const { data: reserve } = await db.from("whatsapp_conversations").update({ promesse_le: ajd }).eq("id", conv.id).or(`promesse_le.is.null,promesse_le.neq.${ajd}`).select("id");
   if (!reserve || !reserve.length) return;
@@ -105,7 +106,7 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
 }
 
 async function resumer(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, messages: Record<string, any>[]) {
-  if (!(await plafondsOuverts(db))) return;
+  if (!(await quotaWhatsapp(db, conv))) return;
   const depart = new Date().toISOString();
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels);

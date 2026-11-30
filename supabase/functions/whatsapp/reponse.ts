@@ -20,7 +20,8 @@ import { lireMemoire } from "../agent/memoire-lecture.js";
 import { memoireAllumee } from "../agent/memoire.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
-import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
+import { estCreditEpuise } from "../assistant/budget.js";
+import { quotaWhatsapp } from "../_socle/quota.js";
 import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
 import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { lireOption } from "../_socle/options.js";
@@ -280,31 +281,15 @@ async function lireConversation(db: SupabaseClient, conversationId: string) {
   return { conv: conv as Conv, messages: [...sansAutomatiques(msgs)].reverse() as Record<string, any>[] };
 }
 
-// Les limites avant tout appel à Claude. Une lecture impossible ferme le budget (jamais l'inverse).
-// Plafond du mois de l'assistant et sous-plafond de la boîte. Une lecture impossible ferme (jamais l'inverse). Sert aussi au suivi (suivi.ts).
-export async function plafondsOuverts(db: SupabaseClient) {
-  const [mois, budget, wa] = await Promise.all([
-    db.rpc("assistant_cout_depuis", { debut: debutMois() }),
-    db.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
-    db.from("assistant_journal").select("cout_estime_usd").eq("usage", "whatsapp").gte("cree_le", debutMois()).limit(20000),
-  ]);
-  if (mois.error || wa.error || mois.data === null || mois.data === undefined) return false;
-  const { plafond } = plafondRetenu(budget.error ? null : budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
-  if (Number(mois.data) >= plafond) return false;
-  const coutBoite = (wa.data || []).reduce((s, l) => s + (Number(l.cout_estime_usd) || 0), 0);
-  return coutBoite < (Number(Deno.env.get("WHATSAPP_PLAFOND_MOIS_USD")) || PLAFOND_WHATSAPP_MOIS_USD);
-}
-
 // Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et pour la boîte.
 async function budgetOuvert(db: SupabaseClient, conv: Conv) {
   const jour = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const [ouverts, parConv, boite] = await Promise.all([
-    plafondsOuverts(db),
+  const [parConv, boite] = await Promise.all([
     db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).gte("cree_le", jour),
     db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).gte("cree_le", jour),
   ]);
-  if (!ouverts || parConv.error || boite.error) return false;
-  return (parConv.count || 0) < LIMITE_CONVERSATION_JOUR && (boite.count || 0) < LIMITE_BOITE_JOUR;
+  if (parConv.error || boite.error) return false;
+  return (parConv.count || 0) < LIMITE_CONVERSATION_JOUR && (boite.count || 0) < LIMITE_BOITE_JOUR && (await quotaWhatsapp(db, conv));
 }
 
 // Rend true si une réponse est prête à copier (et toujours utile : le client n'a pas réécrit, Nani n'a pas répondu).

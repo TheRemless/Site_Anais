@@ -915,7 +915,7 @@
    "table sans filtre d'organisation": 1
   },
   "supabase/functions/agent/index.ts": {
-   "table sans filtre d'organisation": 54
+   "table sans filtre d'organisation": 53
   },
   "supabase/functions/agent/outils.js": {
    "table sans filtre d'organisation": 1
@@ -924,7 +924,7 @@
    "table sans filtre d'organisation": 5
   },
   "supabase/functions/assistant/index.ts": {
-   "table sans filtre d'organisation": 6
+   "table sans filtre d'organisation": 5
   },
   "supabase/functions/demande-site/serveur.js": {
    "table sans filtre d'organisation": 4
@@ -933,7 +933,7 @@
    "table sans filtre d'organisation": 2
   },
   "supabase/functions/rappels/index.ts": {
-   "table sans filtre d'organisation": 39
+   "table sans filtre d'organisation": 37
   },
   "supabase/functions/whatsapp-envoi/index.ts": {
    "table sans filtre d'organisation": 8
@@ -957,7 +957,7 @@
    "table sans filtre d'organisation": 4
   },
   "supabase/functions/whatsapp/reponse.ts": {
-   "table sans filtre d'organisation": 17
+   "table sans filtre d'organisation": 15
   },
   "supabase/functions/whatsapp/suivi.ts": {
    "table sans filtre d'organisation": 10

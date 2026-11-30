@@ -90,12 +90,13 @@ test("budget : l'organisation éditrice et les clés d'alerte par organisation (
   const NOV = Date.parse("2026-11-20T05:00:00Z");
   assert.deepEqual(alertesBudget({ cout: 40, plafond: 50, maintenant: NOV, organisation: "zw" }), [{ cle: "zw:2026-11:80:50", niveau: "seuil" }]);
   assert.deepEqual(alertesBudget({ cout: 1, plafond: 50, creditEpuise: true, maintenant: NOV, organisation: "zw" }), [{ cle: "zw:credit:2026-11-20", niveau: "credit" }]);
+  // Lot L9 (migration 163) : une passe par organisation (planAlertes), les destinataires de l'organisation seulement, l'éditeur gardé pour
+  // l'organisation éditrice (comme avant) et prévenu des autres par un résumé.
   const rappels = lire("supabase/functions/rappels/index.ts");
-  assert.match(rappels, /alertesBudget\(\{ cout: etatMois\.cout, plafond, seuil, creditEpuise, organisation \}\)/);
-  assert.match(rappels, /destinatairesBudget\(\{ profils: profils\.data!, membres: membres\.data!, roles: roles\.data!, entites: entites\.data!, organisation \}\)/);
+  assert.match(rappels, /planAlertes\(\{ bilan: bilan \|\| \[\], creditEpuise, editrice, profils: profils\.data!, membres: membres\.data!, roles: roles\.data!, entites: entites\.data! \}\)/);
   assert.doesNotMatch(rappels, /\.eq\("super_admin", true\)\.eq\("actif", true\);/);
-  // Fonctions déployées avant la migration 156 : la clé trop longue est refusée (23514), l'alerte part avec la clé d'avant.
-  assert.match(rappels, /error\.code === "23514"\) \{\n\s+aEnvoyer = alertesBudget\(\{ cout: etatMois\.cout, plafond, seuil, creditEpuise \}\);/);
+  const budget = lire("supabase/functions/assistant/budget.js");
+  assert.match(budget, /destinatairesBudget\(\{ profils, membres, roles, entites, organisation: o\.organisation_id, avecEditeur: false \}\)/);
 });
 
 test("améliorations : « prête à relire » ne part qu'à l'éditeur et à l'organisation de la demande, la limite du jour se compte par organisation", () => {
@@ -116,17 +117,20 @@ test("améliorations : « prête à relire » ne part qu'à l'éditeur et à l'o
 });
 
 test("budget : l'agent et l'assistant refusent au plafond, avec la dépense et la date de reprise", () => {
+  // Lot L9 : le quota de l'organisation (_socle/quota.js) ; Zwald, qui voit ses dollars, garde « plafond_du_mois » avec dépense et reprise.
   const agent = lire("supabase/functions/agent/index.ts");
-  assert.match(agent, /plafondRetenu\(budget\.error \? null : budget\.data/);
-  assert.match(agent, /depense: acces\.depense, reprise: reprise\(\)/);
+  assert.match(agent, /lireQuota\(admin, optionAssistant\.organisation\)/);
+  assert.match(agent, /reserverQuota\(admin, \{ org: optionAssistant\.organisation, famille: "agent", userId \}\)/);
   assert.match(agent, /estCreditEpuise\(err\)\) statut = "credit_epuise"/);
   // L'alerte part en tâche de fond (EdgeRuntime.waitUntil) avant la fermeture du flux : la réponse n'attend pas, la fonction reste en vie.
   assert.match(agent, /EdgeRuntime\?\.waitUntil\(tache\)/);
-  assert.match(agent, /alerterEnFond\([^)]*\);\s*await envoyer\(\{ t: "fin"/);
+  assert.match(agent, /alerterEnFond\([^)]*\);\s*\/\/[^\n]*\n\s*await envoyer\(\{ t: "fin"/);
   assert.ok(!/await alerterBudget\(\{\}\)/.test(agent));
   const assistant = lire("supabase/functions/assistant/index.ts");
-  assert.match(assistant, /erreur: "plafond_du_mois", plafond, depense/);
+  assert.match(assistant, /reserverQuota\(admin, \{ org: verrou\.organisation, famille: "assistant", userId \}\)/);
   assert.match(assistant, /estCreditEpuise\(err\)/);
+  const quota = lire("supabase/functions/_socle/quota.js");
+  assert.match(quota, /erreur: "plafond_du_mois", plafond: Number\(r\.plafond\), depense/);
   const rappels = lire("supabase/functions/rappels/index.ts");
   assert.match(rappels, /if \(type === "budget"\)/);
   assert.match(rappels, /from\("assistant_alertes"\)\.upsert\([\s\S]{0,120}ignoreDuplicates: true/);

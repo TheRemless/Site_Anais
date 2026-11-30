@@ -42,7 +42,8 @@ import {
   verifierFaitsItineraire,
 } from "./itineraire.js";
 import { SCHEMA_BROCHURE, SCHEMA_RELECTURE, controlerAccesBrochure, delaiPasse, demandeCorrection, fusionnerRelecture, lireBrochure, masquerNets, parametresBrochure, promptBrochure, promptRelecture, validerBrochure, verifierExtraction, verifierFichiers } from "./brochure.js";
-import { debutMois, estCreditEpuise, plafondRetenu, reprise } from "./budget.js";
+import { estCreditEpuise } from "./budget.js";
+import { limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 
 const USAGES_CONNUS = ["lire", "itineraire", "situer", "repondre_itineraire", "brochure"];
 
@@ -108,23 +109,24 @@ Deno.serve(async (req) => {
     return json({ erreur: "base" }, 500);
   }
 
-  const [regl, perms, appels, mois, budget] = await Promise.all([
+  const [regl, perms, appels, quotaLu] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
     admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("cree_le", debutJourOrganisation(contexteJour)),
-    // Le plafond du mois (migration 54) vaut aussi ici : toute la dépense de l'assistant compte, cette fonction comme l'agent.
-    admin.rpc("assistant_cout_depuis", { debut: debutMois() }),
-    admin.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
+    // Le quota IA de l'organisation (lot L9, migration 163) : limite du jour par personne et état du mois.
+    lireQuota(admin, verrou.organisation),
   ]);
-  if (regl.error || perms.error || appels.error) return json({ erreur: "base" }, 500);
-  // Sans la fonction de somme (migration 52) ou la table du plafond (migration 54) : pas de plafond ici, comme avant.
-  const { plafond } = plafondRetenu(budget.error ? null : budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
-  const coutDuMois = mois.error ? 0 : Number(mois.data) || 0;
-  if (!budget.error && coutDuMois >= plafond) return json({ erreur: "plafond_du_mois", plafond, depense: Math.round(coutDuMois * 100) / 100, reprise: reprise() }, 429);
+  if (regl.error || perms.error || appels.error || !quotaLu.ok) return json({ erreur: "base" }, 500);
+  // Le mois déjà épuisé : refus avant tout calcul (la réservation, plus bas, tranche juste avant l'appel).
+  const q = quotaLu.q;
+  if (q && (!q.regle || Number(q.cout) >= Number(q.plafond))) {
+    const refus = refusQuota({ ...q, raison: q.regle ? "quota_atteint" : "quota_non_regle" });
+    return json(refus.corps, refus.statut);
+  }
   const reglages = regl.data ? regl.data.valeur : null;
   // Lieu et personne responsable de l'entreprise (migration 44).
   const ra = reglagesAssistant(reglages);
-  const limite = Number(Deno.env.get("ASSISTANT_LIMITE_JOUR")) || LIMITE_JOUR_DEFAUT;
+  const limite = limiteRetenue(q, "assistant_limite_jour", LIMITE_JOUR_DEFAUT);
   const controle = usage === "brochure" ? controlerAccesBrochure : controlerAcces;
   // Une brochure jointe à une conversation de l'onglet Assistant se lit depuis ses fichiers gardés (agent_fichiers, migration 55).
   const depuisAgent = usage === "brochure" && Array.isArray(demande.fichiers_agent);
@@ -234,6 +236,12 @@ Deno.serve(async (req) => {
     valider = (v) => validerReponseItineraire(v, f.faits, { entreprise: en.data?.nom || "" });
   }
 
+  // Le contrôle du quota juste avant l'appel au modèle (lot L9) : la place réservée est rendue par la ligne du journal écrite plus bas.
+  const place = await reserverQuota(admin, { org: verrou.organisation, famille: "assistant", userId });
+  if (!place.ok) {
+    const refus = refusQuota(place);
+    return json(refus.corps, refus.statut);
+  }
   const debut = Date.now();
   let reponseClaude: Anthropic.Beta.BetaMessage | null = null;
   let statut = "ok";

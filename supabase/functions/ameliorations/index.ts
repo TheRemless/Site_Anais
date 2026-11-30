@@ -3,13 +3,14 @@
 // Appelée par l'outil avec la session de la personne : { action: "demander", entite_id, carte_id, titre, texte }.
 //   1. la personne est administratrice de l'entreprise (droit reglages.ecrire) ;
 //   2. la carte « amelioration » est à elle (RLS), dans cette entreprise, pas encore décidée ;
-//   3. moins de AMELIORATIONS_LIMITE_JOUR demandes aujourd'hui (toutes entreprises, 3 par défaut) ;
+//   3. moins de demandes aujourd'hui que la limite de l'organisation (quotas_organisation, migration 163 ; 3 par défaut) ;
 //   4. le texte, public, ne cite ni client, ni prestataire, ni montant, ni coordonnée (calc.js) ;
 //   5. la ligne est écrite dans `ameliorations` (clé de service : la table ne s'écrit que par cette fonction et par « rappels »), puis l'issue
 //      est ouverte sur GitHub avec le label qui déclenche l'Action, avec le jeton GITHUB_ISSUES_TOKEN (droits « Issues » seulement, posé par
 //      Jérémy) ; la carte passe à « validée ».
 // Le suivi (PR prête, en ligne, refusée) est lu sur GitHub par la fonction « rappels » ({ "type": "ameliorations" }, pg_cron).
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { limiteRetenue, lireQuota } from "../_socle/quota.js";
 import { DEPOT, LABEL, LIMITE_JOUR_DEFAUT, controlerDemande, corpsIssue, titreIssue } from "./calc.js";
 import { envoyerAvecCarte } from "./envoi.js";
 import { dateBangkok, debutJourBangkok } from "../assistant/calc.js";
@@ -77,6 +78,9 @@ Deno.serve(async (req) => {
   if ((deja.count || 0) > 0) return json({ erreur: "deja_decidee" }, 409);
   if (!estEditriceLue((ent.data as { organisation_id?: string } | null)?.organisation_id || null, editriceLue)) return json({ erreur: "reserve_editrice" }, 403);
   const c = carte.data ? { ...carte.data, entite_id: (carte.data as any).agent_conversations?.entite_id } : null;
+  // La limite du jour de l'organisation (lot L9, migration 163 ; sans elle, le secret d'avant, sinon le défaut).
+  const quotaLu = await lireQuota(admin, organisation);
+  if (!quotaLu.ok) return json({ erreur: "base" }, 500);
   const controle = controlerDemande({
     permissions: perms.data || [],
     carte: c,
@@ -84,7 +88,7 @@ Deno.serve(async (req) => {
     titre: d.titre,
     texte: d.texte,
     demandesDuJour: jour.count || 0,
-    limiteJour: Number(Deno.env.get("AMELIORATIONS_LIMITE_JOUR")) || LIMITE_JOUR_DEFAUT,
+    limiteJour: limiteRetenue(quotaLu.q, "ameliorations_limite_jour", LIMITE_JOUR_DEFAUT),
     // Prestataires de l'entreprise et noms de clients vus dans la conversation (gardés dans la carte, que la personne ne peut pas modifier).
     noms: [...(partenaires.data || []).map((p) => String(p.nom || "").trim()), ...((((carte.data as any)?.donnees?.noms_proteges) || []) as unknown[]).map((n) => String(n || "").trim())].filter((n) => n.length > 2),
   });
