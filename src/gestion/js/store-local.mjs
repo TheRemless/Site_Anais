@@ -1,7 +1,7 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
-import { donneesDemo, uid, REGLAGES_NEUTRE } from "./defauts.mjs";
+import { uid, completerReglages } from "./defauts.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
@@ -64,6 +64,8 @@ import { erreursDefinition } from "./champs-calc.mjs";
 const AGENCE = typeof location !== "undefined" && new URLSearchParams(location.search).get("demo") === "agence";
 const CLE = AGENCE ? "gestion-demo-agence-v2" : "gestion-zwald-demo-v13";
 const CLE_UTILISATEUR = AGENCE ? "gestion-demo-agence-utilisateur" : "gestion-zwald-demo-utilisateur";
+// La démo d'Anaïs (lot L3) n'est chargée qu'en ?demo : la démo des prospects ne télécharge rien de Zwald.
+const { donneesDemo, repriseZwald } = AGENCE ? { donneesDemo: null, repriseZwald: null } : await import("./demo-anais.mjs");
 // Tables dont chaque modification pose une nouvelle version (comme le déclencheur tenir_a_jour de la base).
 const VERSIONNEES = ["clients", "documents", "reservations", "partenaires", "prestations", "dossiers", "paiements", "taches", "demandes_site", "bandeaux_site", "whatsapp_conversations"];
 // Boîte WhatsApp (migrations 58 et 59) : la démo des prospects n'en a pas, comme une agence qui n'a pas relié son numéro.
@@ -130,6 +132,13 @@ export function creer() {
     // l'indicatif +66 et le format suisse (sa reprise) ; l'agence neutre et les organisations créées en démo n'ont rien (défaut neutre).
     for (const o of data.organisations) if (!("pays" in o)) Object.assign(o, o.id === ORG_DEMO && !AGENCE ? { pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } : { pays: null, indicatif: null, locale: null, devise: null });
     for (const e of data.entites) if (!e.organisation_id) e.organisation_id = ORG_DEMO;
+    // Reprise de la migration 171 (lot L3), comme en base : les entreprises de l'organisation de démo gardent les valeurs d'avant le lot,
+    // aussi dans une démo déjà enregistrée dans ce navigateur. Une entreprise créée pour un autre client n'est pas touchée.
+    // Une seule fois, comme la migration : une entreprise créée ensuite dans la démo part des valeurs neutres.
+    if (repriseZwald && !data.reprise_l3) {
+      for (const e of data.entites) if (e.organisation_id === ORG_DEMO && data.reglages[e.id]) data.reglages[e.id] = repriseZwald(data.reglages[e.id]);
+      data.reprise_l3 = 1;
+    }
     for (const p of data.profils) if (!("organisation_id" in p)) p.organisation_id = ORG_DEMO;
     // L'éditeur a son compte dans l'organisation de démo (comme Jérémy chez Zwald) : elle n'est pas un de ses clients.
     // La démo des prospects n'a pas de compte d'éditeur : elle montre l'outil d'une agence, pas l'écran de Jérémy.
@@ -1990,7 +1999,13 @@ export function creer() {
       }
       data[table].push(ligne);
       if (table === "reservations") remplirNets(ligne, null);
-      if (table === "entites") data.reglages[ligne.id] = structuredClone(REGLAGES_NEUTRE);
+      // Une entreprise créée en démo (MR-09) : dans l'organisation de la personne connectée, comme installer_entreprise en base, avec les
+      // réglages de départ de la langue de cette organisation (etat.mjs les remplace ensuite par ceux du modèle choisi).
+      if (table === "entites") {
+        if (!ligne.organisation_id) ligne.organisation_id = utilisateur.organisation_id || (AGENCE ? ORG_AGENCE : ORG_DEMO);
+        const org = (data.organisations || []).find((o) => o.id === ligne.organisation_id);
+        data.reglages[ligne.id] = completerReglages({}, { langue: org && org.langue });
+      }
       // Comme le déclencheur de la base : la création d'un net ou d'une commission note les valeurs saisies.
       const saisies = table === "reservations_nets" ? Object.fromEntries(Object.entries(ligne).filter(([k, v]) => !["id", "entite_id", "reservation_id", "created_at"].includes(k) && v !== null && v !== undefined && v !== "").map(([k, v]) => [k, { avant: null, apres: v }])) : {};
       journaliser(table, "insert", ligne, saisies);
@@ -2321,8 +2336,15 @@ export function creer() {
       sauve();
     },
     // Propre à la démonstration
+    // « Repartir de zéro » (L3) : ce que ce navigateur garde de cette démo (données, compte choisi, entreprise ouverte, recherches récentes,
+    // liste de mise en route de ses organisations), pas seulement les données. Liste fermée : la démo partage son domaine avec l'outil réel,
+    // dont la copie hors ligne et les brouillons (WhatsApp, Assistant) ne sont jamais touchés.
     async reinitialiser() {
-      localStorage.removeItem(CLE);
+      const orgs = new Set((data.organisations || []).map((o) => o.id));
+      for (const cle of Object.keys(localStorage)) {
+        const miseEnRoute = cle.startsWith("gestion-mise-en-route-finie:") && orgs.has(cle.slice("gestion-mise-en-route-finie:".length));
+        if (miseEnRoute || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
+      }
       charge();
       sauve();
     },

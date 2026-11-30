@@ -32,11 +32,11 @@ const TEXTE = /\.(?:html|webmanifest|json)$/;
 const BIBLIOTHEQUES = "src/gestion/vendor/"; // bibliothèques de tiers, recopiées telles quelles
 const DEMO = new Set([
   "agent-demo", "agent-vouchers-demo", "agent-whatsapp-demo", "brochure-demo", "demo-agence", "demo-assistant", "demo-etapes", "demo-photos",
-  "demo-pret", "demo-site", "demo-stats", "demo-type-contact", "demo-whatsapp", "store-local",
+  "demo-anais", "demo-pret", "demo-site", "demo-stats", "demo-type-contact", "demo-whatsapp", "store-local",
 ].map((n) => `${FRONT}/${n}.mjs`));
 const EDITEUR = `${FRONT}/views/admin.mjs`; // écran réservé à l'éditeur (G1, G1b)
 const THAI = `${FRONT}/textes-thai.mjs`; // textes thaïs de départ (G1, G1b)
-const EXEMPLES_GRIS = `${FRONT}/exemples.mjs`; // paires d'exemples (G1, G1b) ; slugs jusqu'au lot L3 (G2)
+const EXEMPLES_GRIS = `${FRONT}/exemples.mjs`; // paires d'exemples (G1, G1b) ; plus d'exception G2 depuis le lot L3
 const TARIFS = `${FONCTIONS}/_socle/tarifs-ia.js`; // noms de modèles (fournisseurs seulement)
 const CLASSEMENT_SECRETS = `${FONCTIONS}/secrets-classes.json`; // nomme les secrets, lu par G5
 // Dictionnaires anglais : leurs paires « texte français → traduction » recopient les clés de tr() ; tout le reste du fichier est lu.
@@ -290,7 +290,7 @@ const REGLES_G2 = [
 const SLUG_DANS_UN_MOTIF = new RegExp(`(?<![a-z-])${SLUGS}(?![a-z-])`, "g");
 const REGLES_G2_SQL = [["slug en SQL", /slug\s+(?:not\s+)?in\s*\(\s*'|slug\s*(?:=|<>|!=)\s*(?:any\s*\()?\s*(?:array\s*\[\s*)?'/gi], ["slug écrit", new RegExp(`'${SLUGS}'`, "g")], UUID];
 
-const horsG2 = (f) => DEMO.has(f) || f === EXEMPLES_GRIS;
+const horsG2 = (f) => DEMO.has(f);
 const g2Texte = (fichier, source) => resultat(fichier, chercher(sansCommentairesHtml(source), 1, [["slug écrit", new RegExp(`["']${SLUGS}["']`, "g")], UUID]), []);
 
 const g2Js = (fichier, source) => {

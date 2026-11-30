@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { PERMISSIONS, TOUTES_PERMISSIONS, DEPENDANCES, donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { PERMISSIONS, TOUTES_PERMISSIONS, DEPENDANCES } from "../src/gestion/js/defauts.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");

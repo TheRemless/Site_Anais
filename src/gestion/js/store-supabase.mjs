@@ -2,6 +2,7 @@
 // Les droits sont appliqués par la base (règles RLS), pas par ce fichier.
 import { createClient } from "../vendor/supabase.mjs";
 import { tr } from "./i18n.mjs";
+import { BUCKET_IMAGES, DUREE_SIGNATURE_S } from "./images-entreprise.mjs";
 import { separerNets, fusionnerNets } from "./nets-documents.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { lireRetourLien } from "./compte-calc.mjs";
@@ -1531,6 +1532,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         await sb.storage.from("pieces").remove([chemin]);
         throw err;
       }
+    },
+    // Images des entreprises (lot L3, migration 171) : une adresse signée par chemin lisible ; un fichier absent ou refusé n'en a pas
+    // (l'écran garde alors le repli). Avant la migration, le bucket n'existe pas : aucune adresse.
+    async adressesImages(chemins) {
+      const { data, error } = await sb.storage.from(BUCKET_IMAGES).createSignedUrls(chemins, DUREE_SIGNATURE_S);
+      if (error || !Array.isArray(data)) return {};
+      return Object.fromEntries(data.filter((x) => x && !x.error && x.signedUrl && x.path).map((x) => [x.path, x.signedUrl]));
     },
     async lienPiece(piece) {
       const { data, error } = await sb.storage.from("pieces").createSignedUrl(piece.chemin, 300, { download: piece.nom });
