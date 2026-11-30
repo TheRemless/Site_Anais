@@ -189,7 +189,9 @@ begin
     end if;
     if not essai then
       insert into imports_lignes (import_id, numero, entite_id, objet, statut, raison, cle, cible_id, cible_maj)
-      values (p_import, n, p_entite, 'clients', statut, left(coalesce(motif, ''), 300), cle, cid, cmaj) on conflict do nothing;
+      -- La raison gardée en base ne nomme jamais une fiche : la ligne se relit par tout rôle « clients.lire », même limité à ses dossiers
+      -- (relecture R388-04). Le nom ne part que dans la réponse à la personne qui importe, si elle voit toute l'entreprise.
+      values (p_import, n, p_entite, 'clients', statut, left(regexp_replace(coalesce(motif, ''), '« [^»]* »', '« fiche existante »', 'g'), 300), cle, cid, cmaj) on conflict do nothing;
     end if;
     res := res || jsonb_build_array(jsonb_build_object('n', n, 'statut', statut, 'raison', coalesce(motif, ''), 'id', cid));
   end loop;

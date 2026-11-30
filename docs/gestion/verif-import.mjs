@@ -152,6 +152,11 @@ ok(!(await appel(SUPPR, "importer_clients", A1, imp1, lot(fichier))).ok, "une au
 const limite = await appel(LIMITE, "importer_clients", A1, null, lot([{ nom: "Autre", telephone: "+41791234567" }]));
 ok(limite.ok && limite.r[0].statut === "doublon" && !/Martin|Lea/.test(limite.r[0].raison) && /fiche existante/.test(limite.r[0].raison), `un rôle limité à ses dossiers apprend le doublon sans le nom de la fiche : « ${limite.ok && limite.r[0].raison} »`);
 ok(/Lea Martin/.test((await appel(VENTES, "importer_clients", A1, null, lot([{ nom: "Autre", telephone: "+41791234567" }]))).r[0].raison), "un rôle qui voit tout lit le nom");
+const imp5 = (await appel(VENTES, "commencer_import", A1, "clients", "nom.csv", empreinte("5a"), 1)).r;
+const r5 = await appel(VENTES, "importer_clients", A1, imp5, lot([{ nom: "Autre", telephone: "+41791234567" }]));
+const garde5 = (await comme(LIMITE, "select raison from imports_lignes where import_id = $1", [imp5])).rows;
+ok(r5.ok && /Lea Martin/.test(r5.r[0].raison) && garde5.length === 1 && !/Martin|Lea/.test(garde5[0].raison) && /fiche existante/.test(garde5[0].raison), `la raison gardée en base ne nomme personne, même relue par un rôle limité (R388-04) : « ${garde5[0] && garde5[0].raison} »`);
+await appel(VENTES, "terminer_import", imp5);
 ok(!(await appel(ADMIN_B, "importer_clients", B1, imp1, lot(fichier))).ok, "ni depuis une autre organisation");
 const fin1 = (await appel(VENTES, "terminer_import", imp1)).r;
 ok(fin1.crees === 3 && fin1.doublons === 1 && fin1.erreurs === 1 && fin1.statut === "termine", `décomptes tenus par la base : ${JSON.stringify(fin1)}`);
