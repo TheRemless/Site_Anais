@@ -207,7 +207,7 @@ function sectionObjet(objet, defs, redessiner) {
   return h(
     "section",
     { class: "champs-objet", "aria-labelledby": titre },
-    h("div", { class: "champs-objet-entete" }, h("h2", { id: titre }, libelleObjet(objet)), h("span", { class: "champs-compte" }, tr("{n} sur {max}", { n: liste.length, max: PLAFOND_ACTIFS })), h("button", { type: "button", class: "secondaire", disabled: plein, onclick: () => editer({ objet }, defs, enregistrer) }, tr("Ajouter un champ"))),
+    h("div", { class: "champs-objet-entete" }, h("h2", { id: titre }, libelleObjet(objet)), h("span", { class: "champs-compte" }, tr("{n} sur {max}", { n: liste.length, max: PLAFOND_ACTIFS })), h("button", { type: "button", class: "secondaire", disabled: plein, "aria-label": tr("Ajouter un champ : {objet}", { objet: libelleObjet(objet) }), onclick: () => editer({ objet }, defs, enregistrer) }, tr("Ajouter un champ"))),
     plein ? h("p", { class: "aide" }, tr("Vingt champs actifs au plus : supprimez-en un pour en ajouter un autre.")) : null,
     liste.length
       ? h(
