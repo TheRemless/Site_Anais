@@ -7,6 +7,7 @@
 .essai-form input:not([type="checkbox"]), .essai-form select, .essai-form textarea { width: 100%; }
 .essai-form textarea { resize: vertical; min-height: 96px; }
 .essai-telephone { display: flex; gap: 8px; }
+.essai-champ-telephone { margin-bottom: 4px; }
 .essai-form input[type="tel"], .essai-form input[type="number"], .essai-infos dd { font-variant-numeric: lining-nums tabular-nums; }
 .essai-telephone input:first-child { flex: 0 0 5.5em; width: 5.5em; }
 .essai-telephone input:last-child { flex: 1 1 auto; min-width: 0; }

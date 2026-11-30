@@ -210,13 +210,9 @@ function formulaire(cfg, langues) {
     champ(tr("Nom de l'agence"), agence),
     champ(tr("Adresse e-mail"), email),
     champ(tr("Pays"), pays),
-    h(
-      "div",
-      { class: "champ" },
-      h("label", { for: "essai-telephone" }, tr("Téléphone")),
-      h("div", { class: "essai-telephone" }, indicatif, telephone),
-      h("label", { class: "case" }, whatsapp, tr("Ce numéro est aussi sur WhatsApp"))
-    ),
+    // La case WhatsApp dans son propre bloc : l'erreur du numéro (erreurChamp, en fin de bloc) se pose juste sous le numéro (R393-08).
+    h("div", { class: "champ essai-champ-telephone" }, h("label", { for: "essai-telephone" }, tr("Téléphone")), h("div", { class: "essai-telephone" }, indicatif, telephone)),
+    h("div", { class: "champ" }, h("label", { class: "case" }, whatsapp, tr("Ce numéro est aussi sur WhatsApp"))),
     h("div", { class: "champ" }, h("label", { for: "essai-activite" }, tr("Type d'activité")), activite, aideActivite),
     champ(tr("Nombre de personnes qui utiliseraient l'outil"), personnes),
     h("div", { class: "champ" }, h("label", { for: "essai-message" }, tr("Message (facultatif)")), message, compteur),
