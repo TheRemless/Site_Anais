@@ -569,6 +569,13 @@ const MOTIFS_BASE = [
   [/^tarif utilisé par une réservation$/, N_("Tarif utilisé par une réservation.")],
   [/^partenaire qui a des tarifs/, N_("Partenaire qui a des tarifs, des trajets ou des réservations.")],
   [/^fiche utilisée ailleurs$/, N_("Fiche utilisée ailleurs.")],
+  [/^dossier dans la corbeille/, N_("Un dossier de ce client est dans la corbeille : restaurez-le ou videz-le d'abord.")],
+  [/^fiche reliée à une conversation WhatsApp$/, N_("Fiche reliée à une conversation WhatsApp.")],
+  [/^fiche reliée à une tâche$/, N_("Fiche reliée à une tâche.")],
+  [/^partenaire qui a ses coordonnées de paiement$/, N_("Partenaire qui a ses coordonnées de paiement.")],
+  [/^partenaire qui a un accès à son espace$/, N_("Partenaire qui a un accès à son espace.")],
+  [/^fiche utilisée par une réservation$/, N_("Fiche utilisée par une réservation.")],
+  [/^fiche reliée ailleurs \((?<table>[a-z_]+)\)$/, N_("Fiche reliée ailleurs ({table}).")],
   [/^fiche qui a des souvenirs de l'assistant$/, N_("Fiche qui a des souvenirs de l'assistant : la supprimer les effacerait.")],
 ];
 // Les raisons des valeurs (champs-calc et base) : elles se traduisent à part.
@@ -793,6 +800,10 @@ export function annulerLocal({ data, imp, droit, utilisateurId, maintenant = () 
     else if ((fiche.updated_at || fiche.created_at) !== l.cible_maj) motif = imp.objet === "tarifs" ? "tarif modifié depuis l'import" : "fiche modifiée depuis l'import";
     else if (imp.objet === "clients" && (data.dossiers || []).some((d) => d.client_id === fiche.id)) motif = "fiche utilisée par un dossier";
     else if (imp.objet === "clients" && (data.agent_memoire || []).some((m) => m.client_id === fiche.id)) motif = "fiche qui a des souvenirs de l'assistant";
+    else if ((data.whatsapp_conversations || []).some((c) => c.client_id === fiche.id || c.partenaire_id === fiche.id)) motif = "fiche reliée à une conversation WhatsApp";
+    else if ((data.taches || []).some((t) => t.partenaire_id === fiche.id || t.client_id === fiche.id)) motif = "fiche reliée à une tâche";
+    else if (imp.objet === "partenaires" && (data.partenaires_prives || []).some((p) => p.partenaire_id === fiche.id)) motif = "partenaire qui a ses coordonnées de paiement";
+    else if (imp.objet === "partenaires" && (data.partenaires_acces || []).some((p) => p.partenaire_id === fiche.id)) motif = "partenaire qui a un accès à son espace";
     else if (imp.objet === "partenaires" && ((data.prestations || []).some((p) => p.partenaire_id === fiche.id) || (data.trajets || []).some((p) => p.partenaire_id === fiche.id) || (data.reservations || []).some((p) => p.partenaire_id === fiche.id) || (data.dossiers || []).some((d) => d.apporteur_id === fiche.id))) motif = "partenaire qui a des tarifs, des trajets ou des réservations";
     else if (imp.objet === "tarifs") {
       const n = (data.prestations_nets || []).find((x) => x.prestation_id === fiche.id);

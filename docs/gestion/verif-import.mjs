@@ -262,6 +262,31 @@ const annP = await appel(TARIFS, "annuler_import", impP);
 ok(annP.ok && annP.r.retires === 0 && /tarifs/.test(annP.r.gardes[0].raison), "un partenaire qui a encore un tarif reste (jamais d'effacement en cascade)");
 
 // ---- 10 000 lignes ------------------------------------------------------------------------------------------------------------
+console.log("Annulation : tout ce qui retient une fiche (R388-06, R388-15) :");
+{
+  const impL = (await appel(SUPPR, "commencer_import", A1, "clients", "liens.csv", empreinte("d1"), 4)).r;
+  const rL = await appel(SUPPR, "importer_clients", A1, impL, lot([{ nom: "Corbeille", email: "corbeille@example.test" }, { nom: "Conversation", email: "conv@example.test" }, { nom: "Nouvelle table", email: "nt@example.test" }, { nom: "Libre", email: "libre@example.test" }]));
+  await appel(SUPPR, "terminer_import", impL);
+  const id = (k) => rL.r[k].id;
+  await db.query("insert into corbeille (table_name, ligne, entite_id) values ('dossiers', jsonb_build_object('client_id', $1::text), $2)", [id(0), A1]).catch(async () => db.query("insert into corbeille (table_name, ligne) values ('dossiers', jsonb_build_object('client_id', $1::text))", [id(0)]));
+  await db.query("insert into whatsapp_conversations (organisation_id, telephone, client_id, entite_id) values ($1, '+41790000099', $2, $3)", [OA, id(1), A1]);
+  await db.exec(`create table zz_nouvelle (id serial primary key, client_id uuid references clients (id) on delete cascade); insert into zz_nouvelle (client_id) values ('${id(2)}');`);
+  const annL = await appel(SUPPR, "annuler_import", impL);
+  const raisons = annL.ok ? Object.fromEntries(annL.r.gardes.map((g) => [g.numero, g.raison])) : {};
+  ok(annL.ok && annL.r.retires === 1 && /corbeille : restaurez-le/.test(raisons[1]) && /conversation WhatsApp/.test(raisons[2]) && /reliée ailleurs \(zz_nouvelle\)/.test(raisons[3]), `client : corbeille, conversation WhatsApp et une table nouvelle qui pointe vers lui gardent la fiche : ${JSON.stringify(raisons)}`);
+  ok((await un("select client_id from whatsapp_conversations where telephone = '+41790000099'")).client_id === id(1), "le lien de la conversation n'est pas défait");
+  await db.exec("drop table zz_nouvelle");
+  const impPL = (await appel(TARIFS, "commencer_import", A1, "partenaires", "pl.csv", empreinte("d2"), 3)).r;
+  const rP2 = await appel(TARIFS, "importer_partenaires", A1, impPL, lot([{ nom: "Avec banque" }, { nom: "Avec tâche" }, { nom: "Avec conversation" }]));
+  await appel(TARIFS, "terminer_import", impPL);
+  await db.query("insert into partenaires_prives (entite_id, partenaire_id, paiement) values ($1, $2, 'IBAN fictif')", [A1, rP2.r[0].id]);
+  await db.query("insert into taches (entite_id, titre, partenaire_id) values ($1, 'Rappeler', $2)", [A1, rP2.r[1].id]);
+  await db.query("insert into whatsapp_conversations (organisation_id, telephone, partenaire_id, entite_id) values ($1, '+41790000098', $2, $3)", [OA, rP2.r[2].id, A1]);
+  const annPL = await appel(TARIFS, "annuler_import", impPL);
+  const rp = annPL.ok ? annPL.r.gardes.map((g) => g.raison).sort().join(" | ") : annPL.err;
+  ok(annPL.ok && annPL.r.retires === 0 && /coordonnées de paiement/.test(rp) && /tâche/.test(rp) && /conversation WhatsApp/.test(rp), `partenaire : banque, tâche et conversation WhatsApp gardent la fiche : ${rp}`);
+  ok((await un("select count(*)::int n from partenaires_prives where partenaire_id = $1", [rP2.r[0].id])).n === 1, "et la banque du partenaire n'est pas effacée en cascade");
+}
 console.log("10 000 lignes :");
 const DIX = 10000;
 const gros = Array.from({ length: DIX }, (_, i) => ({ n: i + 1, nom: `Client${i}`, prenom: "Test", telephone: `+4179${String(1000000 + i).padStart(7, "0")}`, email: `c${i}@example.test` }));

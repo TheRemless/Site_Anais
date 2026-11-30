@@ -130,18 +130,50 @@ begin
 end
 $$;
 
--- Le client a-t-il des souvenirs de l'assistant (migration 186) ? Faux si la table n'existe pas encore.
-create or replace function souvenirs_client(p_client uuid) returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+-- Une fiche retenue par une autre table ? Toutes les clés étrangères vers `p_table` (sur sa colonne id) sont parcourues, celles d'une
+-- migration à venir comprises : une table nouvelle qui pointe vers un client, un partenaire ou un tarif est couverte sans toucher ici
+-- (relecture R388-06 : conversation WhatsApp, journal des souvenirs, banque et accès portail d'un partenaire, tâche). Rend la première
+-- table qui garde un lien, ou null. `p_sauf` : les tables qui appartiennent à la fiche elle-même (nets d'un tarif importé avec lui).
+create or replace function fiche_liee(p_table regclass, p_id uuid, p_sauf regclass[] default '{}') returns text
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
-  r boolean := false;
+  f record;
+  x boolean;
 begin
-  if to_regclass('public.agent_memoire') is not null then
-    execute 'select exists (select 1 from agent_memoire where client_id = $1)' into r using p_client;
-  end if;
-  return r;
+  for f in
+    select c.conrelid::regclass t, a.attname col
+    from pg_constraint c
+    cross join lateral unnest(c.conkey, c.confkey) as k (enfant, mere)
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.enfant
+    join pg_attribute m on m.attrelid = c.confrelid and m.attnum = k.mere
+    where c.contype = 'f' and c.confrelid = p_table and m.attname = 'id' and not (c.conrelid = any (p_sauf))
+    order by c.conrelid::regclass::text, a.attname
+  loop
+    execute format('select exists (select 1 from %s where %I = $1)', f.t, f.col) into x using p_id;
+    if x then return f.t::text; end if;
+  end loop;
+  return null;
 end
 $$;
-revoke all on function souvenirs_client(uuid) from public, anon, authenticated;
+revoke all on function fiche_liee(regclass, uuid, regclass[]) from public, anon, authenticated;
+drop function if exists souvenirs_client(uuid);
+
+-- La raison lisible d'un lien trouvé par fiche_liee.
+create or replace function raison_lien(t text) returns text language sql immutable as $$
+  select case t
+    when 'dossiers' then 'fiche utilisée par un dossier'
+    when 'agent_memoire' then 'fiche qui a des souvenirs de l''assistant'
+    when 'agent_memoire_journal' then 'fiche qui a des souvenirs de l''assistant'
+    when 'whatsapp_conversations' then 'fiche reliée à une conversation WhatsApp'
+    when 'partenaires_prives' then 'partenaire qui a ses coordonnées de paiement'
+    when 'partenaires_acces' then 'partenaire qui a un accès à son espace'
+    when 'taches' then 'fiche reliée à une tâche'
+    when 'reservations' then 'fiche utilisée par une réservation'
+    when 'prestations' then 'partenaire qui a des tarifs, des trajets ou des réservations'
+    when 'trajets' then 'partenaire qui a des tarifs, des trajets ou des réservations'
+    else 'fiche reliée ailleurs (' || t || ')' end
+$$;
+revoke all on function raison_lien(text) from public, anon, authenticated;
 
 -- Annuler un import : retire chaque fiche créée par lui et pas modifiée depuis (même version qu'à sa création), qui ne sert nulle part ;
 -- garde les autres et dit pourquoi. Il faut le droit de supprimer l'objet dans l'entreprise. Rend { retires, gardes: [{numero, raison}] }.
@@ -166,8 +198,12 @@ begin
       if not found then motif := 'fiche déjà supprimée';
       elsif maj is distinct from l.cible_maj then motif := 'fiche modifiée depuis l''import';
       elsif exists (select 1 from dossiers where client_id = l.cible_id) then motif := 'fiche utilisée par un dossier';
-      -- Mémoire de l'assistant (migration 186, on delete cascade) : supprimer la fiche effacerait ses souvenirs. Elle reste.
-      elsif to_regclass('public.agent_memoire') is not null and souvenirs_client(l.cible_id) then motif := 'fiche qui a des souvenirs de l''assistant';
+      -- Un dossier encore restaurable de la corbeille garde son client (proteger_client_corbeille, migration 22) : on le dit (R388-15).
+      elsif exists (select 1 from corbeille where table_name = 'dossiers' and supprime_le > now() - interval '90 days' and ligne ->> 'client_id' = l.cible_id::text) then
+        motif := 'dossier dans la corbeille : restaurez-le ou videz-le d''abord';
+      else
+        -- Souvenirs de l'assistant (migration 186, on delete cascade), conversation WhatsApp, tâche… : la fiche reste.
+        motif := raison_lien(fiche_liee('clients', l.cible_id));
       end if;
     elsif imp.objet = 'partenaires' then
       select updated_at into maj from partenaires where id = l.cible_id;
@@ -176,6 +212,8 @@ begin
       elsif exists (select 1 from prestations where partenaire_id = l.cible_id) or exists (select 1 from trajets where partenaire_id = l.cible_id)
          or exists (select 1 from reservations where partenaire_id = l.cible_id) or exists (select 1 from dossiers where apporteur_id = l.cible_id) then
         motif := 'partenaire qui a des tarifs, des trajets ou des réservations';
+      else
+        motif := raison_lien(fiche_liee('partenaires', l.cible_id));
       end if;
     else
       select updated_at into maj from prestations where id = l.cible_id;
@@ -185,6 +223,8 @@ begin
             is distinct from (case when l.valeurs ? 'net' then jsonb_build_object('net', l.valeurs -> 'net', 'net_enfant', l.valeurs -> 'net_enfant') end) then
         motif := 'prix nets modifiés depuis l''import';
       elsif exists (select 1 from reservations where prestation_id = l.cible_id) then motif := 'tarif utilisé par une réservation';
+      else
+        motif := raison_lien(fiche_liee('prestations', l.cible_id, array['prestations_nets'::regclass]));
       end if;
     end if;
     if motif is null then
