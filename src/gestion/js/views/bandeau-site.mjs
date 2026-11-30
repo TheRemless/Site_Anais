@@ -2,13 +2,13 @@
 // et éteinte par Anaïs (migration 30). Elle choisit un modèle anglais et le remplit, l'outil écrit le texte, propose la fin automatique
 // et montre le rendu dans les marques de l'organisation qui publient sur le site (Secret, VIP Taxi Lanta « Laque et or ») avant publication. Un tap l'éteint.
 // Le site lit les bandeaux en ligne par la fonction publique « bandeau-site » (docs/gestion/bandeau-site.md).
-import { etat, inserer, modifier, supprimer, peut, entiteActive, responsableEntite } from "../etat.mjs";
+import { etat, inserer, modifier, supprimer, peut, entiteActive, responsableEntite, reglages } from "../etat.mjs";
 import { h, modal, toast, champ, puces, confirmer, icone } from "../ui.mjs";
 import { aujourdhui } from "../calc.mjs";
 import { tr, N_, localeActive } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import {
-  TEXTE_MAX, estLong, longueurTexte, TYPES_BANDEAU, SECTIONS_SITE, nomSection, MODELES, modele, modelesDuType, texteBandeau, verifierBandeau, finProposee, ligneBandeau, etatBandeau,
+  bandeauDepart, TEXTE_MAX, estLong, longueurTexte, TYPES_BANDEAU, SECTIONS_SITE, nomSection, MODELES, modele, modelesDuType, texteBandeau, verifierBandeau, finProposee, ligneBandeau, etatBandeau,
   ETATS_BANDEAU, pagesLien, libelleLien, produitSite, produitsDeMarques, ordreAffichage,
 } from "../bandeau-calc.mjs";
 
@@ -183,9 +183,10 @@ function ouvrirSaisie(existant = null) {
   const slug = (entiteActive() || {}).slug;
   marques = marquesSite();
   const marqueEntreprise = Object.hasOwn(marques, slug || "") ? slug : Object.keys(marques)[0];
+  const depart = bandeauDepart(reglages());
   const b = existant
     ? { ...structuredClone(existant), valeurs: { ...(existant.valeurs || {}) } }
-    : { type: "sea", modele: "sea-today", valeurs: {}, marques: [marqueEntreprise], cible: "tout", sections: [], produits: [], lien: "aucun", lien_page: null, debut: new Date().toISOString(), fin: finProposee("sea-today", {}, ajd), fermable: true, priorite: 2, actif: true };
+    : { type: depart.type, modele: depart.modele, valeurs: {}, marques: [marqueEntreprise], cible: "tout", sections: [], produits: [], lien: "aucun", lien_page: null, debut: new Date().toISOString(), fin: finProposee(depart.modele, {}, ajd), fermable: true, priorite: 2, actif: true };
   let finManuelle = !!existant;
   const zoneApercu = h("div");
   // Seul le compteur est annoncé au lecteur d'écran ; l'aperçu, recréé à chaque frappe, ne l'est pas.

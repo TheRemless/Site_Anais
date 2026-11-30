@@ -70,3 +70,10 @@ test("defauts.mjs ne contient aucun nom, lieu ni règle de Zwald, et ne charge p
   const src = fs.readFileSync(new URL("../src/gestion/js/defauts.mjs", import.meta.url), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
   for (const mot of [/Zwald/, /Anaïs/, /Jérémy/, /\bZTP\b/, /Lanta/, /Krabi/, /Mook/, /Nani/, /Mr\. Brown/, /\bCHF\b/, /\bTHB\b/, /3 ?%/, /demo-stats/, /assets\//]) assert.ok(!mot.test(src), String(mot));
 });
+
+test("bandeau du site : « Information » proposé d'office, « Mer et météo » seulement par réglage (Zwald)", async () => {
+  const { bandeauDepart } = await import("../src/gestion/js/bandeau-calc.mjs");
+  assert.equal(bandeauDepart(completerReglages({ fonctionnement: "excursions" })).type, "info");
+  assert.deepEqual(bandeauDepart(completerZwald({ fonctionnement: "excursions" })), { type: "sea", modele: "sea-today" });
+  assert.equal(bandeauDepart({ bandeau_site: { modele: "inconnu", type: "inconnu" } }).type, "info");
+});
