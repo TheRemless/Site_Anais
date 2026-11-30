@@ -184,9 +184,24 @@ async function extraire(o, e, budget) {
   const brut = o.subarray(e.debut, e.debut + e.taille);
   if (e.methode === 0) return new TextDecoder().decode(brut);
   if (e.methode !== 8 || typeof DecompressionStream === "undefined") throw new Error("zip");
-  const flux = new Blob([brut]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const sortie = new Uint8Array(await new Response(flux).arrayBuffer());
-  if (sortie.length > e.decompressee + 1024) throw new Error("trop_gros");
+  // La taille annoncée vient du fichier lui-même : un fichier qui ment (100 octets annoncés, 400 Mo réels) ne doit jamais être décompressé en
+  // entier. Le flux se lit par morceaux et s'arrête dès qu'il dépasse ce qu'il annonçait (relecture R388-07).
+  const lecteur = new Blob([brut]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const morceaux = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    total += value.length;
+    if (total > e.decompressee + 1024) {
+      await lecteur.cancel().catch(() => {});
+      throw new Error("trop_gros");
+    }
+    morceaux.push(value);
+  }
+  const sortie = new Uint8Array(total);
+  let pos = 0;
+  for (const m of morceaux) (sortie.set(m, pos), (pos += m.length));
   return new TextDecoder().decode(sortie);
 }
 

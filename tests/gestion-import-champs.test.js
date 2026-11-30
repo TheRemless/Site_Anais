@@ -10,7 +10,7 @@ const chp = () => import("../src/gestion/js/champs-calc.mjs");
 const SRC = path.join(__dirname, "..", "src", "gestion");
 
 // Un petit zip écrit à la main (pour fabriquer un XLSX de test) : entrées stockées ou compressées (deflate brut).
-function zip(fichiers, { compresser = true } = {}) {
+function zip(fichiers, { compresser = true, mentir = {} } = {}) {
   const locaux = [];
   const centraux = [];
   let offset = 0;
@@ -20,10 +20,11 @@ function zip(fichiers, { compresser = true } = {}) {
     const n = Buffer.from(nom, "utf8");
     const l = Buffer.alloc(30);
     l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(20, 4); l.writeUInt16LE(compresser ? 8 : 0, 8);
-    l.writeUInt32LE(donnees.length, 18); l.writeUInt32LE(brut.length, 22); l.writeUInt16LE(n.length, 26);
+    const annonce = mentir[nom] ?? brut.length;
+    l.writeUInt32LE(donnees.length, 18); l.writeUInt32LE(annonce, 22); l.writeUInt16LE(n.length, 26);
     const c = Buffer.alloc(46);
     c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(compresser ? 8 : 0, 10);
-    c.writeUInt32LE(donnees.length, 20); c.writeUInt32LE(brut.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
+    c.writeUInt32LE(donnees.length, 20); c.writeUInt32LE(annonce, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
     locaux.push(l, n, donnees);
     centraux.push(c, n);
     offset += 30 + n.length + donnees.length;
@@ -83,6 +84,18 @@ test("XLSX piégé : une entrée qui se décompresse au-delà du plafond est ref
   const { lireFichier } = await imp();
   const gros = { ...XLSX, "xl/worksheets/feuille.xml": `<worksheet><sheetData>${"<row><c><v>1</v></c></row>".repeat(1)}</sheetData></worksheet>${" ".repeat(21 * 1024 * 1024)}` };
   assert.equal((await lireFichier(zip(gros))).erreur, "trop_gros");
+});
+
+test("XLSX qui ment sur sa taille décompressée : arrêté dès le dépassement, sans tout décompresser (R388-07)", async () => {
+  const { lireFichier } = await imp();
+  const feuille = `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Nom</t></is></c></row></sheetData></worksheet>${" ".repeat(15 * 1024 * 1024)}`;
+  const avant = process.memoryUsage().arrayBuffers;
+  const t0 = performance.now();
+  const lu = await lireFichier(zip({ ...XLSX, "xl/worksheets/feuille.xml": feuille }, { mentir: { "xl/worksheets/feuille.xml": 100 } }));
+  const ms = performance.now() - t0;
+  assert.equal(lu.erreur, "trop_gros");
+  assert.ok(ms < 2000, `${ms} ms`);
+  assert.ok(process.memoryUsage().arrayBuffers - avant < 8 * 1024 * 1024, "la mémoire ne reçoit pas les 15 Mo décompressés");
 });
 
 test("correspondance devinée par les en-têtes en français et en anglais, la retenue d'abord, chaque champ une fois", async () => {
