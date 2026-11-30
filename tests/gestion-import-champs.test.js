@@ -98,6 +98,17 @@ test("XLSX qui ment sur sa taille décompressée : arrêté dès le dépassement
   assert.ok(process.memoryUsage().arrayBuffers - avant < 8 * 1024 * 1024, "la mémoire ne reçoit pas les 15 Mo décompressés");
 });
 
+test("caractère nul ou de contrôle loin dans un CSV, ou &#0; dans un XLSX : retiré avant l'envoi (R388-10)", async () => {
+  const { lireFichier, preparerLignes } = await imp();
+  const csv = `Nom;Notes\n${Array.from({ length: 60 }, (_, i) => `Client${i};${"x".repeat(40)}`).join("\n")}\nAvec\u0000nul;note\u0007bip\n`;
+  const lu = await lireFichier(Buffer.from(csv));
+  const p = preparerLignes(lu.lignes.slice(1), ["nom", "notes"], "clients");
+  const der = p[p.length - 1].valeurs;
+  assert.deepEqual([der.nom, der.notes], ["Avecnul", "notebip"]);
+  const x = await lireFichier(zip({ ...XLSX, "xl/worksheets/feuille.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Nom&#0;&#x7;</t></is></c></row></sheetData></worksheet>' }));
+  assert.deepEqual([...x.lignes[0]], ["Nom"]);
+});
+
 test("correspondance devinée par les en-têtes en français et en anglais, la retenue d'abord, chaque champ une fois", async () => {
   const { devinerCorrespondance, obligatoiresManquants, correspondanceARetenir } = await imp();
   assert.deepEqual(devinerCorrespondance(["Prénom", "Nom", "Téléphone portable", "E-mail", "Hôtel", "Remarques", "Divers"], "clients"), ["prenom", "nom", "telephone", "email", "adresse", "notes", ""]);

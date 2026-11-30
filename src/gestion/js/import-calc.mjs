@@ -144,7 +144,7 @@ export function lireCsv(texte, sep = detecterSeparateur(texte)) {
     lignes.push(ligne);
   }
   // Chaque ligne garde son rang dans le tableur (`rang`, 1 pour l'en-tête) : une ligne vide sautée ne décale pas les numéros.
-  return lignes.map((l, i) => Object.assign(l.map((x) => x.replace(/\r\n?/g, "\n")), { rang: i + 1 })).filter((l) => l.some((x) => x.trim() !== ""));
+  return lignes.map((l, i) => Object.assign(l.map((x) => sansControles(x.replace(/\r\n?/g, "\n"))), { rang: i + 1 })).filter((l) => l.some((x) => x.trim() !== ""));
 }
 
 // ---- XLSX : zip et XML lus sans bibliothèque ------------------------------------------------------------------------------------
@@ -206,7 +206,12 @@ async function extraire(o, e, budget) {
 }
 
 const ENTITES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-export const decoderXml = (t) => String(t).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) => (e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENTITES[e.toLowerCase()]));
+// Caractères de contrôle (le nul compris) hors tabulation et retours à la ligne : retirés à la lecture. Postgres refuse un \u0000 dans du
+// JSON et tout le lot de 500 lignes tombait (relecture R388-10).
+const CONTROLES = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+export const sansControles = (t) => String(t).replace(CONTROLES, "");
+const caractere = (n) => (Number.isFinite(n) && n > 0 && n <= 0x10ffff ? sansControles(String.fromCodePoint(n)) : "");
+export const decoderXml = (t) => String(t).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) => (e[0] === "#" ? caractere(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENTITES[e.toLowerCase()]));
 const textesDe = (xml) => [...xml.matchAll(/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g)].map((m) => decoderXml(m[1])).join("");
 const colonne = (ref) => [...ref.replace(/\d+/g, "")].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
@@ -440,7 +445,7 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
   const cibles = ciblesImport(objet, defs);
   const colonnes = Object.fromEntries(choix.map((c, i) => [c, i]).filter(([c]) => c));
   // Une apostrophe posée devant « = + - @ » par un export neutralisé (le modèle, un compte rendu) est retirée à la lecture.
-  const cell = (l, cle) => (colonnes[cle] === undefined ? "" : String(l[colonnes[cle]] ?? "").trim().replace(/^'(?=[=+\-@\uff1d\uff0b\uff0d\uff20])/, ""));
+  const cell = (l, cle) => (colonnes[cle] === undefined ? "" : sansControles(String(l[colonnes[cle]] ?? "")).trim().replace(/^'(?=[=+\-@\uff1d\uff0b\uff0d\uff20])/, ""));
   if (objet === "partenaires" && colonnes.nom === undefined) return [];
   return lignes.map((l, k) => {
     const n = l.rang || k + 2 + decalage;
