@@ -31,12 +31,35 @@ const signees = new Map();
 export function noterAdresses(adresses, maintenant = Date.now()) {
   for (const [chemin, url] of Object.entries(adresses || {})) if (url) signees.set(chemin, { url, le: maintenant });
 }
-export const oublierAdresses = () => signees.clear();
+// Pour chaque adresse affichée, la valeur enregistrée dont elle vient (notée par resoudreImages) : un document figé à l'envoi garde
+// cette valeur, jamais une adresse signée (valable 7 jours) ni le repli (retiré plus tard).
+const origines = new Map();
+export const oublierAdresses = () => {
+  signees.clear();
+  origines.clear();
+};
 // Les chemins à signer : jamais signés, ou signés depuis plus de six jours (une adresse vaut sept jours).
 export const cheminsASigner = (chemins, maintenant = Date.now()) => chemins.filter((c) => !signees.has(c) || maintenant - signees.get(c).le > (DUREE_SIGNATURE_S - 24 * 3600) * 1000);
 
 // L'adresse à afficher pour une valeur enregistrée : un ancien chemin « assets/… » passe par REPLI_ANCIENS, le reste est tel quel.
 export const adresseRepli = (v) => (typeof v === "string" && v.startsWith(PREFIXE_ANCIEN) ? REPLI_ANCIENS + v.slice(PREFIXE_ANCIEN.length) : v);
+
+// La valeur à enregistrer pour une image affichée : celle dont l'adresse vient, un repli redevient « assets/… », le reste est tel quel.
+export function imageEnregistree(v) {
+  if (typeof v !== "string" || !v) return v;
+  if (origines.has(v)) return origines.get(v);
+  return v.startsWith(REPLI_ANCIENS) ? PREFIXE_ANCIEN + v.slice(REPLI_ANCIENS.length) : v;
+}
+// L'adresse à afficher pour une image figée sur un document (devis, facture, facture fiduciaire) : l'adresse signée de la même image
+// enregistrée si elle est connue, sinon le repli d'un ancien chemin. Un document envoyé avant le lot (« assets/qr-wise.png ») garde son QR.
+export function imageAffichee(v) {
+  const brut = imageEnregistree(v);
+  if (typeof brut !== "string" || !brut) return brut;
+  // La plus récente des adresses signées de cette image (une adresse se signe à nouveau avant d'expirer).
+  let signee = "";
+  for (const [url, origine] of origines) if (origine === brut && /^https?:/.test(url)) signee = url;
+  return signee || adresseRepli(brut);
+}
 
 // Les chemins du Storage à signer pour des réglages enregistrés.
 export function cheminsStockage(...reglages) {
@@ -57,8 +80,11 @@ export function resoudreImages(r) {
     const v = lire(out, champ);
     const ref = refs[champ];
     const url = ref && signees.has(ref) ? signees.get(ref).url : "";
-    if (url) ecrire(out, champ, url);
-    else if (typeof v === "string" && v) ecrire(out, champ, adresseRepli(v));
+    const affichee = url || (typeof v === "string" && v ? adresseRepli(v) : v);
+    if (affichee !== v) {
+      ecrire(out, champ, affichee);
+      if (typeof v === "string" && v) origines.set(affichee, v);
+    }
   }
   if (out.paiement && Array.isArray(out.paiement.autres)) out.paiement.autres = out.paiement.autres.map((m) => (m && typeof m.qr_image === "string" ? { ...m, qr_image: adresseRepli(m.qr_image) } : m));
   return out;

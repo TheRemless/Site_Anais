@@ -83,3 +83,37 @@ test("une adresse signée se signe à nouveau avant d'expirer, jamais deux fois 
   assert.deepEqual(cheminsASigner([`${E}/logo.png`], t0 + 6.5 * 86400e3), [`${E}/logo.png`], "signée il y a plus de six jours");
   oublierAdresses();
 });
+
+// R395-01, R395-02 : un devis ou une facture fige la valeur enregistrée de son QR et le redessine avec l'adresse du jour.
+test("R395-01 : un document figé avant le lot (« assets/qr-wise.png ») garde son QR et n'annonce pas de réglages changés", async () => {
+  const { paiementDuDocument, reglagesChanges, figerReglages } = await import("../src/gestion/js/documents-calc.mjs");
+  const { completerReglages } = await import("../src/gestion/js/defauts.mjs");
+  const { completerZwald } = await import("../src/gestion/js/demo-anais.mjs");
+  oublierAdresses();
+  const brut = completerZwald({ ...apres171(), paiement: { texte: "IBAN fictif" } }, "ztp");
+  // Ce que master figeait : les réglages complétés, sans résolution.
+  const contenu = { paiement: "qr", fige: figerReglages(completerReglages(structuredClone(brut)), { devise: "EUR" }) };
+  assert.equal(contenu.fige.paiement.qr_image, "assets/qr-wise.png");
+  // État C : écran du lot, fichier pas téléversé.
+  let ecran = resoudreImages(completerReglages(structuredClone(brut)));
+  assert.equal(paiementDuDocument(ecran, contenu).qr_image, `${REPLI_ANCIENS}qr-wise.png`);
+  assert.equal(reglagesChanges(ecran, contenu), false);
+  // État D : fichier téléversé, adresse signée.
+  noterAdresses({ [`${E}/qr-wise.png`]: "https://stockage.test/signe/qr?token=A" });
+  ecran = resoudreImages(completerReglages(structuredClone(brut)));
+  assert.equal(paiementDuDocument(ecran, contenu).qr_image, "https://stockage.test/signe/qr?token=A");
+  assert.equal(reglagesChanges(ecran, contenu), false);
+  oublierAdresses();
+});
+
+test("R395-01 : une facture fiduciaire figée avec « assets/… » imprime son QR par l'adresse du jour", async () => {
+  const { reglagesFiduciaire } = await import("../src/gestion/js/fiduciaire-calc.mjs");
+  oublierAdresses();
+  const r = reglagesFiduciaire({ emetteur: {}, apparence: {}, paiement: {} }, { emetteur: { paiement: { qr_image: "assets/qr-wise.png", texte: "x" } } });
+  assert.equal(r.apparence.qr_image, `${REPLI_ANCIENS}qr-wise.png`);
+  resoudreImages(apres171());
+  noterAdresses({ [`${E}/qr-wise.png`]: "https://stockage.test/signe/qr" });
+  resoudreImages(apres171());
+  assert.equal(reglagesFiduciaire({ emetteur: {}, apparence: {}, paiement: {} }, { emetteur: { paiement: { qr_image: "assets/qr-wise.png" } } }).apparence.qr_image, "https://stockage.test/signe/qr");
+  oublierAdresses();
+});
