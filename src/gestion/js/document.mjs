@@ -3,7 +3,7 @@
 import { libelleLicence } from "./noms-calc.mjs";
 import { totaux, afficherSousTotal, formatMontant, formatDate, equivalents, lignesEquivalents, formatNombre, acompteDu, montantLigne, montantSurPlace } from "./calc.mjs";
 import { h, markup, inline } from "./ui.mjs";
-import { LIBELLES_EN, phraseCgv, conditionsDocument, mentionTva } from "./defauts.mjs";
+import { LIBELLES_EN, LIBELLES_FR, phraseCgv, conditionsDocument, mentionTva } from "./defauts.mjs";
 import { reglagesDuDocument, paiementDuDocument, infoDevise, texteOffert } from "./documents-calc.mjs";
 import { langueDuDocument, civiliteImprimee } from "./documents-reglages-calc.mjs";
 
@@ -128,7 +128,10 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
   // Une facture sans lien vers des CGV (Secret, Taxi) n'imprime pas de phrase qui renvoie à des conditions absentes. ZTP a son lien : rien ne change.
   const cgvUrl = (reglages.conditions.cgv_url || "").trim();
   // Une phrase de facture écrite par l'entreprise (par exemple sa politique d'annulation) reste imprimée, sans lien.
-  const phraseDesCgv = estFacture && !cgvUrl && !(lb.cgv_facture || "").trim() ? "" : phraseCgv(lb, { estFacture, en, cgvUrl });
+  // Lot L7 : un devis non plus n'imprime pas la phrase d'acceptation des CGV livrée par défaut quand l'entreprise n'a pas de lien vers ses
+  // CGV (une agence neuve signait sinon des conditions qui n'existent pas). Une phrase écrite par l'entreprise reste imprimée.
+  const phraseLivree = [LIBELLES_FR.cgv, LIBELLES_EN.cgv].includes(lb.cgv);
+  const phraseDesCgv = !cgvUrl && (estFacture ? !(lb.cgv_facture || "").trim() : phraseLivree) ? "" : phraseCgv(lb, { estFacture, en, cgvUrl });
   const cgvTexte = c.cgv === false || !phraseDesCgv ? null : h("div", { class: "cgv" }, markup(phraseDesCgv, vars));
 
   const centre = ap.entete === "centre";
