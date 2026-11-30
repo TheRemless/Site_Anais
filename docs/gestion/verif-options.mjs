@@ -59,7 +59,9 @@ const verrouMemoire = async (base) => ({
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((x) => !NOTRES.includes(x))) await db.exec(lire(f));
+// La 163 (quota IA, lot L9) s'appuie sur option_active : elle passe après la 162 et la 192.
+const APRES = migrations.filter((x) => /^migration-163-/.test(x));
+for (const f of migrations.filter((x) => !NOTRES.includes(x) && !APRES.includes(x))) await db.exec(lire(f));
 // Les définitions d'aujourd'hui, que les retours arrière doivent rendre à l'identique.
 const photo = async () => ({
   fonctions: Object.fromEntries(await Promise.all(GARDES.map(async (f) => [f, (await db.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows.map((r) => r.d).join("\n")]))),
@@ -73,6 +75,7 @@ for (const m of NOTRES) {
   await db.exec(lire(m));
   await db.exec(lire(m));
 }
+for (const m of APRES) await db.exec(lire(m));
 ok(true, "les migrations 162 puis 192 passent après toutes les autres et se rejouent sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -271,6 +274,8 @@ ok((await un("select count(*)::int n from pg_trigger where tgname = 'option_assi
 
 // ---- Retour arrière rejoué deux fois, puis la migration ------------------------------------------------------------------------------
 console.log("== Retour arrière ==");
+// La 163 s'appuie sur la 162 : son retour passe d'abord (procédure de mise en ligne du lot L9).
+for (const m of APRES) await db.exec(lire(m.replace(/^migration-/, "retour-")));
 let ordreRetour = null;
 try { await db.exec(lire(R162)); } catch (e) { ordreRetour = e.message; await db.exec("rollback"); }
 ok(/retour-192/.test(ordreRetour || ""), "retour 162 refusé tant que la 192 est en place (" + ordreRetour + ")");
@@ -288,6 +293,7 @@ ok((await un("select count(*)::int n from organisations where 'ameliorations' = 
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 1, "après retour : la règle d'avant (droits seuls) rouvre WhatsApp à l'agence sans option, comme avant le lot");
 for (const [t] of TABLES) ok((await nombre(t, "Z")) === avant[t], `${t} : rien de perdu au retour`);
 for (const m of NOTRES) await db.exec(lire(m));
+for (const m of APRES) await db.exec(lire(m));
 ok(JSON.stringify((await un("select options from organisations where id = $1", [Z])).options) === JSON.stringify(["ameliorations", "assistant", "whatsapp"]), "migration rejouée : Zwald retrouve ses trois options");
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 0, "migration rejouée : l'agence sans option est refermée");
 await passerMatrice("après retour puis migration rejouée");

@@ -122,7 +122,9 @@ export function filtres(colonnes, organisation) {
     const parts = [];
     if (a.has("organisation_id")) parts.push(`organisation_id = ${org}`);
     if (a.has("entite_id")) parts.push(`entite_id in ${entites}`);
-    const entiteVide = !a.has("organisation_id") && (colonnes[nom] || []).some((c) => c.colonne === "entite_id" && c.vide_permis);
+    // Lot L9 (migration 163) : assistant_journal a reçu organisation_id ; ses lignes sans entreprise restent aussi rattachées à la personne
+    // (une ligne posée avant la migration ou sans le déclencheur n'a pas d'organisation).
+    const entiteVide = (!a.has("organisation_id") || !!SANS_ENTREPRISE[nom]) && (colonnes[nom] || []).some((c) => c.colonne === "entite_id" && c.vide_permis);
     if (entiteVide) {
       if (!SANS_ENTREPRISE[nom]) return "";
       parts.push(SANS_ENTREPRISE[nom](comptes));
@@ -242,7 +244,8 @@ export function comparerExports(origine, restauree) {
 
 // Copie lisible à remettre au client : sans les comptes de connexion (mots de passe hachés), les clés de notification de ses appareils,
 // le coût et le modèle de l'IA, ni les événements bruts du fournisseur WhatsApp (ses messages sont dans whatsapp_messages).
-export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements"];
+// Lot L9 (migration 163) : les réservations du quota IA, éphémères (dix minutes au plus), ne sont jamais remises non plus.
+export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations"];
 export function copiePourLeClient(export_) {
   const garder = ([nom]) => !TABLES_JAMAIS_REMISES.includes(nom);
   const { date, organisation, fichiers, fichiers_absents_du_stockage } = export_.manifest;
