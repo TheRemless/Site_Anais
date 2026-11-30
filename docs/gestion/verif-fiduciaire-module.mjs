@@ -60,6 +60,56 @@ ok(apres[`secret@${ZWALD}`].fiduciaire.actif === true && apres[`taxi@${ZWALD}`].
 // Une agence sur mesure qui a une fiduciaire l'allume par le réglage : plus de mode exigé.
 await poser("agence-test", ["fiduciaire", "disponible"], true, "00000000-0000-0000-0000-00000000b000");
 ok((await rendu())["agence-test@00000000-0000-0000-0000-00000000b000"][0] === true, "une agence sur mesure qui allume le réglage a l'écran Fiduciaire");
+// ---- R394-14 : cloisonnement entre organisations avec la fiduciaire ouverte par réglage ----------------------------------------------------
+{
+  const essaie = async (userId, sql, params = []) => {
+    await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
+    try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+    catch (e) { return { ok: false, err: e.message }; }
+    finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
+  };
+  const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+  const B = "00000000-0000-0000-0000-00000000b000";
+  const entB = "00000000-0000-4000-8000-00000000b002";
+  const entS = await id("secret");
+  const droits = ["clients.lire", "dossiers.lire", "dossiers.ecrire", "finances.voir", "partenaires.lire", "partenaires.nets", "fiduciaire.preparer", "fiduciaire.gerer"];
+  const compte = async (email, org) => {
+    const u = (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
+    await db.query("insert into profils (user_id, email, organisation_id, super_admin, actif) values ($1, $2, $3, false, true) on conflict (user_id) do update set organisation_id = excluded.organisation_id, actif = true", [u, email, org]);
+    return u;
+  };
+  const responsable = async (u, e) => {
+    const role = (await un("insert into roles (entite_id, nom, portee, permissions) values ($1, 'Responsable L7', 'toute', $2) returning id", [e, droits])).id;
+    await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [u, e, role]);
+  };
+  const adminB = await compte("resp-b@test", B);
+  const respS = await compte("resp-secret@test", ZWALD);
+  await responsable(adminB, entB);
+  await responsable(respS, entS);
+  // Un service à facturer de chaque côté : commission reçue d'un partenaire, payée sur place.
+  const service = async (e, nom) => {
+    const c = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Jane', 'Example') returning id", [e])).id;
+    const d = (await un("insert into dossiers (entite_id, ref, client_id) values ($1, $2, $3) returning id", [e, `L7-${nom}`, c])).id;
+    const p = (await un("insert into partenaires (entite_id, nom, contact) values ($1, $2, '{\"adresse\": \"1 Example Road\"}') returning id", [e, `Partenaire ${nom}`])).id;
+    const r = (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place, statut) values ($1, $2, $3, 'Tour', '2026-11-10', 3000, true, 'confirme') returning id", [e, d, p])).id;
+    await db.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le) values ($1, $2, 300, 300, '2026-11-12')", [e, r]);
+    return r;
+  };
+  await poser("agence-test", ["fiduciaire", "disponible"], true, B);
+  await poser("agence-test", ["fiduciaire", "actif"], true, B);
+  const rB = await service(entB, "B");
+  const rS = await service(entS, "S");
+  const listeB = await essaie(adminB, "select reservation_id from fiduciaire_a_preparer()");
+  const listeS = await essaie(respS, "select reservation_id from fiduciaire_a_preparer()");
+  ok(listeB.ok && listeB.rows.some((x) => x.reservation_id === rB) && !listeB.rows.some((x) => x.reservation_id === rS), "agence B, fiduciaire ouverte par réglage : elle voit son service, jamais celui de Zwald " + (listeB.err || ""));
+  ok(listeS.ok && listeS.rows.some((x) => x.reservation_id === rS) && !listeS.rows.some((x) => x.reservation_id === rB), "responsable de Secret : son service, jamais celui de B " + (listeS.err || ""));
+  ok(!(await essaie(adminB, "select emettre_facture_fiduciaire($1)", [rS])).ok, "agence B : émettre sur un service de Zwald est refusé");
+  ok(!(await essaie(respS, "select emettre_facture_fiduciaire($1)", [rB])).ok, "Zwald : émettre sur un service de B est refusé");
+  ok((await un("select count(*)::int n from fiduciaire_factures where reservation_id in ($1, $2)", [rB, rS])).n === 0, "aucune facture écrite par ces refus");
+  // Remise en l'état du réglage pour la suite du contrôle (les données ajoutées n'entrent pas dans « tous »).
+  await db.query("update reglages set valeur = jsonb_set(valeur, '{fiduciaire}', (valeur -> 'fiduciaire') - 'actif') where entite_id = $1", [entB]);
+}
+
 await poser("agence-test", ["fiduciaire", "disponible"], false, "00000000-0000-0000-0000-00000000b000");
 const apres2 = await tous();
 await db.exec(lire("migration-191-fiduciaire-module.sql"));
