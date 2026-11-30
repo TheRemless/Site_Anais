@@ -5,6 +5,7 @@ import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, res
 import { voucherExemple } from "./voucher.mjs";
 import { sectionVouchers } from "./reglages-vouchers.mjs";
 import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
+import { sectionOptionsAgence } from "./options-organisation.mjs";
 import { sectionDoublons } from "./doublons-unifies.mjs";
 import { h, champ, confirmer, toast, num, chargerImage, slug } from "../ui.mjs";
 import { aujourdhui, formatDate, STATUTS } from "../calc.mjs";
@@ -828,6 +829,8 @@ export function vueReglages() {
     ecrans: h(
       "div",
       null,
+      // Options payantes de l'organisation (lot L8) : actives, ou « Disponible sur demande ».
+      sectionOptionsAgence(),
       h(
         "fieldset",
         null,
@@ -904,7 +907,8 @@ export function vueReglages() {
       ),
       // Assistant IA : éteint par défaut, allumé par entreprise. Il ne fonctionne qu'une fois les fonctions « agent » et « assistant » déployées
       // avec leur clé. L'onglet Assistant est la seule entrée des demandes et des confirmations collées (20.11.2026).
-      h(
+      // Sans l'option « assistant » (lot L8) : la section n'est pas montrée, ses réglages restent enregistrés tels quels.
+      !moduleActif("assistant") ? null : h(
         "fieldset",
         null,
         h("legend", null, tr("Assistant IA")),
@@ -1036,7 +1040,7 @@ export function vueReglages() {
   const racine = h(
     "div",
     { "data-titre": tr("Réglages"), "data-large": "1", "data-plein": "1" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Réglages")), h("p", { class: "sous" }, entiteActive().nom)), h("div", { class: "entete-actions" }, peut("journal.voir") ? h("a", { class: "bouton secondaire", href: "#/assistant" }, tr("Suivi de l'assistant")) : null, estSuperAdmin() ? h("a", { class: "bouton secondaire", href: "#/admin" }, tr("Administration : entreprises et accès")) : null)),
+    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Réglages")), h("p", { class: "sous" }, entiteActive().nom)), h("div", { class: "entete-actions" }, peut("journal.voir") && moduleActif("assistant") ? h("a", { class: "bouton secondaire", href: "#/assistant" }, tr("Suivi de l'assistant")) : null, estSuperAdmin() ? h("a", { class: "bouton secondaire", href: "#/admin" }, tr("Administration : entreprises et accès")) : null)),
     barre,
     recherche,
     h("form", { class: "reglages-grille", onsubmit: enregistrer }, h("div", { class: "reglages-colonne" }, aucun, ...Object.values(sections), h("div", { class: "actions barre-fixe" }, indicateur, boutonEnregistrer)), zoneApercu, zoneVoucher)
