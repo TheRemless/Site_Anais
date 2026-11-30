@@ -21,19 +21,17 @@ begin
   end if;
 end $$;
 
--- 1. Reprise, avec les fonctions d'avant.
+-- 1. Reprise, avec les fonctions d'avant. reprise_191 garde ce qui a été écrit (clé et valeur) et si le bloc manquait : le retour ne retire
+--    une clé que si elle vaut encore la valeur de la reprise (un réglage changé depuis à l'écran est gardé).
 update reglages r
-   set valeur = jsonb_set(r.valeur, '{fiduciaire}',
-         f || case when jsonb_typeof(f -> 'disponible') = 'boolean' then '{}'::jsonb else jsonb_build_object('disponible', fiduciaire_concernee(r.entite_id)) end
-           || case when jsonb_typeof(f -> 'actif') = 'boolean' then '{}'::jsonb else jsonb_build_object('actif', (fiduciaire_reglages(r.entite_id) ->> 'actif')::boolean) end
-           || jsonb_build_object('reprise_191', to_jsonb(array_remove(array[
-                case when jsonb_typeof(f -> 'disponible') = 'boolean' then null else 'disponible' end,
-                case when jsonb_typeof(f -> 'actif') = 'boolean' then null else 'actif' end,
-                case when sans_bloc then 'bloc' end], null))))
-  from (select entite_id, jsonb_typeof(valeur -> 'fiduciaire') is distinct from 'object' as sans_bloc,
-               case when jsonb_typeof(valeur -> 'fiduciaire') = 'object' then valeur -> 'fiduciaire' else '{}'::jsonb end as f from reglages) x
- where x.entite_id = r.entite_id and jsonb_typeof(r.valeur) = 'object' and not (x.f ? 'reprise_191')
-   and (jsonb_typeof(x.f -> 'disponible') is distinct from 'boolean' or jsonb_typeof(x.f -> 'actif') is distinct from 'boolean');
+   set valeur = jsonb_set(r.valeur, '{fiduciaire}', x.f || x.ecrit || jsonb_build_object('reprise_191', jsonb_build_object('ecrit', x.ecrit, 'bloc', x.sans_bloc)))
+  from (select entite_id, sans_bloc, f,
+               case when jsonb_typeof(f -> 'disponible') = 'boolean' then '{}'::jsonb else jsonb_build_object('disponible', fiduciaire_concernee(entite_id)) end
+            || case when jsonb_typeof(f -> 'actif') = 'boolean' then '{}'::jsonb else jsonb_build_object('actif', (fiduciaire_reglages(entite_id) ->> 'actif')::boolean) end as ecrit
+          from (select entite_id, jsonb_typeof(valeur -> 'fiduciaire') is distinct from 'object' as sans_bloc,
+                       case when jsonb_typeof(valeur -> 'fiduciaire') = 'object' then valeur -> 'fiduciaire' else '{}'::jsonb end as f
+                  from reglages where jsonb_typeof(valeur) = 'object') y) x
+ where x.entite_id = r.entite_id and not (x.f ? 'reprise_191') and x.ecrit <> '{}'::jsonb;
 
 -- 2. Le réglage décide.
 create or replace function fiduciaire_concernee(p_entite uuid) returns boolean language sql stable security definer set search_path = public as $$

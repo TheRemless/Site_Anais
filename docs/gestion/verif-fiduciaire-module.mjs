@@ -69,6 +69,18 @@ ok(defs.prosecdef === true && String(defs.proconfig).includes("search_path=publi
 ok((await db.query("select has_function_privilege('authenticated', 'fiduciaire_concernee(uuid)', 'execute') x")).rows[0].x === false, "toujours fermée aux connectés");
 
 await poser("agence-test", ["fiduciaire"], {}, "00000000-0000-0000-0000-00000000b000");
+// R394-02 : Taxi allumée à l'écran après la migration garde son réglage au retour ; Secret éteinte aussi.
+await poser("taxi", ["fiduciaire", "actif"], true);
+await poser("secret", ["fiduciaire", "actif"], false);
+await db.exec(lire("retour-191-fiduciaire-module.sql"));
+const apresRetour = await tous();
+ok(apresRetour[`taxi@${ZWALD}`].fiduciaire.actif === true && apresRetour[`secret@${ZWALD}`].fiduciaire.actif === false, "retour : un réglage changé à l'écran après la migration est gardé (R394-02)");
+ok(!("disponible" in apresRetour[`taxi@${ZWALD}`].fiduciaire) && !("reprise_191" in apresRetour[`taxi@${ZWALD}`].fiduciaire), "retour : les clés restées telles que la reprise les a écrites sont retirées");
+// Sans changement après la migration : état d'avant à l'octet.
+await poser("taxi", ["fiduciaire"], { actif: false });
+await poser("secret", ["fiduciaire"], { prefixe_facture: "COM" });
+await db.exec(lire("migration-191-fiduciaire-module.sql"));
+await poser("agence-test", ["fiduciaire"], {}, "00000000-0000-0000-0000-00000000b000");
 await db.exec(lire("retour-191-fiduciaire-module.sql"));
 ok(isDeepStrictEqual(await tous(), avant), "retour : les réglages d'avant, à l'octet");
 ok(isDeepStrictEqual(await rendu(), renduAvant), "retour : même rendu qu'avant");
