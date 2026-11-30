@@ -163,7 +163,9 @@ test("point 35 : la devise est toujours écrite, et les noms de devises se règl
   assert.equal(ecrireDevisesNoms(o), "THB | Thai Baht | ฿\nEUR | Euro | €");
   const editeur = source("views/editeur.mjs");
   assert.match(editeur, /c\.devise = e\.target\.value;/, "même la devise de l'entreprise s'écrit");
-  assert.match(editeur, /if \(deviseAEcrire\) c\.devise = regl\.devise;/);
+  // FI-01 : la devise s'écrit dans la copie ouverte et part avec la première modification, jamais à l'ouverture.
+  assert.match(editeur, /if \(!c\.devise && !!regl\.devise\) c\.devise = regl\.devise;/);
+  assert.doesNotMatch(editeur, /deviseAEcrire/);
   assert.match(source("store-local.mjs"), /ligne\.contenu = \{ \.\.\.ligne\.contenu, devise:/);
   assert.match(source("views/reglages.mjs"), /tr\("Changer la devise"\)/, "avertissement avant de changer la devise de l'entreprise");
 });

@@ -23,6 +23,9 @@ const MAX_HISTORIQUE = 100;
 // L'historique survit au rafraîchissement de l'écran après un « annuler », il est donc gardé ici et non dans la vue.
 const historiques = new Map();
 const positions = new Map();
+// FI-01 (audit du 29.11.2026) : un document envoyé s'ouvre en lecture. « Modifier ce document » le déverrouille pour cette visite
+// (les reconstructions de l'écran après un « annuler » le gardent), jusqu'à ce qu'on quitte le document.
+const deverrouilles = new Set();
 
 export async function editeur(id) {
   await chargerDocument(id);
@@ -54,8 +57,8 @@ function editeurVue(id) {
     delete eq.thb;
   }
   // La devise est toujours écrite dans le document (17.11.2026) : changer celle de l'entreprise ne relabellise plus les anciens documents.
-  const deviseAEcrire = !c.devise && !!regl.devise;
-  if (deviseAEcrire) c.devise = regl.devise;
+  // Elle s'écrit avec la première modification, jamais à l'ouverture (FI-01 : ouvrir une facture envoyée la modifiait et l'inscrivait au journal).
+  if (!c.devise && !!regl.devise) c.devise = regl.devise;
 
   const statut = h("span", { class: "etat-enregistrement", role: "status" }, tr("Enregistré"));
   const avertissementPrix = h("p", { class: "bandeau-alerte", role: "status", hidden: true });
@@ -230,9 +233,12 @@ function editeurVue(id) {
   }
 
   // ---- Raccourcis clavier de l'éditeur ----------------------------------------------------------------
+  let enLecture = () => true;
   const touche = (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
+    // En lecture (rôle ou document envoyé), Ctrl+S, Ctrl+Z et Ctrl+Y n'écrivent rien ; Ctrl+P imprime toujours.
+    if (enLecture() && k !== "p") return;
     if (k === "z" && !e.shiftKey) (e.preventDefault(), annuler());
     else if ((k === "z" && e.shiftKey) || k === "y") (e.preventDefault(), retablir());
     else if (k === "s") (e.preventDefault(), sauverMaintenant().then(() => toast(tr("Enregistré."))));
@@ -764,7 +770,6 @@ function editeurVue(id) {
   dessinerLignes();
   dessinerApercu();
   majBoutonsHistorique();
-  if (deviseAEcrire && peut("documents.ecrire")) sauver();
   window.addEventListener("resize", ajusterEchelle);
   window.addEventListener("hashchange", () => window.removeEventListener("resize", ajusterEchelle), { once: true });
   new ResizeObserver(() => requestAnimationFrame(ajusterEchelle)).observe(zoneApercu);
@@ -792,6 +797,18 @@ function editeurVue(id) {
   );
 
   const lectureSeule = !peut("documents.ecrire");
+  // Document parti chez le client : lecture d'abord. Le modifier est un geste choisi, confirmé, et chaque enregistrement pose une version
+  // et une ligne au journal (versions.mjs). L'envoi, le renvoi et le retrait de la date d'envoi restent possibles sans déverrouiller.
+  const figeEnvoi = !lectureSeule && !!doc.envoye_le && !deverrouilles.has(id);
+  enLecture = () => lectureSeule || figeEnvoi;
+  const deverrouiller = async () => {
+    const message = estFacture || locale ? tr("Cette facture est partie chez le client le {date}. La modifier change ce qu'il a reçu : chaque modification est enregistrée dans les versions et le journal. La modifier quand même ?", { date: formatDate(doc.envoye_le) }) : tr("Ce document est parti chez le client le {date}. Le modifier change ce qu'il a reçu : chaque modification est enregistrée dans les versions et le journal. Le modifier quand même ?", { date: formatDate(doc.envoye_le) });
+    if (!(await confirmer(message, tr("Modifier ce document")))) return;
+    deverrouilles.add(id);
+    window.addEventListener("hashchange", () => !location.hash.includes(id) && deverrouilles.delete(id), { once: true });
+    naviguer(location.hash);
+  };
+  const bandeauFige = figeEnvoi ? h("div", { class: "bandeau-info", role: "status" }, h("p", null, estFacture || locale ? tr("Facture envoyée le {date} : elle s'ouvre en lecture, rien n'est modifié en la consultant.", { date: formatDate(doc.envoye_le) }) : tr("Document envoyé le {date} : il s'ouvre en lecture, rien n'est modifié en le consultant.", { date: formatDate(doc.envoye_le) })), h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: deverrouiller }, tr("Modifier ce document")))) : null;
   // Relecture de la PR #360 : « Déjà envoyé autrement » ne se touche plus par erreur à côté d'« Envoyer ». Lui, Versions et Imprimer
   // passent dans une feuille « … », comme le menu des cartes de réservation. La feuille relit l'état du bouton d'envoi à chaque ouverture.
   const entreesMenu = () =>
@@ -823,6 +840,7 @@ function editeurVue(id) {
     bandeauLocale,
     avertissementPrix,
     avertissementAnglais,
+    bandeauFige,
     lectureSeule ? h("p", { class: "bandeau-info" }, tr("Lecture seule : votre rôle ne permet pas de modifier les devis et factures. Vous pouvez les consulter et télécharger le PDF.")) : null,
     barreEditeur,
     corpsEditeur,
@@ -830,9 +848,9 @@ function editeurVue(id) {
     // Classe `barre-editeur-bas` : masquée quand le clavier est ouvert (relecture de la PR #360) ; a-barre-action seulement sous 720 px.
     lectureSeule ? null : (() => { const b = barreAction(h("button", { class: "principal", type: "button", onclick: envoyer }, tr("Envoyer")), { seulementMobile: true }); b.classList.add("barre-editeur-bas"); return b; })()
   );
-  if (lectureSeule) {
+  if (lectureSeule || figeEnvoi) {
     for (const el of formulaire.querySelectorAll("input, select, textarea, button")) el.disabled = true;
-    for (const b of [btnAnnuler, btnRetablir, boutonEnvoi, boutonRenvoyer]) b.disabled = true;
+    for (const b of lectureSeule ? [btnAnnuler, btnRetablir, boutonEnvoi, boutonRenvoyer] : [btnAnnuler, btnRetablir]) b.disabled = true;
     boutonMenu.hidden = !entreesMenu().length;
   }
 

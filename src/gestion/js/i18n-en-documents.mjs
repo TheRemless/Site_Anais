@@ -1,0 +1,10 @@
+// Traductions anglaises du lot L7 (documents, argent et lecture des demandes sans Zwald, 29.11.2026), à part pour ne pas toucher
+// i18n-en.mjs que d'autres travaux modifient. Ajoutées à EN (i18n-en.mjs) sans remplacer une clé déjà là.
+export const EN_DOCUMENTS = {
+  // FI-01 : un document envoyé s'ouvre en lecture
+  "Cette facture est partie chez le client le {date}. La modifier change ce qu'il a reçu : chaque modification est enregistrée dans les versions et le journal. La modifier quand même ?": "This invoice was sent to the client on {date}. Changing it changes what they received: every change is kept in the versions and the log. Change it anyway?",
+  "Ce document est parti chez le client le {date}. Le modifier change ce qu'il a reçu : chaque modification est enregistrée dans les versions et le journal. Le modifier quand même ?": "This document was sent to the client on {date}. Changing it changes what they received: every change is kept in the versions and the log. Change it anyway?",
+  "Modifier ce document": "Edit this document",
+  "Facture envoyée le {date} : elle s'ouvre en lecture, rien n'est modifié en la consultant.": "Invoice sent on {date}: it opens read-only, viewing it changes nothing.",
+  "Document envoyé le {date} : il s'ouvre en lecture, rien n'est modifié en le consultant.": "Document sent on {date}: it opens read-only, viewing it changes nothing.",
+};
