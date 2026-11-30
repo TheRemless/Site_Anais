@@ -351,11 +351,8 @@ function menuSections(barre) {
   choix.setAttribute("aria-label", tr("Section"));
   const remplir = () => {
     const els = elements();
-    const options = els.map((el, i) => {
-      const o = new Option(el.textContent.trim(), String(i));
-      o.hidden = el.hidden;
-      return o;
-    });
+    // Un onglet caché n'a pas d'option (Safari iOS montre une option hidden, R389-09) ; la valeur garde l'index de l'onglet.
+    const options = els.flatMap((el, i) => (el.hidden ? [] : [new Option(el.textContent.trim(), String(i))]));
     choix.replaceChildren(...options);
     const actif = els.findIndex((el) => el.getAttribute("aria-pressed") === "true" || el.hasAttribute("aria-current"));
     if (actif >= 0) choix.value = String(actif);
