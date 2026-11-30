@@ -80,11 +80,11 @@ insert into reglages (entite_id, valeur) select id, '{}'::jsonb from entreprises
 update reglages r set valeur = pg_temp.combler(r.valeur, (select valeur from reprise_l3 where cle = 'reprise'))
  where r.entite_id in (select id from entreprises_l3);
 
--- Liste des moyens jamais enregistrée d'une entreprise sur mesure : la liste complète d'avant.
+-- Liste des moyens jamais enregistrée d'une entreprise sur mesure (ou sans façon de travailler écrite) : la liste complète d'avant.
 update reglages r set valeur = jsonb_set(r.valeur, '{listes}', coalesce(case when jsonb_typeof(r.valeur -> 'listes') = 'object' then r.valeur -> 'listes' end, '{}'::jsonb) || jsonb_build_object('moyens', (select valeur from reprise_l3 where cle = 'moyens')))
  where r.entite_id in (select id from entreprises_l3)
    and jsonb_typeof(r.valeur #> '{listes,moyens}') is distinct from 'array'
-   and coalesce(r.valeur ->> 'fonctionnement', '') not in ('excursions', 'taxi'); -- code-en-dur: reprise Zwald (façons de travailler, pas des slugs)
+   and coalesce(r.valeur ->> 'fonctionnement', '') in ('', 'sur_mesure');
 
 -- Conditions « qr » et « email » : leur traduction de départ (conditionsDocument), sauf version anglaise déjà écrite.
 update reglages r set valeur = jsonb_set(r.valeur, '{textes,variantes}', (
