@@ -543,7 +543,8 @@ export const enregistrerReglages = (...a) => ecrire(() => enregistrerReglagesBru
 export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}) {
   const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
   const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
-  const depart = modele ? departModele(modele, { nom, devise }) : null;
+  // Lot L7 : les textes de départ dans la langue de l'organisation (français ou anglais).
+  const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   const base = depart ? depart.reglages : completerReglages({ emetteur: { nom } });
   await etat.store.enregistrerReglages(e.id, base);
   // `tous_droits` (migration 38) n'est écrit que si la base a déjà la colonne : avant la migration, l'insertion échouerait.
@@ -562,7 +563,7 @@ export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}
 // L'éditeur n'y a ensuite aucun accès : rien n'est ajouté à son état.
 export async function installerClient(organisationId, { nom, modele, devise }) {
   if (!etat.store.installerEntreprise) throw new Error(tr("Indisponible"));
-  const depart = departModele(modele, { nom, devise });
+  const depart = departModele(modele, { nom, devise, langue: ((etat.brut.organisations || []).find((o) => o.id === organisationId) || {}).langue });
   return etat.store.installerEntreprise({ organisation: organisationId, nom, slug: codeCourt(nom), ...depart });
 }
 
