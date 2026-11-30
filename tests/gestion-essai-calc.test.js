@@ -91,6 +91,11 @@ test("écrans : jeton Turnstile refait après toute réponse refusée, clés pos
   assert.match(editeur, /if \(!cleSite\.value\.trim\(\) \|\| !cleSecrete\.value\.trim\(\)\)/);
 });
 
+test("R393-06 : le widget de l'écran déclare l'action que la fonction exige", async () => {
+  const { ACTION_TURNSTILE } = await import("../supabase/functions/demande-essai/calc.js");
+  assert.ok(lire("src/gestion/js/views/essai.mjs").includes(`action: "${ACTION_TURNSTILE}"`));
+});
+
 test("aucun innerHTML ni insertAdjacentHTML dans les écrans d'essai", () => {
   for (const f of ["src/gestion/js/views/essai.mjs", "src/gestion/js/views/demandes-essai.mjs", "src/gestion/js/essai-calc.mjs"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lire(f)), f);
 });

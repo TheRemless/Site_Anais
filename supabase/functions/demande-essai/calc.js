@@ -111,10 +111,13 @@ export function lireDemande(corps) {
   };
 }
 
-// Réponse de Cloudflare (siteverify) : valide ET émise sur le nom d'hôte de la requête, « www. » près. Un jeton expiré ou déjà servi
-// (« timeout-or-duplicate ») est refusé comme un faux.
+// L'action que le widget de l'écran d'essai déclare (views/essai.mjs) : un jeton d'un autre widget sur le même nom d'hôte est refusé (R393-06).
+export const ACTION_TURNSTILE = "demande-essai";
+
+// Réponse de Cloudflare (siteverify) : valide, émise pour l'action du formulaire ET sur le nom d'hôte de la requête, « www. » près. Un jeton
+// expiré ou déjà servi (« timeout-or-duplicate ») est refusé comme un faux.
 export function jetonValide(reponse, origine) {
-  if (!reponse || reponse.success !== true) return false;
+  if (!reponse || reponse.success !== true || reponse.action !== ACTION_TURNSTILE) return false;
   try {
     const attendu = new URL(String(origine)).hostname.replace(/^www\./, "");
     return typeof reponse.hostname === "string" && reponse.hostname.toLowerCase().replace(/^www\./, "") === attendu;

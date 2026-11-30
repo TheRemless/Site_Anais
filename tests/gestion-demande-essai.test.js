@@ -38,8 +38,10 @@ function monde({ config = { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAs
     appels.cloudflare.push({ url, jeton: init.body.get("response"), secret: init.body.get("secret"), ip: init.body.get("remoteip") });
     if (cloudflare === "panne") throw new Error("injoignable");
     const jeton = init.body.get("response");
-    if (jeton === "jeton-ok") return { json: async () => ({ success: true, hostname: "outil.example" }) };
-    if (jeton === "jeton-autre-hote") return { json: async () => ({ success: true, hostname: "autre.example" }) };
+    if (jeton === "jeton-ok") return { json: async () => ({ success: true, hostname: "outil.example", action: "demande-essai" }) };
+    if (jeton === "jeton-autre-hote") return { json: async () => ({ success: true, hostname: "autre.example", action: "demande-essai" }) };
+    if (jeton === "jeton-autre-action") return { json: async () => ({ success: true, hostname: "outil.example", action: "autre-action" }) };
+    if (jeton === "jeton-sans-action") return { json: async () => ({ success: true, hostname: "outil.example" }) };
     if (jeton === "jeton-expire") return { json: async () => ({ success: false, "error-codes": ["timeout-or-duplicate"] }) };
     return { json: async () => ({ success: false, "error-codes": ["invalid-input-response"] }) };
   };
@@ -102,7 +104,7 @@ test("cent envois d'une même adresse IP : 3 passent, les autres « trop » (429
 });
 
 test("Turnstile absent, faux, expiré, émis pour un autre nom d'hôte ou Cloudflare injoignable : refusé, rien d'écrit", async () => {
-  for (const [cas, o, opts] of [["absent", { turnstile_token: undefined }], ["vide", { turnstile_token: "" }], ["faux", { turnstile_token: "n-importe-quoi" }], ["expiré ou déjà servi", { turnstile_token: "jeton-expire" }], ["autre nom d'hôte", { turnstile_token: "jeton-autre-hote" }], ["Cloudflare injoignable", {}, { cloudflare: "panne" }], ["trop long", { turnstile_token: "x".repeat(3000) }]]) {
+  for (const [cas, o, opts] of [["absent", { turnstile_token: undefined }], ["vide", { turnstile_token: "" }], ["faux", { turnstile_token: "n-importe-quoi" }], ["expiré ou déjà servi", { turnstile_token: "jeton-expire" }], ["autre nom d'hôte", { turnstile_token: "jeton-autre-hote" }], ["autre widget (action)", { turnstile_token: "jeton-autre-action" }], ["sans action", { turnstile_token: "jeton-sans-action" }], ["Cloudflare injoignable", {}, { cloudflare: "panne" }], ["trop long", { turnstile_token: "x".repeat(3000) }]]) {
     const m = monde(opts);
     const d = demande(o);
     if (o.turnstile_token === undefined && "turnstile_token" in o) delete d.turnstile_token;
@@ -227,7 +229,7 @@ test("sans INVITATION_ORIGINES : tout est refusé, et le journal le dit une fois
 
 test("sel absent, panne de la base au dépôt ou à la notification : « indisponible » ou « reçue », journal sans contenu saisi", async () => {
   const sansSel = monde();
-  const g = creerGestionnaire({ base: () => ({ rpc: async (n) => (n === "essai_config" ? { data: { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAsite", turnstile: true }, error: null } : n === "essai_turnstile" ? { data: "0x4AAAAAAAsecret", error: null } : { data: null, error: null }) }), env: { origines: OUTIL, sel: "" }, fetch: async () => ({ json: async () => ({ success: true, hostname: "outil.example" }) }), journal: { error: (...a) => sansSel.appels.journal.push(a.join(" ")) } });
+  const g = creerGestionnaire({ base: () => ({ rpc: async (n) => (n === "essai_config" ? { data: { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAsite", turnstile: true }, error: null } : n === "essai_turnstile" ? { data: "0x4AAAAAAAsecret", error: null } : { data: null, error: null }) }), env: { origines: OUTIL, sel: "" }, fetch: async () => ({ json: async () => ({ success: true, hostname: "outil.example", action: "demande-essai" }) }), journal: { error: (...a) => sansSel.appels.journal.push(a.join(" ")) } });
   assert.equal((await json(await poster(g, demande()))).corps.erreur, "indisponible");
   const panne = monde({ pannes: { deposer_demande_essai: { code: "23514", message: "new row violates check constraint, Failing row contains (Personne Fictive, prospect@example.invalid)" } } });
   assert.deepEqual((await json(await poster(panne.gerer, demande()))).corps, { erreur: "indisponible" });
