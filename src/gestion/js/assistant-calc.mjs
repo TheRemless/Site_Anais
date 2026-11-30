@@ -4,12 +4,12 @@
 import { prixPrestation, prixTrajet, completerEnfant, completerSupplement, separerNom, lireMessage, offresPour, lireDuTexte, decouperServices } from "./demande-calc.mjs";
 import { libelleClient, libelleUnite, proposable, optionsDe } from "./partenaires-calc.mjs";
 import { horairesTexte, dureeTexte, fraisDeParc } from "./operations-calc.mjs";
-import { sansLien } from "./agent-calc.mjs";
+import { sansLien, optionAssistantPrise } from "./agent-calc.mjs";
 import { cleTexte, resoudreSortie } from "./carnet-ages.mjs";
 import { blocDeLaPage } from "./page-carnet.mjs";
 
 // L'assistant est éteint tant que l'entreprise ne l'a pas allumé dans Réglages (case « Assistant IA »).
-export const assistantActif = (regl) => !!(regl && regl.assistant_ia === true);
+export const assistantActif = (regl) => !!(regl && regl.assistant_ia === true) && optionAssistantPrise();
 
 const paxDe = (s) => ({ adultes: s.adultes || (s.enfants ? 0 : 1), enfants: s.enfants || 0 });
 

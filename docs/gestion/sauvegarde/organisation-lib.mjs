@@ -57,6 +57,7 @@ export const PLATEFORME = {
   "public.prix_site_attente": "une seule ligne : prix du site à republier",
   "public.demandes_essai": "demandes d'essai de prospects (migration 194), à l'éditeur seul, jamais à un client",
   "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
+  "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
 };
 
 // Tables de la plateforme dont certaines lignes sont à un client : leur clé commence par son identifiant (« <uuid>:… », migration 156).

@@ -26,7 +26,8 @@ function ancienne(nom, fonctionnement, modules) {
 
 test("modules : mêmes écrans qu'avant pour ZTP, Secret et Taxi, quels que soient les anciens choix « Écrans »", () => {
   const choix = [{}, { partenaires: false }, { reservations: false }, { messages: false }, { catalogue: false }, { partenaires: null, catalogue: null }, { partenaires: true, catalogue: true }];
-  for (const f of FONC) for (const c of choix) for (const m of MODULES) assert.equal(moduleAllume(m.id, ctx(f, c)), ancienne(m.id, f, c), `${m.id} en ${f} avec ${JSON.stringify(c)}`);
+  // Les modules à option payante (lot L8) n'existaient pas avant : ils ont leurs propres tests (gestion-options-payantes.test.js).
+  for (const f of FONC) for (const c of choix) for (const m of MODULES.filter((x) => !x.option)) assert.equal(moduleAllume(m.id, ctx(f, c)), ancienne(m.id, f, c), `${m.id} en ${f} avec ${JSON.stringify(c)}`);
 });
 
 test("modules : le réglage « Écrans » éteint un module, il ne l'ouvre jamais hors de sa façon de travailler", () => {

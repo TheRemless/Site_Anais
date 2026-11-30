@@ -82,6 +82,10 @@
    "plateforme": true,
    "raison": "catalogue des types de notification du produit, sans donnée d'un client : lu par tous, écrit par personne (PR 382)"
   },
+  "plateforme_reglages": {
+   "plateforme": true,
+   "raison": "réglages de l'éditeur sans donnée d'un client (contact pour une option, migration 162) : lus par tous les connectés, écrits par l'éditeur seul (regler_plateforme)"
+  },
   "demandes_essai": {
    "plateforme": true,
    "raison": "demandes d'essai de prospects (migration 194) : lues, suivies et effacées par l'éditeur seul (est_plateforme()), jamais par un compte d'agence"
@@ -300,6 +304,15 @@
   "agent_memoire_journal": {
    "action": "ajout"
   },
+  "plateforme_reglages": {
+   "_globale": true,
+   "_catalogue": true
+  },
+  "options_journal": {
+   "option": "whatsapp",
+   "avant": false,
+   "apres": true
+  },
   "champs_definitions": {
    "objet": "client",
    "cle": "zz_champ",
@@ -346,6 +359,15 @@
   "assistant_alertes": [
    {
     "cle": "budget-2026-11"
+   }
+  ],
+  "plateforme_reglages": [
+   {
+    "cle": "contact_options",
+    "valeur": {
+     "libelle": "Support",
+     "lien": "https://exemple.test/contact"
+    }
    }
   ]
  },
@@ -1162,6 +1184,27 @@
    "attendu": "non",
    "temoin": "agit",
    "avant": "update demandes_site set statut = 'confirmee' where id = '{A.demandes_site}'; update whatsapp_conversations set telephone = '+15550000001', dossier_id = null, client_id = null, entite_id = null, entite_source = 'auto', type_contact = null, partenaire_id = null where id = '{A.whatsapp_conversations}'"
+  },
+  "option_active": {
+   "appel": "select option_active('{A.org}', 'whatsapp')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "update organisations set options = array['whatsapp'] where id = '{A.org}'",
+   "lu": "son organisation seule (mon_organisation), sauf éditeur et clé de service : false pour une autre (migration 162)"
+  },
+  "regler_option_organisation": {
+   "appel": "select regler_option_organisation('{A.org}', 'ameliorations', true)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : une administratrice ne règle les options d'aucune organisation, la sienne comprise (migration 162)"
+  },
+  "regler_plateforme": {
+   "appel": "select regler_plateforme('contact_options', '{\"libelle\": \"Pirate\", \"lien\": \"https://pirate.test\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) (migration 162)"
   },
   "essai_poser_turnstile": {
    "appel": "select essai_poser_turnstile('0x4AAAAAAAsitesite', '0x4AAAAAAAsecretsecret')",

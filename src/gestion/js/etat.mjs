@@ -1,6 +1,7 @@
 // État partagé : le magasin de données, la copie en mémoire des tables et l'entreprise active.
 // `brut` contient tout ce que la base laisse voir à la personne connectée, `db` seulement l'entreprise active.
-import { moduleAllume, modulesReglables } from "./modules.mjs";
+import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./modules.mjs";
+import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
 import { resume, setDevise, setMasquerMontants, aujourdhui } from "./calc.mjs";
@@ -70,8 +71,9 @@ function copierPourHorsLigne({ siPerimee = false } = {}) {
   }
 }
 
-// Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, avant le premier affichage. Sans fichier
-// (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli : jamais un document sans son logo.
+// Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, en tâche de fond (le premier affichage
+// n'attend pas le réseau). En attendant, sans fichier (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli :
+// jamais un document sans son logo.
 async function signerImages() {
   const chemins = cheminsASigner(cheminsStockage(...Object.values((etat.brut && etat.brut.reglages) || {})));
   if (!chemins.length || typeof etat.store.adressesImages !== "function") return false;
@@ -87,7 +89,7 @@ async function signerImages() {
 
 export async function recharger() {
   etat.brut = await etat.store.charger();
-  await signerImages();
+  signerImages().then((signees) => signees && etat.entiteId && rebatir());
   etat.moi = etat.brut.profils.find((p) => p.user_id === etat.session.id) || { user_id: etat.session.id, email: etat.session.email, super_admin: false, actif: true };
   adopterLangue();
   await pretLangue();
@@ -316,7 +318,15 @@ export const responsableEntite = (id = etat.entiteId) =>
 
 // Chaque entreprise choisit ses écrans (Réglages, Écrans) parmi les modules de sa façon de travailler : voir modules.mjs.
 // Un module n'existe que là où il a un sens (Jérémy, 12.11.2026) ; Masquer n'éteint que lui et ce qui en dépend (audit n° 72).
-const contexteModules = () => ({ reglages: etat.db && etat.db.reglages, publieSite: (entiteActive() || {}).publie_site });
+// Options payantes (lot L8, migration 162) : celles de l'organisation de la personne, lues avec le reste à chaque synchronisation (une
+// minute au plus, ou au retour sur l'onglet). Organisation pas encore lue : aucune.
+export const optionsOrganisation = () => {
+  const o = organisation();
+  return o && Array.isArray(o.options) ? o.options : [];
+};
+export const optionPrise = (cle) => optionDans(cle, optionsOrganisation());
+reglerOptionAssistant(() => optionPrise("assistant"));
+const contexteModules = () => ({ reglages: etat.db && etat.db.reglages, publieSite: (entiteActive() || {}).publie_site, options: optionsOrganisation() });
 export const moduleActif = (nom) => !!etat.db && moduleAllume(nom, contexteModules());
 export const modulesProposes = () => (etat.db ? modulesReglables(contexteModules()) : []);
 // Mode excursions (Secret) : pas de devis, facture directe, vouchers. Sinon voyages sur mesure (Zwald).
