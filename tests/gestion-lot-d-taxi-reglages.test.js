@@ -3,7 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { MOYENS_DEFAUT, MOYENS_SUR_PLACE, moyensDefautPour, completerReglages, donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { MOYENS_DEFAUT, MOYENS_NEUTRES, MOYENS_SUR_PLACE, moyensDefautPour, completerReglages } from "../src/gestion/js/defauts.mjs";
+import { completerZwald } from "../src/gestion/js/demo-anais.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { commissionsADemander, commissionsParChauffeur } from "../src/gestion/js/taxi-calc.mjs";
 
 const ajouterJours = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -18,8 +20,10 @@ test("moyens de paiement : Secret et Taxi avec Espèces d'abord, sans TWINT ni P
     assert.ok(!ids(r.listes.moyens).some((id) => id === "twint" || id === "postfinance"), `${f} : rien de suisse`);
     assert.deepEqual(ids(moyensDefautPour(f)), ids(MOYENS_SUR_PLACE));
   }
-  assert.deepEqual(ids(completerReglages({}).listes.moyens), ids(MOYENS_DEFAUT), "sur mesure par défaut");
-  assert.deepEqual(ids(completerReglages({ fonctionnement: "sur_mesure", listes: { pays: ["Thaïlande"] } }).listes.moyens), ids(MOYENS_DEFAUT));
+  // Lot L3 : une entreprise sur mesure neuve n'a ni TWINT ni PostFinance ; ZTP garde sa liste complète par la reprise (migration 171).
+  assert.deepEqual(ids(completerReglages({}).listes.moyens), ids(MOYENS_NEUTRES), "sur mesure par défaut : rien de suisse");
+  assert.deepEqual(ids(completerReglages({}).listes.moyens), ["virement", "wise", "paypal", "especes", "autre"]);
+  assert.deepEqual(ids(completerZwald({ fonctionnement: "sur_mesure", listes: { pays: ["Thaïlande"] } }).listes.moyens), ids(MOYENS_DEFAUT), "ZTP inchangé");
   // Une liste enregistrée dans les réglages reste telle quelle, même en mode excursions (la production se corrige par SQL).
   const enregistree = [{ id: "twint", label: "TWINT" }];
   assert.deepEqual(completerReglages({ fonctionnement: "excursions", listes: { moyens: enregistree } }).listes.moyens, enregistree);
