@@ -64,6 +64,8 @@ test("mille montants : la Booking confirmation écrit les prix comme avant (mont
   // Un demi-centime (impossible en base, numeric à deux décimales) s'arrondit maintenant comme la base : 1,005 donne 1,01.
   assert.equal(prixBooking(1.005, "THB", () => ""), "1.01 THB");
   assert.equal(prixBooking(2700, "", () => ""), "2'700", "sans devise connue : le montant seul, jamais THB");
+  // R394-06 : un négatif qui s'arrondit à zéro s'écrit « 0 », comme l'ancien calcul.
+  for (const n of [-0.004, -0.001, -0.0049]) assert.equal(prixBooking(n, "THB", () => ""), ancienPrixBooking(n, "THB", ""), `prixBooking(${n})`);
 });
 
 test("mille montants : les messages gardent le format de leur langue (« 2,700.5 » en anglais, « 2 700,5 » en français)", () => {

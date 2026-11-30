@@ -85,7 +85,9 @@ export const montantBooking = (montant, devise = "") => prixBooking(montant, dev
 export function prixBooking(montant, devise = "", t = textesVoucher(null)) {
   if (montant === null || montant === undefined || montant === "" || !Number.isFinite(Number(montant))) return "";
   // Le format de nombre de l'organisation (calc.mjs, lot L7) ; sans devise connue, le montant seul.
-  return [Number(montant) < 0 ? `-${formatNombre(montant)}` : formatNombre(montant), devise, t("b_tous_frais")].filter(Boolean).join(" ");
+  // Le signe seulement si le montant arrondi n'est pas zéro : -0,004 s'écrit « 0 » comme avant (relecture R394-06).
+  const nombre = formatNombre(montant);
+  return [Number(montant) < 0 && nombre !== formatNombre(0) ? `-${nombre}` : nombre, devise, t("b_tous_frais")].filter(Boolean).join(" ");
 }
 
 // Ce que dit le voucher, champ par champ. `pickup` et `dropoff` viennent de la réservation (ou du trajet), jamais devinés.
