@@ -330,14 +330,14 @@ revoke all on function quota_ia_bilan() from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    execute 'grant execute on function quota_ia_reserver(uuid, text, uuid, numeric), quota_ia_liberer(uuid), quota_ia_lire(uuid), quota_ia_bilan(), assistant_cout_depuis(uuid, timestamptz) to service_role';
+    execute 'grant execute on function quota_ia_reserver(uuid, text, uuid, numeric), quota_ia_liberer(uuid), quota_ia_lire(uuid), quota_ia_bilan(), assistant_cout_depuis(uuid, timestamptz), assistant_cout_depuis(timestamptz) to service_role';
   end if;
 end
 $$;
 
 -- ---- 6. Les écrans ---------------------------------------------------------------------------------------------------------------
 -- Ce que voit un membre de l'organisation (Suivi de l'assistant, bandeau) : pourcentage, seuil, date de remise à zéro, demandes du mois.
--- Un compte sans entreprise de son organisation (compte partenaire) et anon : null. Les dollars seulement pour qui les voit.
+-- L'éditeur lit celui de sa propre organisation. Un compte sans entreprise de son organisation (compte partenaire) : null ; anon : refusé. Les dollars seulement pour qui les voit.
 create or replace function quota_ia_etat() returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   org uuid := mon_organisation();
@@ -348,7 +348,7 @@ declare
   pct int;
   sortie jsonb;
 begin
-  if org is null or not (est_super_admin() or exists (select 1 from membres m join entites e on e.id = m.entite_id where m.user_id = auth.uid() and e.organisation_id = org)) then
+  if org is null or not (est_plateforme() or est_super_admin() or exists (select 1 from membres m join entites e on e.id = m.entite_id where m.user_id = auth.uid() and e.organisation_id = org)) then
     return null;
   end if;
   select * into q from quotas_organisation where organisation_id = org;
@@ -430,7 +430,8 @@ begin
   select * into avant from quotas_organisation where organisation_id = p_org for update;
   if avant.organisation_id is null and not (p_reglage ? 'ia_plafond_mois') then raise exception 'Plafond du mois à donner' using errcode = '22023'; end if;
   insert into quotas_organisation as q (organisation_id, ia_plafond_mois, ia_seuil_alerte_pct, agent_limite_jour, assistant_limite_jour, wa_plafond_mois, ameliorations_limite_jour, maj_par)
-  values (p_org, (p_reglage ->> 'ia_plafond_mois')::numeric, coalesce((p_reglage ->> 'ia_seuil_alerte_pct')::smallint, 80),
+  -- Une clé absente garde la valeur d'avant dès la ligne proposée (les contraintes « not null » s'y appliquent avant le « on conflict »).
+  values (p_org, coalesce((p_reglage ->> 'ia_plafond_mois')::numeric, avant.ia_plafond_mois), coalesce((p_reglage ->> 'ia_seuil_alerte_pct')::smallint, avant.ia_seuil_alerte_pct, 80),
           (p_reglage ->> 'agent_limite_jour')::integer, (p_reglage ->> 'assistant_limite_jour')::integer,
           (p_reglage ->> 'wa_plafond_mois')::numeric, (p_reglage ->> 'ameliorations_limite_jour')::integer, auth.uid())
   on conflict (organisation_id) do update set
