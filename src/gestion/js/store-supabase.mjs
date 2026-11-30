@@ -1613,5 +1613,43 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         for (let i = 0; i < nets.length; i += 200) verifie(await sb.from("documents_nets").upsert(nets.slice(i, i + 200)).select("document_id"));
       }
     },
+    // ---- Demandes d'essai (migration 192, fonction demande-essai) ------------------------------------------------------------------------------
+    // Le formulaire public, sans compte : la fonction ne demande ni jeton ni clé, elle contrôle elle-même l'origine. Panne réseau : null.
+    async configEssai() {
+      try {
+        const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/demande-essai`, { method: "GET", signal: AbortSignal.timeout(15_000) });
+        return await rep.json();
+      } catch {
+        return null;
+      }
+    },
+    async demanderEssai(corps) {
+      try {
+        const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/demande-essai`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: AbortSignal.timeout(30_000) });
+        return await rep.json().catch(() => ({ erreur: "indisponible" }));
+      } catch {
+        return null;
+      }
+    },
+    // L'écran de l'éditeur (RLS : est_plateforme()). Un autre compte lit une liste vide.
+    async demandesEssai() {
+      return verifie(await sb.from("demandes_essai").select("id, cree_le, nom, agence, email, telephone, whatsapp, pays, activite, personnes, message, langue, etat, note, etat_le").order("cree_le", { ascending: false }).limit(500));
+    },
+    async suivreDemandeEssai(id, champs) {
+      const permis = Object.fromEntries(Object.entries(champs).filter(([k]) => k === "etat" || k === "note"));
+      return verifie(await sb.from("demandes_essai").update(permis).eq("id", id).select("id, etat, note, etat_le").single());
+    },
+    async effacerDemandeEssai(id) {
+      verifie(await sb.from("demandes_essai").delete().eq("id", id).select("id"));
+    },
+    async reglagesEssai() {
+      return verifie(await sb.from("essai_reglages").select("ouvert, delai_jours, plafond_jour, turnstile_cle_site, turnstile_secret_id").maybeSingle());
+    },
+    async reglerEssai({ ouvert, delai_jours, plafond_jour }) {
+      return verifie(await sb.from("essai_reglages").update({ ouvert, delai_jours, plafond_jour }).eq("id", true).select("ouvert, delai_jours, plafond_jour").single());
+    },
+    async poserTurnstileEssai(cleSite, cle) {
+      return verifie(await sb.rpc("essai_poser_turnstile", { p_cle_site: cleSite, p_cle: cle }));
+    },
   };
 }

@@ -2331,5 +2331,57 @@ export function creer() {
       utilisateur.connecte_le = utilisateur.connecte_le || new Date().toISOString();
       sauve();
     },
+    // ---- Demandes d'essai (migration 192) : en démonstration, gardées dans ce navigateur, sans vérification anti-robot ni envoi. --------------
+    async configEssai() {
+      await new Promise((r) => setTimeout(r, 150));
+      const r = data.essai_reglages || { ouvert: true, delai_jours: 2 };
+      return { pret: r.ouvert !== false, delai_jours: r.delai_jours || 2, cle_site: null, demo: true };
+    },
+    async demanderEssai(corps) {
+      await new Promise((r) => setTimeout(r, 400));
+      data.demandes_essai = data.demandes_essai || [];
+      if (corps.site_web) return { ok: true };
+      if (!data.demandes_essai.some((d) => d.cle_envoi === corps.cle) && data.demandes_essai.filter((d) => d.email === corps.email).length < 2) {
+        const { cle, site_web: _l, turnstile_token: _t, consentement: _c, ...champs } = corps;
+        data.demandes_essai.unshift({ id: uid(), cree_le: new Date().toISOString(), ...champs, etat: "nouvelle", note: null, etat_le: new Date().toISOString(), cle_envoi: cle });
+        sauve();
+      }
+      return { ok: true };
+    },
+    async demandesEssai() {
+      if (!utilisateur.plateforme) return [];
+      return (data.demandes_essai || []).map(({ cle_envoi: _c, ...d }) => ({ ...d }));
+    },
+    async suivreDemandeEssai(id, champs) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const d = (data.demandes_essai || []).find((x) => x.id === id);
+      if (!d) throw new Error(tr("Demande introuvable"));
+      if ("etat" in champs && champs.etat !== d.etat) (d.etat = champs.etat), (d.etat_le = new Date().toISOString());
+      if ("note" in champs) d.note = String(champs.note || "").trim() || null;
+      sauve();
+      return { id: d.id, etat: d.etat, note: d.note, etat_le: d.etat_le };
+    },
+    async effacerDemandeEssai(id) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      data.demandes_essai = (data.demandes_essai || []).filter((x) => x.id !== id);
+      sauve();
+    },
+    async reglagesEssai() {
+      if (!utilisateur.plateforme) return null;
+      return { ouvert: true, delai_jours: 2, plafond_jour: 30, turnstile_cle_site: null, turnstile_secret_id: null, ...(data.essai_reglages || {}) };
+    },
+    async reglerEssai({ ouvert, delai_jours, plafond_jour }) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      data.essai_reglages = { ...(data.essai_reglages || {}), ouvert, delai_jours, plafond_jour };
+      sauve();
+      return data.essai_reglages;
+    },
+    async poserTurnstileEssai(cleSite, cle) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const pose = !!(String(cleSite || "").trim() && String(cle || "").trim());
+      data.essai_reglages = { ...(data.essai_reglages || {}), turnstile_cle_site: pose ? String(cleSite).trim() : null, turnstile_secret_id: pose ? "demo" : null };
+      sauve();
+      return pose;
+    },
   };
 }
