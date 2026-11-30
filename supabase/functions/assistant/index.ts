@@ -290,11 +290,12 @@ Deno.serve(async (req) => {
       code = 422;
     } else {
       const v = valider(lu.valeur, lu);
+      // Le modèle ne part à l'écran que dans une organisation qui voit ses dollars (lot L9 : aucun nom de fournisseur ni de modèle chez un client).
       if (!v.ok) {
         statut = "invalide";
         reponse = { erreur: "invalide" };
         code = 422;
-      } else reponse = { ...v, usage, modele: reponseClaude.model };
+      } else reponse = { ...v, usage, ...(place.dollars === true ? { modele: reponseClaude.model } : {}) };
     }
   } catch (err) {
     // Un flux arrêté en route : ce qu'il a déjà consommé compte dans le journal (jetons et coût), si le SDK l'a gardé.

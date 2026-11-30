@@ -19,7 +19,7 @@ export const EN_NEUTRE = {
   "Merci beaucoup pour votre message 😊 Voici les horaires et les tarifs de vos trajets :": "Thank you for your message 😊 Here are the times and prices for your transfers:",
   "Dites-moi quels horaires vous conviennent le mieux.": "Let me know which departure times suit you best.",
   "nombre de personnes": "number of people",
-  "Réponse simulée (mode démo) : aucun appel à Claude.": "Simulated reply (demo mode): no call to Claude.",
+  "Réponse simulée (mode démo) : aucun appel à l'IA.": "Simulated reply (demo mode): no AI call.",
   "Source simulée (démo)": "Simulated source (demo)",
   "Démo : le nom de l'hôtel contient le lieu.": "Demo: the hotel name contains the place.",
   "Démo : aucune source, le lieu reste à choisir.": "Demo: no source, the place is still to be chosen.",

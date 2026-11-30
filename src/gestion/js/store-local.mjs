@@ -2480,5 +2480,76 @@ export function creer() {
     async imports(entiteId) {
       return structuredClone((data.imports || []).filter((i) => i.entite_id === entiteId && droit(entiteId, droitImport(i.objet, "lire"))).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, 20));
     },
+    // ---- Quota IA par organisation (lot L9, migration 163), en démonstration ----
+    // Même forme que quota_ia_etat() : un pourcentage pour l'agence des prospects, les dollars pour l'organisation de démo (comme Zwald).
+    async quotaIaEtat() {
+      const org = utilisateur && utilisateur.organisation_id;
+      if (!org) return null;
+      const membre = utilisateur.plateforme || utilisateur.super_admin || data.entites.some((e) => e.organisation_id === org && permissionsDans(contexte(), e.id).length);
+      if (!membre) return null;
+      const b = quotaDemo(org);
+      const o = data.organisations.find((x) => x.id === org) || {};
+      const admin = utilisateur.super_admin || data.entites.some((e) => e.organisation_id === org && permissionsDans(contexte(), e.id).includes("reglages.ecrire") && permissionsDans(contexte(), e.id).includes("journal.voir"));
+      const dollars = !!utilisateur.plateforme || (org === ORG_DEMO && admin);
+      const pct = b.plafond > 0 ? Math.floor((b.cout / b.plafond) * 100) : 100;
+      const sortie = { option: (o.options || []).includes("assistant"), regle: true, pct, seuil: b.seuil, alerte: pct >= b.seuil, atteint: b.cout >= b.plafond, reprise: b.reprise, demandes: b.demandes, contact: data.plateforme_reglages && data.plateforme_reglages.contact_options ? structuredClone(data.plateforme_reglages.contact_options) : null, dollars: false };
+      return dollars ? { ...sortie, dollars: true, cout: Math.round(b.cout * 1e6) / 1e6, plafond: b.plafond, peut_regler: !!utilisateur.plateforme } : sortie;
+    },
+    async assistantJournalLignes({ entiteIds, depuis }) {
+      const r = await this.assistantSuivi({ entiteIds, depuis });
+      const e = await this.quotaIaEtat();
+      return (r.lignes || []).map((l) => ({ cree_le: l.cree_le, user_id: l.user_id, entite_id: l.entite_id, usage: l.usage, statut: l.statut, cout_estime_usd: e && e.dollars ? l.cout_estime_usd : null }));
+    },
+    async quotaIaOrganisations() {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      return data.organisations.map((o) => {
+        const q = (data.quotas_organisation || {})[o.id] || (o.id === ORG_DEMO || AGENCE ? {} : null);
+        const b = quotaDemo(o.id);
+        return { organisation_id: o.id, nom: o.nom, fuseau: o.fuseau, option: (o.options || []).includes("assistant"), editrice: o.id === ORG_DEMO, regle: !!q, plafond: q ? b.plafond : null, seuil: q ? b.seuil : null, agent_limite_jour: q ? q.agent_limite_jour ?? null : null, assistant_limite_jour: q ? q.assistant_limite_jour ?? null : null, wa_plafond_mois: q ? q.wa_plafond_mois ?? null : null, ameliorations_limite_jour: q ? q.ameliorations_limite_jour ?? null : null, cout: b.cout, demandes: b.demandes, reprise: b.reprise };
+      });
+    },
+    async reglerQuotaOrganisation(organisationId, reglage) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      data.quotas_organisation = data.quotas_organisation || {};
+      const avant = data.quotas_organisation[organisationId] ? { ...data.quotas_organisation[organisationId] } : null;
+      if (!avant && !("ia_plafond_mois" in reglage)) throw new Error(tr("Plafond du mois à donner"));
+      const b = quotaDemo(organisationId);
+      const apres = { ia_plafond_mois: b.plafond, ia_seuil_alerte_pct: b.seuil, ...(avant || {}), ...reglage };
+      data.quotas_organisation[organisationId] = apres;
+      data.quotas_journal = [{ id: uid(), organisation_id: organisationId, le: new Date().toISOString(), par: utilisateur.user_id, avant, apres }, ...(data.quotas_journal || [])].slice(0, 200);
+      if (organisationId === ORG_DEMO) data.assistant_budget = { plafond: Number(apres.ia_plafond_mois) || 50, seuil: Number(apres.ia_seuil_alerte_pct) || 80 };
+      sauve();
+      return structuredClone(apres);
+    },
+    async quotaIaFournisseur() {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const hier = new Date(Date.now() - 24 * 3600e3).toISOString();
+      const l = (data.assistant_journal || []).filter((x) => x.statut === "credit_epuise" && x.cree_le > hier).map((x) => x.cree_le).sort().pop();
+      return { credit_epuise_le: l || null };
+    },
+    async quotaIaJournal({ limite = 30 } = {}) {
+      if (!utilisateur.plateforme) return [];
+      return structuredClone((data.quotas_journal || []).slice(0, limite));
+    },
   };
+
+  // Le quota d'une organisation de démonstration et sa dépense du mois, comptée dans le fuseau de l'organisation.
+  function quotaDemo(org) {
+    const o = data.organisations.find((x) => x.id === org) || {};
+    const fuseau = o.fuseau || "UTC";
+    const moisDe = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit" }).format(new Date(iso)).slice(0, 7);
+    const ce = moisDe(new Date().toISOString());
+    const entites = new Set(data.entites.filter((e) => e.organisation_id === org).map((e) => e.id));
+    const lignes = (data.assistant_journal || []).filter((l) => entites.has(l.entite_id) && moisDe(l.cree_le) === ce);
+    const q = (data.quotas_organisation || {})[org] || {};
+    const b = org === ORG_DEMO ? data.assistant_budget || {} : {};
+    const [a, m] = ce.split("-").map(Number);
+    return {
+      plafond: Number(q.ia_plafond_mois ?? b.plafond ?? 50),
+      seuil: Number(q.ia_seuil_alerte_pct ?? b.seuil ?? 80),
+      cout: lignes.reduce((t, l) => t + (Number(l.cout_estime_usd) || 0), 0),
+      demandes: lignes.length,
+      reprise: m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, "0")}-01`,
+    };
+  }
 }

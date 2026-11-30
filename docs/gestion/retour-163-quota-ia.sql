@@ -15,6 +15,7 @@ drop function if exists quota_ia_lire(uuid);
 drop function if exists quota_ia_bilan();
 drop function if exists quota_ia_etat();
 drop function if exists quota_ia_organisations();
+drop function if exists quota_ia_fournisseur();
 drop function if exists regler_quota_organisation(uuid, jsonb);
 drop policy if exists "journal lu si dollars" on assistant_journal;
 drop function if exists assistant_journal_lignes(uuid[], timestamptz);

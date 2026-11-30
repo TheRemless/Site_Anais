@@ -919,7 +919,7 @@ export function vueReglages() {
         ztp ? null : h("label", { class: "case", for: "whatsapp-auto" }, h("input", { id: "whatsapp-auto", type: "checkbox", checked: r.whatsapp_reponses_auto === true, onchange: (e) => ((r.whatsapp_reponses_auto = e.target.checked), marque()) }), tr("Préparer les réponses WhatsApp automatiquement")),
         ztp ? null : h("p", { class: "aide" }, tr("Décoché : l'assistant lit et trie les messages, mais ne rédige une réponse que quand vous touchez « Préparer une réponse ». Coché : il en prépare une dès qu'un client écrit, environ 0,06 $ chacune. « Jamais pour ce contact » reste prioritaire.")),
         ztp ? null : h("label", { class: "case", for: "assistant-ia" }, h("input", { id: "assistant-ia", type: "checkbox", checked: r.assistant_ia === true, onchange: (e) => ((r.assistant_ia = e.target.checked), marque()) }), tr("Importer une brochure de partenaire avec l'assistant")),
-        ztp ? null : h("p", { class: "aide" }, tr("L'assistant (Claude, d'Anthropic) lit la brochure et propose les tarifs à ajouter au catalogue. Rien n'est enregistré sans vous.")),
+        ztp ? null : h("p", { class: "aide" }, tr("L'assistant lit la brochure et propose les tarifs à ajouter au catalogue. Rien n'est enregistré sans vous.")),
         texte(N_("Lieu de l'entreprise"), "assistant_voix.lieu", { aide: exemple("lieu_entreprise") }),
         // Règles de réponse au client (20.11.2026) : vides par défaut (lot L5 ; celles de Zwald écrites par la migration 158). Vider le
         // champ et enregistrer retire toutes les règles.

@@ -411,6 +411,17 @@ $$;
 revoke all on function quota_ia_organisations() from public, anon;
 grant execute on function quota_ia_organisations() to authenticated;
 
+-- L'éditeur : le crédit du fournisseur d'IA refusé (statut « credit_epuise » du journal) dans les dernières 24 heures, toutes organisations.
+create or replace function quota_ia_fournisseur() returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
+  return jsonb_build_object('credit_epuise_le',
+    (select max(cree_le) from assistant_journal where statut = 'credit_epuise' and cree_le > quota_ia_maintenant() - interval '24 hours'));
+end
+$$;
+revoke all on function quota_ia_fournisseur() from public, anon;
+grant execute on function quota_ia_fournisseur() to authenticated;
+
 -- L'éditeur règle le quota d'une organisation (clés absentes : inchangées ; null explicite : vide, donc repli). Journal avant et après.
 -- Pour l'organisation éditrice, assistant_budget suit (l'ancien code le lit encore jusqu'à la 164).
 create or replace function regler_quota_organisation(p_org uuid, p_reglage jsonb) returns jsonb

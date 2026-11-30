@@ -35,16 +35,16 @@ export const USAGES_REDIGES = ["repondre_itineraire", "rediger"];
 // illisible ou rejetée par les contrôles, clé refusée, Anthropic occupé ou en panne).
 export const STATUTS = {
   ok: N_("Réussi"),
-  refus: N_("Refusé par Claude"),
+  refus: N_("Refusé par le modèle"),
   invalide: N_("Réponse rejetée par les contrôles"),
   coupe: N_("Réponse coupée (trop longue)"),
   sans_reponse: N_("Pas de réponse utilisable"),
   pause: N_("Recherche web interrompue"),
   trop_long: N_("Échange trop long, arrêté"),
-  occupe: N_("Anthropic occupé"),
+  occupe: N_("Service d'IA occupé"),
   cle_refusee: N_("Clé API refusée"),
-  credit_epuise: N_("Crédit Anthropic épuisé"),
-  erreur_api: N_("Erreur d'Anthropic"),
+  credit_epuise: N_("Crédit du service d'IA épuisé"),
+  erreur_api: N_("Erreur du service d'IA"),
   erreur: N_("Erreur"),
 };
 export const categorie = (statut) => (statut === "ok" ? "ok" : statut === "refus" ? "refus" : "erreur");

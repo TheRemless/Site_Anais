@@ -1,0 +1,151 @@
+// Quota IA par organisation (lot L9, migration 163) : ce que voit l'écran d'une agence et de l'éditeur, la forme du refus des fonctions edge,
+// le repli des secrets, et l'absence du nom du fournisseur chez un client. La base elle-même : docs/gestion/verif-quota-ia.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { etatQuota, contactQuota, dateReprise, messageQuotaAtteint, bandeauQuota, lignesEditeur, reglageDepuisFormulaire } from "../src/gestion/js/quota-ia-calc.mjs";
+import { refusQuota, limiteRetenue, secretsRepli, reserverQuota, contactSur } from "../supabase/functions/_socle/quota.js";
+import { messageQuota, planAlertes, envoiResume, messageBudget } from "../supabase/functions/assistant/budget.js";
+
+const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+
+test("écran d'une agence : un pourcentage, la remise à zéro, les demandes, jamais un montant", () => {
+  const Q = etatQuota({ option: true, regle: true, pct: 82, seuil: 80, atteint: false, reprise: "2026-12-01", demandes: 41, dollars: false, cout: 41, plafond: 50 });
+  assert.equal(Q.pct, 82);
+  assert.equal(Q.alerte, true);
+  assert.equal(Q.cout, null, "un montant glissé dans la réponse n'est jamais repris");
+  assert.equal(Q.plafond, null);
+  assert.equal(etatQuota({ pct: 250, seuil: 80, regle: true }).barre, 100);
+  assert.equal(etatQuota(null), null);
+  const D = etatQuota({ pct: 10, dollars: true, cout: 5, plafond: 50, peut_regler: true });
+  assert.equal(D.cout, 5);
+  assert.equal(D.peutRegler, true);
+});
+
+test("date de remise à zéro en toutes lettres, en français et en anglais", () => {
+  assert.equal(dateReprise("2026-12-01", "fr"), "1er décembre");
+  assert.equal(dateReprise("2027-01-01T00:00:00Z", "en"), "1 January");
+  assert.equal(dateReprise("2026-12-15", "fr"), "15 décembre");
+  assert.equal(dateReprise("", "fr"), "");
+});
+
+test("contact de l'éditeur : https, mailto ou tel seulement", () => {
+  assert.deepEqual(contactQuota({ libelle: "Support", lien: "https://exemple.test/contact" }), { libelle: "Support", lien: "https://exemple.test/contact" });
+  assert.deepEqual(contactQuota({ libelle: "Support", lien: "javascript:alert(1)" }), { libelle: "Support", lien: null });
+  assert.deepEqual(contactQuota({ lien: "mailto:aide@exemple.test" }), { libelle: "aide@exemple.test", lien: "mailto:aide@exemple.test" });
+  assert.equal(contactQuota(null), null);
+  assert.deepEqual(contactSur({ libelle: "Support", lien: "javascript:x" }), { libelle: "Support", lien: null });
+});
+
+test("arrêt de l'Assistant et bandeau : la date de retour, sans montant", () => {
+  const m = messageQuotaAtteint({ reprise: "2026-12-01" }, "fr");
+  assert.match(m.cle, /L'Assistant reprend le \{jour\}/);
+  assert.equal(m.valeurs.jour, "1er décembre");
+  assert.match(messageQuotaAtteint({}, "fr").cle, /pas encore de quota/);
+  assert.equal(bandeauQuota(etatQuota({ regle: true, pct: 50, seuil: 80 })), null);
+  assert.equal(bandeauQuota(etatQuota({ regle: true, pct: 85, seuil: 80 })).niveau, "seuil");
+  assert.equal(bandeauQuota(etatQuota({ regle: true, pct: 100, seuil: 80, atteint: true, reprise: "2026-12-01" })).niveau, "atteint");
+  assert.equal(bandeauQuota(etatQuota({ regle: true, pct: 100, seuil: 80, atteint: true, dollars: true })), null, "qui voit les dollars garde le bandeau d'avant");
+});
+
+test("refus des fonctions edge : Zwald garde « plafond_du_mois », une agence reçoit « quota_atteint » sans montant", () => {
+  assert.deepEqual(refusQuota({ raison: "quota_atteint", dollars: true, plafond: 50, cout: 51.234, reprise: "2026-12-01" }), { statut: 429, corps: { erreur: "plafond_du_mois", plafond: 50, depense: 51.23, reprise: "2026-12-01" } });
+  const a = refusQuota({ raison: "quota_atteint", dollars: false, plafond: 10, cout: 12, reprise: "2026-12-01", contact: { libelle: "Support", lien: "https://exemple.test" } });
+  assert.equal(a.corps.erreur, "quota_atteint");
+  assert.ok(!("plafond" in a.corps) && !("depense" in a.corps));
+  assert.deepEqual(refusQuota({ raison: "option_inactive" }), { statut: 403, corps: { erreur: "option_inactive", option: "assistant" } });
+  assert.equal(refusQuota({ raison: "quota_non_regle" }).corps.reprise, null);
+  assert.deepEqual(refusQuota({ raison: "plafond_whatsapp" }).corps, { erreur: "limite" });
+  assert.deepEqual(refusQuota({ raison: "base" }), { statut: 500, corps: { erreur: "base" } });
+});
+
+test("limites : la colonne du quota, sinon le secret d'avant, sinon le défaut", () => {
+  assert.equal(limiteRetenue({ agent_limite_jour: 12 }, "agent_limite_jour", 60, { agent_limite_jour: 75 }), 12);
+  assert.equal(limiteRetenue({ agent_limite_jour: null }, "agent_limite_jour", 60, { agent_limite_jour: 75 }), 75);
+  assert.equal(limiteRetenue(null, "agent_limite_jour", 60, {}), 60);
+  assert.equal(limiteRetenue({ ameliorations_limite_jour: 0 }, "ameliorations_limite_jour", 3, {}), 0, "zéro est une limite voulue");
+  assert.deepEqual(secretsRepli(() => ""), { plafond: null, wa_plafond_mois: null, agent_limite_jour: null, assistant_limite_jour: null, ameliorations_limite_jour: null });
+  assert.equal(secretsRepli((n) => (n === "AGENT_LIMITE_JOUR" ? "61" : "")).agent_limite_jour, 61);
+});
+
+test("sans la migration 163 : le plafond d'avant ; la boîte WhatsApp fermée ; une erreur de lecture ferme", async () => {
+  const absente = { code: "PGRST202", message: "Could not find the function" };
+  const db = (cout) => ({ rpc: async (nom) => (nom === "assistant_cout_depuis" ? { data: cout, error: null } : { data: null, error: absente }) });
+  assert.equal((await reserverQuota(db(10), { org: "o", famille: "agent" })).ok, true);
+  assert.equal((await reserverQuota(db(60), { org: "o", famille: "agent" })).raison, "quota_atteint");
+  assert.equal((await reserverQuota(db(0), { org: "o", famille: "whatsapp" })).ok, false);
+  assert.equal((await reserverQuota({ rpc: async () => ({ data: null, error: { code: "XX000", message: "panne" } }) }, { org: "o", famille: "agent" })).raison, "base");
+  assert.equal((await reserverQuota(db(0), { org: null, famille: "agent" })).raison, "option_inactive");
+  await assert.rejects(reserverQuota(db(0), { org: "o", famille: "autre" }));
+});
+
+test("alertes : une agence reçoit un pourcentage, l'éditeur un résumé en dollars, sans doublon ni fuite", () => {
+  const profils = [
+    { user_id: "ed", actif: true, plateforme: true, organisation_id: "Z" },
+    { user_id: "zadmin", actif: true, super_admin: true, organisation_id: "Z" },
+    { user_id: "aadmin", actif: true, super_admin: true, organisation_id: "A" },
+    { user_id: "badmin", actif: true, super_admin: true, organisation_id: "B" },
+  ];
+  const bilan = [
+    { organisation_id: "Z", nom: "Zwald", editrice: true, dollars: true, cout: 45, plafond: 50, seuil: 80, mois: "2026-11", reprise: "2026-12-01" },
+    { organisation_id: "A", nom: "Agence A", dollars: false, cout: 10, plafond: 10, seuil: 80, mois: "2026-11", reprise: "2026-12-01" },
+    { organisation_id: "B", nom: "Agence B", dollars: false, cout: 1, plafond: 10, seuil: 80, mois: "2026-11", reprise: "2026-12-01" },
+  ];
+  const p = planAlertes({ bilan, editrice: "Z", profils, maintenant: Date.parse("2026-11-20T05:00:00Z") });
+  assert.deepEqual(p.cles, ["Z:2026-11:80:50", "A:2026-11:100:10"]);
+  const z = p.envois.find((x) => x.organisation === "Z");
+  assert.deepEqual(z.cible, { personnes: ["zadmin"], plateforme: true });
+  assert.equal(z.type, "plateforme.budget");
+  const a = p.envois.find((x) => x.organisation === "A");
+  assert.deepEqual(a.cible, { personnes: ["aadmin"] });
+  assert.equal(a.type, "quota.atteint");
+  assert.doesNotMatch(JSON.stringify(a.texte("fr")) + JSON.stringify(a.texte("en")), /\$|Anthropic|Claude|console/);
+  const r = envoiResume(p.envois, "Z");
+  assert.deepEqual(r.cible, { plateforme: true });
+  assert.match(r.texte("fr").corps, /Agence A : 100 % \(10,00 \$ \/ 10,00 \$\), arrêtée/);
+  assert.equal(envoiResume(p.envois.filter((x) => x.organisation === "Z"), "Z"), null, "l'alerte de l'éditrice ne se répète pas dans le résumé");
+  // Zwald : le texte d'avant, mot pour mot.
+  assert.equal(z.texte("fr").titre, messageBudget("seuil", { cout: 45, plafond: 50, pct: 90, langue: "fr" }).title);
+  assert.match(messageQuota("plafond", { reprise: "2026-12-01", langue: "fr" }).body, /jusqu'au 1er décembre/);
+  const credit = planAlertes({ bilan, editrice: "Z", profils, creditEpuise: true }).envois.find((x) => x.type === "plateforme.credit");
+  assert.deepEqual(credit.cible, { personnes: ["zadmin"], plateforme: true });
+});
+
+test("écran de l'éditeur : une ligne par organisation et un réglage borné", () => {
+  const L = lignesEditeur([
+    { organisation_id: "Z", nom: "Zwald", option: true, regle: true, plafond: 50, seuil: 80, cout: 41, demandes: 120 },
+    { organisation_id: "A", nom: "Agence", option: true, regle: false, plafond: null, cout: 0 },
+    { organisation_id: "S", nom: "Sans", option: false, regle: false },
+  ]);
+  assert.deepEqual(L.map((l) => [l.pct, l.niveau]), [[82, "seuil"], [null, "non_regle"], [null, "sans_option"]]);
+  assert.deepEqual(reglageDepuisFormulaire({ ia_plafond_mois: "60", ia_seuil_alerte_pct: "80", agent_limite_jour: "" }, { ia_plafond_mois: 50, ia_seuil_alerte_pct: 80, agent_limite_jour: 60 }), { reglage: { ia_plafond_mois: 60, agent_limite_jour: null } });
+  assert.ok(reglageDepuisFormulaire({ ia_plafond_mois: "2000" }).erreur);
+  assert.ok(reglageDepuisFormulaire({ ia_seuil_alerte_pct: "" }).erreur);
+  assert.ok(reglageDepuisFormulaire({ agent_limite_jour: "2.5" }).erreur);
+});
+
+test("le nom du fournisseur et des modèles n'apparaît dans aucun texte d'écran d'un client, sauf l'alerte de l'éditeur", async () => {
+  const { EN } = await import("../src/gestion/js/i18n-en.mjs");
+  const fournisseur = /Anthropic|\bClaude\b|\bHaiku\b|\bSonnet\b|\bOpus\b/;
+  const exception = /console Anthropic/;
+  const fautifs = Object.entries(EN).filter(([fr, en]) => (fournisseur.test(fr) || fournisseur.test(en)) && !exception.test(fr));
+  assert.deepEqual(fautifs, []);
+  const editeur = lire("src/gestion/js/views/quota-ia-editeur.mjs");
+  assert.equal((editeur.match(/Anthropic/g) || []).length, 1, "la seule alerte de l'éditeur");
+  assert.match(editeur, /if \(!\(etat\.moi && etat\.moi\.plateforme\)/);
+  // L'Assistant n'envoie le coût et le modèle à l'écran que dans une organisation qui voit ses dollars.
+  assert.match(lire("supabase/functions/agent/index.ts"), /\.\.\.\(place\.dollars === true \? \{ cout_usd: ligne\.cout_estime_usd, modele: ligne\.modele \} : \{\}\)/);
+});
+
+test("chaque appel au modèle passe par le contrôle du quota", () => {
+  assert.match(lire("supabase/functions/agent/index.ts"), /const place = await reserverQuota\(admin, \{ org: optionAssistant\.organisation, famille: "agent", userId \}\);[\s\S]{0,400}const surArret/);
+  const assistant = lire("supabase/functions/assistant/index.ts");
+  assert.ok(assistant.indexOf("reserverQuota(") < assistant.indexOf("anthropic.beta.messages.create(") && assistant.indexOf("reserverQuota(") > 0);
+  const reponse = lire("supabase/functions/whatsapp/reponse.ts");
+  assert.match(reponse, /&& \(await quotaWhatsapp\(db, conv\)\);/);
+  assert.equal((lire("supabase/functions/whatsapp/suivi.ts").match(/if \(!\(await quotaWhatsapp\(db, conv\)\)\) return;/g) || []).length, 2, "promesse et résumé");
+  assert.doesNotMatch(reponse + lire("supabase/functions/whatsapp/suivi.ts"), /plafondsOuverts/);
+  for (const f of ["agent/index.ts", "assistant/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts", "ameliorations/index.ts", "rappels/index.ts"]) {
+    assert.doesNotMatch(lire(`supabase/functions/${f}`), /Deno\.env\.get\("(AGENT_PLAFOND_MOIS_USD|WHATSAPP_PLAFOND_MOIS_USD|AGENT_LIMITE_JOUR|ASSISTANT_LIMITE_JOUR|AMELIORATIONS_LIMITE_JOUR)"\)/, f);
+  }
+});

@@ -5,6 +5,7 @@ import { etat, entitesAccessibles, permissionsDe, estSuperAdmin } from "../etat.
 import { h } from "../ui.mjs";
 import { tr, localeActive } from "../i18n.mjs";
 import { etatCredit, entreprisesSuivies } from "../assistant-suivi-calc.mjs";
+import { etatQuota, bandeauQuota } from "../quota-ia-calc.mjs";
 
 const noeud = h("div", { class: "bandeau-credit", role: "status", hidden: true });
 let ferme = "";
@@ -15,6 +16,27 @@ const montant = (x) => tr("{montant} $", { montant: Number(x).toLocaleString(loc
 
 export async function rafraichirBandeauCredit() {
   if (!administre() || !etat.store || !etat.store.assistantBudget) return void (noeud.hidden = true);
+  // Lot L9 (migration 163) : une agence voit son pourcentage, jamais un montant. Sans la migration, ou pour qui voit les dollars, le
+  // bandeau d'avant.
+  let Q;
+  try {
+    Q = etat.store.quotaIaEtat ? etatQuota(await etat.store.quotaIaEtat()) : undefined;
+  } catch {
+    Q = undefined;
+  }
+  if (Q && !Q.dollars) {
+    const b = bandeauQuota(Q, localeActive().startsWith("en") ? "en" : "fr");
+    const niveauQ = b ? `quota:${b.niveau}:${Q.reprise}` : "";
+    if (!b || niveauQ === ferme) return void (noeud.hidden = true);
+    noeud.replaceChildren(
+      h("span", null, tr(b.cle, b.valeurs)),
+      h("a", { class: "bouton secondaire petit", href: "#/assistant" }, tr("Voir le suivi")),
+      h("button", { class: "bouton-icone", type: "button", "aria-label": tr("Masquer"), onclick: () => ((ferme = niveauQ), (noeud.hidden = true)) }, "×")
+    );
+    noeud.classList.toggle("atteint", b.niveau === "atteint");
+    noeud.hidden = false;
+    return;
+  }
   let C = null;
   try {
     C = etatCredit(await etat.store.assistantBudget());
