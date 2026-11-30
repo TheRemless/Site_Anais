@@ -10,7 +10,11 @@ const charger = () => import("../src/gestion/js/exemples.mjs");
 const source = (f) => readFileSync(join(__dirname, "../src/gestion/js", f), "utf8");
 
 test("Anaïs, sa démo et une base sans organisation gardent les exemples de Lanta", async () => {
-  const { exempleDe, estLanta, CLES_EXEMPLES } = await charger();
+  const { exempleDe, estLanta, CLES_EXEMPLES, noterExemples } = await charger();
+  // Lot L3 : le choix vient des réglages (« exemples: lanta », reprise de la migration 171 et démo d'Anaïs), noté par etat.mjs.
+  assert.equal(estLanta(ZWALD), false, "rien en dur : sans réglage lu, une organisation a les exemples neutres");
+  noterExemples(ZWALD, "lanta");
+  noterExemples("demo-organisation", "lanta");
   for (const org of [ZWALD, "demo-organisation", null, undefined, ""]) assert.equal(estLanta(org), true);
   assert.equal(exempleDe("hotel", ZWALD), "Hotel Sunset, Klong Dao");
   assert.equal(exempleDe("telephone_partenaire", ZWALD), "081-000-0000");

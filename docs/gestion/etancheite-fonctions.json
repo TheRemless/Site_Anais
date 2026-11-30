@@ -300,6 +300,33 @@
   "agent_memoire_journal": {
    "action": "ajout"
   },
+  "champs_definitions": {
+   "objet": "client",
+   "cle": "zz_champ",
+   "libelle": "{marque} champ",
+   "type": "texte",
+   "choix": []
+  },
+  "imports": {
+   "objet": "clients",
+   "fichier": "{marque}.csv",
+   "empreinte": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "lignes": 1,
+   "cree_par": "{admin}"
+  },
+  "imports_lignes": {
+   "objet": "clients",
+   "numero": 1,
+   "statut": "cree",
+   "cle": "0123456789abcdef0123456789abcdef",
+   "raison": "{marque}"
+  },
+  "imports_correspondances": {
+   "objet": "clients",
+   "correspondance": {
+    "{marque}": "nom"
+   }
+  },
   "demandes_essai": {
    "email": "prospect@example.invalid",
    "telephone": "+66812345678",
@@ -404,6 +431,12 @@
    "temoin": "agit",
    "avant": "update fiduciaire_factures set date_facture = '2026-11-20', destinataire = '{\"nom\": \"x\"}' where reservation_id = '{A.reservations}'"
   },
+  "annuler_import": {
+   "appel": "select annuler_import('{A.imports}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "exiger_droit_import : organisation de l'appelant et droit de supprimer l'objet dans l'entreprise de l'import (PR 388)"
+  },
   "archiver_notifications": {
    "appel": "select archiver_notifications(array['{A.notifications}']::uuid[])",
    "attendu": "vide",
@@ -466,6 +499,12 @@
    "attendu": "refus",
    "temoin": "agit",
    "lu": "administrateur général, et l'entreprise doit être de son organisation"
+  },
+  "commencer_import": {
+   "appel": "select commencer_import('{A.entite}', 'clients', 'x.csv', repeat('b', 64), 1)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "exiger_droit_import : organisation et droit d'écrire l'objet dans l'entreprise (PR 388)"
   },
   "controler_agent_carte": {
    "appel": "select controler_agent_carte('{A.agent_cartes}')",
@@ -604,6 +643,24 @@
    "temoin": "agit",
    "lu": "a_permission sur l'entreprise, puis agent_ma_conversation"
   },
+  "importer_clients": {
+   "appel": "select importer_clients('{A.entite}', null, '[{\"n\": 1, \"nom\": \"Essai\"}]'::jsonb)",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "ouvrir_lot_import puis exiger_droit_import ; le doublon ne nomme une fiche qu'à qui voit tout (PR 388)"
+  },
+  "importer_partenaires": {
+   "appel": "select importer_partenaires('{A.entite}', null, '[{\"n\": 1, \"nom\": \"Essai\"}]'::jsonb)",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "ouvrir_lot_import puis exiger_droit_import (PR 388)"
+  },
+  "importer_tarifs": {
+   "appel": "select importer_tarifs('{A.entite}', null, '[{\"n\": 1, \"partenaire\": \"Essai\", \"libelle\": \"Essai\"}]'::jsonb)",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "ouvrir_lot_import puis exiger_droit_import, prix et nets selon les droits (PR 388)"
+  },
   "installer_entreprise": {
    "appel": "select installer_entreprise('{A.org}', 'Essai', 'essai', '{}', '[]', '[]')",
    "attendu": "refus",
@@ -726,6 +783,12 @@
    "temoin": "agit",
    "lu": "droit sur l'entreprise du souvenir"
   },
+  "memoriser_correspondance": {
+   "appel": "select memoriser_correspondance('{A.entite}', 'clients', '{\"Nom\": \"nom\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "exiger_droit_import ; écrit pour l'organisation de l'entreprise vérifiée (PR 388)"
+  },
   "mon_organisation": {
    "appel": "select mon_organisation()",
    "attendu": "libre",
@@ -846,6 +909,13 @@
    "pourquoi": "n'efface que les fichiers de l'appelant",
    "avant": "update agent_fichiers set cree_le = '2020-01-01'; update agent_conversations set user_id = '{A.admin}' where id = '{A.agent_conversations}'"
   },
+  "purger_champ": {
+   "appel": "select purger_champ('{A.champs_definitions}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update champs_definitions set masque_le = now() where id = '{A.champs_definitions}'",
+   "lu": "est_super_admin et champ de l'organisation de l'appelant (PR 388)"
+  },
   "purger_google_agent": {
    "appel": "select purger_google_agent()",
    "attendu": "libre",
@@ -939,6 +1009,12 @@
    "appel": "select tableau_analytique('{A.entite}', '2026-01-01', '2026-12-31', '2026-11-29')",
    "attendu": "refus",
    "temoin": "non-vide"
+  },
+  "terminer_import": {
+   "appel": "select terminer_import('{A.imports}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "exiger_droit_import puis auteur de l'import (PR 388)"
   },
   "total_document": {
    "appel": "select total_document('{}'::jsonb)",

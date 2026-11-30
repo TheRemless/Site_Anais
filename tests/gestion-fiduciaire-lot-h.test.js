@@ -6,7 +6,7 @@ import { cibleAgence, aEmettre, libelleFacture, formaterNumero, reglagesFid, par
 import { aPreparerLocal, emettreLocal, annulerLocal, calculLocal } from "../src/gestion/js/fiduciaire-local.mjs";
 import { MANQUE } from "../src/gestion/js/fiduciaire-textes.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements } from "../src/gestion/js/calc.mjs";
-import { donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { permissionsDans } from "../src/gestion/js/droits.mjs";
 
 // ---- Réglages ----------------------------------------------------------------------------------------------------

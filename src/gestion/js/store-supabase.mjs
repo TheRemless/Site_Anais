@@ -2,6 +2,7 @@
 // Les droits sont appliqués par la base (règles RLS), pas par ce fichier.
 import { createClient } from "../vendor/supabase.mjs";
 import { tr } from "./i18n.mjs";
+import { BUCKET_IMAGES, DUREE_SIGNATURE_S } from "./images-entreprise.mjs";
 import { separerNets, fusionnerNets } from "./nets-documents.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { lireRetourLien } from "./compte-calc.mjs";
@@ -1532,6 +1533,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         throw err;
       }
     },
+    // Images des entreprises (lot L3, migration 171) : une adresse signée par chemin lisible ; un fichier absent ou refusé n'en a pas
+    // (l'écran garde alors le repli). Avant la migration, le bucket n'existe pas : aucune adresse.
+    async adressesImages(chemins) {
+      const { data, error } = await sb.storage.from(BUCKET_IMAGES).createSignedUrls(chemins, DUREE_SIGNATURE_S);
+      if (error || !Array.isArray(data)) return {};
+      return Object.fromEntries(data.filter((x) => x && !x.error && x.signedUrl && x.path).map((x) => [x.path, x.signedUrl]));
+    },
     async lienPiece(piece) {
       const { data, error } = await sb.storage.from("pieces").createSignedUrl(piece.chemin, 300, { download: piece.nom });
       if (error) throw new Error(error.message);
@@ -1653,5 +1661,62 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async poserTurnstileEssai(cleSite, cle) {
       return verifie(await sb.rpc("essai_poser_turnstile", { p_cle_site: cleSite, p_cle: cle }));
     },
+    // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
+    // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
+    // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
+    async champsDefinitions() {
+      const { data, error } = await sb.from("champs_definitions").select("*").order("objet").order("ordre").order("libelle");
+      if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return [];
+      return verifie({ data, error });
+    },
+    async enregistrerChamp(def) {
+      const { id, ...valeurs } = def;
+      if (id) return verifie(await sb.from("champs_definitions").update(valeurs).eq("id", id).select().single());
+      return verifie(await sb.from("champs_definitions").insert(valeurs).select().single());
+    },
+    async purgerChamp(id) {
+      return avecCode(await sb.rpc("purger_champ", { p_id: id }));
+    },
+    async importCorrespondance(objet) {
+      const { data, error } = await sb.from("imports_correspondances").select("correspondance").eq("objet", objet).maybeSingle();
+      if (error) return {};
+      return (data && data.correspondance) || {};
+    },
+    async importMemoriser(entiteId, objet, correspondance) {
+      avecCode(await sb.rpc("memoriser_correspondance", { p_entite: entiteId, p_objet: objet, p_correspondance: correspondance }));
+    },
+    async importCommencer({ entiteId, objet, fichier, empreinte, lignes }) {
+      return avecCode(await sb.rpc("commencer_import", { p_entite: entiteId, p_objet: objet, p_fichier: fichier, p_empreinte: empreinte, p_lignes: lignes }));
+    },
+    // Un lot de 500 lignes au plus. `importId` nul : essai (rien n'est écrit). Une coupure remonte avec `reseau` pour être reprise.
+    async importLot({ objet, entiteId, importId = null, lignes }) {
+      if (objet !== "clients") catalogueAChange = true;
+      let rep;
+      try {
+        rep = await sb.rpc(`importer_${objet}`, { p_entite: entiteId, p_import: importId, p_lignes: lignes });
+      } catch (e) {
+        throw Object.assign(new Error(e.message || String(e)), { reseau: true });
+      }
+      if (rep.error && !rep.error.code && /fetch|network/i.test(rep.error.message || "")) throw Object.assign(new Error(rep.error.message), { reseau: true });
+      return avecCode(rep);
+    },
+    async importTerminer(id) {
+      return avecCode(await sb.rpc("terminer_import", { p_import: id }));
+    },
+    async importAnnuler(id, { essai = false } = {}) {
+      if (!essai) catalogueAChange = true;
+      return avecCode(await sb.rpc("annuler_import", { p_import: id, p_essai: essai }));
+    },
+    async imports(entiteId) {
+      const { data, error } = await sb.from("imports").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(20);
+      if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return null;
+      return verifie({ data, error });
+    },
   };
+}
+
+// Import de tableurs (29.11.2026) : comme verifie(), le code SQL de l'erreur en plus (42501 : refus de droit).
+function avecCode({ data, error }) {
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return data;
 }

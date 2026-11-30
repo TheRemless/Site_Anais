@@ -1,7 +1,7 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
-import { donneesDemo, uid, REGLAGES_NEUTRE } from "./defauts.mjs";
+import { uid, completerReglages } from "./defauts.mjs";
 import { nettoyerSaisie } from "./essai-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
@@ -56,12 +56,17 @@ import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
+// Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
+import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
+import { erreursDefinition } from "./champs-calc.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
 // /gestion/?demo=agence (19.11.2026) : la démo des prospects, une agence fictive sans rien de Koh Lanta (demo-agence.mjs), gardée à part.
 const AGENCE = typeof location !== "undefined" && new URLSearchParams(location.search).get("demo") === "agence";
 const CLE = AGENCE ? "gestion-demo-agence-v2" : "gestion-zwald-demo-v13";
 const CLE_UTILISATEUR = AGENCE ? "gestion-demo-agence-utilisateur" : "gestion-zwald-demo-utilisateur";
+// La démo d'Anaïs (lot L3) n'est chargée qu'en ?demo : la démo des prospects ne télécharge rien de Zwald.
+const { donneesDemo, repriseZwald } = AGENCE ? { donneesDemo: null, repriseZwald: null } : await import("./demo-anais.mjs");
 // Tables dont chaque modification pose une nouvelle version (comme le déclencheur tenir_a_jour de la base).
 const VERSIONNEES = ["clients", "documents", "reservations", "partenaires", "prestations", "dossiers", "paiements", "taches", "demandes_site", "bandeaux_site", "whatsapp_conversations"];
 // Boîte WhatsApp (migrations 58 et 59) : la démo des prospects n'en a pas, comme une agence qui n'a pas relié son numéro.
@@ -128,6 +133,13 @@ export function creer() {
     // l'indicatif +66 et le format suisse (sa reprise) ; l'agence neutre et les organisations créées en démo n'ont rien (défaut neutre).
     for (const o of data.organisations) if (!("pays" in o)) Object.assign(o, o.id === ORG_DEMO && !AGENCE ? { pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } : { pays: null, indicatif: null, locale: null, devise: null });
     for (const e of data.entites) if (!e.organisation_id) e.organisation_id = ORG_DEMO;
+    // Reprise de la migration 171 (lot L3), comme en base : les entreprises de l'organisation de démo gardent les valeurs d'avant le lot,
+    // aussi dans une démo déjà enregistrée dans ce navigateur. Une entreprise créée pour un autre client n'est pas touchée.
+    // Une seule fois, comme la migration : une entreprise créée ensuite dans la démo part des valeurs neutres.
+    if (repriseZwald && !data.reprise_l3) {
+      for (const e of data.entites) if (e.organisation_id === ORG_DEMO && data.reglages[e.id]) data.reglages[e.id] = repriseZwald(data.reglages[e.id]);
+      data.reprise_l3 = 1;
+    }
     for (const p of data.profils) if (!("organisation_id" in p)) p.organisation_id = ORG_DEMO;
     // L'éditeur a son compte dans l'organisation de démo (comme Jérémy chez Zwald) : elle n'est pas un de ses clients.
     // La démo des prospects n'a pas de compte d'éditeur : elle montre l'outil d'une agence, pas l'écran de Jérémy.
@@ -1988,7 +2000,13 @@ export function creer() {
       }
       data[table].push(ligne);
       if (table === "reservations") remplirNets(ligne, null);
-      if (table === "entites") data.reglages[ligne.id] = structuredClone(REGLAGES_NEUTRE);
+      // Une entreprise créée en démo (MR-09) : dans l'organisation de la personne connectée, comme installer_entreprise en base, avec les
+      // réglages de départ de la langue de cette organisation (etat.mjs les remplace ensuite par ceux du modèle choisi).
+      if (table === "entites") {
+        if (!ligne.organisation_id) ligne.organisation_id = utilisateur.organisation_id || (AGENCE ? ORG_AGENCE : ORG_DEMO);
+        const org = (data.organisations || []).find((o) => o.id === ligne.organisation_id);
+        data.reglages[ligne.id] = completerReglages({}, { langue: org && org.langue });
+      }
       // Comme le déclencheur de la base : la création d'un net ou d'une commission note les valeurs saisies.
       const saisies = table === "reservations_nets" ? Object.fromEntries(Object.entries(ligne).filter(([k, v]) => !["id", "entite_id", "reservation_id", "created_at"].includes(k) && v !== null && v !== undefined && v !== "").map(([k, v]) => [k, { avant: null, apres: v }])) : {};
       journaliser(table, "insert", ligne, saisies);
@@ -2319,8 +2337,15 @@ export function creer() {
       sauve();
     },
     // Propre à la démonstration
+    // « Repartir de zéro » (L3) : ce que ce navigateur garde de cette démo (données, compte choisi, entreprise ouverte, recherches récentes,
+    // liste de mise en route de ses organisations), pas seulement les données. Liste fermée : la démo partage son domaine avec l'outil réel,
+    // dont la copie hors ligne et les brouillons (WhatsApp, Assistant) ne sont jamais touchés.
     async reinitialiser() {
-      localStorage.removeItem(CLE);
+      const orgs = new Set((data.organisations || []).map((o) => o.id));
+      for (const cle of Object.keys(localStorage)) {
+        const miseEnRoute = cle.startsWith("gestion-mise-en-route-finie:") && orgs.has(cle.slice("gestion-mise-en-route-finie:".length));
+        if (miseEnRoute || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
+      }
       charge();
       sauve();
     },
@@ -2384,6 +2409,83 @@ export function creer() {
       data.essai_reglages = { ...(data.essai_reglages || {}), turnstile_cle_site: pose ? String(cleSite).trim() : null, turnstile_secret_id: pose ? "demo" : null };
       sauve();
       return pose;
+    },
+    // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) : comme la base, sur les données du navigateur -------
+    async champsDefinitions() {
+      return structuredClone((data.champs_definitions || []).filter((d) => d.organisation_id === monOrg()));
+    },
+    async enregistrerChamp(def) {
+      data.champs_definitions = data.champs_definitions || [];
+      if (!utilisateur.super_admin || !monOrg()) throw Object.assign(new Error(tr("Réservé à l'administratrice de l'organisation.")), { code: "42501" });
+      const miennes = data.champs_definitions.filter((d) => d.organisation_id === monOrg());
+      const ancienne = def.id ? miennes.find((d) => d.id === def.id) : null;
+      if (def.id && !ancienne) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
+      const ligne = { ...(ancienne || { id: uid(), created_at: new Date().toISOString(), organisation_id: monOrg(), choix: [], ordre: 0, obligatoire: false, sur_documents: false, masque_le: null, cree_par: utilisateur.user_id }), ...def, updated_at: new Date().toISOString() };
+      if (ancienne && (ligne.cle !== ancienne.cle || ligne.type !== ancienne.type || ligne.objet !== ancienne.objet)) throw new Error("La clé, le type et la fiche d'un champ ne changent plus après sa création : créez un autre champ.");
+      const erreurs = erreursDefinition(ligne, miennes, { creation: !ancienne });
+      if (!ancienne && miennes.some((d) => d.objet === ligne.objet && d.cle === ligne.cle)) erreurs.push("Cette clé existe déjà.");
+      if (erreurs.length) throw new Error(tr(erreurs[0]));
+      if (ancienne) Object.assign(ancienne, ligne);
+      else data.champs_definitions.push(ligne);
+      sauve();
+      return structuredClone(ligne);
+    },
+    async purgerChamp(id) {
+      const d = (data.champs_definitions || []).find((x) => x.id === id && x.organisation_id === monOrg());
+      if (!d || !utilisateur.super_admin) throw Object.assign(new Error(tr("Réservé à l'administratrice de l'organisation.")), { code: "42501" });
+      if (!d.masque_le) throw new Error("Supprimez d'abord le champ : il est masqué, puis seulement effacé.");
+      const table = { client: "clients", dossier: "dossiers", reservation: "reservations" }[d.objet];
+      const entites = new Set(data.entites.filter((e) => e.organisation_id === monOrg()).map((e) => e.id));
+      let n = 0;
+      for (const x of data[table]) if (entites.has(x.entite_id) && x.champs && d.cle in x.champs) (delete x.champs[d.cle], n++);
+      data.champs_definitions = data.champs_definitions.filter((x) => x.id !== id);
+      sauve();
+      return n;
+    },
+    async importCorrespondance(objet) {
+      return structuredClone(((data.imports_correspondances || []).find((c) => c.organisation_id === monOrg() && c.objet === objet) || {}).correspondance || {});
+    },
+    async importMemoriser(entiteId, objet, correspondance) {
+      if (!droit(entiteId, droitImport(objet))) throw Object.assign(new Error(tr("Import refusé : votre rôle ne le permet pas dans cette entreprise.")), { code: "42501" });
+      data.imports_correspondances = data.imports_correspondances || [];
+      const org = (data.entites.find((e) => e.id === entiteId) || {}).organisation_id;
+      const c = data.imports_correspondances.find((x) => x.organisation_id === org && x.objet === objet);
+      if (c) c.correspondance = { ...c.correspondance, ...correspondance };
+      else data.imports_correspondances.push({ organisation_id: org, objet, correspondance: { ...correspondance } });
+      sauve();
+    },
+    async importCommencer({ entiteId, objet, fichier, empreinte, lignes }) {
+      if (!droit(entiteId, droitImport(objet))) throw Object.assign(new Error(tr("Import refusé : votre rôle ne le permet pas dans cette entreprise.")), { code: "42501" });
+      data.imports = data.imports || [];
+      const reprise = data.imports.find((i) => i.entite_id === entiteId && i.objet === objet && i.empreinte === empreinte && i.cree_par === utilisateur.user_id && i.statut === "en_cours" && i.lignes === lignes);
+      if (reprise) return reprise.id;
+      const imp = { id: uid(), created_at: new Date().toISOString(), entite_id: entiteId, objet, fichier: String(fichier || "").slice(0, 200), empreinte, lignes, statut: "en_cours", cree_par: utilisateur.user_id, crees: 0, doublons: 0, erreurs: 0, retires: 0, gardes: 0 };
+      data.imports.push(imp);
+      sauve();
+      return imp.id;
+    },
+    async importLot({ objet, entiteId, importId = null, lignes }) {
+      const defs = (data.champs_definitions || []).filter((d) => d.organisation_id === (data.entites.find((e) => e.id === entiteId) || {}).organisation_id);
+      const res = importerLocal({ objet, entiteId, data, droit, defs, utilisateurId: utilisateur.user_id, importId, lignes: structuredClone(lignes), uid });
+      if (importId) sauve();
+      return res;
+    },
+    async importTerminer(id) {
+      const imp = (data.imports || []).find((i) => i.id === id && i.cree_par === utilisateur.user_id);
+      if (!imp) throw Object.assign(new Error(tr("Import refusé : il appartient à une autre personne ou à une autre entreprise.")), { code: "42501" });
+      const lignes = (data.imports_lignes || []).filter((l) => l.import_id === id);
+      if (imp.statut === "en_cours") Object.assign(imp, { statut: "termine", termine_le: new Date().toISOString(), crees: lignes.filter((l) => l.statut === "cree").length, doublons: lignes.filter((l) => l.statut === "doublon").length, erreurs: lignes.filter((l) => l.statut === "erreur").length });
+      sauve();
+      return { id, statut: imp.statut, lignes: imp.lignes, crees: imp.crees, doublons: imp.doublons, erreurs: imp.erreurs, recues: lignes.length };
+    },
+    async importAnnuler(id, { essai = false } = {}) {
+      const imp = (data.imports || []).find((i) => i.id === id);
+      const r = annulerImportLocal({ data, imp, droit, utilisateurId: utilisateur.user_id, essai });
+      if (!essai) sauve();
+      return r;
+    },
+    async imports(entiteId) {
+      return structuredClone((data.imports || []).filter((i) => i.entite_id === entiteId && droit(entiteId, droitImport(i.objet, "lire"))).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, 20));
     },
   };
 }

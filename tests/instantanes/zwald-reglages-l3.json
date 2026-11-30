@@ -1,0 +1,2753 @@
+{
+ "lire": "Réglages de ZTP, Secret et Taxi tels que la base PGlite (schema.sql, donnees-ztp-depart.sql, migrations) les a, et tels que completerReglages les complétait avant le lot L3 (master 47824a82). Lu par tests/gestion-l3-demo-defauts.test.js et docs/gestion/verif-images-entreprises.mjs.",
+ "brut": {
+  "secret": {
+   "taux": {
+    "eur": 1.058,
+    "thb": 40.54
+   },
+   "devise": "",
+   "listes": {
+    "pays": [],
+    "moyens": [
+     {
+      "id": "virement",
+      "label": "Virement bancaire"
+     },
+     {
+      "id": "wise",
+      "label": "Wise"
+     },
+     {
+      "id": "paypal",
+      "label": "PayPal"
+     },
+     {
+      "id": "twint",
+      "label": "TWINT"
+     },
+     {
+      "id": "especes",
+      "label": "Espèces"
+     },
+     {
+      "id": "autre",
+      "label": "Autre"
+     }
+    ],
+    "devises": [
+     "CHF",
+     "EUR",
+     "THB",
+     "USD"
+    ],
+    "civilites": [
+     "Madame",
+     "Monsieur",
+     "Mademoiselle"
+    ]
+   },
+   "textes": {
+    "variantes": [
+     {
+      "id": "standard",
+      "nom": "Standard",
+      "corps": "",
+      "cloture": ""
+     }
+    ]
+   },
+   "dossier": {
+    "libelle_pays": "Pays",
+    "modele_bandeau": "{PAYS} - {PERIODE}"
+   },
+   "emetteur": {
+    "nom": "Secret Travel & Tour",
+    "adresse": "292, Moo 2, Sala Dan\nKoh Lanta Yai, Krabi 81150",
+    "contact": "",
+    "telephone": "+66 95 868 3846",
+    "sous_titre": "",
+    "licence_libelle": "Licence TAT",
+    "licence_libelle_en": "TAT licence"
+   },
+   "libelles": {
+    "cgv": "Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel.",
+    "qte": "QTÉ",
+    "devis": "DEVIS",
+    "total": "TOTAL",
+    "unite": "UNITÉ",
+    "remise": "Remise",
+    "facture": "FACTURE",
+    "qr_titre": "",
+    "facture_a": "",
+    "pied_note": "",
+    "ref_devis": "Devis: réf.",
+    "conditions": "CONDITIONS DE PAIEMENT",
+    "equivalent": "Équivalent indicatif :",
+    "pied_court": "voir les instructions de paiement transmises par e-mail.",
+    "sous_total": "SOUS-TOTAL",
+    "coordonnees": "COORDONNÉES",
+    "note_devise": "",
+    "prestataire": "Prestataire :",
+    "ref_facture": "Facture: réf.",
+    "signature_1": "NOM, PRENOM, DATE ET SIGNATURE DU CLIENT",
+    "signature_2": "précédé de la mention “Bon pour accord”",
+    "total_final": "",
+    "montant_recu": "Montant reçu",
+    "date_emission": "Date d'émission:",
+    "facture_locale": "",
+    "infos_paiement": "INFORMATIONS DE PAIEMENT",
+    "colonne_montant": ""
+   },
+   "messages": [
+    {
+     "id": "confirmation-fr",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nVotre réservation est confirmée :\n• {prestation}\n• Date : {date}\n• {personnes}\n• Prise en charge : {hotel}{a_heure}\n\nSi quelque chose change, écrivez-nous ici. Merci d'avoir réservé avec {entreprise}, à très bientôt !\n{telephone}",
+     "titre": "Confirmation au client",
+     "langue": "fr"
+    },
+    {
+     "id": "confirmation-en",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nYour booking is confirmed:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nIf anything changes, just message us here. Thank you for booking with {entreprise}, see you soon!\n{telephone}",
+     "titre": "Confirmation to the client",
+     "langue": "en"
+    },
+    {
+     "id": "rappel-fr",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\nPensez à l'eau, à la crème solaire et à des espèces pour les éventuels frais de parc national.\n\nBonne journée,\n{entreprise}",
+     "titre": "Rappel de la veille",
+     "langue": "fr"
+    },
+    {
+     "id": "rappel-en",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\nBring water, sunscreen and some cash for any national park fees.\n\nHave a great day,\n{entreprise}",
+     "titre": "Reminder for tomorrow",
+     "langue": "en"
+    },
+    {
+     "id": "avis-fr",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nNous espérons que {prestation} vous a plu ! Si vous avez deux minutes, un avis Google nous aiderait beaucoup :\n{lien_avis}\nMerci d'avance.\n\nÀ bientôt à Koh Lanta,\n{entreprise}",
+     "titre": "Demande d'avis après le voyage",
+     "langue": "fr"
+    },
+    {
+     "id": "avis-en",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nSee you again in Koh Lanta,\n{entreprise}",
+     "titre": "Review request after the trip",
+     "langue": "en"
+    },
+    {
+     "id": "meteo-fr",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nLa météo du {date} ne permet pas de maintenir {prestation} en toute sécurité. Nous pouvons reporter à une autre date ou vous rembourser intégralement. Dites-nous ce que vous préférez.\n\nDésolés pour ce contretemps,\n{entreprise}",
+     "titre": "Météo, report ou annulation",
+     "langue": "fr"
+    },
+    {
+     "id": "meteo-en",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nThe weather on {date} does not allow us to run {prestation} safely. We can move it to another date or refund you in full. Let us know what you prefer.\n\nSorry for the inconvenience,\n{entreprise}",
+     "titre": "Weather, postponement or cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "reponse-fr",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nMerci pour votre message. Voici ce que nous pouvons vous proposer :\n\n{services}\n\nTotal : {total}\n\nSouhaitez-vous que je réserve ?\n{entreprise}",
+     "titre": "Réponse à une demande",
+     "langue": "fr"
+    },
+    {
+     "id": "reponse-en",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nThank you for your message. Here is what we can offer:\n\n{services}\n\nTotal: {total}\n\nWould you like me to book it?\n{entreprise}",
+     "titre": "Reply to a request",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-devis-fr",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} voici votre devis {numero}.",
+     "titre": "Envoi du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-facture-fr",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero}.",
+     "titre": "Envoi de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-devis-fr",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Votre devis {numero}",
+     "titre": "Objet de l'e-mail du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-facture-fr",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero}",
+     "titre": "Objet de l'e-mail de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-devis-en",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} here is your quote {numero}.",
+     "titre": "Sending the quote",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-facture-en",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your invoice {numero}.",
+     "titre": "Sending the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-devis-en",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Your quote {numero}",
+     "titre": "Email subject for the quote",
+     "langue": "en"
+    },
+    {
+     "id": "objet-facture-en",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Your invoice {numero}",
+     "titre": "Email subject for the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "renvoi-facture-fr",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero} mise à jour. Elle remplace celle envoyée plus tôt.",
+     "titre": "Renvoi de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-renvoi-facture-fr",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero} mise à jour",
+     "titre": "Objet de l'e-mail de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "renvoi-facture-en",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your updated invoice {numero}. It replaces the one we sent earlier.",
+     "titre": "Sending the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-renvoi-facture-en",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Your updated invoice {numero}",
+     "titre": "Email subject for the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-en",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nBooking request from {entreprise}:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n• Guest: {client}\n• Our ref: {reference}\n\nCould you please confirm availability and the pickup time? Thank you!",
+     "titre": "Booking request",
+     "langue": "en"
+    },
+    {
+     "id": "relance-en",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nJust following up on our booking request {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCould you confirm? Thank you!",
+     "titre": "Follow-up, no answer yet",
+     "langue": "en"
+    },
+    {
+     "id": "modification-en",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nChange on our booking {reference} ({client}):\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nPlease confirm the change. Thank you!",
+     "titre": "Change on a booking",
+     "langue": "en"
+    },
+    {
+     "id": "annulation-en",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nPlease cancel our booking {reference}: {prestation} on {date}, guest {client}.\nSorry for the inconvenience, and thank you!",
+     "titre": "Cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-th",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอจองจาก {entreprise} ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n• ชื่อลูกค้า: {client}\n• เลขอ้างอิง: {reference}\n\nรบกวนยืนยันที่ว่างและเวลารับด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ขอจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "relance-th",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอติดตามการจอง {reference} ค่ะ: {prestation} วันที่ {date} {personnes} ลูกค้า {client}\nรบกวนยืนยันด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ติดตามการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "modification-th",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอแก้ไขการจอง {reference} ({client}) ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n\nรบกวนยืนยันการแก้ไขด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "แก้ไขการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "annulation-th",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ",
+     "titre": "ยกเลิกการจอง (à relire)",
+     "langue": "th"
+    }
+   ],
+   "paiement": {
+    "nom": "",
+    "texte": "",
+    "autres": []
+   },
+   "site_url": "https://secrettravelandtour.com",
+   "apparence": {
+    "logo": "",
+    "entete": "classique",
+    "couleur": "#0b9999",
+    "qr_image": "",
+    "qr_pseudo": "",
+    "titre_image": "",
+    "titre_texte": "",
+    "type_images": null,
+    "couleur_clair": "#53b7b7"
+   },
+   "compagnies": [
+    "Lomprayah",
+    "Seatran"
+   ],
+   "conditions": {
+    "cgv_url": "",
+    "acompte_pct": 0,
+    "delai_jours": 10,
+    "tva_mention": "",
+    "relance_jours": 7,
+    "tva_mention_en": ""
+   },
+   "libelles_en": {
+    "cgv": "The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them without reservation. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment.",
+    "qte": "QTY",
+    "devis": "QUOTE",
+    "total": "TOTAL",
+    "unite": "UNIT",
+    "remise": "Discount",
+    "facture": "INVOICE",
+    "qr_titre": "",
+    "facture_a": "",
+    "pied_note": "",
+    "ref_devis": "Quote: ref.",
+    "conditions": "PAYMENT TERMS",
+    "equivalent": "Indicative equivalent:",
+    "pied_court": "see the payment instructions sent by e-mail.",
+    "sous_total": "SUBTOTAL",
+    "coordonnees": "CONTACT",
+    "note_devise": "",
+    "prestataire": "Service provider:",
+    "ref_facture": "Invoice: ref.",
+    "signature_1": "FULL NAME, DATE AND SIGNATURE OF THE CLIENT",
+    "signature_2": "preceded by the words “Approved”",
+    "total_final": "",
+    "montant_recu": "Amount received",
+    "date_emission": "Date of issue:",
+    "facture_locale": "",
+    "infos_paiement": "PAYMENT DETAILS",
+    "colonne_montant": ""
+   },
+   "responsable": {
+    "prenom": "Anaïs",
+    "user_id": "",
+    "prenom_th": "อานาอิส"
+   },
+   "numerotation": {
+    "mode": "sequence",
+    "prefixe": "",
+    "chiffres": 4
+   },
+   "assistant_voix": {
+    "en": "You write as Anaïs, who lives on Koh Lanta and answers each guest herself on WhatsApp: warm, short, practical, in plain English.\nOpen with \"Hello Firstname,\" and a thank-you for the message, with a 😊. One or two emoji per paragraph at most (😊 🌴), never in bursts.\nList the services one per line with a → or an emoji, each with its date and price. No tourist superlatives (paradise, unforgettable, authentic), no sales pressure.\nWhen something is missing (hotel, pickup time, number of people), ask for it simply. End with a short line inviting them to reply here, then \"Have a lovely day, Anaïs\".",
+    "fr": "Tu écris comme Anaïs, qui vit à Koh Lanta et répond elle-même à chaque client sur WhatsApp. Elle vouvoie toujours, même chaleureuse.\nOuverture « Bonjour Prénom, » puis un merci pour le message, avec un 😊. Phrases concrètes, beaucoup de « je » (« je vous propose », « je m'en occupe »).\nUn ou deux emoji par paragraphe au plus (😊 🌴 ✈️), jamais en rafale. Les services en liste, une ligne chacun avec une flèche → ou un emoji.\nPas de superlatif touristique (paradisiaque, inoubliable, authentique), pas de pression commerciale, pas de « la magie de la Thaïlande ».\nQuand une information manque, elle la demande simplement. Elle termine par « N'hésitez pas à me répondre directement ici » ou « Au plaisir d'échanger avec vous », puis « Belle journée, Anaïs ».",
+    "lieu": "Koh Lanta (Thaïlande)",
+    "metier": "une agence d'excursions, de bateaux et de transferts",
+    "signer": false,
+    "consignes": {
+     "lieux": "Chez Taxi, une excursion (un aller-retour) n'a pas de dépose : seul son pickup est exigé.",
+     "style": "Pas de virgule avant « et », pas de tiret pour une incise.",
+     "pied_voucher": "le paiement en espèces au chauffeur et l'attente au point de rendez-vous",
+     "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte.",
+     "demande_ailleurs": "Une demande « Transfer request » du formulaire du site de l'entreprise de taxi : elle se traite dans l'Assistant de cette entreprise. Ne propose pas de dossier ici ; dis-le en une phrase (un bouton au-dessus de la conversation y passe avec le message)."
+    },
+    "langue_reponse": "en",
+    "regles_reponse": "Trajet en ferry ou en speedboat d'un lieu à un autre (pas une excursion à la journée) : dis que la réservation n'est confirmée qu'après paiement et que le paiement se fait à l'avance, par Wise, par virement international ou en cash à notre office. Ajoute que nous envoyons les détails de paiement. Jamais de coordonnées bancaires, de lien Wise ni d'adresse de l'office : tu ne les as pas, ne les invente pas.",
+    "description_tri": "excursions, sorties en bateau, îles, plongée, activités, locations, séjours",
+    "prenom_whatsapp": "Nani",
+    "accord_apporteur": "aucune",
+    "suggestion_vente": true,
+    "description_suivi": "agence d'excursions et de taxis à Koh Lanta",
+    "hors_catalogue_entreprise": "une excursion, un bateau, une île ou un séjour"
+   },
+   "destinations_passeport": [
+    {
+     "lieux": [
+      "Langkawi"
+     ],
+     "note_en": "Travelling to or from Langkawi (Malaysia): please bring your passport, valid for at least six months.",
+     "note_fr": "Trajet vers ou depuis Langkawi (Malaisie) : prévoyez votre passeport, valable au moins six mois.",
+     "mentions": [
+      "Malaysia",
+      "Malaisie"
+     ]
+    }
+   ]
+  },
+  "taxi": {
+   "taux": {
+    "eur": 1.058,
+    "thb": 40.54
+   },
+   "devise": "",
+   "listes": {
+    "pays": [],
+    "moyens": [
+     {
+      "id": "virement",
+      "label": "Virement bancaire"
+     },
+     {
+      "id": "wise",
+      "label": "Wise"
+     },
+     {
+      "id": "paypal",
+      "label": "PayPal"
+     },
+     {
+      "id": "twint",
+      "label": "TWINT"
+     },
+     {
+      "id": "especes",
+      "label": "Espèces"
+     },
+     {
+      "id": "autre",
+      "label": "Autre"
+     }
+    ],
+    "devises": [
+     "CHF",
+     "EUR",
+     "THB",
+     "USD"
+    ],
+    "civilites": [
+     "Madame",
+     "Monsieur",
+     "Mademoiselle"
+    ]
+   },
+   "textes": {
+    "variantes": [
+     {
+      "id": "standard",
+      "nom": "Standard",
+      "corps": "",
+      "cloture": ""
+     }
+    ]
+   },
+   "dossier": {
+    "libelle_pays": "Pays",
+    "modele_bandeau": "{PAYS} - {PERIODE}"
+   },
+   "emetteur": {
+    "nom": "VIP Taxi Lanta",
+    "adresse": "",
+    "contact": "",
+    "telephone": "",
+    "sous_titre": "",
+    "licence_libelle": "Licence TAT",
+    "licence_libelle_en": "TAT licence"
+   },
+   "libelles": {
+    "cgv": "Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel.",
+    "qte": "QTÉ",
+    "devis": "DEVIS",
+    "total": "TOTAL",
+    "unite": "UNITÉ",
+    "remise": "Remise",
+    "facture": "FACTURE",
+    "qr_titre": "",
+    "facture_a": "",
+    "pied_note": "",
+    "ref_devis": "Devis: réf.",
+    "conditions": "CONDITIONS DE PAIEMENT",
+    "equivalent": "Équivalent indicatif :",
+    "pied_court": "voir les instructions de paiement transmises par e-mail.",
+    "sous_total": "SOUS-TOTAL",
+    "coordonnees": "COORDONNÉES",
+    "note_devise": "",
+    "prestataire": "Prestataire :",
+    "ref_facture": "Facture: réf.",
+    "signature_1": "NOM, PRENOM, DATE ET SIGNATURE DU CLIENT",
+    "signature_2": "précédé de la mention “Bon pour accord”",
+    "total_final": "",
+    "montant_recu": "Montant reçu",
+    "date_emission": "Date d'émission:",
+    "facture_locale": "",
+    "infos_paiement": "INFORMATIONS DE PAIEMENT",
+    "colonne_montant": ""
+   },
+   "messages": [
+    {
+     "id": "confirmation-fr",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nVotre réservation est confirmée :\n• {prestation}\n• Date : {date}\n• {personnes}\n• Prise en charge : {hotel}{a_heure}\n\nSi quelque chose change, écrivez-nous ici. Merci d'avoir réservé avec {entreprise}, à très bientôt !\n{telephone}",
+     "titre": "Confirmation au client",
+     "langue": "fr"
+    },
+    {
+     "id": "confirmation-en",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nYour booking is confirmed:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nIf anything changes, just message us here. Thank you for booking with {entreprise}, see you soon!\n{telephone}",
+     "titre": "Confirmation to the client",
+     "langue": "en"
+    },
+    {
+     "id": "rappel-fr",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\nPensez à l'eau, à la crème solaire et à des espèces pour les éventuels frais de parc national.\n\nBonne journée,\n{entreprise}",
+     "titre": "Rappel de la veille",
+     "langue": "fr"
+    },
+    {
+     "id": "rappel-en",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\nBring water, sunscreen and some cash for any national park fees.\n\nHave a great day,\n{entreprise}",
+     "titre": "Reminder for tomorrow",
+     "langue": "en"
+    },
+    {
+     "id": "avis-fr",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nNous espérons que {prestation} vous a plu ! Si vous avez deux minutes, un avis Google nous aiderait beaucoup :\n{lien_avis}\nMerci d'avance.\n\nÀ bientôt à Koh Lanta,\n{entreprise}",
+     "titre": "Demande d'avis après le voyage",
+     "langue": "fr"
+    },
+    {
+     "id": "avis-en",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nSee you again in Koh Lanta,\n{entreprise}",
+     "titre": "Review request after the trip",
+     "langue": "en"
+    },
+    {
+     "id": "meteo-fr",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nLa météo du {date} ne permet pas de maintenir {prestation} en toute sécurité. Nous pouvons reporter à une autre date ou vous rembourser intégralement. Dites-nous ce que vous préférez.\n\nDésolés pour ce contretemps,\n{entreprise}",
+     "titre": "Météo, report ou annulation",
+     "langue": "fr"
+    },
+    {
+     "id": "meteo-en",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nThe weather on {date} does not allow us to run {prestation} safely. We can move it to another date or refund you in full. Let us know what you prefer.\n\nSorry for the inconvenience,\n{entreprise}",
+     "titre": "Weather, postponement or cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "reponse-fr",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nMerci pour votre message. Voici ce que nous pouvons vous proposer :\n\n{services}\n\nTotal : {total}\n\nSouhaitez-vous que je réserve ?\n{entreprise}",
+     "titre": "Réponse à une demande",
+     "langue": "fr"
+    },
+    {
+     "id": "reponse-en",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nThank you for your message. Here is what we can offer:\n\n{services}\n\nTotal: {total}\n\nWould you like me to book it?\n{entreprise}",
+     "titre": "Reply to a request",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-devis-fr",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} voici votre devis {numero}.",
+     "titre": "Envoi du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-facture-fr",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero}.",
+     "titre": "Envoi de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-devis-fr",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Votre devis {numero}",
+     "titre": "Objet de l'e-mail du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-facture-fr",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero}",
+     "titre": "Objet de l'e-mail de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-devis-en",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} here is your quote {numero}.",
+     "titre": "Sending the quote",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-facture-en",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your invoice {numero}.",
+     "titre": "Sending the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-devis-en",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Your quote {numero}",
+     "titre": "Email subject for the quote",
+     "langue": "en"
+    },
+    {
+     "id": "objet-facture-en",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Your invoice {numero}",
+     "titre": "Email subject for the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "renvoi-facture-fr",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero} mise à jour. Elle remplace celle envoyée plus tôt.",
+     "titre": "Renvoi de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-renvoi-facture-fr",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero} mise à jour",
+     "titre": "Objet de l'e-mail de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "renvoi-facture-en",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your updated invoice {numero}. It replaces the one we sent earlier.",
+     "titre": "Sending the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-renvoi-facture-en",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Your updated invoice {numero}",
+     "titre": "Email subject for the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-en",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nBooking request from {entreprise}:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n• Guest: {client}\n• Our ref: {reference}\n\nCould you please confirm availability and the pickup time? Thank you!",
+     "titre": "Booking request",
+     "langue": "en"
+    },
+    {
+     "id": "relance-en",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nJust following up on our booking request {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCould you confirm? Thank you!",
+     "titre": "Follow-up, no answer yet",
+     "langue": "en"
+    },
+    {
+     "id": "modification-en",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nChange on our booking {reference} ({client}):\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nPlease confirm the change. Thank you!",
+     "titre": "Change on a booking",
+     "langue": "en"
+    },
+    {
+     "id": "annulation-en",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nPlease cancel our booking {reference}: {prestation} on {date}, guest {client}.\nSorry for the inconvenience, and thank you!",
+     "titre": "Cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-th",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอจองจาก {entreprise} ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n• ชื่อลูกค้า: {client}\n• เลขอ้างอิง: {reference}\n\nรบกวนยืนยันที่ว่างและเวลารับด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ขอจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "relance-th",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอติดตามการจอง {reference} ค่ะ: {prestation} วันที่ {date} {personnes} ลูกค้า {client}\nรบกวนยืนยันด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ติดตามการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "modification-th",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอแก้ไขการจอง {reference} ({client}) ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n\nรบกวนยืนยันการแก้ไขด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "แก้ไขการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "annulation-th",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ",
+     "titre": "ยกเลิกการจอง (à relire)",
+     "langue": "th"
+    }
+   ],
+   "paiement": {
+    "nom": "",
+    "texte": "",
+    "autres": []
+   },
+   "apparence": {
+    "logo": "",
+    "entete": "classique",
+    "couleur": "#0b9999",
+    "qr_image": "",
+    "qr_pseudo": "",
+    "titre_image": "",
+    "titre_texte": "",
+    "type_images": null,
+    "couleur_clair": "#53b7b7"
+   },
+   "compagnies": [
+    "Lomprayah",
+    "Seatran"
+   ],
+   "conditions": {
+    "cgv_url": "",
+    "acompte_pct": 0,
+    "delai_jours": 10,
+    "tva_mention": "",
+    "relance_jours": 7,
+    "tva_mention_en": ""
+   },
+   "libelles_en": {
+    "cgv": "The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them without reservation. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment.",
+    "qte": "QTY",
+    "devis": "QUOTE",
+    "total": "TOTAL",
+    "unite": "UNIT",
+    "remise": "Discount",
+    "facture": "INVOICE",
+    "qr_titre": "",
+    "facture_a": "",
+    "pied_note": "",
+    "ref_devis": "Quote: ref.",
+    "conditions": "PAYMENT TERMS",
+    "equivalent": "Indicative equivalent:",
+    "pied_court": "see the payment instructions sent by e-mail.",
+    "sous_total": "SUBTOTAL",
+    "coordonnees": "CONTACT",
+    "note_devise": "",
+    "prestataire": "Service provider:",
+    "ref_facture": "Invoice: ref.",
+    "signature_1": "FULL NAME, DATE AND SIGNATURE OF THE CLIENT",
+    "signature_2": "preceded by the words “Approved”",
+    "total_final": "",
+    "montant_recu": "Amount received",
+    "date_emission": "Date of issue:",
+    "facture_locale": "",
+    "infos_paiement": "PAYMENT DETAILS",
+    "colonne_montant": ""
+   },
+   "responsable": {
+    "prenom": "Anaïs",
+    "user_id": "",
+    "prenom_th": "อานาอิส"
+   },
+   "numerotation": {
+    "mode": "sequence",
+    "prefixe": "",
+    "chiffres": 4
+   },
+   "assistant_voix": {
+    "en": "You write as Anaïs, who lives on Koh Lanta and answers each guest herself on WhatsApp: warm, short, practical, in plain English.\nOpen with \"Hello Firstname,\" and a thank-you for the message, with a 😊. One or two emoji per paragraph at most (😊 🌴), never in bursts.\nList the services one per line with a → or an emoji, each with its date and price. No tourist superlatives (paradise, unforgettable, authentic), no sales pressure.\nWhen something is missing (hotel, pickup time, number of people), ask for it simply. End with a short line inviting them to reply here, then \"Have a lovely day, Anaïs\".",
+    "fr": "Tu écris comme Anaïs, qui vit à Koh Lanta et répond elle-même à chaque client sur WhatsApp. Elle vouvoie toujours, même chaleureuse.\nOuverture « Bonjour Prénom, » puis un merci pour le message, avec un 😊. Phrases concrètes, beaucoup de « je » (« je vous propose », « je m'en occupe »).\nUn ou deux emoji par paragraphe au plus (😊 🌴 ✈️), jamais en rafale. Les services en liste, une ligne chacun avec une flèche → ou un emoji.\nPas de superlatif touristique (paradisiaque, inoubliable, authentique), pas de pression commerciale, pas de « la magie de la Thaïlande ».\nQuand une information manque, elle la demande simplement. Elle termine par « N'hésitez pas à me répondre directement ici » ou « Au plaisir d'échanger avec vous », puis « Belle journée, Anaïs ».",
+    "lieu": "Koh Lanta (Thaïlande)",
+    "metier": "un service de taxi et de transferts privés en minivan",
+    "signer": false,
+    "consignes": {
+     "lieux": "Chez Taxi, une excursion (un aller-retour) n'a pas de dépose : seul son pickup est exigé.",
+     "style": "Pas de virgule avant « et », pas de tiret pour une incise.",
+     "pied_voucher": "le paiement en espèces au chauffeur et l'attente au point de rendez-vous",
+     "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte."
+    },
+    "langue_reponse": "en",
+    "regles_reponse": "Trajet en ferry ou en speedboat d'un lieu à un autre (pas une excursion à la journée) : dis que la réservation n'est confirmée qu'après paiement et que le paiement se fait à l'avance, par Wise, par virement international ou en cash à notre office. Ajoute que nous envoyons les détails de paiement. Jamais de coordonnées bancaires, de lien Wise ni d'adresse de l'office : tu ne les as pas, ne les invente pas.",
+    "description_tri": "courses en taxi ou minivan privé, transferts vers l'aéroport, le port ou un hôtel, trajets",
+    "prenom_whatsapp": "Nani",
+    "accord_apporteur": "aucune",
+    "suggestion_vente": true,
+    "description_suivi": "agence d'excursions et de taxis à Koh Lanta",
+    "hors_catalogue_entreprise": "une course, un taxi ou un transfert privé à prix libre"
+   },
+   "destinations_passeport": [
+    {
+     "lieux": [
+      "Langkawi"
+     ],
+     "note_en": "Travelling to or from Langkawi (Malaysia): please bring your passport, valid for at least six months.",
+     "note_fr": "Trajet vers ou depuis Langkawi (Malaisie) : prévoyez votre passeport, valable au moins six mois.",
+     "mentions": [
+      "Malaysia",
+      "Malaisie"
+     ]
+    }
+   ]
+  },
+  "ztp": {
+   "taux": {
+    "eur": 1.058,
+    "thb": 40.54
+   },
+   "devise": "CHF",
+   "listes": {
+    "pays": [
+     "Thaïlande",
+     "Indonésie",
+     "Vietnam"
+    ],
+    "moyens": [
+     {
+      "id": "virement",
+      "label": "Virement bancaire"
+     },
+     {
+      "id": "wise",
+      "label": "Wise"
+     },
+     {
+      "id": "paypal",
+      "label": "PayPal"
+     },
+     {
+      "id": "twint",
+      "label": "TWINT"
+     },
+     {
+      "id": "especes",
+      "label": "Espèces"
+     },
+     {
+      "id": "autre",
+      "label": "Autre"
+     }
+    ],
+    "devises": [
+     "CHF",
+     "EUR",
+     "THB",
+     "USD"
+    ],
+    "civilites": [
+     "Madame",
+     "Monsieur",
+     "Mademoiselle"
+    ]
+   },
+   "textes": {
+    "variantes": [
+     {
+      "id": "qr",
+      "nom": "Avec QR Wise dans le pied de page",
+      "corps": "Un acompte de {acompte}% de la facture (non-remboursable) est demandé à la signature du devis, payable à {delai} jours, le reste du montant est à verser à la réception du carnet de voyage.\nModes de paiement :\n- Virement bancaire en CHF.\n- Paiement en EUR (1 CHF = 1,10€) possible sur demande (via PayPal ou virement bancaire)\n- **Paiement facile avec un compte Wise** : scannez le QR code et réglez dans votre devise habituelle (CHF ou Euro). Je pourrai alors le changer en THB pour moi, sans frais supplémentaires pour vous.",
+      "cloture": "Merci pour votre confiance !\nJe reste à votre disposition pour toute question ou demande supplémentaire.\nCordialement,"
+     },
+     {
+      "id": "email",
+      "nom": "Coordonnées de paiement envoyées par e-mail",
+      "corps": "Un acompte de {acompte} % du montant total est demandé à la signature du devis. Cet acompte est **non remboursable** et doit être réglé dans un délai de {delai} jours suivant l'acceptation du devis.\nLe solde de {solde} % est à régler à la réception du carnet de voyage final.\n\nLe montant total de la prestation s'élève à **{total}**{indicatif}.\nAfin d'éviter les frais liés aux virements internationaux, le paiement peut être effectué facilement via **Wise**, en CHF ou en EUR, selon votre préférence.\n_Les coordonnées de paiement Wise sont indiquées dans l'e-mail accompagnant le devis._",
+      "cloture": "Merci pour votre confiance !\nNous restons à votre disposition pour toute question ou demande supplémentaire.\nCordialement,"
+     }
+    ]
+   },
+   "dossier": {
+    "libelle_pays": "Pays",
+    "modele_bandeau": "VOYAGE EN {PAYS} - {PERIODE}"
+   },
+   "emetteur": {
+    "nom": "Zwald Travel Planner Co., Ltd.",
+    "adresse": "292 Moo 2\n81150, Koh Lanta, Krabi",
+    "contact": "Anaïs Zwald\n+66 95 868 38 46 (WhatsApp)\nzwaldtravelplanner@gmail.com",
+    "telephone": "+ 66 95 868 38 46",
+    "sous_titre": "",
+    "licence_libelle": "Licence TAT",
+    "licence_libelle_en": "TAT licence"
+   },
+   "libelles": {
+    "cgv": "Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel.",
+    "qte": "QTÉ",
+    "devis": "DEVIS",
+    "total": "TOTAL",
+    "unite": "UNITÉ",
+    "remise": "Remise",
+    "facture": "FACTURE",
+    "qr_titre": "WISE - virements internationaux",
+    "facture_a": "",
+    "pied_note": "",
+    "ref_devis": "Devis: réf.",
+    "conditions": "CONDITIONS DE PAIEMENT",
+    "equivalent": "Équivalent indicatif :",
+    "pied_court": "voir les instructions de paiement transmises par e-mail.",
+    "sous_total": "SOUS-TOTAL",
+    "coordonnees": "COORDONNÉES",
+    "note_devise": "",
+    "prestataire": "Prestataire :",
+    "ref_facture": "Facture: réf.",
+    "signature_1": "NOM, PRENOM, DATE ET SIGNATURE DU CLIENT",
+    "signature_2": "précédé de la mention “Bon pour accord”",
+    "total_final": "",
+    "montant_recu": "Montant reçu",
+    "date_emission": "Date d'émission:",
+    "facture_locale": "",
+    "infos_paiement": "INFORMATIONS DE PAIEMENT",
+    "colonne_montant": ""
+   },
+   "messages": [
+    {
+     "id": "confirmation-fr",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nVotre réservation est confirmée :\n• {prestation}\n• Date : {date}\n• {personnes}\n• Prise en charge : {hotel}{a_heure}\n\nSi quelque chose change, écrivez-nous ici. Merci d'avoir réservé avec {entreprise}, à très bientôt !\n{telephone}",
+     "titre": "Confirmation au client",
+     "langue": "fr"
+    },
+    {
+     "id": "confirmation-en",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nYour booking is confirmed:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nIf anything changes, just message us here. Thank you for booking with {entreprise}, see you soon!\n{telephone}",
+     "titre": "Confirmation to the client",
+     "langue": "en"
+    },
+    {
+     "id": "rappel-fr",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\nPensez à l'eau, à la crème solaire et à des espèces pour les éventuels frais de parc national.\n\nBonne journée,\n{entreprise}",
+     "titre": "Rappel de la veille",
+     "langue": "fr"
+    },
+    {
+     "id": "rappel-en",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\nBring water, sunscreen and some cash for any national park fees.\n\nHave a great day,\n{entreprise}",
+     "titre": "Reminder for tomorrow",
+     "langue": "en"
+    },
+    {
+     "id": "avis-fr",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nNous espérons que {prestation} vous a plu ! Si vous avez deux minutes, un avis Google nous aiderait beaucoup :\n{lien_avis}\nMerci d'avance.\n\nÀ bientôt à Koh Lanta,\n{entreprise}",
+     "titre": "Demande d'avis après le voyage",
+     "langue": "fr"
+    },
+    {
+     "id": "avis-en",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nSee you again in Koh Lanta,\n{entreprise}",
+     "titre": "Review request after the trip",
+     "langue": "en"
+    },
+    {
+     "id": "meteo-fr",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nLa météo du {date} ne permet pas de maintenir {prestation} en toute sécurité. Nous pouvons reporter à une autre date ou vous rembourser intégralement. Dites-nous ce que vous préférez.\n\nDésolés pour ce contretemps,\n{entreprise}",
+     "titre": "Météo, report ou annulation",
+     "langue": "fr"
+    },
+    {
+     "id": "meteo-en",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nThe weather on {date} does not allow us to run {prestation} safely. We can move it to another date or refund you in full. Let us know what you prefer.\n\nSorry for the inconvenience,\n{entreprise}",
+     "titre": "Weather, postponement or cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "reponse-fr",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nMerci pour votre message. Voici ce que nous pouvons vous proposer :\n\n{services}\n\nTotal : {total}\n\nSouhaitez-vous que je réserve ?\n{entreprise}",
+     "titre": "Réponse à une demande",
+     "langue": "fr"
+    },
+    {
+     "id": "reponse-en",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nThank you for your message. Here is what we can offer:\n\n{services}\n\nTotal: {total}\n\nWould you like me to book it?\n{entreprise}",
+     "titre": "Reply to a request",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-devis-fr",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} voici votre devis {numero}.",
+     "titre": "Envoi du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-facture-fr",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero}.",
+     "titre": "Envoi de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-devis-fr",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Votre devis {numero}",
+     "titre": "Objet de l'e-mail du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-facture-fr",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero}",
+     "titre": "Objet de l'e-mail de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-devis-en",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} here is your quote {numero}.",
+     "titre": "Sending the quote",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-facture-en",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your invoice {numero}.",
+     "titre": "Sending the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-devis-en",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Your quote {numero}",
+     "titre": "Email subject for the quote",
+     "langue": "en"
+    },
+    {
+     "id": "objet-facture-en",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Your invoice {numero}",
+     "titre": "Email subject for the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "renvoi-facture-fr",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero} mise à jour. Elle remplace celle envoyée plus tôt.",
+     "titre": "Renvoi de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-renvoi-facture-fr",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero} mise à jour",
+     "titre": "Objet de l'e-mail de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "renvoi-facture-en",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your updated invoice {numero}. It replaces the one we sent earlier.",
+     "titre": "Sending the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-renvoi-facture-en",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Your updated invoice {numero}",
+     "titre": "Email subject for the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-en",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nBooking request from {entreprise}:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n• Guest: {client}\n• Our ref: {reference}\n\nCould you please confirm availability and the pickup time? Thank you!",
+     "titre": "Booking request",
+     "langue": "en"
+    },
+    {
+     "id": "relance-en",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nJust following up on our booking request {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCould you confirm? Thank you!",
+     "titre": "Follow-up, no answer yet",
+     "langue": "en"
+    },
+    {
+     "id": "modification-en",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nChange on our booking {reference} ({client}):\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nPlease confirm the change. Thank you!",
+     "titre": "Change on a booking",
+     "langue": "en"
+    },
+    {
+     "id": "annulation-en",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nPlease cancel our booking {reference}: {prestation} on {date}, guest {client}.\nSorry for the inconvenience, and thank you!",
+     "titre": "Cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-th",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอจองจาก {entreprise} ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n• ชื่อลูกค้า: {client}\n• เลขอ้างอิง: {reference}\n\nรบกวนยืนยันที่ว่างและเวลารับด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ขอจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "relance-th",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอติดตามการจอง {reference} ค่ะ: {prestation} วันที่ {date} {personnes} ลูกค้า {client}\nรบกวนยืนยันด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ติดตามการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "modification-th",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอแก้ไขการจอง {reference} ({client}) ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n\nรบกวนยืนยันการแก้ไขด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "แก้ไขการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "annulation-th",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ",
+     "titre": "ยกเลิกการจอง (à relire)",
+     "langue": "th"
+    }
+   ],
+   "paiement": {
+    "nom": "",
+    "texte": "Banque: à compléter\nIBAN: à compléter\nSwift: à compléter\nTitulaire du compte\nVille",
+    "autres": []
+   },
+   "apparence": {
+    "logo": "assets/logo.png",
+    "entete": "classique",
+    "couleur": "#0b9999",
+    "qr_image": "assets/qr-wise.png",
+    "qr_pseudo": "@anaisz21",
+    "titre_image": "assets/title.png",
+    "titre_texte": "",
+    "type_images": {
+     "devis": "assets/devis.png",
+     "facture": "assets/facture.png"
+    },
+    "couleur_clair": "#53b7b7"
+   },
+   "compagnies": [
+    "Lomprayah",
+    "Seatran"
+   ],
+   "conditions": {
+    "cgv_url": "https://zwaldtravelplanner.com/cgv/",
+    "acompte_pct": 50,
+    "delai_jours": 10,
+    "tva_mention": "TVA non applicable",
+    "relance_jours": 7,
+    "tva_mention_en": ""
+   },
+   "libelles_en": {
+    "cgv": "The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them without reservation. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment.",
+    "qte": "QTY",
+    "devis": "QUOTE",
+    "total": "TOTAL",
+    "unite": "UNIT",
+    "remise": "Discount",
+    "facture": "INVOICE",
+    "qr_titre": "",
+    "facture_a": "",
+    "pied_note": "",
+    "ref_devis": "Quote: ref.",
+    "conditions": "PAYMENT TERMS",
+    "equivalent": "Indicative equivalent:",
+    "pied_court": "see the payment instructions sent by e-mail.",
+    "sous_total": "SUBTOTAL",
+    "coordonnees": "CONTACT",
+    "note_devise": "",
+    "prestataire": "Service provider:",
+    "ref_facture": "Invoice: ref.",
+    "signature_1": "FULL NAME, DATE AND SIGNATURE OF THE CLIENT",
+    "signature_2": "preceded by the words “Approved”",
+    "total_final": "",
+    "montant_recu": "Amount received",
+    "date_emission": "Date of issue:",
+    "facture_locale": "",
+    "infos_paiement": "PAYMENT DETAILS",
+    "colonne_montant": ""
+   },
+   "responsable": {
+    "prenom": "Anaïs",
+    "user_id": "",
+    "prenom_th": "อานาอิส"
+   },
+   "numerotation": {
+    "mode": "initiales",
+    "prefixe": "",
+    "chiffres": 4
+   },
+   "assistant_voix": {
+    "en": "You write as Anaïs, who lives on Koh Lanta and answers each guest herself on WhatsApp: warm, short, practical, in plain English.\nOpen with \"Hello Firstname,\" and a thank-you for the message, with a 😊. One or two emoji per paragraph at most (😊 🌴), never in bursts.\nList the services one per line with a → or an emoji, each with its date and price. No tourist superlatives (paradise, unforgettable, authentic), no sales pressure.\nWhen something is missing (hotel, pickup time, number of people), ask for it simply. End with a short line inviting them to reply here, then \"Have a lovely day, Anaïs\".",
+    "fr": "Tu écris comme Anaïs, qui vit à Koh Lanta et répond elle-même à chaque client sur WhatsApp. Elle vouvoie toujours, même chaleureuse.\nOuverture « Bonjour Prénom, » puis un merci pour le message, avec un 😊. Phrases concrètes, beaucoup de « je » (« je vous propose », « je m'en occupe »).\nUn ou deux emoji par paragraphe au plus (😊 🌴 ✈️), jamais en rafale. Les services en liste, une ligne chacun avec une flèche → ou un emoji.\nPas de superlatif touristique (paradisiaque, inoubliable, authentique), pas de pression commerciale, pas de « la magie de la Thaïlande ».\nQuand une information manque, elle la demande simplement. Elle termine par « N'hésitez pas à me répondre directement ici » ou « Au plaisir d'échanger avec vous », puis « Belle journée, Anaïs ».",
+    "lieu": "Koh Lanta (Thaïlande)",
+    "metier": "une organisatrice de voyages sur mesure",
+    "signer": true,
+    "consignes": {
+     "lieux": "Chez Taxi, une excursion (un aller-retour) n'a pas de dépose : seul son pickup est exigé.",
+     "style": "Pas de virgule avant « et », pas de tiret pour une incise.",
+     "pied_voucher": "le paiement en espèces au chauffeur et l'attente au point de rendez-vous",
+     "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte.",
+     "demande_ailleurs": "Une demande « Transfer request » du formulaire du site de l'entreprise de taxi : elle se traite dans l'Assistant de cette entreprise. Ne propose pas de dossier ici ; dis-le en une phrase (un bouton au-dessus de la conversation y passe avec le message)."
+    },
+    "langue_reponse": "",
+    "accord_apporteur": "aucune",
+    "suggestion_vente": true
+   },
+   "destinations_passeport": [
+    {
+     "lieux": [
+      "Langkawi"
+     ],
+     "note_en": "Travelling to or from Langkawi (Malaysia): please bring your passport, valid for at least six months.",
+     "note_fr": "Trajet vers ou depuis Langkawi (Malaisie) : prévoyez votre passeport, valable au moins six mois.",
+     "mentions": [
+      "Malaysia",
+      "Malaisie"
+     ]
+    }
+   ]
+  }
+ },
+ "complete": {
+  "secret": {
+   "messages": [
+    {
+     "id": "confirmation-fr",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nVotre réservation est confirmée :\n• {prestation}\n• Date : {date}\n• {personnes}\n• Prise en charge : {hotel}{a_heure}\n\nSi quelque chose change, écrivez-nous ici. Merci d'avoir réservé avec {entreprise}, à très bientôt !\n{telephone}",
+     "titre": "Confirmation au client",
+     "langue": "fr"
+    },
+    {
+     "id": "confirmation-en",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nYour booking is confirmed:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nIf anything changes, just message us here. Thank you for booking with {entreprise}, see you soon!\n{telephone}",
+     "titre": "Confirmation to the client",
+     "langue": "en"
+    },
+    {
+     "id": "rappel-fr",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\nPensez à l'eau, à la crème solaire et à des espèces pour les éventuels frais de parc national.\n\nBonne journée,\n{entreprise}",
+     "titre": "Rappel de la veille",
+     "langue": "fr"
+    },
+    {
+     "id": "rappel-en",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\nBring water, sunscreen and some cash for any national park fees.\n\nHave a great day,\n{entreprise}",
+     "titre": "Reminder for tomorrow",
+     "langue": "en"
+    },
+    {
+     "id": "avis-fr",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nNous espérons que {prestation} vous a plu ! Si vous avez deux minutes, un avis Google nous aiderait beaucoup :\n{lien_avis}\nMerci d'avance.\n\nÀ bientôt à Koh Lanta,\n{entreprise}",
+     "titre": "Demande d'avis après le voyage",
+     "langue": "fr"
+    },
+    {
+     "id": "avis-en",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nSee you again in Koh Lanta,\n{entreprise}",
+     "titre": "Review request after the trip",
+     "langue": "en"
+    },
+    {
+     "id": "meteo-fr",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nLa météo du {date} ne permet pas de maintenir {prestation} en toute sécurité. Nous pouvons reporter à une autre date ou vous rembourser intégralement. Dites-nous ce que vous préférez.\n\nDésolés pour ce contretemps,\n{entreprise}",
+     "titre": "Météo, report ou annulation",
+     "langue": "fr"
+    },
+    {
+     "id": "meteo-en",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nThe weather on {date} does not allow us to run {prestation} safely. We can move it to another date or refund you in full. Let us know what you prefer.\n\nSorry for the inconvenience,\n{entreprise}",
+     "titre": "Weather, postponement or cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "reponse-fr",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nMerci pour votre message. Voici ce que nous pouvons vous proposer :\n\n{services}\n\nTotal : {total}\n\nSouhaitez-vous que je réserve ?\n{entreprise}",
+     "titre": "Réponse à une demande",
+     "langue": "fr"
+    },
+    {
+     "id": "reponse-en",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nThank you for your message. Here is what we can offer:\n\n{services}\n\nTotal: {total}\n\nWould you like me to book it?\n{entreprise}",
+     "titre": "Reply to a request",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-devis-fr",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} voici votre devis {numero}.",
+     "titre": "Envoi du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-facture-fr",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero}.",
+     "titre": "Envoi de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-devis-fr",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Votre devis {numero}",
+     "titre": "Objet de l'e-mail du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-facture-fr",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero}",
+     "titre": "Objet de l'e-mail de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-devis-en",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} here is your quote {numero}.",
+     "titre": "Sending the quote",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-facture-en",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your invoice {numero}.",
+     "titre": "Sending the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-devis-en",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Your quote {numero}",
+     "titre": "Email subject for the quote",
+     "langue": "en"
+    },
+    {
+     "id": "objet-facture-en",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Your invoice {numero}",
+     "titre": "Email subject for the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "renvoi-facture-fr",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero} mise à jour. Elle remplace celle envoyée plus tôt.",
+     "titre": "Renvoi de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-renvoi-facture-fr",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero} mise à jour",
+     "titre": "Objet de l'e-mail de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "renvoi-facture-en",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your updated invoice {numero}. It replaces the one we sent earlier.",
+     "titre": "Sending the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-renvoi-facture-en",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Your updated invoice {numero}",
+     "titre": "Email subject for the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-en",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nBooking request from {entreprise}:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n• Guest: {client}\n• Our ref: {reference}\n\nCould you please confirm availability and the pickup time? Thank you!",
+     "titre": "Booking request",
+     "langue": "en"
+    },
+    {
+     "id": "relance-en",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nJust following up on our booking request {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCould you confirm? Thank you!",
+     "titre": "Follow-up, no answer yet",
+     "langue": "en"
+    },
+    {
+     "id": "modification-en",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nChange on our booking {reference} ({client}):\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nPlease confirm the change. Thank you!",
+     "titre": "Change on a booking",
+     "langue": "en"
+    },
+    {
+     "id": "annulation-en",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nPlease cancel our booking {reference}: {prestation} on {date}, guest {client}.\nSorry for the inconvenience, and thank you!",
+     "titre": "Cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-th",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอจองจาก {entreprise} ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n• ชื่อลูกค้า: {client}\n• เลขอ้างอิง: {reference}\n\nรบกวนยืนยันที่ว่างและเวลารับด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ขอจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "relance-th",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอติดตามการจอง {reference} ค่ะ: {prestation} วันที่ {date} {personnes} ลูกค้า {client}\nรบกวนยืนยันด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ติดตามการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "modification-th",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอแก้ไขการจอง {reference} ({client}) ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n\nรบกวนยืนยันการแก้ไขด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "แก้ไขการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "annulation-th",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ",
+     "titre": "ยกเลิกการจอง (à relire)",
+     "langue": "th"
+    }
+   ],
+   "modules": {
+    "partenaires": null,
+    "reservations": null,
+    "messages": null,
+    "catalogue": null
+   },
+   "fonctionnement": "sur_mesure",
+   "assistant_ia": false,
+   "agent_ia": false,
+   "whatsapp_reponses_auto": false,
+   "voucher": {
+    "nom": "",
+    "sous_titre": "",
+    "adresse": "",
+    "whatsapp": "",
+    "email": "",
+    "licence": "",
+    "merci": "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.",
+    "merci_transfert": "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.",
+    "note_transfert": "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible.",
+    "whatsapp_anais": ""
+   },
+   "emetteur": {
+    "nom": "Secret Travel & Tour",
+    "sous_titre": "",
+    "adresse": "292, Moo 2, Sala Dan\nKoh Lanta Yai, Krabi 81150",
+    "telephone": "+66 95 868 3846",
+    "licence": "",
+    "licence_libelle": "Licence TAT",
+    "licence_libelle_en": "TAT licence",
+    "contact": ""
+   },
+   "responsable": {
+    "user_id": "",
+    "prenom": "Anaïs",
+    "prenom_th": "อานาอิส"
+   },
+   "assistant_voix": {
+    "lieu": "Koh Lanta (Thaïlande)",
+    "fr": "Tu écris comme Anaïs, qui vit à Koh Lanta et répond elle-même à chaque client sur WhatsApp. Elle vouvoie toujours, même chaleureuse.\nOuverture « Bonjour Prénom, » puis un merci pour le message, avec un 😊. Phrases concrètes, beaucoup de « je » (« je vous propose », « je m'en occupe »).\nUn ou deux emoji par paragraphe au plus (😊 🌴 ✈️), jamais en rafale. Les services en liste, une ligne chacun avec une flèche → ou un emoji.\nPas de superlatif touristique (paradisiaque, inoubliable, authentique), pas de pression commerciale, pas de « la magie de la Thaïlande ».\nQuand une information manque, elle la demande simplement. Elle termine par « N'hésitez pas à me répondre directement ici » ou « Au plaisir d'échanger avec vous », puis « Belle journée, Anaïs ».",
+    "en": "You write as Anaïs, who lives on Koh Lanta and answers each guest herself on WhatsApp: warm, short, practical, in plain English.\nOpen with \"Hello Firstname,\" and a thank-you for the message, with a 😊. One or two emoji per paragraph at most (😊 🌴), never in bursts.\nList the services one per line with a → or an emoji, each with its date and price. No tourist superlatives (paradise, unforgettable, authentic), no sales pressure.\nWhen something is missing (hotel, pickup time, number of people), ask for it simply. End with a short line inviting them to reply here, then \"Have a lovely day, Anaïs\".",
+    "metier": "une agence d'excursions, de bateaux et de transferts",
+    "signer": false,
+    "consignes": {
+     "lieux": "Chez Taxi, une excursion (un aller-retour) n'a pas de dépose : seul son pickup est exigé.",
+     "style": "Pas de virgule avant « et », pas de tiret pour une incise.",
+     "pied_voucher": "le paiement en espèces au chauffeur et l'attente au point de rendez-vous",
+     "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte.",
+     "demande_ailleurs": "Une demande « Transfer request » du formulaire du site de l'entreprise de taxi : elle se traite dans l'Assistant de cette entreprise. Ne propose pas de dossier ici ; dis-le en une phrase (un bouton au-dessus de la conversation y passe avec le message)."
+    },
+    "langue_reponse": "en",
+    "regles_reponse": "Trajet en ferry ou en speedboat d'un lieu à un autre (pas une excursion à la journée) : dis que la réservation n'est confirmée qu'après paiement et que le paiement se fait à l'avance, par Wise, par virement international ou en cash à notre office. Ajoute que nous envoyons les détails de paiement. Jamais de coordonnées bancaires, de lien Wise ni d'adresse de l'office : tu ne les as pas, ne les invente pas.",
+    "description_tri": "excursions, sorties en bateau, îles, plongée, activités, locations, séjours",
+    "prenom_whatsapp": "Nani",
+    "accord_apporteur": "aucune",
+    "suggestion_vente": true,
+    "description_suivi": "agence d'excursions et de taxis à Koh Lanta",
+    "hors_catalogue_entreprise": "une excursion, un bateau, une île ou un séjour"
+   },
+   "paiement": {
+    "texte": "",
+    "nom": "",
+    "autres": []
+   },
+   "devise": "",
+   "conditions": {
+    "acompte_pct": 0,
+    "delai_jours": 10,
+    "relance_jours": 7,
+    "solde_jours": 30,
+    "tva_mention": "",
+    "tva_mention_en": "",
+    "cgv_url": ""
+   },
+   "taux": {
+    "eur": 1.058,
+    "thb": 40.54
+   },
+   "numerotation": {
+    "mode": "sequence",
+    "prefixe": "",
+    "chiffres": 4
+   },
+   "dossier": {
+    "modele_bandeau": "{PAYS} - {PERIODE}",
+    "libelle_pays": "Pays"
+   },
+   "listes": {
+    "pays": [],
+    "civilites": [
+     "Madame",
+     "Monsieur",
+     "Mademoiselle"
+    ],
+    "moyens": [
+     {
+      "id": "virement",
+      "label": "Virement bancaire"
+     },
+     {
+      "id": "wise",
+      "label": "Wise"
+     },
+     {
+      "id": "paypal",
+      "label": "PayPal"
+     },
+     {
+      "id": "twint",
+      "label": "TWINT"
+     },
+     {
+      "id": "especes",
+      "label": "Espèces"
+     },
+     {
+      "id": "autre",
+      "label": "Autre"
+     }
+    ],
+    "devises": [
+     "CHF",
+     "EUR",
+     "THB",
+     "USD"
+    ]
+   },
+   "apparence": {
+    "couleur": "#0b9999",
+    "couleur_clair": "#53b7b7",
+    "entete": "classique",
+    "logo": "",
+    "titre_image": "",
+    "type_images": null,
+    "titre_texte": "",
+    "qr_image": "",
+    "qr_pseudo": ""
+   },
+   "libelles": {
+    "devis": "DEVIS",
+    "facture": "FACTURE",
+    "facture_locale": "",
+    "ref_devis": "Devis: réf.",
+    "ref_facture": "Facture: réf.",
+    "date_emission": "Date d'émission:",
+    "unite": "UNITÉ",
+    "qte": "QTÉ",
+    "total": "TOTAL",
+    "colonne_montant": "",
+    "total_final": "",
+    "sous_total": "SOUS-TOTAL",
+    "remise": "Remise",
+    "montant_recu": "Montant reçu",
+    "equivalent": "Équivalent indicatif :",
+    "conditions": "CONDITIONS DE PAIEMENT",
+    "signature_1": "NOM, PRENOM, DATE ET SIGNATURE DU CLIENT",
+    "signature_2": "précédé de la mention “Bon pour accord”",
+    "coordonnees": "COORDONNÉES",
+    "infos_paiement": "INFORMATIONS DE PAIEMENT",
+    "pied_court": "voir les instructions de paiement transmises par e-mail.",
+    "qr_titre": "",
+    "facture_a": "",
+    "prestataire": "Prestataire :",
+    "note_devise": "",
+    "pied_note": "",
+    "cgv": "Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel."
+   },
+   "libelles_en": {
+    "devis": "QUOTE",
+    "facture": "INVOICE",
+    "facture_locale": "",
+    "ref_devis": "Quote: ref.",
+    "ref_facture": "Invoice: ref.",
+    "date_emission": "Date of issue:",
+    "unite": "UNIT",
+    "qte": "QTY",
+    "total": "TOTAL",
+    "colonne_montant": "",
+    "total_final": "",
+    "sous_total": "SUBTOTAL",
+    "remise": "Discount",
+    "montant_recu": "Amount received",
+    "equivalent": "Indicative equivalent:",
+    "conditions": "PAYMENT TERMS",
+    "signature_1": "FULL NAME, DATE AND SIGNATURE OF THE CLIENT",
+    "signature_2": "preceded by the words “Approved”",
+    "coordonnees": "CONTACT",
+    "infos_paiement": "PAYMENT DETAILS",
+    "pied_court": "see the payment instructions sent by e-mail.",
+    "qr_titre": "",
+    "facture_a": "",
+    "prestataire": "Service provider:",
+    "note_devise": "",
+    "pied_note": "",
+    "cgv": "The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them without reservation. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment."
+   },
+   "textes": {
+    "variantes": [
+     {
+      "id": "standard",
+      "nom": "Standard",
+      "corps": "",
+      "cloture": ""
+     }
+    ]
+   },
+   "destinations_passeport": [
+    {
+     "lieux": [
+      "Langkawi"
+     ],
+     "note_en": "Travelling to or from Langkawi (Malaysia): please bring your passport, valid for at least six months.",
+     "note_fr": "Trajet vers ou depuis Langkawi (Malaisie) : prévoyez votre passeport, valable au moins six mois.",
+     "mentions": [
+      "Malaysia",
+      "Malaisie"
+     ]
+    }
+   ],
+   "compagnies": [
+    "Lomprayah",
+    "Seatran"
+   ],
+   "site_url": "https://secrettravelandtour.com"
+  },
+  "taxi": {
+   "messages": [
+    {
+     "id": "confirmation-fr",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nVotre réservation est confirmée :\n• {prestation}\n• Date : {date}\n• {personnes}\n• Prise en charge : {hotel}{a_heure}\n\nSi quelque chose change, écrivez-nous ici. Merci d'avoir réservé avec {entreprise}, à très bientôt !\n{telephone}",
+     "titre": "Confirmation au client",
+     "langue": "fr"
+    },
+    {
+     "id": "confirmation-en",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nYour booking is confirmed:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nIf anything changes, just message us here. Thank you for booking with {entreprise}, see you soon!\n{telephone}",
+     "titre": "Confirmation to the client",
+     "langue": "en"
+    },
+    {
+     "id": "rappel-fr",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\nPensez à l'eau, à la crème solaire et à des espèces pour les éventuels frais de parc national.\n\nBonne journée,\n{entreprise}",
+     "titre": "Rappel de la veille",
+     "langue": "fr"
+    },
+    {
+     "id": "rappel-en",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\nBring water, sunscreen and some cash for any national park fees.\n\nHave a great day,\n{entreprise}",
+     "titre": "Reminder for tomorrow",
+     "langue": "en"
+    },
+    {
+     "id": "avis-fr",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nNous espérons que {prestation} vous a plu ! Si vous avez deux minutes, un avis Google nous aiderait beaucoup :\n{lien_avis}\nMerci d'avance.\n\nÀ bientôt à Koh Lanta,\n{entreprise}",
+     "titre": "Demande d'avis après le voyage",
+     "langue": "fr"
+    },
+    {
+     "id": "avis-en",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nSee you again in Koh Lanta,\n{entreprise}",
+     "titre": "Review request after the trip",
+     "langue": "en"
+    },
+    {
+     "id": "meteo-fr",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nLa météo du {date} ne permet pas de maintenir {prestation} en toute sécurité. Nous pouvons reporter à une autre date ou vous rembourser intégralement. Dites-nous ce que vous préférez.\n\nDésolés pour ce contretemps,\n{entreprise}",
+     "titre": "Météo, report ou annulation",
+     "langue": "fr"
+    },
+    {
+     "id": "meteo-en",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nThe weather on {date} does not allow us to run {prestation} safely. We can move it to another date or refund you in full. Let us know what you prefer.\n\nSorry for the inconvenience,\n{entreprise}",
+     "titre": "Weather, postponement or cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "reponse-fr",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nMerci pour votre message. Voici ce que nous pouvons vous proposer :\n\n{services}\n\nTotal : {total}\n\nSouhaitez-vous que je réserve ?\n{entreprise}",
+     "titre": "Réponse à une demande",
+     "langue": "fr"
+    },
+    {
+     "id": "reponse-en",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nThank you for your message. Here is what we can offer:\n\n{services}\n\nTotal: {total}\n\nWould you like me to book it?\n{entreprise}",
+     "titre": "Reply to a request",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-devis-fr",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} voici votre devis {numero}.",
+     "titre": "Envoi du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-facture-fr",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero}.",
+     "titre": "Envoi de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-devis-fr",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Votre devis {numero}",
+     "titre": "Objet de l'e-mail du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-facture-fr",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero}",
+     "titre": "Objet de l'e-mail de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-devis-en",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} here is your quote {numero}.",
+     "titre": "Sending the quote",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-facture-en",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your invoice {numero}.",
+     "titre": "Sending the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-devis-en",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Your quote {numero}",
+     "titre": "Email subject for the quote",
+     "langue": "en"
+    },
+    {
+     "id": "objet-facture-en",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Your invoice {numero}",
+     "titre": "Email subject for the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "renvoi-facture-fr",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero} mise à jour. Elle remplace celle envoyée plus tôt.",
+     "titre": "Renvoi de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-renvoi-facture-fr",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero} mise à jour",
+     "titre": "Objet de l'e-mail de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "renvoi-facture-en",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your updated invoice {numero}. It replaces the one we sent earlier.",
+     "titre": "Sending the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-renvoi-facture-en",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Your updated invoice {numero}",
+     "titre": "Email subject for the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-en",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nBooking request from {entreprise}:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n• Guest: {client}\n• Our ref: {reference}\n\nCould you please confirm availability and the pickup time? Thank you!",
+     "titre": "Booking request",
+     "langue": "en"
+    },
+    {
+     "id": "relance-en",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nJust following up on our booking request {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCould you confirm? Thank you!",
+     "titre": "Follow-up, no answer yet",
+     "langue": "en"
+    },
+    {
+     "id": "modification-en",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nChange on our booking {reference} ({client}):\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nPlease confirm the change. Thank you!",
+     "titre": "Change on a booking",
+     "langue": "en"
+    },
+    {
+     "id": "annulation-en",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nPlease cancel our booking {reference}: {prestation} on {date}, guest {client}.\nSorry for the inconvenience, and thank you!",
+     "titre": "Cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-th",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอจองจาก {entreprise} ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n• ชื่อลูกค้า: {client}\n• เลขอ้างอิง: {reference}\n\nรบกวนยืนยันที่ว่างและเวลารับด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ขอจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "relance-th",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอติดตามการจอง {reference} ค่ะ: {prestation} วันที่ {date} {personnes} ลูกค้า {client}\nรบกวนยืนยันด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ติดตามการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "modification-th",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอแก้ไขการจอง {reference} ({client}) ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n\nรบกวนยืนยันการแก้ไขด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "แก้ไขการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "annulation-th",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ",
+     "titre": "ยกเลิกการจอง (à relire)",
+     "langue": "th"
+    }
+   ],
+   "modules": {
+    "partenaires": null,
+    "reservations": null,
+    "messages": null,
+    "catalogue": null
+   },
+   "fonctionnement": "sur_mesure",
+   "assistant_ia": false,
+   "agent_ia": false,
+   "whatsapp_reponses_auto": false,
+   "voucher": {
+    "nom": "",
+    "sous_titre": "",
+    "adresse": "",
+    "whatsapp": "",
+    "email": "",
+    "licence": "",
+    "merci": "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.",
+    "merci_transfert": "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.",
+    "note_transfert": "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible.",
+    "whatsapp_anais": ""
+   },
+   "emetteur": {
+    "nom": "VIP Taxi Lanta",
+    "sous_titre": "",
+    "adresse": "",
+    "telephone": "",
+    "licence": "",
+    "licence_libelle": "Licence TAT",
+    "licence_libelle_en": "TAT licence",
+    "contact": ""
+   },
+   "responsable": {
+    "user_id": "",
+    "prenom": "Anaïs",
+    "prenom_th": "อานาอิส"
+   },
+   "assistant_voix": {
+    "lieu": "Koh Lanta (Thaïlande)",
+    "fr": "Tu écris comme Anaïs, qui vit à Koh Lanta et répond elle-même à chaque client sur WhatsApp. Elle vouvoie toujours, même chaleureuse.\nOuverture « Bonjour Prénom, » puis un merci pour le message, avec un 😊. Phrases concrètes, beaucoup de « je » (« je vous propose », « je m'en occupe »).\nUn ou deux emoji par paragraphe au plus (😊 🌴 ✈️), jamais en rafale. Les services en liste, une ligne chacun avec une flèche → ou un emoji.\nPas de superlatif touristique (paradisiaque, inoubliable, authentique), pas de pression commerciale, pas de « la magie de la Thaïlande ».\nQuand une information manque, elle la demande simplement. Elle termine par « N'hésitez pas à me répondre directement ici » ou « Au plaisir d'échanger avec vous », puis « Belle journée, Anaïs ».",
+    "en": "You write as Anaïs, who lives on Koh Lanta and answers each guest herself on WhatsApp: warm, short, practical, in plain English.\nOpen with \"Hello Firstname,\" and a thank-you for the message, with a 😊. One or two emoji per paragraph at most (😊 🌴), never in bursts.\nList the services one per line with a → or an emoji, each with its date and price. No tourist superlatives (paradise, unforgettable, authentic), no sales pressure.\nWhen something is missing (hotel, pickup time, number of people), ask for it simply. End with a short line inviting them to reply here, then \"Have a lovely day, Anaïs\".",
+    "metier": "un service de taxi et de transferts privés en minivan",
+    "signer": false,
+    "consignes": {
+     "lieux": "Chez Taxi, une excursion (un aller-retour) n'a pas de dépose : seul son pickup est exigé.",
+     "style": "Pas de virgule avant « et », pas de tiret pour une incise.",
+     "pied_voucher": "le paiement en espèces au chauffeur et l'attente au point de rendez-vous",
+     "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte."
+    },
+    "langue_reponse": "en",
+    "regles_reponse": "Trajet en ferry ou en speedboat d'un lieu à un autre (pas une excursion à la journée) : dis que la réservation n'est confirmée qu'après paiement et que le paiement se fait à l'avance, par Wise, par virement international ou en cash à notre office. Ajoute que nous envoyons les détails de paiement. Jamais de coordonnées bancaires, de lien Wise ni d'adresse de l'office : tu ne les as pas, ne les invente pas.",
+    "description_tri": "courses en taxi ou minivan privé, transferts vers l'aéroport, le port ou un hôtel, trajets",
+    "prenom_whatsapp": "Nani",
+    "accord_apporteur": "aucune",
+    "suggestion_vente": true,
+    "description_suivi": "agence d'excursions et de taxis à Koh Lanta",
+    "hors_catalogue_entreprise": "une course, un taxi ou un transfert privé à prix libre"
+   },
+   "paiement": {
+    "texte": "",
+    "nom": "",
+    "autres": []
+   },
+   "devise": "",
+   "conditions": {
+    "acompte_pct": 0,
+    "delai_jours": 10,
+    "relance_jours": 7,
+    "solde_jours": 30,
+    "tva_mention": "",
+    "tva_mention_en": "",
+    "cgv_url": ""
+   },
+   "taux": {
+    "eur": 1.058,
+    "thb": 40.54
+   },
+   "numerotation": {
+    "mode": "sequence",
+    "prefixe": "",
+    "chiffres": 4
+   },
+   "dossier": {
+    "modele_bandeau": "{PAYS} - {PERIODE}",
+    "libelle_pays": "Pays"
+   },
+   "listes": {
+    "pays": [],
+    "civilites": [
+     "Madame",
+     "Monsieur",
+     "Mademoiselle"
+    ],
+    "moyens": [
+     {
+      "id": "virement",
+      "label": "Virement bancaire"
+     },
+     {
+      "id": "wise",
+      "label": "Wise"
+     },
+     {
+      "id": "paypal",
+      "label": "PayPal"
+     },
+     {
+      "id": "twint",
+      "label": "TWINT"
+     },
+     {
+      "id": "especes",
+      "label": "Espèces"
+     },
+     {
+      "id": "autre",
+      "label": "Autre"
+     }
+    ],
+    "devises": [
+     "CHF",
+     "EUR",
+     "THB",
+     "USD"
+    ]
+   },
+   "apparence": {
+    "couleur": "#0b9999",
+    "couleur_clair": "#53b7b7",
+    "entete": "classique",
+    "logo": "",
+    "titre_image": "",
+    "type_images": null,
+    "titre_texte": "",
+    "qr_image": "",
+    "qr_pseudo": ""
+   },
+   "libelles": {
+    "devis": "DEVIS",
+    "facture": "FACTURE",
+    "facture_locale": "",
+    "ref_devis": "Devis: réf.",
+    "ref_facture": "Facture: réf.",
+    "date_emission": "Date d'émission:",
+    "unite": "UNITÉ",
+    "qte": "QTÉ",
+    "total": "TOTAL",
+    "colonne_montant": "",
+    "total_final": "",
+    "sous_total": "SOUS-TOTAL",
+    "remise": "Remise",
+    "montant_recu": "Montant reçu",
+    "equivalent": "Équivalent indicatif :",
+    "conditions": "CONDITIONS DE PAIEMENT",
+    "signature_1": "NOM, PRENOM, DATE ET SIGNATURE DU CLIENT",
+    "signature_2": "précédé de la mention “Bon pour accord”",
+    "coordonnees": "COORDONNÉES",
+    "infos_paiement": "INFORMATIONS DE PAIEMENT",
+    "pied_court": "voir les instructions de paiement transmises par e-mail.",
+    "qr_titre": "",
+    "facture_a": "",
+    "prestataire": "Prestataire :",
+    "note_devise": "",
+    "pied_note": "",
+    "cgv": "Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel."
+   },
+   "libelles_en": {
+    "devis": "QUOTE",
+    "facture": "INVOICE",
+    "facture_locale": "",
+    "ref_devis": "Quote: ref.",
+    "ref_facture": "Invoice: ref.",
+    "date_emission": "Date of issue:",
+    "unite": "UNIT",
+    "qte": "QTY",
+    "total": "TOTAL",
+    "colonne_montant": "",
+    "total_final": "",
+    "sous_total": "SUBTOTAL",
+    "remise": "Discount",
+    "montant_recu": "Amount received",
+    "equivalent": "Indicative equivalent:",
+    "conditions": "PAYMENT TERMS",
+    "signature_1": "FULL NAME, DATE AND SIGNATURE OF THE CLIENT",
+    "signature_2": "preceded by the words “Approved”",
+    "coordonnees": "CONTACT",
+    "infos_paiement": "PAYMENT DETAILS",
+    "pied_court": "see the payment instructions sent by e-mail.",
+    "qr_titre": "",
+    "facture_a": "",
+    "prestataire": "Service provider:",
+    "note_devise": "",
+    "pied_note": "",
+    "cgv": "The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them without reservation. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment."
+   },
+   "textes": {
+    "variantes": [
+     {
+      "id": "standard",
+      "nom": "Standard",
+      "corps": "",
+      "cloture": ""
+     }
+    ]
+   },
+   "destinations_passeport": [
+    {
+     "lieux": [
+      "Langkawi"
+     ],
+     "note_en": "Travelling to or from Langkawi (Malaysia): please bring your passport, valid for at least six months.",
+     "note_fr": "Trajet vers ou depuis Langkawi (Malaisie) : prévoyez votre passeport, valable au moins six mois.",
+     "mentions": [
+      "Malaysia",
+      "Malaisie"
+     ]
+    }
+   ],
+   "compagnies": [
+    "Lomprayah",
+    "Seatran"
+   ]
+  },
+  "ztp": {
+   "messages": [
+    {
+     "id": "confirmation-fr",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nVotre réservation est confirmée :\n• {prestation}\n• Date : {date}\n• {personnes}\n• Prise en charge : {hotel}{a_heure}\n\nSi quelque chose change, écrivez-nous ici. Merci d'avoir réservé avec {entreprise}, à très bientôt !\n{telephone}",
+     "titre": "Confirmation au client",
+     "langue": "fr"
+    },
+    {
+     "id": "confirmation-en",
+     "cle": "confirmation",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nYour booking is confirmed:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nIf anything changes, just message us here. Thank you for booking with {entreprise}, see you soon!\n{telephone}",
+     "titre": "Confirmation to the client",
+     "langue": "en"
+    },
+    {
+     "id": "rappel-fr",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\nPensez à l'eau, à la crème solaire et à des espèces pour les éventuels frais de parc national.\n\nBonne journée,\n{entreprise}",
+     "titre": "Rappel de la veille",
+     "langue": "fr"
+    },
+    {
+     "id": "rappel-en",
+     "cle": "rappel",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\nBring water, sunscreen and some cash for any national park fees.\n\nHave a great day,\n{entreprise}",
+     "titre": "Reminder for tomorrow",
+     "langue": "en"
+    },
+    {
+     "id": "avis-fr",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nNous espérons que {prestation} vous a plu ! Si vous avez deux minutes, un avis Google nous aiderait beaucoup :\n{lien_avis}\nMerci d'avance.\n\nÀ bientôt à Koh Lanta,\n{entreprise}",
+     "titre": "Demande d'avis après le voyage",
+     "langue": "fr"
+    },
+    {
+     "id": "avis-en",
+     "cle": "avis",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nSee you again in Koh Lanta,\n{entreprise}",
+     "titre": "Review request after the trip",
+     "langue": "en"
+    },
+    {
+     "id": "meteo-fr",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Bonjour {prenom},\n\nLa météo du {date} ne permet pas de maintenir {prestation} en toute sécurité. Nous pouvons reporter à une autre date ou vous rembourser intégralement. Dites-nous ce que vous préférez.\n\nDésolés pour ce contretemps,\n{entreprise}",
+     "titre": "Météo, report ou annulation",
+     "langue": "fr"
+    },
+    {
+     "id": "meteo-en",
+     "cle": "meteo",
+     "pour": "client",
+     "corps": "Hello {prenom},\n\nThe weather on {date} does not allow us to run {prestation} safely. We can move it to another date or refund you in full. Let us know what you prefer.\n\nSorry for the inconvenience,\n{entreprise}",
+     "titre": "Weather, postponement or cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "reponse-fr",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nMerci pour votre message. Voici ce que nous pouvons vous proposer :\n\n{services}\n\nTotal : {total}\n\nSouhaitez-vous que je réserve ?\n{entreprise}",
+     "titre": "Réponse à une demande",
+     "langue": "fr"
+    },
+    {
+     "id": "reponse-en",
+     "cle": "reponse",
+     "pour": "client",
+     "corps": "{bonjour}\n\nThank you for your message. Here is what we can offer:\n\n{services}\n\nTotal: {total}\n\nWould you like me to book it?\n{entreprise}",
+     "titre": "Reply to a request",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-devis-fr",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} voici votre devis {numero}.",
+     "titre": "Envoi du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-facture-fr",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero}.",
+     "titre": "Envoi de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-devis-fr",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Votre devis {numero}",
+     "titre": "Objet de l'e-mail du devis",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-facture-fr",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero}",
+     "titre": "Objet de l'e-mail de la facture",
+     "langue": "fr"
+    },
+    {
+     "id": "envoi-devis-en",
+     "cle": "envoi_devis",
+     "pour": "client",
+     "corps": "{bonjour} here is your quote {numero}.",
+     "titre": "Sending the quote",
+     "langue": "en"
+    },
+    {
+     "id": "envoi-facture-en",
+     "cle": "envoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your invoice {numero}.",
+     "titre": "Sending the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-devis-en",
+     "cle": "objet_devis",
+     "pour": "client",
+     "corps": "Your quote {numero}",
+     "titre": "Email subject for the quote",
+     "langue": "en"
+    },
+    {
+     "id": "objet-facture-en",
+     "cle": "objet_facture",
+     "pour": "client",
+     "corps": "Your invoice {numero}",
+     "titre": "Email subject for the invoice",
+     "langue": "en"
+    },
+    {
+     "id": "renvoi-facture-fr",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} voici votre facture {numero} mise à jour. Elle remplace celle envoyée plus tôt.",
+     "titre": "Renvoi de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "objet-renvoi-facture-fr",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Votre facture {numero} mise à jour",
+     "titre": "Objet de l'e-mail de la facture mise à jour",
+     "langue": "fr"
+    },
+    {
+     "id": "renvoi-facture-en",
+     "cle": "renvoi_facture",
+     "pour": "client",
+     "corps": "{bonjour} here is your updated invoice {numero}. It replaces the one we sent earlier.",
+     "titre": "Sending the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "objet-renvoi-facture-en",
+     "cle": "objet_renvoi_facture",
+     "pour": "client",
+     "corps": "Your updated invoice {numero}",
+     "titre": "Email subject for the updated invoice",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-en",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nBooking request from {entreprise}:\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n• Guest: {client}\n• Our ref: {reference}\n\nCould you please confirm availability and the pickup time? Thank you!",
+     "titre": "Booking request",
+     "langue": "en"
+    },
+    {
+     "id": "relance-en",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nJust following up on our booking request {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCould you confirm? Thank you!",
+     "titre": "Follow-up, no answer yet",
+     "langue": "en"
+    },
+    {
+     "id": "modification-en",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nChange on our booking {reference} ({client}):\n• {prestation}\n• Date: {date}\n• {personnes}\n• Pickup: {hotel}{a_heure}\n\nPlease confirm the change. Thank you!",
+     "titre": "Change on a booking",
+     "langue": "en"
+    },
+    {
+     "id": "annulation-en",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "Hello {partenaire},\n\nPlease cancel our booking {reference}: {prestation} on {date}, guest {client}.\nSorry for the inconvenience, and thank you!",
+     "titre": "Cancellation",
+     "langue": "en"
+    },
+    {
+     "id": "partenaire-th",
+     "cle": "partenaire",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอจองจาก {entreprise} ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n• ชื่อลูกค้า: {client}\n• เลขอ้างอิง: {reference}\n\nรบกวนยืนยันที่ว่างและเวลารับด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ขอจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "relance-th",
+     "cle": "relance",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอติดตามการจอง {reference} ค่ะ: {prestation} วันที่ {date} {personnes} ลูกค้า {client}\nรบกวนยืนยันด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "ติดตามการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "modification-th",
+     "cle": "modification",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอแก้ไขการจอง {reference} ({client}) ค่ะ\n• {prestation}\n• วันที่ {date}\n• {personnes}\n• รับที่ {hotel}{a_heure}\n\nรบกวนยืนยันการแก้ไขด้วยนะคะ ขอบคุณค่ะ",
+     "titre": "แก้ไขการจอง (à relire)",
+     "langue": "th"
+    },
+    {
+     "id": "annulation-th",
+     "cle": "annulation",
+     "pour": "partenaire",
+     "corps": "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ",
+     "titre": "ยกเลิกการจอง (à relire)",
+     "langue": "th"
+    }
+   ],
+   "modules": {
+    "partenaires": null,
+    "reservations": null,
+    "messages": null,
+    "catalogue": null
+   },
+   "fonctionnement": "sur_mesure",
+   "assistant_ia": false,
+   "agent_ia": false,
+   "whatsapp_reponses_auto": false,
+   "voucher": {
+    "nom": "",
+    "sous_titre": "",
+    "adresse": "",
+    "whatsapp": "",
+    "email": "",
+    "licence": "",
+    "merci": "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.",
+    "merci_transfert": "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.",
+    "note_transfert": "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible.",
+    "whatsapp_anais": ""
+   },
+   "emetteur": {
+    "nom": "Zwald Travel Planner Co., Ltd.",
+    "sous_titre": "",
+    "adresse": "292 Moo 2\n81150, Koh Lanta, Krabi",
+    "telephone": "+ 66 95 868 38 46",
+    "licence": "",
+    "licence_libelle": "Licence TAT",
+    "licence_libelle_en": "TAT licence",
+    "contact": "Anaïs Zwald\n+66 95 868 38 46 (WhatsApp)\nzwaldtravelplanner@gmail.com"
+   },
+   "responsable": {
+    "user_id": "",
+    "prenom": "Anaïs",
+    "prenom_th": "อานาอิส"
+   },
+   "assistant_voix": {
+    "lieu": "Koh Lanta (Thaïlande)",
+    "fr": "Tu écris comme Anaïs, qui vit à Koh Lanta et répond elle-même à chaque client sur WhatsApp. Elle vouvoie toujours, même chaleureuse.\nOuverture « Bonjour Prénom, » puis un merci pour le message, avec un 😊. Phrases concrètes, beaucoup de « je » (« je vous propose », « je m'en occupe »).\nUn ou deux emoji par paragraphe au plus (😊 🌴 ✈️), jamais en rafale. Les services en liste, une ligne chacun avec une flèche → ou un emoji.\nPas de superlatif touristique (paradisiaque, inoubliable, authentique), pas de pression commerciale, pas de « la magie de la Thaïlande ».\nQuand une information manque, elle la demande simplement. Elle termine par « N'hésitez pas à me répondre directement ici » ou « Au plaisir d'échanger avec vous », puis « Belle journée, Anaïs ».",
+    "en": "You write as Anaïs, who lives on Koh Lanta and answers each guest herself on WhatsApp: warm, short, practical, in plain English.\nOpen with \"Hello Firstname,\" and a thank-you for the message, with a 😊. One or two emoji per paragraph at most (😊 🌴), never in bursts.\nList the services one per line with a → or an emoji, each with its date and price. No tourist superlatives (paradise, unforgettable, authentic), no sales pressure.\nWhen something is missing (hotel, pickup time, number of people), ask for it simply. End with a short line inviting them to reply here, then \"Have a lovely day, Anaïs\".",
+    "metier": "une organisatrice de voyages sur mesure",
+    "signer": true,
+    "consignes": {
+     "lieux": "Chez Taxi, une excursion (un aller-retour) n'a pas de dépose : seul son pickup est exigé.",
+     "style": "Pas de virgule avant « et », pas de tiret pour une incise.",
+     "pied_voucher": "le paiement en espèces au chauffeur et l'attente au point de rendez-vous",
+     "hors_catalogue": "Transfert privé (taxi, minivan, voiture) hors catalogue : son prix est fixé au cas par cas par {prenom}. Ne l'estime jamais, laisse-le vide dans la carte.",
+     "demande_ailleurs": "Une demande « Transfer request » du formulaire du site de l'entreprise de taxi : elle se traite dans l'Assistant de cette entreprise. Ne propose pas de dossier ici ; dis-le en une phrase (un bouton au-dessus de la conversation y passe avec le message)."
+    },
+    "langue_reponse": "",
+    "accord_apporteur": "aucune",
+    "suggestion_vente": true
+   },
+   "paiement": {
+    "texte": "Banque: à compléter\nIBAN: à compléter\nSwift: à compléter\nTitulaire du compte\nVille",
+    "nom": "",
+    "autres": []
+   },
+   "devise": "CHF",
+   "conditions": {
+    "acompte_pct": 50,
+    "delai_jours": 10,
+    "relance_jours": 7,
+    "solde_jours": 30,
+    "tva_mention": "TVA non applicable",
+    "tva_mention_en": "",
+    "cgv_url": "https://zwaldtravelplanner.com/cgv/"
+   },
+   "taux": {
+    "eur": 1.058,
+    "thb": 40.54
+   },
+   "numerotation": {
+    "mode": "initiales",
+    "prefixe": "",
+    "chiffres": 4
+   },
+   "dossier": {
+    "modele_bandeau": "VOYAGE EN {PAYS} - {PERIODE}",
+    "libelle_pays": "Pays"
+   },
+   "listes": {
+    "pays": [
+     "Thaïlande",
+     "Indonésie",
+     "Vietnam"
+    ],
+    "civilites": [
+     "Madame",
+     "Monsieur",
+     "Mademoiselle"
+    ],
+    "moyens": [
+     {
+      "id": "virement",
+      "label": "Virement bancaire"
+     },
+     {
+      "id": "wise",
+      "label": "Wise"
+     },
+     {
+      "id": "paypal",
+      "label": "PayPal"
+     },
+     {
+      "id": "twint",
+      "label": "TWINT"
+     },
+     {
+      "id": "especes",
+      "label": "Espèces"
+     },
+     {
+      "id": "autre",
+      "label": "Autre"
+     }
+    ],
+    "devises": [
+     "CHF",
+     "EUR",
+     "THB",
+     "USD"
+    ]
+   },
+   "apparence": {
+    "couleur": "#0b9999",
+    "couleur_clair": "#53b7b7",
+    "entete": "classique",
+    "logo": "assets/logo.png",
+    "titre_image": "assets/title.png",
+    "type_images": {
+     "devis": "assets/devis.png",
+     "facture": "assets/facture.png"
+    },
+    "titre_texte": "",
+    "qr_image": "assets/qr-wise.png",
+    "qr_pseudo": "@anaisz21"
+   },
+   "libelles": {
+    "devis": "DEVIS",
+    "facture": "FACTURE",
+    "facture_locale": "",
+    "ref_devis": "Devis: réf.",
+    "ref_facture": "Facture: réf.",
+    "date_emission": "Date d'émission:",
+    "unite": "UNITÉ",
+    "qte": "QTÉ",
+    "total": "TOTAL",
+    "colonne_montant": "",
+    "total_final": "",
+    "sous_total": "SOUS-TOTAL",
+    "remise": "Remise",
+    "montant_recu": "Montant reçu",
+    "equivalent": "Équivalent indicatif :",
+    "conditions": "CONDITIONS DE PAIEMENT",
+    "signature_1": "NOM, PRENOM, DATE ET SIGNATURE DU CLIENT",
+    "signature_2": "précédé de la mention “Bon pour accord”",
+    "coordonnees": "COORDONNÉES",
+    "infos_paiement": "INFORMATIONS DE PAIEMENT",
+    "pied_court": "voir les instructions de paiement transmises par e-mail.",
+    "qr_titre": "WISE - virements internationaux",
+    "facture_a": "",
+    "prestataire": "Prestataire :",
+    "note_devise": "",
+    "pied_note": "",
+    "cgv": "Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel."
+   },
+   "libelles_en": {
+    "devis": "QUOTE",
+    "facture": "INVOICE",
+    "facture_locale": "",
+    "ref_devis": "Quote: ref.",
+    "ref_facture": "Invoice: ref.",
+    "date_emission": "Date of issue:",
+    "unite": "UNIT",
+    "qte": "QTY",
+    "total": "TOTAL",
+    "colonne_montant": "",
+    "total_final": "",
+    "sous_total": "SUBTOTAL",
+    "remise": "Discount",
+    "montant_recu": "Amount received",
+    "equivalent": "Indicative equivalent:",
+    "conditions": "PAYMENT TERMS",
+    "signature_1": "FULL NAME, DATE AND SIGNATURE OF THE CLIENT",
+    "signature_2": "preceded by the words “Approved”",
+    "coordonnees": "CONTACT",
+    "infos_paiement": "PAYMENT DETAILS",
+    "pied_court": "see the payment instructions sent by e-mail.",
+    "qr_titre": "",
+    "facture_a": "",
+    "prestataire": "Service provider:",
+    "note_devise": "",
+    "pied_note": "",
+    "cgv": "The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them without reservation. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment."
+   },
+   "textes": {
+    "variantes": [
+     {
+      "id": "qr",
+      "nom": "Avec QR Wise dans le pied de page",
+      "corps": "Un acompte de {acompte}% de la facture (non-remboursable) est demandé à la signature du devis, payable à {delai} jours, le reste du montant est à verser à la réception du carnet de voyage.\nModes de paiement :\n- Virement bancaire en CHF.\n- Paiement en EUR (1 CHF = 1,10€) possible sur demande (via PayPal ou virement bancaire)\n- **Paiement facile avec un compte Wise** : scannez le QR code et réglez dans votre devise habituelle (CHF ou Euro). Je pourrai alors le changer en THB pour moi, sans frais supplémentaires pour vous.",
+      "cloture": "Merci pour votre confiance !\nJe reste à votre disposition pour toute question ou demande supplémentaire.\nCordialement,"
+     },
+     {
+      "id": "email",
+      "nom": "Coordonnées de paiement envoyées par e-mail",
+      "corps": "Un acompte de {acompte} % du montant total est demandé à la signature du devis. Cet acompte est **non remboursable** et doit être réglé dans un délai de {delai} jours suivant l'acceptation du devis.\nLe solde de {solde} % est à régler à la réception du carnet de voyage final.\n\nLe montant total de la prestation s'élève à **{total}**{indicatif}.\nAfin d'éviter les frais liés aux virements internationaux, le paiement peut être effectué facilement via **Wise**, en CHF ou en EUR, selon votre préférence.\n_Les coordonnées de paiement Wise sont indiquées dans l'e-mail accompagnant le devis._",
+      "cloture": "Merci pour votre confiance !\nNous restons à votre disposition pour toute question ou demande supplémentaire.\nCordialement,"
+     }
+    ]
+   },
+   "destinations_passeport": [
+    {
+     "lieux": [
+      "Langkawi"
+     ],
+     "note_en": "Travelling to or from Langkawi (Malaysia): please bring your passport, valid for at least six months.",
+     "note_fr": "Trajet vers ou depuis Langkawi (Malaisie) : prévoyez votre passeport, valable au moins six mois.",
+     "mentions": [
+      "Malaysia",
+      "Malaisie"
+     ]
+    }
+   ],
+   "compagnies": [
+    "Lomprayah",
+    "Seatran"
+   ]
+  }
+ }
+}
