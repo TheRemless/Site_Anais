@@ -12,8 +12,9 @@
 --    ({ "apparence.logo": "<entite_id>/logo.png", … }). Le champ garde l'ancien chemin : c'est le repli de l'écran tant que le fichier
 --    n'est pas téléversé (js/images-entreprise.mjs), et l'ancien écran le lit toujours. La migration ne déplace aucun fichier.
 --
--- Mise en ligne : l'écran du lot L3 d'abord (il lit les deux formes), puis cette migration, puis le téléversement des images de Zwald
--- (marche à part, hors dépôt). Dans chaque état intermédiaire, chaque document de Zwald garde son logo. La migration se rejoue sans effet.
+-- Mise en ligne : cette migration d'abord (l'écran d'avant le lot l'ignore : il lit les champs, qui gardent « assets/… », et aucune clé
+-- ajoutée ne change ce qu'il complète), puis l'écran du lot L3 le même jour, puis le téléversement des images de Zwald (marche à part, hors
+-- dépôt). Dans chaque état intermédiaire, Zwald garde ses règles et chaque document son logo. La migration se rejoue sans effet.
 -- Retour en arrière : docs/gestion/retour-171-images-entreprises.sql.
 
 begin;

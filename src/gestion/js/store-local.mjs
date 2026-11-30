@@ -131,7 +131,11 @@ export function creer() {
     for (const e of data.entites) if (!e.organisation_id) e.organisation_id = ORG_DEMO;
     // Reprise de la migration 171 (lot L3), comme en base : les entreprises de l'organisation de démo gardent les valeurs d'avant le lot,
     // aussi dans une démo déjà enregistrée dans ce navigateur. Une entreprise créée pour un autre client n'est pas touchée.
-    if (repriseZwald) for (const e of data.entites) if (e.organisation_id === ORG_DEMO && data.reglages[e.id]) data.reglages[e.id] = repriseZwald(data.reglages[e.id]);
+    // Une seule fois, comme la migration : une entreprise créée ensuite dans la démo part des valeurs neutres.
+    if (repriseZwald && !data.reprise_l3) {
+      for (const e of data.entites) if (e.organisation_id === ORG_DEMO && data.reglages[e.id]) data.reglages[e.id] = repriseZwald(data.reglages[e.id]);
+      data.reprise_l3 = 1;
+    }
     for (const p of data.profils) if (!("organisation_id" in p)) p.organisation_id = ORG_DEMO;
     // L'éditeur a son compte dans l'organisation de démo (comme Jérémy chez Zwald) : elle n'est pas un de ses clients.
     // La démo des prospects n'a pas de compte d'éditeur : elle montre l'outil d'une agence, pas l'écran de Jérémy.
@@ -2329,13 +2333,14 @@ export function creer() {
       sauve();
     },
     // Propre à la démonstration
-    // « Repartir de zéro » (L3) : tout ce que ce navigateur garde de la démo (compte choisi, entreprise ouverte, recherches récentes,
-    // brouillons, mise en route, cartes cochées), pas seulement les données. Restent la langue choisie et l'autre démo.
+    // « Repartir de zéro » (L3) : ce que ce navigateur garde de cette démo (données, compte choisi, entreprise ouverte, recherches récentes,
+    // liste de mise en route de ses organisations), pas seulement les données. Liste fermée : la démo partage son domaine avec l'outil réel,
+    // dont la copie hors ligne et les brouillons (WhatsApp, Assistant) ne sont jamais touchés.
     async reinitialiser() {
-      const gardees = new Set(["gestion-langue", AGENCE ? "gestion-zwald-demo-v13" : "gestion-demo-agence-v2", AGENCE ? "gestion-zwald-demo-utilisateur" : "gestion-demo-agence-utilisateur"]);
-      for (const stock of [localStorage, typeof sessionStorage !== "undefined" ? sessionStorage : null]) {
-        if (!stock) continue;
-        for (const cle of Object.keys(stock)) if (cle.startsWith("gestion-") && !gardees.has(cle)) stock.removeItem(cle);
+      const orgs = new Set((data.organisations || []).map((o) => o.id));
+      for (const cle of Object.keys(localStorage)) {
+        const miseEnRoute = cle.startsWith("gestion-mise-en-route-finie:") && orgs.has(cle.slice("gestion-mise-en-route-finie:".length));
+        if (miseEnRoute || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
       }
       charge();
       sauve();

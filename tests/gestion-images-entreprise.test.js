@@ -72,3 +72,14 @@ test("une valeur qui n'est pas un ancien chemin n'est jamais réécrite", () => 
   assert.equal(adresseRepli(""), "");
   assert.equal(adresseRepli(null), null);
 });
+
+test("une adresse signée se signe à nouveau avant d'expirer, jamais deux fois de suite", async () => {
+  const { cheminsASigner } = await import("../src/gestion/js/images-entreprise.mjs");
+  oublierAdresses();
+  const t0 = Date.parse("2026-11-30T10:00:00Z");
+  assert.deepEqual(cheminsASigner([`${E}/logo.png`], t0), [`${E}/logo.png`], "jamais signée");
+  noterAdresses({ [`${E}/logo.png`]: "https://stockage.test/signe/logo" }, t0);
+  assert.deepEqual(cheminsASigner([`${E}/logo.png`], t0 + 3600e3), [], "signée il y a une heure");
+  assert.deepEqual(cheminsASigner([`${E}/logo.png`], t0 + 6.5 * 86400e3), [`${E}/logo.png`], "signée il y a plus de six jours");
+  oublierAdresses();
+});

@@ -26,12 +26,14 @@ function ecrire(o, chemin, v) {
   x[cles[cles.length - 1]] = v;
 }
 
-// Adresses signées connues, par chemin dans le bucket (notées après chaque lecture des réglages).
+// Adresses signées connues, par chemin dans le bucket, avec l'heure de signature (notées après chaque lecture des réglages).
 const signees = new Map();
-export function noterAdresses(adresses) {
-  for (const [chemin, url] of Object.entries(adresses || {})) if (url) signees.set(chemin, url);
+export function noterAdresses(adresses, maintenant = Date.now()) {
+  for (const [chemin, url] of Object.entries(adresses || {})) if (url) signees.set(chemin, { url, le: maintenant });
 }
 export const oublierAdresses = () => signees.clear();
+// Les chemins à signer : jamais signés, ou signés depuis plus de six jours (une adresse vaut sept jours).
+export const cheminsASigner = (chemins, maintenant = Date.now()) => chemins.filter((c) => !signees.has(c) || maintenant - signees.get(c).le > (DUREE_SIGNATURE_S - 24 * 3600) * 1000);
 
 // L'adresse à afficher pour une valeur enregistrée : un ancien chemin « assets/… » passe par REPLI_ANCIENS, le reste est tel quel.
 export const adresseRepli = (v) => (typeof v === "string" && v.startsWith(PREFIXE_ANCIEN) ? REPLI_ANCIENS + v.slice(PREFIXE_ANCIEN.length) : v);
@@ -54,7 +56,7 @@ export function resoudreImages(r) {
   for (const champ of CHAMPS_IMAGES) {
     const v = lire(out, champ);
     const ref = refs[champ];
-    const url = ref && signees.get(ref);
+    const url = ref && signees.has(ref) ? signees.get(ref).url : "";
     if (url) ecrire(out, champ, url);
     else if (typeof v === "string" && v) ecrire(out, champ, adresseRepli(v));
   }

@@ -11,7 +11,7 @@ import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
 import { tr, definirLangue, langueStockee, estLangue, pretLangue } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
-import { resoudreImages, deresoudreImages, cheminsStockage, noterAdresses } from "./images-entreprise.mjs";
+import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
 import { reglerCompagnies } from "./partenaires-calc.mjs";
 import { hotelConnu } from "./itineraire-calc.mjs";
@@ -73,12 +73,15 @@ function copierPourHorsLigne({ siPerimee = false } = {}) {
 // Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, avant le premier affichage. Sans fichier
 // (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli : jamais un document sans son logo.
 async function signerImages() {
-  const chemins = cheminsStockage(...Object.values((etat.brut && etat.brut.reglages) || {}));
-  if (!chemins.length || typeof etat.store.adressesImages !== "function") return;
+  const chemins = cheminsASigner(cheminsStockage(...Object.values((etat.brut && etat.brut.reglages) || {})));
+  if (!chemins.length || typeof etat.store.adressesImages !== "function") return false;
   try {
-    noterAdresses(await etat.store.adressesImages(chemins));
+    const adresses = await etat.store.adressesImages(chemins);
+    noterAdresses(adresses);
+    return Object.keys(adresses || {}).length > 0;
   } catch {
     // hors ligne ou bucket absent : le repli reste affiché
+    return false;
   }
 }
 
@@ -171,6 +174,8 @@ export async function synchroniser() {
     neuf.documents = etat.brut.documents.filter((d) => !changes.has(d.dossier_id) || etat.documentsOuverts.has(d.id));
     neuf.paiements = etat.brut.paiements.filter((p) => !changes.has(p.dossier_id));
     etat.brut = neuf;
+    // Images (lot L3) : une référence nouvelle ou une adresse proche de l'expiration est signée à nouveau ; l'écran suivant la prend.
+    signerImages().then((signees) => signees && etat.entiteId && rebatir());
     etat.moi = neuf.profils.find((p) => p.user_id === etat.session.id) || etat.moi;
     const ids = entitesAccessibles().map((e) => e.id);
     if (!ids.includes(etat.entiteId)) etat.entiteId = ids[0] || null;
