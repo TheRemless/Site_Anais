@@ -1,0 +1,1025 @@
+{
+ "G1": {
+  "src/gestion/js/assistant-suivi-calc.mjs": {
+   "Anthropic": 3
+  },
+  "src/gestion/js/client-calc.mjs": {
+   "+66": 2
+  },
+  "src/gestion/js/defauts.mjs": {
+   "TWINT": 1,
+   "PostFinance": 1
+  },
+  "src/gestion/js/views/agent.mjs": {
+   "Anthropic": 1,
+   "GitHub": 3,
+   "Nani": 1
+  },
+  "src/gestion/js/views/assistant-suivi.mjs": {
+   "Bangkok": 3,
+   "Anthropic": 4
+  },
+  "src/gestion/js/views/brochure.mjs": {
+   "THB": 1,
+   "Anthropic": 1
+  },
+  "src/gestion/js/views/catalogue.mjs": {
+   "CHF": 1
+  },
+  "src/gestion/js/views/confirmation.mjs": {
+   "Secret Travel": 1,
+   "VIP Taxi": 1,
+   "Lanta": 1
+  },
+  "src/gestion/js/views/demandes-site.mjs": {
+   "ZTP": 1
+  },
+  "src/gestion/js/views/devis-carte.mjs": {
+   "Nani": 2
+  },
+  "src/gestion/js/views/dossier.mjs": {
+   "+66": 1
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "Thaïlande": 3,
+   "THB": 2,
+   "CHF": 2,
+   "Anthropic": 1
+  },
+  "src/gestion/js/views/temps-trajets.mjs": {
+   "Lanta": 1
+  },
+  "src/gestion/js/views/whatsapp-reglages.mjs": {
+   "Nani": 2,
+   "VIP Taxi": 1,
+   "Lanta": 1,
+   "Thaïlande": 1
+  },
+  "src/gestion/js/views/whatsapp.mjs": {
+   "Nani": 1
+  },
+  "src/gestion/js/whatsapp-calc.mjs": {
+   "Telnyx": 2
+  },
+  "src/gestion/sw.js": {
+   "Zwald": 2,
+   "GitHub": 2
+  },
+  "supabase/functions/_socle/contexte.js": {
+   "Bangkok": 1,
+   "Asia/Bangkok": 1,
+   "+66": 1
+  },
+  "supabase/functions/_socle/notifier.js": {
+   "GitHub": 1
+  },
+  "supabase/functions/agent/ameliorer.js": {
+   "GitHub": 1
+  },
+  "supabase/functions/agent/apprendre-whatsapp.js": {
+   "Nani": 2
+  },
+  "supabase/functions/agent/apprendre.js": {
+   "Lanta": 1,
+   "Krabi": 1,
+   "Phuket": 1,
+   "THB": 1,
+   "CHF": 1,
+   "Bangkok": 1
+  },
+  "supabase/functions/agent/discussion-pleine.js": {
+   "THB": 1
+  },
+  "supabase/functions/agent/estimation.js": {
+   "Thaïlande": 1
+  },
+  "supabase/functions/agent/index.ts": {
+   "Zwald": 1,
+   "+07:00": 2
+  },
+  "supabase/functions/agent/itineraire.js": {
+   "Lanta": 1,
+   "Krabi": 1
+  },
+  "supabase/functions/agent/maps.js": {
+   "Nani": 1
+  },
+  "supabase/functions/agent/memoire.js": {
+   "THB": 1,
+   "CHF": 1
+  },
+  "supabase/functions/agent/outils.js": {
+   "Lanta": 6,
+   "Nani": 3,
+   "Krabi": 1,
+   "Phuket": 1,
+   "Thaïlande": 1,
+   "THB": 3,
+   "CHF": 3,
+   "Anaïs": 2,
+   "UTC+7 chiffré": 1
+  },
+  "supabase/functions/agent/page-carnet.js": {
+   "Lanta": 1
+  },
+  "supabase/functions/agent/planifier.js": {
+   "Lanta": 14,
+   "Krabi": 15,
+   "Phuket": 9,
+   "Saladan": 1
+  },
+  "supabase/functions/agent/prompt.js": {
+   "GitHub": 1
+  },
+  "supabase/functions/agent/temps.js": {
+   "Lanta": 2,
+   "Krabi": 1,
+   "Thaïlande": 1,
+   "Bangkok": 1,
+   "Phuket": 1
+  },
+  "supabase/functions/agent/whatsapp-lecture.js": {
+   "+07:00": 2,
+   "UTC+7 chiffré": 1
+  },
+  "supabase/functions/agent/whatsapp.js": {
+   "Nani": 1,
+   "UTC+7 chiffré": 1
+  },
+  "supabase/functions/ameliorations/calc.js": {
+   "Anaïs": 1,
+   "GitHub": 2,
+   "THB": 2,
+   "CHF": 2
+  },
+  "supabase/functions/ameliorations/envoi.js": {
+   "GitHub": 1
+  },
+  "supabase/functions/ameliorations/index.ts": {
+   "Zwald": 1,
+   "GitHub": 5
+  },
+  "supabase/functions/assistant/brochure.js": {
+   "Lanta": 3,
+   "Bangkok": 2,
+   "Thaïlande": 1,
+   "Saladan": 1,
+   "THB": 1
+  },
+  "supabase/functions/assistant/budget.js": {
+   "Anthropic": 6,
+   "UTC+7 chiffré": 1
+  },
+  "supabase/functions/assistant/calc.js": {
+   "THB": 3,
+   "CHF": 2
+  },
+  "supabase/functions/assistant/index.ts": {
+   "Zwald": 1
+  },
+  "supabase/functions/assistant/itineraire.js": {
+   "Thaïlande": 2,
+   "THB": 1,
+   "Nani": 1,
+   "Anaïs": 2
+  },
+  "supabase/functions/demande-site/calc.js": {
+   "THB": 1
+  },
+  "supabase/functions/demande-site/repli.js": {
+   "Zwald": 2,
+   "ZTP": 1
+  },
+  "supabase/functions/invitation/calc.js": {
+   "Bangkok": 1,
+   "Asia/Bangkok": 1
+  },
+  "supabase/functions/invitation/index.ts": {
+   "Zwald": 1
+  },
+  "supabase/functions/rappels/calc.js": {
+   "Bangkok": 1,
+   "Asia/Bangkok": 1
+  },
+  "supabase/functions/rappels/index.ts": {
+   "GitHub": 4
+  },
+  "supabase/functions/whatsapp-envoi/calc.js": {
+   "Telnyx": 2
+  },
+  "supabase/functions/whatsapp-envoi/index.ts": {
+   "Zwald": 1,
+   "Telnyx": 4
+  },
+  "supabase/functions/whatsapp-envoi/piece.js": {
+   "Telnyx": 4
+  },
+  "supabase/functions/whatsapp-envoi/voucher.js": {
+   "Telnyx": 4
+  },
+  "supabase/functions/whatsapp-preparer/index.ts": {
+   "Zwald": 1
+  },
+  "supabase/functions/whatsapp/calc.js": {
+   "Telnyx": 3
+  },
+  "supabase/functions/whatsapp/etapes.js": {
+   "ZTP": 1,
+   "THB": 1,
+   "CHF": 1
+  },
+  "supabase/functions/whatsapp/index.ts": {
+   "Telnyx": 7
+  },
+  "supabase/functions/whatsapp/manquants.js": {
+   "THB": 1,
+   "CHF": 1
+  },
+  "supabase/functions/whatsapp/nuit.js": {
+   "Thaïlande": 2,
+   "Bangkok": 1,
+   "Asia/Bangkok": 1,
+   "Telnyx": 1,
+   "UTC+7 chiffré": 1
+  },
+  "supabase/functions/whatsapp/nuit.ts": {
+   "Telnyx": 3
+  },
+  "supabase/functions/whatsapp/pret.js": {
+   "THB": 2,
+   "CHF": 1,
+   "Nani": 2
+  },
+  "supabase/functions/whatsapp/proposer.js": {
+   "UTC+7 chiffré": 1
+  },
+  "supabase/functions/whatsapp/reponse.ts": {
+   "Anthropic": 1,
+   "Nani": 1
+  },
+  "supabase/functions/whatsapp/suivi.js": {
+   "THB": 1,
+   "CHF": 1,
+   "UTC+7 chiffré": 1
+  },
+  "supabase/functions/whatsapp/ton.js": {
+   "Bangkok": 1
+  },
+  "supabase/functions/whatsapp/type-contact.js": {
+   "Nani": 4,
+   "+66": 1,
+   "THB": 1,
+   "CHF": 1
+  },
+  "src/gestion/index.html": {
+   "Zwald": 3
+  },
+  "src/gestion/manifest.webmanifest": {
+   "Zwald": 6
+  },
+  "docs/gestion/migration-156-fuites-organisations.sql": {
+   "Bangkok": 2,
+   "Asia/Bangkok": 2
+  },
+  "docs/gestion/migration-158-reprise-consignes.sql": {
+   "Nani": 2,
+   "ZTP": 2,
+   "Lanta": 3
+  },
+  "docs/gestion/migration-159-sites.sql": {
+   "Zwald": 4
+  },
+  "docs/gestion/migration-161-contexte-contraintes.sql": {
+   "THB": 2,
+   "CHF": 2
+  },
+  "docs/gestion/migration-166-nom-partenaire.sql": {
+   "Nani": 1,
+   "Zwald": 2,
+   "THB": 1
+  },
+  "docs/gestion/migration-177-notifications.sql": {
+   "GitHub": 1,
+   "Supabase": 3
+  },
+  "docs/gestion/migration-186-memoire-assistant.sql": {
+   "THB": 1,
+   "CHF": 1
+  }
+ },
+ "G1b": {
+  "src/gestion/js/a-verifier-calc.mjs": {
+   "THB": 1,
+   "CHF": 1
+  },
+  "src/gestion/js/agent-apprendre-texte.mjs": {
+   "THB": 1,
+   "CHF": 1
+  },
+  "src/gestion/js/agent-calc.mjs": {
+   "Asia/Bangkok": 1,
+   "THB": 2,
+   "CHF": 2,
+   "UTC+7 chiffré": 2
+  },
+  "src/gestion/js/agent-memoire.mjs": {
+   "THB": 1,
+   "CHF": 1
+  },
+  "src/gestion/js/agent-whatsapp-lecture.mjs": {
+   "+07:00": 2,
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/ameliorations-calc.mjs": {
+   "Anaïs": 1,
+   "THB": 2,
+   "CHF": 2
+  },
+  "src/gestion/js/assistant-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/assistant-suivi-calc.mjs": {
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/bandeau-calc.mjs": {
+   "+07:00": 2
+  },
+  "src/gestion/js/brochure-calc.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/calc.mjs": {
+   "CHF": 2,
+   "THB": 2
+  },
+  "src/gestion/js/carnet-colle.mjs": {
+   "THB": 3
+  },
+  "src/gestion/js/client-calc.mjs": {
+   "+66": 3
+  },
+  "src/gestion/js/courses-partenaire-calc.mjs": {
+   "THB": 5
+  },
+  "src/gestion/js/defauts-organisation.mjs": {
+   "Asia/Bangkok": 1,
+   "+66": 1
+  },
+  "src/gestion/js/defauts.mjs": {
+   "TWINT": 1,
+   "PostFinance": 1,
+   "THB": 4,
+   "CHF": 11,
+   "Mook": 2
+  },
+  "src/gestion/js/demande-calc.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/demandes-site-calc.mjs": {
+   "THB": 5
+  },
+  "src/gestion/js/demandes-whatsapp-calc.mjs": {
+   "Nani": 1
+  },
+  "src/gestion/js/devis-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/documents-calc.mjs": {
+   "CHF": 1,
+   "THB": 1
+  },
+  "src/gestion/js/excursion-proposee-calc.mjs": {
+   "Mook": 1,
+   "THB": 3
+  },
+  "src/gestion/js/exemples.mjs": {
+   "THB": 3
+  },
+  "src/gestion/js/fiduciaire-local.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/itineraire-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/message-voucher-calc.mjs": {
+   "THB": 3
+  },
+  "src/gestion/js/modeles-metier.mjs": {
+   "CHF": 1,
+   "THB": 1
+  },
+  "src/gestion/js/operations-calc.mjs": {
+   "THB": 4,
+   "CHF": 1
+  },
+  "src/gestion/js/partenaires-calc.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/rappel-h1-calc.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/site-produits.mjs": {
+   "Mook": 7
+  },
+  "src/gestion/js/taxi-calc.mjs": {
+   "THB": 4
+  },
+  "src/gestion/js/temps-site.mjs": {
+   "Jérémy": 1
+  },
+  "src/gestion/js/views/agent.mjs": {
+   "Nani": 1,
+   "THB": 2
+  },
+  "src/gestion/js/views/assistant-suivi.mjs": {
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/views/brochure.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/choix-prestation.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/composants.mjs": {
+   "CHF": 1
+  },
+  "src/gestion/js/views/course-libre.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/courses-partenaire.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/views/demande.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/demandes-site.mjs": {
+   "THB": 4
+  },
+  "src/gestion/js/views/devis-carte.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/dossier.mjs": {
+   "THB": 4,
+   "CHF": 2
+  },
+  "src/gestion/js/views/editeur.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/groupe.mjs": {
+   "CHF": 1
+  },
+  "src/gestion/js/views/options-reservation.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/paiement-service.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/proposer-excursion.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/rappels.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/views/reglages-vouchers.mjs": {
+   "Anaïs": 1,
+   "+66": 1
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/reservations.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/taxi-hier.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher-envoi.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher-secret.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher-taxi.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/views/voucher.mjs": {
+   "THB": 2
+  },
+  "src/gestion/js/views/whatsapp-reglages.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/views/whatsapp.mjs": {
+   "Asia/Bangkok": 1
+  },
+  "src/gestion/js/voucher-rapide-calc.mjs": {
+   "THB": 1
+  },
+  "src/gestion/js/whatsapp-calc.mjs": {
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/whatsapp-etapes-calc.mjs": {
+   "+07:00": 1,
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/whatsapp-nuit-calc.mjs": {
+   "Asia/Bangkok": 1,
+   "UTC+7 chiffré": 1
+  },
+  "src/gestion/js/whatsapp-type-calc.mjs": {
+   "Nani": 2
+  }
+ },
+ "G2": {
+  "src/gestion/js/agent-calc.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/agent-reglages.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/agent-temps.mjs": {
+   "uuid": 1
+  },
+  "src/gestion/js/agent-vouchers.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/agent-whatsapp-lecture.mjs": {
+   "MARQUES": 1,
+   "slug écrit": 8
+  },
+  "src/gestion/js/ameliorations-calc.mjs": {
+   "slug écrit": 3
+  },
+  "src/gestion/js/bandeau-calc.mjs": {
+   "slug écrit": 5
+  },
+  "src/gestion/js/carnet-ages.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/carnet-colle.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/carnet-produits.mjs": {
+   "slug écrit": 26,
+   "uuid": 36
+  },
+  "src/gestion/js/confirmation-calc.mjs": {
+   "slug écrit": 15
+  },
+  "src/gestion/js/courses-partenaire-calc.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/defauts.mjs": {
+   "slug écrit": 9
+  },
+  "src/gestion/js/demande-calc.mjs": {
+   "slug écrit": 10
+  },
+  "src/gestion/js/demandes-site-calc.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/devis-calc.mjs": {
+   "slug écrit": 5
+  },
+  "src/gestion/js/document.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/droits.mjs": {
+   "slug écrit": 5
+  },
+  "src/gestion/js/espace-unifie-calc.mjs": {
+   "MARQUES": 2,
+   "slug écrit": 11
+  },
+  "src/gestion/js/etat.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/excursion-proposee-calc.mjs": {
+   "slug écrit": 6
+  },
+  "src/gestion/js/fiduciaire-calc.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/fiduciaire-local.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/groupe.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/mise-en-route-calc.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/modeles-metier.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/modules.mjs": {
+   "slug écrit": 17
+  },
+  "src/gestion/js/operations-calc.mjs": {
+   "slug écrit": 9
+  },
+  "src/gestion/js/point-soir-calc.mjs": {
+   "slug écrit": 6
+  },
+  "src/gestion/js/rappel-h1-calc.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/reglages-calc.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/site-produits.mjs": {
+   "slug écrit": 56,
+   "uuid": 160
+  },
+  "src/gestion/js/taxi-calc.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/telephone-carte-calc.mjs": {
+   "slug écrit": 7
+  },
+  "src/gestion/js/textes-thai.mjs": {
+   "slug écrit": 3
+  },
+  "src/gestion/js/trajet-calc.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/a-verifier.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/admin.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/agent-cartes-voucher.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/agent-valider.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/views/agent.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/analyses.mjs": {
+   "slug écrit": 5
+  },
+  "src/gestion/js/views/bandeau-site.mjs": {
+   "slug écrit": 3
+  },
+  "src/gestion/js/views/champs-voucher.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/clients.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/confirmation.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/demande.mjs": {
+   "slug écrit": 6
+  },
+  "src/gestion/js/views/demandes-site.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/devis-carte.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/fiduciaire-pdf.mjs": {
+   "slug comparé": 2,
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/groupe.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/messages.mjs": {
+   "slug écrit": 21
+  },
+  "src/gestion/js/views/point-soir.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/proposer-excursion.mjs": {
+   "slug écrit": 10
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "slug écrit": 12
+  },
+  "src/gestion/js/views/saisie-net.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/voucher-envoi.mjs": {
+   "slug écrit": 3
+  },
+  "src/gestion/js/views/voucher-rapide.mjs": {
+   "slug écrit": 1
+  },
+  "src/gestion/js/views/voucher.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/whatsapp-a-faire.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/views/whatsapp-etapes.mjs": {
+   "slug écrit": 4
+  },
+  "src/gestion/js/views/whatsapp.mjs": {
+   "slug écrit": 7
+  },
+  "src/gestion/js/voucher-rapide-calc.mjs": {
+   "slug écrit": 2
+  },
+  "src/gestion/js/whatsapp-calc.mjs": {
+   "MARQUES": 1,
+   "slug écrit": 14
+  },
+  "src/gestion/js/whatsapp-etapes-calc.mjs": {
+   "slug écrit": 9
+  },
+  "src/gestion/js/whatsapp-pret-calc.mjs": {
+   "slug écrit": 4
+  },
+  "supabase/functions/agent/ameliorer.js": {
+   "slug écrit": 1
+  },
+  "supabase/functions/agent/apprendre-whatsapp.js": {
+   "slug filtré": 1,
+   "slug écrit": 2
+  },
+  "supabase/functions/agent/index.ts": {
+   "slug filtré": 2,
+   "slug écrit": 2
+  },
+  "supabase/functions/agent/outils.js": {
+   "slug écrit": 12
+  },
+  "supabase/functions/agent/reglages-agent.js": {
+   "slug écrit": 4
+  },
+  "supabase/functions/agent/temps.js": {
+   "uuid": 1
+  },
+  "supabase/functions/agent/unifie.js": {
+   "slug écrit": 4
+  },
+  "supabase/functions/agent/vouchers.js": {
+   "slug écrit": 2
+  },
+  "supabase/functions/agent/whatsapp-lecture.js": {
+   "MARQUES": 1,
+   "slug écrit": 8
+  },
+  "supabase/functions/agent/whatsapp.js": {
+   "slug écrit": 2
+  },
+  "supabase/functions/ameliorations/calc.js": {
+   "slug écrit": 3
+  },
+  "supabase/functions/demande-site/serveur.js": {
+   "slug écrit": 1
+  },
+  "supabase/functions/rappels/calc.js": {
+   "slug écrit": 2
+  },
+  "supabase/functions/whatsapp-envoi/calc.js": {
+   "slug écrit": 2
+  },
+  "supabase/functions/whatsapp-envoi/index.ts": {
+   "slug filtré": 1,
+   "slug écrit": 2,
+   "uuid": 2
+  },
+  "supabase/functions/whatsapp-envoi/voucher.js": {
+   "slug écrit": 2
+  },
+  "supabase/functions/whatsapp/etapes.js": {
+   "slug écrit": 7
+  },
+  "supabase/functions/whatsapp/index.ts": {
+   "uuid": 1
+  },
+  "supabase/functions/whatsapp/pret.js": {
+   "slug écrit": 2
+  },
+  "supabase/functions/whatsapp/pret.ts": {
+   "slug filtré": 1,
+   "slug écrit": 2
+  },
+  "supabase/functions/whatsapp/proposer.js": {
+   "slug écrit": 3
+  },
+  "supabase/functions/whatsapp/reponse.ts": {
+   "slug filtré": 6,
+   "slug écrit": 14
+  },
+  "docs/gestion/migration-158-reprise-consignes.sql": {
+   "slug en SQL": 2,
+   "slug écrit": 8,
+   "uuid": 3
+  },
+  "docs/gestion/migration-159-sites.sql": {
+   "slug en SQL": 2,
+   "slug écrit": 4
+  },
+  "docs/gestion/migration-166-nom-partenaire.sql": {
+   "slug écrit": 1
+  },
+  "docs/gestion/migration-174-jour-organisation.sql": {
+   "slug écrit": 2
+  },
+  "docs/gestion/migration-176-mise-en-route.sql": {
+   "slug écrit": 3
+  }
+ },
+ "G4": {
+  "src/gestion/js/ameliorations-calc.mjs": {
+   "ternaire de langue": 9
+  },
+  "src/gestion/js/app.mjs": {
+   "texte hors tr()": 6,
+   "attribut hors tr()": 1
+  },
+  "src/gestion/js/assistant-calc.mjs": {
+   "ternaire de langue": 6
+  },
+  "src/gestion/js/calc.mjs": {
+   "ternaire de langue": 4
+  },
+  "src/gestion/js/demande-calc.mjs": {
+   "ternaire de langue": 1
+  },
+  "src/gestion/js/document.mjs": {
+   "ternaire de langue": 1,
+   "attribut hors tr()": 1
+  },
+  "src/gestion/js/documents-calc.mjs": {
+   "ternaire de langue": 2
+  },
+  "src/gestion/js/dossier-gestes-calc.mjs": {
+   "ternaire de langue": 2
+  },
+  "src/gestion/js/operations-calc.mjs": {
+   "ternaire de langue": 16
+  },
+  "src/gestion/js/partenaires-calc.mjs": {
+   "ternaire de langue": 5
+  },
+  "src/gestion/js/views/agent-pieces.mjs": {
+   "texte hors tr()": 3
+  },
+  "src/gestion/js/views/analyses.mjs": {
+   "texte hors tr()": 1
+  },
+  "src/gestion/js/views/bandeau-site.mjs": {
+   "texte hors tr()": 3,
+   "attribut hors tr()": 2
+  },
+  "src/gestion/js/views/brochure.mjs": {
+   "texte hors tr()": 2
+  },
+  "src/gestion/js/views/catalogue.mjs": {
+   "attribut hors tr()": 1,
+   "texte hors tr()": 1
+  },
+  "src/gestion/js/views/course-libre.mjs": {
+   "attribut hors tr()": 1
+  },
+  "src/gestion/js/views/courses-partenaire.mjs": {
+   "texte hors tr()": 1
+  },
+  "src/gestion/js/views/demande.mjs": {
+   "ternaire de langue": 2,
+   "attribut hors tr()": 2
+  },
+  "src/gestion/js/views/document-envoi.mjs": {
+   "ternaire de langue": 1
+  },
+  "src/gestion/js/views/dossier.mjs": {
+   "texte hors tr()": 3
+  },
+  "src/gestion/js/views/editeur.mjs": {
+   "attribut hors tr()": 1
+  },
+  "src/gestion/js/views/groupe.mjs": {
+   "attribut hors tr()": 3
+  },
+  "src/gestion/js/views/partenaires.mjs": {
+   "texte hors tr()": 3,
+   "attribut hors tr()": 2
+  },
+  "src/gestion/js/views/reglages.mjs": {
+   "attribut hors tr()": 3
+  },
+  "src/gestion/js/views/trajets.mjs": {
+   "texte hors tr()": 2
+  }
+ },
+ "G7": {
+  "supabase/functions/_socle/contexte.js": {
+   "table sans filtre d'organisation": 2
+  },
+  "supabase/functions/agent/apprendre-whatsapp.js": {
+   "table sans filtre d'organisation": 3
+  },
+  "supabase/functions/agent/apprentissages.js": {
+   "table sans filtre d'organisation": 1
+  },
+  "supabase/functions/agent/editrice.js": {
+   "table sans filtre d'organisation": 1
+  },
+  "supabase/functions/agent/index.ts": {
+   "table sans filtre d'organisation": 54
+  },
+  "supabase/functions/agent/outils.js": {
+   "table sans filtre d'organisation": 1
+  },
+  "supabase/functions/ameliorations/index.ts": {
+   "table sans filtre d'organisation": 5
+  },
+  "supabase/functions/assistant/index.ts": {
+   "table sans filtre d'organisation": 6
+  },
+  "supabase/functions/demande-site/serveur.js": {
+   "table sans filtre d'organisation": 4
+  },
+  "supabase/functions/invitation/index.ts": {
+   "table sans filtre d'organisation": 2
+  },
+  "supabase/functions/rappels/index.ts": {
+   "table sans filtre d'organisation": 39
+  },
+  "supabase/functions/whatsapp-envoi/index.ts": {
+   "table sans filtre d'organisation": 8
+  },
+  "supabase/functions/whatsapp-envoi/piece.js": {
+   "table sans filtre d'organisation": 3
+  },
+  "supabase/functions/whatsapp-envoi/voucher.js": {
+   "table sans filtre d'organisation": 3
+  },
+  "supabase/functions/whatsapp-preparer/index.ts": {
+   "table sans filtre d'organisation": 1
+  },
+  "supabase/functions/whatsapp/index.ts": {
+   "table sans filtre d'organisation": 20
+  },
+  "supabase/functions/whatsapp/pays.ts": {
+   "table sans filtre d'organisation": 1
+  },
+  "supabase/functions/whatsapp/pret.ts": {
+   "table sans filtre d'organisation": 4
+  },
+  "supabase/functions/whatsapp/reponse.ts": {
+   "table sans filtre d'organisation": 17
+  },
+  "supabase/functions/whatsapp/suivi.ts": {
+   "table sans filtre d'organisation": 10
+  }
+ },
+ "marqueurs": {
+  "G1": {
+   "supabase/functions/_socle/contexte.js": {
+    "+66": 1
+   },
+   "docs/gestion/migration-157-contexte-organisation.sql": {
+    "+66": 1
+   },
+   "docs/gestion/migration-158-reprise-consignes.sql": {
+    "Lanta": 1
+   },
+   "docs/gestion/migration-159-sites.sql": {
+    "Zwald": 7,
+    "ZTP": 2
+   },
+   "docs/gestion/migration-166-nom-partenaire.sql": {
+    "Zwald": 1
+   }
+  },
+  "G1b": {
+   "src/gestion/js/defauts-organisation.mjs": {
+    "+66": 1
+   }
+  },
+  "G2": {
+   "src/gestion/js/excursion-proposee-calc.mjs": {
+    "uuid": 1
+   },
+   "supabase/functions/demande-site/repli.js": {
+    "slug écrit": 1,
+    "uuid": 1
+   },
+   "docs/gestion/migration-157-contexte-organisation.sql": {
+    "uuid": 1
+   },
+   "docs/gestion/migration-158-reprise-consignes.sql": {
+    "uuid": 1
+   },
+   "docs/gestion/migration-159-sites.sql": {
+    "slug écrit": 2,
+    "uuid": 1
+   },
+   "docs/gestion/migration-166-nom-partenaire.sql": {
+    "uuid": 1
+   },
+   "docs/gestion/migration-178-preferences-notifications.sql": {
+    "uuid": 3
+   }
+  },
+  "G4": {},
+  "G7": {}
+ }
+}

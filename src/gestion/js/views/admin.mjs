@@ -134,6 +134,16 @@ const nomPays = (code) => {
     return code;
   }
 };
+// Ce qu'« Enregistrer » écrit pour le pays et l'indicatif : seulement ce qui a changé par rapport à la ligne lue. Un champ laissé tel quel
+// n'est jamais réécrit, donc jamais remis à null (R375-06). Un pays choisi sans indicatif tapé prend l'indicatif du pays.
+const champsOrganisationModifies = (o, saisie) => {
+  const patch = {};
+  const pays = String(saisie.pays || "").trim();
+  if (pays !== String(o.pays || "")) patch.pays = pays || null;
+  const indicatif = indicatifValide(String(saisie.indicatif || "")) || (pays !== String(o.pays || "") ? indicatifDuPays(pays) : "") || "";
+  if (indicatif !== String(o.indicatif || "") && (indicatif || String(saisie.indicatif || "").trim() === "")) patch.indicatif = indicatif || null;
+  return patch;
+};
 // Le pays enregistré reste proposé même s'il n'est pas dans la liste (posé par l'éditeur) : « Enregistrer » sans rien toucher le garde (R375-06).
 const optionsPays = (actuel) => [...new Set([...Object.keys(PAYS), ...(actuel ? [actuel] : [])])]
   .map((c) => ({ code: c, nom: PAYS[c] ? `${nomPays(c)} (${PAYS[c].indicatif})` : nomPays(c) })).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -173,7 +183,10 @@ function blocOrganisation(rafraichir) {
           try {
             if (indicatif && indicatif.value.trim() && !indicatifValide(indicatif.value)) throw new Error(tr("Indicatif à écrire avec le plus, par exemple +41."));
             await modifierOrganisation({ nom: nom.value.trim(), fuseau: fuseau.value, langue: langue.value, ...(libelleRole ? { libelle_admin: libelleRole.value } : {}) });
-            if (pays) await modifier("organisations", o.id, { pays: pays.value || null, indicatif: indicatifValide(indicatif.value) || indicatifDuPays(pays.value) || null });
+            if (pays) {
+              const patch = champsOrganisationModifies(o, { pays: pays.value, indicatif: indicatif.value });
+              if (Object.keys(patch).length) await modifier("organisations", o.id, patch);
+            }
             toast(tr("Organisation enregistrée."));
             rafraichir();
           } catch (err) {

@@ -1,0 +1,8 @@
+{
+  "name": "verif-gestion",
+  "private": true,
+  "description": "Outil des contrôles SQL de la CI (docs/gestion/verif-*.mjs), verrouillé.",
+  "dependencies": {
+    "@electric-sql/pglite": "0.2.17"
+  }
+}
