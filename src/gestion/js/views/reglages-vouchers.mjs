@@ -19,7 +19,8 @@ import { whatsappResponsable as numeroResponsable } from "../documents-reglages-
 import { contexteOrg } from "../contexte-org.mjs";
 
 // Le champ du WhatsApp qui reçoit les vouchers de l'assistante, au nom de la personne responsable : clé `voucher.whatsapp_responsable`
-// (lot L7, migration 190). Une saisie vide l'ancienne clé `whatsapp_anais`, que seul l'ancien écran écrit encore (documents-reglages-calc.mjs).
+// (lot L7). Tant que l'ancien écran peut tourner (onglet ouvert, service worker), la saisie écrit aussi l'ancienne clé `whatsapp_anais`,
+// la seule qu'il lit (relecture R394-04) ; elle se retire au lot de nettoyage.
 // L'exemple du champ commence par l'indicatif de l'organisation.
 function whatsappResponsable(r, texte, prenom) {
   const nom = prenom || tr("la personne responsable");
@@ -29,7 +30,7 @@ function whatsappResponsable(r, texte, prenom) {
   const el = champ_.querySelector("input");
   if (el) {
     el.value = numeroResponsable(r);
-    el.addEventListener("input", () => r.voucher && (r.voucher.whatsapp_anais = ""));
+    el.addEventListener("input", () => r.voucher && (r.voucher.whatsapp_anais = el.value));
   }
   return champ_;
 }
