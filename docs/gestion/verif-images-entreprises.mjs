@@ -42,7 +42,9 @@ const AUTRE = "00000000-0000-0000-0000-00000000b000";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n) && n !== "migration-171-images-entreprises.sql").sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+// Les migrations d'avant la 171 seulement : celles qui viennent après (190 et 191 du lot L7 écrivent des réglages) se jouent en production
+// après elle, la comparaison « réglages d'avant le lot » se fait donc sur l'état que la 171 trouve.
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n) && parseInt(n.split("-")[1]) < 171).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 for (const f of migrations) await db.exec(lire(f));
 const un = async (sql, p) => (await db.query(sql, p)).rows[0];
 const id = async (slug, org = ZWALD) => (await un("select id from entites where slug = $1 and organisation_id = $2", [slug, org])).id;
@@ -103,6 +105,11 @@ const sansNouvelles = (o) => {
   for (const k of [...NOUVELLES, "images_stockage"]) delete c[k];
   if (c.dossier) delete c.dossier.moyens_attente;
   if (c.textes) c.textes.variantes = c.textes.variantes.map(({ traduction_depart, ...v }) => v);
+  // R394-07 (lot L7) : le défaut vide du WhatsApp de la responsable s'appelle whatsapp_responsable ; une valeur écrite garde son ancienne clé.
+  if (c.voucher && "whatsapp_responsable" in c.voucher) {
+    if (!("whatsapp_anais" in c.voucher)) c.voucher.whatsapp_anais = c.voucher.whatsapp_responsable;
+    delete c.voucher.whatsapp_responsable;
+  }
   return c;
 };
 const apres = {};

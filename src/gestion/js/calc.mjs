@@ -2,6 +2,7 @@
 // Aucune dépendance au navigateur pour pouvoir la tester avec node --test.
 
 import { moisLong, tr, N_ } from "./i18n.mjs";
+import { formatNombre as nombreOrganisation, contexteHistorique } from "./defauts-organisation.mjs";
 
 export const STATUTS = {
   brouillon: N_("Brouillon"),
@@ -51,12 +52,21 @@ export function arrondi(n) {
   return (Math.sign(x) * centimes) / 100;
 }
 
-export function formatNombre(n) {
-  const v = Math.abs(arrondi(n));
-  const [ent, dec] = v.toFixed(2).split(".");
-  const milliers = ent.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
-  return dec === "00" ? milliers : `${milliers}.${dec}`;
+// Lot L7 : un seul format de nombre, celui de la locale de l'organisation (defauts-organisation.mjs), posé à chaque changement d'entreprise
+// (etat.mjs, comme la devise). Avant ce réglage (tests, premier rendu), le contexte d'avant la migration 157 : le format des documents de
+// Zwald, « 1'234.50 », que tests/gestion-l7-formats.test.js compare à l'ancien calcul sur mille montants.
+let contexteFormat = contexteHistorique();
+export function reglerFormat(ctx) {
+  contexteFormat = ctx || contexteHistorique();
 }
+// Valeur absolue arrondie au centime (le signe est écrit par formatMontant), entière sans décimales, sinon deux décimales.
+export function formatNombre(n) {
+  return nombreOrganisation(Math.abs(arrondi(n)), contexteFormat);
+}
+// Un montant dans le texte d'un message, selon la langue du texte et non celle de l'organisation : « 2,700.5 » en anglais, « 2 700,5 » en
+// français. Un seul endroit pour les messages de voucher, de devis, de réponse et de commission (lot L7, AR-13).
+const NOMBRE_TEXTE = { en: new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }), fr: new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }) };
+export const nombreTexte = (n, langue = "en") => (langue === "fr" ? NOMBRE_TEXTE.fr.format(n).replace(/[\u00a0\u202f]/g, " ") : NOMBRE_TEXTE.en.format(n));
 
 // La devise est celle de l'entreprise active, posée une fois à son changement.
 let devise = "CHF";

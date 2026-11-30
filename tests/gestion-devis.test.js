@@ -48,7 +48,7 @@ test("véhicules suggérés : 11 personnes font 2 minivans (8 au plus, selon les
   assert.equal(devis.lignes[0].vehicule, "minivans");
   assert.equal(devis.lignes[0].unitaire, 2500);
   assert.equal(devis.total, 5000);
-  const texte = reponseDevis(devis, { client: d.client, devise: "THB" });
+  const texte = reponseDevis(devis, { client: d.client, devise: "THB", devise: "THB" });
   assert.match(texte, /^Hello Anna,/);
   assert.match(texte, /Price: 2 minivans × THB 2,500 = THB 5,000/);
   assert.match(texte, /Date: 3 December 2026/);
@@ -60,7 +60,7 @@ test("véhicules suggérés : 11 personnes font 2 minivans (8 au plus, selon les
   // 8 personnes tiennent dans un minivan : un seul, sans multiplication dans le texte.
   const huit = calculerDevis(carte([service({ offre: { genre: "prestation", id: "van" }, adultes: 6, enfants: 2 })]), contexte);
   assert.equal(huit.lignes[0].vehicules, 1);
-  assert.match(reponseDevis(huit), /Price: THB 2,500$/m);
+  assert.match(reponseDevis(huit, { devise: "THB" }), /Price: THB 2,500$/m);
   // Voiture : 4 au plus. « Taxi » est ambigu (un taxi de Taxi est un minivan) : 1 par défaut. Bateau : 1 par défaut.
   assert.deepEqual(nombreVehicules({ groupe: "Private Taxi", unite: "veh" }, 9), { n: 1, origine: "defaut", bagages: false });
   assert.deepEqual(nombreVehicules({ libelle: "Voiture privée", unite: "veh" }, 4), { n: 1, origine: "suggestion", bagages: false });
@@ -112,7 +112,7 @@ test("aller-retour : deux services, chacun calculé avec ses véhicules, total d
   // Nani a écrit 3 minivans : les deux sens en prennent 3.
   assert.deepEqual(calculerDevis(d, contexte, { textes: ["3 minivans"] }).lignes.map((l) => l.vehicules), [3, 3]);
   assert.equal(devis.total, 9600);
-  const texte = reponseDevis(devis, { client: d.client });
+  const texte = reponseDevis(devis, { client: d.client, devise: "THB" });
   assert.match(texte, /Here are the prices for your request:/);
   assert.match(texte, /Private minivan: Krabi Airport → Koh Lanta\nDate: 3 December 2026/);
   assert.match(texte, /Private minivan: Koh Lanta → Krabi Airport\nDate: 10 December 2026/);
@@ -121,7 +121,7 @@ test("aller-retour : deux services, chacun calculé avec ses véhicules, total d
   const ferry = calculerDevis(carte([service({ offre: { genre: "trajet", id: "ferry" }, adultes: 2, enfants: 1 }), service({ offre: { genre: "trajet", id: "ferry" }, date: "2026-12-06", adultes: 2, enfants: 1 })]), contexte);
   assert.equal(ferry.total, 2 * (2 * 1900 + 1400));
   assert.equal(ferry.lignes[0].vehicules, null);
-  assert.match(reponseDevis(ferry), /Speedboat: Koh Lanta → Koh Lipe, 08:00/);
+  assert.match(reponseDevis(ferry, { devise: "THB" }), /Speedboat: Koh Lanta → Koh Lipe, 08:00/);
 });
 
 test("prix accepté dans la conversation : il passe avant le catalogue (PR 306 et 307)", () => {
@@ -130,7 +130,7 @@ test("prix accepté dans la conversation : il passe avant le catalogue (PR 306 e
   assert.equal(nani.total, 4800);
   assert.equal(nani.lignes[0].origine, "saisi");
   assert.equal(nani.lignes[0].vehicules, 2);
-  assert.match(reponseDevis(nani), /Price: THB 4,800 for 2 minivans/);
+  assert.match(reponseDevis(nani, { devise: "THB" }), /Price: THB 4,800 for 2 minivans/);
   // Prix du client que Nani n'a pas corrigé (PR 307).
   const client = calculerDevis(carte([service({ offre: { genre: "prestation", id: "join" }, adultes: 2, prix: 2000, origine_prix: "client_non_corrige" })]), contexte);
   assert.equal(client.total, 2000);
@@ -143,7 +143,7 @@ test("prix accepté dans la conversation : il passe avant le catalogue (PR 306 e
   const libre = calculerDevis(carte([service({ texte: "", de: "Lanta Sand", vers: "Ao Nang", adultes: 3, prix: 3500, origine_prix: "saisi" })]), contexte);
   assert.equal(libre.complet, true);
   assert.equal(libre.total, 3500);
-  assert.match(reponseDevis(libre), /Lanta Sand → Ao Nang\n/);
+  assert.match(reponseDevis(libre, { devise: "THB" }), /Lanta Sand → Ao Nang\n/);
 });
 
 test("trajet absent du catalogue : pas de calcul, message clair, aucune réponse", () => {
@@ -152,12 +152,12 @@ test("trajet absent du catalogue : pas de calcul, message clair, aucune réponse
   assert.equal(devis.complet, false);
   assert.deepEqual(devis.manquants, [{ index: 0, libelle: "Lanta Sand → Ao Nang", motif: "hors_catalogue" }]);
   assert.equal(devis.total, null);
-  assert.equal(reponseDevis(devis, { client: d.client }), "");
+  assert.equal(reponseDevis(devis, { client: d.client, devise: "THB" }), "");
   // Un service calculable et un absent : aucune réponse partielle.
   const mixte = calculerDevis(carte([service({ offre: { genre: "prestation", id: "van" }, adultes: 2 }), service({ texte: "", de: "Lanta Sand", vers: "Ao Nang", adultes: 2 })]), contexte);
   assert.equal(mixte.lignes.length, 1);
   assert.equal(mixte.complet, false);
-  assert.equal(reponseDevis(mixte), "");
+  assert.equal(reponseDevis(mixte, { devise: "THB" }), "");
   // Une référence disparue ou masquée, un service d'une autre entreprise.
   assert.equal(calculerDevis(carte([service({ offre: { genre: "prestation", id: "efface" }, adultes: 2 })]), contexte).manquants[0].motif, "introuvable");
   assert.equal(calculerDevis(carte([service({ offre: { genre: "prestation", id: "van" }, adultes: 2, entite_id: "taxi" })]), contexte, { activeId: "secret" }).manquants[0].motif, "autre_entreprise");
@@ -196,14 +196,14 @@ test("catalogue Taxi : le libellé « destination » prend le groupe et le traje
   assert.deepEqual(devis.lignes.map((l) => l.libelle), ["Private Taxi: Lanta Sand → Krabi Airport", "Private Taxi: Krabi Airport"]);
   // « Private Taxi » : 1 par défaut, jamais deux taxis suggérés (relecture de la PR 309).
   assert.deepEqual(devis.lignes.map((l) => [l.vehicules, l.vehiculesOrigine]), [[1, "defaut"], [1, "defaut"]]);
-  assert.match(reponseDevis(devis), /Price: THB 2,300\n/);
+  assert.match(reponseDevis(devis, { devise: "THB" }), /Price: THB 2,300\n/);
 });
 
 test("revue : bébés comptés dans la suggestion, date impossible refusée, prix accepté sans ligne du catalogue", () => {
   // 8 adultes et 1 bébé : 9 places, 2 minivans suggérés ; le bébé ne paie pas.
   const bebe = calculerDevis(carte([service({ offre: { genre: "prestation", id: "van" }, adultes: 8 })], { bebes: 1 }), contexte);
   assert.equal(bebe.lignes[0].vehicules, 2);
-  assert.match(reponseDevis(bebe), /People: 8 adults\n/);
+  assert.match(reponseDevis(bebe, { devise: "THB" }), /People: 8 adults\n/);
   assert.equal(devisPossible(carte([service({ offre: { genre: "prestation", id: "van" }, date: "2026-02-31" })])), false);
   const masque = calculerDevis(carte([service({ offre: { genre: "prestation", id: "efface" }, adultes: 2, prix: 3900, origine_prix: "saisi" })]), contexte);
   assert.equal(masque.complet, true);
@@ -276,7 +276,7 @@ test("remarque du tarif : montrée à Nani, jamais dans la réponse ; masquée s
   const devis = calculerDevis(carte(["n1", "n2", "n3", "n4", "n1"].map((id) => service({ offre: { genre: "prestation", id }, adultes: 4 }))), ctx);
   const r = remarquesDuDevis(devis, { nets: [2250], noms: ["Transports Démo"] });
   assert.deepEqual(r.map((x) => x.texte), ["Price for 1 to 2 guests. 60 per person from the 5th.", null, null, null], "une seule fois par tarif");
-  assert.doesNotMatch(reponseDevis(devis), /60 per person|guests|Transports|Commission/);
+  assert.doesNotMatch(reponseDevis(devis, { devise: "THB" }), /60 per person|guests|Transports|Commission/);
   assert.deepEqual(remarquesDuDevis(calculerDevis(carte([service({ offre: { genre: "prestation", id: "van" }, adultes: 2 })]), contexte)), [], "pas de remarque, rien");
   const vue = lire("views/devis-carte.mjs");
   assert.match(vue, /tr\("Remarque du tarif à vérifier dans le catalogue"\)/);
@@ -290,7 +290,7 @@ test("constat 1 : « Private Taxi » n'est jamais pris pour un taxi de 4 places 
   const ctx = { ...contexte, prestations: [taxiGroupe, ...prestations] };
   const six = calculerDevis(carte([service({ offre: { genre: "prestation", id: "kbv" }, de: "Lanta Sand", vers: "Krabi Airport", adultes: 6 })]), ctx);
   assert.deepEqual([six.lignes[0].vehicules, six.lignes[0].vehiculesOrigine, six.total], [1, "defaut", 2300]);
-  assert.doesNotMatch(reponseDevis(six), /2 taxis/);
+  assert.doesNotMatch(reponseDevis(six, { devise: "THB" }), /2 taxis/);
   // Un libellé sans ambiguïté donne une suggestion chez Secret, jamais chez Taxi.
   const d = carte([service({ offre: { genre: "prestation", id: "van" }, adultes: 11 })]);
   assert.equal(calculerDevis(d, contexte).lignes[0].vehicules, 2);
@@ -376,7 +376,7 @@ test("constats 7 et 8 : Secret et Taxi seulement, réponse en anglais ; nets adu
   assert.match(lire("views/devis-carte.mjs"), /if \(!\(modeTaxi\(\) \|\| modeExcursions\(\)\) \|\| !devisPossible\(donnees\)\) return null;/);
   // Même pour un client noté « fr » : Secret et Taxi n'écrivent au client qu'en anglais (règle ferme).
   const d = carte([service({ offre: { genre: "prestation", id: "join" }, adultes: 2 })], { client: { nom: "Anna", langue: "fr" } });
-  assert.match(reponseDevis(calculerDevis(d, contexte), { client: d.client }), /^Hello Anna,/);
+  assert.match(reponseDevis(calculerDevis(d, contexte), { client: d.client, devise: "THB" }), /^Hello Anna,/);
   const ferry = calculerDevis(carte([service({ offre: { genre: "trajet", id: "ferry" }, adultes: 2, enfants: 1 })]), contexte);
   assert.ok(netsDuDevis(ferry, nets).includes(2 * 1500 + 1100), "somme des nets adulte et enfant");
   const join = calculerDevis(carte([service({ offre: { genre: "prestation", id: "join" }, adultes: 2, enfants: 1 })]), contexte);

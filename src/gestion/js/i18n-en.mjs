@@ -2262,7 +2262,6 @@ export const EN = {
   "Booking confirmation {numero}": "Booking confirmation {numero}",
   "L'image n'a pas pu être fabriquée : {message}": "The image could not be created: {message}",
   "Réservé aux personnes qui voient les prix nets.": "Reserved for people who can see the net prices.",
-  "Ce document est en anglais, mais les conditions de paiement n'ont pas de version anglaise : elles s'impriment en français. Ajoutez-la dans Réglages, onglet Textes.": "This document is in English, but the payment terms have no English version: they print in French. Add it in Settings, Texts tab.",
   "Ce trajet n'a pas de tarif enfant : les enfants ne seraient pas facturés. Ajoutez le tarif enfant au partenaire ou mettez-les en adultes.": "This route has no child price: the children would not be billed. Add the child price to the partner or count them as adults.",
   "Ce dossier a {n} réservation active. La marquer aussi comme annulée ? Le prestataire n'est pas prévenu par l'outil.": "This file has {n} active booking. Mark it as cancelled too? The tool does not notify the provider.",
   "Ce dossier a {n} réservations actives. Les marquer aussi comme annulées ? Les prestataires ne sont pas prévenus par l'outil.": "This file has {n} active bookings. Mark them as cancelled too? The tool does not notify the providers.",
@@ -4434,7 +4433,6 @@ export const EN = {
   "{n} illisible": "{n} unreadable",
   "{n} illisibles": "{n} unreadable",
   "La brochure porte le nom « {nom} » : vérifiez que c'est bien celle de {partenaire}.": "The brochure bears the name “{nom}”: check that it is really the one from {partenaire}.",
-  "Prix imprimés en {devise} : la base de prix compte en THB, vérifiez avant d'enregistrer.": "Prices printed in {devise}: the price list counts in THB, check before saving.",
   "{n} ligne lue": "{n} line read",
   "{n} lignes lues": "{n} lines read",
   "Horaires de bateau": "Boat timetables",
@@ -4824,3 +4822,4 @@ for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;
 
 import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)
 import { EN_ESSAI } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; // « Demander un essai » (migration 194) et MR-08
+import { EN_DOCUMENTS } from "./i18n-en-documents.mjs"; for (const [k, v] of Object.entries(EN_DOCUMENTS)) if (!(k in EN)) EN[k] = v; // documents sans Zwald (lot L7)
