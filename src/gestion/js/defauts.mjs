@@ -297,7 +297,7 @@ export function reglagesNeutre(langue = "fr") {
     // Textes thaïs (messages aux partenaires, prénom en thaï, écrans en thaï) : éteints tant que l'entreprise ne les allume pas.
     options: { thai: false },
     // Vouchers (mode excursions) : en-tête et textes fixes, dans la langue de l'organisation.
-    voucher: { nom: "", sous_titre: "", adresse: "", whatsapp: "", email: "", licence: "", ...t.voucher, whatsapp_anais: "" },
+    voucher: { nom: "", sous_titre: "", adresse: "", whatsapp: "", email: "", licence: "", ...t.voucher, whatsapp_responsable: "" },
     emetteur: { nom: "", sous_titre: "", adresse: "", telephone: "", licence: "", licence_libelle: "", licence_libelle_en: "", contact: "" },
     // Migration 44 : la personne responsable (son prénom dans les textes de l'outil, vide = la première administratrice) et la voix
     // de l'assistant IA (vide = voix neutre signée du nom de l'entreprise). Voir noms-calc.mjs et supabase/functions/assistant/calc.js.
