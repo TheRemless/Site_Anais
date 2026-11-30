@@ -968,6 +968,9 @@
    },
    "docs/gestion/migration-166-nom-partenaire.sql": {
     "Zwald": 1
+   },
+   "docs/gestion/migration-190-reprise-documents.sql": {
+    "Anaïs": 1
    }
   },
   "G1b": {

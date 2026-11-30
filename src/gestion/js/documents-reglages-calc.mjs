@@ -16,7 +16,8 @@
 // d'avant le lot, base pas encore reprise), le repli ci-dessous rend exactement ce que le code rendait : il se retire avec l'ancien écran.
 import { modeleDuFonctionnement, MODELE_DEFAUT } from "./modeles-metier.mjs";
 
-const MODELE_EXCURSIONS = "tour_agency";
+// Le modèle « transferts » : sa Booking confirmation a toujours l'heure ferme (voucher.pickup_environ ne s'y applique pas).
+const MODELE_TRANSFERTS = "transfers";
 const modeleDe = (r) => modeleDuFonctionnement(r && r.fonctionnement).id;
 const bloc = (r, cle) => (r && r[cle] && typeof r[cle] === "object" ? r[cle] : {});
 // Réglages d'avant la migration 190 : pas de bloc `documents`.
@@ -24,11 +25,12 @@ export const avant190 = (r) => !(r && r.documents && typeof r.documents === "obj
 
 // Ce que le code d'avant le lot déduisait du modèle métier (et la migration 190 écrit) : une seule fonction, retirée avec l'ancien écran.
 export function repli190(r) {
+  // Comme la migration 190 : tout ce qui n'est pas du sur mesure. Chez une entreprise de transferts, booking_direct et pickup_environ sont
+  // sans effet (estBookingSecret et pickupEnviron l'écartent) : le rendu est celui d'avant, où seules les excursions les avaient.
   const horsSurMesure = modeleDe(r) !== MODELE_DEFAUT;
-  const excursions = modeleDe(r) === MODELE_EXCURSIONS;
   return {
     documents: { langue: horsSurMesure ? "en" : "fr", civilite: !horsSurMesure },
-    voucher: { pickup_environ: excursions, booking_direct: excursions, booking_image: excursions ? IMAGE_BOOKING_HISTORIQUE : "" },
+    voucher: { pickup_environ: horsSurMesure, booking_direct: horsSurMesure, booking_image: horsSurMesure ? IMAGE_BOOKING_HISTORIQUE : "" },
   };
 }
 // L'habillage de la Booking confirmation des transferts sans partenaire, tel qu'il s'imprimait. Une entreprise neuve n'en a pas.
@@ -43,7 +45,7 @@ export const langueDocuments = (r) => (["fr", "en"].includes(bloc(r, "documents"
 // La langue des mentions d'un document : la sienne s'il en a une, sinon celle de l'entreprise.
 export const langueDuDocument = (contenu, r) => (contenu && ["fr", "en"].includes(contenu.langue) ? contenu.langue : langueDocuments(r));
 export const civiliteImprimee = (r) => lu(r, "documents", "civilite") !== false;
-export const pickupEnviron = (r) => lu(r, "voucher", "pickup_environ") === true;
+export const pickupEnviron = (r) => modeleDe(r) !== MODELE_TRANSFERTS && lu(r, "voucher", "pickup_environ") === true;
 export const bookingDirect = (r) => lu(r, "voucher", "booking_direct") === true;
 export const imageBookingDirect = (r) => String(lu(r, "voucher", "booking_image") || "");
 // Les variables de couleur de la Booking confirmation (feuille de style : --vt-bleu, --vt-cle, --vt-or…). null : celles de la feuille.
