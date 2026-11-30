@@ -133,10 +133,11 @@ function reglages(r) {
   const pose = !!(r.turnstile_cle_site && r.turnstile_secret_id);
   const etatCle = h("p", { class: "aide", role: "status" }, pose ? tr("Vérification anti-robot : clés posées.") : tr("Vérification anti-robot : aucune clé. Le formulaire public reste fermé tant que les deux clés ne sont pas posées."));
   const cleSite = h("input", { id: "essai-r-site", type: "text", autocomplete: "off", spellcheck: "false", value: r.turnstile_cle_site || "" });
-  const cleSecrete = h("input", { id: "essai-r-secret", type: "password", autocomplete: "new-password", spellcheck: "false", placeholder: pose ? tr("Laisser vide pour garder la clé actuelle") : "" });
+  const cleSecrete = h("input", { id: "essai-r-secret", type: "password", autocomplete: "new-password", spellcheck: "false" });
   const poser = h("button", { class: "secondaire", type: "button" }, tr("Enregistrer les clés"));
   poser.addEventListener("click", async () => {
-    if (!cleSecrete.value.trim()) return void toast(tr("Collez la clé secrète pour enregistrer."), true);
+    // Les deux clés ensemble : une seule vide retirerait les deux (essai_poser_turnstile), ce qui fermerait le formulaire public.
+    if (!cleSite.value.trim() || !cleSecrete.value.trim()) return void toast(tr("Collez les deux clés pour enregistrer."), true);
     poser.disabled = true;
     try {
       const ok = await etat.store.poserTurnstileEssai(cleSite.value.trim(), cleSecrete.value.trim());

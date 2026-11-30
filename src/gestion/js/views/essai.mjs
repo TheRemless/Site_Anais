@@ -195,7 +195,8 @@ function formulaire(cfg, langues) {
           form.closest(".essai").replaceWith(ecranSimple(tr("Demander un essai"), tr("Les demandes d'essai ne sont pas ouvertes pour l'instant. Revenez dans quelques jours."), langues));
           return;
         }
-        if (issue.refaire) refaireVerification();
+        // Le serveur vérifie le jeton avant les quotas et l'écriture : après toute réponse autre que « reçue », le jeton est usé.
+        refaireVerification();
         if (issue.champ && controles[issue.champ]) erreurChamp(controles[issue.champ], tr("Réponse refusée : vérifiez ce champ."));
         statut.classList.add("erreur");
         statut.textContent = tr(issue.texte);
@@ -223,9 +224,11 @@ function formulaire(cfg, langues) {
     statut,
     bouton
   );
-  window.addEventListener("online", () => {
-    if (form.isConnected && statut.classList.contains("erreur")) statut.textContent = tr("Le réseau est revenu. Vous pouvez renvoyer la demande.");
-  });
+  const auRetourDuReseau = () => {
+    if (!form.isConnected) return void window.removeEventListener("online", auRetourDuReseau);
+    if (statut.classList.contains("erreur")) statut.textContent = tr("Le réseau est revenu. Vous pouvez renvoyer la demande.");
+  };
+  window.addEventListener("online", auRetourDuReseau);
   const vue = h(
     "div",
     { class: "connexion essai" },

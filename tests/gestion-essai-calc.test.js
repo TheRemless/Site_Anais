@@ -83,6 +83,14 @@ test("app.mjs : lien « Demander un essai » sur l'écran de connexion, route pu
   assert.match(app, /ROUTE_DEMANDES_ESSAI\.test\(location\.hash\) && etat\.moi && etat\.moi\.plateforme/);
 });
 
+test("écrans : jeton Turnstile refait après toute réponse refusée, clés posées ensemble ou pas du tout", () => {
+  const essai = lire("src/gestion/js/views/essai.mjs");
+  const apres = essai.slice(essai.indexOf('if (issue.type === "ferme")'));
+  assert.match(apres, /\n\s+refaireVerification\(\);/, "refait sans condition après un refus");
+  const editeur = lire("src/gestion/js/views/demandes-essai.mjs");
+  assert.match(editeur, /if \(!cleSite\.value\.trim\(\) \|\| !cleSecrete\.value\.trim\(\)\)/);
+});
+
 test("aucun innerHTML ni insertAdjacentHTML dans les écrans d'essai", () => {
   for (const f of ["src/gestion/js/views/essai.mjs", "src/gestion/js/views/demandes-essai.mjs", "src/gestion/js/essai-calc.mjs"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lire(f)), f);
 });

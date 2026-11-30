@@ -178,6 +178,15 @@ test("lecture stricte : chaque champ faux est refusé avec son nom, jamais sa va
   assert.equal(m.appels.journal.length, 0, "rien n'est écrit au journal pour une demande mal formée");
 });
 
+test("clé Turnstile illisible dans Vault : « indisponible », jamais « vérification » (le prospect n'y peut rien)", async () => {
+  for (const opts of [{ secret: null }, { pannes: { essai_turnstile: { code: "42501", message: "x" } } }]) {
+    const m = monde(opts);
+    const r = await json(await poster(m.gerer, demande()));
+    assert.deepEqual(r.corps, { erreur: "indisponible" });
+    assert.equal(m.lignes.length, 0);
+  }
+});
+
 test("champ leurre rempli : réponse « reçue », rien d'écrit, rien demandé à Cloudflare", async () => {
   const m = monde();
   const r = await json(await poster(m.gerer, demande({ site_web: "http://spam.example" })));

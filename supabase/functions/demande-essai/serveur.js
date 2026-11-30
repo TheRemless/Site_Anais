@@ -68,20 +68,21 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
     return data;
   }
 
+  // Rend "ok", "refuse" (jeton absent, faux, expiré, autre nom d'hôte, Cloudflare injoignable) ou "cle" (clé illisible : panne de notre côté).
   async function turnstileOk(db, jeton, ip, origine) {
-    if (!jeton) return false;
+    if (!jeton) return "refuse";
     const { data: secret, error } = await db.rpc("essai_turnstile");
     if (error || typeof secret !== "string" || !secret) {
       journal.error("demande-essai : clé Turnstile non lue", error?.code || "vide");
-      return false;
+      return "cle";
     }
     try {
       const corps = new URLSearchParams({ secret, response: jeton, ...(ip ? { remoteip: ip } : {}) });
       const rep = await recuperer("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: corps, signal: AbortSignal.timeout(5000) });
-      return jetonValide(await rep.json(), origine);
+      return jetonValide(await rep.json(), origine) ? "ok" : "refuse";
     } catch {
       // Cloudflare injoignable : refusé. Le prospect peut réessayer ; une demande non vérifiée n'entre jamais.
-      return false;
+      return "refuse";
     }
   }
 
@@ -123,7 +124,9 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
     const cfg = configPublique(await configuration(db));
     if (!cfg.pret) return repondre(REPONSES.fermee, origine);
     const ip = adresseIP(req.headers);
-    if (!(await turnstileOk(db, lu.jeton, ip, origine))) return repondre(REPONSES.verification, origine);
+    const verifie = await turnstileOk(db, lu.jeton, ip, origine);
+    if (verifie === "cle") return repondre(REPONSES.indisponible, origine);
+    if (verifie !== "ok") return repondre(REPONSES.verification, origine);
     if (!env.sel) {
       journal.error("demande-essai : DEMANDES_SEL vide, dépôt refusé");
       return repondre(REPONSES.indisponible, origine);
