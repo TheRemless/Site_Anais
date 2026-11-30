@@ -49,6 +49,15 @@ create or replace function montant_import(p jsonb) returns numeric language sql 
   select case when p is null or jsonb_typeof(p) <> 'number' then null else (p #>> '{}')::numeric end
 $$;
 
+-- Une cellule de texte qui n'est ni une chaîne ni vide (objet, tableau, nombre, booléen) : la ligne est refusée au lieu de créer une fiche au
+-- nom « {"objet": 1} » (relecture R388-11). `p_listes` : des tableaux de chaînes (téléphones, e-mails d'un partenaire).
+create or replace function cellules_non_texte(x jsonb, p_textes text[], p_listes text[] default '{}') returns boolean language sql immutable as $$
+  select exists (select 1 from unnest(p_textes) k where x ? k and jsonb_typeof(x -> k) not in ('string', 'null'))
+      or exists (select 1 from unnest(p_listes) k where x ? k and jsonb_typeof(x -> k) <> 'null'
+                 and (jsonb_typeof(x -> k) <> 'array' or exists (select 1 from jsonb_array_elements(x -> k) e where jsonb_typeof(e) <> 'string')))
+$$;
+revoke all on function cellules_non_texte(jsonb, text[], text[]) from public, anon, authenticated;
+
 -- Contrôle d'un lot : droit d'écrire l'objet, lot de 1 à 500 lignes, import en cours lancé par la même personne dans la même entreprise.
 create or replace function ouvrir_lot_import(p_entite uuid, p_objet text, p_import uuid, p_lignes jsonb) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -158,6 +167,7 @@ begin
     adr := texte_import(x -> 'adresse', true); nts := texte_import(x -> 'notes', true);
     ch := champs_import(org, 'client', x -> 'champs');
     if x ? 'refus' then motif := 'illisible dans le fichier : ' || left(texte_import(x -> 'refus'), 200);
+    elsif cellules_non_texte(x, array['civilite', 'prenom', 'nom', 'telephone', 'email', 'adresse', 'notes']) then motif := 'cellule illisible (texte attendu)';
     elsif nm = '' then motif := 'nom manquant';
     elsif length(nm) > 150 or length(pre) > 100 or length(civ) > 30 then motif := 'nom ou prénom trop long';
     elsif length(adr) > 500 or length(nts) > 5000 then motif := 'adresse ou notes trop longues';
@@ -247,6 +257,7 @@ begin
       end loop;
     end if;
     if x ? 'refus' then motif := 'illisible dans le fichier : ' || left(texte_import(x -> 'refus'), 200);
+    elsif cellules_non_texte(x, array['nom', 'categorie', 'role', 'personne', 'line', 'web', 'adresse', 'notes'], array['telephones', 'emails']) then motif := 'cellule illisible (texte attendu)';
     elsif nm = '' then motif := 'nom manquant';
     elsif length(nm) > 120 or length(cat) > 60 or length(rol) > 120 or length(pers) > 120 or length(ligne_id) > 80 or length(web) > 300 then motif := 'une cellule est trop longue';
     elsif length(adr) > 500 or length(nts) > 5000 then motif := 'adresse ou notes trop longues';
@@ -332,6 +343,7 @@ begin
     lib_en := texte_import(x -> 'libelle_en'); grp := texte_import(x -> 'groupe'); uni := texte_import(x -> 'unite');
     pv := x -> 'prix_vente'; pe := x -> 'prix_enfant'; nt := x -> 'net'; ne := x -> 'net_enfant';
     if x ? 'refus' then motif := 'illisible dans le fichier : ' || left(texte_import(x -> 'refus'), 200);
+    elsif cellules_non_texte(x, array['partenaire', 'famille', 'libelle', 'libelle_en', 'groupe', 'unite']) then motif := 'cellule illisible (texte attendu)';
     elsif part = '' then motif := 'partenaire manquant';
     elsif not parts ? cle_nom_import(part) then motif := format('partenaire « %s » introuvable : importez-le d''abord', left(part, 80));
     elsif parts ->> cle_nom_import(part) = '?' then motif := format('deux partenaires s''appellent « %s » : renommez l''un d''eux', left(part, 80));

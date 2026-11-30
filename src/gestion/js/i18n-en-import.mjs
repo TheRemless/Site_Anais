@@ -60,6 +60,7 @@ export const EN_IMPORT = {
   "Un dossier de ce client est dans la corbeille : restaurez-le ou videz-le d'abord.": "A booking of this client is in the bin: restore it or empty the bin first.",
   "Fiche reliée à une conversation WhatsApp.": "Record linked to a WhatsApp conversation.",
   "Fiche reliée à une tâche.": "Record linked to a task.",
+  "Cellule illisible : du texte est attendu.": "Unreadable cell: text expected.",
   "Partenaire qui a ses coordonnées de paiement.": "Partner with payment details.",
   "Partenaire qui a un accès à son espace.": "Partner with access to their portal.",
   "Fiche utilisée par une réservation.": "Record used by a reservation.",

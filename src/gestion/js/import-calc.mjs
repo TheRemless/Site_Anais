@@ -589,6 +589,7 @@ const MOTIFS_BASE = [
   [/^tarif utilisé par une réservation$/, N_("Tarif utilisé par une réservation.")],
   [/^partenaire qui a des tarifs/, N_("Partenaire qui a des tarifs, des trajets ou des réservations.")],
   [/^fiche utilisée ailleurs$/, N_("Fiche utilisée ailleurs.")],
+  [/^cellule illisible \(texte attendu\)$/, N_("Cellule illisible : du texte est attendu.")],
   [/^dossier dans la corbeille/, N_("Un dossier de ce client est dans la corbeille : restaurez-le ou videz-le d'abord.")],
   [/^fiche reliée à une conversation WhatsApp$/, N_("Fiche reliée à une conversation WhatsApp.")],
   [/^fiche reliée à une tâche$/, N_("Fiche reliée à une tâche.")],

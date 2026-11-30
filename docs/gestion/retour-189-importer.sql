@@ -13,4 +13,5 @@ drop function if exists erreur_telephone_import(text);
 drop function if exists erreur_email_import(text);
 drop function if exists erreur_montant_import(jsonb);
 drop function if exists montant_import(jsonb);
+drop function if exists cellules_non_texte(jsonb, text[], text[]);
 commit;
