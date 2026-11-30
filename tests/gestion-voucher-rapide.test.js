@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TH, CHAMPS, contientThai, prixSaisi, valeursVides, erreursVoucher, donneesVoucher, ligneVoucher, reservationVoucher, reservationApercu, correctionReservation, valeursDepuis, suggestionsLieux, mesVouchers, dateCourteTh, DROIT_VOUCHER_SEUL } from "../src/gestion/js/voucher-rapide-calc.mjs";
-import { PERMISSIONS, TOUTES_PERMISSIONS, DEPENDANCES, ROLES_SYSTEME, donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { PERMISSIONS, TOUTES_PERMISSIONS, DEPENDANCES, ROLES_SYSTEME } from "../src/gestion/js/defauts.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { permissionsDans } from "../src/gestion/js/droits.mjs";
 import { reservationsDepuisDocument } from "../src/gestion/js/operations-calc.mjs";
 import { champsBooking, contenuCourse } from "../src/gestion/js/taxi-calc.mjs";

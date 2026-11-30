@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lireMessage, lireHeureLibre, decouperServices, varsReponse, langueDuMessage, sensTrajet } from "../src/gestion/js/demande-calc.mjs";
-import { donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { ajouterJours } from "../src/gestion/js/calc.mjs";
 
 const AJD = "2026-11-12";

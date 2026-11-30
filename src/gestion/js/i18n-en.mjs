@@ -899,7 +899,6 @@ export const EN = {
   "À faire": "To do",
   "a modifié": "changed",
   "à payer sur place": "to pay on site",
-  "À payer sur place ou en attente": "To pay on site or pending",
   "À régler avec ce partenaire": "To settle with this partner",
   "À savoir": "Good to know",
   "a supprimé": "deleted",
@@ -1292,7 +1291,6 @@ export const EN = {
   "Émis le {date}": "Issued on {date}",
   "Émise le {date}": "Issued on {date}",
   "En {devDoc}": "In {devDoc}",
-  "En attente du paiement (virement, Wise ou espèces).": "Waiting for payment (bank transfer, Wise or cash).",
   "En cours": "In progress",
   "En démonstration, les fichiers sont limités à 1,5 Mo.": "In demo mode, files are limited to 1.5 MB.",
   
@@ -2981,7 +2979,6 @@ export const EN = {
   "Zone lue dans l'adresse de l'hôtel : touchez-la pour poser l'heure {heure}.": "Zone read from the hotel address: tap it to set the time {heure}.",
   // Session Taxi (12.11.2026)
   "Course enregistrée": "Ride booked",
-  "{montant}, payé au chauffeur en espèces ou par Wise avant le transfert (3 % de frais).": "{montant}, paid to the driver in cash or by Wise before the transfer (3% fee).",
   "Booking confirmation envoyée": "Booking confirmation sent",
   "Elle se prépare depuis la course ci-dessous.": "It is prepared from the ride below.",
   "{c} sur {n} envoyée au client": "{c} of {n} sent to the client",
@@ -3013,7 +3010,6 @@ export const EN = {
   "Déjà reçue": "Already received",
   "Commissions à demander": "Commissions to ask for",
   "Prix de la course": "Ride price",
-  "En espèces, ou par Wise avant le transfert avec 3 % de frais.": "In cash, or by Wise before the transfer with a 3% fee.",
   "Demande de transfert du site de {nom} : le dossier se crée dans {nom}.": "Transfer request from the {nom} website: the file is created in {nom}.",
   "Passer à {nom}": "Switch to {nom}",
   // Session assistant IA : lecture d'un message et brouillon de réponse
@@ -3036,7 +3032,6 @@ export const EN = {
   "Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)": "Only see the “New voucher” screen, in Thai (company in taxi mode)",
   "Fiduciaire": "Accountant",
   "Préparer et envoyer les factures pour la fiduciaire": "Prepare and send the invoices for the accountant",
-  "Voir ce qui revient à l'agence sur chaque service (jamais les prix nets), émettre la facture, la télécharger et la marquer envoyée. Secret et Taxi.": "See what comes back to the agency on each service (never the net prices), issue the invoice, download it and mark it sent. Secret and Taxi.",
   "Corriger les factures pour la fiduciaire : avoirs et revue du calcul": "Correct the accountant invoices: credit notes and calculation review",
   "Émettre un avoir, retirer la mention « envoyée » et revoir le calcul (les nets se voient avec le droit « nets »).": "Issue a credit note, remove the “sent” mark and review the calculation (net prices need the “net prices” right).",
   "La commission n'est pas encore reçue": "The commission has not been received yet",
@@ -4824,3 +4819,7 @@ import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // text
 // Mémoire de l'assistant (migration 186) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
 for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;
+
+// Démo, défauts et textes neutres (lot L3) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_DEMO } from "./i18n-en-demo.mjs";
+for (const [k, v] of Object.entries(EN_DEMO)) if (!(k in EN)) EN[k] = v;

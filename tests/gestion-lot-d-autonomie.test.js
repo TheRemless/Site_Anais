@@ -27,7 +27,8 @@ test("n° 4 : l'Administrateur a tous les droits calculés, même avec une liste
 });
 
 test("décision 3 : « partenaires.prix » existe, dépend de la modification, l'Éditeur l'a, le rôle de Mook en démo ne l'a pas", async () => {
-  const { PERMISSIONS, DEPENDANCES, TOUTES_PERMISSIONS, ROLES_SYSTEME, donneesDemo } = await js("defauts.mjs");
+  const { PERMISSIONS, DEPENDANCES, TOUTES_PERMISSIONS, ROLES_SYSTEME } = await js("defauts.mjs");
+  const { donneesDemo } = await js("demo-anais.mjs");
   const { ajouterJours } = await js("calc.mjs");
   assert.ok(PERMISSIONS.some((p) => p.code === "partenaires.prix"));
   assert.ok(TOUTES_PERMISSIONS.includes("partenaires.prix") && TOUTES_PERMISSIONS.includes("clients.fusionner") && TOUTES_PERMISSIONS.includes("partenaires.supprimer"));

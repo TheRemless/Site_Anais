@@ -2,13 +2,13 @@
 // et éteinte par Anaïs (migration 30). Elle choisit un modèle anglais et le remplit, l'outil écrit le texte, propose la fin automatique
 // et montre le rendu dans les marques de l'organisation qui publient sur le site (Secret, VIP Taxi Lanta « Laque et or ») avant publication. Un tap l'éteint.
 // Le site lit les bandeaux en ligne par la fonction publique « bandeau-site » (docs/gestion/bandeau-site.md).
-import { etat, inserer, modifier, supprimer, peut, entiteActive, responsableEntite } from "../etat.mjs";
+import { etat, inserer, modifier, supprimer, peut, entiteActive, responsableEntite, reglages } from "../etat.mjs";
 import { h, modal, toast, champ, puces, confirmer, icone } from "../ui.mjs";
 import { aujourdhui } from "../calc.mjs";
 import { tr, N_, localeActive } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import {
-  TEXTE_MAX, estLong, longueurTexte, TYPES_BANDEAU, SECTIONS_SITE, nomSection, MODELES, modele, modelesDuType, texteBandeau, verifierBandeau, finProposee, ligneBandeau, etatBandeau,
+  bandeauDepart, TEXTE_MAX, estLong, longueurTexte, TYPES_BANDEAU, SECTIONS_SITE, nomSection, MODELES, modele, modelesDuType, texteBandeau, verifierBandeau, finProposee, ligneBandeau, etatBandeau,
   ETATS_BANDEAU, pagesLien, libelleLien, produitSite, produitsDeMarques, ordreAffichage,
 } from "../bandeau-calc.mjs";
 
@@ -183,9 +183,10 @@ function ouvrirSaisie(existant = null) {
   const slug = (entiteActive() || {}).slug;
   marques = marquesSite();
   const marqueEntreprise = Object.hasOwn(marques, slug || "") ? slug : Object.keys(marques)[0];
+  const depart = bandeauDepart(reglages());
   const b = existant
     ? { ...structuredClone(existant), valeurs: { ...(existant.valeurs || {}) } }
-    : { type: "sea", modele: "sea-today", valeurs: {}, marques: [marqueEntreprise], cible: "tout", sections: [], produits: [], lien: "aucun", lien_page: null, debut: new Date().toISOString(), fin: finProposee("sea-today", {}, ajd), fermable: true, priorite: 2, actif: true };
+    : { type: depart.type, modele: depart.modele, valeurs: {}, marques: [marqueEntreprise], cible: "tout", sections: [], produits: [], lien: "aucun", lien_page: null, debut: new Date().toISOString(), fin: finProposee(depart.modele, {}, ajd), fermable: true, priorite: 2, actif: true };
   let finManuelle = !!existant;
   const zoneApercu = h("div");
   // Seul le compteur est annoncé au lecteur d'écran ; l'aperçu, recréé à chaque frappe, ne l'est pas.
@@ -401,7 +402,7 @@ export async function vueBandeauSite() {
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Bandeau du site")), h("p", { class: "sous" }, tr("Une information en haut des pages du site. Le site la montre dans la minute, un tap l'éteint."))), ecrit ? h("div", { class: "entete-actions" }, h("button", { class: "principal", type: "button", onclick: () => ouvrirSaisie() }, icone("ajouter", 18), tr("Nouveau bandeau"))) : null),
     etat.brut.site_disponible === false ? h("p", { class: "bandeau-info", role: "status" }, tr("La base n'a pas encore le bandeau du site (migration 30 à appliquer).")) : null,
     concurrents.length ? h("p", { class: "bandeau-info", role: "status" }, tr("Plusieurs bandeaux en ligne pour {marques} : une page n'en montre qu'un, le premier de la liste qui la vise.", { marques: concurrents.map(nomMarque).join(", ") })) : null,
-    h("section", null, h("h2", null, tr("En ligne et programmés"), h("span", { class: "tag" }, actifs.length)), actifs.length ? h("ul", { class: "bsite-liste" }, actifs.map((b) => carte(b, ecrit))) : vide(tr("Aucun bandeau sur le site"), tr("Mer agitée, sortie fermée pour la saison, nouveauté : choisissez un modèle, l'outil écrit le texte anglais."))),
+    h("section", null, h("h2", null, tr("En ligne et programmés"), h("span", { class: "tag" }, actifs.length)), actifs.length ? h("ul", { class: "bsite-liste" }, actifs.map((b) => carte(b, ecrit))) : vide(tr("Aucun bandeau sur le site"), (bandeauDepart(reglages()).type === "sea" ? tr("Mer agitée, sortie fermée pour la saison, nouveauté : choisissez un modèle, l'outil écrit le texte anglais.") : tr("Information, fermeture de saison, nouveauté : choisissez un modèle, l'outil écrit le texte anglais.")))),
     anciens.length ? h("details", { class: "bsite-anciens" }, h("summary", null, tr("Terminés et éteints ({n})", { n: anciens.length })), h("ul", { class: "bsite-liste" }, anciens.map((b) => carte(b, ecrit)))) : null
   );
 }
