@@ -152,6 +152,8 @@ test("sans réponse : au bout du délai on le sait, et la même promesse peut ê
 });
 
 test("un seul état « en cours » : nos formulaires sont exclus de l'état commun du lot de style", () => {
+  // Le nom de classe de l'indicateur commun n'est pas le nôtre : sinon sa feuille en dessine un second sur nos boutons.
+  for (const f of ["js/erreurs-formulaire.mjs", "css/formulaires-taches.css"]) assert.doesNotMatch(require("node:fs").readFileSync(`src/gestion/${f}`, "utf8"), /(classList\.(add|remove)\("en-cours"\)|button\.en-cours)/, f);
   const lire = (f) => require("node:fs").readFileSync(`src/gestion/js/views/${f}`, "utf8");
   assert.equal(lire("nouveau-excursions.mjs").match(/"data-sans-attente": ""/g).length, 1);
   assert.equal(lire("taches.mjs").match(/"data-sans-attente": ""/g).length, 2);

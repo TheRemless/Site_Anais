@@ -17,7 +17,8 @@ button[data-invalide]:focus-visible { outline-width: 3px; }
 .formulaire-dossier > .aide[role="status"]:empty, .tache-form > .aide[role="status"]:empty, .formulaire-tache > .aide[role="status"]:empty { display: none; }
 
 /* ---- Enregistrement en cours -------------------------------------------------------------------------------------- */
-button.en-cours::after { content: ""; display: inline-block; width: 1em; height: 1em; margin-left: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-top-color: transparent; border-radius: var(--rayon-puce); animation: formulaire-attente var(--cycle-attente, 0.9s) linear infinite; }
+/* Pas « .en-cours » : le lot de style (PR 389) donne ce nom à son propre indicateur, les deux se dessineraient. */
+button.envoi-en-attente::after { content: ""; display: inline-block; width: 1em; height: 1em; margin-left: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-top-color: transparent; border-radius: var(--rayon-puce); animation: formulaire-attente var(--cycle-attente, 0.9s) linear infinite; }
 @keyframes formulaire-attente { to { transform: rotate(360deg); } }
 @keyframes formulaire-pouls { 50% { opacity: 0.35; } }
 
@@ -48,7 +49,7 @@ button.en-cours::after { content: ""; display: inline-block; width: 1em; height:
   .taches-liste .tache { transition: none; }
   /* Mouvement réduit : plus de rotation, mais un signe d'attente reste (grille de mouvement, règle 10). Plus précis que la coupure
      générale d'app.css. */
-  button.en-cours::after, .taches-liste .tache.attente .case-tache::after { border-top-color: currentColor; animation: formulaire-pouls var(--cycle-attente, 1.6s) linear infinite !important; }
+  button.envoi-en-attente::after, .taches-liste .tache.attente .case-tache::after { border-top-color: currentColor; animation: formulaire-pouls var(--cycle-attente, 1.6s) linear infinite !important; }
 }
 .combo > .erreur-champ { margin: 0 0 8px; }
 

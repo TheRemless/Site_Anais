@@ -218,7 +218,7 @@ export function boutonEnCours(bouton, { attente = tr("Enregistrement…"), long 
   const montrer = setTimeout(() => {
     depuis = performance.now();
     bouton.textContent = attente;
-    bouton.classList.add("en-cours");
+    bouton.classList.add("envoi-en-attente");
   }, ATTENTE.apres);
   const trop = long ? setTimeout(() => (long.textContent = tr("L'enregistrement est long. Gardez cet écran ouvert.")), ATTENTE.long) : null;
   return {
@@ -229,7 +229,7 @@ export function boutonEnCours(bouton, { attente = tr("Enregistrement…"), long 
       if (reste) await new Promise((r) => setTimeout(r, reste));
       if (long) long.textContent = "";
       bouton.textContent = libelle;
-      bouton.classList.remove("en-cours");
+      bouton.classList.remove("envoi-en-attente");
       bouton.removeAttribute("aria-busy");
       bouton.disabled = false;
       // Le bouton désactivé avait perdu le focus : on le lui rend, sauf si la personne est allée ailleurs.
