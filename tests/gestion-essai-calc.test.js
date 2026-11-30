@@ -121,6 +121,18 @@ test("R393-13 : la démo nettoie comme la fonction (contrôles, bidi, largeur nu
   assert.match(lire("src/gestion/js/store-local.mjs"), /message: nettoyerSaisie\(brut\.message, \{ lignes: true \}\)/);
 });
 
+test("R393-04 : le lien d'invitation, en français et en anglais, ne nomme plus le fournisseur", async () => {
+  const admin = lire("src/gestion/js/views/admin.mjs");
+  const FR = "Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».";
+  assert.ok(admin.includes(`tr("${FR}")`), "texte français de views/admin.mjs (PR 390)");
+  const textes = [...admin.matchAll(/tr\("((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+  assert.ok(!textes.some((t) => /Supabase/.test(t)), "aucun texte d'Administration ne nomme Supabase");
+  const { EN } = await import("../src/gestion/js/i18n-en.mjs");
+  assert.equal(EN[FR], "The link works only once and expires soon: send it right away. Expired? “Manage access”, then “Link to choose a password”.");
+  assert.ok(!Object.values(EN).some((v) => /Supabase/.test(v) && /link|lien/i.test(v)), "aucune traduction de lien ne nomme Supabase");
+  assert.ok(!lire("src/gestion/js/i18n-en-essai.mjs").includes("EN_ESSAI_REMPLACER"), "le correctif provisoire est retiré");
+});
+
 test("aucun innerHTML ni insertAdjacentHTML dans les écrans d'essai", () => {
   for (const f of ["src/gestion/js/views/essai.mjs", "src/gestion/js/views/demandes-essai.mjs", "src/gestion/js/essai-calc.mjs"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lire(f)), f);
 });

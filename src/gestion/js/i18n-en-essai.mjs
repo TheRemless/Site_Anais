@@ -1,6 +1,6 @@
 // « Demander un essai » (MR-01, migration 194) et textes neutres des écrans de mot de passe et d'invitation (MR-08) : traductions à part,
-// ajoutées par la dernière ligne de i18n-en.mjs sans remplacer une clé déjà là. Seules les clés de REMPLACER écrasent l'ancienne traduction :
-// elles corrigent l'anglais d'un texte dont le français vit dans views/admin.mjs (tenu par la PR 390), en attendant que ce fichier change.
+// ajoutées par la dernière ligne de i18n-en.mjs sans remplacer une clé déjà là. Le texte du lien d'invitation (views/admin.mjs) est corrigé
+// par la PR 390 dans son fichier et dans i18n-en.mjs.
 export const EN_ESSAI = {
   // Écran public
   "Votre agence n'utilise pas encore Gestion ?": "Is your agency not using Gestion yet?",
@@ -106,9 +106,4 @@ export const EN_ESSAI = {
   "Pour couper l'accès tout de suite, l'administration de votre agence décoche « Compte actif » pour cette personne dans Administration.": "To cut access immediately, your agency's administrator unticks “Active account” for this person in Administration.",
   "Changez ensuite le mot de passe (« Changer mon mot de passe », ou un lien envoyé par l'administration de votre agence), puis faites réactiver le compte.": "Then change the password (“Change my password”, or a link sent by your agency's administrator), then have the account reactivated.",
   "Rien reçu ? L'administration de votre agence peut vous créer un lien : Administration, « Gérer l'accès », « Lien pour choisir un mot de passe ». Le lien ne sert qu'une fois et expire vite.": "Nothing received? Your agency's administrator can create a link for you: Administration, “Manage access”, “Link to choose a password”. The link works once and expires soon.",
-};
-
-// Anglais corrigé d'un texte français de views/admin.mjs (ligne du lien d'invitation, MR-08) : le français change avec la PR 390.
-export const EN_ESSAI_REMPLACER = {
-  "Le lien ne sert qu'une fois et expire vite (une heure si rien n'a été réglé dans Supabase) : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».": "The link works only once and expires soon: send it right away. Expired? “Manage access”, then “Link to choose a password”.",
 };
