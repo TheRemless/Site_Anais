@@ -22,6 +22,8 @@ import { moyen, partageFichiers, partager, enregistrer, copierTexte, copierImage
 import { tr, N_ } from "../i18n.mjs";
 import { conversationPourVoucher, boutonVoucherWhatsApp } from "./voucher-whatsapp.mjs";
 import { envoiDirectOuvert } from "../whatsapp-voucher-calc.mjs";
+import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";
+import { contexteOrg } from "../contexte-org.mjs";
 
 // Ce qui manque à un voucher (controlesVoucher), dit aussi sur les cartes « Voucher » de l'Assistant (agent-cartes-voucher.mjs).
 export const AVERTISSEMENTS = {
@@ -70,14 +72,14 @@ export function messageClientVoucher(x) {
   const client = etat.db.clients.find((c) => c.id === dossier.client_id) || {};
   const partenaire = partenaireDe(r.partenaire_id);
   const res = resumeDossier(dossier.id) || {};
-  const devise = res.devise || reglages().devise || "THB";
+  const devise = deviseDe(res.devise, reglages().devise, contexteOrg().devise);
   const nomEntreprise = (reglages().emetteur || {}).nom || (entiteActive() || {}).nom || "";
   // Le pickup vient de la réservation seulement, comme le voucher l'imprime (pickupInclus) : jamais l'hôtel de la fiche client.
   const src = sourcesVoucher(r, x.prestation || null);
   const trajet = !!src.trajet;
   // Ramassage partagé chez Secret (29.11.2026) : « around 08:00 » et la phrase sur le chauffeur, comme la ligne du voucher (voucher.mjs).
   // Pas sous la Booking confirmation d'un taxi indépendant (estBookingSecret) : l'image donne l'heure ferme, le message aussi (R383-04).
-  const partage = reglages().fonctionnement === "excursions" && !estBookingSecret(r, x.type, reglages()) && ramassagePartage({ type: x.type, prestation: src.prestation, reservation: r, trajet: src.trajet });
+  const partage = pickupEnviron(reglages()) && !estBookingSecret(r, x.type, reglages()) && ramassagePartage({ type: x.type, prestation: src.prestation, reservation: r, trajet: src.trajet });
   // Le paiement de ce service (acompte versé sur un service payé sur place compris) : le reste à payer est le sien, pas celui du dossier.
   // Un service sur place sans acompte imputé n'annonce aucun montant ; un reste du dossier négatif (trop-perçu) n'en annonce pas non plus.
   const pay = paiementDuService(r, { resume: res });
