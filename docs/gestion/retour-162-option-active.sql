@@ -39,7 +39,9 @@ begin
     ('whatsapp_peut(uuid,text)', 'and a_permission(e, p)', 'and option_active(organisation_de(e), ''whatsapp'') and a_permission(e, p)'),
     ('whatsapp_lit_pour(uuid,uuid)', 'select exists (', 'select option_active(p_org, ''whatsapp'') and exists ('),
     ('agent_ma_conversation(uuid)', 'where a.id = c and a_permission(', 'where a.id = c and option_active(organisation_de(a.entite_id), ''assistant'') and a_permission('),
-    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists (')
+    ('agent_membre_de(uuid,uuid)', 'select est_membre(e) and exists (', 'select est_membre(e) and option_active(organisation_de(e), ''assistant'') and exists ('),
+    ('reessayer_agent_reponse(uuid,uuid)', 'if auth.uid() is null or p_jeton is null then return jsonb_build_object(''ok'', false, ''raison'', ''introuvable''); end if;', 'if auth.uid() is null or p_jeton is null then return jsonb_build_object(''ok'', false, ''raison'', ''introuvable''); end if;
+  if not option_active(organisation_de((select a.entite_id from agent_conversations a where a.id = p_conversation)), ''assistant'') then return jsonb_build_object(''ok'', false, ''raison'', ''introuvable''); end if;')
   ) v(fn, ancre, greffe) loop
     continue when to_regprocedure(g.fn) is null;
     def := pg_get_functiondef(to_regprocedure(g.fn));
