@@ -7,6 +7,7 @@ import { LIBELLES_EN, LIBELLES_FR, phraseCgv, conditionsDocument, mentionTva } f
 import { reglagesDuDocument, paiementDuDocument, infoDevise, texteOffert } from "./documents-calc.mjs";
 import { langueDuDocument, civiliteImprimee } from "./documents-reglages-calc.mjs";
 
+const CIVILITES_EN = { Madame: "Mrs", Monsieur: "Mr", Mademoiselle: "Ms" };
 const lignes = (texte) => (texte || "").split("\n").filter((l) => l.trim() !== "");
 
 export function renderDocument({ type, doc, dossier, client, reglages: reglagesDuJour, recu, nomPartenaire = () => "" }) {
@@ -140,7 +141,10 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
   // Civilité imprimée ou non : réglage `documents.civilite` de l'entreprise (lot L7). Sans civilité, une valeur laissée par l'ancien
   // formulaire (« Madame » par défaut) ne s'imprime pas.
   const sansCivilite = !civiliteImprimee(reglages);
-  const nomClient = client ? [sansCivilite ? "" : client.civilite, [client.prenom, client.nom].filter(Boolean).join(" "), ...lignes(client.adresse)].filter(Boolean) : [];
+  // R394-13 : sur un document en anglais, une civilité française de la liste s'écrit en anglais (« Madame » ne s'imprime plus devant le
+  // nom d'un client sur une facture anglaise) ; une autre civilité reste telle qu'écrite.
+  const civilite = client && enClient ? CIVILITES_EN[client.civilite] || client.civilite : client && client.civilite;
+  const nomClient = client ? [sansCivilite ? "" : civilite, [client.prenom, client.nom].filter(Boolean).join(" "), ...lignes(client.adresse)].filter(Boolean) : [];
 
   return h(
     "div",
