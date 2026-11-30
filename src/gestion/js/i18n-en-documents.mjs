@@ -12,4 +12,6 @@ export const EN_DOCUMENTS = {
   "{couleur} ({ratio} pour 1)": "{couleur} ({ratio} to 1)",
   // MR-06 : le nom de l'onglet, tel qu'il s'affiche
   "Ce document est en anglais, mais les conditions de paiement n'ont pas de version anglaise : elles s'impriment en français. Ajoutez-la dans Réglages, onglet « Textes des documents ».": "This document is in English, but the payment terms have no English version: they print in French. Add it in Settings, “Document texts” tab.",
+  // Brochure : la devise de l'entreprise
+  "Prix imprimés en {devise} : la base de prix compte en {devise_entreprise}, vérifiez avant d'enregistrer.": "Prices printed in {devise}: the price list counts in {devise_entreprise}, check before saving.",
 };

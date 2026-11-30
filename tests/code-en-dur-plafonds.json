@@ -20,7 +20,6 @@
    "Anthropic": 4
   },
   "src/gestion/js/views/brochure.mjs": {
-   "THB": 1,
    "Anthropic": 1
   },
   "src/gestion/js/views/catalogue.mjs": {
@@ -429,9 +428,6 @@
   },
   "src/gestion/js/views/assistant-suivi.mjs": {
    "UTC+7 chiffré": 1
-  },
-  "src/gestion/js/views/brochure.mjs": {
-   "THB": 1
   },
   "src/gestion/js/views/choix-prestation.mjs": {
    "THB": 1

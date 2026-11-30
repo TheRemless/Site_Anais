@@ -4444,7 +4444,6 @@ export const EN = {
   "{n} illisible": "{n} unreadable",
   "{n} illisibles": "{n} unreadable",
   "La brochure porte le nom « {nom} » : vérifiez que c'est bien celle de {partenaire}.": "The brochure bears the name “{nom}”: check that it is really the one from {partenaire}.",
-  "Prix imprimés en {devise} : la base de prix compte en THB, vérifiez avant d'enregistrer.": "Prices printed in {devise}: the price list counts in THB, check before saving.",
   "{n} ligne lue": "{n} line read",
   "{n} lignes lues": "{n} lines read",
   "Horaires de bateau": "Boat timetables",
