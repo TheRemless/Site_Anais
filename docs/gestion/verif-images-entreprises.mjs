@@ -131,7 +131,7 @@ ok((await un("select count(*)::int n from pg_policies where schemaname = 'storag
 // ---- Retour ----------------------------------------------------------------------------------------------------------------------
 await db.exec(lire("retour-171-images-entreprises.sql"));
 ok((await un("select count(*)::int n from pg_policies where schemaname = 'storage' and policyname like 'images : %'")).n === 0, "retour : politiques retirées");
-ok(!(await un("select 1 x from pg_proc where proname = 'entite_de_l_image'")), "retour : fonction retirée");
+ok(!(await un("select 1 x from pg_proc where proname = 'entite_de_l_image'")), "aucune fonction ouverte aux connectés ajoutée, ni avant ni après le retour");
 const ztpRetour = await reglagesDe("ztp");
 ok(!("images_stockage" in ztpRetour) && NOUVELLES.every((k) => !(k in ztpRetour)) && !("moyens_attente" in (ztpRetour.dossier || {})), "retour : les clés ajoutées par la reprise sont retirées");
 ok(ztpRetour.apparence.logo === "assets/logo.png", "retour : le logo garde son chemin d'avant");

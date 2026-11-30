@@ -29,25 +29,22 @@ begin
 end $$;
 
 -- L'entreprise d'un objet : le premier dossier de son chemin, s'il est un uuid ; sinon aucune (aucune politique ne s'applique alors).
-create or replace function entite_de_l_image(nom text) returns uuid language sql immutable set search_path = public as $$
-  select case when split_part(nom, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(nom, '/', 1)::uuid end
-$$;
-revoke all on function entite_de_l_image(text) from public, anon;
-grant execute on function entite_de_l_image(text) to authenticated;
+-- Écrit dans chaque politique plutôt que dans une fonction : aucune fonction de plus n'est ouverte aux comptes connectés.
+drop function if exists entite_de_l_image(text);
 
 drop policy if exists "images : lire dans son organisation" on storage.objects;
 drop policy if exists "images : ajouter (administrateur)" on storage.objects;
 drop policy if exists "images : remplacer (administrateur)" on storage.objects;
 drop policy if exists "images : supprimer (administrateur)" on storage.objects;
 create policy "images : lire dans son organisation" on storage.objects for select to authenticated
-  using (bucket_id = 'images-entreprises' and entite_de_l_image(name) is not null and organisation_de(entite_de_l_image(name)) = mon_organisation());
+  using (bucket_id = 'images-entreprises' and organisation_de((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end)) = mon_organisation());
 create policy "images : ajouter (administrateur)" on storage.objects for insert to authenticated
-  with check (bucket_id = 'images-entreprises' and entite_de_l_image(name) is not null and admin_de(entite_de_l_image(name)));
+  with check (bucket_id = 'images-entreprises' and coalesce(admin_de((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end)), false));
 create policy "images : remplacer (administrateur)" on storage.objects for update to authenticated
-  using (bucket_id = 'images-entreprises' and entite_de_l_image(name) is not null and admin_de(entite_de_l_image(name)))
-  with check (bucket_id = 'images-entreprises' and entite_de_l_image(name) is not null and admin_de(entite_de_l_image(name)));
+  using (bucket_id = 'images-entreprises' and coalesce(admin_de((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end)), false))
+  with check (bucket_id = 'images-entreprises' and coalesce(admin_de((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end)), false));
 create policy "images : supprimer (administrateur)" on storage.objects for delete to authenticated
-  using (bucket_id = 'images-entreprises' and entite_de_l_image(name) is not null and admin_de(entite_de_l_image(name)));
+  using (bucket_id = 'images-entreprises' and coalesce(admin_de((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end)), false));
 
 -- 2. Reprise de Zwald : une clé absente reçoit la valeur d'avant le lot, à toute profondeur (comme repriseZwald de js/demo-anais.mjs).
 create or replace function pg_temp.combler(base jsonb, ajout jsonb) returns jsonb language plpgsql as $f$
