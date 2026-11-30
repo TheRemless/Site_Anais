@@ -214,7 +214,7 @@ function sectionObjet(objet, defs, redessiner) {
             h(
               "li",
               { class: "champs-ligne" },
-              h("div", { class: "champs-ligne-texte" }, h("strong", null, d.libelle), h("span", { class: "aide" }, [libelleType(d.type), d.type === "liste" ? tr("{n} choix", { n: (d.choix || []).length }) : null, d.obligatoire ? tr("obligatoire") : null, d.sur_documents ? tr("sur les documents") : null].filter(Boolean).join(" · "))),
+              h("div", { class: "champs-ligne-texte" }, h("strong", null, d.libelle), h("span", { class: "aide" }, [libelleType(d.type), d.type === "liste" ? tr("{n} choix", { n: (d.choix || []).length }) : null, d.obligatoire ? tr("obligatoire") : null, d.sur_documents ? tr("pour les documents, pas encore imprimé") : null].filter(Boolean).join(" · "))),
               h(
                 "div",
                 { class: "champs-ligne-actions" },
@@ -298,7 +298,7 @@ function editer(d, defs, enregistrer) {
       champ(tr("Type"), type, creation ? tr("Le type ne change plus après la création.") : tr("Le type ne change plus : créez un autre champ pour un autre type.")),
       zoneChoix,
       h("div", { class: "champs-case" }, h("label", { class: "case", for: "cp-obligatoire" }, obligatoire, tr("Obligatoire")), h("p", { class: "aide" }, tr("Exigé à l'enregistrement d'un formulaire et à l'import. Une fiche créée depuis WhatsApp ou l'Assistant le montre « à compléter »."))),
-      h("div", { class: "champs-case" }, h("label", { class: "case", for: "cp-documents" }, documents, tr("Visible sur les documents")), h("p", { class: "aide" }, tr("Non par défaut. Réglage retenu pour les devis, factures et vouchers."))),
+      h("div", { class: "champs-case" }, h("label", { class: "case", for: "cp-documents" }, documents, tr("Visible sur les documents")), h("p", { class: "aide" }, tr("Pas encore imprimé : rien ne sort sur les documents aujourd'hui. Le choix est gardé pour le jour où les devis, factures et vouchers les imprimeront."))),
       erreur,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), h("button", { type: "submit", class: "principal" }, creation ? tr("Ajouter le champ") : tr("Enregistrer")))
     )
