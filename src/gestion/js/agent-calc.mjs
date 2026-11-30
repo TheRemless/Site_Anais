@@ -10,7 +10,12 @@ import { siegesLus, siegesTotal, detailsAvecSieges, siegesAChoisir as siegesACho
 
 // L'agent est proposé quand l'entreprise l'a allumé (Réglages), indépendamment de l'assistant de « Coller une demande » ; l'écran vérifie en
 // plus que le rôle peut lire les tarifs et écrire des dossiers.
-export const agentActif = (regl) => !!(regl && regl.agent_ia === true);
+// Option « assistant » de l'organisation (lot L8, migration 162), posée par etat.mjs (reglerOptionAssistant) : sans elle, l'Assistant reste
+// fermé même allumé dans les réglages (agent_ia, assistant_ia gardés tels quels). Sans fournisseur posé (tests purs) : ouverte.
+let optionAssistant = () => true;
+export const reglerOptionAssistant = (f) => void (optionAssistant = typeof f === "function" ? f : () => true);
+export const optionAssistantPrise = () => optionAssistant() === true;
+export const agentActif = (regl) => !!(regl && regl.agent_ia === true) && optionAssistantPrise();
 
 // ---- Flux ------------------------------------------------------------------------------------------------------------------------
 

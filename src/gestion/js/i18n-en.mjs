@@ -3524,7 +3524,7 @@ export const EN = {
   "Retirer ces droits": "Remove these rights",
   "Tous les droits, calculés : un droit ajouté plus tard à l'outil arrive seul dans ce rôle, sans rien régler.": "All rights, calculated: a right added to the tool later arrives in this role by itself, with nothing to set.",
   "Message à envoyer, lien compris": "Message to send, link included",
-  "Le lien ne sert qu'une fois et expire vite (une heure si rien n'a été réglé dans Supabase) : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».": "The link works only once and expires soon (one hour if nothing was set in Supabase): send it right away. Expired? “Manage access”, then “Link to choose a password”.",
+  "Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».": "The link works only once and expires soon: send it right away. Expired? “Manage access”, then “Link to choose a password”.",
   "Par e-mail": "By email",
   "Par WhatsApp": "By WhatsApp",
   "Celle de son navigateur": "Their browser's language",
@@ -4827,3 +4827,5 @@ for (const [k, v] of Object.entries(EN_IMPORT)) if (!(k in EN)) EN[k] = v;
 // Démo, défauts et textes neutres (lot L3) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_DEMO } from "./i18n-en-demo.mjs";
 for (const [k, v] of Object.entries(EN_DEMO)) if (!(k in EN)) EN[k] = v;
+
+import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)
