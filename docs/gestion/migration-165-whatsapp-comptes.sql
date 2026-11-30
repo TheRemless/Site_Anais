@@ -1,0 +1,198 @@
+-- Gestion : migration 165 (lot L10, 30.11.2026), comptes WhatsApp par organisation. Après la 162 (option_active) et la 146 (droits WhatsApp).
+-- À exécuter une seule fois, rejouable sans effet. Retour : retour-165-whatsapp-comptes.sql. Contrôle : verif-whatsapp-comptes.mjs (PGlite).
+--
+-- Avant : le webhook « whatsapp » servait une seule organisation, lue dans WHATSAPP_ORGANISATION ; l'envoi prenait le profil de messagerie
+-- dans TELNYX_MESSAGING_PROFILE_ID. Après : un compte par organisation (numéro E.164, profil de messagerie, état) et les entreprises que ce
+-- numéro sert. Le webhook range un événement chez l'organisation dont le numéro est appelé (puis dont le profil de messagerie est cité) ;
+-- l'envoi part du numéro et du profil du compte de la conversation.
+--
+-- Aucune valeur réelle ici : ni numéro, ni profil, ni identifiant de compte. La reprise crée pour chaque organisation qui a aujourd'hui la
+-- boîte WhatsApp (entreprises reliées au numéro par la migration 58) un compte « a_connecter » SANS numéro, relié à ces entreprises. Tant
+-- que le numéro n'est pas posé à la main (marche de mise en ligne, hors dépôt), les fonctions gardent le repli sur WHATSAPP_ORGANISATION
+-- et TELNYX_MESSAGING_PROFILE_ID : rien ne change pour Zwald.
+--
+-- Une organisation, un compte actif au plus (index unique partiel) : une conversation appartient à l'organisation, donc au numéro. Deux
+-- numéros pour une même agence demanderaient un compte par conversation (lot L15 ou après).
+--
+-- Droits : une agence lit son compte (sans le profil de messagerie, l'identifiant WABA ni la référence de secret : privilèges par colonne)
+-- et la liste des entreprises du numéro. Aucune écriture pour les connectés : seul l'éditeur crée ou change un compte, par
+-- whatsapp_regler_compte. La clé de service lit tout (fonctions edge).
+--
+-- Verrous : création de deux tables neuves et d'une table de journal ; aucune table existante n'est modifiée.
+begin;
+
+-- 0. Garde : les migrations dont celle-ci dépend.
+do $$
+begin
+  if to_regprocedure('public.option_active(uuid, text)') is null then
+    raise exception 'Migration 165 refusée : option_active(uuid, text) manque. Appliquer d''abord la migration 162.';
+  end if;
+  if to_regprocedure('public.whatsapp_peut(uuid, text)') is null then
+    raise exception 'Migration 165 refusée : whatsapp_peut(uuid, text) manque. Appliquer d''abord la migration 146.';
+  end if;
+  if to_regclass('public.whatsapp_reglages') is null then
+    raise exception 'Migration 165 refusée : whatsapp_reglages manque. Appliquer d''abord la migration 58.';
+  end if;
+end
+$$;
+
+-- 1. Numéro au format E.164, la même règle que e164() de supabase/functions/whatsapp/calc.js : espaces, points, tirets et parenthèses
+--    retirés, « + » ajouté devant des chiffres seuls. Rend null si ce n'est pas un numéro.
+create or replace function whatsapp_e164(p text) returns text language sql immutable set search_path = public, pg_temp as $$
+  select case when x ~ '^\+[1-9][0-9]{6,15}$' then x end
+  from (select case when n ~ '^\+' then n when n ~ '^[0-9]+$' then '+' || n else n end as x
+        from (select regexp_replace(btrim(coalesce(p, '')), '[[:space:].()-]', '', 'g') as n) a) b
+$$;
+grant execute on function whatsapp_e164(text) to public;
+
+-- 2. Les tables.
+create table if not exists whatsapp_comptes (
+  id uuid primary key default gen_random_uuid(),
+  organisation_id uuid not null references organisations (id) on delete cascade,
+  numero_e164 text check (numero_e164 is null or numero_e164 ~ '^\+[1-9][0-9]{6,15}$'),
+  fournisseur text not null default 'telnyx' check (fournisseur in ('telnyx')),
+  profil_messagerie text check (profil_messagerie is null or profil_messagerie ~ '^[A-Za-z0-9-]{1,100}$'),
+  compte_gere boolean not null default true,
+  waba_id text check (waba_id is null or waba_id ~ '^[0-9]{1,40}$'),
+  mode text not null default 'coexistence' check (mode in ('standard', 'coexistence')),
+  statut text not null default 'a_connecter' check (statut in ('a_connecter', 'lien_envoye', 'en_synchro', 'actif', 'erreur', 'retire')),
+  secret_id uuid,
+  cree_le timestamptz not null default now(),
+  maj_le timestamptz not null default now(),
+  -- Un compte en service a son numéro.
+  constraint whatsapp_comptes_numero_si_actif check (statut not in ('en_synchro', 'actif') or numero_e164 is not null)
+);
+-- Un compte en service par organisation ; un numéro et un profil n'appartiennent qu'à un compte en service.
+create unique index if not exists whatsapp_comptes_un_par_organisation on whatsapp_comptes (organisation_id) where statut <> 'retire';
+create unique index if not exists whatsapp_comptes_numero on whatsapp_comptes (numero_e164) where statut <> 'retire' and numero_e164 is not null;
+create unique index if not exists whatsapp_comptes_profil on whatsapp_comptes (profil_messagerie) where statut <> 'retire' and profil_messagerie is not null;
+
+create table if not exists whatsapp_compte_entites (
+  compte_id uuid not null references whatsapp_comptes (id) on delete cascade,
+  entite_id uuid not null references entites (id) on delete cascade,
+  primary key (compte_id, entite_id)
+);
+-- Une entreprise n'est servie que par un numéro.
+create unique index if not exists whatsapp_compte_entites_une_fois on whatsapp_compte_entites (entite_id);
+
+-- Événements reçus que le webhook n'a rangés chez personne (numéro inconnu, conflit numéro et profil, option absente) : jamais leur
+-- contenu, seulement de quoi les compter et reconnaître le numéro (4 derniers chiffres). Lu par l'éditeur. Purgé après 30 jours.
+create table if not exists whatsapp_evenements_ignores (
+  id text primary key check (id ~ '^[A-Za-z0-9._:-]{1,100}$'),
+  recu_le timestamptz not null default now(),
+  type text not null check (length(type) between 1 and 60),
+  raison text not null check (raison in ('numero_inconnu', 'conflit', 'compte_retire', 'option_inactive', 'sans_numero')),
+  numero_fin text check (numero_fin is null or numero_fin ~ '^[0-9]{1,4}$'),
+  organisation_id uuid references organisations (id) on delete set null
+);
+create index if not exists whatsapp_evenements_ignores_recu on whatsapp_evenements_ignores (recu_le);
+
+-- 3. Cohérence : l'entreprise et le compte sont de la même organisation ; le numéro est rangé au format E.164.
+create or replace function whatsapp_compte_entite_valide() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from whatsapp_comptes c join entites e on e.organisation_id = c.organisation_id where c.id = new.compte_id and e.id = new.entite_id) then
+    raise exception 'Entreprise d''une autre organisation que le compte WhatsApp' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+revoke all on function whatsapp_compte_entite_valide() from public, anon, authenticated;
+drop trigger if exists whatsapp_compte_entite_valide on whatsapp_compte_entites;
+create trigger whatsapp_compte_entite_valide before insert or update on whatsapp_compte_entites for each row execute function whatsapp_compte_entite_valide();
+
+create or replace function whatsapp_compte_normaliser() returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if new.numero_e164 is not null then
+    new.numero_e164 := coalesce(whatsapp_e164(new.numero_e164), new.numero_e164);
+  end if;
+  new.profil_messagerie := nullif(btrim(new.profil_messagerie), '');
+  -- Un compte ne change pas d'organisation : on en crée un autre.
+  if tg_op = 'UPDATE' and new.organisation_id is distinct from old.organisation_id then
+    raise exception 'Un compte WhatsApp ne change pas d''organisation' using errcode = '23514';
+  end if;
+  new.maj_le := now();
+  return new;
+end
+$$;
+drop trigger if exists whatsapp_compte_normaliser on whatsapp_comptes;
+create trigger whatsapp_compte_normaliser before insert or update on whatsapp_comptes for each row execute function whatsapp_compte_normaliser();
+
+-- 4. Droits.
+alter table whatsapp_comptes enable row level security;
+alter table whatsapp_compte_entites enable row level security;
+alter table whatsapp_evenements_ignores enable row level security;
+revoke all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ignores from public, anon, authenticated;
+-- Le profil de messagerie, l'identifiant WABA, la référence de secret et « compte géré » ne sont lisibles par aucun connecté.
+grant select (id, organisation_id, numero_e164, fournisseur, mode, statut, cree_le, maj_le) on whatsapp_comptes to authenticated;
+grant select on whatsapp_compte_entites to authenticated;
+grant select on whatsapp_evenements_ignores to authenticated;
+
+-- Visible : l'éditeur, ou une personne qui lit WhatsApp dans l'organisation du compte.
+create or replace function whatsapp_compte_visible(p_org uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select auth.uid() is not null and (est_plateforme() or (p_org = mon_organisation() and whatsapp_lit(null, p_org)))
+$$;
+revoke all on function whatsapp_compte_visible(uuid) from public, anon;
+grant execute on function whatsapp_compte_visible(uuid) to authenticated;
+
+drop policy if exists "lire son compte WhatsApp" on whatsapp_comptes;
+create policy "lire son compte WhatsApp" on whatsapp_comptes for select to authenticated using (whatsapp_compte_visible(organisation_id));
+drop policy if exists "lire les entreprises du numéro" on whatsapp_compte_entites;
+create policy "lire les entreprises du numéro" on whatsapp_compte_entites for select to authenticated
+  using (exists (select 1 from whatsapp_comptes c where c.id = compte_id and whatsapp_compte_visible(c.organisation_id)));
+drop policy if exists "éditeur : événements ignorés" on whatsapp_evenements_ignores;
+create policy "éditeur : événements ignorés" on whatsapp_evenements_ignores for select to authenticated using (est_plateforme());
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ignores to service_role';
+    execute 'grant execute on function whatsapp_e164(text) to service_role';
+  end if;
+end
+$$;
+
+-- 5. L'éditeur crée ou change le compte d'une organisation. p_numero et p_profil null : inchangés ; '' : effacés. p_entites null : inchangées ;
+--    sinon la liste complète des entreprises servies. Rend l'id du compte.
+create or replace function whatsapp_regler_compte(p_org uuid, p_numero text default null, p_profil text default null, p_statut text default null, p_entites uuid[] default null)
+returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  c uuid;
+  n text;
+begin
+  if not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
+  if not exists (select 1 from organisations where id = p_org) then raise exception 'Organisation introuvable' using errcode = 'P0002'; end if;
+  if p_numero is not null and p_numero <> '' then
+    n := whatsapp_e164(p_numero);
+    if n is null then raise exception 'Numéro illisible : écrire +, l''indicatif et le numéro' using errcode = '22023'; end if;
+  end if;
+  select id into c from whatsapp_comptes where organisation_id = p_org and statut <> 'retire' for update;
+  if c is null then
+    insert into whatsapp_comptes (organisation_id) values (p_org) returning id into c;
+  end if;
+  update whatsapp_comptes set
+    numero_e164 = case when p_numero is null then numero_e164 when p_numero = '' then null else n end,
+    profil_messagerie = case when p_profil is null then profil_messagerie else nullif(p_profil, '') end,
+    statut = coalesce(p_statut, statut)
+  where id = c;
+  if p_entites is not null then
+    delete from whatsapp_compte_entites where compte_id = c and entite_id <> all (p_entites);
+    insert into whatsapp_compte_entites (compte_id, entite_id) select c, x from unnest(p_entites) x on conflict do nothing;
+  end if;
+  return c;
+end
+$$;
+revoke all on function whatsapp_regler_compte(uuid, text, text, text, uuid[]) from public, anon;
+grant execute on function whatsapp_regler_compte(uuid, text, text, text, uuid[]) to authenticated;
+
+-- 6. Reprise : un compte sans numéro pour chaque organisation qui a la boîte aujourd'hui, relié aux mêmes entreprises que la migration 58.
+--    C'est la seule lecture de ces deux noms d'entreprise par une migration de ce lot ; la 167 n'en lit plus aucun.
+insert into whatsapp_comptes (organisation_id)
+select distinct e.organisation_id from entites e
+where e.slug in ('secret', 'taxi') -- code-en-dur: reprise Zwald, les entreprises du numéro de la migration 58
+  and not exists (select 1 from whatsapp_comptes c where c.organisation_id = e.organisation_id and c.statut <> 'retire');
+insert into whatsapp_compte_entites (compte_id, entite_id)
+select c.id, e.id from entites e join whatsapp_comptes c on c.organisation_id = e.organisation_id and c.statut <> 'retire'
+where e.slug in ('secret', 'taxi') -- code-en-dur: reprise Zwald, les entreprises du numéro de la migration 58
+on conflict do nothing;
+
+commit;
