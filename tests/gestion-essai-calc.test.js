@@ -96,6 +96,20 @@ test("R393-06 : le widget de l'écran déclare l'action que la fonction exige", 
   assert.ok(lire("src/gestion/js/views/essai.mjs").includes(`action: "${ACTION_TURNSTILE}"`));
 });
 
+test("R393-12 : les durées promises à l'écran sont celles de la purge SQL", () => {
+  const sql = lire("docs/gestion/migration-194-demandes-essai.sql");
+  const purge = sql.slice(sql.indexOf("create or replace function purger_demandes_essai"), sql.indexOf("$$;", sql.indexOf("create or replace function purger_demandes_essai")));
+  const traitee = Number((purge.match(/etat_le < now\(\) - interval '(\d+) days'/) || [])[1]);
+  const maximum = Number((purge.match(/cree_le < now\(\) - interval '(\d+) days'/) || [])[1]);
+  assert.equal(traitee, 90);
+  assert.equal(maximum, 180, "180 jours, soit les « six mois » promis au prospect");
+  const essai = lire("src/gestion/js/views/essai.mjs");
+  assert.ok(essai.includes("effacées au plus tard six mois après votre demande"), "texte du prospect");
+  const editeur = lire("src/gestion/js/views/demandes-essai.mjs");
+  assert.ok(editeur.includes(`effacées ${traitee} jours après`) && editeur.includes(`au plus tard ${maximum} jours après`), "texte de l'éditeur");
+  assert.ok(lire("docs/gestion/cron-demandes-essai.sql").includes(`${traitee} jours`) && lire("docs/gestion/cron-demandes-essai.sql").includes(`${maximum} jours`));
+});
+
 test("aucun innerHTML ni insertAdjacentHTML dans les écrans d'essai", () => {
   for (const f of ["src/gestion/js/views/essai.mjs", "src/gestion/js/views/demandes-essai.mjs", "src/gestion/js/essai-calc.mjs"]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(lire(f)), f);
 });
