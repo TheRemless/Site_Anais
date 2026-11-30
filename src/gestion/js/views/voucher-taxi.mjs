@@ -7,6 +7,14 @@ import { champsBooking, lignesEnPlus } from "../taxi-calc.mjs";
 import { textesVoucher } from "../textes-voucher.mjs";
 import { avecMarque } from "../noms-calc.mjs";
 import { siegesLus } from "../sieges-calc.mjs";
+import { couleursBooking } from "../documents-reglages-calc.mjs";
+
+// MR-05 (audit du 29.11.2026) : une entreprise qui a choisi les couleurs de son apparence (`voucher.booking_couleurs`, lot L7) les reçoit ici
+// en variables de la feuille de style ; sans photo ni logo, la bande du haut se réduit au lieu de laisser un grand vide ; sans contact, le bloc
+// « CONTACT US » ne s'imprime pas. Ce que règle l'entreprise passe dans `style` de la page, jamais dans la feuille de style.
+export const styleBooking = (regl) => couleursBooking(regl) || null;
+export const hautVide = (v, logo) => !v.bandeau && !logo;
+export const STYLE_HAUT_VIDE = "height: 12mm";
 
 // Plus d'image de marque par défaut (migration 44) : sans logo ni photo dans les réglages, la Booking confirmation n'en montre pas.
 // Taxi d'Anaïs a son logo et sa photo enregistrés (la migration y écrit la photo d'avant).
@@ -68,11 +76,11 @@ export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", d
   const serre = lignesEnPlus(champs.map((c) => (c.date ? "" : c.valeur))) + Math.max(0, champs.length - 7);
   return h(
     "div",
-    { class: `voucher voucher-taxi${serre >= 1 ? " vt-serre" : ""}${serre >= 3 ? " vt-serre-fort" : ""}` },
+    { class: `voucher voucher-taxi${serre >= 1 ? " vt-serre" : ""}${serre >= 3 ? " vt-serre-fort" : ""}`, style: styleBooking(regl) },
     h(
       "div",
-      { class: "vt-haut" },
-      h("div", { class: "vt-bandeau" }, v.bandeau ? photoBandeau(v.bandeau) : null, h("div", { class: "vt-vague", "aria-hidden": "true" })),
+      { class: "vt-haut", style: hautVide(v, logo) ? STYLE_HAUT_VIDE : null },
+      hautVide(v, logo) ? null : h("div", { class: "vt-bandeau" }, v.bandeau ? photoBandeau(v.bandeau) : null, h("div", { class: "vt-vague", "aria-hidden": "true" })),
       logo ? h("div", { class: "vt-sceau" }, h("img", { src: logo, alt: nomSociete || "" })) : null
     ),
     h("h1", { class: "vt-titre" }, t("b_titre_1"), h("br"), t("b_titre_2")),
@@ -94,7 +102,7 @@ export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", d
         h("p", null, t("b_salutation")),
         h("p", null, t("b_signature"), h("br"), lieu)
       ),
-      h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), whatsapp ? h("p", null, whatsapp) : null, email ? h("p", null, email) : null)
+      whatsapp || email ? h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), whatsapp ? h("p", null, whatsapp) : null, email ? h("p", null, email) : null) : null
     )
   );
 }
