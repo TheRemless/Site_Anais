@@ -97,6 +97,11 @@ create table if not exists essai_reglages (
   modifie_le timestamptz not null default now()
 );
 insert into essai_reglages (id) values (true) on conflict (id) do nothing;
+-- Compteurs des refus silencieux, sur une fenêtre de 24 heures qui commence au premier refus (R393-02, R393-14) : l'éditeur voit ce que le
+-- formulaire a refusé sans rien écrire. Remis à zéro au premier refus d'une nouvelle fenêtre.
+alter table essai_reglages add column if not exists refus_plafond integer not null default 0 check (refus_plafond >= 0);
+alter table essai_reglages add column if not exists leurres integer not null default 0 check (leurres >= 0);
+alter table essai_reglages add column if not exists compteurs_depuis timestamptz;
 alter table essai_reglages enable row level security;
 revoke all on essai_reglages from public, anon, authenticated;
 grant select on essai_reglages to authenticated;
@@ -169,6 +174,27 @@ begin
 end
 $$;
 
+-- Note un refus silencieux (« plafond » ou « leurre ») dans la fenêtre de 24 heures en cours. Rend vrai pour le premier refus « plafond » de
+-- la fenêtre : la fonction prévient alors l'éditeur, une fois (R393-02). Clé de service seulement.
+create or replace function noter_essai(p_genre text) returns boolean language plpgsql volatile security definer set search_path = public as $$
+declare
+  r essai_reglages;
+begin
+  if p_genre is null or p_genre not in ('plafond', 'leurre') then raise exception 'genre de refus inconnu' using errcode = '22023'; end if;
+  insert into essai_reglages (id) values (true) on conflict (id) do nothing;
+  select * into r from essai_reglages where id for update;
+  if r.compteurs_depuis is null or r.compteurs_depuis < now() - interval '24 hours' then
+    update essai_reglages set refus_plafond = 0, leurres = 0, compteurs_depuis = now() where id returning * into r;
+  end if;
+  if p_genre = 'plafond' then
+    update essai_reglages set refus_plafond = refus_plafond + 1 where id returning * into r;
+    return r.refus_plafond = 1;
+  end if;
+  update essai_reglages set leurres = leurres + 1 where id;
+  return false;
+end
+$$;
+
 -- 3. La purge ------------------------------------------------------------------------------------------------------------------------------------
 create or replace function purger_demandes_essai() returns integer language plpgsql security definer set search_path = public as $$
 declare n integer;
@@ -214,7 +240,7 @@ begin
   end if;
   -- Plafond global sur 24 heures glissantes.
   if (select count(*) from demandes_essai where cree_le > now() - interval '24 hours') >= r.plafond_jour then
-    return jsonb_build_object('resultat', 'plafond');
+    return jsonb_build_object('resultat', 'plafond', 'alerter', noter_essai('plafond'));
   end if;
   insert into demandes_essai (nom, agence, email, telephone, whatsapp, pays, activite, personnes, message, langue, consentement_le, ip_empreinte, cle_envoi)
   values (p_demande ->> 'nom', p_demande ->> 'agence', v_email, p_demande ->> 'telephone', coalesce((p_demande ->> 'whatsapp')::boolean, false),
@@ -230,10 +256,11 @@ revoke all on function essai_config() from public, anon, authenticated;
 revoke all on function essai_turnstile() from public, anon, authenticated;
 revoke all on function purger_demandes_essai() from public, anon, authenticated;
 revoke all on function deposer_demande_essai(jsonb, text, uuid) from public, anon, authenticated;
+revoke all on function noter_essai(text) from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    execute 'grant execute on function essai_config(), essai_turnstile(), purger_demandes_essai(), deposer_demande_essai(jsonb, text, uuid) to service_role';
+    execute 'grant execute on function essai_config(), essai_turnstile(), purger_demandes_essai(), deposer_demande_essai(jsonb, text, uuid), noter_essai(text) to service_role';
     execute 'grant select, insert, update, delete on demandes_essai, essai_reglages to service_role';
   end if;
 end
@@ -241,7 +268,8 @@ $$;
 
 -- 5. Le type de notification (copie de _socle/notifications-catalogue.js, comparée par tests/gestion-notifications.test.js) ---------------------
 insert into notifications_types (type, categorie, urgence, push, email, fenetre, ttl, absence, groupe_type) values
-  ('plateforme.essai_demande', 'plateforme', 'normale', true, false, 60, 86400, 0, false)
+  ('plateforme.essai_demande', 'plateforme', 'normale', true, false, 60, 86400, 0, false),
+  ('plateforme.essai_plafond', 'plateforme', 'urgente', true, false, 0, 86400, 0, false)
 on conflict (type) do update set categorie = excluded.categorie, urgence = excluded.urgence, push = excluded.push, email = excluded.email,
   fenetre = excluded.fenetre, ttl = excluded.ttl, absence = excluded.absence, groupe_type = excluded.groupe_type;
 

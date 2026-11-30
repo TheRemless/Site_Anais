@@ -104,7 +104,15 @@ const sansIp = await deposer({ email: "sans-ip@example.invalid" }, null);
 ok(sansIp.resultat === "ecrite", "sans IP connue, seuls l'e-mail et le plafond comptent");
 await db.exec("update essai_reglages set plafond_jour = (select count(*) from demandes_essai where cree_le > now() - interval '24 hours')");
 const plafond = await deposer({ email: "tard@example.invalid" }, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
-ok(plafond.resultat === "plafond", "plafond global du jour atteint : plafond, rien d'écrit");
+ok(plafond.resultat === "plafond" && plafond.alerter === true, "plafond global du jour atteint : plafond, rien d'écrit, et alerte à l'éditeur au premier refus (R393-02)");
+const plafond2 = await deposer({ email: "tard2@example.invalid" }, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc");
+const cpt = await un("select refus_plafond, leurres, compteurs_depuis from essai_reglages");
+ok(plafond2.resultat === "plafond" && plafond2.alerter === false && cpt.refus_plafond === 2 && cpt.compteurs_depuis, "second refus : pas de seconde alerte, le compteur dit 2");
+await db.exec("update essai_reglages set compteurs_depuis = now() - interval '25 hours'");
+const plafond3 = await deposer({ email: "tard3@example.invalid" }, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbd");
+ok(plafond3.alerter === true && (await un("select refus_plafond from essai_reglages")).refus_plafond === 1, "fenêtre de 24 heures passée : compteur remis à 1, nouvelle alerte");
+ok((await service("select noter_essai('leurre') r")).rows[0].r === false && (await un("select leurres from essai_reglages")).leurres === 1, "un leurre se compte sans alerte (R393-14)");
+ok(!(await service("select noter_essai('autre')")).ok, "un genre de refus inconnu est refusé");
 await db.exec("update essai_reglages set plafond_jour = 30, ouvert = false");
 ok((await deposer({ email: "ferme@example.invalid" }, "cccccccccccccccccccccccccccccccc")).resultat === "fermee", "formulaire fermé : fermee");
 await db.exec("update essai_reglages set ouvert = true");
@@ -139,7 +147,7 @@ for (const [geste, sql] of [["lire", "select * from demandes_essai"], ["écrire"
   const r = await anon(sql);
   ok(!r.ok, `anon ne peut pas ${geste} (${r.err || "accepté"})`);
 }
-for (const f of ["select deposer_demande_essai('{}'::jsonb, null, gen_random_uuid())", "select essai_config()", "select essai_turnstile()", "select purger_demandes_essai()", "select essai_poser_turnstile('0x4AAAAAAAsite', '0x4AAAAAAAsecret')"]) {
+for (const f of ["select deposer_demande_essai('{}'::jsonb, null, gen_random_uuid())", "select essai_config()", "select essai_turnstile()", "select purger_demandes_essai()", "select noter_essai('plafond')", "select essai_poser_turnstile('0x4AAAAAAAsite', '0x4AAAAAAAsecret')"]) {
   ok(!(await anon(f)).ok, `anon : ${f.split("(")[0].replace("select ", "")} refusée`);
 }
 
@@ -158,7 +166,7 @@ for (const u of ["employe", "anais", "marc", "ancien"]) {
   const regMaj = await comme(u, "update essai_reglages set ouvert = false");
   ok(regMaj.ok && regMaj.n === 0, `${qui} : ne change pas les réglages`);
   ok(!(await comme(u, "select essai_poser_turnstile('0x4AAAAAAAsite', '0x4AAAAAAAsecret')")).ok, `${qui} : ne pose pas la clé Turnstile`);
-  for (const f of ["select deposer_demande_essai('{}'::jsonb, null, gen_random_uuid())", "select essai_config()", "select essai_turnstile()", "select purger_demandes_essai()"]) ok(!(await comme(u, f)).ok, `${qui} : ${f.split("(")[0].replace("select ", "")} refusée`);
+  for (const f of ["select deposer_demande_essai('{}'::jsonb, null, gen_random_uuid())", "select essai_config()", "select essai_turnstile()", "select purger_demandes_essai()", "select noter_essai('plafond')"]) ok(!(await comme(u, f)).ok, `${qui} : ${f.split("(")[0].replace("select ", "")} refusée`);
 }
 ok((await un("select count(*)::int n from demandes_essai")).n === n && (await un("select ouvert from essai_reglages")).ouvert === true, "rien n'a changé après ces essais");
 
@@ -217,6 +225,8 @@ ok(!(await q("select id from demandes_essai where id = $1", [vieux[3]])).length,
 console.log("== Notification ==");
 const t = await un("select * from notifications_types where type = 'plateforme.essai_demande'");
 ok(t && t.categorie === "plateforme" && t.push === true && t.email === false, "le type plateforme.essai_demande est au catalogue de la base");
+const tp = await un("select * from notifications_types where type = 'plateforme.essai_plafond'");
+ok(tp && tp.categorie === "plateforme" && tp.urgence === "urgente" && tp.email === false, "le type plateforme.essai_plafond aussi (R393-02)");
 const notif = await service(`select notifier($1, 'plateforme.essai_demande', '{"plateforme": true}'::jsonb, '{"textes": {"fr": {"titre": "Nouvelle demande d''essai", "corps": "Une agence demande un essai."}, "en": {"titre": "New trial request", "corps": "An agency is asking for a trial."}}, "lien": "#/demandes-essai"}'::jsonb, 'essai:x', 'essais') r`, [ZWALD]);
 ok(notif.ok && notif.rows[0].r.creees === 1, "notifier() pour l'éditeur : une notification, pour le seul éditeur actif" + (notif.ok ? "" : ` (${notif.err})`));
 const recue = await q("select user_id, titre, corps from notifications where type = 'plateforme.essai_demande'");
@@ -227,7 +237,7 @@ const avantRetour = (await un("select count(*)::int n from vault.secrets")).n;
 await db.exec(lire(R));
 await db.exec(lire(R));
 ok((await un("select to_regclass('public.demandes_essai') t")).t === null && (await un("select to_regclass('public.essai_reglages') t")).t === null, "le retour, rejoué deux fois, retire les deux tables");
-ok((await un("select count(*)::int n from pg_proc where proname in ('deposer_demande_essai','purger_demandes_essai','essai_config','essai_turnstile','essai_poser_turnstile','demande_essai_suivre','essai_reglages_dater')")).n === 0, "et ses sept fonctions");
+ok((await un("select count(*)::int n from pg_proc where proname in ('deposer_demande_essai','purger_demandes_essai','essai_config','essai_turnstile','essai_poser_turnstile','demande_essai_suivre','essai_reglages_dater','noter_essai')")).n === 0, "et ses huit fonctions");
 ok((await un("select count(*)::int n from vault.secrets")).n === avantRetour - 1, "la clé Turnstile du formulaire quitte Vault");
 ok(!!(await un("select 1 x from notifications_types where type = 'plateforme.essai_demande'")), "le type de notification reste tant qu'une notification l'utilise");
 await db.exec("delete from notifications where type = 'plateforme.essai_demande'");

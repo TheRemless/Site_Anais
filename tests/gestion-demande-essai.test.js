@@ -15,7 +15,8 @@ const cle = () => crypto.randomUUID();
 const demande = (o = {}) => ({ nom: "Personne Fictive", agence: "Agence Fictive", email: "prospect@example.invalid", telephone: "+66 81 234 5678", whatsapp: true, pays: "TH", activite: "tour_agency", personnes: 4, message: "Bonjour", langue: "fr", consentement: true, cle: cle(), site_web: "", turnstile_token: "jeton-ok", ...o });
 
 // Base factice : les quatre RPC de la fonction. `depot` imite deposer_demande_essai (clé d'envoi, 2 par adresse, 3 par appareil).
-function monde({ config = { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAsite", turnstile: true }, secret = "0x4AAAAAAAsecret", pannes = {}, cloudflare = null } = {}) {
+function monde({ config = { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAsite", turnstile: true }, secret = "0x4AAAAAAAsecret", pannes = {}, cloudflare = null, plafond = Infinity } = {}) {
+  let refusPlafond = 0;
   const lignes = [];
   const appels = { rpc: [], cloudflare: [], notifier: [], journal: [] };
   const rpc = async (nom, p) => {
@@ -28,6 +29,7 @@ function monde({ config = { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAs
       if (lignes.some((l) => l.cle === p.p_cle)) return { data: { resultat: "deja_recue" }, error: null };
       if (p.p_ip && lignes.filter((l) => l.ip === p.p_ip).length >= 3) return { data: { resultat: "quota_ip" }, error: null };
       if (lignes.filter((l) => l.demande.email === p.p_demande.email).length >= 2) return { data: { resultat: "quota_email" }, error: null };
+      if (lignes.length >= plafond) return { data: { resultat: "plafond", alerter: (refusPlafond += 1) === 1 }, error: null };
       const id = crypto.randomUUID();
       lignes.push({ id, cle: p.p_cle, ip: p.p_ip, demande: p.p_demande });
       return { data: { resultat: "ecrite", id }, error: null };
@@ -196,6 +198,18 @@ test("clé Turnstile illisible dans Vault : « indisponible », jamais « vérif
     assert.deepEqual(r.corps, { erreur: "indisponible" });
     assert.equal(m.lignes.length, 0);
   }
+});
+
+test("R393-02 : premier refus « plafond » de la fenêtre : l'éditeur est prévenu une fois, sans donnée personnelle", async () => {
+  const m = monde({ plafond: 2 });
+  const codes = [];
+  for (let i = 0; i < 5; i++) codes.push((await poster(m.gerer, demande({ email: `p${i}@example.invalid` }), { ip: `198.51.100.${i}` })).status);
+  assert.deepEqual(codes, [200, 200, 429, 429, 429]);
+  const alertes = m.appels.notifier.filter((n) => n.type === "plateforme.essai_plafond");
+  assert.equal(alertes.length, 1, "une seule alerte pour trois refus");
+  assert.deepEqual(alertes[0].cible, { plateforme: true });
+  const textes = JSON.stringify([alertes[0].texte("fr"), alertes[0].texte("en")]);
+  for (const v of ["p2@", "p3@", "Fictive", "+66", "198.51"]) assert.ok(!textes.includes(v), v);
 });
 
 test("champ leurre rempli : réponse « reçue », rien d'écrit, rien demandé à Cloudflare", async () => {

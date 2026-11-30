@@ -1645,7 +1645,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       verifie(await sb.from("demandes_essai").delete().eq("id", id).select("id"));
     },
     async reglagesEssai() {
-      return verifie(await sb.from("essai_reglages").select("ouvert, delai_jours, plafond_jour, turnstile_cle_site, turnstile_secret_id").maybeSingle());
+      return verifie(await sb.from("essai_reglages").select("ouvert, delai_jours, plafond_jour, turnstile_cle_site, turnstile_secret_id, refus_plafond, leurres, compteurs_depuis").maybeSingle());
     },
     async reglerEssai({ ouvert, delai_jours, plafond_jour }) {
       return verifie(await sb.from("essai_reglages").update({ ouvert, delai_jours, plafond_jour }).eq("id", true).select("ouvert, delai_jours, plafond_jour").single());

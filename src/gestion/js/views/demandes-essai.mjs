@@ -130,6 +130,11 @@ function reglages(r) {
       enregistrer.disabled = false;
     }
   });
+  // Refus silencieux de la fenêtre de 24 heures en cours (R393-02, R393-14) : le formulaire n'écrit rien, l'éditeur les voit ici.
+  const fenetre = r.compteurs_depuis && Date.now() - Date.parse(r.compteurs_depuis) < 24 * 3600 * 1000;
+  const refus = fenetre
+    ? tr("Depuis le {date} : {plafond} refusées par le plafond du jour, {leurres} avec le champ caché rempli (robot ou remplissage automatique).", { date: dateHeure(r.compteurs_depuis), plafond: r.refus_plafond || 0, leurres: r.leurres || 0 })
+    : tr("Aucune demande refusée par le plafond ni par le champ caché depuis 24 heures.");
   const pose = !!(r.turnstile_cle_site && r.turnstile_secret_id);
   const etatCle = h("p", { class: "aide", role: "status" }, pose ? tr("Vérification anti-robot : clés posées.") : tr("Vérification anti-robot : aucune clé. Le formulaire public reste fermé tant que les deux clés ne sont pas posées."));
   const cleSite = h("input", { id: "essai-r-site", type: "text", autocomplete: "off", spellcheck: "false", value: r.turnstile_cle_site || "" });
@@ -168,6 +173,7 @@ function reglages(r) {
     h("label", { class: "case" }, ouvert, tr("Formulaire ouvert")),
     champ(tr("Délai de rappel annoncé (jours ouvrés)"), delai, tr("Le prospect lit ce délai après l'envoi.")),
     champ(tr("Demandes acceptées par 24 heures, toutes adresses confondues"), plafond),
+    h("p", { class: "aide", role: "status" }, refus),
     h("div", { class: "actions gauche" }, enregistrer),
     h("h3", null, tr("Vérification anti-robot (Cloudflare Turnstile)")),
     etatCle,

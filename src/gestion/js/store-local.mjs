@@ -2368,7 +2368,7 @@ export function creer() {
     },
     async reglagesEssai() {
       if (!utilisateur.plateforme) return null;
-      return { ouvert: true, delai_jours: 2, plafond_jour: 30, turnstile_cle_site: null, turnstile_secret_id: null, ...(data.essai_reglages || {}) };
+      return { ouvert: true, delai_jours: 2, plafond_jour: 30, turnstile_cle_site: null, turnstile_secret_id: null, refus_plafond: 0, leurres: 0, compteurs_depuis: null, ...(data.essai_reglages || {}) };
     },
     async reglerEssai({ ouvert, delai_jours, plafond_jour }) {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));

@@ -8,7 +8,7 @@
 //   formulaire ouvert et clé Turnstile posée (sinon « fermee ») ; jeton Turnstile vérifié chez Cloudflare sur le nom d'hôte de l'outil (absent,
 //   faux, expiré, déjà servi ou Cloudflare injoignable : refusé) ; sel posé ; dépôt en base avec ses quotas (deposer_demande_essai).
 // Jamais dans un journal : l'IP, l'e-mail, le nom ou tout autre champ saisi. Seuls des codes d'erreur y vont.
-import { TAILLE_MAX, REPONSES, reponseInvalide, reponseDepot, lireDemande, origineAdmise, lireOrigines, jetonValide, configPublique, texteNotification } from "./calc.js";
+import { TAILLE_MAX, REPONSES, reponseInvalide, reponseDepot, lireDemande, origineAdmise, lireOrigines, jetonValide, configPublique, texteNotification, texteAlertePlafond } from "./calc.js";
 import { adresseIP } from "../demande-site/calc.js";
 import { notifier as notifierParDefaut } from "../_socle/notifier.js";
 
@@ -88,11 +88,17 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
     }
   }
 
-  async function prevenir(db, id) {
+  async function prevenir(db, options) {
     const { data: org, error } = await db.rpc("organisation_editrice");
     if (error || !org) return void journal.error("demande-essai : organisation éditrice introuvable", error?.code || "vide");
-    await notifier(db, { organisation: org, type: "plateforme.essai_demande", cible: { plateforme: true }, texte: texteNotification, lien: "#/demandes-essai", cleUnique: `essai:${id}`, cleGroupe: "essais" });
+    await notifier(db, { organisation: org, cible: { plateforme: true }, lien: "#/demandes-essai", ...options });
   }
+  // Après la réponse quand la plateforme le permet : le prospect n'attend ni le distributeur ni la base.
+  const ensuite = async (promesse, code) => {
+    const envoi = promesse.catch((err) => journal.error("demande-essai : " + code, String(err?.code || "")));
+    if (attendre) attendre(envoi);
+    else await envoi;
+  };
 
   return async function gerer(req) {
     const origine = req.headers.get("origin");
@@ -146,12 +152,9 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
       const { data, error } = await db.rpc("deposer_demande_essai", { p_demande: lu.demande, p_ip: ipEmpreinte, p_cle: lu.cle });
       if (error) throw Object.assign(new Error("depot"), { code: error.code || "" });
       const resultat = data && data.resultat;
-      if (resultat === "ecrite" && data.id) {
-        // La notification part après la réponse : le prospect n'attend pas le distributeur.
-        const envoi = prevenir(db, data.id).catch((err) => journal.error("demande-essai : notification non envoyée", String(err?.code || "")));
-        if (attendre) attendre(envoi);
-        else await envoi;
-      }
+      if (resultat === "ecrite" && data.id) await ensuite(prevenir(db, { type: "plateforme.essai_demande", texte: texteNotification, cleUnique: `essai:${data.id}`, cleGroupe: "essais" }), "notification non envoyée");
+      // Premier refus « plafond » de la fenêtre de 24 heures : l'éditeur le sait tout de suite (R393-02). Le compteur est déjà tenu en base.
+      if (resultat === "plafond" && data.alerter === true) await ensuite(prevenir(db, { type: "plateforme.essai_plafond", texte: texteAlertePlafond, cleUnique: `essai-plafond:${new Date().toISOString().slice(0, 13)}` }), "alerte de plafond non envoyée");
       return repondre(reponseDepot(resultat), origine);
     } catch (err) {
       journal.error("demande-essai : dépôt impossible", String(err?.code || ""));

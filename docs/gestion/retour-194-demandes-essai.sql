@@ -14,6 +14,7 @@ begin
 end
 $$;
 drop function if exists deposer_demande_essai(jsonb, text, uuid);
+drop function if exists noter_essai(text);
 drop function if exists purger_demandes_essai();
 drop function if exists essai_turnstile();
 drop function if exists essai_config();
@@ -22,7 +23,7 @@ drop table if exists essai_reglages;
 drop function if exists essai_reglages_dater();
 drop table if exists demandes_essai;
 drop function if exists demande_essai_suivre();
-delete from notifications_types t where t.type = 'plateforme.essai_demande'
+delete from notifications_types t where t.type in ('plateforme.essai_demande', 'plateforme.essai_plafond')
   and not exists (select 1 from notifications n where n.type = t.type);
 
 commit;

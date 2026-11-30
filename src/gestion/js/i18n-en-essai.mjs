@@ -82,6 +82,8 @@ export const EN_ESSAI = {
   "Demande effacée.": "Request deleted.",
   "Effacement impossible : {message}": "Could not delete: {message}",
   "Réglages du formulaire": "Form settings",
+  "Depuis le {date} : {plafond} refusées par le plafond du jour, {leurres} avec le champ caché rempli (robot ou remplissage automatique).": "Since {date}: {plafond} refused by the daily cap, {leurres} with the hidden field filled in (robot or autofill).",
+  "Aucune demande refusée par le plafond ni par le champ caché depuis 24 heures.": "No request refused by the cap or the hidden field in the last 24 hours.",
   "Formulaire ouvert": "Form open",
   "Délai de rappel annoncé (jours ouvrés)": "Call-back time shown (working days)",
   "Le prospect lit ce délai après l'envoi.": "The prospect reads this time after sending.",

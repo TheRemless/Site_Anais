@@ -135,6 +135,12 @@ export function configPublique(cfg) {
   return { pret, delai_jours: delai, cle_site: pret ? c.cle_site : null };
 }
 
+// Alerte à l'éditeur au premier refus « plafond » d'une fenêtre de 24 heures (R393-02) : un fait, aucune donnée saisie.
+export const texteAlertePlafond = (langue) =>
+  langue === "en"
+    ? { titre: "Trial form: daily cap reached", corps: "The trial request form refuses new requests until the 24-hour window ends. Open Trial requests to check them, delete robot requests or raise the cap.", titre_push: "Trial form: daily cap reached", corps_push: "Open Gestion to check it." }
+    : { titre: "Formulaire d'essai : plafond du jour atteint", corps: "Le formulaire refuse les nouvelles demandes jusqu'à la fin de la fenêtre de 24 heures. Ouvrez Demandes d'essai pour les vérifier, effacer celles d'un robot ou relever le plafond.", titre_push: "Formulaire d'essai : plafond atteint", corps_push: "Ouvrez Gestion pour le vérifier." };
+
 // Notification à l'éditeur : aucune donnée personnelle (ni nom, ni agence, ni e-mail, ni téléphone, ni pays), seulement le fait.
 export const texteNotification = (langue) =>
   langue === "en"
