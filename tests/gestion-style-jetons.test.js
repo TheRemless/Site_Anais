@@ -112,3 +112,9 @@ test("anglais : chaque texte du lot a sa traduction, branchée par une seule lig
   const cles = [...mouvement.matchAll(/\btr\("((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
   assert.deepEqual(cles.filter((k) => !(k in EN)), []);
 });
+
+// R389-01 : la classe .sous de l'interface (pas de 4 px) ne déplace pas le bloc « Montant reçu » de la facture imprimée et du PDF.
+test("documents : .sheet .lignes.sous garde sa marge de 6 px, quoi que devienne .sous dans l'interface", () => {
+  const doc = fs.readFileSync(path.join(__dirname, "..", "src/gestion/css/document.css"), "utf8");
+  assert.match(doc, /\.sheet \.lignes\.sous \{ margin-top: 6px; \}/);
+});
