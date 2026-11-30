@@ -104,9 +104,10 @@ test("champ de fichier : formats, poids et refus", async () => {
   assert.equal(refusFichier({ name: "sauvegarde.JSON", type: "", size: 10 }, { accept: "application/json,.json" }), null);
 });
 
-test("anglais : chaque texte du lot a sa traduction, branchée par une seule ligne en fin de i18n-en.mjs", async () => {
+test("anglais : chaque texte du lot a sa traduction, branchée par une seule ligne de i18n-en.mjs", async () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "src/gestion/js/i18n-en.mjs"), "utf8").trim().split("\n");
-  assert.match(src[src.length - 1], /^import \{ EN_STYLE \} from "\.\/i18n-en-style\.mjs"; for /);
+  // Une seule ligne, n'importe où dans le fichier : les autres lots ajoutent les leurs après (R389-04).
+  assert.equal(src.filter((l) => /^import \{ EN_STYLE \} from "\.\/i18n-en-style\.mjs"; for /.test(l)).length, 1);
   const { EN } = await import("../src/gestion/js/i18n-en.mjs");
   const mouvement = fs.readFileSync(path.join(__dirname, "..", "src/gestion/js/mouvement.mjs"), "utf8");
   const cles = [...mouvement.matchAll(/\btr\("((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
