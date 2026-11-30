@@ -5,6 +5,7 @@ import { formatMontant, formatDate, aujourdhui, acompteDu, echeanceAcompte, tota
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
 import { contenuLocale } from "./facture-locale.mjs";
+import { blocChampsPropres, ficheChampsPropres } from "./champs.mjs";
 import { langueClient } from "../operations-calc.mjs";
 import { selecteurClient } from "./selecteur-client.mjs";
 import { ouvrirFicheClientModal, peutModifierFiche } from "./clients.mjs";
@@ -372,6 +373,8 @@ function ficheDossierVue(id) {
     const aideRef = refBloquee ? tr("Document déjà envoyé : le numéro ne change plus.") : null;
     // Apporteur d'affaires (migration 68) : Secret et Taxi seulement, quand l'entreprise a une fiche apporteur.
     const apporteur = excursions ? champApporteur(d) : null;
+    // Champs de l'agence (migration 187) : après la grille du dossier, seulement si l'organisation en a.
+    const propresD = blocChampsPropres("dossier", d, { ancre: respSel, position: "apres" });
     const fermer = modal(
       tr("Modifier le dossier"),
       h(
@@ -385,8 +388,9 @@ function ficheDossierVue(id) {
               toast(tr("Cette référence existe déjà."), true);
               return;
             }
+            if (!propresD.verifier()) return;
             ficheModifiee = false;
-            await modifier("dossiers", d.id, excursions ? { client_id: selClient.valeur || d.client_id, ref: ref.value.trim(), responsable_id: respSel.value || null, ...patchApporteur(apporteur, d) } : { client_id: selClient.valeur || d.client_id, pays: pays.value.trim(), date_depart: depart.value || null, date_retour: retour.value || null, accepte_le: accepte.value || null, ref: ref.value.trim(), responsable_id: respSel.value || null });
+            await modifier("dossiers", d.id, { ...(excursions ? { client_id: selClient.valeur || d.client_id, ref: ref.value.trim(), responsable_id: respSel.value || null, ...patchApporteur(apporteur, d) } : { client_id: selClient.valeur || d.client_id, pays: pays.value.trim(), date_depart: depart.value || null, date_retour: retour.value || null, accepte_le: accepte.value || null, ref: ref.value.trim(), responsable_id: respSel.value || null }), ...propresD.valeurs() });
             fermer();
             toast(tr("Dossier modifié."));
             rafraichir();
@@ -663,6 +667,8 @@ function ficheDossierVue(id) {
     },
   });
   notes.value = d.notes || "";
+  // Champs de l'agence (migration 187) : leur lecture, avant les notes internes, seulement si l'organisation en a.
+  ficheChampsPropres("dossier", d, { ancre: notes });
 
   // ---- Résumé : l'essentiel du dossier d'un coup d'œil ------------------------------------------------------------
   // Chaque chiffre vient de resumeDossier (total, reçu, reste, sur place) ou de commissionsARecevoir (commissions) : rien n'est recalculé ici.

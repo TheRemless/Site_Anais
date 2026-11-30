@@ -4823,3 +4823,7 @@ import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // text
 // Mémoire de l'assistant (migration 186) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
 for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;
+
+// Import de tableurs et champs de l'agence (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_IMPORT } from "./i18n-en-import.mjs";
+for (const [k, v] of Object.entries(EN_IMPORT)) if (!(k in EN)) EN[k] = v;
