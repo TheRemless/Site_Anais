@@ -104,6 +104,11 @@ const sansNouvelles = (o) => {
   for (const k of [...NOUVELLES, "images_stockage"]) delete c[k];
   if (c.dossier) delete c.dossier.moyens_attente;
   if (c.textes) c.textes.variantes = c.textes.variantes.map(({ traduction_depart, ...v }) => v);
+  // R394-07 (lot L7) : le défaut vide du WhatsApp de la responsable s'appelle whatsapp_responsable ; une valeur écrite garde son ancienne clé.
+  if (c.voucher && "whatsapp_responsable" in c.voucher) {
+    if (!("whatsapp_anais" in c.voucher)) c.voucher.whatsapp_anais = c.voucher.whatsapp_responsable;
+    delete c.voucher.whatsapp_responsable;
+  }
   return c;
 };
 const apres = {};
