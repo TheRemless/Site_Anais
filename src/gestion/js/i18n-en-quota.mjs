@@ -57,6 +57,7 @@ export const EN_QUOTA = {
   "Service d'IA occupé": "AI service busy",
   "Somme du coût estimé des appels du jour (heure de Bangkok), d'après les jetons notés dans le journal et le prix du modèle qui a répondu. La facture du fournisseur d'IA fait foi.": "Sum of the estimated cost of today's calls (Bangkok time), from the tokens in the log and the price of the model that answered. The AI provider's invoice is what counts.",
   "Une limite laissée vide garde la valeur du serveur. Un plafond à 0 arrête l'IA de l'organisation.": "A limit left empty keeps the server value. A cap of 0 stops AI for the organisation.",
+  "Usage et qualité. Le journal ne garde jamais le message ni la réponse.": "Usage and quality. The log never keeps the message or the reply.",
   "Utilisé": "Used",
   "Visible par l'éditeur du logiciel seulement. Chaque agence ne voit que son pourcentage, jamais un montant.": "Visible to the software publisher only. Each agency only sees its percentage, never an amount.",
   "reprise": "carried over",

@@ -2535,6 +2535,13 @@ export function creer() {
 
   // Le quota d'une organisation de démonstration et sa dépense du mois, comptée dans le fuseau de l'organisation.
   function quotaDemo(org) {
+    // Le journal fictif naît à la première lecture (comme dans assistantSuivi) : le quota le compte dès l'ouverture de l'écran.
+    if (!data.assistant_journal) {
+      const { lignes, retouches } = journalAssistantDemo({ entites: data.entites, profils: data.profils, ajd: aujourdhui() });
+      data.assistant_journal = lignes;
+      data.assistant_retouches = [...(data.assistant_retouches || []), ...retouches];
+      sauve();
+    }
     const o = data.organisations.find((x) => x.id === org) || {};
     const fuseau = o.fuseau || "UTC";
     const moisDe = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit" }).format(new Date(iso)).slice(0, 7);

@@ -41,6 +41,7 @@ export function vueAssistantSuivi() {
   const q = new URLSearchParams(location.hash.includes("?") ? location.hash.slice(location.hash.indexOf("?") + 1) : "");
   const entiteId = suivies.some((e) => e.id === q.get("e")) ? q.get("e") : null;
   const corps = h("div", { class: "st-corps", "aria-live": "polite" });
+  const sousTitre = h("p", { class: "sous" }, tr("Coût, usage et qualité. Le journal ne garde jamais le message ni la réponse."));
   const choix =
     suivies.length > 1
       ? h("div", { class: "champ st-entreprise" }, h("label", { for: "as-entreprise" }, tr("Entreprise")), h("select", { id: "as-entreprise", onchange: (e) => (location.hash = e.target.value ? `#/assistant?e=${e.target.value}` : "#/assistant") }, h("option", { value: "" }, tr("Toutes les entreprises")), suivies.map((e) => h("option", { value: e.id, selected: e.id === entiteId }, e.nom))))
@@ -62,6 +63,7 @@ export function vueAssistantSuivi() {
         ids.length && etat.store.agentApprentissages ? etat.store.agentApprentissages(entiteId ? [entiteId] : ids) : null,
       ]);
       if (Array.isArray(lignesQuota)) r.lignes = lignesQuota;
+      if (!enDollars) sousTitre.textContent = tr("Usage et qualité. Le journal ne garde jamais le message ni la réponse.");
       const editeurBloc = editeur ? blocQuotaEditeur() : null;
       if (!ids.length) return void vider(corps).append(editeurBloc);
       const S = suiviAssistant({ ...r, jour, entites: suivies, entiteId });
@@ -76,7 +78,7 @@ export function vueAssistantSuivi() {
   return h(
     "div",
     { class: "st assistant-suivi", "data-titre": tr("Suivi de l'assistant"), "data-large": "1" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Suivi de l'assistant")), h("p", { class: "sous" }, tr("Coût, usage et qualité. Le journal ne garde jamais le message ni la réponse."))), h("a", { class: "bouton secondaire petit", href: "#/reglages" }, tr("Réglages"))),
+    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Suivi de l'assistant")), sousTitre), h("a", { class: "bouton secondaire petit", href: "#/reglages" }, tr("Réglages"))),
     choix,
     corps
   );
@@ -187,12 +189,14 @@ function blocQuota(Q) {
     grande: true,
   });
   if (Q.alerte) t.classList.add("as-alerte");
-  t.append(barre, h("p", { class: `as-credit-reste${Q.atteint ? " atteint" : ""}` }, pluriel(Q.demandes, N_("{n} demande ce mois-ci"), N_("{n} demandes ce mois-ci"))));
+  // Dans la zone intérieure de la tuile (sa marge) : la barre et la ligne ne touchent pas le bord.
+  (t.querySelector(".st-tuile-lien") || t).append(barre, h("p", { class: `as-credit-reste${Q.atteint ? " atteint" : ""}` }, pluriel(Q.demandes, N_("{n} demande ce mois-ci"), N_("{n} demandes ce mois-ci"))));
   return h("section", { class: "st-bloc as-credit" }, titre, grilleTuiles([t]), Q.atteint ? contactNoeud(Q.contact) : null);
 }
 function contactNoeud(c) {
   if (!c) return null;
-  return h("p", { class: "aide" }, tr("Pour relever le quota, contactez l'éditeur du logiciel."), " ", c.lien ? h("a", { href: c.lien, rel: "noopener", target: c.lien.startsWith("https:") ? "_blank" : null }, c.libelle) : c.libelle);
+  // Le lien prend la forme d'un bouton secondaire : une cible de 44 px au doigt.
+  return h("div", { class: "as-quota-contact" }, h("p", { class: "aide" }, tr("Pour relever le quota, contactez l'éditeur du logiciel."), c.lien ? null : ` ${c.libelle}`), c.lien ? h("a", { class: "bouton secondaire petit", href: c.lien, rel: "noopener", target: c.lien.startsWith("https:") ? "_blank" : null }, c.libelle) : null);
 }
 
 // ---- Crédit du mois (migration 54) -------------------------------------------------------------------------------------------
