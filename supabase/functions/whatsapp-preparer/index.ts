@@ -6,6 +6,7 @@
 // automatique (whatsapp/reponse.ts, preparerALaDemande).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { preparerALaDemande } from "../whatsapp/reponse.ts";
+import { organisationDuCompte, verifierOptions } from "../_socle/options.js";
 
 const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim());
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +36,10 @@ Deno.serve(async (req) => {
   const sb = createClient(URL_SB, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: autorisation } }, auth: { persistSession: false } });
   const { data: qui } = await sb.auth.getUser();
   if (!qui?.user) return json({ erreur: "non_connecte" }, 401);
+  // Options « whatsapp » et « assistant » (lot L8, migration 162), lues avec la session : avant la conversation et tout appel à Claude.
+  const org = await organisationDuCompte(sb, qui.user.id);
+  const verrou = org.ok ? await verifierOptions(sb, { organisationId: org.organisation }, ["whatsapp", "assistant"]) : { ok: false, statut: 500, corps: { erreur: "base" } };
+  if (!verrou.ok) return json(verrou.corps, verrou.statut);
   // Lue avec la session : une conversation que la personne ne peut pas lire n'existe pas pour elle.
   const { data: conv, error } = await sb.from("whatsapp_conversations").select("id").eq("id", id).maybeSingle();
   if (error) return json({ erreur: "base" }, 500);

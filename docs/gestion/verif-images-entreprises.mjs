@@ -5,6 +5,7 @@
 //  * reprise : les réglages de ZTP, Secret et Taxi, complétés par le code du lot, restent ceux d'avant le lot
 //    (tests/instantanes/zwald-reglages-l3.json), avec les clés nouvelles aux valeurs de js/demo-anais.mjs ;
 //  * les images « assets/… » de Zwald reçoivent leur référence Storage, le champ garde l'ancien chemin ;
+//  * le SQL écrit ce qu'écrit repriseZwald sur chaque variante partielle, une entreprise de Zwald sans ligne de réglages en reçoit une ;
 //  * la migration se rejoue sans effet, une autre organisation n'est pas touchée, le retour retire ce que la migration a ajouté.
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-images-entreprises.mjs
 import { PGlite } from "@electric-sql/pglite";
@@ -135,8 +136,53 @@ ok(secret2.taux.eur === 2 && secret2.taux.thb === 40.54, "rejouée : une valeur 
 ok(isDeepStrictEqual(await reglagesDe("ztp"), apres.ztp), "rejouée : ZTP inchangé");
 ok((await un("select count(*)::int n from pg_policies where schemaname = 'storage' and policyname like 'images : %'")).n === 4, "rejouée : quatre politiques, pas de doublon");
 
+// ---- Variantes partielles et entreprise sans ligne de réglages, par le SQL (R395-03, R395-10) -------------------------------------
+// Chaque variante est posée sur une entreprise de Zwald de test, la migration est rejouée, et le SQL doit écrire ce qu'écrit repriseZwald.
+const variantes = [];
+for (const slug of ["ztp", "secret", "taxi"]) {
+  const brut = INSTANTANE.brut[slug];
+  variantes.push([`${slug} brut`, brut], [`${slug} vide`, {}], [`${slug} façon de travailler seule`, brut.fonctionnement ? { fonctionnement: brut.fonctionnement } : {}]);
+  for (const k of Object.keys(brut)) {
+    const { [k]: _, ...sans } = structuredClone(brut);
+    variantes.push([`${slug} sans ${k}`, sans]);
+    if (brut[k] && typeof brut[k] === "object" && !Array.isArray(brut[k])) for (const k2 of Object.keys(brut[k])) {
+      const c = structuredClone(brut);
+      delete c[k][k2];
+      variantes.push([`${slug} sans ${k}.${k2}`, c]);
+    }
+  }
+}
+const hex = (n) => n.toString(16).padStart(12, "0");
+for (const [i, [, valeur]] of variantes.entries()) {
+  const eid = `00000000-0000-4000-8000-${hex(0xc000 + i)}`;
+  await db.query("insert into entites (id, slug, nom, organisation_id) values ($1, $2, $3, $4)", [eid, `variante-${i}`, `Variante ${i}`, ZWALD]);
+  await db.query("insert into reglages (entite_id, valeur) values ($1, $2)", [eid, JSON.stringify(valeur)]);
+}
+const SANS_LIGNE = "00000000-0000-4000-8000-00000000cfff";
+await db.query("insert into entites (id, slug, nom, organisation_id) values ($1, 'sans-reglages', 'Sans réglages', $2)", [SANS_LIGNE, ZWALD]);
+await db.exec(lire("migration-171-images-entreprises.sql"));
+let differentes = [];
+for (const [i, [nom, valeur]] of variantes.entries()) {
+  const sql = (await un("select valeur v from reglages where entite_id = $1", [`00000000-0000-4000-8000-${hex(0xc000 + i)}`])).v;
+  delete sql.images_stockage;
+  if (!isDeepStrictEqual(sql, repriseZwald(structuredClone(valeur)))) differentes.push(nom);
+}
+ok(variantes.length > 60 && differentes.length === 0, `${variantes.length} variantes partielles : le SQL écrit ce qu'écrit repriseZwald${differentes.length ? " (écarts : " + differentes.join(", ") + ")" : ""}`);
+const sansLigne = await un("select valeur v from reglages where entite_id = $1", [SANS_LIGNE]);
+const sansLigneSql = sansLigne ? structuredClone(sansLigne.v) : null;
+if (sansLigneSql) delete sansLigneSql.images_stockage;
+ok(!!sansLigne && isDeepStrictEqual(sansLigneSql, repriseZwald({})), "une entreprise de Zwald sans ligne de réglages reçoit une ligne et la reprise entière");
+const complete = completerReglages(sansLigne && sansLigne.v);
+ok(complete.taux.eur === 1.058 && complete.listes.devises.includes("CHF") && complete.apparence.couleur === "#0b9999" && complete.exemples === "lanta", "sans ligne : taux, devises, couleur et exemples de Zwald, pas les valeurs neutres");
+ok(!(await un("select 1 x from reglages r join entites e on e.id = r.entite_id where e.organisation_id = $1 and e.id not in (select entite_id from reglages)", [AUTRE])), "une autre organisation ne reçoit aucune ligne");
+
 // ---- Retour ----------------------------------------------------------------------------------------------------------------------
+// Secret : une règle changée dans Réglages après la migration et une sous-clé ajoutée plus tard à « options » restent (R395-08).
+await db.query(`update reglages set valeur = jsonb_set(jsonb_set(valeur, '{paiement_chauffeur,frais_pct}', '5'), '{options,autre}', 'true') where entite_id = $1`, [ent.secret]);
 await db.exec(lire("retour-171-images-entreprises.sql"));
+const secretRetour = await reglagesDe("secret");
+ok(secretRetour.paiement_chauffeur && secretRetour.paiement_chauffeur.frais_pct === 5 && secretRetour.options && secretRetour.options.autre === true, "retour : une valeur changée après la migration reste");
+ok(!("bandeau_site" in secretRetour) && !("exemples" in secretRetour) && !("moyens_attente" in (secretRetour.dossier || {})), "retour : les clés restées à la valeur de la reprise sont retirées");
 ok((await un("select count(*)::int n from pg_policies where schemaname = 'storage' and policyname like 'images : %'")).n === 0, "retour : politiques retirées");
 ok(!(await un("select 1 x from pg_proc where proname = 'entite_de_l_image'")), "aucune fonction ouverte aux connectés ajoutée, ni avant ni après le retour");
 const ztpRetour = await reglagesDe("ztp");

@@ -12,6 +12,7 @@ import { aujourdhui } from "../calc.mjs";
 import { selecteurClient } from "./selecteur-client.mjs";
 import { dossiersAilleurs } from "../partage-clients-calc.mjs";
 import { civiliteImprimee } from "../documents-reglages-calc.mjs";
+import { blocChampsPropres, texteChampsPropres } from "./champs.mjs";
 
 // Fiche partagée par une autre entreprise (migration 46) : le sigle de son entreprise à côté du nom.
 const etiquette = (c) => {
@@ -42,6 +43,8 @@ function formulaireClient(client, apres) {
   const chambre = h("input", { id: "c-chambre", value: lu.chambre, autocomplete: "off", placeholder: "12" });
   const notes = h("textarea", { id: "c-notes", rows: 2 });
   notes.value = client.notes || "";
+  // Champs de l'agence (migration 187) : placés avant les notes, seulement si l'organisation en a.
+  const propres = blocChampsPropres("client", client, { ancre: notes, lectureSeule: !(etrangere ? partageClientsPermis(client.entite_id) : peut("clients.ecrire")) });
   return h(
     "form",
     {
@@ -55,7 +58,8 @@ function formulaireClient(client, apres) {
           erreurChamp(tel, messageTelephone(verif.raison, verif.proposition));
           return tel.focus();
         }
-        const valeurs = { civilite: civ.value, prenom: prenom.value.trim(), nom: nom.value.trim(), telephone: verif.valeur, email: email.value.trim(), adresse: avecChambre ? adresseAvecChambre(adresse.value, chambre.value) : adresse.value.trim(), notes: notes.value.trim() };
+        if (!propres.verifier()) return;
+        const valeurs = { civilite: civ.value, prenom: prenom.value.trim(), nom: nom.value.trim(), telephone: verif.valeur, email: email.value.trim(), adresse: avecChambre ? adresseAvecChambre(adresse.value, chambre.value) : adresse.value.trim(), notes: notes.value.trim(), ...propres.valeurs() };
         // Seuls les champs changés partent : un autre champ modifié entre-temps par quelqu'un d'autre n'est pas écrasé.
         const changes = client.id ? Object.fromEntries(Object.entries(valeurs).filter(([k, v]) => (client[k] || "") !== v)) : valeurs;
         let c;
@@ -185,7 +189,7 @@ function ouvrirFusion(client, propose = null) {
 }
 
 // Deux personnes sur la même fiche client : un champ changé des deux côtés est soumis au choix, le reste se garde.
-const ETIQUETTES_CLIENT = { civilite: N_("Civilité"), prenom: N_("Prénom"), nom: N_("Nom"), telephone: N_("Téléphone"), email: N_("E-mail"), adresse: N_("Adresse"), notes: N_("Notes") };
+const ETIQUETTES_CLIENT = { civilite: N_("Civilité"), prenom: N_("Prénom"), nom: N_("Nom"), telephone: N_("Téléphone"), email: N_("E-mail"), adresse: N_("Adresse"), notes: N_("Notes"), champs: N_("Champs de l'agence") };
 const arbitrerClient = (client) => ({ conflits, par }) => demanderArbitrage({ conflits, par, titreFiche: tr("La fiche de {nom}", { nom: nomClient(client) }), etiquettes: Object.fromEntries(Object.entries(ETIQUETTES_CLIENT).map(([k, v]) => [k, tr(v)])) });
 
 export function listeClients() {
@@ -193,7 +197,7 @@ export function listeClients() {
   const ligne = (c) => ({ c, nom: nomClient(c), n: nbDossiers(c), ville: (c.adresse || "").split("\n").filter(Boolean).pop() || "" });
   // Les fiches d'ici, et les fiches partagées (ZTP) que des dossiers d'ici utilisent, étiquetées. Jamais un client dont on ne voit que le nom.
   const lignes = () => etat.db.clients.filter((c) => !c.nom_seul).map(ligne).sort((a, b) => a.nom.localeCompare(b.nom));
-  const filtrer = (tout, requete) => tout.filter((x) => correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse}`, requete));
+  const filtrer = (tout, requete) => tout.filter((x) => correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse} ${texteChampsPropres("client", x.c)}`, requete));
   const liste = listeAdaptative({
     items: lignes(),
     colonnes: [

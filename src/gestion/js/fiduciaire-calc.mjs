@@ -14,6 +14,7 @@
 //   Taxi n'a pas de facture pour la fiduciaire (réglage « actif » de l'entreprise, faux par défaut en mode taxi).
 
 import { fiduciaireActifRepli } from "./documents-reglages-calc.mjs";
+import { imageAffichee } from "./images-entreprise.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -229,7 +230,7 @@ export function reglagesFiduciaire(reglages, facture) {
     emetteur: { ...reglages.emetteur, ...(figes.emetteur || {}) },
     // Facture de la migration 36 (QR copié) : le texte du compte est figé lui aussi, même absent. Avant : le texte copié, sinon l'actuel.
     paiement: { ...(reglages.paiement || {}), texte: paie.texte !== undefined ? paie.texte : qrFige ? "" : (reglages.paiement || {}).texte, ...(paie.nom ? { nom: paie.nom } : {}) },
-    apparence: { ...(reglages.apparence || {}), ...(qrFige ? { qr_image: paie.qr_image || "", qr_pseudo: paie.qr_pseudo || "" } : {}) },
+    apparence: { ...(reglages.apparence || {}), ...(qrFige ? { qr_image: imageAffichee(paie.qr_image) || "", qr_pseudo: paie.qr_pseudo || "" } : {}) },
     libelles_en: { ...(reglages.libelles_en || {}), facture: (avoir ? titres.avoir : titres.facture) || (avoir ? FID_DEFAUT.titre_avoir : FID_DEFAUT.titre_facture), ref_facture: (avoir ? titres.ref_avoir : titres.ref_facture) || (avoir ? FID_DEFAUT.ref_avoir : FID_DEFAUT.ref_facture) },
   };
 }

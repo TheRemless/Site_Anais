@@ -17,6 +17,7 @@ import { fenetreOuverte, servicesDeProposition } from "../whatsapp/proposer.js";
 import { dossierPourControle, netsPourControle } from "../agent/outils.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { apprendreEnFond } from "../agent/apprendre-whatsapp.js";
+import { organisationDuCompte, verifierOptions } from "../_socle/options.js";
 
 const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim());
 function entetes(req: Request) {
@@ -28,6 +29,13 @@ function entetes(req: Request) {
     Vary: "Origin",
     "Content-Type": "application/json",
   };
+}
+
+// Option « whatsapp » (lot L8, migration 162), lue avec la session : avant la conversation, le corps d'un fichier et tout appel à Telnyx.
+async function verrouWhatsApp(sb: any, userId: string) {
+  const org = await organisationDuCompte(sb, userId);
+  if (!org.ok) return { ok: false, statut: 500, corps: { erreur: "base" } };
+  return await verifierOptions(sb, { organisationId: org.organisation }, ["whatsapp"]);
 }
 
 Deno.serve(async (req) => {
@@ -49,6 +57,8 @@ Deno.serve(async (req) => {
   const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const { data: qui } = await sb.auth.getUser();
   if (!qui?.user) return json({ erreur: "non_connecte" }, 401);
+  const verrou = await verrouWhatsApp(sb, qui.user.id);
+  if (!verrou.ok) return json(verrou.corps, verrou.statut);
 
   // Lue avec la session : une conversation que la personne ne peut pas lire n'existe pas pour elle.
   // type_contact et partenaire_id (migration 68) : une réponse à un apporteur peut porter son propre nom. Sans les colonnes, la lecture d'avant.
@@ -197,6 +207,11 @@ async function voucher(req: Request, autorisation: string): Promise<[unknown, nu
       await req.body?.cancel();
       return [{ erreur: "non_connecte" }, 401];
     }
+    const verrou = await verrouWhatsApp(sb, qui.user.id);
+    if (!verrou.ok) {
+      await req.body?.cancel();
+      return [verrou.corps, verrou.statut];
+    }
     const brut = await lireBorne(req, CORPS_MAX_OCTETS);
     if (!brut) return [{ erreur: "image_trop_grosse" }, 413];
     const form = await new Response(brut, { headers: { "content-type": req.headers.get("content-type") || "" } }).formData().catch(() => null);
@@ -239,6 +254,11 @@ async function piece(req: Request, autorisation: string): Promise<[unknown, numb
     if (!qui?.user) {
       await req.body?.cancel();
       return [{ erreur: "non_connecte" }, 401];
+    }
+    const verrou = await verrouWhatsApp(sb, qui.user.id);
+    if (!verrou.ok) {
+      await req.body?.cancel();
+      return [verrou.corps, verrou.statut];
     }
     const brut = await lireBorne(req, CORPS_PIECE_MAX_OCTETS, LECTURE_PIECE_MS);
     if (brut === "lent") return [{ erreur: "trop_lent" }, 408];

@@ -148,7 +148,7 @@ export function vueGroupe() {
         h("td", { "data-label": tr("Société") }, pastille(k), " ", h("strong", null, sy.entite.nom), sy.manquantes.length ? h("span", { class: "aide-inline" }, tr(" (hors {liste})", { liste: sy.manquantes.join(", ") })) : null),
         num(sy.avecFactures ? montant(sy.facture, cible) : sansObjet(), { "data-label": tr("Facturé") }),
         num(sy.avecFactures ? evol(sy.evolFacture) : sansObjet(), { "data-label": tr("Évolution") }),
-        h("td", { class: "num part-cellule", "data-label": tr("Part") }, !sy.avecFactures ? sansObjet() : groupe.parts[k].part === null ? "—" : [h("span", { class: `barre-h serie-${k % 5}`, style: `width:${Math.max(2, groupe.parts[k].part)}%`, "aria-hidden": "true" }), `${groupe.parts[k].part} %`]),
+        h("td", { class: "num part-cellule", "data-label": tr("Part") }, !sy.avecFactures ? sansObjet() : groupe.parts[k].part === null ? "—" : [h("span", { class: "barre-piste", "aria-hidden": "true" }, h("span", { class: `barre-h serie-${k % 5}`, style: `width:${Math.max(2, groupe.parts[k].part)}%` })), `${groupe.parts[k].part} %`]),
         // Écarts soldés (frais Wise, change) : à part, sous l'encaissé qu'ils ne gonflent pas (lot I).
         num([montant(sy.encaisse, cible), sy.nbEcarts ? h("span", { class: "sec bloc" }, tr("écarts soldés à part : {montant}", { montant: montant(sy.ecarts, cible) })) : null], { "data-label": tr("Encaissé") }),
         num(!sy.avecFactures ? sansObjet() : sy.nbImpayes ? montant(sy.impayes, cible) : "—", { "data-label": tr("Impayés") }),

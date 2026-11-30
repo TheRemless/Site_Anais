@@ -57,7 +57,8 @@ function fauxDb(tables = {}, { erreurs = {} } = {}) {
     };
     return q;
   };
-  return { from, ecrits };
+  // Option « assistant » de l'organisation (lot L8, migration 162) : prise dans ces scènes ; `sansOption` la retire.
+  return { from, ecrits, rpc: async (nom) => (nom === "option_active" ? { data: !tables.sansOption, error: null } : { data: null, error: { code: "PGRST202" } }) };
 }
 
 const ORG = "org-1";

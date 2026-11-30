@@ -73,14 +73,18 @@ insert into reprise_l3 values
 create temporary table entreprises_l3 on commit drop as
   select e.id from entites e where e.organisation_id = '00000000-0000-0000-0000-00000000a000'; -- code-en-dur: reprise Zwald
 
+-- Une entreprise de Zwald sans ligne de réglages recevait jusqu'ici les valeurs de départ de Zwald du code : elle reçoit une ligne vide,
+-- que la reprise remplit comme les autres (sans elle, l'écran du lot lui donnerait les valeurs neutres : taux vides, EUR et USD).
+insert into reglages (entite_id, valeur) select id, '{}'::jsonb from entreprises_l3 on conflict (entite_id) do nothing;
+
 update reglages r set valeur = pg_temp.combler(r.valeur, (select valeur from reprise_l3 where cle = 'reprise'))
  where r.entite_id in (select id from entreprises_l3);
 
--- Liste des moyens jamais enregistrée d'une entreprise sur mesure : la liste complète d'avant.
+-- Liste des moyens jamais enregistrée d'une entreprise sur mesure (ou sans façon de travailler écrite) : la liste complète d'avant.
 update reglages r set valeur = jsonb_set(r.valeur, '{listes}', coalesce(case when jsonb_typeof(r.valeur -> 'listes') = 'object' then r.valeur -> 'listes' end, '{}'::jsonb) || jsonb_build_object('moyens', (select valeur from reprise_l3 where cle = 'moyens')))
  where r.entite_id in (select id from entreprises_l3)
    and jsonb_typeof(r.valeur #> '{listes,moyens}') is distinct from 'array'
-   and coalesce(r.valeur ->> 'fonctionnement', '') not in ('excursions', 'taxi'); -- code-en-dur: reprise Zwald (façons de travailler, pas des slugs)
+   and coalesce(r.valeur ->> 'fonctionnement', '') in ('', 'sur_mesure');
 
 -- Conditions « qr » et « email » : leur traduction de départ (conditionsDocument), sauf version anglaise déjà écrite.
 update reglages r set valeur = jsonb_set(r.valeur, '{textes,variantes}', (
