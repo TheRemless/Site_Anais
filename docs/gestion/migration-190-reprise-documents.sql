@@ -27,7 +27,8 @@ end $$;
 -- Garde de la relecture R394-03 : le nouvel écran retire deux choses que Zwald imprime aujourd'hui si sa base n'a pas la donnée attendue.
 --   * un devis sans lien CGV n'imprime plus la phrase d'acceptation livrée par défaut : toute entreprise sur mesure doit avoir
 --     conditions.cgv_url, ou une phrase libelles.cgv écrite à la main ;
---   * un voucher, une booking ou un message sans devise n'imprime plus « THB » : toute entreprise hors sur mesure devrait avoir sa devise.
+--   * un voucher, une booking ou un message sans devise n'imprime plus de devise de secours : toute entreprise hors sur mesure devrait avoir
+--     la sienne.
 -- Une entreprise sur mesure sans lien CGV arrête la migration (liste dans le message) : corriger ses réglages, ou accepter l'écart en jouant
 -- « set gestion.reprise_l7 = 'ecarts_acceptes'; » dans la même session avant la migration. La devise manquante, la photo, le logo, le
 -- WhatsApp et l'e-mail manquants sont signalés sans arrêter (les données de départ des contrôles n'ont pas de devise chez Secret et Taxi) :
@@ -57,7 +58,7 @@ begin
    where jsonb_typeof(r.valeur) = 'object' and jsonb_typeof(r.valeur -> 'documents') is distinct from 'object'
      and coalesce(nullif(r.valeur ->> 'fonctionnement', ''), 'sur_mesure') <> 'sur_mesure' and coalesce(btrim(r.valeur ->> 'devise'), '') = '';
   if sans_devise is not null then
-    raise notice 'migration 190 : sans devise, les vouchers, bookings et messages de ces entreprises n''impriment plus « THB » : %', sans_devise;
+    raise notice 'migration 190 : sans devise, les vouchers, bookings et messages de ces entreprises n''impriment plus de devise de secours : %', sans_devise;
   end if;
   select string_agg(e.nom, ', ' order by e.nom)
     into mise_en_page
