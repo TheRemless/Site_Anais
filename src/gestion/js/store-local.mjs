@@ -144,6 +144,14 @@ export function creer() {
     // La démo des prospects n'a pas de compte d'éditeur : elle montre l'outil d'une agence, pas l'écran de Jérémy.
     if (!AGENCE && !data.profils.some((p) => p.plateforme)) data.profils.push({ user_id: uid(), email: "editeur@demo.local", nom: "Éditeur du logiciel", super_admin: false, plateforme: true, actif: true, organisation_id: ORG_DEMO, langue: null });
     for (const p of data.profils) if (p.plateforme && !p.organisation_id) p.organisation_id = ORG_DEMO;
+    // Options payantes (lot L8, migration 162), posées une fois aussi dans une démo déjà enregistrée : l'organisation de démo a tout (comme
+    // Zwald), l'agence des prospects garde ce qu'elle montrait (l'Assistant, pas WhatsApp). L'éditeur de la démo les change ensuite.
+    if (data.options_l8 !== true) {
+      for (const o of data.organisations) if (o.id === ORG_DEMO || o.id === ORG_AGENCE) o.options = o.id === ORG_AGENCE ? ["assistant"] : ["ameliorations", "assistant", "whatsapp"];
+      data.options_l8 = true;
+    }
+    data.options_journal = data.options_journal || [];
+    data.plateforme_reglages = data.plateforme_reglages || {};
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.
     for (const p of data.profils) if (!("connecte_le" in p)) p.connecte_le = p.organisation_id === ORG_DEMO ? aujourdhui() : null;
     // Fiches clients partagées (migration 46) : l'agence (voyages sur mesure) partage ses clients avec les entreprises d'excursions et de taxi
@@ -600,6 +608,8 @@ export function creer() {
   }
   // Comme la base (migration 42) : l'administrateur ne voit que les entreprises de son organisation, l'éditeur du logiciel aucune.
   const monOrg = () => utilisateur.organisation_id || null;
+  // Comme option_active() (migration 162) : l'option de l'organisation de la personne connectée.
+  const optionDemo = (cle) => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes(cle);
   const accessibles = () =>
     utilisateur.super_admin
       ? data.entites.filter((e) => monOrg() && e.organisation_id === monOrg()).map((e) => e.id)
@@ -1347,14 +1357,17 @@ export function creer() {
     },
     // Mémoire de l'assistant (migration 186), même forme que store-supabase.mjs.
     async memoireLister(entiteId) {
+      if (!optionDemo("assistant")) return [];
       return memoire().lister(entiteId);
     },
     async memoireAjouter(entiteId, texte, clientId = null) {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
       const r = memoire().ajouter(entiteId, texte, clientId);
       sauve();
       return r;
     },
     async memoireModifier(id, texte) {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
       const r = memoire().modifier(id, texte);
       sauve();
       return r;
@@ -1461,8 +1474,39 @@ export function creer() {
       sauve();
       return structuredClone(c);
     },
+    // Options payantes (lot L8), comme regler_option_organisation() : l'éditeur seul, une ligne de journal par changement réel.
+    async reglerOptionOrganisation(organisationId, option, active) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      if (!["whatsapp", "assistant", "ameliorations"].includes(option)) throw new Error(tr("Option inconnue"));
+      const o = data.organisations.find((x) => x.id === organisationId);
+      if (!o) throw new Error(tr("Organisation inconnue"));
+      const avant = (o.options || []).includes(option);
+      if (avant !== !!active) {
+        o.options = active ? [...new Set([...(o.options || []), option])].sort() : (o.options || []).filter((x) => x !== option);
+        data.options_journal.unshift({ id: data.options_journal.length + 1, organisation_id: o.id, option, avant, apres: !!active, par: utilisateur.user_id, par_nom: utilisateur.nom || utilisateur.email || null, le: new Date().toISOString() });
+        sauve();
+      }
+      return [...o.options];
+    },
+    async journalOptions({ limite = 30 } = {}) {
+      return utilisateur.plateforme ? structuredClone(data.options_journal.slice(0, limite)) : [];
+    },
+    async plateformeReglages() {
+      return structuredClone(data.plateforme_reglages);
+    },
+    async reglerPlateforme(cle, valeur) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      if (cle !== "contact_options") throw new Error(tr("Réglage inconnu"));
+      const libelle = String((valeur && valeur.libelle) || "").trim();
+      const lien = String((valeur && valeur.lien) || "").trim();
+      if (!libelle && !lien) delete data.plateforme_reglages[cle];
+      else if (!/^(https:\/\/\S+|mailto:\S+@\S+|tel:\+?[0-9 ().-]{4,30})$/i.test(lien)) throw new Error(tr("Lien refusé : https:, mailto: ou tel:"));
+      else data.plateforme_reglages[cle] = { libelle: libelle.slice(0, 80), lien: lien.slice(0, 300) };
+      sauve();
+    },
     // Demandes d'amélioration : en démonstration, la demande reste ici (aucune issue n'est ouverte), statut « envoyée ».
     async ameliorations(entiteId) {
+      if (!optionDemo("ameliorations")) return [];
       return structuredClone(data.ameliorations.filter((a) => a.entite_id === entiteId)).sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le)));
     },
     async demanderAmelioration({ entite_id, carte_id, titre, texte }) {
@@ -1844,6 +1888,7 @@ export function creer() {
     // Démonstration : rien ne part chez Anthropic, la réponse est simulée (assistant-calc.mjs pour la lecture, itineraire-calc.mjs pour la demande
     // de prix et d'horaires), dans la forme exacte que renvoie la fonction.
     async assistant(corps) {
+      if (!optionDemo("assistant")) return { erreur: "option_inactive", option: "assistant" };
       await new Promise((r) => setTimeout(r, 700));
       const e = corps.entite_id;
       const depuisAgent = corps.usage === "brochure" && Array.isArray(corps.fichiers_agent);
@@ -1918,26 +1963,28 @@ export function creer() {
       out.bandeaux_site = data.bandeaux_site.filter((b) => ids.has(b.entite_id) && droit(b.entite_id, "dossiers.lire"));
       out.site_disponible = true;
       // Boîte WhatsApp : mêmes règles que la base (whatsapp_lit). Les messages se lisent à l'ouverture d'une conversation.
-      out.whatsapp_conversations = data.whatsapp_conversations.filter((c) => c.organisation_id === monOrg() && litWhatsApp(c.entite_id));
+      // Option « whatsapp » de l'organisation (lot L8) : sans elle, comme la base, rien n'est rendu ; les lignes restent dans la démo.
+      const avecWhatsApp = !AGENCE && optionDemo("whatsapp");
+      out.whatsapp_conversations = avecWhatsApp ? data.whatsapp_conversations.filter((c) => c.organisation_id === monOrg() && litWhatsApp(c.entite_id)) : [];
       const convs = new Set(out.whatsapp_conversations.map((c) => c.id));
       // Une proposition se lit par les administrateurs de l'entreprise pour laquelle elle a été préparée (migration 59).
       out.whatsapp_propositions = data.whatsapp_propositions.filter((p) => convs.has(p.conversation_id));
-      out.whatsapp_reglages = data.whatsapp_reglages.filter((r) => r.organisation_id === monOrg() && litWhatsApp(null));
-      out.whatsapp_disponible = !AGENCE;
+      out.whatsapp_reglages = avecWhatsApp ? data.whatsapp_reglages.filter((r) => r.organisation_id === monOrg() && litWhatsApp(null)) : [];
+      out.whatsapp_disponible = avecWhatsApp;
       out.whatsapp_droits_en_base = true;
-      out.whatsapp_propositions_disponible = !AGENCE;
-      out.whatsapp_tri_disponible = !AGENCE;
-      out.whatsapp_suivi_disponible = !AGENCE;
+      out.whatsapp_propositions_disponible = avecWhatsApp;
+      out.whatsapp_tri_disponible = avecWhatsApp;
+      out.whatsapp_suivi_disponible = avecWhatsApp;
       // Contacts typés et apporteurs (migration 68).
-      out.whatsapp_contacts_disponible = !AGENCE;
+      out.whatsapp_contacts_disponible = avecWhatsApp;
       // Nom saisi à la main (migration 70).
-      out.whatsapp_nom_disponible = !AGENCE;
-      out.whatsapp_rangement_disponible = !AGENCE;
-      out.whatsapp_attribution_disponible = !AGENCE;
+      out.whatsapp_nom_disponible = avecWhatsApp;
+      out.whatsapp_rangement_disponible = avecWhatsApp;
+      out.whatsapp_attribution_disponible = avecWhatsApp;
       // Prêt à réserver (migration 85).
-      out.whatsapp_pret_disponible = !AGENCE;
+      out.whatsapp_pret_disponible = avecWhatsApp;
       // Étapes des clients (migration 105).
-      out.whatsapp_etapes_disponible = !AGENCE;
+      out.whatsapp_etapes_disponible = avecWhatsApp;
       out.apporteurs_disponible = true;
       // Comme la base après la migration 42 : sa propre organisation, toutes pour l'éditeur du logiciel ; l'administrateur voit les comptes de la sienne.
       out.organisations = utilisateur.plateforme ? data.organisations : data.organisations.filter((o) => o.id === monOrg());

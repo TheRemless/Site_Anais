@@ -22,6 +22,7 @@ import webpush from "npm:web-push@3.6.7";
 import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, organisationEditrice, plafondRetenu, tableAbsente } from "../assistant/budget.js";
 import { destinatairesRelecture } from "./destinataires.js";
 import { STATUTS_SUIVIS, DEPOT, changement, lireSuivi, notification } from "../ameliorations/calc.js";
+import { cacheOption, lireOption } from "../_socle/options.js";
 import { dateDans, heureDans, fuseauValide, dateCible, entitesLisibles, rappelDuType, entitesDuRappel, entitesDuDepart, restreindre, TYPES, rappelAvantActif, modeRappel, servicesH1, datesH1, messageH1, destinatairesH1, nomClient, departsDemain, messageDepart, serviceForce, avecFamilles } from "./calc.js";
 import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, languePartenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
 
@@ -559,7 +560,7 @@ async function suivreAmeliorations() {
   // rien (la fonction manque), le suivi continue.
   const cartes = await db.rpc("valider_cartes_ameliorations_envoyees");
   if (cartes.error && !["PGRST202", "42883"].includes(cartes.error.code || "")) console.error("ameliorations : cartes envoyées", cartes.error.message);
-  const lignes = await db.from("ameliorations").select("id, entite_id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible, entites(organisation_id)").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(30);
+  const lignes = await db.from("ameliorations").select("id, entite_id, user_id, titre, statut, issue_numero, issue_url, pr_url, sensible, entites(organisation_id)").in("statut", STATUTS_SUIVIS).not("issue_numero", "is", null).order("maj_le", { ascending: true }).limit(300);
   // Avant la migration 56, la table manque : rien à suivre, sans erreur toutes les 10 minutes.
   if (lignes.error) return ["42P01", "PGRST205"].includes(lignes.error.code) ? json({ suivies: 0, note: "table ameliorations absente" }) : json({ erreur: lignes.error.message }, 500);
   if (!(lignes.data || []).length) return json({ suivies: 0 });
@@ -568,7 +569,18 @@ async function suivreAmeliorations() {
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
   let changees = 0;
   let envoyes = 0;
+  // Option « ameliorations » (lot L8, migration 162) : une organisation qui ne l'a plus garde ses demandes telles quelles, ni relues sur
+  // GitHub ni notifiées ; le suivi reprend à la réactivation. Lecture en échec : la ligne attend le passage suivant.
+  // Le filtre passe avant la coupe à 30 (relecture R-L8-01) : des lignes sautées, jamais relues, ne bloquent pas celles des autres.
+  const optionDe = cacheOption((org: string, option: string) => lireOption(db, org, option));
+  const suivies = [];
   for (const l of lignes.data || []) {
+    if (suivies.length >= 30) break;
+    const org = ((l as { entites?: { organisation_id?: string } | null }).entites || {}).organisation_id || null;
+    const option = org ? await optionDe(org, "ameliorations") : { ok: true, active: false };
+    if (option.ok && (option as { active?: boolean }).active) suivies.push(l);
+  }
+  for (const l of suivies) {
     const [issue, commentaires] = await Promise.all([gh(`/issues/${l.issue_numero}`), gh(`/issues/${l.issue_numero}/comments?per_page=100`)]);
     if (!issue) continue;
     const suivi = lireSuivi(issue, Array.isArray(commentaires) ? commentaires : []);

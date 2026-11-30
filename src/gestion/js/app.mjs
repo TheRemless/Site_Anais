@@ -1,5 +1,5 @@
-import { init, etat, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
-import { MODULES, moduleDeLEcran } from "./modules.mjs";
+import { init, etat, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { MODULES, moduleDeLEcran, moduleDeLAdresse } from "./modules.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
 import { libelleStatut, formatMontant, formatDate, aujourdhui } from "./calc.mjs";
@@ -215,7 +215,7 @@ const bandeauVisible = () => moduleActif("bandeau_site") && voitLeSite() && peut
 // Boîte WhatsApp (migrations 58 et 59) : le numéro de Nani, pour Secret et Taxi. Seulement pour un administrateur de l'entreprise ouverte qui voit
 // toute l'entreprise (comme whatsapp_admin), jamais pour l'écran « Nouveau voucher » seul (Mook). Le badge compte les conversations qui
 // attendent : des messages non lus ou une réponse prête à copier.
-const whatsappVisible = () => !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutActif(), voucherSeul: ecranVoucherSeul() });
+const whatsappVisible = () => moduleActif("whatsapp") && !!etat.brut && etat.brut.whatsapp_disponible === true && lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: entiteActive(), superAdmin: estSuperAdmin(), permissions: permissionsDe(etat.entiteId), voitTout: voitToutActif(), voucherSeul: ecranVoucherSeul() });
 function voitToutActif() {
   if (estSuperAdmin()) return true;
   const m = etat.brut.membres.find((x) => x.user_id === etat.session.id && x.entite_id === etat.entiteId);
@@ -543,7 +543,10 @@ function coqueSimple() {
 const fiduciaireAuMenu = () => peut("fiduciaire.preparer") && moduleActif("fiduciaire") && reglagesFid(etat.db.reglages).actif;
 
 // Écrans propres à un module (modules.mjs) : fermés si le module n'existe pas ou est masqué pour cette entreprise.
-function ecranDeLEntreprise(cle) {
+// Une adresse rattachée à un module à option (#/assistant, clé de route « reglages ») suit ce module (lot L8).
+function ecranDeLEntreprise(cle, hash = location.hash) {
+  const parAdresse = moduleDeLAdresse(hash);
+  if (parAdresse && !moduleActif(parAdresse.id)) return false;
   if (cle === "demandes") return siteVisible();
   if (cle === "bandeau") return bandeauVisible();
   if (cle === "whatsapp") return whatsappVisible();
@@ -836,6 +839,8 @@ async function afficher() {
           : null,
         etat.moi && etat.moi.plateforme ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouveauClientModal(() => afficher()) }, tr("Nouveau client")) : null,
         etat.moi && etat.moi.plateforme ? listeClientsPlateforme({ apres: () => afficher() }) : null,
+        // Options payantes des organisations (lot L8), chargées à la demande : l'éditeur les règle aussi sans entreprise à lui.
+        etat.moi && etat.moi.plateforme ? ((zone) => (import("./views/options-organisation.mjs").then((m) => zone.append(m.sectionOptionsEditeur() || "")), zone))(h("div", { style: "text-align:left;margin-top:1.5rem" })) : null,
         etat.store.mode === "demo" ? bandeauDemo() : null,
         etat.store.mode === "supabase" ? h("button", { class: "secondaire", type: "button", onclick: async () => (await etat.store.deconnecter(), (etat.session = null), afficher()) }, tr("Se déconnecter")) : null
       )
@@ -888,7 +893,10 @@ async function afficher() {
   }
   const [re, cleRoute, vue] = trouvee;
   // Une adresse tapée, un favori ou un raccourci n'ouvrent pas un écran que l'entreprise active n'a pas (Jérémy, 12.11.2026).
+  // Fermé par une option payante absente (lot L8) : l'accueil, avec une ligne qui le dit, jamais un écran vide ni une erreur.
   if (!ecranDeLEntreprise(cleRoute)) {
+    const m = moduleDeLAdresse(hash) || moduleDeLEcran(cleRoute);
+    if (m && m.option && !optionPrise(m.option)) toast(tr("Cet écran n'est pas activé pour votre organisation."));
     location.replace("#/");
     return;
   }

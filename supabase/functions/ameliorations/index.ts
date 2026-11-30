@@ -14,6 +14,7 @@ import { DEPOT, LABEL, LIMITE_JOUR_DEFAUT, controlerDemande, corpsIssue, titreIs
 import { envoyerAvecCarte } from "./envoi.js";
 import { dateBangkok, debutJourBangkok } from "../assistant/calc.js";
 import { estEditriceLue, lireOrganisationEditrice } from "../agent/editrice.js";
+import { verifierOptions } from "../_socle/options.js";
 
 const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim());
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,6 +46,10 @@ Deno.serve(async (req) => {
   const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const { data: qui, error: errQui } = await sb.auth.getUser();
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
+  // Options « assistant » et « ameliorations » (lot L8, migration 162), lues avec la session : avant la carte, le compte du jour et GitHub.
+  // La règle de l'organisation éditrice (AS-01) reste en plus, plus bas.
+  const verrou = await verifierOptions(sb, { entiteId: d.entite_id }, ["assistant", "ameliorations"]);
+  if (!verrou.ok) return json(verrou.corps, verrou.statut);
 
   // La limite du jour se compte dans l'organisation de l'entreprise (migration 156, IS-5) : les demandes d'une autre organisation n'entrent pas
   // dans le compte. Entreprise inconnue : aucune organisation, les droits la refusent plus bas.
