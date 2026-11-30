@@ -76,10 +76,7 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
       return false;
     }
     try {
-      const corps = new FormData();
-      corps.append("secret", secret);
-      corps.append("response", jeton);
-      if (ip) corps.append("remoteip", ip);
+      const corps = new URLSearchParams({ secret, response: jeton, ...(ip ? { remoteip: ip } : {}) });
       const rep = await recuperer("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: corps, signal: AbortSignal.timeout(5000) });
       return jetonValide(await rep.json(), origine);
     } catch {

@@ -69,7 +69,7 @@ test("netlify.toml : b/ un an sans revalidation, la page, version.json et le ser
   assert.ok(!/Cache-Control/.test(bloc("/gestion/*")), "sinon il se combinerait avec celui de /gestion/b/*");
   assert.match(bloc("/gestion/b/*"), /Cache-Control = "public, max-age=31536000, immutable"/);
   for (const m of ["/gestion/", "/gestion/index.html", "/gestion/version.json", "/gestion/sw.js"]) assert.match(bloc(m), /Cache-Control = "no-cache"/, m);
-  assert.match(bloc("/gestion/*"), /Content-Security-Policy = "default-src 'self'; script-src 'self';/, "la politique de sécurité ne change pas");
+  assert.match(bloc("/gestion/*"), /Content-Security-Policy = "default-src 'self'; script-src 'self' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges\.cloudflare\.com;/, "la politique de sécurité ne change pas (hors Turnstile, migration 192, gestion-csp.test.js)");
 });
 
 test("ancienne page après une mise en ligne : un écran dont le fichier a disparu fait recharger la version en ligne, jamais pendant une saisie", () => {

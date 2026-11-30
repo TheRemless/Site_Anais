@@ -203,7 +203,7 @@ export async function vueDemandesEssai() {
   racine.append(
     h("p", null, h("a", { href: "#/" }, tr("Retour aux clients"))),
     h("h1", null, tr("Demandes d'essai")),
-    h("p", { class: "sous" }, tr("Les demandes envoyées par le formulaire « Demander un essai ». Seul le compte éditeur les voit. Elles sont effacées 90 jours après « Essai ouvert » ou « Sans suite », et au plus tard 180 jours après leur arrivée.")),
+    h("p", { class: "sous" }, tr("Les demandes envoyées par le formulaire « Demander un essai ». Seul le compte éditeur les voit. Elles sont effacées 90 jours après « Essai ouvert » ou « Sans suite » et au plus tard 180 jours après leur arrivée.")),
     filtres,
     corps
   );

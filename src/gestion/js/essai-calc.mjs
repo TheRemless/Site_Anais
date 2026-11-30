@@ -68,7 +68,7 @@ export function validerEssai(v, { langue = "fr", cle, jeton = null } = {}) {
   else if (longueur(agence) > LIMITES.agence) erreurs.agence = N_("120 caractères au plus.");
   if (!email || email.length > LIMITES.email || !EMAIL.test(email)) erreurs.email = N_("Adresse e-mail incomplète.");
   if (!v.pays) erreurs.pays = N_("Choisissez un pays.");
-  if (!telephone) erreurs.telephone = N_("Numéro incomplet. Écrivez-le avec l'indicatif du pays, par exemple +66 81 234 5678.");
+  if (!telephone) erreurs.telephone = N_("Numéro incomplet. Vérifiez l'indicatif du pays et le numéro.");
   if (!activites().some((a) => a.id === v.activite)) erreurs.activite = N_("Choisissez un type d'activité.");
   if (!Number.isInteger(personnes) || personnes < 1 || personnes > LIMITES.personnes) erreurs.personnes = N_("Un nombre entre 1 et 500.");
   if (longueur(message) > LIMITES.message) erreurs.message = N_("600 caractères au plus.");
