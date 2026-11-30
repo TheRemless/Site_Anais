@@ -59,8 +59,8 @@ export function couleursBooking(r) {
 }
 const couleurValide = (c) => (/^#[0-9a-f]{6}$/i.test(String(c || "").trim()) ? String(c).trim() : "");
 
-// Le WhatsApp de la personne responsable. La migration 190 recopie l'ancienne clé dans la nouvelle ; l'ancien écran de réglages, tant qu'il
-// tourne, n'écrit que l'ancienne : elle passe donc d'abord quand elle est remplie. Le nouvel écran écrit la nouvelle et vide l'ancienne.
+// Le WhatsApp de la personne responsable. La migration 190 ne recopie pas l'ancienne clé : elle est lue d'abord tant qu'elle est remplie
+// (l'ancien écran n'écrit qu'elle), le nouvel écran écrit les deux (relecture R394-04 et R394-05).
 export const whatsappResponsable = (r) => String(bloc(r, "voucher").whatsapp_anais || bloc(r, "voucher").whatsapp_responsable || "").trim();
 
 // ---- Fiduciaire (migration 191) -------------------------------------------------------------------------------------------------
