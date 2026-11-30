@@ -1,15 +1,21 @@
 // Exemples en gris dans les champs et les aides (SaaS, 19.11.2026).
-// L'organisation d'Anaïs (Koh Lanta) et sa démo gardent les lieux de Lanta : rien ne change pour elles.
-// Toute autre agence voit des exemples neutres, sans lieu ni monnaie de Thaïlande.
-// Logique pure, testée par tests/gestion-exemples.test.js.
+// Une organisation qui a réglé ses exemples sur ceux de son île (reglages.exemples = « lanta », écrit pour Zwald par la reprise de la
+// migration 171) les garde ; toute autre agence voit des exemples neutres, sans lieu ni monnaie de Thaïlande (lot L3 : plus aucun
+// identifiant d'organisation dans le code). Logique pure, testée par tests/gestion-exemples.test.js.
 
 import { N_ } from "./i18n.mjs";
 
-// Zwald Travel Planner (migration 42) et la démo d'Anaïs (store-local.mjs, ORG_DEMO).
-export const ORGS_LANTA = ["00000000-0000-0000-0000-00000000a000", "demo-organisation"];
+// Organisations aux exemples de l'île, notées par etat.mjs à chaque lecture des réglages de l'entreprise ouverte (noterExemples).
+const ORGS_ILE = new Set();
+export const EXEMPLES_ILE = "lanta";
+export function noterExemples(organisationId, reglage) {
+  if (!organisationId) return;
+  if (reglage === EXEMPLES_ILE) ORGS_ILE.add(organisationId);
+  else ORGS_ILE.delete(organisationId);
+}
 
-// Sans organisation (base d'avant la migration 42), c'est forcément l'outil d'Anaïs.
-export const estLanta = (organisationId) => !organisationId || ORGS_LANTA.includes(organisationId);
+// Sans organisation (base d'avant la migration 42), les exemples de l'île restent ceux de l'outil d'origine.
+export const estLanta = (organisationId) => !organisationId || ORGS_ILE.has(organisationId);
 
 // [exemple de Lanta, exemple neutre]. Les deux passent par tr() à l'affichage.
 const EXEMPLES = {

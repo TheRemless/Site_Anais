@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
-import { PERMISSIONS, donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { PERMISSIONS } from "../src/gestion/js/defauts.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 
 const ajouterJours = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const codes = (mode) => droitsProposes(mode).map((p) => p.code);

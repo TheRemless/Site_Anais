@@ -53,6 +53,15 @@ export const MODELES = [
   { id: "libre", type: null, texte: "{texte}", champs: ["texte"], fin: null },
 ];
 export const modele = (id) => MODELES.find((m) => m.id === id) || null;
+// Le type et le modèle proposés d'office à un nouveau bandeau (MR-04) : ceux des réglages (bandeau_site), sinon « Information ».
+// Zwald garde « Mer et météo » par la reprise de la migration 171.
+export function bandeauDepart(reglages) {
+  const r = (reglages && reglages.bandeau_site) || {};
+  const m = modele(r.modele);
+  if (m && m.type && TYPES_BANDEAU[m.type]) return { type: m.type, modele: m.id };
+  const type = TYPES_BANDEAU[r.type] ? r.type : "info";
+  return { type, modele: MODELES.find((x) => x.type === type).id };
+}
 export const modelesDuType = (type) => MODELES.filter((m) => m.type === type || m.type === null);
 
 const JOURS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

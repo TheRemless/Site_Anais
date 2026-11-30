@@ -65,7 +65,10 @@ ok(true, "la migration 190 passe après les autres");
 const apres = await tous();
 for (const k of Object.keys(avant)) ok(isDeepStrictEqual(rendu(avant[k]), rendu(apres[k])), `${k} : même rendu avant et après la reprise (langue, civilité, booking, textes, WhatsApp)`);
 const z = (slug) => apres[`${slug}@${ZWALD}`];
-ok(isDeepStrictEqual(z("ztp").documents, { langue: "fr", civilite: true, reprise_190: { textes: { b_merci: null, b_paiement_wise: null, m_paiement: null }, voucher: false, voucher_textes: false } }), "ZTP : français, civilité, ce que la reprise a changé noté pour le retour");
+// Le bloc voucher de ZTP existe déjà ou non selon les migrations d'avant (la 171 en pose un) : la reprise note ce qu'elle a trouvé.
+const ztpAvant = avant[`ztp@${ZWALD}`];
+const voucherAvant = !!ztpAvant.voucher && typeof ztpAvant.voucher === "object";
+ok(isDeepStrictEqual(z("ztp").documents, { langue: "fr", civilite: true, reprise_190: { textes: { b_merci: null, b_paiement_wise: null, m_paiement: null }, voucher: voucherAvant, voucher_textes: voucherAvant && !!ztpAvant.voucher.textes && typeof ztpAvant.voucher.textes === "object" } }), "ZTP : français, civilité, ce que la reprise a changé noté pour le retour");
 ok(z("secret").documents.langue === "en" && z("secret").documents.civilite === false && z("secret").voucher.booking_direct === true && z("secret").voucher.booking_image === "assets/secret-lignes.png", "Secret : anglais, sans civilité, Booking confirmation des transferts sans partenaire avec son image");
 ok(z("secret").voucher.textes.b_paiement_wise === T.HISTORIQUE_190.b_paiement_wise, "Secret : un texte fait d'espaces reçoit le texte d'avant");
 ok(z("taxi").voucher.textes.b_merci === "Merci écrit à la main", "Taxi : un texte écrit à la main est gardé");

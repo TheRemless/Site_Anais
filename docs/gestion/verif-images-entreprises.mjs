@@ -1,0 +1,143 @@
+// Vérifie la migration 171 (lot L3, 29.11.2026 : images des entreprises dans le Storage, reprise des valeurs de départ de Zwald) sur un
+// Postgres en mémoire : schema.sql, les données de départ de Zwald puis toutes les migrations.
+//  * cloison du bucket « images-entreprises » : une agence B ne lit, n'écrit, ne remplace ni ne supprime rien sous une entreprise de A ;
+//    un membre de A lit sans écrire, l'administrateur de A écrit, anon ne voit rien, un chemin sans entreprise est refusé ;
+//  * reprise : les réglages de ZTP, Secret et Taxi, complétés par le code du lot, restent ceux d'avant le lot
+//    (tests/instantanes/zwald-reglages-l3.json), avec les clés nouvelles aux valeurs de js/demo-anais.mjs ;
+//  * les images « assets/… » de Zwald reçoivent leur référence Storage, le champ garde l'ancien chemin ;
+//  * la migration se rejoue sans effet, une autre organisation n'est pas touchée, le retour retire ce que la migration a ajouté.
+//   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-images-entreprises.mjs
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+const W = process.env.GESTION_SQL || "./";
+const SRC = process.env.GESTION_SRC || new URL("../../src/gestion/js/", "file://" + fs.realpathSync(W) + "/").href;
+let echecs = 0;
+const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
+const harnais = `
+create role anon; create role authenticated; create role service_role;
+create schema auth;
+create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now());
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
+grant usage on schema public, auth, storage to authenticated, anon, service_role;
+grant all on all tables in schema storage to authenticated, anon;
+grant execute on function auth.uid() to authenticated, anon, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated;
+`;
+const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
+const racine = new URL("../../", "file://" + fs.realpathSync(W) + "/");
+const INSTANTANE = JSON.parse(fs.readFileSync(new URL("tests/instantanes/zwald-reglages-l3.json", racine), "utf8"));
+const { completerReglages } = await import(SRC + "defauts.mjs");
+const { REPRISE_ZWALD, repriseZwald } = await import(SRC + "demo-anais.mjs");
+const ZWALD = "00000000-0000-0000-0000-00000000a000";
+const AUTRE = "00000000-0000-0000-0000-00000000b000";
+
+const db = new PGlite();
+await db.exec(harnais);
+await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+// Les migrations d'avant la 171 seulement : celles qui viennent après (190 et 191 du lot L7 écrivent des réglages) se jouent en production
+// après elle, la comparaison « réglages d'avant le lot » se fait donc sur l'état que la 171 trouve.
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n) && parseInt(n.split("-")[1]) < 171).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+for (const f of migrations) await db.exec(lire(f));
+const un = async (sql, p) => (await db.query(sql, p)).rows[0];
+const id = async (slug, org = ZWALD) => (await un("select id from entites where slug = $1 and organisation_id = $2", [slug, org])).id;
+const reglagesDe = async (slug, org = ZWALD) => (await un("select r.valeur v from reglages r join entites e on e.id = r.entite_id where e.slug = $1 and e.organisation_id = $2", [slug, org])).v;
+const ent = { ztp: await id("ztp"), secret: await id("secret"), taxi: await id("taxi") };
+
+// Une autre organisation, avec une entreprise aux mêmes slugs et une image « assets/… » : jamais touchée par la reprise.
+await db.exec(`insert into organisations (id, nom, fuseau, langue) values ('${AUTRE}', 'Agence Test', 'Europe/Lisbon', 'fr')`);
+await db.exec(`insert into entites (id, slug, nom, organisation_id) values ('00000000-0000-4000-8000-00000000b002', 'ztp', 'Agence Test', '${AUTRE}')`);
+await db.exec(`insert into reglages (entite_id, valeur) values ('00000000-0000-4000-8000-00000000b002', '{"apparence": {"logo": "assets/logo.png"}}')`);
+const avantAutre = await reglagesDe("ztp", AUTRE);
+
+// Comptes : administrateur de A (Zwald), membre de A sans droit d'administration, administrateur de B.
+const compte = async (email, org, admin) => {
+  const u = (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
+  await db.query("insert into profils (user_id, email, organisation_id, super_admin, actif) values ($1, $2, $3, $4, true) on conflict (user_id) do update set organisation_id = excluded.organisation_id, super_admin = excluded.super_admin, actif = true", [u, email, org, admin]);
+  return u;
+};
+const U = { adminA: await compte("admin-a@test", ZWALD, true), membreA: await compte("membre-a@test", ZWALD, false), adminB: await compte("admin-b@test", AUTRE, true) };
+await db.query("insert into roles (entite_id, nom, portee, permissions) values ($1, 'Lecteur test', 'toute', array['clients.lire'])", [ent.secret]);
+await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, (select id from roles where entite_id = $2 and nom = 'Lecteur test'))", [U.membreA, ent.secret]);
+
+await db.exec(lire("migration-171-images-entreprises.sql"));
+ok(true, "la migration 171 passe après les autres");
+
+// ---- Bucket et cloison ----------------------------------------------------------------------------------------------------------------
+const b = await un("select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'images-entreprises'");
+ok(b && b.public === false, "bucket images-entreprises privé");
+ok(b && Number(b.file_size_limit) === 2097152 && isDeepStrictEqual(b.allowed_mime_types, ["image/png", "image/jpeg", "image/webp"]), "2 Mo au plus, png, jpeg ou webp");
+async function comme(user, sql, p = []) {
+  await db.exec(user ? `set role authenticated; select set_config('request.jwt.claim.sub', '${user}', false);` : "set role anon; select set_config('request.jwt.claim.sub', '', false);");
+  try { const r = await db.query(sql, p); return { ok: true, rows: r.rows, n: r.affectedRows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
+}
+const ajouter = (user, nom) => comme(user, "insert into storage.objects (bucket_id, name) values ('images-entreprises', $1)", [nom]);
+ok((await ajouter(U.adminA, `${ent.ztp}/logo.png`)).ok, "l'administrateur de A ajoute une image sous ZTP");
+ok((await ajouter(U.adminA, `${ent.taxi}/logo-vip-taxi.webp`)).ok, "l'administrateur de A ajoute une image sous Taxi");
+ok(!(await ajouter(U.adminB, `${ent.ztp}/pirate.png`)).ok, "B n'écrit rien sous une entreprise de A");
+ok(!(await ajouter(U.membreA, `${ent.secret}/logo.png`)).ok, "un membre de A sans administration n'écrit pas");
+ok(!(await ajouter(null, `${ent.ztp}/anon.png`)).ok, "anon n'écrit pas");
+ok(!(await ajouter(U.adminA, "logo.png")).ok && !(await ajouter(U.adminA, "pas-un-uuid/logo.png")).ok, "un chemin sans entreprise est refusé");
+ok((await ajouter(U.adminB, "00000000-0000-4000-8000-00000000b002/logo.png")).ok, "B écrit sous sa propre entreprise");
+const voir = async (user) => ((await comme(user, "select name from storage.objects where bucket_id = 'images-entreprises' order by name")).rows || []).map((r) => r.name);
+ok(isDeepStrictEqual((await voir(U.adminB)), ["00000000-0000-4000-8000-00000000b002/logo.png"]), "B ne lit que ses images, aucune de A");
+ok((await voir(U.membreA)).length === 2 && (await voir(U.membreA)).every((n) => n.startsWith(ent.ztp) || n.startsWith(ent.taxi)), "un membre de A lit les images de toute son organisation, pas celles de B");
+ok((await voir(null)).length === 0, "anon ne lit rien");
+const majB = await comme(U.adminB, "update storage.objects set name = name where bucket_id = 'images-entreprises' and name like $1", [`${ent.ztp}/%`]);
+const supB = await comme(U.adminB, "delete from storage.objects where bucket_id = 'images-entreprises' and name like $1", [`${ent.ztp}/%`]);
+ok(majB.ok && majB.n === 0 && supB.ok && supB.n === 0, "B ne remplace ni ne supprime une image de A");
+const supM = await comme(U.membreA, "delete from storage.objects where bucket_id = 'images-entreprises' and name like $1", [`${ent.ztp}/%`]);
+ok(supM.ok && supM.n === 0, "un membre de A sans administration ne supprime pas");
+const supA = await comme(U.adminA, "delete from storage.objects where bucket_id = 'images-entreprises' and name = $1", [`${ent.taxi}/logo-vip-taxi.webp`]);
+ok(supA.ok && supA.n === 1, "l'administrateur de A supprime son image");
+
+// ---- Reprise de Zwald --------------------------------------------------------------------------------------------------------------
+const NOUVELLES = ["options", "paiement_chauffeur", "bandeau_site", "facture_locale", "exemples"];
+const sansNouvelles = (o) => {
+  const c = structuredClone(o);
+  for (const k of [...NOUVELLES, "images_stockage"]) delete c[k];
+  if (c.dossier) delete c.dossier.moyens_attente;
+  if (c.textes) c.textes.variantes = c.textes.variantes.map(({ traduction_depart, ...v }) => v);
+  return c;
+};
+const apres = {};
+for (const slug of ["ztp", "secret", "taxi"]) {
+  apres[slug] = await reglagesDe(slug);
+  ok(isDeepStrictEqual(sansNouvelles(completerReglages(apres[slug])), INSTANTANE.complete[slug]), `${slug} : réglages complétés identiques à ceux d'avant le lot`);
+  for (const k of NOUVELLES) ok(isDeepStrictEqual(apres[slug][k], REPRISE_ZWALD[k]), `${slug} : ${k} écrit par la reprise`);
+  const js = repriseZwald(INSTANTANE.brut[slug]);
+  delete js.images_stockage;
+  const sql = structuredClone(apres[slug]);
+  delete sql.images_stockage;
+  ok(isDeepStrictEqual(sql, js), `${slug} : le SQL écrit exactement ce que repriseZwald (js/demo-anais.mjs) écrit`);
+}
+ok(apres.ztp.apparence.logo === "assets/logo.png", "ZTP : le champ du logo garde l'ancien chemin (repli, ancien écran)");
+ok(isDeepStrictEqual(apres.ztp.images_stockage, { "apparence.logo": `${ent.ztp}/logo.png`, "apparence.titre_image": `${ent.ztp}/title.png`, "apparence.qr_image": `${ent.ztp}/qr-wise.png`, "apparence.type_images.devis": `${ent.ztp}/devis.png`, "apparence.type_images.facture": `${ent.ztp}/facture.png` }), "ZTP : une référence Storage par image « assets/… »");
+ok(apres.ztp.textes.variantes.every((v) => !["qr", "email"].includes(v.id) || Array.isArray(v.traduction_depart.fr)), "ZTP : les conditions qr et email ont leur traduction de départ");
+ok(isDeepStrictEqual(await reglagesDe("ztp", AUTRE), avantAutre), "une autre organisation n'est pas touchée");
+
+// Une clé déjà écrite n'est jamais remplacée.
+await db.query("update reglages set valeur = jsonb_set(valeur, '{taux}', '{\"eur\": 2}') where entite_id = $1", [ent.secret]);
+await db.exec(lire("migration-171-images-entreprises.sql"));
+const secret2 = await reglagesDe("secret");
+ok(secret2.taux.eur === 2 && secret2.taux.thb === 40.54, "rejouée : une valeur écrite reste, seule la clé absente est écrite");
+ok(isDeepStrictEqual(await reglagesDe("ztp"), apres.ztp), "rejouée : ZTP inchangé");
+ok((await un("select count(*)::int n from pg_policies where schemaname = 'storage' and policyname like 'images : %'")).n === 4, "rejouée : quatre politiques, pas de doublon");
+
+// ---- Retour ----------------------------------------------------------------------------------------------------------------------
+await db.exec(lire("retour-171-images-entreprises.sql"));
+ok((await un("select count(*)::int n from pg_policies where schemaname = 'storage' and policyname like 'images : %'")).n === 0, "retour : politiques retirées");
+ok(!(await un("select 1 x from pg_proc where proname = 'entite_de_l_image'")), "aucune fonction ouverte aux connectés ajoutée, ni avant ni après le retour");
+const ztpRetour = await reglagesDe("ztp");
+ok(!("images_stockage" in ztpRetour) && NOUVELLES.every((k) => !(k in ztpRetour)) && !("moyens_attente" in (ztpRetour.dossier || {})), "retour : les clés ajoutées par la reprise sont retirées");
+ok(ztpRetour.apparence.logo === "assets/logo.png", "retour : le logo garde son chemin d'avant");
+ok(!!(await un("select 1 x from storage.buckets where id = 'images-entreprises'")), "retour : le bucket qui a encore des fichiers reste (rien n'est perdu)");
+
+console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
+process.exit(echecs ? 1 : 0);

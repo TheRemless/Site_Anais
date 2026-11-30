@@ -112,12 +112,16 @@ test("messages de Taxi : les deux textes de Jérémy mot pour mot, messages à M
   }
   assert.ok(!MESSAGES_TAXI.some((m) => m.langue === "fr"), "pas de français pour Taxi");
   assert.equal(new Set(MESSAGES_TAXI.map((m) => m.id)).size, MESSAGES_TAXI.length);
-  assert.deepEqual(messagesDefautPour({ fonctionnement: "taxi" }).map((m) => m.id), [...MESSAGES_TAXI.map((m) => m.id), "reponse-en"], "plus la réponse à une demande");
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "taxi", options: { thai: true } }).map((m) => m.id), [...MESSAGES_TAXI.map((m) => m.id), "reponse-en"], "plus la réponse à une demande");
+  // Lot L3 : les messages thaïs ne sont proposés qu'à une entreprise qui a allumé les textes thaïs (Zwald par la reprise).
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "taxi" }).map((m) => m.id), [...MESSAGES_TAXI.filter((m) => m.langue !== "th").map((m) => m.id), "reponse-en"]);
   // Secret écrit à ses clients en anglais seulement : aucun modèle français par défaut. ZTP garde les modèles généraux.
   // Plus le message sous le voucher (22.11.2026, MESSAGES_VOUCHER_EXCURSIONS), propre aux excursions.
-  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions" }), [...MESSAGES_DEFAUT.filter((m) => m.langue !== "fr"), ...MESSAGES_VOUCHER_EXCURSIONS]);
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions", options: { thai: true } }), [...MESSAGES_DEFAUT.filter((m) => m.langue !== "fr"), ...MESSAGES_VOUCHER_EXCURSIONS]);
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions" }), [...MESSAGES_DEFAUT.filter((m) => m.langue === "en"), ...MESSAGES_VOUCHER_EXCURSIONS], "sans textes thaïs allumés");
   assert.ok(!messagesDefautPour({ fonctionnement: "excursions" }).some((m) => m.langue === "fr"));
-  assert.equal(messagesDefautPour({ fonctionnement: "sur_mesure" }), MESSAGES_DEFAUT);
+  assert.equal(messagesDefautPour({ fonctionnement: "sur_mesure", options: { thai: true } }), MESSAGES_DEFAUT);
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "sur_mesure" }), MESSAGES_DEFAUT.filter((m) => m.langue !== "th"));
 });
 
 test("prix interne d'une course : il suit la date, le prix et le paiement au chauffeur, sans toucher au reste", async () => {
