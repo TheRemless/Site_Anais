@@ -15,6 +15,7 @@
 // pour les entreprises existantes avec la valeur que le code en déduisait. Tant qu'une entreprise n'a pas le bloc `documents` (démo locale
 // d'avant le lot, base pas encore reprise), le repli ci-dessous rend exactement ce que le code rendait : il se retire avec l'ancien écran.
 import { modeleDuFonctionnement, MODELE_DEFAUT } from "./modeles-metier.mjs";
+import { conditionsDocument } from "./defauts.mjs";
 
 // Le modèle « transferts » : sa Booking confirmation a toujours l'heure ferme (voucher.pickup_environ ne s'y applique pas).
 const MODELE_TRANSFERTS = "transfers";
@@ -71,3 +72,38 @@ export function seuilMarge(r) {
 // La devise d'un voucher, d'une booking ou de leur message : celle du dossier, de l'entreprise, puis de l'organisation. Jamais une devise
 // écrite dans le code : sans aucune, le montant s'imprime seul.
 export const deviseDe = (...sources) => sources.map((x) => String(x || "").trim()).find(Boolean) || "";
+
+// ---- AU-08 : contraste des couleurs de l'apparence ---------------------------------------------------------------------------------
+// Rapport de contraste WCAG 2 entre deux couleurs « #rrggbb » (1 à 21). null si une couleur est illisible.
+const luminance = (hex) => {
+  const c = couleurValide(hex);
+  if (!c) return null;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export function rapportContraste(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === null || lb === null) return null;
+  return Math.round(((Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)) * 100) / 100;
+}
+export const CONTRASTE_MINIMUM = 4.5;
+// Les couleurs de l'apparence qui portent du texte blanc sur les documents (bandeau des colonnes, barres de total) et dont le contraste
+// est sous 4,5 pour 1 : un avertissement dans l'aperçu, jamais un blocage.
+export function contrastesFaibles(apparence) {
+  const a = apparence || {};
+  return [["couleur", a.couleur], ["couleur_clair", a.couleur_clair]]
+    .map(([cle, couleur]) => ({ cle, couleur, ratio: rapportContraste(couleur, "#ffffff") }))
+    .filter((x) => x.ratio !== null && x.ratio < CONTRASTE_MINIMUM);
+}
+
+// ---- MR-06 : conditions de paiement sans version anglaise ----------------------------------------------------------------------------
+// Vrai quand un document en anglais imprimerait le texte de la langue principale (corps ou clôture non vides et sans version anglaise),
+// chez une entreprise dont la langue des documents n'est pas l'anglais. Un texte vide ne s'imprime pas : aucune alerte.
+export function conditionsSansAnglais(r, contenu) {
+  if (!contenu || contenu.langue !== "en" || langueDocuments(r) === "en") return false;
+  const principale = conditionsDocument(r, contenu, false);
+  const anglaise = conditionsDocument(r, contenu, true);
+  const imprimeTel = (k) => String(principale[k] || "").trim() !== "" && anglaise[k] === principale[k];
+  return anglaise.manqueEn && (imprimeTel("corps") || imprimeTel("cloture"));
+}

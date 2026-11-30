@@ -6,7 +6,7 @@ import { retirerLigne, remettreLignes } from "../lignes-annulation-calc.mjs";
 import { prixVenteFige } from "../partenaires-calc.mjs";
 import { totaux, formatMontant, formatDate, aujourdhui, remiseJours, sommePaiements, montantLigne, montantSurPlace, modeReglement, SUR_PLACE, aMarquerEnvoye } from "../calc.mjs";
 import { puceMode } from "./mode-reglement.mjs";
-import { nouvelleLigne, modesPaiement, conditionsDocument } from "../defauts.mjs";
+import { nouvelleLigne, modesPaiement } from "../defauts.mjs";
 import { vide, feuille, pdf, montantRecu } from "./commun.mjs";
 import { ouvrirVersions as ouvrirVersionsDocument } from "./versions.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
@@ -16,6 +16,7 @@ import { regenererLocale } from "./facture-locale.mjs";
 import { choisirPrestation } from "./choix-prestation.mjs";
 import { apercuMobile } from "./apercu-mobile.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
+import { conditionsSansAnglais } from "../documents-reglages-calc.mjs";
 
 const LARGEUR_FEUILLE = 794; // 210 mm à 96 dpi
 const MAX_HISTORIQUE = 100;
@@ -62,7 +63,7 @@ function editeurVue(id) {
 
   const statut = h("span", { class: "etat-enregistrement", role: "status" }, tr("Enregistré"));
   const avertissementPrix = h("p", { class: "bandeau-alerte", role: "status", hidden: true });
-  const avertissementAnglais = h("p", { class: "bandeau-info", role: "status", hidden: true }, tr("Ce document est en anglais, mais les conditions de paiement n'ont pas de version anglaise : elles s'impriment en français. Ajoutez-la dans Réglages, onglet Textes."));
+  const avertissementAnglais = h("p", { class: "bandeau-info", role: "status", hidden: true }, tr("Ce document est en anglais, mais les conditions de paiement n'ont pas de version anglaise : elles s'impriment en français. Ajoutez-la dans Réglages, onglet « Textes des documents »."));
   const cadre = h("div", { class: "apercu-cadre" });
   const echelle = h("div", { class: "apercu-echelle" });
   cadre.append(echelle);
@@ -262,7 +263,8 @@ function editeurVue(id) {
     vider(echelle).append(feuille(doc).noeud);
     ajusterEchelle();
     // Un document en anglais dont les conditions de paiement n'ont pas de version anglaise les imprimerait en français.
-    avertissementAnglais.hidden = !(c.langue === "en" && conditionsDocument(regl, c, true).manqueEn);
+    // MR-06 : seulement quand un texte de la langue principale s'imprimerait tel quel, chez une entreprise qui n'écrit pas déjà en anglais.
+    avertissementAnglais.hidden = !conditionsSansAnglais(regl, c);
   }
 
   // Bandeau « envoyée le … » : redessiné à chaque modification (défini plus bas, avec les gestes d'envoi).
