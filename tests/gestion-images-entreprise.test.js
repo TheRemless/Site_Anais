@@ -83,3 +83,72 @@ test("une adresse signée se signe à nouveau avant d'expirer, jamais deux fois 
   assert.deepEqual(cheminsASigner([`${E}/logo.png`], t0 + 6.5 * 86400e3), [`${E}/logo.png`], "signée il y a plus de six jours");
   oublierAdresses();
 });
+
+// R395-01, R395-02 : un devis ou une facture fige la valeur enregistrée de son QR et le redessine avec l'adresse du jour.
+test("R395-01 : un document figé avant le lot (« assets/qr-wise.png ») garde son QR et n'annonce pas de réglages changés", async () => {
+  const { paiementDuDocument, reglagesChanges, figerReglages } = await import("../src/gestion/js/documents-calc.mjs");
+  const { completerReglages } = await import("../src/gestion/js/defauts.mjs");
+  const { completerZwald } = await import("../src/gestion/js/demo-anais.mjs");
+  oublierAdresses();
+  const brut = completerZwald({ ...apres171(), paiement: { texte: "IBAN fictif" } }, "ztp");
+  // Ce que master figeait : les réglages complétés, sans résolution.
+  const contenu = { paiement: "qr", fige: figerReglages(completerReglages(structuredClone(brut)), { devise: "EUR" }) };
+  assert.equal(contenu.fige.paiement.qr_image, "assets/qr-wise.png");
+  // État C : écran du lot, fichier pas téléversé.
+  let ecran = resoudreImages(completerReglages(structuredClone(brut)));
+  assert.equal(paiementDuDocument(ecran, contenu).qr_image, `${REPLI_ANCIENS}qr-wise.png`);
+  assert.equal(reglagesChanges(ecran, contenu), false);
+  // État D : fichier téléversé, adresse signée.
+  noterAdresses({ [`${E}/qr-wise.png`]: "https://stockage.test/signe/qr?token=A" });
+  ecran = resoudreImages(completerReglages(structuredClone(brut)));
+  assert.equal(paiementDuDocument(ecran, contenu).qr_image, "https://stockage.test/signe/qr?token=A");
+  assert.equal(reglagesChanges(ecran, contenu), false);
+  oublierAdresses();
+});
+
+test("R395-02 : l'envoi fige la valeur enregistrée, jamais une adresse signée ni le repli, et le QR reste servi au 8e jour", async () => {
+  const { patchEnvoi, paiementDuDocument, reglagesChanges } = await import("../src/gestion/js/documents-calc.mjs");
+  const { completerReglages } = await import("../src/gestion/js/defauts.mjs");
+  const { completerZwald } = await import("../src/gestion/js/demo-anais.mjs");
+  oublierAdresses();
+  const brut = completerZwald({ ...apres171(), paiement: { texte: "IBAN fictif" } }, "ztp");
+  const doc = { type: "devis", contenu: { paiement: "qr", lignes: [] } };
+  // État C : le repli est affiché, la valeur enregistrée est figée.
+  const enC = patchEnvoi(doc, resoudreImages(completerReglages(structuredClone(brut))), { date: "2026-12-01" });
+  assert.equal(enC.contenu.fige.paiement.qr_image, "assets/qr-wise.png");
+  // État D : adresse signée affichée, la valeur enregistrée est figée.
+  noterAdresses({ [`${E}/qr-wise.png`]: "https://stockage.test/signe/qr?token=A" });
+  const enD = patchEnvoi(doc, resoudreImages(completerReglages(structuredClone(brut))), { date: "2026-12-01" });
+  assert.equal(enD.contenu.fige.paiement.qr_image, "assets/qr-wise.png");
+  assert.ok(!JSON.stringify(enD.contenu).includes("stockage.test") && !JSON.stringify(enD.contenu).includes(REPLI_ANCIENS));
+  // Huit jours plus tard, nouvelle session, nouvelle adresse signée : le QR est servi et aucun changement n'est annoncé.
+  oublierAdresses();
+  noterAdresses({ [`${E}/qr-wise.png`]: "https://stockage.test/signe/qr?token=B" });
+  const ecran = resoudreImages(completerReglages(structuredClone(brut)));
+  assert.equal(paiementDuDocument(ecran, enD.contenu).qr_image, "https://stockage.test/signe/qr?token=B");
+  assert.equal(reglagesChanges(ecran, enD.contenu), false);
+  // Une image en data: reste telle quelle.
+  const data = completerReglages({ apparence: { qr_image: "data:image/png;base64,AAAA" }, paiement: { texte: "x" } });
+  assert.equal(patchEnvoi(doc, resoudreImages(data), { date: "2026-12-01" }).contenu.fige.paiement.qr_image, "data:image/png;base64,AAAA");
+  oublierAdresses();
+});
+
+test("R395-01 : une facture fiduciaire figée avec « assets/… » imprime son QR par l'adresse du jour", async () => {
+  const { reglagesFiduciaire } = await import("../src/gestion/js/fiduciaire-calc.mjs");
+  oublierAdresses();
+  const r = reglagesFiduciaire({ emetteur: {}, apparence: {}, paiement: {} }, { emetteur: { paiement: { qr_image: "assets/qr-wise.png", texte: "x" } } });
+  assert.equal(r.apparence.qr_image, `${REPLI_ANCIENS}qr-wise.png`);
+  resoudreImages(apres171());
+  noterAdresses({ [`${E}/qr-wise.png`]: "https://stockage.test/signe/qr" });
+  resoudreImages(apres171());
+  assert.equal(reglagesFiduciaire({ emetteur: {}, apparence: {}, paiement: {} }, { emetteur: { paiement: { qr_image: "assets/qr-wise.png" } } }).apparence.qr_image, "https://stockage.test/signe/qr");
+  oublierAdresses();
+});
+
+test("R395-07 : l'ouverture n'attend pas la signature des images (repli d'abord, adresse signée en tâche de fond)", () => {
+  const src = fs.readFileSync(new URL("../src/gestion/js/etat.mjs", import.meta.url), "utf8");
+  const corps = src.slice(src.indexOf("export async function recharger()"), src.indexOf("\n}\n", src.indexOf("export async function recharger()")));
+  assert.ok(corps.includes("signerImages()"), "recharger signe les images");
+  assert.ok(!/await\s+signerImages\(/.test(corps), "sans attendre le réseau");
+  assert.match(corps, /signerImages\(\)\.then\(\(signees\) => signees && etat\.entiteId && rebatir\(\)\)/);
+});

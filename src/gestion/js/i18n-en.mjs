@@ -4824,6 +4824,6 @@ import { EN_STYLE } from "./i18n-en-style.mjs"; for (const [k, v] of Object.entr
 import { EN_IMPORT } from "./i18n-en-import.mjs";
 for (const [k, v] of Object.entries(EN_IMPORT)) if (!(k in EN)) EN[k] = v;
 
-// Démo, défauts et textes neutres (lot L3) : traductions à part, ajoutées sans remplacer une clé déjà là.
-import { EN_DEMO } from "./i18n-en-demo.mjs";
-for (const [k, v] of Object.entries(EN_DEMO)) if (!(k in EN)) EN[k] = v;
+// Textes neutres du lot L3 (défauts, fiche dossier) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_NEUTRE_L3 } from "./i18n-en-neutre-l3.mjs";
+for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;

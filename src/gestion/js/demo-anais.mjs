@@ -82,7 +82,7 @@ function combler(base, ajout) {
 export function repriseZwald(brut) {
   const r = combler(brut || {}, REPRISE_ZWALD);
   const f = r.fonctionnement;
-  if (!(r.listes && Array.isArray(r.listes.moyens)) && f !== "excursions" && f !== "taxi") r.listes = { ...r.listes, moyens: MOYENS_ZTP.map((id) => MOYENS_DEFAUT.find((m) => m.id === id)) };
+  if (!(r.listes && Array.isArray(r.listes.moyens)) && (!f || f === "sur_mesure")) r.listes = { ...r.listes, moyens: MOYENS_ZTP.map((id) => MOYENS_DEFAUT.find((m) => m.id === id)) };
   const variantes = r.textes && Array.isArray(r.textes.variantes) ? r.textes.variantes : null;
   if (variantes) r.textes = { ...r.textes, variantes: variantes.map((v) => (v && TRADUCTIONS_ZTP[v.id] && !v.traduction_depart && !v.corps_en ? { ...v, traduction_depart: structuredClone(TRADUCTIONS_ZTP[v.id]) } : v)) };
   return r;

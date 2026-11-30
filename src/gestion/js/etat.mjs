@@ -70,8 +70,9 @@ function copierPourHorsLigne({ siPerimee = false } = {}) {
   }
 }
 
-// Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, avant le premier affichage. Sans fichier
-// (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli : jamais un document sans son logo.
+// Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, en tâche de fond (le premier affichage
+// n'attend pas le réseau). En attendant, sans fichier (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli :
+// jamais un document sans son logo.
 async function signerImages() {
   const chemins = cheminsASigner(cheminsStockage(...Object.values((etat.brut && etat.brut.reglages) || {})));
   if (!chemins.length || typeof etat.store.adressesImages !== "function") return false;
@@ -87,7 +88,7 @@ async function signerImages() {
 
 export async function recharger() {
   etat.brut = await etat.store.charger();
-  await signerImages();
+  signerImages().then((signees) => signees && etat.entiteId && rebatir());
   etat.moi = etat.brut.profils.find((p) => p.user_id === etat.session.id) || { user_id: etat.session.id, email: etat.session.email, super_admin: false, actif: true };
   adopterLangue();
   await pretLangue();

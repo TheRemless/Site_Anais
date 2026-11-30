@@ -41,15 +41,17 @@ test("ce que la reprise garde : sans elle, une entreprise de mêmes réglages pe
   assert.equal(repriseZwald({ taux: { eur: 2 } }).taux.thb, 40.54, "seule la clé absente est écrite");
 });
 
-test("organisation en français ou en anglais : libellés, civilités, textes des vouchers et messages de sa langue", () => {
+test("organisation en français ou en anglais : libellés, civilités et messages de sa langue, voucher en anglais (R395-05)", () => {
   const fr = completerReglages({}, { langue: "fr" });
   const en = completerReglages({}, { langue: "en" });
   assert.equal(fr.libelles.devis, "DEVIS");
   assert.equal(en.libelles.devis, "QUOTE");
   assert.deepEqual(fr.listes.civilites, ["Madame", "Monsieur", "Mademoiselle"]);
   assert.deepEqual(en.listes.civilites, ["Mrs", "Mr", "Ms"]);
-  assert.match(fr.voucher.merci, /^Merci d'avoir réservé/);
-  assert.match(en.voucher.merci, /^Thank you for booking/);
+  // Le voucher est imprimé en anglais : ses phrases aussi, pour une organisation française comme anglaise, dans chaque modèle métier.
+  for (const r of [fr, en, completerReglages({ fonctionnement: "excursions" }, { langue: "fr" }), completerReglages({ fonctionnement: "taxi" }, { langue: "fr" })])
+    for (const k of ["merci", "merci_transfert", "note_transfert"]) assert.match(r.voucher[k], /^(Thank you for booking|Your driver)/, k);
+  assert.deepEqual(fr.voucher, en.voucher);
   assert.equal(fr.dossier.libelle_pays, "Pays");
   assert.equal(en.dossier.libelle_pays, "Destination");
   assert.ok(en.messages.every((m) => m.langue === "en"));
@@ -76,4 +78,12 @@ test("bandeau du site : « Information » proposé d'office, « Mer et météo �
   assert.equal(bandeauDepart(completerReglages({ fonctionnement: "excursions" })).type, "info");
   assert.deepEqual(bandeauDepart(completerZwald({ fonctionnement: "excursions" })), { type: "sea", modele: "sea-today" });
   assert.equal(bandeauDepart({ bandeau_site: { modele: "inconnu", type: "inconnu" } }).type, "info");
+});
+
+test("R395-09 : les traductions du lot L3 chargées en production ne portent pas « demo » dans leur nom", async () => {
+  const fs = await import("node:fs");
+  assert.ok(!fs.existsSync(new URL("../src/gestion/js/i18n-en-demo.mjs", import.meta.url)));
+  const { EN_NEUTRE_L3 } = await import("../src/gestion/js/i18n-en-neutre-l3.mjs");
+  const { EN } = await import("../src/gestion/js/i18n-en.mjs");
+  for (const k of Object.keys(EN_NEUTRE_L3)) assert.ok(k in EN, k);
 });
