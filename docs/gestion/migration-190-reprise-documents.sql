@@ -11,7 +11,8 @@
 -- pour que le retour rende les réglages d'avant à l'octet.
 -- Tolérante à l'ancien écran : l'ancien code ignore ces clés ; l'ancien écran de réglages qui écrit l'ancienne clé du WhatsApp reste lu
 -- (whatsappResponsable la lit d'abord).
--- Mise en ligne : le nouvel écran d'abord (sans bloc « documents », il rend la même chose grâce à repli190), puis cette migration.
+-- Mise en ligne : cette migration d'abord (sa garde arrête avant tout changement visible ; l'ancien écran ignore les clés qu'elle écrit),
+-- puis le nouvel écran. L'inverse rend aussi la même chose (repli190), mais la garde arriverait trop tard.
 -- Retour en arrière : docs/gestion/retour-190-reprise-documents.sql. Contrôle : docs/gestion/verif-reprise-documents.mjs.
 
 begin;
@@ -20,6 +21,53 @@ do $$
 begin
   if to_regclass('public.reglages') is null then
     raise exception 'migration 190 : table reglages absente';
+  end if;
+end $$;
+
+-- Garde de la relecture R394-03 : le nouvel écran retire deux choses que Zwald imprime aujourd'hui si sa base n'a pas la donnée attendue.
+--   * un devis sans lien CGV n'imprime plus la phrase d'acceptation livrée par défaut : toute entreprise sur mesure doit avoir
+--     conditions.cgv_url, ou une phrase libelles.cgv écrite à la main ;
+--   * un voucher, une booking ou un message sans devise n'imprime plus « THB » : toute entreprise hors sur mesure devrait avoir sa devise.
+-- Une entreprise sur mesure sans lien CGV arrête la migration (liste dans le message) : corriger ses réglages, ou accepter l'écart en jouant
+-- « set gestion.reprise_l7 = 'ecarts_acceptes'; » dans la même session avant la migration. La devise manquante, la photo, le logo, le
+-- WhatsApp et l'e-mail manquants sont signalés sans arrêter (les données de départ des contrôles n'ont pas de devise chez Secret et Taxi) :
+-- la requête obligatoire du runbook de la PR 394 les vérifie en production avant la migration.
+do $$
+declare
+  livrees constant text[] := array[
+    'Le client reconnaît avoir pris connaissance des [Conditions Générales de Vente]({cgv_url}) de {entreprise} et les accepter sans réserve. La signature du présent devis vaut acceptation des CGV et engagement contractuel.',
+    'The client acknowledges having read the [Terms and Conditions]({cgv_url}) of {entreprise} and accepts them in full. Signing this quote constitutes acceptance of the Terms and Conditions and a binding commitment.'];
+  ecarts text;
+  sans_devise text;
+  mise_en_page text;
+begin
+  select string_agg(format('%s (%s) : sans lien CGV', e.nom, e.organisation_id), '; ' order by e.nom)
+    into ecarts
+    from reglages r join entites e on e.id = r.entite_id
+   where jsonb_typeof(r.valeur) = 'object' and jsonb_typeof(r.valeur -> 'documents') is distinct from 'object'
+     and coalesce(nullif(r.valeur ->> 'fonctionnement', ''), 'sur_mesure') = 'sur_mesure'
+     and coalesce(btrim(r.valeur #>> '{conditions,cgv_url}'), '') = ''
+     and (coalesce(btrim(r.valeur #>> '{libelles,cgv}'), '') = '' or r.valeur #>> '{libelles,cgv}' = any (livrees));
+  if ecarts is not null and coalesce(current_setting('gestion.reprise_l7', true), '') <> 'ecarts_acceptes' then
+    raise exception 'migration 190 : ces entreprises perdraient une mention imprimée avec le nouvel écran : %. Corriger leurs réglages, ou jouer « set gestion.reprise_l7 = ''ecarts_acceptes''; » avant la migration.', ecarts;
+  end if;
+  select string_agg(e.nom, ', ' order by e.nom)
+    into sans_devise
+    from reglages r join entites e on e.id = r.entite_id
+   where jsonb_typeof(r.valeur) = 'object' and jsonb_typeof(r.valeur -> 'documents') is distinct from 'object'
+     and coalesce(nullif(r.valeur ->> 'fonctionnement', ''), 'sur_mesure') <> 'sur_mesure' and coalesce(btrim(r.valeur ->> 'devise'), '') = '';
+  if sans_devise is not null then
+    raise notice 'migration 190 : sans devise, les vouchers, bookings et messages de ces entreprises n''impriment plus « THB » : %', sans_devise;
+  end if;
+  select string_agg(e.nom, ', ' order by e.nom)
+    into mise_en_page
+    from reglages r join entites e on e.id = r.entite_id
+   where jsonb_typeof(r.valeur) = 'object' and jsonb_typeof(r.valeur -> 'documents') is distinct from 'object'
+     and coalesce(nullif(r.valeur ->> 'fonctionnement', ''), 'sur_mesure') <> 'sur_mesure'
+     and (coalesce(r.valeur #>> '{voucher,bandeau}', '') = '' and coalesce(r.valeur #>> '{apparence,logo}', '') = ''
+          or coalesce(r.valeur #>> '{voucher,whatsapp}', r.valeur #>> '{emetteur,telephone}', '') = '' and coalesce(r.valeur #>> '{voucher,email}', '') = '');
+  if mise_en_page is not null then
+    raise notice 'migration 190 : sans photo ni logo, ou sans WhatsApp ni e-mail de voucher, la Booking confirmation de ces entreprises change de mise en page : %', mise_en_page;
   end if;
 end $$;
 

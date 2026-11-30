@@ -60,6 +60,23 @@ const rendu = (r) => ({
   whatsapp: R.whatsappResponsable(r), textes: cles.map((k) => T.textesVoucher(r)(k)),
 });
 
+// Garde R394-03 : sans devise chez Secret et Taxi (cas des données de départ), la migration le signale sans s'arrêter (vérifié plus bas
+// par la reprise elle-même) ; sans lien CGV chez une entreprise sur mesure, elle s'arrête et n'écrit rien.
+// Sans lien CGV chez ZTP : arrêt aussi.
+const cgv = (await db.query("select valeur #>> '{conditions,cgv_url}' u from reglages where entite_id = $1", [await id("ztp")])).rows[0].u;
+await poser("ztp", ["conditions", "cgv_url"], "");
+const essaiCgv = await db.exec(lire("migration-190-reprise-documents.sql")).then(() => null, (e) => e.message);
+await db.exec("rollback").catch(() => {});
+ok(/ZTP.*sans lien CGV|sans lien CGV/.test(essaiCgv || ""), "garde : une entreprise sur mesure sans lien CGV arrête la migration");
+ok(isDeepStrictEqual(Object.keys(await tous()).length, Object.keys(avant).length) && (await db.query("select count(*)::int n from reglages where valeur ? 'documents'")).rows[0].n === 1, "garde : rien n'est écrit quand elle s'arrête");
+// L'écart accepté explicitement : la migration passe (puis on remet l'état de départ pour la suite du contrôle).
+await db.exec("begin; set local gestion.reprise_l7 = 'ecarts_acceptes';");
+await db.exec(lire("migration-190-reprise-documents.sql").replace("begin;", "").replace(/commit;\s*$/, ""));
+ok((await db.query("select count(*)::int n from reglages where valeur ? 'documents'")).rows[0].n >= 3, "garde : « ecarts_acceptes » la laisse passer");
+await db.exec("rollback;");
+await poser("ztp", ["conditions", "cgv_url"], cgv);
+ok(isDeepStrictEqual(await tous(), avant), "état de départ remis");
+
 await db.exec(lire("migration-190-reprise-documents.sql"));
 ok(true, "la migration 190 passe après les autres");
 const apres = await tous();
