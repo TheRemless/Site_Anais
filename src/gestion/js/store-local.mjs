@@ -1471,7 +1471,7 @@ export function creer() {
       const avant = (o.options || []).includes(option);
       if (avant !== !!active) {
         o.options = active ? [...new Set([...(o.options || []), option])].sort() : (o.options || []).filter((x) => x !== option);
-        data.options_journal.unshift({ id: data.options_journal.length + 1, organisation_id: o.id, option, avant, apres: !!active, par: utilisateur.user_id, le: new Date().toISOString() });
+        data.options_journal.unshift({ id: data.options_journal.length + 1, organisation_id: o.id, option, avant, apres: !!active, par: utilisateur.user_id, par_nom: utilisateur.nom || utilisateur.email || null, le: new Date().toISOString() });
         sauve();
       }
       return [...o.options];

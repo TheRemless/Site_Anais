@@ -142,7 +142,7 @@ export function sectionOptionsEditeur(apres = () => {}) {
         null,
         h("summary", null, tr("Journal des options ({n})", { n: lignes.length })),
         lignes.length
-          ? h("ul", { class: "options-journal" }, lignes.map((l) => h("li", null, tr("{date} à {heure} · {organisation} · {option} : {avant} → {apres} · {par}", { date: formatDate(String(l.le).slice(0, 10)), heure: formatHeure(l.le), organisation: nomOrg(l.organisation_id), option: nomOption(l.option), avant: l.avant ? tr("active") : tr("inactive"), apres: l.apres ? tr("active") : tr("inactive"), par: nomPar(l.par) }))))
+          ? h("ul", { class: "options-journal" }, lignes.map((l) => h("li", null, tr("{date} à {heure} · {organisation} · {option} : {avant} → {apres} · {par}", { date: formatDate(String(l.le).slice(0, 10)), heure: formatHeure(l.le), organisation: nomOrg(l.organisation_id), option: nomOption(l.option), avant: l.avant ? tr("active") : tr("inactive"), apres: l.apres ? tr("active") : tr("inactive"), par: l.par_nom || nomPar(l.par) }))))
           : h("p", { class: "aide" }, tr("Aucun changement noté."))
       )
     );

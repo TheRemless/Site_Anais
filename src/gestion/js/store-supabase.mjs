@@ -1056,7 +1056,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     // Journal des options (éditeur seul) : les derniers changements, toutes organisations.
     async journalOptions({ limite = 30 } = {}) {
-      const { data, error } = await sb.from("options_journal").select("id, organisation_id, option, avant, apres, par, le").order("le", { ascending: false }).limit(limite);
+      let { data, error } = await sb.from("options_journal").select("id, organisation_id, option, avant, apres, par, par_nom, le").order("le", { ascending: false }).limit(limite);
+      if (colonneAbsente(error, "par_nom")) ({ data, error } = await sb.from("options_journal").select("id, organisation_id, option, avant, apres, par, le").order("le", { ascending: false }).limit(limite));
       return error ? [] : data || [];
     },
     // Réglages de la plateforme (moyen de demander une option) : lus par tout compte connecté. Sans la migration : vides.

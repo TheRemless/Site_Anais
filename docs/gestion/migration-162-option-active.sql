@@ -69,6 +69,8 @@ create table if not exists options_journal (
   le timestamptz not null default now()
 );
 create index if not exists options_journal_org on options_journal (organisation_id, le desc);
+-- Le nom de l'auteur, gardé au moment du changement (R390-12) : un éditeur ne lit pas les profils d'un autre compte éditeur.
+alter table options_journal add column if not exists par_nom text check (par_nom is null or length(par_nom) <= 200);
 alter table options_journal enable row level security;
 revoke all on options_journal from anon, authenticated;
 grant select on options_journal to authenticated;
@@ -104,7 +106,8 @@ begin
   if (p_option = any (avant)) = p_active then return avant; end if;
   apres := case when p_active then array(select distinct x from unnest(avant || array[p_option]) x order by x) else array_remove(avant, p_option) end;
   update organisations set options = apres where id = p_org;
-  insert into options_journal (organisation_id, option, avant, apres, par) values (p_org, p_option, not p_active, p_active, auth.uid());
+  insert into options_journal (organisation_id, option, avant, apres, par, par_nom)
+  values (p_org, p_option, not p_active, p_active, auth.uid(), (select left(coalesce(nullif(btrim(p.nom), ''), p.email), 200) from profils p where p.user_id = auth.uid()));
   return apres;
 end
 $$;
