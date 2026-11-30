@@ -55,7 +55,7 @@ export const EN_ESSAI = {
   "Une réponse n'est pas acceptée. Vérifiez les champs puis renvoyez.": "One answer was not accepted. Check the fields, then send again.",
   "La demande n'a pas pu être enregistrée. Réessayez dans quelques minutes.": "The request could not be saved. Try again in a few minutes.",
   "Autre activité": "Other business",
-  "Site web": "Website",
+  "Laisser vide": "Leave empty",
   "Demande introuvable": "Request not found",
   "Rappelée": "Called back",
   "Essai ouvert": "Trial open",

@@ -7,7 +7,7 @@ import { validerEssai, telephoneInternational, issueEnvoi, preremplissage, paysD
 import { ACTIVITES, LIMITES as LIMITES_FONCTION, lireDemande } from "../supabase/functions/demande-essai/calc.js";
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-const valeurs = (o = {}) => ({ nom: " Personne  Fictive ", agence: "Agence Fictive", email: " Prospect@Example.invalid ", pays: "TH", indicatif: "+66", telephone: "081 234 5678", whatsapp: true, activite: "tour_agency", personnes: 3, message: "Bonjour\r\nLigne 2", consentement: true, site_web: "", ...o });
+const valeurs = (o = {}) => ({ nom: " Personne  Fictive ", agence: "Agence Fictive", email: " Prospect@Example.invalid ", pays: "TH", indicatif: "+66", telephone: "081 234 5678", whatsapp: true, activite: "tour_agency", personnes: 3, message: "Bonjour\r\nLigne 2", consentement: true, controle_vide: "", ...o });
 
 test("validerEssai : un formulaire complet donne exactement le corps que la fonction accepte", () => {
   const { erreurs, corps } = validerEssai(valeurs(), { langue: "en", cle: crypto.randomUUID(), jeton: "jeton" });

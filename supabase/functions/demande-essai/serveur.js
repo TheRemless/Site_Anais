@@ -126,8 +126,13 @@ export function creerGestionnaire({ base, env = {}, fetch: recuperer = fetch, at
     } catch (e) {
       return repondre(reponseInvalide(e.champ || "corps"), origine);
     }
-    // Robot : même réponse qu'une vraie demande, rien n'est écrit, rien n'est vérifié chez Cloudflare.
-    if (lu.piege) return repondre(REPONSES.recue, origine);
+    // Robot : même réponse qu'une vraie demande, rien n'est écrit, rien n'est vérifié chez Cloudflare. Le refus est compté (réglages de
+    // l'éditeur) et journalisé par son seul code : si de vraies personnes y tombent, Jérémy le voit (R393-14).
+    if (lu.piege) {
+      journal.error("demande-essai : leurre rempli");
+      await ensuite(base().rpc("noter_essai", { p_genre: "leurre" }).then((r) => { if (r && r.error) throw r.error; }), "leurre non compté");
+      return repondre(REPONSES.recue, origine);
+    }
 
     const cfg = configPublique(await configuration(db));
     if (!cfg.pret) return repondre(REPONSES.fermee, origine);

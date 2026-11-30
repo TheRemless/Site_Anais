@@ -13,7 +13,7 @@ const E164 = /^\+[1-9]\d{6,14}$/;
 const PAYS = /^[A-Z]{2}$/;
 // Caractères de contrôle et de mise en forme invisibles (bidi, largeur nulle, séparateurs de ligne Unicode) : retirés, jamais gardés.
 const CONTROLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
-const CHAMPS = new Set(["nom", "agence", "email", "telephone", "whatsapp", "pays", "activite", "personnes", "message", "langue", "consentement", "cle", "site_web", "turnstile_token"]);
+const CHAMPS = new Set(["nom", "agence", "email", "telephone", "whatsapp", "pays", "activite", "personnes", "message", "langue", "consentement", "cle", "controle_vide", "turnstile_token"]);
 
 // Origines de l'outil (secret INVITATION_ORIGINES, déjà posé pour la fonction invitation) : https, sans chemin. Aucune adresse dans le code.
 const ORIGINE = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$/;
@@ -68,7 +68,7 @@ export function texte(v, max, champ, { requis = true, lignes = false } = {}) {
 }
 
 // Lit le corps reçu. Rend { piege, cle, jeton, demande } ou lève une erreur avec le champ fautif (code 400, sans valeur).
-// `site_web` est le champ leurre : invisible pour une personne, rempli par un robot. Rempli : piege = true, la fonction répond « reçue » sans rien écrire.
+// `controle_vide` est le champ leurre : invisible pour une personne, rempli par un robot. Rempli : piege = true, la fonction répond « reçue » sans rien écrire.
 export function lireDemande(corps) {
   let d;
   try {
@@ -78,7 +78,7 @@ export function lireDemande(corps) {
   }
   if (!d || typeof d !== "object" || Array.isArray(d)) throw erreur("corps");
   for (const k of Object.keys(d)) if (!CHAMPS.has(k)) throw erreur("corps");
-  const piege = typeof d.site_web === "string" ? d.site_web.trim() !== "" : d.site_web != null;
+  const piege = typeof d.controle_vide === "string" ? d.controle_vide.trim() !== "" : d.controle_vide != null;
   const cle = typeof d.cle === "string" && UUID.test(d.cle) ? d.cle.toLowerCase() : null;
   if (!cle) throw erreur("cle");
   const jeton = typeof d.turnstile_token === "string" && d.turnstile_token.length <= LIMITES.jeton ? d.turnstile_token : null;

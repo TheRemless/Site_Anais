@@ -114,12 +114,13 @@ function formulaire(cfg, langues) {
   compter();
   const consentement = h("input", { id: "essai-consentement", type: "checkbox", required: true, checked: b.consentement === true });
   // Champ leurre : hors de l'écran, hors du clavier et des lecteurs d'écran. Une personne ne le voit pas, un robot le remplit.
-  const leurre = h("input", { id: "essai-site-web", name: "site_web", type: "text", tabindex: "-1", autocomplete: "off", value: "" });
+  // Nom et libellé sans rien de ce qu'un remplissage automatique cherche (site, adresse, URL…) : seul un robot le remplit (R393-14).
+  const leurre = h("input", { id: "essai-controle", name: "controle_vide", type: "text", tabindex: "-1", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": "true", value: "" });
   const zoneTurnstile = h("div", { class: "essai-turnstile" });
   const statut = h("p", { class: "essai-statut", role: "status", "aria-live": "polite" });
   const bouton = h("button", { class: "principal", type: "submit" }, tr("Envoyer la demande"));
 
-  const valeurs = () => ({ nom: nom.value, agence: agence.value, email: email.value, pays: pays.value, indicatif: indicatif.value, telephone: telephone.value, whatsapp: whatsapp.checked, activite: activite.value, personnes: personnes.value === "" ? "" : Number(personnes.value), message: message.value, consentement: consentement.checked, site_web: leurre.value });
+  const valeurs = () => ({ nom: nom.value, agence: agence.value, email: email.value, pays: pays.value, indicatif: indicatif.value, telephone: telephone.value, whatsapp: whatsapp.checked, activite: activite.value, personnes: personnes.value === "" ? "" : Number(personnes.value), message: message.value, consentement: consentement.checked, controle_vide: leurre.value });
   const controles = { nom, agence, email, pays, telephone, activite, personnes, message, consentement };
   // Une erreur s'efface dès que la personne corrige le champ (l'envoi suivant revérifie tout).
   for (const c of Object.values(controles)) for (const ev of ["input", "change"]) c.addEventListener(ev, () => c.getAttribute("aria-invalid") === "true" && erreurChamp(c, null));
@@ -216,7 +217,7 @@ function formulaire(cfg, langues) {
     h("div", { class: "champ" }, h("label", { for: "essai-activite" }, tr("Type d'activité")), activite, aideActivite),
     champ(tr("Nombre de personnes qui utiliseraient l'outil"), personnes),
     h("div", { class: "champ" }, h("label", { for: "essai-message" }, tr("Message (facultatif)")), message, compteur),
-    h("div", { class: "essai-leurre", "aria-hidden": "true" }, h("label", { for: "essai-site-web" }, tr("Site web")), leurre),
+    h("div", { class: "essai-leurre", "aria-hidden": "true" }, h("label", { for: "essai-controle" }, tr("Laisser vide")), leurre),
     h("div", { class: "champ" }, h("label", { class: "case case-haut" }, consentement, tr("J'accepte que vous me rappeliez par téléphone ou WhatsApp, ou que vous m'écriviez par e-mail, au sujet de cet essai."))),
     h("p", { class: "aide" }, tr("Vos coordonnées servent seulement à vous rappeler. Elles sont effacées au plus tard six mois après votre demande.")),
     zoneTurnstile,

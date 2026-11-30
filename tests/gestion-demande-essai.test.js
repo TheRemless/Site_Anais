@@ -12,7 +12,7 @@ import { MODELES } from "../src/gestion/js/modeles-metier.mjs";
 const OUTIL = "https://outil.example";
 const ORG_EDITRICE = "00000000-0000-0000-0000-0000000000ed";
 const cle = () => crypto.randomUUID();
-const demande = (o = {}) => ({ nom: "Personne Fictive", agence: "Agence Fictive", email: "prospect@example.invalid", telephone: "+66 81 234 5678", whatsapp: true, pays: "TH", activite: "tour_agency", personnes: 4, message: "Bonjour", langue: "fr", consentement: true, cle: cle(), site_web: "", turnstile_token: "jeton-ok", ...o });
+const demande = (o = {}) => ({ nom: "Personne Fictive", agence: "Agence Fictive", email: "prospect@example.invalid", telephone: "+66 81 234 5678", whatsapp: true, pays: "TH", activite: "tour_agency", personnes: 4, message: "Bonjour", langue: "fr", consentement: true, cle: cle(), controle_vide: "", turnstile_token: "jeton-ok", ...o });
 
 // Base factice : les quatre RPC de la fonction. `depot` imite deposer_demande_essai (clé d'envoi, 2 par adresse, 3 par appareil).
 function monde({ config = { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAsite", turnstile: true }, secret = "0x4AAAAAAAsecret", pannes = {}, cloudflare = null, plafond = Infinity } = {}) {
@@ -25,6 +25,7 @@ function monde({ config = { ouvert: true, delai_jours: 2, cle_site: "0x4AAAAAAAs
     if (nom === "essai_config") return { data: config, error: null };
     if (nom === "essai_turnstile") return { data: secret, error: null };
     if (nom === "organisation_editrice") return { data: ORG_EDITRICE, error: null };
+    if (nom === "noter_essai") return { data: false, error: null };
     if (nom === "deposer_demande_essai") {
       if (lignes.some((l) => l.cle === p.p_cle)) return { data: { resultat: "deja_recue" }, error: null };
       if (p.p_ip && lignes.filter((l) => l.ip === p.p_ip).length >= 3) return { data: { resultat: "quota_ip" }, error: null };
@@ -212,13 +213,16 @@ test("R393-02 : premier refus « plafond » de la fenêtre : l'éditeur est pré
   for (const v of ["p2@", "p3@", "Fictive", "+66", "198.51"]) assert.ok(!textes.includes(v), v);
 });
 
-test("champ leurre rempli : réponse « reçue », rien d'écrit, rien demandé à Cloudflare", async () => {
+test("champ leurre rempli : réponse « reçue », rien d'écrit, rien demandé à Cloudflare, refus compté et journalisé sans valeur (R393-14)", async () => {
   const m = monde();
-  const r = await json(await poster(m.gerer, demande({ site_web: "http://spam.example" })));
+  const r = await json(await poster(m.gerer, demande({ controle_vide: "http://spam.example" })));
   assert.deepEqual(r.corps, { ok: true });
   assert.equal(m.lignes.length, 0);
   assert.equal(m.appels.cloudflare.length, 0);
   assert.equal(m.appels.notifier.length, 0);
+  assert.deepEqual(m.appels.rpc, ["noter_essai"], "seul le compteur est touché");
+  assert.ok(m.appels.journal.includes("demande-essai : leurre rempli"));
+  assert.ok(!m.appels.journal.some((j) => j.includes("spam")), "jamais la valeur");
 });
 
 test("origine, méthode, type et pré-vol : CORS limité à l'origine de l'outil", async () => {
