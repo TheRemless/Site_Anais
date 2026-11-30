@@ -107,6 +107,8 @@
 
 /* Téléphone : une colonne, le tableau des lignes passe en cartes. */
 @media (max-width: 719px) {
+  /* Trois ou quatre filtres seulement : à la ligne plutôt qu'une rangée coupée au bord sans signe de défilement (relecture R388-18). */
+  .import-tableau .puces { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0 0 var(--esp-1); }
   /* Étapes sur une ligne : seul le nom de l'étape en cours se lit, les autres restent pour les lecteurs d'écran. */
   .import-etapes { flex-wrap: nowrap; gap: var(--esp-2); }
   .import-etapes li:not(.en-cours) .import-etape-texte { position: absolute; width: var(--trait); height: var(--trait); overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
