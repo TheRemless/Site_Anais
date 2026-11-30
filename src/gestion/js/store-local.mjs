@@ -2329,8 +2329,14 @@ export function creer() {
       sauve();
     },
     // Propre à la démonstration
+    // « Repartir de zéro » (L3) : tout ce que ce navigateur garde de la démo (compte choisi, entreprise ouverte, recherches récentes,
+    // brouillons, mise en route, cartes cochées), pas seulement les données. Restent la langue choisie et l'autre démo.
     async reinitialiser() {
-      localStorage.removeItem(CLE);
+      const gardees = new Set(["gestion-langue", AGENCE ? "gestion-zwald-demo-v13" : "gestion-demo-agence-v2", AGENCE ? "gestion-zwald-demo-utilisateur" : "gestion-demo-agence-utilisateur"]);
+      for (const stock of [localStorage, typeof sessionStorage !== "undefined" ? sessionStorage : null]) {
+        if (!stock) continue;
+        for (const cle of Object.keys(stock)) if (cle.startsWith("gestion-") && !gardees.has(cle)) stock.removeItem(cle);
+      }
       charge();
       sauve();
     },
