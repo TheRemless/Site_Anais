@@ -150,6 +150,9 @@ export async function vueChamps() {
   racine.append(
     h("div", { class: "entete" }, h("h1", null, tr("Champs de l'agence"))),
     h("p", { class: "aide champs-intro" }, tr("Ajoutez vos propres champs à la fiche client, au dossier et à la réservation : passeport, régime alimentaire, point de vente. Ils apparaissent dans les formulaires, la fiche, la recherche et l'import. Vingt champs actifs au plus par fiche.")),
+    // La sauvegarde d'une entreprise (Réglages) emporte les valeurs, pas les définitions (relecture R388-14) ; la clé d'un champ vient de son
+    // libellé : recréer le champ sous le même libellé, dans la même fiche, fait réapparaître ses valeurs.
+    h("p", { class: "aide champs-intro" }, tr("La sauvegarde d'une entreprise emporte les valeurs de ces champs, pas les champs eux-mêmes. Pour retrouver les valeurs après une restauration dans une autre base, recréez chaque champ avec le même libellé, sur la même fiche.")),
     banniereHorsLigne(),
     zone
   );

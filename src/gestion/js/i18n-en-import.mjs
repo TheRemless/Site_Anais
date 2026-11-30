@@ -88,6 +88,7 @@ export const EN_IMPORT = {
   "Les champs de l'agence se règlent par l'administratrice de l'organisation.": "Agency fields are set by the organisation's administrator.",
   "Ajoutez vos propres champs à la fiche client, au dossier et à la réservation : passeport, régime alimentaire, point de vente. Ils apparaissent dans les formulaires, la fiche, la recherche et l'import. Vingt champs actifs au plus par fiche.": "Add your own fields to the client record, the booking and the reservation: passport, diet, point of sale. They appear in forms, on the record, in search and in imports. Twenty active fields at most per record.",
   "Lecture impossible": "Could not read",
+  "La sauvegarde d'une entreprise emporte les valeurs de ces champs, pas les champs eux-mêmes. Pour retrouver les valeurs après une restauration dans une autre base, recréez chaque champ avec le même libellé, sur la même fiche.": "A company backup takes the values of these fields, not the fields themselves. To get the values back after restoring into another database, recreate each field with the same label, on the same record.",
   "Les champs n'ont pas pu être lus. Vérifiez la connexion, puis réessayez.": "The fields could not be read. Check the connection, then try again.",
   "Hors connexion : rien ne peut être enregistré avant le retour du réseau.": "Offline: nothing can be saved until the network is back.",
   "{n} sur {max}": "{n} of {max}",
