@@ -15,14 +15,15 @@ begin;
 do $g$
 begin
   if to_regprocedure('option_active(uuid,text)') is null then raise exception 'La migration 162 doit passer avant la 192'; end if;
-  if to_regclass('public.agent_memoire') is null then raise exception 'La migration 186 doit passer avant la 192'; end if;
 end
 $g$;
+-- Sans la 186 (base qui la joue à part, comme verif-memoire-assistant), rien à verrouiller : la 192 se rejoue après elle.
 
 do $$
 declare
   t text;
 begin
+  if to_regclass('public.agent_memoire') is null then return; end if;
   foreach t in array array['agent_memoire', 'agent_memoire_journal'] loop
     execute format('drop policy if exists %I on %I', 'option assistant', t);
     execute format('create policy %I on %I as restrictive for all to authenticated using ((select option_active(mon_organisation(), %L))) with check ((select option_active(mon_organisation(), %L)))', 'option assistant', t, 'assistant', 'assistant');
@@ -39,8 +40,13 @@ begin
 end
 $$;
 revoke all on function option_assistant_memoire() from public, anon, authenticated;
-drop trigger if exists option_assistant_memoire on agent_memoire;
-create trigger option_assistant_memoire before insert or update on agent_memoire for each row execute function option_assistant_memoire();
+do $t$
+begin
+  if to_regclass('public.agent_memoire') is null then return; end if;
+  drop trigger if exists option_assistant_memoire on agent_memoire;
+  create trigger option_assistant_memoire before insert or update on agent_memoire for each row execute function option_assistant_memoire();
+end
+$t$;
 
 do $do$
 declare
@@ -52,7 +58,7 @@ begin
     ('memoire_controler(uuid,uuid,text,uuid)', '  if p_client is not null then place := 20; caracteres := 1200; end if;', '  if auth.uid() is not null and not option_active(organisation_de(p_entite), ''assistant'') then raise exception ''option_inactive:assistant'' using errcode = ''42501''; end if;
   if p_client is not null then place := 20; caracteres := 1200; end if;')
   ) v(fn, ancre, greffe) loop
-    if to_regprocedure(g.fn) is null then raise exception 'option mémoire : % introuvable', g.fn; end if;
+    continue when to_regprocedure(g.fn) is null;
     def := pg_get_functiondef(to_regprocedure(g.fn));
     continue when position(g.greffe in def) > 0;
     if position(g.ancre in def) = 0 then raise exception 'option mémoire : ancre introuvable dans %', g.fn; end if;

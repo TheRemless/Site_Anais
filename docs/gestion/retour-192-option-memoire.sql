@@ -3,9 +3,14 @@
 -- À jouer avant retour-162-option-active.sql. Rejouable.
 begin;
 
-drop policy if exists "option assistant" on agent_memoire;
-drop policy if exists "option assistant" on agent_memoire_journal;
-drop trigger if exists option_assistant_memoire on agent_memoire;
+do $t$
+begin
+  if to_regclass('public.agent_memoire') is null then return; end if;
+  drop policy if exists "option assistant" on agent_memoire;
+  drop policy if exists "option assistant" on agent_memoire_journal;
+  drop trigger if exists option_assistant_memoire on agent_memoire;
+end
+$t$;
 drop function if exists option_assistant_memoire();
 
 do $do$
