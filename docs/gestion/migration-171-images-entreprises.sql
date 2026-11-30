@@ -73,6 +73,10 @@ insert into reprise_l3 values
 create temporary table entreprises_l3 on commit drop as
   select e.id from entites e where e.organisation_id = '00000000-0000-0000-0000-00000000a000'; -- code-en-dur: reprise Zwald
 
+-- Une entreprise de Zwald sans ligne de réglages recevait jusqu'ici les valeurs de départ de Zwald du code : elle reçoit une ligne vide,
+-- que la reprise remplit comme les autres (sans elle, l'écran du lot lui donnerait les valeurs neutres : taux vides, EUR et USD).
+insert into reglages (entite_id, valeur) select id, '{}'::jsonb from entreprises_l3 on conflict (entite_id) do nothing;
+
 update reglages r set valeur = pg_temp.combler(r.valeur, (select valeur from reprise_l3 where cle = 'reprise'))
  where r.entite_id in (select id from entreprises_l3);
 

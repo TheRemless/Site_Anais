@@ -5,6 +5,7 @@
 //  * reprise : les réglages de ZTP, Secret et Taxi, complétés par le code du lot, restent ceux d'avant le lot
 //    (tests/instantanes/zwald-reglages-l3.json), avec les clés nouvelles aux valeurs de js/demo-anais.mjs ;
 //  * les images « assets/… » de Zwald reçoivent leur référence Storage, le champ garde l'ancien chemin ;
+//  * une entreprise de Zwald sans ligne de réglages en reçoit une, remplie par la reprise ;
 //  * la migration se rejoue sans effet, une autre organisation n'est pas touchée, le retour retire ce que la migration a ajouté.
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-images-entreprises.mjs
 import { PGlite } from "@electric-sql/pglite";
@@ -127,6 +128,18 @@ const secret2 = await reglagesDe("secret");
 ok(secret2.taux.eur === 2 && secret2.taux.thb === 40.54, "rejouée : une valeur écrite reste, seule la clé absente est écrite");
 ok(isDeepStrictEqual(await reglagesDe("ztp"), apres.ztp), "rejouée : ZTP inchangé");
 ok((await un("select count(*)::int n from pg_policies where schemaname = 'storage' and policyname like 'images : %'")).n === 4, "rejouée : quatre politiques, pas de doublon");
+
+// ---- Entreprise de Zwald sans ligne de réglages (R395-03) ---------------------------------------------------------------------
+const SANS_LIGNE = "00000000-0000-4000-8000-00000000cfff";
+await db.query("insert into entites (id, slug, nom, organisation_id) values ($1, 'sans-reglages', 'Sans réglages', $2)", [SANS_LIGNE, ZWALD]);
+await db.exec(lire("migration-171-images-entreprises.sql"));
+const sansLigne = await un("select valeur v from reglages where entite_id = $1", [SANS_LIGNE]);
+const sansLigneSql = sansLigne ? structuredClone(sansLigne.v) : null;
+if (sansLigneSql) delete sansLigneSql.images_stockage;
+ok(!!sansLigne && isDeepStrictEqual(sansLigneSql, repriseZwald({})), "une entreprise de Zwald sans ligne de réglages reçoit une ligne et la reprise entière");
+const complete = completerReglages(sansLigne && sansLigne.v);
+ok(complete.taux.eur === 1.058 && complete.listes.devises.includes("CHF") && complete.apparence.couleur === "#0b9999" && complete.exemples === "lanta", "sans ligne : taux, devises, couleur et exemples de Zwald, pas les valeurs neutres");
+ok(!(await un("select 1 x from reglages r join entites e on e.id = r.entite_id where e.organisation_id = $1 and e.id not in (select entite_id from reglages)", [AUTRE])), "une autre organisation ne reçoit aucune ligne");
 
 // ---- Retour ----------------------------------------------------------------------------------------------------------------------
 await db.exec(lire("retour-171-images-entreprises.sql"));
