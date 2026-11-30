@@ -18,6 +18,11 @@ import { dossierPourControle, netsPourControle } from "../agent/outils.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { apprendreEnFond } from "../agent/apprendre-whatsapp.js";
 import { organisationDuCompte, verifierOptions } from "../_socle/options.js";
+import { expediteurDe, repliEnvironnement } from "../whatsapp/comptes.js";
+
+// Lot L10 : l'expéditeur est le compte WhatsApp de l'organisation de la conversation (numéro, profil de messagerie) ; le repli
+// d'environnement ne vaut que pour l'organisation de repli (./whatsapp/comptes.js).
+const REPLI = repliEnvironnement("00000000-0000-0000-0000-00000000a000");
 
 const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim());
 function entetes(req: Request) {
@@ -68,6 +73,8 @@ Deno.serve(async (req) => {
   const { data: conv, error } = lue;
   if (error) return json({ erreur: "base" }, 500);
   if (!conv) return json({ erreur: "droit_manquant" }, 403);
+  // La conversation est de l'organisation de l'appelant (vérifié côté serveur, en plus de la RLS) : jamais d'envoi au nom d'une autre agence.
+  if (!verrou.organisation || conv.organisation_id !== verrou.organisation) return json({ erreur: "droit_manquant" }, 403);
   // Lire ne suffit pas (migration 63 : WhatsApp commun en lecture) : envoyer demande d'être administrateur de l'entreprise de la conversation.
   const peut = await sb.rpc("whatsapp_peut_ecrire", { p_conversation: conv.id });
   // Toute erreur ferme (audit sécurité n° 7) : la migration 63 est en production, le repli « fonction absente » ne sert plus.
@@ -83,8 +90,8 @@ Deno.serve(async (req) => {
   if (refus) return json(refus.corps, refus.status);
   const cle = Deno.env.get("TELNYX_API_KEY");
   if (!cle) return json({ erreur: "non_configure" }, 503);
-  const { data: regl } = await admin.from("whatsapp_reglages").select("numero").eq("organisation_id", conv.organisation_id).maybeSingle();
-  if (!regl?.numero) return json({ erreur: "numero_inconnu" }, 503);
+  const de = await expediteurDe(admin, conv.organisation_id, REPLI);
+  if (!de.ok) return json({ erreur: de.erreur }, de.erreur === "base" ? 500 : 503);
 
   // Verrou contre le double envoi (double tap, nouvel essai après un délai, réponse perdue puis renvoi) :
   //  - identifiant d'envoi (migration 135, WA-01) : un message déjà rangé avec cet identifiant ne repart pas, la réponse redonne son id
@@ -145,7 +152,7 @@ Deno.serve(async (req) => {
     rep = await fetch("https://api.telnyx.com/v2/messages/whatsapp", {
       method: "POST",
       headers: { Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
-      body: JSON.stringify(corpsTelnyx({ de: regl.numero, vers: conv.telephone, texte: demande.texte, profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${URL_SB}/functions/v1/whatsapp` })),
+      body: JSON.stringify(corpsTelnyx({ de: de.numero, vers: conv.telephone, texte: demande.texte, profil: de.profil || undefined, webhook: `${URL_SB}/functions/v1/whatsapp` })),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
@@ -229,9 +236,9 @@ async function voucher(req: Request, autorisation: string): Promise<[unknown, nu
     const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
     const r = await envoyerVoucherImage(
       {
-        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
-        // L'organisation servie par la fonction « whatsapp » (même secret, même défaut) : sa purge ne parcourt que ce dossier du bucket.
-        organisation: Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000",
+        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
+        // Lot L10 : l'organisation de l'appelant (la conversation doit en être) et l'expéditeur du compte de la conversation.
+        organisationAppelant: verrou.organisation, expediteur: (org: string) => expediteurDe(admin, org, REPLI),
         uuid: () => crypto.randomUUID(), maintenant: () => Date.now(), journal: console.error,
       },
       { ...demande, octets, mime: image.mime, nom: String(fichier.name || "voucher.png").replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 120) }
@@ -277,8 +284,9 @@ async function piece(req: Request, autorisation: string): Promise<[unknown, numb
     const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
     const r = await envoyerPiece(
       {
-        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
-        organisation: Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000",
+        sb, admin, fetch, cle: Deno.env.get("TELNYX_API_KEY") || "", webhook: `${URL_SB}/functions/v1/whatsapp`, contenuInterne,
+        // Lot L10 : l'organisation de l'appelant (la conversation doit en être) et l'expéditeur du compte de la conversation.
+        organisationAppelant: verrou.organisation, expediteur: (org: string) => expediteurDe(admin, org, REPLI),
         uuid: () => crypto.randomUUID(), maintenant: () => Date.now(), journal: console.error, auteur: qui.user.id,
       },
       { ...demande, octets, piece: lu }

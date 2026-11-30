@@ -50,7 +50,8 @@ create table if not exists whatsapp_comptes (
   id uuid primary key default gen_random_uuid(),
   organisation_id uuid not null references organisations (id) on delete cascade,
   numero_e164 text check (numero_e164 is null or numero_e164 ~ '^\+[1-9][0-9]{6,15}$'),
-  fournisseur text not null default 'telnyx' check (fournisseur in ('telnyx')),
+  -- Fournisseur du numéro, réservé au lot L15 (connexion en libre-service) : vide aujourd'hui, un seul fournisseur pour la plateforme.
+  fournisseur text check (fournisseur is null or fournisseur ~ '^[a-z][a-z0-9_]{0,29}$'),
   profil_messagerie text check (profil_messagerie is null or profil_messagerie ~ '^[A-Za-z0-9-]{1,100}$'),
   compte_gere boolean not null default true,
   waba_id text check (waba_id is null or waba_id ~ '^[0-9]{1,40}$'),
@@ -188,11 +189,11 @@ grant execute on function whatsapp_regler_compte(uuid, text, text, text, uuid[])
 --    C'est la seule lecture de ces deux noms d'entreprise par une migration de ce lot ; la 167 n'en lit plus aucun.
 insert into whatsapp_comptes (organisation_id)
 select distinct e.organisation_id from entites e
-where e.slug in ('secret', 'taxi') -- code-en-dur: reprise Zwald, les entreprises du numéro de la migration 58
+where e.slug in ('secret', 'taxi') -- code-en-dur[slug en SQL,slug écrit]: reprise Zwald, les entreprises du numéro de la migration 58
   and not exists (select 1 from whatsapp_comptes c where c.organisation_id = e.organisation_id and c.statut <> 'retire');
 insert into whatsapp_compte_entites (compte_id, entite_id)
 select c.id, e.id from entites e join whatsapp_comptes c on c.organisation_id = e.organisation_id and c.statut <> 'retire'
-where e.slug in ('secret', 'taxi') -- code-en-dur: reprise Zwald, les entreprises du numéro de la migration 58
+where e.slug in ('secret', 'taxi') -- code-en-dur[slug en SQL,slug écrit]: reprise Zwald, les entreprises du numéro de la migration 58
 on conflict do nothing;
 
 commit;

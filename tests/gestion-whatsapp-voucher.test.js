@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { envoyerVoucherImage, viderCacheCoexistence } from "../supabase/functions/whatsapp-envoi/voucher.js";
 import * as S from "../supabase/functions/whatsapp-envoi/calc.js";
+import { expediteurDe } from "../supabase/functions/whatsapp/comptes.js";
 import * as F from "../src/gestion/js/whatsapp-voucher-calc.mjs";
 import { envoiANoter } from "../src/gestion/js/envoi-voucher-calc.mjs";
 import { etatMedia, LIBELLES_MEDIA } from "../src/gestion/js/whatsapp-calc.mjs";
@@ -72,6 +73,8 @@ function monde(o = {}) {
     if (e.table === "clients") return { data: w.fiche, error: null };
     if (e.table === "entites") return { data: w.entite, error: null };
     if (e.table === "whatsapp_reglages") return { data: { numero: w.numero }, error: null };
+    // Lot L10 : le compte WhatsApp de l'organisation (aucun ici : le numéro appris et le repli, comme avant le lot).
+    if (e.table === "whatsapp_comptes") return { data: w.compte ?? null, error: null };
     if (e.table === "whatsapp_messages" && e.op === "update") return (appels.maj.push(e.valeurs), { data: [{ id: M }], error: null });
     if (e.table === "whatsapp_messages" && f.sens === "entrant") return w.messagesErreur ? { data: null, error: { message: "x" } } : { data: w.dernierEntrant ? [{ sens: "entrant", envoye_le: w.dernierEntrant }] : [], error: null };
     throw new Error(`requête inattendue ${e.table}`);
@@ -80,7 +83,7 @@ function monde(o = {}) {
     const chaine = (table, op, valeurs) => {
       const e = { table, op, valeurs, filtres: [] };
       const q = {
-        select: () => q, order: () => q, limit: () => q,
+        select: () => q, order: () => q, limit: () => q, neq: (k, v) => (e.filtres.push(["neq", k, v]), q), 
         eq: (k, v) => (e.filtres.push(["eq", k, v]), q), in: (k, v) => (e.filtres.push(["in", k, v]), q), gte: (k, v) => (e.filtres.push(["gte", k, v]), q),
         maybeSingle: async () => resultat(e),
         then: (ok, ko) => Promise.resolve().then(() => resultat(e)).then(ok, ko),
@@ -125,7 +128,7 @@ function monde(o = {}) {
     throw new Error(url);
   };
   const ctx = {
-    sb: client(), admin: client(), fetch, cle: "test", webhook: "https://projet.supabase.co/functions/v1/whatsapp", organisation: ORG,
+    sb: client(), admin: client(), fetch, cle: "test", webhook: "https://projet.supabase.co/functions/v1/whatsapp", organisationAppelant: ORG, expediteur: (org) => expediteurDe(ctx.admin, org, { organisation: ORG, profil: w.profil ?? null }),
     contenuInterne: async (_a, conv, texte) => {
       appels.legendes.push({ entite_id: conv.entite_id, dossier_id: conv.dossier_id, texte });
       // Comme contenuInterne : un net du service du dossier (1500) bloque, le net d'un autre service (2200) est à confirmer.
@@ -537,25 +540,29 @@ test("fichier supprimé : au statut « remis », « lu » ou « échec », par l
   ];
   assert.deepEqual(S.sortantsAPurger(objets, ORG, MAINTENANT), [`${ORG}/${objets[0].name}`, `${ORG}/${objets[2].name}`]);
   const wa = lire("supabase/functions/whatsapp/index.ts");
-  assert.match(wa, /if \(statutLibereFichier\(a\.statut\)\) for \(const m of msgs\) await effacerSortant\(db, m\.id, m\.medias \|\| \[\]\);/);
-  assert.match(wa, /const chemins = cheminsSortants\(medias, ORGANISATION\);/);
-  assert.match(wa, /select\("id, statut_envoi, medias(?:, meta_id)?"\)/);
-  assert.match(wa, /await purgerSortants\(db\)\.catch/, "à chaque passage de la reprise (toutes les 5 minutes)");
-  assert.ok(wa.indexOf("await purgerSortants(db)") < wa.indexOf("await purger(db)"), "pas seulement une fois par heure");
+  assert.match(wa, /if \(statutLibereFichier\(a\.statut\)\) for \(const m of msgs\) await effacerSortant\(db, m\.id, m\.medias \|\| \[\], org\);/);
+  assert.match(wa, /const chemins = cheminsSortants\(medias, org\);/);
+  assert.match(wa, /select\("id, statut_envoi, medias(?:, meta_id)?(?:, whatsapp_conversations!inner\(organisation_id\))?"\)/);
+  assert.match(wa, /await purgerSortants\(db, org\)\.catch/, "à chaque passage de la reprise (toutes les 5 minutes), pour chaque organisation");
+  assert.ok(wa.indexOf("await purgerSortants(db, org)") < wa.indexOf("await purger(db, org)"), "pas seulement une fois par heure");
 });
 
-// ---- Point 7 : une seule organisation ------------------------------------------------------------------------------------------------
-test("purge : aucun dépôt pour une autre organisation que celle de la fonction « whatsapp »", async () => {
+// ---- Point 7 : l'organisation de l'appelant (lot L10 ; avant : la seule organisation de la fonction « whatsapp ») --------------------
+test("organisation : aucun dépôt ni envoi pour une conversation d'une autre organisation que celle de l'appelant ; dépôt dans son dossier", async () => {
   const m = monde();
-  m.ctx.organisation = "99999999-0000-4000-8000-00000000a000";
+  m.ctx.organisationAppelant = "99999999-0000-4000-8000-00000000a000";
   const r = await m.envoyer();
-  assert.deepEqual([r.status, r.corps.erreur], [503, "non_configure"]);
+  assert.deepEqual([r.status, r.corps.erreur], [403, "droit_manquant"]);
   assert.equal(m.appels.depots.length, 0);
+  assert.equal(m.appels.fetch.length, 0);
   const sans = monde();
-  sans.ctx.organisation = "";
-  assert.equal((await sans.envoyer()).corps.erreur, "non_configure");
-  assert.match(lire("supabase/functions/whatsapp-envoi/index.ts"), /organisation: Deno\.env\.get\("WHATSAPP_ORGANISATION"\) \|\| "00000000-0000-0000-0000-00000000a000"/);
-  assert.match(lire("supabase/functions/whatsapp/index.ts"), /const ORGANISATION = Deno\.env\.get\("WHATSAPP_ORGANISATION"\) \|\| "00000000-0000-0000-0000-00000000a000";/, "même secret, même défaut des deux côtés");
+  sans.ctx.organisationAppelant = "";
+  assert.equal((await sans.envoyer()).corps.erreur, "droit_manquant");
+  const ok = monde();
+  await ok.envoyer();
+  assert.ok(ok.appels.depots.length && ok.appels.depots.every((d) => d.chemin.startsWith(`${ORG}/`)), "dossier de l'organisation de la conversation, que la purge parcourt");
+  assert.match(lire("supabase/functions/whatsapp-envoi/index.ts"), /organisationAppelant: verrou\.organisation, expediteur: \(org: string\) => expediteurDe\(admin, org, REPLI\)/);
+  assert.match(lire("supabase/functions/whatsapp/index.ts"), /for \(const org of await organisationsServies\(cron\)\)/, "la reprise purge le dossier de chaque organisation servie");
 });
 
 // ---- Droits ------------------------------------------------------------------------------------------------------------------------
@@ -565,7 +572,8 @@ test("droits : session et whatsapp_peut_ecrire, réservation lue avec la session
     [{ admin: false }, "whatsapp_admin de l'entreprise de la réservation"],
     [{ reservation: null }, "réservation invisible avec la session"],
     [{ dossier: null }, "dossier invisible avec la session"],
-    [{ entite: { id: SECRET, organisation_id: ORG, slug: "ztp" } }, "réservation de ZTP"],
+    // Réservation d'une entreprise hors du numéro (ZTP) : whatsapp_admin la refuse (entreprises du compte, migration 167 ; cas « admin: false »
+    // ci-dessus, prouvé en base par verif-whatsapp-comptes.mjs).
     [{ entite: { id: SECRET, organisation_id: "autre", slug: "secret" } }, "autre organisation"],
     [{ conv: null }, "conversation invisible"],
   ];

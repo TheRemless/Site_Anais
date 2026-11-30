@@ -13,7 +13,10 @@
 //      manquer » sur une réponse de Nani (./manquants.js). Rien de tout cela n'appelle l'IA ni n'envoie de notification.
 //   8. Message automatique de nuit (migration 132, ./nuit.ts) : un client qui écrit entre 22:00 et 06:00 (Bangkok) reçoit une fois par nuit le
 //      message d'absence de Réglages > WhatsApp, à la place de l'app de Nani en mode avion. La base décide et garantit l'unicité.
-// Secrets : TELNYX_PUBLIC_KEY (obligatoire), TELNYX_API_KEY (médias sans lien direct ; facultatif), WHATSAPP_ORGANISATION (Zwald par défaut).
+//   9. Comptes par organisation (lot L10, migration 165, ./comptes.js) : l'événement est rangé chez l'organisation dont le numéro est appelé,
+//      puis dont le profil de messagerie est cité, puis (statut) chez celle du message sortant. Le repli WHATSAPP_ORGANISATION ne sert que
+//      tant que le numéro de cette organisation n'est pas posé dans son compte. Rien ne correspond : journalisé sans contenu, ignoré, 200.
+// Secrets : TELNYX_PUBLIC_KEY (obligatoire), TELNYX_API_KEY (médias sans lien direct ; facultatif), WHATSAPP_ORGANISATION (repli, ./comptes.js).
 // Doc : docs/gestion/whatsapp.md. Logique pure : ./calc.js (tests/gestion-whatsapp.test.js). Base : migration 58.
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { apresMessageClient } from "./reponse.ts";
@@ -26,8 +29,10 @@ import { interpreterStatut, statutsRemplacables, aReprendre, limiteEnvoi, ESSAIS
 import { interpreterWaba, rattrapageAttend, sembleManquer, citationDatable, repereAutorise, REPERE } from "./manquants.js";
 import { cacheOption, lireOption } from "../_socle/options.js";
 import { BUCKET_SORTANT, cheminsSortants, sansFichierSortant, statutLibereFichier, purgerDossierSortant, dimensionsImage } from "../whatsapp-envoi/calc.js";
+import { repliEnvironnement, citeParEvenement, router, idPourOrganisation, finDeNumero, lireComptes, brutPourNumeros } from "./comptes.js";
 
-const ORGANISATION = Deno.env.get("WHATSAPP_ORGANISATION") || "00000000-0000-0000-0000-00000000a000";
+// Repli d'avant le lot : l'organisation servie quand son numéro n'est pas encore posé dans son compte (même défaut qu'avant, retiré par la 168).
+const REPLI = repliEnvironnement("00000000-0000-0000-0000-00000000a000");
 const entetes = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const repondre = (r: { status: number; corps: unknown }) => new Response(JSON.stringify(r.corps), { status: r.status, headers: entetes });
 
@@ -38,15 +43,69 @@ const base = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUP
 let ignores = 0;
 const optionLue = cacheOption((org: string, option: string) => lireOption(base(), org, option), { garder: (r: { active?: boolean }) => r.active === true });
 
-// L'interrupteur est relu au plus toutes les 30 secondes par instance.
-let reglagesLus: { quand: number; active: boolean; numero: string | null; purge_le: string | null } | null = null;
-async function reglages(db: SupabaseClient) {
-  if (reglagesLus && Date.now() - reglagesLus.quand < 30_000) return reglagesLus;
-  const { data, error } = await db.from("whatsapp_reglages").select("reception_active, numero, purge_le").eq("organisation_id", ORGANISATION).maybeSingle();
+// L'interrupteur est relu au plus toutes les 30 secondes par instance, par organisation.
+type Reglages = { quand: number; active: boolean; numero: string | null; purge_le: string | null };
+const reglagesLus = new Map<string, Reglages>();
+async function reglages(db: SupabaseClient, org: string) {
+  const deja = reglagesLus.get(org);
+  if (deja && Date.now() - deja.quand < 30_000) return deja;
+  const { data, error } = await db.from("whatsapp_reglages").select("reception_active, numero, purge_le").eq("organisation_id", org).maybeSingle();
   if (error) throw new Error(error.message);
   // Sans ligne de réglages, la réception est active (la migration crée la ligne de l'organisation).
-  reglagesLus = { quand: Date.now(), active: data ? data.reception_active !== false : true, numero: data?.numero ?? null, purge_le: data?.purge_le ?? null };
-  return reglagesLus;
+  const r = { quand: Date.now(), active: data ? data.reception_active !== false : true, numero: data?.numero ?? null, purge_le: data?.purge_le ?? null };
+  reglagesLus.set(org, r);
+  return r;
+}
+
+// Comptes WhatsApp (migration 165), relus au plus toutes les 30 secondes par instance ; null : table absente (165 pas passée), repli seul.
+// deno-lint-ignore no-explicit-any
+let comptesLus: { quand: number; comptes: any[] | null } | null = null;
+async function comptes(db: SupabaseClient, { frais = false } = {}) {
+  if (!frais && comptesLus && Date.now() - comptesLus.quand < 30_000) return comptesLus.comptes;
+  const r = await lireComptes(db);
+  if (!r.ok) throw new Error("comptes WhatsApp illisibles");
+  comptesLus = { quand: Date.now(), comptes: r.comptes };
+  return r.comptes;
+}
+// Le numéro de l'entreprise pour une organisation : celui de son compte, sinon celui appris par le webhook (whatsapp_reglages).
+async function numeroDe(db: SupabaseClient, org: string) {
+  // deno-lint-ignore no-explicit-any
+  const c = ((await comptes(db)) || []).find((x: any) => x.organisation_id === org && x.statut !== "retire");
+  return (c && c.numero_e164) || (await reglages(db, org)).numero;
+}
+
+// L'organisation (ou les organisations, lot du compte WhatsApp) d'un événement. Rend { organisations } ou { ignore }.
+// deno-lint-ignore no-explicit-any
+async function organisationsDe(db: SupabaseClient, ev: any) {
+  const cite = citeParEvenement(ev);
+  const decider = async (frais: boolean) => {
+    const liste = await comptes(db, { frais });
+    const appris = await reglages(db, REPLI.organisation).then((r) => r.numero, () => null);
+    let d = router(cite, liste, { organisation: REPLI.organisation, numeroAppris: appris });
+    // Statut d'envoi : l'organisation du message sortant qui porte cet id (jamais un autre message).
+    if ("ignore" in d && cite.telnyxId) {
+      const { data } = await db.from("whatsapp_messages").select("whatsapp_conversations!inner(organisation_id)").match({ sens: "sortant", telnyx_id: cite.telnyxId }).limit(1);
+      // deno-lint-ignore no-explicit-any
+      const org = (data && data[0] && (data[0] as any).whatsapp_conversations?.organisation_id) || null;
+      if (org) d = router(cite, liste, { organisation: REPLI.organisation, numeroAppris: appris }, { organisationDuMessage: org });
+    }
+    return d;
+  };
+  let d = await decider(false);
+  // Un numéro posé il y a moins de 30 secondes : relu une fois sans cache avant d'ignorer.
+  if ("ignore" in d) d = await decider(true);
+  return { ...d, cite };
+}
+
+// Événement rangé chez personne : son type, la raison et les 4 derniers chiffres du numéro, jamais le contenu. Table absente : le journal
+// de la fonction seulement.
+let ignoresJournal = 0;
+// deno-lint-ignore no-explicit-any
+async function ignorer(db: SupabaseClient, ev: any, raison: string, cite: any, org: string | null = null) {
+  ignoresJournal++;
+  if (ignoresJournal === 1 || ignoresJournal % 100 === 0) console.error("whatsapp : événement rangé chez personne :", raison, "type", String(ev.type || "").slice(0, 60), "fin du numéro", finDeNumero(cite) || "-", "(", ignoresJournal, "depuis le démarrage )");
+  const { error } = await db.from("whatsapp_evenements_ignores").upsert({ id: ev.id, type: String(ev.type || "inconnu").slice(0, 60) || "inconnu", raison, numero_fin: finDeNumero(cite), organisation_id: org }, { onConflict: "id", ignoreDuplicates: true });
+  if (error && !["42P01", "PGRST205"].includes(error.code || "")) console.error("journal des événements ignorés :", error.message);
 }
 
 async function lireCorps(req: Request) {
@@ -95,12 +154,26 @@ Deno.serve(async (req) => {
     if (!(await appelCron(req))) return repondre(REPONSES.signature);
     await req.body?.cancel();
     try {
-      const option = await optionLue(ORGANISATION, "whatsapp");
-      if (!option.ok) return repondre(REPONSES.serveur);
-      // Option retirée : ni reprise, ni purge, ni message de nuit. Les données restent telles quelles (rien n'est supprimé).
-      if (!option.active) return new Response(JSON.stringify({ ok: true, ignore: "option_inactive" }), { status: 200, headers: entetes });
-      const bilan = await traiterEnAttente(base(), null);
-      return new Response(JSON.stringify({ ok: true, ...bilan }), { status: 200, headers: entetes });
+      // Chaque organisation servie (compte en service, ou repli tant que son numéro n'est pas posé), l'une après l'autre : une panne chez
+      // l'une n'arrête pas les autres.
+      const cron = base();
+      const bilans: Record<string, unknown> = {};
+      let panne = false;
+      for (const org of await organisationsServies(cron)) {
+        try {
+          const option = await optionLue(org, "whatsapp");
+          if (!option.ok) { panne = true; continue; }
+          // Option retirée : ni reprise, ni purge, ni message de nuit. Les données restent telles quelles (rien n'est supprimé).
+          if (!option.active) { bilans[org] = { ignore: "option_inactive" }; continue; }
+          bilans[org] = await traiterEnAttente(cron, null, org);
+        } catch (err) {
+          panne = true;
+          console.error("reprise, organisation", org, ":", String((err as Error)?.message || err).slice(0, 200));
+        }
+      }
+      await cron.from("whatsapp_evenements_ignores").delete().lt("recu_le", new Date(Date.now() - 30 * 86400_000).toISOString()).then(() => {}, () => {});
+      if (panne) return repondre(REPONSES.serveur);
+      return new Response(JSON.stringify({ ok: true, organisations: bilans }), { status: 200, headers: entetes });
     } catch (err) {
       console.error("reprise :", String((err as Error)?.message || err).slice(0, 200));
       return repondre(REPONSES.serveur);
@@ -133,31 +206,51 @@ Deno.serve(async (req) => {
   }
 
   const db = base();
-  const option = await optionLue(ORGANISATION, "whatsapp").catch(() => ({ ok: false }));
-  // 500 : Telnyx renvoie l'événement plus tard (lecture de l'option en échec, jamais « ouvert »).
-  if (!option.ok) return repondre(REPONSES.serveur);
-  if (!(option as { active?: boolean }).active) {
-    // Voulu pour une agence qui a quitté l'option ; une erreur de WHATSAPP_ORGANISATION (ou du routage de L10) perdrait sinon tous les
-    // messages sans bruit (R390-08) : erreur visible avec l'organisation au premier événement ignoré de l'instance, puis un compteur.
-    ignores++;
-    if (ignores === 1 || ignores % 100 === 0) console.error("whatsapp : option inactive, événements ignorés sans contenu :", ignores, "organisation", ORGANISATION, "type", String(ev.type || "").slice(0, 60));
-    return repondre(REPONSES.ok);
-  }
+  // L'organisation vient du numéro appelé (lot L10). Lecture des comptes en échec : 500, Telnyx renvoie l'événement plus tard (jamais
+  // « rangé au hasard »).
+  let route;
   try {
-    const r = await reglages(db);
-    if (!r.active) return repondre(REPONSES.ok);
-    const { error } = await db.from("whatsapp_evenements").upsert(
-      { id: ev.id, type: ev.type, survenu_le: ev.survenu_le, organisation_id: ORGANISATION, brut: ev.brut },
-      { onConflict: "id", ignoreDuplicates: true },
-    );
-    if (error) throw new Error(error.message);
+    route = await organisationsDe(db, ev);
   } catch (err) {
-    console.error("événement non gardé :", String((err as Error)?.message || err));
-    // 500 : Telnyx renvoie l'événement plus tard.
+    console.error("routage :", String((err as Error)?.message || err).slice(0, 200));
     return repondre(REPONSES.serveur);
   }
+  if ("ignore" in route) {
+    await ignorer(db, ev, route.ignore as string, route.cite);
+    return repondre(REPONSES.ok);
+  }
+  const plusieurs = route.organisations.length > 1;
+  const gardes: { id: string; org: string }[] = [];
+  for (const { organisation: org, numeros } of route.organisations) {
+    const option = await optionLue(org, "whatsapp").catch(() => ({ ok: false }));
+    // 500 : Telnyx renvoie l'événement plus tard (lecture de l'option en échec, jamais « ouvert »).
+    if (!option.ok) return repondre(REPONSES.serveur);
+    if (!(option as { active?: boolean }).active) {
+      // Voulu pour une agence qui a quitté l'option ; une erreur de routage perdrait sinon des messages sans bruit (R390-08) : erreur visible
+      // au premier événement ignoré de l'instance, puis un compteur, et une ligne sans contenu dans le journal des ignorés.
+      ignores++;
+      if (ignores === 1 || ignores % 100 === 0) console.error("whatsapp : option inactive, événements ignorés sans contenu :", ignores, "organisation", org, "type", String(ev.type || "").slice(0, 60));
+      await ignorer(db, { ...ev, id: idPourOrganisation(ev.id, org, plusieurs) }, "option_inactive", route.cite, org);
+      continue;
+    }
+    try {
+      const r = await reglages(db, org);
+      if (!r.active) continue;
+      const id = idPourOrganisation(ev.id, org, plusieurs);
+      const { error } = await db.from("whatsapp_evenements").upsert(
+        { id, type: ev.type, survenu_le: ev.survenu_le, organisation_id: org, brut: plusieurs ? brutPourNumeros(ev.brut, numeros) : ev.brut },
+        { onConflict: "id", ignoreDuplicates: true },
+      );
+      if (error) throw new Error(error.message);
+      gardes.push({ id, org });
+    } catch (err) {
+      console.error("événement non gardé :", String((err as Error)?.message || err));
+      // 500 : Telnyx renvoie l'événement plus tard (une organisation déjà gardée ne l'est pas deux fois : clé unique).
+      return repondre(REPONSES.serveur);
+    }
+  }
 
-  const suite = traiterEnAttente(db, ev.id).catch((err) => console.error("traitement :", String(err?.message || err)));
+  const suite = Promise.all(gardes.map(({ id, org }) => traiterEnAttente(db, id, org).catch((err) => console.error("traitement :", String(err?.message || err)))));
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
   if (runtime?.waitUntil) runtime.waitUntil(suite);
@@ -165,15 +258,24 @@ Deno.serve(async (req) => {
   return repondre(REPONSES.ok);
 });
 
+// Les organisations que la reprise parcourt : chaque compte en service qui a son numéro, et l'organisation de repli (comme avant le lot).
+async function organisationsServies(db: SupabaseClient) {
+  const liste = await comptes(db, { frais: true });
+  // deno-lint-ignore no-explicit-any
+  const orgs = new Set<string>((liste || []).filter((c: any) => c.statut !== "retire" && c.numero_e164).map((c: any) => c.organisation_id as string));
+  orgs.add(REPLI.organisation);
+  return [...orgs];
+}
+
 // Traite l'événement reçu (aucun pour la reprise), puis jusqu'à 10 autres restés à traiter (25 pour la reprise), du plus ancien au plus
 // récent ; purge au plus une fois par heure.
-async function traiterEnAttente(db: SupabaseClient, idCourant: string | null) {
+async function traiterEnAttente(db: SupabaseClient, idCourant: string | null, org: string) {
   const max = idCourant ? 11 : 25;
-  const { data: enAttente, error } = await db.from("whatsapp_evenements").select("id").is("traite_le", null).lt("essais", 5).eq("organisation_id", ORGANISATION).order("recu_le").limit(max);
+  const { data: enAttente, error } = await db.from("whatsapp_evenements").select("id").is("traite_le", null).lt("essais", 5).eq("organisation_id", org).order("recu_le").limit(max);
   if (error) console.error("événements à reprendre illisibles :", error.message);
   const ids = [...(idCourant ? [idCourant] : []), ...((enAttente || []).map((e) => e.id).filter((id) => id !== idCourant))].slice(0, max);
   let traites = 0;
-  for (const id of ids) if (await traiterUn(db, id)) traites++;
+  for (const id of ids) if (await traiterUn(db, id, org)) traites++;
   // Une préparation arrêtée en route (limite de temps de la fonction) ne reste pas « en préparation » : échec après 3 minutes.
   await db.from("whatsapp_propositions").update({ statut: "echec", erreur: "interrompue" }).eq("statut", "en_cours").lt("cree_le", new Date(Date.now() - 180_000).toISOString()).then(() => {}, () => {});
   // Un envoi depuis Gestion sans réponse sûre de Telnyx depuis 5 minutes : échec visible, Nani vérifie dans WhatsApp (migration 64).
@@ -181,21 +283,21 @@ async function traiterEnAttente(db: SupabaseClient, idCourant: string | null) {
   if (errE) console.error("envois à vérifier :", errE.message);
   // Vouchers envoyés depuis Gestion : leur fichier temporaire ne reste jamais plus d'une heure (à chaque passage, la reprise passe toutes les
   // 5 minutes). Une panne du stockage n'arrête pas le reste du traitement.
-  await purgerSortants(db).catch((err) => console.error("purge des vouchers envoyés :", String((err as Error)?.message || err).slice(0, 200)));
+  await purgerSortants(db, org).catch((err) => console.error("purge des vouchers envoyés :", String((err as Error)?.message || err).slice(0, 200)));
   // Reprise seulement : les conversations jamais passées par « Prêt à réserver » (celles d'avant la migration 85), 20 par passage.
-  if (!idCourant) await rattraperPret(db, ORGANISATION).catch((err) => console.error("rattrapage prêt à réserver :", String((err as Error)?.message || err).slice(0, 200)));
+  if (!idCourant) await rattraperPret(db, org).catch((err) => console.error("rattrapage prêt à réserver :", String((err as Error)?.message || err).slice(0, 200)));
   // Reprise seulement : les messages de nuit refusés par Telnyx (refus sûr) se retentent, la même nuit, 3 essais en tout (migration 132).
-  if (!idCourant) await reprendreNuit(db, ORGANISATION).catch((err) => console.error("message de nuit, reprise :", String((err as Error)?.message || err).slice(0, 200)));
-  const r = await reglages(db);
+  if (!idCourant) await reprendreNuit(db, org, REPLI).catch((err) => console.error("message de nuit, reprise :", String((err as Error)?.message || err).slice(0, 200)));
+  const r = await reglages(db, org);
   if (!r.purge_le || Date.now() - new Date(r.purge_le).getTime() > 3600_000) {
-    reglagesLus = null;
-    await purger(db);
+    reglagesLus.delete(org);
+    await purger(db, org);
   }
   return { essayes: ids.length, traites, envois_expires: (expires || []).length };
 }
 
 // Rend true si l'événement a été traité (rangé, ou classé avec sa raison).
-async function traiterUn(db: SupabaseClient, id: string) {
+async function traiterUn(db: SupabaseClient, id: string, org: string) {
   // Réserve l'événement et compte l'essai tout de suite (migration 64) : un seul traitement à la fois, même si Telnyx l'a envoyé deux fois en
   // même temps ; une réservation de plus de 2 minutes (instance arrêtée en route) se reprend, et cet essai interrompu compte aussi.
   const { data: lignes, error: errR } = await db.rpc("whatsapp_reserver_evenement", { p_id: id });
@@ -210,8 +312,8 @@ async function traiterUn(db: SupabaseClient, id: string) {
     const d = pris.brut?.data || {};
     const ev = { id: pris.id, type: pris.type, survenu_le: pris.survenu_le, payload: d.payload || {} };
     // Webhook du compte WhatsApp : seulement les messages adressés au numéro de Nani, lu dans les réglages (jamais l'inverse).
-    const action = interpreterStatut(ev) || interpreterWaba(ev, { numero: (await reglages(db)).numero }) || interpreter(ev);
-    await appliquer(db, action, pris);
+    const action = interpreterStatut(ev) || interpreterWaba(ev, { numero: await numeroDe(db, org) }) || interpreter(ev);
+    await appliquer(db, action, pris, org);
     await fermer({ traite_le: new Date().toISOString(), erreur: null });
     return true;
   } catch (err) {
@@ -236,7 +338,7 @@ async function traiterUn(db: SupabaseClient, id: string) {
 }
 
 // deno-lint-ignore no-explicit-any
-async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } = {}) {
+async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string }, org: string) {
   const maintenant = new Date().toISOString();
   // Webhook du compte WhatsApp : un message par action, dans l'ordre.
   // Une action classée (sans id) n'arrête pas les suivantes ; une autre erreur (attente, cible absente, panne) est levée à la fin, l'événement
@@ -245,7 +347,7 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } 
     let premiere: unknown = null;
     for (const x of a.actions) {
       try {
-        await appliquer(db, x, pris);
+        await appliquer(db, x, pris, org);
       } catch (err) {
         if (!(err instanceof Classe) && !premiere) premiere = err;
       }
@@ -254,7 +356,7 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } 
     return;
   }
   if (a.action === "compte") {
-    const { error } = await db.from("whatsapp_reglages").update({ etat_compte: a.etat, etat_le: maintenant }).eq("organisation_id", ORGANISATION);
+    const { error } = await db.from("whatsapp_reglages").update({ etat_compte: a.etat, etat_le: maintenant }).eq("organisation_id", org);
     if (error) throw new Error(error.message);
     return;
   }
@@ -266,7 +368,8 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } 
   // Statut d'envoi (migration 64) : sur le message sortant qui porte cet id, sans jamais revenir en arrière (remis puis « sent » en retard).
   if (a.action === "statut") {
     const ids = [a.telnyx_id ? `telnyx_id.eq.${filtre(a.telnyx_id)}` : null, a.meta_id ? `meta_id.eq.${filtre(a.meta_id)}` : null].filter(Boolean).join(",");
-    const { data: msgs, error } = await db.from("whatsapp_messages").select("id, statut_envoi, medias, meta_id").eq("sens", "sortant").or(ids).limit(5);
+    // Seulement un message de cette organisation (lot L10) : l'id d'un message d'une autre agence ne se touche pas.
+    const { data: msgs, error } = await db.from("whatsapp_messages").select("id, statut_envoi, medias, meta_id, whatsapp_conversations!inner(organisation_id)").eq("sens", "sortant").eq("whatsapp_conversations.organisation_id", org).or(ids).limit(5);
     if (error) throw new Error(error.message);
     // Message inconnu : statut arrivé avant que whatsapp-envoi note l'id Telnyx (repris), ou message hors de Gestion.
     if (!msgs || !msgs.length) throw new CibleAbsente("statut_message_inconnu", STATUT_FENETRE_MS);
@@ -287,14 +390,14 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } 
     }
     // Voucher envoyé depuis Gestion (whatsapp-envoi/voucher.js) : remis ou lu, Meta a pris l'image ; en échec, elle ne partira plus.
     // Le fichier temporaire du bucket « whatsapp-sortant » est effacé. Un effacement manqué est repris par la purge (une heure au plus).
-    if (statutLibereFichier(a.statut)) for (const m of msgs) await effacerSortant(db, m.id, m.medias || []);
+    if (statutLibereFichier(a.statut)) for (const m of msgs) await effacerSortant(db, m.id, m.medias || [], org);
     return;
   }
   if (a.action === "modifier" || a.action === "supprimer") {
     const champs = a.action === "modifier" ? { texte: a.texte, modifie_le: a.quand } : { texte: null, supprime_le: a.quand };
     // L'id d'origine est celui de Telnyx s'il le connaît, sinon le wamid de Meta : on cherche les deux, dans la conversation du client.
     // Message d'origine pas encore rangé (en échec, repris plus tard) : l'événement est repris aussi, au lieu d'être clos sans rien toucher.
-    const conv = await conversationDe(db, a.telephone, a.bsuid);
+    const conv = await conversationDe(db, a.telephone, a.bsuid, org);
     if (!conv) throw new CibleAbsente("original_introuvable");
     const { data: cible, error } = await db.from("whatsapp_messages").update(champs).eq("conversation_id", conv.id).or(`telnyx_id.eq.${filtre(a.original)},meta_id.eq.${filtre(a.original)}`).select("id, medias");
     if (error) throw new Error(error.message);
@@ -319,23 +422,23 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } 
   // sans consommer d'essai, au lieu d'échouer cinq fois.
   if (!a.telephone && !(await migration100(db))) throw new Patiente("migration_100");
   // Nouveau message (ou rattrapage, ou ligne « non transmis »).
-  const r = await reglages(db);
+  const r = await reglages(db, org);
   // Le numéro de l'entreprise n'est appris que du profil de messagerie (message.received, message.echo), jamais du webhook du compte :
-  // whatsapp-envoi l'utilise comme expéditeur.
+  // whatsapp-envoi l'utilise comme expéditeur quand le compte n'a pas encore son numéro posé.
   if (a.entreprise && !a.waba && a.entreprise !== r.numero) {
-    await db.from("whatsapp_reglages").update({ numero: a.entreprise }).eq("organisation_id", ORGANISATION);
-    reglagesLus = null;
+    await db.from("whatsapp_reglages").update({ numero: a.entreprise }).eq("organisation_id", org);
+    reglagesLus.delete(org);
   }
   // Le BSUID part avec le message (migration 100) : la conversation est retrouvée par lui quand le numéro manque.
-  const { data, error } = await db.rpc("whatsapp_ranger", { org: ORGANISATION, tel: a.telephone || null, nom_profil: a.nom, m: { ...a.message, bsuid: a.bsuid || null } });
+  const { data, error } = await db.rpc("whatsapp_ranger", { org, tel: a.telephone || null, nom_profil: a.nom, m: { ...a.message, bsuid: a.bsuid || null } });
   if (error) throw new Error(error.message);
-  await db.from("whatsapp_reglages").update({ dernier_evenement_le: maintenant }).eq("organisation_id", ORGANISATION);
+  await db.from("whatsapp_reglages").update({ dernier_evenement_le: maintenant }).eq("organisation_id", org);
   // Ligne « Message du client non transmis » : visible dans la conversation et la liste, sans réponse préparée, sans suivi, sans notification.
   if (a.action === "non_transmis") return;
   // Client connu par son seul BSUID : ni tri, ni réponse, ni suivi par l'IA tant que la conversation n'a pas de numéro ou que Nani ne l'a pas
   // typée (un Contact personnel pourrait s'y cacher : dans le doute, pas d'IA).
   if (data?.nouveau && data.message_id && !a.telephone && !(await iaPourBsuid(db, data.conversation_id))) {
-    if (a.message.medias.length) await copierMedias(db, data.conversation_id, data.message_id, a.message.medias, r.numero);
+    if (a.message.medias.length) await copierMedias(db, data.conversation_id, data.message_id, a.message.medias, r.numero, org);
     return;
   }
   // Réponse de Nani depuis l'app : un message du client semble-t-il manquer avant elle ? Repère discret, aucune IA, aucune notification.
@@ -350,7 +453,7 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } 
     if (a.message.sens === "entrant") {
       enFond(apresMessageClient(db, data.conversation_id, data.message_id));
       // La nuit (22:00 à 06:00, Bangkok) : le message d'absence, une fois par conversation et par nuit (migration 132, ./nuit.ts).
-      enFond(messageDeNuit(db, data.message_id));
+      enFond(messageDeNuit(db, data.message_id, org, REPLI));
     }
     // Nani a répondu depuis l'app : la proposition en attente est traitée (plus de doublon possible).
     else if (a.message.origine === "app") {
@@ -370,7 +473,7 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string } 
     // deno-lint-ignore no-explicit-any
     if (!medias.some((m: any) => m.statut === "a_copier")) return;
   }
-  await copierMedias(db, data.conversation_id, data.message_id, medias, a.entreprise || r.numero);
+  await copierMedias(db, data.conversation_id, data.message_id, medias, a.entreprise || r.numero, org);
 }
 
 // Événement classé sans rien ranger, avec sa raison (expéditeur sans numéro) : traité, ne compte pas comme une erreur.
@@ -395,10 +498,10 @@ async function iaPourBsuid(db: SupabaseClient, conversation: string) {
 }
 
 // Conversation du client : par son numéro, sinon par son BSUID (client sans numéro, migration 100).
-async function conversationDe(db: SupabaseClient, telephone: string | null, bsuid: string | null) {
+async function conversationDe(db: SupabaseClient, telephone: string | null, bsuid: string | null, org: string) {
   for (const [col, val] of [["telephone", telephone], ["bsuid", bsuid]] as const) {
     if (!val) continue;
-    const { data, error } = await db.from("whatsapp_conversations").select("id").eq("organisation_id", ORGANISATION).eq(col, val).maybeSingle();
+    const { data, error } = await db.from("whatsapp_conversations").select("id").eq("organisation_id", org).eq(col, val).maybeSingle();
     // Colonne bsuid absente (migration 100 pas encore passée) : la recherche par numéro suffit.
     if (error && col === "bsuid" && error.code === "42703") return null;
     if (error) throw new Error(error.message);
@@ -458,7 +561,7 @@ function enFond(p: Promise<unknown>) {
 // Valeur sûre dans un filtre PostgREST « or » (les ids Telnyx et Meta n'ont ni virgule ni parenthèse ; on le garantit).
 const filtre = (v: string) => String(v).replace(/[^A-Za-z0-9._:=+/-]/g, "");
 
-async function copierMedias(db: SupabaseClient, conversation: string, message: string, medias: Record<string, unknown>[], numero: string | null) {
+async function copierMedias(db: SupabaseClient, conversation: string, message: string, medias: Record<string, unknown>[], numero: string | null, org: string) {
   const cleApi = Deno.env.get("TELNYX_API_KEY") || "";
   const resultat = [];
   for (let i = 0; i < medias.length; i++) {
@@ -496,7 +599,7 @@ async function copierMedias(db: SupabaseClient, conversation: string, message: s
         continue;
       }
       const mime = String(m.mime || rep.headers.get("content-type") || "application/octet-stream").split(";")[0];
-      const chemin = cheminMedia(ORGANISATION, conversation, message, i + 1, mime);
+      const chemin = cheminMedia(org, conversation, message, i + 1, mime);
       const { error } = await db.storage.from("whatsapp").upload(chemin, octets, { contentType: mime, upsert: true });
       if (error) throw new Error(error.message);
       // Largeur et hauteur lues dans l'en-tête (23.11.2026) : Gestion réserve la place de la vignette avant son chargement.
@@ -567,8 +670,8 @@ async function effacerMedias(db: SupabaseClient, message: string, medias: Record
 
 // Fichier temporaire d'un voucher envoyé depuis Gestion : effacé du bucket privé, puis le média ne le cite plus. Seul un chemin de la forme
 // <organisation>/<horodatage>-<uuid>.<png|jpg|webp> du dossier de cette organisation est effacé (cheminsSortants).
-async function effacerSortant(db: SupabaseClient, message: string, medias: Record<string, unknown>[]) {
-  const chemins = cheminsSortants(medias, ORGANISATION);
+async function effacerSortant(db: SupabaseClient, message: string, medias: Record<string, unknown>[], org: string) {
+  const chemins = cheminsSortants(medias, org);
   if (!chemins.length) return;
   const { error } = await db.storage.from(BUCKET_SORTANT).remove(chemins);
   if (error) return console.error("voucher envoyé : fichier non effacé, la purge s'en charge", error.message);
@@ -578,23 +681,23 @@ async function effacerSortant(db: SupabaseClient, message: string, medias: Recor
 
 // Purge des fichiers envoyés (vouchers, migration 73 ; pièces jointes, migration 137) : tout fichier de plus d'une heure du dossier de
 // l'organisation, quel que soit son message (envoi au résultat inconnu, « Pas parti », statut jamais arrivé). Le dossier entier, page par
-// page (R371-02) : des fichiers non reconnus en tête n'arrêtent plus la purge. whatsapp-envoi refuse tout dépôt pour une autre
-// organisation que WHATSAPP_ORGANISATION : ce seul dossier suffit.
-async function purgerSortants(db: SupabaseClient) {
+// page (R371-02) : des fichiers non reconnus en tête n'arrêtent plus la purge. whatsapp-envoi dépose dans le dossier de l'organisation de
+// la conversation (lot L10) : la reprise purge le dossier de chaque organisation servie.
+async function purgerSortants(db: SupabaseClient, org: string) {
   const stockage = db.storage.from(BUCKET_SORTANT);
   await purgerDossierSortant({
-    dossier: ORGANISATION,
-    lister: (offset: number, limite: number) => stockage.list(ORGANISATION, { limit: limite, offset, sortBy: { column: "created_at", order: "asc" } }),
+    dossier: org,
+    lister: (offset: number, limite: number) => stockage.list(org, { limit: limite, offset, sortBy: { column: "created_at", order: "asc" } }),
     effacer: (chemins: string[]) => stockage.remove(chemins),
   });
 }
 
 // Conservation (migration 58) : la base supprime ce qui a passé son délai et rend les médias de plus de 90 jours, effacés ici du stockage.
-async function purger(db: SupabaseClient) {
-  const { data, error } = await db.rpc("purger_whatsapp", { org: ORGANISATION });
+async function purger(db: SupabaseClient, org: string) {
+  const { data, error } = await db.rpc("purger_whatsapp", { org });
   if (error) throw new Error(error.message);
   // Propositions de plus de 90 jours (migration 59 ; sans elle, rien).
-  await db.rpc("purger_whatsapp_propositions", { org: ORGANISATION }).then(() => {}, () => {});
+  await db.rpc("purger_whatsapp_propositions", { org }).then(() => {}, () => {});
   for (const ligne of data || []) {
     const { data: msg } = await db.from("whatsapp_messages").select("medias").eq("id", ligne.message_id).maybeSingle();
     if (msg) await effacerMedias(db, ligne.message_id, msg.medias || []);

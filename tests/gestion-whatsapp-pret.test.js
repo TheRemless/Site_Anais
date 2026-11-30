@@ -385,7 +385,7 @@ test("branchements : fonction, reprise, écran, stores, CI", () => {
   const index = lire("supabase/functions/whatsapp/index.ts");
   assert.match(index, /enFond\(pretApresMessage\(db, data\.conversation_id\)\)/, "après chaque nouveau message");
   assert.match(index, /enFond\(pretApresMessage\(db, conv\.id\)\)/, "après un message modifié ou supprimé");
-  assert.match(index, /if \(!idCourant\) await rattraperPret\(db, ORGANISATION\)/, "rattrapage à la reprise seulement");
+  assert.match(index, /if \(!idCourant\) await rattraperPret\(db, org\)/, "rattrapage à la reprise seulement");
   const ts = lire("supabase/functions/whatsapp/pret.ts");
   assert.doesNotMatch(ts, /@anthropic-ai|messages\.create/, "aucun appel à l'IA");
   assert.doesNotMatch(lire("supabase/functions/whatsapp/pret.js"), /^import/m, "la règle n'importe rien (pas de réseau, pas d'IA)");

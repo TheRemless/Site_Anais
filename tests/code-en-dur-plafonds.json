@@ -774,10 +774,7 @@
   "supabase/functions/whatsapp-envoi/index.ts": {
    "slug filtré": 1,
    "slug écrit": 2,
-   "uuid": 2
-  },
-  "supabase/functions/whatsapp-envoi/voucher.js": {
-   "slug écrit": 2
+   "uuid": 1
   },
   "supabase/functions/whatsapp/etapes.js": {
    "slug écrit": 7
@@ -1021,6 +1018,10 @@
    "docs/gestion/migration-171-images-entreprises.sql": {
     "slug écrit": 2,
     "uuid": 1
+   },
+   "docs/gestion/migration-165-whatsapp-comptes.sql": {
+    "slug en SQL": 2,
+    "slug écrit": 4
    }
   },
   "G4": {},

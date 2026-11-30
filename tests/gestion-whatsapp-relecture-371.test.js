@@ -49,7 +49,7 @@ test("R371-02 : la lecture s'arrête au premier fichier de moins d'une heure (li
 test("R371-02 : la fonction whatsapp purge par pages, et whatsapp est à redéployer", () => {
   const wa = lire("supabase/functions/whatsapp/index.ts");
   assert.match(wa, /await purgerDossierSortant\(\{/);
-  assert.match(wa, /stockage\.list\(ORGANISATION, \{ limit: limite, offset, sortBy/);
+  assert.match(wa, /stockage\.list\(org, \{ limit: limite, offset, sortBy/);
   assert.doesNotMatch(wa, /limit: 100, sortBy/);
   assert.match(lire("docs/gestion/whatsapp.md"), /\*\*Fonctions\*\*, une fois les huit migrations passées : `whatsapp-envoi`[^\n]*et `whatsapp` \(elle embarque `whatsapp-envoi\/calc\.js`/);
 });

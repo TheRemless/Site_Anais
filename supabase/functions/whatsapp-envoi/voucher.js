@@ -4,8 +4,8 @@
 // Supabase, fetch, horloge) : la logique se teste sous Node (tests/gestion-whatsapp-voucher.test.js) sans réseau ni base.
 //
 // Ordre des contrôles, du moins cher au plus cher. Tout refus arrive AVANT que le fichier soit déposé : rien ne traîne pour un envoi refusé.
-//   1. conversation lue avec la session, whatsapp_peut_ecrire (comme le texte) ; seule l'organisation servie par la fonction « whatsapp »
-//      (WHATSAPP_ORGANISATION) : sa purge ne parcourt que ce dossier du bucket ;
+//   1. conversation lue avec la session, whatsapp_peut_ecrire (comme le texte) ; la conversation est de l'organisation de l'appelant
+//      (lot L10) : le fichier va dans le dossier de cette organisation, que la purge de la fonction « whatsapp » parcourt ;
 //   2. réservation, dossier et fiche client lus avec la session ; whatsapp_admin de l'entreprise de la réservation (Secret ou Taxi : ni ZTP
 //      ni Mook) ; conversation rangée dans cette entreprise, ou à trier ;
 //   3. la conversation est celle du client du dossier (contactVoucher : jamais un prestataire ni un contact personnel) ; si son numéro
@@ -28,7 +28,6 @@ import {
   adresseFenetre, cheminSortant, cheminSortantValide, mediaVoucher, cleVerrouVoucher, refusEnvoi, BUCKET_SORTANT, URL_SIGNEE_S, COEXISTENCE_CACHE_MS,
 } from "./calc.js";
 
-const UNIFIEES = ["secret", "taxi"];
 // État de coexistence par numéro, relu au plus toutes les 3 minutes par instance. Une lecture en échec n'est jamais gardée.
 const cacheCoexistence = new Map();
 export const viderCacheCoexistence = () => cacheCoexistence.clear();
@@ -64,7 +63,7 @@ export async function coexistenceEtFenetre(ctx, numero, client) {
   return {};
 }
 
-// ctx : { sb (session), admin (clé de service), fetch, cle (TELNYX_API_KEY ou ""), profil (TELNYX_MESSAGING_PROFILE_ID), webhook, organisation (WHATSAPP_ORGANISATION),
+// ctx : { sb (session), admin (clé de service), fetch, cle (TELNYX_API_KEY ou ""), webhook, organisationAppelant, expediteur(org) (lot L10),
 //         contenuInterne(admin, conv, texte) → { a_retirer, a_confirmer }, uuid(), maintenant(), journal(...) }
 // demande : { conversation_id, reservation_id, essai_id, legende, numero_confirme, montants_confirmes, octets (Uint8Array), mime, nom }
 // Rend { status, corps }. Une exception avant le rangement est rendue « base » par index.ts ; après, elle est prise ici.
@@ -80,8 +79,8 @@ export async function envoyerVoucherImage(ctx, demande) {
   if (!conv) return rep(403, { erreur: "droit_manquant" });
   const peut = await sb.rpc("whatsapp_peut_ecrire", { p_conversation: conv.id });
   if (peut.error || peut.data !== true) return rep(403, { erreur: "droit_manquant" });
-  // La purge des fichiers (fonction « whatsapp ») ne parcourt que le dossier de son organisation : aucun dépôt ailleurs.
-  if (!ctx.organisation || conv.organisation_id !== ctx.organisation) return rep(503, { erreur: "non_configure" });
+  // L'organisation de l'appelant, vérifiée côté serveur (lot L10) : jamais d'envoi au nom d'une autre agence.
+  if (!ctx.organisationAppelant || conv.organisation_id !== ctx.organisationAppelant) return rep(403, { erreur: "droit_manquant" });
 
   // 2. La réservation, son dossier et la fiche client, lus avec la session : la personne voit ce voucher. Administrer l'entreprise de la
   //    réservation (whatsapp_admin : Secret ou Taxi, réglages et toute l'entreprise) écarte ZTP et Mook.
@@ -95,9 +94,11 @@ export async function envoyerVoucherImage(ctx, demande) {
   if (d.error) return rep(500, { erreur: "base" });
   if (!d.data) return rep(403, { erreur: "droit_manquant" });
   if (d.data.annule) return rep(409, { erreur: "reservation_annulee" });
-  const ent = await admin.from("entites").select("id, organisation_id, slug").eq("id", r.data.entite_id).maybeSingle();
+  // L'entreprise de la réservation est du numéro : whatsapp_admin ci-dessus le dit (entreprises du compte WhatsApp, migration 167). Elle est
+  // aussi de l'organisation de la conversation.
+  const ent = await admin.from("entites").select("id, organisation_id").eq("id", r.data.entite_id).maybeSingle();
   if (ent.error) return rep(500, { erreur: "base" });
-  if (!ent.data || !UNIFIEES.includes(ent.data.slug) || ent.data.organisation_id !== conv.organisation_id) return rep(403, { erreur: "droit_manquant" });
+  if (!ent.data || ent.data.organisation_id !== conv.organisation_id) return rep(403, { erreur: "droit_manquant" });
 
   // 3. Seulement la conversation du client du dossier, rangée dans l'entreprise de la réservation ou à trier.
   const contact = contactVoucher(conv, d.data, r.data.entite_id);
@@ -126,17 +127,17 @@ export async function envoyerVoucherImage(ctx, demande) {
 
   // 6 et 7. Configuration, coexistence et fenêtre chez Telnyx.
   if (!ctx.cle) return rep(503, { erreur: "non_configure" });
-  const regl = await admin.from("whatsapp_reglages").select("numero").eq("organisation_id", conv.organisation_id).maybeSingle();
-  if (regl.error) return rep(500, { erreur: "base" });
-  const numero = regl.data && regl.data.numero;
-  if (!numero) return rep(503, { erreur: "numero_inconnu" });
+  // L'expéditeur : numéro et profil de messagerie du compte de cette organisation (lot L10, whatsapp/comptes.js).
+  const de = await ctx.expediteur(conv.organisation_id);
+  if (!de.ok) return rep(de.erreur === "base" ? 500 : 503, { erreur: de.erreur });
+  const numero = de.numero;
   const co = await coexistence(ctx, numero);
   if (!co.active) return rep(409, { erreur: "coexistence_inactive", etat: co.etat });
   if (!(await fenetreTelnyx(ctx, numero, conv.telephone))) return rep(409, { erreur: "fenetre_fermee" });
 
   // 8. Verrou et rangement d'un seul tenant, en base (whatsapp_ranger_voucher, migration 73), avant tout dépôt de fichier.
   const chemin = cheminSortant(conv.organisation_id, ctx.uuid(), demande.mime, ctx.maintenant());
-  if (!cheminSortantValide(chemin, ctx.organisation)) return rep(500, { erreur: "base" });
+  if (!cheminSortantValide(chemin, conv.organisation_id)) return rep(500, { erreur: "base" });
   const media = mediaVoucher({ nom: demande.nom, taille: demande.octets.length, mime: demande.mime, chemin, reservation_id: r.data.id });
   const range = await admin.rpc("whatsapp_ranger_voucher", { p_conversation: conv.id, p_reservation: r.data.id, p_cle: cleVerrouVoucher(r.data.id, demande.essai_id), m: { texte: demande.legende || null, medias: [media] } });
   if (range.error) {
@@ -155,7 +156,7 @@ export async function envoyerVoucherImage(ctx, demande) {
   // Rangé : à partir d'ici, rien ne sort sans le dire. Avant l'appel, toute erreur retire le message et le fichier (rien n'est parti).
   const stockage = admin.storage.from(BUCKET_SORTANT);
   const effacer = async () => {
-    if (!cheminSortantValide(chemin, ctx.organisation)) return;
+    if (!cheminSortantValide(chemin, conv.organisation_id)) return;
     const { error } = await stockage.remove([chemin]);
     if (error) journal("whatsapp-envoi : fichier temporaire non effacé, la purge s'en charge", error.message);
   };
@@ -190,7 +191,7 @@ export async function envoyerVoucherImage(ctx, demande) {
     reponse = await ctx.fetch("https://api.telnyx.com/v2/messages/whatsapp", {
       method: "POST",
       headers: { Authorization: `Bearer ${ctx.cle}`, "Content-Type": "application/json" },
-      body: JSON.stringify(corpsTelnyxImage({ de: numero, vers: conv.telephone, lien, legende: demande.legende, profil: ctx.profil, webhook: ctx.webhook })),
+      body: JSON.stringify(corpsTelnyxImage({ de: numero, vers: conv.telephone, lien, legende: demande.legende, profil: de.profil || undefined, webhook: ctx.webhook })),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
