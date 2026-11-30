@@ -366,10 +366,7 @@
   },
   "src/gestion/js/defauts.mjs": {
    "TWINT": 1,
-   "PostFinance": 1,
-   "THB": 4,
-   "CHF": 11,
-   "Mook": 2
+   "PostFinance": 1
   },
   "src/gestion/js/demande-calc.mjs": {
    "THB": 2
@@ -568,7 +565,7 @@
    "slug écrit": 4
   },
   "src/gestion/js/defauts.mjs": {
-   "slug écrit": 9
+   "slug écrit": 5
   },
   "src/gestion/js/demande-calc.mjs": {
    "slug écrit": 10

@@ -3036,7 +3036,6 @@ export const EN = {
   "Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)": "Only see the “New voucher” screen, in Thai (company in taxi mode)",
   "Fiduciaire": "Accountant",
   "Préparer et envoyer les factures pour la fiduciaire": "Prepare and send the invoices for the accountant",
-  "Voir ce qui revient à l'agence sur chaque service (jamais les prix nets), émettre la facture, la télécharger et la marquer envoyée. Secret et Taxi.": "See what comes back to the agency on each service (never the net prices), issue the invoice, download it and mark it sent. Secret and Taxi.",
   "Corriger les factures pour la fiduciaire : avoirs et revue du calcul": "Correct the accountant invoices: credit notes and calculation review",
   "Émettre un avoir, retirer la mention « envoyée » et revoir le calcul (les nets se voient avec le droit « nets »).": "Issue a credit note, remove the “sent” mark and review the calculation (net prices need the “net prices” right).",
   "La commission n'est pas encore reçue": "The commission has not been received yet",
@@ -4823,3 +4822,7 @@ import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // text
 // Mémoire de l'assistant (migration 186) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
 for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;
+
+// Démo, défauts et textes neutres (lot L3) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_DEMO } from "./i18n-en-demo.mjs";
+for (const [k, v] of Object.entries(EN_DEMO)) if (!(k in EN)) EN[k] = v;

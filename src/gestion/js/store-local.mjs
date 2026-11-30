@@ -1,7 +1,7 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
-import { donneesDemo, uid, REGLAGES_NEUTRE } from "./defauts.mjs";
+import { uid, completerReglages } from "./defauts.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
@@ -61,6 +61,8 @@ import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNume
 const AGENCE = typeof location !== "undefined" && new URLSearchParams(location.search).get("demo") === "agence";
 const CLE = AGENCE ? "gestion-demo-agence-v2" : "gestion-zwald-demo-v13";
 const CLE_UTILISATEUR = AGENCE ? "gestion-demo-agence-utilisateur" : "gestion-zwald-demo-utilisateur";
+// La démo d'Anaïs (lot L3) n'est chargée qu'en ?demo : la démo des prospects ne télécharge rien de Zwald.
+const { donneesDemo } = AGENCE ? { donneesDemo: null } : await import("./demo-anais.mjs");
 // Tables dont chaque modification pose une nouvelle version (comme le déclencheur tenir_a_jour de la base).
 const VERSIONNEES = ["clients", "documents", "reservations", "partenaires", "prestations", "dossiers", "paiements", "taches", "demandes_site", "bandeaux_site", "whatsapp_conversations"];
 // Boîte WhatsApp (migrations 58 et 59) : la démo des prospects n'en a pas, comme une agence qui n'a pas relié son numéro.
@@ -1987,7 +1989,13 @@ export function creer() {
       }
       data[table].push(ligne);
       if (table === "reservations") remplirNets(ligne, null);
-      if (table === "entites") data.reglages[ligne.id] = structuredClone(REGLAGES_NEUTRE);
+      // Une entreprise créée en démo (MR-09) : dans l'organisation de la personne connectée, comme installer_entreprise en base, avec les
+      // réglages de départ de la langue de cette organisation (etat.mjs les remplace ensuite par ceux du modèle choisi).
+      if (table === "entites") {
+        if (!ligne.organisation_id) ligne.organisation_id = utilisateur.organisation_id || (AGENCE ? ORG_AGENCE : ORG_DEMO);
+        const org = (data.organisations || []).find((o) => o.id === ligne.organisation_id);
+        data.reglages[ligne.id] = completerReglages({}, { langue: org && org.langue });
+      }
       // Comme le déclencheur de la base : la création d'un net ou d'une commission note les valeurs saisies.
       const saisies = table === "reservations_nets" ? Object.fromEntries(Object.entries(ligne).filter(([k, v]) => !["id", "entite_id", "reservation_id", "created_at"].includes(k) && v !== null && v !== undefined && v !== "").map(([k, v]) => [k, { avant: null, apres: v }])) : {};
       journaliser(table, "insert", ligne, saisies);

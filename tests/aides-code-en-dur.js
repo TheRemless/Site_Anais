@@ -32,7 +32,7 @@ const TEXTE = /\.(?:html|webmanifest|json)$/;
 const BIBLIOTHEQUES = "src/gestion/vendor/"; // bibliothèques de tiers, recopiées telles quelles
 const DEMO = new Set([
   "agent-demo", "agent-vouchers-demo", "agent-whatsapp-demo", "brochure-demo", "demo-agence", "demo-assistant", "demo-etapes", "demo-photos",
-  "demo-pret", "demo-site", "demo-stats", "demo-type-contact", "demo-whatsapp", "store-local",
+  "demo-anais", "demo-pret", "demo-site", "demo-stats", "demo-type-contact", "demo-whatsapp", "store-local",
 ].map((n) => `${FRONT}/${n}.mjs`));
 const EDITEUR = `${FRONT}/views/admin.mjs`; // écran réservé à l'éditeur (G1, G1b)
 const THAI = `${FRONT}/textes-thai.mjs`; // textes thaïs de départ (G1, G1b)

@@ -123,7 +123,6 @@ export const EN_FLUIDE = {
   "Ajouter une note interne": "Add an internal note",
   // Lot D, droits WhatsApp.
   "Lire la boîte WhatsApp": "Read the WhatsApp inbox",
-  "Toutes les conversations du numéro, des deux entreprises. Sans « nets », aucun prix net ni commission n'apparaît.": "All conversations on the number, for both companies. Without “net prices”, no net price or commission is shown.",
   "Répondre aux clients et ranger les conversations": "Reply to clients and organise conversations",
   "Écrire, envoyer une réponse préparée ou un voucher, attribuer, épingler, noter. Les contrôles des montants s'appliquent à tous.": "Write, send a prepared reply or a voucher, assign, pin, add notes. Amount checks apply to everyone.",
   "Régler WhatsApp : réception, message de nuit": "WhatsApp settings: receiving, night message",

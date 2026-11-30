@@ -10,7 +10,8 @@ import { varsReponse, reponsePrix } from "../src/gestion/js/demande-calc.mjs";
 import { aPrevoir } from "../src/gestion/js/rappel-h1-calc.mjs";
 import { libelleClient, reglerCompagnies } from "../src/gestion/js/partenaires-calc.mjs";
 import { ajouterJours } from "../src/gestion/js/calc.mjs";
-import { DESTINATION_PASSEPORT_DEMO, COMPAGNIES_DEMO, REGLES_PARTENAIRE_NEUTRES, donneesDemo, completerReglages } from "../src/gestion/js/defauts.mjs";
+import { REGLES_PARTENAIRE_NEUTRES, completerReglages } from "../src/gestion/js/defauts.mjs";
+import { DESTINATION_PASSEPORT_DEMO, COMPAGNIES_DEMO, donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { BUNDHAYA, SATUN, NAN, VIP, RATTANA, SANS_REGLE, PARTENAIRES, DESTINATIONS, COMPAGNIES } from "./fixtures/regles-partenaires-anais.mjs";
 
 // ---- Le code d'avant, recopié de master (operations-calc.mjs, voucher-rapide-calc.mjs, demande-calc.mjs, views/voucher.mjs) ----------

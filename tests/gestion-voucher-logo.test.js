@@ -40,7 +40,7 @@ globalThis.Node = Node;
 globalThis.document = { createElement: (t) => new El(t), createTextNode: (t) => new Texte(t) };
 
 const V = await import("../src/gestion/js/voucher-rapide-calc.mjs");
-const { donneesDemo } = await import("../src/gestion/js/defauts.mjs");
+const { donneesDemo } = await import("../src/gestion/js/demo-anais.mjs");
 const { permissionsDans } = await import("../src/gestion/js/droits.mjs");
 const { renderVoucher } = await import("../src/gestion/js/views/voucher.mjs");
 const { cibleAgence } = await import("../src/gestion/js/fiduciaire-calc.mjs");
