@@ -65,6 +65,9 @@ await db.exec(`insert into dossiers (entite_id, ref, client_id) values ('${entA[
 const editeur = await compte("editeur@test");
 await db.exec(`update profils set plateforme = true where user_id = '${editeur}'`);
 const reglagesAvant = (await un("select string_agg(valeur::text, '|' order by entite_id) v from reglages")).v;
+// La reprise de la 176 ne vise que les organisations créées avant le 30.11.2026 à 00:00 UTC : l'organisation existante l'est en production.
+// Ici elle naît au lancement du contrôle ; datée comme en production, le contrôle ne dépend plus du jour où il tourne.
+await db.exec(`update organisations set created_at = timestamptz '2026-11-01 00:00:00+00' where id = '${A}'`);
 
 console.log("== Migration 176 et reprise ==");
 await db.exec(lire(MIG));
@@ -263,6 +266,8 @@ console.log("== Retour ==");
 await db.exec(lire(RETOUR));
 ok(!(await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name = 'pret_le'")).n, "pret_le retirée");
 ok(!(await un("select to_regclass('mise_en_route_etapes') t")).t, "table retirée");
+// Même raison qu'en tête : B, créée pendant le contrôle, est datée d'avant la borne de la reprise.
+await db.exec(`update organisations set created_at = timestamptz '2026-11-01 00:00:00+00' where id = '${B}'`);
 await db.exec(lire(MIG));
 ok((await un("select pret_le from organisations where id = $1", [A])).pret_le !== null && (await un("select pret_le from organisations where id = $1", [B])).pret_le !== null, "rejouée après le retour : les organisations qui ont des dossiers sont prêtes");
 ok((await un("select pret_le from organisations where id = $1", [C])).pret_le === null, "celle qui n'en a pas ne l'est pas");
