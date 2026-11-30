@@ -25,8 +25,8 @@ begin
 end $$;
 
 -- Garde de la relecture R394-03 : le nouvel écran retire deux choses que Zwald imprime aujourd'hui si sa base n'a pas la donnée attendue.
---   * un devis sans lien CGV n'imprime plus la phrase d'acceptation livrée par défaut : toute entreprise sur mesure doit avoir
---     conditions.cgv_url, ou une phrase libelles.cgv écrite à la main ;
+--   * un devis sans lien CGV n'imprime plus la phrase d'acceptation livrée par défaut : toute entreprise sur mesure qui a déjà émis un devis
+--     doit avoir conditions.cgv_url, ou une phrase libelles.cgv écrite à la main ;
 --   * un voucher, une booking ou un message sans devise n'imprime plus de devise de secours : toute entreprise hors sur mesure devrait avoir
 --     la sienne.
 -- Une entreprise sur mesure sans lien CGV arrête la migration (liste dans le message) : corriger ses réglages, ou accepter l'écart en jouant
@@ -47,6 +47,7 @@ begin
     from reglages r join entites e on e.id = r.entite_id
    where jsonb_typeof(r.valeur) = 'object' and jsonb_typeof(r.valeur -> 'documents') is distinct from 'object'
      and coalesce(nullif(r.valeur ->> 'fonctionnement', ''), 'sur_mesure') = 'sur_mesure'
+     and exists (select 1 from documents d where d.entite_id = e.id and d.type = 'devis')
      and coalesce(btrim(r.valeur #>> '{conditions,cgv_url}'), '') = ''
      and (coalesce(btrim(r.valeur #>> '{libelles,cgv}'), '') = '' or r.valeur #>> '{libelles,cgv}' = any (livrees));
   if ecarts is not null and coalesce(current_setting('gestion.reprise_l7', true), '') <> 'ecarts_acceptes' then

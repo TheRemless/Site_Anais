@@ -65,6 +65,10 @@ const rendu = (r) => ({
 // Sans lien CGV chez ZTP : arrêt aussi.
 const cgv = (await db.query("select valeur #>> '{conditions,cgv_url}' u from reglages where entite_id = $1", [await id("ztp")])).rows[0].u;
 await poser("ztp", ["conditions", "cgv_url"], "");
+// La garde ne regarde qu'une entreprise qui a déjà émis un devis.
+const cliZ = (await db.query("insert into clients (entite_id, nom) values ($1, 'Client Z') returning id", [await id("ztp")])).rows[0].id;
+const dosZ = (await db.query("insert into dossiers (entite_id, ref, client_id) values ($1, 'Z-0001', $2) returning id", [await id("ztp"), cliZ])).rows[0].id;
+const devisZtp = (await db.query("insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ($1, $2, 'devis', '2026-11-01', '{}') returning id", [await id("ztp"), dosZ])).rows[0].id;
 const essaiCgv = await db.exec(lire("migration-190-reprise-documents.sql")).then(() => null, (e) => e.message);
 await db.exec("rollback").catch(() => {});
 ok(/ZTP.*sans lien CGV|sans lien CGV/.test(essaiCgv || ""), "garde : une entreprise sur mesure sans lien CGV arrête la migration");
@@ -75,6 +79,7 @@ await db.exec(lire("migration-190-reprise-documents.sql").replace("begin;", "").
 ok((await db.query("select count(*)::int n from reglages where valeur ? 'documents'")).rows[0].n >= 3, "garde : « ecarts_acceptes » la laisse passer");
 await db.exec("rollback;");
 await poser("ztp", ["conditions", "cgv_url"], cgv);
+await db.query("delete from documents where id = $1", [devisZtp]);
 ok(isDeepStrictEqual(await tous(), avant), "état de départ remis");
 
 await db.exec(lire("migration-190-reprise-documents.sql"));
