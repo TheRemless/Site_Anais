@@ -48,7 +48,9 @@ declare
   def text;
 begin
   for g in select * from (values
-    ('memoire_pour_assistant(uuid[],uuid[],boolean)', 'and a_permission(e, ''partenaires.lire'')', 'and a_permission(e, ''partenaires.lire'') and option_active(organisation_de(e), ''assistant'')'))
+    ('memoire_pour_assistant(uuid[],uuid[],boolean)', 'and a_permission(e, ''partenaires.lire'')', 'and a_permission(e, ''partenaires.lire'') and option_active(organisation_de(e), ''assistant'')'),
+    ('memoire_controler(uuid,uuid,text,uuid)', '  if p_client is not null then place := 20; caracteres := 1200; end if;', '  if auth.uid() is not null and not option_active(organisation_de(p_entite), ''assistant'') then raise exception ''option_inactive:assistant'' using errcode = ''42501''; end if;
+  if p_client is not null then place := 20; caracteres := 1200; end if;')
   ) v(fn, ancre, greffe) loop
     if to_regprocedure(g.fn) is null then raise exception 'option mémoire : % introuvable', g.fn; end if;
     def := pg_get_functiondef(to_regprocedure(g.fn));
