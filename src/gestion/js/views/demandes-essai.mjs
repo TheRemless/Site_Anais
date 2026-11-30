@@ -181,7 +181,7 @@ export async function vueDemandesEssai() {
   feuilleDeStyle();
   const racine = h("div", { class: "demandes-essai" });
   if (!(etat.moi && etat.moi.plateforme)) {
-    racine.append(h("h1", null, tr("Demandes d'essai")), h("p", null, tr("Cet écran est réservé au compte éditeur.")), h("p", null, h("a", { href: "#/" }, tr("Retour"))));
+    racine.append(h("h1", null, tr("Demandes d'essai")), h("p", null, tr("Cet écran est réservé au compte éditeur.")), h("p", null, h("a", { class: "essai-lien", href: "#/" }, tr("Retour"))));
     return racine;
   }
   let liste = [];
@@ -202,7 +202,7 @@ export async function vueDemandesEssai() {
     dessiner();
   };
   racine.append(
-    h("p", null, h("a", { href: "#/" }, tr("Retour aux clients"))),
+    h("p", null, h("a", { class: "essai-lien", href: "#/" }, tr("Retour aux clients"))),
     h("h1", null, tr("Demandes d'essai")),
     h("p", { class: "sous" }, tr("Les demandes envoyées par le formulaire « Demander un essai ». Seul le compte éditeur les voit. Elles sont effacées 90 jours après « Essai ouvert » ou « Sans suite » et au plus tard 180 jours après leur arrivée.")),
     filtres,

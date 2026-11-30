@@ -78,7 +78,7 @@ test("les champs de « Nouveau client » que l'écran préremplit existent dans 
 
 test("app.mjs : lien « Demander un essai » sur l'écran de connexion, route publique et route de l'éditeur", () => {
   const app = lire("src/gestion/js/app.mjs");
-  assert.match(app, /href: "#\/essai", style: "white-space:nowrap" \}, tr\("Demander un essai"\)/);
+  assert.match(app, /href: "#\/essai", style: "white-space:nowrap;display:inline-flex;align-items:center;min-height:var\(--cible\)" \}, tr\("Demander un essai"\)/);
   assert.match(app, /ROUTE_ESSAI\.test\(location\.hash\) && \(!etat\.session \|\| etat\.store\.mode === "demo"\)/);
   assert.match(app, /ROUTE_DEMANDES_ESSAI\.test\(location\.hash\) && etat\.moi && etat\.moi\.plateforme/);
 });

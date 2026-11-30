@@ -22,6 +22,8 @@
 .essai-form + p, .essai > .aide + p { margin-top: 20px; }
 .essai-suite { padding-left: 1.3em; }
 .essai-suite li { margin-bottom: 6px; }
+/* Liens seuls sur leur ligne : une cible de 44 px (R393-10). */
+.essai-lien { display: inline-flex; align-items: center; min-height: var(--cible); }
 .essai h1:focus { outline: none; }
 .essai h1:focus-visible { outline: 2px solid var(--teal-600); outline-offset: 4px; }
 /* Champ leurre : hors de l'écran sans display:none (certains robots sautent les champs cachés). */

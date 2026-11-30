@@ -136,7 +136,7 @@ function vueConnexion() {
     h("button", { class: "lien", type: "button", onclick: async () => (await import("./views/compte.mjs")).ouvrirMotDePasseOublie(email.value.trim()) }, tr("Mot de passe oublié ?"))
   );
   // « Demander un essai » (MR-01, migration 194) : lisible sans compte, visible de tous.
-  const essai = h("p", { class: "aide connexion-essai" }, tr("Votre agence n'utilise pas encore Gestion ?"), " ", h("a", { href: "#/essai", style: "white-space:nowrap" }, tr("Demander un essai")));
+  const essai = h("p", { class: "aide connexion-essai" }, tr("Votre agence n'utilise pas encore Gestion ?"), " ", h("a", { href: "#/essai", style: "white-space:nowrap;display:inline-flex;align-items:center;min-height:var(--cible)" }, tr("Demander un essai")));
   // Lien d'invitation ou de mot de passe expiré, ou déjà utilisé : on le dit au lieu d'un écran de connexion muet.
   const lienPerime = etat.retour.erreur
     ? h("p", { class: "bandeau-info", role: "alert" }, etat.retour.erreur === "expire" ? tr("Ce lien a expiré ou a déjà servi. Demandez-en un nouveau à l'administration de votre agence, ou utilisez « Mot de passe oublié ».") : tr("Ce lien n'a pas pu être utilisé. Demandez-en un nouveau à l'administration de votre agence, ou utilisez « Mot de passe oublié »."))

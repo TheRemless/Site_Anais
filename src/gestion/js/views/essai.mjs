@@ -46,7 +46,7 @@ function nomPays(code) {
 }
 
 function ecranSimple(titre, texte, langues, ...autres) {
-  return h("div", { class: "connexion essai" }, h("h1", null, titre), h("p", { class: "sous" }, texte), ...autres, h("p", null, h("a", { href: "#/" }, tr("Retour à la connexion"))), langues);
+  return h("div", { class: "connexion essai" }, h("h1", null, titre), h("p", { class: "sous" }, texte), ...autres, h("p", null, h("a", { class: "essai-lien", href: "#/" }, tr("Retour à la connexion"))), langues);
 }
 
 // `langues` : le choix de la langue de l'écran de connexion (app.mjs), déjà relié au rendu.
@@ -235,7 +235,7 @@ function formulaire(cfg, langues) {
     h("p", { class: "sous" }, tr("Laissez vos coordonnées. Nous vous appelons pour voir comment travaille votre agence, puis nous ouvrons votre essai de Gestion.")),
     h("p", { class: "aide" }, tr("Aucun compte à créer et aucun paiement à cette étape.")),
     form,
-    h("p", null, h("a", { href: "#/" }, tr("Retour à la connexion"))),
+    h("p", null, h("a", { class: "essai-lien", href: "#/" }, tr("Retour à la connexion"))),
     langues
   );
   vue.garder = () => (brouillon = valeurs());
@@ -259,6 +259,6 @@ function confirmation(cfg, email) {
       h("li", null, tr("Vous essayez ensuite Gestion avec vos propres dossiers."))
     ),
     h("p", { class: "aide" }, tr("Si nous ne vous joignons pas, nous écrivons à {email}.", { email })),
-    h("p", null, h("a", { href: "#/" }, tr("Retour à la connexion")))
+    h("p", null, h("a", { class: "essai-lien", href: "#/" }, tr("Retour à la connexion")))
   );
 }
