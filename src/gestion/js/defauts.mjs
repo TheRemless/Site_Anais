@@ -326,6 +326,8 @@ export function reglagesNeutre(langue = "fr") {
     compagnies: [],
     // Bandeau du site : le modèle proposé d'office à un nouveau bandeau (bandeau-calc.mjs). Vide : « Information ».
     bandeau_site: { type: "", modele: "" },
+    // Facture locale (la même facture dans la devise du pays) : la devise proposée d'office. Vide : la première autre devise de la liste.
+    facture_locale: { devise: "" },
   };
 }
 export const REGLAGES_NEUTRE = reglagesNeutre("fr");

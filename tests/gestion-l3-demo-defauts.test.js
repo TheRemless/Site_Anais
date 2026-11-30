@@ -8,7 +8,7 @@ import { completerReglages, reglagesNeutre, MESSAGES_DEFAUT, conditionsDocument 
 import { repriseZwald, completerZwald, REPRISE_ZWALD, TRADUCTIONS_ZTP, COND_QR, COND_QR_EN } from "../src/gestion/js/demo-anais.mjs";
 
 const INSTANTANE = JSON.parse(fs.readFileSync(new URL("./instantanes/zwald-reglages-l3.json", import.meta.url)));
-const NOUVELLES = ["options", "paiement_chauffeur", "bandeau_site"];
+const NOUVELLES = ["options", "paiement_chauffeur", "bandeau_site", "facture_locale"];
 const sansNouvelles = (o) => {
   const c = structuredClone(o);
   for (const k of NOUVELLES) delete c[k];

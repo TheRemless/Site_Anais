@@ -454,10 +454,6 @@
   "src/gestion/js/views/devis-carte.mjs": {
    "THB": 1
   },
-  "src/gestion/js/views/dossier.mjs": {
-   "THB": 4,
-   "CHF": 2
-  },
   "src/gestion/js/views/editeur.mjs": {
    "THB": 1
   },
