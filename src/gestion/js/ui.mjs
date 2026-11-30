@@ -3,7 +3,7 @@
 import { tr } from "./i18n.mjs";
 import { confirmation } from "./confirmation.mjs";
 import { etatClavier, ouvreClavier, aChange, lireBrouillon, ecrireBrouillon, SAISIES } from "./mobile-calc.mjs";
-import { sortie, finDuMouvement, enCours, boutonQuiEcrit, horsAttente, habillerFichier, majInertie } from "./mouvement.mjs";
+import { sortie, finDuMouvement, enCours, boutonQuiEcrit, horsAttente, habillerFichier, majInertie, surEnregistrementLong } from "./mouvement.mjs";
 import { fermeturesAuRetour, pasSuivant, PAS_MAX, entreeAjoutee, posApresChangementDAdresse, adresseApresDeplacement, entreePourOuverture, entreeApresFermeture, entreeAuDemarrage, fermeturesAuChangementDEcran } from "./fenetres-historique-calc.mjs";
 
 export function h(tag, attrs, ...enfants) {
@@ -27,6 +27,7 @@ export function h(tag, attrs, ...enfants) {
 // promesse (écriture, envoi), ou c'est le bouton d'envoi d'un formulaire dont l'envoi rend une promesse. Choix du bouton dans
 // boutonQuiEcrit (mouvement.mjs). La promesse est rendue telle quelle : une erreur non traitée reste signalée comme avant.
 export { enCours };
+surEnregistrementLong(() => toast(tr("L'enregistrement prend plus d'une minute. Il continue : gardez cette page ouverte.")));
 function avecAttente(el, k, v) {
   if (k === "onclick" && el.tagName === "BUTTON")
     return function (e) {

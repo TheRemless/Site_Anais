@@ -138,17 +138,28 @@ function observerFonds() {
 
 // ---- État « en cours » d'un bouton (MV-05) -------------------------------------------------------------------------------
 // Tout de suite : aria-busy, aria-disabled, largeur figée, clics et envois suivants refusés. Après 200 ms : la pastille tournante,
-// gardée 400 ms au moins une fois montrée (pas de clignotement). Le libellé reste. `disabled` n'est pas touché : un écran qui le
+// gardée 400 ms au moins une fois montrée (pas de clignotement). Le libellé reste, la pastille a sa propre place. `disabled` n'est pas touché : un écran qui le
 // gère lui-même (paiement, fusion) garde la main, et le focus ne saute pas.
 const DELAI_PASTILLE = 200;
 const PASTILLE_MIN = 400;
-const GARDE_MAX = 60000; // une promesse qui ne se termine jamais ne bloque pas le bouton pour toujours
+const PLACE_PASTILLE = 16;
+// Au-delà d'une minute (R389-10), le bouton reste occupé (un second envoi reste impossible) et un message dit que l'écriture continue.
+const LONG = 60000;
+let quandLong = () => {};
+export function surEnregistrementLong(fn) {
+  quandLong = fn;
+}
 export function enCours(bouton, travail) {
   const promesse = Promise.resolve(typeof travail === "function" ? travail() : travail);
   if (!bouton || !NAVIGATEUR || bouton.getAttribute("aria-busy") === "true") return promesse;
+  // La pastille a sa place (R389-02) : 16 px ajoutés au remplissage de droite et à la largeur, une seule fois au clic ; le libellé
+  // ne bouge plus ensuite et la pastille ne le recouvre jamais.
   const largeur = bouton.getBoundingClientRect().width;
   const ancienMin = bouton.style.minWidth;
-  if (largeur) bouton.style.minWidth = `${largeur}px`;
+  const ancienPad = bouton.style.paddingRight;
+  const pad = parseFloat(getComputedStyle(bouton).paddingRight) || 0;
+  if (largeur) bouton.style.minWidth = `${largeur + PLACE_PASTILLE}px`;
+  bouton.style.paddingRight = `${pad + PLACE_PASTILLE}px`;
   bouton.setAttribute("aria-busy", "true");
   const avaitDisabled = bouton.getAttribute("aria-disabled");
   bouton.setAttribute("aria-disabled", "true");
@@ -159,7 +170,7 @@ export function enCours(bouton, travail) {
     if (fini) return;
     fini = true;
     clearTimeout(minuterie);
-    clearTimeout(garde);
+    clearTimeout(long);
     const reste = montree ? Math.max(0, PASTILLE_MIN - (performance.now() - montree)) : 0;
     const rendre = () => {
       bouton.classList.remove("en-cours");
@@ -167,11 +178,12 @@ export function enCours(bouton, travail) {
       if (avaitDisabled === null) bouton.removeAttribute("aria-disabled");
       else bouton.setAttribute("aria-disabled", avaitDisabled);
       bouton.style.minWidth = ancienMin;
+      bouton.style.paddingRight = ancienPad;
     };
     if (reste) setTimeout(rendre, reste);
     else rendre();
   };
-  const garde = setTimeout(finir, GARDE_MAX);
+  const long = setTimeout(() => quandLong(bouton), LONG);
   // La promesse rendue est celle qui suit la fin : une erreur reste signalée une seule fois (unhandledrejection d'app.mjs) si personne
   // ne l'attend, et l'appelant qui l'attend la reçoit.
   return promesse.finally(finir);

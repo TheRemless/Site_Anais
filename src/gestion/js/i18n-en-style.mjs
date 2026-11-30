@@ -13,4 +13,5 @@ export const EN_STYLE = {
   "Un seul fichier à la fois.": "One file at a time.",
   "Ce navigateur ne prend pas le dépôt : choisissez le fichier.": "This browser does not accept drops: choose the file.",
   Section: "Section",
+  "L'enregistrement prend plus d'une minute. Il continue : gardez cette page ouverte.": "Saving is taking more than a minute. It is still going: keep this page open.",
 };
