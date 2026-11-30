@@ -128,3 +128,24 @@ test("fiduciaire : disponible par réglage, quel que soit le modèle ; sans rég
     assert.deepEqual([R.fiduciaireDisponible(r), reglagesFid(r).actif], [false, false], `${m.id} : éteinte au départ`);
   }
 });
+
+test("GE-1, GE-2, GE-6 : le lieu de base vient du réglage, plus de Koh Lanta sous-entendu chez une autre agence", async () => {
+  const D = await import("../src/gestion/js/demande-calc.mjs");
+  const T = await import("../src/gestion/js/trajet-calc.mjs");
+  const AJD = "2026-11-12";
+  const CTX = { prestations: [{ id: "tx", libelle: "Koh Lanta → Phuket Airport", famille: "transfert", unite: "veh", prix_vente: 2500, actif: true }], trajets: [], nomPartenaire: () => "" };
+  const t = "Bonjour, nous sommes 2 adultes. Un taxi vers l'aéroport de Phuket le 24 novembre à 9h.";
+  const offre = () => ((D.decouperServices(t, D.lireMessage(t, AJD), CTX, AJD)[0] || {}).offres || [])[0];
+  D.reglerLieuBase("Koh Lanta (Thaïlande)");
+  assert.equal((offre() || {}).id, "tx", "chez Zwald (lieu « Koh Lanta ») : le départ de Lanta est sous-entendu, comme avant");
+  D.reglerLieuBase("Lisbonne");
+  assert.notEqual((offre() || {}).id, "tx", "une agence de Lisbonne ne sous-entend pas Koh Lanta");
+  D.reglerLieuBase("");
+  assert.notEqual((offre() || {}).id, "tx", "sans lieu réglé : aucun bout sous-entendu");
+  // L'île de base : un tour autour d'elle est une course, une autre île un bateau.
+  T.reglerIleBase("Ko Samui");
+  assert.equal(T.indiceRetourDepart("private taxi around koh samui and back to the hotel"), "fort");
+  assert.equal(T.indiceRetourDepart("private taxi around koh lanta and back to the hotel"), "", "chez une agence de Samui, Koh Lanta est une autre île");
+  D.reglerLieuBase("Koh Lanta");
+  assert.equal(T.indiceRetourDepart("private taxi around koh lanta and back to the hotel"), "fort");
+});

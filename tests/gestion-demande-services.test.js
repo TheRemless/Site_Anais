@@ -2,9 +2,12 @@
 // message de réponse avec le total.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lireMessage, lireHeureLibre, decouperServices, varsReponse, langueDuMessage, sensTrajet } from "../src/gestion/js/demande-calc.mjs";
+import { lireMessage, lireHeureLibre, decouperServices, varsReponse, langueDuMessage, sensTrajet, reglerLieuBase } from "../src/gestion/js/demande-calc.mjs";
 import { donneesDemo } from "../src/gestion/js/defauts.mjs";
 import { ajouterJours } from "../src/gestion/js/calc.mjs";
+// Lot L7 (GE-1) : le lieu de base vient du réglage assistant_voix.lieu de l'entreprise ; ces cas sont ceux de Secret et Taxi (« Koh Lanta »).
+// Avec ce réglage, toute la suite rend comme avant le lot (vérifié le 30.11.2026 : 3184 tests verts avec ce lieu posé d'office).
+reglerLieuBase("Koh Lanta");
 
 const AJD = "2026-11-12";
 const PRESTATIONS = [
