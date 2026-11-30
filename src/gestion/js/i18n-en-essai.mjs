@@ -49,7 +49,7 @@ export const EN_ESSAI = {
   "Cochez cette case pour que nous puissions vous rappeler.": "Tick this box so we can call you back.",
   "Pas de connexion : la demande n'est pas partie. Vos réponses restent là, renvoyez quand le réseau revient.": "No connection: the request was not sent. Your answers are kept, send again when the network is back.",
   "La vérification anti-robot a échoué ou a expiré. Refaites-la puis renvoyez.": "The anti-robot check failed or expired. Do it again, then send.",
-  "Trop de demandes depuis cette connexion. Réessayez dans une heure.": "Too many requests from this connection. Try again in an hour.",
+  "Trop de demandes depuis cette connexion. Réessayez plus tard.": "Too many requests from this connection. Please try again later.",
   "Nous avons reçu beaucoup de demandes aujourd'hui. Réessayez demain.": "We received many requests today. Please try again tomorrow.",
   "Une réponse n'est pas acceptée. Vérifiez les champs puis renvoyez.": "One answer was not accepted. Check the fields, then send again.",
   "La demande n'a pas pu être enregistrée. Réessayez dans quelques minutes.": "The request could not be saved. Try again in a few minutes.",

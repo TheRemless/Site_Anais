@@ -86,7 +86,7 @@ export function issueEnvoi(reponse) {
   if (reponse.ok === true) return { type: "ok" };
   switch (reponse.erreur) {
     case "verification": return { type: "erreur", texte: N_("La vérification anti-robot a échoué ou a expiré. Refaites-la puis renvoyez."), refaire: true };
-    case "trop": return { type: "erreur", texte: N_("Trop de demandes depuis cette connexion. Réessayez dans une heure.") };
+    case "trop": return { type: "erreur", texte: N_("Trop de demandes depuis cette connexion. Réessayez plus tard.") };
     case "plafond": return { type: "erreur", texte: N_("Nous avons reçu beaucoup de demandes aujourd'hui. Réessayez demain.") };
     case "fermee": return { type: "ferme" };
     case "invalide": return { type: "erreur", texte: N_("Une réponse n'est pas acceptée. Vérifiez les champs puis renvoyez."), champ: reponse.champ };
