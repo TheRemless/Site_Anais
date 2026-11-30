@@ -223,7 +223,7 @@ function rebatir() {
   // Fiches partagées (migration 46) : une fiche d'une autre entreprise utilisée par un dossier d'ici se lit comme les autres (son nom sur
   // le dossier, le voucher, la feuille du jour). Elle reste la fiche de son entreprise : voir clientEtranger.
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
-  db.reglages = completerReglages(etat.brut.reglages[e]);
+  db.reglages = completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() });
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
   etat.db = db;
   // « par X » se traduit « by X » pour les partenaires de l'entreprise et les compagnies de ses réglages (migration 43).
@@ -288,7 +288,7 @@ export const descriptionRole = (r) => (r.systeme ? tr(r.description) : r.descrip
 
 export const reglages = () => etat.db.reglages;
 // Les réglages d'une autre entreprise accessible (le WhatsApp de la personne responsable, réglé dans Taxi, pendant un voucher sous le logo de Secret).
-export const reglagesDe = (id) => completerReglages(etat.brut.reglages[id]);
+export const reglagesDe = (id) => completerReglages(etat.brut.reglages[id], { langue: langueOrganisation() });
 // La personne responsable d'une entreprise (migration 44) : { user_id, prenom, prenom_th }, voir noms-calc.mjs.
 export const responsableEntite = (id = etat.entiteId) =>
   responsableDe(etat.brut && etat.brut.reglages ? etat.brut.reglages[id] : null, { profils: (etat.brut && etat.brut.profils) || [], membres: (etat.brut && etat.brut.membres) || [], roles: (etat.brut && etat.brut.roles) || [], entiteId: id });
@@ -305,7 +305,7 @@ export const modeExcursions = () => !!etat.db && (etat.db.reglages.fonctionnemen
 // L'assistante de Taxi (droit « vouchers.seul ») n'a que l'écran « Nouveau voucher » dans une entreprise en mode taxi. Ailleurs, rien ne change.
 // Un voucher fait sous le logo de Secret (etat.voucherDepuis) reste sur cet écran : Secret n'y est que l'entreprise du dossier.
 const voucherSeulDans = (id) => {
-  const r = etat.brut && etat.brut.reglages[id] ? completerReglages(etat.brut.reglages[id]) : null;
+  const r = etat.brut && etat.brut.reglages[id] ? completerReglages(etat.brut.reglages[id], { langue: langueOrganisation() }) : null;
   return estTaxi(r) && permissionsDans(contexte(), id).includes("vouchers.seul");
 };
 export const ecranVoucherSeul = () => !!etat.db && !estSuperAdmin() && (etat.voucherDepuis ? voucherSeulDans(etat.voucherDepuis) : modeTaxi() && peut("vouchers.seul"));
@@ -544,7 +544,7 @@ export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}
   const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
   const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
   const depart = modele ? departModele(modele, { nom, devise }) : null;
-  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom } });
+  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom } }, { langue: langueOrganisation() });
   await etat.store.enregistrerReglages(e.id, base);
   // `tous_droits` (migration 38) n'est écrit que si la base a déjà la colonne : avant la migration, l'insertion échouerait.
   // Sans aucun rôle chargé (première entreprise d'un nouveau client), la base a forcément la colonne : les organisations (migration 42) viennent après.
@@ -576,6 +576,8 @@ export const modifierEntite = (...a) => ecrire(() => modifierEntiteBrut(...a));
 
 // L'organisation de la personne connectée (migration 42) : null tant que la base n'a pas la migration.
 // L'éditeur du logiciel lit toutes les organisations : on prend celle de son propre compte, jamais la première venue.
+// Langue de l'organisation (organisations.langue) : celle des textes de départ d'une entreprise (lot L3, defauts.mjs).
+const langueOrganisation = () => (organisation() || {}).langue || "fr";
 export const organisation = () => {
   const liste = (etat.brut && etat.brut.organisations) || [];
   const mienne = etat.moi && etat.moi.organisation_id;
@@ -653,7 +655,7 @@ export const resumeDossierDans = (id) => {
   const db = {};
   for (const t of TABLES) db[t] = (etat.brut[t] || []).filter((r) => r.entite_id === e);
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
-  db.reglages = completerReglages(etat.brut.reglages[e]);
+  db.reglages = completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() });
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
   return resume(d, db, db.reglages);
 };

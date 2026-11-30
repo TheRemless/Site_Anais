@@ -62,7 +62,7 @@ const AGENCE = typeof location !== "undefined" && new URLSearchParams(location.s
 const CLE = AGENCE ? "gestion-demo-agence-v2" : "gestion-zwald-demo-v13";
 const CLE_UTILISATEUR = AGENCE ? "gestion-demo-agence-utilisateur" : "gestion-zwald-demo-utilisateur";
 // La démo d'Anaïs (lot L3) n'est chargée qu'en ?demo : la démo des prospects ne télécharge rien de Zwald.
-const { donneesDemo } = AGENCE ? { donneesDemo: null } : await import("./demo-anais.mjs");
+const { donneesDemo, repriseZwald } = AGENCE ? { donneesDemo: null, repriseZwald: null } : await import("./demo-anais.mjs");
 // Tables dont chaque modification pose une nouvelle version (comme le déclencheur tenir_a_jour de la base).
 const VERSIONNEES = ["clients", "documents", "reservations", "partenaires", "prestations", "dossiers", "paiements", "taches", "demandes_site", "bandeaux_site", "whatsapp_conversations"];
 // Boîte WhatsApp (migrations 58 et 59) : la démo des prospects n'en a pas, comme une agence qui n'a pas relié son numéro.
@@ -129,6 +129,9 @@ export function creer() {
     // l'indicatif +66 et le format suisse (sa reprise) ; l'agence neutre et les organisations créées en démo n'ont rien (défaut neutre).
     for (const o of data.organisations) if (!("pays" in o)) Object.assign(o, o.id === ORG_DEMO && !AGENCE ? { pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } : { pays: null, indicatif: null, locale: null, devise: null });
     for (const e of data.entites) if (!e.organisation_id) e.organisation_id = ORG_DEMO;
+    // Reprise de la migration 171 (lot L3), comme en base : les entreprises de l'organisation de démo gardent les valeurs d'avant le lot,
+    // aussi dans une démo déjà enregistrée dans ce navigateur. Une entreprise créée pour un autre client n'est pas touchée.
+    if (repriseZwald) for (const e of data.entites) if (e.organisation_id === ORG_DEMO && data.reglages[e.id]) data.reglages[e.id] = repriseZwald(data.reglages[e.id]);
     for (const p of data.profils) if (!("organisation_id" in p)) p.organisation_id = ORG_DEMO;
     // L'éditeur a son compte dans l'organisation de démo (comme Jérémy chez Zwald) : elle n'est pas un de ses clients.
     // La démo des prospects n'a pas de compte d'éditeur : elle montre l'outil d'une agence, pas l'écran de Jérémy.
