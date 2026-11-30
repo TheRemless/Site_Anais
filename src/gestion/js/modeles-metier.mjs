@@ -94,8 +94,9 @@ function reglagesBruts(id, { nom, devise, langue }) {
     // Lot L7 (documents-reglages-calc.mjs) : la langue des documents, la civilité, la Booking confirmation aux couleurs de l'entreprise,
     // ni transfert sans partenaire en Booking confirmation ni image de fond (habitudes d'une agence, que le client allume s'il le veut).
     documents: { langue, civilite: m.id === "travel_planner" },
-    // La fiduciaire (factures de commission à un partenaire) est propre à la Thaïlande : éteinte au départ, le client l'allume s'il en a besoin.
-    fiduciaire: { actif: false },
+    // La fiduciaire (factures de commission à un partenaire) : ni écran ni facture au départ, le client l'allume s'il en a besoin, quel que
+    // soit son modèle (réglage fiduciaire.disponible, migration 191).
+    fiduciaire: { actif: false, disponible: false },
     // Équivalents indicatifs : base = la devise du client, taux vides à remplir dans Réglages (jamais ceux de ZTP, base CHF).
     // Tant qu'un taux manque, un document ne propose aucune conversion (equivalents et tauxVers ignorent un taux vide).
     taux: { eur: null, thb: null },

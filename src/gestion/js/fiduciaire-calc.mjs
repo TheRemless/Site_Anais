@@ -13,12 +13,15 @@
 //   « déjà facturé » se compte par destinataire : quand le prestataire d'un service change, l'ancien garde sa facture jusqu'à l'avoir, le nouveau reçoit tout ;
 //   Taxi n'a pas de facture pour la fiduciaire (réglage « actif » de l'entreprise, faux par défaut en mode taxi).
 
+import { fiduciaireActifRepli } from "./documents-reglages-calc.mjs";
+
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const plusTard = (a, b) => (a && b ? (a > b ? a : b) : a || b || null);
 
 // Réglages de la fiduciaire d'une entreprise (reglages.fiduciaire), avec leurs valeurs par défaut. La base applique les mêmes (fiduciaire_reglages).
-// `actif` : sans réglage, actif en mode excursions (Secret), inactif en mode taxi (décision du 17.11.2026 : pas de facture pour les courses de Taxi).
+// `actif` : sans réglage, actif chez une agence d'excursions seulement (décision du 17.11.2026 : pas de facture pour les courses de Taxi) ;
+// la migration 191 l'écrit chez les entreprises existantes.
 export const FID_DEFAUT = {
   depuis: "",
   prefixe_facture: "COM",
@@ -34,7 +37,7 @@ const texte = (v, defaut) => (typeof v === "string" && v.trim() ? v.trim() : def
 export function reglagesFid(reglages) {
   const r = reglages || {};
   const f = r.fiduciaire || {};
-  const out = { actif: typeof f.actif === "boolean" ? f.actif : r.fonctionnement === "excursions" };
+  const out = { actif: typeof f.actif === "boolean" ? f.actif : fiduciaireActifRepli(r) };
   for (const [k, v] of Object.entries(FID_DEFAUT)) out[k] = texte(f[k], v);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(out.depuis)) out.depuis = "";
   return out;

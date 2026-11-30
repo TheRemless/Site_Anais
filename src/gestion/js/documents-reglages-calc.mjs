@@ -63,6 +63,15 @@ const couleurValide = (c) => (/^#[0-9a-f]{6}$/i.test(String(c || "").trim()) ? S
 // tourne, n'écrit que l'ancienne : elle passe donc d'abord quand elle est remplie. Le nouvel écran écrit la nouvelle et vide l'ancienne.
 export const whatsappResponsable = (r) => String(bloc(r, "voucher").whatsapp_anais || bloc(r, "voucher").whatsapp_responsable || "").trim();
 
+// ---- Fiduciaire (migration 191) -------------------------------------------------------------------------------------------------
+// L'écran et les factures pour la fiduciaire : réglage fiduciaire.disponible ; sans réglage, la règle d'avant (tout sauf le sur mesure).
+export function fiduciaireDisponible(r) {
+  const f = bloc(r, "fiduciaire");
+  return typeof f.disponible === "boolean" ? f.disponible : modeleDe(r) !== MODELE_DEFAUT;
+}
+// fiduciaire.actif sans réglage : comme fiduciaire_reglages de la base (migration 36), allumée seulement chez une agence d'excursions.
+export const fiduciaireActifRepli = (r) => modeleDe(r) === "tour_agency";
+
 export const SEUIL_MARGE_DEFAUT = 12;
 export function seuilMarge(r) {
   const v = bloc(r, "partenaires").seuil_marge;

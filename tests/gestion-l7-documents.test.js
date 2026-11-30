@@ -118,3 +118,13 @@ test("MR-06 : une entreprise neuve a ses textes dans la langue de l'organisation
     assert.equal(R.contrastesFaibles(en.apparence).length, 0, `${m.id} : couleurs de départ lisibles`);
   }
 });
+
+test("fiduciaire : disponible par réglage, quel que soit le modèle ; sans réglage, comme avant", async () => {
+  const { reglagesFid } = await import("../src/gestion/js/fiduciaire-calc.mjs");
+  assert.deepEqual(Object.values(ZWALD).map((r) => [R.fiduciaireDisponible(r), reglagesFid(r).actif]), [[false, false], [true, true], [true, false]]);
+  assert.equal(R.fiduciaireDisponible({ fonctionnement: "sur_mesure", fiduciaire: { disponible: true } }), true, "une agence sur mesure l'allume");
+  for (const m of MODELES) {
+    const r = departModele(m.id, { nom: "A", langue: "fr" }).reglages;
+    assert.deepEqual([R.fiduciaireDisponible(r), reglagesFid(r).actif], [false, false], `${m.id} : éteinte au départ`);
+  }
+});
