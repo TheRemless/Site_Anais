@@ -327,7 +327,7 @@ test("bandeau : arrière-plan « cover », jamais une <img> étirée ; photos pa
     throw new Error(`WebP inconnu : ${type}`);
   };
   for (const f of ["secret-bandeau.webp", "taxi-bandeau.webp"]) {
-    const [w, h] = tailleWebp(readFileSync(new URL(`../src/gestion/assets/${f}`, import.meta.url)));
+    const [w, h] = tailleWebp(readFileSync(new URL(`../src/images/gestion-reprise/${f}`, import.meta.url)));
     assert.ok(Math.abs(w / h / (210 / 90.9) - 1) < 0.01, `${f} : ${w}×${h}`);
   }
 });

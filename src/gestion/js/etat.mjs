@@ -11,6 +11,7 @@ import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
 import { tr, definirLangue, langueStockee, estLangue, pretLangue } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
+import { resoudreImages, deresoudreImages, cheminsStockage, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
 import { reglerCompagnies } from "./partenaires-calc.mjs";
 import { hotelConnu } from "./itineraire-calc.mjs";
@@ -69,8 +70,21 @@ function copierPourHorsLigne({ siPerimee = false } = {}) {
   }
 }
 
+// Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, avant le premier affichage. Sans fichier
+// (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli : jamais un document sans son logo.
+async function signerImages() {
+  const chemins = cheminsStockage(...Object.values((etat.brut && etat.brut.reglages) || {}));
+  if (!chemins.length || typeof etat.store.adressesImages !== "function") return;
+  try {
+    noterAdresses(await etat.store.adressesImages(chemins));
+  } catch {
+    // hors ligne ou bucket absent : le repli reste affiché
+  }
+}
+
 export async function recharger() {
   etat.brut = await etat.store.charger();
+  await signerImages();
   etat.moi = etat.brut.profils.find((p) => p.user_id === etat.session.id) || { user_id: etat.session.id, email: etat.session.email, super_admin: false, actif: true };
   adopterLangue();
   await pretLangue();
@@ -223,7 +237,7 @@ function rebatir() {
   // Fiches partagées (migration 46) : une fiche d'une autre entreprise utilisée par un dossier d'ici se lit comme les autres (son nom sur
   // le dossier, le voucher, la feuille du jour). Elle reste la fiche de son entreprise : voir clientEtranger.
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
-  db.reglages = completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() });
+  db.reglages = resoudreImages(completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() }));
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
   // Exemples en gris de l'organisation (lot L3) : ceux de l'île si ses réglages le disent (exemples.mjs).
   noterExemples(organisationActiveId(), db.reglages.exemples);
@@ -290,7 +304,7 @@ export const descriptionRole = (r) => (r.systeme ? tr(r.description) : r.descrip
 
 export const reglages = () => etat.db.reglages;
 // Les réglages d'une autre entreprise accessible (le WhatsApp de la personne responsable, réglé dans Taxi, pendant un voucher sous le logo de Secret).
-export const reglagesDe = (id) => completerReglages(etat.brut.reglages[id], { langue: langueOrganisation() });
+export const reglagesDe = (id) => resoudreImages(completerReglages(etat.brut.reglages[id], { langue: langueOrganisation() }));
 // La personne responsable d'une entreprise (migration 44) : { user_id, prenom, prenom_th }, voir noms-calc.mjs.
 export const responsableEntite = (id = etat.entiteId) =>
   responsableDe(etat.brut && etat.brut.reglages ? etat.brut.reglages[id] : null, { profils: (etat.brut && etat.brut.profils) || [], membres: (etat.brut && etat.brut.membres) || [], roles: (etat.brut && etat.brut.roles) || [], entiteId: id });
@@ -307,7 +321,7 @@ export const modeExcursions = () => !!etat.db && (etat.db.reglages.fonctionnemen
 // L'assistante de Taxi (droit « vouchers.seul ») n'a que l'écran « Nouveau voucher » dans une entreprise en mode taxi. Ailleurs, rien ne change.
 // Un voucher fait sous le logo de Secret (etat.voucherDepuis) reste sur cet écran : Secret n'y est que l'entreprise du dossier.
 const voucherSeulDans = (id) => {
-  const r = etat.brut && etat.brut.reglages[id] ? completerReglages(etat.brut.reglages[id], { langue: langueOrganisation() }) : null;
+  const r = etat.brut && etat.brut.reglages[id] ? resoudreImages(completerReglages(etat.brut.reglages[id], { langue: langueOrganisation() })) : null;
   return estTaxi(r) && permissionsDans(contexte(), id).includes("vouchers.seul");
 };
 export const ecranVoucherSeul = () => !!etat.db && !estSuperAdmin() && (etat.voucherDepuis ? voucherSeulDans(etat.voucherDepuis) : modeTaxi() && peut("vouchers.seul"));
@@ -533,6 +547,8 @@ export const supprimer = (...a) => ecrire(() => supprimerBrut(...a));
 // entre-temps : c'est bien celle que la personne a vue qui sert de référence, sinon son enregistrement écraserait l'autre sans le dire.
 async function enregistrerReglagesBrut(valeur, versionLue) {
   const avant = versionLue ?? (etat.brut.reglages_maj || {})[etat.entiteId];
+  // Images (lot L3) : aucune adresse signée ni de repli n'entre en base, une image inchangée garde sa valeur et sa référence Storage.
+  valeur = deresoudreImages(valeur, etat.brut.reglages[etat.entiteId]);
   const maj = await etat.store.enregistrerReglages(etat.entiteId, valeur, avant);
   etat.brut.reglages[etat.entiteId] = valeur;
   if (maj) (etat.brut.reglages_maj ||= {})[etat.entiteId] = maj;
@@ -657,7 +673,7 @@ export const resumeDossierDans = (id) => {
   const db = {};
   for (const t of TABLES) db[t] = (etat.brut[t] || []).filter((r) => r.entite_id === e);
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
-  db.reglages = completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() });
+  db.reglages = resoudreImages(completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() }));
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
   // Exemples en gris de l'organisation (lot L3) : ceux de l'île si ses réglages le disent (exemples.mjs).
   noterExemples(organisationActiveId(), db.reglages.exemples);
