@@ -71,6 +71,10 @@ begin
   if exists (select 1 from jsonb_array_elements(p_lignes) x where jsonb_typeof(x) <> 'object' or coalesce(x ->> 'n', '') !~ '^[0-9]{1,5}$' or (x ->> 'n')::int not between 1 and 10000) then
     raise exception 'Numéro de ligne illisible.' using errcode = '22023';
   end if;
+  -- Deux lignes au même numéro : la seconde prendrait le résultat de la première sans être créée ni signalée (relecture R388-16).
+  if (select count(distinct (x ->> 'n')::int) from jsonb_array_elements(p_lignes) x) <> jsonb_array_length(p_lignes) then
+    raise exception 'Deux lignes portent le même numéro dans cet envoi.' using errcode = '22023';
+  end if;
   if p_import is not null then
     select * into imp from imports where id = p_import for update;
     if not found or imp.entite_id <> p_entite or imp.objet <> p_objet or imp.cree_par <> auth.uid() then

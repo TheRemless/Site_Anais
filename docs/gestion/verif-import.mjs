@@ -133,6 +133,7 @@ const refusNav = await appel(VENTES, "importer_clients", A1, null, lot([{ nom: "
 ok(refusNav.ok && refusNav.r[0].statut === "erreur" && refusNav.r[0].raison === "illisible dans le fichier : montant", "une ligne que le navigateur n'a pas su lire est notée en erreur par la base");
 ok(!(await appel(VENTES, "importer_clients", A1, null, JSON.stringify(Array.from({ length: 501 }, (_, i) => ({ n: i + 1, nom: "x" }))))).ok, "un envoi de 501 lignes est refusé");
 ok(!(await appel(VENTES, "importer_clients", A1, null, JSON.stringify([{ n: 0, nom: "x" }]))).ok, "un numéro de ligne hors limites est refusé");
+ok(!(await appel(VENTES, "importer_clients", A1, null, JSON.stringify([{ n: 1, nom: "x" }, { n: 1, nom: "y" }]))).ok, "deux lignes au même numéro dans un envoi sont refusées (R388-16)");
 ok(!(await appel(VENTES, "commencer_import", A1, "clients", "gros.csv", empreinte("ef"), 10001)).ok, "un import de 10 001 lignes est refusé");
 
 // ---- Import réel, reprise d'un lot, idempotence ---------------------------------------------------------------------------------

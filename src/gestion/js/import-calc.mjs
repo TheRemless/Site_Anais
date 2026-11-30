@@ -678,6 +678,7 @@ const empreinteLigne = (objet, v) => `${objet}|${JSON.stringify(Object.keys(v).f
 export function importerLocal({ objet, entiteId, data, droit, defs = [], utilisateurId, importId = null, lignes, uid, maintenant = () => new Date().toISOString() }) {
   if (!droit(entiteId, droitImport(objet))) throw refus("Import refusé : votre rôle ne le permet pas dans cette entreprise.");
   if (!Array.isArray(lignes) || !lignes.length || lignes.length > PLAFONDS.lot) throw new Error("Un envoi compte de 1 à 500 lignes.");
+  if (new Set(lignes.map((l) => l.n)).size !== lignes.length) throw new Error("Deux lignes portent le même numéro dans cet envoi.");
   const essai = !importId;
   let imp = null;
   if (!essai) {
