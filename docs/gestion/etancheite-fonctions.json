@@ -1183,6 +1183,18 @@
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme) (migration 162)"
+  },
+  "creer_entreprise": {
+   "appel": "select creer_entreprise('Essai', 'essai-g3', '{}', '[{\"nom\": \"Administrateur\", \"portee\": \"toute\", \"permissions\": [], \"tous_droits\": true}]')",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "crée l'entreprise dans l'organisation de l'appelant (mon_organisation) : aucun identifiant d'organisation n'est accepté, rien n'est écrit chez A (migration 197)"
+  },
+  "invitations_en_attente": {
+   "appel": "select * from invitations_en_attente()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "ne rend que les comptes de l'organisation de l'appelant, et seulement à son administration (migration 197)"
   }
  },
  "hors_base": [
