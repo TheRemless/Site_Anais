@@ -21,7 +21,8 @@ export const ETATS = [
 export const nomEtat = (id) => (ETATS.find((e) => e.id === id) || ETATS[0]).nom;
 export const aTraiter = (d) => d.etat === "nouvelle" || d.etat === "rappelee";
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/;
+// Même règle que la fonction : pas d'espace ni de caractère de balise ou de liste dans une adresse.
+const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/;
 const E164 = /^\+[1-9]\d{6,14}$/;
 const longueur = (s) => Array.from(String(s || "")).length;
 

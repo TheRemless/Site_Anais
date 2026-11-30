@@ -84,7 +84,7 @@ function formulaire(cfg, langues) {
   const codes = codesPays().sort((x, y) => (x === AUTRE_PAYS ? 1 : y === AUTRE_PAYS ? -1 : nomPays(x).localeCompare(nomPays(y), localeActive())));
   const pays = h("select", { id: "essai-pays", required: true, autocomplete: "country" }, h("option", { value: "" }, tr("Choisir")), ...codes.map((c) => h("option", { value: c }, nomPays(c))));
   pays.value = b.pays ?? paysDuNavigateur(navigator.languages || [navigator.language]);
-  const indicatif = h("input", { id: "essai-indicatif", required: true, maxlength: 5, inputmode: "tel", autocomplete: "tel-country-code", placeholder: "+…", value: b.indicatif ?? indicatifDuPays(pays.value), "aria-label": tr("Indicatif du pays") });
+  const indicatif = h("input", { id: "essai-indicatif", type: "tel", required: true, maxlength: 5, inputmode: "tel", autocomplete: "tel-country-code", placeholder: "+…", value: b.indicatif ?? indicatifDuPays(pays.value), "aria-label": tr("Indicatif du pays") });
   let indicatifAuto = !b.indicatif || b.indicatif === indicatifDuPays(b.pays);
   indicatif.addEventListener("input", () => (indicatifAuto = false));
   pays.addEventListener("change", () => {
@@ -118,6 +118,9 @@ function formulaire(cfg, langues) {
 
   const valeurs = () => ({ nom: nom.value, agence: agence.value, email: email.value, pays: pays.value, indicatif: indicatif.value, telephone: telephone.value, whatsapp: whatsapp.checked, activite: activite.value, personnes: personnes.value === "" ? "" : Number(personnes.value), message: message.value, consentement: consentement.checked, site_web: leurre.value });
   const controles = { nom, agence, email, pays, telephone, activite, personnes, message, consentement };
+  // Une erreur s'efface dès que la personne corrige le champ (l'envoi suivant revérifie tout).
+  for (const c of Object.values(controles)) for (const ev of ["input", "change"]) c.addEventListener(ev, () => c.getAttribute("aria-invalid") === "true" && erreurChamp(c, null));
+  indicatif.addEventListener("input", () => telephone.getAttribute("aria-invalid") === "true" && erreurChamp(telephone, null));
 
   let jeton = null;
   let widget = null;
@@ -150,6 +153,8 @@ function formulaire(cfg, langues) {
     {
       class: "essai-form",
       novalidate: true,
+      // Pas de restauration par le navigateur au rechargement (les cases reprenaient leur ancien état) ; chaque champ garde son autocomplete.
+      autocomplete: "off",
       onsubmit: async (e) => {
         e.preventDefault();
         if (envoiEnCours) return;
@@ -211,8 +216,8 @@ function formulaire(cfg, langues) {
     h("div", { class: "champ" }, h("label", { for: "essai-activite" }, tr("Type d'activité")), activite, aideActivite),
     champ(tr("Nombre de personnes qui utiliseraient l'outil"), personnes),
     h("div", { class: "champ" }, h("label", { for: "essai-message" }, tr("Message (facultatif)")), message, compteur),
-    h("div", { class: "essai-leurre", "aria-hidden": "true" }, h("label", { for: "essai-site-web" }, "Site web"), leurre),
-    h("div", { class: "champ" }, h("label", { class: "case case-haut" }, consentement, tr("J'accepte d'être recontacté par téléphone, WhatsApp ou e-mail au sujet de cet essai."))),
+    h("div", { class: "essai-leurre", "aria-hidden": "true" }, h("label", { for: "essai-site-web" }, tr("Site web")), leurre),
+    h("div", { class: "champ" }, h("label", { class: "case case-haut" }, consentement, tr("J'accepte que vous me rappeliez par téléphone ou WhatsApp, ou que vous m'écriviez par e-mail, au sujet de cet essai."))),
     h("p", { class: "aide" }, tr("Vos coordonnées servent seulement à vous rappeler. Elles sont effacées au plus tard six mois après votre demande.")),
     zoneTurnstile,
     statut,

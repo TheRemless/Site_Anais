@@ -132,17 +132,19 @@ function vueConnexion() {
     h("div", { class: "champ" }, h("label", { for: "mdp" }, tr("Mot de passe")), mdp),
     erreur,
     bouton,
-    // Mot de passe oublié (audit n° 2) : un e-mail de Supabase, ou un lien que l'administratrice crée dans Administration.
+    // Mot de passe oublié (audit n° 2) : un e-mail, ou un lien que l'administration de l'agence crée dans Administration.
     h("button", { class: "lien", type: "button", onclick: async () => (await import("./views/compte.mjs")).ouvrirMotDePasseOublie(email.value.trim()) }, tr("Mot de passe oublié ?"))
   );
+  // « Demander un essai » (MR-01, migration 192) : lisible sans compte, visible de tous.
+  const essai = h("p", { class: "aide connexion-essai" }, tr("Votre agence n'utilise pas encore Gestion ?"), " ", h("a", { href: "#/essai", style: "white-space:nowrap" }, tr("Demander un essai")));
   // Lien d'invitation ou de mot de passe expiré, ou déjà utilisé : on le dit au lieu d'un écran de connexion muet.
   const lienPerime = etat.retour.erreur
-    ? h("p", { class: "bandeau-info", role: "alert" }, etat.retour.erreur === "expire" ? tr("Ce lien a expiré ou a déjà servi. Demandez-en un nouveau à l'administratrice, ou utilisez « Mot de passe oublié ».") : tr("Ce lien n'a pas pu être utilisé. Demandez-en un nouveau à l'administratrice, ou utilisez « Mot de passe oublié »."))
+    ? h("p", { class: "bandeau-info", role: "alert" }, etat.retour.erreur === "expire" ? tr("Ce lien a expiré ou a déjà servi. Demandez-en un nouveau à l'administration de votre agence, ou utilisez « Mot de passe oublié ».") : tr("Ce lien n'a pas pu être utilisé. Demandez-en un nouveau à l'administration de votre agence, ou utilisez « Mot de passe oublié »."))
     : null;
   // Dit une fois : après une connexion puis une déconnexion, l'écran ne parle plus de ce lien.
   etat.retour = { ...etat.retour, erreur: null };
   // Le titre d'abord, le choix de la langue sous le formulaire (audit mobile n° 40 : il flottait seul au-dessus du titre).
-  return h("div", { class: "connexion" }, h("h1", null, tr("Gestion")), h("p", { class: "sous" }, tr("Dossiers, réservations et paiements.")), lienPerime, form, selecteurLangue());
+  return h("div", { class: "connexion" }, h("h1", null, tr("Gestion")), h("p", { class: "sous" }, tr("Dossiers, réservations et paiements.")), lienPerime, form, essai, selecteurLangue());
 }
 
 // `ou` : la barre où il s'affiche (« menu », « haut », « simple »). Les deux sélecteurs (barre latérale et barre du haut) sont dans la page
@@ -795,7 +797,24 @@ window.addEventListener("hashchange", () => (defilementAvant = window.scrollY));
 window.matchMedia("(min-width: 720px)").addEventListener("change", (e) => e.matches && document.querySelectorAll("details.filtres-plus").forEach((d) => (d.open = true)));
 
 let rendu = 0;
+// « Demander un essai » (migration 192) : sans compte ; en démonstration aussi, où une session est toujours ouverte.
+const ROUTE_ESSAI = /^#\/essai(?:\?.*)?$/;
+// Demandes d'essai : l'éditeur seul, avant le choix d'une entreprise (le compte éditeur n'en a pas).
+const ROUTE_DEMANDES_ESSAI = /^#\/demandes-essai(?:\?.*)?$/;
+async function afficherSeul(charge, titre) {
+  quitterPartenaire();
+  const moi = ++rendu;
+  vider(racine).append(h("div", { class: "connexion" }, h("p", { class: "sous", role: "status" }, tr("Chargement…"))));
+  const noeud = await charge();
+  if (moi !== rendu) return;
+  vider(racine).append(noeud);
+  document.title = titre;
+}
 async function afficher() {
+  if (ROUTE_ESSAI.test(location.hash) && (!etat.session || etat.store.mode === "demo")) {
+    let vue = null;
+    return afficherSeul(async () => (vue = (await import("./views/essai.mjs")).vueEssai({ langues: selecteurLangue(() => vue && vue.garder()) })), tr("Demander un essai - Gestion"));
+  }
   if (!etat.session) {
     quitterPartenaire();
     vider(racine).append(vueConnexion());
@@ -812,6 +831,7 @@ async function afficher() {
   }
   // Partenaire chauffeur (migration 115) : son écran en thaï, rien d'autre (ni menu, ni entreprise, ni réglages).
   if (etat.partenaire && !entiteActive()) return afficherPartenaire();
+  if (ROUTE_DEMANDES_ESSAI.test(location.hash) && etat.moi && etat.moi.plateforme) return afficherSeul(async () => (await import("./views/demandes-essai.mjs")).vueDemandesEssai(), tr("Demandes d'essai - Gestion"));
   quitterPartenaire();
   if (!entiteActive()) {
     vider(racine).append(
@@ -824,12 +844,13 @@ async function afficher() {
           ? h("p", { class: "sous" }, tr("Bienvenue. Créez votre première entreprise pour commencer : choisissez votre type d'activité, vous compléterez ensuite ses réglages."))
           : etat.moi && etat.moi.plateforme
             ? h("p", { class: "sous" }, tr("Compte éditeur : vous créez ici l'organisation d'un nouveau client et son administrateur. Vous ne voyez aucune de leurs données."))
-            : h("p", { class: "sous" }, tr("Votre compte ({email}) n'a pas encore accès à une entreprise. Demandez à l'administratrice de vous en donner un.", { email: etat.session.email })),
+            : h("p", { class: "sous" }, tr("Votre compte ({email}) n'a pas encore accès à une entreprise. Demandez-en un à l'administration de votre agence.", { email: etat.session.email })),
         // Nouveau client (migration 42) : son administrateur crée sa première entreprise ici ; l'éditeur crée les clients.
         etat.moi && etat.moi.super_admin
           ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouvelleEntiteModal(() => { const e = etat.brut.entites[etat.brut.entites.length - 1]; if (e) changerEntite(e.id); afficher(); }) }, tr("Créer votre première entreprise"))
           : null,
         etat.moi && etat.moi.plateforme ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouveauClientModal(() => afficher()) }, tr("Nouveau client")) : null,
+        etat.moi && etat.moi.plateforme ? h("p", null, h("a", { href: "#/demandes-essai" }, tr("Demandes d'essai"))) : null,
         etat.moi && etat.moi.plateforme ? listeClientsPlateforme({ apres: () => afficher() }) : null,
         etat.store.mode === "demo" ? bandeauDemo() : null,
         etat.store.mode === "supabase" ? h("button", { class: "secondaire", type: "button", onclick: async () => (await etat.store.deconnecter(), (etat.session = null), afficher()) }, tr("Se déconnecter")) : null
