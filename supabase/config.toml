@@ -18,7 +18,7 @@ verify_jwt = true
 verify_jwt = false
 
 # Appelée par l'écran « Demander un essai » de l'outil, sans compte : la fonction contrôle elle-même l'origine, la taille, chaque champ, le piège à
-# robots, Turnstile et la cadence (migration 192).
+# robots, Turnstile et la cadence (migration 194).
 [functions.demande-essai]
 verify_jwt = false
 

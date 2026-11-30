@@ -2331,7 +2331,7 @@ export function creer() {
       utilisateur.connecte_le = utilisateur.connecte_le || new Date().toISOString();
       sauve();
     },
-    // ---- Demandes d'essai (migration 192) : en démonstration, gardées dans ce navigateur, sans vérification anti-robot ni envoi. --------------
+    // ---- Demandes d'essai (migration 194) : en démonstration, gardées dans ce navigateur, sans vérification anti-robot ni envoi. --------------
     async configEssai() {
       await new Promise((r) => setTimeout(r, 150));
       const r = data.essai_reglages || { ouvert: true, delai_jours: 2 };

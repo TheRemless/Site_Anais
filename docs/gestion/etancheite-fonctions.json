@@ -84,11 +84,11 @@
   },
   "demandes_essai": {
    "plateforme": true,
-   "raison": "demandes d'essai de prospects (migration 192) : lues, suivies et effacées par l'éditeur seul (est_plateforme()), jamais par un compte d'agence"
+   "raison": "demandes d'essai de prospects (migration 194) : lues, suivies et effacées par l'éditeur seul (est_plateforme()), jamais par un compte d'agence"
   },
   "essai_reglages": {
    "plateforme": true,
-   "raison": "une seule ligne de réglages du formulaire « Demander un essai » (migration 192), à l'éditeur seul"
+   "raison": "une seule ligne de réglages du formulaire « Demander un essai » (migration 194), à l'éditeur seul"
   }
  },
  "semis": {
@@ -1091,7 +1091,7 @@
    "appel": "select essai_poser_turnstile('0x4AAAAAAAsitesite', '0x4AAAAAAAsecretsecret')",
    "attendu": "refus",
    "temoin": "aucun",
-   "pourquoi": "réservée à l'éditeur du logiciel (migration 192) : un compte d'agence est refusé"
+   "pourquoi": "réservée à l'éditeur du logiciel (migration 194) : un compte d'agence est refusé"
   }
  },
  "hors_base": [

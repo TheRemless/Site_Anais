@@ -12,7 +12,7 @@ const M177 = lire("docs/gestion/migration-177-notifications.sql");
 const M178 = lire("docs/gestion/migration-178-preferences-notifications.sql");
 
 // Les lignes « ('type', 'categorie', 'urgence', push, email, fenetre, ttl) » de l'insertion du catalogue dans la migration 177, puis dans
-// les migrations suivantes qui ajoutent un type (192 : plateforme.essai_demande ; la 177 est gelée).
+// les migrations suivantes qui ajoutent un type (194 : plateforme.essai_demande ; la 177 est gelée).
 const SUIVANTES = fs.readdirSync(new URL("docs/gestion/", racine)).filter((f) => /^migration-(\d+)-.*\.sql$/.test(f) && Number(f.split("-")[1]) > 177).map((f) => lire(`docs/gestion/${f}`)).filter((t) => t.includes("insert into notifications_types"));
 function catalogueSql() {
   const bloc = [M177, ...SUIVANTES].map((m) => m.slice(m.indexOf("insert into notifications_types"), m.indexOf("on conflict (type)", m.indexOf("insert into notifications_types")))).join("\n");

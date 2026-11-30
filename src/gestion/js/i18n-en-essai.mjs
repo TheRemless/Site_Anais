@@ -1,4 +1,4 @@
-// « Demander un essai » (MR-01, migration 192) et textes neutres des écrans de mot de passe et d'invitation (MR-08) : traductions à part,
+// « Demander un essai » (MR-01, migration 194) et textes neutres des écrans de mot de passe et d'invitation (MR-08) : traductions à part,
 // ajoutées par la dernière ligne de i18n-en.mjs sans remplacer une clé déjà là. Seules les clés de REMPLACER écrasent l'ancienne traduction :
 // elles corrigent l'anglais d'un texte dont le français vit dans views/admin.mjs (tenu par la PR 390), en attendant que ce fichier change.
 export const EN_ESSAI = {

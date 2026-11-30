@@ -1,4 +1,4 @@
-// « Demander un essai » (constat MR-01, migration 192) : la logique pure de l'écran public et de l'écran de l'éditeur, sans navigateur.
+// « Demander un essai » (constat MR-01, migration 194) : la logique pure de l'écran public et de l'écran de l'éditeur, sans navigateur.
 // Les mêmes limites que la fonction demande-essai (supabase/functions/demande-essai/calc.js, comparées par tests/gestion-essai-calc.test.js) :
 // l'écran prévient avant l'envoi, la fonction refuse de toute façon.
 import { PAYS, indicatifValide, numeroLocal } from "./defauts-organisation.mjs";

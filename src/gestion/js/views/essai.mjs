@@ -1,4 +1,4 @@
-// « Demander un essai » (constat MR-01, migration 192) : l'écran public, lisible sans compte, ouvert depuis l'écran de connexion.
+// « Demander un essai » (constat MR-01, migration 194) : l'écran public, lisible sans compte, ouvert depuis l'écran de connexion.
 // La vente se fait après un appel (décision du 29.11.2026) : le prospect laisse de quoi être rappelé, la fonction demande-essai dépose sa
 // demande et prévient l'éditeur. Aucun mot de passe, aucun paiement, aucun prix ; aucune organisation ni aucun compte créé ici.
 // Tout texte saisi est posé en texte (h(), textContent), jamais en HTML. La vérification anti-robot (Cloudflare Turnstile) ne se charge que sur

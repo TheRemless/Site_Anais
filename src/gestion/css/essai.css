@@ -1,4 +1,4 @@
-/* « Demander un essai » (migration 192) et l'écran Demandes d'essai de l'éditeur. Chargée par ces deux écrans seulement (views/essai.mjs,
+/* « Demander un essai » (migration 194) et l'écran Demandes d'essai de l'éditeur. Chargée par ces deux écrans seulement (views/essai.mjs,
    views/demandes-essai.mjs). Jetons de :root (app.css) tels quels, aucune couleur ni taille propre. */
 
 .connexion.essai { max-width: 520px; margin-top: 6vh; padding-bottom: 48px; }

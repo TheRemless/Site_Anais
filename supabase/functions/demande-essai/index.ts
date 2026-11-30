@@ -1,5 +1,5 @@
 // Fonction publique « demande-essai » : reçoit une demande d'essai envoyée depuis l'écran « Demander un essai » de l'outil (sans compte), la dépose
-// dans demandes_essai (migration 192) et prévient l'éditeur par notifier(). Elle ne crée ni organisation ni compte : l'éditeur rappelle le prospect,
+// dans demandes_essai (migration 194) et prévient l'éditeur par notifier(). Elle ne crée ni organisation ni compte : l'éditeur rappelle le prospect,
 // puis crée l'organisation dans l'écran Clients, comme avant.
 // GET : ce que le formulaire doit savoir (ouvert, délai de rappel annoncé, clé publique Turnstile). POST : une demande.
 // Protections et ordre des contrôles : serveur.js. Logique pure : calc.js (tests/gestion-demande-essai.test.js).

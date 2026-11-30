@@ -1,4 +1,4 @@
-// « Demander un essai » (MR-01, migration 192) : logique pure de l'écran, mêmes limites que la fonction, routes et lien de connexion,
+// « Demander un essai » (MR-01, migration 194) : logique pure de l'écran, mêmes limites que la fonction, routes et lien de connexion,
 // préremplissage de « Nouveau client » par les identifiants de views/admin.mjs, aucun innerHTML, textes MR-08 neutres.
 import { test } from "node:test";
 import assert from "node:assert/strict";

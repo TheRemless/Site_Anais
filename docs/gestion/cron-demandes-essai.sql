@@ -1,4 +1,4 @@
--- Demandes d'essai : purge chaque nuit (migration 192). À exécuter APRÈS la migration 192, dans SQL Editor.
+-- Demandes d'essai : purge chaque nuit (migration 194). À exécuter APRÈS la migration 194, dans SQL Editor.
 -- La purge tourne déjà à chaque nouvelle demande (deposer_demande_essai) ; ce job la fait aussi les jours où personne ne demande d'essai.
 -- Règle : une demande traitée (essai ouvert, sans suite) part 90 jours après son dernier changement d'état, toute demande au plus 180 jours
 -- après son arrivée. SQL direct, aucun appel réseau, aucun secret.

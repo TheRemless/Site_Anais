@@ -1,4 +1,4 @@
-// Demandes d'essai (migration 192) : l'écran de l'éditeur seul (profils.plateforme). Liste, état, note interne, effacement, et le passage à
+// Demandes d'essai (migration 194) : l'écran de l'éditeur seul (profils.plateforme). Liste, état, note interne, effacement, et le passage à
 // « Nouveau client » de l'écran Clients avec les champs préremplis. Les réglages du formulaire public (ouvert, délai annoncé, plafond du jour,
 // clés Turnstile) sont en bas. La base refuse tout aux autres comptes (RLS est_plateforme()) ; l'écran le dit aussi.
 // Tout ce que le prospect a saisi est posé en texte (h(), textContent), jamais en HTML.

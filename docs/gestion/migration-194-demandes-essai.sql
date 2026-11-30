@@ -1,4 +1,4 @@
--- Gestion : migration 192, demandes d'essai (constat MR-01 de l'audit produit du 29.11.2026, version « vente après un appel »).
+-- Gestion : migration 194, demandes d'essai (constat MR-01 de l'audit produit du 29.11.2026, version « vente après un appel »).
 --
 -- Un prospect remplit « Demander un essai » depuis l'écran de connexion, sans compte. La fonction publique demande-essai (clé de service)
 -- vérifie Turnstile, l'origine, la taille et chaque champ, puis dépose la demande par deposer_demande_essai(). L'éditeur (profils.plateforme)
@@ -17,7 +17,7 @@
 --      tard 180 jours après son arrivée. À chaque dépôt, et chaque nuit avec cron-demandes-essai.sql.
 --   5. Le type de notification plateforme.essai_demande (catalogue de _socle/notifications-catalogue.js).
 --
--- Rejouable sans effet. Retour arrière : retour-192-demandes-essai.sql. Contrôle : verif-demandes-essai.mjs (PGlite).
+-- Rejouable sans effet. Retour arrière : retour-194-demandes-essai.sql. Contrôle : verif-demandes-essai.mjs (PGlite).
 -- Ordre de mise en ligne : cette migration, puis la fonction demande-essai, puis l'écran (voir la PR).
 
 begin;

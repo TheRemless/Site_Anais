@@ -4818,4 +4818,4 @@ import { ajouterNeutre } from "./i18n-en-neutre.mjs"; ajouterNeutre(EN); // text
 import { EN_MEMOIRE } from "./i18n-en-memoire.mjs";
 for (const [k, v] of Object.entries(EN_MEMOIRE)) if (!(k in EN)) EN[k] = v;
 
-import { EN_ESSAI, EN_ESSAI_REMPLACER } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_ESSAI_REMPLACER); // « Demander un essai » (migration 192) et MR-08
+import { EN_ESSAI, EN_ESSAI_REMPLACER } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_ESSAI_REMPLACER); // « Demander un essai » (migration 194) et MR-08

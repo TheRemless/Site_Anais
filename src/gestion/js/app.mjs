@@ -135,7 +135,7 @@ function vueConnexion() {
     // Mot de passe oublié (audit n° 2) : un e-mail, ou un lien que l'administration de l'agence crée dans Administration.
     h("button", { class: "lien", type: "button", onclick: async () => (await import("./views/compte.mjs")).ouvrirMotDePasseOublie(email.value.trim()) }, tr("Mot de passe oublié ?"))
   );
-  // « Demander un essai » (MR-01, migration 192) : lisible sans compte, visible de tous.
+  // « Demander un essai » (MR-01, migration 194) : lisible sans compte, visible de tous.
   const essai = h("p", { class: "aide connexion-essai" }, tr("Votre agence n'utilise pas encore Gestion ?"), " ", h("a", { href: "#/essai", style: "white-space:nowrap" }, tr("Demander un essai")));
   // Lien d'invitation ou de mot de passe expiré, ou déjà utilisé : on le dit au lieu d'un écran de connexion muet.
   const lienPerime = etat.retour.erreur
@@ -797,7 +797,7 @@ window.addEventListener("hashchange", () => (defilementAvant = window.scrollY));
 window.matchMedia("(min-width: 720px)").addEventListener("change", (e) => e.matches && document.querySelectorAll("details.filtres-plus").forEach((d) => (d.open = true)));
 
 let rendu = 0;
-// « Demander un essai » (migration 192) : sans compte ; en démonstration aussi, où une session est toujours ouverte.
+// « Demander un essai » (migration 194) : sans compte ; en démonstration aussi, où une session est toujours ouverte.
 const ROUTE_ESSAI = /^#\/essai(?:\?.*)?$/;
 // Demandes d'essai : l'éditeur seul, avant le choix d'une entreprise (le compte éditeur n'en a pas).
 const ROUTE_DEMANDES_ESSAI = /^#\/demandes-essai(?:\?.*)?$/;

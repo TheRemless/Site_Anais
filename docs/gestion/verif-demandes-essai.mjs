@@ -1,4 +1,4 @@
-// Vérifie la migration 192 (demandes d'essai) sur un Postgres en mémoire : qui lit, suit et efface une demande (anon, employé et administratrice
+// Vérifie la migration 194 (demandes d'essai) sur un Postgres en mémoire : qui lit, suit et efface une demande (anon, employé et administratrice
 // d'une agence, éditeur, clé de service), le dépôt et ses quotas (clé d'envoi, e-mail, appareil, plafond, formulaire fermé), la clé Turnstile dans
 // Vault, la purge, le type de notification, la migration rejouée deux fois, le retour rejoué deux fois puis la migration reposée.
 // Comptes, agences et prospects inventés.
@@ -32,21 +32,21 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const num = (n) => parseInt(n.split("-")[1]);
-const M = "migration-192-demandes-essai.sql";
-const R = "retour-192-demandes-essai.sql";
+const M = "migration-194-demandes-essai.sql";
+const R = "retour-194-demandes-essai.sql";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => num(a) - num(b) || a.localeCompare(b));
-ok(migrations.includes(M), "la migration 192 est dans le dossier");
+ok(migrations.includes(M), "la migration 194 est dans le dossier");
 for (const f of migrations) await db.exec(lire(f));
-const m192 = lire(M);
-ok(/^begin;$/m.test(m192) && /^commit;$/m.test(m192), "la migration est en une transaction");
-await db.exec(m192);
-ok(true, "la migration 192 se rejoue sans erreur (deuxième passage)");
-// Droits des tables comme sur Supabase (tout ouvert par défaut), puis les « revoke » et « grant » de la 192 rejoués : la migration referme elle-même ses tables.
+const m194 = lire(M);
+ok(/^begin;$/m.test(m194) && /^commit;$/m.test(m194), "la migration est en une transaction");
+await db.exec(m194);
+ok(true, "la migration 194 se rejoue sans erreur (deuxième passage)");
+// Droits des tables comme sur Supabase (tout ouvert par défaut), puis les « revoke » et « grant » de la 194 rejoués : la migration referme elle-même ses tables.
 await db.exec("grant all on all tables in schema public to anon, authenticated;");
-await db.exec(m192);
+await db.exec(m194);
 
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -233,9 +233,9 @@ ok(!!(await un("select 1 x from notifications_types where type = 'plateforme.ess
 await db.exec("delete from notifications where type = 'plateforme.essai_demande'");
 await db.exec(lire(R));
 ok(!(await un("select 1 x from notifications_types where type = 'plateforme.essai_demande'")), "puis part avec le retour suivant");
-await db.exec(m192);
-await db.exec(m192);
-ok((await un("select count(*)::int n from essai_reglages")).n === 1 && (await deposer({ email: "retour@example.invalid" }, null)).resultat === "ecrite", "la 192 se repose deux fois après le retour : une ligne de réglages, le dépôt marche");
+await db.exec(m194);
+await db.exec(m194);
+ok((await un("select count(*)::int n from essai_reglages")).n === 1 && (await deposer({ email: "retour@example.invalid" }, null)).resultat === "ecrite", "la 194 se repose deux fois après le retour : une ligne de réglages, le dépôt marche");
 
 console.log(echecs ? `\n${echecs} échec(s) sur ${oks + echecs}` : `\nTout est bon (${oks} contrôles).`);
 process.exit(echecs ? 1 : 0);

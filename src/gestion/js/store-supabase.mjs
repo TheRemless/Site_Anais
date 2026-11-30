@@ -1613,7 +1613,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         for (let i = 0; i < nets.length; i += 200) verifie(await sb.from("documents_nets").upsert(nets.slice(i, i + 200)).select("document_id"));
       }
     },
-    // ---- Demandes d'essai (migration 192, fonction demande-essai) ------------------------------------------------------------------------------
+    // ---- Demandes d'essai (migration 194, fonction demande-essai) ------------------------------------------------------------------------------
     // Le formulaire public, sans compte : la fonction ne demande ni jeton ni clé, elle contrôle elle-même l'origine. Panne réseau : null.
     async configEssai() {
       try {

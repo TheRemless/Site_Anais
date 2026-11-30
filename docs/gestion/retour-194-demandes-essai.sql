@@ -1,4 +1,4 @@
--- Retour arrière de la migration 192 (demandes d'essai). À lancer APRÈS avoir retiré la fonction demande-essai (ou en même temps) : sans
+-- Retour arrière de la migration 194 (demandes d'essai). À lancer APRÈS avoir retiré la fonction demande-essai (ou en même temps) : sans
 -- deposer_demande_essai, elle répond « indisponible » au prospect et n'écrit rien.
 -- Efface les demandes reçues (données de prospects) et la clé Turnstile du formulaire dans Vault. Les notifications déjà envoyées à l'éditeur
 -- restent dans sa cloche jusqu'à leur purge à 90 jours ; leur type est retiré seulement s'il n'en reste aucune.

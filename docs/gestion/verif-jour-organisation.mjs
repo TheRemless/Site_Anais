@@ -435,7 +435,7 @@ const INSTANT = {
   agent_brouillon_parti: "verrou", memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
   // Rencontre 384 × 385 : purge quotidienne du journal de la mémoire à un an (R385-08, cron-memoire-journal.sql), un instant.
   purger_journal_memoire: "purge",
-  // Migration 192 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
+  // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");

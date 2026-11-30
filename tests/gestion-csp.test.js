@@ -9,7 +9,7 @@ const directive = (nom) => (csp.split(";").map((d) => d.trim()).find((d) => d.st
 
 test("CSP de /gestion/* : scripts de l'outil seulement, réseau vers Supabase seulement, pas d'intégration dans une autre page", () => {
   assert.ok(csp, "une Content-Security-Policy est posée sur /gestion/*");
-  // Une seule origine externe, celle de la vérification anti-robot du formulaire « Demander un essai » (migration 192), script et cadre.
+  // Une seule origine externe, celle de la vérification anti-robot du formulaire « Demander un essai » (migration 194), script et cadre.
   const TURNSTILE = "https://challenges.cloudflare.com";
   assert.deepEqual(directive("script-src"), ["'self'", TURNSTILE], "aucun script en ligne, aucun autre script externe");
   assert.deepEqual(directive("frame-src"), [TURNSTILE], "aucun autre cadre");

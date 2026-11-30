@@ -95,7 +95,7 @@ for (const k of ["adminA", "empA", "emp2A", "adminB", "empB", "editeur"]) abos[k
 abos.empA2 = await abo(u.empA); // un second appareil
 
 console.log("== Catalogue ==");
-// Autant de types que le catalogue du code (_socle/notifications-catalogue.js) : 21 à la migration 177, plus ceux des migrations suivantes (192).
+// Autant de types que le catalogue du code (_socle/notifications-catalogue.js) : 21 à la migration 177, plus ceux des migrations suivantes (194).
 const { CATALOGUE } = await import(new URL("../../supabase/functions/_socle/notifications-catalogue.js", pathToFileURL(path.resolve(W) + "/")).href);
 const NB_TYPES = Object.keys(CATALOGUE).length;
 ok(NB_TYPES >= 21 && (await un("select count(*)::int n from notifications_types")).n === NB_TYPES, `${NB_TYPES} types au catalogue`);

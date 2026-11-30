@@ -1,4 +1,4 @@
-// Fonction publique « demande-essai » (migration 192) exécutée pour de vrai avec une base factice : CORS et pré-vol, méthode, origine, taille,
+// Fonction publique « demande-essai » (migration 194) exécutée pour de vrai avec une base factice : CORS et pré-vol, méthode, origine, taille,
 // lecture stricte de chaque champ, champ leurre, formulaire fermé ou sans clé, Turnstile (absent, faux, expiré, autre nom d'hôte, Cloudflare
 // injoignable), quotas, réponse identique pour une adresse connue, notification sans donnée personnelle, journaux sans contenu saisi.
 // Les quotas eux-mêmes sont vérifiés en SQL par docs/gestion/verif-demandes-essai.mjs ; ici, la base factice rend ce que la vraie rendrait.

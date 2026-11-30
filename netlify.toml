@@ -19,7 +19,7 @@
     # Politique de sécurité du contenu : scripts de l'outil seulement (aucun script ni gestionnaire en ligne dans index.html), polices et images locales ou en data:/blob:
     # (aperçus, PDF, captures html2canvas), réseau vers Supabase seulement, aucune intégration dans une autre page. Les styles en ligne sont permis : l'interface en pose
     # par attribut (largeurs, variables). Toute nouvelle origine (autre API, CDN, police) doit être ajoutée ici, sinon le navigateur la bloque.
-    # Migration 192 (« Demander un essai ») : le script et le cadre de Cloudflare Turnstile (challenges.cloudflare.com), chargés par l'écran #/essai seulement,
+    # Migration 194 (« Demander un essai ») : le script et le cadre de Cloudflare Turnstile (challenges.cloudflare.com), chargés par l'écran #/essai seulement,
     # quand la plateforme a posé sa clé. Aucun autre écran ne les appelle.
     Content-Security-Policy = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lkxqcmzeidlyssoqmqkh.supabase.co; font-src 'self'; connect-src 'self' https://lkxqcmzeidlyssoqmqkh.supabase.co wss://lkxqcmzeidlyssoqmqkh.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
