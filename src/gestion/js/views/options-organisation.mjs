@@ -34,18 +34,20 @@ export function sectionOptionsAgence() {
         // Une option qui dépend d'une autre (améliorations sans Assistant) : prise, mais sans effet tant que l'autre manque.
         const requis = m.requiert ? moduleDe(m.requiert) : null;
         const enAttente = active && requis && requis.option && !optionPrise(requis.option);
+        // Une ligne par option, séparée de la suivante (R390-05) : nom et aide à gauche, état à droite dès que la largeur le permet
+        // (environ 600 px), en dessous sur téléphone. Pas de CSS commun touché : style en ligne, couleur du jeton --bord.
         return h(
           "div",
-          { class: "option-ligne", "data-option": m.option },
-          h("p", null, h("strong", null, tr(m.nom)), h("br"), h("span", { class: "aide" }, tr(m.aide))),
+          { class: "option-ligne", "data-option": m.option, style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;padding:.75rem 0;border-top:1px solid var(--bord)" },
+          h("p", { style: "flex:1 1 16rem;margin:0" }, h("strong", null, tr(m.nom)), h("br"), h("span", { class: "aide" }, tr(m.aide))),
           enAttente
             ? h("p", { class: "aide" }, tr("Active, utilisable avec « {option} »", { option: tr(requis.nom) }))
             : active
             ? h("span", { class: "tag" }, tr("Active"))
             : h(
                 "div",
-                null,
-                h("p", { class: "aide" }, tr("Disponible sur demande")),
+                { style: "flex:0 0 auto" },
+                h("p", { class: "aide", style: "margin:0 0 .25rem" }, tr("Disponible sur demande")),
                 // Bouton de 44 px (classe commune « bouton secondaire ») : une cible tactile pleine, pas un lien de 16 px.
                 contact ? h("a", { class: "bouton secondaire", href: contact.lien, rel: "noopener", target: contact.lien.startsWith("https://") ? "_blank" : null }, contact.libelle || tr("Nous contacter")) : null
               )
