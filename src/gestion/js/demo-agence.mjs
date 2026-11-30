@@ -111,12 +111,16 @@ export function donneesDemoAgence(ajd, ajouterJours) {
   const reservations = [];
   const reservations_nets = [];
   const civilites = ["Mr", "Mrs", "Ms"];
-  const client = (i) => {
-    const c = { id: uid(), created_at: j(-380), entite_id: e.id, civilite: civilites[i % 3], prenom: PRENOMS[i % PRENOMS.length], nom: NOMS[(i * 7 + 3) % NOMS.length], adresse: choix(HOTELS), telephone: `+1 202 555 01${String(50 + (i % 50)).padStart(2, "0")}`, email: "", notes: "" };
+  // MR-10 : 60 clients aux noms tous distincts (un couple prénom et nom par client), plus un seul doublon voulu pour montrer la fusion.
+  const NB_CLIENTS = 60;
+  const client = (i, { prenom = PRENOMS[i % PRENOMS.length], nom = NOMS[(i * 7 + 3 + Math.floor(i / PRENOMS.length)) % NOMS.length], telephone = `+1 202 555 0${String(100 + i).padStart(3, "0")}`, email = "" } = {}) => {
+    const c = { id: uid(), created_at: j(-380), entite_id: e.id, civilite: civilites[i % 3], prenom, nom, adresse: choix(HOTELS), telephone, email, notes: "" };
     clients.push(c);
     return c;
   };
-  const tous = Array.from({ length: 36 }, (_, i) => client(i));
+  const tous = Array.from({ length: NB_CLIENTS }, (_, i) => client(i));
+  // Le doublon voulu : la même cliente revenue par e-mail, sans son téléphone (« À vérifier » la propose à la fusion).
+  client(NB_CLIENTS, { prenom: tous[7].prenom, nom: tous[7].nom, telephone: "", email: `${tous[7].prenom.toLowerCase()}.${tous[7].nom.toLowerCase()}@example.com` });
   const SERVICES = [
     { p: pIles, pers: true, poids: 5 },
     { p: pPrive, pers: false, poids: 2 },

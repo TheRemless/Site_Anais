@@ -38,6 +38,33 @@ import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { retourEncaisser, CLE_RETOUR } from "../encaisser-calc.mjs";
 import { alertesPaiementsDossier } from "./paiement-service.mjs";
 
+// Paiement d'une course de taxi (MR-03) : un moyen accepté à l'avance et ses frais viennent des réglages (paiement_chauffeur), vides au départ.
+const avanceChauffeur = (regl) => {
+  const p = regl.paiement_chauffeur || {};
+  return { moyen: String(p.avance || "").trim(), pct: Number.isFinite(p.frais_pct) && p.frais_pct > 0 ? p.frais_pct : null };
+};
+function phrasePaiementChauffeur(regl) {
+  const { moyen, pct } = avanceChauffeur(regl);
+  if (!moyen) return "";
+  return pct ? tr("En espèces, ou par {moyen} avant le transfert avec {pct} % de frais.", { moyen, pct }) : tr("En espèces, ou par {moyen} avant le transfert.", { moyen });
+}
+function etapeCourse(regl, montant) {
+  const { moyen, pct } = avanceChauffeur(regl);
+  if (!moyen) return tr("{montant}, payé au chauffeur.", { montant });
+  return pct ? tr("{montant}, payé au chauffeur en espèces ou par {moyen} avant le transfert ({pct} % de frais).", { montant, moyen, pct }) : tr("{montant}, payé au chauffeur en espèces ou par {moyen} avant le transfert.", { montant, moyen });
+}
+// Moyens cités tant qu'une facture d'excursion n'est pas payée (MR-04) : ceux des réglages (dossier.moyens_attente), sinon la liste des moyens
+// de l'entreprise sans « Autre ». Virement et espèces ont leur nom court ; un autre moyen garde le nom de la liste.
+const NOMS_COURTS = { virement: N_("virement"), especes: N_("espèces") };
+function attentePaiement(regl) {
+  const liste = (regl.listes && regl.listes.moyens) || [];
+  const ids = Array.isArray(regl.dossier && regl.dossier.moyens_attente) ? regl.dossier.moyens_attente : liste.filter((m) => !m.archive && m.id !== "autre").map((m) => m.id);
+  const noms = ids.map((id) => (NOMS_COURTS[id] ? tr(NOMS_COURTS[id]) : tr((liste.find((m) => m.id === id) || {}).label || id))).filter(Boolean);
+  if (!noms.length) return tr("En attente du paiement.");
+  const moyens = noms.length === 1 ? noms[0] : tr("{debut} ou {fin}", { debut: noms.slice(0, -1).join(", "), fin: noms[noms.length - 1] });
+  return tr("En attente du paiement ({moyens}).", { moyens });
+}
+
 // La fiche a-t-elle été ouverte depuis À encaisser (la note de la liste, datée, porte ce dossier) ?
 const retourVersEncaisser = (dossierId) => {
   try {
@@ -251,7 +278,9 @@ function ficheDossierVue(id) {
     const devises = [...new Set([regl.devise, ...regl.listes.devises])].filter((x) => x !== devSource);
     const modes = modesPaiement(regl);
     const cible = h("select", { id: "loc-devise", onchange: () => majTaux() }, (devises.length ? devises : [devSource]).map((x) => h("option", { value: x }, x)));
-    cible.value = devises.includes("THB") ? "THB" : cible.value;
+    // La devise proposée d'office vient des réglages (facture_locale.devise, Zwald : reprise de la migration 171), sinon la première autre.
+    const deviseLocale = (regl.facture_locale || {}).devise;
+    cible.value = deviseLocale && devises.includes(deviseLocale) ? deviseLocale : cible.value;
     const taux = h("input", { id: "loc-taux", type: "number", step: "0.0001", min: "0" });
     const majTaux = () => (taux.value = tauxVers(regl, devSource, cible.value) ?? "");
     majTaux();
@@ -423,7 +452,7 @@ function ficheDossierVue(id) {
   };
   const moyenP = h("select", { id: "p-moyen" }, MOYENS.filter(([, , archive]) => !archive).map(([v, l]) => h("option", { value: v }, l)));
   const origineM = h("input", { id: "p-orig-m", type: "number", step: "0.01", min: "0", inputmode: "decimal" });
-  const origineD = h("select", { id: "p-orig-d" }, ["", ...(reglages().listes.devises || ["CHF", "EUR", "THB", "USD"])].map((v) => h("option", { value: v }, v || tr("Aucune"))));
+  const origineD = h("select", { id: "p-orig-d" }, ["", ...(reglages().listes.devises || [])].map((v) => h("option", { value: v }, v || tr("Aucune"))));
   const noteP = h("input", { id: "p-note" });
   const boutonPaiement = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
   const formPaiement = h(
@@ -510,7 +539,7 @@ function ficheDossierVue(id) {
       // Le type se corrige (un acompte affiché « Solde », un écart saisi comme paiement) ; un remboursement reste un remboursement.
       type: h("select", { id: "pc-type", disabled: rembourse }, (rembourse ? ["remboursement"] : TYPES_PAIEMENT).map((t) => h("option", { value: t }, libelleType(t)))),
       origineM: h("input", { id: "pc-orig-m", type: "number", step: "0.01", min: "0", inputmode: "decimal", value: p.origine_montant ?? "" }),
-      origineD: h("select", { id: "pc-orig-d" }, [...new Set(["", ...(reglages().listes.devises || ["CHF", "EUR", "THB", "USD"]), ...(p.origine_devise ? [p.origine_devise] : [])])].map((v) => h("option", { value: v }, v || tr("Aucune")))),
+      origineD: h("select", { id: "pc-orig-d" }, [...new Set(["", ...(reglages().listes.devises || []), ...(p.origine_devise ? [p.origine_devise] : [])])].map((v) => h("option", { value: v }, v || tr("Aucune")))),
     };
     f.moyen.value = p.moyen || "";
     f.type.value = rembourse ? "remboursement" : TYPES_PAIEMENT.includes(p.type) ? p.type : "autre";
@@ -750,7 +779,7 @@ function ficheDossierVue(id) {
     !droit.finances
       ? null
       : taxi
-        ? bloc("resume-argent", tr("Prix de la course"), h("dl", null, ligne(tr("Payé au chauffeur"), fm(r.surPlace))), h("p", { class: "resume-detail" }, tr("En espèces, ou par Wise avant le transfert avec 3 % de frais.")))
+        ? bloc("resume-argent", tr("Prix de la course"), h("dl", null, ligne(tr("Payé au chauffeur"), fm(r.surPlace))), phrasePaiementChauffeur(regl) ? h("p", { class: "resume-detail" }, phrasePaiementChauffeur(regl)) : null)
       : bloc(
           "resume-argent",
           tr("À régler"),
@@ -813,7 +842,7 @@ function ficheDossierVue(id) {
         ? h(
             "ol",
             { class: "etapes" },
-            etape(true, N_("Course enregistrée"), tr("{montant}, payé au chauffeur en espèces ou par Wise avant le transfert (3 % de frais).", { montant: fm(r.surPlace) })),
+            etape(true, N_("Course enregistrée"), etapeCourse(regl, fm(r.surPlace))),
             etape(envoisVouchers.client >= vouchers.length && vouchers.length > 0, N_("Booking confirmation envoyée"), !vouchers.length ? tr("Elle se prépare depuis la course ci-dessous.") : [pluriel(vouchers.length, N_("{c} sur {n} envoyée au client"), N_("{c} sur {n} envoyées au client"), { c: envoisVouchers.client }), aRenvoyerTexte(envoisVouchers)].filter(Boolean).join(" · "), vouchers.length && droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirEnvois(vouchers, rafraichir) }, tr("Noter les envois")) : null),
             etape(reservations.length > 0 && reservations.every((x) => x.date_service && x.date_service < ajd), N_("Course faite"), plage ? (plage.fin !== plage.debut ? tr("Courses du {debut} au {fin}", { debut: formatDate(plage.debut), fin: formatDate(plage.fin) }) : tr("Service le {date}", { date: formatDate(plage.debut) })) : "", null)
           )
@@ -824,7 +853,7 @@ function ficheDossierVue(id) {
             { class: "etapes" },
             etape(envoisVouchers.complet, N_("Vouchers envoyés"), !vouchers.length ? tr("Les vouchers se préparent depuis les réservations du dossier.") : envoisVouchers.client || envoisVouchers.aRenvoyer ? [pluriel(envoisVouchers.total, N_("{c} sur {n} envoyé au client"), N_("{c} sur {n} envoyés au client"), { c: envoisVouchers.client }), aRenvoyerTexte(envoisVouchers)].filter(Boolean).join(" · ") : pluriel(vouchers.length, N_("{n} voucher à envoyer au client, rien n'est encore noté comme envoyé."), N_("{n} vouchers à envoyer au client, rien n'est encore noté comme envoyé.")), vouchers.length ? h("span", { class: "carte-actions" }, h("a", { class: "bouton secondaire petit", href: "#vouchers", onclick: (e) => { e.preventDefault(); document.getElementById("vouchers").scrollIntoView({ behavior: "smooth" }); } }, tr("Voir les vouchers")), droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirEnvois(vouchers, rafraichir) }, tr("Noter les envois")) : null) : null),
             etape(!!facture, N_("Facture"), facture ? tr("Émise le {date}", { date: formatDate(facture.date_emission) }) + (facture.envoye_le ? tr(", envoyée le {date}", { date: formatDate(facture.envoye_le) }) : tr(", pas encore marquée envoyée")) : tr("À créer."), facture ? h("a", { class: "bouton secondaire petit", href: `#/doc/${facture.id}` }, tr("Ouvrir la facture")) : droit.docs ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null),
-            etape(r.statut === "solde" || r.statut === "sur_place", N_("Payée"), r.statut === "sur_place" ? tr("Rien à encaisser : le client paie les prestataires sur place.") : r.statut === "solde" ? tr("{montant} reçus", { montant: fm(r.recu) }) : r.recu > 0 ? tr("Partiellement payé : reçu {recu}, reste {reste}", { recu: fm(r.recu), reste: fm(r.reste) }) : tr("En attente du paiement (virement, Wise ou espèces)."), r.statut !== "solde" && r.statut !== "sur_place" && droit.paiements ? h("a", { class: "bouton secondaire petit", href: "#form-paiement", onclick: (e) => { e.preventDefault(); ouvrirPaiement(); } }, tr("Enregistrer un paiement")) : null),
+            etape(r.statut === "solde" || r.statut === "sur_place", N_("Payée"), r.statut === "sur_place" ? tr("Rien à encaisser : le client paie les prestataires sur place.") : r.statut === "solde" ? tr("{montant} reçus", { montant: fm(r.recu) }) : r.recu > 0 ? tr("Partiellement payé : reçu {recu}, reste {reste}", { recu: fm(r.recu), reste: fm(r.reste) }) : attentePaiement(regl), r.statut !== "solde" && r.statut !== "sur_place" && droit.paiements ? h("a", { class: "bouton secondaire petit", href: "#form-paiement", onclick: (e) => { e.preventDefault(); ouvrirPaiement(); } }, tr("Enregistrer un paiement")) : null),
             etape(reservations.length > 0 && reservations.every((x) => x.date_service && x.date_service < ajd), N_("Service fait"), plage ? (plage.fin !== plage.debut ? tr("Services du {debut} au {fin}", { debut: formatDate(plage.debut), fin: formatDate(plage.fin) }) : tr("Service le {date}", { date: formatDate(plage.debut) })) : "", null)
           )
         : h(
@@ -844,7 +873,7 @@ function ficheDossierVue(id) {
           { id: "vouchers" },
           h("div", { class: "entete petit-entete" }, h("h2", null, taxi ? tr("Booking confirmation") : tr("Vouchers")), vouchers.length > 1 && window.matchMedia("(hover: hover)").matches ? h("button", { class: "secondaire petit", type: "button", onclick: () => imprimerTousLesVouchers(d.id) }, taxi ? tr("Toutes les Booking confirmations en PDF") : tr("Tous les vouchers en PDF")) : null),
           vouchers.length
-            ? h("ul", { class: "cartes" }, vouchers.map((x) => h("li", { class: "carte" }, h("div", { class: "carte-lien statique" }, h("span", { class: "carte-titre" }, x.reservation.libelle), h("span", { class: "carte-droite" }, h("strong", null, x.numero || numeroVoucher(d.ref, x.index))), h("span", { class: "carte-sous" }, `${estBookingConfirmation(x.reservation, x.type, reglages()) ? "Booking confirmation" : TITRES_VOUCHER[x.type] || "Voucher"} · ${x.reservation.date_service ? formatDate(x.reservation.date_service) : tr("date à fixer")}${x.reservation.heure_pickup ? ` · pickup ${x.reservation.heure_pickup}` : ""}`), h("span", { class: "carte-pied" }, h("span", null, taxi ? tr("Payé au chauffeur") : r.statut === "solde" ? tr("Payé") : r.recu > 0 ? tr("Partiellement payé") : tr("À payer sur place ou en attente")), x.envoi && x.envoi.modifie ? h("span", { class: "tag tag-alerte" }, tr("modifié depuis l'envoi")) : null, h("span", { class: "carte-actions" }, droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Réservation et voucher"), formulaireReservation(x.reservation, () => (fermer(), rafraichir())), { brouillon: `reservation:${x.reservation.id}` }); } }, tr("Modifier")) : null, h("button", { class: x.envoi && x.envoi.le && !x.envoi.modifie ? "secondaire petit" : "principal petit", type: "button", onclick: () => envoyerVoucher(x) }, x.envoi && x.envoi.le ? tr("Renvoyer") : taxi ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher"))))))))
+            ? h("ul", { class: "cartes" }, vouchers.map((x) => h("li", { class: "carte" }, h("div", { class: "carte-lien statique" }, h("span", { class: "carte-titre" }, x.reservation.libelle), h("span", { class: "carte-droite" }, h("strong", null, x.numero || numeroVoucher(d.ref, x.index))), h("span", { class: "carte-sous" }, `${estBookingConfirmation(x.reservation, x.type, reglages()) ? "Booking confirmation" : TITRES_VOUCHER[x.type] || "Voucher"} · ${x.reservation.date_service ? formatDate(x.reservation.date_service) : tr("date à fixer")}${x.reservation.heure_pickup ? ` · pickup ${x.reservation.heure_pickup}` : ""}`), h("span", { class: "carte-pied" }, h("span", null, taxi ? tr("Payé au chauffeur") : r.statut === "solde" ? tr("Payé") : r.recu > 0 ? tr("Partiellement payé") : r.statut === "sur_place" ? tr("À payer sur place") : tr("En attente du paiement")), x.envoi && x.envoi.modifie ? h("span", { class: "tag tag-alerte" }, tr("modifié depuis l'envoi")) : null, h("span", { class: "carte-actions" }, droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Réservation et voucher"), formulaireReservation(x.reservation, () => (fermer(), rafraichir())), { brouillon: `reservation:${x.reservation.id}` }); } }, tr("Modifier")) : null, h("button", { class: x.envoi && x.envoi.le && !x.envoi.modifie ? "secondaire petit" : "principal petit", type: "button", onclick: () => envoyerVoucher(x) }, x.envoi && x.envoi.le ? tr("Renvoyer") : taxi ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher"))))))))
             : h("p", { class: "vide-court" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")),
           taxi ? h("p", { class: "aide" }, tr("La même confirmation se donne au client et au chauffeur. « Modifier » ouvre la course : lieu et heure de pickup, drop-off, passagers, bagages, prix.")) : h("details", { class: "aide-repli" }, h("summary", null, tr("Comment ça marche ?")), h("p", { class: "aide" }, tr("Le même voucher se donne au client et au prestataire. Les cases Paid, Deposit ou Pay on site suivent les paiements enregistrés sur la facture. « Modifier » ouvre la réservation avec les champs du voucher : chambre, drop-off, vol, bagages, type de tour ou de transfert, frais de parc, remarques.")))
         )
