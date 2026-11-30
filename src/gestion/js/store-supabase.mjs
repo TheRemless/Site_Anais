@@ -1618,7 +1618,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async configEssai() {
       try {
         const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/demande-essai`, { method: "GET", signal: AbortSignal.timeout(15_000) });
-        return await rep.json();
+        // Une réponse est arrivée sans la configuration (fonction absente, panne) : indisponible, pas « hors ligne » (R393-07).
+        const lu = await rep.json().catch(() => null);
+        return lu && typeof lu === "object" && "pret" in lu ? lu : { indisponible: true };
       } catch {
         return null;
       }

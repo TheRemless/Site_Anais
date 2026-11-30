@@ -57,10 +57,13 @@ export function vueEssai({ langues = null } = {}) {
   racine.garder = () => {};
   const charger = async () => {
     const cfg = await etat.store.configEssai();
-    if (!cfg) {
+    // Pas de réponse avec le navigateur hors ligne : le réseau. Sinon (fonction absente, origine refusée, panne) : le formulaire lui-même (R393-07).
+    const horsLigne = !cfg && navigator.onLine === false;
+    if (!cfg || cfg.indisponible) {
       const reessayer = h("button", { class: "secondaire", type: "button", onclick: () => charger() }, tr("Réessayer"));
-      racine.replaceChildren(ecranSimple(tr("Demander un essai"), tr("Pas de connexion pour l'instant. Le formulaire s'affichera quand le réseau reviendra."), langues, h("div", { class: "actions gauche" }, reessayer)));
-      window.addEventListener("online", () => racine.isConnected && charger(), { once: true });
+      const texte = horsLigne ? tr("Pas de connexion pour l'instant. Le formulaire s'affichera quand le réseau reviendra.") : tr("Le formulaire n'est pas disponible pour l'instant. Réessayez plus tard.");
+      racine.replaceChildren(ecranSimple(tr("Demander un essai"), texte, langues, h("div", { class: "actions gauche" }, reessayer)));
+      if (horsLigne) window.addEventListener("online", () => racine.isConnected && charger(), { once: true });
       return;
     }
     if (!cfg.pret) {

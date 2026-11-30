@@ -9,6 +9,7 @@ export const EN_ESSAI = {
   "Retour à la connexion": "Back to sign in",
   "Autre pays": "Other country",
   "Pas de connexion pour l'instant. Le formulaire s'affichera quand le réseau reviendra.": "No connection right now. The form will appear when the network is back.",
+  "Le formulaire n'est pas disponible pour l'instant. Réessayez plus tard.": "The form is not available right now. Please try again later.",
   "Les demandes d'essai ne sont pas ouvertes pour l'instant. Revenez dans quelques jours.": "Trial requests are not open yet. Please come back in a few days.",
   "Laissez vos coordonnées. Nous vous appelons pour voir comment travaille votre agence, puis nous ouvrons votre essai de Gestion.": "Leave your details. We call you to see how your agency works, then we open your Gestion trial.",
   "Aucun compte à créer et aucun paiement à cette étape.": "No account to create and no payment at this step.",
