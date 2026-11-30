@@ -145,8 +145,10 @@ ok((await comme(VENTES, "insert into reservations (entite_id, dossier_id, libell
 ok(!(await comme(ADMIN_B, "insert into clients (entite_id, nom, champs) values ($1, 'B', '{\"regime\": \"Végétarien\"}')", [B1])).ok, "chez B, la clé « regime » de A est inconnue");
 ok((await comme(ADMIN_B, "insert into clients (entite_id, nom, champs) values ($1, 'B', '{\"passeport\": \"B-1\"}') returning id", [B1])).ok, "B écrit sa propre clé « passeport »");
 
-const restaure = await comme(VENTES, "insert into clients (entite_id, nom, created_at, champs) values ($1, 'Sauvegarde', now() - interval '30 days', '{\"ancienne_cle\": \"x\", \"passeport\": \"P-9\"}') returning id", [A1]);
-ok(restaure.ok, "une fiche restaurée d'une sauvegarde (date d'origine) garde ses valeurs, même d'une clé effacée depuis");
+const restaure = await comme(VENTES, "insert into clients (entite_id, nom, created_at, champs) values ($1, 'Sauvegarde', now() - interval '30 days', '{\"extra_0\": \"x\", \"passeport\": \"P-9\"}') returning id", [A1]);
+ok(restaure.ok, "une fiche restaurée d'une sauvegarde (date d'origine) garde ses valeurs, même celle d'un champ masqué depuis");
+const vieux = (champs) => comme(VENTES, "insert into clients (entite_id, nom, created_at, champs) values ($1, 'Sauvegarde', now() - interval '30 days', $2)", [A1, JSON.stringify(champs)]);
+ok(!(await vieux({ cle_inventee: "x" })).ok && !(await vieux({ passeport: { profond: [1, 2, 3] } })).ok && !(await vieux({ extra_0: 12 })).ok, "mais une vieille date n'ouvre ni clé inventée, ni objet imbriqué, ni mauvais type, même pour un champ masqué (R388-08)");
 ok(!(await comme(VENTES, "insert into clients (entite_id, nom, created_at, champs) values ($1, 'Sauvegarde', now() - interval '30 days', '{\"valises\": \"deux\"}')", [A1])).ok, "mais le type d'un champ actif reste contrôlé");
 console.log("Champ supprimé (masqué), restauré, purgé :");
 await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'passeport'");

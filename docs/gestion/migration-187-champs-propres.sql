@@ -144,9 +144,10 @@ declare
   o text := case tg_table_name when 'clients' then 'client' when 'dossiers' then 'dossier' else 'reservation' end;
   org uuid := organisation_de(new.entite_id);
   ancien jsonb := case when tg_op = 'UPDATE' then coalesce(old.champs, '{}'::jsonb) else '{}'::jsonb end;
-  -- Une ligne restaurée d'une sauvegarde (insérée avec sa date de création d'origine) : ses valeurs sont reprises telles quelles, même
-  -- celles d'un champ masqué, effacé ou devenu obligatoire depuis. Seul le type d'un champ actif est contrôlé. Écrire une vieille date
-  -- de création ne contourne ni les droits ni le contrôle du type.
+  -- Une ligne restaurée d'une sauvegarde (insérée avec sa date de création d'origine) : la valeur d'un champ masqué depuis est reprise,
+  -- et un champ devenu obligatoire depuis peut manquer (la fiche le montre « à compléter », comme une fiche créée par WhatsApp). Chaque
+  -- clé doit toujours avoir une définition dans l'organisation et chaque valeur le bon type (relecture R388-08) : une vieille date de
+  -- création n'ouvre ni clé inventée ni objet imbriqué.
   restauree boolean := tg_op = 'INSERT' and new.created_at < now() - interval '1 minute';
   k text;
   v jsonb;
@@ -159,10 +160,8 @@ begin
   for k, v in select * from jsonb_each(new.champs) loop
     continue when ancien -> k is not distinct from v;
     select * into d from champs_definitions where organisation_id = org and objet = o and cle = k;
-    if not found and restauree then continue; end if;
     if not found then raise exception 'Champ inconnu « % » pour cette fiche.', k using errcode = '22023'; end if;
-    if d.masque_le is not null and restauree then continue; end if;
-    if d.masque_le is not null then raise exception 'Le champ « % » est supprimé : restaurez-le pour modifier sa valeur.', d.libelle using errcode = '22023'; end if;
+    if d.masque_le is not null and not restauree then raise exception 'Le champ « % » est supprimé : restaurez-le pour modifier sa valeur.', d.libelle using errcode = '22023'; end if;
     -- Même règle que erreur_champ(), écrite ici : ce déclencheur tourne avec les droits de la personne, et les outils de contrôle
     -- restent fermés aux comptes (garde-fou G3). verif-champs éprouve les deux.
     e := null;
