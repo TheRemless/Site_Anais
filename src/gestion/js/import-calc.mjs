@@ -801,7 +801,7 @@ export function importerLocal({ objet, entiteId, data, droit, defs = [], utilisa
 }
 
 // annuler_import de la démo : rend { retires, gardes: [{ numero, id, raison }] }.
-export function annulerLocal({ data, imp, droit, utilisateurId, maintenant = () => new Date().toISOString() }) {
+export function annulerLocal({ data, imp, droit, utilisateurId, essai = false, maintenant = () => new Date().toISOString() }) {
   if (!imp || !droit(imp.entite_id, droitImport(imp.objet, "supprimer"))) throw refus("Import refusé : votre rôle ne le permet pas dans cette entreprise.");
   if (imp.statut === "annule") throw new Error("Cet import est déjà annulé.");
   const lignes = (data.imports_lignes || []).filter((l) => l.import_id === imp.id && l.statut === "cree").sort((a, b) => b.numero - a.numero);
@@ -828,15 +828,17 @@ export function annulerLocal({ data, imp, droit, utilisateurId, maintenant = () 
     }
     if (motif) {
       gardes.push({ numero: l.numero, id: l.cible_id, raison: motif });
-      l.raison = motif;
+      if (!essai) l.raison = motif;
       continue;
     }
+    retires++;
+    if (essai) continue;
     data[table] = data[table].filter((x) => x.id !== fiche.id);
     if (imp.objet === "tarifs") data.prestations_nets = (data.prestations_nets || []).filter((x) => x.prestation_id !== fiche.id);
     l.statut = "retiree";
     l.raison = "";
-    retires++;
   }
+  if (essai) return { retires, gardes, essai: true };
   Object.assign(imp, { statut: "annule", annule_le: maintenant(), annule_par: utilisateurId, retires, gardes: gardes.length });
   return { retires, gardes };
 }

@@ -1655,9 +1655,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async importTerminer(id) {
       return avecCode(await sb.rpc("terminer_import", { p_import: id }));
     },
-    async importAnnuler(id) {
-      catalogueAChange = true;
-      return avecCode(await sb.rpc("annuler_import", { p_import: id }));
+    async importAnnuler(id, { essai = false } = {}) {
+      if (!essai) catalogueAChange = true;
+      return avecCode(await sb.rpc("annuler_import", { p_import: id, p_essai: essai }));
     },
     async imports(entiteId) {
       const { data, error } = await sb.from("imports").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(20);

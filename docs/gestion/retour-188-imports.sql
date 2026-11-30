@@ -2,6 +2,7 @@
 -- Les fiches créées par des imports restent : ce retour n'efface que le suivi (qui a importé quoi) et la correspondance retenue des colonnes.
 begin;
 drop function if exists annuler_import(uuid);
+drop function if exists annuler_import(uuid, boolean);
 drop function if exists terminer_import(uuid);
 drop function if exists commencer_import(uuid, text, text, text, integer);
 drop function if exists memoriser_correspondance(uuid, text, jsonb);

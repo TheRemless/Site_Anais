@@ -2402,10 +2402,10 @@ export function creer() {
       sauve();
       return { id, statut: imp.statut, lignes: imp.lignes, crees: imp.crees, doublons: imp.doublons, erreurs: imp.erreurs, recues: lignes.length };
     },
-    async importAnnuler(id) {
+    async importAnnuler(id, { essai = false } = {}) {
       const imp = (data.imports || []).find((i) => i.id === id);
-      const r = annulerImportLocal({ data, imp, droit, utilisateurId: utilisateur.user_id });
-      sauve();
+      const r = annulerImportLocal({ data, imp, droit, utilisateurId: utilisateur.user_id, essai });
+      if (!essai) sauve();
       return r;
     },
     async imports(entiteId) {

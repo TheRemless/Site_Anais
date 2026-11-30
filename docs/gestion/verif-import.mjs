@@ -238,7 +238,9 @@ await db.query("insert into dossiers (entite_id, ref, client_id) values ($1, 'A-
 const ana2 = await un("select id from clients where nom = 'Ng' and entite_id = $1", [A1]);
 const avecMemoire = !!(await un("select to_regclass('public.agent_memoire') t")).t;
 if (avecMemoire) await db.query("insert into agent_memoire (entite_id, client_id, texte) values ($1, $2, 'revient chaque année en décembre')", [A1, ana2.id]);
+const essaiAnn = await appel(SUPPR, "annuler_import", imp1, true);
 const ann = await appel(SUPPR, "annuler_import", imp1);
+ok(essaiAnn.ok && essaiAnn.r.essai === true && JSON.stringify(essaiAnn.r.gardes) === JSON.stringify(ann.r.gardes) && essaiAnn.r.retires === ann.r.retires, "l'essai d'annulation annonce exactement ce que l'annulation fait, sans rien supprimer (R388-09)");
 ok(avecMemoire, "la migration 186 (mémoire de l'assistant) est dans la base de contrôle");
 ok(ann.ok && ann.r.gardes.some((g) => g.id === ana2.id && /souvenirs/.test(g.raison)) && (await un("select count(*)::int n from agent_memoire where client_id = $1", [ana2.id])).n === 1, "une fiche importée qui a un souvenir de l'assistant reste, son souvenir aussi");
 await db.query("delete from agent_memoire where client_id = $1", [ana2.id]);

@@ -193,7 +193,21 @@ export async function vueImport() {
   }
 
   async function annuler(id, apres) {
-    if (!(await confirmer(tr("Annuler cet import ? Les fiches qu'il a créées et que personne n'a modifiées depuis sont retirées. Les autres restent et la liste dit pourquoi."), tr("Annuler l'import"), true, tr("Garder")))) return;
+    // Un essai d'abord (rien n'est supprimé) : la confirmation dit combien de fiches partent et pourquoi les autres restent (R388-09).
+    let prevu;
+    try {
+      prevu = await etat.store.importAnnuler(id, { essai: true });
+    } catch (err) {
+      return toast(tr("Annulation impossible : {message}", { message: err.message }), true);
+    }
+    const parRaison = new Map();
+    for (const g of prevu.gardes || []) parRaison.set(texteRaison(g.raison), (parRaison.get(texteRaison(g.raison)) || 0) + 1);
+    const message = [
+      pluriel(prevu.retires, N_("{n} fiche créée par cet import sera supprimée."), N_("{n} fiches créées par cet import seront supprimées.")),
+      parRaison.size ? pluriel(prevu.gardes.length, N_("{n} fiche reste : {raisons}"), N_("{n} fiches restent : {raisons}"), { raisons: [...parRaison].map(([r, n]) => `${n} × ${r}`).join(" ") }) : null,
+      tr("La suppression ne se rattrape pas."),
+    ].filter(Boolean).join(" ");
+    if (!(await confirmer(message, prevu.retires ? tr("Supprimer et annuler l'import") : tr("Annuler l'import"), true, tr("Garder")))) return;
     try {
       const r = await etat.store.importAnnuler(id);
       await recharger().catch(() => {});

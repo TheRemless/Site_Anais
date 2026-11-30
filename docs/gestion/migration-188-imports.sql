@@ -177,7 +177,9 @@ revoke all on function raison_lien(text) from public, anon, authenticated;
 
 -- Annuler un import : retire chaque fiche créée par lui et pas modifiée depuis (même version qu'à sa création), qui ne sert nulle part ;
 -- garde les autres et dit pourquoi. Il faut le droit de supprimer l'objet dans l'entreprise. Rend { retires, gardes: [{numero, raison}] }.
-create or replace function annuler_import(p_import uuid) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+-- `p_essai` : rien n'est supprimé ni noté, la réponse dit ce que l'annulation ferait (l'écran l'affiche avant la confirmation, R388-09).
+drop function if exists annuler_import(uuid);
+create or replace function annuler_import(p_import uuid, p_essai boolean default false) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   imp imports;
   l record;
@@ -227,7 +229,7 @@ begin
         motif := raison_lien(fiche_liee('prestations', l.cible_id, array['prestations_nets'::regclass]));
       end if;
     end if;
-    if motif is null then
+    if motif is null and not p_essai then
       begin
         if imp.objet = 'clients' then delete from clients where id = l.cible_id;
         elsif imp.objet = 'partenaires' then delete from partenaires where id = l.cible_id;
@@ -238,13 +240,14 @@ begin
       end;
     end if;
     if motif is null then
-      update imports_lignes set statut = 'retiree', raison = '' where import_id = p_import and numero = l.numero;
+      if not p_essai then update imports_lignes set statut = 'retiree', raison = '' where import_id = p_import and numero = l.numero; end if;
       n_retires := n_retires + 1;
     else
       l_gardes := l_gardes || jsonb_build_array(jsonb_build_object('numero', l.numero, 'id', l.cible_id, 'raison', motif));
-      update imports_lignes set raison = left(motif, 300) where import_id = p_import and numero = l.numero;
+      if not p_essai then update imports_lignes set raison = left(motif, 300) where import_id = p_import and numero = l.numero; end if;
     end if;
   end loop;
+  if p_essai then return jsonb_build_object('retires', n_retires, 'gardes', l_gardes, 'essai', true); end if;
   -- Les lignes gardées restent « créées » : leur clé continue d'empêcher un doublon au prochain import du même fichier.
   update imports set statut = 'annule', annule_le = now(), annule_par = auth.uid(), retires = n_retires, gardes = jsonb_array_length(l_gardes)
     where id = p_import;
@@ -275,10 +278,10 @@ begin
 end
 $$;
 
-revoke all on function exiger_droit_import(uuid, text, text), commencer_import(uuid, text, text, text, integer), terminer_import(uuid), annuler_import(uuid), memoriser_correspondance(uuid, text, jsonb) from public, anon;
+revoke all on function exiger_droit_import(uuid, text, text), commencer_import(uuid, text, text, text, integer), terminer_import(uuid), annuler_import(uuid, boolean), memoriser_correspondance(uuid, text, jsonb) from public, anon;
 -- Contrôle interne, appelé seulement par les fonctions de la base (garde-fou G3, verif-etancheite).
 revoke all on function exiger_droit_import(uuid, text, text) from authenticated;
-grant execute on function commencer_import(uuid, text, text, text, integer), terminer_import(uuid), annuler_import(uuid), memoriser_correspondance(uuid, text, jsonb) to authenticated;
+grant execute on function commencer_import(uuid, text, text, text, integer), terminer_import(uuid), annuler_import(uuid, boolean), memoriser_correspondance(uuid, text, jsonb) to authenticated;
 revoke all on function droit_import(text, text) from public, anon, authenticated;
 
 commit;
