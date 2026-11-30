@@ -18,7 +18,7 @@ import { dossierPourControle, netsPourControle } from "../agent/outils.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { apprendreEnFond } from "../agent/apprendre-whatsapp.js";
 import { organisationDuCompte, verifierOptions } from "../_socle/options.js";
-import { expediteurDe, repliEnvironnement } from "../whatsapp/comptes.js";
+import { entitesDuNumero, expediteurDe, repliEnvironnement } from "../whatsapp/comptes.js";
 
 // Lot L10 : l'expéditeur est le compte WhatsApp de l'organisation de la conversation (numéro, profil de messagerie) ; le repli
 // d'environnement ne vaut que pour l'organisation de repli (./whatsapp/comptes.js).
@@ -352,7 +352,7 @@ async function contenuInterne(admin: any, conv: { id?: string; organisation_id: 
   // Conversation de Secret, de Taxi ou à trier : le texte est contrôlé dans Secret et Taxi ensemble (entitesControlees, revue de la PR 310 :
   // un net de Secret tapé dans une conversation Taxi partait sans contrôle). Sans cette liste, rien n'est contrôlable : on ferme (revue de
   // sécurité de la PR 304).
-  const { data: paire, error: errE } = await admin.from("entites").select("id, slug").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+  const { data: paire, error: errE } = await entitesDuNumero(admin, conv.organisation_id);
   if (errE) return ferme;
   const ids: string[] = entitesControlees(conv, paire || []);
   if (!ids.length) return { a_retirer: [], a_confirmer: [] };

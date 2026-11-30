@@ -171,6 +171,8 @@ Deno.serve(async (req) => {
           console.error("reprise, organisation", org, ":", String((err as Error)?.message || err).slice(0, 200));
         }
       }
+      // Témoin de version (migration 165) : la base n'accepte un numéro ou un profil de compte qu'avec cette fonction-ci en ligne.
+      await cron.from("whatsapp_fonctions_vues").upsert({ fonction: "whatsapp", version: "L10", vu_le: new Date().toISOString() }, { onConflict: "fonction" }).then(() => {}, () => {});
       await cron.from("whatsapp_evenements_ignores").delete().lt("recu_le", new Date(Date.now() - 30 * 86400_000).toISOString()).then(() => {}, () => {});
       if (panne) return repondre(REPONSES.serveur);
       return new Response(JSON.stringify({ ok: true, organisations: bilans }), { status: 200, headers: entetes });
@@ -412,7 +414,7 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string },
   // Sans wamid, impossible de savoir s'il est déjà là : classé.
   if (a.action === "rattrapage") {
     if (!a.message.meta_id) throw new Classe("rattrapage_sans_id");
-    const { data: deja, error: errD } = await db.from("whatsapp_messages").select("id, type").eq("meta_id", a.message.meta_id).limit(1);
+    const { data: deja, error: errD } = await db.from("whatsapp_messages").select("id, type, whatsapp_conversations!inner(organisation_id)").eq("whatsapp_conversations.organisation_id", org).eq("meta_id", a.message.meta_id).limit(1);
     if (errD) throw new Error(errD.message);
     // Une ligne « non transmis » du même wamid ne bloque pas le vrai contenu : whatsapp_ranger la remplace (migration 100).
     if (deja && deja.length && deja[0].type !== "non_transmis") return;
@@ -443,7 +445,7 @@ async function appliquer(db: SupabaseClient, a: any, pris: { recu_le?: string },
   }
   // Réponse de Nani depuis l'app : un message du client semble-t-il manquer avant elle ? Repère discret, aucune IA, aucune notification.
   // Une réaction n'est pas une réponse : elle ne pose aucun repère.
-  if (data?.nouveau && data.message_id && a.message.origine === "app" && a.message.type !== "reaction" && !data.remplace) await reperer(db, data.conversation_id, data.message_id, a.message);
+  if (data?.nouveau && data.message_id && a.message.origine === "app" && a.message.type !== "reaction" && !data.remplace) await reperer(db, data.conversation_id, data.message_id, a.message, org);
   if (data?.nouveau && data.message_id) {
     // Suivi (migration 62) : signal de paiement, promesse de Nani, résumé. Hors de ce traitement, comme la réponse préparée.
     enFond(suiviApresMessage(db, data.conversation_id, data.message_id));
@@ -514,7 +516,7 @@ async function conversationDe(db: SupabaseClient, telephone: string | null, bsui
 // et date de plus de 6 heures, ou elle cite un message que Gestion n'a pas. Le message porte le repère, la conversation sa date (effacée au
 // prochain message du client). Une panne ici n'empêche pas le rangement.
 // deno-lint-ignore no-explicit-any
-async function reperer(db: SupabaseClient, conversation: string, message: string, m: any) {
+async function reperer(db: SupabaseClient, conversation: string, message: string, m: any, org: string) {
   try {
     // Jamais pour un partenaire, un apporteur, une fiche partenaire ni un Contact personnel (lecture impossible : rien).
     const { data: conv, error: errV } = await db.from("whatsapp_conversations").select("type_contact, partenaire_id, reponses").eq("id", conversation).maybeSingle();
@@ -527,7 +529,7 @@ async function reperer(db: SupabaseClient, conversation: string, message: string
     let citeInconnu = false;
     if (m.repond_a && citationDatable(m.repond_a)) {
       const id = filtre(m.repond_a);
-      const { data: cite, error: errC } = await db.from("whatsapp_messages").select("id").or(`telnyx_id.eq.${id},meta_id.eq.${id}`).limit(1);
+      const { data: cite, error: errC } = await db.from("whatsapp_messages").select("id, whatsapp_conversations!inner(organisation_id)").eq("whatsapp_conversations.organisation_id", org).or(`telnyx_id.eq.${id},meta_id.eq.${id}`).limit(1);
       if (errC) throw new Error(errC.message);
       citeInconnu = !cite || !cite.length;
     }

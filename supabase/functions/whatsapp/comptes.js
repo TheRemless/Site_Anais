@@ -135,6 +135,19 @@ export async function expediteurDe(db, organisation, repli) {
   return expediteur({ organisation, compte: c.compte, numeroAppris: (r.data && r.data.numero) || null, repli });
 }
 
+// Les entreprises servies par le numéro de l'organisation (whatsapp_compte_entites, migration 165), dans l'ordre des entreprises : même
+// forme de réponse qu'une requête Supabase ({ data, error }), pour remplacer la liste des deux slugs d'avant le lot. Table absente (165 pas
+// passée) : { data: null, error } ; l'appelant ferme comme pour toute lecture en échec.
+export async function entitesDuNumero(db, organisation, colonnes = "id, slug") {
+  const l = await db.from("whatsapp_compte_entites").select("entite_id, whatsapp_comptes!inner(organisation_id, statut)").eq("whatsapp_comptes.organisation_id", organisation).neq("whatsapp_comptes.statut", "retire");
+  if (l.error) return { data: null, error: l.error };
+  const ids = (l.data || []).map((x) => x.entite_id);
+  if (!ids.length) return { data: [], error: null };
+  const r = await db.from("entites").select(`${colonnes}, ordre`).eq("organisation_id", organisation).in("id", ids);
+  if (r.error) return { data: null, error: r.error };
+  return { data: [...(r.data || [])].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0) || String(a.id).localeCompare(String(b.id))), error: null };
+}
+
 export const finDeNumero = (cite) => {
   const n = ((cite && cite.numeros) || [])[0];
   return n ? n.replace(/\D/g, "").slice(-4) : null;

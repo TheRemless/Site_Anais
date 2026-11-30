@@ -14,6 +14,7 @@ import { paysOrganisation } from "./pays.ts";
 import { faitsAvancee, entrepriseDuMessage } from "./etapes.js";
 import { signauxPartenaire, typeADeduire } from "./type-contact.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
+import { entitesDuNumero } from "./comptes.js";
 
 const absente = (e: { code?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204");
 export const RATTRAPAGE_MAX = 20;
@@ -29,7 +30,7 @@ const COLONNES_TYPE = "type_source, type_avis, type_signaux";
 export async function reservationsDuClient(db: SupabaseClient, conv: any) {
   try {
     if (!conv || !conv.organisation_id) return [];
-    const { data: ents, error: errE } = await db.from("entites").select("id, slug").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+    const { data: ents, error: errE } = await entitesDuNumero(db, conv.organisation_id);
     if (errE || !ents || !ents.length) return [];
     const ids = ents.map((e: { id: string }) => e.id);
     const slugDe = new Map(ents.map((e: { id: string; slug: string }) => [e.id, e.slug]));

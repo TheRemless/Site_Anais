@@ -16,6 +16,7 @@ drop function if exists whatsapp_regler_compte(uuid, text, text, text, uuid[]);
 drop table if exists whatsapp_compte_entites;
 drop table if exists whatsapp_comptes;
 drop table if exists whatsapp_evenements_ignores;
+drop table if exists whatsapp_fonctions_vues;
 drop function if exists whatsapp_compte_visible(uuid);
 drop function if exists whatsapp_compte_entite_valide();
 drop function if exists whatsapp_compte_normaliser();

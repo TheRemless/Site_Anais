@@ -386,9 +386,9 @@ export const REFUS_VERROU = ["a_verifier", "recent", "deja"];
 // Les entreprises dont le texte d'un envoi est contrôlé (nets, prix de vente, noms de partenaires). Secret et Taxi partagent leurs clients et
 // un message de l'une peut porter le contenu de l'autre (« Proposer une excursion » : une sortie de Secret depuis une conversation Taxi,
 // revue de la PR 310) : une conversation de Secret, de Taxi ou à trier est contrôlée dans les deux. Une conversation d'une autre entreprise :
-// la sienne seule. `entites` : les lignes { id, slug } de l'organisation lues pour « secret » et « taxi ».
+// la sienne seule. `entites` : les entreprises du numéro de l'organisation (lot L10, entitesDuNumero), { id }.
 export function entitesControlees(conv, entites = []) {
-  const paire = (entites || []).filter((e) => e && ["secret", "taxi"].includes(e.slug)).map((e) => e.id);
+  const paire = (entites || []).filter((e) => e && e.id).map((e) => e.id);
   if (!conv || !conv.entite_id) return paire;
   return paire.includes(conv.entite_id) ? paire : [conv.entite_id];
 }

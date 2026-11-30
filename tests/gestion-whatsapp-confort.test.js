@@ -163,7 +163,10 @@ test("réponses courtes : longueur cible et plafond tirés des messages de Nani,
 
 test("serveur : préparer et créer le dossier sur une conversation à trier", async () => {
   const { entrepriseParDefaut } = await import("../supabase/functions/whatsapp/proposer.js");
-  assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["taxi", "secret"] }), "secret");
+  // Lot L10 : la première entreprise du numéro dans l'ordre des entreprises (entitesDuNumero trie par « ordre » : chez Zwald, Secret avant Taxi),
+  // plus une liste écrite dans le code.
+  assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["secret", "taxi"] }), "secret");
+  assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["agence-b", "secret"] }), "agence-b", "une autre agence : sa première entreprise");
   assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["taxi"] }), "taxi");
   assert.equal(entrepriseParDefaut({ unifie: false, slugs: ["secret", "taxi"] }), null, "sans espace unifié : Nani choisit");
   const r = source("supabase/functions/whatsapp/reponse.ts");

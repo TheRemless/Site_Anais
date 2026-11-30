@@ -225,7 +225,10 @@ const signauxNets = (conv) => !!(conv && conv.type_signaux && conv.type_signaux.
 export const relieeAuClient = (conv) => !!conv && (!!conv.client_id || !!conv.dossier_id);
 
 // Nani a posé (ou retiré) le type : jamais touché. Avant la migration 110, un type posé n'a pas de source : il est à Nani.
-export const typeDeNani = (conv) => !!conv && (conv.type_source === "nani" || (!!conv.type_contact && conv.type_source !== "deduit"));
+// Posé par une personne (lot L10) : toute source autre que « deduit » (« equipe » depuis la migration 167, la valeur d'avant pour les
+// lignes écrites avant elle).
+export const poseParPersonne = (conv) => !!conv && !!conv.type_source && conv.type_source !== "deduit";
+export const typeDeNani = (conv) => !!conv && (poseParPersonne(conv) || (!!conv.type_contact && conv.type_source !== "deduit"));
 
 // Le type à poser par la fonction, ou null. Seul « partenaire » se déduit, sur 2 décisions du tri venues de 2 messages différents ; le client
 // reste le défaut, un apporteur ou un contact personnel se choisissent toujours à la main.
@@ -248,7 +251,7 @@ export const partenaireDeduit = (conv) => !!conv && conv.type_contact === "parte
 export function partenaireProbable(conv) {
   if (!conv || conv.reponses === "jamais") return false;
   if (contactPartenaire(conv)) return true;
-  if (conv.type_contact || conv.type_source === "nani") return false;
+  if (conv.type_contact || poseParPersonne(conv)) return false;
   const derniere = derniereNette(decisionsDe(conv));
   return (!!derniere && derniere.type === "partenaire") || signauxNets(conv);
 }

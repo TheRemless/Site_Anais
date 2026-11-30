@@ -266,7 +266,7 @@
    "Bangkok": 1
   },
   "supabase/functions/whatsapp/type-contact.js": {
-   "Nani": 4,
+   "Nani": 2,
    "+66": 1,
    "THB": 1,
    "CHF": 1
@@ -516,9 +516,6 @@
   "src/gestion/js/whatsapp-nuit-calc.mjs": {
    "Asia/Bangkok": 1,
    "UTC+7 chiffré": 1
-  },
-  "src/gestion/js/whatsapp-type-calc.mjs": {
-   "Nani": 2
   }
  },
  "G2": {
@@ -729,10 +726,6 @@
   "supabase/functions/agent/ameliorer.js": {
    "slug écrit": 1
   },
-  "supabase/functions/agent/apprendre-whatsapp.js": {
-   "slug filtré": 1,
-   "slug écrit": 2
-  },
   "supabase/functions/agent/index.ts": {
    "slug filtré": 2,
    "slug écrit": 2
@@ -768,12 +761,7 @@
   "supabase/functions/rappels/calc.js": {
    "slug écrit": 2
   },
-  "supabase/functions/whatsapp-envoi/calc.js": {
-   "slug écrit": 2
-  },
   "supabase/functions/whatsapp-envoi/index.ts": {
-   "slug filtré": 1,
-   "slug écrit": 2,
    "uuid": 1
   },
   "supabase/functions/whatsapp/etapes.js": {
@@ -785,16 +773,8 @@
   "supabase/functions/whatsapp/pret.js": {
    "slug écrit": 2
   },
-  "supabase/functions/whatsapp/pret.ts": {
-   "slug filtré": 1,
-   "slug écrit": 2
-  },
   "supabase/functions/whatsapp/proposer.js": {
-   "slug écrit": 3
-  },
-  "supabase/functions/whatsapp/reponse.ts": {
-   "slug filtré": 6,
-   "slug écrit": 14
+   "slug écrit": 1
   },
   "docs/gestion/migration-158-reprise-consignes.sql": {
    "slug en SQL": 2,
@@ -945,7 +925,7 @@
    "table sans filtre d'organisation": 1
   },
   "supabase/functions/whatsapp/index.ts": {
-   "table sans filtre d'organisation": 20
+   "table sans filtre d'organisation": 19
   },
   "supabase/functions/whatsapp/pays.ts": {
    "table sans filtre d'organisation": 1

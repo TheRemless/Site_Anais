@@ -21,15 +21,9 @@
 -- Verrous : création de deux tables neuves et d'une table de journal ; aucune table existante n'est modifiée.
 begin;
 
--- 0. Garde : les migrations dont celle-ci dépend.
+-- 0. Garde : la boîte WhatsApp (migration 58). La 165 ne lit rien d'autre ; en production elle passe après la 162 et la 146.
 do $$
 begin
-  if to_regprocedure('public.option_active(uuid, text)') is null then
-    raise exception 'Migration 165 refusée : option_active(uuid, text) manque. Appliquer d''abord la migration 162.';
-  end if;
-  if to_regprocedure('public.whatsapp_peut(uuid, text)') is null then
-    raise exception 'Migration 165 refusée : whatsapp_peut(uuid, text) manque. Appliquer d''abord la migration 146.';
-  end if;
   if to_regclass('public.whatsapp_reglages') is null then
     raise exception 'Migration 165 refusée : whatsapp_reglages manque. Appliquer d''abord la migration 58.';
   end if;
@@ -88,6 +82,15 @@ create table if not exists whatsapp_evenements_ignores (
 );
 create index if not exists whatsapp_evenements_ignores_recu on whatsapp_evenements_ignores (recu_le);
 
+-- Témoin de version des fonctions edge : la fonction « whatsapp » du lot L10 s'y inscrit à chaque reprise (toutes les 5 minutes). L'ancienne
+-- ne connaît pas cette table : tant qu'aucun témoin récent n'existe, aucun numéro ni profil ne se pose (déclencheur ci-dessous), parce que
+-- l'ancienne fonction rangerait chez l'organisation de WHATSAPP_ORGANISATION tout message reçu, quel que soit le numéro appelé.
+create table if not exists whatsapp_fonctions_vues (
+  fonction text primary key check (fonction in ('whatsapp', 'whatsapp-envoi')),
+  version text not null check (version ~ '^L[0-9]{1,3}$'),
+  vu_le timestamptz not null default now()
+);
+
 -- 3. Cohérence : l'entreprise et le compte sont de la même organisation ; le numéro est rangé au format E.164.
 create or replace function whatsapp_compte_entite_valide() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
@@ -111,18 +114,27 @@ begin
   if tg_op = 'UPDATE' and new.organisation_id is distinct from old.organisation_id then
     raise exception 'Un compte WhatsApp ne change pas d''organisation' using errcode = '23514';
   end if;
+  -- Poser un numéro ou un profil (ou remettre un compte en service) exige la fonction « whatsapp » du lot L10 en ligne (témoin de moins de
+  -- 24 heures) : l'ancienne rangerait les messages de ce numéro chez l'organisation de repli.
+  if new.statut <> 'retire' and (new.numero_e164 is not null or new.profil_messagerie is not null)
+     and (tg_op = 'INSERT' or new.numero_e164 is distinct from old.numero_e164 or new.profil_messagerie is distinct from old.profil_messagerie or old.statut = 'retire')
+     and not exists (select 1 from whatsapp_fonctions_vues f where f.fonction = 'whatsapp' and f.version ~ '^L[0-9]+$' and substr(f.version, 2)::integer >= 10 and f.vu_le > now() - interval '24 hours') then
+    raise exception 'Numéro WhatsApp refusé : déployer d''abord la fonction « whatsapp » du lot L10 et attendre sa première reprise (5 minutes)' using errcode = '55000';
+  end if;
   new.maj_le := now();
   return new;
 end
 $$;
 drop trigger if exists whatsapp_compte_normaliser on whatsapp_comptes;
 create trigger whatsapp_compte_normaliser before insert or update on whatsapp_comptes for each row execute function whatsapp_compte_normaliser();
+revoke all on function whatsapp_compte_normaliser() from public, anon, authenticated;
 
 -- 4. Droits.
 alter table whatsapp_comptes enable row level security;
 alter table whatsapp_compte_entites enable row level security;
 alter table whatsapp_evenements_ignores enable row level security;
-revoke all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ignores from public, anon, authenticated;
+alter table whatsapp_fonctions_vues enable row level security;
+revoke all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ignores, whatsapp_fonctions_vues from public, anon, authenticated;
 -- Le profil de messagerie, l'identifiant WABA, la référence de secret et « compte géré » ne sont lisibles par aucun connecté.
 grant select (id, organisation_id, numero_e164, fournisseur, mode, statut, cree_le, maj_le) on whatsapp_comptes to authenticated;
 grant select on whatsapp_compte_entites to authenticated;
@@ -146,7 +158,7 @@ create policy "éditeur : événements ignorés" on whatsapp_evenements_ignores 
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    execute 'grant all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ignores to service_role';
+    execute 'grant all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ignores, whatsapp_fonctions_vues to service_role';
     execute 'grant execute on function whatsapp_e164(text) to service_role';
   end if;
 end

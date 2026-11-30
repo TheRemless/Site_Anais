@@ -154,10 +154,10 @@ test("verrou edge : posé dans chaque fonction qui sert une option, avant le fou
   assert.equal((envoi.match(/await verrouWhatsApp\(sb, qui\.user\.id\)/g) || []).length, 3, "whatsapp-envoi : texte, voucher et pièce");
   avant(envoi, "await verrouWhatsApp(sb, qui.user.id)", ["whatsapp_conversations"], "whatsapp-envoi");
   const webhook = lireFn("whatsapp/index.ts");
-  avant(webhook, 'optionLue(ORGANISATION, "whatsapp").catch', ['from("whatsapp_evenements").upsert'], "webhook");
+  avant(webhook, 'optionLue(org, "whatsapp").catch', ['from("whatsapp_evenements").upsert'], "webhook");
   assert.match(webhook, /garder: \(r: \{ active\?: boolean \}\) => r\.active === true/, "le webhook ne garde que « active »");
-  assert.match(webhook, /console\.error\("whatsapp : option inactive, événements ignorés sans contenu :", ignores, "organisation", ORGANISATION, "type", String\(ev\.type/, "erreur visible, organisation et type, sans contenu (R390-08)");
-  avant(webhook, 'const option = await optionLue(ORGANISATION, "whatsapp");', ["traiterEnAttente(base(), null)"], "reprise");
+  assert.match(webhook, /console\.error\("whatsapp : option inactive, événements ignorés sans contenu :", ignores, "organisation", org, "type", String\(ev\.type/, "erreur visible, organisation et type, sans contenu (R390-08)");
+  avant(webhook, 'const option = await optionLue(org, "whatsapp");', ["traiterEnAttente(cron, null, org)"], "reprise");
   assert.match(lireFn("whatsapp/reponse.ts"), /export async function iaOuverte[\s\S]{0,200}lireOption\(db, conv\.organisation_id, "assistant"\)/);
   assert.match(lireFn("agent/apprendre-whatsapp.js"), /async function agentsOuverts[\s\S]{0,200}lireOption\(db, conv\.organisation_id, "assistant"\)/);
   assert.match(lireFn("rappels/index.ts"), /optionDe\(org, "ameliorations"\)/);

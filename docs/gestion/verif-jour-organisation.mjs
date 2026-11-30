@@ -390,8 +390,9 @@ ok(!cr.ok, "une organisation neuve au fuseau inconnu est refusée");
 const JOUR = {
   jour_organisation: "la source du jour local (migration 157)",
   assistant_budget_etat: "classe c : mois du budget IA commun à la plateforme, pas à une organisation ; lot L9 et PR 374 (migration 156) le redéfinissent",
-  whatsapp_nuit_cle: "classe c : nuit 22:00-06:00 à Bangkok, miroir de js/whatsapp-nuit-calc.mjs et fn/whatsapp/nuit.js ; audit TE-5, lot L10 (migration 167, fuseau de la nuit lu dans l'organisation)",
-  whatsapp_nuit_motif: "classe c : même nuit (TE-5), lot L10 (migration 167)",
+  whatsapp_nuit_cle: "classe c : clé de la nuit ; heure de Bangkok (migration 132), gardée pour le retour de la 167 ; plus appelée depuis la 167 (whatsapp_cle_horaire)",
+  whatsapp_nuit_motif: "classe c : même nuit (TE-5), lue dans le fuseau de l'organisation depuis la migration 167 (lot L10)",
+  whatsapp_cle_horaire: "classe c : clé de la nuit dans le fuseau passé par l'appelant (whatsapp_fuseau de l'organisation), migration 167 (lot L10)",
   notification_fin_silence: "PR 382 (L19) : heure locale lue dans le fuseau de l'organisation",
   controler_fuseau_organisation: "PR 382 (L19, migration 178) : validation du fuseau à l'écriture, lit now() at time zone sans dater ; double le déclencheur organisations_fuseau_valide de la 157",
 };
@@ -423,6 +424,7 @@ const INSTANT = {
   whatsapp_etat_reception: "file", whatsapp_nuit_resultat: "horodatage", whatsapp_pret_outil: "horodatage", whatsapp_proposition_traitee: "horodatage",
   whatsapp_ranger: "horodatage", whatsapp_ranger_voucher: "verrou", whatsapp_rechercher: "purge", whatsapp_regler_nuit: "horodatage",
   whatsapp_reprendre_nuit: "file", whatsapp_reserver_evenement: "file", whatsapp_reserver_nuit: "horodatage", whatsapp_tenir_a_jour: "horodatage",
+  whatsapp_compte_normaliser: "horodatage",
   // Classées d'avance, encore dans les PR ouvertes au 29.11.2026 (371 et 372 WhatsApp et Assistant, 378 L12, 381 L17, 382 L19) : leur fusion ne fait pas échouer ce contrôle.
   arreter_agent_reponse: "verrou", assistant_signaler_fin: "horodatage", controler_preference_notification: "horodatage", controler_site: "horodatage",
   etat_mise_en_route: "horodatage", garder_agent_brouillon: "horodatage", marquer_notifications_lues: "horodatage", noter_agent_etape: "horodatage",
