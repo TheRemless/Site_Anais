@@ -73,6 +73,17 @@ export function lotsSurs(parMouvement, seuil = 80) {
   return lots;
 }
 
+// Les propositions de l'IA à cocher d'un geste (décision de Jérémy du 01.12.2026) : la meilleure de chaque mouvement affiché dont la
+// première proposition vient de l'IA, jamais une ligne masquée. Le bouton coche seulement : la personne relit, décoche, puis valide.
+export function lotsIaAffiches(parMouvement, mouvements = []) {
+  const lots = [];
+  for (const m of mouvements) {
+    const premiere = !m.masque && (parMouvement.get(m.id) || [])[0];
+    if (premiere && premiere.origine === "ia") lots.push(premiere.lot);
+  }
+  return lots;
+}
+
 // Contrat avec le module Salaires (session « compta-salaires », 01.12.2026) : la fiche de salaire se crée depuis le mouvement.
 // `frais` (facultatif, accepté par le module Salaires) : les frais bancaires du virement, ligne rattachée par frais_de.
 // `devise` : celle du compte de la ligne (défaut du 01.12.2026 : la fiche prenait la devise des réglages).
