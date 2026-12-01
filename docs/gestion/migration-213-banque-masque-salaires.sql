@@ -7,7 +7,8 @@
 --
 -- Un mouvement est « de salaire » quand :
 --   * il porte une part « salaire », ou « dépense » de catégorie « salaires », proposée ou validée ;
---   * il en a porté une et n'est pas entièrement expliqué autrement (refus, ligne ignorée ou rouverte, relevé annulé ou remplacé) ;
+--   * il en a porté une et n'est pas entièrement expliqué autrement (refus, ligne ignorée ou rouverte ; un relevé annulé ou remplacé
+--     garde ce qui était : la ligne expliquée autrement reste lisible, la ligne de salaire reste masquée) ;
 --   * une fiche de salaire le cite ;
 --   * c'est une sortie vers le compte ou le nom d'une personne payée en salaire (contrepartie apprise, ou autre mouvement de salaire),
 --     ou la même ligne qu'un mouvement de salaire (relevé importé de nouveau).
@@ -25,33 +26,54 @@ begin
 end $$;
 
 -- ---- Qu'est-ce qu'un salaire ----------------------------------------------------------------------------------------------------
--- Les mouvements de salaire d'une organisation (outil interne).
+-- Les mouvements « directs » d'une organisation : ceux qui portent un salaire, ou qu'une fiche de salaire cite (outil interne).
+create or replace function banque_salaire_directs(p_org uuid) returns setof uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  with parts as materialized (
+    select r.mouvement_id, r.statut,
+           -- Suffixe posé par banque_import_annuler() (migration 206) sur les parts proposées ou validées d'un relevé annulé.
+           r.raison like '%(import annulé)' as annulee,
+           coalesce(r.cible = 'salaire' or (r.cible = 'depense' and (r.categorie = 'salaires' or d.categorie = 'salaires')), false) as salaire
+      from banque_rapprochements r
+      left join banque_depenses d on r.cible = 'depense' and d.id = r.cible_id
+     where r.organisation_id = p_org
+  ),
+  resume as materialized (
+    select mouvement_id,
+           bool_or(salaire) as salaire,
+           bool_or(salaire and statut in ('propose', 'valide')) as en_cours,
+           bool_or(salaire and annulee) as salaire_annule,
+           bool_or(statut = 'valide' or annulee) as explique
+      from parts group by mouvement_id
+  )
+  select m.id
+    from resume r join banque_mouvements m on m.id = r.mouvement_id
+   where m.organisation_id = p_org and r.salaire
+     and (r.en_cours or r.salaire_annule or not (m.statut = 'rapproche' and r.explique))
+  union
+  select f.mouvement_bancaire_id from paie_fiches f where f.organisation_id = p_org and f.mouvement_bancaire_id is not null
+$$;
+revoke all on function banque_salaire_directs(uuid) from public, anon, authenticated;
+
+-- La contrepartie lue dans un mouvement, normalisée (outil interne).
+create or replace function banque_tiers(p jsonb, out banque text, out compte text, out nom text)
+language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(p ->> 'banque', ''), regexp_replace(coalesce(p ->> 'compte', ''), '[^0-9]', '', 'g'), upper(btrim(coalesce(p ->> 'nom', '')))
+$$;
+revoke all on function banque_tiers(jsonb) from public, anon, authenticated;
+
+-- Tous les mouvements de salaire d'une organisation : les directs, puis les sorties vers les mêmes personnes et les mêmes lignes
+-- (outil interne). Tables intermédiaires « materialized » et jointures par égalité : le calcul reste court sur des milliers de mouvements.
 create or replace function banque_salaire_mouvements(p_org uuid) returns setof uuid
 language sql stable security definer set search_path = public, pg_temp as $$
-  with parts as (
-    select r.mouvement_id, r.statut,
-           (r.cible = 'salaire' or (r.cible = 'depense' and (r.categorie = 'salaires'
-              or exists (select 1 from banque_depenses d where d.id = r.cible_id and d.categorie = 'salaires')))) as salaire
-      from banque_rapprochements r where r.organisation_id = p_org
-  ),
-  directs as (
-    select p.mouvement_id as id from parts p where p.salaire and p.statut in ('propose', 'valide')
-    union
-    select m.id from banque_mouvements m
-     where m.organisation_id = p_org
-       and m.id in (select mouvement_id from parts where salaire)
-       and not (m.statut = 'rapproche' and m.id in (select mouvement_id from parts where statut = 'valide'))
-    union
-    select f.mouvement_bancaire_id from paie_fiches f where f.organisation_id = p_org and f.mouvement_bancaire_id is not null
-  ),
-  sources as (
-    select m.compte_id, m.empreinte, coalesce(m.contrepartie ->> 'banque', '') as banque,
-           regexp_replace(coalesce(m.contrepartie ->> 'compte', ''), '[^0-9]', '', 'g') as compte,
-           upper(btrim(coalesce(m.contrepartie ->> 'nom', ''))) as nom
-      from banque_mouvements m join directs d on d.id = m.id
+  with directs as materialized (select x as id from banque_salaire_directs(p_org) x),
+  sorties as materialized (
+    select m.id, m.compte_id, m.empreinte, t.banque, t.compte, t.nom
+      from banque_mouvements m cross join lateral banque_tiers(m.contrepartie) t
      where m.organisation_id = p_org and m.montant < 0
   ),
-  personnes as (
+  sources as materialized (select s.* from sorties s join directs d on d.id = s.id),
+  personnes as materialized (
     select banque, compte, nom from sources
     union
     select k.banque, k.compte, upper(btrim(coalesce(nullif(k.nom_cle, ''), k.nom))) from banque_contreparties k
@@ -59,31 +81,60 @@ language sql stable security definer set search_path = public, pg_temp as $$
   )
   select m.id from banque_mouvements m join directs d on d.id = m.id where m.organisation_id = p_org
   union
-  select m.id
-    from banque_mouvements m
-    cross join lateral (select coalesce(m.contrepartie ->> 'banque', '') as banque,
-                               regexp_replace(coalesce(m.contrepartie ->> 'compte', ''), '[^0-9]', '', 'g') as compte,
-                               upper(btrim(coalesce(m.contrepartie ->> 'nom', ''))) as nom) c
-   where m.organisation_id = p_org and m.montant < 0
-     and (exists (select 1 from personnes s
-                   where (c.compte <> '' and s.compte = c.compte and (s.banque = '' or c.banque = '' or s.banque = c.banque))
-                      or (c.nom <> '' and s.nom = c.nom and (c.compte = '' or s.compte = '')))
-          or exists (select 1 from sources s where s.compte_id = m.compte_id and s.empreinte = m.empreinte))
+  select s.id from sorties s join personnes p on p.compte = s.compte
+   where s.compte <> '' and (p.banque = '' or s.banque = '' or p.banque = s.banque)
+  union
+  select s.id from sorties s join personnes p on p.nom = s.nom where s.nom <> ''
+  union
+  select s.id from sorties s join sources x on x.compte_id = s.compte_id and x.empreinte = s.empreinte
 $$;
 revoke all on function banque_salaire_mouvements(uuid) from public, anon, authenticated;
 
--- La personne connectée voit-elle les salaires de toutes les entreprises de son organisation ? (outil interne, évite tout calcul)
+-- La même règle pour un seul mouvement : les gestes la posent ligne par ligne (outil interne).
+create or replace function banque_salaire_ligne(p_mouvement uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  with m as materialized (
+    select x.*, t.banque, t.compte, t.nom
+      from banque_mouvements x cross join lateral banque_tiers(x.contrepartie) t where x.id = p_mouvement
+  ),
+  directs as materialized (select d as id from m, banque_salaire_directs(m.organisation_id) d)
+  select exists (select 1 from m join directs d on d.id = m.id)
+    or exists (
+      select 1 from m join banque_contreparties k on k.organisation_id = m.organisation_id and k.categorie = 'salaires'
+       where m.montant < 0
+         and ((m.compte <> '' and k.compte = m.compte and (k.banque = '' or m.banque = '' or k.banque = m.banque))
+              or (m.nom <> '' and upper(btrim(coalesce(nullif(k.nom_cle, ''), k.nom))) = m.nom)))
+    or exists (
+      select 1 from m
+        join directs d on true
+        join banque_mouvements s on s.id = d.id and s.montant < 0
+        cross join lateral banque_tiers(s.contrepartie) t
+       where m.montant < 0
+         and ((m.compte <> '' and t.compte = m.compte and (t.banque = '' or m.banque = '' or t.banque = m.banque))
+              or (m.nom <> '' and t.nom = m.nom)
+              or (s.compte_id = m.compte_id and s.empreinte = m.empreinte)))
+$$;
+revoke all on function banque_salaire_ligne(uuid) from public, anon, authenticated;
+
+-- La personne connectée voit-elle les salaires de toutes les entreprises de son organisation, ou de toutes celles qui ont un compte
+-- bancaire ? (outils internes : dans ce cas aucun calcul)
 create or replace function banque_voit_tous_salaires() returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select not exists (select 1 from entites e where e.organisation_id = mon_organisation() and not coalesce(a_permission(e.id, 'salaires.voir'), false))
 $$;
 revoke all on function banque_voit_tous_salaires() from public, anon, authenticated;
 
+create or replace function banque_voit_salaires_comptes() returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select not exists (select 1 from banque_comptes c where c.organisation_id = mon_organisation() and not coalesce(a_permission(c.entite_id, 'salaires.voir'), false))
+$$;
+revoke all on function banque_voit_salaires_comptes() from public, anon, authenticated;
+
 -- ---- Ce qui est masqué à la personne connectée (lu par les politiques : des identifiants seulement) ------------------------------
 create or replace function banque_mouvements_masques() returns setof uuid
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
-  if mon_organisation() is null or banque_voit_tous_salaires() then return; end if;
+  if mon_organisation() is null or banque_voit_salaires_comptes() then return; end if;
   return query
     select m.id from banque_mouvements m
      where m.id in (select banque_salaire_mouvements(mon_organisation()))
@@ -106,34 +157,49 @@ begin
 end
 $$;
 
--- Les contreparties valent pour toute l'organisation : celles des salaires demandent « salaires.voir » partout où la personne lit la banque.
+-- Les contreparties valent pour toute l'organisation. Celle d'un salaire se lit avec « salaires.voir » dans chaque entreprise des
+-- mouvements de salaire qui la désignent (au compte, au nom sans compte) : jamais au nom écrit dans la fiche, que la personne peut choisir
+-- en classant une ligne. Marquée « salaires » sans aucun mouvement : « salaires.voir » dans chaque entreprise qui a un compte bancaire.
 create or replace function banque_contreparties_masquees() returns setof uuid
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
-  if mon_organisation() is null or not exists (
-    select 1 from entites e where e.organisation_id = mon_organisation()
-       and coalesce(banque_peut(e.id, 'banque.voir'), false) and not coalesce(a_permission(e.id, 'salaires.voir'), false)
-  ) then return; end if;
+  if mon_organisation() is null or banque_voit_salaires_comptes() then return; end if;
   return query
-    with s as (
+    with s as materialized (
       select regexp_replace(coalesce(m.contrepartie ->> 'compte', ''), '[^0-9]', '', 'g') as compte,
-             upper(btrim(coalesce(m.contrepartie ->> 'nom', ''))) as nom
+             upper(btrim(coalesce(m.contrepartie ->> 'nom', ''))) as nom,
+             coalesce(a_permission(m.entite_id, 'salaires.voir'), false) as vu
         from banque_mouvements m
        where m.montant < 0 and m.id in (select banque_salaire_mouvements(mon_organisation()))
+    ),
+    liens as materialized (
+      select k.id, s.vu from banque_contreparties k join s on s.compte = k.compte
+       where k.organisation_id = mon_organisation() and k.compte <> ''
+      union all
+      select k.id, s.vu from banque_contreparties k join s on s.nom = upper(btrim(k.nom_cle))
+       where k.organisation_id = mon_organisation() and k.compte = '' and s.nom <> ''
     )
     select k.id from banque_contreparties k
      where k.organisation_id = mon_organisation()
-       and (k.categorie = 'salaires'
-            or exists (select 1 from s
-                        where (k.compte <> '' and s.compte = k.compte)
-                           or (s.nom <> '' and upper(btrim(coalesce(nullif(k.nom_cle, ''), k.nom))) = s.nom)));
+       and (k.id in (select l.id from liens l where not l.vu)
+            or (k.categorie = 'salaires' and k.id not in (select l.id from liens l)));
 end
 $$;
 
--- La pièce jointe « <entreprise>/<dépense>/<nom> » d'une dépense masquée.
+-- La pièce jointe « <entreprise>/<dépense>/<nom> » d'une dépense masquée. « case » : rien n'est calculé, fichier par fichier, pour qui
+-- voit les salaires de la dépense.
 create or replace function banque_piece_masquee(p_chemin text) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from banque_depenses_masquees() x where x::text = split_part(p_chemin, '/', 2))
+  select case
+    when exists (select 1 from banque_depenses d where d.id::text = split_part(p_chemin, '/', 2) and coalesce(a_permission(d.entite_id, 'salaires.voir'), false)) then false
+    else exists (select 1 from banque_depenses_masquees() x where x::text = split_part(p_chemin, '/', 2))
+  end
+$$;
+
+-- Les mouvements masqués en un seul tableau, pour la fonction « banque » (une liste de lignes serait coupée à mille par l'API).
+create or replace function banque_masques_liste() returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(x), '[]'::jsonb) from banque_mouvements_masques() x
 $$;
 
 -- ---- Lectures directes : les lignes masquées ne sortent pas ---------------------------------------------------------------------
@@ -222,9 +288,29 @@ end
 $$;
 revoke all on function banque_salaires_refus() from public, anon, authenticated;
 
+-- Un mouvement, une dépense : masqués à la personne connectée ? Le droit sur l'entreprise de la ligne évite tout calcul.
+create or replace function banque_ligne_interdite(p_mouvement uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select case when coalesce(a_permission(m.entite_id, 'salaires.voir'), false) then false else banque_salaire_ligne(m.id) end
+      from banque_mouvements m where m.id = p_mouvement
+  ), false)
+$$;
+create or replace function banque_depense_interdite(p_depense uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select case when coalesce(a_permission(d.entite_id, 'salaires.voir'), false) then false
+           else d.categorie = 'salaires'
+             or exists (select 1 from banque_rapprochements r where r.cible = 'depense' and r.cible_id = d.id and banque_salaire_ligne(r.mouvement_id)) end
+      from banque_depenses d where d.id = p_depense
+  ), false)
+$$;
+revoke all on function banque_ligne_interdite(uuid), banque_depense_interdite(uuid) from public, anon, authenticated;
+
 create or replace function banque_salaires_garde_mouvement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if auth.uid() is not null and exists (select 1 from banque_mouvements_masques() x where x = old.id) then perform banque_salaires_refus(); end if;
+  if auth.uid() is null or coalesce(a_permission(old.entite_id, 'salaires.voir'), false) then return new; end if;
+  if banque_ligne_interdite(old.id) then perform banque_salaires_refus(); end if;
   return new;
 end
 $$;
@@ -235,8 +321,8 @@ begin
   -- Annuler un relevé entier : permis, ses lignes de salaire restent masquées.
   if exists (select 1 from banque_mouvements m join banque_imports i on i.id = m.import_id where m.id = new.mouvement_id and i.statut <> 'garde') then return new; end if;
   if (new.cible = 'salaire' or new.categorie = 'salaires') and not coalesce(a_permission(new.entite_id, 'salaires.voir'), false) then perform banque_salaires_refus(); end if;
-  if exists (select 1 from banque_mouvements_masques() x where x = new.mouvement_id) then perform banque_salaires_refus(); end if;
-  if new.cible = 'depense' and new.cible_id is not null and exists (select 1 from banque_depenses_masquees() x where x = new.cible_id) then perform banque_salaires_refus(); end if;
+  if banque_ligne_interdite(new.mouvement_id) then perform banque_salaires_refus(); end if;
+  if new.cible = 'depense' and new.cible_id is not null and banque_depense_interdite(new.cible_id) then perform banque_salaires_refus(); end if;
   return new;
 end
 $$;
@@ -246,7 +332,7 @@ begin
   if auth.uid() is null then return new; end if;
   if new.categorie = 'salaires' and not coalesce(a_permission(new.entite_id, 'salaires.voir'), false) then perform banque_salaires_refus(); end if;
   if tg_op = 'UPDATE' then
-    if exists (select 1 from banque_depenses_masquees() x where x = old.id) then perform banque_salaires_refus(); end if;
+    if banque_depense_interdite(old.id) then perform banque_salaires_refus(); end if;
   end if;
   return new;
 end
@@ -254,19 +340,43 @@ $$;
 
 create or replace function banque_salaires_garde_question() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if auth.uid() is not null
-     and exists (select 1 from banque_imports i where i.id = old.import_id and i.statut = 'garde')
-     and exists (select 1 from banque_mouvements_masques() x where x = any (old.mouvements)) then perform banque_salaires_refus(); end if;
+  if auth.uid() is null or coalesce(a_permission(old.entite_id, 'salaires.voir'), false) then return new; end if;
+  if exists (select 1 from banque_imports i where i.id = old.import_id and i.statut = 'garde')
+     and exists (select 1 from unnest(old.mouvements) x where banque_ligne_interdite(x)) then perform banque_salaires_refus(); end if;
   return new;
 end
 $$;
 
 -- Contreparties : l'apprentissage d'une autre ligne n'écrase pas en silence ce qu'on sait d'une personne salariée ; l'oubli est refusé.
 create or replace function banque_salaires_garde_contrepartie() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  vu boolean;
+  cache boolean;
 begin
-  if auth.uid() is not null and exists (select 1 from banque_contreparties_masquees() x where x = old.id) then
-    if tg_op = 'DELETE' then perform banque_salaires_refus(); end if;
-    return null;
+  if auth.uid() is null then
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+  end if;
+  -- Marquer une personne « salaires » demande de voir les salaires d'une entreprise qui a un compte.
+  if tg_op = 'INSERT' then
+    if new.categorie = 'salaires' and not exists (
+      select 1 from banque_comptes c where c.organisation_id = new.organisation_id and coalesce(a_permission(c.entite_id, 'salaires.voir'), false)
+    ) then return null; end if;
+    return new;
+  end if;
+  if old.organisation_id = mon_organisation() and not banque_voit_salaires_comptes() then
+    -- Comme banque_contreparties_masquees(), pour cette seule fiche (les mouvements directs suffisent à la protéger).
+    select bool_and(coalesce(a_permission(m.entite_id, 'salaires.voir'), false)),
+           bool_or(not coalesce(a_permission(m.entite_id, 'salaires.voir'), false))
+      into vu, cache
+      from banque_salaire_directs(old.organisation_id) d
+      join banque_mouvements m on m.id = d and m.montant < 0
+      cross join lateral banque_tiers(m.contrepartie) t
+     where (old.compte <> '' and t.compte = old.compte) or (old.compte = '' and t.nom <> '' and t.nom = upper(btrim(old.nom_cle)));
+    if coalesce(cache, false) or (old.categorie = 'salaires' and vu is null) then
+      if tg_op = 'DELETE' then perform banque_salaires_refus(); end if;
+      return null;
+    end if;
   end if;
   if tg_op = 'DELETE' then return old; end if;
   return new;
@@ -282,7 +392,7 @@ create trigger banque_salaires_garde before insert or update on banque_depenses 
 drop trigger if exists banque_salaires_garde on banque_questions;
 create trigger banque_salaires_garde before update of statut, reponse on banque_questions for each row execute function banque_salaires_garde_question();
 drop trigger if exists banque_salaires_garde on banque_contreparties;
-create trigger banque_salaires_garde before delete or update of genre, categorie, nom, libelle on banque_contreparties for each row execute function banque_salaires_garde_contrepartie();
+create trigger banque_salaires_garde before insert or delete or update of genre, categorie, nom, libelle on banque_contreparties for each row execute function banque_salaires_garde_contrepartie();
 
 revoke all on function banque_salaires_garde_mouvement(), banque_salaires_garde_rapprochement(), banque_salaires_garde_depense(),
   banque_salaires_garde_question(), banque_salaires_garde_contrepartie() from public, anon, authenticated;
@@ -291,7 +401,7 @@ do $$
 declare
   f text;
 begin
-  foreach f in array array['banque_mouvements_masques()', 'banque_depenses_masquees()', 'banque_contreparties_masquees()', 'banque_piece_masquee(text)',
+  foreach f in array array['banque_mouvements_masques()', 'banque_depenses_masquees()', 'banque_contreparties_masquees()', 'banque_piece_masquee(text)', 'banque_masques_liste()',
     'banque_mouvements_import(uuid)', 'banque_depenses_mois(uuid, date, date)', 'banque_rapprochements_import(uuid)'] loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

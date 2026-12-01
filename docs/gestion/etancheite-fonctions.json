@@ -1387,6 +1387,14 @@
    "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'",
    "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
   },
+  "banque_masques_liste": {
+   "appel": "select banque_masques_liste()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'",
+   "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
+  },
   "banque_depenses_masquees": {
    "appel": "select banque_depenses_masquees()",
    "attendu": "vide",

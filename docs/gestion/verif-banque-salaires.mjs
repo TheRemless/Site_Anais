@@ -238,6 +238,59 @@ await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2
 ok(!(await direct(ailleurs, "banque_mouvements")).some((m) => m.id === SUIVANT), "« salaires.voir » dans une autre entreprise ne dévoile rien");
 ok(!SECRETS.test(JSON.stringify(await direct(ailleurs, "banque_contreparties"))), "ni les contreparties");
 
+// ---- Autre compte au même nom, nom choisi en classant, droit sur une autre entreprise (revue de sécurité) ------------------------------
+const AILLEURS_COMPTE = await mv(IMP12, -33, "TR to 7111111111 PERSONNE DEUX", { compte: "7111111111", nom: "PERSONNE DEUX" });
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === AILLEURS_COMPTE), "une personne payée en salaire, sur un autre compte : masquée");
+// Les sondes dans leur propre relevé : le nom tapé par la personne n'est pas une donnée de la banque.
+const IMPSONDE = await importer("2027-01");
+const SONDE = await mv(IMPSONDE, 5, "Entrée", { compte: "7333333333" });
+r = await essaie(sans, "select banque_classer($1, $2)", [SONDE, [{ cible: "autre", apprendre: { genre: "autre", nom: "PERSONNE DEUX" } }]]);
+ok(r.ok && (await direct(sans, "banque_contreparties")).some((c) => c.compte === "7333333333"), `un nom choisi en classant ne révèle pas qui est salarié ${r.err || ""}`);
+const SONDE2 = await mv(IMPSONDE, 6, "Entrée", { compte: "7444444444" });
+r = await essaie(sans, "select banque_classer($1, $2)", [SONDE2, [{ cible: "autre", apprendre: { genre: "personne", categorie: "salaires" } }]]);
+ok(r.ok && !(await un("select 1 x from banque_contreparties where compte = '7444444444'")), `sans le droit, aucune personne n'est apprise « salaires » ${r.err || ""}`);
+const dehors = await compte("dehors@essai.local", null);
+const rd = (await un("insert into roles (entite_id, nom, permissions) values ($1, 'Banque et paie ailleurs', $2) returning id", [ZWALD, ["banque.voir", "salaires.voir"]])).id;
+await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [dehors, ZWALD, rd]);
+ok(!SECRETS.test(JSON.stringify((await direct(dehors, "banque_contreparties")).filter((c) => c.compte !== "7333333333"))), "banque et salaires d'une autre entreprise : aucune contrepartie salariée de celle-ci");
+
+// ---- Relevé annulé : une ligne expliquée autrement ne redevient pas un salaire ---------------------------------------------------------
+const IMPAN = await importer("2027-02");
+const CORRIGE = await mv(IMPAN, -88, "TR to 7000000066 PARTENAIRE DEUX", { compte: "7000000066", nom: "PARTENAIRE DEUX" });
+const LOTC = await proposer(CORRIGE, "salaire", 88);
+await essaie(avec, "select banque_refuser($1)", [[LOTC]]);
+await essaie(avec, "select banque_classer($1, $2)", [CORRIGE, [{ cible: "autre", apprendre: { genre: "partenaire" } }]]);
+r = await essaie(sans, "select banque_import_annuler($1)", [IMPAN]);
+ok(r.ok && (await direct(sans, "banque_mouvements")).some((m) => m.id === CORRIGE), `relevé annulé : la ligne corrigée reste lisible ${r.err || ""}`);
+
+// ---- Droit dans l'entreprise du compte seulement, une autre entreprise ayant aussi un compte -------------------------------------------
+await essaie(admin, "select banque_compte_enregistrer($1)", [{ entite_id: ZWALD, numero: "222-2-22222-2", devise: "THB", banque: "Banque Essai" }]);
+const PAYE = await mv(IMP12, -12, "TR to 7000000077 PERSONNE SEPT", { compte: "7000000077", nom: "PERSONNE SEPT" });
+r = await essaie(avec, "select banque_classer($1, $2)", [PAYE, [{ cible: "salaire", apprendre: { genre: "personne", categorie: "salaires" } }]]);
+const K7 = (await direct(avec, "banque_contreparties")).find((c) => c.compte === "7000000077");
+ok(r.ok && !!K7, `« salaires.voir » dans la seule entreprise du compte : la personne est apprise et se lit ${r.err || ""}`);
+ok(!(await direct(sans, "banque_contreparties")).some((c) => c.compte === "7000000077"), "sans le droit : elle ne se lit pas");
+r = await essaie(avec, "select banque_contrepartie_oublier($1)", [K7?.id]);
+ok(r.ok, `et elle s'oublie ${r.err || ""}`);
+r = await essaie(sans, "select banque_masques_liste() j");
+ok(r.ok && r.rows[0].j.includes(PAYE), "la fonction « banque » reçoit les lignes masquées en un tableau");
+
+// ---- Temps de calcul sur quelques milliers de mouvements ----------------------------------------------------------------------------
+const GROS = await importer("2027-03");
+await db.query(`insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, contrepartie, empreinte)
+  select $1, $2, $3, $4, g, '2027-03-01', -1, 0, jsonb_build_object('compte', (8000000000 + g)::text, 'nom', 'TIERS ' || g), 'gros' || g from generate_series(1, 3000) g`, [GROS, CPT, Z, SECRET]);
+await db.query(`insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, montant, origine)
+  select organisation_id, entite_id, id, gen_random_uuid(), case when rang % 12 = 0 then 'salaire' else 'autre' end, 1, 'ia' from banque_mouvements where import_id = $1`, [GROS]);
+await db.query("update banque_mouvements set statut = 'propose' where import_id = $1", [GROS]);
+// Statistiques des tables, comme le fait la base en service.
+await db.exec("analyze");
+const chrono = async (u, sql, p, msg, max) => { const t = Date.now(); const x = await essaie(u, sql, p); const ms = Date.now() - t; ok(x.ok && ms < max, `${msg} : ${ms} ms ${x.err || ""}`); };
+await chrono(sans, "select banque_mouvements_import($1)", [GROS], "3000 mouvements lus sans le droit", 3000);
+await chrono(sans, "select count(*) from banque_rapprochements_import($1)", [GROS], "leurs rapprochements", 5000);
+const lots = async (cible) => (await db.query(`select array_agg(lot) a from (select r.lot from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where m.import_id = $1 and r.cible = $2 and r.statut = 'propose' limit 50) t`, [GROS, cible])).rows[0].a;
+await chrono(avec, "select banque_valider($1)", [await lots("salaire")], "50 salaires validés avec le droit", 3000);
+await chrono(sans, "select banque_valider($1)", [await lots("autre")], "50 lignes ordinaires validées sans le droit (limite de l'API : 8 s)", 8000);
+
 // ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
 for (const f of migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206)) await db.exec(lire(f));
 ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "200 à 206 rejouées : les politiques restrictives tiennent");

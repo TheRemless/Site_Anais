@@ -204,14 +204,18 @@ Deno.serve(async (req) => {
     const [meme, avant, connus] = await Promise.all([
       admin.from("banque_imports").select("id, importe_le").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", releve.periode).eq("statut", "garde").maybeSingle(),
       admin.from("banque_imports").select("periode, solde_fin").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", moisPrecedent(releve.periode)).eq("statut", "garde").maybeSingle(),
-      admin.from("banque_mouvements").select("empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).gte("date", `${moisPrecedent(releve.periode)}-01`),
+      admin.from("banque_mouvements").select("id, empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).gte("date", `${moisPrecedent(releve.periode)}-01`),
     ]);
-    if (meme.error || avant.error || connus.error) return { erreur: "base", statut: 500 };
+    // Les lignes masquées à cette personne (salaires, migration 213) ne comptent pas parmi les lignes « déjà en base » : sinon un fichier
+    // fabriqué ferait deviner leur description.
+    const caches = await sb.rpc("banque_masques_liste");
+    if (meme.error || avant.error || connus.error || caches.error) return { erreur: "base", statut: 500 };
+    const masquees = new Set((caches.data || []) as string[]);
     const controles = controlerReleve(releve, {
       compte: { numero: compte.numero, devise: compte.devise },
       precedent: avant.data ? { periode: avant.data.periode, solde_fin: Math.round(Number(avant.data.solde_fin) * 100) } : null,
       dejaImporte: meme.data,
-      connues: new Set((connus.data || []).map((x: any) => x.empreinte)),
+      connues: new Set((connus.data || []).filter((x: any) => !masquees.has(x.id)).map((x: any) => x.empreinte)),
       aujourdhui: jourLocal(ctx),
     });
     return { releve, controles, source, empreinte, nom, dejaImporte: meme.data, lecturePdf };
@@ -347,12 +351,17 @@ Deno.serve(async (req) => {
     }
     if (ia.questions.length) {
       // Les questions sur une ligne masquée à cette personne (salaires, migration 213) restent ouvertes pour qui les voit.
-      const masques = await sb.rpc("banque_mouvements_masques");
-      if (masques.error) return { erreur: "base", statut: 500 };
-      const fermeture = admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "ouverte");
-      const aGarder = (masques.data || []) as string[];
-      const fermees = await (aGarder.length ? fermeture.not("mouvements", "ov", `{${aGarder.join(",")}}`) : fermeture);
-      if (fermees.error) return { erreur: "base", statut: 500 };
+      const [masques, ouvertes] = await Promise.all([
+        sb.rpc("banque_masques_liste"),
+        admin.from("banque_questions").select("id, mouvements").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "ouverte"),
+      ]);
+      if (masques.error || ouvertes.error) return { erreur: "base", statut: 500 };
+      const cachees = new Set((masques.data || []) as string[]);
+      const aFermer = (ouvertes.data || []).filter((q: any) => !q.mouvements.some((m: string) => cachees.has(m))).map((q: any) => q.id);
+      if (aFermer.length) {
+        const fermees = await admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).in("id", aFermer);
+        if (fermees.error) return { erreur: "base", statut: 500 };
+      }
       const q = await admin.from("banque_questions").insert(ia.questions.map((q: any) => ({ organisation_id: compte.organisation_id, entite_id: compte.entite_id, import_id: importId, mouvements: q.mouvements, question: q.question, choix: q.choix })));
       if (q.error) return { erreur: "base", statut: 500 };
     }

@@ -25,12 +25,13 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     for (const m of d().banque_mouvements) {
       const parts = d().banque_rapprochements.filter((r) => r.mouvement_id === m.id);
       const sal = parts.filter(partSalaire);
-      if (sal.length && (sal.some((r) => r.statut !== "refuse") || !(m.statut === "rapproche" && parts.some((r) => r.statut === "valide")))) directs.add(m.id);
+      const expliquee = m.statut === "rapproche" && parts.some((r) => r.statut === "valide" || r.annulee);
+      if (sal.length && (sal.some((r) => r.statut !== "refuse" || r.annulee) || !expliquee)) directs.add(m.id);
     }
     const de = (m) => ({ compte_id: m.compte_id, empreinte: m.empreinte, banque: (m.contrepartie || {}).banque || "", compte: chiffres((m.contrepartie || {}).compte), nom: nom((m.contrepartie || {}).nom) });
     const sources = d().banque_mouvements.filter((m) => directs.has(m.id) && m.montant < 0).map(de);
     const personnes = [...sources, ...d().banque_contreparties.filter((k) => k.categorie === "salaires").map((k) => ({ banque: k.banque || "", compte: k.compte || "", nom: nom(k.nom_cle || k.nom) }))];
-    const memePersonne = (c) => personnes.some((s) => (c.compte && s.compte === c.compte && (!s.banque || !c.banque || s.banque === c.banque)) || (c.nom && s.nom === c.nom && (!c.compte || !s.compte)));
+    const memePersonne = (c) => personnes.some((s) => (c.compte && s.compte === c.compte && (!s.banque || !c.banque || s.banque === c.banque)) || (c.nom && s.nom === c.nom));
     for (const m of d().banque_mouvements) {
       if (m.montant >= 0 || directs.has(m.id)) continue;
       const c = de(m);
@@ -163,7 +164,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       if (i.statut !== "garde") return;
       i.statut = "annule";
       const ids = new Set(d().banque_mouvements.filter((m) => m.import_id === i.id).map((m) => m.id));
-      for (const r of d().banque_rapprochements) if (ids.has(r.mouvement_id) && r.statut !== "refuse") r.statut = "refuse";
+      // « annulee » : ce que la base marque dans la raison, pour qu'un relevé annulé garde ce qui était.
+      for (const r of d().banque_rapprochements) if (ids.has(r.mouvement_id) && r.statut !== "refuse") Object.assign(r, { statut: "refuse", annulee: true });
       for (const q of d().banque_questions) if (q.import_id === i.id && q.statut === "ouverte") q.statut = "close";
     },
     banque_depense_enregistrer({ p }) {
