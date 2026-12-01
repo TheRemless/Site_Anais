@@ -835,7 +835,11 @@ window.addEventListener("hashchange", () => ((defilementAvant = window.scrollY),
 // Focus après un changement d'écran (FI-04) : sur le titre de l'écran (tabindex -1, sans anneau à la souris), que le lecteur d'écran lit
 // une fois. Au retour, sur l'élément d'origine. Rien ne bouge au premier affichage, quand l'écran est seulement redessiné (synchro), quand une
 // fenêtre est ouverte, ni quand l'écran a déjà placé le focus lui-même (un champ de saisie). Sans titre : le contenu, et l'annonce du titre.
+// Écran redessiné sur place (synchronisation) alors que son titre avait le focus : le focus passe au nouveau titre au lieu de retomber sur la page.
+let titreAvaitLeFocus = false;
 function placerFocus(principal, mode, hash, premier) {
+  if (!mode && titreAvaitLeFocus && document.activeElement === document.body) mode = "titre";
+  titreAvaitLeFocus = false;
   if (!mode || premier || document.querySelector(".modal-fond")) return;
   const a = document.activeElement;
   if (a && a !== document.body && a !== principal && principal.contains(a)) return;
@@ -1042,6 +1046,7 @@ async function afficher() {
     const titre = noeud.querySelector("h2, h1");
     return void fermerAdresse(messageIntrouvable(titre ? titre.textContent : tr("Fiche introuvable")));
   }
+  titreAvaitLeFocus = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("titre-ecran"));
   principal.replaceChildren(noeud);
   // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
   if (noeud.dataset) noeud.dataset.route = cleRoute;
