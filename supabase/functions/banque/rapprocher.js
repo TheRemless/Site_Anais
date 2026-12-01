@@ -254,6 +254,7 @@ Règles des propositions :
 Questions :
 - Groupe les mouvements qui posent la même question (par exemple plusieurs dépôts du même compte inconnu).
 - Une question courte, en français, que la personne comprend sans voir ce prompt ; deux à quatre choix courts quand c'est possible.
+- Dans une question comme dans une raison, désigne un mouvement par sa date et son montant ; ne cite ni nom de client ni nom de partenaire.
 - Pas de question sur un mouvement déjà proposé avec une confiance de 80 ou plus.`;
 
 const ligneMouvement = (m) => {

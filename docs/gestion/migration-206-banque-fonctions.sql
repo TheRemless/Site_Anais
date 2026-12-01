@@ -114,8 +114,10 @@ begin
   if (r.cible in ('paiement', 'commission', 'apport') and m.montant < 0) or (r.cible in ('net', 'depense', 'salaire') and m.montant > 0) then
     raise exception 'Cette sorte de rapprochement ne va pas dans le sens du mouvement' using errcode = '22023';
   end if;
-  -- Une fiche ne s'explique pas au-delà de son montant, tous mouvements confondus.
+  -- Une fiche ne s'explique pas au-delà de son montant, tous mouvements confondus. Le droit de la voir est vérifié d'abord : le montant
+  -- d'une fiche qu'on ne voit pas ne se devine pas par le message d'erreur.
   if r.cible in ('paiement', 'net', 'commission') and v_cible is not null then
+    v_entite := banque_cible_visible(m.organisation_id, r.cible, v_cible);
     v_total := case r.cible
       when 'paiement' then (select montant from paiements where id = v_cible)
       when 'net' then (select coalesce(net_paye, net_prevu) from reservations_nets where id = v_cible)

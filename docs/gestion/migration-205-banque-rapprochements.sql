@@ -69,8 +69,11 @@ grant select on banque_questions to authenticated;
 
 drop policy if exists "banque : lire les rapprochements" on banque_rapprochements;
 create policy "banque : lire les rapprochements" on banque_rapprochements for select to authenticated using (banque_peut(entite_id, 'banque.voir'));
+-- Les questions de l'IA peuvent citer un client ou un partenaire : elles ne se lisent qu'avec « banque.rapprocher » (qui y répond) et
+-- « finances.voir » dans l'entreprise du compte (décision de masquage du 01.12.2026).
 drop policy if exists "banque : lire les questions" on banque_questions;
-create policy "banque : lire les questions" on banque_questions for select to authenticated using (banque_peut(entite_id, 'banque.voir'));
+create policy "banque : lire les questions" on banque_questions for select to authenticated
+  using (banque_peut(entite_id, 'banque.rapprocher') and a_permission(entite_id, 'finances.voir'));
 
 -- Les rapprochements d'un import, pour l'écran. Lecture : « banque.voir » sur l'entreprise de l'import. Libellé et raison ne sont rendus
 -- qu'à qui voit la cible : « finances.voir » pour un paiement client, « partenaires.nets » pour un net ou une commission, dans
@@ -83,7 +86,9 @@ returns table (id uuid, mouvement_id uuid, lot uuid, cible text, cible_id uuid, 
 language sql stable security definer set search_path = public, pg_temp as $$
   select r.id, r.mouvement_id, r.lot, r.cible, r.cible_id, r.cible_entite_id, r.montant, r.categorie,
          case when v.voit then r.libelle else '' end, r.apprendre, r.origine, r.confiance,
-         case when v.voit then r.raison else '' end, r.statut, r.propose_le, r.decide_le, not v.voit
+         -- La raison est écrite par l'IA et peut nommer quelqu'un : pour les sortes sans fiche, elle demande « finances.voir » dans
+         -- l'entreprise du compte.
+         case when v.voit and (r.cible in ('paiement', 'net', 'commission') or a_permission(i.entite_id, 'finances.voir')) then r.raison else '' end, r.statut, r.propose_le, r.decide_le, not v.voit
     from banque_imports i
     join banque_mouvements m on m.import_id = i.id
     join banque_rapprochements r on r.mouvement_id = m.id

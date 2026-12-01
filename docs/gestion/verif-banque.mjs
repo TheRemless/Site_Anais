@@ -166,6 +166,8 @@ ok(r.ok && (await un("select statut from banque_mouvements where id = $1", [VIR]
 
 // Question et réponse.
 const Q = (await un("insert into banque_questions (organisation_id, entite_id, import_id, mouvements, question, choix) values ($1, $2, $3, $4, 'À qui est ce compte ?', '[]') returning id", [Z, SECRET, IMP, [DEP2]])).id;
+ok((await essaie(lecteur, "select count(*)::int n from banque_questions")).rows[0].n === 0, "les questions (qui peuvent nommer un client) ne se lisent pas avec « banque.voir » seul");
+ok((await essaie(admin, "select count(*)::int n from banque_questions")).rows[0].n === 1, "l'administratrice lit la question");
 r = await essaie(lecteur, "select banque_repondre($1, 'Compte de l''associée')", [Q]);
 ok(!r.ok, "« banque.voir » seul ne répond pas");
 r = await essaie(comptable, "select banque_repondre($1, 'Compte de l''associée')", [Q]);
