@@ -305,9 +305,9 @@ export function promptRapprochement({ mouvements, candidats, connues = [], compt
   blocs.push(`NETS DES PARTENAIRES (N)\n${candidats.N.map((n) => `${n.ref} | service ${n.date_service || "?"} | ${montantTexte(n.libreC)} | ${n.paye_le ? `payé le ${n.paye_le}` : "pas encore marqué payé"} | ${n.partenaire || ""} | ${n.prestation || ""} | ${n.dossier || ""}`).join("\n") || "aucun"}`);
   blocs.push(`COMMISSIONS DES PARTENAIRES (C)\n${candidats.C.map((c) => `${c.ref} | service ${c.date_service || "?"} | ${montantTexte(c.libreC)} | ${c.commission_recue_le ? `reçue le ${c.commission_recue_le}` : "attendue"} | ${c.partenaire || ""} | ${c.prestation || ""} | ${c.dossier || ""}`).join("\n") || "aucune"}`);
   // Les comptes des fiches partenaires aussi (quatre derniers chiffres) : un compte reconnu par les règles n'est pas « inconnu » pour l'IA
-  // (défaut du 01.12.2026). Seuls ceux qui apparaissent dans les mouvements envoyés.
-  const finsEnvoyees = new Set(mouvements.map((m) => finCompte((m.contrepartie || {}).compte)).filter(Boolean));
-  const deFiches = comptesPartenaires.flatMap((p) => String(p.chiffres || "").split(/\s+/).filter((n) => n.length >= 6 && finsEnvoyees.has(finCompte(n))).map((n) => `compte ${finCompte(n)} = partenaire (${p.partenaire || "?"}, numéro de sa fiche)`));
+  // (défaut du 01.12.2026). Seuls ceux des mouvements envoyés, reconnus comme la règle 6 (jusqu'à dix derniers chiffres, six au moins).
+  const comptesEnvoyes = [...new Set(mouvements.map((m) => chiffres((m.contrepartie || {}).compte)).filter((c) => c.length >= 6))];
+  const deFiches = comptesPartenaires.flatMap((p) => comptesEnvoyes.filter((c) => String(p.chiffres || "").split(/\s+/).some((n) => n.length >= 6 && n.endsWith(c.slice(-Math.min(10, c.length))))).map((c) => `compte ${finCompte(c)} = partenaire (${p.partenaire || "?"}, numéro de sa fiche)`));
   const lignesConnues = [...connues.filter((k) => k.categorie !== "salaires").map((k) => `${k.compte ? `compte ${finCompte(k.compte)}` : `nom « ${k.nom_cle} »`} = ${k.genre}${k.libelle ? ` (${k.libelle})` : ""}${k.categorie ? `, catégorie ${k.categorie}` : ""}`), ...new Set(deFiches)];
   blocs.push(`CONTREPARTIES CONNUES\n${lignesConnues.join("\n") || "aucune"}`);
   blocs.push(`CATÉGORIES DE DÉPENSES\n${categories.map((c) => `${c.cle} = ${c.libelle}`).join("\n")}`);

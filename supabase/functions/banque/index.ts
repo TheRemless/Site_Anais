@@ -363,8 +363,9 @@ Deno.serve(async (req) => {
       await admin.from("banque_mouvements").update({ statut: "propose" }).eq("organisation_id", compte.organisation_id).in("id", [...new Set(lignes.map((l) => l.mouvement_id))]).eq("statut", "a_expliquer");
     }
     // Une nouvelle réponse de l'IA remplace ses questions ouvertes, même quand elle n'en pose plus (un compte appris entre-temps ne
-    // reste pas « inconnu » dans une ancienne question, défaut du 01.12.2026).
-    if (avecIa && (statutIa === "ok" || !restants.length)) {
+    // reste pas « inconnu » dans une ancienne question, défaut du 01.12.2026). Seules celles dont toutes les lignes lui ont été envoyées.
+    if (statutIa === "ok") {
+      const envoyes = new Set(restants.slice(0, MAX_MOUVEMENTS_IA).map((m: any) => m.id));
       // Les questions sur une ligne masquée à cette personne (salaires, migration 213) restent ouvertes pour qui les voit.
       const [masques, ouvertes] = await Promise.all([
         sb.rpc("banque_masques_liste"),
@@ -372,7 +373,7 @@ Deno.serve(async (req) => {
       ]);
       if (masques.error || ouvertes.error) return { erreur: "base", statut: 500 };
       const cachees = new Set((masques.data || []) as string[]);
-      const aFermer = (ouvertes.data || []).filter((q: any) => !q.mouvements.some((m: string) => cachees.has(m))).map((q: any) => q.id);
+      const aFermer = (ouvertes.data || []).filter((q: any) => !q.mouvements.some((m: string) => cachees.has(m)) && q.mouvements.every((m: string) => envoyes.has(m))).map((q: any) => q.id);
       if (aFermer.length) {
         const fermees = await admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).in("id", aFermer);
         if (fermees.error) return { erreur: "base", statut: 500 };

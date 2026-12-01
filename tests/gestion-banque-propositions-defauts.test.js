@@ -34,3 +34,20 @@ test("défaut 5 : un compte reconnu par la fiche d'un partenaire est donné à l
   assert.match(texte, /CONTREPARTIES CONNUES\n(.*\n)*compte …5907 = partenaire \(Bateaux Essai, numéro de sa fiche\)/);
   assert.ok(!texte.includes("1230005907"), "le numéro complet ne part pas");
 });
+
+test("défaut 5, revue : un compte dont seuls les quatre derniers chiffres ressemblent à une fiche n'est pas annoncé connu", async () => {
+  const { preparerCandidats, promptRapprochement } = await R();
+  const { messages } = promptRapprochement({
+    mouvements: [{ ref: "M1", date: "2026-11-22", montant: 200, contrepartie: { compte: "9990005907" } }],
+    candidats: preparerCandidats({}),
+    comptesPartenaires: [{ partenaire_id: "pa1", partenaire: "Bateaux Essai", chiffres: "1230005907" }],
+  });
+  assert.ok(!messages[0].content.includes("numéro de sa fiche"));
+});
+
+test("défaut 5, revue : seules les questions dont toutes les lignes sont parties à l'IA se ferment", () => {
+  const fs = require("node:fs");
+  const index = fs.readFileSync(require.resolve("../supabase/functions/banque/index.ts"), "utf8");
+  assert.match(index, /if \(statutIa === "ok"\) \{\n\s+const envoyes = new Set\(restants\.slice\(0, MAX_MOUVEMENTS_IA\)/);
+  assert.match(index, /q\.mouvements\.every\(\(m: string\) => envoyes\.has\(m\)\)/);
+});
