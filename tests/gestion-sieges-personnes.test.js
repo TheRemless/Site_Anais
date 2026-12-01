@@ -70,6 +70,10 @@ test("le nombre de sièges est lu par type", () => {
     ["baby seat x 3 days", 0, 1],
     ["siège enfant x 2 jours", 1, 0],
     ["No baby seat? We need one", 0, 1],
+    // Une liste « siège nombre siège nombre » : chaque nombre suit son siège.
+    ["child seat 2 baby seat 1", 2, 1],
+    ["baby seat 1 child seat 3", 3, 1],
+    ["2 child seats 3 baby seats", 2, 3],
     // La même demande répétée ne s'additionne pas.
     ["1 baby seat please. Is the baby seat free?", 0, 1],
     ["2 child seats. So 2 child seats, thanks", 2, 0],

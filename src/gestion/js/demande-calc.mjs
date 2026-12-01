@@ -329,10 +329,14 @@ const SIEGE_NOMBRE = `\\d{1,2}|a|an|${Object.keys(NOMBRES).join("|")}`;
 const SIEGE_APRES = `(\\d{1,2})(?![\\d:.h/])(?!\\s*(?:${UNITES_PERSONNES}|days?|nights?|jours?|nuits?)\\b)`;
 // Le nombre écrit avant reste sur sa ligne et n'est pas celui du libellé précédent (« Child seats: 2 Baby seats: 1 »).
 const SIEGE_PAS_APRES_LIBELLE = `(?<!\\b(?:seats?|${UNITES_PERSONNES})[^\\S\\n]*:[^\\S\\n]*)`;
+// Une liste « child seat 2 baby seat 1 » : quand le premier siège n'a pas de nombre devant, chaque nombre suit son siège.
+const SIEGE_PAIRE = `(?:${SIEGE_BEBE}|${SIEGE_ENFANT})[^\\S\\n]+\\d{1,2}(?![\\d:.h/])`;
+const SIEGE_LISTE = `(?<!(?:\\d|\\ba|\\ban|\\bun|\\bune)[^\\S\\n]*(?:x[^\\S\\n]*)?)\\b(?:${SIEGE_PAIRE})(?:[^\\S\\n]+(?:${SIEGE_PAIRE}))+`;
+const listeDeSieges = (t) => t.replace(new RegExp(SIEGE_LISTE, "g"), (liste) => liste.replace(new RegExp(`(${SIEGE_BEBE}|${SIEGE_ENFANT})[^\\S\\n]+(\\d{1,2})`, "g"), "$1: $2,"));
 // `t` : le texte sans accents, en minuscules. Rend { enfant, bebe, reste } ; `reste` est le texte sans les sièges. La même demande répétée
 // (« 2 child seats… so 2 child seats ») compte une fois, deux mots différents s'additionnent (« 1 child seat and 1 booster »).
 function lireSieges(t) {
-  let reste = t;
+  let reste = listeDeSieges(t);
   const lire = (phrase) => {
     const re = new RegExp(`(?:\\b(${SIEGE_REFUS})\\s+(?:(?:a|an|any|the)\\s+)?)?(?:${SIEGE_PAS_APRES_LIBELLE}\\b(${SIEGE_NOMBRE})(?:[^\\S\\n]*x[^\\S\\n]*|[^\\S\\n]+))?\\b(${phrase})(?![a-z])(\\s*(?::\\s*(?:no|none)\\b|(?:(?:is|are)\\s+)?not\\s+(?:needed|required)))?(?:[^\\S\\n]*(?::|x)[^\\S\\n]*${SIEGE_APRES})?`, "g");
     const nombres = new Map();
