@@ -147,7 +147,7 @@ const COMPTES = ["admin", "employe", "partenaireCompte"];
 await db.exec("set session_replication_role = replica");
 for (const org of ["A", "B"]) {
   const o = O[org];
-  await inserer("organisations", { id: o.org, nom: `ZZ${org} organisation`, options: ["whatsapp", "assistant"] });
+  await inserer("organisations", { id: o.org, nom: `ZZ${org} organisation`, options: ["whatsapp", "assistant", "banque"] });
   for (const c of COMPTES) {
     await db.exec(`insert into auth.users (id, email) values ('${o[c]}', 'zz${org.toLowerCase()}-${c.toLowerCase()}@test')`);
     await inserer("profils", { user_id: o[c], email: `zz${org.toLowerCase()}-${c.toLowerCase()}@test`, nom: `ZZ${org} ${c}`, actif: true, super_admin: c === "admin", organisation_id: o.org });

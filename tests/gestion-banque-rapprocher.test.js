@@ -1,0 +1,190 @@
+// Module Banque : rapprochement (règles du code, contrôle de la réponse de Claude), lecture d'un relevé PDF remise dans la grille de
+// l'export, et logique de l'écran (statuts, lot sûr, lien vers la fiche de salaire, synthèse du mois, export CSV).
+// Données inventées.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const R = () => import("../supabase/functions/banque/rapprocher.js");
+const PDF = () => import("../supabase/functions/banque/pdf.js");
+const REL = () => import("../supabase/functions/banque/releve.js");
+const CALC = () => import("../src/gestion/js/banque-calc.mjs");
+
+const CATEGORIES = [{ cle: "frais_bancaires", libelle: "Frais bancaires" }, { cle: "honoraires_fiduciaire", libelle: "Honoraires fiduciaire" }, { cle: "salaires", libelle: "Salaires" }, { cle: "divers", libelle: "Divers" }];
+const mvt = (id, montant, contrepartie = {}, extra = {}) => ({ id, rang: Number(id.slice(1)), date: "2026-03-10", heure: "10:00", code: montant > 0 ? "IORSDT" : "IORSWT", description: "essai", montant, contrepartie, ...extra });
+
+async function candidats() {
+  const { preparerCandidats } = await R();
+  return preparerCandidats({
+    paiements: [
+      { id: "p1", entite_id: "e2", entreprise: "Agence", date: "2026-03-08", montant: 1500, moyen: "especes", dossier: "D-1", client: "Client Un", client_id: "c1" },
+      { id: "p2", entite_id: "e2", entreprise: "Agence", date: "2026-03-09", montant: 250, moyen: "especes", dossier: "D-2", client: "Client Deux", client_id: "c2" },
+      { id: "p3", entite_id: "e2", entreprise: "Agence", date: "2026-03-09", montant: 150, moyen: "especes", dossier: "D-3", client: "Client Trois", client_id: "c3" },
+      { id: "p4", entite_id: "e2", entreprise: "Agence", date: "2026-03-01", montant: 600, moyen: "virement", dossier: "D-4", client: "Client Quatre", client_id: "c4" },
+    ],
+    nets: [{ id: "n1", entite_id: "e1", partenaire: "Bateaux Essai", partenaire_id: "pa1", prestation: "Tour", dossier: "D-5", date_service: "2026-03-06", net_prevu: 1000, net_paye: 1000, paye_le: "2026-03-06" }],
+    commissions: [{ id: "n2", entite_id: "e1", partenaire: "Bateaux Essai", partenaire_id: "pa1", prestation: "Tour", dossier: "D-6", date_service: "2026-03-02", commission_prevue: 300 }],
+    deja: new Map([["p4", 60000]]),
+  });
+}
+
+test("candidats : références courtes, montant libre, cible déjà rapprochée en entier écartée", async () => {
+  const c = await candidats();
+  assert.deepEqual(c.P.map((p) => p.ref), ["P1", "P2", "P3"]);
+  assert.equal(c.parRef.get("N1").id, "n1");
+  assert.equal(c.parId.get("n2").ref, "C1");
+  assert.equal(c.P[0].libreC, 150000);
+});
+
+test("règles : frais en dépense, client connu, partenaire reconnu par le numéro de sa fiche ; le reste part à l'IA", async () => {
+  const { reglesDuCode } = await R();
+  const c = await candidats();
+  const mouvements = [
+    mvt("m1", 1500, { banque: "014", compte: "7000000001" }),
+    mvt("m2", -1000, { compte: "7000000002", nom: "PERSONNE PHYSIQUE" }),
+    mvt("m3", -5, { frais: true }, { frais_de: "m2" }),
+    mvt("m4", 400, { banque: "014", compte: "7000000009" }),
+    mvt("m5", -3500, { compte: "7000000003", nom: "CABINET ESSAI" }),
+  ];
+  const connues = [
+    { banque: "014", compte: "7000000001", nom_cle: "", genre: "client", client_id: "c1", categorie: "", libelle: "" },
+    { banque: "", compte: "7000000003", nom_cle: "", genre: "fiduciaire", categorie: "", libelle: "Cabinet" },
+  ];
+  const { propositions, restants } = reglesDuCode({ mouvements, candidats: c, connues, comptesPartenaires: [{ partenaire_id: "pa1", partenaire: "Bateaux Essai", chiffres: "0017000000002" }], categories: CATEGORIES });
+  const par = Object.fromEntries(propositions.map((p) => [p.mouvement_id, p]));
+  assert.deepEqual(par.m1.parts.map((x) => [x.type, x.cible_id, x.montant]), [["paiement", "p1", 1500]]);
+  assert.match(par.m1.parts[0].libelle, /Client Un · D-1 · paiement du 08\.03\.2026/);
+  assert.deepEqual(par.m2.parts.map((x) => [x.type, x.cible_id]), [["net", "n1"]]);
+  assert.equal(par.m2.apprendre.partenaire_id, "pa1");
+  assert.deepEqual(par.m3.parts.map((x) => [x.type, x.categorie, x.montant]), [["depense", "frais_bancaires", 5]]);
+  assert.equal(par.m3.origine, "regle");
+  assert.deepEqual(par.m5.parts.map((x) => [x.type, x.categorie]), [["depense", "honoraires_fiduciaire"]]);
+  assert.deepEqual(restants.map((m) => m.id), ["m4"]);
+});
+
+test("réponse de l'IA : plusieurs parts acceptées, références inventées, mauvais sens, somme trop forte et cible prise deux fois écartées", async () => {
+  const { validerRapprochement } = await R();
+  const c = await candidats();
+  const mouvements = [mvt("m1", 400), mvt("m2", -200), mvt("m3", 300), mvt("m4", 100), mvt("m5", 250)].map((m, i) => ({ ...m, ref: `M${i + 1}` }));
+  const valeur = {
+    propositions: [
+      { mouvement: "M1", parts: [{ type: "paiement", cible: "P2", montant: 250, categorie: "" }, { type: "paiement", cible: "P3", montant: 150, categorie: "" }], genre: "associe", confiance: 85, raison: "Deux paiements en espèces, compte 7000000099." },
+      { mouvement: "M2", parts: [{ type: "paiement", cible: "P1", montant: 200, categorie: "" }], genre: "", confiance: 50, raison: "sens faux" },
+      { mouvement: "M3", parts: [{ type: "commission", cible: "C9", montant: 300, categorie: "" }], genre: "partenaire", confiance: 60, raison: "inventée" },
+      { mouvement: "M4", parts: [{ type: "apport", cible: "", montant: 150, categorie: "" }], genre: "associe", confiance: 30, raison: "trop" },
+      { mouvement: "M5", parts: [{ type: "paiement", cible: "P2", montant: 250, categorie: "" }], genre: "client", confiance: 70, raison: "déjà pris par M1" },
+      { mouvement: "M9", parts: [], genre: "", confiance: 0, raison: "" },
+    ],
+    questions: [{ mouvements: ["M4", "M99"], question: "À qui est le compte 7000000099 ?", choix: ["Un client", "L'associée"] }, { mouvements: [], question: "Rien", choix: [] }],
+  };
+  const v = validerRapprochement(valeur, { mouvements, candidats: c, categories: CATEGORIES });
+  assert.equal(v.propositions.length, 1);
+  assert.deepEqual(v.propositions[0].parts.map((p) => [p.cible_id, p.montant]), [["p2", 250], ["p3", 150]]);
+  assert.equal(v.propositions[0].raison.includes("7000000099"), false, "aucun numéro de compte complet n'est gardé");
+  assert.deepEqual(v.ecartes.map((e) => e.raison).sort(), ["cible", "cible_deja_prise", "mouvement", "question", "sens", "somme"]);
+  assert.equal(v.questions.length, 1);
+  assert.deepEqual(v.questions[0].mouvements, ["m4"]);
+  assert.equal(v.questions[0].question, "À qui est le compte … ?");
+});
+
+test("appel : Claude Opus 5.5, sortie JSON imposée, repli en cas de refus, prompt mis en cache ; refus et coupure lus avant le contenu", async () => {
+  const { parametresAppel, promptRapprochement, lireReponse, ligneJournal } = await R();
+  const c = await candidats();
+  const p = promptRapprochement({ mouvements: [{ ...mvt("m1", 400, { compte: "7000000009" }), ref: "M1" }], candidats: c, categories: CATEGORIES, devise: "THB", periode: "2026-03" });
+  assert.match(p.messages[0].content, /M1 \| 2026-03-10 10:00 \| \+400\.00 \| IORSDT \| compte …0009/);
+  assert.ok(!p.messages[0].content.includes("7000000009"), "le compte part masqué");
+  const a = parametresAppel(p);
+  assert.equal(a.model, "claude-opus-5-5");
+  assert.equal(a.output_config.format.type, "json_schema");
+  assert.equal(a.fallbacks, "default");
+  assert.equal(a.system[0].cache_control.type, "ephemeral");
+  assert.equal("thinking" in a, false);
+  assert.deepEqual(lireReponse({ stop_reason: "refusal", content: [] }), { ok: false, statut: "refus" });
+  assert.deepEqual(lireReponse({ stop_reason: "max_tokens", content: [] }), { ok: false, statut: "coupe" });
+  assert.deepEqual(lireReponse({ stop_reason: "end_turn", content: [{ type: "text", text: "{\"propositions\":[],\"questions\":[]}" }] }).valeur, { propositions: [], questions: [] });
+  const j = ligneJournal({ userId: "u", entiteId: "e", usage: "banque", statut: "ok", message: { model: "claude-opus-5-5", usage: { input_tokens: 1_000_000, output_tokens: 100_000 } }, dureeMs: 12 });
+  assert.equal(j.cout_estime_usd, 6);
+  assert.equal(j.usage, "banque");
+});
+
+test("PDF : la lecture de Claude revient dans la grille de l'export et passe les mêmes contrôles", async () => {
+  const { grilleDepuisPdf, parametresPdf } = await PDF();
+  const { lireReleve, controlerReleve, bloquants } = await REL();
+  const lu = {
+    nom: "SOCIETE ESSAI", numero: "111-1-11123-4", type: "Savings", devise: "THB", periode: "03/2026", demande_le: "01/04/2026", solde_debut: "1,000.00", solde_fin: "1,695.00",
+    total_retraits: { nombre: 2, montant: "1,005.00" }, total_depots: { nombre: 1, montant: "1,700.00" },
+    mouvements: [
+      { date: "02/03/2026 09:10", code: "IORSDT", description: "014-7000000001", retrait: "", depot: "1,700.00", taxe: "0.00", solde: "2,700.00", canal: "-" },
+      { date: "06/03/2026 10:02", code: "IORSWT", description: "TR to 7000000002 ESSAI 20260306005000000001", retrait: "1,000.00", depot: "", taxe: "0.00", solde: "1,700.00", canal: "Krungthai Business" },
+      { date: "06/03/2026 10:02", code: "IORSFE", description: "Transaction Fee", retrait: "5.00", depot: "", taxe: "0.00", solde: "1,695.00", canal: "Krungthai Business" },
+    ],
+  };
+  const r = lireReleve(grilleDepuisPdf(lu));
+  assert.deepEqual(r.mouvements.map((m) => m.montant), [170000, -100000, -500]);
+  assert.deepEqual(bloquants(controlerReleve(r, { compte: { numero: "111-1-11123-4", devise: "THB" } })), []);
+  // Une ligne mal recopiée fait échouer les contrôles : rien n'est enregistré.
+  lu.mouvements[1].retrait = "1,100.00";
+  assert.ok(bloquants(controlerReleve(lireReleve(grilleDepuisPdf(lu)), { compte: { numero: "111-1-11123-4", devise: "THB" } })).length > 0);
+  const p = parametresPdf("JVBERi0=", "claude-opus-5-5");
+  assert.equal(p.messages[0].content[0].type, "document");
+});
+
+test("écran : lot sûr, lien vers la fiche de salaire (contrat avec le module Salaires), CSV sans formule", async () => {
+  const { propositionsParMouvement, lotsSurs, lienSalaire, csvMois, syntheseMois, compteParStatut } = await CALC();
+  const rp = [
+    { mouvement_id: "m1", lot: "l1", statut: "propose", confiance: 92, cible: "paiement", montant: 100 },
+    { mouvement_id: "m1", lot: "l2", statut: "propose", confiance: 40, cible: "apport", montant: 100 },
+    { mouvement_id: "m2", lot: "l3", statut: "propose", confiance: 70, cible: "net", montant: 50 },
+    { mouvement_id: "m3", lot: "l4", statut: "valide", cible: "depense", montant: 5, categorie: "frais_bancaires", libelle: "=SOMME(A1)" },
+  ];
+  const par = propositionsParMouvement(rp);
+  assert.deepEqual(par.get("m1").map((l) => l.lot), ["l1", "l2"]);
+  assert.deepEqual(lotsSurs(par), ["l1"]);
+  assert.equal(lienSalaire({ id: "abc-1", date: "2026-11-30", montant: -15000 }), "#/salaires/nouveau?mouvement=abc-1&date=2026-11-30&montant=15000");
+  assert.equal(lienSalaire({ id: "x", date: "2026-11-30", montant: -1234.5 }), "#/salaires/nouveau?mouvement=x&date=2026-11-30&montant=1234.50");
+  assert.equal(lienSalaire({ id: "x", date: "2026-11-30", montant: -15000 }, 5), "#/salaires/nouveau?mouvement=x&date=2026-11-30&montant=15000&frais=5");
+  const mouvements = [
+    { id: "m1", rang: 1, date: "2026-03-01", heure: "10:00", description: "dépôt", montant: 100, solde: 100, statut: "propose" },
+    { id: "m3", rang: 2, date: "2026-03-02", heure: "10:00", description: "frais", montant: -5, solde: 95, statut: "rapproche" },
+  ];
+  const csv = csvMois({ mouvements, rapprochements: rp, categories: CATEGORIES });
+  assert.ok(csv.startsWith("﻿"));
+  assert.match(csv, /;'=SOMME\(A1\);Frais bancaires/);
+  assert.match(csv, /;-5\.00;95\.00;/, "un montant négatif reste un nombre");
+  const s = syntheseMois({ imp: { solde_debut: 0, solde_fin: 95 }, mouvements, rapprochements: rp, depenses: [{ categorie: "frais_bancaires", montant: 5, moyen: "banque", piece: null }, { categorie: "divers", montant: 20, moyen: "especes", piece: null }], categories: CATEGORIES });
+  assert.equal(s.restant, 1);
+  assert.equal(s.pret, false);
+  assert.deepEqual(s.categories.map((c) => [c.cle, c.sans_piece]), [["divers", 1], ["frais_bancaires", 0]]);
+  assert.deepEqual(compteParStatut(mouvements), { rapproche: 1, propose: 1, a_expliquer: 0, ignore: 0 });
+});
+
+test("refus : une proposition déjà refusée n'est refaite ni par les règles ni par l'IA, et le prompt la cite", async () => {
+  const { reglesDuCode, validerRapprochement, promptRapprochement, cleRefus } = await R();
+  const c = await candidats();
+  const connues = [{ banque: "014", compte: "7000000001", nom_cle: "", genre: "client", client_id: "c1", categorie: "", libelle: "" }];
+  const refusees = new Set([cleRefus("m1", "paiement", "p1")]);
+  const r = reglesDuCode({ mouvements: [mvt("m1", 1500, { banque: "014", compte: "7000000001" })], candidats: c, connues, categories: CATEGORIES, refusees });
+  assert.equal(r.propositions.length, 0);
+  assert.deepEqual(r.restants.map((m) => m.id), ["m1"]);
+  assert.equal(r.utilise.size, 0, "un paiement non proposé reste libre");
+  const mouvements = [{ ...mvt("m1", 1500), ref: "M1" }];
+  const v = validerRapprochement({ propositions: [{ mouvement: "M1", parts: [{ type: "paiement", cible: "P1", montant: 1500, categorie: "" }], genre: "client", confiance: 90, raison: "" }], questions: [] }, { mouvements, candidats: c, categories: CATEGORIES, refusees });
+  assert.deepEqual(v.ecartes.map((e) => e.raison), ["deja_refusee"]);
+  assert.match(promptRapprochement({ mouvements, candidats: c, categories: CATEGORIES, refusees }).messages[0].content, /DÉJÀ REFUSÉ PAR LA PERSONNE[^\n]*\nM1 : paiement P1/);
+});
+
+test("règles : le numéro du partenaire est cherché dans chaque numéro de sa fiche, pas seulement le dernier", async () => {
+  const { reglesDuCode } = await R();
+  const c = await candidats();
+  const r = reglesDuCode({ mouvements: [mvt("m2", -1000, { compte: "7000000002" })], candidats: c, comptesPartenaires: [{ partenaire_id: "pa1", chiffres: "0017000000002 0812345678" }], categories: CATEGORIES });
+  assert.deepEqual(r.propositions.map((p) => p.parts[0].cible_id), ["n1"]);
+});
+
+test("PDF : le sceau de la lecture ne vaut que pour la même clé, le même fichier et la même grille", async () => {
+  const { sceller } = await import("../supabase/functions/banque/secret.js");
+  const cle = require("node:crypto").randomBytes(32).toString("base64");
+  const a = await sceller(cle, "empreinte|[[\"a\"]]");
+  assert.match(a, /^[0-9a-f]{64}$/);
+  assert.equal(await sceller(cle, "empreinte|[[\"a\"]]"), a);
+  assert.notEqual(await sceller(cle, "empreinte|[[\"b\"]]"), a);
+  assert.notEqual(await sceller(require("node:crypto").randomBytes(32).toString("base64"), "empreinte|[[\"a\"]]"), a);
+});
