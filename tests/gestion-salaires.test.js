@@ -21,9 +21,9 @@ test("droits : deux droits, gérer suppose voir, aucun rôle de départ autre qu
 
 test("route du module Banque : paramètres lus, valeurs illisibles ignorées et signalées", () => {
   const r = lireParametres(`#/salaires/nouveau?mouvement=${MOUVEMENT}&date=2026-11-30&montant=1234.56&frais=5`);
-  assert.deepEqual(r, { mouvement: MOUVEMENT, date: "2026-11-30", montant: 1234.56, frais: 5, remplace: null, ignores: [] });
+  assert.deepEqual(r, { mouvement: MOUVEMENT, date: "2026-11-30", montant: 1234.56, frais: 5, devise: null, remplace: null, ignores: [] });
   assert.equal(lireParametres("#/salaires/nouveau?montant=-1234.5").montant, 1234.5, "une sortie d'argent écrite en négatif");
-  assert.deepEqual(lireParametres("#/salaires/nouveau"), { mouvement: null, date: null, montant: null, frais: null, remplace: null, ignores: [] });
+  assert.deepEqual(lireParametres("#/salaires/nouveau"), { mouvement: null, date: null, montant: null, frais: null, devise: null, remplace: null, ignores: [] });
   const faux = lireParametres("#/salaires/nouveau?mouvement=abc&date=2026-02-30&montant=0&frais=x");
   assert.deepEqual(faux.ignores.sort(), ["date", "frais", "montant", "mouvement"]);
   assert.ok(faux.mouvement === null && faux.date === null && faux.montant === null);

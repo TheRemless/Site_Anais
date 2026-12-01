@@ -13,7 +13,7 @@ import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import {
   STATUTS_MOUVEMENT, TYPES_PART, TYPES_ENTREE, TYPES_SORTIE, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
-  lienSalaire, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE,
+  lienSalaire, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
 } from "../banque-calc.mjs";
 
 const CSS = "css/banque.css";
@@ -71,14 +71,18 @@ export async function vueBanque() {
     return racine;
   }
   const ici = ecran.comptes.filter((c) => c.entite_id === etat.entiteId && c.actif);
-  if (!ecran.compteId || !ici.some((c) => c.id === ecran.compteId)) ecran.compteId = (ici[0] || {}).id || null;
+  const premierCompte = () => (ecran.comptes.find((c) => c.entite_id === etat.entiteId && c.actif) || {}).id || null;
+  if (!ecran.compteId || !ici.some((c) => c.id === ecran.compteId)) ecran.compteId = premierCompte();
   const compte = () => ecran.comptes.find((c) => c.id === ecran.compteId) || null;
   const devise = () => (compte() || {}).devise || "";
   const argent = (n) => formatMontant(n, devise());
   const enCentiemes = (c) => argent(c / 100);
 
-  const adresse = () => `#/banque?compte=${ecran.compteId}&mois=${ecran.periode}&vue=${ecran.onglet}`;
+  const adresse = () => adresseBanque(ecran);
   const changerAdresse = () => history.replaceState(history.state, "", adresse());
+  // Compte pris par défaut (adresse sans compte, ou compte disparu) : l'adresse le dit aussitôt.
+  if (ecran.compteId && params.get("compte") !== ecran.compteId && location.hash.startsWith("#/banque")) changerAdresse();
+  const lisible = (texte) => datesLisibles(texte, formatDate);
 
   async function charger() {
     if (!ecran.compteId) return;
@@ -252,7 +256,7 @@ export async function vueBanque() {
       { class: "banque-explique" },
       h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
-        salaire && moduleActif("salaires") && peut("salaires.gerer") ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0)) }, tr("Créer la fiche de salaire")) : null,
+        salaire && moduleActif("salaires") && peut("salaires.gerer") ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise()) }, tr("Créer la fiche de salaire")) : null,
         ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer(tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }
@@ -273,7 +277,7 @@ export async function vueBanque() {
       { class: `banque-proposition${rang ? " autre" : ""}` },
       h("div", { class: "banque-proposition-tete" }, coche, h("span", { class: "banque-origine" }, origine), p.confiance !== null && p.confiance !== undefined ? h("span", { class: `banque-confiance${p.confiance >= 80 ? " forte" : ""}` }, tr("confiance {n} %", { n: p.confiance })) : null),
       h("ul", null, p.parts.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
-      p.raison ? h("p", { class: "banque-raison" }, p.raison) : null,
+      p.raison ? h("p", { class: "banque-raison" }, lisible(p.raison)) : null,
       agit
         ? h("div", { class: "banque-mvt-actions" },
           h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
@@ -387,12 +391,12 @@ export async function vueBanque() {
         return h(
           "article",
           { class: `banque-question ${q.statut}` },
-          h("p", { class: "banque-question-texte" }, q.question),
+          h("p", { class: "banque-question-texte" }, lisible(q.question)),
           h("ul", { class: "banque-question-mvts" }, mvts.map((m) => h("li", null, formatDate(m.date), " ", h("strong", null, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`), " ", h("span", null, (m.contrepartie || {}).nom || ((m.contrepartie || {}).compte ? `${tr("compte")} …${String(m.contrepartie.compte).slice(-4)}` : m.description))))),
           q.statut === "repondue"
-            ? h("p", { class: "banque-reponse" }, icone("coche", 16), q.reponse)
+            ? h("p", { class: "banque-reponse" }, icone("coche", 16), lisible(q.reponse))
             : ecrit
-              ? h("form", { class: "banque-repondre", onsubmit: (e) => (e.preventDefault(), repondre(autre.value)) }, (q.choix || []).map((c) => h("button", { type: "button", class: "secondaire", onclick: () => repondre(c) }, c)), autre, h("button", { type: "submit", class: "principal" }, tr("Répondre")))
+              ? h("form", { class: "banque-repondre", onsubmit: (e) => (e.preventDefault(), repondre(autre.value)) }, (q.choix || []).map((c) => h("button", { type: "button", class: "secondaire", onclick: () => repondre(c) }, lisible(c))), autre, h("button", { type: "submit", class: "principal" }, tr("Répondre")))
               : null
         );
       }),
@@ -513,14 +517,15 @@ export async function vueBanque() {
       if (remplacer) remplacer.onchange = maj;
       if (lu) lu.onchange = maj;
       maj();
-      zone.replaceChildren(
+      // Pas de « null » parmi les enfants : replaceChildren l'écrirait en toutes lettres (défaut du 01.12.2026).
+      zone.replaceChildren(...[
         h("p", { class: "banque-import-titre" }, tr("Relevé de {mois}, compte {compte}, {devise}", { mois: libelleMois(a.periode), compte: a.compte.numero, devise: a.compte.devise })),
         listeControles(a.controles),
         remplacer ? h("label", { class: "case" }, remplacer, tr("Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.")) : null,
         lu ? h("label", { class: "case" }, lu, pluriel(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
         bloque.length ? h("p", { class: "erreur", role: "alert" }, tr("Un contrôle bloque l'import : le fichier n'est pas enregistré.")) : null,
-        h("div", { class: "actions" }, bouton)
-      );
+        h("div", { class: "actions" }, bouton),
+      ].filter(Boolean));
       async function importer() {
         bouton.disabled = true;
         bouton.setAttribute("aria-busy", "true");
@@ -571,7 +576,7 @@ export async function vueBanque() {
       const banque = h("input", { type: "text", maxlength: 80, required: true });
       const libelle = h("input", { type: "text", maxlength: 80 });
       const numero = h("input", { type: "text", maxlength: 40, required: true, pattern: "[0-9 \\-]{4,40}", inputmode: "numeric" });
-      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: (etat.db.reglages || {}).devise || "" });
+      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === etat.entiteId), ...ecran.comptes], etat.db.reglages) });
       const titulaire = h("input", { type: "text", maxlength: 120 });
       return h("details", { class: "banque-nouveau-compte" }, h("summary", null, tr("Ajouter un compte")),
         h("form", { class: "banque-form", onsubmit: async (e) => {
@@ -590,7 +595,7 @@ export async function vueBanque() {
         h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Ajouter le compte")))));
     };
     dessiner();
-    modal(tr("Comptes bancaires"), liste, { large: true, ferme: () => naviguer(adresse()) });
+    modal(tr("Comptes bancaires"), liste, { large: true, ferme: () => ((ecran.compteId = ecran.compteId || premierCompte()), naviguer(adresse())) });
   }
 
   // ---- Rendu -----------------------------------------------------------------------------------------------------------------
