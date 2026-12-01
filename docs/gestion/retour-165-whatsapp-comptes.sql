@@ -13,6 +13,7 @@ end
 $$;
 
 drop function if exists whatsapp_regler_compte(uuid, text, text, text, uuid[]);
+drop function if exists whatsapp_nommer_entite(uuid, text);
 drop table if exists whatsapp_compte_entites;
 drop table if exists whatsapp_comptes;
 drop table if exists whatsapp_evenements_ignores;

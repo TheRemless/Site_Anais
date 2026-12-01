@@ -65,8 +65,12 @@ create unique index if not exists whatsapp_comptes_profil on whatsapp_comptes (p
 create table if not exists whatsapp_compte_entites (
   compte_id uuid not null references whatsapp_comptes (id) on delete cascade,
   entite_id uuid not null references entites (id) on delete cascade,
+  -- Nom court de l'entreprise dans l'écran WhatsApp (étiquette et filtre), posé par l'éditeur. Montré seulement quand le numéro sert
+  -- plusieurs entreprises (décision de Jérémy du 01.12.2026) ; vide : le nom de l'entreprise.
+  libelle text check (libelle is null or length(btrim(libelle)) between 1 and 30),
   primary key (compte_id, entite_id)
 );
+alter table whatsapp_compte_entites add column if not exists libelle text check (libelle is null or length(btrim(libelle)) between 1 and 30);
 -- Une entreprise n'est servie que par un numéro.
 create unique index if not exists whatsapp_compte_entites_une_fois on whatsapp_compte_entites (entite_id);
 
@@ -196,6 +200,18 @@ end
 $$;
 revoke all on function whatsapp_regler_compte(uuid, text, text, text, uuid[]) from public, anon;
 grant execute on function whatsapp_regler_compte(uuid, text, text, text, uuid[]) to authenticated;
+
+-- L'éditeur pose le nom court d'une entreprise du numéro ('' l'efface).
+create or replace function whatsapp_nommer_entite(p_entite uuid, p_libelle text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
+  update whatsapp_compte_entites set libelle = nullif(btrim(p_libelle), '') where entite_id = p_entite;
+  if not found then raise exception 'Entreprise hors d''un numéro WhatsApp' using errcode = 'P0002'; end if;
+end
+$$;
+revoke all on function whatsapp_nommer_entite(uuid, text) from public, anon;
+grant execute on function whatsapp_nommer_entite(uuid, text) to authenticated;
 
 -- 6. Reprise : un compte sans numéro pour chaque organisation qui a la boîte aujourd'hui, relié aux mêmes entreprises que la migration 58.
 --    C'est la seule lecture de ces deux noms d'entreprise par une migration de ce lot ; la 167 n'en lit plus aucun.

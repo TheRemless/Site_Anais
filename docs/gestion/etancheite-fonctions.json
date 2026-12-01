@@ -1268,6 +1268,13 @@
    "attendu": "libre",
    "temoin": "aucun",
    "pourquoi": "calcul sur la seule valeur passée, aucune donnée lue"
+  },
+  "whatsapp_nommer_entite": {
+   "appel": "select whatsapp_nommer_entite('{A.entite}', 'Pirate')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'; insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
+   "lu": "réservé à l'éditeur (est_plateforme) : une agence ne renomme pas les entreprises de son numéro (migration 165)"
   }
  },
  "hors_base": [

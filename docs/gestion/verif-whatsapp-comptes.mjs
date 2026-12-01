@@ -188,6 +188,9 @@ await D("éditeur", "authenticated", u.editeur, "select * from whatsapp_evenemen
 await D("administratrice A", "authenticated", u.adminA, "select * from whatsapp_fonctions_vues", [], /^refus$/);
 await D("administratrice A", "authenticated", u.adminA, "select * from whatsapp_l10_avant", [], /^refus$/);
 await D("éditeur", "authenticated", u.editeur, "select whatsapp_regler_compte($1, null, null, 'actif', null) is not null x", [O.C], /^lit 1$/);
+await D("administratrice A", "authenticated", u.adminA, "select whatsapp_nommer_entite($1, 'Pirate')", [E.A], /^refus$/);
+await D("éditeur", "authenticated", u.editeur, "select whatsapp_nommer_entite($1, 'Sorties') is null x", [E.A], /^lit 1$/);
+await D("employé A whatsapp.repondre", "authenticated", u.repondA, "select libelle from whatsapp_compte_entites where libelle = 'Sorties'", [], /^lit 1$/);
 await D("clé de service (postgres ici)", "postgres", null, "select profil_messagerie from whatsapp_comptes where organisation_id = $1", [O.B], /^lit 1$/);
 
 // ---- 5. Zwald identique sans et avec la 167 --------------------------------------------------------------------------------------
