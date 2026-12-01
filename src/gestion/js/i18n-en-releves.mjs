@@ -93,6 +93,8 @@ export const EN_RELEVES = {
   "Version {n}, envoyée le {date}": "Version {n}, sent on {date}",
   "Versions envoyées": "Sent versions",
   "devient": "becomes",
+  "La date d'envoi manque": "The sending date is missing",
+  "Rien à mettre sur ce relevé": "Nothing to put on this statement",
   "{champ} :": "{champ}:",
   "non": "no",
   "oui": "yes",

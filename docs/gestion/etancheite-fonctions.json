@@ -178,6 +178,7 @@
    "prefixe": "{marque}",
    "annee": 2026
   },
+  "fiduciaire_releves": {"partenaire_cle": "{marque} partenaire", "mois": "2026-11-01", "version": 1, "contenu": {"partenaire": {"nom": "{marque} partenaire", "adresse": ""}, "lignes": []}},
   "fiduciaire_factures": {
    "type": "facture",
    "cas": "chez_nous",
@@ -598,6 +599,7 @@
    "temoin": "agit",
    "avant": "update dossiers_resume set total = 100, recu = 100, sur_place = 0 where dossier_id = '{A.dossiers}'; update reservations_nets set commission_recue = null, commission_recue_le = null, net_prevu = 10, net_paye = 10, paye_le = '2026-11-20' where reservation_id = '{A.reservations}'; update reservations set partenaire_id = '{A.partenaires}', paye_sur_place = false where id = '{A.reservations}'; update partenaires set contact = jsonb_build_object('adresse', '1 rue') where id = '{A.partenaires}'; delete from fiduciaire_factures where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true)) where entite_id = '{A.entite}'"
   },
+  "envoyer_releves_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select envoyer_releves_fiduciaire(array['{A.fiduciaire_releves}']::uuid[], '2026-11-20')", "attendu": "refus", "temoin": "agit", "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207)"},
   "equipe_de": {
    "appel": "select * from equipe_de('{A.entite}')",
    "attendu": "vide",
@@ -638,6 +640,8 @@
    "attendu": "refus",
    "temoin": "non-vide"
   },
+  "fiduciaire_releve_lignes": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select fiduciaire_releve_lignes('{A.entite}', '2026-11-01')", "attendu": "refus", "temoin": "non-vide", "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"},
+  "fiduciaire_releve_voit": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select fiduciaire_releve_voit('{A.entite}')", "attendu": "vide", "temoin": "non-vide"},
   "fiduciaire_voit": {
    "appel": "select fiduciaire_voit('{A.entite}', '{A.dossiers}')",
    "attendu": "vide",
@@ -907,6 +911,7 @@
    "depuis": "migration-141-agent-envoi-unique.sql",
    "avant": "update agent_conversations set reponse_le = null, reponse_par = null where id = '{A.agent_conversations}'"
   },
+  "preparer_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select preparer_releve_fiduciaire('{A.entite}', '{A.partenaires}', '2026-11-01')", "attendu": "refus", "temoin": "agit", "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"},
   "prochain_numero_ref": {
    "appel": "select prochain_numero_ref('{A.entite}', 2026, 900)",
    "attendu": "refus",
@@ -1003,6 +1008,7 @@
    "attendu": "refus",
    "temoin": "agit"
   },
+  "retirer_envoi_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select retirer_envoi_releve_fiduciaire('{A.fiduciaire_releves}')", "attendu": "refus", "temoin": "agit", "avant": "update fiduciaire_releves set envoye_le = '2026-11-20' where id = '{A.fiduciaire_releves}'"},
   "sauvegarde_etat": {
    "appel": "select sauvegarde_etat()",
    "attendu": "vide",

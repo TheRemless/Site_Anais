@@ -3,7 +3,7 @@
 import { h } from "../ui.mjs";
 import { construirePdf, A4_PT } from "../pdf-simple.mjs";
 import { dateEn } from "../fiduciaire-calc.mjs";
-import { calculerLigne, totaux, comparer } from "../releves-calc.mjs";
+import { calculerLigne, totaux, totauxSynthese, comparer } from "../releves-calc.mjs";
 import { PDF, moisEn, montantEn, notesLigne, paiementsEn, changementsEn } from "../releves-textes.mjs";
 import { tr } from "../i18n.mjs";
 
@@ -133,7 +133,7 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
     const t = totaux(version.contenu.lignes.map(calculerLigne));
     return { version, t };
   });
-  const toutes = totaux(releves.flatMap(({ version }) => version.contenu.lignes.map(calculerLigne)));
+  const { sans, total } = totauxSynthese(releves.map((r) => r.version), sansPartenaire);
   const rangee = (nom, t, mention, classe) => h("tr", { class: classe || null }, cellule("pc-service", nom), cellule("pc-num", String(t.services)), montant(t.entrees), montant(t.sorties), cellule("pc-num", montantEn(t.solde)), montant(t.part), montant(t.facture), cellule("pc-num", t.sans_facture ? String(t.sans_facture) : ""), cellule("pc-ref", mention));
   const tete = () =>
     h("header", { class: "rel-tete" }, emetteurBloc(emetteur), h("div", { class: "rel-titre" }, h("h1", null, PDF.titreSynthese), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.nombre(releves.length)), h("p", { class: "rel-mention" }, PDF.mentionSynthese)));
@@ -143,7 +143,7 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
       table: true,
       classe: "rel-table rel-synthese",
       entetes: () => PDF.synthese.map(([c, t]) => h("th", { class: c }, c === "pc-num" ? [t, h("small", null, devise)] : t)),
-      rangees: [...rangees.map(({ version, t }) => rangee(version.contenu.partenaire.nom, t, `v${version.version}`)), rangee(PDF.total, toutes, "", "rel-total")],
+      rangees: [...rangees.map(({ version, t }) => rangee(version.contenu.partenaire.nom, t, `v${version.version}`)), ...(sans ? [rangee(PDF.rangeeSansPartenaire, sans, PDF.aucunReleve, "rel-grise")] : []), rangee(PDF.total, total, "", "rel-total")],
     },
   ];
   // En tableau : une longue liste passe d'une page à l'autre au lieu d'être coupée.

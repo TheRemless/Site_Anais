@@ -138,3 +138,10 @@ export function relevesDuMois(lignes, versions) {
 }
 
 export const totauxDuMois = (releves) => totaux(releves.flatMap((r) => r.lignes));
+
+// Page de synthèse du PDF : les services sans prestataire (null s'il n'y en a pas) et le total de tout le mois, eux compris,
+// pour que le PDF dise le même total que l'écran et le tableur. `versions` : les relevés imprimés.
+export function totauxSynthese(versions, sansPartenaire = []) {
+  const seuls = sansPartenaire.map(calculerLigne);
+  return { sans: seuls.length ? totaux(seuls) : null, total: totaux([...versions.flatMap((v) => v.contenu.lignes.map(calculerLigne)), ...seuls]) };
+}

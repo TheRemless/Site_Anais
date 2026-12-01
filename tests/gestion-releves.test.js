@@ -2,7 +2,7 @@
 // Jeux d'essai inventés. La base est contrôlée par docs/gestion/verif-releves-fiduciaire.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calculerLigne, totaux, comparer, etatReleve, relevesDuMois, moisVoisin, relevesAllumes } from "../src/gestion/js/releves-calc.mjs";
+import { calculerLigne, totaux, comparer, etatReleve, relevesDuMois, moisVoisin, relevesAllumes, totauxSynthese } from "../src/gestion/js/releves-calc.mjs";
 import { releveLignesLocales, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, relevesListe } from "../src/gestion/js/releves-local.mjs";
 import { feuillesDuMois, classeur, csv, crc32 } from "../src/gestion/js/releves-tableur.mjs";
 import { changementsEn, notesLigne, moisEn, montantEn } from "../src/gestion/js/releves-textes.mjs";
@@ -183,4 +183,14 @@ test("PDF : une page en paysage quand le relevé le demande, en portrait sinon",
   const lire = (p) => new TextDecoder("latin1").decode(construirePdf([p]));
   assert.match(lire({ jpeg, largeur: 794, hauteur: 1123 }), /MediaBox \[0 0 595\.28 841\.89\]/);
   assert.match(lire({ jpeg, largeur: 1123, hauteur: 794, format: { largeur: 841.89, hauteur: 595.28 } }), /MediaBox \[0 0 841\.89 595\.28\]/);
+});
+
+test("synthèse du PDF : le même total que l'écran et le tableur, services sans prestataire compris", () => {
+  const releves = relevesDuMois([surPlace(), chezNous({ reservation_id: "r8", cle: "", partenaire: "" })], []);
+  const versions = releves.filter((r) => r.cle).map((r) => ({ contenu: { lignes: r.brutes } }));
+  const { sans, total } = totauxSynthese(versions, releves.find((r) => !r.cle).brutes);
+  const ecran = totaux(releves.flatMap((r) => r.lignes));
+  assert.deepEqual(total, ecran);
+  assert.deepEqual([total.entrees, total.sorties, sans.sorties], [300, 1500, 1500]);
+  assert.equal(totauxSynthese(versions).sans, null);
 });

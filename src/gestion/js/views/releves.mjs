@@ -123,23 +123,32 @@ export async function vueReleves(moisUrl, cleUrl) {
     if (!v) throw new Error(tr("Le relevé préparé n'a pas pu être relu."));
     return v;
   }
+  // Les chiffres sont relus au moment d'imprimer : l'écran a pu rester ouvert pendant qu'un montant changeait ailleurs.
+  const relire = async () => {
+    await charger();
+    return etatEcran.releves;
+  };
   const precedenteDe = (versions, v) => versions.filter((x) => x.envoye_le && x.version < v.version).sort((a, b) => b.version - a.version)[0] || null;
   const nomFichier = (r, v) => `statement-${mois}-${fichierSur(r.nom)}-v${v.version}`;
 
   async function pdfPartenaire(r, partage = false, ancienne = null) {
     await agir(async () => {
       toast(tr("Préparation du PDF…"));
-      const v = ancienne || (await versionAJour(r));
-      const { blob, nom } = await fabriquerPdfReleves({ releves: [{ version: v, precedente: precedenteDe(r.versions, v) }] }, nomFichier(r, v));
+      // Une version déjà envoyée se retélécharge telle quelle ; sinon le relevé du moment.
+      const frais = ancienne ? r : (await relire()).find((x) => x.cle === r.cle);
+      if (!frais) throw new Error(tr("Rien à mettre sur ce relevé"));
+      const v = ancienne || (await versionAJour(frais));
+      const { blob, nom } = await fabriquerPdfReleves({ releves: [{ version: v, precedente: precedenteDe(frais.versions, v) }] }, nomFichier(frais, v));
       await sortir(new File([blob], nom, { type: "application/pdf" }), partage);
     });
   }
 
   async function pdfDuMois(partage = false) {
-    const avec = etatEcran.releves.filter((r) => r.cle);
-    if (!avec.length) return toast(tr("Aucun relevé pour ce mois."), true);
+    if (!etatEcran.releves.some((r) => r.cle)) return toast(tr("Aucun relevé pour ce mois."), true);
     await agir(async () => {
       toast(tr("Préparation du PDF…"));
+      const avec = (await relire()).filter((r) => r.cle);
+      if (!avec.length) throw new Error(tr("Aucun relevé pour ce mois."));
       const releves = [];
       for (const r of avec) {
         const version = await versionAJour(r);
@@ -179,7 +188,7 @@ export async function vueReleves(moisUrl, cleUrl) {
         h("p", { class: "aide" }, tr("Une version envoyée est gardée telle quelle. Un avoir ou un montant corrigé ensuite s'affichera comme une modification.")),
         h("label", { for: "rel-date-envoi" }, tr("Date d'envoi")),
         champDate,
-        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champDate.value; fermer(); agir(() => etat.store.relevesEnvoyer(liste.map((r) => r.etat.pret.id), jour), (n) => tr("{n} relevé(s) marqué(s) envoyé(s).", { n })); } }, tr("Marquer envoyé")))
+        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champDate.value; if (!jour) return toast(tr("La date d'envoi manque"), true); fermer(); agir(() => etat.store.relevesEnvoyer(liste.map((r) => r.etat.pret.id), jour), (n) => tr("{n} relevé(s) marqué(s) envoyé(s).", { n })); } }, tr("Marquer envoyé")))
       )
     );
   }
@@ -315,9 +324,9 @@ export async function vueReleves(moisUrl, cleUrl) {
         "dl",
         { class: "rel-donnees" },
         donnee(tr("Vente"), l.origine === "service" && l.vente !== null && l.vente !== undefined ? m(l.vente) : rien),
-        l.sur_place
-          ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, l.commission_recue_le ? h("small", null, formatDate(l.commission_recue_le)) : null)
-          : donnee(tr("Net payé"), paiements.length ? paiements.map((p) => h("span", { class: "rel-versement" }, m(p.montant), p.date ? h("small", null, formatDate(p.date)) : null)) : rien),
+        // Le montant attendu selon le mode de paiement, et l'autre s'il existe : tout ce que les totaux comptent se voit.
+        l.sur_place || l.entree ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, l.commission_recue_le ? h("small", null, formatDate(l.commission_recue_le)) : null) : null,
+        !l.sur_place || paiements.length ? donnee(tr("Net payé"), paiements.length ? paiements.map((p) => h("span", { class: "rel-versement" }, m(p.montant), p.date ? h("small", null, formatDate(p.date)) : null)) : rien) : null,
         donnee(tr("Part agence"), l.origine === "service" && l.part !== null ? m(l.part) : rien),
         donnee(tr("Factures"), l.factures.length ? l.factures.map((f) => h("button", { class: "lien rel-facture", type: "button", onclick: () => voirFacture(f.numero) }, h("span", null, f.numero), h("small", null, m(f.montant)))) : rien)
       )
