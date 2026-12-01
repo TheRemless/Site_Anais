@@ -21,6 +21,8 @@ import { CLE_RETOUR_ENTITE, entrepriseAAfficher } from "./whatsapp-relie-calc.mj
 import { ATTENTE_WHATSAPP_MS, intervalleRepli, signatureWhatsApp, directCoupe } from "./direct-reprise-calc.mjs";
 import { lireEvenement, planMessages } from "./whatsapp-direct-calc.mjs";
 import { etatBoutonPlus } from "./mobile-calc.mjs";
+// Coque (lot du 30.11.2026) : squelette, menu, écrans ouverts par leur adresse, focus au retour.
+import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus } from "./coque-calc.mjs";
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
 import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
 import { marqueUnifiee } from "./espace-unifie-calc.mjs";
