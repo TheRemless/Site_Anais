@@ -2,7 +2,7 @@
 -- Décision de Jérémy (01.12.2026) : sans « salaires.voir » dans l'entreprise du compte, une ligne de salaire montre son montant (l'équation
 -- du mois reste juste), jamais la contrepartie (nom, compte), la description du mouvement, le libellé ni la raison du rapprochement.
 -- À exécuter après les migrations 200 à 206 et 211, avant l'outil et la fonction « banque » du même commit. Idempotente.
--- ATTENTION : rejouer la migration 205 remet la fonction banque_rapprochements_import() sans ce masquage : rejouer alors celle-ci.
+-- La migration 205 rejouée n'écrase pas la fonction banque_rapprochements_import() de celle-ci.
 -- Retour : retour-213-banque-masque-salaires.sql, AVANT les retours 212, 211 et 206 à 200.
 --
 -- Un mouvement est « de salaire » quand :
@@ -10,6 +10,7 @@
 --   * il en a porté une et n'est pas entièrement expliqué autrement (refus, ligne ignorée ou rouverte ; un relevé annulé ou remplacé
 --     garde ce qui était : la ligne expliquée autrement reste lisible, la ligne de salaire reste masquée) ;
 --   * une fiche de salaire le cite ;
+--   * c'est une sortie vers le compte écrit sur la fiche d'un salarié (dès le premier virement) ;
 --   * c'est une sortie vers le compte ou le nom d'une personne payée en salaire (contrepartie apprise, ou autre mouvement de salaire),
 --     ou la même ligne qu'un mouvement de salaire (relevé importé de nouveau).
 -- En base : les lectures directes (API) ne rendent plus ces lignes (politiques restrictives, qui restent même si 202 à 205 sont rejouées) ;
@@ -92,35 +93,14 @@ language sql stable security definer set search_path = public, pg_temp as $$
   union
   select s.id from sorties s join personnes p on p.nom = s.nom where s.nom <> ''
   union
+  -- Le compte de la fiche d'un salarié (module Salaires), chiffres seuls : avant tout classement.
+  select s.id from sorties s
+   where s.compte <> '' and s.compte in (
+     select regexp_replace(e.compte, '[^0-9]', '', 'g') from paie_employes e join entites x on x.id = e.entite_id where x.organisation_id = p_org)
+  union
   select s.id from sorties s join sources x on x.compte_id = s.compte_id and x.empreinte = s.empreinte
 $$;
 revoke all on function banque_salaire_mouvements(uuid) from public, anon, authenticated;
-
--- La même règle pour un seul mouvement : les gestes la posent ligne par ligne (outil interne).
-create or replace function banque_salaire_ligne(p_mouvement uuid) returns boolean
-language sql stable security definer set search_path = public, pg_temp as $$
-  with m as materialized (
-    select x.*, t.banque, t.compte, t.nom
-      from banque_mouvements x cross join lateral banque_tiers(x.contrepartie) t where x.id = p_mouvement
-  ),
-  directs as materialized (select d as id from m, banque_salaire_directs(m.organisation_id) d)
-  select exists (select 1 from m join directs d on d.id = m.id)
-    or exists (
-      select 1 from m join banque_contreparties k on k.organisation_id = m.organisation_id and k.categorie = 'salaires'
-       where m.montant < 0
-         and ((m.compte <> '' and k.compte = m.compte and (k.banque = '' or m.banque = '' or k.banque = m.banque))
-              or (m.nom <> '' and upper(btrim(coalesce(nullif(k.nom_cle, ''), k.nom))) = m.nom)))
-    or exists (
-      select 1 from m
-        join directs d on true
-        join banque_mouvements s on s.id = d.id and s.montant < 0 and s.organisation_id = m.organisation_id
-        cross join lateral banque_tiers(s.contrepartie) t
-       where m.montant < 0
-         and ((m.compte <> '' and t.compte = m.compte and (t.banque = '' or m.banque = '' or t.banque = m.banque))
-              or (m.nom <> '' and t.nom = m.nom)
-              or (s.compte_id = m.compte_id and s.empreinte = m.empreinte)))
-$$;
-revoke all on function banque_salaire_ligne(uuid) from public, anon, authenticated;
 
 -- La personne connectée voit-elle les salaires de toutes les entreprises de son organisation, ou de toutes celles qui ont un compte
 -- bancaire ? (outils internes : dans ce cas aucun calcul)
@@ -136,8 +116,9 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 revoke all on function banque_voit_salaires_comptes() from public, anon, authenticated;
 
--- ---- Ce qui est masqué à la personne connectée (lu par les politiques : des identifiants seulement) ------------------------------
-create or replace function banque_mouvements_masques() returns setof uuid
+-- ---- Ce qui est masqué à la personne connectée ----------------------------------------------------------------------------------
+-- Les calculs (outils internes, aussi pour les gardes des gestes).
+create or replace function banque_mouvements_caches() returns setof uuid
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if mon_organisation() is null or banque_voit_salaires_comptes() then return; end if;
@@ -148,7 +129,7 @@ begin
 end
 $$;
 
-create or replace function banque_depenses_masquees() returns setof uuid
+create or replace function banque_depenses_cachees() returns setof uuid
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if mon_organisation() is null or banque_voit_tous_salaires() then return; end if;
@@ -166,7 +147,7 @@ $$;
 -- Les contreparties valent pour toute l'organisation. Celle d'un salaire se lit avec « salaires.voir » dans chaque entreprise des
 -- mouvements de salaire qui la désignent (au compte, au nom sans compte) : jamais au nom écrit dans la fiche, que la personne peut choisir
 -- en classant une ligne. Marquée « salaires » sans aucun mouvement : « salaires.voir » dans chaque entreprise qui a un compte bancaire.
-create or replace function banque_contreparties_masquees() returns setof uuid
+create or replace function banque_contreparties_cachees() returns setof uuid
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if mon_organisation() is null or banque_voit_salaires_comptes() then return; end if;
@@ -192,13 +173,38 @@ begin
 end
 $$;
 
+revoke all on function banque_mouvements_caches(), banque_depenses_cachees(), banque_contreparties_cachees() from public, anon, authenticated;
+
+-- Les listes lues par les politiques et les écrans (des identifiants seulement) : rien pour qui n'a ni « banque.voir » ni
+-- « banque.rapprocher » dans aucune entreprise. « rapprocher » compte : il ouvre les questions de l'IA, qui doivent rester fermées sur
+-- les salaires, et la fonction « banque » lit cette liste.
+create or replace function banque_a_la_banque() returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from entites e where e.organisation_id = mon_organisation()
+    and (coalesce(banque_peut(e.id, 'banque.voir'), false) or coalesce(banque_peut(e.id, 'banque.rapprocher'), false)))
+$$;
+revoke all on function banque_a_la_banque() from public, anon, authenticated;
+
+create or replace function banque_mouvements_masques() returns setof uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  select x from banque_mouvements_caches() x where banque_a_la_banque()
+$$;
+create or replace function banque_depenses_masquees() returns setof uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  select x from banque_depenses_cachees() x where banque_a_la_banque()
+$$;
+create or replace function banque_contreparties_masquees() returns setof uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  select x from banque_contreparties_cachees() x where banque_a_la_banque()
+$$;
+
 -- La pièce jointe « <entreprise>/<dépense>/<nom> » d'une dépense masquée. « case » : rien n'est calculé, fichier par fichier, pour qui
 -- voit les salaires de la dépense.
 create or replace function banque_piece_masquee(p_chemin text) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select case
     when exists (select 1 from banque_depenses d where d.id::text = split_part(p_chemin, '/', 2) and coalesce(a_permission(d.entite_id, 'salaires.voir'), false)) then false
-    else exists (select 1 from banque_depenses_masquees() x where x::text = split_part(p_chemin, '/', 2))
+    else exists (select 1 from banque_depenses_cachees() x where x::text = split_part(p_chemin, '/', 2))
   end
 $$;
 
@@ -215,7 +221,8 @@ create policy "banque : salaires, mouvements" on banque_mouvements as restrictiv
 drop policy if exists "banque : salaires, rapprochements" on banque_rapprochements;
 create policy "banque : salaires, rapprochements" on banque_rapprochements as restrictive for select to authenticated
   using (mouvement_id not in (select banque_mouvements_masques())
-         and ((cible <> 'salaire' and categorie <> 'salaires') or a_permission(entite_id, 'salaires.voir')));
+         and ((cible <> 'salaire' and categorie <> 'salaires') or a_permission(entite_id, 'salaires.voir'))
+         and (cible <> 'depense' or cible_id is null or cible_id not in (select banque_depenses_masquees())));
 drop policy if exists "banque : salaires, dépenses" on banque_depenses;
 create policy "banque : salaires, dépenses" on banque_depenses as restrictive for select to authenticated
   using (id not in (select banque_depenses_masquees()));
@@ -295,24 +302,49 @@ end
 $$;
 revoke all on function banque_salaires_refus() from public, anon, authenticated;
 
--- Un mouvement, une dépense : masqués à la personne connectée ? Le droit sur l'entreprise de la ligne évite tout calcul.
+-- Un seul calcul par geste (par transaction) : sans cela, chaque ligne touchée recalculait tous les salaires de l'organisation. Gardé
+-- dans un réglage local à la transaction, marqué de son numéro et de la personne. Calculé à la première ligne touchée, avant que le geste
+-- ne change un statut ; qui n'a pas le droit ne peut de toute façon rien démasquer. p_quoi : « mouvements » (tous les mouvements de
+-- salaire) ou « contreparties » (celles qui lui sont cachées).
+create or replace function banque_calcul_du_geste(p_quoi text) returns uuid[]
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  marque text := txid_current()::text || ':' || coalesce(auth.uid()::text, '') || ':';
+  garde text := current_setting('gestion.banque_' || p_quoi, true);
+  liste uuid[];
+begin
+  if left(garde, length(marque)) = marque then return substr(garde, length(marque) + 1)::uuid[]; end if;
+  if p_quoi = 'mouvements' then liste := array(select banque_salaire_mouvements(mon_organisation()));
+  else liste := array(select banque_contreparties_cachees()); end if;
+  perform set_config('gestion.banque_' || p_quoi, marque || liste::text, true);
+  return liste;
+end
+$$;
+
+-- Un mouvement, une dépense : interdits à la personne connectée ? Le droit sur l'entreprise de la ligne évite tout calcul.
 create or replace function banque_ligne_interdite(p_mouvement uuid) returns boolean
-language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce((
-    select case when coalesce(a_permission(m.entite_id, 'salaires.voir'), false) then false else banque_salaire_ligne(m.id) end
-      from banque_mouvements m where m.id = p_mouvement
-  ), false)
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  e uuid;
+begin
+  select entite_id into e from banque_mouvements where id = p_mouvement;
+  if e is null or coalesce(a_permission(e, 'salaires.voir'), false) then return false; end if;
+  return p_mouvement = any (banque_calcul_du_geste('mouvements'));
+end
 $$;
 create or replace function banque_depense_interdite(p_depense uuid) returns boolean
-language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce((
-    select case when coalesce(a_permission(d.entite_id, 'salaires.voir'), false) then false
-           else d.categorie = 'salaires'
-             or exists (select 1 from banque_rapprochements r where r.cible = 'depense' and r.cible_id = d.id and banque_salaire_ligne(r.mouvement_id)) end
-      from banque_depenses d where d.id = p_depense
-  ), false)
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  d banque_depenses;
+begin
+  select * into d from banque_depenses where id = p_depense;
+  if not found or coalesce(a_permission(d.entite_id, 'salaires.voir'), false) then return false; end if;
+  return d.categorie = 'salaires'
+    or exists (select 1 from banque_rapprochements r
+                where r.cible = 'depense' and r.cible_id = d.id and r.mouvement_id = any (banque_calcul_du_geste('mouvements')));
+end
 $$;
-revoke all on function banque_ligne_interdite(uuid), banque_depense_interdite(uuid) from public, anon, authenticated;
+revoke all on function banque_calcul_du_geste(text), banque_ligne_interdite(uuid), banque_depense_interdite(uuid) from public, anon, authenticated;
 
 create or replace function banque_salaires_garde_mouvement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
@@ -375,7 +407,7 @@ begin
   end if;
   -- Ce que la personne ne peut pas lire, elle ne l'écrit pas : la même règle que la lecture (rien n'est calculé pour qui voit tout).
   if old.organisation_id = mon_organisation() and not banque_voit_salaires_comptes() then
-    if exists (select 1 from banque_contreparties_masquees() x where x = old.id) then
+    if old.id = any (banque_calcul_du_geste('contreparties')) then
       if tg_op = 'DELETE' then perform banque_salaires_refus(); end if;
       return null;
     end if;

@@ -102,3 +102,21 @@ test("la fonction « banque » vérifie « salaires.voir » avant de lire un fic
     for (const [, corps] of appels) assert.deepEqual(corps.split(",").map((x) => x.split(":")[0].trim()), declares, fonction);
   }
 });
+
+test("R408-09 : l'IA ne reçoit pas les personnes payées en salaire", async () => {
+  const { promptRapprochement, preparerCandidats } = await import("../supabase/functions/banque/rapprocher.js");
+  const p = promptRapprochement({ mouvements: [], candidats: preparerCandidats({}), connues: [
+    { compte: "7000000001", nom_cle: "", genre: "personne", categorie: "salaires", libelle: "Personne Essai" },
+    { compte: "7000000009", nom_cle: "", genre: "fournisseur", categorie: "fournitures", libelle: "Papeterie" },
+  ] });
+  assert.match(p.messages[0].content, /Papeterie/);
+  assert.doesNotMatch(p.messages[0].content, /Personne Essai|…0001/);
+});
+
+test("R408-02 en démo : le compte d'une fiche salarié masque la ligne dès le premier virement", async () => {
+  const { api, data, mois } = await demo(BANQUE);
+  const m = data.banque_mouvements.find((x) => x.montant < 0 && x.contrepartie.compte && !data.banque_rapprochements.some((r) => r.mouvement_id === x.id && r.cible === "salaire") && !x.frais_de);
+  data.paie_employes = [{ id: "s", entite_id: "E", nom: "Autre Nom", compte: m.contrepartie.compte.replace(/(\d{3})/, "$1-") }];
+  assert.equal((await mois()).mouvements.find((x) => x.id === m.id).masque, true);
+  await assert.rejects(api.banqueRpc("banque_ignorer", { p_mouvement: m.id, p_note: "" }), /salaires\.voir/);
+});

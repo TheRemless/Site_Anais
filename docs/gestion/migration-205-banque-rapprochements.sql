@@ -79,6 +79,11 @@ create policy "banque : lire les questions" on banque_questions for select to au
 -- qu'à qui voit la cible : « finances.voir » pour un paiement client, « partenaires.nets » pour un net ou une commission, dans
 -- l'entreprise de la cible ; les autres sortes (dépense, salaire, apport, transfert, autre) ne nomment ni client ni partenaire.
 -- Sinon, le libellé devient la sorte seule (l'écran affiche « Paiement client ») et la raison disparaît.
+-- La migration 213 remplace cette fonction pour masquer les salaires : une fois la 213 en place, rejouer la 205 ne l'écrase pas.
+do $garde$
+begin
+  if to_regprocedure('public.banque_mouvements_masques()') is not null then return; end if;
+  execute $fonction$
 create or replace function banque_rapprochements_import(p_import uuid)
 returns table (id uuid, mouvement_id uuid, lot uuid, cible text, cible_id uuid, cible_entite_id uuid, montant numeric, categorie text,
                libelle text, apprendre jsonb, origine text, confiance smallint, raison text, statut text, propose_le timestamptz, decide_le timestamptz,
@@ -98,6 +103,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
       else true end as voit) v
    where i.id = p_import and r.statut in ('propose', 'valide') and coalesce(banque_peut(i.entite_id, 'banque.voir'), false)
 $$;
+  $fonction$;
+end $garde$;
 revoke all on function banque_rapprochements_import(uuid) from public, anon;
 grant execute on function banque_rapprochements_import(uuid) to authenticated;
 

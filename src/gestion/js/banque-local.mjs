@@ -34,10 +34,12 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     const sources = d().banque_mouvements.filter((m) => directs.has(m.id) && m.montant < 0).map(de);
     const personnes = [...sources, ...d().banque_contreparties.filter((k) => k.categorie === "salaires").map((k) => ({ banque: k.banque || "", compte: k.compte || "", nom: nom(k.nom_cle || k.nom) }))];
     const memePersonne = (c) => personnes.some((s) => (c.compte && s.compte === c.compte && (!s.banque || !c.banque || s.banque === c.banque)) || (c.nom && s.nom === c.nom));
+    // Le compte écrit sur la fiche d'un salarié, avant tout classement.
+    const comptesSalaries = new Set((d().paie_employes || []).map((e) => chiffres(e.compte)).filter(Boolean));
     for (const m of d().banque_mouvements) {
       if (m.montant >= 0 || directs.has(m.id)) continue;
       const c = de(m);
-      if (memePersonne(c) || sources.some((s) => s.compte_id === c.compte_id && s.empreinte === c.empreinte)) directs.add(m.id);
+      if (comptesSalaries.has(c.compte) || memePersonne(c) || sources.some((s) => s.compte_id === c.compte_id && s.empreinte === c.empreinte)) directs.add(m.id);
     }
     return directs;
   };

@@ -297,9 +297,10 @@ await db.exec("analyze");
 const chrono = async (u, sql, p, msg, max) => { const t = Date.now(); const x = await essaie(u, sql, p); const ms = Date.now() - t; ok(x.ok && ms < max, `${msg} : ${ms} ms ${x.err || ""}`); };
 await chrono(sans, "select banque_mouvements_import($1)", [GROS], "3000 mouvements lus sans le droit", 8000);
 await chrono(sans, "select count(*) from banque_rapprochements_import($1)", [GROS], "leurs rapprochements", 15000);
-const lots = async (cible) => (await db.query(`select array_agg(lot) a from (select r.lot from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where m.import_id = $1 and r.cible = $2 and r.statut = 'propose' limit 50) t`, [GROS, cible])).rows[0].a;
+const lots = async (cible, n = 50) => (await db.query(`select array_agg(lot) a from (select r.lot from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where m.import_id = $1 and r.cible = $2 and r.statut = 'propose' limit ${Number(n)}) t`, [GROS, cible])).rows[0].a;
 await chrono(avec, "select banque_valider($1)", [await lots("salaire")], "50 salaires validés avec le droit", 8000);
-await chrono(sans, "select banque_valider($1)", [await lots("autre")], "50 lignes ordinaires validées sans le droit (limite de l'API : 8 s en service)", 15000);
+await chrono(sans, "select banque_valider($1)", [await lots("autre", 500)], "R408-03 : 500 lignes ordinaires validées sans le droit (limite de l'API : 8 s en service)", 8000);
+await chrono(sans, "select banque_refuser($1)", [await lots("autre", 300)], "R408-03 : 300 propositions refusées sans le droit", 8000);
 
 // ---- Une ligne masquée par la personne, classée autrement : la fiche visée ne sort pas --------------------------------------------------
 const NETPERS = await mv(IMP12, -9, "TR to 7000000002 PERSONNE DEUX", { compte: "7000000002", nom: "PERSONNE DEUX" });
@@ -326,6 +327,43 @@ const ENZ = await mv(IMP12, 16, "Entrée du même compte", { compte: "7000000047
 await db.query("update banque_mouvements set entite_id = $2 where id = $1", [ENZ, ZWALD]);
 r = await essaie(autreDroit, "select banque_classer($1, $2)", [ENZ, [{ cible: "transfert", apprendre: { genre: "interne" } }]]);
 ok(r.ok && (await un("select categorie from banque_contreparties where compte = '7000000047'")).categorie === "salaires" && !(await direct(sans, "banque_mouvements")).some((m) => m.id === PERS), `la contrepartie d'une ligne masquée ailleurs ne se réécrit pas ${r.err || ""}`);
+
+// ---- Relecture de la session de mise en ligne (R408-02 à 09) -------------------------------------------------------------------------
+// 02 : premier virement vers le compte écrit sur la fiche d'un salarié, avant tout classement.
+await db.query("insert into paie_employes (entite_id, nom, compte) values ($1, 'Personne Neuve', '700-0-00008-8')", [SECRET]);
+const PREMIER = await mv(IMP12, -21, "TR to 7000000088 TIERS NEUF", { compte: "7000000088" });
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === PREMIER), "R408-02 : le premier virement au compte d'un salarié est masqué");
+r = await essaie(sans, "select banque_classer($1, $2)", [PREMIER, [{ cible: "autre" }]]);
+ok(!r.ok && /salaires\.voir/.test(r.err), `R408-02 : et ne se classe pas sans le droit ${r.ok ? "(passé)" : ""}`);
+// 06 : une part « dépense » sans catégorie, visant une dépense de salaire d'une autre entreprise, sur une ligne que « avec » peut lire.
+const LISIBLE = await mv(IMPSONDE, 22, "Entrée liée", {});
+const DEPY = (await un("insert into banque_depenses (organisation_id, entite_id, date, montant, devise, categorie) values ($1, $2, '2026-11-28', 22, 'THB', 'salaires') returning id", [Z, ZWALD])).id;
+await db.query("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine) values ($1, $2, $3, gen_random_uuid(), 'depense', $4, 22, 'personne')", [Z, SECRET, LISIBLE, DEPY]);
+ok(!(await essaie(avec, "select cible_id from banque_rapprochements")).rows.some((x) => x.cible_id === DEPY), "R408-06 : aucune part ne rend une dépense de salaire masquée");
+// 08 : un membre sans aucun droit banque n'obtient aucun identifiant.
+const dossiersSeuls = await compte("dossiers@essai.local", ["dossiers.voir"]);
+for (const f of ["banque_mouvements_masques", "banque_depenses_masquees", "banque_contreparties_masquees"]) {
+  r = await essaie(dossiersSeuls, `select count(*)::int n from ${f}()`);
+  ok(r.ok && r.rows[0].n === 0, `R408-08 : ${f}() ne rend rien sans droit banque (${r.rows[0]?.n} ${r.err || ""})`);
+}
+r = await essaie(dossiersSeuls, "select banque_masques_liste() j");
+ok(r.ok && r.rows[0].j.length === 0, "R408-08 : banque_masques_liste() non plus");
+// « rapprocher » sans « voir » (rôle inhabituel) : les gardes tiennent quand même.
+const sansVoir = await compte("sans-voir@essai.local", ["banque.rapprocher", "finances.voir"]);
+r = await essaie(sansVoir, "select banque_ignorer($1, 'x')", [PREMIER]);
+ok(!r.ok && /salaires\.voir/.test(r.err), `« banque.rapprocher » sans « banque.voir » : aucun geste sur un salaire ${r.err || "(passé)"}`);
+ok(!(await direct(sansVoir, "banque_questions")).some((q) => q.id === Q), "et la question d'une ligne de salaire reste fermée");
+// 04 : la 205 seule rejouée ne retire pas le masquage.
+const TEMOIN = await mv(IMP12, -23, "TR to 7000000089 TIERS TEMOIN", { compte: "7000000089" });
+await proposer(TEMOIN, "salaire", 23, { libelle: "Salaire de Personne Témoin", raison: "Fin de mois" });
+await db.exec(lire(migrations.find((n) => NUM(n) === 205)));
+e = await ecran(sans, IMP12);
+ok(e.rapprochements.some((x) => x.mouvement_id === TEMOIN && x.libelle === "" && x.raison === "" && x.libelle_masque), "R408-04 : 205 seule rejouée, rien ne fuit");
+// 05 : le retour 211 refuse tant que la 213 est là.
+let refus211 = "";
+try { await db.exec(lire("retour-211-salaires.sql")); } catch (err) { refus211 = err.message; await db.exec("rollback"); }
+ok(/213/.test(refus211) && (await un("select to_regclass('public.paie_fiches') t")).t !== null, `R408-05 : le retour 211 refuse avec la 213 en place (${refus211 || "passé"})`);
+if (!refus211) { await db.exec(lire(migrations.find((n) => NUM(n) === 211))); await db.exec(lire(migrations.find((n) => NUM(n) === 212))); }
 
 // ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
 for (const f of migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206)) await db.exec(lire(f));

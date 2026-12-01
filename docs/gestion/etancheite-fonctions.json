@@ -1384,7 +1384,7 @@
    "attendu": "vide",
    "temoin": "non-vide",
    "temoin_compte": "employe",
-   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'",
+   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
    "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
   },
   "banque_masques_liste": {
@@ -1392,7 +1392,7 @@
    "attendu": "vide",
    "temoin": "non-vide",
    "temoin_compte": "employe",
-   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'",
+   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
    "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
   },
   "banque_depenses_masquees": {
@@ -1400,7 +1400,7 @@
    "attendu": "vide",
    "temoin": "non-vide",
    "temoin_compte": "employe",
-   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'",
+   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
    "lu": "migration 213 : identifiants des dépenses de salaire de l'organisation de l'appelant seulement"
   },
   "banque_contreparties_masquees": {
@@ -1416,7 +1416,7 @@
    "attendu": "vide",
    "temoin": "non-vide",
    "temoin_compte": "employe",
-   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'",
+   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
    "lu": "migration 213 : répond sur les seules dépenses de l'organisation de l'appelant"
   },
   "banque_mouvements_import": {
