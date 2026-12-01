@@ -74,8 +74,15 @@ function paginer(hote, { tete, suite, blocs }) {
       // Une rangée plus haute que la page entière reste où elle est : elle ne tiendrait pas mieux ailleurs.
       if (tbody.children.length === 1 && corps.children.length <= 2) continue;
       rangee.remove();
-      if (!tbody.children.length) table.remove();
+      // Un tableau resté vide part à la page suivante avec son titre, qui ne reste pas seul en bas de page.
+      let titre = null;
+      if (!tbody.children.length) {
+        if (table.previousElementSibling && table.previousElementSibling.tagName === "H2") titre = table.previousElementSibling;
+        table.remove();
+        if (titre) titre.remove();
+      }
       nouvelle(false);
+      if (titre) corps.append(titre);
       table = ouvrir();
       tbody.append(rangee);
     }
@@ -139,7 +146,11 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
       rangees: [...rangees.map(({ version, t }) => rangee(version.contenu.partenaire.nom, t, `v${version.version}`)), rangee(PDF.total, toutes, "", "rel-total")],
     },
   ];
-  if (sansPartenaire.length) blocs.push({ noeud: h("p", { class: "rel-alerte" }, PDF.sansPartenaire(sansPartenaire.length, sansPartenaire.map((l) => [l.dossier, l.libelle].filter(Boolean).join(" ")).join("; "))) });
+  // En tableau : une longue liste passe d'une page à l'autre au lieu d'être coupée.
+  if (sansPartenaire.length) {
+    blocs.push({ noeud: h("p", { class: "rel-alerte" }, PDF.sansPartenaire(sansPartenaire.length)) });
+    blocs.push({ table: true, classe: "rel-table rel-table-changements", entetes: () => PDF.colonnesSansPartenaire.map(([c, t]) => h("th", { class: c }, t)), rangees: sansPartenaire.map((l) => h("tr", null, cellule("pc-ref", l.dossier), cellule("pc-date", l.date_service ? dateEn(l.date_service) : ""), cellule("", l.libelle))) });
+  }
   return { tete, suite, blocs };
 }
 

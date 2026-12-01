@@ -80,6 +80,11 @@ test("un partenaire qui n'a plus de service mais un relevé envoyé reste listé
   assert.deepEqual(r.map((x) => [x.cle, x.etat.code]), [["p1", "a_preparer"], ["p9", "modifie"], ["", "sans_partenaire"]]);
 });
 
+test("un brouillon vidé de ses services disparaît de la liste (il bloquerait le PDF du mois)", () => {
+  const versions = [{ partenaire_cle: "p9", version: 1, envoye_le: null, contenu: { partenaire: { nom: "Moved Co" }, lignes: [surPlace({ cle: "p9" })] } }];
+  assert.deepEqual(relevesDuMois([surPlace()], versions).map((x) => x.cle), ["p1"]);
+});
+
 test("mois voisins et réglage éteint par défaut", () => {
   assert.equal(moisVoisin("2026-01", -1), "2025-12");
   assert.equal(moisVoisin("2026-12", 1), "2027-01");

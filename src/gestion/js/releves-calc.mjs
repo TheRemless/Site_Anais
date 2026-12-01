@@ -127,7 +127,8 @@ export function relevesDuMois(lignes, versions) {
   };
   for (const l of lignes || []) groupe(l.cle || "").brutes.push(l);
   for (const v of versions || []) groupe(v.partenaire_cle).versions.push(v);
-  const releves = [...groupes.values()].map((g) => {
+  // Un partenaire sans plus aucun service ne reste que si un relevé est parti : un brouillon vidé n'a plus rien à dire.
+  const releves = [...groupes.values()].filter((g) => g.brutes.length || g.versions.some((v) => v.envoye_le)).map((g) => {
     const tri = [...g.versions].sort((x, y) => y.version - x.version);
     const qui = g.brutes[0] ? { nom: g.brutes[0].partenaire, adresse: g.brutes[0].adresse } : (tri[0] && tri[0].contenu.partenaire) || { nom: "", adresse: "" };
     const calculees = g.brutes.map(calculerLigne);

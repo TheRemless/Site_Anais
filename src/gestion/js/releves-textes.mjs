@@ -35,7 +35,8 @@ export const PDF = {
   changements: (n) => `Changes since version ${n}`,
   colonnesChangements: ["Booking", "Service", "Change"],
   total: "Total",
-  sansPartenaire: (n, liste) => `${n} service(s) of the month have no provider and appear on no statement: ${liste}.`,
+  sansPartenaire: (n) => `${n} service(s) of the month have no provider and appear on no statement:`,
+  colonnesSansPartenaire: [["pc-ref", "Booking"], ["pc-date", "Service date"], [null, "Service"]],
   page: (i, n) => `Page ${i} of ${n}`,
 };
 
