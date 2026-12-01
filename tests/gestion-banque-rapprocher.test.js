@@ -233,7 +233,7 @@ test("R409-10 : la démonstration suit les règles de la base (ligne ignorée, d
     banque_comptes: [{ id: "c1", entite_id: "e1", organisation_id: "o1", devise: "THB", actif: true }],
     banque_imports: [{ id: "i1", compte_id: "c1", entite_id: "e1", statut: "garde", periode: "2026-11" }],
     banque_mouvements: [ligne("m1", -5, 1), ligne("m2", 400, 2), ligne("m3", -5, 3)],
-    banque_rapprochements: [], banque_questions: [{ id: "q1", entite_id: "e1", import_id: "i1", statut: "ouverte" }],
+    banque_rapprochements: [], banque_questions: [{ id: "q1", entite_id: "e1", import_id: "i1", mouvements: ["m1"], statut: "ouverte" }],
     banque_categories: [{ organisation_id: "o1", cle: "frais_bancaires", actif: true, ordre: 1 }], banque_depenses: [], banque_contreparties: [],
   };
   const droits = new Set(["banque.voir", "banque.rapprocher", "finances.voir"]);
