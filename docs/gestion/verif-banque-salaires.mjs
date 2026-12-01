@@ -365,6 +365,39 @@ try { await db.exec(lire("retour-211-salaires.sql")); } catch (err) { refus211 =
 ok(/213/.test(refus211) && (await un("select to_regclass('public.paie_fiches') t")).t !== null, `R408-05 : le retour 211 refuse avec la 213 en place (${refus211 || "passé"})`);
 if (!refus211) { await db.exec(lire(migrations.find((n) => NUM(n) === 211))); await db.exec(lire(migrations.find((n) => NUM(n) === 212))); }
 
+// ---- Annulation d'un relevé par la PR 409 : le drapeau local laisse passer ses écritures, et elles seules ------------------------------
+// La 409 fait annuler par banque_import_annuler() les dépenses créées avec le relevé et recalculer les mouvements d'autres relevés qui les
+// citaient. Les mêmes écritures sont faites ici par une fonction d'essai, avec et sans le drapeau.
+const IMPA = await importer("2027-05");
+const SAL9 = await mv(IMPA, -31, "TR to 7000000091 TIERS NEUVIEME", { compte: "7000000091" });
+await essaie(avec, "select banque_classer($1, $2)", [SAL9, [{ cible: "depense", categorie: "salaires", libelle: "Salaire neuvième" }]]);
+const DEP9 = (await un("select id from banque_depenses where montant = 31")).id;
+await db.exec(`create function essai_ecriture(p_drapeau boolean, p_sql text) returns void language plpgsql security definer set search_path = public as $f$
+begin
+  if p_drapeau then perform set_config('gestion.banque_annulation', 'on', true); end if;
+  execute p_sql;
+end $f$; grant execute on function essai_ecriture(boolean, text) to authenticated;`);
+const ecrire = (drapeau, sql) => essaie(sans, "select essai_ecriture($1, $2)", [drapeau, sql]);
+const A_DEP = `update banque_depenses set annule_le = now() where id = '${DEP9}'`;
+const A_PART = `update banque_rapprochements set statut = 'refuse', raison = raison || ' (dépense annulée)' where mouvement_id = '${SAL9}'`;
+const A_MVT = `update banque_mouvements set statut = 'a_expliquer' where id = '${SAL9}'`;
+for (const [nom, sql] of [["la dépense", A_DEP], ["le rapprochement", A_PART], ["le mouvement", A_MVT]]) {
+  r = await ecrire(false, sql);
+  ok(!r.ok && /salaires\.voir/.test(r.err), `sans le drapeau, écrire ${nom} d'un salaire reste refusé ${r.ok ? "(passé)" : ""}`);
+}
+for (const [nom, sql] of [["changer la catégorie", `update banque_depenses set categorie = 'divers' where id = '${DEP9}'`], ["revalider une part", `update banque_rapprochements set statut = 'valide' where mouvement_id = '${SAL9}'`], ["écrire une note", `update banque_mouvements set note = 'x' where id = '${SAL9}'`]]) {
+  r = await ecrire(true, sql);
+  ok(!r.ok && /salaires\.voir/.test(r.err), `avec le drapeau, ${nom} reste refusé ${r.ok ? "(passé)" : ""}`);
+}
+for (const [nom, sql] of [["la dépense", A_DEP], ["le rapprochement", A_PART], ["le mouvement", A_MVT]]) {
+  r = await ecrire(true, sql);
+  ok(r.ok, `avec le drapeau, l'annulation écrit ${nom} ${r.err || ""}`);
+}
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SAL9) && !(await direct(sans, "banque_depenses")).some((d) => d.id === DEP9), "et la ligne comme la dépense restent masquées");
+r = await essaie(sans, "select banque_ignorer($1, 'x')", [SAL9]);
+ok(!r.ok && /salaires\.voir/.test(r.err), "le drapeau ne dure que sa transaction");
+await db.exec("drop function essai_ecriture(boolean, text)");
+
 // ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
 for (const f of migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206)) await db.exec(lire(f));
 ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "200 à 206 rejouées : les politiques restrictives tiennent");

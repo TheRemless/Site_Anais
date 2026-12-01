@@ -346,9 +346,20 @@ end
 $$;
 revoke all on function banque_calcul_du_geste(text), banque_ligne_interdite(uuid), banque_depense_interdite(uuid) from public, anon, authenticated;
 
+-- L'annulation d'un relevé (PR 409) annule ses dépenses créées par rapprochement et recalcule les mouvements d'autres relevés qui les
+-- citaient : permis sans « salaires.voir ». La fonction d'annulation, après avoir vérifié le droit, pose le réglage
+-- « gestion.banque_annulation » pour sa transaction (l'API n'expose aucun moyen de l'écrire). Seules ses écritures passent : annuler une
+-- dépense, retirer une part, remettre à jour un statut. Les lignes de salaire restent masquées.
+create or replace function banque_en_annulation() returns boolean
+language sql stable set search_path = public, pg_temp as $$
+  select coalesce(current_setting('gestion.banque_annulation', true), '') = 'on'
+$$;
+revoke all on function banque_en_annulation() from public, anon, authenticated;
+
 create or replace function banque_salaires_garde_mouvement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if auth.uid() is null or coalesce(a_permission(old.entite_id, 'salaires.voir'), false) then return new; end if;
+  if banque_en_annulation() and new.note is not distinct from old.note then return new; end if;
   if banque_ligne_interdite(old.id) then perform banque_salaires_refus(); end if;
   return new;
 end
@@ -357,6 +368,9 @@ $$;
 create or replace function banque_salaires_garde_rapprochement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if auth.uid() is null then return new; end if;
+  if tg_op = 'UPDATE' and banque_en_annulation() then
+    if new.statut = 'refuse' and (new.cible, new.cible_id, new.categorie, new.montant) is not distinct from (old.cible, old.cible_id, old.categorie, old.montant) then return new; end if;
+  end if;
   -- Annuler un relevé entier : permis, ses lignes de salaire restent masquées.
   if exists (select 1 from banque_mouvements m join banque_imports i on i.id = m.import_id where m.id = new.mouvement_id and i.statut <> 'garde') then return new; end if;
   if (new.cible = 'salaire' or new.categorie = 'salaires') and not coalesce(a_permission(new.entite_id, 'salaires.voir'), false) then perform banque_salaires_refus(); end if;
@@ -369,6 +383,9 @@ $$;
 create or replace function banque_salaires_garde_depense() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if auth.uid() is null then return new; end if;
+  if tg_op = 'UPDATE' and banque_en_annulation() then
+    if new.annule_le is not null and to_jsonb(new) - array['annule_le', 'maj_le'] = to_jsonb(old) - array['annule_le', 'maj_le'] then return new; end if;
+  end if;
   if new.categorie = 'salaires' and not coalesce(a_permission(new.entite_id, 'salaires.voir'), false) then perform banque_salaires_refus(); end if;
   if tg_op = 'UPDATE' then
     if banque_depense_interdite(old.id) then perform banque_salaires_refus(); end if;

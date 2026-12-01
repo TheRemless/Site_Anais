@@ -65,6 +65,7 @@ drop function if exists banque_voit_salaires_comptes();
 drop function if exists banque_ligne_interdite(uuid);
 drop function if exists banque_depense_interdite(uuid);
 drop function if exists banque_calcul_du_geste(text);
+drop function if exists banque_en_annulation();
 drop function if exists banque_a_la_banque();
 drop function if exists banque_mouvements_caches();
 drop function if exists banque_depenses_cachees();
