@@ -9,7 +9,13 @@ const directive = (nom) => (csp.split(";").map((d) => d.trim()).find((d) => d.st
 
 test("CSP de /gestion/* : scripts de l'outil seulement, réseau vers Supabase seulement, pas d'intégration dans une autre page", () => {
   assert.ok(csp, "une Content-Security-Policy est posée sur /gestion/*");
-  assert.deepEqual(directive("script-src"), ["'self'"], "aucun script en ligne ni externe");
+  // Une seule origine externe, celle de la vérification anti-robot du formulaire « Demander un essai » (migration 194), script et cadre.
+  const TURNSTILE = "https://challenges.cloudflare.com";
+  assert.deepEqual(directive("script-src"), ["'self'", TURNSTILE], "aucun script en ligne, aucun autre script externe");
+  assert.deepEqual(directive("frame-src"), [TURNSTILE], "aucun autre cadre");
+  const essai = fs.readFileSync(new URL("../src/gestion/js/views/essai.mjs", import.meta.url), "utf8");
+  assert.ok(essai.includes(`${TURNSTILE}/turnstile/v0/api.js`), "l'écran d'essai charge bien ce script-là");
+  assert.ok(!/challenges\.cloudflare\.com/.test(fs.readdirSync(new URL("../src/gestion/js/", import.meta.url)).filter((f) => f.endsWith(".mjs")).map((f) => fs.readFileSync(new URL(`../src/gestion/js/${f}`, import.meta.url), "utf8")).join("\n")), "aucun autre fichier de l'outil ne l'appelle");
   assert.ok(!/unsafe-eval/.test(csp));
   assert.deepEqual(directive("default-src"), ["'self'"]);
   assert.deepEqual(directive("object-src"), ["'none'"]);

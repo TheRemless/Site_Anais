@@ -1665,6 +1665,46 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         for (let i = 0; i < nets.length; i += 200) verifie(await sb.from("documents_nets").upsert(nets.slice(i, i + 200)).select("document_id"));
       }
     },
+    // ---- Demandes d'essai (migration 194, fonction demande-essai) ------------------------------------------------------------------------------
+    // Le formulaire public, sans compte : la fonction ne demande ni jeton ni clé, elle contrôle elle-même l'origine. Panne réseau : null.
+    async configEssai() {
+      try {
+        const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/demande-essai`, { method: "GET", signal: AbortSignal.timeout(15_000) });
+        // Une réponse est arrivée sans la configuration (fonction absente, panne) : indisponible, pas « hors ligne » (R393-07).
+        const lu = await rep.json().catch(() => null);
+        return lu && typeof lu === "object" && "pret" in lu ? lu : { indisponible: true };
+      } catch {
+        return null;
+      }
+    },
+    async demanderEssai(corps) {
+      try {
+        const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/demande-essai`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: AbortSignal.timeout(30_000) });
+        return await rep.json().catch(() => ({ erreur: "indisponible" }));
+      } catch {
+        return null;
+      }
+    },
+    // L'écran de l'éditeur (RLS : est_plateforme()). Un autre compte lit une liste vide.
+    async demandesEssai() {
+      return verifie(await sb.from("demandes_essai").select("id, cree_le, nom, agence, email, telephone, whatsapp, pays, activite, personnes, message, langue, etat, note, etat_le").order("cree_le", { ascending: false }).limit(500));
+    },
+    async suivreDemandeEssai(id, champs) {
+      const permis = Object.fromEntries(Object.entries(champs).filter(([k]) => k === "etat" || k === "note"));
+      return verifie(await sb.from("demandes_essai").update(permis).eq("id", id).select("id, etat, note, etat_le").single());
+    },
+    async effacerDemandeEssai(id) {
+      verifie(await sb.from("demandes_essai").delete().eq("id", id).select("id"));
+    },
+    async reglagesEssai() {
+      return verifie(await sb.from("essai_reglages").select("ouvert, delai_jours, plafond_jour, turnstile_cle_site, turnstile_secret_id, refus_plafond, leurres, compteurs_depuis").maybeSingle());
+    },
+    async reglerEssai({ ouvert, delai_jours, plafond_jour }) {
+      return verifie(await sb.from("essai_reglages").update({ ouvert, delai_jours, plafond_jour }).eq("id", true).select("ouvert, delai_jours, plafond_jour").single());
+    },
+    async poserTurnstileEssai(cleSite, cle) {
+      return verifie(await sb.rpc("essai_poser_turnstile", { p_cle_site: cleSite, p_cle: cle }));
+    },
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
     // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
     // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.

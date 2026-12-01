@@ -440,7 +440,8 @@ function ecranBrochure(p, { aEcrit, fini, depuisAgent = null }) {
     const avertissements = [
       ...(r.avertissements || []).map(texteAvertissement),
       partenaire && !memePartenaire(b.partenaire_lu, partenaire.nom) ? tr("La brochure porte le nom « {nom} » : vérifiez que c'est bien celle de {partenaire}.", { nom: b.partenaire_lu, partenaire: partenaire.nom }) : "",
-      b.devise && b.devise !== "THB" ? tr("Prix imprimés en {devise} : la base de prix compte en THB, vérifiez avant d'enregistrer.", { devise: b.devise }) : "",
+      // Lot L7 : la devise des prix de l'entreprise, jamais THB écrit dans l'écran.
+      b.devise && reglages().devise && b.devise !== reglages().devise ? tr("Prix imprimés en {devise} : la base de prix compte en {devise_entreprise}, vérifiez avant d'enregistrer.", { devise: b.devise, devise_entreprise: reglages().devise }) : "",
     ].filter(Boolean);
     if (echecs.length) erreur.replaceChildren(h("span", null, pluriel(faits, N_("{n} ligne enregistrée, les autres non :"), N_("{n} lignes enregistrées, les autres non :"))), h("ul", null, echecs.map((e) => h("li", null, e))));
     const section = (titre, ls) => (ls.length ? h("section", { class: "brochure-section" }, h("h3", null, tr(titre)), h("ul", { class: "brochure-lignes" }, ls.map(dessinerLigne))) : null);

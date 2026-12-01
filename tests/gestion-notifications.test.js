@@ -11,16 +11,18 @@ const lire = (chemin) => fs.readFileSync(new URL(chemin, racine), "utf8");
 const M177 = lire("docs/gestion/migration-177-notifications.sql");
 const M178 = lire("docs/gestion/migration-178-preferences-notifications.sql");
 
-// Les lignes « ('type', 'categorie', 'urgence', push, email, fenetre, ttl) » de l'insertion du catalogue dans la migration 177.
+// Les lignes « ('type', 'categorie', 'urgence', push, email, fenetre, ttl) » de l'insertion du catalogue dans la migration 177, puis dans
+// les migrations suivantes qui ajoutent un type (194 : plateforme.essai_demande ; la 177 est gelée).
+const SUIVANTES = fs.readdirSync(new URL("docs/gestion/", racine)).filter((f) => /^migration-(\d+)-.*\.sql$/.test(f) && Number(f.split("-")[1]) > 177).map((f) => lire(`docs/gestion/${f}`)).filter((t) => t.includes("insert into notifications_types"));
 function catalogueSql() {
-  const bloc = M177.slice(M177.indexOf("insert into notifications_types"), M177.indexOf("on conflict (type)"));
+  const bloc = [M177, ...SUIVANTES].map((m) => m.slice(m.indexOf("insert into notifications_types"), m.indexOf("on conflict (type)", m.indexOf("insert into notifications_types")))).join("\n");
   return [...bloc.matchAll(/\('([a-z0-9._]+)', '([a-z_]+)', '([a-z]+)', (true|false), (true|false), (\d+), (\d+), (\d+), (true|false)\)/g)].map((m) => ({
     type: m[1], categorie: m[2], urgence: m[3], push: m[4] === "true", email: m[5] === "true", fenetre: Number(m[6]), ttl: Number(m[7]),
     absence: Number(m[8]), groupe_type: m[9] === "true",
   }));
 }
 
-test("catalogue : la migration 177 écrit exactement le catalogue du code", () => {
+test("catalogue : la migration 177 et celles qui ajoutent un type écrivent exactement le catalogue du code", () => {
   const sql = catalogueSql().sort((a, b) => a.type.localeCompare(b.type));
   const js = lignesCatalogue().sort((a, b) => a.type.localeCompare(b.type));
   assert.equal(sql.length, Object.keys(CATALOGUE).length);

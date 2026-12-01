@@ -8,6 +8,8 @@
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-notifications.mjs
 import { PGlite } from "@electric-sql/pglite";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import fs from "node:fs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -93,8 +95,11 @@ for (const k of ["adminA", "empA", "emp2A", "adminB", "empB", "editeur"]) abos[k
 abos.empA2 = await abo(u.empA); // un second appareil
 
 console.log("== Catalogue ==");
-ok((await un("select count(*)::int n from notifications_types")).n === 21, "21 types au catalogue");
-ok((await connecte(u.empB, "select count(*)::int n from notifications_types")).rows[0].n === 21, "le catalogue se lit par un connecté");
+// Autant de types que le catalogue du code (_socle/notifications-catalogue.js) : 21 à la migration 177, plus ceux des migrations suivantes (194).
+const { CATALOGUE } = await import(new URL("../../supabase/functions/_socle/notifications-catalogue.js", pathToFileURL(path.resolve(W) + "/")).href);
+const NB_TYPES = Object.keys(CATALOGUE).length;
+ok(NB_TYPES >= 21 && (await un("select count(*)::int n from notifications_types")).n === NB_TYPES, `${NB_TYPES} types au catalogue`);
+ok((await connecte(u.empB, "select count(*)::int n from notifications_types")).rows[0].n === NB_TYPES, "le catalogue se lit par un connecté");
 ok(!(await connecte(u.adminA, "insert into notifications_types values ('x.y', 'x', 'basse', false, false, 0, 60)")).ok, "le catalogue ne s'écrit pas depuis l'outil");
 
 console.log("== Émission fermée aux connectés ==");

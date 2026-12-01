@@ -17,6 +17,11 @@ verify_jwt = true
 [functions.demande-site]
 verify_jwt = false
 
+# Appelée par l'écran « Demander un essai » de l'outil, sans compte : la fonction contrôle elle-même l'origine, la taille, chaque champ, le piège à
+# robots, Turnstile et la cadence (migration 194).
+[functions.demande-essai]
+verify_jwt = false
+
 # Lecture publique des bandeaux en ligne (aucune donnée privée), mise en cache une minute.
 [functions.bandeau-site]
 verify_jwt = false

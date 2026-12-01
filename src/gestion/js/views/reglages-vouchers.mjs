@@ -15,12 +15,24 @@ const groupesBookingSecret = () => [
 ];
 import { chauffeurAChoisir, partenaireDeTaxi } from "../voucher-rapide-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
+import { whatsappResponsable as numeroResponsable } from "../documents-reglages-calc.mjs";
+import { contexteOrg } from "../contexte-org.mjs";
 
-// Le champ du WhatsApp qui reçoit les vouchers de l'assistante (clé historique `voucher.whatsapp_anais`), au nom de la personne responsable.
-function whatsappResponsable(texte, prenom) {
+// Le champ du WhatsApp qui reçoit les vouchers de l'assistante, au nom de la personne responsable : clé `voucher.whatsapp_responsable`
+// (lot L7). Tant que l'ancien écran peut tourner (onglet ouvert, service worker), la saisie écrit aussi l'ancienne clé `whatsapp_anais`,
+// la seule qu'il lit (relecture R394-04) ; elle se retire au lot de nettoyage.
+// L'exemple du champ commence par l'indicatif de l'organisation.
+function whatsappResponsable(r, texte, prenom) {
   const nom = prenom || tr("la personne responsable");
   const libelle = voyelle(nom) ? tr("WhatsApp d'{responsable} (reçoit les vouchers saisis)", { responsable: nom }) : tr("WhatsApp de {responsable} (reçoit les vouchers saisis)", { responsable: nom });
-  return texte(libelle, "voucher.whatsapp_anais", { type: "tel", placeholder: "+66 …", aide: tr("Avec l'indicatif. Sur ordinateur, l'image est copiée et cette conversation s'ouvre ; sur téléphone, un bouton ouvre la conversation après l'envoi de l'image. Vide : la personne à la saisie choisit {responsable} dans WhatsApp.", { responsable: nom }) });
+  const indicatif = contexteOrg().indicatif;
+  const champ_ = texte(libelle, "voucher.whatsapp_responsable", { type: "tel", placeholder: indicatif ? `${indicatif} …` : "", aide: tr("Avec l'indicatif. Sur ordinateur, l'image est copiée et cette conversation s'ouvre ; sur téléphone, un bouton ouvre la conversation après l'envoi de l'image. Vide : la personne à la saisie choisit {responsable} dans WhatsApp.", { responsable: nom }) });
+  const el = champ_.querySelector("input");
+  if (el) {
+    el.value = numeroResponsable(r);
+    el.addEventListener("input", () => r.voucher && (r.voucher.whatsapp_anais = el.value));
+  }
+  return champ_;
 }
 
 // « Numéro de licence TAT » : le libellé de licence de l'entreprise (migration 44), « Numéro de licence » sans libellé.
@@ -67,7 +79,7 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
     h("div", { class: "grille-form" }, texte(N_("Nom affiché"), "voucher.nom", { placeholder: r.emetteur.nom }), texte(N_("Sous-titre"), "voucher.sous_titre", { placeholder: r.emetteur.sous_titre || "" }), taxi ? null : texte(numeroLicenceDe(r), "voucher.licence", { aide: tr("Son intitulé (« {intitule} ») se change dans « Textes du voucher ».", { intitule: textesVoucher(r)("licence") }) }), texte(N_("WhatsApp affiché"), "voucher.whatsapp", { placeholder: r.emetteur.telephone }), texte(N_("E-mail affiché"), "voucher.email", { type: "email" })),
     texte(N_("Adresse sur une ligne"), "voucher.adresse", { placeholder: (r.emetteur.adresse || "").split("\n").join(", ") }),
     // Taxi : l'assistante envoie les vouchers de l'écran « Nouveau voucher » à Anaïs, qui les transmet au client.
-    taxi ? whatsappResponsable(texte, responsableReglages(r)) : null,
+    taxi ? whatsappResponsable(r, texte, responsableReglages(r)) : null,
     // La Booking confirmation de Taxi a un seul modèle : ni choix de modèle, ni textes de fin (ses textes sont dans le bloc des textes).
     taxi ? null : champ(tr("Modèle de l'aperçu"), choixApercuVoucher),
     taxi ? null : texte(N_("Texte de fin"), "voucher.merci", { multi: true, rows: 2, aide: tr("{entreprise} est remplacé par le nom affiché.") }),
