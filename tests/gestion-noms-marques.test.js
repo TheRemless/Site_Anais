@@ -105,7 +105,12 @@ test("assistant IA : prompts identiques pour Anaïs (ZTP, Secret, Taxi), sans so
   const S = reglagesAssistant(ANAIS.secret);
   const Z = reglagesAssistant(ANAIS.ztp);
   const T = reglagesAssistant(ANAIS.taxi);
-  assert.deepEqual(promptLecture({ entreprise: "Secret Travel & Tour", catalogue: "P1 | Kayak", aujourdhui: "2026-11-18", message: "kayak tomorrow", lieu: S.lieu, responsable: S.responsable }), AVANT.lecture);
+  // Écart voulu du 01.12.2026 : la règle « un siège n'est jamais une personne » suit celle des âges.
+  const attendue = structuredClone(AVANT.lecture);
+  const AGES = "« ages_enfants » liste les âges donnés des enfants de 3 à 11 ans, dans l'ordre.";
+  assert.ok(attendue.system[0].text.includes(AGES), "écart voulu présent sur master");
+  attendue.system[0].text = attendue.system[0].text.replace(AGES, `${AGES}\n- Un siège n'est jamais une personne : « 2 adults, 2 children, 1 baby seat » fait 2 adultes, 2 enfants et 0 bébé.`);
+  assert.deepEqual(promptLecture({ entreprise: "Secret Travel & Tour", catalogue: "P1 | Kayak", aujourdhui: "2026-11-18", message: "kayak tomorrow", lieu: S.lieu, responsable: S.responsable }), attendue);
   assert.deepEqual(promptRedaction({ faits: { ...FAITS, entreprise: "Zwald Travel Planner" }, langue: "fr", consigne: "plus court", ...Z }), AVANT.redaction.ztp_fr);
   assert.deepEqual(promptRedaction({ faits: { ...FAITS, entreprise: "Secret Travel & Tour" }, langue: "en", ...S }), AVANT.redaction.secret_en);
   assert.deepEqual(promptRedaction({ faits: FAITS, langue: "en", ...T }), AVANT.redaction.taxi_en);

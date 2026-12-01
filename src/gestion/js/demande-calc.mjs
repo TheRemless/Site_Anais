@@ -318,6 +318,44 @@ export function lireHeureLibre(texte) {
   return m ? `${deux(m[1])}:${m[2]}` : "";
 }
 
+// ---- Les sièges enfant ou bébé d'un texte libre (01.12.2026) ----------------------------------------------------------------------------
+// Un siège n'est jamais une personne : « 2 adults, 2 children, 1 baby seat » ajoutait un bébé au groupe, et « 1 child seat » comptait un
+// enfant. Les sièges sont lus et retirés du texte avant de compter les gens.
+const SIEGE_BEBE = "(?:baby|infant)(?:['’]?s)?[\\s-]*(?:car[\\s-]*)?seats?|car[\\s-]*seats?(?=\\s+for\\s+(?:(?:a|the|our|my|1|one)\\s+)?(?:baby|infant)\\b)|sieges?(?:[\\s-]*auto)?(?:\\s+pour)?(?:\\s+(?:le|un|notre))?[\\s-]*bebes?";
+const SIEGE_ENFANT = "(?:child(?:ren)?|kids?|toddler)(?:['’]?s['’]?)?[\\s-]*(?:car[\\s-]*)?seats?|car[\\s-]*seats?|boosters?(?:[\\s-]*seats?)?|sieges?(?:[\\s-]*auto)?(?:\\s+pour)?(?:\\s+(?:le|un|notre))?[\\s-]*enfants?|sieges?[\\s-]*autos?|rehausseurs?";
+const SIEGE_REFUS = "no need (?:for|of)|(?:don['’]?t|do not|doesn['’]?t|does not) need|pas (?:besoin )?(?:de|d['’])|no|without|sans|aucun";
+const SIEGE_NOMBRE = `\\d{1,2}|a|an|${Object.keys(NOMBRES).join("|")}`;
+// Le nombre écrit après (« Child seats: 2 », « baby seat x2 »), jamais celui d'une heure, d'une durée ni de personnes (« baby seat: 2 adults »).
+const SIEGE_APRES = `(\\d{1,2})(?![\\d:.h/])(?!\\s*(?:${UNITES_PERSONNES}|days?|nights?|jours?|nuits?)\\b)`;
+// Le nombre écrit avant reste sur sa ligne et n'est pas celui du libellé précédent (« Child seats: 2 Baby seats: 1 »).
+const SIEGE_PAS_APRES_LIBELLE = `(?<!\\b(?:seats?|${UNITES_PERSONNES})[^\\S\\n]*:[^\\S\\n]*)`;
+// `t` : le texte sans accents, en minuscules. Rend { enfant, bebe, reste } ; `reste` est le texte sans les sièges. La même demande répétée
+// (« 2 child seats… so 2 child seats ») compte une fois, deux mots différents s'additionnent (« 1 child seat and 1 booster »).
+function lireSieges(t) {
+  let reste = t;
+  const lire = (phrase) => {
+    const re = new RegExp(`(?:\\b(${SIEGE_REFUS})\\s+(?:(?:a|an|any|the)\\s+)?)?(?:${SIEGE_PAS_APRES_LIBELLE}\\b(${SIEGE_NOMBRE})(?:[^\\S\\n]*x[^\\S\\n]*|[^\\S\\n]+))?\\b(${phrase})(?![a-z])(\\s*(?::\\s*(?:no|none)\\b|(?:(?:is|are)\\s+)?not\\s+(?:needed|required)))?(?:[^\\S\\n]*(?::|x)[^\\S\\n]*${SIEGE_APRES})?`, "g");
+    const nombres = new Map();
+    let sansNombre = false;
+    reste = reste.replace(re, (tout, refus, avant, mot, refusApres, apres, debut, texte) => {
+      // « No baby seat? We need one » : une question, pas un refus.
+      const question = /^\s*\?/.test(texte.slice(debut + tout.length));
+      if ((refus && !question) || refusApres) return " , ";
+      const n = avant === undefined ? apres : avant;
+      const v = n === undefined ? 0 : /^\d/.test(n) ? Number(n) : n === "a" || n === "an" ? 1 : NOMBRES[n];
+      const cle = mot.replace(/s\b/g, "").replace(/[\s'’-]/g, "");
+      if (n === undefined) sansNombre = true;
+      else nombres.set(cle, Math.max(v, nombres.get(cle) || 0));
+      return " , ";
+    });
+    return nombres.size ? [...nombres.values()].reduce((a, b) => a + b, 0) : sansNombre ? 1 : 0;
+  };
+  // Les sièges bébé d'abord : « baby car seat » contient « car seat ».
+  const bebe = lire(SIEGE_BEBE);
+  const enfant = lire(SIEGE_ENFANT);
+  return { enfant, bebe, reste };
+}
+
 // Adultes, enfants et bébés d'une phrase : « 2 adults », « 1 child », « 4 personnes dont 2 enfants », « for 3 ». Zéro quand la phrase n'en dit rien.
 export function lirePersonnes(brut) {
   const { adultes, enfants, bebes } = personnesDetail(brut);
@@ -325,7 +363,7 @@ export function lirePersonnes(brut) {
 }
 // `total` : le nombre de personnes quand la phrase ne donne qu'un total (« for 3 », « 3 people »), sans dire combien d'adultes.
 function personnesDetail(brut) {
-  const t = chiffresPourMots(sansAcc(brut));
+  const t = chiffresPourMots(lireSieges(sansAcc(brut)).reste);
   const nb = (re) => { const x = re.exec(t); return x ? Number(x[1]) : 0; };
   const enfants = nb(/(\d{1,2})\s*(?:children|child|kids?|enfants?)\b/);
   const bebes = nb(/(\d{1,2})\s*(?:babies|baby|bebes?|infants?)\b/);
@@ -383,8 +421,11 @@ export function lireLibre(texte, aujourdhui) {
 
   // Personnes : « 2 adults », « 1 child », « 4 personnes dont 2 enfants », « for 3 ».
   Object.assign(d, lirePersonnes(brut));
-  d.siegeEnfant = /child seat|siege enfant|rehausseur|booster/.test(t);
-  d.siegeBebe = /baby seat|siege bebe/.test(t);
+  const sieges = lireSieges(sansAcc(brut));
+  d.siegeEnfant = sieges.enfant > 0;
+  d.siegeBebe = sieges.bebe > 0;
+  if (sieges.enfant) d.sieges = sieges.enfant;
+  if (sieges.bebe) d.siegesBebe = sieges.bebe;
 
   d.heure = lireHeureLibre(brut);
   Object.assign(d, modeEtVehicule(brut));

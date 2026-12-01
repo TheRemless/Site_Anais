@@ -183,7 +183,7 @@ export const champsLongs = (cles) => cles.filter((c) => LONGS.includes(c));
 // `surSaisie(saisie)` : appelée après chaque frappe (le libellé d'une course hors catalogue suit son pickup et son drop-off).
 export function blocServiceCreation({ service, saisie: s, taxi = false, prefixe, sauf = [], aideLieu = "", ouvert = true, surSaisie = null }) {
   // Des sièges déjà saisis restent visibles même si le modèle n'en imprime pas (transfert devenu excursion, relecture de la PR 315).
-  const base = champsCreation(service, { taxi });
+  const base = champsCreation(service, { taxi, bebes: s.bebes });
   const cles = [...base, ...(siegesTotal(siegesLus({ ...(s.details || {}), sieges: s.sieges })) > 0 && !base.includes("sieges") ? ["sieges"] : [])].filter((c) => !sauf.includes(c));
   if (!cles.length) return null;
   const location = service.type === "location";
