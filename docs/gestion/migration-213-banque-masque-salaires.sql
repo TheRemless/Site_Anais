@@ -33,7 +33,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
     select r.mouvement_id, r.statut,
            -- Suffixe posé par banque_import_annuler() (migration 206) sur les parts proposées ou validées d'un relevé annulé.
            r.raison like '%(import annulé)' as annulee,
-           coalesce(r.cible = 'salaire' or (r.cible = 'depense' and (r.categorie = 'salaires' or d.categorie = 'salaires')), false) as salaire
+           coalesce(r.cible = 'salaire' or r.categorie = 'salaires' or (r.cible = 'depense' and d.categorie = 'salaires'), false) as salaire
       from banque_rapprochements r
       left join banque_depenses d on r.cible = 'depense' and d.id = r.cible_id
      where r.organisation_id = p_org
@@ -51,7 +51,13 @@ language sql stable security definer set search_path = public, pg_temp as $$
    where m.organisation_id = p_org and r.salaire
      and (r.en_cours or r.salaire_annule or not (m.statut = 'rapproche' and r.explique))
   union
-  select f.mouvement_bancaire_id from paie_fiches f where f.organisation_id = p_org and f.mouvement_bancaire_id is not null
+  -- Une fiche annulée marque encore la ligne, jusqu'à ce qu'elle soit entièrement expliquée autrement (une fiche rattachée par erreur ne
+  -- la masque donc pas pour toujours, et l'annulation seule ne rend pas le nom).
+  select f.mouvement_bancaire_id from paie_fiches f
+   where f.organisation_id = p_org and f.mouvement_bancaire_id is not null
+     and (f.statut = 'emise' or not exists (
+           select 1 from banque_mouvements m join resume r on r.mouvement_id = m.id
+            where m.id = f.mouvement_bancaire_id and m.statut = 'rapproche' and r.explique))
 $$;
 revoke all on function banque_salaire_directs(uuid) from public, anon, authenticated;
 
@@ -107,7 +113,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
     or exists (
       select 1 from m
         join directs d on true
-        join banque_mouvements s on s.id = d.id and s.montant < 0
+        join banque_mouvements s on s.id = d.id and s.montant < 0 and s.organisation_id = m.organisation_id
         cross join lateral banque_tiers(s.contrepartie) t
        where m.montant < 0
          and ((m.compte <> '' and t.compte = m.compte and (t.banque = '' or m.banque = '' or t.banque = m.banque))
@@ -252,7 +258,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
    where d.entite_id = p_entite and d.date between p_debut and p_fin and coalesce(banque_peut(p_entite, 'banque.voir'), false)
 $$;
 
--- La fonction de la migration 205, avec le masquage des salaires : libellé, raison et « apprendre » vides.
+-- La fonction de la migration 205, avec le masquage des salaires : libellé, raison et « apprendre » vides, aucune fiche visée.
 create or replace function banque_rapprochements_import(p_import uuid)
 returns table (id uuid, mouvement_id uuid, lot uuid, cible text, cible_id uuid, cible_entite_id uuid, montant numeric, categorie text,
                libelle text, apprendre jsonb, origine text, confiance smallint, raison text, statut text, propose_le timestamptz, decide_le timestamptz,
@@ -260,7 +266,8 @@ returns table (id uuid, mouvement_id uuid, lot uuid, cible text, cible_id uuid, 
 language sql stable security definer set search_path = public, pg_temp as $$
   with masques as (select x as id from banque_mouvements_masques() x),
        depenses as (select x as id from banque_depenses_masquees() x)
-  select r.id, r.mouvement_id, r.lot, r.cible, r.cible_id, r.cible_entite_id, r.montant, r.categorie,
+  select r.id, r.mouvement_id, r.lot, r.cible, case when s.cache then null else r.cible_id end,
+         case when s.cache then null else r.cible_entite_id end, r.montant, r.categorie,
          case when v.voit then r.libelle else '' end, case when s.cache then '{}'::jsonb else r.apprendre end, r.origine, r.confiance,
          -- La raison est écrite par l'IA et peut nommer quelqu'un : pour les sortes sans fiche, elle demande « finances.voir » dans
          -- l'entreprise du compte.
@@ -333,6 +340,11 @@ begin
   if new.categorie = 'salaires' and not coalesce(a_permission(new.entite_id, 'salaires.voir'), false) then perform banque_salaires_refus(); end if;
   if tg_op = 'UPDATE' then
     if banque_depense_interdite(old.id) then perform banque_salaires_refus(); end if;
+    -- Retirer la catégorie « salaires » démasquerait les lignes liées : il faut voir les salaires de leurs entreprises aussi.
+    if old.categorie = 'salaires' and new.categorie <> 'salaires' and exists (
+      select 1 from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id
+       where r.cible = 'depense' and r.cible_id = old.id and not coalesce(a_permission(m.entite_id, 'salaires.voir'), false)
+    ) then perform banque_salaires_refus(); end if;
   end if;
   return new;
 end
@@ -349,9 +361,6 @@ $$;
 
 -- Contreparties : l'apprentissage d'une autre ligne n'écrase pas en silence ce qu'on sait d'une personne salariée ; l'oubli est refusé.
 create or replace function banque_salaires_garde_contrepartie() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-declare
-  vu boolean;
-  cache boolean;
 begin
   if auth.uid() is null then
     if tg_op = 'DELETE' then return old; end if;
@@ -364,16 +373,9 @@ begin
     ) then return null; end if;
     return new;
   end if;
+  -- Ce que la personne ne peut pas lire, elle ne l'écrit pas : la même règle que la lecture (rien n'est calculé pour qui voit tout).
   if old.organisation_id = mon_organisation() and not banque_voit_salaires_comptes() then
-    -- Comme banque_contreparties_masquees(), pour cette seule fiche (les mouvements directs suffisent à la protéger).
-    select bool_and(coalesce(a_permission(m.entite_id, 'salaires.voir'), false)),
-           bool_or(not coalesce(a_permission(m.entite_id, 'salaires.voir'), false))
-      into vu, cache
-      from banque_salaire_directs(old.organisation_id) d
-      join banque_mouvements m on m.id = d and m.montant < 0
-      cross join lateral banque_tiers(m.contrepartie) t
-     where (old.compte <> '' and t.compte = old.compte) or (old.compte = '' and t.nom <> '' and t.nom = upper(btrim(old.nom_cle)));
-    if coalesce(cache, false) or (old.categorie = 'salaires' and vu is null) then
+    if exists (select 1 from banque_contreparties_masquees() x where x = old.id) then
       if tg_op = 'DELETE' then perform banque_salaires_refus(); end if;
       return null;
     end if;

@@ -82,7 +82,7 @@ Deno.serve(async (req) => {
   if (peut.error) return json({ erreur: "base" }, 500);
   if (peut.data !== true) return json({ erreur: "droit", manque: droit }, 403);
   if (action === "lire" || action === "importer") {
-    const salaires = await sb.rpc("a_permission", { e: compte.entite_id, p: "salaires.voir" });
+    const salaires = await sb.rpc("a_permission", { e: compte.entite_id, code: "salaires.voir" });
     if (salaires.error) return json({ erreur: "base" }, 500);
     if (salaires.data !== true) return json({ erreur: "droit", manque: "salaires.voir" }, 403);
   }
@@ -308,7 +308,8 @@ Deno.serve(async (req) => {
       sb.from("banque_categories").select("cle, libelle").eq("organisation_id", compte.organisation_id).eq("actif", true).order("ordre"),
       sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
-      sb.from("banque_rapprochements").select("cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id),
+      // Clé de service : les montants déjà validés comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
+      admin.from("banque_rapprochements").select("cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id),
       // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
       sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
     ]);

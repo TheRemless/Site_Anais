@@ -87,9 +87,18 @@ test("lire ou importer un relevé demande aussi « salaires.voir » : le relevé
   assert.equal((await api.banqueFonction({ action: "lire", compte_id: compte, periode_demo: "2026-09" })).statut, 200);
 });
 
-test("la fonction « banque » vérifie « salaires.voir » avant de lire un fichier", () => {
-  const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "../supabase/functions/banque/index.ts"), "utf8");
-  const refus = code.indexOf('p: "salaires.voir"');
+// La fonction ne tourne pas ici : les noms des paramètres de ses appels de droits sont comparés à ceux de la base, que l'API exige.
+test("la fonction « banque » vérifie « salaires.voir » avant de lire un fichier, avec les paramètres de la base", () => {
+  const lire = (f) => require("node:fs").readFileSync(require("node:path").join(__dirname, "..", f), "utf8");
+  const code = lire("supabase/functions/banque/index.ts");
+  const refus = code.indexOf('code: "salaires.voir"');
   assert.ok(refus > 0 && refus < code.indexOf("async function lireFichier"));
   assert.match(code, /action === "lire" \|\| action === "importer"\) \{\s+const salaires = await sb\.rpc\("a_permission"/);
+  const sql = lire("docs/gestion/schema.sql") + lire("docs/gestion/migration-200-banque-option-droits.sql");
+  for (const fonction of ["a_permission", "banque_peut"]) {
+    const declares = sql.match(new RegExp(`function ${fonction}\\(([^)]*)\\)`))[1].split(",").map((x) => x.trim().split(/\s+/)[0]);
+    const appels = [...code.matchAll(new RegExp(`rpc\\("${fonction}", \\{([^}]*)\\}`, "g"))];
+    assert.ok(appels.length, fonction);
+    for (const [, corps] of appels) assert.deepEqual(corps.split(",").map((x) => x.split(":")[0].trim()), declares, fonction);
+  }
 });

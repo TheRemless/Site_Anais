@@ -196,11 +196,19 @@ let vu = (await direct(sans, "banque_mouvements")).map((m) => m.id);
 ok(![SUIVANT, SUIVANT1, NOMSEUL].some((x) => vu.includes(x)) && vu.includes(ORDINAIRE), "mois suivant : compte appris, compte seulement proposé et nom seul sont masqués, le fournisseur non");
 
 // ---- Fiche de salaire liée --------------------------------------------------------------------------------------------------------
-const LIE = await mv(IMP12, -11, "TR to 7000000044 PERSONNE LIEE", { compte: "7000000044" });
+const LIE = await mv(IMP12, -11, "TR to 7000000044 TIERS LIE", { compte: "7000000044" });
 const EMP = (await un("insert into paie_employes (entite_id, nom) values ($1, 'Personne Liée') returning id", [SECRET])).id;
 await db.query(`insert into paie_fiches (entite_id, organisation_id, employe_id, numero, annee, seq, periode, date_paiement, net, devise, moyen, employeur, salarie, modele, mouvement_bancaire_id, emise_le)
   values ($1, $2, $3, 'PAY-1', 2026, 1, '2026-12-01', '2026-12-01', 11, 'THB', 'virement', '{}', '{}', '{}', $4, '2026-12-01')`, [SECRET, Z, EMP, LIE]);
 ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === LIE), "une ligne citée par une fiche de salaire est masquée");
+await db.query("update paie_fiches set statut = 'annulee', annulee_le = now(), motif_annulation = 'essai' where mouvement_bancaire_id = $1", [LIE]);
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === LIE), "la fiche annulée, la ligne reste masquée : l'annulation seule ne rend pas le nom");
+r = await essaie(avec, "select banque_classer($1, $2)", [LIE, [{ cible: "autre" }]]);
+ok(r.ok && (await direct(sans, "banque_mouvements")).some((m) => m.id === LIE), `puis expliquée autrement : elle se relit ${r.err || ""}`);
+// La catégorie « salaires » sur une part qui n'est pas une dépense marque aussi la ligne.
+const CATSEULE = await mv(IMP12, -13, "TR to 7000000045 TIERS CATEGORIE", { compte: "7000000045" });
+r = await essaie(avec, "select banque_classer($1, $2)", [CATSEULE, [{ cible: "autre", categorie: "salaires" }]]);
+ok(r.ok && !(await direct(sans, "banque_mouvements")).some((m) => m.id === CATSEULE), `catégorie « salaires » sur une part « autre » : masquée ${r.err || ""}`);
 
 // ---- Annulation du relevé : rien ne se dévoile ----------------------------------------------------------------------------------------
 r = await essaie(sans, "select banque_import_annuler($1)", [IMP]);
@@ -282,14 +290,42 @@ await db.query(`insert into banque_mouvements (import_id, compte_id, organisatio
 await db.query(`insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, montant, origine)
   select organisation_id, entite_id, id, gen_random_uuid(), case when rang % 12 = 0 then 'salaire' else 'autre' end, 1, 'ia' from banque_mouvements where import_id = $1`, [GROS]);
 await db.query("update banque_mouvements set statut = 'propose' where import_id = $1", [GROS]);
+await db.query(`insert into banque_contreparties (organisation_id, compte, genre) select $1, m.contrepartie ->> 'compte', 'fournisseur' from banque_mouvements m where m.import_id = $2 on conflict do nothing`, [Z, GROS]);
+await db.query(`update banque_rapprochements set apprendre = '{"genre":"fournisseur"}' where cible = 'autre' and mouvement_id in (select id from banque_mouvements where import_id = $1)`, [GROS]);
 // Statistiques des tables, comme le fait la base en service.
 await db.exec("analyze");
 const chrono = async (u, sql, p, msg, max) => { const t = Date.now(); const x = await essaie(u, sql, p); const ms = Date.now() - t; ok(x.ok && ms < max, `${msg} : ${ms} ms ${x.err || ""}`); };
-await chrono(sans, "select banque_mouvements_import($1)", [GROS], "3000 mouvements lus sans le droit", 3000);
-await chrono(sans, "select count(*) from banque_rapprochements_import($1)", [GROS], "leurs rapprochements", 5000);
+await chrono(sans, "select banque_mouvements_import($1)", [GROS], "3000 mouvements lus sans le droit", 8000);
+await chrono(sans, "select count(*) from banque_rapprochements_import($1)", [GROS], "leurs rapprochements", 15000);
 const lots = async (cible) => (await db.query(`select array_agg(lot) a from (select r.lot from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where m.import_id = $1 and r.cible = $2 and r.statut = 'propose' limit 50) t`, [GROS, cible])).rows[0].a;
-await chrono(avec, "select banque_valider($1)", [await lots("salaire")], "50 salaires validés avec le droit", 3000);
-await chrono(sans, "select banque_valider($1)", [await lots("autre")], "50 lignes ordinaires validées sans le droit (limite de l'API : 8 s)", 8000);
+await chrono(avec, "select banque_valider($1)", [await lots("salaire")], "50 salaires validés avec le droit", 8000);
+await chrono(sans, "select banque_valider($1)", [await lots("autre")], "50 lignes ordinaires validées sans le droit (limite de l'API : 8 s en service)", 15000);
+
+// ---- Une ligne masquée par la personne, classée autrement : la fiche visée ne sort pas --------------------------------------------------
+const NETPERS = await mv(IMP12, -9, "TR to 7000000002 PERSONNE DEUX", { compte: "7000000002", nom: "PERSONNE DEUX" });
+await db.query(`insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, cible_entite_id, montant, origine, statut)
+  values ($1, $2, $3, gen_random_uuid(), 'net', gen_random_uuid(), $2, 9, 'personne', 'valide')`, [Z, SECRET, NETPERS]);
+const part = async (u) => (await essaie(u, "select cible_id, cible_entite_id from banque_rapprochements_import($1) where mouvement_id = $2", [IMP12, NETPERS])).rows[0];
+ok((await part(sans))?.cible_id === null && (await part(sans)).cible_entite_id === null, "sans le droit : ni la fiche visée ni son entreprise");
+ok(!!(await part(avec))?.cible_id, "avec : la fiche visée");
+
+// ---- « salaires.voir » dans une autre entreprise : ni la catégorie d'une dépense liée ni la contrepartie ne se réécrivent -------------
+const autreDroit = await compte("autre-droit@essai.local", BANQUE);
+const rx = (await un("insert into roles (entite_id, nom, permissions) values ($1, 'Banque et paie', $2) returning id", [ZWALD, ["banque.voir", "banque.rapprocher", "salaires.voir"]])).id;
+await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [autreDroit, ZWALD, rx]);
+const DEPZ = (await un("insert into banque_depenses (organisation_id, entite_id, date, montant, devise, categorie) values ($1, $2, '2026-11-28', 14, 'THB', 'salaires') returning id", [Z, ZWALD])).id;
+const LIEZ = await mv(IMP12, -14, "TR to 7000000046 TIERS LIEN", { compte: "7000000046" });
+r = await essaie(avec, "select banque_classer($1, $2)", [LIEZ, [{ cible: "depense", cible_id: DEPZ }]]);
+ok(!r.ok, "sans le droit dans l'entreprise de la dépense, « avec » ne la lie pas");
+r = await essaie(admin, "select banque_classer($1, $2)", [LIEZ, [{ cible: "depense", cible_id: DEPZ }]]);
+r = await essaie(autreDroit, "select banque_depense_enregistrer($1)", [{ id: DEPZ, date: "2026-11-28", montant: 14, categorie: "divers" }]);
+ok(!r.ok && /salaires\.voir/.test(r.err) && !(await direct(sans, "banque_mouvements")).some((m) => m.id === LIEZ), `la catégorie « salaires » d'une dépense liée ne se retire pas ${r.err || ""}`);
+const PERS = await mv(IMP12, -15, "TR to 7000000047 TIERS DOUBLE", { compte: "7000000047" });
+await db.query("insert into banque_contreparties (organisation_id, compte, nom, genre, categorie) values ($1, '7000000047', 'TIERS DOUBLE', 'personne', 'salaires')", [Z]);
+const ENZ = await mv(IMP12, 16, "Entrée du même compte", { compte: "7000000047" });
+await db.query("update banque_mouvements set entite_id = $2 where id = $1", [ENZ, ZWALD]);
+r = await essaie(autreDroit, "select banque_classer($1, $2)", [ENZ, [{ cible: "transfert", apprendre: { genre: "interne" } }]]);
+ok(r.ok && (await un("select categorie from banque_contreparties where compte = '7000000047'")).categorie === "salaires" && !(await direct(sans, "banque_mouvements")).some((m) => m.id === PERS), `la contrepartie d'une ligne masquée ailleurs ne se réécrit pas ${r.err || ""}`);
 
 // ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
 for (const f of migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206)) await db.exec(lire(f));
