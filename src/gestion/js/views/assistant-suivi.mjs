@@ -68,7 +68,8 @@ export function vueAssistantSuivi() {
       if (!ids.length) return void vider(corps).append(editeurBloc);
       const S = suiviAssistant({ ...r, jour, entites: suivies, entiteId });
       const plusieurs = suivies.length > 1 && !entiteId;
-      vider(corps).append(enDollars ? blocCredit(etatCredit(budget), charger) : blocQuota(Q), ...rendre(S, { plusieurs, dollars: enDollars }), blocAppris(appris, { entites: suivies, noms: r.noms || {}, plusieurs, recharger: charger }), editeurBloc || "");
+      // Décision de Jérémy (01.12.2026) : qui voit les dollars voit aussi le pourcentage, comme une agence.
+      vider(corps).append(...(enDollars ? [Q ? blocQuota(Q) : "", blocCredit(etatCredit(budget), charger)] : [blocQuota(Q)]), ...rendre(S, { plusieurs, dollars: enDollars }), blocAppris(appris, { entites: suivies, noms: r.noms || {}, plusieurs, recharger: charger }), editeurBloc || "");
     } catch (err) {
       const manque = /assistant_journal|schema cache|does not exist/i.test(err.message || "");
       vider(corps).append(h("p", { class: "erreur-form", role: "alert" }, manque ? tr("Le journal de l'assistant n'existe pas encore dans la base (migration 27).") : tr("Impossible de lire le journal de l'assistant : {message}", { message: err.message })), h("button", { class: "secondaire", type: "button", onclick: charger }, tr("Réessayer")));

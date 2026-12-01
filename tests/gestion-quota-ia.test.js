@@ -149,3 +149,9 @@ test("chaque appel au modèle passe par le contrôle du quota", () => {
     assert.doesNotMatch(lire(`supabase/functions/${f}`), /Deno\.env\.get\("(AGENT_PLAFOND_MOIS_USD|WHATSAPP_PLAFOND_MOIS_USD|AGENT_LIMITE_JOUR|ASSISTANT_LIMITE_JOUR|AMELIORATIONS_LIMITE_JOUR)"\)/, f);
   }
 });
+
+test("décision du 01.12.2026 : qui voit les dollars voit aussi le pourcentage du quota", () => {
+  const vue = lire("src/gestion/js/views/assistant-suivi.mjs");
+  assert.match(vue, /enDollars \? \[Q \? blocQuota\(Q\) : "", blocCredit\(etatCredit\(budget\), charger\)\] : \[blocQuota\(Q\)\]/);
+  assert.match(lire("docs/gestion/migration-163-quota-ia.sql"), /select p_org is not null and p_org = organisation_editrice\(\)/);
+});

@@ -31,8 +31,8 @@
 --   7. assistant_budget reste lu par l'ancien code ; assistant_budget_etat() et regler_plafond_assistant() gardent leur garde de la 156 et
 --      lisent ou écrivent la ligne de l'organisation éditrice dans quotas_organisation (les deux restent synchronisées).
 --
--- QUESTION OUVERTE (Jérémy, PR du lot L9) : l'organisation éditrice voit-elle les dollars ? Aujourd'hui oui (Anaïs, administratrice de
--- Zwald, voit le crédit en dollars et l'alerte du fournisseur). Cette migration garde ce comportement : une seule ligne le décide,
+-- Décision de Jérémy (01.12.2026) : l'organisation éditrice garde les dollars (Anaïs, administratrice de Zwald, voit le crédit en dollars
+-- et l'alerte du fournisseur, comme avant) et voit en plus le pourcentage du quota, comme une agence. Une seule ligne le décide,
 -- dans quota_ia_dollars_organisation() ci-dessous.
 --
 -- Ordre : après 156, 157, 162 (garde ci-dessous). Rejouable. Retour : retour-163-quota-ia.sql. Contrôle : verif-quota-ia.mjs.
@@ -202,8 +202,8 @@ $$;
 revoke all on function quota_ia_estimation(uuid, text) from public, anon, authenticated;
 
 -- ---- 4. Qui voit les dollars --------------------------------------------------------------------------------------------------------
--- LA LIGNE DE LA QUESTION OUVERTE. Option A (aujourd'hui, gardée) : l'organisation éditrice voit ses dollars. Option B : personne d'autre
--- que l'éditeur ; remplacer le corps par « select false ».
+-- La ligne de la décision du 01.12.2026 : l'organisation éditrice voit ses dollars. Pour les réserver un jour à l'éditeur seul, remplacer
+-- le corps par « select false ».
 create or replace function quota_ia_dollars_organisation(p_org uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select p_org is not null and p_org = organisation_editrice()
