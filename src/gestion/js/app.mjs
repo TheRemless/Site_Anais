@@ -315,15 +315,21 @@ const outilsCompte = (apres) => [
 ];
 
 // Ordinateur : barre latérale avec les écrans par section, la recherche et le compte.
+// Repères (FI-04) : l'en-tête (marque, entreprise, recherche) est la bannière de la page, les écrans sont la navigation nommée ; le compte
+// reste à part, sous la navigation. La barre latérale garde sa mise en page (.menu, colonne).
 function menu() {
   const logo = etat.db.reglages.apparence.logo;
   return h(
-    "nav",
-    { class: "menu", "aria-label": tr("Navigation principale") },
-    h("a", { class: "marque", href: "#/" }, logo ? h("img", { src: logo, alt: "" }) : null, h("span", null, tr("Gestion"))),
-    selecteurEntite("menu"),
-    h("button", { class: "recherche-bouton", type: "button", onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/")),
-    sections(ecrans()),
+    "div",
+    { class: "menu" },
+    h(
+      "header",
+      { class: "menu-tete" },
+      h("a", { class: "marque", href: "#/" }, logo ? h("img", { src: logo, alt: "" }) : null, h("span", null, tr("Gestion"))),
+      selecteurEntite("menu"),
+      h("button", { class: "recherche-bouton", type: "button", onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/"))
+    ),
+    h("nav", { class: "menu-ecrans", "aria-label": tr("Navigation principale") }, sections(ecrans())),
     h("div", { class: "menu-bas" }, selecteurLangue(), blocCompte(), h("div", { class: "menu-outils" }, outilsCompte()))
   );
 }
@@ -603,7 +609,7 @@ async function afficherVoucherSeul() {
 function coque() {
   // Lien d'évitement (WA-09) : la première tabulation propose d'aller au contenu de l'écran sans traverser le menu.
   const eviter = h("a", { class: "lien-evitement", href: "#principal", onclick: (e) => (e.preventDefault(), document.getElementById("principal").focus()) }, tr("Aller au contenu"));
-  return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus());
+  return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus(), h("div", { id: "annonce-ecran", class: "visuellement-cache", role: "status", "aria-live": "polite" }));
 }
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
@@ -786,23 +792,65 @@ let compteurHistorique = 0;
 const rs = history.replaceState.bind(history);
 // Les écrans de liste réécrivent l'adresse avec replaceState(null, …) pour garder leurs filtres : on conserve le numéro d'entrée.
 history.replaceState = (etatNeuf, titre, url) => rs(etatNeuf ?? history.state, titre, url);
+// Rend « retour » (entrée déjà vue : défilement et focus retrouvés), « neuf » (lien neuf : en haut) ou null (même écran redessiné).
 function restaurerDefilement(hash) {
   const changeDePage = hash !== derniereVue;
   const numero = history.state && history.state.gestionEntree;
-  if (derniereVue !== null && changeDePage) positions.set(derniereVue, defilementAvant);
-  if (!changeDePage) return;
+  if (derniereVue !== null && changeDePage) (positions.set(derniereVue, defilementAvant), focusQuitte.set(derniereVue, focusAvant));
+  if (!changeDePage) return null;
   if (numero) {
     const y = positions.get(hash) ?? 0;
     // Le contenu des écrans est déjà là : un seul passage au prochain affichage suffit, deux pour les mises en page tardives.
     requestAnimationFrame(() => (window.scrollTo(0, y), requestAnimationFrame(() => window.scrollTo(0, y))));
-  } else {
-    rs({ ...(history.state || {}), gestionEntree: ++compteurHistorique }, "");
-    window.scrollTo(0, 0);
+    return "retour";
   }
+  rs({ ...(history.state || {}), gestionEntree: ++compteurHistorique }, "");
+  window.scrollTo(0, 0);
+  return "neuf";
 }
 // La position se lit au moment où l'adresse change, avant que l'écran suivant ne remplace le contenu (ce qui ferait glisser la page).
+// L'élément d'où l'on part aussi (point 6 du lot Coque) : celui qui a le focus dans le contenu, sinon le dernier touché (Safari ne donne
+// pas le focus à un lien qu'on touche). Au retour sur cet écran, le focus y revient.
 let defilementAvant = 0;
-window.addEventListener("hashchange", () => (defilementAvant = window.scrollY));
+let focusAvant = null;
+const focusQuitte = new Map();
+const FOCALISABLES = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+let dernierTouche = null;
+document.addEventListener("click", (e) => (dernierTouche = (e.target && e.target.closest && e.target.closest(FOCALISABLES)) || null), true);
+function noterFocus() {
+  const p = document.getElementById("principal");
+  if (!p) return null;
+  const a = document.activeElement;
+  const el = a && a !== document.body && p.contains(a) ? a : dernierTouche && p.contains(dernierTouche) ? dernierTouche : null;
+  return el ? descripteurFocus({ id: el.id, href: (el.matches("a[href]") && el.getAttribute("href")) || "", rang: [...p.querySelectorAll(FOCALISABLES)].indexOf(el) }) : null;
+}
+function retrouverFocus(p, d) {
+  if (!d) return null;
+  if (d.id) return document.getElementById(d.id);
+  if (d.href) return [...p.querySelectorAll("a[href]")].find((a) => a.getAttribute("href") === d.href) || null;
+  return p.querySelectorAll(FOCALISABLES)[d.rang] || null;
+}
+window.addEventListener("hashchange", () => ((defilementAvant = window.scrollY), (focusAvant = noterFocus())));
+
+// Focus après un changement d'écran (FI-04) : sur le titre de l'écran (tabindex -1, sans anneau à la souris), que le lecteur d'écran lit
+// une fois. Au retour, sur l'élément d'origine. Rien ne bouge au premier affichage, quand l'écran est seulement redessiné (synchro), quand une
+// fenêtre est ouverte, ni quand l'écran a déjà placé le focus lui-même (un champ de saisie). Sans titre : le contenu, et l'annonce du titre.
+function placerFocus(principal, mode, hash, premier) {
+  if (!mode || premier || document.querySelector(".modal-fond")) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && a !== principal && principal.contains(a)) return;
+  const origine = mode === "retour" ? retrouverFocus(principal, focusQuitte.get(hash)) : null;
+  if (origine && origine.isConnected) return void origine.focus({ preventScroll: true });
+  const titre = principal.querySelector("h1");
+  if (titre) {
+    titre.setAttribute("tabindex", "-1");
+    titre.classList.add("titre-ecran");
+    return void titre.focus({ preventScroll: true });
+  }
+  principal.focus({ preventScroll: true });
+  const annonce = document.getElementById("annonce-ecran");
+  if (annonce) (annonce.textContent = ""), requestAnimationFrame(() => (annonce.textContent = document.title));
+}
 
 // Durées du squelette (MV-06), lues une fois dans les jetons de la feuille (--squelette-delai, --squelette-min).
 let dureesSquelette = null;
@@ -823,9 +871,12 @@ function patienter(ms) {
   });
 }
 
-// Écran fermé par son adresse (FI-16) : l'accueil, avec une ligne sobre, jamais un bandeau d'erreur. L'adresse fautive est remplacée.
+// Écran fermé par son adresse (FI-16) : l'accueil, avec une ligne sobre, jamais un bandeau d'erreur. L'adresse fautive est remplacée ;
+// le focus va au titre de l'accueil, même quand l'accueil était déjà l'écran affiché.
+let focusAFaire = false;
 function fermerAdresse(message) {
   if (message) toast(message);
+  focusAFaire = true;
   if (location.hash === "#/" || location.hash === "") return void afficher();
   location.replace("#/");
 }
@@ -1008,10 +1059,14 @@ function finirAffichage(principal, noeud, cleRoute, hash) {
   // L'onglet « Plus » est marqué quand l'écran ouvert n'a pas d'onglet à lui.
   for (const a of document.querySelectorAll("nav [data-cle]")) a.toggleAttribute("aria-current", a.dataset.cle === cleRoute || (a.dataset.cle === "plus" && !ongletsMobiles().includes(cleRoute)));
   document.querySelector(".coque").classList.toggle("avec-plus", ECRANS_AVEC_PLUS.test(hash) && !!document.querySelector(".bouton-plus"));
-  restaurerDefilement(hash);
+  const premier = derniereVue === null;
+  let mode = restaurerDefilement(hash);
+  if (!mode && focusAFaire) mode = "neuf";
+  focusAFaire = false;
   // L'écran place lui-même son défilement une fois en place, avant l'affichage (fils WhatsApp, fil-defilement.mjs).
   if (typeof noeud.apresInsertion === "function") noeud.apresInsertion();
   indicesDefilement(principal);
+  placerFocus(principal, mode, hash, premier);
   derniereVue = hash;
   majBadges();
 }

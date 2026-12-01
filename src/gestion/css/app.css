@@ -3613,5 +3613,10 @@ a:not(.bouton):active { color: var(--teal-700); }
 @media (min-width: 1180px) { .mem-clients { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; } }
 
 /* ---- Coque (lot du 30.11.2026 : FI-04, FI-16) ------------------------------------------------------------------------------------- */
+/* En-tête de la barre latérale (marque, entreprise, recherche) : la bannière de la page, sans rien changer à la colonne. */
+.menu-tete { flex: none; }
+.menu-ecrans { flex: none; }
+/* Titre de l'écran qui reçoit le focus après un changement d'écran : lu par le lecteur d'écran, jamais entouré (ce n'est pas une commande). */
+#principal .titre-ecran:focus { outline: none; }
 /* Fiduciaire éteinte, rouverte depuis les Réglages (D10) : une note sobre, plus un bandeau d'erreur (FI-16). */
 #principal .fid-inactif { background: var(--surface-2); border: 1px solid var(--bord); color: var(--texte); font-weight: 500; }
