@@ -34,6 +34,7 @@ export const EN_SALAIRES = {
   "Cette fiche annulée a déjà une remplaçante.": "This cancelled slip already has a replacement.",
   "Cette ligne du relevé a déjà sa fiche : {numero}.": "This statement line already has its slip: {numero}.",
   "Cette ligne du relevé a déjà sa fiche dans une autre entreprise.": "This statement line already has its slip in another company.",
+  "Cette ligne du relevé n'est pas une sortie d'un compte de l'organisation.": "This statement line is not a payment out of one of the organisation's accounts.",
   "Une fiche émise ne se modifie pas : annulez-la, puis émettez-en une nouvelle.": "An issued slip cannot be edited: cancel it, then issue a new one.",
   "Cette fiche est déjà annulée.": "This slip is already cancelled.",
   "La fiche {numero} a été émise avant votre correction : ouvrez-la, annulez-la si besoin, puis refaites-en une.": "Slip {numero} was issued before your correction: open it, cancel it if needed, then create a new one.",

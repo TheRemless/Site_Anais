@@ -9,6 +9,9 @@
 --     de l'employeur, du salarié et des textes du jour de son émission ; elle ne se modifie pas, elle s'annule et se réémet.
 --   * paie_compteurs : numérotation par entreprise et par année. Fermée à tous les comptes.
 -- Les deux droits arrivent seuls aux rôles « tous les droits » (Administrateur) ; aucun autre rôle ne les reçoit.
+--   * reglages.valeur.salaires (préfixe, employeur, affichage du numéro de compte) ne change qu'avec « salaires.gerer », même pour qui a
+--     « reglages.ecrire » (relecture R406-06) : déclencheur paie_reglages_garder sur reglages, posé ici (reglages vient d'une migration
+--     déjà en production, qui ne se modifie pas).
 begin;
 
 -- 1. Droits : ajoutés à la liste existante sans la recopier (d'autres migrations y ajoutent les leurs).
@@ -128,5 +131,21 @@ create table if not exists paie_compteurs (
 );
 alter table paie_compteurs enable row level security;
 revoke all on paie_compteurs from public, anon, authenticated;
+
+-- 5. Réglages des salaires : « salaires.gerer » exigé pour toute écriture qui change le bloc « salaires » (relecture R406-06). Sans
+-- session (clé de service, SQL Editor, migrations), rien n'est vérifié ici.
+create or replace function paie_reglages_garder() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then return new; end if;
+  if (case when tg_op = 'UPDATE' then old.valeur -> 'salaires' end) is distinct from (new.valeur -> 'salaires')
+     and coalesce(a_permission(new.entite_id, 'salaires.gerer'), false) is not true then
+    raise exception 'paie_refus:droit' using errcode = '42501', hint = 'Les réglages des salaires demandent le droit « salaires.gerer ».';
+  end if;
+  return new;
+end
+$$;
+revoke all on function paie_reglages_garder() from public, anon, authenticated;
+drop trigger if exists paie_reglages_garder on reglages;
+create trigger paie_reglages_garder before insert or update on reglages for each row execute function paie_reglages_garder();
 
 commit;

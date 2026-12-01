@@ -73,7 +73,8 @@ test("aucun calcul de retenue : ni brut, ni impôt, ni cotisation dans le schém
 
 function monter(perms = ["salaires.voir", "salaires.gerer"]) {
   let n = 0;
-  const data = {};
+  // La ligne du relevé citée par les fiches : une sortie d'un compte de l'organisation (R406-04).
+  const data = { banque_mouvements: [{ id: MOUVEMENT, organisation_id: "org", montant: -1501 }, { id: "entree", organisation_id: "org", montant: 1501 }, { id: "ailleurs", organisation_id: "org-2", montant: -1501 }] };
   const reglages = { devise: "EUR", emetteur: { nom: "Example Agency", adresse: "1 Road" }, salaires: {} };
   const droits = { e1: perms, e2: perms };
   const base = salairesLocaux({ data, permsDe: (e) => droits[e] || [], reglagesDe: () => reglages, organisationDe: () => "org", userId: () => "u1", uid: () => `id-${++n}`, aujourdhui: () => "2026-12-01", maintenant: () => "2026-12-01T10:00:00Z" });
@@ -133,4 +134,31 @@ test("contrôle de saisie, nom du fichier PDF, données de démonstration", () =
   const d = salairesDemo({ entiteId: "e1", devise: "EUR", uid: () => `d${++n}`, aujourdhui: "2026-02-10", reglages: {} });
   assert.deepEqual(d.paie_fiches.map((x) => x.numero), ["PAY-2025-0001", "PAY-2026-0001"]);
   assert.equal(new Set(d.paie_fiches.map((x) => x.numero)).size, 2);
+});
+
+// ---- Relecture de la PR 406 (01.12.2026) ------------------------------------------------------------------------------
+test("R406-02 : la fiche se contrôle et s'affiche au jour de l'organisation, pas à celui de l'appareil", () => {
+  const vue = lire("src/gestion/js/views/salaires.mjs");
+  assert.doesNotMatch(vue, /aujourdhui\(\)/);
+  assert.match(vue, /import \{ jourLocal \} from "\.\.\/contexte-org\.mjs"/);
+  assert.match(vue, /const jour = jourLocal\(\);/);
+  assert.match(vue, /controlerFiche\(v, \{ aujourdhui: jour \}\)/);
+});
+
+test("R406-04 et R406-05 (démonstration) : mouvement qui n'est pas une sortie de l'organisation, remplaçante d'un autre salarié", () => {
+  const { base } = monter();
+  const s = base.enregistrerEmploye({ entite_id: "e1", nom: "Alex Sample" });
+  const autre = base.enregistrerEmploye({ entite_id: "e1", nom: "Sam Sample" });
+  for (const id of ["inconnu", "entree", "ailleurs"]) assert.throws(() => base.emettre(fiche(s.id, { mouvement_bancaire_id: id })), (e) => refusDe(e)?.code === "mouvement", id);
+  const p = fiche(s.id);
+  base.emettre(p);
+  base.annuler(p.id, "Montant erroné");
+  assert.throws(() => base.emettre(fiche(autre.id, { remplace_id: p.id })), /paie_refus:remplace/);
+  base.emettre(fiche(s.id, { remplace_id: p.id }));
+});
+
+test("R406-07 : « Créer la fiche de salaire » seulement avec le module Salaires allumé et « salaires.gerer »", () => {
+  const vue = lire("src/gestion/js/views/banque.mjs");
+  assert.match(vue, /salaire && moduleActif\("salaires"\) && peut\("salaires\.gerer"\) \? h\("a", \{ class: "bouton secondaire", href: lienSalaire\(/);
+  assert.match(vue, /import \{ etat, peut, naviguer, moduleActif \} from "\.\.\/etat\.mjs";/);
 });
