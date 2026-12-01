@@ -4,7 +4,9 @@ import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./mod
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
-import { resume, setDevise, setMasquerMontants, aujourdhui } from "./calc.mjs";
+import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
+import { contexteDe } from "./defauts-organisation.mjs";
+import { reglerLieuBase } from "./demande-calc.mjs";
 import { construireCopie, CLE_HORS_LIGNE } from "./feuille-hors-ligne-calc.mjs";
 import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
@@ -256,6 +258,10 @@ function rebatir() {
   const idThai = etat.voucherDepuis || etat.entiteId;
   appliquerTextesThai(etat.voucherDepuis ? reglagesDe(etat.voucherDepuis).textes_thai : db.reglages.textes_thai, responsableEntite(idThai));
   setDevise(db.reglages.devise);
+  // Lot L7 : les montants dans la locale de l'organisation (un seul format, calc.mjs formatNombre).
+  reglerFormat(contexteDe(organisation()));
+  // Lot L7 (GE-1) : le lieu de base de l'entreprise, point de départ sous-entendu d'un transfert dans la lecture des demandes.
+  reglerLieuBase((db.reglages.assistant_voix || {}).lieu);
   setMasquerMontants(!peut("finances.voir"));
 }
 
@@ -574,7 +580,8 @@ export const enregistrerReglages = (...a) => ecrire(() => enregistrerReglagesBru
 // Administration (administrateur général seulement, la base le refuse aux autres)
 // `modele` : un modèle métier (modeles-metier.mjs) qui donne la façon de travailler et des textes neutres. Sans modèle : réglages vides, comme avant.
 export async function creerEntite(nom, slug, { modele = null, devise = "", cle = null } = {}) {
-  const depart = modele ? departModele(modele, { nom, devise }) : null;
+  // Lot L7 : les textes de départ dans la langue de l'organisation (français ou anglais).
+  const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
   const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
   // Migration 197 : un seul geste en base, dans une transaction, idempotent par sa clé (double clic, renvoi après coupure). Sans la
@@ -606,7 +613,7 @@ export async function creerEntite(nom, slug, { modele = null, devise = "", cle =
 // L'éditeur n'y a ensuite aucun accès : rien n'est ajouté à son état.
 export async function installerClient(organisationId, { nom, modele, devise }) {
   if (!etat.store.installerEntreprise) throw new Error(tr("Indisponible"));
-  const depart = departModele(modele, { nom, devise });
+  const depart = departModele(modele, { nom, devise, langue: ((etat.brut.organisations || []).find((o) => o.id === organisationId) || {}).langue });
   return etat.store.installerEntreprise({ organisation: organisationId, nom, slug: codeCourt(nom), ...depart });
 }
 

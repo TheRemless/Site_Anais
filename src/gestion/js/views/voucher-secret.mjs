@@ -6,7 +6,8 @@
 import { h } from "../ui.mjs";
 import { champsBooking, lignesEnPlus } from "../taxi-calc.mjs";
 import { textesVoucher } from "../textes-voucher.mjs";
-import { photoBandeau } from "./voucher-taxi.mjs";
+import { photoBandeau, styleBooking, hautVide, STYLE_HAUT_VIDE } from "./voucher-taxi.mjs";
+import { imageBookingDirect } from "../documents-reglages-calc.mjs";
 import { siegesLus } from "../sieges-calc.mjs";
 
 // Plus d'image de marque par défaut (migration 44) : sans logo ni photo dans les réglages, rien. Secret d'Anaïs a les siens enregistrés.
@@ -28,7 +29,7 @@ function iconeWhatsapp() {
 
 // `regl` : réglages de l'entreprise ; le reste vient de renderVoucher (pickup et dépose déjà déduits de la réservation).
 // `nomSociete` : le nom de l'entreprise (bloc Vouchers des réglages, sinon l'émetteur) ; `retour` : { programme, duree } ou null.
-export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "THB", whatsapp = "", nomSociete = "", retour = null, paiement = null, options = "" }) {
+export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", nomSociete = "", retour = null, paiement = null, options = "" }) {
   const v = regl.voucher || {};
   const textes = textesVoucher(regl);
   // Le modèle de Secret n'écrit rien après le prix (pas de « (all fees included) »).
@@ -44,12 +45,13 @@ export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff
   const lignes = (s) => remplir(s).split("\n").flatMap((l, i) => (i ? [h("br"), l] : [l]));
   return h(
     "div",
-    { class: `voucher voucher-taxi voucher-secret${serre >= 1 ? " vt-serre" : ""}${serre >= 3 ? " vt-serre-fort" : ""}` },
-    h("img", { class: "vs-lignes", src: "assets/secret-lignes.png", alt: "" }),
+    { class: `voucher voucher-taxi voucher-secret${serre >= 1 ? " vt-serre" : ""}${serre >= 3 ? " vt-serre-fort" : ""}`, style: styleBooking(regl) },
+    // L'image de fond se règle (`voucher.booking_image`, lot L7) : une entreprise qui n'en a pas n'imprime rien.
+    imageBookingDirect(regl) ? h("img", { class: "vs-lignes", src: imageBookingDirect(regl), alt: "" }) : null,
     h(
       "div",
-      { class: "vt-haut" },
-      h("div", { class: "vt-bandeau" }, v.bandeau ? photoBandeau(v.bandeau) : null, h("div", { class: "vt-vague", "aria-hidden": "true" })),
+      { class: "vt-haut", style: hautVide(v, logo) ? STYLE_HAUT_VIDE : null },
+      hautVide(v, logo) ? null : h("div", { class: "vt-bandeau" }, v.bandeau ? photoBandeau(v.bandeau) : null, h("div", { class: "vt-vague", "aria-hidden": "true" })),
       logo ? h("div", { class: "vt-sceau" }, h("img", { src: logo, alt: nomSociete || "" })) : null
     ),
     h("h1", { class: "vt-titre" }, t("b_titre_1"), h("br"), t("b_titre_2")),
@@ -66,7 +68,7 @@ export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff
         h("p", null, ...lignes(t("bs_merci"))),
         h("p", null, remplir(t("bs_signature")))
       ),
-      h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), whatsapp ? h("p", { class: "vs-tel" }, iconeWhatsapp(), whatsapp) : null)
+      whatsapp ? h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), h("p", { class: "vs-tel" }, iconeWhatsapp(), whatsapp)) : null
     )
   );
 }

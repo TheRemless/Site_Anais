@@ -1,9 +1,11 @@
 // Démonstration : ce que font les fonctions des migrations 28 et 36 (fiduciaire_a_preparer, emettre_facture_fiduciaire, annuler_facture_fiduciaire,
 // marquer_envoyee_fiduciaire, fiduciaire_calcul), sur les données du navigateur. Mêmes règles, mêmes messages d'erreur ; le calcul vient de fiduciaire-calc.mjs.
+import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 import { cibleAgence, aEmettre, libelleFacture, formaterNumero, reglagesFid, partRemise, parDestinataire, cleDestinataire, pourPartenaire, prefixeDe } from "./fiduciaire-calc.mjs";
 
-// L'écran existe pour les entreprises en mode excursions ou taxi ; les factures ne s'y émettent que si le réglage « actif » est vrai (faux par défaut en Taxi).
-const concernee = (data, entiteId) => ["excursions", "taxi"].includes(((data.reglages || {})[entiteId] || {}).fonctionnement);
+// L'écran existe pour les entreprises qui ont le réglage fiduciaire.disponible (migration 191, comme fiduciaire_concernee) ; les factures ne
+// s'y émettent que si le réglage « actif » est vrai.
+const concernee = (data, entiteId) => fiduciaireDisponible((data.reglages || {})[entiteId]);
 const fid = (data, entiteId) => reglagesFid((data.reglages || {})[entiteId]);
 // Date de départ (réglage de l'entreprise, fiduciaire.depuis) : un service dont la date de réception est antérieure, jamais facturé, n'est pas proposé.
 const depuis = (data, entiteId) => fid(data, entiteId).depuis || null;
@@ -158,7 +160,7 @@ export function emettreLocal(data, { droit, resumeDe, voit, utilisateurId, aujou
     numero: formaterNumero(emission.type, annee, seq, prefixe),
     date_facture: jour,
     montant: emission.type === "avoir" ? -emission.montant : emission.montant,
-    devise: reg.devise || "THB",
+    devise: reg.devise || "",
     libelle: libelleDe(data, r, cible.cas),
     cas: cible.cas,
     destinataire: dest,

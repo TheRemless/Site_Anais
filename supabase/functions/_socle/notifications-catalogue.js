@@ -107,6 +107,16 @@ export const CATALOGUE = {
     categorie: "plateforme", urgence: "urgente", push: true, email: false, fenetre: 0, ttl: 86400,
     resume: { fr: (n) => `${n} alertes de sauvegarde`, en: (n) => `${n} backup alerts` },
   },
+  // Migration 194 : une demande d'essai reçue par le formulaire public, pour l'éditeur seul. Ajouté par une migration après la 177.
+  "plateforme.essai_demande": {
+    categorie: "plateforme", urgence: "normale", push: true, email: false, fenetre: 60, ttl: 86400,
+    resume: { fr: (n) => `${n} nouvelles demandes d'essai`, en: (n) => `${n} new trial requests` },
+  },
+  // R393-02 : le plafond du jour du formulaire d'essai est atteint, de vrais prospects peuvent être refusés. Une fois par fenêtre de 24 heures.
+  "plateforme.essai_plafond": {
+    categorie: "plateforme", urgence: "urgente", push: true, email: false, fenetre: 0, ttl: 86400,
+    resume: { fr: (n) => `${n} alertes du formulaire d'essai`, en: (n) => `${n} trial form alerts` },
+  },
 };
 
 // Pourquoi la personne reçoit la notification (colonne notifications.raison) : un code, lu par l'écran (L20) avec ces textes.
