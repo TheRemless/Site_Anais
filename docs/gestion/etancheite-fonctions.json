@@ -96,6 +96,25 @@
   }
  },
  "semis": {
+  "paie_compteurs": {
+   "annee": 2026,
+   "dernier": 1
+  },
+  "paie_fiches": {
+   "organisation_id": "{org}",
+   "numero": "{marque}-1",
+   "annee": 2026,
+   "seq": 1,
+   "periode": "2026-11-01",
+   "emise_le": "2026-11-20",
+   "date_paiement": "2026-11-20",
+   "net": 100,
+   "devise": "EUR",
+   "moyen": "virement",
+   "employeur": {"nom": "{marque} employeur"},
+   "salarie": {"nom": "{marque} salarié"},
+   "modele": {"titre": "{marque}"}
+  },
   "sauvegarde_suivi": {
    "_globale": true
   },
@@ -763,6 +782,18 @@
    "appel": "select lit_demandes_site('{A.entite}')",
    "attendu": "vide",
    "temoin": "non-vide"
+  },
+  "paie_annuler": {
+   "appel": "select paie_annuler('{A.paie_fiches}', 'Essai croisé')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise de la fiche et organisation de l'appelant ; même refus pour un identifiant inconnu"
+  },
+  "paie_emettre": {
+   "appel": "select paie_emettre(jsonb_build_object('id', gen_random_uuid(), 'entite_id', '{A.entite}', 'employe_id', '{A.paie_employes}', 'periode', '2026-11-01', 'date_paiement', '2026-11-20', 'net', '10', 'devise', 'EUR', 'moyen', 'virement'))",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit et organisation avant toute lecture"
   },
   "marquer_envoyee_fiduciaire": {
    "appel": "select marquer_envoyee_fiduciaire(array['{A.fiduciaire_factures}']::uuid[], '2026-11-20')",

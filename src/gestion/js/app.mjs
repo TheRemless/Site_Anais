@@ -39,6 +39,7 @@ const ROUTES = [
   [/^#\/agent(?:\/([\w-]+))?$/, "agent", vers(() => import("./views/agent.mjs"), "vueAgent")],
   [/^#\/messages$/, "messages", vers(() => import("./views/messages.mjs"), "vueMessages")],
   [/^#\/fiduciaire$/, "fiduciaire", vers(() => import("./views/fiduciaire.mjs"), "vueFiduciaire")],
+  [/^#\/salaires(?:\/([\w-]+))?(?:\/([\w-]+))?(?:\?.*)?$/, "salaires", vers(() => import("./views/salaires.mjs"), "vueSalaires")],
   [/^#\/banque(?:\?.*)?$/, "banque", vers(() => import("./views/banque.mjs"), "vueBanque")],
   [/^#\/fiduciaire\/releves(?:\/(\d{4}-\d{2})(?:\/([^/?]+))?)?$/, "fiduciaire", vers(() => import("./views/releves.mjs"), "vueReleves")],
   [/^#\/demandes(?:\?.*)?$/, "demandes", vers(() => import("./views/demandes-site.mjs"), "vueDemandesSite")],
@@ -253,6 +254,8 @@ function ecrans() {
           ]
         : [],
     },
+    // Comptabilité : le module Salaires (01.12.2026), éteint par défaut, pour qui a « salaires.voir ».
+    { titre: tr("Comptabilité"), items: si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" }) },
     {
       titre: tr("Administration"),
       items: [
@@ -545,6 +548,9 @@ function coqueSimple() {
 // Fiduciaire au menu : seulement dans une entreprise qui émet ces factures (Secret). Taxi (décision 5, 17.11.2026) et une agence cliente du logiciel
 // (propre à la Thaïlande, éteinte au départ, Jérémy 19.11.2026) ne l'ont pas au menu : l'écran se rouvre depuis les Réglages pour l'allumer (D10).
 const fiduciaireAuMenu = () => peut("fiduciaire.preparer") && moduleActif("fiduciaire") && reglagesFid(etat.db.reglages).actif;
+
+// Les salaires sont des données personnelles : le module doit être allumé et la personne avoir le droit de les voir.
+const salairesAuMenu = () => moduleActif("salaires") && peut("salaires.voir");
 
 // Écrans propres à un module (modules.mjs) : fermés si le module n'existe pas ou est masqué pour cette entreprise.
 // Une adresse rattachée à un module à option (#/assistant, clé de route « reglages ») suit ce module (lot L8).
@@ -902,7 +908,7 @@ async function afficher() {
   if (ecranVoucherSeul()) return afficherVoucherSeul();
   // Le menu dépend de l'entreprise active, des droits et des modules allumés (Réglages, Écrans) : on le refait quand l'un d'eux change.
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${whatsappVisible()}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());

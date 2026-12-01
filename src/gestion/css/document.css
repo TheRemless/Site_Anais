@@ -137,6 +137,37 @@
 .sheet .place-detail li { display: flex; justify-content: flex-end; gap: 6mm; line-height: 4.6mm; }
 .sheet .place-detail li span:last-child { min-width: 28mm; text-align: right; font-variant-numeric: tabular-nums; }
 
+/* Fiche de salaire (module Salaires, 01.12.2026, salaires-document.mjs) : la feuille des factures ci-dessus, avec ses ajouts. */
+.sheet.paie { font-variant-numeric: lining-nums; }
+/* Le montant porte la devise et deux décimales : la colonne des factures (26 mm) est trop étroite pour lui. */
+.sheet.paie .bandeau,
+.sheet.paie .ligne { grid-template-columns: minmax(0, 1fr) 44mm; }
+/* Le type de document suit le flux : un titre long (réglable) passe à la ligne et pousse la suite, il ne la recouvre jamais. */
+.sheet.paie .sheet-tete { height: auto; padding: 38mm 15mm 8mm; }
+.sheet.paie .sheet-tete.centre { padding-top: 40mm; }
+.sheet.paie .sheet-tete .sheet-type-texte { position: static; min-height: 14.5mm; margin: 0 -3mm; line-height: 1.25; }
+.sheet.paie .sheet-tete.centre .sheet-type-texte { min-height: 14mm; font-size: 20pt; }
+.paie-parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10mm; align-items: start; }
+.sheet.paie .sheet-emetteur,
+.sheet.paie .sheet-client { position: static; overflow-wrap: anywhere; }
+.sheet.paie .sheet-emetteur p,
+.sheet.paie .sheet-client p { letter-spacing: 0.1em; line-height: 4.8mm; }
+.sheet.paie .sheet-refdate { position: static; margin-top: 5mm; }
+/* « etiquette » est aussi une classe de l'outil (app.css) : la taille de la feuille est rappelée. */
+.sheet.paie .sheet-client .etiquette { margin: 0; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.142em; color: var(--teal); }
+.sheet.paie .conditions { margin-top: 9mm; }
+.sheet.paie .conditions .cloture { margin-top: 2.4mm; }
+.paie-signatures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8mm; margin: 5mm -3mm 6mm -6mm; font-size: 8pt; line-height: 3.9mm; }
+.paie-trait { display: block; height: 14mm; border-bottom: 0.25mm solid #000; margin-bottom: 1.8mm; }
+.paie-role { color: var(--teal); font-weight: 700; letter-spacing: 0.1em; }
+.paie-date { color: var(--gris); }
+.sheet.paie .sheet-pied.email { grid-template-columns: 1fr 1fr; gap: 0 8mm; }
+.sheet.paie .sheet-pied.email.seul { display: block; }
+.sheet.paie .sheet-pied.seul .pied-col p { margin-left: 0; text-align: center; }
+.sheet.paie .sheet-pied p { letter-spacing: 0.08em; }
+.sheet.paie .sheet-pied .pied-note p { letter-spacing: 0.02em; line-height: 3.4mm; }
+.paie-filigrane { position: absolute; left: 0; right: 0; top: 130mm; text-align: center; transform: rotate(-24deg); color: rgba(162, 47, 47, 0.28); font-size: 64pt; font-weight: 700; letter-spacing: 0.12em; pointer-events: none; z-index: 2; }
+
 /* Pages du PDF, composées hors écran : A4 en paysage à 96 dpi (releves-pdf.mjs). Montserrat a des chiffres alignés, lisibles dans l'image. */
 .hote-releves { position: absolute; left: -10000px; top: 0; width: 1123px; }
 .rel-page { position: relative; width: 1123px; height: 794px; padding: 40px 40px 48px; overflow: hidden; background: #fff; color: #1f2a2a; font-family: "Montserrat", sans-serif; font-size: 11px; line-height: 1.35; }

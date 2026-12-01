@@ -45,6 +45,9 @@ function verifie({ data, error }) {
   return data;
 }
 
+// Salaires : la base n'a pas encore les migrations 211 et 212.
+const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schema cache|does not exist/i.test(error.message || "");
+
 // Le résumé tenu par la base est fusionné dans le dossier : ses colonnes sont COLONNES_RESUME (sauvegarde.mjs), que la sauvegarde retire avant d'écrire le fichier.
 // Les montants à confirmer d'un refus « montant_a_confirmer » de whatsapp-envoi (nombres seulement).
 const montantsLus = (lu) => (lu && Array.isArray(lu.a_confirmer) ? lu.a_confirmer.map(Number).filter((x) => Number.isFinite(x) && x > 0) : []);
@@ -1033,6 +1036,43 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.rpc("memoire_oublier", { p_id: id });
       if (error) throw new Error(error.message);
       return data;
+    },
+    // ---- Salaires (migrations 211 et 212) ----
+    // Données personnelles : lues à l'ouverture de l'écran seulement, jamais avec le reste. null sans les migrations.
+    async paieEmployes(entiteId) {
+      const { data, error } = await sb.from("paie_employes").select("*").eq("entite_id", entiteId).order("nom").limit(1000);
+      if (error) return paieAbsente(error) ? null : verifie({ data, error });
+      return data || [];
+    },
+    async paieEnregistrerEmploye({ id, ...valeurs }) {
+      const q = id ? sb.from("paie_employes").update(valeurs).eq("id", id) : sb.from("paie_employes").insert(valeurs);
+      const lignes = verifie(await q.select());
+      // Une mise à jour filtrée par la base (droit retiré entre-temps) ne rend aucune ligne.
+      if (!lignes || !lignes.length) throw new Error("paie_refus:droit");
+      return lignes[0];
+    },
+    async paieSupprimerEmploye(id) {
+      const lignes = verifie(await sb.from("paie_employes").delete().eq("id", id).select("id"));
+      if (!lignes || !lignes.length) throw new Error("paie_refus:droit");
+    },
+    async paieFiches(entiteId) {
+      const toutes = [];
+      for (let de = 0; de < 20000; de += 1000) {
+        const { data, error } = await sb.from("paie_fiches").select("*").eq("entite_id", entiteId).order("periode", { ascending: false }).order("id").range(de, de + 999);
+        if (error) return paieAbsente(error) ? null : verifie({ data, error });
+        toutes.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return toutes;
+    },
+    async paieEmettre(p) {
+      const { data, error } = await sb.rpc("paie_emettre", { p });
+      if (error) throw Object.assign(new Error(error.message), { details: error.details });
+      return data;
+    },
+    async paieAnnuler(id, motif) {
+      const { error } = await sb.rpc("paie_annuler", { p_id: id, p_motif: motif });
+      if (error) throw new Error(error.message);
     },
     // Crédit de l'assistant (migration 54) : dépense du mois, plafond et seuil, pour les administratrices ; null pour les autres ou sans la migration.
     async assistantBudget() {

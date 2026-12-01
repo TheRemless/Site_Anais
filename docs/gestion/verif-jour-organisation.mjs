@@ -401,6 +401,8 @@ const JOUR_ORG = {
   emettre_facture_fiduciaire: "migration 174 : date de réception et de l'avoir", annuler_facture_fiduciaire: "migration 174 : date de l'avoir",
   marquer_envoyee_fiduciaire: "migration 174 : borne « dans le futur »", analyse_faits: "migration 174 : jour par défaut",
   tableau_analytique: "migration 174 : jour par défaut", corriger_commission: "migration 174 : jour de réception soldée, plus l'horodatage de la correction",
+  paie_emettre: "migration 212 : bornes de la date de paiement et de la période, jour d'émission",
+  paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
   envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };
@@ -445,6 +447,8 @@ const INSTANT = {
   annuler_import: "horodatage", controler_champ_definition: "horodatage", controler_champs: "purge", memoriser_correspondance: "horodatage",
   terminer_import: "horodatage",
   // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
+  // Salaires (migration 211) : date de modification d'un salarié, en UTC.
+  paie_employe_suivre: "horodatage",
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
