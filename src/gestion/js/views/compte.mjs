@@ -90,8 +90,8 @@ export function ouvrirCompte({ deconnecter, apresLangue } = {}) {
         "ol",
         { class: "aide" },
         h("li", null, tr("Sur un autre appareil, ouvrez « Mon compte » (votre nom, en bas du menu), puis « Déconnecter tous mes appareils ». Un appareil déjà ouvert peut encore servir jusqu'à une heure.")),
-        h("li", null, tr("Pour couper l'accès tout de suite, l'administratrice générale décoche « Compte actif » pour cette personne dans Administration.")),
-        h("li", null, tr("Changez ensuite le mot de passe (« Changer mon mot de passe », ou un lien envoyé par l'administratrice), puis faites réactiver le compte."))
+        h("li", null, tr("Pour couper l'accès tout de suite, l'administration de votre agence décoche « Compte actif » pour cette personne dans Administration.")),
+        h("li", null, tr("Changez ensuite le mot de passe (« Changer mon mot de passe », ou un lien envoyé par l'administration de votre agence), puis faites réactiver le compte."))
       )
     )
   );
@@ -109,7 +109,8 @@ export function vueNouveauMotDePasse(type, apres) {
   );
 }
 
-// « Mot de passe oublié » depuis l'écran de connexion. Supabase envoie l'e-mail ; sans réponse, l'administratrice peut créer un lien.
+// « Mot de passe oublié » depuis l'écran de connexion. Le service d'authentification envoie l'e-mail ; sans réponse, l'administration de
+// l'agence peut créer un lien (MR-08 : ni nom de fournisseur, ni genre supposé, ni canal imposé).
 export function ouvrirMotDePasseOublie(emailSaisi) {
   let fermer;
   const email = saisie(h("input", { id: "oubli-email", type: "email", required: true, autocomplete: "username", value: emailSaisi || "" }), "email");
@@ -136,7 +137,7 @@ export function ouvrirMotDePasseOublie(emailSaisi) {
       },
       champ(tr("Adresse e-mail"), email),
       info,
-      h("p", { class: "aide" }, tr("Rien reçu ? Demandez à l'administratrice un lien : Administration, « Gérer l'accès », « Lien pour choisir un mot de passe ». Elle vous l'envoie par WhatsApp.")),
+      h("p", { class: "aide" }, tr("Rien reçu ? L'administration de votre agence peut vous créer un lien : Administration, « Gérer l'accès », « Lien pour choisir un mot de passe ». Le lien ne sert qu'une fois et expire vite.")),
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), bouton)
     )
   );

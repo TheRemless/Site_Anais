@@ -85,6 +85,14 @@
   "plateforme_reglages": {
    "plateforme": true,
    "raison": "réglages de l'éditeur sans donnée d'un client (contact pour une option, migration 162) : lus par tous les connectés, écrits par l'éditeur seul (regler_plateforme)"
+  },
+  "demandes_essai": {
+   "plateforme": true,
+   "raison": "demandes d'essai de prospects (migration 194) : lues, suivies et effacées par l'éditeur seul (est_plateforme()), jamais par un compte d'agence"
+  },
+  "essai_reglages": {
+   "plateforme": true,
+   "raison": "une seule ligne de réglages du formulaire « Demander un essai » (migration 194), à l'éditeur seul"
   }
  },
  "semis": {
@@ -331,6 +339,20 @@
    "correspondance": {
     "{marque}": "nom"
    }
+  },
+  "demandes_essai": {
+   "email": "prospect@example.invalid",
+   "telephone": "+66812345678",
+   "pays": "TH",
+   "activite": "autre",
+   "langue": "fr",
+   "etat": "nouvelle",
+   "message": null,
+   "note": null,
+   "ip_empreinte": null
+  },
+  "essai_reglages": {
+   "_globale": true
   }
  },
  "lignes_globales": {
@@ -1183,6 +1205,13 @@
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme) (migration 162)"
+  },
+  "essai_poser_turnstile": {
+   "appel": "select essai_poser_turnstile('0x4AAAAAAAsitesite', '0x4AAAAAAAsecretsecret')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : un compte d'agence est refusé, l'éditeur pose les clés du formulaire « Demander un essai » (migration 194)"
   }
  },
  "hors_base": [

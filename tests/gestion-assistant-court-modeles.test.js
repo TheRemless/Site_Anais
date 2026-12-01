@@ -14,6 +14,7 @@ import { variablesVoucher, sansLignesVides, pickupDuVoucher, phrasePaiement, PAI
 import { messageSousVoucher } from "../src/gestion/js/views/messages.mjs";
 import { MESSAGES_DEFAUT, MESSAGES_TAXI, MESSAGES_VOUCHER_EXCURSIONS, messagesDefautPour } from "../src/gestion/js/defauts.mjs";
 import { gabaritConfirmationVoucher, remplirGabarit } from "../src/gestion/js/operations-calc.mjs";
+import { textesVoucher, HISTORIQUE_190 } from "../src/gestion/js/textes-voucher.mjs";
 
 const lire = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
@@ -141,7 +142,10 @@ If anything changes, please let us know as soon as possible.
 Have a nice day ☀️
 Secret Travel & Tour 🌴`;
 // Le même chemin que l'écran (views/voucher-envoi.mjs, messageClientVoucher) : le modèle de l'entreprise, ses variables, sans ligne vide.
-const rendu = (reglages, { reservation = {}, type = "", trajet = false, paiement = "en_attente", solde = null, entreprise }) => sansLignesVides(remplirGabarit(gabaritConfirmationVoucher([], messagesDefautPour(reglages)), { entreprise, ...variablesVoucher({ reservation, type, trajet, paiement, solde, devise: "THB", entreprise }) }));
+// Lot L7 : la phrase sur le paiement au chauffeur se règle (clé « m_paiement ») ; celle de Zwald, avec Wise, est dans ses réglages (migration
+// 190) et dans HISTORIQUE_190 tant que la démo n'a pas la reprise. Le chemin de l'écran la lit par textesVoucher.
+const chauffeurDe = (reglages) => textesVoucher(reglages)("m_paiement");
+const rendu = (reglages, { reservation = {}, type = "", trajet = false, paiement = "en_attente", solde = null, entreprise }) => sansLignesVides(remplirGabarit(gabaritConfirmationVoucher([], messagesDefautPour(reglages)), { entreprise, ...variablesVoucher({ reservation, type, trajet, paiement, solde, devise: "THB", entreprise, chauffeur: chauffeurDe(reglages) }) }));
 const TAXI = { fonctionnement: "taxi" };
 const SECRET = { fonctionnement: "excursions" };
 export const EXEMPLES = {
@@ -155,11 +159,18 @@ export const EXEMPLES = {
 test("Taxi : le modèle de Jérémy mot pour mot ; déjà payé ou acompte, la phrase de paiement change", () => {
   assert.equal(EXEMPLES.taxi_paye_chauffeur, TAXI_JEREMY, "mot pour mot, signature comprise");
   assert.equal(rendu(TAXI, { entreprise: "VIP Taxi Lanta", type: "transfert", paiement: "en_attente" }), TAXI_JEREMY, "rien reçu : la phrase de Jérémy telle quelle");
-  assert.equal(EXEMPLES.taxi_deja_paye, TAXI_JEREMY.replace(PAIEMENT_CHAUFFEUR, DEJA_PAYE));
+  assert.equal(EXEMPLES.taxi_deja_paye, TAXI_JEREMY.replace(HISTORIQUE_190.m_paiement, DEJA_PAYE));
   assert.doesNotMatch(EXEMPLES.taxi_deja_paye, /cash|Wise/);
   assert.equal(DEJA_PAYE, "Your transfer is already paid.");
   // Acompte reçu, solde réel du dossier (relecture de la PR 328, point 4).
-  assert.equal(EXEMPLES.taxi_acompte, TAXI_JEREMY.replace(PAIEMENT_CHAUFFEUR, "The remaining 1,500 THB will be collected in cash directly by the driver."));
+  assert.equal(EXEMPLES.taxi_acompte, TAXI_JEREMY.replace(HISTORIQUE_190.m_paiement, "The remaining 1,500 THB will be collected in cash directly by the driver."));
+  // Une entreprise reprise par la migration 190 a la phrase de Zwald dans ses réglages : le message ne change pas.
+  const repris = { fonctionnement: "taxi", documents: { langue: "en" }, voucher: { textes: { m_paiement: HISTORIQUE_190.m_paiement } } };
+  assert.equal(rendu(repris, { entreprise: "VIP Taxi Lanta", type: "transfert", paiement: "sur_place", reservation: { heure_pickup: "11:00", lieu_pickup: "Test Lagoon Resort" } }), TAXI_JEREMY);
+  // Une entreprise neuve : la phrase neutre, sans Wise.
+  const neuve = { fonctionnement: "taxi", documents: { langue: "en" } };
+  assert.doesNotMatch(rendu(neuve, { entreprise: "Ride Co", type: "transfert", paiement: "sur_place" }), /Wise/);
+  assert.match(rendu(neuve, { entreprise: "Ride Co", type: "transfert", paiement: "sur_place" }), new RegExp(PAIEMENT_CHAUFFEUR.replace(/[.()]/g, "\\$&")));
   assert.equal(phrasePaiement({ paiement: "acompte", solde: 0 }), PAIEMENT_CHAUFFEUR, "un acompte sans solde connu : la phrase de Jérémy");
   assert.equal(phrasePaiement({ paiement: "acompte", solde: 2250.5, devise: "THB" }), "The remaining 2,250.5 THB will be collected in cash directly by the driver.");
   const m = MESSAGES_TAXI.find((x) => x.id === "taxi-voucher-en");
@@ -195,7 +206,7 @@ test("Secret : le modèle de Jérémy mot pour mot ; le pickup de la réservatio
 test("message avec le voucher : l'envoi direct, le lien wa.me et les cartes de l'Assistant ; une réservation par voucher", () => {
   const vue = lire("src/gestion/js/views/voucher-envoi.mjs");
   assert.match(vue, /const src = sourcesVoucher\(r, x\.prestation \|\| null\);\n  const trajet = !!src\.trajet;/);
-  assert.match(vue, /\.\.\.variablesVoucher\(\{ reservation: r, type: x\.type, trajet, partage, mot: textesVoucher\(reglages\(\)\)\("environ"\), phrase: textesVoucher\(reglages\(\)\)\("phrase_ramassage"\), paiement, solde: pay\.surPlace \|\| pay\.verse !== null \? pay\.reste : res\.reste > 0 \? res\.reste : null, devise, entreprise: nomEntreprise \}\)/);
+  assert.match(vue, /\.\.\.variablesVoucher\(\{ reservation: r, type: x\.type, trajet, partage, mot: textesVoucher\(reglages\(\)\)\("environ"\), phrase: textesVoucher\(reglages\(\)\)\("phrase_ramassage"\), paiement, solde: pay\.surPlace \|\| pay\.verse !== null \? pay\.reste : res\.reste > 0 \? res\.reste : null, devise, entreprise: nomEntreprise, chauffeur: textesVoucher\(reglages\(\)\)\("m_paiement"\) \}\)/);
   assert.match(vue, /const pay = paiementDuService\(r, \{ resume: res \}\);\n  const paiement = pay\.statut;/);
   assert.doesNotMatch(vue, /hotelEtChambre/, "jamais l'hôtel de la fiche client pour le pickup");
   assert.doesNotMatch(vue, /x\.reservations/, "plus de code pour un voucher à plusieurs réservations : vouchersDuDossier en rend une par voucher");
