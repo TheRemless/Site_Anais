@@ -19,7 +19,8 @@ const net = (x) => String(x ?? "").replace(/\s+/g, " ").trim();
 
 // « -3,300.00 », « 3,300.00 », « 200 », « (1,000.00) » → centièmes signés. Vide → null. Illisible → NaN.
 export function centiemes(texte) {
-  let t = net(texte).replace(/[฿$€]|THB/gi, "").replace(/\s/g, "");
+  // Tout ce qui n'est ni chiffre, ni séparateur, ni signe (symbole ou code de devise, espaces) est retiré.
+  let t = net(texte).replace(/[^\d.,()+-]/g, "");
   if (!t || t === "-") return null;
   let signe = 1;
   if (/^\(.*\)$/.test(t)) {

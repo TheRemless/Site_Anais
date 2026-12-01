@@ -418,7 +418,11 @@ export function lireFeuille(flux) {
       continue;
     }
     if (type === BOUNDSHEET) {
-      feuilles.push(chaineSimple(d, 6).slice(0));
+      // ShortXLUnicodeString : longueur sur un octet, puis l'octet d'options.
+      const n = d[6];
+      let nom = "";
+      for (let k = 0; k < n; k++) nom += String.fromCharCode(d[7] & 1 ? u16(d, 8 + k * 2) : d[8 + k]);
+      feuilles.push(nom);
       continue;
     }
     if (feuille !== profondeur || feuille < 0) continue;

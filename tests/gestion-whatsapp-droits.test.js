@@ -14,7 +14,9 @@ const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
 test("lot D : trois permissions, mêmes codes à l'écran et en base, dépendances", () => {
   const codes = ["whatsapp.lire", "whatsapp.repondre", "whatsapp.regler"];
   for (const c of codes) assert.ok(PERMISSIONS.some((p) => p.code === c) && TOUTES_PERMISSIONS.includes(c), c);
-  const sql = lire("docs/gestion/migration-146-whatsapp-droits.sql").match(/create or replace function toutes_permissions\(\)[^$]*\$\$\s*select array\[([^\]]*)\]/)[1];
+  // Le catalogue de la base : la dernière migration qui redéfinit toutes_permissions() (146, puis 200 pour la Banque).
+  const derniere = fs.readdirSync(new URL("../docs/gestion/", import.meta.url)).filter((f) => /^migration-\d+-.*\.sql$/.test(f) && /create or replace function toutes_permissions\(\)/.test(lire(`docs/gestion/${f}`))).sort((x, y) => parseInt(x.split("-")[1]) - parseInt(y.split("-")[1])).pop();
+  const sql = lire(`docs/gestion/${derniere}`).match(/create or replace function toutes_permissions\(\)[^$]*\$\$\s*select array\[([^\]]*)\]/)[1];
   assert.deepEqual(sql.split(",").map((x) => x.trim().replace(/'/g, "")).sort(), [...TOUTES_PERMISSIONS].sort(), "le catalogue de la base et celui de l'écran ne divergent pas");
   assert.deepEqual(DEPENDANCES["whatsapp.repondre"], ["whatsapp.lire"]);
   assert.deepEqual(DEPENDANCES["whatsapp.regler"], ["whatsapp.lire"]);

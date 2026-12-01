@@ -2,6 +2,7 @@
 -- de la contrainte du journal de l'assistant (les lignes de journal de ces usages sont supprimées : elles ne passeraient plus la contrainte).
 -- Après retour-206. Se rejoue sans effet.
 begin;
+drop function if exists banque_budget(uuid, timestamptz);
 drop table if exists banque_questions;
 drop table if exists banque_rapprochements;
 do $$

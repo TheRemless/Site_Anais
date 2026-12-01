@@ -25,12 +25,13 @@ const ACTIONS = ["mot_de_passe", "lire", "importer", "rapprocher"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_OCTETS = 8 * 1024 * 1024;
 const LIMITE_JOUR = 30;
-const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim());
+// Origines de l'outil : le même secret que la fonction « assistant » (aucune adresse en dur ; sans réglage, aucune origine n'est admise).
+const ORIGINES = (Deno.env.get("ASSISTANT_ORIGINES") || "").split(",").map((x) => x.trim()).filter(Boolean);
 
 function entetes(req: Request) {
   const origine = req.headers.get("origin") || "";
   return {
-    "Access-Control-Allow-Origin": ORIGINES.includes(origine) ? origine : ORIGINES[0],
+    "Access-Control-Allow-Origin": ORIGINES.includes(origine) ? origine : ORIGINES[0] || "null",
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     Vary: "Origin",
@@ -84,9 +85,9 @@ Deno.serve(async (req) => {
   if (action === "mot_de_passe") {
     const mdp = demande.mot_de_passe;
     if (mdp === null) {
-      const del = await admin.from("banque_comptes_secrets").delete().eq("compte_id", compte.id);
+      const del = await admin.from("banque_comptes_secrets").delete().eq("compte_id", compte.id).eq("organisation_id", compte.organisation_id);
       if (del.error) return json({ erreur: "base" }, 500);
-      await admin.from("banque_comptes").update({ mot_de_passe_pose_le: null }).eq("id", compte.id);
+      await admin.from("banque_comptes").update({ mot_de_passe_pose_le: null }).eq("id", compte.id).eq("organisation_id", compte.organisation_id);
       return json({ ok: true, pose: false });
     }
     if (!motDePasseValide(mdp)) return json({ erreur: "mot_de_passe_invalide" }, 400);
@@ -96,9 +97,9 @@ Deno.serve(async (req) => {
     } catch {
       return json({ erreur: "non_configure" }, 503);
     }
-    const up = await admin.from("banque_comptes_secrets").upsert({ compte_id: compte.id, chiffre, pose_le: new Date().toISOString(), pose_par: userId });
+    const up = await admin.from("banque_comptes_secrets").upsert({ compte_id: compte.id, organisation_id: compte.organisation_id, chiffre, pose_le: new Date().toISOString(), pose_par: userId });
     if (up.error) return json({ erreur: "base" }, 500);
-    await admin.from("banque_comptes").update({ mot_de_passe_pose_le: new Date().toISOString() }).eq("id", compte.id);
+    await admin.from("banque_comptes").update({ mot_de_passe_pose_le: new Date().toISOString() }).eq("id", compte.id).eq("organisation_id", compte.organisation_id);
     return json({ ok: true, pose: true });
   }
 
@@ -112,15 +113,12 @@ Deno.serve(async (req) => {
 
   // Le plafond du mois de l'assistant (tous usages de l'IA), et une limite d'appels par personne et par jour.
   async function controlerBudget(): Promise<Response | null> {
-    const [mois, budget, appels] = await Promise.all([
-      admin.rpc("assistant_cout_depuis", { debut: debutMois() }),
-      admin.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
-      admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).in("usage", ["banque", "banque_pdf"]).gte("cree_le", new Date(Date.now() - 86400000).toISOString()),
-    ]);
-    const { plafond } = plafondRetenu(budget.error ? null : budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
-    const cout = mois.error ? 0 : Number(mois.data) || 0;
-    if (!budget.error && cout >= plafond) return json({ erreur: "plafond_du_mois", plafond, depense: Math.round(cout * 100) / 100, reprise: reprise() }, 429);
-    if ((appels.count || 0) >= LIMITE_JOUR) return json({ erreur: "limite_jour", limite: LIMITE_JOUR }, 429);
+    const lu = await admin.rpc("banque_budget", { p_user: userId, p_debut: debutMois() });
+    if (lu.error) return json({ erreur: "base" }, 500);
+    const { plafond } = plafondRetenu(lu.data && lu.data.plafond !== null ? { plafond_mois_usd: lu.data.plafond } : null, undefined);
+    const cout = Number(lu.data && lu.data.cout_mois) || 0;
+    if (cout >= plafond) return json({ erreur: "plafond_du_mois", plafond, depense: Math.round(cout * 100) / 100, reprise: reprise() }, 429);
+    if ((Number(lu.data && lu.data.appels_jour) || 0) >= LIMITE_JOUR) return json({ erreur: "limite_jour", limite: LIMITE_JOUR }, 429);
     return null;
   }
 
@@ -168,7 +166,7 @@ Deno.serve(async (req) => {
       lignes = grilleDepuisPdf(lu.valeur);
       source = "pdf";
     } else {
-      const s = await admin.from("banque_comptes_secrets").select("chiffre").eq("compte_id", compte.id).maybeSingle();
+      const s = await admin.from("banque_comptes_secrets").select("chiffre").eq("compte_id", compte.id).eq("organisation_id", compte.organisation_id).maybeSingle();
       let mdp: string | undefined;
       if (s.data) {
         try {
@@ -194,9 +192,9 @@ Deno.serve(async (req) => {
     }
     // Le contexte des contrôles : imports gardés du compte (même mois, mois d'avant) et empreintes déjà en base.
     const [meme, avant, connus] = await Promise.all([
-      admin.from("banque_imports").select("id, importe_le").eq("compte_id", compte.id).eq("periode", releve.periode).eq("statut", "garde").maybeSingle(),
-      admin.from("banque_imports").select("periode, solde_fin").eq("compte_id", compte.id).eq("periode", moisPrecedent(releve.periode)).eq("statut", "garde").maybeSingle(),
-      admin.from("banque_mouvements").select("empreinte, banque_imports!inner(statut, periode)").eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).gte("date", `${moisPrecedent(releve.periode)}-01`),
+      admin.from("banque_imports").select("id, importe_le").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", releve.periode).eq("statut", "garde").maybeSingle(),
+      admin.from("banque_imports").select("periode, solde_fin").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", moisPrecedent(releve.periode)).eq("statut", "garde").maybeSingle(),
+      admin.from("banque_mouvements").select("empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).gte("date", `${moisPrecedent(releve.periode)}-01`),
     ]);
     if (meme.error || avant.error || connus.error) return { erreur: "base", statut: 500 };
     const controles = controlerReleve(releve, {
@@ -244,7 +242,7 @@ Deno.serve(async (req) => {
       controles: r.controles, alertes_confirmees: alertes.length > 0,
     }).select("id").single();
     if (imp.error) return json({ erreur: imp.error.code === "23505" ? "deja_importe" : "base" }, imp.error.code === "23505" ? 409 : 500);
-    if (r.dejaImporte && remplacer) await admin.from("banque_imports").update({ statut: "remplace", remplace_par: imp.data.id }).eq("id", r.dejaImporte.id);
+    if (r.dejaImporte && remplacer) await admin.from("banque_imports").update({ statut: "remplace", remplace_par: imp.data.id }).eq("id", r.dejaImporte.id).eq("organisation_id", compte.organisation_id);
     const ids = new Map(rel.mouvements.map((m: any) => [m.rang, crypto.randomUUID()]));
     const lignes = rel.mouvements.map((m: any) => ({
       id: ids.get(m.rang), import_id: imp.data.id, compte_id: compte.id, organisation_id: compte.organisation_id, entite_id: compte.entite_id, rang: m.rang,
@@ -252,10 +250,10 @@ Deno.serve(async (req) => {
       solde: m.solde / 100, canal: m.canal, contrepartie: m.contrepartie, empreinte: empreinteMouvement(m).slice(0, 600), frais_de: m.frais_de ? ids.get(m.frais_de) : null,
     }));
     // Les frais citent leur virement : les virements d'abord.
-    const ins = await admin.from("banque_mouvements").insert(lignes.filter((l: any) => !l.frais_de));
-    const ins2 = ins.error ? ins : await admin.from("banque_mouvements").insert(lignes.filter((l: any) => l.frais_de));
+    const ins = await admin.from("banque_mouvements").insert(lignes.filter((l: any) => !l.frais_de).map((l: any) => ({ ...l, organisation_id: compte.organisation_id })));
+    const ins2 = ins.error ? ins : await admin.from("banque_mouvements").insert(lignes.filter((l: any) => l.frais_de).map((l: any) => ({ ...l, organisation_id: compte.organisation_id })));
     if (ins.error || ins2.error) {
-      await admin.from("banque_imports").delete().eq("id", imp.data.id);
+      await admin.from("banque_imports").delete().eq("id", imp.data.id).eq("organisation_id", compte.organisation_id);
       return json({ erreur: "base" }, 500);
     }
     const regles = await proposer(imp.data.id, false);
@@ -266,24 +264,26 @@ Deno.serve(async (req) => {
   // Charge ce qu'il faut (avec la session : la personne ne voit que ce qu'elle a le droit de voir), pose les règles du code et, avec
   // avecIa, demande le reste à Claude. Écrit les propositions et les questions (clé de service).
   async function proposer(importId: string, avecIa: boolean): Promise<any> {
-    const imp = await sb.from("banque_imports").select("id, periode, statut").eq("id", importId).eq("compte_id", compte.id).maybeSingle();
+    const imp = await sb.from("banque_imports").select("id, periode, statut").eq("organisation_id", compte.organisation_id).eq("id", importId).eq("compte_id", compte.id).maybeSingle();
     if (imp.error || !imp.data) return { erreur: "import_introuvable", statut: 404 };
     if (imp.data.statut !== "garde") return { erreur: "import_annule", statut: 409 };
     const periode = imp.data.periode;
     const debut = new Date(Date.parse(`${periode}-01T00:00:00Z`) - 45 * 86400000).toISOString().slice(0, 10);
     const fin = new Date(Date.parse(`${periode}-01T00:00:00Z`) + 46 * 86400000).toISOString().slice(0, 10);
-    const [mv, ents, pai, nets, connues, cats, prives, reps, deja] = await Promise.all([
-      sb.from("banque_mouvements").select("id, rang, date, heure, code, description, montant, contrepartie, frais_de").eq("import_id", importId).eq("statut", "a_expliquer").order("rang"),
-      sb.from("entites").select("id, nom").eq("organisation_id", compte.organisation_id),
-      sb.from("paiements").select("id, entite_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").gte("date", debut).lte("date", fin).gt("montant", 0).limit(2000),
-      sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").gte("reservations.date_service", debut).lte("reservations.date_service", fin).limit(3000),
+    const ents = await sb.from("entites").select("id, nom").eq("organisation_id", compte.organisation_id);
+    if (ents.error) return { erreur: "base", statut: 500 };
+    const idsEntites = (ents.data || []).map((e: any) => e.id);
+    const [mv, pai, nets, connues, cats, prives, reps, deja] = await Promise.all([
+      sb.from("banque_mouvements").select("id, rang, date, heure, code, description, montant, contrepartie, frais_de").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "a_expliquer").order("rang"),
+      sb.from("paiements").select("id, entite_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).limit(2000),
+      sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).limit(3000),
       sb.from("banque_contreparties").select("banque, compte, nom_cle, nom, genre, client_id, partenaire_id, categorie, libelle").eq("organisation_id", compte.organisation_id),
       sb.from("banque_categories").select("cle, libelle").eq("organisation_id", compte.organisation_id).eq("actif", true).order("ordre"),
-      sb.from("partenaires_prives").select("partenaire_id, banque, partenaires(nom)"),
+      sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
       sb.from("banque_rapprochements").select("cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id),
     ]);
-    const erreurs = [mv, ents, pai, connues, cats, deja].find((x) => x.error);
+    const erreurs = [mv, pai, connues, cats, deja].find((x) => x.error);
     if (erreurs) return { erreur: "base", statut: 500 };
     const nomEnt = new Map((ents.data || []).map((e: any) => [e.id, e.nom]));
     const dejaMap = new Map<string, number>();
@@ -317,12 +317,12 @@ Deno.serve(async (req) => {
       for (const part of p.parts) lignes.push({ organisation_id: compte.organisation_id, entite_id: compte.entite_id, mouvement_id: p.mouvement_id, lot, cible: part.type, cible_id: part.cible_id || null, cible_entite_id: part.cible_entite_id || null, montant: part.montant, categorie: part.categorie || "", libelle: (part.libelle || "").slice(0, 200), apprendre: p.apprendre || {}, origine: p.origine, confiance: p.confiance, raison: (p.raison || "").slice(0, 500) });
     }
     if (lignes.length) {
-      const ins = await admin.from("banque_rapprochements").insert(lignes);
+      const ins = await admin.from("banque_rapprochements").insert(lignes.map((l) => ({ ...l, organisation_id: compte.organisation_id })));
       if (ins.error) return { erreur: "base", statut: 500 };
-      await admin.from("banque_mouvements").update({ statut: "propose" }).in("id", [...new Set(lignes.map((l) => l.mouvement_id))]).eq("statut", "a_expliquer");
+      await admin.from("banque_mouvements").update({ statut: "propose" }).eq("organisation_id", compte.organisation_id).in("id", [...new Set(lignes.map((l) => l.mouvement_id))]).eq("statut", "a_expliquer");
     }
     if (ia.questions.length) {
-      await admin.from("banque_questions").update({ statut: "close" }).eq("import_id", importId).eq("statut", "ouverte");
+      await admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "ouverte");
       const q = await admin.from("banque_questions").insert(ia.questions.map((q: any) => ({ organisation_id: compte.organisation_id, entite_id: compte.entite_id, import_id: importId, mouvements: q.mouvements, question: q.question, choix: q.choix })));
       if (q.error) return { erreur: "base", statut: 500 };
     }
@@ -335,7 +335,7 @@ Deno.serve(async (req) => {
     const r = await proposer(demande.import_id, true);
     if (r.reponse) return r.reponse;
     if (r.erreur) return json({ erreur: r.erreur }, r.statut);
-    await admin.from("banque_imports").update({ rapproche_le: new Date().toISOString() }).eq("id", demande.import_id);
+    await admin.from("banque_imports").update({ rapproche_le: new Date().toISOString() }).eq("id", demande.import_id).eq("organisation_id", compte.organisation_id);
     return json(r);
   }
   return json({ erreur: "action_inconnue" }, 400);

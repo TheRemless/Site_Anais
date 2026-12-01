@@ -86,4 +86,23 @@ begin
   execute format('alter table assistant_journal add constraint assistant_journal_usage_check check (usage in (%s))', (select string_agg(quote_literal(x), ', ') from unnest(valeurs) x));
 end $$;
 
+-- Plafond du mois pour la fonction « banque » (clé de service seulement) : la dépense de l'IA depuis p_debut (début du mois, calculé par la
+-- fonction), le plafond réglé (assistant_budget, 50 $ sans réglage) et les appels de la personne à l'IA de la Banque depuis 24 heures.
+-- Point de jonction avec le lot L9 (quota par organisation) : il remplacera cette lecture par sa réservation.
+create or replace function banque_budget(p_user uuid, p_debut timestamptz) returns json
+language sql stable security definer set search_path = public, pg_temp as $$
+  select json_build_object(
+    'cout_mois', (select coalesce(sum(cout_estime_usd), 0) from assistant_journal where cree_le >= p_debut),
+    'plafond', (select plafond_mois_usd from assistant_budget limit 1),
+    'appels_jour', (select count(*) from assistant_journal where user_id = p_user and usage in ('banque', 'banque_pdf') and cree_le >= now() - interval '24 hours')
+  )
+$$;
+revoke all on function banque_budget(uuid, timestamptz) from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant execute on function banque_budget(uuid, timestamptz) to service_role';
+  end if;
+end $$;
+
 commit;

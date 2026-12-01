@@ -31,6 +31,7 @@ create index if not exists banque_comptes_entite on banque_comptes (entite_id);
 
 create table if not exists banque_comptes_secrets (
   compte_id uuid primary key references banque_comptes (id) on delete cascade,
+  organisation_id uuid not null references organisations (id) on delete cascade,
   chiffre text not null check (length(chiffre) between 24 and 2000),
   pose_le timestamptz not null default now(),
   pose_par uuid
