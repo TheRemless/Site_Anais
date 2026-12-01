@@ -252,7 +252,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     const prets = avec.filter(aEnvoyer);
     const modifies = avec.filter((r) => r.etat.code === "modifie").length;
     const total = totauxDuMois(liste);
-    if (!liste.length) return [vide(tr("Aucun service en {mois}", { mois: nomMois(mois) }), tr("Les relevés suivent la date du service. Choisissez un autre mois."))];
+    if (!liste.length) return [vide(tr("Aucun service en {mois}", { mois: nomMois(mois) }), tr("Les relevés suivent la date du service (sans date : la première facture, sinon le paiement). Choisissez un autre mois."))];
     const rangee = (r) =>
       h(
         r.cle ? "a" : "div",
@@ -371,7 +371,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     const r = cle ? etatEcran.releves.find((x) => x.cle === cle) : null;
     const corps = cle && r ? vuePartenaire(r) : vueMois();
     racine.setAttribute("aria-busy", etatEcran.occupe ? "true" : "false");
-    racine.replaceChildren(...[titre, ongletsFiduciaire("releves"), r ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service.", { mois: moisEn(mois) }))].filter(Boolean));
+    racine.replaceChildren(...[titre, ongletsFiduciaire("releves"), r ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service ; un service sans date suit sa première facture, sinon son paiement.", { mois: moisEn(mois) }))].filter(Boolean));
   }
 
   let pret;

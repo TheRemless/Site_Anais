@@ -242,6 +242,15 @@ test("R405-05 : l'onglet et l'écran demandent aussi la vue de tous les dossiers
   assert.match(onglets, /peutVoirReleves\(peut, \{ voitTout: voitToutDans\(etat\.entiteId\), reglages: reglages\(\) \}\)/);
 });
 
+test("R409-08 : les textes du mois disent aussi la règle des services sans date, en français et en anglais", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  const en = fs.readFileSync(new URL("../src/gestion/js/i18n-en-releves.mjs", import.meta.url), "utf8");
+  assert.match(vue, /un service sans date suit sa première facture, sinon son paiement/);
+  assert.match(vue, /sans date : la première facture, sinon le paiement/);
+  assert.match(en, /a service without a date follows its first invoice, otherwise its payment/);
+  assert.match(en, /without a date: the first invoice, otherwise the payment/);
+});
+
 test("R405-06 : la date d'envoi et le mois proposés suivent le jour de l'organisation, pas l'appareil", () => {
   const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(vue, /aujourdhui\(/);
