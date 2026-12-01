@@ -1060,12 +1060,13 @@ export function tarifParc(texte) {
     }
     return null;
   };
-  const avant = (mot) => new RegExp(`\\b${mot}\\s*:\\s*(\\d+)\\s*${DEV}`, "i");
+  // « Foreign adult: 400 ฿ », ou « Adult 400 THB » comme le voucher l'imprime (texteParcEn) ; « 400 ฿ / adult » est essayé d'abord.
+  const avant = (mot) => new RegExp(`\\b${mot}\\s*:?\\s*(\\d+)\\s*${DEV}`, "i");
   const apres = (mot) => new RegExp(`(\\d+)\\s*${DEV}\\s*(?:\\/|per|par)\\s*(?:foreign\\s+)?${mot}`, "i");
   const personne = lire(apres("pers(?:on|onne)?\\b"));
   if (personne !== null) return montants.length === 1 ? { adulte: personne, enfant: personne, devise } : null;
-  const adulte = lire(avant("adulte?(?:\\s+étranger)?"), apres("adulte?"));
-  const enfant = lire(avant("(?:child|enfant)(?:\\s+étranger)?"), apres("(?:child|enfant)"));
+  const adulte = lire(apres("adulte?"), avant("adulte?(?:\\s+étranger)?"));
+  const enfant = lire(apres("(?:child|enfant)"), avant("(?:child|enfant)(?:\\s+étranger)?"));
   const lus = (adulte !== null ? 1 : 0) + (enfant !== null ? 1 : 0);
   if (!lus || montants.length !== lus) return null;
   return { adulte, enfant, devise };
@@ -1083,13 +1084,13 @@ const symboleDevise = (code) => {
 // Les frais de parc d'un service en chiffres : le tarif du texte multiplié par les adultes et les enfants du service (les bébés ne paient
 // pas). Rend { montant, detail } (« 4 adults × 200 » avec la devise devant le prix), ou null quand il manque un tarif ou les personnes,
 // ou que le tarif n'est pas dans la devise du dossier : jamais de montant deviné.
-export function montantParc(texte, personnes, devise = "") {
+export function montantParc(texte, personnes, devise) {
   const tarif = tarifParc(texte);
   const a = Number(personnes && personnes.adultes) || 0;
   const e = Number(personnes && personnes.enfants) || 0;
   if (!tarif || a + e <= 0) return null;
   // Le tarif doit être dans la devise du dossier (son code, sinon le symbole « ฿ ») : il s'additionne au prix du service.
-  if (devise && (tarif.devise ? tarif.devise !== devise : symboleDevise(devise) !== "฿")) return null;
+  if (!devise || (tarif.devise ? tarif.devise !== devise : symboleDevise(devise) !== "฿")) return null;
   if ((a > 0 && tarif.adulte === null) || (e > 0 && tarif.enfant === null)) return null;
   const montant = a * (tarif.adulte || 0) + e * (tarif.enfant || 0);
   if (!(montant > 0)) return null;
