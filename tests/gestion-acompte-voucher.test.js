@@ -270,6 +270,9 @@ test("frais de parc : tarif lu seulement quand le texte est sûr", () => {
   assert.equal(O.montantParc("400 THB/pers", { adultes: 2 }, "EUR"), null);
   assert.equal(O.montantParc("400 THB/pers", { adultes: 2 }, "THB").montant, 800);
   assert.equal(O.tarifParc("1,200 ฿ / foreign adult"), null);
+  // Relecture de la PR 411 : une barre entre le tarif adulte et le tarif enfant ne donne jamais l'enfant au prix adulte, et un tarif
+  // par personne et par île ou par jour n'est pas chiffré.
+  for (const t of ["Adult: 400 ฿ / Child: 200 ฿", "Adult 400 THB / child 200 THB", "Foreign adult: 400 ฿ / child: 200 ฿ (Thai: 40 ฿ / 20 ฿)", "50 ฿ per person per island", "200 ฿ / pers / day"]) assert.equal(O.tarifParc(t), null, t);
   assert.equal(O.montantParc("Foreign child: 200 ฿", { adultes: 2, enfants: 1 }, "THB"), null, "tarif adulte inconnu : pas de montant");
 });
 

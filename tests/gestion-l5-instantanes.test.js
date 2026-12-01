@@ -54,7 +54,10 @@ const ECARTS = {
 };
 // Exemple de lieu du catalogue, neutre (E de l'audit).
 const EXEMPLE = ["ni le nom du tarif du catalogue (« Krabi Airport », « Ao Nang »)", "ni le nom du tarif du catalogue (« Airport », « Town »)"];
-const ecartsDe = (nom) => (nom.startsWith("prompt-") || nom.startsWith("whatsapp-preparation-") ? [D4, D9, EXEMPLE] : ECARTS[nom] || []);
+// Un siège n'est jamais une personne (01.12.2026) : une règle ajoutée après celle des sièges d'un transfert.
+const FIN_SIEGES = "une carte sans ce choix porte l'avertissement « sieges_a_choisir » et ne se valide pas.";
+const SIEGES = [FIN_SIEGES, `${FIN_SIEGES}\n- Un siège n'est jamais une personne : « 2 adults, 2 children, 1 baby seat » fait 2 adultes, 2 enfants, 0 bébé et « sieges_bebe » à 1. La personne qui occupe le siège est déjà comptée ; « bebes » ne compte que les bébés annoncés comme des personnes.`];
+const ecartsDe = (nom) => (nom.startsWith("prompt-") || nom.startsWith("whatsapp-preparation-") ? [D4, D9, EXEMPLE, SIEGES] : ECARTS[nom] || []);
 
 // Relecture R377-06 : le bloc « Règles de la plateforme » s'ajoute à la fin des consignes (prompt de l'agent et préparation WhatsApp).
 const QUI_PROMPT = { "prompt-ztp": "Anaïs", "prompt-ztp-sans-nets": "Anaïs" };
@@ -112,6 +115,26 @@ test("L5 : prompts et tri de Zwald identiques après reprise (écarts voulus seu
   }
 });
 
+// Écart voulu du 01.12.2026 (un siège n'est jamais une personne) : les descriptions de « enfants » et « bebes » des services et du dossier.
+function avecSiegesSansPersonne(v) {
+  const changer = (p, texte) => {
+    assert.equal(p.description, "0 si inconnu.", "écart voulu présent sur master");
+    p.description = texte;
+  };
+  const marcher = (x) => {
+    if (!x || typeof x !== "object") return;
+    const p = x.properties;
+    if (p && p.enfants && p.sieges_bebe) changer(p.enfants, "0 si inconnu. Un siège (enfant ou bébé) n'est pas une personne de plus.");
+    if (p && p.bebes && p.services) {
+      changer(p.enfants, "0 si inconnu. Un siège enfant n'ajoute pas un enfant : seulement les personnes.");
+      changer(p.bebes, "Bébés qui voyagent, 0 si inconnu. Un siège bébé (« baby seat ») n'est pas un bébé de plus.");
+    }
+    Object.values(x).forEach(marcher);
+  };
+  marcher(v);
+  return v;
+}
+
 test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", async () => {
   let attendu = fs.readFileSync(path.join(ICI, "zwald-outils.json"), "utf8");
   for (const [a, b] of JSON.parse(fs.readFileSync(path.join(ICI, "ecarts-outils.json"), "utf8"))) {
@@ -123,7 +146,7 @@ test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", a
   // seulement quand l'entreprise a la mémoire allumée et que l'écran sait montrer « Retenu » : sans cela, les listes sont celles d'avant.
   const listes = JSON.parse(apres);
   for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "retenir"), `${nom} sans retenir`);
-  assert.equal(JSON.stringify(listes, null, 1), attendu);
+  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecSiegesSansPersonne(JSON.parse(attendu)), null, 1));
   assert.doesNotMatch(apres, /Nani|Ana[iï]s|J[ée]r[ée]my|Zwald|Secret Travel|VIP Taxi|Krabi|Phuket|Phi Phi|Jai Tiki|Mr\. Brown/);
 });
 

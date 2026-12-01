@@ -563,8 +563,9 @@ const DU_TRAJET = ["de", "vers", "depart", "arrivee", "bateau"];
 // Décision de la relecture de la PR 337 (23.11.2026). Le nombre de bébés reste demandé (bebesDemandes).
 const HORS_TRAJET_ROUTE = ["type_trajet", "programme_trajet", "duree_h", "sieges"];
 export const champsVoucherDe = (type, { trajet = false } = {}) => (CHAMPS_VOUCHER[type] || []).filter((c) => !(trajet && ((type === "billet" && DU_TRAJET.includes(c)) || (type === "transfert" && HORS_TRAJET_ROUTE.includes(c)))));
-// Le nombre de bébés se demande pour un billet de bateau, et pour tout trajet du catalogue (même passé en transfert par la route).
-export const bebesDemandes = (type, { trajet = false } = {}) => type === null || type === "billet" || (trajet && type === "transfert");
+// Le nombre de bébés se demande pour un billet de bateau, et pour tout trajet du catalogue (même passé en transfert par la route). Un bébé
+// déjà noté (`bebes`) montre toujours le champ : il s'imprime, il doit pouvoir se corriger (01.12.2026).
+export const bebesDemandes = (type, { trajet = false, bebes = 0 } = {}) => Number(bebes) > 0 || type === null || type === "billet" || (trajet && type === "transfert");
 // Les deux bouts d'un transfert d'après son trajet, sinon d'après le libellé « A → B » (de la prestation, sinon de la réservation) :
 // ce que le voucher et la Booking confirmation impriment quand le pickup ou le drop-off n'a pas été saisi.
 export const dropOffDepuisLibelle = (r, p, trajet) => (estRetourDepart(r) ? "" : trajet ? trajet.vers : ((p && p.libelle) || r.libelle || "").includes("→") ? ((p && p.libelle) || r.libelle).split("→").pop().trim() : "");
@@ -1063,8 +1064,17 @@ export function tarifParc(texte) {
   // « Foreign adult: 400 ฿ », ou « Adult 400 THB » comme le voucher l'imprime (texteParcEn) ; « 400 ฿ / adult » est essayé d'abord.
   const avant = (mot) => new RegExp(`\\b${mot}\\s*:?\\s*(\\d+)\\s*${DEV}`, "i");
   const apres = (mot) => new RegExp(`(\\d+)\\s*${DEV}\\s*(?:\\/|per|par)\\s*(?:foreign\\s+)?${mot}`, "i");
+  // « 50 ฿ per person per island », « per day » : le nombre d'îles ou de jours n'est pas connu ici. Rien plutôt qu'un montant trop bas.
+  if (/(?:\/|\bper\b|\bpar\b)\s*(?:island|[îi]le|day|jour|park|parc|stop|arrêt)/i.test(s)) return null;
   const personne = lire(apres("pers(?:on|onne)?\\b"));
   if (personne !== null) return montants.length === 1 ? { adulte: personne, enfant: personne, devise } : null;
+  // « Adult: 400 ฿ / Child: 200 ฿ » : la barre sépare ici deux tarifs, « 400 ฿ / Child » se lirait comme le tarif enfant. Quand les deux
+  // sens de lecture ne donnent pas le même montant, le texte n'est pas sûr : rien.
+  const deuxSens = (ap, av) => {
+    const x = lire(ap), y = lire(av);
+    return x !== null && y !== null && x !== y;
+  };
+  if (deuxSens(apres("adulte?"), avant("adulte?(?:\\s+étranger)?")) || deuxSens(apres("(?:child|enfant)"), avant("(?:child|enfant)(?:\\s+étranger)?"))) return null;
   const adulte = lire(apres("adulte?"), avant("adulte?(?:\\s+étranger)?"));
   const enfant = lire(apres("(?:child|enfant)"), avant("(?:child|enfant)(?:\\s+étranger)?"));
   const lus = (adulte !== null ? 1 : 0) + (enfant !== null ? 1 : 0);
