@@ -346,7 +346,7 @@ Deno.serve(async (req) => {
       const refus = await controlerBudget();
       if (refus) return { reponse: refus };
       const aEnvoyer = restants.slice(0, MAX_MOUVEMENTS_IA).map((m: any, i: number) => ({ ...m, ref: `M${i + 1}` }));
-      const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], categories: cats.data || [], reponses: reps.data || [], devise: compte.devise, periode, refusees: dejaRefusees });
+      const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], reponses: reps.data || [], devise: compte.devise, periode, refusees: dejaRefusees });
       const { lu } = await appelerClaude("banque", parametresAppel(prompt));
       statutIa = lu.ok ? "ok" : lu.statut;
       if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise, refusees: dejaRefusees });
@@ -362,7 +362,9 @@ Deno.serve(async (req) => {
       if (ins.error) return { erreur: "base", statut: 500 };
       await admin.from("banque_mouvements").update({ statut: "propose" }).eq("organisation_id", compte.organisation_id).in("id", [...new Set(lignes.map((l) => l.mouvement_id))]).eq("statut", "a_expliquer");
     }
-    if (ia.questions.length) {
+    // Une nouvelle réponse de l'IA remplace ses questions ouvertes, même quand elle n'en pose plus (un compte appris entre-temps ne
+    // reste pas « inconnu » dans une ancienne question, défaut du 01.12.2026).
+    if (avecIa && (statutIa === "ok" || !restants.length)) {
       // Les questions sur une ligne masquée à cette personne (salaires, migration 213) restent ouvertes pour qui les voit.
       const [masques, ouvertes] = await Promise.all([
         sb.rpc("banque_masques_liste"),
@@ -375,7 +377,7 @@ Deno.serve(async (req) => {
         const fermees = await admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).in("id", aFermer);
         if (fermees.error) return { erreur: "base", statut: 500 };
       }
-      const q = await admin.from("banque_questions").insert(ia.questions.map((q: any) => ({ organisation_id: compte.organisation_id, entite_id: compte.entite_id, import_id: importId, mouvements: q.mouvements, question: q.question, choix: q.choix })));
+      const q = !ia.questions.length ? { error: null } : await admin.from("banque_questions").insert(ia.questions.map((q: any) => ({ organisation_id: compte.organisation_id, entite_id: compte.entite_id, import_id: importId, mouvements: q.mouvements, question: q.question, choix: q.choix })));
       if (q.error) return { erreur: "base", statut: 500 };
     }
     return { ok: true, propositions: lignes.length, regles: propositions.length, ia: ia.propositions.length, questions: ia.questions.length, ecartes: ia.ecartes.length, restants: restants.length, statut_ia: statutIa };
