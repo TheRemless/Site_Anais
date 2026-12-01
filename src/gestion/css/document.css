@@ -137,37 +137,32 @@
 .sheet .place-detail li { display: flex; justify-content: flex-end; gap: 6mm; line-height: 4.6mm; }
 .sheet .place-detail li span:last-child { min-width: 28mm; text-align: right; font-variant-numeric: tabular-nums; }
 
-/* Fiche de salaire (module Salaires, 01.12.2026) : une page A4 en anglais, salaires-document.mjs. */
-.sheet.paie { padding: 15mm 16mm 13mm; font-size: 9.5pt; letter-spacing: 0.015em; font-variant-numeric: lining-nums tabular-nums; }
-.paie h1, .paie h2 { margin: 0; line-height: 1.2; }
-.paie dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1.4mm 5mm; margin: 0; }
-.paie dt { color: var(--gris); }
-.paie dd { margin: 0; overflow-wrap: anywhere; }
-.paie-ligne { display: block; }
-.paie-tete { display: grid; grid-template-columns: minmax(0, 1fr) 76mm; gap: 8mm; align-items: start; }
-.paie-employeur { display: flex; gap: 5mm; align-items: flex-start; color: var(--gris); }
-.paie-logo { width: 21mm; height: 21mm; object-fit: contain; flex: none; }
-.paie-employeur .paie-societe { color: var(--texte); font-size: 11.5pt; font-weight: 700; margin-bottom: 1mm; }
-.paie-identite h1 { color: var(--teal); font-size: 17pt; font-weight: 700; margin-bottom: 3.5mm; text-align: right; }
-.paie-identite dl { grid-template-columns: minmax(0, 1fr) max-content; text-align: right; }
-.paie-montant { display: flex; justify-content: space-between; align-items: flex-end; gap: 8mm; margin-top: 10mm; padding: 5.5mm 6mm 6mm; border-top: 1.2mm solid var(--teal); background: #f2f6f6; }
-.paie-petit { color: var(--gris); font-size: 8.5pt; }
-.paie-chiffre { font-size: 29pt; font-weight: 700; line-height: 1.15; letter-spacing: 0; white-space: nowrap; }
-.paie-date { text-align: right; font-weight: 600; font-size: 11pt; }
-.sheet .paie-attestation { margin: 5mm 0 0; }
-.paie-colonnes { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 8mm; }
-.paie-colonnes h2 { font-size: 10.5pt; font-weight: 700; padding-bottom: 1.6mm; margin-bottom: 3mm; border-bottom: 0.3mm solid #c6d3d3; }
-.paie-sommes { width: 100%; border-collapse: collapse; margin-top: 9mm; }
-.paie-sommes th, .paie-sommes td { padding: 2.6mm 0; text-align: left; border-bottom: 0.3mm solid #d6e0e0; vertical-align: top; }
-.paie-sommes th { color: var(--gris); font-size: 8.5pt; font-weight: 600; border-bottom: 0.4mm solid var(--texte); }
-.paie-sommes th:last-child, .paie-sommes td:last-child { text-align: right; white-space: nowrap; padding-left: 6mm; }
-.paie-sommes .paie-frais td { color: var(--gris); }
-.paie-sommes tfoot td { font-weight: 700; border-bottom: 0.4mm solid var(--texte); }
-.sheet .paie-note { margin-top: 4mm; white-space: pre-line; }
-.paie-pied { margin-top: auto; padding-top: 10mm; }
-.paie-signatures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8mm; }
-.paie-trait { display: block; height: 15mm; border-bottom: 0.3mm solid var(--texte); margin-bottom: 2mm; }
-.paie-role { font-weight: 700; }
-.paie-detail { color: var(--gris); }
-.sheet .paie-mention { margin-top: 8mm; padding-top: 3mm; border-top: 0.3mm solid #d6e0e0; color: var(--gris); font-size: 8pt; }
+/* Fiche de salaire (module Salaires, 01.12.2026, salaires-document.mjs) : la feuille des factures ci-dessus, avec ses ajouts. */
+.sheet.paie { font-variant-numeric: lining-nums; }
+/* Le montant porte la devise et deux décimales : la colonne des factures (26 mm) est trop étroite pour lui. */
+.sheet.paie .bandeau,
+.sheet.paie .ligne { grid-template-columns: minmax(0, 1fr) 44mm; }
+.sheet.paie .sheet-tete { height: auto; padding: 52.5mm 15mm 8mm; }
+.sheet.paie .sheet-tete.centre { padding-top: 54mm; }
+.sheet.paie h1.sheet-type-texte { margin: 0 12mm; line-height: 1.25; }
+.sheet.paie .sheet-tete.centre h1.sheet-type-texte { font-size: 20pt; }
+.paie-parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10mm; align-items: start; }
+.sheet.paie .sheet-emetteur,
+.sheet.paie .sheet-client { position: static; overflow-wrap: anywhere; }
+.sheet.paie .sheet-emetteur p,
+.sheet.paie .sheet-client p { letter-spacing: 0.1em; line-height: 4.8mm; }
+.sheet.paie .sheet-refdate { position: static; margin-top: 5mm; }
+/* « etiquette » est aussi une classe de l'outil (app.css) : la taille de la feuille est rappelée. */
+.sheet.paie .sheet-client .etiquette { margin: 0; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.142em; color: var(--teal); }
+.sheet.paie .conditions { margin-top: 9mm; }
+.sheet.paie .conditions .cloture { margin-top: 2.4mm; }
+.paie-signatures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8mm; margin: 5mm -3mm 6mm -6mm; font-size: 8pt; line-height: 3.9mm; }
+.paie-trait { display: block; height: 14mm; border-bottom: 0.25mm solid #000; margin-bottom: 1.8mm; }
+.paie-role { color: var(--teal); font-weight: 700; letter-spacing: 0.1em; }
+.paie-date { color: var(--gris); }
+.sheet.paie .sheet-pied.email { grid-template-columns: 1fr 1fr; gap: 0 8mm; }
+.sheet.paie .sheet-pied.email.seul { display: block; }
+.sheet.paie .sheet-pied.seul .pied-col p { margin-left: 0; text-align: center; }
+.sheet.paie .sheet-pied p { letter-spacing: 0.08em; }
+.sheet.paie .sheet-pied .pied-note p { letter-spacing: 0.02em; line-height: 3.4mm; }
 .paie-filigrane { position: absolute; left: 0; right: 0; top: 130mm; text-align: center; transform: rotate(-24deg); color: rgba(162, 47, 47, 0.28); font-size: 64pt; font-weight: 700; letter-spacing: 0.12em; pointer-events: none; z-index: 2; }

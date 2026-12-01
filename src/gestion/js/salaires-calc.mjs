@@ -19,12 +19,13 @@ export const AFFICHAGES_COMPTE = [
 
 // Les libellés fixes imprimés sur la fiche, en anglais comme les textes de départ ci-dessous.
 export const IMPRIME = Object.freeze({
-  brouillon: "Draft", annulee: "CANCELLED", numero: "No.", emission: "Issue date", annulee_le: "Cancelled on", remplace: "Replaces",
-  net_mois: "Net salary, {mois}", paye_le: "Paid on",
-  salarie: "Employee", nom: "Name", adresse: "Address", matricule: "Employee ID", poste: "Position", entree: "Employed since",
-  paiement: "Payment", periode: "Pay period", date_paiement: "Payment date", moyen: "Method", reference: "Reference", banque: "Paid to bank", compte: "Account", titulaire: "Account holder",
-  description: "Description", montant: "Amount", ligne_net: "Net salary for {mois}", ligne_frais: "Bank transfer fee, borne by the employer (not part of the salary)", total: "Total paid out by the employer",
-  prepare: "Prepared by", approuve: "Approved by", recu: "Received by the employee", date: "Date:",
+  brouillon: "Draft", annulee: "CANCELLED", numero: "Ref.", emission: "Issue date", annulee_le: "Cancelled on", remplace: "Replaces",
+  salarie: "EMPLOYEE", matricule: "Employee ID", poste: "Position", entree: "Employed since",
+  bandeau: "Salary, {mois}", montant: "AMOUNT", ligne_net: "Net salary for {mois}", barre_net: "NET SALARY PAID",
+  ligne_frais: "Bank transfer fee, borne by the employer (not part of the salary)", total: "TOTAL PAID OUT BY THE EMPLOYER",
+  confirmation: "CONFIRMATION", prepare: "Prepared by", approuve: "Approved by", recu: "Received by the employee", date: "Date:",
+  paiement: "PAYMENT DETAILS", date_paiement: "Payment date", moyen: "Method", reference: "Reference",
+  banque_titre: "PAID TO", banque: "Bank", compte: "Account", titulaire: "Account holder",
   licence: "Licence", numero_fiscal: "Tax ID", securite_sociale: "Social security no.",
 });
 
