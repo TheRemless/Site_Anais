@@ -421,7 +421,7 @@ const INSTANT = {
   brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",
   noter_agent_message: "verrou", noter_assistant_retouche: "horodatage", noter_hotel_lieu: "horodatage", noter_temps_trajet: "horodatage",
-  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
+  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", noter_telechargement_releve_fiduciaire: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
   proteger_client_corbeille: "purge", purger_agent_apprentissages: "purge", purger_agent_conversations: "purge", purger_agent_fichiers: "purge",
   purger_assistant_journal: "purge", purger_assistant_retouches: "purge", purger_google_agent: "purge", purger_rappels_h1: "purge", purger_rappels_suivi: "purge",
   purger_whatsapp: "purge", purger_whatsapp_propositions: "purge", regler_plafond_assistant: "horodatage", remplacer_agent_conversation: "verrou",
