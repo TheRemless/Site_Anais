@@ -1338,6 +1338,12 @@
    "attendu": "refus",
    "temoin": "agit",
    "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_rapprochements_import": {
+   "appel": "select * from banque_rapprochements_import('{A.banque_imports}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "banque.voir sur l'entreprise de l'import ; libellé et raison seulement avec le droit sur la cible (migration 205)"
   }
  },
  "hors_base": [

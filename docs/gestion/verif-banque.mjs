@@ -172,6 +172,16 @@ ok(r.ok, `dépense en espèces au registre ${r.err || ""}`);
 r = await essaie(lecteur, "select count(*)::int n from banque_depenses");
 ok(r.rows[0].n === 2, "le lecteur voit le registre");
 
+// Libellés : lus par la fonction, masqués à qui ne voit pas la cible (décision du 01.12.2026) ; la colonne ne se lit pas en direct.
+await db.query("update banque_rapprochements set libelle = 'Client Essai · ESSAI-1', raison = 'Client Essai' where cible = 'paiement' and cible_id = $1", [PAI]);
+const libelles = async (u) => (await essaie(u, "select cible, libelle, raison, libelle_masque from banque_rapprochements_import($1) where cible = 'paiement' and cible_id = $2", [IMP, PAI])).rows;
+ok((await libelles(comptable))[0]?.libelle === "Client Essai · ESSAI-1", "« finances.voir » dans l'entreprise du paiement : libellé lisible");
+const masque = (await libelles(lecteur))[0];
+ok(masque && masque.libelle === "" && masque.raison === "" && masque.libelle_masque === true, "« banque.voir » seul : libellé et raison masqués");
+ok(((await essaie(employe, "select * from banque_rapprochements_import($1)", [IMP])).rows || []).length === 0, "sans « banque.voir » : rien");
+ok(!(await essaie(lecteur, "select libelle from banque_rapprochements limit 1")).ok, "la colonne libellé ne se lit pas en direct");
+ok((await essaie(lecteur, "select id, montant from banque_rapprochements limit 1")).ok, "les autres colonnes se lisent");
+
 // Annulation de l'import.
 r = await essaie(comptable, "select banque_import_annuler($1)", [IMP]);
 ok(r.ok && (await un("select count(*)::int n from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where m.import_id = $1 and r.statut = 'valide'", [IMP])).n === 0, "annuler l'import retire ses rapprochements");

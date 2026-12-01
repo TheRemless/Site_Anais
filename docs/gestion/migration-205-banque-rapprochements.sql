@@ -62,12 +62,39 @@ create index if not exists banque_questions_import on banque_questions (import_i
 alter table banque_rapprochements enable row level security;
 alter table banque_questions enable row level security;
 revoke all on banque_rapprochements, banque_questions from anon, authenticated;
-grant select on banque_rapprochements, banque_questions to authenticated;
+-- Libellé et raison nomment la cible (client, dossier, partenaire) : pas lisibles en direct. L'écran les lit par
+-- banque_rapprochements_import(), qui les masque à qui n'a pas le droit de voir la cible (décision de Jérémy du 01.12.2026).
+grant select (id, organisation_id, entite_id, mouvement_id, lot, cible, cible_id, cible_entite_id, montant, categorie, apprendre, origine, confiance, statut, propose_le, decide_le, decide_par) on banque_rapprochements to authenticated;
+grant select on banque_questions to authenticated;
 
 drop policy if exists "banque : lire les rapprochements" on banque_rapprochements;
 create policy "banque : lire les rapprochements" on banque_rapprochements for select to authenticated using (banque_peut(entite_id, 'banque.voir'));
 drop policy if exists "banque : lire les questions" on banque_questions;
 create policy "banque : lire les questions" on banque_questions for select to authenticated using (banque_peut(entite_id, 'banque.voir'));
+
+-- Les rapprochements d'un import, pour l'écran. Lecture : « banque.voir » sur l'entreprise de l'import. Libellé et raison ne sont rendus
+-- qu'à qui voit la cible : « finances.voir » pour un paiement client, « partenaires.nets » pour un net ou une commission, dans
+-- l'entreprise de la cible ; les autres sortes (dépense, salaire, apport, transfert, autre) ne nomment ni client ni partenaire.
+-- Sinon, le libellé devient la sorte seule (l'écran affiche « Paiement client ») et la raison disparaît.
+create or replace function banque_rapprochements_import(p_import uuid)
+returns table (id uuid, mouvement_id uuid, lot uuid, cible text, cible_id uuid, cible_entite_id uuid, montant numeric, categorie text,
+               libelle text, apprendre jsonb, origine text, confiance smallint, raison text, statut text, propose_le timestamptz, decide_le timestamptz,
+               libelle_masque boolean)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select r.id, r.mouvement_id, r.lot, r.cible, r.cible_id, r.cible_entite_id, r.montant, r.categorie,
+         case when v.voit then r.libelle else '' end, r.apprendre, r.origine, r.confiance,
+         case when v.voit then r.raison else '' end, r.statut, r.propose_le, r.decide_le, not v.voit
+    from banque_imports i
+    join banque_mouvements m on m.import_id = i.id
+    join banque_rapprochements r on r.mouvement_id = m.id
+    cross join lateral (select case
+      when r.cible = 'paiement' then coalesce(r.cible_entite_id is not null and organisation_de(r.cible_entite_id) = i.organisation_id and a_permission(r.cible_entite_id, 'finances.voir'), false)
+      when r.cible in ('net', 'commission') then coalesce(r.cible_entite_id is not null and organisation_de(r.cible_entite_id) = i.organisation_id and a_permission(r.cible_entite_id, 'partenaires.nets'), false)
+      else true end as voit) v
+   where i.id = p_import and r.statut in ('propose', 'valide') and coalesce(banque_peut(i.entite_id, 'banque.voir'), false)
+$$;
+revoke all on function banque_rapprochements_import(uuid) from public, anon;
+grant execute on function banque_rapprochements_import(uuid) to authenticated;
 
 -- Usages du journal de l'assistant : 'banque' (rapprochement) et 'banque_pdf' (lecture d'un relevé PDF). La liste existante est relue dans
 -- la contrainte en place (des migrations ont pu en ajouter) et complétée, sans rien retirer.

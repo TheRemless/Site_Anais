@@ -1,6 +1,7 @@
 // Module Banque (migrations 200 à 206, 01.12.2026) : traductions de l'écran Banque, de ses textes de contrôle et des droits « banque.* »,
 // ajoutées par la dernière ligne de i18n-en.mjs sans remplacer une clé déjà là.
 export const EN_BANQUE = {
+  "Détail réservé à qui voit cette fiche": "Detail reserved for people who can see this record",
   "Ce compte n'est plus accessible.": "This account is no longer available.",
   "Vos droits ne permettent pas ce geste.": "Your access rights do not allow this.",
   "Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes.": "The file is password-protected: set the password in Accounts first.",

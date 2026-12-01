@@ -77,6 +77,7 @@
 .banque-proposition li, .banque-explique li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: var(--espace-3); align-items: baseline; }
 .banque-part-type { font-weight: 600; }
 .banque-part-libelle { color: var(--texte-2); overflow-wrap: anywhere; }
+.banque-part-libelle.masque { font-style: italic; }
 .banque-part-montant { white-space: nowrap; }
 .banque-raison { margin: var(--espace-2) 0 0; font-size: var(--texte-s); color: var(--texte-2); font-style: italic; max-width: 70ch; }
 .banque-mvt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-3); margin-top: var(--espace-3); }
