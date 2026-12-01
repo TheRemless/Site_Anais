@@ -70,7 +70,8 @@ test("chaque écran de module a sa route et passe par ecranDeLEntreprise", () =>
 test("plus de test de mode pour afficher un écran du menu ou du site ; « Coller une demande » n'existe plus (20.11.2026)", () => {
   const app = fs.readFileSync("src/gestion/js/app.mjs", "utf8");
   const menu = app.slice(app.indexOf("function ecrans()"), app.indexOf("].filter((s) => s.items.length);"));
-  assert.doesNotMatch(menu.slice(menu.indexOf('titre: tr("Partenaires")')), /modeTaxi\(\)|modeExcursions\(\)/);
+  assert.ok(menu.includes('titre: tr("Prestataires")'), "groupe des prestataires (lot Coque, FI-10)");
+  assert.doesNotMatch(menu.slice(menu.indexOf('titre: tr("Prestataires")')), /modeTaxi\(\)|modeExcursions\(\)/);
   assert.doesNotMatch(app, /const siteVisible = \(\) => modeExcursions/);
   for (const f of ["views/dashboard.mjs", "views/dossiers.mjs"]) assert.doesNotMatch(fs.readFileSync(`src/gestion/js/${f}`, "utf8"), /demande_collee|ouvrirDemande/, f);
   assert.ok(!MODULES.some((m) => m.id === "demande_collee"));
