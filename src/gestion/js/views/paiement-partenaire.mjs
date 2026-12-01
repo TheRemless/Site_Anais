@@ -1,0 +1,228 @@
+// Payer un partenaire (01.12.2026, migration 198) : la fenêtre d'enregistrement d'un paiement et la section « À payer aux partenaires » du
+// dossier. La même fenêtre sert dans « Dû aux partenaires » (un ou plusieurs services d'un même partenaire).
+// Réservé au droit « partenaires.nets » ; écrire demande aussi « dossiers.ecrire », comme tous les nets. Rien en Taxi (le client paie le chauffeur).
+import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, enregistrerLie, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
+import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
+import { formatDate, aujourdhui } from "../calc.mjs";
+import { uid } from "../defauts.mjs";
+import { aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { prix } from "./partenaires.mjs";
+import { tr, N_, pluriel } from "../i18n.mjs";
+
+export const TITRE_A_PAYER = N_("À payer aux partenaires");
+export const voitAPayer = () => peut("partenaires.nets") && !modeTaxi();
+export const peutPayer = () => voitAPayer() && peut("dossiers.ecrire");
+
+const dossierDe = (r) => etat.db.dossiers.find((d) => d.id === r.dossier_id) || null;
+export const clientDuService = (r) => {
+  const d = dossierDe(r);
+  const c = d ? etat.db.clients.find((x) => x.id === d.client_id) || null : null;
+  return c ? nomClient(c) : "";
+};
+export const refDuService = (r) => (dossierDe(r) || {}).ref || "";
+// Le nom d'un moyen de paiement des réglages (un moyen archivé garde son nom), ou le code tel quel.
+export const nomMoyenPaiement = (id) => {
+  if (!id) return "";
+  const m = ((reglages().listes || {}).moyens || []).find((x) => x.id === id);
+  return m ? tr(m.label) : id;
+};
+// « Payé le 23.11.2026 · Virement · réf. 4471 » : ce qu'on sait d'un paiement fait.
+export const textePaiement = (l) => [l.paye_le ? tr("Payé le {date}", { date: formatDate(l.paye_le) }) : tr("Payé, sans date"), nomMoyenPaiement(l.moyen), l.note].filter(Boolean).join(" · ");
+
+const ERREURS = {
+  rien: () => tr("Rien à payer : tout est déjà réglé ou sans net."),
+  vide: () => tr("Indiquez le montant payé."),
+  nul: () => tr("Le montant doit être plus grand que zéro."),
+  trop: () => tr("Le montant dépasse ce qui reste à payer. Corrigez d'abord le net prévu du service."),
+  date: () => tr("Indiquez la date du paiement."),
+  futur: () => tr("La date du paiement ne peut pas être dans le futur."),
+  long: () => tr("Référence trop longue ({max} caractères au plus).", { max: NOTE_PAIEMENT_MAX }),
+};
+
+// La fenêtre « Payer {partenaire} ». `lignes` : celles de ligneAPayer avec un reste, toutes du même partenaire.
+// Un service : le montant se corrige (versement partiel). Plusieurs : chacun est soldé, le total est celui du virement.
+export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
+  const dues = (lignes || []).filter((l) => l.reste > 0);
+  if (!dues.length) return toast(ERREURS.rien());
+  const seul = dues.length === 1;
+  const ajd = aujourdhui();
+  const partenaire = nomPartenaire(dues[0].partenaire_id) || tr("ce partenaire");
+  const total = totalAPayer(dues);
+  const montant = h("input", { id: "pp-montant", type: "number", step: "0.01", min: "0", inputmode: "decimal", required: true, value: total });
+  const date = h("input", { id: "pp-date", type: "date", value: ajd, max: ajd, required: true });
+  const moyens = ((reglages().listes || {}).moyens || []).filter((m) => !m.archive);
+  const moyen = h("select", { id: "pp-moyen" }, h("option", { value: "" }, tr("Non précisé")), moyens.map((m) => h("option", { value: m.id }, tr(m.label))));
+  const note = h("input", { id: "pp-note", maxlength: NOTE_PAIEMENT_MAX });
+  const bouton = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
+  const CHAMPS = { montant, date, note };
+  const fermer = modal(
+    tr("Payer {partenaire}", { partenaire }),
+    h(
+      "form",
+      {
+        class: "modal-corps",
+        novalidate: true,
+        onsubmit: async (e) => {
+          e.preventDefault();
+          Object.values(CHAMPS).forEach((c) => erreurChamp(c, null));
+          const saisi = { montant: seul ? num(montant.value) : null, date: date.value, moyen: moyen.value || null, note: note.value };
+          const erreur = erreurPaiement(dues, saisi, ajd);
+          if (erreur) {
+            erreurChamp(CHAMPS[erreur.champ], ERREURS[erreur.code]());
+            return CHAMPS[erreur.champ].focus();
+          }
+          bouton.disabled = true;
+          const ecritures = valeursPaiement(dues, { ...saisi, lot: uid() });
+          let faits = 0;
+          try {
+            for (const x of ecritures) {
+              await enregistrerLie("reservations_nets", "reservation_id", x.reservation_id, x.valeurs);
+              faits++;
+            }
+            fermer();
+            toast(tr("Paiement à {partenaire} enregistré.", { partenaire }));
+            apres();
+          } catch (err) {
+            bouton.disabled = false;
+            // Plusieurs services : ceux déjà écrits le restent. On le dit, et l'écran se relit à la fermeture.
+            toast(faits ? tr("Paiement enregistré pour {faits} sur {total}, puis arrêt : {message}", { faits, total: ecritures.length, message: err.message }) : tr("Enregistrement impossible : {message}", { message: err.message }), true);
+            if (faits) {
+              fermer();
+              apres();
+            }
+          }
+        },
+      },
+      h(
+        "ul",
+        { class: "pp-services" },
+        dues.map((l) =>
+          h(
+            "li",
+            null,
+            h("span", { class: "pp-quoi" }, h("strong", null, clientDuService(l.reservation) || refDuService(l.reservation)), h("span", null, [refDuService(l.reservation), l.reservation.date_service ? formatDate(l.reservation.date_service) : "", l.reservation.libelle].filter(Boolean).join(" · "))),
+            h("span", { class: "pp-combien" }, prix(l.reste))
+          )
+        )
+      ),
+      seul
+        ? champ(tr("Montant payé"), montant, dues[0].paye ? tr("Déjà payé {paye} sur {prevu}.", { paye: prix(dues[0].paye), prevu: prix(dues[0].prevu) }) : tr("Le net prévu. À baisser pour un versement partiel."))
+        : h("p", { class: "pp-total" }, tr("Total du paiement"), h("strong", null, prix(total))),
+      h("div", { class: "grille-form" }, champ(tr("Date du paiement"), date, tr("Le jour où l'argent est sorti.")), champ(tr("Moyen"), moyen)),
+      champ(tr("Référence ou note"), note, tr("Par exemple la référence du virement, pour le retrouver sur le relevé.")),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
+    )
+  );
+  return fermer;
+}
+
+// Annuler un paiement saisi par erreur : le service repasse « à payer », le net prévu reste. `lignes` : une ligne, ou toutes celles d'un
+// paiement groupé. Tout ce qui a été payé sur ces services s'efface, versements précédents compris : la confirmation le dit.
+export async function annulerPaiementPartenaire(lignes, { apres = () => {} } = {}) {
+  const liste = [...new Map((Array.isArray(lignes) ? lignes : [lignes]).map((l) => [l.reservation.id, l])).values()];
+  if (!liste.length) return;
+  const partenaire = nomPartenaire(liste[0].partenaire_id) || tr("ce partenaire");
+  const montant = prix(liste.reduce((s, l) => s + l.paye, 0));
+  const plusieursFois = liste.some((l) => l.versements.length > 1);
+  const question = liste.length > 1
+    ? tr("Annuler le paiement de {montant} à {partenaire} pour {services} ? Ils repassent « à payer ».", { montant, partenaire, services: pluriel(liste.length, N_("service"), N_("services")) })
+    : plusieursFois
+      ? tr("Annuler tout ce qui a été payé à {partenaire} pour ce service ({montant}, en plusieurs versements) ? Il repasse « à payer ».", { montant, partenaire })
+      : tr("Annuler le paiement de {montant} à {partenaire} ? Le service repasse « à payer ».", { montant, partenaire });
+  if (!(await confirmer(question, tr("Annuler le paiement"), true, tr("Garder")))) return;
+  let faits = 0;
+  try {
+    for (const l of liste) {
+      await enregistrerLie("reservations_nets", "reservation_id", l.reservation.id, VALEURS_ANNULATION_PAIEMENT);
+      faits++;
+    }
+    toast(tr("Paiement annulé."));
+    apres();
+  } catch (err) {
+    toast(tr("Annulation impossible : {message}", { message: err.message }), true);
+    if (faits) apres();
+  }
+}
+
+// L'état d'une ligne, en une étiquette.
+export function etiquetteAPayer(l) {
+  if (l.horsDu) return h("span", { class: "tag alerte" }, l.reservation.paye_sur_place && l.reservation.statut !== "annule" ? tr("Payé, service passé sur place") : tr("Payé, service annulé"));
+  if (l.etat === "sans_net") return h("span", { class: "tag tag-alerte" }, tr("Net à saisir"));
+  if (l.etat === "rien") return h("span", { class: "tag" }, tr("Rien à payer"));
+  if (l.etat === "paye") return h("span", { class: "tag meilleur" }, tr("Payé"));
+  if (l.etat === "partiel") return h("span", { class: "tag tag-alerte" }, tr("Payé en partie"));
+  return h("span", { class: "tag" }, tr("À payer"));
+}
+
+// Ce qu'on sait des paiements d'un service : un versement par ligne quand il y en a plusieurs.
+export function detailPaiements(l) {
+  if (!l.paye) return null;
+  if (l.versements.length > 1) return l.versements.map((v) => h("span", { class: "pp-fait" }, [v.date ? tr("Payé le {date}", { date: formatDate(v.date) }) : tr("Payé, sans date"), prix(v.montant), nomMoyenPaiement(v.moyen), v.note].filter(Boolean).join(" · ")));
+  return h("span", { class: "pp-fait" }, [textePaiement(l), l.etat === "partiel" ? tr("{paye} sur {prevu}", { paye: prix(l.paye), prevu: prix(l.prevu) }) : ""].filter(Boolean).join(" · "));
+}
+// Le montant mis en avant et son mot : ce qui reste, sinon ce qui a été payé.
+export function montantLigne(l) {
+  if (l.etat === "sans_net") return h("div", { class: "pp-combien" }, "—");
+  if (l.etat === "rien") return h("div", { class: "pp-combien" }, h("strong", null, prix(0)));
+  return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.paye)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
+}
+
+// La section du dossier : un service par ligne, ce qui est dû à son partenaire, et « Payer » sans ouvrir la fiche du service.
+// null quand la personne n'a pas le droit, en Taxi, ou quand aucun service du dossier n'est réglé chez nous à un partenaire.
+export function sectionAPayerDossier(d) {
+  if (!voitAPayer()) return null;
+  const du = aPayerDuDossier(etat.db.reservations.filter((r) => r.dossier_id === d.id), netReservation, { dossierAnnule: !!d.annule });
+  if (!du.lignes.length) return null;
+  const ecrit = peutPayer();
+  const rafraichir = () => naviguer(location.hash);
+  // Un partenaire qui a plusieurs services à payer dans le dossier : un bouton pour tout lui régler d'un coup.
+  const parPartenaire = new Map();
+  for (const l of du.aPayer) parPartenaire.set(l.partenaire_id, [...(parPartenaire.get(l.partenaire_id) || []), l]);
+  const groupes = [...parPartenaire.values()].filter((g) => g.length > 1);
+  const resume = du.reste > 0 ? tr("Reste à payer : {reste}", { reste: prix(du.reste) }) : du.sansNet || !du.paye ? tr("Rien à payer pour l'instant") : tr("Tout est payé");
+  return h(
+    "section",
+    { class: "a-payer-partenaires" },
+    h("h2", null, tr(TITRE_A_PAYER)),
+    h("p", { class: du.reste > 0 ? "pp-resume du" : "pp-resume" }, resume),
+    h(
+      "ul",
+      { class: "pp-lignes" },
+      du.lignes.map((l) => {
+        const r = l.reservation;
+        return h(
+          "li",
+          { class: `pp-ligne ${l.etat}` },
+          h(
+            "div",
+            { class: "pp-quoi" },
+            h("strong", null, nomPartenaire(l.partenaire_id), etiquetteAPayer(l)),
+            h("span", null, [r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle].join(" · ")),
+            detailPaiements(l),
+            l.horsDu ? h("span", { class: "pp-fait" }, tr("Ce service ne compte plus dans le dû : le montant payé est à se faire rendre ou à annuler.")) : null,
+            l.etat === "sans_net" ? h("span", { class: "pp-fait" }, tr("Saisissez le net prévu sur le service, plus bas.")) : null
+          ),
+          montantLigne(l),
+          ecrit
+            ? h(
+                "div",
+                { class: "pp-gestes" },
+                l.reste > 0 ? h("button", { class: "principal petit", type: "button", "aria-label": tr("Payer {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => ouvrirPaiementPartenaire([l], { apres: rafraichir }) }, tr("Payer")) : null,
+                l.paye ? h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement à {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => annulerPaiementPartenaire(l, { apres: rafraichir }) }, tr("Annuler le paiement")) : null
+              )
+            : null
+        );
+      })
+    ),
+    ecrit && groupes.length
+      ? h(
+          "div",
+          { class: "pp-groupes" },
+          groupes.map((g) =>
+            h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPaiementPartenaire(g, { apres: rafraichir }) }, tr("Tout payer à {partenaire} ({services}, {montant})", { partenaire: nomPartenaire(g[0].partenaire_id), services: pluriel(g.length, N_("service"), N_("services")), montant: prix(totalAPayer(g)) }))
+          )
+        )
+      : null,
+    h("p", { class: "aide" }, tr("Les services payés sur place n'y figurent pas : le partenaire nous y doit une commission."), moduleActif("du") ? [" ", h("a", { href: "#/du" }, tr("Voir tout le dû aux partenaires"))] : null)
+  );
+}
