@@ -824,7 +824,10 @@ function noterFocus() {
   if (!p) return null;
   const a = document.activeElement;
   const el = a && a !== document.body && p.contains(a) ? a : dernierTouche && p.contains(dernierTouche) ? dernierTouche : null;
-  return el ? descripteurFocus({ id: el.id, href: (el.matches("a[href]") && el.getAttribute("href")) || "", rang: visibles(p, FOCALISABLES).indexOf(el) }) : null;
+  if (!el) return null;
+  const href = (el.matches("a[href]") && el.getAttribute("href")) || "";
+  // Le rang (qui lit la mise en page de tout le contenu) n'est calculé que si ni l'id ni l'adresse ne suffisent.
+  return descripteurFocus({ id: el.id, href, rang: el.id || href ? -1 : visibles(p, FOCALISABLES).indexOf(el) });
 }
 function retrouverFocus(p, d) {
   if (!d) return null;
