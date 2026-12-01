@@ -13,6 +13,7 @@ begin
 end $$;
 
 drop function if exists retirer_envoi_releve_fiduciaire(uuid);
+drop function if exists noter_telechargement_releve_fiduciaire(uuid);
 drop function if exists envoyer_releves_fiduciaire(uuid[], date);
 drop function if exists preparer_releve_fiduciaire(uuid, text, date);
 drop function if exists fiduciaire_releve_partenaire(uuid, text, date);

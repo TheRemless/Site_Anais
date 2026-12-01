@@ -8,7 +8,7 @@ import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
 import { tr } from "./i18n.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles } from "./fiduciaire-local.mjs";
-import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal } from "./releves-local.mjs";
+import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
 import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
 import { imputationDossier } from "./operations-calc.mjs";
 import { accesLocal, coursesLocales, saisieLocale } from "./courses-partenaire-calc.mjs";
@@ -892,6 +892,10 @@ export function creer() {
     },
     async releveRetirerEnvoi(id) {
       retirerEnvoiLocal(data, contexteReleves(), id);
+      sauve();
+    },
+    async releveNoterTelechargement(id) {
+      noterTelechargementLocal(data, contexteReleves(), id);
       sauve();
     },
     async suiviRappels() {

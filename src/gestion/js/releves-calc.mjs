@@ -5,13 +5,17 @@
 //   part de l'agence : commission reçue ou marge, calculée comme pour les factures (cibleAgence) ;
 //   reste dû : net prévu non payé et commission prévue non reçue, montrés à part, hors du solde.
 import { cibleAgence } from "./fiduciaire-calc.mjs";
+import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const somme = (liste, f) => arrondi(liste.reduce((s, x) => s + (nombre(f(x)) || 0), 0));
 
 export const relevesAllumes = (reglages) => ((reglages || {}).fiduciaire || {}).releves === true;
-export const peutVoirReleves = (peut) => peut("fiduciaire.gerer") && peut("partenaires.nets");
+// Comme la base (fiduciaire_releve_voit, preparer_releve_fiduciaire) : les deux droits, la vue de tous les dossiers de l'entreprise et
+// l'écran Fiduciaire disponible (relecture R405-05). `voitTout` et `reglages` : ceux de l'entreprise active.
+export const peutVoirReleves = (peut, { voitTout = false, reglages = null } = {}) =>
+  !!(peut("fiduciaire.gerer") && peut("partenaires.nets") && voitTout === true && fiduciaireDisponible(reglages || {}));
 
 // Mois « AAAA-MM » : le mois d'avant ou d'après.
 export function moisVoisin(mois, pas) {

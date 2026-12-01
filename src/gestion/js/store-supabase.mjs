@@ -1578,6 +1578,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async releveRetirerEnvoi(id) {
       return verifie(await sb.rpc("retirer_envoi_releve_fiduciaire", { p_id: id }));
     },
+    // Une version téléchargée ou partagée ne se réécrit plus (relecture R405-02).
+    async releveNoterTelechargement(id) {
+      return verifie(await sb.rpc("noter_telechargement_releve_fiduciaire", { p_id: id }));
+    },
     // Langue de l'interface de la personne connectée (migration 13). Sans la migration l'appel échoue : l'outil garde alors la langue dans ce navigateur.
     // « Rappel 1 h avant » de la personne connectée (migration 31).
     async definirRappelH1(actif) {

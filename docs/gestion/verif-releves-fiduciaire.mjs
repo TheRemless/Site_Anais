@@ -122,6 +122,33 @@ ok(!(await comme(resp, "select retirer_envoi_releve_fiduciaire($1)", [id1])).ok,
 const id2 = v2.rows[0].id;
 await envoyer(resp, [id2]);
 ok((await comme(resp, "select retirer_envoi_releve_fiduciaire($1)", [id2])).ok, "retirer l'envoi de la dernière version");
+// R405-02 : une version téléchargée (puis peut-être envoyée par e-mail) n'est plus réécrite par « préparer ».
+const noter = (u, id) => comme(u, "select noter_telechargement_releve_fiduciaire($1)", [id]);
+ok(!(await noter(preparer, id2)).ok && !(await noter(respB, id2)).ok, "R405-02 : noter un téléchargement demande les droits du relevé");
+const n2 = await noter(resp, id2);
+ok(n2.ok && (await un("select telecharge_le is not null t from fiduciaire_releves where id = $1", [id2])).t, `R405-02 : le téléchargement est noté ${n2.err || ""}`);
+ok((await prep(resp)).rows?.[0].id === id2, "R405-02 : sans changement, la version téléchargée est rendue telle quelle");
+await db.query("update reservations_nets set commission_recue = 370 where reservation_id = $1", [r1]);
+const v3 = await prep(resp);
+ok(v3.ok && v3.rows[0].id !== id2 && (await contenu(id2)).contenu.lignes.find((x) => x.reservation_id === r1).commission_recue === 350,
+  `R405-02 : après un changement, une version 3 ; la version 2 téléchargée garde ses chiffres ${v3.err || ""}`);
+// R405-01 : un service sans date est rangé au mois de sa première facture, sinon de son net payé, sinon de sa commission reçue.
+const r7 = await service("Undated, net paid", null, { p: p2, surPlace: false });
+await db.query("insert into reservations_nets (entite_id, reservation_id, net_prevu, net_paye, paye_le) values ($1, $2, 500, 500, '2026-11-05')", [entS, r7]);
+const r8 = await service("Undated, commission", null, { p: p2 });
+await db.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le) values ($1, $2, 40, 40, '2026-12-04')", [entS, r8]);
+const nov = (await lignes(resp)).rows?.[0].l || [];
+const dec = (await lignes(resp, entS, "2026-12-01")).rows?.[0].l || [];
+ok(nov.some((x) => x.reservation_id === r7 && x.cle === p2) && !nov.some((x) => x.reservation_id === r8), "R405-01 : sans date ni facture, le service au net payé en novembre est sur le relevé de novembre de son partenaire");
+ok(dec.some((x) => x.reservation_id === r8 && x.cle === p2), "R405-01 : sans date ni net payé, le mois de la commission reçue");
+// La facture de r1 porte le jour de son émission ; sans date de service, r1 suit ce mois-là, même avec une commission reçue en novembre.
+const moisFacture = (await un("select to_char(min(date_facture), 'YYYY-MM') m from fiduciaire_factures where reservation_id = $1", [r1])).m;
+await db.query("update reservations_nets set commission_recue_le = '2026-10-15' where reservation_id = $1", [r1]);
+await db.query("update reservations set date_service = null where id = $1", [r1]);
+const parFacture = (await lignes(resp, entS, `${moisFacture}-01`)).rows[0].l.filter((x) => x.reservation_id === r1);
+ok(parFacture.length === 1 && parFacture[0].factures.length === 1, `R405-01 : sans date, rangé au mois de sa première facture (${moisFacture})`);
+await db.query("update reservations_nets set commission_recue_le = '2026-11-12' where reservation_id = $1", [r1]);
+await db.query("update reservations set date_service = '2026-11-10' where id = $1", [r1]);
 // Prestataire changé : l'ancien garde la facture sur son relevé.
 await db.query("update reservations set partenaire_id = $2 where id = $1", [r1, p2]);
 const apres = (await lignes(resp)).rows[0].l.filter((x) => x.reservation_id === r1);

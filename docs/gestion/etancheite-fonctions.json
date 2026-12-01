@@ -986,6 +986,7 @@
    "depuis": "migration-141-agent-envoi-unique.sql",
    "avant": "update agent_conversations set reponse_le = null, reponse_par = null where id = '{A.agent_conversations}'"
   },
+  "noter_telechargement_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select noter_telechargement_releve_fiduciaire('{A.fiduciaire_releves}')", "attendu": "refus", "temoin": "agit", "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207, relecture R405-02)"},
   "preparer_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select preparer_releve_fiduciaire('{A.entite}', '{A.partenaires}', '2026-11-01')", "attendu": "refus", "temoin": "agit", "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"},
   "prochain_numero_ref": {
    "appel": "select prochain_numero_ref('{A.entite}', 2026, 900)",

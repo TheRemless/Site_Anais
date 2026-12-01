@@ -2,6 +2,7 @@
 // Jeux d'essai inventés. La base est contrôlée par docs/gestion/verif-releves-fiduciaire.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { calculerLigne, totaux, comparer, etatReleve, relevesDuMois, moisVoisin, relevesAllumes, totauxSynthese } from "../src/gestion/js/releves-calc.mjs";
 import { releveLignesLocales, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, relevesListe } from "../src/gestion/js/releves-local.mjs";
 import { feuillesDuMois, classeur, csv, crc32 } from "../src/gestion/js/releves-tableur.mjs";
@@ -193,4 +194,58 @@ test("synthèse du PDF : le même total que l'écran et le tableur, services san
   assert.deepEqual(total, ecran);
   assert.deepEqual([total.entrees, total.sorties, sans.sorties], [300, 1500, 1500]);
   assert.equal(totauxSynthese(versions).sans, null);
+});
+
+// ---- Relecture de la PR 405 (01.12.2026) ------------------------------------------------------------------------------
+test("R405-01 : un service sans date est rangé au mois de sa première facture, sinon de son paiement, sur le relevé de son partenaire", () => {
+  const d = base();
+  d.reservations.push(
+    { id: "r4", entite_id: "e1", dossier_id: "d1", partenaire_id: "p1", libelle: "Undated, invoiced", date_service: null, montant_vente: 500, paye_sur_place: true, statut: "confirme" },
+    { id: "r5", entite_id: "e1", dossier_id: "d1", partenaire_id: "p2", libelle: "Undated, net paid", date_service: null, montant_vente: 800, paye_sur_place: false, statut: "confirme" },
+    { id: "r6", entite_id: "e1", dossier_id: "d1", partenaire_id: "p2", libelle: "Undated, commission", date_service: null, montant_vente: 100, paye_sur_place: true, statut: "confirme" }
+  );
+  d.fiduciaire_factures.push({ entite_id: "e1", reservation_id: "r4", destinataire_id: "p1", destinataire: { nom: "Example Boats" }, numero: "COM-4", type: "facture", date_facture: "2026-11-25", montant: 50, devise: "EUR", cas: "sur_place", libelle: "x" });
+  d.reservations_nets.push({ reservation_id: "r4", commission_prevue: 50, commission_recue: 50, commission_recue_le: "2026-12-03" });
+  d.reservations_nets.push({ reservation_id: "r5", net_prevu: 600, net_paye: 600, paye_le: "2026-11-05" });
+  d.reservations_nets.push({ reservation_id: "r6", commission_prevue: 20, commission_recue: 20, commission_recue_le: "2026-12-04" });
+  const nov = releveLignesLocales(d, ctx(), "e1", "2026-11").map((x) => [x.cle, x.reservation_id]);
+  assert.deepEqual(nov, [["p1", "r1"], ["p1", "r4"], ["p2", "r5"]], "facture de novembre avant la commission de décembre ; net payé en novembre");
+  assert.deepEqual(releveLignesLocales(d, ctx(), "e1", "2026-12").filter((x) => !x.date_service).map((x) => x.reservation_id), ["r6"], "sans facture ni net : la commission reçue");
+});
+
+test("R405-02 : une version téléchargée n'est plus réécrite ; préparer à nouveau crée la version suivante", async () => {
+  const L = await import("../src/gestion/js/releves-local.mjs");
+  const d = base();
+  const v1 = preparerReleveLocal(d, ctx(), "e1", "p1", "2026-11");
+  assert.equal(typeof L.noterTelechargementLocal, "function");
+  L.noterTelechargementLocal(d, ctx(), v1);
+  assert.equal(preparerReleveLocal(d, ctx(), "e1", "p1", "2026-11"), v1, "rien n'a changé : la version téléchargée");
+  d.reservations_nets[0].commission_recue = 350;
+  const v2 = preparerReleveLocal(d, ctx(), "e1", "p1", "2026-11");
+  assert.notEqual(v2, v1, "une version 2, la 1 reste le PDF parti");
+  assert.equal(relevesListe(d, ctx(), "e1", "2026-11").find((x) => x.id === v1).contenu.lignes[0].commission_recue, 300);
+  assert.throws(() => L.noterTelechargementLocal(d, ctx(false), v2), /Droit insuffisant/);
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  assert.equal((vue.match(/await noterTelecharges\(/g) || []).length, 2, "le PDF d'un partenaire et le PDF du mois notent le téléchargement");
+});
+
+test("R405-05 : l'onglet et l'écran demandent aussi la vue de tous les dossiers et l'écran Fiduciaire disponible", async () => {
+  const { peutVoirReleves } = await import("../src/gestion/js/releves-calc.mjs");
+  const tout = () => true;
+  const dispo = { fiduciaire: { disponible: true } };
+  assert.equal(peutVoirReleves(tout, { voitTout: true, reglages: dispo }), true);
+  assert.equal(peutVoirReleves(tout, { voitTout: false, reglages: dispo }), false, "ses dossiers seulement : pas de relevés");
+  assert.equal(peutVoirReleves(tout, { voitTout: true, reglages: { fiduciaire: { disponible: false } } }), false, "fiduciaire non disponible");
+  assert.equal(peutVoirReleves(tout), false, "sans contexte : non");
+  assert.equal(peutVoirReleves((c) => c !== "partenaires.nets", { voitTout: true, reglages: dispo }), false);
+  const onglets = fs.readFileSync(new URL("../src/gestion/js/views/fiduciaire-onglets.mjs", import.meta.url), "utf8");
+  assert.match(onglets, /peutVoirReleves\(peut, \{ voitTout: voitToutDans\(etat\.entiteId\), reglages: reglages\(\) \}\)/);
+});
+
+test("R405-06 : la date d'envoi et le mois proposés suivent le jour de l'organisation, pas l'appareil", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(vue, /aujourdhui\(/);
+  assert.match(vue, /import \{ jourLocal \} from "\.\.\/contexte-org\.mjs"/);
+  assert.match(vue, /const courant = jourLocal\(\)\.slice\(0, 7\)/);
+  assert.match(vue, /value: jour, max: jour/);
 });

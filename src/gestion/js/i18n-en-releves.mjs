@@ -37,7 +37,7 @@ export const EN_RELEVES = {
   "Le PDF se refera avec les chiffres d'aujourd'hui.": "The PDF will be rebuilt with today's figures.",
   "Le relevé préparé n'a pas pu être relu.": "The prepared statement could not be read back.",
   "Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service.": "Documents for the accountant are in English ({mois}). The month follows the service date.",
-  "Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets.": "Statements show the net amounts paid: they need the rights to manage the accountant screen and to see net prices.",
+  "Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets, sur tous les dossiers d'une entreprise qui a l'écran Fiduciaire.": "Statements show the net amounts paid: they need the rights to manage the accountant screen and to see net prices, on all the bookings of a company that has the accountant screen.",
   "Les relevés suivent la date du service. Choisissez un autre mois.": "Statements follow the service date. Choose another month.",
   "Marquer envoyé à la fiduciaire": "Mark as sent to the accountant",
   "Marquer envoyé": "Mark as sent",
