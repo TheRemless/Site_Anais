@@ -29,3 +29,7 @@ test("revue de la 416 : la barre de lot se recalcule à chaque frappe de la rech
   assert.match(corps, /const lot = barreLot\(l\);/);
   assert.match(VUE, /function barreLot\(liste\) \{\n\s+const surs = lotsSurs/);
 });
+
+test("au singulier, les boutons de la barre de lot n'ont pas de « 1 » devant le texte", () => {
+  for (const cle of ["Valider la proposition choisie", "Valider la proposition sûre", "Cocher la proposition de l'IA affichée"]) assert.ok(VUE.includes(`nombreOuUn(`) && new RegExp(`nombreOuUn\\([^,]+, N_\\("${cle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\)`).test(VUE), cle);
+});
