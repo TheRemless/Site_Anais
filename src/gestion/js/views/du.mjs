@@ -88,7 +88,7 @@ export function vueDu() {
               { cle: "note", titre: tr("Référence"), rendu: (p) => p.note, mobile: "pied" },
               { cle: "montant", titre: tr("Montant"), num: true, tri: (p) => p.montant, rendu: (p) => h("strong", null, prix(p.montant)), mobile: "droite" },
             ],
-            actions: (p) => (ecrit ? h("span", { class: "carte-actions" }, h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement de {montant} à {partenaire}", { montant: prix(p.montant), partenaire: nomPartenaire(p.partenaire_id) || tr("ce partenaire") }), onclick: () => annulerPaiementPartenaire(p.lignes, { apres: rafraichir }) }, tr("Annuler le paiement"))) : null),
+            actions: (p) => (ecrit ? h("span", { class: "carte-actions" }, h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement de {montant} à {partenaire}", { montant: prix(p.montant), partenaire: nomPartenaire(p.partenaire_id) || tr("ce partenaire") }), onclick: () => annulerPaiementPartenaire(p.lignes, { apres: rafraichir, versement: true }) }, tr("Annuler le paiement"))) : null),
             tri: { cle: "date", decroissant: true },
           }).noeud
         : null

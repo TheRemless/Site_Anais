@@ -15,7 +15,7 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "Payé, service passé sur place": "Paid, service now paid on site",
   "Rien à payer": "Nothing to pay",
   "Ce service ne compte plus dans le dû : le montant payé est à se faire rendre ou à annuler.": "This service no longer counts in what is owed: the amount paid is to be claimed back or undone.",
-  "Annuler le paiement de {montant} à {partenaire} pour {services} ? Ils repassent « à payer ».": "Undo the payment of {montant} to {partenaire} for {services}? They go back to “to pay”.",
+  "Annuler le paiement de {montant} à {partenaire} pour {services} ?": "Undo the payment of {montant} to {partenaire} for {services}?",
   "Annuler tout ce qui a été payé à {partenaire} pour ce service ({montant}, en plusieurs versements) ? Il repasse « à payer ».": "Undo everything paid to {partenaire} for this service ({montant}, in several payments)? It goes back to “to pay”.",
   "Annuler le paiement de {montant} à {partenaire}": "Undo the payment of {montant} to {partenaire}",
   "Annuler le paiement": "Undo the payment",

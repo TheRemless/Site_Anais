@@ -5,7 +5,7 @@ import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, enregistre
 import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate, aujourdhui } from "../calc.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, VALEURS_ANNULATION_PAIEMENT, valeursSansVersement, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
@@ -117,15 +117,18 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
 }
 
 // Annuler un paiement saisi par erreur : le service repasse « à payer », le net prévu reste. `lignes` : une ligne, ou toutes celles d'un
-// paiement groupé. Tout ce qui a été payé sur ces services s'efface, versements précédents compris : la confirmation le dit.
-export async function annulerPaiementPartenaire(lignes, { apres = () => {} } = {}) {
+// paiement groupé.
+//   * depuis le dossier : tout ce qui a été payé sur le service s'efface, versements précédents compris (la confirmation le dit) ;
+//   * depuis « Paiements faits » (`versement: true`, lignes de paiementsFaits) : seul CE paiement s'en va, les autres versements restent.
+export async function annulerPaiementPartenaire(lignes, { apres = () => {}, versement = false } = {}) {
   const liste = [...new Map((Array.isArray(lignes) ? lignes : [lignes]).map((l) => [l.reservation.id, l])).values()];
   if (!liste.length) return;
   const partenaire = nomPartenaire(liste[0].partenaire_id) || tr("ce partenaire");
-  const montant = prix(liste.reduce((s, l) => s + l.paye, 0));
-  const plusieursFois = liste.some((l) => l.versements.length > 1);
+  const montant = prix(Math.round(liste.reduce((s, l) => s + (versement ? l.verse : l.paye), 0) * 100) / 100);
+  const plusieursFois = !versement && liste.some((l) => l.versements.length > 1);
+  const valeursDe = (l) => (versement ? valeursSansVersement(l) : VALEURS_ANNULATION_PAIEMENT);
   const question = liste.length > 1
-    ? tr("Annuler le paiement de {montant} à {partenaire} pour {services} ? Ils repassent « à payer ».", { montant, partenaire, services: pluriel(liste.length, N_("service"), N_("services")) })
+    ? tr("Annuler le paiement de {montant} à {partenaire} pour {services} ?", { montant, partenaire, services: pluriel(liste.length, N_("service"), N_("services")) })
     : plusieursFois
       ? tr("Annuler tout ce qui a été payé à {partenaire} pour ce service ({montant}, en plusieurs versements) ? Il repasse « à payer ».", { montant, partenaire })
       : tr("Annuler le paiement de {montant} à {partenaire} ? Le service repasse « à payer ».", { montant, partenaire });
@@ -133,7 +136,7 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {} } = {
   let faits = 0;
   try {
     for (const l of liste) {
-      await enregistrerLie("reservations_nets", "reservation_id", l.reservation.id, VALEURS_ANNULATION_PAIEMENT);
+      await enregistrerLie("reservations_nets", "reservation_id", l.reservation.id, valeursDe(l));
       faits++;
     }
     toast(tr("Paiement annulé."));

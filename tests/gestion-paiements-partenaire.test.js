@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ligneAPayer, versementsDe, viderPaiementCorrige, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
+import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansVersement, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-12-01";
@@ -175,6 +175,21 @@ test("recherche : un montant du relevé retrouve le paiement, un nom de client a
   assert.deepEqual(chercherPaiements(faits, "4471", texteDe).map((p) => p.cle), ["res:m1"], "une référence chiffrée se cherche aussi comme texte");
   assert.equal(chercherPaiements(faits, "", texteDe).length, 2);
   assert.equal(chercherPaiements(faits, "999", texteDe).length, 0);
+});
+
+test("annuler UN paiement de la liste : seul ce versement s'en va, l'autre garde sa date et sa référence (essai Gestion-Test)", () => {
+  const b = jeu();
+  const d50 = () => aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D50"), b.netDe).lignes.filter((x) => x.partenaire_id === "minibus");
+  b.appliquer(valeursPaiement([d50()[0]], { montant: 30, date: "2026-11-28", moyen: "especes", note: "PARTIEL", lot: "L1" }));
+  b.appliquer(valeursPaiement(d50().filter((l) => l.reste > 0), { date: "2026-11-30", note: "LOT", lot: "L2" }));
+  const lot = paiementsFaits(b.reservations, b.netDe).find((p) => p.cle.startsWith("lot:L2"));
+  assert.equal(lot.montant, 670.5);
+  b.appliquer(lot.lignes.map((l) => ({ reservation_id: l.reservation.id, valeurs: valeursSansVersement(l) })));
+  assert.deepEqual([b.table.b1.net_paye, b.table.b1.paye_le, b.table.b1.paye_note, b.table.b1.paye_lot, b.table.b1.paye_versements.length], [30, "2026-11-28", "PARTIEL", "L1", 1]);
+  assert.deepEqual([b.table.b2.net_paye, b.table.b2.paye_le, b.table.b2.paye_versements], [null, null, null]);
+  assert.deepEqual(paiementsFaits(b.reservations, b.netDe).map((p) => [p.montant, p.note]), [[30, "PARTIEL"]]);
+  // Une ancienne saisie sans versement noté : tout s'efface.
+  assert.deepEqual(valeursSansVersement({ rang: null, versements: [] }), VALEURS_ANNULATION_PAIEMENT);
 });
 
 test("annuler un paiement : le net prévu reste, tout ce qui dit payé s'efface", () => {

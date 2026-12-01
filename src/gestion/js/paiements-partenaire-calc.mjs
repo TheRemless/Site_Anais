@@ -88,6 +88,17 @@ export function valeursPaiement(lignes, { montant = null, date, moyen = null, no
 // Annuler un paiement saisi par erreur : le net prévu reste, tout ce qui dit « payé » s'efface.
 export const VALEURS_ANNULATION_PAIEMENT = { net_paye: null, paye_le: null, paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null };
 
+// Annuler UN paiement de la liste des paiements faits (essai sur Gestion-Test, 01.12.2026) : seul ce versement s'en va, les autres
+// versements du service restent, avec leur date et leur référence. `l` : une ligne de paiementsFaits ({ verse, rang }).
+// Sans versement noté (ancienne saisie) ou quand c'était le seul : tout ce qui dit « payé » s'efface.
+export function valeursSansVersement(l) {
+  if (l.rang === null || l.rang === undefined || !l.versements.length) return VALEURS_ANNULATION_PAIEMENT;
+  const restants = l.versements.filter((_, i) => i !== l.rang);
+  if (!restants.length) return VALEURS_ANNULATION_PAIEMENT;
+  const dernier = restants[restants.length - 1];
+  return { net_paye: arrondi(restants.reduce((s, v) => s + Number(v.montant), 0)), paye_le: dernier.date || null, paye_moyen: dernier.moyen || null, paye_note: dernier.note || null, paye_lot: dernier.lot || null, paye_versements: restants };
+}
+
 // Fiche du service : le net payé ou sa date corrigés à la main rendent caducs le moyen, la référence, le lot et les versements notés par
 // la fenêtre de paiement. `changes` : les champs que le formulaire va écrire. Renvoie les champs à vider en plus.
 export const viderPaiementCorrige = (changes) => ("net_paye" in (changes || {}) || "paye_le" in (changes || {}) ? { paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null } : {});
@@ -99,7 +110,8 @@ export const totalAPayer = (lignes) => arrondi((lignes || []).reduce((s, l) => s
 // son montant est la somme de ce que ce lot a versé sur chacun de ses services. Un service payé en plusieurs fois donne une ligne par
 // versement. Un net payé sans lot (saisie d'avant, ou dans la fiche du service) fait sa ligne.
 // Un service annulé depuis, ou passé « sur place », y reste, marqué `aRevoir` : l'argent est sorti quand même.
-// Renvoie [{ cle, date, partenaire_id, montant, moyen, note, lignes: [{ …ligneAPayer, verse }], aRevoir }] ; `verse` : la part de ce paiement.
+// Renvoie [{ cle, date, partenaire_id, montant, moyen, note, lignes: [{ …ligneAPayer, verse, rang }], aRevoir }] ; `verse` : la part de ce
+// paiement sur le service, `rang` : sa place dans les versements du service (null sans versement noté).
 export function paiementsFaits(reservations, netDe, ecartees = new Set()) {
   const groupes = new Map();
   for (const r of reservations || []) {
@@ -115,7 +127,7 @@ export function paiementsFaits(reservations, netDe, ecartees = new Set()) {
       const cle = v.lot ? `lot:${v.lot}|${l.partenaire_id || ""}` : `res:${r.id}${parts.length > 1 ? `:${i}` : ""}`;
       const g = groupes.get(cle) || { cle, date: v.date || null, partenaire_id: l.partenaire_id, montant: 0, moyen: v.moyen || null, note: v.note || "", lignes: [], aRevoir: false };
       g.montant += Number(v.montant);
-      g.lignes.push({ ...l, verse: arrondi(Number(v.montant)) });
+      g.lignes.push({ ...l, verse: arrondi(Number(v.montant)), rang: l.versements.length ? i : null });
       if (v.date && (!g.date || v.date > g.date)) g.date = v.date;
       if (aRevoir) g.aRevoir = true;
       groupes.set(cle, g);
