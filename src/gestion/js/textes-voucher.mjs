@@ -2,7 +2,8 @@
 // Une clé par ligne, avec le texte d'aujourd'hui comme défaut : un champ vidé revient au défaut. Toujours en anglais (le client les lit).
 // Logique pure, sans DOM, testée dans tests/gestion-lot-b-vouchers.test.js.
 import { N_ } from "./i18n.mjs";
-import { PHRASE_RAMASSAGE } from "./message-voucher-calc.mjs";
+import { PHRASE_RAMASSAGE, PAIEMENT_CHAUFFEUR } from "./message-voucher-calc.mjs";
+import { avant190 } from "./documents-reglages-calc.mjs";
 
 // Groupes affichés dans les réglages. `titre` : en français (interface) ; chaque ligne : [clé, texte par défaut].
 export const GROUPES_VOUCHER = [
@@ -116,6 +117,9 @@ export const GROUPES_VOUCHER = [
       // Acompte versé sur un service payé sur place (26.11.2026).
       ["montant_verse", "Amount Already Paid"],
       ["reste_sur_place", "Balance to Pay on Arrival"],
+      // Frais de parc non inclus : leur montant et le total du jour, service et frais de parc ensemble (01.12.2026).
+      ["parc_jour", "National Park Fee to Pay on the Day"],
+      ["total_jour", "Total to Pay on the Day"],
     ],
   },
   {
@@ -161,17 +165,28 @@ export const GROUPES_BOOKING = [
     cles: [
       ["b_intro", "We’re happy to confirm your booking details as follows:"],
       ["b_paiement", "Payment will be collected in cash by the driver directly"],
-      ["b_paiement_wise", "(or you can pay through Wise with a 3% fee, please inform us before)"],
+      ["b_paiement_wise", "If you prefer to pay in advance, please let us know."],
       // Tout est déjà payé (26.11.2026) : rien à payer au chauffeur.
       ["b_paiement_paye", "Your transfer is fully paid: nothing to pay to the driver."],
       ["b_attente", "Your driver will be waiting for you at the meeting point."],
       ["b_changement", "If your plan changes, please let us know as soon as possible."],
-      ["b_merci", "Thank you for choosing {ENTREPRISE} – we look forward to driving you safely and comfortably to your destination! 🚐✨"],
+      ["b_merci", "Thank you for choosing {ENTREPRISE}, we look forward to driving you to your destination!"],
       ["b_salutation", "Kind regards,"],
       ["b_signature", "{ENTREPRISE} Team"],
+      // La phrase {paiement} du message envoyé avec la Booking confirmation, quand le client paie le chauffeur (lot L7).
+      ["m_paiement", PAIEMENT_CHAUFFEUR],
     ],
   },
 ];
+
+// Défauts d'avant le lot L7 (17.11.2026, textes d'Anaïs et paiement Wise) : la migration 190 les écrit dans les réglages des entreprises
+// existantes qui ne les avaient pas changés ; une entreprise sans bloc `documents` (démo locale d'avant le lot) les garde ici, jusqu'au
+// retrait de l'ancien écran. Une entreprise neuve a les défauts neutres ci-dessus.
+export const HISTORIQUE_190 = Object.freeze({
+  b_paiement_wise: "(or you can pay through Wise with a 3% fee, please inform us before)",
+  b_merci: "Thank you for choosing {ENTREPRISE} – we look forward to driving you safely and comfortably to your destination! 🚐✨",
+  m_paiement: "Payment will be collected in cash directly by the driver (or you can pay through Wise before your transfer (3% fee), please let us know before.)",
+});
 
 // Booking confirmation de Secret Travel & Tour (Jérémy, 18.11.2026) : le modèle « Minivan Booking Confirmation », mot pour mot, pour les transferts
 // payés au chauffeur sans partenaire (taxi indépendant, voucher de Mook). Les rubriques (NAME, DATE…), le titre et « CONTACT US: » sont ceux de
@@ -199,9 +214,10 @@ export const DEFAUTS_TEXTES = { ...Object.fromEntries([...GROUPES_VOUCHER, ...GR
 // d'espaces vaut le défaut (un champ vidé ne doit jamais imprimer un intitulé vide).
 export function textesVoucher(reglages) {
   const saisis = (reglages && reglages.voucher && reglages.voucher.textes) || {};
+  const defauts = reglages && avant190(reglages) ? { ...DEFAUTS_TEXTES, ...HISTORIQUE_190 } : DEFAUTS_TEXTES;
   return (cle) => {
     const v = saisis[cle];
-    return typeof v === "string" && v.trim() ? v.trim() : DEFAUTS_TEXTES[cle] ?? cle;
+    return typeof v === "string" && v.trim() ? v.trim() : defauts[cle] ?? cle;
   };
 }
 

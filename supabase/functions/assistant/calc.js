@@ -143,6 +143,7 @@ Règles :
 - Heures au format HH:MM sur 24 heures (« 9am » = 09:00). Une heure de vol ou d'arrivée n'est pas une heure de prise en charge : mets-la dans « remarques ».
 - Dans un fil de messages ou une demande modifiée, la dernière version l'emporte : une date, un nombre de personnes ou un service corrigé ou annulé remplace l'ancien.
 - Âges : un âge donné décide, quel que soit le mot employé (« kids », « enfants ») : 12 ans et plus compte comme adulte, de 3 à 11 ans comme enfant, moins de 3 ans comme bébé (compté à part, ni adulte ni enfant). Sans âge, un enfant a moins de 12 ans. « ages_enfants » liste les âges donnés des enfants de 3 à 11 ans, dans l'ordre.
+- Un siège n'est jamais une personne : « 2 adults, 2 children, 1 baby seat » fait 2 adultes, 2 enfants et 0 bébé.
 - Un service par prestation demandée, avec sa date, son heure et ses personnes. Un aller-retour fait deux services. Si le message ne précise pas les personnes d'un service, reprends celles du groupe.
 - Pour chaque service, choisis dans le catalogue la référence (P… ou T…) qui correspond le mieux, et jusqu'à deux autres plausibles dans « alternatives ». Si rien ne correspond, « ref » est vide.
 - Transferts : « de » et « vers » recopient les lieux de départ et d'arrivée tels qu'écrits (hôtel, aéroport, embarcadère, ville) ; vides pour une excursion ou un lieu non donné. « prive » est vrai sauf si le message demande un transport partagé (shared, join, minivan partagé, bateau de ligne).

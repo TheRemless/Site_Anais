@@ -13,6 +13,7 @@ import { propositionDepuisCarte, resteBloque, echangeWhatsApp } from "./agent-ca
 import { offreDepuisBase, auPrixCarte } from "./assistant-calc.mjs";
 import { libelleClient, personnesSupplementaires } from "./partenaires-calc.mjs";
 import { dateTexte, personnesTexte } from "./operations-calc.mjs";
+import { nombreTexte } from "./calc.mjs";
 
 // Même contrôle que la fonction agent (outils.js) : un 31 février ne passe pas.
 const dateValide = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
@@ -248,12 +249,12 @@ const A_COMPLETER = {
 };
 
 // ---- Réponse au client -----------------------------------------------------------------------------------------------------------
-const nombre = (n) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
+const nombre = (n) => nombreTexte(n, "en");
 const prenomDe = (nom) => String(nom || "").trim().split(/\s+/)[0] || "";
 
 // Le texte anglais à relire par Nani : chaque service, sa date, ses personnes, son prix, le total, la question de la réservation. Aucune
 // signature, aucun net, aucun nom de partenaire (le contrôle de l'écran bloque la copie s'il en reste). Rien sans devis complet.
-export function reponseDevis(devis, { client = {}, devise = "THB" } = {}) {
+export function reponseDevis(devis, { client = {}, devise = "" } = {}) {
   if (!devis || !devis.complet) return "";
   const prenom = prenomDe(client && client.nom);
   const out = [`Hello${prenom ? ` ${prenom}` : ""},`, "", devis.lignes.length > 1 ? "Here are the prices for your request:" : "Here is the price for your request:"];

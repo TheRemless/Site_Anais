@@ -39,6 +39,9 @@ const ROUTES = [
   [/^#\/agent(?:\/([\w-]+))?$/, "agent", vers(() => import("./views/agent.mjs"), "vueAgent")],
   [/^#\/messages$/, "messages", vers(() => import("./views/messages.mjs"), "vueMessages")],
   [/^#\/fiduciaire$/, "fiduciaire", vers(() => import("./views/fiduciaire.mjs"), "vueFiduciaire")],
+  [/^#\/salaires(?:\/([\w-]+))?(?:\/([\w-]+))?(?:\?.*)?$/, "salaires", vers(() => import("./views/salaires.mjs"), "vueSalaires")],
+  [/^#\/banque(?:\?.*)?$/, "banque", vers(() => import("./views/banque.mjs"), "vueBanque")],
+  [/^#\/fiduciaire\/releves(?:\/(\d{4}-\d{2})(?:\/([^/?]+))?)?$/, "fiduciaire", vers(() => import("./views/releves.mjs"), "vueReleves")],
   [/^#\/demandes(?:\?.*)?$/, "demandes", vers(() => import("./views/demandes-site.mjs"), "vueDemandesSite")],
   [/^#\/whatsapp(?:\?.*)?$/, "whatsapp", vers(() => import("./views/whatsapp.mjs"), "vueWhatsApp")],
   [/^#\/bandeau$/, "bandeau", vers(() => import("./views/bandeau-site.mjs"), "vueBandeauSite")],
@@ -135,17 +138,19 @@ function vueConnexion() {
     h("div", { class: "champ" }, h("label", { for: "mdp" }, tr("Mot de passe")), mdp),
     erreur,
     bouton,
-    // Mot de passe oublié (audit n° 2) : un e-mail de Supabase, ou un lien que l'administratrice crée dans Administration.
+    // Mot de passe oublié (audit n° 2) : un e-mail, ou un lien que l'administration de l'agence crée dans Administration.
     h("button", { class: "lien", type: "button", onclick: async () => (await import("./views/compte.mjs")).ouvrirMotDePasseOublie(email.value.trim()) }, tr("Mot de passe oublié ?"))
   );
+  // « Demander un essai » (MR-01, migration 194) : lisible sans compte, visible de tous.
+  const essai = h("p", { class: "aide connexion-essai" }, tr("Votre agence n'utilise pas encore Gestion ?"), " ", h("a", { href: "#/essai", style: "white-space:nowrap;display:inline-flex;align-items:center;min-height:var(--cible)" }, tr("Demander un essai")));
   // Lien d'invitation ou de mot de passe expiré, ou déjà utilisé : on le dit au lieu d'un écran de connexion muet.
   const lienPerime = etat.retour.erreur
-    ? h("p", { class: "bandeau-info", role: "alert" }, etat.retour.erreur === "expire" ? tr("Ce lien a expiré ou a déjà servi. Demandez-en un nouveau à l'administratrice, ou utilisez « Mot de passe oublié ».") : tr("Ce lien n'a pas pu être utilisé. Demandez-en un nouveau à l'administratrice, ou utilisez « Mot de passe oublié »."))
+    ? h("p", { class: "bandeau-info", role: "alert" }, etat.retour.erreur === "expire" ? tr("Ce lien a expiré ou a déjà servi. Demandez-en un nouveau à l'administration de votre agence, ou utilisez « Mot de passe oublié ».") : tr("Ce lien n'a pas pu être utilisé. Demandez-en un nouveau à l'administration de votre agence, ou utilisez « Mot de passe oublié »."))
     : null;
   // Dit une fois : après une connexion puis une déconnexion, l'écran ne parle plus de ce lien.
   etat.retour = { ...etat.retour, erreur: null };
   // Le titre d'abord, le choix de la langue sous le formulaire (audit mobile n° 40 : il flottait seul au-dessus du titre).
-  return h("div", { class: "connexion" }, h("h1", null, tr("Gestion")), h("p", { class: "sous" }, tr("Dossiers, réservations et paiements.")), lienPerime, form, selecteurLangue());
+  return h("div", { class: "connexion" }, h("h1", null, tr("Gestion")), h("p", { class: "sous" }, tr("Dossiers, réservations et paiements.")), lienPerime, form, essai, selecteurLangue());
 }
 
 // `ou` : la barre où il s'affiche (« menu », « haut », « simple »). Les deux sélecteurs (barre latérale et barre du haut) sont dans la page
@@ -233,7 +238,7 @@ function ecrans() {
   return [
     { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "soleil" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" })] },
     { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
-    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
+    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(peut("banque.voir") && moduleActif("banque"), { href: "#/banque", libelle: tr("Banque"), cle: "banque", icone: "billet" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
     {
       titre: tr("Partenaires"),
       items: si(peut("partenaires.lire") && moduleActif("partenaires"), null).length
@@ -249,6 +254,8 @@ function ecrans() {
           ]
         : [],
     },
+    // Comptabilité : le module Salaires (01.12.2026), éteint par défaut, pour qui a « salaires.voir ».
+    { titre: tr("Comptabilité"), items: si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" }) },
     {
       titre: tr("Administration"),
       items: [
@@ -542,6 +549,9 @@ function coqueSimple() {
 // (propre à la Thaïlande, éteinte au départ, Jérémy 19.11.2026) ne l'ont pas au menu : l'écran se rouvre depuis les Réglages pour l'allumer (D10).
 const fiduciaireAuMenu = () => peut("fiduciaire.preparer") && moduleActif("fiduciaire") && reglagesFid(etat.db.reglages).actif;
 
+// Les salaires sont des données personnelles : le module doit être allumé et la personne avoir le droit de les voir.
+const salairesAuMenu = () => moduleActif("salaires") && peut("salaires.voir");
+
 // Écrans propres à un module (modules.mjs) : fermés si le module n'existe pas ou est masqué pour cette entreprise.
 // Une adresse rattachée à un module à option (#/assistant, clé de route « reglages ») suit ce module (lot L8).
 function ecranDeLEntreprise(cle, hash = location.hash) {
@@ -803,7 +813,24 @@ window.addEventListener("hashchange", () => (defilementAvant = window.scrollY));
 window.matchMedia("(min-width: 720px)").addEventListener("change", (e) => e.matches && document.querySelectorAll("details.filtres-plus").forEach((d) => (d.open = true)));
 
 let rendu = 0;
+// « Demander un essai » (migration 194) : sans compte ; en démonstration aussi, où une session est toujours ouverte.
+const ROUTE_ESSAI = /^#\/essai(?:\?.*)?$/;
+// Demandes d'essai : l'éditeur seul, avant le choix d'une entreprise (le compte éditeur n'en a pas).
+const ROUTE_DEMANDES_ESSAI = /^#\/demandes-essai(?:\?.*)?$/;
+async function afficherSeul(charge, titre) {
+  quitterPartenaire();
+  const moi = ++rendu;
+  vider(racine).append(h("div", { class: "connexion" }, h("p", { class: "sous", role: "status" }, tr("Chargement…"))));
+  const noeud = await charge();
+  if (moi !== rendu) return;
+  vider(racine).append(noeud);
+  document.title = titre;
+}
 async function afficher() {
+  if (ROUTE_ESSAI.test(location.hash) && (!etat.session || etat.store.mode === "demo")) {
+    let vue = null;
+    return afficherSeul(async () => (vue = (await import("./views/essai.mjs")).vueEssai({ langues: selecteurLangue(() => vue && vue.garder()) })), tr("Demander un essai - Gestion"));
+  }
   if (!etat.session) {
     quitterPartenaire();
     vider(racine).append(vueConnexion());
@@ -820,6 +847,7 @@ async function afficher() {
   }
   // Partenaire chauffeur (migration 115) : son écran en thaï, rien d'autre (ni menu, ni entreprise, ni réglages).
   if (etat.partenaire && !entiteActive()) return afficherPartenaire();
+  if (ROUTE_DEMANDES_ESSAI.test(location.hash) && etat.moi && etat.moi.plateforme) return afficherSeul(async () => (await import("./views/demandes-essai.mjs")).vueDemandesEssai(), tr("Demandes d'essai - Gestion"));
   quitterPartenaire();
   if (!entiteActive()) {
     vider(racine).append(
@@ -832,12 +860,13 @@ async function afficher() {
           ? h("p", { class: "sous" }, tr("Bienvenue. Créez votre première entreprise pour commencer : choisissez votre type d'activité, vous compléterez ensuite ses réglages."))
           : etat.moi && etat.moi.plateforme
             ? h("p", { class: "sous" }, tr("Compte éditeur : vous créez ici l'organisation d'un nouveau client et son administrateur. Vous ne voyez aucune de leurs données."))
-            : h("p", { class: "sous" }, tr("Votre compte ({email}) n'a pas encore accès à une entreprise. Demandez à l'administratrice de vous en donner un.", { email: etat.session.email })),
+            : h("p", { class: "sous" }, tr("Votre compte ({email}) n'a pas encore accès à une entreprise. Demandez-en un à l'administration de votre agence.", { email: etat.session.email })),
         // Nouveau client (migration 42) : son administrateur crée sa première entreprise ici ; l'éditeur crée les clients.
         etat.moi && etat.moi.super_admin
           ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouvelleEntiteModal(() => { const e = etat.brut.entites[etat.brut.entites.length - 1]; if (e) changerEntite(e.id); afficher(); }) }, tr("Créer votre première entreprise"))
           : null,
         etat.moi && etat.moi.plateforme ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouveauClientModal(() => afficher()) }, tr("Nouveau client")) : null,
+        etat.moi && etat.moi.plateforme ? h("p", null, h("a", { href: "#/demandes-essai" }, tr("Demandes d'essai"))) : null,
         etat.moi && etat.moi.plateforme ? listeClientsPlateforme({ apres: () => afficher() }) : null,
         // Options payantes des organisations (lot L8), chargées à la demande : l'éditeur les règle aussi sans entreprise à lui.
         etat.moi && etat.moi.plateforme ? ((zone) => (import("./views/options-organisation.mjs").then((m) => zone.append(m.sectionOptionsEditeur() || "")), zone))(h("div", { style: "text-align:left;margin-top:1.5rem" })) : null,
@@ -879,7 +908,7 @@ async function afficher() {
   if (ecranVoucherSeul()) return afficherVoucherSeul();
   // Le menu dépend de l'entreprise active, des droits et des modules allumés (Réglages, Écrans) : on le refait quand l'un d'eux change.
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${whatsappVisible()}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());

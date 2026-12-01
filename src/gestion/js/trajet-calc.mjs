@@ -138,8 +138,14 @@ const RETOURS = [
 const FAIBLES = [/\band back\b/, /\bround[- ]?trip\b/, /\bcome back\b/, /\baller[- ]?(?:et[- ])?retour\b/, /\bthere and back\b/];
 // Un aéroport ou un port dans le message : « and back » ou « back to the hotel » y décrit un transfert, pas un tour.
 const BOUT_TRANSFERT = /\b(?:airport|aeroport|pier|ferry|jetty|port|terminal|bus station|gare)\b/;
-// Un bateau ou une autre île : c'est un billet aller-retour, pas une course en taxi (« around the island » reste une course sur Koh Lanta).
-const BATEAU = /\b(?:speed ?boats?|boats?|bateaux?|ferry|longtail|islands|island hopping|iles|koh (?!lanta\b)\w+)\b/;
+// Un bateau ou une autre île : c'est un billet aller-retour, pas une course en taxi (« around the island » reste une course sur l'île de base).
+// L'île de base est celle du lieu de l'entreprise (« Koh X », réglage assistant_voix.lieu, lot L7, GE-6) : posée par reglerIleBase.
+const bateauPour = (ile) => new RegExp(`\\b(?:speed ?boats?|boats?|bateaux?|ferry|longtail|islands|island hopping|iles|koh ${ile ? `(?!${ile}\\b)` : ""}\\w+)\\b`);
+let BATEAU = bateauPour("");
+export function reglerIleBase(lieu) {
+  const m = /\bko(?:h)?\s+([a-z]+)/.exec(sansAccents(String(lieu || "")).toLowerCase());
+  BATEAU = bateauPour(m ? m[1] : "");
+}
 
 export function indiceRetourDepart(texte) {
   const t = SANS_ACC(texte);

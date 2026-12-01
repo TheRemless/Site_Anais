@@ -33,10 +33,15 @@ export const PERMISSIONS = [
   { code: "journal.voir", groupe: N_("Administration"), libelle: N_("Voir le journal d'activité") },
   { code: "fiduciaire.preparer", groupe: N_("Fiduciaire"), libelle: N_("Préparer et envoyer les factures pour la fiduciaire"), aide: N_("Voir ce qui revient à l'agence sur chaque service (jamais les prix nets), émettre la facture, la télécharger et la marquer envoyée.") },
   { code: "fiduciaire.gerer", groupe: N_("Fiduciaire"), libelle: N_("Corriger les factures pour la fiduciaire : avoirs et revue du calcul"), aide: N_("Émettre un avoir, retirer la mention « envoyée » et revoir le calcul (les nets se voient avec le droit « nets »).") },
+  { code: "salaires.voir", groupe: N_("Salaires"), libelle: N_("Voir les salariés et les fiches de salaire"), aide: N_("Adresses, numéros fiscaux, comptes bancaires et montants des salaires.") },
+  { code: "salaires.gerer", groupe: N_("Salaires"), libelle: N_("Gérer les salariés et émettre ou annuler les fiches de salaire") },
   // Lot D (migration 146) : la boîte WhatsApp par permission, dans les entreprises du numéro. Mêmes codes que toutes_permissions() en base.
   { code: "whatsapp.lire", groupe: N_("WhatsApp"), libelle: N_("Lire la boîte WhatsApp"), aide: N_("Toutes les conversations du numéro, dans chaque entreprise qui le partage. Sans « nets », aucun prix net ni commission n'apparaît.") },
   { code: "whatsapp.repondre", groupe: N_("WhatsApp"), libelle: N_("Répondre aux clients et ranger les conversations"), aide: N_("Écrire, envoyer une réponse préparée ou un voucher, attribuer, épingler, noter. Les contrôles des montants s'appliquent à tous.") },
   { code: "whatsapp.regler", groupe: N_("WhatsApp"), libelle: N_("Régler WhatsApp : réception, message de nuit") },
+  { code: "banque.voir", groupe: N_("Banque"), libelle: N_("Voir les relevés bancaires, les dépenses et la vue du mois"), aide: N_("Les mouvements du compte de l'entreprise, ce qui les explique, le registre des dépenses.") },
+  { code: "banque.rapprocher", groupe: N_("Banque"), libelle: N_("Importer les relevés, valider les rapprochements, tenir les dépenses"), aide: N_("Importer le relevé du mois (avec le droit de voir les salaires), valider ou refuser ce que l'IA propose, répondre à ses questions, saisir une dépense.") },
+  { code: "banque.regler", groupe: N_("Banque"), libelle: N_("Régler les comptes bancaires et les catégories de dépenses"), aide: N_("Ajouter un compte, poser le mot de passe des fichiers de la banque, modifier les catégories.") },
   // Droit d'interface, pas un droit sur les données : il réduit l'outil à un écran. Il n'entre donc jamais dans « tous les droits ».
   { code: "vouchers.seul", groupe: N_("Interface"), libelle: N_("Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)"), aide: N_("Pour la personne à la saisie des vouchers : un formulaire, l'aperçu du voucher et l'envoi de l'image à la personne responsable. Avec le droit « Préparer et envoyer les factures pour la fiduciaire », un second onglet ouvre ces factures. Ni menu, ni autres écrans."), interface: true },
 ];
@@ -59,6 +64,7 @@ export const DEPENDANCES = {
   "partenaires.supprimer": ["partenaires.lire", "partenaires.ecrire"],
   "partenaires.prix": ["partenaires.lire", "partenaires.ecrire"],
   "fiduciaire.gerer": ["fiduciaire.preparer"],
+  "salaires.gerer": ["salaires.voir"],
   "whatsapp.repondre": ["whatsapp.lire"],
   "whatsapp.regler": ["whatsapp.lire"],
   // Créer un voucher crée le client, le dossier, le prix interne de la course et sa réservation avec le partenaire.
@@ -301,7 +307,7 @@ export function reglagesNeutre(langue = "fr") {
     // Textes thaïs (messages aux partenaires, prénom en thaï, écrans en thaï) : éteints tant que l'entreprise ne les allume pas.
     options: { thai: false },
     // Vouchers (mode excursions) : en-tête et textes fixes, dans la langue de l'organisation.
-    voucher: { nom: "", sous_titre: "", adresse: "", whatsapp: "", email: "", licence: "", ...t.voucher, whatsapp_anais: "" },
+    voucher: { nom: "", sous_titre: "", adresse: "", whatsapp: "", email: "", licence: "", ...t.voucher, whatsapp_responsable: "" },
     emetteur: { nom: "", sous_titre: "", adresse: "", telephone: "", licence: "", licence_libelle: "", licence_libelle_en: "", contact: "" },
     // Migration 44 : la personne responsable (son prénom dans les textes de l'outil, vide = la première administratrice) et la voix
     // de l'assistant IA (vide = voix neutre signée du nom de l'entreprise). Voir noms-calc.mjs et supabase/functions/assistant/calc.js.

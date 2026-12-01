@@ -9,12 +9,21 @@ verify_jwt = false
 [functions.assistant]
 verify_jwt = true
 
+# Module Banque (migrations 200 à 206) : relevés, mot de passe des fichiers, rapprochement. La fonction vérifie ensuite banque_peut().
+[functions.banque]
+verify_jwt = true
+
 # Appelée par l'administratrice générale (Administration) : la passerelle vérifie le jeton, la fonction vérifie ensuite est_super_admin().
 [functions.invitation]
 verify_jwt = true
 
 # Appelée par le site public (secrettravelandtour.com) sans compte : la fonction contrôle elle-même l'origine, la taille, le piège à robots et la cadence.
 [functions.demande-site]
+verify_jwt = false
+
+# Appelée par l'écran « Demander un essai » de l'outil, sans compte : la fonction contrôle elle-même l'origine, la taille, chaque champ, le piège à
+# robots, Turnstile et la cadence (migration 194).
+[functions.demande-essai]
 verify_jwt = false
 
 # Lecture publique des bandeaux en ligne (aucune donnée privée), mise en cache une minute.

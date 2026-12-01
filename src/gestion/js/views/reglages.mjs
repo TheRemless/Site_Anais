@@ -1,5 +1,5 @@
 // Réglages de l'entreprise active : tout ce qui apparaît sur les documents et le fonctionnement des dossiers.
-import { modulesReglables, moduleAllume, moduleDe } from "../modules.mjs";
+import { modulesReglables, moduleAllume, moduleDe, choixModule } from "../modules.mjs";
 import { rappelAvantActif, modeRappel } from "../rappel-h1-calc.mjs";
 import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe } from "../etat.mjs";
 import { voucherExemple } from "./voucher.mjs";
@@ -16,6 +16,8 @@ import { sectionCorbeilleDocuments } from "./corbeille-documents.mjs";
 import { blocProchainNumero } from "./prochain-numero.mjs";
 import { champDevisesNoms } from "./devises-reglages.mjs";
 import { renderDocument } from "../document.mjs";
+import { exempleDocument } from "../documents-exemple-calc.mjs";
+import { contrastesFaibles } from "../documents-reglages-calc.mjs";
 import { telecharger, vide, apercuA4, plierGroupes } from "./commun.mjs";
 import { tr, N_, localeActive } from "../i18n.mjs";
 import { etatRappels, heureDepart } from "../rappels-etat.mjs";
@@ -436,23 +438,17 @@ export function vueReglages() {
     return h("div", { class: "champ" }, h("label", { for: id }, tr(libelle)), apercu, fichier, retirer, info, aide ? h("p", { class: "aide" }, aide) : null);
   };
 
-  // Aperçu d'un document d'exemple avec les réglages en cours de saisie
+  // Aperçu d'un document d'exemple avec les réglages en cours de saisie, dans la langue des documents de l'entreprise (lot L7, MR-07) ;
+  // avertissement de contraste au-dessus (AU-08), jamais un blocage.
+  const alerteContraste = h("p", { class: "bandeau-alerte", role: "status", hidden: true });
   const exemple = () => {
-    const modele = r.dossier.modele_bandeau.replace("{PAYS}", (r.listes.pays[0] || "").toUpperCase()).replace("{PERIODE}", ztp ? "DU 2 AU 12 DÉCEMBRE" : "2 TO 12 DECEMBER").replace(/^[\s-]+|[\s-]+$/g, "");
-    const doc = {
-      date_emission: aujourdhui(),
-      contenu: {
-        ...CONTENU_DEFAUT(),
-        langue: ztp ? "" : "en",
-        bandeau: modele || "Titre du document",
-        colonnes: "detail",
-        variante: (r.textes.variantes[0] || {}).id || "",
-        lignes: [nouvelleLigne("bloc", { libelle: "Prestation d'exemple", intro: "comprenant:", puces: ["premier détail", "second détail"], unite: 100, qte: 2 }), nouvelleLigne("ligne", { libelle: "Supplément d'exemple", montant: 50 }), nouvelleLigne("remise", { libelle: "exemple", pct: 10 })],
-      },
-    };
-    return renderDocument({ type: ztp ? "devis" : "facture", doc, dossier: { ref: "EXEMPLE-0001" }, client: { civilite: r.listes.civilites[0] || "", prenom: "Prénom", nom: "Nom", adresse: "1 rue de l'Exemple\n00000 Ville", telephone: "+00 00 000 00 00" }, reglages: r, recu: 0 });
+    const faibles = contrastesFaibles(r.apparence);
+    alerteContraste.hidden = !faibles.length;
+    alerteContraste.textContent = faibles.length ? tr("Contraste faible : le texte blanc sur {couleurs} est difficile à lire (minimum conseillé 4,5 pour 1). Choisissez une couleur plus foncée.", { couleurs: faibles.map((x) => tr("{couleur} ({ratio} pour 1)", { couleur: x.couleur, ratio: x.ratio.toLocaleString(localeActive()) })).join(", ") }) : "";
+    return renderDocument({ ...exempleDocument(r, { aujourdhui: aujourdhui(), sur_mesure: ztp }), reglages: r, recu: 0 });
   };
   const { zone: zoneApercu, redessiner } = apercuA4(exemple);
+  zoneApercu.prepend(alerteContraste);
   let typeApercuVoucher = taxi ? "transfert" : "bateau";
   const choixApercuVoucher = h("select", { id: "apercu-voucher-type", onchange: (e) => ((typeApercuVoucher = e.target.value), redessinerVoucher()) }, [["billet", tr("Boat Ticket")], ["bateau", tr("Boat Tour")], ["transfert", tr("Transfer")], ["activite", tr("Activity & Tour")], ["location", tr("Rental")]].map(([v, l]) => h("option", { value: v }, l)));
   const { zone: zoneVoucher, redessiner: redessinerVoucher } = apercuA4(() => voucherExemple(r, typeApercuVoucher));
@@ -772,7 +768,7 @@ export function vueReglages() {
     entreprise: h(
       "div",
       null,
-      h("fieldset", null, h("legend", null, tr("Identité sur les documents")), texte(N_("Nom de l'entreprise"), "emetteur.nom"), texte(N_("Sous-titre sous le nom (facultatif)"), "emetteur.sous_titre", { aide: tr("Par exemple « by Nom de la société mère ».") }), texte(N_("Adresse"), "emetteur.adresse", { multi: true, rows: 3 }), texte(N_("Téléphone affiché sous l'adresse"), "emetteur.telephone"), taxi ? null : texte(numeroLicence(), "emetteur.licence", { aide: ztp ? tr("Affiché sous l'adresse sur les devis et factures.") : tr("Affiché sous l'adresse sur les factures et sur les vouchers (sauf si le bloc Vouchers a le sien).") })),
+      h("fieldset", null, h("legend", null, tr("Identité sur les documents")), texte(N_("Nom de l'entreprise"), "emetteur.nom"), texte(N_("Sous-titre sous le nom (facultatif)"), "emetteur.sous_titre", { aide: tr("Par exemple « by Nom de la société mère ».") }), texte(N_("Adresse"), "emetteur.adresse", { multi: true, rows: 3 }), texte(N_("Téléphone affiché sous l'adresse"), "emetteur.telephone"), texte(N_("Numéro fiscal (facultatif)"), "emetteur.numero_fiscal", { aide: tr("Imprimé sur les fiches de salaire.") }), taxi ? null : texte(numeroLicence(), "emetteur.licence", { aide: ztp ? tr("Affiché sous l'adresse sur les devis et factures.") : tr("Affiché sous l'adresse sur les factures et sur les vouchers (sauf si le bloc Vouchers a le sien).") })),
       taxi ? null : h("fieldset", null, h("legend", null, tr("Intitulé de la licence")), h("div", { class: "grille-form" }, texte(N_("En français"), "emetteur.licence_libelle", { placeholder: "Licence" }), texte(N_("En anglais"), "emetteur.licence_libelle_en", { placeholder: "Licence" })), h("p", { class: "aide" }, tr("Imprimé devant le numéro de licence sur les devis et factures. Vide : « Licence »."))),
       blocResponsable(),
       // L'avis Google se demande par les messages et les cartes « Hier » de l'accueil : Secret et Taxi seulement.
@@ -845,7 +841,7 @@ export function vueReglages() {
             const publieSite = entiteActive().publie_site;
             const lignes = modulesReglables({ reglages: r, publieSite }).map((m) => {
               const sel = h("select", { id: `mod-${m.id}`, onchange: (e) => { r.modules = r.modules || {}; r.modules[m.id] = e.target.value === "non" ? false : true; marque(); majDependants(); } }, h("option", { value: "oui" }, tr("Affiché")), h("option", { value: "non" }, tr("Masqué")));
-              sel.value = (r.modules || {})[m.id] === false ? "non" : "oui";
+              sel.value = choixModule(m.id, r) ? "oui" : "non";
               const note = h("p", { class: "aide" });
               return { m, sel, note, noeud: h("div", null, champ(tr(m.nom), sel, m.aide ? tr(m.aide) : undefined), note) };
             });

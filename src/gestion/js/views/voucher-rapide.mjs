@@ -16,9 +16,10 @@ import { imageVoucher } from "./voucher-envoi.mjs";
 import { moyen, partager, enregistrer, copierImage } from "./partage.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
 import { aujourdhui } from "../calc.mjs";
+import { whatsappResponsable } from "../documents-reglages-calc.mjs";
 
-// Le WhatsApp d'Anaïs est réglé dans Taxi : il sert aussi aux vouchers faits sous le logo de Secret.
-const telAnais = () => chiffres((reglagesDe(entiteVoucherOrigine()).voucher || {}).whatsapp_anais || "").replace("+", "");
+// Le WhatsApp de la personne responsable (voucher.whatsapp_responsable, lot L7) est réglé dans l'entreprise du voucher d'origine.
+const telResponsable = () => chiffres(whatsappResponsable(reglagesDe(entiteVoucherOrigine()))).replace("+", "");
 const independant = () => !modeTaxi();
 
 let adresseImage = null;
@@ -300,7 +301,7 @@ export function vueVoucherRapide() {
     occupe(true);
     const fichier = new File([blob], v.nomFichier, { type: "image/png" });
     const chemin = moyen([fichier]);
-    const tel = telAnais();
+    const tel = telResponsable();
     const message = h("div", { class: "vr-etat", role: "status" });
     const dire = (texte, erreur = false) => message.replaceChildren(h("p", { class: erreur ? "vr-erreur" : "vr-ok" }, texte));
     // Un seul partage à la fois : le partage ouvert tout seul après la création peut encore être en cours quand Mook touche le bouton.

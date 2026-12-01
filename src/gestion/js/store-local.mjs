@@ -2,11 +2,13 @@
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
+import { nettoyerSaisie } from "./essai-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
 import { tr } from "./i18n.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles } from "./fiduciaire-local.mjs";
+import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
 import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
 import { imputationDossier } from "./operations-calc.mjs";
 import { accesLocal, coursesLocales, saisieLocale } from "./courses-partenaire-calc.mjs";
@@ -16,6 +18,7 @@ import { donneesDemoAgence, ORG_AGENCE } from "./demo-agence.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
+import { salairesLocaux, salairesDemo } from "./salaires-local.mjs";
 import { memoireAllumee } from "./agent-memoire.mjs";
 import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
@@ -57,6 +60,8 @@ import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
 // Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
+import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
+import { banqueDemo } from "./banque-demo.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
@@ -93,6 +98,7 @@ export function creer() {
     if (!data.bandeaux_site) data.bandeaux_site = bandeauxDemo({ entites: data.entites, ajd: aujourdhui(), uid });
     for (const t of TABLES) data[t] = data[t] || [];
     data.fiduciaire_factures = data.fiduciaire_factures || [];
+    data.fiduciaire_releves = data.fiduciaire_releves || [];
     // Partenaire chauffeur (migration 115) : posé aussi dans une démo déjà enregistrée, sur le premier partenaire d'une entreprise en mode taxi.
     if (!data.partenaires_acces) {
       data.partenaires_acces = [];
@@ -151,6 +157,22 @@ export function creer() {
       data.options_l8 = true;
     }
     data.options_journal = data.options_journal || [];
+    // Module Banque (migrations 200 à 206) : l'organisation de démo reçoit l'option, un compte et le relevé inventé du mois d'avant.
+    for (const t of TABLES_BANQUE) data[t] = data[t] || [];
+    if (data.banque_200 !== true) {
+      const org = data.organisations.find((o) => o.id === ORG_DEMO);
+      if (org && !AGENCE) {
+        org.options = [...new Set([...(org.options || []), "banque"])].sort();
+        const e = data.entites.find((x) => x.organisation_id === ORG_DEMO && (data.reglages[x.id] || {}).fonctionnement === "excursions") || data.entites.find((x) => x.organisation_id === ORG_DEMO);
+        if (e) {
+          const ajd = aujourdhui();
+          const [a, m] = ajd.split("-").map(Number);
+          const periode = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`;
+          Object.assign(data, banqueDemo({ data, organisationId: ORG_DEMO, entiteId: e.id, devise: (data.reglages[e.id] || {}).devise || "EUR", periode, uid, maintenant: new Date().toISOString() }));
+        }
+      }
+      data.banque_200 = true;
+    }
     data.plateforme_reglages = data.plateforme_reglages || {};
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.
     for (const p of data.profils) if (!("connecte_le" in p)) p.connecte_le = p.organisation_id === ORG_DEMO ? aujourdhui() : null;
@@ -260,7 +282,19 @@ export function creer() {
         data.agent_memoire = [...(data.agent_memoire || []), ...souvenirsDemo({ entiteId: entM.id, clientId: clientM ? clientM.id : null, uid })];
       }
     }
-    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire) sauve();
+    // Salaires : la démonstration d'agence allume le module sur sa première entreprise, avec des salariés et des fiches inventés.
+    const sansSalaires = AGENCE && !data.demo_salaires;
+    if (sansSalaires) {
+      data.demo_salaires = 1;
+      const entP = data.entites[0];
+      const r = entP && data.reglages[entP.id];
+      if (r) {
+        r.modules = { ...(r.modules || {}), salaires: true };
+        r.emetteur = { ...(r.emetteur || {}), numero_fiscal: "0 0000 00000 00 0" };
+        Object.assign(data, salairesDemo({ entiteId: entP.id, organisationId: entP.organisation_id || null, devise: r.devise, uid, aujourdhui: aujourdhui(), reglages: r }));
+      }
+    }
+    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.
@@ -386,6 +420,7 @@ export function creer() {
   const resumeDe = (d) => avecResume(d, true);
   // Même périmètre que les dossiers : « toute » voit tout, « mes dossiers » les dossiers créés ou dont la personne est responsable.
   const voit = (entiteId, dossierId) => voitTout(contexte(), entiteId) || data.dossiers.some((d) => d.id === dossierId && (d.cree_par === utilisateur.user_id || d.responsable_id === utilisateur.user_id));
+  const contexteReleves = () => ({ droit, voitTout: (entiteId) => voitTout(contexte(), entiteId), resumeDe, utilisateurId: utilisateur.user_id, aujourdhui: aujourdhui(), maintenant: new Date().toISOString() });
   const financesDe = (entiteId) => permissionsDans(contexte(), entiteId).includes("finances.voir");
   // Boîte WhatsApp, comme whatsapp_admin et whatsapp_lit (migration 58) : un administrateur de Secret ou de Taxi lit les conversations de son
   // entreprise ; une conversation à trier se lit par un administrateur de l'une des deux.
@@ -540,6 +575,8 @@ export function creer() {
   const contexte = () => ({ profil: utilisateur, membres: data.membres, roles: data.roles });
   // La mémoire de l'assistant (migration 186) : mêmes règles que la base (memoire-local.mjs).
   const memoire = () => memoireLocale({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
+  // Salaires (migrations 211 et 212) : mêmes règles que la base (salaires-local.mjs).
+  const salaires = () => salairesLocaux({ data, permsDe: (e) => permissionsDans(contexte(), e), reglagesDe: (e) => data.reglages[e], organisationDe: (e) => (data.entites.find((x) => x.id === e) || {}).organisation_id || null, userId: () => utilisateur.user_id, uid, aujourdhui: () => aujourdhui() });
   // Une conversation de l'Assistant lisible, comme la base (migration 133, agent_ma_conversation) : la mienne, ou celle de l'équipe pour
   // l'administration de son entreprise, toujours dans une entreprise où j'écris des dossiers.
   const priseRecente = (c) => !!c.prise_le && Date.now() - Date.parse(c.prise_le) < 2 * 60 * 1000;
@@ -690,6 +727,7 @@ export function creer() {
 
   return {
     mode: "demo",
+    ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
       return { id: utilisateur.user_id, email: utilisateur.email };
     },
@@ -834,6 +872,31 @@ export function creer() {
     },
     async fiduciaireCalcul(reservationId) {
       return calculLocal(data, { droit, resumeDe, voit }, reservationId);
+    },
+    // Relevés mensuels par partenaire (migration 207), mêmes règles que la base (releves-local.mjs).
+    async relevesListe(entiteId, mois) {
+      return relevesListeLocal(data, contexteReleves(), entiteId, mois);
+    },
+    async releveLignes(entiteId, mois) {
+      return releveLignesLocales(data, contexteReleves(), entiteId, mois);
+    },
+    async relevePreparer(entiteId, partenaireCle, mois) {
+      const id = preparerReleveLocal(data, contexteReleves(), entiteId, partenaireCle, mois);
+      sauve();
+      return id;
+    },
+    async relevesEnvoyer(ids, date) {
+      const n = envoyerRelevesLocal(data, contexteReleves(), ids, date);
+      sauve();
+      return n;
+    },
+    async releveRetirerEnvoi(id) {
+      retirerEnvoiLocal(data, contexteReleves(), id);
+      sauve();
+    },
+    async releveNoterTelechargement(id) {
+      noterTelechargementLocal(data, contexteReleves(), id);
+      sauve();
     },
     async suiviRappels() {
       return null;
@@ -1355,6 +1418,31 @@ export function creer() {
     async agentApprentissages(entiteIds) {
       return structuredClone((data.agent_apprentissages || []).filter((l) => entiteIds.includes(l.entite_id)).sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le))));
     },
+    // Salaires (migrations 211 et 212), même forme que store-supabase.mjs.
+    async paieEmployes(entiteId) {
+      return salaires().employes(entiteId);
+    },
+    async paieEnregistrerEmploye(valeurs) {
+      const r = salaires().enregistrerEmploye(valeurs);
+      sauve();
+      return r;
+    },
+    async paieSupprimerEmploye(id) {
+      salaires().supprimerEmploye(id);
+      sauve();
+    },
+    async paieFiches(entiteId) {
+      return salaires().fiches(entiteId);
+    },
+    async paieEmettre(p) {
+      const r = salaires().emettre(p);
+      sauve();
+      return r;
+    },
+    async paieAnnuler(id, motif) {
+      salaires().annuler(id, motif);
+      sauve();
+    },
     // Mémoire de l'assistant (migration 186), même forme que store-supabase.mjs.
     async memoireLister(entiteId) {
       if (!optionDemo("assistant")) return [];
@@ -1477,7 +1565,7 @@ export function creer() {
     // Options payantes (lot L8), comme regler_option_organisation() : l'éditeur seul, une ligne de journal par changement réel.
     async reglerOptionOrganisation(organisationId, option, active) {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
-      if (!["whatsapp", "assistant", "ameliorations"].includes(option)) throw new Error(tr("Option inconnue"));
+      if (!["whatsapp", "assistant", "ameliorations", "banque"].includes(option)) throw new Error(tr("Option inconnue"));
       const o = data.organisations.find((x) => x.id === organisationId);
       if (!o) throw new Error(tr("Organisation inconnue"));
       const avant = (o.options || []).includes(option);
@@ -2402,6 +2490,59 @@ export function creer() {
       // Se connecter avec ce compte : son client n'est plus « neuf » (comme last_sign_in_at).
       utilisateur.connecte_le = utilisateur.connecte_le || new Date().toISOString();
       sauve();
+    },
+    // ---- Demandes d'essai (migration 194) : en démonstration, gardées dans ce navigateur, sans vérification anti-robot ni envoi. --------------
+    async configEssai() {
+      await new Promise((r) => setTimeout(r, 150));
+      const r = data.essai_reglages || { ouvert: true, delai_jours: 2 };
+      return { pret: r.ouvert !== false, delai_jours: r.delai_jours || 2, cle_site: null, demo: true };
+    },
+    async demanderEssai(corps) {
+      await new Promise((r) => setTimeout(r, 400));
+      data.demandes_essai = data.demandes_essai || [];
+      if (corps.controle_vide) return { ok: true };
+      if (!data.demandes_essai.some((d) => d.cle_envoi === corps.cle) && data.demandes_essai.filter((d) => d.email === corps.email).length < 2) {
+        const { cle, controle_vide: _l, turnstile_token: _t, consentement: _c, ...brut } = corps;
+        const champs = { ...brut, nom: nettoyerSaisie(brut.nom), agence: nettoyerSaisie(brut.agence), message: nettoyerSaisie(brut.message, { lignes: true }) };
+        data.demandes_essai.unshift({ id: uid(), cree_le: new Date().toISOString(), ...champs, etat: "nouvelle", note: null, etat_le: new Date().toISOString(), cle_envoi: cle });
+        sauve();
+      }
+      return { ok: true };
+    },
+    async demandesEssai() {
+      if (!utilisateur.plateforme) return [];
+      return (data.demandes_essai || []).map(({ cle_envoi: _c, ...d }) => ({ ...d }));
+    },
+    async suivreDemandeEssai(id, champs) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const d = (data.demandes_essai || []).find((x) => x.id === id);
+      if (!d) throw new Error(tr("Demande introuvable"));
+      if ("etat" in champs && champs.etat !== d.etat) (d.etat = champs.etat), (d.etat_le = new Date().toISOString());
+      if ("note" in champs) d.note = String(champs.note || "").trim() || null;
+      sauve();
+      return { id: d.id, etat: d.etat, note: d.note, etat_le: d.etat_le };
+    },
+    async effacerDemandeEssai(id) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      data.demandes_essai = (data.demandes_essai || []).filter((x) => x.id !== id);
+      sauve();
+    },
+    async reglagesEssai() {
+      if (!utilisateur.plateforme) return null;
+      return { ouvert: true, delai_jours: 2, plafond_jour: 30, turnstile_cle_site: null, turnstile_secret_id: null, refus_plafond: 0, leurres: 0, compteurs_depuis: null, ...(data.essai_reglages || {}) };
+    },
+    async reglerEssai({ ouvert, delai_jours, plafond_jour }) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      data.essai_reglages = { ...(data.essai_reglages || {}), ouvert, delai_jours, plafond_jour };
+      sauve();
+      return data.essai_reglages;
+    },
+    async poserTurnstileEssai(cleSite, cle) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const pose = !!(String(cleSite || "").trim() && String(cle || "").trim());
+      data.essai_reglages = { ...(data.essai_reglages || {}), turnstile_cle_site: pose ? String(cleSite).trim() : null, turnstile_secret_id: pose ? "demo" : null };
+      sauve();
+      return pose;
     },
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) : comme la base, sur les données du navigateur -------
     async champsDefinitions() {

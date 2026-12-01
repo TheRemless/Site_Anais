@@ -6,7 +6,7 @@ import { etat, reglages, entiteActive, imprimer, nomPartenaire, partenaireDe, re
 import { voucherExempleDonnees } from "../exemples.mjs";
 import { h } from "../ui.mjs";
 import { formatDate, formatNombre, aujourdhui } from "../calc.mjs";
-import { rolesDuService, optionsVoucher, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, dateTexte, remplirGabarit, embarcadereFiche, consigneCheckinFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, siegesVoucher, pickupDepuisLibelle, dropOffDepuisLibelle } from "../operations-calc.mjs";
+import { rolesDuService, optionsVoucher, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutReservation, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, dateTexte, remplirGabarit, embarcadereFiche, consigneCheckinFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, siegesVoucher, pickupDepuisLibelle, dropOffDepuisLibelle } from "../operations-calc.mjs";
 import { libelleClient, modeEn } from "../partenaires-calc.mjs";
 import { estTaxi, estBookingSecret, estBookingConfirmation, bagagesBooking, volDejaDans } from "../taxi-calc.mjs";
 import { estRetourDepart, dureeAnglais } from "../trajet-calc.mjs";
@@ -15,6 +15,8 @@ import { heureAutour } from "../message-voucher-calc.mjs";
 import { prestationEnfant } from "../demande-calc.mjs";
 import { renderBookingConfirmation, ajusterHorsEcran } from "./voucher-taxi.mjs";
 import { renderBookingSecret } from "./voucher-secret.mjs";
+import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";
+import { contexteOrg } from "../contexte-org.mjs";
 
 const case_ = (coche, libelle) => h("span", { class: `v-case${coche ? " cochee" : ""}` }, h("span", { class: "v-carre", "aria-hidden": "true" }, coche ? "☒" : "☐"), ` ${libelle}`);
 const ligne = (libelle, valeur, ...suite) => h("p", { class: "v-ligne" }, h("span", { class: "v-cle" }, `${libelle}: `), valeur === null || valeur === undefined ? "" : String(valeur), ...suite);
@@ -112,7 +114,7 @@ function empreinteDuDossier(d) {
   return (r) => {
     if (!ctx) {
       const res = d ? resumeDossier(d.id) : null;
-      ctx = { client: (d && etat.db.clients.find((c) => c.id === d.client_id)) || {}, res, devise: (res && res.devise) || reglages().devise || "THB" };
+      ctx = { client: (d && etat.db.clients.find((c) => c.id === d.client_id)) || {}, res, devise: deviseDe(res && res.devise, reglages().devise, contexteOrg().devise) };
     }
     return empreinteVoucher({ reservation: r, client: ctx.client, statut: statutEmpreinte(paiementDuService(r, { resume: ctx.res })), devise: ctx.devise, options: empreinteOptions(r) });
   };
@@ -180,7 +182,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const duree = dureeTexte(p && p.details && p.details.duree);
   // Le programme ne s'imprime que s'il a été saisi : le groupe de la base (« Cours de cuisine ») n'apprend rien au client.
   const programme = dt.programme || "";
-  const devise = (res && res.devise) || regl.devise || "THB";
+  const devise = deviseDe(res && res.devise, regl.devise, contexteOrg().devise);
   const nomClient = [client.prenom, client.nom].filter(Boolean).join(" ");
   // L'hébergement du client : saisi sur la réservation, sinon la fiche client ; jamais le lieu de pickup (hebergementVoucher).
   // Fiche partagée par une autre entreprise (ZTP sur un service de Secret ou de Taxi, PR 234) : son adresse est postale, jamais un hôtel.
@@ -192,12 +194,21 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const statut = pay.statut;
   const parcAuto = fraisDeParc(p);
   const parc = dt.parc === "aucun" ? { inclus: null, texte: "" } : dt.parc === "inclus" ? { inclus: true, texte: dt.parc_texte || "" } : dt.parc === "non" ? { inclus: false, texte: dt.parc_texte || parcAuto.texte } : { ...parcAuto, texte: dt.parc_texte || parcAuto.texte };
+  // Frais de parc non inclus : leur montant pour ce groupe et le total à payer le jour même (01.12.2026). Le reste du service imprimé seul
+  // laissait croire que c'était tout ce qu'il restait à payer. Tarif illisible : aucun montant, le total dit « + National Park Fee ».
+  const parcChiffre = parc.inclus === false ? montantParc(dt.parc_texte || (p && p.details && p.details.parc) || "", r.personnes, devise) : null;
+  const jour = parc.inclus === false && statutReservation(r.statut) !== "annule" ? aPayerLeJour({ pay, montant: r.montant_vente, parc: parcChiffre }) : null;
+  const lignesJour = !jour ? [] : [
+    jour.parc !== null ? ligne(t("parc_jour"), `${prix(jour.parc, devise)} (${parcChiffre.detail})`) : null,
+    jour.service !== null ? h("p", { class: "v-ligne v-total-jour" }, h("span", { class: "v-cle" }, `${t("total_jour")}: `), jour.total !== null ? prix(jour.total, devise) : `${prix(jour.service, devise)} + ${t("parc")}`) : null,
+  ];
   const prive = dt.type_tour ? dt.type_tour === "prive" : estPrive(p, r);
   // Un trajet du catalogue vendu à la place : « Shared minivan » d'office (typeTransfert), sauf choix posé sur la réservation.
   const transfert = dt.type_transfert || typeTransfert(p, r, trajet);
-  // Ramassage partagé chez Secret (29.11.2026) : « Pickup Time: around 08:00 », le chauffeur prend d'autres clients en route. Un tour privé,
-  // un taxi ou un minivan privé gardent l'heure ferme. Même règle que le message sous le voucher (voucher-envoi.mjs).
-  const heurePickup = heureAutour(r.heure_pickup, regl.fonctionnement === "excursions" && ramassagePartage({ type, prestation: p, reservation: r, trajet }), t("environ"));
+  // Ramassage partagé (29.11.2026) : « Pickup Time: around 08:00 », le chauffeur prend d'autres clients en route, si l'entreprise l'a réglé
+  // (`voucher.pickup_environ`, lot L7). Un tour privé, un taxi ou un minivan privé gardent l'heure ferme. Même règle que le message sous le
+  // voucher (voucher-envoi.mjs).
+  const heurePickup = heureAutour(r.heure_pickup, pickupEnviron(regl) && ramassagePartage({ type, prestation: p, reservation: r, trajet }), t("environ"));
   const pers = r.personnes || {};
   const a = Number(pers.adultes) || 0;
   const en_ = Number(pers.enfants) || 0;
@@ -262,7 +273,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
 
   const booking =
     type === "billet"
-      ? [ligne(t("route"), [dBillet.de, dBillet.vers].some(Boolean) ? `${dBillet.de} → ${dBillet.vers}` : ""), ligneOptions, ligne(t("date_trajet"), dateTexte(r.date_service, "en")), ligne(t("heure_depart"), dBillet.depart, ...cleEnLigne(t("heure_arrivee"), dBillet.arrivee)), ligneSi(t("bateau"), dBillet.mode), ligne(t("compagnie"), operateur), ligneSi(t("embarcadere"), embarquement), pickupInclus ? ligne(t("pickup_hotel"), [r.lieu_pickup, r.heure_pickup ? `${t("a_heure")} ${heurePickup}` : ""].filter(Boolean).join(" ")) : null, passagers(t("passagers"), Number(pers.bebes) > 0 || sansPersonnes), ligneSi(t("bagages"), bagagesTexte), ligneSi(t("remarques"), remarques)]
+      ? [ligne(t("route"), [dBillet.de, dBillet.vers].some(Boolean) ? `${dBillet.de} → ${dBillet.vers}` : ""), ligneOptions, ligne(t("date_trajet"), dateTexte(r.date_service, "en")), ligne(t("heure_depart"), dBillet.depart, ...cleEnLigne(t("heure_arrivee"), dBillet.arrivee)), ligneSi(t("bateau"), dBillet.mode), ligneSi(t("compagnie"), operateur), ligneSi(t("embarcadere"), embarquement), pickupInclus ? ligne(t("pickup_hotel"), [r.lieu_pickup, r.heure_pickup ? `${t("a_heure")} ${heurePickup}` : ""].filter(Boolean).join(" ")) : null, passagers(t("passagers"), Number(pers.bebes) > 0 || sansPersonnes), ligneSi(t("bagages"), bagagesTexte), ligneSi(t("remarques"), remarques)]
       : type === "bateau"
       ? [ligne(t("nom_tour"), titrePrestation), ligneOptions, ligne(t("date"), dateTexte(r.date_service, "en")), horaires ? ligne(t("horaires"), horaires) : null, bateauTexte ? ligne(t("bateau"), bateauTexte) : null, bq.quai ? ligne(t("quai"), bq.quai) : null, ligne(t("heure_pickup"), heurePickup), ligne(t("lieu_pickup"), r.lieu_pickup || hotel), passagers(t("passagers")), h("p", { class: "v-ligne" }, cle(t("type_tour")), case_(!prive, t("join")), " ", case_(prive, t("prive"))), ligneOperateur, ligneSi(t("remarques"), remarques)]
       : type === "transfert"
@@ -275,7 +286,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
     type === "billet"
       ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), ...statutPaiement(t("paye"), t("sur_place_billet")), ligneSi(t("remarques"), remarquesPaiement)]
       : type === "bateau"
-      ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), parc.inclus === null || parc.inclus === undefined ? null : h("p", { class: "v-ligne" }, cle(t("parc")), case_(parc.inclus === true, t("parc_inclus")), " ", case_(parc.inclus === false, t("parc_non_inclus")), parc.inclus === false && parc.texte ? `: ${parc.texte}` : ""), ...statutPaiement(t("paye"), t("sur_place_bateau")), ligneSi(t("remarques"), remarquesPaiement)]
+      ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), parc.inclus === null || parc.inclus === undefined ? null : h("p", { class: "v-ligne" }, cle(t("parc")), case_(parc.inclus === true, t("parc_inclus")), " ", case_(parc.inclus === false, t("parc_non_inclus")), parc.inclus === false && parc.texte ? `: ${parc.texte}` : ""), ...statutPaiement(t("paye"), t("sur_place_bateau")), ...lignesJour, ligneSi(t("remarques"), remarquesPaiement)]
       : type === "transfert"
         ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), ...statutPaiement(t("paye"), t("sur_place_transfert")), ligneSi(t("remarques"), remarquesPaiement)]
         : type === "location"
@@ -292,7 +303,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
       "div",
       { class: "v-entete" },
       regl.apparence.logo ? h("img", { class: "v-logo", src: regl.apparence.logo, alt: "" }) : null,
-      h("div", { class: "v-societe" }, h("p", { class: "v-nom" }, nomSociete), sousTitre ? h("p", { class: "v-par" }, sousTitre) : null, h("p", null, adresse), (v.licence || e.licence) ? h("p", null, `${t("licence")}: ${v.licence || e.licence}`) : null, h("p", null, `${t("whatsapp")}: ${whatsapp}`), h("p", null, `${t("email")}: ${email}`))
+      h("div", { class: "v-societe" }, h("p", { class: "v-nom" }, nomSociete), sousTitre ? h("p", { class: "v-par" }, sousTitre) : null, adresse ? h("p", null, adresse) : null, (v.licence || e.licence) ? h("p", null, `${t("licence")}: ${v.licence || e.licence}`) : null, whatsapp ? h("p", null, `${t("whatsapp")}: ${whatsapp}`) : null, email ? h("p", null, `${t("email")}: ${email}`) : null)
     ),
     h("h1", { class: "v-titre" }, t(`titre_${type}`)),
     h("section", null, h("h2", null, t("rubrique_client")), ligne(t("nom_client"), nomClient), ligneSi(t("telephone"), client.telephone), type === "transfert" || type === "billet" ? null : rempli(hotel) || rempli(chambre) ? ligne(t("hotel"), hotel, ...cleEnLigne(t("chambre"), chambre)) : null),
