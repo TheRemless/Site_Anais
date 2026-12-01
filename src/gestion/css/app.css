@@ -596,6 +596,7 @@ input.couleur { width: 72px; padding: 2px; }
 .voucher h2 { margin: 0 0 1mm; font-size: 13pt; font-weight: 700; letter-spacing: 0.02em; }
 .v-ligne { margin: 0; font-size: 12.5pt; line-height: 1.55; }
 .v-cle { font-weight: 400; }
+.v-total-jour, .v-total-jour .v-cle { font-weight: 700; }
 .v-espace { display: inline-block; width: 12mm; }
 .v-case { white-space: nowrap; }
 .v-carre { font-size: 13pt; }

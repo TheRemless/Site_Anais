@@ -247,3 +247,50 @@ test("fiche du dossier : « À payer sur place » donne le reste après l'acompt
   const en = fs.readFileSync(new URL("../src/gestion/js/i18n-en.mjs", import.meta.url), "utf8");
   assert.ok(en.includes('"acompte de {montant} déjà déduit": "{montant} deposit already deducted"'));
 });
+
+// Frais de parc dans le décompte (01.12.2026). Le voucher imprimait « Balance to Pay on Arrival » sans les frais de parc non inclus : le
+// client lisait ce montant comme tout ce qu'il lui restait à payer. Le voucher chiffre maintenant les frais de parc du groupe et le total du jour.
+test("frais de parc : tarif lu seulement quand le texte est sûr", () => {
+  assert.deepEqual(O.tarifParc("200 ฿ / foreign adult, 100 ฿ / child (40 ฿ / 20 ฿ Thai)"), { adulte: 200, enfant: 100, devise: null });
+  assert.deepEqual(O.tarifParc("Foreign adult: 300 ฿ | Foreign child: 150 ฿ (Thai: 40 ฿ / 20 ฿) | child means 3 to 14 years and under 1.40 m, under 3 free | To be paid in cash on site"), { adulte: 300, enfant: 150, devise: null });
+  assert.deepEqual(O.tarifParc("Adulte étranger: 400 ฿ | Enfant: 200 ฿ (Thaï: 40 ฿ / 20 ฿)"), { adulte: 400, enfant: 200, devise: null });
+  // Le texte tel que le voucher l'imprime, retapé dans le champ du voucher.
+  assert.deepEqual(O.tarifParc(O.texteParcEn("Foreign adult: 300 ฿ | Foreign child: 150 ฿ (Thai: 40 ฿ / 20 ฿)")), { adulte: 300, enfant: 150, devise: "THB" });
+  assert.deepEqual(O.tarifParc(O.texteParcEn("200 ฿ / foreign adult, 100 ฿ / child (40 ฿ / 20 ฿ Thai)")), { adulte: 200, enfant: 100, devise: "THB" });
+  assert.deepEqual(O.tarifParc("400 THB/pers"), { adulte: 400, enfant: 400, devise: "THB" });
+  assert.deepEqual(O.tarifParc("Foreign child: 100 ฿ | Thai child: 20 ฿"), { adulte: null, enfant: 100, devise: null });
+  for (const t of ["", "Included in the service", "Depending on destination (200 to 400 ฿ / foreign adult, 100 to 200 ฿ / child)", "Pig Island 50 ฿ and Koh Rap 50 ฿ per person | To be paid in cash on site", "4 Islands 200 ฿ adult / 100 ฿ child, Koh Rok 400 ฿ adult / 200 ฿ child"]) assert.equal(O.tarifParc(t), null, t);
+  const texte = "200 ฿ / foreign adult, 100 ฿ / child (40 ฿ / 20 ฿ Thai)";
+  assert.deepEqual(O.montantParc(texte, { adultes: 4, enfants: 0, bebes: 1 }, "THB"), { montant: 800, detail: "4 adults × THB 200" });
+  assert.deepEqual(O.montantParc(texte, { adultes: 2, enfants: 1 }, "THB"), { montant: 500, detail: "2 adults × THB 200 + 1 child × THB 100" });
+  assert.equal(O.montantParc(texte, {}, "THB"), null, "personne de connu : pas de montant");
+  assert.equal(O.montantParc(texte, { adultes: 4 }, ""), null, "devise du dossier inconnue : pas de montant");
+  // Le tarif s'additionne au prix du service : une autre devise que celle du dossier, ou un montant à séparateur, ne donne rien.
+  assert.equal(O.montantParc(texte, { adultes: 4 }, "CHF"), null);
+  assert.equal(O.montantParc("400 THB/pers", { adultes: 2 }, "EUR"), null);
+  assert.equal(O.montantParc("400 THB/pers", { adultes: 2 }, "THB").montant, 800);
+  assert.equal(O.tarifParc("1,200 ฿ / foreign adult"), null);
+  assert.equal(O.montantParc("Foreign child: 200 ฿", { adultes: 2, enfants: 1 }, "THB"), null, "tarif adulte inconnu : pas de montant");
+});
+
+test("voucher : le total du jour compte le reste du service et les frais de parc", () => {
+  const PARC = { parc: "non", parc_texte: "200 ฿ / foreign adult, 100 ฿ / child (40 ฿ / 20 ฿ Thai)" };
+  const r = tour({ montant_vente: 7100, personnes: { adultes: 4, enfants: 0, bebes: 0 }, details: PARC });
+  // Acompte de 1 500 sur 7 100 : reste 5 600, plus 800 de parc, 6 400 à payer le jour même.
+  const l = voucher(r, { recu: 1500 });
+  assert.match(ligneDe(l, "Balance to Pay on Arrival"), /5'600/);
+  assert.match(ligneDe(l, "National Park Fee to Pay on the Day"), /THB 800 \(4 adults × THB 200\)/);
+  assert.match(ligneDe(l, "Total to Pay on the Day"), /THB 6'400$/);
+  // Sans acompte : le prix du service et les frais de parc.
+  assert.match(ligneDe(voucher(r), "Total to Pay on the Day"), /THB 7'900$/);
+  // Tout payé d'avance : seuls les frais de parc restent à payer, pas de total.
+  const paye = voucher(r, { recu: 7100 });
+  assert.match(ligneDe(paye, "National Park Fee to Pay on the Day"), /THB 800/);
+  assert.equal(ligneDe(paye, "Total to Pay on the Day"), undefined);
+  // Tarif illisible : aucun montant inventé, le total dit que les frais de parc s'ajoutent.
+  const flou = voucher(tour({ montant_vente: 7100, personnes: { adultes: 4 }, details: { parc: "non", parc_texte: "200 to 400 ฿ / foreign adult" } }), { recu: 1500 });
+  assert.equal(ligneDe(flou, "National Park Fee to Pay on the Day"), undefined);
+  assert.match(ligneDe(flou, "Total to Pay on the Day"), /THB 5'600 \+ National Park Fee$/);
+  // Frais de parc inclus, ou service annulé : rien de plus.
+  for (const x of [tour({ details: { parc: "inclus" } }), tour({ statut: "annule", details: PARC })]) assert.equal(ligneDe(voucher(x, { recu: 1500 }), "Total to Pay on the Day"), undefined);
+});
