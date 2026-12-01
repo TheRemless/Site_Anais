@@ -254,19 +254,23 @@ test("frais de parc : tarif lu seulement quand le texte est sûr", () => {
   assert.deepEqual(O.tarifParc("200 ฿ / foreign adult, 100 ฿ / child (40 ฿ / 20 ฿ Thai)"), { adulte: 200, enfant: 100, devise: null });
   assert.deepEqual(O.tarifParc("Foreign adult: 300 ฿ | Foreign child: 150 ฿ (Thai: 40 ฿ / 20 ฿) | child means 3 to 14 years and under 1.40 m, under 3 free | To be paid in cash on site"), { adulte: 300, enfant: 150, devise: null });
   assert.deepEqual(O.tarifParc("Adulte étranger: 400 ฿ | Enfant: 200 ฿ (Thaï: 40 ฿ / 20 ฿)"), { adulte: 400, enfant: 200, devise: null });
+  // Le texte tel que le voucher l'imprime, retapé dans le champ du voucher.
+  assert.deepEqual(O.tarifParc(O.texteParcEn("Foreign adult: 300 ฿ | Foreign child: 150 ฿ (Thai: 40 ฿ / 20 ฿)")), { adulte: 300, enfant: 150, devise: "THB" });
+  assert.deepEqual(O.tarifParc(O.texteParcEn("200 ฿ / foreign adult, 100 ฿ / child (40 ฿ / 20 ฿ Thai)")), { adulte: 200, enfant: 100, devise: "THB" });
   assert.deepEqual(O.tarifParc("400 THB/pers"), { adulte: 400, enfant: 400, devise: "THB" });
   assert.deepEqual(O.tarifParc("Foreign child: 100 ฿ | Thai child: 20 ฿"), { adulte: null, enfant: 100, devise: null });
   for (const t of ["", "Included in the service", "Depending on destination (200 to 400 ฿ / foreign adult, 100 to 200 ฿ / child)", "Pig Island 50 ฿ and Koh Rap 50 ฿ per person | To be paid in cash on site", "4 Islands 200 ฿ adult / 100 ฿ child, Koh Rok 400 ฿ adult / 200 ฿ child"]) assert.equal(O.tarifParc(t), null, t);
   const texte = "200 ฿ / foreign adult, 100 ฿ / child (40 ฿ / 20 ฿ Thai)";
   assert.deepEqual(O.montantParc(texte, { adultes: 4, enfants: 0, bebes: 1 }, "THB"), { montant: 800, detail: "4 adults × THB 200" });
   assert.deepEqual(O.montantParc(texte, { adultes: 2, enfants: 1 }, "THB"), { montant: 500, detail: "2 adults × THB 200 + 1 child × THB 100" });
-  assert.equal(O.montantParc(texte, {}), null, "personne de connu : pas de montant");
+  assert.equal(O.montantParc(texte, {}, "THB"), null, "personne de connu : pas de montant");
+  assert.equal(O.montantParc(texte, { adultes: 4 }, ""), null, "devise du dossier inconnue : pas de montant");
   // Le tarif s'additionne au prix du service : une autre devise que celle du dossier, ou un montant à séparateur, ne donne rien.
   assert.equal(O.montantParc(texte, { adultes: 4 }, "CHF"), null);
   assert.equal(O.montantParc("400 THB/pers", { adultes: 2 }, "EUR"), null);
   assert.equal(O.montantParc("400 THB/pers", { adultes: 2 }, "THB").montant, 800);
   assert.equal(O.tarifParc("1,200 ฿ / foreign adult"), null);
-  assert.equal(O.montantParc("Foreign child: 200 ฿", { adultes: 2, enfants: 1 }), null, "tarif adulte inconnu : pas de montant");
+  assert.equal(O.montantParc("Foreign child: 200 ฿", { adultes: 2, enfants: 1 }, "THB"), null, "tarif adulte inconnu : pas de montant");
 });
 
 test("voucher : le total du jour compte le reste du service et les frais de parc", () => {
