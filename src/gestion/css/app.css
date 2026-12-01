@@ -47,6 +47,10 @@
   /* Indicateurs d'attente (pastille, squelette, actualisation) : un cycle, linéaire, gardé quand le mouvement est réduit. */
   --cycle-attente: 1.2s;
   --courbe-attente: linear;
+  /* Squelette d'un écran qui charge (lot Coque, MV-06) : il paraît après --squelette-delai et, affiché, reste au moins --squelette-min.
+     Lus par app.mjs (lireDureesSquelette) : rien ne s'anime avec ces deux valeurs. */
+  --squelette-delai: 150ms;
+  --squelette-min: 400ms;
   /* Calque d'état (MV-07) : survol et appui posent une couche de couleur dont seule l'opacité change. */
   --calque: currentColor;
   --calque-survol: 0.06;

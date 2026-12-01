@@ -804,6 +804,25 @@ function restaurerDefilement(hash) {
 let defilementAvant = 0;
 window.addEventListener("hashchange", () => (defilementAvant = window.scrollY));
 
+// Durées du squelette (MV-06), lues une fois dans les jetons de la feuille (--squelette-delai, --squelette-min).
+let dureesSquelette = null;
+function lireDureesSquelette() {
+  if (!dureesSquelette) {
+    const style = getComputedStyle(document.documentElement);
+    dureesSquelette = { delai: dureeMs(style.getPropertyValue("--squelette-delai"), SQUELETTE_DELAI_MS), min: dureeMs(style.getPropertyValue("--squelette-min"), SQUELETTE_MIN_MS) };
+  }
+  return dureesSquelette;
+}
+// L'attente du complément de squelette : une seule à la fois, levée dès qu'un autre écran est demandé (aucune minuterie orpheline).
+let attenteSquelette = null;
+function patienter(ms) {
+  if (attenteSquelette) attenteSquelette.lever();
+  return new Promise((fin) => {
+    const t = setTimeout(() => ((attenteSquelette = null), fin()), ms);
+    attenteSquelette = { lever: () => (clearTimeout(t), (attenteSquelette = null), fin()) };
+  });
+}
+
 // Écran fermé par son adresse (FI-16) : l'accueil, avec une ligne sobre, jamais un bandeau d'erreur. L'adresse fautive est remplacée.
 function fermerAdresse(message) {
   if (message) toast(message);
@@ -942,9 +961,13 @@ async function afficher() {
   }
   document.documentElement.classList.remove("a-barre-action", "plus-replie");
   const moi = ++rendu;
+  if (attenteSquelette) attenteSquelette.lever();
   let noeud;
-  // Une première visite d'un écran télécharge son code : au-delà de 150 ms, un squelette tient la place plutôt qu'un écran figé.
-  const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && principal.replaceChildren(squelette(4)), 150) : null;
+  // Une première visite d'un écran télécharge son code : au-delà du délai (jeton --squelette-delai, 150 ms), un squelette tient la place
+  // plutôt qu'un écran figé ; affiché, il reste au moins --squelette-min (400 ms), pour ne pas clignoter (MV-06).
+  const { delai, min } = lireDureesSquelette();
+  let montreA = null;
+  const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && (principal.replaceChildren(squelette(4)), (montreA = performance.now())), delai) : null;
   try {
     noeud = await vue(...hash.match(re).slice(1));
     // Une navigation plus récente a pris le relais pendant le chargement : on abandonne celle-ci.
@@ -956,6 +979,11 @@ async function afficher() {
     noeud = h("div", { class: "vide" }, h("h1", null, tr("Cet écran n'a pas pu s'afficher")), h("p", null, err.message), h("a", { href: "#/" }, tr("Retour à l'accueil")));
   } finally {
     clearTimeout(attente);
+  }
+  const reste = resteSquelette({ montreA, maintenant: performance.now(), min });
+  if (reste > 0) {
+    await patienter(reste);
+    if (moi !== rendu) return;
   }
   // Fiche introuvable (identifiant supprimé, faux ou d'une autre entreprise) : l'écran rend son état vide « … introuvable » ; la coque
   // le remplace par l'accueil et une ligne qui le dit (FI-16), comme pour un écran fermé.
