@@ -130,7 +130,8 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
       if (parts.some((p) => refusees.has(cleRefus(m.id, p.type, p.cible_id || p.categorie)))) {
         return false;
       }
-      propositions.push({ mouvement_id: m.id, parts: parts.map((p) => ({ ...p, montant: (p.montantC ?? absC) / 100 })), apprendre, confiance, raison, origine });
+      // L'entreprise de la fiche visée part avec la part, comme pour l'IA : sans elle, la base masque le détail à tous (défaut du 01.12.2026).
+      propositions.push({ mouvement_id: m.id, parts: parts.map((p) => ({ ...p, ...(p.cible ? { cible_entite_id: p.cible.entite_id || null } : {}), montant: (p.montantC ?? absC) / 100 })), apprendre, confiance, raison, origine });
       return true;
     };
 
@@ -296,14 +297,19 @@ const ligneMouvement = (m) => {
 };
 
 // Le prompt : système fixe (mis en cache), puis les données du mois.
-export function promptRapprochement({ mouvements, candidats, connues = [], categories = [], reponses = [], devise = "", periode = "", refusees = new Set() }) {
+export function promptRapprochement({ mouvements, candidats, connues = [], comptesPartenaires = [], categories = [], reponses = [], devise = "", periode = "", refusees = new Set() }) {
   const blocs = [];
   blocs.push(`Relevé ${periode}, devise ${devise}.`);
   blocs.push(`MOUVEMENTS À EXPLIQUER (${mouvements.length})\n${mouvements.map(ligneMouvement).join("\n")}`);
   blocs.push(`PAIEMENTS DE CLIENTS (P)\n${candidats.P.map((p) => `${p.ref} | ${p.date} | ${montantTexte(p.libreC)}${p.libreC !== p.montantC ? ` libre sur ${montantTexte(p.montantC)}` : ""} | ${p.moyen || "?"} | ${p.dossier || ""} | ${p.client || ""} | ${p.entreprise || ""}`).join("\n") || "aucun"}`);
   blocs.push(`NETS DES PARTENAIRES (N)\n${candidats.N.map((n) => `${n.ref} | service ${n.date_service || "?"} | ${montantTexte(n.libreC)} | ${n.paye_le ? `payé le ${n.paye_le}` : "pas encore marqué payé"} | ${n.partenaire || ""} | ${n.prestation || ""} | ${n.dossier || ""}`).join("\n") || "aucun"}`);
   blocs.push(`COMMISSIONS DES PARTENAIRES (C)\n${candidats.C.map((c) => `${c.ref} | service ${c.date_service || "?"} | ${montantTexte(c.libreC)} | ${c.commission_recue_le ? `reçue le ${c.commission_recue_le}` : "attendue"} | ${c.partenaire || ""} | ${c.prestation || ""} | ${c.dossier || ""}`).join("\n") || "aucune"}`);
-  blocs.push(`CONTREPARTIES CONNUES\n${connues.filter((k) => k.categorie !== "salaires").map((k) => `${k.compte ? `compte ${finCompte(k.compte)}` : `nom « ${k.nom_cle} »`} = ${k.genre}${k.libelle ? ` (${k.libelle})` : ""}${k.categorie ? `, catégorie ${k.categorie}` : ""}`).join("\n") || "aucune"}`);
+  // Les comptes des fiches partenaires aussi (quatre derniers chiffres) : un compte reconnu par les règles n'est pas « inconnu » pour l'IA
+  // (défaut du 01.12.2026). Seuls ceux des mouvements envoyés, reconnus comme la règle 6 (jusqu'à dix derniers chiffres, six au moins).
+  const comptesEnvoyes = [...new Set(mouvements.map((m) => chiffres((m.contrepartie || {}).compte)).filter((c) => c.length >= 6))];
+  const deFiches = comptesPartenaires.flatMap((p) => comptesEnvoyes.filter((c) => String(p.chiffres || "").split(/\s+/).some((n) => n.length >= 6 && n.endsWith(c.slice(-Math.min(10, c.length))))).map((c) => `compte ${finCompte(c)} = partenaire (${p.partenaire || "?"}, numéro de sa fiche)`));
+  const lignesConnues = [...connues.filter((k) => k.categorie !== "salaires").map((k) => `${k.compte ? `compte ${finCompte(k.compte)}` : `nom « ${k.nom_cle} »`} = ${k.genre}${k.libelle ? ` (${k.libelle})` : ""}${k.categorie ? `, catégorie ${k.categorie}` : ""}`), ...new Set(deFiches)];
+  blocs.push(`CONTREPARTIES CONNUES\n${lignesConnues.join("\n") || "aucune"}`);
   blocs.push(`CATÉGORIES DE DÉPENSES\n${categories.map((c) => `${c.cle} = ${c.libelle}`).join("\n")}`);
   const refRef = new Map([...candidats.parRef].map(([ref, c]) => [c.id, ref]));
   const refus = mouvements.flatMap((m) => [...refusees].filter((k) => k.startsWith(`${m.id}|`)).map((k) => {

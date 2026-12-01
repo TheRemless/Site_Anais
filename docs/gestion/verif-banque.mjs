@@ -33,7 +33,8 @@ const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.tes
 const NOTRES = migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206);
 // La 213 (masquage des salaires, contrôle verif-banque-salaires.mjs) se défait avant les sept et se rejoue après.
 const MASQUE = "migration-213-banque-masque-salaires.sql";
-const RETOURS = [MASQUE, ...[...NOTRES].reverse()].map((m) => m.replace("migration-", "retour-"));
+const ENTREPRISE = "migration-214-banque-entreprise-des-propositions.sql";
+const RETOURS = [ENTREPRISE, MASQUE, ...[...NOTRES].reverse()].map((m) => m.replace("migration-", "retour-"));
 ok(NOTRES.length === 7, `sept migrations Banque (${NOTRES.join(", ")})`);
 
 const db = new PGlite();
@@ -193,6 +194,38 @@ ok(((await essaie(employe, "select * from banque_rapprochements_import($1)", [IM
 ok(!(await essaie(lecteur, "select libelle from banque_rapprochements limit 1")).ok, "la colonne libellé ne se lit pas en direct");
 ok((await essaie(lecteur, "select id, montant from banque_rapprochements limit 1")).ok, "les autres colonnes se lisent");
 
+// ---- Défaut du 01.12.2026 : propositions « Compte connu » sans l'entreprise de leur fiche (migration 214) ----------------------------
+// La fonction « banque » écrivait les propositions des règles du code sans cible_entite_id : détail masqué à tous, administratrice comprise.
+{
+  const res = (await un("insert into reservations (entite_id, dossier_id, libelle, date_service, statut, montant_vente) values ($1, $2, 'Tour essai', '2026-11-12', 'confirme', 1000) returning id", [AUTRE, dos])).id;
+  const COM = (await un("insert into reservations_nets (entite_id, reservation_id, net_prevu, commission_prevue) values ($1, $2, 800, 200) returning id", [AUTRE, res])).id;
+  const PAI4 = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-12', 600, 'virement') returning id", [AUTRE, dos])).id;
+  const cliA = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Client', 'Autre agence') returning id", [ENT_A])).id;
+  const dosA = (await un("insert into dossiers (entite_id, client_id, ref) values ($1, $2, 'AUTRE-1') returning id", [ENT_A, cliA])).id;
+  const PAI_A = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-12', 700, 'virement') returning id", [ENT_A, dosA])).id;
+  const COMM = await mv(7, 200, 2445, "IORSDT", { compte: "9990007777" });
+  const DEP4 = await mv(8, 600, 3045, "IORSDT", { compte: "9990008888" });
+  const DEP5 = await mv(9, 700, 3745, "IORSDT", { compte: "9990009999" });
+  const propose = (m, cible, id, montant) => db.query("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, libelle, origine, confiance, raison) values ($1, $2, $3, gen_random_uuid(), $4, $5, $6, 'Libellé essai', 'contrepartie', 90, 'Compte déjà connu.') ", [Z, SECRET, m, cible, id, montant]);
+  await propose(COMM, "commission", COM, 200);
+  await propose(DEP4, "paiement", PAI4, 600);
+  await propose(DEP5, "paiement", PAI_A, 700);
+  const vu = async (m) => (await essaie(admin, "select libelle, libelle_masque from banque_rapprochements_import($1) where mouvement_id = $2", [IMP, m])).rows[0];
+  ok((await vu(COMM)).libelle_masque === true && (await vu(DEP4)).libelle_masque === true, "avant la 214 : sans entreprise de fiche, le détail est masqué même à l'administratrice (défaut reproduit)");
+  await db.exec(lire(ENTREPRISE));
+  await db.exec(lire(ENTREPRISE));
+  const apres = async (m) => (await un("select cible_entite_id from banque_rapprochements where mouvement_id = $1", [m])).cible_entite_id;
+  ok((await apres(COMM)) === AUTRE && (await apres(DEP4)) === AUTRE, "la 214 pose l'entreprise de la fiche (commission et paiement), rejouée sans effet");
+  ok((await vu(COMM)).libelle === "Libellé essai" && (await vu(DEP4)).libelle_masque === false, "après la 214 : l'administratrice voit ce qu'elle valide");
+  ok((await apres(DEP5)) === null, "une fiche d'une autre organisation n'est jamais posée (étanchéité)");
+  ok((await essaie(lecteur, "select libelle_masque from banque_rapprochements_import($1) where mouvement_id = $2", [IMP, COMM])).rows[0].libelle_masque === true, "« banque.voir » seul : la commission reste masquée");
+  await db.exec(lire(ENTREPRISE.replace("migration-", "retour-")));
+  ok((await apres(COMM)) === null && (await apres(DEP4)) === null, "le retour 214 remet l'état d'avant");
+  await db.exec(lire(ENTREPRISE));
+  await db.query("delete from banque_rapprochements where mouvement_id = any ($1)", [[COMM, DEP4, DEP5]]);
+  await db.query("delete from banque_mouvements where id = any ($1)", [[COMM, DEP4, DEP5]]);
+}
+
 // ---- Relecture de la PR 407 (01.12.2026) ---------------------------------------------------------------------------------------------
 // R407-01 : un mouvement ignoré ne se classe pas, et le dépassement se contrôle même sur un mouvement ignoré.
 const IGN = await mv(6, 400, 2245, "IORSDT", { banque: "014", compte: "9990006666" });
@@ -311,7 +344,7 @@ for (let i = 0; i < 2; i++) for (const f of RETOURS) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t === null, "les retours suppriment les tables et se rejouent");
 ok(!(await un("select 'banque.voir' = any (toutes_permissions()) b")).b, "toutes_permissions() revient à la liste d'avant");
 ok(!/banque/.test((await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'assistant_journal_usage_check'")).d), "le journal revient à ses usages");
-for (const f of [...NOTRES, MASQUE]) await db.exec(lire(f));
+for (const f of [...NOTRES, MASQUE, ENTREPRISE]) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t !== null, "les migrations repassent après le retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
