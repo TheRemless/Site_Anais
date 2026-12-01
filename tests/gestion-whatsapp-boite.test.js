@@ -15,15 +15,31 @@ const source = (f) => fs.readFileSync(path.join(RACINE, "src/gestion/js", f), "u
 const SECRET = { id: "s", slug: "secret", nom: "Secret Travel & Tour" };
 const TAXI = { id: "t", slug: "taxi", nom: "VIP Taxi Lanta" };
 const ZTP = { id: "z", slug: "ztp", nom: "Zwald Travel Planner" };
+// Lot L10 : les entreprises du numéro viennent de whatsapp_compte_entites (branchées par etat.mjs) ; ici, Secret et Taxi comme chez Zwald.
+W.brancherNumero(() => [{ id: "s", cle: "secret", libelle: "Secret" }, { id: "t", cle: "taxi", libelle: "Taxi" }]);
 const marqueDe = (id) => W.marqueEntite([SECRET, TAXI, ZTP].find((e) => e.id === id));
 const conv = (id, o = {}) => ({ id, telephone: "+447700900111", nom: null, entite_id: null, non_lus: 0, dernier_message_le: null, dernier_sens: null, created_at: "2026-11-01T00:00:00Z", ...o });
 
-test("entreprises du numéro : Secret (excursions en démo) et Taxi, jamais ZTP", () => {
+test("entreprises du numéro : Secret et Taxi (whatsapp_compte_entites), jamais ZTP ; la démo garde la clé « secret » pour « excursions »", () => {
   assert.equal(W.marqueEntite(SECRET), "secret");
-  assert.equal(W.marqueEntite({ slug: "excursions" }), "secret", "la démo appelle Secret « excursions »");
   assert.equal(W.marqueEntite(TAXI), "taxi");
-  assert.equal(W.marqueEntite(ZTP), null);
+  assert.equal(W.marqueEntite(ZTP), null, "ZTP n'est pas reliée au numéro");
+  assert.equal(W.marqueEntite({ id: "x", slug: "secret" }), null, "un slug « secret » hors du numéro n'ouvre rien (autre agence)");
   assert.equal(W.marqueEntite(null), null);
+  const demo = whatsappDemo({ entites: [{ id: "e2", slug: "excursions" }, { id: "e3", slug: "taxi" }], uid: () => "u", organisation: "o" });
+  assert.deepEqual(demo.whatsapp_compte_entites.map((l) => [l.entite_id, l.cle || null, l.libelle]), [["e2", "secret", "Secret"], ["e3", null, "Taxi"]]);
+});
+
+test("nom court (décision du 01.12.2026) : étiquettes et filtres d'entreprise seulement si le numéro sert plusieurs entreprises", () => {
+  assert.deepEqual(W.filtresEntreprisesEcran().map((f) => [f.valeur, f.libelle]), [["secret", "Secret"], ["taxi", "Taxi"]]);
+  assert.equal(W.etiquetteEntreprise("t"), "Taxi");
+  W.brancherNumero(() => [{ id: "b1", cle: "agence-b", libelle: "Agence B" }]);
+  assert.deepEqual(W.filtresEntreprisesEcran(), [], "une seule entreprise : aucun filtre");
+  assert.equal(W.etiquetteEntreprise("b1"), null, "… ni étiquette");
+  assert.equal(W.marqueEntite({ id: "b1", slug: "agence-b" }), "agence-b", "… mais la boîte reste la sienne");
+  assert.equal(W.libelleDeCle("agence-b"), "");
+  assert.equal(W.nomDeCle("agence-b"), "Agence B");
+  W.brancherNumero(() => [{ id: "s", cle: "secret", libelle: "Secret" }, { id: "t", cle: "taxi", libelle: "Taxi" }]);
 });
 
 test("qui lit la boîte (lot D, migration 146) : la permission « whatsapp.lire » dans Secret ou Taxi, jamais ZTP ni Mook", () => {
@@ -53,7 +69,7 @@ test("filtres À trier / Secret / Taxi / Toutes et leurs chiffres", () => {
   assert.equal(W.filtrerConversations(convs, "toutes", marqueDe).length, 5);
   assert.deepEqual(W.chiffresFiltres(convs, props, marqueDe), { a_trier: 2, secret: 1, taxi: 1, toutes: 2 });
   // Lot 2 : Toutes d'abord, une conversation à trier se traite comme les autres.
-  assert.deepEqual(W.FILTRES.map((f) => f.valeur), ["toutes", "a_trier", "secret", "taxi"]);
+  assert.deepEqual([...W.FILTRES, ...W.filtresEntreprisesEcran()].map((f) => f.valeur), ["toutes", "a_trier", "secret", "taxi"]);
   assert.equal(W.filtreDeDepart(convs), "toutes", "rien n'oblige à ranger d'abord");
   assert.equal(W.filtreDeDepart([conv("s", { entite_id: "s" })]), "toutes");
 });
@@ -620,7 +636,7 @@ test("temps réel : canal Supabase qui se répare (retrait, jeton rafraîchi, r�
   assert.equal(retires[retires.length - 1], canaux[2]);
   lus.length = 0;
   const w = await store.chargerWhatsApp();
-  assert.deepEqual([...new Set(lus)].sort(), ["whatsapp_conversations", "whatsapp_propositions", "whatsapp_reglages"], "relecture ciblée : ni dossiers ni clients");
+  assert.deepEqual([...new Set(lus)].sort(), ["whatsapp_compte_entites", "whatsapp_conversations", "whatsapp_propositions", "whatsapp_reglages"], "relecture ciblée : ni dossiers ni clients (lot L10 : plus les entreprises du numéro)");
   assert.equal(w.whatsapp_disponible, true);
 });
 

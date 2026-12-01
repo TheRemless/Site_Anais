@@ -184,8 +184,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   let optionsLues = null;
   const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
   const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
-  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
-  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [] });
+  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
+  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [] });
 
   // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
   // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
@@ -273,7 +273,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
-    const [conversations, propositions, reglages, droitsEnBase] = await Promise.all([
+    const [conversations, propositions, reglages, droitsEnBase, compteEntites] = await Promise.all([
       lireConversations(),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
@@ -292,11 +292,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
           return null;
         }
       })(),
+      // Lot L10 (migration 165) : les entreprises servies par le numéro de l'organisation et leur nom court. Table absente : aucune.
+      (async () => {
+        try {
+          const { data, error } = await sb.from("whatsapp_compte_entites").select("entite_id, libelle");
+          return error || !Array.isArray(data) ? [] : data;
+        } catch {
+          return [];
+        }
+      })(),
     ]);
     return {
       whatsapp_conversations: conversations || [],
       whatsapp_propositions: propositions || [],
       whatsapp_reglages: reglages || [],
+      whatsapp_compte_entites: compteEntites || [],
       whatsapp_disponible: conversations !== null && reglages !== null,
       whatsapp_droits_en_base: droitsEnBase,
       whatsapp_propositions_disponible: propositions !== null,

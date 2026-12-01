@@ -51,7 +51,7 @@ import { conversationPret } from "./demo-pret.mjs";
 import { conversationTypeDeduit } from "./demo-type-contact.mjs";
 import { etapeManuelleLocale, faitsDemo } from "./demo-etapes.mjs";
 import { marqueUnifiee, partageReciproque, partageClientsPermisUnifie, doublonsLocaux, peutFusionnerPaire } from "./espace-unifie-calc.mjs";
-import { marqueEntite, lecteurWhatsApp, apercuDepuisMessages, nettoyerNom } from "./whatsapp-calc.mjs";
+import { lecteurWhatsApp, apercuDepuisMessages, nettoyerNom } from "./whatsapp-calc.mjs";
 import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
@@ -70,7 +70,7 @@ const { donneesDemo, repriseZwald } = AGENCE ? { donneesDemo: null, repriseZwald
 // Tables dont chaque modification pose une nouvelle version (comme le déclencheur tenir_a_jour de la base).
 const VERSIONNEES = ["clients", "documents", "reservations", "partenaires", "prestations", "dossiers", "paiements", "taches", "demandes_site", "bandeaux_site", "whatsapp_conversations"];
 // Boîte WhatsApp (migrations 58 et 59) : la démo des prospects n'en a pas, comme une agence qui n'a pas relié son numéro.
-const TABLES_WHATSAPP_DEMO = ["whatsapp_conversations", "whatsapp_messages", "whatsapp_propositions", "whatsapp_reglages"];
+const TABLES_WHATSAPP_DEMO = ["whatsapp_conversations", "whatsapp_messages", "whatsapp_propositions", "whatsapp_reglages", "whatsapp_compte_entites"];
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const PARTENAIRES_PUBLIC = ["partenaires", "prestations", "trajets"];
 const PARTENAIRES_NETS = ["partenaires_prives", "prestations_nets", "trajets_nets", "reservations_nets"];
@@ -79,6 +79,11 @@ const ORG_DEMO = "demo-organisation";
 
 export function creer() {
   let data;
+  // Entreprises du numéro de la démo (lot L10, comme whatsapp_compte_entites) : leur clé dans les données de la boîte, sinon null.
+  const marqueLocale = (e) => {
+    const l = e && ((data && data.whatsapp_compte_entites) || []).find((x) => x.entite_id === e.id);
+    return l ? l.cle || e.slug || null : null;
+  };
   let utilisateur;
   const charge = () => {
     try {
@@ -393,12 +398,12 @@ export function creer() {
   // Lot D (migration 146) : par permission, comme whatsapp_peut. adminWhatsApp garde son sens d'avant en base (répondre).
   const peutWhatsApp = (entiteId, droit) => {
     const e = data.entites.find((x) => x.id === entiteId);
-    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), droit });
+    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), droit, duNumero: !!marqueLocale(e) });
   };
   const adminWhatsApp = (entiteId) => peutWhatsApp(entiteId, "whatsapp.repondre");
   // Migration 63 : la boîte est commune en LECTURE (un administrateur de Secret ou de Taxi lit toutes les conversations de l'organisation) ;
   // les écritures demandent toujours d'administrer l'entreprise de la conversation (whatsapp_ecrit).
-  const unDesDeux = (droit) => data.entites.some((e) => e.organisation_id === monOrg() && marqueEntite(e) && peutWhatsApp(e.id, droit));
+  const unDesDeux = (droit) => data.entites.some((e) => e.organisation_id === monOrg() && marqueLocale(e) && peutWhatsApp(e.id, droit));
   const adminUneDesDeux = () => unDesDeux("whatsapp.repondre");
   const litWhatsApp = (entiteId) => (!entiteId || (data.entites.find((e) => e.id === entiteId) || {}).organisation_id === monOrg()) && unDesDeux("whatsapp.lire");
   const ecritWhatsApp = (entiteId) => (entiteId ? adminWhatsApp(entiteId) : adminUneDesDeux());
@@ -409,8 +414,8 @@ export function creer() {
   // hôtel et apporteur se lisent comme un client).
   const sourceWhatsApp = async (entiteId) => {
     const active = data.entites.find((e) => e.id === entiteId);
-    if (!active || !marqueEntite(active) || !adminWhatsApp(entiteId)) return null;
-    const entitesWa = data.entites.filter((e) => e.organisation_id === monOrg() && marqueEntite(e)).map((e) => ({ id: e.id, slug: marqueEntite(e) }));
+    if (!active || !marqueLocale(active) || !adminWhatsApp(entiteId)) return null;
+    const entitesWa = data.entites.filter((e) => e.organisation_id === monOrg() && marqueLocale(e)).map((e) => ({ id: e.id, slug: marqueLocale(e) }));
     const visibles = () => data.whatsapp_conversations.filter((c) => c.organisation_id === monOrg() && litWhatsApp(c.entite_id));
     const autour = (convs) => ({
       clients: structuredClone(data.clients.filter((c) => convs.some((v) => v.client_id === c.id))),
@@ -419,7 +424,7 @@ export function creer() {
     });
     return {
       permis: true,
-      slug: marqueEntite(active),
+      slug: marqueLocale(active),
       qui: "Nani",
       candidats: async (e) => {
         const { rechercheDemo } = await import("./agent-whatsapp-demo.mjs");
@@ -949,9 +954,9 @@ export function creer() {
       const derniers = data.whatsapp_messages.filter((m) => m.conversation_id === c.id).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le));
       const dernier = derniers[derniers.length - 1];
       if (!dernier || dernier.sens !== "entrant") return { erreur: "rien_a_repondre" };
-      const entite = data.entites.find((e) => e.id === c.entite_id) || data.entites.find((e) => marqueEntite(e) === "secret") || null;
+      const entite = data.entites.find((e) => e.id === c.entite_id) || data.entites.find((e) => marqueLocale(e) === "secret") || null;
       for (const p of data.whatsapp_propositions) if (p.conversation_id === c.id && ["a_faire", "en_cours"].includes(p.statut)) p.statut = "remplacee";
-      const p = { id: uid(), cree_le: new Date().toISOString(), conversation_id: c.id, message_id: dernier.id, entite_id: entite ? entite.id : null, statut: "en_cours", texte: null, langue: "en", avertissements: [], entreprise_proposee: c.entite_id ? null : marqueEntite(entite), erreur: null, traitee_le: null, traitee_par: null, traitee_par_quoi: null };
+      const p = { id: uid(), cree_le: new Date().toISOString(), conversation_id: c.id, message_id: dernier.id, entite_id: entite ? entite.id : null, statut: "en_cours", texte: null, langue: "en", avertissements: [], entreprise_proposee: c.entite_id ? null : marqueLocale(entite), erreur: null, traitee_le: null, traitee_par: null, traitee_par_quoi: null };
       data.whatsapp_propositions.push(p);
       sauve();
       setTimeout(() => ecouteurs.forEach((f) => f()), 0);
@@ -1030,7 +1035,7 @@ export function creer() {
         demande: d,
         dossier,
         clientEntiteId: fiche ? fiche.entite_id : null,
-        boite: !!marqueEntite(ent),
+        boite: !!marqueLocale(ent),
         ecrit: ecritWhatsApp(d.entite_id),
         conversations: conversationsDuNumero({ conversations: data.whatsapp_conversations || [], telephone: d.telephone, organisationId: ent && ent.organisation_id }),
       });
@@ -1164,7 +1169,7 @@ export function creer() {
     // Comme whatsapp_equipe et whatsapp_lit_pour (migration 148) : les personnes de l'organisation qui lisent WhatsApp, pour qui lit lui-même.
     async whatsappEquipe() {
       if (!litWhatsApp(null)) return [];
-      const lit = (p) => p.actif !== false && (p.super_admin || data.membres.some((m) => m.user_id === p.user_id && marqueEntite(data.entites.find((e) => e.id === m.entite_id)) && (data.entites.find((e) => e.id === m.entite_id) || {}).organisation_id === monOrg() && ((r) => !!r && (r.tous_droits || (r.permissions || []).includes("whatsapp.lire")))(data.roles.find((r) => r.id === m.role_id))));
+      const lit = (p) => p.actif !== false && (p.super_admin || data.membres.some((m) => m.user_id === p.user_id && marqueLocale(data.entites.find((e) => e.id === m.entite_id)) && (data.entites.find((e) => e.id === m.entite_id) || {}).organisation_id === monOrg() && ((r) => !!r && (r.tous_droits || (r.permissions || []).includes("whatsapp.lire")))(data.roles.find((r) => r.id === m.role_id))));
       return data.profils.filter((p) => (!p.organisation_id || p.organisation_id === monOrg()) && lit(p)).map((p) => ({ user_id: p.user_id, nom: (p.nom || String(p.email || "").split("@")[0]).trim() })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
     },
     // Comme whatsapp_attribuer : droit de répondre dans la conversation, personne qui lit WhatsApp, journal ; en direct pour les autres onglets.
@@ -1971,6 +1976,8 @@ export function creer() {
       // Une proposition se lit par les administrateurs de l'entreprise pour laquelle elle a été préparée (migration 59).
       out.whatsapp_propositions = data.whatsapp_propositions.filter((p) => convs.has(p.conversation_id));
       out.whatsapp_reglages = avecWhatsApp ? data.whatsapp_reglages.filter((r) => r.organisation_id === monOrg() && litWhatsApp(null)) : [];
+      // Entreprises du numéro (lot L10) : celles de l'organisation, comme la base (whatsapp_compte_visible).
+      out.whatsapp_compte_entites = avecWhatsApp && litWhatsApp(null) ? data.whatsapp_compte_entites.filter((l) => (data.entites.find((e) => e.id === l.entite_id) || {}).organisation_id === monOrg()) : [];
       out.whatsapp_disponible = avecWhatsApp;
       out.whatsapp_droits_en_base = true;
       out.whatsapp_propositions_disponible = avecWhatsApp;

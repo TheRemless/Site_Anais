@@ -65,7 +65,8 @@ test("wa.me : la réponse déjà écrite dans le lien, sans texte s'il est trop 
 });
 
 test("à trier ne bloque plus : l'Assistant s'ouvre dans l'entreprise suggérée, sinon l'entreprise ouverte", async () => {
-  const { entreprisePourAssistant } = await W();
+  const { entreprisePourAssistant, brancherNumero } = await W();
+  brancherNumero(() => [{ id: "s", cle: "secret", libelle: "Secret" }, { id: "t", cle: "taxi", libelle: "Taxi" }]);
   const secret = { id: "s", slug: "secret" };
   const taxi = { id: "t", slug: "taxi" };
   const choix = [secret, taxi];

@@ -207,7 +207,8 @@ test("magasin Supabase : sans l'option, aucune requête vers WhatsApp, la pastil
   const s2 = creer({}, { client: avec.sb });
   const out2 = await s2.charger();
   assert.equal(out2.whatsapp_disponible, true);
-  assert.deepEqual([...new Set(avec.lus.filter((t) => t.startsWith("whatsapp_")))].sort(), ["whatsapp_conversations", "whatsapp_propositions", "whatsapp_reglages"]);
+  // Lot L10 : plus les entreprises du numéro (whatsapp_compte_entites).
+  assert.deepEqual([...new Set(avec.lus.filter((t) => t.startsWith("whatsapp_")))].sort(), ["whatsapp_compte_entites", "whatsapp_conversations", "whatsapp_propositions", "whatsapp_reglages"]);
   await s2.agentReponsesNonVues();
   await s2.ameliorations("e1");
   assert.ok(avec.lus.includes("agent_reponses_non_vues") && avec.lus.includes("ameliorations"));

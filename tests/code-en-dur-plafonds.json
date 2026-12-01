@@ -657,21 +657,11 @@
   "src/gestion/js/views/voucher.mjs": {
    "slug écrit": 1
   },
-  "src/gestion/js/views/whatsapp-a-faire.mjs": {
-   "slug écrit": 2
-  },
-  "src/gestion/js/views/whatsapp-etapes.mjs": {
-   "slug écrit": 4
-  },
   "src/gestion/js/views/whatsapp.mjs": {
-   "slug écrit": 7
+   "slug écrit": 3
   },
   "src/gestion/js/voucher-rapide-calc.mjs": {
    "slug écrit": 2
-  },
-  "src/gestion/js/whatsapp-calc.mjs": {
-   "MARQUES": 1,
-   "slug écrit": 14
   },
   "src/gestion/js/whatsapp-etapes-calc.mjs": {
    "slug écrit": 9

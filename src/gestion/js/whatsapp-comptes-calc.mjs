@@ -9,7 +9,9 @@ export function entreprisesDuNumero(entites = [], liens = []) {
   const parId = new Map((liens || []).filter((l) => l && l.entite_id).map((l) => [l.entite_id, l]));
   return (entites || [])
     .filter((e) => e && parId.has(e.id))
-    .map((e) => ({ id: e.id, nom: e.nom || "", ordre: e.ordre ?? 0, libelle: String(parId.get(e.id).libelle || "").trim() || e.nom || "" }))
+    // `cle` : la clé de l'entreprise dans les données de la boîte (tri, étapes, filtres, classe de la pastille) = son slug ; une démo peut la
+    // donner autrement (lien.cle).
+    .map((e) => ({ id: e.id, nom: e.nom || "", ordre: e.ordre ?? 0, cle: String(parId.get(e.id).cle || e.slug || ""), libelle: String(parId.get(e.id).libelle || "").trim() || e.nom || "" }))
     .sort((a, b) => a.ordre - b.ordre || String(a.id).localeCompare(String(b.id)));
 }
 

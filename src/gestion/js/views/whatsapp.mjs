@@ -18,7 +18,7 @@ import { selecteurClient } from "./selecteur-client.mjs";
 import { ecritConversation, avertissementsVisibles } from "../espace-unifie-calc.mjs";
 import { directCoupe } from "../direct-reprise-calc.mjs";
 import {
-  marqueEntite, lecteurWhatsApp, trierConversations, filtrerConversations, nonLue, estArchivee, estEpinglee, chiffresFiltres, filtreDeDepart, FILTRES, propositionsCourantes,
+  marqueEntite, etiquetteEntreprise, clesDuNumero, filtresEntreprisesEcran, lecteurWhatsApp, trierConversations, filtrerConversations, nonLue, estArchivee, estEpinglee, chiffresFiltres, filtreDeDepart, FILTRES, propositionsCourantes,
   etatConversation, nomConversation, numeroAffiche, lienWhatsApp, lireAdresse, fenetre, envoiPossible, avertissements,
   grouperParJour, heureBangkok, jourBangkok, etatMedia, LIBELLES_MEDIA, libelleType, ORIGINES, erreurEnvoi, envoiIncertain, codeEnvoi, aConfirmerEnvoi, ficheAMettreAJour, LECTURE_IMPOSSIBLE, propositionCourante,
   propositionAJour, entrepriseProposee, reponsesDe, preparationAuto, raisonSansReponse, erreurPreparer, libelleErreurProposition,
@@ -143,7 +143,7 @@ function ligneNeuve(c, prop, ouverte) {
       h(
         "span",
         { class: "wa-conv-ligne" },
-        h("span", { class: "wa-conv-nom" }, estEpinglee(c) ? h("span", { class: "wa-conv-epingle", title: tr("Épinglée"), "aria-label": tr("Épinglée") }, icone("epingle", 14)) : null, h("strong", null, nomConversation(c, clientDe(c))), etapesDisponibles() && conversationClient(c) ? pastillesEtapes(c) : h("span", { class: `wa-marque${e ? ` ${marqueEntite(e) || ""}` : " a-trier"}` }, e ? e.nom : tr("À trier"))),
+        h("span", { class: "wa-conv-nom" }, estEpinglee(c) ? h("span", { class: "wa-conv-epingle", title: tr("Épinglée"), "aria-label": tr("Épinglée") }, icone("epingle", 14)) : null, h("strong", null, nomConversation(c, clientDe(c))), etapesDisponibles() && conversationClient(c) ? pastillesEtapes(c) : e ? (etiquetteEntreprise(e.id) ? h("span", { class: `wa-marque ${marqueEntite(e) || ""}` }, etiquetteEntreprise(e.id)) : null) : h("span", { class: "wa-marque a-trier" }, tr("À trier"))),
         c.dernier_message_le ? h("time", { datetime: c.dernier_message_le }, quand(c.dernier_message_le, { langue: langueActive() })) : null
       ),
       h(
@@ -2833,7 +2833,7 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
       ? filtrerPretes(liste)
       : estFiltreEtape(f)
       ? filtrerParEtape(liste, f)
-      : etapes && (f === "secret" || f === "taxi")
+      : etapes && clesDuNumero().includes(f)
       ? liste.filter((c) => dansEntreprise(c, f))
       : etapes && f === "a_trier"
       ? liste.filter(aTrierNonClient)
@@ -2866,10 +2866,11 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
   const parEtape = etapes ? filtresEtapes(actives, filtre) : [];
   for (const f of parEtape) nombres[f.valeur] = f.nombre;
   if (etapes) {
-    for (const m of ["secret", "taxi"]) nombres[m] = actives.filter((c) => dansEntreprise(c, m)).length;
+    for (const m of clesDuNumero()) nombres[m] = actives.filter((c) => dansEntreprise(c, m)).length;
     nombres.a_trier = actives.filter(aTrierNonClient).length;
   }
-  const suite = FILTRES.slice(1).filter((f) => !etapes || f.valeur !== "a_trier" || nombres.a_trier || filtre === "a_trier");
+  // Lot L10 : un filtre par entreprise du numéro, seulement s'il en sert plusieurs (nom court).
+  const suite = [...FILTRES.slice(1), ...filtresEntreprisesEcran()].filter((f) => !etapes || f.valeur !== "a_trier" || nombres.a_trier || filtre === "a_trier");
   nombres.archivees = conversations.filter(estArchivee).length;
   const archives = rangementDisponible() && (nombres.archivees || filtre === "archivees") ? [{ valeur: "archivees", libelle: N_("Archivées") }] : [];
   // Lot D : « Les miennes » et « Non attribuées », seulement à plusieurs.

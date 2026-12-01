@@ -23,6 +23,8 @@ import { entreprisesVoucher } from "./voucher-rapide-calc.mjs";
 import { entreprisesConfirmation } from "./confirmation-calc.mjs";
 import { clientsDeLEntreprise, clientsPartages as partagesCalc, clientsProposes as proposesCalc, clientEtranger as etrangerCalc, sigleEntreprise } from "./partage-clients-calc.mjs";
 import { partageClientsPermisUnifie, partageReciproque, marqueUnifiee } from "./espace-unifie-calc.mjs";
+import { brancherNumero } from "./whatsapp-calc.mjs";
+import { entreprisesDuNumero } from "./whatsapp-comptes-calc.mjs";
 
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const CLE_ENTITE = "gestion-zwald-entite";
@@ -330,6 +332,17 @@ export const optionsOrganisation = () => {
   const o = organisation();
   return o && Array.isArray(o.options) ? o.options : [];
 };
+
+// Entreprises du numéro WhatsApp (lot L10) : calculées une fois par état chargé, lues par l'écran WhatsApp et le menu.
+let numeroCalcule = { entites: null, liens: null, liste: [] };
+brancherNumero(() => {
+  const b = etat.brut;
+  if (!b) return [];
+  if (numeroCalcule.entites !== b.entites || numeroCalcule.liens !== b.whatsapp_compte_entites) {
+    numeroCalcule = { entites: b.entites, liens: b.whatsapp_compte_entites, liste: entreprisesDuNumero(b.entites || [], b.whatsapp_compte_entites || []) };
+  }
+  return numeroCalcule.liste;
+});
 export const optionPrise = (cle) => optionDans(cle, optionsOrganisation());
 reglerOptionAssistant(() => optionPrise("assistant"));
 const contexteModules = () => ({ reglages: etat.db && etat.db.reglages, publieSite: (entiteActive() || {}).publie_site, options: optionsOrganisation() });

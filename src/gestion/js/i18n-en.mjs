@@ -380,7 +380,6 @@ export const EN = {
   "Aucune conversation. Les messages reçus sur le numéro arrivent ici, avec une notification si la cloche est activée.": "No conversation. Messages received on the number arrive here, with a notification if the bell is on.",
   "Cette conversation n'existe plus ou n'est pas dans vos entreprises.": "This conversation no longer exists or is not in your companies.",
   "Choisissez une conversation.": "Choose a conversation.",
-  "Secret": "Secret",
   "Réponse prête": "Reply ready",
   "Réponse en préparation": "Preparing a reply",
   "Pas de réponse préparée": "No prepared reply",

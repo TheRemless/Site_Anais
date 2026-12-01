@@ -18,8 +18,11 @@ const TAXI = ["taxi"];
 export function whatsappDemo({ entites, clients = [], dossiers = [], uid, organisation, maintenant = Date.now(), suivi = null }) {
   const secret = entites.find((e) => SECRET.includes(e.slug));
   const taxi = entites.find((e) => TAXI.includes(e.slug));
-  const out = { whatsapp_conversations: [], whatsapp_messages: [], whatsapp_propositions: [], whatsapp_reglages: [], taches: [] };
+  const out = { whatsapp_conversations: [], whatsapp_messages: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], taches: [] };
   if (!secret && !taxi) return out;
+  // Le numéro de la démo sert les deux entreprises (lot L10) ; la démo appelle Secret « excursions », sa clé reste « secret ».
+  if (secret) out.whatsapp_compte_entites.push({ entite_id: secret.id, cle: "secret", libelle: "Secret" });
+  if (taxi) out.whatsapp_compte_entites.push({ entite_id: taxi.id, libelle: "Taxi" });
   const il_y_a = (minutes) => new Date(maintenant - minutes * 60000).toISOString();
   out.whatsapp_reglages.push({ organisation_id: organisation, reception_active: true, numero: "+447700900100", etat_compte: "CONNECTED", etat_le: il_y_a(60 * 24 * 3), dernier_evenement_le: il_y_a(4), updated_at: il_y_a(60 * 24 * 3), nuit_active: true, nuit_texte: TEXTE_NUIT, nuit_debut: DEBUT_NUIT, nuit_fin: FIN_NUIT });
 
