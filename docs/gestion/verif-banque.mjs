@@ -141,6 +141,13 @@ r = await essaie(comptable, "select banque_valider($1) n", [[LOT]]);
 ok(r.ok && r.rows[0].n === 2, `les deux parts se valident d'un clic ${r.err || ""}`);
 ok((await un("select statut from banque_mouvements where id = $1", [DEP2])).statut === "rapproche", "400 = 250 + 150 : rapproché");
 
+// Sens et montant de la fiche : un paiement ne s'attache pas à une sortie, ni au-delà de son montant.
+r = await essaie(comptable, "select banque_classer($1, $2)", [VIR, [{ cible: "paiement", cible_id: PAI3, montant: 150 }]]);
+ok(!r.ok && /sens/.test(r.err), "un paiement client sur une sortie est refusé");
+const DEP3 = await mv(5, 150, 1845, "IORSDT", { banque: "014", compte: "9990005555" });
+r = await essaie(comptable, "select banque_classer($1, $2)", [DEP3, [{ cible: "paiement", cible_id: PAI3 }]]);
+ok(!r.ok && /tout son montant/.test(r.err), "un paiement déjà rapproché en entier ne sert pas une seconde fois");
+
 // Dépassement : plus que le montant du mouvement.
 r = await essaie(comptable, "select banque_classer($1, $2)", [VIR, [{ cible: "salaire", montant: 1000 }, { cible: "autre", montant: 300 }]]);
 ok(!r.ok && /dépassent/.test(r.err), "des parts qui dépassent le mouvement sont refusées");

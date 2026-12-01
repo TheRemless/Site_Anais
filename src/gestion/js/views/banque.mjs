@@ -241,7 +241,7 @@ export async function vueBanque() {
       { class: "banque-explique" },
       h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${r.libelle_masque ? " masque" : ""}` }, r.libelle_masque ? tr("Détail réservé à qui voit cette fiche") : r.libelle || ""), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
-        salaire ? h("a", { class: "bouton secondaire", href: lienSalaire(m) }, tr("Créer la fiche de salaire")) : null,
+        salaire ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0)) }, tr("Créer la fiche de salaire")) : null,
         ecrit ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer(tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }

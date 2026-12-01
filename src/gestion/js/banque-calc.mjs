@@ -71,9 +71,11 @@ export function lotsSurs(parMouvement, seuil = 80) {
 }
 
 // Contrat avec le module Salaires (session « compta-salaires », 01.12.2026) : la fiche de salaire se crée depuis le mouvement.
-export function lienSalaire(mouvement) {
-  const montant = (Math.abs(c2(mouvement.montant)) / 100).toFixed(2).replace(/\.00$/, "");
-  return `#/salaires/nouveau?mouvement=${encodeURIComponent(mouvement.id)}&date=${mouvement.date}&montant=${montant}`;
+// `frais` (facultatif, accepté par le module Salaires) : les frais bancaires du virement, ligne rattachée par frais_de.
+export function lienSalaire(mouvement, frais = 0) {
+  const texte = (c) => (Math.abs(c) / 100).toFixed(2).replace(/\.00$/, "");
+  const f = Math.abs(c2(frais || 0));
+  return `#/salaires/nouveau?mouvement=${encodeURIComponent(mouvement.id)}&date=${mouvement.date}&montant=${texte(c2(mouvement.montant))}${f ? `&frais=${texte(f)}` : ""}`;
 }
 
 // Vue du mois pour la fiduciaire : soldes, entrées et sorties par nature, dépenses par catégorie, ce qui reste à expliquer.

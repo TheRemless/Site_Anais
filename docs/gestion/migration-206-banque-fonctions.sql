@@ -106,8 +106,26 @@ declare
   v_cible uuid := r.cible_id;
   v_entite uuid;
   v_devise text;
+  v_total numeric;
+  v_deja numeric;
 begin
   select * into m from banque_mouvements where id = r.mouvement_id;
+  -- Le sens : ce qui entre (paiement, commission, apport) ne s'attache qu'à une entrée ; ce qui sort (net, dépense, salaire) qu'à une sortie.
+  if (r.cible in ('paiement', 'commission', 'apport') and m.montant < 0) or (r.cible in ('net', 'depense', 'salaire') and m.montant > 0) then
+    raise exception 'Cette sorte de rapprochement ne va pas dans le sens du mouvement' using errcode = '22023';
+  end if;
+  -- Une fiche ne s'explique pas au-delà de son montant, tous mouvements confondus.
+  if r.cible in ('paiement', 'net', 'commission') and v_cible is not null then
+    v_total := case r.cible
+      when 'paiement' then (select montant from paiements where id = v_cible)
+      when 'net' then (select coalesce(net_paye, net_prevu) from reservations_nets where id = v_cible)
+      else (select coalesce(commission_recue, commission_prevue) from reservations_nets where id = v_cible) end;
+    select coalesce(sum(x.montant), 0) into v_deja from banque_rapprochements x
+     where x.cible = r.cible and x.cible_id = v_cible and x.statut = 'valide' and x.id <> r.id;
+    if v_total is not null and v_deja + r.montant > abs(v_total) then
+      raise exception 'Cette fiche est déjà rapprochée pour tout son montant' using errcode = '22023';
+    end if;
+  end if;
   if r.cible = 'depense' and v_cible is null then
     if m.montant > 0 then raise exception 'Une dépense est une sortie' using errcode = '22023'; end if;
     if not exists (select 1 from banque_categories c where c.organisation_id = m.organisation_id and c.cle = r.categorie and c.actif) then

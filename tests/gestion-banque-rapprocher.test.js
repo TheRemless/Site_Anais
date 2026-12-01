@@ -141,6 +141,7 @@ test("écran : lot sûr, lien vers la fiche de salaire (contrat avec le module S
   assert.deepEqual(lotsSurs(par), ["l1"]);
   assert.equal(lienSalaire({ id: "abc-1", date: "2026-11-30", montant: -15000 }), "#/salaires/nouveau?mouvement=abc-1&date=2026-11-30&montant=15000");
   assert.equal(lienSalaire({ id: "x", date: "2026-11-30", montant: -1234.5 }), "#/salaires/nouveau?mouvement=x&date=2026-11-30&montant=1234.50");
+  assert.equal(lienSalaire({ id: "x", date: "2026-11-30", montant: -15000 }, 5), "#/salaires/nouveau?mouvement=x&date=2026-11-30&montant=15000&frais=5");
   const mouvements = [
     { id: "m1", rang: 1, date: "2026-03-01", heure: "10:00", description: "dépôt", montant: 100, solde: 100, statut: "propose" },
     { id: "m3", rang: 2, date: "2026-03-02", heure: "10:00", description: "frais", montant: -5, solde: 95, statut: "rapproche" },
