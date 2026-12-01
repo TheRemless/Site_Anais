@@ -33,11 +33,11 @@ const ARCHIVES = "migration-215-journaux-archives.sql";
 const RETOURS = fs.readdirSync(W).filter((n) => /^retour-(20[0-6]|21[34])-.*\.sql$/.test(n)).sort((a, b) => NUM(b) - NUM(a));
 ok(RETOURS.some((n) => NUM(n) === 205) && RETOURS.some((n) => NUM(n) === 200), `retours Banque trouvés (${RETOURS.join(", ")})`);
 
-async function base() {
+async function base({ sans215 = false } = {}) {
   const db = new PGlite();
   await db.exec(harnais);
   await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-  for (const f of migrations) await db.exec(lire(f));
+  for (const f of migrations) if (!(sans215 && f === ARCHIVES)) await db.exec(lire(f));
   return db;
 }
 const un = async (db, sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -53,13 +53,14 @@ const retourBanque = async (db) => { for (const f of RETOURS) await db.exec(lire
 
 // ---- Rouge : sans la 215, les retours effacent la trace ------------------------------------------------------------------------
 {
-  const db = await base();
-  await db.exec(lire("retour-215-journaux-archives.sql"));
+  // L'état de master avant la 215 : toutes les autres migrations, aucune table d'archive.
+  const db = await base({ sans215: true });
   await remplir(db);
+  const avant = (await un(db, "select count(*)::int n from assistant_journal where usage like 'banque%'")).n + (await un(db, "select count(*)::int n from options_journal where option = 'banque'")).n;
   await retourBanque(db);
   const reste = (await un(db, "select count(*)::int n from assistant_journal where usage like 'banque%'")).n + (await un(db, "select count(*)::int n from options_journal where option = 'banque'")).n;
-  const archive = (await un(db, "select count(*)::int n from journaux_archives")).n;
-  ok(reste === 0 && archive === 0, "sans les déclencheurs de la 215 : les retours Banque effacent les deux journaux sans trace (défaut R407-12 reproduit)");
+  const archive = (await un(db, "select to_regclass('public.journaux_archives') t")).t;
+  ok(avant === 3 && reste === 0 && archive === null, "sans la 215 (état de master) : les retours Banque effacent les trois lignes sans aucune trace (défaut R407-12 reproduit)");
 }
 
 // ---- Vert : avec la 215 --------------------------------------------------------------------------------------------------------
@@ -72,6 +73,22 @@ await db.query("insert into assistant_journal (user_id, entite_id, usage, statut
 await db.query("insert into assistant_journal (user_id, entite_id, usage, statut) values ($1, $2, 'lire', 'ok')", [u, ent]);
 ok((await un(db, "select count(*)::int n from assistant_journal where cree_le < now() - interval '365 days'")).n === 0, "la purge annuelle a supprimé la ligne de plus d'un an");
 ok((await un(db, "select count(*)::int n from journaux_archives")).n === 0, "la purge annuelle n'est pas archivée");
+// Suppressions en cascade (entreprise, puis organisation) : les lignes Banque restent dans l'archive, avec leur organisation.
+{
+  const B = (await un(db, "insert into organisations (nom, fuseau, langue, options) values ('Agence Essai B', 'Europe/Paris', 'fr', '{}') returning id")).id;
+  const entB = (await un(db, "insert into entites (nom, slug, organisation_id) values ('Entreprise B', 'essai-b', $1) returning id", [B])).id;
+  const uB = (await un(db, "insert into auth.users (email) values ('admin-b@essai.local') returning id")).id;
+  await db.query("update profils set organisation_id = $2 where user_id = $1", [uB, B]);
+  await db.query("insert into assistant_journal (user_id, entite_id, usage, statut) values ($1, $2, 'banque', 'ok')", [uB, entB]);
+  await db.query("insert into options_journal (organisation_id, option, avant, apres) values ($1, 'banque', false, true)", [B]);
+  // L'entreprise d'abord (assistant_journal suit par cascade), puis l'organisation (options_journal suit par cascade).
+  await db.query("delete from entites where id = $1", [entB]);
+  await db.query("delete from profils where user_id = $1", [uB]);
+  await db.query("delete from organisations where id = $1", [B]);
+  ok((await un(db, "select count(*)::int n from journaux_archives where organisation_id = $1", [B])).n === 2, "organisation supprimée en cascade : ses deux lignes Banque restent archivées sous son identifiant");
+  await db.query("delete from journaux_archives where organisation_id = $1", [B]);
+}
+
 await retourBanque(db);
 const lignes = (await db.query("select journal, ligne from journaux_archives order by id")).rows;
 ok(lignes.filter((l) => l.journal === "assistant_journal").map((l) => l.ligne.usage).sort().join(",") === "banque,banque_pdf", "retour-205 : les deux lignes IA de la Banque sont archivées");
@@ -80,6 +97,9 @@ ok(lignes.filter((l) => l.journal === "options_journal").length === 1 && lignes.
 ok((await un(db, "select count(*)::int n from options_journal where option = 'whatsapp'")).n === 1 && (await un(db, "select count(*)::int n from assistant_journal where usage = 'agent'")).n === 1, "les lignes hors Banque restent dans leur journal");
 await db.query("delete from options_journal where option = 'whatsapp'");
 ok((await un(db, "select count(*)::int n from journaux_archives where journal = 'options_journal'")).n === 1, "une ligne hors Banque supprimée n'est pas archivée");
+
+ok(lignes.length === 3, "trois lignes archivées");
+ok((await un(db, "select count(*)::int n from journaux_archives where organisation_id = $1", [org])).n === 3, "chaque ligne archivée porte son organisation (export par organisation)");
 
 // Personne ne lit l'archive par l'API.
 await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${u}', false);`);
@@ -95,7 +115,6 @@ ok((await un(db, "select count(*)::int n from pg_trigger where tgname = 'journau
 ok((await un(db, "select count(*)::int n from journaux_archives")).n === 3, "retour-215 garde l'archive");
 await db.exec(lire(ARCHIVES));
 ok((await un(db, "select count(*)::int n from pg_trigger where tgname = 'journaux_archiver'")).n === 2, "la 215 repasse après son retour");
-void org;
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

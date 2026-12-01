@@ -96,6 +96,10 @@
   }
  },
  "semis": {
+  "journaux_archives": {
+   "journal": "options_journal",
+   "ligne": {"option": "banque", "par_nom": "{marque}"}
+  },
   "paie_compteurs": {
    "annee": 2026,
    "dernier": 1
