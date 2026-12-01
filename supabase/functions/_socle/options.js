@@ -4,7 +4,7 @@
 // La base pose le même verrou (politiques restrictives, option_active dans les gardes) : ce fichier ferme aussi les chemins de la clé de
 // service, qui passent outre les politiques. Logique pure et lecture injectée, testées par tests/gestion-options.test.js.
 
-export const OPTIONS = Object.freeze(["whatsapp", "assistant", "ameliorations"]);
+export const OPTIONS = Object.freeze(["whatsapp", "assistant", "ameliorations", "banque"]);
 export const STATUT_OPTION_INACTIVE = 403;
 export const corpsOptionInactive = (option) => ({ erreur: "option_inactive", option });
 

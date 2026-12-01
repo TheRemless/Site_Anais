@@ -31,6 +31,8 @@ export const MODULES = [
   // route « reglages » : app.mjs les rattache par leur adresse.
   { id: "whatsapp", nom: N_("WhatsApp"), aide: N_("La boîte WhatsApp partagée : messages des clients, réponses, vouchers envoyés."), ecrans: ["whatsapp"], pour: FONCTIONNEMENTS, option: "whatsapp", reglable: false },
   { id: "assistant", nom: N_("Assistant IA"), aide: N_("L'onglet Assistant, l'import de brochures et les réponses WhatsApp préparées."), ecrans: ["agent", "temps-trajets"], adresses: ["#/assistant", "#/memoire"], pour: FONCTIONNEMENTS, option: "assistant", reglable: false },
+  // Banque (migrations 200 à 206, 01.12.2026) : relevés, rapprochement proposé par l'IA, registre de dépenses. Option payante.
+  { id: "banque", nom: N_("Banque"), aide: N_("Le relevé du mois importé et contrôlé, chaque mouvement rapproché avec l'aide de l'IA, le registre des dépenses."), ecrans: ["banque"], pour: FONCTIONNEMENTS, option: "banque", reglable: false },
   { id: "ameliorations", nom: N_("Demandes d'amélioration"), aide: N_("Demander un changement de l'outil depuis l'Assistant."), ecrans: [], pour: FONCTIONNEMENTS, option: "ameliorations", requiert: "assistant", reglable: false },
 ];
 export const OPTIONS = MODULES.filter((m) => m.option).map((m) => m.option);
