@@ -2,6 +2,7 @@
 // Les droits sont appliqués par la base (règles RLS), pas par ce fichier.
 import { createClient } from "../vendor/supabase.mjs";
 import { tr } from "./i18n.mjs";
+import { BUCKET_IMAGES, DUREE_SIGNATURE_S } from "./images-entreprise.mjs";
 import { separerNets, fusionnerNets } from "./nets-documents.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { lireRetourLien } from "./compte-calc.mjs";
@@ -43,6 +44,9 @@ function verifie({ data, error }) {
   if (error) throw new Error(error.message);
   return data;
 }
+
+// Salaires : la base n'a pas encore les migrations 211 et 212.
+const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schema cache|does not exist/i.test(error.message || "");
 
 // Le résumé tenu par la base est fusionné dans le dossier : ses colonnes sont COLONNES_RESUME (sauvegarde.mjs), que la sauvegarde retire avant d'écrire le fichier.
 // Les montants à confirmer d'un refus « montant_a_confirmer » de whatsapp-envoi (nombres seulement).
@@ -174,6 +178,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     ]);
     return { demandes_site: demandes || [], bandeaux_site: bandeaux || [], site_disponible: demandes !== null && bandeaux !== null };
   }
+
+  // Options payantes de l'organisation (lot L8, migration 162), relues à chaque chargement avec l'organisation. Sans l'option, aucune
+  // requête vers les tables ou les fonctions qu'elle ouvre : la base les refuserait de toute façon (politiques restrictives).
+  // null : pas encore lues. Le premier chargement les lit avant la boîte ; un appel fait avant lui (aucun écran ne le fait) passe comme
+  // avant le lot et la base décide. L'éditeur lit toutes les organisations : l'option vaut si l'une d'elles l'a (ses propres lignes
+  // seules lui sont rendues).
+  let optionsLues = null;
+  const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
+  const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
+  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
+  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [] });
 
   // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
   // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
@@ -470,7 +485,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     // Relecture ciblée de la boîte WhatsApp (conversations, propositions, réglage), sans les dossiers ni les clients. Les messages de la
     // conversation ouverte sont relus par l'écran à son redessin (whatsappMessages).
-    chargerWhatsApp: () => lireWhatsApp(),
+    chargerWhatsApp: () => (optionLue("whatsapp") ? lireWhatsApp() : Promise.resolve(sansWhatsApp())),
     // Les messages d'une conversation, les 500 plus récents, dans l'ordre d'envoi.
     // statut_envoi, erreur_envoi (migration 64) : relus sans eux tant que la migration n'est pas appliquée.
     // `inclure` (PR B, « aller au message ») : un message plus ancien que les 500 derniers est chargé quand même, avec une fenêtre autour de
@@ -994,16 +1009,19 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Mémoire de l'assistant (migration 186) ----
     // L'écran (administratrice de l'entreprise, RLS) : habitudes et souvenirs des clients, avec le nom du client. null sans la migration.
     async memoireLister(entiteId) {
+      if (!optionLue("assistant")) return [];
       const { data, error } = await sb.from("agent_memoire").select("id, entite_id, client_id, texte, source, user_id, cree_le, modifie_le, clients(prenom, nom)").eq("entite_id", entiteId).order("cree_le", { ascending: false }).limit(2000);
       if (error) return /agent_memoire|schema cache|does not exist/i.test(error.message || "") ? null : verifie({ data, error });
       return (data || []).map(({ clients: c, ...l }) => ({ ...l, client_nom: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "" }));
     },
     async memoireAjouter(entiteId, texte, clientId = null) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
       const { data, error } = await sb.rpc("memoire_ajouter", { p_entite: entiteId, p_texte: texte, p_client: clientId });
       if (error) throw new Error(error.message);
       return data;
     },
     async memoireModifier(id, texte) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
       const { data, error } = await sb.rpc("memoire_modifier", { p_id: id, p_texte: texte });
       if (error) throw new Error(error.message);
       return data;
@@ -1019,6 +1037,43 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error) throw new Error(error.message);
       return data;
     },
+    // ---- Salaires (migrations 211 et 212) ----
+    // Données personnelles : lues à l'ouverture de l'écran seulement, jamais avec le reste. null sans les migrations.
+    async paieEmployes(entiteId) {
+      const { data, error } = await sb.from("paie_employes").select("*").eq("entite_id", entiteId).order("nom").limit(1000);
+      if (error) return paieAbsente(error) ? null : verifie({ data, error });
+      return data || [];
+    },
+    async paieEnregistrerEmploye({ id, ...valeurs }) {
+      const q = id ? sb.from("paie_employes").update(valeurs).eq("id", id) : sb.from("paie_employes").insert(valeurs);
+      const lignes = verifie(await q.select());
+      // Une mise à jour filtrée par la base (droit retiré entre-temps) ne rend aucune ligne.
+      if (!lignes || !lignes.length) throw new Error("paie_refus:droit");
+      return lignes[0];
+    },
+    async paieSupprimerEmploye(id) {
+      const lignes = verifie(await sb.from("paie_employes").delete().eq("id", id).select("id"));
+      if (!lignes || !lignes.length) throw new Error("paie_refus:droit");
+    },
+    async paieFiches(entiteId) {
+      const toutes = [];
+      for (let de = 0; de < 20000; de += 1000) {
+        const { data, error } = await sb.from("paie_fiches").select("*").eq("entite_id", entiteId).order("periode", { ascending: false }).order("id").range(de, de + 999);
+        if (error) return paieAbsente(error) ? null : verifie({ data, error });
+        toutes.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return toutes;
+    },
+    async paieEmettre(p) {
+      const { data, error } = await sb.rpc("paie_emettre", { p });
+      if (error) throw Object.assign(new Error(error.message), { details: error.details });
+      return data;
+    },
+    async paieAnnuler(id, motif) {
+      const { error } = await sb.rpc("paie_annuler", { p_id: id, p_motif: motif });
+      if (error) throw new Error(error.message);
+    },
     // Crédit de l'assistant (migration 54) : dépense du mois, plafond et seuil, pour les administratrices ; null pour les autres ou sans la migration.
     async assistantBudget() {
       const { data, error } = await sb.rpc("assistant_budget_etat");
@@ -1033,8 +1088,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { error } = await sb.rpc("regler_plafond_assistant", { plafond, seuil });
       if (error) throw new Error(error.message);
     },
+    // Options payantes (lot L8, migration 162). L'éditeur coche une option d'une organisation : la base vérifie qu'il est l'éditeur, écrit
+    // le journal et rend la nouvelle liste. Sans la migration, l'erreur le dit.
+    async reglerOptionOrganisation(organisationId, option, active) {
+      const { data, error } = await sb.rpc("regler_option_organisation", { p_org: organisationId, p_option: option, p_active: !!active });
+      if (error) throw new Error(fonctionAbsente(error) ? tr("La base n'a pas encore la migration 162.") : error.message);
+      return Array.isArray(data) ? data : [];
+    },
+    // Journal des options (éditeur seul) : les derniers changements, toutes organisations.
+    async journalOptions({ limite = 30 } = {}) {
+      let { data, error } = await sb.from("options_journal").select("id, organisation_id, option, avant, apres, par, par_nom, le").order("le", { ascending: false }).limit(limite);
+      if (colonneAbsente(error, "par_nom")) ({ data, error } = await sb.from("options_journal").select("id, organisation_id, option, avant, apres, par, le").order("le", { ascending: false }).limit(limite));
+      return error ? [] : data || [];
+    },
+    // Réglages de la plateforme (moyen de demander une option) : lus par tout compte connecté. Sans la migration : vides.
+    async plateformeReglages() {
+      const { data, error } = await sb.from("plateforme_reglages").select("cle, valeur");
+      return error ? {} : Object.fromEntries((data || []).map((l) => [l.cle, l.valeur]));
+    },
+    async reglerPlateforme(cle, valeur) {
+      const { error } = await sb.rpc("regler_plateforme", { p_cle: cle, p_valeur: valeur });
+      if (error) throw new Error(fonctionAbsente(error) ? tr("La base n'a pas encore la migration 162.") : error.message);
+    },
     // Demandes d'amélioration de l'outil (migration 56) : lues par les administratrices de l'entreprise. null tant que la table manque.
     async ameliorations(entiteId) {
+      if (!optionLue("ameliorations")) return [];
       const { data, error } = await sb.from("ameliorations").select("id, entite_id, carte_id, titre, texte, statut, issue_url, pr_url, sensible, cree_le, maj_le").eq("entite_id", entiteId).order("cree_le", { ascending: false }).limit(50);
       return error ? null : data || [];
     },
@@ -1147,6 +1225,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return data || { ok: false };
     },
     async agentReponsesNonVues() {
+      if (!optionLue("assistant")) return [];
       const { data, error } = await sb.from("agent_reponses_non_vues").select("conversation_id, entite_id, resultat, fini_le");
       return error ? [] : data || [];
     },
@@ -1156,6 +1235,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // Assistant IA (fonction « assistant ») : appelé avec la session de la personne, qui vérifie ses droits côté serveur.
     // Renvoie toujours un objet : la réponse, ou { erreur } avec le code rendu par la fonction (droit, limite, indisponible).
     async assistant(corps) {
+      if (!optionLue("assistant")) return { erreur: "option_inactive", option: "assistant" };
       const { data, error } = await sb.functions.invoke("assistant", { body: corps });
       if (!error) return data;
       try {
@@ -1295,6 +1375,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       const tables = ["entites", "profils", "roles", "membres", ...CHARGEES.filter((t) => relire || !CATALOGUE.includes(t))];
       // Toutes les lectures partent ensemble (elles étaient faites l'une après l'autre).
+      // WhatsApp attend l'organisation (une lecture courte, en même temps que les autres) : sans l'option, la boîte n'est pas demandée.
+      const organisationsLues = lireOrganisations();
       const [lues, resumeLignes, taches, reglagesLignes, site, organisations, partages, whatsapp] = await Promise.all([
         Promise.all(tables.map((t) => toutes(t))),
         toutes("dossiers_resume"),
@@ -1305,9 +1387,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         })(),
         toutes("reglages"),
         lireSite(),
-        lireOrganisations(),
+        organisationsLues,
         lirePartages(),
-        lireWhatsApp(),
+        organisationsLues.then((orgs) => {
+          optionsLues = optionsDe(orgs);
+          return optionLue("whatsapp") ? lireWhatsApp() : sansWhatsApp();
+        }),
       ]);
       tables.forEach((t, i) => (out[t] = lues[i]));
       out.organisations = organisations;
@@ -1368,6 +1453,59 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const lignes = verifie(await sb.from("reglages").upsert({ entite_id: entiteId, valeur }).select());
       return lignes[0] && lignes[0].updated_at;
     },
+    // Module Banque (migrations 200 à 206). Lectures avec la session (règles RLS) ; écritures par les fonctions de la base et la fonction
+    // « banque » (fichier, contrôles, IA). null : migration absente, l'écran l'explique.
+    async banqueComptes() {
+      const { data, error } = await sb.from("banque_comptes").select("*").order("cree_le");
+      if (error) {
+        if (error.code === "42P01" || error.code === "PGRST205") return null;
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    async banqueMois(compteId, periode) {
+      const imports = verifie(await sb.from("banque_imports").select("*").eq("compte_id", compteId).order("periode", { ascending: false }).limit(36));
+      const imp = imports.find((i) => i.periode === periode && i.statut === "garde") || null;
+      const compte = verifie(await sb.from("banque_comptes").select("organisation_id, entite_id").eq("id", compteId).single());
+      const debut = `${periode}-01`;
+      const [a, m] = periode.split("-").map(Number);
+      const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+      const [mv, rp, qs, dp, cats] = await Promise.all([
+        // Par les fonctions : les lignes de salaire arrivent avec leur montant sans leur détail à qui n'a pas « salaires.voir » (migration
+        // 213 ; la lecture directe ne les rend pas), libellé et raison masqués à qui ne voit pas la cible (migration 205).
+        imp ? sb.rpc("banque_mouvements_import", { p_import: imp.id }) : { data: [], error: null },
+        imp ? sb.rpc("banque_rapprochements_import", { p_import: imp.id }) : { data: [], error: null },
+        imp ? sb.from("banque_questions").select("*").eq("import_id", imp.id).order("cree_le") : { data: [], error: null },
+        sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
+        sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
+      ]);
+      return { imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats) };
+    },
+    async banqueRpc(nom, args) {
+      if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");
+      return verifie(await sb.rpc(nom, args));
+    },
+    // La fonction « banque » : { action, compte_id, ... }. Rend { statut, corps } sans lever pour un refus attendu (contrôles, alertes).
+    async banqueFonction(corps) {
+      const { data: s } = await sb.auth.getSession();
+      const jeton = s && s.session && s.session.access_token;
+      if (!jeton) throw new Error(tr("Session expirée. Reconnectez-vous puis réessayez."));
+      const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/banque`, { method: "POST", headers: { Authorization: `Bearer ${jeton}`, apikey: config.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: AbortSignal.timeout(150_000) });
+      const reponse = await rep.json().catch(() => ({ erreur: "reponse" }));
+      return { statut: rep.status, corps: reponse };
+    },
+    async banqueDeposerPiece(entiteId, depenseId, fichier) {
+      const nom = String(fichier.name || "piece").replace(/[^\w.-]+/g, "_").slice(-100);
+      const chemin = `${entiteId}/${depenseId}/${nom}`;
+      const { error } = await sb.storage.from("banque-pieces").upload(chemin, fichier, { upsert: true, contentType: fichier.type || undefined });
+      if (error) throw new Error(error.message);
+      return { chemin, nom, type: fichier.type || "" };
+    },
+    async banqueLienPiece(chemin) {
+      const { data, error } = await sb.storage.from("banque-pieces").createSignedUrl(chemin, 300);
+      if (error) throw new Error(error.message);
+      return data.signedUrl;
+    },
     // Factures pour la fiduciaire (migration 28). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
     async fiduciaireListe() {
       const { data, error } = await sb.from("fiduciaire_factures").select("*").order("numero", { ascending: false }).limit(2000);
@@ -1419,6 +1557,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async fiduciaireCalcul(reservationId) {
       return verifie(await sb.rpc("fiduciaire_calcul", { p_res: reservationId }));
+    },
+    // Relevés mensuels par partenaire (migration 207). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
+    async relevesListe(entiteId, mois) {
+      const { data, error } = await sb.from("fiduciaire_releves").select("*").eq("entite_id", entiteId).eq("mois", `${mois}-01`).order("version", { ascending: false }).limit(1000);
+      if (error) {
+        if (error.code === "42P01" || error.code === "PGRST205") return null;
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    async releveLignes(entiteId, mois) {
+      return verifie(await sb.rpc("fiduciaire_releve_lignes", { p_entite: entiteId, p_mois: `${mois}-01` })) || [];
+    },
+    async relevePreparer(entiteId, partenaireCle, mois) {
+      return verifie(await sb.rpc("preparer_releve_fiduciaire", { p_entite: entiteId, p_partenaire: partenaireCle, p_mois: `${mois}-01` }));
+    },
+    async relevesEnvoyer(ids, date) {
+      return verifie(await sb.rpc("envoyer_releves_fiduciaire", { p_ids: ids, p_date: date }));
+    },
+    async releveRetirerEnvoi(id) {
+      return verifie(await sb.rpc("retirer_envoi_releve_fiduciaire", { p_id: id }));
+    },
+    // Une version téléchargée ou partagée ne se réécrit plus (relecture R405-02).
+    async releveNoterTelechargement(id) {
+      return verifie(await sb.rpc("noter_telechargement_releve_fiduciaire", { p_id: id }));
     },
     // Langue de l'interface de la personne connectée (migration 13). Sans la migration l'appel échoue : l'outil garde alors la langue dans ce navigateur.
     // « Rappel 1 h avant » de la personne connectée (migration 31).
@@ -1532,6 +1695,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         throw err;
       }
     },
+    // Images des entreprises (lot L3, migration 171) : une adresse signée par chemin lisible ; un fichier absent ou refusé n'en a pas
+    // (l'écran garde alors le repli). Avant la migration, le bucket n'existe pas : aucune adresse.
+    async adressesImages(chemins) {
+      const { data, error } = await sb.storage.from(BUCKET_IMAGES).createSignedUrls(chemins, DUREE_SIGNATURE_S);
+      if (error || !Array.isArray(data)) return {};
+      return Object.fromEntries(data.filter((x) => x && !x.error && x.signedUrl && x.path).map((x) => [x.path, x.signedUrl]));
+    },
     async lienPiece(piece) {
       const { data, error } = await sb.storage.from("pieces").createSignedUrl(piece.chemin, 300, { download: piece.nom });
       if (error) throw new Error(error.message);
@@ -1613,5 +1783,102 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         for (let i = 0; i < nets.length; i += 200) verifie(await sb.from("documents_nets").upsert(nets.slice(i, i + 200)).select("document_id"));
       }
     },
+    // ---- Demandes d'essai (migration 194, fonction demande-essai) ------------------------------------------------------------------------------
+    // Le formulaire public, sans compte : la fonction ne demande ni jeton ni clé, elle contrôle elle-même l'origine. Panne réseau : null.
+    async configEssai() {
+      try {
+        const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/demande-essai`, { method: "GET", signal: AbortSignal.timeout(15_000) });
+        // Une réponse est arrivée sans la configuration (fonction absente, panne) : indisponible, pas « hors ligne » (R393-07).
+        const lu = await rep.json().catch(() => null);
+        return lu && typeof lu === "object" && "pret" in lu ? lu : { indisponible: true };
+      } catch {
+        return null;
+      }
+    },
+    async demanderEssai(corps) {
+      try {
+        const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/demande-essai`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: AbortSignal.timeout(30_000) });
+        return await rep.json().catch(() => ({ erreur: "indisponible" }));
+      } catch {
+        return null;
+      }
+    },
+    // L'écran de l'éditeur (RLS : est_plateforme()). Un autre compte lit une liste vide.
+    async demandesEssai() {
+      return verifie(await sb.from("demandes_essai").select("id, cree_le, nom, agence, email, telephone, whatsapp, pays, activite, personnes, message, langue, etat, note, etat_le").order("cree_le", { ascending: false }).limit(500));
+    },
+    async suivreDemandeEssai(id, champs) {
+      const permis = Object.fromEntries(Object.entries(champs).filter(([k]) => k === "etat" || k === "note"));
+      return verifie(await sb.from("demandes_essai").update(permis).eq("id", id).select("id, etat, note, etat_le").single());
+    },
+    async effacerDemandeEssai(id) {
+      verifie(await sb.from("demandes_essai").delete().eq("id", id).select("id"));
+    },
+    async reglagesEssai() {
+      return verifie(await sb.from("essai_reglages").select("ouvert, delai_jours, plafond_jour, turnstile_cle_site, turnstile_secret_id, refus_plafond, leurres, compteurs_depuis").maybeSingle());
+    },
+    async reglerEssai({ ouvert, delai_jours, plafond_jour }) {
+      return verifie(await sb.from("essai_reglages").update({ ouvert, delai_jours, plafond_jour }).eq("id", true).select("ouvert, delai_jours, plafond_jour").single());
+    },
+    async poserTurnstileEssai(cleSite, cle) {
+      return verifie(await sb.rpc("essai_poser_turnstile", { p_cle_site: cleSite, p_cle: cle }));
+    },
+    // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
+    // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
+    // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
+    async champsDefinitions() {
+      const { data, error } = await sb.from("champs_definitions").select("*").order("objet").order("ordre").order("libelle");
+      if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return [];
+      return verifie({ data, error });
+    },
+    async enregistrerChamp(def) {
+      const { id, ...valeurs } = def;
+      if (id) return verifie(await sb.from("champs_definitions").update(valeurs).eq("id", id).select().single());
+      return verifie(await sb.from("champs_definitions").insert(valeurs).select().single());
+    },
+    async purgerChamp(id) {
+      return avecCode(await sb.rpc("purger_champ", { p_id: id }));
+    },
+    async importCorrespondance(objet) {
+      const { data, error } = await sb.from("imports_correspondances").select("correspondance").eq("objet", objet).maybeSingle();
+      if (error) return {};
+      return (data && data.correspondance) || {};
+    },
+    async importMemoriser(entiteId, objet, correspondance) {
+      avecCode(await sb.rpc("memoriser_correspondance", { p_entite: entiteId, p_objet: objet, p_correspondance: correspondance }));
+    },
+    async importCommencer({ entiteId, objet, fichier, empreinte, lignes }) {
+      return avecCode(await sb.rpc("commencer_import", { p_entite: entiteId, p_objet: objet, p_fichier: fichier, p_empreinte: empreinte, p_lignes: lignes }));
+    },
+    // Un lot de 500 lignes au plus. `importId` nul : essai (rien n'est écrit). Une coupure remonte avec `reseau` pour être reprise.
+    async importLot({ objet, entiteId, importId = null, lignes }) {
+      if (objet !== "clients") catalogueAChange = true;
+      let rep;
+      try {
+        rep = await sb.rpc(`importer_${objet}`, { p_entite: entiteId, p_import: importId, p_lignes: lignes });
+      } catch (e) {
+        throw Object.assign(new Error(e.message || String(e)), { reseau: true });
+      }
+      if (rep.error && !rep.error.code && /fetch|network/i.test(rep.error.message || "")) throw Object.assign(new Error(rep.error.message), { reseau: true });
+      return avecCode(rep);
+    },
+    async importTerminer(id) {
+      return avecCode(await sb.rpc("terminer_import", { p_import: id }));
+    },
+    async importAnnuler(id, { essai = false } = {}) {
+      if (!essai) catalogueAChange = true;
+      return avecCode(await sb.rpc("annuler_import", { p_import: id, p_essai: essai }));
+    },
+    async imports(entiteId) {
+      const { data, error } = await sb.from("imports").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(20);
+      if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return null;
+      return verifie({ data, error });
+    },
   };
+}
+
+// Import de tableurs (29.11.2026) : comme verifie(), le code SQL de l'erreur en plus (42501 : refus de droit).
+function avecCode({ data, error }) {
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return data;
 }

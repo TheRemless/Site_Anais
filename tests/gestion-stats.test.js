@@ -10,7 +10,7 @@ const defauts = () => import("../src/gestion/js/defauts.mjs");
 const JOUR = "2026-11-11";
 
 async function demoFaits(nets = true, slug = "excursions", debut = "2025-10-01") {
-  const { donneesDemo } = await defauts();
+  const { donneesDemo } = await import("../src/gestion/js/demo-anais.mjs");
   const { ajouterJours } = await base();
   const { faitsLocal } = await ana();
   const d = donneesDemo(JOUR, ajouterJours);

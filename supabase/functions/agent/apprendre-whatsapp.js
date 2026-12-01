@@ -27,6 +27,7 @@ import { nomsABloquer } from "./apporteur.js";
 import { CONTACTS_NOMMES } from "./whatsapp-lecture.js";
 import { montantsDe } from "./apprentissages.js";
 import { avecAutomatique } from "../whatsapp/automatique.js";
+import { lireOption } from "../_socle/options.js";
 
 export const FENETRE_APPRENDRE_MS = 2 * 3600 * 1000;
 // Un vrai message : au moins 12 lettres (un « ❤️ », un « ok » ou une photo ne remplacent pas une réponse).
@@ -164,6 +165,9 @@ export function apprendreEnFond(db, conversationId, messageId, options = {}) {
 // Réception et agent relus à chaque fois : une lecture impossible ferme. Rend la carte des agents allumés (entreprise → vrai), ou null si
 // l'IA est fermée pour cette conversation.
 async function agentsOuverts(db, conv) {
+  // Option « assistant » de l'organisation (lot L8, migration 162) : sans elle, aucun apprentissage. Lecture en échec : fermé.
+  const option = await lireOption(db, conv.organisation_id, "assistant");
+  if (!option.ok || !option.active) return null;
   const [recep, ents] = await Promise.all([
     db.from("whatsapp_reglages").select("reception_active").eq("organisation_id", conv.organisation_id).maybeSingle(),
     db.from("entites").select("id").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]),

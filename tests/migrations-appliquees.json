@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 29.11.2026, master ebf6dff3.",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 29.11.2026, master 3aee9b49 (seconde mise en ligne : 161, 174, 186).",
  "numeros": [
   2,
   3,
@@ -112,10 +112,13 @@
   158,
   159,
   160,
+  161,
   166,
+  174,
   176,
   177,
-  178
+  178,
+  186
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -278,13 +281,19 @@
   "retour-159-sites.sql": "d666b71c08ae4dd3dde739da2224fcd750ab33d069449b622b699fc279f903d5",
   "migration-160-organisation-de.sql": "709f5a4471cc2fca95d1afdea0410ebecadcdc08e66eaa271a17ff42c6cda434",
   "retour-160-organisation-de.sql": "e437d67b93b465299dcc2df0501401fa4099c8f8f1c8a0ce3cae0a5c0dce3ceb",
+  "migration-161-contexte-contraintes.sql": "be170f37fcb30b95119843baa30a8971a6483e1edbf4fec186e17dcc7def3f20",
+  "retour-161-contexte-contraintes.sql": "b1669b3cc76a0dad1360550f2c96c35a0cc79673f59d8382ad157bad64dc1a56",
   "migration-166-nom-partenaire.sql": "80429d633743ab3f79b16d6daded3ec7ad7aaf2c71a89148428cd2870fa9fcee",
   "retour-166-nom-partenaire.sql": "5b561e2c6776d0bafbb99e487271d0a671a73a096d192a40305c166728e61581",
+  "migration-174-jour-organisation.sql": "76fbd9e6b046fb9717b95304405357d69338ae30a0f864aa4b2780462adb9158",
+  "retour-174-jour-organisation.sql": "4d17541e36521e8c945d40cecbaab1e71e30eb04d5415861bff4ddab2a1da7d6",
   "migration-176-mise-en-route.sql": "7957c7228e53fe2e53c1f6344843b9ee035e2c1eca00c412a802469b2c07248d",
   "retour-176-mise-en-route.sql": "74708b0b8765325094c899b6f11f64795727da0ccf7b0ac2517943c1b81a7b41",
   "migration-177-notifications.sql": "cfa90fc80cc76540414cf1f73cdfbd1fe75831909c1658339ca6f6e221294076",
   "retour-177-notifications.sql": "ac7c9546062c69fb4644c62f4067538553c33a549a85efd386e4c859b3e64777",
   "migration-178-preferences-notifications.sql": "fa66058e64086d42a4cc4227d8ee881021ff704aece2e9c4c63ee3c2b1b31db5",
-  "retour-178-preferences-notifications.sql": "8cbb8767e555b23862832d50b50b83e79c47b9406898ad2b9b4dbff2e3ec607e"
+  "retour-178-preferences-notifications.sql": "8cbb8767e555b23862832d50b50b83e79c47b9406898ad2b9b4dbff2e3ec607e",
+  "migration-186-memoire-assistant.sql": "576ab570a87eaf9bbb1dd0daf11d6de3e9676629268ce7883d53115091846f01",
+  "retour-186-memoire-assistant.sql": "524ded4a2529ba1b6bc79686d657991650e5f82af2efe3251ce89604f97a9496"
  }
 }

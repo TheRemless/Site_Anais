@@ -60,7 +60,7 @@ test("n° 35 : À encaisser sur téléphone, un bouton « … » de 44 px par li
   assert.match(lire("js/views/encaisser-commissions.mjs"), /caseLigne\.classList\.toggle\("coche", input\.checked\);/);
   assert.match(lire("js/views/encaisser-commissions.mjs"), /const classeLigne = corrige \? "enc-dossier avec-plus" : "enc-dossier";/);
   // Le lien du nom garde une cible de 44 px sans agrandir la ligne.
-  assert.match(css, /\.enc-texte a\.enc-client-lien \{ display: inline-flex; align-items: center; align-self: center; min-height: 44px; margin: -10px 0; \}/);
+  assert.match(css, /\.enc-texte a\.enc-client-lien \{ display: inline-flex; align-items: center; align-self: center; min-height: 44px; margin: -12px 0; \}/); // -12 px depuis le pas de 4 px du lot L12 (44 - 20 = 24, la moitié de chaque côté)
   const vue = lire("js/views/encaisser-commissions.mjs");
   assert.match(vue, /geste\(tr\("Ouvrir le dossier"\), \(\) => \(ouvrir\(\), naviguer\(`#\/dossier\/\$\{d\.dossier_id\}`\)\)\)/);
   assert.match(lire("js/i18n-en.mjs"), /"Plus d'actions : \{client\}": "More actions: \{client\}"/);
@@ -100,7 +100,7 @@ test("tableaux larges : sur ordinateur, défilement dans la boîte avec le filet
   const app = lire("js/app.mjs");
   // Plus d'empilement automatique : les lignes empilées restent celles de la coque téléphone (sous 720 px).
   assert.doesNotMatch(css + app, /empile/);
-  assert.match(css, /@media screen and \(min-width: 720px\) and \(max-width: 1100px\) \{ \.tableau th, \.tableau td \{ padding: 10px 8px; \} \}/);
+  assert.match(css, /@media screen and \(min-width: 720px\) and \(max-width: 1100px\) \{ \.tableau th, \.tableau td \{ padding: 12px 8px; \} \}/);
   assert.match(css, /\.tableau-defile\.deborde:not\(\.fin\) \{ -webkit-mask-image:/);
   assert.match(css, /\.tableau-defile:focus-visible \{ outline: 2px solid/);
   assert.match(app, /boite\.setAttribute\("tabindex", "0"\);\s*boite\.setAttribute\("role", "region"\);\s*boite\.setAttribute\("aria-label", tr\("Tableau, défiler horizontalement"\)\);/);

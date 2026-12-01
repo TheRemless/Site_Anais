@@ -181,7 +181,7 @@ test("liste : filtres par entreprise, par mois et par envoi", () => {
 import { TH, MANQUE, remplir } from "../src/gestion/js/fiduciaire-textes.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal } from "../src/gestion/js/fiduciaire-local.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements } from "../src/gestion/js/calc.mjs";
-import { donneesDemo } from "../src/gestion/js/defauts.mjs";
+import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { permissionsDans } from "../src/gestion/js/droits.mjs";
 
 test("textes thaïs : chaque ligne a sa traduction française et les mêmes {variables}", () => {

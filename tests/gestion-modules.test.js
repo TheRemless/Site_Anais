@@ -26,7 +26,8 @@ function ancienne(nom, fonctionnement, modules) {
 
 test("modules : mêmes écrans qu'avant pour ZTP, Secret et Taxi, quels que soient les anciens choix « Écrans »", () => {
   const choix = [{}, { partenaires: false }, { reservations: false }, { messages: false }, { catalogue: false }, { partenaires: null, catalogue: null }, { partenaires: true, catalogue: true }];
-  for (const f of FONC) for (const c of choix) for (const m of MODULES) assert.equal(moduleAllume(m.id, ctx(f, c)), ancienne(m.id, f, c), `${m.id} en ${f} avec ${JSON.stringify(c)}`);
+  // Les modules à option payante (lot L8) n'existaient pas avant : ils ont leurs propres tests (gestion-options-payantes.test.js).
+  for (const f of FONC) for (const c of choix) for (const m of MODULES.filter((x) => !x.option && x.parDefaut !== false)) assert.equal(moduleAllume(m.id, ctx(f, c)), ancienne(m.id, f, c), `${m.id} en ${f} avec ${JSON.stringify(c)}`);
 });
 
 test("modules : le réglage « Écrans » éteint un module, il ne l'ouvre jamais hors de sa façon de travailler", () => {
@@ -51,9 +52,16 @@ test("modules du site : seulement dans une entreprise qui publie sur le site", (
 
 test("Réglages, Écrans : seuls les modules de la façon de travailler, sans la fiduciaire (elle a son propre réglage)", () => {
   const ids = (c) => modulesReglables(c).map((m) => m.id);
-  assert.deepEqual(ids(ctx("sur_mesure")), ["catalogue"]);
-  assert.deepEqual(ids(ctx("excursions", { partenaires: false }, true)), ["partenaires", "trajets", "du", "reservations", "messages", "demandes_site", "bandeau_site"], "Trajets reste proposé quand Partenaires est masqué");
-  assert.deepEqual(ids(ctx("taxi", {}, false)), ["partenaires", "reservations", "messages", "commissions"]);
+  assert.deepEqual(ids(ctx("sur_mesure")), ["catalogue", "salaires"]);
+  assert.deepEqual(ids(ctx("excursions", { partenaires: false }, true)), ["partenaires", "trajets", "du", "reservations", "messages", "demandes_site", "bandeau_site", "salaires"], "Trajets reste proposé quand Partenaires est masqué");
+  assert.deepEqual(ids(ctx("taxi", {}, false)), ["partenaires", "reservations", "messages", "commissions", "salaires"]);
+});
+
+test("un module parDefaut: false reste éteint tant que l'entreprise ne l'allume pas, dans toute façon de travailler", () => {
+  for (const f of FONC) {
+    for (const choix of [{}, { salaires: false }, { salaires: null }, { salaires: "oui" }]) assert.equal(moduleAllume("salaires", ctx(f, choix)), false, `${f} ${JSON.stringify(choix)}`);
+    assert.equal(moduleAllume("salaires", ctx(f, { salaires: true })), true);
+  }
 });
 
 test("chaque écran de module a sa route et passe par ecranDeLEntreprise", () => {

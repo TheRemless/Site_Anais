@@ -1,6 +1,7 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
 import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
+import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
 import { h, champ, modal, confirmer, toast, icone, num } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
@@ -32,11 +33,12 @@ export const voitNets = () => peut("partenaires.nets");
 // `voitNets` reste le droit seul : il ouvre aussi les commissions de Taxi (À encaisser, Commission calculée).
 const voitNetsTarifs = () => voitNets() && !modeTaxi();
 
-// Marge affichée : montant puis pourcentage. Rouge quand nulle ou négative, orange sous 12 %.
+// Marge affichée : montant puis pourcentage. Rouge quand nulle ou négative, orange sous le seuil de l'entreprise (`partenaires.seuil_marge`,
+// lot L7, 12 % par défaut).
 export function margeNoeud(vente, net) {
   const m = marge(vente, net);
   if (!m) return h("span", { class: "sec" }, "—");
-  return h("span", { class: `marge ${m.montant <= 0 ? "marge-nulle" : m.pct < 12 ? "marge-basse" : ""}` }, prix(m.montant), " ", h("span", { class: "tag" }, `${m.pct} %`));
+  return h("span", { class: `marge ${m.montant <= 0 ? "marge-nulle" : m.pct < seuilMarge(reglages()) ? "marge-basse" : ""}` }, prix(m.montant), " ", h("span", { class: "tag" }, `${m.pct} %`));
 }
 
 // `chiffres` (numéro en format international) est dans partenaires-calc ; ré-exporté pour les écrans qui l'importent d'ici.
@@ -570,7 +572,7 @@ export function formulairePartenaire(p, apres) {
         }
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), champ(tr("Nom en thaï"), nomThai), champ(tr("Catégorie"), [categorie, cats]), champ(tr("Groupe"), groupe)),
+    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), champ(tr("Nom en thaï"), nomThai), champ(tr("Catégorie"), categorie), cats, champ(tr("Groupe"), groupe)),
     champ(tr("Rôle"), role),
     apporteur ? h("label", { class: "case", for: "p-apporteur" }, apporteur, tr("Apporteur d'affaires : envoie des clients (travel planner, agence)")) : null,
     h("h3", null, tr("Contact")),
@@ -854,7 +856,7 @@ export function formulairePrestation(x, apres, options = {}) {
         if (res) apres(res);
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champ(tr("Famille"), famille), champ(tr("Groupe"), [groupe, groupes])),
+    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champ(tr("Famille"), famille), champ(tr("Groupe"), groupe), groupes),
     aidePartenaire,
     champ(tr("Libellé"), libelle),
     champ(tr("Libellé en anglais"), libelleEn),

@@ -401,6 +401,9 @@ const JOUR_ORG = {
   emettre_facture_fiduciaire: "migration 174 : date de réception et de l'avoir", annuler_facture_fiduciaire: "migration 174 : date de l'avoir",
   marquer_envoyee_fiduciaire: "migration 174 : borne « dans le futur »", analyse_faits: "migration 174 : jour par défaut",
   tableau_analytique: "migration 174 : jour par défaut", corriger_commission: "migration 174 : jour de réception soldée, plus l'horodatage de la correction",
+  paie_emettre: "migration 212 : bornes de la date de paiement et de la période, jour d'émission",
+  paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
+  envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };
 const INSTANT_RAISONS = {
@@ -410,11 +413,15 @@ const INSTANT_RAISONS = {
   file: "file d'attente technique (reprise, retard de traitement)",
 };
 const INSTANT = {
+  // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
+  banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
+  banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
+  banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   agent_conversation_libre: "verrou", agent_reponses_en_cours: "verrou", archiver_document: "purge", archiver_dossier: "purge", archiver_nets_document: "purge",
   brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",
   noter_agent_message: "verrou", noter_assistant_retouche: "horodatage", noter_hotel_lieu: "horodatage", noter_temps_trajet: "horodatage",
-  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
+  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", noter_telechargement_releve_fiduciaire: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
   proteger_client_corbeille: "purge", purger_agent_apprentissages: "purge", purger_agent_conversations: "purge", purger_agent_fichiers: "purge",
   purger_assistant_journal: "purge", purger_assistant_retouches: "purge", purger_google_agent: "purge", purger_rappels_h1: "purge", purger_rappels_suivi: "purge",
   purger_whatsapp: "purge", purger_whatsapp_propositions: "purge", regler_plafond_assistant: "horodatage", remplacer_agent_conversation: "verrou",
@@ -435,6 +442,14 @@ const INSTANT = {
   agent_brouillon_parti: "verrou", memoire_modifier: "horodatage", memoire_oublier: "purge", purger_agent_memoire_journal: "purge",
   // Rencontre 384 × 385 : purge quotidienne du journal de la mémoire à un an (R385-08, cron-memoire-journal.sql), un instant.
   purger_journal_memoire: "purge",
+  // Import et champs de l'agence (migrations 187 à 189, PR 388) : horodatages d'action en UTC ; controler_champs reconnaît une ligne restaurée
+  // d'une sauvegarde à sa date de création de plus d'une minute (fenêtre par âge, aucun jour lu).
+  annuler_import: "horodatage", controler_champ_definition: "horodatage", controler_champs: "purge", memoriser_correspondance: "horodatage",
+  terminer_import: "horodatage",
+  // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
+  // Salaires (migration 211) : date de modification d'un salarié, en UTC.
+  paie_employe_suivre: "horodatage",
+  deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
 const HORLOGE = /\b(now\s*\(\s*\)|current_timestamp|clock_timestamp\s*\(|statement_timestamp\s*\(|transaction_timestamp\s*\(|localtimestamp|localtime|current_time|current_date|timeofday\s*\()|'now'/i;
@@ -471,6 +486,8 @@ const DYNAMIQUE = {
   sauvegarde_table: "format() sur un nom de schéma et de table (sauvegarde), sans horloge",
   whatsapp_rattacher: "format() sur des noms de table et de colonne (fusion de conversations), sans horloge",
   notifications_reveiller: "PR 382 (migration 177) : texte fixe, le || est dans les paramètres (jeton), sans horloge",
+  purger_champ: "PR 388 (migration 187) : format() sur un nom de table fixe (clients, dossiers ou reservations), sans horloge",
+  fiche_liee: "PR 388 (migration 188) : format() sur une table et une colonne lues dans pg_constraint (clés étrangères), sans horloge",
 };
 const dynNonListees = [...new Set(fns.filter((f) => DYNAMIQUE_RE.test(sansCommentaires(f.def))).map((f) => f.nom))].filter((n) => !DYNAMIQUE[n]);
 ok(dynNonListees.length === 0, "chaque fonction qui exécute du SQL construit est listée avec ce qu'elle construit" + (dynNonListees.length ? " ; manquent : " + dynNonListees.join(", ") : ""));

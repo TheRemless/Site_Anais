@@ -148,7 +148,7 @@ test("R371-07 : champs de recherche, boutons à icône et icône d'explication �
   const css = lire("src/gestion/css/app.css");
   assert.match(css, /\.wa-recherche input\.wa-recherche-champ, \.wa-fil-recherche input\.wa-fil-recherche-champ \{[^}]*min-height: var\(--cible\);/);
   assert.match(css, /\.wa \.bouton-icone \{ min-width: var\(--cible\); min-height: var\(--cible\); \}/);
-  assert.match(css, /\.explication-info \{[^}]*min-width: var\(--cible\); min-height: var\(--cible\); margin-block: -10px;/);
+  assert.match(css, /\.explication-info \{[^}]*min-width: var\(--cible\); min-height: var\(--cible\); margin-block: -12px;/); // pas de 4 px (lot L12) : 44 - 20 = 24, -12 de chaque côté
   assert.doesNotMatch(css.slice(css.indexOf(".wa-recherche {")), /min-height: 40px/);
 });
 
@@ -176,7 +176,7 @@ test("R371-12 : verif-equipe-reglages et verif-partenaires-supprimer comparent l
     const v = lire(f);
     assert.doesNotMatch(v, /TOUTES_PERMISSIONS\.filter\(\(p\) => !p\.startsWith\("whatsapp\."\)\)/, f);
     assert.match(v, /JSON\.stringify\(\[\.\.\.TOUTES_PERMISSIONS\]\.sort\(\)\)/, f);
-    assert.match(v, /1\\d\\d/, `${f} : les migrations 100 et suivantes sont lues`);
+    assert.match(v, /(1|\[12\])\\d\\d/, `${f} : les migrations 100 et suivantes sont lues`);
     assert.match(v, /ok\((migsSuite|migs)\.includes\("migration-146-whatsapp-droits\.sql"\), "la migration 146 est jouée"\);/, f);
   }
 });

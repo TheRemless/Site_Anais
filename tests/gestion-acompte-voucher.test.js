@@ -169,9 +169,9 @@ test("voucher de Secret : chaque voucher imprime SA part ; tout payé : reste 0"
 test("Booking confirmation : déjà payé et reste ; tout payé : « BALANCE TO PAY: 0 », plus de paiement au chauffeur", () => {
   const t = textesVoucher(null);
   const cles = (c) => c.map((x) => `${x.cle}=${x.valeur}`);
-  assert.deepEqual(cles(champsBooking({ montant: 1500, paiement: { statut: "acompte", verse: 500, reste: 1000 }, t })).filter((x) => /PAID|BALANCE/.test(x)), ["ALREADY PAID=500 THB", "BALANCE TO PAY=1'000 THB"]);
-  assert.deepEqual(cles(champsBooking({ montant: 1500, paiement: { statut: "paye", verse: 1500, reste: 0 }, t })).filter((x) => /PAID|BALANCE/.test(x)), ["ALREADY PAID=1'500 THB", "BALANCE TO PAY=0 THB"]);
-  assert.ok(!champsBooking({ montant: 1500, paiement: { statut: "sur_place", verse: null, reste: null }, t }).some((c) => /PAID|BALANCE/.test(c.cle)));
+  assert.deepEqual(cles(champsBooking({ devise: "THB", montant: 1500, paiement: { statut: "acompte", verse: 500, reste: 1000 }, t })).filter((x) => /PAID|BALANCE/.test(x)), ["ALREADY PAID=500 THB", "BALANCE TO PAY=1'000 THB"]);
+  assert.deepEqual(cles(champsBooking({ devise: "THB", montant: 1500, paiement: { statut: "paye", verse: 1500, reste: 0 }, t })).filter((x) => /PAID|BALANCE/.test(x)), ["ALREADY PAID=1'500 THB", "BALANCE TO PAY=0 THB"]);
+  assert.ok(!champsBooking({ devise: "THB", montant: 1500, paiement: { statut: "sur_place", verse: null, reste: null }, t }).some((c) => /PAID|BALANCE/.test(c.cle)));
   assert.ok(t("b_paiement_paye") && t("bs_paiement_paye"));
   assert.ok(!("b_verse_dossier" in Object.fromEntries(GROUPES_BOOKING.flatMap((g) => g.cles))), "plus de montant « pour tout le dossier »");
 });

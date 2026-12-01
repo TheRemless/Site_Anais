@@ -1,6 +1,7 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
+import { blocChampsPropres } from "./champs.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
@@ -551,6 +552,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   majCommission();
   proposerCommission();
   const notes = h("textarea", { id: "r-notes", rows: 2 });
+  // Champs de l'agence (migration 187) : avant les notes internes, seulement si l'organisation en a.
+  const propresR = blocChampsPropres("reservation", r, { ancre: notes });
   notes.value = r.notes || "";
   // Ce qui figure sur le voucher et que la réservation seule ne dit pas.
   const dt = r.details || {};
@@ -711,12 +714,14 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
             erreurChamp(champSieges, tr("Plus de sièges que d'enfants et de bébés : vérifiez, puis enregistrez de nouveau pour confirmer."));
           }
         }
+        propresR.verifier();
         if (focusPremiereErreur(e.target)) return;
         if (blocOptions && blocOptions.erreur()) return toast(blocOptions.erreur(), true);
         const tarifPrestation = tarif.value.startsWith("p:") ? tarif.value.slice(2) : null;
         const tarifTrajet = tarif.value.startsWith("t:") ? tarif.value.slice(2) : null;
         const tarifChange = tarifTouche && ((tarifPrestation || null) !== (r.prestation_id || null) || (tarifTrajet || null) !== (r.trajet_id || null));
         const valeurs = { ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), libelle: libelle.value.trim(), partenaire_id: partenaire.value || null, date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, bebes: nb(bebes.value) || 0 }, statut: statut.value, reference_partenaire: reference.value.trim(), montant_vente: nb(vente.value), paye_sur_place: estSurPlace(), notes: notes.value.trim(), details: details() };
+        Object.assign(valeurs, propresR.valeurs());
         // Service sans ligne de facture (ajouté par carte) : ses options vont sur la réservation, leur prix est déjà dans « Vendu au client ».
         const optionsDetails = blocOptions ? blocOptions.detailsOptions() : null;
         if (optionsDetails) valeurs.details = { ...valeurs.details, options: optionsDetails };

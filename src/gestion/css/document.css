@@ -50,6 +50,9 @@
 
 .sheet .lignes { padding: 3.5mm 0 2.5mm; }
 .sheet .lignes.sous { padding: 2.5mm 0 3mm; }
+/* Le document ne suit pas l'interface : la marge haute venait de la classe .sous de app.css (6 px). Figée ici depuis que l'interface
+   passe au pas de 4 px (lot L12, R389-01), pour que la facture imprimée et le PDF ne bougent pas d'un pixel. */
+.sheet .lignes.sous { margin-top: 6px; }
 .sheet .ligne { padding: 0.45mm 0; }
 .sheet .desc { padding-left: 7.4mm; padding-right: 2mm; }
 .sheet .desc strong { font-weight: 700; font-size: 9.5pt; letter-spacing: 0.1em; }
@@ -133,3 +136,80 @@
 .sheet .place-detail { list-style: none; margin: 1.6mm 0 0; padding: 0 6.5mm 0 0; font-size: 8.4pt; color: #3a4a4c; }
 .sheet .place-detail li { display: flex; justify-content: flex-end; gap: 6mm; line-height: 4.6mm; }
 .sheet .place-detail li span:last-child { min-width: 28mm; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Fiche de salaire (module Salaires, 01.12.2026, salaires-document.mjs) : la feuille des factures ci-dessus, avec ses ajouts. */
+.sheet.paie { font-variant-numeric: lining-nums; }
+/* Le montant porte la devise et deux décimales : la colonne des factures (26 mm) est trop étroite pour lui. */
+.sheet.paie .bandeau,
+.sheet.paie .ligne { grid-template-columns: minmax(0, 1fr) 44mm; }
+/* Le type de document suit le flux : un titre long (réglable) passe à la ligne et pousse la suite, il ne la recouvre jamais. */
+.sheet.paie .sheet-tete { height: auto; padding: 38mm 15mm 8mm; }
+.sheet.paie .sheet-tete.centre { padding-top: 40mm; }
+.sheet.paie .sheet-tete .sheet-type-texte { position: static; min-height: 14.5mm; margin: 0 -3mm; line-height: 1.25; }
+.sheet.paie .sheet-tete.centre .sheet-type-texte { min-height: 14mm; font-size: 20pt; }
+.paie-parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10mm; align-items: start; }
+.sheet.paie .sheet-emetteur,
+.sheet.paie .sheet-client { position: static; overflow-wrap: anywhere; }
+.sheet.paie .sheet-emetteur p,
+.sheet.paie .sheet-client p { letter-spacing: 0.1em; line-height: 4.8mm; }
+.sheet.paie .sheet-refdate { position: static; margin-top: 5mm; }
+/* « etiquette » est aussi une classe de l'outil (app.css) : la taille de la feuille est rappelée. */
+.sheet.paie .sheet-client .etiquette { margin: 0; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.142em; color: var(--teal); }
+.sheet.paie .conditions { margin-top: 9mm; }
+.sheet.paie .conditions .cloture { margin-top: 2.4mm; }
+.paie-signatures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8mm; margin: 5mm -3mm 6mm -6mm; font-size: 8pt; line-height: 3.9mm; }
+.paie-trait { display: block; height: 14mm; border-bottom: 0.25mm solid #000; margin-bottom: 1.8mm; }
+.paie-role { color: var(--teal); font-weight: 700; letter-spacing: 0.1em; }
+.paie-date { color: var(--gris); }
+.sheet.paie .sheet-pied.email { grid-template-columns: 1fr 1fr; gap: 0 8mm; }
+.sheet.paie .sheet-pied.email.seul { display: block; }
+.sheet.paie .sheet-pied.seul .pied-col p { margin-left: 0; text-align: center; }
+.sheet.paie .sheet-pied p { letter-spacing: 0.08em; }
+.sheet.paie .sheet-pied .pied-note p { letter-spacing: 0.02em; line-height: 3.4mm; }
+.paie-filigrane { position: absolute; left: 0; right: 0; top: 130mm; text-align: center; transform: rotate(-24deg); color: rgba(162, 47, 47, 0.28); font-size: 64pt; font-weight: 700; letter-spacing: 0.12em; pointer-events: none; z-index: 2; }
+
+/* Pages du PDF, composées hors écran : A4 en paysage à 96 dpi (releves-pdf.mjs). Montserrat a des chiffres alignés, lisibles dans l'image. */
+.hote-releves { position: absolute; left: -10000px; top: 0; width: 1123px; }
+.rel-page { position: relative; width: 1123px; height: 794px; padding: 40px 40px 48px; overflow: hidden; background: #fff; color: #1f2a2a; font-family: "Montserrat", sans-serif; font-size: 11px; line-height: 1.35; }
+.rel-page .rel-corps { height: 100%; overflow: hidden; }
+.rel-page .rel-pied { position: absolute; right: 40px; bottom: 20px; font-size: 9px; color: #4d5b5b; }
+.rel-page h1 { margin: 0; font-size: 20px; line-height: 1.2; }
+.rel-page h2 { margin: 16px 0 8px; font-size: 13px; }
+.rel-page p { margin: 4px 0; font-size: 11px; }
+.rel-page small { display: block; font-size: 8.5px; font-weight: 400; color: #4d5b5b; }
+.rel-page .rel-tete { display: grid; grid-template-columns: 1fr auto; gap: 12px 40px; margin-bottom: 16px; }
+.rel-page .rel-emetteur { font-size: 10px; }
+.rel-page .rel-emetteur strong { display: block; font-size: 14px; }
+.rel-page .rel-titre { text-align: right; }
+.rel-page .rel-periode { font-size: 14px; font-weight: 700; }
+.rel-page .rel-mention { color: #4d5b5b; }
+.rel-page .rel-partenaire { grid-column: 1 / -1; padding: 8px 12px; border-left: 4px solid #086b6b; background: #f5f8f8; }
+.rel-page .rel-partenaire span { font-size: 9px; color: #4d5b5b; }
+.rel-page .rel-partenaire strong { display: block; font-size: 14px; }
+.rel-page .rel-suite { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #1f2a2a; }
+.rel-page .rel-revision { margin: 0 0 12px; padding: 8px 12px; border: 1px solid #8a5d00; background: #fff4d6; font-weight: 700; }
+.rel-page table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.rel-page th { padding: 4px 4px 8px; border-bottom: 1.5px solid #1f2a2a; text-align: left; vertical-align: bottom; font-size: 9.5px; }
+.rel-page td { padding: 4px 4px 8px; border-bottom: 1px solid #d6e0e0; vertical-align: top; font-size: 10px; overflow-wrap: anywhere; }
+.rel-page .pc-num { width: 88px; text-align: right; }
+.rel-page .pc-date { width: 76px; }
+.rel-page .pc-num.pc-court { width: 64px; }
+.rel-page .pc-ref { width: 90px; }
+.rel-page .pc-factures { width: 170px; }
+.rel-page .rel-pf { display: flex; justify-content: space-between; gap: 8px; }
+.rel-page .rel-pf span:first-child { font-weight: 600; white-space: nowrap; }
+.rel-page .rel-client { color: #4d5b5b; }
+.rel-page .rel-pnote { margin: 2px 0 0; font-size: 8.5px; color: #6b4600; font-weight: 600; }
+.rel-page tr.rel-grise td { color: #4d5b5b; }
+.rel-page .rel-synthese th.pc-service, .rel-page .rel-synthese td.pc-service { width: 260px; }
+.rel-page .rel-synthese .pc-ref { width: 70px; }
+.rel-page tr.rel-total td { border-top: 1.5px solid #1f2a2a; border-bottom: 0; font-weight: 700; }
+.rel-page .rel-table-changements th.pc-ref { width: 100px; }
+.rel-page .rel-totaux { margin-top: 16px; }
+.rel-page .rel-chiffres { display: flex; gap: 8px; margin-bottom: 8px; }
+.rel-page .rel-chiffre { flex: 1; padding: 8px; border: 1px solid #d6e0e0; }
+.rel-page .rel-chiffre span { display: block; font-size: 9px; color: #4d5b5b; }
+.rel-page .rel-chiffre strong { display: block; margin-top: 2px; font-size: 14px; }
+.rel-page .rel-chiffre strong small { display: inline; }
+.rel-page .rel-chiffre.fort { border: 2px solid #086b6b; background: #e2f1f1; }
+.rel-page .rel-alerte { margin: 4px 0; padding: 0; background: none; color: #6b4600; font-weight: 700; }

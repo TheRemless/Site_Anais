@@ -3,7 +3,8 @@
 // Rien n'est inventé : un prix vient d'une ligne de la base, et sans correspondance on propose seulement de chercher à la main.
 import { sansAccents, trajetDisponible, libelleUnite, libelleClient, personnesSupplementaires, prefixeProgramme, proposable, quantiteParDefaut, nettoyerTelephone } from "./partenaires-calc.mjs";
 import { dateTexte, personnesTexte, notePasseport } from "./operations-calc.mjs";
-import { LIGNE_SITE, dureeSite, lireRetourDepartLibre, phraseProgramme } from "./trajet-calc.mjs";
+import { nombreTexte } from "./calc.mjs";
+import { LIGNE_SITE, dureeSite, lireRetourDepartLibre, phraseProgramme, reglerIleBase } from "./trajet-calc.mjs";
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { PRODUITS_CARNET, EXTRAS_DU_SITE, guideDeSortie, extrasDuGuide } from "./carnet-produits.mjs";
 import { carnetDuMessage, refDeLaPage } from "./carnet-colle.mjs";
@@ -296,7 +297,9 @@ const MAJ = "A-ZÀ-ÖØ-Ý";
 const MOT_NOM = `[${MAJ}][\\p{L}'’-]+`;
 // Mots qui ouvrent une phrase avec une majuscule sans faire partie d'un nom d'hôtel (« Pickup Lanta Sand Resort », « The Sea Breeze Bungalows »).
 const DEBUTS_PHRASE = /^(?:hi|hello|hey|dear|we|our|my|the|at|from|in|to|near|pickup|pick|staying|stay|please|also|and|then|bonjour|nous|notre|le|la|au|chez|dans)$/i;
-const NON_NOMS = /^(merci|thanks?|thank|hello|hi|hey|bonjour|bonsoir|salut|cordialement|regards|best|cheers|hotel|hôtel|resort|villa|bungalow|koh|phuket|krabi|lanta)\b/i;
+// Les mots du lieu de base de l'entreprise (reglerLieuBase) ne font pas non plus un nom d'hôtel (GE-2).
+const NON_NOMS_FIXES = /^(merci|thanks?|thank|hello|hi|hey|bonjour|bonsoir|salut|cordialement|regards|best|cheers|hotel|hôtel|resort|villa|bungalow)\b/i;
+const NON_NOMS = { test: (x) => NON_NOMS_FIXES.test(x) || motDeBase(sansAcc(String(x).trim()).split(/[\s,.!?]+/)[0] || "") };
 
 // Heure citée dans une phrase : « 9am », « 9 am », « 9.30am », « 9:30 pm », « 21h », « 21h30 », « 14:45 ». Un nombre sans marqueur (« at 9 », « 22.11 »,
 // « 10 adults », une date) n'est jamais une heure.
@@ -392,7 +395,7 @@ const MOTS_QUARTIER = /\b(?:old town|town|village|market|beach|bay|centre|center
 function lieuSansHebergement(nom, motsHebergement) {
   if (new RegExp(`\\b(?:${motsHebergement})\\b`, "i").test(nom)) return false;
   const premier = sansAcc(nom).split(/\s+/)[0];
-  return premier === "koh" || premier === "ko" || premier === "lanta" || MOTS_QUARTIER.test(nom);
+  return motDeBase(premier) || MOTS_QUARTIER.test(nom);
 }
 
 // Mode et véhicule cités dans une phrase (« private », « join-in », « taxi », « speedboat »).
@@ -669,8 +672,16 @@ export function lireTrajetsLibres(texte) {
   return un.pickup || un.dropoff ? [un] : [];
 }
 
-// Koh Lanta est le point de départ implicite d'un transfert (« un taxi vers l'aéroport de Phuket ») : ces mots ne sont pas exigés dans la phrase.
-const MAISON = new Set(["koh", "lanta", "ko"]);
+// Le lieu de base de l'entreprise (réglage assistant_voix.lieu, lot L7, GE-1) est le point de départ implicite d'un transfert (« un taxi vers
+// l'aéroport ») : ses mots ne sont pas exigés dans la phrase. Posé par etat.mjs à chaque changement d'entreprise (reglerLieuBase) ; sans
+// lieu réglé, aucun bout n'est sous-entendu. « Koh » et « Ko » s'écrivent l'un pour l'autre.
+let MAISON = new Set();
+export function reglerLieuBase(lieu) {
+  const m = mots(String(lieu || "").replace(/\s*\([^)]*\)\s*$/, ""));
+  MAISON = new Set(m.some((w) => w === "koh" || w === "ko") ? [...m, "koh", "ko"] : m);
+  reglerIleBase(lieu);
+}
+const motDeBase = (w) => MAISON.has(w);
 const estMaison = (lieu) => mots(lieu).length > 0 && mots(lieu).every((w) => MAISON.has(w));
 const recouvrementSansMaison = (lib, texte) => {
   const utiles = mots(lib).filter((w) => !MAISON.has(w));
@@ -966,11 +977,11 @@ export function langueDuMessage(texte) {
   return fr > en ? "fr" : "en";
 }
 
-const nombreLangue = (n, langue) => (langue === "fr" ? new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(n).replace(/[  ]/g, " ") : nombre(n));
+const nombreLangue = (n, langue) => nombreTexte(n, langue === "fr" ? "fr" : "en");
 
 // Variables du modèle « réponse au client » : un seul message qui reprend chaque service avec SA date, son prix, et le total. Tout est dans la langue
 // demandée, un prix ou une date inconnus sont dits en toutes lettres, jamais laissés vides. `services` : [{ offre, phrase, date, adultes, enfants, bebes }].
-export function varsReponse({ d, services, devise = "THB", langue = "en", entreprise = {}, partenaireDe = () => null, destinations = [] }) {
+export function varsReponse({ d, services, devise = "", langue = "en", entreprise = {}, partenaireDe = () => null, destinations = [] }) {
   const fr = langue === "fr";
   const prenom = prenomDe(d.nom);
   let total = 0;
@@ -1507,10 +1518,10 @@ export function proposerOffres(d, { prestations = [], trajets = [], nomPartenair
 
 // ---- Réponse au client ---------------------------------------------------------------------------------------------
 const prenomDe = (nom) => (nom || "").trim().split(/\s+/)[0] || "";
-const nombre = (n) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
+const nombre = (n) => nombreTexte(n, "en");
 
 // Texte anglais à envoyer au client : ce qui a été demandé, le prix de la base, et la question de la réservation. Rien d'autre.
-export function reponsePrix(d, offre, { devise = "THB", partenaire = null, destinations = [] } = {}) {
+export function reponsePrix(d, offre, { devise = "", partenaire = null, destinations = [] } = {}) {
   const prenom = prenomDe(d.nom);
   const lignes = [`Hello${prenom ? ` ${prenom}` : ""},`, ""];
   lignes.push(offre.titre);

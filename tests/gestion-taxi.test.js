@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estTaxi, lignesSurPlace, dateBookingTexte, dateBooking, heureBooking, passagersBooking, prixBooking, champsBooking, commissionsADemander, commissionsParChauffeur, ligneCommission, varsCommissions, JOURS_COMMISSION, valeursCommission, PIED_BOOKING, lignesEnPlus } from "../src/gestion/js/taxi-calc.mjs";
+import { textesVoucher } from "../src/gestion/js/textes-voucher.mjs";
 import { MESSAGES_TAXI, MESSAGES_DEFAUT, MESSAGES_VOUCHER_EXCURSIONS, messagesDefautPour, completerReglages } from "../src/gestion/js/defauts.mjs";
 
 test("mode taxi : réglé par l'entreprise, toutes les lignes payées au chauffeur", () => {
@@ -32,7 +33,7 @@ test("Booking confirmation : date, heure, passagers et prix comme sur le modèle
   assert.equal(prixBooking(2700, "THB"), "2'700 THB (all fees included)");
   assert.equal(prixBooking(15000.5, "THB"), "15'000.50 THB (all fees included)");
   assert.equal(prixBooking(null), "", "sans prix, la ligne reste à remplir");
-  const champs = champsBooking({ nom: "Maxime Kremer", date: "2026-11-12", pickup: "Venice Krabi Villa Resort", heure: "11:00", dropoff: "Moonlight Bay Resort", personnes: { adultes: 4 }, bagages: "oui", montant: 2700 });
+  const champs = champsBooking({ devise: "THB", nom: "Maxime Kremer", date: "2026-11-12", pickup: "Venice Krabi Villa Resort", heure: "11:00", dropoff: "Moonlight Bay Resort", personnes: { adultes: 4 }, bagages: "oui", montant: 2700 });
   assert.deepEqual(champs.map((c) => [c.cle, c.valeur]), [
     ["NAME", "Maxime Kremer"],
     ["DATE", "November 12th 2026"],
@@ -43,7 +44,10 @@ test("Booking confirmation : date, heure, passagers et prix comme sur le modèle
     ["LUGGAGE", "Yes"],
     ["TOTAL PRICE", "2'700 THB (all fees included)"],
   ]);
-  assert.match(PIED_BOOKING.paiement_wise, /Wise with a 3% fee/);
+  // Lot L7 : le défaut est neutre ; la phrase Wise de Zwald vit dans ses réglages (migration 190) et dans HISTORIQUE_190 avant la reprise.
+  assert.doesNotMatch(PIED_BOOKING.paiement_wise, /Wise/);
+  assert.match(textesVoucher({ fonctionnement: "taxi" })("b_paiement_wise"), /Wise with a 3% fee/, "avant la reprise : le texte d'avant");
+  assert.doesNotMatch(textesVoucher({ fonctionnement: "taxi", documents: { langue: "en" } })("b_paiement_wise"), /Wise/, "entreprise reprise sans texte saisi : le défaut neutre");
 });
 
 test("commissions à demander : toute course passée sans commission sur 14 jours, saisies d'hier gardées, annulées écartées", () => {
@@ -108,12 +112,16 @@ test("messages de Taxi : les deux textes de Jérémy mot pour mot, messages à M
   }
   assert.ok(!MESSAGES_TAXI.some((m) => m.langue === "fr"), "pas de français pour Taxi");
   assert.equal(new Set(MESSAGES_TAXI.map((m) => m.id)).size, MESSAGES_TAXI.length);
-  assert.deepEqual(messagesDefautPour({ fonctionnement: "taxi" }).map((m) => m.id), [...MESSAGES_TAXI.map((m) => m.id), "reponse-en"], "plus la réponse à une demande");
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "taxi", options: { thai: true } }).map((m) => m.id), [...MESSAGES_TAXI.map((m) => m.id), "reponse-en"], "plus la réponse à une demande");
+  // Lot L3 : les messages thaïs ne sont proposés qu'à une entreprise qui a allumé les textes thaïs (Zwald par la reprise).
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "taxi" }).map((m) => m.id), [...MESSAGES_TAXI.filter((m) => m.langue !== "th").map((m) => m.id), "reponse-en"]);
   // Secret écrit à ses clients en anglais seulement : aucun modèle français par défaut. ZTP garde les modèles généraux.
   // Plus le message sous le voucher (22.11.2026, MESSAGES_VOUCHER_EXCURSIONS), propre aux excursions.
-  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions" }), [...MESSAGES_DEFAUT.filter((m) => m.langue !== "fr"), ...MESSAGES_VOUCHER_EXCURSIONS]);
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions", options: { thai: true } }), [...MESSAGES_DEFAUT.filter((m) => m.langue !== "fr"), ...MESSAGES_VOUCHER_EXCURSIONS]);
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions" }), [...MESSAGES_DEFAUT.filter((m) => m.langue === "en"), ...MESSAGES_VOUCHER_EXCURSIONS], "sans textes thaïs allumés");
   assert.ok(!messagesDefautPour({ fonctionnement: "excursions" }).some((m) => m.langue === "fr"));
-  assert.equal(messagesDefautPour({ fonctionnement: "sur_mesure" }), MESSAGES_DEFAUT);
+  assert.equal(messagesDefautPour({ fonctionnement: "sur_mesure", options: { thai: true } }), MESSAGES_DEFAUT);
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "sur_mesure" }), MESSAGES_DEFAUT.filter((m) => m.langue !== "th"));
 });
 
 test("prix interne d'une course : il suit la date, le prix et le paiement au chauffeur, sans toucher au reste", async () => {
@@ -185,9 +193,9 @@ test("LUGGAGE (18.11.2026) : sur sa propre ligne sous PASSENGERS, seulement s'il
   assert.equal(bagagesBooking("2 big bags"), "2 big bags");
   for (const rien of ["", "0", "no", "none", null, undefined]) assert.equal(bagagesBooking(rien), "", String(rien));
   const base = { nom: "Varrin", date: "2026-12-25", pickup: "Suvarnabhumi Airport", heure: "10:05", dropoff: "Miami Hotel", personnes: { adultes: 2, enfants: 1 }, sieges: 1, montant: 700 };
-  const avec = champsBooking({ ...base, bagages: "3", remarques: "Gate 3" }).map((c) => c.cle);
+  const avec = champsBooking({ devise: "THB", ...base, bagages: "3", remarques: "Gate 3" }).map((c) => c.cle);
   assert.deepEqual(avec, ["NAME", "DATE", "PICK UP LOCATION", "PICK UP TIME", "DROP OFF LOCATION", "PASSENGERS", "LUGGAGE", "TOTAL PRICE", "REMARKS"]);
-  const sans = champsBooking({ ...base, bagages: "" });
+  const sans = champsBooking({ devise: "THB", ...base, bagages: "" });
   assert.ok(!sans.some((c) => c.cle === "LUGGAGE"));
   assert.equal(sans.find((c) => c.cle === "PASSENGERS").valeur, "2 adults, 1 child (1 child seat)");
   assert.ok(!sans.some((c) => /luggage/i.test(c.valeur)), "jamais « no luggage »");

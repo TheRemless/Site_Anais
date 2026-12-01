@@ -3,8 +3,9 @@
 
 import { langueActive, N_ } from "./i18n.mjs";
 import { chiffres, estLigneSupplement, estLigneOption, ligneOption, prefixeProgramme, libelleClient, libelleUnite, quantiteParDefaut } from "./partenaires-calc.mjs";
-import { SUR_PLACE, CHEZ_NOUS, modeReglement, montantLigne } from "./calc.mjs";
+import { SUR_PLACE, CHEZ_NOUS, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
+import { langueDocuments } from "./documents-reglages-calc.mjs";
 import { estRetourDepart, trajetPourChauffeur, DROPOFF_RETOUR } from "./trajet-calc.mjs";
 import { siegesLus, siegesAnglais } from "./sieges-calc.mjs";
 
@@ -151,9 +152,9 @@ export function dateTexte(iso, langue = langueActive()) {
   return langue === "en" ? `${j} ${MOIS_EN[m - 1]} ${a}` : `${j} ${MOIS_FR[m - 1]} ${a}`;
 }
 
-// Langue de ce que voit le client : l'anglais en excursions (Secret) et en taxi, toujours ; le français en voyages sur mesure (ZTP).
-// Déduite du mode de l'entreprise, jamais du libellé de la facture.
-export const langueClient = (regl) => (regl && (regl.fonctionnement === "excursions" || estTaxi(regl)) ? "en" : "fr");
+// Langue de ce que voit le client : la langue des documents de l'entreprise (réglage `documents.langue`, lot L7), jamais déduite du
+// libellé de la facture.
+export const langueClient = (regl) => langueDocuments(regl);
 
 // Remplit les {variables} d'un gabarit ; une variable inconnue reste telle quelle, une variable vide disparaît.
 export function remplirGabarit(texte, vars = {}) {
@@ -235,7 +236,7 @@ export function variablesMessage({ reservation = {}, client = {}, dossier = {}, 
     // Taxi : lieu de dépose et prix de la course (payé au chauffeur), tels que saisis sur la réservation.
     // Retour au point de départ (16.11.2026) : pas de dépose, on le dit plutôt que de laisser un blanc.
     dropoff: estRetourDepart(reservation) ? DROPOFF_RETOUR[langue] || DROPOFF_RETOUR.en : libelleClient(((reservation.details || {}).drop_off) || ""),
-    prix: reservation.montant_vente === null || reservation.montant_vente === undefined || reservation.montant_vente === "" ? "" : `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(Number(reservation.montant_vente))} ${entreprise.devise || "THB"}`,
+    prix: reservation.montant_vente === null || reservation.montant_vente === undefined || reservation.montant_vente === "" ? "" : [nombreTexte(Number(reservation.montant_vente)), entreprise.devise].filter(Boolean).join(" "),
     reference: reservation.reference_partenaire || dossier.ref || "",
     entreprise: entreprise.nom || "",
     telephone: entreprise.telephone || "",
@@ -1291,7 +1292,7 @@ export function nomFichierVoucher(numero, nomClient, { taxi = false } = {}) {
 export function messageVoucher({ pour = "client", prenom = "", montant = null, devise = "", gabarit = "", vars = {} }) {
   if (pour === "partenaire") {
     if (montant === null || montant === undefined || montant === "") return "";
-    const nombre = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(Number(montant));
+    const nombre = nombreTexte(Number(montant), "en");
     return `Price the guest pays: ${devise ? `${devise} ` : ""}${nombre}`;
   }
   const rempli = gabarit ? remplirGabarit(gabarit, { prenom, ...vars }) : "";

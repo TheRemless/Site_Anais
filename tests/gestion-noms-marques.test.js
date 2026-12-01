@@ -143,7 +143,10 @@ test("messages types : défauts neutres, ceux d'Anaïs enregistrés chez elle mo
   const { MESSAGES_TAXI, MESSAGES_DEFAUT } = await js("defauts.mjs");
   // Taxi : la marque devient {entreprise}, et la signature perd « by Mr. Brown » (Taxi d'Anaïs a ses messages enregistrés en base).
   const conf = AVANT.messagesTaxi.find((m) => m.id === "taxi-confirmation-en");
-  assert.equal(MESSAGES_TAXI.find((m) => m.id === conf.id).corps.replaceAll("{entreprise}", "VIP TAXI LANTA"), conf.corps);
+  // Lot L3 : la phrase Wise (3 %) est une règle de Zwald, gardée dans la démo d'Anaïs ; le défaut d'une agence neuve ne la porte plus.
+  const { MESSAGES_TAXI_ANAIS } = await js("demo-anais.mjs");
+  assert.equal(MESSAGES_TAXI_ANAIS.find((m) => m.id === conf.id).corps.replaceAll("{entreprise}", "VIP TAXI LANTA"), conf.corps);
+  assert.ok(!/Wise|3%/.test(MESSAGES_TAXI.find((m) => m.id === conf.id).corps), "aucun moyen de paiement à l'avance dans le défaut");
   const avis = AVANT.messagesTaxi.find((m) => m.id === "taxi-avis-en");
   assert.equal(MESSAGES_TAXI.find((m) => m.id === avis.id).corps.replace(/\{entreprise\}$/, "{entreprise} by Mr. Brown").replaceAll("{entreprise}", "VIP TAXI LANTA"), avis.corps);
   assert.ok(!MESSAGES_TAXI.concat(MESSAGES_DEFAUT).some((m) => NOMS_ANAIS.test(m.corps) || /Mr\. Brown/.test(m.corps)), "aucun nom d'Anaïs ni de partenaire dans les défauts");
