@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417).",
  "numeros": [
   2,
   3,
@@ -138,7 +138,9 @@
   207,
   211,
   212,
-  213
+  213,
+  214,
+  215
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -354,6 +356,10 @@
   "migration-212-salaires-emettre.sql": "eec6fb78631786f9cd9e79a56fa04d48be1f9d6e067e1d42a4f20e2c61c19b18",
   "retour-212-salaires-emettre.sql": "268c0eeb7a576a0f1df36fd43a7679b250bc1576d4771a95fa5aee7a13ee68d5",
   "migration-213-banque-masque-salaires.sql": "1962c9dcf54a78e7c8222574178557c1a92daa13efce7c4d4429b9f06d4b7486",
-  "retour-213-banque-masque-salaires.sql": "308851d1e943354a35288036b7da45ec8b457e9d51233bb3657307298356f96d"
+  "retour-213-banque-masque-salaires.sql": "308851d1e943354a35288036b7da45ec8b457e9d51233bb3657307298356f96d",
+  "migration-214-banque-entreprise-des-propositions.sql": "a7e7be41250f782d0a9516b649b5220c8b23727dcce8e511defc7f402839cb38",
+  "retour-214-banque-entreprise-des-propositions.sql": "021636c6c7d977a9f090d41769f92d7569ed2ba371a799c987efb3acad7dad18",
+  "migration-215-journaux-archives.sql": "3aeae7cb8e5b8561082cfa4285189d8fd6159c4c98c84c546d6b13ea807b7989",
+  "retour-215-journaux-archives.sql": "b4271701940d43ee25639502a33c0426706e4b39bddaa65e7b9dd2f99bc75fde"
  }
 }
