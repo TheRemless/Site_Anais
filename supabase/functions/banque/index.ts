@@ -280,6 +280,8 @@ Deno.serve(async (req) => {
   }
 
   // ---- Rapprochement --------------------------------------------------------------------------------------------------------------
+  // Sans « salaires.voir », la session ne lit ni les lignes de salaire ni les personnes payées en salaire (migration 213) : elles ne sont
+  // ni proposées ni envoyées à l'IA.
   // Charge ce qu'il faut (avec la session : la personne ne voit que ce qu'elle a le droit de voir), pose les règles du code et, avec
   // avecIa, demande le reste à Claude. Écrit les propositions et les questions (clé de service).
   async function proposer(importId: string, avecIa: boolean): Promise<any> {
@@ -344,7 +346,13 @@ Deno.serve(async (req) => {
       await admin.from("banque_mouvements").update({ statut: "propose" }).eq("organisation_id", compte.organisation_id).in("id", [...new Set(lignes.map((l) => l.mouvement_id))]).eq("statut", "a_expliquer");
     }
     if (ia.questions.length) {
-      await admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "ouverte");
+      // Les questions sur une ligne masquée à cette personne (salaires, migration 213) restent ouvertes pour qui les voit.
+      const masques = await sb.rpc("banque_mouvements_masques");
+      if (masques.error) return { erreur: "base", statut: 500 };
+      const fermeture = admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "ouverte");
+      const aGarder = (masques.data || []) as string[];
+      const fermees = await (aGarder.length ? fermeture.not("mouvements", "ov", `{${aGarder.join(",")}}`) : fermeture);
+      if (fermees.error) return { erreur: "base", statut: 500 };
       const q = await admin.from("banque_questions").insert(ia.questions.map((q: any) => ({ organisation_id: compte.organisation_id, entite_id: compte.entite_id, import_id: importId, mouvements: q.mouvements, question: q.question, choix: q.choix })));
       if (q.error) return { erreur: "base", statut: 500 };
     }

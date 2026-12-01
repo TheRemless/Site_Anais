@@ -30,8 +30,10 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const MIGS = ["migration-211-salaires.sql", "migration-212-salaires-emettre.sql"];
+// La 213 (module Banque) lit les fiches de salaire : elle ne passe qu'après les 211 et 212 (contrôle verif-banque-salaires.mjs).
+const APRES = ["migration-213-banque-masque-salaires.sql"];
 const num = (n) => parseInt(n.split("-")[1], 10);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n) && !MIGS.includes(n)).sort((a, b) => num(a) - num(b));
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n) && !MIGS.includes(n) && !APRES.includes(n)).sort((a, b) => num(a) - num(b));
 for (const f of migrations) await db.exec(lire(f));
 const catalogueAvant = (await db.query("select toutes_permissions() t")).rows[0].t;
 for (const f of MIGS) await db.exec(lire(f));

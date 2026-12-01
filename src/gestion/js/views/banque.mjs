@@ -4,6 +4,7 @@
 // En tête, l'équation du mois : solde de départ + entrées − sorties = solde final, et où en est le rapprochement.
 // Droits : « banque.voir » lit tout ; « banque.rapprocher » importe, valide, répond, tient les dépenses ; « banque.regler » gère les comptes.
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
+// Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213).
 import { etat, peut, naviguer } from "../etat.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
@@ -11,7 +12,7 @@ import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import {
   STATUTS_MOUVEMENT, TYPES_PART, TYPES_ENTREE, TYPES_SORTIE, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
-  lienSalaire, syntheseMois, csvMois, texteControle, moisDecale,
+  lienSalaire, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE,
 } from "../banque-calc.mjs";
 
 const CSS = "css/banque.css";
@@ -49,6 +50,8 @@ export async function vueBanque() {
   if (!peut("banque.voir")) return h("div", { "data-titre": titre }, h("div", { class: "entete" }, h("h1", null, titre)), vide(tr("Accès réservé"), tr("Cet écran demande le droit de voir les relevés bancaires.")));
   const ecrit = peut("banque.rapprocher");
   const regle = peut("banque.regler");
+  const voitSalaires = peut("salaires.voir");
+  const categorieProposee = (c) => voitSalaires || c.cle !== "salaires";
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const moisAvant = moisDecale(aujourdhui().slice(0, 7), -1);
   const ecran = { comptes: null, compteId: params.get("compte") || null, periode: /^\d{4}-\d{2}$/.test(params.get("mois") || "") ? params.get("mois") : moisAvant, onglet: params.get("vue") || "mouvements", filtre: "a_traiter", recherche: "", choisis: new Set(), d: null, occupe: false };
@@ -177,7 +180,7 @@ export async function vueBanque() {
     const filtre = ecran.filtre === "a_traiter" ? "tous" : ecran.filtre;
     let liste = mouvementsFiltres(ecran.d.mouvements, { filtre, recherche: ecran.recherche });
     if (ecran.filtre === "a_traiter") liste = liste.filter((m) => m.statut === "propose" || m.statut === "a_expliquer");
-    const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id))));
+    const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))));
     const filtres = puces({
       libelle: tr("Afficher"),
       valeur: ecran.filtre,
@@ -205,8 +208,10 @@ export async function vueBanque() {
           : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: surs }), (k) => pluriel(k, N_("{n} part validée"), N_("{n} parts validées"))) }, icone("coche"), pluriel(surs.length, N_("Valider la proposition sûre"), N_("Valider les {n} propositions sûres"))),
         h("span", { class: "aide" }, ecran.choisis.size ? tr("Cochées dans la liste.") : tr("Confiance de 80 % ou plus. Les autres se valident une à une.")))
       : null;
-    const relancer = ecrit && (n.a_expliquer > 0)
-      ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), pluriel(n.a_expliquer, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
+    // L'IA ne reçoit pas les lignes masquées.
+    const pourIa = ecran.d.mouvements.filter((m) => m.statut === "a_expliquer" && !m.masque).length;
+    const relancer = ecrit && (pourIa > 0)
+      ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), pluriel(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
       : null;
     return h("div", null, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, relancer), barreLot, zone);
   }
@@ -214,7 +219,8 @@ export async function vueBanque() {
   function ligneMouvement(m, propositions, valides) {
     const entree = m.montant > 0;
     const cp = m.contrepartie || {};
-    const qui = [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || m.description;
+    const agit = ecrit && !m.masque;
+    const qui = m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || m.description;
     const parent = m.frais_de ? ecran.d.mouvements.find((x) => x.id === m.frais_de) : null;
     return h(
       "li",
@@ -223,32 +229,35 @@ export async function vueBanque() {
         "div",
         { class: "banque-mvt-tete" },
         h("time", { class: "banque-mvt-date", datetime: m.date }, formatDate(m.date), h("span", null, m.heure)),
-        h("div", { class: "banque-mvt-quoi" }, h("span", { class: "banque-mvt-qui" }, qui), h("span", { class: "banque-mvt-desc" }, parent ? tr("Frais du virement de {heure}", { heure: parent.heure }) : `${m.code} · ${m.description.replace(/\d{8,}/g, (x) => `…${x.slice(-4)}`)}`)),
+        h("div", { class: "banque-mvt-quoi" }, h("span", { class: "banque-mvt-qui" }, qui), h("span", { class: "banque-mvt-desc" }, m.masque ? `${m.code} · ${tr(DETAIL_SALAIRE)}` : parent ? tr("Frais du virement de {heure}", { heure: parent.heure }) : `${m.code} · ${m.description.replace(/\d{8,}/g, (x) => `…${x.slice(-4)}`)}`)),
         h("span", { class: `banque-mvt-montant ${entree ? "entree" : "sortie"}` }, `${entree ? "+" : "−"} ${argent(Math.abs(m.montant))}`),
         h("span", { class: `banque-statut ${m.statut}` }, tr(STATUTS_MOUVEMENT[m.statut]))
       ),
       valides.length ? blocValide(m, valides) : null,
-      m.statut === "ignore" ? h("p", { class: "banque-note" }, tr("Ignoré"), m.note ? ` : ${m.note}` : "", ecrit ? h("button", { type: "button", class: "lien", onclick: () => agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null) : null,
+      m.statut === "ignore" ? h("p", { class: "banque-note" }, tr("Ignoré"), m.note ? ` : ${m.note}` : "", agit ? h("button", { type: "button", class: "lien", onclick: () => agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null) : null,
       m.statut !== "rapproche" && m.statut !== "ignore" ? propositions.map((p, i) => blocProposition(m, p, i)) : null,
-      ecrit && m.statut === "a_expliquer" && !propositions.length ? h("div", { class: "banque-mvt-actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fenetreClasser(m) }, tr("Expliquer")), h("button", { type: "button", class: "lien", onclick: () => ignorer(m) }, tr("Ignorer"))) : null
+      agit && m.statut === "a_expliquer" && !propositions.length ? h("div", { class: "banque-mvt-actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fenetreClasser(m) }, tr("Expliquer")), h("button", { type: "button", class: "lien", onclick: () => ignorer(m) }, tr("Ignorer"))) : null
     );
   }
 
+  const libellePartVue = (m, r) => (m.masque || (r.libelle_masque && (r.cible === "salaire" || r.categorie === "salaires")) ? tr(DETAIL_SALAIRE) : r.libelle_masque ? tr("Détail réservé à qui voit cette fiche") : r.libelle || "");
+
   function blocValide(m, valides) {
-    const salaire = valides.some((r) => r.cible === "salaire");
+    const salaire = voitSalaires && valides.some((r) => r.cible === "salaire");
     return h(
       "div",
       { class: "banque-explique" },
-      h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${r.libelle_masque ? " masque" : ""}` }, r.libelle_masque ? tr("Détail réservé à qui voit cette fiche") : r.libelle || ""), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
+      h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
         salaire ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0)) }, tr("Créer la fiche de salaire")) : null,
-        ecrit ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer(tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
+        ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer(tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }
 
   function blocProposition(m, p, rang) {
     const origine = { regle: tr("Règle"), contrepartie: tr("Compte connu"), ia: tr("IA"), personne: tr("Saisie") }[p.origine] || p.origine;
-    const coche = ecrit ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
+    const agit = ecrit && !m.masque;
+    const coche = agit ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
       // Une seule proposition cochée par mouvement : deux lots du même mouvement dépasseraient son montant.
       if (e.target.checked) {
         for (const autre of propositionsParMouvement(ecran.d.rapprochements).get(m.id) || []) ecran.choisis.delete(autre.lot);
@@ -260,9 +269,9 @@ export async function vueBanque() {
       "div",
       { class: `banque-proposition${rang ? " autre" : ""}` },
       h("div", { class: "banque-proposition-tete" }, coche, h("span", { class: "banque-origine" }, origine), p.confiance !== null && p.confiance !== undefined ? h("span", { class: `banque-confiance${p.confiance >= 80 ? " forte" : ""}` }, tr("confiance {n} %", { n: p.confiance })) : null),
-      h("ul", null, p.parts.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${r.libelle_masque ? " masque" : ""}` }, r.libelle_masque ? tr("Détail réservé à qui voit cette fiche") : r.libelle || ""), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
+      h("ul", null, p.parts.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       p.raison ? h("p", { class: "banque-raison" }, p.raison) : null,
-      ecrit
+      agit
         ? h("div", { class: "banque-mvt-actions" },
           h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
           h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")),
@@ -282,8 +291,8 @@ export async function vueBanque() {
   // Expliquer à la main : une ou plusieurs parts, validées aussitôt.
   function fenetreClasser(m) {
     const entree = m.montant > 0;
-    const types = entree ? TYPES_ENTREE : TYPES_SORTIE;
-    const cats = ecran.d.categories.filter((c) => c.actif);
+    const types = (entree ? TYPES_ENTREE : TYPES_SORTIE).filter((t) => voitSalaires || t !== "salaire");
+    const cats = ecran.d.categories.filter((c) => c.actif && categorieProposee(c));
     const paiements = entree ? ((etat.db && etat.db.paiements) || []).filter((p) => Number(p.montant) > 0).sort((a, b) => Math.abs(Number(a.montant) - m.montant) - Math.abs(Number(b.montant) - m.montant)).slice(0, 30) : [];
     const dossierRef = (p) => ((etat.db.dossiers || []).find((d) => d.id === p.dossier_id) || {}).ref || "";
     const parts = [];
@@ -400,19 +409,19 @@ export async function vueBanque() {
       deps.length
         ? h("table", { class: "banque-table" },
           h("thead", null, h("tr", null, h("th", null, tr("Date")), h("th", null, tr("Catégorie")), h("th", null, tr("Libellé")), h("th", null, tr("Payé par")), h("th", { class: "num" }, tr("Montant")), h("th", null, h("span", { class: "visuellement-cache" }, tr("Pièce"))))),
-          h("tbody", null, deps.map((x) => h("tr", { tabindex: ecrit ? 0 : null, onclick: ecrit ? () => fenetreDepense(x) : null, onkeydown: ecrit ? (e) => e.key === "Enter" && fenetreDepense(x) : null },
+          h("tbody", null, deps.map((x) => h("tr", { tabindex: ecrit && !x.masque ? 0 : null, onclick: ecrit && !x.masque ? () => fenetreDepense(x) : null, onkeydown: ecrit && !x.masque ? (e) => e.key === "Enter" && fenetreDepense(x) : null },
             h("td", { "data-titre": tr("Date") }, formatDate(x.date)),
             h("td", { "data-titre": tr("Catégorie") }, (cat.get(x.categorie) || {}).libelle || x.categorie),
-            h("td", { "data-titre": tr("Libellé") }, x.libelle, x.fournisseur ? h("span", { class: "aide" }, ` · ${x.fournisseur}`) : null),
+            h("td", { "data-titre": tr("Libellé") }, x.masque ? h("span", { class: "banque-part-libelle masque" }, tr(DETAIL_SALAIRE)) : x.libelle, x.fournisseur ? h("span", { class: "aide" }, ` · ${x.fournisseur}`) : null),
             h("td", { "data-titre": tr("Payé par") }, moyens[x.moyen] || x.moyen),
             h("td", { class: "num", "data-titre": tr("Montant") }, formatMontant(Number(x.montant), x.devise)),
-            h("td", null, x.piece ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Ouvrir la pièce {nom}", { nom: x.piece.nom || "" }), onclick: async (e) => (e.stopPropagation(), window.open(await etat.store.banqueLienPiece(x.piece.chemin), "_blank", "noopener")) }, icone("trombone", 16)) : h("span", { class: "banque-sans-piece", title: tr("Pièce manquante") }, "—"))))))
+            h("td", null, x.piece ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Ouvrir la pièce {nom}", { nom: x.piece.nom || "" }), onclick: async (e) => (e.stopPropagation(), window.open(await etat.store.banqueLienPiece(x.piece.chemin), "_blank", "noopener")) }, icone("trombone", 16)) : x.masque ? null : h("span", { class: "banque-sans-piece", title: tr("Pièce manquante") }, "—"))))))
         : vide(tr("Aucune dépense ce mois-ci"), ecrit ? tr("Ajoutez une dépense payée en espèces, ou validez celles que propose le relevé.") : "")
     );
   }
 
   function fenetreDepense(x = null) {
-    const cats = ecran.d.categories.filter((c) => c.actif || (x && c.cle === x.categorie));
+    const cats = ecran.d.categories.filter((c) => (c.actif && categorieProposee(c)) || (x && c.cle === x.categorie));
     const date = h("input", { type: "date", required: true, value: x ? x.date : aujourdhui() });
     const montant = h("input", { type: "number", inputmode: "decimal", step: "0.01", min: "0.01", required: true, value: x ? x.montant : "" });
     const categorie = h("select", { required: true }, cats.map((c) => h("option", { value: c.cle, selected: x && c.cle === x.categorie }, c.libelle)));

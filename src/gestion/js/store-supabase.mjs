@@ -1471,14 +1471,15 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const [a, m] = periode.split("-").map(Number);
       const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
       const [mv, rp, qs, dp, cats] = await Promise.all([
-        imp ? sb.from("banque_mouvements").select("*").eq("import_id", imp.id).order("rang") : { data: [], error: null },
-        // Par la fonction : libellé et raison masqués à qui ne voit pas la cible (migration 205).
+        // Par les fonctions : les lignes de salaire arrivent avec leur montant sans leur détail à qui n'a pas « salaires.voir » (migration
+        // 213 ; la lecture directe ne les rend pas), libellé et raison masqués à qui ne voit pas la cible (migration 205).
+        imp ? sb.rpc("banque_mouvements_import", { p_import: imp.id }) : { data: [], error: null },
         imp ? sb.rpc("banque_rapprochements_import", { p_import: imp.id }) : { data: [], error: null },
         imp ? sb.from("banque_questions").select("*").eq("import_id", imp.id).order("cree_le") : { data: [], error: null },
-        sb.from("banque_depenses").select("*").eq("entite_id", compte.entite_id).gte("date", debut).lte("date", fin).order("date"),
+        sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
         sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
       ]);
-      return { imports, imp, mouvements: verifie(mv), rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp), categories: verifie(cats) };
+      return { imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats) };
     },
     async banqueRpc(nom, args) {
       if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");

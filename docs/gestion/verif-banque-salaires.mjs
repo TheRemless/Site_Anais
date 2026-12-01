@@ -1,0 +1,258 @@
+// Vérifie la migration 213 (module Banque : les lignes de salaire sans « salaires.voir ») sur un Postgres en mémoire : schema.sql, données
+// de départ, toutes les migrations. Données inventées. Trois comptes dans la même entreprise : « sans » (tous les droits de la banque,
+// pas « salaires.voir »), « avec » (les mêmes et « salaires.voir »), « lecteur » (« banque.voir » seul). Lectures directes (comme l'API),
+// lectures de l'écran, pièces jointes, gestes refusés, relevé annulé puis importé de nouveau, correction d'une fausse proposition,
+// rejeu des migrations 200 à 206 puis 213, retour arrière.
+//   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
+//   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-salaires.mjs
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+const W = process.env.GESTION_SQL || "./";
+let echecs = 0;
+const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
+const harnais = `
+create role anon; create role authenticated; create role service_role bypassrls;
+create schema auth;
+create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now(), raw_user_meta_data jsonb, raw_app_meta_data jsonb, last_sign_in_at timestamptz);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
+grant usage on schema public, auth, storage to authenticated, anon, service_role;
+grant all on all tables in schema storage to authenticated;
+grant execute on function auth.uid() to authenticated, anon, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated;
+`;
+const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
+const NUM = (n) => parseInt(n.split("-")[1]);
+const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
+const MASQUE = "migration-213-banque-masque-salaires.sql";
+const RETOUR = "retour-213-banque-masque-salaires.sql";
+
+const db = new PGlite();
+await db.exec(harnais);
+await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+for (const f of migrations) await db.exec(lire(f));
+await db.exec(lire(MASQUE));
+ok(true, "toutes les migrations passent, et la 213 se rejoue sans erreur");
+
+const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+async function essaie(userId, sql, params = []) {
+  await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
+  catch (e) { return { ok: false, err: e.message, rows: [] }; }
+  finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
+}
+
+// ---- Organisation, comptes --------------------------------------------------------------------------------------------------------
+const Z = (await un("select organisation_editrice() id")).id;
+const SECRET = (await un("select id from entites where organisation_id = $1 and slug = 'secret'", [Z])).id;
+const compte = async (email, permissions, admin = false) => {
+  const id = (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
+  await db.query("update profils set organisation_id = $2, super_admin = $3, actif = true where user_id = $1", [id, Z, admin]);
+  if (permissions) {
+    const r = (await un("insert into roles (entite_id, nom, permissions) values ($1, $2, $3) returning id", [SECRET, email, permissions])).id;
+    await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [id, SECRET, r]);
+  }
+  return id;
+};
+const BANQUE = ["banque.voir", "banque.rapprocher", "banque.regler", "finances.voir"];
+const admin = await compte("admin@essai.local", null, true);
+const sans = await compte("sans@essai.local", BANQUE);
+const avec = await compte("avec@essai.local", [...BANQUE, "salaires.voir"]);
+const lecteur = await compte("lecteur@essai.local", ["banque.voir"]);
+
+const CPT = (await essaie(admin, "select banque_compte_enregistrer($1) id", [{ entite_id: SECRET, numero: "111-1-11111-1", devise: "THB", banque: "Banque Essai", libelle: "Courant" }])).rows[0].id;
+
+// ---- Relevé (clé de service, comme la fonction « banque ») ------------------------------------------------------------------------
+const importer = async (periode, statut = "garde") => (await un(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin, statut)
+  values ($1, $2, $3, $4, 'xls', repeat('a', 64), 10000, 5000, $5) returning id`, [Z, SECRET, CPT, periode, statut])).id;
+let rang = 0;
+const mv = async (imp, montant, description, contrepartie, empreinte = null) => (await un(`insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte)
+  values ($1, $2, $3, $4, $5, '2026-11-25', '10:00', 'IORSWT', $6, $7, 5000, $8, $9) returning id`, [imp, CPT, Z, SECRET, ++rang, description, montant, contrepartie, empreinte || `e${rang}|${description}`])).id;
+const proposer = async (mouvement, cible, montant, extra = {}) => {
+  const lot = (await un("select gen_random_uuid() id")).id;
+  await db.query(`insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, montant, categorie, libelle, raison, apprendre, origine, confiance)
+    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ia', 90)`, [Z, SECRET, mouvement, lot, cible, montant, extra.categorie || "", extra.libelle || "", extra.raison || "", extra.apprendre || {}]);
+  await db.query("update banque_mouvements set statut = 'propose' where id = $1", [mouvement]);
+  return lot;
+};
+
+const IMP = await importer("2026-11");
+const PROPOSE = await mv(IMP, -1000, "TR to 7000000001 PERSONNE UNE", { compte: "7000000001", nom: "PERSONNE UNE" });
+const VALIDE = await mv(IMP, -2000, "TR to 7000000002 PERSONNE DEUX", { compte: "7000000002", nom: "PERSONNE DEUX" });
+const DEPSAL = await mv(IMP, -3000, "TR to 7000000003 PERSONNE TROIS", { compte: "7000000003", nom: "PERSONNE TROIS" });
+const AUTRE = await mv(IMP, -400, "TR to 7000000009 FOURNISSEUR ESSAI", { compte: "7000000009", nom: "FOURNISSEUR ESSAI" });
+const ENTREE = await mv(IMP, 500, "Transfer From Client Essai", { nom: "CLIENT ESSAI" });
+
+const SECRETS = /PERSONNE|700000000[123]|Salaire de|Fin de mois/;
+const LOT = await proposer(PROPOSE, "salaire", 1000, { libelle: "Salaire de Personne Une", raison: "Fin de mois, Personne Une.", apprendre: { genre: "personne", categorie: "salaires", nom: "PERSONNE UNE" } });
+await proposer(AUTRE, "depense", 400, { categorie: "fournitures", libelle: "Papier" });
+let r = await essaie(avec, "select banque_classer($1, $2)", [VALIDE, [{ cible: "salaire", libelle: "Salaire de Personne Deux", apprendre: { genre: "personne", categorie: "salaires" } }]]);
+ok(r.ok, `« salaires.voir » classe un virement en salaire ${r.err || ""}`);
+r = await essaie(avec, "select banque_classer($1, $2)", [DEPSAL, [{ cible: "depense", categorie: "salaires", libelle: "Salaire de Personne Trois" }]]);
+ok(r.ok, `« salaires.voir » classe un virement en dépense de salaire ${r.err || ""}`);
+const DEP = (await un("select id from banque_depenses where categorie = 'salaires' and montant = 3000")).id;
+// Une dépense de salaire en espèces, sans mouvement, avec sa pièce.
+r = await essaie(avec, "select banque_depense_enregistrer($1) id", [{ entite_id: SECRET, date: "2026-11-28", montant: 700, categorie: "salaires", libelle: "Salaire de Personne Quatre", fournisseur: "PERSONNE QUATRE", moyen: "especes" }]);
+const DEPESP = r.rows[0].id;
+const PIECE = `${SECRET}/${DEPESP}/recu.pdf`;
+r = await essaie(avec, "select banque_depense_enregistrer($1) id", [{ id: DEPESP, date: "2026-11-28", montant: 700, categorie: "salaires", libelle: "Salaire de Personne Quatre", fournisseur: "PERSONNE QUATRE", note: "PERSONNE QUATRE", piece: { chemin: PIECE, nom: "recu.pdf" } }]);
+ok(r.ok, `pièce rattachée ${r.err || ""}`);
+r = await essaie(avec, "insert into storage.objects (bucket_id, name) values ('banque-pieces', $1)", [PIECE]);
+ok(r.ok, `« salaires.voir » dépose la pièce ${r.err || ""}`);
+await db.query("insert into storage.objects (bucket_id, name) values ('autre-seau', $1)", [PIECE]);
+const Q = (await un("insert into banque_questions (organisation_id, entite_id, import_id, mouvements, question) values ($1, $2, $3, $4, 'Personne Une est-elle salariée ?') returning id", [Z, SECRET, IMP, [PROPOSE]])).id;
+const Q2 = (await un("insert into banque_questions (organisation_id, entite_id, import_id, mouvements, question) values ($1, $2, $3, $4, 'Quel est ce virement ?') returning id", [Z, SECRET, IMP, [ENTREE]])).id;
+
+// ---- Lectures directes (API) ------------------------------------------------------------------------------------------------------
+const direct = async (u, table) => (await essaie(u, `select * from ${table}`)).rows;
+const colonnes = "id, mouvement_id, cible, categorie, apprendre, montant";
+for (const [nom, u] of [["sans", sans], ["lecteur", lecteur]]) {
+  const m = await direct(u, "banque_mouvements");
+  ok(m.length === 2 && m.every((x) => [AUTRE, ENTREE].includes(x.id)), `${nom} : la lecture directe ne rend que les mouvements hors salaire (${m.length})`);
+  const rp = (await essaie(u, `select ${colonnes} from banque_rapprochements`)).rows;
+  ok(rp.length === 1 && rp[0].mouvement_id === AUTRE, `${nom} : aucun rapprochement de salaire en direct`);
+  ok((await direct(u, "banque_depenses")).length === 0, `${nom} : aucune dépense de salaire en direct`);
+  const cp = await direct(u, "banque_contreparties");
+  ok(!SECRETS.test(JSON.stringify(cp)), `${nom} : aucune contrepartie salariée (${cp.length})`);
+  ok((await essaie(u, "select name from storage.objects where bucket_id = 'banque-pieces'")).rows.length === 0, `${nom} : la pièce d'un salaire ne se lit pas`);
+  const tout = JSON.stringify([m, rp, cp, await direct(u, "banque_questions"), await direct(u, "banque_imports")]);
+  ok(!SECRETS.test(tout), `${nom} : aucun nom ni compte de salarié dans ce qui se lit en direct`);
+}
+const qs = await direct(sans, "banque_questions");
+ok(qs.length === 1 && qs[0].id === Q2, "sans : la question sur la ligne de salaire ne se lit pas, l'autre oui");
+ok((await direct(avec, "banque_mouvements")).length === 5, "avec : les cinq mouvements en direct");
+ok((await direct(avec, "banque_depenses")).length === 2, "avec : les deux dépenses de salaire");
+ok((await direct(avec, "banque_contreparties")).some((c) => c.nom === "PERSONNE DEUX"), "avec : la contrepartie salariée");
+ok((await direct(avec, "banque_questions")).length === 2, "avec : les deux questions");
+ok((await essaie(avec, "select name from storage.objects where bucket_id = 'banque-pieces'")).rows.length === 1, "avec : la pièce se lit");
+
+// ---- Lectures de l'écran ----------------------------------------------------------------------------------------------------------
+const ecran = async (u, imp = IMP) => ({
+  mouvements: (await essaie(u, "select banque_mouvements_import($1) j", [imp])).rows[0]?.j,
+  rapprochements: (await essaie(u, "select * from banque_rapprochements_import($1)", [imp])).rows,
+  depenses: (await essaie(u, "select banque_depenses_mois($1, '2026-11-01', '2026-11-30') j", [SECRET])).rows[0]?.j,
+});
+let e = await ecran(sans);
+const somme = (l) => l.reduce((t, m) => t + Number(m.montant), 0);
+ok(e.mouvements.length === 5 && somme(e.mouvements) === -5900, "sans : les cinq montants sont là, l'équation reste juste");
+const caches = e.mouvements.filter((m) => m.masque);
+ok(caches.length === 3 && caches.every((m) => m.description === "" && m.empreinte === "" && m.note === "" && JSON.stringify(m.contrepartie) === "{}"), "sans : trois lignes masquées, sans description, compte ni nom");
+ok(e.rapprochements.filter((x) => x.mouvement_id !== AUTRE).every((x) => x.libelle === "" && x.raison === "" && JSON.stringify(x.apprendre) === "{}" && x.libelle_masque), "sans : ni libellé, ni raison, ni « apprendre » sur les salaires");
+ok(e.rapprochements.find((x) => x.mouvement_id === AUTRE).libelle === "Papier", "sans : la dépense ordinaire garde son libellé");
+ok(e.depenses.length === 2 && somme(e.depenses) === 3700 && e.depenses.every((d) => d.masque && d.libelle === "" && d.fournisseur === "" && d.note === "" && d.piece === null), "sans : les dépenses de salaire avec leur montant seul");
+ok(!SECRETS.test(JSON.stringify(e)), "sans : aucun nom dans ce que reçoit l'écran");
+e = await ecran(avec);
+ok(e.mouvements.every((m) => !m.masque) && e.mouvements.find((m) => m.id === PROPOSE).description.includes("PERSONNE UNE"), "avec : descriptions entières");
+ok(e.rapprochements.find((x) => x.mouvement_id === PROPOSE).raison.includes("Personne Une") && e.depenses.some((d) => d.fournisseur === "PERSONNE QUATRE"), "avec : libellés, raisons et fournisseur");
+e = await ecran(admin);
+ok(e.mouvements.every((m) => !m.masque), "l'administratrice voit tout");
+
+// ---- Gestes refusés sans « salaires.voir » ------------------------------------------------------------------------------------------
+const refuse = async (sql, p, msg) => { const x = await essaie(sans, sql, p); ok(!x.ok && /salaires\.voir/.test(x.err), `sans : ${msg} (${x.ok ? "passé" : x.err})`); };
+await refuse("select banque_valider($1)", [[LOT]], "valider la proposition de salaire est refusé");
+await refuse("select banque_refuser($1)", [[LOT]], "la refuser aussi");
+await refuse("select banque_classer($1, $2)", [PROPOSE, [{ cible: "autre" }]], "classer autrement aussi");
+await refuse("select banque_ignorer($1, 'x')", [PROPOSE], "ignorer aussi");
+await refuse("select banque_rouvrir($1)", [VALIDE], "rouvrir un salaire validé aussi");
+await refuse("select banque_rouvrir($1)", [DEPSAL], "rouvrir une dépense de salaire aussi");
+await refuse("select banque_repondre($1, 'oui')", [Q], "répondre à la question aussi");
+await refuse("select banque_depense_annuler($1)", [DEPESP], "annuler une dépense de salaire aussi");
+await refuse("select banque_depense_enregistrer($1)", [{ id: DEPESP, date: "2026-11-28", montant: 700, categorie: "divers", libelle: "x" }], "la changer de catégorie aussi");
+await refuse("select banque_depense_enregistrer($1)", [{ entite_id: SECRET, date: "2026-11-28", montant: 5, categorie: "salaires" }], "créer une dépense de salaire aussi");
+await refuse("select banque_classer($1, $2)", [ENTREE, [{ cible: "autre", categorie: "salaires" }]], "classer en catégorie salaires aussi");
+const AUTRE2 = await mv(IMP, -50, "Divers", {});
+await refuse("select banque_classer($1, $2)", [AUTRE2, [{ cible: "salaire" }]], "classer une autre ligne en salaire aussi");
+await refuse("select banque_classer($1, $2)", [AUTRE2, [{ cible: "depense", cible_id: DEPESP, montant: 50 }]], "rattacher une dépense de salaire à une ligne visible aussi");
+const K = (await un("select id from banque_contreparties where compte = '7000000002'")).id;
+await refuse("select banque_contrepartie_oublier($1)", [K], "oublier la contrepartie salariée aussi");
+r = await essaie(sans, "delete from storage.objects where bucket_id = 'banque-pieces'");
+ok((await un("select count(*)::int n from storage.objects where bucket_id = 'banque-pieces'")).n === 1, "sans : la pièce ne se supprime pas");
+r = await essaie(sans, "insert into storage.objects (bucket_id, name) values ('banque-pieces', $1)", [`${SECRET}/${DEPESP}/autre.pdf`]);
+ok(!r.ok, "sans : aucun dépôt sur la dépense de salaire");
+// L'apprentissage d'une autre ligne n'écrase pas la contrepartie salariée.
+const RETOUR_SAL = await mv(IMP, 20, "Remboursement 7000000002", { compte: "7000000002" });
+r = await essaie(sans, "select banque_classer($1, $2)", [RETOUR_SAL, [{ cible: "autre", apprendre: { genre: "client" } }]]);
+ok(r.ok && (await un("select categorie from banque_contreparties where id = $1", [K])).categorie === "salaires", `sans : une entrée du même compte se classe, la contrepartie reste « salaires » ${r.err || ""}`);
+// Les gestes ordinaires restent permis.
+r = await essaie(sans, "select banque_classer($1, $2)", [ENTREE, [{ cible: "autre" }]]);
+ok(r.ok, `sans : classer une ligne ordinaire ${r.err || ""}`);
+r = await essaie(sans, "select banque_repondre($1, 'oui')", [Q2]);
+ok(r.ok, `sans : répondre à une question ordinaire ${r.err || ""}`);
+r = await essaie(sans, "select banque_valider($1)", [(await db.query("select array_agg(lot) a from banque_rapprochements where mouvement_id = $1", [AUTRE])).rows[0].a]);
+ok(r.ok, `sans : valider une dépense ordinaire ${r.err || ""}`);
+
+// ---- Mois suivant : une personne déjà payée en salaire, avant toute proposition ------------------------------------------------------
+const IMP12 = await importer("2026-12");
+const SUIVANT = await mv(IMP12, -2000, "TR to 7000000002 PERSONNE DEUX", { compte: "7000000002", nom: "PERSONNE DEUX" });
+const SUIVANT1 = await mv(IMP12, -1000, "TR to 7000000001 PERSONNE UNE", { compte: "7000000001", nom: "PERSONNE UNE" });
+const NOMSEUL = await mv(IMP12, -90, "Transfer To Personne Deux", { nom: "Personne Deux" });
+const ORDINAIRE = await mv(IMP12, -10, "TR to 7000000009 FOURNISSEUR ESSAI", { compte: "7000000009", nom: "FOURNISSEUR ESSAI" });
+let vu = (await direct(sans, "banque_mouvements")).map((m) => m.id);
+ok(![SUIVANT, SUIVANT1, NOMSEUL].some((x) => vu.includes(x)) && vu.includes(ORDINAIRE), "mois suivant : compte appris, compte seulement proposé et nom seul sont masqués, le fournisseur non");
+
+// ---- Fiche de salaire liée --------------------------------------------------------------------------------------------------------
+const LIE = await mv(IMP12, -11, "TR to 7000000044 PERSONNE LIEE", { compte: "7000000044" });
+const EMP = (await un("insert into paie_employes (entite_id, nom) values ($1, 'Personne Liée') returning id", [SECRET])).id;
+await db.query(`insert into paie_fiches (entite_id, organisation_id, employe_id, numero, annee, seq, periode, date_paiement, net, devise, moyen, employeur, salarie, modele, mouvement_bancaire_id, emise_le)
+  values ($1, $2, $3, 'PAY-1', 2026, 1, '2026-12-01', '2026-12-01', 11, 'THB', 'virement', '{}', '{}', '{}', $4, '2026-12-01')`, [SECRET, Z, EMP, LIE]);
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === LIE), "une ligne citée par une fiche de salaire est masquée");
+
+// ---- Annulation du relevé : rien ne se dévoile ----------------------------------------------------------------------------------------
+r = await essaie(sans, "select banque_import_annuler($1)", [IMP]);
+ok(r.ok, `sans : annuler un relevé entier reste permis ${r.err || ""}`);
+vu = (await direct(sans, "banque_mouvements")).map((m) => m.id);
+ok(![PROPOSE, VALIDE, DEPSAL].some((x) => vu.includes(x)), "relevé annulé : les lignes de salaire restent masquées");
+e = await ecran(sans);
+// Les sorties et leurs parts : une entrée venue du même compte n'est pas une ligne de salaire.
+const sorties = (x) => JSON.stringify({ ...x, mouvements: x.mouvements.filter((m) => Number(m.montant) < 0) });
+ok(!SECRETS.test(sorties(e)), "relevé annulé : rien dans les lectures de l'écran");
+// Le même mois importé de nouveau : une ligne sans compte ni nom lu se reconnaît à son empreinte.
+const VIEUX = await importer("2026-10");
+const SANSNOM = await mv(VIEUX, -60, "Virement Personne Six", {}, "meme-ligne");
+await proposer(SANSNOM, "salaire", 60);
+await db.query("update banque_imports set statut = 'remplace' where id = $1", [VIEUX]);
+await db.query("update banque_rapprochements set statut = 'refuse' where mouvement_id = $1", [SANSNOM]);
+const BIS = await importer("2026-10");
+const REPRIS = await mv(BIS, -60, "Virement Personne Six", {}, "meme-ligne");
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === REPRIS), "relevé importé de nouveau : la même ligne reste masquée");
+
+// ---- Fausse proposition corrigée par qui voit les salaires ----------------------------------------------------------------------------
+const FAUX = await mv(IMP12, -77, "TR to 7000000055 PARTENAIRE ESSAI", { compte: "7000000055", nom: "PARTENAIRE ESSAI" });
+const LOTF = await proposer(FAUX, "salaire", 77);
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === FAUX), "proposée « salaire » : masquée");
+r = await essaie(avec, "select banque_refuser($1)", [[LOTF]]);
+ok(r.ok && !(await direct(sans, "banque_mouvements")).some((m) => m.id === FAUX), "refusée sans autre explication : toujours masquée");
+r = await essaie(avec, "select banque_classer($1, $2)", [FAUX, [{ cible: "autre", apprendre: { genre: "partenaire" } }]]);
+ok(r.ok && (await direct(sans, "banque_mouvements")).some((m) => m.id === FAUX), `expliquée autrement : elle se lit ${r.err || ""}`);
+
+// ---- Droit dans une autre entreprise seulement ----------------------------------------------------------------------------------------
+const ZWALD = (await un("select id from entites where organisation_id = $1 and slug <> 'secret' order by ordre limit 1", [Z])).id;
+const ailleurs = await compte("ailleurs@essai.local", ["banque.voir"]);
+const rz = (await un("insert into roles (entite_id, nom, permissions) values ($1, 'Paie', $2) returning id", [ZWALD, ["salaires.voir"]])).id;
+await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [ailleurs, ZWALD, rz]);
+ok(!(await direct(ailleurs, "banque_mouvements")).some((m) => m.id === SUIVANT), "« salaires.voir » dans une autre entreprise ne dévoile rien");
+ok(!SECRETS.test(JSON.stringify(await direct(ailleurs, "banque_contreparties"))), "ni les contreparties");
+
+// ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
+for (const f of migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206)) await db.exec(lire(f));
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "200 à 206 rejouées : les politiques restrictives tiennent");
+await db.exec(lire(MASQUE));
+e = await ecran(sans, IMP12);
+ok(!SECRETS.test(sorties(e)), "puis la 213 : la fonction masque de nouveau");
+for (let i = 0; i < 2; i++) await db.exec(lire(RETOUR));
+ok((await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "retour : la lecture d'avant revient (rejoué deux fois)");
+ok((await un("select to_regprocedure('public.banque_mouvements_masques()') f")).f === null, "retour : les fonctions sont retirées");
+r = await essaie(sans, "select * from banque_rapprochements_import($1)", [IMP12]);
+ok(r.ok, `retour : la fonction des rapprochements répond ${r.err || ""}`);
+await db.exec(lire(MASQUE));
+ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "la 213 repasse après le retour");
+for (const f of [RETOUR, ...migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206).reverse().map((n) => n.replace("migration-", "retour-"))]) await db.exec(lire(f));
+ok((await essaie(sans, "select count(*)::int n from storage.objects")).ok, "tous les retours : les fichiers se lisent toujours");
+
+console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
+process.exit(echecs ? 1 : 0);

@@ -2,6 +2,7 @@
 // ajoutées par la dernière ligne de i18n-en.mjs sans remplacer une clé déjà là.
 export const EN_BANQUE = {
   "Détail réservé à qui voit cette fiche": "Detail reserved for people who can see this record",
+  "Détail réservé à qui voit les salaires": "Detail reserved for people who can see salaries",
   "Ce compte n'est plus accessible.": "This account is no longer available.",
   "Vos droits ne permettent pas ce geste.": "Your access rights do not allow this.",
   "Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes.": "The file is password-protected: set the password in Accounts first.",

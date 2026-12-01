@@ -23,6 +23,8 @@ export const TYPES_PART = {
 // Ce qu'une part peut expliquer selon le sens du mouvement (même règle que supabase/functions/banque/rapprocher.js).
 export const TYPES_ENTREE = ["paiement", "commission", "apport", "transfert", "autre"];
 export const TYPES_SORTIE = ["net", "depense", "salaire", "transfert", "autre"];
+// Une ligne de salaire sans « salaires.voir » arrive de la base avec « masque » : son montant, aucun détail (migration 213).
+export const DETAIL_SALAIRE = N_("Détail réservé à qui voit les salaires");
 
 const ORDRE = { a_expliquer: 0, propose: 1, rapproche: 2, ignore: 3 };
 const c2 = (x) => Math.round(Number(x) * 100);
@@ -92,7 +94,8 @@ export function syntheseMois({ imp, mouvements = [], rapprochements = [], depens
     else e.especes += c2(d.montant);
     e.nombre += 1;
     // Les frais bancaires ont le relevé pour pièce : aucune facture n'est attendue.
-    if (!d.piece && k !== "frais_bancaires") e.sans_piece += 1;
+    // Une dépense masquée arrive sans sa pièce : on ne la dit pas manquante.
+    if (!d.piece && !d.masque && k !== "frais_bancaires") e.sans_piece += 1;
     parCategorie.set(k, e);
   }
   const restant = mouvements.filter((m) => m.statut === "a_expliquer" || m.statut === "propose");
@@ -124,7 +127,7 @@ export function csvMois({ mouvements = [], rapprochements = [], categories = [] 
   const lignes = [[tr("Date"), tr("Heure"), tr("Description"), tr("Montant"), tr("Solde"), tr("Statut"), tr("Nature"), tr("Part"), tr("Détail"), tr("Catégorie")]];
   for (const m of [...mouvements].sort((a, b) => a.rang - b.rang)) {
     const parts = valides.get(m.id) || [];
-    const base = [m.date, m.heure, m.description, Number(m.montant).toFixed(2), Number(m.solde).toFixed(2), tr(STATUTS_MOUVEMENT[m.statut] || m.statut)];
+    const base = [m.date, m.heure, m.masque ? tr(DETAIL_SALAIRE) : m.description, Number(m.montant).toFixed(2), Number(m.solde).toFixed(2), tr(STATUTS_MOUVEMENT[m.statut] || m.statut)];
     if (!parts.length) lignes.push([...base, "", "", m.note || "", ""]);
     else for (const p of parts) lignes.push([...base, tr(TYPES_PART[p.cible] || p.cible), Number(p.montant).toFixed(2), p.libelle || "", p.categorie ? nomCat.get(p.categorie) || p.categorie : ""]);
   }
