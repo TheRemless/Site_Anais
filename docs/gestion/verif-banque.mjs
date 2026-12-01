@@ -191,11 +191,78 @@ ok(((await essaie(employe, "select * from banque_rapprochements_import($1)", [IM
 ok(!(await essaie(lecteur, "select libelle from banque_rapprochements limit 1")).ok, "la colonne libellé ne se lit pas en direct");
 ok((await essaie(lecteur, "select id, montant from banque_rapprochements limit 1")).ok, "les autres colonnes se lisent");
 
+// ---- Relecture de la PR 407 (01.12.2026) ---------------------------------------------------------------------------------------------
+// R407-01 : un mouvement ignoré ne se classe pas, et le dépassement se contrôle même sur un mouvement ignoré.
+const IGN = await mv(6, 400, 2245, "IORSDT", { banque: "014", compte: "9990006666" });
+await essaie(comptable, "select banque_ignorer($1, 'essai')", [IGN]);
+r = await essaie(comptable, "select banque_classer($1, $2)", [IGN, [{ cible: "apport", montant: 400 }, { cible: "autre", montant: 9999 }]]);
+ok(!r.ok && (await un("select coalesce(sum(montant), 0)::numeric n from banque_rapprochements where mouvement_id = $1 and statut = 'valide'", [IGN])).n == 0, `R407-01 : un mouvement ignoré ne se classe pas (400 + 9999 sur un dépôt de 400) ${r.err || ""}`);
+await db.query("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'autre', 9999, 'personne', 'valide')", [Z, SECRET, IGN]);
+let depasse = null;
+try { await db.query("select banque_mouvement_recalculer($1)", [IGN]); } catch (e) { depasse = e.message; }
+ok(/dépassent/.test(depasse || ""), "R407-01 : le recalcul d'un mouvement ignoré contrôle aussi le dépassement");
+await db.query("delete from banque_rapprochements where mouvement_id = $1", [IGN]);
+
+// R407-03 : une dépense existante ne s'explique pas au-delà de son montant ; une dépense rapprochée garde son montant et sa date.
+const D5 = (await un("select id from banque_depenses where categorie = 'frais_bancaires' and montant = 5 and annule_le is null")).id;
+const FRA2 = await mv(7, -5, 2240, "IORSFE", { frais: true });
+r = await essaie(comptable, "select banque_classer($1, $2)", [FRA2, [{ cible: "depense", cible_id: D5 }]]);
+ok(!r.ok && /tout son montant/.test(r.err), `R407-03 : une dépense de 5 déjà rapprochée n'explique pas un second mouvement ${r.err || ""}`);
+const pD5 = { id: D5, date: "2026-11-03", montant: 5, categorie: "frais_bancaires", libelle: "Frais de virement" };
+r = await essaie(comptable, "select banque_depense_enregistrer($1) id", [{ ...pD5, montant: 7 }]);
+ok(!r.ok && /rapprochée/.test(r.err), `R407-03 : le montant d'une dépense rapprochée ne change pas ${r.err || ""}`);
+r = await essaie(comptable, "select banque_depense_enregistrer($1) id", [{ ...pD5, date: "2026-11-25" }]);
+ok(!r.ok && /rapprochée/.test(r.err), "R407-03 : la date d'une dépense rapprochée ne change pas");
+r = await essaie(comptable, "select banque_depense_enregistrer($1) id", [{ ...pD5, libelle: "Frais du virement" }]);
+ok(r.ok, `R407-03 : son libellé, lui, se corrige ${r.err || ""}`);
+
+// R407-05 : un client, un partenaire ou une catégorie d'une autre organisation ne s'apprennent pas.
+const cliA = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Client', 'Autre') returning id", [ENT_A])).id;
+const parA = (await un("insert into partenaires (entite_id, nom) values ($1, 'Partenaire Autre') returning id", [ENT_A])).id;
+const APP = await mv(8, 300, 2540, "IORSDT", { banque: "014", compte: "9990008888" });
+r = await essaie(comptable, "select banque_classer($1, $2)", [APP, [{ cible: "apport", apprendre: { genre: "client", client_id: cliA, partenaire_id: parA, categorie: "inexistante" } }]]);
+const appris = await un("select client_id, partenaire_id, categorie from banque_contreparties where compte = '9990008888'");
+ok(r.ok && appris && appris.client_id === null && appris.partenaire_id === null && appris.categorie === "", `R407-05 : client, partenaire et catégorie étrangers ne sont pas appris ${r.err || JSON.stringify(appris)}`);
+
+// R407-08 : une question répondue ou close ne se répond plus ; répondre demande « finances.voir », comme la lire.
+r = await essaie(comptable, "select banque_repondre($1, 'Autre réponse')", [Q]);
+ok(!r.ok && (await un("select reponse from banque_questions where id = $1", [Q])).reponse === "Compte de l'associée", "R407-08 : une question déjà répondue ne se répond pas de nouveau");
+const rapprocheur = await compte("rapprocheur@essai.local", Z);
+await membre(rapprocheur, SECRET, await role(SECRET, "Rapprochement", ["banque.voir", "banque.rapprocher"]));
+const Q2 = (await un("insert into banque_questions (organisation_id, entite_id, import_id, mouvements, question, choix) values ($1, $2, $3, $4, 'Qui a versé ce montant ?', '[]') returning id", [Z, SECRET, IMP, [APP]])).id;
+r = await essaie(rapprocheur, "select banque_repondre($1, 'Une cliente')", [Q2]);
+ok(!r.ok && /finances/.test(r.err), `R407-08 : sans « finances.voir », pas de réponse à une question qu'on ne lit pas ${r.err || ""}`);
+
 // Annulation de l'import.
 r = await essaie(comptable, "select banque_import_annuler($1)", [IMP]);
 ok(r.ok && (await un("select count(*)::int n from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where m.import_id = $1 and r.statut = 'valide'", [IMP])).n === 0, "annuler l'import retire ses rapprochements");
 r = await essaie(comptable, "select banque_classer($1, $2)", [DEP, [{ cible: "autre" }]]);
 ok(!r.ok && /annulé/.test(r.err), "plus rien ne se classe dans un relevé annulé");
+// R407-02 : la dépense créée par une validation de ce relevé est annulée avec lui ; celle saisie à la main reste.
+ok((await un("select annule_le is not null a from banque_depenses where id = $1", [D5])).a, "R407-02 : annuler le relevé annule la dépense créée par sa validation");
+ok((await un("select count(*)::int n from banque_depenses where categorie = 'fournitures' and annule_le is null")).n === 1, "R407-02 : la dépense saisie à la main reste au registre");
+
+// R407-09 et R407-02 : remplacer un relevé en une transaction ; ses dépenses créées ne restent pas en double.
+const impDec = async (statut, lettre) => (await un(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, fichier, empreinte, solde_debut, solde_fin, importe_par, statut)
+  values ($1, $2, $3, '2026-12', 'xls', 'essai.xls', repeat($4, 64), 0, -20, $5, $6) returning id`, [Z, SECRET, CPT, lettre, admin, statut])).id;
+const mvDec = async (imp, empreinte) => (await un(`insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte)
+  values ($1, $2, $3, $4, 1, '2026-12-02', '10:00', 'IORSFE', 'essai', -20, -20, '{}', $5) returning id`, [imp, CPT, Z, SECRET, empreinte])).id;
+const ANCIEN = await impDec("garde", "c");
+const FRA_A = await mvDec(ANCIEN, "dec-ancien");
+r = await essaie(comptable, "select banque_classer($1, $2)", [FRA_A, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais de décembre" }]]);
+ok(r.ok, `frais de décembre en dépense ${r.err || ""}`);
+const NOUVEAU = await impDec("annule", "d");
+const FRA_N = await mvDec(NOUVEAU, "dec-nouveau");
+r = await essaie(lecteur, "select banque_import_remplacer($1, $2)", [ANCIEN, NOUVEAU]);
+ok(!r.ok, "R407-09 : « banque.voir » seul ne remplace pas un relevé");
+r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [ANCIEN, ANCIEN]);
+ok(!r.ok && (await un("select statut from banque_imports where id = $1", [ANCIEN])).statut === "garde", "R407-09 : un remplacement invalide laisse l'ancien relevé gardé");
+r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [ANCIEN, NOUVEAU]);
+const statuts = (await db.query("select id, statut, remplace_par from banque_imports where id in ($1, $2)", [ANCIEN, NOUVEAU])).rows;
+ok(r.ok && statuts.find((x) => x.id === ANCIEN)?.statut === "remplace" && statuts.find((x) => x.id === ANCIEN)?.remplace_par === NOUVEAU && statuts.find((x) => x.id === NOUVEAU)?.statut === "garde",
+  `R407-09 : l'ancien relevé est remplacé et le nouveau gardé, en une fois ${r.err || ""}`);
+r = await essaie(comptable, "select banque_classer($1, $2)", [FRA_N, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais de décembre" }]]);
+ok(r.ok && (await un("select count(*)::int n from banque_depenses where libelle = 'Frais de décembre' and annule_le is null")).n === 1, `R407-02 : revalider le relevé qui remplace ne crée pas de dépense en double ${r.err || ""}`);
 
 // Option retirée : plus rien ne se lit.
 await db.query("update organisations set options = array_remove(options, 'banque') where id = $1", [Z]);

@@ -23,7 +23,7 @@ async function candidats() {
     ],
     nets: [{ id: "n1", entite_id: "e1", partenaire: "Bateaux Essai", partenaire_id: "pa1", prestation: "Tour", dossier: "D-5", date_service: "2026-03-06", net_prevu: 1000, net_paye: 1000, paye_le: "2026-03-06" }],
     commissions: [{ id: "n2", entite_id: "e1", partenaire: "Bateaux Essai", partenaire_id: "pa1", prestation: "Tour", dossier: "D-6", date_service: "2026-03-02", commission_prevue: 300 }],
-    deja: new Map([["p4", 60000]]),
+    deja: new Map([["paiement:p4", 60000]]),
   });
 }
 
@@ -187,4 +187,66 @@ test("PDF : le sceau de la lecture ne vaut que pour la même clé, le même fich
   assert.equal(await sceller(cle, "empreinte|[[\"a\"]]"), a);
   assert.notEqual(await sceller(cle, "empreinte|[[\"b\"]]"), a);
   assert.notEqual(await sceller(require("node:crypto").randomBytes(32).toString("base64"), "empreinte|[[\"a\"]]"), a);
+});
+
+// ---- Relecture de la PR 407 (01.12.2026) ---------------------------------------------------------------------------------------------
+test("R407-04 : un net et une commission de la même réservation se comptent à part ; la commission reste candidate", async () => {
+  const { preparerCandidats, dejaRapproche, validerRapprochement } = await R();
+  const deja = dejaRapproche([{ cible: "net", cible_id: "r1", montant: "1000.00" }, { cible: "paiement", cible_id: "p1", montant: 100 }, { cible: "salaire", cible_id: null, montant: 50 }]);
+  assert.deepEqual([...deja], [["net:r1", 100000], ["paiement:p1", 10000]]);
+  const c = preparerCandidats({
+    nets: [{ id: "r1", entite_id: "e1", partenaire: "Bateaux Essai", partenaire_id: "pa1", net_prevu: 1000, net_paye: 1000 }],
+    commissions: [{ id: "r1", entite_id: "e1", partenaire: "Bateaux Essai", partenaire_id: "pa1", commission_prevue: 300 }],
+    deja,
+  });
+  assert.equal(c.N.length, 0, "le net payé en entier n'est plus candidat");
+  assert.deepEqual(c.C.map((x) => [x.id, x.libreC]), [["r1", 30000]], "la commission de la même réservation reste candidate");
+  // Dans une même réponse, le net pris ne retire rien à la commission de la même réservation.
+  const c2 = preparerCandidats({
+    nets: [{ id: "r2", entite_id: "e1", net_prevu: 500 }],
+    commissions: [{ id: "r2", entite_id: "e1", commission_prevue: 500 }],
+  });
+  const mouvements = [{ ...mvt("m1", -500), ref: "M1" }, { ...mvt("m2", 500), ref: "M2" }];
+  const v = validerRapprochement({ propositions: [
+    { mouvement: "M1", parts: [{ type: "net", cible: "N1", montant: 500, categorie: "" }], genre: "", confiance: 70, raison: "" },
+    { mouvement: "M2", parts: [{ type: "commission", cible: "C1", montant: 500, categorie: "" }], genre: "", confiance: 70, raison: "" },
+  ], questions: [] }, { mouvements, candidats: c2, categories: CATEGORIES });
+  assert.equal(v.propositions.length, 2);
+});
+
+test("R407-06 : sans contrepartie lue, la description part au prompt avec ses numéros masqués", async () => {
+  const { promptRapprochement, masquerNumeros } = await R();
+  const c = await candidats();
+  const m = { ...mvt("m1", -900, {}, { description: "CHQ 4567890 VIR 123-4-56789-0 CARTE 4111 1111 1111 1234 REF 12345" }), ref: "M1" };
+  const texte = promptRapprochement({ mouvements: [m], candidats: c, categories: CATEGORIES, devise: "THB", periode: "2026-03" }).messages[0].content;
+  for (const brut of ["4567890", "123-4-56789-0", "4111 1111 1111 1234"]) assert.ok(!texte.includes(brut), `${brut} ne part pas en clair`);
+  assert.match(texte, /CHQ …90 VIR …7890 CARTE …1234 REF 12345/);
+  assert.equal(masquerNumeros("Dépôt 400 le 3"), "Dépôt 400 le 3", "les petits nombres restent");
+});
+
+test("R407-07 : une proposition de l'IA reste sous le seuil du lot sûr et n'en fait jamais partie", async () => {
+  const { validerRapprochement, SEUIL_SUR, CONFIANCE_IA_MAX } = await R();
+  const { propositionsParMouvement, lotsSurs } = await CALC();
+  assert.ok(CONFIANCE_IA_MAX < SEUIL_SUR);
+  const c = await candidats();
+  const v = validerRapprochement({ propositions: [{ mouvement: "M1", parts: [{ type: "paiement", cible: "P1", montant: 1500, categorie: "" }], genre: "client", confiance: 99, raison: "" }], questions: [] },
+    { mouvements: [{ ...mvt("m1", 1500), ref: "M1" }], candidats: c, categories: CATEGORIES });
+  assert.ok(v.propositions[0].confiance < SEUIL_SUR, "la confiance de l'IA est plafonnée sous le seuil");
+  // Une ligne « ia » déjà en base avec 95 (avant la correction) n'entre pas non plus dans le lot.
+  const par = propositionsParMouvement([
+    { mouvement_id: "m1", lot: "l1", statut: "propose", confiance: 95, origine: "ia", cible: "paiement", montant: 10 },
+    { mouvement_id: "m2", lot: "l2", statut: "propose", confiance: 90, origine: "contrepartie", cible: "paiement", montant: 10 },
+  ]);
+  assert.deepEqual(lotsSurs(par, 80), ["l2"]);
+});
+
+test("R407-09 et R407-10 : la fonction « banque » remplace un relevé en une transaction et lit ses listes page par page", () => {
+  const src = require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../supabase/functions/banque/index.ts"), "utf8");
+  assert.match(src, /rpc\("banque_import_remplacer"/);
+  assert.doesNotMatch(src, /update\(\{ statut: "remplace"/, "plus de bascule en plusieurs écritures");
+  assert.match(src, /toutLire\(\(\) => sb\.from\("paiements"\)/);
+  assert.match(src, /toutLire\(\(\) => sb\.from\("reservations_nets"\)/);
+  assert.match(src, /toutLire\(\(\) => admin\.from\("banque_mouvements"\)\.select\("id, empreinte[^\n]*\.in\("date"/, "empreintes connues : jours du fichier seulement, page par page");
+  assert.doesNotMatch(src, /\.limit\(2000\)|\.limit\(3000\)/);
+  assert.match(src, /dejaRapproche\(/);
 });

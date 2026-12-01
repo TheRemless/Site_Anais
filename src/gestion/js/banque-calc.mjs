@@ -63,10 +63,11 @@ export function compteParStatut(mouvements) {
   return n;
 }
 
-// Les lots qu'on peut valider d'un geste : la meilleure proposition de chaque mouvement, à partir d'une confiance donnée.
+// Les lots qu'on peut valider d'un geste : la meilleure proposition de chaque mouvement, à partir d'une confiance donnée. Une proposition
+// de l'IA n'en fait jamais partie, quelle que soit sa confiance (relecture R407-07) : elle se lit et se valide une par une.
 export function lotsSurs(parMouvement, seuil = 80) {
   const lots = [];
-  for (const [, liste] of parMouvement) if (liste[0] && (liste[0].confiance ?? 0) >= seuil) lots.push(liste[0].lot);
+  for (const [, liste] of parMouvement) if (liste[0] && liste[0].origine !== "ia" && (liste[0].confiance ?? 0) >= seuil) lots.push(liste[0].lot);
   return lots;
 }
 

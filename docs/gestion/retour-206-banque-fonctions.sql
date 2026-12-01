@@ -8,6 +8,7 @@ drop function if exists banque_ignorer(uuid, text);
 drop function if exists banque_rouvrir(uuid);
 drop function if exists banque_repondre(uuid, text);
 drop function if exists banque_import_annuler(uuid);
+drop function if exists banque_import_remplacer(uuid, uuid);
 drop function if exists banque_depense_enregistrer(jsonb);
 drop function if exists banque_depense_annuler(uuid);
 drop function if exists banque_categorie_enregistrer(jsonb);
