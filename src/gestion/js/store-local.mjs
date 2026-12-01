@@ -734,8 +734,8 @@ export function creer() {
         if (data.profils.some((p) => (p.email || "").toLowerCase() === email)) return { erreur: "deja_inscrit" };
         const acces = corps.acces || [];
         if (!acces.every((a) => data.roles.some((r) => r.id === a.role_id && r.entite_id === a.entite_id))) return { erreur: "acces_invalide" };
-        // Invitation en attente (migration 197) : envoyée maintenant, valable une heure comme le lien de la vraie base, personne de connecté.
-        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg(), connecte_le: null, invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + 3600e3).toISOString(), created_at: new Date().toISOString() };
+        // Invitation en attente (migration 197) : envoyée maintenant, valable 24 heures comme le lien de la vraie base, personne de connecté.
+        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg(), connecte_le: null, invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + 24 * 3600e3).toISOString(), created_at: new Date().toISOString() };
         data.profils.push(p);
         for (const a of acces) data.membres.push({ user_id: p.user_id, entite_id: a.entite_id, role_id: a.role_id });
         sauve();
@@ -745,8 +745,8 @@ export function creer() {
       if (!cible) return { erreur: "personne_inconnue" };
       if (corps.action === "lien_mot_de_passe") {
         // Un nouveau lien renouvelle la validité d'une invitation en attente (comme le journal de la fonction « invitation »).
-        if (cible.invite_le && !cible.connecte_le) Object.assign(cible, { invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + 3600e3).toISOString() }), sauve();
-        return { lien: lienDemo("mot-de-passe"), expire_le: new Date(Date.now() + 3600e3).toISOString() };
+        if (cible.invite_le && !cible.connecte_le) Object.assign(cible, { invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + 24 * 3600e3).toISOString() }), sauve();
+        return { lien: lienDemo("mot-de-passe"), expire_le: new Date(Date.now() + 24 * 3600e3).toISOString() };
       }
       if (corps.action === "supprimer") {
         if (cible.user_id === utilisateur.user_id) return { erreur: "soi_meme" };

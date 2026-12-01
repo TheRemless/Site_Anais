@@ -666,7 +666,7 @@ function inviterModal(apres, attente = []) {
       champ(tr("Nom affiché"), nom, tr("Facultatif. Sinon, l'adresse est affichée.")),
       champ(tr("Langue de l'outil"), langue, tr("Français ou anglais. La personne peut la changer ensuite.")),
       actives.length ? acces : h("p", { class: "aide" }, tr("L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.")),
-      h("p", { class: "aide" }, tr("L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et expire vite.")),
+      h("p", { class: "aide" }, tr("L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable 24 heures.")),
       bandeau,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
     ),

@@ -61,7 +61,7 @@ export const EN_ADMIN = {
   "Facultatif. Sinon, l'adresse est affichée.": "Optional. Otherwise the address is shown.",
   "Français ou anglais. La personne peut la changer ensuite.": "French or English. The person can change it later.",
   "L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.": "The agency has no active company yet: the person will have access to nothing.",
-  "L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et expire vite.": "The tool sends no email: it gives you a message with a link to send yourself. The link works once and expires soon.",
+  "L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable 24 heures.": "The tool sends no email: it gives you a message with a link to send yourself. The link works once and stays valid for 24 hours.",
   "Toute l'agence, avec l'administration": "The whole agency, with administration",
   "Invitation expirée": "Invitation expired",
   "Lien expiré le {date} à {heure}. Renvoyez-en un.": "Link expired on {date} at {heure}. Send a new one.",
