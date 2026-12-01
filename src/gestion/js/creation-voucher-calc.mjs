@@ -24,17 +24,17 @@ export function servicesCreation(lignes, { prestations = [], partenaires = [], t
 }
 
 // Les champs à remplir pour ce service, dans l'ordre de l'écran. Heure et lieu de pickup pour tous ; puis, pour Secret, les champs du modèle
-// de voucher (les bébés seulement sur un billet de bateau, comme dans la fiche de la réservation) ; pour Taxi, ce que la Booking
+// de voucher (les bébés sur un billet de bateau ou quand un bébé est déjà noté, comme dans la fiche de la réservation) ; pour Taxi, ce que la Booking
 // confirmation imprime (dépose, vol, bagages, sièges), et les passagers quand le prix est par véhicule (la ligne ne les compte pas).
-export function champsCreation(service, { taxi = false } = {}) {
+export function champsCreation(service, { taxi = false, bebes = 0 } = {}) {
   if (taxi) {
     const sansPersonnes = !((service.personnes || {}).adultes || (service.personnes || {}).enfants);
     // Type de trajet : un retour au point de départ remplace le drop-off par un programme et une durée (16.11.2026).
     // La remarque imprimée (« REMARKS », `details.remarques`, 19.11.2026) : la même que celle que la réservation modifie ensuite.
-    return ["heure", "lieu", "type_trajet", "drop_off", "programme_trajet", "duree_h", "vol", ...(sansPersonnes ? ["adultes", "enfants"] : []), "bagages", "sieges", "remarques"];
+    return ["heure", "lieu", ...(Number(bebes) > 0 ? ["bebes"] : []), "type_trajet", "drop_off", "programme_trajet", "duree_h", "vol", ...(sansPersonnes ? ["adultes", "enfants"] : []), "bagages", "sieges", "remarques"];
   }
   const t = service.type;
-  return ["heure", "lieu", ...(bebesDemandes(t, { trajet: !!service.trajet }) ? ["bebes"] : []), ...champsVoucherDe(t, { trajet: !!service.trajet })];
+  return ["heure", "lieu", ...(bebesDemandes(t, { trajet: !!service.trajet, bebes }) ? ["bebes"] : []), ...champsVoucherDe(t, { trajet: !!service.trajet })];
 }
 
 // Garde les valeurs remplies : un champ vide ne s'écrit pas sur la réservation créée.

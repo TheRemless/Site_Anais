@@ -562,8 +562,9 @@ const DU_TRAJET = ["de", "vers", "depart", "arrivee", "bateau"];
 // Décision de la relecture de la PR 337 (23.11.2026). Le nombre de bébés reste demandé (bebesDemandes).
 const HORS_TRAJET_ROUTE = ["type_trajet", "programme_trajet", "duree_h", "sieges"];
 export const champsVoucherDe = (type, { trajet = false } = {}) => (CHAMPS_VOUCHER[type] || []).filter((c) => !(trajet && ((type === "billet" && DU_TRAJET.includes(c)) || (type === "transfert" && HORS_TRAJET_ROUTE.includes(c)))));
-// Le nombre de bébés se demande pour un billet de bateau, et pour tout trajet du catalogue (même passé en transfert par la route).
-export const bebesDemandes = (type, { trajet = false } = {}) => type === null || type === "billet" || (trajet && type === "transfert");
+// Le nombre de bébés se demande pour un billet de bateau, et pour tout trajet du catalogue (même passé en transfert par la route). Un bébé
+// déjà noté (`bebes`) montre toujours le champ : il s'imprime, il doit pouvoir se corriger (01.12.2026).
+export const bebesDemandes = (type, { trajet = false, bebes = 0 } = {}) => Number(bebes) > 0 || type === null || type === "billet" || (trajet && type === "transfert");
 // Les deux bouts d'un transfert d'après son trajet, sinon d'après le libellé « A → B » (de la prestation, sinon de la réservation) :
 // ce que le voucher et la Booking confirmation impriment quand le pickup ou le drop-off n'a pas été saisi.
 export const dropOffDepuisLibelle = (r, p, trajet) => (estRetourDepart(r) ? "" : trajet ? trajet.vers : ((p && p.libelle) || r.libelle || "").includes("→") ? ((p && p.libelle) || r.libelle).split("→").pop().trim() : "");
