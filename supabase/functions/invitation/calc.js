@@ -109,3 +109,8 @@ export function premiereAdministratrice(profils, organisation) {
   admins.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
   return admins[0] || null;
 }
+
+// Durée de validité d'un lien (migration 197 : invitations en attente avec leur fin). Elle doit valoir celle du service
+// d'authentification (Auth, Email OTP expiration, une heure par défaut), que la fonction ne peut pas lire. À changer ici avec elle.
+export const HEURES_LIEN = 1;
+export const finDuLien = (maintenant, heures = HEURES_LIEN) => new Date(maintenant.getTime() + heures * 3600e3).toISOString();
