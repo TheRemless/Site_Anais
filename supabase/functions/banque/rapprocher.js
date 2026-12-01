@@ -272,12 +272,22 @@ Questions :
 - Dans une question comme dans une raison, désigne un mouvement par sa date et son montant ; ne cite ni nom de client ni nom de partenaire.
 - Pas de question sur un mouvement déjà proposé avec une confiance de 80 ou plus.`;
 
-// Les suites de six chiffres ou plus, espaces et tirets compris (compte, chèque, carte), ne partent pas en entier : les quatre derniers
-// chiffres d'un long numéro, les deux derniers d'un court. Pour la description brute, quand la contrepartie n'a pas été lue (relecture R407-06).
-export const masquerNumeros = (texte) => String(texte ?? "").replace(/\d(?:[ -]?\d){5,}/g, (x) => {
+// Pour la description brute, quand la contrepartie n'a pas été lue (relectures R407-06 et R409-09) : les suites de sept chiffres ou plus
+// et les numéros de compte à tirets (123-4-56789-0) ne partent pas en entier, ni un numéro de carte en quatre groupes de quatre ; restent
+// les quatre derniers chiffres d'un long numéro, les deux derniers d'un court. Une date AAAA-MM-JJ et un montant à groupes de trois
+// chiffres (« 1 250 000 ») restent intacts.
+const finMasquee = (x) => {
   const c = chiffres(x);
   return `…${c.slice(c.length >= 10 ? -4 : -2)}`;
-});
+};
+export const masquerNumeros = (texte) =>
+  String(texte ?? "")
+    .replace(/\b\d{4}(?: \d{4}){3}\b/g, finMasquee)
+    .replace(/\d+(?:-\d+)*/g, (x) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return x;
+      const c = chiffres(x);
+      return (x.includes("-") ? c.length >= 6 : c.length >= 7) ? finMasquee(x) : x;
+    });
 
 const ligneMouvement = (m) => {
   const cp = m.contrepartie || {};

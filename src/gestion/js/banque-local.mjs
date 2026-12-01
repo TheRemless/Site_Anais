@@ -18,9 +18,11 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
   const d = () => data();
   const recalculer = (mid) => {
     const m = d().banque_mouvements.find((x) => x.id === mid);
-    if (!m || m.statut === "ignore") return;
+    if (!m) return;
+    // Comme la base (R407-01) : le dépassement se contrôle même sur une ligne ignorée.
     const explique = d().banque_rapprochements.filter((r) => r.mouvement_id === mid && r.statut === "valide").reduce((t, r) => t + c2(r.montant), 0);
     if (explique > Math.abs(c2(m.montant))) throw new Error(tr("Les parts validées dépassent le montant du mouvement"));
+    if (m.statut === "ignore") return;
     if (explique === Math.abs(c2(m.montant))) {
       m.statut = "rapproche";
       for (const r of d().banque_rapprochements) if (r.mouvement_id === mid && r.statut === "propose") r.statut = "refuse";
@@ -28,10 +30,17 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
   };
   const validerLigne = (r) => {
     const m = d().banque_mouvements.find((x) => x.id === r.mouvement_id);
+    if (r.cible === "depense" && r.cible_id) {
+      // Une dépense existante ne s'explique pas au-delà de son montant, tous mouvements confondus (R407-03).
+      const dep = d().banque_depenses.find((x) => x.id === r.cible_id && !x.annule_le);
+      if (!dep) throw new Error(tr("Dépense introuvable"));
+      const deja = d().banque_rapprochements.filter((x) => x.cible === "depense" && x.cible_id === dep.id && x.statut === "valide" && x.id !== r.id).reduce((t, x) => t + c2(x.montant), 0);
+      if (deja + c2(r.montant) > c2(dep.montant)) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
+    }
     if (r.cible === "depense" && !r.cible_id) {
       if (!d().banque_categories.some((c) => c.cle === r.categorie && c.actif)) throw new Error(tr("Catégorie inconnue"));
       const compte = d().banque_comptes.find((c) => c.id === m.compte_id);
-      const dep = { id: uid(), cree_le: maintenant(), organisation_id: m.organisation_id, entite_id: m.entite_id, date: m.date, montant: Number(r.montant), devise: compte.devise, categorie: r.categorie, libelle: r.libelle || m.description, fournisseur: (m.contrepartie || {}).nom || "", note: "", moyen: "banque", piece: null, annule_le: null };
+      const dep = { id: uid(), cree_le: maintenant(), organisation_id: m.organisation_id, entite_id: m.entite_id, date: m.date, montant: Number(r.montant), devise: compte.devise, categorie: r.categorie, libelle: r.libelle || m.description, fournisseur: (m.contrepartie || {}).nom || "", note: "", moyen: "banque", piece: null, annule_le: null, rapprochement_id: r.id };
       d().banque_depenses.push(dep);
       r.cible_id = dep.id;
     }
@@ -46,6 +55,31 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       if (k) Object.assign(k, { genre: a.genre, categorie: a.categorie || "", vu_fois: k.vu_fois + 1, dernier_le: maintenant() });
       else d().banque_contreparties.push({ id: uid(), organisation_id: m.organisation_id, banque: cp.banque || "", compte: cp.compte || "", nom_cle: cp.compte ? "" : String(cp.nom).toUpperCase(), nom: cp.nom || "", genre: a.genre, client_id: a.client_id || null, partenaire_id: a.partenaire_id || null, categorie: a.categorie || "", libelle: a.libelle || "", vu_fois: 1, dernier_le: maintenant() });
     }
+  };
+
+  // Annuler un relevé, comme banque_import_annuler_interne (migration 206) : ses rapprochements refusés, ses questions closes, les dépenses
+  // créées par ses validations annulées si aucun rapprochement valide d'un autre relevé ne les cite ; au remplacement (`nouveau`), une
+  // dépense avec pièce ou note reste et se repropose sur la ligne de même empreinte du nouveau relevé.
+  const annulerReleve = (i, nouveau) => {
+    if (i.statut !== "garde") return;
+    i.statut = "annule";
+    const ids = new Set(d().banque_mouvements.filter((m) => m.import_id === i.id).map((m) => m.id));
+    for (const dep of d().banque_depenses.filter((x) => !x.annule_le && x.rapprochement_id)) {
+      const r = d().banque_rapprochements.find((x) => x.id === dep.rapprochement_id);
+      if (!r || !ids.has(r.mouvement_id)) continue;
+      if (d().banque_rapprochements.some((x) => x.cible === "depense" && x.cible_id === dep.id && x.statut === "valide" && !ids.has(x.mouvement_id))) continue;
+      if (!nouveau || !(dep.piece || String(dep.note || "").trim())) {
+        dep.annule_le = maintenant();
+        continue;
+      }
+      const ancien = d().banque_mouvements.find((m) => m.id === r.mouvement_id);
+      const ligne = d().banque_mouvements.filter((m) => m.import_id === nouveau.id && m.empreinte === ancien.empreinte && m.montant < 0).sort((a, b) => a.rang - b.rang)[0];
+      if (!ligne) continue;
+      d().banque_rapprochements.push({ id: uid(), organisation_id: ligne.organisation_id, entite_id: ligne.entite_id, mouvement_id: ligne.id, lot: uid(), cible: "depense", cible_id: dep.id, montant: Math.min(Number(r.montant), Math.abs(ligne.montant)), categorie: dep.categorie, libelle: dep.libelle, apprendre: {}, origine: "regle", confiance: 90, raison: "Dépense du relevé remplacé, avec sa pièce ou sa note.", statut: "propose", propose_le: maintenant() });
+      if (ligne.statut === "a_expliquer") ligne.statut = "propose";
+    }
+    for (const r of d().banque_rapprochements) if (ids.has(r.mouvement_id) && r.statut !== "refuse") r.statut = "refuse";
+    for (const q of d().banque_questions) if (q.import_id === i.id && q.statut === "ouverte") q.statut = "close";
   };
 
   const RPC = {
@@ -68,6 +102,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       if (!m) throw new Error(tr("Mouvement introuvable"));
       exiger(m.entite_id, "banque.rapprocher");
       if ((d().banque_imports.find((i) => i.id === m.import_id) || {}).statut !== "garde") throw new Error(tr("Relevé annulé ou remplacé"));
+      if (m.statut === "ignore") throw new Error(tr("Mouvement ignoré : le rouvrir avant de le classer"));
       const lot = uid();
       const avant = d().banque_rapprochements.length;
       const total = p_parts.reduce((t, p) => t + c2(p.montant ?? (p_parts.length === 1 ? Math.abs(m.montant) : 0)), 0);
@@ -104,16 +139,14 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     banque_repondre({ p_question, p_reponse }) {
       const q = d().banque_questions.find((x) => x.id === p_question);
       exiger(q.entite_id, "banque.rapprocher");
+      if (!droit(q.entite_id, "finances.voir")) throw new Error(tr("Droit « {droit} » manquant", { droit: "finances.voir" }));
+      if (q.statut !== "ouverte") throw new Error(tr("Question déjà répondue ou close"));
       Object.assign(q, { statut: "repondue", reponse: String(p_reponse).trim(), repondu_le: maintenant(), repondu_par: utilisateur().user_id });
     },
     banque_import_annuler({ p_import }) {
       const i = d().banque_imports.find((x) => x.id === p_import);
       exiger(i.entite_id, "banque.rapprocher");
-      if (i.statut !== "garde") return;
-      i.statut = "annule";
-      const ids = new Set(d().banque_mouvements.filter((m) => m.import_id === i.id).map((m) => m.id));
-      for (const r of d().banque_rapprochements) if (ids.has(r.mouvement_id) && r.statut !== "refuse") r.statut = "refuse";
-      for (const q of d().banque_questions) if (q.import_id === i.id && q.statut === "ouverte") q.statut = "close";
+      annulerReleve(i, null);
     },
     banque_depense_enregistrer({ p }) {
       const ancienne = p.id ? d().banque_depenses.find((x) => x.id === p.id) : null;
@@ -122,6 +155,10 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const org = (d().entites.find((e) => e.id === entite) || {}).organisation_id;
       if (!d().banque_categories.some((c) => c.organisation_id === org && c.cle === p.categorie && c.actif)) throw new Error(tr("Catégorie inconnue"));
       const compte = d().banque_comptes.find((c) => c.entite_id === entite && c.actif);
+      // Comme la base (R407-03) : une dépense qui explique un mouvement validé garde son montant et sa date.
+      if (ancienne && (ancienne.date !== p.date || c2(ancienne.montant) !== c2(p.montant)) && d().banque_rapprochements.some((r) => r.cible === "depense" && r.cible_id === ancienne.id && r.statut === "valide")) {
+        throw new Error(tr("Dépense rapprochée d'un mouvement : rouvrir le mouvement avant d'en changer le montant ou la date"));
+      }
       const valeurs = { date: p.date, montant: Math.round(Number(p.montant) * 100) / 100, categorie: p.categorie, libelle: p.libelle || "", fournisseur: p.fournisseur || "", note: p.note || "", moyen: p.moyen || "especes", ...("piece" in p ? { piece: p.piece || null } : {}) };
       if (ancienne) Object.assign(ancienne, valeurs, { maj_le: maintenant() });
       else d().banque_depenses.push({ id: p.id_nouveau || uid(), cree_le: maintenant(), organisation_id: org, entite_id: entite, devise: p.devise || (compte && compte.devise) || "", piece: null, annule_le: null, ...valeurs });
@@ -215,17 +252,19 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       if (bloque.length) return { statut: 409, corps: { erreur: "controles", ...vue } };
       const alertes = controles.filter((c) => c.etat === "alerte");
       if (alertes.length && !corps.confirmer_alertes) return { statut: 409, corps: { erreur: "alertes_a_confirmer", ...vue } };
-      if (meme && corps.remplacer) {
-        RPC.banque_import_annuler({ p_import: meme.id });
-        meme.statut = "remplace";
-      }
       const res = resumeReleve(r);
       const imp = { id: uid(), importe_le: maintenant(), organisation_id: compte.organisation_id, entite_id: compte.entite_id, compte_id: compte.id, periode, source: "xls", fichier: corps.fichier_nom || "", empreinte: "0".repeat(64), demande_le: r.demande_le, solde_debut: r.solde_debut / 100, solde_fin: r.solde_fin / 100, entrees: res.entrees, montant_entrees: res.montant_entrees / 100, sorties: res.sorties, montant_sorties: res.montant_sorties / 100, controles, alertes_confirmees: alertes.length > 0, statut: "garde" };
       d().banque_imports.push(imp);
       const ids = new Map(r.mouvements.map((m) => [m.rang, uid()]));
       for (const m of r.mouvements) d().banque_mouvements.push({ id: ids.get(m.rang), import_id: imp.id, compte_id: compte.id, organisation_id: compte.organisation_id, entite_id: compte.entite_id, rang: m.rang, date: m.date, heure: m.heure, code: m.code, description: m.description, cheque: "", montant: m.montant / 100, taxe: 0, solde: m.solde / 100, canal: m.canal, contrepartie: m.contrepartie, empreinte: empreinteMouvement(m), frais_de: m.frais_de ? ids.get(m.frais_de) : null, statut: "a_expliquer", note: "" });
+      if (meme && corps.remplacer) {
+        // Comme banque_import_remplacer : l'ancien annulé avec ses dépenses (sauf pièce ou note, reproposées ici), puis marqué remplacé.
+        meme.statut = "garde";
+        annulerReleve(meme, imp);
+        Object.assign(meme, { statut: "remplace", remplace_par: imp.id });
+      }
       // Règle du code : les frais rattachés à leur virement.
-      for (const m of d().banque_mouvements.filter((x) => x.import_id === imp.id && x.frais_de)) {
+      for (const m of d().banque_mouvements.filter((x) => x.import_id === imp.id && x.frais_de && x.statut === "a_expliquer")) {
         d().banque_rapprochements.push({ id: uid(), organisation_id: m.organisation_id, entite_id: m.entite_id, mouvement_id: m.id, lot: uid(), cible: "depense", cible_id: null, montant: Math.abs(m.montant), categorie: "frais_bancaires", libelle: "Frais de virement", apprendre: {}, origine: "regle", confiance: 100, raison: "Frais du virement de la même minute.", statut: "propose", propose_le: maintenant() });
         m.statut = "propose";
       }

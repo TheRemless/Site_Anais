@@ -8,7 +8,11 @@
 --   banque_ignorer(mouvement, note) / banque_rouvrir(mouvement) ;
 --   banque_repondre(question, reponse) ;
 --   banque_import_annuler(import)   l'import et ses rapprochements disparaissent de la vue ; les dépenses créées par ses validations sont annulées ;
---   banque_import_remplacer(ancien, nouveau) l'ancien relevé annulé et le nouveau gardé, en une transaction ;
+--   banque_import_remplacer(ancien, nouveau) l'ancien relevé annulé et le nouveau gardé, en une transaction ; une dépense créée par
+--                                   l'ancien qui a une pièce ou une note reste et se repropose sur la ligne de même empreinte ;
+-- Réglage de transaction « gestion.banque_annulation » = 'on' : posé par l'annulation et le remplacement d'un relevé avant d'écrire dans
+-- banque_depenses, pour que les gardes d'écriture de la migration 213 (masquage des salaires) laissent passer l'annulation de dépenses
+-- que la personne ne voit pas. Il ne vaut que pour la transaction en cours (set_config(…, true)).
 --   banque_depense_enregistrer(p) / banque_depense_annuler(id) ;
 --   banque_categorie_enregistrer(p) (droit « banque.regler ») ;
 --   banque_contrepartie_enregistrer(p) / banque_contrepartie_oublier(id).
@@ -278,41 +282,68 @@ begin
 end
 $$;
 
-create or replace function banque_import_annuler(p_import uuid) returns void
+-- Annuler un relevé, partie commune à banque_import_annuler et banque_import_remplacer (droits vérifiés par l'appelant, fermée aux
+-- comptes connectés). Les dépenses créées par une validation de ce relevé (banque_depenses.rapprochement_id, quel que soit le statut du
+-- rapprochement aujourd'hui) sont annulées avec lui, sauf si un rapprochement valide d'un autre relevé les cite (relectures R407-02 et
+-- R409-05). Au remplacement (p_nouveau), une dépense qui a reçu depuis une pièce ou une note reste active et se repropose sur la ligne de
+-- même empreinte du nouveau relevé (relecture R409-04).
+create or replace function banque_import_annuler_interne(p_import uuid, p_nouveau uuid) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   i banque_imports;
-  d uuid;
-  mv uuid;
+  x record;
+  cible banque_mouvements;
 begin
   select * into i from banque_imports where id = p_import for update;
-  if not found then raise exception 'Import introuvable' using errcode = 'P0002'; end if;
-  if not coalesce(banque_peut(i.entite_id, 'banque.rapprocher'), false) then raise exception 'Droit « banque.rapprocher » manquant' using errcode = '42501'; end if;
-  if i.statut <> 'garde' then return; end if;
+  if not found or i.statut <> 'garde' then return; end if;
+  -- Réglage de transaction lu par les gardes d'écriture des dépenses (migration 213, masquage des salaires) : une annulation de relevé
+  -- touche des dépenses que la personne ne voit pas forcément, elle passe quand même (relecture R409-01).
+  perform set_config('gestion.banque_annulation', 'on', true);
   update banque_imports set statut = 'annule', annule_le = now(), annule_par = auth.uid() where id = i.id;
-  -- Les dépenses créées par la validation d'un rapprochement de ce relevé sont annulées avec lui : revalider le relevé qui le remplace
-  -- les recréerait (relecture R407-02). Un rapprochement d'un autre relevé qui citait l'une d'elles est retiré, comme à l'annulation
-  -- d'une dépense.
-  for d in update banque_depenses x set annule_le = now()
-            where x.annule_le is null and x.rapprochement_id in (
-              select r.id from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id
-               where m.import_id = i.id and r.cible = 'depense' and r.statut = 'valide')
-          returning x.id loop
-    for mv in update banque_rapprochements r set statut = 'refuse', decide_le = now(), decide_par = auth.uid(), raison = left(r.raison || ' (dépense annulée)', 500)
-               where r.cible = 'depense' and r.cible_id = d and r.statut = 'valide'
-                 and r.mouvement_id not in (select m.id from banque_mouvements m where m.import_id = i.id)
-               returning r.mouvement_id loop
-      perform banque_mouvement_recalculer(mv);
-    end loop;
+  for x in
+    select dep.id, dep.entite_id, dep.categorie, dep.libelle, r.montant, m.empreinte,
+           p_nouveau is not null and (dep.piece is not null or btrim(dep.note) <> '') as garder
+      from banque_depenses dep
+      join banque_rapprochements r on r.id = dep.rapprochement_id
+      join banque_mouvements m on m.id = r.mouvement_id
+     where m.import_id = i.id and dep.annule_le is null
+       and not exists (select 1 from banque_rapprochements y join banque_mouvements my on my.id = y.mouvement_id
+                        where y.cible = 'depense' and y.cible_id = dep.id and y.statut = 'valide' and my.import_id <> i.id)
+     for update of dep
+  loop
+    if not x.garder then
+      update banque_depenses set annule_le = now() where id = x.id;
+      continue;
+    end if;
+    select * into cible from banque_mouvements where import_id = p_nouveau and empreinte = x.empreinte and montant < 0 order by rang limit 1;
+    if found then
+      insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, cible_entite_id, montant, categorie, libelle, origine, confiance, raison, statut)
+      values (cible.organisation_id, cible.entite_id, cible.id, gen_random_uuid(), 'depense', x.id, x.entite_id, least(x.montant, abs(cible.montant)), x.categorie,
+              left(x.libelle, 200), 'regle', 90, 'Dépense du relevé remplacé, avec sa pièce ou sa note.', 'propose');
+      update banque_mouvements set statut = 'propose' where id = cible.id and statut = 'a_expliquer';
+    end if;
   end loop;
   update banque_rapprochements r set statut = 'refuse', decide_le = now(), decide_par = auth.uid(), raison = left(r.raison || ' (import annulé)', 500)
     from banque_mouvements m where m.id = r.mouvement_id and m.import_id = i.id and r.statut in ('propose', 'valide');
   update banque_questions set statut = 'close' where import_id = i.id and statut = 'ouverte';
 end
 $$;
+revoke all on function banque_import_annuler_interne(uuid, uuid) from public, anon, authenticated;
+
+create or replace function banque_import_annuler(p_import uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  i banque_imports;
+begin
+  select * into i from banque_imports where id = p_import for update;
+  if not found then raise exception 'Import introuvable' using errcode = 'P0002'; end if;
+  if not coalesce(banque_peut(i.entite_id, 'banque.rapprocher'), false) then raise exception 'Droit « banque.rapprocher » manquant' using errcode = '42501'; end if;
+  perform banque_import_annuler_interne(i.id, null);
+end
+$$;
 
 -- Remplacer un relevé (relecture R407-09) : la fonction « banque » a écrit le nouveau relevé à l'écart (« annule », jamais annulé par
--- personne) ; ici, en une seule transaction, l'ancien est annulé (banque_import_annuler, droits compris), le nouveau devient le relevé
+-- personne) ; ici, en une seule transaction, l'ancien est annulé (droits vérifiés ici), le nouveau devient le relevé
 -- gardé et l'ancien est marqué remplacé. Un échec laisse l'ancien relevé tel quel.
 create or replace function banque_import_remplacer(p_ancien uuid, p_nouveau uuid) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -327,7 +358,8 @@ begin
   if not found or n.compte_id <> a.compte_id or n.periode <> a.periode or n.statut <> 'annule' or n.annule_le is not null or a.statut <> 'garde' then
     raise exception 'Remplacement impossible' using errcode = '22023';
   end if;
-  perform banque_import_annuler(a.id);
+  perform set_config('gestion.banque_annulation', 'on', true);
+  perform banque_import_annuler_interne(a.id, n.id);
   update banque_imports set statut = 'garde' where id = n.id;
   update banque_imports set statut = 'remplace', remplace_par = n.id where id = a.id;
 end

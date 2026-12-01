@@ -233,8 +233,18 @@ const Q2 = (await un("insert into banque_questions (organisation_id, entite_id, 
 r = await essaie(rapprocheur, "select banque_repondre($1, 'Une cliente')", [Q2]);
 ok(!r.ok && /finances/.test(r.err), `R407-08 : sans « finances.voir », pas de réponse à une question qu'on ne lit pas ${r.err || ""}`);
 
+// R409-01 : une garde d'écriture sur les dépenses, comme celles de la migration 213 (masquage des salaires), laisse passer l'annulation
+// et le remplacement d'un relevé grâce au réglage de transaction gestion.banque_annulation. Garde d'essai, retirée plus bas.
+await db.exec(`create function essai_garde_depense() returns trigger language plpgsql as $g$
+begin
+  if new.annule_le is distinct from old.annule_le and current_setting('gestion.banque_annulation', true) is distinct from 'on' then raise exception 'garde d''essai : dépense masquée'; end if;
+  return new;
+end $g$;
+create trigger essai_garde before update on banque_depenses for each row execute function essai_garde_depense();`);
+
 // Annulation de l'import.
 r = await essaie(comptable, "select banque_import_annuler($1)", [IMP]);
+ok(r.ok, `R409-01 : l'annulation d'un relevé passe une garde d'écriture des dépenses (gestion.banque_annulation) ${r.err || ""}`);
 ok(r.ok && (await un("select count(*)::int n from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where m.import_id = $1 and r.statut = 'valide'", [IMP])).n === 0, "annuler l'import retire ses rapprochements");
 r = await essaie(comptable, "select banque_classer($1, $2)", [DEP, [{ cible: "autre" }]]);
 ok(!r.ok && /annulé/.test(r.err), "plus rien ne se classe dans un relevé annulé");
@@ -245,14 +255,25 @@ ok((await un("select count(*)::int n from banque_depenses where categorie = 'fou
 // R407-09 et R407-02 : remplacer un relevé en une transaction ; ses dépenses créées ne restent pas en double.
 const impDec = async (statut, lettre) => (await un(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, fichier, empreinte, solde_debut, solde_fin, importe_par, statut)
   values ($1, $2, $3, '2026-12', 'xls', 'essai.xls', repeat($4, 64), 0, -20, $5, $6) returning id`, [Z, SECRET, CPT, lettre, admin, statut])).id;
-const mvDec = async (imp, empreinte) => (await un(`insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte)
-  values ($1, $2, $3, $4, 1, '2026-12-02', '10:00', 'IORSFE', 'essai', -20, -20, '{}', $5) returning id`, [imp, CPT, Z, SECRET, empreinte])).id;
+const mvDec = async (imp, empreinte, rang = 1) => (await un(`insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte)
+  values ($1, $2, $3, $4, $6, '2026-12-02', '10:00', 'IORSFE', 'essai', -20, -20, '{}', $5) returning id`, [imp, CPT, Z, SECRET, empreinte, rang])).id;
 const ANCIEN = await impDec("garde", "c");
 const FRA_A = await mvDec(ANCIEN, "dec-ancien");
 r = await essaie(comptable, "select banque_classer($1, $2)", [FRA_A, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais de décembre" }]]);
 ok(r.ok, `frais de décembre en dépense ${r.err || ""}`);
+// R409-04 : une dépense qui a reçu une note (ou une pièce) depuis sa création.
+const FRA_P = await mvDec(ANCIEN, "dec-avec-note", 2);
+await essaie(comptable, "select banque_classer($1, $2)", [FRA_P, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais annotés" }]]);
+const DEP_NOTE = (await un("select id from banque_depenses where libelle = 'Frais annotés'")).id;
+r = await essaie(comptable, "select banque_depense_enregistrer($1) id", [{ id: DEP_NOTE, date: "2026-12-02", montant: 20, categorie: "frais_bancaires", libelle: "Frais annotés", note: "Facture demandée à la banque" }]);
+ok(r.ok, `note posée sur la dépense ${r.err || ""}`);
+// R409-05 : une dépense dont le rapprochement a été défait (mouvement rouvert) reste au registre ; le relevé annulé l'emporte quand même.
+const FRA_R = await mvDec(ANCIEN, "dec-rouvert", 3);
+await essaie(comptable, "select banque_classer($1, $2)", [FRA_R, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais rouverts" }]]);
+await essaie(comptable, "select banque_rouvrir($1)", [FRA_R]);
 const NOUVEAU = await impDec("annule", "d");
 const FRA_N = await mvDec(NOUVEAU, "dec-nouveau");
+const FRA_PN = await mvDec(NOUVEAU, "dec-avec-note", 2);
 r = await essaie(lecteur, "select banque_import_remplacer($1, $2)", [ANCIEN, NOUVEAU]);
 ok(!r.ok, "R407-09 : « banque.voir » seul ne remplace pas un relevé");
 r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [ANCIEN, ANCIEN]);
@@ -263,6 +284,14 @@ ok(r.ok && statuts.find((x) => x.id === ANCIEN)?.statut === "remplace" && statut
   `R407-09 : l'ancien relevé est remplacé et le nouveau gardé, en une fois ${r.err || ""}`);
 r = await essaie(comptable, "select banque_classer($1, $2)", [FRA_N, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais de décembre" }]]);
 ok(r.ok && (await un("select count(*)::int n from banque_depenses where libelle = 'Frais de décembre' and annule_le is null")).n === 1, `R407-02 : revalider le relevé qui remplace ne crée pas de dépense en double ${r.err || ""}`);
+const reproposee = await un("select r.statut, r.cible_id, m.statut mstatut from banque_rapprochements r join banque_mouvements m on m.id = r.mouvement_id where r.mouvement_id = $1 and r.cible = 'depense'", [FRA_PN]);
+ok((await un("select annule_le is null a from banque_depenses where id = $1", [DEP_NOTE])).a && reproposee?.statut === "propose" && reproposee?.cible_id === DEP_NOTE && reproposee?.mstatut === "propose",
+  `R409-04 : la dépense annotée reste active et se repropose sur la ligne de même empreinte du nouveau relevé ${JSON.stringify(reproposee || null)}`);
+const lotRepropose = (await un("select lot from banque_rapprochements where mouvement_id = $1 and cible = 'depense'", [FRA_PN]))?.lot;
+r = lotRepropose ? await essaie(comptable, "select banque_valider($1) n", [[lotRepropose]]) : { ok: false, err: "aucune proposition" };
+ok(r.ok && (await un("select statut from banque_mouvements where id = $1", [FRA_PN])).statut === "rapproche", `R409-04 : la proposition se valide, la dépense garde sa note ${r.err || ""}`);
+ok((await un("select annule_le is not null a from banque_depenses where libelle = 'Frais rouverts'")).a, "R409-05 : une dépense créée par ce relevé, au rapprochement défait depuis, est annulée avec lui");
+await db.exec("drop trigger essai_garde on banque_depenses; drop function essai_garde_depense();");
 
 // Option retirée : plus rien ne se lit.
 await db.query("update organisations set options = array_remove(options, 'banque') where id = $1", [Z]);

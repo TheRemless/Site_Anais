@@ -224,6 +224,53 @@ test("R407-06 : sans contrepartie lue, la description part au prompt avec ses nu
   assert.equal(masquerNumeros("Dépôt 400 le 3"), "Dépôt 400 le 3", "les petits nombres restent");
 });
 
+test("R409-10 : la démonstration suit les règles de la base (ligne ignorée, dépense rapprochée, réponse unique, annulation)", async () => {
+  const { methodesBanque } = await import("../src/gestion/js/banque-local.mjs");
+  let n = 0;
+  const ligne = (id, montant, rang) => ({ id, import_id: "i1", compte_id: "c1", organisation_id: "o1", entite_id: "e1", rang, date: "2026-11-02", montant, statut: "a_expliquer", contrepartie: {}, description: "essai", empreinte: `x${rang}` });
+  const data = {
+    entites: [{ id: "e1", organisation_id: "o1" }],
+    banque_comptes: [{ id: "c1", entite_id: "e1", organisation_id: "o1", devise: "THB", actif: true }],
+    banque_imports: [{ id: "i1", compte_id: "c1", entite_id: "e1", statut: "garde", periode: "2026-11" }],
+    banque_mouvements: [ligne("m1", -5, 1), ligne("m2", 400, 2), ligne("m3", -5, 3)],
+    banque_rapprochements: [], banque_questions: [{ id: "q1", entite_id: "e1", import_id: "i1", statut: "ouverte" }],
+    banque_categories: [{ organisation_id: "o1", cle: "frais_bancaires", actif: true, ordre: 1 }], banque_depenses: [], banque_contreparties: [],
+  };
+  const droits = new Set(["banque.voir", "banque.rapprocher", "finances.voir"]);
+  const B = methodesBanque({ data: () => data, sauve: () => {}, uid: () => `id${++n}`, droit: (e, c) => droits.has(c), optionPrise: () => true, utilisateur: () => ({ user_id: "u1" }) });
+  await B.banqueRpc("banque_classer", { p_mouvement: "m1", p_parts: [{ cible: "depense", categorie: "frais_bancaires" }] });
+  const dep = data.banque_depenses[0];
+  await assert.rejects(B.banqueRpc("banque_classer", { p_mouvement: "m3", p_parts: [{ cible: "depense", cible_id: dep.id }] }), /tout son montant/, "R407-03 : une dépense de 5 n'explique pas deux mouvements");
+  await assert.rejects(B.banqueRpc("banque_depense_enregistrer", { p: { id: dep.id, date: dep.date, montant: 7, categorie: "frais_bancaires" } }), /rapprochée/, "R407-03 : montant figé");
+  await B.banqueRpc("banque_ignorer", { p_mouvement: "m2", p_note: "" });
+  await assert.rejects(B.banqueRpc("banque_classer", { p_mouvement: "m2", p_parts: [{ cible: "apport", montant: 400 }, { cible: "autre", montant: 9999 }] }), /ignoré/, "R407-01 : ligne ignorée");
+  data.banque_rapprochements.push({ id: "v", mouvement_id: "m2", entite_id: "e1", cible: "autre", montant: 9999, statut: "valide" }, { id: "p", lot: "L", mouvement_id: "m2", entite_id: "e1", cible: "autre", montant: 1, statut: "propose" });
+  await assert.rejects(B.banqueRpc("banque_refuser", { p_lots: ["L"] }), /dépassent/, "R407-01 : recalcul d'une ligne ignorée");
+  data.banque_rapprochements = data.banque_rapprochements.filter((r) => r.mouvement_id !== "m2");
+  droits.delete("finances.voir");
+  await assert.rejects(B.banqueRpc("banque_repondre", { p_question: "q1", p_reponse: "Oui" }), /finances\.voir/, "R407-08 : droit");
+  droits.add("finances.voir");
+  await B.banqueRpc("banque_repondre", { p_question: "q1", p_reponse: "Oui" });
+  await assert.rejects(B.banqueRpc("banque_repondre", { p_question: "q1", p_reponse: "Non" }), /répondue/, "R407-08 : réponse unique");
+  await B.banqueRpc("banque_import_annuler", { p_import: "i1" });
+  assert.ok(dep.annule_le, "R407-02 : annuler le relevé annule la dépense créée par sa validation");
+});
+
+test("R409-04 : la case « Remplacer » dit le sort des dépenses créées depuis ce relevé, en français et en anglais", () => {
+  const fs = require("node:fs");
+  const lire = (f) => fs.readFileSync(require("node:path").resolve(__dirname, "..", f), "utf8");
+  assert.match(lire("src/gestion/js/views/banque.mjs"), /Remplacer le relevé déjà importé pour ce mois\. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note/);
+  assert.match(lire("src/gestion/js/i18n-en-banque.mjs"), /except those with an attachment or a note: they are proposed again on the new line/);
+});
+
+test("R409-09 : une date AAAA-MM-JJ et un montant à groupes de trois chiffres restent intacts ; comptes et longs numéros masqués", async () => {
+  const { masquerNumeros } = await R();
+  assert.equal(masquerNumeros("VIR 2026-11-02 1 250 000 THB"), "VIR 2026-11-02 1 250 000 THB");
+  assert.equal(masquerNumeros("Loyer 15 000.00 du 2026-12-01"), "Loyer 15 000.00 du 2026-12-01");
+  assert.equal(masquerNumeros("CHQ 4567890 VIR 123-4-56789-0 TEL 081-234-5678"), "CHQ …90 VIR …7890 TEL …5678");
+  assert.equal(masquerNumeros("REF 123456"), "REF 123456", "six chiffres collés restent");
+});
+
 test("R407-07 : une proposition de l'IA reste sous le seuil du lot sûr et n'en fait jamais partie", async () => {
   const { validerRapprochement, SEUIL_SUR, CONFIANCE_IA_MAX } = await R();
   const { propositionsParMouvement, lotsSurs } = await CALC();
