@@ -3607,3 +3607,7 @@ a:not(.bouton):active { color: var(--teal-700); }
 .mem-client h3 { margin: 0; font-size: var(--texte-m); }
 .mem-client h3 a { display: inline-flex; align-items: center; min-height: var(--cible); }
 @media (min-width: 1180px) { .mem-clients { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; } }
+
+/* ---- Coque (lot du 30.11.2026 : FI-04, FI-16) ------------------------------------------------------------------------------------- */
+/* Fiduciaire éteinte, rouverte depuis les Réglages (D10) : une note sobre, plus un bandeau d'erreur (FI-16). */
+#principal .fid-inactif { background: var(--surface-2); border: 1px solid var(--bord); color: var(--texte); font-weight: 500; }

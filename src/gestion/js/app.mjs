@@ -804,6 +804,28 @@ function restaurerDefilement(hash) {
 let defilementAvant = 0;
 window.addEventListener("hashchange", () => (defilementAvant = window.scrollY));
 
+// Écran fermé par son adresse (FI-16) : l'accueil, avec une ligne sobre, jamais un bandeau d'erreur. L'adresse fautive est remplacée.
+function fermerAdresse(message) {
+  if (message) toast(message);
+  if (location.hash === "#/" || location.hash === "") return void afficher();
+  location.replace("#/");
+}
+// Fiduciaire éteinte : l'écran reste ouvert hors menu à qui peut la rallumer, depuis le lien des Réglages (D10, views/reglages.mjs).
+const fiduciaireRouvrable = () => moduleActif("fiduciaire") && peut("fiduciaire.gerer") && peut("reglages.ecrire");
+function decisionEcran(cleRoute, hash) {
+  const m = moduleDeLAdresse(hash) || moduleDeLEcran(cleRoute);
+  return ouvertureEcran({
+    route: cleRoute,
+    moduleFerme: !ecranDeLEntreprise(cleRoute, hash) && !(m && moduleActif(m.id) && ["demandes", "bandeau", "whatsapp"].includes(cleRoute)),
+    optionAbsente: !!(m && m.option && !optionPrise(m.option)),
+    auMenu: tousEcrans().map((e) => e.cle),
+    // Deux écrans hors menu qui expliquent eux-mêmes comment les allumer : Fiduciaire éteinte (D10) et l'Assistant éteint dans les
+    // Réglages (« Ouvrir les réglages »), quand l'option est prise.
+    exception: (cleRoute === "fiduciaire" && fiduciaireRouvrable()) || (cleRoute === "agent" && moduleActif("assistant")),
+    adresseAModule: !!moduleDeLAdresse(hash),
+  });
+}
+
 // Rotation d'une tablette ou fenêtre élargie : dès 720 px les titres des blocs repliables ne se cliquent plus, tout doit donc s'ouvrir.
 window.matchMedia("(min-width: 720px)").addEventListener("change", (e) => e.matches && document.querySelectorAll("details.filtres-plus").forEach((d) => (d.open = true)));
 
@@ -892,19 +914,14 @@ async function afficher() {
   }
   const hash = location.hash || "#/";
   const trouvee = ROUTES.find(([re]) => re.test(hash));
-  if (!trouvee) {
-    location.replace("#/");
-    return;
-  }
+  // Une adresse inconnue, tapée ou d'un ancien favori : l'accueil, et une ligne qui le dit (FI-16).
+  if (!trouvee) return void fermerAdresse(messageFermeture("inconnue"));
   const [re, cleRoute, vue] = trouvee;
   // Une adresse tapée, un favori ou un raccourci n'ouvrent pas un écran que l'entreprise active n'a pas (Jérémy, 12.11.2026).
-  // Fermé par une option payante absente (lot L8) : l'accueil, avec une ligne qui le dit, jamais un écran vide ni une erreur.
-  if (!ecranDeLEntreprise(cleRoute)) {
-    const m = moduleDeLAdresse(hash) || moduleDeLEcran(cleRoute);
-    if (m && m.option && !optionPrise(m.option)) toast(tr("Cet écran n'est pas activé pour votre organisation."));
-    location.replace("#/");
-    return;
-  }
+  // Fermé par une option payante absente (lot L8), par le modèle métier ou par le rôle (FI-16) : l'accueil, avec une ligne qui le dit,
+  // jamais un écran vide ni une erreur. Même règle que le menu : un écran du menu ne s'ouvre que pour qui a son entrée.
+  const decision = decisionEcran(cleRoute, hash);
+  if (!decision.ouvrir) return void fermerAdresse(messageFermeture(decision.raison, entiteActive().nom));
   const principal = document.getElementById("principal");
   // Contrat de routeur (29.11.2026, écrans WhatsApp et Assistant) : l'écran encore monté pour la même route peut prendre le changement d'adresse
   // à son compte (`naviguer(hash)` rend true) ; rien n'est alors remplacé (liste gardée, défilement, focus). Sans cette méthode, ou si elle
@@ -939,6 +956,12 @@ async function afficher() {
     noeud = h("div", { class: "vide" }, h("h1", null, tr("Cet écran n'a pas pu s'afficher")), h("p", null, err.message), h("a", { href: "#/" }, tr("Retour à l'accueil")));
   } finally {
     clearTimeout(attente);
+  }
+  // Fiche introuvable (identifiant supprimé, faux ou d'une autre entreprise) : l'écran rend son état vide « … introuvable » ; la coque
+  // le remplace par l'accueil et une ligne qui le dit (FI-16), comme pour un écran fermé.
+  if (hash.match(re).slice(1).some(Boolean) && noeud && noeud.classList && noeud.classList.contains("vide") && !(noeud.dataset && noeud.dataset.titre)) {
+    const titre = noeud.querySelector("h2, h1");
+    return void fermerAdresse(messageIntrouvable(titre ? titre.textContent : tr("Fiche introuvable")));
   }
   principal.replaceChildren(noeud);
   // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
