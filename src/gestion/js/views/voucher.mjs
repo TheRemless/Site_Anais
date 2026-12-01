@@ -6,7 +6,7 @@ import { etat, reglages, entiteActive, imprimer, nomPartenaire, partenaireDe, re
 import { voucherExempleDonnees } from "../exemples.mjs";
 import { h } from "../ui.mjs";
 import { formatDate, formatNombre, aujourdhui } from "../calc.mjs";
-import { rolesDuService, optionsVoucher, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, dateTexte, remplirGabarit, embarcadereFiche, consigneCheckinFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, siegesVoucher, pickupDepuisLibelle, dropOffDepuisLibelle } from "../operations-calc.mjs";
+import { rolesDuService, optionsVoucher, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, dateTexte, remplirGabarit, embarcadereFiche, consigneCheckinFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, siegesVoucher, pickupDepuisLibelle, dropOffDepuisLibelle } from "../operations-calc.mjs";
 import { libelleClient, modeEn } from "../partenaires-calc.mjs";
 import { estTaxi, estBookingSecret, estBookingConfirmation, bagagesBooking, volDejaDans } from "../taxi-calc.mjs";
 import { estRetourDepart, dureeAnglais } from "../trajet-calc.mjs";
@@ -192,6 +192,14 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const statut = pay.statut;
   const parcAuto = fraisDeParc(p);
   const parc = dt.parc === "aucun" ? { inclus: null, texte: "" } : dt.parc === "inclus" ? { inclus: true, texte: dt.parc_texte || "" } : dt.parc === "non" ? { inclus: false, texte: dt.parc_texte || parcAuto.texte } : { ...parcAuto, texte: dt.parc_texte || parcAuto.texte };
+  // Frais de parc non inclus : leur montant pour ce groupe et le total à payer le jour même (01.12.2026). Le reste du service imprimé seul
+  // laissait croire que c'était tout ce qu'il restait à payer. Tarif illisible : aucun montant, le total dit « + National Park Fee ».
+  const parcChiffre = parc.inclus === false ? montantParc(dt.parc_texte || (p && p.details && p.details.parc) || "", r.personnes, devise) : null;
+  const jour = parc.inclus === false && !/annul/i.test(String(r.statut || "")) ? aPayerLeJour({ pay, montant: r.montant_vente, parc: parcChiffre }) : null;
+  const lignesJour = !jour ? [] : [
+    jour.parc !== null ? ligne(t("parc_jour"), `${prix(jour.parc, devise)} (${parcChiffre.detail})`) : null,
+    jour.service !== null ? h("p", { class: "v-ligne v-total-jour" }, h("span", { class: "v-cle" }, `${t("total_jour")}: `), jour.total !== null ? prix(jour.total, devise) : `${prix(jour.service, devise)} + ${t("parc")}`) : null,
+  ];
   const prive = dt.type_tour ? dt.type_tour === "prive" : estPrive(p, r);
   // Un trajet du catalogue vendu à la place : « Shared minivan » d'office (typeTransfert), sauf choix posé sur la réservation.
   const transfert = dt.type_transfert || typeTransfert(p, r, trajet);
@@ -275,7 +283,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
     type === "billet"
       ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), ...statutPaiement(t("paye"), t("sur_place_billet")), ligneSi(t("remarques"), remarquesPaiement)]
       : type === "bateau"
-      ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), parc.inclus === null || parc.inclus === undefined ? null : h("p", { class: "v-ligne" }, cle(t("parc")), case_(parc.inclus === true, t("parc_inclus")), " ", case_(parc.inclus === false, t("parc_non_inclus")), parc.inclus === false && parc.texte ? `: ${parc.texte}` : ""), ...statutPaiement(t("paye"), t("sur_place_bateau")), ligneSi(t("remarques"), remarquesPaiement)]
+      ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), parc.inclus === null || parc.inclus === undefined ? null : h("p", { class: "v-ligne" }, cle(t("parc")), case_(parc.inclus === true, t("parc_inclus")), " ", case_(parc.inclus === false, t("parc_non_inclus")), parc.inclus === false && parc.texte ? `: ${parc.texte}` : ""), ...statutPaiement(t("paye"), t("sur_place_bateau")), ...lignesJour, ligneSi(t("remarques"), remarquesPaiement)]
       : type === "transfert"
         ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), ...statutPaiement(t("paye"), t("sur_place_transfert")), ligneSi(t("remarques"), remarquesPaiement)]
         : type === "location"
