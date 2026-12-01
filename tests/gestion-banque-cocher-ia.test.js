@@ -22,3 +22,10 @@ test("le bouton coche seulement : il remplit la sélection, la validation reste 
   assert.ok(!/banque_valider/.test(bloc), "le bouton n'appelle pas banque_valider");
   assert.match(bloc, /ecran\.choisis\.add/);
 });
+
+test("revue de la 416 : la barre de lot se recalcule à chaque frappe de la recherche (aucune ligne cachée cochée ni validée en lot)", () => {
+  const debut = VUE.indexOf("const rendreListe = () => {");
+  const corps = VUE.slice(debut, VUE.indexOf("};", debut));
+  assert.match(corps, /const lot = barreLot\(l\);/);
+  assert.match(VUE, /function barreLot\(liste\) \{\n\s+const surs = lotsSurs/);
+});

@@ -185,9 +185,6 @@ export async function vueBanque() {
     const valides = validesParMouvement(ecran.d.rapprochements);
     const n = compteParStatut(ecran.d.mouvements);
     const filtre = ecran.filtre === "a_traiter" ? "tous" : ecran.filtre;
-    let liste = mouvementsFiltres(ecran.d.mouvements, { filtre, recherche: ecran.recherche });
-    if (ecran.filtre === "a_traiter") liste = liste.filter((m) => m.statut === "propose" || m.statut === "a_expliquer");
-    const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))));
     const filtres = puces({
       libelle: tr("Afficher"),
       valeur: ecran.filtre,
@@ -202,16 +199,21 @@ export async function vueBanque() {
     });
     const recherche = h("input", { type: "search", class: "banque-recherche", placeholder: tr("Chercher un montant, un compte, un nom"), "aria-label": tr("Chercher dans les mouvements"), value: ecran.recherche, oninput: (e) => ((ecran.recherche = e.target.value), rendreListe()) });
     const zone = h("ol", { class: "banque-liste", "aria-label": tr("Mouvements du relevé") });
+    // La barre de lot suit la liste affichée, recherche comprise : un geste en lot ne prend jamais une ligne que la recherche cache.
+    const zoneLot = h("div");
     const rendreListe = () => {
       let l = mouvementsFiltres(ecran.d.mouvements, { filtre, recherche: ecran.recherche });
       if (ecran.filtre === "a_traiter") l = l.filter((m) => m.statut === "propose" || m.statut === "a_expliquer");
       zone.replaceChildren(...(l.length ? l.map((m) => ligneMouvement(m, parMvt.get(m.id) || [], valides.get(m.id) || [])) : [h("li", { class: "banque-vide" }, ecran.filtre === "a_traiter" ? tr("Tout est rapproché pour ce mois.") : tr("Aucun mouvement ne correspond."))]));
+      const lot = barreLot(l);
+      zoneLot.replaceChildren(...(lot ? [lot] : []));
     };
-    rendreListe();
-    // Un mouvement dont une proposition est déjà cochée garde le choix de la personne.
-    const ia = lotsIaAffiches(parMvt, liste.filter((m) => !(parMvt.get(m.id) || []).some((p) => ecran.choisis.has(p.lot))));
-    const barreLot = ecrit && (surs.length || ecran.choisis.size || ia.length)
-      ? h("div", { class: "banque-lot", role: "region", "aria-label": tr("Validation en lot") },
+    function barreLot(liste) {
+      const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))));
+      // Un mouvement dont une proposition est déjà cochée garde le choix de la personne.
+      const ia = lotsIaAffiches(parMvt, liste.filter((m) => !(parMvt.get(m.id) || []).some((p) => ecran.choisis.has(p.lot))));
+      if (!ecrit || !(surs.length || ecran.choisis.size || ia.length)) return null;
+      return h("div", { class: "banque-lot", role: "region", "aria-label": tr("Validation en lot") },
         ecran.choisis.size
           ? h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [...ecran.choisis] }), (k) => pluriel(k, N_("{n} part validée"), N_("{n} parts validées"))) }, icone("coche"), pluriel(ecran.choisis.size, N_("Valider la proposition choisie"), N_("Valider les {n} propositions choisies")))
           : surs.length ? h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: surs }), (k) => pluriel(k, N_("{n} part validée"), N_("{n} parts validées"))) }, icone("coche"), pluriel(surs.length, N_("Valider la proposition sûre"), N_("Valider les {n} propositions sûres"))) : null,
@@ -222,14 +224,15 @@ export async function vueBanque() {
             rendre();
           } }, icone("etincelle"), pluriel(ia.length, N_("Cocher la proposition de l'IA affichée"), N_("Cocher les {n} propositions de l'IA affichées")))
           : null,
-        h("span", { class: "aide" }, ecran.choisis.size ? tr("Cochées dans la liste : relisez-les avant de valider.") : surs.length ? tr("Confiance de 80 % ou plus. Les autres se valident une à une.") : tr("Les propositions de l'IA se cochent ici ou une à une, puis se valident après lecture.")))
-      : null;
+        h("span", { class: "aide" }, ecran.choisis.size ? tr("Cochées dans la liste : relisez-les avant de valider.") : surs.length ? tr("Confiance de 80 % ou plus. Les autres se valident une à une.") : tr("Les propositions de l'IA se cochent ici ou une à une, puis se valident après lecture.")));
+    }
+    rendreListe();
     // L'IA ne reçoit pas les lignes masquées.
     const pourIa = ecran.d.mouvements.filter((m) => m.statut === "a_expliquer" && !m.masque).length;
     const relancer = ecrit && (pourIa > 0)
       ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), pluriel(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
       : null;
-    return h("div", null, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, relancer), barreLot, zone);
+    return h("div", null, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, relancer), zoneLot, zone);
   }
 
   function ligneMouvement(m, propositions, valides) {
