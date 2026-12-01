@@ -1063,8 +1063,17 @@ export function tarifParc(texte) {
   // « Foreign adult: 400 ฿ », ou « Adult 400 THB » comme le voucher l'imprime (texteParcEn) ; « 400 ฿ / adult » est essayé d'abord.
   const avant = (mot) => new RegExp(`\\b${mot}\\s*:?\\s*(\\d+)\\s*${DEV}`, "i");
   const apres = (mot) => new RegExp(`(\\d+)\\s*${DEV}\\s*(?:\\/|per|par)\\s*(?:foreign\\s+)?${mot}`, "i");
+  // « 50 ฿ per person per island », « per day » : le nombre d'îles ou de jours n'est pas connu ici. Rien plutôt qu'un montant trop bas.
+  if (/(?:\/|\bper\b|\bpar\b)\s*(?:island|[îi]le|day|jour|park|parc|stop|arrêt)/i.test(s)) return null;
   const personne = lire(apres("pers(?:on|onne)?\\b"));
   if (personne !== null) return montants.length === 1 ? { adulte: personne, enfant: personne, devise } : null;
+  // « Adult: 400 ฿ / Child: 200 ฿ » : la barre sépare ici deux tarifs, « 400 ฿ / Child » se lirait comme le tarif enfant. Quand les deux
+  // sens de lecture ne donnent pas le même montant, le texte n'est pas sûr : rien.
+  const deuxSens = (ap, av) => {
+    const x = lire(ap), y = lire(av);
+    return x !== null && y !== null && x !== y;
+  };
+  if (deuxSens(apres("adulte?"), avant("adulte?(?:\\s+étranger)?")) || deuxSens(apres("(?:child|enfant)"), avant("(?:child|enfant)(?:\\s+étranger)?"))) return null;
   const adulte = lire(apres("adulte?"), avant("adulte?(?:\\s+étranger)?"));
   const enfant = lire(apres("(?:child|enfant)"), avant("(?:child|enfant)(?:\\s+étranger)?"));
   const lus = (adulte !== null ? 1 : 0) + (enfant !== null ? 1 : 0);
