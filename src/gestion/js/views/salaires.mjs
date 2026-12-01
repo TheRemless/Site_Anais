@@ -235,7 +235,7 @@ function ecranNouvelle({ employes, fiches, ent }, params) {
     periode: remplacee?.periode || premierDuMois(date),
     date_paiement: date,
     net: params.montant ?? remplacee?.net ?? "",
-    devise: modele?.devise || regl.devise,
+    devise: params.devise || modele?.devise || regl.devise,
     moyen: mouvement ? "virement" : modele?.moyen || "virement",
     reference: remplacee?.reference || "",
     frais: params.frais ?? remplacee?.frais ?? "",
@@ -304,7 +304,7 @@ function ecranNouvelle({ employes, fiches, ent }, params) {
     if (ev.target === c.date_paiement && !c.periode.dataset.choisi && !remplacee && options.includes(premierDuMois(c.date_paiement.value))) c.periode.value = premierDuMois(c.date_paiement.value);
     if (ev.target === c.employe_id) {
       const d = recente(c.employe_id.value);
-      if (d) ((c.devise.value = d.devise), mouvement || (c.moyen.value = d.moyen));
+      if (d) (params.devise || (c.devise.value = d.devise), mouvement || (c.moyen.value = d.moyen));
     }
     cancelAnimationFrame(attente);
     attente = requestAnimationFrame(() => (apercu.redessiner(), avertir()));

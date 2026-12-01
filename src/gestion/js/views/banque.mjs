@@ -13,7 +13,7 @@ import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import {
   STATUTS_MOUVEMENT, TYPES_PART, TYPES_ENTREE, TYPES_SORTIE, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
-  lienSalaire, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles,
+  lienSalaire, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
 } from "../banque-calc.mjs";
 
 const CSS = "css/banque.css";
@@ -256,7 +256,7 @@ export async function vueBanque() {
       { class: "banque-explique" },
       h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
-        salaire && moduleActif("salaires") && peut("salaires.gerer") ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0)) }, tr("Créer la fiche de salaire")) : null,
+        salaire && moduleActif("salaires") && peut("salaires.gerer") ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise()) }, tr("Créer la fiche de salaire")) : null,
         ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer(tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }
@@ -396,7 +396,7 @@ export async function vueBanque() {
           q.statut === "repondue"
             ? h("p", { class: "banque-reponse" }, icone("coche", 16), lisible(q.reponse))
             : ecrit
-              ? h("form", { class: "banque-repondre", onsubmit: (e) => (e.preventDefault(), repondre(autre.value)) }, (q.choix || []).map((c) => h("button", { type: "button", class: "secondaire", onclick: () => repondre(lisible(c)) }, lisible(c))), autre, h("button", { type: "submit", class: "principal" }, tr("Répondre")))
+              ? h("form", { class: "banque-repondre", onsubmit: (e) => (e.preventDefault(), repondre(autre.value)) }, (q.choix || []).map((c) => h("button", { type: "button", class: "secondaire", onclick: () => repondre(c) }, lisible(c))), autre, h("button", { type: "submit", class: "principal" }, tr("Répondre")))
               : null
         );
       }),
@@ -576,7 +576,7 @@ export async function vueBanque() {
       const banque = h("input", { type: "text", maxlength: 80, required: true });
       const libelle = h("input", { type: "text", maxlength: 80 });
       const numero = h("input", { type: "text", maxlength: 40, required: true, pattern: "[0-9 \\-]{4,40}", inputmode: "numeric" });
-      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: (etat.db.reglages || {}).devise || "" });
+      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: deviseCompteProposee(ecran.comptes, etat.db.reglages) });
       const titulaire = h("input", { type: "text", maxlength: 120 });
       return h("details", { class: "banque-nouveau-compte" }, h("summary", null, tr("Ajouter un compte")),
         h("form", { class: "banque-form", onsubmit: async (e) => {

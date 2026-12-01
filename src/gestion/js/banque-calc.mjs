@@ -75,10 +75,11 @@ export function lotsSurs(parMouvement, seuil = 80) {
 
 // Contrat avec le module Salaires (session « compta-salaires », 01.12.2026) : la fiche de salaire se crée depuis le mouvement.
 // `frais` (facultatif, accepté par le module Salaires) : les frais bancaires du virement, ligne rattachée par frais_de.
-export function lienSalaire(mouvement, frais = 0) {
+// `devise` : celle du compte de la ligne (défaut du 01.12.2026 : la fiche prenait la devise des réglages).
+export function lienSalaire(mouvement, frais = 0, devise = "") {
   const texte = (c) => (Math.abs(c) / 100).toFixed(2).replace(/\.00$/, "");
   const f = Math.abs(c2(frais || 0));
-  return `#/salaires/nouveau?mouvement=${encodeURIComponent(mouvement.id)}&date=${mouvement.date}&montant=${texte(c2(mouvement.montant))}${f ? `&frais=${texte(f)}` : ""}`;
+  return `#/salaires/nouveau?mouvement=${encodeURIComponent(mouvement.id)}&date=${mouvement.date}&montant=${texte(c2(mouvement.montant))}${f ? `&frais=${texte(f)}` : ""}${/^[A-Za-z]{3}$/.test(devise) ? `&devise=${devise.toUpperCase()}` : ""}`;
 }
 
 // Vue du mois pour la fiduciaire : soldes, entrées et sorties par nature, dépenses par catégorie, ce qui reste à expliquer.
@@ -197,3 +198,10 @@ export const adresseBanque = ({ compteId, periode, onglet }) => `#/banque?${comp
 
 // Les questions et raisons de l'IA citent les dates en AAAA-MM-JJ (celles du relevé) : elles s'affichent au format de l'outil.
 export const datesLisibles = (texte, formatDate) => String(texte ?? "").replace(/(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)/g, (iso) => formatDate(iso));
+
+// Devise proposée pour un nouveau compte : celle d'un compte déjà ouvert, sinon la devise du pays (facture locale). Jamais la devise de
+// facturation de l'agence (CHF chez Zwald pour un compte en THB, défaut du 01.12.2026) : sans rien de sûr, le champ reste à remplir.
+export function deviseCompteProposee(comptes = [], reglages = {}) {
+  const sure = (x) => (/^[A-Za-z]{3}$/.test(String(x || "")) ? String(x).toUpperCase() : "");
+  return sure((comptes.find((c) => c.actif && sure(c.devise)) || {}).devise) || sure(((reglages || {}).facture_locale || {}).devise);
+}
