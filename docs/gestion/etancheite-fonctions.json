@@ -1344,10 +1344,11 @@
    "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
   },
   "banque_import_remplacer": {
-   "appel": "select banque_import_remplacer('{A.banque_imports}', '{A.banque_imports}')",
+   "appel": "select banque_import_remplacer('{A.banque_imports}', '{A.banque_imports.2}')",
+   "avant": "update banque_imports n set entite_id = a.entite_id, compte_id = a.compte_id, periode = a.periode, empreinte = repeat('b', 64), statut = 'annule', annule_le = null from banque_imports a where a.id = '{A.banque_imports}' and n.id = '{A.banque_imports.2}'",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "le témoin chez A demande un second relevé du même mois mis à l'écart par la fonction « banque » ; le droit banque_peut sur l'entreprise de l'ancien relevé est vérifié avant tout, comme banque_import_annuler, et le remplacement réussi est éprouvé par verif-banque.mjs"
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de l'ancien relevé, vérifié avant tout (migrations 200 à 206) ; « avant » prépare le second relevé du même mois mis à l'écart"
   },
   "banque_peut": {
    "appel": "select banque_peut('{A.entite}', 'banque.voir')",
