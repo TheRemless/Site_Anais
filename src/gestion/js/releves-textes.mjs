@@ -1,0 +1,97 @@
+// Textes anglais des documents du relevé par partenaire (PDF et tableur) : la fiduciaire les lit en anglais (Jérémy, 01.12.2026),
+// quelle que soit la langue de l'interface. Fonctions pures.
+import { dateEn } from "./fiduciaire-calc.mjs";
+import { versementsDe } from "./releves-calc.mjs";
+
+const MOIS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const moisEn = (mois) => `${MOIS[Number(mois.slice(5, 7)) - 1]} ${mois.slice(0, 4)}`;
+
+// « -1,234.50 » : le signe moins est un trait d'union, lisible dans un tableur comme dans un PDF. La devise est dite dans les titres.
+const nombres = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const montantEn = (v) => (v === null || v === undefined ? "" : nombres.format(Number(v) || 0));
+
+// Les titres et les phrases des pages du PDF.
+export const PDF = {
+  titre: "PARTNER STATEMENT",
+  titreSynthese: "MONTHLY SUMMARY",
+  mention: "This statement is not an invoice.",
+  mentionSynthese: "This summary is not an invoice.",
+  partenaire: "Partner",
+  version: (n) => `Version ${n}`,
+  suite: (periode, n) => `Partner statement, ${periode}, version ${n}`,
+  suiteSynthese: (periode) => `Monthly summary, ${periode}`,
+  nombre: (n) => `${n} partner statement(s)`,
+  revision: (n, date) => `Revised statement. It replaces version ${n} sent on ${date}. The changes are listed after the totals.`,
+  vide: "No service remains on this statement.",
+  colonnes: [["pc-date", "Service date"], ["pc-ref", "Booking"], ["pc-service", "Service"], ["pc-factures", "Invoice / credit note"], ["pc-num", "Sale"], ["pc-num", "Net paid"], ["pc-num", "Commission received"], ["pc-num", "Agency share"]],
+  synthese: [["pc-service", "Partner"], ["pc-num pc-court", "Services"], ["pc-num", "Money in"], ["pc-num", "Money out"], ["pc-num", "Balance"], ["pc-num", "Agency share"], ["pc-num", "Invoiced"], ["pc-num pc-court", "No invoice"], ["pc-ref", "Statement"]],
+  entrees: "Money in: commissions received",
+  sorties: "Money out: net amounts paid",
+  solde: "Balance (in minus out)",
+  part: "Agency share",
+  facture: "Invoiced, net of credit notes",
+  resume: (n, vente, resteNet, resteCommission, devise) => `${n} service(s), total sale ${vente} ${devise}. Still to pay to the partner: ${resteNet} ${devise}. Still to receive from the partner: ${resteCommission} ${devise}. These outstanding amounts are not part of the balance.`,
+  sansFacture: (n) => `${n} service(s) without an invoice, shown in the table.`,
+  changements: (n) => `Changes since version ${n}`,
+  colonnesChangements: ["Booking", "Service", "Change"],
+  total: "Total",
+  sansPartenaire: (n, liste) => `${n} service(s) of the month have no provider and appear on no statement: ${liste}.`,
+  page: (i, n) => `Page ${i} of ${n}`,
+};
+
+const RAISONS = {
+  commission_non_recue: "commission not received yet",
+  date_reception: "reception date missing",
+  prix_vente: "sale price missing",
+  client_non_solde: "client has not paid in full",
+  prestataire_non_paye: "provider not paid yet",
+  marge_nulle: "no margin",
+};
+
+// Ce qu'il faut savoir d'une ligne, en quelques mots.
+export function notesLigne(l) {
+  const notes = [];
+  if (l.origine === "autre") notes.push("Provider changed on this service: only the documents issued to you are listed");
+  if (l.origine === "supprime") notes.push("Service deleted: only the documents issued are listed");
+  if (l.annule) notes.push("Cancelled");
+  if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => RAISONS[m] || m).join(", ")}` : "No invoice yet");
+  if (l.signal === "ecart") notes.push(l.part === null ? "Invoiced, to be reviewed" : `Agency share ${montantEn(l.part)}, invoiced ${montantEn(l.facture)}`);
+  return notes;
+}
+
+export const paiementsEn = (l) => versementsDe(l).map((v) => ({ date: v.date ? dateEn(v.date) : "", montant: v.montant }));
+
+const CHAMPS = {
+  date_service: "Service date",
+  dossier: "Booking",
+  libelle: "Service",
+  annule: "Cancelled",
+  sur_place: "Paid to the provider",
+  vente: "Sale",
+  net_prevu: "Net agreed",
+  net_paye: "Net paid",
+  paiements: "Payments",
+  commission_prevue: "Commission expected",
+  commission_recue: "Commission received",
+  commission_recue_le: "Commission received on",
+  part: "Agency share",
+  factures: "Invoices and credit notes",
+};
+const MONTANTS = new Set(["vente", "net_prevu", "net_paye", "commission_prevue", "commission_recue", "part"]);
+export function valeurEn(champ, v) {
+  if (v === null || v === "") return "none";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (MONTANTS.has(champ)) return montantEn(v);
+  if (champ === "date_service" || champ === "commission_recue_le") return dateEn(v);
+  if (champ === "factures" || champ === "paiements") return v.split(" + ").map((x) => { const [a, montant] = x.split(" "); return `${champ === "paiements" ? dateEn(a) : a} (${montantEn(montant)})`.trim(); }).join(" + ");
+  return String(v);
+}
+
+// Une phrase par changement, pour la version révisée d'un relevé envoyé.
+export function changementsEn(changements) {
+  return changements.map((c) => ({
+    dossier: c.ligne.dossier || "",
+    libelle: c.ligne.libelle,
+    texte: c.type === "ajoute" ? "Added to the statement" : c.type === "retire" ? "Removed from the statement" : c.champs.map((x) => `${CHAMPS[x.champ] || x.champ}: ${valeurEn(x.champ, x.avant)} > ${valeurEn(x.champ, x.apres)}`).join("; "),
+  }));
+}

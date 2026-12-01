@@ -4823,3 +4823,4 @@ for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;
 import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)
 import { EN_ESSAI } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; // « Demander un essai » (migration 194) et MR-08
 import { EN_DOCUMENTS } from "./i18n-en-documents.mjs"; for (const [k, v] of Object.entries(EN_DOCUMENTS)) if (!(k in EN)) EN[k] = v; // documents sans Zwald (lot L7)
+import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.entries(EN_RELEVES)) if (!(k in EN)) EN[k] = v; // relevés par partenaire (migration 207)
