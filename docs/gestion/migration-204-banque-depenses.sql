@@ -98,9 +98,14 @@ end $$;
 drop policy if exists "banque : lire les pièces" on storage.objects;
 drop policy if exists "banque : ajouter une pièce" on storage.objects;
 drop policy if exists "banque : supprimer une pièce" on storage.objects;
+drop policy if exists "banque : remplacer une pièce" on storage.objects;
 create policy "banque : lire les pièces" on storage.objects for select to authenticated
   using (bucket_id = 'banque-pieces' and coalesce(banque_peut((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end), 'banque.voir'), false));
 create policy "banque : ajouter une pièce" on storage.objects for insert to authenticated
+  with check (bucket_id = 'banque-pieces' and coalesce(banque_peut((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end), 'banque.rapprocher'), false));
+-- Remplacer (envoi « upsert » d'un fichier de même nom) : même droit que l'ajout, avant et après.
+create policy "banque : remplacer une pièce" on storage.objects for update to authenticated
+  using (bucket_id = 'banque-pieces' and coalesce(banque_peut((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end), 'banque.rapprocher'), false))
   with check (bucket_id = 'banque-pieces' and coalesce(banque_peut((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end), 'banque.rapprocher'), false));
 create policy "banque : supprimer une pièce" on storage.objects for delete to authenticated
   using (bucket_id = 'banque-pieces' and coalesce(banque_peut((case when split_part(name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then split_part(name, '/', 1)::uuid end), 'banque.rapprocher'), false));

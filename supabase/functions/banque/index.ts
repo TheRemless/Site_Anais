@@ -17,9 +17,9 @@ import { lireContexteEntite, jourLocal } from "../_socle/contexte.js";
 import { debutMois, plafondRetenu, reprise } from "../assistant/budget.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
-import { MODELE, MAX_MOUVEMENTS_IA, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
+import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
-import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide } from "./secret.js";
+import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
 
 const ACTIONS = ["mot_de_passe", "lire", "importer", "rapprocher"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -157,13 +157,23 @@ Deno.serve(async (req) => {
     const estPdf = octets[0] === 0x25 && octets[1] === 0x50 && octets[2] === 0x44 && octets[3] === 0x46;
     let lignes: string[][];
     let source: "xls" | "pdf";
+    let lecturePdf: { grille: string[][]; sceau: string } | null = null;
     if (estPdf) {
-      if (!anthropicCle) return { erreur: "non_configure", statut: 503 };
-      const refus = await controlerBudget();
-      if (refus) return { reponse: refus };
-      const { lu } = await appelerClaude("banque_pdf", parametresPdf(demande.fichier, MODELE));
-      if (!lu.ok) return { erreur: `pdf_${lu.statut}`, statut: 502 };
-      lignes = grilleDepuisPdf(lu.valeur);
+      // La lecture faite à l'aperçu revient scellée (HMAC sur l'empreinte du fichier et la grille) : l'import enregistre exactement ce
+      // qui a été montré, sans second appel à Claude. Un sceau absent ou faux : nouvelle lecture.
+      const recue = demande.lecture_pdf;
+      const cleSceau = Deno.env.get("BANQUE_CLE_SECRETS");
+      if (recue && Array.isArray(recue.grille) && typeof recue.sceau === "string" && cleSceau && (await sceller(cleSceau, `${empreinte}|${JSON.stringify(recue.grille)}`)) === recue.sceau) {
+        lignes = recue.grille.map((l: unknown[]) => (Array.isArray(l) ? l.map((c) => String(c ?? "")) : []));
+      } else {
+        if (!anthropicCle) return { erreur: "non_configure", statut: 503 };
+        const refus = await controlerBudget();
+        if (refus) return { reponse: refus };
+        const { lu } = await appelerClaude("banque_pdf", parametresPdf(demande.fichier, MODELE));
+        if (!lu.ok) return { erreur: `pdf_${lu.statut}`, statut: 502 };
+        lignes = grilleDepuisPdf(lu.valeur);
+      }
+      if (cleSceau) lecturePdf = { grille: lignes, sceau: await sceller(cleSceau, `${empreinte}|${JSON.stringify(lignes)}`) };
       source = "pdf";
     } else {
       const s = await admin.from("banque_comptes_secrets").select("chiffre").eq("compte_id", compte.id).eq("organisation_id", compte.organisation_id).maybeSingle();
@@ -204,7 +214,7 @@ Deno.serve(async (req) => {
       connues: new Set((connus.data || []).map((x: any) => x.empreinte)),
       aujourdhui: jourLocal(ctx),
     });
-    return { releve, controles, source, empreinte, nom, dejaImporte: meme.data };
+    return { releve, controles, source, empreinte, nom, dejaImporte: meme.data, lecturePdf };
   }
 
   // Aperçu rendu à l'écran : montants en unités, comptes masqués.
@@ -221,7 +231,7 @@ Deno.serve(async (req) => {
     const r: any = await lireFichier();
     if (r.reponse) return r.reponse;
     if (r.erreur) return json({ erreur: r.erreur }, r.statut);
-    if (action === "lire") return json({ ok: true, ...apercu(r) });
+    if (action === "lire") return json({ ok: true, ...apercu(r), ...(r.lecturePdf ? { lecture_pdf: r.lecturePdf } : {}) });
 
     // Importer : aucun bloquant (le réimport du même mois se lève par « remplacer »), alertes confirmées.
     const remplacer = demande.remplacer === true;
@@ -229,20 +239,19 @@ Deno.serve(async (req) => {
     if (bloque.length) return json({ erreur: "controles", ...apercu(r) }, 409);
     const alertes = r.controles.filter((c: any) => c.etat === "alerte");
     if (alertes.length && demande.confirmer_alertes !== true) return json({ erreur: "alertes_a_confirmer", ...apercu(r) }, 409);
-    if (r.dejaImporte && remplacer) {
-      const an = await sb.rpc("banque_import_annuler", { p_import: r.dejaImporte.id });
-      if (an.error) return json({ erreur: "base" }, 500);
-    }
     const rel = r.releve;
     const res = resumeReleve(rel);
+    // Remplacement : le nouveau relevé est écrit d'abord, mis à l'écart (« annule ») tant que l'ancien est gardé ; l'ancien n'est annulé
+    // qu'une fois les mouvements du nouveau enregistrés. Un échec en route laisse l'ancien relevé intact.
+    const remplace = !!(r.dejaImporte && remplacer);
     const imp = await admin.from("banque_imports").insert({
       importe_par: userId, organisation_id: compte.organisation_id, entite_id: compte.entite_id, compte_id: compte.id, periode: rel.periode, source: r.source,
       fichier: r.nom, empreinte: r.empreinte, demande_le: rel.demande_le, solde_debut: rel.solde_debut / 100, solde_fin: rel.solde_fin / 100,
       entrees: res.entrees, montant_entrees: res.montant_entrees / 100, sorties: res.sorties, montant_sorties: res.montant_sorties / 100,
-      controles: r.controles, alertes_confirmees: alertes.length > 0,
+      controles: r.controles, alertes_confirmees: alertes.length > 0, statut: remplace ? "annule" : "garde",
     }).select("id").single();
     if (imp.error) return json({ erreur: imp.error.code === "23505" ? "deja_importe" : "base" }, imp.error.code === "23505" ? 409 : 500);
-    if (r.dejaImporte && remplacer) await admin.from("banque_imports").update({ statut: "remplace", remplace_par: imp.data.id }).eq("id", r.dejaImporte.id).eq("organisation_id", compte.organisation_id);
+    const retirerNouveau = () => admin.from("banque_imports").delete().eq("id", imp.data.id).eq("organisation_id", compte.organisation_id);
     const ids = new Map(rel.mouvements.map((m: any) => [m.rang, crypto.randomUUID()]));
     const lignes = rel.mouvements.map((m: any) => ({
       id: ids.get(m.rang), import_id: imp.data.id, compte_id: compte.id, organisation_id: compte.organisation_id, entite_id: compte.entite_id, rang: m.rang,
@@ -253,8 +262,18 @@ Deno.serve(async (req) => {
     const ins = await admin.from("banque_mouvements").insert(lignes.filter((l: any) => !l.frais_de).map((l: any) => ({ ...l, organisation_id: compte.organisation_id })));
     const ins2 = ins.error ? ins : await admin.from("banque_mouvements").insert(lignes.filter((l: any) => l.frais_de).map((l: any) => ({ ...l, organisation_id: compte.organisation_id })));
     if (ins.error || ins2.error) {
-      await admin.from("banque_imports").delete().eq("id", imp.data.id).eq("organisation_id", compte.organisation_id);
+      await retirerNouveau();
       return json({ erreur: "base" }, 500);
+    }
+    if (remplace) {
+      const an = await sb.rpc("banque_import_annuler", { p_import: r.dejaImporte.id });
+      if (an.error) {
+        await retirerNouveau();
+        return json({ erreur: "base" }, 500);
+      }
+      const bascule = await admin.from("banque_imports").update({ statut: "garde" }).eq("id", imp.data.id).eq("organisation_id", compte.organisation_id);
+      if (bascule.error) return json({ erreur: "base" }, 500);
+      await admin.from("banque_imports").update({ statut: "remplace", remplace_par: imp.data.id }).eq("id", r.dejaImporte.id).eq("organisation_id", compte.organisation_id);
     }
     const regles = await proposer(imp.data.id, false);
     return json({ ok: true, import_id: imp.data.id, ...apercu(r), propositions: regles.propositions });
@@ -273,7 +292,7 @@ Deno.serve(async (req) => {
     const ents = await sb.from("entites").select("id, nom").eq("organisation_id", compte.organisation_id);
     if (ents.error) return { erreur: "base", statut: 500 };
     const idsEntites = (ents.data || []).map((e: any) => e.id);
-    const [mv, pai, nets, connues, cats, prives, reps, deja] = await Promise.all([
+    const [mv, pai, nets, connues, cats, prives, reps, deja, refusees] = await Promise.all([
       sb.from("banque_mouvements").select("id, rang, date, heure, code, description, montant, contrepartie, frais_de").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "a_expliquer").order("rang"),
       sb.from("paiements").select("id, entite_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).limit(2000),
       sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).limit(3000),
@@ -282,8 +301,10 @@ Deno.serve(async (req) => {
       sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
       sb.from("banque_rapprochements").select("cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id),
+      // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
+      sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
     ]);
-    const erreurs = [mv, pai, connues, cats, deja].find((x) => x.error);
+    const erreurs = [mv, pai, connues, cats, deja, refusees].find((x) => x.error);
     if (erreurs) return { erreur: "base", statut: 500 };
     const nomEnt = new Map((ents.data || []).map((e: any) => [e.id, e.nom]));
     const dejaMap = new Map<string, number>();
@@ -298,17 +319,18 @@ Deno.serve(async (req) => {
     });
     const comptesPartenaires = (prives.error ? [] : prives.data || []).map((p: any) => ({ partenaire_id: p.partenaire_id, partenaire: p.partenaires?.nom || "", chiffres: chiffresDe(p.banque) })).filter((p: any) => p.chiffres);
     const mouvements = (mv.data || []).map((m: any) => ({ ...m, montant: Number(m.montant) }));
-    const { propositions, restants, utilise } = reglesDuCode({ mouvements, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [] });
+    const dejaRefusees = new Set((refusees.data || []).map((x: any) => cleRefus(x.mouvement_id, x.cible, x.cible_id || x.categorie)));
+    const { propositions, restants, utilise } = reglesDuCode({ mouvements, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], refusees: dejaRefusees });
     let ia: any = { propositions: [], questions: [], ecartes: [] };
     let statutIa = "sans_ia";
     if (avecIa && restants.length) {
       const refus = await controlerBudget();
       if (refus) return { reponse: refus };
       const aEnvoyer = restants.slice(0, MAX_MOUVEMENTS_IA).map((m: any, i: number) => ({ ...m, ref: `M${i + 1}` }));
-      const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], categories: cats.data || [], reponses: reps.data || [], devise: compte.devise, periode });
+      const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], categories: cats.data || [], reponses: reps.data || [], devise: compte.devise, periode, refusees: dejaRefusees });
       const { lu } = await appelerClaude("banque", parametresAppel(prompt));
       statutIa = lu.ok ? "ok" : lu.statut;
-      if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise });
+      if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise, refusees: dejaRefusees });
     }
     // Écriture : un lot par proposition, puis le statut « propose » sur les mouvements concernés.
     const lignes: any[] = [];

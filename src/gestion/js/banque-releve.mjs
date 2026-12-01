@@ -203,8 +203,11 @@ export function lireReleve(lignes, { format = "krungthai" } = {}) {
     }
     const tot = tout.match(/Total\s+(Withdrawal|Deposit)s?\s+(\d+)\s+items?/i);
     if (tot) {
-      // Le montant total : la première cellule chiffrée hors du libellé.
-      const montants = l.map((c) => (/items?/i.test(c) ? NaN : centiemes(c))).filter((v) => Number.isFinite(v) && v !== null);
+      // Le montant total : la colonne des montants d'abord ; sinon la dernière cellule chiffrée de la ligne (un nombre d'éléments écrit
+      // seul dans sa cellule vient avant le montant et n'est jamais pris).
+      const enColonne = centiemes(l[col.montant]);
+      const autres = l.map((c) => (/items?/i.test(c) ? NaN : centiemes(c))).filter((v) => Number.isFinite(v) && v !== null);
+      const montants = Number.isFinite(enColonne) && enColonne !== null ? [enColonne] : autres.slice(-1);
       totaux[/withdrawal/i.test(tot[1]) ? "retraits" : "depots"] = { nombre: Number(tot[2]), montant: montants.length ? Math.abs(montants[0]) : null };
       continue;
     }

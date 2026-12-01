@@ -155,3 +155,35 @@ test("écran : lot sûr, lien vers la fiche de salaire (contrat avec le module S
   assert.deepEqual(s.categories.map((c) => [c.cle, c.sans_piece]), [["divers", 1], ["frais_bancaires", 0]]);
   assert.deepEqual(compteParStatut(mouvements), { rapproche: 1, propose: 1, a_expliquer: 0, ignore: 0 });
 });
+
+test("refus : une proposition déjà refusée n'est refaite ni par les règles ni par l'IA, et le prompt la cite", async () => {
+  const { reglesDuCode, validerRapprochement, promptRapprochement, cleRefus } = await R();
+  const c = await candidats();
+  const connues = [{ banque: "014", compte: "7000000001", nom_cle: "", genre: "client", client_id: "c1", categorie: "", libelle: "" }];
+  const refusees = new Set([cleRefus("m1", "paiement", "p1")]);
+  const r = reglesDuCode({ mouvements: [mvt("m1", 1500, { banque: "014", compte: "7000000001" })], candidats: c, connues, categories: CATEGORIES, refusees });
+  assert.equal(r.propositions.length, 0);
+  assert.deepEqual(r.restants.map((m) => m.id), ["m1"]);
+  assert.equal(r.utilise.size, 0, "un paiement non proposé reste libre");
+  const mouvements = [{ ...mvt("m1", 1500), ref: "M1" }];
+  const v = validerRapprochement({ propositions: [{ mouvement: "M1", parts: [{ type: "paiement", cible: "P1", montant: 1500, categorie: "" }], genre: "client", confiance: 90, raison: "" }], questions: [] }, { mouvements, candidats: c, categories: CATEGORIES, refusees });
+  assert.deepEqual(v.ecartes.map((e) => e.raison), ["deja_refusee"]);
+  assert.match(promptRapprochement({ mouvements, candidats: c, categories: CATEGORIES, refusees }).messages[0].content, /DÉJÀ REFUSÉ PAR LA PERSONNE[^\n]*\nM1 : paiement P1/);
+});
+
+test("règles : le numéro du partenaire est cherché dans chaque numéro de sa fiche, pas seulement le dernier", async () => {
+  const { reglesDuCode } = await R();
+  const c = await candidats();
+  const r = reglesDuCode({ mouvements: [mvt("m2", -1000, { compte: "7000000002" })], candidats: c, comptesPartenaires: [{ partenaire_id: "pa1", chiffres: "0017000000002 0812345678" }], categories: CATEGORIES });
+  assert.deepEqual(r.propositions.map((p) => p.parts[0].cible_id), ["n1"]);
+});
+
+test("PDF : le sceau de la lecture ne vaut que pour la même clé, le même fichier et la même grille", async () => {
+  const { sceller } = await import("../supabase/functions/banque/secret.js");
+  const cle = require("node:crypto").randomBytes(32).toString("base64");
+  const a = await sceller(cle, "empreinte|[[\"a\"]]");
+  assert.match(a, /^[0-9a-f]{64}$/);
+  assert.equal(await sceller(cle, "empreinte|[[\"a\"]]"), a);
+  assert.notEqual(await sceller(cle, "empreinte|[[\"b\"]]"), a);
+  assert.notEqual(await sceller(require("node:crypto").randomBytes(32).toString("base64"), "empreinte|[[\"a\"]]"), a);
+});

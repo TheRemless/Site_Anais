@@ -34,3 +34,19 @@ export async function dechiffrerMotDePasse(cle, compteId, texte) {
   const clair = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64.depuis(iv), additionalData: new TextEncoder().encode(compteId) }, cle, b64.depuis(chiffre));
   return new TextDecoder().decode(clair);
 }
+
+// Sceau HMAC-SHA256 (hexadécimal) d'un texte, avec la même clé : la lecture d'un PDF faite à l'aperçu revient intacte à l'import.
+export async function sceller(secretB64, texte) {
+  let brut;
+  try {
+    brut = b64.depuis(String(secretB64 || ""));
+  } catch {
+    brut = new Uint8Array();
+  }
+  if (brut.length !== 32) throw new Error("cle_absente");
+  // Clé dérivée (SHA-256 du libellé et de la clé) : la clé du chiffrement AES n'est pas réutilisée telle quelle pour le sceau.
+  const derivee = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...new TextEncoder().encode("banque-sceau-v1"), ...brut])));
+  const cle = await crypto.subtle.importKey("raw", derivee, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", cle, new TextEncoder().encode(texte)));
+  return [...sig].map((x) => x.toString(16).padStart(2, "0")).join("");
+}

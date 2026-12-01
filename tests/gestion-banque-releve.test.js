@@ -141,3 +141,14 @@ test("lecture : fichier sans titres de colonnes ou sans période, refus nommé",
   g[5] = ["Statement Period", ""];
   assert.throws(() => lireReleve(g), (e) => e.code === "periode_absente");
 });
+
+test("totaux : le montant vient de la colonne des montants, jamais d'un nombre d'éléments écrit dans sa propre cellule", async () => {
+  const { lireReleve } = await charger();
+  const g = grille();
+  g[g.length - 2] = ["", "", "Total Withdrawal", "3", "1,205.00", "", "", ""];
+  g[g.length - 1] = ["", "", "Total Deposit 3 items", "", "", "", "", "2,450.00"];
+  const r = lireReleve(g);
+  assert.deepEqual(r.totaux.depots, { nombre: 3, montant: 245000 });
+  // « Total Withdrawal » sans « items » n'est pas une ligne de total : elle est signalée illisible plutôt que mal lue.
+  assert.equal(r.totaux.retraits, null);
+});

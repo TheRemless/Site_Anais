@@ -275,7 +275,9 @@ begin
   v_devise := upper(coalesce(nullif(p ->> 'devise', ''), (select devise from banque_comptes where entite_id = v_entite and actif order by cree_le limit 1),
                               nullif((select devise from organisations where id = v_org), ''), ''));
   if v_devise !~ '^[A-Z]{3}$' then raise exception 'Devise manquante' using errcode = '22023'; end if;
-  if p ? 'piece' and p -> 'piece' <> 'null'::jsonb and coalesce(p #>> '{piece,chemin}', '') !~ ('^' || v_entite::text || '/[0-9a-f-]{36}/[^/]{1,120}$') then
+  -- La pièce se rattache à une dépense existante, sous son propre identifiant : « <entreprise>/<dépense>/<nom> ». À la création, aucune
+  -- pièce (l'écran l'envoie ensuite, une fois l'identifiant connu).
+  if p ? 'piece' and p -> 'piece' <> 'null'::jsonb and (v_id is null or coalesce(p #>> '{piece,chemin}', '') !~ ('^' || v_entite::text || '/' || v_id::text || '/[^/]{1,120}$')) then
     raise exception 'Pièce jointe invalide' using errcode = '22023';
   end if;
   if v_id is null then

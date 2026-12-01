@@ -248,7 +248,14 @@ export async function vueBanque() {
 
   function blocProposition(m, p, rang) {
     const origine = { regle: tr("Règle"), contrepartie: tr("Compte connu"), ia: tr("IA"), personne: tr("Saisie") }[p.origine] || p.origine;
-    const coche = ecrit ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => (e.target.checked ? ecran.choisis.add(p.lot) : ecran.choisis.delete(p.lot), rendre()) }) : null;
+    const coche = ecrit ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
+      // Une seule proposition cochée par mouvement : deux lots du même mouvement dépasseraient son montant.
+      if (e.target.checked) {
+        for (const autre of propositionsParMouvement(ecran.d.rapprochements).get(m.id) || []) ecran.choisis.delete(autre.lot);
+        ecran.choisis.add(p.lot);
+      } else ecran.choisis.delete(p.lot);
+      rendre();
+    } }) : null;
     return h(
       "div",
       { class: `banque-proposition${rang ? " autre" : ""}` },
@@ -466,6 +473,7 @@ export async function vueBanque() {
   function fenetreImport() {
     let fichier = null;
     let base64 = "";
+    let lecturePdf = null;
     const zone = h("div", { class: "banque-import-resultat", "aria-live": "polite" });
     const entree = depot({ id: "banque-fichier", accept: ".xls,.pdf", max: 8 * 1024 * 1024, onchange: (e) => ((fichier = e.target.files[0] || null), fichier && lire()) });
     const fermer = modal(tr("Importer le relevé du mois"), h("div", null, h("p", null, tr("L'export Excel de la banque (.xls), ou le PDF du relevé. Le fichier est lu et contrôlé avant tout enregistrement.")), entree, zone), { large: true });
@@ -475,6 +483,8 @@ export async function vueBanque() {
         base64 = await fichierEnBase64(fichier);
         const r = await etat.store.banqueFonction({ action: "lire", compte_id: ecran.compteId, fichier: base64, fichier_nom: fichier.name, periode_demo: ecran.periode });
         if (r.statut !== 200) return zone.replaceChildren(h("p", { class: "erreur", role: "alert" }, erreurTexte(r.corps.erreur)));
+        // Un PDF lu par l'IA revient scellé : l'import enregistre exactement ce qui est montré ici, sans nouvelle lecture.
+        lecturePdf = r.corps.lecture_pdf || null;
         montrer(r.corps);
       } catch (err) {
         zone.replaceChildren(h("p", { class: "erreur", role: "alert" }, err.message));
@@ -502,7 +512,7 @@ export async function vueBanque() {
       async function importer() {
         bouton.disabled = true;
         bouton.setAttribute("aria-busy", "true");
-        const r = await etat.store.banqueFonction({ action: "importer", compte_id: ecran.compteId, fichier: base64, fichier_nom: fichier.name, periode_demo: ecran.periode, remplacer: !!(remplacer && remplacer.checked), confirmer_alertes: !!(lu && lu.checked) }).catch((err) => ({ statut: 0, corps: { erreur: err.message } }));
+        const r = await etat.store.banqueFonction({ action: "importer", compte_id: ecran.compteId, fichier: base64, fichier_nom: fichier.name, periode_demo: ecran.periode, remplacer: !!(remplacer && remplacer.checked), confirmer_alertes: !!(lu && lu.checked), ...(lecturePdf ? { lecture_pdf: lecturePdf } : {}) }).catch((err) => ({ statut: 0, corps: { erreur: err.message } }));
         if (r.statut !== 200) {
           bouton.removeAttribute("aria-busy");
           if (r.corps.controles) return montrer(r.corps);

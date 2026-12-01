@@ -39,7 +39,9 @@ export function lireFluxCfb(octets, noms = ["Workbook", "Book"]) {
   const nbDifat = u32(b, 0x48);
   const secteur = (n) => {
     const o = (n + 1) * tailleSecteur;
-    if (o + tailleSecteur > b.length + tailleSecteur) throw new ErreurXls("format");
+    // Un secteur qui commence hors du fichier : format. Le dernier secteur peut être court (fichier non complété) ; lireChaine compte ce
+    // qui manque et refuse un flux incomplet.
+    if (n >= 0xfffffffa || o >= b.length) throw new ErreurXls("format");
     return o;
   };
   // Les secteurs de la FAT : 109 dans l'en-tête, la suite dans la chaîne DIFAT.

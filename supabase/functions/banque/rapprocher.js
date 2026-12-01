@@ -84,11 +84,14 @@ export function libellePart(type, cible, categories = []) {
   return "";
 }
 
+// Clé d'une proposition refusée : le mouvement, la sorte de part et sa cible (ou sa catégorie pour une dépense sans fiche).
+export const cleRefus = (mouvementId, type, cible) => `${mouvementId}|${type}|${cible || ""}`;
+
 // ---- Règles du code ----------------------------------------------------------------------------------------------------------------
 // mouvements : { id, rang, date, montant (nombre), description, contrepartie, frais_de (id du virement) }, seulement ceux à expliquer.
 // connues : banque_contreparties ; comptesPartenaires : [{ partenaire_id, partenaire, chiffres }] lus dans partenaires_prives.banque.
 // Rend { propositions: [{ mouvement_id, parts: [{ type, cible_id, montant, categorie, libelle }], apprendre, confiance, raison, origine }], restants }
-export function reglesDuCode({ mouvements, candidats, connues = [], comptesPartenaires = [], categories = [] }) {
+export function reglesDuCode({ mouvements, candidats, connues = [], comptesPartenaires = [], categories = [], refusees = new Set() }) {
   const propositions = [];
   const restants = [];
   const utilise = new Map();
@@ -104,15 +107,22 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
       (compte && connues.find((k) => k.compte && k.compte === compte && (!k.banque || !cp.banque || k.banque === cp.banque))) ||
       (!compte && cp.nom && connues.find((k) => !k.compte && k.nom_cle === majuscules(cp.nom))) ||
       null;
-    const partenaireParBanque = compte && compte.length >= 6 ? comptesPartenaires.find((p) => p.chiffres && p.chiffres.endsWith(compte.slice(-Math.min(10, compte.length)))) : null;
-    const prop = (parts, apprendre, raison, origine = "contrepartie", confiance = 90) =>
+    const suffixe = compte.slice(-Math.min(10, compte.length));
+    // Chaque numéro de la fiche (chiffresDe en joint plusieurs par des espaces) est comparé : compte, IBAN ou autre.
+    const partenaireParBanque = compte && compte.length >= 6 ? comptesPartenaires.find((p) => String(p.chiffres || "").split(/\s+/).some((n) => n.length >= 6 && n.endsWith(suffixe))) : null;
+    // Une proposition déjà refusée par la personne n'est pas refaite : le mouvement part à l'IA (ou reste à expliquer).
+    const prop = (parts, apprendre, raison, origine = "contrepartie", confiance = 90) => {
+      if (parts.some((p) => refusees.has(cleRefus(m.id, p.type, p.cible_id || p.categorie)))) {
+        return false;
+      }
       propositions.push({ mouvement_id: m.id, parts: parts.map((p) => ({ ...p, montant: (p.montantC ?? absC) / 100 })), apprendre, confiance, raison, origine });
+      return true;
+    };
 
     // 1. Frais rattachés à un virement : toujours des frais bancaires.
     if (m.frais_de || cp.frais) {
       if (montantC < 0 && cat("frais_bancaires")) {
-        prop([{ type: "depense", categorie: "frais_bancaires", libelle: "Frais de virement" }], {}, "Frais du virement de la même minute.", "regle", 100);
-        continue;
+        if (prop([{ type: "depense", categorie: "frais_bancaires", libelle: "Frais de virement" }], {}, "Frais du virement de la même minute.", "regle", 100)) continue;
       }
     }
     if (connue) {
@@ -120,27 +130,25 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
       if ((connue.genre === "fournisseur" || connue.genre === "fiduciaire") && montantC < 0) {
         const categorie = cat(connue.categorie) ? connue.categorie : connue.genre === "fiduciaire" && cat("honoraires_fiduciaire") ? "honoraires_fiduciaire" : "";
         if (categorie) {
-          prop([{ type: "depense", categorie, libelle: connue.libelle || libellePart("depense", categorie, categories) }], { genre: connue.genre, categorie, libelle: connue.libelle }, "Compte déjà payé et classé ainsi.");
-          continue;
+          if (prop([{ type: "depense", categorie, libelle: connue.libelle || libellePart("depense", categorie, categories) }], { genre: connue.genre, categorie, libelle: connue.libelle }, "Compte déjà payé et classé ainsi.")) continue;
         }
       }
       // 3. Autre compte de l'entreprise.
       if (connue.genre === "interne") {
-        prop([{ type: "transfert", libelle: connue.libelle || "Transfert entre comptes" }], { genre: "interne", libelle: connue.libelle }, "Compte de l'entreprise déjà connu.");
-        continue;
+        if (prop([{ type: "transfert", libelle: connue.libelle || "Transfert entre comptes" }], { genre: "interne", libelle: connue.libelle }, "Compte de l'entreprise déjà connu.")) continue;
       }
       // 4. Salaire d'une personne connue.
       if (connue.genre === "personne" && connue.categorie === "salaires" && montantC < 0) {
-        prop([{ type: "salaire", libelle: connue.libelle || connue.nom || "Salaire" }], { genre: "personne", categorie: "salaires", libelle: connue.libelle }, "Personne déjà payée en salaire.");
-        continue;
+        if (prop([{ type: "salaire", libelle: connue.libelle || connue.nom || "Salaire" }], { genre: "personne", categorie: "salaires", libelle: connue.libelle }, "Personne déjà payée en salaire.")) continue;
       }
       // 5. Client connu : un paiement de ce client du même montant, à quinze jours près, et un seul.
       if (connue.genre === "client" && montantC > 0 && connue.client_id) {
         const p = candidats.P.filter((x) => x.client_id === connue.client_id && libre(x) === absC && jours(x.date, m.date) <= 15);
         if (p.length === 1) {
-          prendre(p[0], absC);
-          prop([{ type: "paiement", cible_id: p[0].id, cible: p[0] }], { genre: "client", client_id: connue.client_id }, "Compte déjà connu de ce client, même montant.");
-          continue;
+          if (prop([{ type: "paiement", cible_id: p[0].id, cible: p[0] }], { genre: "client", client_id: connue.client_id }, "Compte déjà connu de ce client, même montant.")) {
+            prendre(p[0], absC);
+            continue;
+          }
         }
       }
     }
@@ -150,9 +158,10 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
       const liste = montantC < 0 ? candidats.N : candidats.C;
       const x = liste.filter((c) => c.partenaire_id === partenaireId && libre(c) === absC);
       if (x.length === 1) {
-        prendre(x[0], absC);
-        prop([{ type: montantC < 0 ? "net" : "commission", cible_id: x[0].id, cible: x[0] }], { genre: "partenaire", partenaire_id: partenaireId }, partenaireParBanque && !connue ? "Numéro de compte de la fiche du partenaire, même montant." : "Compte déjà connu de ce partenaire, même montant.");
-        continue;
+        if (prop([{ type: montantC < 0 ? "net" : "commission", cible_id: x[0].id, cible: x[0] }], { genre: "partenaire", partenaire_id: partenaireId }, partenaireParBanque && !connue ? "Numéro de compte de la fiche du partenaire, même montant." : "Compte déjà connu de ce partenaire, même montant.")) {
+          prendre(x[0], absC);
+          continue;
+        }
       }
     }
     restants.push(m);
@@ -254,7 +263,7 @@ const ligneMouvement = (m) => {
 };
 
 // Le prompt : système fixe (mis en cache), puis les données du mois.
-export function promptRapprochement({ mouvements, candidats, connues = [], categories = [], reponses = [], devise = "", periode = "" }) {
+export function promptRapprochement({ mouvements, candidats, connues = [], categories = [], reponses = [], devise = "", periode = "", refusees = new Set() }) {
   const blocs = [];
   blocs.push(`Relevé ${periode}, devise ${devise}.`);
   blocs.push(`MOUVEMENTS À EXPLIQUER (${mouvements.length})\n${mouvements.map(ligneMouvement).join("\n")}`);
@@ -263,6 +272,12 @@ export function promptRapprochement({ mouvements, candidats, connues = [], categ
   blocs.push(`COMMISSIONS DES PARTENAIRES (C)\n${candidats.C.map((c) => `${c.ref} | service ${c.date_service || "?"} | ${montantTexte(c.libreC)} | ${c.commission_recue_le ? `reçue le ${c.commission_recue_le}` : "attendue"} | ${c.partenaire || ""} | ${c.prestation || ""} | ${c.dossier || ""}`).join("\n") || "aucune"}`);
   blocs.push(`CONTREPARTIES CONNUES\n${connues.map((k) => `${k.compte ? `compte ${finCompte(k.compte)}` : `nom « ${k.nom_cle} »`} = ${k.genre}${k.libelle ? ` (${k.libelle})` : ""}${k.categorie ? `, catégorie ${k.categorie}` : ""}`).join("\n") || "aucune"}`);
   blocs.push(`CATÉGORIES DE DÉPENSES\n${categories.map((c) => `${c.cle} = ${c.libelle}`).join("\n")}`);
+  const refRef = new Map([...candidats.parRef].map(([ref, c]) => [c.id, ref]));
+  const refus = mouvements.flatMap((m) => [...refusees].filter((k) => k.startsWith(`${m.id}|`)).map((k) => {
+    const [, type, cible] = k.split("|");
+    return `${m.ref} : ${type}${cible ? ` ${refRef.get(cible) || cible}` : ""}`;
+  }));
+  if (refus.length) blocs.push(`DÉJÀ REFUSÉ PAR LA PERSONNE (ne pas reproposer)\n${refus.join("\n")}`);
   if (reponses.length) blocs.push(`RÉPONSES DÉJÀ DONNÉES PAR LA PERSONNE\n${reponses.map((r) => `Q : ${r.question}\nR : ${r.reponse}`).join("\n")}`);
   return {
     system: [{ type: "text", text: SYSTEME, cache_control: { type: "ephemeral" } }],
@@ -285,7 +300,7 @@ export function parametresAppel(prompt, modele = MODELE) {
 // ---- Contrôle de la réponse ------------------------------------------------------------------------------------------------------
 // Tout ce qui ne tient pas est écarté (et compté), jamais corrigé en silence : référence inconnue, mauvais sens, catégorie inconnue,
 // somme qui dépasse le mouvement, cible utilisée au-delà de son montant libre.
-export function validerRapprochement(valeur, { mouvements, candidats, categories = [], utilise = new Map() }) {
+export function validerRapprochement(valeur, { mouvements, candidats, categories = [], utilise = new Map(), refusees = new Set() }) {
   const ecartes = [];
   const propositions = [];
   const questions = [];
@@ -326,6 +341,7 @@ export function validerRapprochement(valeur, { mouvements, candidats, categories
       total += montantC > 0 ? montantC : 0;
     }
     if (!faute && !parts.length) faute = "vide";
+    if (!faute && parts.some((x) => refusees.has(cleRefus(m.id, x.type, x.cible_id || x.categorie)))) faute = "deja_refusee";
     if (!faute && total > absC) faute = "somme";
     if (faute) {
       ecartes.push({ mouvement: p.mouvement, raison: faute });
