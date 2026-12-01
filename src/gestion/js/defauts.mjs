@@ -255,21 +255,25 @@ export const thaiAllume = (reglages) => !!(reglages && reglages.options && regla
 const avecThai = (reglages, liste) => (thaiAllume(reglages) ? liste : liste.filter((m) => m.langue !== "th"));
 export const messagesDefautPour = (reglages) => avecThai(reglages, reglages && reglages.fonctionnement === "taxi" ? [...MESSAGES_TAXI, ...MESSAGES_DEFAUT.filter((m) => m.id === "reponse-en")] : reglages && reglages.fonctionnement === "excursions" ? [...MESSAGES_DEFAUT.filter((m) => m.langue !== "fr"), ...MESSAGES_VOUCHER_EXCURSIONS] : MESSAGES_DEFAUT);
 
-// Textes de départ selon la langue de l'organisation (organisations.langue) : libellés des documents, civilités, nom du champ « pays »,
-// textes des vouchers et messages types. Une organisation en français les a en français, une en anglais en anglais.
+// Textes du voucher : le voucher est imprimé en anglais (rubriques de textes-voucher.mjs), ses phrases de départ aussi, quelle que soit
+// la langue de l'organisation (sinon un client reçoit un voucher en deux langues). Ils suivront la langue du document quand elle existera.
+const VOUCHER_DEPART = { merci: "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.", merci_transfert: "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.", note_transfert: "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible." };
+
+// Textes de départ selon la langue de l'organisation (organisations.langue) : libellés des documents, civilités, nom du champ « pays »
+// et messages types. Une organisation en français les a en français, une en anglais en anglais.
 const DEPART_LANGUE = {
   fr: {
     libelles: LIBELLES_FR,
     civilites: ["Madame", "Monsieur", "Mademoiselle"],
     libelle_pays: "Pays",
-    voucher: { merci: "Merci d'avoir réservé avec {entreprise} !\nNous vous souhaitons une excellente journée.", merci_transfert: "Merci d'avoir réservé avec {entreprise} !\nNous vous souhaitons un excellent trajet.", note_transfert: "Votre chauffeur vous attendra au point de rendez-vous.\nSi vos plans changent, prévenez-nous dès que possible." },
+    voucher: VOUCHER_DEPART,
     messages: (m) => m.langue !== "th",
   },
   en: {
     libelles: LIBELLES_EN,
     civilites: ["Mrs", "Mr", "Ms"],
     libelle_pays: "Destination",
-    voucher: { merci: "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.", merci_transfert: "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.", note_transfert: "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible." },
+    voucher: VOUCHER_DEPART,
     messages: (m) => m.langue === "en",
   },
 };
@@ -297,7 +301,7 @@ export function reglagesNeutre(langue = "fr") {
     // Textes thaïs (messages aux partenaires, prénom en thaï, écrans en thaï) : éteints tant que l'entreprise ne les allume pas.
     options: { thai: false },
     // Vouchers (mode excursions) : en-tête et textes fixes, dans la langue de l'organisation.
-    voucher: { nom: "", sous_titre: "", adresse: "", whatsapp: "", email: "", licence: "", ...t.voucher, whatsapp_anais: "" },
+    voucher: { nom: "", sous_titre: "", adresse: "", whatsapp: "", email: "", licence: "", ...t.voucher, whatsapp_responsable: "" },
     emetteur: { nom: "", sous_titre: "", adresse: "", telephone: "", licence: "", licence_libelle: "", licence_libelle_en: "", contact: "" },
     // Migration 44 : la personne responsable (son prénom dans les textes de l'outil, vide = la première administratrice) et la voix
     // de l'assistant IA (vide = voix neutre signée du nom de l'entreprise). Voir noms-calc.mjs et supabase/functions/assistant/calc.js.

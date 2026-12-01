@@ -99,7 +99,7 @@ test("écran de l'éditeur : type d'activité et devise, puis installation aprè
   assert.match(admin, /id: "nc-modele"/);
   assert.match(admin, /id: "nc-devise", required: true/);
   // L'outil et la création d'entreprise par l'administratrice partagent la même source.
-  assert.match(lire("src/gestion/js/etat.mjs"), /const depart = modele \? departModele\(modele, \{ nom, devise \}\) : null;/);
+  assert.match(lire("src/gestion/js/etat.mjs"), /const depart = modele \? departModele\(modele, \{ nom, devise, langue: \(organisation\(\) \|\| \{\}\)\.langue \}\) : null;/);
 });
 
 test("démo : l'éditeur crée une agence prête ; elle ne voit rien de la démo, la démo rien d'elle", async () => {

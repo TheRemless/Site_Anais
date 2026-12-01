@@ -20,7 +20,6 @@
    "Anthropic": 4
   },
   "src/gestion/js/views/brochure.mjs": {
-   "THB": 1,
    "Anthropic": 1
   },
   "src/gestion/js/views/catalogue.mjs": {
@@ -368,17 +367,11 @@
    "TWINT": 1,
    "PostFinance": 1
   },
-  "src/gestion/js/demande-calc.mjs": {
-   "THB": 2
-  },
   "src/gestion/js/demandes-site-calc.mjs": {
    "THB": 5
   },
   "src/gestion/js/demandes-whatsapp-calc.mjs": {
    "Nani": 1
-  },
-  "src/gestion/js/devis-calc.mjs": {
-   "THB": 1
   },
   "src/gestion/js/documents-calc.mjs": {
    "CHF": 1,
@@ -392,20 +385,17 @@
    "THB": 3
   },
   "src/gestion/js/fiduciaire-local.mjs": {
-   "THB": 2
+   "THB": 1
   },
   "src/gestion/js/itineraire-calc.mjs": {
    "THB": 1
-  },
-  "src/gestion/js/message-voucher-calc.mjs": {
-   "THB": 3
   },
   "src/gestion/js/modeles-metier.mjs": {
    "CHF": 1,
    "THB": 1
   },
   "src/gestion/js/operations-calc.mjs": {
-   "THB": 4,
+   "THB": 3,
    "CHF": 1
   },
   "src/gestion/js/partenaires-calc.mjs": {
@@ -417,9 +407,6 @@
   "src/gestion/js/site-produits.mjs": {
    "Mook": 7
   },
-  "src/gestion/js/taxi-calc.mjs": {
-   "THB": 4
-  },
   "src/gestion/js/temps-site.mjs": {
    "Jérémy": 1
   },
@@ -429,9 +416,6 @@
   },
   "src/gestion/js/views/assistant-suivi.mjs": {
    "UTC+7 chiffré": 1
-  },
-  "src/gestion/js/views/brochure.mjs": {
-   "THB": 1
   },
   "src/gestion/js/views/choix-prestation.mjs": {
    "THB": 1
@@ -472,10 +456,6 @@
   "src/gestion/js/views/rappels.mjs": {
    "Asia/Bangkok": 1
   },
-  "src/gestion/js/views/reglages-vouchers.mjs": {
-   "Anaïs": 1,
-   "+66": 1
-  },
   "src/gestion/js/views/reglages.mjs": {
    "THB": 1
   },
@@ -484,18 +464,6 @@
   },
   "src/gestion/js/views/taxi-hier.mjs": {
    "THB": 1
-  },
-  "src/gestion/js/views/voucher-envoi.mjs": {
-   "THB": 1
-  },
-  "src/gestion/js/views/voucher-secret.mjs": {
-   "THB": 1
-  },
-  "src/gestion/js/views/voucher-taxi.mjs": {
-   "THB": 1
-  },
-  "src/gestion/js/views/voucher.mjs": {
-   "THB": 2
   },
   "src/gestion/js/views/whatsapp-reglages.mjs": {
    "Asia/Bangkok": 1
@@ -569,9 +537,6 @@
   "src/gestion/js/devis-calc.mjs": {
    "slug écrit": 5
   },
-  "src/gestion/js/document.mjs": {
-   "slug écrit": 4
-  },
   "src/gestion/js/droits.mjs": {
    "slug écrit": 5
   },
@@ -584,12 +549,6 @@
   },
   "src/gestion/js/excursion-proposee-calc.mjs": {
    "slug écrit": 6
-  },
-  "src/gestion/js/fiduciaire-calc.mjs": {
-   "slug écrit": 1
-  },
-  "src/gestion/js/fiduciaire-local.mjs": {
-   "slug écrit": 2
   },
   "src/gestion/js/groupe.mjs": {
    "slug écrit": 1
@@ -604,7 +563,7 @@
    "slug écrit": 17
   },
   "src/gestion/js/operations-calc.mjs": {
-   "slug écrit": 9
+   "slug écrit": 8
   },
   "src/gestion/js/point-soir-calc.mjs": {
    "slug écrit": 6
@@ -620,7 +579,7 @@
    "uuid": 160
   },
   "src/gestion/js/taxi-calc.mjs": {
-   "slug écrit": 2
+   "slug écrit": 1
   },
   "src/gestion/js/telephone-carte-calc.mjs": {
    "slug écrit": 7
@@ -654,9 +613,6 @@
   },
   "src/gestion/js/views/champs-voucher.mjs": {
    "slug écrit": 1
-  },
-  "src/gestion/js/views/clients.mjs": {
-   "slug écrit": 2
   },
   "src/gestion/js/views/confirmation.mjs": {
    "slug écrit": 1
@@ -693,13 +649,13 @@
    "slug écrit": 1
   },
   "src/gestion/js/views/voucher-envoi.mjs": {
-   "slug écrit": 3
+   "slug écrit": 2
   },
   "src/gestion/js/views/voucher-rapide.mjs": {
    "slug écrit": 1
   },
   "src/gestion/js/views/voucher.mjs": {
-   "slug écrit": 2
+   "slug écrit": 1
   },
   "src/gestion/js/views/whatsapp-a-faire.mjs": {
    "slug écrit": 2
@@ -996,7 +952,6 @@
     "uuid": 3
    },
    "docs/gestion/migration-171-images-entreprises.sql": {
-    "slug écrit": 2,
     "uuid": 1
    },
    "docs/gestion/migration-165-whatsapp-comptes.sql": {

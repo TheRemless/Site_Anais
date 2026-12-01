@@ -57,6 +57,8 @@ export const PLATEFORME = {
   "public.assistant_alertes": "alertes de budget déjà envoyées par la plateforme",
   "public.notifications_types": "catalogue des notifications, posé par les migrations",
   "public.prix_site_attente": "une seule ligne : prix du site à republier",
+  "public.demandes_essai": "demandes d'essai de prospects (migration 194), à l'éditeur seul, jamais à un client",
+  "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
   "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
   "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 165",
   "public.whatsapp_l10_avant": "texte des fonctions et contraintes d'avant la migration 167, pour son retour",

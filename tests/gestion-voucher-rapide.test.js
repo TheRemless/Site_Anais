@@ -81,7 +81,7 @@ test("ce qui est créé : une course libre payée au chauffeur, prix pour le vé
 test("aperçu : la Booking confirmation lit les champs saisis tels quels", () => {
   const x = donneesVoucher(bon);
   const r = reservationApercu(x);
-  const champs = Object.fromEntries(champsBooking({ nom: x.nom, date: r.date_service, pickup: r.lieu_pickup, heure: r.heure_pickup, dropoff: r.details.drop_off, personnes: r.personnes, bagages: r.details.bagages, montant: r.montant_vente }).map((c) => [c.cle, c.valeur]));
+  const champs = Object.fromEntries(champsBooking({ devise: "THB", nom: x.nom, date: r.date_service, pickup: r.lieu_pickup, heure: r.heure_pickup, dropoff: r.details.drop_off, personnes: r.personnes, bagages: r.details.bagages, montant: r.montant_vente }).map((c) => [c.cle, c.valeur]));
   assert.equal(champs.NAME, "Emma Wilson");
   assert.equal(champs.DATE, "November 14th 2026");
   assert.equal(champs["PICK UP LOCATION"], "Pimalai Resort");
@@ -165,7 +165,7 @@ test("sièges enfant ou bébé et numéro de vol (13.11.2026) : saisis par Mook,
   assert.equal(x.sieges, 1);
   const r = reservationApercu(x);
   assert.deepEqual(r.details, { drop_off: "Krabi Airport", bagages: "3", vol: "fd 3217", sieges: 1 });
-  const champs = Object.fromEntries(champsBooking({ nom: x.nom, date: r.date_service, pickup: r.lieu_pickup, heure: r.heure_pickup, dropoff: r.details.drop_off, personnes: r.personnes, bagages: r.details.bagages, sieges: r.details.sieges, vol: r.details.vol, montant: r.montant_vente }).map((c) => [c.cle, c.valeur]));
+  const champs = Object.fromEntries(champsBooking({ devise: "THB", nom: x.nom, date: r.date_service, pickup: r.lieu_pickup, heure: r.heure_pickup, dropoff: r.details.drop_off, personnes: r.personnes, bagages: r.details.bagages, sieges: r.details.sieges, vol: r.details.vol, montant: r.montant_vente }).map((c) => [c.cle, c.valeur]));
   assert.equal(champs.PASSENGERS, "2 adults, 1 child (1 child seat)", "les sièges enfant restent avec les passagers");
   assert.equal(champs.LUGGAGE, "3 pieces");
   assert.equal(champs["PICK UP LOCATION"], "Pimalai Resort", "le vol va avec l'aéroport, pas avec l'hôtel");

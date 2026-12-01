@@ -5,6 +5,7 @@
 // - Une ligne sans prix bloque l'envoi d'une facture ; une ligne « Offert » compte 0 et s'imprime comme offerte.
 // Logique pure, sans navigateur, testée par node --test.
 import { modePaiement, MESSAGES_DEFAUT } from "./defauts.mjs";
+import { imageEnregistree, imageAffichee } from "./images-entreprise.mjs";
 import { sommePaiements, arrondi, acomptePct, joursRelance, periodeTexte, lignesEquivalents } from "./calc.mjs";
 export { acomptePct, joursRelance };
 
@@ -46,7 +47,8 @@ export function figerReglages(reglages, contenu) {
   const mode = modePaiement(reglages, contenu.paiement);
   return {
     emetteur: choisir(reglages.emetteur, ["nom", "sous_titre", "adresse", "telephone", "licence", "licence_libelle", "licence_libelle_en", "contact"]),
-    paiement: { texte: mode.texte || "", qr_image: mode.qr_image || "", qr_pseudo: mode.qr_pseudo || "" },
+    // Le QR figé est la valeur enregistrée (« assets/… », data:), jamais l'adresse signée ni le repli affichés à l'écran.
+    paiement: { texte: mode.texte || "", qr_image: imageEnregistree(mode.qr_image) || "", qr_pseudo: mode.qr_pseudo || "" },
     devise: contenu.devise || reglages.devise || "",
     acompte_pct: Number(reglages.conditions && reglages.conditions.acompte_pct) || 0,
     delai_jours: reglages.conditions ? reglages.conditions.delai_jours : undefined,
@@ -65,14 +67,19 @@ export function reglagesDuDocument(reglages, contenu) {
   };
 }
 // Informations de paiement du pied de page : celles figées à l'envoi, sinon celles choisies dans les réglages du jour.
-export const paiementDuDocument = (reglages, contenu) => (contenu && contenu.fige && contenu.fige.paiement ? contenu.fige.paiement : modePaiement(reglages, contenu && contenu.paiement));
+// Le QR figé passe par l'adresse à afficher du jour (Storage signé ou repli) : un document envoyé avant le lot garde son QR.
+export function paiementDuDocument(reglages, contenu) {
+  const f = contenu && contenu.fige && contenu.fige.paiement;
+  return f ? { ...f, qr_image: imageAffichee(f.qr_image) } : modePaiement(reglages, contenu && contenu.paiement);
+}
 
 // Les réglages du jour diffèrent-ils de ceux figés sur le document (banque, adresse, acompte…) ? « Renvoyer » prendrait ceux du jour.
 export function reglagesChanges(reglages, contenu) {
   const f = contenu && contenu.fige;
   if (!f) return false;
   const actuel = figerReglages(reglages, { ...contenu, devise: f.devise });
-  return stable({ ...actuel, delai_jours: undefined }) !== stable({ ...f, delai_jours: undefined });
+  const fige = f.paiement ? { ...f, paiement: { ...f.paiement, qr_image: imageEnregistree(f.paiement.qr_image) } } : f;
+  return stable({ ...actuel, delai_jours: undefined }) !== stable({ ...fige, delai_jours: undefined });
 }
 
 // ---- État d'envoi ---------------------------------------------------------------------------------------------------

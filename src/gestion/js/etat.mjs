@@ -4,7 +4,9 @@ import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./mod
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
-import { resume, setDevise, setMasquerMontants, aujourdhui } from "./calc.mjs";
+import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
+import { contexteDe } from "./defauts-organisation.mjs";
+import { reglerLieuBase } from "./demande-calc.mjs";
 import { construireCopie, CLE_HORS_LIGNE } from "./feuille-hors-ligne-calc.mjs";
 import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
@@ -71,8 +73,9 @@ function copierPourHorsLigne({ siPerimee = false } = {}) {
   }
 }
 
-// Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, avant le premier affichage. Sans fichier
-// (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli : jamais un document sans son logo.
+// Images des entreprises dans le Storage (lot L3) : les adresses signées des réglages lus, en tâche de fond (le premier affichage
+// n'attend pas le réseau). En attendant, sans fichier (pas encore téléversé) ou sans Storage (démo), l'écran garde le repli :
+// jamais un document sans son logo.
 async function signerImages() {
   const chemins = cheminsASigner(cheminsStockage(...Object.values((etat.brut && etat.brut.reglages) || {})));
   if (!chemins.length || typeof etat.store.adressesImages !== "function") return false;
@@ -88,7 +91,7 @@ async function signerImages() {
 
 export async function recharger() {
   etat.brut = await etat.store.charger();
-  await signerImages();
+  signerImages().then((signees) => signees && etat.entiteId && rebatir());
   etat.moi = etat.brut.profils.find((p) => p.user_id === etat.session.id) || { user_id: etat.session.id, email: etat.session.email, super_admin: false, actif: true };
   adopterLangue();
   await pretLangue();
@@ -255,6 +258,10 @@ function rebatir() {
   const idThai = etat.voucherDepuis || etat.entiteId;
   appliquerTextesThai(etat.voucherDepuis ? reglagesDe(etat.voucherDepuis).textes_thai : db.reglages.textes_thai, responsableEntite(idThai));
   setDevise(db.reglages.devise);
+  // Lot L7 : les montants dans la locale de l'organisation (un seul format, calc.mjs formatNombre).
+  reglerFormat(contexteDe(organisation()));
+  // Lot L7 (GE-1) : le lieu de base de l'entreprise, point de départ sous-entendu d'un transfert dans la lecture des demandes.
+  reglerLieuBase((db.reglages.assistant_voix || {}).lieu);
   setMasquerMontants(!peut("finances.voir"));
 }
 
@@ -575,7 +582,8 @@ export const enregistrerReglages = (...a) => ecrire(() => enregistrerReglagesBru
 export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}) {
   const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
   const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
-  const depart = modele ? departModele(modele, { nom, devise }) : null;
+  // Lot L7 : les textes de départ dans la langue de l'organisation (français ou anglais).
+  const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
   const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
   await etat.store.enregistrerReglages(e.id, base);
@@ -595,7 +603,7 @@ export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}
 // L'éditeur n'y a ensuite aucun accès : rien n'est ajouté à son état.
 export async function installerClient(organisationId, { nom, modele, devise }) {
   if (!etat.store.installerEntreprise) throw new Error(tr("Indisponible"));
-  const depart = departModele(modele, { nom, devise });
+  const depart = departModele(modele, { nom, devise, langue: ((etat.brut.organisations || []).find((o) => o.id === organisationId) || {}).langue });
   return etat.store.installerEntreprise({ organisation: organisationId, nom, slug: codeCourt(nom), ...depart });
 }
 

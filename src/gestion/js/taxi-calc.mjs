@@ -6,6 +6,8 @@
 
 import { textesVoucher, DEFAUTS_TEXTES } from "./textes-voucher.mjs";
 import { siegesAnglais } from "./sieges-calc.mjs";
+import { bookingDirect } from "./documents-reglages-calc.mjs";
+import { formatNombre } from "./calc.mjs";
 
 export const FONCTIONNEMENT_TAXI = "taxi";
 export const estTaxi = (reglages) => !!reglages && reglages.fonctionnement === FONCTIONNEMENT_TAXI;
@@ -16,7 +18,7 @@ export const lignesSurPlace = (lignes) => (lignes || []).map((l) => (l && l.kind
 // ---- Voucher « Booking confirmation » ------------------------------------------------------------------------------
 // Booking confirmation de Secret Travel & Tour (Jérémy, 18.11.2026) : le voucher d'un transfert payé au chauffeur sans partenaire (taxi indépendant,
 // voucher de Mook sous le logo de Secret, ou course saisie ainsi par Anaïs). Les autres transferts de Secret gardent le « Transfer Voucher ».
-export const estBookingSecret = (r, type, reglages) => !!r && !!reglages && reglages.fonctionnement === "excursions" && type === "transfert" && !!r.paye_sur_place && !r.partenaire_id;
+export const estBookingSecret = (r, type, reglages) => !!r && !!reglages && !estTaxi(reglages) && bookingDirect(reglages) && type === "transfert" && !!r.paye_sur_place && !r.partenaire_id;
 // Le voucher s'appelle « Booking confirmation » (nom du fichier, libellés) : toujours dans Taxi, et pour ces transferts de Secret.
 export const estBookingConfirmation = (r, type, reglages) => estTaxi(reglages) || estBookingSecret(r, type, reglages);
 const MOIS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -79,13 +81,13 @@ export function bagagesBooking(bagages = "") {
 // « 2'700 THB (all fees included) » : l'apostrophe des milliers du modèle. Sans prix, rien (la ligne reste à remplir).
 // `t` : les textes de la Booking confirmation (textesVoucher), « (all fees included) » se règle dans Réglages.
 // Un montant seul, à la manière de prixBooking (« 1'650 THB »), sans « (all fees included) ».
-export const montantBooking = (montant, devise = "THB") => prixBooking(montant, devise, () => "");
-export function prixBooking(montant, devise = "THB", t = textesVoucher(null)) {
+export const montantBooking = (montant, devise = "") => prixBooking(montant, devise, () => "");
+export function prixBooking(montant, devise = "", t = textesVoucher(null)) {
   if (montant === null || montant === undefined || montant === "" || !Number.isFinite(Number(montant))) return "";
-  const n = Math.round(Number(montant) * 100) / 100;
-  const [ent, dec] = n.toFixed(2).split(".");
-  const milliers = ent.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
-  return `${milliers}${dec === "00" ? "" : `.${dec}`} ${devise || "THB"} ${t("b_tous_frais")}`.trim();
+  // Le format de nombre de l'organisation (calc.mjs, lot L7) ; sans devise connue, le montant seul.
+  // Le signe seulement si le montant arrondi n'est pas zéro : -0,004 s'écrit « 0 » comme avant (relecture R394-06).
+  const nombre = formatNombre(montant);
+  return [Number(montant) < 0 && nombre !== formatNombre(0) ? `-${nombre}` : nombre, devise, t("b_tous_frais")].filter(Boolean).join(" ");
 }
 
 // Ce que dit le voucher, champ par champ. `pickup` et `dropoff` viennent de la réservation (ou du trajet), jamais devinés.
@@ -121,7 +123,7 @@ export function lieuxAvecVol(pickup = "", dropoff = "", vol = "") {
 // `paiement` : paiementDuService (operations-calc.mjs). Un acompte déjà versé ajoute « ALREADY PAID » et « BALANCE TO PAY » sous
 // le prix ; un service sans part imputée par la base (dossiers_resume.parts) : rien de plus.
 // `options` (26.11.2026) : les options du service en anglais (optionsVoucher), une ligne « OPTIONS » sous les passagers.
-export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "THB", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null) }) {
+export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null) }) {
   ({ pickup, dropoff } = lieuxAvecVol(pickup, retour ? "" : dropoff, vol));
   const rem = String(remarques || "").trim();
   return [

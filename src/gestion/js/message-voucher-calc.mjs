@@ -13,12 +13,16 @@
 // Utilisé par l'envoi direct du voucher dans la conversation (PR 304), le lien wa.me et les cartes « Voucher » de l'Assistant, par
 // messageClientVoucher (views/voucher-envoi.mjs). Le point du soir garde son modèle « rappel ». Tests : tests/gestion-assistant-court-modeles.test.js.
 
-export const PAIEMENT_CHAUFFEUR = "Payment will be collected in cash directly by the driver (or you can pay through Wise before your transfer (3% fee), please let us know before.)";
+// La phrase sur le paiement au chauffeur se règle (clé « m_paiement » de Réglages > Vouchers, textes-voucher.mjs, lot L7) : celle-ci est le
+// défaut neutre, sans moyen de paiement propre à une agence.
+import { nombreTexte } from "./calc.mjs";
+
+export const PAIEMENT_CHAUFFEUR = "Payment will be collected in cash directly by the driver.";
 export const DEJA_PAYE = "Your transfer is already paid.";
 export const TYPES_TRAJET = ["billet", "bateau"];
 
 const propre = (v) => String(v || "").replace(/\s+/g, " ").trim();
-const montant = (n) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
+const montant = (n) => nombreTexte(n, "en");
 
 // Le voucher imprime-t-il un pickup ? Comme views/voucher.mjs (pickupInclus) : une heure ou un lieu saisis sur la réservation ; pour un
 // billet ou un bateau, seulement avec un trajet du catalogue ou un lieu de pickup saisi. Une location n'en a jamais.
@@ -50,15 +54,16 @@ export function lignePickup(p, { partage = false, mot = "around", phrase = PHRAS
 
 // `paiement` : statutPaiementVoucher (« paye », « acompte », « sur_place », « en_attente ») ; `solde` : ce qui reste dû sur le dossier ;
 // `devise` : celle du dossier (THB par défaut).
-export function phrasePaiement({ paiement = "", solde = null, devise = "THB" } = {}) {
+// `chauffeur` : la phrase réglée de l'entreprise (clé « m_paiement »). Sans devise connue, le montant s'écrit seul.
+export function phrasePaiement({ paiement = "", solde = null, devise = "", chauffeur = PAIEMENT_CHAUFFEUR } = {}) {
   if (paiement === "paye") return DEJA_PAYE;
-  if (paiement === "acompte" && Number(solde) > 0) return `The remaining ${montant(Number(solde))} ${devise || "THB"} will be collected in cash directly by the driver.`;
-  return PAIEMENT_CHAUFFEUR;
+  if (paiement === "acompte" && Number(solde) > 0) return `The remaining ${[montant(Number(solde)), devise].filter(Boolean).join(" ")} will be collected in cash directly by the driver.`;
+  return chauffeur || PAIEMENT_CHAUFFEUR;
 }
 
-export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", phrase = PHRASE_RAMASSAGE, paiement = "", solde = null, devise = "THB", entreprise = "" } = {}) {
+export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", phrase = PHRASE_RAMASSAGE, paiement = "", solde = null, devise = "", entreprise = "", chauffeur = PAIEMENT_CHAUFFEUR } = {}) {
   return {
-    paiement: phrasePaiement({ paiement, solde, devise }),
+    paiement: phrasePaiement({ paiement, solde, devise, chauffeur }),
     pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet }), { partage, mot, phrase }),
     jour: TYPES_TRAJET.includes(type) ? "trip" : type === "transfert" ? "transfer" : "activity",
     ENTREPRISE: propre(entreprise).toUpperCase(),
