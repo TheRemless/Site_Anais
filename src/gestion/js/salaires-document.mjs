@@ -47,7 +47,7 @@ export function feuilleSalaire(fiche, { apparence: ap = {} } = {}) {
       centre ? null : h("p", { class: "sheet-ref" }, reference),
       ap.logo ? h("img", { class: "sheet-logo", src: ap.logo, alt: "" }) : null,
       centre ? null : ap.titre_image ? h("img", { class: "sheet-titre", src: ap.titre_image, alt: e.nom }) : h("p", { class: "sheet-titre-texte" }, ap.titre_texte || e.nom),
-      h("h1", { class: "sheet-type-texte" }, m.titre),
+      h("p", { class: "sheet-type-texte" }, m.titre),
       // Les deux blocs suivent le flux (et non une hauteur fixe) : une adresse et deux numéros ne chevauchent jamais la date.
       h(
         "div",

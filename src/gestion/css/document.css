@@ -142,10 +142,11 @@
 /* Le montant porte la devise et deux décimales : la colonne des factures (26 mm) est trop étroite pour lui. */
 .sheet.paie .bandeau,
 .sheet.paie .ligne { grid-template-columns: minmax(0, 1fr) 44mm; }
-.sheet.paie .sheet-tete { height: auto; padding: 52.5mm 15mm 8mm; }
-.sheet.paie .sheet-tete.centre { padding-top: 54mm; }
-.sheet.paie h1.sheet-type-texte { margin: 0 12mm; line-height: 1.25; }
-.sheet.paie .sheet-tete.centre h1.sheet-type-texte { font-size: 20pt; }
+/* Le type de document suit le flux : un titre long (réglable) passe à la ligne et pousse la suite, il ne la recouvre jamais. */
+.sheet.paie .sheet-tete { height: auto; padding: 38mm 15mm 8mm; }
+.sheet.paie .sheet-tete.centre { padding-top: 40mm; }
+.sheet.paie .sheet-tete .sheet-type-texte { position: static; min-height: 14.5mm; margin: 0 -3mm; line-height: 1.25; }
+.sheet.paie .sheet-tete.centre .sheet-type-texte { min-height: 14mm; font-size: 20pt; }
 .paie-parties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10mm; align-items: start; }
 .sheet.paie .sheet-emetteur,
 .sheet.paie .sheet-client { position: static; overflow-wrap: anywhere; }
