@@ -39,6 +39,9 @@ export const PERMISSIONS = [
   { code: "whatsapp.lire", groupe: N_("WhatsApp"), libelle: N_("Lire la boîte WhatsApp"), aide: N_("Toutes les conversations du numéro, dans chaque entreprise qui le partage. Sans « nets », aucun prix net ni commission n'apparaît.") },
   { code: "whatsapp.repondre", groupe: N_("WhatsApp"), libelle: N_("Répondre aux clients et ranger les conversations"), aide: N_("Écrire, envoyer une réponse préparée ou un voucher, attribuer, épingler, noter. Les contrôles des montants s'appliquent à tous.") },
   { code: "whatsapp.regler", groupe: N_("WhatsApp"), libelle: N_("Régler WhatsApp : réception, message de nuit") },
+  { code: "banque.voir", groupe: N_("Banque"), libelle: N_("Voir les relevés bancaires, les dépenses et la vue du mois"), aide: N_("Les mouvements du compte de l'entreprise, ce qui les explique, le registre des dépenses.") },
+  { code: "banque.rapprocher", groupe: N_("Banque"), libelle: N_("Importer les relevés, valider les rapprochements, tenir les dépenses"), aide: N_("Importer le relevé du mois, valider ou refuser ce que l'IA propose, répondre à ses questions, saisir une dépense.") },
+  { code: "banque.regler", groupe: N_("Banque"), libelle: N_("Régler les comptes bancaires et les catégories de dépenses"), aide: N_("Ajouter un compte, poser le mot de passe des fichiers de la banque, modifier les catégories.") },
   // Droit d'interface, pas un droit sur les données : il réduit l'outil à un écran. Il n'entre donc jamais dans « tous les droits ».
   { code: "vouchers.seul", groupe: N_("Interface"), libelle: N_("Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)"), aide: N_("Pour la personne à la saisie des vouchers : un formulaire, l'aperçu du voucher et l'envoi de l'image à la personne responsable. Avec le droit « Préparer et envoyer les factures pour la fiduciaire », un second onglet ouvre ces factures. Ni menu, ni autres écrans."), interface: true },
 ];

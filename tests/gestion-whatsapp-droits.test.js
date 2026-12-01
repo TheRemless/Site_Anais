@@ -14,10 +14,13 @@ const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
 test("lot D : trois permissions, mêmes codes à l'écran et en base, dépendances", () => {
   const codes = ["whatsapp.lire", "whatsapp.repondre", "whatsapp.regler"];
   for (const c of codes) assert.ok(PERMISSIONS.some((p) => p.code === c) && TOUTES_PERMISSIONS.includes(c), c);
-  const sql = lire("docs/gestion/migration-146-whatsapp-droits.sql").match(/create or replace function toutes_permissions\(\)[^$]*\$\$\s*select array\[([^\]]*)\]/)[1];
-  // Les migrations suivantes ajoutent leurs droits à la liste sans la recopier (la 211 pour les salaires).
-  const ajouts = lire("docs/gestion/migration-211-salaires.sql").match(/unnest\(array\[([^\]]*)\]/)[1];
-  assert.deepEqual(`${sql}, ${ajouts}`.split(",").map((x) => x.trim().replace(/'/g, "")).sort(), [...TOUTES_PERMISSIONS].sort(), "le catalogue de la base et celui de l'écran ne divergent pas");
+  // Le catalogue de la base : la liste de la migration 146, plus les droits que les migrations suivantes y ajoutent sans la recopier
+  // (motif « l := l || array(select x from unnest(array[...]) … »).
+  const base = lire("docs/gestion/migration-146-whatsapp-droits.sql").match(/create or replace function toutes_permissions\(\)[^$]*\$\$\s*select array\[([^\]]*)\]/)[1].split(",").map((x) => x.trim().replace(/'/g, ""));
+  const ajouts = fs.readdirSync(new URL("../docs/gestion/", import.meta.url)).filter((f) => /^migration-\d+-.*\.sql$/.test(f) && parseInt(f.split("-")[1]) > 146)
+    .flatMap((f) => [...lire(`docs/gestion/${f}`).matchAll(/l := l \|\| array\(select x from unnest\(array\[([^\]]*)\]/g)].flatMap((m) => m[1].split(",").map((x) => x.trim().replace(/'/g, ""))));
+  const sql = [...new Set([...base, ...ajouts])].join(",");
+  assert.deepEqual(sql.split(",").map((x) => x.trim().replace(/'/g, "")).sort(), [...TOUTES_PERMISSIONS].sort(), "le catalogue de la base et celui de l'écran ne divergent pas");
   assert.deepEqual(DEPENDANCES["whatsapp.repondre"], ["whatsapp.lire"]);
   assert.deepEqual(DEPENDANCES["whatsapp.regler"], ["whatsapp.lire"]);
   assert.ok(droitsProposes("excursions").some((p) => p.code === "whatsapp.lire"), "proposés pour Secret");

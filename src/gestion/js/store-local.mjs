@@ -60,6 +60,8 @@ import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
 // Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
+import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
+import { banqueDemo } from "./banque-demo.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
@@ -155,6 +157,22 @@ export function creer() {
       data.options_l8 = true;
     }
     data.options_journal = data.options_journal || [];
+    // Module Banque (migrations 200 à 206) : l'organisation de démo reçoit l'option, un compte et le relevé inventé du mois d'avant.
+    for (const t of TABLES_BANQUE) data[t] = data[t] || [];
+    if (data.banque_200 !== true) {
+      const org = data.organisations.find((o) => o.id === ORG_DEMO);
+      if (org && !AGENCE) {
+        org.options = [...new Set([...(org.options || []), "banque"])].sort();
+        const e = data.entites.find((x) => x.organisation_id === ORG_DEMO && (data.reglages[x.id] || {}).fonctionnement === "excursions") || data.entites.find((x) => x.organisation_id === ORG_DEMO);
+        if (e) {
+          const ajd = aujourdhui();
+          const [a, m] = ajd.split("-").map(Number);
+          const periode = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`;
+          Object.assign(data, banqueDemo({ data, organisationId: ORG_DEMO, entiteId: e.id, devise: (data.reglages[e.id] || {}).devise || "EUR", periode, uid, maintenant: new Date().toISOString() }));
+        }
+      }
+      data.banque_200 = true;
+    }
     data.plateforme_reglages = data.plateforme_reglages || {};
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.
     for (const p of data.profils) if (!("connecte_le" in p)) p.connecte_le = p.organisation_id === ORG_DEMO ? aujourdhui() : null;
@@ -709,6 +727,7 @@ export function creer() {
 
   return {
     mode: "demo",
+    ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
       return { id: utilisateur.user_id, email: utilisateur.email };
     },
@@ -1542,7 +1561,7 @@ export function creer() {
     // Options payantes (lot L8), comme regler_option_organisation() : l'éditeur seul, une ligne de journal par changement réel.
     async reglerOptionOrganisation(organisationId, option, active) {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
-      if (!["whatsapp", "assistant", "ameliorations"].includes(option)) throw new Error(tr("Option inconnue"));
+      if (!["whatsapp", "assistant", "ameliorations", "banque"].includes(option)) throw new Error(tr("Option inconnue"));
       const o = data.organisations.find((x) => x.id === organisationId);
       if (!o) throw new Error(tr("Organisation inconnue"));
       const avant = (o.options || []).includes(option);

@@ -36,7 +36,7 @@ for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec(fs.readFileSync(W + migs.find((n) => n.startsWith("migration-38-")), "utf8"));
 // Puis les migrations 100 et suivantes, comme en production (R371-12) : la 146 complète le catalogue des droits WhatsApp. La liste de la
 // base se compare alors à celle de l'outil tout entière, sans rien retirer.
-const migsSuite = fs.readdirSync(W).filter((n) => /^migration-(1\d\d|2\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migsSuite = fs.readdirSync(W).filter((n) => /^migration-[12]\d\d-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 ok(migsSuite.includes("migration-146-whatsapp-droits.sql"), "la migration 146 est jouée");
 for (const f of migsSuite) await db.exec(fs.readFileSync(W + f, "utf8"));
 

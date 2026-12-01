@@ -1453,6 +1453,58 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const lignes = verifie(await sb.from("reglages").upsert({ entite_id: entiteId, valeur }).select());
       return lignes[0] && lignes[0].updated_at;
     },
+    // Module Banque (migrations 200 à 206). Lectures avec la session (règles RLS) ; écritures par les fonctions de la base et la fonction
+    // « banque » (fichier, contrôles, IA). null : migration absente, l'écran l'explique.
+    async banqueComptes() {
+      const { data, error } = await sb.from("banque_comptes").select("*").order("cree_le");
+      if (error) {
+        if (error.code === "42P01" || error.code === "PGRST205") return null;
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    async banqueMois(compteId, periode) {
+      const imports = verifie(await sb.from("banque_imports").select("*").eq("compte_id", compteId).order("periode", { ascending: false }).limit(36));
+      const imp = imports.find((i) => i.periode === periode && i.statut === "garde") || null;
+      const compte = verifie(await sb.from("banque_comptes").select("organisation_id, entite_id").eq("id", compteId).single());
+      const debut = `${periode}-01`;
+      const [a, m] = periode.split("-").map(Number);
+      const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+      const [mv, rp, qs, dp, cats] = await Promise.all([
+        imp ? sb.from("banque_mouvements").select("*").eq("import_id", imp.id).order("rang") : { data: [], error: null },
+        // Par la fonction : libellé et raison masqués à qui ne voit pas la cible (migration 205).
+        imp ? sb.rpc("banque_rapprochements_import", { p_import: imp.id }) : { data: [], error: null },
+        imp ? sb.from("banque_questions").select("*").eq("import_id", imp.id).order("cree_le") : { data: [], error: null },
+        sb.from("banque_depenses").select("*").eq("entite_id", compte.entite_id).gte("date", debut).lte("date", fin).order("date"),
+        sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
+      ]);
+      return { imports, imp, mouvements: verifie(mv), rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp), categories: verifie(cats) };
+    },
+    async banqueRpc(nom, args) {
+      if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");
+      return verifie(await sb.rpc(nom, args));
+    },
+    // La fonction « banque » : { action, compte_id, ... }. Rend { statut, corps } sans lever pour un refus attendu (contrôles, alertes).
+    async banqueFonction(corps) {
+      const { data: s } = await sb.auth.getSession();
+      const jeton = s && s.session && s.session.access_token;
+      if (!jeton) throw new Error(tr("Session expirée. Reconnectez-vous puis réessayez."));
+      const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/banque`, { method: "POST", headers: { Authorization: `Bearer ${jeton}`, apikey: config.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: AbortSignal.timeout(150_000) });
+      const reponse = await rep.json().catch(() => ({ erreur: "reponse" }));
+      return { statut: rep.status, corps: reponse };
+    },
+    async banqueDeposerPiece(entiteId, depenseId, fichier) {
+      const nom = String(fichier.name || "piece").replace(/[^\w.-]+/g, "_").slice(-100);
+      const chemin = `${entiteId}/${depenseId}/${nom}`;
+      const { error } = await sb.storage.from("banque-pieces").upload(chemin, fichier, { upsert: true, contentType: fichier.type || undefined });
+      if (error) throw new Error(error.message);
+      return { chemin, nom, type: fichier.type || "" };
+    },
+    async banqueLienPiece(chemin) {
+      const { data, error } = await sb.storage.from("banque-pieces").createSignedUrl(chemin, 300);
+      if (error) throw new Error(error.message);
+      return data.signedUrl;
+    },
     // Factures pour la fiduciaire (migration 28). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
     async fiduciaireListe() {
       const { data, error } = await sb.from("fiduciaire_factures").select("*").order("numero", { ascending: false }).limit(2000);

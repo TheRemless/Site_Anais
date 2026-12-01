@@ -373,6 +373,50 @@
   },
   "essai_reglages": {
    "_globale": true
+  },
+  "banque_comptes": {
+   "numero": "111-1-1111{n}-1",
+   "devise": "EUR"
+  },
+  "banque_comptes_secrets": {
+   "chiffre": "v1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBB"
+  },
+  "banque_imports": {
+   "periode": "2026-11",
+   "source": "xls",
+   "empreinte": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "statut": "garde"
+  },
+  "banque_mouvements": {
+   "heure": "10:00",
+   "montant": 5,
+   "statut": "a_expliquer"
+  },
+  "banque_contreparties": {
+   "compte": "712345{n}",
+   "genre": "client"
+  },
+  "banque_categories": {
+   "cle": "divers",
+   "libelle": "Divers"
+  },
+  "banque_depenses": {
+   "devise": "EUR",
+   "categorie": "divers",
+   "montant": 3
+  },
+  "banque_rapprochements": {
+   "cible": "autre",
+   "origine": "ia",
+   "montant": 1,
+   "lot": "{admin}",
+   "statut": "propose"
+  },
+  "banque_questions": {
+   "mouvements": [
+    "{banque_mouvements}"
+   ],
+   "question": "ZZ question ?"
   }
  },
  "lignes_globales": {
@@ -1249,6 +1293,91 @@
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme) : un compte d'agence est refusé, l'éditeur pose les clés du formulaire « Demander un essai » (migration 194)"
+  },
+  "banque_categorie_enregistrer": {
+   "appel": "select banque_categorie_enregistrer('{\"entite_id\": \"{A.entite}\", \"id\": \"{A.banque_categories}\", \"libelle\": \"Autre\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_classer": {
+   "appel": "select banque_classer('{A.banque_mouvements}', '[{\"cible\": \"autre\"}]'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_compte_enregistrer": {
+   "appel": "select banque_compte_enregistrer('{\"entite_id\": \"{A.entite}\", \"numero\": \"999-9-99999-9\", \"devise\": \"EUR\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_contrepartie_oublier": {
+   "appel": "select banque_contrepartie_oublier('{A.banque_contreparties}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "organisation de l'appelant (mon_organisation) puis banque.rapprocher dans une de ses entreprises (migration 206)"
+  },
+  "banque_depense_annuler": {
+   "appel": "select banque_depense_annuler('{A.banque_depenses}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_depense_enregistrer": {
+   "appel": "select banque_depense_enregistrer('{\"id\": \"{A.banque_depenses}\", \"date\": \"2026-11-21\", \"montant\": 2, \"categorie\": \"divers\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_ignorer": {
+   "appel": "select banque_ignorer('{A.banque_mouvements}', 'x')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_import_annuler": {
+   "appel": "select banque_import_annuler('{A.banque_imports}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_peut": {
+   "appel": "select banque_peut('{A.entite}', 'banque.voir')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "option de l'organisation de l'appelant et droit dans l'entreprise (migration 200)"
+  },
+  "banque_refuser": {
+   "appel": "select banque_refuser(array['{A.admin}']::uuid[])",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_repondre": {
+   "appel": "select banque_repondre('{A.banque_questions}', 'oui')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_rouvrir": {
+   "appel": "select banque_rouvrir('{A.banque_mouvements}')",
+   "avant": "update banque_mouvements set statut = 'ignore', note = 'x' where id = '{A.banque_mouvements}'",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_valider": {
+   "appel": "select banque_valider(array['{A.admin}']::uuid[])",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_rapprochements_import": {
+   "appel": "select * from banque_rapprochements_import('{A.banque_imports}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "banque.voir sur l'entreprise de l'import ; libellé et raison seulement avec le droit sur la cible (migration 205)"
   }
  },
  "hors_base": [
