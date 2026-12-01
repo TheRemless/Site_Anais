@@ -79,7 +79,8 @@ export function salairesLocaux({ data, permsDe, reglagesDe, organisationDe = () 
       if (p.mouvement_bancaire_id) {
         // Comme la base (R406-04) : une sortie d'un compte de la même organisation, sinon refus.
         const mvt = (data.banque_mouvements || []).find((m) => m.id === p.mouvement_bancaire_id);
-        if (!mvt || Number(mvt.montant) >= 0 || (mvt.organisation_id && org && mvt.organisation_id !== org)) throw refus("mouvement");
+        const releve = (data.banque_imports || []).find((i) => i.id === mvt?.import_id);
+        if (!mvt || Number(mvt.montant) >= 0 || (mvt.organisation_id && org && mvt.organisation_id !== org) || (releve && releve.statut !== "garde")) throw refus("mouvement");
         const pris = data.paie_fiches.find((f) => f.statut === "emise" && f.mouvement_bancaire_id === p.mouvement_bancaire_id && f.organisation_id === org);
         if (pris) throw voit(pris.entite_id) ? refus("mouvement_pris", pris.numero) : refus("mouvement_ailleurs");
       }

@@ -135,7 +135,9 @@ begin
     -- Le mouvement cité est une sortie d'un compte de la même organisation ; sans module Banque, aucun identifiant n'est accepté
     -- (relecture R406-04). Requête dynamique : la table peut ne pas exister.
     if to_regclass('public.banque_mouvements') is null then raise exception 'paie_refus:mouvement' using errcode = '22023'; end if;
-    execute 'select exists (select 1 from banque_mouvements where id = $1 and organisation_id = $2 and montant < 0)' into v_sortie using v_mouvement, v_org;
+    -- Et une ligne d'un relevé gardé : pas d'un relevé annulé ou remplacé (relecture R409-07).
+    execute 'select exists (select 1 from banque_mouvements m join banque_imports i on i.id = m.import_id
+                             where m.id = $1 and m.organisation_id = $2 and m.montant < 0 and i.statut = ''garde'')' into v_sortie using v_mouvement, v_org;
     if v_sortie is not true then raise exception 'paie_refus:mouvement' using errcode = '22023'; end if;
     -- Deux entreprises d'une organisation partagent la règle : verrou propre au mouvement.
     perform pg_advisory_xact_lock(hashtextextended(v_org::text || v_mouvement::text, 212));

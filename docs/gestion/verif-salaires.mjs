@@ -150,6 +150,10 @@ for (const [id, raison] of [[await uuid(), "identifiant inventé"], [await ligne
   r = await emettre("patronne", await fiche({ mouvement_bancaire_id: id }));
   ok(!r.ok && /paie_refus:mouvement\b/.test(r.err), `R406-04 : mouvement refusé (${raison}) ${r.err || ""}`);
 }
+// R409-07 : une sortie d'un relevé annulé ou remplacé ne sert pas de pièce à une fiche.
+const IMP_ANNULE = (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin, statut) values ($1, $2, $3, $4, 'xls', repeat('b', 64), 0, 0, 'annule') returning id", [ORG, ent.ztp, CPT, jour.slice(0, 7)])).id;
+r = await emettre("patronne", await fiche({ mouvement_bancaire_id: await ligneBanque(ORG, ent.ztp, CPT, IMP_ANNULE, -700) }));
+ok(!r.ok && /paie_refus:mouvement\b/.test(r.err), `R409-07 : la ligne d'un relevé annulé est refusée ${r.err || ""}`);
 for (const [plus, raison] of [[{ net: "0" }, "montant"], [{ net: "-5" }, "montant"], [{ net: "10.555" }, "montant"], [{ net: "abc" }, "saisie"], [{ frais: "-1" }, "frais"], [{ devise: "bahts" }, "devise"], [{ moyen: "troc" }, "moyen"], [{ date_paiement: "2999-01-01" }, "date"], [{ periode: mois.slice(0, 8) + "02" }, "periode"], [{ employe_id: camille }, "salarie"], [{ employe_id: ailleurs }, "salarie"], [{ note: "x".repeat(401) }, "trop_long"], [{ modele: { afficher_compte: "tout" } }, "saisie"]]) {
   r = await emettre("patronne", await fiche(plus));
   ok(!r.ok && r.err.includes(`paie_refus:${raison}`), `refusé (${raison}) : ${JSON.stringify(plus).slice(0, 50)}`);
@@ -232,10 +236,30 @@ try {
 await db.exec("rollback");
 ok(cascade === 0, `R406-03 : supprimer une entreprise entière reste possible, ses fiches partent avec elle ${typeof cascade === "string" ? cascade : ""}`);
 
-console.log("== Réglages des salaires (R406-06) ==");
+console.log("== Réglages des salaires (R406-06, R409-02, R409-03) ==");
 const regler = (u, valeur) => comme(u, "update reglages set valeur = $2 where entite_id = $1", [ent.ztp, valeur]);
+const blocSalaires = async () => (await un("select valeur -> 'salaires' s from reglages where entite_id = $1", [ent.ztp])).s;
+const trie = (o) => JSON.stringify(Object.fromEntries(Object.entries(o || {}).sort(([a], [b]) => a.localeCompare(b))));
+const memeBloc = async () => trie(await blocSalaires()) === trie(reglages.salaires);
 r = await regler("employee", { ...reglages, salaires: { ...reglages.salaires, afficher_compte: "complet", employeur_nom: "Autre Co." } });
-ok(!r.ok && /paie_refus:droit/.test(r.err) && (await un("select valeur #>> '{salaires,employeur_nom}' n from reglages where entite_id = $1", [ent.ztp])).n === "Example Travel Co., Ltd.", `R406-06 : « reglages.ecrire » sans « salaires.gerer » ne change pas les réglages des salaires ${r.err || ""}`);
+ok(r.ok && r.n === 1 && (await memeBloc()), `R406-06 et R409-02 : sans « salaires.gerer », le bloc des salaires garde sa valeur, sans refus brut ${r.err || ""}`);
+// Restauration d'une version d'avant le module : le bloc n'y est pas, il reste en place.
+r = await regler("employee", { fonctionnement: "sur_mesure", emetteur: reglages.emetteur });
+ok(r.ok && r.n === 1 && (await memeBloc()), `R409-02 : une restauration sans le bloc passe et le garde ${r.err || ""}`);
+const upsert = (u, valeur) => comme(u, "insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [ent.ztp, valeur]);
+r = await upsert("employee", { ...reglages, devise: "USD" });
+ok(r.ok && (await un("select valeur ->> 'devise' d from reglages where entite_id = $1", [ent.ztp])).d === "USD" && (await memeBloc()), `R409-03 : un upsert qui garde le même bloc passe ${r.err || ""}`);
+r = await upsert("employee", { ...reglages, salaires: { prefixe: "X" } });
+ok(r.ok && (await memeBloc()), `R409-03 : un upsert qui change le bloc le laisse tel quel ${r.err || ""}`);
+// Supprimer la ligne : dans une transaction défaite ensuite, pour la suite du contrôle.
+let suppression = null;
+await db.exec("begin");
+try {
+  await db.exec(`set local role authenticated; select set_config('request.jwt.claim.sub', '${U.employee}', true);`);
+  suppression = `supprimée (${(await db.query("delete from reglages where entite_id = $1", [ent.ztp])).affectedRows})`;
+} catch (e) { suppression = e.message; }
+await db.exec("rollback");
+ok(/paie_refus:droit/.test(suppression || ""), `R409-03 : sans « salaires.gerer », la ligne qui porte le bloc ne se supprime pas ${suppression || ""}`);
 r = await regler("employee", { ...reglages, devise: "THB" });
 ok(r.ok && r.n === 1, `les autres réglages restent à « reglages.ecrire » ${r.err || ""}`);
 r = await regler("patronne", { ...reglages, devise: "THB", salaires: { ...reglages.salaires, prefixe: "PAIE" } });

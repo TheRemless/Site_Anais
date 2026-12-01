@@ -74,7 +74,10 @@ test("aucun calcul de retenue : ni brut, ni impôt, ni cotisation dans le schém
 function monter(perms = ["salaires.voir", "salaires.gerer"]) {
   let n = 0;
   // La ligne du relevé citée par les fiches : une sortie d'un compte de l'organisation (R406-04).
-  const data = { banque_mouvements: [{ id: MOUVEMENT, organisation_id: "org", montant: -1501 }, { id: "entree", organisation_id: "org", montant: 1501 }, { id: "ailleurs", organisation_id: "org-2", montant: -1501 }] };
+  const data = {
+    banque_imports: [{ id: "i1", statut: "garde" }, { id: "i0", statut: "annule" }],
+    banque_mouvements: [{ id: MOUVEMENT, import_id: "i1", organisation_id: "org", montant: -1501 }, { id: "entree", import_id: "i1", organisation_id: "org", montant: 1501 }, { id: "ailleurs", import_id: "i1", organisation_id: "org-2", montant: -1501 }, { id: "annule", import_id: "i0", organisation_id: "org", montant: -1501 }],
+  };
   const reglages = { devise: "EUR", emetteur: { nom: "Example Agency", adresse: "1 Road" }, salaires: {} };
   const droits = { e1: perms, e2: perms };
   const base = salairesLocaux({ data, permsDe: (e) => droits[e] || [], reglagesDe: () => reglages, organisationDe: () => "org", userId: () => "u1", uid: () => `id-${++n}`, aujourdhui: () => "2026-12-01", maintenant: () => "2026-12-01T10:00:00Z" });
@@ -149,7 +152,7 @@ test("R406-04 et R406-05 (démonstration) : mouvement qui n'est pas une sortie d
   const { base } = monter();
   const s = base.enregistrerEmploye({ entite_id: "e1", nom: "Alex Sample" });
   const autre = base.enregistrerEmploye({ entite_id: "e1", nom: "Sam Sample" });
-  for (const id of ["inconnu", "entree", "ailleurs"]) assert.throws(() => base.emettre(fiche(s.id, { mouvement_bancaire_id: id })), (e) => refusDe(e)?.code === "mouvement", id);
+  for (const id of ["inconnu", "entree", "ailleurs", "annule"]) assert.throws(() => base.emettre(fiche(s.id, { mouvement_bancaire_id: id })), (e) => refusDe(e)?.code === "mouvement", id);
   const p = fiche(s.id);
   base.emettre(p);
   base.annuler(p.id, "Montant erroné");
