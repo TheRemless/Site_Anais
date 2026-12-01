@@ -767,7 +767,8 @@ function ouvrirRecherche() {
       { class: "palette", role: "dialog", "aria-modal": "true", "aria-label": tr("Recherche") },
       h("div", { class: "palette-champ" }, icone("recherche", 20), champ, h("button", { class: "bouton-icone lien", type: "button", onclick: fermer, "aria-label": tr("Fermer") }, icone("fermer", 20))),
       liste,
-      h("p", { class: "palette-aide" }, h("span", null, h("kbd", null, "↑"), h("kbd", null, "↓"), " choisir"), h("span", null, h("kbd", null, tr("Entrée")), " ouvrir"), h("span", null, h("kbd", null, tr("Échap")), " fermer"))
+      // Aide du bas, entièrement traduite (FI-09 : « choisir », « ouvrir », « fermer » restaient en français).
+      h("p", { class: "palette-aide" }, h("span", null, h("kbd", null, "↑"), h("kbd", null, "↓"), " ", tr("choisir")), h("span", null, h("kbd", null, tr("Entrée")), " ", tr("ouvrir")), h("span", null, h("kbd", null, tr("Échap")), " ", tr("fermer")))
     )
   );
   document.body.append(fond);
