@@ -15,7 +15,9 @@ test("lot D : trois permissions, mêmes codes à l'écran et en base, dépendanc
   const codes = ["whatsapp.lire", "whatsapp.repondre", "whatsapp.regler"];
   for (const c of codes) assert.ok(PERMISSIONS.some((p) => p.code === c) && TOUTES_PERMISSIONS.includes(c), c);
   const sql = lire("docs/gestion/migration-146-whatsapp-droits.sql").match(/create or replace function toutes_permissions\(\)[^$]*\$\$\s*select array\[([^\]]*)\]/)[1];
-  assert.deepEqual(sql.split(",").map((x) => x.trim().replace(/'/g, "")).sort(), [...TOUTES_PERMISSIONS].sort(), "le catalogue de la base et celui de l'écran ne divergent pas");
+  // Les migrations suivantes ajoutent leurs droits à la liste sans la recopier (la 211 pour les salaires).
+  const ajouts = lire("docs/gestion/migration-211-salaires.sql").match(/unnest\(array\[([^\]]*)\]/)[1];
+  assert.deepEqual(`${sql}, ${ajouts}`.split(",").map((x) => x.trim().replace(/'/g, "")).sort(), [...TOUTES_PERMISSIONS].sort(), "le catalogue de la base et celui de l'écran ne divergent pas");
   assert.deepEqual(DEPENDANCES["whatsapp.repondre"], ["whatsapp.lire"]);
   assert.deepEqual(DEPENDANCES["whatsapp.regler"], ["whatsapp.lire"]);
   assert.ok(droitsProposes("excursions").some((p) => p.code === "whatsapp.lire"), "proposés pour Secret");

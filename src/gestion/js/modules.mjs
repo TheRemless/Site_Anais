@@ -13,6 +13,7 @@ export const FONCTIONNEMENTS = ["sur_mesure", "excursions", "taxi"];
 export const fonctionnementDe = (r) => (r && FONCTIONNEMENTS.includes(r.fonctionnement) ? r.fonctionnement : "sur_mesure");
 
 // ecrans : clés des écrans (routes et entrées du menu) que le module ouvre. Un module sans écran ajoute un bouton ou une section.
+// parDefaut : false pour un module que chaque entreprise allume elle-même (éteint pour une organisation nouvelle ou existante).
 // reglable : false pour un module qui a déjà son propre réglage (la fiduciaire s'allume dans ses réglages).
 // option : l'option payante sans laquelle le module n'existe pas, dans aucune façon de travailler.
 export const MODULES = [
@@ -26,6 +27,8 @@ export const MODULES = [
   { id: "demandes_site", nom: N_("Demandes du site"), aide: N_("Les demandes envoyées par le formulaire du site."), ecrans: ["demandes"], pour: ["excursions", "taxi"], site: true },
   { id: "bandeau_site", nom: N_("Bandeau du site"), aide: N_("Le message affiché en haut des pages du site."), ecrans: ["bandeau"], pour: ["excursions", "taxi"], site: true },
   { id: "fiduciaire", nom: N_("Factures pour la fiduciaire"), aide: "", ecrans: ["fiduciaire"], pour: ["excursions", "taxi"], reglable: false },
+  // Salaires (01.12.2026, migrations 211 et 212) : éteint tant qu'une entreprise ne l'allume pas dans « Écrans » (parDefaut).
+  { id: "salaires", nom: N_("Salaires"), aide: N_("La liste des salariés et leurs fiches de salaire en PDF. Les droits sur les salaires s'appliquent en plus."), ecrans: ["salaires"], pour: FONCTIONNEMENTS, parDefaut: false },
   // Options payantes : réglées par l'éditeur (Administration), allumées ensuite par l'entreprise dans ses propres réglages (Assistant IA,
   // Réglages WhatsApp). « Suivi de l'assistant » (#/assistant) et « Mémoire de l'assistant » (#/memoire, migration 186) ont la clé de
   // route « reglages » : app.mjs les rattache par leur adresse.
@@ -60,11 +63,16 @@ export function moduleDisponible(id, { reglages, publieSite, options } = {}) {
   return true;
 }
 
-// Disponible, et pas éteint dans « Écrans ». Sans choix (null ou absent), un module disponible est allumé.
+// Disponible, et pas éteint dans « Écrans ». Sans choix (null ou absent), un module disponible est allumé (voir parDefaut).
 export function moduleAllume(id, contexte = {}) {
   if (!moduleDisponible(id, contexte)) return false;
-  const v = ((contexte.reglages && contexte.reglages.modules) || {})[id];
-  return v !== false;
+  return choixModule(id, contexte.reglages);
+}
+
+// Le choix de l'entreprise dans « Écrans » : sans choix, un module est allumé, sauf celui qui porte parDefaut: false.
+export function choixModule(id, reglages) {
+  const v = ((reglages && reglages.modules) || {})[id];
+  return (moduleDe(id) || {}).parDefaut === false ? v === true : v !== false;
 }
 
 // Modules proposés dans Réglages, Écrans, pour cette entreprise.

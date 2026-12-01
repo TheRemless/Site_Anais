@@ -29,7 +29,7 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
 // 18 et suivantes, 100 et plus compris (R371-12 : la 146 complète le catalogue des droits WhatsApp).
-const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d|2\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 for (const f of migs.filter((n) => parseInt(n.split("-")[1]) <= 33)) await db.exec(fs.readFileSync(W + f, "utf8"));
 // Deux fois : la migration se rejoue sans erreur ni doublon. Puis les migrations suivantes (34 à 39), comme en production.
 await db.exec(fs.readFileSync(W + "migration-33-partenaires-supprimer.sql", "utf8"));

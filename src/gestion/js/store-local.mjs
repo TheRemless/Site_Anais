@@ -17,6 +17,7 @@ import { donneesDemoAgence, ORG_AGENCE } from "./demo-agence.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
+import { salairesLocaux, salairesDemo } from "./salaires-local.mjs";
 import { memoireAllumee } from "./agent-memoire.mjs";
 import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
@@ -261,7 +262,19 @@ export function creer() {
         data.agent_memoire = [...(data.agent_memoire || []), ...souvenirsDemo({ entiteId: entM.id, clientId: clientM ? clientM.id : null, uid })];
       }
     }
-    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire) sauve();
+    // Salaires : la démonstration d'agence allume le module sur sa première entreprise, avec des salariés et des fiches inventés.
+    const sansSalaires = AGENCE && !data.demo_salaires;
+    if (sansSalaires) {
+      data.demo_salaires = 1;
+      const entP = data.entites[0];
+      const r = entP && data.reglages[entP.id];
+      if (r) {
+        r.modules = { ...(r.modules || {}), salaires: true };
+        r.emetteur = { ...(r.emetteur || {}), numero_fiscal: "0 0000 00000 00 0" };
+        Object.assign(data, salairesDemo({ entiteId: entP.id, organisationId: entP.organisation_id || null, devise: r.devise, uid, aujourdhui: aujourdhui(), reglages: r }));
+      }
+    }
+    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.
@@ -541,6 +554,8 @@ export function creer() {
   const contexte = () => ({ profil: utilisateur, membres: data.membres, roles: data.roles });
   // La mémoire de l'assistant (migration 186) : mêmes règles que la base (memoire-local.mjs).
   const memoire = () => memoireLocale({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
+  // Salaires (migrations 211 et 212) : mêmes règles que la base (salaires-local.mjs).
+  const salaires = () => salairesLocaux({ data, permsDe: (e) => permissionsDans(contexte(), e), reglagesDe: (e) => data.reglages[e], organisationDe: (e) => (data.entites.find((x) => x.id === e) || {}).organisation_id || null, userId: () => utilisateur.user_id, uid, aujourdhui: () => aujourdhui() });
   // Une conversation de l'Assistant lisible, comme la base (migration 133, agent_ma_conversation) : la mienne, ou celle de l'équipe pour
   // l'administration de son entreprise, toujours dans une entreprise où j'écris des dossiers.
   const priseRecente = (c) => !!c.prise_le && Date.now() - Date.parse(c.prise_le) < 2 * 60 * 1000;
@@ -1355,6 +1370,31 @@ export function creer() {
     },
     async agentApprentissages(entiteIds) {
       return structuredClone((data.agent_apprentissages || []).filter((l) => entiteIds.includes(l.entite_id)).sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le))));
+    },
+    // Salaires (migrations 211 et 212), même forme que store-supabase.mjs.
+    async paieEmployes(entiteId) {
+      return salaires().employes(entiteId);
+    },
+    async paieEnregistrerEmploye(valeurs) {
+      const r = salaires().enregistrerEmploye(valeurs);
+      sauve();
+      return r;
+    },
+    async paieSupprimerEmploye(id) {
+      salaires().supprimerEmploye(id);
+      sauve();
+    },
+    async paieFiches(entiteId) {
+      return salaires().fiches(entiteId);
+    },
+    async paieEmettre(p) {
+      const r = salaires().emettre(p);
+      sauve();
+      return r;
+    },
+    async paieAnnuler(id, motif) {
+      salaires().annuler(id, motif);
+      sauve();
     },
     // Mémoire de l'assistant (migration 186), même forme que store-supabase.mjs.
     async memoireLister(entiteId) {

@@ -33,6 +33,8 @@ export const PERMISSIONS = [
   { code: "journal.voir", groupe: N_("Administration"), libelle: N_("Voir le journal d'activité") },
   { code: "fiduciaire.preparer", groupe: N_("Fiduciaire"), libelle: N_("Préparer et envoyer les factures pour la fiduciaire"), aide: N_("Voir ce qui revient à l'agence sur chaque service (jamais les prix nets), émettre la facture, la télécharger et la marquer envoyée.") },
   { code: "fiduciaire.gerer", groupe: N_("Fiduciaire"), libelle: N_("Corriger les factures pour la fiduciaire : avoirs et revue du calcul"), aide: N_("Émettre un avoir, retirer la mention « envoyée » et revoir le calcul (les nets se voient avec le droit « nets »).") },
+  { code: "salaires.voir", groupe: N_("Salaires"), libelle: N_("Voir les salariés et les fiches de salaire"), aide: N_("Adresses, numéros fiscaux, comptes bancaires et montants des salaires.") },
+  { code: "salaires.gerer", groupe: N_("Salaires"), libelle: N_("Gérer les salariés et émettre ou annuler les fiches de salaire") },
   // Lot D (migration 146) : la boîte WhatsApp par permission, dans les entreprises du numéro. Mêmes codes que toutes_permissions() en base.
   { code: "whatsapp.lire", groupe: N_("WhatsApp"), libelle: N_("Lire la boîte WhatsApp"), aide: N_("Toutes les conversations du numéro, dans chaque entreprise qui le partage. Sans « nets », aucun prix net ni commission n'apparaît.") },
   { code: "whatsapp.repondre", groupe: N_("WhatsApp"), libelle: N_("Répondre aux clients et ranger les conversations"), aide: N_("Écrire, envoyer une réponse préparée ou un voucher, attribuer, épingler, noter. Les contrôles des montants s'appliquent à tous.") },
@@ -59,6 +61,7 @@ export const DEPENDANCES = {
   "partenaires.supprimer": ["partenaires.lire", "partenaires.ecrire"],
   "partenaires.prix": ["partenaires.lire", "partenaires.ecrire"],
   "fiduciaire.gerer": ["fiduciaire.preparer"],
+  "salaires.gerer": ["salaires.voir"],
   "whatsapp.repondre": ["whatsapp.lire"],
   "whatsapp.regler": ["whatsapp.lire"],
   // Créer un voucher crée le client, le dossier, le prix interne de la course et sa réservation avec le partenaire.
