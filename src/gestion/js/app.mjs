@@ -40,6 +40,7 @@ const ROUTES = [
   [/^#\/messages$/, "messages", vers(() => import("./views/messages.mjs"), "vueMessages")],
   [/^#\/fiduciaire$/, "fiduciaire", vers(() => import("./views/fiduciaire.mjs"), "vueFiduciaire")],
   [/^#\/salaires(?:\/([\w-]+))?(?:\/([\w-]+))?(?:\?.*)?$/, "salaires", vers(() => import("./views/salaires.mjs"), "vueSalaires")],
+  [/^#\/fiduciaire\/releves(?:\/(\d{4}-\d{2})(?:\/([^/?]+))?)?$/, "fiduciaire", vers(() => import("./views/releves.mjs"), "vueReleves")],
   [/^#\/demandes(?:\?.*)?$/, "demandes", vers(() => import("./views/demandes-site.mjs"), "vueDemandesSite")],
   [/^#\/whatsapp(?:\?.*)?$/, "whatsapp", vers(() => import("./views/whatsapp.mjs"), "vueWhatsApp")],
   [/^#\/bandeau$/, "bandeau", vers(() => import("./views/bandeau-site.mjs"), "vueBandeauSite")],

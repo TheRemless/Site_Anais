@@ -5,7 +5,8 @@ export const A4_PT = { largeur: 595.28, hauteur: 841.89 };
 const encodeur = new TextEncoder();
 const octets = (s) => encodeur.encode(s);
 
-// pages : [{ jpeg: Uint8Array, largeur: px, hauteur: px }]. L'image occupe toute la largeur de la page, alignée en haut.
+// pages : [{ jpeg: Uint8Array, largeur: px, hauteur: px, format? }]. L'image occupe toute la largeur de la page, alignée en haut.
+// `format` : { largeur, hauteur } de la page en points, A4 en portrait sans lui (le relevé par partenaire est en paysage).
 export function construirePdf(pages, { titre = "" } = {}) {
   if (!pages.length) throw new Error("Aucune page");
   const morceaux = [];
@@ -34,10 +35,11 @@ export function construirePdf(pages, { titre = "" } = {}) {
   const info = titre ? `<< /Title ${chaineHex(titre)} /Producer (Gestion) >>` : "<< /Producer (Gestion) >>";
   objet(3, info);
   pages.forEach((p, i) => {
-    const h = Math.round(((A4_PT.largeur * p.hauteur) / p.largeur) * 100) / 100;
-    const y = Math.round((A4_PT.hauteur - h) * 100) / 100;
-    const contenu = `q ${A4_PT.largeur} 0 0 ${h} 0 ${y} cm /Im0 Do Q`;
-    objet(nPage(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_PT.largeur} ${A4_PT.hauteur}] /Resources << /XObject << /Im0 ${nPage(i) + 2} 0 R >> >> /Contents ${nPage(i) + 1} 0 R >>`);
+    const f = p.format || A4_PT;
+    const h = Math.round(((f.largeur * p.hauteur) / p.largeur) * 100) / 100;
+    const y = Math.round((f.hauteur - h) * 100) / 100;
+    const contenu = `q ${f.largeur} 0 0 ${h} 0 ${y} cm /Im0 Do Q`;
+    objet(nPage(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f.largeur} ${f.hauteur}] /Resources << /XObject << /Im0 ${nPage(i) + 2} 0 R >> >> /Contents ${nPage(i) + 1} 0 R >>`);
     objet(nPage(i) + 1, `<< /Length ${octets(contenu).length} >>`, contenu);
     objet(nPage(i) + 2, `<< /Type /XObject /Subtype /Image /Width ${p.largeur} /Height ${p.hauteur} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>`, p.jpeg);
   });

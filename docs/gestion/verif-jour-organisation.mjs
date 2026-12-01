@@ -403,6 +403,7 @@ const JOUR_ORG = {
   tableau_analytique: "migration 174 : jour par défaut", corriger_commission: "migration 174 : jour de réception soldée, plus l'horodatage de la correction",
   paie_emettre: "migration 212 : bornes de la date de paiement et de la période, jour d'émission",
   paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
+  envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };
 const INSTANT_RAISONS = {
@@ -416,7 +417,7 @@ const INSTANT = {
   brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",
   noter_agent_message: "verrou", noter_assistant_retouche: "horodatage", noter_hotel_lieu: "horodatage", noter_temps_trajet: "horodatage",
-  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
+  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
   proteger_client_corbeille: "purge", purger_agent_apprentissages: "purge", purger_agent_conversations: "purge", purger_agent_fichiers: "purge",
   purger_assistant_journal: "purge", purger_assistant_retouches: "purge", purger_google_agent: "purge", purger_rappels_h1: "purge", purger_rappels_suivi: "purge",
   purger_whatsapp: "purge", purger_whatsapp_propositions: "purge", regler_plafond_assistant: "horodatage", remplacer_agent_conversation: "verrou",

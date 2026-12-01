@@ -1505,6 +1505,27 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async fiduciaireCalcul(reservationId) {
       return verifie(await sb.rpc("fiduciaire_calcul", { p_res: reservationId }));
     },
+    // Relevés mensuels par partenaire (migration 207). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
+    async relevesListe(entiteId, mois) {
+      const { data, error } = await sb.from("fiduciaire_releves").select("*").eq("entite_id", entiteId).eq("mois", `${mois}-01`).order("version", { ascending: false }).limit(1000);
+      if (error) {
+        if (error.code === "42P01" || error.code === "PGRST205") return null;
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    async releveLignes(entiteId, mois) {
+      return verifie(await sb.rpc("fiduciaire_releve_lignes", { p_entite: entiteId, p_mois: `${mois}-01` })) || [];
+    },
+    async relevePreparer(entiteId, partenaireCle, mois) {
+      return verifie(await sb.rpc("preparer_releve_fiduciaire", { p_entite: entiteId, p_partenaire: partenaireCle, p_mois: `${mois}-01` }));
+    },
+    async relevesEnvoyer(ids, date) {
+      return verifie(await sb.rpc("envoyer_releves_fiduciaire", { p_ids: ids, p_date: date }));
+    },
+    async releveRetirerEnvoi(id) {
+      return verifie(await sb.rpc("retirer_envoi_releve_fiduciaire", { p_id: id }));
+    },
     // Langue de l'interface de la personne connectée (migration 13). Sans la migration l'appel échoue : l'outil garde alors la langue dans ce navigateur.
     // « Rappel 1 h avant » de la personne connectée (migration 31).
     async definirRappelH1(actif) {
