@@ -59,6 +59,7 @@ declare
   sa jsonb;
   deja paie_fiches;
   pris text;
+  pris_dans uuid;
   cle text;
 begin
   begin
@@ -118,8 +119,12 @@ begin
   if v_mouvement is not null then
     -- Deux entreprises d'une organisation partagent la règle : verrou propre au mouvement.
     perform pg_advisory_xact_lock(hashtextextended(v_org::text || v_mouvement::text, 212));
-    select numero into pris from paie_fiches where organisation_id = v_org and mouvement_bancaire_id = v_mouvement and statut = 'emise';
-    if found then raise exception 'paie_refus:mouvement_pris' using errcode = '23505', detail = pris; end if;
+    select numero, entite_id into pris, pris_dans from paie_fiches where organisation_id = v_org and mouvement_bancaire_id = v_mouvement and statut = 'emise';
+    if found then
+      -- Le numéro n'est dit qu'à qui voit les salaires de l'entreprise de cette fiche.
+      if a_permission(pris_dans, 'salaires.voir') is true then raise exception 'paie_refus:mouvement_pris' using errcode = '23505', detail = pris; end if;
+      raise exception 'paie_refus:mouvement_ailleurs' using errcode = '23505';
+    end if;
   end if;
 
   select valeur into r from reglages where entite_id = v_entite;

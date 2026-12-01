@@ -78,7 +78,7 @@ export function salairesLocaux({ data, permsDe, reglagesDe, organisationDe = () 
       const org = organisationDe(p.entite_id);
       if (p.mouvement_bancaire_id) {
         const pris = data.paie_fiches.find((f) => f.statut === "emise" && f.mouvement_bancaire_id === p.mouvement_bancaire_id && f.organisation_id === org);
-        if (pris) throw refus("mouvement_pris", pris.numero);
+        if (pris) throw voit(pris.entite_id) ? refus("mouvement_pris", pris.numero) : refus("mouvement_ailleurs");
       }
       const reglages = reglagesDe(p.entite_id) || {};
       const employeur = employeurDe(reglages);

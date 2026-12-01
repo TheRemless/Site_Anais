@@ -188,6 +188,7 @@ export const MESSAGES_REFUS = {
   remplace: N_("La fiche à remplacer doit d'abord être annulée."),
   deja_remplacee: N_("Cette fiche annulée a déjà une remplaçante."),
   mouvement_pris: N_("Cette ligne du relevé a déjà sa fiche : {numero}."),
+  mouvement_ailleurs: N_("Cette ligne du relevé a déjà sa fiche dans une autre entreprise."),
   figee: N_("Une fiche émise ne se modifie pas : annulez-la, puis émettez-en une nouvelle."),
   deja_annulee: N_("Cette fiche est déjà annulée."),
   deja_emise: N_("La fiche {numero} a été émise avant votre correction : ouvrez-la, annulez-la si besoin, puis refaites-en une."),

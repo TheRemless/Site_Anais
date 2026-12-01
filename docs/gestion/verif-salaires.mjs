@@ -128,7 +128,13 @@ ok((await un("select emise_le::text e from paie_fiches where id = $1", [p1.id]))
 r = await emettre("patronne", await fiche({ mouvement_bancaire_id: p1.mouvement_bancaire_id }));
 ok(!r.ok && /paie_refus:mouvement_pris/.test(r.err) && r.detail === f1.numero, "deux fiches actives pour le même mouvement : refusé, avec le numéro de la première");
 r = await emettre("patronne", await fiche({ entite_id: ent.secret, employe_id: camille, mouvement_bancaire_id: p1.mouvement_bancaire_id }));
-ok(!r.ok, "ni dans une autre entreprise de l'organisation");
+ok(!r.ok && /paie_refus:mouvement_pris/.test(r.err), "ni dans une autre entreprise de l'organisation");
+await db.query("insert into roles (entite_id, nom, portee, permissions) values ($1, 'Paie ailleurs', 'toute', array['salaires.voir','salaires.gerer'])", [ent.secret]);
+U.voisine = (await un("insert into auth.users (email) values ('voisine@test') returning id")).id;
+await db.query("update profils set organisation_id = $1, super_admin = false where user_id = $2", [ORG, U.voisine]);
+await membre("voisine", ent.secret, "Paie ailleurs");
+r = await emettre("voisine", await fiche({ entite_id: ent.secret, employe_id: camille, mouvement_bancaire_id: p1.mouvement_bancaire_id }));
+ok(!r.ok && /paie_refus:mouvement_ailleurs/.test(r.err) && !r.detail, "sans « voir » sur l'autre entreprise, son numéro de fiche n'est pas dit");
 for (const [plus, raison] of [[{ net: "0" }, "montant"], [{ net: "-5" }, "montant"], [{ net: "10.555" }, "montant"], [{ net: "abc" }, "saisie"], [{ frais: "-1" }, "frais"], [{ devise: "bahts" }, "devise"], [{ moyen: "troc" }, "moyen"], [{ date_paiement: "2999-01-01" }, "date"], [{ periode: mois.slice(0, 8) + "02" }, "periode"], [{ employe_id: camille }, "salarie"], [{ employe_id: ailleurs }, "salarie"], [{ note: "x".repeat(401) }, "trop_long"], [{ modele: { afficher_compte: "tout" } }, "saisie"]]) {
   r = await emettre("patronne", await fiche(plus));
   ok(!r.ok && r.err.includes(`paie_refus:${raison}`), `refusé (${raison}) : ${JSON.stringify(plus).slice(0, 50)}`);
