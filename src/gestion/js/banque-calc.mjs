@@ -191,3 +191,9 @@ export const moisDecale = (periode, n) => {
   const d = new Date(Date.UTC(a, m - 1 + n, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
+
+// Adresse de l'écran : sans compte (aucun encore créé), pas de « compte=null ».
+export const adresseBanque = ({ compteId, periode, onglet }) => `#/banque?${compteId ? `compte=${compteId}&` : ""}mois=${periode}&vue=${onglet}`;
+
+// Les questions et raisons de l'IA citent les dates en AAAA-MM-JJ (celles du relevé) : elles s'affichent au format de l'outil.
+export const datesLisibles = (texte, formatDate) => String(texte ?? "").replace(/(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)/g, (iso) => formatDate(iso));
