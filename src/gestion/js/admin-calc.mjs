@@ -1,0 +1,127 @@
+// Administration d'une agence (lot Administration, audit du 29.11.2026, MR-13 et MR-16) : la logique pure de l'écran, sans base ni page.
+// Créer une entreprise (code calculé, champs contrôlés, devise proposée), inviter une personne (rôle proposé, ce que voit chaque rôle,
+// adresse déjà connue, invitation en attente). Testée par tests/gestion-admin-calc.test.js.
+import { N_ } from "./i18n.mjs";
+import { PERMISSIONS } from "./defauts.mjs";
+import { codeCourt } from "./modeles-metier.mjs";
+
+export const NOM_MAX = 120;
+export const EMAIL_MAX = 254;
+
+// ---- Créer une entreprise ----------------------------------------------------------------------------------------------------------
+
+// Code interne d'une entreprise, tiré du nom et jamais montré : le premier libre dans l'organisation (« agence-bleue », puis « agence-bleue-2 »).
+export function codeLibre(nom, entites = []) {
+  const pris = new Set(entites.map((e) => e.slug));
+  const base = codeCourt(nom).slice(0, 36).replace(/-+$/, "") || "entreprise";
+  if (!pris.has(base)) return base;
+  for (let i = 2; i < 1000; i++) if (!pris.has(`${base}-${i}`)) return `${base}-${i}`;
+  return `${base}-${Date.now().toString(36)}`;
+}
+
+const pareil = (a, b) => String(a || "").trim().toLocaleLowerCase() === String(b || "").trim().toLocaleLowerCase();
+
+// Erreurs de la fenêtre « Nouvelle entreprise », champ par champ (textes à traduire avec tr). Objet vide : tout est bon.
+export function erreursEntreprise({ nom = "", activite = "", devise = "" } = {}, entites = []) {
+  const e = {};
+  const n = String(nom).trim();
+  if (!n) e.nom = N_("Donnez un nom à l'entreprise : il s'imprime sur les devis et les factures.");
+  else if (n.length > NOM_MAX) e.nom = N_("120 caractères au plus.");
+  else if (entites.some((x) => pareil(x.nom, n))) e.nom = N_("Une entreprise de l'agence porte déjà ce nom. Choisissez-en un autre pour les distinguer.");
+  if (!activite) e.activite = N_("Choisissez ce que vend cette entreprise.");
+  if (!devise) e.devise = N_("Choisissez la devise des devis et des factures.");
+  return e;
+}
+
+// Devise proposée : celle de l'organisation (réglée à son ouverture), sinon celle qu'ont déjà toutes ses entreprises. Rien sinon :
+// la personne choisit, aucune devise n'est devinée.
+export function deviseProposee({ organisation = null, entites = [], reglages = {}, proposees = [] } = {}) {
+  const dans = (d) => (d && proposees.includes(d) ? d : "");
+  const org = dans(String((organisation && organisation.devise) || "").toUpperCase());
+  if (org) return org;
+  const vues = [...new Set(entites.map((e) => String((reglages[e.id] || {}).devise || "").toUpperCase()).filter(Boolean))];
+  return vues.length === 1 ? dans(vues[0]) : "";
+}
+
+// Ce que l'agence vend, dans ses mots, et ce que le choix change dans l'outil. « autre » : réglages vides, dans la langue de l'organisation.
+export const ACTIVITES = [
+  {
+    id: "travel_planner",
+    titre: N_("Des voyages sur mesure"),
+    exemple: N_("Circuits, séjours, lunes de miel préparés pour chaque client."),
+    apercu: [N_("Devis, acompte puis facture"), N_("Carnet de voyage à remettre au client"), N_("Catalogue de formules avec vos prix")],
+  },
+  {
+    id: "tour_agency",
+    titre: N_("Des excursions et des activités"),
+    exemple: N_("Sorties à la journée, visites, activités vendues à l'unité."),
+    apercu: [N_("Facture directe, sans devis"), N_("Prestataires avec leurs prix nets et votre marge"), N_("Réservations et vouchers à remettre au client")],
+  },
+  {
+    id: "transfers",
+    titre: N_("Des transferts et des trajets"),
+    exemple: N_("Navettes, chauffeurs, trajets aéroport et hôtel."),
+    apercu: [N_("Confirmation de réservation, sans facture"), N_("Le client paie le chauffeur"), N_("Commissions des chauffeurs suivies")],
+  },
+  {
+    id: "autre",
+    titre: N_("Autre chose"),
+    exemple: N_("Vous partez de réglages vides et choisissez tout vous-même."),
+    apercu: [N_("Devis, acompte puis facture"), N_("Aucun texte de départ : vous écrivez les vôtres"), N_("Réglages à compléter avant le premier document")],
+  },
+];
+export const activite = (id) => ACTIVITES.find((a) => a.id === id) || null;
+// Le modèle métier envoyé à la création : aucun pour « autre ».
+export const modeleDeLActivite = (id) => (id && id !== "autre" && activite(id) ? id : null);
+
+// ---- Inviter une personne ----------------------------------------------------------------------------------------------------------
+
+// Le rôle proposé dans une entreprise : celui que portent le plus de personnes, hors rôle « tous droits » (l'administration se donne à part).
+// À égalité, ou sans personne : l'Éditeur créé avec l'entreprise, sinon le premier rôle sans tous les droits. null s'il n'y en a aucun.
+export function rolePropose(entiteId, roles = [], membres = []) {
+  const candidats = roles.filter((r) => r.entite_id === entiteId && !r.tous_droits && !(r.systeme && r.nom === "Administrateur"));
+  if (!candidats.length) return null;
+  const n = (r) => membres.filter((m) => m.entite_id === entiteId && m.role_id === r.id).length;
+  const editeur = candidats.find((r) => r.systeme && r.nom === "Éditeur");
+  const max = Math.max(...candidats.map(n));
+  const premiers = candidats.filter((r) => n(r) === max);
+  if (max > 0 && premiers.length === 1) return premiers[0];
+  return (max > 0 ? premiers.find((r) => r === editeur) : editeur) || premiers[0] || candidats[0];
+}
+
+// Ce qu'un rôle voit et ne voit pas, lu dans ses permissions réelles. `proposes` : les droits qui servent dans cette entreprise
+// (droitsProposes). `masques` : groupes jamais nommés (une option payante absente). Rend des groupes (à traduire) et deux drapeaux.
+export function resumeRole(role, proposes = PERMISSIONS, { masques = [] } = {}) {
+  const tout = !!role.tous_droits || (role.systeme && role.nom === "Administrateur");
+  const perms = new Set(tout ? proposes.map((p) => p.code) : role.permissions || []);
+  const groupes = [...new Set(proposes.filter((p) => !p.interface && !masques.includes(p.groupe)).map((p) => p.groupe))];
+  const voit = groupes.filter((g) => proposes.some((p) => p.groupe === g && perms.has(p.code)));
+  return {
+    tout,
+    voit,
+    pas: groupes.filter((g) => !voit.includes(g)),
+    montants: perms.has("finances.voir"),
+    sesDossiers: !tout && role.portee === "mes_dossiers",
+  };
+}
+
+// L'adresse saisie est-elle déjà connue de l'agence ? « membre » : compte déjà connecté ; « en_attente » : invitation pas encore ouverte.
+// Une adresse d'une autre organisation n'est jamais visible ici (la base ne la montre pas) : la réponse du serveur reste neutre.
+export function adresseConnue(email, profils = [], attente = []) {
+  const e = String(email || "").trim().toLowerCase();
+  if (!e) return null;
+  const p = profils.find((x) => String(x.email || "").toLowerCase() === e);
+  if (!p) return null;
+  return attente.some((a) => a.user_id === p.user_id) ? { etat: "en_attente", profil: p } : { etat: "membre", profil: p };
+}
+
+export const emailPlausible = (v) => {
+  const e = String(v || "").trim();
+  return e.length <= EMAIL_MAX && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/.test(e);
+};
+
+// Une invitation en attente : encore valable, expirée, ou sans date connue (lien créé avant la migration 197).
+export function etatInvitation(ligne, maintenant = new Date()) {
+  if (!ligne || !ligne.expire_le) return "inconnue";
+  return new Date(ligne.expire_le).getTime() > maintenant.getTime() ? "valable" : "expiree";
+}

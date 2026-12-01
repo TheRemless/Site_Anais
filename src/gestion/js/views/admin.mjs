@@ -1,17 +1,40 @@
-// Administration : entreprises et accès des utilisateurs. Réservée à l'administratrice générale.
+// Administration : entreprises et accès des utilisateurs. Réservée à l'administration de l'organisation.
 // Lot D (17.11.2026) : inviter une personne, lien de mot de passe, supprimer un compte, langue d'une autre personne, Administrateur calculé.
 import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
-import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients } from "../etat.mjs";
+import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients, changerEntite } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
 import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien } from "../compte-calc.mjs";
-import { h, champ, modal, toast, slug, confirmer, icone, saisie } from "../ui.mjs";
+import { h, champ, modal, toast, confirmer, icone, saisie, erreurChamp, focusPremiereErreur } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
 import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs";
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
+import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
+import { optionActive, formatDate, formatHeure } from "../contexte-org.mjs";
+
+// Contrôle d'un champ à sa sortie, sans déplacer la page sous un clic en cours : un message d'erreur qui apparaît pendant l'appui
+// pousserait le bouton visé et le clic tomberait à côté. Pendant un appui, le contrôle attend que le doigt ou la souris se lève.
+let appui = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", () => (appui = true), true);
+  document.addEventListener("pointerup", () => setTimeout(() => (appui = false), 0), true);
+  document.addEventListener("pointercancel", () => (appui = false), true);
+}
+const apresAppui = (fn) => {
+  if (!appui) return fn();
+  const fin = () => (document.removeEventListener("click", fin, true), document.removeEventListener("pointercancel", fin, true), setTimeout(fn, 0));
+  document.addEventListener("click", fin, true);
+  document.addEventListener("pointercancel", fin, true);
+};
+
+// Feuille de l'écran (fenêtres « Nouvelle entreprise » et « Inviter une personne »), chargée une fois, comme import.css.
+const feuilleAdmin = () => {
+  if (typeof document === "undefined" || document.getElementById("feuille-admin")) return;
+  document.head.append(h("link", { id: "feuille-admin", rel: "stylesheet", href: new URL("css/admin.css", document.baseURI).href }));
+};
 
 // Les refus d'invitation nomment le rôle d'administration comme l'organisation (L6).
 const messageInvitation = (code) => messageInvitationDe(code, organisation());
@@ -21,6 +44,11 @@ const PORTEES = [
   ["mes_dossiers", N_("Seulement les dossiers dont la personne est responsable ou qu'elle a créés")],
 ];
 
+// MR-04 : les droits d'une option absente (WhatsApp) et l'écran simple des vouchers ne sont proposés qu'à l'entreprise qui s'en sert déjà.
+function droitsVisibles(entite, role = {}) {
+  const utilise = (code) => (role.permissions || []).includes(code) || etat.brut.roles.some((r) => r.entite_id === entite.id && (r.permissions || []).includes(code));
+  return droitsProposes(fonctionnementDe(entite)).filter((p) => (!p.code.startsWith("whatsapp.") || optionActive("whatsapp") || utilise(p.code)) && (p.code !== "vouchers.seul" || utilise(p.code)));
+}
 // Fonctionnement d'une entreprise (sur_mesure, excursions, taxi) d'après ses réglages, même quand ce n'est pas l'entreprise ouverte.
 const fonctionnementDe = (entite) => completerReglages((etat.brut.reglages || {})[entite.id]).fonctionnement;
 
@@ -34,7 +62,7 @@ const descriptionAffichee = (entite, r) => (r.systeme && r.nom === "Éditeur" &&
 // Éditeur d'un rôle : nom, portée et une case à cocher par droit, avec leurs dépendances.
 // Seuls les droits qui servent dans l'entreprise du rôle sont proposés ; un droit déjà posé et masqué reste dans « choisis » et s'enregistre tel quel.
 function roleModal(entite, role, apres) {
-  const proposes = droitsProposes(fonctionnementDe(entite));
+  const proposes = droitsVisibles(entite, role);
   const nouveau = !role.id;
   // L'Administrateur a tous les droits, calculés (migration 38) : ses cases sont toutes cochées et ne se décochent pas.
   const verrou = !!role.tous_droits || (role.systeme && role.nom === "Administrateur");
@@ -93,7 +121,7 @@ function roleModal(entite, role, apres) {
             const ecranSimple = retires.some((p) => p.code === "vouchers.seul");
             const texte = [
               tr("Le rôle « {nom} » perd : {liste}.", { nom: nomRole(role), liste: retires.map((p) => tr(p.libelle)).join(" ; ") }),
-              ecranSimple ? tr("Sans l'écran simple, la personne passe à l'outil complet, en français ou en anglais : elle n'a plus son écran en thaï.") : "",
+              ecranSimple ? tr("Sans l'écran simple, la personne passe à l'outil complet, dans la langue de son compte.") : "",
               n ? pluriel(n, N_("Cela s'applique tout de suite à la personne qui a ce rôle."), N_("Cela s'applique tout de suite aux {n} personnes qui ont ce rôle.")) : "",
             ].filter(Boolean).join(" ");
             if (!(await confirmer(texte, tr("Retirer ces droits"), true))) return;
@@ -201,54 +229,116 @@ function blocOrganisation(rafraichir) {
       champ(tr("Fuseau horaire"), fuseau, tr("Les rappels partent à l'heure de ce fuseau, changements d'heure compris.")),
       champ(tr("Langue de départ"), langue, tr("Langue de l'interface pour les nouveaux comptes. Chacun peut ensuite choisir la sienne.")),
       pays ? champ(tr("Pays"), pays) : null,
-      indicatif ? champ(tr("Indicatif téléphonique"), indicatif, tr("Ajouté aux numéros de partenaires écrits sans indicatif, pour les liens WhatsApp et d'appel. Les numéros des clients ne sont jamais complétés.")) : null,
+      indicatif ? champ(tr("Indicatif téléphonique"), indicatif, tr("Ajouté aux numéros de partenaires écrits sans indicatif, pour les liens d'appel et de messagerie. Les numéros des clients ne sont jamais complétés.")) : null,
       libelleRole ? champ(tr("Nom du rôle d'administration"), libelleRole, tr("Affiché à côté du nom des personnes qui administrent l'organisation. Vide : « {neutre} ».", { neutre: tr(LIBELLE_ADMIN_NEUTRE) })) : null,
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Enregistrer")))
     )
   );
 }
 
-export function nouvelleEntiteModal(apres) {
-  const nom = h("input", { id: "ne-nom", required: true });
-  const code = h("input", { id: "ne-slug", required: true, pattern: "[a-z0-9-]+" });
-  let manuel = false;
-  code.addEventListener("input", () => (manuel = true));
-  nom.addEventListener("input", () => !manuel && (code.value = slug(nom.value)));
-  // Modèle métier (étape 3 du SaaS) : la façon de travailler et des textes de départ neutres, en anglais. « Réglages vides » : comme avant.
-  const choixModele = h("select", { id: "ne-modele" }, ...MODELES.map((m) => h("option", { value: m.id }, tr(m.nom))), h("option", { value: "" }, tr("Réglages vides")));
-  // Une organisation en français (Zwald) garde par défaut l'ancien comportement : réglages vides, en français. Les autres partent du modèle.
-  choixModele.value = (organisation() || {}).langue === "fr" ? "" : MODELE_DEFAUT;
-  const aideModele = h("p", { class: "aide" });
-  const decrire = () => (aideModele.textContent = choixModele.value ? tr(MODELES.find((m) => m.id === choixModele.value).description) : tr("Elle démarre sans client ni catalogue, avec des réglages vides à compléter dans l'écran Réglages de cette entreprise."));
-  choixModele.addEventListener("change", decrire);
-  decrire();
-  const devise = h("select", { id: "ne-devise" }, h("option", { value: "" }, tr("Plus tard")), ...DEVISES_PROPOSEES.map((d) => h("option", { value: d }, d)));
+// Nouvelle entreprise (MR-13) : le nom, ce que vend l'entreprise (avec ce que cela change), la devise. Aucun terme interne : le code de
+// l'entreprise est calculé depuis le nom et jamais montré. Chaque champ dit son erreur sous lui, à la sortie du champ puis à l'envoi ;
+// le bouton n'est jamais grisé : s'il manque quelque chose, l'envoi le dit au champ concerné. Une clé d'envoi tirée à l'ouverture rend
+// la création idempotente en base (migration 197) : double clic, Entrée répétée ou renvoi après une coupure donnent une seule entreprise.
+export function nouvelleEntiteModal(apres = () => {}) {
+  feuilleAdmin();
+  const o = organisation() || {};
+  const entites = etat.brut.entites || [];
+  // Première entreprise : le nom de l'organisation, sauf s'il est déjà pris.
+  const nomDepart = !entites.length && o.nom && !entites.some((x) => x.nom === o.nom) ? String(o.nom).slice(0, NOM_MAX) : "";
+  const nom = saisie(h("input", { id: "ne-nom", maxlength: NOM_MAX, value: nomDepart, required: true, "aria-required": "true", "data-autofocus": true }), "nom");
+  const devise = h("select", { id: "ne-devise", required: true, "aria-required": "true" }, h("option", { value: "" }, tr("Choisir")), ...DEVISES_PROPOSEES.map((d) => h("option", { value: d }, d)));
+  devise.value = deviseProposee({ organisation: o, entites, reglages: etat.brut.reglages || {}, proposees: DEVISES_PROPOSEES });
+  const cle = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : null;
+  // Ce que vend l'entreprise : quatre choix, aucun coché d'office. L'aperçu dit ce que le choix met en place.
+  const groupe = "ne-activite";
+  const libelles = ACTIVITES.map((a) => h("label", { class: "case ne-choix", for: `ne-activite-${a.id}` }, h("input", { type: "radio", name: groupe, id: `ne-activite-${a.id}`, value: a.id }), h("span", { class: "ne-choix-texte" }, h("strong", null, tr(a.titre)), h("span", null, tr(a.exemple)))));
+  const radios = libelles.map((l) => l.querySelector("input"));
+  const apercu = h("div", { class: "ne-apercu", "aria-live": "polite" });
+  const choix = h(
+    "fieldset",
+    { class: "ne-activites", id: "ne-activite", tabindex: "-1" },
+    h("legend", null, tr("Ce que vend cette entreprise")),
+    h("div", { class: "ne-grille" }, libelles)
+  );
+  const activiteChoisie = () => (radios.find((r) => r.checked) || {}).value || "";
+  const montrerApercu = () => {
+    const a = activite(activiteChoisie());
+    apercu.replaceChildren(...(a ? [h("p", { class: "ne-apercu-titre" }, tr("Ce qui sera prêt à l'ouverture")), h("ul", null, a.apercu.map((t) => h("li", null, tr(t))))] : [h("p", { class: "aide" }, tr("Choisissez une activité pour voir ce qui sera prêt. Vous pourrez tout changer ensuite dans Réglages."))]));
+  };
+  const bandeau = h("p", { class: "bandeau-erreur", role: "alert", hidden: true });
+  const valeurs = () => ({ nom: nom.value, activite: activiteChoisie(), devise: devise.value });
+  // Erreur d'un champ, montrée seulement après qu'on l'a quitté (ou à l'envoi) : rien de rouge pendant la frappe.
+  const vus = new Set();
+  const cible = { nom, activite: radios[0], devise };
+  const verifier = (champs = vus) => {
+    const err = erreursEntreprise(valeurs(), entites);
+    for (const k of Object.keys(cible)) erreurChamp(k === "activite" ? choix : cible[k], champs.has(k) && err[k] ? tr(err[k]) : null);
+    return err;
+  };
+  nom.addEventListener("blur", () => (vus.add("nom"), apresAppui(() => verifier())));
+  nom.addEventListener("input", () => vus.has("nom") && verifier());
+  devise.addEventListener("change", () => (vus.add("devise"), verifier()));
+  radios.forEach((r) => r.addEventListener("change", () => (vus.add("activite"), montrerApercu(), verifier())));
+  montrerApercu();
+  let envoi = null;
   const fermer = modal(
     tr("Nouvelle entreprise"),
     h(
       "form",
       {
         class: "modal-corps",
-        onsubmit: async (e) => {
+        novalidate: true,
+        onsubmit: (e) => {
           e.preventDefault();
-          if (etat.brut.entites.some((x) => x.slug === code.value)) return toast(tr("Ce code existe déjà."), true);
-          try {
-            await creerEntite(nom.value.trim(), code.value.trim(), { modele: choixModele.value || null, devise: devise.value });
-            fermer();
-            toast(tr("Entreprise créée. Complétez ses réglages avant de créer des documents."));
-            apres();
-          } catch (err) {
-            toast(tr("Création impossible : {message}", { message: err.message }), true);
+          // Un seul envoi à la fois : un second clic ou une seconde touche Entrée attendent le premier.
+          if (envoi) return envoi;
+          const err = verifier(new Set(["nom", "activite", "devise"]));
+          ["nom", "activite", "devise"].forEach((k) => vus.add(k));
+          if (Object.keys(err).length) {
+            focusPremiereErreur(e.target);
+            return;
           }
+          bandeau.hidden = true;
+          if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            bandeau.textContent = tr("Pas de connexion : rien n'est créé. Vos réponses restent là, recommencez quand le réseau revient.");
+            bandeau.hidden = false;
+            return;
+          }
+          envoi = (async () => {
+            const n = nom.value.trim();
+            const options = { modele: modeleDeLActivite(activiteChoisie()), devise: devise.value, cle };
+            try {
+              let e2;
+              try {
+                e2 = await creerEntite(n, codeLibre(n, etat.brut.entites), options);
+              } catch (err) {
+                // Code pris entre-temps (autre onglet) : un autre code, la même clé.
+                if (err && (err.code === "23505" || /code_pris/.test(err.message || ""))) e2 = await creerEntite(n, codeLibre(n, [...etat.brut.entites, { slug: codeLibre(n, etat.brut.entites) }]), options);
+                else throw err;
+              }
+              fermer();
+              toast(tr("« {nom} » est créée et ouverte. L'accueil dit ce qu'il reste à régler.", { nom: n }));
+              apres(e2);
+            } catch (err) {
+              const reseau = !err.code && /fetch|network|réseau|Failed/i.test(err.message || "");
+              bandeau.textContent = reseau ? tr("La connexion a coupé : l'entreprise n'est peut-être pas créée. Renvoyez : si elle l'a été, vous la retrouverez sans doublon.") : tr("Création impossible : {message}", { message: err.message });
+              bandeau.hidden = false;
+            } finally {
+              envoi = null;
+            }
+          })();
+          return envoi;
         },
       },
-      champ(tr("Nom"), nom),
-      champ(tr("Code court"), code, tr("Lettres minuscules, chiffres et tirets. Il ne change plus ensuite.")),
-      champ(tr("Type d'activité"), choixModele),
-      aideModele,
-      champ(tr("Devise des documents"), devise),
+      champ(tr("Nom de l'entreprise"), nom, tr("Tel qu'il s'imprime sur vos devis et factures. Vous pourrez le changer.")),
+      h("div", { class: "champ" }, choix),
+      apercu,
+      champ(tr("Devise des devis et factures"), devise, devise.value ? tr("Proposée d'après votre agence. Elle se change ensuite dans Réglages, sans convertir les montants déjà saisis.") : tr("Elle se change ensuite dans Réglages, sans convertir les montants déjà saisis.")),
+      bandeau,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), h("button", { type: "submit", class: "principal" }, tr("Créer l'entreprise")))
-    )
+    ),
+    { large: true }
   );
 }
 
@@ -282,11 +372,16 @@ function modifierEntiteModal(e, apres) {
   );
 }
 
-// Un lien d'invitation ou de mot de passe à envoyer soi-même : copier, WhatsApp (la personne choisit le contact) ou e-mail.
+// Un lien d'invitation ou de mot de passe à envoyer soi-même : copier, partager depuis l'appareil ou e-mail.
 // Nouveau client (éditeur du logiciel, pendant l'appel de mise en route) : l'organisation, son administrateur et sa première entreprise,
 // prête depuis un modèle métier (migration 45). Le lien rendu s'envoie au client : il choisit son mot de passe et arrive dans son outil.
 // Si l'installation échoue, le client crée lui-même sa première entreprise depuis l'écran d'accueil (rien n'est perdu).
-export function nouveauClientModal(apres = () => {}) {
+// `pre` (PR 393, demande d'essai) : valeurs proposées par une demande d'un prospect, donc hostiles. Chaque valeur est une chaîne,
+// nettoyée des caractères de contrôle et de direction, coupée à sa longueur, posée par .value (jamais en HTML). Un modèle ou une langue
+// inconnus sont ignorés. Rien ne part sans le clic de l'éditeur sur « Créer le client ».
+const propre = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+export function nouveauClientModal(apres = () => {}, pre = {}) {
+  pre = pre && typeof pre === "object" ? pre : {};
   // Saisi pendant l'appel : le curseur va directement au nom, au doigt aussi.
   const organisationNom = h("input", { id: "nc-organisation", required: true, maxlength: 120, "data-autofocus": true });
   const choixModele = h("select", { id: "nc-modele" }, ...MODELES.map((m) => h("option", { value: m.id }, tr(m.nom))));
@@ -306,6 +401,12 @@ export function nouveauClientModal(apres = () => {}) {
   }
   const langue = h("select", { id: "nc-langue" }, ...LANGUES.map((l) => h("option", { value: l.code }, l.nom)));
   langue.value = "en";
+  organisationNom.value = propre(pre.organisation, 120);
+  if (MODELES.some((m) => m.id === pre.modele)) (choixModele.value = pre.modele), decrire();
+  nom.value = propre(pre.nom, 120);
+  const emailPre = propre(pre.email, 254);
+  if (emailPlausible(emailPre)) email.value = emailPre;
+  if (LANGUES.some((l) => l.code === pre.langue)) langue.value = pre.langue;
   const erreur = h("p", { class: "erreur", role: "alert" });
   const fermer = modal(
     tr("Nouveau client"),
@@ -406,7 +507,9 @@ export function reprendreClientModal(client, apres = () => {}) {
   );
 }
 
-function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourClient = false }) {
+// `expire` : fin de validité du lien rendue par la fonction « invitation » (migration 197), montrée quand elle est connue.
+// Partager : la feuille de partage de l'appareil (messagerie, e-mail…) quand le navigateur l'offre, sinon copier ou e-mail.
+function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourClient = false, expire = null }) {
   const langueOrganisation = (organisation() || {}).langue;
   const message = messageLien({ lien, langue, type, nom, langueOrganisation });
   const zone = h("textarea", { id: "lien-texte", rows: 7, readonly: true });
@@ -423,12 +526,13 @@ function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourC
       champ(tr("Message à envoyer, lien compris"), zone),
       // Lien d'un client (éditeur) : l'ouvrir soi-même connecterait l'éditeur au compte du client et compterait comme sa première connexion.
       pourClient ? h("p", { class: "bandeau-info", role: "note" }, tr("À envoyer au client sans l'ouvrir vous-même : ce lien connecte à son compte.")) : null,
-      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
+      expire ? h("p", { class: "aide" }, tr("Valable jusqu'au {date} à {heure}.", { date: formatDate(expire), heure: formatHeure(expire) })) : null,
+      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : type === "invite" ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Renvoyer le lien » dans la liste des personnes.") : tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
       h(
         "div",
         { class: "actions" },
         h("a", { class: "bouton secondaire", href: `mailto:${encodeURIComponent(email || "")}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(message)}` }, tr("Par e-mail")),
-        h("a", { class: "bouton secondaire", href: `https://wa.me/?text=${encodeURIComponent(message)}`, target: "_blank", rel: "noopener" }, icone("whatsapp"), tr("Par WhatsApp")),
+        typeof navigator !== "undefined" && navigator.share ? h("button", { class: "secondaire", type: "button", "data-sans-attente": true, onclick: () => { navigator.share({ text: message }).catch(() => null); } }, tr("Partager")) : null,
         h("button", { class: "principal", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(message); toast(tr("Message copié.")); } catch { zone.select(); toast(tr("Copie impossible dans ce navigateur : sélectionnez le texte à la main."), true); } } }, icone("copier"), tr("Copier")),
         h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Fermer"))
       )
@@ -452,13 +556,65 @@ const selectsAcces = (prefixe, profil) =>
   });
 
 // Inviter une personne (audit n° 1) : le compte, son nom, sa langue et ses accès d'un coup, puis un lien à lui envoyer.
-function inviterModal(apres) {
-  const email = saisie(h("input", { id: "inv-email", type: "email", required: true, autocomplete: "off" }), "email");
-  const nom = h("input", { id: "inv-nom", autocomplete: "off" });
+// Groupes de droits jamais nommés à une agence qui n'a pas l'option correspondante (MR-04) : WhatsApp sans l'option WhatsApp.
+const groupesMasques = () => (optionActive("whatsapp") ? [] : ["WhatsApp"]);
+// Ce que voit et ne voit pas un rôle, en une ligne, lu dans ses permissions réelles (MR-16).
+function ligneResume(entite, role) {
+  if (!role) return "";
+  const r = resumeRole(role, droitsVisibles(entite, role), { masques: groupesMasques() });
+  if (r.tout) return tr("Tout dans cette entreprise, réglages compris.");
+  const liste = (g) => g.map((x) => tr(x)).join(", ");
+  return [
+    r.voit.length ? tr("Accède à : {liste}.", { liste: liste(r.voit) }) : tr("N'accède à rien dans cette entreprise."),
+    r.pas.length ? tr("Pas d'accès à : {liste}.", { liste: liste(r.pas) }) : "",
+    r.montants ? "" : tr("Les montants sont masqués."),
+    r.sesDossiers ? tr("Seulement ses propres dossiers.") : "",
+  ].filter(Boolean).join(" ");
+}
+
+// Inviter une personne (audit n° 1, MR-16) : le compte, son nom, sa langue et ses accès d'un coup, puis un lien à lui envoyer.
+// Chaque entreprise a sa case et son rôle, proposé d'après l'équipe (le rôle le plus porté), avec ce qu'il ouvre. Une seule entreprise :
+// cochée d'office. Plusieurs : celle qui est ouverte est cochée, les autres se cochent une à une. Aucun accès : confirmation explicite.
+function inviterModal(apres, attente = []) {
+  feuilleAdmin();
+  const email = saisie(h("input", { id: "inv-email", type: "email", required: true, "aria-required": "true", autocomplete: "off", maxlength: 254, "data-autofocus": true }), "email");
+  const nom = saisie(h("input", { id: "inv-nom", autocomplete: "off", maxlength: 120 }), "nom");
   const langue = selectLangue("inv-langue", "");
-  const selects = selectsAcces("inv", null);
-  const erreur = h("p", { class: "erreur-form", role: "alert" });
+  const actives = etat.brut.entites.filter((e) => e.actif).sort((x, y) => x.ordre - y.ordre);
+  const lignes = actives.map((e) => {
+    const roles = etat.brut.roles.filter((r) => r.entite_id === e.id).sort((x, y) => (y.systeme - x.systeme) || nomRole(x).localeCompare(nomRole(y)));
+    const propose = rolePropose(e.id, roles, etat.brut.membres);
+    const coche = h("input", { type: "checkbox", id: `inv-e-${e.id}`, checked: actives.length === 1 || e.id === etat.entiteId });
+    const sel = h("select", { id: `inv-r-${e.id}`, "aria-label": tr("Rôle dans {nom}", { nom: e.nom }) }, roles.map((r) => h("option", { value: r.id }, nomRole(r))));
+    if (propose) sel.value = propose.id;
+    const resume = h("p", { class: "inv-resume", id: `inv-s-${e.id}`, "aria-live": "polite" });
+    sel.setAttribute("aria-describedby", resume.id);
+    const maj = () => {
+      sel.disabled = !coche.checked;
+      resume.textContent = coche.checked ? ligneResume(e, roles.find((r) => r.id === sel.value)) : tr("Aucun accès à cette entreprise.");
+    };
+    coche.addEventListener("change", maj);
+    sel.addEventListener("change", maj);
+    maj();
+    return { e, coche, sel, el: h("div", { class: "inv-ligne" }, h("label", { class: "case", for: coche.id }, coche, e.nom), sel, resume) };
+  });
+  const acces = h("fieldset", { class: "inv-acces", tabindex: "-1" }, h("legend", null, actives.length > 1 ? tr("Entreprises auxquelles la personne aura accès") : tr("Accès")), lignes.map((l) => l.el));
+  const bandeau = h("p", { class: "bandeau-erreur", role: "alert", hidden: true });
   const bouton = h("button", { class: "principal", type: "submit" }, tr("Créer le compte et le lien"));
+  // L'adresse : contrôlée à la sortie du champ. Une personne de l'équipe ou une invitation en attente le disent tout de suite.
+  const erreurEmail = () => {
+    const v = email.value.trim();
+    if (!v) return tr("Indiquez l'adresse e-mail de la personne.");
+    if (!emailPlausible(v)) return tr("Adresse incomplète : vérifiez le @ et la fin (.com, .fr…).");
+    const connue = adresseConnue(v, etat.brut.profils, attente);
+    if (connue && connue.etat === "en_attente") return tr("Une invitation attend déjà cette adresse. Renvoyez-la depuis la liste des personnes.");
+    if (connue) return tr("Cette personne fait déjà partie de l'équipe. Changez ses accès avec « Gérer l'accès ».");
+    return null;
+  };
+  let vu = false;
+  email.addEventListener("blur", () => ((vu = true), apresAppui(() => erreurChamp(email, erreurEmail()))));
+  email.addEventListener("input", () => vu && erreurChamp(email, erreurEmail()));
+  let envoi = null;
   let fermer;
   fermer = modal(
     tr("Inviter une personne"),
@@ -466,29 +622,52 @@ function inviterModal(apres) {
       "form",
       {
         class: "modal-corps",
-        onsubmit: async (e) => {
-          e.preventDefault();
-          erreur.textContent = "";
-          const acces = accesChoisis(selects.map(([en, sel]) => ({ entite_id: en.id, role_id: sel.value })));
-          if (!acces.length && !(await confirmer(tr("Aucune entreprise n'est cochée : la personne pourra se connecter mais ne verra rien. Créer le compte quand même ?"), tr("Créer sans accès")))) return;
-          bouton.disabled = true;
-          try {
-            const r = await invitation({ action: "inviter", email: email.value.trim(), nom: nom.value.trim(), langue: langue.value || null, acces });
-            if (r.erreur && !r.lien) return void (erreur.textContent = tr(messageInvitation(r.erreur)));
-            fermer();
-            apres();
-            lienModal({ titre: tr("Compte créé"), intro: tr("Envoyez ce message à {nom}. En ouvrant le lien, la personne choisit son mot de passe et arrive dans l'outil.", { nom: nom.value.trim() || email.value.trim() }), lien: r.lien, email: email.value.trim(), nom: nom.value.trim(), langue: langue.value, type: "invite", erreur: r.erreur ? tr(messageInvitation(r.erreur)) : null });
-          } finally {
-            bouton.disabled = false;
+        novalidate: true,
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          if (envoi) return envoi;
+          vu = true;
+          erreurChamp(email, erreurEmail());
+          if (focusPremiereErreur(ev.target)) return;
+          bandeau.hidden = true;
+          if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            bandeau.textContent = tr("Pas de connexion : aucun compte n'est créé. Vos réponses restent là, recommencez quand le réseau revient.");
+            bandeau.hidden = false;
+            return;
           }
+          envoi = (async () => {
+            try {
+              const choisis = accesChoisis(lignes.map((l) => ({ entite_id: l.e.id, role_id: l.coche.checked ? l.sel.value : "" })));
+              if (!choisis.length && !(await confirmer(tr("Aucune entreprise n'est cochée : la personne pourra se connecter mais ne verra rien. Créer ce compte sans accès ?"), tr("Créer sans accès"), false, tr("Choisir un accès")))) {
+                acces.focus();
+                return;
+              }
+              const v = email.value.trim();
+              const r = await invitation({ action: "inviter", email: v, nom: nom.value.trim(), langue: langue.value || null, acces: choisis });
+              if (r.erreur && !r.lien) {
+                // Adresse refusée par le serveur : même phrase qu'elle soit inconnue ailleurs ou déjà prise ailleurs (rien n'est révélé).
+                if (r.erreur === "deja_inscrit") return void (erreurChamp(email, tr("Cette adresse ne peut pas recevoir d'invitation de votre agence. Demandez à la personne une autre adresse.")), email.focus());
+                if (r.erreur === "email_invalide") return void (erreurChamp(email, tr(messageInvitation(r.erreur))), email.focus());
+                bandeau.textContent = tr(messageInvitation(r.erreur));
+                bandeau.hidden = false;
+                return;
+              }
+              fermer();
+              apres();
+              lienModal({ titre: tr("Compte créé"), intro: tr("Envoyez ce message à {nom}. En ouvrant le lien, la personne choisit son mot de passe et arrive dans l'outil.", { nom: nom.value.trim() || v }), lien: r.lien, email: v, nom: nom.value.trim(), langue: langue.value, type: "invite", erreur: r.erreur ? tr(messageInvitation(r.erreur)) : null, expire: r.expire_le });
+            } finally {
+              envoi = null;
+            }
+          })();
+          return envoi;
         },
       },
       champ(tr("Adresse e-mail"), email, tr("Elle sert d'identifiant pour se connecter.")),
-      champ(tr("Nom affiché"), nom),
-      champ(tr("Langue de l'outil"), langue, tr("Français ou anglais. L'écran de saisie des vouchers reste en thaï.")),
-      h("fieldset", null, h("legend", null, tr("Accès par entreprise")), h("div", { class: "acces-grille" }, selects.map(([e, sel]) => champ(e.actif ? e.nom : tr("{nom} (désactivée)", { nom: e.nom }), sel)))),
-      h("p", { class: "aide" }, tr("Rien n'est envoyé par l'outil : il vous donne un lien à transmettre vous-même, par WhatsApp ou par e-mail.")),
-      erreur,
+      champ(tr("Nom affiché"), nom, tr("Facultatif. Sinon, l'adresse est affichée.")),
+      champ(tr("Langue de l'outil"), langue, tr("Français ou anglais. La personne peut la changer ensuite.")),
+      actives.length ? acces : h("p", { class: "aide" }, tr("L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.")),
+      h("p", { class: "aide" }, tr("L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et expire vite.")),
+      bandeau,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
     ),
     { large: true }
@@ -525,7 +704,8 @@ function accesModal(profil, apres) {
             toast(tr("Accès enregistrés."));
             apres();
           } catch (err) {
-            toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+            // La base garde toujours un compte d'administration (migration 197) : le refus est dit en clair.
+            toast(/derniere_administratrice/.test(err.message || "") ? tr(messageInvitation("derniere_administratrice")) : tr("Enregistrement impossible : {message}", { message: err.message }), true);
           }
         },
       },
@@ -606,16 +786,67 @@ function blocPartageClients(entites) {
   );
 }
 
+// Dernière liste des invitations en attente lue (gardée d'un affichage à l'autre : pas de clignotement au retour sur l'écran).
+let attenteLue = null;
+const resumeAcces = (p) => {
+  if (p.super_admin) return tr("Toute l'agence, avec l'administration");
+  const l = etat.brut.membres.filter((m) => m.user_id === p.user_id).map((m) => {
+    const r = etat.brut.roles.find((x) => x.id === m.role_id);
+    return `${(etat.brut.entites.find((e) => e.id === m.entite_id) || { nom: "?" }).nom} (${r ? nomRole(r) : "?"})`;
+  });
+  return l.length ? l.join(", ") : tr("Aucun accès");
+};
+// Statut d'une personne : active, désactivée, ou invitation en attente (valable jusqu'à, expirée).
+function statutPersonne(p, attente) {
+  const a = attente.find((x) => x.user_id === p.user_id);
+  if (!p.actif) return { texte: tr("Désactivé") };
+  if (!a) return { texte: tr("Actif") };
+  const etatA = etatInvitation(a);
+  if (etatA === "expiree") return { a, texte: tr("Invitation expirée"), detail: tr("Lien expiré le {date} à {heure}. Renvoyez-en un.", { date: formatDate(a.expire_le), heure: formatHeure(a.expire_le) }), expiree: true };
+  if (etatA === "valable") return { a, texte: tr("Invitation en attente"), detail: tr("Envoyée le {date}, valable jusqu'à {heure}.", { date: formatDate(a.envoye_le), heure: formatHeure(a.expire_le) }) };
+  return { a, texte: tr("Invitation en attente"), detail: a.envoye_le ? tr("Envoyée le {date}.", { date: formatDate(a.envoye_le) }) : null };
+}
+// Renvoyer : un nouveau lien remplace le précédent. Annuler : le compte jamais ouvert est retiré, ses accès avec lui.
+async function renvoyerInvitation(p, rafraichir) {
+  const r = await invitation({ action: "lien_mot_de_passe", user_id: p.user_id });
+  if (r.erreur) return toast(tr(messageInvitation(r.erreur)), true);
+  rafraichir();
+  lienModal({ titre: tr("Nouveau lien pour {nom}", { nom: p.nom || p.email }), intro: tr("Envoyez ce message à {nom}. Il remplace le lien précédent, qui ne marche plus.", { nom: p.nom || p.email }), lien: r.lien, email: p.email, nom: p.nom || "", langue: p.langue, type: "recovery", expire: r.expire_le });
+}
+async function annulerInvitation(p, rafraichir) {
+  if (!(await confirmer(tr("Annuler l'invitation de {nom} ? Le lien envoyé ne marchera plus et le compte, jamais ouvert, est retiré.", { nom: p.nom || p.email }), tr("Annuler l'invitation"), true, tr("Garder l'invitation")))) return;
+  const r = await invitation({ action: "supprimer", user_id: p.user_id });
+  if (r.erreur) return toast(tr(messageInvitation(r.erreur)), true);
+  toast(tr("Invitation annulée."));
+  rafraichir();
+}
+function dessinerUtilisateurs(zone, attente, rafraichir) {
+  const ligne = (p) => {
+    const st = statutPersonne(p, attente);
+    return h(
+      "tr",
+      null,
+      h("td", { "data-label": tr("Personne") }, h("strong", null, p.nom || p.email), p.nom ? h("span", { class: "sous-ligne" }, p.email) : null),
+      h("td", { "data-label": tr("Accès") }, resumeAcces(p)),
+      h("td", { "data-label": tr("Statut") }, st.texte, st.detail ? h("span", { class: `inv-attente${st.expiree ? " expiree" : ""}` }, st.detail) : null),
+      h(
+        "td",
+        { class: "action-cellule" },
+        st.a ? h("button", { class: st.expiree ? "principal petit" : "secondaire petit", type: "button", onclick: () => renvoyerInvitation(p, rafraichir) }, tr("Renvoyer le lien")) : null,
+        h("button", { class: "secondaire petit", type: "button", onclick: () => accesModal(p, rafraichir) }, tr("Gérer l'accès")),
+        st.a && p.user_id !== etat.session.id ? h("button", { class: "lien danger-texte", type: "button", onclick: () => annulerInvitation(p, rafraichir) }, tr("Annuler l'invitation")) : null
+      )
+    );
+  };
+  zone.replaceChildren(h("table", { class: "tableau simple" }, h("thead", null, h("tr", null, [tr("Personne"), tr("Accès"), tr("Statut"), ""].map((t) => h("th", { scope: "col" }, t)))), h("tbody", null, etat.brut.profils.map(ligne))));
+}
+
 export function vueAdmin() {
-  if (!estSuperAdmin()) return vide(tr("Accès réservé"), tr("Cet écran est réservé à l'administratrice générale."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
+  if (!estSuperAdmin()) return vide(tr("Accès réservé"), tr("Cet écran est réservé à l'administration de l'agence."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   const rafraichir = () => naviguer(location.hash);
   const entites = [...etat.brut.entites].sort((a, b) => a.ordre - b.ordre);
   const nbMembres = (id) => etat.brut.membres.filter((m) => m.entite_id === id).length;
-  const resumeAcces = (p) => {
-    if (p.super_admin) return tr("Toutes les entreprises, en administratrice");
-    const l = etat.brut.membres.filter((m) => m.user_id === p.user_id).map((m) => `${(etat.brut.entites.find((e) => e.id === m.entite_id) || { nom: "?" }).nom} (${(etat.brut.roles.find((r) => r.id === m.role_id) || { nom: "?" }).nom})`);
-    return l.length ? l.join(", ") : tr("Aucun accès");
-  };
+  const zoneUtilisateurs = h("div", { class: "zone-utilisateurs" });
 
   const racine = h(
     "div",
@@ -625,13 +856,13 @@ export function vueAdmin() {
     h(
       "section",
       null,
-      h("div", { class: "entete petit-entete" }, h("h2", null, tr("Entreprises")), h("div", { class: "entete-actions" }, etat.moi && etat.moi.plateforme ? h("button", { class: "secondaire", type: "button", onclick: () => nouveauClientModal(rafraichir) }, tr("Nouveau client")) : null, h("button", { class: "secondaire", type: "button", onclick: () => nouvelleEntiteModal(rafraichir) }, tr("Nouvelle entreprise")))),
+      h("div", { class: "entete petit-entete" }, h("h2", null, tr("Entreprises")), h("div", { class: "entete-actions" }, etat.moi && etat.moi.plateforme ? h("button", { class: "secondaire", type: "button", onclick: () => nouveauClientModal(rafraichir) }, tr("Nouveau client")) : null, h("button", { class: "secondaire", type: "button", onclick: () => nouvelleEntiteModal((e) => (e && e.id ? changerEntite(e.id) : rafraichir())) }, tr("Nouvelle entreprise")))),
       h("p", { class: "aide" }, tr("Chaque entreprise a ses propres clients, dossiers, paiements, catalogue, réglages, logo et devise. Personne ne voit une entreprise sans y avoir accès.")),
       h(
         "table",
         { class: "tableau simple" },
-        h("thead", null, h("tr", null, [tr("Entreprise"), tr("Code"), tr("Personnes"), tr("Statut"), ""].map((t) => h("th", { scope: "col" }, t)))),
-        h("tbody", null, entites.map((e) => h("tr", null, h("td", { "data-label": tr("Entreprise") }, e.nom), h("td", { "data-label": tr("Code"), class: "ref" }, e.slug), h("td", { "data-label": tr("Personnes") }, nbMembres(e.id)), h("td", { "data-label": tr("Statut") }, e.actif ? tr("Active") : tr("Désactivée")), h("td", { class: "action-cellule" }, h("button", { class: "secondaire petit", type: "button", onclick: () => modifierEntiteModal(e, rafraichir) }, tr("Modifier"))))))
+        h("thead", null, h("tr", null, [tr("Entreprise"), tr("Personnes"), tr("Statut"), ""].map((t) => h("th", { scope: "col" }, t)))),
+        h("tbody", null, entites.map((e) => h("tr", null, h("td", { "data-label": tr("Entreprise") }, e.nom), h("td", { "data-label": tr("Personnes") }, nbMembres(e.id)), h("td", { "data-label": tr("Statut") }, e.actif ? tr("Active") : tr("Désactivée")), h("td", { class: "action-cellule" }, h("button", { class: "secondaire petit", type: "button", onclick: () => modifierEntiteModal(e, rafraichir) }, tr("Modifier"))))))
       )
     ),
     entites.length > 1 ? blocPartageClients(entites) : null,
@@ -646,7 +877,7 @@ export function vueAdmin() {
       ...entites.map((e) => {
         const roles = etat.brut.roles.filter((r) => r.entite_id === e.id).sort((a, b) => (b.systeme - a.systeme) || a.nom.localeCompare(b.nom));
         const usage = (r) => etat.brut.membres.filter((m) => m.role_id === r.id).length;
-        const proposes = droitsProposes(fonctionnementDe(e));
+        const proposes = droitsVisibles(e);
         return h(
           "div",
           { class: "bloc-roles" },
@@ -683,29 +914,21 @@ export function vueAdmin() {
     h(
       "section",
       null,
-      h("div", { class: "entete petit-entete" }, h("h2", null, tr("Utilisateurs")), h("div", { class: "entete-actions" }, h("button", { class: "secondaire", type: "button", onclick: () => inviterModal(rafraichir) }, tr("Inviter une personne")))),
-      h("p", { class: "aide" }, tr("« Inviter une personne » crée son compte avec ses accès et vous donne un lien à lui envoyer : elle y choisit son mot de passe. « Gérer l'accès » change ses rôles et sa langue, crée un lien pour un mot de passe oublié, coupe ou supprime le compte.")),
-      h(
-        "table",
-        { class: "tableau simple" },
-        h("thead", null, h("tr", null, [tr("Personne"), tr("Accès"), tr("Statut"), ""].map((t) => h("th", { scope: "col" }, t)))),
-        h(
-          "tbody",
-          null,
-          etat.brut.profils.map((p) =>
-            h(
-              "tr",
-              null,
-              h("td", { "data-label": tr("Personne") }, h("strong", null, p.nom || p.email), p.nom ? h("span", { class: "sous-ligne" }, p.email) : null),
-              h("td", { "data-label": tr("Accès") }, resumeAcces(p)),
-              h("td", { "data-label": tr("Statut") }, p.actif ? tr("Actif") : tr("Désactivé")),
-              h("td", { class: "action-cellule" }, h("button", { class: "secondaire petit", type: "button", onclick: () => accesModal(p, rafraichir) }, tr("Gérer l'accès")))
-            )
-          )
-        )
-      )
+      h("div", { class: "entete petit-entete" }, h("h2", null, tr("Utilisateurs")), h("div", { class: "entete-actions" }, h("button", { class: "secondaire", type: "button", onclick: () => inviterModal(rafraichir, attenteLue || []) }, tr("Inviter une personne")))),
+      h("p", { class: "aide" }, tr("« Inviter une personne » crée son compte avec ses accès et vous donne un lien à lui envoyer : elle y choisit son mot de passe. Tant qu'elle ne s'est pas connectée, l'invitation reste en attente : renvoyez un lien ou annulez-la. « Gérer l'accès » change ses rôles et sa langue, coupe ou supprime le compte.")),
+      zoneUtilisateurs
     )
   );
+  // Invitations en attente (migration 197) : la liste s'affiche tout de suite, puis se complète. Sans la fonction : comme avant.
+  dessinerUtilisateurs(zoneUtilisateurs, attenteLue || [], rafraichir);
+  if (etat.store.invitationsEnAttente)
+    etat.store
+      .invitationsEnAttente()
+      .then((l) => {
+        attenteLue = l || [];
+        dessinerUtilisateurs(zoneUtilisateurs, attenteLue, rafraichir);
+      })
+      .catch(() => null);
   // Trois sections longues : repliées sur téléphone, avec le titre comme bouton.
   return plierSections(racine, { cle: "admin", ouverts: new Set([tr("Entreprises")]) });
 }

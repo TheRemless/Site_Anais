@@ -1,0 +1,97 @@
+// Lot Administration (MR-13, MR-16) : logique pure de l'écran Administration (src/gestion/js/admin-calc.mjs) et accroches de admin.mjs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
+import { droitsProposes } from "../src/gestion/js/droits.mjs";
+import { finDuLien, HEURES_LIEN } from "../supabase/functions/invitation/calc.js";
+
+const admin = fs.readFileSync(new URL("../src/gestion/js/views/admin.mjs", import.meta.url), "utf8");
+
+test("code d'entreprise : tiré du nom, jamais en double, toujours accepté par la base", () => {
+  assert.equal(codeLibre("Agence Bleue", []), "agence-bleue");
+  assert.equal(codeLibre("Agence Bleue", [{ slug: "agence-bleue" }]), "agence-bleue-2");
+  assert.equal(codeLibre("Agence Bleue", [{ slug: "agence-bleue" }, { slug: "agence-bleue-2" }]), "agence-bleue-3");
+  for (const n of ["Éàü Çà", "!!!", "  ", "x".repeat(200), "Île-de-France 2", "Ko Phi Phi / Krabi"]) assert.match(codeLibre(n, []), /^[a-z0-9][a-z0-9-]{0,39}$/, n);
+});
+
+test("nouvelle entreprise : une erreur par champ, nom unique sans tenir compte de la casse", () => {
+  assert.deepEqual(Object.keys(erreursEntreprise({})).sort(), ["activite", "devise", "nom"]);
+  assert.deepEqual(erreursEntreprise({ nom: "Neuve", activite: "autre", devise: "EUR" }, [{ nom: "Ancienne" }]), {});
+  assert.ok(erreursEntreprise({ nom: " ancienne ", activite: "autre", devise: "EUR" }, [{ nom: "Ancienne" }]).nom);
+  assert.ok(erreursEntreprise({ nom: "x".repeat(121), activite: "autre", devise: "EUR" }).nom);
+});
+
+test("devise proposée : celle de l'organisation, sinon celle commune aux entreprises, jamais devinée", () => {
+  const proposees = ["EUR", "USD", "CHF"];
+  assert.equal(deviseProposee({ organisation: { devise: "chf" }, proposees }), "CHF");
+  assert.equal(deviseProposee({ organisation: {}, entites: [{ id: "a" }, { id: "b" }], reglages: { a: { devise: "EUR" }, b: { devise: "EUR" } }, proposees }), "EUR");
+  assert.equal(deviseProposee({ organisation: {}, entites: [{ id: "a" }, { id: "b" }], reglages: { a: { devise: "EUR" }, b: { devise: "USD" } }, proposees }), "");
+  assert.equal(deviseProposee({ organisation: { devise: "XYZ" }, proposees }), "");
+});
+
+test("activités : quatre choix dans les mots de l'agence, « autre » sans modèle", () => {
+  assert.deepEqual(ACTIVITES.map((a) => a.id), ["travel_planner", "tour_agency", "transfers", "autre"]);
+  assert.equal(modeleDeLActivite("autre"), null);
+  assert.equal(modeleDeLActivite("tour_agency"), "tour_agency");
+  assert.equal(modeleDeLActivite("inconnu"), null);
+  for (const a of ACTIVITES) assert.doesNotMatch(JSON.stringify(a), /slug|modèle|entité|uuid|Lanta|Krabi|Zwald|WhatsApp/i);
+});
+
+test("rôle proposé : le plus porté de l'entreprise, jamais l'administration, l'Éditeur à défaut", () => {
+  const roles = [
+    { id: "a", entite_id: "e", nom: "Administrateur", systeme: true, tous_droits: true },
+    { id: "ed", entite_id: "e", nom: "Éditeur", systeme: true },
+    { id: "lec", entite_id: "e", nom: "Lecteur", systeme: true },
+    { id: "x", entite_id: "autre", nom: "Éditeur", systeme: true },
+  ];
+  assert.equal(rolePropose("e", roles, []).id, "ed");
+  assert.equal(rolePropose("e", roles, [{ entite_id: "e", role_id: "lec" }, { entite_id: "e", role_id: "a" }, { entite_id: "e", role_id: "a" }]).id, "lec");
+  assert.equal(rolePropose("e", roles, [{ entite_id: "e", role_id: "lec" }, { entite_id: "e", role_id: "ed" }]).id, "ed");
+  assert.equal(rolePropose("vide", roles, []), null);
+});
+
+test("résumé d'un rôle : lu dans ses permissions, groupes masqués jamais nommés", () => {
+  const proposes = droitsProposes("excursions");
+  const lecteur = resumeRole({ permissions: ["clients.lire", "dossiers.lire"], portee: "mes_dossiers" }, proposes, { masques: ["WhatsApp"] });
+  assert.deepEqual(lecteur.voit, ["Clients", "Dossiers"]);
+  assert.ok(lecteur.pas.includes("Finances") && !lecteur.pas.includes("WhatsApp"));
+  assert.equal(lecteur.montants, false);
+  assert.equal(lecteur.sesDossiers, true);
+  const tout = resumeRole({ tous_droits: true }, proposes);
+  assert.equal(tout.tout, true);
+  assert.deepEqual(tout.pas, []);
+});
+
+test("adresse déjà connue : membre ou invitation en attente ; une autre organisation n'est jamais visible", () => {
+  const profils = [{ user_id: "1", email: "Nina@Agence.test" }, { user_id: "2", email: "neuf@agence.test" }];
+  assert.equal(adresseConnue(" nina@agence.test ", profils, []).etat, "membre");
+  assert.equal(adresseConnue("neuf@agence.test", profils, [{ user_id: "2" }]).etat, "en_attente");
+  assert.equal(adresseConnue("ailleurs@autre.test", profils, []), null);
+  assert.ok(emailPlausible("a@b.co") && !emailPlausible("a@b") && !emailPlausible("a b@c.de"));
+});
+
+test("invitation en attente : valable, expirée ou date inconnue ; fin du lien écrite par la fonction", () => {
+  const t = new Date("2026-12-01T10:00:00Z");
+  assert.equal(etatInvitation({ expire_le: "2026-12-01T10:30:00Z" }, t), "valable");
+  assert.equal(etatInvitation({ expire_le: "2026-12-01T09:59:00Z" }, t), "expiree");
+  assert.equal(etatInvitation({}, t), "inconnue");
+  assert.equal(finDuLien(t), new Date(t.getTime() + HEURES_LIEN * 3600e3).toISOString());
+});
+
+test("admin.mjs : ni terme interne, ni lieu, ni WhatsApp, ni « administratrice » dans un texte visible (MR-04, MR-08, MR-13)", () => {
+  const textes = [...admin.matchAll(/\btr\(\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).join("\n");
+  assert.doesNotMatch(textes, /Supabase|WhatsApp|thaï|administratrice|Code court|slug|Lanta|Krabi|Zwald/i);
+  assert.doesNotMatch(admin, /wa\.me/);
+  assert.doesNotMatch(admin, /pattern: "\[a-z0-9-\]\+"/, "plus de motif rejeté par le navigateur");
+});
+
+test("admin.mjs : nouvelle entreprise idempotente, invitation sans accès confirmée, accroche de la PR 393 sans HTML", () => {
+  assert.match(admin, /const cle = typeof crypto !== "undefined" && crypto\.randomUUID \? crypto\.randomUUID\(\) : null;/);
+  assert.match(admin, /if \(envoi\) return envoi;/);
+  assert.match(admin, /if \(!choisis\.length && !\(await confirmer\(/);
+  assert.match(admin, /export function nouveauClientModal\(apres = \(\) => \{\}, pre = \{\}\)/);
+  const bloc = admin.slice(admin.indexOf("export function nouveauClientModal"), admin.indexOf("export function reprendreClientModal"));
+  assert.doesNotMatch(bloc, /innerHTML|insertAdjacentHTML|outerHTML/);
+  for (const id of ["nc-organisation", "nc-modele", "nc-nom", "nc-email", "nc-langue"]) assert.ok(bloc.includes(`"${id}"`), id);
+});

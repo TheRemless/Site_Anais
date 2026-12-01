@@ -1716,6 +1716,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return null;
       return verifie({ data, error });
     },
+    // Lot Administration (migration 197). null : la fonction n'existe pas encore, l'outil garde l'ancien chemin.
+    async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
+      const { data, error } = await sb.rpc("creer_entreprise", { p_nom: nom, p_slug: slug, p_reglages: reglages, p_roles: roles, p_catalogue: catalogue || [], p_cle: cle || null });
+      if (fonctionAbsente(error)) return null;
+      return avecCode({ data, error });
+    },
+    async invitationsEnAttente() {
+      const { data, error } = await sb.rpc("invitations_en_attente");
+      if (fonctionAbsente(error)) return null;
+      return avecCode({ data, error }) || [];
+    },
   };
 }
 

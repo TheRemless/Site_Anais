@@ -733,15 +733,20 @@ export function creer() {
         if (data.profils.some((p) => (p.email || "").toLowerCase() === email)) return { erreur: "deja_inscrit" };
         const acces = corps.acces || [];
         if (!acces.every((a) => data.roles.some((r) => r.id === a.role_id && r.entite_id === a.entite_id))) return { erreur: "acces_invalide" };
-        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg() };
+        // Invitation en attente (migration 197) : envoyée maintenant, valable une heure comme le lien de la vraie base, personne de connecté.
+        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg(), connecte_le: null, invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + 3600e3).toISOString(), created_at: new Date().toISOString() };
         data.profils.push(p);
         for (const a of acces) data.membres.push({ user_id: p.user_id, entite_id: a.entite_id, role_id: a.role_id });
         sauve();
-        return { user_id: p.user_id, lien: lienDemo("invitation") };
+        return { user_id: p.user_id, lien: lienDemo("invitation"), expire_le: p.expire_le };
       }
       const cible = data.profils.find((p) => p.user_id === corps.user_id && p.organisation_id === monOrg());
       if (!cible) return { erreur: "personne_inconnue" };
-      if (corps.action === "lien_mot_de_passe") return { lien: lienDemo("mot-de-passe") };
+      if (corps.action === "lien_mot_de_passe") {
+        // Un nouveau lien renouvelle la validité d'une invitation en attente (comme le journal de la fonction « invitation »).
+        if (cible.invite_le && !cible.connecte_le) Object.assign(cible, { invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + 3600e3).toISOString() }), sauve();
+        return { lien: lienDemo("mot-de-passe"), expire_le: new Date(Date.now() + 3600e3).toISOString() };
+      }
       if (corps.action === "supprimer") {
         if (cible.user_id === utilisateur.user_id) return { erreur: "soi_meme" };
         if (cible.super_admin && data.profils.filter((p) => p.super_admin && p.actif && p.organisation_id === monOrg()).length <= 1) return { erreur: "derniere_administratrice" };
@@ -769,6 +774,31 @@ export function creer() {
       for (const [i, c] of (catalogue || []).entries()) data.catalogue.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(c), ordre: i + 1, actif: true });
       sauve();
       return e.id;
+    },
+    // Créer une entreprise d'un seul geste (comme creer_entreprise, migration 197) : administration de l'organisation, code libre, clé
+    // d'envoi idempotente (un double clic rend la même entreprise).
+    async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
+      await new Promise((r) => setTimeout(r, 300));
+      if (!utilisateur.super_admin || !monOrg()) throw Object.assign(new Error(tr("Réservé à l'administration de l'organisation")), { code: "42501" });
+      data.cles_entreprises = data.cles_entreprises || {};
+      if (cle && data.cles_entreprises[cle] && data.entites.some((e) => e.id === data.cles_entreprises[cle])) return data.cles_entreprises[cle];
+      if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug || "")) throw Object.assign(new Error(tr("Code court invalide")), { code: "22023" });
+      if (data.entites.some((e) => e.organisation_id === monOrg() && e.slug === slug)) throw Object.assign(new Error("code_pris"), { code: "23505" });
+      if (!roles.length || !roles[0].tous_droits || roles.slice(1).some((r) => r.tous_droits)) throw Object.assign(new Error(tr("Rôles invalides")), { code: "22023" });
+      const ordre = Math.max(0, ...data.entites.filter((e) => e.organisation_id === monOrg()).map((e) => e.ordre || 0)) + 1;
+      const e = { id: uid(), created_at: aujourdhui(), slug, nom: String(nom).trim(), actif: true, ordre, organisation_id: monOrg() };
+      data.entites.push(e);
+      data.reglages[e.id] = structuredClone(reglages);
+      for (const [i, r] of roles.entries()) data.roles.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(r), systeme: true, tous_droits: i === 0 });
+      for (const [i, c] of (catalogue || []).entries()) data.catalogue.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(c), ordre: i + 1, actif: true });
+      if (cle) data.cles_entreprises[cle] = e.id;
+      sauve();
+      return e.id;
+    },
+    // Invitations en attente (comme invitations_en_attente, migration 197) : les comptes invités dans cette démo, jamais connectés.
+    async invitationsEnAttente() {
+      if (!utilisateur.super_admin) return [];
+      return data.profils.filter((p) => p.organisation_id === monOrg() && p.invite_le && !p.connecte_le).map((p) => ({ user_id: p.user_id, envoye_le: p.invite_le, expire_le: p.expire_le || null }));
     },
     // Liste des clients de l'éditeur (comme clients_plateforme, migration 45).
     async clientsPlateforme() {
@@ -2225,7 +2255,11 @@ export function creer() {
       sauve();
     },
     async modifierProfil(userId, patch) {
-      Object.assign(data.profils.find((p) => p.user_id === userId), patch);
+      const p = data.profils.find((x) => x.user_id === userId);
+      // Comme garder_une_administration (migration 197) : jamais sans un compte qui administre l'organisation.
+      const perd = p && p.super_admin && p.actif && (patch.super_admin === false || patch.actif === false);
+      if (perd && !data.profils.some((x) => x !== p && x.organisation_id === p.organisation_id && x.super_admin && x.actif)) throw Object.assign(new Error("derniere_administratrice"), { code: "42501" });
+      Object.assign(p, patch);
       sauve();
     },
     async donnerAcces(userId, entiteId, roleId) {
