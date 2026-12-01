@@ -1,6 +1,13 @@
 -- Retour de la migration 211 (après retour-212). ATTENTION : efface définitivement les salariés et les fiches de salaire émises.
 -- Faire une sauvegarde avant. Refusé tant qu'une fiche existe : pour l'effacer quand même, vider d'abord paie_fiches à la main.
 begin;
+-- La migration 213 (Banque, masquage des salaires) lit les fiches : son retour passe d'abord.
+do $$
+begin
+  if to_regprocedure('public.banque_mouvements_masques()') is not null then
+    raise exception 'retour-211 : jouer d''abord retour-213-banque-masque-salaires.sql (la Banque lit les salaires).';
+  end if;
+end $$;
 do $$
 begin
   if to_regclass('public.paie_fiches') is not null and exists (select 1 from paie_fiches) then

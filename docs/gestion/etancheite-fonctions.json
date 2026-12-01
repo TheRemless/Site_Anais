@@ -1378,6 +1378,58 @@
    "attendu": "vide",
    "temoin": "non-vide",
    "lu": "banque.voir sur l'entreprise de l'import ; libellé et raison seulement avec le droit sur la cible (migration 205)"
+  },
+  "banque_mouvements_masques": {
+   "appel": "select banque_mouvements_masques()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_masques_liste": {
+   "appel": "select banque_masques_liste()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_depenses_masquees": {
+   "appel": "select banque_depenses_masquees()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des dépenses de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_contreparties_masquees": {
+   "appel": "select banque_contreparties_masquees()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_contreparties set categorie = 'salaires' where id = '{A.banque_contreparties}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des contreparties de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_piece_masquee": {
+   "appel": "select banque_piece_masquee('{A.entite}/{A.banque_depenses}/x.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : répond sur les seules dépenses de l'organisation de l'appelant"
+  },
+  "banque_mouvements_import": {
+   "appel": "select banque_mouvements_import('{A.banque_imports}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "migration 213 : banque.voir sur l'entreprise de l'import"
+  },
+  "banque_depenses_mois": {
+   "appel": "select banque_depenses_mois('{A.entite}', '2000-01-01', '2100-01-01')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "migration 213 : banque.voir sur l'entreprise demandée"
   }
  },
  "hors_base": [

@@ -1,8 +1,9 @@
 // Fonction « banque » (module Banque, 01.12.2026) : l'outil l'appelle avec la session de la personne connectée.
 // Actions :
 //   mot_de_passe  pose le mot de passe des fichiers d'un compte (droit « banque.regler ») : chiffré ici (secret.js), jamais renvoyé ;
-//   lire          lit un relevé (Excel ou PDF) et rend l'aperçu et les contrôles, sans rien écrire (« banque.rapprocher ») ;
-//   importer      lit, contrôle, puis enregistre l'import et ses mouvements si aucun contrôle ne bloque ; pose les propositions des
+//   lire          lit un relevé (Excel ou PDF) et rend l'aperçu et les contrôles, sans rien écrire (« banque.rapprocher » et
+//                 « salaires.voir » : le relevé montre les salaires, et un fichier fabriqué ferait deviner qui en reçoit un) ;
+//   importer      mêmes droits que « lire » ; lit, contrôle, puis enregistre l'import et ses mouvements si aucun contrôle ne bloque ; pose les propositions des
 //                 règles du code (frais, comptes connus). Les alertes doivent être confirmées ; un mois déjà importé se remplace sur demande ;
 //   rapprocher    demande à Claude des propositions et des questions pour les mouvements encore à expliquer d'un import.
 // Les droits se vérifient avec la session (banque_peut, les mêmes fonctions que les tables). Les écritures passent par la clé de service,
@@ -80,6 +81,11 @@ Deno.serve(async (req) => {
   const peut = await sb.rpc("banque_peut", { e: compte.entite_id, p: droit });
   if (peut.error) return json({ erreur: "base" }, 500);
   if (peut.data !== true) return json({ erreur: "droit", manque: droit }, 403);
+  if (action === "lire" || action === "importer") {
+    const salaires = await sb.rpc("a_permission", { e: compte.entite_id, code: "salaires.voir" });
+    if (salaires.error) return json({ erreur: "base" }, 500);
+    if (salaires.data !== true) return json({ erreur: "droit", manque: "salaires.voir" }, 403);
+  }
 
   // ---- Mot de passe des fichiers ----------------------------------------------------------------------------------------------------
   if (action === "mot_de_passe") {
@@ -280,6 +286,8 @@ Deno.serve(async (req) => {
   }
 
   // ---- Rapprochement --------------------------------------------------------------------------------------------------------------
+  // Sans « salaires.voir », la session ne lit ni les lignes de salaire ni les personnes payées en salaire (migration 213) : elles ne sont
+  // ni proposées ni envoyées à l'IA.
   // Charge ce qu'il faut (avec la session : la personne ne voit que ce qu'elle a le droit de voir), pose les règles du code et, avec
   // avecIa, demande le reste à Claude. Écrit les propositions et les questions (clé de service).
   async function proposer(importId: string, avecIa: boolean): Promise<any> {
@@ -300,7 +308,8 @@ Deno.serve(async (req) => {
       sb.from("banque_categories").select("cle, libelle").eq("organisation_id", compte.organisation_id).eq("actif", true).order("ordre"),
       sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
-      sb.from("banque_rapprochements").select("cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id),
+      // Clé de service : les montants déjà validés comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
+      admin.from("banque_rapprochements").select("cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id),
       // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
       sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
     ]);
@@ -344,7 +353,18 @@ Deno.serve(async (req) => {
       await admin.from("banque_mouvements").update({ statut: "propose" }).eq("organisation_id", compte.organisation_id).in("id", [...new Set(lignes.map((l) => l.mouvement_id))]).eq("statut", "a_expliquer");
     }
     if (ia.questions.length) {
-      await admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "ouverte");
+      // Les questions sur une ligne masquée à cette personne (salaires, migration 213) restent ouvertes pour qui les voit.
+      const [masques, ouvertes] = await Promise.all([
+        sb.rpc("banque_masques_liste"),
+        admin.from("banque_questions").select("id, mouvements").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "ouverte"),
+      ]);
+      if (masques.error || ouvertes.error) return { erreur: "base", statut: 500 };
+      const cachees = new Set((masques.data || []) as string[]);
+      const aFermer = (ouvertes.data || []).filter((q: any) => !q.mouvements.some((m: string) => cachees.has(m))).map((q: any) => q.id);
+      if (aFermer.length) {
+        const fermees = await admin.from("banque_questions").update({ statut: "close" }).eq("organisation_id", compte.organisation_id).in("id", aFermer);
+        if (fermees.error) return { erreur: "base", statut: 500 };
+      }
       const q = await admin.from("banque_questions").insert(ia.questions.map((q: any) => ({ organisation_id: compte.organisation_id, entite_id: compte.entite_id, import_id: importId, mouvements: q.mouvements, question: q.question, choix: q.choix })));
       if (q.error) return { erreur: "base", statut: 500 };
     }

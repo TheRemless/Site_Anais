@@ -2,6 +2,7 @@
 // ajoutées par la dernière ligne de i18n-en.mjs sans remplacer une clé déjà là.
 export const EN_BANQUE = {
   "Détail réservé à qui voit cette fiche": "Detail reserved for people who can see this record",
+  "Détail réservé à qui voit les salaires": "Detail reserved for people who can see salaries",
   "Ce compte n'est plus accessible.": "This account is no longer available.",
   "Vos droits ne permettent pas ce geste.": "Your access rights do not allow this.",
   "Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes.": "The file is password-protected: set the password in Accounts first.",
@@ -222,7 +223,8 @@ export const EN_BANQUE = {
   "Voir les relevés bancaires, les dépenses et la vue du mois": "See bank statements, expenses and the month view",
   "Les mouvements du compte de l'entreprise, ce qui les explique, le registre des dépenses.": "The company account's transactions, what explains them, the expense register.",
   "Importer les relevés, valider les rapprochements, tenir les dépenses": "Import statements, approve matches, keep the expenses",
-  "Importer le relevé du mois, valider ou refuser ce que l'IA propose, répondre à ses questions, saisir une dépense.": "Import the month's statement, approve or decline what the AI suggests, answer its questions, enter an expense.",
+  "Importer un relevé demande aussi le droit de voir les salaires : le relevé les montre.": "Importing a statement also requires the right to see salaries: the statement shows them.",
+  "Importer le relevé du mois (avec le droit de voir les salaires), valider ou refuser ce que l'IA propose, répondre à ses questions, saisir une dépense.": "Import the month's statement (with the right to see salaries), approve or decline what the AI suggests, answer its questions, enter an expense.",
   "Régler les comptes bancaires et les catégories de dépenses": "Manage bank accounts and expense categories",
   "Ajouter un compte, poser le mot de passe des fichiers de la banque, modifier les catégories.": "Add an account, set the bank file password, edit the categories.",
 };

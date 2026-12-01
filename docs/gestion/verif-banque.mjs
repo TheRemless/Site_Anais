@@ -31,14 +31,16 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const NUM = (n) => parseInt(n.split("-")[1]);
 const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
 const NOTRES = migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206);
-const RETOURS = NOTRES.map((m) => m.replace("migration-", "retour-")).reverse();
+// La 213 (masquage des salaires, contrôle verif-banque-salaires.mjs) se défait avant les sept et se rejoue après.
+const MASQUE = "migration-213-banque-masque-salaires.sql";
+const RETOURS = [MASQUE, ...[...NOTRES].reverse()].map((m) => m.replace("migration-", "retour-"));
 ok(NOTRES.length === 7, `sept migrations Banque (${NOTRES.join(", ")})`);
 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 for (const f of migrations) await db.exec(lire(f));
-for (const f of NOTRES) await db.exec(lire(f));
+for (const f of [...NOTRES, MASQUE]) await db.exec(lire(f));
 ok(true, "toutes les migrations passent, et les 200 à 206 se rejouent sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -67,7 +69,7 @@ const role = async (ent, nom, permissions) => (await un("insert into roles (enti
 const membre = async (u, ent, r) => db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [u, ent, r]);
 const admin = await compte("admin@essai.local", Z, true);
 const comptable = await compte("comptable@essai.local", Z);
-await membre(comptable, SECRET, await role(SECRET, "Comptable", ["banque.voir", "banque.rapprocher", "finances.voir"]));
+await membre(comptable, SECRET, await role(SECRET, "Comptable", ["banque.voir", "banque.rapprocher", "finances.voir", "salaires.voir"]));
 await membre(comptable, AUTRE, await role(AUTRE, "Comptable", ["finances.voir"]));
 const lecteur = await compte("lecteur@essai.local", Z);
 await membre(lecteur, SECRET, await role(SECRET, "Lecture", ["banque.voir"]));
@@ -213,7 +215,7 @@ for (let i = 0; i < 2; i++) for (const f of RETOURS) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t === null, "les retours suppriment les tables et se rejouent");
 ok(!(await un("select 'banque.voir' = any (toutes_permissions()) b")).b, "toutes_permissions() revient à la liste d'avant");
 ok(!/banque/.test((await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'assistant_journal_usage_check'")).d), "le journal revient à ses usages");
-for (const f of NOTRES) await db.exec(lire(f));
+for (const f of [...NOTRES, MASQUE]) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t !== null, "les migrations repassent après le retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
