@@ -6,7 +6,7 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif } from "../etat.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
@@ -252,7 +252,7 @@ export async function vueBanque() {
       { class: "banque-explique" },
       h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
-        salaire ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0)) }, tr("Créer la fiche de salaire")) : null,
+        salaire && moduleActif("salaires") && peut("salaires.gerer") ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0)) }, tr("Créer la fiche de salaire")) : null,
         ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer(tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }
@@ -516,7 +516,7 @@ export async function vueBanque() {
       zone.replaceChildren(
         h("p", { class: "banque-import-titre" }, tr("Relevé de {mois}, compte {compte}, {devise}", { mois: libelleMois(a.periode), compte: a.compte.numero, devise: a.compte.devise })),
         listeControles(a.controles),
-        remplacer ? h("label", { class: "case" }, remplacer, tr("Remplacer le relevé déjà importé pour ce mois")) : null,
+        remplacer ? h("label", { class: "case" }, remplacer, tr("Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.")) : null,
         lu ? h("label", { class: "case" }, lu, pluriel(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
         bloque.length ? h("p", { class: "erreur", role: "alert" }, tr("Un contrôle bloque l'import : le fichier n'est pas enregistré.")) : null,
         h("div", { class: "actions" }, bouton)

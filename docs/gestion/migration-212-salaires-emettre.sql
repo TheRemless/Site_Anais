@@ -6,6 +6,8 @@
 --     l'écran, qui les a montrés à l'aperçu. Le même identifiant envoyé deux fois (double clic, reprise) ne crée qu'une fiche.
 --   * paie_annuler(id, motif) : la fiche reste, marquée annulée avec la date, la personne et le motif. La nouvelle fiche la cite (remplace_id).
 --   * Une fiche émise ne change plus, quel que soit le compte (clé de service et SQL Editor compris) : seule l'annulation s'écrit.
+--     Elle ne s'efface pas non plus (relecture R406-03), sauf avec son entreprise ou son organisation (cascade) ou sous le réglage de
+--     session gestion.paie_effacer = 'oui' (retour-211).
 -- Les refus portent « paie_refus:<code> », traduits par l'écran (salaires-calc.mjs, MESSAGES_REFUS).
 begin;
 
@@ -20,6 +22,17 @@ end
 $$;
 drop trigger if exists paie_figer_fiche on paie_fiches;
 create trigger paie_figer_fiche before update on paie_fiches for each row execute function paie_figer_fiche();
+
+create or replace function paie_garder_fiche() returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  -- L'entreprise ou l'organisation s'efface (cascade) : la ligne parente n'existe déjà plus, ses fiches partent avec elle.
+  if not exists (select 1 from entites where id = old.entite_id) or not exists (select 1 from organisations where id = old.organisation_id) then return old; end if;
+  if current_setting('gestion.paie_effacer', true) = 'oui' then return old; end if;
+  raise exception 'paie_refus:figee' using errcode = '42501', hint = 'Une fiche émise ne s''efface pas : annulez-la.';
+end
+$$;
+drop trigger if exists paie_garder_fiche on paie_fiches;
+create trigger paie_garder_fiche before delete on paie_fiches for each row execute function paie_garder_fiche();
 
 -- Texte d'un champ envoyé : sans espaces autour, refusé au-delà de la borne (jamais coupé en silence).
 create or replace function paie_texte(v jsonb, cle text, max integer) returns text language plpgsql immutable set search_path = public, pg_temp as $$
@@ -61,6 +74,7 @@ declare
   pris text;
   pris_dans uuid;
   cle text;
+  v_sortie boolean;
 begin
   begin
     v_id := (p ->> 'id')::uuid;
@@ -112,11 +126,19 @@ begin
   if v_moyen not in ('virement', 'especes', 'cheque', 'autre') then raise exception 'paie_refus:moyen' using errcode = '22023'; end if;
 
   if v_remplace is not null then
-    perform 1 from paie_fiches where id = v_remplace and entite_id = v_entite and statut = 'annulee';
+    -- La remplaçante vise le même salarié (relecture R406-05).
+    perform 1 from paie_fiches where id = v_remplace and entite_id = v_entite and statut = 'annulee' and employe_id = v_employe;
     if not found then raise exception 'paie_refus:remplace' using errcode = '22023'; end if;
     if exists (select 1 from paie_fiches where remplace_id = v_remplace and statut = 'emise') then raise exception 'paie_refus:deja_remplacee' using errcode = '23505'; end if;
   end if;
   if v_mouvement is not null then
+    -- Le mouvement cité est une sortie d'un compte de la même organisation ; sans module Banque, aucun identifiant n'est accepté
+    -- (relecture R406-04). Requête dynamique : la table peut ne pas exister.
+    if to_regclass('public.banque_mouvements') is null then raise exception 'paie_refus:mouvement' using errcode = '22023'; end if;
+    -- Et une ligne d'un relevé gardé : pas d'un relevé annulé ou remplacé (relecture R409-07).
+    execute 'select exists (select 1 from banque_mouvements m join banque_imports i on i.id = m.import_id
+                             where m.id = $1 and m.organisation_id = $2 and m.montant < 0 and i.statut = ''garde'')' into v_sortie using v_mouvement, v_org;
+    if v_sortie is not true then raise exception 'paie_refus:mouvement' using errcode = '22023'; end if;
     -- Deux entreprises d'une organisation partagent la règle : verrou propre au mouvement.
     perform pg_advisory_xact_lock(hashtextextended(v_org::text || v_mouvement::text, 212));
     select numero, entite_id into pris, pris_dans from paie_fiches where organisation_id = v_org and mouvement_bancaire_id = v_mouvement and statut = 'emise';

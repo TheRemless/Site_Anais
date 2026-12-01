@@ -72,11 +72,15 @@ export function salairesLocaux({ data, permsDe, reglagesDe, organisationDe = () 
       if (!/^[A-Z]{3}$/.test(devise)) throw refus("devise");
       if (!MOYENS.some((m) => m.code === p.moyen)) throw refus("moyen");
       if (p.remplace_id) {
-        if (!data.paie_fiches.some((f) => f.id === p.remplace_id && f.entite_id === p.entite_id && f.statut === "annulee")) throw refus("remplace");
+        if (!data.paie_fiches.some((f) => f.id === p.remplace_id && f.entite_id === p.entite_id && f.statut === "annulee" && f.employe_id === p.employe_id)) throw refus("remplace");
         if (data.paie_fiches.some((f) => f.remplace_id === p.remplace_id && f.statut === "emise")) throw refus("deja_remplacee");
       }
       const org = organisationDe(p.entite_id);
       if (p.mouvement_bancaire_id) {
+        // Comme la base (R406-04) : une sortie d'un compte de la même organisation, sinon refus.
+        const mvt = (data.banque_mouvements || []).find((m) => m.id === p.mouvement_bancaire_id);
+        const releve = (data.banque_imports || []).find((i) => i.id === mvt?.import_id);
+        if (!mvt || Number(mvt.montant) >= 0 || (mvt.organisation_id && org && mvt.organisation_id !== org) || (releve && releve.statut !== "garde")) throw refus("mouvement");
         const pris = data.paie_fiches.find((f) => f.statut === "emise" && f.mouvement_bancaire_id === p.mouvement_bancaire_id && f.organisation_id === org);
         if (pris) throw voit(pris.entite_id) ? refus("mouvement_pris", pris.numero) : refus("mouvement_ailleurs");
       }

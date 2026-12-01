@@ -170,6 +170,34 @@ test("xls : un fichier qui n'est pas un conteneur OLE est refusé, sans lecture 
   await assert.rejects(lireXls(new Uint8Array([0x25, 0x50, 0x44, 0x46])), (e) => e.code === "format");
 });
 
+// Relecture R407-11 : un en-tête fabriqué (chaîne DIFAT qui boucle sur elle-même, nombre de secteurs de FAT démesuré) est refusé tout de
+// suite. Lancé dans un processus à part, coupé au bout de 20 secondes : avant la correction, la lecture tournait sans fin.
+test("xls : chaîne DIFAT qui boucle et nombre de secteurs de FAT démesuré refusés aussitôt (R407-11)", () => {
+  const { spawnSync } = require("node:child_process");
+  const chemin = require("node:path").resolve(__dirname, "../supabase/functions/banque/xls.js");
+  const script = `
+    const { lireFluxCfb } = await import(${JSON.stringify("file://" + chemin)});
+    const fichier = (secteurs, nbFat) => {
+      const b = new Uint8Array(512 * (secteurs + 1));
+      b.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+      const dv = new DataView(b.buffer);
+      dv.setUint16(0x1e, 9, true); dv.setUint16(0x20, 6, true);
+      dv.setUint32(0x2c, nbFat, true); dv.setUint32(0x30, 0, true); dv.setUint32(0x38, 4096, true);
+      dv.setUint32(0x44, 1, true); dv.setUint32(0x48, 0xffffffff, true);
+      // Le secteur DIFAT 1 se désigne lui-même comme suivant.
+      dv.setUint32(512 * 2 + 508, 1, true);
+      return b;
+    };
+    const codes = [];
+    for (const [secteurs, nbFat] of [[3, 0x7fffffff], [400, 400]]) {
+      try { lireFluxCfb(fichier(secteurs, nbFat)); codes.push("lu"); } catch (e) { codes.push(e.code || e.message); }
+    }
+    console.log(JSON.stringify(codes));`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { timeout: 20000, encoding: "utf8", maxBuffer: 1 << 20 });
+  assert.equal(r.signal, null, "la lecture se termine (pas de boucle sans fin)");
+  assert.deepEqual(JSON.parse(r.stdout.trim()), ["format", "format"]);
+});
+
 test("secret : le mot de passe chiffré ne se relit qu'avec la même clé et le même compte", async () => {
   const { cleDepuis, chiffrerMotDePasse, dechiffrerMotDePasse, motDePasseValide } = await chargerSecret();
   const cle = await cleDepuis(crypto.randomBytes(32).toString("base64"));

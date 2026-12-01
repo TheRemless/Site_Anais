@@ -187,6 +187,7 @@ export const MESSAGES_REFUS = {
   prefixe: N_("Le préfixe des numéros n'accepte que des lettres, des chiffres, « - » et « / » (12 au plus)."),
   remplace: N_("La fiche à remplacer doit d'abord être annulée."),
   deja_remplacee: N_("Cette fiche annulée a déjà une remplaçante."),
+  mouvement: N_("Cette ligne du relevé n'est pas une sortie d'un compte de l'organisation."),
   mouvement_pris: N_("Cette ligne du relevé a déjà sa fiche : {numero}."),
   mouvement_ailleurs: N_("Cette ligne du relevé a déjà sa fiche dans une autre entreprise."),
   figee: N_("Une fiche émise ne se modifie pas : annulez-la, puis émettez-en une nouvelle."),

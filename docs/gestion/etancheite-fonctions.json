@@ -986,6 +986,7 @@
    "depuis": "migration-141-agent-envoi-unique.sql",
    "avant": "update agent_conversations set reponse_le = null, reponse_par = null where id = '{A.agent_conversations}'"
   },
+  "noter_telechargement_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select noter_telechargement_releve_fiduciaire('{A.fiduciaire_releves}')", "attendu": "refus", "temoin": "agit", "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207, relecture R405-02)"},
   "preparer_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select preparer_releve_fiduciaire('{A.entite}', '{A.partenaires}', '2026-11-01')", "attendu": "refus", "temoin": "agit", "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"},
   "prochain_numero_ref": {
    "appel": "select prochain_numero_ref('{A.entite}', 2026, 900)",
@@ -1341,6 +1342,13 @@
    "attendu": "refus",
    "temoin": "agit",
    "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_import_remplacer": {
+   "appel": "select banque_import_remplacer('{A.banque_imports}', '{A.banque_imports.2}')",
+   "avant": "update banque_imports n set entite_id = a.entite_id, compte_id = a.compte_id, periode = a.periode, empreinte = repeat('b', 64), statut = 'annule', annule_le = null from banque_imports a where a.id = '{A.banque_imports}' and n.id = '{A.banque_imports.2}'",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de l'ancien relevé, vérifié avant tout (migrations 200 à 206) ; « avant » prépare le second relevé du même mois mis à l'écart"
   },
   "banque_peut": {
    "appel": "select banque_peut('{A.entite}', 'banque.voir')",

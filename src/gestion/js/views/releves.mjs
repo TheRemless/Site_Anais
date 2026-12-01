@@ -1,9 +1,10 @@
 // Relevés mensuels par partenaire (migration 207) : un document par partenaire et par mois de service, pour la fiduciaire, à la place d'une
 // pile de factures. Les factures individuelles continuent d'exister, le relevé les cite. Réservé à « fiduciaire.gerer » et « partenaires.nets ».
 // Un mois : #/fiduciaire/releves/2026-11 ; un partenaire : #/fiduciaire/releves/2026-11/<partenaire>.
-import { etat, peut, reglages, entiteActive } from "../etat.mjs";
+import { etat, peut, reglages, entiteActive, voitToutDans } from "../etat.mjs";
 import { h, modal, toast, confirmer } from "../ui.mjs";
-import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
+import { formatMontant, formatDate } from "../calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { MANQUE } from "../fiduciaire-textes.mjs";
 import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves } from "../releves-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
@@ -48,13 +49,14 @@ export async function vueReleves(moisUrl, cleUrl) {
     racine.replaceChildren(titre, vide(t, texte, h("a", { class: "bouton secondaire", href: "#/fiduciaire" }, tr("Ouvrir l'écran Fiduciaire"))));
     return racine;
   };
-  if (!peutVoirReleves(peut)) return bloquer(tr("Accès réservé"), tr("Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets."));
+  if (!peutVoirReleves(peut, { voitTout: voitToutDans(etat.entiteId), reglages: reglages() })) return bloquer(tr("Accès réservé"), tr("Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets, sur tous les dossiers d'une entreprise qui a l'écran Fiduciaire."));
   if (!relevesAllumes(reglages())) return bloquer(tr("Relevés éteints"), tr("Allumez-les dans les réglages en bas de l'écran Fiduciaire."));
 
   const entiteId = etat.entiteId;
   const devise = reglages().devise || (etat.db.reglages || {}).devise || "";
-  // Sans mois dans l'adresse : le mois qui vient de finir, celui qu'on envoie à la fiduciaire.
-  const courant = aujourdhui().slice(0, 7);
+  // Sans mois dans l'adresse : le mois qui vient de finir, celui qu'on envoie à la fiduciaire. Le jour de l'organisation, comme la base
+  // (jour_organisation), pas celui de l'appareil (relecture R405-06).
+  const courant = jourLocal().slice(0, 7);
   const mois = /^\d{4}-(0[1-9]|1[0-2])$/.test(moisUrl || "") ? moisUrl : moisVoisin(courant, -1);
   const cle = cleUrl ? decodeURIComponent(cleUrl) : null;
   const lien = (m, c = null) => `#/fiduciaire/releves/${m}${c ? `/${encodeURIComponent(c)}` : ""}`;
@@ -128,6 +130,11 @@ export async function vueReleves(moisUrl, cleUrl) {
     await charger();
     return etatEcran.releves;
   };
+  // Une version qui sort de l'outil (téléchargée ou partagée) peut partir par e-mail : la base la garde telle quelle, « préparer » en
+  // créera une nouvelle (relecture R405-02). Noté avant de sortir le fichier.
+  const noterTelecharges = async (versions) => {
+    for (const v of versions) if (!v.envoye_le && !v.telecharge_le) await etat.store.releveNoterTelechargement(v.id);
+  };
   const precedenteDe = (versions, v) => versions.filter((x) => x.envoye_le && x.version < v.version).sort((a, b) => b.version - a.version)[0] || null;
   const nomFichier = (r, v) => `statement-${mois}-${fichierSur(r.nom)}-v${v.version}`;
 
@@ -139,6 +146,7 @@ export async function vueReleves(moisUrl, cleUrl) {
       if (!frais) throw new Error(tr("Rien à mettre sur ce relevé"));
       const v = ancienne || (await versionAJour(frais));
       const { blob, nom } = await fabriquerPdfReleves({ releves: [{ version: v, precedente: precedenteDe(frais.versions, v) }] }, nomFichier(frais, v));
+      await noterTelecharges([v]);
       await sortir(new File([blob], nom, { type: "application/pdf" }), partage);
     });
   }
@@ -157,6 +165,7 @@ export async function vueReleves(moisUrl, cleUrl) {
       const emetteur = releves[0].version.contenu.emetteur;
       const sans = etatEcran.releves.find((r) => !r.cle);
       const { blob, nom } = await fabriquerPdfReleves({ synthese: { mois, emetteur, devise, releves, sansPartenaire: sans ? sans.brutes : [] }, releves }, `statements-${mois}-${entiteActive().slug}`);
+      await noterTelecharges(releves.map((x) => x.version));
       await sortir(new File([blob], nom, { type: "application/pdf" }), partage);
     });
   }
@@ -178,7 +187,8 @@ export async function vueReleves(moisUrl, cleUrl) {
 
   // ---- Envoi ------------------------------------------------------------------------------------------------------
   function marquer(liste) {
-    const champDate = h("input", { type: "date", id: "rel-date-envoi", value: aujourdhui(), max: aujourdhui() });
+    const jour = jourLocal();
+    const champDate = h("input", { type: "date", id: "rel-date-envoi", value: jour, max: jour });
     const fermer = modal(
       tr("Marquer envoyé à la fiduciaire"),
       h(
@@ -242,7 +252,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     const prets = avec.filter(aEnvoyer);
     const modifies = avec.filter((r) => r.etat.code === "modifie").length;
     const total = totauxDuMois(liste);
-    if (!liste.length) return [vide(tr("Aucun service en {mois}", { mois: nomMois(mois) }), tr("Les relevés suivent la date du service. Choisissez un autre mois."))];
+    if (!liste.length) return [vide(tr("Aucun service en {mois}", { mois: nomMois(mois) }), tr("Les relevés suivent la date du service (sans date : la première facture, sinon le paiement). Choisissez un autre mois."))];
     const rangee = (r) =>
       h(
         r.cle ? "a" : "div",
@@ -361,7 +371,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     const r = cle ? etatEcran.releves.find((x) => x.cle === cle) : null;
     const corps = cle && r ? vuePartenaire(r) : vueMois();
     racine.setAttribute("aria-busy", etatEcran.occupe ? "true" : "false");
-    racine.replaceChildren(...[titre, ongletsFiduciaire("releves"), r ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service.", { mois: moisEn(mois) }))].filter(Boolean));
+    racine.replaceChildren(...[titre, ongletsFiduciaire("releves"), r ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service ; un service sans date suit sa première facture, sinon son paiement.", { mois: moisEn(mois) }))].filter(Boolean));
   }
 
   let pret;

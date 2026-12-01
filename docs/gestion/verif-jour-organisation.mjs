@@ -415,13 +415,13 @@ const INSTANT_RAISONS = {
 const INSTANT = {
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
-  banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
+  banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
   banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   agent_conversation_libre: "verrou", agent_reponses_en_cours: "verrou", archiver_document: "purge", archiver_dossier: "purge", archiver_nets_document: "purge",
   brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",
   noter_agent_message: "verrou", noter_assistant_retouche: "horodatage", noter_hotel_lieu: "horodatage", noter_temps_trajet: "horodatage",
-  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
+  partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", noter_telechargement_releve_fiduciaire: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
   proteger_client_corbeille: "purge", purger_agent_apprentissages: "purge", purger_agent_conversations: "purge", purger_agent_fichiers: "purge",
   purger_assistant_journal: "purge", purger_assistant_retouches: "purge", purger_google_agent: "purge", purger_rappels_h1: "purge", purger_rappels_suivi: "purge",
   purger_whatsapp: "purge", purger_whatsapp_propositions: "purge", regler_plafond_assistant: "horodatage", remplacer_agent_conversation: "verrou",

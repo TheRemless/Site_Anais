@@ -18,7 +18,7 @@ import { lireContexteEntite, jourLocal } from "../_socle/contexte.js";
 import { debutMois, plafondRetenu, reprise } from "../assistant/budget.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
-import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
+import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
 import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
 
@@ -43,6 +43,17 @@ function entetes(req: Request) {
 const depuisBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const versMontant = (c: number | null) => (c === null ? null : c / 100);
+// Lecture PostgREST page par page (1000 lignes au plus par réponse) jusqu'à `plafond` lignes : `requete` refait la requête, triée (relecture R407-10).
+async function toutLire(requete: () => any, plafond = 20000): Promise<{ data: any[]; error: any }> {
+  const data: any[] = [];
+  for (let de = 0; de < plafond; de += 1000) {
+    const r = await requete().range(de, Math.min(de + 999, plafond - 1));
+    if (r.error) return { data, error: r.error };
+    data.push(...(r.data || []));
+    if ((r.data || []).length < 1000) break;
+  }
+  return { data, error: null };
+}
 const chiffresDe = (v: unknown): string => {
   if (v === null || v === undefined) return "";
   if (typeof v === "string" || typeof v === "number") return String(v).replace(/\D/g, "");
@@ -210,7 +221,8 @@ Deno.serve(async (req) => {
     const [meme, avant, connus] = await Promise.all([
       admin.from("banque_imports").select("id, importe_le").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", releve.periode).eq("statut", "garde").maybeSingle(),
       admin.from("banque_imports").select("periode, solde_fin").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", moisPrecedent(releve.periode)).eq("statut", "garde").maybeSingle(),
-      admin.from("banque_mouvements").select("empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).gte("date", `${moisPrecedent(releve.periode)}-01`),
+      // Seulement les jours du fichier (une empreinte commence par la date), page par page.
+      toutLire(() => admin.from("banque_mouvements").select("id, empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).in("date", [...new Set(releve.mouvements.map((m: any) => m.date))]).order("id")),
     ]);
     if (meme.error || avant.error || connus.error) return { erreur: "base", statut: 500 };
     const controles = controlerReleve(releve, {
@@ -272,14 +284,12 @@ Deno.serve(async (req) => {
       return json({ erreur: "base" }, 500);
     }
     if (remplace) {
-      const an = await sb.rpc("banque_import_annuler", { p_import: r.dejaImporte.id });
+      // Une seule transaction (relecture R407-09) : l'ancien annulé avec ses dépenses créées, le nouveau gardé, l'ancien marqué remplacé.
+      const an = await sb.rpc("banque_import_remplacer", { p_ancien: r.dejaImporte.id, p_nouveau: imp.data.id });
       if (an.error) {
         await retirerNouveau();
         return json({ erreur: "base" }, 500);
       }
-      const bascule = await admin.from("banque_imports").update({ statut: "garde" }).eq("id", imp.data.id).eq("organisation_id", compte.organisation_id);
-      if (bascule.error) return json({ erreur: "base" }, 500);
-      await admin.from("banque_imports").update({ statut: "remplace", remplace_par: imp.data.id }).eq("id", r.dejaImporte.id).eq("organisation_id", compte.organisation_id);
     }
     const regles = await proposer(imp.data.id, false);
     return json({ ok: true, import_id: imp.data.id, ...apercu(r), propositions: regles.propositions });
@@ -302,22 +312,22 @@ Deno.serve(async (req) => {
     const idsEntites = (ents.data || []).map((e: any) => e.id);
     const [mv, pai, nets, connues, cats, prives, reps, deja, refusees] = await Promise.all([
       sb.from("banque_mouvements").select("id, rang, date, heure, code, description, montant, contrepartie, frais_de").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "a_expliquer").order("rang"),
-      sb.from("paiements").select("id, entite_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).limit(2000),
-      sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).limit(3000),
+      toutLire(() => sb.from("paiements").select("id, entite_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).order("id"), 2000),
+      toutLire(() => sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).order("id"), 3000),
       sb.from("banque_contreparties").select("banque, compte, nom_cle, nom, genre, client_id, partenaire_id, categorie, libelle").eq("organisation_id", compte.organisation_id),
       sb.from("banque_categories").select("cle, libelle").eq("organisation_id", compte.organisation_id).eq("actif", true).order("ordre"),
       sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
       // Clé de service : les montants déjà validés comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
-      admin.from("banque_rapprochements").select("cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id),
+      toutLire(() => admin.from("banque_rapprochements").select("id, cible, cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id).order("id"), 50000),
       // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
       sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
     ]);
     const erreurs = [mv, pai, connues, cats, deja, refusees].find((x) => x.error);
     if (erreurs) return { erreur: "base", statut: 500 };
     const nomEnt = new Map((ents.data || []).map((e: any) => [e.id, e.nom]));
-    const dejaMap = new Map<string, number>();
-    for (const d of deja.data || []) dejaMap.set(d.cible_id, (dejaMap.get(d.cible_id) || 0) + Math.round(Number(d.montant) * 100));
+    // Par sorte et fiche : un net et une commission partagent l'identifiant de reservations_nets (relecture R407-04).
+    const dejaMap = dejaRapproche(deja.data || []);
     // Sans le droit des nets dans une entreprise, ses nets ne se lisent pas (RLS) : la liste est simplement plus courte.
     const lesNets = nets.error ? [] : nets.data || [];
     const candidats = preparerCandidats({

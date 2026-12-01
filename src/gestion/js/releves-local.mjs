@@ -30,6 +30,11 @@ export function releveLignesLocales(data, ctx, entiteId, mois) {
     const c = data.clients.find((x) => x.id === d.client_id) || {};
     return [r.id, { r, p, d, annule: !!d.annule || r.statut === "annule", client: initiales(c.prenom, c.nom) }];
   }));
+  // Le jour qui range un service : sa date ; sans date, sa première facture, sinon son net payé, sinon sa commission reçue (R405-01).
+  const facturesDe = (id) => (data.fiduciaire_factures || []).filter((x) => x.entite_id === entiteId && x.reservation_id === id).map((x) => x.date_facture).filter(Boolean).sort();
+  const netDe = (id) => data.reservations_nets.find((x) => x.reservation_id === id) || {};
+  const jourDe = (r) => r.date_service || facturesDe(r.id)[0] || nul(netDe(r.id).paye_le) || nul(netDe(r.id).commission_recue_le) || null;
+  for (const s of services.values()) s.jour = jourDe(s.r);
   const groupes = new Map();
   for (const f of (data.fiduciaire_factures || []).filter((x) => x.entite_id === entiteId).sort((a, b) => String(a.date_facture).localeCompare(String(b.date_facture)) || String(a.created_at).localeCompare(String(b.created_at)) || String(a.numero).localeCompare(String(b.numero)))) {
     const s = services.get(f.reservation_id);
@@ -41,15 +46,15 @@ export function releveLignesLocales(data, ctx, entiteId, mois) {
     groupes.set(k, g);
   }
   const lignes = [];
-  for (const { r, p, d, annule, client } of services.values()) {
-    if (!dansMois(r.date_service)) continue;
+  for (const { r, p, d, annule, client, jour } of services.values()) {
+    if (!dansMois(jour)) continue;
     const n = data.reservations_nets.find((x) => x.reservation_id === r.id) || {};
     const g = p ? groupes.get(`${r.id}|${p.id}`) : null;
     if (annule && !g && !Number(n.net_paye) && !Number(n.commission_recue)) continue;
     const paiements = data.paiements.filter((x) => x.dossier_id === r.dossier_id);
     const rs = d.id ? ctx.resumeDe(d) : null;
     lignes.push({
-      tri: [p ? p.id : "", r.date_service, d.ref || "", r.id],
+      tri: [p ? p.id : "", jour, d.ref || "", r.id],
       l: {
         cle: p ? p.id : "", partenaire: p ? p.nom : "", adresse: p ? ((p.contact || {}).adresse || "") : "", reservation_id: r.id,
         origine: "service", dossier: d.ref || "", client, libelle: r.libelle, date_service: r.date_service,
@@ -64,14 +69,14 @@ export function releveLignesLocales(data, ctx, entiteId, mois) {
   }
   for (const g of groupes.values()) {
     const s = services.get(g.reservation_id);
-    const autre = s && dansMois(s.r.date_service) && !(s.p && g.cle === s.p.id);
+    const autre = s && dansMois(s.jour) && !(s.p && g.cle === s.p.id);
     const supprime = !s && dansMois(g.premiere);
     if (!autre && !supprime) continue;
     const f = g.dernier;
     const date = s ? s.r.date_service : null;
     const ref = s ? s.d.ref || "" : "";
     lignes.push({
-      tri: [g.cle, date || g.premiere, ref, g.reservation_id],
+      tri: [g.cle, (s && s.jour) || g.premiere, ref, g.reservation_id],
       l: {
         cle: g.cle, partenaire: (f.destinataire || {}).nom || "", adresse: (f.destinataire || {}).adresse || "", reservation_id: g.reservation_id,
         origine: s ? "autre" : "supprime", dossier: ref, client: s ? s.client : "", libelle: s ? s.r.libelle : f.libelle,
@@ -102,7 +107,7 @@ export function preparerReleveLocal(data, ctx, entiteId, cle, mois) {
   const lignes = lignesPartenaire(data, ctx, entiteId, cle, jour);
   const versions = versionsDe(data, entiteId, cle, jour);
   const dernier = versions[0];
-  if (dernier && dernier.envoye_le && memes(dernier.contenu.lignes, lignes)) return dernier.id;
+  if (dernier && (dernier.envoye_le || dernier.telecharge_le) && memes(dernier.contenu.lignes, lignes)) return dernier.id;
   if (!lignes.length && !versions.some((v) => v.envoye_le)) throw new Error("Rien à mettre sur ce relevé");
   const e = reg.emetteur || {};
   const contenu = {
@@ -112,11 +117,12 @@ export function preparerReleveLocal(data, ctx, entiteId, cle, mois) {
     lignes,
   };
   if (!contenu.emetteur.nom) throw new Error("L'identité de l'entreprise (Réglages, émetteur) est vide");
-  if (dernier && !dernier.envoye_le) {
+  // Une version téléchargée a pu partir par e-mail : elle reste telle quelle (R405-02).
+  if (dernier && !dernier.envoye_le && !dernier.telecharge_le) {
     Object.assign(dernier, { contenu, prepare_le: ctx.maintenant, prepare_par: ctx.utilisateurId });
     return dernier.id;
   }
-  const ligne = { id: crypto.randomUUID(), created_at: ctx.maintenant, entite_id: entiteId, partenaire_cle: cle, mois: jour, version: (dernier ? dernier.version : 0) + 1, contenu, prepare_le: ctx.maintenant, prepare_par: ctx.utilisateurId, envoye_le: null, envoye_par: null };
+  const ligne = { id: crypto.randomUUID(), created_at: ctx.maintenant, entite_id: entiteId, partenaire_cle: cle, mois: jour, version: (dernier ? dernier.version : 0) + 1, contenu, prepare_le: ctx.maintenant, prepare_par: ctx.utilisateurId, envoye_le: null, envoye_par: null, telecharge_le: null };
   data.fiduciaire_releves.push(ligne);
   return ligne.id;
 }
@@ -135,6 +141,13 @@ export function envoyerRelevesLocal(data, ctx, ids, date) {
   }
   for (const r of choisis) Object.assign(r, { envoye_le: date, envoye_par: ctx.utilisateurId });
   return choisis.length;
+}
+
+export function noterTelechargementLocal(data, ctx, id) {
+  const r = (data.fiduciaire_releves || []).find((x) => x.id === id);
+  if (!r) throw new Error("Droit insuffisant");
+  exiger(ctx, r.entite_id);
+  if (!r.envoye_le && !r.telecharge_le) r.telecharge_le = ctx.maintenant;
 }
 
 export function retirerEnvoiLocal(data, ctx, id) {

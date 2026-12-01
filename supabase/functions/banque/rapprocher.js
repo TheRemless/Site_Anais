@@ -16,6 +16,10 @@ export const PRIX = {
 };
 export const MAX_MOUVEMENTS_IA = 300;
 export const MAX_CANDIDATS = 600;
+// Le lot « Valider les propositions sûres » prend les propositions à partir de SEUIL_SUR (banque-calc.mjs, lotsSurs). Une proposition de
+// l'IA reste en dessous : elle se valide une par une, après lecture (relecture R407-07).
+export const SEUIL_SUR = 80;
+export const CONFIANCE_IA_MAX = SEUIL_SUR - 1;
 
 // Ce qu'une part peut expliquer, et dans quel sens (entrée d'argent ou sortie).
 export const TYPES = {
@@ -46,27 +50,38 @@ const majuscules = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "
 // paiements : { id, entite_id, entreprise, date, montant, moyen, dossier, client, client_id }
 // nets      : { id, entite_id, entreprise, partenaire, partenaire_id, prestation, dossier, date_service, net_prevu, net_paye, paye_le }
 // commissions : { id, entite_id, entreprise, partenaire, partenaire_id, prestation, dossier, date_service, commission_prevue, commission_recue, commission_recue_le }
-// deja : Map cible_id → montant déjà validé (centièmes).
+// deja : Map cleCible(sorte, cible_id) → montant déjà validé (centièmes), faite par dejaRapproche.
+// Un net et une commission partagent l'identifiant de reservations_nets : la clé porte la sorte (relecture R407-04).
+export const cleCible = (sorte, id) => `${sorte}:${id}`;
+export function dejaRapproche(lignes = []) {
+  const deja = new Map();
+  for (const d of lignes) {
+    if (!d || !d.cible_id) continue;
+    const k = cleCible(d.cible, d.cible_id);
+    deja.set(k, (deja.get(k) || 0) + c2(d.montant));
+  }
+  return deja;
+}
 export function preparerCandidats({ paiements = [], nets = [], commissions = [], deja = new Map() }) {
-  const reste = (id, total) => total - (deja.get(id) || 0);
+  const reste = (cle, total) => total - (deja.get(cle) || 0);
   const P = paiements
     .filter((p) => c2(p.montant) > 0)
-    .map((p) => ({ ...p, montantC: c2(p.montant) }))
-    .map((p) => ({ ...p, libreC: reste(p.id, p.montantC) }))
+    .map((p) => ({ ...p, cle: cleCible("paiement", p.id), montantC: c2(p.montant) }))
+    .map((p) => ({ ...p, libreC: reste(p.cle, p.montantC) }))
     .filter((p) => p.libreC > 0)
     .slice(0, MAX_CANDIDATS)
     .map((p, i) => ({ ...p, ref: `P${i + 1}` }));
   const N = nets
-    .map((n) => ({ ...n, montantC: c2(n.net_paye ?? n.net_prevu ?? 0) }))
+    .map((n) => ({ ...n, cle: cleCible("net", n.id), montantC: c2(n.net_paye ?? n.net_prevu ?? 0) }))
     .filter((n) => n.montantC > 0)
-    .map((n) => ({ ...n, libreC: reste(n.id, n.montantC) }))
+    .map((n) => ({ ...n, libreC: reste(n.cle, n.montantC) }))
     .filter((n) => n.libreC > 0)
     .slice(0, MAX_CANDIDATS)
     .map((n, i) => ({ ...n, ref: `N${i + 1}` }));
   const C = commissions
-    .map((c) => ({ ...c, montantC: c2(c.commission_recue ?? c.commission_prevue ?? 0) }))
+    .map((c) => ({ ...c, cle: cleCible("commission", c.id), montantC: c2(c.commission_recue ?? c.commission_prevue ?? 0) }))
     .filter((c) => c.montantC > 0)
-    .map((c) => ({ ...c, libreC: reste(c.id, c.montantC) }))
+    .map((c) => ({ ...c, libreC: reste(c.cle, c.montantC) }))
     .filter((c) => c.libreC > 0)
     .slice(0, MAX_CANDIDATS)
     .map((c, i) => ({ ...c, ref: `C${i + 1}` }));
@@ -95,8 +110,8 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
   const propositions = [];
   const restants = [];
   const utilise = new Map();
-  const libre = (x) => x.libreC - (utilise.get(x.id) || 0);
-  const prendre = (x, n) => utilise.set(x.id, (utilise.get(x.id) || 0) + n);
+  const libre = (x) => x.libreC - (utilise.get(x.cle) || 0);
+  const prendre = (x, n) => utilise.set(x.cle, (utilise.get(x.cle) || 0) + n);
   const cat = (cle) => categories.some((c) => c.cle === cle);
   for (const m of mouvements) {
     const montantC = c2(m.montant);
@@ -257,10 +272,27 @@ Questions :
 - Dans une question comme dans une raison, désigne un mouvement par sa date et son montant ; ne cite ni nom de client ni nom de partenaire.
 - Pas de question sur un mouvement déjà proposé avec une confiance de 80 ou plus.`;
 
+// Pour la description brute, quand la contrepartie n'a pas été lue (relectures R407-06 et R409-09) : les suites de sept chiffres ou plus
+// et les numéros de compte à tirets (123-4-56789-0) ne partent pas en entier, ni un numéro de carte en quatre groupes de quatre ; restent
+// les quatre derniers chiffres d'un long numéro, les deux derniers d'un court. Une date AAAA-MM-JJ et un montant à groupes de trois
+// chiffres (« 1 250 000 ») restent intacts.
+const finMasquee = (x) => {
+  const c = chiffres(x);
+  return `…${c.slice(c.length >= 10 ? -4 : -2)}`;
+};
+export const masquerNumeros = (texte) =>
+  String(texte ?? "")
+    .replace(/\b\d{4}(?: \d{4}){3}\b/g, finMasquee)
+    .replace(/\d+(?:-\d+)*/g, (x) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return x;
+      const c = chiffres(x);
+      return (x.includes("-") ? c.length >= 6 : c.length >= 7) ? finMasquee(x) : x;
+    });
+
 const ligneMouvement = (m) => {
   const cp = m.contrepartie || {};
   const qui = [cp.banque && `banque ${cp.banque}`, finCompte(cp.compte) && `compte ${finCompte(cp.compte)}`, cp.nom && `nom « ${cp.nom} »`, cp.reference && `réf. ${cp.reference.slice(-6)}`].filter(Boolean).join(", ");
-  return `${m.ref} | ${m.date} ${m.heure || ""} | ${m.montant > 0 ? "+" : ""}${Number(m.montant).toFixed(2)} | ${m.code || ""} | ${qui || m.description || "—"}`;
+  return `${m.ref} | ${m.date} ${m.heure || ""} | ${m.montant > 0 ? "+" : ""}${Number(m.montant).toFixed(2)} | ${m.code || ""} | ${qui || masquerNumeros(m.description) || "—"}`;
 };
 
 // Le prompt : système fixe (mis en cache), puis les données du mois.
@@ -308,7 +340,7 @@ export function validerRapprochement(valeur, { mouvements, candidats, categories
   if (!valeur || !Array.isArray(valeur.propositions) || !Array.isArray(valeur.questions)) return { propositions, questions, ecartes: [{ raison: "forme" }] };
   const parRef = new Map(mouvements.map((m) => [m.ref, m]));
   const pris = new Map(utilise);
-  const libre = (x) => x.libreC - (pris.get(x.id) || 0);
+  const libre = (x) => x.libreC - (pris.get(x.cle) || 0);
   const vus = new Set();
   for (const p of valeur.propositions) {
     const m = parRef.get(p && p.mouvement);
@@ -330,9 +362,9 @@ export function validerRapprochement(valeur, { mouvements, candidats, categories
       else if (t.liste) {
         const cible = candidats.parRef.get(String(part.cible || ""));
         if (!cible || !cible.ref.startsWith(t.liste)) faute ||= "cible";
-        else if (montantC > libre(cible) - (prisIci.get(cible.id) || 0)) faute ||= "cible_deja_prise";
+        else if (montantC > libre(cible) - (prisIci.get(cible.cle) || 0)) faute ||= "cible_deja_prise";
         else {
-          prisIci.set(cible.id, (prisIci.get(cible.id) || 0) + montantC);
+          prisIci.set(cible.cle, (prisIci.get(cible.cle) || 0) + montantC);
           parts.push({ type: part.type, cible_id: cible.id, cible_entite_id: cible.entite_id, montant: montantC / 100, categorie: "", libelle: libellePart(part.type, cible) });
         }
       } else if (part.type === "depense") {
@@ -360,7 +392,7 @@ export function validerRapprochement(valeur, { mouvements, candidats, categories
       mouvement_id: m.id,
       parts,
       apprendre,
-      confiance: Math.max(0, Math.min(100, Math.round(Number(p.confiance) || 0))),
+      confiance: Math.max(0, Math.min(CONFIANCE_IA_MAX, Math.round(Number(p.confiance) || 0))),
       raison: String(p.raison || "").replace(/\d{8,}/g, "…").slice(0, 400),
       origine: "ia",
     });

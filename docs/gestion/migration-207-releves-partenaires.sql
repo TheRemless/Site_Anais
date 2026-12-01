@@ -10,6 +10,10 @@
 --   * Un relevé a des versions. La version envoyée est figée : un avoir ou un net corrigé ensuite ne la modifie pas, l'outil montre l'écart et
 --     une nouvelle version se prépare à côté.
 --   * Le relevé contient les nets : droits « fiduciaire.gerer » ET « partenaires.nets », et vue de tous les dossiers de l'entreprise.
+--   * Une version téléchargée ou partagée (telecharge_le, noté par l'outil) ne se réécrit plus : « préparer » en crée une nouvelle si les
+--     chiffres ont changé, pour que la version marquée envoyée reste le PDF parti (relecture R405-02).
+--   * Un service sans date est rangé au mois de sa première facture, sinon au mois de son paiement (net payé, sinon commission reçue)
+--     (décision de Jérémy, relecture R405-01).
 
 begin;
 
@@ -34,8 +38,10 @@ create table if not exists fiduciaire_releves (
   prepare_par uuid default auth.uid(),
   envoye_le date,
   envoye_par uuid,
+  telecharge_le timestamptz,
   unique (entite_id, partenaire_cle, mois, version)
 );
+alter table fiduciaire_releves add column if not exists telecharge_le timestamptz;
 create index if not exists fiduciaire_releves_mois on fiduciaire_releves (entite_id, mois);
 
 -- Une version envoyée est figée : seule la mention d'envoi peut se retirer.
@@ -67,6 +73,7 @@ create policy "lire les releves fiduciaire" on fiduciaire_releves for select to 
 --   service     : un service du mois, avec ce que son prestataire actuel a comme factures ; un service annulé sans argent ni facture est omis ;
 --   autre       : un prestataire qui n'est plus celui du service, encore porteur de factures sur ce service ;
 --   supprime    : des factures d'un service supprimé, rangées au mois de la première (la date du service n'existe plus).
+-- Le mois d'un service est celui de sa date ; sans date, celui de sa première facture, sinon de son net payé, sinon de sa commission reçue.
 -- Mêmes règles que releveLignesLocales() dans src/gestion/js/releves-local.mjs.
 create or replace function fiduciaire_releve_lignes(p_entite uuid, p_mois date) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -81,11 +88,16 @@ begin
     select r.id, r.libelle, r.date_service, r.statut, coalesce(r.paye_sur_place, false) as sur_place, r.montant_vente, r.dossier_id,
            p.id as pid, p.nom as pnom, coalesce(p.contact->>'adresse', '') as padresse,
            d.ref, coalesce(d.annule, false) or r.statut = 'annule' as annule,
-           fiduciaire_initiales(c.prenom) || fiduciaire_initiales(c.nom) as client
+           fiduciaire_initiales(c.prenom) || fiduciaire_initiales(c.nom) as client,
+           -- Le jour qui range le service dans un mois (relecture R405-01).
+           coalesce(r.date_service,
+                    (select min(f.date_facture) from fiduciaire_factures f where f.reservation_id = r.id and f.entite_id = p_entite),
+                    n0.paye_le, n0.commission_recue_le) as jour
     from reservations r
       left join partenaires p on p.id = r.partenaire_id and p.entite_id = r.entite_id
       left join dossiers d on d.id = r.dossier_id
       left join clients c on c.id = d.client_id
+      left join reservations_nets n0 on n0.reservation_id = r.id
     where r.entite_id = p_entite
   ), fac as (
     select f.reservation_id,
@@ -100,7 +112,7 @@ begin
            (array_agg(destinataire order by created_at desc))[1] as dest
     from fac group by reservation_id, cle
   ), lignes as (
-    select coalesce(s.pid::text, '') as cle, coalesce(s.date_service, debut) as tri, coalesce(s.ref, '') as ref, s.id as res,
+    select coalesce(s.pid::text, '') as cle, coalesce(s.jour, debut) as tri, coalesce(s.ref, '') as ref, s.id as res,
            jsonb_build_object(
              'cle', coalesce(s.pid::text, ''), 'partenaire', coalesce(s.pnom, ''), 'adresse', coalesce(s.padresse, ''), 'reservation_id', s.id,
              'origine', 'service', 'dossier', coalesce(s.ref, ''), 'client', coalesce(s.client, ''), 'libelle', s.libelle, 'date_service', s.date_service,
@@ -117,16 +129,16 @@ begin
       left join reservations_nets n on n.reservation_id = s.id
       left join dossiers_resume rs on rs.dossier_id = s.dossier_id
       left join groupes g on g.reservation_id = s.id and g.cle = s.pid::text
-    where s.date_service >= debut and s.date_service < fin
+    where s.jour >= debut and s.jour < fin
       and (not s.annule or g.factures is not null or coalesce(n.net_paye, 0) <> 0 or coalesce(n.commission_recue, 0) <> 0)
     union all
-    select g.cle, coalesce(s.date_service, g.premiere), coalesce(s.ref, ''), g.reservation_id,
+    select g.cle, coalesce(s.jour, g.premiere), coalesce(s.ref, ''), g.reservation_id,
            jsonb_build_object(
              'cle', g.cle, 'partenaire', coalesce(g.dest->>'nom', ''), 'adresse', coalesce(g.dest->>'adresse', ''), 'reservation_id', g.reservation_id,
              'origine', case when s.id is null then 'supprime' else 'autre' end, 'dossier', coalesce(s.ref, ''), 'client', coalesce(s.client, ''),
              'libelle', coalesce(s.libelle, g.libelle), 'date_service', s.date_service, 'sur_place', g.cas = 'sur_place', 'factures', g.factures)
     from groupes g left join serv s on s.id = g.reservation_id
-    where (s.id is not null and s.date_service >= debut and s.date_service < fin and g.cle is distinct from s.pid::text)
+    where (s.id is not null and s.jour >= debut and s.jour < fin and g.cle is distinct from s.pid::text)
        or (s.id is null and g.premiere >= debut and g.premiere < fin)
   )
   select coalesce(jsonb_agg(l order by cle, tri, ref, res), '[]'::jsonb) into sortie from lignes;
@@ -145,8 +157,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function fiduciaire_releve_partenaire(uuid, text, date) from public, anon, authenticated;
 
--- Préparer : copie les lignes du moment. Une version pas encore envoyée est remplacée ; après un envoi, une nouvelle version naît seulement
--- si quelque chose a changé (sinon la version envoyée est rendue telle quelle).
+-- Préparer : copie les lignes du moment. Une version ni envoyée ni téléchargée est remplacée ; après un envoi ou un téléchargement, une
+-- nouvelle version naît seulement si quelque chose a changé (sinon cette version est rendue telle quelle).
 create or replace function preparer_releve_fiduciaire(p_entite uuid, p_partenaire text, p_mois date) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare
@@ -166,14 +178,15 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(p_entite::text || p_partenaire || jour::text, 207));
   lignes := fiduciaire_releve_partenaire(p_entite, p_partenaire, jour);
   select * into dernier from fiduciaire_releves where entite_id = p_entite and partenaire_cle = p_partenaire and mois = jour order by version desc limit 1;
-  if dernier.envoye_le is not null and dernier.contenu->'lignes' = lignes then return dernier.id; end if;
+  if (dernier.envoye_le is not null or dernier.telecharge_le is not null) and dernier.contenu->'lignes' = lignes then return dernier.id; end if;
   if jsonb_array_length(lignes) = 0 and not exists (select 1 from fiduciaire_releves where entite_id = p_entite and partenaire_cle = p_partenaire and mois = jour and envoye_le is not null) then
     raise exception 'Rien à mettre sur ce relevé';
   end if;
   emet := fiduciaire_emetteur(p_entite);
   qui := case when jsonb_array_length(lignes) > 0 then jsonb_build_object('nom', lignes->0->>'partenaire', 'adresse', lignes->0->>'adresse') else dernier.contenu->'partenaire' end;
   tout := jsonb_build_object('partenaire', qui, 'emetteur', emet->'emetteur', 'devise', emet->>'devise', 'lignes', lignes);
-  if dernier.id is not null and dernier.envoye_le is null then
+  -- Une version téléchargée a pu partir par e-mail : elle reste telle quelle (relecture R405-02).
+  if dernier.id is not null and dernier.envoye_le is null and dernier.telecharge_le is null then
     update fiduciaire_releves set contenu = tout, prepare_le = now(), prepare_par = auth.uid() where id = dernier.id;
     return dernier.id;
   end if;
@@ -184,6 +197,20 @@ end
 $$;
 revoke all on function preparer_releve_fiduciaire(uuid, text, date) from public, anon;
 grant execute on function preparer_releve_fiduciaire(uuid, text, date) to authenticated;
+
+-- Noter qu'une version a été téléchargée ou partagée (l'outil l'appelle au moment de sortir le PDF). Une version envoyée n'est pas touchée.
+create or replace function noter_telechargement_releve_fiduciaire(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  r fiduciaire_releves;
+begin
+  select * into r from fiduciaire_releves where id = p_id for update;
+  if not found or not fiduciaire_releve_voit(r.entite_id) then raise exception 'Droit insuffisant' using errcode = '42501'; end if;
+  if r.envoye_le is null and r.telecharge_le is null then update fiduciaire_releves set telecharge_le = now() where id = p_id; end if;
+end
+$$;
+revoke all on function noter_telechargement_releve_fiduciaire(uuid) from public, anon;
+grant execute on function noter_telechargement_releve_fiduciaire(uuid) to authenticated;
 
 -- Marquer envoyé : seulement la dernière version, et seulement si elle dit encore la même chose que la base. Tout ou rien.
 create or replace function envoyer_releves_fiduciaire(p_ids uuid[], p_date date) returns integer

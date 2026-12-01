@@ -43,7 +43,11 @@ create table if not exists banque_depenses (
   piece jsonb check (piece is null or (jsonb_typeof(piece) = 'object' and pg_column_size(piece) <= 1024)),
   annule_le timestamptz
 );
+-- Le rapprochement qui a créé la dépense à sa validation (migration 206) : annuler ou remplacer le relevé annule aussi la dépense, sans
+-- quoi revalider le nouveau relevé la créerait une seconde fois. Vide pour une dépense saisie à la main.
+alter table banque_depenses add column if not exists rapprochement_id uuid;
 create index if not exists banque_depenses_entite on banque_depenses (entite_id, date desc);
+create index if not exists banque_depenses_rapprochement on banque_depenses (rapprochement_id) where rapprochement_id is not null;
 
 alter table banque_categories enable row level security;
 alter table banque_depenses enable row level security;

@@ -5,7 +5,8 @@
 // #/salaires/reglages.
 import { etat, entiteActive, peut, enregistrerReglages, naviguer } from "../etat.mjs";
 import { h, vider, toast, modal, confirmer, champ, saisie, erreurChamp, focusPremiereErreur, barreAction, squelette, icone } from "../ui.mjs";
-import { aujourdhui, formatDate, formatMontant } from "../calc.mjs";
+import { formatDate, formatMontant } from "../calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
 import { vide, apercuA4 } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
@@ -223,7 +224,8 @@ function ecranNouvelle({ employes, fiches, ent }, params) {
   if (!proposes.length) return [retour("#/salaires", tr("Fiches")), vide(tr("Aucun salarié en activité"), tr("Ajoutez la personne salariée, puis revenez créer sa fiche."), h("a", { class: "bouton principal", href: "#/salaires/salarie/nouveau" }, tr("Ajouter un salarié")))];
 
   const regl = reglagesSalaires(etat.db.reglages);
-  const jour = aujourdhui();
+  // Le jour de l'organisation, celui que la base contrôle (jour_organisation), pas celui de l'appareil (relecture R406-02).
+  const jour = jourLocal();
   const recente = (idEmploye) => fiches.filter((f) => f.statut === "emise" && (!idEmploye || f.employe_id === idEmploye)).sort((a, b) => b.date_paiement.localeCompare(a.date_paiement))[0];
   const depart = remplacee?.employe_id || demande || (proposes.length === 1 ? proposes[0].id : "");
   const modele = remplacee || recente(depart);

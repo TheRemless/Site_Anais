@@ -44,11 +44,17 @@ export function lireFluxCfb(octets, noms = ["Workbook", "Book"]) {
     if (n >= 0xfffffffa || o >= b.length) throw new ErreurXls("format");
     return o;
   };
-  // Les secteurs de la FAT : 109 dans l'en-tête, la suite dans la chaîne DIFAT.
+  // Les secteurs de la FAT : 109 dans l'en-tête, la suite dans la chaîne DIFAT. Un fichier n'a pas plus de secteurs de FAT que de
+  // secteurs, et la chaîne DIFAT ne repasse jamais par le même secteur (relecture R407-11 : sans ces bornes, un en-tête fabriqué
+  // faisait tourner la boucle et grossir la liste sans fin).
+  if (nbFat > Math.ceil(b.length / tailleSecteur)) throw new ErreurXls("format");
   const secteursFat = [];
   for (let i = 0; i < 109 && secteursFat.length < nbFat; i++) secteursFat.push(u32(b, 0x4c + i * 4));
   let d = premierDifat;
+  const difatVus = new Set();
   for (let k = 0; k < nbDifat && d !== FIN_CHAINE && secteursFat.length < nbFat; k++) {
+    if (difatVus.has(d)) throw new ErreurXls("format");
+    difatVus.add(d);
     const o = secteur(d);
     const parSecteur = tailleSecteur / 4 - 1;
     for (let i = 0; i < parSecteur && secteursFat.length < nbFat; i++) secteursFat.push(u32(b, o + i * 4));

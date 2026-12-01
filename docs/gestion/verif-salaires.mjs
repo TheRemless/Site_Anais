@@ -113,7 +113,17 @@ const mois = jour.slice(0, 8) + "01";
 const fiche = async (plus = {}) => ({ id: await uuid(), entite_id: ent.ztp, employe_id: alex, periode: mois, date_paiement: jour, net: "12345.50", devise: "thb", moyen: "virement", reference: "REF-1", frais: "5",
   modele: { titre: "Salary payment voucher", attestation: "Paid.", mention: "Net only.", signature_salarie: true, afficher_compte: "masque", intrus: "non" }, employeur: { nom: "Faux" }, numero: "FAUX-1", ...plus });
 const emettre = (u, p) => comme(u, "select paie_emettre($1) id", [p]);
-const p1 = await fiche({ mouvement_bancaire_id: await uuid() });
+// Lignes de relevé du module Banque (migrations 200 à 206), écrites comme la fonction « banque » : une sortie, une entrée.
+const compteBanque = async (org, eid, numero) => (await un("insert into banque_comptes (organisation_id, entite_id, numero, devise) values ($1, $2, $3, 'THB') returning id", [org, eid, numero])).id;
+const importBanque = async (org, eid, cpt) => (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin) values ($1, $2, $3, $4, 'xls', repeat('a', 64), 0, 0) returning id", [org, eid, cpt, jour.slice(0, 7)])).id;
+let rangBanque = 0;
+const ligneBanque = async (org, eid, cpt, imp, montant) => (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, $5, $6, $7, 0, $8) returning id", [imp, cpt, org, eid, ++rangBanque, jour, montant, `e${rangBanque}`])).id;
+const CPT = await compteBanque(ORG, ent.ztp, "111-1-11111-1");
+const IMP = await importBanque(ORG, ent.ztp, CPT);
+const sortie = () => ligneBanque(ORG, ent.ztp, CPT, IMP, -12345.5);
+const CPT2 = await compteBanque(ORG2, ent2, "222-2-22222-2");
+const IMP2 = await importBanque(ORG2, ent2, CPT2);
+const p1 = await fiche({ mouvement_bancaire_id: await sortie() });
 r = await emettre("patronne", p1);
 ok(r.ok && r.rows[0].id === p1.id, "l'administratrice émet une fiche");
 const f1 = await un("select * from paie_fiches where id = $1", [p1.id]);
@@ -137,6 +147,15 @@ await db.query("update profils set organisation_id = $1, super_admin = false whe
 await membre("voisine", ent.secret, "Paie ailleurs");
 r = await emettre("voisine", await fiche({ entite_id: ent.secret, employe_id: camille, mouvement_bancaire_id: p1.mouvement_bancaire_id }));
 ok(!r.ok && /paie_refus:mouvement_ailleurs/.test(r.err) && !r.detail, "sans « voir » sur l'autre entreprise, son numéro de fiche n'est pas dit");
+// R406-04 : le mouvement cité est une sortie d'un compte de la même organisation.
+for (const [id, raison] of [[await uuid(), "identifiant inventé"], [await ligneBanque(ORG, ent.ztp, CPT, IMP, 500), "une entrée"], [await ligneBanque(ORG2, ent2, CPT2, IMP2, -500), "une autre organisation"]]) {
+  r = await emettre("patronne", await fiche({ mouvement_bancaire_id: id }));
+  ok(!r.ok && /paie_refus:mouvement\b/.test(r.err), `R406-04 : mouvement refusé (${raison}) ${r.err || ""}`);
+}
+// R409-07 : une sortie d'un relevé annulé ou remplacé ne sert pas de pièce à une fiche.
+const IMP_ANNULE = (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin, statut) values ($1, $2, $3, $4, 'xls', repeat('b', 64), 0, 0, 'annule') returning id", [ORG, ent.ztp, CPT, jour.slice(0, 7)])).id;
+r = await emettre("patronne", await fiche({ mouvement_bancaire_id: await ligneBanque(ORG, ent.ztp, CPT, IMP_ANNULE, -700) }));
+ok(!r.ok && /paie_refus:mouvement\b/.test(r.err), `R409-07 : la ligne d'un relevé annulé est refusée ${r.err || ""}`);
 for (const [plus, raison] of [[{ net: "0" }, "montant"], [{ net: "-5" }, "montant"], [{ net: "10.555" }, "montant"], [{ net: "abc" }, "saisie"], [{ frais: "-1" }, "frais"], [{ devise: "bahts" }, "devise"], [{ moyen: "troc" }, "moyen"], [{ date_paiement: "2999-01-01" }, "date"], [{ periode: mois.slice(0, 8) + "02" }, "periode"], [{ employe_id: camille }, "salarie"], [{ employe_id: ailleurs }, "salarie"], [{ note: "x".repeat(401) }, "trop_long"], [{ modele: { afficher_compte: "tout" } }, "saisie"]]) {
   r = await emettre("patronne", await fiche(plus));
   ok(!r.ok && r.err.includes(`paie_refus:${raison}`), `refusé (${raison}) : ${JSON.stringify(plus).slice(0, 50)}`);
@@ -157,6 +176,18 @@ for (const sql of ["update paie_fiches set net = 1", "delete from paie_fiches", 
 }
 r = await essaie("service_role", null, "update paie_fiches set net = 1 where id = $1", [p1.id]);
 ok(!r.ok && /paie_refus:figee/.test(r.err), "même la clé de service ne change pas une fiche émise");
+// R406-03 : une fiche ne s'efface pas, clé de service comprise ; seulement sous le réglage de session du retour 211.
+// Dans une transaction défaite ensuite : sans la correction, la fiche ne disparaît pas pour la suite du contrôle.
+let parService = null;
+await db.exec("begin");
+try { await db.exec("set local role service_role"); parService = `effacée (${(await db.query("delete from paie_fiches where id = $1", [p1.id])).affectedRows})`; } catch (e) { parService = e.message; }
+await db.exec("rollback");
+ok(/paie_refus:figee/.test(parService || ""), `R406-03 : même la clé de service n'efface pas une fiche ${parService || ""}`);
+await db.exec("begin; set local gestion.paie_effacer = 'oui'");
+let efface = null;
+try { efface = (await db.query("delete from paie_fiches where id = $1", [p1.id])).affectedRows; } catch (e) { efface = e.message; }
+await db.exec("rollback");
+ok(efface === 1 && (await un("select count(*)::int n from paie_fiches where id = $1", [p1.id])).n === 1, `R406-03 : sous gestion.paie_effacer, l'effacement passe (ici annulé) ${typeof efface === "string" ? efface : ""}`);
 await db.query("update paie_employes set nom = 'Alex Renamed' where id = $1", [alex]);
 ok((await un("select salarie->>'nom' n from paie_fiches where id = $1", [p1.id])).n === "Alex Sample", "la fiche garde le nom du jour de l'émission");
 r = await comme("patronne", "delete from paie_employes where id = $1", [alex]);
@@ -171,6 +202,10 @@ ok(!(await annuler("patronne", p1.id, "  ")).ok, "annulation sans motif refusée
 r = await emettre("patronne", await fiche({ remplace_id: p1.id }));
 ok(!r.ok && /paie_refus:remplace/.test(r.err), "on ne remplace pas une fiche encore active");
 ok((await annuler("patronne", p1.id, "Montant erroné")).ok, "annulation avec motif");
+// R406-05 : la remplaçante vise le même salarié.
+const sam = (await creer("patronne", ent.ztp, "Sam Sample")).rows[0].id;
+r = await emettre("patronne", await fiche({ employe_id: sam, remplace_id: p1.id }));
+ok(!r.ok && /paie_refus:remplace/.test(r.err), `R406-05 : une fiche d'un autre salarié ne remplace pas celle d'Alex ${r.err || ""}`);
 const a1 = await un("select statut, motif_annulation, annulee_par, annulee_le, annulee_jour::text j, net from paie_fiches where id = $1", [p1.id]);
 ok(a1.j === jour, "le jour d'annulation est celui de l'organisation");
 ok(a1.statut === "annulee" && a1.motif_annulation === "Montant erroné" && a1.annulee_par === U.patronne && a1.annulee_le && Number(a1.net) === 12345.5, "la fiche reste, avec qui, quand et pourquoi");
@@ -188,12 +223,62 @@ console.log("== Numérotation par entreprise, retours ==");
 r = await emettre("ailleurs", await fiche({ entite_id: ent2, employe_id: ailleurs, devise: "EUR" }));
 ok(r.ok && (await un("select numero from paie_fiches where id = $1", [r.rows[0].id])).numero === `PAY-${an}-0001`, "chaque entreprise a sa numérotation, préfixe « PAY » par défaut");
 ok((await un("select count(*)::int n from pg_trigger where tgrelid in ('paie_employes'::regclass, 'paie_fiches'::regclass) and not tgisinternal and tgname ~* 'journal'")).n === 0, "aucune donnée de paie ne part au journal");
+// R406-03 : une entreprise qui s'efface emporte ses fiches (cascade), malgré le déclencheur. Entreprise neuve, sans rien d'autre (le
+// journal d'une entreprise garnie retient sa suppression pour d'autres raisons).
+await db.exec("begin");
+let cascade = null;
+try {
+  const ent3 = (await un("insert into entites (nom, slug, organisation_id) values ('Entreprise éphémère', 'ephemere', $1) returning id", [ORG2])).id;
+  const sal3 = (await un("insert into paie_employes (entite_id, nom) values ($1, 'Lou Sample') returning id", [ent3])).id;
+  await db.query(`insert into paie_fiches (entite_id, organisation_id, employe_id, numero, annee, seq, periode, date_paiement, net, devise, moyen, employeur, salarie, modele, emise_le)
+    values ($1, $2, $3, 'PAY-1', 2026, 1, $4, $5, 10, 'EUR', 'especes', '{}', '{}', '{}', $5)`, [ent3, ORG2, sal3, mois, jour]);
+  await db.query("delete from entites where id = $1", [ent3]);
+  cascade = (await un("select count(*)::int n from paie_fiches where entite_id = $1", [ent3])).n;
+} catch (e) { cascade = e.message; }
+await db.exec("rollback");
+ok(cascade === 0, `R406-03 : supprimer une entreprise entière reste possible, ses fiches partent avec elle ${typeof cascade === "string" ? cascade : ""}`);
+
+console.log("== Réglages des salaires (R406-06, R409-02, R409-03) ==");
+const regler = (u, valeur) => comme(u, "update reglages set valeur = $2 where entite_id = $1", [ent.ztp, valeur]);
+const blocSalaires = async () => (await un("select valeur -> 'salaires' s from reglages where entite_id = $1", [ent.ztp])).s;
+const trie = (o) => JSON.stringify(Object.fromEntries(Object.entries(o || {}).sort(([a], [b]) => a.localeCompare(b))));
+const memeBloc = async () => trie(await blocSalaires()) === trie(reglages.salaires);
+r = await regler("employee", { ...reglages, salaires: { ...reglages.salaires, afficher_compte: "complet", employeur_nom: "Autre Co." } });
+ok(r.ok && r.n === 1 && (await memeBloc()), `R406-06 et R409-02 : sans « salaires.gerer », le bloc des salaires garde sa valeur, sans refus brut ${r.err || ""}`);
+// Restauration d'une version d'avant le module : le bloc n'y est pas, il reste en place.
+r = await regler("employee", { fonctionnement: "sur_mesure", emetteur: reglages.emetteur });
+ok(r.ok && r.n === 1 && (await memeBloc()), `R409-02 : une restauration sans le bloc passe et le garde ${r.err || ""}`);
+const upsert = (u, valeur) => comme(u, "insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [ent.ztp, valeur]);
+r = await upsert("employee", { ...reglages, devise: "USD" });
+ok(r.ok && (await un("select valeur ->> 'devise' d from reglages where entite_id = $1", [ent.ztp])).d === "USD" && (await memeBloc()), `R409-03 : un upsert qui garde le même bloc passe ${r.err || ""}`);
+r = await upsert("employee", { ...reglages, salaires: { prefixe: "X" } });
+ok(r.ok && (await memeBloc()), `R409-03 : un upsert qui change le bloc le laisse tel quel ${r.err || ""}`);
+// Supprimer la ligne : dans une transaction défaite ensuite, pour la suite du contrôle.
+let suppression = null;
+await db.exec("begin");
+try {
+  await db.exec(`set local role authenticated; select set_config('request.jwt.claim.sub', '${U.employee}', true);`);
+  suppression = `supprimée (${(await db.query("delete from reglages where entite_id = $1", [ent.ztp])).affectedRows})`;
+} catch (e) { suppression = e.message; }
+await db.exec("rollback");
+ok(/paie_refus:droit/.test(suppression || ""), `R409-03 : sans « salaires.gerer », la ligne qui porte le bloc ne se supprime pas ${suppression || ""}`);
+r = await regler("employee", { ...reglages, devise: "THB" });
+ok(r.ok && r.n === 1, `les autres réglages restent à « reglages.ecrire » ${r.err || ""}`);
+r = await regler("patronne", { ...reglages, devise: "THB", salaires: { ...reglages.salaires, prefixe: "PAIE" } });
+ok(r.ok && r.n === 1, `« salaires.gerer » change les réglages des salaires ${r.err || ""}`);
+await db.query("update reglages set valeur = $2 where entite_id = $1", [ent.ztp, reglages]);
+
+// R406-01 : le retour 211 refuse tant que la 212 est en place (ses fonctions resteraient, exécutables).
+let avant212 = null;
+try { await db.exec("delete from paie_fiches where false"); await db.exec(lire("retour-211-salaires.sql")); } catch (e) { avant212 = e.message; await db.exec("rollback"); }
+ok(/retour-212/.test(avant212 || "") && (await un("select to_regclass('public.paie_fiches') t")).t !== null, `R406-01 : retour-211 avant retour-212 refusé, rien n'est effacé ${avant212 || ""}`);
 await db.exec(lire("retour-212-salaires-emettre.sql"));
 let refus = false;
 try { await db.exec(lire("retour-211-salaires.sql")); } catch { refus = true; await db.exec("rollback"); }
 ok(refus, "le retour 211 refuse d'effacer des fiches émises");
-await db.exec("delete from paie_fiches");
+await db.exec("begin; set local gestion.paie_effacer = 'oui'; delete from paie_fiches; commit;");
 await db.exec(lire("retour-211-salaires.sql"));
+ok((await un("select count(*)::int n from pg_proc where proname in ('paie_emettre', 'paie_annuler', 'paie_texte', 'paie_figer_fiche', 'paie_garder_fiche', 'paie_reglages_garder')")).n === 0, "R406-01 : plus aucune fonction de paie après les deux retours");
 ok((await un("select to_regclass('public.paie_employes') t")).t === null && !(await un("select toutes_permissions() t")).t.some((p) => p.startsWith("salaires.")), "les retours effacent tables et droits");
 for (const f of MIGS) await db.exec(lire(f));
 ok(true, "et les migrations se repassent ensuite");
