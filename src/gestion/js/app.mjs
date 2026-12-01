@@ -907,7 +907,8 @@ function decisionEcran(cleRoute, hash) {
     route: cleRoute,
     moduleFerme: !ecranDeLEntreprise(cleRoute, hash) && !(m && moduleActif(m.id) && ["demandes", "bandeau", "whatsapp"].includes(cleRoute)),
     optionAbsente: !!(m && m.option && !optionPrise(m.option)),
-    auMenu: tousEcrans().map((e) => e.cle),
+    // Les entrées déjà posées dans le menu de la coque (refait quand entreprise, rôle, langue ou modules changent) : rien à recalculer.
+    auMenu: [...document.querySelectorAll(".menu .lien-ecran")].map((a) => a.dataset.cle),
     // Deux écrans hors menu qui expliquent eux-mêmes comment les allumer : Fiduciaire éteinte (D10) et l'Assistant éteint dans les
     // Réglages (« Ouvrir les réglages »), quand l'option est prise.
     exception: (cleRoute === "fiduciaire" && fiduciaireRouvrable()) || (cleRoute === "agent" && moduleActif("assistant")),
