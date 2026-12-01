@@ -3,7 +3,7 @@
 -- porte les comptes dont on importe les relevés : un compte appartient à une entreprise, plusieurs comptes et plusieurs banques possibles.
 --   * banque_comptes : banque (format de l'export : 'krungthai' aujourd'hui), libellé, numéro, devise, titulaire, actif ;
 --   * banque_comptes_secrets : le mot de passe des fichiers exportés (Krungthai chiffre son Excel avec un mot de passe fixe par compte).
---     Il est chiffré par la fonction « banque » avec une clé gardée dans ses secrets (BANQUE_CLE_SECRETS) avant d'arriver ici : la base ne
+--     Il est chiffré par la fonction « banque » avec une clé dérivée de sa clé de service avant d'arriver ici : la base ne
 --     le voit jamais en clair. Aucun compte connecté ne lit ni n'écrit cette table (aucun droit accordé) ; seule la fonction, avec la clé
 --     de service, l'écrit et la lit. L'écran ne sait que « posé le … » (banque_comptes.mot_de_passe_pose_le).
 -- Écriture des comptes : banque_compte_enregistrer(), droit « banque.regler ». Lecture : « banque.voir ».

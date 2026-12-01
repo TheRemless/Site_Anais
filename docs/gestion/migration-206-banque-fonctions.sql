@@ -346,7 +346,8 @@ declare
   c banque_contreparties;
 begin
   select * into c from banque_contreparties where id = p_id for update;
-  if not found or c.organisation_id is distinct from mon_organisation() then raise exception 'Contrepartie introuvable' using errcode = 'P0002'; end if;
+  -- Absente ou d'une autre organisation : le même refus, sans dire si la ligne existe.
+  if not found or c.organisation_id is distinct from mon_organisation() then raise exception 'Droit « banque.rapprocher » manquant' using errcode = '42501'; end if;
   if not exists (select 1 from entites e where e.organisation_id = c.organisation_id and banque_peut(e.id, 'banque.rapprocher')) then raise exception 'Droit « banque.rapprocher » manquant' using errcode = '42501'; end if;
   delete from banque_contreparties where id = c.id;
 end

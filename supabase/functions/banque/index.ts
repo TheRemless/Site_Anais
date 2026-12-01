@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
     if (!motDePasseValide(mdp)) return json({ erreur: "mot_de_passe_invalide" }, 400);
     let chiffre: string;
     try {
-      chiffre = await chiffrerMotDePasse(await cleDepuis(Deno.env.get("BANQUE_CLE_SECRETS")), compte.id, mdp);
+      chiffre = await chiffrerMotDePasse(await cleDepuis(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")), compte.id, mdp);
     } catch {
       return json({ erreur: "non_configure" }, 503);
     }
@@ -162,7 +162,7 @@ Deno.serve(async (req) => {
       // La lecture faite à l'aperçu revient scellée (HMAC sur l'empreinte du fichier et la grille) : l'import enregistre exactement ce
       // qui a été montré, sans second appel à Claude. Un sceau absent ou faux : nouvelle lecture.
       const recue = demande.lecture_pdf;
-      const cleSceau = Deno.env.get("BANQUE_CLE_SECRETS");
+      const cleSceau = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
       if (recue && Array.isArray(recue.grille) && typeof recue.sceau === "string" && cleSceau && (await sceller(cleSceau, `${empreinte}|${JSON.stringify(recue.grille)}`)) === recue.sceau) {
         lignes = recue.grille.map((l: unknown[]) => (Array.isArray(l) ? l.map((c) => String(c ?? "")) : []));
       } else {
@@ -180,7 +180,7 @@ Deno.serve(async (req) => {
       let mdp: string | undefined;
       if (s.data) {
         try {
-          mdp = await dechiffrerMotDePasse(await cleDepuis(Deno.env.get("BANQUE_CLE_SECRETS")), compte.id, s.data.chiffre);
+          mdp = await dechiffrerMotDePasse(await cleDepuis(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")), compte.id, s.data.chiffre);
         } catch {
           return { erreur: "secret_illisible", statut: 500 };
         }

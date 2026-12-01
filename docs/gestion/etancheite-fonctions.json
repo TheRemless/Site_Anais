@@ -1279,9 +1279,6 @@
    "appel": "select banque_contrepartie_oublier('{A.banque_contreparties}')",
    "attendu": "refus",
    "temoin": "agit",
-   "codes": [
-    "P0002"
-   ],
    "lu": "organisation de l'appelant (mon_organisation) puis banque.rapprocher dans une de ses entreprises (migration 206)"
   },
   "banque_depense_annuler": {
