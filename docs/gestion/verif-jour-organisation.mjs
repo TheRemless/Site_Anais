@@ -410,6 +410,10 @@ const INSTANT_RAISONS = {
   file: "file d'attente technique (reprise, retard de traitement)",
 };
 const INSTANT = {
+  // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
+  banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
+  banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
+  banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   agent_conversation_libre: "verrou", agent_reponses_en_cours: "verrou", archiver_document: "purge", archiver_dossier: "purge", archiver_nets_document: "purge",
   brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",

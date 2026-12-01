@@ -10,8 +10,7 @@
 --     le rôle Administrateur (« tous droits ») et l'administratrice générale les ont par toutes_permissions(). Personne d'autre ne gagne rien ;
 --   * banque_peut(e, droit) : l'option de l'organisation de l'entreprise et le droit dans l'entreprise. Toutes les politiques et toutes les
 --     fonctions du module passent par elle.
--- Point de jonction : les sessions « relevés partenaires » (207 à 210) et « salaires » (211 à 214) peuvent aussi redéfinir
--- toutes_permissions() ; la dernière fusionnée reprend l'union des listes.
+-- toutes_permissions() est complétée, jamais recopiée : les droits des autres branches (207 à 214) restent.
 -- Rejouable. Retour : retour-200-banque-option-droits.sql (après les retours 206 à 201).
 begin;
 
@@ -64,10 +63,14 @@ $$;
 revoke all on function regler_option_organisation(uuid, text, boolean) from public, anon;
 grant execute on function regler_option_organisation(uuid, text, boolean) to authenticated;
 
--- 2. Les droits : le catalogue de la migration 146, plus les trois droits de la Banque (même ordre que defauts.mjs).
-create or replace function toutes_permissions() returns text[] language sql immutable as $$
-  select array['clients.lire', 'clients.ecrire', 'clients.supprimer', 'clients.fusionner', 'dossiers.lire', 'dossiers.ecrire', 'dossiers.supprimer', 'documents.ecrire', 'documents.supprimer', 'finances.voir', 'paiements.ecrire', 'taches.ecrire', 'catalogue.ecrire', 'reglages.ecrire', 'exports.faire', 'analytics.voir', 'journal.voir', 'partenaires.lire', 'partenaires.ecrire', 'partenaires.prix', 'partenaires.nets', 'partenaires.supprimer', 'fiduciaire.preparer', 'fiduciaire.gerer', 'whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler', 'banque.voir', 'banque.rapprocher', 'banque.regler']::text[]
-$$;
+-- 2. Les droits : ajoutés à la liste en place, sans la recopier (une autre branche peut y avoir ajouté les siens : relevés partenaires,
+--    salaires). Même motif que la migration 211 (session « salaires », note du 01.12.2026). Rejouable : un droit déjà là n'est pas redoublé.
+do $$
+declare l text[] := toutes_permissions();
+begin
+  l := l || array(select x from unnest(array['banque.voir', 'banque.rapprocher', 'banque.regler']::text[]) x where not (x = any (l)));
+  execute format('create or replace function toutes_permissions() returns text[] language sql immutable as %L', format('select %L::text[]', l));
+end $$;
 
 -- 3. La question unique du module.
 create or replace function banque_peut(e uuid, p text) returns boolean language sql stable security definer set search_path = public, pg_temp as $$

@@ -1,6 +1,6 @@
 -- Retour en arrière de la migration 200 (module Banque) : l'option « banque » et les droits « banque.* » disparaissent ; option_active,
 -- regler_option_organisation, la contrainte des options, celle du journal des options et toutes_permissions() reprennent les définitions
--- des migrations 162 et 146 à l'identique. Après retour-201. Se rejoue sans effet.
+-- de la migration 162 à l'identique ; toutes_permissions() perd seulement les droits « banque.* ». Après retour-201. Se rejoue sans effet.
 begin;
 
 drop function if exists banque_peut(uuid, text);
@@ -46,8 +46,11 @@ begin
 end
 $$;
 
-create or replace function toutes_permissions() returns text[] language sql immutable as $$
-  select array['clients.lire', 'clients.ecrire', 'clients.supprimer', 'clients.fusionner', 'dossiers.lire', 'dossiers.ecrire', 'dossiers.supprimer', 'documents.ecrire', 'documents.supprimer', 'finances.voir', 'paiements.ecrire', 'taches.ecrire', 'catalogue.ecrire', 'reglages.ecrire', 'exports.faire', 'analytics.voir', 'journal.voir', 'partenaires.lire', 'partenaires.ecrire', 'partenaires.prix', 'partenaires.nets', 'partenaires.supprimer', 'fiduciaire.preparer', 'fiduciaire.gerer', 'whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler']::text[]
-$$;
+-- Les droits « banque.* » sont retirés de la liste en place ; ceux des autres branches restent.
+do $$
+declare l text[] := array(select x from unnest(toutes_permissions()) x where x not like 'banque.%');
+begin
+  execute format('create or replace function toutes_permissions() returns text[] language sql immutable as %L', format('select %L::text[]', l));
+end $$;
 
 commit;
