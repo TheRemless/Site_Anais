@@ -576,7 +576,7 @@ export async function vueBanque() {
       const banque = h("input", { type: "text", maxlength: 80, required: true });
       const libelle = h("input", { type: "text", maxlength: 80 });
       const numero = h("input", { type: "text", maxlength: 40, required: true, pattern: "[0-9 \\-]{4,40}", inputmode: "numeric" });
-      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: deviseCompteProposee(ecran.comptes, etat.db.reglages) });
+      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === etat.entiteId), ...ecran.comptes], etat.db.reglages) });
       const titulaire = h("input", { type: "text", maxlength: 120 });
       return h("details", { class: "banque-nouveau-compte" }, h("summary", null, tr("Ajouter un compte")),
         h("form", { class: "banque-form", onsubmit: async (e) => {

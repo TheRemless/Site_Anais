@@ -141,7 +141,7 @@ const dateValide = (iso) => {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Paramètres de #/salaires/nouveau (contrat avec le module Banque) :
-//   ?mouvement=<uuid>&date=<AAAA-MM-JJ>&montant=<n>[&frais=<n>][&remplace=<uuid>]
+//   ?mouvement=<uuid>&date=<AAAA-MM-JJ>&montant=<n>[&frais=<n>][&devise=<AAA>][&remplace=<uuid>]
 // Un paramètre illisible est ignoré et noté dans `ignores` : l'écran le dit, jamais de valeur devinée.
 export function lireParametres(hash) {
   const q = new URLSearchParams(String(hash || "").split("?")[1] || "");

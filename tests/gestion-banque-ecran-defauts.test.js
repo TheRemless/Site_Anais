@@ -48,6 +48,7 @@ test("défaut 8a : la devise proposée pour un nouveau compte vient des comptes 
   assert.equal(deviseCompteProposee([{ devise: "usd", actif: true }], reglages), "USD");
   assert.equal(deviseCompteProposee([], { devise: "CHF" }), "", "rien de sûr : à choisir");
   assert.ok(!/value: \(etat\.db\.reglages \|\| \{\}\)\.devise/.test(VUE));
+  assert.ok(VUE.includes("deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === etat.entiteId), ...ecran.comptes]"), "l'entreprise courante d'abord");
 });
 
 test("défaut 8b : la fiche de salaire créée depuis une ligne du relevé prend la devise du compte", async () => {
