@@ -8,6 +8,7 @@ import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
 import { tr } from "./i18n.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles } from "./fiduciaire-local.mjs";
+import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal } from "./releves-local.mjs";
 import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
 import { imputationDossier } from "./operations-calc.mjs";
 import { accesLocal, coursesLocales, saisieLocale } from "./courses-partenaire-calc.mjs";
@@ -94,6 +95,7 @@ export function creer() {
     if (!data.bandeaux_site) data.bandeaux_site = bandeauxDemo({ entites: data.entites, ajd: aujourdhui(), uid });
     for (const t of TABLES) data[t] = data[t] || [];
     data.fiduciaire_factures = data.fiduciaire_factures || [];
+    data.fiduciaire_releves = data.fiduciaire_releves || [];
     // Partenaire chauffeur (migration 115) : posé aussi dans une démo déjà enregistrée, sur le premier partenaire d'une entreprise en mode taxi.
     if (!data.partenaires_acces) {
       data.partenaires_acces = [];
@@ -387,6 +389,7 @@ export function creer() {
   const resumeDe = (d) => avecResume(d, true);
   // Même périmètre que les dossiers : « toute » voit tout, « mes dossiers » les dossiers créés ou dont la personne est responsable.
   const voit = (entiteId, dossierId) => voitTout(contexte(), entiteId) || data.dossiers.some((d) => d.id === dossierId && (d.cree_par === utilisateur.user_id || d.responsable_id === utilisateur.user_id));
+  const contexteReleves = () => ({ droit, voitTout: (entiteId) => voitTout(contexte(), entiteId), resumeDe, utilisateurId: utilisateur.user_id, aujourdhui: aujourdhui(), maintenant: new Date().toISOString() });
   const financesDe = (entiteId) => permissionsDans(contexte(), entiteId).includes("finances.voir");
   // Boîte WhatsApp, comme whatsapp_admin et whatsapp_lit (migration 58) : un administrateur de Secret ou de Taxi lit les conversations de son
   // entreprise ; une conversation à trier se lit par un administrateur de l'une des deux.
@@ -835,6 +838,27 @@ export function creer() {
     },
     async fiduciaireCalcul(reservationId) {
       return calculLocal(data, { droit, resumeDe, voit }, reservationId);
+    },
+    // Relevés mensuels par partenaire (migration 207), mêmes règles que la base (releves-local.mjs).
+    async relevesListe(entiteId, mois) {
+      return relevesListeLocal(data, contexteReleves(), entiteId, mois);
+    },
+    async releveLignes(entiteId, mois) {
+      return releveLignesLocales(data, contexteReleves(), entiteId, mois);
+    },
+    async relevePreparer(entiteId, partenaireCle, mois) {
+      const id = preparerReleveLocal(data, contexteReleves(), entiteId, partenaireCle, mois);
+      sauve();
+      return id;
+    },
+    async relevesEnvoyer(ids, date) {
+      const n = envoyerRelevesLocal(data, contexteReleves(), ids, date);
+      sauve();
+      return n;
+    },
+    async releveRetirerEnvoi(id) {
+      retirerEnvoiLocal(data, contexteReleves(), id);
+      sauve();
     },
     async suiviRappels() {
       return null;
