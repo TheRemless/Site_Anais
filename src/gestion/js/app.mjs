@@ -817,18 +817,20 @@ const focusQuitte = new Map();
 const FOCALISABLES = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 let dernierTouche = null;
 document.addEventListener("click", (e) => (dernierTouche = (e.target && e.target.closest && e.target.closest(FOCALISABLES)) || null), true);
+// Seuls les éléments affichés comptent : une liste peut exister deux fois (cartes sur téléphone, tableau sur ordinateur), l'une cachée.
+const visibles = (p, sel) => [...p.querySelectorAll(sel)].filter((x) => x.getClientRects().length > 0);
 function noterFocus() {
   const p = document.getElementById("principal");
   if (!p) return null;
   const a = document.activeElement;
   const el = a && a !== document.body && p.contains(a) ? a : dernierTouche && p.contains(dernierTouche) ? dernierTouche : null;
-  return el ? descripteurFocus({ id: el.id, href: (el.matches("a[href]") && el.getAttribute("href")) || "", rang: [...p.querySelectorAll(FOCALISABLES)].indexOf(el) }) : null;
+  return el ? descripteurFocus({ id: el.id, href: (el.matches("a[href]") && el.getAttribute("href")) || "", rang: visibles(p, FOCALISABLES).indexOf(el) }) : null;
 }
 function retrouverFocus(p, d) {
   if (!d) return null;
   if (d.id) return document.getElementById(d.id);
-  if (d.href) return [...p.querySelectorAll("a[href]")].find((a) => a.getAttribute("href") === d.href) || null;
-  return p.querySelectorAll(FOCALISABLES)[d.rang] || null;
+  if (d.href) return visibles(p, "a[href]").find((a) => a.getAttribute("href") === d.href) || null;
+  return visibles(p, FOCALISABLES)[d.rang] || null;
 }
 window.addEventListener("hashchange", () => ((defilementAvant = window.scrollY), (focusAvant = noterFocus())));
 
@@ -843,8 +845,21 @@ function placerFocus(principal, mode, hash, premier) {
   if (!mode || premier || document.querySelector(".modal-fond")) return;
   const a = document.activeElement;
   if (a && a !== document.body && a !== principal && principal.contains(a)) return;
-  const origine = mode === "retour" ? retrouverFocus(principal, focusQuitte.get(hash)) : null;
-  if (origine && origine.isConnected) return void origine.focus({ preventScroll: true });
+  const d = mode === "retour" ? focusQuitte.get(hash) : null;
+  const origine = retrouverFocus(principal, d);
+  if (origine && origine.isConnected) {
+    origine.focus({ preventScroll: true });
+    // Une liste qui reconstruit ses lignes juste après l'affichage (Clients) remplace l'élément : on le retrouve une fois la liste posée,
+    // tant que personne n'a déplacé le focus et que l'écran est le même.
+    const reprendre = () => {
+      if (location.hash !== hash || document.activeElement !== document.body) return;
+      const neuf = retrouverFocus(principal, d);
+      if (neuf) neuf.focus({ preventScroll: true });
+    };
+    requestAnimationFrame(() => requestAnimationFrame(reprendre));
+    setTimeout(reprendre, 300);
+    return;
+  }
   const titre = principal.querySelector("h1");
   if (titre) {
     titre.setAttribute("tabindex", "-1");
