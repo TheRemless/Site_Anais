@@ -73,3 +73,23 @@ test("la dépense de salaire montre son montant seul, et la synthèse du mois re
   assert.match(csv, /Détail réservé à qui voit les salaires;-15000\.00/);
   assert.doesNotMatch(csv, /Marie Exemple|7000099999/);
 });
+
+test("lire ou importer un relevé demande aussi « salaires.voir » : le relevé montre les salaires", async () => {
+  const { api, data, droitsActifs } = await demo(BANQUE);
+  const compte = data.banque_comptes[0].id;
+  const avant = data.banque_imports.length;
+  for (const action of ["lire", "importer"]) {
+    const r = await api.banqueFonction({ action, compte_id: compte, periode_demo: "2026-09" });
+    assert.deepEqual([r.statut, r.corps.manque, r.corps.mouvements], [403, "salaires.voir", undefined], action);
+  }
+  assert.equal(data.banque_imports.length, avant);
+  droitsActifs.add("salaires.voir");
+  assert.equal((await api.banqueFonction({ action: "lire", compte_id: compte, periode_demo: "2026-09" })).statut, 200);
+});
+
+test("la fonction « banque » vérifie « salaires.voir » avant de lire un fichier", () => {
+  const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "../supabase/functions/banque/index.ts"), "utf8");
+  const refus = code.indexOf('p: "salaires.voir"');
+  assert.ok(refus > 0 && refus < code.indexOf("async function lireFichier"));
+  assert.match(code, /action === "lire" \|\| action === "importer"\) \{\s+const salaires = await sb\.rpc\("a_permission"/);
+});

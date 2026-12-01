@@ -2,9 +2,10 @@
 // chaque mouvement rapproché (l'IA propose, la personne valide d'un clic ou en lot), les questions de l'IA, le registre des dépenses et la
 // vue du mois prête pour la fiduciaire.
 // En tête, l'équation du mois : solde de départ + entrées − sorties = solde final, et où en est le rapprochement.
-// Droits : « banque.voir » lit tout ; « banque.rapprocher » importe, valide, répond, tient les dépenses ; « banque.regler » gère les comptes.
+// Droits : « banque.voir » lit tout ; « banque.rapprocher » importe (avec « salaires.voir »), valide, répond, tient les dépenses ; « banque.regler » gère les comptes.
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
-// Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213).
+// Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
+// l'import d'un relevé est fermé (la fonction « banque » le refuse).
 import { etat, peut, naviguer } from "../etat.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
@@ -51,6 +52,8 @@ export async function vueBanque() {
   const ecrit = peut("banque.rapprocher");
   const regle = peut("banque.regler");
   const voitSalaires = peut("salaires.voir");
+  const importe = ecrit && voitSalaires;
+  const IMPORT_RESERVE = N_("Importer un relevé demande aussi le droit de voir les salaires : le relevé les montre.");
   const categorieProposee = (c) => voitSalaires || c.cle !== "salaires";
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const moisAvant = moisDecale(aujourdhui().slice(0, 7), -1);
@@ -117,7 +120,7 @@ export async function vueBanque() {
           h("span", { class: "banque-mois-nom", "aria-live": "polite" }, libelleMois(ecran.periode)),
           h("button", { type: "button", class: "bouton-icone banque-suivant", "aria-label": tr("Mois suivant"), disabled: ecran.periode >= moisAvant, onclick: () => changerMois(1) }, icone("retour"))) : null,
         regle ? h("button", { type: "button", class: "secondaire", onclick: fenetreComptes }, tr("Comptes")) : null,
-        c && ecrit ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, icone("telecharger"), tr("Importer le relevé")) : null
+        c && importe ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, icone("telecharger"), tr("Importer le relevé")) : null
       )
     );
   }
@@ -596,7 +599,7 @@ export async function vueBanque() {
     const corps = h("div", { class: "banque-corps" });
     if (!c) corps.append(vide(tr("Aucun compte bancaire"), regle ? tr("Ajoutez le compte de l'entreprise pour importer ses relevés.") : tr("Une personne qui règle la banque doit d'abord ajouter le compte."), regle ? h("button", { type: "button", class: "principal", onclick: fenetreComptes }, tr("Ajouter un compte")) : null));
     else if (!ecran.d.imp) {
-      corps.append(vide(tr("Pas de relevé pour {mois}", { mois: libelleMois(ecran.periode) }), ecrit ? tr("Importez l'export Excel ou le PDF du relevé : il sera contrôlé avant d'être enregistré.") : "", ecrit ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, tr("Importer le relevé")) : null));
+      corps.append(vide(tr("Pas de relevé pour {mois}", { mois: libelleMois(ecran.periode) }), importe ? tr("Importez l'export Excel ou le PDF du relevé : il sera contrôlé avant d'être enregistré.") : ecrit ? tr(IMPORT_RESERVE) : "", importe ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, tr("Importer le relevé")) : null));
       if (ecran.d.depenses.length) corps.append(h("h2", null, tr("Dépenses du mois")), ongletDepenses());
     } else {
       const ouvertes = ecran.d.questions.filter((q) => q.statut === "ouverte").length;

@@ -1,8 +1,9 @@
 // Fonction « banque » (module Banque, 01.12.2026) : l'outil l'appelle avec la session de la personne connectée.
 // Actions :
 //   mot_de_passe  pose le mot de passe des fichiers d'un compte (droit « banque.regler ») : chiffré ici (secret.js), jamais renvoyé ;
-//   lire          lit un relevé (Excel ou PDF) et rend l'aperçu et les contrôles, sans rien écrire (« banque.rapprocher ») ;
-//   importer      lit, contrôle, puis enregistre l'import et ses mouvements si aucun contrôle ne bloque ; pose les propositions des
+//   lire          lit un relevé (Excel ou PDF) et rend l'aperçu et les contrôles, sans rien écrire (« banque.rapprocher » et
+//                 « salaires.voir » : le relevé montre les salaires, et un fichier fabriqué ferait deviner qui en reçoit un) ;
+//   importer      mêmes droits que « lire » ; lit, contrôle, puis enregistre l'import et ses mouvements si aucun contrôle ne bloque ; pose les propositions des
 //                 règles du code (frais, comptes connus). Les alertes doivent être confirmées ; un mois déjà importé se remplace sur demande ;
 //   rapprocher    demande à Claude des propositions et des questions pour les mouvements encore à expliquer d'un import.
 // Les droits se vérifient avec la session (banque_peut, les mêmes fonctions que les tables). Les écritures passent par la clé de service,
@@ -80,6 +81,11 @@ Deno.serve(async (req) => {
   const peut = await sb.rpc("banque_peut", { e: compte.entite_id, p: droit });
   if (peut.error) return json({ erreur: "base" }, 500);
   if (peut.data !== true) return json({ erreur: "droit", manque: droit }, 403);
+  if (action === "lire" || action === "importer") {
+    const salaires = await sb.rpc("a_permission", { e: compte.entite_id, p: "salaires.voir" });
+    if (salaires.error) return json({ erreur: "base" }, 500);
+    if (salaires.data !== true) return json({ erreur: "droit", manque: "salaires.voir" }, 403);
+  }
 
   // ---- Mot de passe des fichiers ----------------------------------------------------------------------------------------------------
   if (action === "mot_de_passe") {
@@ -204,18 +210,14 @@ Deno.serve(async (req) => {
     const [meme, avant, connus] = await Promise.all([
       admin.from("banque_imports").select("id, importe_le").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", releve.periode).eq("statut", "garde").maybeSingle(),
       admin.from("banque_imports").select("periode, solde_fin").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("periode", moisPrecedent(releve.periode)).eq("statut", "garde").maybeSingle(),
-      admin.from("banque_mouvements").select("id, empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).gte("date", `${moisPrecedent(releve.periode)}-01`),
+      admin.from("banque_mouvements").select("empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).gte("date", `${moisPrecedent(releve.periode)}-01`),
     ]);
-    // Les lignes masquées à cette personne (salaires, migration 213) ne comptent pas parmi les lignes « déjà en base » : sinon un fichier
-    // fabriqué ferait deviner leur description.
-    const caches = await sb.rpc("banque_masques_liste");
-    if (meme.error || avant.error || connus.error || caches.error) return { erreur: "base", statut: 500 };
-    const masquees = new Set((caches.data || []) as string[]);
+    if (meme.error || avant.error || connus.error) return { erreur: "base", statut: 500 };
     const controles = controlerReleve(releve, {
       compte: { numero: compte.numero, devise: compte.devise },
       precedent: avant.data ? { periode: avant.data.periode, solde_fin: Math.round(Number(avant.data.solde_fin) * 100) } : null,
       dejaImporte: meme.data,
-      connues: new Set((connus.data || []).filter((x: any) => !masquees.has(x.id)).map((x: any) => x.empreinte)),
+      connues: new Set((connus.data || []).map((x: any) => x.empreinte)),
       aujourdhui: jourLocal(ctx),
     });
     return { releve, controles, source, empreinte, nom, dejaImporte: meme.data, lecturePdf };

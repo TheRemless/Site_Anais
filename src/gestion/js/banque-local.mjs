@@ -249,6 +249,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       if (!compte) return { statut: 404, corps: { erreur: "compte_introuvable" } };
       const droitVoulu = corps.action === "mot_de_passe" ? "banque.regler" : "banque.rapprocher";
       if (!peut(compte.entite_id, droitVoulu)) return { statut: 403, corps: { erreur: "droit", manque: droitVoulu } };
+      // Le relevé montre les salaires : le lire ou l'importer demande de les voir.
+      if (["lire", "importer"].includes(corps.action) && !voitSalaires(compte.entite_id)) return { statut: 403, corps: { erreur: "droit", manque: "salaires.voir" } };
       await new Promise((r) => setTimeout(r, 400));
       if (corps.action === "mot_de_passe") {
         compte.mot_de_passe_pose_le = corps.mot_de_passe === null ? null : maintenant();
