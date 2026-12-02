@@ -4,6 +4,7 @@
 //   cp <repo>/docs/gestion/verif-regles-partenaires.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-regles-partenaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -27,10 +28,10 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 const M43 = "migration-43-regles-partenaires.sql";
 ok(migrations.includes(M43), "la migration 43 existe");
-for (const f of migrations.filter((f) => parseInt(f.split("-")[1]) < 43)) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of migrations.slice(0, migrations.indexOf(M43))) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ZWALD = "00000000-0000-0000-0000-00000000a000";
@@ -101,6 +102,11 @@ ok((await un("select valeur->>'devise' d from reglages where entite_id = $1", [z
 ok((await un("select count(*)::int n from reglages_historique")).n === histAvant, "l'ajout ne laisse aucune version dans l'historique des réglages");
 await db.query("update reglages set valeur = valeur || '{\"devise\": \"EUR\"}' where entite_id = $1", [ztp]);
 ok((await un("select count(*)::int n from reglages_historique")).n === histAvant + 1, "l'historique des réglages remarche après la migration");
+
+// La reprise de la 43 est vérifiée sur ses propres données ; puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite
+// vérifie la base telle qu'elle est aujourd'hui.
+for (const f of migrations.slice(migrations.indexOf(M43) + 1)) await db.exec(fs.readFileSync(W + f, "utf8"));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 console.log("== Autres organisations ==");
 const ba = await p(bundhayaAutre);
