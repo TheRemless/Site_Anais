@@ -160,3 +160,29 @@ test("décision du 01.12.2026 : qui voit les dollars voit aussi le pourcentage d
   assert.match(vue, /enDollars \? \[Q \? blocQuota\(Q\) : "", blocCredit\(etatCredit\(budget\), charger\)\] : \[blocQuota\(Q\)\]/);
   assert.match(lire("docs/gestion/migration-231-quota-ia.sql"), /select p_org is not null and p_org = organisation_editrice\(\)/);
 });
+
+// Garde-fou (orchestration, 02.12.2026) : tout fichier d'une fonction edge qui crée le client du fournisseur d'IA ou lui écrit en direct
+// doit passer par le quota (reserverQuota ou quotaWhatsapp, _socle/quota.js). Un futur lot qui ajoute un appel sans quota fait échouer ce test.
+// Seule exception : agent/boucle.js, qui reçoit le client déjà créé par agent/index.ts et whatsapp/reponse.ts, qui contrôlent avant.
+test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le quota", () => {
+  const racine = new URL("../supabase/functions/", import.meta.url);
+  const tous = (dossier) => fs.readdirSync(dossier, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tous(new URL(`${e.name}/`, dossier)) : /\.(ts|js|mjs)$/.test(e.name) ? [new URL(e.name, dossier)] : []));
+  const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const RECOIT_LE_CLIENT = { "agent/boucle.js": "client passé par agent/index.ts et whatsapp/reponse.ts" };
+  const appelants = [];
+  const fautifs = [];
+  for (const u of tous(racine)) {
+    const nom = u.pathname.slice(racine.pathname.length);
+    const code = sansCommentaires(fs.readFileSync(u, "utf8"));
+    const appelle = /new Anthropic\s*\(|\.messages\.(create|stream)\s*\(|api\.anthropic\.com/.test(code);
+    if (!appelle) continue;
+    appelants.push(nom);
+    if (RECOIT_LE_CLIENT[nom]) continue;
+    if (!/\b(reserverQuota|quotaWhatsapp)\s*\(/.test(code)) fautifs.push(nom);
+  }
+  assert.deepEqual(fautifs, [], "appel au fournisseur sans contrôle du quota (_socle/quota.js)");
+  // Le relevé : si un nouveau fichier appelle le fournisseur, il apparaît ici et la liste se met à jour consciemment.
+  assert.deepEqual(appelants.sort(), ["agent/boucle.js", "agent/index.ts", "assistant/index.ts", "banque/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts"]);
+  // Le témoin : le contrôle reconnaît bien un appel sans quota.
+  assert.ok(/new Anthropic\s*\(/.test("const a = new Anthropic({ apiKey })") && !/\b(reserverQuota|quotaWhatsapp)\s*\(/.test("const a = new Anthropic({ apiKey })"));
+});
