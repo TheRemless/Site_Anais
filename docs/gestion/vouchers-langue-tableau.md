@@ -181,13 +181,11 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | merci_transfert | Thank you for booking with {entreprise}!<br>We wish you a wonderful journey. | Merci d'avoir réservé avec {entreprise}.<br>Nous vous souhaitons un bon voyage. |
 | note_transfert | Your driver will be waiting for you at the meeting point.<br>If your plan changes, please let us know as soon as possible. | Votre chauffeur vous attendra au point de rendez-vous.<br>Si votre programme change, merci de nous prévenir dès que possible. |
 
-## Consignes de check-in par défaut, message qui accompagne le voucher, nom des fichiers
+## Phrases du message qui accompagne le voucher et noms des fichiers
 
 | Clé | English | Français |
 |---|---|---|
 | b_lieu |  |  |
-| checkin_defaut | Please arrive at the pier 30 minutes before departure with this voucher and your passport or ID. | Merci d'arriver au quai 30 minutes avant le départ, avec ce voucher et votre passeport ou une pièce d'identité. |
-| checkin_passeport_defaut | Check-in 90 minutes before departure for immigration formalities. Passport of each passenger required. | 90 minutes avant le départ, pour les formalités d'immigration. Passeport obligatoire pour chaque passager. |
 | msg_pickup_heure | Your pickup will be {heure}. | Votre prise en charge est prévue {heure}. |
 | msg_pickup_lieu | Pickup location: {lieu}. | Lieu de rendez-vous : {lieu}. |
 | msg_a_heure | at {heure} | à {heure} |
