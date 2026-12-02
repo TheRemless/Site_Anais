@@ -1645,13 +1645,13 @@
    "lu": "file de son organisation (migration 248)"
   },
   "fichiers_caches": {
-   "appel": "select f from fichiers_caches() f where f = 'pieces/{A.org}/ZZA.pdf'",
+   "appel": "select f from fichiers_caches() f where f = md5('pieces/{A.org}/ZZA.pdf')",
    "attendu": "vide",
    "temoin": "non-vide",
    "lu": "file de son organisation (migration 248)"
   },
   "fichiers_vidables": {
-   "appel": "select f from fichiers_vidables() f where f = 'pieces/{A.org}/ZZA.pdf'",
+   "appel": "select f from fichiers_vidables() f where f = md5('pieces/{A.org}/ZZA.pdf')",
    "attendu": "vide",
    "temoin": "non-vide",
    "lu": "administration générale de cette agence (est_super_admin), migration 248"

@@ -89,9 +89,13 @@ begin
 end
 $$;
 
+-- Rejouable : un premier passage a pu retirer la file ou le registre, et laisser l'autre.
 do $$
+declare
+  pleine boolean := false;
 begin
-  if exists (select 1 from fichiers_a_effacer) then
+  if to_regclass('public.fichiers_a_effacer') is not null then select exists (select 1 from fichiers_a_effacer) into pleine; end if;
+  if pleine then
     raise notice 'Des fichiers attendent d''être effacés : leurs politiques et leurs fonctions restent. Vider la file puis rejouer ce retour.';
   else
     drop policy if exists "effacement : effacer" on storage.objects;
@@ -104,12 +108,12 @@ begin
     drop function if exists fichiers_vidables();
     drop function if exists fichiers_caches();
     drop function if exists eff_administre();
-    drop table fichiers_a_effacer;
+    drop table if exists fichiers_a_effacer;
   end if;
 end
 $$;
 
 -- Vide, le registre n'a personne à protéger : il part aussi.
-do $$ begin if not exists (select 1 from effacements) then drop table effacements; end if; end $$;
+do $$ begin if to_regclass('public.effacements') is not null then if not exists (select 1 from effacements) then drop table effacements; end if; end if; end $$;
 
 commit;

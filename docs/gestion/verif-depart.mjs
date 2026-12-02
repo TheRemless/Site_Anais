@@ -131,7 +131,7 @@ console.log("== Un compte sans organisation, désactivé ou d'une agence suspend
   const APPELS = {
     effacer_personne: `effacer_personne(array['${b1}']::uuid[])`, effacements_faits: `effacements_faits('${O.B.org}')`, fichiers_a_vider: `fichiers_a_vider('${O.B.org}')`,
     fichiers_vides: `fichiers_vides('[${JSON.stringify(file)}, {"seau":"pieces","chemin":"parti.pdf"}]', '${O.B.org}')`, fichier_en_effacement: `fichier_en_effacement('${file.seau}', '${file.chemin}')`, peut_vider_fichier: `peut_vider_fichier('${file.seau}', '${file.chemin}')`,
-    fichiers_caches: `'${file.seau}/${file.chemin}' in (select fichiers_caches())`, fichiers_vidables: `'${file.seau}/${file.chemin}' in (select fichiers_vidables())`,
+    fichiers_caches: `md5('${file.seau}/${file.chemin}') in (select fichiers_caches())`, fichiers_vidables: `md5('${file.seau}/${file.chemin}') in (select fichiers_vidables())`,
     conservation_lire: `conservation_lire('${O.B.org}')`, conservation_regler: `conservation_regler('{"journal": 400}', true, false, '${O.B.org}')`, fermeture_en_cours: `fermeture_en_cours('${O.B.org}')`, fermeture_etat: `fermeture_etat('${O.B.org}')`,
     demander_fermeture: "demander_fermeture('Agence B')", annuler_fermeture: `annuler_fermeture('${O.B.org}')`, export_tables: `export_tables('${O.B.org}')`, export_page: `export_page('clients', 0, 10, '${O.B.org}')`,
     noter_export: `noter_export(0, '${O.B.org}')`, effacer_organisation: `effacer_organisation('${O.B.org}', 'Agence B', false, 'x', true)`,
@@ -205,6 +205,12 @@ console.log("== L'export dans le navigateur est celui de la ligne de commande ==
   const lus = (await sous(origine, O.A.admin, "select name from storage.objects", [], { operation: "storage.object.get_authenticated" })).rows.map((x) => x.name);
   const illisibles = t.fichiers.filter((f) => !lus.includes(f.chemin) && !f.chemin.includes("oublie-"));
   ok(!illisibles.length, `l'administration lit chaque fichier annoncé (un fichier sans ligne, « oublié », est listé comme manquant)${illisibles.map((x) => x.chemin).join(", ")}`);
+  // Une longue file ne ralentit pas l'export : elle se lit une fois, pas une fois par fichier. Et un fichier de la file n'est pas annoncé.
+  const longue = await copier(origine);
+  await longue.exec(`insert into storage.objects (bucket_id, name) select 'pieces', '${O.A.e1}/lot/' || g || '.pdf' from generate_series(1, 2000) g; insert into fichiers_a_effacer (organisation_id, seau, chemin) select '${O.A.org}', 'pieces', '${O.A.e1}/lot/' || g || '.pdf' from generate_series(1, 8000) g where g > 1000;`);
+  const t0 = Date.now(), el = await appel(longue, O.A.admin, "export_tables()"), ms = Date.now() - t0;
+  ok(el.fichiers.filter((f) => f.chemin.includes("/lot/")).length === 1000 && ms < 4000, `2 000 fichiers, 7 000 en file : export en ${ms} ms, les 1 000 fichiers en file n'y sont pas`);
+  await longue.close();
   for (const [nom, qui] of [["un employé", O.A.employe], ["une autre agence", O.B.admin], ["un visiteur", null]]) ok((await appel(origine, qui, "export_page('clients', 0, 10, $1)", [O.A.org])).code === "42501" && (await appel(origine, qui, "export_tables($1)", [O.A.org])).code === "42501", `${nom} : refusé`);
   ok((await appel(origine, O.A.admin, "export_page('assistant_journal')")).code === "42501" && (await appel(origine, O.A.admin, "export_page('sauvegarde_suivi')")).code === "42501" && (await appel(origine, O.A.admin, `export_page('clients x; drop table clients; --')`)).code === "42501", "table exclue, table de la plateforme ou texte piégé : refusés");
 }

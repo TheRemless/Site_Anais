@@ -304,7 +304,7 @@ begin
   end loop;
   return jsonb_build_object('organisation', (select jsonb_build_object('id', id, 'nom', nom) from organisations where id = org), 'tables', sortie,
     'fichiers', (select coalesce(jsonb_agg(jsonb_build_object('seau', o.bucket_id, 'chemin', o.name) order by o.bucket_id, o.name), '[]'::jsonb) from storage.objects o
-      where (split_part(o.name, '/', 1) = org::text or split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = org)) and o.bucket_id <> 'whatsapp-sortant' and not fichier_en_effacement(o.bucket_id, o.name)));
+      where (split_part(o.name, '/', 1) = org::text or split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = org)) and o.bucket_id <> 'whatsapp-sortant' and md5(o.bucket_id || '/' || o.name) not in (select fichiers_caches())));
 end
 $$;
 create or replace function export_page(p_table text, p_depuis integer default 0, p_lignes integer default 500, p_org uuid default null) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$

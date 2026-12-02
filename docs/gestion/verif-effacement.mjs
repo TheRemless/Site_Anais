@@ -131,6 +131,11 @@ const s3 = await copier(origine);
     const r = await s3.query("delete from storage.objects where (bucket_id, name) in (select seau, chemin from (values ($1, $2)) v(seau, chemin))", [file[0].seau, file[0].chemin]); await s3.exec("rollback");
     ok((r.affectedRows || 0) === 0, `${nom} n'efface aucun fichier de la file`);
   }
+  // Tout compte connecté passe par les politiques : ce qu'il peut appeler ne lui apprend aucun nom.
+  for (const [nom, qui] of [["un chauffeur", O.A.chauffeur], ["un employé", O.A.employe], ["l'administration", O.A.admin]]) {
+    const r = [...((await sous(s3, qui, "select f from fichiers_caches() f")).rows || []), ...((await sous(s3, qui, "select f from fichiers_vidables() f")).rows || [])].map((x) => x.f);
+    ok(r.length === (qui === O.A.admin ? 8 : 4) && r.every((x) => /^[0-9a-f]{32}$/.test(x)), `${nom} ne reçoit de la file que des codes, jamais un nom de fichier (${r.length})`);
+  }
   // Annoncer sans avoir effacé ne retire rien de la file.
   const menti = (await sous(s3, O.A.admin, "select fichiers_vides($1::jsonb) b", [JSON.stringify(file)])).rows[0].b;
   ok(menti.effaces === 0 && menti.restent === 4, "un fichier annoncé effacé mais encore présent reste dans la file");
@@ -684,7 +689,7 @@ console.log("== Retour arrière de la migration ==");
   for (const f of retoursApres(migrations(W), R248, W)) await db.exec(fs.readFileSync(W + f, "utf8"));
   await db.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8"));
   const retour = await empreinte(db);
-  horsEtatFinal("retour de la 248, comparé au schéma d'avant elle, puis rejeu", 2);
+  horsEtatFinal("retour de la 248, comparé au schéma d'avant elle, puis rejeu", 4);
   const ecarts = [...new Set([...Object.keys(avant248), ...Object.keys(retour)])].filter((k) => avant248[k] !== retour[k] && !/^données /.test(k));
   ok(!ecarts.length, `le retour rend le schéma d'avant, registre et file vides compris${ecarts.length ? ` ; écarts : ${ecarts.slice(0, 8).join(", ")}` : ""}`);
   for (const f of migrations(W).slice(migrations(W).indexOf(R248))) await db.exec(fs.readFileSync(W + f, "utf8"));
@@ -694,6 +699,15 @@ console.log("== Retour arrière de la migration ==");
   for (const f of retoursApres(migrations(W), R248, W)) await plein.exec(fs.readFileSync(W + f, "utf8"));
   await plein.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8"));
   ok((await q(plein, "select 1 from effacements")).length === 1 && (await q(plein, "select 1 from fichiers_a_effacer")).length === 4 && (await q(plein, "select 1 from pg_policies where policyname = 'effacement : jamais lu'")).length === 1, "avec un effacement au registre et des fichiers en file, le retour garde les deux et leur verrou");
+  // Rejouable dans les trois états : tout vide, file pleine, puis file vidée par l'écran.
+  const retour248 = fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8");
+  const deuxFois = async (x) => { try { await x.exec(retour248); return true; } catch (e) { await x.exec("rollback"); return e.message; } };
+  const politiques = async (x) => (await q(x, "select 1 from pg_policies where policyname like 'effacement :%'")).length;
+  const rVide = await deuxFois(db), rPleine = await deuxFois(plein);
+  ok(rVide === true && rPleine === true && (await politiques(plein)) === 3, `rejoué une seconde fois, vide ou file pleine : il passe${rVide === true ? "" : ` ; ${rVide}`}${rPleine === true ? "" : ` ; ${rPleine}`}`);
+  await plein.exec("delete from effacements"); const sansRegistre = [await deuxFois(plein), await deuxFois(plein)];
+  await plein.exec("delete from fichiers_a_effacer"); const fin248 = [await deuxFois(plein), await deuxFois(plein)];
+  ok([...sansRegistre, ...fin248].every((x) => x === true) && (await politiques(plein)) === 0 && (await q(plein, "select to_regclass('public.fichiers_a_effacer') f, to_regclass('public.effacements') e")).every((x) => !x.f && !x.e), `file vidée après coup : le rejouer retire les politiques et la file${[...sansRegistre, ...fin248].filter((x) => x !== true).join(" ; ")}`);
   const encore = await empreinte(db);
   const e2 = Object.keys(apres).filter((k) => apres[k] !== encore[k] && !/^données /.test(k));
   ok(!e2.length, `rejouée après son retour, la migration redonne le même schéma${e2.length ? ` ; écarts : ${e2.slice(0, 8).join(", ")}` : ""}`);
