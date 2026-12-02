@@ -47,3 +47,20 @@ test("la migration 32 : déclencheur à l'insertion et aux changements, fonction
   // Les politiques de lecture des nets ne changent pas.
   assert.doesNotMatch(sql, /create policy|drop policy|grant /i);
 });
+
+test("la démo lit le net et la commission dans le catalogue de l'entreprise de la réservation (migration 241)", async () => {
+  const { calculerNets } = await import("../src/gestion/js/nets-base-local.mjs");
+  const de = (entite) => ({
+    prestations: [{ id: "p", entite_id: entite, unite: "pp" }], prestations_nets: [{ prestation_id: "p", net: 700 }],
+    trajets: [{ id: "t", entite_id: entite, prix_enfant: 100 }], trajets_nets: [{ trajet_id: "t", net_adulte: 300, net_enfant: 100 }],
+    partenaires_prives: [{ partenaire_id: "q", entite_id: entite, commission_regle: { type: "pourcent_vente", valeur: 10 } }],
+    documents: [{ dossier_id: "d", type: "devis", contenu: { lignes: [{ id: "l", prestation_id: "p", qte: 1, montant: 900 }, { id: "m", trajet_id: "t", qte: 1, montant: 400 }] } }],
+    dossiers: [], excursions: () => true,
+  });
+  const base = { id: "r", entite_id: "e1", dossier_id: "d", personnes: { adultes: 2 }, montant_vente: 1000 };
+  const cas = [[{ prestation_id: "p" }, "net_prevu", 1400], [{ trajet_id: "t" }, "net_prevu", 600], [{ ligne_id: "l" }, "net_prevu", 700], [{ ligne_id: "m" }, "net_prevu", 300], [{ partenaire_id: "q", paye_sur_place: true }, "commission_prevue", 100]];
+  for (const [v, champ, attendu] of cas) {
+    assert.equal(calculerNets({ ...base, ...v }, null, de("e1"))[champ], attendu, JSON.stringify(v));
+    assert.equal(calculerNets({ ...base, ...v }, null, de("e2")), null, JSON.stringify(v));
+  }
+});
