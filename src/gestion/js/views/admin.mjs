@@ -12,6 +12,7 @@ import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
+import { sectionDonnees } from "./donnees-conservation.mjs";
 import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, refusCreation, codePris, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 
@@ -958,6 +959,7 @@ export function vueAdmin() {
       zoneUtilisateurs
     )
   );
+  racine.append(sectionDonnees() || "");
   // Invitations en attente (migration 230) : la liste s'affiche tout de suite, puis se complète. Sans la fonction : comme avant.
   dessinerUtilisateurs(zoneUtilisateurs, attenteLue || [], rafraichir);
   if (etat.store.invitationsEnAttente)
