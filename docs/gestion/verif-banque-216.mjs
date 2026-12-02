@@ -33,7 +33,8 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const NUM = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
+// La 217 remplace banque_valider_ligne (plafonds, devise) : ce contrôle prouve la 216 seule, la 217 a le sien (verif-banque-217.mjs).
+const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17 && NUM(n) !== 217).sort((a, b) => NUM(a) - NUM(b));
 const M216 = "migration-216-banque-natures.sql";
 const R216 = "retour-216-banque-natures.sql";
 ok(migrations.includes(M216), "la migration 216 est dans la liste");

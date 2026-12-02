@@ -320,9 +320,9 @@ Deno.serve(async (req) => {
     const ents = await sb.from("entites").select("id, nom").eq("organisation_id", compte.organisation_id);
     if (ents.error) return { erreur: "base", statut: 500 };
     const idsEntites = (ents.data || []).map((e: any) => e.id);
-    const [mv, pai, nets, connues, cats, prives, reps, deja, refusees] = await Promise.all([
+    const [mv, pai, nets, connues, cats, prives, reps, deja, refusees, regl, resumes] = await Promise.all([
       sb.from("banque_mouvements").select("id, rang, date, heure, code, description, montant, contrepartie, frais_de").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "a_expliquer").order("rang"),
-      toutLire(() => sb.from("paiements").select("id, entite_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).order("id"), 2000),
+      toutLire(() => sb.from("paiements").select("id, entite_id, dossier_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).order("id"), 2000),
       toutLire(() => sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).order("id"), 3000),
       sb.from("banque_contreparties").select("banque, compte, nom_cle, nom, genre, client_id, partenaire_id, categorie, libelle").eq("organisation_id", compte.organisation_id),
       sb.from("banque_categories").select("cle, libelle").eq("organisation_id", compte.organisation_id).eq("actif", true).order("ordre"),
@@ -332,18 +332,25 @@ Deno.serve(async (req) => {
       toutLire(() => admin.from("banque_rapprochements").select("id, cible, cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id).order("id"), 50000),
       // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
       sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
+      // Les devises (clé de service : un code à trois lettres, jamais montré) : celle de l'entreprise, et celle du dossier pour un paiement. Une
+      // fiche dans une autre devise que le compte n'est ni proposée ni envoyée à l'IA ; la base la refuserait (migration 217).
+      admin.from("reglages").select("entite_id, devise:valeur->>devise").in("entite_id", idsEntites),
+      toutLire(() => admin.from("dossiers_resume").select("dossier_id, devise").in("entite_id", idsEntites).not("devise", "is", null).order("dossier_id"), 50000),
     ]);
-    const erreurs = [mv, pai, connues, cats, deja, refusees].find((x) => x.error);
+    const erreurs = [mv, pai, connues, cats, deja, refusees, regl, resumes].find((x) => x.error);
     if (erreurs) return { erreur: "base", statut: 500 };
+    const devEnt = new Map((regl.data || []).map((x: any) => [x.entite_id, x.devise || ""]));
+    const devDossier = new Map((resumes.data || []).map((x: any) => [x.dossier_id, x.devise || ""]));
     const nomEnt = new Map((ents.data || []).map((e: any) => [e.id, e.nom]));
     // Par sorte et fiche : un net et une commission partagent l'identifiant de reservations_nets (relecture R407-04).
     const dejaMap = dejaRapproche(deja.data || []);
     // Sans le droit des nets dans une entreprise, ses nets ne se lisent pas (RLS) : la liste est simplement plus courte.
     const lesNets = nets.error ? [] : nets.data || [];
     const candidats = preparerCandidats({
-      paiements: (pai.data || []).map((p: any) => ({ id: p.id, entite_id: p.entite_id, entreprise: nomEnt.get(p.entite_id) || "", date: p.date, montant: p.montant, moyen: p.moyen, dossier: p.dossiers?.ref || "", client: [p.dossiers?.clients?.prenom, p.dossiers?.clients?.nom].filter(Boolean).join(" "), client_id: p.dossiers?.client_id || null })),
-      nets: lesNets.filter((n: any) => n.net_paye || n.net_prevu).map((n: any) => ({ id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", net_prevu: n.net_prevu, net_paye: n.net_paye, paye_le: n.paye_le })),
-      commissions: lesNets.filter((n: any) => n.commission_recue || n.commission_prevue).map((n: any) => ({ id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", commission_prevue: n.commission_prevue, commission_recue: n.commission_recue, commission_recue_le: n.commission_recue_le })),
+      devise: compte.devise,
+      paiements: (pai.data || []).map((p: any) => ({ devise: devDossier.get(p.dossier_id) || devEnt.get(p.entite_id) || "", id: p.id, entite_id: p.entite_id, entreprise: nomEnt.get(p.entite_id) || "", date: p.date, montant: p.montant, moyen: p.moyen, dossier: p.dossiers?.ref || "", client: [p.dossiers?.clients?.prenom, p.dossiers?.clients?.nom].filter(Boolean).join(" "), client_id: p.dossiers?.client_id || null })),
+      nets: lesNets.filter((n: any) => n.net_paye || n.net_prevu).map((n: any) => ({ devise: devEnt.get(n.entite_id) || "", id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", net_prevu: n.net_prevu, net_paye: n.net_paye, paye_le: n.paye_le })),
+      commissions: lesNets.filter((n: any) => n.commission_recue || n.commission_prevue).map((n: any) => ({ devise: devEnt.get(n.entite_id) || "", id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", commission_prevue: n.commission_prevue, commission_recue: n.commission_recue, commission_recue_le: n.commission_recue_le })),
       deja: dejaMap,
     });
     const comptesPartenaires = (prives.error ? [] : prives.data || []).map((p: any) => ({ partenaire_id: p.partenaire_id, partenaire: p.partenaires?.nom || "", chiffres: chiffresDe(p.banque) })).filter((p: any) => p.chiffres);
