@@ -29,7 +29,8 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+// Toutes les migrations à partir de la 18 (la 237 compris : le SQL de création du compte pose langue = 'th', lot L16).
+const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && parseInt(n.split("-")[1]) >= 18).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-110-whatsapp-type-contact.sql"), "la migration 115 passe après la 110, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
@@ -254,6 +255,7 @@ const fiche = await partenaire(ent.taxi, "VIP Taxi Lanta");
 e5 = await creer("brown2@test");
 const pose = await un("select partenaire_id from partenaires_acces where user_id = $1", [brown2]);
 ok(e5 === null && pose && pose.partenaire_id === fiche, "point 5 : avec la fiche exacte, l'accès est posé sur elle " + (e5 || ""));
+ok(e5 === null && (await un("select langue from profils where user_id = $1", [brown2]))?.langue === "th", "point 5 : le compte créé lit le thaï (langue = 'th', lot L16, R421-02)");
 await db.query("delete from partenaires_acces where user_id = $1", [brown2]);
 await partenaire(ent.taxi, "VIP Taxi Lanta");
 e5 = await creer("brown2@test");
