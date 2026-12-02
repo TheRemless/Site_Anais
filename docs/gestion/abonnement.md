@@ -26,18 +26,36 @@ Terminer la migration par `select poser_verrou_abonnement();`. Sans cela, `verif
 
 1. Migrations 250, 251, 252, 253, dans cet ordre, après les 245 et 246 (la 245 compare les politiques de lecture, la 251 n'en change aucune dans `public`).
 2. L'écran. Dans un ordre ou dans l'autre, rien ne casse : sans les migrations, l'écran ne montre ni bandeau ni menu Abonnement. La 247 (second facteur) et la 249 (départ) peuvent passer avant ou après la 251 : `mon_organisation()` est greffée, jamais réécrite, et `poser_verrou_abonnement()` raccorde les fonctions de la 249 dès qu'elle les voit.
-3. `cron-abonnement.sql`, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
+3. `cron-abonnement.sql`, deux tâches, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
 
 Retour : 253, 252, 251, 250, avant celui de la 249. Le retour 250 supprime dates, historique et encaissements.
 
+## Les passages datés
+
+`abonnement_echeances()` passe chaque heure, dans sa propre tâche : une erreur de pose des verrous (`poser_verrou_abonnement()`, l'autre tâche) ne l'arrête pas.
+
+- Personne ne ferme sans avis. Un essai déjà fini et jamais averti, par exemple parce que la tâche a été posée en retard, reçoit d'abord un avis et garde sept jours.
+- Plus de cinq fermetures d'un coup et plus du quart des agences ouvertes : aucune ne ferme, l'éditeur est prévenu une fois par jour. Après vérification des dates, `select abonnement_echeances(true);` passe outre.
+
+## La clé de service
+
+Le verrou ordinaire laisse passer la clé de service, parce que les messages et les demandes du site arrivent par elle. La Banque n'attend rien du dehors : ses six tables refusent aussi la clé de service (`verrou_service()`). Une table remplie seulement par une personne, à travers une fonction Edge, se traite de la même façon.
+
+## Écrire une garde
+
+Le compte d'une agence suspendue n'a plus d'organisation : `mon_organisation()` rend vide et `est_super_admin()` rend faux. Une garde compare donc par `coalesce(x = mon_organisation(), false)` ou `is distinct from`. `verif-etancheite.mjs` rejoue chaque fonction ouverte aux comptes connectés avec une administration suspendue, contre une autre agence, et exige le même refus que pour une agence active.
+
 ## Fonctions Edge : second temps
 
-Rien n'est obligatoire pour que le statut tienne : la base refuse déjà les envois WhatsApp (`whatsapp_peut_ecrire`), le message de nuit, l'IA (`quota_ia_reserver`) et l'écran du chauffeur. Restent les lignes suivantes.
+Toutes les écritures faites avec la clé de service pour une personne, relevées sur `master` d50a307e. Seule la ligne « inviter » ferme quelque chose que la base laisse ouvert, les autres améliorent un message.
 
-| Fichier | Ligne | À ajouter | Pourquoi |
+| Fonction | Écrit pour une personne | Fermé aujourd'hui par | Ligne à ajouter |
 |---|---|---|---|
-| `rappels/index.ts` | 107, 298 et 716 | lire `statut` avec `id, fuseau`, puis retirer de `entites.data` les entreprises d'une organisation `suspendu` | les rappels partent sous la clé de service : une équipe suspendue en recevrait encore. En lecture seule, ils continuent exprès (les clients voyagent) |
-| `invitation/index.ts` | après 92 | pour une invitation seulement : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: organisation }); if (ouvert.data === false) return json({ erreur: "abonnement" }, 403);` | la clé de service crée encore un compte en lecture seule |
-| `_socle/quota.js` | 122 | recopier `cause: r.cause` dans le corps du refus | l'écran dirait « abonnement à régler » au lieu de « option inactive » |
-| `whatsapp-envoi/index.ts` 83, `piece.js` 33, `voucher.js` 80, `whatsapp-preparer/index.ts` 48, `agent/index.ts` 322 et 386 | | après un refus, appeler `sb.rpc("organisation_ecrit")` et répondre `abonnement` si elle rend faux | le refus est déjà là, seul son texte est général (« droit manquant ») |
-| `_socle/notifications-catalogue.js` | `abonnement.impaye` et `abonnement.restreint` | `push: true`, avec la même valeur dans `notifications_types` par une migration | l'avis est rangé au centre de notifications, qui n'a pas encore d'écran, et le courriel n'est pas branché |
+| `invitation/index.ts` | comptes, `profils`, `membres`, `journal` (88, 127, 130) | suspendue : `est_super_admin()` refuse. **Lecture seule : ouvert** | après 97 : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: organisation }); if (ouvert.error) return json({ erreur: "base" }, 500); if (ouvert.data !== true) return json({ erreur: "abonnement" }, 403);` |
+| `banque/index.ts` | `banque_*` (106 à 120, 273 à 289, 376 à 408) | la base, `verrou_service()` | après 95, avant de lire le fichier ou d'appeler l'IA : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: compte.organisation_id }); if (ouvert.data !== true) return json({ erreur: "abonnement" }, 403);` |
+| `whatsapp-envoi/index.ts`, `piece.js`, `voucher.js` | `whatsapp_propositions`, `whatsapp_messages` (112, 120, 179, 199 ; 130 ; 216) | `whatsapp_peut_ecrire` (81 ; 33 ; 80) | après le refus, appeler `sb.rpc("organisation_ecrit")` et répondre `abonnement` si elle rend faux |
+| `whatsapp-preparer/index.ts` | file de préparation | `whatsapp_peut_ecrire` (48) | idem |
+| `agent/index.ts`, `assistant/index.ts` | `assistant_journal` (1370, 1399 ; 357) | `quota_ia_reserver` | `_socle/quota.js` 122 : recopier `cause: r.cause` dans le corps du refus |
+| `ameliorations/index.ts` | `ameliorations` (134, 143) | réservée à l'organisation éditrice | rien |
+| `rappels/index.ts` | aucune personne, des rappels à l'équipe | rien : une équipe suspendue en recevrait encore | 107, 298 et 716 : lire aussi `statut`, puis retirer les entreprises d'une organisation `suspendu`. En lecture seule, les rappels continuent exprès |
+| `_socle/notifications-catalogue.js` | | | `abonnement.impaye` et `abonnement.restreint` : `push: true`, avec la même valeur dans `notifications_types` par une migration |
