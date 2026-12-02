@@ -127,8 +127,8 @@ async function sansSuivi(tables) {
 }
 let nues = await sansSuivi(gardees);
 ok(nues.length === 0, `chaque table gardée porte updated_at et son déclencheur${nues.length ? ` ; manquent : ${nues.join(", ")} (${AIDE})` : ""}`);
-// « Ce qui a changé depuis » : .from("table") puis .gte("updated_at", …), dans le code de l'écran.
-const code = fs.readdirSync(new URL(SRC)).filter((f) => f.endsWith(".mjs")).map((f) => fs.readFileSync(new URL(f, SRC), "utf8")).join("\n");
+// « Ce qui a changé depuis » : .from("table") puis .gte("updated_at", …), dans le magasin, seul fichier de l'écran qui lit les tables.
+const code = fs.readFileSync(new URL("store-supabase.mjs", SRC), "utf8");
 const depuis = (texte) => [...new Set([...texte.matchAll(/\.from\("([a-z_]+)"\)((?:(?!\.from\()[\s\S]){0,600}?)\.gte?\("updated_at"/g)].map((m) => m[1]))];
 nues = await sansSuivi(depuis(code));
 ok(nues.length === 0, `chaque table lue par « ce qui a changé depuis » aussi (${depuis(code).join(", ") || "aucune aujourd'hui"})${nues.length ? ` ; manquent : ${nues.join(", ")} (${AIDE})` : ""}`);
