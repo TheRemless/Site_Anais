@@ -20,6 +20,10 @@
 -- Une agence en lecture seule ou suspendue peut toujours exporter ses données, demander ou annuler sa fermeture (migration 249) : ces fonctions
 -- demandent l'organisation du compte par organisation_du_compte(), qui ignore la suspension, et les fichiers s'ouvrent à son administration.
 --
+-- Effacer une personne qui le demande reste possible en lecture seule (obligation légale) : les fonctions de la 248 posent « gestion.effacement » le
+-- temps de leur geste. Le drapeau se lit dans la condition du déclencheur, où current_user est encore celui qui écrit : il ne vaut que depuis une
+-- fonction de la base, jamais pour une écriture directe par l'API, même si quelqu'un parvenait à le poser.
+--
 -- mon_organisation() est greffée, pas réécrite : la migration 247 (second facteur) y ajoute session_admise(), avant ou après celle-ci. Une
 -- définition inattendue arrête la migration.
 --
@@ -105,6 +109,8 @@ declare
   g record;
   def text;
   libres text[];
+  -- Une écriture directe, ou une fonction qui n'est pas en train d'effacer une personne.
+  garde constant text := '(current_user in (''authenticated'', ''anon'') or coalesce(current_setting(''gestion.effacement'', true), '''') <> ''oui'')';
   n integer := 0;
 begin
   for t in
@@ -118,13 +124,17 @@ begin
       when 'whatsapp_conversations' then array['non_lus', 'non_lu_manuel', 'updated_at']
       when 'fiduciaire_releves' then array['telecharge_le'] end;
     if libres is null then
-      execute format('create trigger a_verrou_abonnement before insert or update or delete on %I for each statement execute function verrou_abonnement()', t);
+      execute format('create trigger a_verrou_abonnement before insert or update or delete on %I for each statement when %s execute function verrou_abonnement()', t, garde);
     else
-      execute format('create trigger a_verrou_abonnement before insert or delete on %I for each statement execute function verrou_abonnement()', t);
-      execute format('create or replace trigger a_verrou_abonnement_ligne before update on %I for each row when ((to_jsonb(new) - %L::text[]) is distinct from (to_jsonb(old) - %L::text[])) execute function verrou_abonnement()', t, libres, libres);
+      execute format('create trigger a_verrou_abonnement before insert or delete on %I for each statement when %s execute function verrou_abonnement()', t, garde);
+      execute format('create or replace trigger a_verrou_abonnement_ligne before update on %I for each row when (%s and (to_jsonb(new) - %L::text[]) is distinct from (to_jsonb(old) - %L::text[])) execute function verrou_abonnement()', t, garde, libres, libres);
     end if;
     n := n + 1;
   end loop;
+  -- Vider les fichiers d'une personne effacée (248) : seulement ceux que l'effacement a mis dans sa file.
+  if to_regprocedure('public.peut_vider_fichier(text,text)') is not null and exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'abonnement : supprimer un fichier' and qual not like '%peut_vider_fichier%') then
+    alter policy "abonnement : supprimer un fichier" on storage.objects using (bucket_id is not null and ((select organisation_ecrit()) or peut_vider_fichier(bucket_id, name)));
+  end if;
   -- Le départ d'une agence (249) : l'organisation du compte, suspendue ou non ; et l'export ne remet ni les notes de l'éditeur ni ses annulations.
   for g in select * from (values
     ('fermeture_en_cours(uuid)', 'p_org = mon_organisation()', 'p_org = organisation_du_compte()'),
@@ -174,7 +184,6 @@ revoke all on function organisation_du_compte() from public, anon, authenticated
 revoke all on function organisation_ecrit(), dossiers_a_exporter() from public, anon;
 grant execute on function organisation_ecrit(), dossiers_a_exporter() to authenticated;
 
-select poser_verrou_abonnement();
 
 -- ---- 4. Les fichiers ---------------------------------------------------------------------------------------------------------------------
 -- storage.objects appartient à Supabase : pas de déclencheur, trois politiques restrictives. La question ne dépend pas de la ligne
@@ -187,6 +196,9 @@ drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
 create policy "abonnement : supprimer un fichier" on storage.objects as restrictive for delete to authenticated using (bucket_id is not null and (select organisation_ecrit()));
 drop policy if exists "abonnement : exporter ses fichiers" on storage.objects;
 create policy "abonnement : exporter ses fichiers" on storage.objects for select to authenticated using (bucket_id in ('pieces', 'images-entreprises', 'banque-pieces', 'whatsapp') and split_part(name, '/', 1) = any ((select dossiers_a_exporter())::text[]));
+
+-- Les verrous des tables et les raccords aux 248 et 249, si elles sont là.
+select poser_verrou_abonnement();
 
 -- ---- 5. Les greffes -----------------------------------------------------------------------------------------------------------------------
 -- mon_organisation() d'abord, avec sa garde : l'une des quatre définitions connues (avec ou sans la 247, avec ou sans celle-ci).

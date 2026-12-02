@@ -269,6 +269,9 @@ const attenduVerrous = tables.filter((x) => !exemptees.includes(x)).length * 3 -
     let err = ""; try { await db.query(g, [A.org]); } catch (e) { err = e.message; } await db.exec("rollback");
     ok(/lecture seule/.test(err), `${t} : la modification d'une ligne est refusée aussi`);
   }
+  // Le drapeau des fonctions d'effacement (248) : il ouvre depuis une fonction de la base, jamais pour une écriture directe par l'API.
+  const drapeau = async (role) => { await db.exec("begin"); await db.query("select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claim.role', 'authenticated', true), set_config('gestion.effacement', 'oui', true)", [A.admin]); if (role) await db.exec(`set local role ${role}`); let err = ""; try { await db.query("update clients set notes = notes where id = $1", [A.client]); await db.query("update whatsapp_conversations set nom = 'x' where id = $1", [A.conv]); } catch (e) { err = e.message; } await db.exec("rollback"); return err; };
+  ok((await drapeau(null)) === "" && /lecture seule/.test(await drapeau("authenticated")), "effacer une personne reste possible en lecture seule, par une fonction de la base ; le même drapeau posé par un compte n'ouvre rien");
   await db.exec("drop trigger a_verrou_abonnement on paiements");
   ok((await verrouillees(A.admin)).length === attenduVerrous - 3, "mutation : le verrou retiré d'une table se voit aussitôt");
   await db.exec("create table temoin_v6 (id int)");
