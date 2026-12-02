@@ -25,6 +25,7 @@ async function lire(db: SupabaseClient, conversationId: string) {
 }
 
 export async function suiviApresMessage(db: SupabaseClient, conversationId: string, messageId: string) {
+  const debut = Date.now();
   try {
     let lu = await lire(db, conversationId);
     if (!lu) return;
@@ -40,11 +41,11 @@ export async function suiviApresMessage(db: SupabaseClient, conversationId: stri
     const anthropic = new Anthropic({ apiKey: cle });
     // Une promesse en panne n'empêche pas le résumé.
     if (message && message.sens === "sortant" && peutEtrePromesse(message.texte))
-      await promesse(db, anthropic, lu.conv, message).catch((err) => console.error("whatsapp : promesse", String((err as Error)?.message || err).slice(0, 200)));
+      await promesse(db, anthropic, lu.conv, message, debut).catch((err) => console.error("whatsapp : promesse", String((err as Error)?.message || err).slice(0, 200)));
     // Le résumé attend la fin d'une rafale : seulement si ce message est toujours le dernier après l'attente.
     await new Promise((ok) => setTimeout(ok, RESUME_ATTENTE_MS));
     lu = await lire(db, conversationId);
-    if (lu && resumeAFaire(lu.conv, lu.messages, messageId)) await resumer(db, anthropic, lu.conv, lu.messages);
+    if (lu && resumeAFaire(lu.conv, lu.messages, messageId)) await resumer(db, anthropic, lu.conv, lu.messages, debut);
   } catch (err) {
     console.error("whatsapp : suivi", String((err as Error)?.message || err).slice(0, 200));
   }
@@ -74,7 +75,7 @@ async function paiement(db: SupabaseClient, conv: Record<string, any>, message: 
   if (error && !absente(error)) console.error("whatsapp : signal de paiement", error.message);
 }
 
-async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, message: Record<string, any>) {
+async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, message: Record<string, any>, debut: number) {
   // Le jour de la promesse dans le fuseau de l'organisation (lot L4). Illisible : le repli historique, comme avant le lot.
   const ajd = dateOrganisation(await lireContexte(db, conv.organisation_id).catch(() => contexteDe(null)));
   // Une tâche par conversation et par jour ; seulement dans une conversation rangée (la tâche appartient à une entreprise). Le jour est
@@ -85,53 +86,61 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
   const place = await quotaWhatsapp(db, conv);
   if (!place) return;
   const avant = conv.promesse_le ?? null;
-  const { data: reserve } = await db.from("whatsapp_conversations").update({ promesse_le: ajd }).eq("id", conv.id).or(`promesse_le.is.null,promesse_le.neq.${ajd}`).select("id");
-  // R399-10 : sans appel (jour déjà pris, appel en échec), la place est rendue ici ; avec un appel, la ligne du journal la rend.
-  if (!reserve || !reserve.length) return void (await libererQuota(db, place));
-  const rendre = () => db.from("whatsapp_conversations").update({ promesse_le: avant }).eq("id", conv.id).eq("promesse_le", ajd);
-  const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-  const j = journalEnCours(db, appels, conv.organisation_id);
-  // deno-lint-ignore no-explicit-any
-  const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd, { qui }) as any, essaisAppelCourt()).catch(async (err) => {
-    // L'appel n'a pas eu lieu : la place du quota est rendue, le jour aussi. Sans cela, la prochaine promesse du jour était ignorée.
-    await libererQuota(db, place);
-    await rendre();
-    throw err;
-  });
-  appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
-  await j.noter(conv.entite_id, "promesse");
-  const p = lirePromesse(r, ajd);
-  if (!p) return void (await rendre());
-  const client = conv.client_id ? (await db.from("clients").select("prenom").eq("id", conv.client_id).maybeSingle()).data : null;
-  const tache = tachePromesse({ conv, quoi: p.quoi, echeance: p.echeance, prenom: client?.prenom || "" });
-  let { error } = await db.from("taches").insert(tache);
-  // Migration 67 pas encore passée : la tâche s'écrit sans le lien vers la conversation (rapprochée comme avant par l'Assistant).
-  if (error && sansColonneConversation(error)) {
-    const { whatsapp_conversation_id: _c, ...sansLien } = tache as Record<string, unknown>;
-    ({ error } = await db.from("taches").insert(sansLien));
-  }
-  if (error) {
-    await rendre();
-    return console.error("whatsapp : tâche de promesse", error.message);
+  let jourPris = false;
+  let tachePosee = false;
+  // Bloc de sortie : appel abandonné, réponse sans promesse, journal ou tâche refusés par la base. La place part toujours, le jour aussi tant
+  // qu'aucune tâche n'est posée (sans cela, la prochaine promesse du jour était ignorée).
+  try {
+    const { data: reserve } = await db.from("whatsapp_conversations").update({ promesse_le: ajd }).eq("id", conv.id).or(`promesse_le.is.null,promesse_le.neq.${ajd}`).select("id");
+    if (!reserve || !reserve.length) return;
+    jourPris = true;
+    const appels: { usage: Record<string, unknown>; modele: string }[] = [];
+    const j = journalEnCours(db, appels, conv.organisation_id);
+    // deno-lint-ignore no-explicit-any
+    const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd, { qui }) as any, essaisAppelCourt(debut));
+    appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
+    await j.noter(conv.entite_id, "promesse");
+    const p = lirePromesse(r, ajd);
+    if (!p) return;
+    const client = conv.client_id ? (await db.from("clients").select("prenom").eq("id", conv.client_id).maybeSingle()).data : null;
+    const tache = tachePromesse({ conv, quoi: p.quoi, echeance: p.echeance, prenom: client?.prenom || "" });
+    let { error } = await db.from("taches").insert(tache);
+    // Migration 67 pas encore passée : la tâche s'écrit sans le lien vers la conversation (rapprochée comme avant par l'Assistant).
+    if (error && sansColonneConversation(error)) {
+      const { whatsapp_conversation_id: _c, ...sansLien } = tache as Record<string, unknown>;
+      ({ error } = await db.from("taches").insert(sansLien));
+    }
+    if (error) return console.error("whatsapp : tâche de promesse", error.message);
+    tachePosee = true;
+  } finally {
+    try {
+      if (jourPris && !tachePosee) await db.from("whatsapp_conversations").update({ promesse_le: avant }).eq("id", conv.id).eq("promesse_le", ajd);
+    } finally {
+      await libererQuota(db, place);
+    }
   }
 }
 
-async function resumer(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, messages: Record<string, any>[]) {
+async function resumer(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, messages: Record<string, any>[], debut: number) {
   const voix = await voixSuivi(db, conv);
   const place = await quotaWhatsapp(db, conv);
   if (!place) return;
   const depart = new Date().toISOString();
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels, conv.organisation_id);
-  // deno-lint-ignore no-explicit-any
-  const r = await anthropic.messages.create(parametresResume(messages, voix) as any, essaisAppelCourt()).catch(async (err) => {
+  let resume: string | null = null;
+  let arret: string | null = null;
+  try {
+    // deno-lint-ignore no-explicit-any
+    const r = await anthropic.messages.create(parametresResume(messages, voix) as any, essaisAppelCourt(debut));
+    appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
+    await j.noter(conv.entite_id, "resume");
+    resume = lireResume(r);
+    arret = r.stop_reason;
+  } finally {
     await libererQuota(db, place);
-    throw err;
-  });
-  appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
-  await j.noter(conv.entite_id, "resume");
-  const resume = lireResume(r);
-  if (!resume) return console.error("whatsapp : résumé vide", r.stop_reason);
+  }
+  if (!resume) return console.error("whatsapp : résumé vide", arret);
   // Écrit seulement si aucun résumé plus récent n'est arrivé entre-temps (un traitement plus lent ne remplace pas un résumé plus complet).
   const { error } = await db.from("whatsapp_conversations").update({ resume, resume_le: depart }).eq("id", conv.id).or(`resume_le.is.null,resume_le.lt.${depart}`);
   if (error && !absente(error)) console.error("whatsapp : résumé non gardé", error.message);

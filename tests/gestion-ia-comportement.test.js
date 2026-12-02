@@ -85,6 +85,7 @@ test("promesse puis résumé : refus, refus, réponse ; une tâche, deux lignes 
   S.jouer(surcharge, surcharge, texte(PROMESSE), surcharge, texte("Un\nDeux\nTrois"));
   await WA.suiviApresMessage(b, "c1", "m11");
   assert.equal(b.tables.taches.length, 1);
+  assert.match(String(conv(b).promesse_le), /^\d{4}-\d{2}-\d{2}$/, "une tâche posée garde le jour : pas de seconde tâche");
   assert.equal(conv(b).resume, "Un\nDeux\nTrois");
   assert.deepEqual(journal(b), [["promesse", 1000, COUT_HAIKU], ["resume", 1000, COUT_HAIKU]]);
   assert.deepEqual([b.prises, b.places.length], [2, 0]);
@@ -94,7 +95,8 @@ test("promesse et résumé face à 900 s d'attente demandée : finis avant 150 s
   const b = boite({ dernier: ["sortant", "I will confirm tomorrow"] });
   S.jouer(refus(429, "rate_limit_error", attendre));
   assert.ok((await duree(() => WA.suiviApresMessage(b, "c1", "m11"))) < BORNE);
-  assert.deepEqual(signaux, [45_000, 45_000]);
+  assert.equal(signaux[0], 45_000);
+  assert.ok(signaux[1] <= 45_000 && signaux[1] > 40_000);
   assert.equal(S.corps.length, 2, "la promesse en panne n'empêche pas d'essayer le résumé");
   assert.equal(conv(b).promesse_le, null);
   assert.deepEqual([b.prises, b.places.length], [2, 0]);
@@ -113,6 +115,55 @@ test("réglages illisibles avant l'appel : ni place ni jour pris", async () => {
   await WA.suiviApresMessage(b, "c1", "m11");
   assert.ok(lectures > 1);
   assert.deepEqual([S.corps.length, b.prises, conv(b).promesse_le], [0, 0, null]);
+});
+
+test("une exécution déjà entamée laisse moins de temps à l'appel suivant : 110 s en tout", async () => {
+  const b = boite({ dernier: ["sortant", "I will confirm tomorrow"] });
+  const vrai = Date.now;
+  S.jouer((r, c) => {
+    // L'API répond à la promesse après 90 s à l'horloge de la fonction.
+    Date.now = () => vrai() + 90_000;
+    texte(PROMESSE)(r, c);
+  }, texte("Un"));
+  try {
+    await WA.suiviApresMessage(b, "c1", "m11");
+  } finally {
+    Date.now = vrai;
+  }
+  assert.ok(signaux[1] <= 20_000 && signaux[1] > 10_000, String(signaux[1]));
+});
+
+// Un essai par sortie : la base refuse le journal, refuse la tâche, ou la réponse ne contient pas de promesse.
+test("tri, promesse, résumé : journal refusé par la base, la place part quand même", async () => {
+  const t = boite();
+  t.refus.add("assistant_journal");
+  S.jouer(texte(TRI));
+  await WA.apresMessageClient(t, "c1", "m11");
+  assert.deepEqual([conv(t).tri.motif, t.prises, t.places.length], ["demande_client", 1, 0]);
+  const s = boite({ dernier: ["sortant", "I will confirm tomorrow"] });
+  s.refus.add("assistant_journal");
+  S.jouer(texte(PROMESSE), texte("Un"));
+  await WA.suiviApresMessage(s, "c1", "m11");
+  assert.deepEqual([s.tables.taches.length, conv(s).resume, s.prises, s.places.length], [1, "Un", 2, 0]);
+});
+
+test("promesse sans suite (pas de promesse dans la réponse, réponse illisible, tâche refusée) : jour et place rendus", async () => {
+  for (const [reponse, refusee] of [['{"promesse": false}', false], ["illisible", false], [PROMESSE, true]]) {
+    const b = boite({ dernier: ["sortant", "I will confirm tomorrow"] });
+    if (refusee) b.refus.add("taches");
+    S.jouer(texte(reponse), texte("Un"));
+    await WA.suiviApresMessage(b, "c1", "m11");
+    assert.deepEqual([conv(b).promesse_le, b.places.length, (b.tables.taches || []).length], [null, 0, 0], reponse);
+  }
+});
+
+test("deux messages croisés, l'un en rappel puis en échec, l'autre réussi : aucune place ne reste prise (R431-04)", async () => {
+  const b = boite();
+  b.tables.whatsapp_conversations.push({ ...conv(b), id: "c2" });
+  b.tables.whatsapp_messages.push({ ...message(11, "entrant", "Second client"), id: "autre", conversation_id: "c2" });
+  S.jouer((r, c) => (JSON.stringify(c).includes("Second client") ? texte(TRI) : refus(429, "rate_limit_error", attendre))(r, c));
+  await Promise.all([WA.apresMessageClient(b, "c1", "m11"), WA.apresMessageClient(b, "c2", "autre")]);
+  assert.deepEqual([b.prises, b.places.length], [2, 0]);
 });
 
 const REPONSE = { name: "proposer_reponse", input: { titre: "Réponse", langue: "en", message: "Hello! Which day would you like?" } };
@@ -151,10 +202,24 @@ test("réponse préparée, API muette (sans réponse, ou flux ouvert puis silenc
   }
 });
 
+test("réponse préparée (à la demande et d'office), journal refusé par la base : la place part quand même", async () => {
+  for (const office of [false, true]) {
+    const b = boite();
+    b.refus.add("assistant_journal");
+    if (office) b.tables.reglages[0].valeur = { ...reglages, whatsapp_reponses_auto: true };
+    S.jouer(...(office ? [texte(TRI)] : []), flux(REPONSE), flux("Prêt."));
+    await (office ? WA.apresMessageClient(b, "c1", "m11") : (await WA.preparerALaDemande(b, "c1")).tache);
+    assert.deepEqual([b.tables.whatsapp_propositions[0].statut, b.prises, b.places.length], ["a_faire", office ? 2 : 1, 0]);
+  }
+});
+
 // ---- Banque ------------------------------------------------------------------------------------------------------------------------
 const IMPORT = "00000000-0000-4000-8000-00000000000a";
 const COMPTE = "00000000-0000-4000-8000-00000000000b";
 async function rapprocher(...pas) {
+  return rapprocherSur(() => {}, ...pas);
+}
+async function rapprocherSur(regler, ...pas) {
   const b = base({
     banque_comptes: [{ id: COMPTE, organisation_id: "o1", entite_id: "e1", devise: "THB", actif: true }],
     banque_imports: [{ id: IMPORT, organisation_id: "o1", compte_id: COMPTE, periode: "2026-11", statut: "garde" }],
@@ -163,6 +228,7 @@ async function rapprocher(...pas) {
     reglages: [{ entite_id: "e1", devise: "THB", valeur: {} }],
     organisations: [{ id: "o1", pays: "TH" }],
   });
+  regler(b);
   globalThis.__base = b;
   S.jouer(...pas);
   const req = new Request("http://f/", { method: "POST", headers: { Authorization: "Bearer x", "content-type": "application/json" }, body: JSON.stringify({ action: "rapprocher", compte_id: COMPTE, import_id: IMPORT }) });
@@ -183,7 +249,7 @@ test("Banque : un flux coupé en route (délai ou surcharge) écrit son coût au
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 25_000 };
   const long = await rapprocher(flux("", { usage, fin: false }));
   assert.ok(long.ms < BORNE, `${long.ms} ms`);
-  assert.deepEqual(signaux, [130_000]);
+  assert.ok(signaux.length === 1 && signaux[0] <= 130_000 && signaux[0] > 120_000);
   const net = await rapprocher(flux("", { usage, erreur: true }));
   for (const { b, r } of [long, net]) {
     assert.equal(r.statut_ia, "erreur_api");
@@ -196,4 +262,25 @@ test("Banque : 900 s d'attente demandée, coupée par le signal, journal écrit 
   const { b, ms } = await rapprocher(refus(429, "rate_limit_error", attendre));
   assert.ok(ms < BORNE, `${ms} ms`);
   assert.deepEqual([journal(b).length, b.places.length], [1, 0]);
+});
+
+test("Banque : la sortie déjà reçue d'un flux coupé compte aussi (la réflexion, elle, reste inconnue)", async () => {
+  const { b } = await rapprocher(flux("x".repeat(20_000), { fin: false }));
+  assert.equal(b.tables.assistant_journal[0].jetons_sortie, 10_000);
+  assert.equal(b.tables.assistant_journal[0].cout_estime_usd, 0.204);
+});
+
+test("Banque : journal refusé par la base, la place part quand même ; les lectures d'avant l'appel sont prises sur les 130 s", async () => {
+  const vrai = Date.now;
+  try {
+    const { b } = await rapprocherSur((x) => {
+      x.refus.add("assistant_journal");
+      const rpc = x.rpc;
+      x.rpc = (n, p) => ((n === "banque_budget" && (Date.now = () => vrai() + 30_000)), rpc(n, p));
+    }, flux(VIDE));
+    assert.deepEqual([b.prises, b.places.length], [1, 0]);
+    assert.ok(signaux[0] <= 100_000 && signaux[0] > 80_000, String(signaux[0]));
+  } finally {
+    Date.now = vrai;
+  }
 });

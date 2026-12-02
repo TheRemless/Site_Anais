@@ -456,6 +456,14 @@ export function coutEstime(usage, modele = MODELE) {
   return (n(u.input_tokens) * p.entree + n(u.output_tokens) * p.sortie + n(u.cache_read_input_tokens) * p.cacheLu + n(u.cache_creation_input_tokens) * p.cacheEcrit) / 1e6;
 }
 
+// Un flux coupé : l'API a déjà annoncé les jetons d'entrée et de cache, mais la sortie n'est donnée qu'à la fin (1 en attendant). Elle est
+// estimée sur le texte reçu, 2 caractères par jeton pour ne pas sous-compter. La réflexion n'arrive pas en clair : elle reste inconnue.
+export function messagePartiel(message) {
+  if (!message || !message.usage) return null;
+  const recu = (message.content || []).reduce((s, b) => s + String(b.text || "").length, 0);
+  return { ...message, usage: { ...message.usage, output_tokens: Math.max(Number(message.usage.output_tokens) || 0, Math.ceil(recu / 2)) } };
+}
+
 export function ligneJournal({ userId, entiteId, usage, statut, message, dureeMs, modeleDemande = MODELE }) {
   const u = (message && message.usage) || {};
   const modele = (message && message.model) || modeleDemande;

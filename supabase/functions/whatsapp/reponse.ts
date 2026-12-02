@@ -82,7 +82,7 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         // triPour (proposer.js) rend parametresTri avec ces entreprises et ce pays déjà posés.
         const ctxTri = await contexteTri(db, conv);
         const parametresTri = triPour(ctxTri);
-        const m = await anthropic!.messages.create(parametresTri(messages, { aTrier: !conv.entite_id || clientCommun(conv), debut, signaux: conv.type_signaux || null }) as any, essaisAppelCourt());
+        const m = await anthropic!.messages.create(parametresTri(messages, { aTrier: !conv.entite_id || clientCommun(conv), debut, signaux: conv.type_signaux || null }) as any, essaisAppelCourt(t0));
         appels.push({ usage: m.usage as unknown as Record<string, unknown>, modele: m.model });
         decision = decisionDepuisReponse(m, { slugs: ctxTri.entreprises.map((e) => e.slug) });
         if (decision.motif === "tri_illisible") console.error("whatsapp : tri illisible", m.stop_reason, (m.usage as { output_tokens?: number })?.output_tokens);
@@ -90,9 +90,8 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         console.error("whatsapp : tri en panne", err instanceof Error ? err.message.slice(0, 200) : "");
         decision = { preparer: false, motif: "tri_illisible" };
       }
-      await j.noter(conv.entite_id, decision.motif === "tri_illisible" ? "tri_illisible" : "tri");
-      // Tri en panne avant tout appel noté : aucune ligne de journal ne rendra la place, elle est rendue ici.
-      if (!appels.length) await libererQuota(db, placeTri);
+      // Dans tous les cas (appel abandonné, journal refusé par la base, ligne qui a rendu la place d'un autre message), la place part ici.
+      await j.noter(conv.entite_id, decision.motif === "tri_illisible" ? "tri_illisible" : "tri").finally(() => libererQuota(db, placeTri));
     }
     await garderTri(db, conv.id, decision);
     // Migration 110 : la décision « type du contact » du même tri (aucun autre appel), puis le type « partenaire » déduit si la règle le dit.
@@ -117,8 +116,7 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     await preparer(db, conv, messages, messageId, t0, { anthropic: anthropic!, appels, j, suggestion: decision.entreprise || null }).catch((err) => {
       console.error("whatsapp : réponse non préparée", String(err?.message || err).slice(0, 200));
       return false;
-    });
-    await libererQuota(db, placePreparation);
+    }).finally(() => libererQuota(db, placePreparation));
   } catch (err) {
     console.error("whatsapp : après message", String((err as Error)?.message || err).slice(0, 200));
   }
@@ -192,8 +190,8 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
       console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
       return false;
     })
-    // Aucun appel noté (panne avant le premier) : la place est rendue ; sinon la ligne du journal l'a déjà rendue.
-    .then(async (r) => (appels.length ? r : (await libererQuota(db, place), r)));
+    // La ligne du journal a pu rendre la place d'un autre message : la sienne part toujours ici.
+    .finally(() => libererQuota(db, place));
   return { tache };
 }
 

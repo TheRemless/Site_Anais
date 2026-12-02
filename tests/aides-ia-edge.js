@@ -125,10 +125,11 @@ const flux = (bloc, { usage = USAGE, fin = true, erreur = false } = {}) => (r, c
   r.writeHead(200, { "content-type": "text/event-stream" });
   e("message_start", { message: { id: "m", type: "message", role: "assistant", model: c.model, content: [], stop_reason: null, usage: { ...usage, output_tokens: 1 } } });
   if (erreur) return e("error", { error: { type: "overloaded_error", message: "overloaded" } }), r.end();
-  if (!fin) return;
+  if (!fin && !bloc) return;
   const outil = typeof bloc !== "string";
   e("content_block_start", { index: 0, content_block: outil ? { type: "tool_use", id: "t1", name: bloc.name, input: {} } : { type: "text", text: "" } });
   e("content_block_delta", { index: 0, delta: outil ? { type: "input_json_delta", partial_json: JSON.stringify(bloc.input) } : { type: "text_delta", text: bloc } });
+  if (!fin) return;
   e("content_block_stop", { index: 0 });
   e("message_delta", { delta: { stop_reason: outil ? "tool_use" : "end_turn" }, usage: { output_tokens: usage.output_tokens } });
   e("message_stop", {});
@@ -137,7 +138,7 @@ const flux = (bloc, { usage = USAGE, fin = true, erreur = false } = {}) => (r, c
 
 // Une fausse base : des tables en mémoire, les filtres simples, et le quota (une ligne du journal rend la plus ancienne place, comme la 231).
 function base(tables) {
-  const b = { tables, places: [], prises: 0 };
+  const b = { tables, places: [], prises: 0, refus: new Set() }; // refus : les tables dont l'écriture échoue
   let n = 0;
   const requete = (nom) => {
     const t = (tables[nom] ||= []);
@@ -156,6 +157,7 @@ function base(tables) {
     });
     const jouer = () => {
       let l;
+      if (action === "inserer" && b.refus.has(nom)) return { data: null, count: null, error: { code: "XX000", message: "refus" } };
       if (action === "inserer") {
         l = [].concat(corps).map((x) => ({ id: `${nom}-${++n}`, ...x }));
         t.push(...l);
