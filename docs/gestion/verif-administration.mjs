@@ -100,7 +100,7 @@ let suffixe = 0;
 const GESTES = [
   ["créer une entreprise", async (moi, C) => {
     suffixe++;
-    if (C === A) { const r = await essaie(moi, "select creer_entreprise($1, $2, '{}'::jsonb, $3::jsonb) id", [`Neuve ${suffixe}`, `neuve-${suffixe}`, MODELE_ROLES]); return r.ok && !!r.rows[0].id; }
+    if (C === A) { const r = await essaie(moi, "select creer_entreprise($1, $2, '{\"devise\": \"EUR\"}'::jsonb, $3::jsonb) id", [`Neuve ${suffixe}`, `neuve-${suffixe}`, MODELE_ROLES]); return r.ok && !!r.rows[0].id; }
     const r = await essaie(moi, "insert into entites (nom, slug, actif, ordre, organisation_id) values ($1, $2, true, 9, $3)", [`Intruse ${suffixe}`, `intruse-${suffixe}`, C.org]);
     return r.ok && r.n > 0;
   }],
@@ -187,11 +187,17 @@ console.log("== creer_entreprise : un seul geste, une seule entreprise ==");
   const n0 = (await un("select count(*)::int n from entites where organisation_id = $1", [A.org])).n;
   const cle = "11111111-2222-4333-8444-555555555555";
   const reglages = JSON.stringify({ fonctionnement: "excursions", devise: "EUR" });
+  for (const [nom, r] of [["devise HTML", { devise: "<b>XXX</b>" }], ["devise vide", { devise: "" }], ["fonctionnement inconnu", { devise: "EUR", fonctionnement: "inconnu" }]]) {
+    const x = await essaie(A.admin, "select creer_entreprise('X', 'x-reglages', $1::jsonb, $2::jsonb)", [JSON.stringify(r), MODELE_ROLES]);
+    ok(!x.ok && x.code === "22023", `R398-08 : réglages refusés (${nom})`);
+  }
+  const arbitraire = await essaie(A.admin, "select creer_entreprise('X', 'x-premier', '{\"devise\": \"EUR\"}'::jsonb, '[{\"nom\":\"A\",\"portee\":\"toute\",\"permissions\":[\"plateforme.tout\"],\"tous_droits\":true}]'::jsonb) id");
+  ok(arbitraire.ok && (await un("select permissions from roles where entite_id = $1", [arbitraire.rows[0].id])).permissions.length === 0, "R398-08 : le premier rôle garde une liste vide, ses droits sont calculés");
   const appel = () => essaie(A.admin, "select creer_entreprise('Bateaux du Sud', 'bateaux-du-sud', $1::jsonb, $2::jsonb, '[{\"kind\":\"formule\",\"libelle\":\"Demi-journée\"}]'::jsonb, $3) id", [reglages, MODELE_ROLES, cle]);
   const [a, b, c] = [await appel(), await appel(), await appel()];
   ok(a.ok && b.ok && c.ok, "trois envois avec la même clé (double clic, Entrée répétée) répondent tous sans erreur");
   ok(a.rows[0].id === b.rows[0].id && b.rows[0].id === c.rows[0].id, "ils rendent la même entreprise");
-  ok((await un("select count(*)::int n from entites where organisation_id = $1", [A.org])).n === n0 + 1, "une seule entreprise de plus en base");
+  ok((await un("select count(*)::int n from entites where organisation_id = $1 and slug <> 'x-premier'", [A.org])).n === n0 + 1, "une seule entreprise de plus en base");
   const e = a.rows[0].id;
   ok((await un("select count(*)::int n from roles where entite_id = $1", [e])).n === 2, "ses rôles sont créés dans la même transaction");
   ok((await un("select count(*)::int n from reglages where entite_id = $1", [e])).n === 1, "ses réglages aussi");
@@ -199,15 +205,15 @@ console.log("== creer_entreprise : un seul geste, une seule entreprise ==");
   ok((await un("select organisation_id from entites where id = $1", [e])).organisation_id === A.org, "dans l'organisation de l'appelante, jamais une autre");
   const autre = await essaie(A.admin, "select creer_entreprise('Bateaux bis', 'bateaux-du-sud', $1::jsonb, $2::jsonb) id", [reglages, MODELE_ROLES]);
   ok(!autre.ok && autre.code === "23505" && /code_pris/.test(autre.err), "sans clé, un code déjà pris est refusé (code_pris), rien n'est écrit");
-  const mauvais = await essaie(A.admin, "select creer_entreprise('X', 'Pas Bon', '{}'::jsonb, $1::jsonb)", [MODELE_ROLES]);
+  const mauvais = await essaie(A.admin, "select creer_entreprise('X', 'Pas Bon', '{\"devise\": \"EUR\"}'::jsonb, $1::jsonb)", [MODELE_ROLES]);
   ok(!mauvais.ok, "un code avec majuscules ou espace est refusé");
-  const sansAdmin = await essaie(A.admin, "select creer_entreprise('X', 'x-sans-admin', '{}'::jsonb, '[{\"nom\":\"Lecteur\",\"portee\":\"toute\",\"permissions\":[]}]'::jsonb)");
+  const sansAdmin = await essaie(A.admin, "select creer_entreprise('X', 'x-sans-admin', '{\"devise\": \"EUR\"}'::jsonb, '[{\"nom\":\"Lecteur\",\"portee\":\"toute\",\"permissions\":[]}]'::jsonb)");
   ok(!sansAdmin.ok, "le premier rôle doit être l'Administrateur");
-  const droitInconnu = await essaie(A.admin, "select creer_entreprise('X', 'x-droit', '{}'::jsonb, '[{\"nom\":\"A\",\"portee\":\"toute\",\"permissions\":[],\"tous_droits\":true},{\"nom\":\"B\",\"portee\":\"toute\",\"permissions\":[\"plateforme.tout\"]}]'::jsonb)");
+  const droitInconnu = await essaie(A.admin, "select creer_entreprise('X', 'x-droit', '{\"devise\": \"EUR\"}'::jsonb, '[{\"nom\":\"A\",\"portee\":\"toute\",\"permissions\":[],\"tous_droits\":true},{\"nom\":\"B\",\"portee\":\"toute\",\"permissions\":[\"plateforme.tout\"]}]'::jsonb)");
   ok(!droitInconnu.ok, "un rôle avec un droit inconnu est refusé");
-  const tousDroits = await essaie(A.admin, "select creer_entreprise('X', 'x-tous', '{}'::jsonb, '[{\"nom\":\"A\",\"portee\":\"toute\",\"permissions\":[],\"tous_droits\":true},{\"nom\":\"B\",\"portee\":\"toute\",\"permissions\":[],\"tous_droits\":true}]'::jsonb)");
+  const tousDroits = await essaie(A.admin, "select creer_entreprise('X', 'x-tous', '{\"devise\": \"EUR\"}'::jsonb, '[{\"nom\":\"A\",\"portee\":\"toute\",\"permissions\":[],\"tous_droits\":true},{\"nom\":\"B\",\"portee\":\"toute\",\"permissions\":[],\"tous_droits\":true}]'::jsonb)");
   ok(!tousDroits.ok, "un second rôle « tous droits » est refusé");
-  const cleB = await essaie(B.admin, "select creer_entreprise('Pin bis', 'pin-bis', '{}'::jsonb, $1::jsonb, '[]'::jsonb, $2) id", [MODELE_ROLES, cle]);
+  const cleB = await essaie(B.admin, "select creer_entreprise('Pin bis', 'pin-bis', '{\"devise\": \"EUR\"}'::jsonb, $1::jsonb, '[]'::jsonb, $2) id", [MODELE_ROLES, cle]);
   ok(cleB.ok && cleB.rows[0].id !== e, "la même clé chez Pin crée l'entreprise de Pin, jamais celle de Corail");
   ok((await un("select organisation_id from entites where id = $1", [cleB.rows[0].id])).organisation_id === B.org, "dans l'organisation de Pin");
   ok(!(await essaie(anais, "select 1 from entites where id = $1", [e])).rows?.length, "Zwald ne voit pas l'entreprise de Corail");

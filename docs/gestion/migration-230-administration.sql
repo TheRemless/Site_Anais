@@ -56,6 +56,9 @@ begin
   if coalesce(p_slug, '') !~ '^[a-z0-9][a-z0-9-]{0,39}$' then raise exception 'Code court invalide' using errcode = '22023'; end if;
   if exists (select 1 from entites where organisation_id = org and slug = p_slug) then raise exception 'code_pris' using errcode = '23505'; end if;
   if jsonb_typeof(p_reglages) is distinct from 'object' or octet_length(p_reglages::text) > 200000 then raise exception 'Réglages invalides' using errcode = '22023'; end if;
+  -- R398-08 : la devise (code de trois lettres) et la façon de travailler sont lues, pas seulement stockées.
+  if coalesce(p_reglages->>'devise', '') !~ '^[A-Z]{3}$' then raise exception 'devise_invalide' using errcode = '22023'; end if;
+  if coalesce(p_reglages->>'fonctionnement', 'sur_mesure') not in ('sur_mesure', 'excursions', 'taxi') then raise exception 'fonctionnement_invalide' using errcode = '22023'; end if;
   if jsonb_typeof(p_roles) is distinct from 'array' or jsonb_array_length(p_roles) not between 1 and 10 then raise exception 'Rôles invalides' using errcode = '22023'; end if;
   if jsonb_typeof(coalesce(p_catalogue, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_catalogue, '[]'::jsonb)) > 100 then raise exception 'Catalogue invalide' using errcode = '22023'; end if;
   if not coalesce((p_roles->0->>'tous_droits')::boolean, false) then raise exception 'Le premier rôle doit être l''Administrateur' using errcode = '22023'; end if;
@@ -78,7 +81,8 @@ begin
       raise exception 'Rôle invalide : %', r->>'nom' using errcode = '22023';
     end if;
     insert into roles (entite_id, nom, description, portee, permissions, systeme, tous_droits)
-    values (e, r->>'nom', left(coalesce(r->>'description', ''), 300), r->>'portee', array(select jsonb_array_elements_text(r->'permissions')), true, premier);
+    -- Le premier rôle a tous les droits par calcul (tous_droits) : sa liste reste vide (R398-08), rien d'arbitraire n'y entre.
+    values (e, r->>'nom', left(coalesce(r->>'description', ''), 300), r->>'portee', case when premier then '{}'::text[] else array(select jsonb_array_elements_text(r->'permissions')) end, true, premier);
   end loop;
 
   i := 0;
