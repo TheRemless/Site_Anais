@@ -21,6 +21,8 @@ const EN_ATTENTE_PR_400 = new Set([
   "verif-whatsapp-notifications.mjs", "verif-whatsapp-pieces.mjs", "verif-whatsapp-pret.mjs", "verif-whatsapp-type-contact.mjs",
   "verif-whatsapp-voucher.mjs",
 ]);
+// Contrôles que la PR 400 ajoute (absents de master tant qu'elle n'est pas fusionnée) : même règle d'attente.
+const AJOUTES_PAR_PR_400 = new Set(["verif-whatsapp-comptes.mjs", "verif-whatsapp-mise-en-ligne-l10.mjs"]);
 
 // Tous les contrôles, sous-dossiers compris (la CI les lance tous, voir .github/workflows/ci.yml).
 function controles(dossier = DOSSIER) {
@@ -55,7 +57,7 @@ test("chaque contrôle verif-*.mjs choisit ses migrations par le chargeur partag
   for (const p of controles()) {
     const nom = path.basename(p);
     const e = ecarts(fs.readFileSync(p, "utf8"));
-    if (EN_ATTENTE_PR_400.has(nom)) {
+    if (EN_ATTENTE_PR_400.has(nom) || AJOUTES_PAR_PR_400.has(nom)) {
       if (!e.length) fautes.push(`${nom} suit déjà la règle : le retirer de EN_ATTENTE_PR_400`);
       continue;
     }
