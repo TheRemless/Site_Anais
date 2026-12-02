@@ -11,6 +11,7 @@ import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-c
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
 import { filtreAvant } from "./whatsapp-direct-calc.mjs";
 import { ageFrappe } from "./whatsapp-brouillons-calc.mjs";
+import { boiteComplete, PAGE_CONVERSATIONS } from "./whatsapp-pages.mjs";
 
 // La copie de la feuille du jour gardée sur ce téléphone ne survit pas à une déconnexion.
 const effacerCopieHorsLigne = () => {
@@ -31,6 +32,9 @@ const CHARGEES = ["clients", "dossiers", "catalogue", "partenaires", "partenaire
 const LIMITE_FICHIER = 10 * 1024 * 1024;
 const PAGE = 1000;
 // Colonne de tri de chaque table (toutes n'ont pas de created_at).
+// L'identifiant départage toujours les lignes à égalité : sans lui, deux pages pouvaient sauter ou répéter des lignes (594 trajets pour 26 dates de
+// création). Trois tables n'ont pas de colonne `id` : leur tri est déjà unique (dossiers_resume, reglages), ou se complète par la personne (membres).
+const DEPARTAGE = { dossiers_resume: null, reglages: null, membres: "user_id", profils: "user_id" };
 const TRI = { membres: "entite_id", reglages: "entite_id", dossiers_resume: "dossier_id", partenaires_prives: "partenaire_id", prestations_nets: "prestation_id", trajets_nets: "trajet_id", reservations_nets: "reservation_id" };
 
 // Modification refusée : la ligne a été modifiée par quelqu'un d'autre depuis qu'on l'a lue (son `updated_at` a changé).
@@ -148,10 +152,6 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     ]));
     return parties.join("|");
   }
-  let empreinte = null;
-  let catalogueLuA = 0;
-  let catalogueAChange = true;
-  let enDeconnexion = false;
   // Le même marqueur, tiré des lignes qu'on vient de lire : à l'ouverture tout le catalogue arrive de toute façon, le redemander à la base coûtait
   // huit requêtes de plus sur quarante-deux. Comme elle : le nombre de lignes lues, et la plus récente modification (une date vide passe devant,
   // comme dans un tri décroissant de Postgres). S'il différait quand même, la synchronisation suivante relirait le catalogue, sans rien manquer.
@@ -164,11 +164,19 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return [`${t}:${lu[t].length}`, ...(AVEC_DATE.includes(t) ? [`${t}@${derniere}`] : [])];
     }).join("|");
   }
+  let empreinte = null;
+  let catalogueLuA = 0;
+  let catalogueAChange = true;
+  let enDeconnexion = false;
 
+  const parPages = (requete, table, tri) => {
+    const second = table in DEPARTAGE ? DEPARTAGE[table] : "id";
+    return second ? requete.order(tri).order(second) : requete.order(tri);
+  };
   async function toutes(table) {
     const lignes = [];
     for (let debut = 0; ; debut += PAGE) {
-      const page = verifie(await sb.from(table).select("*").order(TRI[table] || "created_at").range(debut, debut + PAGE - 1));
+      const page = verifie(await parPages(sb.from(table).select("*"), table, TRI[table] || "created_at").range(debut, debut + PAGE - 1));
       lignes.push(...page);
       if (page.length < PAGE) return lignes;
     }
@@ -198,26 +206,6 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // seules lui sont rendues).
   let optionsLues = null;
   const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
-  const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
-  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
-  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [] });
-
-  // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
-  // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
-  // au lieu d'échouer. Les messages se lisent à l'ouverture d'une conversation (whatsappMessages), comme les documents d'un dossier.
-  async function lireWhatsApp() {
-    const lire = async (table, requete) => {
-      const { data, error } = await requete;
-      if (!error) return data || [];
-      if (error.code === "42P01" || error.code === "PGRST205" || new RegExp(`relation "[^"]*${table}" does not exist|Could not find the table`, "i").test(error.message || "")) return null;
-      throw new Error(error.message);
-    };
-    // Les 1 000 propositions les plus récentes suffisent : seule la plus récente de chaque conversation compte à l'écran.
-    // reponses et tri (migration 60) : relues sans ces colonnes tant que la migration n'est pas appliquée.
-    const COLONNES = "id, created_at, updated_at, organisation_id, telephone, nom, entite_id, entite_source, client_id, dossier_id, dernier_message_le, dernier_sens, non_lus";
-    // resume, resume_le, paiement_signale, promesse_le (migration 62) : relues sans elles tant que la migration n'est pas appliquée.
-    const SUIVI = "resume, resume_le, paiement_signale, promesse_le";
-    // dernier_texte, dernier_type, attend_depuis (migration 65, aperçu de la liste) : relues sans elles tant que la migration n'est pas appliquée.
   // L'option « whatsapp » trouvée à la lecture d'avant, dans ce navigateur : la boîte part alors avec les autres lectures à l'ouverture, sans
   // attendre l'organisation (un aller-retour de moins). L'organisation relue décide toujours : option retirée, ce qui a été lu est jeté.
   // Sans ce repère (première ouverture, organisation sans l'option), rien ne change : aucune requête vers ces tables.
@@ -238,6 +226,38 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // stockage refusé : la boîte attend l'organisation, comme avant
     }
   };
+  const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
+  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
+  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [] });
+
+  // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
+  // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
+  // au lieu d'échouer. Les messages se lisent à l'ouverture d'une conversation (whatsappMessages), comme les documents d'un dossier.
+  // Au-delà de 500 conversations, les suivantes arrivent en arrière-plan (whatsapp-pages.mjs). Les colonnes sont celles de la dernière lecture réussie.
+  let colonnesConversations = null;
+  let rappelWhatsApp = null;
+  let conversationsCompletees = false;
+  const pageConversations = (colonnes, debut = 0) => sb.from("whatsapp_conversations").select(colonnes).order("dernier_message_le", { ascending: false, nullsFirst: false }).order("id").range(debut, debut + PAGE_CONVERSATIONS - 1);
+  const boite = boiteComplete({
+    maintenant,
+    lirePage: async (debut) => verifie(await pageConversations(colonnesConversations, debut)),
+    lireChangees: async (depuis) => verifie(await sb.from("whatsapp_conversations").select(colonnesConversations).gte("updated_at", depuis).order("updated_at", { ascending: false }).order("id").limit(PAGE_CONVERSATIONS)),
+    // La boîte est complète : l'outil la relit comme à l'arrivée d'un message (écran, badge et filtres mis à jour sur place).
+    surComplet: () => (rappelWhatsApp ? rappelWhatsApp("whatsapp_conversations", {}) : (conversationsCompletees = true)),
+  });
+  async function lireWhatsApp() {
+    const lire = async (table, requete) => {
+      const { data, error } = await requete;
+      if (!error) return data || [];
+      if (error.code === "42P01" || error.code === "PGRST205" || new RegExp(`relation "[^"]*${table}" does not exist|Could not find the table`, "i").test(error.message || "")) return null;
+      throw new Error(error.message);
+    };
+    // Les 1 000 propositions les plus récentes suffisent : seule la plus récente de chaque conversation compte à l'écran.
+    // reponses et tri (migration 60) : relues sans ces colonnes tant que la migration n'est pas appliquée.
+    const COLONNES = "id, created_at, updated_at, organisation_id, telephone, nom, entite_id, entite_source, client_id, dossier_id, dernier_message_le, dernier_sens, non_lus";
+    // resume, resume_le, paiement_signale, promesse_le (migration 62) : relues sans elles tant que la migration n'est pas appliquée.
+    const SUIVI = "resume, resume_le, paiement_signale, promesse_le";
+    // dernier_texte, dernier_type, attend_depuis (migration 65, aperçu de la liste) : relues sans elles tant que la migration n'est pas appliquée.
     const APERCU = "dernier_texte, dernier_type, attend_depuis";
     // type_contact, partenaire_id (migration 68, contacts typés) : relues sans elles tant que la migration n'est pas appliquée.
     const CONTACTS = "type_contact, partenaire_id";
@@ -270,7 +290,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     const ATTRIBUTION = "assigne_a, assigne_le";
     let attributionDisponible = true;
     const lireConversations = async () => {
-      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
+      let colonnesLues = null;
+      const requete = (colonnes) => pageConversations((colonnesLues = [colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")));
       const BASE = `${COLONNES}, reponses, tri, ${SUIVI}, ${APERCU}, ${CONTACTS}, nom_source`;
       const lireBase = () => requete(manquesDisponible ? `${BASE}, manque_le, bsuid, meme_client_que` : BASE);
       let r = await lireBase();
@@ -306,10 +327,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         triDisponible = false;
         return lire("whatsapp_conversations", requete(COLONNES));
       }
+      if (!r.error) colonnesConversations = colonnesLues;
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
+    const changees = boite.changees();
     const [conversations, propositions, reglages, droitsEnBase, compteEntites, comptesWa] = await Promise.all([
-      lireConversations(),
+      lireConversations().then(async (recentes) => (colonnesConversations ? boite.completer(recentes, await changees) : recentes)),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
       (async () => {
@@ -509,9 +532,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     if (canalWhatsApp) canalWhatsApp.arreter();
     const moi = canalFiable("gestion-whatsapp", tables, rappel, surEtat);
     canalWhatsApp = moi;
+    rappelWhatsApp = rappel;
+    if (conversationsCompletees) (conversationsCompletees = false), setTimeout(() => rappelWhatsApp === rappel && rappel("whatsapp_conversations", {}), 0);
     return () => {
       moi.arreter();
-      if (canalWhatsApp === moi) canalWhatsApp = null;
+      if (canalWhatsApp === moi) (canalWhatsApp = null), (rappelWhatsApp = null);
     };
   }
 
@@ -1392,6 +1417,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async deconnecter() {
       enDeconnexion = true;
+      boite.oublier();
       effacerCopieHorsLigne();
       try {
         verifie(await sb.auth.signOut({ scope: "local" }).then(({ error }) => ({ data: null, error })));
@@ -1429,6 +1455,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // Toutes les lectures partent ensemble (elles étaient faites l'une après l'autre).
       // WhatsApp attend l'organisation (une lecture courte, en même temps que les autres) : sans l'option, la boîte n'est pas demandée.
       const organisationsLues = lireOrganisations();
+      const whatsappAvance = optionsLues === null && whatsappVu() ? lireWhatsApp().catch(() => null) : null;
       const [lues, resumeLignes, taches, reglagesLignes, site, organisations, partages, whatsapp] = await Promise.all([
         Promise.all(tables.map((t) => toutes(t))),
         toutes("dossiers_resume"),
@@ -1441,7 +1468,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         lireSite(),
         organisationsLues,
         lirePartages(),
-        organisationsLues.then((orgs) => {
+        organisationsLues.then(async (orgs) => {
           optionsLues = optionsDe(orgs);
           noterWhatsapp(optionLue("whatsapp"));
           return optionLue("whatsapp") ? (await whatsappAvance) || lireWhatsApp() : sansWhatsApp();
@@ -1466,7 +1493,6 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       out.dossiers = out.dossiers.map((d) => fusion(d, resumes.get(d.id)));
       out.documents = [];
       out.paiements = [];
-      const whatsappAvance = optionsLues === null && whatsappVu() ? lireWhatsApp().catch(() => null) : null;
       out.taches = taches;
       const lignesReglages = reglagesLignes;
       out.reglages = Object.fromEntries(lignesReglages.map((r) => [r.entite_id, r.valeur]));
@@ -1719,7 +1745,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async tousDocuments(entiteId) {
       const lignes = [];
       for (let debut = 0; ; debut += PAGE) {
-        const page = verifie(await sb.from("documents").select("*").eq("entite_id", entiteId).order("created_at").range(debut, debut + PAGE - 1));
+        const page = verifie(await sb.from("documents").select("*").eq("entite_id", entiteId).order("created_at").order("id").range(debut, debut + PAGE - 1));
         lignes.push(...(await avecNets(page)));
         if (page.length < PAGE) return lignes;
       }
@@ -1727,7 +1753,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async tousPaiements(entiteId) {
       const lignes = [];
       for (let debut = 0; ; debut += PAGE) {
-        const page = verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).order("date").range(debut, debut + PAGE - 1));
+        const page = verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).order("date").order("id").range(debut, debut + PAGE - 1));
         lignes.push(...page);
         if (page.length < PAGE) return lignes;
       }
