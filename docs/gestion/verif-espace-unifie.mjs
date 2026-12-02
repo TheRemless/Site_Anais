@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-espace-unifie.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -26,10 +27,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
-ok(migrations.includes("migration-63-espace-unifie.sql"), "la migration 63 passe après les autres");
-await db.exec(lire("migration-63-espace-unifie.sql"));
+const migrations = migrationsDuDepot();
+for (const f of avecRejeu(migrations, "migration-63-espace-unifie.sql")) await db.exec(lire(f));
+ok(migrations.includes("migration-63-espace-unifie.sql"), "la migration 63 passe avec les autres, dans l'ordre des numéros");
 ok(true, "la migration 63 se rejoue sans erreur (idempotente)");
 
 async function essaie(userId, sql) {
