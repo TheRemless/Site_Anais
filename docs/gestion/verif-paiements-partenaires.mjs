@@ -262,6 +262,12 @@ ok((await essaie(editeur, "update reservations_nets set net_paye = 400 where res
 ok(refuse(await essaie(editeur, "update reservations_nets set net_paye = 100 where reservation_id = $1", [S7]), "rapproché d'une ligne de banque"), "baisser à 100 : refusé (sous les 200 rapprochés)");
 await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R200]);
 
+// ---- Module Banque retiré sans le retour de la 236 : les gardes se taisent, les nets s'écrivent toujours ------------------------------------
+await db.exec("begin; alter table banque_rapprochements rename to banque_rapprochements_absente;");
+const sansBanque = await essaie(editeur, "update reservations_nets set net_paye = 50 where reservation_id = $1", [S7]);
+await db.exec("rollback;");
+ok(sansBanque.ok, "table des rapprochements absente : baisser un net payé ne lève pas d'erreur de la garde");
+
 // ---- Retour puis migration rejouée ------------------------------------------------------------------------------------------------------------------------------
 const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s from reservations_nets");
 await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));

@@ -65,6 +65,8 @@ declare
   v_deja numeric;
   v_montant numeric;
 begin
+  -- Module Banque retiré (retour de la migration 205 joué sans celui de la 236) : rien à garder, les nets s'écrivent comme avant.
+  if to_regclass('public.banque_rapprochements') is null then return new; end if;
   -- Rien de rapproché : la garde ne dit rien (le cas de presque toutes les écritures).
   select coalesce(sum(x.montant), 0) into v_deja from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide';
   if v_deja = 0 then return new; end if;
@@ -101,6 +103,7 @@ create trigger garde_rapprochement before update of net_paye, paye_versements, p
 create or replace function nets_garde_suppression() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if not exists (select 1 from entites e where e.id = old.entite_id) then return old; end if;
+  if to_regclass('public.banque_rapprochements') is null then return old; end if;
   if exists (select 1 from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide') then
     raise exception 'Ce paiement est rapproché d''une ligne de banque : rouvrez d''abord le mouvement dans Banque' using errcode = '22023';
   end if;
