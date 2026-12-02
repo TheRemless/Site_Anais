@@ -35,9 +35,13 @@ export function lireErreurs(sortie) {
   return erreurs;
 }
 
+// Bruit écarté : un paramètre « = null » d'un module .js est lu par TypeScript comme n'acceptant que null. Toute valeur passée est alors une
+// « erreur », à chaque argument nouveau, sans jamais de défaut derrière : le garder bloquerait des PR saines.
+const BRUIT = /is not assignable to (?:parameter of )?type 'null \| undefined'\.$/;
+
 export function compter(erreurs) {
   const n = {};
-  for (const e of erreurs) n[`${e.fichier} ${e.code}`] = (n[`${e.fichier} ${e.code}`] || 0) + 1;
+  for (const e of erreurs.filter((x) => !BRUIT.test(x.message))) n[`${e.fichier} ${e.code}`] = (n[`${e.fichier} ${e.code}`] || 0) + 1;
   return Object.fromEntries(Object.entries(n).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
@@ -95,12 +99,12 @@ function principal() {
     constats[f] = compter(erreurs);
     const diff = ecarts(constats[f], plafonds[f] || {});
     const plus = diff.filter((x) => x.constat > x.plafond);
-    const total = erreurs.length;
+    const total = Object.values(constats[f]).reduce((a, b) => a + b, 0);
     if (!plus.length) console.log(`✓ ${f} : ${total ? `${total} erreur(s) de types d'avant, sous plafond` : "aucune erreur de types"}`);
     for (const x of plus) {
       const [fichier, code] = x.cle.split(" ");
       echec(`✗ ${f} : ${fichier}, ${code}, ${x.constat} erreur(s) pour un plafond de ${x.plafond}. La nouvelle est parmi :`);
-      for (const e of erreurs.filter((y) => y.fichier === fichier && y.code === code)) console.log(`    supabase/functions/${e.fichier}:${e.ligne} ${e.message}`);
+      for (const e of erreurs.filter((y) => y.fichier === fichier && y.code === code && !BRUIT.test(y.message))) console.log(`    supabase/functions/${e.fichier}:${e.ligne} ${e.message}`);
     }
     if (!process.argv.includes("--ecrire")) for (const x of diff.filter((y) => y.constat < y.plafond)) echec(`✗ ${f} : ${x.cle}, plafond ${x.plafond} mais ${x.constat} erreur(s). Baissez-le : node tests/deno/verifier.mjs --ecrire`);
   }

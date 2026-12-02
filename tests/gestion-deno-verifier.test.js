@@ -35,8 +35,8 @@ Found 3 errors.`;
 test("chaque erreur est lue une fois, avec son fichier, sa ligne et son code", () => {
   const e = lireErreurs(SORTIE);
   assert.deepEqual(e.map((x) => [x.fichier, x.ligne, x.code]), [["agent/index.ts", 194, "TS2322"], ["agent/index.ts", 227, "TS18048"], ["whatsapp/reponse.ts", 84, "TS2322"]]);
-  assert.deepEqual(compter(e), { "agent/index.ts TS18048": 1, "agent/index.ts TS2322": 1, "whatsapp/reponse.ts TS2322": 1 });
-  assert.deepEqual(ecarts(compter(e), { "agent/index.ts TS2322": 1, "whatsapp/reponse.ts TS2322": 2 }), [{ cle: "agent/index.ts TS18048", plafond: 0, constat: 1 }, { cle: "whatsapp/reponse.ts TS2322", plafond: 2, constat: 1 }]);
+  assert.deepEqual(compter(e), { "agent/index.ts TS18048": 1, "whatsapp/reponse.ts TS2322": 1 }, "un paramètre « = null » d'un module .js ne compte pas");
+  assert.deepEqual(ecarts(compter(e), { "whatsapp/reponse.ts TS2322": 2 }), [{ cle: "agent/index.ts TS18048", plafond: 0, constat: 1 }, { cle: "whatsapp/reponse.ts TS2322", plafond: 2, constat: 1 }]);
 });
 
 test("cliquet contre la base : une hausse ou une clé nouvelle est refusée, un fichier partagé embarqué en plus passe", () => {
