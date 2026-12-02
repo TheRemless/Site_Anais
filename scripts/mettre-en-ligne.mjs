@@ -71,8 +71,7 @@ async function principal() {
   if (o.ecran) return verifierEcran(o.ecran, dire);
   const dossierLocal = process.env.GESTION_JOURNAUX || path.join(os.homedir(), ".gestion");
   const cleLocale = path.join(dossierLocal, "accord.cle");
-  // SWIFT_BIN peut changer l'outil qui signe, jamais ce qui est accepté : la signature est vérifiée avec les clés de master.
-  const swift = (args, entree) => spawnSync(process.env.SWIFT_BIN || "/usr/bin/swift", [path.join(racine, "scripts/accord-mise-en-ligne.swift"), ...args], { encoding: "utf8", input: entree, timeout: 300_000 });
+  const swift = (args, entree) => spawnSync("/usr/bin/swift", [path.join(racine, "scripts/accord-mise-en-ligne.swift"), ...args], { encoding: "utf8", input: entree, timeout: 300_000 });
   if (o["creer-accord"]) {
     exigerTerminal();
     fs.mkdirSync(dossierLocal, { recursive: true });
@@ -145,7 +144,7 @@ async function principal() {
 
     // 4. La CLI Supabase, sur un projet donné. Aucun shell : chaque commande est un tableau d'arguments.
     const supabase = (args, options = {}) => {
-      const r = spawnSync(process.env.SUPABASE_BIN || "supabase", args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: 300_000, ...options });
+      const r = spawnSync("supabase", args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: 300_000, ...options });
       if (r.error) throw new Error(r.error.code === "ETIMEDOUT" ? "la CLI Supabase n'a pas répondu en cinq minutes" : `supabase : ${r.error.message}`);
       if (r.status !== 0) throw new Error(`supabase ${args.slice(0, 2).join(" ")} a échoué (code ${r.status}) : ${(r.stderr || r.stdout || "").replace(/\s+/g, " ").trim().slice(0, 600)}`);
       return r.stdout || "";
@@ -357,7 +356,7 @@ function exigerCiVerte(commit, dire) {
     if (!pr) arreter(`${commit.slice(0, 8)} n'est ni master ni la tête d'une PR ouverte vers master : ce n'est pas une tête relue`);
     dire(`PR      ${pr.numero}, ${pr.titre}`);
   }
-  const r = spawnSync(process.env.GH_BIN || "gh", ["api", `repos/{owner}/{repo}/commits/${commit}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {nom: .name, fini: (.status == \"completed\"), issue: .conclusion}]"], { encoding: "utf8", timeout: 60_000 });
+  const r = spawnSync("gh", ["api", `repos/{owner}/{repo}/commits/${commit}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {nom: .name, fini: (.status == \"completed\"), issue: .conclusion}]"], { encoding: "utf8", timeout: 60_000 });
   if (r.error || r.status !== 0) arreter(`CI de ${commit.slice(0, 8)} illisible : commit pas poussé, ou gh indisponible (${(r.stderr || (r.error && r.error.message) || "").trim().slice(0, 200)})`);
   const liste = JSON.parse(r.stdout || "[]");
   const mauvais = liste.filter((x) => !x.fini || !["success", "skipped", "neutral"].includes(x.issue)).map((x) => `${x.nom} (${x.fini ? x.issue : "en cours"})`);

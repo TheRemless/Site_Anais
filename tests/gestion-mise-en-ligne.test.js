@@ -328,6 +328,7 @@ test("aucune CI n'appelle la mise en ligne, et la commande n'a pas d'option qui 
   for (const f of fs.readdirSync(w)) assert.doesNotMatch(fs.readFileSync(path.join(w, f), "utf8").replace(/^\s*#.*$/gm, ""), /mettre-en-ligne/, f);
   const source = fs.readFileSync(path.join(RACINE, "scripts/mettre-en-ligne.mjs"), "utf8");
   assert.doesNotMatch(source, /"--oui"|"--force-production"/);
+  assert.doesNotMatch(source, /process\.env\.\w+_BIN/, "R444-35 : aucune variable ne change le programme appelé");
   assert.doesNotMatch(source, /SERVICE_ROLE|ACCESS_TOKEN|secrets set/);
 });
 
