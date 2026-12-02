@@ -80,11 +80,13 @@ test("mille montants : les messages gardent le format de leur langue (« 2,700.5
 test("une organisation dans une autre locale a son format sur les documents", () => {
   C.reglerFormat(contexteDe({ locale: "en-GB" }));
   assert.equal(C.formatNombre(1234567.5), "1,234,567.50");
-  assert.equal(C.formatMontant(-2700, "GBP"), "- GBP 2,700");
+  assert.equal(C.formatMontant(-2700, "GBP"), "- £2,700", "lot V0 : la place et le signe de la devise suivent la locale");
+  assert.equal(C.formatMontant(2700, "USD"), "USD\u00a02,700", "un dollar garde son code : il y en a plusieurs");
   C.reglerFormat(contexteDe({ locale: "de-DE" }));
   assert.equal(C.formatNombre(1234.5), "1.234,50");
   C.reglerFormat(contexteDe({ locale: "fr-FR" }));
-  assert.match(C.formatNombre(1234.5), /^1\s234,50$/u);
+  assert.equal(C.formatNombre(1234.5), "1\u00a0234,50", "jamais d'espace fine, absente des polices des documents");
+  assert.equal(C.formatMontant(3200, "EUR"), "3\u00a0200\u00a0€");
   C.reglerFormat(null);
   assert.equal(C.formatNombre(1234.5), "1'234.50", "repli : le format d'avant");
 });

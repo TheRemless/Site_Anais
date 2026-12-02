@@ -180,6 +180,7 @@ export function creer() {
       data.banque_200 = true;
     }
     data.plateforme_reglages = data.plateforme_reglages || {};
+    if (!AGENCE && !data.plateforme_reglages.application) data.plateforme_reglages.application = { origine: ORG_DEMO }; // migration 243
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.
     for (const p of data.profils) if (!("connecte_le" in p)) p.connecte_le = p.organisation_id === ORG_DEMO ? aujourdhui() : null;
     // Fiches clients partagées (migration 46) : l'agence (voyages sur mesure) partage ses clients avec les entreprises d'excursions et de taxi
@@ -821,6 +822,16 @@ export function creer() {
       for (const [i, c] of (catalogue || []).entries()) data.catalogue.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(c), ordre: i + 1, actif: true });
       sauve();
       return e.id;
+    },
+    // Pays d'un client neuf (comme regler_contexte_client, migration 243) : l'éditeur seul, jamais par-dessus une valeur déjà là.
+    async reglerContexteClient(organisation, champs) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const o = data.organisations.find((x) => x.id === organisation);
+      if (!o) throw new Error(tr("Organisation inconnue"));
+      if (!organisationNeuve(organisation)) throw new Error(tr("Client déjà en service ou suspendu : son administrateur règle la suite"));
+      for (const k of ["pays", "indicatif", "locale", "devise"]) o[k] = o[k] || String(champs[k] || "").trim() || null;
+      sauve();
+      return true;
     },
     // Créer une entreprise d'un seul geste (comme creer_entreprise, migration 230) : administration de l'organisation, code libre, clé
     // d'envoi idempotente (un double clic rend la même entreprise).

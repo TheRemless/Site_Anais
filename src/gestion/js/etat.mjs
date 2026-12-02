@@ -4,6 +4,7 @@ import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./mod
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
+import { thaiUtile } from "./pays.mjs";
 import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
 import { reglerLieuBase } from "./demande-calc.mjs";
@@ -602,7 +603,7 @@ export async function creerEntite(nom, slug, { modele = null, devise = "", cle =
   // Lot L7 : les textes de départ dans la langue de l'organisation (français ou anglais).
   const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
-  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
+  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, documents: { langue: langueOrganisation() === "en" ? "en" : "fr", civilite: true, numero_fiscal: true }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
   // Migration 230 : un seul geste en base, dans une transaction, idempotent par sa clé (double clic, renvoi après coupure). Sans la
   // fonction (migration pas encore appliquée), l'ancien chemin ligne par ligne ci-dessous.
   if (etat.store.creerEntreprise) {
@@ -636,6 +637,9 @@ export async function installerClient(organisationId, { nom, modele, devise }) {
   return etat.store.installerEntreprise({ organisation: organisationId, nom, slug: codeCourt(nom), ...depart });
 }
 
+// Le pays choisi pour un client neuf, avec l'indicatif, le format et la devise qu'il propose (migration 243). false : la base ne peut pas encore.
+export const reglerContexteClient = (organisationId, champs) => (etat.store.reglerContexteClient ? etat.store.reglerContexteClient(organisationId, champs) : Promise.resolve(false));
+
 async function modifierEntiteBrut(id, patch) {
   const r = await etat.store.modifier("entites", id, patch);
   const i = etat.brut.entites.findIndex((x) => x.id === id);
@@ -665,6 +669,9 @@ async function modifierOrganisationBrut(patch) {
   rebatir();
 }
 export const modifierOrganisation = (...a) => ecrire(() => modifierOrganisationBrut(...a));
+
+// Cette organisation a-t-elle l'usage du thaï (V-11, pays.mjs) ? Sinon aucun texte, champ ni réglage thaï ne s'affiche.
+export const thaiPresent = () => thaiUtile({ pays: contexteDe(organisation()).pays, profils: [etat.moi, ...((etat.brut && etat.brut.profils) || [])] });
 
 // Organisation de l'entreprise ouverte (celle de la personne connectée à défaut) : choisit les exemples de Lanta ou neutres (exemples.mjs).
 export const organisationActiveId = () => (etat.brut && (entiteActive() || {}).organisation_id) || (organisation() || {}).id || null;

@@ -1,7 +1,8 @@
 // Logique pure du module Partenaires : familles, unités, marges, recherche de trajets.
 // Aucune dépendance au navigateur pour pouvoir la tester avec node --test.
 import { N_, tr, langueActive } from "./i18n.mjs";
-import { contexteHistorique, formatMontant, numeroLocal } from "./defauts-organisation.mjs";
+import { contexteHistorique, numeroLocal } from "./defauts-organisation.mjs";
+import { montantDuContexte } from "./pays.mjs";
 
 // Contexte de l'organisation (indicatif et pays des numéros locaux de partenaires, locale des montants) : donné par contexte-org.mjs au
 // chargement de l'écran. Sans lui (tests, outils), le repli historique de defauts-organisation.mjs.
@@ -349,7 +350,7 @@ export function reglerCompagnies(noms = []) {
 // La ligne garde la prestation, le partenaire, le net et la date du service : le document reste lisible seul
 // (le net n'est visible que par qui lit le document, donc qui a déjà le droit « montants »).
 const nouvelId = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-const texteMontant = (n, devise) => formatMontant(n, devise, contextePartenaires());
+const texteMontant = (n, devise) => montantDuContexte(n, devise, contextePartenaires(), { apres: true });
 
 // Note « à régler sur place » d'un frais que le client paie lui-même (droit de parc, entrée). Le montant n'est écrit que s'il est connu, avec l'unité
 // du tarif (par adulte, par personne, par véhicule…) ; le prix enfant (`details.enfant`) ne s'ajoute qu'à un tarif par adulte ou par personne.

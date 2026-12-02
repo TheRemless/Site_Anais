@@ -6,6 +6,7 @@ import { N_ } from "./i18n.mjs";
 import { actives, erreurValeur, champRempli } from "./champs-calc.mjs";
 // Règle du numéro local par pays (lot L4, PR 375) : la même que les écrans, l'Italie garde son 0.
 import { numeroLocal } from "./defauts-organisation.mjs";
+import { libelleUnite } from "./partenaires-calc.mjs";
 
 // Plafonds : 5 Mo par fichier, 10 000 lignes par import, 500 lignes par envoi à la base, 60 colonnes lues, 20 Mo décompressés pour un XLSX.
 export const PLAFONDS = { octets: 5 * 1024 * 1024, lignes: 10000, lot: 500, colonnes: 60, decompresse: 20 * 1024 * 1024 };
@@ -439,6 +440,10 @@ export const lireUnite = (brut) => {
   const t = normaliserEntete(brut);
   return t ? UNITES_NOMS[t] ?? null : "";
 };
+// Tarif sans unité dans le fichier (V-12) : un prix sans unité se compte une seule fois, donc un « prix adulte » facturait un adulte pour
+// deux. L'unité absente vaut « par personne », la réponse sûre pour une excursion, dite et modifiable dans l'aperçu.
+export const UNITES_IMPORT = ["pp", "ad", "grp", "boat", "veh", "day", "ses"];
+export const uniteProposee = (choisie = "") => (UNITES_IMPORT.includes(choisie) ? choisie : "pp");
 
 // ---- Lignes à envoyer -----------------------------------------------------------------------------------------------------------
 const TEXTES = { clients: ["nom", "prenom", "civilite", "adresse", "notes"], partenaires: ["nom", "categorie", "role", "personne", "line", "web", "adresse", "notes"], tarifs: ["partenaire", "libelle", "libelle_en", "groupe"] };
@@ -447,7 +452,7 @@ const LONGUEURS = { nom: 150, prenom: 100, civilite: 30, adresse: 500, notes: 50
 // Prépare chaque ligne du fichier (sans l'en-tête) : { n, valeurs (ce qui part en base), erreurs (codes), resume (pour l'aperçu) }.
 // `n` est le numéro de la ligne dans le tableur (l'en-tête est la ligne 1). Les erreurs viennent des mêmes règles que la base ;
 // la base refait tout à l'envoi et c'est son classement qui compte.
-export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {}, decalage = 0 } = {}) {
+export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {}, decalage = 0, uniteDefaut = "" } = {}) {
   const cibles = ciblesImport(objet, defs);
   const colonnes = Object.fromEntries(choix.map((c, i) => [c, i]).filter(([c]) => c));
   // Une apostrophe posée devant « = + - @ » par un export neutralisé (le modèle, un compte rendu) est retirée à la lecture.
@@ -457,6 +462,7 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
     const n = l.rang || k + 2 + decalage;
     const v = { n };
     const erreurs = [];
+    let uniteSupposee = false;
     for (const t of TEXTES[objet]) {
       const x = cell(l, t);
       if (x) v[t] = x;
@@ -507,19 +513,20 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
       else v.famille = fam;
       const uni = lireUnite(cell(l, "unite"));
       if (uni === null) erreurs.push(["unite", { valeur: cell(l, "unite") }]);
-      else v.unite = uni;
+      else v.unite = uni || uniteProposee(uniteDefaut);
+      uniteSupposee = uni === "";
       for (const k2 of ["prix_vente", "prix_enfant", "net", "net_enfant"]) {
         const x = lireNombre(cell(l, k2));
         if (x === null || (typeof x === "number" && (x < 0 || x >= 1e9))) erreurs.push(["montant", { champ: k2, valeur: cell(l, k2) }]);
         else if (x !== undefined) v[k2] = Math.round(x * 100) / 100;
       }
     }
-    return { n, valeurs: v, erreurs, resume: resumeLigne(objet, v) };
+    return { n, valeurs: v, erreurs, resume: resumeLigne(objet, v), ...(uniteSupposee ? { uniteSupposee } : {}) };
   });
 }
 
 export const resumeLigne = (objet, v) =>
-  objet === "clients" ? [[v.prenom, v.nom].filter(Boolean).join(" "), v.telephone || v.email || ""].filter(Boolean).join(" · ") : objet === "partenaires" ? [v.nom, (v.telephones || [])[0] || (v.emails || [])[0] || v.categorie || ""].filter(Boolean).join(" · ") : [v.libelle, v.partenaire, v.prix_vente !== undefined ? String(v.prix_vente) : ""].filter(Boolean).join(" · ");
+  objet === "clients" ? [[v.prenom, v.nom].filter(Boolean).join(" "), v.telephone || v.email || ""].filter(Boolean).join(" · ") : objet === "partenaires" ? [v.nom, (v.telephones || [])[0] || (v.emails || [])[0] || v.categorie || ""].filter(Boolean).join(" · ") : [v.libelle, v.partenaire, v.prix_vente !== undefined ? [v.prix_vente, libelleUnite(v.unite || "")].filter((x) => x !== "").join(" ") : ""].filter(Boolean).join(" · ");
 
 // Doublons dans le fichier lui-même (même téléphone, même e-mail, même nom de partenaire, même tarif chez le même partenaire) : la
 // deuxième ligne est marquée, avec le numéro de la première. La base les retrouve aussi à l'envoi.

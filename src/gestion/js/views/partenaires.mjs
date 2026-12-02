@@ -1,5 +1,5 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
-import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages } from "../etat.mjs";
+import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
@@ -572,7 +572,7 @@ export function formulairePartenaire(p, apres) {
         }
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), champ(tr("Nom en thaï"), nomThai), champ(tr("Catégorie"), categorie), cats, champ(tr("Groupe"), groupe)),
+    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), thaiPresent() || p.nom_thai ? champ(tr("Nom en thaï"), nomThai) : null, champ(tr("Catégorie"), categorie), cats, champ(tr("Groupe"), groupe)),
     champ(tr("Rôle"), role),
     apporteur ? h("label", { class: "case", for: "p-apporteur" }, apporteur, tr("Apporteur d'affaires : envoie des clients (travel planner, agence)")) : null,
     h("h3", null, tr("Contact")),
@@ -791,7 +791,7 @@ export function formulairePrestation(x, apres, options = {}) {
     champBateau.hidden = taxi || !["excursion", "activite"].includes(f);
     champParc.hidden = taxi || !["excursion", "activite"].includes(f);
     champMoteur.hidden = taxi || f !== "location";
-    champsThai.hidden = taxi || f !== "frais";
+    champsThai.hidden = taxi || f !== "frais" || !(thaiPresent() || d.thai_adulte || d.thai_enfant);
     // Prix enfant : seulement pour un tarif par personne ou par adulte. Une prestation enfant séparée existante continue de servir tant que le champ est vide.
     const parPersonne = ["pp", "ad"].includes(unite.value);
     prixEnfant.disabled = !parPersonne;
@@ -867,7 +867,7 @@ export function formulairePrestation(x, apres, options = {}) {
     champParc,
     champMoteur,
     champsThai,
-    taxi ? champ(tr("Montant en thaï"), montantThai, tr("Le prix tel que le chauffeur le lit.")) : null,
+    taxi && (thaiPresent() || d.montant_thai) ? champ(tr("Montant en thaï"), montantThai, tr("Le prix tel que le chauffeur le lit.")) : null,
     champ(tr("Inclus"), inclus),
     champ(tr("Conditions"), conditions),
     champ(tr("Remarque interne"), note),

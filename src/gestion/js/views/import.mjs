@@ -11,7 +11,8 @@ import { formatDate } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { chargerChamps, chargerFeuilleImport } from "./champs.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
-import { PLAFONDS, OBJETS_IMPORT, droitImport, lireFichier, ciblesImport, devinerCorrespondance, correspondanceARetenir, obligatoiresManquants, preparerLignes, doublonsDansLeFichier, raisonLisible, versCsv, modeleImport, compteRendu, empreinteFichier, lots, estCoupureReseau, ordreDates } from "../import-calc.mjs";
+import { libelleUnite } from "../partenaires-calc.mjs";
+import { PLAFONDS, OBJETS_IMPORT, droitImport, lireFichier, ciblesImport, devinerCorrespondance, correspondanceARetenir, obligatoiresManquants, preparerLignes, UNITES_IMPORT, uniteProposee, doublonsDansLeFichier, raisonLisible, versCsv, modeleImport, compteRendu, empreinteFichier, lots, estCoupureReseau, ordreDates } from "../import-calc.mjs";
 
 const pause = () => new Promise((r) => setTimeout(r, 0));
 const nombre = (n) => Number(n).toLocaleString(langueActive() === "en" ? "en-GB" : "fr-CH");
@@ -45,6 +46,7 @@ export async function vueImport() {
     choix: [],
     // L'indicatif de l'organisation (lot L4, migration 157), modifiable pour un fichier d'un autre pays ; vide si elle n'en a pas.
     indicatif: contexteOrg().indicatif || "",
+    uniteDefaut: uniteProposee(),
     ordres: {},
     defs: [],
     prepares: [],
@@ -302,7 +304,7 @@ export async function vueImport() {
       // Préparation par tranches : l'écran reste réactif sur 10 000 lignes.
       const prepares = [];
       for (let i = 0; i < s.donnees.length; i += 1000) {
-        prepares.push(...preparerLignes(s.donnees.slice(i, i + 1000), s.choix, s.objet, { indicatif: s.indicatif, defs: s.defs, ordres: s.ordres, decalage: i }));
+        prepares.push(...preparerLignes(s.donnees.slice(i, i + 1000), s.choix, s.objet, { indicatif: s.indicatif, defs: s.defs, ordres: s.ordres, decalage: i, uniteDefaut: s.uniteDefaut }));
         b.poser(i, s.donnees.length * 2, tr("Lecture des lignes : {fait} sur {total}", { fait: nombre(Math.min(i + 1000, s.donnees.length)), total: nombre(s.donnees.length) }));
         await pause();
         if (!section.isConnected) return;
@@ -376,6 +378,15 @@ export async function vueImport() {
   const telechargerCompteRendu = () =>
     telecharger(`compte-rendu-${s.objet}-${(s.fichier.nom || "import").replace(/\.[^.]+$/, "")}.csv`, versCsv(compteRendu(s.entetes, s.donnees, [...s.resultats.values()], { libelleStatut, raison: (r) => texteRaison(r.raison), colonnes: [tr("Ligne"), tr("Statut"), tr("Raison")] }), { sep: sepCsv() }), "text/csv;charset=utf-8");
 
+  // V-12 : un prix sans unité n'est jamais compté une seule fois en silence. Les lignes sans unité sont dites, avec la réponse prise.
+  function uniteDesPrix() {
+    const n = s.prepares.filter((p) => p.uniteSupposee && !p.erreurs.length).length;
+    if (!n) return null;
+    const choix = h("select", { id: "import-unite", onchange: (e) => ((s.uniteDefaut = e.target.value), aller(3)) }, UNITES_IMPORT.map((u) => h("option", { value: u }, libelleUnite(u))));
+    choix.value = s.uniteDefaut;
+    return champ(pluriel(n, N_("{n} tarif du fichier n'a pas d'unité. Son prix est"), N_("{n} tarifs du fichier n'ont pas d'unité. Leur prix est")), choix, tr("Par personne, deux adultes paient deux fois. Pour mélanger les unités, ajoutez une colonne « Unité » au fichier."));
+  }
+
   function resultatApercu() {
     const c = compter();
     return h(
@@ -383,6 +394,7 @@ export async function vueImport() {
       null,
       h("ul", { class: "import-compteurs" }, h("li", { class: "s-nouvelle" }, h("strong", null, nombre(c.nouvelle)), forme(c.nouvelle, N_("nouvelle"), N_("nouvelles"))), h("li", { class: "s-doublon" }, h("strong", null, nombre(c.doublon)), forme(c.doublon, N_("doublon, laissé de côté"), N_("doublons, laissés de côté"))), h("li", { class: "s-erreur" }, h("strong", null, nombre(c.erreur)), forme(c.erreur, N_("erreur, à corriger dans le fichier"), N_("erreurs, à corriger dans le fichier")))),
       c.nouvelle ? null : h("p", { class: "aide", role: "note" }, tr("Rien de nouveau à importer. Corrigez les erreurs dans le fichier, puis déposez-le de nouveau.")),
+      uniteDesPrix(),
       tableauLignes(["nouvelle", "doublon", "erreur"]),
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => aller(2) }, tr("Revoir les colonnes")), h("button", { type: "button", class: "secondaire", onclick: telechargerCompteRendu }, tr("Télécharger le compte rendu")), h("button", { type: "button", class: "principal", disabled: !c.nouvelle, onclick: () => aller(4) }, pluriel(c.nouvelle, N_("Importer {n} ligne"), N_("Importer {n} lignes"))))
     );
@@ -404,7 +416,7 @@ export async function vueImport() {
           await etat.store.importMemoriser(etat.entiteId, s.objet, correspondanceARetenir(s.entetes, s.choix)).catch(() => {});
           // L'empreinte couvre le fichier ET ses réglages : le même fichier remis avec d'autres colonnes ou un autre indicatif est un nouvel import,
           // pas la reprise de l'ancien (dont les lignes déjà reçues garderaient leur premier résultat).
-          const reglages = new TextEncoder().encode(JSON.stringify([s.fichier.empreinte, s.objet, s.choix, s.indicatif, s.ordres]));
+          const reglages = new TextEncoder().encode(JSON.stringify([s.fichier.empreinte, s.objet, s.choix, s.indicatif, s.ordres, ...(s.objet === "tarifs" ? [s.uniteDefaut] : [])]));
           s.importId = await etat.store.importCommencer({ entiteId: etat.entiteId, objet: s.objet, fichier: s.fichier.nom, empreinte: await empreinteFichier(reglages), lignes: s.donnees.length });
           s.lotSuivant = 0;
         }

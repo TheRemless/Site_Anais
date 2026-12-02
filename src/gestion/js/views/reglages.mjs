@@ -1,7 +1,7 @@
 // Réglages de l'entreprise active : tout ce qui apparaît sur les documents et le fonctionnement des dossiers.
 import { modulesReglables, moduleAllume, moduleDe, choixModule } from "../modules.mjs";
 import { rappelAvantActif, modeRappel } from "../rappel-h1-calc.mjs";
-import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe } from "../etat.mjs";
+import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe, thaiPresent } from "../etat.mjs";
 import { voucherExemple } from "./voucher.mjs";
 import { sectionVouchers } from "./reglages-vouchers.mjs";
 import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
@@ -670,7 +670,7 @@ export function vueReglages() {
   }
 
   // ---- Textes thaïs de l'écran de Mook ----
-  const ecransThai = ecransThaiPour(fon);
+  const ecransThai = thaiPresent() ? ecransThaiPour(fon) : [];
   const blocTextesThai = (ecran) => {
     const lignes = ecran.lignes.map((l) => {
       const actuel = ((r.textes_thai || {})[ecran.id] || {})[l.cle] || "";
@@ -768,7 +768,7 @@ export function vueReglages() {
     entreprise: h(
       "div",
       null,
-      h("fieldset", null, h("legend", null, tr("Identité sur les documents")), texte(N_("Nom de l'entreprise"), "emetteur.nom"), texte(N_("Sous-titre sous le nom (facultatif)"), "emetteur.sous_titre", { aide: tr("Par exemple « by Nom de la société mère ».") }), texte(N_("Adresse"), "emetteur.adresse", { multi: true, rows: 3 }), texte(N_("Téléphone affiché sous l'adresse"), "emetteur.telephone"), texte(N_("Numéro fiscal (facultatif)"), "emetteur.numero_fiscal", { aide: tr("Imprimé sur les fiches de salaire.") }), taxi ? null : texte(numeroLicence(), "emetteur.licence", { aide: ztp ? tr("Affiché sous l'adresse sur les devis et factures.") : tr("Affiché sous l'adresse sur les factures et sur les vouchers (sauf si le bloc Vouchers a le sien).") })),
+      h("fieldset", null, h("legend", null, tr("Identité sur les documents")), texte(N_("Nom de l'entreprise"), "emetteur.nom"), texte(N_("Sous-titre sous le nom (facultatif)"), "emetteur.sous_titre", { aide: tr("Par exemple « by Nom de la société mère ».") }), texte(N_("Adresse"), "emetteur.adresse", { multi: true, rows: 3 }), texte(N_("Téléphone affiché sous l'adresse"), "emetteur.telephone"), texte(N_("Numéro fiscal (facultatif)"), "emetteur.numero_fiscal", { aide: tr("Imprimé sur les fiches de salaire.") }), taxi ? null : h("label", { class: "case", for: "r-fiscal" }, h("input", { id: "r-fiscal", type: "checkbox", checked: (r.documents || {}).numero_fiscal === true, onchange: (e) => ((r.documents = { ...(r.documents || {}), numero_fiscal: e.target.checked }), marque()) }), tr("L'imprimer sous l'adresse des devis, factures et avoirs")), taxi ? null : h("div", { class: "grille-form" }, texte(N_("Son intitulé en français"), "emetteur.numero_fiscal_libelle", { placeholder: "Numéro fiscal", aide: tr("Par exemple NIF, SIRET ou Numéro de TVA.") }), texte(N_("Son intitulé en anglais"), "emetteur.numero_fiscal_libelle_en", { placeholder: "Tax number", aide: tr("Par exemple VAT number.") })), taxi ? null : texte(numeroLicence(), "emetteur.licence", { aide: ztp ? tr("Affiché sous l'adresse sur les devis et factures.") : tr("Affiché sous l'adresse sur les factures et sur les vouchers (sauf si le bloc Vouchers a le sien).") })),
       taxi ? null : h("fieldset", null, h("legend", null, tr("Intitulé de la licence")), h("div", { class: "grille-form" }, texte(N_("En français"), "emetteur.licence_libelle", { placeholder: "Licence" }), texte(N_("En anglais"), "emetteur.licence_libelle_en", { placeholder: "Licence" })), h("p", { class: "aide" }, tr("Imprimé devant le numéro de licence sur les devis et factures. Vide : « Licence »."))),
       blocResponsable(),
       // L'avis Google se demande par les messages et les cartes « Hier » de l'accueil : Secret et Taxi seulement.
@@ -778,11 +778,11 @@ export function vueReglages() {
     paiement: h(
       "div",
       null,
-      h("fieldset", null, h("legend", null, taxi ? tr("Devise") : tr("Devise et paiement")), texte(N_("Devise des montants"), "devise", { aide: tr("Code court affiché devant les montants, par exemple CHF, THB ou EUR. Changer la devise ne convertit pas les montants déjà saisis.") }), taxi ? null : texte(N_("Informations de paiement du pied de page"), "paiement.texte", { multi: true, rows: 5, aide: tr("Une ligne par information : banque, IBAN, titulaire… Ce texte s'affiche tel quel sur les documents.") }), taxi ? null : texte(N_("Nom de ces informations (liste du document)"), "paiement.nom", { placeholder: tr("Principal") })),
+      h("fieldset", null, h("legend", null, taxi ? tr("Devise") : tr("Devise et paiement")), texte(N_("Devise des montants"), "devise", { aide: tr("Code court affiché avec les montants, par exemple EUR ou USD. Changer la devise ne convertit pas les montants déjà saisis.") }), taxi ? null : texte(N_("Informations de paiement du pied de page"), "paiement.texte", { multi: true, rows: 5, aide: tr("Une ligne par information : banque, IBAN, titulaire… Ce texte s'affiche tel quel sur les documents.") }), taxi ? null : texte(N_("Nom de ces informations (liste du document)"), "paiement.nom", { placeholder: tr("Principal") })),
       // Taxi n'émet aucune facture client : ni autres informations de paiement, ni QR, ni équivalents.
-      taxi ? null : h("fieldset", null, h("legend", null, tr("Autres informations de paiement")), h("p", { class: "aide" }, ztp ? tr("Utile quand certains documents se paient ailleurs, par exemple une facture locale en bahts avec une banque thaïlandaise. Chaque devis ou facture choisit les informations à afficher.") : tr("Utile quand certaines factures se paient ailleurs. Chaque facture choisit les informations à afficher.")), blocAutres),
+      taxi ? null : h("fieldset", null, h("legend", null, tr("Autres informations de paiement")), h("p", { class: "aide" }, ztp && thaiPresent() ? tr("Utile quand certains documents se paient ailleurs, par exemple une facture locale en bahts avec une banque thaïlandaise. Chaque devis ou facture choisit les informations à afficher.") : tr("Utile quand certaines factures se paient ailleurs. Chaque facture choisit les informations à afficher.")), blocAutres),
       taxi ? null : h("fieldset", null, h("legend", null, tr("QR code de paiement")), image(N_("Image du QR code"), "apparence.qr_image", { maxPx: 700 }), texte(N_("Texte à côté du QR code"), "apparence.qr_pseudo", { aide: tr("Par exemple un pseudo Wise. Vide pour ne rien afficher.") })),
-      !ztp ? null : h("fieldset", null, h("legend", null, tr("Équivalents indicatifs")), h("p", { class: "aide" }, tr("Utilisés seulement quand vous affichez l'équivalent en euros et en bahts sur un devis. À mettre à jour de temps en temps.")), h("div", { class: "grille-form" }, texte(N_("1 unité de la devise en euros"), "taux.eur", { type: "number", step: "0.001" }), texte(N_("1 unité de la devise en bahts"), "taux.thb", { type: "number", step: "0.01" })))
+      !ztp ? null : h("fieldset", null, h("legend", null, tr("Équivalents indicatifs")), ...(thaiPresent() ? [h("p", { class: "aide" }, tr("Utilisés seulement quand vous affichez l'équivalent en euros et en bahts sur un devis. À mettre à jour de temps en temps.")), h("div", { class: "grille-form" }, texte(N_("1 unité de la devise en euros"), "taux.eur", { type: "number", step: "0.001" }), texte(N_("1 unité de la devise en bahts"), "taux.thb", { type: "number", step: "0.01" }))] : [h("p", { class: "aide" }, tr("Utilisés seulement quand vous affichez un équivalent dans une autre devise sur un document. À mettre à jour de temps en temps.")), h("div", { class: "grille-form" }, (r.listes.devises || []).filter((d) => d && d !== r.devise).map((d) => texte(tr("1 {devise} en {autre}", { devise: r.devise || tr("unité"), autre: d }), `taux.${d.toLowerCase()}`, { type: "number", step: "any" })))]))
     ),
     fonctionnement: h(
       "div",

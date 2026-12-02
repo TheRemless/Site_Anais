@@ -104,7 +104,7 @@ export function issueEnvoi(reponse) {
   }
 }
 
-// Préremplissage de « Nouveau client » (écran Clients de l'éditeur) depuis une demande : nom de l'organisation, type d'activité, langue,
+// Préremplissage de « Nouveau client » (écran Clients de l'éditeur) depuis une demande : nom de l'organisation, type d'activité, langue, pays,
 // nom et e-mail de l'administrateur. « autre » laisse le modèle par défaut.
 export function preremplissage(d) {
   return {
@@ -113,6 +113,8 @@ export function preremplissage(d) {
     nom: d.nom || "",
     email: d.email || "",
     langue: d.langue === "fr" ? "fr" : "en",
+    // V-15 : le pays de la demande, d'où viennent l'indicatif, le format des montants et la devise proposée. « Autre pays » ne propose rien.
+    pays: PAYS[d.pays] ? d.pays : "",
   };
 }
 

@@ -33,7 +33,12 @@ export const modele = (id) => MODELES.find((m) => m.id === id) || MODELES.find((
 // Le modèle qui correspond à une façon de travailler déjà enregistrée (pour l'afficher dans Réglages).
 export const modeleDuFonctionnement = (fonctionnement) => MODELES.find((m) => m.fonctionnement === fonctionnement) || modele(MODELE_DEFAUT);
 
-export const DEVISES_PROPOSEES = ["USD", "EUR", "CHF", "GBP", "THB", "AUD", "CAD", "SGD", "IDR", "VND", "JPY", "MXN", "ZAR"];
+// La devise de chaque pays proposé (ISO 4217), lue par pays.mjs : la seule table des pays.
+export const DEVISES_PAYS = {
+  TH: "THB", CH: "CHF", FR: "EUR", BE: "EUR", DE: "EUR", AT: "EUR", NL: "EUR", GB: "GBP", IE: "EUR", PT: "EUR",
+  ES: "EUR", IT: "EUR", GR: "EUR", HR: "EUR", MA: "MAD", US: "USD", CA: "CAD", MX: "MXN", BR: "BRL", ID: "IDR",
+  MY: "MYR", SG: "SGD", VN: "VND", KH: "KHR", PH: "PHP", JP: "JPY", AU: "AUD", NZ: "NZD", AE: "AED", ZA: "ZAR",
+};
 
 // Messages anglais des modèles : les textes types sans les phrases propres à Koh Lanta (avis, frais de parc national).
 const NEUTRE = {
@@ -62,7 +67,18 @@ const MESSAGES_TRANSFERTS = [
 ];
 
 // Sans TWINT ni PostFinance (suisses, propres à ZTP). Espèces d'abord quand le client paie sur place.
-const moyens = (ids) => ids.map((id) => MOYENS_DEFAUT.find((m) => m.id === id));
+// Les libellés sont ceux que le client lit et modifie dans ses réglages : écrits dans sa langue (V-18), l'identifiant reste le même.
+const MOYENS_EN = { virement: "Bank transfer", especes: "Cash", autre: "Other" };
+const moyensLangue = (fr, ids) => ids.map((id) => ({ ...MOYENS_DEFAUT.find((m) => m.id === id), ...(!fr && MOYENS_EN[id] ? { label: MOYENS_EN[id] } : {}) }));
+// Les rôles de départ d'un client, dans sa langue. « Éditeur » devient « Équipe » : l'éditeur, pour un client, c'est celui du logiciel.
+const ROLES_DEPART = {
+  fr: [{ nom: "Administrateur" }, { nom: "Équipe" }, { nom: "Lecteur" }],
+  en: [
+    { nom: "Administrator", description: "Full access to the company." },
+    { nom: "Team", description: "Clients, files, quotes, invoices and payments. No settings, no deletion." },
+    { nom: "Viewer", description: "Read-only access, amounts visible." },
+  ],
+};
 const CIVILITES_EN = ["Mrs", "Mr", "Ms"];
 const CIVILITES_FR = ["Madame", "Monsieur"];
 // AU-08 : la couleur claire porte du texte blanc (bandeau « UNITÉ », « QTÉ », « TOTAL ») : #5d7686 donne 4,6 pour 1, au-dessus de 4,5.
@@ -84,6 +100,7 @@ export function reglagesModele(id, { nom = "", devise = "", langue = "en" } = {}
 function reglagesBruts(id, { nom, devise, langue }) {
   const m = modele(id);
   const fr = langue === "fr";
+  const moyens = (ids) => moyensLangue(fr, ids);
   const commun = {
     fonctionnement: m.fonctionnement,
     emetteur: { nom },
@@ -93,7 +110,8 @@ function reglagesBruts(id, { nom, devise, langue }) {
     apparence: { ...APPARENCE_NEUTRE },
     // Lot L7 (documents-reglages-calc.mjs) : la langue des documents, la civilité, la Booking confirmation aux couleurs de l'entreprise,
     // ni transfert sans partenaire en Booking confirmation ni image de fond (habitudes d'une agence, que le client allume s'il le veut).
-    documents: { langue, civilite: m.id === "travel_planner" },
+    // Le numéro fiscal s'imprime dès qu'il est rempli (V-02). Sans la clé, une entreprise d'avant ce lot ne l'imprime pas : elle coche la case.
+    documents: { langue, civilite: m.id === "travel_planner", numero_fiscal: true },
     // La fiduciaire (factures de commission à un partenaire) : ni écran ni facture au départ, le client l'allume s'il en a besoin, quel que
     // soit son modèle (réglage fiduciaire.disponible, migration 191).
     fiduciaire: { actif: false, disponible: false },
@@ -110,7 +128,8 @@ function reglagesBruts(id, { nom, devise, langue }) {
       dossier: { modele_bandeau: "{PAYS} - {PERIODE}", libelle_pays: "Destination" },
       listes: { pays: [], civilites: fr ? CIVILITES_FR : CIVILITES_EN, moyens: moyens(["virement", "paypal", "wise", "especes", "autre"]) },
       voucher: { booking_couleurs: "apparence", booking_direct: false, booking_image: "", pickup_environ: false },
-      textes: { variantes: variante(fr, "", fr ? "Merci pour votre confiance.\nCordialement," : "Thank you for your trust.\nKind regards,", "", "Thank you for your trust.\nKind regards,") },
+      // Deux variantes : celle des devis et celle des factures (V-17 : sans elle, la première facture s'ouvrait sur un message d'erreur).
+      textes: { variantes: [["standard", "Standard"], ["facture", fr ? "Facture" : "Invoice"]].flatMap(([id, nom]) => variante(fr, "", fr ? "Merci pour votre confiance.\nCordialement," : "Thank you for your trust.\nKind regards,", "", "Thank you for your trust.\nKind regards,").map((v) => ({ ...v, id, nom }))) },
     };
   if (m.id === "tour_agency")
     return {
@@ -176,7 +195,7 @@ export const codeCourt = (nom) =>
 export function departModele(id, { nom = "", devise = "", langue = "en" } = {}) {
   return {
     reglages: completerReglages(reglagesModele(id, { nom, devise, langue })),
-    roles: ROLES_SYSTEME.map((r) => ({ nom: r.nom, description: r.description, portee: r.portee, permissions: [...r.permissions], tous_droits: !!r.tous_droits })),
+    roles: ROLES_SYSTEME.map((r) => ({ ...r, ...ROLES_DEPART[langueModele(langue)][ROLES_SYSTEME.indexOf(r)] })).map((r) => ({ nom: r.nom, description: r.description, portee: r.portee, permissions: [...r.permissions], tous_droits: !!r.tous_droits })),
     catalogue: catalogueModele(id),
   };
 }

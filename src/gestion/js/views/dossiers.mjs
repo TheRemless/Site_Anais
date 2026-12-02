@@ -191,12 +191,15 @@ export function listeDossiers() {
   );
 }
 
+// « Autre » de la liste des destinations : une clé, jamais le mot affiché (V-05 : en anglais, la valeur « Other » n'ouvrait pas le champ
+// libre et le devis s'intitulait « OTHER »).
+const AUTRE_DESTINATION = "__autre__";
+
 export function nouveauDossier() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   if (modeExcursions()) return nouveauDossierExcursions();
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const regl = reglages();
-  const listePays = [...regl.listes.pays, tr("Autre")];
   const libellePays = tr(regl.dossier.libelle_pays || "Pays");
   // « ou créer » seulement pour qui peut créer un client : sinon le libellé promet une action absente (relecture de la PR #357).
   const avecNouveau = peut("clients.ecrire");
@@ -209,7 +212,7 @@ export function nouveauDossier() {
   const nvEmail = h("input", { id: "email", type: "email", inputmode: "email", autocomplete: "off", autocapitalize: "none", spellcheck: "false" });
   const blocNouveau = h("div", { class: "grille-form" }, champ(tr("Civilité"), nvCivilite), champ(tr("Prénom"), nvPrenom), champ(tr("Nom"), nvNom), champ(tr("Téléphone"), nvTel), champ("E-mail", nvEmail), champ(tr("Adresse"), nvAdresse));
 
-  const pays = h("select", { id: "pays", onchange: majBandeau }, listePays.map((p) => h("option", { value: p }, p === "Autre" ? tr("Autre") : p)));
+  const pays = h("select", { id: "pays", onchange: majBandeau }, regl.listes.pays.map((p) => h("option", { value: p }, p)), h("option", { value: AUTRE_DESTINATION }, tr("Autre")));
   const paysLibre = h("input", { id: "pays-libre", oninput: majBandeau });
   const champPaysLibre = champ(tr("{libellePays} (autre)", { libellePays }), paysLibre);
   const typeDoc = h("select", { id: "type-doc" }, h("option", { value: "devis" }, tr("Un devis")), h("option", { value: "facture" }, tr("Directement une facture")));
@@ -222,7 +225,7 @@ export function nouveauDossier() {
   bandeau.addEventListener("input", () => (bandeauManuel = true));
   ref.addEventListener("input", () => (refManuelle = true));
 
-  const paysChoisi = () => (pays.value === "Autre" ? paysLibre.value.trim() : pays.value);
+  const paysChoisi = () => (pays.value === AUTRE_DESTINATION ? paysLibre.value.trim() : pays.value);
 
   function majClient() {
     blocNouveau.hidden = !selClient.nouveau;
@@ -235,9 +238,9 @@ export function nouveauDossier() {
     majRef();
   }
   function majBandeau() {
-    champPaysLibre.hidden = pays.value !== "Autre";
+    champPaysLibre.hidden = pays.value !== AUTRE_DESTINATION;
     if (!bandeauManuel) {
-      const periode = periodeTexte(depart.value, retour.value);
+      const periode = periodeTexte(depart.value, retour.value, langueDocuments(regl));
       // Un modèle sans pays ou sans période ne garde pas de séparateur orphelin.
       bandeau.value = regl.dossier.modele_bandeau.replace("{PAYS}", paysChoisi().toUpperCase()).replace("{PERIODE}", periode).replace(/^[\s-]+|[\s-]+$/g, "");
     }
