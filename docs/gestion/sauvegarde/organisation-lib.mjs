@@ -38,7 +38,7 @@ export const PARENTS = {
   "public.rappels_depart_envois": ["dossier_id", "public.dossiers", "id"],
   "public.rappels_h1_envois": ["reservation_id", "public.reservations", "id"],
   "public.whatsapp_messages": ["conversation_id", "public.whatsapp_conversations", "id"],
-  // Entreprises servies par le numéro (migration 165) : suivent leur compte WhatsApp.
+  // Entreprises servies par le numéro (migration 233) : suivent leur compte WhatsApp.
   "public.whatsapp_compte_entites": ["compte_id", "public.whatsapp_comptes", "id"],
   // entite_id vide tant que la conversation est à trier : la conversation fait foi.
   "public.whatsapp_propositions": ["conversation_id", "public.whatsapp_conversations", "id"],
@@ -60,8 +60,7 @@ export const PLATEFORME = {
   "public.demandes_essai": "demandes d'essai de prospects (migration 194), à l'éditeur seul, jamais à un client",
   "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
   "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
-  "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 165",
-  "public.whatsapp_l10_avant": "texte des fonctions et contraintes d'avant la migration 167, pour son retour",
+  "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 233",
 };
 
 // Tables de la plateforme dont certaines lignes sont à un client : leur clé commence par son identifiant (« <uuid>:… », migration 156).

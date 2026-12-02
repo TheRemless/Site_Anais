@@ -1,13 +1,13 @@
--- Retour de la migration 165 (comptes WhatsApp par organisation). À passer APRÈS retour-167 (la 167 lit ces tables) : la garde l'exige.
+-- Retour de la migration 233 (comptes WhatsApp par organisation). À passer APRÈS retour-234 (la 234 lit ces tables) : la garde l'exige.
 -- Rejouable. Les fonctions edge du lot L10 lisent l'absence des tables comme « aucun compte » : elles reviennent au repli
--- WHATSAPP_ORGANISATION et TELNYX_MESSAGING_PROFILE_ID, l'état d'avant la 165. Les numéros et profils posés à la main sont perdus :
+-- WHATSAPP_ORGANISATION et TELNYX_MESSAGING_PROFILE_ID, l'état d'avant la 233. Les numéros et profils posés à la main sont perdus :
 -- les noter avant (marche de mise en ligne, section « revenir en arrière »).
 begin;
 
 do $$
 begin
   if to_regprocedure('public.entites_whatsapp(uuid)') is not null then
-    raise exception 'Retour 165 refusé : la migration 167 est en place (entites_whatsapp). Passer d''abord retour-167-whatsapp-sans-slug.sql.';
+    raise exception 'Retour 233 refusé : la migration 234 est en place (entites_whatsapp). Passer d''abord retour-234-whatsapp-sans-slug.sql.';
   end if;
 end
 $$;

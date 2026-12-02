@@ -1,4 +1,4 @@
-// Entreprises servies par le numéro WhatsApp de l'organisation (lot L10, whatsapp_compte_entites, migration 165) et leurs étiquettes à
+// Entreprises servies par le numéro WhatsApp de l'organisation (lot L10, whatsapp_compte_entites, migration 233) et leurs étiquettes à
 // l'écran. Décision de Jérémy du 01.12.2026 : le nom court (posé par l'éditeur) ne s'affiche que si le numéro sert plusieurs entreprises ;
 // une seule entreprise : ni étiquette ni filtre d'entreprise. Nom court vide : le nom de l'entreprise. Logique pure
 // (tests/gestion-whatsapp-comptes-ecran.test.js).

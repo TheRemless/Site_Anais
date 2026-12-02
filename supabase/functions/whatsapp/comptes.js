@@ -1,4 +1,4 @@
-// Comptes WhatsApp par organisation (lot L10, migration 165) : à quelle organisation appartient un événement Telnyx, de quel numéro et de
+// Comptes WhatsApp par organisation (lot L10, migration 233) : à quelle organisation appartient un événement Telnyx, de quel numéro et de
 // quel profil de messagerie part un envoi. Logique pure (tests/gestion-whatsapp-comptes.test.js), lectures injectées.
 //
 // Routage d'un événement, dans cet ordre :
@@ -14,7 +14,7 @@ import { e164 } from "./calc.js";
 import { valeursMeta } from "./manquants.js";
 
 // Les deux réglages d'environnement d'avant le lot, lus ici seulement (une lecture chacun, garde-fou G5), dans les fonctions Deno.
-// `defaut` : l'organisation quand WHATSAPP_ORGANISATION n'est pas posé, écrite par chaque fonction comme avant le lot (retirée par la 168).
+// `defaut` : l'organisation quand WHATSAPP_ORGANISATION n'est pas posé, écrite par chaque fonction comme avant le lot (retirée par la 235).
 // Les tests passent leurs valeurs : `valeurs` = { organisation, profil }.
 export function repliEnvironnement(defaut, valeurs) {
   const lu = valeurs || { organisation: Deno.env.get("WHATSAPP_ORGANISATION"), profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID") };
@@ -47,7 +47,7 @@ export function citeParEvenement(ev) {
   return { numeros: sansDoublon(numeros), profil, telnyxId };
 }
 
-// Décide l'organisation. `comptes` : lignes de whatsapp_comptes (toutes, retirées comprises) ; null si la table n'existe pas (migration 165
+// Décide l'organisation. `comptes` : lignes de whatsapp_comptes (toutes, retirées comprises) ; null si la table n'existe pas (migration 233
 // pas passée). `repli` : { organisation, numeroAppris } (numeroAppris : whatsapp_reglages.numero de l'organisation de repli).
 // `organisationDuMessage` : l'organisation trouvée par l'id du message (statut), ou null.
 // Rend { organisations: [{ organisation, compte, par }] } (plusieurs seulement pour un lot du compte WhatsApp qui cite plusieurs numéros)
@@ -110,7 +110,7 @@ export function brutPourNumeros(brut, numeros) {
   return { ...brut, data: { ...d, payload: { object: "whatsapp_business_account", entry: [{ changes: valeurs.map((value) => ({ field: "messages", value })) }] } } };
 }
 
-// Lecture des comptes (clé de service). { ok, comptes } ; comptes null : table absente (migration 165 pas passée, ou retirée).
+// Lecture des comptes (clé de service). { ok, comptes } ; comptes null : table absente (migration 233 pas passée, ou retirée).
 export async function lireComptes(db) {
   const r = await db.from("whatsapp_comptes").select("id, organisation_id, numero_e164, profil_messagerie, statut");
   if (!r.error) return { ok: true, comptes: r.data || [] };
@@ -135,8 +135,8 @@ export async function expediteurDe(db, organisation, repli) {
   return expediteur({ organisation, compte: c.compte, numeroAppris: (r.data && r.data.numero) || null, repli });
 }
 
-// Les entreprises servies par le numéro de l'organisation (whatsapp_compte_entites, migration 165), dans l'ordre des entreprises : même
-// forme de réponse qu'une requête Supabase ({ data, error }), pour remplacer la liste des deux slugs d'avant le lot. Table absente (165 pas
+// Les entreprises servies par le numéro de l'organisation (whatsapp_compte_entites, migration 233), dans l'ordre des entreprises : même
+// forme de réponse qu'une requête Supabase ({ data, error }), pour remplacer la liste des deux slugs d'avant le lot. Table absente (233 pas
 // passée) : { data: null, error } ; l'appelant ferme comme pour toute lecture en échec.
 export async function entitesDuNumero(db, organisation, colonnes = "id, slug") {
   const l = await db.from("whatsapp_compte_entites").select("entite_id, whatsapp_comptes!inner(organisation_id, statut)").eq("whatsapp_comptes.organisation_id", organisation).neq("whatsapp_comptes.statut", "retire");

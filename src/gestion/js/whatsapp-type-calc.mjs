@@ -18,7 +18,7 @@ export const partenaireDeduit = (conv) => !!conv && conv.type_contact === "parte
 export function partenaireProbable(conv) {
   if (!conv || conv.reponses === "jamais") return false;
   if (conv.type_contact === "partenaire" || conv.partenaire_id) return true;
-  // Posé par une personne (lot L10) : toute source autre que « deduit » (« equipe » depuis la migration 167, la valeur d'avant sinon).
+  // Posé par une personne (lot L10) : toute source autre que « deduit » (« equipe » depuis la migration 234, la valeur d'avant sinon).
   if (conv.type_contact || (!!conv.type_source && conv.type_source !== "deduit")) return false;
   const derniere = derniereNette(decisionsDe(conv));
   return (!!derniere && derniere.type === "partenaire") || signauxNets(conv);
@@ -49,5 +49,5 @@ export function raisonPartenaire(conv) {
   return cles.length ? { cles: cles.map((c) => LIBELLES_REPERES[c]) } : null;
 }
 // Confirmer un type déduit : il devient celui de Nani (la base n'accepte que « nani » depuis l'outil).
-// Migration 167 (lot L10) : « equipe ». La base accepte aussi la valeur d'avant d'un écran pas encore rechargé et la range « equipe ».
+// Migration 234 (lot L10) : « equipe ». La base accepte aussi la valeur d'avant d'un écran pas encore rechargé et la range « equipe ».
 export const patchConfirmerType = () => ({ type_source: "equipe" });

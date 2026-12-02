@@ -48,11 +48,11 @@ test("routage : numéro inconnu, mal formé, compte retiré, conflit numéro et 
 });
 
 test("repli d'environnement : seulement tant que le numéro de son organisation n'est pas posé, et jamais pour un autre numéro appris", () => {
-  // Avant la migration 165 (table absente) : comme avant le lot, tout va à l'organisation de repli si le numéro est le sien ou inconnu.
+  // Avant la migration 233 (table absente) : comme avant le lot, tout va à l'organisation de repli si le numéro est le sien ou inconnu.
   assert.equal(router(citeParEvenement(recu(NA)), null, { organisation: A, numeroAppris: NA }).organisations[0].par, "repli");
   assert.equal(router(citeParEvenement(recu(NA)), null, { organisation: A, numeroAppris: null }).organisations[0].organisation, A, "premier message : numéro appris ensuite");
   assert.deepEqual(router(citeParEvenement(recu(NB)), null, { organisation: A, numeroAppris: NA }), { ignore: "numero_inconnu" }, "un autre numéro du compte Telnyx n'arrive jamais chez Zwald");
-  // 165 passée, compte de A sans numéro (« a_connecter ») : repli ; B posé reçoit les siens.
+  // 233 passée, compte de A sans numéro (« a_connecter ») : repli ; B posé reçoit les siens.
   const sansNumeroA = [{ ...comptes[0], numero_e164: null, profil_messagerie: null, statut: "a_connecter" }, comptes[1]];
   assert.equal(router(citeParEvenement(recu(NA)), sansNumeroA, { organisation: A, numeroAppris: NA }).organisations[0].par, "repli");
   assert.equal(router(citeParEvenement(recu(NB)), sansNumeroA, { organisation: A, numeroAppris: NA }).organisations[0].organisation, B);
@@ -102,7 +102,7 @@ test("expéditeur : le compte de l'organisation, le profil d'environnement seule
   assert.deepEqual(expediteur({ organisation: A, compte: null, numeroAppris: null, repli }), { ok: false, erreur: "numero_inconnu" });
 });
 
-test("lectures : table absente (165 pas passée) = aucun compte ; autre erreur = panne, jamais « aucun compte »", async () => {
+test("lectures : table absente (233 pas passée) = aucun compte ; autre erreur = panne, jamais « aucun compte »", async () => {
   const client = (r) => ({ from: () => { const q = { select: () => q, eq: () => q, neq: () => q, maybeSingle: async () => r, then: (ok) => Promise.resolve(r).then(ok) }; return q; } });
   assert.deepEqual(await lireComptes(client({ data: null, error: { code: "42P01" } })), { ok: true, comptes: null });
   assert.deepEqual(await lireComptes(client({ data: null, error: { code: "PGRST205" } })), { ok: true, comptes: null });

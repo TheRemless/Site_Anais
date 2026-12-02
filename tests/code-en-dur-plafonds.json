@@ -944,7 +944,7 @@
    "docs/gestion/migration-171-images-entreprises.sql": {
     "uuid": 1
    },
-   "docs/gestion/migration-165-whatsapp-comptes.sql": {
+   "docs/gestion/migration-233-whatsapp-comptes.sql": {
     "slug en SQL": 2,
     "slug écrit": 4
    }

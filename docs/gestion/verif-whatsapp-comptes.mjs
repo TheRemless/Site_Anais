@@ -1,7 +1,7 @@
-// Vérifie les migrations 165 et 167 (lot L10, comptes WhatsApp par organisation) sur un Postgres en mémoire, avec un faux Telnyx local :
+// Vérifie les migrations 233 et 234 (lot L10, comptes WhatsApp par organisation) sur un Postgres en mémoire, avec un faux Telnyx local :
 // aucun appel réseau. Le routage est celui des fonctions edge (supabase/functions/whatsapp/comptes.js, importé tel quel) ; le rangement est
 // whatsapp_ranger, comme la fonction « whatsapp ». Trois agences (A = Zwald, deux entreprises sur un numéro ; B ; C), une agence sans
-// l'option, un numéro inconnu. Puis droits, Realtime (RLS du lecteur), Storage, Zwald identique sans et avec la 167, reprise sur 100 000
+// l'option, un numéro inconnu. Puis droits, Realtime (RLS du lecteur), Storage, Zwald identique sans et avec la 234, reprise sur 100 000
 // lignes avec durée et verrous, retour rejoué deux fois.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-comptes.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
@@ -16,7 +16,7 @@ let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = fs.readFileSync(W + "verif-whatsapp-droits.mjs", "utf8").match(/const harnais = `([\s\S]*?)`;/)[1];
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 async function base(sauf = []) {
   const db = new PGlite();
   await db.exec(harnais);
@@ -38,8 +38,8 @@ async function essaie(role, user, sql, p = []) {
 const Z = "00000000-0000-0000-0000-00000000a000";
 const N = { A: "+15550000001", B: "+15550000002", C: "+15550000003", D: "+15550000004" };
 const reprise = await tous("select e.slug from whatsapp_compte_entites ce join whatsapp_comptes c on c.id = ce.compte_id join entites e on e.id = ce.entite_id where c.organisation_id = $1 order by 1", [Z]);
-ok(JSON.stringify(reprise.map((r) => r.slug)) === JSON.stringify(["secret", "taxi"]), "reprise 165 : le compte de Zwald, sans numéro, relié à ses deux entreprises du numéro");
-ok((await un("select numero_e164, profil_messagerie, statut from whatsapp_comptes where organisation_id = $1", [Z])).statut === "a_connecter", "reprise 165 : aucun numéro ni profil réel, état « a_connecter »");
+ok(JSON.stringify(reprise.map((r) => r.slug)) === JSON.stringify(["secret", "taxi"]), "reprise 233 : le compte de Zwald, sans numéro, relié à ses deux entreprises du numéro");
+ok((await un("select numero_e164, profil_messagerie, statut from whatsapp_comptes where organisation_id = $1", [Z])).statut === "a_connecter", "reprise 233 : aucun numéro ni profil réel, état « a_connecter »");
 const org = async (nom, options) => (await un("insert into organisations (nom, fuseau, langue, options) values ($1, 'Europe/Lisbon', 'en', $2) returning id", [nom, options])).id;
 const O = { A: Z, B: await org("Agence B", ["whatsapp", "assistant"]), C: await org("Agence C", ["whatsapp"]), D: await org("Agence D sans option", []) };
 const E = { A: (await un("select id from entites where organisation_id = $1 and slug = 'secret'", [Z])).id, A2: (await un("select id from entites where organisation_id = $1 and slug = 'taxi'", [Z])).id };
@@ -186,14 +186,14 @@ await D("anon", "anon", null, "select * from entites_whatsapp($1)", [Z], /^refus
 await D("employé A", "authenticated", u.repondA, "select * from whatsapp_evenements_ignores", [], /^rien$/);
 await D("éditeur", "authenticated", u.editeur, "select * from whatsapp_evenements_ignores", [], /^lit/);
 await D("administratrice A", "authenticated", u.adminA, "select * from whatsapp_fonctions_vues", [], /^refus$/);
-await D("administratrice A", "authenticated", u.adminA, "select * from whatsapp_l10_avant", [], /^refus$/);
+await D("administratrice A", "authenticated", u.adminA, "select * from gestion_retours.whatsapp_l10_avant", [], /^refus$/);
 await D("éditeur", "authenticated", u.editeur, "select whatsapp_regler_compte($1, null, null, 'actif', null) is not null x", [O.C], /^lit 1$/);
 await D("administratrice A", "authenticated", u.adminA, "select whatsapp_nommer_entite($1, 'Pirate')", [E.A], /^refus$/);
 await D("éditeur", "authenticated", u.editeur, "select whatsapp_nommer_entite($1, 'Sorties') is null x", [E.A], /^lit 1$/);
 await D("employé A whatsapp.repondre", "authenticated", u.repondA, "select libelle from whatsapp_compte_entites where libelle = 'Sorties'", [], /^lit 1$/);
 await D("clé de service (postgres ici)", "postgres", null, "select profil_messagerie from whatsapp_comptes where organisation_id = $1", [O.B], /^lit 1$/);
 
-// ---- 5. Zwald identique sans et avec la 167 --------------------------------------------------------------------------------------
+// ---- 5. Zwald identique sans et avec la 234 --------------------------------------------------------------------------------------
 async function photo(x) {
   const q = async (sql, p = []) => (await x.query(sql, p)).rows;
   const ent = Object.fromEntries((await q("select slug, id from entites where organisation_id = $1", [Z])).map((e) => [e.slug, e.id]));
@@ -222,27 +222,27 @@ async function photo(x) {
   sortie.client = (await q("select count(*)::int n from whatsapp_trouver_client($1, '+66812345678')", [Z]))[0].n;
   return sortie;
 }
-const sans = await base(["migration-167-"]);
+const sans = await base(["migration-234-"]);
 const avant = await photo(sans);
 const apres = await photo(await base());
-ok(JSON.stringify(avant) === JSON.stringify(apres), `Zwald : droits (lire, répondre, régler, par entreprise, ZTP), destinataires des notifications, nuits de Bangkok et recherche du client identiques sans et avec la 167 ${JSON.stringify(apres.nuits)}`);
+ok(JSON.stringify(avant) === JSON.stringify(apres), `Zwald : droits (lire, répondre, régler, par entreprise, ZTP), destinataires des notifications, nuits de Bangkok et recherche du client identiques sans et avec la 234 ${JSON.stringify(apres.nuits)}`);
 
 // ---- 6. Reprise sur 100 000 lignes, durée et verrous -----------------------------------------------------------------------------
-const gros = await base(["migration-167-"]);
+const gros = await base(["migration-234-"]);
 const conv = (await gros.query("select (whatsapp_ranger($1, '+447700900999', null, $2::jsonb))->>'conversation_id' c", [Z, JSON.stringify({ sens: "entrant", origine: "client", type: "text", texte: "x", medias: [], envoye_le: "2026-11-30T10:00:00Z" })])).rows[0].c;
 await gros.query("insert into whatsapp_propositions (conversation_id, statut, entreprise_proposee) select $1, 'traitee', case when g % 3 = 0 then null when g % 3 = 1 then 'secret' else 'taxi' end from generate_series(1, 100000) g", [conv]);
 await gros.exec("alter table whatsapp_conversations disable trigger user");
 await gros.query("insert into whatsapp_conversations (organisation_id, telephone, type_contact, type_source) select $1, '+4478' || lpad(g::text, 8, '0'), 'client', 'nani' from generate_series(1, 100000) g", [Z]);
 await gros.exec("alter table whatsapp_conversations enable trigger user");
-const corps167 = lire("migration-167-whatsapp-sans-slug.sql").replace(/^begin;$/m, "").replace(/^commit;\s*$/m, "");
+const corps234 = lire("migration-234-whatsapp-sans-slug.sql").replace(/^begin;$/m, "").replace(/^commit;\s*$/m, "");
 const t0 = Date.now();
-await gros.exec("begin;" + corps167);
+await gros.exec("begin;" + corps234);
 const verrous = (await gros.query("select relation::regclass::text t, mode from pg_locks where locktype = 'relation' and relation::regclass::text in ('whatsapp_messages', 'whatsapp_conversations', 'whatsapp_propositions') group by 1, 2 order by 1, 2")).rows;
 await gros.exec("commit;");
 const duree = Date.now() - t0;
 console.log("\nVerrous tenus jusqu'à la fin de la transaction :", verrous.map((v) => `${v.t} ${v.mode}`).join(" ; "));
 ok(!verrous.some((v) => v.t === "whatsapp_messages"), "whatsapp_messages : aucun verrou");
-ok(duree < 60_000, `167 sur 100 000 propositions et 100 000 conversations : ${duree} ms`);
+ok(duree < 60_000, `234 sur 100 000 propositions et 100 000 conversations : ${duree} ms`);
 const ecart = (await gros.query("select count(*)::int n from whatsapp_propositions p left join entites e on e.id = p.entreprise_proposee_id where (p.entreprise_proposee is null) <> (p.entreprise_proposee_id is null) or (p.entreprise_proposee is not null and (e.slug is distinct from p.entreprise_proposee or e.organisation_id <> $1))", [Z])).rows[0].n;
 ok(ecart === 0, "reprise ligne par ligne : chaque slug a sa référence d'entreprise, de la même organisation, et seulement lui");
 ok((await gros.query("select count(*)::int n from whatsapp_conversations where type_source = 'nani'")).rows[0].n === 0, "type_source : toutes les lignes renommées « equipe »");
@@ -252,19 +252,19 @@ const refus = await gros.query("insert into whatsapp_propositions (conversation_
 ok(refus, "une entreprise hors du numéro est refusée comme avant");
 
 // ---- 7. Retours rejoués deux fois -------------------------------------------------------------------------------------------------
-for (const f of ["retour-167-whatsapp-sans-slug.sql", "retour-167-whatsapp-sans-slug.sql", "retour-165-whatsapp-comptes.sql", "retour-165-whatsapp-comptes.sql"]) await db.exec(lire(f));
-ok((await un("select to_regclass('whatsapp_comptes') c, to_regprocedure('entites_whatsapp(uuid)') f")).c === null, "retours 167 puis 165, chacun deux fois : tables et fonctions retirées");
-await db.exec(lire("migration-165-whatsapp-comptes.sql"));
-// B et C ont des conversations mais, la 165 rejouée, aucune entreprise reliée : la garde de la 167 refuse (elles perdraient leur boîte).
-const garde = await db.exec(lire("migration-167-whatsapp-sans-slug.sql")).then(() => "", (e) => e.message);
+for (const f of ["retour-234-whatsapp-sans-slug.sql", "retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-233-whatsapp-comptes.sql"]) await db.exec(lire(f));
+ok((await un("select to_regclass('whatsapp_comptes') c, to_regprocedure('entites_whatsapp(uuid)') f")).c === null, "retours 234 puis 233, chacun deux fois : tables et fonctions retirées");
+await db.exec(lire("migration-233-whatsapp-comptes.sql"));
+// B et C ont des conversations mais, la 233 rejouée, aucune entreprise reliée : la garde de la 234 refuse (elles perdraient leur boîte).
+const garde = await db.exec(lire("migration-234-whatsapp-sans-slug.sql")).then(() => "", (e) => e.message);
 await db.exec("rollback").catch(() => {});
-ok(/sans entreprise reliée/.test(garde) && (await un("select to_regprocedure('entites_whatsapp(uuid)') f")).f === null, "garde de la 167 : refusée (et rien d'appliqué) tant qu'une agence qui a des conversations n'a pas ses entreprises reliées");
+ok(/sans entreprise reliée/.test(garde) && (await un("select to_regprocedure('entites_whatsapp(uuid)') f")).f === null, "garde de la 234 : refusée (et rien d'appliqué) tant qu'une agence qui a des conversations n'a pas ses entreprises reliées");
 for (const k of ["B", "C"]) {
   await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [O[k]]);
   await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) select id, $2 from whatsapp_comptes where organisation_id = $1", [O[k], E[k]]);
 }
-await db.exec(lire("migration-167-whatsapp-sans-slug.sql"));
-ok((await un("select count(*)::int n from entites_whatsapp($1)", [Z])).n === 2, "165 et 167 rejouées après les retours : Zwald retrouve ses deux entreprises du numéro");
+await db.exec(lire("migration-234-whatsapp-sans-slug.sql"));
+ok((await un("select count(*)::int n from entites_whatsapp($1)", [Z])).n === 2, "233 et 234 rejouées après les retours : Zwald retrouve ses deux entreprises du numéro");
 
 console.log(echecs ? `\nÉCHEC : ${echecs} contrôle(s).` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

@@ -1,5 +1,5 @@
--- Gestion : migration 165 (lot L10, 30.11.2026), comptes WhatsApp par organisation. Après la 162 (option_active) et la 146 (droits WhatsApp).
--- À exécuter une seule fois, rejouable sans effet. Retour : retour-165-whatsapp-comptes.sql. Contrôle : verif-whatsapp-comptes.mjs (PGlite).
+-- Gestion : migration 233 (lot L10, 30.11.2026), comptes WhatsApp par organisation. Après la 162 (option_active) et la 146 (droits WhatsApp).
+-- À exécuter une seule fois, rejouable sans effet. Retour : retour-233-whatsapp-comptes.sql. Contrôle : verif-whatsapp-comptes.mjs (PGlite).
 --
 -- Avant : le webhook « whatsapp » servait une seule organisation, lue dans WHATSAPP_ORGANISATION ; l'envoi prenait le profil de messagerie
 -- dans TELNYX_MESSAGING_PROFILE_ID. Après : un compte par organisation (numéro E.164, profil de messagerie, état) et les entreprises que ce
@@ -21,11 +21,11 @@
 -- Verrous : création de deux tables neuves et d'une table de journal ; aucune table existante n'est modifiée.
 begin;
 
--- 0. Garde : la boîte WhatsApp (migration 58). La 165 ne lit rien d'autre ; en production elle passe après la 162 et la 146.
+-- 0. Garde : la boîte WhatsApp (migration 58). La 233 ne lit rien d'autre ; en production elle passe après la 162 et la 146.
 do $$
 begin
   if to_regclass('public.whatsapp_reglages') is null then
-    raise exception 'Migration 165 refusée : whatsapp_reglages manque. Appliquer d''abord la migration 58.';
+    raise exception 'Migration 233 refusée : whatsapp_reglages manque. Appliquer d''abord la migration 58.';
   end if;
 end
 $$;
@@ -37,7 +37,8 @@ create or replace function whatsapp_e164(p text) returns text language sql immut
   from (select case when n ~ '^\+' then n when n ~ '^[0-9]+$' then '+' || n else n end as x
         from (select regexp_replace(btrim(coalesce(p, '')), '[[:space:].()-]', '', 'g') as n) a) b
 $$;
-grant execute on function whatsapp_e164(text) to public;
+-- Calcul interne (déclencheur, fonction de l'éditeur, clé de service) : aucun rôle connecté ne l'appelle.
+revoke all on function whatsapp_e164(text) from public, anon, authenticated;
 
 -- 2. Les tables.
 create table if not exists whatsapp_comptes (
@@ -214,7 +215,7 @@ revoke all on function whatsapp_nommer_entite(uuid, text) from public, anon;
 grant execute on function whatsapp_nommer_entite(uuid, text) to authenticated;
 
 -- 6. Reprise : un compte sans numéro pour chaque organisation qui a la boîte aujourd'hui, relié aux mêmes entreprises que la migration 58.
---    C'est la seule lecture de ces deux noms d'entreprise par une migration de ce lot ; la 167 n'en lit plus aucun.
+--    C'est la seule lecture de ces deux noms d'entreprise par une migration de ce lot ; la 234 n'en lit plus aucun.
 insert into whatsapp_comptes (organisation_id)
 select distinct e.organisation_id from entites e
 where e.slug in ('secret', 'taxi') -- code-en-dur[slug en SQL,slug écrit]: reprise Zwald, les entreprises du numéro de la migration 58

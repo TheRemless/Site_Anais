@@ -225,7 +225,7 @@ const signauxNets = (conv) => !!(conv && conv.type_signaux && conv.type_signaux.
 export const relieeAuClient = (conv) => !!conv && (!!conv.client_id || !!conv.dossier_id);
 
 // Nani a posé (ou retiré) le type : jamais touché. Avant la migration 110, un type posé n'a pas de source : il est à Nani.
-// Posé par une personne (lot L10) : toute source autre que « deduit » (« equipe » depuis la migration 167, la valeur d'avant pour les
+// Posé par une personne (lot L10) : toute source autre que « deduit » (« equipe » depuis la migration 234, la valeur d'avant pour les
 // lignes écrites avant elle).
 export const poseParPersonne = (conv) => !!conv && !!conv.type_source && conv.type_source !== "deduit";
 export const typeDeNani = (conv) => !!conv && (poseParPersonne(conv) || (!!conv.type_contact && conv.type_source !== "deduit"));

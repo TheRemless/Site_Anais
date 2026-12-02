@@ -94,7 +94,7 @@ export async function envoyerVoucherImage(ctx, demande) {
   if (d.error) return rep(500, { erreur: "base" });
   if (!d.data) return rep(403, { erreur: "droit_manquant" });
   if (d.data.annule) return rep(409, { erreur: "reservation_annulee" });
-  // L'entreprise de la réservation est du numéro : whatsapp_admin ci-dessus le dit (entreprises du compte WhatsApp, migration 167). Elle est
+  // L'entreprise de la réservation est du numéro : whatsapp_admin ci-dessus le dit (entreprises du compte WhatsApp, migration 234). Elle est
   // aussi de l'organisation de la conversation.
   const ent = await admin.from("entites").select("id, organisation_id").eq("id", r.data.entite_id).maybeSingle();
   if (ent.error) return rep(500, { erreur: "base" });

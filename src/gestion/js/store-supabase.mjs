@@ -295,7 +295,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
           return null;
         }
       })(),
-      // Lot L10 (migration 165) : les entreprises servies par le numéro de l'organisation et leur nom court. Table absente : aucune.
+      // Lot L10 (migration 233) : les entreprises servies par le numéro de l'organisation et leur nom court. Table absente : aucune.
       (async () => {
         try {
           const { data, error } = await sb.from("whatsapp_compte_entites").select("entite_id, libelle");

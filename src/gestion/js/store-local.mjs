@@ -544,8 +544,8 @@ export function creer() {
     // Étape choisie par Nani (migration 105, whatsapp_etape_outil) : clés et étapes contrôlées, heure du moment, un choix inchangé garde la sienne.
     if ("etape_manuelle" in patch) patch.etape_manuelle = etapeManuelleLocale(ligne.etape_manuelle, patch.etape_manuelle);
     if ("ia_coupee" in patch) patch.ia_coupee = patch.ia_coupee === true;
-    // Qui a posé le type (migrations 110 et 167, whatsapp_type_source) : un type changé depuis l'outil devient celui de l'équipe (« equipe ») ;
-    // elle confirme un type déduit, jamais l'inverse. La valeur d'avant la 167 (écran pas encore rechargé) est rangée « equipe » aussi.
+    // Qui a posé le type (migrations 110 et 234, whatsapp_type_source) : un type changé depuis l'outil devient celui de l'équipe (« equipe ») ;
+    // elle confirme un type déduit, jamais l'inverse. La valeur d'avant la 234 (écran pas encore rechargé) est rangée « equipe » aussi.
     if ("type_contact" in patch && patch.type_contact !== (ligne.type_contact ?? null)) patch.type_source = "equipe";
     else if ("type_source" in patch) patch.type_source = patch.type_source && patch.type_source !== "deduit" && ligne.type_contact ? "equipe" : ligne.type_source ?? null;
     // Interrupteur par contact (migration 60) : « auto » ou « jamais », rien d'autre.

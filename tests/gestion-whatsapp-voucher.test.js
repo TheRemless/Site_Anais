@@ -572,7 +572,7 @@ test("droits : session et whatsapp_peut_ecrire, réservation lue avec la session
     [{ admin: false }, "whatsapp_admin de l'entreprise de la réservation"],
     [{ reservation: null }, "réservation invisible avec la session"],
     [{ dossier: null }, "dossier invisible avec la session"],
-    // Réservation d'une entreprise hors du numéro (ZTP) : whatsapp_admin la refuse (entreprises du compte, migration 167 ; cas « admin: false »
+    // Réservation d'une entreprise hors du numéro (ZTP) : whatsapp_admin la refuse (entreprises du compte, migration 234 ; cas « admin: false »
     // ci-dessus, prouvé en base par verif-whatsapp-comptes.mjs).
     [{ entite: { id: SECRET, organisation_id: "autre", slug: "secret" } }, "autre organisation"],
     [{ conv: null }, "conversation invisible"],

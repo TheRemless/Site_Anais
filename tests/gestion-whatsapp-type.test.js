@@ -431,7 +431,7 @@ test("démo : comme la base, un type changé depuis l'outil devient celui de Nan
     const brut = await store.charger();
     const bateau = brut.whatsapp_conversations.find((c) => c.type_source === "deduit");
     assert.ok(bateau, "la démo a un partenaire déduit");
-    // Migration 167 (lot L10) : la source d'une personne s'écrit « equipe » ; l'écran confirme avec patchConfirmerType().
+    // Migration 234 (lot L10) : la source d'une personne s'écrit « equipe » ; l'écran confirme avec patchConfirmerType().
     let c = await store.modifier("whatsapp_conversations", bateau.id, F.patchConfirmerType());
     assert.equal(c.type_source, "equipe", "Confirmer");
     c = await store.modifier("whatsapp_conversations", bateau.id, { type_source: "deduit" });

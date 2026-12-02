@@ -96,11 +96,7 @@
   },
   "whatsapp_fonctions_vues": {
    "plateforme": true,
-   "raison": "témoin de version des fonctions edge WhatsApp (lot L10, migration 165), clé de service seulement"
-  },
-  "whatsapp_l10_avant": {
-   "plateforme": true,
-   "raison": "texte des fonctions et contraintes d'avant la migration 167, lu par son retour, clé de service seulement"
+   "raison": "témoin de version des fonctions edge WhatsApp (lot L10, migration 233), clé de service seulement"
   }
  },
  "semis": {
@@ -457,12 +453,7 @@
    "numero_fin": "0001"
   },
   "whatsapp_fonctions_vues": {
-   "_globale": true,
-   "_catalogue": true
-  },
-  "whatsapp_l10_avant": {
-   "_globale": true,
-   "_catalogue": true
+   "_globale": true
   }
  },
  "lignes_globales": {
@@ -478,6 +469,12 @@
      "libelle": "Support",
      "lien": "https://exemple.test/contact"
     }
+   }
+  ],
+  "whatsapp_fonctions_vues": [
+   {
+    "fonction": "whatsapp",
+    "version": "L10"
    }
   ]
  },
@@ -1525,41 +1522,35 @@
    "attendu": "vide",
    "temoin": "non-vide",
    "avant": "insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
-   "lu": "son organisation seule (mon_organisation), sauf éditeur et clé de service (migration 167)"
+   "lu": "son organisation seule (mon_organisation), sauf éditeur et clé de service (migration 234)"
   },
   "est_entite_whatsapp": {
    "appel": "select est_entite_whatsapp('{A.entite}')",
    "attendu": "vide",
    "temoin": "non-vide",
    "avant": "insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
-   "lu": "une entreprise de son organisation seule, sauf éditeur et clé de service (migration 167)"
+   "lu": "une entreprise de son organisation seule, sauf éditeur et clé de service (migration 234)"
   },
   "whatsapp_compte_visible": {
    "appel": "select whatsapp_compte_visible('{A.org}')",
    "attendu": "vide",
    "temoin": "non-vide",
    "avant": "update organisations set options = array['whatsapp'] where id = '{A.org}'; insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
-   "lu": "mon_organisation et whatsapp_lit (migration 165)"
+   "lu": "mon_organisation et whatsapp_lit (migration 233)"
   },
   "whatsapp_regler_compte": {
    "appel": "select whatsapp_regler_compte('{A.org}', null, null, 'retire', null)",
    "attendu": "refus",
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
-   "lu": "réservé à l'éditeur (est_plateforme) : une administratrice ne crée ni ne change le compte WhatsApp d'aucune organisation, la sienne comprise (migration 165)"
-  },
-  "whatsapp_e164": {
-   "appel": "select whatsapp_e164('+66 81 234 5678')",
-   "attendu": "libre",
-   "temoin": "aucun",
-   "pourquoi": "calcul sur la seule valeur passée, aucune donnée lue"
+   "lu": "réservé à l'éditeur (est_plateforme) : une administratrice ne crée ni ne change le compte WhatsApp d'aucune organisation, la sienne comprise (migration 233)"
   },
   "whatsapp_nommer_entite": {
    "appel": "select whatsapp_nommer_entite('{A.entite}', 'Pirate')",
    "attendu": "refus",
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'; insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
-   "lu": "réservé à l'éditeur (est_plateforme) : une agence ne renomme pas les entreprises de son numéro (migration 165)"
+   "lu": "réservé à l'éditeur (est_plateforme) : une agence ne renomme pas les entreprises de son numéro (migration 233)"
   }
  },
  "hors_base": [

@@ -1,10 +1,10 @@
--- Gestion : migration 167 (lot L10, 30.11.2026), WhatsApp sans nom d'entreprise écrit dans la base. Après la 165 (comptes WhatsApp).
--- Rejouable sans effet. Retour : retour-167-whatsapp-sans-slug.sql (rend chaque fonction et contrainte telle qu'elle était, au caractère près).
+-- Gestion : migration 234 (lot L10, 30.11.2026), WhatsApp sans nom d'entreprise écrit dans la base. Après la 233 (comptes WhatsApp).
+-- Rejouable sans effet. Retour : retour-234-whatsapp-sans-slug.sql (rend chaque fonction et contrainte telle qu'elle était, au caractère près).
 -- Contrôle : verif-whatsapp-comptes.mjs (PGlite : empreintes avant, après, après retour ; reprise ligne par ligne ; verrous et durées).
 --
 -- Avant : treize fonctions et deux contraintes réservaient la boîte WhatsApp à deux entreprises nommées par leur slug (WA-6, EU-15 à EU-22
--- de l'audit du 29.11.2026). Après : les entreprises servies par le numéro de l'organisation (whatsapp_compte_entites, migration 165), par
--- entites_whatsapp(org) et est_entite_whatsapp(entreprise). La 165 a relié les mêmes entreprises : rien ne change pour Zwald.
+-- de l'audit du 29.11.2026). Après : les entreprises servies par le numéro de l'organisation (whatsapp_compte_entites, migration 233), par
+-- entites_whatsapp(org) et est_entite_whatsapp(entreprise). La 233 a relié les mêmes entreprises : rien ne change pour Zwald.
 --
 --   1. entites_whatsapp, est_entite_whatsapp, whatsapp_fuseau (fuseau de l'organisation, UTC à défaut), whatsapp_cle_horaire (clé de la nuit dans un fuseau).
 --   2. Les onze fonctions qui testaient le slug sont réécrites EN PLACE à partir de leur texte en base (pg_get_functiondef) : seule la
@@ -16,12 +16,12 @@
 --   4. Nuit (migrations 132, 134) : la clé de la nuit et le début de la nuit se lisent dans le fuseau de l'organisation (organisations.fuseau,
 --      contrôlé par la 157). Le fuseau de Zwald est celui de ses nuits d'aujourd'hui : mêmes nuits, même message. La 3-arguments reste (retour, ancien code), plus appelée.
 --   5. type_source = 'equipe' remplace la valeur de base d'avant (l'équipe a typé le contact). Les lignes sont renommées ; une écriture de
---      l'ancienne valeur est rangée « equipe » par un déclencheur ; la contrainte admet encore l'ancienne jusqu'à la 168 (lecture par
+--      l'ancienne valeur est rangée « equipe » par un déclencheur ; la contrainte admet encore l'ancienne jusqu'à la 235 (lecture par
 --      l'ancien code : « typé par l'équipe » = type_source posé et différent de « deduit », vrai pour les deux valeurs).
 --   6. whatsapp_propositions.entreprise_proposee (slug, contrôlé par une liste) : nouvelle colonne entreprise_proposee_id (référence
 --      d'entreprise), reprise ligne par ligne, tenue à jour dans les deux sens par un déclencheur (l'ancien code écrit le slug, le nouveau
 --      l'id) ; la liste fermée devient le contrôle « entreprise du numéro de l'organisation de la conversation ». La colonne slug est retirée
---      par la 168.
+--      par la 235.
 --
 -- Verrous (mesurés par verif-whatsapp-comptes.mjs sur 100 000 lignes) : whatsapp_messages n'est JAMAIS touchée. whatsapp_propositions :
 -- ajout de colonne nullable sans défaut et de la clé étrangère NOT VALID (ACCESS EXCLUSIVE, instantané), validation (SHARE UPDATE EXCLUSIVE,
@@ -33,30 +33,34 @@ begin;
 do $$
 begin
   if to_regclass('public.whatsapp_compte_entites') is null then
-    raise exception 'Migration 167 refusée : whatsapp_compte_entites manque. Appliquer d''abord la migration 165.';
+    raise exception 'Migration 234 refusée : whatsapp_compte_entites manque. Appliquer d''abord la migration 233.';
   end if;
-  -- Une organisation qui reçoit des messages garde sa boîte : ses entreprises du numéro doivent être reliées (reprise de la 165).
+  -- Une organisation qui reçoit des messages garde sa boîte : ses entreprises du numéro doivent être reliées (reprise de la 233).
   if exists (select 1 from whatsapp_conversations w where not exists (
       select 1 from whatsapp_compte_entites ce join whatsapp_comptes c on c.id = ce.compte_id
       where c.organisation_id = w.organisation_id and c.statut <> 'retire')) then
-    raise exception 'Migration 167 refusée : une organisation a des conversations WhatsApp sans entreprise reliée à son compte (whatsapp_compte_entites).';
+    raise exception 'Migration 234 refusée : une organisation a des conversations WhatsApp sans entreprise reliée à son compte (whatsapp_compte_entites).';
   end if;
   -- La nuit se lit dans le fuseau de l'organisation : il doit être un fuseau connu (sinon UTC décalerait le message de nuit).
   if exists (select 1 from whatsapp_reglages g join organisations o on o.id = g.organisation_id
       where g.nuit_active and not exists (select 1 from pg_timezone_names t where t.name = nullif(o.fuseau, ''))) then
-    raise exception 'Migration 167 refusée : une organisation a le message de nuit allumé sans fuseau connu (organisations.fuseau).';
+    raise exception 'Migration 234 refusée : une organisation a le message de nuit allumé sans fuseau connu (organisations.fuseau).';
   end if;
 end
 $$;
 
--- Ce qui était en place avant la 167, pour le retour (gardé au premier passage seulement : un second passage ne l'écrase pas).
-create table if not exists whatsapp_l10_avant (
+-- Ce qui était en place avant la 234, pour le retour (gardé au premier passage seulement : un second passage ne l'écrase pas).
+-- Hors du schéma public : l'API (PostgREST) ne l'expose pas, aucun rôle connecté ne la lit. Seuls la migration et son retour s'en servent.
+create schema if not exists gestion_retours;
+revoke all on schema gestion_retours from public;
+do $$ begin if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on schema gestion_retours from anon, authenticated'; end if; end $$;
+create table if not exists gestion_retours.whatsapp_l10_avant (
   objet text primary key,
   genre text not null check (genre in ('fonction', 'contrainte', 'valeur')),
   definition text not null
 );
-alter table whatsapp_l10_avant enable row level security;
-revoke all on whatsapp_l10_avant from public, anon, authenticated;
+alter table gestion_retours.whatsapp_l10_avant enable row level security;
+revoke all on gestion_retours.whatsapp_l10_avant from public;
 
 -- 1. Les entreprises du numéro.
 create or replace function est_entite_whatsapp(e uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
@@ -74,7 +78,7 @@ create or replace function whatsapp_fuseau(p_org uuid) returns text language sql
   select coalesce((select o.fuseau from organisations o where o.id = p_org and exists (select 1 from pg_timezone_names t where t.name = o.fuseau)), 'UTC')
 $$;
 -- La clé de la nuit dans un fuseau donné (même règle que whatsapp_nuit_cle de la migration 132, qui reste pour le retour). Nom à part :
--- retour-132 retire toutes les fonctions « whatsapp_…nuit… », celle-ci appartient à la 167.
+-- retour-132 retire toutes les fonctions « whatsapp_…nuit… », celle-ci appartient à la 234.
 create or replace function whatsapp_cle_horaire(p_quand timestamptz, p_debut time, p_fin time, p_fuseau text) returns date
 language sql stable set search_path = public, pg_temp as $$
   select case
@@ -111,11 +115,11 @@ begin
     ('whatsapp_numero_partenaire(uuid,text)', 1), ('whatsapp_regler_nuit(uuid,boolean,text,time,time,timestamptz)', 5), ('controler_apporteur_dossier()', 1)
   ) v(sig, attendu) loop
     def := pg_get_functiondef(f.sig::regprocedure);
-    insert into whatsapp_l10_avant values (f.sig, 'fonction', def) on conflict (objet) do nothing;
+    insert into gestion_retours.whatsapp_l10_avant values (f.sig, 'fonction', def) on conflict (objet) do nothing;
     select count(*) into n from regexp_matches(def, motif, 'g');
     if n = 0 and position('est_entite_whatsapp(' in def) > 0 then continue; end if;  -- déjà passée
     if n <> f.attendu then
-      raise exception 'Migration 167 arrêtée : % a % condition(s) sur le slug, % attendue(s). Texte en base différent de celui du dépôt.', f.sig, n, f.attendu;
+      raise exception 'Migration 234 arrêtée : % a % condition(s) sur le slug, % attendue(s). Texte en base différent de celui du dépôt.', f.sig, n, f.attendu;
     end if;
     execute regexp_replace(def, motif, 'est_entite_whatsapp(\1id)', 'g');
   end loop;
@@ -129,10 +133,10 @@ declare
   motif constant text := 'cle not in \(''[a-z]+'', ''[a-z]+'', ''aucune''\)';
 begin
   def := pg_get_functiondef('whatsapp_etape_outil()'::regprocedure);
-  insert into whatsapp_l10_avant values ('whatsapp_etape_outil()', 'fonction', def) on conflict (objet) do nothing;
+  insert into gestion_retours.whatsapp_l10_avant values ('whatsapp_etape_outil()', 'fonction', def) on conflict (objet) do nothing;
   if position('est_entite_whatsapp(' in def) > 0 then return; end if;
   if (select count(*) from regexp_matches(def, motif, 'g')) <> 1 then
-    raise exception 'Migration 167 arrêtée : whatsapp_etape_outil() n''a pas la liste de clés attendue.';
+    raise exception 'Migration 234 arrêtée : whatsapp_etape_outil() n''a pas la liste de clés attendue.';
   end if;
   execute regexp_replace(def, motif,
     '(cle <> ''aucune'' and cle not in (select x.slug from entites x where x.organisation_id = new.organisation_id and est_entite_whatsapp(x.id)))');
@@ -146,15 +150,15 @@ declare
   motif constant text := 'whatsapp_nuit_cle\(([^(),]+), ([^(),]+), ([^(),]+)\)';
 begin
   def := pg_get_functiondef('whatsapp_reprendre_nuit(uuid)'::regprocedure);
-  insert into whatsapp_l10_avant values ('whatsapp_reprendre_nuit(uuid)', 'fonction', def) on conflict (objet) do nothing;
+  insert into gestion_retours.whatsapp_l10_avant values ('whatsapp_reprendre_nuit(uuid)', 'fonction', def) on conflict (objet) do nothing;
   if position('whatsapp_fuseau(' in def) > 0 then return; end if;
   if (select count(*) from regexp_matches(def, motif, 'g')) <> 2 then
-    raise exception 'Migration 167 arrêtée : whatsapp_reprendre_nuit(uuid) n''a pas les deux appels attendus à whatsapp_nuit_cle.';
+    raise exception 'Migration 234 arrêtée : whatsapp_reprendre_nuit(uuid) n''a pas les deux appels attendus à whatsapp_nuit_cle.';
   end if;
   execute regexp_replace(def, motif, 'whatsapp_cle_horaire(\1, \2, \3, whatsapp_fuseau(p_org))', 'g');
 end
 $$;
-insert into whatsapp_l10_avant values ('whatsapp_nuit_motif(uuid,timestamptz)', 'fonction', pg_get_functiondef('whatsapp_nuit_motif(uuid,timestamptz)'::regprocedure)) on conflict (objet) do nothing;
+insert into gestion_retours.whatsapp_l10_avant values ('whatsapp_nuit_motif(uuid,timestamptz)', 'fonction', pg_get_functiondef('whatsapp_nuit_motif(uuid,timestamptz)'::regprocedure)) on conflict (objet) do nothing;
 create or replace function whatsapp_nuit_motif(p_conversation uuid, p_quand timestamptz, out motif text, out nuit date)
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
@@ -203,18 +207,18 @@ declare
   n integer;
 begin
   select pg_get_constraintdef(oid) into def from pg_constraint where conrelid = 'public.whatsapp_conversations'::regclass and conname = 'whatsapp_conversations_type_source_check';
-  -- Sans la migration 110 (type du contact), rien à renommer : la 110 posera ses valeurs, la 167 rejouée ensuite les renommera.
+  -- Sans la migration 110 (type du contact), rien à renommer : la 110 posera ses valeurs, la 234 rejouée ensuite les renommera.
   if def is null or to_regprocedure('public.whatsapp_type_source()') is null then
-    raise notice 'Migration 167 : type_source absent (migration 110), section 5 sans objet.';
+    raise notice 'Migration 234 : type_source absent (migration 110), section 5 sans objet.';
     return;
   end if;
-  insert into whatsapp_l10_avant values ('whatsapp_conversations_type_source_check', 'contrainte', def) on conflict (objet) do nothing;
+  insert into gestion_retours.whatsapp_l10_avant values ('whatsapp_conversations_type_source_check', 'contrainte', def) on conflict (objet) do nothing;
   select v into ancienne from (
-    select (regexp_matches(definition, '''([a-z]+)''::text', 'g'))[1] as v from whatsapp_l10_avant where objet = 'whatsapp_conversations_type_source_check'
+    select (regexp_matches(definition, '''([a-z]+)''::text', 'g'))[1] as v from gestion_retours.whatsapp_l10_avant where objet = 'whatsapp_conversations_type_source_check'
   ) m where v not in ('deduit', 'equipe') limit 1;
-  if ancienne is null then raise exception 'Migration 167 arrêtée : valeur de base de type_source introuvable dans la contrainte.'; end if;
-  insert into whatsapp_l10_avant values ('valeur:type_source', 'valeur', ancienne) on conflict (objet) do nothing;
-  insert into whatsapp_l10_avant values ('whatsapp_type_source()', 'fonction', pg_get_functiondef('whatsapp_type_source()'::regprocedure)) on conflict (objet) do nothing;
+  if ancienne is null then raise exception 'Migration 234 arrêtée : valeur de base de type_source introuvable dans la contrainte.'; end if;
+  insert into gestion_retours.whatsapp_l10_avant values ('valeur:type_source', 'valeur', ancienne) on conflict (objet) do nothing;
+  insert into gestion_retours.whatsapp_l10_avant values ('whatsapp_type_source()', 'fonction', pg_get_functiondef('whatsapp_type_source()'::regprocedure)) on conflict (objet) do nothing;
   if position('''equipe''' in def) = 0 then
     alter table whatsapp_conversations drop constraint whatsapp_conversations_type_source_check;
     execute format('alter table whatsapp_conversations add constraint whatsapp_conversations_type_source_check check (type_source is null or type_source in (%L, %L, %L)) not valid', 'deduit', 'equipe', ancienne);
@@ -229,7 +233,7 @@ begin
     exit when n = 0;
   end loop;
   alter table whatsapp_conversations enable trigger whatsapp_type_source;
-  -- L'ancienne valeur reste admise par la contrainte jusqu'à la 168 (une écriture qui passe outre les déclencheurs, un retour) ; les
+  -- L'ancienne valeur reste admise par la contrainte jusqu'à la 235 (une écriture qui passe outre les déclencheurs, un retour) ; les
   -- écritures ordinaires la rangent « equipe » (whatsapp_type_source_valeur ci-dessous).
   alter table whatsapp_conversations drop constraint whatsapp_conversations_type_source_check;
   execute format('alter table whatsapp_conversations add constraint whatsapp_conversations_type_source_check check (type_source is null or type_source in (%L, %L, %L)) not valid', 'deduit', 'equipe', ancienne);
@@ -238,8 +242,8 @@ end
 $$;
 do $d$
 begin
-  -- Déclencheur de la 110 réécrit seulement quand la 110 est là (sinon la 110 le posera, la 167 rejouée le réécrira).
-  if not exists (select 1 from whatsapp_l10_avant where objet = 'valeur:type_source') then return; end if;
+  -- Déclencheur de la 110 réécrit seulement quand la 110 est là (sinon la 110 le posera, la 234 rejouée le réécrira).
+  if not exists (select 1 from gestion_retours.whatsapp_l10_avant where objet = 'valeur:type_source') then return; end if;
   execute $f$
 create or replace function whatsapp_type_source() returns trigger language plpgsql security definer set search_path = public as $c$
 begin
@@ -262,7 +266,7 @@ begin
       new.type_source := 'equipe';
     elsif new.type_source is distinct from old.type_source then
       -- Lot L10 : l'équipe confirme un type déduit, avec « equipe » ou avec la valeur d'avant (écran pas encore rechargé), rangée « equipe ».
-      new.type_source := case when (new.type_source = 'equipe' or new.type_source = (select a.definition from whatsapp_l10_avant a where a.objet = 'valeur:type_source'))
+      new.type_source := case when (new.type_source = 'equipe' or new.type_source = (select a.definition from gestion_retours.whatsapp_l10_avant a where a.objet = 'valeur:type_source'))
         and old.type_contact is not null then 'equipe' else old.type_source end;
     end if;
   end if;
@@ -273,10 +277,10 @@ $f$;
 end
 $d$;
 -- Une écriture de l'ancienne valeur (clé de service, écran pas encore rechargé, insertion directe) est rangée « equipe » : lue dans
--- whatsapp_l10_avant, jamais écrite ici. Nom choisi pour passer après whatsapp_type_source (ordre alphabétique des déclencheurs).
+-- gestion_retours.whatsapp_l10_avant, jamais écrite ici. Nom choisi pour passer après whatsapp_type_source (ordre alphabétique des déclencheurs).
 create or replace function whatsapp_type_source_valeur() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if new.type_source is not null and new.type_source = (select a.definition from whatsapp_l10_avant a where a.objet = 'valeur:type_source') then
+  if new.type_source is not null and new.type_source = (select a.definition from gestion_retours.whatsapp_l10_avant a where a.objet = 'valeur:type_source') then
     new.type_source := 'equipe';
   end if;
   return new;
@@ -285,7 +289,7 @@ $$;
 revoke all on function whatsapp_type_source_valeur() from public, anon, authenticated;
 do $$
 begin
-  if exists (select 1 from whatsapp_l10_avant where objet = 'valeur:type_source') then
+  if exists (select 1 from gestion_retours.whatsapp_l10_avant where objet = 'valeur:type_source') then
     drop trigger if exists whatsapp_type_source_valeur on whatsapp_conversations;
     create trigger whatsapp_type_source_valeur before insert or update of type_source on whatsapp_conversations for each row execute function whatsapp_type_source_valeur();
   end if;
@@ -300,7 +304,7 @@ declare
 begin
   select pg_get_constraintdef(oid) into def from pg_constraint where conrelid = 'public.whatsapp_propositions'::regclass and conname = 'whatsapp_propositions_entreprise_proposee_check';
   if def is not null then
-    insert into whatsapp_l10_avant values ('whatsapp_propositions_entreprise_proposee_check', 'contrainte', def) on conflict (objet) do nothing;
+    insert into gestion_retours.whatsapp_l10_avant values ('whatsapp_propositions_entreprise_proposee_check', 'contrainte', def) on conflict (objet) do nothing;
   end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'whatsapp_propositions' and column_name = 'entreprise_proposee_id') then
     alter table whatsapp_propositions add column entreprise_proposee_id uuid;
@@ -316,7 +320,7 @@ begin
     exit when n = 0;
   end loop;
   if exists (select 1 from whatsapp_propositions where entreprise_proposee is not null and entreprise_proposee_id is null) then
-    raise exception 'Migration 167 arrêtée : une proposition a une entreprise sans équivalent dans son organisation.';
+    raise exception 'Migration 234 arrêtée : une proposition a une entreprise sans équivalent dans son organisation.';
   end if;
   alter table whatsapp_propositions validate constraint whatsapp_propositions_entreprise_proposee_id_fkey;
   alter table whatsapp_propositions drop constraint if exists whatsapp_propositions_entreprise_proposee_check;

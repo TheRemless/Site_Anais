@@ -13,7 +13,7 @@
 //      manquer » sur une réponse de Nani (./manquants.js). Rien de tout cela n'appelle l'IA ni n'envoie de notification.
 //   8. Message automatique de nuit (migration 132, ./nuit.ts) : un client qui écrit entre 22:00 et 06:00 (Bangkok) reçoit une fois par nuit le
 //      message d'absence de Réglages > WhatsApp, à la place de l'app de Nani en mode avion. La base décide et garantit l'unicité.
-//   9. Comptes par organisation (lot L10, migration 165, ./comptes.js) : l'événement est rangé chez l'organisation dont le numéro est appelé,
+//   9. Comptes par organisation (lot L10, migration 233, ./comptes.js) : l'événement est rangé chez l'organisation dont le numéro est appelé,
 //      puis dont le profil de messagerie est cité, puis (statut) chez celle du message sortant. Le repli WHATSAPP_ORGANISATION ne sert que
 //      tant que le numéro de cette organisation n'est pas posé dans son compte. Rien ne correspond : journalisé sans contenu, ignoré, 200.
 // Secrets : TELNYX_PUBLIC_KEY (obligatoire), TELNYX_API_KEY (médias sans lien direct ; facultatif), WHATSAPP_ORGANISATION (repli, ./comptes.js).
@@ -31,7 +31,7 @@ import { cacheOption, lireOption } from "../_socle/options.js";
 import { BUCKET_SORTANT, cheminsSortants, sansFichierSortant, statutLibereFichier, purgerDossierSortant, dimensionsImage } from "../whatsapp-envoi/calc.js";
 import { repliEnvironnement, citeParEvenement, router, idPourOrganisation, finDeNumero, lireComptes, brutPourNumeros } from "./comptes.js";
 
-// Repli d'avant le lot : l'organisation servie quand son numéro n'est pas encore posé dans son compte (même défaut qu'avant, retiré par la 168).
+// Repli d'avant le lot : l'organisation servie quand son numéro n'est pas encore posé dans son compte (même défaut qu'avant, retiré par la 235).
 const REPLI = repliEnvironnement("00000000-0000-0000-0000-00000000a000");
 const entetes = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const repondre = (r: { status: number; corps: unknown }) => new Response(JSON.stringify(r.corps), { status: r.status, headers: entetes });
@@ -57,7 +57,7 @@ async function reglages(db: SupabaseClient, org: string) {
   return r;
 }
 
-// Comptes WhatsApp (migration 165), relus au plus toutes les 30 secondes par instance ; null : table absente (165 pas passée), repli seul.
+// Comptes WhatsApp (migration 233), relus au plus toutes les 30 secondes par instance ; null : table absente (233 pas passée), repli seul.
 // deno-lint-ignore no-explicit-any
 let comptesLus: { quand: number; comptes: any[] | null } | null = null;
 async function comptes(db: SupabaseClient, { frais = false } = {}) {
@@ -171,7 +171,7 @@ Deno.serve(async (req) => {
           console.error("reprise, organisation", org, ":", String((err as Error)?.message || err).slice(0, 200));
         }
       }
-      // Témoin de version (migration 165) : la base n'accepte un numéro ou un profil de compte qu'avec cette fonction-ci en ligne.
+      // Témoin de version (migration 233) : la base n'accepte un numéro ou un profil de compte qu'avec cette fonction-ci en ligne.
       await cron.from("whatsapp_fonctions_vues").upsert({ fonction: "whatsapp", version: "L10", vu_le: new Date().toISOString() }, { onConflict: "fonction" }).then(() => {}, () => {});
       await cron.from("whatsapp_evenements_ignores").delete().lt("recu_le", new Date(Date.now() - 30 * 86400_000).toISOString()).then(() => {}, () => {});
       if (panne) return repondre(REPONSES.serveur);
