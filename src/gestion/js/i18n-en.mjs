@@ -4784,6 +4784,7 @@ for (const [k, v] of Object.entries(EN_DEFILEMENT)) if (!(k in EN)) EN[k] = v;
 // Message automatique de nuit (migration 132) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_NUIT } from "./i18n-en-nuit.mjs";
 for (const [k, v] of Object.entries(EN_NUIT)) if (!(k in EN)) EN[k] = v;
+import { ajouterTraductions } from "./i18n-en-formulaires-taches.mjs"; ajouterTraductions(EN); // MR-14, MR-15, MV-04
 
 // Écran WhatsApp fluide (29.11.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_FLUIDE } from "./i18n-en-fluide.mjs";
