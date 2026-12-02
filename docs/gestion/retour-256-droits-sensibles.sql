@@ -54,8 +54,19 @@ end
 $do$;
 
 delete from plateforme_reglages where cle = 'droits_sensibles';
-alter table plateforme_reglages drop constraint if exists plateforme_reglages_cle_check;
-alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in ('contact_options'));
+do $do$
+declare
+  -- Les clés en place, dans leur ordre : d'autres migrations ajoutent les leurs, dans un ordre ou dans l'autre.
+  v_cles text[] := array(select m[1] from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']+)''', 'g') with ordinality r (m, n)
+    where c.conrelid = 'public.plateforme_reglages'::regclass and c.conname = 'plateforme_reglages_cle_check' order by n);
+begin
+  if not 'droits_sensibles' = any (v_cles) then return; end if;
+  v_cles := array_remove(v_cles, 'droits_sensibles');
+  alter table plateforme_reglages drop constraint plateforme_reglages_cle_check;
+  execute format('alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (%s))',
+    (select string_agg(quote_literal(x), ', ' order by n) from unnest(v_cles) with ordinality u (x, n)));
+end
+$do$;
 drop policy if exists "lire les réglages de la plateforme" on plateforme_reglages;
 create policy "lire les réglages de la plateforme" on plateforme_reglages for select to authenticated using (true);
 create or replace function regler_plateforme(p_cle text, p_valeur jsonb) returns void

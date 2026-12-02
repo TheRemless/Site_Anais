@@ -159,11 +159,32 @@ console.log("== Droits sensibles ==");
   ok((await geste("update roles set permissions = permissions || 'clients.supprimer'::text where id = $1", [autre])) === "role_elargi", "un droit ajouté à la liste alerte");
   const lues = async (u) => (await connecte(u, "select cle from plateforme_reglages order by cle")).rows.map((x) => x.cle).join();
   await connecte(editeur, "select regler_plateforme('contact_options', '{\"libelle\": \"Support\", \"lien\": \"https://exemple.test\"}')");
-  ok((await lues(A.a1)) === "contact_options" && (await lues(editeur)) === "contact_options,droits_sensibles", "une organisation lit le contact des options, pas la liste réglée ; l'éditeur lit les deux");
+  ok((await lues(A.a1)) === "contact_options" && (await lues(editeur)) === "contact_options,droits_sensibles", "une organisation lit le contact des options, pas la liste des droits ; l'éditeur lit les deux");
   ok((await geste("update roles set permissions = permissions || 'exports.faire'::text where id = $1", [autre])) === "", "un droit retiré de la liste n'alerte plus");
   ok((await regler(editeur, {})).ok && (await un("select permissions_sensibles('role') r")).r.length === sens.r.length, "une valeur vide rend la liste de départ");
   ok((await connecte(editeur, "select regler_plateforme('contact_options', '{\"libelle\": \"Support\", \"lien\": \"https://exemple.test\"}')")).ok, "témoin : le contact des options se règle toujours");
   ok((await connecte(A.a1, "select permissions_sensibles('role')")).code === "42501", "permissions_sensibles ne s'appelle pas depuis l'écran");
+}
+
+console.log("== Les clés des autres migrations ==");
+{
+  const cles = async () => [...(await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'plateforme_reglages_cle_check'")).d.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort().join();
+  const poserCles = (l) => db.exec(`alter table plateforme_reglages drop constraint plateforme_reglages_cle_check; alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (${l.map((x) => `'${x}'`).join()}))`);
+  const vues = async (u) => (await connecte(u, "select cle from plateforme_reglages order by cle")).rows.map((x) => x.cle).join();
+  const essai = async (quoi, f) => { try { await db.exec(lire(f)); return true; } catch (e) { await db.exec("rollback"); ok(false, `${quoi} : ${e.message}`); return false; } };
+  // Une autre migration est passée avant : sa clé et sa ligne sont là.
+  await db.exec(lire(R256));
+  await poserCles(["contact_options", "autre_reglage"]);
+  await db.exec("insert into plateforme_reglages (cle, valeur) values ('autre_reglage', '{}')");
+  if (await essai("après une autre clé", M256)) ok((await cles()) === "autre_reglage,contact_options,droits_sensibles", "jouée après une autre migration, elle garde sa clé");
+  await connecte(editeur, "select regler_plateforme('droits_sensibles', '{\"personne\": [], \"role\": [\"exports.faire\"]}')");
+  ok((await vues(A.a1)) === "autre_reglage,contact_options" && (await vues(editeur)) === "autre_reglage,contact_options,droits_sensibles", "la clé de l'autre migration reste lue par les organisations, les droits sensibles par l'éditeur seul");
+  // Une autre migration passe après, puis celle-ci se rejoue et se retire.
+  await poserCles(["contact_options", "autre_reglage", "droits_sensibles", "encore_un"]);
+  if (await essai("rejouée", M256)) ok((await cles()) === "autre_reglage,contact_options,droits_sensibles,encore_un", "rejouée après une autre, elle ne retire rien");
+  if (await essai("retour", R256)) ok((await cles()) === "autre_reglage,contact_options,encore_un" && (await un("select count(*)::int n from plateforme_reglages where cle = 'autre_reglage'")).n === 1, "le retour ne retire que sa clé, les autres lignes restent");
+  await db.exec("delete from plateforme_reglages where cle = 'autre_reglage'");
+  await db.exec(lire(M256));
 }
 
 console.log("== Fonctions ==");

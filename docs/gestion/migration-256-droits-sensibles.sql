@@ -6,7 +6,7 @@
 --     (regler_plateforme('droits_sensibles', …), rangée dans plateforme_reglages) ;
 --   * suivre_acces et suivre_role remplacent suivre_tous_droits (244) : mêmes alertes « tous droits », plus les droits sensibles et les accès
 --     retirés. Par événement et par tranche de dix minutes (alerter_compte) : une alerte par personne, une seule pour tous les rôles d'une organisation ;
---   * une organisation ne lit plus que le contact des options dans plateforme_reglages, l'éditeur lit tout ;
+--   * plateforme_reglages : la clé « droits_sensibles » s'ajoute à celles en place, l'éditeur seul la lit ;
 --   * verifier_droits_role : la liste de droits d'un rôle ne contient que des droits du catalogue, sans valeur vide ;
 --   * alerter_compte : trois événements de plus (greffe dans la définition en place).
 -- Créer un rôle ou donner un accès n'est pas un droit du catalogue : l'administration générale seule le peut, et elle a déjà ses alertes (242, 244).
@@ -22,11 +22,23 @@ begin
 end
 $$;
 
-alter table plateforme_reglages drop constraint if exists plateforme_reglages_cle_check;
-alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in ('contact_options', 'droits_sensibles'));
+do $do$
+declare
+  -- Les clés en place, dans leur ordre : d'autres migrations ajoutent les leurs, dans un ordre ou dans l'autre.
+  v_cles text[] := array(select m[1] from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']+)''', 'g') with ordinality r (m, n)
+    where c.conrelid = 'public.plateforme_reglages'::regclass and c.conname = 'plateforme_reglages_cle_check' order by n);
+begin
+  if v_cles = '{}' then raise exception 'migration 256 : contrainte des clés introuvable sur plateforme_reglages'; end if;
+  if 'droits_sensibles' = any (v_cles) then return; end if;
+  v_cles := v_cles || 'droits_sensibles'::text;
+  alter table plateforme_reglages drop constraint plateforme_reglages_cle_check;
+  execute format('alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (%s))',
+    (select string_agg(quote_literal(x), ', ' order by n) from unnest(v_cles) with ordinality u (x, n)));
+end
+$do$;
 drop policy if exists "lire les réglages de la plateforme" on plateforme_reglages;
 create policy "lire les réglages de la plateforme" on plateforme_reglages for select to authenticated
-  using (cle = 'contact_options' or (select est_plateforme()));
+  using (cle <> 'droits_sensibles' or (select est_plateforme()));
 
 create or replace function regler_plateforme(p_cle text, p_valeur jsonb) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
