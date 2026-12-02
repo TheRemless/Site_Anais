@@ -429,7 +429,8 @@ console.log("== Aucune pièce d'argent ne part avec la personne ==");
   for (const [nom, sql, ouvert, comptable] of ETATS) for (const lieu of ["actif", "corbeille", "corbeille depuis 120 jours"]) {
     const db = await copier(propre);
     await db.exec(sql + `select recalculer_dossier('${d}');`);
-    if (lieu !== "actif") await db.exec(`delete from dossiers where id = '${d}';`);
+    // La migration 236 refuse déjà de supprimer un dossier dont un net est rapproché avec la banque : la corbeille ne peut pas contenir ce cas.
+    if (lieu !== "actif") try { await db.exec(`delete from dossiers where id = '${d}';`); } catch (e) { ok(/rapproché d'une ligne de banque/.test(e.message), `${nom}, ${lieu} : la base refuse déjà de supprimer ce dossier`); await db.close(); continue; }
     if (lieu === "corbeille depuis 120 jours") await db.exec("update corbeille set supprime_le = now() - interval '120 days'");
     const avant = await comptes(db), essai = await effacer(db, { clients: [C(0)] });
     const dit = (essai.argent || []).map((x) => [x.quoi, Number(x.montant)]);
