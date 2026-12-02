@@ -201,8 +201,8 @@ export function etapesConversation(c, { dossiers = [], clients = [], reservation
     if (e) auto[cle] = e;
     derniers[cle] = maxi(e && e.depuis, parDossier && parDossier.dernier, t(m.prix_le), t(m.demande_le), t(m.refus_le), t(f && f.dernier_client_le));
   }
-  // Une étape sans entreprise : seulement si ni Secret ni Taxi n'en ont.
-  if (!auto.secret && !auto.taxi) {
+  // Une étape sans entreprise : seulement si aucune entreprise du numéro n'en a (R400-05).
+  if (!clesDuNumero().some((k) => auto[k])) {
     const e = etapeMessages(f, "inconnu", { pretRetire, maintenant });
     const triDemande = c.tri && ["demande_client", "suivi_reservation"].includes(c.tri.motif);
     // ZTP reste à part : un client qui n'a de dossier que chez ZTP n'a pas d'étape « sans entreprise » ici.
@@ -220,7 +220,7 @@ export function etapesConversation(c, { dossiers = [], clients = [], reservation
   for (const cle of clesEntreprise()) {
     const m = manuel[cle];
     if (!m || !VALEURS_ETAPES.includes(m.etape)) continue;
-    if (cle === "aucune" && (auto.secret || auto.taxi)) continue;
+    if (cle === "aucune" && clesDuNumero().some((k) => auto[k])) continue;
     const le = t(m.le);
     if (le === null) continue;
     const a = auto[cle];

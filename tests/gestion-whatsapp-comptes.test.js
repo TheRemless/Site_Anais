@@ -128,3 +128,19 @@ test("branchements : webhook, reprise, envoi, nuit passent par l'organisation ro
   }
   assert.match(lire("whatsapp/nuit.ts"), /const de = await expediteurDe\(db, organisation, repli\)/);
 });
+
+test("R400-05 : une autre agence, tri sur son entreprise ou mots de Zwald : les étapes se calculent, une clé hors du numéro tombe dans « inconnu »", async () => {
+  const { faitsAvancee } = await import("../supabase/functions/whatsapp/etapes.js");
+  const m = (sens, texte, min) => ({ id: `m${min}`, sens, type: "text", texte, medias: [], envoye_le: new Date(Date.UTC(2026, 11, 2, 10, min)).toISOString() });
+  const messages = [m("entrant", "Price for a transfer to the airport tomorrow?", 0), m("sortant", "The transfer is 1,500 THB.", 5)];
+  const conv = (tri) => ({ id: "c", reponses: "auto", type_contact: null, partenaire_id: null, tri });
+  // Tri sur l'entreprise de l'agence : ses faits sous sa clé, plus d'exception.
+  const a = faitsAvancee(conv({ motif: "demande_client", entreprise: "ent-b" }), messages, "2026-12-02T11:00:00Z", { cles: ["ent-b"] });
+  assert.ok(a.par && !Object.keys(a.par).some((k) => !["ent-b", "inconnu"].includes(k)), JSON.stringify(a.par));
+  // Sans tri, les mots rendraient une clé de Zwald : hors du numéro, elle tombe dans « inconnu ».
+  const b = faitsAvancee(conv(null), messages, "2026-12-02T11:00:00Z", { cles: ["ent-b"] });
+  assert.deepEqual(Object.keys(b.par || {}), ["inconnu"]);
+  // Zwald, sans liste (démonstration) ou avec la sienne : inchangé.
+  const z = faitsAvancee(conv(null), messages, "2026-12-02T11:00:00Z", { cles: ["secret", "taxi"] });
+  assert.ok(z.par && z.par.taxi && z.par.taxi.prix_le, JSON.stringify(z.par));
+});

@@ -216,7 +216,7 @@ test("prêt : la fonction lit les services des dossiers du client chez Secret et
   assert.match(ts, /await entitesDuNumero\(db, conv\.organisation_id\);/);
   assert.match(ts, /\.from\("dossiers"\)\.select\("id"\)\.in\("entite_id", ids\)\.eq\("annule", false\)/);
   assert.match(ts, /etatPret\(conv, messages, undefined, \{ reservations, entrepriseDu:/);
-  assert.match(ts, /faitsAvancee\(conv, messages, undefined, \{ reservations \}\)/);
+  assert.match(ts, /faitsAvancee\(conv, messages, undefined, \{ reservations, cles \}\)/, "R400-05 : les clés des entreprises du numéro");
 });
 
 test("prêt (écran) : une décision gardée « prêt » sort dès que le service existe, sans attendre un message ; jamais un dossier ZTP", () => {

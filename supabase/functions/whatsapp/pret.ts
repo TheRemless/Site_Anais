@@ -85,7 +85,10 @@ export async function pretApresMessage(db: SupabaseClient, conversationId: strin
     const decision = etatPret(conv, messages, undefined, { reservations, entrepriseDu: (v: unknown[], i: number) => entrepriseDuMessage(v, i, conv) });
     if (pretChange(conv.pret_reserver, decision)) patch.pret_reserver = decision;
     if (avecAvancee) {
-      const faits = faitsAvancee(conv, messages, undefined, { reservations });
+      // R400-05 : les clés des entreprises du numéro ; lecture en échec : sans liste, comme avant le lot.
+      const numero = await entitesDuNumero(db, conv.organisation_id);
+      const cles = numero.error || !numero.data ? null : numero.data.map((e: { slug: string }) => e.slug);
+      const faits = faitsAvancee(conv, messages, undefined, { reservations, cles });
       if (pretChange(conv.avancee, faits)) patch.avancee = faits;
     }
     let signaux = null;
