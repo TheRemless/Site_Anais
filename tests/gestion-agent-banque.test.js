@@ -366,11 +366,13 @@ test("fiches possibles : un montant et une date sans ligne, filtre par mots, sor
   assert.equal(rien.contenu.erreur, "precise");
 });
 
-test("une fiche de partenaire sans partenaires.lire ne donne pas le nom du partenaire", async () => {
+test("sans partenaires.lire, même avec partenaires.nets : aucune fiche (comme voitNets de l'agent), donc ni nom ni montant", async () => {
   const droits = { [SECRET]: ["banque.voir", "partenaires.nets", "dossiers.lire"], [ZTP]: [] };
   const r = await appeler("banque_fiches_possibles", { mouvement: "", sorte: "net", montant: "1400", date: "", recherche: "" }, ctxDe(banqueDe({ droits }), ["banque.voir", "partenaires.nets", "dossiers.lire"]));
-  assert.ok(r.contenu.fiches.length > 0);
+  assert.equal(r.contenu.erreur, "droit_nets_manquant");
   assert.ok(!JSON.stringify(r.contenu).includes("Somchai"));
+  const n = await appeler("banque_nets_sortis", { tout: true, recherche: "" }, ctxDe(banqueDe({ droits }), ["banque.voir", "partenaires.nets", "dossiers.lire"]));
+  assert.equal(n.contenu.erreur, "droit_nets_manquant");
 });
 
 test("nets sortis : le virement de 1 400 rapproché mais le net pas noté payé apparaît avec son écart ; un net noté payé reste caché par défaut", async () => {
@@ -379,9 +381,9 @@ test("nets sortis : le virement de 1 400 rapproché mais le net pas noté payé 
   assert.equal(r.contenu.nets.length, 1);
   const [x] = r.contenu.nets;
   assert.equal(x.dossier, "2026-0150");
-  assert.equal(x.sorti_banque, 1400);
+  assert.equal(x.net_sorti_banque, 1400);
   assert.equal(x.net_paye, null);
-  assert.equal(x.ecart_avec_le_dossier, 1400);
+  assert.equal(x.net_ecart_avec_le_dossier, 1400);
   assert.equal(x.dernier_virement, "2026-11-21");
   assert.match(x.etat, /net pas noté payé/);
   const paye = { ...N2, net_paye: 1400 };
@@ -524,6 +526,7 @@ test("consigne : la section Banque seulement avec les outils, lecture seule et r
   assert.match(c, /« blocage_probable » est un calcul/);
   assert.match(c, /Détail réservé à qui voit les salaires/);
   assert.match(c, /jamais dans une réponse au client/);
+  assert.match(c, /jamais le nom, le compte ni le libellé de la personne/);
 });
 
 test("outilsPour : les outils de la Banque s'ajoutent à la fin, avant la mémoire, et seulement sur demande", () => {
@@ -649,7 +652,7 @@ test("nets sortis : le net d'une entreprise sans compte, payé depuis le compte 
   const r = await appeler("banque_nets_sortis", { tout: false, recherche: "" }, ctxDe(banque));
   assert.ok(appelees.includes(TAXI), "l'entreprise sans compte est interrogée");
   assert.equal(r.contenu.nets.length, 1);
-  assert.equal(r.contenu.nets[0].sorti_banque, 900);
+  assert.equal(r.contenu.nets[0].net_sorti_banque, 900);
 });
 
 test("la base ne garde jamais le résultat brut d'un outil de la Banque (le fil se relit par l'équipe, sans purge)", () => {
@@ -664,4 +667,63 @@ test("la base ne garde jamais le résultat brut d'un outil de la Banque (le fil 
   assert.equal(B.contenuSansLecturesBanque("texte", messages), "texte");
   const f = lire("supabase/functions/agent/index.ts");
   assert.match(f, /messages\.push\(\{ role, content: pourClaude \}\);\n\s+\/\/ Banque[^\n]*\n\s+if \(role === "user"\) contenu = contenuSansLecturesBanque\(contenu, messages\);/);
+});
+
+// ---- Relecture indépendante : constats corrigés ------------------------------------------------------------------------------------------
+test("la fiche d'une part DÉJÀ validée compte sa propre part : une commission pleine l'est aussi vue depuis le virement du 18.11", async () => {
+  const r = await appeler("banque_mouvement", detail({ montant: "200", du: "2026-11-18", au: "2026-11-18" }), ctxDe(banqueDe()));
+  const [p] = r.contenu.parts;
+  assert.equal(p.etat, "validee");
+  assert.equal(p.fiche.commission_deja_en_banque, 200);
+  assert.equal(p.fiche.commission_reste, 0);
+  assert.equal(p.fiche.pleine, true);
+});
+
+test("masquerNumeros : numéros coupés par des espaces, points ou barres, chiffres d'autres alphabets, caractères invisibles, IBAN en minuscules", () => {
+  for (const [x, fin] of [["123 456 7890", "…7890"], ["123 4 56789 0", "…7890"], ["1234 5678 90", "…7890"], ["4111.1111.1111.1111", "…1111"], ["1234/5678/9012", "…9012"], ["ch93 0076 2011 6238 5295 7", "…2957"], ["１２３４５６７８９０１", "…8901"], ["๑๒๓๔๕๖๗๘๙๐๑", "…8901"], ["12\u200b34567890123", "…0123"]]) assert.equal(B.masquerNumeros(x), fin, x);
+  // Restent : une date, un montant à groupes, une référence de dossier.
+  for (const x of ["le 20.11.2026", "2026-11-20", "1 250 000 THB", "1,400.50", "dossier 2026-0142", "T2026-0207", "081", "200"]) assert.equal(B.masquerNumeros(x), x, x);
+  // Jamais plus de chiffres que l'écran sur le corpus de l'écran.
+  for (const x of ["TR to 0147972295018", "014-7972295018", "4111 1111 1111 1111", "ref 9998887776665 chq 123456", "tél 081-9789025", "202611210001"]) assert.ok(B.masquerNumeros(x).replace(/\D/g, "").length <= masquerEcran(x).replace(/\D/g, "").length, x);
+});
+
+test("nets sortis : plus de 20 nets, 'tronque' et un conseil ; jamais une liste coupée en silence", async () => {
+  const beaucoup = Array.from({ length: 80 }, (_, i) => ({ ...N2, id: id(), net_prevu: 100 + i, net_paye: null }));
+  const banque = banqueDe({ nets: beaucoup });
+  banque.netsSortis = async () => beaucoup.map((x) => ({ net_id: x.id, montant: x.net_prevu, dernier: "2026-11-21" }));
+  const r = await appeler("banque_nets_sortis", { tout: false, recherche: "" }, ctxDe(banque));
+  assert.equal(r.contenu.total, 80);
+  assert.ok(r.contenu.nets.length <= B.NETS_MAX);
+  assert.equal(r.contenu.tronque, true);
+  assert.match(r.contenu.conseil, /Précise/);
+});
+
+test("montants de sortie des fiches : internes (net_… et commission_…), jamais admis dans une réponse au client", async () => {
+  const ctx = ctxDe(banqueDe());
+  const memo = memoNeuf();
+  const r = await executer("banque_mouvement", detail({ montant: "200", du: "2026-11-20", au: "2026-11-20" }), ctx, memo);
+  assert.ok(r.contenu.parts[0].commission_montant === 200 && r.contenu.parts[0].montant === undefined, "le montant d'une part de commission est interne");
+  assert.ok(memo.internes.has(200));
+  const s = await executer("banque_nets_sortis", { tout: false, recherche: "" }, ctx, memo);
+  assert.ok(s.contenu.nets[0].net_sorti_banque === 1400 && s.contenu.nets[0].net_ecart_avec_le_dossier === 1400);
+});
+
+test("propositions dont le plafond n'est pas calculé ici : dit en toutes lettres ; fiche annulée : proposée en dernier, marquée", async () => {
+  const pai = part({ mouvement_id: M1.id, cible: "paiement", cible_id: id(), montant: 200, statut: "propose", origine: "ia", confiance: 60, libelle: "Client · 2026-0142 · paiement du 18.11" });
+  const r = await appeler("banque_mouvement", detail({ montant: "200", du: "2026-11-20", au: "2026-11-20" }), ctxDe(banqueDe({ rapprochements: [RAP0, pai] })));
+  assert.match(r.contenu.parts[0].blocage_non_calcule, /la base tranche au clic/);
+  assert.ok(!r.contenu.parts[0].blocage_probable);
+  const annule = { ...R3, statut: "annule" };
+  const banque = banqueDe();
+  const brut = banque.fiches;
+  banque.fiches = async (c) => { const l = await brut(c); return { ...l, reservations: l.reservations.map((x) => (x.id === R3.id ? annule : x)) }; };
+  const f = await appeler("banque_fiches_possibles", { mouvement: B.refMouvement(M1.id), sorte: "", montant: "", date: "", recherche: "" }, ctxDe(banque));
+  const annulee = f.contenu.fiches.find((x) => x.dossier === "2026-0155");
+  assert.equal(annulee.annule, true);
+});
+
+test("une ligne ignorée n'affiche pas de « reste à expliquer »", async () => {
+  const ign = mvt({ date: "2026-11-27", montant: -80, description: "A ignorer", statut: "ignore" });
+  const r = await appeler("banque_mouvement", detail({ montant: "80" }), ctxDe(banqueDe({ lignes: [ign], rapprochements: [] })));
+  assert.equal(r.contenu.mouvement.reste_a_expliquer, undefined);
 });

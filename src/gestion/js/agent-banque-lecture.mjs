@@ -34,11 +34,14 @@ export const DROIT_BANQUE = "banque.voir";
 export const DROIT_SALAIRES = "salaires.voir";
 export const DROIT_NETS = "partenaires.nets";
 export const DROIT_PARTENAIRES = "partenaires.lire";
+// Voir les nets et les commissions : comme l'agent (outils.js, voitNets), « partenaires.lire » ET « partenaires.nets ».
+const voitNets = (droits, entiteId) => droitsDe(droits, entiteId).includes(DROIT_NETS) && droitsDe(droits, entiteId).includes(DROIT_PARTENAIRES);
 export const MOUVEMENTS_MAX = 25;
 export const PARTS_MAX = 12;
 export const FICHES_MAX = 8;
 export const NETS_MAX = 20;
 export const IMPORTS_MAX = 6;
+export const SORTIS_MAX = 300;
 export const QUESTIONS_MAX = 5;
 export const REPONSE_MAX = 14000;
 export const TEXTE_MAX = 160;
@@ -72,7 +75,7 @@ export const OUTILS_BANQUE = [
   {
     name: "banque_mouvement",
     description:
-      "Explique un mouvement de la Banque (lecture seule) : la ligne, ses parts validées, ses propositions en attente (sorte, montant, origine, confiance, RAISON de l'IA de la Banque), la fiche visée (dossier, client, partenaire, ce qui est déjà rapproché, ce qui reste) et le « blocage_probable » (ce que la base refuserait d'après sa règle : fiche déjà pleine, montant trop grand, autre devise, mauvais sens ; c'est un calcul, pas un refus enregistré). Donne soit la référence « M-… » rendue par banque_mouvements, soit de quoi retrouver la ligne (montant, date, compte, sens, mots) : s'il y en a plusieurs, tu reçois les candidates. Une ligne de salaire n'a que son montant." + GESTES,
+      "Explique un mouvement de la Banque (lecture seule) : la ligne, ses parts validées, ses propositions en attente (sorte, montant, origine, confiance, RAISON de l'IA de la Banque), la fiche visée (dossier, client, partenaire, ce qui est déjà rapproché, ce qui reste) et le « blocage_probable » (ce que la base refuserait d'après sa règle : fiche déjà pleine, montant trop grand, autre devise, mauvais sens ; c'est un calcul sur les fiches commission et net, pas un refus enregistré, et il ignore les autres propositions encore en attente sur la même fiche). Donne soit la référence « M-… » rendue par banque_mouvements, soit de quoi retrouver la ligne (montant, date, compte, sens, mots) : s'il y en a plusieurs, tu reçois les candidates. Une ligne de salaire n'a que son montant." + GESTES,
     input_schema: obj({ mouvement: S("Référence « M-… » d'une ligne, ou \"\" pour la chercher avec les champs suivants."), ...CHAMPS_RECHERCHE }),
   },
   {
@@ -90,7 +93,7 @@ export const OUTILS_BANQUE = [
   {
     name: "banque_nets_sortis",
     description:
-      "Les nets payés à un partenaire qui figurent sur un relevé de la Banque (rapprochés), comparés à ce que le dossier note payé (lecture seule) : « sorti_banque », « net_paye » noté, écart, dernier virement. Par défaut seulement les écarts (virement rapproché mais net pas noté payé, ou noté payé en partie). Sert à « pourquoi ce net est-il noté non payé alors que le virement est sur le relevé ». Rend 20 nets au plus. Sans les droits « banque.voir » et « partenaires.nets » dans l'entreprise, rien." + GESTES,
+      "Les nets payés à un partenaire qui figurent sur un relevé de la Banque (rapprochés), comparés à ce que le dossier note payé (lecture seule) : « net_sorti_banque », « net_paye » noté, écart, dernier virement. Par défaut seulement les écarts (virement rapproché mais net pas noté payé, ou noté payé en partie). Sert à « pourquoi ce net est-il noté non payé alors que le virement est sur le relevé ». Rend 20 nets au plus. Sans les droits « banque.voir » et « partenaires.nets » dans l'entreprise, rien." + GESTES,
     input_schema: obj({ tout: B("Vrai pour lister aussi les nets déjà notés payés pour tout leur montant."), recherche: S("Mots du partenaire, du dossier ou du service, ou \"\".") }),
   },
 ];
@@ -149,24 +152,41 @@ export function montantTape(valeur) {
 }
 
 // ---- Numéros masqués ----------------------------------------------------------------------------------------------------------------
-// Même règle que l'écran (src/gestion/js/banque-fiches.mjs, masquerNumeros) et que le prompt de la fonction « banque »
+// Au moins aussi stricte que l'écran (src/gestion/js/banque-fiches.mjs, masquerNumeros) et que le prompt de la fonction « banque »
 // (supabase/functions/banque/rapprocher.js) : suites de 7 chiffres ou plus, numéros à tirets de 6 chiffres ou plus, carte en quatre groupes
-// de quatre, IBAN ; restent les 4 derniers chiffres d'un long numéro, les 2 derniers d'un court. Une date AAAA-MM-JJ ou JJ-MM-AAAA et un
-// montant à groupes de trois chiffres restent. Un test compare les trois copies sur un même corpus.
+// de quatre, IBAN (majuscules ou minuscules) ; restent les 4 derniers chiffres d'un long numéro, les 2 derniers d'un court. Une date et un
+// montant à groupes de trois chiffres restent, comme une référence de dossier « 2026-0142 ». En plus de l'écran (relecture indépendante) :
+// chiffres pleine chasse, thaïs ou arabes ramenés à 0-9, caractères invisibles retirés, numéros coupés par des espaces, points ou barres
+// (« 123 456 7890 », « 4111.1111.1111.1111 », « 1234/5678/9012 ») masqués dès 9 chiffres. Un test compare avec l'écran sur un même corpus
+// (l'Assistant ne rend jamais plus de chiffres que l'écran) et couvre ces cas.
 const chiffresDe = (x) => String(x).replace(/\D/g, "");
 const finMasquee = (x) => {
   const c = chiffresDe(x);
   return `…${c.slice(c.length >= 10 ? -4 : -2)}`;
 };
+// Un chiffre d'un autre alphabet devient son chiffre 0-9 (le premier de sa série de dix vaut 0).
+const enChiffresAscii = (t) =>
+  t.replace(/\p{Nd}/gu, (c) => {
+    if (c >= "0" && c <= "9") return c;
+    let cp = c.codePointAt(0);
+    let debut = cp;
+    while (/\p{Nd}/u.test(String.fromCodePoint(debut - 1))) debut -= 1;
+    return String((cp - debut) % 10);
+  });
+const DATE_SEULE = /^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/;
+const MONTANT_A_GROUPES = /^\d{1,3}(?:[ ,.]\d{3})+(?:[.,]\d{1,2})?$/;
 export const masquerNumeros = (texte) =>
-  String(texte ?? "")
-    .replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g, finMasquee)
+  enChiffresAscii(String(texte ?? "").normalize("NFKC").replace(/[\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2064\uFEFF]/g, ""))
+    .replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/gi, finMasquee)
     .replace(/\b\d{4}(?: \d{4}){3}\b/g, finMasquee)
     .replace(/\d+(?:-\d+)*/g, (x) => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(x) || /^\d{2}-\d{2}-\d{4}$/.test(x)) return x;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(x) || /^\d{2}-\d{2}-\d{4}$/.test(x) || /^20\d{2}-\d{4}$/.test(x)) return x;
       const c = chiffresDe(x);
       return (x.includes("-") ? c.length >= 6 : c.length >= 7) ? finMasquee(x) : x;
-    });
+    })
+    // Un numéro coupé par des espaces, des points ou des barres : ce qui reste de chiffres collés par ces séparateurs (les fins déjà
+    // masquées « …5018 » ne comptent pas).
+    .replace(/(?<![\d…])\d+(?:[ ./]\d+)+(?!\d)/g, (x) => (chiffresDe(x).length >= 9 && !DATE_SEULE.test(x) && !MONTANT_A_GROUPES.test(x) ? finMasquee(x) : x));
 // Un texte libre qui part chez Claude : numéros masqués, crochets et chevrons remplacés (le texte reste une donnée, jamais une consigne),
 // une ligne, coupé. Les numéros longs sont masqués AVANT toute coupe.
 export const propre = (t, n = TEXTE_MAX) => court(masquerNumeros(String(t ?? "").replace(/\u0000/g, "")).replace(/[\[\]<>]/g, (c) => ({ "[": "(", "]": ")", "<": "‹", ">": "›" })[c]), n);
@@ -233,7 +253,7 @@ const droitsDe = (d, entiteId) => (d && Array.isArray(d[entiteId]) ? d[entiteId]
 // La fiche (commission ou net) d'une ligne de service, telle qu'elle part chez Claude. null si la personne n'a pas « partenaires.nets » dans
 // l'entreprise de la fiche. Les clés « net_… » et « commission_… » sont internes (collecterInternes).
 function ficheDe(cible, n, ix, droits, { sauf = null, devise = "" } = {}) {
-  if (!n || !droitsDe(droits, n.entite_id).includes(DROIT_NETS)) return null;
+  if (!n || !voitNets(droits, n.entite_id)) return null;
   const r = ix.reservations.get(n.reservation_id) || {};
   const d = ix.dossiers.get(r.dossier_id) || {};
   const c = ix.clients.get(d.client_id);
@@ -246,7 +266,7 @@ function ficheDe(cible, n, ix, droits, { sauf = null, devise = "" } = {}) {
   return {
     dossier: d.ref || "",
     client: c ? propre([c.prenom, c.nom].filter(Boolean).join(" "), 60) : "",
-    ...(p && droitsDe(droits, n.entite_id).includes(DROIT_PARTENAIRES) ? { partenaire: propre(p.nom, 60) } : {}),
+    ...(p ? { partenaire: propre(p.nom, 60) } : {}),
     service: propre(r.libelle, 80),
     date_service: r.date_service || null,
     ...(r.statut === "annule" || d.annule ? { annule: true } : {}),
@@ -295,7 +315,7 @@ function ligneDe(m, compte, parts = []) {
     description: propre(m.description),
     ...(m.note ? { note: propre(m.note) } : {}),
     explique: arrondi(explique),
-    reste_a_expliquer: arrondi(Math.max(0, c2(Math.abs(Number(m.montant))) - c2(explique)) / 100),
+    ...(m.statut === "ignore" ? {} : { reste_a_expliquer: arrondi(Math.max(0, c2(Math.abs(Number(m.montant))) - c2(explique)) / 100) }),
     ...(proposees.length ? { propositions_en_attente: proposees.length } : {}),
   };
 }
@@ -436,17 +456,18 @@ async function partsDe(ctx, l, droits) {
     .slice(0, PARTS_MAX)
     .map((p) => {
       const n = p.cible_id && ["net", "commission"].includes(p.cible) && !p.libelle_masque ? ix.nets.get(p.cible_id) : null;
-      const fiche = n ? ficheDe(p.cible, n, ix, droits, { sauf: p.id, devise: compte.devise }) : null;
+      const fiche = n ? ficheDe(p.cible, n, ix, droits, { sauf: p.statut === "propose" ? p.id : null, devise: compte.devise }) : null;
       const plafond = n && fiche ? plafondFiche(p.cible, n) : null;
-      const deja = n && fiche ? dejaSur(ix, p.cible, n.id, p.id) : 0;
+      const deja = n && fiche ? dejaSur(ix, p.cible, n.id, p.statut === "propose" ? p.id : null) : 0;
       const blocage = p.statut === "propose" ? blocageProbable(p, m, fiche, plafond, deja) : "";
       return {
         etat: p.statut === "valide" ? "validee" : "en_attente",
         sorte: SORTES[p.cible] || p.cible,
-        montant: arrondi(p.montant),
+        ...(["net", "commission"].includes(p.cible) ? { [`${p.cible}_montant`]: arrondi(p.montant) } : { montant: arrondi(p.montant) }),
         ...(p.libelle_masque ? { libelle: "Détail réservé à qui voit la fiche" } : p.libelle ? { libelle: propre(p.libelle, 140) } : {}),
         ...(p.statut === "propose" ? { origine: p.origine, ...(p.confiance !== null && p.confiance !== undefined ? { confiance: p.confiance } : {}), ...(p.raison ? { raison: propre(p.raison, 300) } : {}) } : {}),
         ...(fiche ? { fiche } : {}),
+        ...(p.statut === "propose" && !["net", "commission"].includes(p.cible) && ["paiement", "rembourse_client", "rembourse_recu", "depense"].includes(p.cible) && p.cible_id ? { blocage_non_calcule: "Pour cette sorte de fiche, la base contrôle aussi le plafond et la devise : un blocage éventuel n'est pas calculé ici, la base tranche au clic." } : {}),
         ...(blocage ? { blocage_probable: blocage, blocage_note: "Calcul d'après la règle de la base à cet instant, pas un refus enregistré : la base tranche au clic." } : {}),
       };
     });
@@ -474,7 +495,7 @@ async function trouverLigne(e, ctx) {
       const l = (await lignesDeImport(ctx, imp, compte)).find((x) => commence(x.m.id, p));
       if (l) return { ligne: l, droits: acces.droits };
     }
-    return { erreur: "mouvement_introuvable", conseil: "Aucune ligne de cette référence que son accès permette de lire. Relis avec banque_mouvements." };
+    return { erreur: "mouvement_introuvable", conseil: "Aucune ligne de cette référence que son accès permette de lire (elle peut aussi être une ligne de salaire masquée d'un mois ancien). Relis avec banque_mouvements." };
   }
   const f = filtresDe(e);
   if (f.erreur) return f;
@@ -525,13 +546,13 @@ async function fichesPossibles(e, ctx) {
   }
   const sortes = sorte ? [sorte] : ["commission", "net"];
   // Seules les entreprises où la personne a « partenaires.nets » ET « banque.voir » (les montants des fiches sont des chiffres internes).
-  const entites = Object.keys(droits).filter((id) => droitsDe(droits, id).includes(DROIT_NETS));
-  if (!entites.length) return { erreur: "droit_nets_manquant", conseil: "Son accès ne montre pas les nets ni les commissions (droit « partenaires.nets ») : aucune fiche à proposer." };
+  const entites = Object.keys(droits).filter((id) => voitNets(droits, id));
+  if (!entites.length) return { erreur: "droit_nets_manquant", conseil: "Son accès ne montre pas les nets ni les commissions (droits « partenaires.lire » et « partenaires.nets ») : aucune fiche à proposer." };
   const vise = c2(montant.valeur);
   const mots = sansAccents(e.recherche).split(/\s+/).filter(Boolean);
   const out = [];
   for (const s of sortes) {
-    const lot = await ctx.banque.fiches({ cible: s, min: montant.valeur * 0.9, max: montant.valeur * 5, entites });
+    const lot = await ctx.banque.fiches({ cible: s, min: montant.valeur * 0.9, max: 1e12, entites });
     const ix = indexLot(lot);
     const jMvt = jourNum(date);
     for (const n of ix.nets.values()) {
@@ -540,7 +561,6 @@ async function fichesPossibles(e, ctx) {
       if (!fiche) continue;
       const plafond = plafondFiche(s, n);
       if (plafond === null) continue;
-      if (fiche.annule) continue;
       const reste = c2(fiche.net_reste ?? fiche.commission_reste ?? 0);
       if (mots.length) {
         const texte = sansAccents([fiche.dossier, fiche.client, fiche.partenaire, fiche.service].join(" "));
@@ -550,7 +570,7 @@ async function fichesPossibles(e, ctx) {
       // fiche pleine passe après, une fiche d'une autre devise tout à la fin.
       const ecart = Math.min(Math.abs(c2(plafond) - vise), Math.abs(reste - vise));
       const jours = jMvt !== null && fiche.date_service ? Math.abs(jourNum(fiche.date_service) - jMvt) : 365;
-      const rang = (ecart === 0 ? 0 : 1e6) + (vise ? (ecart / vise) * 30 : 0) + Math.min(jours, 999) + (reste === 0 ? 5e6 : 0) + (fiche.autre_devise_que_le_compte ? 1e7 : 0);
+      const rang = (ecart === 0 ? 0 : 1e6) + (vise ? (ecart / vise) * 30 : 0) + Math.min(jours, 999) + (reste === 0 ? 5e6 : 0) + (fiche.annule ? 2e6 : 0) + (fiche.autre_devise_que_le_compte ? 1e7 : 0);
       out.push({ fiche: { sorte: s, ...fiche, ...(ecart === 0 ? { montant_exact: true } : {}) }, rang });
     }
   }
@@ -566,15 +586,16 @@ async function netsSortis(e, ctx) {
   // compte de l'organisation sur les nets de l'entreprise demandée : un compte ouvert sous une entreprise paie les nets d'une autre
   // (décision du 01.12.2026). Le code l'appelle donc pour chaque entreprise de l'organisation où la personne a « partenaires.nets »
   // (« banque.voir » est déjà établi par les comptes lus ci-dessus), pas seulement celles qui ont un compte.
-  const entites = Object.keys(droits).filter((id) => droitsDe(droits, id).includes(DROIT_NETS));
-  if (!entites.length) return { erreur: "droit_nets_manquant", conseil: "Son accès ne montre pas les nets (droit « partenaires.nets ») : rien à lire." };
+  const entites = Object.keys(droits).filter((id) => voitNets(droits, id));
+  if (!entites.length) return { erreur: "droit_nets_manquant", conseil: "Son accès ne montre pas les nets (droits « partenaires.lire » et « partenaires.nets ») : rien à lire." };
   const sortis = [];
   for (const id of entites) for (const s of (await ctx.banque.netsSortis(id)) || []) if (s && s.net_id) sortis.push(s);
   if (!sortis.length) return { nets: [], total: 0, conseil: "Aucun net n'est rapproché en banque pour son accès." };
-  const ix = indexLot(await ctx.banque.fiches({ ids: sortis.map((s) => s.net_id), cible: "net" }));
+  const trop = sortis.length > SORTIS_MAX;
+  const ix = indexLot(await ctx.banque.fiches({ ids: sortis.slice(0, SORTIS_MAX).map((s) => s.net_id), cible: "net" }));
   const mots = sansAccents(e.recherche).split(/\s+/).filter(Boolean);
   const nets = [];
-  for (const s of sortis) {
+  for (const s of sortis.slice(0, SORTIS_MAX)) {
     const n = ix.nets.get(s.net_id);
     const fiche = n ? ficheDe("net", n, ix, droits) : null;
     if (!fiche) continue;
@@ -583,10 +604,10 @@ async function netsSortis(e, ctx) {
     const ecart = arrondi(sorti - paye);
     if (!e.tout && c2(sorti) <= c2(paye)) continue;
     if (mots.length && !mots.every((m) => sansAccents([fiche.dossier, fiche.client, fiche.partenaire, fiche.service].join(" ")).includes(m))) continue;
-    nets.push({ ...fiche, sorti_banque: sorti, ...(s.dernier ? { dernier_virement: s.dernier } : {}), ecart_avec_le_dossier: ecart, etat: paye <= 0 ? "virement rapproché, net pas noté payé dans le dossier" : c2(sorti) > c2(paye) ? "virement plus grand que ce qui est noté payé" : "noté payé" });
+    nets.push({ ...fiche, net_sorti_banque: sorti, ...(s.dernier ? { dernier_virement: s.dernier } : {}), net_ecart_avec_le_dossier: ecart, etat: paye <= 0 ? "virement rapproché, net pas noté payé dans le dossier" : c2(sorti) > c2(paye) ? "virement plus grand que ce qui est noté payé" : c2(sorti) === c2(paye) ? "noté payé" : "noté payé pour plus que le virement rapproché (autre virement, espèces ou relevé pas encore rapproché)" });
   }
-  nets.sort((a, b) => b.ecart_avec_le_dossier - a.ecart_avec_le_dossier);
-  return borner({ total: nets.length, nets: nets.slice(0, NETS_MAX), ...(nets.length > NETS_MAX ? { tronque: true } : {}) }, "nets");
+  nets.sort((a, b) => b.net_ecart_avec_le_dossier - a.net_ecart_avec_le_dossier);
+  return borner({ total: nets.length, nets: nets.slice(0, NETS_MAX), ...(nets.length > NETS_MAX || trop ? { tronque: true, conseil: "Précise le partenaire, le dossier ou le service (champ « recherche ») pour réduire la liste." } : {}) }, "nets");
 }
 
 // ---- Exécution ----------------------------------------------------------------------------------------------------------------------------

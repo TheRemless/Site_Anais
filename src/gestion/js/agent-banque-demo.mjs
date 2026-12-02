@@ -120,7 +120,7 @@ export function phraseBanque(nom, r) {
   }
   if (nom === "banque_nets_sortis") {
     if (!r.nets.length) return "Aucun net rapproché en banque ne diffère de ce que les dossiers notent payé.";
-    return [`${r.total} net${r.total > 1 ? "s" : ""} sur le relevé, à comparer avec ce que le dossier note :`, ...r.nets.slice(0, 6).map((n) => `- Dossier ${n.dossier}${n.partenaire ? `, ${n.partenaire}` : ""}, ${n.service} : ${f(n.sorti_banque, n.devise)} sorti en banque (dernier virement le ${jjmm(n.dernier_virement || "")}), net noté payé ${n.net_paye ? f(n.net_paye, n.devise) : "néant"}. ${n.etat}.`), "Pour noter le net payé, ouvrez le dossier : je ne modifie rien d'ici."].join("\n");
+    return [`${r.total} net${r.total > 1 ? "s" : ""} sur le relevé, à comparer avec ce que le dossier note :`, ...r.nets.slice(0, 6).map((n) => `- Dossier ${n.dossier}${n.partenaire ? `, ${n.partenaire}` : ""}, ${n.service} : ${f(n.net_sorti_banque, n.devise)} sorti en banque (dernier virement le ${jjmm(n.dernier_virement || "")}), net noté payé ${n.net_paye ? f(n.net_paye, n.devise) : "néant"}. ${n.etat}.`), "Pour noter le net payé, ouvrez le dossier : je ne modifie rien d'ici."].join("\n");
   }
   if (nom === "banque_fiches_possibles") {
     if (!r.fiches.length) return r.conseil || "Aucune fiche ne correspond.";
@@ -131,7 +131,8 @@ export function phraseBanque(nom, r) {
   if (r.masque) return `${ligneCourte(r)} Cette ligne est de salaire : je n'en vois que le montant.`;
   const m = r.mouvement;
   const tete = `${m.sens === "entree" ? "Virement reçu" : "Paiement"} de ${f(m.montant, m.devise)} le ${jjmm(m.date)}${m.qui ? `, ${m.qui}` : ""}. Statut : ${STATUT[m.statut] || m.statut}${m.reste_a_expliquer ? `, ${f(m.reste_a_expliquer, m.devise)} restent à expliquer` : ""}.`;
-  const parts = r.parts.map((p) => {
+  const parts = r.parts.map((p0) => {
+    const p = { ...p0, montant: p0.montant ?? p0.net_montant ?? p0.commission_montant };
     if (p.etat === "validee") return `Déjà validé : ${p.sorte} de ${f(p.montant, m.devise)}${p.libelle ? ` (${p.libelle})` : ""}.`;
     const fiche = p.fiche ? ` Fiche visée : dossier ${p.fiche.dossier}${p.fiche.client ? `, ${p.fiche.client}` : ""}${p.fiche.partenaire ? `, ${p.fiche.partenaire}` : ""}${p.fiche.pleine ? ", déjà rapprochée pour tout son montant" : p.fiche.commission_reste !== undefined || p.fiche.net_reste !== undefined ? `, reste ${f(p.fiche.commission_reste ?? p.fiche.net_reste, m.devise)}` : ""}.` : "";
     return `Proposé : ${p.sorte} de ${f(p.montant, m.devise)}${p.origine ? `, ${ORIGINES[p.origine] || p.origine}` : ""}${p.confiance !== undefined ? `, confiance ${p.confiance} %` : ""}.${p.raison ? ` Raison : ${p.raison}` : ""}${fiche}${p.blocage_probable ? ` La base refuserait probablement ce clic : « ${p.blocage_probable} » (un calcul, pas un refus enregistré).` : ""}`;

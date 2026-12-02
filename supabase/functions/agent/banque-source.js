@@ -76,7 +76,7 @@ export function creerSourceBanque({ sb, organisation }) {
     fiches: async (c) => {
       const org = await entitesOrg();
       let nets = [];
-      if (c.ids && c.ids.length) nets = await parLots(c.ids.slice(0, 60), (lot) => lire(sb.from("reservations_nets").select(COL_NET).in("entite_id", org).in("id", lot).limit(100), "reservations_nets"));
+      if (c.ids && c.ids.length) nets = await parLots(c.ids.slice(0, 300), (lot) => lire(sb.from("reservations_nets").select(COL_NET).in("entite_id", org).in("id", lot).limit(100), "reservations_nets"));
       else if (c.entites && c.entites.length && c.min !== undefined && c.max !== undefined) {
         const [a, b] = c.cible === "net" ? ["net_prevu", "net_paye"] : ["commission_prevue", "commission_recue"];
         const [min, max] = [Number(c.min).toFixed(2), Number(c.max).toFixed(2)];
