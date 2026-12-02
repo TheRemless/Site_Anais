@@ -11,7 +11,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-abonnement.mjs        (MATRICE=<fichier.md> écrit la matrice)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour, empreinte, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, numero, empreinte, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -54,10 +54,29 @@ const sansVerrou = async () => (await q("select c.relname t from pg_class c wher
   const ATTENDUES = ["second_facteur_codes", "second_facteur_exigences", "second_facteur_revocations", "fermetures_organisation"];
   const absentes = (await q("select e from unnest(verrou_abonnement_exemptions()) e where to_regclass('public.' || e) is null")).map((x) => x.e).filter((x) => !ATTENDUES.includes(x));
   ok(absentes.length === 0, `chaque exemption désigne une table${absentes.length ? " ; inconnues : " + absentes.join(", ") : ""}`);
-  const raccord = (await q("select p.proname n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fermeture_en_cours', 'fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page') and (p.prosrc not like '%organisation_du_compte()%' or p.prosrc like '%est_super_admin()%')")).map((x) => x.n);
-  ok(raccord.length === 0, `le départ d'une agence (249) reste ouvert à une agence suspendue${raccord.length ? " ; pas raccordées : " + raccord.join(", ") : ""}`);
-  const exclues = await un("select prosrc s from pg_proc where pronamespace = 'public'::regnamespace and proname = 'export_exclues'");
-  ok(!exclues || /abonnements_historique/.test(exclues.s), "les notes de l'éditeur ne sont jamais dans l'export d'une agence");
+  // Le départ d'une agence (249) : raccordé à l'organisation du compte, et jamais les notes de l'éditeur dans l'export.
+  const DEPART = ["fermeture_en_cours", "fermeture_etat", "demander_fermeture", "annuler_fermeture", "export_tables", "export_page"];
+  const ecarts = async () => [
+    ...(await q("select p.proname n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any ($1) and (p.prosrc not like '%organisation_du_compte()%' or p.prosrc like '%est_super_admin()%')", [DEPART])).map((x) => x.n),
+    ...(await q("select proname n from pg_proc where pronamespace = 'public'::regnamespace and proname = 'export_exclues' and not (prosrc like '%abonnements_historique%' and prosrc like '%abonnements_encaissements%')")).map((x) => x.n),
+  ];
+  const la = async () => (await un("select count(distinct proname)::int n from pg_proc where pronamespace = 'public'::regnamespace and proname = any ($1)", [[...DEPART, "export_exclues"]])).n;
+  const M249 = toutes.find((f) => numero(f) === 249);
+  ok((await la()) === (M249 ? 7 : 0) && !(await ecarts()).length, `le départ d'une agence ${M249 ? "est raccordé" : "n'est pas encore là"}, dans l'ordre des numéros${(await ecarts()).length ? " ; " + (await ecarts()).join(", ") : ""}`);
+  // L'ordre inverse : la 249 arrive après le lot Abonnement et doit finir par poser_verrou_abonnement(). Absente du dossier : une doublure aux mêmes
+  // ancres. Témoin : sans cet appel, les sept fonctions sont en écart.
+  await db.exec("begin");
+  const garde = "declare org uuid := mon_organisation(); begin if org is null or not est_super_admin() then raise exception ''non''; end if; return org; end";
+  if (M249) await db.exec(lire(M249).replace(/^\s*(begin|commit);\s*$/gim, ""));
+  else {
+    await db.exec(["fermeture_etat(p uuid)", "demander_fermeture(p text)", "annuler_fermeture(p uuid)", "export_tables(p uuid)", "export_page(p text, a integer, b integer, c uuid)"].map((f) => `create function ${f} returns uuid language plpgsql security definer as '${garde}';`).join("\n")
+      + "create function fermeture_en_cours(p_org uuid) returns boolean language sql security definer as 'select p_org = mon_organisation() and est_super_admin()'; create function export_exclues() returns text[] language sql as 'select array[''abonnements_push'', ''journal'']';");
+    ok((await ecarts()).length === 7, "témoin : posées après le lot, les sept fonctions du départ ne sont pas raccordées toutes seules");
+    await db.exec("select poser_verrou_abonnement()");
+  }
+  const reste = await ecarts(), nb = await la();
+  await db.exec("rollback");
+  ok(nb === 7 && !reste.length, `la 249 posée après le lot Abonnement : raccordée, et l'export sans les notes de l'éditeur${reste.length ? " ; en écart : " + reste.join(", ") + ". Elle doit finir par poser_verrou_abonnement()" : ""}`);
 }
 
 // ---- Outils -------------------------------------------------------------------------------------------------------------------------------

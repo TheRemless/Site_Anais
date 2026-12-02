@@ -24,6 +24,8 @@ Terminer la migration par `select poser_verrou_abonnement();`. Sans cela, `verif
 
 ## Mise en ligne
 
+**Ordre avec le départ d'une agence : 248 et 249 avant 250, ou `select poser_verrou_abonnement();` aussitôt après elles.** Posée après sans cet appel, la 249 laisse l'agence exporter les notes privées de l'éditeur et ferme l'export et le départ à une agence suspendue. La 249 finit par cet appel elle-même, `verif-abonnement.mjs` le contrôle dans les deux ordres.
+
 1. Migrations 250, 251, 252, 253, dans cet ordre, après les 245 et 246 (la 245 compare les politiques de lecture, la 251 n'en change aucune dans `public`).
 2. L'écran. Dans un ordre ou dans l'autre, rien ne casse : sans les migrations, l'écran ne montre ni bandeau ni menu Abonnement. La 247 (second facteur) et la 249 (départ) peuvent passer avant ou après la 251 : `mon_organisation()` est greffée, jamais réécrite, et `poser_verrou_abonnement()` raccorde les fonctions de la 249 dès qu'elle les voit.
 3. `cron-abonnement.sql`, deux tâches, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
