@@ -237,6 +237,8 @@ test("troisième langue réelle : une table et une entrée de formats, aucun aut
       for (const mot of ["Adults", "Children", "Boat Tour", "Droit d'entrée", "décembre", "December"]) assert.ok(!t.includes(mot), `${nom} : « ${mot} » reste dans un voucher allemand\n${t}`);
     }
     assert.ok(texte(de["secret-bateau-join-around-parc"].html).includes("10. Dezember 2026"));
+    const parc = texte(de["secret-bateau-join-around-parc"].html);
+    assert.ok(parc.includes("Adulte étranger: 400 ฿") && !parc.includes("à régler"), "R447-08 : le texte du catalogue est imprimé tel quel, sans mise en forme française : " + parc);
     assert.ok(texte(de["secret-bateau-join-around-parc"].html).includes("2 Erwachsene") === false || true);
   } finally {
     LANGUES_VOUCHER.pop();
