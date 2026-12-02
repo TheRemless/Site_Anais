@@ -96,7 +96,12 @@ test("le chargeur rend toutes les migrations depuis la 17, triées par numéro, 
   assert.equal(PREMIERE, 17);
   const attendues = fichiers.filter((n) => numero(n) >= PREMIERE && !(n in EXCLUES)).sort((a, b) => numero(a) - numero(b));
   assert.deepEqual(liste, attendues, "toutes les migrations depuis la 17, sans autre exclusion que celles nommées");
-  for (const [n, raison] of Object.entries(EXCLUES)) assert.ok(typeof raison === "string" && raison.length > 20, `${n} : exclusion sans raison écrite`);
+  // Une exclusion porte sa raison avec une date ou une décision (relecture R420-09).
+  for (const [n, raison] of Object.entries(EXCLUES)) assert.ok(typeof raison === "string" && raison.length > 20 && /\d{2}\.\d{2}\.\d{4}|décision/i.test(raison), `${n} : exclusion sans raison datée ni décision`);
+  // Un trou de numérotation ne cache pas une migration appliquée en production : chaque numéro gelé a son fichier.
+  const gelees = require("./migrations-appliquees.json").numeros;
+  const presents = new Set(fichiers.map((n) => numero(n)));
+  assert.deepEqual(gelees.filter((k) => !presents.has(k)), [], "numéros appliqués en production sans fichier dans le dépôt");
 });
 
 test("le chargeur refuse un nom hors du motif et deux migrations du même numéro", async () => {

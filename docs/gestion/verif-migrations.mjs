@@ -17,7 +17,8 @@ export const numero = (f) => parseInt(String(f).split("-")[1], 10);
 // elles ne servent qu'à mettre à jour une base v1 (verif-securite.mjs les rejoue sur schema-v1-reference.sql, une à une).
 export const PREMIERE = 17;
 
-// Exclusions nommées, une par une, avec leur raison. Vide : aucune migration du dépôt n'est mise de côté.
+// Exclusions nommées, une par une, avec leur raison datée ou la décision qui les porte (garde-fou R420-09). Vide : aucune migration du
+// dépôt n'est mise de côté.
 // Hors de ce chargeur sans avoir à les exclure, parce qu'ils ne s'appellent pas « migration-<numéro>-… » :
 //   cron-*.sql (tâches pg_cron, posées à part avec le secret de la fonction, pg_cron absent de PGlite),
 //   donnees-*.sql et le SQL privé hors du dépôt (nets des partenaires), retour-*.sql (retours arrière, joués par les contrôles qui les testent).
