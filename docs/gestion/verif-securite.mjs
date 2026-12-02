@@ -201,7 +201,9 @@ ok((await essaie(db, u.chauffeur, "select 1 from reservations")).rows.length ===
 ok((await essaie(db, u.assistante, `update reservations set statut = 'confirme' where id = '${resa.id}'`)).n === 1, "l'éditeur confirme la réservation");
 ok((await db.query("select count(*)::int n from journal where table_name = 'reservations'")).rows[0].n >= 2, "le journal note les réservations");
 // Migration 37 (audit n° 78) : les nets passent par le journal, lisibles seulement avec « journal.voir » et « partenaires.nets ».
-ok((await db.query("select count(*)::int n from journal where table_name = 'reservations_nets'")).rows[0].n >= 1, "et leurs nets aussi depuis la migration 37 (lecture réservée : verif-journal-nets.mjs)");
+// Exactement l'écriture de nets réussie plus haut (l'administratrice, net prévu 1600) ; celle refusée à l'éditeur ne laisse rien (R420-06).
+const lignesNets = (await db.query("select action, user_id, details->'net_prevu'->>'apres' net from journal where table_name = 'reservations_nets' order by id")).rows;
+ok(lignesNets.length === 1 && lignesNets[0].action === "insert" && lignesNets[0].user_id === u.admin && Number(lignesNets[0].net) === 1600, `et leurs nets aussi depuis la migration 37 : une ligne, l'insertion de l'administratrice (lecture réservée : verif-journal-nets.mjs) ${JSON.stringify(lignesNets)}`);
 
 console.log("Administratrice");
 ok((await compte(db, u.admin, "select 1 from clients")) >= 5, "voit les clients de toutes les entreprises");
