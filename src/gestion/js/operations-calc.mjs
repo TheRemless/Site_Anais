@@ -563,8 +563,9 @@ const DU_TRAJET = ["de", "vers", "depart", "arrivee", "bateau"];
 // Décision de la relecture de la PR 337 (23.11.2026). Le nombre de bébés reste demandé (bebesDemandes).
 const HORS_TRAJET_ROUTE = ["type_trajet", "programme_trajet", "duree_h", "sieges"];
 export const champsVoucherDe = (type, { trajet = false } = {}) => (CHAMPS_VOUCHER[type] || []).filter((c) => !(trajet && ((type === "billet" && DU_TRAJET.includes(c)) || (type === "transfert" && HORS_TRAJET_ROUTE.includes(c)))));
-// Le nombre de bébés se demande pour un billet de bateau, et pour tout trajet du catalogue (même passé en transfert par la route).
-export const bebesDemandes = (type, { trajet = false } = {}) => type === null || type === "billet" || (trajet && type === "transfert");
+// Le nombre de bébés se demande pour un billet de bateau, et pour tout trajet du catalogue (même passé en transfert par la route). Un bébé
+// déjà noté (`bebes`) montre toujours le champ : il s'imprime, il doit pouvoir se corriger (01.12.2026).
+export const bebesDemandes = (type, { trajet = false, bebes = 0 } = {}) => Number(bebes) > 0 || type === null || type === "billet" || (trajet && type === "transfert");
 // Les deux bouts d'un transfert d'après son trajet, sinon d'après le libellé « A → B » (de la prestation, sinon de la réservation) :
 // ce que le voucher et la Booking confirmation impriment quand le pickup ou le drop-off n'a pas été saisi.
 export const dropOffDepuisLibelle = (r, p, trajet) => (estRetourDepart(r) ? "" : trajet ? trajet.vers : ((p && p.libelle) || r.libelle || "").includes("→") ? ((p && p.libelle) || r.libelle).split("→").pop().trim() : "");
@@ -1035,6 +1036,87 @@ export function fraisDeParc(prestation) {
   if (!texte) return { inclus: null, texte: "" };
   const inclus = /inclu|included|compris/i.test(texte) && !/non inclu|not included|pas inclu|non compris|jamais|never/i.test(texte);
   return { inclus, texte: inclus ? "" : texteParcEn(texte) };
+}
+
+// Le tarif des frais de parc lu dans le texte de la prestation ou du voucher : { adulte, enfant } en nombres (null quand le texte ne
+// donne pas ce tarif), ou null dès que le texte n'est pas sûr (fourchette « 200 to 400 ฿ », plusieurs îles ou destinations, montant
+// sans adulte, enfant ni personne). Le tarif thaï (entre parenthèses ou « Thai child: 20 ฿ ») est écarté : le voucher part à un visiteur.
+export function tarifParc(texte) {
+  // Le code de la devise (trois capitales) ou « baht » se lit comme « ฿ » ; le code écrit est gardé pour le comparer à la devise du dossier.
+  const brut = String(texte || "").replace(/\s+/g, " ");
+  const codes = [...new Set((brut.match(/\d\s*([A-Z]{3})\b/g) || []).map((x) => x.slice(-3)))];
+  if (codes.length > 1) return null;
+  let s = brut.replace(/\b[A-Z]{3}\b/g, "฿").replace(/\bbaht\b/gi, "฿");
+  s = s.replace(/\([^)]*tha[iï][^)]*\)/gi, " ").replace(/tha[iï]\w*\s+(?:child|adult|enfant|adulte)\s*:?\s*\d+\s*฿/gi, " ");
+  const DEV = "฿";
+  if (new RegExp(`\\d\\s*(?:to|à|-|–)\\s*\\d+\\s*${DEV}`, "i").test(s)) return null;
+  const montants = s.match(new RegExp(`\\d[\\d\\s.,']*${DEV}`, "gi")) || [];
+  // « 1,200 ฿ » : un montant à séparateur se lirait « 200 ». Rien plutôt qu'un montant faux.
+  if (montants.some((m) => /\d[\s.,']+\d/.test(m))) return null;
+  const devise = codes[0] || null;
+  const lire = (...res) => {
+    for (const re of res) {
+      const m = s.match(re);
+      if (m) return Number(m[1]);
+    }
+    return null;
+  };
+  // « Foreign adult: 400 ฿ », ou « Adult 400 THB » comme le voucher l'imprime (texteParcEn) ; « 400 ฿ / adult » est essayé d'abord.
+  const avant = (mot) => new RegExp(`\\b${mot}\\s*:?\\s*(\\d+)\\s*${DEV}`, "i");
+  const apres = (mot) => new RegExp(`(\\d+)\\s*${DEV}\\s*(?:\\/|per|par)\\s*(?:foreign\\s+)?${mot}`, "i");
+  // « 50 ฿ per person per island », « per day » : le nombre d'îles ou de jours n'est pas connu ici. Rien plutôt qu'un montant trop bas.
+  if (/(?:\/|\bper\b|\bpar\b)\s*(?:island|[îi]le|day|jour|park|parc|stop|arrêt)/i.test(s)) return null;
+  const personne = lire(apres("pers(?:on|onne)?\\b"));
+  if (personne !== null) return montants.length === 1 ? { adulte: personne, enfant: personne, devise } : null;
+  // « Adult: 400 ฿ / Child: 200 ฿ » : la barre sépare ici deux tarifs, « 400 ฿ / Child » se lirait comme le tarif enfant. Quand les deux
+  // sens de lecture ne donnent pas le même montant, le texte n'est pas sûr : rien.
+  const deuxSens = (ap, av) => {
+    const x = lire(ap), y = lire(av);
+    return x !== null && y !== null && x !== y;
+  };
+  if (deuxSens(apres("adulte?"), avant("adulte?(?:\\s+étranger)?")) || deuxSens(apres("(?:child|enfant)"), avant("(?:child|enfant)(?:\\s+étranger)?"))) return null;
+  const adulte = lire(apres("adulte?"), avant("adulte?(?:\\s+étranger)?"));
+  const enfant = lire(apres("(?:child|enfant)"), avant("(?:child|enfant)(?:\\s+étranger)?"));
+  const lus = (adulte !== null ? 1 : 0) + (enfant !== null ? 1 : 0);
+  if (!lus || montants.length !== lus) return null;
+  return { adulte, enfant, devise };
+}
+
+// Le symbole d'une devise d'après son code (Intl), pour savoir si un tarif écrit « ฿ » est bien dans la devise du dossier.
+const symboleDevise = (code) => {
+  try {
+    return (new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((x) => x.type === "currency") || {}).value || "";
+  } catch {
+    return "";
+  }
+};
+
+// Les frais de parc d'un service en chiffres : le tarif du texte multiplié par les adultes et les enfants du service (les bébés ne paient
+// pas). Rend { montant, detail } (« 4 adults × 200 » avec la devise devant le prix), ou null quand il manque un tarif ou les personnes,
+// ou que le tarif n'est pas dans la devise du dossier : jamais de montant deviné.
+export function montantParc(texte, personnes, devise) {
+  const tarif = tarifParc(texte);
+  const a = Number(personnes && personnes.adultes) || 0;
+  const e = Number(personnes && personnes.enfants) || 0;
+  if (!tarif || a + e <= 0) return null;
+  // Le tarif doit être dans la devise du dossier (son code, sinon le symbole « ฿ ») : il s'additionne au prix du service.
+  if (!devise || (tarif.devise ? tarif.devise !== devise : symboleDevise(devise) !== "฿")) return null;
+  if ((a > 0 && tarif.adulte === null) || (e > 0 && tarif.enfant === null)) return null;
+  const montant = a * (tarif.adulte || 0) + e * (tarif.enfant || 0);
+  if (!(montant > 0)) return null;
+  const part = (n, un, plusieurs, prix) => (n > 0 ? `${n} ${n > 1 ? plusieurs : un} × ${`${devise} ${prix}`.trim()}` : "");
+  return { montant, detail: [part(a, "adult", "adults", tarif.adulte), part(e, "child", "children", tarif.enfant)].filter(Boolean).join(" + ") };
+}
+
+// Ce que le client paie le jour même pour un service dont les frais de parc ne sont pas inclus : le reste du service s'il se règle sur
+// place (`pay` : paiementDuService), plus les frais de parc. `parc` : montantParc, ou null quand ils ne sont pas chiffrables. Rend
+// { service, parc, total } : `service` null quand le service n'est pas payé sur place, `total` null quand les frais ne sont pas chiffrés.
+export function aPayerLeJour({ pay = null, montant = null, parc = null } = {}) {
+  const surPlace = !!pay && (pay.surPlace || pay.statut === "sur_place");
+  const prix = Number(montant);
+  const service = !surPlace ? null : pay.reste !== null && pay.reste !== undefined ? Number(pay.reste) : Number.isFinite(prix) && prix > 0 ? prix : null;
+  const frais = parc && parc.montant > 0 ? parc.montant : null;
+  return { service, parc: frais, total: frais === null ? null : Math.round(((service || 0) + frais) * 100) / 100 };
 }
 
 // « Adulte étranger: 400 ฿ | Enfant: 200 ฿ (Thaï: 40 ฿ / 20 ฿) » → « Adult 400 THB, child 200 THB (Thai nationals 40 / 20 THB); cash on the day ».

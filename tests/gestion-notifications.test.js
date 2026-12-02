@@ -214,7 +214,7 @@ test("R382 : la migration 177 porte les corrections de la relecture", () => {
   assert.match(M177, /r\.portee = 'toute'/);
   assert.match(M177, /greatest\(v_prevu, now\(\)\) \+ make_interval\(secs => t\.ttl\)/);
   assert.ok(!/from pg_timezone_names/.test(M178));
-  assert.match(lire(".github/workflows/ci.yml"), /verif-notifications; do/);
+  assert.match(lire(".github/workflows/ci.yml"), /\bverif-notifications\b[^;\n]*; do/);
 });
 
 test("R382 mineurs : délai d'envoi, paquets notés, lien borné, absence et regroupement par type au catalogue", () => {
