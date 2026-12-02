@@ -252,6 +252,13 @@ await passer("lecture seule", LECTURE, false);
   ok(/lecture seule/.test(r.err || "") && r.code === "42501", `le refus se lit : « ${r.err} »`);
   const ouverts = [["lire son abonnement", "select mon_abonnement() m", []], ["changer sa langue", "select definir_ma_langue('en')", []], ["retirer l'accès d'une personne", "update profils set actif = false where user_id = $1", [A.employe]], ["ouvrir une conversation (marquée lue)", "update whatsapp_conversations set non_lus = 0 where id = $1", [A.conv]]];
   for (const [nom, sql, p] of ouverts) { const x = await comme(A.admin, sql, { params: p }); ok(x.ok && x.n === 1, `en lecture seule, encore permis : ${nom}${x.ok ? "" : " ; " + x.err}`); }
+  // Les comptes : retirer oui, donner non. Témoin : les mêmes gestes passent chez B, active.
+  for (const [nom, set] of [["promouvoir un compte", "super_admin = true"], ["réactiver un compte", "actif = true"], ["renommer un compte", "nom = 'Autre Nom'"]]) {
+    await db.query("update profils set actif = $2 where user_id = any ($1)", [[A.employe, B.employe], !set.startsWith("actif")]);
+    const x = await comme(A.admin, `update profils set ${set} where user_id = $1`, { params: [A.employe] }), y = await comme(B.admin, `update profils set ${set} where user_id = $1`, { params: [B.employe] });
+    ok(!x.ok && /lecture seule/.test(x.err) && y.ok && y.n === 1, `en lecture seule, refusé : ${nom} (permis chez l'agence active)${x.ok ? " ; accepté" : ""}${y.ok ? "" : " ; B : " + y.err}`);
+  }
+  await db.query("update profils set actif = true where user_id = any ($1)", [[A.employe, B.employe]]);
   ok(!(await comme(A.admin, "update whatsapp_conversations set resume = 'x' where id = $1", { params: [A.conv] })).ok, "mais pas modifier la conversation");
   ok(!(await comme(A.admin, "update organisations set fuseau = 'Pacific/Niue' where id = $1", { params: [A.org] })).ok, "ni changer le fuseau de l'agence pour gagner des heures");
   ok(!(await comme(A.admin, "update organisations set statut = 'actif' where id = $1", { params: [A.org] })).ok, "ni se remettre « actif »");
@@ -268,7 +275,7 @@ async function verrouillees(uid) {
   for (const t of tables.filter((x) => !exemptees.includes(x))) {
     const col = (await un("select attname a from pg_attribute where attrelid = $1::regclass and attnum > 0 and not attisdropped and attidentity = '' and attgenerated = '' order by attnum limit 1", [t])).a;
     const gestes = [`insert into "${t}" select * from "${t}" where false`, `delete from "${t}" where false`];
-    if (!["organisations", "whatsapp_conversations", "fiduciaire_releves"].includes(t)) gestes.push(`update "${t}" set "${col}" = "${col}" where false`);
+    if (!["profils", "organisations", "whatsapp_conversations", "fiduciaire_releves"].includes(t)) gestes.push(`update "${t}" set "${col}" = "${col}" where false`);
     for (const g of gestes) {
       await db.exec("begin");
       await db.query("select set_config('request.jwt.claim.sub', $1, true)", [uid || ""]);
@@ -278,7 +285,7 @@ async function verrouillees(uid) {
   }
   return refus;
 }
-const attenduVerrous = tables.filter((x) => !exemptees.includes(x)).length * 3 - 3;
+const attenduVerrous = tables.filter((x) => !exemptees.includes(x)).length * 3 - 4;
 {
   const vus = await verrouillees(A.admin);
   ok(vus.length === attenduVerrous, `lecture seule : les ${tables.length - exemptees.length} tables refusent ajout, modification et suppression, même depuis une fonction « security definer » (${vus.length} refus sur ${attenduVerrous})`);

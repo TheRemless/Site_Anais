@@ -91,8 +91,8 @@ revoke all on function verrou_abonnement() from public, anon, authenticated;
 -- qui ne désigne aucune table, sauf ceux des migrations 247 et 249, attendues.
 create or replace function verrou_abonnement_exemptions() returns text[] language sql immutable set search_path = public, pg_temp as $$
   select array[
-    -- la sécurité des comptes : sa langue, désactiver une personne partie, son second facteur (247)
-    'profils', 'second_facteur_codes', 'second_facteur_exigences', 'second_facteur_revocations',
+    -- la sécurité des comptes : son second facteur (247)
+    'second_facteur_codes', 'second_facteur_exigences', 'second_facteur_revocations',
     -- lire ses notifications, régler ses préférences et ses appareils
     'abonnements_push', 'notifications', 'notifications_envois', 'notifications_presence', 'notifications_evenements', 'preferences_notifications',
     -- arrêter une réponse en cours, effacer la pastille d'une réponse lue
@@ -105,6 +105,8 @@ revoke all on function verrou_abonnement_exemptions() from public, anon, authent
 
 -- Pose ce qui manque, et rien d'autre : le verrou des tables qui ne l'ont pas, et le raccord des fonctions de la 249 si elles sont là. Appelée à la
 -- fin de cette migration, par toute migration qui crée une table, et chaque heure par cron-abonnement.sql : une table oubliée ne le reste pas.
+-- Les comptes : chacun change sa langue et son rappel, l'administration retire l'accès ou le droit d'administration d'une personne partie. Jamais
+-- l'inverse, ni un nom, ni un compte ajouté.
 -- Trois tables s'écrivent aussi en lisant : la conversation ouverte devient lue, un relevé téléchargé est daté, l'agence prête est datée. Leur
 -- verrou de modification compare la ligne sans ces colonnes. organisations.statut y est aussi : seule organisation_transition() l'écrit.
 create or replace function poser_verrou_abonnement() returns integer language plpgsql set search_path = public, pg_temp as $$
@@ -124,6 +126,7 @@ begin
     order by 1
   loop
     libres := case t
+      when 'profils' then array['langue', 'rappel_h1', 'actif', 'super_admin']
       when 'organisations' then array['statut', 'pret_le']
       when 'whatsapp_conversations' then array['non_lus', 'non_lu_manuel', 'updated_at']
       when 'fiduciaire_releves' then array['telecharge_le'] end;
@@ -131,7 +134,8 @@ begin
       execute format('create trigger a_verrou_abonnement before insert or update or delete on %I for each statement when %s execute function verrou_abonnement()', t, garde);
     else
       execute format('create trigger a_verrou_abonnement before insert or delete on %I for each statement when %s execute function verrou_abonnement()', t, garde);
-      execute format('create or replace trigger a_verrou_abonnement_ligne before update on %I for each row when (%s and (to_jsonb(new) - %L::text[]) is distinct from (to_jsonb(old) - %L::text[])) execute function verrou_abonnement()', t, garde, libres, libres);
+      execute format('create or replace trigger a_verrou_abonnement_ligne before update on %I for each row when (%s and ((to_jsonb(new) - %L::text[]) is distinct from (to_jsonb(old) - %L::text[])%s)) execute function verrou_abonnement()', t, garde, libres, libres,
+        case when t = 'profils' then ' or (new.actif and not old.actif) or (new.super_admin and not old.super_admin)' else '' end);
     end if;
     n := n + 1;
   end loop;
