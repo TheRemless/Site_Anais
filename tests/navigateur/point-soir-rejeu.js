@@ -211,10 +211,18 @@ async function rejeu(quoi = "tout") {
   // téléphone ne lui propose pas ce voucher (second envoi impossible).
   if (["tout", "incertain2"].includes(quoi)) {
     const sauve = [etat.store.whatsappEnvoyer, etat.store.whatsappEnvoyerVoucher];
+    const tom = etat.db.reservations.filter((x) => x.details && x.details.soiree_type && /Phi Phi/.test(x.libelle) && x.heure_pickup === "09:00").sort((x, y) => y.date_service.localeCompare(x.date_service))[0];
+    // R449-36 : le voucher de Tom est parti hier, puis modifié ce soir (heure changée) : l'écran de la collègue est ouvert APRÈS cela, avec « modifié depuis l'envoi ».
+    const { noterEnvoiClient } = await import("/gestion/js/views/voucher-whatsapp.mjs");
+    await noterEnvoiClient(tom);
+    await modifier("reservations", tom.id, { heure_pickup: "09:15" });
+    racine().querySelector(".soir-puce:not([disabled])")?.click();
+    racine().querySelector(".soir-puce:not([disabled])")?.click();
+    await w(1500);
     const m = await ouvrirRelecture();
     await attendre(() => !m.querySelector(".soir-envoyer").disabled);
-    const tom = etat.db.reservations.filter((x) => x.details && x.details.soiree_type && /Phi Phi/.test(x.libelle) && x.heure_pickup === "09:00").sort((x, y) => y.date_service.localeCompare(x.date_service))[0];
-    await modifier("reservations", tom.id, { details: { ...tom.details, voucher_incertain: { le: new Date().toISOString() } } });
+    note("R449-36 le voucher envoyé puis modifié est bien dans la relecture", /Tom/.test(m.innerText) && [...m.querySelectorAll(".soir-relecture-ligne")].some((l) => /Tom/.test(l.innerText) && /Voucher|Booking/.test(l.innerText)));
+    await modifier("reservations", tom.id, { details: { ...etat.db.reservations.find((x) => x.id === tom.id).details, voucher_incertain: { le: new Date().toISOString() } } });
     etat.store.whatsappEnvoyer = async () => ({ erreur: "telnyx_refuse" });
     etat.store.whatsappEnvoyerVoucher = async () => ({ erreur: "telnyx_refuse" });
     m.querySelector(".soir-envoyer").click();
@@ -260,6 +268,39 @@ async function rejeu(quoi = "tout") {
     note("R449-32 aucun appel serveur pour le voucher incertain", !appels.includes(tom.id), `appels=${appels.length}`);
     note("R449-32 le voucher incertain n'est pas proposé dans la file", !propose);
     etat.store.whatsappEnvoyerVoucher = sauve[1];
+    document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
+    await w(500);
+  }
+  // R449-36 (matrice) : envoyé hier, modifié ce soir ; la collègue a la relecture ouverte avec « modifié depuis l'envoi » ; Nani envoie la version modifiée ;
+  // « Commencer » chez la collègue ne la renvoie pas (ni appel serveur, ni pas de file).
+  if (["tout", "envoyeailleurs"].includes(quoi)) {
+    const appels = [];
+    const sauve = etat.store.whatsappEnvoyerVoucher;
+    const tom = etat.db.reservations.filter((x) => x.details && x.details.soiree_type && /Phi Phi/.test(x.libelle) && x.heure_pickup === "09:00").sort((x, y) => y.date_service.localeCompare(x.date_service))[0];
+    const { noterEnvoiClient } = await import("/gestion/js/views/voucher-whatsapp.mjs");
+    await noterEnvoiClient(tom);
+    await modifier("reservations", tom.id, { heure_pickup: "09:15" });
+    racine().querySelector(".soir-puce:not([disabled])")?.click();
+    racine().querySelector(".soir-puce:not([disabled])")?.click();
+    await w(1500);
+    const m = await ouvrirRelecture();
+    await attendre(() => !m.querySelector(".soir-envoyer").disabled);
+    await noterEnvoiClient(etat.db.reservations.find((x) => x.id === tom.id));
+    etat.store.whatsappEnvoyerVoucher = async (a) => (appels.push(a.reservation_id), sauve(a));
+    m.querySelector(".soir-envoyer").click();
+    await attendre(() => document.querySelector(".soir-pas-compteur") || /Everything|Tout est|done|faits|opened or shared|Nothing was sent/.test(document.querySelector(".modal-corps").innerText));
+    let propose = false;
+    for (let pas = 0; pas < 10 && document.querySelector(".soir-pas-compteur"); pas++) {
+      const corps = document.querySelector(".modal-corps");
+      if (corps.querySelector("h3")?.textContent.includes("Tom") && corps.querySelector("button.soir-gros")) propose = true;
+      const passer = bouton("Skip this client|Passer ce client", corps);
+      if (!passer) break;
+      passer.click();
+      await w(400);
+    }
+    note("R449-36 aucun appel serveur pour la version déjà envoyée ailleurs", !appels.includes(tom.id), `appels=${appels.length}`);
+    note("R449-36 la version déjà envoyée n'est pas proposée dans la file", !propose);
+    etat.store.whatsappEnvoyerVoucher = sauve;
     document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
     await w(500);
   }

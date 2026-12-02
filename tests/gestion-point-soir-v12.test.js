@@ -247,7 +247,49 @@ test("voucher incertain écarté chez un autre téléphone, noté envoyé il ne 
   assert.equal(aEcarter(x, { courant: courant({ voucher_incertain: { le: "x" } }) }).raison, "incertain");
   assert.equal(aEcarter({ ...x, envoi: { ...x.envoi, renvoi: "1" } }, { courant: courant({ voucher_incertain: { le: "x" } }) }).ok, true, "« Renvoyer quand même » passe");
   assert.equal(aEcarter(x, { courant: courant({}) }).ok, true);
+  // R449-36 : déjà envoyé puis modifié, renvoi au résultat inconnu ailleurs : il reste écarté (aucune exception pour un voucher déjà envoyé).
+  assert.equal(aEcarter({ ...x, envoi: { ...x.envoi, envoi: { le: "2026-12-01", modifie: true } } }, { courant: courant({ voucher_incertain: { le: "x" } }) }).raison, "incertain");
   const [l] = lignesClients([entree({ rappel: null, voucherIncertain: true, voucher: { reservation: resa(), envoi: { le: "2026-12-02", modifie: false }, type: "excursion" } })]);
   assert.equal(l.services[0].voucher.etat, "envoye", "noté envoyé depuis le dossier : plus « peut-être parti »");
   assert.match(lire("views/point-soir.mjs"), /for \(const x of choisis\) effacerRenvoi\(x\);/, "un renvoi vaut pour une fois, même si l'envoi échoue ou est écarté");
+});
+
+test("matrice : aucun second envoi sans que la personne l'ait choisi en le sachant (état de la base × état de l'écran chargé × renvoi × rappel ou voucher)", async () => {
+  const { aEcarter } = await calc();
+  // Ce que la base dit au moment d'envoyer (aEcarter la relit toujours) : { details, envoi du voucher }.
+  const BASES = {
+    "jamais envoyé": { details: {}, envoiVoucher: null, partiVoucher: false, partiRappel: false },
+    "envoyé": { details: {}, envoiVoucher: { le: "2026-12-02", modifie: false }, partiVoucher: true, partiRappel: true },
+    "envoyé puis modifié": { details: {}, envoiVoucher: { le: "2026-12-01", modifie: true }, partiVoucher: false, partiRappel: true },
+    "peut-être parti": { details: { voucher_incertain: { le: "x" } }, envoiVoucher: null, partiVoucher: true, partiRappel: true },
+    "peut-être parti après un envoi modifié": { details: { voucher_incertain: { le: "x" } }, envoiVoucher: { le: "2026-12-01", modifie: true }, partiVoucher: true, partiRappel: true },
+  };
+  // Ce que l'écran chargé croyait (écran ouvert ailleurs : périmé ; rechargé : à jour, donc comme la base).
+  const ECRANS = {
+    "même écran ou rechargé": (b) => ({ envoi: b.envoiVoucher }),
+    "écran ouvert ailleurs, chargé avant tout envoi": () => ({ envoi: null }),
+    "écran ouvert ailleurs, chargé après un envoi puis une modification": () => ({ envoi: { le: "2026-12-01", modifie: true } }),
+  };
+  let cases = 0;
+  for (const [nomBase, b] of Object.entries(BASES)) {
+    for (const [nomEcran, ecran] of Object.entries(ECRANS)) {
+      for (const renvoi of ["", "1"]) {
+        for (const genre of ["voucher", "rappel"]) {
+          const x = { ligne: {}, service: { reservation: resa() }, envoi: { genre, renvoi, ...ecran(b) } };
+          const v = aEcarter(x, {
+            courant: () => ({ id: "r1", statut: "confirme", dossier_id: "d1", details: b.details }),
+            traceDe: () => (b.partiRappel ? { le: "x", par: "direct" } : null),
+            envoiDe: () => b.envoiVoucher,
+          });
+          const parti = genre === "voucher" ? b.partiVoucher : b.partiRappel;
+          const msg = `${genre} · base « ${nomBase} » · ${nomEcran} · renvoi=${renvoi || "non"}`;
+          // Déjà parti (ou résultat inconnu) : jamais renvoyé sans « Renvoyer » ; avec « Renvoyer » (choisi en le sachant) : permis.
+          if (parti && !renvoi) assert.equal(v.ok, false, `second envoi possible : ${msg}`);
+          else assert.equal(v.ok, true, `envoi légitime refusé : ${msg}`);
+          cases++;
+        }
+      }
+    }
+  }
+  assert.equal(cases, 60);
 });

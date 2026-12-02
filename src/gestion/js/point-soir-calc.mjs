@@ -382,11 +382,11 @@ export function aEcarter(x, { courant, annules = new Set(), traceDe = () => null
   if (!r || r.statut === "annule" || annules.has(r.dossier_id)) return { ok: false, raison: "annule" };
   if (x.envoi.genre === "rappel" && traceDe(r.id) && !x.envoi.renvoi) return { ok: false, raison: "deja_parti" };
   // Un voucher au résultat inconnu (trace voucher_incertain sur la réservation, posée par un autre téléphone depuis la relecture) : écarté, sauf « Renvoyer ».
-  if (x.envoi.genre === "voucher" && !x.envoi.renvoi && r.details && r.details.voucher_incertain && !(x.envoi.envoi && x.envoi.envoi.le)) return { ok: false, raison: "incertain" };
+  if (x.envoi.genre === "voucher" && !x.envoi.renvoi && r.details && r.details.voucher_incertain) return { ok: false, raison: "incertain" };
   // Un voucher parti depuis la relecture (autre téléphone) et non modifié depuis : jamais renvoyé sans « Renvoyer ».
   if (x.envoi.genre === "voucher" && !x.envoi.renvoi) {
     const e = envoiDe(r.id);
-    if (e && e.le && !e.modifie && !(x.envoi.envoi && x.envoi.envoi.le && x.envoi.envoi.modifie)) return { ok: false, raison: "deja_parti" };
+    if (e && e.le && !e.modifie) return { ok: false, raison: "deja_parti" };
   }
   return { ok: true };
 }
