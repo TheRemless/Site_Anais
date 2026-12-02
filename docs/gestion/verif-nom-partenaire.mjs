@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-nom-partenaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,9 +31,9 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const numero = (n) => parseInt(n.split("-")[1], 10);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => numero(a) - numero(b));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG), "la migration 166 est là");
-for (const f of migrations.filter((n) => numero(n) < 166)) await db.exec(lire(f));
+for (const f of migrations.slice(0, migrations.indexOf(MIG))) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
@@ -42,7 +43,7 @@ async function essaie(userId, sql, params = []) {
 }
 async function anonyme(sql) {
   await db.exec("set role anon; select set_config('request.jwt.claim.sub', '', false);");
-  try { const r = await db.query(sql); return { ok: true, rows: r.rows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
+  try { const r = await db.query(sql); return { ok: true, rows: r.rows, n: r.affectedRows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
 }
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -94,6 +95,11 @@ let v = await valeur(ent.taxi);
 ok(v.responsable.nom_partenaire === "Nani" && v.responsable.prenom === "Test" && v.responsable.prenom_th === "ทดสอบ", "reprise : « Nani » pour l'entreprise taxi de Zwald, le reste de la personne responsable intact");
 ok(!(await valeur(ent.secret)).responsable?.nom_partenaire, "reprise : rien pour l'entreprise d'excursions de Zwald (aucun écran partenaire)");
 ok(!(await valeur(ent.b)).responsable?.nom_partenaire && !(await valeur(ent.b2)).responsable?.nom_partenaire, "reprise : rien pour l'organisation B");
+
+// ---- Migrations suivantes ---------------------------------------------------------------------------------------------
+// Puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite vérifie la base telle qu'elle est aujourd'hui.
+for (const f of migrations.slice(migrations.indexOf(MIG) + 1)) await db.exec(lire(f));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 // ---- La fonction ---------------------------------------------------------------------------------------------------------------------------
 r = await acces(u.a);

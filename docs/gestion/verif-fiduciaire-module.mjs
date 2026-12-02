@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-fiduciaire-module.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -30,8 +31,9 @@ const ZWALD = "00000000-0000-0000-0000-00000000a000";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n) && n !== "migration-191-fiduciaire-module.sql").sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
+const M191 = "migration-191-fiduciaire-module.sql";
+const migrations = migrationsDuDepot();
+for (const f of migrations.slice(0, migrations.indexOf(M191))) await db.exec(lire(f));
 const tous = async () => Object.fromEntries((await db.query("select e.slug || '@' || e.organisation_id k, r.valeur v from reglages r join entites e on e.id = r.entite_id order by 1")).rows.map((x) => [x.k, x.v]));
 const id = async (slug, org = ZWALD) => (await db.query("select id from entites where slug = $1 and organisation_id = $2", [slug, org])).rows[0].id;
 const poser = async (slug, chemin, valeur, org = ZWALD) => db.query(`update reglages set valeur = jsonb_set(valeur, $1::text[], $2::jsonb, true) where entite_id = $3`, [chemin, JSON.stringify(valeur), await id(slug, org)]);
@@ -52,7 +54,7 @@ const avant = await tous();
 const renduAvant = await rendu();
 
 await db.exec(lire("migration-191-fiduciaire-module.sql"));
-ok(true, "la migration 191 passe après les autres");
+ok(true, "la migration 191 passe à sa place");
 ok(isDeepStrictEqual(await rendu(), renduAvant), "même écran et mêmes réglages de fiduciaire pour chaque entreprise (fiduciaire_concernee, fiduciaire_reglages)");
 const apres = await tous();
 ok(apres[`ztp@${ZWALD}`].fiduciaire.disponible === false && apres[`secret@${ZWALD}`].fiduciaire.disponible === true && apres[`taxi@${ZWALD}`].fiduciaire.disponible === true, "disponible : ZTP non, Secret et Taxi oui, comme avant");
@@ -60,11 +62,16 @@ ok(apres[`secret@${ZWALD}`].fiduciaire.actif === true && apres[`taxi@${ZWALD}`].
 // Une agence sur mesure qui a une fiduciaire l'allume par le réglage : plus de mode exigé.
 await poser("agence-test", ["fiduciaire", "disponible"], true, "00000000-0000-0000-0000-00000000b000");
 ok((await rendu())["agence-test@00000000-0000-0000-0000-00000000b000"][0] === true, "une agence sur mesure qui allume le réglage a l'écran Fiduciaire");
+// Puis toutes les migrations suivantes du dépôt (chargeur partagé), dans l'ordre des numéros : la suite vérifie la base telle qu'elle est
+// aujourd'hui, la migration du contrôle à sa place et non rejouée après les plus récentes.
+for (const f of migrations.slice(migrations.indexOf(M191) + 1)) await db.exec(lire(f));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
+
 // ---- R394-14 : cloisonnement entre organisations avec la fiduciaire ouverte par réglage ----------------------------------------------------
 {
   const essaie = async (userId, sql, params = []) => {
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-    try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+    try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
     catch (e) { return { ok: false, err: e.message }; }
     finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
   };

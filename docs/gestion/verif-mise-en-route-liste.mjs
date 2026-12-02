@@ -7,6 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=<repo>/src/gestion/js/ node verif-mise-en-route-liste.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC ? (process.env.GESTION_SRC.startsWith("file:") ? new URL(process.env.GESTION_SRC.replace(/\/?$/, "/")) : pathToFileURL(process.env.GESTION_SRC.replace(/\/?$/, "/"))) : new URL("../../src/gestion/js/", import.meta.url);
@@ -35,18 +36,18 @@ const MIG = "migration-176-mise-en-route.sql";
 const RETOUR = "retour-176-mise-en-route.sql";
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const num = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => num(a) - num(b));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG), "la migration 176 est dans la liste");
 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((x) => num(x) < 176)) await db.exec(lire(f));
+for (const f of migrations.slice(0, migrations.indexOf(MIG))) await db.exec(lire(f));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 }
@@ -82,6 +83,9 @@ ok((await un("select string_agg(valeur::text, '|' order by entite_id) v from reg
 const pretA = (await un("select pret_le::text p from organisations where id = $1", [A])).p;
 await db.exec(lire(MIG));
 ok((await un("select pret_le::text p from organisations where id = $1", [A])).p === pretA, "la migration se rejoue sans changer la date « prête »");
+// Puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite vérifie la base telle qu'elle est aujourd'hui.
+for (const f of migrations.slice(migrations.indexOf(MIG) + 1)) await db.exec(lire(f));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 console.log("== Une agence neuve, créée par l'éditeur ==");
 const adminB = await compte("admin-b@test", { nouvelle_organisation: "true" });
@@ -129,7 +133,7 @@ ok(!(await essaie(editeur, "select cocher_mise_en_route('taxes', $1)", [eB])).ok
 ok(!(await essaie(adminB, "select cocher_mise_en_route('identite', $1)", [eB])).ok, "une étape calculée ne se coche pas à la main");
 ok(!(await essaie(adminB, "insert into mise_en_route_etapes (organisation_id, entite_id, etape) values ($1, $2, 'taxes')", [B, eB])).ok, "la table ne s'écrit pas directement");
 ok(!(await essaie(adminB, "update organisations set pret_le = now() where id = $1", [B])).ok, "« prête » ne s'écrit pas à la main");
-await essaie(adminA, "select cocher_mise_en_route('taxes', $1)", [entA[0]]);
+exige(await essaie(adminA, "select cocher_mise_en_route('taxes', $1)", [entA[0]]), "ligne 133 : adminA, \"select cocher_mise_en_route('taxes', $1)\", [entA[0]]");
 const coA = await essaie(adminB, "select * from mise_en_route_etapes");
 ok(coA.ok && coA.rows.length === 0, "un membre de B ne lit aucune étape de A dans la table");
 const membreB = await compte("membre-b@test");
@@ -173,9 +177,9 @@ ok((await essaie(adminB, "select cocher_mise_en_route('pret_vu')")).ok && !messa
 ok(!(await essaie(adminB, "select cocher_mise_en_route('pret_vu', $1)", [eB])).ok, "le message fermé ne porte pas d'entreprise");
 ok(!ligne(vu.rows, "logo", eB).fait, "l'étape facultative du logo reste à faire sans bloquer");
 ok(ligne((await etat(editeur, B)).rows, "pret").fait, "l'éditeur voit l'agence prête");
-await essaie(adminB, "select cocher_mise_en_route('numerotation', $1, false)", [eB]);
+exige(await essaie(adminB, "select cocher_mise_en_route('numerotation', $1, false)", [eB]), "ligne 177 : adminB, \"select cocher_mise_en_route('numerotation', $1, false)\", [eB]");
 ok(ligne((await etat(adminB, B)).rows, "pret").fait, "décocher une étape ensuite ne retire pas « prête »");
-await essaie(adminB, "select cocher_mise_en_route('numerotation', $1)", [eB]);
+exige(await essaie(adminB, "select cocher_mise_en_route('numerotation', $1)", [eB]), "ligne 179 : adminB, \"select cocher_mise_en_route('numerotation', $1)\", [eB]");
 
 console.log("== Masquer la liste, option WhatsApp, seconde entreprise ==");
 const adminC = await compte("admin-c@test", { nouvelle_organisation: "true" });
@@ -216,8 +220,8 @@ const D = (await essaie(editeur, "select creer_organisation('Agence D', 'admin-d
 const eD = (await essaie(editeur, "select installer_entreprise($1, $2, $3, $4, $5, $6) as id", [D, "Agence D", codeCourt("Agence D"), JSON.stringify(d.reglages), JSON.stringify(d.roles), JSON.stringify(d.catalogue)])).rows[0].id;
 await db.exec(`update reglages set valeur = (select valeur from reglages where entite_id = '${eB}') where entite_id = '${eD}'`);
 await db.exec(`update catalogue set prix = 500 where entite_id = '${eD}' and kind = 'formule'`);
-await essaie(adminD, "select cocher_mise_en_route('taxes', $1)", [eD]);
-await essaie(adminD, "select cocher_mise_en_route('numerotation', $1)", [eD]);
+exige(await essaie(adminD, "select cocher_mise_en_route('taxes', $1)", [eD]), "ligne 220 : adminD, \"select cocher_mise_en_route('taxes', $1)\", [eD]");
+exige(await essaie(adminD, "select cocher_mise_en_route('numerotation', $1)", [eD]), "ligne 221 : adminD, \"select cocher_mise_en_route('numerotation', $1)\", [eD]");
 await db.exec(`insert into clients (id, entite_id, nom) values ('55555555-5555-4555-8555-555555555555', '${eD}', 'Client D')`);
 const dosD = await un(`insert into dossiers (entite_id, ref, client_id) values ('${eD}', 'D-0001', '55555555-5555-4555-8555-555555555555') returning id`);
 await db.exec(`insert into documents (entite_id, dossier_id, type, date_emission, envoye_le, contenu) values ('${eD}', '${dosD.id}', 'devis', current_date, current_date, '{}')`);
