@@ -379,6 +379,8 @@ export function gelDepuisRegistre({ gelMaster = null, registre, fichiers, commit
 const IDENTIQUE = (p) => JSON.stringify([p.migrations.attente.map((m) => m.nom), p.migrations.dejaJouees.map((m) => m.nom), p.fonctions.aDeployer.map((x) => x.fonction)]);
 const arretDemande = "arrêté à votre demande : rien de plus n'est parti. La même commande reprend ici";
 
+const dejaEnCours = (v) => `une mise en ligne est déjà en cours : ${v.qui}, commit ${v.commit.slice(0, 8)}, depuis ${v.depuis}. Si elle est abandonnée : --liberer-verrou`;
+
 // Le registre de la base. Sans la migration 257, la commande ne part pas.
 export async function lireRegistre(lireSql) {
   const pret = await lireSql(SQL.pret);
@@ -409,7 +411,7 @@ export async function sousVerrou({ commit, jeton, geste = "", accord = null, out
     outils.dire("Verrou repris : il venait d'un arrêt brutal sur ce Mac");
     v = await prendre();
   }
-  if (!v || v.jeton !== jeton) throw new Error(v ? `une mise en ligne est déjà en cours : ${v.qui}, commit ${v.commit.slice(0, 8)}, depuis ${v.depuis}. Si elle est abandonnée : --liberer-verrou` : "verrou non posé, sans raison connue");
+  if (!v || v.jeton !== jeton) throw new Error(v ? dejaEnCours(v) : "verrou non posé, sans raison connue");
   if (outils.verrouPris) outils.verrouPris(jeton);
   let garde = false;
   try {
@@ -442,6 +444,9 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
     await outils.encoreValide();
   };
   const { migrations, fonctions, fichiers } = fairePlan(await lireRegistre(lireSql));
+  // Une mise en ligne déjà en cours se dit avant la première phrase à taper, pas après la dernière (R444-39). Le verrou se prend plus bas.
+  const [occupe] = await lireSql(SQL.verrou);
+  if (occupe && occupe.jeton !== outils.orphelin) throw new Error(dejaEnCours(occupe));
   if (migrations.erreurs.length) throw new Error(migrations.erreurs.join("\n"));
 
   // Registre vide en production : refus tant que la personne n'a pas dit exprès que c'est une première fois ou une base restaurée (R444-33).

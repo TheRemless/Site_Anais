@@ -166,7 +166,7 @@ export const SCENARIOS = [
     const un = bac(base, { pendant: { "migration 21": async () => { await deux.lancer().catch((e) => (arret = e)); } } });
     assert.deepEqual((await un.lancer()).migrations, [21, 22]);
     assert.match(arret.message, /déjà en cours : essai, commit aaaaaaaa/);
-    assert.deepEqual(deux.faits(), []);
+    assert.deepEqual(deux.gestes, [], "R444-39 : dit avant la première phrase");
   }],
   ["R444-01 : une autre mise en ligne entière passe pendant la première confirmation : le plan périmé ne part pas", async (nouvelle) => {
     const base = await nouvelle();
