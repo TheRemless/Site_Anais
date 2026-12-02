@@ -501,6 +501,92 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
 }
 console.log(`  ok: ${fonctions.length} fonctions attaquées`);
 
+// ---------- Références au catalogue ----------
+// Le net, la commission et les libellés d'une réservation viennent du catalogue de son entreprise (migration 241). Chaque chemin est joué avec
+// le catalogue de l'entreprise (témoin : la valeur attendue sort), puis avec celui d'une autre entreprise (rien ne sort).
+console.log("== Références au catalogue ==");
+avant = echecs;
+await aPart(async () => {
+  await db.exec("set local session_replication_role = replica");
+  await db.exec(`update prestations set unite = 'grp', sur_place = false, partenaire_id = null, option_de = '{}', groupe = 'ZZ groupe ' || id;
+    update prestations_nets set net = 1234, net_enfant = 1234; update trajets set prix_enfant = 100; update trajets_nets set net_adulte = 1234, net_enfant = 1234;
+    update partenaires set nom = 'ZZ nom ' || id; update partenaires_prives set commission_regle = '{"type":"pourcent_vente","valeur":17}';
+    update dossiers set annule = false; update reservations set partenaire_id = null`);
+  // L'employé de A a les nets dans sa première entreprise seulement.
+  await db.exec(`update roles set permissions = array['clients.lire','dossiers.lire','dossiers.ecrire','finances.voir','documents.ecrire','partenaires.lire','partenaires.nets','analytics.voir'] where id = '${O.A.roleEmploye}'`);
+  await db.exec("set local session_replication_role = origin");
+  const CAS = [
+    ["autre organisation", O.B.admin, "B", ["A", 0]],
+    ["autre entreprise du groupe", O.A.employe, "A", ["A", 1]],
+  ];
+  const ligne = (type, idCat) => ({ id: "ligne-1", kind: "ligne", libelle: "Essai", qte: 1, unite: 2000, montant: 2000, [type]: idCat });
+  // Chaque chemin : ce qu'il écrit, d'après l'identifiant du catalogue (cat) et celui de l'entreprise (propre).
+  const CHEMINS = {
+    "tarif de la réservation": { v: 1234, res: (c) => ({ prestation_id: c("prestations") }) },
+    "trajet de la réservation": { v: 1234, res: (c) => ({ trajet_id: c("trajets") }) },
+    "trajet enfant": { v: 1234, res: (c) => ({ trajet_id: c("trajets"), personnes: { enfants: 1 } }) },
+    "option de la réservation": { v: 2468, res: (c, propre) => ({ prestation_id: propre("prestations"), details: { options: [{ prestation_id: c("prestations"), qte: 1 }] } }) },
+    "tarif d'une ligne": { v: 1234, doc: (c) => ligne("prestation_id", c("prestations")), res: () => ({ ligne_id: "ligne-1" }) },
+    "trajet d'une ligne": { v: 1234, doc: (c) => ligne("trajet_id", c("trajets")), res: () => ({ details: { lignes_ids: ["ligne-1"] } }) },
+    "commission du partenaire": { v: 170, res: (c) => ({ partenaire_id: c("partenaires"), paye_sur_place: true, montant_vente: 1000 }) },
+  };
+  const json = (o) => `$j$${JSON.stringify(o)}$j$::json`;
+  const ecrire = (table, o) => `insert into ${table} (${Object.keys(o).join(",")}) select ${Object.keys(o).join(",")} from json_populate_record(null::${table}, ${json(o)})`;
+  for (const [qui, compte, org, [orgCat, n]] of CAS) {
+    const propre = (t) => idDe(t, org, 0);
+    const ailleurs = (t) => idDe(t, orgCat, n);
+    for (const [chemin, c] of Object.entries(CHEMINS)) {
+      for (const [sens, cat] of [["témoin", propre], ["essai", ailleurs]]) {
+        for (const geste of ["création", "modification"]) {
+          await aPart(async () => {
+            const fait = async (sql) => { const r = await sous(compte, sql); if (!r.ok) echec(`catalogue, ${chemin}, ${qui}, ${sens}, ${geste} : écriture refusée (${r.code} ${r.err}), rien n'est vérifié`); return r; };
+            const rid = uid("dddddddd", 1);
+            if (c.doc) await fait(ecrire("documents", { id: uid("dddddddd", 2), entite_id: propre("entites"), dossier_id: propre("dossiers"), type: "devis", date_emission: "2026-11-20", contenu: { lignes: [c.doc(cat, propre)] } }));
+            const base = { id: rid, entite_id: propre("entites"), dossier_id: propre("dossiers"), libelle: "Essai", date_service: "2026-11-20", personnes: { adultes: 1 }, details: {}, montant_vente: 2000, paye_sur_place: false };
+            const valeurs = c.res(cat, propre);
+            if (geste === "création") await fait(ecrire("reservations", { ...base, ...valeurs }));
+            else {
+              await fait(ecrire("reservations", base));
+              const cols = Object.keys(valeurs).join(",");
+              await fait(`update reservations r set (${cols}) = (select ${cols} from json_populate_record(null::reservations, ${json(valeurs)})) where id = '${rid}'`);
+            }
+            const lu = await sous(compte, `select net_prevu::float8 net, net_prevu_auto::float8 net_auto, commission_prevue::float8 com, commission_prevue_auto::float8 com_auto from reservations_nets where reservation_id = '${rid}'`);
+            const sorties = (lu.rows || []).flatMap((x) => Object.values(x)).filter((x) => x !== null);
+            if (!lu.ok) echec(`catalogue, ${chemin}, ${qui} : lecture en erreur (${lu.err})`);
+            else if (sens === "témoin" && !sorties.includes(c.v)) echec(`catalogue, ${chemin}, ${qui}, ${geste} : témoin ${c.v} attendu, lu ${JSON.stringify(lu.rows)}`);
+            else if (sens === "essai" && sorties.length) echec(`catalogue, ${chemin}, ${qui}, ${geste} : une valeur sort (${JSON.stringify(lu.rows)})`);
+          });
+        }
+      }
+    }
+    // Libellés du catalogue dans les analyses et chez le partenaire.
+    for (const [sens, cat] of [["témoin", propre], ["essai", ailleurs]]) {
+      await aPart(async () => {
+        const rid = uid("dddddddd", 3);
+        await db.exec(`insert into reservations (id, entite_id, dossier_id, libelle, date_service, partenaire_id, prestation_id) values ('${rid}', '${propre("entites")}', '${propre("dossiers")}', 'Essai', '2026-11-20', '${cat("partenaires")}', '${cat("prestations")}')`);
+        await db.exec(`insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${propre("entites")}', '${propre("dossiers")}', 'facture', '2026-11-20', '{"lignes":[]}')`);
+        const r = await sous(compte, `select analyse_faits('${propre("entites")}', '2026-11-01', '2026-11-30', '2026-11-20')::text t`);
+        const vu = r.ok && r.rows[0].t.includes(`ZZ nom ${cat("partenaires")}`);
+        if (!r.ok) echec(`catalogue, analyses, ${qui} : ${r.err}`);
+        else if (vu !== (sens === "témoin")) echec(`catalogue, analyses, ${qui}, ${sens} : nom du partenaire ${vu ? "lu" : "absent"}`);
+      });
+    }
+  }
+  for (const [sens, cat] of [["témoin", "B"], ["essai", "A"]]) {
+    await aPart(async () => {
+      const acces = (await q(`select p.entite_id e, p.id p from partenaires_acces a join partenaires p on p.id = a.partenaire_id where a.user_id = '${O.B.partenaireCompte}'`))[0];
+      await db.exec(`set local session_replication_role = replica; update reglages set valeur = valeur || '{"fonctionnement":"taxi"}' where entite_id = '${acces.e}'; set local session_replication_role = origin`);
+      const rang = acces.e === O.B.entite ? 0 : 1;
+      await db.exec(`insert into reservations (entite_id, dossier_id, libelle, date_service, partenaire_id, prestation_id) values ('${acces.e}', '${idDe("dossiers", "B", rang)}', 'Essai', current_date + 2, '${acces.p}', '${idDe("prestations", cat, rang)}')`);
+      const r = await sous(O.B.partenaireCompte, "select string_agg(service, ' ') t from partenaire_courses()");
+      const vu = r.ok && String(r.rows[0].t).includes(`ZZ groupe ${idDe("prestations", cat, rang)}`);
+      if (!r.ok) echec(`catalogue, courses du partenaire : ${r.err}`);
+      else if (vu !== (sens === "témoin")) echec(`catalogue, courses du partenaire, ${sens} : service ${vu ? "lu" : "absent"} (${r.rows[0].t})`);
+    });
+  }
+});
+console.log(`  ok: références au catalogue contrôlées, ${echecs - avant} échec(s)`);
+
 if (connues.length || CONF.hors_base?.length) {
   console.log(`\n######## FUITES CONNUES, NON CORRIGÉES ########`);
   for (const c of connues) console.log(`  ${c}`);
