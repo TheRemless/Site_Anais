@@ -200,4 +200,5 @@ async function principal() {
   process.exit(resultat.statut === "echec" ? 1 : 0);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) principal();
+// Chemins réels : lancé par un lien symbolique (/var vers /private/var sur un Mac), le script se taisait et rendait 0 (R444-31).
+if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) principal();

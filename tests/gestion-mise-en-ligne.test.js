@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, noter, objetsAttendus, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
+import { SQL, avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireDejaJouees, lireJournal, lireNumeros, noter, objetsAttendus, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
 import { dateDuNom, retention } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
 import { lancerSauvegarde } from "../docs/gestion/sauvegarde/sauvegarder.mjs";
 import { A, DATE, SCENARIOS, bac, fausseBase, fichiersDe, gelDe, sql } from "./aides-mise-en-ligne.mjs";
@@ -57,7 +57,8 @@ test("migrations : gelée modifiée, trou, retard, doublon, sans retour, sans tr
 test("migrations : le registre de la base compte autant que le gel, une annulée redevient en attente", () => {
   const f = fichiersDe();
   const r = (numero, plus = {}) => ({ numero, nom: "x", empreinte: empreinte(f[{ 20: "migration-20-a.sql", 21: "migration-21-b.sql" }[numero]]), commit: A, annulee: false, ...plus });
-  const p = plan(() => {}, { registre: [r(21)] });
+  const p = plan(() => {}, { registre: [r(20), r(21)] });
+  assert.match(plan(() => {}, { registre: [r(21)] }).erreurs.join(), /migration 20 : gelée par master, absente du registre/);
   assert.deepEqual([p.attente.map((m) => m.numero), p.aGeler.map((m) => m.numero)], [[22], [21]]);
   assert.match(plan(() => {}, { registre: [r(21, { empreinte: "0".repeat(64) })] }).erreurs.join(), /jouée puis modifiée/);
   assert.match(plan(() => {}, { registre: [{ ...r(21), numero: 99, nom: "migration-99-z.sql" }] }).erreurs.join(), /migration-99-z\.sql : au registre de la base, mais absente/);
@@ -150,12 +151,34 @@ test("gel : numéros, empreintes du fichier et de son retour, sans toucher au re
 test("registre en conflit : le gel se refait depuis la base, et aucun fichier suivi ne garde de marqueur de conflit", () => {
   const f = fichiersDe();
   const l = (n, nom, plus = {}) => ({ numero: n, nom, empreinte: empreinte(f[nom]), annulee: false, ...plus });
-  const registre = [l(20, "migration-20-a.sql"), l(21, "migration-21-b.sql"), l(22, "migration-22-c.sql", { annulee: true })];
+  const registre = [l(20, "migration-20-a.sql"), l(21, "migration-21-b.sql")];
   const r = gelDepuisRegistre({ gelMaster: gelDe(f), registre, fichiers: f, commit: A, date: DATE });
   assert.deepEqual([r.ajoutees, r.gel.numeros, Object.keys(r.gel.empreintes).length], [[21], [20, 21], 4]);
+  // R444-29 : le gel de master est souvent celui qui est en conflit. Sans lui, tout vient de la base.
+  const sans = gelDepuisRegistre({ gelMaster: null, registre, fichiers: f, commit: A, date: DATE });
+  assert.deepEqual([sans.gel.numeros, sans.gel.empreintes], [r.gel.numeros, r.gel.empreintes]);
+  assert.throws(() => gelDepuisRegistre({ registre: [], fichiers: f, commit: A, date: DATE }), /registre de la base est vide/);
+  assert.throws(() => gelDepuisRegistre({ gelMaster: gelDe(f), registre: registre.slice(1), fichiers: f, commit: A, date: DATE }), /migration-20-a\.sql : gelée par master, absente du registre/);
   assert.throws(() => gelDepuisRegistre({ gelMaster: gelDe(f), registre: [l(21, "migration-21-b.sql", { empreinte: "0" })], fichiers: f, commit: A, date: DATE }), /jouée puis modifiée/);
   const trouves = spawnSync("git", ["grep", "-lE", "^(<{7} |>{7} |[|]{7} )", "--", "tests", "docs", "scripts", "supabase", "src/gestion", ".github"], { cwd: RACINE, encoding: "utf8" });
   assert.deepEqual(trouves.stdout.trim().split("\n").filter(Boolean), []);
+});
+
+test("--deja-jouee dit toujours le commit joué", () => {
+  assert.deepEqual([...lireDejaJouees("230,231@1234abcd,240-241@5678abcd")], [[230, "1234abcd"], [231, "1234abcd"], [240, "5678abcd"], [241, "5678abcd"]]);
+  assert.throws(() => lireDejaJouees("230,231"), /dites le commit dont le fichier a été joué, par exemple 230-231@1234abcd/);
+  assert.throws(() => lireDejaJouees("230@master"), /commit illisible/);
+});
+
+test("R444-31 : le vrai script de sauvegarde répond, même lancé par un lien symbolique comme le dossier temporaire d'un Mac", (t) => {
+  const d = fs.realpathSync(dossier(t));
+  fs.cpSync(path.join(RACINE, "docs/gestion/sauvegarde"), path.join(d, "reel"), { recursive: true });
+  fs.symlinkSync(path.join(d, "reel"), path.join(d, "lien"));
+  for (const par of ["reel", "lien"]) {
+    const r = spawnSync(process.execPath, [path.join(d, par, "sauvegarder.mjs"), "--verifier", "gestion-avant-absente.gsb"], { encoding: "utf8", env: { ...process.env, HOME: d, GESTION_SAUVEGARDE_PHRASE: "fictive" } });
+    assert.equal(r.status, 1, `${par} : ${r.stdout}${r.stderr}`);
+    assert.equal(JSON.parse(r.stdout).statut, "echec", par);
+  }
 });
 
 test("R444-20 : une migration qui tourne encore garde le verrou ; sans preuve, la commande n'affirme rien", async () => {
@@ -171,7 +194,21 @@ test("R444-20 : une migration qui tourne encore garde le verrou ; sans preuve, l
   assert.deepEqual((await b.reussir().lancer()).migrations, [21, 22]);
   const aveugle = fausseBase();
   aveugle.enCours = { n: 0, caches: 2 };
-  await assert.rejects(bac(aveugle, { casse: "migration-21-b.sql" }).lancer(), /je ne peux pas voir si elle tourne encore/);
+  const b2 = bac(aveugle, { casse: "migration-21-b.sql" });
+  await assert.rejects(b2.lancer(), /je ne peux pas voir si elle tourne encore/);
+  assert.equal((await b2.verrou()).length, 1, "dans le doute le verrou reste");
+  b2.outils.orphelin = (await b2.verrou())[0].jeton;
+  await assert.rejects(b2.reussir().lancer(), /je n'ai pas le droit de voir/);
+  assert.match(SQL.enCours(b2.outils.orphelin), /filter \(where query = '<insufficient privilege>'\)/, "sans condition sur le type de connexion, caché lui aussi");
+  // Une erreur rendue par Postgres clôt la transaction : le verrou est rendu.
+  const net = fausseBase();
+  net.enCours = { n: 0, caches: 2 };
+  const b3 = bac(net);
+  const ecrire = net.ecrire;
+  net.ecrire = async (q) => { if (q.includes("add column if not exists b")) throw new Error("ERROR: 42703: column does not exist"); return ecrire(q); };
+  b3.outils.ecrireSql = (q) => net.ecrire(q);
+  await assert.rejects(b3.lancer(), /42703/);
+  assert.equal((await b3.verrou()).length, 0);
 });
 
 test("sans la migration 257, rien ne part", async () => {

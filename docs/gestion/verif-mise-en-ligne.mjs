@@ -1,6 +1,6 @@
 // Vérifie la migration 257 (registre et verrou des mises en ligne) sur un Postgres en mémoire : personne d'autre que le propriétaire de la base ne
 // lit ni n'écrit le schéma « mise_en_ligne », il n'est pas exposé par l'API, la migration se rejoue, son retour s'annule et se refuse pendant une mise
-// en ligne, la sauvegarde emporte le registre et pas le verrou. Données inventées.
+// en ligne, aucune sauvegarde ne l'emporte (une restauration n'en dépend pas). Données inventées.
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SAUV=file://<repo>/docs/gestion/sauvegarde/sauvegarde-lib.mjs node verif-mise-en-ligne.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";

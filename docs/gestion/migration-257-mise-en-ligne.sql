@@ -3,7 +3,8 @@
 --
 --   * mise_en_ligne.registre : une ligne par migration jouée, écrite dans la transaction de la migration elle-même. Elle fait foi ;
 --   * mise_en_ligne.verrou : une ligne au plus, la mise en ligne en cours ;
---   * mise_en_ligne.passages : une ligne par lancement (commit, sauvegarde, accord du propriétaire, début et fin).
+--   * mise_en_ligne.passages : une ligne par lancement (commit, geste, sauvegarde, accord du propriétaire, début et fin).
+--     Chaque ligne du registre porte le jeton de son passage.
 -- Schéma à part : l'API n'expose que « public ». Aucun rôle de l'outil ni de l'API n'y a de droit, et la sécurité par ligne est allumée sans
 -- politique. Seuls le propriétaire de la base et la lecture seule de la CLI les lisent.
 
@@ -17,7 +18,8 @@ create table if not exists mise_en_ligne.registre (
   empreinte text not null check (empreinte ~ '^[0-9a-f]{64}$'),
   commit text not null check (commit ~ '^[0-9a-f]{40}$'),
   qui text not null,
-  origine text not null default 'commande' check (origine in ('commande', 'main', 'gel')),
+  origine text not null default 'commande' check (origine in ('commande', 'main', 'gel', 'montage')),
+  jeton uuid,
   le timestamptz not null default now(),
   annulee_le timestamptz
 );
@@ -34,6 +36,7 @@ create table if not exists mise_en_ligne.passages (
   jeton uuid primary key,
   commit text not null,
   qui text not null,
+  geste text,
   sauvegarde text,
   accord text,
   signature text,

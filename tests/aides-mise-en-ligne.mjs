@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { REGISTRE, SQL, derouler, messageAccord, passagesSansAccord, empreinte, geler, lireJournal, lireNumeros, noterAnnulation, objetsCrees, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
+import { REGISTRE, SQL, derouler, messageAccord, sansAccord, empreinte, geler, lireJournal, lireNumeros, noterAnnulation, objetsCrees, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
 
 export const A = "a".repeat(40);
 export const DATE = "2026-12-02T05:00:00Z";
@@ -53,22 +53,22 @@ export function fausseBase({ pret = true } = {}) {
       if (m) return void (verrou ||= { jeton: m[1], qui: m[2], commit: m[3], depuis: DATE });
       m = q.match(/^delete from mise_en_ligne\.verrou where jeton = '([^']+)'/);
       if (m) return void (verrou && verrou.jeton === m[1] && (verrou = null));
-      m = q.match(/^insert into mise_en_ligne\.passages .* values \('([^']+)', '([^']+)', '([^']+)', (null|'[\s\S]*'), (null|'[^']*')\);$/);
+      m = q.match(/^insert into mise_en_ligne\.passages .* values \('([^']+)', '([^']+)', '([^']+)', '([^']*)', (null|'[\s\S]*'), (null|'[^']*')\);$/);
       const texte = (x) => (x === "null" ? null : x.slice(1, -1).replace(/''/g, "'"));
-      if (m) return void passages.push({ jeton: m[1], commit: m[2], qui: m[3], accord: texte(m[4]), signature: texte(m[5]), sauvegarde: null, fini: false, le: DATE });
+      if (m) return void passages.push({ jeton: m[1], commit: m[2], qui: m[3], geste: m[4], accord: texte(m[5]), signature: texte(m[6]), sauvegarde: null, fini: false, le: DATE });
       m = q.match(/^update mise_en_ligne\.passages set (sauvegarde = '([^']+)'|fini_le = now\(\)) where jeton = '([^']+)'/);
       if (m) return void Object.assign(passages.find((p) => p.jeton === m[3]), m[2] ? { sauvegarde: m[2] } : { fini: true });
       if (q.startsWith("insert into mise_en_ligne.registre")) {
-        for (const x of q.matchAll(/\((\d+), '([^']+)', '([^']+)', '([^']+)', '[^']+', 'gel'\)/g)) if (!registre.has(Number(x[1]))) registre.set(Number(x[1]), { numero: Number(x[1]), nom: x[2], empreinte: x[3], commit: x[4], annulee: false });
+        for (const x of q.matchAll(/\((\d+), '([^']+)', '([^']+)', '([^']+)', '([^']+)', '(gel|montage)', (?:null|'([^']+)')\)/g)) if (!registre.has(Number(x[1]))) registre.set(Number(x[1]), { numero: Number(x[1]), nom: x[2], empreinte: x[3], commit: x[4], qui: x[5], origine: x[6], jeton: x[7] || null, annulee: false });
         return;
       }
-      m = q.match(/where jeton = '([^']+)'[\s\S]*values \((\d+), '([^']+)', '([^']+)', '([^']+)', '[^']+', '[^']+', (null|now\(\))\)/);
+      m = q.match(/where jeton = '([^']+)'[\s\S]*values \((\d+), '([^']+)', '([^']+)', '([^']+)', '([^']+)', '([^']+)', '[^']+', (null|now\(\))\)/);
       assert.ok(m, `SQL inattendu : ${q.slice(0, 120)}`);
       if (!verrou || verrou.jeton !== m[1]) throw new Error("le verrou n'est plus à cette session");
       const avant = registre.get(Number(m[2]));
-      const annulee = m[6] !== "null";
+      const annulee = m[8] !== "null";
       if (avant && avant.annulee === annulee) throw new Error("déjà jouée");
-      registre.set(Number(m[2]), { numero: Number(m[2]), nom: m[3], empreinte: m[4], commit: m[5], annulee });
+      registre.set(Number(m[2]), { numero: Number(m[2]), nom: m[3], empreinte: m[4], commit: m[5], qui: m[6], origine: m[7], jeton: m[1], annulee });
       for (const o of objetsCrees(q.replace(/do \$mise_en_ligne\$[\s\S]*?end \$mise_en_ligne\$;/, ""))) objets.add(o);
     },
     async poser([, objet]) { objets.add(objet); },
@@ -78,7 +78,7 @@ export function fausseBase({ pret = true } = {}) {
 }
 
 // Une mise en ligne. `non` : la phrase refusée ; `casse` : le geste qui échoue avant d'avoir lieu ; `coupe` : celui qui a lieu puis rend une erreur.
-export function bac(base, { cible = "production", non = "", casse = "", coupe = "", muet = "", dejaJouees = "", changer = () => {}, dossier = null, pendant = {} } = {}) {
+export function bac(base, { cible = "production", non = "", casse = "", coupe = "", muet = "", dejaJouees = "", joue = (nom, f) => f[nom], gelMaster = null, changer = () => {}, dossier = null, pendant = {} } = {}) {
   const d = dossier || fs.mkdtempSync(path.join(os.tmpdir(), "mise-en-ligne-test-"));
   const fichiers = fichiersDe();
   const gel = gelDe(fichiers);
@@ -96,11 +96,12 @@ export function bac(base, { cible = "production", non = "", casse = "", coupe = 
   const comparer = (c) => (c === A ? [] : [{ fonction: "agent", fichiers: [{ fichier: "supabase/functions/agent/x.js" }] }]);
   const fairePlan = (registre) => ({
     fichiers,
-    migrations: planMigrations({ fichiers, gel, gelMaster: gelDe(fichiersDe()), registre, production: cible === "production", enRetard: b.enRetard, dejaJouees: lireNumeros(dejaJouees), rejouer: b.rejouer }),
+    migrations: planMigrations({ fichiers, gel, gelMaster: gelMaster ? gelMaster(fichiers) : gelDe(fichiersDe()), registre, production: cible === "production", enRetard: b.enRetard, dejaJouees: new Map([...lireNumeros(dejaJouees)].map((n) => [n, joue(Object.keys(fichiers).find((x) => x.startsWith(`migration-${n}-`)), fichiers)])), rejouer: b.rejouer, retiresDepuis: b.retiresDepuis }),
     fonctions: planFonctions({ fonctions: toutes, journal: lireJournal(journal), comparer }),
   });
   b.enRetard = new Set();
   b.rejouer = new Set();
+  b.retiresDepuis = new Set();
   b.outils = {
     qui: "essai", jeton: randomUUID, maintenant: () => DATE, dire: (x) => b.dits.push(x),
     encoreValide: async () => {},
@@ -155,7 +156,7 @@ export const SCENARIOS = [
     assert.deepEqual(b.gestes, ["? production aaaaaaaa", "? empreinte"]);
     assert.deepEqual(await b.registre(), ["20", "21", "22"], "la 20, gelée avant cette commande, est entrée au registre : il fait foi");
     const passages = await b.base.lire(SQL.passages);
-    assert.deepEqual(passagesSansAccord(CLE_PUBLIQUE, passages), []);
+    assert.deepEqual(sansAccord(CLE_PUBLIQUE, { cible: "production", projet: "projetfictif", passages, registre: await b.base.lire(SQL.registre) }), []);
   }],
   ["R444-01 : deux mises en ligne entrelacées, la migration passe une seule fois", async (nouvelle) => {
     const base = await nouvelle();
@@ -196,21 +197,60 @@ export const SCENARIOS = [
     const b = bac(await nouvelle(), { casse: "deployer banque" });
     await assert.rejects(b.lancer(), /Pas parties : banque/);
     assert.deepEqual(await b.reussir().lancer(), { migrations: [], gelees: [21, 22], fonctions: ["banque"] });
-    assert.deepEqual(b.faits(), ["deployer banque"]);
-    assert.ok(b.dits.some((x) => /sauvegarde du premier lancement est gardée, relue intacte \(gestion-avant-1\.gsb\)/.test(x)));
+    assert.deepEqual(b.faits(), ["sauvegarde", "deployer banque"], "R444-26 : une sauvegarde neuve à chaque lancement");
+    assert.ok(b.dits.some((x) => /sauvegarde du premier lancement est gardée \(gestion-avant-1\.gsb, relue intacte\)/.test(x)));
   }],
-  ["R444-02 : la première sauvegarde est reprise tant que le passage est inachevé, refaite à côté si elle est perdue, jamais après un passage achevé", async (nouvelle) => {
+  ["R444-02 et R444-26 : la première sauvegarde est rappelée tant que le passage est inachevé, une neuve s'ajoute à chaque lancement", async (nouvelle) => {
     const b = bac(await nouvelle(), { casse: "migration-22-c.sql" });
     await assert.rejects(b.lancer());
     b.perdues.push("gestion-avant-1.gsb");
     b.reussir().o.casse = "deployer agent";
     await assert.rejects(b.lancer());
-    assert.equal(b.faits()[0], "sauvegarde", "illisible sur ce Mac : une autre est faite, sous un autre nom");
-    b.perdues.length = 0;
+    assert.equal(b.faits()[0], "sauvegarde");
+    assert.ok(b.dits.some((x) => /gestion-avant-1\.gsb, PAS lisible sur ce Mac/.test(x)));
     await b.reussir().lancer();
-    assert.deepEqual(b.faits(), ["deployer agent", "deployer banque"]);
-    assert.ok(b.dits.at(-1), "vérifiée");
+    assert.deepEqual(b.faits(), ["sauvegarde", "deployer agent", "deployer banque"]);
+    assert.equal(b.sauvegardes, 3);
     assert.deepEqual(await b.base.lire(SQL.reprise(A)), []);
+  }],
+  ["R444-22 : une migration gelée par master mais jamais jouée arrête tout, au premier passage comme ensuite", async (nouvelle) => {
+    const gelMaster = (f) => { const g = gelDe(f); g.numeros.push(21); for (const n of ["migration-21-b.sql", "retour-21-b.sql"]) g.empreintes[n] = empreinte(f[n]); return g; };
+    const changer = (f, gel) => Object.assign(gel, gelMaster(f));
+    // Premier passage : la base est lue, la colonne manque.
+    const b = bac(await nouvelle(), { changer, gelMaster });
+    await assert.rejects(b.lancer(), /gelée\(s\) par master, mais pas entièrement dans la base :\n {2}21 : absents colonne:public\.a\.b/);
+    assert.deepEqual(b.gestes, []);
+    // Dite « jamais jouée », elle se joue ; l'autre gelée, vraiment passée, entre au registre.
+    b.rejouer.add(21);
+    assert.deepEqual((await b.lancer()).migrations, [21, 22]);
+    // Ensuite : un registre déjà amorcé, puis un gel commité trop tôt.
+    const base = await nouvelle();
+    await bac(base, { changer: (f) => { delete f["migration-21-b.sql"]; delete f["retour-21-b.sql"]; delete f["migration-22-c.sql"]; delete f["retour-22-c.sql"]; } }).lancer();
+    const apres = bac(base, { changer, gelMaster });
+    await assert.rejects(apres.lancer(), /migration 21 : gelée par master, absente du registre de la base/);
+    // Passée à la main pour de vrai : la base le confirme.
+    await assert.rejects(bac(base, { changer, gelMaster, dejaJouees: "21" }).lancer(), /21 déclarée jouée, mais absents de la base/);
+    await base.poser(["alter table public.a add column b text;", "colonne:public.a.b"]);
+    assert.deepEqual((await bac(base, { changer, gelMaster, dejaJouees: "21" }).lancer()).migrations, [21, 22]);
+  }],
+  ["R444-22 : les gelées que la base ne peut pas prouver sont montrées et confirmées d'une phrase, un retrait fait à la main se dit", async (nouvelle) => {
+    const muette = (f) => { f["migration-19-m.sql"] = sql("update public.clients set id = id;"); f["retour-19-m.sql"] = "x"; };
+    const gelMaster = (f) => { const g = gelDe(f); g.numeros.unshift(19); for (const n of ["migration-19-m.sql", "retour-19-m.sql"]) g.empreintes[n] = empreinte(f[n]); return g; };
+    const changer = (f, gel) => { muette(f); Object.assign(gel, gelMaster(f)); };
+    const b = bac(await nouvelle(), { changer, gelMaster, non: "gel verifie 1" });
+    await assert.rejects(b.lancer(), /arrêté à votre demande/);
+    assert.deepEqual(b.gestes, ["? gel verifie 1"]);
+    b.retiresDepuis.add(20);
+    b.reussir().o.non = "production aaaaaaaa";
+    await assert.rejects(b.lancer());
+    assert.equal(b.gestes[0], "? gel verifie 2", "la 20 rejoint celles qu'une phrase confirme");
+  }],
+  ["R444-27 : le fichier vraiment joué doit être celui du commit", async (nouvelle) => {
+    const base = await nouvelle();
+    await base.poser(["alter table public.a add column b text;", "colonne:public.a.b"]);
+    const autre = bac(base, { dejaJouees: "21", joue: () => sql("alter table public.a add column if not exists b text default 'x';") });
+    await assert.rejects(autre.lancer(), /--deja-jouee 21 : migration-21-b\.sql a changé depuis la version jouée/);
+    await assert.rejects(bac(base, { dejaJouees: "21", joue: () => null }).lancer(), /n'existe pas dans le commit donné/);
   }],
   ["arrêt brutal : le verrou laissé en base par ce poste se reprend seul, celui d'un autre jamais", async (nouvelle) => {
     const base = await nouvelle();
@@ -228,11 +268,17 @@ export const SCENARIOS = [
     const autre = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
     b.outils.accorder = async (x) => { const a = await bon(x); return { ...a, signature: signer(a.message, autre) }; };
     await b.lancer();
-    // Un accord vrai, recopié d'un autre passage.
-    const vrai = messageAccord({ cible: "production", projet: "projetfictif", commit: A, jeton: randomUUID(), geste: "x" });
-    await b.base.ecrire(SQL.ouvrir({ jeton: randomUUID(), commit: A, qui: "copie", accord: { message: vrai, signature: signer(vrai) } }));
-    await b.base.ecrire(SQL.ouvrir({ jeton: randomUUID(), commit: A, qui: "rien", accord: null }));
-    assert.deepEqual(passagesSansAccord(CLE_PUBLIQUE, await b.base.lire(SQL.passages)).map((p) => p.qui).sort(), ["copie", "essai", "rien"]);
+    // Un accord vrai recopié, un accord donné pour un autre geste ou un autre projet, un passage sans accord, une ligne écrite hors passage (R444-25).
+    const passer = (qui, accordDe, geste = "migrations 22") => { const jeton = randomUUID(); const m = accordDe && accordDe(jeton); return b.base.ecrire(SQL.ouvrir({ jeton, commit: A, qui, geste, accord: m ? { message: m, signature: signer(m) } : null })); };
+    const texte = (plus) => (jeton) => messageAccord({ cible: "production", projet: "projetfictif", commit: A, jeton, geste: "migrations 22", ...plus });
+    await passer("juste", texte({}));
+    await passer("copie", texte({ jeton: randomUUID() }));
+    await passer("geste", texte({ geste: "libérer le verrou" }));
+    await passer("projet", texte({ projet: "autreprojet" }));
+    await passer("rien", null);
+    await b.base.ecrire(SQL.semer({ migrations: [{ numero: 90, nom: "migration-90-z.sql", contenu: "x" }], commit: A, qui: "clandestin" }));
+    const vus = sansAccord(CLE_PUBLIQUE, { cible: "production", projet: "projetfictif", passages: await b.base.lire(SQL.passages), registre: await b.base.lire(SQL.registre) });
+    assert.deepEqual(vus.map((x) => x.match(/par ([a-z]+)/)[1]).sort(), ["clandestin", "copie", "essai", "geste", "projet", "rien"]);
   }],
   ["R444-05 : erreur de transport après le passage, la base dit que la migration est passée et la suite continue", async (nouvelle) => {
     const b = bac(await nouvelle(), { coupe: "migration-21-b.sql" });
@@ -296,7 +342,7 @@ export const SCENARIOS = [
     assert.ok(!suite.gestes.some((g) => g.includes("22")));
     assert.deepEqual(await suite.registre(), ["20", "21", "22 annulée", "23"]);
     suite.rejouer.add(21);
-    await assert.rejects(suite.lancer(), /--rejouer 21 : pas une migration annulée/);
+    await assert.rejects(suite.lancer(), /--rejouer 21 : ni annulée au registre/);
   }],
   ["la 257 posée à la main avant la première fois se déclare seule, gelée et au registre", async (nouvelle) => {
     const b = bac(await nouvelle());

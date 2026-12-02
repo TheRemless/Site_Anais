@@ -43,20 +43,24 @@ Avant de l'allumer, une fois par Mac, le propriétaire crée sa clé et ajoute l
 node scripts/mettre-en-ligne.mjs identifiant-du-commit --creer-accord
 ```
 
+Mac ou clé perdus, ou une empreinte ajoutée ou retirée sur le Mac : la clé ne sert plus. Effacer `~/.gestion/accord.cle` s'il reste, recréer une clé sur un Mac avec Touch ID, ajouter sa clé publique. Garder l'ancienne dans le fichier, sinon les anciens passages paraissent non signés.
+
 | Ce que l'empreinte ferme | Ce qui reste contournable, même allumée |
 |---|---|
-| Une session qui se répond à elle-même, un fichier ou un jeton recopié | La CLI Supabase de ce Mac écrit en production sans cette commande. Seul remède : que ce Mac n'ait plus d'accès en écriture permanent |
+| Une session qui se répond à elle-même, un fichier ou un jeton recopié | La CLI Supabase de ce Mac écrit en production sans cette commande, et `deployer-gestion.sh` y déploie les fonctions sans accord ni verrou. Seul remède : que ce Mac n'ait plus d'accès en écriture permanent |
 | Un accord vrai réutilisé pour un autre passage ou un autre commit | Une copie modifiée de la commande. Son passage est sans signature valable et `--lire` l'affiche |
-| Une empreinte ajoutée au Mac après coup, le mot de passe de session | Une PR fusionnée qui éteint le réglage ou apporte une clé : ces deux fichiers se relisent en premier |
+| Une empreinte ajoutée au Mac après coup, le mot de passe de session | Une PR fusionnée qui éteint le réglage ou apporte une clé, ou une copie locale mise à la place de `origin`. La branche `master` n'est pas protégée : une session qui peut fusionner peut aussi l'éteindre |
 
 ## Première fois sur une base
 
 1. Jouer la migration 257, qui pose le registre et le verrou : Supabase, SQL Editor, coller `docs/gestion/migration-257-mise-en-ligne.sql` du commit, **Run**. Sans elle la commande refuse et le redit. Elle ne dépend d'aucune autre et se rejoue sans effet. La commande l'inscrit ensuite elle-même.
-2. Lire le plan avec `--lire`. Le gel du dépôt et le journal ont pu prendre du retard : dire ce qui est déjà passé. Les numéros ci-dessous sont un exemple, à remplacer par ceux que le plan affiche.
+2. Lire le plan avec `--lire`. Le gel du dépôt et le journal ont pu prendre du retard : dire ce qui est déjà passé, avec le commit dont le fichier a vraiment été joué. Les numéros et les commits ci-dessous sont un exemple, à remplacer par ceux que le plan affiche.
 
 ```bash
-node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231,233,234 --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --jouer
+node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231@1234abcd,240-242@5678abcd --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --jouer
 ```
+
+3. **La base est lue pour chaque migration gelée par le dépôt**, une seule fois. Un objet absent arrête tout. Celles qui n'ont rien laissé qu'elles seules créent sont montrées et se confirment d'une phrase, `gel verifie 22`. Une base qui a reçu toutes les migrations du dépôt passe ce contrôle, la CI le rejoue. Sur la vraie production, un objet retiré à la main depuis se dit par `--retires-depuis 44`, après vérification.
 
 Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). Aucune sauvegarde ne l'emporte, exprès : une restauration échouerait si la base recréée n'avait pas la 257. **Après une restauration**, jouer la 257 puis relire le plan avec `--lire` : le registre se refait depuis le gel du dépôt, et les migrations récentes pas encore gelées se déclarent par `--deja-jouee`.
 
@@ -66,7 +70,7 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | `passages` | Une ligne par lancement : commit, qui, sauvegarde, accord signé, début et fin |
 | `verrou` | Une ligne au plus : la mise en ligne en cours. Une seconde session ou un autre Mac s'arrête en disant qui l'a et depuis quand |
 
-**Le registre de la base fait foi.** Au premier passage il reçoit aussi les migrations déjà gelées par master. `tests/migrations-appliquees.json` n'en est que la copie pour la CI : `--cible production --geler` la refait depuis la base, en lecture seule. Après un conflit de fusion, ne rien recopier à la main.
+**Le registre de la base fait foi, le gel du dépôt ne prouve rien.** `tests/migrations-appliquees.json` en est la copie pour la CI. `--cible production --geler` la refait entièrement depuis la base, en lecture seule, même quand celle de master est en conflit. Ne rien recopier à la main.
 
 ## Ce qui arrête, et la suite
 
@@ -75,11 +79,12 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | Migration gelée ou au registre, puis modifiée | Écrire une nouvelle migration. Aucune option ne passe outre |
 | Numéro absent du commit | `--trous 218-229,232` si une autre PR le réserve |
 | Migration plus petite que la dernière jouée | Vérifier qu'elle ne défait rien, puis `--en-retard 236` |
-| Migration passée à la main | `--deja-jouee 230,231` : la base le confirme, puis elle est au registre et gelée |
+| Migration passée à la main | `--deja-jouee 230,231@1234abcd` : le fichier de ce commit doit être celui d'aujourd'hui et la base doit porter ses objets. S'il a changé depuis, remettre le fichier joué et écrire la différence dans une nouvelle migration |
+| Gelée par master, absente du registre | Passée à la main : `--deja-jouee`. Gelée à tort, jamais jouée : `--rejouer 243` |
 | Objets d'une migration en partie présents | À éclaircir dans la base avant tout |
 | Coupure, erreur de transport, délai dépassé pendant une migration | Rien à constater : la base dit si elle est passée. Si elle tourne encore, le verrou reste et il faut attendre. Si la commande ne peut pas le savoir, elle le dit : relancer est sans danger, le registre refuse un second passage |
-| Coupure ailleurs | Relancer la même commande, elle reprend au premier geste manquant et garde la sauvegarde du premier lancement, relue, pendant 24 heures. Au-delà, ou si elle est illisible, une autre s'ajoute sans la remplacer |
-| Arrêt brutal (Mac éteint, processus tué) | Sur le même Mac, relancer : les verrous du poste et de la base se reprennent seuls. Depuis un autre, `--liberer-verrou`, puis avec `--jouer` et l'accord. Refusé si sa migration tourne encore |
+| Coupure ailleurs | Relancer la même commande, elle reprend au premier geste manquant. Une sauvegarde neuve s'ajoute à chaque lancement, celle du premier reste et la commande la rappelle |
+| Arrêt brutal (Mac éteint, processus tué) | Sur le même Mac, relancer : le verrou du poste (`~/.gestion/mise-en-ligne-production.verrou`) et celui de la base se reprennent seuls. Depuis un autre Mac, ou si la commande n'a pas le droit de voir les requêtes en cours, `--liberer-verrou` puis avec `--jouer`, après vérification dans Supabase |
 | `migrations-appliquees.json` illisible ou en conflit | `--geler`, puis commiter |
 | Retour joué à la main | `--annulee 243 --jouer` : la base confirme que les objets ont disparu. La migration est ensuite **ignorée**. Si son fichier était faux, la correction est une nouvelle migration. Pour la rejouer telle quelle : `--rejouer 243` |
 | Migration 257 absente | La jouer comme ci-dessus |
