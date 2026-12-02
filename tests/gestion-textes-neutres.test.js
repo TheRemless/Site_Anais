@@ -117,7 +117,8 @@ test("pages d'attente et manifest : en anglais, sans changer le nom ni les icôn
   const m = JSON.parse(lire("manifest.webmanifest"));
   assert.equal(m.lang, "en");
   assert.deepEqual(m.shortcuts.map((s) => s.name), ["Today", "New file"]);
-  assert.equal(m.name, "Gestion Zwald");
+  assert.equal(m.name, "Gestion Zwald", "l'application de l'agence d'origine garde son manifeste");
+  assert.equal(JSON.parse(lire("gestion.webmanifest")).name, "Gestion", "celle des autres porte le nom du logiciel (produit.json)");
   assert.doesNotMatch(m.description, FRANCAIS);
 });
 

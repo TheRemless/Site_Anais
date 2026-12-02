@@ -58,7 +58,8 @@ test("issueEnvoi : panne réseau, refus et réussite ont un message ; « reçue 
 });
 
 test("préremplissage de Nouveau client et liens de contact sans interpréter le texte saisi", () => {
-  assert.deepEqual(preremplissage({ agence: "Agence", activite: "transfers", nom: "N", email: "a@b.cd", langue: "fr" }), { organisation: "Agence", modele: "transfers", nom: "N", email: "a@b.cd", langue: "fr" });
+  assert.deepEqual(preremplissage({ agence: "Agence", activite: "transfers", nom: "N", email: "a@b.cd", langue: "fr", pays: "MA" }), { organisation: "Agence", modele: "transfers", nom: "N", email: "a@b.cd", langue: "fr", pays: "MA" });
+  assert.equal(preremplissage({ pays: AUTRE_PAYS }).pays, "", "« Autre pays » ne propose rien");
   assert.equal(preremplissage({ activite: "autre", langue: "de" }).modele, "");
   assert.equal(preremplissage({ langue: "de" }).langue, "en");
   assert.equal(paysDuNavigateur(["fr-CH", "en"]), "CH");

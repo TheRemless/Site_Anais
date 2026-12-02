@@ -5,7 +5,7 @@
 // écrit les PNG dans src/gestion/assets/demarrage/ et remplace les balises entre les deux repères de src/gestion/index.html.
 // Pas de version sombre : l'app est en thème clair seulement (<meta name="color-scheme" content="light">).
 //
-// Relancer après avoir complété la liste ECRANS :  node scripts/gestion-images-demarrage.mjs
+// Relancer après avoir complété la liste ECRANS, les deux :  node scripts/gestion-images-demarrage.mjs && node scripts/gestion-images-demarrage.mjs --neutre
 // Playwright n'est pas une dépendance du dépôt : le script le cherche dans PLAYWRIGHT_DIR (dossier node_modules), sinon dans le cache npx.
 // sharp non plus n'est pas déclaré à part : il arrive avec @11ty/eleventy-img (dépendance du site). Si elle part, l'ajouter à package.json.
 
@@ -18,9 +18,11 @@ import sharp from "sharp";
 
 const racine = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const gestion = path.join(racine, "src/gestion");
-const sortie = path.join(gestion, "assets/demarrage");
+// --neutre : les images du logiciel (produit.json), liées par index.html. Sans lui : celles de l'agence d'origine, que amorce.js remet sur ses appareils.
+const neutre = process.argv.includes("--neutre");
+const sortie = path.join(gestion, neutre ? "assets/demarrage-neutre" : "assets/demarrage");
 const FOND = "#f5f8f8";
-const ICONE = path.join(gestion, "assets/zwald-512.png");
+const ICONE = path.join(gestion, neutre ? "assets/gestion-512.png" : "assets/zwald-512.png");
 const COTE_ICONE = 140; // en points, comme une grande icône d'app au centre de l'écran
 const DEBUT = "<!-- images de démarrage iOS : début (généré par scripts/gestion-images-demarrage.mjs, ne pas modifier à la main) -->";
 const FIN = "<!-- images de démarrage iOS : fin -->";
@@ -63,7 +65,7 @@ export function variantes() {
 
 function balises() {
   return variantes().map((v) =>
-    `<link rel="apple-touch-startup-image" media="(device-width: ${v.l}px) and (device-height: ${v.h}px) and (-webkit-device-pixel-ratio: ${v.r}) and (orientation: ${v.orientation})" href="assets/demarrage/${v.fichier}">`
+    `<link rel="apple-touch-startup-image" media="(device-width: ${v.l}px) and (device-height: ${v.h}px) and (-webkit-device-pixel-ratio: ${v.r}) and (orientation: ${v.orientation})" href="assets/demarrage-neutre/${v.fichier}">`
   ).join("\n");
 }
 
