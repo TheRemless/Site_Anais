@@ -1,6 +1,11 @@
 -- Gestion : retour de la migration 236. À lancer seulement après être revenu à la version de l'outil d'avant (elle n'écrit pas ces colonnes).
 -- Perd le moyen, la référence et le lot des paiements aux partenaires saisis depuis. Le montant payé et sa date restent.
 begin;
+drop function if exists nets_annuler_paiement(uuid[], uuid);
+drop function if exists nets_payer(jsonb, uuid, date, text, text);
+drop function if exists nets_versements(reservations_nets);
+drop trigger if exists garde_suppression on reservations_nets;
+drop function if exists nets_garde_suppression();
 drop trigger if exists garde_rapprochement on reservations_nets;
 drop function if exists nets_garde_rapprochement();
 drop index if exists reservations_nets_paye_lot_idx;

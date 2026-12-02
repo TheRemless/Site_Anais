@@ -854,6 +854,20 @@ export async function ecrireLigneBrochure(op) {
   });
 }
 
+// Payer un partenaire et annuler un paiement (migration 236) : la base fait tout d'un bloc et rend les lignes de nets écrites, posées ici.
+const poserNets = (lus) => {
+  const set = new Set((lus || []).map((x) => x.reservation_id));
+  if (!set.size) return;
+  etat.brut.reservations_nets = [...etat.brut.reservations_nets.filter((x) => !set.has(x.reservation_id)), ...lus];
+  rebatir();
+};
+export async function payerNets(paiement) {
+  poserNets(await etat.store.netsPayer(paiement));
+}
+export async function annulerPaiementNets(reservationIds, lot = null) {
+  poserNets(await etat.store.netsAnnulerPaiement(reservationIds, lot));
+}
+
 export async function enregistrerLie(table, cle, parentId, valeurs) {
   const existante = etat.db[table].find((r) => r[cle] === parentId);
   return existante ? modifier(table, existante.id, valeurs) : inserer(table, { [cle]: parentId, ...valeurs });

@@ -1537,6 +1537,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async partenaireSaisirCommission(reservationId, montant) {
       return verifie(await sb.rpc("partenaire_saisir_commission", { p_reservation: reservationId, p_montant: montant }));
     },
+    // Payer un partenaire (migration 236) : la base verrouille, recalcule le reste et écrit tous les services du lot d'un bloc.
+    async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
+      return verifie(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
+    },
+    async netsAnnulerPaiement(reservationIds, lot = null) {
+      return verifie(await sb.rpc("nets_annuler_paiement", { p_reservations: reservationIds, p_lot: lot })) || [];
+    },
     async fiduciaireAPreparer() {
       return verifie(await sb.rpc("fiduciaire_a_preparer"));
     },

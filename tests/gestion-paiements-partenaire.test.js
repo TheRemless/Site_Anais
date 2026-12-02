@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansVersement, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
+import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansLot, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-12-01";
@@ -177,19 +177,68 @@ test("recherche : un montant du relevé retrouve le paiement, un nom de client a
   assert.equal(chercherPaiements(faits, "999", texteDe).length, 0);
 });
 
-test("annuler UN paiement de la liste : seul ce versement s'en va, l'autre garde sa date et sa référence (essai Gestion-Test)", () => {
+// La base en mémoire vue comme le magasin local : les règles de nets_payer et de nets_annuler_paiement (migration 236).
+const outils = (b, extra = {}) => ({ reservationDe: (id) => b.reservations.find((r) => r.id === id) || null, netDe: b.netDe, ajd: AJD, lotAncien: () => "ANCIEN", ...extra });
+
+test("annuler UN paiement de la liste : seuls les versements de ce lot s'en vont, l'autre garde sa date et sa référence", () => {
   const b = jeu();
-  const d50 = () => aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D50"), b.netDe).lignes.filter((x) => x.partenaire_id === "minibus");
-  b.appliquer(valeursPaiement([d50()[0]], { montant: 30, date: "2026-11-28", moyen: "especes", note: "PARTIEL", lot: "L1" }));
-  b.appliquer(valeursPaiement(d50().filter((l) => l.reste > 0), { date: "2026-11-30", note: "LOT", lot: "L2" }));
-  const lot = paiementsFaits(b.reservations, b.netDe).find((p) => p.cle.startsWith("lot:L2"));
+  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "b1", montant: 30 }], lot: "L1", date: "2026-11-28", moyen: "especes", note: "PARTIEL" }, outils(b)));
+  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "L2", date: "2026-11-30", note: "LOT" }, outils(b)));
+  const lot = paiementsFaits(b.reservations, b.netDe).find((p) => p.lot === "L2");
   assert.equal(lot.montant, 670.5);
-  b.appliquer(lot.lignes.map((l) => ({ reservation_id: l.reservation.id, valeurs: valeursSansVersement(l) })));
+  b.appliquer(ecrituresAnnulation(lot.lignes.map((l) => l.reservation.id), lot.lot, outils(b)));
   assert.deepEqual([b.table.b1.net_paye, b.table.b1.paye_le, b.table.b1.paye_note, b.table.b1.paye_lot, b.table.b1.paye_versements.length], [30, "2026-11-28", "PARTIEL", "L1", 1]);
   assert.deepEqual([b.table.b2.net_paye, b.table.b2.paye_le, b.table.b2.paye_versements], [null, null, null]);
   assert.deepEqual(paiementsFaits(b.reservations, b.netDe).map((p) => [p.montant, p.note]), [[30, "PARTIEL"]]);
-  // Une ancienne saisie sans versement noté : tout s'efface.
-  assert.deepEqual(valeursSansVersement({ rang: null, versements: [] }), VALEURS_ANNULATION_PAIEMENT);
+  // R404-01 : annuler une seconde fois, ou depuis une liste périmée, est sans effet.
+  assert.deepEqual(ecrituresAnnulation(["b1", "b2"], "L2", outils(b)), []);
+  // Sans lot : tout ce qui est payé sur le service s'efface. Un ancien net payé sans versement noté n'a que le lot de sa colonne.
+  assert.deepEqual(valeursSansLot(ligneAPayer(b.reservations[2], b.netDe(b.reservations[2]))), VALEURS_ANNULATION_PAIEMENT);
+  assert.equal(valeursSansLot({ paye: 100, versements: [], lot: null }, "L9"), null);
+  assert.equal(valeursSansLot({ paye: 0, versements: [], lot: null }), null);
+});
+
+test("R404-01 : deux personnes paient le même service sur la même lecture, les deux versements restent et rien ne dépasse le net", () => {
+  const b = jeu();
+  b.table.m1 = { net_prevu: 600, net_paye: 250, paye_le: "2026-11-20" };
+  // A et B ont l'écran ouvert sur « déjà payé 250 ». A paie 100, puis B paie 350 : la règle relit le net payé à chaque appel.
+  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 100 }], lot: "A", date: "2026-11-30" }, outils(b)));
+  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 350 }], lot: "B", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.trop));
+  assert.deepEqual([b.table.m1.net_paye, b.table.m1.paye_versements.map((v) => v.montant)], [350, [250, 100]], "les 100 de A sont gardés, B est refusé");
+  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 250 }], lot: "B2", date: "2026-11-30" }, outils(b)));
+  assert.deepEqual([b.table.m1.net_paye, b.table.m1.paye_versements.map((v) => [v.montant, v.lot])], [600, [[250, "ANCIEN"], [100, "A"], [250, "B2"]]]);
+  // Deux soldes simultanés : le second ne paie pas une seconde fois.
+  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "m1" }], lot: "C", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.rien));
+  // Le même lot rejoué (double envoi) : sans effet.
+  assert.deepEqual(ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 250 }], lot: "B2", date: "2026-11-30" }, outils(b)), []);
+});
+
+test("R404-02 : un lot est tout ou rien, un service refusé n'en laisse aucun payé", () => {
+  const b = jeu();
+  b.table.b2 = { net_prevu: 300.5, net_paye: 300.5, paye_le: "2026-11-29" };
+  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.rien));
+  assert.equal(b.table.b1.net_paye, undefined, "b1 n'est pas payé seul");
+  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "s1" }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.hors_du));
+  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "zz" }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.introuvable));
+  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }], lot: "L", date: "2026-12-02" }, outils(b)), new RegExp(REFUS_BASE.futur));
+  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "n1", montant: 5 }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.introuvable), "sans ligne de nets");
+  assert.equal(refusBase(`Erreur 22023 : ${REFUS_BASE.rapproche}`), REFUS_BASE.rapproche);
+  assert.equal(refusBase("panne du réseau"), null);
+});
+
+test("R404-01 : l'écran ne calcule plus le paiement lui-même, il appelle la base en une fois", () => {
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.doesNotMatch(vue, /enregistrerLie/);
+  assert.match(vue, /await payerNets\(/);
+  assert.match(vue, /await annulerPaiementNets\(/);
+  const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
+  assert.match(sql, /function nets_payer\(p_lignes jsonb, p_lot uuid, p_date date, p_moyen text default null, p_note text default null\)\s+returns setof reservations_nets language plpgsql security invoker/);
+  assert.match(sql, /from reservations_nets where reservation_id = \(l ->> 'reservation_id'\)::uuid for update/);
+  assert.match(sql, /function nets_annuler_paiement\(p_reservations uuid\[\], p_lot uuid default null\)\s+returns setof reservations_nets language plpgsql security invoker/);
+  for (const t of Object.values(REFUS_BASE)) assert.ok(sql.includes(t.replace(/'/g, "''")), `la base lève « ${t} »`);
+  const supa = lire("src/gestion/js/store-supabase.mjs");
+  assert.match(supa, /rpc\("nets_payer"/);
+  assert.match(supa, /rpc\("nets_annuler_paiement"/);
 });
 
 test("annuler un paiement : le net prévu reste, tout ce qui dit payé s'efface", () => {
@@ -210,7 +259,8 @@ test("détail d'une ligne du dû : les services à payer d'abord, puis par date"
 test("migration 236 : ajout seulement, idempotente, avec son retour ; les écrans l'utilisent", () => {
   const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
   for (const c of ["paye_moyen", "paye_note", "paye_lot", "paye_versements"]) assert.match(sql, new RegExp(`add column if not exists ${c} `));
-  assert.doesNotMatch(sql.replace(/^--.*$/gm, ""), /drop column|drop table|delete from|^\s*update /im);
+  // Hors du corps des fonctions (qui écrivent à l'appel, pas à la migration) : aucune donnée existante n'est touchée.
+  assert.doesNotMatch(sql.replace(/^\s*--.*$/gm, "").replace(/\$\$[\s\S]*?\$\$/g, ""), /drop column|drop table|delete from|^\s*update /im);
   // Banque : un net payé ne baisse pas sous ce que la banque a rapproché de lui (annulation d'un seul côté).
   assert.match(sql, /create trigger garde_rapprochement before update of net_paye on reservations_nets/);
   assert.match(sql, /cible = 'net' and x\.cible_id = old\.id and x\.statut = 'valide'/);

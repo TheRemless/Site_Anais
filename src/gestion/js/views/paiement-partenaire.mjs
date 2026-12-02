@@ -1,11 +1,11 @@
 // Payer un partenaire (01.12.2026, migration 236) : la fenêtre d'enregistrement d'un paiement et la section « À payer aux partenaires » du
 // dossier. La même fenêtre sert dans « Dû aux partenaires » (un ou plusieurs services d'un même partenaire).
 // Réservé au droit « partenaires.nets » ; écrire demande aussi « dossiers.ecrire », comme tous les nets. Rien en Taxi (le client paie le chauffeur).
-import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, enregistrerLie, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
+import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, payerNets, annulerPaiementNets, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate, aujourdhui } from "../calc.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, VALEURS_ANNULATION_PAIEMENT, valeursSansVersement, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
@@ -28,6 +28,13 @@ export const nomMoyenPaiement = (id) => {
 };
 // « Payé le 23.11.2026 · Virement · réf. 4471 » : ce qu'on sait d'un paiement fait.
 export const textePaiement = (l) => [l.paye_le ? tr("Payé le {date}", { date: formatDate(l.paye_le) }) : tr("Payé, sans date"), nomMoyenPaiement(l.moyen), l.note].filter(Boolean).join(" · ");
+
+// Un refus de la base (nets_payer, nets_annuler_paiement, gardes de la migration 236) arrive en français : il se dit dans la langue de
+// l'écran. Toute autre erreur garde son message.
+export const messageRefus = (err) => {
+  const refus = refusBase(err && err.message);
+  return refus ? tr(refus) : (err && err.message) || "";
+};
 
 const ERREURS = {
   rien: () => tr("Rien à payer : tout est déjà réglé ou sans net."),
@@ -55,6 +62,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
   const note = h("input", { id: "pp-note", maxlength: NOTE_PAIEMENT_MAX });
   const bouton = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
   const CHAMPS = { montant, date, note };
+  const lot = uid();
   const fermer = modal(
     tr("Payer {partenaire}", { partenaire }),
     h(
@@ -72,24 +80,16 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
             return CHAMPS[erreur.champ].focus();
           }
           bouton.disabled = true;
-          const ecritures = valeursPaiement(dues, { ...saisi, lot: uid() });
-          let faits = 0;
           try {
-            for (const x of ecritures) {
-              await enregistrerLie("reservations_nets", "reservation_id", x.reservation_id, x.valeurs);
-              faits++;
-            }
+            // Un seul appel : la base verrouille les services, recalcule le reste et écrit tout le lot, ou rien (migration 236).
+            // Le lot est celui de la fenêtre : un second envoi après une coupure ne paie pas deux fois.
+            await payerNets({ lignes: dues.map((l) => ({ reservation_id: l.reservation.id, ...(seul ? { montant: saisi.montant } : {}) })), lot, date: saisi.date, moyen: saisi.moyen, note: saisi.note.trim() || null });
             fermer();
             toast(tr("Paiement à {partenaire} enregistré.", { partenaire }));
             apres();
           } catch (err) {
             bouton.disabled = false;
-            // Plusieurs services : ceux déjà écrits le restent. On le dit, et l'écran se relit à la fermeture.
-            toast(faits ? tr("Paiement enregistré pour {faits} sur {total}, puis arrêt : {message}", { faits, total: ecritures.length, message: err.message }) : tr("Enregistrement impossible : {message}", { message: err.message }), true);
-            if (faits) {
-              fermer();
-              apres();
-            }
+            toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
           }
         },
       },
@@ -119,33 +119,28 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
 // Annuler un paiement saisi par erreur : le service repasse « à payer », le net prévu reste. `lignes` : une ligne, ou toutes celles d'un
 // paiement groupé.
 //   * depuis le dossier : tout ce qui a été payé sur le service s'efface, versements précédents compris (la confirmation le dit) ;
-//   * depuis « Paiements faits » (`versement: true`, lignes de paiementsFaits) : seul CE paiement s'en va, les autres versements restent.
-export async function annulerPaiementPartenaire(lignes, { apres = () => {}, versement = false } = {}) {
+//   * depuis « Paiements faits » (`lot` : celui du paiement, lignes de paiementsFaits) : seul CE paiement s'en va, les autres versements
+//     restent. Un ancien net payé sans lot s'efface en entier.
+// La base retire par lot, dans une seule transaction : annuler deux fois, ou depuis une liste périmée, est sans effet.
+export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot = undefined } = {}) {
   const liste = [...new Map((Array.isArray(lignes) ? lignes : [lignes]).map((l) => [l.reservation.id, l])).values()];
   if (!liste.length) return;
+  const versement = lot !== undefined;
   const partenaire = nomPartenaire(liste[0].partenaire_id) || tr("ce partenaire");
   const montant = prix(Math.round(liste.reduce((s, l) => s + (versement ? l.verse : l.paye), 0) * 100) / 100);
   const plusieursFois = !versement && liste.some((l) => l.versements.length > 1);
-  const valeursDe = (l) => (versement ? valeursSansVersement(l) : VALEURS_ANNULATION_PAIEMENT);
   const question = liste.length > 1
     ? tr("Annuler le paiement de {montant} à {partenaire} pour {services} ?", { montant, partenaire, services: pluriel(liste.length, N_("service"), N_("services")) })
     : plusieursFois
       ? tr("Annuler tout ce qui a été payé à {partenaire} pour ce service ({montant}, en plusieurs versements) ? Il repasse « à payer ».", { montant, partenaire })
       : tr("Annuler le paiement de {montant} à {partenaire} ? Le service repasse « à payer ».", { montant, partenaire });
   if (!(await confirmer(question, tr("Annuler le paiement"), true, tr("Garder")))) return;
-  let faits = 0;
   try {
-    for (const l of liste) {
-      await enregistrerLie("reservations_nets", "reservation_id", l.reservation.id, valeursDe(l));
-      faits++;
-    }
+    await annulerPaiementNets(liste.map((l) => l.reservation.id), versement ? lot : null);
     toast(tr("Paiement annulé."));
     apres();
   } catch (err) {
-    // Refus de la base (migration 236) : la banque a déjà rapproché ce net d'une ligne de relevé. Le message se dit dans la langue de l'écran.
-    const rapproche = /rapproché d'une ligne de banque/.test(err.message || "");
-    toast(rapproche ? tr("Ce paiement est rapproché d'une ligne de banque : rouvrez d'abord le mouvement dans Banque.") : tr("Annulation impossible : {message}", { message: err.message }), true);
-    if (faits) apres();
+    toast(tr("Annulation impossible : {message}", { message: messageRefus(err) }), true);
   }
 }
 

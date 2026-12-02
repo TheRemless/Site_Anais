@@ -1,5 +1,6 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
 import { viderPaiementCorrige } from "../paiements-partenaire-calc.mjs";
+import { messageRefus } from "./paiement-partenaire.mjs";
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres } from "./champs.mjs";
@@ -356,7 +357,7 @@ async function supprimerReservation(r) {
     await synchroniserDatesDossier(r.dossier_id);
     return true;
   } catch (err) {
-    toast(tr("Suppression impossible : {message}", { message: err.message }), true);
+    toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
     return false;
   }
 }
@@ -788,7 +789,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           apres(res);
         } catch (err) {
           if (nouvelEssaiNets) await enregistrerLie("reservations_nets", "reservation_id", r.id, nouvelEssaiNets).catch(() => {});
-          toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+          toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
         }
       },
     },
