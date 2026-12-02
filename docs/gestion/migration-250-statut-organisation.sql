@@ -96,7 +96,9 @@ declare
   cles text[] := (select array_agg(m[1]) from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z0-9_]+)''', 'g') m
     where c.conrelid = 'plateforme_reglages'::regclass and c.conname = 'plateforme_reglages_cle_check');
 begin
-  if cles is null then raise exception 'contrainte plateforme_reglages_cle_check introuvable ou illisible'; end if;
+  -- Sans contrainte (base d'un contrôle qui les retire toutes) : rien à étendre. Présente mais illisible : on s'arrête.
+  if not exists (select 1 from pg_constraint where conrelid = 'plateforme_reglages'::regclass and conname = 'plateforme_reglages_cle_check') then return; end if;
+  if cles is null then raise exception 'contrainte plateforme_reglages_cle_check illisible'; end if;
   if 'abonnement' = any (cles) then return; end if;
   alter table plateforme_reglages drop constraint plateforme_reglages_cle_check;
   execute format('alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (%s))',

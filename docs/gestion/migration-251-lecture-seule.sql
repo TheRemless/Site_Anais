@@ -158,9 +158,10 @@ begin
   return (select organisation_id from profils where user_id = auth.uid() and actif);
 end
 $$;
--- La même question pour les politiques du stockage. Sans organisation (compte en attente) : vrai, les autres droits décident.
+-- La même question pour les politiques du stockage, évaluée une fois par requête. Une session sans son second facteur : faux. Sans organisation
+-- (compte en attente) : vrai, les autres droits décident.
 create or replace function organisation_ecrit() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select not exists (select 1 from profils where user_id = auth.uid() and acces <> 'complet')
+  select coalesce((select p.acces = 'complet' and organisation_du_compte() is not null from profils p where p.user_id = auth.uid() and p.organisation_id is not null), true)
 $$;
 -- Les dossiers de fichiers (organisation et entreprises) qu'une administration suspendue télécharge encore. Vide pour tout autre compte : les
 -- politiques habituelles décident.
