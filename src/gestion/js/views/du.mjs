@@ -57,7 +57,7 @@ export function vueDu() {
                 detailPaiements(l)
               ),
               montantLigne(l),
-              ecrit && l.aNoter > 0 ? h("div", { class: "pp-gestes" }, boutonPayer(l, { apres: () => { fermer(); rafraichir(); }, nom: client })) : null,
+              ecrit && (l.aNoter > 0 || l.question) ? h("div", { class: "pp-gestes" }, boutonPayer(l, { apres: () => { fermer(); rafraichir(); }, nom: client })) : null,
             ];
             // Relecture R404-09 : la ligne entière coche la case (cible de 44 px au moins), l'étiquette de la case est le texte de la ligne.
             return h("li", { class: `pp-ligne ${l.etat}` }, cochable ? h("label", { class: "pp-choix", for: id }, contenu) : contenu);

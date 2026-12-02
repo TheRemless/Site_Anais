@@ -1,0 +1,32 @@
+// Une sortie en banque et le net noté payé d'un service : est-ce le même argent ? (code-review de la PR 462, 02.12.2026.)
+// Avant, l'écran prenait le PLUS GRAND des deux, comme si c'était toujours le même paiement. Net de 600, 250 notés en espèces, 350 sortis
+// en banque pour un autre versement : il comptait 350 payés, notait 100 de plus, puis proposait encore 250, soit 850 payés pour 600.
+// Logique pure, lue par ligneAPayer (paiements-partenaire-calc.mjs) et par le tableau du dû (operations-calc.mjs).
+//   `n.sorti_banque` : ce que la banque a sorti pour ce net (banque_nets_sortis, migration 217), toutes sorties confondues ;
+//   versements « banque » : les sorties déjà notées ici d'un geste (« Noter la sortie en banque »). Elles expliquent autant de la sortie ;
+//   le reste de la sortie (`attend`) est comparé à ce qui est noté à la main :
+//     * rien n'est noté à la main : la sortie EST un paiement, elle compte comme payée et se note d'un geste ;
+//     * elle a le montant d'un versement noté à la main, ou de leur total : c'est ce paiement, vu en banque. Rien n'attend ;
+//     * sinon on ne sait pas (`question`) : même paiement découpé autrement ou avec des frais, ou autre paiement. L'écran ne compte que le
+//       net noté et demande à la personne avant de laisser payer.
+import { arrondi } from "./calc.mjs";
+
+const nombre = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
+
+// Renvoie { montre (ce qui compte comme payé), attend (sortie que rien n'explique), question, le (date de la dernière sortie) }.
+export function sortieBanque(n) {
+  const paye = nombre(n && n.net_paye);
+  const sorti = nombre(n && n.sorti_banque);
+  const liste = Array.isArray(n && n.paye_versements) ? n.paye_versements.filter((v) => v && Number(v.montant) > 0) : [];
+  // Les versements ne font foi que si leur somme est le net payé (sinon : ancienne saisie, un seul paiement noté à la main).
+  const versements = liste.length && arrondi(liste.reduce((s, v) => s + Number(v.montant), 0)) === arrondi(paye) ? liste : paye > 0 ? [{ montant: paye, moyen: n.paye_moyen || null }] : [];
+  const banque = arrondi(versements.filter((v) => v.moyen === "banque").reduce((s, v) => s + Number(v.montant), 0));
+  const main = versements.filter((v) => v.moyen !== "banque").map((v) => arrondi(Number(v.montant)));
+  const totalMain = arrondi(main.reduce((s, m) => s + m, 0));
+  const attend = Math.max(0, arrondi(sorti - banque));
+  const le = attend ? (n && n.sorti_banque_le) || null : null;
+  if (!attend) return { montre: arrondi(paye), attend: 0, question: false, le: null };
+  if (!main.length) return { montre: arrondi(paye + attend), attend, question: false, le };
+  if (attend === totalMain || main.includes(attend)) return { montre: arrondi(paye), attend: 0, question: false, le: null };
+  return { montre: arrondi(paye), attend, question: true, le };
+}

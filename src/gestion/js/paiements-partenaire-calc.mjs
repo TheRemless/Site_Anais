@@ -6,6 +6,7 @@
 // Un service payé sur place n'est jamais ici : c'est le partenaire qui nous doit une commission (encaisser-calc.mjs).
 import { arrondi } from "./calc.mjs";
 import { REFUS_BASE, refusBase } from "./refus-paiement.mjs";
+import { sortieBanque } from "./sortie-banque-calc.mjs";
 
 export const NOTE_PAIEMENT_MAX = 200;
 
@@ -26,15 +27,22 @@ export function versementsDe(n) {
 // `horsDu` : le service ne compte plus dans le dû (annulé, dossier annulé, passé « sur place ») mais un net a été payé : rien ne reste à
 // payer, et la ligne se montre pour que l'argent sorti se voie (à se faire rendre).
 // Banque (migration 217, banque_nets_sortis, RB-02) : `n.sorti_banque` est ce que la banque a déjà sorti pour ce net (rapprochements
-// validés), `n.sorti_banque_le` la date de la dernière sortie. Le service est montré payé du PLUS GRAND du net noté payé et du montant
-// sorti en banque, jamais de leur somme : c'est le même argent, noté ou non. `paye` reste le net NOTÉ (c'est lui que la base compare à
-// « ce que j'ai vu ») ; `montre` est ce que l'écran affiche comme payé ; `sortiBanque` n'est rempli que si la banque prouve plus que le noté.
+// validés), `n.sorti_banque_le` la date de la dernière sortie. sortieBanque (sortie-banque-calc.mjs) dit ce que cette sortie vaut face au
+// net noté : `montre` est ce que l'écran affiche comme payé ; `sortiBanque` est la part de la sortie que rien de noté n'explique ;
+// `question` : un paiement est noté à la main d'un autre montant, on ne sait pas si c'est le même argent. L'écran ne compte alors que le
+// net noté et ne laisse rien payer sans une réponse (code-review de la PR 462). `paye` reste le net NOTÉ (c'est lui que la base compare
+// à « ce que j'ai vu »).
 export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const prevu = nombre(n && n.net_prevu);
   const paye = nombre(n && n.net_paye);
-  const sorti = nombre(n && n.sorti_banque) || 0;
-  const montre = Math.max(paye || 0, sorti);
+  const s = sortieBanque(n);
+  const montre = s.montre;
   const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - montre));
+  // La question ne se pose que s'il reste quelque chose à payer : sinon rien ne peut être payé en trop.
+  const question = s.question && reste > 0;
+  // Ce qui se note d'un geste : sans rien de noté à la main, la sortie plafonnée au net prévu ; quand la question se pose, la sortie
+  // ENTIÈRE (c'est un autre paiement), et seulement si elle tient dans le net prévu. Jamais la différence entre deux montants.
+  const aNoter = horsDu || prevu === null || !s.attend ? 0 : s.question ? (question && arrondi((paye || 0) + s.attend) <= prevu ? s.attend : 0) : Math.max(0, arrondi(Math.min(s.attend, prevu - (paye || 0))));
   const etat = horsDu ? "paye" : prevu === null ? (montre ? "paye" : "sans_net") : reste === 0 ? (montre || prevu > 0 ? "paye" : "rien") : montre ? "partiel" : "a_payer";
   // Payé au-delà du net prévu, ou payé sans net prévu (relecture R404-03) : cet argent ne réduit le reste d'aucun autre service, il se
   // montre à part pour ne pas disparaître.
@@ -42,11 +50,11 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const sansPrevu = !horsDu && prevu === null && paye ? arrondi(paye) : 0;
   return {
     reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, montre: arrondi(montre), reste, etat, horsDu, trop, sansPrevu,
-    sortiBanque: sorti > (paye || 0) ? arrondi(sorti) : 0, sortiLe: sorti > (paye || 0) ? (n && n.sorti_banque_le) || null : null,
-    // Relecture R404-19 : quand la banque prouve plus que ce qui est noté, cette sortie se NOTE d'abord (`aNoter`, plafonnée au net
-    // prévu), puis le solde se paie. Sans cela l'écran déduisait la sortie du reste affiché, la base ne recevait que le montant payé, et
-    // une fois le solde payé l'écran réclamait encore la part déjà sortie : le partenaire pouvait être payé deux fois.
-    aNoter: horsDu || prevu === null || !(sorti > (paye || 0)) ? 0 : Math.max(0, arrondi(Math.min(sorti, prevu) - (paye || 0))),
+    sortiBanque: horsDu ? 0 : s.attend, sortiLe: horsDu ? null : s.le,
+    // Relecture R404-19 : une sortie que rien de noté n'explique se NOTE d'abord (`aNoter`), puis le solde se paie. Sans cela l'écran
+    // déduisait la sortie du reste affiché, la base ne recevait que le montant payé, et une fois le solde payé l'écran réclamait encore
+    // la part déjà sortie : le partenaire pouvait être payé deux fois.
+    aNoter, question,
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsDe(n),
   };
 }
@@ -59,9 +67,13 @@ export const netAvecBanque = (n, sortis) => {
   return s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
 };
 
-// Un service se paie par la fenêtre quand il reste quelque chose ET qu'aucune sortie en banque n'attend d'être notée (R404-19).
-export const payable = (l) => !!l && l.reste > 0 && !(l.aNoter > 0);
-// Ce que l'écran envoie pour noter une sortie vue en banque : la différence, à la date de la sortie, « vu » = le net noté.
+// Un service se paie par la fenêtre quand il reste quelque chose ET qu'aucune sortie en banque n'attend d'être notée (R404-19) ni
+// d'être départagée d'un paiement noté à la main (`question`).
+export const payable = (l) => !!l && l.reste > 0 && !(l.aNoter > 0) && !l.question;
+// La personne a répondu « c'est déjà noté » : la ligne se paie comme si la sortie n'attendait pas. La réponse ne s'enregistre pas (la
+// base n'a pas de colonne pour elle avant la migration 255) : la question revient tant qu'il reste quelque chose à payer.
+export const dejaNote = (l) => ({ ...l, aNoter: 0, question: false });
+// Ce que l'écran envoie pour noter une sortie vue en banque : `aNoter`, à la date de la sortie, « vu » = le net noté.
 export const noterSortie = (l, lot, ajd) => ({ lignes: [{ reservation_id: l.reservation.id, vu: l.paye, montant: l.aNoter }], lot, date: l.sortiLe && (!ajd || l.sortiLe <= ajd) ? l.sortiLe : ajd, moyen: "banque", note: null });
 
 // Compte pour le dû : pas annulé, pas payé sur place. `ecartees` : les dossiers annulés.
@@ -90,7 +102,7 @@ export function aPayerDuDossier(reservations, netDe, { dossierAnnule = false } =
 // Renvoie null ou { champ: "montant" | "date" | "note", code }.
 export function erreurPaiement(lignes, { montant = null, date = "", note = "" } = {}, ajd = "") {
   if (!lignes || !lignes.length || lignes.some((l) => !(l.reste > 0))) return { champ: "montant", code: "rien" };
-  if (lignes.some((l) => l.aNoter > 0)) return { champ: "montant", code: "sortie" };
+  if (lignes.some((l) => l.aNoter > 0 || l.question)) return { champ: "montant", code: "sortie" };
   if (lignes.length === 1) {
     if (montant === null || montant === undefined || Number.isNaN(Number(montant))) return { champ: "montant", code: "vide" };
     // Après arrondi (relecture R404-04) : 0,004 n'est pas un paiement, il écrivait un versement de 0 et effaçait la référence du vrai.
