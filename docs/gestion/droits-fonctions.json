@@ -110,6 +110,7 @@
   "banque_depenses_mois(uuid,date,date)": [
    "authenticated"
   ],
+  "banque_devise_fiche(text,uuid)": [],
   "banque_ignorer(uuid,text)": [
    "authenticated"
   ],
@@ -130,6 +131,9 @@
    "authenticated"
   ],
   "banque_mouvements_masques()": [
+   "authenticated"
+  ],
+  "banque_nets_sortis(uuid)": [
    "authenticated"
   ],
   "banque_peut(uuid,text)": [
