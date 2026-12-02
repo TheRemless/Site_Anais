@@ -806,12 +806,12 @@ function statutPersonne(p, attente) {
   if (etatA === "valable") return { a, texte: tr("Invitation en attente"), detail: tr("Envoyée le {date}, valable jusqu'au {fin} à {heure}.", { date: formatDate(a.envoye_le), fin: formatDate(a.expire_le), heure: formatHeure(a.expire_le) }) };
   return { a, texte: tr("Invitation en attente"), detail: a.envoye_le ? tr("Envoyée le {date}.", { date: formatDate(a.envoye_le) }) : null };
 }
-// Renvoyer : un nouveau lien remplace le précédent. Annuler : le compte jamais ouvert est retiré, ses accès avec lui.
+// Renvoyer : un nouveau lien remplace le précédent. Message et aide d'une invitation (R398-03) : le lien reste un lien de mot de passe côté serveur. Annuler : le compte jamais ouvert est retiré, ses accès avec lui.
 async function renvoyerInvitation(p, rafraichir) {
   const r = await invitation({ action: "lien_mot_de_passe", user_id: p.user_id });
   if (r.erreur) return toast(tr(messageInvitation(r.erreur)), true);
   rafraichir();
-  lienModal({ titre: tr("Nouveau lien pour {nom}", { nom: p.nom || p.email }), intro: tr("Envoyez ce message à {nom}. Il remplace le lien précédent, qui ne marche plus.", { nom: p.nom || p.email }), lien: r.lien, email: p.email, nom: p.nom || "", langue: p.langue, type: "recovery", expire: r.expire_le });
+  lienModal({ titre: tr("Nouveau lien pour {nom}", { nom: p.nom || p.email }), intro: tr("Envoyez ce message à {nom}. Il remplace le lien précédent, qui ne marche plus.", { nom: p.nom || p.email }), lien: r.lien, email: p.email, nom: p.nom || "", langue: p.langue, type: "invite", expire: r.expire_le });
 }
 async function annulerInvitation(p, rafraichir) {
   if (!(await confirmer(tr("Annuler l'invitation de {nom} ? Le lien envoyé ne marchera plus et le compte, jamais ouvert, est retiré.", { nom: p.nom || p.email }), tr("Annuler l'invitation"), true, tr("Garder l'invitation")))) return;
