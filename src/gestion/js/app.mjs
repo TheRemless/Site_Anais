@@ -1252,16 +1252,18 @@ document.addEventListener("keydown", (e) => {
 // le bouton retour demande d'abord ; « Rester » remet l'adresse de l'écran ouvert sans le redessiner.
 async function peutQuitter() {
   if (!etat.garde || !etat.garde()) return true;
-  const ok = await confirmer(tr("Les réglages modifiés ne sont pas enregistrés. Quitter sans enregistrer ?"), tr("Quitter sans enregistrer"), true, tr("Rester"));
+  const ok = await confirmer(etat.garde.message ? tr(etat.garde.message) : tr("Les réglages modifiés ne sont pas enregistrés. Quitter sans enregistrer ?"), tr("Quitter sans enregistrer"), true, tr("Rester"));
   if (ok) etat.garde = null;
   return ok;
 }
 let retourEnCours = false;
 window.addEventListener("hashchange", async () => {
   if (retourEnCours) return void (retourEnCours = false);
-  if (etat.garde && derniereVue && location.hash !== derniereVue && !(await peutQuitter())) {
+  // Un écran qui change son adresse sans se redessiner (Banque : mois, compte) donne l'adresse à jour.
+  const ici = etat.garde && etat.garde.adresse ? etat.garde.adresse() : derniereVue;
+  if (etat.garde && derniereVue && location.hash !== ici && !(await peutQuitter())) {
     retourEnCours = true;
-    location.replace(derniereVue);
+    location.replace(ici);
     return;
   }
   etat.garde = null;
