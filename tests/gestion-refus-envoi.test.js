@@ -63,9 +63,9 @@ test("écrans : motif affiché, texte modifiable, « Envoyer quand même » seul
   // V12 : le motif en clair, le message modifiable, « Envoyer quand même » seulement pour le texte refusé tel quel.
   assert.match(soir, /const motif = motifRefusEnvoi\(res, \{ texte: envoye,/);
   assert.match(soir, /editable: code === "contenu_interne" \|\| code === "montant_a_confirmer"/);
-  assert.match(soir, /if \(e\.etat === "echec" && e\.confirmer && edition\) \{/);
-  assert.match(soir, /if \(edition\.value\.trim\(\) !== e\.refuse\) return;/);
-  assert.match(soir, /edition\.addEventListener\("input", \(\) => \(encore\.hidden = edition\.value\.trim\(\) !== e\.refuse\)\);/);
+  assert.match(soir, /if \(e\.etat === "echec" && e\.confirmer && \(edition \|\| x\.envoi\.genre === "voucher"\)\) \{/);
+  assert.match(soir, /if \(edition && edition\.value\.trim\(\) !== e\.refuse\) return;/);
+  assert.match(soir, /if \(edition\) edition\.addEventListener\("input", \(\) => \(encore\.hidden = edition\.value\.trim\(\) !== e\.refuse\)\);/);
   assert.match(soir, /envoyerDirect\(x, \{ texte: e\.refuse, confirmes: e\.confirmer \}\)/);
   const exc = lire("src/gestion/js/views/proposer-excursion.mjs");
   assert.match(exc, /motif = motifRefusEnvoi\(res, \{ texte,/);
