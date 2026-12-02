@@ -410,8 +410,8 @@ test("fonction « agent » : lecture avec la session de la personne, jamais avec
   assert.match(bloc, /sb\.rpc\("whatsapp_admin", \{ e: entiteId \}\)/);
   assert.doesNotMatch(bloc, /whatsapp_lit/);
   // Lot L10 : l'entreprise active du numéro lue dans whatsapp_compte_entites avec la session, seconde barrière après whatsapp_admin.
-  assert.match(bloc, /from\("whatsapp_compte_entites"\)\.select\("entite_id"\)\.eq\("entite_id", entiteId\)/);
-  assert.match(bloc, /whatsappPermis\(\{ admin: adminWa\.data === true, duNumero \}\)/);
+  assert.match(lireFichier("supabase/functions/agent/index.ts"), /sb\.from\("whatsapp_compte_entites"\)\.select\("entite_id"\)\.eq\("entite_id", entiteId\)\.limit\(1\)/);
+  assert.match(bloc, /whatsappPermis\(\{ admin: adminWa\.data === true, duNumero: duNumeroActif \}\)/);
   assert.match(bloc, /sb\.rpc\("whatsapp_rechercher"/);
   assert.match(bloc, /\.neq\("reponses", "jamais"\)/);
   assert.match(bloc, /conv\.reponses === "jamais"\) return \{ conversation: conv, messages: \[\] \}/, "les messages d'un contact personnel ne sont pas même lus");

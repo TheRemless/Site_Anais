@@ -535,7 +535,7 @@
    "slug écrit": 1
   },
   "src/gestion/js/excursion-proposee-calc.mjs": {
-   "slug écrit": 6
+   "slug écrit": 4
   },
   "src/gestion/js/groupe.mjs": {
    "slug écrit": 1
@@ -569,7 +569,7 @@
    "slug écrit": 1
   },
   "src/gestion/js/telephone-carte-calc.mjs": {
-   "slug écrit": 7
+   "slug écrit": 1
   },
   "src/gestion/js/textes-thai.mjs": {
    "slug écrit": 3
@@ -645,7 +645,7 @@
    "slug écrit": 1
   },
   "src/gestion/js/views/whatsapp.mjs": {
-   "slug écrit": 3
+   "slug écrit": 1
   },
   "src/gestion/js/voucher-rapide-calc.mjs": {
    "slug écrit": 2
@@ -673,9 +673,6 @@
    "slug écrit": 4
   },
   "supabase/functions/agent/vouchers.js": {
-   "slug écrit": 2
-  },
-  "supabase/functions/agent/whatsapp.js": {
    "slug écrit": 2
   },
   "supabase/functions/ameliorations/calc.js": {

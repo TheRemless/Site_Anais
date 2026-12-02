@@ -52,6 +52,7 @@ import { requete, conversationCorrespond, morceaux, extrait, resultatsMessages, 
 import { ACCEPTE, natureFichier, doitReduire, dimensionsReduites, legendeTropLongue, tailleLisible, premierFichier, ERREURS_PIECE, IMAGE_MAX_OCTETS } from "../whatsapp-piece-calc.mjs";
 import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
 import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
+import { estTaxi } from "../taxi-calc.mjs";
 
 let filtre = null;
 // Après un geste (ranger, ignorer, envoyer, changer de filtre) ou une minuterie : l'écran se met à jour sur place s'il montre toujours la même
@@ -679,7 +680,8 @@ function blocFaits(c, prop) {
   const dossier = dossierPourFaits({ conv: c, client, dossiers: (etat.brut.dossiers || []).filter(dansBoite), reservations: etat.brut.reservations || [], aujourdhui: aujourdhui() });
   // Le reste à payer d'un dossier de l'autre entreprise aussi (répondre de n'importe où), avec les droits de cette entreprise.
   const r = dossier ? resumeDossierDans(dossier.id) : null;
-  const taxi = !!dossier && marqueEntite(entite(dossier.entite_id)) === "taxi";
+  // Lot L10 : le métier de l'entreprise du dossier (réglage « fonctionnement »), plus son slug.
+  const taxi = !!dossier && estTaxi(reglagesDe(dossier.entite_id));
   const brutes = faitsClient({ dossier, reservations: etat.brut.reservations || [], resume: r, aujourdhui: aujourdhui(), taxi, jour: jourCourt, montant: (n, d) => formatMontant(n, d || undefined), intervalle: (a, b) => tr("{debut} au {fin}", { debut: a, fin: b }) });
   // « Demander à l'assistant » n'est plus ici (WA-20) : le bouton « Assistant » de l'en-tête est la seule porte.
   const actions = actionsDossier(c, prop, dossier);
@@ -1003,7 +1005,7 @@ function cartePaiement(c) {
   const ici = boiteDe(c.entite_id);
   const dossier = ici ? dossierDe(c) : null;
   const droits = ici ? permissionsDe(c.entite_id) : [];
-  const peutNoter = !!dossier && droits.includes("paiements.ecrire") && droits.includes("finances.voir") && marqueEntite(entite(c.entite_id)) !== "taxi";
+  const peutNoter = !!dossier && droits.includes("paiements.ecrire") && droits.includes("finances.voir") && !estTaxi(reglagesDe(c.entite_id));
   const ignorer = async (e) => {
     e.currentTarget.disabled = true;
     try {

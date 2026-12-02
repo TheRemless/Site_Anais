@@ -211,7 +211,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     return new Response(`${JSON.stringify({ t: "arret", ...corps })}\n${JSON.stringify({ t: "fin", statut: "arret_demande" })}\n`, { headers: { ...entetes(req, "application/x-ndjson; charset=utf-8"), "Cache-Control": "no-store" } });
   }
 
-  const [regl, perms, echanges, mois, ent, budget, editriceLue] = await Promise.all([
+  const [regl, perms, echanges, mois, ent, budget, editriceLue, numeroLu] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
     contexteJourLu.then(({ c, erreur }) => (c ? admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("usage", "agent").gte("cree_le", debutJourOrganisation(c)) : { count: null, error: { message: `contexte : ${erreur}` } })),
@@ -221,8 +221,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     // Le plafond réglé par Jérémy (migration 54) ; sans la table, le secret AGENT_PLAFOND_MOIS_USD, sinon 50 $.
     admin.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
     // L'organisation éditrice (editrice.js, AS-01) : une lecture, organisation_editrice() de la 156 (R372-12).
-    lireOrganisationEditrice(admin),
+    lireOrganisationEditrice(admin),,
+    // Lot L10 : l'entreprise active est-elle servie par le numéro WhatsApp (whatsapp_compte_entites, avec la session) ? Lu une fois ici.
+    sb.from("whatsapp_compte_entites").select("entite_id").eq("entite_id", entiteId).limit(1)
   ]);
+  const duNumeroActif = !numeroLu.error && (numeroLu.data || []).length > 0;
   if (regl.error || perms.error || echanges.error || mois.error) return json({ erreur: "base" }, 500);
   if (ent.error) console.error("agent : entreprise", ent.error.message);
   const reglages = regl.data ? regl.data.valeur : null;
@@ -389,7 +392,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       if (!w.error) waLue = w.data || null;
       // Relecture de la PR 355 : elle ne sert à écrire (numéro sur la carte, consigne apporteur) que dans l'entreprise de l'Assistant, ou à
       // trier chez Secret et Taxi, comme la conversation jointe.
-      const dansEntreprise = !!w.data && conversationDansEntreprise(w.data, entiteId, ent.data?.slug || "");
+      // Lot L10 : l'Assistant est-il celui d'une entreprise du numéro (lu une fois en tête, duNumeroActif) ?
+      const dansEntreprise = !!w.data && conversationDansEntreprise(w.data, entiteId, duNumeroActif);
       if (!w.error && dansEntreprise && !peutLiee.error && peutLiee.data === true) waLiee = w.data;
       // Rangée ailleurs depuis : ni consigne apporteur ni numéro ici, et aucune carte de dossier (contre-relecture de la PR 355).
       // En espace unifié, un client rangé dans l'autre entreprise de la paire ne bloque rien (cartesRefuseesAutreEntreprise).
@@ -823,10 +827,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (ent.data && ENTREPRISES_UNIFIEES.includes(ent.data.slug) && orgWa) {
     const adminWa = await sb.rpc("whatsapp_admin", { e: entiteId });
     if (adminWa.error) console.error("agent : whatsapp_admin", adminWa.error.message);
-    // Lot L10 : l'entreprise active est-elle servie par le numéro (whatsapp_compte_entites, lue avec la session) ? Lecture en échec : non.
-    const numeroWa = await sb.from("whatsapp_compte_entites").select("entite_id").eq("entite_id", entiteId).limit(1);
-    const duNumero = !numeroWa.error && (numeroWa.data || []).length > 0;
-    if (!adminWa.error && whatsappPermis({ admin: adminWa.data === true, duNumero })) {
+    // Lot L10 : l'entreprise active est-elle servie par le numéro (lu une fois en tête) ? Lecture en échec : non.
+    if (!adminWa.error && whatsappPermis({ admin: adminWa.data === true, duNumero: duNumeroActif })) {
       const entitesWa = (await lire(sb.from("entites").select("id, slug").eq("organisation_id", orgWa).in("slug", ENTREPRISES_UNIFIEES), "entites")) as { id: string; slug: string }[];
       const idsWa = entitesWa.map((e) => e.id);
       const COL_CONV = "id, created_at, organisation_id, telephone, nom, entite_id, client_id, dossier_id, dernier_message_le, dernier_sens, non_lus, reponses, tri, paiement_signale, promesse_le";
