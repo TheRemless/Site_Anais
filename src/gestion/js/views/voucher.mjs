@@ -147,6 +147,18 @@ function empreinteDuDossier(d) {
   };
 }
 
+// Les textes de ce voucher (déjà parti, dans la même langue) qui ont changé dans les réglages depuis son envoi : un voucher envoyé garde ses textes, le bouton
+// « Renvoyer avec les textes à jour » (voucher-envoi.mjs) les remplace par ceux d'aujourd'hui. Vide : rien à proposer.
+export function textesPerimes(x, regl = reglages()) {
+  const r = x.reservation;
+  const src = sourcesVoucher(r, x.prestation || null);
+  const langue = langueDeLaReservation(r, regl);
+  if (!src.textes || src.langue !== langue) return [];
+  const booking = estBookingConfirmation(r, x.type, regl);
+  const actuels = { ...textesFiges(textesVoucher(regl, langue), booking), ...(booking ? {} : textesDeFin(regl, langue)) };
+  return L.clesDifferentes(src.textes, actuels);
+}
+
 // La trace à poser sur la réservation quand son voucher part (premier envoi ou renvoi) : `x` vient de vouchersDuDossier.
 export function figerVoucher(x, date = aujourdhui()) {
   const r = etat.db.reservations.find((y) => y.id === x.reservation.id) || x.reservation;

@@ -191,3 +191,6 @@ export function rolesTexte(texte, langue = "en") {
 }
 // Les heures d'un horaire écrit dans le catalogue (« 08:00 - 15:30 (departure 09:00) ») dans la langue du voucher.
 export const heuresDansTexte = (texte, langue = "en") => String(texte || "").replace(/\b(\d{1,2}):(\d{2})\b/g, (m) => heureBooking(m, langue));
+
+// Les clés dont le texte figé à l'envoi n'est plus celui d'aujourd'hui (V3) : sert au bouton « Renvoyer avec les textes à jour ».
+export const clesDifferentes = (figes, actuels) => Object.keys(figes || {}).filter((k) => k in (actuels || {}) && typeof figes[k] === "string" && figes[k] !== actuels[k]);

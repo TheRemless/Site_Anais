@@ -465,3 +465,32 @@ test("R447-21 : le nom d'une langue dans une phrase de l'écran n'est jamais « 
   assert.equal(L.nomDansPhrase("fr", "en"), "French");
   assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /nomDansPhrase\(code, langueActive\(\)\)/);
 });
+
+test("« Renvoyer avec les textes à jour » : proposé seulement quand les textes figés diffèrent des textes d'aujourd'hui, et ne retire que les textes figés", async () => {
+  const { textesPerimes } = await import("../src/gestion/js/views/voucher.mjs");
+  assert.deepEqual(L.clesDifferentes({ a: "x", b: "y", c: 3 }, { a: "x", b: "z" }), ["b"]);
+  assert.deepEqual(L.clesDifferentes(null, {}), []);
+  const cas = CAS.find(([n]) => n === "secret-bateau-join-around-parc");
+  const [, , r, type, prestation] = cas;
+  const regl = (textes) => ({ ...SECRET, voucher: { ...SECRET.voucher, ...(textes ? { textes } : {}) } });
+  const figes = (rg) => Object.fromEntries(Object.keys(TABLES.en).map((k) => [k, textesVoucher(rg, "en")(k)]));
+  const x = (rg, details) => ({ reservation: { ...r, details: { ...r.details, ...details } }, prestation, type });
+  const envoye = (rg) => ({ voucher_fige: { le: "2026-12-01", valeurs: { langue: "en", prestation, trajet: null, partenaire: null, textes: { ...figes(rg), merci: "Thank you." } } } });
+  const avant = regl(null);
+  // Rien n'a changé depuis l'envoi : pas de bouton. Le jeu par défaut garde « Thank you for booking… » : on fige le même texte de fin.
+  const memes = { voucher_fige: { le: "2026-12-01", valeurs: { langue: "en", prestation, trajet: null, partenaire: null, textes: { ...figes(avant), merci: TABLES.en.merci, merci_transfert: TABLES.en.merci, note_transfert: "" } } } };
+  assert.deepEqual(textesPerimes(x(avant, memes), avant), []);
+  // Un texte corrigé depuis dans les réglages : le bouton est proposé, avec la clé concernée.
+  const apres = regl({ titre_bateau: "Island Tour Voucher" });
+  assert.deepEqual(textesPerimes(x(apres, memes), apres), ["titre_bateau"]);
+  // Un voucher jamais parti ou parti avant le lot (sans textes figés) : rien à proposer, il se lit déjà à jour.
+  assert.deepEqual(textesPerimes(x(apres, {}), apres), []);
+  assert.deepEqual(textesPerimes(x(apres, { voucher_fige: { le: "2026-12-01", valeurs: {} } }), apres), []);
+  // Après le geste (textes figés retirés, le reste gardé), le voucher se lit à jour sans toucher à la langue figée.
+  const { textes, ...valeurs } = memes.voucher_fige.valeurs;
+  const retire = { voucher_fige: { ...memes.voucher_fige, valeurs } };
+  assert.deepEqual(textesPerimes(x(apres, retire), apres), []);
+  assert.match(texte(instantane([[cas[0], apres, { ...r, details: { ...r.details, ...retire } }, type, prestation, cas[5], null]])[cas[0]].html), /Island Tour Voucher/);
+  assert.match(texte(instantane([[cas[0], apres, { ...r, details: { ...r.details, ...memes } }, type, prestation, cas[5], null]])[cas[0]].html), /Boat Tour Voucher/, "sans le geste, le voucher envoyé garde ses textes");
+  assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /const \{ textes, \.\.\.valeurs \} = fige\.valeurs;/, "ne retire que les textes figés");
+});
