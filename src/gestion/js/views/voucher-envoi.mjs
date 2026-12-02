@@ -197,6 +197,11 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
       fichier = null;
       fichiersTous = null;
       apercu.replaceChildren(h("p", { class: "erreur-form", role: "alert" }, tr("Ce service n'existe plus ou n'a plus de voucher : fermez cette fenêtre et rouvrez le dossier.")));
+      // Plus d'image, donc plus de bouton d'envoi, de copie ni d'enregistrement : la zone d'actions se vide avec l'image (R447-30).
+      actions.replaceChildren();
+      aide.textContent = "";
+      choixLangue.disabled = true;
+      blocTextes.hidden = true;
       return false;
     }
     Object.assign(x, moi);

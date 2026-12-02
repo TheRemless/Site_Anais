@@ -565,3 +565,8 @@ test("R447-24 : le bandeau suit la langue et le choix « textes à jour » ne su
   assert.match(src, /majLangue\(\);\n    \/\/ Le bandeau[^\n]*\n    confirmerTextes = false;\n    majTextes\(\);/);
   assert.match(src, /textesAJour = false;\n      if \(relireVoucher\(\)\) fabriquer\(\);/);
 });
+
+test("R447-30 : service disparu pendant que la fenêtre est ouverte, plus aucun bouton d'envoi derrière le message", () => {
+  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.match(src, /Ce service n'existe plus ou n'a plus de voucher[\s\S]{0,300}actions\.replaceChildren\(\);\n      aide\.textContent = "";\n      choixLangue\.disabled = true;\n      blocTextes\.hidden = true;\n      return false;/);
+});
