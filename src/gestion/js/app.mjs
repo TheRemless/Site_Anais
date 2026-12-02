@@ -83,6 +83,35 @@ const ROUTES = [
   [/^#\/champs$/, "champs", vers(() => import("./views/champs.mjs"), "vueChamps")],
 ];
 
+// Le code d'un écran pas encore ouvert demande un aller-retour ou plus : au-delà de 150 ms, l'écran passe par un squelette d'au moins 400 ms. Deux
+// avances (02.12.2026), sans rien afficher ni lire dans la base : un lien du menu touché ou survolé charge l'écran qu'il ouvre ; et une fois
+// l'accueil en place et la page au repos, les écrans des onglets du téléphone (ouverts chaque jour) se chargent l'un après l'autre, une fois par
+// version publiée. Jamais en mode économie de données, ni hors connexion. Un échec ne dit rien : l'écran se charge à son ouverture, comme avant.
+const chargerRoute = (hash) => {
+  const r = ROUTES.find(([re]) => re.test(hash));
+  return r && r[2].charge ? r[2].charge().catch(() => {}) : Promise.resolve();
+};
+let ouvertures = 0;
+const lignePermet = () => navigator.onLine !== false && !(navigator.connection && navigator.connection.saveData);
+for (const type of ["pointerdown", "pointerover"]) document.addEventListener(type, (e) => {
+  if (type === "pointerover" && e.pointerType !== "mouse") return;
+  const a = e.target && e.target.closest && e.target.closest('a[href^="#/"]');
+  if (a && lignePermet()) chargerRoute(a.getAttribute("href"));
+}, { capture: true, passive: true });
+function chargerEcransDesOnglets() {
+  if (!lignePermet() || !etat.session || !etat.db || ecranVoucherSeul()) return;
+  // « #/dossier/x » : la fiche d'un dossier, ouverte depuis la liste des dossiers et l'accueil.
+  const suite = [...ongletsMobiles().map((cle) => (tousEcrans().find((e) => e.cle === cle) || {}).href).filter(Boolean), "#/dossier/x", "#/reservations", "#/clients"];
+  const repos = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 5000 }) : (f) => setTimeout(f, 300);
+  // Un écran demandé passe devant : rien d'autre ne se télécharge pendant qu'il s'ouvre.
+  const suivant = () => {
+    if (!suite.length || document.visibilityState !== "visible") return;
+    if (ouvertures) return void setTimeout(suivant, 1000);
+    repos(() => chargerRoute(suite.shift()).then(suivant));
+  };
+  setTimeout(suivant, 1500);
+}
+
 const racine = document.getElementById("app");
 let derniereVue = null;
 
@@ -1108,6 +1137,7 @@ async function afficher() {
   const { delai, min } = lireDureesSquelette();
   let montreA = null;
   const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && (principal.replaceChildren(squelette(4)), (montreA = performance.now())), delai) : null;
+  ouvertures++;
   try {
     noeud = await vue(...hash.match(re).slice(1));
     // Une navigation plus récente a pris le relais pendant le chargement : on abandonne celle-ci.
@@ -1118,6 +1148,7 @@ async function afficher() {
     if (rechargerSiFichierDisparu(err && err.message)) return;
     noeud = h("div", { class: "vide" }, h("h1", null, tr("Cet écran n'a pas pu s'afficher")), h("p", null, err.message), h("a", { href: "#/" }, tr("Retour à l'accueil")));
   } finally {
+    ouvertures--;
     clearTimeout(attente);
   }
   const reste = resteSquelette({ montreA, maintenant: performance.now(), min });
@@ -1666,6 +1697,7 @@ init()
   .then(surveillerVersion)
   .then(surveillerDonnees)
   .then(installerTirer)
+  .then(chargerEcransDesOnglets)
   .catch((err) => {
     console.error(err);
     // Page ouverte avant une mise en ligne : le module de connexion à la base (store-supabase-….js) n'existe plus sous son ancien nom. Rien
