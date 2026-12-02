@@ -356,15 +356,15 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   ]);
   const netDe = (r) => netAvecBanque(b.netDe(r), sortis);
   const l = (id) => ligneAPayer(b.reservations.find((r) => r.id === id), netDe(b.reservations.find((r) => r.id === id)));
-  assert.deepEqual([l("m1").montre, l("m1").reste, l("m1").etat, l("m1").sortiBanque, l("m1").sortiLe, l("m1").paye], [250, 350, "partiel", 350, "2026-11-30", 250], "noté 250, sorti 350 d'un autre montant : même argent ou non ? l'écran ne compte que le noté, jamais 600 d'office ; « vu » reste le noté");
-  assert.deepEqual([l("m1").question, payable(l("m1"))], [true, false], "et rien ne se paie sans une réponse");
+  assert.deepEqual([l("m1").montre, l("m1").reste, l("m1").etat, l("m1").sortiBanque, l("m1").sortiLe, l("m1").paye], [350, 250, "partiel", 350, "2026-11-30", 250], "noté 250, sorti 350 : payé 350, pas 600 ; « vu » reste le noté");
+  assert.deepEqual([l("m1").question, payable(l("m1")), l("m1").ouiNote, l("m1").nonNote], [true, false, 100, 350], "mais rien ne se paie sans dire si les 250 font partie des 350 : oui, 100 manquent ; non, 350 s'ajoutent");
   assert.deepEqual([l("b1").montre, l("b1").reste, l("b1").etat, l("b1").sortiBanque], [600, 0, "paye", 350], "noté 600, sorti 350 : payé 600, la sortie se montre");
-  assert.equal(l("b1").question, false, "rien ne reste à payer : aucune question à poser");
+  assert.deepEqual([l("b1").question, l("b1").ouiNote, l("b1").nonNote, payable(l("b1"))], [true, 0, 0, false], "rien à noter ni à payer, quelle que soit la réponse");
   assert.deepEqual([l("b2").montre, l("b2").reste, l("b2").etat, l("b2").sortiBanque, l("b2").paye], [600, 0, "paye", 600, 0], "rien de noté, sorti 600 : payé, plus de bouton Payer");
   assert.deepEqual([l("b3").montre, l("b3").reste, l("b3").etat, l("b3").sortiBanque], [0, 600, "a_payer", 0], "aucune sortie : comme avant");
   // La ligne du dû : payé = somme des plus grands, reste par service, et ce que la banque prouve au-delà du noté.
   const g = duParPartenaire(b.reservations.filter((r) => ["m1", "b1", "b2"].includes(r.id)), netDe)[0];
-  assert.deepEqual([g.net_prevu, g.net_paye, g.reste, g.sorti_banque], [1800, 1450, 350, 1300], "250 et 600 notés, 600 sortis sans rien de noté : 1 450 payés, 350 restent ; sorties que rien de noté n'explique : 350 + 350 + 600");
+  assert.deepEqual([g.net_prevu, g.net_paye, g.reste, g.sorti_banque], [1800, 1550, 250, 1300], "350 + 600 + 600 payés, 250 restent ; sorties que rien de noté n'explique : 350 + 350 + 600");
   // Deux entreprises : seuls les nets de la liste rendue pour CETTE entreprise sont touchés ; une sortie d'ailleurs ne colle à rien.
   assert.equal(netAvecBanque({ id: "net-x", net_prevu: 100 }, sortis).sorti_banque, undefined);
   // Fonction absente, agence sans Banque, démonstration : liste vide, rien ne change.
@@ -410,70 +410,102 @@ test("R404-19 : une sortie en banque non notée se note d'abord, puis le solde s
   assert.deepEqual([du.aPayer.map((x) => x.reservation.id), du.aNoter.map((x) => x.reservation.id), totalAPayer(du.aPayer)], [["b2"], ["b1"], 400], "fenêtre 400, enregistré 400 (avant : fenêtre 750, enregistré 1 000)");
   // La banque prouve plus que le net prévu, ou le net prévu manque : on ne note jamais au-delà du net prévu.
   const plus = ligneAPayer({ id: "x", partenaire_id: "p", statut: "confirme" }, { id: "n", net_prevu: 600, net_paye: 100, sorti_banque: 900 });
-  assert.deepEqual([plus.aNoter, plus.reste, plus.question], [0, 500, true], "100 notés à la main, 900 sortis : la sortie entière dépasserait le net prévu, elle ne se note pas d'un geste");
+  assert.deepEqual([plus.aNoter, plus.reste, plus.question, plus.ouiNote, plus.nonNote], [0, 0, true, 500, 0], "100 notés à la main, 900 sortis : rien à payer ; « oui » note jusqu'au net prévu, « en plus » dépasserait et n'est pas offert");
   const seule = ligneAPayer({ id: "x", partenaire_id: "p", statut: "confirme" }, { id: "n", net_prevu: 600, sorti_banque: 900 });
   assert.deepEqual([seule.aNoter, seule.reste, seule.question], [600, 0, false], "rien de noté, 900 sortis : on note au plus le net prévu");
   assert.equal(ligneAPayer({ id: "x", partenaire_id: "p", statut: "confirme" }, { id: "n", net_prevu: null, sorti_banque: 300 }).aNoter, 0);
   // Date de la sortie dans le futur (fuseau) ou absente : le jour de l'organisation.
   assert.equal(noterSortie({ reservation: { id: "x" }, paye: 0, aNoter: 10, sortiLe: null }, "L", AJD).date, AJD);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(vue, /await payerNets\(noterSortie\(l, uid\(\), jourLocal\(\)\)\);/);
   assert.match(lire("src/gestion/js/views/du.mjs"), /new Set\(lignes\.filter\(payable\)\.map/);
 });
 
-test("code-review de la PR 462 : un paiement noté à la main et une sortie d'un autre montant ne sont plus pris pour le même argent", () => {
+test("code-review de la PR 462 et R462-01 : un paiement noté à la main face à une sortie d'un autre montant, aucune réponse ne fait payer en trop", () => {
   const cas = (net, sorti) => {
     const b = jeu();
     b.table.m1 = { id: "net-m1", ...net };
     const sortis = sortisParNet(sorti ? [{ net_id: "net-m1", montant: sorti, dernier: "2026-11-28" }] : []);
     const ligne = () => ligneAPayer(b.reservations.find((r) => r.id === "m1"), netAvecBanque(b.netDe(b.reservations.find((r) => r.id === "m1")), sortis));
-    return { b, ligne };
+    const noter = (montant) => b.appliquer(ecrituresPaiement(noterSortie(ligne(), "SORTIE", AJD, montant), outils(b)));
+    const solder = () => b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1" }], lot: "SOLDE", date: "2026-11-30" }));
+    return { b, ligne, noter, solder };
   };
-  const especes = { net_prevu: 600, net_paye: 250, paye_le: "2026-11-10", paye_moyen: "especes", paye_lot: "A", paye_versements: [{ date: "2026-11-10", montant: 250, moyen: "especes", note: null, lot: "A" }] };
-  // Le cas : 250 notés en espèces, 350 sortis en banque pour un autre versement. Avant : 100 notés, puis 250 proposés, 850 payés pour 600.
-  let x = cas(especes, 350);
-  let l = x.ligne();
-  assert.deepEqual([l.montre, l.reste, l.sortiBanque, l.question, l.aNoter, payable(l)], [250, 350, 350, true, 350, false], "ni « Payer » ni case à cocher ; la sortie se note en entier, pas la différence de 100");
-  assert.deepEqual(erreurPaiement([l], { montant: 350, date: "2026-11-30" }, AJD), { champ: "montant", code: "sortie" }, "la fenêtre Payer refuse cette ligne");
-  // « C'est un autre paiement » : la sortie de 350 est notée, moyen « banque », à sa date. Soldé, plus rien n'est proposé.
-  x.b.appliquer(ecrituresPaiement(noterSortie(l, "SORTIE", AJD), outils(x.b)));
-  l = x.ligne();
-  assert.deepEqual([l.paye, l.reste, l.sortiBanque, l.question, l.aNoter, l.etat], [600, 0, 0, false, 0, "paye"], "600 payés pour 600 (avant : 850)");
+  const note = (montant, prevu = 600, moyen = "especes") => ({ net_prevu: prevu, net_paye: montant, paye_le: "2026-11-10", paye_moyen: moyen, paye_lot: "A", paye_versements: [{ date: "2026-11-10", montant, moyen, note: null, lot: "A" }] });
+  const etat = (l) => [l.montre, l.reste, l.question, l.ouiNote, l.nonNote, payable(l)];
+
+  // R462-01, le cas rouge : net 600, 250 notés, sorties de 250 et 350. Tout est payé. Avant : « payer le solde » de 350, 950 pour 600.
+  let x = cas(note(250), 600);
+  assert.deepEqual(etat(x.ligne()), [600, 0, true, 350, 0, false], "rien à payer ; « oui » note les 350 qui manquent, « en plus » n'est pas offert");
+  assert.deepEqual(erreurPaiement([x.ligne()], { montant: 350, date: "2026-11-30" }, AJD), { champ: "montant", code: "rien" }, "la fenêtre Payer n'a rien à proposer");
+  x.noter(x.ligne().ouiNote);
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [600, 0, false, false], "oui : 600 payés pour 600 (avant : 950)");
+
+  // Net 1 000, 250 notés, sorties 250 + 350. Oui : 600 payés, 400 restent. Non : 850 payés, 150 restent. (Avant : 1 350, ou 850 pour « autre ».)
+  x = cas(note(250, 1000), 600);
+  assert.deepEqual(etat(x.ligne()), [600, 400, true, 350, 600, false], "sans réponse : 400 affichés, le plus petit des deux restes, et rien ne se paie");
+  x.noter(x.ligne().ouiNote);
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [600, 400, false, true], "oui : 600 notés, le solde de 400 se paie");
+  x.solder();
+  assert.equal(x.ligne().paye, 1000, "1 000 payés pour 1 000");
+  x = cas(note(250, 1000), 600);
+  x.noter(x.ligne().nonNote);
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [850, 150, false, true], "non, en plus : 250 + 600, 150 restent");
+
+  // Net 2 250, 1 000 notés, 1 500 sortis, même paiement. Avant : 1 250 proposés, 2 750 pour 2 250.
+  x = cas(note(1000, 2250, "virement"), 1500);
+  assert.deepEqual(etat(x.ligne()), [1500, 750, true, 500, 0, false], "« en plus » dépasserait le net prévu ; « oui » note 500");
+  x.noter(x.ligne().ouiNote);
+  x.solder();
+  assert.equal(x.ligne().paye, 2250, "2 250 payés pour 2 250");
+
+  // Net 600, 250 notés, 350 sortis. Même paiement mal noté : oui, 350 puis 250 de solde. Espèces puis virement : non, 600.
+  x = cas(note(250), 350);
+  assert.deepEqual(etat(x.ligne()), [350, 250, true, 100, 350, false]);
+  x.noter(x.ligne().ouiNote);
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [350, 250, false, true], "oui : 350 payés, 250 restent (avant : 700 au bout)");
+  x = cas(note(250), 350);
+  x.noter(x.ligne().nonNote);
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, x.ligne().etat], [600, 0, false, "paye"], "non, en plus : 600 payés pour 600 (avant la code-review : 850)");
   assert.deepEqual(x.b.table.m1.paye_versements.map((v) => [v.montant, v.moyen, v.date]), [[250, "especes", "2026-11-10"], [350, "banque", "2026-11-28"]]);
-  // « C'est déjà noté » : 400 notés, 420 sortis avec les frais. Le solde de 200 se paie, la sortie n'est pas comptée en plus.
-  x = cas({ ...especes, net_paye: 400, paye_versements: [{ date: "2026-11-10", montant: 400, moyen: "virement", note: null, lot: "A" }] }, 420);
-  l = x.ligne();
-  assert.deepEqual([l.montre, l.reste, l.question, l.aNoter, payable(l)], [400, 200, true, 0, false], "420 de plus dépasseraient le net prévu : seul « c'est déjà noté » est offert");
-  const repondu = dejaNote(l);
-  assert.deepEqual([payable(repondu), erreurPaiement([repondu], { montant: 200, date: "2026-11-30" }, AJD)], [true, null], "après la réponse, la fenêtre propose le solde de 200");
-  x.b.appliquer(payerEnBase(x.b, { lignes: [{ reservation_id: "m1" }], lot: "SOLDE", date: "2026-11-30" }));
-  l = x.ligne();
-  assert.deepEqual([l.paye, l.reste, l.question], [600, 0, false], "soldé : la question ne revient pas");
-  // Le même montant vu en banque : c'est le paiement noté, rien n'attend et le solde se paie sans question.
-  x = cas(especes, 250);
-  l = x.ligne();
-  assert.deepEqual([l.montre, l.reste, l.sortiBanque, l.question, payable(l)], [250, 350, 0, false, true], "250 notés, 250 sortis : le même paiement");
-  // Deux versements à la main sortis d'un seul virement : le total concorde, pas de question.
-  x = cas({ ...especes, net_paye: 500, paye_versements: [{ date: "2026-11-10", montant: 200, lot: "A" }, { date: "2026-11-12", montant: 300, lot: "B" }] }, 500);
+
+  // La sortie est plus petite que le noté (600 notés d'un coup, 350 vus en banque pour l'instant), net 1 000 : oui, rien ne manque,
+  // le solde de 400 se paie ; non, 350 s'ajoutent.
+  x = cas(note(600, 1000, "virement"), 350);
+  let l = x.ligne();
+  assert.deepEqual(etat(l), [600, 400, true, 0, 350, false]);
+  assert.deepEqual([payable(dejaNote(l)), erreurPaiement([dejaNote(l)], { montant: 400, date: "2026-11-30" }, AJD)], [true, null], "oui : la fenêtre propose le solde de 400");
+
+  // Le même montant vu en banque : c'est le paiement noté, pas de question. Deux versements sortis d'un seul virement : pareil.
+  x = cas(note(250), 250);
+  assert.deepEqual([x.ligne().montre, x.ligne().reste, x.ligne().sortiBanque, x.ligne().question, payable(x.ligne())], [250, 350, 0, false, true]);
+  x = cas({ ...note(500), paye_versements: [{ date: "2026-11-10", montant: 200, lot: "A" }, { date: "2026-11-12", montant: 300, lot: "B" }] }, 500);
   assert.deepEqual([x.ligne().question, x.ligne().reste, payable(x.ligne())], [false, 100, true]);
-  // Une sortie déjà notée d'un geste (moyen « banque ») n'est pas recomptée : seule la sortie suivante attend.
+  // Une sortie déjà notée d'un geste (moyen « banque ») n'est pas recomptée : seule la suivante attend, sans question.
   x = cas({ net_prevu: 900, net_paye: 250, paye_le: "2026-11-28", paye_moyen: "banque", paye_lot: "S", paye_versements: [{ date: "2026-11-28", montant: 250, moyen: "banque", note: null, lot: "S" }] }, 600);
   l = x.ligne();
-  assert.deepEqual([l.montre, l.reste, l.sortiBanque, l.aNoter, l.question], [600, 300, 350, 350, false], "250 déjà notés depuis la banque, 600 sortis en tout : 350 à noter, sans question");
-  // L'écran : deux choix à la place de « Payer », le bouton d'ajout seulement quand la sortie tient dans le net prévu.
+  assert.deepEqual([l.montre, l.reste, l.sortiBanque, l.aNoter, l.question], [600, 300, 350, 350, false]);
+
+  // L'écran : pas de « Payer » tant que la question se pose ; « payer le solde » seulement quand rien ne manque au noté.
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(vue, /l\.question\s+\? \[\s+l\.aNoter > 0 \? h\("button"/);
-  assert.match(vue, /ouvrirPaiementPartenaire\(\[l\], \{ apres, sortieDejaNotee: true \}\)/);
+  assert.match(vue, /l\.ouiNote > 0\s+\? h\("button"[^\n]+montant: l\.ouiNote, reponse: "oui"/);
+  assert.match(vue, /: l\.reste > 0\s+\? h\("button"[^\n]+sortieDejaNotee: true/);
+  assert.match(vue, /l\.nonNote > 0 \? h\("button"[^\n]+montant: l\.nonNote, reponse: "non"/);
   assert.match(vue, /map\(\(l\) => \(sortieDejaNotee \? dejaNote\(l\) : l\)\)\.filter\(payable\)/);
   assert.match(lire("src/gestion/js/views/du.mjs"), /ecrit && \(l\.aNoter > 0 \|\| l\.question\)/);
-  // Le tableau du dû suit la même règle que la ligne.
   assert.match(lire("src/gestion/js/operations-calc.mjs"), /const sb = sortieBanque\(n\);/);
+  // R462-04 : noter une sortie se rejoue après un interblocage, avec la même clé, et relit après une réponse perdue.
+  assert.match(vue, /const envoi = noterSortie\(l, uid\(\), jourLocal\(\), montant\);/);
+  assert.match(vue, /Rien n'a été noté\."\), true, \{ action: tr\("Réessayer"\), faire \}\)/);
+  // R462-03 : plus d'import inutile.
+  assert.doesNotMatch(lire("src/gestion/js/views/partenaires.mjs"), /formatMontant/);
 });
 
 test("R404-20 : une annulation restée sans effet n'est pas annoncée comme faite", () => {
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /const lus = await annulerPaiementNets\(vus\);/);
-  assert.match(vue, /return n && Number\(n\.net_paye \|\| 0\) < l\.paye; \}\)\.length;/, "comparé au montant vu, service par service");
+  // R462-02 : comparé au net attendu après le retrait, pas à « moins qu'avant » (un collègue annule 250 puis resaisit 100).
+  assert.match(vue, /const attendu = versement \? Math\.max\(0, Math\.round\(\(l\.paye - l\.verse\) \* 100\) \/ 100\) : 0;/);
+  assert.match(vue, /return n && Math\.round\(Number\(n\.net_paye \|\| 0\) \* 100\) \/ 100 === attendu;/);
   assert.match(vue, /if \(annules < liste\.length\) await relireNets\(ids\)\.catch\(\(\) => \{\}\);/, "relu en base dès qu'un service n'a pas bougé");
   assert.match(vue, /annules === liste\.length\s+\? tr\("Paiement annulé\."\)/, "« Paiement annulé » seulement quand tous l'ont été");
   assert.match(vue, /tr\("Paiement annulé pour \{faits\} sur \{total\} services\./);

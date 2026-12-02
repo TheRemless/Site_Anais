@@ -67,7 +67,7 @@ const ERREURS = {
 
 // La fenêtre « Payer {partenaire} ». `lignes` : celles de ligneAPayer avec un reste, toutes du même partenaire.
 // Un service : le montant se corrige (versement partiel). Plusieurs : chacun est soldé, le total est celui du virement.
-// `sortieDejaNotee` : la personne vient de répondre que la sortie en banque de ce service est un paiement déjà noté ; il se paie alors.
+// `sortieDejaNotee` : la personne vient de répondre que ce qui est noté fait partie de la sortie en banque, et rien ne manque au noté.
 export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaNotee = false } = {}) {
   // Un service dont une sortie en banque attend d'être notée ou départagée ne se paie pas ici (R404-19) : il est écarté d'un paiement groupé.
   const dues = (lignes || []).map((l) => (sortieDejaNotee ? dejaNote(l) : l)).filter(payable);
@@ -196,7 +196,13 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
       // La base répond aussi quand il n'y avait plus rien à retirer (versements déjà annulés puis resaisis par un collègue, relecture
       // R404-20) : on n'annonce une annulation que pour les services dont le net payé a vraiment baissé par rapport à ce que l'écran
       // affichait. Dès qu'un service n'a pas bougé, ses nets sont relus en base : le message dit vrai même si l'appel n'a rien rendu.
-      const annules = liste.filter((l) => { const n = lus.find((x) => x.reservation_id === l.reservation.id); return n && Number(n.net_paye || 0) < l.paye; }).length;
+      // Comparé à ce qui devait RESTER (relecture R462-02) : un collègue annule 250 puis resaisit 100, le net a baissé sans que cette
+      // annulation y soit pour rien. `attendu` : le net payé après le retrait demandé (un versement précis, ou tout ce qui était affiché).
+      const annules = liste.filter((l) => {
+        const n = lus.find((x) => x.reservation_id === l.reservation.id);
+        const attendu = versement ? Math.max(0, Math.round((l.paye - l.verse) * 100) / 100) : 0;
+        return n && Math.round(Number(n.net_paye || 0) * 100) / 100 === attendu;
+      }).length;
       if (annules < liste.length) await relireNets(ids).catch(() => {});
       toast(
         annules === liste.length
@@ -237,7 +243,7 @@ export function etiquetteAPayer(l) {
 export const texteSortiBanque = (montant, le = null) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
 export function detailPaiements(l) {
   // Quand un paiement d'un autre montant est noté à la main, l'écran ne sait pas si la sortie est ce paiement : il le dit.
-  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe), l.question ? tr("aucun paiement noté de ce montant : est-ce un paiement déjà noté ?") : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé")].join(" · "))];
+  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe), l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé")].join(" · "))];
   return detailPaiementsNotes(l);
 }
 function detailPaiementsNotes(l) {
@@ -257,41 +263,59 @@ export function montantLigne(l) {
 // Une seule sortie et rien de noté : le versement a le montant de la ligne de banque et la garde de la base le reconnaît. Plusieurs
 // sorties, ou un montant déjà noté : le versement ne porte le montant d'aucune ligne du relevé ; la garde refuse alors toute annulation
 // sur ce service tant que les lignes sont rapprochées, et « Paiements faits » ne retrouve pas chaque ligne par son montant.
-export async function noterSortieBanque(l, { apres = () => {} } = {}) {
-  if (!(l.aNoter > 0)) return;
+// `montant` : ce qui se note (par défaut `aNoter`). `reponse` : « oui » ou « non » quand la question « ce qui est noté fait-il partie de la
+// sortie ? » vient d'être tranchée (R462-01), pour le texte de la confirmation.
+export async function noterSortieBanque(l, { apres = () => {}, montant = l.aNoter, reponse = null } = {}) {
+  if (!(montant > 0)) return;
   const partenaire = nomPartenaire(l.partenaire_id) || tr("ce partenaire");
   const quand = l.sortiLe ? tr("du {date}", { date: formatDate(l.sortiLe) }) : "";
-  const texte = l.question
-    ? tr("Noter la sortie en banque de {montant} {quand} comme un autre paiement à {partenaire}, en plus des {paye} déjà notés ?", { montant: prix(l.aNoter), quand, partenaire, paye: prix(l.paye) })
-    : tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(l.aNoter), quand, partenaire });
+  const texte =
+    reponse === "oui"
+      ? tr("Les {paye} déjà notés font partie des {sorti} sortis en banque : noter les {montant} restants comme payés à {partenaire} ?", { paye: prix(l.noteMain), sorti: prix(l.sortiBanque), montant: prix(montant), partenaire })
+      : reponse === "non"
+        ? tr("Noter la sortie en banque de {montant} {quand} comme un autre paiement à {partenaire}, en plus des {paye} déjà notés ?", { montant: prix(montant), quand, partenaire, paye: prix(l.paye) })
+        : tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(montant), quand, partenaire });
   if (!(await confirmer(texte, tr("Noter la sortie"), false, tr("Annuler")))) return;
-  try {
-    await payerNets(noterSortie(l, uid(), jourLocal()));
-    toast(tr("Sortie en banque notée pour {partenaire}.", { partenaire }));
-    apres();
-  } catch (err) {
-    if (refusPerime(err.message)) {
-      toast(messageRefus(err), true);
-      return relireNets([l.reservation.id]).then(apres);
+  // Une seule clé pour ce geste : rejoué après un conflit passager ou une réponse perdue, la base ne l'écrit qu'une fois.
+  const envoi = noterSortie(l, uid(), jourLocal(), montant);
+  const faire = async () => {
+    try {
+      await payerNets(envoi);
+      toast(tr("Sortie en banque notée pour {partenaire}.", { partenaire }));
+      apres();
+    } catch (err) {
+      // Relecture R462-04 : comme pour un paiement, un interblocage se rejoue et une réponse perdue fait relire le service.
+      if (conflitPassager(err)) return toast(tr("Un autre enregistrement touchait ce service au même moment. Rien n'a été noté."), true, { action: tr("Réessayer"), faire });
+      if (refusPerime(err.message) || reponsePerdue(err)) {
+        toast(refusPerime(err.message) ? messageRefus(err) : tr("La réponse n'est pas arrivée : la sortie est peut-être notée. Le service vient d'être relu."), true);
+        return relireNets([l.reservation.id]).then(apres);
+      }
+      toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
     }
-    toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
-  }
+  };
+  await faire();
 }
 // Le geste principal d'une ligne : noter la sortie en banque d'abord, sinon payer.
-// Quand un paiement d'un autre montant est noté à la main (`question`), pas de « Payer » : la personne dit d'abord ce qu'est la sortie.
-// « C'est un autre paiement » la note en entier (offert seulement si elle tient dans le net prévu) ; « C'est déjà noté » ouvre le
-// paiement du solde. Sans cela l'écran comptait la sortie et le paiement noté comme le même argent et laissait payer en trop.
+// Quand un paiement d'un autre montant est noté à la main (`question`), pas de « Payer » : la personne dit d'abord si ce qui est noté fait
+// partie de ce que la banque a sorti (la question est écrite sur la ligne, detailPaiements).
+//   « Oui » : ce qui manque au noté pour égaler la sortie se note (`ouiNote`) ; s'il ne manque rien, le solde se paie.
+//   « Non, c'est en plus » : la sortie se note en entier, offert seulement si le total tient dans le net prévu.
+// Relecture R462-01 : proposer « payer le solde » quand la banque prouve plus que le noté faisait payer 950 pour 600.
 export const boutonPayer = (l, { apres, libelle = null, nom = "" }) =>
   l.question
     ? [
-        l.aNoter > 0 ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("C'est un autre paiement, le noter, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres }) }, tr("C'est un autre paiement : le noter")) : null,
-        h("button", { class: l.aNoter > 0 ? "petit" : "principal petit", type: "button", "aria-label": nom ? tr("C'est déjà noté, payer le solde, {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres, sortieDejaNotee: true }) }, tr("C'est déjà noté : payer le solde")),
+        l.ouiNote > 0
+          ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Oui, noter le reste de la sortie, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres, montant: l.ouiNote, reponse: "oui" }) }, tr("Oui : noter le reste de la sortie"))
+          : l.reste > 0
+            ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Oui, payer le solde, {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres, sortieDejaNotee: true }) }, tr("Oui : payer le solde"))
+            : null,
+        l.nonNote > 0 ? h("button", { class: "petit", type: "button", "aria-label": nom ? tr("Non, la sortie est en plus, la noter, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres, montant: l.nonNote, reponse: "non" }) }, tr("Non, en plus : noter la sortie")) : null,
       ]
     : l.aNoter > 0
-    ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres }) }, tr("Noter la sortie en banque"))
-    : l.reste > 0
-      ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"))
-      : null;
+      ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres }) }, tr("Noter la sortie en banque"))
+      : l.reste > 0
+        ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"))
+        : null;
 
 // « Dont payé en trop 49,50 · payé sans net prévu 300 » : ce qui ne réduit le reste d'aucun autre service (relecture R404-03).
 export const texteTrop = (trop, sansPrevu) => [trop ? tr("Payé en trop : {montant}", { montant: prix(trop) }) : "", sansPrevu ? tr("Payé sans net prévu : {montant}", { montant: prix(sansPrevu) }) : ""].filter(Boolean).join(" · ");

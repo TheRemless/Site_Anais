@@ -7,13 +7,16 @@
 //   le reste de la sortie (`attend`) est comparé à ce qui est noté à la main :
 //     * rien n'est noté à la main : la sortie EST un paiement, elle compte comme payée et se note d'un geste ;
 //     * elle a le montant d'un versement noté à la main, ou de leur total : c'est ce paiement, vu en banque. Rien n'attend ;
-//     * sinon on ne sait pas (`question`) : même paiement découpé autrement ou avec des frais, ou autre paiement. L'écran ne compte que le
-//       net noté et demande à la personne avant de laisser payer.
+//     * sinon on ne sait pas (`question`) : ce qui est noté à la main fait-il PARTIE de ce que la banque a sorti (même paiement découpé
+//       autrement, noté de travers, avec des frais), ou la sortie vient-elle EN PLUS ? Sans réponse rien ne se paie, et l'écran compte
+//       le plus grand des deux : c'est le reste le plus petit, on ne propose jamais de payer plus que ce que les deux lectures
+//       permettent (relecture R462-01 : compter le noté seul laissait payer 350 de trop sur un net de 600, noté 250, sorti 250 + 350).
 import { arrondi } from "./calc.mjs";
 
 const nombre = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 
-// Renvoie { montre (ce qui compte comme payé), attend (sortie que rien n'explique), question, le (date de la dernière sortie) }.
+// Renvoie { montre (ce qui compte comme payé), attend (sortie que rien n'explique), question, le (date de la dernière sortie),
+// main (total noté à la main), banque (total des sorties déjà notées d'un geste) }.
 export function sortieBanque(n) {
   const paye = nombre(n && n.net_paye);
   const sorti = nombre(n && n.sorti_banque);
@@ -25,8 +28,9 @@ export function sortieBanque(n) {
   const totalMain = arrondi(main.reduce((s, m) => s + m, 0));
   const attend = Math.max(0, arrondi(sorti - banque));
   const le = attend ? (n && n.sorti_banque_le) || null : null;
-  if (!attend) return { montre: arrondi(paye), attend: 0, question: false, le: null };
-  if (!main.length) return { montre: arrondi(paye + attend), attend, question: false, le };
-  if (attend === totalMain || main.includes(attend)) return { montre: arrondi(paye), attend: 0, question: false, le: null };
-  return { montre: arrondi(paye), attend, question: true, le };
+  const base = { main: totalMain, banque };
+  if (!attend) return { ...base, montre: arrondi(paye), attend: 0, question: false, le: null };
+  if (!main.length) return { ...base, montre: arrondi(paye + attend), attend, question: false, le };
+  if (attend === totalMain || main.includes(attend)) return { ...base, montre: arrondi(paye), attend: 0, question: false, le: null };
+  return { ...base, montre: arrondi(banque + Math.max(totalMain, attend)), attend, question: true, le };
 }
