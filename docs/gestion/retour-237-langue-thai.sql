@@ -3,6 +3,7 @@
 -- (L'écran de la 237, s'il reste en ligne, retombe sur definir_ma_langue quand choisir_ma_langue manque : 'fr' et 'en' seulement.)
 -- Chaque compte repris par la 237 retrouve sa langue d'avant (langues_avant_237). Un compte passé en 'th' après coup (Mon compte, invitation)
 -- passe en 'en', la langue de repli qu'il lisait sur les écrans sans textes thaïs. Rien d'autre ne change. Rejouable.
+-- Garde exprès (relecture R421-09) : definir_ma_langue revient à sa règle d'avant ('fr' et 'en'), avec search_path = public, pg_temp, plus sûr que le public seul de la migration 13.
 -- Lecture de contrôle, avant et après : select coalesce(langue, '(vide)') as langue, count(*) from profils group by 1 order by 1;
 begin;
 

@@ -20,6 +20,8 @@ const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } els
 const EXCLUS = {};
 // Éléments qu'un retour garde exprès (début de la clé d'empreinte), avec la raison écrite dans son en-tête. Rien d'autre n'est toléré.
 const GARDES = {
+  // « Garde exprès (relecture R421-09) : definir_ma_langue revient à sa règle d'avant […], avec search_path = public, pg_temp »
+  "retour-237-langue-thai.sql": ["fonction definir_ma_langue(text)"],
   // « Un droit reste, exprès (R399-13) : grant execute on assistant_cout_depuis(timestamptz) to service_role, posé par la 231. »
   "retour-231-quota-ia.sql": ["fonction assistant_cout_depuis(timestamp with time zone)"],
   // « la table journaux_archives est GARDÉE avec ce qu'elle contient (c'est la trace qu'on voulait garder) »

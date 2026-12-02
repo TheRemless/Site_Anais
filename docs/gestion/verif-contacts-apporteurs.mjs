@@ -179,7 +179,9 @@ const classer = async (base) => {
   ok(/record "old" has no field "type_contact"/.test(r), `retour-68 seul (interdit par la règle) : il passe, puis la boîte ne range plus aucune conversation, le déclencheur de la 110 lit la colonne retirée (${r})`);
   await seul.close();
 }
-for (const f of ["retour-134-whatsapp-nuit-nouveaux.sql", "retour-110-whatsapp-type-contact.sql", "retour-68-contacts-apporteurs.sql"]) await db.exec(lire(f));
+// Depuis la PR 400, la 234 pose un déclencheur sur type_source (whatsapp_type_source_valeur) : son retour passe d'abord, puis celui de la 233 que
+// retour-234 suppose, avant retour-134 (même règle : du plus récent appliqué jusqu'à celui visé).
+for (const f of ["retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-134-whatsapp-nuit-nouveaux.sql", "retour-110-whatsapp-type-contact.sql", "retour-68-contacts-apporteurs.sql"]) await db.exec(lire(f));
 const colonnes = (await db.query("select table_name || '.' || column_name c from information_schema.columns where (table_name, column_name) in (('dossiers', 'apporteur_id'), ('whatsapp_conversations', 'type_contact'), ('whatsapp_conversations', 'partenaire_id'))")).rows;
 ok(colonnes.length === 0, "retour-68 après retour-134 et retour-110 : les trois colonnes sont retirées");
 const apresRetour = await classer(db);

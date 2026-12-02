@@ -165,6 +165,9 @@
   "banque_voit_tous_salaires()": [],
   "calculer_nets_reservation(uuid,boolean,boolean)": [],
   "champs_import(uuid,text,jsonb)": [],
+  "choisir_ma_langue(text)": [
+   "authenticated"
+  ],
   "client_a_reprendre(uuid)": [
    "authenticated"
   ],
@@ -248,6 +251,10 @@
   "emettre_facture_fiduciaire(uuid,date,text)": [
    "authenticated"
   ],
+  "entites_whatsapp(uuid)": [
+   "authenticated",
+   "service_role"
+  ],
   "envoyer_releves_fiduciaire(uuid[],date)": [
    "authenticated"
   ],
@@ -262,6 +269,10 @@
   ],
   "essai_reglages_dater()": [],
   "essai_turnstile()": [
+   "service_role"
+  ],
+  "est_entite_whatsapp(uuid)": [
+   "authenticated",
    "service_role"
   ],
   "est_membre(uuid)": [
@@ -651,6 +662,11 @@
    "authenticated"
   ],
   "whatsapp_brouillons_suivre_proposition()": [],
+  "whatsapp_compte_entite_valide()": [],
+  "whatsapp_compte_retire()": [],
+  "whatsapp_compte_visible(uuid)": [
+   "authenticated"
+  ],
   "whatsapp_confirmer_envoi(uuid,boolean)": [
    "authenticated"
   ],
@@ -664,6 +680,10 @@
   "whatsapp_etape_outil()": [],
   "whatsapp_etat_reception()": [
    "authenticated"
+  ],
+  "whatsapp_evenement_garde()": [],
+  "whatsapp_fuseau(uuid)": [
+   "service_role"
   ],
   "whatsapp_garder_brouillon(uuid,uuid,text,uuid,bigint)": [
    "authenticated"
@@ -680,6 +700,9 @@
   ],
   "whatsapp_nom_insertion()": [],
   "whatsapp_nom_manuel()": [],
+  "whatsapp_nommer_entite(uuid,text)": [
+   "authenticated"
+  ],
   "whatsapp_notes_poser()": [],
   "whatsapp_nuit_motif(uuid,timestamp with time zone)": [
    "service_role"
@@ -701,6 +724,7 @@
    "authenticated"
   ],
   "whatsapp_pret_outil()": [],
+  "whatsapp_proposition_entreprise()": [],
   "whatsapp_proposition_traitee()": [
    "authenticated"
   ],
@@ -727,6 +751,9 @@
    "authenticated"
   ],
   "whatsapp_regle(uuid,uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_regler_compte(uuid,text,text,text,uuid[])": [
    "authenticated"
   ],
   "whatsapp_regler_nuit(uuid,boolean,text,time without time zone,time without time zone,timestamp with time zone)": [
@@ -758,12 +785,16 @@
   "whatsapp_suivi_outil()": [
    "authenticated"
   ],
+  "whatsapp_temoin(text,text)": [
+   "service_role"
+  ],
   "whatsapp_trouver_client(uuid,text)": [
    "service_role"
   ],
   "whatsapp_type_coherent()": [
    "authenticated"
   ],
-  "whatsapp_type_source()": []
+  "whatsapp_type_source()": [],
+  "whatsapp_type_source_valeur()": []
  }
 }
