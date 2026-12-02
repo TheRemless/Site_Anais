@@ -16,9 +16,13 @@
 --      sans rien y écrire. Le net payé a donc une seule source, `net_paye`, et la banque ne fait que pointer dessus. Garde ajoutée ici :
 --      un net payé ne baisse pas et ne s'efface pas sous le montant que la banque a déjà rapproché de lui. Sans elle, annuler un paiement
 --      dans Gestion remettait le service « à payer » alors que le relevé prouve la sortie, au risque de payer le partenaire deux fois.
---      Pour corriger, rouvrir d'abord le mouvement dans Banque. Une hausse, ou un net jamais marqué payé, ne sont pas concernés.
+--      Pour corriger, rouvrir d'abord le mouvement dans Banque. Un nouveau versement par nets_payer passe toujours (il ne retire rien),
+--      et un net jamais marqué payé n'est pas concerné. Une écriture directe qui remplace les versements, même à la hausse, est refusée
+--      si le versement rapproché ne s'y retrouve plus (relecture R404-17).
 --      La garde protège aussi LE versement que la banque prouve (RB-03), reconnu par son montant : payé 250 puis 350, les 250
 --      rapprochés, annuler les 250 est refusé même si 350 restent ; annuler les 350 passe.
+--      Un rapprochement d'un montant qui ne correspond à aucun versement (R404-18) : on ne sait pas lequel il prouve, toute baisse du
+--      net payé est refusée tant qu'il est validé.
 --   6. Écriture (relecture R404-01 et R404-02) : l'écran n'écrit plus ces colonnes lui-même. Deux fonctions, avec les droits de la personne
 --      (`security invoker` : les politiques de `reservations_nets` décident, comme avant) :
 --        * `nets_payer(lignes, lot, date, moyen, note)` : verrouille chaque ligne de nets (`for update`), recalcule le reste EN BASE, refuse un
@@ -26,8 +30,11 @@
 --          service annulé ou payé sur place, puis ajoute le versement. Tous les services du lot passent dans la même transaction : tout ou
 --          rien. Le même lot rejoué (double envoi) est sans effet. Deux personnes qui paient le même service : la seconde attend le verrou,
 --          relit le reste, et les deux versements restent ;
---        * `nets_annuler_paiement(services, lot)` : retire les versements de CE lot (jamais un rang lu à l'écran), ou tout ce qui est payé
---          sur ces services quand le lot est vide. Rejouée, elle est sans effet.
+--        * `nets_annuler_paiement(vus)` : retire des versements PRÉCIS, désignés par leur lot, jamais « tout ce qui est payé », et jamais un
+--          rang lu à l'écran. Rejouée, elle est sans effet ;
+--        * « ce que j'ai vu » (relecture R404-14 à R404-16) : payer comme annuler reçoivent le net payé que l'écran affichait et refusent
+--          s'il a changé. Écran resté sur 250, un collègue paie 350 : l'annulation n'efface plus les 600, elle est refusée et l'écran se
+--          relit. Un lot rejoué avec un autre montant ou une autre date est refusé aussi.
 --      La garde du point 5 vaut aussi à la suppression d'une ligne de nets (service supprimé), sauf quand toute l'entreprise est supprimée.
 -- Mêmes droits que les nets (lecture avec « partenaires.nets », écriture avec « partenaires.nets » et « dossiers.ecrire »), même journal
 -- (migration 37, qui note toutes les colonnes), même corbeille et même sauvegarde (toutes les colonnes).
@@ -77,15 +84,16 @@ begin
   -- 2. Le versement que la banque prouve (rencontre avec la Banque, RB-03). Le rapprochement ne porte pas le lot du versement (tables de
   --    la Banque, non touchées ici) : il est reconnu par son montant. Pour chaque montant rapproché qui avait un versement du même
   --    montant, il doit en rester au moins autant après l'écriture. Net de 600 payé 250 puis 350, les 250 rapprochés : annuler les 250 est
-  --    refusé (350 restent, mais la banque prouve justement les 250), annuler les 350 passe. Une hausse par un nouveau versement passe
-  --    toujours : elle n'en retire aucun.
+  --    refusé (350 restent, mais la banque prouve justement les 250), annuler les 350 passe.
+  -- 3. Un rapprochement dont le montant ne correspond à aucun versement (200 rapprochés sur un versement de 250, relecture R404-18) : on
+  --    ne sait pas quel versement la banque prouve. Dans le doute, rien ne se retire de ce net : toute baisse est refusée.
   for v_montant in
     select m.montant from (
       select x.montant, count(*) as rapproches,
              (select count(*) from jsonb_array_elements(nets_versements(old)) v where (v ->> 'montant')::numeric = x.montant) as avant,
              (select count(*) from jsonb_array_elements(nets_versements(new)) v where (v ->> 'montant')::numeric = x.montant) as apres
       from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide' group by x.montant
-    ) m where m.apres < least(m.rapproches, m.avant)
+    ) m where m.apres < least(m.rapproches, m.avant) or (m.avant = 0 and coalesce(new.net_paye, 0) < coalesce(old.net_paye, 0))
   loop
     raise exception 'Ce paiement est rapproché d''une ligne de banque : rouvrez d''abord le mouvement dans Banque' using errcode = '22023';
   end loop;
@@ -115,8 +123,11 @@ revoke all on function nets_garde_suppression() from public, anon, authenticated
 drop trigger if exists garde_suppression on reservations_nets;
 create trigger garde_suppression before delete on reservations_nets for each row execute function nets_garde_suppression();
 
--- Payer un ou plusieurs services d'un même geste. `p_lignes` : [{ "reservation_id": uuid, "montant": nombre ou absent }] ; sans montant,
--- le service est soldé de son reste. Rend les lignes de nets écrites.
+-- Payer un ou plusieurs services d'un même geste.
+-- `p_lignes` : [{ "reservation_id": uuid, "vu": net payé affiché à l'écran (nombre, 0 si rien), "montant": nombre ou absent }] ; sans
+-- montant, le service est soldé de son reste. Rend les lignes de nets écrites.
+-- « Ce que j'ai vu » (relecture R404-14 à R404-16) : la base refuse quand le net payé n'est plus celui que l'écran affichait. Un collègue
+-- a payé entre-temps, ou un premier envoi dont la réponse s'est perdue est passé : la personne relit avant de payer encore.
 create or replace function nets_payer(p_lignes jsonb, p_lot uuid, p_date date, p_moyen text default null, p_note text default null)
 returns setof reservations_nets language plpgsql security invoker set search_path = public, pg_temp as $$
 declare
@@ -126,6 +137,7 @@ declare
   v_montant numeric;
   v_reste numeric;
   v_vers jsonb;
+  v_deja jsonb;
   v_org uuid;
   v_moyen text := nullif(btrim(coalesce(p_moyen, '')), '');
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
@@ -153,10 +165,20 @@ begin
     select e.organisation_id into v_org from entites e where e.id = n.entite_id;
     if p_date > jour_organisation(v_org) then raise exception 'La date du paiement ne peut pas être dans le futur' using errcode = '22023'; end if;
     v_vers := nets_versements(n);
-    -- Le même lot rejoué (double envoi, reprise après une coupure) : déjà écrit, rien à refaire.
-    if exists (select 1 from jsonb_array_elements(v_vers) v where v ->> 'lot' = p_lot::text) then
+    -- Le même lot rejoué (double envoi, reprise après une coupure) : déjà écrit, rien à refaire. Mais rejoué avec un autre montant ou
+    -- une autre date (fenêtre corrigée après une réponse perdue, R404-15) : refusé, la correction ne serait pas enregistrée.
+    select v into v_deja from jsonb_array_elements(v_vers) v where v ->> 'lot' = p_lot::text limit 1;
+    if v_deja is not null then
+      if (v_deja ->> 'date')::date is distinct from p_date or (l ? 'montant' and l ->> 'montant' is not null and round((l ->> 'montant')::numeric, 2) <> (v_deja ->> 'montant')::numeric) then
+        raise exception 'Ce paiement est déjà enregistré avec un autre montant ou une autre date : fermez la fenêtre et vérifiez le service' using errcode = '22023';
+      end if;
       return next n;
       continue;
+    end if;
+    -- Ce que la personne a vu : le net payé affiché. S'il a changé, elle relit avant de payer encore.
+    if not (l ? 'vu') or l ->> 'vu' is null then raise exception 'Paiement incomplet : net payé affiché manquant' using errcode = '22023'; end if;
+    if round((l ->> 'vu')::numeric, 2) <> coalesce(n.net_paye, 0) then
+      raise exception 'Ce service a changé depuis son affichage : vérifiez ce qui est déjà payé' using errcode = '22023';
     end if;
     if n.net_prevu is null then raise exception 'Net à saisir avant de payer ce service' using errcode = '22023'; end if;
     v_reste := greatest(0, n.net_prevu - coalesce(n.net_paye, 0));
@@ -175,44 +197,53 @@ $$;
 revoke all on function nets_payer(jsonb, uuid, date, text, text) from public, anon;
 grant execute on function nets_payer(jsonb, uuid, date, text, text) to authenticated;
 
--- Annuler un paiement. `p_lot` : le lot à retirer de chaque service ; vide : tout ce qui est payé sur ces services s'efface.
--- Les autres versements restent, et les colonnes du « dernier versement » reprennent le dernier qui reste. Rend les lignes de nets.
-create or replace function nets_annuler_paiement(p_reservations uuid[], p_lot uuid default null)
+-- Annuler des versements précis, jamais « tout ce qui est payé » (relecture R404-14).
+-- `p_vus` : [{ "reservation_id": uuid, "vu": net payé affiché à l'écran, "lots": [uuid ou null, …] }]. `lots` : les versements à retirer,
+-- par leur lot ; null désigne l'ancien net payé sans versement noté (saisi avant cette migration, ou corrigé à la main).
+-- La base refuse quand le net payé n'est plus celui que l'écran affichait : écran resté sur 250, un collègue paie 350, l'annulation
+-- effaçait les 600. Rejouée (les lots demandés n'existent plus), elle est sans effet. Rend les lignes de nets.
+drop function if exists nets_annuler_paiement(uuid[], uuid);
+create or replace function nets_annuler_paiement(p_vus jsonb)
 returns setof reservations_nets language plpgsql security invoker set search_path = public, pg_temp as $$
 declare
+  l jsonb;
   n reservations_nets;
-  v_id uuid;
   v_vers jsonb;
   v_restants jsonb;
   v_dernier jsonb;
+  v_ancien boolean;
 begin
-  if p_reservations is null or cardinality(p_reservations) = 0 or cardinality(p_reservations) > 200 then
+  if p_vus is null or jsonb_typeof(p_vus) <> 'array' or jsonb_array_length(p_vus) = 0 or jsonb_array_length(p_vus) > 200 then
     raise exception 'Choix vide ou trop long' using errcode = '22023';
   end if;
   -- Même ordre de verrouillage que nets_payer : l'identifiant de la ligne de nets.
-  perform 1 from reservations_nets rn where rn.reservation_id = any (p_reservations) order by rn.id for update;
-  for v_id in select distinct x from unnest(p_reservations) x order by x loop
-    select * into n from reservations_nets where reservation_id = v_id for update;
+  perform 1 from reservations_nets rn
+   where rn.reservation_id in (select (x.value ->> 'reservation_id')::uuid from jsonb_array_elements(p_vus) x)
+   order by rn.id for update;
+  for l in select x.value from jsonb_array_elements(p_vus) x order by x.value ->> 'reservation_id' loop
+    if jsonb_typeof(l -> 'lots') is distinct from 'array' or jsonb_array_length(l -> 'lots') = 0 then
+      raise exception 'Annulation incomplète : versements à retirer manquants' using errcode = '22023';
+    end if;
+    select * into n from reservations_nets where reservation_id = (l ->> 'reservation_id')::uuid for update;
     if not found then raise exception 'Service introuvable, ou sans net à payer' using errcode = '42501'; end if;
     v_vers := nets_versements(n);
-    if jsonb_array_length(v_vers) = 0 then
+    -- Un ancien net payé sans versement noté : désigné par un lot null (ou par le lot de sa colonne).
+    v_ancien := coalesce(n.net_paye, 0) > 0 and (n.paye_versements is null or v_vers <> n.paye_versements);
+    if v_ancien then
+      v_restants := case when exists (select 1 from jsonb_array_elements(l -> 'lots') x where jsonb_typeof(x) = 'null' or x #>> '{}' = n.paye_lot::text) then '[]'::jsonb else v_vers end;
+    else
+      select coalesce(jsonb_agg(v order by o), '[]'::jsonb) into v_restants from jsonb_array_elements(v_vers) with ordinality t(v, o)
+       where not exists (select 1 from jsonb_array_elements(l -> 'lots') x where x #>> '{}' = v ->> 'lot');
+    end if;
+    -- Aucun des versements demandés n'existe (déjà annulés, annulation rejouée) : sans effet.
+    if jsonb_array_length(v_restants) = jsonb_array_length(v_vers) then
       return next n;
       continue;
     end if;
-    if p_lot is null then
-      v_restants := '[]'::jsonb;
-    else
-      -- Un ancien net payé sans versement noté n'a que le lot de sa colonne.
-      if n.paye_versements is null or v_vers <> n.paye_versements then
-        v_restants := case when n.paye_lot = p_lot then '[]'::jsonb else v_vers end;
-      else
-        select coalesce(jsonb_agg(v order by o), '[]'::jsonb) into v_restants from jsonb_array_elements(v_vers) with ordinality t(v, o) where v ->> 'lot' is distinct from p_lot::text;
-      end if;
-      -- Lot absent de ce service (déjà annulé, ou jamais posé) : sans effet.
-      if jsonb_array_length(v_restants) = jsonb_array_length(v_vers) then
-        return next n;
-        continue;
-      end if;
+    -- Ce que la personne a vu : le net payé affiché. S'il a changé, rien ne s'annule, elle relit d'abord.
+    if not (l ? 'vu') or l ->> 'vu' is null then raise exception 'Annulation incomplète : net payé affiché manquant' using errcode = '22023'; end if;
+    if round((l ->> 'vu')::numeric, 2) <> coalesce(n.net_paye, 0) then
+      raise exception 'Ce service a changé depuis son affichage : vérifiez ce qui est déjà payé' using errcode = '22023';
     end if;
     if jsonb_array_length(v_restants) = 0 then
       update reservations_nets set net_paye = null, paye_le = null, paye_moyen = null, paye_note = null, paye_lot = null, paye_versements = null
@@ -229,9 +260,7 @@ begin
   end loop;
 end
 $$;
-revoke all on function nets_annuler_paiement(uuid[], uuid) from public, anon;
-grant execute on function nets_annuler_paiement(uuid[], uuid) to authenticated;
-
-create index if not exists reservations_nets_paye_lot_idx on reservations_nets (paye_lot) where paye_lot is not null;
+revoke all on function nets_annuler_paiement(jsonb) from public, anon;
+grant execute on function nets_annuler_paiement(jsonb) to authenticated;
 
 commit;

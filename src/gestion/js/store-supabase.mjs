@@ -1569,8 +1569,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
       return verifieAvecCode(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
     },
-    async netsAnnulerPaiement(reservationIds, lot = null) {
-      return verifieAvecCode(await sb.rpc("nets_annuler_paiement", { p_reservations: reservationIds, p_lot: lot })) || [];
+    async netsAnnulerPaiement(vus) {
+      return verifieAvecCode(await sb.rpc("nets_annuler_paiement", { p_vus: vus })) || [];
     },
     async fiduciaireAPreparer() {
       return verifie(await sb.rpc("fiduciaire_a_preparer"));

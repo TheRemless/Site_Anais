@@ -1,5 +1,4 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
-import { viderPaiementCorrige } from "../paiements-partenaire-calc.mjs";
 import { messageRefus } from "./paiement-partenaire.mjs";
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
@@ -468,8 +467,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     majAideTarif();
   });
   const netPrevu = saisie(h("input", { id: "r-net", value: n && n.net_prevu != null ? n.net_prevu : "" }), "montant");
-  const netPaye = saisie(h("input", { id: "r-paye", value: n && n.net_paye != null ? n.net_paye : "" }), "montant");
-  const payeLe = h("input", { id: "r-paye-le", type: "date", value: (n && n.paye_le) || "" });
+  // Le net payé ne se saisit plus ici (relecture R404-14) : payer et annuler passent par « À payer aux partenaires », où la base
+  // vérifie ce que la personne a vu, verrouille le service et garde chaque versement. Ici, on le lit.
+  const netPayeLu = n && n.net_paye != null ? tr("{montant}, payé le {date}", { montant: prix(n.net_paye), date: n.paye_le ? formatDate(n.paye_le) : tr("date non notée") }) : tr("Rien de payé");
   // Service payé directement au prestataire : pas de net à lui verser, c'est lui qui reverse une commission. Quand la réservation vient d'une ligne
   // de facture, la case change aussi les lignes du document (avec confirmation du nouveau total).
   const liee = !!(r.ligne_id || (r.details && r.details.lignes_ids && r.details.lignes_ids.length));
@@ -496,7 +496,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     blocNets.style.display = estSurPlace() ? "none" : "";
   };
   // Un service payé sur place ne doit rien au prestataire : le net n'a pas lieu d'être saisi.
-  const blocNets = h("div", { class: "grille-form compacte" }, champ(tr("Net prévu"), netPrevu, tr("Ce que le partenaire facturera à l'agence.")), champ(tr("Net payé"), netPaye), champ(tr("Payé le"), payeLe));
+  const blocNets = h("div", { class: "grille-form compacte" }, champ(tr("Net prévu"), netPrevu, tr("Ce que le partenaire facturera à l'agence.")), h("div", { class: "champ" }, h("span", { class: "etiquette-lue" }, tr("Net payé")), h("p", { class: "valeur-lue" }, netPayeLu), h("p", { class: "aide" }, tr("Pour payer ou annuler un paiement : section « À payer aux partenaires » du dossier."))));
   const blocCommission = h("div", { class: "grille-form compacte" }, champ(tr("Commission prévue"), commissionPrevue, h("span", null, regleCommission, mentionPartenaire(n), n && n.commission_corrigee_le ? h("span", { class: "mention-partenaire" }, " ", texteCorrection(n, prix), ".") : null)), champ(tr("Commission reçue"), commissionRecue), champ(tr("Reçue le"), commissionLe));
   partenaire.addEventListener("change", () => {
     // Le service prend le mode habituel de son partenaire, aussi quand on change le partenaire d'une réservation existante (16.11.2026) :
@@ -551,7 +551,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   champTarif.append(aideTarif);
   for (const x of [vente, adultes, enfants, netPrevu]) x.addEventListener("input", proposerCommission);
   // Une erreur disparaît dès que le champ est corrigé.
-  for (const x of [libelle, adultes, enfants, bebes, vente, netPrevu, netPaye, commissionPrevue, commissionRecue]) x.addEventListener("input", () => erreurChamp(x, null));
+  for (const x of [libelle, adultes, enfants, bebes, vente, netPrevu, commissionPrevue, commissionRecue]) x.addEventListener("input", () => erreurChamp(x, null));
   majCommission();
   proposerCommission();
   const notes = h("textarea", { id: "r-notes", rows: 2 });
@@ -688,7 +688,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       onsubmit: async (e) => {
         e.preventDefault();
         // Les erreurs s'affichent sous le champ concerné, le premier champ en erreur prend le focus.
-        const champsNombres = [adultes, enfants, bebes, vente, netPrevu, netPaye, commissionPrevue, commissionRecue];
+        const champsNombres = [adultes, enfants, bebes, vente, netPrevu, commissionPrevue, commissionRecue];
         for (const c of [libelle, ...champsNombres]) erreurChamp(c, null);
         if (!libelle.value.trim()) erreurChamp(libelle, tr("Indiquez la prestation."));
         for (const c of champsNombres) {
@@ -775,13 +775,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           if (!r.id) await rattacherCourseTaxi(res);
           // Seuls les champs changés ici s'écrivent : la base recalcule le net et la commission prévus quand le tarif, les personnes ou le mode changent
           // (migration 32), et la valeur lue à l'ouverture ne doit pas écraser ce recalcul.
-          const netsChanges = nets ? champsNetsChanges(n, { net_prevu: nb(netPrevu.value), net_paye: nb(netPaye.value), paye_le: payeLe.value || null, commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null }) : {};
+          const netsChanges = nets ? champsNetsChanges(n, { net_prevu: nb(netPrevu.value), commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null }) : {};
           // Ce que la base vient de recalculer n'est pas réécrit par le champ vidé (ou rempli d'après la règle) du formulaire.
           if (serviceChange && !netTape) delete netsChanges.net_prevu;
           if (serviceChange && !commissionTapee) delete netsChanges.commission_prevue;
-          // Net payé ou date corrigés ici : le moyen, la référence, le lot et les versements notés par la fenêtre de paiement (migration 236)
-          // ne valent plus. Seulement si la ligne en porte : rien de plus ne s'écrit sinon.
-          if (n && (n.paye_moyen || n.paye_note || n.paye_lot || n.paye_versements)) Object.assign(netsChanges, viderPaiementCorrige(netsChanges));
           if (Object.keys(netsChanges).length) await enregistrerLie("reservations_nets", "reservation_id", res.id, netsChanges);
           if (r.id && (dateChangee || annulee)) await synchroniserDatesDossier(r.dossier_id);
           toast(ecartRestant && ecartRestant.length ? `${tr("Réservation enregistrée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${ecartRestant.join(" ; ")}` : tr("Réservation enregistrée."));
