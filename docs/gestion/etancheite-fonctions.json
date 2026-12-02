@@ -990,7 +990,8 @@
    "appel": "select notification_encore_due('{A.org}', '{A.entite}', null, 'administrateur')",
    "attendu": "vide",
    "temoin": "non-vide",
-   "lu": "répond pour l'appelant seul, faux hors de son organisation"
+   "lu": "répond pour l'appelant seul, faux hors de son organisation",
+   "sans_identifiant": "elle dit seulement si l'appelant administre « aucune organisation » ; la politique qui l'appelle exige d'abord la sienne, aucune notification ne se lit"
   },
   "organisation_de": {
    "appel": "select organisation_de('{A.entite}')",

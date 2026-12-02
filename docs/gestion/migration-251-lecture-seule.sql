@@ -217,7 +217,7 @@ begin
   end if;
   if position('acces <> ''coupe''' in def) = 0 then execute replace(def, 'user_id = auth.uid() and', 'user_id = auth.uid() and acces <> ''coupe'' and'); end if;
   def := pg_get_functiondef('public.est_super_admin()'::regprocedure);
-  corps := btrim(regexp_replace((select prosrc from pg_proc where oid = 'public.est_super_admin()'::regprocedure), '\s+', ' ', 'g'));
+  corps := replace(btrim(regexp_replace((select prosrc from pg_proc where oid = 'public.est_super_admin()'::regprocedure), '\s+', ' ', 'g')), ' and mon_organisation() is not null', '');
   if corps not in (
     'select coalesce((select super_admin and actif and organisation_id is not null from profils where user_id = auth.uid()), false)',
     'select coalesce((select super_admin and actif and session_admise() and organisation_id is not null from profils where user_id = auth.uid()), false)',
@@ -225,7 +225,17 @@ begin
     'select coalesce((select acces <> ''coupe'' and super_admin and actif and session_admise() and organisation_id is not null from profils where user_id = auth.uid()), false)') then
     raise exception 'migration 251 : définition inattendue de est_super_admin() : %', corps;
   end if;
-  if position('acces <> ''coupe''' in def) = 0 then execute replace(def, 'select super_admin', 'select acces <> ''coupe'' and super_admin'); end if;
+  def := replace(def, 'select super_admin', 'select acces <> ''coupe'' and super_admin');
+  -- Les deux fonctions se ferment ensemble, quoi qu'une migration future ajoute à mon_organisation() : sans organisation, aucun droit d'administration.
+  if position('mon_organisation() is not null' in def) = 0 then def := replace(def, 'organisation_id is not null from', 'organisation_id is not null and mon_organisation() is not null from'); end if;
+  if position('mon_organisation() is not null' in def) = 0 or position('acces <> ''coupe''' in def) = 0 then raise exception 'migration 251 : greffe de est_super_admin() impossible'; end if;
+  execute def;
+  -- a_permission() rend vrai ou faux, jamais « inconnu » : « if not a_permission(…) » refuse toujours ce qui n'est pas accordé.
+  corps := btrim(regexp_replace((select prosrc from pg_proc where oid = 'public.a_permission(uuid,text)'::regprocedure), '\s+', ' ', 'g'));
+  if corps = 'select code = any (permissions_dans(e))' then
+    execute replace(pg_get_functiondef('public.a_permission(uuid,text)'::regprocedure), 'code = any (permissions_dans(e))', 'coalesce(code = any (permissions_dans(e)), false)');
+  elsif corps <> 'select coalesce(code = any (permissions_dans(e)), false)' then raise exception 'migration 251 : définition inattendue de a_permission() : %', corps;
+  end if;
 end
 $do$;
 

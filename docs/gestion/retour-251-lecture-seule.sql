@@ -15,6 +15,8 @@ declare
 begin
   for g in select * from (values
     ('est_super_admin()', 'select super_admin', 'select acces <> ''coupe'' and super_admin'),
+    ('est_super_admin()', 'organisation_id is not null from', 'organisation_id is not null and mon_organisation() is not null from'),
+    ('a_permission(uuid,text)', 'code = any (permissions_dans(e))', 'coalesce(code = any (permissions_dans(e)), false)'),
     ('etat_mise_en_route(uuid)', '(est_super_admin() and v_org = mon_organisation())', '(est_super_admin() and coalesce(v_org = mon_organisation(), false))'),
     ('sauvegarde_etat()', '(mon_organisation() = organisation_editrice()', '(coalesce(mon_organisation() = organisation_editrice(), false)'),
     ('assistant_budget_etat()', '(mon_organisation() = organisation_editrice()', '(coalesce(mon_organisation() = organisation_editrice(), false)'),

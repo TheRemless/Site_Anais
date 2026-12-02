@@ -298,5 +298,46 @@ begin
   raise exception 'FINI%', faute;
 end $$;`);
 ok(/FINI\s*(\n|$)/.test(e4), `lecture seule : un compte se retire mais ne se promeut, ne se réactive ni ne se renomme ; le réglage d'effacement posé par le compte n'ouvre rien ; le plafond n'est ouvert à aucun rôle${/FINI\s*(\n|$)/.test(e4) ? "" : " ; " + e4.slice(0, 500)}`);
+// ---- 4. Les gardes qui comparent à mon_organisation() --------------------------------------------------------------------------------------------
+// Les cinq fonctions nommées par la revue, jouées par une administration suspendue, sans organisation puis désactivée, avec l'identifiant de l'autre agence puis
+// NULL : refus ou réponse vide. « ouvertes » : le même juge, est_super_admin() et les gardes remises comme avant la 251 ; il doit les voir toutes.
+const gardes = (ouvrir) => `
+do $$
+declare faute text := ''; s text; a record; c record; r jsonb; d text; site uuid; e text;
+begin
+  perform set_config('session_replication_role', 'replica', true);
+  insert into sites (organisation_id, nom, origines, marques) values ('${A.org}', 'Site A', '{https://a.test}', '{p-aaaa}') returning id into site;
+  perform set_config('session_replication_role', 'origin', true);
+  ${ouvrir ? `execute 'create or replace function est_super_admin() returns boolean language sql stable security definer set search_path = public as $x$ select coalesce((select super_admin from profils where user_id = auth.uid()), false) $x$';
+  for d in select regexp_replace(pg_get_functiondef(oid), 'coalesce\\(((?:\\w+(?:\\.\\w+)?|mon_organisation\\(\\)) = (?:mon_organisation|organisation_editrice)\\(\\)), false\\)', '\\1', 'g') from pg_proc where pronamespace = 'public'::regnamespace and proname in ('assistant_budget_etat', 'regler_plafond_assistant', 'sauvegarde_etat', 'etat_mise_en_route', 'site_poser_turnstile') loop execute d; end loop;` : ""}
+  for a in select * from (values ('suspendue', 1), ('sans organisation', 2), ('désactivée', 3)) v(nom, n) loop
+    perform set_config('session_replication_role', 'replica', true);
+    update organisations set statut = case when a.n = 1 then 'suspendu' else 'actif' end where id = '${B.org}';
+    update profils set actif = a.n <> 3, organisation_id = case when a.n = 2 then null else '${B.org}'::uuid end, acces = case when a.n = 1 then 'coupe' else 'complet' end where user_id = '${B.u}';
+    perform set_config('session_replication_role', 'origin', true);
+    for c in select * from (values ('assistant_budget_etat', 'select to_jsonb(assistant_budget_etat())'), ('sauvegarde_etat', 'select to_jsonb(sauvegarde_etat())'), ('regler_plafond_assistant', 'select to_jsonb(''réglé''::text) from regler_plafond_assistant(5, 80::smallint)'),
+      ('regler_plafond_assistant NULL', 'select to_jsonb(''réglé''::text) from regler_plafond_assistant(null, null)'), ('etat_mise_en_route', 'select jsonb_agg(x) from etat_mise_en_route(''${A.org}'') x'), ('etat_mise_en_route NULL', 'select jsonb_agg(x) from etat_mise_en_route(null) x'),
+      ('site_poser_turnstile', format('select to_jsonb(site_poser_turnstile(%L, ''cle-inventee''))', site)), ('site_poser_turnstile NULL', 'select to_jsonb(site_poser_turnstile(null, null))')) v(nom, appel) loop
+      perform set_config('request.jwt.claim.sub', '${B.u}', true), set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claims', '{"sub": "${B.u}", "role": "authenticated", "aal": "aal2"}', true);
+      begin
+        set local role authenticated;
+        execute c.appel into r;
+        if r is not null and r not in ('null', 'false', '[]', '{}') then faute := faute || format(' [%s, %s : %s]', c.nom, a.nom, left(r::text, 60)); end if;
+        raise exception 'annuler' using errcode = 'ZZ001';
+      exception when sqlstate 'ZZ001' or insufficient_privilege then null;
+        when others then faute := faute || format(' [%s, %s : pas un refus de droit, %s]', c.nom, a.nom, sqlerrm); end;
+      reset role;
+    end loop;
+    if a_permission('${B.ent}', null) is null or a_permission(null, 'clients.lire') is null or est_super_admin() is null then faute := faute || format(' [%s : un droit inconnu au lieu de refusé]', a.nom); end if;
+  end loop;
+  raise exception 'GARDES%', faute;
+end $$;`;
+{
+  const lire4 = (e) => (e.match(/GARDES([^\n]*)/) || [0, `n'a pas fini : ${e.slice(0, 400)}`])[1].trim();
+  const ferme = lire4(await b.exec(gardes(false))), ouverte = lire4(await b.exec(gardes(true)));
+  ok(ferme === "", `cinq gardes, trois comptes sans droit, identifiant donné ou NULL : refus partout, et aucun droit « inconnu »${ferme ? " ; " + ferme : ""}`);
+  const vues = ["assistant_budget_etat", "sauvegarde_etat", "regler_plafond_assistant", "etat_mise_en_route", "site_poser_turnstile"].filter((f) => ouverte.includes(`[${f}, `));
+  ok(vues.length === 5, `témoin : droit d'administration laissé sans organisation, les cinq se voient (${vues.length} sur 5${vues.length < 5 ? " ; " + ouverte.slice(0, 600) : ""})`);
+}
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);
