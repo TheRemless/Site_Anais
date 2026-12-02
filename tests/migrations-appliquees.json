@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426).",
  "numeros": [
   2,
   3,
