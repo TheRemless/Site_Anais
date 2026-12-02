@@ -490,10 +490,6 @@
   "src/gestion/js/agent-vouchers.mjs": {
    "slug écrit": 2
   },
-  "src/gestion/js/agent-whatsapp-lecture.mjs": {
-   "MARQUES": 1,
-   "slug écrit": 8
-  },
   "src/gestion/js/ameliorations-calc.mjs": {
    "slug écrit": 3
   },
@@ -678,10 +674,6 @@
   },
   "supabase/functions/agent/vouchers.js": {
    "slug écrit": 2
-  },
-  "supabase/functions/agent/whatsapp-lecture.js": {
-   "MARQUES": 1,
-   "slug écrit": 8
   },
   "supabase/functions/agent/whatsapp.js": {
    "slug écrit": 2

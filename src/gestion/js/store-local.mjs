@@ -458,6 +458,7 @@ export function creer() {
     });
     return {
       permis: true,
+      duNumero: true,
       slug: marqueLocale(active),
       qui: "Nani",
       candidats: async (e) => {

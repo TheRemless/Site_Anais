@@ -55,7 +55,8 @@ const LIBELLES = {
   ferry_non_paye: "Trajet en bateau non payé",
   paiement_signale: "Paiement signalé",
 };
-const ENTREPRISES = { secret: "Secret", taxi: "Taxi", a_trier: "à trier", autre: "" };
+// La démo appelle Secret « excursions » (son slug).
+const ENTREPRISES = { secret: "Secret", excursions: "Secret", taxi: "Taxi", a_trier: "à trier", autre: "" };
 
 // Un tour de l'agent simulé. `source` : { candidats, conversation, aFaire, qui } (store-local.mjs). Rend les événements de la fonction.
 export async function repondreWhatsAppDemo(texte, source, { maintenant = Date.now() } = {}) {

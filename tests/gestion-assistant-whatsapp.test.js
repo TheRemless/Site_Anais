@@ -321,6 +321,7 @@ test("« nouveau client envoyé par un apporteur » : prête à brancher, vide s
 // ---- Outils de l'agent : proposés et exécutés seulement pour qui lit la boîte, dans Secret ou Taxi ------------------------------------
 const sourceFausse = (j) => ({
   permis: true,
+  duNumero: true,
   slug: "secret",
   qui: "Nani",
   candidats: async () => j.d,
@@ -335,13 +336,14 @@ test("outils : absents par défaut (ZTP, Mook, boîte de préparation), ajoutés
   assert.deepEqual(outilsDuContexte({ permissions: [] }), OUTILS);
   const j = jeuAFaire();
   assert.deepEqual(outilsDuContexte({ permissions: [], whatsapp: sourceFausse(j) }).slice(-3).map((o) => o.name), L.NOMS_OUTILS_WHATSAPP);
-  for (const slug of ["ztp", "agence", "", "excursions_x"]) assert.equal(peutLireWhatsApp({ whatsapp: { ...sourceFausse(j), slug } }), false, slug);
+  // Lot L10 : l'entreprise active hors du numéro (ZTP, autre agence) : la fonction pose duNumero faux, aucun outil.
+  for (const duNumero of [false, undefined, "oui"]) assert.equal(peutLireWhatsApp({ whatsapp: { ...sourceFausse(j), duNumero } }), false, String(duNumero));
   assert.equal(peutLireWhatsApp({ whatsapp: { ...sourceFausse(j), permis: "oui" } }), false);
   assert.equal(peutLireWhatsApp({ whatsapp: { ...sourceFausse(j), aFaire: null } }), false);
-  assert.equal(L.whatsappPermis({ slug: "taxi", admin: true }), true);
-  assert.equal(L.whatsappPermis({ slug: "ztp", admin: true }), false);
-  assert.equal(L.whatsappPermis({ slug: "secret", admin: false }), false);
-  assert.equal(L.whatsappPermis({ slug: "secret", lit: true }), false, "lire la boîte ne suffit plus : il faut administrer l'entreprise active");
+  assert.equal(L.whatsappPermis({ admin: true, duNumero: true }), true);
+  assert.equal(L.whatsappPermis({ admin: true, duNumero: false }), false, "entreprise hors du numéro (ZTP)");
+  assert.equal(L.whatsappPermis({ admin: false, duNumero: true }), false);
+  assert.equal(L.whatsappPermis({ lit: true, duNumero: true }), false, "lire la boîte ne suffit plus : il faut administrer l'entreprise active");
   // La préparation de la boîte (clé de service) a sa liste fermée : jamais ces outils.
   for (const unifie of [false, true]) assert.ok(!outilsWhatsapp({ unifie }).some((o) => L.NOMS_OUTILS_WHATSAPP.includes(o.name)));
   for (const o of OUTILS_WHATSAPP_LECTURE) assert.match(o.description, /lien/, o.name);
@@ -349,7 +351,7 @@ test("outils : absents par défaut (ZTP, Mook, boîte de préparation), ajoutés
 
 test("outils : refusés à l'exécution sans le droit, même si le modèle les appelle", async () => {
   const memo = memoDepuis([]);
-  for (const ctx of [{ permissions: ["reglages.ecrire"] }, { whatsapp: { ...sourceFausse(jeuAFaire()), slug: "ztp" } }, { whatsapp: { ...sourceFausse(jeuAFaire()), permis: false } }]) {
+  for (const ctx of [{ permissions: ["reglages.ecrire"] }, { whatsapp: { ...sourceFausse(jeuAFaire()), duNumero: false } }, { whatsapp: { ...sourceFausse(jeuAFaire()), permis: false } }]) {
     for (const nom of L.NOMS_OUTILS_WHATSAPP) {
       const r = await executer(nom, { ...VIDE, conversation: id(), depuis: "", derniers: 0 }, ctx, memo);
       assert.deepEqual(r, { contenu: { erreur: "outil_non_permis" }, erreur: true }, nom);
@@ -407,7 +409,9 @@ test("fonction « agent » : lecture avec la session de la personne, jamais avec
   // Revue de la PR 295 : administrer l'entreprise active (whatsapp_admin de la migration 58), pas seulement lire la boîte.
   assert.match(bloc, /sb\.rpc\("whatsapp_admin", \{ e: entiteId \}\)/);
   assert.doesNotMatch(bloc, /whatsapp_lit/);
-  assert.match(bloc, /whatsappPermis\(\{ slug: ent\.data\.slug, admin: adminWa\.data === true \}\)/);
+  // Lot L10 : l'entreprise active du numéro lue dans whatsapp_compte_entites avec la session, seconde barrière après whatsapp_admin.
+  assert.match(bloc, /from\("whatsapp_compte_entites"\)\.select\("entite_id"\)\.eq\("entite_id", entiteId\)/);
+  assert.match(bloc, /whatsappPermis\(\{ admin: adminWa\.data === true, duNumero \}\)/);
   assert.match(bloc, /sb\.rpc\("whatsapp_rechercher"/);
   assert.match(bloc, /\.neq\("reponses", "jamais"\)/);
   assert.match(bloc, /conv\.reponses === "jamais"\) return \{ conversation: conv, messages: \[\] \}/, "les messages d'un contact personnel ne sont pas même lus");

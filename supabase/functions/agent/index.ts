@@ -823,7 +823,10 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (ent.data && ENTREPRISES_UNIFIEES.includes(ent.data.slug) && orgWa) {
     const adminWa = await sb.rpc("whatsapp_admin", { e: entiteId });
     if (adminWa.error) console.error("agent : whatsapp_admin", adminWa.error.message);
-    if (!adminWa.error && whatsappPermis({ slug: ent.data.slug, admin: adminWa.data === true })) {
+    // Lot L10 : l'entreprise active est-elle servie par le numéro (whatsapp_compte_entites, lue avec la session) ? Lecture en échec : non.
+    const numeroWa = await sb.from("whatsapp_compte_entites").select("entite_id").eq("entite_id", entiteId).limit(1);
+    const duNumero = !numeroWa.error && (numeroWa.data || []).length > 0;
+    if (!adminWa.error && whatsappPermis({ admin: adminWa.data === true, duNumero })) {
       const entitesWa = (await lire(sb.from("entites").select("id, slug").eq("organisation_id", orgWa).in("slug", ENTREPRISES_UNIFIEES), "entites")) as { id: string; slug: string }[];
       const idsWa = entitesWa.map((e) => e.id);
       const COL_CONV = "id, created_at, organisation_id, telephone, nom, entite_id, client_id, dossier_id, dernier_message_le, dernier_sens, non_lus, reponses, tri, paiement_signale, promesse_le";
@@ -866,6 +869,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       };
       whatsapp = {
         permis: true,
+        duNumero: true,
         slug: ent.data.slug,
         // Qui répond sur le numéro (assistant_voix.prenom_whatsapp, sinon le responsable ; Zwald : « Nani », migration 158).
         qui: prenomWhatsApp(reglages) || "l'équipe",
