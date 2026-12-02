@@ -448,7 +448,7 @@ $$;
 revoke all on function effacer_organisation_interne(uuid) from public, anon, authenticated;
 
 create or replace function effacer_organisation(p_org uuid, p_nom text default null, p_essai boolean default true, p_jeton text default null, p_sans_export boolean default false) returns jsonb
-language plpgsql security definer set search_path = public, pg_temp as $$
+language plpgsql security definer set search_path = public, pg_temp set statement_timeout = '60s' as $$
 declare
   v_nom text := (select nom from organisations where id = p_org);
   b jsonb;

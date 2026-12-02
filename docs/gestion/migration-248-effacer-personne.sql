@@ -215,13 +215,22 @@ $$;
 create or replace function eff_mots(p text) returns text language sql immutable set search_path = public, pg_temp as $$
   select btrim(regexp_replace(eff_fondre(p), '[^[:alnum:]]+', ' ', 'g'))
 $$;
+-- Un premier tri, large et rapide : sans lui, les motifs ci-dessus liraient chaque caractère de la base et l'aperçu dépasserait la durée d'un appel. Pour chaque nom
+-- ou adresse, le début de son mot le plus long, où toute lettre accentuée vaut n'importe quelle lettre ; pour un téléphone, ses quatre derniers chiffres avec
+-- n'importe quoi entre eux. Une ligne qui n'a rien de tout cela ne peut pas la citer ; une ligne qui l'a passe aux motifs.
+create or replace function eff_crible(p_mots text[], p_tels text[]) returns text language sql immutable set search_path = public, pg_temp as $$
+  select nullif(array_to_string(
+    array(select distinct (select string_agg(case when c ~ '[a-z]' then '[' || c || upper(c) || '\u0080-￿]' when c ~ '[0-9]' then c else '[\u0080-￿]' end, '[̀-ͯ]*' order by n) from unnest(string_to_array(left(m, 8), null)) with ordinality l(c, n))
+      from unnest(p_mots) x, lateral (select w m from unnest(string_to_array(eff_mots(x), ' ')) w order by length(w) desc, w limit 1) y where length(m) > 1)
+    || array(select distinct array_to_string(string_to_array(right(d, 4), null), '[^0-9A-Za-z]*') from unnest(p_tels) x, lateral (select regexp_replace(x, '[^0-9]', '', 'g') d) y where length(d) >= 7), '|'), '')
+$$;
 -- Ce qu'on montre autour du mot trouvé : assez pour reconnaître la phrase, pas plus.
 create or replace function eff_extrait(p text, p_motif text) returns text language sql immutable set search_path = public, pg_temp as $$
   select btrim(regexp_replace(substring(y.t from greatest(1, position(m in y.t) - 40) for length(m) + 80), '[[:space:]\u00a0\u2007\u2009\u202f"{}\[\]]+', ' ', 'g'))
   from (select eff_plat(p) t) y, lateral (select (regexp_match(y.t, '(' || p_motif || ')'))[1] m) z where m is not null
 $$;
 revoke all on function eff_motif_lettres(text), eff_borner(text, text), eff_motif_nom(text), eff_motif_personne(text, text), eff_motif_telephone(text), eff_motif_exact(text), eff_plat(text), eff_texte(text, text, text),
-  eff_json(jsonb, text, text, text, text), eff_liste(text[], text, text), eff_details(jsonb), eff_fondre(text), eff_mots(text), eff_extrait(text, text) from public, anon, authenticated;
+  eff_json(jsonb, text, text, text, text), eff_liste(text[], text, text), eff_details(jsonb), eff_fondre(text), eff_mots(text), eff_crible(text[], text[]), eff_extrait(text, text) from public, anon, authenticated;
 
 -- ---- 4. Où un texte libre peut citer la personne -------------------------------------------------------------------------------------------------------------
 -- « ligne » : la ligne part. « mots » : seuls le nom et les coordonnées partent, le reste de la ligne est celui de quelqu'un d'autre. L'ordre compte : les copies
@@ -307,55 +316,56 @@ create or replace function eff_colonnes(p_table text, p_cols text[], p_sauf text
     and not (p_table = 'agent_fichiers' and a.attname = 'data')  -- contenu du fichier en base64 : rien à y chercher
 $$;
 
--- Quelques lignes où un motif se trouve, avec la référence du dossier quand il y en a un. Paramètres de la condition, ici comme dans eff_passer et eff_chercher :
--- $1 organisation, $2 motif, $3 mot de remplacement, $4 lignes à laisser, $5 prénoms, $6 noms, $7 date limite (rejeu).
-create or replace function eff_extraits(p_table text, p_ou text, p_texte text, p_org uuid, p_motif text, p_mot text, p_exclure uuid[], p_prenoms text, p_noms text, p_avant timestamptz, p_max integer) returns jsonb
+-- Quelques phrases parmi des lignes déjà trouvées, avec la référence du dossier quand il y en a un.
+create or replace function eff_extraits(p_table text, p_texte text, p_motif text, p_lignes tid[], p_max integer) returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   ref text := case when p_table = 'dossiers' then 'x.ref' when p_table in ('reservations', 'documents', 'taches', 'pieces_jointes', 'paiements') then '(select d.ref from public.dossiers d where d.id = x.dossier_id)' else 'null::text' end;
   sortie jsonb;
 begin
   if p_max < 1 or not eff_montrable(p_table) then return '[]'::jsonb; end if;
-  execute format('select coalesce(jsonb_agg(jsonb_build_object(''table'', %L, ''ref'', z.ref, ''extrait'', z.e) order by z.ref, z.e), ''[]''::jsonb) from (select %s ref, eff_extrait(%s, $2) e from public.%I x where %s order by 1, 2 limit $8) z where z.e is not null', p_table, ref, p_texte, p_table, p_ou)
-    into sortie using p_org, p_motif, p_mot, p_exclure, p_prenoms, p_noms, p_avant, p_max;
+  execute format('select coalesce(jsonb_agg(jsonb_build_object(''table'', %L, ''ref'', z.ref, ''extrait'', z.e) order by z.ref, z.e), ''[]''::jsonb) from (select %s ref, eff_extrait(%s, $1) e from public.%I x where x.ctid = any ($2) order by 1, 2 limit $3) z where z.e is not null', p_table, ref, p_texte, p_table)
+    into sortie using p_motif, p_lignes, p_max;
   return sortie;
 end
 $$;
-revoke all on function eff_colonnes(text, text[], text[]), eff_extraits(text, text, text, uuid, text, text, uuid[], text, text, timestamptz, integer) from public, anon, authenticated;
+revoke all on function eff_colonnes(text, text[], text[]), eff_extraits(text, text, text, tid[], integer) from public, anon, authenticated;
 
 -- Compter un motif dans les textes libres de l'organisation, sans rien changer : { n, tables, extraits }. Pour un nom de famille seul ou un nom pas encore confirmé.
-create or replace function eff_chercher(p_org uuid, p_motif text, p_sauf uuid[], p_avant timestamptz) returns jsonb
+create or replace function eff_chercher(p_org uuid, p_crible text, p_motif text, p_sauf uuid[], p_avant timestamptz) returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   r record;
   texte text;
   ou text;
+  lignes tid[];
   n integer;
   total integer := 0;
   tables jsonb := '{}'; extraits jsonb := '[]';
 begin
-  if p_motif is null then return jsonb_build_object('n', 0, 'tables', tables, 'extraits', extraits); end if;
+  if p_motif is null or p_crible is null then return jsonb_build_object('n', 0, 'tables', tables, 'extraits', extraits); end if;
   -- Les copies (journal, corbeille, versions) ne se relisent pas une à une.
   for r in select c.nom_table t, min(c.rang) rang, array_agg(distinct k) cols, min(c.condition) filter (where c.sort = 'mots') cond from carte_effacement() c, unnest(c.colonnes) k
       where to_regclass('public.' || quote_ident(c.nom_table)) is not null and c.rang < 60 and c.nom_table not like 'whatsapp\_evenements%' group by 1 order by 2 loop
     texte := eff_colonnes(r.t, r.cols);
     if texte is null then continue; end if;
-    ou := format('(%s) and eff_plat(%s) ~ $2', filtre_organisation(r.t), texte) || coalesce(' and (' || r.cond || ')', '') || eff_avant(r.t, '$7')
-      || case when r.t in ('clients', 'documents') then ' and x.id <> all ($4)' else '' end;
-    execute format('select count(*) from public.%I x where %s', r.t, ou) into n using p_org, p_motif, '', p_sauf, '', '', p_avant;
+    ou := format('(%s) and (%s) ~ $5 and eff_plat(%s) ~ $1', replace(filtre_organisation(r.t), '$1', '$2'), texte, texte) || coalesce(' and (' || r.cond || ')', '') || eff_avant(r.t, '$4')
+      || case when r.t in ('clients', 'documents') then ' and x.id <> all ($3)' else '' end;
+    execute format('select array(select x.ctid from public.%I x where %s)', r.t, ou) into lignes using p_motif, p_org, p_sauf, p_avant, p_crible;
+    n := cardinality(lignes);
     if n = 0 then continue; end if;
     total := total + n;
     tables := tables || jsonb_build_object(r.t, n);
-    extraits := extraits || eff_extraits(r.t, ou, texte, p_org, p_motif, '', p_sauf, '', '', p_avant, least(5, 20 - jsonb_array_length(extraits)));
+    extraits := extraits || eff_extraits(r.t, texte, p_motif, lignes, least(5, 20 - jsonb_array_length(extraits)));
   end loop;
   return jsonb_build_object('n', total, 'tables', tables, 'extraits', extraits);
 end
 $$;
-revoke all on function eff_chercher(uuid, text, uuid[], timestamptz) from public, anon, authenticated;
+revoke all on function eff_chercher(uuid, text, text, uuid[], timestamptz) from public, anon, authenticated;
 
 -- La passe sur les textes libres d'une organisation. Rend { comptes: lignes touchées par table, extraits: ce qui change chez les autres }.
 -- p_prenoms et p_noms : les deux moitiés du nom, pour un JSON qui les range à part. p_avant (rejeu) : rien de ce qui est arrivé après cette date.
-create or replace function eff_passer(p_org uuid, p_motif text, p_prenoms text, p_noms text, p_mot text, p_exclure_clients uuid[], p_avant timestamptz) returns jsonb
+create or replace function eff_passer(p_org uuid, p_crible text, p_motif text, p_prenoms text, p_noms text, p_mot text, p_exclure_clients uuid[], p_avant timestamptz) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   r record;
@@ -368,8 +378,10 @@ declare
   jeton text := coalesce(current_setting('request.jwt.claims', true), '');
   comptes jsonb := '{}'; extraits jsonb := '[]';
   ou text;
+  texte text;
+  lignes tid[];
 begin
-  if p_motif is null then return jsonb_build_object('comptes', comptes, 'extraits', extraits); end if;
+  if p_motif is null or p_crible is null then return jsonb_build_object('comptes', comptes, 'extraits', extraits); end if;
   for r in select * from carte_effacement() order by rang loop
     if to_regclass('public.' || quote_ident(r.nom_table)) is null then continue; end if;
     affectations := '{}'; tests := '{}';
@@ -388,13 +400,16 @@ begin
       end if;
     end loop;
     if cardinality(tests) = 0 then continue; end if;
-    ou := '(' || filtre_organisation(r.nom_table) || ') and (' || array_to_string(tests, ' or ') || ')' || coalesce(' and (' || r.condition || ')', '')
+    texte := eff_colonnes(r.nom_table, r.colonnes);
+    ou := '(' || filtre_organisation(r.nom_table) || ') and (' || texte || ') ~ $8 and (' || array_to_string(tests, ' or ') || ')' || coalesce(' and (' || r.condition || ')', '')
       || case when r.nom_table = 'clients' then ' and x.id <> all ($4)' else '' end || eff_avant(r.nom_table, '$7');
-    if r.rang < 60 then extraits := extraits || eff_extraits(r.nom_table, ou, eff_colonnes(r.nom_table, r.colonnes), p_org, p_motif, p_mot, p_exclure_clients, p_prenoms, p_noms, p_avant, least(4, 30 - jsonb_array_length(extraits))); end if;
+    execute format('select array(select x.ctid from public.%I x where %s)', r.nom_table, ou) into lignes using p_org, p_motif, p_mot, p_exclure_clients, p_prenoms, p_noms, p_avant, p_crible;
+    if cardinality(lignes) = 0 then continue; end if;
+    if r.rang < 60 then extraits := extraits || eff_extraits(r.nom_table, texte, p_motif, lignes, least(4, 30 - jsonb_array_length(extraits))); end if;
     -- Le tri d'une conversation ne se réécrit que sans compte (whatsapp_proteger_classement).
     if r.nom_table = 'whatsapp_conversations' then perform set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true); end if;
-    if r.sort = 'ligne' then execute format('delete from public.%I x where %s', r.nom_table, ou) using p_org, p_motif, p_mot, p_exclure_clients, p_prenoms, p_noms, p_avant;
-    else execute format('update public.%I x set %s where %s', r.nom_table, array_to_string(affectations, ', '), ou) using p_org, p_motif, p_mot, p_exclure_clients, p_prenoms, p_noms, p_avant;
+    if r.sort = 'ligne' then execute format('delete from public.%I x where x.ctid = any ($4)', r.nom_table) using null::uuid, p_motif, p_mot, lignes, p_prenoms, p_noms;
+    else execute format('update public.%I x set %s where x.ctid = any ($4)', r.nom_table, array_to_string(affectations, ', ')) using null::uuid, p_motif, p_mot, lignes, p_prenoms, p_noms;
     end if;
     get diagnostics n = row_count;
     if r.nom_table = 'whatsapp_conversations' then perform set_config('request.jwt.claim.sub', qui, true), set_config('request.jwt.claims', jeton, true); end if;
@@ -403,12 +418,12 @@ begin
   return jsonb_build_object('comptes', comptes, 'extraits', extraits);
 end
 $$;
-revoke all on function eff_passer(uuid, text, text, text, text, uuid[], timestamptz) from public, anon, authenticated;
+revoke all on function eff_passer(uuid, text, text, text, text, text, uuid[], timestamptz) from public, anon, authenticated;
 
 -- Le contrôle final, écrit autrement que la passe pour ne pas partager ses angles morts : accents, casse, échappements, guillemets et séparateurs disparaissent,
 -- puis le nom, les numéros et les adresses sont cherchés dans TOUTES les colonnes texte et JSON de TOUTES les tables de l'organisation, celles qu'une migration
 -- future ajoutera comprises. Ce qu'il trouve hors de carte_gardee() arrête l'effacement.
-create or replace function eff_balayer(p_org uuid, p_noms text[], p_tels text[], p_exacts text[], p_docs_gardes uuid[], p_avant timestamptz) returns table (t text, raison text, n integer)
+create or replace function eff_balayer(p_org uuid, p_crible text, p_noms text[], p_tels text[], p_exacts text[], p_docs_gardes uuid[], p_avant timestamptz) returns table (t text, raison text, n integer)
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   r record;
@@ -422,7 +437,7 @@ begin
   mots := nullif(array_to_string(array(select distinct case when m ~ '[a-z]' then '(?:^| )' || replace(m, ' ', un) || '(?: |$)' else m end from unnest(p_noms) x, lateral (select eff_mots(x) m) y where length(m) > 1)
     || array(select distinct '(?<![0-9])(?:[0-9] ?){0,5}' || array_to_string(string_to_array(right(d, 9), null), ' ?') || '(?![0-9])' from unnest(p_tels) x, lateral (select regexp_replace(x, '[^0-9]', '', 'g') d) y where length(d) >= 7), '|'), '');
   exacts := nullif(array_to_string(array(select distinct '(?<![[:alnum:]._+-])' || regexp_replace(eff_fondre(btrim(x)), '([^[:alnum:]@_-])', '\\\1', 'g') || '(?![[:alnum:]_-])' from unnest(p_exacts) x where length(btrim(x)) >= 5), '|'), '');
-  if mots is null and exacts is null then return; end if;
+  if (mots is null and exacts is null) or p_crible is null then return; end if;
   for r in select c.relname::text nom from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('effacements', 'fichiers_a_effacer') order by 1 loop
     f := filtre_organisation(r.nom);
     if f is null then continue; end if;
@@ -435,14 +450,14 @@ begin
       union all select 'facture', eff_colonnes('documents', null), ' and x.id <> all ($4) and (x.type <> ''devis'' or x.contenu ? ''client_fige'')' where r.nom = 'documents'
     loop
       if g.cols is null then continue; end if;
-      execute format('select count(*) from (select eff_fondre(%s) f from public.%I x where %s%s offset 0) z where ($3 is not null and z.f ~ $3) or ($2 is not null and regexp_replace(z.f, ''[^[:alnum:]]+'', '' '', ''g'') ~ $2)', g.cols, r.nom, ou, g.cond)
-        into n using p_org, mots, exacts, p_docs_gardes, p_avant;
+      execute format('select count(*) from (select eff_fondre(y.c) f from (select %s c from public.%I x where %s%s offset 0) y where y.c ~ $6 offset 0) z where ($3 is not null and z.f ~ $3) or ($2 is not null and regexp_replace(z.f, ''[^[:alnum:]]+'', '' '', ''g'') ~ $2)', g.cols, r.nom, ou, g.cond)
+        into n using p_org, mots, exacts, p_docs_gardes, p_avant, p_crible;
       if n > 0 then t := r.nom; raison := g.r; return next; end if;
     end loop;
   end loop;
 end
 $$;
-revoke all on function eff_balayer(uuid, text[], text[], text[], uuid[], timestamptz) from public, anon, authenticated;
+revoke all on function eff_balayer(uuid, text, text[], text[], text[], uuid[], timestamptz) from public, anon, authenticated;
 
 -- Un nom qui est celui d'un hôtel ou d'un lieu connu de l'agence. « p_large » : le lieu peut aussi commencer par ce nom (« Pimalai Resort & Spa »).
 create or replace function eff_est_lieu(p_org uuid, p_nom text, p_large boolean) returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
@@ -589,9 +604,9 @@ declare
   noms text[] := '{}'; dits text[] := '{}'; nom_affiche text; seuls text[] := '{}'; tels text[] := '{}'; mails text[] := '{}'; ids_wa text[] := '{}';
   paires text[] := '{}'; prenoms text[] := '{}'; noms_f text[] := '{}';
   cand text[] := '{}'; cand_de uuid[] := '{}'; noms_de uuid[] := '{}'; attente text[] := '{}';
-  tels_partages text[] := '{}'; ecartes jsonb := '[]';
+  familles text[]; tels_partages text[] := '{}'; ecartes jsonb := '[]';
   v2 uuid[];
-  motif text; motif_lie text; motif_ids text; motif_seul text;
+  crible text; motif text; motif_lie text; motif_ids text; motif_seul text;
   r record;
   n integer; i integer;
   un_nom text;
@@ -775,6 +790,8 @@ begin
   motif_seul := nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(seuls) y where eff_motif_nom(y) is not null order by 1), '|'), '');
   motif_lie := nullif(concat_ws('|', motif, motif_seul), '');
 
+  crible := eff_crible(dits || noms || mails || ids_wa, tels);
+
   -- Citée dans le voyage en cours d'un autre client (accompagnante) : son nom y sert encore.
   if not rejeu and motif is not null then
     select jsonb_agg(distinct d.ref) into liste from dossiers d join entites e on e.id = d.entite_id
@@ -931,7 +948,7 @@ begin
   get diagnostics n = row_count; efface := efface || jsonb_build_object('clients', n);
 
   -- Les textes des autres : seuls son nom complet et ses coordonnées en partent.
-  passe := eff_passer(p_org, motif, nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(prenoms) y order by 1), '|'), ''), nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(noms_f) y order by 1), '|'), ''), mot, cs, avant);
+  passe := eff_passer(p_org, crible, motif, nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(prenoms) y order by 1), '|'), ''), nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(noms_f) y order by 1), '|'), ''), mot, cs, avant);
   remplace := (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from (select k, sum(v::integer) v from (select * from jsonb_each_text(remplace) union all select * from jsonb_each_text(passe -> 'comptes')) z(k, v) group by k) y);
   -- Numéro partagé : son nom de profil était resté sur la conversation de l'autre. Le nom de l'autre fiche le remplace (posé par une personne, migration 70).
   if cardinality(tels_partages) > 0 then
@@ -952,16 +969,17 @@ begin
   get diagnostics n = row_count; remplace := remplace || jsonb_build_object('journal', coalesce((remplace ->> 'journal')::integer, 0) + n);
 
   -- Le contrôle : tout relire. Ce qui reste est gardé pour une raison connue, sinon l'effacement s'arrête.
-  for r in select * from eff_balayer(p_org, noms || dits || array(select noms_f[k] || ' ' || prenoms[k] from generate_subscripts(noms_f, 1) k), tels, mails || ids_wa, docs_gardes, avant) loop
+  for r in select * from eff_balayer(p_org, crible, noms || dits || array(select noms_f[k] || ' ' || prenoms[k] from generate_subscripts(noms_f, 1) k), tels, mails || ids_wa, docs_gardes, avant) loop
     if r.raison is null then reste := reste || jsonb_build_object(r.t, r.n);
     else garde := garde || jsonb_build_object('quoi', case when r.t = 'documents' then 'documents_autres' else r.t end, 'n', r.n, 'raison', r.raison);
     end if;
   end loop;
   -- Son nom de famille seul (« Mme Quartefeuille », « Z. Quartefeuille ») est peut-être celui d'un proche : jamais retiré tout seul, toujours compté et montré.
-  a_relire := eff_chercher(p_org, (select string_agg(distinct eff_motif_nom(y), '|') from unnest(noms_f || array(select regexp_replace(a, '^.*\s', '') from unnest(noms) a)) y where length(y) >= 3), cs || docs_gardes, avant);
+  familles := array(select distinct y from unnest(noms_f || array(select regexp_replace(a, '^.*\s', '') from unnest(noms) a)) y where length(y) >= 3);
+  a_relire := eff_chercher(p_org, eff_crible(familles, '{}'), (select string_agg(eff_motif_nom(y), '|') from unnest(familles) y), cs || docs_gardes, avant);
   -- Un nom qui n'est pas celui d'une fiche attend un oui : combien de lignes le portent, et lesquelles.
   foreach un_nom in array attente loop
-    candidats := candidats || (jsonb_build_object('nom', un_nom) || eff_chercher(p_org, eff_motif_nom(un_nom), cs || docs_gardes, avant));
+    candidats := candidats || (jsonb_build_object('nom', un_nom) || eff_chercher(p_org, eff_crible(array[un_nom], '{}'), eff_motif_nom(un_nom), cs || docs_gardes, avant));
   end loop;
 
   return jsonb_strip_nulls(jsonb_build_object(
@@ -991,8 +1009,9 @@ end
 $$;
 revoke all on function noter_effacement(uuid, text, jsonb) from public, anon, authenticated;
 
+-- « statement_timeout » : PostgREST le lit sur la fonction et l'applique à l'appel (8 secondes sinon). Relire toute l'agence peut demander plus.
 create or replace function effacer_personne(p_clients uuid[] default '{}', p_conversations uuid[] default '{}', p_distincts uuid[] default '{}', p_essai boolean default true, p_jeton text default null, p_noms text[] default '{}', p_saisi jsonb default null) returns jsonb
-language plpgsql security definer set search_path = public, pg_temp as $$
+language plpgsql security definer set search_path = public, pg_temp set statement_timeout = '60s' as $$
 declare
   org uuid := mon_organisation();
   b jsonb;
