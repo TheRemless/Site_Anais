@@ -7,6 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-langue-thai.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,10 +28,11 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const NUM = (n) => parseInt(n.split("-")[1]);
 const M237 = "migration-237-langue-thai.sql";
 const R237 = "retour-237-langue-thai.sql";
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17 && n !== M237).sort((a, b) => NUM(a) - NUM(b));
+// Toutes les migrations du dépôt par le chargeur partagé (PR 420), sauf la 237 jouée plus bas par le contrôle (comportement inchangé).
+const { avant: avant237, apres: apres237 } = autour(migrationsDuDepot(), M237);
+const migrations = [...avant237, ...apres237];
 ok(fs.existsSync(W + M237) && fs.existsSync(W + R237), "migration 237 et son retour présents");
 
 const db = new PGlite();

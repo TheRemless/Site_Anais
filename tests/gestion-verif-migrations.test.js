@@ -14,15 +14,9 @@ const CHARGEUR = "verif-migrations.mjs";
 
 // Contrôles WhatsApp (et verif-assistant-whatsapp, verif-espace-unifie) laissés à la PR 400 (branche claude/gestion-l10-whatsapp-comptes-1049ae), qui les réécrit : ils adoptent le chargeur
 // après sa fusion. La liste ne fait que diminuer : un fichier qui suit déjà la règle doit en sortir (le test échoue sinon).
-const EN_ATTENTE_PR_400 = new Set([
-  "verif-whatsapp.mjs", "verif-whatsapp-attribution.mjs", "verif-whatsapp-brouillons.mjs", "verif-whatsapp-droits.mjs",
-  "verif-whatsapp-envoi-id.mjs", "verif-whatsapp-epingler.mjs", "verif-whatsapp-etapes.mjs", "verif-whatsapp-fiabilite.mjs",
-  "verif-whatsapp-manquants.mjs", "verif-whatsapp-message-nuit.mjs", "verif-whatsapp-nom.mjs", "verif-whatsapp-notes.mjs",
-  "verif-whatsapp-notifications.mjs", "verif-whatsapp-pieces.mjs", "verif-whatsapp-pret.mjs", "verif-whatsapp-type-contact.mjs",
-  "verif-whatsapp-voucher.mjs", "verif-assistant-whatsapp.mjs", "verif-espace-unifie.mjs",
-]);
+const EN_ATTENTE_PR_400 = new Set([]); // vide depuis l'assemblage du groupe 2 (02.12.2026) : les 19 contrôles ont adopté le chargeur
 // Contrôles que la PR 400 ajoute (absents de master tant qu'elle n'est pas fusionnée) : même règle d'attente.
-const AJOUTES_PAR_PR_400 = new Set(["verif-whatsapp-comptes.mjs", "verif-whatsapp-mise-en-ligne-l10.mjs"]);
+const AJOUTES_PAR_PR_400 = new Set([]); // vide : les deux contrôles ajoutés par la PR 400 ont adopté le chargeur
 
 // Tous les contrôles, sous-dossiers compris (la CI les lance tous, voir .github/workflows/ci.yml).
 function controles(dossier = DOSSIER) {

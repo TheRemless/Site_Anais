@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-type-contact.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.indexOf("migration-110-whatsapp-type-contact.sql") > migrations.indexOf("migration-105-whatsapp-etapes.sql"), "la migration 110 passe après la 105, sur une base vide");
 // Toutes les migrations sauf la 110 : on pose d'abord des types « chauffeur » et « hotel », que la 110 doit convertir.
 for (const f of migrations.filter((x) => x !== "migration-110-whatsapp-type-contact.sql")) await db.exec(lire(f));
@@ -63,8 +64,8 @@ const conv = (id) => un("select type_contact, type_source, type_avis, type_signa
 const chauffeur = await ranger("+447700900611", "Ok, 10 minutes");
 const hotel = await ranger("+447700900622", "Reception here");
 const partenaire = await ranger("+447700900633", "Price about 650 baht please");
-await essaie(u.nani, "update whatsapp_conversations set type_contact = 'chauffeur' where id = $1", [chauffeur]);
-await essaie(u.nani, "update whatsapp_conversations set type_contact = 'hotel' where id = $1", [hotel]);
+exige(await essaie(u.nani, "update whatsapp_conversations set type_contact = 'chauffeur' where id = $1", [chauffeur]), "type chauffeur posé avant la 110", true);
+exige(await essaie(u.nani, "update whatsapp_conversations set type_contact = 'hotel' where id = $1", [hotel]), "type hotel posé avant la 110", true);
 await essaie(u.nani, "update whatsapp_conversations set type_contact = 'partenaire' where id = $1", [partenaire]);
 ok((await conv2(chauffeur)).type_contact === "chauffeur" && (await conv2(hotel)).type_contact === "hotel", "(témoin) avant la 110, chauffeur et hôtel existent");
 await db.exec(lire("migration-110-whatsapp-type-contact.sql"));

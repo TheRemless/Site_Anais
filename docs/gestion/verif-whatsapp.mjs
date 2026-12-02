@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -26,7 +27,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+// Chargeur partagé (PR 420). Les rejeux des migrations 58 à 62 plus bas, après toutes les autres, sont gardés tels quels : ils remettent les
+// définitions d'origine que le contrôle vérifie (défont des migrations plus récentes, R420 : contrôle à réécrire par sa session).
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 ok(migrations.includes("migration-58-whatsapp.sql"), "la migration 58 passe après les autres");
 await db.exec(lire("migration-58-whatsapp.sql"));

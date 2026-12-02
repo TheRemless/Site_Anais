@@ -6,6 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-manquants.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,8 +31,10 @@ const numero = (n) => parseInt(n.split("-")[1]);
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const toutes = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => numero(a) - numero(b));
-for (const f of toutes.filter((f) => numero(f) < 100)) await db.exec(lire(f));
+const toutes = migrationsDuDepot();
+// Les migrations d'avant la 100 (la 100 est jouée plus bas par le contrôle) ; les suivantes sont jouées à la fin, après les vérifications (PR 420).
+const { avant: avant100, apres: apres100 } = autour(toutes, "migration-100-whatsapp-manquants.sql");
+for (const f of avant100) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = [], role = "authenticated") {
   await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
@@ -227,5 +230,8 @@ ok(r.nouveau === true, "retour : l'ancien whatsapp_ranger range de nouveau");
 await db.exec(lire("migration-100-whatsapp-manquants.sql"));
 ok(!!(await un("select 1 x from information_schema.columns where table_name = 'whatsapp_conversations' and column_name = 'bsuid'")), "la 100 repasse après le retour");
 
+// Les migrations postérieures à la 100 passent aussi sur cette base (le contrôle voit toute la liste du dépôt).
+for (const f of apres100) await db.exec(lire(f));
+ok(true, "les migrations postérieures à la 100 passent sur cette base");
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);
