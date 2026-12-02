@@ -28,11 +28,16 @@ test("build : la page annonce un point d'entrée regroupé et ses morceaux, tous
   for (const css of ["app", "document"]) assert.match(index, new RegExp(`<link rel="stylesheet" href="b/${css}-[0-9a-f]{10}\\.css">`));
 });
 
-test("build : un nom empreinté porte le contenu exact de sa source (feuilles de style), les adresses relatives restent justes", () => {
+test("build : la feuille publiée dit exactement les règles de sa source, sans ses commentaires ni ses blancs ; les adresses relatives restent justes", () => {
   construit();
   const index = lire("index.html");
   const app = index.match(/href="(b\/app-[0-9a-f]{10}\.css)"/)[1];
-  assert.equal(lire(app), fs.readFileSync(path.join(RACINE, "src/gestion/css/app.css"), "utf8"));
+  // Les deux, réécrites par esbuild sans rien optimiser : mêmes règles, même ordre, mêmes valeurs.
+  const esbuild = createRequire(import.meta.url)("esbuild");
+  const aPlat = (css) => esbuild.transformSync(css, { loader: "css", legalComments: "none" }).code;
+  const source = fs.readFileSync(path.join(RACINE, "src/gestion/css/app.css"), "utf8");
+  assert.equal(aPlat(lire(app)), aPlat(source));
+  assert.ok(lire(app).length < source.length * 0.85, "commentaires et blancs retirés");
   for (const u of lire(app).matchAll(/url\(["']?(\.\.\/[^"')]+)["']?\)/g)) assert.ok(fs.existsSync(path.join(SITE, "b", u[1])), u[1]);
 });
 

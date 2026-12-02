@@ -2,8 +2,8 @@
 // au lieu de 80 modules découverts en cascade et revalidés un par un à chaque ouverture (une à deux minutes sur un téléphone en Thaïlande).
 //   * gestion/b/app-<empreinte>.js et ses morceaux partagés : tout ce qu'il faut pour le premier écran ;
 //   * gestion/b/<écran>-<empreinte>.js : les écrans chargés à la demande (import() dans le code) le restent ;
-//   * gestion/b/app-<empreinte>.css, document-<empreinte>.css : les deux feuilles de style, contenu identique (b/ est voisin de css/,
-//     leurs adresses relatives ../assets/… restent justes) ;
+//   * gestion/b/app-<empreinte>.css, document-<empreinte>.css : les deux feuilles de style, mêmes règles dans le même ordre, sans commentaires ni
+//     blancs (b/ est voisin de css/, leurs adresses relatives ../assets/… restent justes) ;
 //   * gestion/index.html annonce ces fichiers ; gestion/sw.js reçoit leur liste pour les garder (deuxième ouverture sans réseau pour eux).
 // Un nom empreinté ne change jamais de contenu : cache d'un an (netlify.toml). index.html, version.json et sw.js restent revalidés à chaque
 // ouverture : une nouvelle version arrive toujours (règle « jamais une ancienne version »). Les sources restent publiées telles quelles
@@ -14,6 +14,8 @@ const crypto = require("node:crypto");
 
 const DOSSIER = "b";
 const empreinte = (contenu) => crypto.createHash("sha256").update(contenu).digest("hex").slice(0, 10);
+
+const compacter = (esbuild, css) => esbuild.transformSync(css, { loader: "css", minifyWhitespace: true, legalComments: "none", logLevel: "warning" }).code;
 
 async function regrouperGestion({ source, sortie }) {
   // Serveur de développement d'Eleventy (npm run serve) : les copies peuvent être servies depuis src/ sans être écrites dans _site.
@@ -45,10 +47,11 @@ async function regrouperGestion({ source, sortie }) {
   // Les morceaux que le premier écran importe directement : annoncés d'avance (un seul aller-retour au lieu d'une cascade).
   const premiers = sorties[entree].imports.filter((i) => i.kind === "import-statement").map((i) => nom(i.path));
 
-  // Feuilles de style : même contenu, nom empreinté.
+  // Feuilles de style : nom empreinté, commentaires et blancs retirés (un tiers de moins à télécharger). Seulement eux : aucune règle fusionnée,
+  // réécrite ou déplacée (minifyWhitespace, pas minify).
   const css = {};
   for (const f of ["app.css", "document.css"]) {
-    const contenu = fs.readFileSync(path.join(source, "css", f));
+    const contenu = compacter(esbuild, fs.readFileSync(path.join(source, "css", f), "utf8"));
     const cible = `${DOSSIER}/${f.replace(/\.css$/, "")}-${empreinte(contenu)}.css`;
     fs.writeFileSync(path.join(sortie, cible), contenu);
     css[f] = cible;
