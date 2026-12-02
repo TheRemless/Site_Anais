@@ -299,13 +299,13 @@ export function lignesClients(entrees = [], { jours = null } = {}) {
     const conversation = es.map((e) => e.conversation).find(Boolean) || null;
     const fiche = premier.telephone || "";
     const numero = conversation && conversation.telephone ? conversation.telephone : numeroClient(fiche);
-    const autre = !!conversation && !!String(fiche).trim() && (!numeroClient(fiche) || numeroClient(fiche) !== conversation.telephone);
+    const autre = !!conversation && !!conversation.telephone && !!String(fiche).trim() && (!numeroClient(fiche) || numeroClient(fiche) !== conversation.telephone);
     const services = es
       .map((e) => {
         const r = e.reservation;
         const rv = e.renvois || {};
         const rappelEtat = e.rappel ? etatRappel({ texte: e.rappel.texte, annonce: rv.rappel ? null : e.annonce }) : null;
-        const vEtat = rv.voucher && e.voucher ? "pret" : etatVoucher(e.voucher);
+        const vEtat = rv.voucher && e.voucher ? "pret" : e.voucher && e.voucherIncertain ? "incertain" : etatVoucher(e.voucher);
         const direct = !!(e.conversation && e.ecrit && e.fenetreOuverte);
         const divergence = e.adultes || null;
         return {
@@ -393,9 +393,9 @@ export function aEcarter(x, { courant, annules = new Set(), traceDe = () => null
 // « Argent attendu » : ce que l'agence doit encaisser elle-même pour les services du jour (le solde des dossiers dont un service a lieu aujourd'hui,
 // avant les encaissements du jour). « Argent noté » : les paiements datés d'aujourd'hui sur ces dossiers. « Écarts » : attendu moins noté. Le payé
 // sur place va au prestataire : il n'y entre pas. « Commissions à recevoir » : pour les services payés sur place du jour, le prix de vente moins le
-// net prévu du prestataire, seulement quand les deux sont connus. Chaque chiffre est la somme de sa liste, par devise.
-// `resumeDe(dossier_id)` : { reste, devise } ; `paiementsDe(dossier_id)` : [{ date, montant }] ; `netPrevuDe(reservation)` : nombre ou null.
-export function finDeJournee({ reservations = [], ajd = "", ecartes = new Set(), prestationDe = null, resumeDe = () => null, paiementsDe = () => [], netPrevuDe = () => null, deviseDe = () => "" } = {}) {
+// commission prévue de la réservation (reservations_nets.commission_prevue, comme l'écran des commissions), seulement quand elle est connue. Chaque chiffre est la somme de sa liste, par devise.
+// `resumeDe(dossier_id)` : { reste, devise } ; `paiementsDe(dossier_id)` : [{ date, montant }] ; `commissionDe(reservation)` : la commission prévue, nombre ou null.
+export function finDeJournee({ reservations = [], ajd = "", ecartes = new Set(), prestationDe = null, resumeDe = () => null, paiementsDe = () => [], commissionDe = () => null, deviseDe = () => "" } = {}) {
   const estFrais = fraisAvec(prestationDe);
   const faits = (reservations || []).filter((r) => r && r.date_service === ajd && r.statut !== "annule" && !ecartes.has(r.dossier_id) && !estFrais(r));
   const centimes = (n) => Math.round((Number(n) || 0) * 100);
@@ -411,9 +411,8 @@ export function finDeJournee({ reservations = [], ajd = "", ecartes = new Set(),
   const commissions = faits
     .filter((r) => r.paye_sur_place)
     .map((r) => {
-      const net = netPrevuDe(r);
-      const vente = Number(r.montant_vente);
-      return { reservation: r, devise: deviseDe(r) || "", montant: net !== null && net !== undefined && Number.isFinite(Number(net)) && Number.isFinite(vente) ? centimes(vente) - centimes(net) : null };
+      const c = commissionDe(r);
+      return { reservation: r, devise: deviseDe(r) || "", montant: c !== null && c !== undefined && Number.isFinite(Number(c)) ? centimes(c) : null };
     });
   const total = (liste, cle) => {
     const m = new Map();

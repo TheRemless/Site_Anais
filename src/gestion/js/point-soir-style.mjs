@@ -87,7 +87,7 @@ export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à pa
 @media (prefers-reduced-motion: reduce) { .soir * { transition: none !important; animation: none !important; } }
 
 .soir-vignette { margin: 6px 0; }
-.soir-vignette-img { display: block; max-width: 100%; max-height: 240px; border: 1px solid var(--bord); border-radius: var(--rayon); background: #fff; }
+.soir-vignette-img { display: block; width: min(100%, 420px); height: auto; border: 1px solid var(--bord); border-radius: var(--rayon); background: #fff; }
 .soir-guider { margin-left: 8px; }
 .soir-question { margin: 8px 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
 .soir-question p { margin: 0 0 8px; }

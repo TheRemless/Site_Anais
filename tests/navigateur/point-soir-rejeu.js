@@ -91,6 +91,11 @@ async function rejeu(quoi = "tout") {
     if (q) bouton("No, not sent|Non, pas envoyé", q).click();
     await w(300);
     note("R449-01 « Non, pas envoyé » réarme le bouton par un geste distinct", a.classList.contains("principal"));
+    // R449-20 : après « Non, pas envoyé », la trace d'avant est remise : un nouveau tap rouvre le message (il n'est pas dit « déjà parti »).
+    a.click();
+    await w(900);
+    note("R449-20 un tap après « Non » rouvre WhatsApp (état « ouvert »)", /Opened at|Ouvert à/.test(a.textContent), a.textContent.trim());
+    note("R449-20 le bouton n'affiche pas « déjà parti »", !/already|déjà/.test(a.textContent), a.textContent.trim());
     document.querySelector(".modal-tete .bouton-icone")?.click();
     await w(800);
   }
@@ -151,6 +156,41 @@ async function rejeu(quoi = "tout") {
     etat.store.whatsappEnvoyer = sauve;
     await w(6000);
     document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
+  }
+  // R449-21 : deux tournées de suite : l'alerte d'adultes d'Anna ne disparaît pas après le premier envoi (recharger() vide les documents).
+  if (["tout", "tournees"].includes(quoi)) {
+    const anna = () => [...racine().querySelectorAll(".soir-client")].find((c) => c.textContent.includes("Anna"));
+    const avant = /Adults differ|Adultes différents/.test(anna().innerText);
+    for (let tour = 0; tour < 2; tour++) {
+      const m = await ouvrirRelecture();
+      if (!m) break;
+      await attendre(() => !m.querySelector(".soir-envoyer").disabled);
+      m.querySelector(".soir-envoyer").click();
+      await attendre(() => document.querySelector(".soir-pas-compteur") || /Everything|Tout est|done|faits|opened or shared/.test(document.querySelector(".modal-corps").innerText));
+      document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
+      await w(2500);
+    }
+    const apres = /Adults differ|Adultes différents/.test(anna().innerText);
+    const vAnna = [...anna().querySelectorAll(".soir-puce")].find((b) => /Voucher/.test(b.textContent));
+    note("R449-21 l'alerte d'adultes tient après deux tournées", avant && apres, `avant=${avant} après=${apres}`);
+    note("R449-21 le voucher d'Anna reste décoché et bloqué", vAnna && vAnna.getAttribute("aria-checked") === "false" && vAnna.disabled);
+  }
+
+  // R449-22 : un voucher dont le résultat est inconnu reste « incertain », jamais « Prêt », et ne part pas par la sortie sans l'option.
+  if (["tout", "incertain"].includes(quoi)) {
+    const sauve = etat.store.whatsappEnvoyerVoucher;
+    etat.store.whatsappEnvoyerVoucher = async () => ({ erreur: "verifier_whatsapp" });
+    const m = await ouvrirRelecture();
+    await attendre(() => !m.querySelector(".soir-envoyer").disabled);
+    m.querySelector(".soir-envoyer").click();
+    await attendre(() => document.querySelector(".soir-pas-compteur") || bouton("Reprendre|Retry", document) || /Everything|Tout est|done|faits/.test(document.querySelector(".modal-corps").innerText));
+    const sortieOuverte = !!bouton("WhatsApp on this device|WhatsApp sur cet appareil", document);
+    document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
+    await w(2500);
+    const incertains = [...racine().querySelectorAll(".soir-puce")].filter((b) => /Voucher/.test(b.textContent) && /Maybe sent|Peut-être/.test(b.textContent));
+    note("R449-22 le voucher incertain reste « incertain » dans la liste", incertains.length >= 1, `${incertains.length}`);
+    note("R449-22 pas de sortie sans l'option pour un résultat incertain", !sortieOuverte);
+    etat.store.whatsappEnvoyerVoucher = sauve;
   }
   return sortie;
 }

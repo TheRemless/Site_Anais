@@ -74,6 +74,20 @@ export async function noterAnnonce(r, par) {
   return false;
 }
 
+// Remet la trace d'avant (ou l'efface) quand la personne dit « Non, pas envoyé » après avoir ouvert WhatsApp.
+async function retablirAnnonce(r, avant) {
+  tracesLocales.delete(r.id);
+  if (!peut("dossiers.ecrire")) return;
+  const details = { ...(courante(r).details || {}) };
+  if (avant) details.pickup_annonce = avant;
+  else delete details.pickup_annonce;
+  try {
+    await modifier("reservations", r.id, { details });
+  } catch (err) {
+    toast(tr("Trace de l'envoi non enregistrée : {message}", { message: err.message }), true);
+  }
+}
+
 const MOTS_ANNONCE = {
   direct: N_("Message envoyé à {heure}"),
   lien: N_("WhatsApp ouvert à {heure}"),
@@ -89,7 +103,7 @@ export async function confirmerNouvelEnvoi(r) {
 
 // ---- Données de l'écran -------------------------------------------------------------------------------------------------------------------
 // L'état de l'écran vit tant que la page reste ouverte : les cases décochées à la main, les renvois demandés, les fenêtres de 24 h lues.
-const S = { focus: null, choix: new Map(), renvois: new Map(), fenetres: new Map(), charges: new Set(), occupe: false };
+const S = { focus: null, choix: new Map(), renvois: new Map(), fenetres: new Map(), vides: new Set(), incertains: new Set(), occupe: false };
 const dossierDe = (r) => etat.db.dossiers.find((x) => x.id === r.dossier_id) || null;
 const clientDe = (d) => (d && etat.db.clients.find((x) => x.id === d.client_id)) || null;
 // Les lignes du seul document de référence du dossier (la facture la plus récente ; ni devis ni facture locale), et seulement quand aucune autre
@@ -134,15 +148,18 @@ async function lireFenetres(conversations) {
 // Les documents et les paiements d'un dossier ne se chargent qu'à son ouverture (etat.chargerDossier) : le point du soir en a besoin pour
 // comparer les adultes (lignes du dossier) et pour la fin de journée (versé sur chaque service). Une seule fois par dossier et par ouverture.
 async function chargerLesDossiers(ids) {
-  const aCharger = [...new Set(ids)].filter((id) => id && !S.charges.has(id));
+  // Un dossier est chargé quand on retrouve ses documents ou ses paiements : recharger() et la synchronisation ordinaire les vident (R449-21),
+  // une liste tenue en mémoire mentirait. `S.vides` : les dossiers chargés qui n'ont vraiment ni document ni paiement, oubliés à chaque rechargement.
+  const charge = (id) => (etat.db.documents || []).some((d) => d.dossier_id === id) || (etat.db.paiements || []).some((p) => p.dossier_id === id) || S.vides.has(id);
+  const aCharger = [...new Set(ids)].filter((id) => id && !charge(id));
   // En parallèle : trente clients ne font pas trente allers-retours l'un après l'autre.
   await Promise.all(
     aCharger.map(async (id) => {
-      S.charges.add(id);
       try {
         await chargerDossier(id);
+        if (!charge(id)) S.vides.add(id);
       } catch {
-        S.charges.delete(id);
+        // le dossier reste non chargé : l'alerte d'adultes et la fin de journée ne se calculent pas pour lui, sans fausse alerte
       }
     })
   );
@@ -187,6 +204,7 @@ function collecter(jours, demain) {
       ecrit,
       controles: x ? controlesDe(r, c, x) : [],
       adultes: div,
+      voucherIncertain: !!x && S.incertains.has(r.id),
       renvois: S.renvois.get(r.id) || {},
       lieu: msg && msg.lieu,
     };
@@ -232,6 +250,10 @@ const verifierEnvoi = (x) =>
   });
 const MOTIF_ECART = () => ({ annule: tr("Ce service a été annulé depuis la relecture : rien n'est parti."), deja_parti: tr("Cet envoi est déjà parti : rien n'est reparti.") });
 
+// Les seuls codes qui disent « le fournisseur ou la configuration est en panne, rien n'est parti » : seuls eux ouvrent la sortie « WhatsApp sur cet appareil »
+// et arrêtent la tournée. Un refus propre à un client (déjà traité, texte refusé, fenêtre, numéro) n'est jamais pris pour une panne générale.
+const PANNES_SURES = new Set(["non_configure", "numero_inconnu", "telnyx_refuse", "non_connecte"]);
+
 // Un envoi depuis Gestion (WhatsApp intégré). Rend { ok: true } | { ok: false, code, motif?, incertain?, fenetre? }.
 // La clé d'envoi (x.envoi.cle) est la même à chaque reprise : un second essai ne range jamais deux messages.
 async function envoyerDirect(x, { texte = null, confirmes = null } = {}) {
@@ -262,7 +284,11 @@ async function envoyerDirect(x, { texte = null, confirmes = null } = {}) {
   }
   const code = (res && res.erreur) || "inconnu";
   if (code === "fenetre_fermee") return { ok: false, code, fenetre: true };
-  if (voucherIncertain(code)) return { ok: false, code, incertain: true, motif: tr(erreurVoucher(code)) };
+  if (voucherIncertain(code)) {
+    // Résultat inconnu : le voucher est peut-être parti. Il reste « incertain » dans la liste (jamais « Prêt ») jusqu'à « Renvoyer quand même ».
+    S.incertains.add(r.id);
+    return { ok: false, code, incertain: true, motif: tr(erreurVoucher(code)) };
+  }
   return { ok: false, code, motif: tr(erreurVoucher(code, { aVerifier: !!(res && res.a_verifier) })) };
 }
 
@@ -325,6 +351,9 @@ function relecture(lignes, maj) {
 
   // Les images des vouchers se fabriquent l'une après l'autre (pas six rendus en même temps sur un téléphone).
   let chaine = Promise.resolve();
+  let nbImages = 0;
+  let faitesImages = 0;
+  const progressionImages = h("p", { class: "aide", role: "status" });
   for (const x of choisis) {
     const { ligne, service, envoi } = x;
     const autre = ligne.autreNumero;
@@ -344,7 +373,8 @@ function relecture(lignes, maj) {
       edition
     );
     if (vignette) {
-      chaine = chaine.then(() => fichierDe(x)).then(
+      nbImages++;
+      chaine = chaine.then(() => (progressionImages.textContent = tr("Préparation des images : {i} sur {n}…", { i: Math.min(++faitesImages, nbImages), n: nbImages }), fichierDe(x))).then(
         (f) => vignette.replaceChildren(h("img", { class: "soir-vignette-img", src: URL.createObjectURL(f), alt: tr("Image du voucher") })),
         () => vignette.replaceChildren(h("p", { class: "aide" }, tr("L'image n'a pas pu être fabriquée.")))
       );
@@ -354,10 +384,10 @@ function relecture(lignes, maj) {
   }
 
   const envoyer = h("button", { class: "principal soir-envoyer", type: "button", disabled: true }, icone("whatsapp", 18), r.direct ? tr("Envoyer {n} messages", { n: r.envois }) : tr("Commencer l'envoi ({n})", { n: r.envois }));
-  chaine.then(() => (envoyer.disabled = false));
+  chaine.then(() => ((envoyer.disabled = false), (progressionImages.textContent = "")));
   const annuler = h("button", { class: "secondaire", type: "button", onclick: () => ferme && ferme() }, tr("Annuler"));
   const barre = h("div", { class: "barre-modal" }, annuler, envoyer);
-  corps.append(tete, liste, progression, aide, barre);
+  corps.append(tete, liste, progressionImages, progression, aide, barre);
 
   // La file guidée : un client à la fois.
   const lancerFile = async (restants) => {
@@ -371,8 +401,9 @@ function relecture(lignes, maj) {
     const ok = [...etatDe.values()].filter((e) => e.etat === "ok").length;
     const reste = [...etatDe.values()].filter((e) => e.etat !== "ok").length;
     const partis = [...etatDe.values()].filter((e) => e.etat === "ok" && e.via === "direct").length;
+    const ecartes = [...etatDe.values()].filter((e) => e.etat === "ecarte").length;
     corps.replaceChildren(
-      h("p", { class: "soir-fin", role: "status" }, reste ? tr("{ok} sur {n} envois sont faits. Les {r} autres attendent encore dans la liste.", { ok, n: etatDe.size, r: reste }) : partis === ok ? tr("Tout est parti : {n} messages.", { n: ok }) : tr("{n} messages ouverts ou partagés ({p} partis depuis Gestion). Dans WhatsApp, vérifiez que chacun est bien envoyé.", { n: ok, p: partis })),
+      h("p", { class: "soir-fin", role: "status" }, !ok && ecartes === etatDe.size ? tr("Rien n'est reparti : ces {n} envois étaient déjà partis ou annulés.", { n: ecartes }) : reste ? tr("{ok} sur {n} envois sont faits. Les {r} autres attendent encore dans la liste.", { ok, n: etatDe.size, r: reste }) : partis === ok ? tr("Tout est parti : {n} messages.", { n: ok }) : tr("{n} messages ouverts ou partagés ({p} partis depuis Gestion). Dans WhatsApp, vérifiez que chacun est bien envoyé.", { n: ok, p: partis })),
       h("div", { class: "barre-modal" }, h("button", { class: "principal", type: "button", onclick: () => ferme && ferme() }, tr("Fermer")))
     );
   };
@@ -388,6 +419,8 @@ function relecture(lignes, maj) {
     for (const x of choisis) effacerRenvoi(x);
     // L'état vient de la base au moment d'envoyer, pas de l'écran chargé : un service annulé ou un rappel parti ailleurs est vu ici.
     await recharger().catch(() => {});
+    S.vides.clear();
+    await chargerLesDossiers(choisis.map((x) => x.service.reservation.dossier_id));
     const aFaire = choisis.filter((x) => !seulementEchecs || ["echec", "attente", "cours"].includes(etatDe.get(x.envoi.cle).etat));
     // Ce qui a changé depuis la relecture : un service annulé ou un rappel déjà parti (sur un autre téléphone) est retiré, jamais envoyé.
     const verifies = [];
@@ -403,7 +436,7 @@ function relecture(lignes, maj) {
     let panne = false;
     for (const x of directs) {
       if (panne) {
-        etatDe.set(x.envoi.cle, { etat: "echec", motif: tr("Pas essayé : l'envoi depuis Gestion ne fonctionne pas pour le moment.") });
+        etatDe.set(x.envoi.cle, { etat: "echec", pasEssaye: true, motif: tr("Pas essayé : l'envoi depuis Gestion ne fonctionne pas pour le moment.") });
         afficherEtat(x);
         continue;
       }
@@ -412,11 +445,11 @@ function relecture(lignes, maj) {
       afficherEtat(x);
       const edition = lignesDom.get(x.envoi.cle).querySelector(".soir-edition");
       const res = await envoyerDirect(x, { texte: edition && !edition.hidden ? edition.value.trim() : null }).catch((err) => ({ ok: false, code: "inconnu", motif: err.message }));
-      if (res.ok) etatDe.set(x.envoi.cle, { etat: "ok", via: "direct" });
+      if (res.ok) (S.incertains.delete(x.service.reservation.id), etatDe.set(x.envoi.cle, { etat: "ok", via: "direct" }));
       else if (res.fenetre) etatDe.set(x.envoi.cle, { etat: "guide" });
-      else etatDe.set(x.envoi.cle, { etat: res.incertain ? "incertain" : "echec", motif: res.motif, editable: res.editable, confirmer: res.confirmer, refuse: res.editable ? (edition && !edition.hidden ? edition.value.trim() : x.envoi.texte) : null });
+      else etatDe.set(x.envoi.cle, { etat: res.incertain ? "incertain" : "echec", motif: res.motif, editable: res.editable, confirmer: res.confirmer, refuse: res.editable ? (edition && !edition.hidden ? edition.value.trim() : x.envoi.texte) : null, code: res.code });
       // Le fournisseur refuse ou ne répond pas : inutile d'insister sur les autres, la sortie « WhatsApp sur cet appareil » est offerte aussitôt.
-      if (!res.ok && !res.fenetre && !res.incertain && !res.editable) panne = true;
+      if (!res.ok && PANNES_SURES.has(res.code)) panne = true;
       afficherEtat(x);
       fait++;
     }
@@ -436,7 +469,10 @@ function relecture(lignes, maj) {
       reprise = () => lancer({ seulementEchecs: true });
       // Une panne de l'envoi intégré (fournisseur, configuration) : la file guidée sur demande. Jamais pour un envoi dont le résultat est
       // incertain (vérifier dans WhatsApp d'abord) ni pour un texte refusé (le lien ne passe par aucun contrôle).
-      const guidables = echecs.filter((x) => !etatDe.get(x.envoi.cle).editable);
+      const guidables = echecs.filter((x) => {
+        const e = etatDe.get(x.envoi.cle);
+        return !e.editable && (PANNES_SURES.has(e.code) || e.pasEssaye);
+      });
       if (guidables.length && !barre.querySelector(".soir-guider")) {
         barre.append(h("button", { class: "secondaire soir-guider", type: "button", onclick: () => {
           for (const x of guidables) x.envoi.moyen = x.envoi.genre === "rappel" ? "lien" : "partage";
@@ -454,7 +490,7 @@ function relecture(lignes, maj) {
   const garde = (e) => {
     if (!enCours) return;
     if (e.type === "keydown" && e.key !== "Escape") return;
-    if (e.type === "click" && !(e.target.closest && e.target.closest(".modal-tete .bouton-icone"))) return;
+    if (e.type === "click" && !(e.target.closest && (e.target.closest(".modal-tete .bouton-icone") || (e.target.classList && e.target.classList.contains("modal-fond"))))) return;
     e.stopPropagation();
     e.preventDefault();
   };
@@ -519,7 +555,10 @@ async function fileClients(corps, pas, { etatDe, fin, maj, fermer }) {
       const libelle = h("span", null, tr("Ouvrir WhatsApp avec le rappel"));
       const a = h("a", { class: "bouton principal soir-gros", href: lien || null, target: "_blank", rel: "noopener", "aria-disabled": lien ? "false" : "true" }, icone("whatsapp", 18), libelle);
       const q = questionRetour(tr("Le rappel est-il bien parti ?"), () => (q.hidden = true, marquer(x, true), verifierPas()), () => rearmer());
-      const rearmer = () => {
+      let avantTrace = null;
+      const rearmer = async () => {
+        // La trace « WhatsApp ouvert » n'était pas vraie : on remet celle d'avant (ou aucune), sinon la vérification dirait « déjà parti ».
+        await retablirAnnonce(x.service.reservation, avantTrace);
         ouvert = false;
         q.hidden = true;
         a.classList.replace("secondaire", "principal");
@@ -540,6 +579,7 @@ async function fileClients(corps, pas, { etatDe, fin, maj, fermer }) {
           return;
         }
         ouvert = true;
+        avantTrace = annonceCourante(x.service.reservation);
         a.classList.replace("principal", "secondaire");
         libelle.textContent = tr("Ouvert à {heure} : toucher pour rouvrir", { heure: formatHeure(new Date().toISOString()) });
         attendRetour.push({ items: [x], question: q, rearmer });
@@ -632,6 +672,7 @@ function puce(env, service, maj) {
   if (impossible) sous = tr("Pas de message");
   else if (env.genre === "rappel" && env.etat === "deja") sous = MOTS_ETAT().deja(env);
   else if (env.genre === "rappel" && env.etat === "incertain") sous = MOTS_ETAT().incertain(env);
+  else if (env.genre === "voucher" && env.etat === "incertain") sous = tr("Peut-être parti : vérifiez dans WhatsApp");
   else if (env.genre === "voucher" && env.etat === "envoye") sous = tr("Envoyé le {date}", { date: formatDate(env.envoi.le) });
   else if (env.genre === "voucher" && env.etat === "modifie") sous = tr("Modifié depuis l'envoi");
   else if (env.bloque) sous = tr("À régler d'abord");
@@ -694,7 +735,7 @@ function ligneClient(l, maj) {
         "div",
         { class: "soir-alerte" },
         h("p", null, h("strong", null, tr("Numéro différent de la fiche.")), " ", tr("La conversation WhatsApp est sur {numero}, la fiche indique {fiche}.", { numero: l.numero, fiche: l.telephone || "—" })),
-        droit && l.client_id
+        droit && l.client_id && l.conversation.telephone
           ? h("button", { class: "principal petit", type: "button", onclick: async () => {
               await modifier("clients", l.client_id, { telephone: l.conversation.telephone });
               toast(tr("Fiche du client mise à jour."));
@@ -770,9 +811,9 @@ function blocFinDeJournee() {
       return r ? { reste: r.reste, devise: r.devise || reglages().devise || "" } : null;
     },
     paiementsDe: (id) => etat.db.paiements.filter((p) => p.dossier_id === id),
-    netPrevuDe: (r) => {
+    commissionDe: (r) => {
       const n = (etat.db.reservations_nets || []).find((x) => x.reservation_id === r.id);
-      return n && n.net_prevu !== null && n.net_prevu !== undefined ? n.net_prevu : null;
+      return n && n.commission_prevue !== null && n.commission_prevue !== undefined ? n.commission_prevue : null;
     },
     deviseDe: (r) => (resumeDossier(r.dossier_id) || {}).devise || reglages().devise || "",
   });

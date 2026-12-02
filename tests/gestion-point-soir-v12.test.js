@@ -164,7 +164,7 @@ test("fin de journée : attendu = solde à encaisser par l'agence, payé sur pla
     ajd: AJD,
     resumeDe: (id) => resumes[id] || null,
     paiementsDe: (id) => paiements[id] || [],
-    netPrevuDe: (x) => (x.id === "d" ? 1500 : null),
+    commissionDe: (x) => (x.id === "d" ? 300 : null),
     deviseDe: () => "CHF",
   });
   const somme = (liste, cle) => liste.filter((l) => l[cle] !== null).reduce((t, l) => t + l[cle], 0) / 100;
@@ -176,7 +176,7 @@ test("fin de journée : attendu = solde à encaisser par l'agence, payé sur pla
   for (const cle of ["attendu", "note", "ecart"]) assert.equal(f[{ attendu: "attendu", note: "note", ecart: "ecarts" }[cle]].reduce((t, x) => t + x.montant, 0), somme(f.lignes, cle), `la somme de la liste égale le chiffre (${cle})`);
   assert.equal(f.avecEcart.length, 2, "d2 est soldé : pas d'écart");
   assert.equal(f.commissions.length, 2);
-  assert.equal(chf(f.commissionsTotal), 300, "1800 - 1500 ; la ligne sans net connu n'est pas comptée");
+  assert.equal(chf(f.commissionsTotal), 300, "la commission prévue ; la ligne sans commission connue n'est pas comptée");
   assert.equal(f.commissions.find((c) => c.reservation.id === "e").montant, null);
   assert.equal(f.faits.length, 5);
 });
@@ -215,7 +215,7 @@ test("l'écran : un seul bouton d'envoi, bouton protégé, aucun envoi sans rele
 
 test("le rejeu navigateur couvre chaque constat bloquant de la relecture 449", () => {
   const rejeu = fs.readFileSync("tests/navigateur/point-soir-rejeu.js", "utf8");
-  for (const c of ["R449-01", "R449-02", "R449-03", "R449-04", "R449-06", "R449-07", "R449-17"]) assert.ok(rejeu.includes(c), c);
+  for (const c of ["R449-01", "R449-02", "R449-03", "R449-04", "R449-06", "R449-07", "R449-17", "R449-20", "R449-21", "R449-22"]) assert.ok(rejeu.includes(c), c);
 });
 
 test("la fin de journée n'écrit aucune feuille de plus au site : styles dans un module à part, aucun css ajouté", () => {
@@ -223,4 +223,18 @@ test("la fin de journée n'écrit aucune feuille de plus au site : styles dans u
   assert.match(lire("views/point-soir.mjs"), /import \{ CSS_POINT_SOIR \} from "\.\.\/point-soir-style\.mjs"/);
   assert.match(lire("i18n-en.mjs"), /i18n-en-v12\.mjs/);
   assert.equal((lire("i18n-en.mjs").match(/i18n-en-v12/g) || []).length, 1, "une seule ligne d'import dans i18n-en.mjs");
+});
+
+test("pannes générales : liste fermée de codes, un refus propre à un client n'en est jamais une ; conversation sans numéro : pas de mise à jour de fiche", async () => {
+  const vue = lire("views/point-soir.mjs");
+  assert.match(vue, /const PANNES_SURES = new Set\(\["non_configure", "numero_inconnu", "telnyx_refuse", "non_connecte"\]\)/);
+  assert.match(vue, /PANNES_SURES\.has\(e\.code\) \|\| e\.pasEssaye/);
+  assert.match(vue, /S\.incertains\.add\(r\.id\)/);
+  assert.match(vue, /droit && l\.client_id && l\.conversation\.telephone/);
+  const { lignesClients } = await calc();
+  const [l] = lignesClients([entree({ conversation: { id: "w1", telephone: "" }, ecrit: true, fenetreOuverte: true })]);
+  assert.equal(l.autreNumero, false, "sans numéro de conversation, rien à comparer ni à écrire dans la fiche");
+  const [v] = lignesClients([entree({ rappel: null, voucherIncertain: true })]);
+  assert.equal(v.services[0].voucher.etat, "incertain");
+  assert.equal(v.services[0].voucher.coche, false);
 });
