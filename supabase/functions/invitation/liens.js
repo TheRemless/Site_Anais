@@ -29,13 +29,13 @@ export async function lienDeMotDePasse({ service, userId, organisation, appelant
   return { ok: true, lien: lien.data.properties.action_link, compte: lien.data.user.id, dejaConnecte: !!compte.user.last_sign_in_at, email, nom: profil.nom || "", langue: profil.langue || "en" };
 }
 
-// Prévient l'éditeur et les administrateurs de l'organisation qu'un lien a été créé pour une autre personne (alerter_compte, migration 242).
+// Prévient l'éditeur et les administrateurs de l'organisation qu'un lien a été créé pour une autre personne (alerter_compte, migrations 242 et 244).
 // Pour soi-même : rien. La personne visée est prévenue aussi si elle administre et s'est déjà connectée. Une alerte impossible (migration pas
 // encore appliquée, base indisponible) n'empêche pas de rendre le lien : le journal le porte déjà.
 export async function alerterLien({ service, organisation, appelant, compte, dejaConnecte }) {
   if (compte === appelant) return false;
   try {
-    const { error } = await service.rpc("alerter_compte", { p_org: organisation, p_evenement: "lien", p_sauf: dejaConnecte ? [appelant] : [appelant, compte] });
+    const { error } = await service.rpc("alerter_compte", { p_org: organisation, p_evenement: "lien", p_sauf: dejaConnecte ? [appelant] : [appelant, compte], p_compte: compte });
     if (error) console.error("alerte de compte non envoyée", error.code || "");
     return !error;
   } catch {
