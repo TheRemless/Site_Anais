@@ -358,13 +358,13 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   const l = (id) => ligneAPayer(b.reservations.find((r) => r.id === id), netDe(b.reservations.find((r) => r.id === id)));
   assert.deepEqual([l("m1").montre, l("m1").reste, l("m1").etat, l("m1").sortiBanque, l("m1").sortiLe, l("m1").paye], [350, 250, "partiel", 350, "2026-11-30", 250], "noté 250, sorti 350 : payé 350, pas 600 ; « vu » reste le noté");
   assert.deepEqual([l("m1").question, payable(l("m1")), l("m1").ouiNote, l("m1").nonNote], [true, false, 100, 350], "mais rien ne se paie sans dire si les 250 font partie des 350 : oui, 100 manquent ; non, 350 s'ajoutent");
-  assert.deepEqual([l("b1").montre, l("b1").reste, l("b1").etat, l("b1").sortiBanque], [600, 0, "paye", 350], "noté 600, sorti 350 : payé 600, la sortie se montre");
-  assert.deepEqual([l("b1").question, l("b1").ouiNote, l("b1").nonNote, payable(l("b1"))], [true, 0, 0, false], "rien à noter ni à payer, quelle que soit la réponse");
+  assert.deepEqual([l("b1").montre, l("b1").reste, l("b1").etat, l("b1").sortiBanque], [600, 0, "paye", 0], "noté 600, sorti 350 : payé 600, la sortie ne fait que le confirmer");
+  assert.deepEqual([l("b1").question, l("b1").ouiNote, l("b1").nonNote, payable(l("b1"))], [false, 0, 0, false], "rien à noter ni à payer, quelle que soit la réponse : aucune question");
   assert.deepEqual([l("b2").montre, l("b2").reste, l("b2").etat, l("b2").sortiBanque, l("b2").paye], [600, 0, "paye", 600, 0], "rien de noté, sorti 600 : payé, plus de bouton Payer");
   assert.deepEqual([l("b3").montre, l("b3").reste, l("b3").etat, l("b3").sortiBanque], [0, 600, "a_payer", 0], "aucune sortie : comme avant");
   // La ligne du dû : payé = somme des plus grands, reste par service, et ce que la banque prouve au-delà du noté.
   const g = duParPartenaire(b.reservations.filter((r) => ["m1", "b1", "b2"].includes(r.id)), netDe)[0];
-  assert.deepEqual([g.net_prevu, g.net_paye, g.reste, g.sorti_banque], [1800, 1550, 250, 1300], "350 + 600 + 600 payés, 250 restent ; sorties que rien de noté n'explique : 350 + 350 + 600");
+  assert.deepEqual([g.net_prevu, g.net_paye, g.reste, g.sorti_banque], [1800, 1550, 250, 950], "350 + 600 + 600 payés, 250 restent ; sorties à régler : 350 + 600");
   // Deux entreprises : seuls les nets de la liste rendue pour CETTE entreprise sont touchés ; une sortie d'ailleurs ne colle à rien.
   assert.equal(netAvecBanque({ id: "net-x", net_prevu: 100 }, sortis).sorti_banque, undefined);
   // Fonction absente, agence sans Banque, démonstration : liste vide, rien ne change.
@@ -438,13 +438,15 @@ test("code-review de la PR 462 et R462-01 : un paiement noté à la main face à
   assert.deepEqual(etat(x.ligne()), [600, 0, true, 350, 0, false], "rien à payer ; « oui » note les 350 qui manquent, « en plus » n'est pas offert");
   assert.deepEqual(erreurPaiement([x.ligne()], { montant: 350, date: "2026-11-30" }, AJD), { champ: "montant", code: "rien" }, "la fenêtre Payer n'a rien à proposer");
   x.noter(x.ligne().ouiNote);
-  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [600, 0, false, false], "oui : 600 payés pour 600 (avant : 950)");
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [600, 0, false, false], "oui : 600 payés pour 600 (avant : 950), plus rien à noter ni à payer, plus de question");
+  assert.deepEqual([x.ligne().ouiNote, x.ligne().nonNote], [0, 0]);
 
   // Net 1 000, 250 notés, sorties 250 + 350. Oui : 600 payés, 400 restent. Non : 850 payés, 150 restent. (Avant : 1 350, ou 850 pour « autre ».)
   x = cas(note(250, 1000), 600);
   assert.deepEqual(etat(x.ligne()), [600, 400, true, 350, 600, false], "sans réponse : 400 affichés, le plus petit des deux restes, et rien ne se paie");
   x.noter(x.ligne().ouiNote);
-  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [600, 400, false, true], "oui : 600 notés, le solde de 400 se paie");
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [600, 400, true, false], "oui : 600 notés ; la question revient (la réponse ne s'enregistre pas avant la migration 255)");
+  assert.deepEqual([x.ligne().ouiNote, payable(dejaNote(x.ligne())), dejaNote(x.ligne()).reste], [0, true, 400], "oui de nouveau : rien ne manque, le solde de 400 se paie");
   x.solder();
   assert.equal(x.ligne().paye, 1000, "1 000 payés pour 1 000");
   x = cas(note(250, 1000), 600);
@@ -462,7 +464,8 @@ test("code-review de la PR 462 et R462-01 : un paiement noté à la main face à
   x = cas(note(250), 350);
   assert.deepEqual(etat(x.ligne()), [350, 250, true, 100, 350, false]);
   x.noter(x.ligne().ouiNote);
-  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [350, 250, false, true], "oui : 350 payés, 250 restent (avant : 700 au bout)");
+  assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, payable(x.ligne())], [350, 250, true, false], "oui : 350 payés, 250 restent (avant : 700 au bout)");
+  assert.deepEqual([x.ligne().ouiNote, dejaNote(x.ligne()).reste], [0, 250]);
   x = cas(note(250), 350);
   x.noter(x.ligne().nonNote);
   assert.deepEqual([x.ligne().paye, x.ligne().reste, x.ligne().question, x.ligne().etat], [600, 0, false, "paye"], "non, en plus : 600 payés pour 600 (avant la code-review : 850)");
@@ -475,11 +478,13 @@ test("code-review de la PR 462 et R462-01 : un paiement noté à la main face à
   assert.deepEqual(etat(l), [600, 400, true, 0, 350, false]);
   assert.deepEqual([payable(dejaNote(l)), erreurPaiement([dejaNote(l)], { montant: 400, date: "2026-11-30" }, AJD)], [true, null], "oui : la fenêtre propose le solde de 400");
 
-  // Le même montant vu en banque : c'est le paiement noté, pas de question. Deux versements sortis d'un seul virement : pareil.
+  // Le même montant noté et sorti : la question est posée quand même (250 en espèces puis 250 par virement sont deux paiements,
+  // matrice des cas). Oui : rien ne manque, le solde de 350 se paie. Non : 250 s'ajoutent.
   x = cas(note(250), 250);
-  assert.deepEqual([x.ligne().montre, x.ligne().reste, x.ligne().sortiBanque, x.ligne().question, payable(x.ligne())], [250, 350, 0, false, true]);
+  assert.deepEqual(etat(x.ligne()), [250, 350, true, 0, 250, false]);
+  assert.equal(dejaNote(x.ligne()).reste, 350);
   x = cas({ ...note(500), paye_versements: [{ date: "2026-11-10", montant: 200, lot: "A" }, { date: "2026-11-12", montant: 300, lot: "B" }] }, 500);
-  assert.deepEqual([x.ligne().question, x.ligne().reste, payable(x.ligne())], [false, 100, true]);
+  assert.deepEqual(etat(x.ligne()), [500, 100, true, 0, 0, false], "200 et 300 notés, 500 sortis : la question, et « en plus » dépasserait");
   // Une sortie déjà notée d'un geste (moyen « banque ») n'est pas recomptée : seule la suivante attend, sans question.
   x = cas({ net_prevu: 900, net_paye: 250, paye_le: "2026-11-28", paye_moyen: "banque", paye_lot: "S", paye_versements: [{ date: "2026-11-28", montant: 250, moyen: "banque", note: null, lot: "S" }] }, 600);
   l = x.ligne();

@@ -40,12 +40,15 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const s = sortieBanque(n);
   const montre = s.montre;
   const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - montre));
-  const question = !horsDu && prevu !== null && s.question;
+  const doute = !horsDu && prevu !== null && s.question;
   // Sans rien de noté à la main : la sortie se note d'un geste, plafonnée au net prévu.
   const aNoter = horsDu || prevu === null || !s.attend || s.question ? 0 : Math.max(0, arrondi(Math.min(s.attend, prevu - (paye || 0))));
   // Les deux réponses à la question. Oui : ce qui manque au noté pour égaler la sortie. Non : la sortie entière, si le total tient.
-  const ouiNote = question ? Math.max(0, arrondi(Math.min(s.attend, prevu - s.banque) - s.main)) : 0;
-  const nonNote = question && arrondi((paye || 0) + s.attend) <= prevu ? s.attend : 0;
+  const ouiNote = doute ? Math.max(0, arrondi(Math.min(s.attend, prevu - s.banque) - s.main)) : 0;
+  const nonNote = doute && arrondi((paye || 0) + s.attend) <= prevu ? s.attend : 0;
+  // La question ne se montre que si une réponse change quelque chose : il reste à payer, ou il manque une part de la sortie au noté.
+  // Un service soldé dont le paiement a simplement été vu en banque (600 notés, 600 sortis) ne demande rien.
+  const question = doute && (reste > 0 || ouiNote > 0);
   const etat = horsDu ? "paye" : prevu === null ? (montre ? "paye" : "sans_net") : reste === 0 ? (montre || prevu > 0 ? "paye" : "rien") : montre ? "partiel" : "a_payer";
   // Payé au-delà du net prévu, ou payé sans net prévu (relecture R404-03) : cet argent ne réduit le reste d'aucun autre service, il se
   // montre à part pour ne pas disparaître.
@@ -53,7 +56,7 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const sansPrevu = !horsDu && prevu === null && paye ? arrondi(paye) : 0;
   return {
     reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, montre: arrondi(montre), reste, etat, horsDu, trop, sansPrevu,
-    sortiBanque: horsDu ? 0 : s.attend, sortiLe: horsDu ? null : s.le,
+    sortiBanque: horsDu || (s.question && !question) ? 0 : s.attend, sortiLe: horsDu || (s.question && !question) ? null : s.le,
     // Relecture R404-19 : une sortie que rien de noté n'explique se NOTE d'abord (`aNoter`), puis le solde se paie. Sans cela l'écran
     // déduisait la sortie du reste affiché, la base ne recevait que le montant payé, et une fois le solde payé l'écran réclamait encore
     // la part déjà sortie : le partenaire pouvait être payé deux fois.

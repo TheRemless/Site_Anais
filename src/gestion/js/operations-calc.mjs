@@ -351,7 +351,10 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
     const sb = sortieBanque(n);
     const montre = sb.montre;
     g.net_paye += montre;
-    g.sorti_banque += sb.attend;
+    // Comme la ligne du service (ligneAPayer) : une sortie qui ne fait que confirmer un service soldé ne se signale pas.
+    const prevuN = n && n.net_prevu !== null && n.net_prevu !== undefined ? Number(n.net_prevu) : null;
+    const muette = sb.question && (prevuN === null || (prevuN - montre <= 0 && Math.min(sb.attend, prevuN - sb.banque) - sb.main <= 0));
+    if (!muette) g.sorti_banque += sb.attend;
     // Le reste se compte service par service : un service payé plus que son net ne masque pas ce qui reste dû sur un autre.
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) g.reste += Math.max(0, Number(n.net_prevu) - montre);
     // Ce qui ne rentre plus dans le reste (relecture R404-03) : payé au-delà du net prévu, ou payé sans net prévu. Montré à part.
