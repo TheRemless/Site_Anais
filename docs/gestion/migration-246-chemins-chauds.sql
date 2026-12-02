@@ -1,5 +1,5 @@
--- Gestion : migration 239 (02.12.2026), les chemins chauds qui coûtaient plus cher à chaque agence ajoutée.
--- Demande la 238 (entites_avec, entites_voit_tout). Aucun résultat ne change : verif-droits-une-fois.mjs compare chaque fonction avant et
+-- Gestion : migration 246 (02.12.2026), les chemins chauds qui coûtaient plus cher à chaque agence ajoutée.
+-- Demande la 245 (entites_avec, entites_voit_tout). Aucun résultat ne change : verif-droits-une-fois.mjs compare chaque fonction avant et
 -- après, pour chaque profil ; verif-notifications-partenaire.mjs rejoue les cas des chauffeurs.
 --
 -- 1. Six fonctions qui essayaient un droit sur les lignes de toutes les organisations, ou refaisaient la même lecture :
@@ -20,14 +20,14 @@
 --    avec le nom et les colonnes écrits ici. Vérifier ensuite qu'aucun n'est resté invalide (un échec en laisse un, à supprimer puis refaire) :
 --      select indexrelid::regclass from pg_index where not indisvalid;
 --    La migration trouve alors l'index en place (« if not exists ») et ne bloque rien.
--- Retour : retour-239-chemins-chauds.sql.
+-- Retour : retour-246-chemins-chauds.sql.
 begin;
 set local lock_timeout = '4s';
 
 do $$
 begin
   if to_regprocedure('public.entites_avec(text)') is null or to_regprocedure('public.entites_voit_tout()') is null then
-    raise exception 'Migration 239 : la migration 238 doit être en place.';
+    raise exception 'Migration 246 : la migration 245 doit être en place.';
   end if;
 end $$;
 
@@ -104,7 +104,7 @@ begin
   if (position(marque in def) > 0) = fait then return; end if;
   for i in 1 .. array_length(remplacements, 1) loop
     vu := (length(def) - length(replace(def, remplacements[i][1], ''))) / length(remplacements[i][1]);
-    if vu <> remplacements[i][3]::integer then raise exception 'Migration 239 : % a changé, passage n° % trouvé % fois au lieu de %', f, i, vu, remplacements[i][3]; end if;
+    if vu <> remplacements[i][3]::integer then raise exception 'Migration 246 : % a changé, passage n° % trouvé % fois au lieu de %', f, i, vu, remplacements[i][3]; end if;
     def := replace(def, remplacements[i][1], remplacements[i][2]);
   end loop;
   execute def;
@@ -138,7 +138,7 @@ begin
 $t$, '1'],
   [$t$    if not exists (select 1 from partenaires_notifs_etat x where x.user_id = v_user) then
 $t$,
-   $t$    -- Ses courses, lues une fois par passage (avant : jusqu'à cinq fois, migration 239).
+   $t$    -- Ses courses, lues une fois par passage (avant : jusqu'à cinq fois, migration 246).
     select coalesce(jsonb_agg(to_jsonb(c)), '[]'), coalesce(array_agg(c.id), '{}') into v_courses, v_ids from partenaire_notif_courses(v_user) c;
 
     if not exists (select 1 from partenaires_notifs_etat x where x.user_id = v_user) then

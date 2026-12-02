@@ -1,4 +1,4 @@
--- Gestion : migration 238 (02.12.2026), les droits de lecture se calculent une fois par requête et non à chaque ligne.
+-- Gestion : migration 245 (02.12.2026), les droits de lecture se calculent une fois par requête et non à chaque ligne.
 --
 -- Pourquoi. Les politiques de lecture appelaient a_permission(entite_id, …), voit_tout, est_membre, whatsapp_lit… sur chaque ligne de la
 -- table, et chaque appel relit profils, membres, roles et entites. Relevé en production le 02.12.2026 (36 jours de pg_stat_statements) :
@@ -19,7 +19,7 @@
 --
 -- ALTER POLICY prend un verrou exclusif bref sur chaque table : lock_timeout fait échouer la migration au lieu de bloquer l'écran si une
 -- lecture longue est en cours ; elle se rejoue alors telle quelle. Aucune ligne n'est réécrite.
--- Retour : retour-238-droits-une-fois.sql.
+-- Retour : retour-245-droits-une-fois.sql.
 begin;
 set local lock_timeout = '4s';
 
@@ -32,12 +32,12 @@ declare
 begin
   if to_regprocedure('public.whatsapp_lit(uuid,uuid)') is null or to_regprocedure('public.banque_peut(uuid,text)') is null or to_regprocedure('public.permissions_dans(uuid)') is null
      or to_regclass('public.whatsapp_comptes') is null or to_regprocedure('public.whatsapp_fuseau(uuid)') is null then
-    raise exception 'Migration 238 : les migrations 146, 160, 200, 233 et 234 doivent être en place.';
+    raise exception 'Migration 245 : les migrations 146, 160, 200, 233 et 234 doivent être en place.';
   end if;
   vu := (select left(md5(string_agg(p.tablename || '/' || p.policyname || ':' || regexp_replace(p.qual, '\s+', ' ', 'g'), E'\n' order by p.tablename collate "C", p.policyname collate "C")), 20)
     from pg_policies p where p.schemaname = 'public' and p.cmd in ('SELECT', 'ALL') and p.tablename = any (tables));
   if vu is distinct from '35d8c3482a81fe56518d' and vu is distinct from 'c4fbeb062615f6b59627' then
-    raise exception 'Migration 238 : les politiques de lecture ont changé depuis son écriture (empreinte %). Régénérer la migration, ne rien forcer.', vu;
+    raise exception 'Migration 245 : les politiques de lecture ont changé depuis son écriture (empreinte %). Régénérer la migration, ne rien forcer.', vu;
   end if;
 end $$;
 

@@ -29,8 +29,8 @@ async function base({ m233, m234 }) {
   for (const f of toutes) {
     if (f.startsWith("migration-233-") && !m233) continue;
     if (f.startsWith("migration-234-") && !m234) continue;
-    // Les 238 et 239 réécrivent les politiques posées par ces deux-là et refusent de passer sans elles.
-    if ((f.startsWith("migration-238-") || f.startsWith("migration-239-")) && !(m233 && m234)) continue;
+    // Les 245 et 246 réécrivent les politiques posées par ces deux-là et refusent de passer sans elles.
+    if ((f.startsWith("migration-245-") || f.startsWith("migration-246-")) && !(m233 && m234)) continue;
     await db.exec(lire(f));
   }
   await db.query("update whatsapp_reglages set numero = $1, nuit_active = true, nuit_debut = '22:00', nuit_fin = '06:00' where organisation_id = $2", [NUM, Z]);

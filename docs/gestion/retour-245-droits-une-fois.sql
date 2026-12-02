@@ -1,6 +1,6 @@
--- Retour en arrière de la migration 238 : chaque politique de lecture reprend son écriture d'avant (a_permission et les autres appelées à
+-- Retour en arrière de la migration 245 : chaque politique de lecture reprend son écriture d'avant (a_permission et les autres appelées à
 -- chaque ligne), puis les sept fonctions de liste sont retirées. Aucune donnée touchée, aucune ligne gagnée ni perdue par personne : seul le
--- temps de lecture remonte. Se rejoue sans effet. Après la 239 : jouer d'abord retour-239, ses fonctions appellent celles-ci.
+-- temps de lecture remonte. Se rejoue sans effet. Après la 246 : jouer d'abord retour-246, ses fonctions appellent celles-ci.
 begin;
 alter policy "voir ses abonnements" on abonnements_push using ((user_id = auth.uid()));
 alter policy "lire les apprentissages de l'agent" on agent_apprentissages using (((a_permission(entite_id, 'dossiers.ecrire'::text) AND a_permission(entite_id, 'partenaires.lire'::text)) OR a_permission(entite_id, 'journal.voir'::text)));

@@ -1,4 +1,4 @@
-// Garde-fou de vitesse de la base (migrations 238 et 239, 02.12.2026), sur un Postgres en mémoire après toutes les migrations.
+// Garde-fou de vitesse de la base (migrations 245 et 246, 02.12.2026), sur un Postgres en mémoire après toutes les migrations.
 // 1. Aucune politique de lecture n'appelle une fonction à chaque ligne. a_permission(entite_id, …) dans une politique relit les droits pour
 //    chaque ligne de la table, celles des autres agences comprises : c'est ce qui rendait l'écran 20 fois plus lent à 20 agences. La forme
 //    permise est un (select …) sans colonne de la ligne, évalué une fois par requête :
@@ -27,7 +27,7 @@ const EXCEPTIONS = {
   "storage.objects / banque : salaires, pièces : banque_piece_masquee": "idem, et seulement pour le panier de la Banque",
   "storage.objects / images : lire dans son organisation : organisation_de": "idem, seulement pour le panier des images",
   "storage.objects / images : lire dans son organisation : mon_organisation": "idem",
-  "storage.objects / lire les médias WhatsApp : whatsapp_lit_chemin": "idem ; la fonction lit la conversation par sa clé primaire depuis la 239",
+  "storage.objects / lire les médias WhatsApp : whatsapp_lit_chemin": "idem ; la fonction lit la conversation par sa clé primaire depuis la 246",
 };
 
 const db = new PGlite();

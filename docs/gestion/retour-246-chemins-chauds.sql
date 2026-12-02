@@ -1,5 +1,5 @@
--- Retour en arrière de la migration 239 : les six fonctions reprennent leur écriture d'avant, les index ajoutés sont retirés. Aucune donnée
--- touchée, mêmes résultats, seulement plus lents. Se rejoue sans effet. À jouer avant retour-238.
+-- Retour en arrière de la migration 246 : les six fonctions reprennent leur écriture d'avant, les index ajoutés sont retirés. Aucune donnée
+-- touchée, mêmes résultats, seulement plus lents. Se rejoue sans effet. À jouer avant retour-245.
 begin;
 create or replace function clients_lies()
  RETURNS TABLE(id uuid, entite_id uuid, civilite text, prenom text, nom text)
@@ -65,7 +65,7 @@ begin
   if (position(marque in def) > 0) = fait then return; end if;
   for i in 1 .. array_length(remplacements, 1) loop
     vu := (length(def) - length(replace(def, remplacements[i][1], ''))) / length(remplacements[i][1]);
-    if vu <> remplacements[i][3]::integer then raise exception 'Retour 239 : % a changé, passage n° % trouvé % fois au lieu de %', f, i, vu, remplacements[i][3]; end if;
+    if vu <> remplacements[i][3]::integer then raise exception 'Retour 246 : % a changé, passage n° % trouvé % fois au lieu de %', f, i, vu, remplacements[i][3]; end if;
     def := replace(def, remplacements[i][1], remplacements[i][2]);
   end loop;
   execute def;
@@ -99,7 +99,7 @@ $t$,
 $t$, '1'],
   [$t$not (x.reservation_id = any (v_ids))$t$,
    $t$not exists (select 1 from partenaire_notif_courses(v_user) c where c.id = x.reservation_id)$t$, '4'],
-  [$t$    -- Ses courses, lues une fois par passage (avant : jusqu'à cinq fois, migration 239).
+  [$t$    -- Ses courses, lues une fois par passage (avant : jusqu'à cinq fois, migration 246).
     select coalesce(jsonb_agg(to_jsonb(c)), '[]'), coalesce(array_agg(c.id), '{}') into v_courses, v_ids from partenaire_notif_courses(v_user) c;
 
     if not exists (select 1 from partenaires_notifs_etat x where x.user_id = v_user) then
