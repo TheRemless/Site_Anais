@@ -44,6 +44,18 @@ export const EN_ADMIN = {
   "Aucun lien n'a été créé : ce compte est à vérifier. Contactez l'éditeur de l'outil.": "No link was created: this account needs checking. Contact the software publisher.",
   "Un autre changement de compte est en cours. Réessayez dans un instant.": "Another account change is in progress. Try again in a moment.",
   "Le compte n'a pas été supprimé. Réessayez dans un moment.": "The account was not deleted. Try again in a moment.",
+  // Droits sensibles (migration 256, éditeur)
+  "Aucune alerte": "No alert",
+  "Rôle qui le gagne": "Role gaining it",
+  "Rôle ou personne": "Role or person",
+  "Alertes enregistrées.": "Alerts saved.",
+  "Ce réglage attend la migration 256 de la base.": "This setting needs database migration 256.",
+  "Enregistrer les alertes": "Save alerts",
+  "Lecture du réglage…": "Reading the setting…",
+  "Réglage illisible pour l'instant. Rechargez la page.": "The setting can't be read right now. Reload the page.",
+  "Droits qui alertent l'administration": "Rights that alert administrators",
+  "« Rôle qui le gagne » : le droit est ajouté à un rôle. « Rôle ou personne » : une personne qui reçoit ou perd un rôle avec ce droit alerte aussi. Vaut pour toutes les agences. L'éditeur et les administrateurs reçoivent une alerte, une fois au plus toutes les dix minutes pour un même rôle ou une même personne. Un rôle « tous droits » alerte toujours.": "“Role gaining it”: the right is added to a role. “Role or person”: a person who receives or loses a role with this right also triggers an alert. Applies to all agencies. The publisher and the administrators get one alert at most every ten minutes for the same role or person. An “all rights” role always alerts.",
+  "Reprendre la liste de départ": "Restore the starting list",
   // Rôles, invitation
   "Sans l'écran simple, la personne passe à l'outil complet, dans la langue de son compte.": "Without the simple screen, the person gets the full tool, in their account's language.",
   "Ajouté aux numéros de partenaires écrits sans indicatif, pour les liens d'appel et de messagerie. Les numéros des clients ne sont jamais complétés.": "Added to partner numbers written without a country code, for call and messaging links. Client numbers are never completed.",
