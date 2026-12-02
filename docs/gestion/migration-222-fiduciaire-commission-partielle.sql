@@ -1,12 +1,19 @@
 -- Gestion : migration 222 (02.12.2026), Fiduciaire : un versement partiel de commission se date par son dernier versement.
--- Une seule fonction remplacée (fiduciaire_cible). Aucune table, aucune politique, aucune donnée modifiée.
+-- Trois fonctions remplacées (fiduciaire_cible, fiduciaire_calcul, fiduciaire_releve_lignes), même signature, mêmes droits. Aucune table, aucune
+-- politique, aucune donnée modifiée.
 -- Défaut : l'encaissement partiel (migration 57) note commission_recue et commission_partielle_le ; commission_recue_le ne se remplit qu'au
 -- solde. fiduciaire_cible exigeait commission_recue_le : un partiel sortait « La date de réception de la commission manque », alors que la
 -- règle de Jérémy du 12.11.2026 dit qu'une commission partielle se facture pour ce qui est reçu, le complément plus tard. Le même défaut
 -- bloquerait chaque virement partiel validé dans Banque.
 -- Règle : date de réception = commission_recue_le (solde), sinon commission_partielle_le (dernier versement). Le reste est inchangé :
 -- montant = commission reçue, écart avec le prévu, complément facturé au solde (aEmettre), date du solde pour le complément.
--- Même règle dans le code : fiduciaire-calc.mjs (cibleAgence). Contrôle : verif-fiduciaire.mjs (cas « partielleDate »).
+--   1. fiduciaire_cible : la règle.
+--   2. fiduciaire_calcul (« Revoir le calcul », instantané figé à l'émission) : la date de réception affichée suit la même règle.
+--   3. fiduciaire_releve_lignes (relevés par partenaire, migration 207) : la ligne porte en plus commission_partielle_le, que releves-calc
+--      passe à cibleAgence. Sans cela, un partiel facturé ressortait « écart » dans le relevé. commission_recue_le reste la date du solde.
+-- Même règle dans le code : fiduciaire-calc.mjs (cibleAgence), releves-local.mjs. Contrôles : verif-fiduciaire.mjs (cas « partielleDate »),
+-- verif-releves-fiduciaire.mjs.
+-- À jouer après la 207. Rejouer ensuite la 28, la 36 ou la 207 remettrait l'ancienne version de la fonction concernée : rejouer alors la 222.
 -- Rejouable. Retour : retour-222-fiduciaire-commission-partielle.sql.
 begin;
 
@@ -79,5 +86,102 @@ begin
 end
 $$;
 revoke all on function fiduciaire_cible(uuid) from public, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.fiduciaire_calcul(p_res uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  r reservations;
+  n reservations_nets;
+  c record;
+begin
+  select * into r from reservations where id = p_res;
+  if not found then return null; end if;
+  if not (a_permission(r.entite_id, 'fiduciaire.gerer') and a_permission(r.entite_id, 'partenaires.nets') and fiduciaire_voit(r.entite_id, r.dossier_id)) then raise exception 'Droit insuffisant' using errcode = '42501'; end if;
+  select * into n from reservations_nets where reservation_id = p_res;
+  select * into c from fiduciaire_cible(p_res);
+  return jsonb_build_object('cas', c.cas, 'montant_vente', r.montant_vente, 'remise', coalesce(c.remise, 0), 'dossier_annule', c.dossier_annule, 'net_prevu', n.net_prevu, 'net_paye', n.net_paye, 'paye_le', n.paye_le,
+    'commission_prevue', n.commission_prevue, 'commission_recue', n.commission_recue, 'commission_recue_le', coalesce(n.commission_recue_le, n.commission_partielle_le),
+    'cible', c.cible, 'date', c.date_cible, 'deja_facture', c.deja, 'pret', c.pret, 'manque', c.manque, 'ecart', c.ecart, 'a_revoir', c.a_revoir);
+end
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fiduciaire_releve_lignes(p_entite uuid, p_mois date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  -- Le premier jour du mois demandé (le jour courant n'est jamais lu ici).
+  debut date := make_date(extract(year from p_mois)::int, extract(month from p_mois)::int, 1);
+  fin date := (make_date(extract(year from p_mois)::int, extract(month from p_mois)::int, 1) + interval '1 month')::date;
+  sortie jsonb;
+begin
+  if p_mois is null or not fiduciaire_releve_voit(p_entite) then raise exception 'Droit insuffisant' using errcode = '42501'; end if;
+  with serv as (
+    select r.id, r.libelle, r.date_service, r.statut, coalesce(r.paye_sur_place, false) as sur_place, r.montant_vente, r.dossier_id,
+           p.id as pid, p.nom as pnom, coalesce(p.contact->>'adresse', '') as padresse,
+           d.ref, coalesce(d.annule, false) or r.statut = 'annule' as annule,
+           fiduciaire_initiales(c.prenom) || fiduciaire_initiales(c.nom) as client,
+           -- Le jour qui range le service dans un mois (relecture R405-01).
+           coalesce(r.date_service,
+                    (select min(f.date_facture) from fiduciaire_factures f where f.reservation_id = r.id and f.entite_id = p_entite),
+                    n0.paye_le, n0.commission_recue_le) as jour
+    from reservations r
+      left join partenaires p on p.id = r.partenaire_id and p.entite_id = r.entite_id
+      left join dossiers d on d.id = r.dossier_id
+      left join clients c on c.id = d.client_id
+      left join reservations_nets n0 on n0.reservation_id = r.id
+    where r.entite_id = p_entite
+  ), fac as (
+    select f.reservation_id,
+           coalesce(f.destinataire_id::text, case when f.destinataire->>'nom' = s.pnom then s.pid::text end, 'nom:' || coalesce(f.destinataire->>'nom', '')) as cle,
+           f.id, f.numero, f.type, f.date_facture, f.montant, f.devise, f.libelle, f.cas, f.destinataire, f.created_at
+    from fiduciaire_factures f left join serv s on s.id = f.reservation_id
+    where f.entite_id = p_entite
+  ), groupes as (
+    select reservation_id, cle, min(date_facture) as premiere,
+           jsonb_agg(jsonb_build_object('numero', numero, 'type', type, 'date', date_facture, 'montant', montant, 'devise', devise) order by date_facture, created_at, numero) as factures,
+           (array_agg(libelle order by created_at desc))[1] as libelle, (array_agg(cas order by created_at desc))[1] as cas,
+           (array_agg(destinataire order by created_at desc))[1] as dest
+    from fac group by reservation_id, cle
+  ), lignes as (
+    select coalesce(s.pid::text, '') as cle, coalesce(s.jour, debut) as tri, coalesce(s.ref, '') as ref, s.id as res,
+           jsonb_build_object(
+             'cle', coalesce(s.pid::text, ''), 'partenaire', coalesce(s.pnom, ''), 'adresse', coalesce(s.padresse, ''), 'reservation_id', s.id,
+             'origine', 'service', 'dossier', coalesce(s.ref, ''), 'client', coalesce(s.client, ''), 'libelle', s.libelle, 'date_service', s.date_service,
+             'annule', s.annule, 'sur_place', s.sur_place, 'vente', s.montant_vente,
+             'remise', case when s.sur_place or s.annule then 0 else remise_reservation(s.id) end,
+             'net_prevu', n.net_prevu, 'net_paye', n.net_paye, 'paye_le', n.paye_le,
+             -- Les versements d'un net payé en plusieurs fois (migration 198) : lus s'ils existent, la 207 n'en dépend pas.
+             'versements', to_jsonb(n) -> 'paye_versements',
+             'commission_prevue', n.commission_prevue, 'commission_recue', n.commission_recue, 'commission_recue_le', n.commission_recue_le, 'commission_partielle_le', n.commission_partielle_le,
+             'client_regle', coalesce(rs.total, 0) > 0 and rs.recu >= rs.total,
+             'client_regle_le', (select max(pa.date) from paiements pa where pa.dossier_id = s.dossier_id),
+             'factures', coalesce(g.factures, '[]'::jsonb)) as l
+    from serv s
+      left join reservations_nets n on n.reservation_id = s.id
+      left join dossiers_resume rs on rs.dossier_id = s.dossier_id
+      left join groupes g on g.reservation_id = s.id and g.cle = s.pid::text
+    where s.jour >= debut and s.jour < fin
+      and (not s.annule or g.factures is not null or coalesce(n.net_paye, 0) <> 0 or coalesce(n.commission_recue, 0) <> 0)
+    union all
+    select g.cle, coalesce(s.jour, g.premiere), coalesce(s.ref, ''), g.reservation_id,
+           jsonb_build_object(
+             'cle', g.cle, 'partenaire', coalesce(g.dest->>'nom', ''), 'adresse', coalesce(g.dest->>'adresse', ''), 'reservation_id', g.reservation_id,
+             'origine', case when s.id is null then 'supprime' else 'autre' end, 'dossier', coalesce(s.ref, ''), 'client', coalesce(s.client, ''),
+             'libelle', coalesce(s.libelle, g.libelle), 'date_service', s.date_service, 'sur_place', g.cas = 'sur_place', 'factures', g.factures)
+    from groupes g left join serv s on s.id = g.reservation_id
+    where (s.id is not null and s.jour >= debut and s.jour < fin and g.cle is distinct from s.pid::text)
+       or (s.id is null and g.premiere >= debut and g.premiere < fin)
+  )
+  select coalesce(jsonb_agg(l order by cle, tri, ref, res), '[]'::jsonb) into sortie from lignes;
+  return sortie;
+end
+$function$;
 
 commit;

@@ -258,3 +258,13 @@ test("R405-06 : la date d'envoi et le mois proposés suivent le jour de l'organi
   assert.match(vue, /const courant = jourLocal\(\)\.slice\(0, 7\)/);
   assert.match(vue, /value: jour, max: jour/);
 });
+
+test("commission partielle datée par son dernier versement : le relevé la compte et ne la signale pas en écart", () => {
+  // Un encaissement partiel ou un virement validé dans Banque note commission_partielle_le, jamais commission_recue_le (migration 222).
+  const l = calculerLigne(surPlace({ commission_prevue: 400, commission_recue: 200, commission_recue_le: null, commission_partielle_le: "2026-11-20", factures: [facture("COM-1", 200)] }));
+  assert.deepEqual([l.entree, l.part, l.facture, l.signal], [200, 200, 200, null]);
+  assert.equal(l.reste_commission, 200, "il reste 200 à recevoir tant que le solde n'est pas noté");
+  const sans = calculerLigne(surPlace({ commission_prevue: 400, commission_recue: 200, commission_recue_le: null, factures: [facture("COM-1", 200)] }));
+  assert.equal(sans.signal, "ecart", "sans aucune date, rien ne se date : un écart est signalé");
+});
+

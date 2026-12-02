@@ -35,6 +35,10 @@ for (const f of migrations) await db.exec(lire(f));
 await db.exec(lire(M207));
 await db.exec(lire(M207));
 ok(true, "la migration 207 passe après les autres, et se rejoue");
+// Migration 222 (date d'un versement partiel) : le filtre ci-dessus ne lit pas les migrations 2xx.
+await db.exec(lire("migration-222-fiduciaire-commission-partielle.sql"));
+await db.exec(lire("migration-222-fiduciaire-commission-partielle.sql"));
+ok(true, "la migration 222 passe après la 207, et se rejoue");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const comme = async (userId, sql, params = []) => {
@@ -149,6 +153,11 @@ const parFacture = (await lignes(resp, entS, `${moisFacture}-01`)).rows[0].l.fil
 ok(parFacture.length === 1 && parFacture[0].factures.length === 1, `R405-01 : sans date, rangé au mois de sa première facture (${moisFacture})`);
 await db.query("update reservations_nets set commission_recue_le = '2026-11-12' where reservation_id = $1", [r1]);
 await db.query("update reservations set date_service = '2026-11-10' where id = $1", [r1]);
+// Migration 222 : un versement partiel ne note que commission_partielle_le ; la ligne du relevé la porte, commission_recue_le reste la date du solde.
+const r9 = await service("Partial commission", "2027-01-10", { p: p2 });
+await db.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_partielle_le) values ($1, $2, 400, 200, '2027-01-12')", [entS, r9]);
+const jan = ((await lignes(resp, entS, "2027-01-01")).rows?.[0].l || []).find((x) => x.reservation_id === r9);
+ok(jan && jan.commission_recue_le === null && jan.commission_partielle_le === "2027-01-12" && Number(jan.commission_recue) === 200, "222 : la ligne du relevé porte la date du versement partiel et laisse la date du solde vide");
 // Prestataire changé : l'ancien garde la facture sur son relevé.
 await db.query("update reservations set partenaire_id = $2 where id = $1", [r1, p2]);
 const apres = (await lignes(resp)).rows[0].l.filter((x) => x.reservation_id === r1);
