@@ -65,12 +65,17 @@ export function baseFactice(donnees, { utilisateur }) {
     // La démo range quelques tables autrement qu'en lignes (un objet par clé) : pour la base factice, elles sont vides.
     let lignes = Array.isArray(d[p.slice(9)]) ? d[p.slice(9)] : [];
     for (const [k, v] of url.searchParams) {
-      if (v.startsWith("eq.")) lignes = lignes.filter((x) => String(x[k]) === v.slice(3));
+      const apres = v.match(/^(gte?)\.(.*)$/);
+      if (apres) {
+        const n = (x) => (/^\d{4}-\d\d-\d\d/.test(x) ? Date.parse(x) : x);
+        lignes = lignes.filter((x) => (apres[1] === "gt" ? n(x[k]) > n(apres[2]) : n(x[k]) >= n(apres[2])));
+      } else if (v.startsWith("eq.")) lignes = lignes.filter((x) => String(x[k]) === v.slice(3));
       else if (v.startsWith("in.(")) {
         const s = new Set(v.slice(4, -1).split(",").map((x) => x.replace(/^"|"$/g, "")));
         lignes = lignes.filter((x) => s.has(String(x[k])));
       }
     }
+    if (url.searchParams.get("order") === "id.asc") lignes = [...lignes].sort((a, b) => (a.id < b.id ? -1 : 1));
     const total = lignes.length;
     const debut = Number(url.searchParams.get("offset") || 0);
     const page = lignes.slice(debut, debut + Number(url.searchParams.get("limit") || 1000));

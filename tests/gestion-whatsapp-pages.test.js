@@ -16,14 +16,15 @@ function base(n) {
     lignes,
     lectures: [],
     lirePage: async (debut) => (b.lectures.push(`page ${debut}`), structuredClone(tri().slice(debut, debut + PAGE_CONVERSATIONS))),
-    lireChangees: async (depuis) => (b.lectures.push("changees"), structuredClone(lignes.filter((x) => Date.parse(x.updated_at) >= Date.parse(depuis)).sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at)).slice(0, PAGE_CONVERSATIONS))),
+    lireChangees: async (depuis) => (b.lectures.push("changees"), structuredClone(lignes.filter((x) => Date.parse(x.updated_at) >= Date.parse(depuis)))),
+    lireIdentifiants: async () => (b.lectures.push("identifiants"), lignes.map((x) => x.id)),
   };
   return b;
 }
 const attendre = () => new Promise((r) => setTimeout(r, 5));
 async function lire(boite, b) {
-  const changees = boite.changees();
-  return boite.completer(await b.lirePage(0), await changees);
+  const complement = boite.complement();
+  return boite.completer(await b.lirePage(0), await complement);
 }
 
 test("moins de 500 conversations : une seule lecture, rien d'autre ne part", async () => {
@@ -51,7 +52,7 @@ test("1 240 conversations : la première page tout de suite, puis toutes, dans l
   b.lectures.length = 0;
   await lire(boite, b);
   await attendre();
-  assert.deepEqual(b.lectures.sort(), ["changees", "page 0"], "à chaque message : la première page et ce qui a changé, jamais toute la boîte");
+  assert.deepEqual(b.lectures.sort(), ["changees", "identifiants", "page 0"], "à chaque message : la première page, ce qui a changé et les identifiants lisibles, jamais toute la boîte");
 });
 
 test("une ancienne classée, archivée ou attribuée par une autre personne se met à jour ; une ancienne qui écrit remonte en tête", async () => {
@@ -66,23 +67,6 @@ test("une ancienne classée, archivée ou attribuée par une autre personne se m
   const tout = await lire(boite, b);
   assert.equal(tout[0].id, "c00850");
   assert.equal(tout.length, 900);
-});
-
-test("une conversation effacée sort : tout de suite parmi les récentes, au plus tard un quart d'heure après parmi les anciennes", async () => {
-  const b = base(900);
-  let t = T0;
-  const boite = boiteComplete({ ...b, maintenant: () => t });
-  await lire(boite, b);
-  await attendre();
-  b.lignes.splice(3, 1);
-  assert.ok(!(await lire(boite, b)).some((c) => c.id === "c00003"));
-  b.lignes.splice(b.lignes.findIndex((c) => c.id === "c00800"), 1);
-  t += 16 * MIN;
-  await lire(boite, b);
-  await attendre();
-  const tout = await lire(boite, b);
-  assert.ok(!tout.some((c) => c.id === "c00800"));
-  assert.equal(tout.length, 898);
 });
 
 test("une panne pendant les pages suivantes ne casse rien : la première page reste, la lecture suivante réessaie ; la déconnexion oublie tout", async () => {
@@ -113,6 +97,7 @@ function postgrest(tables) {
     const q = {
       select: () => q, eq: () => q, or: () => q, in: () => q, single: () => q,
       gte: (k, v) => ((e.gte = [k, v]), q),
+      gt: (k, v) => ((e.gt = [k, v]), q),
       order: (k, o = {}) => (e.tris.push([k, o.ascending !== false]), q),
       range: (de, a) => ((e.de = de), (e.a = a), q),
       limit: (n) => ((e.a = e.de + n - 1), q),
@@ -120,6 +105,7 @@ function postgrest(tables) {
         journal.push({ table: nom, tris: e.tris.map((x) => x[0]), de: e.de });
         let l = [...(tables[nom] || [])].sort(() => Math.random() - 0.5);
         if (e.gte) l = l.filter((x) => Date.parse(x[e.gte[0]]) >= Date.parse(e.gte[1]));
+        if (e.gt) l = l.filter((x) => x[e.gt[0]] > e.gt[1]);
         l.sort((x, y) => { for (const [k, asc] of e.tris) if (x[k] !== y[k]) return (x[k] < y[k] ? -1 : 1) * (asc ? 1 : -1); return 0; });
         return Promise.resolve({ data: structuredClone(l.slice(e.de, e.a + 1)), error: null }).then(ok, ko);
       },
@@ -177,7 +163,7 @@ test("R438-04 : un autre compte n'hérite de rien, même pendant une lecture en 
   const [alice, bob] = [base(900), base(700)];
   bob.lignes.forEach((c) => (c.id = `b${c.id}`));
   let source = alice;
-  const boite = boiteComplete({ lirePage: (d) => source.lirePage(d), lireChangees: (d) => source.lireChangees(d) });
+  const boite = boiteComplete({ lirePage: (d) => source.lirePage(d), lireChangees: (d) => source.lireChangees(d), lireIdentifiants: () => source.lireIdentifiants() });
   assert.equal(boite.pour("alice"), false);
   await lire(boite, source);
   await attendre();
@@ -267,4 +253,91 @@ test("R438-06 : l'accueil a un second essai, et un écran qui n'arrive pas propo
   const app = fs.readFileSync(new URL("../src/gestion/js/app.mjs", import.meta.url), "utf8");
   assert.match(app, /importerAccueil\(\)\.catch\(\(\) => new Promise\(\(f\) => setTimeout\(f, 1000\)\)\.then\(importerAccueil\)\)/);
   assert.match(app, /FICHIER_DISPARU\.test\(String\(err\.message \|\| ""\)\) \? h\("p", null, h\("button", \{[^}]*location\.reload\(\)/);
+});
+
+test("R438-02, seconde demande : un droit retiré se voit à la lecture suivante, même celle qui ne relit que la boîte, et une déconnexion ne laisse rien", async () => {
+  for (const n of [1300, 2700]) {
+    const toutes = grandeBoite(n, (i) => (i % 3 ? "e1" : "e2"));
+    const tables = { organisations: [{ id: "o", options: ["whatsapp"] }], whatsapp_conversations: toutes };
+    const store = creer({}, { client: avecSession(postgrest(tables), () => "u") });
+    await store.charger();
+    await attendre();
+    assert.equal((await store.chargerWhatsApp()).whatsapp_conversations.length, n);
+    // Retirée par la base seule : aucun rôle relu, aucun `updated_at` changé.
+    tables.whatsapp_conversations = toutes.filter((c) => c.entite_id === "e1");
+    const lues = (await store.chargerWhatsApp()).whatsapp_conversations;
+    assert.equal(lues.filter((c) => c.entite_id === "e2").length, 0, `${n} conversations : aucune de l'entreprise perdue`);
+    assert.equal(lues.length, tables.whatsapp_conversations.length);
+    // Rendu : les anciennes reviennent dès que leurs pages sont relues.
+    tables.whatsapp_conversations = toutes;
+    await store.chargerWhatsApp();
+    await attendre();
+    assert.equal((await store.chargerWhatsApp()).whatsapp_conversations.length, n);
+  }
+});
+
+test("une ancienne conversation effacée ou reclassée ailleurs sort à la lecture suivante, sans attendre", async () => {
+  const b = base(1200);
+  const boite = boiteComplete({ ...b });
+  await lire(boite, b);
+  await attendre();
+  await lire(boite, b);
+  b.lignes.splice(900, 1);
+  const tout = await lire(boite, b);
+  assert.equal(tout.length, 1199);
+  assert.ok(!tout.some((c) => c.id === "c00900"));
+});
+
+test("une déconnexion vide tout : ni boîte, ni option retenue dans le navigateur, ni paiements lus en avance", async () => {
+  const stockage = new Map();
+  globalThis.localStorage = { getItem: (k) => stockage.get(k) ?? null, setItem: (k, v) => stockage.set(k, String(v)), removeItem: (k) => stockage.delete(k) };
+  try {
+    for (const sortir of ["deconnecter", "deconnecterPartout"]) {
+      const tables = { organisations: [{ id: "o", options: ["whatsapp"] }], whatsapp_conversations: grandeBoite(900) };
+      const client = avecSession(postgrest(tables), () => "u");
+      client.auth.signOut = async () => ({ error: null });
+      const store = creer({}, { client });
+      await store.charger();
+      await attendre();
+      assert.equal((await store.chargerWhatsApp()).whatsapp_conversations.length, 900);
+      assert.equal(stockage.get("gestion-option-whatsapp"), "1");
+      await store[sortir]();
+      assert.equal(stockage.has("gestion-option-whatsapp"), false, sortir);
+      // La même personne revient sans recharger la page : la première page seulement, rien n'est ressorti de la mémoire.
+      assert.equal((await store.charger()).whatsapp_conversations.length, 500, sortir);
+    }
+    const etat = fs.readFileSync(new URL("../src/gestion/js/etat.mjs", import.meta.url), "utf8");
+    assert.match(etat, /const cleAvance = \(entiteId, du, au\) => `\$\{\(etat\.session \|\| \{\}\)\.id\}\|/);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test("une panne des identifiants fait échouer la lecture au lieu de montrer des anciennes sans savoir si elles sont encore lisibles", async () => {
+  const b = base(900);
+  let panne = false;
+  const boite = boiteComplete({ ...b, lireIdentifiants: async () => { if (panne) throw new Error("réseau"); return b.lignes.map((c) => c.id); } });
+  await lire(boite, b);
+  await attendre();
+  await lire(boite, b);
+  panne = true;
+  await assert.rejects(() => lire(boite, b), /réseau/);
+  panne = false;
+  assert.equal((await lire(boite, b)).length, 900);
+});
+
+test("un changement en masse de 800 conversations se voit en entier, sans relectures en boucle", async () => {
+  const toutes = grandeBoite(1300);
+  const tables = { organisations: [{ id: "o", options: ["whatsapp"] }], whatsapp_conversations: toutes };
+  const sb = avecSession({ ...postgrest(tables), realtime: { setAuth() {} }, channel: () => ({ on() { return this; }, subscribe() {} }), removeChannel: async () => {} }, () => "u");
+  const store = creer({}, { client: sb });
+  await store.charger();
+  await attendre();
+  await store.chargerWhatsApp();
+  toutes.slice(400, 1200).forEach((c) => Object.assign(c, { type_contact: "partenaire", updated_at: iso(60 * MIN) }));
+  sb.journal.length = 0;
+  const lues = (await store.chargerWhatsApp()).whatsapp_conversations;
+  assert.equal(lues.filter((c) => c.type_contact === "partenaire").length, 800);
+  await attendre();
+  assert.ok(sb.journal.filter((l) => l.table === "whatsapp_conversations").length <= 6, "première page, changées, identifiants : pas toute la boîte");
 });

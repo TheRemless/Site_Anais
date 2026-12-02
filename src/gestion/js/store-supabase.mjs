@@ -167,9 +167,6 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // Lue en plusieurs pages, une table peut avoir changé entre deux : une modification de la seconde page, plus récente, cacherait celle de la
   // première (R438-01). Le marqueur reste alors inconnu, et la synchronisation suivante relit le catalogue avec un marqueur pris avant lui.
   const luEnUneFois = (lu) => CATALOGUE.every((t) => lu[t].length < PAGE);
-  // Ce qui décide des conversations qu'une personne lit : ses rôles, leurs droits, les entreprises et celles du numéro (R438-02).
-  let droitsLus = null;
-  const droitsDe = (out) => JSON.stringify([out.membres, out.roles, out.profils.map((p) => [p.user_id, p.super_admin, p.actif]), out.entites.map((e) => [e.id, e.actif]), out.whatsapp_compte_entites || []].map((l) => l.map((x) => JSON.stringify(x)).sort()));
   let empreinte = null;
   let catalogueLuA = 0;
   let catalogueAChange = true;
@@ -245,9 +242,29 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   let conversationsCompletees = false;
   const pageConversations = (colonnes, debut = 0) => sb.from("whatsapp_conversations").select(colonnes).order("dernier_message_le", { ascending: false, nullsFirst: false }).order("id").range(debut, debut + PAGE_CONVERSATIONS - 1);
   const boite = boiteComplete({
-    maintenant,
     lirePage: async (debut) => verifie(await pageConversations(colonnesConversations, debut)),
-    lireChangees: async (depuis) => verifie(await sb.from("whatsapp_conversations").select(colonnesConversations).gte("updated_at", depuis).order("updated_at", { ascending: false }).order("id").limit(PAGE_CONVERSATIONS)),
+    // Toutes, par pages : un changement en masse (ménage, reclassement) peut en toucher plus de 500.
+    lireChangees: async (depuis) => {
+      const lues = [];
+      for (;;) {
+        const l = verifie(await sb.from("whatsapp_conversations").select(colonnesConversations).gte("updated_at", depuis).order("updated_at", { ascending: false }).order("id").range(lues.length, lues.length + PAGE_CONVERSATIONS - 1));
+        lues.push(...l);
+        if (l.length < PAGE_CONVERSATIONS) return lues;
+      }
+    },
+    // Les identifiants que la personne lit maintenant (règles de la base), par pages de 1 000 et par curseur : rien n'est sauté si une ligne part.
+    lireIdentifiants: async () => {
+      const ids = [];
+      for (;;) {
+        const q = sb.from("whatsapp_conversations").select("id").order("id").limit(PAGE);
+        const dernier = ids[ids.length - 1];
+        const l = verifie(await (dernier === undefined ? q : q.gt("id", dernier)));
+        // Une réponse qui n'avance pas ne tournerait jamais en rond : la lecture échoue, comme une panne.
+        if (dernier !== undefined && l.length && !(l[0].id > dernier)) throw new Error("whatsapp_conversations : lecture qui n'avance pas");
+        ids.push(...l.map((x) => x.id));
+        if (l.length < PAGE) return ids;
+      }
+    },
     // La boîte est complète : l'outil la relit comme à l'arrivée d'un message (écran, badge et filtres mis à jour sur place).
     surComplet: () => (rappelWhatsApp ? rappelWhatsApp("whatsapp_conversations", {}) : (conversationsCompletees = true)),
   });
@@ -257,6 +274,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     const { data } = await sb.auth.getSession().catch(() => ({ data: null }));
     return (data && data.session && data.session.user && data.session.user.id) || null;
   };
+  // Déconnexion (bouton, partout, ou session perdue) : rien de ce qui a été lu ne reste, ni le repère de l'option dans ce navigateur.
+  function oublierLaPersonne() {
+    boite.oublier();
+    noterWhatsapp(false);
+    empreinte = null;
+    catalogueAChange = true;
+    optionsLues = null;
+  }
   async function lireWhatsApp() {
     boite.pour(await proprietaire());
     const lire = async (table, requete) => {
@@ -343,13 +368,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (!r.error) colonnesConversations = colonnesLues;
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
-    const changees = boite.changees();
+    const complement = boite.complement();
+    complement.catch(() => {});
     const [conversations, propositions, reglages, droitsEnBase, compteEntites, comptesWa] = await Promise.all([
       lireConversations().then(async (recentes) => {
-        const autres = await changees;
+        const suite = await complement;
         // Le compte a changé pendant la lecture : ces lignes sont celles de l'un ou de l'autre, elles ne complètent aucune mémoire.
         if (!colonnesConversations || boite.pour(await proprietaire())) return recentes;
-        return boite.completer(recentes, autres);
+        return boite.completer(recentes, suite);
       }),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
@@ -937,6 +963,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if (error && /fetch|network|retryable/i.test(`${error.name} ${error.message}`)) throw new Error(error.message);
         // Plus de session (jeton refusé, déconnexion depuis un autre appareil, mot de passe changé) : la copie ne doit plus être lisible par personne.
         effacerCopieHorsLigne();
+        oublierLaPersonne();
       }
       return data.session ? { id: data.session.user.id, email: data.session.user.email } : null;
     },
@@ -1442,7 +1469,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async deconnecter() {
       enDeconnexion = true;
-      boite.oublier();
+      oublierLaPersonne();
       effacerCopieHorsLigne();
       try {
         verifie(await sb.auth.signOut({ scope: "local" }).then(({ error }) => ({ data: null, error })));
@@ -1454,6 +1481,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // « Déconnecter tous mes appareils » : un geste à part, pour un téléphone perdu ou un compte utilisé sur un appareil prêté.
     async deconnecterPartout() {
       enDeconnexion = true;
+      oublierLaPersonne();
       effacerCopieHorsLigne();
       // signOut ne lève pas d'exception sur une erreur réseau : il renvoie `error`. On la lève, sinon le bouton ferait croire que les appareils sont fermés.
       try {
@@ -1504,9 +1532,6 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       out.partages_clients = partages.partages_clients;
       out.clients = avecNomsLies(out.clients, partages.lies);
       Object.assign(out, site, whatsapp);
-      const droits = droitsDe(out);
-      if (droitsLus !== null && droits !== droitsLus) out.whatsapp_conversations = boite.repartir() || out.whatsapp_conversations;
-      droitsLus = droits;
       if (ouverture) nouvelle = luEnUneFois(out) ? empreinteDesLignes(out) : null;
       if (!relire) for (const t of CATALOGUE) out[t] = ancien[t];
       else {

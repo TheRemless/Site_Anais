@@ -133,10 +133,7 @@ for (const [nom, pannes] of [["une fois", 1], ["tout le temps", Infinity]]) {
   await ctx.close();
   const moi = donnees.profils.find((x) => x.super_admin);
   let simple = baseFactice(donnees, { utilisateur: moi });
-  base = (url, req, corps) => {
-    const depuis = url.pathname.endsWith("/whatsapp_conversations") && url.searchParams.get("updated_at");
-    return depuis ? { donnees: donnees.whatsapp_conversations.filter((c) => Date.parse(c.updated_at) >= Date.parse(depuis.slice(4))).slice(0, 500) } : simple(url, req, corps);
-  };
+  base = (...a) => simple(...a);
   const jeton = ["e30", Buffer.from(JSON.stringify({ sub: moi.user_id, exp: 4e9 })).toString("base64url"), "x"].join(".");
   const session = { access_token: jeton, refresh_token: "x", token_type: "bearer", expires_in: 1e6, expires_at: 4e9, user: { id: moi.user_id, email: moi.email } };
   const stockage = { [`sb-${HOTE.split(".")[0]}-auth-token`]: JSON.stringify(session), "gestion-zwald-entite": semees.entite, "gestion-langue": "fr" };

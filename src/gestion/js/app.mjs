@@ -89,7 +89,7 @@ const ROUTES = [
 // Le code d'un écran pas encore ouvert demande un aller-retour ou plus : au-delà de 150 ms, l'écran passe par un squelette d'au moins 400 ms. Deux
 // avances (02.12.2026), sans rien afficher ni lire dans la base, jamais en mode économie de données ni hors connexion :
 //   1. un lien touché ou survolé charge l'écran qu'il ouvre ;
-//   2. l'accueil en place et la page au repos, les écrans des onglets du téléphone (ouverts chaque jour) arrivent l'un après l'autre, une fois par
+//   2. dès l'accueil affiché, les écrans ouverts chaque jour arrivent l'un après l'autre, une fois par
 //      version publiée. Leurs fichiers sont d'abord téléchargés dans le cache, et l'écran n'est importé que s'ils y sont tous : un navigateur peut garder
 //      l'échec d'un import, et une coupure pendant cette avance empêcherait ensuite l'écran de s'ouvrir. La liste est posée dans la page par le build
 //      (regrouper-gestion.cjs) ; sans elle (sources, prévisualisation), il ne se passe rien.
@@ -110,15 +110,15 @@ function avancerEcransDesOnglets() {
   } catch {
     return;
   }
-  // « dossier » : la fiche d'un dossier, ouverte depuis la liste et l'accueil.
+  // Les plus légers et les plus ouverts d'abord : la liste des dossiers (14 Ko), la fiche, puis les onglets du téléphone dans leur ordre.
   const ADRESSES = { tableau: "#/", agent: "#/agent", dossier: "#/dossier/x" };
-  const suite = [...new Set([...ongletsMobiles(), "dossier", "reservations", "clients"])].filter((cle) => fichiers[cle]);
+  const suite = [...new Set(["dossiers", "dossier", "reservations", "clients", ...ongletsMobiles()])].filter((cle) => fichiers[cle]);
   const lus = new Set();
+  // Télécharger ne coûte rien au processeur : dès l'accueil affiché, quatre fichiers à la fois. Lire le code, si : seulement quand la page est au repos.
   const repos = () => new Promise((f) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 5000 }) : setTimeout(f, 300)));
   const libre = async () => {
     // Un écran demandé passe devant : rien d'autre ne part pendant qu'il s'ouvre.
-    while (ouvertures) await new Promise((f) => setTimeout(f, 1000));
-    await repos();
+    while (ouvertures) await new Promise((f) => setTimeout(f, 200));
     return document.visibilityState === "visible" && lignePermet();
   };
   const suivant = async () => {
@@ -126,18 +126,19 @@ function avancerEcransDesOnglets() {
       const manquants = fichiers[cle].filter((f) => !lus.has(f));
       while (manquants.length) {
         if (!(await libre())) return;
-        // Deux fichiers à la fois. Une panne ou un fichier disparu (nouvelle version en ligne) arrête l'avance.
-        const deux = manquants.splice(0, 2);
-        const reponses = await Promise.all(deux.map((f) => fetch(f).then(async (r) => (await r.blob(), r.ok))));
+        // Une panne ou un fichier disparu (nouvelle version en ligne) arrête l'avance.
+        const lot = manquants.splice(0, 4);
+        const reponses = await Promise.all(lot.map((f) => fetch(f).then(async (r) => (await r.blob(), r.ok))));
         if (!reponses.every(Boolean)) return;
-        deux.forEach((f) => lus.add(f));
+        lot.forEach((f) => lus.add(f));
       }
+      await repos();
       if (!(await libre())) return;
       const route = ROUTES.find(([re]) => re.test(ADRESSES[cle] || `#/${cle}`));
       await route[2].charge();
     }
   };
-  setTimeout(() => suivant().catch(() => {}), 1500);
+  suivant().catch(() => {});
 }
 
 const racine = document.getElementById("app");
@@ -1721,13 +1722,20 @@ init()
   .then(afficher)
   // Repère de mesure : le premier écran est affiché et utilisable (temps d'ouverture, voir docs/gestion/mise-en-route.md).
   .then(() => performance.mark && performance.mark("gestion-pret"))
+  .then(() => {
+    // L'avance ne doit jamais pouvoir empêcher la suite du démarrage.
+    try {
+      avancerEcransDesOnglets();
+    } catch (err) {
+      console.warn(err);
+    }
+  })
   // Le service worker (rappels, page hors connexion, fichiers regroupés gardés) s'installe pour tout le monde, après le premier écran.
   // Avant le 19.11.2026, seulement en activant les rappels : les autres rechargeaient tout à chaque ouverture.
   .then(() => { if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {}); })
   .then(surveillerVersion)
   .then(surveillerDonnees)
   .then(installerTirer)
-  .then(avancerEcransDesOnglets)
   .catch((err) => {
     console.error(err);
     // Page ouverte avant une mise en ligne : le module de connexion à la base (store-supabase-….js) n'existe plus sous son ancien nom. Rien

@@ -1,6 +1,6 @@
 // Banc de mesure de Gestion (02.12.2026) : mesurer avant et après, sur le site construit, avec des données inventées.
 //   npm run build && node scripts/perf-gestion/banc.mjs [--passages 3] [--sortie mesure.json] [--seulement ouverture,ecrans] [--ordinateur]
-//        [--cas "base simulée"] (une seule ouverture) [--ecran dossiers] (un seul écran) [--conversations 1000] (taille de la boîte WhatsApp) [--presse] (écran touché dès l'accueil affiché)
+//        [--cas "base simulée"] (une seule ouverture) [--ecran dossiers] (un seul écran) [--conversations 1000] (taille de la boîte WhatsApp) [--presse 700] (ouverture à froid, écran touché 700 ms après l'accueil)
 //   node scripts/perf-gestion/banc.mjs --fusionner sortie.json passage1.json passage2.json …     (médiane de relevés d'un passage)
 //   node scripts/perf-gestion/banc.mjs --comparer avant.json apres.json     (tableau Markdown avant et après)
 // Téléphone 390 x 844, processeur ralenti quatre fois, ligne 4G lente (150 ms d'aller-retour, 1,44 Mbit/s en descente, 0,67 en montée),
@@ -54,6 +54,16 @@ async function calme(page, serveur, depuis) {
   }, depuis);
 }
 const ralentir = async (page) => { const c = await page.context().newCDPSession(page); await c.send("Emulation.setCPUThrottlingRate", { rate: CPU }); return c; };
+// Processeur ralenti avant (ouverture mesurée avec) ou après ce qui prépare l'écran.
+const ralentirApres = async (page, avant, preparer) => {
+  if (avant) {
+    const cdp = await ralentir(page);
+    await preparer();
+    return cdp;
+  }
+  await preparer();
+  return ralentir(page);
+};
 const pret = (page) => page.waitForFunction(() => performance.getEntriesByName("gestion-pret").length > 0, null, { timeout: 90_000 });
 
 async function main() {
@@ -202,14 +212,18 @@ async function main() {
   }, e);
   const noter = (page) => page.evaluate(() => void (window.__avant = document.querySelector("#principal > *")));
   async function ecran(e) {
-    Object.assign(ligne, RAPIDE);
+    // `--presse 700` : l'outil s'ouvre à froid sur la ligne lente et l'écran est touché 700 ms après l'accueil. Sans l'option, la personne a lu
+    // l'accueil : les écrans de tous les jours ont eu le temps d'arriver.
+    const presse = arg("presse") ? Number(arg("presse")) || 0 : null;
+    Object.assign(ligne, presse === null ? RAPIDE : LENTE);
     const ctx = await contexte(stockageDemo);
-    const page = await ouvrir(ctx, `?demo${e.depart || "#/"}`);
-    await pret(page);
-    await calme(page, serveur, 0);
-    // Le temps de lire l'accueil avant de toucher un écran (les écrans des onglets se chargent pendant ce temps). `--presse` : touché tout de suite.
-    if (!arg("presse")) (await page.waitForTimeout(3000), await calme(page, serveur, 0));
-    const cdp = await ralentir(page);
+    const page = presse === null ? await ouvrir(ctx, `?demo${e.depart || "#/"}`) : await ctx.newPage();
+    const cdp = await ralentirApres(page, presse !== null, async () => {
+      if (presse !== null) await page.goto(`${origine}/gestion/?demo${e.depart || "#/"}`, { timeout: 90_000, waitUntil: "commit" });
+      await pret(page);
+      if (presse === null) (await calme(page, serveur, 0), await page.waitForTimeout(3000), await calme(page, serveur, 0));
+      else await page.waitForTimeout(presse);
+    });
     Object.assign(ligne, LENTE);
     const de = serveur.journal.length;
     await noter(page);

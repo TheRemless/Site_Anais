@@ -112,7 +112,8 @@ const apresSignature = (signees) => signees && etat.entiteId && (rebatir(), type
 // dans ce navigateur, au lieu d'attendre la fin de la lecture (un aller-retour de moins avant l'accueil). Servis une fois, dans la minute,
 // à la même demande exactement ; une erreur ou une autre entreprise, et la lecture se refait comme avant.
 let avance = null;
-const cleAvance = (entiteId, du, au) => `${entiteId}|${du}|${au}`;
+// La clé porte la personne : une déconnexion ou un autre compte n'hérite de rien.
+const cleAvance = (entiteId, du, au) => `${(etat.session || {}).id}|${entiteId}|${du}|${au}`;
 function avancerPaiements() {
   avance = null;
   if (etat.store.mode !== "supabase" || !/^#?\/?$/.test(location.hash)) return;
