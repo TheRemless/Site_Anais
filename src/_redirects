@@ -1,6 +1,9 @@
 # Gestion vit sur sa propre adresse depuis le 12.11.2026 : gestion.zwaldtravelplanner.com (session séparée du site vitrine).
 # Sur le sous-domaine, seul l'outil est servi ; l'ancienne adresse renvoie vers la nouvelle. Ces règles passent avant toutes les autres.
 https://gestion.zwaldtravelplanner.com/gestion/*   /gestion/:splat                                         200!
+# Images d'agence d'avant le lot L3 (« assets/… », REPLI_ANCIENS de images-entreprise.mjs) : logo tant que le Storage n'a pas répondu,
+# QR et logos des documents envoyés avant le lot. Sans cette ligne, la suivante les renvoyait vers l'outil (02.12.2026).
+https://gestion.zwaldtravelplanner.com/images/gestion-reprise/*   /images/gestion-reprise/:splat    200!
 https://gestion.zwaldtravelplanner.com/*           https://gestion.zwaldtravelplanner.com/gestion/          301!
 https://zwaldtravelplanner.com/gestion/*           https://gestion.zwaldtravelplanner.com/gestion/:splat   301!
 https://www.zwaldtravelplanner.com/gestion/*       https://gestion.zwaldtravelplanner.com/gestion/:splat   301!

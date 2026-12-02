@@ -80,6 +80,8 @@
 .banque-part-libelle.masque { font-style: italic; }
 .banque-part-montant { white-space: nowrap; }
 .banque-raison { margin: var(--espace-2) 0 0; font-size: var(--texte-s); color: var(--texte-2); font-style: italic; max-width: 70ch; }
+.banque-epuise { display: flex; gap: var(--espace-2); align-items: flex-start; margin: var(--espace-2) 0 0; font-size: var(--texte-s); color: var(--texte); max-width: 70ch; }
+.banque-epuise svg { flex: none; margin-top: 2px; color: var(--banque-propose); }
 .banque-mvt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-3); margin-top: var(--espace-3); }
 .banque-mvt > .banque-mvt-actions, .banque-mvt > .banque-note { margin-left: calc(6.5rem + var(--espace-4)); }
 .banque-note { margin: var(--espace-2) 0 0; font-size: var(--texte-s); color: var(--texte-2); display: flex; gap: var(--espace-3); align-items: center; }

@@ -67,18 +67,82 @@ export function compteParStatut(mouvements) {
 
 // Les lots qu'on peut valider d'un geste : la meilleure proposition de chaque mouvement, à partir d'une confiance donnée. Une proposition
 // de l'IA n'en fait jamais partie, quelle que soit sa confiance (relecture R407-07) : elle se lit et se valide une par une.
-export function lotsSurs(parMouvement, seuil = 80) {
+// `restes` (restesFiches) : une proposition qui dépasse ce qui reste à rapprocher d'une fiche n'en fait pas partie, et deux propositions
+// sur la même fiche n'y entrent que si la fiche les couvre toutes deux. Sinon la base refuse le lot entier (défaut du 02.12.2026).
+export function lotsSurs(parMouvement, seuil = 80, restes = null) {
   const lots = [];
-  for (const [, liste] of parMouvement) if (liste[0] && liste[0].origine !== "ia" && (liste[0].confiance ?? 0) >= seuil) lots.push(liste[0].lot);
+  const reste = restes ? new Map(restes) : null;
+  for (const [, liste] of parMouvement) {
+    const p = liste[0];
+    if (!p || p.origine === "ia" || (p.confiance ?? 0) < seuil) continue;
+    if (reste && lotEpuise(p, reste)) continue;
+    if (reste) consommer(p, reste);
+    lots.push(p.lot);
+  }
   return lots;
+}
+
+// Les propositions de l'IA à cocher d'un geste (décision de Jérémy du 01.12.2026) : la meilleure de chaque mouvement affiché dont la
+// première proposition vient de l'IA, jamais une ligne masquée. Le bouton coche seulement : la personne relit, décoche, puis valide.
+// Avec `restes`, jamais une proposition que la base refuserait (fiche déjà rapprochée pour tout son montant).
+export function lotsIaAffiches(parMouvement, mouvements = [], restes = null) {
+  const lots = [];
+  const reste = restes ? new Map(restes) : null;
+  for (const m of mouvements) {
+    const premiere = !m.masque && (parMouvement.get(m.id) || [])[0];
+    if (!premiere || premiere.origine !== "ia") continue;
+    if (reste && lotEpuise(premiere, reste)) continue;
+    if (reste) consommer(premiere, reste);
+    lots.push(premiere.lot);
+  }
+  return lots;
+}
+
+// Fiches qu'une part rapproche jusqu'à son montant (même liste que banque_valider_ligne, migration 206).
+const FICHES_PLAFONNEES = ["paiement", "net", "commission", "depense"];
+const cleFiche = (r) => (FICHES_PLAFONNEES.includes(r.cible) && r.cible_id ? `${r.cible}:${r.cible_id}` : "");
+
+// Ce qui reste à rapprocher, en centimes, de chaque fiche visée par une proposition : son montant (totalDe(cible, id), null si l'écran
+// ne la connaît pas) moins les parts déjà validées de ce relevé. Une fiche inconnue de l'écran n'y figure pas : la base reste juge.
+// Les parts validées sur un autre relevé ne sont pas lues ici : la base les compte et refuse alors, message traduit par l'écran.
+export function restesFiches(rapprochements, totalDe) {
+  const restes = new Map();
+  const liste = rapprochements || [];
+  for (const r of liste) {
+    const cle = cleFiche(r);
+    if (r.statut !== "propose" || !cle || restes.has(cle)) continue;
+    const brut = totalDe(r.cible, r.cible_id);
+    if (brut === null || brut === undefined || brut === "" || !Number.isFinite(Number(brut))) continue;
+    restes.set(cle, Math.abs(c2(brut)));
+  }
+  for (const r of liste) {
+    const cle = cleFiche(r);
+    if (r.statut === "valide" && restes.has(cle)) restes.set(cle, restes.get(cle) - c2(r.montant));
+  }
+  return restes;
+}
+
+const partsParFiche = (lot) => {
+  const m = new Map();
+  for (const r of lot.parts || []) {
+    const cle = cleFiche(r);
+    if (cle) m.set(cle, (m.get(cle) || 0) + c2(r.montant));
+  }
+  return m;
+};
+// Vrai si le lot demande à une fiche plus que ce qui lui reste : la base le refuserait.
+export const lotEpuise = (lot, restes) => [...partsParFiche(lot)].some(([cle, n]) => restes.has(cle) && n > restes.get(cle));
+function consommer(lot, restes) {
+  for (const [cle, n] of partsParFiche(lot)) if (restes.has(cle)) restes.set(cle, restes.get(cle) - n);
 }
 
 // Contrat avec le module Salaires (session « compta-salaires », 01.12.2026) : la fiche de salaire se crée depuis le mouvement.
 // `frais` (facultatif, accepté par le module Salaires) : les frais bancaires du virement, ligne rattachée par frais_de.
-export function lienSalaire(mouvement, frais = 0) {
+// `devise` : celle du compte de la ligne (défaut du 01.12.2026 : la fiche prenait la devise des réglages).
+export function lienSalaire(mouvement, frais = 0, devise = "") {
   const texte = (c) => (Math.abs(c) / 100).toFixed(2).replace(/\.00$/, "");
   const f = Math.abs(c2(frais || 0));
-  return `#/salaires/nouveau?mouvement=${encodeURIComponent(mouvement.id)}&date=${mouvement.date}&montant=${texte(c2(mouvement.montant))}${f ? `&frais=${texte(f)}` : ""}`;
+  return `#/salaires/nouveau?mouvement=${encodeURIComponent(mouvement.id)}&date=${mouvement.date}&montant=${texte(c2(mouvement.montant))}${f ? `&frais=${texte(f)}` : ""}${/^[A-Za-z]{3}$/.test(devise) ? `&devise=${devise.toUpperCase()}` : ""}`;
 }
 
 // Vue du mois pour la fiduciaire : soldes, entrées et sorties par nature, dépenses par catégorie, ce qui reste à expliquer.
@@ -191,3 +255,16 @@ export const moisDecale = (periode, n) => {
   const d = new Date(Date.UTC(a, m - 1 + n, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
+
+// Adresse de l'écran : sans compte (aucun encore créé), pas de « compte=null ».
+export const adresseBanque = ({ compteId, periode, onglet }) => `#/banque?${compteId ? `compte=${compteId}&` : ""}mois=${periode}&vue=${onglet}`;
+
+// Les questions et raisons de l'IA citent les dates en AAAA-MM-JJ (celles du relevé) : elles s'affichent au format de l'outil.
+export const datesLisibles = (texte, formatDate) => String(texte ?? "").replace(/(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)/g, (iso) => formatDate(iso));
+
+// Devise proposée pour un nouveau compte : celle d'un compte déjà ouvert, sinon la devise du pays (facture locale). Jamais la devise de
+// facturation de l'agence (CHF chez Zwald pour un compte en THB, défaut du 01.12.2026) : sans rien de sûr, le champ reste à remplir.
+export function deviseCompteProposee(comptes = [], reglages = {}) {
+  const sure = (x) => (/^[A-Za-z]{3}$/.test(String(x || "")) ? String(x).toUpperCase() : "");
+  return sure((comptes.find((c) => c.actif && sure(c.devise)) || {}).devise) || sure(((reglages || {}).facture_locale || {}).devise);
+}

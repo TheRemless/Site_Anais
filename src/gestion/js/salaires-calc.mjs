@@ -141,11 +141,11 @@ const dateValide = (iso) => {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Paramètres de #/salaires/nouveau (contrat avec le module Banque) :
-//   ?mouvement=<uuid>&date=<AAAA-MM-JJ>&montant=<n>[&frais=<n>][&remplace=<uuid>]
+//   ?mouvement=<uuid>&date=<AAAA-MM-JJ>&montant=<n>[&frais=<n>][&devise=<AAA>][&remplace=<uuid>]
 // Un paramètre illisible est ignoré et noté dans `ignores` : l'écran le dit, jamais de valeur devinée.
 export function lireParametres(hash) {
   const q = new URLSearchParams(String(hash || "").split("?")[1] || "");
-  const r = { mouvement: null, date: null, montant: null, frais: null, remplace: null, ignores: [] };
+  const r = { mouvement: null, date: null, montant: null, frais: null, devise: null, remplace: null, ignores: [] };
   const lire = (cle, valider) => {
     if (!q.has(cle)) return;
     const v = valider(q.get(cle));
@@ -163,6 +163,8 @@ export function lireParametres(hash) {
   lire("date", (v) => (dateValide(v) ? v : null));
   lire("montant", montant);
   lire("frais", (v) => montantSaisi(String(v).replace(/^-/, "")));
+  // La devise du compte bancaire de la ligne (module Banque, défaut du 01.12.2026).
+  lire("devise", (v) => (/^[A-Za-z]{3}$/.test(v) ? v.toUpperCase() : null));
   return r;
 }
 
