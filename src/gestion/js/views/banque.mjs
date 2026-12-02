@@ -62,6 +62,7 @@ export const REFUS_BASE = [
   N_("Question introuvable"),
   N_("Question déjà répondue ou close"),
   N_("Réponse vide ou trop longue"),
+  N_("Un remboursement client vise un remboursement noté dans le dossier"),
 ];
 
 // Le montant d'une fiche que vise une proposition, comme la base le compte (banque_valider_ligne, migration 206) ; null si l'écran ne
