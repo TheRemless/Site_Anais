@@ -62,7 +62,8 @@ export function baseFactice(donnees, { utilisateur }) {
     if (p === "/rest/v1/rpc/sauvegarde_etat") return { donnees: { dernier_succes: new Date().toISOString(), maintenant: new Date().toISOString() } };
     if (p.startsWith("/rest/v1/rpc/")) return { donnees: [] };
     if (!p.startsWith("/rest/v1/")) return { donnees: {} };
-    let lignes = d[p.slice(9)] || [];
+    // La démo range quelques tables autrement qu'en lignes (un objet par clé) : pour la base factice, elles sont vides.
+    let lignes = Array.isArray(d[p.slice(9)]) ? d[p.slice(9)] : [];
     for (const [k, v] of url.searchParams) {
       if (v.startsWith("eq.")) lignes = lignes.filter((x) => String(x[k]) === v.slice(3));
       else if (v.startsWith("in.(")) {

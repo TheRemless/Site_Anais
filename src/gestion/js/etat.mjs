@@ -38,6 +38,16 @@ const CLE_ENTITE = "gestion-zwald-entite";
 // 18.11.2026) ; l'entreprise active est alors celle du logo. Null partout ailleurs. Jamais gardé dans ce navigateur : un rechargement revient à Taxi.
 export const etat = { store: null, brut: null, db: null, session: null, moi: null, entiteId: null, voucherDepuis: null, documentsOuverts: new Set(), retour: { type: null, erreur: null }, garde: null };
 
+// Un écran qui a quelque chose à perdre pose sa garde : quitter par le menu demande d'abord (app.mjs), fermer l'onglet aussi. Une seule écoute pour
+// tout l'outil : une par visite gardait en mémoire chaque écran quitté (4 000 éléments par visite de Réglages, 550 de Banque).
+let ecouteFermeture = false;
+export function poserGarde(garde) {
+  etat.garde = garde;
+  if (ecouteFermeture) return;
+  ecouteFermeture = true;
+  window.addEventListener("beforeunload", (e) => etat.garde && etat.garde() && e.preventDefault());
+}
+
 export async function init() {
   // La langue de ce navigateur sert dès l'écran de connexion ; celle du compte la remplace après la connexion.
   const stockee = langueStockee();

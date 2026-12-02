@@ -1,7 +1,7 @@
 // Réglages de l'entreprise active : tout ce qui apparaît sur les documents et le fonctionnement des dossiers.
 import { modulesReglables, moduleAllume, moduleDe, choixModule } from "../modules.mjs";
 import { rappelAvantActif, modeRappel } from "../rappel-h1-calc.mjs";
-import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe, thaiPresent } from "../etat.mjs";
+import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe, thaiPresent, poserGarde } from "../etat.mjs";
 import { voucherExemple } from "./voucher.mjs";
 import { sectionVouchers } from "./reglages-vouchers.mjs";
 import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
@@ -274,14 +274,6 @@ function ecrire(o, chemin, v) {
   ks.reduce((a, k) => a[k], o)[dernier] = v;
 }
 
-// Fermer l'onglet avec des réglages modifiés demande d'abord. Une seule écoute pour l'outil, sur la dernière page ouverte : une par visite gardait
-// chaque page de réglages quittée en mémoire (4 000 éléments chacune).
-let gardeOuverte = null;
-function prevenirAvantDeFermer(garde) {
-  if (!gardeOuverte) window.addEventListener("beforeunload", (e) => etat.garde === gardeOuverte && gardeOuverte() && e.preventDefault());
-  gardeOuverte = garde;
-}
-
 export function vueReglages() {
   if (!estAdmin()) return vide(tr("Accès réservé"), tr("Les réglages d'une entreprise sont réservés à ses administrateurs."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   const r = structuredClone(reglages());
@@ -300,8 +292,7 @@ export function vueReglages() {
   };
   // Quitter avec des modifications non enregistrées (menu, recherche, autre entreprise, retour) demande d'abord : app.mjs lit cette garde (audit n° 38).
   const garde = () => modifie;
-  etat.garde = garde;
-  prevenirAvantDeFermer(garde);
+  poserGarde(garde);
 
   // Champs liés à un chemin des réglages
   let compteur = 0;

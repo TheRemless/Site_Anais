@@ -224,7 +224,7 @@ test("n° 74 : « Texte devant le numéro » remplace « Début de la référenc
 test("n° 3 et 38 : l'onglet Compte quitte Réglages, la garde de sortie est posée", () => {
   const src = source("views/reglages.mjs");
   assert.doesNotMatch(src, /\["compte", tr\("Compte"\)\]/);
-  assert.match(src, /etat\.garde = garde/);
+  assert.match(src, /poserGarde\(garde\)/);
   assert.match(source("app.mjs"), /async function peutQuitter\(\)/);
 });
 
