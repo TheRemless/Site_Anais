@@ -4,6 +4,7 @@
 //   cp <repo>/docs/gestion/verif-sauvegarde-archive.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SAUV=file://<repo>/docs/gestion/sauvegarde/sauvegarde-lib.mjs node verif-sauvegarde-archive.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const { exporter, verifier, chiffrer, dechiffrer, serialiser, deserialiser, sqlDeRestauration } = await import(process.env.GESTION_SAUV || new URL("./sauvegarde/sauvegarde-lib.mjs", import.meta.url));
 let echecs = 0;
@@ -33,7 +34,7 @@ async function base({ depart = true } = {}) {
   const db = new PGlite();
   await db.exec(harnais);
   await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + (depart ? fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8") : "")).replace("create extension if not exists pgcrypto;", ""));
-  const migs = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+  const migs = migrationsDuDepot();
   for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
   return db;
 }

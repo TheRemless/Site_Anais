@@ -5,6 +5,7 @@
 //   cp <repo>/docs/gestion/sauvegarde/verif-organisation.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-organisation.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 const W = process.env.GESTION_SQL || fileURLToPath(new URL("../", import.meta.url));
 const { exporterOrganisation, verifierOrganisation, sqlDeRestaurationOrganisation, copiePourLeClient } = await import(pathToFileURL(`${W}sauvegarde/organisation-lib.mjs`));
@@ -32,7 +33,7 @@ async function base() {
   const db = new PGlite();
   await db.exec(harnais);
   await db.exec(fs.readFileSync(W + "schema.sql", "utf8").replace("create extension if not exists pgcrypto;", ""));
-  const migs = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+  const migs = migrationsDuDepot();
   for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
   return db;
 }

@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-brouillons.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes("migration-142-agent-brouillons.sql") && migrations.includes("migration-143-agent-fin-reponse.sql"), "les migrations 142 et 143 passent sur une base vide, dans l'ordre des numéros");
 for (const f of migrations) await db.exec(lire(f));
 

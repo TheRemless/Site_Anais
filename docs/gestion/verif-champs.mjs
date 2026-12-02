@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-champs.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 const MIG = "migration-187-champs-propres.sql";
 ok(migrations.includes(MIG), "la migration 187 est dans la liste");
 // Une fiche Zwald écrite avant la 187 : elle doit rester telle quelle.
@@ -57,7 +58,7 @@ await db.query("update profils set organisation_id = '00000000-0000-0000-0000-00
 
 const comme = async (u, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${u}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message, code: e.code }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 };
@@ -92,10 +93,10 @@ console.log("Plafonds :");
 for (let i = 0; i < 15; i++) await champ(ADMIN_A, "client", `extra_${i}`, "texte");
 ok((await un("select count(*)::int n from champs_definitions where organisation_id = $1 and objet = 'client' and masque_le is null", [OA])).n === 20, "20 champs actifs sur la fiche client");
 ok(!(await champ(ADMIN_A, "client", "vingt_et_un", "texte")).ok, "le 21e est refusé");
-await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'extra_0'");
+exige(await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'extra_0'"), "ligne 96 : ADMIN_A, \"update champs_definitions set masque_le = now() where cle = 'extra_0'\"", true);
 ok((await champ(ADMIN_A, "client", "vingt_et_un", "texte")).ok, "un champ masqué libère une place");
 ok(!(await comme(ADMIN_A, "update champs_definitions set masque_le = null where cle = 'extra_0'")).ok, "restaurer au-delà de 20 actifs est refusé");
-await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle like 'extra_%' or cle = 'vingt_et_un'");
+exige(await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle like 'extra_%' or cle = 'vingt_et_un'"), "ligne 99 : ADMIN_A, \"update champs_definitions set masque_le = now() where cle like 'extra_%' or cle ", true);
 
 console.log("Valeurs contrôlées par la base :");
 const ins = (u, champs) => comme(u, "insert into clients (entite_id, nom, champs) values ($1, 'Test', $2) returning id", [A1, JSON.stringify(champs)]);
@@ -151,7 +152,7 @@ const vieux = (champs) => comme(VENTES, "insert into clients (entite_id, nom, cr
 ok(!(await vieux({ cle_inventee: "x" })).ok && !(await vieux({ passeport: { profond: [1, 2, 3] } })).ok && !(await vieux({ extra_0: 12 })).ok, "mais une vieille date n'ouvre ni clé inventée, ni objet imbriqué, ni mauvais type, même pour un champ masqué (R388-08)");
 ok(!(await comme(VENTES, "insert into clients (entite_id, nom, created_at, champs) values ($1, 'Sauvegarde', now() - interval '30 days', '{\"valises\": \"deux\"}')", [A1])).ok, "mais le type d'un champ actif reste contrôlé");
 console.log("Champ supprimé (masqué), restauré, purgé :");
-await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'passeport'");
+exige(await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'passeport'"), "ligne 155 : ADMIN_A, \"update champs_definitions set masque_le = now() where cle = 'passeport'\"", true);
 ok((await un("select champs->>'passeport' p from clients where id = $1", [C])).p === "X123", "la valeur reste en base");
 ok(!(await comme(VENTES, "update clients set champs = champs || '{\"passeport\": \"Y\"}' where id = $1", [C])).ok, "elle ne se modifie plus");
 ok(!(await comme(VENTES, "update clients set champs = champs - 'passeport' where id = $1", [C])).ok, "ni ne s'efface par l'application");
@@ -160,9 +161,9 @@ ok(!(await comme(VENTES, "select purger_champ(id) from champs_definitions where 
 const idPasseportA = (await un("select id from champs_definitions where cle = 'passeport' and organisation_id = $1", [OA])).id;
 ok(!(await comme(ADMIN_B, "select purger_champ($1)", [idPasseportA])).ok, "et à celle de l'organisation (B appelle avec l'identifiant du champ de A : refusé)");
 ok(!(await comme(ADMIN_A, "select purger_champ(id) from champs_definitions where cle = 'regime'")).ok, "un champ actif ne se purge pas (le masquer d'abord)");
-await comme(ADMIN_A, "update champs_definitions set masque_le = null where cle = 'passeport'");
+exige(await comme(ADMIN_A, "update champs_definitions set masque_le = null where cle = 'passeport'"), "ligne 164 : ADMIN_A, \"update champs_definitions set masque_le = null where cle = 'passeport'\"", true);
 ok((await comme(VENTES, "update clients set champs = champs || '{\"passeport\": \"Y\"}' where id = $1 returning id", [C])).rows.length === 1, "restauré, il se modifie de nouveau");
-await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'passeport'");
+exige(await comme(ADMIN_A, "update champs_definitions set masque_le = now() where cle = 'passeport'"), "ligne 166 : ADMIN_A, \"update champs_definitions set masque_le = now() where cle = 'passeport'\"", true);
 const purge = await comme(ADMIN_A, "select purger_champ(id) n from champs_definitions where cle = 'passeport'");
 ok(purge.ok && purge.rows[0].n === 2, "purge : les deux fiches de A qui portent la valeur (dont la fiche restaurée)");
 ok((await un("select count(*)::int n from clients where champs ? 'passeport'")).n === 1 && (await un("select champs->>'passeport' p from clients where entite_id = $1", [B1])).p === "B-1", "la valeur de B, même clé, est restée");
@@ -172,7 +173,7 @@ const lot = (l) => JSON.stringify(l.map((x, i) => ({ n: i + 1, ...x })));
 const imp = await comme(VENTES, "select importer_clients($1, null, $2) r", [A1, lot([{ nom: "A", champs: { regime: "Sans gluten", valises: 1, vip: false, arrivee: "2026-12-24" } }, { nom: "B", champs: { regime: "Paléo" } }, { nom: "C", champs: { passeport: "x" } }, { nom: "D", champs: { regime: "  " } }])]);
 const s = imp.ok ? imp.rows[0].r : [];
 ok(s.map((x) => x.statut).join(",") === "nouvelle,erreur,erreur,nouvelle", `classement : ${s.map((x) => `${x.statut} ${x.raison}`).join(" | ")}`);
-await comme(ADMIN_A, "update champs_definitions set obligatoire = true where cle = 'regime'");
+exige(await comme(ADMIN_A, "update champs_definitions set obligatoire = true where cle = 'regime'"), "ligne 176 : ADMIN_A, \"update champs_definitions set obligatoire = true where cle = 'regime'\"", true);
 const imp2 = await comme(VENTES, "select importer_clients($1, null, $2) r", [A1, lot([{ nom: "E" }])]);
 ok(imp2.ok && /obligatoire/.test(imp2.rows[0].r[0].raison), "un champ obligatoire vide refuse la ligne à l'import");
 
