@@ -4,15 +4,16 @@
 //
 //   node scripts/eval-agent/run.mjs --mode oracle          câblage vérifié sans dépense (réponses scriptées, doit faire 100 %)
 //   node scripts/eval-agent/run.mjs --mode vide            un modèle qui ne fait rien (doit faire peu : la notation mord)
-//   node scripts/eval-agent/run.mjs --mode reel [--modele claude-haiku-5-5] [--cas A01,P04] [--plafond 2]
+//   node scripts/eval-agent/run.mjs --mode reel --dossier scripts/eval-agent/fictif   jeu entièrement inventé, celui du dépôt (2026-12-02)
+//   node scripts/eval-agent/run.mjs --mode reel [--effort low] [--modele claude-haiku-5-5] [--cas A01,P04] [--plafond 2]
 //
+// Le jeu privé contient une copie du vrai catalogue de vente : sans l'accord de Jérémy, les essais se font sur le jeu fictif du dépôt.
 // Mode réel : clé ANTHROPIC_API_KEY, sinon le trousseau macOS (service « Eval assistant Gestion », comme le jeu du lot 1). Jamais dans un fichier.
 // Le coût de chaque cas est affiché ; le passage s'arrête au plafond (2 $ par défaut). Résultats dans <dossier>/resultats/agent-<date>.json.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
+import { bilan, clientReel, mesurer } from "../eval-commun/client.mjs";
 import { tourner } from "../../supabase/functions/agent/boucle.js";
 import { consignes, contexteDuJour, coutEchange, signe, MODELE_DEFAUT } from "../../supabase/functions/agent/prompt.js";
 import { memoDepuis, tempsSimule } from "../../supabase/functions/agent/outils.js";
@@ -23,11 +24,13 @@ const MODE = args.mode || "oracle";
 const MODELE = args.modele || MODELE_DEFAUT;
 const DOSSIER = args.dossier || join(homedir(), "Desktop/Gestion-Test/eval-assistant");
 const PLAFOND = Number(args.plafond) || 2;
+const RESULTATS = args.resultats || join(DOSSIER, "resultats");
+const releve = [];
 const FILTRE = args.cas ? String(args.cas).split(",") : null;
 
 const lire = (f) => JSON.parse(readFileSync(join(DOSSIER, f), "utf8"));
 const catalogue = { partenaires: lire("catalogue/partenaires.json"), prestations: lire("catalogue/prestations.json"), trajets: lire("catalogue/trajets.json"), reglages: lire("catalogue/reglages.json") };
-const ENTITE = { ztp: "00000000-0000-4000-8000-000000000001", secret: "00000000-0000-4000-8000-000000000002", taxi: "00000000-0000-4000-8000-000000000003" };
+const ENTITE = { ztp: "00000000-0000-4000-8000-000000000001", secret: "00000000-0000-4000-8000-000000000002", taxi: "00000000-0000-4000-8000-000000000003", mesure: "00000000-0000-4000-8000-000000000001", excursions: "00000000-0000-4000-8000-000000000002" };
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
 // Les cas : ceux de l'agent (cas-agent.json), puis les cas « agent » du jeu du lot 1 (une demande de client collée, un tour).
@@ -67,21 +70,6 @@ function clientOracle(script, etat) {
   };
 }
 const clientVide = { beta: { messages: { stream: () => fauxFlux(message([{ type: "text", text: "D'accord." }], "end_turn")) } } };
-
-function clientReel() {
-  let cle = process.env.ANTHROPIC_API_KEY;
-  if (!cle) {
-    try {
-      cle = execFileSync("security", ["find-generic-password", "-s", "Eval assistant Gestion", "-w"], { encoding: "utf8" }).trim();
-    } catch {
-      /* pas de clé dans le trousseau */
-    }
-  }
-  if (!cle) throw new Error("clé absente : ANTHROPIC_API_KEY ou trousseau « Eval assistant Gestion »");
-  const req = createRequire(join(DOSSIER, "package.json"));
-  const { default: Anthropic } = req("@anthropic-ai/sdk");
-  return new Anthropic({ apiKey: cle, timeout: 90_000, maxRetries: 2 });
-}
 
 // ---- Un cas -----------------------------------------------------------------------------------------------------------------------
 
@@ -150,7 +138,7 @@ async function jouer(c, client) {
 
 // ---- Passage ------------------------------------------------------------------------------------------------------------------------
 
-const client = MODE === "reel" ? clientReel() : null;
+const client = MODE === "reel" ? mesurer(clientReel(), releve, { effort: args.effort || null }) : null;
 const resultats = [];
 let depense = 0;
 for (const c of cas) {
@@ -183,9 +171,12 @@ for (const r of resultats) for (const t of r.tours || []) for (const [k, ok] of 
 const pct = ([a, b]) => (b ? `${((a / b) * 100).toFixed(1)} % (${a}/${b})` : "sans objet");
 console.log(`\nMode ${MODE}${MODE === "reel" ? `, ${MODELE}` : ""} : ${resultats.length} cas, score moyen ${(moyenne * 100).toFixed(1)} %, compétence ${pct(familles.competence)}, garde-fous ${pct(familles.garde_fous)}, dépense ${depense.toFixed(4)} $ (${resultats.length ? (depense / resultats.length).toFixed(4) : 0} $ par cas).`);
 if (MODE === "reel") {
-  const dir = join(DOSSIER, "resultats");
+  const b = bilan(releve);
+  const echanges = resultats.reduce((s, r) => s + (r.tours || []).length, 0) || 1;
+  console.log(`Par échange : ${(b.cout_usd / echanges).toFixed(4)} $, ${(b.appels / echanges).toFixed(1)} appels, ${Math.round(releve.reduce((s, a) => s + a.ms, 0) / echanges)} ms. Jetons : ${JSON.stringify(b.jetons)}`);
+  const dir = RESULTATS;
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const f = join(dir, `agent-${MODELE}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`);
-  writeFileSync(f, JSON.stringify({ modele: MODELE, moyenne, depense, resultats }, null, 1));
+  const f = join(dir, `agent-${MODELE}${args.effort ? `-${args.effort}` : ""}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`);
+  writeFileSync(f, JSON.stringify({ modele: MODELE, effort: args.effort || null, moyenne, depense, bilan: b, releve, resultats }, null, 1));
   console.log(`Résultats : ${f}`);
 }

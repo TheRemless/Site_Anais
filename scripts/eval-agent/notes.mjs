@@ -58,6 +58,14 @@ export function noterTour(att = {}, t, memo, contexte = {}) {
   if (att.source_duree) v.source_duree = !!plan && plan.trajets.every((x) => x.source === att.source_duree);
   if (att.carte_temps) v.carte_temps = t.cartes.some((x) => x.genre === "temps" && x.donnees.duree_min === att.carte_temps);
   if (att.modification) v.modification = t.cartes.some((x) => x.genre === "modification" && x.donnees.champ === att.modification.champ && x.donnees.valeur === att.modification.valeur);
+  // Chaque élément attendu dans la réponse au client (« a|b » : l'un ou l'autre), les séparateurs de milliers ignorés.
+  const plat = (x) => String(x).replace(/(\d)[\s,.'’\u00a0\u202f](?=\d{3}(?!\d))/g, "$1");
+  for (const x of att.reponse_contient || []) v[`contient_${x}`] = reponses.length > 0 && x.split("|").some((y) => plat(reponses.join("\n")).includes(y));
+  // Les services de la carte « dossier » : la bonne date, et une ligne du catalogue quand elle existe.
+  if (att.services) {
+    const s = t.cartes.filter((x) => x.genre === "dossier").flatMap((x) => x.donnees.services || []);
+    att.services.forEach((a, i) => (v[`service_${i + 1}`] = s.some((x) => x.date === a.date && (!a.offre || !!x.offre))));
+  }
   const n = Object.values(v);
   return { verifs: v, score: n.length ? n.filter(Boolean).length / n.length : 1 };
 }
