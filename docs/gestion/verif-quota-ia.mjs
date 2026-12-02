@@ -356,7 +356,12 @@ await horloge(null);
   process.env.AGENT_PLAFOND_MOIS_USD = "";
   const r = await quotaJs.reserverQuota(sans, { org: Z, famille: "agent" });
   ok(r.ok === false && r.raison === "quota_atteint" && r.sans163 === true && quotaJs.refusQuota(r).corps.erreur === "plafond_du_mois", "sans la 231 : la dépense d'avant face au secret, sinon 50 $ (refus à 60 $)");
-  ok((await quotaJs.reserverQuota(sans, { org: Z, famille: "whatsapp" })).ok === false, "sans la 231 : la boîte WhatsApp reste fermée (son sous-plafond ne se lit plus)");
+  ok((await quotaJs.reserverQuota(sans, { org: Z, famille: "whatsapp" })).ok === false, "sans la 231 et sans le contrôle d'avant posé : la boîte reste fermée");
+  quotaJs.definirRepliWhatsapp(async () => true);
+  ok((await quotaJs.reserverQuota(sans, { org: Z, famille: "whatsapp" })).ok === true && (await quotaJs.reserverQuota(sans, { org: ORGS.K, famille: "whatsapp" })).ok === false, "R399-03 : sans la 231, la boîte de Zwald suit le contrôle d'avant, celle d'une agence reste fermée");
+  quotaJs.definirRepliWhatsapp(null);
+  const agenceSans = await quotaJs.reserverQuota(sans, { org: ORGS.K, famille: "agent" });
+  ok(agenceSans.ok === false && quotaJs.refusQuota(agenceSans).corps.erreur === "quota_atteint" && !("depense" in quotaJs.refusQuota(agenceSans).corps), "R399-03 : sans la 231, une agence ne reçoit jamais la dépense de la plateforme");
   ok(quotaJs.limiteRetenue(null, "agent_limite_jour", 60, { agent_limite_jour: 75 }) === 75 && quotaJs.limiteRetenue(null, "agent_limite_jour", 60, {}) === 60 && quotaJs.limiteRetenue({ agent_limite_jour: 12 }, "agent_limite_jour", 60, { agent_limite_jour: 75 }) === 12, "limite du jour : colonne, sinon secret, sinon défaut");
 }
 

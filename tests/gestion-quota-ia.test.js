@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { etatQuota, contactQuota, dateReprise, messageQuotaAtteint, bandeauQuota, lignesEditeur, reglageDepuisFormulaire } from "../src/gestion/js/quota-ia-calc.mjs";
-import { refusQuota, limiteRetenue, secretsRepli, reserverQuota, contactSur } from "../supabase/functions/_socle/quota.js";
+import { refusQuota, limiteRetenue, secretsRepli, reserverQuota, contactSur, definirRepliWhatsapp } from "../supabase/functions/_socle/quota.js";
 import { messageQuota, planAlertes, envoiResume, messageBudget } from "../supabase/functions/assistant/budget.js";
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
@@ -68,12 +68,22 @@ test("limites : la colonne du quota, sinon le secret d'avant, sinon le défaut",
   assert.equal(secretsRepli((n) => (n === "AGENT_LIMITE_JOUR" ? "61" : "")).agent_limite_jour, 61);
 });
 
-test("sans la migration 231 : le plafond d'avant ; la boîte WhatsApp fermée ; une erreur de lecture ferme", async () => {
+test("sans la migration 231 (R399-03) : le contrôle d'avant chez l'éditrice, aucun dollar ailleurs, WhatsApp de l'éditrice ouvert", async () => {
   const absente = { code: "PGRST202", message: "Could not find the function" };
-  const db = (cout) => ({ rpc: async (nom) => (nom === "assistant_cout_depuis" ? { data: cout, error: null } : { data: null, error: absente }) });
-  assert.equal((await reserverQuota(db(10), { org: "o", famille: "agent" })).ok, true);
-  assert.equal((await reserverQuota(db(60), { org: "o", famille: "agent" })).raison, "quota_atteint");
-  assert.equal((await reserverQuota(db(0), { org: "o", famille: "whatsapp" })).ok, false);
+  const db = (cout) => ({ rpc: async (nom) => (nom === "assistant_cout_depuis" ? { data: cout, error: null } : nom === "organisation_editrice" ? { data: "Z", error: null } : { data: null, error: absente }) });
+  assert.equal((await reserverQuota(db(10), { org: "Z", famille: "agent" })).ok, true);
+  const z = await reserverQuota(db(60), { org: "Z", famille: "agent" });
+  assert.deepEqual(refusQuota(z).corps.erreur, "plafond_du_mois");
+  const a = await reserverQuota(db(60), { org: "A", famille: "banque" });
+  assert.equal(a.raison, "quota_atteint");
+  assert.equal(refusQuota(a).corps.erreur, "quota_atteint", "une agence ne reçoit jamais la dépense de la plateforme");
+  assert.ok(!("depense" in refusQuota(a).corps));
+  definirRepliWhatsapp(async () => true);
+  assert.equal((await reserverQuota(db(0), { org: "Z", famille: "whatsapp" })).ok, true, "WhatsApp de l'éditrice : le contrôle d'avant");
+  assert.equal((await reserverQuota(db(0), { org: "A", famille: "whatsapp" })).ok, false, "WhatsApp d'une autre organisation : fermé");
+  definirRepliWhatsapp(async () => false);
+  assert.equal((await reserverQuota(db(0), { org: "Z", famille: "whatsapp" })).raison, "plafond_whatsapp");
+  definirRepliWhatsapp(null);
   assert.equal((await reserverQuota({ rpc: async () => ({ data: null, error: { code: "XX000", message: "panne" } }) }, { org: "o", famille: "agent" })).raison, "base");
   assert.equal((await reserverQuota(db(0), { org: null, famille: "agent" })).raison, "option_inactive");
   await assert.rejects(reserverQuota(db(0), { org: "o", famille: "autre" }));

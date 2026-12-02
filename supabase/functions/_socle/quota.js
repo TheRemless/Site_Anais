@@ -15,6 +15,7 @@
 // retire ce repli. Aucune table n'est lue ici (garde-fou G7) : des fonctions SQL seulement.
 import { PLAFOND_DEFAUT_USD, PLAFOND_MAX_USD, debutMois, reprise } from "../assistant/budget.js";
 import { PLAFOND_WHATSAPP_MOIS_USD } from "../whatsapp/proposer.js";
+import { lireOrganisationEditrice } from "../agent/editrice.js";
 
 export const FAMILLES = Object.freeze(["agent", "assistant", "whatsapp", "banque"]);
 const ABSENTE = ["PGRST202", "42883"];
@@ -50,14 +51,29 @@ export async function lireQuota(db, organisationId) {
   return { ok: false };
 }
 
-// Le contrôle d'avant (repli) : la dépense rendue par assistant_cout_depuis(debut) face au plafond du secret, sinon 50 $.
-async function reserverSans163(db, { famille, maintenant }) {
-  if (famille === "whatsapp") return { ok: false, raison: "base" };
+// La boîte WhatsApp sans la migration 231 : le contrôle d'avant (plafond commun, puis sous-plafond de la boîte), posé par
+// whatsapp/reponse.ts, qui lit les deux tables comme avant (R399-03).
+let repliWhatsapp = null;
+export function definirRepliWhatsapp(f) {
+  repliWhatsapp = typeof f === "function" ? f : null;
+}
+
+// Le contrôle d'avant (repli, R399-03) : la dépense rendue par assistant_cout_depuis(debut) face au plafond du secret, sinon 50 $ ; la
+// boîte WhatsApp par son contrôle d'avant. Avant la 231, seule l'organisation éditrice avait l'IA : les dollars ne vont qu'à elle, une
+// autre organisation reçoit « quota_atteint » sans montant, et sa boîte WhatsApp reste fermée.
+async function reserverSans163(db, { org, famille, maintenant }) {
+  const ed = await lireOrganisationEditrice(db);
+  if (!ed.ok) return { ok: false, raison: "base" };
+  const editrice = !!org && ed.organisation === org;
+  if (famille === "whatsapp") {
+    if (!editrice || !repliWhatsapp) return { ok: false, raison: "base" };
+    return (await repliWhatsapp(db, maintenant)) ? { ok: true, reservation: null, sans163: true } : { ok: false, raison: "plafond_whatsapp", sans163: true };
+  }
   const m = await db.rpc("assistant_cout_depuis", { debut: debutMois(maintenant) });
   if (m.error || m.data === null || m.data === undefined) return { ok: false, raison: "base" };
   const plafond = Math.min(secretsRepli().plafond || PLAFOND_DEFAUT_USD, PLAFOND_MAX_USD);
   const cout = Number(m.data) || 0;
-  const etat = { cout, plafond, reprise: reprise(maintenant), dollars: true, sans163: true };
+  const etat = { cout, plafond, reprise: reprise(maintenant), dollars: editrice, sans163: true };
   return cout >= plafond ? { ok: false, raison: "quota_atteint", ...etat } : { ok: true, reservation: null, ...etat };
 }
 
@@ -68,7 +84,7 @@ export async function reserverQuota(db, { org, famille, userId = null, waRepli =
   if (!org) return { ok: false, raison: "option_inactive" };
   const r = await db.rpc("quota_ia_reserver", { p_org: org, p_famille: famille, p_user: userId, p_wa_repli: waRepli, p_usage: usage });
   if (!r.error) return r.data && typeof r.data === "object" ? r.data : { ok: false, raison: "base" };
-  if (absente(r.error)) return reserverSans163(db, { famille, maintenant });
+  if (absente(r.error)) return reserverSans163(db, { org, famille, maintenant });
   return { ok: false, raison: "base" };
 }
 

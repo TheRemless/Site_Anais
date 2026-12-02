@@ -20,8 +20,8 @@ import { lireMemoire } from "../agent/memoire-lecture.js";
 import { memoireAllumee } from "../agent/memoire.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
-import { estCreditEpuise } from "../assistant/budget.js";
-import { libererQuota, quotaWhatsapp } from "../_socle/quota.js";
+import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
+import { definirRepliWhatsapp, libererQuota, quotaWhatsapp, secretsRepli } from "../_socle/quota.js";
 import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
 import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { lireOption } from "../_socle/options.js";
@@ -284,6 +284,21 @@ async function lireConversation(db: SupabaseClient, conversationId: string) {
   const { data: msgs } = await avecAutomatique((cols) => db.from("whatsapp_messages").select(cols).eq("conversation_id", conversationId).neq("type", "non_transmis").order("envoye_le", { ascending: false }).limit(40), "id, sens, origine, type, texte, medias, envoye_le, modifie_le, supprime_le");
   return { conv: conv as Conv, messages: [...sansAutomatiques(msgs)].reverse() as Record<string, any>[] };
 }
+
+// Repli sans la migration 231 (lot L9, R399-03) : le contrôle d'avant, à l'identique (plafond commun de l'organisation éditrice, puis
+// sous-plafond du mois de la boîte), pour l'organisation éditrice seule (_socle/quota.js). Une lecture impossible ferme.
+definirRepliWhatsapp(async (db: SupabaseClient) => {
+  const [mois, budget, wa] = await Promise.all([
+    db.rpc("assistant_cout_depuis", { debut: debutMois() }),
+    db.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
+    db.from("assistant_journal").select("cout_estime_usd").eq("usage", "whatsapp").gte("cree_le", debutMois()).limit(20000),
+  ]);
+  if (mois.error || wa.error || mois.data === null || mois.data === undefined) return false;
+  const { plafond } = plafondRetenu(budget.error ? null : budget.data, secretsRepli().plafond);
+  if (Number(mois.data) >= plafond) return false;
+  const coutBoite = (wa.data || []).reduce((s, l) => s + (Number(l.cout_estime_usd) || 0), 0);
+  return coutBoite < (secretsRepli().wa_plafond_mois || PLAFOND_WHATSAPP_MOIS_USD);
+});
 
 // Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et pour la boîte.
 async function budgetOuvert(db: SupabaseClient, conv: Conv) {
