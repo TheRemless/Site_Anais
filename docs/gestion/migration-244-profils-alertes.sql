@@ -163,8 +163,8 @@ revoke all on function suivre_profil() from public, anon, authenticated;
 drop trigger if exists suivre_profil_suppression on profils;
 create trigger suivre_profil_suppression after delete on profils for each row execute function suivre_profil();
 
--- Les accès (membres) et les rôles sont déjà au journal (journaliser). Ici, l'alerte seule : une personne reçoit un rôle « tous droits », ou un
--- rôle qu'elle porte le devient. Une personne qui administre déjà l'organisation n'y gagne rien : pas d'alerte.
+-- Les accès (membres) et les rôles sont déjà au journal (journaliser). Ici, l'alerte seule : une personne reçoit un rôle « tous droits » (accès
+-- créé, changé ou passé d'une autre personne ou d'une autre entreprise), ou un rôle qu'elle porte le devient. Une personne qui administre déjà l'organisation n'y gagne rien : pas d'alerte.
 create or replace function suivre_tous_droits() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_org uuid := organisation_de(new.entite_id);
@@ -175,7 +175,8 @@ begin
     select x.user_id from membres x join profils p on p.user_id = x.user_id and p.actif and not p.super_admin
     where case when tg_table_name = 'membres' then x.user_id = (to_jsonb(new) ->> 'user_id')::uuid and x.entite_id = new.entite_id
                  and exists (select 1 from roles r where r.id = x.role_id and r.tous_droits)
-                 and (tg_op = 'INSERT' or not exists (select 1 from roles r where r.id = (to_jsonb(old) ->> 'role_id')::uuid and r.tous_droits))
+                 and (tg_op = 'INSERT' or (to_jsonb(old) ->> 'user_id')::uuid <> x.user_id or (to_jsonb(old) ->> 'entite_id')::uuid <> x.entite_id
+                      or not exists (select 1 from roles r where r.id = (to_jsonb(old) ->> 'role_id')::uuid and r.tous_droits))
                else x.role_id = (to_jsonb(new) ->> 'id')::uuid end
   loop
     perform alerter_compte(v_org, 'tous_droits', array[auth.uid(), m.user_id], m.user_id);
@@ -185,7 +186,7 @@ end
 $$;
 revoke all on function suivre_tous_droits() from public, anon, authenticated;
 drop trigger if exists suivre_tous_droits on membres;
-create trigger suivre_tous_droits after insert or update of role_id on membres for each row execute function suivre_tous_droits();
+create trigger suivre_tous_droits after insert or update on membres for each row execute function suivre_tous_droits();
 drop trigger if exists suivre_tous_droits on roles;
 create trigger suivre_tous_droits after update of tous_droits on roles for each row when (new.tous_droits and not old.tous_droits) execute function suivre_tous_droits();
 
