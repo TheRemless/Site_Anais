@@ -277,7 +277,7 @@ await db.query("update reglages set valeur = $2 where entite_id = $1", [ent.ztp,
 
 // Les retours des migrations Banque qui lisent les salaires passent d'abord, dans l'ordre inverse (en-tête de retour-213 : « À jouer AVANT
 // les retours 212, 211 et 206 à 200 ») ; elles reviennent après le rejeu des 211 et 212, en fin de contrôle.
-const BANQUE_APRES = ["migration-214-banque-entreprise-des-propositions.sql", ...APRES];
+const BANQUE_APRES = ["migration-214-banque-entreprise-des-propositions.sql", ...APRES].sort((a, b) => num(b) - num(a));
 for (const f of BANQUE_APRES) await db.exec(lire(f.replace("migration-", "retour-")));
 // R406-01 : le retour 211 refuse tant que la 212 est en place (ses fonctions resteraient, exécutables).
 let avant212 = null;
