@@ -146,9 +146,6 @@ export const TEXTES_FR = {
   merci: "Merci d'avoir réservé avec {entreprise}.\nNous vous souhaitons une belle journée.",
   merci_transfert: "Merci d'avoir réservé avec {entreprise}.\nNous vous souhaitons un bon voyage.",
   note_transfert: "Votre chauffeur vous attendra au point de rendez-vous.\nSi votre programme change, merci de nous prévenir dès que possible.",
-  // Consignes de check-in par défaut, quand la fiche de la compagnie n'en a pas
-  checkin_defaut: "Merci d'arriver au quai 30 minutes avant le départ, avec ce voucher et votre passeport ou une pièce d'identité.",
-  checkin_passeport_defaut: "90 minutes avant le départ, pour les formalités d'immigration. Passeport obligatoire pour chaque passager.",
   // Le message qui accompagne le voucher (WhatsApp, e-mail) : ses phrases
   msg_pickup_heure: "Votre prise en charge est prévue {heure}.",
   msg_pickup_lieu: "Lieu de rendez-vous : {lieu}.",

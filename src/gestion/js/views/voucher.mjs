@@ -175,15 +175,17 @@ function embarcadereBrut(partenaire, lieu) {
   const p = points.find((x) => minuscules(x.lieu) === cible) || points.find((x) => cible && (minuscules(x.lieu).includes(cible) || cible.includes(minuscules(x.lieu))));
   return p ? String(p.ou || "").trim() : "";
 }
-// Consigne de check-in du voucher : en anglais celle de la fiche (ou la générale) ; dans une autre langue celle que la fiche a dans cette langue, sinon
-// celle de la compagnie telle qu'elle est écrite (une consigne juste dans l'autre langue vaut mieux qu'une consigne fausse : 45 minutes ne deviennent
-// pas 30), et seulement sans consigne sur la fiche la consigne générale de la langue. La fiche qui n'a que de l'anglais est signalée avant l'envoi.
+// Consigne de check-in du voucher : en anglais celle de la fiche (ou la générale, comme avant le lot) ; dans une autre langue celle que la fiche a dans cette
+// langue, sinon celle de la compagnie telle qu'elle est écrite (une consigne juste dans l'autre langue vaut mieux qu'une consigne fausse : 45 minutes ne
+// deviennent pas 30), sinon rien. La fiche qui n'a que de l'anglais, ou aucune consigne, est signalée avant l'envoi.
 function consigneDuVoucher(partenaire, trajet, destinations, langue, t) {
   if (langue === "en") return consigneCheckinFiche(partenaire, trajet, destinations);
   const p = partenaire || {};
   const passeport = !!destinationPasseport(destinations, [trajet.de, trajet.vers]);
   const propre = (passeport ? p[`checkin_passeport_${langue}`] : (p.regles || {})[`checkin_voucher_${langue}`]) || (passeport ? p.checkin_passeport : (p.regles || {}).checkin_voucher);
-  return String(propre || "").trim() || t(passeport ? "checkin_passeport_defaut" : "checkin_defaut");
+  // Sans consigne sur la fiche, aucune consigne de la table : un délai est un fait de la compagnie, jamais une valeur par défaut. La ligne ne s'imprime
+  // pas et l'écran d'envoi prévient l'agence (replisLangue).
+  return String(propre || "").trim();
 }
 // Frais de parc dans une autre langue : le même « inclus ou non » (fraisDeParc), le texte du catalogue remis en forme sans le traduire.
 function fraisDeParcLangue(prestation, langue) {

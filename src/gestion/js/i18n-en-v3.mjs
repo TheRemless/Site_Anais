@@ -15,6 +15,7 @@ export const EN_V3 = {
   "Un champ vide reprend la valeur de l'onglet Entreprise (nom, sous-titre, adresse, téléphone) ; le logo est celui de l'onglet Apparence. L'aperçu à droite suit vos modifications. Le nom, le sous-titre et l'adresse s'impriment tels que vous les écrivez, dans toutes les langues.": "An empty field takes the value of the Company tab (name, subtitle, address, phone); the logo is the one in the Appearance tab. The preview on the right follows your changes. The name, subtitle and address print as you write them, in every language.",
   "Langue par défaut des vouchers": "Default voucher language",
   "Celle des vouchers dont le client ou le dossier n'a pas de langue. Un voucher déjà parti garde la sienne.": "Used for vouchers whose client or file has no language. A voucher already sent keeps its own.",
+  "Aucune consigne de check-in sur la fiche de la compagnie : le voucher n'en imprime pas. À saisir dans sa fiche.": "No check-in instruction on the company's record: the voucher prints none. To be entered in its record.",
   "Fin du voucher": "End of the voucher",
   "Langue par défaut de l'entreprise. Choisir une autre langue l'enregistre pour ce dossier.": "The company's default language. Choosing another language saves it for this file.",
   "La consigne de check-in de {nom} n'est écrite qu'en anglais : le voucher l'imprime telle quelle, à compléter dans sa fiche.": "The check-in instruction for {nom} is written in English only: the voucher prints it as it is, to be completed in its record.",

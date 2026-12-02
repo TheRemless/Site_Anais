@@ -147,11 +147,12 @@ export function texteParcFr(texte) {
   s = s.replace(/(?:Adulte étranger|Foreign adult)\s*:\s*/gi, "adulte ").replace(/(?:Enfant étranger|Foreign child)\s*:\s*/gi, "enfant ").replace(/\b(?:Enfant|Child)\s*:\s*/gi, "enfant ");
   s = s.replace(/\/\s*(?:adulte étranger|foreign adult|adulte|adult)/gi, "par adulte").replace(/\/\s*(?:enfant|child)/gi, "par enfant");
   // Le signe de la monnaie du catalogue reste tel qu'il est écrit : aucun code de devise écrit en dur.
-  s = s.replace(/\s*\|\s*/g, ", ").replace(/,?\s*(?:À régler en espèces sur place|To be paid in cash on site)/i, "");
+  s = s.replace(/\s*\|\s*/g, ", ").replace(/,?\s*(?:À régler en espèces sur place|To be paid in cash on site)/i, " ; à régler en espèces sur place");
   s = s.replace(/\s+/g, " ").replace(/\s+,/g, ",").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").trim();
   s = s.charAt(0).toUpperCase() + s.slice(1);
   s = s.replace(/[\s.,;:]+$/, "");
-  return /cash|on site|on the day|sur place|en espèces|le jour même/i.test(s) ? s : `${s} ; à régler en espèces le jour même`;
+  // Aucune mention de paiement ajoutée : le texte du catalogue est imprimé tel quel (un fait de la prestation ne se déduit pas).
+  return s;
 }
 // Frais de parc dans la langue du voucher : le français remet en forme le texte du catalogue (texteParcFr) ; une autre langue l'imprime tel qu'il est
 // écrit, espaces nettoyés, sans rien traduire.

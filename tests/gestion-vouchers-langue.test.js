@@ -2,6 +2,8 @@
 // Un voucher, une Booking confirmation, son message et son image sortent dans la langue du client (anglais ou français), les textes se règlent par
 // langue, un voucher déjà parti garde sa langue et son texte. L'instantané de l'anglais est dans gestion-vouchers-instantane.test.js.
 import test, { mock } from "node:test";
+import { readFileSync } from "node:fs";
+const lire = (c) => readFileSync(new URL(`../${c}`, import.meta.url), "utf8");
 import assert from "node:assert/strict";
 
 mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T08:00:00Z") });
@@ -90,7 +92,7 @@ test("voucher français : les cas de Zwald en français, mot à mot", () => {
   const transfert = texte(fr["secret-transfert-sieges-vol"].html);
   for (const attendu of ["Voucher de transfert", "Numéro de vol : FD3217", "Enfants : 1 (1 siège enfant, 1 siège bébé)", "Bagages : 3", "Type de transfert : ☐ Taxi privé ☒ Minivan privé ☐ Minivan partagé"]) assert.ok(transfert.includes(attendu), `manque : ${attendu}\n${transfert}`);
   const billet = texte(fr["secret-billet-passeport"].html);
-  assert.ok(billet.includes("Enregistrement : 90 minutes avant le départ, pour les formalités d'immigration. Passeport obligatoire pour chaque passager."), billet);
+  assert.ok(!/Enregistrement|\d+ minutes/.test(billet), "sans consigne sur la fiche, aucun délai inventé : " + billet);
   const booking = texte(fr["taxi-booking-aller-retour"].html);
   for (const attendu of ["CONFIRMATION", "DE RÉSERVATION", "PRISE EN CHARGE ET RETOUR", "8 h", "environ 3 heures", "2 adultes, 1 enfant, 1 bébé", "3'600 THB (tous frais compris)", "L'équipe TAXI EXEMPLE", "CONTACT :"]) assert.ok(booking.includes(attendu), `manque : ${attendu}\n${booking}`);
   const direct = texte(fr["secret-booking-direct-sur-place"].html);
@@ -253,4 +255,45 @@ test("le message en français ne contient aucun mot anglais des phrases de la ta
   const t = textesVoucher(SECRET, "fr");
   const anglais = /\b(the|your|please|pickup|payment|driver|thank)\b/i;
   for (const k of ["message_voucher", "message_booking", "msg_pickup_heure", "msg_pickup_lieu", "msg_reste", "msg_deja_paye"]) assert.ok(!anglais.test(t(k).replace(/\{\w+\}/g, "")), `${k} : ${t(k)}`);
+});
+
+test("règle des faits : aucun délai, heure, durée ni montant dans la table française ; les mentions de fait sont listées et suivent l'anglais", () => {
+  for (const [k, v] of Object.entries(TABLES.fr)) assert.ok(!/\d/.test(v.replace(/\{\w+\}/g, "")), `${k} : « ${v} » contient un chiffre`);
+  assert.ok(!("checkin_defaut" in TABLES.fr) && !("checkin_passeport_defaut" in TABLES.fr), "aucune consigne de check-in par défaut");
+  // Les seules phrases qui disent un fait de l'agence (paiement, frais, ramassage) : réglables dans Réglages, miroir exact de l'anglais livré.
+  const faits = ["b_paiement", "b_tous_frais", "bs_paiement", "b_attente", "bs_rencontre", "m_paiement", "phrase_ramassage", "lobby"];
+  for (const k of faits) assert.ok(k in TABLES.en && TABLES.fr[k], k);
+  const jamais = /\b(gratuit|gratuite|offert|offerte|garanti|garantie|remboursé|sans frais)\b/i;
+  for (const [k, v] of Object.entries(TABLES.fr)) assert.ok(!jamais.test(v), `${k} : « ${v} » promet un fait`);
+});
+
+test("R447-07 : le français livré reprend les propositions de la relecture", () => {
+  const attendu = { titre_bateau: "Voucher d'excursion en bateau", titre_transfert: "Voucher de transfert", titre_activite: "Voucher d'activité ou d'excursion", titre_location: "Voucher de location", titre_billet: "Billet de bateau", prise: "Prise du véhicule", retour: "Retour du véhicule", sur_place_bateau: "À payer au quai ou auprès du prestataire", b_contact: "CONTACT :", bs_assistance: "En cas de changement urgent ou de retard de vol, écrivez-nous tout de suite sur WhatsApp.", bs_rencontre: "Votre chauffeur vous attendra dans la zone prévue, avec une pancarte à votre nom." };
+  for (const [k, v] of Object.entries(attendu)) assert.equal(TABLES.fr[k], v, k);
+  for (const [k, v] of Object.entries(TABLES.fr)) {
+    assert.ok(!/, et /.test(v) && !/ [–—-] /.test(v), `${k} : style`);
+    if (!k.startsWith("b_titre") && !k.startsWith("message_")) assert.ok((v.match(/ : /g) || []).length <= 1, `${k} : deux-points`);
+  }
+});
+
+test("R447-05 : l'écran d'envoi prévient dans les deux sens et quand une consigne manque", async () => {
+  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.match(src, /const sansLibelle = langue === "en" \? !p \|\| !p\.libelle_en/, "alerte aussi pour l'anglais");
+  assert.match(src, /Aucune consigne de check-in sur la fiche de la compagnie/, "consigne absente");
+  assert.match(src, /if \(note \|\| langueChangee\) naviguer\(location\.hash\)/, "R447-03 : l'écran qui a ouvert la fenêtre se redessine");
+});
+
+test("R447-06 : la date d'émission suit la langue pour les mots et la locale seulement en anglais", async () => {
+  // Règle : en anglais, formatDate (locale de l'organisation, V0, Zwald identique) ; dans une autre langue, dateLongue (mots de la langue).
+  const regl = { ...SECRET, voucher: { ...SECRET.voucher } };
+  const cas = CAS.filter(([n]) => n === "secret-bateau-join-around-parc").map(([n, , r, ...reste]) => [n, regl, { ...r, details: { ...r.details, langue_voucher: "fr" } }, ...reste]);
+  const t = texte(instantane(cas)["secret-bateau-join-around-parc"].html);
+  assert.ok(!/\d{2}\/\d{2}\/\d{4}/.test(t), "aucune date numérique américaine ou européenne sur un voucher français");
+  assert.ok(/Date : 2 décembre 2026/.test(t));
+});
+
+test("R447-11 : l'aperçu des réglages garde son modèle et ses exemples français", async () => {
+  const { voucherExemple } = await import("../src/gestion/js/views/voucher.mjs");
+  assert.match(texte(voucherExemple(SECRET, "billet", "fr").outerHTML), /Bagages : 2 valises/);
+  assert.match(lire("src/gestion/js/views/reglages-vouchers.mjs"), /choixApercuVoucher\.value = taxi \? "transfert" : "bateau"/);
 });
