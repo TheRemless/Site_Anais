@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
+import { droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
 import { finDuLien, HEURES_LIEN } from "../supabase/functions/invitation/calc.js";
 
@@ -94,4 +94,17 @@ test("admin.mjs : nouvelle entreprise idempotente, invitation sans accès confir
   const bloc = admin.slice(admin.indexOf("export function nouveauClientModal"), admin.indexOf("export function reprendreClientModal"));
   assert.doesNotMatch(bloc, /innerHTML|insertAdjacentHTML|outerHTML/);
   for (const id of ["nc-organisation", "nc-modele", "nc-nom", "nc-email", "nc-langue"]) assert.ok(bloc.includes(`"${id}"`), id);
+});
+
+test("R398-01 : les droits d'un module que l'agence n'a pas ne sont ni proposés ni nommés (Banque, WhatsApp, Salaires)", () => {
+  const proposes = droitsProposes("excursions");
+  const sans = droitsOuverts(proposes, { reglages: { fonctionnement: "excursions" }, options: [] });
+  for (const prefixe of ["banque.", "whatsapp.", "salaires."]) assert.ok(!sans.some((p) => p.code.startsWith(prefixe)), prefixe);
+  const resume = resumeRole({ permissions: ["clients.lire"] }, sans);
+  assert.ok(![...resume.voit, ...resume.pas].some((g) => /Banque|WhatsApp|Salaires/.test(g)), JSON.stringify(resume));
+  const avec = droitsOuverts(proposes, { reglages: { fonctionnement: "excursions", modules: { salaires: true } }, options: ["banque", "whatsapp"] });
+  for (const prefixe of ["banque.", "whatsapp.", "salaires."]) assert.ok(avec.some((p) => p.code.startsWith(prefixe)), prefixe);
+  const pose = droitsOuverts(proposes, { reglages: { fonctionnement: "excursions" }, options: [] }, (c) => c === "banque.voir");
+  assert.ok(pose.some((p) => p.code === "banque.voir"), "un droit déjà posé reste, pour pouvoir le retirer");
+  assert.ok(sans.some((p) => p.code === "clients.lire"), "les droits communs restent");
 });

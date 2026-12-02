@@ -4,6 +4,7 @@
 import { N_ } from "./i18n.mjs";
 import { PERMISSIONS } from "./defauts.mjs";
 import { codeCourt } from "./modeles-metier.mjs";
+import { moduleDe, moduleAllume } from "./modules.mjs";
 
 export const NOM_MAX = 120;
 export const EMAIL_MAX = 254;
@@ -124,4 +125,14 @@ export const emailPlausible = (v) => {
 export function etatInvitation(ligne, maintenant = new Date()) {
   if (!ligne || !ligne.expire_le) return "inconnue";
   return new Date(ligne.expire_le).getTime() > maintenant.getTime() ? "valable" : "expiree";
+}
+
+// R398-01 (MR-04) : les droits d'un module que l'entreprise n'a pas (option payante non prise, module éteint ou absent de sa façon de
+// travailler) ne sont ni proposés ni nommés. Le module d'un droit est le début de son code (« banque.voir » : module « banque »). Un droit
+// déjà posé sur un rôle de l'entreprise reste proposé, pour qu'il puisse être retiré. `contexte` : { reglages, publieSite, options }.
+export function droitsOuverts(proposes = [], contexte = {}, dejaPose = () => false) {
+  return proposes.filter((p) => {
+    const m = moduleDe(String(p.code).split(".")[0]);
+    return !m || moduleAllume(m.id, contexte) || dejaPose(p.code);
+  });
 }

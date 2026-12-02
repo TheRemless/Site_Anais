@@ -12,8 +12,8 @@ import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
-import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
-import { optionActive, formatDate, formatHeure } from "../contexte-org.mjs";
+import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
+import { formatDate, formatHeure } from "../contexte-org.mjs";
 
 // Contrôle d'un champ à sa sortie, sans déplacer la page sous un clic en cours : un message d'erreur qui apparaît pendant l'appui
 // pousserait le bouton visé et le clic tomberait à côté. Pendant un appui, le contrôle attend que le doigt ou la souris se lève.
@@ -44,10 +44,12 @@ const PORTEES = [
   ["mes_dossiers", N_("Seulement les dossiers dont la personne est responsable ou qu'elle a créés")],
 ];
 
-// MR-04 : les droits d'une option absente (WhatsApp) et l'écran simple des vouchers ne sont proposés qu'à l'entreprise qui s'en sert déjà.
+// MR-04, R398-01 : les droits des modules que l'entreprise n'a pas (option non prise comme Banque ou WhatsApp, module éteint comme
+// Salaires) ne sont ni proposés ni nommés ; l'écran simple des vouchers seulement à l'entreprise qui s'en sert. Un droit déjà posé reste.
 function droitsVisibles(entite, role = {}) {
   const utilise = (code) => (role.permissions || []).includes(code) || etat.brut.roles.some((r) => r.entite_id === entite.id && (r.permissions || []).includes(code));
-  return droitsProposes(fonctionnementDe(entite)).filter((p) => (!p.code.startsWith("whatsapp.") || optionActive("whatsapp") || utilise(p.code)) && (p.code !== "vouchers.seul" || utilise(p.code)));
+  const contexte = { reglages: completerReglages((etat.brut.reglages || {})[entite.id]), publieSite: entite.publie_site, options: (organisation() || {}).options };
+  return droitsOuverts(droitsProposes(fonctionnementDe(entite)), contexte, utilise).filter((p) => p.code !== "vouchers.seul" || utilise(p.code));
 }
 // Fonctionnement d'une entreprise (sur_mesure, excursions, taxi) d'après ses réglages, même quand ce n'est pas l'entreprise ouverte.
 const fonctionnementDe = (entite) => completerReglages((etat.brut.reglages || {})[entite.id]).fonctionnement;
@@ -556,12 +558,10 @@ const selectsAcces = (prefixe, profil) =>
   });
 
 // Inviter une personne (audit n° 1) : le compte, son nom, sa langue et ses accès d'un coup, puis un lien à lui envoyer.
-// Groupes de droits jamais nommés à une agence qui n'a pas l'option correspondante (MR-04) : WhatsApp sans l'option WhatsApp.
-const groupesMasques = () => (optionActive("whatsapp") ? [] : ["WhatsApp"]);
 // Ce que voit et ne voit pas un rôle, en une ligne, lu dans ses permissions réelles (MR-16).
 function ligneResume(entite, role) {
   if (!role) return "";
-  const r = resumeRole(role, droitsVisibles(entite, role), { masques: groupesMasques() });
+  const r = resumeRole(role, droitsVisibles(entite, role));
   if (r.tout) return tr("Tout dans cette entreprise, réglages compris.");
   const liste = (g) => g.map((x) => tr(x)).join(", ");
   return [
