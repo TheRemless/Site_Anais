@@ -80,7 +80,8 @@ test("clavier : ni Cmd+V, ni v maintenu, ni v sur une ligne pas encore lue ne va
 test("le reçu d'une commission ne s'écrit qu'une fois le mouvement classé ; la correction attend « Enregistrer »", () => {
   const i = VUE.indexOf("async function enregistrer(m, parts");
   const corps = VUE.slice(i, VUE.indexOf("const texteEnregistre", i));
-  assert.ok(corps.indexOf('"banque_classer"') > 0 && corps.indexOf('"banque_classer"') < corps.indexOf("ecrireNet(x.ligne.id, x.recu"));
+  assert.ok(corps.indexOf('"banque_classer"') > 0 && corps.indexOf('"banque_classer"') < corps.lastIndexOf("return finirEnregistrement(m, corrections, aNoter);"));
+  assert.equal((VUE.match(/ecrireNet\(x\.ligne\.id, x\.recu/g) || []).length, 1);
   assert.match(corps, /for \(const f of defaire\) await f\(\)/);
   assert.equal((VUE.match(/corrigerCommission\(/g) || []).length, 1);
   // L'écriture est conditionnée à ce qui a été lu.
@@ -136,7 +137,7 @@ test("correction passée puis classement refusé : on peut recommencer ; réseau
   const i = VUE.indexOf("async function enregistrer(m, parts");
   const corps = VUE.slice(i, VUE.indexOf("const texteEnregistre", i));
   assert.match(corps, /if \(plan\.erreur && !\(plan\.erreur === "inchange" && n\)\) throw/);
-  assert.ok(corps.indexOf("if (refusConnu(err.message)) throw err;") < corps.indexOf("banqueMois(ecran.compteId"));
+  assert.ok(corps.indexOf("if (refusConnu(err.message)) throw err;") < corps.lastIndexOf("banqueMois(ecran.compteId"));
   assert.match(corps, /if \(err\.incertain\) throw err;\s+let remis/);
   assert.ok(corps.indexOf("defaire.push") < corps.indexOf("ecrireNet(n.id, plan.solde, n)"), "l'état d'avant se remet même si la réponse de l'écriture se perd");
 });
@@ -146,4 +147,19 @@ test("changement de mois : une lecture en échec ou dépassée ne met pas un tit
   assert.match(corps, /if \(!\(await charger\(\)\)\) return;/);
   assert.match(corps, /Object\.assign\(ecran, \{ compteId, periode \}\);/);
   assert.match(corps, /lireDroits\(\);\s+rendre\(\);/);
+});
+test("reprise après une coupure : une correction de service soldé déjà écrite n'est pas recalculée (le virement compterait deux fois)", async () => {
+  const { planCorrection } = await import("../src/gestion/js/banque-correction.mjs");
+  const n = { commission_prevue: 200, commission_recue: 200, commission_recue_le: "2026-11-01" };
+  const choix = { juste: 300, motif: "erreur_saisie", partMouvement: 50, enPlus: true, date: "2026-11-20" };
+  const plan = planCorrection({ montant_vente: 2000 }, n, choix);
+  assert.equal(plan.solde.commission_recue, 250);
+  // Le défaut : recalculé sur la ligne déjà écrite, le reçu passerait à 300.
+  assert.equal(planCorrection({ montant_vente: 2000 }, { ...n, ...plan.solde }, choix).recu.commission_recue, 300);
+  const i = VUE.indexOf("async function enregistrer(m, parts");
+  const corps = VUE.slice(i, VUE.indexOf("const texteEnregistre", i));
+  assert.ok(corps.indexOf("memeNet(n, { ...reprise.n, ...reprise.plan.solde })") > 0 && corps.indexOf("memeNet(n, { ...reprise.n") < corps.indexOf("planCorrection("));
+  assert.match(corps, /if \(err\.conflit\) \(defaire\.splice/);
+  // Après une coupure, l'état réel du mouvement est lu avant de recommencer.
+  assert.ok(corps.indexOf("if (dejaClasse(d, m)) return finirEnregistrement") < corps.indexOf('"banque_classer"'));
 });

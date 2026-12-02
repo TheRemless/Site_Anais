@@ -127,6 +127,8 @@ export async function vueBanque() {
   // Quitter l'écran avec une explication commencée (menu, recherche, retour) demande d'abord : app.mjs lit cette garde.
   const garde = () => !!ecran.d && saisieEnCours();
   garde.message = N_("Une explication commencée n'est pas enregistrée. Quitter sans enregistrer ?");
+  // L'adresse tenue à jour par l'écran (mois, compte) : recliquer « Banque » dans le menu demande aussi, et « Rester » garde le mois affiché.
+  garde.adresse = () => adresseBanque(ecran);
   etat.garde = garde;
   window.addEventListener("beforeunload", (e) => etat.garde === garde && garde() && e.preventDefault());
 
@@ -810,16 +812,40 @@ export async function vueBanque() {
     const x = await etat.store.modifierNetSi(id, patch, lu);
     return { resultat: x, lignes: { reservations_nets: [x] } };
   });
+  // Les corrections de services soldés écrites et pas encore suivies d'un classement certain (coupure) : { n (ligne d'avant), plan, juste }.
+  const reprises = new Map();
+  const oublierReprises = (m) => [...reprises.keys()].filter((k) => k.startsWith(`${m.id}:`)).forEach((k) => reprises.delete(k));
+  const memeNet = (a, b) => ["commission_prevue", "commission_recue"].every((k) => (nombre(a[k]) === null ? null : Math.round(nombre(a[k]) * 100)) === (nombre(b[k]) === null ? null : Math.round(nombre(b[k]) * 100))) && (a.commission_recue_le || null) === (b.commission_recue_le || null);
   // Remet un service soldé comme avant. Si l'écriture à défaire n'était en fait pas passée, il n'y a rien à remettre.
   async function remettreNet(n, plan) {
     try {
       await ecrireNet(n.id, plan.retour, { ...n, ...plan.solde });
     } catch (err) {
       const reel = ((await etat.store.netsReservations([n.reservation_id])) || []).find((x) => x.id === n.id);
-      if (!reel || ["commission_prevue", "commission_recue", "commission_recue_le"].some((k) => String(reel[k] ?? "") !== String(n[k] ?? ""))) throw err;
+      if (!reel || !memeNet(reel, n)) throw err;
     }
   }
+  // Les mouvements dont on ne sait pas si l'enregistrement est passé (coupure), avec les reçus qui restaient à noter.
+  const incertains = new Map();
+  const dejaClasse = (d, m) => {
+    const avant = new Set(ecran.d.rapprochements.map((r) => r.id));
+    return d.rapprochements.some((r) => r.mouvement_id === m.id && r.statut === "valide" && !avant.has(r.id));
+  };
+  // Le mouvement est classé : un reçu qui ne s'écrit pas ne doit pas faire croire le contraire.
+  async function finirEnregistrement(m, corrections, aNoter) {
+    oublierReprises(m);
+    incertains.delete(m.id);
+    let recuManque = false;
+    for (const x of aNoter) await ecrireNet(x.ligne.id, x.recu, x.ligne).catch(() => (recuManque = true));
+    return { corrigees: corrections.length, recuManque };
+  }
   async function enregistrer(m, parts, corrections = []) {
+    // Après une coupure, savoir d'abord si le premier essai était passé : le refaire serait refusé, et défaire la correction serait faux.
+    if (incertains.has(m.id)) {
+      const d = await etat.store.banqueMois(ecran.compteId, ecran.periode, []);
+      if (dejaClasse(d, m)) return finirEnregistrement(m, corrections, incertains.get(m.id));
+      incertains.delete(m.id);
+    }
     const faites = [];
     const aNoter = [];
     const defaire = [];
@@ -828,14 +854,29 @@ export async function vueBanque() {
         const r = (etat.brut.reservations || []).find((x) => x.id === c.reservationId);
         if (!r) throw new Error(tr("Service introuvable"));
         const n = ((await etat.store.netsReservations([r.id])) || []).find((x) => x.reservation_id === r.id) || null;
+        // Une première tentative coupée a déjà écrit cette correction (service soldé) : ne rien recalculer, sinon le virement compterait deux fois.
+        const cleReprise = `${m.id}:${r.id}`;
+        const reprise = reprises.get(cleReprise);
+        if (reprise && n && reprise.juste === c.juste && memeNet(n, { ...reprise.n, ...reprise.plan.solde })) {
+          defaire.push(() => remettreNet(reprise.n, reprise.plan));
+          parts[c.rang] = { ...parts[c.rang], cible_id: n.id };
+          continue;
+        }
+        reprises.delete(cleReprise);
         const plan = planCorrection(r, n, { juste: c.juste, motif: c.motif, note: c.note, enPlus: c.enPlus, dejaBanque: n ? (dejaParFiche().get(`commission:${n.id}`) || 0) / 100 : 0, partMouvement: Number(parts[c.rang].montant), date: m.date });
         // Déjà la commission notée (correction passée avant un classement refusé, ou faite par quelqu'un d'autre) : rien à écrire, on classe.
         if (plan.erreur && !(plan.erreur === "inchange" && n)) throw new Error(tr(REFUS_CORRECTION_BANQUE[plan.erreur] || REFUS_CORRECTION_BANQUE.autre));
         let ligne = n;
         if (plan.solde) {
           // Prévu avant l'écriture : si sa réponse se perd, on sait quand même remettre l'état d'avant.
-          defaire.push(() => remettreNet(n, plan));
-          ligne = (await ecrireNet(n.id, plan.solde, n)).resultat;
+          const remettre = () => remettreNet(n, plan);
+          defaire.push(remettre);
+          reprises.set(cleReprise, { n, plan, juste: c.juste });
+          ligne = (await ecrireNet(n.id, plan.solde, n).catch((err) => {
+            // Changée ailleurs entre la lecture et l'écriture : rien n'est de nous, rien à remettre.
+            if (err.conflit) (defaire.splice(defaire.indexOf(remettre), 1), reprises.delete(cleReprise));
+            throw err;
+          })).resultat;
         }
         if (plan.prevue) {
           await appliquerLignes(async () => {
@@ -853,23 +894,21 @@ export async function vueBanque() {
         // Un refus connu de la base n'a rien écrit. Sinon (réseau coupé), la réponse a pu se perdre après l'enregistrement : on relit avant de défaire.
         if (refusConnu(err.message)) throw err;
         const d = await etat.store.banqueMois(ecran.compteId, ecran.periode, []).catch(() => null);
-        if (!d) throw Object.assign(new Error(tr("La connexion a coupé pendant l'enregistrement : rechargez l'écran pour voir si le mouvement est expliqué, avant de recommencer.")), { incertain: true });
-        const avant = new Set(ecran.d.rapprochements.map((r) => r.id));
-        if (!d.rapprochements.some((r) => r.mouvement_id === m.id && r.statut === "valide" && !avant.has(r.id))) throw err;
+        if (!d) incertains.set(m.id, aNoter);
+        if (!d) throw Object.assign(new Error([tr("La connexion a coupé pendant l'enregistrement : vérifiez le réseau, puis recommencez ici même."), defaire.length || faites.length ? tr("La commission est peut-être déjà corrigée.") : ""].filter(Boolean).join(" ")), { incertain: true });
+        if (!dejaClasse(d, m)) throw err;
       });
     } catch (err) {
       if (err.incertain) throw err;
       let remis = true;
       for (const f of defaire) await f().catch(() => (remis = false));
+      if (remis) oublierReprises(m);
       const raison = tr(refusLisible(motifRefus(err).message || String(err))).replace(/[^.!?]$/, "$&.");
       if (!remis) throw new Error(tr("{raison} La commission corrigée n'a pas pu être remise comme avant : vérifiez-la dans le dossier.", { raison }));
       if (faites.length) throw new Error(tr("{raison} La commission est corrigée, mais le mouvement reste à expliquer.", { raison }));
       throw new Error(raison);
     }
-    // Le mouvement est classé : un reçu qui ne s'écrit pas ne doit pas faire croire le contraire.
-    let recuManque = false;
-    for (const x of aNoter) await ecrireNet(x.ligne.id, x.recu, x.ligne).catch(() => (recuManque = true));
-    return { corrigees: corrections.length, recuManque };
+    return finirEnregistrement(m, corrections, aNoter);
   }
   const texteEnregistre = (r) => (r.recuManque ? tr("Mouvement expliqué. Le reçu de la commission a changé ailleurs entre-temps : vérifiez-le dans À encaisser.") : r.corrigees ? tr("Mouvement expliqué, commission corrigée") : tr("Mouvement expliqué"));
   const peutCorriger = (entiteId) => ["partenaires.nets", "dossiers.ecrire"].every((d) => permissionsDe(entiteId).includes(d));
@@ -1017,16 +1056,21 @@ export async function vueBanque() {
           // Le formulaire laissé ouvert : « Enregistrer » garde ce qui y est écrit, ou s'arrête sur son erreur. Rien de changé : il est ignoré.
           const depart = [montant, motif, note].map((x) => x.value).join("|");
           part.gardeEnCours = () => {
-            if (!enPlusChange && [montant, motif, note].map((x) => x.value).join("|") === depart) return true;
+            // Seul « s'ajoute » ou « fait partie » a changé et cela n'écrit rien de plus : il n'y a pas de correction à garder.
+            if ([montant, motif, note].map((x) => x.value).join("|") === depart && (!enPlusChange || preparerPlan().plan.erreur === "inchange")) return true;
             garder.click();
             return !part.gardeEnCours;
           };
-          const garder = h("button", { type: "button", class: "secondaire petit", onclick: () => {
+          const preparerPlan = () => {
             const r = (etat.brut.reservations || []).find((x) => x.id === f.reservation_id);
             const n = (etat.brut.reservations_nets || []).find((x) => x.reservation_id === f.reservation_id) || null;
             const p = partPour(montant.value);
             const choix = { juste: Number(montant.value), motif: motif.value, note: note.value.trim(), enPlus: champEnPlus.hidden ? null : enPlus.value === "oui" };
             const plan = planCorrection(r || {}, n, { ...choix, juste: montant.value, dejaBanque: f.deja, partMouvement: p, date: m.date });
+            return { p, choix, plan };
+          };
+          const garder = h("button", { type: "button", class: "secondaire petit", onclick: () => {
+            const { p, choix, plan } = preparerPlan();
             if (plan.erreur) return toast(tr(REFUS_CORRECTION_BANQUE[plan.erreur] || REFUS_CORRECTION_BANQUE.autre), true);
             part.correction = { ...choix, reservationId: f.reservation_id, deja: f.deja };
             if (p > 0) poser(p);

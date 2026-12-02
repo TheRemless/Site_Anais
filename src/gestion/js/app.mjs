@@ -1247,9 +1247,11 @@ async function peutQuitter() {
 let retourEnCours = false;
 window.addEventListener("hashchange", async () => {
   if (retourEnCours) return void (retourEnCours = false);
-  if (etat.garde && derniereVue && location.hash !== derniereVue && !(await peutQuitter())) {
+  // Un écran qui change son adresse sans se redessiner (Banque : mois, compte) donne l'adresse à jour.
+  const ici = etat.garde && etat.garde.adresse ? etat.garde.adresse() : derniereVue;
+  if (etat.garde && derniereVue && location.hash !== ici && !(await peutQuitter())) {
     retourEnCours = true;
-    location.replace(derniereVue);
+    location.replace(ici);
     return;
   }
   etat.garde = null;

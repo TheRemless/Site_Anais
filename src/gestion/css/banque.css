@@ -212,6 +212,7 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
 .banque-panneau-corps { display: flex; flex-direction: column; }
 .banque-panneau-bloc { padding: var(--espace-4); border-bottom: 1px solid var(--bord); }
 .banque-panneau-bloc:last-child { border-bottom: 0; }
+.banque-panneau-proposes > .banque-panneau-bloc { border-bottom: 1px solid var(--bord); }
 .banque-panneau-bloc > h3 { margin: 0 0 var(--espace-3); font-size: var(--texte-s); font-weight: 700; }
 .banque-panneau-bloc .banque-proposition, .banque-panneau-bloc .banque-explique { margin-left: 0; }
 .banque-panneau-bloc .banque-proposition li, .banque-panneau-bloc .banque-explique li { grid-template-columns: minmax(0, 1fr) auto; }
