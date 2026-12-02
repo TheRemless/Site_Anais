@@ -32,7 +32,8 @@ for (const m of MODELES) {
     assert.equal(d.reglages.listes.devises[0], "EUR");
     assert.doesNotMatch(valeurs(d.reglages), INTERDITS);
     assert.ok(!d.reglages.listes.moyens.some((x) => ["twint", "postfinance"].includes(x.id)));
-    assert.equal(d.roles[0].nom, "Administrateur");
+    assert.equal(d.roles[0].nom, "Administrator", "V-18 : une agence en anglais a ses rôles en anglais");
+    assert.deepEqual(departModele(m.id, { langue: "fr" }).roles.map((r) => r.nom), ["Administrateur", "Équipe", "Lecteur"]);
     assert.equal(d.roles[0].tous_droits, true);
     assert.ok(d.roles.every((r) => r.permissions.every((p) => TOUTES_PERMISSIONS.includes(p))), "permissions connues de la base");
     assert.doesNotMatch(valeurs(d.catalogue), INTERDITS);

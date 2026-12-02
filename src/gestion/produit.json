@@ -1,0 +1,7 @@
+{
+  "lire": "Le nom du logiciel et son icône, au seul endroit où ils se changent. Après une modification : node scripts/gestion-produit.mjs (tests/gestion-v0-identite.test.js échoue sinon).",
+  "nom": "Gestion",
+  "nom_court": "Gestion",
+  "description": "Quotes, invoices, bookings and payments.",
+  "icone": "assets/gestion.svg"
+}
