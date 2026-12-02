@@ -103,6 +103,17 @@ async function combinaison(code, m233, m234, ligne) {
   return motif ?? "part";
 }
 
+// ---- Le bucket des fichiers envoyés : la mise en ligne du lot ne rejoue jamais la migration 73 (elle remettrait 5 Mo après la 137) ----
+{
+  for (const f of ["migration-233-whatsapp-comptes.sql", "migration-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-234-whatsapp-sans-slug.sql"]) {
+    ok(!/storage\.buckets|whatsapp-sortant|migration-73/.test(lire(f)), `${f} ne touche ni au bucket des fichiers envoyés ni à la migration 73`);
+  }
+  const db = await base({ m233: true, m234: true });
+  await db.exec(lire("migration-233-whatsapp-comptes.sql") + lire("migration-234-whatsapp-sans-slug.sql"));
+  const b = await un(db, "select file_size_limit from storage.buckets where id = 'whatsapp-sortant'");
+  ok(b && Number(b.file_size_limit) === 16777216, "après toutes les migrations puis 233 et 234 rejouées : le bucket garde 16 Mo (migration 137)");
+}
+
 const motifs = new Set();
 for (const code of ["ancien", "nouveau"]) for (const m233 of [false, true]) for (const m234 of [false, true]) for (const ligne of [false, true]) {
   const m = await combinaison(code, m233, m234, ligne);
