@@ -2,7 +2,10 @@
 //   cp <repo>/docs/gestion/verif-{migrations,contexte-client}.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-contexte-client.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations, HARNAIS_SUPABASE, empreinte } from "./verif-migrations.mjs";
+import * as chargeur from "./verif-migrations.mjs";
+const { migrations, HARNAIS_SUPABASE, empreinte } = chargeur;
+// Garde d'ordre du chargeur (PR 448) : une section qui vérifie exprès une base défaite se déclare. Un chargeur d'avant cette garde n'a rien à déclarer.
+const horsEtatFinal = chargeur.horsEtatFinal ?? (() => {});
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -23,6 +26,12 @@ for (const f of migrations(W)) {
   ok((await orgs()) === lignes, "aucune organisation existante n'est modifiée");
   await db.exec(lire(f));
   ok(JSON.stringify(await empreinte(db)) === apres, "la migration 243 se rejoue sans rien changer");
+  const posee = (await db.query("select valeur from plateforme_reglages where cle = 'application'")).rows[0].valeur;
+  await db.query(`update plateforme_reglages set valeur = '{"origine": null}'::jsonb where cle = 'application'`);
+  await db.exec(lire(f));
+  ok((await db.query("select valeur -> 'origine' = 'null'::jsonb as vide from plateforme_reglages where cle = 'application'")).rows[0].vide, "une origine vidée exprès le reste quand la migration est rejouée");
+  await db.query("update plateforme_reglages set valeur = $1 where cle = 'application'", [posee]);
+  horsEtatFinal("retour de la 243 essayé à sa place, avant les migrations suivantes", 1);
   await db.exec(lire(R));
   ok(JSON.stringify(await empreinte(db)) === avant, "le retour rend le schéma d'avant");
   await db.exec(lire(R));
@@ -75,10 +84,6 @@ ok(!(await sous("anon", "", "select valeur from plateforme_reglages")).ok, "pas 
 ok(!(await sous("authenticated", admin, "update plateforme_reglages set valeur = '{}' where cle = 'application'")).ok, "personne ne l'écrit par l'API");
 ok((await sous("authenticated", editeur, "select regler_plateforme('application', '{\"lien\":\"https://x.test\"}'::jsonb)")).code === "22023", "regler_plateforme ne touche toujours que contact_options");
 
-await db.query(`update plateforme_reglages set valeur = '{"origine": null}'::jsonb where cle = 'application'`);
-await db.exec(lire(M));
-ok((await un("select valeur -> 'origine' = 'null'::jsonb as vide from plateforme_reglages where cle = 'application'")).vide, "une origine vidée exprès le reste quand la migration est rejouée");
-
 console.log("== Avec une autre migration qui ajoute sa clé de la même façon ==");
 // La même règle que la 243, pour une clé fictive : l'ordre des migrations ne doit rien changer, ni à l'aller ni au retour.
 const fictive = lire(M).match(/do \$\$\ndeclare\n  cles[\s\S]*?\n\$\$;\n/)[0].replaceAll("application", "cle_fictive");
@@ -89,15 +94,16 @@ const avec = (...c) => [...socle, ...c].sort().join();
 ok(/cle_fictive/.test(fictive) && !/application/.test(fictive), "la migration fictive est bien la même règle, sur une autre clé");
 await db.exec(fictive); await poser("cle_fictive"); await db.exec(lire(M));
 ok((await permises()) === avec("application", "cle_fictive"), `243, puis l'autre, puis 243 rejouée : ${await permises()}`);
+let refus = "";
+try { await poser("inconnue"); } catch (e) { refus = e.code; }
+ok(refus === "23514", "une clé inconnue reste refusée");
+horsEtatFinal("retour de la 243 seule alors qu'une autre clé est en place, puis la 243 et l'autre rejouées dans l'ordre inverse", 3);
 await db.exec(lire(R));
 ok((await permises()) === avec("cle_fictive") && (await un("select count(*)::int as n from plateforme_reglages where cle = 'cle_fictive'")).n === 1, "le retour de la 243 ne retire que sa clé, la ligne de l'autre reste");
 await db.exec(lire(M));
 ok((await permises()) === avec("application", "cle_fictive") && !!(await un("select 1 as x from plateforme_reglages where cle = 'application'")), "l'autre d'abord, puis la 243 : les deux clés, la ligne « application » écrite");
 await db.exec(fictive);
 ok((await permises()) === avec("application", "cle_fictive"), "l'autre rejouée ne change rien");
-let refus = "";
-try { await poser("inconnue"); } catch (e) { refus = e.code; }
-ok(refus === "23514", "une clé inconnue reste refusée");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);
