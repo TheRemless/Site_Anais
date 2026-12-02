@@ -221,3 +221,10 @@ jobs:
             if dispense sans_donnees "$f"; then echo "::warning::$f ne vérifie rien ici : voir tests/ci-dispenses.json"; fi
           done
           if [ ${#echecs[@]} -gt 0 ]; then echo "Contrôles en échec : ${echecs[*]}"; exit 1; fi
+
+      # Le registre et le verrou de scripts/mettre-en-ligne.mjs, sur le même Postgres en mémoire. La mise en ligne elle-même ne tourne jamais ici.
+      - name: Mise en ligne, registre et verrou (Postgres en mémoire)
+        if: ${{ !cancelled() }}
+        run: |
+          cp docs/gestion/ci/essai-mise-en-ligne.mjs /tmp/verif/
+          cd /tmp/verif && GESTION_DEPOT="$GITHUB_WORKSPACE" node essai-mise-en-ligne.mjs

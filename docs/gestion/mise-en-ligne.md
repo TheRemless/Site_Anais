@@ -1,53 +1,69 @@
 # Mettre Gestion en ligne (`scripts/mettre-en-ligne.mjs`)
 
-Une commande pour un commit exact validé : sauvegarde, migrations en attente dans l'ordre, fonctions changées, gel des migrations, journaux, vérification. L'écran vient en dernier, par la fusion. Sans `--jouer` elle ne fait que dire ce qui partirait : aucun réseau, rien d'écrit.
+Une commande pour un commit exact validé : sauvegarde, migrations en attente dans l'ordre, fonctions changées, gel des migrations, journal, vérification. L'écran vient en dernier, par la fusion. Sans `--jouer` elle ne fait que dire ce qui partirait, sans rien écrire. `--lire` lui fait lire le registre de la base, en lecture seule, pour un plan exact.
 
 ## Marche
 
-Depuis un worktree à part, sur la tête validée de la PR (elle doit contenir `origin/master`) :
+Depuis un worktree à part, dans un dossier qui dure (`/tmp` s'efface et le gel à commiter avec), sur la tête de la PR. Elle doit contenir `origin/master`, être poussée et avoir une CI verte.
 
 ```bash
-git worktree add --detach /tmp/gestion-mise-en-ligne identifiant-du-commit
+git worktree add --detach ~/gestion-mise-en-ligne identifiant-du-commit
 ```
 
 ```bash
-cd /tmp/gestion-mise-en-ligne && npm ci && node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production
+cd ~/gestion-mise-en-ligne && npm ci && node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --lire
 ```
 
 | Ordre | Étape | Ce qui se tape avant |
 |---|---|---|
-| 1 | Lecture du catalogue, lecture seule : la base confirme ce que le plan suppose | |
-| 2 | Sauvegarde fraîche (production seulement). Un échec arrête tout | `production 1234abcd` |
-| 3 | Chaque migration, puis ses tables, colonnes et fonctions neuves cherchées dans la base, puis son gel | `migration 243`, une fois par migration |
-| 4 | Les fonctions changées depuis leur dernier déploiement noté, une par une | `fonctions 8` |
-| 5 | Fonctions actives chez Supabase, aucune en retard au journal | |
-| 6 | À la main : commiter `tests/migrations-appliquees.json`, fusionner avec `[skip netlify]`, publier l'écran | |
+| 1 | CI du commit, puis lecture du catalogue : la base confirme ce que le plan suppose | `jamais jouee 241` pour une migration qui ne crée aucun objet neuf |
+| 2 | Verrou dans la base, plan relu, sauvegarde `gestion-avant-<date>-<commit>.gsb` à part (production seulement) | `production 1234abcd` |
+| 3 | Chaque migration avec son inscription au registre, dans la même transaction, puis ses objets neufs cherchés dans la base et son gel | `migration 243`, une fois par migration |
+| 4 | Les fonctions changées depuis leur dernier déploiement noté, une par une, depuis le commit et non depuis le dossier | `fonctions 8` |
+| 5 | Fonctions actives chez Supabase, aucune en retard au journal, verrou rendu | |
+| 6 | À la main : commiter `tests/migrations-appliquees.json`, fusionner avec `[skip netlify]`, publier l'écran (`exploitation.md`, étape 7) | |
 | 7 | `--ecran https://adresse-de-gestion` : version servie et menus de la démo en ligne | |
 
-Aucune option ne remplace une confirmation. `--jouer` refuse une CI et une entrée sans terminal : un agent passe par un onglet Terminal, où Jérémy voit et peut taper.
+`--jouer` refuse une CI et une entrée sans terminal, et aucune option ne remplace une phrase. **C'est un garde-fou contre l'erreur, pas contre un agent** : un programme qui pilote un terminal peut lire et taper ces phrases. Une session ne lance `--jouer --cible production` que sur le oui de Jérémy pour ce commit.
 
-## Ce qui arrête, et le choix à dire
+## Première fois
+
+Le gel du dépôt et le journal ont pris du retard sur la production. Lire d'abord le plan, puis dire ce qui est déjà passé. Les numéros ci-dessous sont un exemple, à remplacer par ceux que le plan affiche :
+
+```bash
+node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231,233,234 --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --jouer
+```
+
+Elle crée dans la base un schéma `mise_en_ligne`, hors de `public` : l'outil et l'API ne le voient pas, la sauvegarde quotidienne ne le copie pas.
+
+| Table | Contenu |
+|---|---|
+| `registre` | Une ligne par migration jouée ou déclarée : empreinte du fichier, commit, qui, quand, annulée ou non |
+| `verrou` | Une ligne au plus : la mise en ligne en cours. Une seconde session ou un autre Mac s'arrête en disant qui l'a et depuis quand |
+
+## Ce qui arrête, et la suite
 
 | Arrêt | Suite |
 |---|---|
-| Migration gelée ou déjà jouée, puis modifiée | Écrire une nouvelle migration. Aucune option ne passe outre |
+| Migration gelée ou au registre, puis modifiée | Écrire une nouvelle migration. Aucune option ne passe outre |
 | Numéro absent du commit | `--trous 218-229,232` si une autre PR le réserve |
 | Migration plus petite que la dernière jouée | Vérifier qu'elle ne défait rien, puis `--en-retard 236` |
-| Migration passée à la main, pas encore gelée | `--deja-jouee 230,231` : la base le confirme, puis elle est notée et gelée |
-| Coupure pendant une migration | Regarder la base, puis `--constater 243=jouee --jouer` ou `--constater 243=absente --jouer` |
-| Coupure ailleurs | Relancer la même commande : elle reprend au premier geste manquant |
-| Pas passé par la préproduction | `--cible preproduction` d'abord, ou `--sans-preproduction "motif"`, noté au journal |
-| Ligne hors format dans un journal | La corriger à la main : rien n'est lu ni ajouté tant qu'elle est là |
+| Migration passée à la main | `--deja-jouee 230,231` : la base le confirme, puis elle est au registre et gelée |
+| Objets d'une migration en partie présents | À éclaircir dans la base avant tout |
+| Coupure, erreur de transport, délai dépassé pendant une migration | Rien à constater : la base dit si elle est passée. Si elle tourne encore, attendre. Relancer la même commande |
+| Coupure ailleurs | Relancer la même commande, elle reprend au premier geste manquant. Une nouvelle sauvegarde s'ajoute, celle d'avant reste |
+| Verrou d'une mise en ligne abandonnée (Mac éteint) | `--liberer-verrou`, puis avec `--jouer`. Refusé si sa migration tourne encore |
+| Retour joué à la main | `--annulee 243 --jouer` : la base confirme que les objets ont disparu. La migration repasse telle quelle à la prochaine mise en ligne. Si le fichier était faux, il reste gelé et la correction est une nouvelle migration |
+| Pas passé par la préproduction | `--cible preproduction` d'abord, ou `--sans-preproduction "motif"`, noté au journal. Le reste ne change pas |
+| Ligne hors format dans `~/.gestion/deploiements.tsv` | La corriger à la main : rien n'est lu ni ajouté tant qu'elle est là |
 
-Journaux, dans `~/.gestion` : `deploiements.tsv`, partagé avec `deployer-gestion.sh`, et `migrations.tsv`. La préproduction a les siens, en `-preproduction.tsv`.
-
-Limites : une migration qui ne fait que remplacer des fonctions existantes ne laisse aucun objet neuf, la base ne peut alors pas prouver son passage. Les tâches pg_cron et les secrets restent à la main. Le retour en arrière aussi, par le fichier `retour-`.
+Limites : une migration qui ne fait que remplacer des fonctions existantes ne laisse aucun objet neuf, seule la personne peut dire si elle était déjà passée à la main avant le registre. Le journal des fonctions est celui de ce Mac. Les sauvegardes `gestion-avant-…` ne s'effacent pas seules. Les tâches pg_cron, les secrets et le retour en arrière restent à la main.
 
 ## Préproduction : ce qu'il faut (rien n'est créé)
 
 1. Un second projet Supabase dans la même organisation, même région et même version de Postgres.
 2. Coût avec l'offre Pro : environ 10 $ par mois pour un projet Micro de plus ([tarifs](https://supabase.com/docs/guides/platform/manage-your-usage/compute), lus le 02.12.2026).
-3. L'offre gratuite suffirait en taille (500 Mo), mais un projet s'y met en pause après une semaine sans activité.
+3. L'offre gratuite suffirait en taille (500 Mo), mais elle demande une organisation à part et met le projet en pause après une semaine sans activité.
 4. Base : `schema.sql` à la main, puis les migrations à partir de la 17 par cette commande avec `--cible preproduction`.
 5. Données fictives seulement : celles de la démo, une organisation et trois comptes d'essai. Jamais une copie de la production.
 6. Secrets propres : une clé d'IA plafonnée, des valeurs d'essai pour WhatsApp et les notifications. Aucun secret de la production.
