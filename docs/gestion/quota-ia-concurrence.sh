@@ -11,9 +11,9 @@ insert into assistant_journal (user_id, entite_id, usage, statut, cout_estime_us
 -- La copie témoin : même corps, sans le verrou ; les deux copies attendent 50 ms entre la lecture de la dépense et l'écriture de la place,
 -- pour élargir la fenêtre où deux appels se croisent.
 do $$
-declare d text := pg_get_functiondef('quota_ia_reserver(uuid,text,uuid,numeric)'::regprocedure);
+declare d text := pg_get_functiondef('quota_ia_reserver(uuid,text,uuid,numeric,text)'::regprocedure);
 begin
-  d := replace(d, 'estimation := quota_ia_estimation(p_org, p_famille);', 'estimation := quota_ia_estimation(p_org, p_famille); perform pg_sleep(0.05);');
+  d := replace(d, 'insert into quotas_reservations', 'perform pg_sleep(0.05); insert into quotas_reservations');
   execute replace(d, 'public.quota_ia_reserver(', 'public.essai_avec_verrou(');
   execute replace(replace(d, 'public.quota_ia_reserver(', 'public.essai_sans_verrou('), 'for update', '');
 end $$;
