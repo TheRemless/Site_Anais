@@ -168,3 +168,12 @@ test("R421-04 : toute notification hors du socle donne l'anglais à un compte en
   assert.match(lire("supabase/functions/agent/index.ts"), /p_donnees: donneesFin\(/);
   assert.match(lire("supabase/functions/agent/reprise.js"), /textes: textesParLangue\(/);
 });
+
+test("R421-05 : le choix de langue du menu propose le thaï à une personne connectée et coche la langue choisie", () => {
+  const app = lire("src/gestion/js/app.mjs");
+  const sel = app.slice(app.indexOf("function selecteurLangue"), app.indexOf("function vueConnexion"));
+  assert.match(sel, /const langues = etat\.session && etat\.moi \? LANGUES_PERSONNE : LANGUES;/);
+  assert.match(sel, /"aria-pressed": l\.code === langueChoisie\(\)/);
+  assert.doesNotMatch(sel, /langueActive\(\)/);
+  assert.match(app, /\|\$\{etat\.session\.id\}\|\$\{langueChoisie\(\)\}\|\$\{MODULES/, "le menu se redessine quand la langue choisie change");
+});

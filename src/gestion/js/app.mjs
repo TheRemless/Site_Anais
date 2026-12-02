@@ -10,7 +10,7 @@ import { retirerALaDeconnexion } from "./rappels.mjs";
 import { aTraiter } from "./demandes-site-calc.mjs";
 import { ecranDeLecture, TABLES_EN_DIRECT, momentDeRecharger, nouvellesDemandes } from "./direct-calc.mjs";
 import { suivreSaisies, champsModifies, curseurDansUnChamp, nouvelEcran, ecranTouche } from "./saisie.mjs";
-import { tr, N_, pluriel, LANGUES, langueActive, langueChoisie, enThai } from "./i18n.mjs";
+import { tr, N_, pluriel, LANGUES, LANGUES_PERSONNE, langueActive, langueChoisie, enThai } from "./i18n.mjs";
 import { boiteDefile, finDefilement } from "./tableaux-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
 import { agentActif, quand } from "./agent-calc.mjs";
@@ -83,20 +83,23 @@ const racine = document.getElementById("app");
 let derniereVue = null;
 
 // Choix de la langue de l'interface : français ou anglais, retenu pour le compte (voir choisirLangue).
+// Une personne connectée choisit aussi le thaï (lot L16, R421-05) ; l'écran de connexion et l'essai gardent le français et l'anglais.
+// Le bouton coché suit la langue choisie (thaï compris), pas la langue des textes.
 function selecteurLangue(apres) {
+  const langues = etat.session && etat.moi ? LANGUES_PERSONNE : LANGUES;
   return h(
     "div",
     { class: "langues", role: "group", "aria-label": "Langue / Language" },
-    LANGUES.map((l) =>
+    langues.map((l) =>
       h(
         "button",
         {
           type: "button",
           lang: l.code,
           class: "langue",
-          "aria-pressed": l.code === langueActive() ? "true" : "false",
+          "aria-pressed": l.code === langueChoisie() ? "true" : "false",
           onclick: async () => {
-            if (l.code === langueActive()) return;
+            if (l.code === langueChoisie()) return;
             if (apres) apres();
             await choisirLangue(l.code);
             afficher();
@@ -1063,7 +1066,7 @@ async function afficher() {
   // La décision d'ouvrir un écran lit ce menu (decisionEcran) : la case « Onglet Assistant » et les droits du rôle (même nom, droits
   // changés) en font aussi partie (relecture R403-05).
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueChoisie()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());
