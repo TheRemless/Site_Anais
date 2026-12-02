@@ -458,6 +458,24 @@ console.log("== 6. Dates, fuseaux, avis ==");
   const annuler = (id, motif) => comme(editeur, "select editeur_annuler_encaissement($1, $2)::text e", { params: [id, motif], garder: true });
   ok(!(await annuler("22222222-0000-4000-8000-000000000002", " ")).ok, "annuler demande une raison");
   ok((await annuler("22222222-0000-4000-8000-000000000002", "saisi deux fois")).r[0].e === avantPartiel, "annuler rend l'échéance d'avant");
+  // Trois encaissements qui s'enchaînent, annulés dans les six ordres : toujours la date de départ, et jamais celle d'un encaissement annulé.
+  {
+    const depart = (await abo(A)).pe, dates = [await jour(A, 31), await jour(A, 62), await jour(A, 62)], faux = [];
+    let k = 0;
+    for (const ordre of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      const ids = dates.map(() => `33333333-0000-4000-8000-${String(++k).padStart(12, "0")}`);
+      for (const [i, id] of ids.entries()) await noter({ montant: 1, echeance: dates[i] }, id);
+      const restants = new Set([0, 1, 2]);
+      for (const i of ordre) {
+        restants.delete(i);
+        await annuler(ids[i], "essai");
+        const attendue = restants.size ? dates[Math.max(...restants)] : depart, lue = (await abo(A)).pe;
+        if (lue !== attendue) faux.push(`${ordre.map((x) => x + 1).join(", ")}, après l'annulation du ${i + 1} : ${lue} au lieu de ${attendue}`);
+      }
+    }
+    await db.query("delete from abonnements_encaissements where id::text like '33333333-%'");
+    ok(faux.length === 0, `trois encaissements annulés dans les six ordres : l'échéance suit ceux qui restent, puis revient au départ${faux.length ? " ; " + faux.join(" | ") : ""}`);
+  }
   await echeances();
   ok((await statut(A)) === "impaye", "et le passage suivant remet l'agence en impayé, avec un délai de grâce");
   const m = (await comme(A.admin, "select mon_abonnement() m")).r[0].m;

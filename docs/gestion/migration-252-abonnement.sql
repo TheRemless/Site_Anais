@@ -180,13 +180,15 @@ begin
 end
 $$;
 
--- Annuler rend l'échéance d'avant si c'est bien cet encaissement qui a posé l'actuelle. Le statut ne recule pas ici : le passage daté suivant
+-- Annuler rend l'échéance d'avant si c'est bien cet encaissement qui a posé l'actuelle. Si un encaissement suivant, encore valable, est parti de la
+-- sienne, c'est lui qui hérite de l'échéance d'avant : annuler dans n'importe quel ordre finit à la même date. Le statut ne recule pas ici : le passage daté suivant
 -- le recalcule, avec son délai de grâce.
 create or replace function editeur_annuler_encaissement(p_id uuid, p_motif text) returns date
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   e abonnements_encaissements;
   v_echeance date;
+  v_suivant uuid;
 begin
   if not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
   select * into e from abonnements_encaissements where id = p_id;
@@ -197,7 +199,12 @@ begin
   if e.annule_le is not null then return v_echeance; end if;
   if nullif(btrim(p_motif), '') is null then raise exception 'Dites pourquoi cet encaissement est annulé.' using errcode = '22023'; end if;
   update abonnements_encaissements set annule_le = now(), annule_motif = left(btrim(p_motif), 300), annule_par_nom = abonnement_auteur() where id = p_id;
-  if e.echeance is not null and e.echeance = v_echeance then
+  select id into v_suivant from (select id, echeance_avant from abonnements_encaissements
+    where organisation_id = e.organisation_id and annule_le is null and echeance is not null and cree_le > e.cree_le order by cree_le limit 1) s
+  where e.echeance is not null and s.echeance_avant = e.echeance;
+  if v_suivant is not null then
+    update abonnements_encaissements set echeance_avant = e.echeance_avant where id = v_suivant;
+  elsif e.echeance is not null and e.echeance = v_echeance then
     v_echeance := e.echeance_avant;
     update abonnements_organisation set prochaine_echeance = v_echeance, maj_le = now() where organisation_id = e.organisation_id;
   end if;

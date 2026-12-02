@@ -195,7 +195,10 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
       if (e.annule_le) return a.abonnement.prochaine_echeance;
       if (!String(motif || "").trim()) throw new Error(tr("Dites pourquoi cet encaissement est annulé."));
       Object.assign(e, { annule_le: new Date().toISOString(), annule_motif: motif.trim(), annule_par_nom: utilisateur().nom });
-      if (e.echeance && e.echeance === a.abonnement.prochaine_echeance) a.abonnement.prochaine_echeance = e.echeance_avant;
+      // Comme la base : l'encaissement suivant, parti de cette échéance, hérite de celle d'avant. La liste va du plus récent au plus ancien.
+      const suivant = a.encaissements.slice(0, a.encaissements.indexOf(e)).reverse().find((x) => !x.annule_le && x.echeance);
+      if (e.echeance && suivant && suivant.echeance_avant === e.echeance) suivant.echeance_avant = e.echeance_avant;
+      else if (e.echeance && e.echeance === a.abonnement.prochaine_echeance) a.abonnement.prochaine_echeance = e.echeance_avant;
       noter(a, "encaissement_annule", { motif: motif.trim(), details: { id, montant: e.montant, devise: e.devise, echeance: a.abonnement.prochaine_echeance } });
       sauve();
       return a.abonnement.prochaine_echeance;
