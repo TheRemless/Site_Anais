@@ -34,6 +34,7 @@ import { apporteurConfirme, entreprisesSansFiche, lierDossierConversation, nomsA
 import { conversationDansEntreprise } from "../telephone-carte-calc.mjs";
 import { QUESTIONS_RAPIDES, CLE_QUESTION_AGENT, QUESTION_MAX, demandeAOuvrir, questionBoiteAOuvrir, questionsProposees } from "../whatsapp-relie-calc.mjs";
 import { cartesVouchers } from "./agent-cartes-voucher.mjs";
+import { signatureCarteVouchers } from "../agent-cartes-voucher-calc.mjs";
 import { ligneSouvenir } from "./agent-souvenir.mjs";
 import { CAPACITE_SOUVENIR } from "../agent-memoire.mjs";
 import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
@@ -907,10 +908,7 @@ export async function vueAgent(idOuvert = "") {
     if (it.genre === "personne") return [i === 0 && conv && conv.whatsapp_conversation_id ? `wa:${conv ? titreDe(conv) : ""}` : "", it.auteur || "", nomWaLiee()].join("|");
     if (it.genre === "pieces") return it.auteur || "";
     // Une carte de vouchers : la version et la langue des réservations citées (V3). Changer la langue dans la fenêtre d'envoi refait l'image de la carte.
-    if (it.genre === "vouchers") {
-      const cite = JSON.stringify(it.vouchers || "");
-      return (etat.brut.reservations || []).filter((r) => cite.includes(r.id)).map((r) => `${r.id}:${r.updated_at || ""}:${(r.details || {}).langue_voucher || ""}`).join(",");
-    }
+    if (it.genre === "vouchers") return signatureCarteVouchers(it.vouchers, etat.brut.reservations);
     return "";
   }
   function noeudDe(it, i, cle) {

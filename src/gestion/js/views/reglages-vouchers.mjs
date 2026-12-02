@@ -5,13 +5,15 @@ import { h, champ } from "../ui.mjs";
 import { etat } from "../etat.mjs";
 import { tr, N_, langueActive } from "../i18n.mjs";
 import { libelleLicence, responsableDe, voyelle } from "../noms-calc.mjs";
-import { GROUPES_VOUCHER, GROUPES_BOOKING, GROUPES_BOOKING_SECRET, GROUPE_FIN, LANGUES_VOUCHER, TABLES, cleReglageTextes, textesAEnregistrer, textesVoucher } from "../textes-voucher.mjs";
+import { GROUPES_VOUCHER, GROUPES_BOOKING, GROUPES_BOOKING_SECRET, GROUPE_FIN, LANGUES_VOUCHER, TABLES, cleReglageTextes, textesAEnregistrer, textesVoucher, textesSeulementEn } from "../textes-voucher.mjs";
 import { definirLangueApercu } from "./voucher.mjs";
 
 // Secret (18.11.2026) : sa Booking confirmation des transferts payés au chauffeur reprend le titre et les rubriques de celle de Taxi (sans
 // « (all fees included) », que son modèle n'imprime pas) et a ses propres textes.
 const groupesBookingSecret = () => [
   { titre: N_("Booking confirmation : titre et rubriques"), cles: GROUPES_BOOKING[0].cles.filter(([k]) => k !== "b_tous_frais") },
+  // La phrase de paiement du message qui accompagne la Booking confirmation de Secret (le message français livré l'utilise aussi).
+  { titre: N_("Message sous la Booking confirmation"), cles: GROUPES_BOOKING[1].cles.filter(([k]) => k === "m_paiement") },
   ...GROUPES_BOOKING_SECRET,
 ];
 import { chauffeurAChoisir, partenaireDeTaxi } from "../voucher-rapide-calc.mjs";
@@ -84,6 +86,7 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
     el.addEventListener("input", () => {
       r.voucher[cleReglageTextes(langueEdition)] = textesAEnregistrer({ ...textesDe(langueEdition), [cle]: el.value }, langueEdition);
       retour.hidden = !(r.voucher[cleReglageTextes(langueEdition)] || {})[cle];
+      majAlerteEn();
       marque();
     });
     retour.addEventListener("click", () => {
@@ -91,6 +94,25 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
       el.dispatchEvent(new Event("input"));
     });
     return h("div", { class: "champ" }, h("label", { for: id }, defaut), el, retour);
+  };
+  // Les textes personnalisés en anglais sans français : dits ici, avec le choix de les saisir en français ou de les reprendre tels quels.
+  const alerteEn = h("div", { class: "bandeau-info", role: "status", id: "vt-seulement-en" });
+  const majAlerteEn = () => {
+    const liste = textesSeulementEn(r, langueEdition, taxi ? true : null);
+    alerteEn.hidden = !liste.length;
+    alerteEn.replaceChildren(
+      ...(liste.length ? [h("p", null, tr("Ces textes sont personnalisés en anglais et n'existent pas en français : le voucher français imprime à leur place le texte livré, qui peut dire autre chose."))] : []),
+      ...liste.map(({ cle, texte }) =>
+        h(
+          "p",
+          { class: "ligne-seulement-en" },
+          h("strong", null, `${TABLES[langueEdition][cle] || cle}`),
+          h("span", null, ` ${tr("Anglais :")} « ${texte} » `),
+          h("button", { type: "button", class: "lien", onclick: () => ((document.getElementById(`vt-${cle}`) || {}).value = texte, document.getElementById(`vt-${cle}`) && document.getElementById(`vt-${cle}`).dispatchEvent(new Event("input"))) }, tr("Reprendre tel quel")),
+          h("button", { type: "button", class: "lien", onclick: () => { const el = document.getElementById(`vt-${cle}`); if (el) { const d = el.closest("details"); if (d) d.open = true; el.scrollIntoView({ block: "center" }); el.focus(); } } }, tr("Saisir le français"))
+        )
+      )
+    );
   };
   const groupesDe = (groupes) => (langueEdition === "en" ? groupes : [...groupes, ...(taxi ? [] : [GROUPE_FIN])]);
   const blocGroupes = h("div", null);
@@ -110,13 +132,15 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
       definirLangueApercu(choix.value);
       dessinerGroupes(groupes);
       majAide();
+      majAlerteEn();
       // L'aperçu à droite se redessine dans cette langue sans compter comme une modification des réglages.
       if (choixApercuVoucher && choixApercuVoucher.dispatchEvent) choixApercuVoucher.dispatchEvent(new Event("change", { bubbles: true }));
     });
     definirLangueApercu(langueEdition);
     dessinerGroupes(groupes);
     majAide();
-    return h("fieldset", null, h("legend", null, taxi ? tr("Textes de la Booking confirmation") : tr("Textes du voucher")), champ(tr("Langue des textes"), choix), aide, blocGroupes);
+    majAlerteEn();
+    return h("fieldset", null, h("legend", null, taxi ? tr("Textes de la Booking confirmation") : tr("Textes du voucher")), champ(tr("Langue des textes"), choix), aide, alerteEn, blocGroupes);
   };
 
   const entete = h(

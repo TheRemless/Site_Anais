@@ -90,11 +90,21 @@ function envoyerConversation(v, fichier) {
     origine: etat.entiteId,
     changer: changerSansNaviguer,
     charger: modules,
-    ouvrir: ([{ vouchersDuDossier }, { messageClientVoucher }, , { conversationPourVoucher, confirmerVoucherWhatsApp }], revenir) => {
+    ouvrir: ([{ vouchersDuDossier }, { messageClientVoucher, imageVoucher }, , { conversationPourVoucher, confirmerVoucherWhatsApp }], revenir) => {
       const x = vouchersDuDossier(v.r.dossier_id).find((y) => y.reservation.id === v.r.id);
       const conversation = x ? conversationPourVoucher(x) : null;
       if (!conversation) return void toast(tr("La conversation WhatsApp du client n'est plus disponible : utilisez l'envoi habituel."), true), false;
-      confirmerVoucherWhatsApp(x, { conversation, fichier, legende: messageClientVoucher(x), avantNavigation: revenir });
+      // L'image et la légende partent de la même lecture du voucher (V3) : si la langue ou le contenu a changé depuis que la carte a fait son image, l'image se
+      // refait ici, à la source, avant d'être jointe à la légende d'aujourd'hui.
+      const dossier = etat.db.dossiers.find((d) => d.id === v.r.dossier_id) || v.dossier || {};
+      const client = etat.db.clients.find((c) => c.id === dossier.client_id) || v.client || {};
+      const frais = cleImage({ reservation: x.reservation, client, dossier, reglages: etat.db.reglages });
+      const legende = messageClientVoucher(x);
+      if (frais === v.cle) confirmerVoucherWhatsApp(x, { conversation, fichier, legende, avantNavigation: revenir });
+      else
+        imageVoucher(x)
+          .then((blob) => confirmerVoucherWhatsApp(x, { conversation, fichier: new File([blob], fichier.name, { type: "image/png" }), legende, avantNavigation: revenir }))
+          .catch((err) => toast(tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message }), true));
       return true;
     },
   });

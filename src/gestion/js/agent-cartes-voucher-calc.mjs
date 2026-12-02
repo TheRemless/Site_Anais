@@ -47,3 +47,10 @@ export function cleImage({ reservation: r = {}, client = {}, dossier = {}, regla
   ]);
   return `${r.id || ""}|${fige}|${empreinte(imprime)}`;
 }
+
+// La signature d'une carte de vouchers de l'Assistant (views/agent.mjs) : la version et la langue des réservations qu'elle cite. Tant qu'elle ne change pas, le
+// fil garde le nœud de la carte et son image ; changer la langue du voucher dans la fenêtre d'envoi doit donc la changer (V3, relecture de la PR 447).
+export function signatureCarteVouchers(vouchers, reservations = []) {
+  const cite = JSON.stringify(vouchers || "");
+  return (reservations || []).filter((r) => r && r.id && cite.includes(r.id)).map((r) => `${r.id}:${r.updated_at || ""}:${(r.details || {}).langue_voucher || ""}`).join(",");
+}

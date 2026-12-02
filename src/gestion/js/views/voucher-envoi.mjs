@@ -16,7 +16,7 @@ import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, lang
 import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
-import { textesVoucher, LANGUES_VOUCHER } from "../textes-voucher.mjs";
+import { textesVoucher, LANGUES_VOUCHER, textesSeulementEn } from "../textes-voucher.mjs";
 import { origineLangue, nomLangue, nomFichierLangue } from "../voucher-langue-calc.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { moyen, partageFichiers, partager, enregistrer, copierTexte, copierImage, raccourci, zoneEnvoi } from "./partage.mjs";
@@ -97,6 +97,11 @@ export function replisLangue(x, langue) {
   if (p && catalogue !== langue && sansLibelle) out.push(tr("La prestation « {nom} » n'a pas de libellé en {langue} : le voucher l'imprime dans la langue du catalogue.", { nom: p.libelle, langue: dite(langue) }));
   if (langue !== "en" && p && catalogue !== langue && p.details && (p.details.parc || p.details.horaires || p.details.duree || p.details.bateau)) out.push(tr("Frais de parc, horaires, durée et bateau viennent du catalogue, écrit en {langue} : ils s'impriment tels quels.", { langue: dite(catalogue) }));
   const fiche = partenaireDe(x.reservation.partenaire_id);
+  // Un texte personnalisé en anglais n'a pas de français : le voucher français imprime le texte livré, l'agence le choisit dans Réglages > Vouchers.
+  if (langue !== "en") {
+    const seuls = textesSeulementEn(reglages(), langue, estBookingConfirmation(x.reservation, x.type, reglages()));
+    if (seuls.length) out.push(tr("Ces textes personnalisés en anglais n'existent pas en français : {liste}. Le voucher français imprime le texte livré. À saisir en français ou à reprendre tels quels dans Réglages > Vouchers.", { liste: seuls.map((s) => `« ${s.texte.length > 40 ? `${s.texte.slice(0, 40)}…` : s.texte} »`).join(", ") }));
+  }
   // La consigne de check-in réellement imprimée (passeport ou ordinaire, selon le trajet) : un délai est un fait de la compagnie, jamais une valeur par défaut.
   if (x.type === "billet" && langue !== "en") {
     const consigne = etatConsigne(x, langue);

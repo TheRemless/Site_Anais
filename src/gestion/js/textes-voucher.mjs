@@ -270,6 +270,27 @@ export function textesVoucher(reglages, langue = LANGUE_PAR_DEFAUT, figes = null
   };
 }
 
+// Les textes que l'agence a personnalisés en anglais et qui n'ont pas de français (V3) : l'anglais de Zwald propose par exemple un paiement par Wise avec 3 % de
+// frais (migration 190), le français livré n'en dit rien, car ce sont des faits de l'agence et non du logiciel. Rend [{ cle, texte }] : les textes saisis en
+// anglais (`voucher.textes`, les trois textes de fin de `voucher`, ceux d'avant la migration 190) sans équivalent dans cette langue. `booking` : true pour la
+// Booking confirmation, false pour le voucher, null pour les deux (l'écran des réglages).
+export function textesSeulementEn(reglages, langue, booking = null) {
+  if (langue === LANGUE_PAR_DEFAUT) return [];
+  const v = (reglages && reglages.voucher) || {};
+  const saisis = v.textes || {};
+  const propres = v[cleReglageTextes(langue)] || {};
+  const historique = reglages && avant190(reglages) ? HISTORIQUE_190 : {};
+  const cles = new Set([...(booking === false ? [] : clesDuModele(true)), ...(booking === true ? [] : clesDuModele(false)), ...(booking === false ? [] : ["m_paiement"])]);
+  const plein = (x) => typeof x === "string" && x.trim() !== "";
+  const out = [];
+  for (const cle of cles) {
+    const texte = plein(saisis[cle]) && saisis[cle].trim() !== TABLES.en[cle] ? saisis[cle].trim() : historique[cle] || "";
+    if (texte && !plein(propres[cle])) out.push({ cle, texte });
+  }
+  if (booking !== true) for (const cle of ["merci", "merci_transfert", "note_transfert"]) if (plein(v[cle]) && !plein(propres[cle])) out.push({ cle, texte: v[cle].trim() });
+  return out;
+}
+
 // Ce qui s'enregistre : seulement les textes différents du défaut (un défaut qui change plus tard reste suivi).
 export function textesAEnregistrer(saisis, langue = LANGUE_PAR_DEFAUT) {
   const defauts = TABLES[langue] || TABLES.en;

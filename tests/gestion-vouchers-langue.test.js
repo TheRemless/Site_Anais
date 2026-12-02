@@ -345,7 +345,7 @@ test("R447-16 : l'alerte de consigne suit la consigne réellement imprimée (pas
 
 test("R447-03 : la carte de vouchers de l'Assistant change de signature avec la langue des réservations citées", () => {
   const src = lire("src/gestion/js/views/agent.mjs");
-  assert.match(src, /if \(it\.genre === "vouchers"\) \{[\s\S]{0,400}langue_voucher/, "signature de la carte de vouchers");
+  assert.match(src, /if \(it\.genre === "vouchers"\) return signatureCarteVouchers\(it\.vouchers, etat\.brut\.reservations\)/, "signature de la carte de vouchers");
 });
 
 test("retouches du français : virgule avant « vers », lieu de prise du véhicule, heures écrites d'une seule façon", async () => {
@@ -368,4 +368,41 @@ test("retouches du français : virgule avant « vers », lieu de prise du véhic
   } finally {
     etat.db = avant;
   }
+});
+
+test("R447-17 : un texte personnalisé en anglais sans français est signalé ; Wise et 3 % ne sont jamais dans la table livrée", async () => {
+  const { textesSeulementEn } = await import("../src/gestion/js/textes-voucher.mjs");
+  const { HISTORIQUE_190 } = await import("../src/gestion/js/textes-voucher.mjs");
+  for (const langue of ["en", "fr"]) for (const v of Object.values(TABLES[langue])) assert.ok(!/wise|\d\s?%/i.test(v), `fait de l'agence dans la table livrée : ${v}`);
+  // Zwald : la migration 190 a écrit Wise avec 3 % dans les textes anglais de l'entreprise.
+  const zwald = { ...TAXI, voucher: { textes: { b_paiement_wise: HISTORIQUE_190.b_paiement_wise, m_paiement: HISTORIQUE_190.m_paiement } } };
+  assert.deepEqual(textesSeulementEn(zwald, "fr", true).map((x) => x.cle).sort(), ["b_paiement_wise", "m_paiement"]);
+  assert.ok(textesSeulementEn(zwald, "fr", true).every((x) => /Wise/.test(x.texte)));
+  assert.deepEqual(textesSeulementEn(zwald, "en", true), [], "rien à signaler en anglais");
+  // Le français saisi (ou repris tel quel) fait disparaître l'alerte.
+  const repris = { ...zwald, voucher: { ...zwald.voucher, textes_fr: { b_paiement_wise: "Wise, 3 % de frais.", m_paiement: "Paiement par Wise possible." } } };
+  assert.deepEqual(textesSeulementEn(repris, "fr", true), []);
+  // Les trois textes de fin de Secret et les réglages d'avant la migration 190.
+  const secret = { ...SECRET, voucher: { merci: "Thanks!", note_transfert: "Driver waits." } };
+  assert.deepEqual(textesSeulementEn(secret, "fr", false).map((x) => x.cle).sort(), ["merci", "note_transfert"]);
+  const avant = { fonctionnement: "taxi", voucher: {} };
+  assert.ok(textesSeulementEn(avant, "fr", true).some((x) => x.cle === "m_paiement"), "réglages d'avant la migration 190 : le texte Wise d'alors est signalé");
+});
+
+test("R447-17 : m_paiement est dans la liste affichée chez Secret, et l'alerte est dite aux réglages et à l'envoi", () => {
+  assert.match(lire("src/gestion/js/views/reglages-vouchers.mjs"), /k === "m_paiement"/);
+  assert.match(lire("src/gestion/js/views/reglages-vouchers.mjs"), /textesSeulementEn\(r, langueEdition/);
+  assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /textesSeulementEn\(reglages\(\), langue/);
+});
+
+test("R447-03 : la signature d'une carte de vouchers change avec la langue (la fonction n'existait pas avant), et pas avec une autre réservation", async () => {
+  const { signatureCarteVouchers } = await import("../src/gestion/js/agent-cartes-voucher-calc.mjs");
+  const vouchers = { groupes: [{ lignes: [{ reservation_id: "R1" }] }] };
+  const a = signatureCarteVouchers(vouchers, [{ id: "R1", updated_at: "t1", details: {} }, { id: "R2", updated_at: "t9", details: { langue_voucher: "fr" } }]);
+  const b = signatureCarteVouchers(vouchers, [{ id: "R1", updated_at: "t1", details: { langue_voucher: "fr" } }, { id: "R2", updated_at: "t9", details: { langue_voucher: "fr" } }]);
+  const c = signatureCarteVouchers(vouchers, [{ id: "R1", updated_at: "t1", details: {} }, { id: "R2", updated_at: "t10", details: {} }]);
+  assert.notEqual(a, b, "la langue de la réservation citée change la signature");
+  assert.equal(a, c, "une réservation non citée ne la change pas");
+  assert.match(lire("src/gestion/js/views/agent.mjs"), /signatureCarteVouchers\(it\.vouchers/);
+  assert.match(lire("src/gestion/js/views/agent-cartes-voucher.mjs"), /frais === v\.cle/, "l'image se refait à la source avant l'envoi dans la conversation");
 });
