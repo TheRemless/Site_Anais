@@ -7,7 +7,7 @@ import { prixVenteFige } from "../partenaires-calc.mjs";
 import { totaux, formatMontant, formatDate, aujourdhui, remiseJours, sommePaiements, montantLigne, montantSurPlace, modeReglement, SUR_PLACE, aMarquerEnvoye } from "../calc.mjs";
 import { puceMode } from "./mode-reglement.mjs";
 import { nouvelleLigne, modesPaiement } from "../defauts.mjs";
-import { vide, feuille, pdf, montantRecu } from "./commun.mjs";
+import { vide, feuille, pdf, montantRecu, introuvable } from "./commun.mjs";
 import { ouvrirVersions as ouvrirVersionsDocument } from "./versions.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
 import { envoyerDocument, sansImpression, refuserSansPrix } from "./document-envoi.mjs";
@@ -35,7 +35,7 @@ export async function editeur(id) {
 
 function editeurVue(id) {
   const source = etat.db.documents.find((d) => d.id === id);
-  if (!source) return vide(tr("Document introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
+  if (!source) return introuvable(tr("Document introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   const doc = structuredClone(source);
   // La synchronisation avec les autres personnes ne doit pas retirer ce document de la mémoire pendant qu'on l'édite.
   etat.documentsOuverts.add(id);

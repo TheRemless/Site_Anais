@@ -112,3 +112,15 @@ test("FI-04 : repères de la coque, titre focalisé après navigation, annonce d
   assert.deepEqual(descripteurFocus({ rang: 0 }), { rang: 0 });
   assert.equal(descripteurFocus({}), null);
 });
+
+const lire = (f) => fs.readFileSync(`src/gestion/js/${f}`, "utf8");
+test("R403-01 : seule une fiche marquée introuvable ramène à l'accueil ; client en nom seul et accès réservé restent", () => {
+  assert.match(app, /if \(noeud && noeud\.dataset && noeud\.dataset\.introuvable !== undefined\) \{/);
+  assert.doesNotMatch(app, /classList\.contains\("vide"\) && !\(noeud\.dataset && noeud\.dataset\.titre\)/);
+  assert.match(lire("views/commun.mjs"), /export function introuvable\(titre, texte, action\) \{\n  const n = vide\(titre, texte, action\);\n  n\.dataset\.introuvable = "";/);
+  const marques = { "views/dossier.mjs": ["Dossier introuvable"], "views/clients.mjs": ["Client introuvable"], "views/editeur.mjs": ["Document introuvable"], "views/partenaires.mjs": ["Partenaire introuvable"], "views/reservation-rappel.mjs": ["Réservation introuvable"], "views/salaires.mjs": ["Salarié introuvable", "Fiche introuvable"] };
+  for (const [f, titres] of Object.entries(marques)) for (const t of titres) assert.match(lire(f), new RegExp(`return introuvable\\(tr\\("${t}"\\)`), `${f} : ${t}`);
+  // Client dont la fiche est dans une autre entreprise : son écran explicatif, jamais marqué introuvable.
+  assert.match(lire("views/clients.mjs"), /if \(client\.nom_seul\) return vide\(nomClient\(client\)/);
+  for (const f of ["views/salaires.mjs", "views/analyses.mjs"]) assert.doesNotMatch(lire(f), /introuvable\(tr\("Accès réservé"\)/, f);
+});

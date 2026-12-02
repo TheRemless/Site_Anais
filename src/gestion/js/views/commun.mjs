@@ -24,6 +24,13 @@ export function pastille(code) {
 export function vide(titre, texte, action) {
   return h("div", { class: "vide" }, h("h2", null, titre), h("p", null, texte), action || null);
 }
+// Fiche introuvable (identifiant supprimé, faux ou d'une autre entreprise) : le même état vide, marqué data-introuvable. La coque
+// (app.mjs) le remplace par l'accueil et une ligne qui le dit ; un état vide sans cette marque (accès réservé, client en nom seul) reste.
+export function introuvable(titre, texte, action) {
+  const n = vide(titre, texte, action);
+  n.dataset.introuvable = "";
+  return n;
+}
 
 // « HM20261028 Thaïlande · novembre 2026 » : la référence puis l'intitulé, sans répéter le pays que la référence porte déjà.
 export function sousTitreDossier(d) {

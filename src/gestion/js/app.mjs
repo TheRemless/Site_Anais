@@ -1116,9 +1116,10 @@ async function afficher() {
     await patienter(reste);
     if (moi !== rendu) return;
   }
-  // Fiche introuvable (identifiant supprimé, faux ou d'une autre entreprise) : l'écran rend son état vide « … introuvable » ; la coque
-  // le remplace par l'accueil et une ligne qui le dit (FI-16), comme pour un écran fermé.
-  if (hash.match(re).slice(1).some(Boolean) && noeud && noeud.classList && noeud.classList.contains("vide") && !(noeud.dataset && noeud.dataset.titre)) {
+  // Fiche introuvable (identifiant supprimé, faux ou d'une autre entreprise) : l'écran rend son état vide marqué data-introuvable
+  // (introuvable(), views/commun.mjs) ; la coque le remplace par l'accueil et une ligne qui le dit (FI-16). Un autre état vide (accès
+  // réservé, client en nom seul) reste à l'écran (relecture R403-01).
+  if (noeud && noeud.dataset && noeud.dataset.introuvable !== undefined) {
     const titre = noeud.querySelector("h2, h1");
     return void fermerAdresse(messageIntrouvable(titre ? titre.textContent : tr("Fiche introuvable")));
   }
