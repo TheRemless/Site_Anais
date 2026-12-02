@@ -5,6 +5,7 @@
 import { tr } from "./i18n.mjs";
 import { lireReleve, controlerReleve, empreinteMouvement, bloquants, masquerCompte, resumeReleve, moisPrecedent } from "./banque-releve.mjs";
 import { grilleDemo } from "./banque-demo.mjs";
+import { attenduFiche } from "./banque-fiches.mjs";
 
 export const TABLES_BANQUE = ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions", "banque_categories", "banque_depenses", "banque_contreparties"];
 
@@ -79,10 +80,18 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     if (["paiement", "commission", "net"].includes(r.cible) && r.cible_id) {
       const val = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
       const n = r.cible === "paiement" ? null : (d().reservations_nets || []).find((x) => x.id === r.cible_id);
-      const total = r.cible === "paiement" ? val(((d().paiements || []).find((x) => x.id === r.cible_id) || {}).montant) : !n ? null : r.cible === "net" ? val(n.net_paye) ?? val(n.net_prevu) : val(n.commission_recue) ?? val(n.commission_prevue);
+      const pai = r.cible === "paiement" ? (d().paiements || []).find((x) => x.id === r.cible_id) : null;
+      const total = r.cible === "paiement" ? val((pai || {}).montant) : attenduFiche(r.cible, n);
       const deja = d().banque_rapprochements.filter((x) => x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide" && x.id !== r.id).reduce((t, x) => t + c2(x.montant), 0);
+      if (total !== null && !deja && c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Ce montant dépasse celui de la fiche"));
       if (total !== null && deja + c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
       const e = r.cible === "paiement" ? ((d().paiements || []).find((x) => x.id === r.cible_id) || {}).entite_id : (n || {}).entite_id;
+      // La devise, comme la base (migration 217) : celle du document du dossier pour un paiement, sinon celle de l'entreprise.
+      const docs = pai ? (d().documents || []).filter((x) => x.dossier_id === pai.dossier_id) : [];
+      const doc = docs.find((x) => x.type === "facture") || docs.find((x) => x.type === "devis");
+      const fiche = String((doc && (doc.contenu || {}).devise) || ((d().reglages || {})[e] || {}).devise || "").toUpperCase();
+      const duCompte = String((d().banque_comptes.find((c) => c.id === m.compte_id) || {}).devise || "").toUpperCase();
+      if (fiche && duCompte && fiche !== duCompte) throw new Error(tr("Cette fiche est dans une autre devise que le compte"));
       if (e) r.cible_entite_id = e;
     }
     if (r.cible === "depense" && r.cible_id) {

@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
  "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439).",
+=======
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026 (05:42 UTC), master 0381b6ad : 217 (Banque, PR 436).",
+>>>>>>> origin/master
  "numeros": [
   2,
   3,
@@ -142,6 +146,7 @@
   214,
   215,
   216,
+<<<<<<< HEAD
   230,
   231,
   233,
@@ -149,6 +154,9 @@
   240,
   241,
   242
+=======
+  217
+>>>>>>> origin/master
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -379,11 +387,16 @@
   "retour-234-whatsapp-sans-slug.sql": "e6ec82af4a7f6a767135344ac866cabe3da86cedfbb6f059d468b629ff706e78",
   "migration-216-banque-natures.sql": "3b23c1bbd809a4760071c128ab1f6ac78d44d1af8ee4441dd2942edafddd44c9",
   "retour-216-banque-natures.sql": "9fa71c1111d9cc29facd60c20d799df1e5a490a44951ec71f1e27fc6c41409ce",
+<<<<<<< HEAD
   "migration-240-profils-adresse.sql": "f14d5c219ea7967fc55c4a9523a2c871138a00e47b0e0aab3ff5356402a4d2c6",
   "retour-240-profils-adresse.sql": "0068ace3501dce6ae3733917c2974b613b2764fb2258136f1a37b2958b0367ff",
   "migration-241-nets-par-entreprise.sql": "447add20064221d58106bf44a0bea483461445df5997c4d5670414c8d3665b48",
   "retour-241-nets-par-entreprise.sql": "2c2aa10a5a12157c096f12676bcf4450032f00483e25e984aad716956de8a380",
   "migration-242-profils-journal.sql": "b5313d7078ebe76158ae8d346d3da19a114350fadedd6ec993d9c4171ed4120d",
   "retour-242-profils-journal.sql": "ddd2d9c9d27e0c3598e3cf9b1f21c3875993bd11c2a58e4bf5f72643e69ed63a"
+=======
+  "migration-217-banque-plafonds.sql": "43cdefbb92a0c65482d79953ced01bda4d0cf0a5b2631d406e0a978810f6f1a2",
+  "retour-217-banque-plafonds.sql": "035d77285722435b06f8942e938280c7684a88d4237dc097ec2d2f9e9ee5715b"
+>>>>>>> origin/master
  }
 }
