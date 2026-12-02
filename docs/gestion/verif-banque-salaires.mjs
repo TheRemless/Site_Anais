@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-salaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, lot, avecRejeu, retoursApres } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, lot, avecRejeu, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -402,6 +402,7 @@ await db.exec("drop function essai_ecriture(boolean, text)");
 // ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
 // Ce que la règle interdit (rejouer une migration appliquée), essayé exprès en fin de contrôle : même alors, aucun salaire ne fuit. La 216
 // repasse ensuite, comme le dit son en-tête (« rejouer la 206 ou la 213 après celle-ci remettrait leurs versions ; rejouer alors la 216 »).
+horsEtatFinal("rejeu de la 200 à la 206 et de la 213, interdit en production, essayé exprès : aucun salaire ne fuit ; puis retour de la 213", 7);
 for (const f of lot(migrations, "migration-200-banque-option-droits.sql", "migration-206-banque-fonctions.sql")) await db.exec(lire(f));
 ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "200 à 206 rejouées : les politiques restrictives tiennent");
 await db.exec(lire(MASQUE));

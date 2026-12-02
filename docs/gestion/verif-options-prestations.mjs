@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-options-prestations.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -116,6 +116,7 @@ ok(orpheline.option_de.length === 0 && orpheline.actif === false, "son dernier s
 // Écritures concurrentes : le service visé est verrouillé par le contrôle (for share).
 ok(/for share/.test(lire(MIG)), "le contrôle verrouille les services visés");
 
+horsEtatFinal("retour de la 241 puis de la 130", 1);
 await db.exec(suite("retour") + lire("retour-130-options-prestations.sql"));
 ok(!(await un("select count(*)::int n from information_schema.columns where table_name = 'prestations' and column_name = 'option_de'")).n, "retour : la colonne et les contrôles sont retirés");
 await db.exec(lire(MIG) + suite("migration"));

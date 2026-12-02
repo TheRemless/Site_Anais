@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-type-contact.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -208,6 +208,7 @@ ok(!!err, "des décisions qui ne sont pas un objet sont refusées");
 // ---- Retour en arrière --------------------------------------------------------------------------------------------------------------
 // Règle des retours (exploitation.md) : ceux des migrations d'après la 110 d'abord, dans l'ordre inverse des numéros, puis le sien.
 const RETOURS_APRES = APRES110.map((f) => f.replace("migration-", "retour-")).filter((f) => fs.existsSync(W + f)).reverse();
+horsEtatFinal("retours de toutes les migrations suivantes puis de la 110", 6);
 for (const f of RETOURS_APRES) await db.exec(lire(f));
 await db.exec(lire("retour-110-whatsapp-type-contact.sql"));
 ok(!(await un("select 1 x from information_schema.columns where table_name = 'whatsapp_conversations' and column_name in ('type_source', 'type_avis', 'type_signaux')")), "retour : les trois colonnes sont parties");

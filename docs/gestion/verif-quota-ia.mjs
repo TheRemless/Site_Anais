@@ -10,7 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-quota-ia.mjs        (MATRICE=<fichier.md> écrit la matrice en Markdown)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 const W = process.env.GESTION_SQL || "./";
@@ -98,6 +98,7 @@ ok((await un("select count(*)::int n from quotas_journal where organisation_id =
 ok((await un("select count(*)::int n from assistant_journal where organisation_id is null")).n === 0, "chaque ligne du journal porte son organisation");
 
 // Retour arrière rejoué deux fois : tout redevient comme avant, au caractère près ; puis la 231 repasse.
+horsEtatFinal("retour arrière et rejeu de la migration 231", 1);
 for (let i = 0; i < 2; i++) await db.exec(lire(R231));
 const apresRetour = await photo();
 ok(JSON.stringify(apresRetour) === JSON.stringify(avant), "retour rejoué deux fois : fonctions, politiques, colonnes, droits et déclencheurs du journal identiques à avant");

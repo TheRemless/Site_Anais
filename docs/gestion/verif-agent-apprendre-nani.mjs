@@ -10,7 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-apprendre-nani.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -217,6 +217,7 @@ await db.exec("alter table agent_apprentissages enable trigger noter_agent_appre
 ok(!r.ok, "une ligne « whatsapp » sans conversation est refusée par la contrainte");
 
 console.log("== Retour en arrière ==");
+horsEtatFinal("retour arrière et rejeu de la migration 74", 7);
 await db.exec(lire("retour-74-apprentissages-nani.sql"));
 const n = await un("select count(*) filter (where user_id is null)::int n, count(*) filter (where genre in ('retour', 'remarque'))::int g, count(*)::int t from agent_apprentissages");
 ok(n.n === 0 && n.g === 0 && n.t === 5, "retour : les lignes de la fonction et des nouveaux genres sont effacées, les corrections de l'outil restent");

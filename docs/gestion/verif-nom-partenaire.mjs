@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-nom-partenaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -129,6 +129,7 @@ await regler(ent.taxi, { responsable: { nom_partenaire: "" } });
 await db.exec(lire(MIG));
 ok((await valeur(ent.taxi)).responsable.nom_partenaire === "" && (await acces(u.a)).rows[0].destinataire === "", "rejouée : une valeur vidée à la main n'est pas remplacée");
 await regler(ent.taxi, { responsable: { nom_partenaire: "Nom choisi test" } });
+horsEtatFinal("retour de la 166, rejeu de la 115 et de la 166", 5);
 await db.exec(lire(RETOUR));
 r = await acces(u.a);
 ok(r.ok && r.rows.length === 1 && Object.keys(r.rows[0]).join() === "partenaire,contact,entreprise,devise", "retour : la fonction de la 115");

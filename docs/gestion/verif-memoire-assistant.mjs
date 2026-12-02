@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-memoire-assistant.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -331,6 +331,7 @@ ok(Number((await un("select count(*) n from agent_memoire where client_id = $1",
 
 console.log("== Rejeu et retour ==");
 const avant = Number((await un("select count(*) n from agent_memoire")).n);
+horsEtatFinal("retour arrière et rejeu de la migration 186", 3);
 await db.exec(lire(MIG));
 ok(Number((await un("select count(*) n from agent_memoire")).n) === avant, "rejouée sur une base remplie, la migration ne touche aucune ligne");
 await db.exec(lire("retour-186-memoire-assistant.sql"));

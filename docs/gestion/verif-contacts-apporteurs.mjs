@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-contacts-apporteurs.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, avecRejeu, retoursApres, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, avecRejeu, retoursApres, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -172,6 +172,7 @@ const classer = async (base) => {
   } catch (e) { return `erreur : ${e.message}`; }
 };
 // retour-68 seul, sur une copie de la base : ce que la règle interdit, et pourquoi.
+horsEtatFinal("retour-68 joué seul, ce que la règle des retours interdit, puis retours dans l'ordre jusqu'à la 68", 3);
 {
   const seul = new PGlite({ loadDataDir: await db.dumpDataDir() });
   await seul.exec(lire("retour-68-contacts-apporteurs.sql"));

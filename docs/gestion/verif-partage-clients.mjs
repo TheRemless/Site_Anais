@@ -8,7 +8,7 @@
 //   cp <repo>/docs/gestion/verif-partage-clients.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-partage-clients.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -264,6 +264,7 @@ ok(retourBloque, "le retour refuse tant que des dossiers utilisent une fiche d'u
 await db.exec("rollback;").catch(() => {});
 ok((await un("select count(*)::int n from partages_clients")).n === 4, "et ne touche à rien (les quatre partages de Zwald depuis la migration 63)");
 await db.exec("delete from dossiers d using clients c where c.id = d.client_id and c.entite_id <> d.entite_id");
+horsEtatFinal("retour arrière et rejeu de la migration 46", 4);
 await db.exec(lire("retour-46-partage-clients.sql"));
 const fk2 = (await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conrelid = 'dossiers'::regclass and contype = 'f' and pg_get_constraintdef(oid) like '%clients%'")).rows.map((r) => r.d);
 ok(fk2.length === 1 && /\(client_id, entite_id\)/.test(fk2[0]), "le retour remet la clé à deux colonnes");

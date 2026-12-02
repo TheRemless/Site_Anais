@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-comptes.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
@@ -318,6 +318,7 @@ r = await essaie("authenticated", u.editeur, "select whatsapp_regler_compte($1, 
 ok(!r.ok, "R400-03 : une entreprise d'un autre compte (ou d'une autre organisation) est refusée, jamais avalée");
 
 // ---- 7. Retours rejoués deux fois -------------------------------------------------------------------------------------------------
+horsEtatFinal("retours 234 puis 233 rejoués deux fois, et garde de la 234", 2);
 for (const f of ["retour-234-whatsapp-sans-slug.sql", "retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-233-whatsapp-comptes.sql"]) await db.exec(lire(f));
 ok((await un("select to_regclass('whatsapp_comptes') c, to_regprocedure('entites_whatsapp(uuid)') f")).c === null, "retours 234 puis 233, chacun deux fois : tables et fonctions retirées");
 await db.exec(lire("migration-233-whatsapp-comptes.sql"));

@@ -12,7 +12,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-216.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu, autour, retoursApres } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -163,6 +163,7 @@ ok((await err(lecteur)).libelle === "", "« banque.voir » seul ne lit pas le li
 
 // ---- Retour -------------------------------------------------------------------------------------------------------------------------
 // Règle des retours (exploitation.md) : ceux des migrations suivantes d'abord, dans l'ordre inverse.
+horsEtatFinal("retours des migrations suivantes puis de la 216, avec son refus", 5);
 for (const f of retoursApres(migrations, M216)) await db.exec(lire(f));
 let refus = null;
 try { await db.exec(lire(R216)); } catch (e) { refus = e.message; await db.exec("rollback"); }
