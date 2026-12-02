@@ -93,7 +93,8 @@ test("FI-09 et textes anglais : chaque clé neuve est traduite, « Entrée » de
   assert.match(app, /" ", tr\("choisir"\)\), h\("span", null, h\("kbd", null, tr\("Entrée"\)\), " ", tr\("ouvrir"\)\), h\("span", null, h\("kbd", null, tr\("Échap"\)\), " ", tr\("fermer"\)\)/);
   assert.doesNotMatch(app, /" (choisir|ouvrir|fermer)"\)/);
   const en = fs.readFileSync("src/gestion/js/i18n-en.mjs", "utf8");
-  assert.match(en.trim().split("\n").pop(), /i18n-en-coque\.mjs/);
+  // La ligne du lot, n'importe où dans le fichier, une seule fois (R403-03 : d'autres lots ajoutent leur ligne après).
+  assert.equal(en.split("\n").filter((l) => /from "\.\/i18n-en-coque\.mjs"/.test(l)).length, 1);
 });
 
 test("FI-04 : repères de la coque, titre focalisé après navigation, annonce de repli, focus d'origine au retour", () => {
