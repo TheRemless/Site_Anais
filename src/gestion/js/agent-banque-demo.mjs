@@ -90,7 +90,7 @@ export function entreeBanqueDemo(texte, aujourdhui) {
   const t = String(texte || "");
   const jour = jourDemande(t, aujourdhui);
   const montant = montantDemande(t);
-  const sens = /(?:re[çc]u|entr[ée]e|encaiss|virement de|vers nous)/i.test(t) && !/(?:pay[ée]|sortie|vers le partenaire)/i.test(t) ? "entree" : /(?:pay[ée] [àa]|sortie|d[ée]bit|sorti)/i.test(t) ? "sortie" : "";
+  const sens = /(?:re[çc]u|entr[ée]e|encaiss|vers nous)/i.test(t) && !/(?:pay[ée]|sortie|vers le partenaire)/i.test(t) ? "entree" : /(?:pay[ée] [àa]|sortie|d[ée]bit|sorti)/i.test(t) ? "sortie" : "";
   if (/net/i.test(t) && /(?:non pay|pas pay|pas not[ée]|sorti|alors que|sur le relev)/i.test(t) && !montant) return { nom: "banque_nets_sortis", entree: { tout: false, recherche: "" } };
   if (/(?:quelles?|autres?|quel) (?:commissions?|fiches?)|fiches? (?:possibles?|qu)/i.test(t) && (montant || jour)) return { nom: "banque_fiches_possibles", entree: { mouvement: "", sorte: /net/i.test(t) ? "net" : "commission", montant, date: jour, recherche: "" } };
   const ref = (/\bM-[0-9a-f]{8}\b/i.exec(t) || [])[0];

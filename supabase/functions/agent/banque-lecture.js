@@ -121,7 +121,7 @@ export const prefixeMouvement = (ref) => {
   return m ? m[1].toLowerCase() : null;
 };
 const commence = (id, p) => String(id || "").replace(/-/g, "").toLowerCase().startsWith(p);
-const dateValide = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const dateValide = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 // « 20.11.2026 » ou « 2026-11-20 » ; \"\" si vide ; null si illisible.
 export function dateTapee(valeur) {
   const v = String(valeur || "").trim();
@@ -562,9 +562,11 @@ async function fichesPossibles(e, ctx) {
 async function netsSortis(e, ctx) {
   const { droits, comptes } = await comptesPermis(ctx);
   if (!comptes.length) return SANS_COMPTE;
-  // La base (banque_nets_sortis, migration 217) revérifie « partenaires.nets » et « dossiers.lire » ; le code ne l'appelle que pour les entreprises
-  // où la personne a « banque.voir » et « partenaires.nets ».
-  const entites = [...new Set(comptes.map((c) => c.entite_id))].filter((id) => droitsDe(droits, id).includes(DROIT_NETS));
+  // La base (banque_nets_sortis, migration 217) revérifie « partenaires.nets » et « dossiers.lire » et compte les virements de n'importe quel
+  // compte de l'organisation sur les nets de l'entreprise demandée : un compte ouvert sous une entreprise paie les nets d'une autre
+  // (décision du 01.12.2026). Le code l'appelle donc pour chaque entreprise de l'organisation où la personne a « partenaires.nets »
+  // (« banque.voir » est déjà établi par les comptes lus ci-dessus), pas seulement celles qui ont un compte.
+  const entites = Object.keys(droits).filter((id) => droitsDe(droits, id).includes(DROIT_NETS));
   if (!entites.length) return { erreur: "droit_nets_manquant", conseil: "Son accès ne montre pas les nets (droit « partenaires.nets ») : rien à lire." };
   const sortis = [];
   for (const id of entites) for (const s of (await ctx.banque.netsSortis(id)) || []) if (s && s.net_id) sortis.push(s);

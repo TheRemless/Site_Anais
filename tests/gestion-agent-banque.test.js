@@ -621,3 +621,26 @@ test("démonstration : l'écran de la démo branche l'outil, avec les droits de 
   assert.match(store, /mois: \(c, p\) => this\.banqueMois\(c, p\)/);
   assert.doesNotMatch(lire("src/gestion/js/agent-banque-demo.mjs"), /banqueRpc|banqueFonction|modifier\(|\.push\(|sauve\(/, "la démo ne touche à aucune écriture");
 });
+
+// ---- Relecture du diff ------------------------------------------------------------------------------------------------------------------
+test("une date impossible (mois 13, jour 45) donne un message clair, jamais une panne", async () => {
+  const ctx = ctxDe(banqueDe());
+  for (const d of ["2026-13-45", "2026-00-10", "2026-11-31"]) {
+    const r = await appeler("banque_mouvements", liste({ du: d }), ctx);
+    assert.equal(r.contenu.erreur, "date_invalide", d);
+    const f = await appeler("banque_fiches_possibles", { mouvement: "", sorte: "net", montant: "1400", date: d, recherche: "" }, ctx);
+    assert.equal(f.contenu.erreur, "date_invalide", d);
+  }
+});
+
+test("nets sortis : le net d'une entreprise sans compte, payé depuis le compte d'une autre, est lu aussi", async () => {
+  const TAXI = id();
+  const netTaxi = { id: id(), entite_id: TAXI, reservation_id: R2.id, net_prevu: 900, net_paye: null, commission_prevue: null, commission_recue: null, commission_recue_le: null };
+  const banque = banqueDe({ droits: { [SECRET]: AVEC_SALAIRES, [TAXI]: ["partenaires.nets", "partenaires.lire", "dossiers.lire"] }, nets: [netTaxi] });
+  const appelees = [];
+  banque.netsSortis = async (entiteId) => (appelees.push(entiteId), entiteId === TAXI ? [{ net_id: netTaxi.id, montant: 900, dernier: "2026-11-22" }] : []);
+  const r = await appeler("banque_nets_sortis", { tout: false, recherche: "" }, ctxDe(banque));
+  assert.ok(appelees.includes(TAXI), "l'entreprise sans compte est interrogée");
+  assert.equal(r.contenu.nets.length, 1);
+  assert.equal(r.contenu.nets[0].sorti_banque, 900);
+});
