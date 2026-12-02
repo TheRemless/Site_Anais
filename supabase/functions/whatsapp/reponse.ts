@@ -28,7 +28,7 @@ import { lireOption } from "../_socle/options.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
-import { ATTENTE_MS, DUREE_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
+import { ATTENTE_MS, DUREE_BOITE_MS, ESSAIS_APPEL_COURT, FIN_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
 import { entitesDuNumero } from "./comptes.js";
 import { paysOrganisation } from "./pays.ts";
@@ -68,7 +68,7 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     }
     const placeTri = decision ? null : await budgetOuvert(db, conv);
     if (!decision && !placeTri) decision = { preparer: false, motif: "limite" };
-    const anthropic = cle ? new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 }) : null;
+    const anthropic = cle ? new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 2 }) : null;
     const appels: { usage: Record<string, unknown>; modele: string }[] = [];
     const j = journalEnCours(db, appels, conv.organisation_id);
     if (!decision) {
@@ -82,7 +82,7 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         // triPour (proposer.js) rend parametresTri avec ces entreprises et ce pays déjà posés.
         const ctxTri = await contexteTri(db, conv);
         const parametresTri = triPour(ctxTri);
-        const m = await anthropic!.messages.create(parametresTri(messages, { aTrier: !conv.entite_id || clientCommun(conv), debut, signaux: conv.type_signaux || null }) as any);
+        const m = await anthropic!.messages.create(parametresTri(messages, { aTrier: !conv.entite_id || clientCommun(conv), debut, signaux: conv.type_signaux || null }) as any, ESSAIS_APPEL_COURT);
         appels.push({ usage: m.usage as unknown as Record<string, unknown>, modele: m.model });
         decision = decisionDepuisReponse(m, { slugs: ctxTri.entreprises.map((e) => e.slug) });
         if (decision.motif === "tri_illisible") console.error("whatsapp : tri illisible", m.stop_reason, (m.usage as { output_tokens?: number })?.output_tokens);
@@ -184,7 +184,7 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   const place = await budgetOuvert(db, lu.conv);
   if (!place) return { erreur: "limite" };
   const t0 = Date.now() + ATTENTE_MS; // pas d'attente ici : tout le temps de la boîte va à la préparation
-  const anthropic = new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 });
+  const anthropic = new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 2 });
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels, lu.conv.organisation_id);
   const tache = preparer(db, lu.conv, lu.messages, dernier.id, t0, { anthropic, appels, j, suggestion, defaut })
@@ -444,6 +444,7 @@ async function preparer(
       appels,
       // tourner() s'arrête DUREE_MAX_MS après `debut` : ce départ fictif l'arrête DUREE_BOITE_MS après l'arrivée du message.
       debut: t0 - (DUREE_MAX_MS - DUREE_BOITE_MS),
+      limiteMur: DUREE_MAX_MS - DUREE_BOITE_MS + FIN_BOITE_MS,
     });
     statut = r.statut;
     refsVues = [...(memo.refs || [])];

@@ -87,6 +87,15 @@ export function estCreditEpuise(err) {
   return /credit balance is too low|purchase credits|billing/i.test(String(err.message || ""));
 }
 
+// Anthropic est en surcharge (HTTP 529, type « overloaded_error », y compris au milieu d'un flux, sans statut HTTP) : à réessayer dans une
+// minute, comme une limite de débit (429). Ce n'est ni une panne de l'outil ni une demande mal formée.
+export function estSurcharge(err) {
+  if (!err || typeof err !== "object") return false;
+  const corps = err.error && typeof err.error === "object" ? err.error : {};
+  const type = err.type || (corps.error && corps.error.type) || corps.type || "";
+  return err.status === 529 || type === "overloaded_error";
+}
+
 // L'organisation éditrice (migration 156, organisation_editrice() en SQL, même règle) : celle du premier compte éditeur actif rattaché à une
 // organisation (profils.plateforme), sinon la plus ancienne organisation. Tant que le budget est commun (lot L9), c'est l'organisation du budget.
 export function organisationEditrice({ profils = [], organisations = [] }) {

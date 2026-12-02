@@ -42,7 +42,7 @@ import {
   verifierFaitsItineraire,
 } from "./itineraire.js";
 import { SCHEMA_BROCHURE, SCHEMA_RELECTURE, controlerAccesBrochure, delaiPasse, demandeCorrection, fusionnerRelecture, lireBrochure, masquerNets, parametresBrochure, promptBrochure, promptRelecture, validerBrochure, verifierExtraction, verifierFichiers } from "./brochure.js";
-import { estCreditEpuise } from "./budget.js";
+import { estCreditEpuise, estSurcharge } from "./budget.js";
 import { depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 
 const USAGES_CONNUS = ["lire", "itineraire", "situer", "repondre_itineraire", "brochure"];
@@ -325,7 +325,7 @@ Deno.serve(async (req) => {
       statut = "credit_epuise";
       reponse = { erreur: "credit_epuise" };
       code = 503;
-    } else if (err instanceof Anthropic.RateLimitError) {
+    } else if (err instanceof Anthropic.RateLimitError || estSurcharge(err)) {
       statut = "occupe";
       reponse = { erreur: "occupe" };
       code = 429;

@@ -27,6 +27,9 @@ export const PLAFOND_WHATSAPP_MOIS_USD = 15;
 // Temps total d'une préparation, attente comprise, sous la limite de 150 s d'une fonction Supabase.
 export const DUREE_BOITE_MS = 75_000;
 // `unifie` : espace unifié Secret et Taxi (les deux catalogues, chaque ligne avec son entreprise).
+// Fin dure d'une préparation : passé ce délai, le flux est coupé même en plein appel (boucle.js, limiteMur), pour que la proposition ne reste
+// jamais « en cours » quand la fonction s'arrête à 150 s. C'est ce qui permet de rappeler l'API après une surcharge.
+export const FIN_BOITE_MS = 110_000;
 export const outilsWhatsapp = ({ unifie = false } = {}) => (unifie ? OUTILS_UNIFIES : OUTILS).filter((o) => OUTILS_WHATSAPP.includes(o.name));
 
 const court = (t, n) => {
@@ -225,6 +228,10 @@ ${lignes || "(aucun texte)"}
 Réponds uniquement par un objet JSON sur une ligne : {"preparer": true|false, "motif": "...", "entreprise": "${[...slugs, "inconnu"].join("|")}", "nom_client": "", "type_contact": "client|partenaire|apporteur|personnel|inconnu", "raison_type": ""}`;
 }
 
+// Une surcharge d'Anthropic (529), une limite de débit (429) ou une coupure dure souvent une seconde : le SDK rappelle deux fois (son délai,
+// ou celui demandé par l'API) avant d'abandonner. Un appel refusé n'est pas facturé. Ces appels courts (99 % sous 4 s sur Haiku, relevé du
+// 02.12.2026) tournent en tâche de fond : le message du client est déjà rangé, rien ne l'attend.
+export const ESSAIS_APPEL_COURT = Object.freeze({ timeout: 15_000, maxRetries: 2 });
 // L'appel du tri par Claude Haiku 5.5. Bug du 20.11.2026 (07:32 UTC) : avec max_tokens à 10, la réflexion adaptative de Haiku 5.5 (active
 // par défaut) a consommé les 10 jetons, le texte est revenu vide et la fonction est sortie sans trace. Ici : réflexion coupée (permis par
 // Haiku 5.5 à l'effort par défaut), effort bas et assez de jetons pour l'objet JSON.

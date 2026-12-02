@@ -148,12 +148,14 @@ Deno.serve(async (req) => {
   }
 
   async function appelerClaude(usage: "banque" | "banque_pdf", parametres: Record<string, unknown>) {
-    const anthropic = new Anthropic({ apiKey: anthropicCle!, timeout: 140_000, maxRetries: 0 });
+    // Deux rappels après une surcharge ou une coupure ; le signal borne le tout (rappels compris) à 140 s, pour que le journal s'écrive et que
+    // la place du quota soit rendue avant la fin de la fonction (150 s).
+    const anthropic = new Anthropic({ apiKey: anthropicCle!, timeout: 140_000, maxRetries: 2 });
     const debut = Date.now();
     let message: any = null;
     let statut = "ok";
     try {
-      const flux = anthropic.beta.messages.stream(parametres as any);
+      const flux = anthropic.beta.messages.stream(parametres as any, { signal: AbortSignal.timeout(140_000) });
       message = await flux.finalMessage();
       const l = lireReponse(message);
       if (!l.ok) statut = l.statut;
