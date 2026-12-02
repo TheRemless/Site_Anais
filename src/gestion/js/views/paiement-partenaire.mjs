@@ -41,6 +41,7 @@ const ERREURS = {
   vide: () => tr("Indiquez le montant payé."),
   nul: () => tr("Le montant doit être plus grand que zéro."),
   trop: () => tr("Le montant dépasse ce qui reste à payer. Corrigez d'abord le net prévu du service."),
+  max: () => tr("50 versements au plus pour un service"),
   date: () => tr("Indiquez la date du paiement."),
   futur: () => tr("La date du paiement ne peut pas être dans le futur."),
   long: () => tr("Référence trop longue ({max} caractères au plus).", { max: NOTE_PAIEMENT_MAX }),

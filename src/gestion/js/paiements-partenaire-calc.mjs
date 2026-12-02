@@ -72,6 +72,8 @@ export function erreurPaiement(lignes, { montant = null, date = "", note = "" } 
     if (!(arrondi(Number(montant)) > 0)) return { champ: "montant", code: "nul" };
     if (arrondi(Number(montant)) > lignes[0].reste) return { champ: "montant", code: "trop" };
   }
+  // 50 versements au plus par service (contrainte de la migration 236, relecture R404-05) : dit ici, pas par le message brut de la base.
+  if (lignes.some((l) => Math.max((l.versements || []).length, l.paye ? 1 : 0) >= VERSEMENTS_MAX)) return { champ: "montant", code: "max" };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return { champ: "date", code: "date" };
   if (ajd && date > ajd) return { champ: "date", code: "futur" };
   if (String(note || "").trim().length > NOTE_PAIEMENT_MAX) return { champ: "note", code: "long" };

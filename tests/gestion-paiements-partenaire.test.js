@@ -152,6 +152,8 @@ test("contrôles : montant vide, nul, date absente ou future, référence trop l
   assert.equal(erreurPaiement(l, { montant: 650, date: "2026-12-02" }, AJD).code, "futur");
   assert.equal(erreurPaiement(l, { montant: 650, date: AJD, note: "x".repeat(NOTE_PAIEMENT_MAX + 1) }, AJD).code, "long");
   assert.equal(erreurPaiement([], { montant: 650, date: AJD }, AJD).code, "rien");
+  const plein = [{ ...l[0], versements: Array.from({ length: 50 }, () => ({ montant: 0.01, lot: "x" })) }];
+  assert.deepEqual(erreurPaiement(plein, { montant: 1, date: AJD }, AJD), { champ: "montant", code: "max" }, "R404-05 : 51e versement refusé à l'écran");
 });
 
 test("plusieurs services d'un coup : chacun est soldé, un seul lot, le total est celui du virement", () => {
