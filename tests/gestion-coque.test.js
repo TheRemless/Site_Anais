@@ -124,3 +124,9 @@ test("R403-01 : seule une fiche marquée introuvable ramène à l'accueil ; clie
   assert.match(lire("views/clients.mjs"), /if \(client\.nom_seul\) return vide\(nomClient\(client\)/);
   for (const f of ["views/salaires.mjs", "views/analyses.mjs"]) assert.doesNotMatch(lire(f), /introuvable\(tr\("Accès réservé"\)/, f);
 });
+
+test("R403-02 : Fiduciaire éteinte ouverte à fiduciaire.gerer seul ; relevés par peutVoirReleves", () => {
+  assert.match(app, /: moduleActif\("fiduciaire"\) && peut\("fiduciaire\.gerer"\);/);
+  assert.doesNotMatch(app.slice(app.indexOf("const fiduciaireRouvrable"), app.indexOf("function decisionEcran")), /reglages\.ecrire/);
+  assert.match(app, /\/\^#\\\/fiduciaire\\\/releves\/\.test\(hash\) \? peutVoirReleves\(peut, \{ voitTout: voitToutDans\(etat\.entiteId\), reglages: etat\.db\.reglages \}\)/);
+});

@@ -21,6 +21,7 @@ import { CLE_RETOUR_ENTITE, entrepriseAAfficher } from "./whatsapp-relie-calc.mj
 import { ATTENTE_WHATSAPP_MS, intervalleRepli, signatureWhatsApp, directCoupe } from "./direct-reprise-calc.mjs";
 import { lireEvenement, planMessages } from "./whatsapp-direct-calc.mjs";
 import { etatBoutonPlus } from "./mobile-calc.mjs";
+import { peutVoirReleves } from "./releves-calc.mjs";
 // Coque (lot du 30.11.2026) : squelette, menu, écrans ouverts par leur adresse, focus au retour.
 import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus } from "./coque-calc.mjs";
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
@@ -940,8 +941,10 @@ function fermerAdresse(message) {
   if (location.hash === "#/" || location.hash === "") return void afficher();
   location.replace("#/");
 }
-// Fiduciaire éteinte : l'écran reste ouvert hors menu à qui peut la rallumer, depuis le lien des Réglages (D10, views/reglages.mjs).
-const fiduciaireRouvrable = () => moduleActif("fiduciaire") && peut("fiduciaire.gerer") && peut("reglages.ecrire");
+// Fiduciaire éteinte (D10, views/reglages.mjs) : l'écran reste ouvert hors menu à qui gère ces factures, pour revoir celles déjà émises
+// ou les rallumer ; les relevés suivent leur propre règle, celle de la base (peutVoirReleves, relecture R403-02).
+const fiduciaireRouvrable = (hash) =>
+  /^#\/fiduciaire\/releves/.test(hash) ? peutVoirReleves(peut, { voitTout: voitToutDans(etat.entiteId), reglages: etat.db.reglages }) : moduleActif("fiduciaire") && peut("fiduciaire.gerer");
 function decisionEcran(cleRoute, hash) {
   const m = moduleDeLAdresse(hash) || moduleDeLEcran(cleRoute);
   return ouvertureEcran({
@@ -952,7 +955,7 @@ function decisionEcran(cleRoute, hash) {
     auMenu: [...document.querySelectorAll(".menu .lien-ecran")].map((a) => a.dataset.cle),
     // Deux écrans hors menu qui expliquent eux-mêmes comment les allumer : Fiduciaire éteinte (D10) et l'Assistant éteint dans les
     // Réglages (« Ouvrir les réglages »), quand l'option est prise.
-    exception: (cleRoute === "fiduciaire" && fiduciaireRouvrable()) || (cleRoute === "agent" && moduleActif("assistant")),
+    exception: (cleRoute === "fiduciaire" && fiduciaireRouvrable(hash)) || (cleRoute === "agent" && moduleActif("assistant")),
     adresseAModule: !!moduleDeLAdresse(hash),
   });
 }
