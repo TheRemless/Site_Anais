@@ -12,7 +12,7 @@ const MEL = "migration-257-mise-en-ligne.sql";
 const RETOUR = "retour-257-mise-en-ligne.sql";
 // Toutes les migrations du dépôt par le chargeur partagé. Tant qu'il n'est pas dans cette branche (PR 420), la 257 seule : elle ne dépend de rien.
 let migrations = null;
-try { migrations = (await import("./verif-migrations.mjs")).migrations(); }
+try { migrations = (await import(new URL("verif-migrations.mjs", import.meta.url).href)).migrations(); }
 catch (err) { if (err.code !== "ERR_MODULE_NOT_FOUND") throw err; }
 const harnais = `
 create role anon; create role authenticated; create role service_role bypassrls;
