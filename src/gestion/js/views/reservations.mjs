@@ -1,5 +1,5 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
-import { messageRefus } from "./paiement-partenaire.mjs";
+import { messageRefus } from "../refus-paiement.mjs";
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";

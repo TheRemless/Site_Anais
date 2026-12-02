@@ -6,8 +6,9 @@ import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, noterSortie, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
-import { prix } from "./partenaires.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, noterSortie, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { prix } from "./prix.mjs";
+import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 export const TITRE_A_PAYER = N_("À payer aux partenaires");
@@ -50,12 +51,7 @@ export const nomMoyenPaiement = (id) => {
 // « Payé le 30.11.2026 · Virement · REF-0001 » : ce qu'on sait d'un paiement fait.
 export const textePaiement = (l) => [l.paye_le ? tr("Payé le {date}", { date: formatDate(l.paye_le) }) : tr("Payé, sans date"), nomMoyenPaiement(l.moyen), l.note].filter(Boolean).join(" · ");
 
-// Un refus de la base (nets_payer, nets_annuler_paiement, gardes de la migration 236) arrive en français : il se dit dans la langue de
-// l'écran. Toute autre erreur garde son message.
-export const messageRefus = (err) => {
-  const refus = refusBase(err && err.message);
-  return refus ? tr(refus) : (err && err.message) || "";
-};
+export { messageRefus };
 
 const ERREURS = {
   rien: () => tr("Rien à payer : tout est déjà réglé ou sans net."),
