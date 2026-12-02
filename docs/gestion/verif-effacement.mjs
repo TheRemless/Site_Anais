@@ -91,7 +91,8 @@ const s3 = await copier(origine);
   const essai = await effacer(s3, { clients: [C(0)] });
   ok(essai.essai === true && /^[0-9a-f]{32}$/.test(essai.jeton || ""), `l'aperçu répond${essai.erreur || essai.refus ? ` : ${JSON.stringify(essai)}` : ` (${Object.keys(essai.efface).length} familles effacées, ${Object.keys(essai.remplace).length} où son nom est retiré, ${essai.fichiers} fichiers)`}`);
   ok(JSON.stringify(await photo(s3)) === JSON.stringify(avant), "l'aperçu n'a rien écrit, dans aucune table");
-  ok(JSON.stringify(essai.reste) === "{}", `le balayage de la base ne trouve plus rien${JSON.stringify(essai.reste) === "{}" ? "" : ` : ${JSON.stringify(essai.reste)}`}`);
+  const net = (b) => JSON.stringify(b.decisions?.laisses) === "{}" && b.mentions_n?.sur === 0;
+  ok(net(essai), `le balayage de la base ne trouve plus rien${net(essai) ? "" : ` : ${JSON.stringify([essai.decisions, essai.mentions])}`}`);
   ok((await effacer(s3, { clients: [C(0)], essai: false })).refus === "perime" && (await effacer(s3, { clients: [C(0)], essai: false, jeton: "0".repeat(32) })).refus === "perime" && JSON.stringify(await photo(s3)) === JSON.stringify(avant), "sans le jeton de l'aperçu, rien ne s'efface");
   const fait = await effacer(s3, { clients: [C(0)], essai: false, jeton: essai.jeton });
   ok(fait.recu && JSON.stringify(fait.efface) === JSON.stringify(essai.efface) && JSON.stringify(fait.remplace) === JSON.stringify(essai.remplace), `l'effacement fait exactement ce que l'aperçu annonçait${fait.recu ? "" : ` : ${JSON.stringify(fait)}`}`);
@@ -200,9 +201,8 @@ console.log("== Refus clairs et cas particuliers ==");
   };
   await refus("dossier en cours : refusé, référence donnée", `update dossiers set date_retour = current_date + 5 where id = '${D(0)}'`, "en_cours", undefined, (r) => r.dossiers[0].ref === "D-A-0");
   await refus("service à venir dans un dossier sans dates : refusé", `update dossiers set date_retour = null, date_depart = null where id = '${D(0)}'; update reservations set date_service = current_date + 1 where dossier_id = '${D(0)}'`, "en_cours");
-  await refus("solde dû : refusé, montant donné", `update dossiers set a_facture = true where id = '${D(0)}'; update dossiers_resume set recu = 400 where dossier_id = '${D(0)}'`, "solde", undefined, (r) => Number(r.dossiers[0].reste) === 600);
-  await refus("remboursement dû : refusé", `update dossiers set annule = true where id = '${D(0)}'; update dossiers_resume set a_rembourser = 50 where dossier_id = '${D(0)}'`, "solde", undefined, (r) => Number(r.dossiers[0].reste) === -50);
-  await refus("accompagnante d'un voyage en cours : refusé", `update dossiers set date_retour = current_date + 5, notes = 'avec Zélie Quartefeuille' where id = '${D(1)}'`, "cite_ailleurs", undefined, (r) => r.dossiers[0] === "D-A-1");
+  await refus("solde dû : refusé, montant donné", `update dossiers set a_facture = true where id = '${D(0)}'; update dossiers_resume set recu = 400 where dossier_id = '${D(0)}'`, "argent", undefined, (r) => r.argent[0].quoi === "solde" && Number(r.argent[0].montant) === 600 && r.argent[0].ref === "D-A-0");
+  await refus("remboursement dû : refusé", `update dossiers set annule = true where id = '${D(0)}'; update dossiers_resume set a_rembourser = 50 where dossier_id = '${D(0)}'`, "argent", undefined, (r) => r.argent[0].quoi === "rembourser" && Number(r.argent[0].montant) === 50);
   await refus("la conversation d'un partenaire ne s'efface pas comme un client", `update whatsapp_conversations set partenaire_id = '${idDe("partenaires", "A", 0)}', type_contact = null where id = '${V(0)}'`, "partenaire", { conversations: [V(0)] }, (r) => r.noms[0] === "Partenaire A0");
   await refus("depuis la conversation, la fiche reliée est proposée", "", "autres_fiches", { conversations: [V(0)] }, (r) => r.fiches.some((x) => x.id === C(0) && x.raisons.includes("conversation")));
   ok((await effacer(origine, { clients: [C(0, "B")] })).code === "42501", "fiche d'une autre agence : introuvable");
@@ -249,7 +249,7 @@ console.log("== Refus clairs et cas particuliers ==");
   const w = await copier(origine);
   await w.exec(`insert into whatsapp_conversations (id, organisation_id, telephone, nom) values ('${uid("A", 7020)}', '${O.A.org}', '+447700900777', 'Ursule Passavant'); insert into whatsapp_messages (conversation_id, sens, origine, type, texte, envoye_le) values ('${uid("A", 7020)}', 'entrant', 'client', 'text', 'Bonjour, Ursule Passavant', now()); insert into taches (id, entite_id, titre) values ('${uid("A", 7021)}', '${O.A.e1}', 'Voir avec Ursule Passavant')`);
   const sansOui = await effacer(w, { conversations: [uid("A", 7020)] });
-  ok(sansOui.candidats?.length === 1 && sansOui.candidats[0].nom === "Ursule Passavant" && sansOui.candidats[0].tables.taches === 1 && sansOui.candidats[0].extraits.some((x) => x.extrait === "Voir avec Ursule Passavant") && !sansOui.cherches.includes("Ursule Passavant"), "un nom de profil WhatsApp ne se cherche pas chez les autres sans un oui : l'aperçu montre la phrase et le nombre");
+  ok(sansOui.candidats?.length === 1 && sansOui.candidats[0].nom === "Ursule Passavant" && sansOui.candidats[0].n === 1 && sansOui.candidats[0].extraits.some((x) => x.extrait === "Voir avec Ursule Passavant") && !sansOui.cherches.includes("Ursule Passavant"), "un nom de profil WhatsApp ne se cherche pas chez les autres sans un oui : l'aperçu montre la phrase et le nombre");
   const bw = await effacerVraiment(w, { conversations: [uid("A", 7020)], noms: ["Ursule Passavant"] });
   ok(bw.recu && bw.efface.whatsapp_conversations === 1 && !Object.values(await photo(w)).flat().some((l) => /passavant|7700900777/i.test(l)), `un contact sans fiche s'efface depuis sa conversation${bw.recu ? "" : ` : ${JSON.stringify(bw)}`}`);
 }
@@ -289,26 +289,32 @@ for (const [nom, valeur] of [["son nom en début de ligne", "Passagers :\nZélie
 }
 {
   const db = await copier(origine);
-  const ecrits = ["passeport_Zelie_Quartefeuille.pdf", "Zélie".normalize("NFD") + " Quartefeuille", "Zélie Marie Quartefeuille", "Zélie Marie-Ange Quartefeuille", "QUARTEFEUILLE/ZELIE MRS", "Quartefeuille, Zélie", "Tél. +44‑7700–900‑123", "Tél. 0044 (0)7700 900123", "wa.me/447700900123", "Zélie Quartefeuille"];
+  const ecrits = ["passeport_Zelie_Quartefeuille.pdf", "Zélie".normalize("NFD") + " Quartefeuille", "QUARTEFEUILLE/ZELIE MRS", "Quartefeuille, Zélie", "Tél. +44‑7700–900‑123", "Tél. 0044 (0)7700 900123", "wa.me/447700900123", "Zélie Quartefeuille"];
   await db.exec(ecrits.map((t, n) => tache(7200 + n, `Voir ${t} demain`)).join("\n"));
-  await db.exec([tache(7220, "Mme Quartefeuille arrive à 9 h"), tache(7221, "Z. Quartefeuille, chambre 4"), tache(7222, "Zélie et Marc Quartefeuille"), tache(7223, "Zélie attend")].join("\n"));
+  await db.exec([tache(7220, "Mme Quartefeuille arrive à 9 h"), tache(7221, "Z. Quartefeuille, chambre 4"), tache(7222, "Zélie et Marc Quartefeuille"), tache(7223, "Zélie attend"), tache(7224, "Zélie Marie Quartefeuille"), tache(7225, "Merci Zélie. Marc Quartefeuille vous rappelle"), tache(7226, "@zeliequartefeuille"), tache(7227, "Scan Quartefeuille2.pdf"), tache(7228, "QUARTE-FEUILLE Zélie")].join("\n"));
   const essai = await effacer(db, { clients: [C(0)] });
-  ok(essai.a_relire?.n === 3 && essai.a_relire.extraits.map((x) => x.extrait).join("|") === "Mme Quartefeuille arrive à 9 h|Z. Quartefeuille, chambre 4|Zélie et Marc Quartefeuille", `le nom de famille seul n'est jamais retiré, toujours compté et montré (${JSON.stringify(essai.a_relire || essai)})`);
-  ok(ecrits.every((t) => essai.extraits.length) && essai.extraits.filter((x) => x.table === "taches").length === 4, "l'aperçu montre des extraits de ce qui change chez les autres");
-  await effacer(db, { clients: [C(0)], essai: false, jeton: essai.jeton });
+  const par = (avis) => essai.mentions.filter((m) => m.avis === avis).map((m) => m.extrait).sort().join(" | ");
+  ok(par("nom_seul") === "Merci Zélie. Marc Quartefeuille vous rappelle | Mme Quartefeuille arrive à 9 h | Scan Quartefeuille2.pdf | Z. Quartefeuille, chambre 4 | Zélie Marie Quartefeuille | Zélie et Marc Quartefeuille" && essai.mentions_n.nom_seul === 6, `le nom de famille seul, ou un autre prénom entre les deux : compté et montré (${par("nom_seul")})`);
+  ok(par("proche") === "@zeliequartefeuille | QUARTE-FEUILLE Zélie" && essai.mentions_n.proche === 2, `le nom collé ou coupé : montré comme sans doute elle (${par("proche")})`);
+  ok(essai.extraits.filter((x) => x.table === "taches").length === 4 && essai.extraits.every((x) => x.cle), "l'aperçu montre des extraits de ce qui change chez les autres");
+  const cle = (n) => `taches:${uid("A", n)}`;
+  const fait = await effacer(db, { clients: [C(0)], essai: false, jeton: essai.jeton, choix: { retirer: [7220, 7224, 7226, 7227, 7228].map(cle) } });
   const restes = [];
   for (const [n, t] of ecrits.entries()) if (!/^Voir (\S+)?\s?(\S*\s)?(\[effacé\])/.test((await titre(db, 7200 + n)) || "") && !/\[effacé\]/.test((await titre(db, 7200 + n)) || "")) restes.push(t);
-  ok(!restes.length && (await titre(db, 7200)) === "Voir passeport_[effacé].pdf demain" && (await titre(db, 7202)) === "Voir [effacé] demain", `tiret bas, accents du Mac, deuxième prénom, tirets longs, barre oblique, espace insécable : nettoyés${restes.length ? `, sauf ${restes.join(" | ")}` : ""}`);
-  ok((await titre(db, 7222)) === "Zélie et Marc Quartefeuille" && (await titre(db, 7223)) === "Zélie attend", "« Zélie et Marc Quartefeuille » et un prénom seul restent");
+  ok(!restes.length && (await titre(db, 7200)) === "Voir passeport_[effacé].pdf demain" && (await titre(db, 7201)) === "Voir [effacé] demain", `tiret bas, accents du Mac, tirets longs, barre oblique, espace insécable : nettoyés${restes.length ? `, sauf ${restes.join(" | ")}` : ""}`);
+  const choisies = []; for (const n of [7220, 7224, 7226, 7227, 7228]) choisies.push(await titre(db, n));
+  ok(fait.recu && fait.decisions.retirees === 5 && fait.decisions.gardees === 3 && choisies.join(" | ") === "Mme [effacé] arrive à 9 h | [effacé] Marie [effacé] | @[effacé] | Scan [effacé]2.pdf | [effacé] [effacé]", `les lignes cochées perdent son nom, le reste de la phrase tient (${choisies.join(" | ")}) ${fait.recu ? "" : JSON.stringify(fait)}`);
+  ok((await titre(db, 7222)) === "Zélie et Marc Quartefeuille" && (await titre(db, 7223)) === "Zélie attend" && (await titre(db, 7221)) === "Z. Quartefeuille, chambre 4" && (await titre(db, 7225)) === "Merci Zélie. Marc Quartefeuille vous rappelle", "les lignes non cochées et un prénom seul ne bougent pas, Marc garde son nom");
+  ok((await q(db, "select perimetre->>'gardees' g, choix from effacements"))[0].g === "3", "le registre retient combien de mentions ont été gardées");
 }
 {
-  // Le contrôle final est une seconde lecture : si la passe rate quelque chose, rien ne s'efface.
+  // Le contrôle final est une seconde lecture : ce que la passe ne sait pas nettoyer est dit avant de confirmer.
   const db = await copier(origine);
   await db.exec("create table public.passagers_vol (id uuid, entite_id uuid, nom_passager text)");
   await db.query("insert into passagers_vol values ($1, $2, 'QUARTEFEUILLE Zélie')", [uid("A", 7300), O.A.e1]);
   const avant = JSON.stringify(await photo(db));
   const r = await effacer(db, { clients: [C(0)] });
-  ok(r.refus === "reste" && r.reste.passagers_vol === 1 && JSON.stringify(await photo(db)) === avant, `une table que la carte ne connaît pas : l'effacement s'arrête, la nomme et n'a rien écrit${r.refus === "reste" ? "" : ` : ${JSON.stringify(r).slice(0, 200)}`}`);
+  ok(r.jeton && r.decisions.laisses.passagers_vol === 1 && JSON.stringify(await photo(db)) === avant, `une table que la carte ne connaît pas : l'aperçu la nomme comme non nettoyée, l'effacement reste possible${r.jeton ? "" : ` : ${JSON.stringify(r).slice(0, 200)}`}`);
   await db.exec("drop table passagers_vol");
   // Le fichier d'un autre dossier : son nom affiché est nettoyé, son adresse ne se récrit pas, et c'est dit.
   await db.exec(`insert into pieces_jointes (entite_id, dossier_id, nom, chemin) values ('${O.A.e1}', '${D(1)}', 'visa_Zelie_Quartefeuille.pdf', '${O.A.e1}/${D(1)}/abc-visa_Zelie_Quartefeuille.pdf')`);
@@ -333,7 +339,7 @@ console.log("== Ce qui n'est pas à elle ne bouge pas ==");
     await db.exec(`insert into whatsapp_conversations (id, organisation_id, telephone, nom) values ('${uid("A", 7500)}', '${O.A.org}', '+447700900666', ${lit(nom)}); ${textes.map((t, n) => tache(7510 + n, t)).join("")} ${pose ? `set session_replication_role = replica; ${pose} set session_replication_role = origin;` : ""}`);
     const essai = await effacer(db, { conversations: [uid("A", 7500)] });
     const b = await effacer(db, { conversations: [uid("A", 7500)], essai: false, jeton: essai.jeton });
-    const propose = pose ? essai.ecartes?.some((x) => x.nom === nom && x.raison === "lieu") && !essai.candidats.length : essai.candidats?.[0]?.nom === nom && essai.candidats[0].extraits[0].extrait === textes[0];
+    const propose = pose ? essai.ecartes?.some((x) => x.nom === nom && x.raison === "lieu") && !essai.candidats.length : essai.candidats?.[0]?.nom === nom && essai.candidats[0].extraits[0].extrait === textes[0] && essai.candidats[0].n === 1;
     ok(b.recu && propose && (await titre(db, 7510)) === textes[0], `profil « ${nom} » : ${pose ? "reconnu comme un lieu" : "proposé avec la phrase qu'il toucherait"}, rien ne change chez les autres${b.recu ? "" : ` : ${JSON.stringify(essai).slice(0, 300)}`}`);
     if (pose) ok((await effacer(db, { conversations: [V(1)], noms: ["Odette Marchandisse", "bonne journée"] })).refus === "autres_fiches", "un mot qui n'est pas proposé par l'aperçu ne s'ajoute pas");
     await db.close();
@@ -381,6 +387,160 @@ console.log("== Une fiche déjà supprimée ==");
   ok(reg.cibles.join() === vieux && !/passavant|ursule|77009/i.test(reg.t), "le registre garde l'ancien identifiant de la fiche, jamais ce qui a été saisi");
 }
 
+// ---------- 5 ter. Argent : état du dossier × corbeille × ancienneté ----------
+console.log("== Aucune pièce d'argent ne part avec la personne ==");
+{
+  const E = O.A.e1, d = D(0), r = idDe("reservations", "A", 0), n = idDe("reservations_nets", "A", 0), doc = idDe("documents", "A", 0);
+  const DEVIS = (lignes) => `update documents set contenu = '${JSON.stringify({ devise: "EUR", voyageurs: ["Zélie Quartefeuille"], lignes })}' where id = '${doc}';`;
+  const L = (unite, plus = {}) => ({ id: "l1", libelle: "Transfert", unite, qte: 1, ...plus });
+  const P_ = (m) => `insert into paiements (entite_id, dossier_id, date, montant, type, moyen, note) values ('${E}', '${d}', '2026-02-10', ${m}, 'acompte', 'virement', 'Zélie Quartefeuille');`;
+  const ACC = `update dossiers set accepte_le = '2026-02-01' where id = '${d}';`;
+  const FACT = (id = 5200, total = 1000) => `insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) values ('${uid("A", id)}', '${E}', '${d}', 'facture', '2026-02-20', '${JSON.stringify({ devise: "EUR", lignes: [L(total)] })}');`;
+  const PLACE = `update reservations set paye_sur_place = true where id = '${r}'; ${DEVIS([L(1000, { paye_sur_place: true })])}`;
+  // [nom, gestes, argent encore ouvert, comptable]
+  const ETATS = [
+    ["accepté, rien payé", ACC, [["solde", 1000]], true],
+    ["accepté, acompte de 300", ACC + P_(300), [["solde", 700]], true],
+    ["soldé", ACC + P_(1000), [], true],
+    ["trop-perçu de 200", ACC + P_(1200), [["rembourser", 200]], true],
+    ["annulé sans frais, 300 à rendre", DEVIS([]) + `update dossiers set annule = true where id = '${d}';` + P_(300), [["rembourser", 300]], true],
+    ["soldé, net de 600 pas payé au partenaire", ACC + P_(1000) + `update reservations_nets set net_prevu = 600 where id = '${n}';`, [["net", 600]], true],
+    ["payé sur place, commission de 200 pas reçue", PLACE + `update reservations_nets set commission_prevue = 200 where id = '${n}';`, [["commission", 200]], true],
+    ["payé sur place, commission reçue", PLACE + `update reservations_nets set commission_prevue = 200, commission_recue = 200, commission_recue_le = '2026-03-20' where id = '${n}';`, [], true],
+    ["1000 par virement et 800 sur place, 300 reçus", ACC + DEVIS([L(1000), { ...L(800, { paye_sur_place: true }), id: "l2" }]) + P_(300), [["solde", 700]], true],
+    ["sans prix de vente, net de 600 dû", DEVIS([]) + `update reservations_nets set net_prevu = 600 where id = '${n}';`, [["net", 600]], true],
+    ["facture émise et soldée", ACC + FACT() + P_(1000), [], true],
+    ["facture supprimée seule, payée", ACC + FACT() + P_(1000) + `delete from documents where id = '${uid("A", 5200)}';`, [], true],
+    ["facture corrigée", ACC + FACT(5200, 900) + `update documents set contenu = '${JSON.stringify({ devise: "EUR", lignes: [L(1000)] })}' where id = '${uid("A", 5200)}';` + P_(1000), [], true],
+    ["net rapproché avec la banque, pas noté payé", `update banque_rapprochements set cible = 'net', cible_id = '${n}', statut = 'valide', libelle = 'Net' where id = '${idDe("banque_rapprochements", "A", 1)}';`, [], true],
+    ["devis jamais suivi", `update reservations set statut = 'a_demander' where dossier_id = '${d}'; update reservations_nets set net_prevu = 600 where id = '${n}';`, [], false],
+  ];
+  // Chaque compte de l'agence, dossiers actifs et corbeille ensemble. Les textes et les noms n'y sont pas.
+  const comptes = async (db) => (await q(db, `with c as (select * from corbeille where entite_id = '${E}'), l as (select k, v from c, jsonb_each(c.liees) e(k, t), jsonb_array_elements(t) v)
+    select (select coalesce(sum(montant), 0) from paiements where entite_id = '${E}') + (select coalesce(sum((v->>'montant')::numeric), 0) from l where k = 'paiements') paiements,
+      (select jsonb_agg(x order by x) from (select (contenu - 'client_fige' - 'voyageurs')::text x from documents where type <> 'devis' and entite_id = '${E}' union all select ((ligne -> 'contenu') - 'client_fige' - 'voyageurs')::text from documents_historique where ligne->>'type' <> 'devis' and entite_id = '${E}') y) factures,
+      (select jsonb_build_array(coalesce(sum(net_prevu), 0), coalesce(sum(net_paye), 0), coalesce(sum(commission_prevue), 0), coalesce(sum(commission_recue), 0)) from (select net_prevu, net_paye, commission_prevue, commission_recue from reservations_nets where entite_id = '${E}'
+        union all select (v->>'net_prevu')::numeric, (v->>'net_paye')::numeric, (v->>'commission_prevue')::numeric, (v->>'commission_recue')::numeric from l where k = 'reservations_nets') z) nets,
+      (select coalesce(sum(montant_vente), 0) from reservations where entite_id = '${E}') + (select coalesce(sum((v->>'montant_vente')::numeric), 0) from l where k = 'reservations') ventes,
+      (select jsonb_agg(jsonb_build_array(b.montant, b.cible, b.statut, b.cible_id is null or exists (select 1 from paiements p where p.id = b.cible_id) or exists (select 1 from reservations_nets p where p.id = b.cible_id) or exists (select 1 from l where v->>'id' = b.cible_id::text)) order by b.id) from banque_rapprochements b where entite_id = '${E}') banque,
+      (select coalesce(sum(montant), 0) from banque_mouvements where entite_id = '${E}') mouvements, (select count(*) from fiduciaire_factures where entite_id = '${E}') fiduciaire`))[0];
+  const propre = await copier(origine);
+  await propre.exec(`set session_replication_role = replica; delete from corbeille; delete from documents_historique where entite_id = '${E}'; delete from paiements; update banque_rapprochements set cible = 'autre', cible_id = null; update dossiers set sans_suite_le = null, accepte_le = null, annule = false where id = '${d}'; update reservations set montant_vente = 1000, paye_sur_place = false, statut = 'confirme' where dossier_id = '${d}'; ${DEVIS([L(1000)])} set session_replication_role = origin; select recalculer_dossier('${d}');`);
+  for (const [nom, sql, ouvert, comptable] of ETATS) for (const lieu of ["actif", "corbeille", "corbeille depuis 120 jours"]) {
+    const db = await copier(propre);
+    await db.exec(sql + `select recalculer_dossier('${d}');`);
+    if (lieu !== "actif") await db.exec(`delete from dossiers where id = '${d}';`);
+    if (lieu === "corbeille depuis 120 jours") await db.exec("update corbeille set supprime_le = now() - interval '120 days'");
+    const avant = await comptes(db), essai = await effacer(db, { clients: [C(0)] });
+    const dit = (essai.argent || []).map((x) => [x.quoi, Number(x.montant)]);
+    const annonce = lieu !== "actif" ? essai.jeton && !dit.length : JSON.stringify(dit) === JSON.stringify(ouvert) && (ouvert.length ? essai.refus === "argent" : !!essai.jeton);
+    const choix = { argent: true }, b = await effacerVraiment(db, { clients: [C(0)], choix });
+    const apres = await comptes(db), garde = b.garde || [];
+    const reste = balayer(chezA(await photo(db)), HORS);
+    const ailleurs = Object.keys(reste).filter((t) => !["documents", "documents_historique"].includes(t));
+    const argentPareil = JSON.stringify(avant) === JSON.stringify(apres);
+    const gardeDit = garde.some((g) => g.quoi === (lieu === "actif" ? "dossiers" : "corbeille") && g.raison === "comptabilite");
+    const bon = annonce && b.recu && !ailleurs.length && (comptable ? argentPareil && gardeDit : !gardeDit && !(await q(db, "select 1 from dossiers where id = $1", [d])).length && !(await q(db, "select 1 from corbeille where ligne->>'id' = $1", [d])).length);
+    ok(bon, `${nom}, ${lieu} : ${comptable ? "mêmes sommes, gardé et dit" : "part en entier"}, plus son nom nulle part ailleurs que sur une pièce émise${bon ? "" : ` ; annonce ${JSON.stringify([essai.refus, dit])} ; avant ${JSON.stringify(avant)} ; après ${JSON.stringify(apres)} ; garde ${JSON.stringify(garde)} ; reste ${dire(reste)} ; ${JSON.stringify(b).slice(0, 200)}`}`);
+    await db.close();
+  }
+  await propre.close();
+}
+
+// ---------- 5 quater. Écriture du nom × longueur × endroit ----------
+console.log("== Chaque écriture d'un nom est retirée ou montrée, jamais tue, jamais un refus ==");
+{
+  const NOMS = [["Zélia", "Quartefleur"], ["Li", "Wu"], ["An", "Vo"], ["민수", "김"], ["지훈민", "남궁상"], ["สำราญ", "บุญมี"], ["小明", "欧阳"], [null, "欧阳小明"], [null, "Passavant"], ["Thị Hương", "Nguyễn"], ["Иван", "Петров"], ["Σοφία", "Παππάς"], ["محمد", "العربي"], ["Zoé", "Müller", ["Zoe Mueller", "ZOE MUELLER"]], ["Ève", "Lœuillet", ["Eve Loeuillet"]], ["Sean", "O'Brien", ["Sean OBRIEN", "Sean O’Brien"]]];
+  const FORMES = [["tel quel", (p, n) => [p, n].filter(Boolean).join(" ")], ["formulaire, nom d'abord", (p, n) => (p ? `Nom : ${n}\nPrénom : ${p}` : `Nom : ${n}`)], ["formulaire anglais", (p, n) => (p ? `First name: ${p}\nLast name: ${n}` : `Last name: ${n}`)], ["en capitales, nom d'abord", (p, n) => [n, p].filter(Boolean).join(" ").toUpperCase()],
+    ["JSON dans un texte", (p, n) => JSON.stringify({ nom: n, prenom: p || undefined })]];
+  const fondre = (t) => t.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replaceAll("œ", "oe").replace(/[^\p{L}\p{N}]/gu, "");
+  const cite = (t, p, n) => [n, n.normalize("NFC").replace(/ü/g, "ue")].some((x) => fondre(t).includes(fondre(x))) && (!p || fondre(t).includes(fondre(p)));
+  for (const [p, n, autres = []] of NOMS) {
+    const db = await copier(origine), moi = uid("A", 8300), lignes = {};
+    let k = 0;
+    const poser = async (t, sql, id, lire) => { lignes[`${t}:${id}`] = lire; await db.exec(sql); };
+    await db.exec(`insert into clients (id, entite_id, prenom, nom, telephone) values ('${moi}', '${O.A.e1}', ${p ? lit(p) : "null"}, ${lit(n)}, '+447700900444')`);
+    const textes = [...FORMES.map(([f, g]) => [f, g(p, n)]), ...autres.map((x) => [x, x])];
+    for (const [forme, t] of textes) {
+      const a = uid("A", 8310 + k), b = uid("A", 8340 + k), c = uid("A", 8370 + k); k++;
+      const phrase = `Bonjour Odette, voici :\n${t}\nà bientôt`;
+      await poser("taches", `insert into taches (id, entite_id, titre) values ('${a}', '${O.A.e1}', ${lit(phrase)})`, a, () => q(db, "select titre t from taches where id = $1", [a]));
+      await poser("whatsapp_messages", `set session_replication_role = replica; insert into whatsapp_messages (id, conversation_id, sens, origine, type, texte, envoye_le) values ('${b}', '${V(1)}', 'entrant', 'client', 'text', ${lit(phrase)}, now()); set session_replication_role = origin;`, b, () => q(db, "select texte t from whatsapp_messages where id = $1", [b]));
+      await poser("agent_messages", `set session_replication_role = replica; insert into agent_messages (id, conversation_id, role, contenu) overriding system value values (${80000 + k}, '${idDe("agent_conversations", "A", 1)}', 'user', ${lit([{ type: "text", text: phrase }])}); set session_replication_role = origin;`.replace("(80", "(80"), String(80000 + k), () => q(db, "select contenu #>> '{0,text}' t from agent_messages where id = $1", [80000 + k]));
+    }
+    const restent = async () => { const l = []; for (const [cle, lire] of Object.entries(lignes)) { const t = (await lire())[0]?.t; if (t === undefined) continue; if (cite(t, p, n)) l.push([cle, t]); else if (!/Bonjour Odette/.test(t) || !/bientôt/.test(t)) l.push([cle, `PHRASE PERDUE ${t}`]); } return l; };
+    const temoin = (await restent()).length;
+    const essai = await effacer(db, { clients: [moi] });
+    const image = await db.dumpDataDir();
+    const b1 = await effacer(db, { clients: [moi], essai: false, jeton: essai.jeton });
+    const r1 = await restent(), dits = new Set((essai.mentions || []).map((m) => m.cle)), enAttente = (essai.candidats || []).reduce((s, c) => s + c.n, 0);
+    const tus = r1.filter(([cle, t]) => !dits.has(cle) || /PHRASE PERDUE/.test(t));
+    ok(temoin === Object.keys(lignes).length && b1.recu && (tus.length === 0 || (enAttente >= tus.length && !tus.some(([, t]) => /PERDUE/.test(t)))), `${[p, n].filter(Boolean).join(" ")} : ${temoin} lignes, ${temoin - r1.length} nettoyées, ${r1.length} montrées ou à confirmer (${enAttente})${b1.recu ? "" : ` ; ${JSON.stringify(essai).slice(0, 300)}`}${tus.length && enAttente < tus.length ? ` ; TUES ${JSON.stringify(tus).slice(0, 400)}` : ""}`);
+    // Tout confirmé et tout coché : plus rien, et la phrase d'Odette tient.
+    const db2 = new PGlite({ loadDataDir: image }), noms = (essai.candidats || []).map((c) => c.nom);
+    const e2 = await effacer(db2, { clients: [moi], noms }), b2 = await effacer(db2, { clients: [moi], noms, essai: false, jeton: e2.jeton, choix: { retirer: (e2.mentions || []).map((m) => m.cle) } });
+    const l2 = []; for (const cle of Object.keys(lignes)) { const [t, id] = cle.split(":"); const x = (await q(db2, `select ${t === "taches" ? "titre" : t === "agent_messages" ? "contenu #>> '{0,text}'" : "texte"} t from ${t} where id = $1`, [t === "agent_messages" ? Number(id) : id]))[0].t; if (cite(x, p, n) || !/Bonjour Odette/.test(x) || !/bientôt/.test(x)) l2.push(x); }
+    ok(b2.recu && !l2.length && JSON.stringify(b2.decisions.laisses) === "{}", `… confirmé et coché : plus aucune, la phrase autour tient${l2.length || !b2.recu ? ` ; ${JSON.stringify(l2).slice(0, 400)} ${JSON.stringify(b2.decisions || b2).slice(0, 200)}` : ""}`);
+    await db.close(); await db2.close();
+  }
+}
+{
+  // Ce que le contrôle final trouve et que la passe ne sait pas lire : retiré quand même, la phrase tient.
+  const db = await copier(origine);
+  await db.exec(tache(8400, "Tél. 07 - - - 700 - - - 900 - - - 123 le soir") + `update imports_lignes set valeurs = '["Zélie", "Quartefeuille", "Lausanne"]' where ctid in (select ctid from imports_lignes y where y::text like '%${PREFIXE.A}%Marchandisse%' limit 1); insert into taches (id, entite_id, titre, description) values ('${uid("A", 8401)}', '${O.A.e1}', 'Appeler Zélie', 'Quartefeuille est aussi un village')`);
+  const b = await effacerVraiment(db, { clients: [C(0)] });
+  ok(b.recu && (await titre(db, 8400)) === "Tél. [effacé] le soir" && (await q(db, "select 1 from imports_lignes where valeurs = '[\"…\", \"[effacé]\", \"Lausanne\"]'")).length === 1, `numéro aux longs séparateurs, tableau JSON : retirés${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)}`}`);
+  ok((await titre(db, 8401)) === "Appeler Zélie", "un nom à cheval sur deux colonnes n'en est pas un : la ligne ne bouge pas, elle est seulement montrée");
+  ok(b.decisions && JSON.stringify(b.decisions.laisses) === "{}" && b.decisions.retirees === 2, "deux lignes retirées après le contrôle final, rien de laissé");
+  const bc = (p) => Object.fromEntries(Object.entries(p).map(([t, l]) => [t, l.filter((x) => x.includes(PREFIXE.B) || x.includes(PREFIXE.C))]));
+  ok(JSON.stringify(bc(await photo(db))) === JSON.stringify(bc(depart)), "les agences B et C, dont les lignes d'import ont la même empreinte, sont identiques");
+}
+{
+  // L'accompagnante du voyage en cours d'une autre : elle est effacée, son nom attend là où il sert.
+  const db = await copier(origine);
+  await db.exec(`set session_replication_role = replica; update dossiers set date_retour = current_date + 5, notes = 'avec Zélie Quartefeuille' where id = '${D(1)}'; set session_replication_role = origin;`);
+  const e = await effacer(db, { clients: [C(0)] });
+  const m = e.mentions?.find((x) => x.avis === "voyage");
+  ok(e.jeton && m?.cle === `dossiers:${D(1)}` && m.ref === "D-A-1" && /avec Zélie Quartefeuille/.test(m.extrait), `citée dans un voyage en cours : montrée avec la référence, l'effacement reste possible${m ? "" : ` : ${JSON.stringify(e).slice(0, 300)}`}`);
+  const image = await db.dumpDataDir();
+  await effacer(db, { clients: [C(0)], essai: false, jeton: e.jeton });
+  ok((await q(db, "select notes from dossiers where id = $1", [D(1)]))[0].notes === "avec Zélie Quartefeuille", "gardée par défaut : le voyage de l'autre ne perd rien");
+  const db2 = new PGlite({ loadDataDir: image });
+  const b2 = await effacer(db2, { clients: [C(0)], essai: false, jeton: e.jeton, choix: { retirer: [m.cle] } });
+  ok(b2.recu && (await q(db2, "select notes from dossiers where id = $1", [D(1)]))[0].notes === "avec [effacé]", "cochée : retirée, avec le jeton du même aperçu");
+  // Une ligne sûre peut aussi se garder.
+  const g = await copier(origine);
+  await g.exec(tache(8410, "Zélie Quartefeuille, ma sœur"));
+  const choix = { garder: [`taches:${uid("A", 8410)}`] }, bg = await effacerVraiment(g, { clients: [C(0)], choix });
+  ok(bg.recu && (await titre(g, 8410)) === "Zélie Quartefeuille, ma sœur" && bg.decisions.gardees >= 1, "une ligne qu'on choisit de garder reste, et elle est comptée");
+}
+
+console.log("== Fichiers oubliés, fiches fusionnées, profils sans lettres ==");
+{
+  const db = await copier(origine);
+  await sous(db, O.A.admin, "delete from dossiers where id = $1", [D(0)]);
+  await db.exec(`delete from corbeille where ligne->>'id' = '${D(0)}'; insert into storage.objects (bucket_id, name) values ('pieces', '${O.A.e1}/modeles/conditions.pdf')`);
+  const b = await effacerVraiment(db, { clients: [C(0)] });
+  const f = (await q(db, "select chemin from fichiers_a_effacer where seau = 'pieces' order by 1")).map((x) => x.chemin);
+  ok(b.recu && b.orphelins === 2 && f.length === 2 && f.every((x) => x.includes(D(0))), `passeport d'un dossier supprimé et sorti de la corbeille : en file, compté à part (${f.length})`);
+  ok(!f.some((x) => /modeles/.test(x)) && (await viderFichiers(db)).bilan.restent === 0, "un fichier qui n'est pas rangé sous un dossier ne bouge pas, la file se vide");
+}
+{
+  // La fusion range le second numéro dans les notes et supprime l'autre fiche.
+  const db = await copier(origine), C3 = uid("A", 8501), V3 = uid("A", 8502);
+  await sous(db, O.A.admin, `insert into clients (id, entite_id, prenom, nom, telephone, email) values ('${C3}', '${O.A.e1}', 'Zette', 'Q.', '+33611111111', 'zq2@vieux.test')`);
+  const fus = await sous(db, O.A.admin, "select fusionner_clients($1::uuid, $2::uuid)", [C(0), C3]);
+  await db.exec(`insert into whatsapp_conversations (id, organisation_id, telephone, nom) values ('${V3}', '${O.A.org}', '+33611111111', 'Zette 🌴'); insert into whatsapp_messages (conversation_id, sens, origine, type, texte, envoye_le) values ('${V3}', 'entrant', 'client', 'text', 'Voici mon passeport', now()); ${tache(8503, "Rappeler au 06 11 11 11 11 ou zq2@vieux.test")}`);
+  const b = await effacerVraiment(db, { clients: [C(0)] });
+  ok(fus.ok && b.recu && b.anciennes === 1 && !(await q(db, "select 1 from whatsapp_conversations where id = $1", [V3])).length && (await titre(db, 8503)) === "Rappeler au [effacé] ou [effacé]" && !(await q(db, "select 1 from journal where libelle ilike '%zette%' or details::text ilike '%zq2@%'")).length, `fiche née d'une fusion : second numéro, second e-mail, sa conversation et l'ancien nom au journal partent${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)} ${fus.err || ""}`}`);
+}
+{
+  const db = await copier(origine), V4 = uid("A", 8600);
+  await db.exec(`insert into whatsapp_conversations (id, organisation_id, telephone, nom) values ('${V4}', '${O.A.org}', '+447700900333', '🌴🌴 ☀️🌊'); insert into whatsapp_conversations (organisation_id, telephone) select '${O.A.org}', '+4477009' || (10000 + g) from generate_series(1, 250) g; insert into whatsapp_conversations (organisation_id, telephone, nom) values ('${O.A.org}', '+447700900334', '🌴'); ${tache(8601, "Plage 🌴🌴 ☀️🌊 demain")}`);
+  const b = await effacerVraiment(db, { conversations: [V4] });
+  ok(b.recu && !(b.candidats || []).length && (await titre(db, 8601)) === "Plage 🌴🌴 ☀️🌊 demain" && (await q(db, "select count(*)::int n from whatsapp_conversations where organisation_id = $1", [O.A.org]))[0].n === 253, `un profil en emoji ne ressemble à personne : aucune question, 250 conversations sans nom intactes${b.recu ? "" : ` : ${b.refus} ${b.fiches?.length}`}`);
+}
+
 // ---------- 6. Droits ----------
 console.log("== Droits ==");
 {
@@ -391,7 +551,7 @@ console.log("== Droits ==");
     ok(!(await sous(origine, qui, "select effacements_faits()")).ok && !(await sous(origine, qui, "select * from effacements")).ok && !(await sous(origine, qui, "select * from fichiers_a_effacer")).ok, `${nom} : ni le registre ni la file`);
   }
   ok((await effacer(origine, { clients: [C(0)], conversations: [V(0)], qui: O.B.admin })).code === "42501", "l'administration d'une autre agence : introuvable, rien de plus");
-  for (const f of ["effacer_personne_interne('00000000-0000-0000-0000-000000000000','{}','{}','{}','{}','{}',null,null)", "rejouer_effacements()", "registre_effacements()", "eff_balayer('00000000-0000-0000-0000-000000000000','x','{x}','{}','{}','{}',null)", "noter_effacement('00000000-0000-0000-0000-000000000000','personne','{}')"]) ok((await sous(origine, O.A.admin, `select ${f}`)).code === "42501", `${f.split("(")[0]} : fermée à l'administration`);
+  for (const f of ["effacer_personne_interne('00000000-0000-0000-0000-000000000000','{}','{}','{}','{}','{}',null,null,null)", "rejouer_effacements()", "registre_effacements()", "eff_balayer('00000000-0000-0000-0000-000000000000','x','x',null,'{}',null)", "noter_effacement('00000000-0000-0000-0000-000000000000','personne','{}')"]) ok((await sous(origine, O.A.admin, `select ${f}`)).code === "42501", `${f.split("(")[0]} : fermée à l'administration`);
   await origine.exec(`begin; set local role authenticated; ${sub(O.A.admin)}; select set_config('gestion.effacement', 'oui', true);`);
   let fige = ""; try { await origine.query("update demandes_site set nom = 'x' where id = $1", [idDe("demandes_site", "A", 0)]); } catch (e) { fige = e.message; } await origine.exec("rollback");
   ok(/ne se modifie pas|permission/.test(fige), "poser la variable d'effacement à la main n'ouvre pas les demandes du site");
@@ -579,8 +739,8 @@ console.log("== Mutations : chaque table retirée de l'effacement fait rougir le
     };
     const sain = await voir(false), mutee = await voir(true);
     await db.exec("rollback");
-    if (sain.refus || Object.keys(sain.reste).length) aveugles.push(`${t} (sain : ${JSON.stringify(sain.refus || sain.reste)})`);
-    else if (!(t in (mutee.reste || {}))) aveugles.push(`${t} (muté : rien vu)`);
+    if (sain.refus || sain.mentions_n.sur || Object.keys(sain.decisions.laisses).length) aveugles.push(`${t} (sain : ${JSON.stringify(sain.refus || [sain.mentions, sain.decisions])})`);
+    else if (!(t in (mutee.decisions?.laisses || {}))) aveugles.push(`${t} (muté : rien vu)`);
     else vues.push(t);
   }
   ok(!aveugles.length, `${vues.length} tables retirées une à une, ${vues.length} oublis vus${aveugles.length ? ` ; AVEUGLE sur ${aveugles.join(", ")}` : ""}`);

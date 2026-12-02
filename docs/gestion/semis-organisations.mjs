@@ -228,8 +228,8 @@ async function sous(db, compte, sql, p = [], { garder = true, operation = "" } =
   } catch (e) { await db.exec("rollback"); return { ok: false, code: e.code, err: e.message }; }
 }
 const tab = (l) => `{${l.join(",")}}`;
-async function effacer(db, { clients = [], conversations = [], distincts = [], essai = true, jeton = null, noms = [], saisi = null, qui = O.A.admin }) {
-  const r = await sous(db, qui, "select effacer_personne($1::uuid[], $2::uuid[], $3::uuid[], $4, $5, array(select jsonb_array_elements_text($6::jsonb)), $7::jsonb) b", [tab(clients), tab(conversations), tab(distincts), essai, jeton, JSON.stringify(noms), saisi ? JSON.stringify(saisi) : null]);
+async function effacer(db, { clients = [], conversations = [], distincts = [], essai = true, jeton = null, noms = [], saisi = null, choix = {}, qui = O.A.admin }) {
+  const r = await sous(db, qui, "select effacer_personne($1::uuid[], $2::uuid[], $3::uuid[], $4, $5, array(select jsonb_array_elements_text($6::jsonb)), $7::jsonb, $8::jsonb) b", [tab(clients), tab(conversations), tab(distincts), essai, jeton, JSON.stringify(noms), saisi ? JSON.stringify(saisi) : null, JSON.stringify(choix)]);
   return r.ok ? r.rows[0].b : { erreur: r.err, code: r.code };
 }
 async function effacerVraiment(db, choix) {

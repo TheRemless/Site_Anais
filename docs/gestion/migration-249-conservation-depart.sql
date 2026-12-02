@@ -52,15 +52,14 @@ revoke all on conservation_etat from public, anon, authenticated;
 create or replace function conservation_familles() returns table (rang integer, famille text, defaut integer, mini integer, maxi integer, nom_table text, condition text)
 language sql immutable set search_path = public, pg_temp as $$
   values
-    -- Ce qui touche à l'argent reste hors de toute purge tant qu'un juriste n'a pas tranché : factures et leurs versions, changements de paiements, de nets et de
-    -- factures au journal, dossiers de la corbeille qui avaient un paiement ou une facture.
-    (1, 'journal', 1095, 90, 3650, 'journal', 'x.created_at < $2 and x.table_name <> all (array[''paiements'', ''documents'', ''reservations_nets'', ''fiduciaire_factures'', ''fiduciaire_releves'', ''paie_fiches''])'),
+    -- Ce qui touche à l'argent reste hors de toute purge tant qu'un juriste n'a pas tranché : la même règle que l'effacement d'une personne (migration 248, section 3).
+    (1, 'journal', 1095, 90, 3650, 'journal', 'x.created_at < $2 and not journal_comptable(x.table_name)'),
     (2, 'demandes_site', 365, 30, 3650, 'demandes_site', 'x.dossier_id is null and x.statut <> ''confirmee'' and coalesce(x.traitee_le, x.created_at) < $2'),
     -- Une version encore utile à la restauration d'un dossier de la corbeille reste.
-    (3, 'documents_historique', 365, 30, 3650, 'documents_historique', 'x.archive_le < $2 and x.ligne ->> ''type'' = ''devis'' and not exists (select 1 from public.corbeille c where c.table_name = ''dossiers'' and c.ligne ->> ''id'' = x.dossier_id::text)'),
+    (3, 'documents_historique', 365, 30, 3650, 'documents_historique', 'x.archive_le < $2 and not historique_comptable(x.ligne) and not exists (select 1 from public.corbeille c where c.table_name = ''dossiers'' and c.ligne ->> ''id'' = x.dossier_id::text)'),
     (4, 'whatsapp_evenements', 30, 7, 30, 'whatsapp_evenements', 'x.traite_le is not null and x.recu_le < $2'),
     (5, 'whatsapp_medias', 90, 7, 90, 'whatsapp_messages', 'x.envoye_le < $2 and exists (select 1 from jsonb_array_elements(x.medias) m where m ->> ''statut'' = ''copie'' and m ->> ''chemin'' is not null)'),
-    (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2 and x.table_name <> ''paiements'' and jsonb_array_length(case jsonb_typeof(x.liees -> ''paiements'') when ''array'' then x.liees -> ''paiements'' else ''[]''::jsonb end) = 0 and not exists (select 1 from public.documents_historique h where h.dossier_id::text = x.ligne ->> ''id'' and h.ligne ->> ''type'' in (''facture'', ''facture_locale''))'),
+    (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2 and x.table_name = ''dossiers'' and not corbeille_comptable(x.ligne, x.liees)'),
     (7, 'notifications', 90, 7, 90, 'notifications', 'x.cree_le < $2'),
     (90, 'fermeture', 30, 14, 365, null, null)
 $$;
@@ -394,6 +393,9 @@ declare
   comptes uuid[];
   coffres uuid[];
   orphelines jsonb;
+  -- En attente d'une décision du propriétaire. Éteint : les archives du journal (options choisies, coûts de l'IA) restent telles quelles, avec le nom de leur auteur. Allumé :
+  -- leurs lignes restent, sans auteur.
+  anonymiser_archives constant boolean := false;
   -- Les tables mères en dernier : les filtres des autres les lisent.
   meres constant text[] := array['agent_conversations', 'notifications', 'partenaires_acces', 'prestations', 'reservations', 'dossiers', 'whatsapp_conversations', 'whatsapp_comptes', 'profils', 'entites', 'organisations'];
 begin
@@ -423,6 +425,9 @@ begin
     get diagnostics n = row_count;
     if n > 0 and r.t <> 'abonnements_encaissements' then efface := efface || jsonb_build_object(r.t, n); end if;
   end loop;
+  if anonymiser_archives then
+    update journaux_archives a set archive_par = null, ligne = coalesce((select jsonb_object_agg(k, case when k in ('par', 'par_nom', 'user_id', 'user_email', 'email') then 'null'::jsonb else v end) from jsonb_each(a.ligne) x(k, v)), '{}'::jsonb) where a.organisation_id = p_org;
+  end if;
   execute 'set local session_replication_role = origin';
   if current_setting('session_replication_role') <> 'origin' then raise exception 'Effacement arrêté : les déclencheurs n''ont pas été remis' using errcode = '55000'; end if;
 
@@ -457,6 +462,7 @@ declare
   quand timestamptz;
   exporte timestamptz;
   manquants integer;
+  depuis integer := 0;
 begin
   if not coalesce(est_plateforme(), false) then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
   perform pg_advisory_xact_lock(hashtextextended('effacement:' || p_org::text, 248));
@@ -467,8 +473,13 @@ begin
   if quand is null then return jsonb_build_object('refus', 'sans_demande'); end if;
   if not coalesce(p_essai, true) and quand > now() then return jsonb_build_object('refus', 'delai', 'effacable_le', quand); end if;
   if not coalesce(p_essai, true) and lower(btrim(coalesce(p_nom, ''))) <> lower(btrim(v_nom)) then return jsonb_build_object('refus', 'nom'); end if;
+  -- Un export d'avant le dernier jour de travail ne contient pas ce jour : les saisies de ses comptes et les messages arrivés depuis comptent.
+  if exporte is not null then
+    depuis := (select count(*) from journal j where (j.organisation_id = p_org or j.entite_id in (select id from entites where organisation_id = p_org)) and j.created_at > exporte and j.user_id is not null and j.table_name not in ('fermetures_organisation', 'conservation', 'effacements'))
+      + (select count(*) from whatsapp_messages m join whatsapp_conversations c on c.id = m.conversation_id where c.organisation_id = p_org and m.envoye_le > exporte);
+  end if;
   -- Après le départ, l'agence est seule à tenir ses pièces : pas d'effacement sans export, sauf si l'éditeur écrit qu'elle a reçu ses données autrement ou y renonce.
-  if not coalesce(p_essai, true) and exporte is null and not coalesce(p_sans_export, false) then return jsonb_build_object('refus', 'sans_export'); end if;
+  if not coalesce(p_essai, true) and (exporte is null or depuis > 0) and not coalesce(p_sans_export, false) then return jsonb_build_object('refus', case when exporte is null then 'sans_export' else 'export_perime' end, 'depuis', depuis); end if;
   begin
     b := effacer_organisation_interne(p_org);
     if b ? 'refus' then raise exception 'refus' using errcode = 'GE250'; end if;
@@ -476,9 +487,9 @@ begin
     if coalesce(p_essai, true) then raise exception 'essai' using errcode = 'GE248'; end if;
     if p_jeton is distinct from jeton then raise exception 'perime' using errcode = 'GE249'; end if;
     recu := noter_effacement(p_org, 'organisation', b);
-    update effacements set perimetre = perimetre || jsonb_build_object('export', case when exporte is null then 'renonce' else 'telecharge' end) where id = recu;
+    update effacements set perimetre = perimetre || jsonb_build_object('export', case when exporte is null or depuis > 0 then 'renonce' else 'telecharge' end) where id = recu;
   exception
-    when sqlstate 'GE248' then return (b - 'cibles') || jsonb_build_object('essai', true, 'jeton', jeton, 'nom', v_nom, 'effacable_le', quand, 'possible', quand <= now(), 'exporte_le', exporte, 'exporte_manquants', manquants);
+    when sqlstate 'GE248' then return (b - 'cibles') || jsonb_build_object('essai', true, 'jeton', jeton, 'nom', v_nom, 'effacable_le', quand, 'possible', quand <= now(), 'exporte_le', exporte, 'exporte_manquants', manquants, 'travail_depuis', depuis);
     when sqlstate 'GE249' then return jsonb_build_object('refus', 'perime');
     when sqlstate 'GE250' then return b;
   end;

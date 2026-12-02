@@ -585,7 +585,8 @@
    "colonnes": {},
    "neutres": [
     "genre",
-    "perimetre"
+    "perimetre",
+    "choix"
    ]
   },
   "encaissements_gardes": {
