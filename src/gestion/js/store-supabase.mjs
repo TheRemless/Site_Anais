@@ -1479,7 +1479,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
         sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
       ]);
-      return { imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats) };
+      // Pièces par mouvement et documents reliés : migration 217 (pas encore en base). D'ici là, la vue les montre vides.
+      return { imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
+    },
+    async banqueAjouterJustificatif() {
+      throw new Error("Le module Banque n'est pas encore installé dans la base.");
+    },
+    async banqueRetirerJustificatif() {
+      throw new Error("Le module Banque n'est pas encore installé dans la base.");
     },
     async banqueRpc(nom, args) {
       if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");

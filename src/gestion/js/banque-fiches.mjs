@@ -45,13 +45,15 @@ const score = (ecart, vise, jours) => (ecart === 0 ? 0 : 1e6) + (vise ? (ecart /
 // Rend [{ id (reservations_nets.id), entite_id, reservation_id, dossier_id, ref, client, partenaire, libelle, date, attendu, prevue, recue,
 //   deja (validé ce mois sur cette fiche), reste }], les plus proches du montant puis de la date d'abord. `recherche` filtre sur le
 // partenaire, le dossier, le client, la prestation ou le montant.
-export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), annules = new Set(), limite = 40 }) {
+// `manquantes` : les services sans commission notée sont aussi rendus (attendu nul), pour la noter depuis la Banque ; cible « service » : tous
+// les services, montant attendu = prix de vente (un remboursement de prestation).
+export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), annules = new Set(), manquantes = false, limite = 40 }) {
   const b = brut || {};
   const resa = new Map((b.reservations || []).map((r) => [r.id, r]));
   const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
   const clients = new Map((b.clients || []).map((c) => [c.id, c]));
   const partenaires = new Map((b.partenaires || []).map((p) => [p.id, p]));
-  const cible_ = cible === "net" ? "net" : "commission";
+  const cible_ = cible === "net" ? "net" : cible === "service" ? "service" : "commission";
   const mots = sansAccents(recherche).split(/\s+/).filter(Boolean);
   const vise = c2(Math.abs(Number(montant) || 0));
   const jour = (iso) => (iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / 86400000 : null);
@@ -64,8 +66,8 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
     // Un dossier annulé ne reçoit plus de commission (relecture indépendante de la PR 424).
     const dossier = (b.dossiers || []).find((d) => d.id === r.dossier_id);
     if (annules.has(r.dossier_id) || (dossier && dossier.annule)) continue;
-    const attendu = attenduFiche(cible_, n);
-    if (attendu === null) continue;
+    const attendu = cible_ === "service" ? nombre(r.montant_vente) : attenduFiche(cible_, n);
+    if (attendu === null && !manquantes && cible_ !== "service") continue;
     const d = dossiers.get(r.dossier_id) || {};
     const c = clients.get(d.client_id);
     const fiche = {
@@ -83,13 +85,15 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
       recue: cible_ === "commission" ? nombre(n.commission_recue) : nombre(n.net_paye),
       deja: (deja.get(`${cible_}:${n.id}`) || 0) / 100,
     };
-    fiche.reste = Math.max(0, c2(attendu) - c2(fiche.deja)) / 100;
+    fiche.reste = attendu === null ? null : Math.max(0, c2(attendu) - c2(fiche.deja)) / 100;
     if (mots.length) {
       const texte = sansAccents([fiche.ref, fiche.client, fiche.partenaire, fiche.libelle, String(attendu), String(attendu).replace(".", ",")].join(" "));
       if (!mots.every((m) => texte.includes(m))) continue;
     }
-    const ecart = Math.abs(c2(fiche.deja ? fiche.reste : attendu) - vise);
+    const ecart = attendu === null ? vise : Math.abs(c2(fiche.deja ? fiche.reste : attendu) - vise);
     const jours = jMvt !== null && fiche.date ? Math.abs(jour(fiche.date) - jMvt) : 365;
+    // Un service sans commission notée n'est proposé que s'il est proche du mouvement (45 jours) : la liste reste courte.
+    if (attendu === null && cible_ === "commission" && jours > 45) continue;
     out.push({ fiche, rang: score(ecart, vise, jours) });
   }
   return out.sort((a, b) => a.rang - b.rang).slice(0, limite).map((x) => x.fiche);
@@ -120,11 +124,14 @@ export function paiementsCandidats(brut, paiements, { montant, date, recherche =
 }
 
 // Les sortes qui exigent une fiche (contrainte banque_rapprochements_check, migration 205).
-export const AVEC_FICHE = ["paiement", "net", "commission"];
+export const AVEC_FICHE = ["paiement", "net", "commission", "rembourse_recu", "rembourse_client"];
 export const MANQUE_FICHE = {
   paiement: N_("Choisissez le paiement que ce dépôt règle."),
   commission: N_("Choisissez la commission que ce virement règle."),
   net: N_("Choisissez le service dont ce virement paie le net."),
+  rembourse_recu: N_("Choisissez le service que le partenaire rembourse."),
+  rembourse_client: N_("Choisissez le remboursement enregistré dans le dossier du client."),
+  service: N_("Choisissez le service que ce mouvement concerne."),
 };
 
 // Un refus de la base, en mots. Les refus écrits pour l'écran (REFUS_BASE de la vue) passent tels quels ; une erreur technique de Postgres

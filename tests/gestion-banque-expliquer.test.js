@@ -101,8 +101,9 @@ test("numéro de compte : jamais en clair, quatre derniers chiffres seulement", 
   assert.match(VUE, /\|\| masquerNumeros\(m\.description\);/);
   assert.match(VUE, /: masquerNumeros\(m\.description\)\)\)\)\)\),/);
   // La fenêtre « Expliquer » et la liste passent par le masque.
-  assert.match(VUE, /h\("p", \{ class: "banque-rappel" \}, masquerNumeros\(m\.description\)\)/);
-  assert.doesNotMatch(VUE, /\(\{ class: "banque-rappel" \}, m\.description\)/);
+  // Le panneau du mouvement (refonte) passe le libellé du relevé par le masque ; aucun libellé brut ne s'affiche.
+  assert.match(VUE, /`\$\{m\.code\} · \$\{masquerNumeros\(m\.description\)\}`/);
+  assert.doesNotMatch(VUE, /, m\.description\)/);
 });
 
 test("refus de la base : jamais d'erreur SQL brute", async () => {
@@ -126,8 +127,8 @@ test("relecture indépendante : un dossier annulé ne propose plus sa commission
 });
 
 test("l'écran exige la fiche d'une commission, d'un net ou d'un paiement avant l'envoi", () => {
-  assert.match(VUE, /const sansFiche = parts\.find\(\(p\) => AVEC_FICHE\.includes\(p\.type\.value\) && !p\.fiche\)/);
-  assert.match(VUE, /cible_id: AVEC_FICHE\.includes\(p\.type\.value\) \? p\.fiche : null/);
+  assert.match(VUE, /const sansFiche = parts\.find\(\(p\) => NATURES\[p\.type\.value\]\.fiche && !p\.fiche\)/);
+  assert.match(VUE, /cible_id: n\.fiche \? p\.fiche : null/);
   // Plus de liste de paiements lue dans la seule entreprise active.
   assert.doesNotMatch(VUE, /etat\.db && etat\.db\.paiements/);
 });

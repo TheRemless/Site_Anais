@@ -167,6 +167,85 @@
 .banque-mdp { display: flex; flex-wrap: wrap; gap: var(--espace-3); align-items: end; }
 .banque-mdp .champ { flex: 1 1 14rem; margin: 0; }
 
+/* Refonte du 02.12.2026 : la liste du mois groupée par jour, une ligne par mouvement (heure, contrepartie, nature, justificatif, montant,
+   état), et le panneau du mouvement à droite. Le signe de l'écran : la colonne « justificatif », lue d'un coup d'œil. */
+.banque-sans-justif { font-weight: 600; color: var(--teal-700); }
+.banque-sans-justif.manque { color: var(--banque-propose); }
+.banque-espace.avec-panneau { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: var(--espace-5); align-items: start; }
+.banque-jour { margin: 0; }
+.banque-jour-titre { position: sticky; top: var(--haut-barre); z-index: 2; margin: 0; padding: var(--espace-3) var(--espace-2) var(--espace-2); background: var(--fond, #fff); font-size: var(--texte-s); font-weight: 600; color: var(--texte-2); text-transform: capitalize; border-bottom: 1px solid var(--bord); }
+.banque-ligne { display: grid; grid-template-columns: 3.25rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) 8.5rem 6.75rem; grid-template-areas: "heure qui nature justif montant statut" ". actions actions actions actions actions"; align-items: center; gap: var(--espace-1) var(--espace-3); padding: var(--espace-3) var(--espace-2); border-bottom: 1px solid var(--bord); cursor: pointer; }
+.banque-ligne:hover { background: var(--surface-2); }
+.banque-ligne:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.banque-ligne[aria-current="true"] { background: var(--teal-100); }
+.banque-ligne-heure { grid-area: heure; color: var(--texte-2); font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
+.banque-ligne-qui { grid-area: qui; display: flex; flex-direction: column; min-width: 0; }
+.banque-ligne .banque-mvt-montant { grid-area: montant; }
+.banque-ligne .banque-statut { grid-area: statut; }
+.banque-ligne.ignore .banque-mvt-qui, .banque-ligne.ignore .banque-mvt-montant { color: var(--texte-2); }
+.banque-nature { grid-area: nature; font-size: var(--texte-s); min-width: 0; overflow-wrap: anywhere; }
+.banque-nature.proposee { color: var(--banque-propose); font-style: italic; }
+.banque-nature-confiance { font-style: normal; font-variant-numeric: tabular-nums; }
+.banque-nature.vide { color: var(--texte-2); }
+.banque-justif { grid-area: justif; display: inline-flex; align-items: center; gap: var(--espace-2); font-size: var(--texte-s); min-width: 0; margin: 0; }
+.banque-justif > span { overflow-wrap: anywhere; }
+.banque-justif svg { flex: none; }
+.banque-justif.justifie { color: var(--teal-700); }
+.banque-justif.releve { color: var(--texte-2); }
+.banque-justif.manque { color: var(--banque-propose); font-weight: 600; }
+.banque-justif.attente { color: var(--texte-2); }
+.banque-ligne-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3); }
+.banque-ligne-actions .case { min-height: 44px; }
+.banque-epuise-court { display: inline-flex; align-items: center; gap: var(--espace-1); font-size: var(--texte-xs); color: var(--danger); }
+
+.banque-panneau { position: sticky; top: calc(var(--haut-barre) + var(--espace-3)); max-height: calc(100vh - var(--haut-barre) - var(--espace-5)); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.banque-panneau:focus-visible { outline: 3px solid var(--focus); }
+.banque-panneau-tete { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--espace-3); padding: var(--espace-3) var(--espace-4); background: var(--surface); border-bottom: 1px solid var(--bord); }
+.banque-panneau-tete h2 { margin: 0; font-size: var(--texte-l); font-variant-numeric: tabular-nums; }
+.banque-panneau-nav { display: flex; gap: var(--espace-1); }
+.banque-panneau-corps { display: flex; flex-direction: column; }
+.banque-panneau-bloc { padding: var(--espace-4); border-bottom: 1px solid var(--bord); }
+.banque-panneau-bloc:last-child { border-bottom: 0; }
+.banque-panneau-bloc > h3 { margin: 0 0 var(--espace-3); font-size: var(--texte-s); font-weight: 700; }
+.banque-panneau-bloc .banque-proposition, .banque-panneau-bloc .banque-explique { margin-left: 0; }
+.banque-fiche-mvt { display: grid; grid-template-columns: 1fr 1fr; gap: var(--espace-3) var(--espace-4); margin: 0; padding: var(--espace-4); border-bottom: 1px solid var(--bord); }
+.banque-fiche-mvt div { min-width: 0; }
+.banque-fiche-mvt dt { font-size: var(--texte-xs); color: var(--texte-2); }
+.banque-fiche-mvt dd { margin: 0; overflow-wrap: anywhere; }
+.banque-phrase { width: 100%; resize: vertical; min-height: 3.5rem; }
+.banque-phrase-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--espace-3); margin-top: var(--espace-2); }
+.banque-phrase-actions .aide { margin: 0; }
+.banque-phrase-resultat:empty { display: none; }
+.banque-phrase-proposition { margin-top: var(--espace-3); padding: var(--espace-3); border: 1px solid var(--teal); border-radius: var(--rayon-carte); background: var(--teal-100); }
+.banque-phrase-ligne { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: baseline; margin: 0 0 var(--espace-2); }
+.banque-phrase-ligne .banque-part-montant { margin-left: auto; font-weight: 600; }
+.banque-phrase-fiche { flex-basis: 100%; order: 3; color: var(--texte-2); font-size: var(--texte-s); }
+.banque-phrase-correction { display: flex; gap: var(--espace-2); align-items: flex-start; margin: 0 0 var(--espace-3); color: var(--banque-propose); font-size: var(--texte-s); }
+.banque-expliquer .banque-part { grid-template-columns: minmax(0, 1fr) 7.5rem; }
+.banque-expliquer .banque-part > select:first-child { grid-column: 1; }
+.banque-expliquer .banque-part > input[type="text"] { grid-column: 1 / -1; }
+.banque-expliquer .banque-part > .bouton-icone { grid-column: 2; justify-self: end; }
+.banque-expliquer-pied { display: flex; justify-content: space-between; align-items: center; gap: var(--espace-3); margin-top: var(--espace-3); }
+.banque-ignorer { margin-top: var(--espace-3); color: var(--texte-2); }
+.banque-correction:empty { display: none; }
+.banque-correction-ligne { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: baseline; margin: 0; font-size: var(--texte-s); }
+.banque-correction-form { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0 var(--espace-3); align-items: end; padding: var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); }
+.banque-correction-form .champ:nth-of-type(3), .banque-correction-form > button { grid-column: 1 / -1; justify-self: start; }
+.banque-fiche-manque { font-size: var(--texte-xs); color: var(--banque-propose); }
+.banque-justif-bloc .banque-justif { display: flex; align-items: flex-start; margin-bottom: var(--espace-3); }
+.banque-justif-liste { list-style: none; margin: 0 0 var(--espace-3); padding: 0; display: flex; flex-direction: column; gap: var(--espace-2); }
+.banque-justif-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "i t x" ". a a"; gap: 0 var(--espace-2); align-items: center; }
+.banque-justif-item > svg { grid-area: i; color: var(--teal-700); }
+.banque-justif-item > :nth-child(2) { grid-area: t; font-weight: 600; overflow-wrap: anywhere; }
+.banque-justif-item > .aide { grid-area: a; margin: 0; }
+.banque-justif-item > .bouton-icone { grid-area: x; }
+.banque-historique { margin: 0; padding-left: var(--espace-4); font-size: var(--texte-s); color: var(--texte-2); }
+.banque-ligne .banque-mvt-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banque-justif.attente { opacity: 0.6; }
+/* Panneau ouvert, ou fenêtre moyenne : la ligne passe sur deux rangées (qui et montant, puis nature, justificatif et état). */
+.avec-panneau .banque-ligne { grid-template-columns: 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "heure qui qui montant" ". nature justif statut" ". actions actions actions"; }
+@media (max-width: 1280px) { .banque-espace.avec-panneau { grid-template-columns: minmax(0, 1fr) 24rem; } .banque-ligne { grid-template-columns: 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "heure qui qui montant" ". nature justif statut" ". actions actions actions"; } }
+
 /* Téléphone : la ligne devient une carte, le montant passe en haut à droite. */
 @media (max-width: 719px) {
   .banque-equation { padding: var(--espace-4); }
@@ -194,6 +273,11 @@
   .banque-table td { border: 0; padding: 0 var(--espace-1); }
   .banque-table td.num { grid-row: 1; grid-column: 2; font-weight: 600; }
   .banque-lot { top: calc(var(--haut-barre) + var(--espace-1)); }
+  .banque-ligne { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "qui montant" "nature statut" "justif heure" "actions actions"; padding: var(--espace-3) 0; }
+  .banque-ligne-heure { justify-self: end; font-size: var(--texte-xs); }
+  .banque-jour-titre { padding-left: 0; }
+  .banque-fiche-mvt { grid-template-columns: minmax(0, 1fr); }
+  .banque-correction-form { grid-template-columns: minmax(0, 1fr); }
 }
 @media print {
   .banque-onglets, .banque-filtres, .banque-lot, .entete-actions, .banque-mois-vue .actions { display: none; }
