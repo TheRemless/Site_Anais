@@ -174,7 +174,7 @@
 .banque-espace.avec-panneau { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: var(--espace-5); align-items: start; }
 .banque-jour { margin: 0; }
 .banque-jour-titre { position: sticky; top: var(--haut-barre); z-index: 2; margin: 0; padding: var(--espace-3) var(--espace-2) var(--espace-2); background: var(--fond, #fff); font-size: var(--texte-s); font-weight: 600; color: var(--texte-2); text-transform: capitalize; border-bottom: 1px solid var(--bord); }
-.banque-ligne { display: grid; grid-template-columns: 3.25rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) 8.5rem 6.75rem; grid-template-areas: "heure qui nature justif montant statut" ". actions actions actions actions actions"; align-items: center; gap: var(--espace-1) var(--espace-3); padding: var(--espace-3) var(--espace-2); border-bottom: 1px solid var(--bord); cursor: pointer; }
+.banque-ligne { display: grid; grid-template-columns: 2.75rem 3.25rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) 8.5rem 6.75rem; grid-template-areas: "sel heure qui nature justif montant statut" ". . actions actions actions actions actions"; align-items: center; gap: var(--espace-1) var(--espace-3); padding: var(--espace-3) var(--espace-2); border-bottom: 1px solid var(--bord); cursor: pointer; }
 .banque-ligne:hover { background: var(--surface-2); }
 .banque-ligne:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 .banque-ligne[aria-current="true"] { background: var(--teal-100); }
@@ -243,8 +243,8 @@
 .banque-ligne .banque-mvt-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .banque-justif.attente { opacity: 0.6; }
 /* Panneau ouvert, ou fenêtre moyenne : la ligne passe sur deux rangées (qui et montant, puis nature, justificatif et état). */
-.avec-panneau .banque-ligne { grid-template-columns: 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "heure qui qui montant" ". nature justif statut" ". actions actions actions"; }
-@media (max-width: 1280px) { .banque-espace.avec-panneau { grid-template-columns: minmax(0, 1fr) 24rem; } .banque-ligne { grid-template-columns: 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "heure qui qui montant" ". nature justif statut" ". actions actions actions"; } }
+.avec-panneau .banque-ligne { grid-template-columns: 2.75rem 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "sel heure qui qui montant" "sel . nature justif statut" ". . actions actions actions"; }
+@media (max-width: 1280px) { .banque-espace.avec-panneau { grid-template-columns: minmax(0, 1fr) 24rem; } .banque-ligne { grid-template-columns: 2.75rem 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "sel heure qui qui montant" "sel . nature justif statut" ". . actions actions actions"; } }
 
 /* Téléphone : la ligne devient une carte, le montant passe en haut à droite. */
 @media (max-width: 719px) {
@@ -273,7 +273,7 @@
   .banque-table td { border: 0; padding: 0 var(--espace-1); }
   .banque-table td.num { grid-row: 1; grid-column: 2; font-weight: 600; }
   .banque-lot { top: calc(var(--haut-barre) + var(--espace-1)); }
-  .banque-ligne { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "qui montant" "nature statut" "justif heure" "actions actions"; padding: var(--espace-3) 0; }
+  .banque-ligne { grid-template-columns: 2.75rem minmax(0, 1fr) auto; grid-template-areas: "sel qui montant" "sel nature statut" ". justif heure" ". actions actions"; padding: var(--espace-3) 0; }
   .banque-ligne-heure { justify-self: end; font-size: var(--texte-xs); }
   .banque-jour-titre { padding-left: 0; }
   .banque-fiche-mvt { grid-template-columns: minmax(0, 1fr); }
@@ -283,3 +283,26 @@
   .banque-onglets, .banque-filtres, .banque-lot, .entete-actions, .banque-mois-vue .actions { display: none; }
   .banque-equation { border: 0; padding: 0; }
 }
+
+/* Vers la clôture : état du mois et deux jauges (expliqués, justifiés). */
+.banque-cloture-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3); margin-bottom: var(--espace-3); }
+.banque-etat-cloture { font-size: var(--texte-s); font-weight: 700; padding: var(--espace-1) var(--espace-3); border-radius: var(--rayon-puce); }
+.banque-etat-cloture.ouvert { background: var(--surface-2); color: var(--texte); }
+.banque-etat-cloture.pret { background: var(--teal-100); color: var(--teal-700); }
+.banque-jauge { display: grid; grid-template-columns: 7rem 5rem minmax(0, 1fr) auto; align-items: center; gap: var(--espace-3); margin-top: var(--espace-2); font-size: var(--texte-s); }
+.banque-jauge-libelle { font-weight: 600; }
+.banque-jauge-valeur { font-variant-numeric: tabular-nums; color: var(--texte-2); }
+.banque-ligne-sel { grid-area: sel; display: flex; align-items: center; justify-content: center; }
+.banque-ligne-sel .case { min-height: 44px; min-width: 44px; justify-content: center; margin: 0; }
+@media (max-width: 719px) {
+  .banque-jauge { grid-template-columns: minmax(0, 1fr) auto; }
+  .banque-jauge .banque-barre { grid-column: 1 / -1; }
+  .banque-jauge > button { grid-column: 1 / -1; justify-self: start; text-align: left; }
+}
+
+/* Dossier du mois pour la fiduciaire (maquette). */
+.banque-dossier { margin-top: var(--espace-6, 2rem); padding-top: var(--espace-5); border-top: 1px solid var(--bord); }
+.banque-dossier-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3); }
+.banque-dossier-tete h2 { margin: 0; }
+.banque-dossier-contenu { margin: var(--espace-3) 0; padding-left: var(--espace-4); }
+.banque-dossier-defile { overflow-x: auto; }

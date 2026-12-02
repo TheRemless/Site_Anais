@@ -6,7 +6,7 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, dossiersAnnules, appliquerLignes } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, dossiersAnnules, appliquerLignes, enregistrerLie } from "../etat.mjs";
 import { NATURES, naturesDuSens, NOM_CIBLE, ETATS_JUSTIF, justificatif, comptesJustif, parJour } from "../banque-justif.mjs";
 import { MOTIFS_CORRECTION, correctionCommission, luCorrection } from "../encaisser-calc.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
@@ -233,25 +233,28 @@ export async function vueBanque() {
         bloc(pluriel(imp.sorties, N_("{n} sortie"), N_("{n} sorties")), Number(imp.montant_sorties), "−"),
         h("div", { class: "banque-terme banque-terme-fin" }, h("span", { class: "banque-terme-libelle" }, tr("Solde à la fin")), h("span", { class: "banque-terme-valeur" }, h("span", { class: "banque-signe", "aria-hidden": "true" }, "="), argent(Number(imp.solde_fin))))
       ),
-      h(
-        "div",
-        { class: "banque-avancement" },
-        h("div", { class: "banque-barre", role: "img", "aria-label": tr("{r} rapprochés, {p} à valider, {a} à expliquer", { r: n.rapproche + n.ignore, p: n.propose, a: n.a_expliquer }) },
-          h("span", { class: "rapproche", style: `--part: ${((n.rapproche + n.ignore) / total) * 100}%` }),
-          h("span", { class: "propose", style: `--part: ${(n.propose / total) * 100}%` }),
-          h("span", { class: "a_expliquer", style: `--part: ${(n.a_expliquer / total) * 100}%` })),
-        h("p", { class: "banque-legende" },
-          h("span", { class: "point rapproche" }, tr("{n} rapprochés", { n: n.rapproche + n.ignore })),
-          h("span", { class: "point propose" }, tr("{n} à valider", { n: n.propose })),
-          h("span", { class: "point a_expliquer" }, tr("{n} à expliquer", { n: n.a_expliquer })),
-          (() => {
-            // Le second compte du mois : chaque mouvement porte un justificatif (règle de Jérémy du 02.12.2026).
-            const j = comptesJustif(ecran.d.mouvements, justifDe);
-            return h("button", { type: "button", class: `lien banque-sans-justif${j.sans ? " manque" : ""}`, onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "sans_justif"), changerAdresse(), rendre()) },
-              j.sans ? pluriel(j.sans, N_("{n} sans justificatif"), N_("{n} sans justificatif")) : tr("Chaque mouvement est justifié"));
-          })(),
-          h("button", { type: "button", class: "lien banque-controles-lien", onclick: () => fenetreControles(imp) }, ok ? (alertes ? pluriel(alertes, N_("Contrôles passés, {n} alerte"), N_("Contrôles passés, {n} alertes")) : tr("Tous les contrôles sont passés")) : tr("Un contrôle a échoué")))
-      )
+      (() => {
+        // Vers la clôture (retour de la coordination du 02.12.2026) : deux jauges, ce qui est expliqué et ce qui est justifié, et l'état du
+        // mois. « Prêt » : tout expliqué et tout justifié (les frais bancaires et les transferts internes sont justifiés par le relevé).
+        const j = comptesJustif(ecran.d.mouvements, justifDe);
+        const actifs = ecran.d.mouvements.filter((m) => m.statut !== "ignore").length || 1;
+        const expliques = n.rapproche + n.ignore;
+        const justifies = j.justifie + j.releve;
+        const pret = n.propose + n.a_expliquer === 0 && j.sans === 0;
+        const jauge = (libelle, valeur, totalJ, segments, action) => h("div", { class: "banque-jauge" },
+          h("span", { class: "banque-jauge-libelle" }, libelle),
+          h("span", { class: "banque-jauge-valeur" }, `${valeur} / ${totalJ}`),
+          h("div", { class: "banque-barre", role: "img", "aria-label": `${libelle} : ${valeur} / ${totalJ}` }, segments.map(([classe, k]) => h("span", { class: classe, style: `--part: ${(k / Math.max(totalJ, 1)) * 100}%` }))),
+          action);
+        return h("div", { class: "banque-avancement" },
+          h("div", { class: "banque-cloture-tete" },
+            h("span", { class: `banque-etat-cloture ${pret ? "pret" : "ouvert"}` }, pret ? tr("Prêt pour la clôture") : tr("Mois ouvert")),
+            h("button", { type: "button", class: "lien banque-controles-lien", onclick: () => fenetreControles(imp) }, ok ? (alertes ? pluriel(alertes, N_("Contrôles passés, {n} alerte"), N_("Contrôles passés, {n} alertes")) : tr("Tous les contrôles sont passés")) : tr("Un contrôle a échoué"))),
+          jauge(tr("Expliqués"), expliques, total, [["rapproche", expliques], ["propose", n.propose], ["a_expliquer", n.a_expliquer]],
+            n.propose + n.a_expliquer ? h("button", { type: "button", class: "lien", onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "a_traiter"), changerAdresse(), rendre()) }, tr("{p} à valider, {a} à expliquer", { p: n.propose, a: n.a_expliquer })) : null),
+          jauge(tr("Justifiés"), justifies, actifs, [["rapproche", justifies], ["a_expliquer", j.sans]],
+            j.sans ? h("button", { type: "button", class: `lien banque-sans-justif manque`, onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "sans_justif"), changerAdresse(), rendre()) }, pluriel(j.sans, N_("{n} sans justificatif"), N_("{n} sans justificatif"))) : null));
+      })()
     );
   }
 
@@ -317,7 +320,9 @@ export async function vueBanque() {
         ecran.choisis.size
           ? h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [...ecran.choisis] }), (k) => pluriel(k, N_("{n} part validée"), N_("{n} parts validées"))) }, icone("coche"), nombreOuUn(ecran.choisis.size, N_("Valider la proposition choisie"), N_("Valider les {n} propositions choisies")))
           : surs.length ? h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: surs }), (k) => pluriel(k, N_("{n} part validée"), N_("{n} parts validées"))) }, icone("coche"), nombreOuUn(surs.length, N_("Valider la proposition sûre"), N_("Valider les {n} propositions sûres"))) : null,
-        ia.length
+        ecran.choisis.size ? h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [...ecran.choisis] }), (k) => pluriel(k, N_("{n} proposition refusée"), N_("{n} propositions refusées"))) }, nombreOuUn(ecran.choisis.size, N_("Refuser la proposition choisie"), N_("Refuser les {n} propositions choisies"))) : null,
+        ecran.choisis.size ? h("button", { type: "button", class: "lien", onclick: () => (ecran.choisis.clear(), rendre()) }, tr("Tout décocher")) : null,
+        !ecran.choisis.size && ia.length
           ? h("button", { type: "button", class: "secondaire", onclick: () => {
             // Coche seulement, une proposition par mouvement : la personne relit, décoche ce qui ne va pas, puis valide.
             for (const lot of ia) ecran.choisis.add(lot);
@@ -368,14 +373,16 @@ export async function vueBanque() {
     const p = propositions[0];
     const epuise = p ? lotEpuise(p, restes) : false;
     // La proposition en tête se coche ou se valide depuis la ligne, après lecture ; le détail est dans le panneau.
-    const actions = agit && p && m.statut === "propose"
-      ? h("div", { class: "banque-ligne-actions", onclick: (e) => e.stopPropagation() },
-        epuise ? h("span", { class: "banque-epuise-court" }, icone("alerte", 14), tr("Fiche déjà réglée")) : h("label", { class: "case banque-coche" }, h("input", { type: "checkbox", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => cocher(m, p, e.target.checked) }), h("span", null, tr("Cocher"))),
-        epuise ? null : h("button", { type: "button", class: "secondaire petit", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")))
-      : null;
+    // Sélection par la ligne (retour de la coordination : plus de « Cocher » et « Valider » répétés sur chaque ligne) : une case en tête
+    // pour une proposition à valider ; les gestes sont dans la barre d'actions de la sélection et dans le panneau.
+    const choisissable = agit && p && m.statut === "propose" && !epuise;
+    const selection = h("span", { class: "banque-ligne-sel", onclick: (e) => e.stopPropagation() },
+      choisissable ? h("label", { class: "case banque-coche" }, h("input", { type: "checkbox", "aria-label": tr("Choisir la proposition de {montant} pour la valider en lot", { montant: argent(Math.abs(m.montant)) }), checked: ecran.choisis.has(p.lot), onchange: (e) => cocher(m, p, e.target.checked) })) : null);
+    const actions = epuise ? h("span", { class: "banque-ligne-actions banque-epuise-court" }, icone("alerte", 14), tr("Fiche déjà réglée")) : null;
     return h(
       "article",
       { class: `banque-ligne ${m.statut}`, role: "listitem", tabindex: 0, "data-id": m.id, "aria-current": ecran.ouvert === m.id ? "true" : null, onclick: () => ouvrir(m.id), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && ouvrir(m.id) },
+      selection,
       h("span", { class: "banque-ligne-heure" }, m.heure || ""),
       h("span", { class: "banque-ligne-qui" }, h("span", { class: "banque-mvt-qui" }, qui), h("span", { class: "banque-mvt-desc" }, m.masque ? tr(DETAIL_SALAIRE) : parent ? tr("Frais du virement de {heure}", { heure: parent.heure }) : `${m.code} · ${masquerNumeros(m.description)}`)),
       natureDe(m, propositions, valides),
@@ -584,14 +591,27 @@ export async function vueBanque() {
     const n = (etat.brut.reservations_nets || []).find((x) => x.id === netId);
     const r = n && (etat.brut.reservations || []).find((x) => x.id === n.reservation_id);
     if (!n || !r) throw new Error(tr("Service introuvable"));
-    const res = correctionCommission(r, n, { mode: "commission", commission, motif, note });
-    if (res.erreur) throw new Error(tr(REFUS_CORRECTION_BANQUE[res.erreur] || REFUS_CORRECTION_BANQUE.autre));
-    await appliquerLignes(async () => {
-      const x = await etat.store.corrigerCommission({ reservationId: r.id, entiteId: r.entite_id, commission: res.commission, prix: null, motif, note: res.note, lu: luCorrection(r, n), documents: [] });
-      return { resultat: x, lignes: { reservations_nets: x && x.nets ? [x.nets] : [], reservations: x && x.reservation ? [x.reservation] : [] } };
-    });
-    toast(tr("Commission corrigée : {montant}.", { montant: argent(res.apres) }));
-    return res;
+    // Décision de Jérémy du 02.12.2026 : « tu changes juste la commission ». Un seul chiffre, la commission juste :
+    //   * service encore ouvert : la correction existante (corriger_commission, migration 119 : motif, trace, jamais le reçu) ;
+    //   * puis, si un reçu est déjà noté et plus bas (le partenaire a versé la commission juste) : le reçu passe à ce montant, comme
+    //     l'enregistrement d'un encaissement (À encaisser), journalisé par la base. Un service soldé ne passe que par le reçu.
+    const juste = Number(commission);
+    if (!(juste >= 0) || Math.round(juste * 100) !== juste * 100) throw new Error(tr(REFUS_CORRECTION_BANQUE.commission));
+    const recu = n.commission_recue === null || n.commission_recue === undefined || n.commission_recue === "" ? null : Number(n.commission_recue);
+    const solde = !!n.commission_recue_le;
+    const prevue = n.commission_prevue === null || n.commission_prevue === undefined ? null : Number(n.commission_prevue);
+    if (!solde && prevue !== juste) {
+      const res = correctionCommission(r, n, { mode: "commission", commission: juste, motif, note });
+      if (res.erreur && !(res.erreur === "sous_recu")) throw new Error(tr(REFUS_CORRECTION_BANQUE[res.erreur] || REFUS_CORRECTION_BANQUE.autre));
+      if (!res.erreur) await appliquerLignes(async () => {
+        const x = await etat.store.corrigerCommission({ reservationId: r.id, entiteId: r.entite_id, commission: res.commission, prix: null, motif, note: res.note, lu: luCorrection(r, n), documents: [] });
+        return { resultat: x, lignes: { reservations_nets: x && x.nets ? [x.nets] : [], reservations: x && x.reservation ? [x.reservation] : [] } };
+      });
+    }
+    if (recu !== null && recu < juste) await enregistrerLie("reservations_nets", "reservation_id", r.id, { commission_recue: juste });
+    if (recu === null && solde) throw new Error(tr(REFUS_CORRECTION_BANQUE.reglee));
+    toast(tr("Commission corrigée : {montant}.", { montant: argent(juste) }));
+    return { apres: juste };
   }
 
   // Expliquer à la main : une ou plusieurs parts, validées aussitôt. Une nature qui règle une fiche (paiement, commission, net, service
@@ -928,10 +948,54 @@ export async function vueBanque() {
           h("thead", null, h("tr", null, h("th", null, tr("Catégorie")), h("th", { class: "num" }, tr("Compte")), h("th", { class: "num" }, tr("Hors compte")))),
           h("tbody", null, s.categories.length ? s.categories.map((c) => h("tr", null, h("th", { scope: "row" }, c.libelle, c.sans_piece ? h("span", { class: "banque-manque" }, pluriel(c.sans_piece, N_("{n} pièce manquante"), N_("{n} pièces manquantes"))) : null), h("td", { class: "num" }, argent(c.banque)), h("td", { class: "num" }, argent(c.especes)))) : h("tr", null, h("td", { colspan: 3 }, tr("Aucune dépense."))))))
       ,
+      dossierFiduciaire(),
       h("div", { class: "actions" },
         h("button", { type: "button", class: "secondaire", onclick: () => telecharger(`banque-${ecran.periode}.csv`, csvMois({ mouvements: ecran.d.mouvements, rapprochements: ecran.d.rapprochements, categories: ecran.d.categories }), "text/csv;charset=utf-8") }, icone("telecharger"), tr("Télécharger le mois (CSV)")),
         h("button", { type: "button", class: "secondaire", onclick: () => window.print() }, tr("Imprimer")))
     );
+  }
+
+  // Le dossier du mois pour la fiduciaire (maquette du 02.12.2026) : ce que la clôture produira. Relevé importé, liste des mouvements avec
+  // nature, contrepartie et référence du justificatif, pièces jointes ; PDF et tableur. La clôture fige les rapprochements du mois
+  // (réouverture tracée, droit dédié) : elle attend la migration de clôture, d'ici là les boutons le disent.
+  function dossierFiduciaire() {
+    const valides = validesParMouvement(ecran.d.rapprochements);
+    const j = comptesJustif(ecran.d.mouvements, justifDe);
+    const n = compteParStatut(ecran.d.mouvements);
+    const pret = n.propose + n.a_expliquer === 0 && j.sans === 0;
+    const lignes = [...ecran.d.mouvements].filter((m) => m.statut !== "ignore").sort((a, b) => a.rang - b.rang);
+    const refJustif = (m) => {
+      const x = justifDe(m);
+      if (x.etat === "releve") return tr("Relevé");
+      if (x.etat !== "justifie") return "—";
+      return x.items.map((it) => (it.sorte === "piece" ? it.titre : tr(it.titre, { numero: it.ref }))).join(", ");
+    };
+    const qui = (m) => (m.masque ? tr("Salaire") : m.frais_de ? tr("Frais bancaires") : [(m.contrepartie || {}).nom, (m.contrepartie || {}).compte ? `…${String(m.contrepartie.compte).slice(-4)}` : ""].filter(Boolean).join(" ") || masquerNumeros(m.description));
+    const pieces = (ecran.d.justificatifs || []).length;
+    return h("section", { class: "banque-dossier", "aria-labelledby": "banque-dossier-titre" },
+      h("div", { class: "banque-dossier-tete" },
+        h("h2", { id: "banque-dossier-titre" }, tr("Dossier du mois pour la fiduciaire")),
+        h("span", { class: `banque-etat-cloture ${pret ? "pret" : "ouvert"}` }, pret ? tr("Prêt pour la clôture") : tr("Mois ouvert"))),
+      h("ul", { class: "banque-dossier-contenu" },
+        h("li", null, tr("Relevé importé : {fichier}", { fichier: ecran.d.imp.fichier || libelleMois(ecran.periode) })),
+        h("li", null, pluriel(lignes.length, N_("{n} mouvement avec sa nature, sa contrepartie et son justificatif"), N_("{n} mouvements avec leur nature, leur contrepartie et leur justificatif"))),
+        h("li", null, pluriel(pieces, N_("{n} pièce jointe"), N_("{n} pièces jointes"))),
+        j.sans ? h("li", { class: "banque-manque" }, pluriel(j.sans, N_("{n} mouvement sans justificatif : à compléter avant la clôture"), N_("{n} mouvements sans justificatif : à compléter avant la clôture"))) : null),
+      h("div", { class: "banque-dossier-defile" },
+        h("table", { class: "banque-table banque-dossier-table" },
+          h("thead", null, h("tr", null, h("th", null, tr("Date")), h("th", { class: "num" }, tr("Montant")), h("th", null, tr("Nature")), h("th", null, tr("Contrepartie")), h("th", null, tr("Justificatif")))),
+          h("tbody", null, lignes.slice(0, 8).map((m) => h("tr", null,
+            h("td", { "data-titre": tr("Date") }, formatDate(m.date)),
+            h("td", { class: "num", "data-titre": tr("Montant") }, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`),
+            h("td", { "data-titre": tr("Nature") }, (valides.get(m.id) || []).map((r) => tr(NOM_CIBLE[r.cible] || r.cible)).join(" + ") || "—"),
+            h("td", { "data-titre": tr("Contrepartie") }, qui(m)),
+            h("td", { "data-titre": tr("Justificatif") }, refJustif(m))))))),
+      lignes.length > 8 ? h("p", { class: "aide" }, tr("Aperçu des 8 premières lignes sur {n}.", { n: lignes.length })) : null,
+      h("div", { class: "actions" },
+        h("button", { type: "button", class: "secondaire", disabled: true }, icone("telecharger"), tr("Dossier en PDF")),
+        h("button", { type: "button", class: "secondaire", disabled: true }, icone("telecharger"), tr("Dossier en tableur")),
+        h("button", { type: "button", class: "principal", disabled: true }, tr("Clôturer le mois"))),
+      h("p", { class: "aide" }, tr("La clôture et le dossier arrivent avec la prochaine mise à jour de la base. Une fois clôturé, le mois ne se modifie plus sans réouverture notée.")));
   }
 
   // ---- Import ----------------------------------------------------------------------------------------------------------------
