@@ -71,6 +71,13 @@ export function lot(liste, premiere, derniere) {
   return liste.slice(i, j + 1);
 }
 
+// Les retours à jouer avant celui de « nom » : ceux des migrations suivantes, du plus grand numéro au plus petit (règle des retours,
+// exploitation.md). Tirés du dépôt : une liste écrite à la main se trompe d'ordre à la migration d'après (verif-salaires, 02.12.2026 :
+// la 216 ajoutée en fin de liste, son retour joué après celui de la 213 dont il dépend).
+export function retoursApres(liste, nom, W = process.env.GESTION_SQL || "./") {
+  return autour(liste, nom).apres.map((f) => f.replace("migration-", "retour-")).filter((f) => fs.existsSync(W + f)).reverse();
+}
+
 // La dernière migration du dépôt, exclusions comprises : un contrôle qui ne la joue pas ne voit pas l'état réel de la base.
 export function derniere(W = process.env.GESTION_SQL || "./") {
   return lister(W).at(-1);
