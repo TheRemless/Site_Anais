@@ -12,7 +12,7 @@ import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { envoiANoter } from "../envoi-voucher-calc.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
-import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, etatConsigne, textesPerimes, textesAFiger } from "./voucher.mjs";
+import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, etatConsigne, textesPerimes } from "./voucher.mjs";
 import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
@@ -86,21 +86,6 @@ export async function choisirLangueVoucher(x, code) {
     return false;
   }
 }
-// « Renvoyer avec les textes à jour » : un voucher déjà parti garde ses textes ; ce geste retire seulement les textes figés de sa trace (la langue, le numéro et le
-// reste restent figés). Le renvoi suivant fige ceux d'aujourd'hui. Renvoie true si c'est enregistré.
-export async function retirerTextesFiges(x) {
-  try {
-    const courante = etat.db.reservations.find((y) => y.id === x.reservation.id) || x.reservation;
-    const fige = (courante.details || {}).voucher_fige;
-    if (!fige || !fige.valeurs || !fige.valeurs.textes) return true;
-    const { textes, ...valeurs } = fige.valeurs;
-    await modifier("reservations", courante.id, { details: { ...(courante.details || {}), voucher_fige: { ...fige, valeurs } } });
-    return true;
-  } catch (err) {
-    toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
-    return false;
-  }
-}
 // Ce que le voucher dans cette langue imprime tel que le catalogue l'écrit (jamais traduit tout seul) : dit avant l'envoi.
 export function replisLangue(x, langue) {
   const out = [];
@@ -129,12 +114,12 @@ export function replisLangue(x, langue) {
 // Le message au client sous le voucher ou la Booking confirmation, en anglais, de l'entreprise ouverte : son message « voucher » (modèles de
 // Jérémy du 22.11.2026, message-voucher-calc.mjs), sinon sa « confirmation ». Rempli d'après le dossier seulement. Sert à copier, au lien
 // WhatsApp, au message sous l'image envoyée dans la conversation (voucher-whatsapp.mjs) et aux cartes « Voucher » de l'Assistant.
-export function messageClientVoucher(x) {
+export function messageClientVoucher(x, { textesAJour = false } = {}) {
   const r = x.reservation;
   // La langue du voucher (V3) : le message, l'image et le nom du fichier sortent dans la même. Un voucher déjà parti garde les textes d'alors.
   const langue = langueDeLaReservation(r);
   const figee = sourcesVoucher(r, x.prestation || null);
-  const t = textesVoucher(reglages(), langue, figee.langue === langue ? figee.textes : null);
+  const t = textesVoucher(reglages(), langue, !textesAJour && figee.langue === langue ? figee.textes : null);
   const dossier = etat.db.dossiers.find((d) => d.id === r.dossier_id) || {};
   const client = etat.db.clients.find((c) => c.id === dossier.client_id) || {};
   const partenaire = partenaireDe(r.partenaire_id);
@@ -175,6 +160,8 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
   // Le titre suit le modèle : « Booking confirmation … » pour Taxi et les transferts de Secret payés au chauffeur.
   const titreVoucher = booking ? tr("Booking confirmation {numero}", { numero }) : tr("Voucher {numero}", { numero });
   const telClient = chiffres(client.telephone);
+  // « Renvoyer avec les textes à jour » : choisi dans cette fenêtre, rien n'est écrit avant que l'envoi soit noté (R447-25).
+  let textesAJour = false;
   const message = { client: messageClientVoucher(x) };
   // La conversation WhatsApp du client, si elle existe : l'image peut y partir depuis Gestion (voucher-whatsapp.mjs). Sinon, rien de plus.
   const conversation = conversationPourVoucher(x);
@@ -201,35 +188,51 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
   // Textes changés dans les réglages depuis l'envoi : proposés « à jour » au renvoi, après une confirmation qui dit ce qui va changer.
   const blocTextes = h("div", { class: "ecart-facture", role: "status", id: "voucher-textes-perimes", hidden: true });
   let confirmerTextes = false;
+  // Relit le voucher (après un choix de langue ou de textes) : s'il n'existe plus (service annulé ou supprimé dans un autre onglet), le dit clairement au lieu de
+  // laisser l'ancienne image (R447-28). Renvoie true quand il est relu.
+  const relireVoucher = () => {
+    const frais = vouchersDuDossier(dossier.id);
+    const moi = frais.find((y) => y.reservation.id === r.id);
+    if (!moi) {
+      fichier = null;
+      fichiersTous = null;
+      apercu.replaceChildren(h("p", { class: "erreur-form", role: "alert" }, tr("Ce service n'existe plus ou n'a plus de voucher : fermez cette fenêtre et rouvrez le dossier.")));
+      return false;
+    }
+    Object.assign(x, moi);
+    freres = frais;
+    fichiersTous = null;
+    boutonTous.hidden = true;
+    statutTous.hidden = freres.length < 2;
+    message.client = messageClientVoucher(x, { textesAJour });
+    zone.effacer();
+    return true;
+  };
   const majTextes = () => {
     const ecrit = peut("dossiers.ecrire");
     const liste = ecrit ? textesPerimes(x) : [];
-    blocTextes.hidden = !liste.length;
-    if (!liste.length) return blocTextes.replaceChildren();
+    blocTextes.hidden = !textesAJour && !liste.length;
+    if (blocTextes.hidden) return blocTextes.replaceChildren();
+    const annuler = () => {
+      textesAJour = false;
+      confirmerTextes = false;
+      if (relireVoucher()) fabriquer();
+      majTextes();
+    };
+    // Choisi : le voucher partira avec les textes d'aujourd'hui. Rien n'est écrit avant que l'envoi soit noté ; fermer la fenêtre sans envoyer laisse le voucher tel que le client l'a reçu.
+    if (textesAJour) return blocTextes.replaceChildren(h("p", null, tr("Ce voucher partira avec les textes d'aujourd'hui. Rien n'est enregistré avant l'envoi : si vous fermez la fenêtre sans envoyer, il garde ses textes d'alors.")), h("button", { type: "button", class: "secondaire", onclick: annuler }, tr("Annuler")));
     if (!confirmerTextes) return blocTextes.replaceChildren(h("p", null, tr("Les textes de ce voucher ont changé dans les réglages depuis son envoi : il garde ceux d'alors.")), h("button", { type: "button", class: "secondaire", onclick: () => ((confirmerTextes = true), majTextes()) }, tr("Renvoyer avec les textes à jour")));
-    blocTextes.replaceChildren(
-      h("p", null, tr("Les textes de ce voucher seront remplacés par ceux d'aujourd'hui.")),
-      h("div", { class: "actions" }, h("button", { type: "button", class: "principal", onclick: () => remplacerTextes() }, tr("Confirmer")), h("button", { type: "button", class: "secondaire", onclick: () => ((confirmerTextes = false), majTextes()) }, tr("Annuler")))
-    );
-  };
-  const remplacerTextes = async () => {
-    const ok = await retirerTextesFiges(x);
-    confirmerTextes = false;
-    if (ok) {
-      langueChangee = true;
-      const frais = vouchersDuDossier(dossier.id);
-      const moi = frais.find((y) => y.reservation.id === r.id);
-      if (moi) Object.assign(x, moi);
-      freres = frais;
-      fichiersTous = null;
-      boutonTous.hidden = true;
-      statutTous.hidden = freres.length < 2;
-      message.client = messageClientVoucher(x);
-      zone.effacer();
-      window.dispatchEvent(new CustomEvent("gestion:voucher-langue", { detail: { dossier_id: dossier.id, reservation_id: r.id } }));
-      fabriquer();
-    }
-    majTextes();
+    // La confirmation remplace le bouton touché : « Confirmer » ne se débloque qu'après un court délai (un double tap ne la passe pas) et le focus reste sur le texte, sans remonter la page (R447-26).
+    const texte = h("p", { tabindex: "-1" }, tr("Les textes de ce voucher seront remplacés par ceux d'aujourd'hui au moment de l'envoi."));
+    const confirmer = h("button", { type: "button", class: "principal", disabled: true, onclick: () => {
+      textesAJour = true;
+      confirmerTextes = false;
+      if (relireVoucher()) fabriquer();
+      majTextes();
+    } }, tr("Confirmer"));
+    setTimeout(() => (confirmer.disabled = false), 800);
+    blocTextes.replaceChildren(texte, h("div", { class: "actions" }, confirmer, h("button", { type: "button", class: "secondaire", onclick: () => ((confirmerTextes = false), majTextes()) }, tr("Annuler"))));
+    texte.focus({ preventScroll: true });
   };
   const replis = h("ul", { class: "bandeau-info avertissements-voucher", role: "status", id: "voucher-langue-replis" });
   const majLangue = () => {
@@ -274,14 +277,21 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
     for (const y of reservations) {
       const courante = etat.db.reservations.find((z) => z.id === y.id) || y;
       // Textes figés retirés par « Renvoyer avec les textes à jour » : le renvoi du même jour les fige de nouveau (R447-23).
-      const modifie = !!((vouchersDuDossier(courante.dossier_id).find((v) => v.reservation.id === courante.id) || {}).envoi || {}).modifie || textesAFiger(courante);
+      const modifie = !!((vouchersDuDossier(courante.dossier_id).find((v) => v.reservation.id === courante.id) || {}).envoi || {}).modifie || (textesAJour && y.id === r.id);
       const cible = envoiANoter({ pour, issue, envois: courante.details && courante.details.envois, date, modifie });
       if (!cible) continue;
-      if (!(await noterEnvoi(courante, cible, date))) break;
+      if (!(await noterEnvoi(courante, cible, date, { textesAJour: textesAJour && courante.id === r.id }))) break;
       n++;
     }
     if (!n) return;
     note = true;
+    // Les textes d'aujourd'hui viennent d'être figés avec l'envoi : le choix est consommé, les écrans qui montrent ce voucher se redessinent (R447-25).
+    if (textesAJour) {
+      textesAJour = false;
+      langueChangee = true;
+      window.dispatchEvent(new CustomEvent("gestion:voucher-langue", { detail: { dossier_id: dossier.id, reservation_id: r.id } }));
+      majTextes();
+    }
     // Fenêtre déjà fermée pendant l'écriture : la fiche se redessine maintenant.
     if (ferme) naviguer(location.hash);
     toast(tr("Envoi au client noté dans le dossier."));
@@ -401,7 +411,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
   function afficherActions() {
     const chemin = moyen([fichier]);
     const destinataires = [["client"]];
-    const imprimer = window.matchMedia("(hover: hover)").matches ? [h("button", { class: "lien", type: "button", onclick: () => (imprimerVoucher(x), proposerNoterManuel()) }, tr("PDF"))] : [];
+    const imprimer = window.matchMedia("(hover: hover)").matches ? [h("button", { class: "lien", type: "button", onclick: () => (imprimerVoucher(x, { textesAJour }), proposerNoterManuel()) }, tr("PDF"))] : [];
     if (chemin === "natif") {
       // La liste de partage du téléphone choisit l'application et le contact, l'image y est jointe. Sans prestataire, un seul bouton évident ;
       // avec un prestataire, un bouton par destinataire, pour noter à qui le voucher est parti.
@@ -475,7 +485,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
     const moi = ++jeton;
     fichier = null;
     apercu.replaceChildren(h("p", { class: "aide" }, tr("Préparation de l'image…")));
-    imageVoucher(x)
+    imageVoucher(x, textesAJour ? { textesAJour: true } : undefined)
     .then((blob) => {
       if (moi !== jeton || ferme) return;
       fichier = new File([blob], nomFichierCourant(), { type: "image/png" });
@@ -502,16 +512,9 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
       langueChangee = true;
       // Les cartes de l'Assistant (et tout écran qui montre ce voucher en image) se refont tout de suite dans la nouvelle langue.
       window.dispatchEvent(new CustomEvent("gestion:voucher-langue", { detail: { dossier_id: dossier.id, reservation_id: r.id } }));
-      const frais = vouchersDuDossier(dossier.id);
-      const moi = frais.find((y) => y.reservation.id === r.id);
-      if (moi) Object.assign(x, moi);
-      freres = frais;
-      fichiersTous = null;
-      boutonTous.hidden = true;
-      statutTous.hidden = freres.length < 2;
-      message.client = messageClientVoucher(x);
-      zone.effacer();
-      fabriquer();
+      // Une autre langue : les textes d'aujourd'hui sont ceux de cette langue, le choix « textes à jour » ne s'applique plus.
+      textesAJour = false;
+      if (relireVoucher()) fabriquer();
     }
     majLangue();
     // Le bandeau « Renvoyer avec les textes à jour » suit la langue d'aujourd'hui : il disparaît quand rien n'est périmé dans l'autre langue (R447-24).

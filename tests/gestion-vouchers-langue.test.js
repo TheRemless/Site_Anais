@@ -466,34 +466,6 @@ test("R447-21 : le nom d'une langue dans une phrase de l'écran n'est jamais « 
   assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /nomDansPhrase\(code, langueActive\(\)\)/);
 });
 
-test("« Renvoyer avec les textes à jour » : proposé seulement quand les textes figés diffèrent des textes d'aujourd'hui, et ne retire que les textes figés", async () => {
-  const { textesPerimes } = await import("../src/gestion/js/views/voucher.mjs");
-  assert.deepEqual(L.clesDifferentes({ a: "x", b: "y", c: 3 }, { a: "x", b: "z" }), ["b"]);
-  assert.deepEqual(L.clesDifferentes(null, {}), []);
-  const cas = CAS.find(([n]) => n === "secret-bateau-join-around-parc");
-  const [, , r, type, prestation] = cas;
-  const regl = (textes) => ({ ...SECRET, voucher: { ...SECRET.voucher, ...(textes ? { textes } : {}) } });
-  const figes = (rg) => Object.fromEntries(Object.keys(TABLES.en).map((k) => [k, textesVoucher(rg, "en")(k)]));
-  const x = (rg, details) => ({ reservation: { ...r, details: { ...r.details, ...details } }, prestation, type });
-  const envoye = (rg) => ({ voucher_fige: { le: "2026-12-01", valeurs: { langue: "en", prestation, trajet: null, partenaire: null, textes: { ...figes(rg), merci: "Thank you." } } } });
-  const avant = regl(null);
-  // Rien n'a changé depuis l'envoi : pas de bouton. Le jeu par défaut garde « Thank you for booking… » : on fige le même texte de fin.
-  const memes = { voucher_fige: { le: "2026-12-01", valeurs: { langue: "en", prestation, trajet: null, partenaire: null, textes: { ...figes(avant), merci: TABLES.en.merci, merci_transfert: TABLES.en.merci, note_transfert: "" } } } };
-  assert.deepEqual(textesPerimes(x(avant, memes), avant), []);
-  // Un texte corrigé depuis dans les réglages : le bouton est proposé, avec la clé concernée.
-  const apres = regl({ titre_bateau: "Island Tour Voucher" });
-  assert.deepEqual(textesPerimes(x(apres, memes), apres), ["titre_bateau"]);
-  // Un voucher jamais parti ou parti avant le lot (sans textes figés) : rien à proposer, il se lit déjà à jour.
-  assert.deepEqual(textesPerimes(x(apres, {}), apres), []);
-  assert.deepEqual(textesPerimes(x(apres, { voucher_fige: { le: "2026-12-01", valeurs: {} } }), apres), []);
-  // Après le geste (textes figés retirés, le reste gardé), le voucher se lit à jour sans toucher à la langue figée.
-  const { textes, ...valeurs } = memes.voucher_fige.valeurs;
-  const retire = { voucher_fige: { ...memes.voucher_fige, valeurs } };
-  assert.deepEqual(textesPerimes(x(apres, retire), apres), []);
-  assert.match(texte(instantane([[cas[0], apres, { ...r, details: { ...r.details, ...retire } }, type, prestation, cas[5], null]])[cas[0]].html), /Island Tour Voucher/);
-  assert.match(texte(instantane([[cas[0], apres, { ...r, details: { ...r.details, ...memes } }, type, prestation, cas[5], null]])[cas[0]].html), /Boat Tour Voucher/, "sans le geste, le voucher envoyé garde ses textes");
-  assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /const \{ textes, \.\.\.valeurs \} = fige\.valeurs;/, "ne retire que les textes figés");
-});
 
 test("retouches du français validées : « Voici votre voucher », « Voici votre confirmation », point de rendez-vous prévu, directement au chauffeur, remerciement de Taxi", () => {
   assert.match(TABLES.fr.message_voucher, /Voici votre voucher\. Gardez-le/);
@@ -504,22 +476,6 @@ test("retouches du français validées : « Voici votre voucher », « Voici vot
   assert.ok(!/sécurité|confortablement/.test(TABLES.fr.b_merci));
 });
 
-test("R447-23 et R447-24 : le renvoi du même jour refige les textes retirés, et le bandeau suit la langue", async () => {
-  const { textesAFiger } = await import("../src/gestion/js/views/voucher.mjs");
-  const { envoiANoter } = await import("../src/gestion/js/envoi-voucher-calc.mjs");
-  const fige = (valeurs) => ({ details: { voucher_fige: { le: "2026-12-02", valeurs } } });
-  assert.equal(textesAFiger(fige({ langue: "fr" })), true, "langue gardée, textes retirés");
-  assert.equal(textesAFiger(fige({ langue: "fr", textes: { a: "b" } })), false, "textes encore figés");
-  assert.equal(textesAFiger(fige({})), false, "voucher parti avant le lot : rien à refiger");
-  assert.equal(textesAFiger({ details: {} }), false);
-  // Sans le drapeau, un renvoi noté le même jour ne note rien ; avec lui, il note et refige.
-  const envois = { client: "2026-12-02" };
-  assert.equal(envoiANoter({ pour: "client", issue: "manuel", envois, date: "2026-12-02", modifie: false }), null);
-  assert.equal(envoiANoter({ pour: "client", issue: "manuel", envois, date: "2026-12-02", modifie: textesAFiger(fige({ langue: "fr" })) }), "client");
-  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
-  assert.match(src, /\.modifie \|\| textesAFiger\(courante\)/, "noter() tient compte des textes retirés");
-  assert.match(src, /majLangue\(\);\n    \/\/ Le bandeau[^\n]*\n    confirmerTextes = false;\n    majTextes\(\);/, "le bandeau se met à jour au changement de langue");
-});
 
 test("R447-22 : le français et l'anglais livrés par défaut ne promettent rien que l'autre ne dit pas", () => {
   // Chaque promesse ou condition est cherchée dans les deux langues, clé par clé : si l'une la dit, l'autre aussi.
@@ -532,4 +488,79 @@ test("R447-22 : le français et l'anglais livrés par défaut ne promettent rien
   }
   for (const cle of ["m_paiement", "b_paiement_wise"]) for (const [fr, en] of PAIRES) assert.equal(fr.test(TABLES.fr[cle]), en.test(TABLES.en[cle]), cle);
   assert.ok(!/🚐|✨(?!\s*$)/.test(TABLES.fr.b_merci) && !/🚐/.test(TABLES.en.b_merci), "pas d'emoji de Zwald dans le remerciement livré");
+});
+
+// ---- « Renvoyer avec les textes à jour » (R447-23 à 28) ----------------------------------------------------------------------------------------------
+const lancer = async () => {
+  const { etat } = await import("../src/gestion/js/etat.mjs");
+  const V = await import("../src/gestion/js/views/voucher.mjs");
+  const cas = CAS.find(([n]) => n === "secret-bateau-join-around-parc");
+  const [, , r, type, prestation] = cas;
+  const regl = (textes) => ({ ...SECRET, voucher: { ...SECRET.voucher, ...(textes ? { textes } : {}) } });
+  const figes = (rg, extra = {}) => ({ ...Object.fromEntries(Object.keys(TABLES.en).map((k) => [k, textesVoucher(rg, "en")(k)])), merci: TABLES.en.merci, merci_transfert: TABLES.en.merci, note_transfert: "", ...extra });
+  // Un voucher parti hier avec « Boat Tour Voucher » ; l'agence l'a changé depuis en « Island Tour Voucher ».
+  const parti = (details = {}, avant = regl(null)) => ({ ...r, id: "R1", entite_id: "E", dossier_id: "D1", prestation_id: "P1", details: { ...r.details, ...details, voucher_fige: { le: "2026-12-01", premier_le: "2026-12-01", index: 1, numero: "INV-2026-099-1", prestation_id: "P1", trajet_id: null, partenaire_id: null, empreinte: "x", valeurs: { langue: "en", modele: type, prestation, trajet: null, partenaire: null, textes: figes(avant) } } } });
+  const installer = (resa, rg) => {
+    etat.db = { reservations: [resa], dossiers: [{ id: "D1", ref: "INV-2026-099", client_id: "C1", entite_id: "E" }], clients: [{ id: "C1", prenom: "Test", nom: "Client", entite_id: "E" }], prestations: [], trajets: [], documents: [], paiements: [], partenaires: [], reglages: rg };
+    return { reservation: resa, prestation, type, index: 1 };
+  };
+  return { etat, V, parti, installer, regl };
+};
+
+test("R447-25 : « Confirmer » n'écrit rien ; les textes d'aujourd'hui ne sont figés qu'avec l'envoi noté", async () => {
+  const { etat, V, parti, installer, regl } = await lancer();
+  const apres = regl({ titre_bateau: "Island Tour Voucher" });
+  const resa = parti();
+  const x = installer(resa, apres);
+  const avant = JSON.stringify(etat.db.reservations[0]);
+  try {
+    // Fenêtre : le choix « textes à jour » ne touche ni la base ni la trace ; l'image se lit avec les textes d'aujourd'hui seulement dans la fenêtre.
+    assert.deepEqual(V.textesPerimes(x, apres), ["titre_bateau"]);
+    assert.match(texte(V.renderVoucher(x, { textesAJour: true }).outerHTML), /Island Tour Voucher/);
+    assert.match(texte(V.renderVoucher(x).outerHTML), /Boat Tour Voucher/, "hors de la fenêtre, le voucher envoyé garde ses textes");
+    assert.equal(JSON.stringify(etat.db.reservations[0]), avant, "rien n'est écrit tant que l'envoi n'est pas noté");
+    // L'envoi noté sans le choix garde les textes du premier envoi ; avec le choix, il fige ceux d'aujourd'hui.
+    assert.equal(V.figerVoucher(x, "2026-12-02").valeurs.textes.titre_bateau, "Boat Tour Voucher");
+    assert.equal(V.figerVoucher(x, "2026-12-02", { textesAJour: true }).valeurs.textes.titre_bateau, "Island Tour Voucher");
+    assert.equal(V.figerVoucher(x, "2026-12-02", { textesAJour: true }).numero, "INV-2026-099-1", "le numéro reste celui du premier envoi");
+  } finally {
+    etat.db = null;
+  }
+  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.ok(!/retirerTextesFiges/.test(src), "plus aucune écriture à « Confirmer »");
+  assert.match(src, /noterEnvoi\(courante, cible, date, \{ textesAJour: textesAJour && courante\.id === r\.id \}\)/);
+  assert.match(src, /\|\| \(textesAJour && y\.id === r\.id\)/, "le renvoi du même jour refige (R447-23)");
+});
+
+test("R447-26 : « Confirmer » ne se débloque qu'après un délai et la page ne remonte pas", () => {
+  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.match(src, /class: "principal", disabled: true, onclick/, "Confirmer démarre désactivé");
+  assert.match(src, /setTimeout\(\(\) => \(confirmer\.disabled = false\), 800\)/);
+  assert.match(src, /texte\.focus\(\{ preventScroll: true \}\)/);
+});
+
+test("R447-27 : service changé après l'envoi, les textes ne se gardent que si la trace vaut encore", async () => {
+  const { etat, V, parti, installer, regl } = await lancer();
+  const apres = regl({ titre_bateau: "Island Tour Voucher" });
+  const resa = parti();
+  try {
+    assert.equal(V.figerVoucher(installer(resa, apres), "2026-12-02").valeurs.textes.titre_bateau, "Boat Tour Voucher", "même service : textes du premier envoi");
+    const change = { ...resa, prestation_id: "P2" };
+    assert.equal(V.figerVoucher(installer(change, apres), "2026-12-02").valeurs.textes.titre_bateau, "Island Tour Voucher", "autre service : la trace reprend les textes d'aujourd'hui, comme l'image");
+  } finally {
+    etat.db = null;
+  }
+});
+
+test("R447-28 : service annulé ou supprimé pendant que la fenêtre est ouverte, un message clair", () => {
+  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.match(src, /const relireVoucher = \(\) => \{[\s\S]{0,400}if \(!moi\) \{[\s\S]{0,300}Ce service n'existe plus ou n'a plus de voucher/);
+  assert.equal((src.match(/relireVoucher\(\)/g) || []).length >= 3, true, "changement de langue, « Confirmer » et « Annuler » passent par la même relecture");
+  assert.match(src, /boutonTous\.hidden = true;/);
+});
+
+test("R447-24 : le bandeau suit la langue et le choix « textes à jour » ne survit pas à un changement de langue", () => {
+  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.match(src, /majLangue\(\);\n    \/\/ Le bandeau[^\n]*\n    confirmerTextes = false;\n    majTextes\(\);/);
+  assert.match(src, /textesAJour = false;\n      if \(relireVoucher\(\)\) fabriquer\(\);/);
 });

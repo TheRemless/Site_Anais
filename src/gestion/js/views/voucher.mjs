@@ -159,14 +159,8 @@ export function textesPerimes(x, regl = reglages()) {
   return L.clesDifferentes(src.textes, actuels);
 }
 
-// Un voucher parti dont les textes figés ont été retirés (« Renvoyer avec les textes à jour ») : le prochain renvoi doit les figer de nouveau, même noté le même jour.
-export const textesAFiger = (r) => {
-  const f = r && r.details && r.details.voucher_fige;
-  return !!(f && f.valeurs && f.valeurs.langue && !f.valeurs.textes);
-};
-
 // La trace à poser sur la réservation quand son voucher part (premier envoi ou renvoi) : `x` vient de vouchersDuDossier.
-export function figerVoucher(x, date = aujourdhui()) {
+export function figerVoucher(x, date = aujourdhui(), { textesAJour = false } = {}) {
   const r = etat.db.reservations.find((y) => y.id === x.reservation.id) || x.reservation;
   const taxi = estTaxi(reglages());
   const src = sourcesVoucher(r, x.prestation);
@@ -176,7 +170,9 @@ export function figerVoucher(x, date = aujourdhui()) {
   const regl = reglages();
   const langue = langueDeLaReservation(r, regl);
   const avantFige = (r.details && r.details.voucher_fige) || null;
-  const gardes = avantFige && avantFige.valeurs && avantFige.valeurs.langue === langue && avantFige.valeurs.textes ? avantFige.valeurs.textes : null;
+  // Les textes du premier envoi ne se gardent que si la trace figée vaut encore pour ce service (valeursFigees : même prestation, trajet et partenaire) et si la personne
+  // n'a pas choisi les textes d'aujourd'hui (R447-25, R447-27) : sinon l'image partirait avec les textes d'aujourd'hui et la trace garderait ceux d'alors.
+  const gardes = !textesAJour && valeursFigees(r) && avantFige && avantFige.valeurs && avantFige.valeurs.langue === langue && avantFige.valeurs.textes ? avantFige.valeurs.textes : null;
   const textes = gardes || { ...textesFiges(textesVoucher(regl, langue), estBookingConfirmation(r, modele, regl)), ...(estBookingConfirmation(r, modele, regl) ? {} : textesDeFin(regl, langue)) };
   const valeurs = { modele, prestation: extraitPrestation(src.prestation), trajet: extraitTrajet(src.trajet), partenaire: extraitPartenaire(src.partenaire), langue, textes };
   const d = etat.db.dossiers.find((y) => y.id === r.dossier_id) || null;
@@ -269,7 +265,8 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   SEP = mots.deuxPoints;
   // Un voucher déjà parti garde son texte tel qu'il est parti, tant que sa langue ne change pas (les textes figés à l'envoi, voir figerVoucher).
   const srcFigee = apercu ? null : sourcesVoucher(r, pLive);
-  const figes = srcFigee && srcFigee.langue === langue && srcFigee.textes ? srcFigee.textes : null;
+  // `contexte.textesAJour` : la personne a choisi « Renvoyer avec les textes à jour » dans la fenêtre d'envoi : les textes d'aujourd'hui, rien n'est écrit avant l'envoi.
+  const figes = !contexte.textesAJour && srcFigee && srcFigee.langue === langue && srcFigee.textes ? srcFigee.textes : null;
   const t = textesVoucher(regl, langue, figes);
   const fin = figes && typeof figes.merci === "string" ? { merci: figes.merci, merci_transfert: figes.merci_transfert, note_transfert: figes.note_transfert } : textesDeFin(regl, langue);
   // Le catalogue n'est écrit que dans sa langue : seul l'anglais en traduit des morceaux (voucher-mots.mjs).
@@ -474,11 +471,11 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   );
 }
 
-export function imprimerVoucher(x) {
+export function imprimerVoucher(x, { textesAJour = false } = {}) {
   const d = etat.db.dossiers.find((y) => y.id === x.reservation.dossier_id) || {};
   const client = etat.db.clients.find((c) => c.id === d.client_id) || {};
   const t = textesVoucher(reglages(), langueDeLaReservation(x.reservation));
-  imprimer(ajusterHorsEcran(renderVoucher(x)), `${estBookingConfirmation(x.reservation, x.type, reglages()) ? t("fichier_booking") : t("fichier_voucher")} ${x.numero || numeroVoucher(d.ref || "", x.index)} - ${(client.nom || "client").split(/\s+/)[0]}`);
+  imprimer(ajusterHorsEcran(renderVoucher(x, textesAJour ? { textesAJour: true } : {})), `${estBookingConfirmation(x.reservation, x.type, reglages()) ? t("fichier_booking") : t("fichier_voucher")} ${x.numero || numeroVoucher(d.ref || "", x.index)} - ${(client.nom || "client").split(/\s+/)[0]}`);
 }
 
 export function imprimerTousLesVouchers(dossierId) {
