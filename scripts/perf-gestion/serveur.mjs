@@ -33,7 +33,7 @@ function entetesNetlify(racine) {
 const correspond = (motif, p) => (motif.endsWith("*") ? p.startsWith(motif.slice(0, -1)) : p === motif);
 
 // Relais TCP (`r` est relu à chaque paquet : le banc passe de rapide à lente en cours de route) : `ms` d'aller-retour (moitié par sens), débits en octets par seconde, partagés par toutes les connexions comme sur un téléphone.
-function relais(portCible, r, ouvertes) {
+function relais(portCible, r) {
   const bas = { libre: 0, debit: () => r.descendant };
   const haut = { libre: 0, debit: () => r.montant };
   // File stricte par sens : une minuterie par paquet les remettrait dans le désordre.
@@ -70,8 +70,6 @@ function relais(portCible, r, ouvertes) {
   return net.createServer((client) => {
     // L'établissement TCP coûte un aller-retour avant le premier octet utile.
     client.pause();
-    ouvertes.add(client);
-    client.on("close", () => ouvertes.delete(client));
     setTimeout(() => {
       const amont = net.connect(portCible, "127.0.0.1");
       client.setNoDelay(true);
@@ -122,9 +120,8 @@ export async function demarrer({ racine, site = path.join(racine, "_site"), lign
     repondre(req, res, 200, t, fs.readFileSync(f));
   });
   const serveurs = [statique];
-  const ouvertes = new Set();
   const portSite = await ecouter(statique);
-  const rSite = relais(portSite, ligne, ouvertes);
+  const rSite = relais(portSite, ligne);
   serveurs.push(rSite);
   const r = { site: await ecouter(rSite), journal, spki: tls.spki };
   if (base) {
@@ -138,12 +135,10 @@ export async function demarrer({ racine, site = path.join(racine, "_site"), lign
         setTimeout(() => repondre(req, res, statut, { ...cors, "content-type": "application/json; charset=utf-8", compresse: true, base: true, ...tetes }, Buffer.from(JSON.stringify(donnees))), 25);
       });
     });
-    const rBase = relais(await ecouter(b), ligne, ouvertes);
+    const rBase = relais(await ecouter(b), ligne);
     serveurs.push(b, rBase);
     r.base = await ecouter(rBase);
   }
-  // Rouvrir l'outil plus tard : les connexions d'avant n'existent plus, tout se renégocie.
-  r.couper = () => ouvertes.forEach((c) => c.destroy());
   r.arreter = () => serveurs.forEach((s) => (s.close(), s.closeAllConnections && s.closeAllConnections()));
   return r;
 }

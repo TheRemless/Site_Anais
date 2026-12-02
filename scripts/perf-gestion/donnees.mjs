@@ -58,6 +58,8 @@ export function baseFactice(donnees, { utilisateur }) {
     const p = url.pathname;
     if (p.startsWith("/auth/")) return { donnees: { id: utilisateur.user_id, email: utilisateur.email } };
     if (p === "/rest/v1/rpc/toutes_permissions") return { donnees: PERMISSIONS };
+    // Sauvegarde saine : sans elle, l'outil afficherait son bandeau d'alerte et pousserait tout l'écran.
+    if (p === "/rest/v1/rpc/sauvegarde_etat") return { donnees: { dernier_succes: new Date().toISOString(), maintenant: new Date().toISOString() } };
     if (p.startsWith("/rest/v1/rpc/")) return { donnees: [] };
     if (!p.startsWith("/rest/v1/")) return { donnees: {} };
     let lignes = d[p.slice(9)] || [];

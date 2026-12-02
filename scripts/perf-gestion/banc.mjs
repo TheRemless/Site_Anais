@@ -1,13 +1,16 @@
 // Banc de mesure de Gestion (02.12.2026) : mesurer avant et après, sur le site construit, avec des données inventées.
 //   npm run build && node scripts/perf-gestion/banc.mjs [--passages 3] [--sortie mesure.json] [--seulement ouverture,ecrans] [--ordinateur]
+//        [--cas "base simulée"] (une seule ouverture) [--ecran dossiers] (un seul écran) [--conversations 1000] (taille de la boîte WhatsApp) [--presse] (écran touché dès l'accueil affiché)
+//   node scripts/perf-gestion/banc.mjs --fusionner sortie.json passage1.json passage2.json …     (médiane de relevés d'un passage)
 //   node scripts/perf-gestion/banc.mjs --comparer avant.json apres.json     (tableau Markdown avant et après)
 // Téléphone 390 x 844, processeur ralenti quatre fois, ligne 4G lente (150 ms d'aller-retour, 1,44 Mbit/s en descente, 0,67 en montée),
 // médiane des passages. `--site <dossier>` mesure un autre build que _site.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { demarrer } from "./serveur.mjs";
-import { lancer, TELEPHONE, ORDINATEUR } from "./navigateur.mjs";
+import { lancer, lancerProfil, TELEPHONE, ORDINATEUR } from "./navigateur.mjs";
 import { grossir, baseFactice } from "./donnees.mjs";
 import { tableau } from "./tableau.mjs";
 
@@ -54,6 +57,15 @@ const ralentir = async (page) => { const c = await page.context().newCDPSession(
 const pret = (page) => page.waitForFunction(() => performance.getEntriesByName("gestion-pret").length > 0, null, { timeout: 90_000 });
 
 async function main() {
+  // Relevés d'un passage, pris en alternance sur deux versions pour partager le bruit de la machine : leur médiane en un seul relevé.
+  const fusion = process.argv.indexOf("--fusionner");
+  if (fusion > 0) {
+    const l = process.argv.slice(fusion + 2).map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+    const { reglage, date, ...mesures } = l[0];
+    const r = { date, reglage: { ...reglage, passages: l.length }, ...Object.fromEntries(Object.keys(mesures).map((k) => [k, medianes(l.map((x) => x[k]))])) };
+    fs.writeFileSync(process.argv[fusion + 1], JSON.stringify(r, null, 1) + "\n");
+    return void console.log(tableau(r));
+  }
   const avantApres = process.argv.indexOf("--comparer");
   if (avantApres > 0) return void console.log(tableau(...process.argv.slice(avantApres + 1, avantApres + 3).map((f) => JSON.parse(fs.readFileSync(f, "utf8")))));
   const appareil = arg("ordinateur") ? ORDINATEUR : TELEPHONE;
@@ -63,7 +75,8 @@ async function main() {
   let base = null;
   const serveur = await demarrer({ racine: RACINE, site: path.resolve(RACINE, arg("site", "_site")), ligne, base: (...a) => base(...a) });
   const origine = `https://localhost:${serveur.site}`;
-  const nav = await lancer({ racine: RACINE, spki: serveur.spki, hoteBase: HOTE, portBase: serveur.base });
+  const acces = { racine: RACINE, spki: serveur.spki, hoteBase: HOTE, portBase: serveur.base };
+  const nav = await lancer(acces);
   const contexte = async (stockage, options = {}) => {
     const c = await nav.newContext({ ...appareil, serviceWorkers: "block", storageState: { cookies: [], origins: [{ origin: origine, localStorage: stockage }] }, ...options });
     await c.addInitScript(SONDE);
@@ -75,7 +88,7 @@ async function main() {
   let c = await contexte([]);
   let p = await ouvrir(c, "?demo");
   await pret(p);
-  const semees = await p.evaluate(grossir, { cle: CLE });
+  const semees = await p.evaluate(grossir, { cle: CLE, conversations: Number(arg("conversations", 120)) });
   const stockageDemo = await p.evaluate(() => Object.entries(localStorage).map(([name, value]) => ({ name, value })));
   await c.close();
   const donnees = JSON.parse(stockageDemo.find((x) => x.name === CLE).value);
@@ -90,40 +103,51 @@ async function main() {
 
   // 1. Ouverture : à froid (aucun cache), puis à chaud (service worker installé, cache du navigateur). Avec la base factice (ce que vit l'agence) et en démo.
   async function ouverture(adresse, stockage) {
-    Object.assign(ligne, LENTE);
-    const ctx = await contexte(stockage, { serviceWorkers: "allow" });
-    const lire = async (page, de) => {
-      const t = await page.evaluate(() => ({ pret: performance.getEntriesByName("gestion-pret")[0].startTime, fcp: window.__perf.fcp }));
-      const avantCalme = trafic(serveur.journal, de);
-      const q = await calme(page, serveur, 0);
-      return { premierePeinture: t.fcp, affichageUtile: t.pret, interactif: Math.max(t.pret, q.fin), tacheLongue: q.longue, blocage: q.blocage, cls: q.cls, ...avantCalme };
+    const profil = fs.mkdtempSync(path.join(os.tmpdir(), "perf-gestion-profil-"));
+    const avec = async (f) => {
+      const ctx = await lancerProfil({ ...acces, profil, appareil });
+      try {
+        return await f(ctx);
+      } finally {
+        await ctx.close();
+      }
     };
-    const un = async () => {
+    // Le profil reçoit sa session et ses données sur une page vide de la même origine, sans toucher au serveur.
+    await avec(async (ctx) => {
+      const page = ctx.pages()[0] || (await ctx.newPage());
+      await page.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+      await page.goto(`${origine}/gestion/vide`);
+      await page.evaluate((l) => l.forEach(({ name, value }) => localStorage.setItem(name, value)), stockage);
+    });
+    const un = (apres) => avec(async (ctx) => {
+      await ctx.addInitScript(SONDE);
+      Object.assign(ligne, LENTE);
       const de = serveur.journal.length;
-      const page = await ctx.newPage();
+      const page = ctx.pages()[0] || (await ctx.newPage());
       const erreurs = [];
       page.on("console", (m) => m.type() === "error" && erreurs.push(m.text()));
-      page.on("requestfailed", (q) => erreurs.push(`${q.url()} ${q.failure() && q.failure().errorText}`));
       await ralentir(page);
       await page.goto(`${origine}/gestion/${adresse}`, { timeout: 90_000, waitUntil: "commit" });
-      await pret(page).catch(async (e) => { throw new Error(`${e.message}\n${erreurs.slice(0, 20).join("\n")}\n${serveur.journal.slice(de).length} réponses\n${await page.evaluate(() => document.body.innerText.slice(0, 300))}`); });
-      const r = await lire(page, de);
-      return { page, r };
-    };
-    const froid = await un();
-    await froid.page.evaluate(() => navigator.serviceWorker.ready);
-    await calme(froid.page, serveur, 0);
-    await froid.page.waitForTimeout(1500);
-    await froid.page.close();
-    serveur.couper();
-    await new Promise((f) => setTimeout(f, 300));
+      await pret(page).catch((e) => { throw new Error(`${e.message}\n${erreurs.slice(0, 20).join("\n")}`); });
+      const t = await page.evaluate(() => ({ pret: performance.getEntriesByName("gestion-pret")[0].startTime, fcp: window.__perf.fcp }));
+      // Compté jusqu'à l'affichage : ce qui part ensuite (service worker, version) n'a pas fait attendre.
+      const r = trafic(serveur.journal, de);
+      const q = await calme(page, serveur, 0);
+      if (apres) await apres(page);
+      return { premierePeinture: t.fcp, affichageUtile: t.pret, interactif: Math.max(t.pret, q.fin), tacheLongue: q.longue, blocage: q.blocage, cls: q.cls, ...r };
+    });
+    const froid = await un(async (page) => {
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await calme(page, serveur, 0);
+      await page.waitForTimeout(2000);
+    });
     const chaud = await un();
-    await ctx.close();
-    return { froid: froid.r, chaud: chaud.r };
+    fs.rmSync(profil, { recursive: true, force: true });
+    return { froid, chaud };
   }
   if (parties.includes("ouverture")) {
     const cas = { "Agence (base simulée)": ["", stockageBase], "Agence, interface en anglais": ["", stockageBase.map((x) => (x.name === "gestion-langue" ? { ...x, value: "en" } : x))], "Démo": ["?demo", stockageDemo] };
-    for (const [nom, a] of Object.entries(cas)) {
+    for (const [nom, a] of Object.entries(cas).filter(([x]) => !arg("cas") || x.includes(arg("cas")))) {
       const l = [];
       for (let i = 0; i < passages; i++) l.push(await ouverture(...a));
       for (const k of ["froid", "chaud"]) resultat.ouverture[`${nom}, ${k === "froid" ? "à froid" : "à chaud"}`] = medianes(l.map((x) => x[k]));
@@ -152,6 +176,12 @@ async function main() {
     const p = window.__perf;
     p.cls = 0;
     p.longues.length = 0;
+    // Le doigt se pose sur le lien du menu, et le clic part 100 ms après.
+    const lien = !utilisateur && document.querySelector(`.menu a[href="${hash}"]`);
+    if (lien) {
+      lien.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      await new Promise((r) => setTimeout(r, 100));
+    }
     const t0 = performance.now();
     if (utilisateur) {
       localStorage.setItem("gestion-zwald-entite", entite);
@@ -177,6 +207,8 @@ async function main() {
     const page = await ouvrir(ctx, `?demo${e.depart || "#/"}`);
     await pret(page);
     await calme(page, serveur, 0);
+    // Le temps de lire l'accueil avant de toucher un écran (les écrans des onglets se chargent pendant ce temps). `--presse` : touché tout de suite.
+    if (!arg("presse")) (await page.waitForTimeout(3000), await calme(page, serveur, 0));
     const cdp = await ralentir(page);
     Object.assign(ligne, LENTE);
     const de = serveur.journal.length;
