@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansLot, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
+import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansLot, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-12-01";
@@ -195,6 +195,12 @@ test("recherche : un montant du relevé retrouve le paiement, un nom de client a
   assert.deepEqual(chercherPaiements(faits, "4471", texteDe).map((p) => p.cle), ["res:m1"], "une référence chiffrée se cherche aussi comme texte");
   assert.equal(chercherPaiements(faits, "", texteDe).length, 2);
   assert.equal(chercherPaiements(faits, "999", texteDe).length, 0);
+  // R404-06 : un montant ne cherche pas dans les dates ni dans les noms.
+  const avecDate = (p) => `${texteDe(p)} ${p.date || ""} 30/11/2026`;
+  assert.equal(chercherPaiements(faits, "30", avecDate).length, 0, "« 30 » ne ramène pas les paiements du 30 du mois");
+  assert.equal(chercherPaiements(faits, "2026", avecDate).length, 0);
+  assert.equal(chercherPaiements(faits, "30/11", avecDate).length, 2, "une date se cherche comme un texte");
+  assert.deepEqual(["1.000", "1,000", "1'000", "1 000,00", "12.500", "1.200,50", "650,5", "1.5", "abc", ""].map(montantCherche), [1000, 1000, 1000, 1000, 12500, null, 650.5, 1.5, null, null]);
 });
 
 // La base en mémoire vue comme le magasin local : les règles de nets_payer et de nets_annuler_paiement (migration 236).

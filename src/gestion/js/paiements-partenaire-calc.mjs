@@ -209,16 +209,29 @@ export function paiementsDansPeriode(liste, du = "", au = "") {
   return (liste || []).filter((p) => (!du && !au ? true : !!p.date && (!du || p.date >= du) && (!au || p.date <= au)));
 }
 
-// Recherche dans les paiements : un montant (« 650 », « 650,00 », « 1 200 ») ou un mot (client, partenaire, référence, dossier, service).
-// `texteDe(p)` : le texte où chercher (noms résolus par la vue). Un montant trouve le total du paiement ou le net d'un de ses services.
-const sansAccent = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// Recherche dans les paiements : un montant (« 650 », « 650,00 », « 1 200 », « 1'200 », « 1.200 ») ou un mot (client, partenaire, dossier,
+// service, date). Relecture R404-06 : une saisie qui est un montant ne cherche QUE les montants (le total du paiement ou la part d'un de
+// ses services) et la référence saisie, jamais les dates : « 30 » ne ramène plus les paiements du 30 du mois.
+// `texteDe(p)` : le texte où chercher un mot (noms résolus par la vue).
+const sansAccent = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Le montant tapé, ou null. Un point ou une virgule suivis d'exactement trois chiffres séparent les milliers (« 1.000 », « 12,500 »).
+export function montantCherche(recherche) {
+  const t = String(recherche || "").trim().replace(/[\s\u00a0\u202f']/g, "");
+  if (!t) return null;
+  if (/^\d{1,3}([.,]\d{3})+$/.test(t)) return arrondi(Number(t.replace(/[.,]/g, "")));
+  const n = t.replace(",", ".");
+  return /^\d+(\.\d+)?$/.test(n) ? arrondi(Number(n)) : null;
+}
 export function chercherPaiements(liste, recherche, texteDe = () => "") {
   const q = String(recherche || "").trim();
   if (!q) return liste || [];
-  const chiffres = q.replace(/[\s  ']/g, "").replace(",", ".");
-  const montant = /^\d+(\.\d+)?$/.test(chiffres) ? arrondi(Number(chiffres)) : null;
+  const montant = montantCherche(q);
+  if (montant !== null) {
+    const chiffres = q.replace(/[\s\u00a0\u202f']/g, "");
+    return (liste || []).filter((p) => p.montant === montant || p.lignes.some((l) => l.verse === montant) || String(p.note || "").replace(/\s/g, "").includes(chiffres));
+  }
   const mot = sansAccent(q);
-  return (liste || []).filter((p) => (montant !== null && (p.montant === montant || p.lignes.some((l) => l.verse === montant))) || sansAccent(texteDe(p)).includes(mot));
+  return (liste || []).filter((p) => sansAccent(texteDe(p)).includes(mot));
 }
 
 // Le détail d'une ligne du dû (un partenaire, un mois) : ses services, ceux qui restent à payer d'abord puis par date.
