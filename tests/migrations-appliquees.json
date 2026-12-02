@@ -141,6 +141,7 @@
   213,
   214,
   215,
+  216,
   230,
   231,
   233,
@@ -372,6 +373,8 @@
   "migration-233-whatsapp-comptes.sql": "c8b3252909e3752ca2e2629963612110ee2f557a710aef3aa6debbccdf7a63a2",
   "retour-233-whatsapp-comptes.sql": "63b641a75d28901d14c8a5299c42fea14a50b5e1777559a3260538c8e037e923",
   "migration-234-whatsapp-sans-slug.sql": "b391bf4b78d107c198fcd6e6fd6536d75adba552dbde5775ce435aec29405ee7",
-  "retour-234-whatsapp-sans-slug.sql": "e6ec82af4a7f6a767135344ac866cabe3da86cedfbb6f059d468b629ff706e78"
+  "retour-234-whatsapp-sans-slug.sql": "e6ec82af4a7f6a767135344ac866cabe3da86cedfbb6f059d468b629ff706e78",
+  "migration-216-banque-natures.sql": "3b23c1bbd809a4760071c128ab1f6ac78d44d1af8ee4441dd2942edafddd44c9",
+  "retour-216-banque-natures.sql": "9fa71c1111d9cc29facd60c20d799df1e5a490a44951ec71f1e27fc6c41409ce"
  }
 }
