@@ -3,7 +3,8 @@
 // Réservé au droit « partenaires.nets » ; écrire demande aussi « dossiers.ecrire », comme tous les nets. Rien en Taxi (le client paie le chauffeur).
 import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, payerNets, annulerPaiementNets, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
-import { formatDate, aujourdhui } from "../calc.mjs";
+import { formatDate } from "../calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
 import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./partenaires.mjs";
@@ -53,7 +54,9 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
   const dues = (lignes || []).filter((l) => l.reste > 0);
   if (!dues.length) return toast(ERREURS.rien());
   const seul = dues.length === 1;
-  const ajd = aujourdhui();
+  // Le jour dans le fuseau de l'organisation, pas celui de l'appareil (relecture R404-07) : depuis l'Europe en soirée, la date d'un
+  // virement fait le jour même en Thaïlande était refusée comme future. La base contrôle avec le même jour (jour_organisation).
+  const ajd = jourLocal();
   const partenaire = nomPartenaire(dues[0].partenaire_id) || tr("ce partenaire");
   const total = totalAPayer(dues);
   const montant = h("input", { id: "pp-montant", type: "number", step: "0.01", min: "0", inputmode: "decimal", required: true, value: total });

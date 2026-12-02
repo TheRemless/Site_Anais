@@ -252,6 +252,18 @@ test("R404-02 : un lot est tout ou rien, un service refusé n'en laisse aucun pa
   assert.equal(refusBase("panne du réseau"), null);
 });
 
+test("R404-07 : la date proposée et la borne « pas dans le futur » suivent le fuseau de l'organisation", async () => {
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /const ajd = jourLocal\(\);/);
+  assert.doesNotMatch(vue, /aujourdhui\(/);
+  const { contexteDe, jourLocal } = await import("../src/gestion/js/defauts-organisation.mjs");
+  // 20 h à Zurich le 1er décembre : il est 2 h le 2 décembre à Bangkok. Un virement daté du 2 est du jour, pas du futur.
+  const instant = new Date("2026-12-01T19:00:00Z");
+  assert.equal(jourLocal(contexteDe({ fuseau: "Asia/Bangkok" }), instant), "2026-12-02");
+  assert.equal(jourLocal(contexteDe({ fuseau: "Europe/Zurich" }), instant), "2026-12-01");
+  assert.equal(erreurPaiement([{ reste: 100, paye: 0, versements: [] }], { montant: 100, date: "2026-12-02" }, "2026-12-02"), null);
+});
+
 test("R404-01 : l'écran ne calcule plus le paiement lui-même, il appelle la base en une fois", () => {
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.doesNotMatch(vue, /enregistrerLie/);

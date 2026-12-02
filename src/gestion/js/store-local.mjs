@@ -1,5 +1,6 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
+import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
 import { ecrituresPaiement, ecrituresAnnulation } from "./paiements-partenaire-calc.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
@@ -861,7 +862,7 @@ export function creer() {
     // Payer un partenaire et annuler un paiement (migration 236), avec les règles de nets_payer et de nets_annuler_paiement
     // (paiements-partenaire-calc.mjs) : tout est contrôlé avant la première écriture.
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
-      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, ecartees: new Set(data.dossiers.filter((d) => d.annule).map((d) => d.id)), ajd: aujourdhui(), lotAncien: uid };
+      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, ecartees: new Set(data.dossiers.filter((d) => d.annule).map((d) => d.id)), ajd: jourLocalDe(contexteDe((data.organisations || []).find((o) => o.id === utilisateur.organisation_id) || null)), lotAncien: uid };
       return ecrireNetsLocal(ecrituresPaiement({ lignes, lot, date, moyen, note }, outils), lignes.map((x) => x.reservation_id));
     },
     async netsAnnulerPaiement(reservationIds, lot = null) {
