@@ -1,8 +1,7 @@
 // Second facteur en démonstration (?demo) : les mêmes gestes que second-facteur.mjs, sans Supabase. Le code accepté est fictif et l'écran le dit.
 // Tout reste dans cette page : un rechargement revient à « aucun second facteur ».
 import { tr } from "./i18n.mjs";
-import { erreurClaire, nettoyerCode, nettoyerSecours, droitsObligeants, accesObligeants } from "./second-facteur.mjs";
-import { DEPART } from "./droits-sensibles-calc.mjs";
+import { erreurClaire, nettoyerCode, nettoyerSecours, DROITS_OBLIGEANTS, accesObligeants } from "./second-facteur.mjs";
 
 export const CODE_DEMO = "123456";
 const JOUR = 24 * 3600 * 1000;
@@ -29,8 +28,7 @@ export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
   const de = (id) => comptes.get(id) || comptes.set(id, { appareils: [], codes: [] }).get(id);
   const moi = () => contexte().moi;
   const cle = (org) => org || "editeur";
-  const DROITS = droitsObligeants([...DEPART.personne, ...DEPART.role]);
-  const acces = (p) => accesObligeants(contexte().roles ? contexte().roles(p.user_id) : [], DROITS);
+  const acces = (p) => accesObligeants(contexte().roles ? contexte().roles(p.user_id) : [], DROITS_OBLIGEANTS);
   const dateDe = (p) => [p.plateforme ? exigences.get("editeur") : null, p.super_admin || acces(p).length ? exigences.get(p.organisation_id) : null].filter(Boolean).sort()[0] || null;
   const verifierCode = (code) => {
     if (nettoyerCode(code) !== CODE_DEMO) throw erreurClaire("code_faux");
@@ -91,7 +89,7 @@ export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
       const concernes = comptes.filter((c) => c.concerne);
       return {
         exige_le: exigences.get(cle(org)) || null,
-        droits: DROITS,
+        droits: [...DROITS_OBLIGEANTS],
         concernes: concernes.length,
         manquent: concernes.filter((c) => !c.actif).length,
         comptes: comptes.filter((c) => !org || chezMoi || c.admin),

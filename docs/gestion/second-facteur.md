@@ -13,7 +13,7 @@ Après le mot de passe, la personne saisit un code à six chiffres affiché par 
 
 La règle à dire à une agence : **qui administre, qui a tous les droits, qui voit les salaires ou la banque.**
 
-- Les droits salaires et banque qui obligent sont ceux de la liste des droits sensibles (Administration, **Droits qui alertent l'administration**, migration 256), rangés pour les rôles ou pour les personnes. Liste de départ : `salaires.voir`, `salaires.gerer`, `banque.voir`, `banque.rapprocher`, `banque.regler`. L'éditeur en enlève un : il n'oblige plus. Les autres droits sensibles (exports, journal, WhatsApp, réglages, nets des partenaires, montants) alertent mais n'obligent pas, par décision du 02.12.2026.
+- Les droits qui obligent sont écrits dans la migration : `salaires.voir`, `salaires.gerer`, `banque.voir`, `banque.rapprocher`, `banque.regler`. En ajouter un se fait par une migration, après décision. La liste des droits sensibles (Administration, **Droits qui alertent l'administration**, migration 256) ne règle que les alertes : la changer ou la vider ne libère personne. Les autres droits sensibles (exports, journal, WhatsApp, réglages, nets des partenaires, montants) n'obligent pas, par décision du 02.12.2026.
 - Les rôles se lisent à chaque requête, dans toutes les entreprises de l'organisation. Un rôle donné, élargi, réduit, retiré ou rendu compte dès la requête suivante.
 - Le délai ne vaut qu'au moment où l'agence allume l'obligation. Qui reçoit un tel rôle après la date n'ouvre plus Gestion avant d'avoir activé son second facteur, seul, en deux minutes. L'écran le dit à la personne qui donne le rôle avant d'enregistrer (rôle, accès d'une personne, invitation).
 
@@ -76,10 +76,10 @@ select (select count(*) from auth.mfa_factors) as facteurs,
 2. Migration 247, puis mise en ligne de l'écran. Avant la migration, l'écran ne propose rien.
 3. Essai sur un compte d'essai (ci-dessous).
 4. Chacun active le sien : l'éditeur d'abord, avec deux appareils et ses codes, puis chaque administration.
-5. Migration 259, après la 247 et la 256, puis son écran. Elle s'arrête sans rien changer si une agence exige déjà le second facteur et qu'une personne nouvellement concernée ne l'a pas activé : donner d'abord un nouveau délai dans cette agence.
+5. Migration 259, après la 247, puis son écran. Elle s'arrête sans rien changer si une agence exige déjà le second facteur et qu'une personne nouvellement concernée ne l'a pas activé : donner d'abord un nouveau délai dans cette agence.
 6. Allumer l'exigence, avec le délai, une fois que chacun l'a activé.
 
-`retour-259-second-facteur-roles.sql` ramène l'obligation à la seule administration, sans toucher aux appareils ni aux codes. Il se joue avant `retour-247` et `retour-256`. `retour-247-second-facteur.sql` rend la base d'avant. Les facteurs activés restent dans Supabase Auth et l'écran continue de demander le code à qui en a un. Les codes de secours sont effacés : ne pas le jouer une fois que des personnes en ont. Pour un téléphone perdu dans ce cas : `delete from auth.mfa_factors where user_id = …;`.
+`retour-259-second-facteur-roles.sql` ramène l'obligation à la seule administration, sans toucher aux appareils ni aux codes. Il se joue avant `retour-247`. `retour-247-second-facteur.sql` rend la base d'avant. Les facteurs activés restent dans Supabase Auth et l'écran continue de demander le code à qui en a un. Les codes de secours sont effacés : ne pas le jouer une fois que des personnes en ont. Pour un téléphone perdu dans ce cas : `delete from auth.mfa_factors where user_id = …;`.
 
 ## Après une restauration
 

@@ -29,9 +29,9 @@ export function etapePour(etat, maintenant = Date.now()) {
 // ne retire rien à personne.
 export const suspendObligation = (exigeLe, maintenant = Date.now()) => !!exigeLe && Date.parse(exigeLe) <= maintenant;
 
-// À qui s'applique l'obligation d'une organisation (migration 259) : l'administration, un rôle « tous droits », un rôle qui porte un des droits salaires
-// ou banque de la liste des droits sensibles. La base décide ; ici, de quoi le dire avant d'enregistrer un rôle, et la démonstration.
-export const droitsObligeants = (liste) => [...new Set(liste)].filter((c) => /^(salaires|banque)\./.test(c)).sort();
+// À qui s'applique l'obligation d'une organisation (migration 259) : l'administration, un rôle « tous droits », un rôle qui porte un de ces cinq
+// droits. La base décide (second_facteur_droits(), un test compare les deux listes) ; ici, de quoi le dire avant d'enregistrer un rôle, et la démonstration.
+export const DROITS_OBLIGEANTS = Object.freeze(["banque.rapprocher", "banque.regler", "banque.voir", "salaires.gerer", "salaires.voir"]);
 export const accesObligeants = (roles, droits) => [...new Set(roles.filter(Boolean).flatMap((r) => [...(r.tous_droits ? ["tous_droits"] : []), ...(r.permissions || []).filter((c) => droits.includes(c))]))].sort();
 // Les raisons à montrer, une par domaine. « Tous les droits » dit déjà le reste.
 export const raisonsAcces = (acces) => (acces || []).includes("tous_droits") ? [N_("Tous les droits")] : [[/^salaires\./, N_("Salaires")], [/^banque\./, N_("Banque")]].filter(([m]) => (acces || []).some((c) => m.test(c))).map(([, t]) => t);

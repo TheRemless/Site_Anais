@@ -271,11 +271,15 @@ test("changer la date demande confirmation seulement quand l'obligation est déj
   assert.match(vue, /if \(suspendObligation\(e\.exige_le\) && !\(await confirmerSuspension\([^;]+\)\)\) return;\s*await geste\(\(\) => g\.regler\(org, true/);
 });
 
-test("à qui s'applique l'obligation : tous droits, salaires et banque de la liste des droits sensibles, rien d'autre", async () => {
+test("à qui s'applique l'obligation : tous droits, salaires et banque, rien d'autre, et la même liste qu'en base", async () => {
   const s = await js("second-facteur.mjs");
-  const { DEPART } = await js("droits-sensibles-calc.mjs");
-  const droits = s.droitsObligeants([...DEPART.personne, ...DEPART.role]);
+  const droits = [...s.DROITS_OBLIGEANTS];
   assert.deepEqual(droits, ["banque.rapprocher", "banque.regler", "banque.voir", "salaires.gerer", "salaires.voir"]);
+  const sql = fs.readFileSync(path.join(R, "docs/gestion/migration-259-second-facteur-roles.sql"), "utf8");
+  assert.deepEqual([...sql.match(/function second_facteur_droits\(\)[\s\S]*?select array\[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]), droits);
+  // Ce sont tous les droits salaires et banque du catalogue : un droit nouveau se décide, puis s'ajoute par une migration.
+  const { TOUTES_PERMISSIONS } = await js("defauts.mjs");
+  assert.deepEqual(TOUTES_PERMISSIONS.filter((c) => /^(salaires|banque)\./.test(c)).sort(), droits);
   const acces = (...roles) => s.accesObligeants(roles, droits);
   assert.deepEqual(acces({ permissions: ["exports.faire", "whatsapp.lire"] }, undefined), []);
   assert.deepEqual(acces({ permissions: ["banque.voir"] }, { permissions: ["salaires.voir", "clients.lire"] }), ["banque.voir", "salaires.voir"]);

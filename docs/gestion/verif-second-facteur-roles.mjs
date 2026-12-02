@@ -2,7 +2,7 @@
 //   * elle se rejoue, son retour rend la base d'avant, elle s'arrête si elle devait fermer l'outil à quelqu'un ;
 //   * obligation éteinte ou délai en cours : chaque compte voit exactement ce qu'il voyait. Date passée : l'administration, « tous droits », salaires et
 //     banque sont fermés sans leur code, les autres ne voient aucune différence ;
-//   * un droit à la fois, tout le catalogue ; la liste de l'éditeur (256) change le périmètre aussitôt ;
+//   * un droit à la fois, tout le catalogue ; la liste des alertes de l'éditeur (256), même vide, ne change pas le périmètre ;
 //   * un rôle donné, élargi, réduit, retiré ou rendu compte à la requête suivante ; la personne fermée active elle-même et retrouve tout ;
 //   * la vue d'équipe ; les mutations.
 // Ce qu'il ne prouve pas : un vrai jeton et un vrai code, voir docs/gestion/second-facteur.md.
@@ -181,13 +181,22 @@ const obligent = async () => {
 {
   await regler("passé");
   ok((await obligent()) === ATTENDUS.join(), `chaque droit du catalogue, seul dans un rôle : obligent ${ATTENDUS.join(", ")}, et aucun autre`);
-  await facteur(editeur, true);
+  // La liste des droits sensibles (256) ne règle que les alertes : vide, réduite ou élargie, l'obligation ne bouge pas.
   const R = "select regler_plateforme('droits_sensibles', $1)";
-  const liste256 = async (personne, role_) => (await sous(editeur, "aal2", R, [JSON.stringify({ personne, role: role_ })])).ok;
-  ok((await liste256(["salaires.gerer", "exports.faire"], ["banque.regler", "whatsapp.lire"])) && (await obligent()) === "banque.regler,salaires.gerer", "l'éditeur change la liste : le périmètre suit, qu'un droit soit rangé pour les rôles ou pour les personnes ; les autres droits de la liste n'obligent pas");
-  ok((await liste256([], [])) && (await obligent()) === "" && (await etat(C["rôle « tous droits »"])).exige && (await etat(admin)).exige, "liste vide : l'administration et « tous droits » restent concernés");
-  ok((await sous(editeur, "aal2", R, ["{}"])).ok && (await obligent()) === ATTENDUS.join(), "la liste de départ revient : le périmètre aussi");
+  // L'éditeur sans second facteur peut régler ses alertes, avec aussi : dans les deux cas, rien d'autre.
+  for (const avec of [false, true]) for (const [nom, valeur] of [["vide", { personne: [], role: [] }], ["sans salaires ni banque", { personne: ["exports.faire"], role: ["whatsapp.lire"] }], ["de départ", {}]]) {
+    await facteur(editeur, avec);
+    ok((await sous(editeur, avec ? "aal2" : "aal1", R, [JSON.stringify(valeur)])).ok && (await obligent()) === ATTENDUS.join() && (await etat(C["droit banque"])).exige && (await etat(C["rôle « tous droits »"])).exige && (await etat(admin)).exige, `liste des alertes ${nom}, réglée par l'éditeur ${avec ? "avec" : "sans"} second facteur : les mêmes cinq droits obligent, l'administration et « tous droits » aussi`);
+  }
   await facteur(editeur, false);
+  // Le retour de la 256 joué seul : rien ne tombe en erreur, l'obligation tient.
+  await db.exec("begin");
+  await db.exec(lire("retour-256-droits-sensibles.sql").replace(/^\s*(begin|commit);\s*$/gim, ""));
+  const apres256 = [];
+  for (const nom of OBLIGES) { const r = await sous(C[nom], "aal1", "select count(*)::int n from clients"); apres256.push(r.ok && r.rows[0].n === 0 && (await etat(C[nom])).exige); }
+  const ordinaire = await sous(employe, "aal1", "select count(*)::int n from clients");
+  ok(apres256.every(Boolean) && ordinaire.ok && ordinaire.rows[0].n === 1, `retour de la 256 joué seul, 259 en place : aucune requête en erreur, l'obligation tient (${apres256.join()})`);
+  await db.exec("rollback");
 }
 
 // ---- Un rôle qui change -------------------------------------------------------------------------------------------------------------------
@@ -278,21 +287,19 @@ console.log("== Mutations ==");
 {
   await relever();
   ok((await matrice({ compter: true })) === 0, "la matrice est juste avant toute mutation (témoin)");
-  for (const [titre, fn, ancre, par, aussi] of [
+  for (const [titre, fn, ancre, par] of [
     ["les rôles ignorés", "second_facteur_date(uuid)", "second_facteur_acces(p.user_id) <> '{}'", "false"],
     ["tout le monde concerné", "second_facteur_date(uuid)", "second_facteur_acces(p.user_id) <> '{}'", "true"],
     ["« tous droits » oublié", "second_facteur_acces(uuid)", "case when r.tous_droits then", "case when false then"],
-    ["les droits de la liste oubliés", "second_facteur_acces(uuid)", "or x = any (", "or false and x = any ("],
-    // Le tri par domaine est dans les deux fonctions : l'une évite de lire la liste, l'autre la rend à l'écran.
-    ["toute la liste de l'éditeur oblige", "second_facteur_droits()", "x like 'banque.%'", "true", "second_facteur_acces(uuid)"],
-    ["la banque oubliée", "second_facteur_droits()", "x like 'banque.%'", "false"],
+    ["les droits de la liste oubliés", "second_facteur_acces(uuid)", "or x = any (v_droits)", ""],
+    ["un droit de plus", "second_facteur_droits()", "'banque.voir'", "'banque.voir', 'exports.faire'"],
+    ["la banque oubliée", "second_facteur_droits()", "'banque.rapprocher', ", ""],
   ]) {
-    const defs = [];
-    for (const f of [fn, aussi].filter(Boolean)) defs.push((await un("select pg_get_functiondef(to_regprocedure($1)) d", [f])).d);
-    if (!defs.every((d) => d.includes(ancre))) { ok(false, `${titre} : ancre introuvable`); continue; }
-    for (const d of defs) await db.exec(d.replace(ancre, par));
+    const def = (await un("select pg_get_functiondef(to_regprocedure($1)) d", [fn])).d;
+    if (!def.includes(ancre)) { ok(false, `${titre} : ancre introuvable`); continue; }
+    await db.exec(def.replace(ancre, par));
     const n = await matrice({ compter: true });
-    for (const d of defs) await db.exec(d);
+    await db.exec(def);
     ok(n > 0, `${titre} : la matrice rougit (${n} écarts)`);
   }
 }

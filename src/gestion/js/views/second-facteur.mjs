@@ -524,13 +524,11 @@ function blocEquipe(g, org, { titre = null, phrase }) {
   return zone;
 }
 
-// La règle en une phrase, d'après les droits qui obligent en ce moment (l'éditeur règle la liste).
-const phraseAgence = (e) => {
-  if (!e.droits) return tr("Sont concernées les personnes qui administrent toute l'organisation.");
-  const a = (domaine) => e.droits.some((c) => c.startsWith(domaine));
-  const quoi = [tr("tous les droits"), a("salaires.") ? tr("l'accès aux salaires") : "", a("banque.") ? tr("l'accès à la banque") : ""].filter(Boolean);
-  return tr("Sont concernées les personnes qui administrent l'organisation et celles dont un rôle donne {droits}. Qui reçoit un tel rôle après la date doit activer son second facteur tout de suite, sans nouveau délai.", { droits: new Intl.ListFormat(document.documentElement.lang || "fr", { type: "disjunction" }).format(quoi) });
-};
+// Une base d'avant la 259 ne rend pas les droits : seule l'administration est alors concernée.
+const phraseAgence = (e) =>
+  e.droits
+    ? tr("Sont concernées les personnes qui administrent l'organisation et celles dont un rôle donne tous les droits, l'accès aux salaires ou à la banque. Qui reçoit un tel rôle après la date doit activer son second facteur tout de suite, sans nouveau délai.")
+    : tr("Sont concernées les personnes qui administrent toute l'organisation.");
 const phraseEditeur = () => tr("Sont concernés les comptes éditeur. Les agences ont chacune leur réglage.");
 
 // Avant d'enregistrer un rôle (Administration) : ce que l'obligation change pour qui le reçoit. `vues()` rend { ids, apres } : les personnes touchées

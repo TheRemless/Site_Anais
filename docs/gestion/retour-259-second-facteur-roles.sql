@@ -1,5 +1,5 @@
 -- Retour en arrière de la migration 259 : l'obligation d'une organisation ne vaut plus que pour son administration, comme après la 247.
--- À jouer avant retour-247 et avant retour-256. Les réglages, les appareils et les codes de secours ne bougent pas : qui a activé le sien le garde.
+-- À jouer avant retour-247. Les réglages, les appareils et les codes de secours ne bougent pas : qui a activé le sien le garde.
 begin;
 set local lock_timeout = '4s';
 

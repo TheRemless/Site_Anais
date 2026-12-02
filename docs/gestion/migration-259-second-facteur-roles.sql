@@ -1,11 +1,10 @@
 -- Gestion : migration 259, second facteur de connexion : les personnes à qui l'obligation d'une organisation s'applique.
--- Retour en arrière : retour-259-second-facteur-roles.sql, avant celui de la 247. Idempotente. À jouer après la 247 et la 256, avant d'allumer
--- l'obligation dans une agence. Document : docs/gestion/second-facteur.md.
+-- Retour en arrière : retour-259-second-facteur-roles.sql, avant celui de la 247. Idempotente. À jouer après la 247, avant d'allumer l'obligation
+-- dans une agence. Document : docs/gestion/second-facteur.md.
 --
--- Jusqu'ici : l'administration de l'organisation. S'y ajoute toute personne active dont un rôle, dans une entreprise de son organisation :
---   * est « tous droits » ;
---   * ou porte un droit salaires ou banque rangé dans les droits sensibles (permissions_sensibles('role'), migration 256). L'éditeur change cette
---     liste : le périmètre suit aussitôt. Les autres droits sensibles alertent mais n'obligent pas.
+-- Jusqu'ici : l'administration de l'organisation. S'y ajoute toute personne active dont un rôle, dans une entreprise de son organisation, est
+-- « tous droits » ou porte un des cinq droits salaires et banque écrits ci-dessous. Décision du 02.12.2026 : en ajouter ou en retirer un se fait par
+-- une migration. La liste des droits sensibles que règle l'éditeur (256) ne sert qu'aux alertes et ne change rien ici.
 -- Rien n'est gardé : la question se pose à chaque requête, un rôle donné, retiré ou changé compte dès la suivante. Un accès partenaire n'a pas de
 -- rôle, il n'est pas concerné. Un rôle reçu après la date oblige tout de suite, sans nouveau délai : la personne active elle-même en se connectant.
 -- Cette migration n'allume rien. Elle s'arrête si elle devait fermer l'outil à quelqu'un au moment où elle passe.
@@ -15,32 +14,27 @@ set local lock_timeout = '4s';
 
 do $$
 begin
-  if to_regprocedure('public.second_facteur_date(uuid)') is null or to_regprocedure('public.permissions_sensibles(text)') is null then
-    raise exception 'migration 259 : jouer d''abord les migrations 247 et 256';
-  end if;
+  if to_regprocedure('public.second_facteur_date(uuid)') is null then raise exception 'migration 259 : jouer d''abord la migration 247'; end if;
   perform set_config('gestion.m259_premiere', (to_regprocedure('public.second_facteur_acces(uuid)') is null)::text, true);
 end
 $$;
 
--- Les droits qui obligent, en plus de « tous droits ».
-create or replace function second_facteur_droits() returns text[] language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(distinct x order by x), '{}') from unnest(permissions_sensibles('role')) x where x like 'salaires.%' or x like 'banque.%'
+-- Les droits qui obligent, en plus de « tous droits ». L'écran a la même liste (src/gestion/js/second-facteur.mjs), un test compare les deux.
+create or replace function second_facteur_droits() returns text[] language sql immutable set search_path = public, pg_temp as $$
+  select array['banque.rapprocher', 'banque.regler', 'banque.voir', 'salaires.gerer', 'salaires.voir']
 $$;
 revoke all on function second_facteur_droits() from public, anon, authenticated;
 
 -- Ce qui oblige ce compte par ses rôles : « tous_droits » et les droits ci-dessus. Vide : rien. Les conditions sont celles de permissions_dans().
--- En plpgsql, dont le plan reste en mémoire, et la liste de l'éditeur ne se lit que pour qui porte un droit salaires ou banque : la question se pose à
--- chaque requête d'une personne sans second facteur, une fois l'obligation en vigueur.
+-- En plpgsql, dont le plan reste en mémoire : la question se pose à chaque requête d'une personne sans second facteur, une fois l'obligation en vigueur.
 create or replace function second_facteur_acces(p_user uuid) returns text[] language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
-  v text[];
+  v_droits constant text[] := second_facteur_droits();
 begin
-  select array_agg(distinct x order by x) into v
-  from membres m join roles r on r.id = m.role_id join entites e on e.id = m.entite_id join profils p on p.user_id = m.user_id,
-    unnest(case when r.tous_droits then r.permissions || 'tous_droits'::text else r.permissions end) x
-  where m.user_id = p_user and p.actif and e.organisation_id = p.organisation_id and (x = 'tous_droits' or x like 'salaires.%' or x like 'banque.%');
-  if v is null or v = array['tous_droits'] then return coalesce(v, '{}'); end if;
-  return array(select x from unnest(v) x where x = 'tous_droits' or x = any ((select second_facteur_droits())::text[]) order by x);
+  return coalesce((select array_agg(distinct x order by x)
+    from membres m join roles r on r.id = m.role_id join entites e on e.id = m.entite_id join profils p on p.user_id = m.user_id,
+      unnest(case when r.tous_droits then r.permissions || 'tous_droits'::text else r.permissions end) x
+    where m.user_id = p_user and p.actif and e.organisation_id = p.organisation_id and (x = 'tous_droits' or x = any (v_droits))), '{}');
 end
 $$;
 revoke all on function second_facteur_acces(uuid) from public, anon, authenticated;
