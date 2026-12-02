@@ -367,6 +367,51 @@ ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S11)).net_paye ==
 await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R11]);
 ok((await essaie(editeur, "delete from reservations where id = $1", [S11])).ok, "service sans rapprochement validé : supprimé, la garde de suppression ne regarde pas les commissions");
 
+// ---- Migration 221 à venir de la Banque : un déclencheur de banque_rapprochements écrit des colonnes de commission sur le net ----------
+// Simulée ici par un déclencheur d'essai : il écrit commission_recue, commission_recue_le et commission_partielle_le, jamais net_paye,
+// depuis un autre déclencheur (profondeur supérieure à 1 dans ceux de reservations_nets) et sans session (auth.uid() vide). Les gardes
+// de la 236 doivent le laisser passer et ne rien recalculer du net payé.
+const S12 = await service("Commission par déclencheur essai", 600);
+const NET12 = (await un("select id from reservations_nets where reservation_id = $1", [S12])).id;
+const L12 = await lot();
+await payer(editeur, [{ reservation_id: S12, montant: 250 }], L12, { note: "D-250" });
+const R12 = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, (select id from banque_mouvements where import_id = $3 limit 1), gen_random_uuid(), 'net', $4, 250, 'personne', 'propose') returning id", [Z, SECRET, IMP, NET12])).id;
+await db.exec(`
+  create table essai_profondeurs (ou text, profondeur int, session uuid);
+  create function essai_commission_par_declencheur() returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+  begin
+    insert into essai_profondeurs values ('rapprochement', pg_trigger_depth(), auth.uid());
+    update reservations_nets set commission_recue = 75, commission_recue_le = current_date - 1, commission_partielle_le = null where id = new.cible_id;
+    return new;
+  end $f$;
+  create trigger essai_commission after update of statut on banque_rapprochements for each row when (new.statut = 'valide') execute function essai_commission_par_declencheur();
+  create function essai_note_profondeur() returns trigger language plpgsql as $f$
+  begin insert into essai_profondeurs values ('net', pg_trigger_depth(), auth.uid()); return new; end $f$;
+  create trigger essai_profondeur before update on reservations_nets for each row execute function essai_note_profondeur();
+`);
+const avant12 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET12]);
+// Sans session : comme un déclencheur lancé par une fonction de service, ou par une tâche.
+let erreur12 = null;
+try { await db.query("update banque_rapprochements set statut = 'valide' where id = $1", [R12]); } catch (e) { erreur12 = e.message; }
+ok(erreur12 === null, `le déclencheur écrit la commission sur un net payé et rapproché : aucune garde de la 236 ne refuse (${erreur12 || "ok"})`);
+const prof = (await db.query("select ou, profondeur, session from essai_profondeurs order by profondeur")).rows;
+ok(prof.some((x) => x.ou === "net" && x.profondeur > 1 && x.session === null), `l'écriture arrive bien d'un déclencheur, profondeur ${(prof.find((x) => x.ou === "net") || {}).profondeur}, sans session`);
+const apres12 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET12]);
+ok(JSON.stringify(apres12) === JSON.stringify(avant12), "net prévu, net payé, date, moyen, référence, lot et versements : identiques, rien n'est recalculé");
+const com12 = await un("select commission_recue::float8 r, commission_recue_le is not null le from reservations_nets where id = $1", [NET12]);
+ok(com12.r === 75 && com12.le === true, "la commission reçue et sa date sont écrites");
+ok(refuse(await annuler(editeur, [S12], L12), "rapproché d'une ligne de banque") && (await net(S12)).net_paye === 250, "après cette écriture, la garde tient toujours : le versement rapproché ne s'annule pas");
+ok((await payer(editeur, [{ reservation_id: S12, vu: 250 }], await lot())).ok && (await net(S12)).net_paye === 600, "et « ce que j'ai vu » n'est pas périmé par elle : le solde se paie avec vu 250");
+// Le même déclencheur qui écrirait AUSSI le net payé à la baisse serait refusé, session ou non : la garde ne regarde pas qui écrit.
+await db.exec(`create or replace function essai_commission_par_declencheur() returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+  begin update reservations_nets set commission_recue = 80, net_paye = 100 where id = new.cible_id; return new; end $f$;`);
+await db.query("update banque_rapprochements set statut = 'propose' where id = $1", [R12]);
+let refus12 = null;
+try { await db.query("update banque_rapprochements set statut = 'valide' where id = $1", [R12]); } catch (e) { refus12 = e.message; }
+ok(/rapproché d'une ligne de banque/.test(refus12 || "") && (await net(S12)).net_paye === 600, "un déclencheur qui baisserait le net payé sous le rapproché : refusé comme pour une personne, rien n'est écrit");
+await db.exec("drop trigger essai_commission on banque_rapprochements; drop trigger essai_profondeur on reservations_nets; drop function essai_commission_par_declencheur(); drop function essai_note_profondeur(); drop table essai_profondeurs;");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R12]);
+
 // ---- Module Banque retiré sans le retour de la 236 : les gardes se taisent, les nets s'écrivent toujours ------------------------------------
 await db.exec("begin; alter table banque_rapprochements rename to banque_rapprochements_absente;");
 const sansBanque = await essaie(editeur, "update reservations_nets set net_paye = 50 where reservation_id = $1", [S7]);
