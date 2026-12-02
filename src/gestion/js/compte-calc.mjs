@@ -1,5 +1,5 @@
 // Compte de la personne connectée et comptes de l'équipe (lot D, 17.11.2026) : la logique pure, sans DOM, testée dans tests/gestion-lot-d-autonomie.test.js.
-import { tr, N_, trDans, langueActive, estLangue } from "./i18n.mjs";
+import { tr, N_, trDans, langueActive, estLangue, LANGUES_PERSONNE } from "./i18n.mjs";
 import { EN_NEUTRE } from "./i18n-en-neutre.mjs";
 import { libelleAdmin, LIBELLE_ADMIN_NEUTRE, LIBELLES_ADMIN_TRADUITS } from "./noms-calc.mjs";
 
@@ -92,3 +92,9 @@ export function messageLien({ lien, langue, type = "invite", nom = "", langueOrg
   const fin = dire(N_("Le lien ne sert qu'une fois et reste valable {n} heures."), { n: HEURES_LIEN });
   return `${salut}\n\n${corps}\n${lien}\n\n${fin}`;
 }
+
+// Lot L16 (relecture R421-01) : les langues proposées pour le compte d'une personne, thaï compris. Une valeur déjà enregistrée que l'outil
+// ne connaît pas reste proposée, pour qu'un enregistrement de la fiche ne l'efface jamais en silence.
+export const languesDuCompte = (valeur) => (valeur && !LANGUES_PERSONNE.some((l) => l.code === valeur) ? [...LANGUES_PERSONNE, { code: valeur, nom: valeur }] : LANGUES_PERSONNE);
+// Ce que la fiche écrit pour la langue : rien si la personne n'y a pas touché, sinon la valeur choisie (vide : celle de son navigateur).
+export const patchLangue = (choisie, enregistree) => ((choisie || null) !== (enregistree || null) ? { langue: choisie || null } : {});

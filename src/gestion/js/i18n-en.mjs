@@ -3518,7 +3518,6 @@ export const EN = {
   "Envoyez ce message à {nom}. En ouvrant le lien, la personne choisit son mot de passe et arrive dans l'outil.": "Send this message to {nom}. By opening the link, the person chooses their password and lands in the tool.",
   "Elle sert d'identifiant pour se connecter.": "It is used as the login.",
   "Langue de l'outil": "Language of the tool",
-  "Français ou anglais. La personne peut la changer ensuite dans « Mon compte ».": "French or English. The person can change it later in “My account”.",
   "Lien pour choisir un mot de passe": "Link to choose a password",
   "Envoyez ce message à {nom}. Le lien ouvre l'outil et demande un nouveau mot de passe.": "Send this message to {nom}. The link opens the tool and asks for a new password.",
   "Supprimer le compte": "Delete the account",

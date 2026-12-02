@@ -4,6 +4,8 @@
 export const EN_THAI = {
   // Droit « vouchers.seul » : la langue ne dépend plus de lui
   "Ne voir que l'écran « Nouveau voucher » (entreprise en mode taxi)": "Only see the “New voucher” screen (company in taxi mode)",
+  // Administration : langue d'une personne (R421-01)
+  "Français, anglais ou thaï (écrans qui ont des textes thaïs, le reste en anglais). La personne peut la changer ensuite dans « Mon compte ».": "French, English or Thai (screens with Thai texts in Thai, the rest in English). The person can change it later in “My account”.",
   // Mon compte
   "En thaï : les écrans qui ont des textes thaïs s'affichent en thaï, tous les autres en anglais.": "In Thai: screens that have Thai texts are shown in Thai, all others in English.",
 

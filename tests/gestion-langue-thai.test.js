@@ -128,3 +128,20 @@ test("invitation : le thaï pour une personne, jamais pour une organisation", ()
   assert.equal(lireDemande({ action: "inviter", email: "a@b.ch", langue: "th", retour }, o).langue, "th");
   assert.equal(lireDemande({ action: "creer_client", email: "a@b.ch", organisation: "Agence Test", langue: "th", retour }, o).langue, "en");
 });
+
+test("R421-01 : la fiche d'une personne en th garde son thaï ; l'invitation propose le thaï", async () => {
+  const { languesDuCompte, patchLangue } = await import("../src/gestion/js/compte-calc.mjs");
+  assert.deepEqual(languesDuCompte("th").map((l) => l.code), ["fr", "en", "th"]);
+  assert.deepEqual(languesDuCompte("").map((l) => l.code), ["fr", "en", "th"]);
+  assert.deepEqual(languesDuCompte("de").map((l) => l.code), ["fr", "en", "th", "de"], "une valeur inconnue reste proposée, jamais effacée");
+  assert.deepEqual(patchLangue("th", "th"), {}, "« Enregistrer » sans toucher à la langue : aucune clé langue");
+  assert.deepEqual(patchLangue("", null), {});
+  assert.deepEqual(patchLangue("en", "th"), { langue: "en" });
+  assert.deepEqual(patchLangue("", "th"), { langue: null });
+  const admin = lire("src/gestion/js/views/admin.mjs");
+  const select = admin.slice(admin.indexOf("const selectLangue"), admin.indexOf("// Un sélecteur de rôle"));
+  assert.match(select, /languesDuCompte\(valeur\)/);
+  assert.doesNotMatch(select, /LANGUES\.map/);
+  assert.match(admin, /\.\.\.patchLangue\(langue\.value, profil\.langue\)/);
+  assert.doesNotMatch(admin, /Français ou anglais\. La personne/);
+});
