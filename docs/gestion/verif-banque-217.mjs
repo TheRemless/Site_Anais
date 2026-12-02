@@ -166,15 +166,20 @@ async function scenario(nom, ordre) {
   if (ordre.includes(236) && !process.env.SANS_217) {
     const V = await net(THB, { net_prevu: 600 });
     const resa = (await un("select reservation_id id from reservations_nets where id = $1", [V])).id;
-    const payer = (montant) => essaie(admin, "select nets_payer($1, gen_random_uuid(), '2026-11-12', 'virement', null)", [[{ reservation_id: resa, montant }]]);
+    // Depuis la relecture R404-14 de la PR 404 : payer et annuler portent le net payé affiché (« vu »), et l'annulation désigne ses
+    // versements par leur lot. Ici une lecture fraîche, comme un écran à jour.
+    const vu = async () => Number((await un("select coalesce(net_paye, 0)::float p from reservations_nets where id = $1", [V])).p);
+    const lots = async () => ((await un("select paye_versements v from reservations_nets where id = $1", [V])).v || []).map((x) => x.lot);
+    const payer = async (montant) => essaie(admin, "select nets_payer($1, gen_random_uuid(), '2026-11-12', 'virement', null)", [[{ reservation_id: resa, montant, vu: await vu() }]]);
+    const annulerTout = async () => essaie(admin, "select nets_annuler_paiement($1)", [[{ reservation_id: resa, vu: await vu(), lots: await lots() }]]);
     r = await payer(250); ok(r.ok, `236 : 250 notés payés sur 600 (${r.err || "ok"})`);
     const b1 = await classer(-350, "net", V); ok(b1.ok, `236 : la sortie du solde de 350 se rapproche avant d'être notée (${b1.err || "ok"})`);
     r = await payer(350); ok(r.ok, `236 : le solde se note ensuite (${r.err || "ok"})`);
     const b2 = await classer(-250, "net", V); ok(b2.ok, "236 : puis la sortie de 250");
     const v = await un("select net_paye::float p from reservations_nets where id = $1", [V]); ok(v.p === 600, "236 : payé 600, rien de double");
-    r = await essaie(admin, "select nets_annuler_paiement($1, null)", [[resa]]); ok(!r.ok && /rapproché d'une ligne de banque/.test(r.err), "236 : la garde tient, un paiement rapproché ne s'annule pas");
+    r = await annulerTout(); ok(!r.ok && /rapproché d'une ligne de banque/.test(r.err), "236 : la garde tient, un paiement rapproché ne s'annule pas");
     await essaie(admin, "select banque_rouvrir($1)", [b1.m]); await essaie(admin, "select banque_rouvrir($1)", [b2.m]);
-    r = await essaie(admin, "select nets_annuler_paiement($1, null)", [[resa]]); ok(r.ok, `236 : mouvements rouverts, l'annulation passe (${r.err || "ok"})`);
+    r = await annulerTout(); ok(r.ok, `236 : mouvements rouverts, l'annulation passe (${r.err || "ok"})`);
   }
 
   // ---- Retour et rejeu ---------------------------------------------------------------------------------------------------------------
