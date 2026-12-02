@@ -231,7 +231,8 @@ function blocOrganisation(rafraichir) {
   if (pays) {
     pays.value = o.pays || "";
     pays.addEventListener("change", () => (indicatif.value = indicatifDuPays(pays.value) || indicatif.value));
-    pays.addEventListener("change", () => ((format.value = localeDuPays(pays.value, langue.value)), montrerFormat()));
+    // Revenir au pays enregistré rend le format enregistré : un format choisi à la main ne se perd pas dans un aller-retour.
+    pays.addEventListener("change", () => ((format.value = pays.value === (o.pays || "") ? contexteOrg().locale : localeDuPays(pays.value, langue.value)), montrerFormat()));
     indicatif.placeholder = contexteOrg().indicatif || "+…";
   }
   return h(
