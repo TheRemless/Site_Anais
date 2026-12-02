@@ -110,7 +110,7 @@ export function premiereAdministratrice(profils, organisation) {
   return admins[0] || null;
 }
 
-// Durée de validité d'un lien (migration 197 : invitations en attente avec leur fin). Elle doit valoir celle du service
+// Durée de validité d'un lien (migration 230 : invitations en attente avec leur fin). Elle doit valoir celle du service
 // d'authentification (Auth, Email OTP expiration), que la fonction ne peut pas lire. À changer ici avec elle.
 // 24 heures, le maximum du service (décision de Jérémy du 01.12.2026) : Email OTP Expiration = 86400 secondes.
 export const HEURES_LIEN = 24;

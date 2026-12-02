@@ -45,6 +45,9 @@ function verifie({ data, error }) {
   return data;
 }
 
+// Salaires : la base n'a pas encore les migrations 211 et 212.
+const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schema cache|does not exist/i.test(error.message || "");
+
 // Le résumé tenu par la base est fusionné dans le dossier : ses colonnes sont COLONNES_RESUME (sauvegarde.mjs), que la sauvegarde retire avant d'écrire le fichier.
 // Les montants à confirmer d'un refus « montant_a_confirmer » de whatsapp-envoi (nombres seulement).
 const montantsLus = (lu) => (lu && Array.isArray(lu.a_confirmer) ? lu.a_confirmer.map(Number).filter((x) => Number.isFinite(x) && x > 0) : []);
@@ -1034,6 +1037,43 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error) throw new Error(error.message);
       return data;
     },
+    // ---- Salaires (migrations 211 et 212) ----
+    // Données personnelles : lues à l'ouverture de l'écran seulement, jamais avec le reste. null sans les migrations.
+    async paieEmployes(entiteId) {
+      const { data, error } = await sb.from("paie_employes").select("*").eq("entite_id", entiteId).order("nom").limit(1000);
+      if (error) return paieAbsente(error) ? null : verifie({ data, error });
+      return data || [];
+    },
+    async paieEnregistrerEmploye({ id, ...valeurs }) {
+      const q = id ? sb.from("paie_employes").update(valeurs).eq("id", id) : sb.from("paie_employes").insert(valeurs);
+      const lignes = verifie(await q.select());
+      // Une mise à jour filtrée par la base (droit retiré entre-temps) ne rend aucune ligne.
+      if (!lignes || !lignes.length) throw new Error("paie_refus:droit");
+      return lignes[0];
+    },
+    async paieSupprimerEmploye(id) {
+      const lignes = verifie(await sb.from("paie_employes").delete().eq("id", id).select("id"));
+      if (!lignes || !lignes.length) throw new Error("paie_refus:droit");
+    },
+    async paieFiches(entiteId) {
+      const toutes = [];
+      for (let de = 0; de < 20000; de += 1000) {
+        const { data, error } = await sb.from("paie_fiches").select("*").eq("entite_id", entiteId).order("periode", { ascending: false }).order("id").range(de, de + 999);
+        if (error) return paieAbsente(error) ? null : verifie({ data, error });
+        toutes.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return toutes;
+    },
+    async paieEmettre(p) {
+      const { data, error } = await sb.rpc("paie_emettre", { p });
+      if (error) throw Object.assign(new Error(error.message), { details: error.details });
+      return data;
+    },
+    async paieAnnuler(id, motif) {
+      const { error } = await sb.rpc("paie_annuler", { p_id: id, p_motif: motif });
+      if (error) throw new Error(error.message);
+    },
     // Crédit de l'assistant (migration 54) : dépense du mois, plafond et seuil, pour les administratrices ; null pour les autres ou sans la migration.
     async assistantBudget() {
       const { data, error } = await sb.rpc("assistant_budget_etat");
@@ -1413,6 +1453,59 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const lignes = verifie(await sb.from("reglages").upsert({ entite_id: entiteId, valeur }).select());
       return lignes[0] && lignes[0].updated_at;
     },
+    // Module Banque (migrations 200 à 206). Lectures avec la session (règles RLS) ; écritures par les fonctions de la base et la fonction
+    // « banque » (fichier, contrôles, IA). null : migration absente, l'écran l'explique.
+    async banqueComptes() {
+      const { data, error } = await sb.from("banque_comptes").select("*").order("cree_le");
+      if (error) {
+        if (error.code === "42P01" || error.code === "PGRST205") return null;
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    async banqueMois(compteId, periode) {
+      const imports = verifie(await sb.from("banque_imports").select("*").eq("compte_id", compteId).order("periode", { ascending: false }).limit(36));
+      const imp = imports.find((i) => i.periode === periode && i.statut === "garde") || null;
+      const compte = verifie(await sb.from("banque_comptes").select("organisation_id, entite_id").eq("id", compteId).single());
+      const debut = `${periode}-01`;
+      const [a, m] = periode.split("-").map(Number);
+      const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+      const [mv, rp, qs, dp, cats] = await Promise.all([
+        // Par les fonctions : les lignes de salaire arrivent avec leur montant sans leur détail à qui n'a pas « salaires.voir » (migration
+        // 213 ; la lecture directe ne les rend pas), libellé et raison masqués à qui ne voit pas la cible (migration 205).
+        imp ? sb.rpc("banque_mouvements_import", { p_import: imp.id }) : { data: [], error: null },
+        imp ? sb.rpc("banque_rapprochements_import", { p_import: imp.id }) : { data: [], error: null },
+        imp ? sb.from("banque_questions").select("*").eq("import_id", imp.id).order("cree_le") : { data: [], error: null },
+        sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
+        sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
+      ]);
+      return { imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats) };
+    },
+    async banqueRpc(nom, args) {
+      if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");
+      return verifie(await sb.rpc(nom, args));
+    },
+    // La fonction « banque » : { action, compte_id, ... }. Rend { statut, corps } sans lever pour un refus attendu (contrôles, alertes).
+    async banqueFonction(corps) {
+      const { data: s } = await sb.auth.getSession();
+      const jeton = s && s.session && s.session.access_token;
+      if (!jeton) throw new Error(tr("Session expirée. Reconnectez-vous puis réessayez."));
+      const rep = await fetch(`${config.SUPABASE_URL}/functions/v1/banque`, { method: "POST", headers: { Authorization: `Bearer ${jeton}`, apikey: config.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: AbortSignal.timeout(150_000) });
+      const reponse = await rep.json().catch(() => ({ erreur: "reponse" }));
+      return { statut: rep.status, corps: reponse };
+    },
+    async banqueDeposerPiece(entiteId, depenseId, fichier) {
+      const nom = String(fichier.name || "piece").replace(/[^\w.-]+/g, "_").slice(-100);
+      const chemin = `${entiteId}/${depenseId}/${nom}`;
+      const { error } = await sb.storage.from("banque-pieces").upload(chemin, fichier, { upsert: true, contentType: fichier.type || undefined });
+      if (error) throw new Error(error.message);
+      return { chemin, nom, type: fichier.type || "" };
+    },
+    async banqueLienPiece(chemin) {
+      const { data, error } = await sb.storage.from("banque-pieces").createSignedUrl(chemin, 300);
+      if (error) throw new Error(error.message);
+      return data.signedUrl;
+    },
     // Factures pour la fiduciaire (migration 28). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
     async fiduciaireListe() {
       const { data, error } = await sb.from("fiduciaire_factures").select("*").order("numero", { ascending: false }).limit(2000);
@@ -1464,6 +1557,31 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async fiduciaireCalcul(reservationId) {
       return verifie(await sb.rpc("fiduciaire_calcul", { p_res: reservationId }));
+    },
+    // Relevés mensuels par partenaire (migration 207). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
+    async relevesListe(entiteId, mois) {
+      const { data, error } = await sb.from("fiduciaire_releves").select("*").eq("entite_id", entiteId).eq("mois", `${mois}-01`).order("version", { ascending: false }).limit(1000);
+      if (error) {
+        if (error.code === "42P01" || error.code === "PGRST205") return null;
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    async releveLignes(entiteId, mois) {
+      return verifie(await sb.rpc("fiduciaire_releve_lignes", { p_entite: entiteId, p_mois: `${mois}-01` })) || [];
+    },
+    async relevePreparer(entiteId, partenaireCle, mois) {
+      return verifie(await sb.rpc("preparer_releve_fiduciaire", { p_entite: entiteId, p_partenaire: partenaireCle, p_mois: `${mois}-01` }));
+    },
+    async relevesEnvoyer(ids, date) {
+      return verifie(await sb.rpc("envoyer_releves_fiduciaire", { p_ids: ids, p_date: date }));
+    },
+    async releveRetirerEnvoi(id) {
+      return verifie(await sb.rpc("retirer_envoi_releve_fiduciaire", { p_id: id }));
+    },
+    // Une version téléchargée ou partagée ne se réécrit plus (relecture R405-02).
+    async releveNoterTelechargement(id) {
+      return verifie(await sb.rpc("noter_telechargement_releve_fiduciaire", { p_id: id }));
     },
     // Langue de l'interface de la personne connectée (migration 13). Sans la migration l'appel échoue : l'outil garde alors la langue dans ce navigateur.
     // « Rappel 1 h avant » de la personne connectée (migration 31).
@@ -1756,7 +1874,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return null;
       return verifie({ data, error });
     },
-    // Lot Administration (migration 197). null : la fonction n'existe pas encore, l'outil garde l'ancien chemin.
+    // Lot Administration (migration 230). null : la fonction n'existe pas encore, l'outil garde l'ancien chemin.
     async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
       const { data, error } = await sb.rpc("creer_entreprise", { p_nom: nom, p_slug: slug, p_reglages: reglages, p_roles: roles, p_catalogue: catalogue || [], p_cle: cle || null });
       if (fonctionAbsente(error)) return null;

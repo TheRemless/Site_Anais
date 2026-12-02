@@ -120,7 +120,7 @@ export const emailPlausible = (v) => {
   return e.length <= EMAIL_MAX && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/.test(e);
 };
 
-// Une invitation en attente : encore valable, expirée, ou sans date connue (lien créé avant la migration 197).
+// Une invitation en attente : encore valable, expirée, ou sans date connue (lien créé avant la migration 230).
 export function etatInvitation(ligne, maintenant = new Date()) {
   if (!ligne || !ligne.expire_le) return "inconnue";
   return new Date(ligne.expire_le).getTime() > maintenant.getTime() ? "valable" : "expiree";

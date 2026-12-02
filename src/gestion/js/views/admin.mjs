@@ -239,7 +239,7 @@ function blocOrganisation(rafraichir) {
 // Nouvelle entreprise (MR-13) : le nom, ce que vend l'entreprise (avec ce que cela change), la devise. Aucun terme interne : le code de
 // l'entreprise est calculé depuis le nom et jamais montré. Chaque champ dit son erreur sous lui, à la sortie du champ puis à l'envoi ;
 // le bouton n'est jamais grisé : s'il manque quelque chose, l'envoi le dit au champ concerné. Une clé d'envoi tirée à l'ouverture rend
-// la création idempotente en base (migration 197) : double clic, Entrée répétée ou renvoi après une coupure donnent une seule entreprise.
+// la création idempotente en base (migration 230) : double clic, Entrée répétée ou renvoi après une coupure donnent une seule entreprise.
 export function nouvelleEntiteModal(apres = () => {}) {
   feuilleAdmin();
   const o = organisation() || {};
@@ -507,7 +507,7 @@ export function reprendreClientModal(client, apres = () => {}) {
   );
 }
 
-// `expire` : fin de validité du lien rendue par la fonction « invitation » (migration 197), montrée quand elle est connue.
+// `expire` : fin de validité du lien rendue par la fonction « invitation » (migration 230), montrée quand elle est connue.
 // Partager : la feuille de partage de l'appareil (messagerie, e-mail…) quand le navigateur l'offre, sinon copier ou e-mail.
 function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourClient = false, expire = null }) {
   const langueOrganisation = (organisation() || {}).langue;
@@ -704,7 +704,7 @@ function accesModal(profil, apres) {
             toast(tr("Accès enregistrés."));
             apres();
           } catch (err) {
-            // La base garde toujours un compte d'administration (migration 197) : le refus est dit en clair.
+            // La base garde toujours un compte d'administration (migration 230) : le refus est dit en clair.
             toast(/derniere_administratrice/.test(err.message || "") ? tr(messageInvitation("derniere_administratrice")) : tr("Enregistrement impossible : {message}", { message: err.message }), true);
           }
         },
@@ -919,7 +919,7 @@ export function vueAdmin() {
       zoneUtilisateurs
     )
   );
-  // Invitations en attente (migration 197) : la liste s'affiche tout de suite, puis se complète. Sans la fonction : comme avant.
+  // Invitations en attente (migration 230) : la liste s'affiche tout de suite, puis se complète. Sans la fonction : comme avant.
   dessinerUtilisateurs(zoneUtilisateurs, attenteLue || [], rafraichir);
   if (etat.store.invitationsEnAttente)
     etat.store

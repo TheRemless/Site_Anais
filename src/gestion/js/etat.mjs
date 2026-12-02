@@ -89,9 +89,13 @@ async function signerImages() {
   }
 }
 
+// Des adresses signées sont arrivées : etat.db est refait, et la coque (gardée d'un écran à l'autre) remet ses logos à jour (app.mjs).
+// Sans ce signal, le logo restait sur le repli jusqu'au changement d'entreprise (défaut du 02.12.2026).
+const apresSignature = (signees) => signees && etat.entiteId && (rebatir(), typeof window !== "undefined" && window.dispatchEvent(new Event("gestion:images")));
+
 export async function recharger() {
   etat.brut = await etat.store.charger();
-  signerImages().then((signees) => signees && etat.entiteId && rebatir());
+  signerImages().then(apresSignature);
   etat.moi = etat.brut.profils.find((p) => p.user_id === etat.session.id) || { user_id: etat.session.id, email: etat.session.email, super_admin: false, actif: true };
   adopterLangue();
   await pretLangue();
@@ -179,7 +183,7 @@ export async function synchroniser() {
     neuf.paiements = etat.brut.paiements.filter((p) => !changes.has(p.dossier_id));
     etat.brut = neuf;
     // Images (lot L3) : une référence nouvelle ou une adresse proche de l'expiration est signée à nouveau ; l'écran suivant la prend.
-    signerImages().then((signees) => signees && etat.entiteId && rebatir());
+    signerImages().then(apresSignature);
     etat.moi = neuf.profils.find((p) => p.user_id === etat.session.id) || etat.moi;
     const ids = entitesAccessibles().map((e) => e.id);
     if (!ids.includes(etat.entiteId)) etat.entiteId = ids[0] || null;
@@ -584,7 +588,7 @@ export async function creerEntite(nom, slug, { modele = null, devise = "", cle =
   const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
   const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
-  // Migration 197 : un seul geste en base, dans une transaction, idempotent par sa clé (double clic, renvoi après coupure). Sans la
+  // Migration 230 : un seul geste en base, dans une transaction, idempotent par sa clé (double clic, renvoi après coupure). Sans la
   // fonction (migration pas encore appliquée), l'ancien chemin ligne par ligne ci-dessous.
   if (etat.store.creerEntreprise) {
     const roles = ROLES_SYSTEME.map((r) => ({ nom: r.nom, description: r.description, portee: r.portee, permissions: [...r.permissions], tous_droits: !!r.tous_droits }));

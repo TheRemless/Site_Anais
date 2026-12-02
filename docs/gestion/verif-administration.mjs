@@ -1,4 +1,4 @@
-// Vérifie la migration 197 (lot Administration) et la matrice des droits d'administration sur un Postgres en mémoire.
+// Vérifie la migration 230 (lot Administration) et la matrice des droits d'administration sur un Postgres en mémoire.
 // Trois organisations : Zwald (données de départ), deux agences fictives (Corail et Pin). Six profils : éditeur du logiciel, administratrice
 // de l'organisation, administrateur d'une seule entreprise (rôle « tous droits »), employé, partenaire, anon. Chaque geste est tenté sur
 // l'organisation propre et sur l'autre ; la base seule décide (aucun écran). La matrice est imprimée en fin de course.
@@ -31,12 +31,12 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 for (const f of migrations) await db.exec(lire(f));
-ok(migrations.includes("migration-197-administration.sql"), "la migration 197 est appliquée après les autres");
+ok(migrations.includes("migration-230-administration.sql"), "la migration 230 est appliquée après les autres");
 // Droits des tables comme sur Supabase, puis les « grant » et « revoke » des migrations rejoués par-dessus.
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 for (const l of lire("migration-42-organisations.sql").split("\n").filter((x) => /^(revoke|grant) .* on organisations /.test(x))) await db.exec(l);
-await db.exec(lire("migration-197-administration.sql"));
-ok(true, "la migration 197 se rejoue sans erreur");
+await db.exec(lire("migration-230-administration.sql"));
+ok(true, "la migration 230 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ZWALD = "00000000-0000-0000-0000-00000000a000";
@@ -247,11 +247,11 @@ console.log("== Zwald inchangée ==");
 
 console.log("== Retour en arrière ==");
 {
-  await db.exec(lire("retour-197-administration.sql"));
+  await db.exec(lire("retour-230-administration.sql"));
   const n = await un("select count(*)::int n from pg_proc where proname in ('creer_entreprise', 'garder_une_administration', 'invitations_en_attente')");
   ok(n.n === 0, "le retour retire les trois fonctions");
   ok((await un("select count(*)::int n from pg_trigger where tgname = 'garder_une_administration'")).n === 0, "et le déclencheur");
-  await db.exec(lire("migration-197-administration.sql"));
+  await db.exec(lire("migration-230-administration.sql"));
   ok((await un("select count(*)::int n from pg_proc where proname = 'creer_entreprise'")).n === 1, "la migration se réapplique après le retour");
 }
 

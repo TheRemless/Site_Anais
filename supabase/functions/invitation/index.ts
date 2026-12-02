@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
   const admin = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
   const noter = (action: string, libelle: string, cible: string, details: Record<string, unknown> = {}) =>
     admin.from("journal").insert({ entite_id: null, organisation_id: organisation, user_id: qui.user.id, table_name: "comptes", action, cible, libelle, details }).then(() => null, () => null);
-  // Fin de validité du lien, écrite au journal : invitations_en_attente() la rend à l'administration (migration 197).
+  // Fin de validité du lien, écrite au journal : invitations_en_attente() la rend à l'administration (migration 230).
   const expire_le = finDuLien(new Date());
   // Organisation de l'administrateur (migration 42) : chaque geste reste dans celle-ci.
   const { data: moi, error: errMoi } = await admin.from("profils").select("organisation_id").eq("user_id", qui.user.id).maybeSingle();

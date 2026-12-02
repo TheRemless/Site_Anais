@@ -1,5 +1,5 @@
--- Gestion : migration 197, administration d'une agence sans aide (lot Administration, audit du 29.11.2026, MR-13 et MR-16).
--- Retour en arrière : retour-197-administration.sql. Idempotente : la rejouer ne change rien.
+-- Gestion : migration 230, administration d'une agence sans aide (lot Administration, audit du 29.11.2026, MR-13 et MR-16).
+-- Retour en arrière : retour-230-administration.sql. Idempotente : la rejouer ne change rien.
 --
 -- Ce que la migration crée :
 --   * creer_entreprise(nom, code, réglages, rôles, catalogue, clé) : l'administration d'une organisation crée une entreprise d'un seul
