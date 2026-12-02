@@ -203,3 +203,28 @@ test("R399-05 : un compte éditeur sans entreprise règle les quotas sous « Opt
   assert.match(o, /const quotas = blocQuotaEditeur\(\);[\s\S]{0,400}contact,\n\s+quotas \|\| ""/);
   assert.match(lire("src/gestion/js/views/quota-ia-editeur.mjs"), /\]\.filter\(Boolean\)\);/, "aucun « null » écrit quand il n'y a pas d'alerte");
 });
+
+// R399-07 : les fonctions à redéployer avec ce lot sont toutes celles dont l'empaquetage contient _socle/quota.js (par les imports, de
+// proche en proche). La liste est celle de l'ordre de mise en ligne de la PR : une fonction oubliée (whatsapp-preparer) garderait l'ancien
+// contrôle, sans quota d'agence.
+export const FONCTIONS_A_DEPLOYER_L9 = ["agent", "ameliorations", "assistant", "banque", "rappels", "whatsapp", "whatsapp-preparer"];
+test("R399-07 : chaque fonction qui embarque _socle/quota.js est dans la liste à déployer, et rien d'autre", () => {
+  const racine = new URL("../supabase/functions/", import.meta.url);
+  const vus = new Map();
+  const imports = (chemin) => {
+    if (vus.has(chemin)) return vus.get(chemin);
+    vus.set(chemin, new Set());
+    let code = "";
+    try { code = fs.readFileSync(new URL(chemin, racine), "utf8"); } catch { return vus.get(chemin); }
+    const dossier = chemin.includes("/") ? chemin.slice(0, chemin.lastIndexOf("/") + 1) : "";
+    for (const m of code.matchAll(/(?:import|export)\s[^;]*?from\s+"(\.{1,2}\/[^"]+)"/g)) {
+      const cible = new URL(m[1], new URL(dossier, racine)).pathname.slice(racine.pathname.length);
+      vus.get(chemin).add(cible);
+      for (const c of imports(cible)) vus.get(chemin).add(c);
+    }
+    return vus.get(chemin);
+  };
+  const fonctions = fs.readdirSync(racine, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith("_")).map((e) => e.name);
+  const avecQuota = fonctions.filter((f) => fs.existsSync(new URL(`${f}/index.ts`, racine)) && imports(`${f}/index.ts`).has("_socle/quota.js")).sort();
+  assert.deepEqual(avecQuota, FONCTIONS_A_DEPLOYER_L9);
+});
