@@ -523,12 +523,16 @@ console.log("== Retour arrière de la migration ==");
   for (const f of retoursApres(migrations(W), R248, W)) await db.exec(fs.readFileSync(W + f, "utf8"));
   await db.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8"));
   const retour = await empreinte(db);
-  horsEtatFinal("retour de la 248, comparé au schéma d'avant elle, puis rejeu", 1);
-  // Le registre reste exprès : sans lui, une sauvegarde restaurée plus tard ferait revenir des personnes effacées.
-  const hors = (k) => /effacements|fichiers_a_effacer/.test(k) || /storage\.objects/.test(k);
-  const ecarts = [...new Set([...Object.keys(avant248), ...Object.keys(retour)])].filter((k) => !hors(k) && avant248[k] !== retour[k] && !/^données /.test(k));
-  ok(!ecarts.length && (await q(db, "select to_regclass('effacements') r"))[0].r, `le retour rend le schéma d'avant, registre gardé${ecarts.length ? ` ; écarts : ${ecarts.slice(0, 8).join(", ")}` : ""}`);
+  horsEtatFinal("retour de la 248, comparé au schéma d'avant elle, puis rejeu", 2);
+  const ecarts = [...new Set([...Object.keys(avant248), ...Object.keys(retour)])].filter((k) => avant248[k] !== retour[k] && !/^données /.test(k));
+  ok(!ecarts.length, `le retour rend le schéma d'avant, registre et file vides compris${ecarts.length ? ` ; écarts : ${ecarts.slice(0, 8).join(", ")}` : ""}`);
   for (const f of migrations(W).slice(migrations(W).indexOf(R248))) await db.exec(fs.readFileSync(W + f, "utf8"));
+  // Avec un effacement au registre et un fichier en file, le retour les garde : une sauvegarde restaurée plus tard ferait sinon revenir la personne.
+  const plein = await copier(origine);
+  await effacerVraiment(plein, { clients: [C(0)] });
+  for (const f of retoursApres(migrations(W), R248, W)) await plein.exec(fs.readFileSync(W + f, "utf8"));
+  await plein.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8"));
+  ok((await q(plein, "select 1 from effacements")).length === 1 && (await q(plein, "select 1 from fichiers_a_effacer")).length === 4 && (await q(plein, "select 1 from pg_policies where policyname = 'effacement : jamais lu'")).length === 1, "avec un effacement au registre et des fichiers en file, le retour garde les deux et leur verrou");
   const encore = await empreinte(db);
   const e2 = Object.keys(apres).filter((k) => apres[k] !== encore[k] && !/^données /.test(k));
   ok(!e2.length, `rejouée après son retour, la migration redonne le même schéma${e2.length ? ` ; écarts : ${e2.slice(0, 8).join(", ")}` : ""}`);

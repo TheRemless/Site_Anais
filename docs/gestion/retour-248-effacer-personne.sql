@@ -1,5 +1,5 @@
 -- Retour en arrière de la migration 248 (effacer une personne). Jouer d'abord le retour de la 249 si elle est passée.
--- Le registre (effacements) et la file (fichiers_a_effacer) restent : sans le registre, une sauvegarde restaurée plus tard ferait revenir des
+-- Le registre (effacements) et la file (fichiers_a_effacer) restent dès qu'ils portent une ligne : sans le registre, une sauvegarde restaurée plus tard ferait revenir des
 -- personnes effacées, et sans la file des fichiers resteraient au stockage. Ce qui a été effacé ne revient pas.
 -- La politique « effacement : jamais lu » reste tant que la file n'est pas vide : elle seule empêche de relire ces fichiers.
 begin;
@@ -65,8 +65,14 @@ begin
     drop function if exists fichiers_a_vider(uuid);
     drop function if exists peut_vider_fichier(text, text);
     drop function if exists fichier_en_effacement(text, text);
+    drop function if exists fichiers_vidables();
+    drop function if exists fichiers_caches();
+    drop table fichiers_a_effacer;
   end if;
 end
 $$;
+
+-- Vide, le registre n'a personne à protéger : il part aussi.
+do $$ begin if not exists (select 1 from effacements) then drop table effacements; end if; end $$;
 
 commit;
