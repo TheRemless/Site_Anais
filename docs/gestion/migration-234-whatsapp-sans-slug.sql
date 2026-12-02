@@ -23,11 +23,14 @@
 --      l'id) ; la liste fermée devient le contrôle « entreprise du numéro de l'organisation de la conversation ». La colonne slug est retirée
 --      par la 235.
 --
--- Verrous (mesurés par verif-whatsapp-comptes.mjs sur 100 000 lignes) : whatsapp_messages n'est JAMAIS touchée. whatsapp_propositions :
--- ajout de colonne nullable sans défaut et de la clé étrangère NOT VALID (ACCESS EXCLUSIVE, instantané), validation (SHARE UPDATE EXCLUSIVE,
--- écritures permises), reprise par lots de 5 000 (verrous de ligne). whatsapp_conversations : contrainte type_source remplacée NOT VALID puis
--- validée (même règle), lignes renommées par lots. Les fonctions sont remplacées sous verrou de catalogue seulement.
+-- Verrous (R400-06) : toute la migration est UNE transaction. Le remplacement des contraintes et la mise hors service du déclencheur de
+-- type prennent ACCESS EXCLUSIVE sur whatsapp_conversations et whatsapp_propositions, tenu jusqu'au commit : chaque message entrant attend
+-- (rien n'est perdu : l'événement est gardé avant, whatsapp_evenements n'est pas verrouillée ; whatsapp_messages n'est jamais touchée).
+-- Mesuré sur PGlite (verif-whatsapp-comptes.mjs) : 31 s pour 100 000 propositions et 100 000 conversations ; chez Zwald, quelques centaines
+-- de lignes. À passer hors des heures de messages. lock_timeout de 5 s : si une autre transaction tient la table, la migration s'arrête
+-- au lieu de faire attendre tout le reste derrière elle ; on la relance.
 begin;
+set local lock_timeout = '5s';
 
 -- 0. Gardes.
 do $$
