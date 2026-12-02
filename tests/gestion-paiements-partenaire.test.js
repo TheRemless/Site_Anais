@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansLot, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
+import { ligneAPayer, sortisParNet, netAvecBanque, versementsDe, valeursSansLots, vuPourAnnuler, refusPerime, reponsePerdue, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, conflitPassager, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-12-01";
@@ -88,13 +88,63 @@ test("un net déjà payé en partie par l'ancienne saisie devient le premier ver
   assert.deepEqual(faits.map((p) => [p.date, p.montant, p.lignes.length]), [["2026-11-30", 600.5, 2], ["2026-11-20", 100, 1]], "le lot vaut 600,50, pas 700,50");
 });
 
-test("net payé corrigé dans la fiche du service : les versements ne font plus foi, moyen, référence et lot sont à vider", () => {
-  assert.deepEqual(viderPaiementCorrige({ net_paye: 600 }), { paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null });
-  assert.deepEqual(viderPaiementCorrige({ paye_le: "2026-11-24" }), { paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null });
-  assert.deepEqual(viderPaiementCorrige({ net_prevu: 700 }), {});
+test("fiche du service : le net payé s'y lit, il ne s'y saisit plus (R404-14) ; des versements dont la somme diffère ne font pas foi", () => {
+  const fiche = lire("src/gestion/js/views/reservations.mjs");
+  assert.doesNotMatch(fiche, /id: "r-paye"|id: "r-paye-le"|net_paye: nb\(/, "plus de champ ni d'écriture du net payé dans « Modifier »");
+  assert.match(fiche, /valeur-lue/);
   assert.deepEqual(versementsDe({ net_paye: 600, paye_versements: [{ date: "2026-11-23", montant: 700 }] }), [], "somme différente du net payé");
   assert.equal(versementsDe({ net_paye: 700, paye_versements: [{ date: "2026-11-23", montant: 250 }, { date: "2026-11-30", montant: 450 }] }).length, 2);
-  assert.match(lire("src/gestion/js/views/reservations.mjs"), /viderPaiementCorrige\(netsChanges\)/);
+});
+
+test("R404-14 : annuler porte sur ce que la personne a vu, jamais sur tout ce qui est en base", () => {
+  const b = jeu();
+  b.table.m1 = { net_prevu: 600 };
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 250 }], lot: "A", date: "2026-11-28", note: "V-250" }));
+  // L'écran de la personne affiche « payé 250 » (un versement, lot A). Un collègue paie le solde de 350.
+  const vue = ligneAPayer(b.reservations[0], structuredClone(b.table.m1));
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1" }], lot: "B", date: "2026-11-30", note: "V-350" }));
+  assert.equal(b.table.m1.net_paye, 600);
+  const envoi = vuPourAnnuler(vue);
+  assert.deepEqual(envoi, { reservation_id: "m1", vu: 250, lots: ["A"] }, "l'écran envoie le net payé vu et les versements vus");
+  assert.throws(() => ecrituresAnnulation([envoi], outils(b)), new RegExp(REFUS_BASE.change), "le service a changé : refus");
+  assert.deepEqual([b.table.m1.net_paye, b.table.m1.paye_versements.length], [600, 2], "les 600 sont intacts");
+  assert.equal(refusPerime(REFUS_BASE.change), true);
+  // Écran relu : il voit 600 et deux versements. Depuis « Paiements faits », il annule le lot A seul.
+  const relu = ligneAPayer(b.reservations[0], b.table.m1);
+  b.appliquer(ecrituresAnnulation([vuPourAnnuler(relu, "A")], outils(b)));
+  assert.deepEqual([b.table.m1.net_paye, b.table.m1.paye_note, b.table.m1.paye_versements.map((v) => v.lot)], [350, "V-350", ["B"]]);
+  // Depuis le dossier relu : les versements affichés (ici B). Jamais un « tout » implicite.
+  assert.deepEqual(vuPourAnnuler(ligneAPayer(b.reservations[0], b.table.m1)).lots, ["B"]);
+  assert.deepEqual(vuPourAnnuler({ reservation: { id: "x" }, paye: 100, versements: [], lot: null }).lots, [null], "ancien net payé sans versement : désigné par null");
+  const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
+  assert.match(sql, /function nets_annuler_paiement\(p_vus jsonb\)/);
+  assert.doesNotMatch(sql.replace(/^\s*--.*$/gm, ""), /create or replace function nets_annuler_paiement\(p_reservations/);
+  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /const vus = liste\.map\(\(l\) => vuPourAnnuler\(l, versement \? lot : undefined\)\);/);
+});
+
+test("R404-15 et R404-16 : lot rejoué avec un autre montant refusé ; fenêtre rouverte après une réponse perdue, le versement ne s'ajoute pas", () => {
+  const b = jeu();
+  b.table.m1 = { net_prevu: 600 };
+  // Premier envoi passé en base, réponse perdue : l'écran croit toujours « payé 0 ».
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 250, vu: 0 }], lot: "CLE", date: "2026-11-28" }));
+  // R404-15 : même fenêtre (même clé), montant corrigé à 350, ou date corrigée : refusé, pas « enregistré ».
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 350, vu: 0 }], lot: "CLE", date: "2026-11-28" }), new RegExp(REFUS_BASE.autre));
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 250, vu: 0 }], lot: "CLE", date: "2026-11-29" }), new RegExp(REFUS_BASE.autre));
+  assert.deepEqual(payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 250, vu: 0 }], lot: "CLE", date: "2026-11-28" }), [], "le même envoi rejoué reste sans effet");
+  // R404-16 : fenêtre fermée puis rouverte, clé neuve, l'écran affiche encore « payé 0 » : les 250 ressaisis sont refusés.
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 250, vu: 0 }], lot: "NEUVE", date: "2026-11-28" }), new RegExp(REFUS_BASE.change));
+  assert.deepEqual([b.table.m1.net_paye, b.table.m1.paye_versements.length], [250, 1], "250 en base pour 250 sortis");
+  const sansVu = { lignes: [{ reservation_id: "m1", montant: 100 }], lot: "SANS-VU", date: "2026-11-28" };
+  assert.throws(() => ecrituresPaiement(sansVu, outils(b)), new RegExp(REFUS_BASE.change), "sans « vu », la base refuse");
+  // Écran relu (payé 250) : le solde passe.
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1", vu: 250 }], lot: "SOLDE", date: "2026-11-30" }));
+  assert.equal(b.table.m1.net_paye, 600);
+  assert.equal(reponsePerdue(new TypeError("Failed to fetch")), true);
+  assert.equal(reponsePerdue(new Error(REFUS_BASE.trop)), false);
+  assert.equal(reponsePerdue(Object.assign(new Error("deadlock detected"), { code: "40P01" })), false);
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /reservation_id: l\.reservation\.id, vu: l\.paye,/, "payer envoie le net payé affiché");
+  assert.match(vue, /ferme: \(\) => \{ if \(aRelire\) relireNets\(ids\)\.then\(apres\); \}/, "après une erreur, la fermeture relit les services");
 });
 
 test("service annulé, dossier annulé ou passé sur place APRÈS un paiement : la ligne reste dans le dossier, sans rien à payer", () => {
@@ -204,50 +254,55 @@ test("recherche : un montant du relevé retrouve le paiement, un nom de client a
 });
 
 // La base en mémoire vue comme le magasin local : les règles de nets_payer et de nets_annuler_paiement (migration 236).
+// `vu` : le net payé que l'écran afficherait au moment de l'appel (lecture fraîche), pour les essais qui ne portent pas sur un écran périmé.
+const vuFrais = (b, lignes) => lignes.map((x) => ("vu" in x ? x : { ...x, vu: (b.table[x.reservation_id] || {}).net_paye || 0 }));
+const payerEnBase = (b, { lignes, ...reste }, extra) => ecrituresPaiement({ lignes: vuFrais(b, lignes), ...reste }, outils(b, extra));
+const annulerEnBase = (b, ids, lots) => ecrituresAnnulation(ids.map((id) => ({ reservation_id: id, vu: (b.table[id] || {}).net_paye || 0, lots })), outils(b));
 const outils = (b, extra = {}) => ({ reservationDe: (id) => b.reservations.find((r) => r.id === id) || null, netDe: b.netDe, ajd: AJD, lotAncien: () => "ANCIEN", ...extra });
 
 test("annuler UN paiement de la liste : seuls les versements de ce lot s'en vont, l'autre garde sa date et sa référence", () => {
   const b = jeu();
-  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "b1", montant: 30 }], lot: "L1", date: "2026-11-28", moyen: "especes", note: "PARTIEL" }, outils(b)));
-  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "L2", date: "2026-11-30", note: "LOT" }, outils(b)));
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "b1", montant: 30 }], lot: "L1", date: "2026-11-28", moyen: "especes", note: "PARTIEL" }));
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "L2", date: "2026-11-30", note: "LOT" }));
   const lot = paiementsFaits(b.reservations, b.netDe).find((p) => p.lot === "L2");
   assert.equal(lot.montant, 670.5);
-  b.appliquer(ecrituresAnnulation(lot.lignes.map((l) => l.reservation.id), lot.lot, outils(b)));
+  b.appliquer(annulerEnBase(b, lot.lignes.map((l) => l.reservation.id), [lot.lot]));
   assert.deepEqual([b.table.b1.net_paye, b.table.b1.paye_le, b.table.b1.paye_note, b.table.b1.paye_lot, b.table.b1.paye_versements.length], [30, "2026-11-28", "PARTIEL", "L1", 1]);
   assert.deepEqual([b.table.b2.net_paye, b.table.b2.paye_le, b.table.b2.paye_versements], [null, null, null]);
   assert.deepEqual(paiementsFaits(b.reservations, b.netDe).map((p) => [p.montant, p.note]), [[30, "PARTIEL"]]);
   // R404-01 : annuler une seconde fois, ou depuis une liste périmée, est sans effet.
-  assert.deepEqual(ecrituresAnnulation(["b1", "b2"], "L2", outils(b)), []);
-  // Sans lot : tout ce qui est payé sur le service s'efface. Un ancien net payé sans versement noté n'a que le lot de sa colonne.
-  assert.deepEqual(valeursSansLot(ligneAPayer(b.reservations[2], b.netDe(b.reservations[2]))), VALEURS_ANNULATION_PAIEMENT);
-  assert.equal(valeursSansLot({ paye: 100, versements: [], lot: null }, "L9"), null);
-  assert.equal(valeursSansLot({ paye: 0, versements: [], lot: null }), null);
+  assert.deepEqual(annulerEnBase(b, ["b1", "b2"], ["L2"]), []);
+  // Un ancien net payé sans versement noté se désigne par un lot null ; un lot inconnu, ou rien de payé : sans effet.
+  assert.deepEqual(valeursSansLots({ paye: 100, versements: [], lot: null }, [null]), VALEURS_ANNULATION_PAIEMENT);
+  assert.equal(valeursSansLots({ paye: 100, versements: [], lot: null }, ["L9"]), null);
+  assert.equal(valeursSansLots({ paye: 0, versements: [], lot: null }, [null]), null);
+  assert.equal(valeursSansLots({ paye: 100, versements: [{ montant: 100, lot: "A" }], lot: "A" }, []), null, "jamais « tout » : sans lot désigné, rien ne s'annule");
 });
 
 test("R404-01 : deux personnes paient le même service sur la même lecture, les deux versements restent et rien ne dépasse le net", () => {
   const b = jeu();
   b.table.m1 = { net_prevu: 600, net_paye: 250, paye_le: "2026-11-20" };
   // A et B ont l'écran ouvert sur « déjà payé 250 ». A paie 100, puis B paie 350 : la règle relit le net payé à chaque appel.
-  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 100 }], lot: "A", date: "2026-11-30" }, outils(b)));
-  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 350 }], lot: "B", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.trop));
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 100 }], lot: "A", date: "2026-11-30" }));
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 350 }], lot: "B", date: "2026-11-30" }), new RegExp(REFUS_BASE.trop));
   assert.deepEqual([b.table.m1.net_paye, b.table.m1.paye_versements.map((v) => v.montant)], [350, [250, 100]], "les 100 de A sont gardés, B est refusé");
-  b.appliquer(ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 250 }], lot: "B2", date: "2026-11-30" }, outils(b)));
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 250 }], lot: "B2", date: "2026-11-30" }));
   assert.deepEqual([b.table.m1.net_paye, b.table.m1.paye_versements.map((v) => [v.montant, v.lot])], [600, [[250, "ANCIEN"], [100, "A"], [250, "B2"]]]);
   // Deux soldes simultanés : le second ne paie pas une seconde fois.
-  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "m1" }], lot: "C", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.rien));
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "m1" }], lot: "C", date: "2026-11-30" }), new RegExp(REFUS_BASE.rien));
   // Le même lot rejoué (double envoi) : sans effet.
-  assert.deepEqual(ecrituresPaiement({ lignes: [{ reservation_id: "m1", montant: 250 }], lot: "B2", date: "2026-11-30" }, outils(b)), []);
+  assert.deepEqual(payerEnBase(b, { lignes: [{ reservation_id: "m1", montant: 250 }], lot: "B2", date: "2026-11-30" }), []);
 });
 
 test("R404-02 : un lot est tout ou rien, un service refusé n'en laisse aucun payé", () => {
   const b = jeu();
   b.table.b2 = { net_prevu: 300.5, net_paye: 300.5, paye_le: "2026-11-29" };
-  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.rien));
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "L", date: "2026-11-30" }), new RegExp(REFUS_BASE.rien));
   assert.equal(b.table.b1.net_paye, undefined, "b1 n'est pas payé seul");
-  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "s1" }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.hors_du));
-  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "zz" }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.introuvable));
-  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }], lot: "L", date: "2026-12-02" }, outils(b)), new RegExp(REFUS_BASE.futur));
-  assert.throws(() => ecrituresPaiement({ lignes: [{ reservation_id: "n1", montant: 5 }], lot: "L", date: "2026-11-30" }, outils(b)), new RegExp(REFUS_BASE.introuvable), "sans ligne de nets");
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "b1" }, { reservation_id: "s1" }], lot: "L", date: "2026-11-30" }), new RegExp(REFUS_BASE.hors_du));
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "b1" }, { reservation_id: "zz" }], lot: "L", date: "2026-11-30" }), new RegExp(REFUS_BASE.introuvable));
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "b1" }], lot: "L", date: "2026-12-02" }), new RegExp(REFUS_BASE.futur));
+  assert.throws(() => payerEnBase(b, { lignes: [{ reservation_id: "n1", montant: 5 }], lot: "L", date: "2026-11-30" }), new RegExp(REFUS_BASE.introuvable), "sans ligne de nets");
   assert.equal(refusBase(`Erreur 22023 : ${REFUS_BASE.rapproche}`), REFUS_BASE.rapproche);
   assert.equal(refusBase("panne du réseau"), null);
 });
@@ -257,6 +312,71 @@ test("R404-10 : le refus de la garde Banque se dit dans la langue de l'écran pa
   const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
   assert.match(sql, /create trigger garde_suppression before delete on reservations_nets/);
   assert.match(sql, /if not exists \(select 1 from entites e where e\.id = old\.entite_id\) then return old; end if;/, "la suppression de toute l'entreprise passe");
+});
+
+test("interblocage avec la Banque (40P01) : reconnu, dit clairement, rejoué avec la même clé sans double paiement", () => {
+  assert.equal(conflitPassager(Object.assign(new Error("deadlock detected"), { code: "40P01" })), true);
+  assert.equal(conflitPassager(new Error("ERROR: deadlock detected\nDETAIL: Process 1 waits for ShareLock")), true);
+  assert.equal(conflitPassager(Object.assign(new Error("could not serialize access due to concurrent update"), { code: "40001" })), true);
+  assert.equal(conflitPassager(new Error(REFUS_BASE.trop)), false, "un refus métier n'est pas un conflit passager");
+  assert.equal(conflitPassager(null), false);
+  // Le second essai renvoie le même lot : écrit une fois quand le premier a été annulé par la base, sans effet s'il était passé.
+  const b = jeu();
+  const essai = () => payerEnBase(b, { lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "CLE", date: "2026-11-30" });
+  const premier = essai(); // annulé par la base : rien n'est appliqué
+  assert.equal(premier.length, 2);
+  assert.equal(b.table.b1.net_paye, undefined);
+  b.appliquer(essai()); // « Réessayer »
+  assert.deepEqual([b.table.b1.net_paye, b.table.b2.net_paye], [400, 300.5]);
+  assert.deepEqual(essai(), [], "un troisième envoi de la même clé n'écrit rien");
+  assert.deepEqual([b.table.b1.paye_versements.length, b.table.b2.paye_versements.length], [1, 1]);
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /const lot = uid\(\);/, "la clé naît à l'ouverture de la fenêtre, pas à chaque envoi");
+  assert.match(vue, /if \(conflitPassager\(err\) \|\| reponsePerdue\(err\)\) \{[\s\S]{0,260}alerte\.hidden = false;\s+bouton\.textContent = tr\("Réessayer"\);/);
+  assert.match(vue, /\{ action: tr\("Réessayer"\), faire \}/, "l'annulation se rejoue aussi");
+  assert.match(lire("src/gestion/js/store-supabase.mjs"), /verifieAvecCode\(await sb\.rpc\("nets_payer"/);
+  const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
+  assert.equal((sql.match(/order by rn\.id for update;/g) || []).length, 2, "payer et annuler verrouillent dans l'ordre de reservations_nets.id");
+});
+
+test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en banque, jamais leur somme", () => {
+  const b = jeu();
+  // Les lignes de nets ont un identifiant, comme en base : c'est lui que banque_nets_sortis rend.
+  const net = (id, v) => (b.table[id] = { id: `net-${id}`, ...v });
+  net("m1", { net_prevu: 600, net_paye: 250, paye_le: "2026-11-20" });
+  net("b1", { net_prevu: 600, net_paye: 600, paye_le: "2026-11-21" });
+  net("b2", { net_prevu: 600 });
+  net("b3", { net_prevu: 600 });
+  const sortis = sortisParNet([
+    { net_id: "net-m1", montant: 350, dernier: "2026-11-30" },
+    { net_id: "net-b1", montant: 350, dernier: "2026-11-30" },
+    { net_id: "net-b2", montant: 600, dernier: "2026-11-29" },
+    { net_id: "net-autre-entreprise", montant: 999, dernier: "2026-11-29" },
+    { net_id: "net-b3", montant: 0, dernier: null },
+  ]);
+  const netDe = (r) => netAvecBanque(b.netDe(r), sortis);
+  const l = (id) => ligneAPayer(b.reservations.find((r) => r.id === id), netDe(b.reservations.find((r) => r.id === id)));
+  assert.deepEqual([l("m1").montre, l("m1").reste, l("m1").etat, l("m1").sortiBanque, l("m1").sortiLe, l("m1").paye], [350, 250, "partiel", 350, "2026-11-30", 250], "noté 250, sorti 350 : payé 350, pas 600 ; « vu » reste le noté");
+  assert.deepEqual([l("b1").montre, l("b1").reste, l("b1").etat, l("b1").sortiBanque], [600, 0, "paye", 0], "noté 600, sorti 350 : payé 600, la banque ne dit rien de plus");
+  assert.deepEqual([l("b2").montre, l("b2").reste, l("b2").etat, l("b2").sortiBanque, l("b2").paye], [600, 0, "paye", 600, 0], "rien de noté, sorti 600 : payé, plus de bouton Payer");
+  assert.deepEqual([l("b3").montre, l("b3").reste, l("b3").etat, l("b3").sortiBanque], [0, 600, "a_payer", 0], "aucune sortie : comme avant");
+  // La ligne du dû : payé = somme des plus grands, reste par service, et ce que la banque prouve au-delà du noté.
+  const g = duParPartenaire(b.reservations.filter((r) => ["m1", "b1", "b2"].includes(r.id)), netDe)[0];
+  assert.deepEqual([g.net_prevu, g.net_paye, g.reste, g.sorti_banque], [1800, 1550, 250, 950], "350 + 600 + 600 payés, 250 restent ; sorties qui dépassent le noté : 350 + 600");
+  // Deux entreprises : seuls les nets de la liste rendue pour CETTE entreprise sont touchés ; une sortie d'ailleurs ne colle à rien.
+  assert.equal(netAvecBanque({ id: "net-x", net_prevu: 100 }, sortis).sorti_banque, undefined);
+  // Fonction absente, agence sans Banque, démonstration : liste vide, rien ne change.
+  const vide = sortisParNet([]);
+  const sans = duParPartenaire(b.reservations.filter((r) => ["m1", "b1", "b2"].includes(r.id)), (r) => netAvecBanque(b.netDe(r), vide))[0];
+  assert.deepEqual([sans.net_paye, sans.reste, sans.sorti_banque], [850, 950, 0]);
+  assert.deepEqual([sortisParNet(null).size, sortisParNet(undefined).size, netAvecBanque(null, sortis)], [0, 0, null]);
+  const supa = lire("src/gestion/js/store-supabase.mjs");
+  assert.match(supa, /rpc\("banque_nets_sortis", \{ p_entite: entiteId \}\);\s+if \(error\) \{\s+if \(!fonctionAbsente\(error\)\) console\.warn\("banque_nets_sortis", error\.message\);\s+return \[\];/, "fonction absente ou refus : aucune sortie, pas d'erreur à l'écran");
+  assert.match(lire("src/gestion/js/store-local.mjs"), /async banqueNetsSortis\(\) \{\s+return \[\];/);
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /if \(!entite \|\| !voitAPayer\(\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
+  assert.match(vue, /reservation_id: l\.reservation\.id, vu: l\.paye,/, "payer envoie toujours le net NOTÉ, pas le plus grand");
+  assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(etat\.db\.reservations, netAvecSortie, dossiersAnnules\(\)\)/);
 });
 
 test("R404-07 : la date proposée et la borne « pas dans le futur » suivent le fuseau de l'organisation", async () => {
@@ -279,7 +399,7 @@ test("R404-01 : l'écran ne calcule plus le paiement lui-même, il appelle la ba
   const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
   assert.match(sql, /function nets_payer\(p_lignes jsonb, p_lot uuid, p_date date, p_moyen text default null, p_note text default null\)\s+returns setof reservations_nets language plpgsql security invoker/);
   assert.match(sql, /from reservations_nets where reservation_id = \(l ->> 'reservation_id'\)::uuid for update/);
-  assert.match(sql, /function nets_annuler_paiement\(p_reservations uuid\[\], p_lot uuid default null\)\s+returns setof reservations_nets language plpgsql security invoker/);
+  assert.match(sql, /function nets_annuler_paiement\(p_vus jsonb\)\s+returns setof reservations_nets language plpgsql security invoker/);
   for (const t of Object.values(REFUS_BASE)) assert.ok(sql.includes(t.replace(/'/g, "''")), `la base lève « ${t} »`);
   const supa = lire("src/gestion/js/store-supabase.mjs");
   assert.match(supa, /rpc\("nets_payer"/);
@@ -307,7 +427,10 @@ test("migration 236 : ajout seulement, idempotente, avec son retour ; les écran
   // Hors du corps des fonctions (qui écrivent à l'appel, pas à la migration) : aucune donnée existante n'est touchée.
   assert.doesNotMatch(sql.replace(/^\s*--.*$/gm, "").replace(/\$\$[\s\S]*?\$\$/g, ""), /drop column|drop table|delete from|^\s*update /im);
   // Banque : un net payé ne baisse pas sous ce que la banque a rapproché de lui (annulation d'un seul côté).
-  assert.match(sql, /create trigger garde_rapprochement before update of net_paye on reservations_nets/);
+  assert.match(sql, /create trigger garde_rapprochement before update of net_paye, paye_versements, paye_le, paye_lot on reservations_nets/);
+  // RB-03 : la garde protège le versement que la banque prouve (même montant), pas seulement le total.
+  assert.match(sql, /where m\.apres < least\(m\.rapproches, m\.avant\)/);
+  assert.ok(sql.indexOf("function nets_versements") < sql.indexOf("function nets_garde_rapprochement"), "nets_versements est créée avant la garde qui l'appelle");
   assert.match(sql, /cible = 'net' and x\.cible_id = old\.id and x\.statut = 'valide'/);
   assert.match(sql, /revoke all on function nets_garde_rapprochement\(\) from public, anon, authenticated/);
   const retour = lire("docs/gestion/retour-236-paiements-partenaires.sql");

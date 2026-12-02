@@ -905,8 +905,17 @@ const poserNets = (lus) => {
 export async function payerNets(paiement) {
   poserNets(await etat.store.netsPayer(paiement));
 }
-export async function annulerPaiementNets(reservationIds, lot = null) {
-  poserNets(await etat.store.netsAnnulerPaiement(reservationIds, lot));
+export async function annulerPaiementNets(vus) {
+  poserNets(await etat.store.netsAnnulerPaiement(vus));
+}
+// Relit les nets de ces services en base : après un refus « ce service a changé », ou une réponse perdue, l'écran montre ce qui est vrai.
+export async function relireNets(reservationIds) {
+  if (typeof etat.store.netsReservations !== "function") return;
+  try {
+    poserNets(await etat.store.netsReservations([].concat(reservationIds).filter(Boolean)));
+  } catch {
+    // Hors ligne : la prochaine synchronisation relira.
+  }
 }
 
 export async function enregistrerLie(table, cle, parentId, valeurs) {

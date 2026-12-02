@@ -1726,7 +1726,6 @@ export const EN = {
   "Pas encore": "Not yet",
   "Passées": "Past",
   "Payé": "Paid",
-  "Payé le": "Paid on",
   "Payée": "Paid",
   "PayPal": "PayPal",
   "Pays": "Country",

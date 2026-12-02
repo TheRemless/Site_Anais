@@ -2,6 +2,7 @@
 -- Perd le moyen, la référence et le lot des paiements aux partenaires saisis depuis. Le montant payé et sa date restent.
 begin;
 drop function if exists nets_annuler_paiement(uuid[], uuid);
+drop function if exists nets_annuler_paiement(jsonb);
 drop function if exists nets_payer(jsonb, uuid, date, text, text);
 drop function if exists nets_versements(reservations_nets);
 drop trigger if exists garde_suppression on reservations_nets;

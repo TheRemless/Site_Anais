@@ -1,18 +1,36 @@
 // Payer un partenaire (01.12.2026, migration 236) : la fenêtre d'enregistrement d'un paiement et la section « À payer aux partenaires » du
 // dossier. La même fenêtre sert dans « Dû aux partenaires » (un ou plusieurs services d'un même partenaire).
 // Réservé au droit « partenaires.nets » ; écrire demande aussi « dossiers.ecrire », comme tous les nets. Rien en Taxi (le client paie le chauffeur).
-import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, payerNets, annulerPaiementNets, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
+import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, payerNets, annulerPaiementNets, relireNets, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 export const TITRE_A_PAYER = N_("À payer aux partenaires");
 export const voitAPayer = () => peut("partenaires.nets") && !modeTaxi();
 export const peutPayer = () => voitAPayer() && peut("dossiers.ecrire");
+
+// Sorties en banque des nets de l'entreprise (migration 217, RB-02), relues à chaque affichage du dû ou d'un dossier. Tant que la réponse
+// n'est pas là, ou sans module Banque, l'écran montre le net noté payé seul. `apres` : redessiner quand les sorties ont changé.
+let sortis = { entite: null, carte: new Map(), cle: "" };
+export function chargerSortisBanque(apres = () => {}) {
+  const entite = etat.entiteId;
+  if (!entite || !voitAPayer() || typeof etat.store.banqueNetsSortis !== "function") return;
+  if (sortis.entite !== entite) sortis = { entite, carte: new Map(), cle: "" };
+  etat.store.banqueNetsSortis(entite).then((lignes) => {
+    const carte = sortisParNet(lignes);
+    const cle = JSON.stringify([...carte].sort());
+    if (etat.entiteId !== entite || cle === sortis.cle) return;
+    sortis = { entite, carte, cle };
+    apres();
+  }, () => {});
+}
+// Le net d'un service, complété de ce que la banque a déjà sorti pour lui.
+export const netAvecSortie = (r) => netAvecBanque(netReservation(r), sortis.entite === etat.entiteId ? sortis.carte : null);
 
 const dossierDe = (r) => etat.db.dossiers.find((d) => d.id === r.dossier_id) || null;
 export const clientDuService = (r) => {
@@ -67,6 +85,12 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
   const bouton = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
   const CHAMPS = { montant, date, note };
   const lot = uid();
+  const TEXTE_CONFLIT = () => tr("Un autre enregistrement touchait ces services au même moment (un collègue, ou une validation dans Banque). Rien n'a été écrit. Réessayez : le paiement ne sera pas compté deux fois.");
+  const TEXTE_PERDU = () => tr("La réponse n'est pas arrivée : le paiement est peut-être enregistré. Réessayez ici sans rien changer : il ne sera pas compté deux fois. Si vous fermez, le service sera relu avant tout nouveau paiement.");
+  const alerte = h("p", { class: "pp-conflit", role: "alert", hidden: true });
+  // Après une erreur, l'écran ne sait plus ce qui est en base : à la fermeture il relit les services, puis se redessine.
+  let aRelire = false;
+  const ids = dues.map((l) => l.reservation.id);
   const fermer = modal(
     tr("Payer {partenaire}", { partenaire }),
     h(
@@ -77,6 +101,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
         onsubmit: async (e) => {
           e.preventDefault();
           Object.values(CHAMPS).forEach((c) => erreurChamp(c, null));
+          alerte.hidden = true;
           const saisi = { montant: seul ? num(montant.value) : null, date: date.value, moyen: moyen.value || null, note: note.value };
           const erreur = erreurPaiement(dues, saisi, ajd);
           if (erreur) {
@@ -87,12 +112,31 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
           try {
             // Un seul appel : la base verrouille les services, recalcule le reste et écrit tout le lot, ou rien (migration 236).
             // Le lot est celui de la fenêtre : un second envoi après une coupure ne paie pas deux fois.
-            await payerNets({ lignes: dues.map((l) => ({ reservation_id: l.reservation.id, ...(seul ? { montant: saisi.montant } : {}) })), lot, date: saisi.date, moyen: saisi.moyen, note: saisi.note.trim() || null });
+            // `vu` : le net payé affiché. La base refuse s'il a changé (un collègue a payé, ou un premier envoi est passé).
+            await payerNets({ lignes: dues.map((l) => ({ reservation_id: l.reservation.id, vu: l.paye, ...(seul ? { montant: saisi.montant } : {}) })), lot, date: saisi.date, moyen: saisi.moyen, note: saisi.note.trim() || null });
+            aRelire = false;
             fermer();
             toast(tr("Paiement à {partenaire} enregistré.", { partenaire }));
             apres();
           } catch (err) {
             bouton.disabled = false;
+            // Interblocage avec un autre geste (collègue, validation de la Banque) : la base a annulé celui-ci en entier. Le message le
+            // dit dans la fenêtre, le bouton devient « Réessayer » et renvoie le MÊME lot : un second essai ne paie jamais deux fois.
+            // Réponse perdue (relecture R404-16) : le paiement est peut-être passé. Même message, même bouton, même lot.
+            if (conflitPassager(err) || reponsePerdue(err)) {
+              aRelire = !conflitPassager(err);
+              alerte.textContent = conflitPassager(err) ? TEXTE_CONFLIT() : TEXTE_PERDU();
+              alerte.hidden = false;
+              bouton.textContent = tr("Réessayer");
+              return bouton.focus();
+            }
+            // Le service a changé depuis son affichage, ou ce lot est déjà écrit autrement (R404-14, R404-15) : la fenêtre se ferme,
+            // l'écran relit le service et montre ce qui est vraiment payé.
+            if (refusPerime(err.message)) {
+              aRelire = true;
+              fermer();
+              return toast(messageRefus(err), true);
+            }
             toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
           }
         },
@@ -114,18 +158,21 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
         : h("p", { class: "pp-total" }, tr("Total du paiement"), h("strong", null, prix(total))),
       h("div", { class: "grille-form" }, champ(tr("Date du paiement"), date, tr("Le jour où l'argent est sorti.")), champ(tr("Moyen"), moyen)),
       champ(tr("Référence ou note"), note, tr("Par exemple la référence du virement, pour le retrouver sur le relevé.")),
+      alerte,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
-    )
+    ),
+    { ferme: () => { if (aRelire) relireNets(ids).then(apres); } }
   );
   return fermer;
 }
 
 // Annuler un paiement saisi par erreur : le service repasse « à payer », le net prévu reste. `lignes` : une ligne, ou toutes celles d'un
 // paiement groupé.
-//   * depuis le dossier : tout ce qui a été payé sur le service s'efface, versements précédents compris (la confirmation le dit) ;
-//   * depuis « Paiements faits » (`lot` : celui du paiement, lignes de paiementsFaits) : seul CE paiement s'en va, les autres versements
-//     restent. Un ancien net payé sans lot s'efface en entier.
-// La base retire par lot, dans une seule transaction : annuler deux fois, ou depuis une liste périmée, est sans effet.
+//   * depuis le dossier : les versements AFFICHÉS du service s'annulent (la confirmation dit leur montant), pas « tout ce qui est en
+//     base » ;
+//   * depuis « Paiements faits » (`lot` : celui du paiement, lignes de paiementsFaits) : seul CE paiement s'en va.
+// Relecture R404-14 : l'écran envoie ce qu'il a vu (net payé affiché, lots à retirer). Si le service a changé entre-temps (un collègue a
+// payé), la base refuse, rien n'est annulé et l'écran se relit. Annuler deux fois est sans effet.
 export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot = undefined } = {}) {
   const liste = [...new Map((Array.isArray(lignes) ? lignes : [lignes]).map((l) => [l.reservation.id, l])).values()];
   if (!liste.length) return;
@@ -139,13 +186,25 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
       ? tr("Annuler tout ce qui a été payé à {partenaire} pour ce service ({montant}, en plusieurs versements) ? Il repasse « à payer ».", { montant, partenaire })
       : tr("Annuler le paiement de {montant} à {partenaire} ? Le service repasse « à payer ».", { montant, partenaire });
   if (!(await confirmer(question, tr("Annuler le paiement"), true, tr("Garder")))) return;
-  try {
-    await annulerPaiementNets(liste.map((l) => l.reservation.id), versement ? lot : null);
-    toast(tr("Paiement annulé."));
-    apres();
-  } catch (err) {
-    toast(tr("Annulation impossible : {message}", { message: messageRefus(err) }), true);
-  }
+  const vus = liste.map((l) => vuPourAnnuler(l, versement ? lot : undefined));
+  const ids = liste.map((l) => l.reservation.id);
+  // Rejouable : la base retire par lot, une annulation déjà faite est sans effet.
+  const faire = async () => {
+    try {
+      await annulerPaiementNets(vus);
+      toast(tr("Paiement annulé."));
+      apres();
+    } catch (err) {
+      if (conflitPassager(err)) return toast(tr("Un autre enregistrement touchait ces services au même moment. Rien n'a été annulé."), true, { action: tr("Réessayer"), faire });
+      // Le service a changé depuis son affichage : rien n'est annulé, l'écran relit et montre ce qui est payé maintenant.
+      if (refusPerime(err.message) || reponsePerdue(err)) {
+        toast(refusPerime(err.message) ? tr("{message}. Rien n'a été annulé.", { message: messageRefus(err) }) : tr("La réponse n'est pas arrivée : l'annulation est peut-être faite. Le service vient d'être relu."), true);
+        return relireNets(ids).then(apres);
+      }
+      toast(tr("Annulation impossible : {message}", { message: messageRefus(err) }), true);
+    }
+  };
+  await faire();
 }
 
 // L'état d'une ligne, en une étiquette.
@@ -161,7 +220,13 @@ export function etiquetteAPayer(l) {
 }
 
 // Ce qu'on sait des paiements d'un service : un versement par ligne quand il y en a plusieurs.
+// « Sorti en banque : 350 le 30.11.2026 » : dit d'où vient le chiffre quand la banque prouve plus que ce qui est noté payé (RB-02).
+export const texteSortiBanque = (montant, le = null) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
 export function detailPaiements(l) {
+  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe), l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé")].join(" · "))];
+  return detailPaiementsNotes(l);
+}
+function detailPaiementsNotes(l) {
   if (!l.paye) return null;
   if (l.versements.length > 1) return l.versements.map((v) => h("span", { class: "pp-fait" }, [v.date ? tr("Payé le {date}", { date: formatDate(v.date) }) : tr("Payé, sans date"), prix(v.montant), nomMoyenPaiement(v.moyen), v.note].filter(Boolean).join(" · ")));
   return h("span", { class: "pp-fait" }, [textePaiement(l), l.etat === "partiel" ? tr("{paye} sur {prevu}", { paye: prix(l.paye), prevu: prix(l.prevu) }) : ""].filter(Boolean).join(" · "));
@@ -170,7 +235,7 @@ export function detailPaiements(l) {
 export function montantLigne(l) {
   if (l.etat === "sans_net") return h("div", { class: "pp-combien" }, "—");
   if (l.etat === "rien") return h("div", { class: "pp-combien" }, h("strong", null, prix(0)));
-  return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.paye)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
+  return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.montre)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
 }
 
 // « Dont payé en trop 49,50 · payé sans net prévu 300 » : ce qui ne réduit le reste d'aucun autre service (relecture R404-03).
@@ -180,10 +245,11 @@ export const texteTrop = (trop, sansPrevu) => [trop ? tr("Payé en trop : {monta
 // null quand la personne n'a pas le droit, en Taxi, ou quand aucun service du dossier n'est réglé chez nous à un partenaire.
 export function sectionAPayerDossier(d) {
   if (!voitAPayer()) return null;
-  const du = aPayerDuDossier(etat.db.reservations.filter((r) => r.dossier_id === d.id), netReservation, { dossierAnnule: !!d.annule });
+  const du = aPayerDuDossier(etat.db.reservations.filter((r) => r.dossier_id === d.id), netAvecSortie, { dossierAnnule: !!d.annule });
   if (!du.lignes.length) return null;
   const ecrit = peutPayer();
   const rafraichir = () => naviguer(location.hash);
+  chargerSortisBanque(rafraichir);
   // Un partenaire qui a plusieurs services à payer dans le dossier : un bouton pour tout lui régler d'un coup.
   const parPartenaire = new Map();
   for (const l of du.aPayer) parPartenaire.set(l.partenaire_id, [...(parPartenaire.get(l.partenaire_id) || []), l]);

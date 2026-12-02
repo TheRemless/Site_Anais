@@ -25,20 +25,35 @@ export function versementsDe(n) {
 // Un net payé sans net prévu (ancienne saisie) est « paye » : l'argent est sorti, il ne reste rien à réclamer.
 // `horsDu` : le service ne compte plus dans le dû (annulé, dossier annulé, passé « sur place ») mais un net a été payé : rien ne reste à
 // payer, et la ligne se montre pour que l'argent sorti se voie (à se faire rendre).
+// Banque (migration 217, banque_nets_sortis, RB-02) : `n.sorti_banque` est ce que la banque a déjà sorti pour ce net (rapprochements
+// validés), `n.sorti_banque_le` la date de la dernière sortie. Le service est montré payé du PLUS GRAND du net noté payé et du montant
+// sorti en banque, jamais de leur somme : c'est le même argent, noté ou non. `paye` reste le net NOTÉ (c'est lui que la base compare à
+// « ce que j'ai vu ») ; `montre` est ce que l'écran affiche comme payé ; `sortiBanque` n'est rempli que si la banque prouve plus que le noté.
 export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const prevu = nombre(n && n.net_prevu);
   const paye = nombre(n && n.net_paye);
-  const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - (paye || 0)));
-  const etat = horsDu ? "paye" : prevu === null ? (paye ? "paye" : "sans_net") : reste === 0 ? (paye || prevu > 0 ? "paye" : "rien") : paye ? "partiel" : "a_payer";
+  const sorti = nombre(n && n.sorti_banque) || 0;
+  const montre = Math.max(paye || 0, sorti);
+  const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - montre));
+  const etat = horsDu ? "paye" : prevu === null ? (montre ? "paye" : "sans_net") : reste === 0 ? (montre || prevu > 0 ? "paye" : "rien") : montre ? "partiel" : "a_payer";
   // Payé au-delà du net prévu, ou payé sans net prévu (relecture R404-03) : cet argent ne réduit le reste d'aucun autre service, il se
   // montre à part pour ne pas disparaître.
   const trop = !horsDu && prevu !== null && paye && paye > prevu ? arrondi(paye - prevu) : 0;
   const sansPrevu = !horsDu && prevu === null && paye ? arrondi(paye) : 0;
   return {
-    reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, reste, etat, horsDu, trop, sansPrevu,
+    reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, montre: arrondi(montre), reste, etat, horsDu, trop, sansPrevu,
+    sortiBanque: sorti > (paye || 0) ? arrondi(sorti) : 0, sortiLe: sorti > (paye || 0) ? (n && n.sorti_banque_le) || null : null,
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsDe(n),
   };
 }
+
+// Les sorties en banque rendues par banque_nets_sortis ([{ net_id, montant, dernier }]) rangées par ligne de nets, et le net d'un service
+// complété de sa sortie. Une liste vide (agence sans module Banque, démo, fonction absente) ne change rien.
+export const sortisParNet = (lignes) => new Map((lignes || []).filter((x) => x && x.net_id && Number(x.montant) > 0).map((x) => [x.net_id, { montant: arrondi(Number(x.montant)), dernier: x.dernier || null }]));
+export const netAvecBanque = (n, sortis) => {
+  const s = n && sortis && sortis.get(n.id);
+  return s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
+};
 
 // Compte pour le dû : pas annulé, pas payé sur place. `ecartees` : les dossiers annulés.
 export const compteDansDu = (r, ecartees = new Set()) => !!r && r.statut !== "annule" && !r.paye_sur_place && !ecartees.has(r.dossier_id);
@@ -58,7 +73,7 @@ export function aPayerDuDossier(reservations, netDe, { dossierAnnule = false } =
     .filter(Boolean)
     .sort((a, b) => String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
   const somme = (k, liste = lignes) => arrondi(liste.reduce((s, l) => s + (l[k] || 0), 0));
-  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("paye"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter((l) => l.reste > 0), trop: somme("trop"), sansPrevu: somme("sansPrevu") };
+  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("montre"), sortiBanque: somme("sortiBanque"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter((l) => l.reste > 0), trop: somme("trop"), sansPrevu: somme("sansPrevu") };
 }
 
 // Contrôle d'un paiement avant de l'écrire. `lignes` : celles de ligneAPayer ; `montant` : nombre saisi, lu seulement pour UN service
@@ -97,20 +112,26 @@ export function valeursPaiement(lignes, { montant = null, date, moyen = null, no
 // Annuler un paiement saisi par erreur : le net prévu reste, tout ce qui dit « payé » s'efface.
 export const VALEURS_ANNULATION_PAIEMENT = { net_paye: null, paye_le: null, paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null };
 
-// Annuler UN paiement : seuls les versements de CE lot s'en vont, les autres restent avec leur date et leur référence (essai sur
-// Gestion-Test du 01.12.2026, puis relecture R404-01 : par lot, jamais par un rang lu à l'écran). `lot` vide : tout ce qui est payé
-// s'efface. Renvoie les valeurs à écrire, ou null quand il n'y a rien à faire (rien de payé, lot absent : rejouer est sans effet).
-export function valeursSansLot(l, lot = null) {
-  if (!l.paye) return null;
-  if (!lot) return VALEURS_ANNULATION_PAIEMENT;
-  // Un ancien net payé sans versement noté n'a que le lot de sa colonne.
-  if (!l.versements.length) return l.lot === lot ? VALEURS_ANNULATION_PAIEMENT : null;
-  const restants = l.versements.filter((v) => v.lot !== lot);
+// Annuler des versements PRÉCIS, désignés par leur lot, jamais « tout ce qui est payé » ni un rang lu à l'écran (relectures R404-01 et
+// R404-14). `lots` : ceux à retirer ; null désigne l'ancien net payé sans versement noté. Renvoie les valeurs à écrire, ou null quand
+// aucun de ces versements n'existe (déjà annulés : rejouer est sans effet).
+export function valeursSansLots(l, lots) {
+  const demandes = lots || [];
+  if (!l.paye || !demandes.length) return null;
+  // Un ancien net payé sans versement noté n'a que le lot de sa colonne (souvent aucun).
+  if (!l.versements.length) return demandes.includes(null) || (l.lot && demandes.includes(l.lot)) ? VALEURS_ANNULATION_PAIEMENT : null;
+  const restants = l.versements.filter((v) => !demandes.includes(v.lot));
   if (restants.length === l.versements.length) return null;
   if (!restants.length) return VALEURS_ANNULATION_PAIEMENT;
   const dernier = restants[restants.length - 1];
   return { net_paye: arrondi(restants.reduce((s, v) => s + Number(v.montant), 0)), paye_le: dernier.date || null, paye_moyen: dernier.moyen || null, paye_note: dernier.note || null, paye_lot: dernier.lot || null, paye_versements: restants };
 }
+// Ce que l'écran envoie pour annuler (R404-14) : le net payé qu'il affiche et les versements à retirer, par leur lot. Depuis le dossier,
+// ce sont tous les versements AFFICHÉS du service, pas « tout ce qui est en base » ; depuis « Paiements faits », le lot du paiement.
+export const vuPourAnnuler = (l, lot = undefined) => ({
+  reservation_id: l.reservation.id, vu: l.paye,
+  lots: lot !== undefined ? [lot] : l.versements.length ? l.versements.map((v) => v.lot ?? null) : [l.lot ?? null],
+});
 
 // ---- Les règles de la base, rejouées pour la démonstration (store-local) ---------------------------------------------------------------
 // Les refus de nets_payer, de nets_annuler_paiement et des gardes de la migration 236, mot pour mot : la base les lève en français, l'écran
@@ -125,13 +146,26 @@ export const REFUS_BASE = {
   max: N_("50 versements au plus pour un service"),
   long: N_("Référence trop longue"),
   rapproche: N_("Ce paiement est rapproché d'une ligne de banque : rouvrez d'abord le mouvement dans Banque"),
+  change: N_("Ce service a changé depuis son affichage : vérifiez ce qui est déjà payé"),
+  autre: N_("Ce paiement est déjà enregistré avec un autre montant ou une autre date : fermez la fenêtre et vérifiez le service"),
 };
 export const VERSEMENTS_MAX = 50;
 // Le refus de la base contenu dans un message d'erreur, ou null : la vue le traduit, sinon elle montre le message tel quel.
 export const refusBase = (message) => Object.values(REFUS_BASE).find((t) => String(message || "").includes(t)) || null;
 
-// Comme nets_payer : `lignes` [{ reservation_id, montant? }] (sans montant, le service est soldé). Tout est contrôlé sur les données du
-// moment avant la première écriture : une erreur n'écrit rien (lot tout ou rien). Le même lot rejoué est sans effet.
+// Conflit passager entre deux gestes simultanés : la base a annulé celui-ci EN ENTIER pour débloquer l'autre (interblocage 40P01, par
+// exemple avec une validation en lot de la Banque) ou n'a pas pu l'ordonner (40001). Rien n'est écrit : le geste se rejoue tel quel, avec
+// la même clé de lot, sans risque de payer deux fois (nets_payer ignore un lot déjà écrit).
+export const conflitPassager = (err) => !!err && (["40P01", "40001"].includes(err.code) || /deadlock detected|could not serialize access/i.test(err.message || ""));
+
+// Ces deux refus disent que l'écran est périmé : il se relit avant tout autre geste.
+export const refusPerime = (message) => [REFUS_BASE.change, REFUS_BASE.autre].some((t) => String(message || "").includes(t));
+// Réponse jamais arrivée (réseau coupé) : le geste est peut-être passé en base (relecture R404-16).
+export const reponsePerdue = (err) => !!err && !conflitPassager(err) && !refusBase(err.message) && /failed to fetch|networkerror|load failed|network request failed|timeout|aborted/i.test(err.message || "");
+
+// Comme nets_payer : `lignes` [{ reservation_id, vu, montant? }] (sans montant, le service est soldé ; `vu` : le net payé affiché). Tout
+// est contrôlé sur les données du moment avant la première écriture : une erreur n'écrit rien (lot tout ou rien). Le même lot rejoué est
+// sans effet, sauf avec un autre montant ou une autre date : refusé.
 // `reservationDe(id)`, `netDe(r)`, `ecartees` (dossiers annulés), `ajd` (jour de l'organisation), `lotAncien()` (un identifiant neuf).
 export function ecrituresPaiement({ lignes, lot, date, moyen = null, note = "" }, { reservationDe, netDe, ecartees = new Set(), ajd = "", lotAncien = () => null }) {
   if (String(note || "").trim().length > NOTE_PAIEMENT_MAX) throw new Error(REFUS_BASE.long);
@@ -143,9 +177,15 @@ export function ecrituresPaiement({ lignes, lot, date, moyen = null, note = "" }
     if (!compteDansDu(r, ecartees)) throw new Error(REFUS_BASE.hors_du);
     if (ajd && date > ajd) throw new Error(REFUS_BASE.futur);
     const l = ligneAPayer(r, n);
-    if (l.versements.some((v) => v.lot === lot) || (!l.versements.length && l.paye && l.lot === lot)) continue;
+    const sansMontant = x.montant === null || x.montant === undefined;
+    const deja = l.versements.find((v) => v.lot === lot) || (!l.versements.length && l.paye && l.lot === lot ? { date: l.paye_le, montant: l.paye } : null);
+    if (deja) {
+      if (deja.date !== date || (!sansMontant && arrondi(Number(x.montant)) !== arrondi(Number(deja.montant)))) throw new Error(REFUS_BASE.autre);
+      continue;
+    }
+    if (x.vu === null || x.vu === undefined || arrondi(Number(x.vu)) !== arrondi(l.paye)) throw new Error(REFUS_BASE.change);
     if (l.prevu === null) throw new Error(REFUS_BASE.sans_net);
-    const part = arrondi(x.montant === null || x.montant === undefined ? l.reste : Number(x.montant));
+    const part = arrondi(sansMontant ? l.reste : Number(x.montant));
     if (!(part > 0)) throw new Error(REFUS_BASE.rien);
     if (part > l.reste) throw new Error(REFUS_BASE.trop);
     if (Math.max(l.versements.length, l.paye ? 1 : 0) >= VERSEMENTS_MAX) throw new Error(REFUS_BASE.max);
@@ -154,22 +194,22 @@ export function ecrituresPaiement({ lignes, lot, date, moyen = null, note = "" }
   return sortie;
 }
 
-// Comme nets_annuler_paiement : les services dans l'ordre, chacun perd les versements du lot (ou tout, sans lot).
-export function ecrituresAnnulation(reservationIds, lot, { reservationDe, netDe }) {
+// Comme nets_annuler_paiement : `vus` [{ reservation_id, vu, lots }]. Les services dans l'ordre ; chacun perd les versements désignés,
+// seulement si le net payé est toujours celui que l'écran affichait. Des versements déjà annulés : sans effet.
+export function ecrituresAnnulation(vus, { reservationDe, netDe }) {
   const sortie = [];
-  for (const id of [...new Set(reservationIds || [])].sort()) {
-    const r = reservationDe(id);
+  for (const x of [...(vus || [])].sort((a, b) => String(a.reservation_id).localeCompare(String(b.reservation_id)))) {
+    const r = reservationDe(x.reservation_id);
     const n = r ? netDe(r) : null;
     if (!r || !n) throw new Error(REFUS_BASE.introuvable);
-    const valeurs = valeursSansLot(ligneAPayer(r, n), lot);
-    if (valeurs) sortie.push({ reservation_id: id, valeurs });
+    const l = ligneAPayer(r, n);
+    const valeurs = valeursSansLots(l, x.lots);
+    if (!valeurs) continue;
+    if (x.vu === null || x.vu === undefined || arrondi(Number(x.vu)) !== arrondi(l.paye)) throw new Error(REFUS_BASE.change);
+    sortie.push({ reservation_id: x.reservation_id, valeurs });
   }
   return sortie;
 }
-
-// Fiche du service : le net payé ou sa date corrigés à la main rendent caducs le moyen, la référence, le lot et les versements notés par
-// la fenêtre de paiement. `changes` : les champs que le formulaire va écrire. Renvoie les champs à vider en plus.
-export const viderPaiementCorrige = (changes) => ("net_paye" in (changes || {}) || "paye_le" in (changes || {}) ? { paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null } : {});
 
 // Total d'un paiement en préparation : la somme des restes (plusieurs services) ou le reste du seul service.
 export const totalAPayer = (lignes) => arrondi((lignes || []).reduce((s, l) => s + (l.reste || 0), 0));
