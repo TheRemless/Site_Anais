@@ -251,6 +251,14 @@ ok((await gros.query("select e.slug from whatsapp_propositions p join entites e 
 const refus = await gros.query("insert into whatsapp_propositions (conversation_id, statut, entreprise_proposee) values ($1, 'a_faire', 'ztp')", [conv]).then(() => false, () => true);
 ok(refus, "une entreprise hors du numéro est refusée comme avant");
 
+// ---- R400-03 : retirer puis recréer un compte garde la boîte ----------------------------------------------------------------------
+r = await essaie("authenticated", u.editeur, "select whatsapp_regler_compte($1, null, null, 'retire', null)", [O.C]);
+ok(r.ok && (await un("select count(*)::int n from whatsapp_compte_entites ce join whatsapp_comptes c on c.id = ce.compte_id where c.organisation_id = $1", [O.C])).n === 0, "R400-03 : un compte retiré rend ses entreprises");
+r = await essaie("authenticated", u.editeur, "select whatsapp_regler_compte($1, $2, 'profil-c2', 'actif', array[$3]::uuid[]) c", [O.C, "+15550000033", E.C]);
+ok(r.ok && (await un("select count(*)::int n from entites_whatsapp($1)", [O.C])).n === 1, `R400-03 : le compte recréé reçoit l'entreprise ${r.ok ? "" : r.err}`);
+r = await essaie("authenticated", u.editeur, "select whatsapp_regler_compte($1, null, null, null, array[$2]::uuid[])", [O.B, E.C]);
+ok(!r.ok, "R400-03 : une entreprise d'un autre compte (ou d'une autre organisation) est refusée, jamais avalée");
+
 // ---- 7. Retours rejoués deux fois -------------------------------------------------------------------------------------------------
 for (const f of ["retour-234-whatsapp-sans-slug.sql", "retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-233-whatsapp-comptes.sql"]) await db.exec(lire(f));
 ok((await un("select to_regclass('whatsapp_comptes') c, to_regprocedure('entites_whatsapp(uuid)') f")).c === null, "retours 234 puis 233, chacun deux fois : tables et fonctions retirées");

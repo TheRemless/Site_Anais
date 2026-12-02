@@ -132,6 +132,19 @@ end
 $$;
 drop trigger if exists whatsapp_compte_normaliser on whatsapp_comptes;
 create trigger whatsapp_compte_normaliser before insert or update on whatsapp_comptes for each row execute function whatsapp_compte_normaliser();
+
+-- R400-03 : un compte retiré rend ses entreprises (elles pourront être reliées au compte qui le remplace).
+create or replace function whatsapp_compte_retire() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if new.statut = 'retire' and old.statut is distinct from 'retire' then
+    delete from whatsapp_compte_entites where compte_id = new.id;
+  end if;
+  return new;
+end
+$$;
+revoke all on function whatsapp_compte_retire() from public, anon, authenticated;
+drop trigger if exists whatsapp_compte_retire on whatsapp_comptes;
+create trigger whatsapp_compte_retire after update of statut on whatsapp_comptes for each row execute function whatsapp_compte_retire();
 revoke all on function whatsapp_compte_normaliser() from public, anon, authenticated;
 
 -- 4. Droits.
@@ -195,6 +208,10 @@ begin
   if p_entites is not null then
     delete from whatsapp_compte_entites where compte_id = c and entite_id <> all (p_entites);
     insert into whatsapp_compte_entites (compte_id, entite_id) select c, x from unnest(p_entites) x on conflict do nothing;
+    -- R400-03 : une entreprise déjà reliée à un autre compte n'est jamais avalée en silence.
+    if exists (select 1 from unnest(p_entites) x where not exists (select 1 from whatsapp_compte_entites ce where ce.compte_id = c and ce.entite_id = x)) then
+      raise exception 'Une entreprise est déjà reliée à un autre numéro WhatsApp' using errcode = '23505';
+    end if;
   end if;
   return c;
 end
