@@ -150,8 +150,9 @@ ok((await essaie(lena, "select cardinality(permissions_dans($1)) = cardinality(t
 ok((await essaie(lena, "select a_permission($1, 'clients.lire') v", [ent.ztp])).rows[0].v === false, "aucun droit sur ZTP");
 ok((await nb(lena, "select * from organisations")) === 1, "elle ne voit que son organisation");
 ok((await nb(lena, "select * from profils")) === 1, "elle ne voit que son propre compte");
-const jl = (await essaie(lena, "select action, libelle from journal where entite_id is null")).rows;
-ok(jl.length === 1 && jl[0].action === "installer", "son journal note l'installation, rien de Zwald");
+// Migration 242 (profils : journal des comptes) : l'éditeur qui fait d'elle l'administratrice laisse une ligne sur son compte, rangée chez elle.
+const jl = (await essaie(lena, "select action, table_name, cible, organisation_id = mon_organisation() chez_elle from journal where entite_id is null order by action")).rows;
+ok(jl.length === 2 && jl.every((l) => l.chez_elle) && jl[0].action === "installer" && jl[1].action === "update" && jl[1].table_name === "profils" && jl[1].cible === lena, `son journal note l'installation et son accès d'administratrice, rien de Zwald ${JSON.stringify(jl.map((l) => `${l.table_name}.${l.action}`))}`);
 
 console.log("== Elle travaille ==");
 const cB = await essaie(lena, `insert into clients (entite_id, nom) values ('${eB}', 'Jones') returning id`);
