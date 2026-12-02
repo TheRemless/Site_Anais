@@ -123,10 +123,11 @@ begin
     raise exception 'Un compte WhatsApp ne change pas d''organisation' using errcode = '23514';
   end if;
   -- Poser un numéro ou un profil (ou remettre un compte en service) exige la fonction « whatsapp » du lot L10 en ligne (témoin de moins de
-  -- 24 heures) : l'ancienne rangerait les messages de ce numéro chez l'organisation de repli.
+  -- 15 minutes, R400-07 : elle l'écrit à chaque reprise, toutes les 5 minutes) : l'ancienne rangerait les messages de ce numéro chez
+  -- l'organisation de repli.
   if new.statut <> 'retire' and (new.numero_e164 is not null or new.profil_messagerie is not null)
      and (tg_op = 'INSERT' or new.numero_e164 is distinct from old.numero_e164 or new.profil_messagerie is distinct from old.profil_messagerie or old.statut = 'retire')
-     and not exists (select 1 from whatsapp_fonctions_vues f where f.fonction = 'whatsapp' and f.version ~ '^L[0-9]+$' and substr(f.version, 2)::integer >= 10 and f.vu_le > now() - interval '24 hours') then
+     and not exists (select 1 from whatsapp_fonctions_vues f where f.fonction = 'whatsapp' and f.version ~ '^L[0-9]+$' and substr(f.version, 2)::integer >= 10 and f.vu_le > now() - interval '15 minutes') then
     raise exception 'Numéro WhatsApp refusé : déployer d''abord la fonction « whatsapp » du lot L10 et attendre sa première reprise (5 minutes)' using errcode = '55000';
   end if;
   -- R400-02 : un numéro posé différent de celui que le webhook a déjà appris pour cette organisation (faute de frappe) couperait ses

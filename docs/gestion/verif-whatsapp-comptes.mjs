@@ -47,7 +47,11 @@ for (const k of ["B", "C", "D"]) E[k] = (await un("insert into entites (nom, slu
 // Le témoin de version : sans lui, aucun numéro ne se pose (ancienne fonction « whatsapp » en ligne).
 let r = await essaie("postgres", null, "update whatsapp_comptes set numero_e164 = $1 where organisation_id = $2", [N.A, Z]);
 ok(!r.ok && /lot L10/.test(r.err), "sans témoin de la fonction du lot L10, le numéro de Zwald est refusé");
-await db.query("insert into whatsapp_fonctions_vues (fonction, version) values ('whatsapp', 'L10')");
+// R400-07 : un témoin de plus de 15 minutes ne vaut plus.
+await db.query("insert into whatsapp_fonctions_vues (fonction, version, vu_le) values ('whatsapp', 'L10', now() - interval '20 minutes')");
+r = await essaie("postgres", null, "update whatsapp_comptes set numero_e164 = $1 where organisation_id = $2", [N.A, Z]);
+ok(!r.ok && /lot L10/.test(r.err), "R400-07 : un témoin de 20 minutes ne suffit pas (la fonction l'écrit toutes les 5 minutes)");
+await db.query("update whatsapp_fonctions_vues set vu_le = now() where fonction = 'whatsapp'");
 for (const k of ["A", "B", "C", "D"]) {
   if (k !== "A") await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [O[k]]);
   await db.query("update whatsapp_comptes set numero_e164 = $1, profil_messagerie = $2, statut = 'actif' where organisation_id = $3", [N[k].replace("+1", "1 "), `profil-${k}`, O[k]]);
