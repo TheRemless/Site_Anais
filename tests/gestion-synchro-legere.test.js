@@ -33,7 +33,7 @@ function faux() {
       if (e.op !== "select") { lectures.push({ table: nom, genre: e.op }); return { data: e.op === "insert" ? { id: "nouveau", ...e.p } : [], error: null }; }
       if (e.head) { lectures.push({ table: nom, genre: "comptage" }); return { data: null, count: t.length, error: null }; }
       if (e.colonnes === "updated_at" && !t.every((r) => "updated_at" in r)) { lectures.push({ table: nom, genre: "erreur" }); return { data: null, error: { code: "42703", message: `column ${nom}.updated_at does not exist` } }; }
-      if (e.colonnes === "updated_at") { lectures.push({ table: nom, genre: "dernier" }); const tri = [...t].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))); return { data: tri.slice(0, e.limite || 1).map((r) => ({ updated_at: r.updated_at })), error: null }; }
+      if (e.colonnes === "updated_at") { lectures.push({ table: nom, genre: "dernier" }); const tri = [...t].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))); return { data: tri.slice(0, e.limite || 1).map((r) => ({ updated_at: r.updated_at })), count: t.length, error: null }; }
       lectures.push({ table: nom, genre: "complete" });
       return { data: structuredClone(t), error: null };
     }
@@ -84,7 +84,7 @@ test("synchronisation : un changement du catalogue fait par quelqu'un d'autre (l
   assert.equal(completes(sb, "trajets"), 3);
 });
 
-test("synchronisation : le catalogue est relu au plus tard après quinze minutes (nets modifiés ailleurs, sans date)", async () => {
+test("synchronisation : le catalogue est relu au plus tard après quinze minutes (nets modifiés ailleurs, base sans la date)", async () => {
   const sb = faux();
   let t = Date.parse("2026-11-12T10:00:00Z");
   const store = creer({}, { client: sb, maintenant: () => t });
@@ -97,6 +97,52 @@ test("synchronisation : le catalogue est relu au plus tard après quinze minutes
   brut = await store.charger({ ancien: brut });
   assert.equal(completes(sb, "prestations_nets"), 2, "relu après quinze minutes");
   assert.equal(brut.prestations_nets[0].net, 99);
+});
+
+// Migration 260 : trajets, nets et données privées des partenaires ont aussi leur date. Le même essai contre la vraie base : verif-synchro-catalogue.mjs.
+test("synchronisation : un prix de trajet, un net ou une commission changés par une collègue se voient à la synchronisation suivante", async () => {
+  const D = "2026-11-01T00:00:00Z";
+  const sb = faux();
+  sb.tables.trajets = [{ id: "t1", prix_adulte: 400, updated_at: D }];
+  sb.tables.trajets_nets = [{ id: "tn1", trajet_id: "t1", net_adulte: 300, updated_at: D }];
+  sb.tables.prestations_nets = [{ id: "n1", prestation_id: "s1", net: 10, updated_at: D }];
+  sb.tables.partenaires_prives = [{ id: "pp1", partenaire_id: "p1", paiement: "a", updated_at: D }];
+  let t = Date.parse("2026-11-12T10:00:00Z");
+  const store = creer({}, { client: sb, maintenant: () => t });
+  let brut = await store.charger();
+  for (const [table, champ, valeur] of [["trajets", "prix_adulte", 450], ["trajets_nets", "net_adulte", 320], ["prestations_nets", "net", 12], ["partenaires_prives", "paiement", "b"]]) {
+    Object.assign(sb.tables[table][0], { [champ]: valeur, updated_at: new Date(t).toISOString() });
+    t += 10000;
+    brut = await store.charger({ ancien: brut });
+    assert.equal(brut[table][0][champ], valeur, `${table}.${champ}`);
+  }
+  // Rien ne bouge : une seule petite lecture par table du catalogue, aucune relecture.
+  const n = sb.lectures.length;
+  t += 91000;
+  await store.charger({ ancien: brut });
+  assert.deepEqual(sb.lectures.slice(n).filter((l) => CATALOGUE.includes(l.table)).map((l) => l.genre), CATALOGUE.map(() => "dernier"));
+});
+
+// R464-02 : l'import commencé à 10:00:20 se valide après la lecture du changement de 10:00:25. Le marqueur, déjà à 10:00:25, ne bouge pas.
+test("synchronisation : deux écritures qui se croisent, la plus ancienne validée après la lecture de l'autre, se voient toutes les deux", async () => {
+  const sb = faux();
+  sb.tables.trajets = [{ id: "t1", prix_adulte: 400, updated_at: "2026-11-01T00:00:00Z" }, { id: "t2", prix_adulte: 500, updated_at: "2026-11-01T00:00:00Z" }];
+  let t = Date.parse("2026-11-12T10:00:00Z");
+  const store = creer({}, { client: sb, maintenant: () => t });
+  let brut = await store.charger();
+  Object.assign(sb.tables.trajets[0], { prix_adulte: 450, updated_at: "2026-11-12T10:00:25Z" });
+  t += 26000;
+  brut = await store.charger({ ancien: brut });
+  assert.equal(brut.trajets[0].prix_adulte, 450);
+  Object.assign(sb.tables.trajets[1], { prix_adulte: 550, updated_at: "2026-11-12T10:00:20Z" });
+  t += 60000;
+  brut = await store.charger({ ancien: brut });
+  assert.equal(brut.trajets[1].prix_adulte, 550, "vu à la minute suivante");
+  // La confirmation ne se prolonge pas d'elle-même.
+  const n = completes(sb, "trajets");
+  t += 60000;
+  await store.charger({ ancien: brut });
+  assert.equal(completes(sb, "trajets"), n, "plus rien à relire ensuite");
 });
 
 test("synchronisation : une écriture faite ici dans le catalogue le fait relire tout de suite", async () => {
@@ -138,7 +184,7 @@ test("synchronisation : une table sans updated_at (trajets) ne fait jamais écho
     brut = await store.charger({ ancien: brut });
   }
   assert.equal(completes(sb, "prestations"), 1, "le catalogue reste en mémoire d'une minute à l'autre");
-  assert.ok(!sb.lectures.some((l) => l.table === "trajets" && l.genre === "dernier"), "pas de lecture de updated_at sur trajets");
+  assert.equal(sb.lectures.filter((l) => l.table === "trajets" && l.genre === "erreur").length, 1, "la colonne absente n'est demandée qu'une fois");
   // Marqueur illisible (coupure, droit retiré) : on relit tout au lieu d'échouer.
   const cassee = { ...sb, from: (nom) => { const q = sb.from(nom); const then = q.then; q.then = (ok, ko) => then.call(q, (r) => ok(r), ko); return nom === "prestations" ? { ...q, select: (c, o) => (o && o.head ? { then: (ok) => ok({ error: { message: "Failed to fetch" } }) } : q.select(c, o)) } : q; } };
   const store2 = creer({}, { client: cassee, maintenant: () => t });
