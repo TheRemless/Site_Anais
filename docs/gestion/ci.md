@@ -20,6 +20,8 @@ La CI (`.github/workflows/ci.yml`) tourne sur chaque PR et sur master après cha
 | Dans les modules `.js` sans annotations : un champ absent de la forme que TypeScript devine, un argument de trop à un paramètre `= () => x` ou `= null` | Les tests de `npm test`. Le reste (opérations, types d'arguments, noms, imports) est vérifié |
 | Une version de `supabase-js` sortie depuis `deno.lock` : le déploiement prend la dernière 2.x, la CI la version figée | `node tests/deno/verifier.mjs --verrou`, puis relire |
 
+Rien ne fait taire ces contrôles : `@ts-nocheck`, `@ts-ignore`, un `deno-lint-ignore` autre que `no-explicit-any`, un `deno.json` à côté d'une fonction, une fonction sans `index.ts` et un essai navigateur sauté font échouer la CI.
+
 Les traductions sont gardées d'abord par `gestion-i18n*.test.js`, qui lisent tout le code. Le job `navigateur` rougit aussi sur un texte français sans traduction affiché dans un écran anglais qu'il ouvre.
 
 ## Rendre ces contrôles obligatoires

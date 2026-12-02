@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { lireErreurs, listes, enPlus, VERSION_DENO } from "./deno/verifier.mjs";
+import { contournements, lireErreurs, listes, enPlus, VERSION_DENO } from "./deno/verifier.mjs";
 
 const { hausses } = createRequire(import.meta.url)("./aides-cliquet-base.js");
 const ici = path.dirname(fileURLToPath(import.meta.url));
@@ -61,4 +62,20 @@ test("cliquet contre la base : la liste ne peut que raccourcir", () => {
 test("la CI installe la version de Deno que le contrôle demande", () => {
   const ci = fs.readFileSync(path.join(ici, "../.github/workflows/ci.yml"), "utf8");
   assert.deepEqual([...ci.matchAll(/deno-version: '([^']+)'/g)].map((m) => m[1]), [VERSION_DENO]);
+});
+
+test("R433-12 et R433-14 : rien ne fait taire ni ne dévie les contrôles des fonctions", (t) => {
+  assert.deepEqual(contournements(path.join(ici, "..")), []);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "contournements-"));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const essai = (fichiers) => {
+    fs.rmSync(path.join(d, "supabase"), { recursive: true, force: true });
+    for (const [f, x] of Object.entries({ "functions/a/index.ts": "export {};\n", ...fichiers })) (fs.mkdirSync(path.dirname(path.join(d, "supabase", f)), { recursive: true }), fs.writeFileSync(path.join(d, "supabase", f), x));
+    return contournements(d).length;
+  };
+  assert.equal(essai({}), 0);
+  assert.equal(essai({ "functions/a/index.ts": "// deno-lint-ignore no-explicit-any\nexport const x: any = 1; /* deno-lint-ignore no-explicit-any -- raison */\n" }), 0);
+  for (const x of ["// @ts-nocheck", "//@ts-ignore", "/* @ts-expect-error essai */", "/** @ts-ignore */", "// deno-lint-ignore-file", "// deno-lint-ignore no-dupe-keys", "// deno-lint-ignore no-explicit-any no-dupe-keys", "// deno-lint-ignore"]) assert.equal(essai({ "functions/_socle/x.js": `${x}\nexport const a = 1;\n` }), 1, x);
+  for (const f of ["functions/a/deno.json", "functions/deno.jsonc", "functions/import_map.json", "functions/a/package.json", "functions/a/.npmrc"]) assert.equal(essai({ [f]: "{}" }), 1, f);
+  assert.equal(essai({ "config.toml": '[functions.a]\nentrypoint = "./functions/a/main.ts"\nimport_map = "./x.json"\n' }), 2);
 });
