@@ -209,28 +209,42 @@ language sql security definer set search_path = public, pg_temp as $$
 $$;
 revoke all on function noter_second_facteur(uuid, uuid, text, jsonb) from public, anon, authenticated;
 
--- alerter_compte (migration 242, refaite par la 244) reste la seule définition des alertes de compte. Tant que l'événement « second_facteur »
--- lui est inconnu, elle rend null : la même notification part alors par notifier(), avec le même type.
-create or replace function alerter_second_facteur(p_org uuid, p_sauf uuid[]) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+-- alerter_compte (migration 242, refaite par la 244) reste la seule définition des alertes de compte. Deux destinataires : l'administration et
+-- l'éditeur, puis la personne elle-même quand quelqu'un d'autre a retiré son facteur (p_auteur). Tant que la 244 n'est pas jouée, ces événements
+-- sont inconnus et alerter_compte rend null : la même notification part alors par notifier(), avec le même type. À l'écran verrouillé, ni nom,
+-- ni adresse, ni organisation.
+create or replace function alerter_second_facteur(p_org uuid, p_compte uuid, p_auteur uuid default null) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_nom text;
-  v_textes jsonb;
+  par_autre boolean := p_auteur is not null and p_auteur <> p_compte;
+  v_sauf uuid[] := case when par_autre then array[p_auteur, p_compte] else '{}'::uuid[] end;
+  regroupe boolean := to_regprocedure('public.alerter_compte(uuid,text,uuid[],uuid)') is not null;
+  pousse constant jsonb := '{"fr": {"titre_push": "Second facteur retiré", "corps_push": "Ouvrez Gestion pour vérifier."}, "en": {"titre_push": "Second factor removed", "corps_push": "Open Gestion to check."}}';
+  envoi jsonb;
 begin
-  if p_org is null or alerter_compte(p_org, 'second_facteur', p_sauf) is not null then return; end if;
   select nom into v_nom from organisations where id = p_org;
-  v_textes := jsonb_build_object(
-    'fr', jsonb_build_object('titre', 'Second facteur retiré', 'titre_push', 'Second facteur retiré', 'corps_push', 'Ouvrez Gestion pour vérifier.',
-      'corps', v_nom || ' : le second facteur de connexion d''un compte vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
-    'en', jsonb_build_object('titre', 'Second factor removed', 'titre_push', 'Second factor removed', 'corps_push', 'Open Gestion to check.',
-      'corps', v_nom || ': the second sign-in factor of an account has just been removed. If you did not expect this, check the accounts in Administration.'));
-  perform notifier(p_org, 'compte.acces_modifie',
-    jsonb_build_object('plateforme', true, 'administrateurs', true, 'sauf', to_jsonb(array_remove(coalesce(p_sauf, '{}'), null))),
-    jsonb_build_object('textes', v_textes, 'evenement', 'second_facteur', 'lien', '#/admin'));
+  if not found then return; end if;
+  if regroupe then envoi := alerter_compte(p_org, 'second_facteur', v_sauf, p_compte); else envoi := alerter_compte(p_org, 'second_facteur', v_sauf); end if;
+  if envoi is null then
+    perform notifier(p_org, 'compte.acces_modifie', jsonb_build_object('plateforme', true, 'administrateurs', true, 'sauf', to_jsonb(v_sauf)),
+      jsonb_build_object('evenement', 'second_facteur', 'lien', '#/admin', 'textes', jsonb_build_object(
+        'fr', pousse -> 'fr' || jsonb_build_object('titre', 'Second facteur retiré', 'corps', v_nom || ' : le second facteur de connexion d''un compte vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
+        'en', pousse -> 'en' || jsonb_build_object('titre', 'Second factor removed', 'corps', v_nom || ': the second sign-in factor of an account has just been removed. If you did not expect this, check the accounts in Administration.'))));
+  end if;
+  if not par_autre then return; end if;
+  envoi := null;
+  if regroupe then envoi := alerter_compte(p_org, 'second_facteur_personne', '{}', p_compte); end if;
+  if envoi is null then
+    perform notifier(p_org, 'compte.acces_modifie', jsonb_build_object('personnes', jsonb_build_array(p_compte)),
+      jsonb_build_object('evenement', 'second_facteur_personne', 'lien', '#/', 'textes', jsonb_build_object(
+        'fr', pousse -> 'fr' || jsonb_build_object('titre', 'Votre second facteur a été retiré', 'corps', v_nom || ' : une autre personne a retiré votre second facteur de connexion. Si vous ne l''avez pas demandé, changez votre mot de passe et prévenez l''administration.'),
+        'en', pousse -> 'en' || jsonb_build_object('titre', 'Your second factor was removed', 'corps', v_nom || ': someone else removed your second sign-in factor. If you did not ask for it, change your password and tell the administrators.'))));
+  end if;
 exception when others then
   raise warning 'alerte de second facteur non envoyée (%)', sqlstate;
 end
 $$;
-revoke all on function alerter_second_facteur(uuid, uuid[]) from public, anon, authenticated;
+revoke all on function alerter_second_facteur(uuid, uuid, uuid) from public, anon, authenticated;
 
 -- Retirer les facteurs d'un compte et fermer ses sessions, sauf celle de p_session. Fermer les sessions compte autant que le facteur : une
 -- session déjà au niveau aal2 le resterait sur le téléphone perdu. Un jeton déjà délivré vit encore jusqu'à une heure.
@@ -272,7 +286,7 @@ begin
   end if;
   perform effacer_second_facteur(moi, (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id')::uuid);
   perform noter_second_facteur(moi, org, 'code_secours_utilise');
-  perform alerter_second_facteur(org, '{}');
+  perform alerter_second_facteur(org, moi);
   return jsonb_build_object('ok', true, 'codes', (select count(*) from second_facteur_codes where user_id = moi));
 end
 $$;
@@ -299,7 +313,7 @@ begin
   n := effacer_second_facteur(p_user);
   delete from second_facteur_codes where user_id = p_user;
   perform noter_second_facteur(p_user, cible.organisation_id, 'second_facteur_retire', jsonb_build_object('facteurs', n));
-  perform alerter_second_facteur(cible.organisation_id, array[auth.uid()]);
+  perform alerter_second_facteur(cible.organisation_id, p_user, auth.uid());
   return true;
 end
 $$;

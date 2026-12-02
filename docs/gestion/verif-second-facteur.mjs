@@ -196,6 +196,8 @@ const vider = () => db.exec("delete from notifications; delete from journal wher
 const qui = (l) => l.map((x) => x.u).sort().join();
 const attendus = (...u) => u.sort().join();
 const PERSONNEL = /@|[0-9a-f]{8}-[0-9a-f]{4}/i;
+// L'écran verrouillé ne dit ni qui ni où : ni nom, ni adresse, ni organisation (règle de la migration 242). Le centre, lui, nomme l'organisation.
+const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.corps_push && !PERSONNEL.test(x.titre_push + x.corps_push) && !/corail|pin\b|admin2?|employe|editeur/i.test(`${x.titre_push} ${x.corps_push}`)) && l.some((x) => /corail/.test(x.corps));
 {
   for (const [cas, avec, niveau] of [["sans facteur", false, "aal2"], ["session aal1", true, "aal1"]]) {
     await facteur(A.admin, avec);
@@ -227,6 +229,8 @@ const PERSONNEL = /@|[0-9a-f]{8}-[0-9a-f]{4}/i;
   const j = await journal(), al = await alertes();
   ok(j.length === 1 && j[0].a === "code_secours_utilise" && j[0].o === A.org && j[0].par === A.admin && j[0].libelle === "admin corail" && !/@/.test(JSON.stringify(j)), "une ligne au journal, sans adresse");
   ok(qui(al) === attendus(A.admin, A.admin2, editeur, editeur2) && al.every((x) => x.type === "compte.acces_modifie"), "alerte à l'administration, elle comprise, et à l'éditeur");
+  ok(ecranVerrouille(al), `code de secours : rien sur l'organisation ni sur la personne à l'écran verrouillé (${al[0]?.titre_push} / ${al[0]?.corps_push})`);
+  ok(ecranVerrouille(al), `code de secours : rien sur l'organisation ni sur la personne à l'écran verrouillé (${al[0]?.titre_push} / ${al[0]?.corps_push})`);
   await facteur(A.admin, true);
   ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[0]])).rows[0].r.ok === false, "le même code une seconde fois : refusé");
   await regler("passé");
@@ -274,7 +278,11 @@ console.log("== Téléphone perdu, rétabli par une autre personne ==");
   for (const [nom, par, cible] of PERMIS) {
     const x = await essai(par, cible);
     ok(x.retire && x.j.length === 1 && x.j[0].a === "second_facteur_retire" && x.j[0].par === par && x.j[0].cible === cible, `${nom} : facteur, codes et sessions effacés, une ligne au journal`);
-    if (cible !== editeur) ok(x.a.length && !x.a.some((y) => y.u === par) && x.a.some((y) => y.u === (cible === A.employe ? A.admin2 : cible)) && x.a.every((y) => /retiré|removed/.test(y.titre) && !PERSONNEL.test([y.titre, y.corps, y.titre_push, y.corps_push].join(" "))), `${nom} : l'administration et l'éditeur sont prévenus, sans nom ni adresse, pas la personne qui agit`);
+    if (cible === editeur) continue;
+    const autres = x.a.filter((y) => y.u !== cible), sienne = x.a.filter((y) => y.u === cible);
+    ok(qui(autres) === attendus(...[A.admin, A.admin2, editeur, editeur2].filter((u) => u !== par && u !== cible)) && autres.every((y) => /^Second fact/.test(y.titre)), `${nom} : l'administration et l'éditeur sont prévenus, pas la personne qui agit`);
+    ok(sienne.length === 1 && /^(Votre|Your) /.test(sienne[0].titre), `${nom} : la personne concernée reçoit la sienne, une seule`);
+    ok(ecranVerrouille(x.a), `${nom} : rien sur l'organisation ni sur la personne à l'écran verrouillé, dans les deux alertes`);
   }
   const REFUSES = [["soi-même", A.admin, A.admin], ["un employé", A.employe, A.admin], ["un accès partenaire", A.partenaire, A.employe], ["une administratrice d'une autre organisation", B.admin, A.admin], ["une administratrice, pour l'éditeur", A.admin, editeur], ["l'éditeur, pour un employé d'un client", editeur, A.employe], ["un compte désactivé", A.desactive, A.admin]];
   for (const [nom, par, cible] of REFUSES) {

@@ -6,12 +6,12 @@ import { BUCKET_IMAGES, DUREE_SIGNATURE_S } from "./images-entreprise.mjs";
 import { separerNets, fusionnerNets } from "./nets-documents.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { lireRetourLien } from "./compte-calc.mjs";
+import { avecSecondFacteur, ECRANS } from "./second-facteur.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-calc.mjs";
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
 import { filtreAvant } from "./whatsapp-direct-calc.mjs";
 import { ageFrappe } from "./whatsapp-brouillons-calc.mjs";
-import { avecSecondFacteur, ECRANS } from "./second-facteur.mjs";
 
 // La copie de la feuille du jour gardée sur ce téléphone ne survit pas à une déconnexion.
 const effacerCopieHorsLigne = () => {
