@@ -27,12 +27,25 @@ export const masquerNumeros = (texte) =>
       return (x.includes("-") ? c.length >= 6 : c.length >= 7) ? finMasquee(x) : x;
     });
 
-// Ce que la base compte pour une fiche (banque_valider_ligne, migration 206).
+// Jusqu'où une fiche se rapproche, comme banque_valider_ligne (migration 217) : un net ou une commission réglés en partie vont jusqu'au prévu
+// (250 notés payés sur 600 : la sortie du solde de 350 se rapproche) ; réglés au-dessus du prévu, jusqu'au réglé ; une commission soldée
+// (commission_recue_le), jusqu'au reçu. Nul si rien n'est noté.
+// Les montants (centièmes) qui désignent la fiche, pour le tri de la liste : réglée en partie, ce qui reste à rapprocher du montant noté, ou
+// le solde ; sinon ce qui reste. Même règle que montantsReconnus de la fonction « banque » (rapprocher.js).
+function reconnus(cible, n, attenduC, resteC) {
+  const regle = c2(nombre(cible === "net" ? n.net_paye : n.commission_recue) || 0);
+  const prevu = c2(nombre(cible === "net" ? n.net_prevu : n.commission_prevue) || 0);
+  const enPartie = regle > 0 && regle < prevu && attenduC === prevu;
+  const deja = prevu - resteC;
+  return enPartie && deja < regle ? [regle - deja, prevu - regle] : [resteC];
+}
+const leplus = (a, b) => (a === null ? b : b === null ? a : Math.max(a, b));
 export function attenduFiche(cible, n) {
   if (!n) return null;
-  if (cible === "commission") return nombre(n.commission_recue) ?? nombre(n.commission_prevue);
-  if (cible === "net") return nombre(n.net_paye) ?? nombre(n.net_prevu);
-  return null;
+  if (cible === "net") return leplus(nombre(n.net_paye), nombre(n.net_prevu));
+  if (cible !== "commission") return null;
+  const recu = nombre(n.commission_recue);
+  return n.commission_recue_le && recu !== null ? recu : leplus(recu, nombre(n.commission_prevue));
 }
 
 // Les entreprises de l'organisation du compte.
@@ -96,7 +109,7 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
       const texte = sansAccents([fiche.ref, fiche.client, fiche.partenaire, fiche.libelle, String(attendu), String(attendu).replace(".", ",")].join(" "));
       if (!mots.every((m) => texte.includes(m))) continue;
     }
-    const ecart = Math.abs(c2(fiche.deja ? fiche.reste : attendu) - vise);
+    const ecart = Math.min(...reconnus(cible_, n, c2(attendu), c2(fiche.reste)).map((x) => Math.abs(x - vise)));
     const jours = jMvt !== null && fiche.date ? Math.abs(jour(fiche.date) - jMvt) : 365;
     out.push({ fiche, rang: score(ecart, vise, jours) + (fiche.autreDevise ? 1e7 : 0) });
   }
@@ -119,7 +132,8 @@ export function paiementsCandidats(brut, paiements, { montant, date, recherche =
       const d = dossiers.get(p.dossier_id) || {};
       const c = clients.get(d.client_id);
       const dejaP = (deja.get(`paiement:${p.id}`) || 0) / 100;
-      const dev = deviseDe(p.entite_id) || "";
+      // La devise d'un paiement est celle de son dossier (la facture), sinon celle de l'entreprise.
+      const dev = d.devise || deviseDe(p.entite_id) || "";
       const origine = p.origine_montant && p.origine_devise ? { montant: Number(p.origine_montant), devise: p.origine_devise } : null;
       return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "", deja: dejaP, reste: Math.max(0, c2(p.montant) - c2(dejaP)) / 100, devise: dev, origine, autreDevise: !memeDevise(dev, devise) };
     })
@@ -146,6 +160,8 @@ export function refusLisible(message) {
   const m = String(message || "");
   if (/banque_rapprochements_check/.test(m)) return N_("Cette sorte d'explication demande de choisir la fiche qu'elle règle.");
   if (/banque_rapprochements_unique/.test(m)) return N_("Cette fiche est déjà liée à ce mouvement.");
+  // Deux gestes au même instant sur les mêmes fiches (verrous de la migration 217) : la base en annule un, entier.
+  if (/deadlock detected|lock timeout|could not serialize/i.test(m)) return N_("Quelqu'un d'autre modifie la même fiche au même instant : rien n'a été enregistré, recommencez.");
   if (/permission denied/i.test(m)) return N_("Vos droits ne permettent pas ce geste.");
   if (TECHNIQUE.test(m)) return N_("La base a refusé l'enregistrement : rien n'a été changé. Rechargez l'écran et réessayez.");
   return m;

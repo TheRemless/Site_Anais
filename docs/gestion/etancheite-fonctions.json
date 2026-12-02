@@ -1489,6 +1489,13 @@
    "temoin": "non-vide",
    "lu": "banque.voir sur l'entreprise de l'import ; libellé et raison seulement avec le droit sur la cible (migration 205)"
   },
+  "banque_nets_sortis": {
+   "appel": "select * from banque_nets_sortis('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "update banque_rapprochements set cible = 'net', cible_id = (select id from reservations_nets where entite_id = '{A.entite}' limit 1), statut = 'valide' where id = '{A.banque_rapprochements}'",
+   "lu": "mêmes conditions que les politiques de reservations_nets, reservations et dossiers : partenaires.nets, dossiers.lire, portée du rôle (migration 217)"
+  },
   "banque_mouvements_masques": {
    "appel": "select banque_mouvements_masques()",
    "attendu": "vide",
