@@ -346,10 +346,10 @@ await passer("suspendu", {}, false);
 {
   // Partir reste possible : les fichiers de l'agence se téléchargent par son administration seule, jamais ceux d'une autre. Les données et la demande de
   // fermeture passent par les fonctions de la 249, éprouvées ici dès qu'elle est dans le dossier.
-  await db.query("insert into storage.objects (bucket_id, name) values ('pieces', $1), ('images-entreprises', $2), ('pieces', $3), ('whatsapp-sortant', $1)", [`${A.entite}/${A.dossier}/a.pdf`, `${A.org}/logo.png`, `${B.entite}/${B.dossier}/b.pdf`]);
+  await db.query("insert into storage.objects (bucket_id, name) values ('pieces', $1), ('images-entreprises', $2), ('pieces', $3), ('banque-pieces', $1), ('whatsapp', $2), ('whatsapp-sortant', $1)", [`${A.entite}/${A.dossier}/a.pdf`, `${A.org}/logo.png`, `${B.entite}/${B.dossier}/b.pdf`]);
   const fichiers = async (u) => { const r = await comme(u, "select bucket_id || '/' || name f from storage.objects order by 1"); return r.ok ? r.r.map((x) => x.f) : [r.err]; };
   const f = await fichiers(A.admin);
-  ok(f.length === 2 && f.every((x) => x.includes(A.entite) || x.includes(A.org)), `suspendue : l'administration télécharge encore les fichiers de son agence, et eux seuls (${f.length})`);
+  ok(f.length === 4 && f.every((x) => x.includes(A.entite) || x.includes(A.org)), `suspendue : l'administration télécharge encore les fichiers de son agence, et eux seuls (${f.length})`);
   ok((await fichiers(A.employe)).length === 0 && (await fichiers(A.chauffeur)).length === 0, "ni l'employé ni le chauffeur");
   ok((await fichiers(B.admin)).every((x) => !x.includes(A.entite) && !x.includes(A.org)), "l'autre agence n'en voit aucun (témoin)");
   if ((await un("select to_regprocedure('public.export_tables(uuid)') f")).f) {

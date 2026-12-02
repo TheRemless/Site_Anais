@@ -186,7 +186,7 @@ create policy "abonnement : remplacer un fichier" on storage.objects as restrict
 drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
 create policy "abonnement : supprimer un fichier" on storage.objects as restrictive for delete to authenticated using (bucket_id is not null and (select organisation_ecrit()));
 drop policy if exists "abonnement : exporter ses fichiers" on storage.objects;
-create policy "abonnement : exporter ses fichiers" on storage.objects for select to authenticated using (bucket_id <> 'whatsapp-sortant' and split_part(name, '/', 1) = any ((select dossiers_a_exporter())::text[]));
+create policy "abonnement : exporter ses fichiers" on storage.objects for select to authenticated using (bucket_id in ('pieces', 'images-entreprises', 'banque-pieces', 'whatsapp') and split_part(name, '/', 1) = any ((select dossiers_a_exporter())::text[]));
 
 -- ---- 5. Les greffes -----------------------------------------------------------------------------------------------------------------------
 -- mon_organisation() d'abord, avec sa garde : l'une des quatre définitions connues (avec ou sans la 247, avec ou sans celle-ci).
