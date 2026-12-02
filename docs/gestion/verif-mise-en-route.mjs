@@ -141,7 +141,7 @@ ok(!v.listes.moyens.some((m) => ["twint", "postfinance"].includes(m.id)), "moyen
 ok(v.listes.devises[0] === "EUR", "la devise choisie est la première proposée");
 ok(!INTERDITS.test(valeurs(v)), "aucune donnée de Zwald dans ses réglages");
 const roles = (await essaie(lena, "select nom, tous_droits, systeme from roles order by tous_droits desc, nom")).rows;
-ok(roles.length === 3 && roles[0].nom === "Administrateur" && roles[0].tous_droits && roles[0].systeme, "trois rôles de départ, l'Administrateur « tous droits » et système en premier");
+ok(roles.length === 3 && roles[0].nom === "Administrator" && roles[0].tous_droits && roles[0].systeme, "trois rôles de départ dans la langue du client, l'Administrateur « tous droits » et système en premier");
 ok(roles.slice(1).every((r) => !r.systeme && !r.tous_droits), "les autres rôles ne sont ni système ni « tous droits » : le client les modifie");
 const cat = (await essaie(lena, "select libelle, prix, kind from catalogue order by ordre")).rows;
 ok(cat.length === 3 && cat.every((c) => c.prix === null) && cat[0].kind === "formule", "catalogue d'exemple : trois lignes en anglais, sans prix");
