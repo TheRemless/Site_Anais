@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { cibleAgence, aEmettre, initiales, libelleFacture, formaterNumero, contenuDepuisFacture, filtrerFactures, aPreparer } from "../src/gestion/js/fiduciaire-calc.mjs";
 
 // Ce qui revient à l'agence : la commission reçue (service payé sur place) ou la marge (service payé chez nous).
@@ -311,4 +312,39 @@ test("commission partielle sans date de solde : la date du dernier versement ser
   assert.deepEqual(cibleAgence(surPlace(), { commission_recue: 200 }).manque, ["date_reception"]);
   // La date du solde l'emporte sur celle d'un ancien versement partiel.
   assert.equal(cibleAgence(surPlace(), { commission_recue: 400, commission_recue_le: "2026-11-25", commission_partielle_le: "2026-11-20" }).date, "2026-11-25");
+});
+
+// Garde d'ordre de la migration 222 : une migration qui redéfinit l'une de ces trois fonctions après la 222 doit garder la règle du
+// versement partiel de commission (daté par commission_partielle_le), sinon elle l'efface en silence au prochain rejeu.
+const FONCTIONS_222 = ["fiduciaire_cible", "fiduciaire_calcul", "fiduciaire_releve_lignes"];
+const REGLE_222 = "commission_partielle_le";
+function redefinitionsSansLaRegle(nom, sql) {
+  const corps = sql.split(/create\s+or\s+replace\s+function\s+/i).slice(1);
+  return corps.filter((c) => c.trim().toLowerCase().replace(/^public\./, "").startsWith(nom + "(") && !c.includes(REGLE_222)).length;
+}
+
+test("migration 222 : aucune migration suivante ne redéfinit la fiduciaire en perdant le versement partiel de commission", () => {
+  const dossier = new URL("../docs/gestion/", import.meta.url);
+  const fautives = [];
+  for (const f of readdirSync(dossier)) {
+    const m = /^migration-(\d+)-.*\.sql$/.exec(f);
+    if (!m || Number(m[1]) <= 207 || Number(m[1]) === 222) continue; // 28, 36 et 207 précèdent la 222, la 222 porte la règle
+    const sql = readFileSync(new URL(f, dossier), "utf8");
+    for (const nom of FONCTIONS_222) if (redefinitionsSansLaRegle(nom, sql)) fautives.push(`${f} : ${nom}`);
+  }
+  assert.deepEqual(fautives, [], "à reprendre : la définition de la 222 (docs/gestion/migration-222-fiduciaire-commission-partielle.sql) puis la règle de la migration");
+  // La 222 elle-même porte bien la règle dans les trois fonctions.
+  const sql222 = readFileSync(new URL("migration-222-fiduciaire-commission-partielle.sql", new URL("../docs/gestion/", import.meta.url)), "utf8");
+  for (const nom of FONCTIONS_222) {
+    assert.ok(new RegExp(`function\\s+(public\\.)?${nom}\\(`, "i").test(sql222), `${nom} absente de la 222`);
+    assert.equal(redefinitionsSansLaRegle(nom, sql222), 0, `${nom} de la 222 sans la règle`);
+  }
+});
+
+test("migration 222 : le contrôle voit une redéfinition qui perd la règle", () => {
+  const perdue = "create or replace function public.fiduciaire_cible(p uuid) returns jsonb as $$ select 1 $$ language sql;";
+  const gardee = "create or replace function fiduciaire_cible(p uuid) returns jsonb as $$ select commission_partielle_le $$ language sql;";
+  assert.equal(redefinitionsSansLaRegle("fiduciaire_cible", perdue), 1);
+  assert.equal(redefinitionsSansLaRegle("fiduciaire_cible", gardee), 0);
+  assert.equal(redefinitionsSansLaRegle("fiduciaire_calcul", perdue), 0);
 });
