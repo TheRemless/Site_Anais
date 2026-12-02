@@ -120,3 +120,13 @@ test("R398-07 : un nom invisible, de contrôle ou de direction est nettoyé à l
   assert.ok(erreursEntreprise({ nom: "\u200b\u200b", activite: "autre", devise: "EUR" }).nom);
   assert.deepEqual(erreursEntreprise({ nom: "Agence\u202e", activite: "autre", devise: "EUR" }), {});
 });
+
+test("R398-09 : la demande d'essai ouvre « Nouveau client » par son paramètre pre, plus par les identifiants de champs", () => {
+  const essai = fs.readFileSync(new URL("../src/gestion/js/views/demandes-essai.mjs", import.meta.url), "utf8");
+  assert.match(essai, /nouveauClientModal\(apres, preremplissage\(d\)\)/);
+  assert.doesNotMatch(essai, /getElementById\("nc-/);
+  const bloc = admin.slice(admin.indexOf("export function nouveauClientModal"), admin.indexOf("export function reprendreClientModal"));
+  for (const champ of ["organisation", "nom", "email"]) assert.match(bloc, new RegExp(`propre\\(pre\\.${champ}, \\d+\\)`), champ);
+  assert.match(bloc, /MODELES\.some\(\(m\) => m\.id === pre\.modele\)/);
+  assert.match(bloc, /LANGUES\.some\(\(l\) => l\.code === pre\.langue\)/);
+});
