@@ -174,6 +174,9 @@ test("décision du 01.12.2026 : qui voit les dollars voit aussi le pourcentage d
 // Garde-fou (orchestration, 02.12.2026) : tout fichier d'une fonction edge qui crée le client du fournisseur d'IA ou lui écrit en direct
 // doit passer par le quota (reserverQuota ou quotaWhatsapp, _socle/quota.js). Un futur lot qui ajoute un appel sans quota fait échouer ce test.
 // Seule exception : agent/boucle.js, qui reçoit le client déjà créé par agent/index.ts et whatsapp/reponse.ts, qui contrôlent avant.
+// Le contrôle est textuel (R399-16) : il repère le client du SDK, un appel direct à l'API, et aussi toute lecture de la clé du fournisseur
+// (ANTHROPIC_API_KEY) ou tout en-tête x-api-key, pour qu'un fetch vers une adresse rangée dans une variable ne passe pas inaperçu. Un
+// détour plus obscur (nom de la clé reconstruit, autre fournisseur) lui échapperait : la relecture reste le second filet.
 test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le quota", () => {
   const racine = new URL("../supabase/functions/", import.meta.url);
   const tous = (dossier) => fs.readdirSync(dossier, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tous(new URL(`${e.name}/`, dossier)) : /\.(ts|js|mjs)$/.test(e.name) ? [new URL(e.name, dossier)] : []));
@@ -184,7 +187,7 @@ test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le
   for (const u of tous(racine)) {
     const nom = u.pathname.slice(racine.pathname.length);
     const code = sansCommentaires(fs.readFileSync(u, "utf8"));
-    const appelle = /new Anthropic\s*\(|\.messages\.(create|stream)\s*\(|api\.anthropic\.com/.test(code);
+    const appelle = /new Anthropic\s*\(|\.messages\.(create|stream)\s*\(|api\.anthropic\.com|ANTHROPIC_API_KEY|x-api-key/i.test(code);
     if (!appelle) continue;
     appelants.push(nom);
     if (RECOIT_LE_CLIENT[nom]) continue;
@@ -195,6 +198,9 @@ test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le
   assert.deepEqual(appelants.sort(), ["agent/boucle.js", "agent/index.ts", "assistant/index.ts", "banque/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts"]);
   // Le témoin : le contrôle reconnaît bien un appel sans quota.
   assert.ok(/new Anthropic\s*\(/.test("const a = new Anthropic({ apiKey })") && !/\b(reserverQuota|quotaWhatsapp)\s*\(/.test("const a = new Anthropic({ apiKey })"));
+  // Le témoin de la mutation de la relecture : un fetch vers une adresse en variable, avec la clé lue dans l'environnement, est repéré.
+  const mutation = 'const u = adresse; await fetch(u, { headers: { "x-api-key": Deno.env.get("ANTHROPIC_API_KEY") } });';
+  assert.ok(/new Anthropic\s*\(|\.messages\.(create|stream)\s*\(|api\.anthropic\.com|ANTHROPIC_API_KEY|x-api-key/i.test(mutation));
 });
 
 test("R399-05 : un compte éditeur sans entreprise règle les quotas sous « Options des organisations »", () => {
@@ -291,7 +297,7 @@ test("R399-15 : hors des fonctions edge, seuls les trois scripts connus appellen
   const racine = new URL("../", import.meta.url);
   const tous = (dossier) => fs.readdirSync(dossier, { withFileTypes: true }).flatMap((e) => (e.name === "node_modules" ? [] : e.isDirectory() ? tous(new URL(`${e.name}/`, dossier)) : /\.(ts|js|mjs)$/.test(e.name) ? [new URL(e.name, dossier)] : []));
   const appelants = [...tous(new URL("scripts/", racine)), ...(fs.existsSync(new URL(".github/", racine)) ? tous(new URL(".github/", racine)) : [])]
-    .filter((u) => /new Anthropic\s*\(|\.messages\.(create|stream)\s*\(|api\.anthropic\.com/.test(fs.readFileSync(u, "utf8")))
+    .filter((u) => /new Anthropic\s*\(|\.messages\.(create|stream)\s*\(|api\.anthropic\.com|ANTHROPIC_API_KEY|x-api-key/i.test(fs.readFileSync(u, "utf8")))
     .map((u) => u.pathname.slice(racine.pathname.length))
     .sort();
   assert.deepEqual(appelants, ["scripts/amelioration-agent/agent.mjs", "scripts/eval-agent/run.mjs", "scripts/eval-assistant/run-eval.mjs"]);
