@@ -242,3 +242,11 @@ test("R399-09 : une agence ne lit ni « Clé API refusée » ni un code d'erreur
   assert.equal(libelleStatut("cle_refusee", true), "Clé API refusée", "l'éditeur garde le libellé précis");
   assert.match(lire("src/gestion/js/views/assistant-suivi.mjs"), /technique: enDollars \}\);/);
 });
+
+test("R399-01 (suite) : chaque journalEnCours reçoit l'organisation d'une conversation qui existe dans sa portée", () => {
+  const r = lire("supabase/functions/whatsapp/reponse.ts");
+  // preparerALaDemande ne connaît que lu.conv : un « conv » nu y serait une ReferenceError à l'exécution.
+  const corps = r.slice(r.indexOf("export async function preparerALaDemande"), r.indexOf("export async function iaOuverte"));
+  assert.match(corps, /journalEnCours\(db, appels, lu\.conv\.organisation_id\)/);
+  assert.doesNotMatch(corps, /[^.]\bconv\.organisation_id/);
+});

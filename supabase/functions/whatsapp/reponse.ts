@@ -178,7 +178,7 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   const t0 = Date.now() + ATTENTE_MS; // pas d'attente ici : tout le temps de la boîte va à la préparation
   const anthropic = new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 });
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-  const j = journalEnCours(db, appels, conv.organisation_id);
+  const j = journalEnCours(db, appels, lu.conv.organisation_id);
   const tache = preparer(db, lu.conv, lu.messages, dernier.id, t0, { anthropic, appels, j, suggestion, defaut }).catch((err) => {
     console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
     return false;
