@@ -318,12 +318,27 @@ const outilsCompte = (apres) => [
 ];
 
 // Ordinateur : barre latérale avec les écrans par section, la recherche et le compte.
-function menu() {
+// Logo de l'entreprise dans la coque : toujours un <img> (caché sans logo), pour que majLogosCoque le remette à jour quand l'adresse
+// signée du Storage arrive après le premier rendu (signerImages, etat.mjs). La coque n'est pas refaite pour autant : l'écran ouvert garde
+// sa saisie.
+const logoCoque = (classe) => {
   const logo = etat.db.reglages.apparence.logo;
+  return h("img", { class: classe, src: logo || null, alt: "", hidden: !logo, "data-logo-coque": true });
+};
+function majLogosCoque() {
+  const logo = etat.db && etat.db.reglages.apparence.logo;
+  for (const img of document.querySelectorAll("img[data-logo-coque]")) {
+    if (logo && img.getAttribute("src") !== logo) img.setAttribute("src", logo);
+    img.hidden = !logo;
+  }
+}
+if (typeof window !== "undefined") window.addEventListener("gestion:images", majLogosCoque);
+
+function menu() {
   return h(
     "nav",
     { class: "menu", "aria-label": tr("Navigation principale") },
-    h("a", { class: "marque", href: "#/" }, logo ? h("img", { src: logo, alt: "" }) : null, h("span", null, tr("Gestion"))),
+    h("a", { class: "marque", href: "#/" }, logoCoque(null), h("span", null, tr("Gestion"))),
     selecteurEntite("menu"),
     h("button", { class: "recherche-bouton", type: "button", onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/")),
     sections(ecrans()),
@@ -333,8 +348,7 @@ function menu() {
 
 // Téléphone : l'entreprise et la recherche en haut, quatre onglets en bas.
 function barreHaut() {
-  const logo = etat.db.reglages.apparence.logo;
-  return h("header", { class: "barre-haut" }, logo ? h("img", { class: "barre-logo", src: logo, alt: "" }) : null, selecteurEntite("haut"), h("button", { class: "bouton-icone lien", type: "button", onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
+  return h("header", { class: "barre-haut" }, logoCoque("barre-logo"), selecteurEntite("haut"), h("button", { class: "bouton-icone lien", type: "button", onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
 }
 
 function barreOnglets() {
@@ -523,14 +537,13 @@ function ouvrirNouveau() {
 // Assistante de Taxi (droit « vouchers.seul ») : un bandeau avec le logo, le choix d'entreprise (elle garde Secret tel quel) et la
 // déconnexion, puis l'écran « Nouveau voucher ». Ni menu, ni onglets, ni recherche, ni bouton « + ».
 function coqueSimple() {
-  const logo = etat.db.reglages.apparence.logo;
   return h(
     "div",
     { class: "coque-simple" },
     h(
       "header",
       { class: "barre-simple" },
-      logo ? h("img", { class: "barre-logo", src: logo, alt: "" }) : null,
+      logoCoque("barre-logo"),
       selecteurEntite("simple"),
       // Mon compte (mot de passe, appareils), dans la langue de l'interface de la personne : l'outil n'a pas d'interface en thaï.
       h("button", { class: "bouton-icone secondaire", type: "button", onclick: () => ouvrirMonCompte(), "aria-label": tr("Mon compte"), title: tr("Mon compte") }, icone("clients", 18)),

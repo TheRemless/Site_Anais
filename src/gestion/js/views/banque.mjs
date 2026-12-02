@@ -13,7 +13,7 @@ import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import {
   STATUTS_MOUVEMENT, TYPES_PART, TYPES_ENTREE, TYPES_SORTIE, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
-  lienSalaire, lotsIaAffiches, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
+  lienSalaire, lotsIaAffiches, restesFiches, lotEpuise, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
 } from "../banque-calc.mjs";
 
 const CSS = "css/banque.css";
@@ -35,6 +35,48 @@ const ERREURS = {
   deja_importe: N_("Ce mois vient d'être importé par quelqu'un d'autre : rechargez."),
 };
 const erreurTexte = (code) => (ERREURS[code] ? tr(ERREURS[code]) : String(code || "").startsWith("pdf_") ? tr("Le PDF n'a pas pu être lu : réessayez ou utilisez l'export Excel.") : tr("Le serveur a refusé la demande ({code}).", { code }));
+
+// Refus de la base (migrations 206 et 213) qu'un geste de cet écran peut rencontrer : marqués ici pour leur traduction, l'écran les
+// passe par tr() (agir). Défaut du 02.12.2026 : « Cette fiche est déjà rapprochée… » s'affichait en français sur l'interface anglaise.
+export const REFUS_BASE = [
+  N_("Cette fiche est déjà rapprochée pour tout son montant"),
+  N_("Cette sorte de rapprochement ne va pas dans le sens du mouvement"),
+  N_("Cette sorte de rapprochement ne prend pas de fiche"),
+  N_("Les parts validées dépassent le montant du mouvement"),
+  N_("Choix vide ou trop long"),
+  N_("Droit « banque.rapprocher » manquant"),
+  N_("Montant manquant"),
+  N_("Parts invalides"),
+  N_("Paiement introuvable"),
+  N_("Mouvement déjà rapproché"),
+  N_("Mouvement introuvable"),
+  N_("Mouvement ignoré : le rouvrir avant de le classer"),
+  N_("Relevé annulé ou remplacé"),
+  N_("Une dépense est une sortie"),
+  N_("Catégorie inconnue"),
+  N_("Question introuvable"),
+  N_("Question déjà répondue ou close"),
+  N_("Réponse vide ou trop longue"),
+];
+
+// Le montant d'une fiche que vise une proposition, comme la base le compte (banque_valider_ligne, migration 206) ; null si l'écran ne
+// la connaît pas (la base reste juge).
+const nombre = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
+function montantFiche(cible, id, depenses) {
+  const b = etat.brut || {};
+  const trouver = (t) => (b[t] || []).find((x) => x.id === id);
+  if (cible === "paiement") return nombre((trouver("paiements") || {}).montant);
+  if (cible === "net") {
+    const n = trouver("reservations_nets") || {};
+    return nombre(n.net_paye) ?? nombre(n.net_prevu);
+  }
+  if (cible === "commission") {
+    const n = trouver("reservations_nets") || {};
+    return nombre(n.commission_recue) ?? nombre(n.commission_prevue);
+  }
+  if (cible === "depense") return nombre(((depenses || []).find((x) => x.id === id) || {}).montant);
+  return null;
+}
 
 const fichierEnBase64 = (f) =>
   new Promise((ok, ko) => {
@@ -83,6 +125,8 @@ export async function vueBanque() {
   // Compte pris par défaut (adresse sans compte, ou compte disparu) : l'adresse le dit aussitôt.
   if (ecran.compteId && params.get("compte") !== ecran.compteId && location.hash.startsWith("#/banque")) changerAdresse();
   const lisible = (texte) => datesLisibles(texte, formatDate);
+  // Ce qui reste à rapprocher des fiches visées par les propositions du mois (restesFiches), recalculé à chaque rendu des mouvements.
+  let restes = new Map();
 
   async function charger() {
     if (!ecran.compteId) return;
@@ -98,7 +142,8 @@ export async function vueBanque() {
       if (succes) toast(typeof succes === "function" ? succes(r) : succes);
       await charger();
     } catch (err) {
-      toast(err.message || String(err), true);
+      // Les refus de la base arrivent en français (migration 206) : traduits s'ils sont connus du dictionnaire (REFUS_BASE).
+      toast(tr(err.message || String(err)), true);
     } finally {
       ecran.occupe = false;
       rendre();
@@ -183,6 +228,7 @@ export async function vueBanque() {
   function ongletMouvements() {
     const parMvt = propositionsParMouvement(ecran.d.rapprochements);
     const valides = validesParMouvement(ecran.d.rapprochements);
+    restes = restesFiches(ecran.d.rapprochements, (cible, id) => montantFiche(cible, id, ecran.d.depenses));
     const n = compteParStatut(ecran.d.mouvements);
     const filtre = ecran.filtre === "a_traiter" ? "tous" : ecran.filtre;
     const filtres = puces({
@@ -211,9 +257,9 @@ export async function vueBanque() {
     // Un singulier sans nombre (« Valider la proposition choisie ») : pluriel() y collerait « 1 » devant.
     const nombreOuUn = (n, un, plusieurs) => (n === 1 ? tr(un) : tr(plusieurs, { n }));
     function barreLot(liste) {
-      const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))));
+      const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))), 80, restes);
       // Un mouvement dont une proposition est déjà cochée garde le choix de la personne.
-      const ia = lotsIaAffiches(parMvt, liste.filter((m) => !(parMvt.get(m.id) || []).some((p) => ecran.choisis.has(p.lot))));
+      const ia = lotsIaAffiches(parMvt, liste.filter((m) => !(parMvt.get(m.id) || []).some((p) => ecran.choisis.has(p.lot))), restes);
       if (!ecrit || !(surs.length || ecran.choisis.size || ia.length)) return null;
       return h("div", { class: "banque-lot", role: "region", "aria-label": tr("Validation en lot") },
         ecran.choisis.size
@@ -278,7 +324,9 @@ export async function vueBanque() {
   function blocProposition(m, p, rang) {
     const origine = { regle: tr("Règle"), contrepartie: tr("Compte connu"), ia: tr("IA"), personne: tr("Saisie") }[p.origine] || p.origine;
     const agit = ecrit && !m.masque;
-    const coche = agit ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
+    // La fiche visée est déjà rapprochée pour tout son montant (défaut du 02.12.2026) : ni coche ni « Valider », la proposition le dit.
+    const epuise = lotEpuise(p, restes);
+    const coche = agit && !epuise ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
       // Une seule proposition cochée par mouvement : deux lots du même mouvement dépasseraient son montant.
       if (e.target.checked) {
         for (const autre of propositionsParMouvement(ecran.d.rapprochements).get(m.id) || []) ecran.choisis.delete(autre.lot);
@@ -292,9 +340,10 @@ export async function vueBanque() {
       h("div", { class: "banque-proposition-tete" }, coche, h("span", { class: "banque-origine" }, origine), p.confiance !== null && p.confiance !== undefined ? h("span", { class: `banque-confiance${p.confiance >= 80 ? " forte" : ""}` }, tr("confiance {n} %", { n: p.confiance })) : null),
       h("ul", null, p.parts.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       p.raison ? h("p", { class: "banque-raison" }, lisible(p.raison)) : null,
+      epuise ? h("p", { class: "banque-epuise", role: "note" }, icone("alerte", 16), tr("Fiche déjà rapprochée pour tout son montant : refusez cette proposition, puis expliquez le mouvement autrement.")) : null,
       agit
         ? h("div", { class: "banque-mvt-actions" },
-          h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
+          epuise ? null : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
           h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")),
           rang === 0 ? h("button", { type: "button", class: "lien", onclick: () => fenetreClasser(m) }, tr("Expliquer autrement")) : null)
         : null

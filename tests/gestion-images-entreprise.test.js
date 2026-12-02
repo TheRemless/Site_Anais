@@ -150,5 +150,7 @@ test("R395-07 : l'ouverture n'attend pas la signature des images (repli d'abord,
   const corps = src.slice(src.indexOf("export async function recharger()"), src.indexOf("\n}\n", src.indexOf("export async function recharger()")));
   assert.ok(corps.includes("signerImages()"), "recharger signe les images");
   assert.ok(!/await\s+signerImages\(/.test(corps), "sans attendre le réseau");
-  assert.match(corps, /signerImages\(\)\.then\(\(signees\) => signees && etat\.entiteId && rebatir\(\)\)/);
+  // Depuis le 02.12.2026, apresSignature refait etat.db puis prévient la coque (tests/gestion-logo-coque.test.js).
+  assert.match(corps, /signerImages\(\)\.then\(apresSignature\)/);
+  assert.match(src, /const apresSignature = \(signees\) => signees && etat\.entiteId && \(rebatir\(\)/);
 });
