@@ -96,7 +96,7 @@ test("voucher français : les cas de Zwald en français, mot à mot", () => {
   const booking = texte(fr["taxi-booking-aller-retour"].html);
   for (const attendu of ["CONFIRMATION", "DE RÉSERVATION", "PRISE EN CHARGE ET RETOUR", "8 h", "environ 3 heures", "2 adultes, 1 enfant, 1 bébé", "3'600 THB (tous frais compris)", "L'équipe TAXI EXEMPLE", "CONTACT :"]) assert.ok(booking.includes(attendu), `manque : ${attendu}\n${booking}`);
   const direct = texte(fr["secret-booking-direct-sur-place"].html);
-  assert.ok(direct.includes("Le transfert se règle en espèces à votre chauffeur"), direct);
+  assert.ok(direct.includes("Le transfert se règle en espèces directement à votre chauffeur"), direct);
   assert.ok(direct.includes("1 siège bébé"), direct);
   const acompte = texte(fr["taxi-booking-acompte"].html);
   assert.ok(acompte.includes("DÉJÀ PAYÉ") && acompte.includes("RESTE À PAYER"), acompte);
@@ -269,7 +269,7 @@ test("règle des faits : aucun délai, heure, durée ni montant dans la table fr
 });
 
 test("R447-07 : le français livré reprend les propositions de la relecture", () => {
-  const attendu = { titre_bateau: "Voucher d'excursion en bateau", titre_transfert: "Voucher de transfert", titre_activite: "Voucher d'activité ou d'excursion", titre_location: "Voucher de location", titre_billet: "Voucher de traversée en bateau", prise: "Prise du véhicule", retour: "Retour du véhicule", sur_place_bateau: "À payer au quai ou auprès du prestataire", b_contact: "CONTACT :", bs_assistance: "En cas de changement urgent ou de retard de vol, écrivez-nous tout de suite sur WhatsApp.", bs_rencontre: "Votre chauffeur vous attendra dans la zone prévue, avec une pancarte à votre nom." };
+  const attendu = { titre_bateau: "Voucher d'excursion en bateau", titre_transfert: "Voucher de transfert", titre_activite: "Voucher d'activité ou d'excursion", titre_location: "Voucher de location", titre_billet: "Voucher de traversée en bateau", prise: "Prise du véhicule", retour: "Retour du véhicule", sur_place_bateau: "À payer au quai ou auprès du prestataire", b_contact: "CONTACT :", bs_assistance: "En cas de changement urgent ou de retard de vol, écrivez-nous tout de suite sur WhatsApp.", bs_rencontre: "Votre chauffeur vous attendra au point de rendez-vous prévu, avec une pancarte à votre nom." };
   for (const [k, v] of Object.entries(attendu)) assert.equal(TABLES.fr[k], v, k);
   for (const [k, v] of Object.entries(TABLES.fr)) {
     assert.ok(!/, et /.test(v) && !/ [–—-] /.test(v), `${k} : style`);
@@ -493,4 +493,12 @@ test("« Renvoyer avec les textes à jour » : proposé seulement quand les text
   assert.match(texte(instantane([[cas[0], apres, { ...r, details: { ...r.details, ...retire } }, type, prestation, cas[5], null]])[cas[0]].html), /Island Tour Voucher/);
   assert.match(texte(instantane([[cas[0], apres, { ...r, details: { ...r.details, ...memes } }, type, prestation, cas[5], null]])[cas[0]].html), /Boat Tour Voucher/, "sans le geste, le voucher envoyé garde ses textes");
   assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /const \{ textes, \.\.\.valeurs \} = fige\.valeurs;/, "ne retire que les textes figés");
+});
+
+test("retouches du français validées : « Voici votre voucher », « Voici votre confirmation », point de rendez-vous prévu, directement au chauffeur, remerciement de Taxi", () => {
+  assert.match(TABLES.fr.message_voucher, /Voici votre voucher\. Gardez-le/);
+  assert.match(TABLES.fr.message_booking, /Voici votre confirmation\. Montrez-la/);
+  assert.ok(!/pièce jointe/.test(TABLES.fr.message_voucher + TABLES.fr.message_booking));
+  assert.equal(TABLES.fr.bs_paiement, "Le transfert se règle en espèces directement à votre chauffeur, à l'arrivée ou à la prise en charge.");
+  assert.equal(TABLES.fr.b_merci, "Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination, en sécurité et confortablement. 🚐✨");
 });

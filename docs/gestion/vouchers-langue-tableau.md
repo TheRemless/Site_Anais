@@ -155,7 +155,7 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | b_paiement_paye | Your transfer is fully paid: nothing to pay to the driver. | Votre transfert est payé en totalité. Rien à régler au chauffeur. |
 | b_attente | Your driver will be waiting for you at the meeting point. | Votre chauffeur vous attendra au point de rendez-vous. |
 | b_changement | If your plan changes, please let us know as soon as possible. | Si votre programme change, merci de nous prévenir dès que possible. |
-| b_merci | Thank you for choosing {ENTREPRISE}, we look forward to driving you to your destination! | Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination. |
+| b_merci | Thank you for choosing {ENTREPRISE}, we look forward to driving you to your destination! | Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination, en sécurité et confortablement. 🚐✨ |
 | b_salutation | Kind regards, | Cordialement, |
 | b_signature | {ENTREPRISE} Team | L'équipe {ENTREPRISE} |
 | m_paiement | Payment will be collected in cash directly by the driver. | Le paiement se fait en espèces, directement auprès du chauffeur. |
@@ -166,9 +166,9 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 |---|---|---|
 | bs_intro | We’re happy to confirm your transport reservation details: | Nous avons le plaisir de confirmer votre réservation de transport : |
 | bs_info | IMPORTANT INFORMATION & PAYMENT: | INFORMATIONS IMPORTANTES ET PAIEMENT : |
-| bs_paiement | Payment: To be paid directly in cash to your driver upon arrival/pickup. | Le transfert se règle en espèces à votre chauffeur, à l'arrivée ou à la prise en charge. |
+| bs_paiement | Payment: To be paid directly in cash to your driver upon arrival/pickup. | Le transfert se règle en espèces directement à votre chauffeur, à l'arrivée ou à la prise en charge. |
 | bs_paiement_paye | Payment: fully paid, nothing to pay to your driver. | Votre transfert est payé en totalité. Rien à régler au chauffeur. |
-| bs_rencontre | Meeting Point: Your assigned driver will be holding a sign with your name at the designated meeting area. | Votre chauffeur vous attendra dans la zone prévue, avec une pancarte à votre nom. |
+| bs_rencontre | Meeting Point: Your assigned driver will be holding a sign with your name at the designated meeting area. | Votre chauffeur vous attendra au point de rendez-vous prévu, avec une pancarte à votre nom. |
 | bs_assistance | Assistance: For any urgent changes or flight delays, please contact us immediately on WhatsApp. | En cas de changement urgent ou de retard de vol, écrivez-nous tout de suite sur WhatsApp. |
 | bs_merci | Thank you for booking with {ENTREPRISE}!<br>We wish you a pleasant journey. ✨ | Merci d'avoir réservé avec {ENTREPRISE}.<br>Nous vous souhaitons un agréable voyage. ✨ |
 | bs_signature | {ENTREPRISE} Team | L'équipe {ENTREPRISE} |
@@ -196,8 +196,8 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | msg_jour_bateau | trip | excursion |
 | msg_jour_transfert | transfer | transfert |
 | msg_jour_activite | activity | activité |
-| message_voucher | Thank you for booking with {entreprise}. ✨<br><br>Please find your voucher attached and keep it on your phone for the day of your {jour}.<br>Let us know if everything is correct.<br><br>{pickup}<br><br>If anything changes, please let us know as soon as possible.<br><br>Have a nice day ☀️<br>{entreprise} 🌴 | Merci d'avoir réservé avec {entreprise}. ✨<br><br>Votre voucher est en pièce jointe. Gardez-le sur votre téléphone pour le jour de votre {jour}.<br>Dites-nous si tout est correct.<br><br>{pickup}<br><br>En cas de changement, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{entreprise} 🌴 |
-| message_booking | Thank you for choosing {ENTREPRISE}. ✨<br><br>Please see the attached confirmation and show it to the driver at pick-up.<br>Let us know if everything is correct<br><br>{paiement}<br><br>If you have any changes, please inform us as soon as possible.<br><br>Have a nice day ☀️<br>{ENTREPRISE} 🌴 | Merci d'avoir choisi {ENTREPRISE}. ✨<br><br>Votre confirmation est en pièce jointe. Montrez-la au chauffeur à la prise en charge.<br>Dites-nous si tout est correct.<br><br>{paiement}<br><br>En cas de changement, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{ENTREPRISE} 🌴 |
+| message_voucher | Thank you for booking with {entreprise}. ✨<br><br>Please find your voucher attached and keep it on your phone for the day of your {jour}.<br>Let us know if everything is correct.<br><br>{pickup}<br><br>If anything changes, please let us know as soon as possible.<br><br>Have a nice day ☀️<br>{entreprise} 🌴 | Merci d'avoir réservé avec {entreprise}. ✨<br><br>Voici votre voucher. Gardez-le sur votre téléphone pour le jour de votre {jour}.<br>Dites-nous si tout est correct.<br><br>{pickup}<br><br>En cas de changement, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{entreprise} 🌴 |
+| message_booking | Thank you for choosing {ENTREPRISE}. ✨<br><br>Please see the attached confirmation and show it to the driver at pick-up.<br>Let us know if everything is correct<br><br>{paiement}<br><br>If you have any changes, please inform us as soon as possible.<br><br>Have a nice day ☀️<br>{ENTREPRISE} 🌴 | Merci d'avoir choisi {ENTREPRISE}. ✨<br><br>Voici votre confirmation. Montrez-la au chauffeur à la prise en charge.<br>Dites-nous si tout est correct.<br><br>{paiement}<br><br>En cas de changement, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{ENTREPRISE} 🌴 |
 | fichier_voucher | Voucher | Voucher |
 | fichier_booking | Booking confirmation | Confirmation de réservation |
 | fichier_vouchers | Vouchers | Vouchers |
