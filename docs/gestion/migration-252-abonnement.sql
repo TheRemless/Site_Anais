@@ -6,7 +6,7 @@
 --   * editeur_changer_statut, editeur_retablir : les gestes de l'éditeur sur une agence ;
 --   * editeur_regler_abonnement, editeur_abonnement_defauts : la formule et les durées ;
 --   * editeur_noter_encaissement, editeur_annuler_encaissement : un encaissement ne s'efface pas, il s'annule avec sa raison. Il peut être
---     partiel (aucune échéance avancée), dans une autre devise, ou négatif (remboursement) ;
+--     partiel (aucune échéance avancée), dans une autre devise, ou négatif (remboursement, qui ne pose jamais d'échéance) ;
 --   * mon_abonnement : l'agence lit son statut, ses dates et ce qui se passe ensuite. Sa formule, son montant et ses règlements sont pour son
 --     administration. Elle répond aussi à une agence suspendue.
 -- Toutes les fonctions editeur_* refusent tout compte qui n'est pas éditeur (est_plateforme).
@@ -167,6 +167,7 @@ begin
   if v_deja = p_org then return v_statut; end if;
   if v_deja is not null then raise exception 'Identifiant déjà pris' using errcode = '23505'; end if;
   if v_recu is null or v_recu > v_jour + 1 then raise exception 'La date de réception ne peut pas être dans le futur.' using errcode = '22023'; end if;
+  if v_echeance is not null and (p_encaissement ->> 'montant')::numeric < 0 then raise exception 'Un remboursement ne change pas l''échéance : videz-la.' using errcode = '22023'; end if;
   if v_echeance > v_jour + 1100 then raise exception 'Choisissez une date à partir d''aujourd''hui, dans les trois ans.' using errcode = '22023'; end if;
   select prochaine_echeance into v_avant from abonnements_organisation where organisation_id = p_org;
   insert into abonnements_encaissements (id, organisation_id, recu_le, montant, devise, moyen, reference, echeance, echeance_avant, cree_par, cree_par_nom)

@@ -360,6 +360,14 @@ function noterEncaissement(f, b, relire) {
     reference: h("input", { id: "enc-reference", type: "text", maxlength: 120, autocomplete: "off" }),
     echeance: h("input", { id: "enc-echeance", type: "date", min: f.jour, value: echeanceSuivante(base, b.periode) || "" }),
   };
+  // Un montant négatif est un remboursement : l'échéance se vide, et revient si le montant redevient positif.
+  let gardee = "";
+  champs.montant.addEventListener("input", () => {
+    const rembourse = /^\s*[-−]/.test(champs.montant.value);
+    if (rembourse && !champs.echeance.disabled) (gardee = champs.echeance.value), (champs.echeance.value = "");
+    if (!rembourse && champs.echeance.disabled) champs.echeance.value = gardee;
+    champs.echeance.disabled = rembourse;
+  });
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const bouton = h("button", { type: "submit", class: "principal" }, tr("Noter l'encaissement"));
   const rouvre = ["essai", "impaye", "lecture_seule"].includes(f.statut);
@@ -381,7 +389,7 @@ function noterEncaissement(f, b, relire) {
       h("div", { class: "agences-grille" }, champ(tr("Reçu le"), champs.recu_le), champ(tr("Moyen"), champs.moyen), champ(tr("Montant reçu"), champs.montant), champ(tr("Devise"), champs.devise), champ(tr("Référence"), champs.reference), champ(tr("Échéance suivante"), champs.echeance)),
       h("datalist", { id: "enc-moyens" }, [tr("Virement"), tr("Carte"), tr("Espèces")].map((v) => h("option", { value: v }))),
       h("p", { class: "aide" }, rouvre ? tr("Avec une échéance à venir, l'agence passe en abonnement actif et tout se rouvre chez elle.") : f.statut === "suspendu" ? tr("L'agence reste suspendue : « Rétablir l'accès » la rouvre.") : tr("L'échéance suivante remplace l'actuelle.")),
-      h("p", { class: "aide" }, tr("Règlement partiel ou remboursement : videz l'échéance suivante, elle ne bougera pas.")),
+      h("p", { class: "aide" }, tr("Règlement partiel : videz l'échéance suivante, elle ne bougera pas. Un remboursement ne la change jamais.")),
       erreur,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
     )

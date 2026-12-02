@@ -138,6 +138,7 @@ export function encaissementDepuisFormulaire({ recu_le, montant, devise, moyen, 
   if (!String(montant || "").trim() || !Number.isFinite(n) || n === 0) return { erreur: N_("Écrivez le montant reçu. Un remboursement s'écrit en négatif."), champ: "montant" };
   if (!/^[A-Za-z]{3}$/.test(String(devise || "").trim())) return { erreur: N_("Écrivez la devise en trois lettres, par exemple EUR."), champ: "devise" };
   if (!String(moyen || "").trim()) return { erreur: N_("Dites comment le règlement est arrivé."), champ: "moyen" };
+  if (n < 0 && lue(echeance)) return { erreur: N_("Un remboursement ne change pas l'échéance : videz-la."), champ: "echeance" };
   if (lue(echeance) && joursEntre(jour, echeance) < 0) return { erreur: N_("Cette échéance est déjà passée : l'agence resterait en impayé."), champ: "echeance" };
   return { valeurs: { recu_le: lue(recu_le), montant: Math.round(n * 100) / 100, devise: String(devise).trim().toUpperCase(), moyen: String(moyen).trim().slice(0, 60), reference: String(reference || "").trim().slice(0, 120), echeance: lue(echeance) } };
 }

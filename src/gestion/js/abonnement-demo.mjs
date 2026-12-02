@@ -179,6 +179,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
       editeur();
       const a = trouver(orgId), b = a.abonnement;
       if (a.encaissements.some((x) => x.id === id)) return a.statut;
+      if (e.montant < 0 && e.echeance) throw new Error(tr("Un remboursement ne change pas l'échéance : videz-la."));
       a.encaissements.unshift({ id, ...e, echeance_avant: e.echeance ? b.prochaine_echeance : null, cree_le: new Date().toISOString(), cree_par_nom: utilisateur().nom, annule_le: null, annule_motif: null });
       noter(a, "encaissement", { details: { id, montant: e.montant, devise: e.devise, echeance: e.echeance } });
       if (e.echeance) {

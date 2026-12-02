@@ -454,6 +454,10 @@ console.log("== 6. Dates, fuseaux, avis ==");
   ok((await noter({ montant: 3 }, "22222222-0000-4000-8000-000000000001")).r[0].s === "impaye" && (await abo(A)).pe === avantPartiel, "un encaissement partiel, sans échéance, ne rouvre rien et ne bouge pas la date");
   ok((await noter({ montant: 7, devise: "chf", echeance: await jour(A, 20) }, "22222222-0000-4000-8000-000000000002")).r[0].s === "actif", "le reste, dans une autre devise, avec l'échéance suivante : actif");
   ok((await noter({ montant: -2 }, "22222222-0000-4000-8000-000000000003")).ok, "un remboursement se note en négatif");
+  {
+    const avant = (await abo(A)).pe, r = await noter({ montant: -100, echeance: await jour(A, 200) }, "22222222-0000-4000-8000-000000000007");
+    ok(!r.ok && /remboursement/.test(r.err) && (await abo(A)).pe === avant, "un remboursement ne pose jamais d'échéance");
+  }
   ok(!(await noter({ montant: 0 }, "22222222-0000-4000-8000-000000000004")).ok && !(await noter({ montant: 5, recu_le: "2099-01-01" }, "22222222-0000-4000-8000-000000000005")).ok && !(await noter({ montant: 5, moyen: " " }, "22222222-0000-4000-8000-000000000006")).ok, "montant nul, date future et moyen vide sont refusés");
   const annuler = (id, motif) => comme(editeur, "select editeur_annuler_encaissement($1, $2)::text e", { params: [id, motif], garder: true });
   ok(!(await annuler("22222222-0000-4000-8000-000000000002", " ")).ok, "annuler demande une raison");
