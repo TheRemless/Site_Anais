@@ -96,6 +96,18 @@ export function depasseLimiteDuJour(place, appelsDuJour, limite) {
   return (Number(appelsDuJour) || 0) + autres >= Number(limite);
 }
 
+// R399-11 : la passe des alertes (fonction rappels) relit toutes les organisations ; un refus répété ne la relance pas à chaque clic.
+// Vrai au plus une fois par minute et par organisation dans cette instance de fonction (les clés d'assistant_alertes gardent déjà
+// l'alerte d'un doublon ; ceci épargne la passe elle-même).
+const dernieresAlertes = new Map();
+export function alerteAPropos(org, { maintenant = Date.now(), delai = 60_000 } = {}) {
+  const cle = org || "";
+  const derniere = dernieresAlertes.get(cle);
+  if (derniere !== undefined && maintenant - derniere < delai) return false;
+  dernieresAlertes.set(cle, maintenant);
+  return true;
+}
+
 // Rend une réservation sans appel (refus d'une autre limite, panne avant le modèle). Sans effet si elle est déjà partie.
 export async function libererQuota(db, reservation) {
   if (!reservation || typeof reservation !== "string") return;

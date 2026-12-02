@@ -262,3 +262,14 @@ test("R399-10 : aucune place sans appel ne reste 10 minutes (clé absente, tri o
   assert.equal((s.match(/\.catch\(async \(err\) => \{\n\s+await libererQuota\(db, place\);\n\s+throw err;/g) || []).length, 2);
   assert.match(s, /if \(!reserve \|\| !reserve\.length\) return void \(await libererQuota\(db, place\)\);/);
 });
+
+test("R399-11 : la passe des alertes n'est relancée qu'une fois par minute et par organisation", async () => {
+  const { alerteAPropos } = await import("../supabase/functions/_socle/quota.js");
+  assert.equal(alerteAPropos("org-essai-11", { maintenant: 1_000 }), true);
+  assert.equal(alerteAPropos("org-essai-11", { maintenant: 30_000 }), false);
+  assert.equal(alerteAPropos("autre-essai-11", { maintenant: 30_000 }), true, "une autre organisation n'attend pas");
+  assert.equal(alerteAPropos("org-essai-11", { maintenant: 61_001 }), true);
+  const agent = lire("supabase/functions/agent/index.ts");
+  assert.equal((agent.match(/alerteAPropos\(optionAssistant\.organisation\)\) alerterEnFond\(\{\}\)/g) || []).length, 3);
+  assert.match(agent, /if \(statut === "credit_epuise"\) alerterEnFond\(\{ credit_epuise: true \}\);/, "le crédit épuisé part toujours");
+});

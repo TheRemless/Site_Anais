@@ -50,7 +50,7 @@ import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBan
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
 import { lireEstimation, parametresEstimation } from "./estimation.js";
 import { estCreditEpuise, etatBudget } from "../assistant/budget.js";
-import { depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
+import { alerteAPropos, depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { blocApporteur, contactApporteur, infoApporteur, nomsABloquer } from "./apporteur.js";
 import { dernierPrixAccepte, discussionPleine, resumeReport } from "./discussion-pleine.js";
 import { MESSAGES_MAX as MESSAGES_MAX_WA, MODES_DEMANDE as MODES_WA, QUESTION_MAX as QUESTION_MAX_WA, cartesRefuseesAutreEntreprise, conversationDansEntreprise, mediasAJoindre, texteDepuisWhatsApp, titreWhatsApp } from "./whatsapp.js";
@@ -237,7 +237,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (!acces.ok) return json({ erreur: acces.erreur, ...(acces.manque ? { manque: acces.manque } : {}), ...(acces.limite ? { limite: acces.limite } : {}) }, acces.statut);
   // Le mois déjà épuisé (ou aucun quota réglé) : refus avant toute écriture ; l'alerte part (une fois par mois) si aucun échange ne l'a envoyée.
   if (quota && (!quota.regle || Number(quota.cout) >= Number(quota.plafond))) {
-    if (quota.regle) alerterEnFond({});
+    if (quota.regle && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
     const refus = refusQuota({ ...quota, raison: quota.regle ? "quota_atteint" : "quota_non_regle" });
     return json(refus.corps, refus.statut);
   }
@@ -1364,7 +1364,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     const { error: errJ } = await admin.from("assistant_journal").insert(ligne);
     if (errJ) console.error("journal de l'agent non écrit :", errJ.message);
     // Seuil d'alerte passé avec cet échange (ou crédit épuisé) : la fonction « rappels » prévient, une fois par alerte, en tâche de fond.
-    if (statut === "credit_epuise" || etatBudget({ cout: (Number(place.cout) || 0) + (Number(ligne.cout_estime_usd) || 0), plafond: Number(place.plafond), seuil: Number(place.seuil) || undefined }).alerte) alerterEnFond(statut === "credit_epuise" ? { credit_epuise: true } : {});
+    if (statut === "credit_epuise") alerterEnFond({ credit_epuise: true });
+    else if (etatBudget({ cout: (Number(place.cout) || 0) + (Number(ligne.cout_estime_usd) || 0), plafond: Number(place.plafond), seuil: Number(place.seuil) || undefined }).alerte && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
     // Le coût et le modèle ne partent à l'écran que dans une organisation qui voit ses dollars (lot L9).
     await envoyer({ t: "fin", statut, ...(place.dollars === true ? { cout_usd: ligne.cout_estime_usd, modele: ligne.modele } : {}) });
   };
@@ -1375,7 +1376,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Refusée (vingt échanges au bord du plafond : un seul passe) : la conversation est rendue, rien n'est journalisé.
   const place = await reserverQuota(admin, { org: optionAssistant.organisation, famille: "agent", userId });
   if (!place.ok) {
-    if (place.raison === "quota_atteint") alerterEnFond({});
+    if (place.raison === "quota_atteint" && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
     const refus = refusQuota(place);
     return repondre(refus.corps, refus.statut);
   }
