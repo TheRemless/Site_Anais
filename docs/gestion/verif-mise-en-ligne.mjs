@@ -12,13 +12,8 @@ const MEL = "migration-257-mise-en-ligne.sql";
 const RETOUR = "retour-257-mise-en-ligne.sql";
 // Toutes les migrations du dépôt par le chargeur partagé. Tant qu'il n'est pas dans cette branche (PR 420), la 257 seule : elle ne dépend de rien.
 let migrations = null;
-// Un essai de retour se déclare au chargeur : la base y est défaite exprès (garde d'ordre, PR 448).
-let horsEtatFinal = () => {};
-try {
-  const chargeur = await import(new URL("verif-migrations.mjs", import.meta.url).href);
-  migrations = chargeur.migrations();
-  if (chargeur.horsEtatFinal) horsEtatFinal = chargeur.horsEtatFinal;
-}
+// Pas de horsEtatFinal pour l'essai de retour : la 257 vit hors de « public », la garde d'ordre ne voit donc aucune base défaite.
+try { migrations = (await import(new URL("verif-migrations.mjs", import.meta.url).href)).migrations(); }
 catch (err) { if (err.code !== "ERR_MODULE_NOT_FOUND") throw err; }
 const harnais = `
 create role anon; create role authenticated; create role service_role bypassrls;
@@ -81,7 +76,6 @@ const s = await exporter(async (texte) => q(texte), { projet: "essai" });
 ok(!Object.keys(s.tables).some((t) => t.startsWith("mise_en_ligne.")), "la sauvegarde du Mac ne l'emporte pas");
 if (migrations) ok(!(await q("select count(*)::int n from sauvegarde_tables() where table_schema = 'mise_en_ligne'"))[0].n, "celle de la nuit non plus (sauvegarde_tables)");
 
-horsEtatFinal("retour arrière et rejeu de la migration 257", 2);
 await refuse(`${lire(RETOUR)}`, "le retour se refuse pendant une mise en ligne");
 await db.exec("rollback");
 await db.exec("delete from mise_en_ligne.verrou");
