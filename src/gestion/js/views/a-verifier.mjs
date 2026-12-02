@@ -7,6 +7,7 @@ import { aVerifier, CONTROLES, reglageAVerifier } from "../a-verifier-calc.mjs";
 import { vide } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { saisieRapideNet, reservationParId } from "./saisie-net.mjs";
+import { boutonsUnite } from "./unite-tarif.mjs";
 
 // Contrôles dont chaque ligne se complète sur place, un champ puis Enregistrer (Jérémy, 17.11.2026).
 const SAISIE_RAPIDE = new Set(["services_sans_net", "services_sans_commission"]);
@@ -121,7 +122,7 @@ export async function vueAVerifier() {
               { class: "controle", open: controles.length <= 3 || ouverts.has(c.cle), ontoggle: (e) => (e.target.open ? ouverts.add(c.cle) : ouverts.delete(c.cle)) },
               h("summary", null, h("strong", null, tr(titre)), " ", h("span", { class: "tag" }, String(c.elements.length)), c.aRelire ? h("span", { class: "tag" }, tr("à relire")) : null),
               h("p", { class: "aide" }, tr(aide)),
-              h("ul", { class: "cartes" }, c.elements.slice(0, regle.lignes_max).map((e) => h("li", { class: "carte" }, h("a", { class: "carte-lien", href: e.lien }, h("span", { class: "carte-titre" }, e.texte), e.detail ? h("span", { class: "carte-sous" }, e.detail) : null), SAISIE_RAPIDE.has(c.cle) ? ((r) => (r ? saisieRapideNet(r, { apres: rafraichir }) : null))(reservationParId(e.id)) : null))),
+              h("ul", { class: "cartes" }, c.elements.slice(0, regle.lignes_max).map((e) => h("li", { class: "carte", style: c.cle === "prestations_sans_unite" ? "flex-wrap: wrap" : null }, h("a", { class: "carte-lien", href: e.lien }, h("span", { class: "carte-titre" }, e.texte), e.detail ? h("span", { class: "carte-sous" }, e.detail) : null), SAISIE_RAPIDE.has(c.cle) ? ((r) => (r ? saisieRapideNet(r, { apres: rafraichir }) : null))(reservationParId(e.id)) : c.cle === "prestations_sans_unite" ? boutonsUnite({ id: e.id, libelle: e.texte }, rafraichir, { style: "flex: 1 1 100%; margin: 0; padding: 0 16px 12px" }) : null))),
               c.elements.length > regle.lignes_max ? h("p", { class: "aide" }, tr("Les {max} premiers sont affichés ({n} au total).", { max: regle.lignes_max, n: c.elements.length })) : null
             );
           })

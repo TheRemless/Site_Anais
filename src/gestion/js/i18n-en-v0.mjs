@@ -29,6 +29,11 @@ export const EN_V0 = {
   "Par groupe, le prix compte une seule fois. Regardez ces lignes dans le tableau avant d'importer.": "Per group, the price counts once. Check these lines in the table before importing.",
   "Tarifs sans unité": "Rates without a unit",
   "Leur prix compte une seule fois, même pour quatre personnes. Ouvrez le tarif et choisissez « par personne », « par groupe » ou une autre unité.": "Their price counts once, even for four people. Open the rate and choose “per person”, “per group” or another unit.",
+  "Choisissez d'abord si le prix est par personne, par groupe ou autre : rien n'est supposé.": "First choose whether the price is per person, per group or other: nothing is assumed.",
+  "Ce tarif n'a pas d'unité : son prix compte une seule fois pour {n} personnes. Choisissez son unité.": "This rate has no unit: its price counts once for {n} people. Choose its unit.",
+  "Ce tarif n'a pas d'unité : son prix compte une seule fois. Choisissez son unité.": "This rate has no unit: its price counts once. Choose its unit.",
+  "{nom} : prix {unite}.": "{nom}: price {unite}.",
+  "Unité du prix de {nom}": "Price unit of {nom}",
   "unité": "unit",
   "1 {devise} en {autre}": "1 {devise} in {autre}",
 };

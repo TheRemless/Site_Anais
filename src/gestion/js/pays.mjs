@@ -99,12 +99,16 @@ export function nombreDuContexte(n, ctx) {
   return f.formatToParts(v).map((p) => (p.type === "group" ? "'" : p.type === "decimal" ? "." : p.value)).join("");
 }
 // `apres` : la devise après le nombre sous ce même format (« 2'500 THB », Booking confirmation et phrases des conditions).
-export function montantDuContexte(n, devise, ctx, { apres = false } = {}) {
+// `centimes` : sur un document, toujours les centimes (« 3 200,00 € », « USD 130.00 ») : deux décimales disent à tout lecteur lequel des deux
+// signes sépare les milliers, dans sa langue ou non. Pas pour les monnaies qui n'en ont plus l'usage. Sous le format suisse, l'apostrophe le dit
+// déjà et les documents en usage ne changent pas.
+const SANS_CENTIMES = new Set(["JPY", "VND", "IDR", "KHR", "KRW", "CLP", "ISK", "XPF", "XOF", "XAF", "LAK", "MMK", "HUF", "TWD"]);
+export function montantDuContexte(n, devise, ctx, { apres = false, centimes = false } = {}) {
   const v = Math.round(Number(n) * 100) / 100;
   const code = String(devise || "").trim().toUpperCase();
   if (suisse(ctx.locale)) return apres ? `${nombreDuContexte(v, ctx)} ${devise || ""}`.trim() : `${devise || ""} ${nombreDuContexte(v, ctx)}`;
   if (!/^[A-Z]{3}$/.test(code)) return [devise, nombreDuContexte(v, ctx)].filter(Boolean).join(" ");
-  return sansPoint(formateur(ctx.locale, Number.isInteger(v) ? 0 : 2, code).formatToParts(v));
+  return sansPoint(formateur(ctx.locale, Number.isInteger(v) && !(centimes && !SANS_CENTIMES.has(code)) ? 0 : 2, code).formatToParts(v));
 }
 
 // ---- Écrire une date -----------------------------------------------------------------------------------------------------------------

@@ -62,6 +62,9 @@ export const prefixeProgramme = (libelle) => {
 // Une ligne de supplément (« par personne supplémentaire ») se reconnaît à son drapeau `supplement`, ou à son unité écrite dans l'intro (l'intro est vidée quand la ligne
 // entre dans une facture : le drapeau seul survit).
 export const estLigneSupplement = (l) => !!l && (l.supplement === true || /suppl[ée]mentaire|extra person/i.test(l.intro || ""));
+// Un tarif vendu par personne, en général, et sans unité : son prix compterait une fois pour tout le monde (V-12). Une location, un transfert ou un
+// frais comptent une fois sans que ce soit une erreur.
+export const uniteManquante = (x) => !!x && !x.unite && !x.sur_place && Number(x.prix_vente) > 0 && ["excursion", "activite", "autre"].includes(x.famille || "autre");
 export const libelleUnite = (code, en = langueActive() === "en") => (UNITES[code] || UNITES[""])[en ? 1 : 0];
 
 // La période d'un trajet quand elle couvre tout le contrat : rien à afficher. Les anciens trajets la disent en français, les nouveaux en anglais.

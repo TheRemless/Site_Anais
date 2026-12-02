@@ -214,6 +214,14 @@
 .rel-page .rel-chiffre.fort { border: 2px solid #086b6b; background: #e2f1f1; }
 .rel-page .rel-alerte { margin: 4px 0; padding: 0; background: none; color: #6b4600; font-weight: 700; }
 
+/* Montants avec leurs centimes (« 12 345,00 € ») : une colonne plus large que celle de « CHF 12'345 », qui reste celle du format suisse. */
+.sheet.centimes .bandeau,
+.sheet.centimes .ligne { grid-template-columns: minmax(0, 1fr) 40mm; }
+.sheet.centimes.detail .bandeau,
+.sheet.centimes.detail .ligne { grid-template-columns: minmax(0, 1fr) 30mm 12mm 38mm; }
+.sheet.centimes .montant,
+.sheet.centimes .barre { letter-spacing: 0.06em; }
+
 /* ---- En-tête en flux (V-03, 02.12.2026) -------------------------------------------------------------------------------------------
    Les positions d'origine restent, au dixième de millimètre : ce sont les hauteurs minimales des rangées. Un bloc plus haut que prévu
    (adresse de cinq lignes, téléphone, licence, numéro fiscal, nom long) pousse la suite au lieu de passer dessous. Mesuré sur toutes les

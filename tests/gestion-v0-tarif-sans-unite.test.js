@@ -19,8 +19,12 @@ test("V-12 : « Adult price » sans colonne d'unité, deux adultes sont facturé
   assert.equal(facture(l.valeurs, { adultes: 3, enfants: 0 }), 55.5);
 });
 
-test("V-12 : sans réponse donnée, l'unité absente vaut « par personne », jamais « le groupe »", () => {
+test("V-12, R445-04 : rien ne tranche, l'unité se demande ; sans réponse, jamais « une fois pour tout le monde »", () => {
   const [l] = prepare();
+  assert.equal(l.uniteADemander, true, "l'écran n'importe pas tant que la personne n'a pas répondu");
+  assert.doesNotMatch(l.resume, /par personne|per person/, "l'aperçu n'affiche pas une réponse que personne n'a donnée");
+  assert.equal(prepare({ uniteDefaut: "pp" })[0].uniteADemander, undefined);
+  assert.equal(prepare({}, ENTETES, [["Rio Boats", "Private boat", "300", "", ""]])[0].uniteADemander, undefined, "le nom tranche");
   assert.equal(l.valeurs.unite, "pp");
   assert.equal(l.uniteSupposee, "personne");
   assert.equal(uniteProposee(), "pp");
@@ -83,5 +87,7 @@ test("R445-03 : « À vérifier » montre les tarifs sans unité déjà là, sau
   const prestations = [t("a"), t("b", { famille: "autre" }), t("c", { unite: "pp" }), t("d", { famille: "location" }), t("e", { famille: "transfert" }), t("f", { actif: false }), t("g", { prix_vente: null }), t("h", { sur_place: true, famille: "frais" })];
   const c = aVerifier({ prestations }, { droits: { partenaires: true } }).find((x) => x.cle === "prestations_sans_unite");
   assert.deepEqual(c.elements.map((x) => x.id), ["a", "b"]);
+  const { uniteManquante } = await import("../src/gestion/js/partenaires-calc.mjs");
+  assert.deepEqual(prestations.filter((x) => x.actif && uniteManquante(x)).map((x) => x.id), ["a", "b"], "« Ajouter un service » suit la même règle");
   assert.equal(aVerifier({ prestations }, { droits: { partenaires: true }, reglage: { desactives: ["prestations_sans_unite"] } }).some((x) => x.cle === "prestations_sans_unite"), false, "se coupe comme les autres");
 });

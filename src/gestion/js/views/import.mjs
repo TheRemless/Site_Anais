@@ -385,8 +385,9 @@ export async function vueImport() {
     const question = (genre, id, reponse, aide) => {
       const lignes = s.prepares.filter((p) => p.uniteSupposee === genre && !p.erreurs.length);
       if (!lignes.length) return null;
-      const choix = h("select", { id, onchange: (e) => ((s[reponse] = e.target.value), aller(3)) }, UNITES_IMPORT.map((u) => h("option", { value: u }, libelleUnite(u))));
-      choix.value = lignes[0].valeurs.unite;
+      const choix = h("select", { id, onchange: (e) => ((s[reponse] = e.target.value), aller(3)) }, lignes[0].uniteADemander ? h("option", { value: "" }, tr("Choisir")) : null, UNITES_IMPORT.map((u) => h("option", { value: u }, libelleUnite(u))));
+      choix.value = lignes[0].uniteADemander ? "" : lignes[0].valeurs.unite;
+      if (lignes[0].uniteADemander) choix.setAttribute("aria-required", "true");
       const n = lignes.length;
       return champ(genre === "groupe" ? pluriel(n, N_("{n} tarif sans unité porte le nom d'un groupe ou d'un privé ({exemple}). Son prix est"), N_("{n} tarifs sans unité portent le nom d'un groupe ou d'un privé ({exemple}…). Leur prix est"), { exemple: lignes[0].valeurs.libelle }) : pluriel(n, N_("{n} tarif du fichier n'a pas d'unité. Son prix est"), N_("{n} tarifs du fichier n'ont pas d'unité. Leur prix est")), choix, aide);
     };
@@ -398,6 +399,7 @@ export async function vueImport() {
 
   function resultatApercu() {
     const c = compter();
+    const aDemander = s.prepares.some((p) => p.uniteADemander && !p.erreurs.length);
     return h(
       "div",
       null,
@@ -405,7 +407,8 @@ export async function vueImport() {
       c.nouvelle ? null : h("p", { class: "aide", role: "note" }, tr("Rien de nouveau à importer. Corrigez les erreurs dans le fichier, puis déposez-le de nouveau.")),
       uniteDesPrix(),
       tableauLignes(["nouvelle", "doublon", "erreur"]),
-      h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => aller(2) }, tr("Revoir les colonnes")), h("button", { type: "button", class: "secondaire", onclick: telechargerCompteRendu }, tr("Télécharger le compte rendu")), h("button", { type: "button", class: "principal", disabled: !c.nouvelle, onclick: () => aller(4) }, pluriel(c.nouvelle, N_("Importer {n} ligne"), N_("Importer {n} lignes"))))
+      aDemander ? h("p", { class: "erreur-form", id: "import-unite-manque", role: "status" }, tr("Choisissez d'abord si le prix est par personne, par groupe ou autre : rien n'est supposé.")) : null,
+      h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => aller(2) }, tr("Revoir les colonnes")), h("button", { type: "button", class: "secondaire", onclick: telechargerCompteRendu }, tr("Télécharger le compte rendu")), h("button", { type: "button", class: "principal", disabled: !c.nouvelle || aDemander, "aria-describedby": aDemander ? "import-unite-manque" : null, onclick: () => aller(4) }, pluriel(c.nouvelle, N_("Importer {n} ligne"), N_("Importer {n} lignes"))))
     );
   }
 

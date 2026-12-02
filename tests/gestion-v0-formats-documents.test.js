@@ -40,6 +40,19 @@ test("agence marocaine : la Booking confirmation en anglais dit « 3 200,50 MAD 
   assert.doesNotMatch(p.voucher, /3\.200/);
 });
 
+test("chaque format proposé : le voucher et la facture écrivent le même montant, et le message au client garde le format de sa langue", async () => {
+  const { LOCALES_PROPOSEES, montantDuContexte } = await import("../src/gestion/js/pays.mjs");
+  const { contexteDe } = await import("../src/gestion/js/defauts-organisation.mjs");
+  const { messageVoucher } = await import("../src/gestion/js/operations-calc.mjs");
+  for (const locale of LOCALES_PROPOSEES) {
+    const p = await papiers("excursions", { pays: "FR", locale, devise: "USD" });
+    const attendu = montantDuContexte(3200.5, "USD", contexteDe({ locale }), { centimes: true }).replace(/\s/g, " ");
+    assert.ok(p.voucher.includes(attendu), `${locale} voucher : ${attendu}`);
+    assert.ok(p.facture.includes(attendu), `${locale} facture : ${attendu}`);
+    assert.equal(messageVoucher({ pour: "partenaire", montant: 3200.5, devise: "USD" }), "Price the guest pays: USD 3,200.5", `${locale} : un message en anglais garde l'écriture anglaise`);
+  }
+});
+
 test("Zwald : voucher, confirmation et facture gardent l'apostrophe et la place du code", async () => {
   const th = { pays: "TH", locale: "fr-CH", devise: "THB" };
   const s = await papiers("excursions", th);

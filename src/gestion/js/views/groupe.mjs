@@ -10,7 +10,7 @@ import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 const CLE_TAUX = "gestion-groupe-taux";
-const montant = (n, dev) => montantEnDevise(Math.round(Number(n) || 0), dev);
+const montant = (n, dev) => montantEnDevise(Math.round(Number(n) || 0), dev, { centimes: false });
 
 const lireTauxPerso = (cible) => {
   try {

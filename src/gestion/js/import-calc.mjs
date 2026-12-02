@@ -448,7 +448,8 @@ export const lireUnite = (brut) => {
   return t ? UNITES_NOMS[t] ?? null : "";
 };
 // Tarif sans unité dans le fichier (V-12) : un prix sans unité se compte une seule fois, donc un « prix adulte » facturait un adulte pour
-// deux. L'unité absente vaut « par personne », la réponse sûre pour une excursion, dite et modifiable dans l'aperçu.
+// deux. L'unité absente se lit dans l'en-tête du prix ou dans le nom du tarif, sinon elle se
+// demande dans l'aperçu.
 // Le prix est-il celui d'un groupe ? Lu dans l'en-tête de la colonne du prix (« Price per boat », « Prix par groupe », « Adult price ») : il
 // vaut pour les lignes sans unité. Un en-tête qui ne dit rien (« Price ») ne décide de rien (R445-04).
 export const uniteDeLEntete = (entete) => {
@@ -481,6 +482,7 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
     const v = { n };
     const erreurs = [];
     let uniteSupposee = false;
+    let uniteADemander = false;
     for (const t of TEXTES[objet]) {
       const x = cell(l, t);
       if (x) v[t] = x;
@@ -532,14 +534,17 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
       const uni = lireUnite(cell(l, "unite"));
       if (uni === null) erreurs.push(["unite", { valeur: cell(l, "unite") }]);
       else v.unite = uni || (annonceUnGroupe(v) ? uniteProposee(uniteGroupe, "grp") : uniteProposee(uniteDefaut));
+      // « personne » : la réponse vient de la question générale. Ni l'en-tête, ni le nom, ni la personne n'ont tranché : l'unité reste à demander, l'écran
+      // n'importe pas sans réponse (R445-04). « Par personne » n'est là que pour ne jamais partir vide si un autre appelant l'oubliait.
       uniteSupposee = uni === "" && (annonceUnGroupe(v) ? "groupe" : "personne");
+      uniteADemander = uniteSupposee === "personne" && !UNITES_IMPORT.includes(uniteDefaut);
       for (const k2 of ["prix_vente", "prix_enfant", "net", "net_enfant"]) {
         const x = lireNombre(cell(l, k2));
         if (x === null || (typeof x === "number" && (x < 0 || x >= 1e9))) erreurs.push(["montant", { champ: k2, valeur: cell(l, k2) }]);
         else if (x !== undefined) v[k2] = Math.round(x * 100) / 100;
       }
     }
-    return { n, valeurs: v, erreurs, resume: resumeLigne(objet, v), ...(uniteSupposee ? { uniteSupposee } : {}) };
+    return { n, valeurs: v, erreurs, resume: resumeLigne(objet, uniteADemander ? { ...v, unite: "" } : v), ...(uniteSupposee ? { uniteSupposee } : {}), ...(uniteADemander ? { uniteADemander } : {}) };
   });
 }
 

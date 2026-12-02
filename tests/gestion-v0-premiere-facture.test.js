@@ -60,16 +60,40 @@ test("V-04, M-15 : les montants et les dates suivent le pays", () => {
   for (const l of LOCALES_PROPOSEES) assert.doesNotMatch(exempleDeFormat(l, "EUR"), / |25(69|70)|[฀-๿٠-٩]/, `${l} : ni espace fine, ni année bouddhique, ni chiffres d'un autre alphabet`);
 });
 
-test("R445-01 : aucun pays n'écrit un point pour les milliers, un document en anglais ne se lit jamais « trois dirhams vingt »", () => {
-  for (const p of ["MA", "DE", "AT", "NL", "GR", "HR", "BR", "ID", "VN", "ES", "IT", "PT", "FR", "BE"]) for (const n of [3200, 12345, 12345.6, 1234567]) {
-    const { locale, devise } = propositionsDuPays(p, "en");
-    const t = montantDuContexte(n, devise, contexteDe({ locale }));
-    assert.doesNotMatch(t, /[.,]\d{3}/, `${p} ${t}`);
-    assert.doesNotMatch(nombreDuContexte(n, contexteDe({ locale })), /[.,]\d{3}/, p);
+// La table de vérité de R445-01 : pays × devise, un montant rond, un à décimales, un grand. La langue du document ne change pas l'écriture : elle est
+// choisie pour se lire pareil en anglais et en français.
+const ambigu = (t) => {
+  const c = t.replace(/[^\d.,'\u00a0]/g, "").replace(/^\u00a0+|\u00a0+$/g, "");
+  if (/\.\d{3}(?!\d)/.test(c)) return "un point sépare les milliers";
+  if (/,\d{3}(?!\d)/.test(c) && !/\.\d{2}$/.test(c) && !SANS_DECIMALES.test(t)) return "une virgule de milliers sans centimes pour la dire";
+  return "";
+};
+const SANS_DECIMALES = /JPY|VND|IDR|KHR/;
+
+test("R445-01 : sur un document, aucun montant ambigu, dans les 30 pays, toutes les devises proposées, en anglais comme en français", () => {
+  for (const [p, { devise }] of Object.entries(PAYS)) for (const langue of ["fr", "en"]) for (const d of new Set([devise, "EUR", "USD", "GBP", "CHF", "THB", "JPY"])) {
+    const ctx = contexteDe({ locale: localeDuPays(p, langue) });
+    for (const n of [3200, 3200.5, 12345, 1234567.89]) {
+      const t = montantDuContexte(n, d, ctx, { centimes: true });
+      assert.equal(ambigu(t), "", `${p} ${langue} ${d} : ${t}`);
+      assert.equal(Number(t.replace(/[^\d.,]/g, "").replace(/[.,](?=\d{3}(?!\d))/g, "").replace(",", ".")), n, `${p} ${langue} ${d} : ${t} se relit`);
+    }
   }
-  assert.equal(ecrit("fr-MA", 3200, "MAD"), "3 200 MAD");
-  assert.equal(ecrit("de-AT", 3200.5, "EUR"), "€ 3 200,50");
-  assert.equal(ecrit("en-US", 3200, "USD"), "USD 3,200", "la virgule anglaise reste chez les anglophones");
+});
+
+test("R445-01 : la table des formats, et Zwald lettre pour lettre comme avant", () => {
+  const doc = (locale, n, d) => espace(montantDuContexte(n, d, contexteDe({ locale }), { centimes: true }));
+  const TABLE = [
+    ["fr-FR", "EUR", "3 200,00 €", "3 200,50 €"], ["fr-MA", "MAD", "3 200,00 MAD", "3 200,50 MAD"], ["pt-PT", "EUR", "3200,00 €", "3200,50 €"], ["de-DE", "EUR", "3 200,00 €", "3 200,50 €"],
+    ["de-AT", "EUR", "€ 3 200,00", "€ 3 200,50"], ["nl-NL", "EUR", "€ 3 200,00", "€ 3 200,50"], ["el-GR", "EUR", "3 200,00 €", "3 200,50 €"], ["hr-HR", "EUR", "3 200,00 €", "3 200,50 €"],
+    ["pt-BR", "BRL", "BRL 3 200,00", "BRL 3 200,50"], ["id-ID", "IDR", "IDR 3 200", "IDR 3 200,50"], ["vi-VN", "VND", "3 200 VND", "3 200,50 VND"],
+    ["en-GB", "GBP", "£3,200.00", "£3,200.50"], ["en-US", "USD", "USD 3,200.00", "USD 3,200.50"], ["en-GB", "THB", "THB 3,200.00", "THB 3,200.50"],
+    // Zwald : bahts, francs, euros. Ni centimes ajoutés, ni place changée.
+    ["fr-CH", "THB", "THB 3'200", "THB 3'200.50"], ["fr-CH", "CHF", "CHF 3'200", "CHF 3'200.50"], ["fr-CH", "EUR", "EUR 3'200", "EUR 3'200.50"],
+  ];
+  for (const [l, d, rond, decimales] of TABLE) assert.deepEqual([doc(l, 3200, d), doc(l, 3200.5, d)], [rond, decimales], `${l} ${d}`);
+  assert.equal(montantDuContexte(2500, "THB", contexteDe({ locale: "fr-CH" }), { apres: true, centimes: true }), "2'500 THB", "Booking confirmation");
+  assert.equal(ecrit("fr-FR", 3200, "EUR"), "3 200 €", "un écran reste court");
 });
 
 test("V-11 : le thaï n'apparaît qu'en Thaïlande ou quand une personne travaille en thaï, avant et après la migration 237", () => {

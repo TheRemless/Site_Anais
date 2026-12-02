@@ -85,11 +85,15 @@ export function setMasquerMontants(oui) {
 export function formatMontant(n, code) {
   if (masquer) return "—";
   const v = arrondi(n);
-  return `${v < 0 ? "- " : ""}${montantEnDevise(v, code || devise)}`;
+  return `${v < 0 ? "- " : ""}${montantEnDevise(v, code || devise, { centimes: false })}`;
 }
 // Le montant et sa devise dans le format de l'organisation, sans signe et sans masquage (un voucher imprime son prix à qui a le droit de
 // l'imprimer). Lot V0 : la place de la devise suit la locale, « 3 200 € » en France, « CHF 1'234.50 » chez qui l'écrivait déjà ainsi.
-export const montantEnDevise = (n, code, options) => montantDuContexte(Math.abs(arrondi(n)), code, contexteFormat, options);
+// C'est celui des documents (facture, voucher, Booking confirmation) : toujours les centimes. Un écran passe par formatMontant.
+export const montantEnDevise = (n, code, options) => montantDuContexte(Math.abs(arrondi(n)), code, contexteFormat, { centimes: true, ...options });
+// Le même, avec le signe et le masquage de formatMontant : les lignes et les totaux d'une facture.
+export const montantDeDocument = (n, code) => (masquer ? "—" : `${arrondi(n) < 0 ? "- " : ""}${montantEnDevise(n, code || devise)}`);
+export const formatSuisse = () => /-CH$/.test(contexteFormat.locale);
 
 export const devisePar = () => devise;
 

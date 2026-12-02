@@ -47,8 +47,22 @@ $$;
 revoke all on function regler_contexte_client(uuid, text, text, text, text) from public, anon;
 grant execute on function regler_contexte_client(uuid, text, text, text, text) to authenticated;
 
-alter table plateforme_reglages drop constraint if exists plateforme_reglages_cle_check;
-alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in ('contact_options', 'application'));
+-- Les clés permises : celles de la contrainte en place, plus la nôtre. Plusieurs migrations en file ajoutent chacune une clé : jamais de liste
+-- complète en dur, sinon la dernière jouée efface les autres et échoue sur leurs lignes. Le retour ne retire que « application ».
+do $$
+declare
+  cles text[];
+begin
+  select array(select m[1] from regexp_matches(pg_get_constraintdef(c.oid), '''([^'']+)''', 'g') with ordinality as x(m, rang) order by rang) into cles
+  from pg_constraint c where c.conrelid = 'plateforme_reglages'::regclass and c.conname = 'plateforme_reglages_cle_check';
+  if cles is null or cardinality(cles) = 0 then raise exception 'migration 243 : contrainte plateforme_reglages_cle_check introuvable ou illisible'; end if;
+  if not 'application' = any (cles) then
+    alter table plateforme_reglages drop constraint plateforme_reglages_cle_check;
+    execute format('alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (%s))',
+      (select string_agg(quote_literal(k), ', ' order by rang) from unnest(cles || 'application'::text) with ordinality as u(k, rang)));
+  end if;
+end
+$$;
 insert into plateforme_reglages (cle, valeur)
 select 'application', jsonb_build_object('origine', o.id) from organisations o order by o.created_at, o.id limit 1
 on conflict (cle) do nothing;

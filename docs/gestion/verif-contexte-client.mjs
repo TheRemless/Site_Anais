@@ -79,5 +79,25 @@ await db.query(`update plateforme_reglages set valeur = '{"origine": null}'::jso
 await db.exec(lire(M));
 ok((await un("select valeur -> 'origine' = 'null'::jsonb as vide from plateforme_reglages where cle = 'application'")).vide, "une origine vidée exprès le reste quand la migration est rejouée");
 
+console.log("== Avec une autre migration qui ajoute sa clé de la même façon ==");
+// La même règle que la 243, pour une clé fictive : l'ordre des migrations ne doit rien changer, ni à l'aller ni au retour.
+const fictive = lire(M).slice(lire(M).indexOf("do $$\ndeclare\n  cles"), lire(M).indexOf("insert into plateforme_reglages (cle, valeur)\nselect")).replaceAll("application", "cle_fictive");
+const permises = async () => [...(await un("select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'plateforme_reglages_cle_check'")).d.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort().join();
+const poser = (cle) => db.query("insert into plateforme_reglages (cle, valeur) values ($1, '{}') on conflict (cle) do nothing", [cle]);
+const socle = (await permises()).split(",").filter((c) => c !== "application");
+const avec = (...c) => [...socle, ...c].sort().join();
+ok(/cle_fictive/.test(fictive) && !/application/.test(fictive), "la migration fictive est bien la même règle, sur une autre clé");
+await db.exec(fictive); await poser("cle_fictive"); await db.exec(lire(M));
+ok((await permises()) === avec("application", "cle_fictive"), `243, puis l'autre, puis 243 rejouée : ${await permises()}`);
+await db.exec(lire(R));
+ok((await permises()) === avec("cle_fictive") && (await un("select count(*)::int as n from plateforme_reglages where cle = 'cle_fictive'")).n === 1, "le retour de la 243 ne retire que sa clé, la ligne de l'autre reste");
+await db.exec(lire(M));
+ok((await permises()) === avec("application", "cle_fictive") && !!(await un("select 1 as x from plateforme_reglages where cle = 'application'")), "l'autre d'abord, puis la 243 : les deux clés, la ligne « application » écrite");
+await db.exec(fictive);
+ok((await permises()) === avec("application", "cle_fictive"), "l'autre rejouée ne change rien");
+let refus = "";
+try { await poser("inconnue"); } catch (e) { refus = e.code; }
+ok(refus === "23514", "une clé inconnue reste refusée");
+
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

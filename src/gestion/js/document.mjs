@@ -1,7 +1,7 @@
 // Rendu du devis ou de la facture au format A4. Le même rendu sert à l'aperçu et au PDF.
 // Tout ce qui est propre à une entreprise (textes, logo, couleurs, coordonnées) vient de ses réglages.
 import { libelleLicence } from "./noms-calc.mjs";
-import { totaux, afficherSousTotal, formatMontant, formatDate, equivalents, lignesEquivalents, formatNombre, montantEnDevise, acompteDu, montantLigne, montantSurPlace } from "./calc.mjs";
+import { totaux, afficherSousTotal, montantDeDocument as formatMontant, formatSuisse, formatDate, equivalents, lignesEquivalents, formatNombre, montantEnDevise, acompteDu, montantLigne, montantSurPlace } from "./calc.mjs";
 import { h, markup, inline } from "./ui.mjs";
 import { LIBELLES_EN, LIBELLES_FR, phraseCgv, conditionsDocument, mentionTva } from "./defauts.mjs";
 import { reglagesDuDocument, paiementDuDocument, infoDevise, texteOffert } from "./documents-calc.mjs";
@@ -151,7 +151,7 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
 
   return h(
     "div",
-    { class: `sheet ${detail ? "detail" : "total"}${centre ? " entete-centre" : ""}`, style: `--teal: ${ap.couleur}; --teal-clair: ${ap.couleur_clair}` },
+    { class: `sheet ${detail ? "detail" : "total"}${centre ? " entete-centre" : ""}${formatSuisse() ? "" : " centimes"}`, style: `--teal: ${ap.couleur}; --teal-clair: ${ap.couleur_clair}` },
     h(
       "header",
       { class: `sheet-tete${centre ? " centre" : ""}${lignesEmetteur > 4 ? " long" : ""}` },
