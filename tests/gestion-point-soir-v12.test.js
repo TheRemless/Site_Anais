@@ -239,3 +239,15 @@ test("pannes générales : liste fermée de codes, un refus propre à un client 
   assert.equal(v.services[0].voucher.etat, "incertain");
   assert.equal(v.services[0].voucher.coche, false);
 });
+
+test("voucher incertain écarté chez un autre téléphone, noté envoyé il ne reste plus « peut-être parti », renvoi désarmé dès le lancement (R449-32 à 34)", async () => {
+  const { aEcarter, lignesClients } = await calc();
+  const x = { ligne: {}, service: { reservation: resa() }, envoi: { genre: "voucher", renvoi: "", envoi: null } };
+  const courant = (details) => () => ({ id: "r1", statut: "confirme", dossier_id: "d1", details });
+  assert.equal(aEcarter(x, { courant: courant({ voucher_incertain: { le: "x" } }) }).raison, "incertain");
+  assert.equal(aEcarter({ ...x, envoi: { ...x.envoi, renvoi: "1" } }, { courant: courant({ voucher_incertain: { le: "x" } }) }).ok, true, "« Renvoyer quand même » passe");
+  assert.equal(aEcarter(x, { courant: courant({}) }).ok, true);
+  const [l] = lignesClients([entree({ rappel: null, voucherIncertain: true, voucher: { reservation: resa(), envoi: { le: "2026-12-02", modifie: false }, type: "excursion" } })]);
+  assert.equal(l.services[0].voucher.etat, "envoye", "noté envoyé depuis le dossier : plus « peut-être parti »");
+  assert.match(lire("views/point-soir.mjs"), /for \(const x of choisis\) effacerRenvoi\(x\);/, "un renvoi vaut pour une fois, même si l'envoi échoue ou est écarté");
+});

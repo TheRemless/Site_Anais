@@ -271,7 +271,7 @@ const verifierEnvoi = (x) =>
       return (v && v.envoi) || null;
     },
   });
-const MOTIF_ECART = () => ({ annule: tr("Ce service a été annulé depuis la relecture : rien n'est parti."), deja_parti: tr("Cet envoi est déjà parti : rien n'est reparti.") });
+const MOTIF_ECART = () => ({ annule: tr("Ce service a été annulé depuis la relecture : rien n'est parti."), deja_parti: tr("Cet envoi est déjà parti : rien n'est reparti."), incertain: tr("Le résultat de cet envoi est inconnu : vérifiez dans WhatsApp, rien n'est reparti.") });
 
 // Les seuls codes qui disent « le fournisseur ou la configuration est en panne, rien n'est parti » : seuls eux ouvrent la sortie « WhatsApp sur cet appareil »
 // et arrêtent la tournée. Un refus propre à un client (déjà traité, texte refusé, fenêtre, numéro) n'est jamais pris pour une panne générale.

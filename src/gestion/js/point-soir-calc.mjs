@@ -305,7 +305,7 @@ export function lignesClients(entrees = [], { jours = null } = {}) {
         const r = e.reservation;
         const rv = e.renvois || {};
         const rappelEtat = e.rappel ? etatRappel({ texte: e.rappel.texte, annonce: rv.rappel ? null : e.annonce }) : null;
-        const vEtat = rv.voucher && e.voucher ? "pret" : e.voucher && e.voucherIncertain ? "incertain" : etatVoucher(e.voucher);
+        const vEtat = rv.voucher && e.voucher ? "pret" : e.voucher && e.voucherIncertain && !(e.voucher.envoi && e.voucher.envoi.le && !e.voucher.envoi.modifie) ? "incertain" : etatVoucher(e.voucher);
         const direct = !!(e.conversation && e.ecrit && e.fenetreOuverte);
         const divergence = e.adultes || null;
         return {
@@ -381,6 +381,8 @@ export function aEcarter(x, { courant, annules = new Set(), traceDe = () => null
   const r = courant(x.service.reservation.id);
   if (!r || r.statut === "annule" || annules.has(r.dossier_id)) return { ok: false, raison: "annule" };
   if (x.envoi.genre === "rappel" && traceDe(r.id) && !x.envoi.renvoi) return { ok: false, raison: "deja_parti" };
+  // Un voucher au résultat inconnu (trace voucher_incertain sur la réservation, posée par un autre téléphone depuis la relecture) : écarté, sauf « Renvoyer ».
+  if (x.envoi.genre === "voucher" && !x.envoi.renvoi && r.details && r.details.voucher_incertain && !(x.envoi.envoi && x.envoi.envoi.le)) return { ok: false, raison: "incertain" };
   // Un voucher parti depuis la relecture (autre téléphone) et non modifié depuis : jamais renvoyé sans « Renvoyer ».
   if (x.envoi.genre === "voucher" && !x.envoi.renvoi) {
     const e = envoiDe(r.id);
