@@ -167,22 +167,25 @@ test("point 4 : trace « incertain » qui bloque le bouton, et toute trace deman
   assert.equal(detailsAvecAnnonce({}, { le: "x", par: "autre" }).pickup_annonce.par, "lien");
   const vue = lire("views/point-soir.mjs");
   // Résultat inconnu : trace « incertain ». Trace pas écrite : « incertain » gardé sur l'appareil.
-  assert.match(vue, /if \(envoiIncertain\(code\)\) \{\s*\/\/[^\n]*\n\s*await noterAnnonce\(r, "incertain"\);/);
+  assert.match(vue, /if \(envoiIncertain\(code\)\) \{\s*await noterAnnonce\(r, "incertain"\);/);
   assert.match(vue, /tracesLocales\.set\(r\.id, \{ le, par: par === "lien" \? "lien" : "incertain" \}\)/);
-  // Bouton éteint tant que la trace est incertaine ; « Renvoyer quand même » et tout envoi après une trace passent par la confirmation.
-  assert.match(vue, /disabled: bloque \|\| autre/);
-  assert.match(vue, /if \(!dejaConfirme && !\(await confirmerNouvelEnvoi\(r\)\)\) return;/);
-  assert.match(vue, /if \(await confirmerNouvelEnvoi\(r\)\) partir\(\{ dejaConfirme: true \}\)/);
-  // Après « WhatsApp ouvert », le lien aussi se confirme.
-  assert.match(vue, /if \(!a\) return void noterAnnonce\(r, "lien"\)\.then\(refaire\);\s*e\.preventDefault\(\);\s*if \(!\(await confirmerNouvelEnvoi\(r\)\)\) return;/);
+  // V12 : une trace incertaine n'est pas cochée (doute), seul « Renvoyer quand même » la remet à envoyer ; un rappel déjà parti ne se recoche jamais
+  // tout seul (« Renvoyer »), et un rappel parti entre-temps sur un autre téléphone est écarté au moment de l'envoi (aEcarter).
+  assert.match(vue, /env\.etat === "incertain" \? tr\("Renvoyer quand même"\) : tr\("Renvoyer"\)/);
+  assert.match(vue, /disabled: parti \|\| impossible \|\| env\.bloque/);
+  assert.match(vue, /aEcarter\(x, \{ courant:/);
+  // Le bouton WhatsApp de « Demain » garde sa confirmation (exportée d'ici).
+  assert.match(vue, /export async function confirmerNouvelEnvoi\(r\)/);
 });
 
 test("point 5 : le destinataire est affiché avant l'envoi direct, un autre numéro que la fiche se coche", () => {
   const vue = lire("views/point-soir.mjs");
-  assert.match(vue, /tr\("À : \{nom\}", \{ nom: nomConversation\(conversation, client\) \}\)/);
-  assert.match(vue, /autre \? conversation\.telephone : numeroMasque\(conversation\.telephone\)/);
-  assert.match(vue, /const autre = numeroDifferent\(conversation\.telephone, fiche\);/);
-  assert.match(vue, /if \(caseNumero && !caseNumero\.checked\) return;/);
+  // V12 : l'écran de relecture montre le client, son numéro (entier quand il diffère de la fiche, masqué sinon) et le texte avant tout envoi ;
+  // un numéro différent n'est jamais coché par défaut (doute) tant que « Oui, et mettre la fiche à jour » n'a pas été touché.
+  assert.match(vue, /ligne\.numero \? \(autre \? ligne\.numero : numeroMasque\(ligne\.numero\)\)/);
+  assert.match(vue, /const autre = ligne\.autreNumero;/);
+  assert.match(vue, /tr\("Oui, et mettre la fiche à jour"\)/);
+  assert.match(vue, /numero_confirme: ligne\.autreNumero \? conversation\.telephone : ""/);
 });
 
 test("point 6 : la fenêtre de 24 h se lit sur le seul dernier message du client", async () => {
@@ -195,7 +198,7 @@ test("point 6 : la fenêtre de 24 h se lit sur le seul dernier message du client
   assert.match(store, /async whatsappDernierEntrant\(conversationId\) \{\s*const r = await sb\.from\("whatsapp_messages"\)\.select\("envoye_le"\)\.eq\("conversation_id", conversationId\)\.eq\("sens", "entrant"\)\.order\("envoye_le", \{ ascending: false \}\)\.limit\(1\);/);
   assert.match(lire("store-local.mjs"), /async whatsappDernierEntrant\(conversationId\)/);
   const vue = lire("views/point-soir.mjs");
-  assert.match(vue, /etat\.store\.whatsappDernierEntrant\(conversation\.id\)/);
+  assert.match(vue, /etat\.store\.whatsappDernierEntrant\(id\)/);
   assert.doesNotMatch(vue, /whatsappMessages\(/);
 });
 
@@ -249,7 +252,7 @@ test("écran : accueil de 17h à 6h, route #/soir, menu « Point du soir », rie
   assert.match(lire("views/dashboard.mjs"), /pointSoirMaintenant\(\) \? sectionPointSoir\(\) : null/);
   assert.match(lire("app.mjs"), /\[\/\^#\\\/soir\$\/, "soir", vers\(\(\) => import\("\.\/views\/point-soir\.mjs"\), "vuePointSoir"\)\]/);
   assert.match(lire("app.mjs"), /href: "#\/soir", libelle: tr\("Point du soir"\)/);
-  assert.match(vue, /etat\.store\.whatsappEnvoyer\(\{ conversation_id: moyen\.conversation_id, texte: envoye, \.\.\.\(confirmes \? \{ montants_confirmes: confirmes \} : \{\}\) \}\)/);
+  assert.match(vue, /etat\.store\.whatsappEnvoyer\(\{ conversation_id: conversation\.id, texte: envoye, envoi_id: envoi\.cle, \.\.\.\(confirmes \? \{ montants_confirmes: confirmes \} : \{\}\) \}\)/);
   assert.doesNotMatch(vue, /type: "template"|template_name|new Notification|pushManager|showNotification|functions\/v1\/rappels/);
   assert.doesNotMatch(vue + lire("point-soir-calc.mjs"), /_nets|netReservation|netPrestation|commission/);
 });

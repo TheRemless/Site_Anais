@@ -1,0 +1,193 @@
+// tests/gestion-point-soir-v12.test.js : Point du soir V12 (02.12.2026). Une ligne par client, tout coché sauf ce qui a un doute, clé d'envoi
+// unique, adultes divergents, heure proposée, fin de journée dont chaque chiffre égale la somme de sa liste. Noms et numéros inventés.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+
+const calc = () => import("../src/gestion/js/point-soir-calc.mjs");
+const lire = (f) => fs.readFileSync(`src/gestion/js/${f}`, "utf8");
+const DEMAIN = "2026-12-03";
+const resa = (x = {}) => ({ id: "r1", dossier_id: "d1", date_service: DEMAIN, heure_pickup: "08:00", lieu_pickup: "Hotel Sunset", libelle: "4 Islands", statut: "confirme", personnes: { adultes: 2 }, details: {}, ...x });
+const entree = (x = {}) => ({ reservation: resa(), dossier_id: "d1", client_id: "c1", nom: "Anna Keller", telephone: "+44 7700 900101", rappel: { texte: "Hello Anna" }, annonce: null, voucher: { reservation: resa(), envoi: null, type: "excursion" }, conversation: null, fenetreOuverte: false, ecrit: false, controles: [], adultes: null, ...x });
+
+test("une ligne par client : deux services du même dossier tiennent dans une seule ligne, triés en vraies heures", async () => {
+  const { lignesClients } = await calc();
+  const lignes = lignesClients([entree({ reservation: resa({ id: "r2", heure_pickup: "16:00" }) }), entree({ reservation: resa({ id: "r1", heure_pickup: "8h" }) }), entree({ dossier_id: "d2", client_id: "c2", nom: "Marc Dubois", telephone: "+44 7700 900102", reservation: resa({ id: "r3", dossier_id: "d2" }) })]);
+  assert.equal(lignes.length, 2);
+  const anna = lignes.find((l) => l.nom === "Anna Keller");
+  assert.deepEqual(anna.services.map((s) => s.reservation.id), ["r1", "r2"]);
+});
+
+test("tout est coché par défaut sauf ce qui a un doute : rien d'envoyé, numéro connu, aucune alerte", async () => {
+  const { lignesClients } = await calc();
+  const [l] = lignesClients([entree()]);
+  assert.equal(l.services[0].rappel.coche, true);
+  assert.equal(l.services[0].voucher.coche, true);
+  assert.deepEqual(l.doutes, []);
+});
+
+test("un numéro de conversation différent de la fiche : rien n'est coché (Q-03), tout se recoche une fois la fiche à jour", async () => {
+  const { lignesClients } = await calc();
+  const conv = { id: "w1", telephone: "+447700900999" };
+  const [avant] = lignesClients([entree({ conversation: conv, ecrit: true, fenetreOuverte: true })]);
+  assert.ok(avant.doutes.includes("numero_autre"));
+  assert.equal(avant.services[0].rappel.coche, false);
+  assert.equal(avant.services[0].rappel.moyen, "direct");
+  // « Oui, et mettre la fiche à jour » : la fiche porte le numéro de la conversation, la question ne revient plus.
+  const [apres] = lignesClients([entree({ telephone: "+44 7700 900999", conversation: conv, ecrit: true, fenetreOuverte: true })]);
+  assert.deepEqual(apres.doutes, []);
+  assert.equal(apres.services[0].rappel.coche, true);
+});
+
+test("un service d'après-demain se voit mais ne se coche pas tout seul", async () => {
+  const { lignesClients } = await calc();
+  const [l] = lignesClients([entree({ reservation: resa({ date_service: "2026-12-04" }), rappel: null })], { jours: [DEMAIN] });
+  assert.equal(l.services[0].voucher.coche, false);
+  assert.ok(l.services[0].voucher.doutes.includes("plus_tard"));
+  const [m] = lignesClients([entree({ rappel: null })], { jours: [DEMAIN] });
+  assert.equal(m.services[0].voucher.coche, true);
+});
+
+test("sans numéro : rien à envoyer, les envois sont bloqués ; même numéro pour deux clients : doute pour les deux", async () => {
+  const { lignesClients } = await calc();
+  const [sans] = lignesClients([entree({ telephone: "" })]);
+  assert.ok(sans.doutes.includes("sans_numero"));
+  assert.equal(sans.services[0].rappel.bloque, true);
+  const deux = lignesClients([entree(), entree({ dossier_id: "d2", client_id: "c2", nom: "Marc Dubois", reservation: resa({ id: "r2", dossier_id: "d2" }) })]);
+  assert.ok(deux.every((l) => l.doutes.includes("numero_partage") && !l.services[0].rappel.coche));
+});
+
+test("déjà parti : ne se recoche pas tout seul, « Renvoyer » donne une clé neuve ; trace incertaine : doute", async () => {
+  const { lignesClients } = await calc();
+  const annonce = { le: "2026-12-02T17:00:00.000Z", par: "direct" };
+  const [parti] = lignesClients([entree({ annonce, voucher: { reservation: resa(), envoi: { le: "2026-12-02", modifie: false } } })]);
+  assert.equal(parti.services[0].rappel.etat, "deja");
+  assert.equal(parti.services[0].rappel.coche, false);
+  assert.equal(parti.services[0].voucher.etat, "envoye");
+  assert.equal(parti.services[0].voucher.coche, false);
+  const [renvoi] = lignesClients([entree({ annonce, renvois: { rappel: "1" }, voucher: null })]);
+  assert.equal(renvoi.services[0].rappel.coche, true);
+  assert.notEqual(renvoi.services[0].rappel.cle, parti.services[0].rappel.cle);
+  const [incertain] = lignesClients([entree({ annonce: { ...annonce, par: "incertain" }, voucher: null })]);
+  assert.equal(incertain.services[0].rappel.etat, "incertain");
+  assert.equal(incertain.services[0].rappel.coche, false);
+  const [modifie] = lignesClients([entree({ rappel: null, voucher: { reservation: resa(), envoi: { le: "2026-12-01", modifie: true } } })]);
+  assert.equal(modifie.services[0].voucher.etat, "modifie");
+  assert.equal(modifie.services[0].voucher.coche, true);
+});
+
+test("sans heure : le rappel est impossible et le voucher bloqué tant qu'un contrôle manque (Q-05)", async () => {
+  const { lignesClients } = await calc();
+  const [l] = lignesClients([entree({ reservation: resa({ heure_pickup: "" }), rappel: { texte: null, raison: "Heure à saisir" }, controles: ["sans_heure"] })]);
+  assert.equal(l.services[0].rappel.etat, "impossible");
+  assert.equal(l.services[0].rappel.coche, false);
+  assert.equal(l.services[0].voucher.bloque, true);
+});
+
+test("adultes du dossier et du service qui divergent : alerte, le voucher est bloqué avant tout envoi (Q-04)", async () => {
+  const { divergenceAdultes, adultesDesLignes, lignesClients } = await calc();
+  const lignes = [{ id: "l1", titre: "4 Islands", par: "pp", qte: 3 }, { id: "l2", titre: "4 Islands, enfant", par: "ch", qte: 1 }, { id: "l3", titre: "Lunch", par: "pp", qte: 2, option_de: "l1" }];
+  const r = resa({ ligne_id: "l1", details: { lignes_ids: ["l2", "l3"] } });
+  assert.equal(adultesDesLignes(r, lignes), 3);
+  assert.deepEqual(divergenceAdultes(r, lignes), { service: 2, dossier: 3 });
+  assert.equal(divergenceAdultes(resa({ ligne_id: "l1", personnes: { adultes: 3 } }), lignes), null);
+  assert.equal(divergenceAdultes(resa(), []), null, "aucune ligne à compter : pas d'alerte");
+  assert.equal(divergenceAdultes(resa({ ligne_id: "x" }), [{ id: "x", titre: "Minivan", qte: 1 }]), null, "ligne sans unité par personne : jamais de fausse alerte");
+  // Prix par groupe : la quantité facturée (1) n'est pas le nombre d'adultes, les participants gardés sur la ligne le sont.
+  const groupe = [{ id: "g1", titre: "Private longtail, 1 to 6 people", par: "grp", qte: 1, personnes: { adultes: 3, enfants: 0 } }];
+  assert.equal(adultesDesLignes(resa({ ligne_id: "g1" }), groupe), 3);
+  assert.equal(divergenceAdultes(resa({ ligne_id: "g1", personnes: { adultes: 3 } }), groupe), null);
+  const [l] = lignesClients([entree({ adultes: divergenceAdultes(r, lignes) })]);
+  assert.equal(l.services[0].voucher.bloque, true);
+  assert.ok(l.services[0].voucher.doutes.includes("adultes"));
+});
+
+test("la clé d'envoi est la même d'un appareil à l'autre et change avec le texte, le genre ou le renvoi (jamais de double envoi)", async () => {
+  const { cleDEnvoi } = await calc();
+  assert.equal(cleDEnvoi("r1", "rappel", "Hello"), cleDEnvoi("r1", "rappel", "Hello"));
+  assert.notEqual(cleDEnvoi("r1", "rappel", "Hello"), cleDEnvoi("r1", "rappel", "Hello!"));
+  assert.notEqual(cleDEnvoi("r1", "rappel", "x"), cleDEnvoi("r1", "voucher", "x"));
+  assert.notEqual(cleDEnvoi("r1", "rappel", "x", ""), cleDEnvoi("r1", "rappel", "x", "123"));
+  assert.match(cleDEnvoi("r1", "rappel", "x"), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+test("envois cochés, relecture, file guidée : un pas par client ; un service annulé après la relecture est écarté", async () => {
+  const { lignesClients, envoisCoches, resumeRelecture, fileGuidee, aEcarter } = await calc();
+  const lignes = lignesClients([entree(), entree({ dossier_id: "d2", client_id: "c2", nom: "Marc Dubois", telephone: "+44 7700 900102", reservation: resa({ id: "r2", dossier_id: "d2" }), conversation: { id: "w2", telephone: "+447700900102" }, ecrit: true, fenetreOuverte: true })]);
+  const coches = new Set(lignes.flatMap((l) => l.services.flatMap((s) => [s.rappel.cle, s.voucher.cle])));
+  const choisis = envoisCoches(lignes, coches);
+  assert.equal(choisis.length, 4);
+  assert.deepEqual(resumeRelecture(choisis), { envois: 4, clients: 2, direct: 2, guides: 2 });
+  const file = fileGuidee(choisis.filter((x) => x.envoi.moyen !== "direct"));
+  assert.equal(file.length, 1);
+  assert.equal(file[0].rappels.length, 1);
+  assert.equal(file[0].vouchers.length, 1);
+  const x = choisis[0];
+  assert.equal(aEcarter(x, { courant: () => ({ ...x.service.reservation, statut: "annule" }) }).raison, "annule");
+  assert.equal(aEcarter(x, { courant: (id) => ({ id, statut: "confirme", dossier_id: "d1" }) }).ok, true);
+  assert.equal(aEcarter(x, { courant: (id) => ({ id, statut: "confirme", dossier_id: "d1" }), traceDe: () => ({ le: "x", par: "direct" }) }).raison, "deja_parti", "un collègue a envoyé entre-temps");
+  assert.equal(aEcarter(x, { courant: () => ({ id: "r1", statut: "confirme", dossier_id: "d1" }), annules: new Set(["d1"]) }).raison, "annule");
+});
+
+test("aucun service demain : aucune ligne ; trente clients : trente lignes en un seul passage", async () => {
+  const { lignesClients } = await calc();
+  assert.deepEqual(lignesClients([]), []);
+  const trente = Array.from({ length: 30 }, (_, i) => entree({ dossier_id: `d${i}`, client_id: `c${i}`, nom: `Client ${i}`, telephone: `+44 7700 9002${String(i).padStart(2, "0")}`, reservation: resa({ id: `r${i}`, dossier_id: `d${i}` }) }));
+  assert.equal(lignesClients(trente).length, 30);
+});
+
+test("heure proposée : seulement depuis la grille du partenaire (zone de l'hôtel et départ du trajet), jamais inventée (Q-05)", async () => {
+  const { heureProposee, servicesSansHeure } = await calc();
+  const partenaire = { regles: { pickups: [{ titre: "Phi Phi", colonnes: ["Bateau 10h30", "Bateau 13h00"], lignes: [["Klong Dao", "09:40", "12:10"], ["Long Beach", "", "12:00"]] }] } };
+  const trajet = { depart: "10:30", vers: "Koh Phi Phi" };
+  assert.deepEqual(heureProposee({ partenaire, trajet, hotel: "Hotel Sunset, Klong Dao" }), { heure: "09:40", zone: "Klong Dao", depart: "Bateau 10h30" });
+  assert.equal(heureProposee({ partenaire, trajet, hotel: "Hotel Palm, Long Beach" }), null, "case vide : rien");
+  assert.equal(heureProposee({ partenaire, trajet, hotel: "Hotel inconnu" }), null);
+  assert.equal(heureProposee({ partenaire, trajet: null, hotel: "Klong Dao" }), null);
+  assert.equal(heureProposee({ partenaire: {}, trajet, hotel: "Klong Dao" }), null);
+  const liste = servicesSansHeure([resa({ id: "a", heure_pickup: "" }), resa({ id: "b" }), resa({ id: "c", heure_pickup: "", statut: "annule" }), resa({ id: "d", heure_pickup: "", date_service: "2026-12-09" }), resa({ id: "e", heure_pickup: "", dossier_id: "x" })], [DEMAIN, "2026-12-04", "2026-12-05"], { ecartes: new Set(["x"]) });
+  assert.deepEqual(liste.map((r) => r.id), ["a"]);
+});
+
+test("fin de journée : chaque chiffre est la somme de sa liste, par devise", async () => {
+  const { finDeJournee } = await calc();
+  const AJD = "2026-12-02";
+  const r = (id, montant, extra = {}) => resa({ id, date_service: AJD, montant_vente: montant, paye_sur_place: true, ...extra });
+  const verse = { a: 1000, b: 0, c: 1800.5 };
+  const f = finDeJournee({
+    reservations: [r("a", 2400), r("b", 1800), r("c", 1800.5, { dossier_id: "d2" }), r("d", 500, { statut: "annule" }), resa({ id: "e", date_service: AJD, montant_vente: 100 }), r("f", 700, { date_service: DEMAIN })],
+    ajd: AJD,
+    partDe: (x) => ({ verse: verse[x.id] || 0 }),
+    deviseDe: () => "THB",
+  });
+  assert.equal(f.faits.length, 4, "a, b, c et e (hors annulé et hors demain)");
+  const somme = (liste, cle) => liste.reduce((s, l) => s + l[cle], 0) / 100;
+  assert.equal(f.attendu[0].montant, somme(f.lignes, "attendu"));
+  assert.equal(f.note[0].montant, somme(f.lignes, "note"));
+  assert.equal(f.ecarts[0].montant, somme(f.avecEcart, "ecart"), "la somme de la liste des écarts égale le chiffre");
+  assert.equal(f.attendu[0].montant, 6000.5);
+  assert.equal(f.note[0].montant, 2800.5);
+  assert.equal(f.ecarts[0].montant, 3200);
+  assert.equal(f.avecEcart.length, 2, "c est soldé : pas d'écart");
+  // deux devises : un total par devise, jamais mélangées
+  const g = finDeJournee({ reservations: [r("a", 100), r("b", 50, { dossier_id: "d2" })], ajd: AJD, deviseDe: (x) => (x.id === "a" ? "THB" : "EUR") });
+  assert.deepEqual(g.attendu.map((t) => t.devise).sort(), ["EUR", "THB"]);
+});
+
+test("l'écran : un seul bouton d'envoi, bouton protégé, aucun envoi sans relecture, pas de message au prestataire, anglais complet", () => {
+  const vue = lire("views/point-soir.mjs");
+  assert.match(vue, /Relire et envoyer/);
+  assert.match(vue, /enCours/);
+  assert.match(vue, /envoi_id: envoi\.cle/);
+  assert.match(vue, /essai_id: envoi\.cle/);
+  assert.match(vue, /finances\.voir/);
+  assert.ok(!/prestataire/.test(vue.replace(/\/\/.*$/gm, "")), "aucun message vers le prestataire");
+  // Les interdits du lot : fichiers tenus par d'autres sessions.
+  for (const f of ["js/app.mjs", "css/app.css"]) assert.ok(fs.existsSync(`src/gestion/${f}`));
+  return import("../src/gestion/js/i18n-en.mjs").then(({ EN }) => {
+    for (const m of vue.matchAll(/\b(?:tr|N_)\(\s*("(?:[^"\\]|\\.)*")/g)) {
+      const cle = JSON.parse(m[1]);
+      assert.ok(cle in EN, `traduction anglaise manquante : ${cle}`);
+    }
+  });
+});
