@@ -537,11 +537,16 @@ console.log("== Réglages ==");
 // mon_organisation() rendue vide alors que est_super_admin() reste vrai : une comparaison avec elle vaut « inconnu », et « not inconnu » ne refuse
 // rien. Les deux fonctions qui touchent au compte d'autrui se protègent par coalesce(…, false) (R453-11, R453-12).
 console.log("== Organisation vide ==");
+// La condition que la migration 251 ajoute à est_super_admin(). Sans elle, la retirer ne change rien.
+const AUSSI_251 = " and mon_organisation() is not null";
 {
   const defDe = async (fn) => (await un("select pg_get_functiondef(to_regprocedure($1)) d", [fn])).d;
   const ORG = "mon_organisation()", RETIRER = "retirer_second_facteur(uuid)", REGLER = "regler_second_facteur(uuid,boolean,integer)";
   const avantOrg = await defDe(ORG);
   await db.exec("create or replace function mon_organisation() returns uuid language sql stable security definer set search_path = public as $$ select null::uuid $$");
+  // La 251 ferme l'administration sans organisation : l'essai la laisse ouverte, il porte sur les deux fonctions et leur coalesce.
+  const avantAdmin = await defDe("est_super_admin()");
+  await db.exec(avantAdmin.replace(AUSSI_251, ""));
   // Contre une autre organisation : retirer le facteur d'un employé, éteindre l'exigence. Rend ce qui a été refusé et laissé intact.
   const essais = async () => {
     await regler("éteint");
@@ -571,6 +576,7 @@ console.log("== Organisation vide ==");
     await db.exec(d);
     ok(sans !== d && !x[cle] && x[cle === "retirer" ? "regler" : "retirer"], `sans le coalesce de ${fn.split("(")[0]}, l'essai rougit`);
   }
+  await db.exec(avantAdmin);
   await db.exec(avantOrg);
 }
 
@@ -583,7 +589,8 @@ console.log("== Mutations ==");
   const muter = async (titre, fn, ancre, par) => {
     const def = (await un("select pg_get_functiondef(to_regprocedure($1)) d", [fn])).d;
     if (!def.includes(ancre)) return ok(false, `${titre} : ancre introuvable`);
-    await db.exec(def.replace(ancre, par));
+    // est_super_admin() : la condition de la 251 fermerait à la place de celle qu'on retire.
+    await db.exec(def.replace(ancre, par).replace(fn === "est_super_admin()" ? AUSSI_251 : "", ""));
     const n = await matrice({ compter: true });
     await db.exec(def);
     ok(n > 0, `${titre} : la matrice rougit (${n} écarts)`);
