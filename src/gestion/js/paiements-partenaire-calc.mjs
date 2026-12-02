@@ -130,6 +130,11 @@ export const VERSEMENTS_MAX = 50;
 // Le refus de la base contenu dans un message d'erreur, ou null : la vue le traduit, sinon elle montre le message tel quel.
 export const refusBase = (message) => Object.values(REFUS_BASE).find((t) => String(message || "").includes(t)) || null;
 
+// Conflit passager entre deux gestes simultanés : la base a annulé celui-ci EN ENTIER pour débloquer l'autre (interblocage 40P01, par
+// exemple avec une validation en lot de la Banque) ou n'a pas pu l'ordonner (40001). Rien n'est écrit : le geste se rejoue tel quel, avec
+// la même clé de lot, sans risque de payer deux fois (nets_payer ignore un lot déjà écrit).
+export const conflitPassager = (err) => !!err && (["40P01", "40001"].includes(err.code) || /deadlock detected|could not serialize access/i.test(err.message || ""));
+
 // Comme nets_payer : `lignes` [{ reservation_id, montant? }] (sans montant, le service est soldé). Tout est contrôlé sur les données du
 // moment avant la première écriture : une erreur n'écrit rien (lot tout ou rien). Le même lot rejoué est sans effet.
 // `reservationDe(id)`, `netDe(r)`, `ecartees` (dossiers annulés), `ajd` (jour de l'organisation), `lotAncien()` (un identifiant neuf).

@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansLot, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
+import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansLot, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, conflitPassager, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-12-01";
@@ -257,6 +257,31 @@ test("R404-10 : le refus de la garde Banque se dit dans la langue de l'écran pa
   const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
   assert.match(sql, /create trigger garde_suppression before delete on reservations_nets/);
   assert.match(sql, /if not exists \(select 1 from entites e where e\.id = old\.entite_id\) then return old; end if;/, "la suppression de toute l'entreprise passe");
+});
+
+test("interblocage avec la Banque (40P01) : reconnu, dit clairement, rejoué avec la même clé sans double paiement", () => {
+  assert.equal(conflitPassager(Object.assign(new Error("deadlock detected"), { code: "40P01" })), true);
+  assert.equal(conflitPassager(new Error("ERROR: deadlock detected\nDETAIL: Process 1 waits for ShareLock")), true);
+  assert.equal(conflitPassager(Object.assign(new Error("could not serialize access due to concurrent update"), { code: "40001" })), true);
+  assert.equal(conflitPassager(new Error(REFUS_BASE.trop)), false, "un refus métier n'est pas un conflit passager");
+  assert.equal(conflitPassager(null), false);
+  // Le second essai renvoie le même lot : écrit une fois quand le premier a été annulé par la base, sans effet s'il était passé.
+  const b = jeu();
+  const essai = () => ecrituresPaiement({ lignes: [{ reservation_id: "b1" }, { reservation_id: "b2" }], lot: "CLE", date: "2026-11-30" }, outils(b));
+  const premier = essai(); // annulé par la base : rien n'est appliqué
+  assert.equal(premier.length, 2);
+  assert.equal(b.table.b1.net_paye, undefined);
+  b.appliquer(essai()); // « Réessayer »
+  assert.deepEqual([b.table.b1.net_paye, b.table.b2.net_paye], [400, 300.5]);
+  assert.deepEqual(essai(), [], "un troisième envoi de la même clé n'écrit rien");
+  assert.deepEqual([b.table.b1.paye_versements.length, b.table.b2.paye_versements.length], [1, 1]);
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /const lot = uid\(\);/, "la clé naît à l'ouverture de la fenêtre, pas à chaque envoi");
+  assert.match(vue, /if \(conflitPassager\(err\)\) \{\s+alerte\.hidden = false;\s+bouton\.textContent = tr\("Réessayer"\);/);
+  assert.match(vue, /\{ action: tr\("Réessayer"\), faire \}/, "l'annulation se rejoue aussi");
+  assert.match(lire("src/gestion/js/store-supabase.mjs"), /verifieAvecCode\(await sb\.rpc\("nets_payer"/);
+  const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
+  assert.equal((sql.match(/order by rn\.id for update;/g) || []).length, 2, "payer et annuler verrouillent dans l'ordre de reservations_nets.id");
 });
 
 test("R404-07 : la date proposée et la borne « pas dans le futur » suivent le fuseau de l'organisation", async () => {

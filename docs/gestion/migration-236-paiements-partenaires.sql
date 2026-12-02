@@ -136,7 +136,12 @@ begin
   end if;
   if char_length(coalesce(v_note, '')) > 200 then raise exception 'Référence trop longue' using errcode = '22023'; end if;
   if char_length(coalesce(v_moyen, '')) > 60 then raise exception 'Moyen de paiement inconnu' using errcode = '22023'; end if;
-  -- Toujours dans le même ordre : deux lots qui se croisent ne se bloquent pas l'un l'autre.
+  -- Tous les verrous d'abord, dans l'ordre de l'identifiant de la ligne de nets (reservations_nets.id) : deux lots qui se croisent ne
+  -- s'interbloquent pas. C'est l'ordre à tenir aussi par toute autre fonction qui verrouille plusieurs lignes de nets (validation en lot de
+  -- la Banque, migration 217) : sans ordre commun, la base peut annuler l'un des deux gestes (40P01), que l'écran propose de rejouer.
+  perform 1 from reservations_nets rn
+   where rn.reservation_id in (select (x.value ->> 'reservation_id')::uuid from jsonb_array_elements(p_lignes) x)
+   order by rn.id for update;
   for l in select x.value from jsonb_array_elements(p_lignes) x order by x.value ->> 'reservation_id' loop
     -- Le verrou : une seconde personne qui paie le même service attend ici, puis lit le net payé à jour.
     select * into n from reservations_nets where reservation_id = (l ->> 'reservation_id')::uuid for update;
@@ -184,6 +189,8 @@ begin
   if p_reservations is null or cardinality(p_reservations) = 0 or cardinality(p_reservations) > 200 then
     raise exception 'Choix vide ou trop long' using errcode = '22023';
   end if;
+  -- Même ordre de verrouillage que nets_payer : l'identifiant de la ligne de nets.
+  perform 1 from reservations_nets rn where rn.reservation_id = any (p_reservations) order by rn.id for update;
   for v_id in select distinct x from unnest(p_reservations) x order by x loop
     select * into n from reservations_nets where reservation_id = v_id for update;
     if not found then raise exception 'Service introuvable, ou sans net à payer' using errcode = '42501'; end if;

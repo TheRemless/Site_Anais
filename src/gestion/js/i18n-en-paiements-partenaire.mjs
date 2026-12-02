@@ -40,6 +40,8 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "Payé en trop : {montant}": "Overpaid: {montant}",
   "Payé sans net prévu : {montant}": "Paid with no expected net price: {montant}",
   "Ces montants ne réduisent pas le reste à payer des autres services : ouvrez le détail de la ligne pour les voir.": "These amounts do not reduce what is left to pay on other services: open the detail of the line to see them.",
+  "Un autre enregistrement touchait ces services au même moment (un collègue, ou une validation dans Banque). Rien n'a été écrit. Réessayez : le paiement ne sera pas compté deux fois.": "Another save was touching these services at the same moment (a colleague, or a validation in Bank). Nothing was written. Try again: the payment will not be counted twice.",
+  "Un autre enregistrement touchait ces services au même moment. Rien n'a été annulé.": "Another save was touching these services at the same moment. Nothing was undone.",
   "Paiements faits": "Payments made",
   "Paiements faits aux partenaires": "Payments made to partners",
   "Ce qui est sorti du compte, par date de paiement. Pour retrouver une ligne du relevé bancaire, cherchez son montant.": "What left the account, by payment date. To find a line of the bank statement, search for its amount.",

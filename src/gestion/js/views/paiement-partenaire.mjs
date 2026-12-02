@@ -6,7 +6,7 @@ import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, conflitPassager, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
@@ -67,6 +67,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
   const bouton = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
   const CHAMPS = { montant, date, note };
   const lot = uid();
+  const alerte = h("p", { class: "pp-conflit", role: "alert", hidden: true }, tr("Un autre enregistrement touchait ces services au même moment (un collègue, ou une validation dans Banque). Rien n'a été écrit. Réessayez : le paiement ne sera pas compté deux fois."));
   const fermer = modal(
     tr("Payer {partenaire}", { partenaire }),
     h(
@@ -77,6 +78,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
         onsubmit: async (e) => {
           e.preventDefault();
           Object.values(CHAMPS).forEach((c) => erreurChamp(c, null));
+          alerte.hidden = true;
           const saisi = { montant: seul ? num(montant.value) : null, date: date.value, moyen: moyen.value || null, note: note.value };
           const erreur = erreurPaiement(dues, saisi, ajd);
           if (erreur) {
@@ -93,6 +95,13 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
             apres();
           } catch (err) {
             bouton.disabled = false;
+            // Interblocage avec un autre geste (collègue, validation de la Banque) : la base a annulé celui-ci en entier. Le message le
+            // dit dans la fenêtre, le bouton devient « Réessayer » et renvoie le MÊME lot : un second essai ne paie jamais deux fois.
+            if (conflitPassager(err)) {
+              alerte.hidden = false;
+              bouton.textContent = tr("Réessayer");
+              return bouton.focus();
+            }
             toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
           }
         },
@@ -114,6 +123,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
         : h("p", { class: "pp-total" }, tr("Total du paiement"), h("strong", null, prix(total))),
       h("div", { class: "grille-form" }, champ(tr("Date du paiement"), date, tr("Le jour où l'argent est sorti.")), champ(tr("Moyen"), moyen)),
       champ(tr("Référence ou note"), note, tr("Par exemple la référence du virement, pour le retrouver sur le relevé.")),
+      alerte,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
     )
   );
@@ -139,13 +149,18 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
       ? tr("Annuler tout ce qui a été payé à {partenaire} pour ce service ({montant}, en plusieurs versements) ? Il repasse « à payer ».", { montant, partenaire })
       : tr("Annuler le paiement de {montant} à {partenaire} ? Le service repasse « à payer ».", { montant, partenaire });
   if (!(await confirmer(question, tr("Annuler le paiement"), true, tr("Garder")))) return;
-  try {
-    await annulerPaiementNets(liste.map((l) => l.reservation.id), versement ? lot : null);
-    toast(tr("Paiement annulé."));
-    apres();
-  } catch (err) {
-    toast(tr("Annulation impossible : {message}", { message: messageRefus(err) }), true);
-  }
+  // Rejouable : la base retire par lot, une annulation déjà faite est sans effet.
+  const faire = async () => {
+    try {
+      await annulerPaiementNets(liste.map((l) => l.reservation.id), versement ? lot : null);
+      toast(tr("Paiement annulé."));
+      apres();
+    } catch (err) {
+      if (conflitPassager(err)) return toast(tr("Un autre enregistrement touchait ces services au même moment. Rien n'a été annulé."), true, { action: tr("Réessayer"), faire });
+      toast(tr("Annulation impossible : {message}", { message: messageRefus(err) }), true);
+    }
+  };
+  await faire();
 }
 
 // L'état d'une ligne, en une étiquette.

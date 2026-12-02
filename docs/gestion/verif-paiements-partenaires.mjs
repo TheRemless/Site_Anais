@@ -123,6 +123,7 @@ ok(r.ok && n.net_paye === 600 && montants(n).join() === "250,100,250", "B paie l
 r = await payer(editeur, [{ reservation_id: S1 }], await lot());
 ok(refuse(r, "Rien à payer"), "un second solde simultané ne paie pas une seconde fois");
 ok(/for update/.test((await un("select prosrc from pg_proc where proname = 'nets_payer'")).prosrc) && /for update/.test((await un("select prosrc from pg_proc where proname = 'nets_annuler_paiement'")).prosrc), "les deux fonctions verrouillent la ligne de nets (for update)");
+ok(/order by rn\.id for update/.test((await un("select prosrc from pg_proc where proname = 'nets_payer'")).prosrc) && /order by rn\.id for update/.test((await un("select prosrc from pg_proc where proname = 'nets_annuler_paiement'")).prosrc), "les deux prennent d'abord tous leurs verrous dans l'ordre de reservations_nets.id (pas d'interblocage entre deux lots)");
 
 // ---- Refus : montant, date, limite ------------------------------------------------------------------------------------------------------------------
 const S2 = await service("Coucher de soleil essai", 999.99);

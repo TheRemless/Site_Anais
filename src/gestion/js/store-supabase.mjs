@@ -44,6 +44,11 @@ function verifie({ data, error }) {
   if (error) throw new Error(error.message);
   return data;
 }
+// Comme verifie, en gardant le code SQL de l'erreur (40P01, 42501…) sur l'exception.
+function verifieAvecCode({ data, error }) {
+  if (error) throw Object.assign(new Error(error.message), { code: error.code || "" });
+  return data;
+}
 
 // Salaires : la base n'a pas encore les migrations 211 et 212.
 const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schema cache|does not exist/i.test(error.message || "");
@@ -1560,11 +1565,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie(await sb.rpc("partenaire_saisir_commission", { p_reservation: reservationId, p_montant: montant }));
     },
     // Payer un partenaire (migration 236) : la base verrouille, recalcule le reste et écrit tous les services du lot d'un bloc.
+    // Le code de l'erreur est gardé : l'écran reconnaît un interblocage (40P01) et propose de rejouer le geste.
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
-      return verifie(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
+      return verifieAvecCode(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
     },
     async netsAnnulerPaiement(reservationIds, lot = null) {
-      return verifie(await sb.rpc("nets_annuler_paiement", { p_reservations: reservationIds, p_lot: lot })) || [];
+      return verifieAvecCode(await sb.rpc("nets_annuler_paiement", { p_reservations: reservationIds, p_lot: lot })) || [];
     },
     async fiduciaireAPreparer() {
       return verifie(await sb.rpc("fiduciaire_a_preparer"));
