@@ -148,20 +148,23 @@ Deno.serve(async (req) => {
   }
 
   async function appelerClaude(usage: "banque" | "banque_pdf", parametres: Record<string, unknown>) {
-    // Deux rappels après une surcharge ou une coupure ; le signal borne le tout (rappels compris) à 140 s, pour que le journal s'écrive et que
+    // Deux rappels après une surcharge ou une coupure ; le signal borne le tout (rappels compris) à 130 s, pour que le journal s'écrive et que
     // la place du quota soit rendue avant la fin de la fonction (150 s).
-    const anthropic = new Anthropic({ apiKey: anthropicCle!, timeout: 140_000, maxRetries: 2 });
+    const anthropic = new Anthropic({ apiKey: anthropicCle!, timeout: 130_000, maxRetries: 2 });
     const debut = Date.now();
     let message: any = null;
     let statut = "ok";
+    let flux: any = null;
     try {
-      const flux = anthropic.beta.messages.stream(parametres as any, { signal: AbortSignal.timeout(140_000) });
+      flux = anthropic.beta.messages.stream(parametres as any, { signal: AbortSignal.timeout(130_000) });
       message = await flux.finalMessage();
       const l = lireReponse(message);
       if (!l.ok) statut = l.statut;
       return { message, lu: l };
     } catch (err) {
       statut = "erreur_api";
+      // Un flux coupé en route est facturé : ce qu'il a déjà consommé va au journal, donc au quota (R431-03). L'appelant, lui, ne reçoit rien.
+      message = flux?.currentMessage || null;
       console.error("banque : appel à Claude", (err as any)?.status || "", String((err as any)?.message || "").slice(0, 200));
       return { message: null, lu: { ok: false, statut } };
     } finally {

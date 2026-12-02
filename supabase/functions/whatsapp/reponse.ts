@@ -28,7 +28,7 @@ import { lireOption } from "../_socle/options.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
-import { ATTENTE_MS, DUREE_BOITE_MS, ESSAIS_APPEL_COURT, FIN_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
+import { ATTENTE_MS, DUREE_BOITE_MS, FIN_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, essaisAppelCourt, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
 import { entitesDuNumero } from "./comptes.js";
 import { paysOrganisation } from "./pays.ts";
@@ -82,7 +82,7 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         // triPour (proposer.js) rend parametresTri avec ces entreprises et ce pays déjà posés.
         const ctxTri = await contexteTri(db, conv);
         const parametresTri = triPour(ctxTri);
-        const m = await anthropic!.messages.create(parametresTri(messages, { aTrier: !conv.entite_id || clientCommun(conv), debut, signaux: conv.type_signaux || null }) as any, ESSAIS_APPEL_COURT);
+        const m = await anthropic!.messages.create(parametresTri(messages, { aTrier: !conv.entite_id || clientCommun(conv), debut, signaux: conv.type_signaux || null }) as any, essaisAppelCourt());
         appels.push({ usage: m.usage as unknown as Record<string, unknown>, modele: m.model });
         decision = decisionDepuisReponse(m, { slugs: ctxTri.entreprises.map((e) => e.slug) });
         if (decision.motif === "tri_illisible") console.error("whatsapp : tri illisible", m.stop_reason, (m.usage as { output_tokens?: number })?.output_tokens);

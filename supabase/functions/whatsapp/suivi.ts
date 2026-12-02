@@ -7,7 +7,7 @@ import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { dateBangkok } from "../assistant/calc.js";
 import { contexteTri, iaOuverte, journalEnCours } from "./reponse.ts";
 import { libererQuota, quotaWhatsapp } from "../_socle/quota.js";
-import { ESSAIS_APPEL_COURT, prenomTri } from "./proposer.js";
+import { essaisAppelCourt, prenomTri } from "./proposer.js";
 import { RESUME_ATTENTE_MS, descriptionAgence, lirePromesse, lireResume, parametresPromesse, parametresResume, peutEtrePromesse, resumeAFaire, sansColonneConversation, signalPaiement, tachePromesse } from "./suivi.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
 import { dateOrganisation } from "../assistant/calc.js";
@@ -37,7 +37,7 @@ export async function suiviApresMessage(db: SupabaseClient, conversationId: stri
     if (!(await iaPermise(db, lu.conv))) return;
     const cle = Deno.env.get("ANTHROPIC_API_KEY");
     if (!cle) return;
-    const anthropic = new Anthropic({ apiKey: cle, ...ESSAIS_APPEL_COURT });
+    const anthropic = new Anthropic({ apiKey: cle });
     // Une promesse en panne n'empêche pas le résumé.
     if (message && message.sens === "sortant" && peutEtrePromesse(message.texte))
       await promesse(db, anthropic, lu.conv, message).catch((err) => console.error("whatsapp : promesse", String((err as Error)?.message || err).slice(0, 200)));
@@ -80,6 +80,8 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
   // Une tâche par conversation et par jour ; seulement dans une conversation rangée (la tâche appartient à une entreprise). Le jour est
   // réservé avant l'appel à Claude, en une écriture : deux messages rapprochés ne créent jamais deux tâches.
   if (!conv.entite_id || conv.promesse_le === ajd) return;
+  // Lu avant de réserver : une lecture qui lève ne laisse ni place ni jour pris (R431-07).
+  const { qui } = await voixSuivi(db, conv);
   const place = await quotaWhatsapp(db, conv);
   if (!place) return;
   const avant = conv.promesse_le ?? null;
@@ -90,7 +92,7 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels, conv.organisation_id);
   // deno-lint-ignore no-explicit-any
-  const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd, { qui: (await voixSuivi(db, conv)).qui }) as any).catch(async (err) => {
+  const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd, { qui }) as any, essaisAppelCourt()).catch(async (err) => {
     // L'appel n'a pas eu lieu : la place du quota est rendue, le jour aussi. Sans cela, la prochaine promesse du jour était ignorée.
     await libererQuota(db, place);
     await rendre();
@@ -115,13 +117,14 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
 }
 
 async function resumer(db: SupabaseClient, anthropic: Anthropic, conv: Record<string, any>, messages: Record<string, any>[]) {
+  const voix = await voixSuivi(db, conv);
   const place = await quotaWhatsapp(db, conv);
   if (!place) return;
   const depart = new Date().toISOString();
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels, conv.organisation_id);
   // deno-lint-ignore no-explicit-any
-  const r = await anthropic.messages.create(parametresResume(messages, await voixSuivi(db, conv)) as any).catch(async (err) => {
+  const r = await anthropic.messages.create(parametresResume(messages, voix) as any, essaisAppelCourt()).catch(async (err) => {
     await libererQuota(db, place);
     throw err;
   });

@@ -1,9 +1,10 @@
-// Appels à l'IA face à une surcharge ou une panne (02.12.2026) : rappels bornés, message juste à l'écran, promesse et place rendues.
+// Appels à l'IA face à une surcharge ou une panne (02.12.2026) : message juste à l'écran et bornes.
+// Le comportement face à l'API (rappels, journal, place, jour) est joué dans gestion-ia-comportement.test.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { estSurcharge, estCreditEpuise } from "../supabase/functions/assistant/budget.js";
-import { ESSAIS_APPEL_COURT, DUREE_BOITE_MS, FIN_BOITE_MS } from "../supabase/functions/whatsapp/proposer.js";
+import { BORNE_APPEL_COURT_MS, DUREE_BOITE_MS, FIN_BOITE_MS, essaisAppelCourt } from "../supabase/functions/whatsapp/proposer.js";
 import { DUREE_MAX_MS } from "../supabase/functions/agent/prompt.js";
 import { tourner } from "../supabase/functions/agent/boucle.js";
 
@@ -23,17 +24,11 @@ test("l'écran dit « très demandé » sur une surcharge, dans l'Assistant comm
   for (const f of ["agent", "assistant"]) assert.match(lire(`supabase/functions/${f}/index.ts`), /RateLimitError \|\| estSurcharge\(err\)/);
 });
 
-test("tri et suivi WhatsApp : deux rappels, et le pire cas tient sous la limite de 150 s de la fonction", () => {
-  assert.equal(ESSAIS_APPEL_COURT.maxRetries, 2);
-  assert.ok((ESSAIS_APPEL_COURT.maxRetries + 1) * ESSAIS_APPEL_COURT.timeout <= 60_000);
-  assert.match(lire("supabase/functions/whatsapp/reponse.ts"), /parametresTri\(messages, [^\n]*\) as any, ESSAIS_APPEL_COURT\)/);
-});
-
-test("promesse en panne : la place du quota et le jour sont rendus, le résumé se fait quand même", () => {
-  const s = lire("supabase/functions/whatsapp/suivi.ts");
-  const panne = s.slice(s.indexOf("parametresPromesse(message.texte"), s.indexOf('"promesse");'));
-  assert.match(panne, /libererQuota\(db, place\);\s+await rendre\(\);\s+throw err;/);
-  assert.match(s, /await promesse\(db, anthropic, lu\.conv, message\)\.catch\(/);
+test("tri et suivi WhatsApp : deux rappels, un signal neuf par appel, et promesse, attente et résumé tiennent sous 150 s", () => {
+  const [x, y] = [essaisAppelCourt(), essaisAppelCourt()];
+  assert.equal(x.maxRetries, 2);
+  assert.ok(x.signal instanceof AbortSignal && x.signal !== y.signal);
+  assert.ok(2 * BORNE_APPEL_COURT_MS + 8000 < 110_000);
 });
 
 test("préparation WhatsApp : un appel qui ne répond plus est coupé à la fin dure, rien ne reste « en cours »", async () => {
@@ -47,10 +42,4 @@ test("préparation WhatsApp : un appel qui ne répond plus est coupé à la fin 
   const evenements = [];
   const r = await tourner({ anthropic: { beta: { messages: { stream: () => flux } } }, modele: "claude-opus-5-5", systeme: "s", contexte: "c", messages: [{ role: "user", content: [{ type: "text", text: "essai" }] }], ctx: {}, memo: {}, outils: [], garder: async () => {}, garderCarte: async () => null, envoyer: async (e) => evenements.push(e), appels: [], debut, limiteMur: DUREE_MAX_MS - DUREE_BOITE_MS + 1040 });
   assert.equal(r.statut, "trop_long");
-});
-
-test("Banque : rappels bornés par un signal, le journal s'écrit avant la fin de la fonction", () => {
-  const s = lire("supabase/functions/banque/index.ts");
-  assert.match(s, /maxRetries: 2 \}\);/);
-  assert.match(s, /\{ signal: AbortSignal\.timeout\(140_000\) \}/);
 });
