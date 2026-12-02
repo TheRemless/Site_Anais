@@ -9,13 +9,14 @@ export const STATUTS = [
   { id: "essai", nom: N_("Essai"), ton: "neutre" },
   { id: "actif", nom: N_("Actif"), ton: "bon" },
   { id: "lecture_seule", nom: N_("Lecture seule"), ton: "ferme" },
-  { id: "fermeture_demandee", nom: N_("Fermeture demandée"), ton: "ferme" },
   { id: "suspendu", nom: N_("Suspendu"), ton: "ferme" },
-  { id: "ferme", nom: N_("Fermé"), ton: "ferme" },
 ];
 export const statutDe = (id) => STATUTS.find((s) => s.id === id) || { id, nom: String(id || ""), ton: "neutre" };
 export const peutEcrire = (statut) => ["essai", "actif", "impaye"].includes(statut);
-export const estOuverte = (statut) => !["suspendu", "ferme"].includes(statut);
+export const estOuverte = (statut) => statut !== "suspendu";
+// Le compte a-t-il droit à l'écran « accès suspendu » ? Seulement si la base le dit en toutes lettres : pas de réponse, une erreur, l'organisation
+// éditrice, un compte en attente ou une agence ouverte gardent leur écran d'avant.
+export const accesSuspendu = (A) => !!A && A.hors_cycle === false && A.statut === "suspendu" && A.ouverte === false;
 
 export const ALERTES = {
   essai_fin: N_("L'essai se termine dans la semaine"),
@@ -61,7 +62,6 @@ export function bandeauAbonnement(A) {
   const avis = (n, fin, cles, ton = "avis") => ({ cle: dansNJours(n) ? cles.proche : cles.loin, valeurs: { n, date: fin, quand: dansNJours(n) }, ton, niveau: `${A.statut}:${fin}:${seuil(n)}`, masquable: true });
   if (A.statut === "lecture_seule")
     return { cle: A.administre ? N_("Outil en lecture seule : tout se lit et s'exporte, rien ne s'enregistre. Réglez l'abonnement pour tout rouvrir.") : N_("Outil en lecture seule : tout se lit, rien ne s'enregistre. L'administration de l'agence peut tout rouvrir."), valeurs: {}, ton: "ferme", niveau: "lecture_seule", masquable: false };
-  if (A.statut === "fermeture_demandee") return { cle: N_("Fermeture du compte demandée : tout se lit et s'exporte, rien ne s'enregistre."), valeurs: {}, ton: "ferme", niveau: "fermeture_demandee", masquable: false };
   if (!A.administre) return null;
   if (A.statut === "essai") {
     const n = joursEntre(A.jour, A.essai_fin);
@@ -91,7 +91,6 @@ export function suite(A) {
   if (A.statut === "impaye") return [{ cle: N_("L'échéance est passée. Tout fonctionne jusqu'au {date} compris."), valeurs: { date: A.grace_fin } }, { cle: N_("Le lendemain, sans règlement, l'outil passe en lecture seule. Dès que le règlement est noté, tout se rouvre."), valeurs: {} }];
   if (A.statut === "lecture_seule")
     return [{ cle: N_("Vous lisez, exportez et imprimez tout. Rien ne s'ajoute et rien ne se modifie."), valeurs: {} }, { cle: N_("Les messages WhatsApp et les demandes de votre site continuent d'arriver."), valeurs: {} }, { cle: N_("Dès que le règlement est noté, tout se rouvre, sans perte."), valeurs: {} }];
-  if (A.statut === "fermeture_demandee") return [{ cle: N_("Vous lisez et exportez tout jusqu'à la fermeture. Rien ne s'ajoute et rien ne se modifie."), valeurs: {} }];
   return [];
 }
 
@@ -103,7 +102,7 @@ const GESTES = {
   activer: { vers: "actif", nom: N_("Activer l'abonnement"), date: N_("Prochaine échéance"), effet: N_("L'agence passe en abonnement actif. Pour un règlement reçu, notez plutôt l'encaissement : il active aussi.") },
   grace: { vers: "impaye", nom: N_("Donner un délai"), date: N_("Dernier jour avant la lecture seule"), effet: N_("L'agence continue d'écrire jusqu'à ce jour compris. Son administration est prévenue.") },
   lecture: { vers: "lecture_seule", nom: N_("Passer en lecture seule"), danger: true, effet: N_("L'agence lit et exporte tout, mais n'enregistre plus rien. Les messages WhatsApp reçus sont gardés.") },
-  suspendre: { vers: "suspendu", nom: N_("Suspendre"), danger: true, effet: N_("Toute l'équipe de l'agence perd l'accès à ses écrans et ne voit plus qu'une page d'explication. Les formulaires de son site se ferment. Rien n'est effacé.") },
+  suspendre: { vers: "suspendu", nom: N_("Suspendre"), danger: true, effet: N_("Toute l'équipe de l'agence perd l'accès à ses écrans et ne voit plus qu'une page d'explication. Ses messages WhatsApp et les demandes de son site continuent d'arriver. Rien n'est effacé.") },
   retablir: { vers: null, nom: N_("Rétablir l'accès"), effet: N_("L'agence revient à son état d'avant. Si une date est passée entre-temps, elle revient en impayé ou en lecture seule.") },
 };
 const GESTES_PAR_STATUT = {
@@ -112,8 +111,6 @@ const GESTES_PAR_STATUT = {
   impaye: ["grace", "activer", "lecture", "suspendre"],
   lecture_seule: ["activer", "grace", "rouvrir_essai", "suspendre"],
   suspendu: ["retablir"],
-  fermeture_demandee: ["retablir", "suspendre"],
-  ferme: [],
 };
 export const gestesDe = (statut) => (GESTES_PAR_STATUT[statut] || []).map((id) => ({ id, ...GESTES[id] }));
 // La date proposée pour un geste, à partir du jour de l'agence.
@@ -126,13 +123,11 @@ export function dateProposee(geste, { jour, essai_fin, periode = "mois", prochai
 
 // Même matrice que statut_passage_permis (migration 250), comparée par le test.
 export const PASSAGES = {
-  essai: ["actif", "lecture_seule", "suspendu", "fermeture_demandee"],
-  actif: ["impaye", "lecture_seule", "suspendu", "fermeture_demandee"],
-  impaye: ["actif", "lecture_seule", "suspendu", "fermeture_demandee"],
-  lecture_seule: ["essai", "actif", "impaye", "suspendu", "fermeture_demandee"],
-  suspendu: ["essai", "actif", "impaye", "lecture_seule", "fermeture_demandee", "ferme"],
-  fermeture_demandee: ["essai", "actif", "impaye", "lecture_seule", "suspendu", "ferme"],
-  ferme: ["lecture_seule"],
+  essai: ["actif", "lecture_seule", "suspendu"],
+  actif: ["impaye", "lecture_seule", "suspendu"],
+  impaye: ["actif", "lecture_seule", "suspendu"],
+  lecture_seule: ["essai", "actif", "impaye", "suspendu"],
+  suspendu: ["essai", "actif", "impaye", "lecture_seule"],
 };
 
 // Un encaissement saisi : { valeurs } prêtes pour la base, ou { erreur, champ }. Le montant s'écrit avec une virgule ou un point.

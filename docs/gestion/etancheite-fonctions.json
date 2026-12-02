@@ -1639,7 +1639,7 @@
    "appel": "select organisation_ecrit()",
    "attendu": "libre",
    "temoin": "non-vide",
-   "pourquoi": "sans argument : dit si l'organisation de l'appelant peut écrire (migration 251)"
+   "pourquoi": "sans argument : dit si le compte de l'appelant peut écrire (migration 251)"
   },
   "editeur_agences": {
    "appel": "select editeur_agences('{}'::jsonb)",
@@ -1690,6 +1690,13 @@
    "attendu": "refus",
    "temoin": "aucun",
    "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+  },
+  "dossiers_a_exporter": {
+   "appel": "select dossiers_a_exporter()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "avant": "update profils set acces = 'coupe' where user_id = '{A.admin}'",
+   "pourquoi": "sans argument : les dossiers de fichiers de l'organisation de l'appelant, pour l'administration d'une agence suspendue seulement (migration 251)"
   }
  },
  "hors_base": [

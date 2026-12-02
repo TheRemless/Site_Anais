@@ -9,14 +9,25 @@ begin;
 
 do $$ begin if to_regprocedure('public.mon_abonnement()') is null then raise exception 'migration 253 : jouer d''abord la 252'; end if; end $$;
 
+-- La date à partir de laquelle l'agence peut être effacée, si elle a demandé sa fermeture (migration 249). Vide sans demande, ou sans la 249.
+create or replace function agence_effacable_le(p_org uuid) returns timestamptz language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v timestamptz;
+begin
+  if to_regprocedure('public.fermeture_en_cours(uuid)') is not null then execute 'select public.fermeture_en_cours($1)' into v using p_org; end if;
+  return v;
+end
+$$;
+revoke all on function agence_effacable_le(uuid) from public, anon, authenticated;
+
 -- Une ligne par agence, calculée. Interne : les deux fonctions ci-dessous vérifient d'abord qui demande.
 -- usage_le : la dernière connexion ou la dernière écriture d'un compte de l'agence, la plus récente des deux.
 create or replace function editeur_agences_lignes(p_org uuid default null)
 returns table (id uuid, nom text, statut text, cree_le timestamptz, jour date, formule text, montant numeric, devise text, periode text, date_utile date,
-  usage_le timestamptz, connexion_le timestamptz, comptes integer, entreprises integer, ia_cout numeric, ia_plafond numeric, ia_pct integer, whatsapp text, whatsapp_statut text, options text[], admin_email text, alertes text[])
+  usage_le timestamptz, connexion_le timestamptz, comptes integer, entreprises integer, ia_cout numeric, ia_plafond numeric, ia_pct integer, whatsapp text, whatsapp_statut text, options text[], admin_email text, effacable_le timestamptz, alertes text[])
 language sql stable security definer set search_path = public, pg_temp as $$
   select x.id, x.nom, x.statut, x.created_at, x.jour, x.formule, x.montant, x.devise, x.periode, x.date_utile, x.usage_le, x.connexion_le, x.comptes, x.entreprises,
-    x.cout, x.plafond, x.pct, x.numero, x.wa_statut, x.options, x.admin_email,
+    x.cout, x.plafond, x.pct, x.numero, x.wa_statut, x.options, x.admin_email, x.effacable_le,
     array_remove(array[
       case when x.statut = 'essai' and x.date_utile - x.jour between 0 and 7 then 'essai_fin' end,
       case when x.statut = 'impaye' then 'impaye' end,
@@ -24,7 +35,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
       -- La tâche planifiée (cron-abonnement.sql) aurait dû passer : elle manque, ou elle échoue.
       case when x.date_utile < x.jour then 'en_retard' end,
       case when x.statut = 'actif' and x.date_utile is null then 'sans_echeance' end,
-      case when x.statut = 'fermeture_demandee' then 'fermeture' end,
+      case when x.effacable_le is not null then 'fermeture' end,
       case when x.pct >= x.seuil then 'quota' end,
       case when 'assistant' = any (x.options) and x.plafond is null then 'quota_non_regle' end,
       case when 'whatsapp' = any (x.options) and coalesce(x.wa_statut, 'absent') not in ('actif', 'en_synchro') then 'whatsapp' end,
@@ -32,7 +43,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
       case when x.statut in ('essai', 'actif', 'impaye') and x.usage_le < now() - interval '14 days' then 'inactive' end
     ], null)
   from (
-    select o.id, o.nom, o.statut, o.created_at, o.options, jour_organisation(o.id) jour, a.formule, a.montant, a.devise, coalesce(a.periode, 'mois') periode,
+    select o.id, o.nom, o.statut, o.created_at, o.options, jour_organisation(o.id) jour, agence_effacable_le(o.id) effacable_le, a.formule, a.montant, a.devise, coalesce(a.periode, 'mois') periode,
       case o.statut when 'essai' then a.essai_fin when 'actif' then a.prochaine_echeance when 'impaye' then a.grace_fin end date_utile,
       greatest(c.connexion_le, e.ecriture_le) usage_le, c.connexion_le, coalesce(c.comptes, 0) comptes, coalesce(e.entreprises, 0) entreprises, c.admin_email,
       i.cout, q.ia_plafond_mois plafond, case when q.ia_plafond_mois > 0 then floor(i.cout / q.ia_plafond_mois * 100)::int when q.ia_plafond_mois = 0 then 100 end pct, coalesce(q.ia_seuil_alerte_pct, 80) seuil,
@@ -77,8 +88,8 @@ begin
     ),
     rang as (
       select f.*, row_number() over (order by
-        case when v_tri = 'statut' and not v_desc then array_position(array['impaye', 'essai', 'actif', 'lecture_seule', 'fermeture_demandee', 'suspendu', 'ferme'], f.statut) end,
-        case when v_tri = 'statut' and v_desc then array_position(array['impaye', 'essai', 'actif', 'lecture_seule', 'fermeture_demandee', 'suspendu', 'ferme'], f.statut) end desc,
+        case when v_tri = 'statut' and not v_desc then array_position(array['impaye', 'essai', 'actif', 'lecture_seule', 'suspendu'], f.statut) end,
+        case when v_tri = 'statut' and v_desc then array_position(array['impaye', 'essai', 'actif', 'lecture_seule', 'suspendu'], f.statut) end desc,
         case when v_tri = 'echeance' and not v_desc then f.date_utile end nulls last, case when v_tri = 'echeance' and v_desc then f.date_utile end desc nulls last,
         case when v_tri = 'usage' and not v_desc then f.usage_le end nulls last, case when v_tri = 'usage' and v_desc then f.usage_le end desc nulls last,
         case when v_tri = 'quota' and not v_desc then f.ia_pct end nulls last, case when v_tri = 'quota' and v_desc then f.ia_pct end desc nulls last,

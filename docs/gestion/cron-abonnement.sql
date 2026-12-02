@@ -1,5 +1,6 @@
 -- Abonnements : les passages datés (fin d'essai, échéance, fin de grâce) et les avis à 7, 3 et 1 jour (lot V6, 02.12.2026).
 -- À exécuter à la main APRÈS les migrations 250 à 253 et la mise en ligne de l'écran. Tant qu'il n'est pas posé, aucun statut ne change seul.
+-- poser_verrou_abonnement() verrouille une table créée depuis sans y penser ; sans table oubliée, elle ne fait rien.
 -- SQL direct : ni adresse, ni secret. Chaque heure, parce que minuit ne tombe pas à la même heure dans chaque agence.
 -- L'organisation éditrice n'est jamais dans la boucle (hors_cycle, migration 250).
 
@@ -13,7 +14,7 @@ do $$
 begin
   if to_regprocedure('public.abonnement_echeances()') is null then raise exception 'migration 250 absente : rien n''est changé'; end if;
   if exists (select 1 from cron.job where jobname = 'abonnement-echeances') then raise exception 'le job abonnement-echeances existe déjà : rien n''est changé'; end if;
-  perform cron.schedule('abonnement-echeances', '7 * * * *', 'select public.abonnement_echeances()');
+  perform cron.schedule('abonnement-echeances', '7 * * * *', 'select public.poser_verrou_abonnement(); select public.abonnement_echeances()');
 end $$;
 
 -- 3. Contrôle, après la minute 7 : status « succeeded ».

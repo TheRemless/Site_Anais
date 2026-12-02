@@ -1,5 +1,6 @@
 -- Retour en arrière de la migration 251 (après retour-253 et retour-252) : le statut n'a plus d'effet, les fonctions reprennent leur
--- définition d'avant. Aucune donnée touchée.
+-- définition d'avant, seul le texte greffé est retiré (celui de la 247 reste). Les verrous partent de toutes les tables, y compris de celles
+-- créées après la 251. Aucune donnée touchée. À jouer avant retour-249.
 begin;
 do $$ begin if to_regprocedure('public.mon_abonnement()') is not null then raise exception 'Jouer d''abord les retours 253 et 252'; end if; end $$;
 set local lock_timeout = '4s';
@@ -11,16 +12,23 @@ declare
   def text;
 begin
   for g in select * from (values
+    ('mon_organisation()', 'user_id = auth.uid() and', 'user_id = auth.uid() and acces <> ''coupe'' and'),
     ('whatsapp_peut_ecrire(uuid)', 'where c.id = p_conversation and whatsapp_ecrit(', 'where c.id = p_conversation and organisation_peut_ecrire(c.organisation_id) and whatsapp_ecrit('),
     ('quota_ia_reserver(uuid,text,uuid,numeric,text)', '  -- Le verrou : la ligne du quota de l''organisation', '  if not organisation_peut_ecrire(p_org) then return jsonb_build_object(''ok'', false, ''raison'', ''option_inactive'', ''option'', case when p_famille = ''banque'' then ''banque'' else ''assistant'' end, ''cause'', ''abonnement''); end if;
   -- Le verrou : la ligne du quota de l''organisation'),
     ('whatsapp_nuit_motif(uuid,timestamptz)', 'if c.telephone is null then motif := ''sans_numero''; return; end if;', 'if c.telephone is null then motif := ''sans_numero''; return; end if;
   if not organisation_peut_ecrire(c.organisation_id) then motif := ''abonnement''; return; end if;'),
     ('partenaire_acces_de(uuid)', 'and pr.actif and not pr.super_admin', 'and organisation_ouverte(pr.organisation_id) and pr.actif and not pr.super_admin'),
-    ('site_de_l_origine(text)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and'),
-    ('site_par_id(uuid)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and')
+    ('fermeture_en_cours(uuid)', 'p_org = mon_organisation()', 'p_org = organisation_du_compte()'),
+    ('fermeture_etat(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('demander_fermeture(text)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''')
   ) v(fn, ancre, greffe) loop
-    def := pg_get_functiondef(to_regprocedure(g.fn));
+    continue when to_regprocedure('public.' || g.fn) is null;
+    def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
     continue when position(g.greffe in def) = 0;
     execute replace(def, g.greffe, g.ancre);
   end loop;
@@ -30,19 +38,20 @@ begin
 end
 $do$;
 
-create or replace function mon_organisation() returns uuid language sql stable security definer set search_path = public as $$
-  select organisation_id from profils where user_id = auth.uid() and actif
-$$;
-drop trigger if exists organisations_acces_couper on organisations;
-drop trigger if exists profils_acces_couper on profils;
-drop function if exists organisations_acces_couper();
-drop function if exists profils_acces_couper();
-alter table profils drop column if exists acces_coupe;
 drop policy if exists "abonnement : ajouter un fichier" on storage.objects;
 drop policy if exists "abonnement : remplacer un fichier" on storage.objects;
 drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
+drop policy if exists "abonnement : exporter ses fichiers" on storage.objects;
 drop function if exists poser_verrou_abonnement();
 drop function if exists verrou_abonnement();
 drop function if exists verrou_abonnement_exemptions();
+drop function if exists dossiers_a_exporter();
 drop function if exists organisation_ecrit();
+drop function if exists organisation_du_compte();
+drop trigger if exists organisations_acces on organisations;
+drop trigger if exists profils_acces on profils;
+drop function if exists organisations_acces();
+drop function if exists profils_acces();
+alter table profils drop column if exists acces;
+drop function if exists acces_du_statut(text);
 commit;

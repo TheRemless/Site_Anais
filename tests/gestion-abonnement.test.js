@@ -53,6 +53,11 @@ test("bandeau : dates, seuils 7, 3 et 1, et à qui il parle", () => {
   const lecture = C.bandeauAbonnement(A({ statut: "lecture_seule", administre: false }));
   assert.ok(lecture && !lecture.masquable, "toute l'équipe sait que rien ne s'enregistre");
 });
+test("l'écran « accès suspendu » : seulement une agence que la base dit suspendue", () => {
+  assert.equal(C.accesSuspendu(C.lireAbonnement({ hors_cycle: false, statut: "suspendu", ouverte: false })), true);
+  // Zwald (éditrice), base sans la migration (null), compte sans organisation (null), erreur lue comme null, agence en lecture seule, réponse incomplète.
+  for (const r of [{ hors_cycle: true }, null, undefined, {}, { statut: "suspendu", ouverte: false }, { hors_cycle: false, statut: "lecture_seule", ouverte: true }, { hors_cycle: false, statut: "suspendu" }, { hors_cycle: false, statut: "suspendu", ouverte: true }]) assert.equal(C.accesSuspendu(C.lireAbonnement(r)), false, JSON.stringify(r));
+});
 test("l'organisation éditrice et une base sans la migration : rien", () => {
   assert.equal(C.lireAbonnement({ hors_cycle: true }), null);
   assert.equal(C.lireAbonnement(null), null);

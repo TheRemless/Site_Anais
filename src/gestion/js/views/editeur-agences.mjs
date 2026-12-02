@@ -18,7 +18,10 @@ const ONGLETS = [["agences", N_("Agences")], ["options", N_("Options et quotas d
 const MOTS_JOURS = (n) => (n === 0 ? tr("aujourd'hui") : n === 1 ? tr("demain") : n < 0 ? pluriel(-n, N_("dépassée de {n} jour"), N_("dépassée de {n} jours")) : tr("dans {n} jours", { n }));
 const usage = (iso) => ((d) => tr(d.cle, { n: d.n }))(depuis(iso));
 // Le jour et l'heure de qui regarde, tous les deux : la date d'un instant lue en UTC serait parfois celle de la veille.
-const dateHeure = (iso) => ((d) => `${[d.getDate(), d.getMonth() + 1].map((n) => String(n).padStart(2, "0")).join("/")}/${d.getFullYear()} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`)(new Date(iso));
+const jourDe = (d) => `${[d.getDate(), d.getMonth() + 1].map((n) => String(n).padStart(2, "0")).join("/")}/${d.getFullYear()}`;
+const dateHeure = (iso) => ((d) => `${jourDe(d)} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`)(new Date(iso));
+// La fermeture demandée par l'agence (migration 249) vit à côté du statut : elle ne ferme rien avant l'effacement.
+const depart = (l) => tr("Fermeture demandée, effaçable le {date}", { date: jourDe(new Date(l.effacable_le)) });
 
 export async function vueEditeurAgences(id) {
   feuilleAbonnement();
@@ -124,7 +127,7 @@ function tableau(lignes, trier) {
             "tr",
             null,
             h("td", { class: "agences-nom" }, h("a", { href: `#/agences/${l.id}` }, l.nom), h("span", { class: "sous-ligne" }, l.admin_email || tr("sans administration active"))),
-            cellule(tr("Statut"), "", etiquetteStatut(l.statut)),
+            cellule(tr("Statut"), "", etiquetteStatut(l.statut), l.effacable_le ? h("span", { class: "sous-ligne" }, depart(l)) : null),
             cellule(tr("Échéance"), l.date_utile ? "" : "sans", l.date_utile ? [formatDate(l.date_utile), h("span", { class: "sous-ligne" }, MOTS_JOURS(joursEntre(l.jour, l.date_utile)))] : "—"),
             cellule(tr("Formule"), l.formule ? "" : "sans", l.formule || "—", l.montant !== null && l.montant !== undefined ? h("span", { class: "sous-ligne" }, montantPeriode(l)) : null),
             cellule(tr("Dernier usage"), "", usage(l.usage_le)),
@@ -208,7 +211,7 @@ async function dessinerFiche(page, id) {
       h("p", { class: "abo-etat-titre" }, etiquetteStatut(f.statut), f.date_utile ? h("span", { class: "abo-etat-date" }, `${libelleDate} ${formatDate(f.date_utile)}, ${MOTS_JOURS(joursEntre(f.jour, f.date_utile))}`) : null),
       alertes.length ? h("ul", { class: "abo-alertes" }, alertes.map((a) => h("li", null, tr(ALERTES[a] || a)))) : null,
       h("div", { class: "actions gauche" }, ["essai", "actif", "impaye", "lecture_seule"].includes(f.statut) ? h("button", { type: "button", class: "principal", onclick: () => noterEncaissement(f, b, relire) }, tr("Noter un encaissement")) : null, gestesDe(f.statut).map((g) => h("button", { type: "button", class: g.danger ? "secondaire danger-texte" : "secondaire", onclick: () => ouvrirGeste(f, b, g, relire) }, tr(g.nom)))),
-      f.statut === "ferme" ? h("p", { class: "aide" }, tr("Ce compte est fermé. Sa réouverture se fait avant l'effacement des données, depuis la base.")) : null
+      f.effacable_le ? h("p", { class: "agences-depart" }, depart(f)) : null
     ),
     h(
       "div",

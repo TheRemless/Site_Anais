@@ -8,9 +8,9 @@
 --   actif               tout fonctionne ;
 --   impaye              l'échéance est passée, tout fonctionne jusqu'à grace_fin compris ;
 --   lecture_seule       tout se lit et s'exporte, rien ne s'écrit (migration 251) ;
---   suspendu            la personne se connecte, plus rien ne se lit (migration 251) ;
---   fermeture_demandee  comme lecture_seule, en attendant la fermeture ;
---   ferme               comme suspendu.
+--   suspendu            la personne se connecte, les écrans sont fermés (migration 251).
+-- Les trois valeurs de la migration 42 gardent leur nom. La fermeture d'une agence n'est pas un statut : elle vit dans fermetures_organisation
+-- (migration 249) et ne coupe aucun droit pendant la rétractation.
 -- Les dates vivent dans abonnements_organisation, une ligne par agence cliente. Une date est un jour du calendrier de l'agence
 -- (jour_organisation, migration 157) et elle est comprise : une échéance « le 5 » se règle encore le 5 au soir, heure de l'agence.
 --
@@ -39,7 +39,7 @@ set local lock_timeout = '4s';
 -- ---- 1. Le statut -------------------------------------------------------------------------------------------------------------------
 alter table organisations drop constraint if exists organisations_statut_check;
 alter table organisations add constraint organisations_statut_check
-  check (statut in ('essai', 'actif', 'impaye', 'lecture_seule', 'suspendu', 'fermeture_demandee', 'ferme'));
+  check (statut in ('essai', 'actif', 'impaye', 'lecture_seule', 'suspendu'));
 alter table organisations add column if not exists hors_cycle boolean not null default false;
 comment on column organisations.hors_cycle is 'Organisation éditrice : ni essai, ni échéance, ni suspension. La contrainte organisations_hors_cycle l''impose (migration 250).';
 update organisations set hors_cycle = true where id = organisation_editrice() and not hors_cycle;
@@ -63,9 +63,7 @@ create table if not exists abonnements_organisation (
   grace_fin date,
   lecture_seule_le timestamptz,
   suspendu_le timestamptz,
-  fermeture_demandee_le timestamptz,
-  ferme_le timestamptz,
-  -- Le dernier statut du cycle normal, repris par organisation_retablir() après une suspension ou une demande de fermeture annulée.
+  -- Le dernier statut du cycle normal, repris par organisation_retablir() après une suspension.
   statut_avant text check (statut_avant in ('essai', 'actif', 'impaye', 'lecture_seule')),
   maj_le timestamptz not null default now(),
   check (essai_fin is null or essai_debut is null or essai_fin >= essai_debut)
@@ -108,7 +106,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 create or replace function organisation_ouverte(p_org uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce((select o.statut not in ('suspendu', 'ferme') from organisations o where o.id = p_org), false)
+  select coalesce((select o.statut <> 'suspendu' from organisations o where o.id = p_org), false)
 $$;
 create or replace function organisation_hors_cycle(p_org uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -118,13 +116,11 @@ $$;
 create or replace function statut_passage_permis(p_de text, p_vers text) returns boolean
 language sql immutable set search_path = public, pg_temp as $$
   select case p_de
-    when 'essai' then p_vers in ('actif', 'lecture_seule', 'suspendu', 'fermeture_demandee')
-    when 'actif' then p_vers in ('impaye', 'lecture_seule', 'suspendu', 'fermeture_demandee')
-    when 'impaye' then p_vers in ('actif', 'lecture_seule', 'suspendu', 'fermeture_demandee')
-    when 'lecture_seule' then p_vers in ('essai', 'actif', 'impaye', 'suspendu', 'fermeture_demandee')
-    when 'suspendu' then p_vers in ('essai', 'actif', 'impaye', 'lecture_seule', 'fermeture_demandee', 'ferme')
-    when 'fermeture_demandee' then p_vers in ('essai', 'actif', 'impaye', 'lecture_seule', 'suspendu', 'ferme')
-    when 'ferme' then p_vers = 'lecture_seule'
+    when 'essai' then p_vers in ('actif', 'lecture_seule', 'suspendu')
+    when 'actif' then p_vers in ('impaye', 'lecture_seule', 'suspendu')
+    when 'impaye' then p_vers in ('actif', 'lecture_seule', 'suspendu')
+    when 'lecture_seule' then p_vers in ('essai', 'actif', 'impaye', 'suspendu')
+    when 'suspendu' then p_vers in ('essai', 'actif', 'impaye', 'lecture_seule')
     else false end
 $$;
 
@@ -172,12 +168,6 @@ begin
     when 'suspendu' then
       fr := 'Compte suspendu'; en := 'Account suspended';
       fr_corps := 'L''accès aux écrans est coupé. Les données sont gardées.'; en_corps := 'Access to the screens is closed. The data is kept.';
-    when 'fermeture_demandee' then
-      fr := 'Fermeture demandée'; en := 'Closure requested';
-      fr_corps := 'L''outil est en lecture seule en attendant la fermeture du compte.'; en_corps := 'The tool is read-only until the account is closed.';
-    when 'ferme' then
-      fr := 'Compte fermé'; en := 'Account closed';
-      fr_corps := 'L''accès est fermé.'; en_corps := 'Access is closed.';
     when 'avis_essai' then
       fr := 'L''essai se termine bientôt'; en := 'The trial ends soon';
       fr_corps := 'L''essai se termine le ' || j || '. Après cette date, l''outil passe en lecture seule.'; en_corps := 'The trial ends on ' || j || '. After that date the tool becomes read-only.';
@@ -199,7 +189,7 @@ create or replace function abonnement_prevenir(p_org uuid, p_quoi text, p_jour d
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_nom text := (select nom from organisations where id = p_org);
-  v_type text := case when p_quoi in ('lecture_seule', 'suspendu', 'fermeture_demandee', 'ferme') then 'abonnement.restreint' else 'abonnement.impaye' end;
+  v_type text := case when p_quoi in ('lecture_seule', 'suspendu') then 'abonnement.restreint' else 'abonnement.impaye' end;
 begin
   perform notifier_sans_echec(p_org, v_type, '{"administrateurs": true}', jsonb_build_object('textes', abonnement_textes(p_quoi, null, p_jour), 'evenement', p_quoi, 'lien', '#/abonnement'), p_cle);
   if p_editeur then
@@ -228,7 +218,7 @@ drop trigger if exists organisations_statut_suivre on organisations;
 create trigger organisations_statut_suivre after update of statut on organisations for each row when (old.statut is distinct from new.statut) execute function organisations_statut_suivre();
 
 -- ---- 5. Le passage ---------------------------------------------------------------------------------------------------------------------
--- Interne : les fonctions qui l'appellent vérifient d'abord qui demande (éditeur : migration 252, agence qui part : lot effacement).
+-- Interne : les fonctions de l'éditeur qui l'appellent (migration 252) vérifient d'abord qui demande.
 -- Les dates du nouveau statut sont posées avant la colonne, pour que l'avis envoyé les porte.
 create or replace function organisation_transition(p_org uuid, p_vers text, p_motif text default null, p_auto boolean default false) returns text
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -259,13 +249,11 @@ begin
     impaye_depuis = case when p_vers = 'impaye' then coalesce(least(prochaine_echeance, v_jour), v_jour) when p_vers in ('essai', 'actif') then null else impaye_depuis end,
     -- Une tâche planifiée posée en retard ne ferme jamais d'un coup : au moins sept jours entre l'avis et la lecture seule (moins si le
     -- délai choisi est plus court).
-    -- Un délai déjà donné et pas fini est gardé : demander sa fermeture puis l'annuler n'en rajoute pas.
+    -- Un délai déjà donné et pas fini est gardé : une suspension levée n'en rajoute pas.
     grace_fin = case when p_vers = 'impaye' and grace_fin >= v_jour then grace_fin
       when p_vers = 'impaye' then greatest(coalesce(prochaine_echeance, v_jour) + v_grace, v_jour + least(v_grace, 7)) when p_vers in ('essai', 'actif') then null else grace_fin end,
     lecture_seule_le = case when p_vers = 'lecture_seule' then now() when p_vers in ('essai', 'actif', 'impaye') then null else lecture_seule_le end,
     suspendu_le = case when p_vers = 'suspendu' then now() else null end,
-    fermeture_demandee_le = case when p_vers = 'fermeture_demandee' then now() when p_vers in ('ferme', 'suspendu') then fermeture_demandee_le else null end,
-    ferme_le = case when p_vers = 'ferme' then now() else null end,
     statut_avant = case when v_de in ('essai', 'actif', 'impaye', 'lecture_seule') then v_de else statut_avant end,
     maj_le = now()
   where organisation_id = p_org;
@@ -276,7 +264,7 @@ begin
 end
 $$;
 
--- Revenir à l'état d'avant une suspension ou une demande de fermeture. Une date passée entre-temps compte : un essai fini pendant la
+-- Revenir à l'état d'avant une suspension. Une date passée entre-temps compte : un essai fini pendant la
 -- suspension revient en lecture seule, une échéance dépassée revient en impayé.
 create or replace function organisation_retablir(p_org uuid, p_motif text default null) returns text
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -287,7 +275,7 @@ declare
 begin
   select statut into v_de from organisations where id = p_org for no key update;
   if not found then raise exception 'Organisation introuvable' using errcode = 'P0002'; end if;
-  if v_de not in ('suspendu', 'fermeture_demandee') then raise exception 'Rien à rétablir : statut %', v_de using errcode = '22023'; end if;
+  if v_de <> 'suspendu' then raise exception 'Rien à rétablir : statut %', v_de using errcode = '22023'; end if;
   v_jour := jour_organisation(p_org);
   select * into a from abonnements_organisation where organisation_id = p_org;
   return organisation_transition(p_org, case

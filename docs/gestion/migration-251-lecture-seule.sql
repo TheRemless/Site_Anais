@@ -1,24 +1,29 @@
 -- Gestion : migration 251 (lot V6, 02.12.2026), l'effet réel du statut, imposé par la base.
 -- Retour en arrière : retour-251-lecture-seule.sql. Idempotente. Après la 250. Contrôle : verif-abonnement.mjs.
 --
--- Lecture seule (lecture_seule, fermeture_demandee) : un déclencheur « avant instruction » sur chaque table refuse toute écriture d'un compte
--- connecté de l'agence. Un déclencheur plutôt qu'une condition dans les politiques, pour trois raisons :
---   * il voit aussi les écritures des fonctions « security definer » (encaisser, fusionner, annuler, émettre…), que les politiques ne voient pas ;
---   * il se lit une fois par instruction, quel que soit le nombre de lignes, et il ne touche aucune politique (la migration 245 les compare) ;
---   * une table nouvelle se verrouille par un appel : select poser_verrou_abonnement(). verif-abonnement.mjs échoue si on l'oublie.
--- Les tâches planifiées et la clé de service (auth.uid() vide) passent : un message WhatsApp reçu ou une demande du site est toujours rangé.
--- Ce qu'elles ne doivent plus faire pour l'agence est fermé aux fonctions qu'elles interrogent avant d'agir :
+-- profils.acces recopie sur chaque compte ce que permet le statut de son organisation : « complet », « lecture » ou « coupe ». Deux déclencheurs
+-- la tiennent, personne ne l'écrit. Les deux questions posées à chaque requête se répondent ainsi par la ligne du compte, déjà lue :
+--   * lire : mon_organisation() ne rend rien à un compte « coupe ». Toutes les politiques et toutes les gardes passent par elle ;
+--   * écrire : un déclencheur « avant instruction » sur chaque table refuse un compte qui n'est pas « complet ».
+--
+-- Pourquoi un déclencheur et pas une condition dans les politiques d'écriture : il voit aussi les écritures des fonctions « security definer »
+-- (encaisser, fusionner, annuler, émettre…), que les politiques ne voient pas, il se lit une fois par instruction quel que soit le nombre de
+-- lignes, et il ne touche aucune politique de public (la migration 245 les compare).
+--
+-- Ce qui vient du monde extérieur n'est JAMAIS refusé, quel que soit le statut : message WhatsApp reçu, accusé de remise, événement brut,
+-- demande du site. Ces écritures sont faites sous la clé de service, sans personne connectée (auth.uid() vide), et le déclencheur sort aussitôt.
+-- Ce que les fonctions edge ne doivent plus faire pour l'agence est fermé dans les fonctions qu'elles interrogent avant d'agir :
 --   * whatsapp_peut_ecrire : envoyer un message, un voucher, une pièce, préparer une réponse (whatsapp-envoi, whatsapp-preparer, agent) ;
 --   * whatsapp_nuit_motif : le message automatique de nuit ;
 --   * quota_ia_reserver : tout appel à l'IA (agent, assistant, whatsapp, banque).
 --
--- Suspendu (suspendu, ferme) : mon_organisation() ne rend plus rien. Elle est appelée à chaque ligne par les politiques d'avant la 245 : une
--- jointure de plus y doublait le temps de lecture. L'état est donc recopié sur chaque compte (profils.acces_coupe), par deux déclencheurs, et la
--- fonction lit la même ligne qu'avant. Toutes les politiques et toutes les gardes passent par elle (directement,
--- ou par organisation_visible et organisation_de), donc plus rien ne se lit, dans les tables comme par les fonctions. La personne se connecte
--- et lit seulement mon_abonnement() (migration 252). Le compte chauffeur et les formulaires du site de l'agence se ferment de même.
+-- Une agence en lecture seule ou suspendue peut toujours exporter ses données, demander ou annuler sa fermeture (migration 249) : ces fonctions
+-- demandent l'organisation du compte par organisation_du_compte(), qui ignore la suspension, et les fichiers s'ouvrent à son administration.
 --
--- Pour Zwald : le statut est « actif » et la contrainte de la 250 l'y maintient, donc chaque question répond comme avant.
+-- mon_organisation() est greffée, pas réécrite : la migration 247 (second facteur) y ajoute session_admise(), avant ou après celle-ci. Une
+-- définition inattendue arrête la migration.
+--
+-- Pour Zwald : le statut est « actif » et la contrainte de la 250 l'y maintient, donc ses comptes sont « complet » et chaque question répond comme avant.
 
 begin;
 
@@ -26,28 +31,47 @@ do $$
 begin
   if to_regprocedure('public.organisation_transition(uuid,text,text,boolean)') is null then raise exception 'migration 251 : jouer d''abord la 250'; end if;
   if to_regprocedure('public.quota_ia_reserver(uuid,text,uuid,numeric,text)') is null or to_regprocedure('public.whatsapp_peut_ecrire(uuid)') is null
-     or to_regprocedure('public.partenaire_acces_de(uuid)') is null or to_regprocedure('public.whatsapp_nuit_motif(uuid,timestamptz)') is null or to_regprocedure('public.site_par_id(uuid)') is null then
-    raise exception 'migration 251 : jouer d''abord les migrations 125, 146, 159 et 231';
+     or to_regprocedure('public.partenaire_acces_de(uuid)') is null or to_regprocedure('public.whatsapp_nuit_motif(uuid,timestamptz)') is null then
+    raise exception 'migration 251 : jouer d''abord les migrations 125, 134, 146 et 231';
   end if;
 end
 $$;
 set local lock_timeout = '4s';
 
--- ---- 1. La personne connectée peut-elle écrire ? ------------------------------------------------------------------------------------------
--- Son organisation est lue dans son profil et non par mon_organisation(), vide pour une agence suspendue. Sans organisation (compte en attente,
--- éditeur sans agence) : vrai, les autres droits décident. Appelée par les politiques du stockage, donc ouverte aux comptes connectés.
-create or replace function organisation_ecrit() returns boolean
-language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce((select organisation_peut_ecrire(p.organisation_id) from profils p where p.user_id = auth.uid() and p.organisation_id is not null), true)
+-- ---- 1. L'accès, recopié sur chaque compte ------------------------------------------------------------------------------------------------
+create or replace function acces_du_statut(p_statut text) returns text language sql immutable set search_path = public, pg_temp as $$
+  select case when p_statut = 'suspendu' then 'coupe' when p_statut = 'lecture_seule' then 'lecture' else 'complet' end
 $$;
-revoke all on function organisation_ecrit() from public, anon;
-grant execute on function organisation_ecrit() to authenticated;
+revoke all on function acces_du_statut(text) from public, anon, authenticated;
+alter table profils add column if not exists acces text not null default 'complet' check (acces in ('complet', 'lecture', 'coupe'));
+comment on column profils.acces is 'Ce que le statut de l''organisation permet au compte (migration 251). Écrite par déclencheur seulement.';
 
--- La même question, écrite sur place et non par organisation_ecrit() : le plan d'une requête de plpgsql reste en mémoire, celui d'une fonction SQL
--- est refait à chaque appel, et ce déclencheur passe à chaque écriture de l'outil.
+create or replace function organisations_acces() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update profils set acces = acces_du_statut(new.statut) where organisation_id = new.id and acces <> acces_du_statut(new.statut);
+  return null;
+end
+$$;
+drop trigger if exists organisations_acces on organisations;
+create trigger organisations_acces after update of statut on organisations for each row when (old.statut is distinct from new.statut) execute function organisations_acces();
+-- À la création ou au rattachement d'un compte, et si quelqu'un écrivait la colonne : la vérité est relue. « for share » : un compte créé
+-- pendant un passage de statut attend sa fin.
+create or replace function profils_acces() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  new.acces := coalesce((select acces_du_statut(o.statut) from organisations o where o.id = new.organisation_id for share), 'complet');
+  return new;
+end
+$$;
+drop trigger if exists profils_acces on profils;
+create trigger profils_acces before insert or update of organisation_id, acces on profils for each row execute function profils_acces();
+revoke all on function organisations_acces(), profils_acces() from public, anon, authenticated;
+update profils p set acces = acces_du_statut(o.statut) from organisations o where o.id = p.organisation_id and p.acces <> acces_du_statut(o.statut);
+
+-- ---- 2. Écrire -----------------------------------------------------------------------------------------------------------------------------
 create or replace function verrou_abonnement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if auth.uid() is not null and exists (select 1 from profils p join organisations o on o.id = p.organisation_id where p.user_id = auth.uid() and o.statut not in ('essai', 'actif', 'impaye')) then
+  -- Personne de connecté : clé de service, tâche planifiée, message reçu. Compte « complet » : une ligne lue par sa clé, et c'est tout.
+  if auth.uid() is not null and exists (select 1 from profils where user_id = auth.uid() and acces <> 'complet') then
     raise exception 'Outil en lecture seule : rien n''a été enregistré. L''abonnement de l''agence est à régler.' using errcode = '42501', hint = 'abonnement_lecture_seule';
   end if;
   return case when tg_level = 'ROW' then coalesce(new, old) end;
@@ -55,34 +79,38 @@ end
 $$;
 revoke all on function verrou_abonnement() from public, anon, authenticated;
 
--- ---- 2. Les tables laissées ouvertes -----------------------------------------------------------------------------------------------------
--- Rien ici ne crée ni ne modifie une donnée de l'agence.
+-- Les tables laissées ouvertes, avec leur raison. Aucune ne crée ni ne modifie une donnée de travail de l'agence. verif-abonnement.mjs refuse un nom
+-- qui ne désigne aucune table, sauf ceux des migrations 247 et 249, attendues.
 create or replace function verrou_abonnement_exemptions() returns text[] language sql immutable set search_path = public, pg_temp as $$
   select array[
-    -- la sécurité des comptes : sa langue, désactiver une personne partie
-    'profils',
-    -- lire ses notifications et régler ses appareils
+    -- la sécurité des comptes : sa langue, désactiver une personne partie, son second facteur (247)
+    'profils', 'second_facteur_codes', 'second_facteur_exigences',
+    -- lire ses notifications, régler ses préférences et ses appareils
     'abonnements_push', 'notifications', 'notifications_envois', 'notifications_presence', 'notifications_evenements', 'preferences_notifications',
     -- arrêter une réponse en cours, effacer la pastille d'une réponse lue
     'agent_arrets', 'agent_reponses_non_vues',
-    -- l'abonnement lui-même (aucun droit direct, seulement par ses fonctions) et le journal
-    'abonnements_organisation', 'abonnements_historique', 'abonnements_encaissements', 'journal'
+    -- régler son abonnement (aucun droit direct, seulement par ses fonctions), demander ou annuler sa fermeture (249), et le journal qui le note
+    'abonnements_organisation', 'abonnements_historique', 'abonnements_encaissements', 'fermetures_organisation', 'journal'
   ]
 $$;
 revoke all on function verrou_abonnement_exemptions() from public, anon, authenticated;
 
--- Trois tables s'écrivent aussi en lisant : la conversation ouverte devient lue, un relevé téléchargé est daté, l'agence prête est datée.
--- Leur verrou de modification compare la ligne sans ces colonnes. organisations.statut y est aussi : organisation_transition() le change, même
--- pour l'administration d'une agence en lecture seule qui demande ou annule sa fermeture (la garde de la 250 refuse l'écriture directe).
+-- Pose ce qui manque, et rien d'autre : le verrou des tables qui ne l'ont pas, et le raccord des fonctions de la 249 si elles sont là. Appelée à la
+-- fin de cette migration, par toute migration qui crée une table, et chaque heure par cron-abonnement.sql : une table oubliée ne le reste pas.
+-- Trois tables s'écrivent aussi en lisant : la conversation ouverte devient lue, un relevé téléchargé est daté, l'agence prête est datée. Leur
+-- verrou de modification compare la ligne sans ces colonnes. organisations.statut y est aussi : seule organisation_transition() l'écrit.
 create or replace function poser_verrou_abonnement() returns integer language plpgsql set search_path = public, pg_temp as $$
 declare
   t text;
+  g record;
+  def text;
   libres text[];
   n integer := 0;
 begin
   for t in
     select c.relname from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and not (c.relname = any (verrou_abonnement_exemptions()))
+      and not exists (select 1 from pg_trigger d where d.tgrelid = c.oid and d.tgname = 'a_verrou_abonnement')
     order by 1
   loop
     libres := case t
@@ -90,20 +118,64 @@ begin
       when 'whatsapp_conversations' then array['non_lus', 'non_lu_manuel', 'updated_at']
       when 'fiduciaire_releves' then array['telecharge_le'] end;
     if libres is null then
-      execute format('create or replace trigger a_verrou_abonnement before insert or update or delete on %I for each statement execute function verrou_abonnement()', t);
+      execute format('create trigger a_verrou_abonnement before insert or update or delete on %I for each statement execute function verrou_abonnement()', t);
     else
-      execute format('create or replace trigger a_verrou_abonnement before insert or delete on %I for each statement execute function verrou_abonnement()', t);
+      execute format('create trigger a_verrou_abonnement before insert or delete on %I for each statement execute function verrou_abonnement()', t);
       execute format('create or replace trigger a_verrou_abonnement_ligne before update on %I for each row when ((to_jsonb(new) - %L::text[]) is distinct from (to_jsonb(old) - %L::text[])) execute function verrou_abonnement()', t, libres, libres);
     end if;
     n := n + 1;
+  end loop;
+  -- Le départ d'une agence (249) : l'organisation du compte, suspendue ou non ; et l'export ne remet ni les notes de l'éditeur ni ses annulations.
+  for g in select * from (values
+    ('fermeture_en_cours(uuid)', 'p_org = mon_organisation()', 'p_org = organisation_du_compte()'),
+    ('fermeture_etat(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('demander_fermeture(text)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''')
+  ) v(fn, ancre, greffe) loop
+    continue when to_regprocedure('public.' || g.fn) is null;
+    def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
+    continue when position(g.greffe in def) > 0;
+    if array_length(string_to_array(def, g.ancre), 1) <> 2 then raise exception 'abonnement : ancre introuvable dans %', g.fn; end if;
+    execute replace(def, g.ancre, g.greffe);
   end loop;
   return n;
 end
 $$;
 revoke all on function poser_verrou_abonnement() from public, anon, authenticated;
+
+-- ---- 3. L'organisation du compte, suspendue ou non ------------------------------------------------------------------------------------------------
+-- Pour ce qui reste ouvert à une agence suspendue : lire son abonnement, exporter, partir. Une session sans son second facteur (247, si elle est là)
+-- ne reçoit rien, comme mon_organisation().
+create or replace function organisation_du_compte() returns uuid language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  admise boolean := true;
+begin
+  if to_regprocedure('public.session_admise()') is not null then execute 'select public.session_admise()' into admise; end if;
+  if not admise then return null; end if;
+  return (select organisation_id from profils where user_id = auth.uid() and actif);
+end
+$$;
+-- La même question pour les politiques du stockage. Sans organisation (compte en attente) : vrai, les autres droits décident.
+create or replace function organisation_ecrit() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select not exists (select 1 from profils where user_id = auth.uid() and acces <> 'complet')
+$$;
+-- Les dossiers de fichiers (organisation et entreprises) qu'une administration suspendue télécharge encore. Vide pour tout autre compte : les
+-- politiques habituelles décident.
+create or replace function dossiers_a_exporter() returns text[] language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(array_agg(x.id::text), '{}')
+  from (select p.organisation_id org from profils p where p.user_id = auth.uid() and p.acces = 'coupe' and p.super_admin and p.organisation_id = organisation_du_compte()) m
+    cross join lateral (select m.org id union all select e.id from entites e where e.organisation_id = m.org) x
+$$;
+revoke all on function organisation_du_compte() from public, anon, authenticated;
+revoke all on function organisation_ecrit(), dossiers_a_exporter() from public, anon;
+grant execute on function organisation_ecrit(), dossiers_a_exporter() to authenticated;
+
 select poser_verrou_abonnement();
 
--- ---- 3. Les fichiers ---------------------------------------------------------------------------------------------------------------------
+-- ---- 4. Les fichiers ---------------------------------------------------------------------------------------------------------------------
 -- storage.objects appartient à Supabase : pas de déclencheur, trois politiques restrictives. La question ne dépend pas de la ligne
 -- (« bucket_id » y figure pour la migration 73, qui refuse toute politique de fichiers qui ne nomme pas son panier).
 drop policy if exists "abonnement : ajouter un fichier" on storage.objects;
@@ -112,40 +184,29 @@ drop policy if exists "abonnement : remplacer un fichier" on storage.objects;
 create policy "abonnement : remplacer un fichier" on storage.objects as restrictive for update to authenticated using (bucket_id is not null and (select organisation_ecrit())) with check (bucket_id is not null and (select organisation_ecrit()));
 drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
 create policy "abonnement : supprimer un fichier" on storage.objects as restrictive for delete to authenticated using (bucket_id is not null and (select organisation_ecrit()));
+drop policy if exists "abonnement : exporter ses fichiers" on storage.objects;
+create policy "abonnement : exporter ses fichiers" on storage.objects for select to authenticated using (bucket_id <> 'whatsapp-sortant' and split_part(name, '/', 1) = any ((select dossiers_a_exporter())::text[]));
 
--- ---- 4. L'agence suspendue ne lit plus rien ---------------------------------------------------------------------------------------------------
-alter table profils add column if not exists acces_coupe boolean not null default false;
-comment on column profils.acces_coupe is 'Copie de « organisations.statut est suspendu ou ferme » (migration 251). Écrite par déclencheur seulement.';
-
--- Au passage de statut : tous les comptes de l'agence. La mise à jour n'attend rien et ne touche aucune autre agence.
-create or replace function organisations_acces_couper() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+-- ---- 5. Les greffes -----------------------------------------------------------------------------------------------------------------------
+-- mon_organisation() d'abord, avec sa garde : l'une des quatre définitions connues (avec ou sans la 247, avec ou sans celle-ci).
+do $do$
+declare
+  def text := pg_get_functiondef('public.mon_organisation()'::regprocedure);
+  corps text := btrim(regexp_replace((select prosrc from pg_proc where oid = 'public.mon_organisation()'::regprocedure), '\s+', ' ', 'g'));
 begin
-  update profils set acces_coupe = new.statut in ('suspendu', 'ferme') where organisation_id = new.id and acces_coupe is distinct from (new.statut in ('suspendu', 'ferme'));
-  return null;
+  if corps not in (
+    'select organisation_id from profils where user_id = auth.uid() and actif',
+    'select organisation_id from profils where user_id = auth.uid() and actif and session_admise()',
+    'select organisation_id from profils where user_id = auth.uid() and acces <> ''coupe'' and actif',
+    'select organisation_id from profils where user_id = auth.uid() and acces <> ''coupe'' and actif and session_admise()') then
+    raise exception 'migration 251 : définition inattendue de mon_organisation() : %', corps;
+  end if;
+  if position('acces <> ''coupe''' in def) = 0 then execute replace(def, 'user_id = auth.uid() and', 'user_id = auth.uid() and acces <> ''coupe'' and'); end if;
 end
-$$;
-drop trigger if exists organisations_acces_couper on organisations;
-create trigger organisations_acces_couper after update of statut on organisations for each row when (old.statut is distinct from new.statut) execute function organisations_acces_couper();
--- À la création ou au rattachement d'un compte, et si quelqu'un écrivait la colonne : la vérité est relue. « for share » : un compte créé
--- pendant un passage de statut attend sa fin.
-create or replace function profils_acces_couper() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-begin
-  new.acces_coupe := coalesce((select o.statut in ('suspendu', 'ferme') from organisations o where o.id = new.organisation_id for share), false);
-  return new;
-end
-$$;
-drop trigger if exists profils_acces_couper on profils;
-create trigger profils_acces_couper before insert or update of organisation_id, acces_coupe on profils for each row execute function profils_acces_couper();
-revoke all on function organisations_acces_couper(), profils_acces_couper() from public, anon, authenticated;
-update profils p set acces_coupe = true from organisations o where o.id = p.organisation_id and o.statut in ('suspendu', 'ferme') and not p.acces_coupe;
+$do$;
 
-create or replace function mon_organisation() returns uuid language sql stable security definer set search_path = public as $$
-  select organisation_id from profils where user_id = auth.uid() and actif and not acces_coupe
-$$;
-
--- ---- 5. Les fonctions que les fonctions edge interrogent avant d'agir --------------------------------------------------------------------------
--- Greffes dans les définitions en place (même façon que la 162) : une ancre perdue arrête la migration, le retour retire le texte greffé.
--- L'IA refusée rend la raison « option_inactive », que les fonctions déployées savent déjà dire, et « cause » pour leur version suivante.
+-- Les fonctions que les fonctions edge interrogent avant d'agir. L'IA refusée rend la raison « option_inactive », que les fonctions déployées
+-- savent déjà dire, et « cause » pour leur version suivante.
 do $do$
 declare
   g record;
@@ -157,13 +218,11 @@ begin
   -- Le verrou : la ligne du quota de l''organisation'),
     ('whatsapp_nuit_motif(uuid,timestamptz)', 'if c.telephone is null then motif := ''sans_numero''; return; end if;', 'if c.telephone is null then motif := ''sans_numero''; return; end if;
   if not organisation_peut_ecrire(c.organisation_id) then motif := ''abonnement''; return; end if;'),
-    ('partenaire_acces_de(uuid)', 'and pr.actif and not pr.super_admin', 'and organisation_ouverte(pr.organisation_id) and pr.actif and not pr.super_admin'),
-    ('site_de_l_origine(text)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and'),
-    ('site_par_id(uuid)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and')
+    ('partenaire_acces_de(uuid)', 'and pr.actif and not pr.super_admin', 'and organisation_ouverte(pr.organisation_id) and pr.actif and not pr.super_admin')
   ) v(fn, ancre, greffe) loop
-    def := pg_get_functiondef(to_regprocedure(g.fn));
+    def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
     continue when position(g.greffe in def) > 0;
-    if position(g.ancre in def) = 0 then raise exception 'migration 251 : ancre introuvable dans %', g.fn; end if;
+    if array_length(string_to_array(def, g.ancre), 1) <> 2 then raise exception 'migration 251 : ancre introuvable dans %', g.fn; end if;
     execute replace(def, g.ancre, g.greffe);
   end loop;
 end

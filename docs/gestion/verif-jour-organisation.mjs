@@ -501,7 +501,9 @@ const DYNAMIQUE = {
   sauvegarde_table: "format() sur un nom de schéma et de table (sauvegarde), sans horloge",
   whatsapp_rattacher: "format() sur des noms de table et de colonne (fusion de conversations), sans horloge",
   notifications_reveiller: "PR 382 (migration 177) : texte fixe, le || est dans les paramètres (jeton), sans horloge",
-  poser_verrou_abonnement: "migration 251 : format() sur des noms de table lus dans pg_class et des noms de colonne fixes, sans horloge",
+  poser_verrou_abonnement: "migration 251 : format() sur des noms de table lus dans pg_class et des noms de colonne fixes, et greffes dans des définitions en place, sans horloge",
+  organisation_du_compte: "migration 251 : appel fixe de session_admise() si la migration 247 est là, sans horloge",
+  agence_effacable_le: "migration 253 : appel fixe de fermeture_en_cours() si la migration 249 est là, sans horloge",
   purger_champ: "PR 388 (migration 187) : format() sur un nom de table fixe (clients, dossiers ou reservations), sans horloge",
   fiche_liee: "PR 388 (migration 188) : format() sur une table et une colonne lues dans pg_constraint (clés étrangères), sans horloge",
 };

@@ -250,7 +250,8 @@ export function comparerExports(origine, restauree) {
 // Copie lisible à remettre au client : sans les comptes de connexion (mots de passe hachés), les clés de notification de ses appareils,
 // le coût et le modèle de l'IA, ni les événements bruts du fournisseur WhatsApp (ses messages sont dans whatsapp_messages).
 // Lot L9 (migration 231) : les réservations du quota IA, éphémères (dix minutes au plus), ne sont jamais remises non plus.
-export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations"];
+// Lot V6 (migrations 250 et 252) : les notes de l'éditeur sur une agence et les raisons de ses annulations. L'agence lit ses règlements à l'écran.
+export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations", "public.abonnements_historique", "public.abonnements_encaissements"];
 export function copiePourLeClient(export_) {
   const garder = ([nom]) => !TABLES_JAMAIS_REMISES.includes(nom);
   const { date, organisation, fichiers, fichiers_absents_du_stockage } = export_.manifest;

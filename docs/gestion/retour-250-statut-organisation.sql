@@ -1,6 +1,6 @@
 -- Retour en arrière de la migration 250 (après retour-253, retour-252 et retour-251). Le statut redevient celui de la migration 42, sans
 -- effet. Une agence en cours de cycle perd ses dates et son historique : les relever avant (abonnements_organisation, abonnements_historique).
--- « impaye » redevient « actif » ; « lecture_seule », « fermeture_demandee » et « ferme » redeviennent « suspendu ».
+-- « impaye » redevient « actif » ; « lecture_seule » redevient « suspendu ».
 begin;
 
 do $$ begin if to_regprocedure('public.verrou_abonnement()') is not null or to_regprocedure('public.mon_abonnement()') is not null then raise exception 'Jouer d''abord les retours 253, 252 et 251'; end if; end $$;
@@ -48,7 +48,7 @@ alter table plateforme_reglages add constraint plateforme_reglages_cle_check che
 alter table organisations drop constraint if exists organisations_hors_cycle;
 alter table organisations drop column if exists hors_cycle;
 alter table organisations drop constraint if exists organisations_statut_check;
-update organisations set statut = case statut when 'impaye' then 'actif' else 'suspendu' end where statut in ('impaye', 'lecture_seule', 'fermeture_demandee', 'ferme');
+update organisations set statut = case statut when 'impaye' then 'actif' else 'suspendu' end where statut in ('impaye', 'lecture_seule');
 alter table organisations add constraint organisations_statut_check check (statut in ('essai', 'actif', 'suspendu'));
 
 commit;

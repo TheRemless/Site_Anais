@@ -1,7 +1,7 @@
 // Abonnements en démonstration (lot V6) : mêmes réponses et mêmes refus que les fonctions des migrations 250 à 253, sur des agences inventées
 // rangées à part (data.abonnements_demo). L'organisation de la démonstration tient la place de l'organisation éditrice : hors cycle, jamais
 // dans la liste. Chargé à la demande, par l'écran de l'éditeur et par les pages de l'agence.
-// Pour montrer un état à l'agence des prospects : ?demo=agence&abonnement=essai (ou impaye, lecture_seule, suspendu, fermeture_demandee).
+// Pour montrer un état à l'agence des prospects : ?demo=agence&abonnement=essai (ou impaye, lecture_seule, suspendu).
 // Pour mesurer une longue liste : ?demo&agences=500.
 import { PASSAGES, peutEcrire, estOuverte, listerAgences, ajouterJours, joursEntre } from "./abonnement-calc.mjs";
 import { tr } from "./i18n.mjs";
@@ -19,7 +19,7 @@ const MODELES = [
   { statut: "actif", fin: 12, usage: 0, pct: 61, wa: "erreur" },
   { statut: "suspendu", fin: null, usage: 40, pct: 0 },
   { statut: "actif", fin: null, usage: 3, pct: 22 },
-  { statut: "fermeture_demandee", fin: null, usage: 5, pct: 0 },
+  { statut: "actif", fin: 16, usage: 5, pct: 0, depart: 25 },
 ];
 const heure = (jour, h = 9) => `${jour}T${String(h).padStart(2, "0")}:12:00.000Z`;
 
@@ -33,15 +33,14 @@ export function agencesInventees(n, jour) {
     const a = {
       id: `demo-cliente-${i + 1}`, nom, statut: m.statut, cree_le: heure(cree), fuseau: FUSEAUX[i % FUSEAUX.length], usage_le: usage, connexion_le: usage, comptes: 1 + (i % 6), entreprises: 1 + (i % 3 === 0 ? 1 : 0),
       ia_plafond: 20, ia_cout: (20 * m.pct) / 100, whatsapp: m.wa ? `+35190${String(1000000 + i * 7)}` : null, whatsapp_statut: m.wa || null, options: m.wa ? ["assistant", "whatsapp"] : ["assistant"], admin_email: `direction@${domaine}.example`,
-      abonnement: { essai_debut: cree, essai_fin: m.statut === "essai" ? ajouterJours(jour, m.fin) : ajouterJours(cree, 30), formule: null, montant: null, devise: null, periode: "mois", prochaine_echeance: m.statut === "actif" && m.fin !== null ? ajouterJours(jour, m.fin) : m.statut === "impaye" ? ajouterJours(jour, m.fin - 28) : null, grace_jours: null, grace_fin: m.statut === "impaye" ? ajouterJours(jour, m.fin) : null, statut_avant: ["suspendu", "fermeture_demandee"].includes(m.statut) ? "actif" : null },
-      historique: [], encaissements: [],
+      abonnement: { essai_debut: cree, essai_fin: m.statut === "essai" ? ajouterJours(jour, m.fin) : ajouterJours(cree, 30), formule: null, montant: null, devise: null, periode: "mois", prochaine_echeance: m.statut === "actif" && m.fin !== null ? ajouterJours(jour, m.fin) : m.statut === "impaye" ? ajouterJours(jour, m.fin - 28) : null, grace_jours: null, grace_fin: m.statut === "impaye" ? ajouterJours(jour, m.fin) : null, statut_avant: m.statut === "suspendu" ? "actif" : null },
+      historique: [], encaissements: [], effacable_le: m.depart ? heure(ajouterJours(jour, m.depart)) : null,
     };
     const note = (le, avant, apres, auto, motif = null) => a.historique.unshift({ id: a.historique.length + 1, le: heure(le, 7), genre: "statut", avant, apres, auto, par_nom: auto ? null : "Éditeur du logiciel", motif, details: {} });
     if (m.statut !== "essai") note(ajouterJours(cree, 12), "essai", "actif", false);
     if (m.statut === "impaye") note(ajouterJours(jour, m.fin - 27), "actif", "impaye", true);
     if (m.statut === "lecture_seule") (note(ajouterJours(jour, -38), "actif", "impaye", true), note(ajouterJours(jour, -9), "impaye", "lecture_seule", true));
     if (m.statut === "suspendu") note(ajouterJours(jour, -30), "actif", "suspendu", false, "Sans réponse depuis deux mois");
-    if (m.statut === "fermeture_demandee") note(ajouterJours(jour, -2), "actif", "fermeture_demandee", false);
     return a;
   });
 }
@@ -77,7 +76,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
     const reste = joursEntre(jour(), utile);
     const vivante = peutEcrire(a.statut);
     const alertes = [
-      a.statut === "essai" && reste !== null && reste >= 0 && reste <= 7 && "essai_fin", a.statut === "impaye" && "impaye", a.statut === "actif" && reste !== null && reste >= 0 && reste <= 7 && "echeance", reste !== null && reste < 0 && "en_retard", a.statut === "actif" && !utile && "sans_echeance", a.statut === "fermeture_demandee" && "fermeture",
+      a.statut === "essai" && reste !== null && reste >= 0 && reste <= 7 && "essai_fin", a.statut === "impaye" && "impaye", a.statut === "actif" && reste !== null && reste >= 0 && reste <= 7 && "echeance", reste !== null && reste < 0 && "en_retard", a.statut === "actif" && !utile && "sans_echeance", a.effacable_le && "fermeture",
       pct !== null && pct >= 80 && "quota", a.options.includes("assistant") && a.ia_plafond === null && "quota_non_regle", a.options.includes("whatsapp") && !["actif", "en_synchro"].includes(a.whatsapp_statut) && "whatsapp",
       vivante && !a.connexion_le && joursEntre(a.cree_le, jour()) > 2 && "jamais_connectee", vivante && a.usage_le && joursEntre(a.usage_le, jour()) > 14 && "inactive",
     ].filter(Boolean);
@@ -112,7 +111,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
   }
   // L'état montré à l'agence des prospects, posé par l'adresse ; sans paramètre, un abonnement actif sans échéance proche.
   const forme = agence ? parametres.get("abonnement") : null;
-  const etatMontre = { essai: { essai_fin: 3 }, impaye: { grace_fin: 12 }, lecture_seule: {}, suspendu: {}, fermeture_demandee: {} }[forme] ? forme : null;
+  const etatMontre = { essai: { essai_fin: 3 }, impaye: { grace_fin: 12 }, lecture_seule: {}, suspendu: {} }[forme] ? forme : null;
   function monAbonnement() {
     const { data, D } = lu();
     const u = utilisateur();
@@ -153,7 +152,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
     editeurRetablir: async (id, motif) => {
       editeur();
       const a = trouver(id), b = a.abonnement, j = jour();
-      if (!["suspendu", "fermeture_demandee"].includes(a.statut)) throw new Error(tr("Passage de statut refusé"));
+      if (a.statut !== "suspendu") throw new Error(tr("Passage de statut refusé"));
       passer(a, b.statut_avant === "essai" && b.essai_fin >= j ? "essai" : b.statut_avant === "actif" && (!b.prochaine_echeance || b.prochaine_echeance >= j) ? "actif" : b.statut_avant === "actif" || (b.statut_avant === "impaye" && b.grace_fin >= j) ? "impaye" : "lecture_seule", motif);
       return garder(a);
     },

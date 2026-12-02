@@ -8,7 +8,7 @@
 --   * editeur_noter_encaissement, editeur_annuler_encaissement : un encaissement ne s'efface pas, il s'annule avec sa raison. Il peut être
 --     partiel (aucune échéance avancée), dans une autre devise, ou négatif (remboursement) ;
 --   * mon_abonnement : l'agence lit son statut, ses dates et ce qui se passe ensuite. Sa formule, son montant et ses règlements sont pour son
---     administration. C'est la seule fonction qui répond encore à une agence suspendue.
+--     administration. Elle répond aussi à une agence suspendue.
 -- Toutes les fonctions editeur_* refusent tout compte qui n'est pas éditeur (est_plateforme).
 
 begin;
@@ -150,7 +150,7 @@ end
 $$;
 
 -- p_id vient de l'écran : un double clic ou un renvoi après une coupure rend le même encaissement, jamais un second.
--- Une échéance à partir d'aujourd'hui rouvre l'agence en essai, en impayé ou en lecture seule. Une agence suspendue ou qui ferme ne se rouvre
+-- Une échéance à partir d'aujourd'hui rouvre l'agence en essai, en impayé ou en lecture seule. Une agence suspendue ne se rouvre
 -- que par editeur_retablir.
 create or replace function editeur_noter_encaissement(p_org uuid, p_id uuid, p_encaissement jsonb) returns text
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -223,7 +223,7 @@ create or replace function mon_abonnement() returns jsonb language sql stable se
           from (select * from abonnements_historique x where x.organisation_id = o.id and x.genre in ('statut', 'essai', 'grace') order by x.id desc limit 24) h), '[]'::jsonb)) end
     end
   from profils p join organisations o on o.id = p.organisation_id left join abonnements_organisation a on a.organisation_id = o.id
-  where p.user_id = auth.uid() and p.actif
+  where p.user_id = auth.uid() and p.organisation_id = organisation_du_compte()
 $$;
 
 revoke all on function editeur_agence_verrouiller(uuid), abonnement_noter(uuid, text, text, jsonb) from public, anon, authenticated;

@@ -21,6 +21,8 @@
 .abo-etat-titre .statut { font-size: var(--texte-l); }
 .abo-etat .actions { margin: 16px 0 0; }
 .abo-alertes { margin: 0; padding-left: 20px; color: #8a5200; }
+/* La fermeture demandée se lit à côté du statut, sans le remplacer. */
+.agences-depart { margin: 12px 0 0; color: #8a5200; }
 .abo-faits { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
 .abo-faits dt { color: var(--texte-2); }
 .abo-faits dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: lining-nums tabular-nums; }

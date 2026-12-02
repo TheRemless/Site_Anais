@@ -1,10 +1,10 @@
 // Abonnement, côté agence (lot V6) : la page de son administration (statut, formule, échéance, ce qui se passe ensuite, règlements notés) et
-// l'écran d'une agence suspendue ou fermée. Rien ne se règle ici : l'éditeur note les règlements, l'agence a un moyen de le joindre.
+// l'écran d'une agence suspendue. Rien ne se règle ici : l'éditeur note les règlements, l'agence a un moyen de le joindre.
 import { etat } from "../etat.mjs";
 import { h } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { formatDate, formatNombre } from "../calc.mjs";
-import { lireAbonnement, statutDe, suite } from "../abonnement-calc.mjs";
+import { lireAbonnement, statutDe, suite, accesSuspendu } from "../abonnement-calc.mjs";
 import { feuilleAbonnement, phrase } from "./bandeau-abonnement.mjs";
 import { moduleDeLOption } from "../modules.mjs";
 
@@ -77,20 +77,20 @@ export async function vueAbonnement() {
   return page;
 }
 
-// L'écran d'une agence suspendue ou fermée, à la place de l'outil. Rend null pour tout autre compte : l'appelant continue comme avant.
+// L'écran d'une agence suspendue, à la place de l'outil. Rend null pour tout autre compte, et si la base ne répond pas : l'appelant continue comme
+// avant. Exporter ses données et demander sa fermeture restent possibles (migration 249) : l'écran de ces gestes s'ajoute sous le contact.
 export async function ecranFerme({ deconnecter = null, demo = null, langues = null } = {}) {
   const A = await lire().catch(() => null);
-  if (!A || A.ouverte) return null;
+  if (!accesSuspendu(A)) return null;
   etat.abonnement = A;
   feuilleAbonnement();
-  const ferme = A.statut === "ferme";
   return h(
     "div",
     { class: "connexion abo-ferme" },
     langues,
-    h("h1", null, ferme ? tr("Le compte de {nom} est fermé", { nom: A.organisation }) : tr("L'accès de {nom} est suspendu", { nom: A.organisation })),
-    ferme ? h("p", null, tr("Les écrans ne sont plus disponibles.")) : h("p", null, tr("Les écrans sont fermés pour toute l'équipe. Vos données sont gardées et les messages WhatsApp de vos clients continuent d'être rangés.")),
-    h("p", null, ferme ? tr("Pour une question sur vos données, écrivez-nous.") : tr("Contactez-nous pour rouvrir l'accès : tout revient comme avant.")),
+    h("h1", null, tr("L'accès de {nom} est suspendu", { nom: A.organisation })),
+    h("p", null, tr("Les écrans sont fermés pour toute l'équipe. Vos données sont gardées. Les messages WhatsApp de vos clients et les demandes de votre site continuent d'être rangés.")),
+    h("p", null, tr("Contactez-nous pour rouvrir l'accès : tout revient comme avant.")),
     h("div", { class: "actions gauche" }, contact(A.contact), deconnecter ? h("button", { class: "secondaire", type: "button", onclick: deconnecter }, tr("Se déconnecter")) : null),
     demo
   );
