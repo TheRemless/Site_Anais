@@ -17,7 +17,7 @@ cd ~/gestion-mise-en-ligne && npm ci && node scripts/mettre-en-ligne.mjs identif
 | Ordre | Étape | Ce qui se tape avant |
 |---|---|---|
 | 1 | CI du commit, puis lecture du catalogue : la base confirme ce que le plan suppose | `jamais jouee 241` pour une migration qui ne crée aucun objet neuf |
-| 2 | Verrou dans la base, plan relu, sauvegarde `gestion-avant-<date>-<commit>.gsb` à part (production seulement) | `production 1234abcd`, puis l'empreinte digitale du propriétaire |
+| 2 | Verrou dans la base, plan relu, sauvegarde `gestion-avant-<date>-<commit>.gsb` à part (production seulement) | `production 1234abcd`, et l'empreinte digitale du propriétaire si l'accord est allumé |
 | 3 | Chaque migration avec son inscription au registre, dans la même transaction, puis ses objets neufs cherchés dans la base et son gel | `migration 243`, une fois par migration |
 | 4 | Les fonctions changées depuis leur dernier déploiement noté, une par une, depuis le commit et non depuis le dossier | `fonctions 8` |
 | 5 | Fonctions actives chez Supabase, aucune en retard au journal, verrou rendu | |
@@ -26,33 +26,39 @@ cd ~/gestion-mise-en-ligne && npm ci && node scripts/mettre-en-ligne.mjs identif
 
 `--jouer` refuse une CI et une entrée sans terminal, et aucune option ne remplace une phrase.
 
-## L'accord du propriétaire
+## L'accord du propriétaire (prêt, éteint)
 
-Les phrases évitent une erreur. Elles n'arrêtent pas un agent, qui peut piloter un terminal, lire un fichier et interroger la base. En production, la commande demande donc une signature que seule l'empreinte digitale du propriétaire débloque, dans l'enclave sécurisée du Mac (`scripts/accord-mise-en-ligne.swift`). Elle porte sur le projet, le commit, le contenu du passage et un jeton à usage unique, et reste dans la base avec le passage.
+**Aujourd'hui, rien n'empêche une session de se répondre à elle-même** : les phrases évitent une erreur, pas un agent qui pilote un terminal. Une session ne lance `--jouer --cible production` que sur le oui de Jérémy pour ce commit.
 
-Une fois par Mac, par le propriétaire lui-même :
+Le choix de Jérémy tient en une ligne de `docs/gestion/mise-en-ligne-reglages.json`, lue sur master :
+
+| `accord_du_proprietaire` | Effet |
+|---|---|
+| `eteint` (aujourd'hui) | Les phrases à taper seulement |
+| `empreinte` | Une fenêtre Touch ID avant chaque passage en production. L'enclave sécurisée du Mac signe le projet, le commit, le contenu et un jeton à usage unique. Il faut alors quelqu'un devant ce Mac |
+
+Avant de l'allumer, une fois par Mac, le propriétaire crée sa clé et ajoute la clé publique affichée à `docs/gestion/accord-mise-en-ligne.pem`, dans une PR qu'il relit et fusionne lui-même. Seules les clés de master comptent.
 
 ```bash
 node scripts/mettre-en-ligne.mjs identifiant-du-commit --creer-accord
 ```
 
-Il ajoute la clé publique affichée à `docs/gestion/accord-mise-en-ligne.pem`, dans une PR qu'il relit et fusionne. Seules les clés de **master** comptent : une PR ne peut pas apporter la sienne. Sans clé sur master, `--jouer --cible production` refuse.
-
-| Ce que l'accord ferme | Ce qui reste contournable |
+| Ce que l'empreinte ferme | Ce qui reste contournable, même allumée |
 |---|---|
-| Une session qui se répond à elle-même, un pseudo-terminal, un fichier ou un jeton recopié | Une session qui n'emploie pas la commande : la CLI Supabase de ce Mac écrit en production sans elle. Seul remède : que ce Mac n'ait plus d'accès en écriture permanent |
-| Un accord vrai réutilisé pour un autre passage ou un autre commit | Une copie modifiée de la commande. Son passage est alors sans signature valable, et `--lire` l'affiche en tête |
-| Une empreinte ajoutée au Mac après coup, ou le mot de passe de session | Une session qui ferait fusionner sa propre clé sur master : la relecture de cette seule ligne protège tout le reste |
+| Une session qui se répond à elle-même, un fichier ou un jeton recopié | La CLI Supabase de ce Mac écrit en production sans cette commande. Seul remède : que ce Mac n'ait plus d'accès en écriture permanent |
+| Un accord vrai réutilisé pour un autre passage ou un autre commit | Une copie modifiée de la commande. Son passage est sans signature valable et `--lire` l'affiche |
+| Une empreinte ajoutée au Mac après coup, le mot de passe de session | Une PR fusionnée qui éteint le réglage ou apporte une clé : ces deux fichiers se relisent en premier |
 
-## Première fois
+## Première fois sur une base
 
-Le gel du dépôt et le journal ont pris du retard sur la production. Lire d'abord le plan, puis dire ce qui est déjà passé. Les numéros ci-dessous sont un exemple, à remplacer par ceux que le plan affiche :
+1. Jouer la migration 257, qui pose le registre et le verrou : Supabase, SQL Editor, coller `docs/gestion/migration-257-mise-en-ligne.sql` du commit, **Run**. Sans elle la commande refuse et le redit. Elle ne dépend d'aucune autre et se rejoue sans effet. La commande l'inscrit ensuite elle-même.
+2. Lire le plan avec `--lire`. Le gel du dépôt et le journal ont pu prendre du retard : dire ce qui est déjà passé. Les numéros ci-dessous sont un exemple, à remplacer par ceux que le plan affiche.
 
 ```bash
 node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231,233,234 --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --jouer
 ```
 
-Elle crée dans la base un schéma `mise_en_ligne`, hors de `public` : l'outil et l'API ne le voient pas, la sauvegarde quotidienne ne le copie pas.
+Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). La sauvegarde quotidienne emporte le registre et les passages, pas le verrou.
 
 | Table | Contenu |
 |---|---|
@@ -71,11 +77,12 @@ Elle crée dans la base un schéma `mise_en_ligne`, hors de `public` : l'outil e
 | Migration plus petite que la dernière jouée | Vérifier qu'elle ne défait rien, puis `--en-retard 236` |
 | Migration passée à la main | `--deja-jouee 230,231` : la base le confirme, puis elle est au registre et gelée |
 | Objets d'une migration en partie présents | À éclaircir dans la base avant tout |
-| Coupure, erreur de transport, délai dépassé pendant une migration | Rien à constater : la base dit si elle est passée. Si elle tourne encore, attendre. Relancer la même commande |
+| Coupure, erreur de transport, délai dépassé pendant une migration | Rien à constater : la base dit si elle est passée. Si elle tourne encore, le verrou reste et il faut attendre. Si la commande ne peut pas le savoir, elle le dit : relancer est sans danger, le registre refuse un second passage |
 | Coupure ailleurs | Relancer la même commande, elle reprend au premier geste manquant et garde la sauvegarde du premier lancement, relue, pendant 24 heures. Au-delà, ou si elle est illisible, une autre s'ajoute sans la remplacer |
 | Arrêt brutal (Mac éteint, processus tué) | Sur le même Mac, relancer : les verrous du poste et de la base se reprennent seuls. Depuis un autre, `--liberer-verrou`, puis avec `--jouer` et l'accord. Refusé si sa migration tourne encore |
 | `migrations-appliquees.json` illisible ou en conflit | `--geler`, puis commiter |
-| Retour joué à la main | `--annulee 243 --jouer` : la base confirme que les objets ont disparu. La migration repasse telle quelle à la prochaine mise en ligne. Si le fichier était faux, il reste gelé et la correction est une nouvelle migration |
+| Retour joué à la main | `--annulee 243 --jouer` : la base confirme que les objets ont disparu. La migration est ensuite **ignorée**. Si son fichier était faux, la correction est une nouvelle migration. Pour la rejouer telle quelle : `--rejouer 243` |
+| Migration 257 absente | La jouer comme ci-dessus |
 | Pas passé par la préproduction | `--cible preproduction` d'abord, ou `--sans-preproduction "motif"`, noté au journal. Le reste ne change pas |
 | Ligne hors format dans `~/.gestion/deploiements.tsv` | La corriger à la main : rien n'est lu ni ajouté tant qu'elle est là |
 
@@ -86,7 +93,7 @@ Limites : une migration qui ne fait que remplacer des fonctions existantes ne la
 1. Un second projet Supabase dans la même organisation, même région et même version de Postgres.
 2. Coût avec l'offre Pro : environ 10 $ par mois pour un projet Micro de plus ([tarifs](https://supabase.com/docs/guides/platform/manage-your-usage/compute), lus le 02.12.2026).
 3. L'offre gratuite suffirait en taille (500 Mo), mais elle demande une organisation à part et met le projet en pause après une semaine sans activité.
-4. Base : `schema.sql` à la main, puis les migrations à partir de la 17 par cette commande avec `--cible preproduction`.
+4. Base : `--cible preproduction --monter --jouer` sur le projet vide. La commande joue `schema.sql`, la 257 puis toutes les migrations, une phrase de départ pour celles que master a gelées, une par migration nouvelle. Essayé sur Postgres en mémoire à chaque CI, avec toutes les vraies migrations.
 5. Données fictives seulement : celles de la démo, une organisation et trois comptes d'essai. Jamais une copie de la production.
 6. Secrets propres : une clé d'IA plafonnée, des valeurs d'essai pour WhatsApp et les notifications. Aucun secret de la production.
 7. Aucune tâche pg_cron au départ : rien ne s'envoie tout seul.

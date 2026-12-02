@@ -52,6 +52,10 @@ export const SANS_ENTREPRISE = {
 // Une seule ligne ou des clés communes à toute la base : à la plateforme, jamais rendues à un client. Le jour où l'une d'elles reçoit une
 // colonne organisation_id ou entite_id, elle est exportée comme les autres (la règle 1 passe avant).
 export const PLATEFORME = {
+  // Schéma « mise_en_ligne » (migration 257), hors de public : l'export d'un client ne le lit pas, l'isolation ne le concerne pas.
+  "mise_en_ligne.registre": "migrations jouées sur cette base",
+  "mise_en_ligne.verrou": "mise en ligne en cours",
+  "mise_en_ligne.passages": "lancements des mises en ligne",
   "public.sauvegarde_suivi": "état de la sauvegarde de toute la base",
   "public.assistant_budget": "plafond de l'IA commun à la plateforme",
   "public.assistant_alertes": "alertes de budget déjà envoyées par la plateforme",

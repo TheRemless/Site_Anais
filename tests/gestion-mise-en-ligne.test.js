@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, noter, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
 import { dateDuNom, retention } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
 import { lancerSauvegarde } from "../docs/gestion/sauvegarde/sauvegarder.mjs";
-import { A, DATE, SCENARIOS, fausseBase, fichiersDe, gelDe, sql } from "./aides-mise-en-ligne.mjs";
+import { A, DATE, SCENARIOS, bac, fausseBase, fichiersDe, gelDe, sql } from "./aides-mise-en-ligne.mjs";
 import { aRedeployer } from "../scripts/fonctions-a-redeployer.mjs";
 import { fonctions } from "../scripts/deployer-gestion-dependances.mjs";
 
@@ -30,8 +30,8 @@ const plan = (changer = () => {}, options = {}) => {
 test("migrations : celles qui attendent, dans l'ordre, rien d'autre", () => {
   const p = plan();
   assert.deepEqual(p.erreurs, []);
-  assert.deepEqual(p.attente.map((m) => m.numero), [21, 22]);
-  assert.deepEqual(plan(() => {}, { production: false }).attente.map((m) => m.numero), [20, 21, 22], "une préproduction neuve joue tout : le gel ne parle que de la production");
+  assert.deepEqual(p.attente.map((m) => m.numero), [21, 22, 257], "sans lecture de la base, la 257 est comptée en attente");
+  assert.deepEqual(plan(() => {}, { production: false }).attente.map((m) => m.numero), [20, 21, 22, 257], "une préproduction neuve joue tout : le gel ne parle que de la production");
 });
 
 test("migrations : gelée modifiée, trou, retard, doublon, sans retour, sans transaction, nom illisible : tout s'arrête", () => {
@@ -48,7 +48,7 @@ test("migrations : gelée modifiée, trou, retard, doublon, sans retour, sans tr
   refus((f) => { f["migration-23.sql"] = "x"; }, /nom illisible/);
   // Les choix dits exprès.
   assert.deepEqual(plan((f) => { delete f["migration-21-b.sql"]; }, { trous: lireNumeros("21") }).erreurs, []);
-  assert.deepEqual(plan((f) => { f["migration-18-vieux.sql"] = sql("select 1;"); f["retour-18-vieux.sql"] = "x"; }, { enRetard: lireNumeros("18") }).attente.map((m) => m.numero), [18, 21, 22]);
+  assert.deepEqual(plan((f) => { f["migration-18-vieux.sql"] = sql("select 1;"); f["retour-18-vieux.sql"] = "x"; }, { enRetard: lireNumeros("18") }).attente.map((m) => m.numero), [18, 21, 22, 257]);
   assert.deepEqual([...lireNumeros("218-220, 232")], [218, 219, 220, 232]);
   assert.equal(ecrireNumeros([232, 218, 220, 219]), "218-220,232");
   assert.throws(() => lireNumeros("218-"), /illisibles/);
@@ -61,13 +61,17 @@ test("migrations : le registre de la base compte autant que le gel, une annulée
   assert.deepEqual([p.attente.map((m) => m.numero), p.aGeler.map((m) => m.numero)], [[22], [21]]);
   assert.match(plan(() => {}, { registre: [r(21, { empreinte: "0".repeat(64) })] }).erreurs.join(), /jouée puis modifiée/);
   assert.match(plan(() => {}, { registre: [{ ...r(21), numero: 99, nom: "migration-99-z.sql" }] }).erreurs.join(), /migration-99-z\.sql : au registre de la base, mais absente/);
-  assert.deepEqual(plan(() => {}, { registre: [r(20, { annulee: true })] }).attente.map((m) => m.numero), [20, 21, 22]);
+  assert.deepEqual(plan(() => {}, { registre: [r(20, { annulee: true })] }).attente.map((m) => m.numero), [21, 22], "annulée : ignorée");
+  assert.deepEqual(plan(() => {}, { registre: [r(20, { annulee: true })], rejouer: lireNumeros("20") }).attente.map((m) => m.numero), [20, 21, 22]);
   assert.match(plan((x, gel) => gel.numeros.push(21)).erreurs.join(), /migration 21 : gelée sans empreinte/);
 });
 
 test("l'inscription au registre entre dans la transaction de la migration, juste après son « begin; »", () => {
+  const jeton = "00000000-0000-4000-8000-000000000000";
   const texte = avecInscription({ numero: 21, nom: "migration-21-b.sql", contenu: "-- begin;\nbegin;\nselect 1;\ncommit;\n" }, { jeton: "00000000-0000-4000-8000-000000000000", commit: A, qui: "l'essai" });
-  assert.match(texte, /^-- begin;\nbegin;\ndo \$mise_en_ligne\$[\s\S]*'l''essai'[\s\S]*end \$mise_en_ligne\$;\n\nselect 1;\ncommit;\n$/);
+  assert.match(texte, /^-- mise-en-ligne 00000000-0000-4000-8000-000000000000\n-- begin;\nbegin;\ndo \$mise_en_ligne\$[\s\S]*'l''essai'[\s\S]*end \$mise_en_ligne\$;\n\nselect 1;\ncommit;\n$/);
+  // R444-20 : Postgres ne garde que 1 024 octets de la requête, le jeton est sur la première ligne quelle que soit la longueur de l'en-tête.
+  assert.ok(avecInscription({ numero: 21, nom: "m", contenu: `${"-- long\n".repeat(400)}begin;\ncommit;\n` }, { jeton, commit: A, qui: "t" }).slice(0, 100).includes(jeton));
   assert.throws(() => avecInscription({ numero: 1, nom: "m", contenu: "select 1;" }, { jeton: "x", commit: A, qui: "t" }), /begin/);
 });
 
@@ -87,9 +91,11 @@ create unique index if not exists a_idx on public.a (id);
 create policy lire on public.a for select using (true);
 create trigger suivi after insert on public.a for each row execute function public.f();
 create function public.appoint() returns int as $q$ select 1 $q$ language sql;\ndrop function public.appoint();`);
-  assert.deepEqual([...o].sort(), ["colonne:a.b", "colonne:a.c", "declencheur:a.suivi", "fonction:f", "politique:a.lire", "relation:a", "relation:a_idx"]);
+  assert.deepEqual([...o].sort(), ["colonne:public.a.b", "colonne:public.a.c", "declencheur:public.a.suivi", "fonction:public.f", "politique:public.a.lire", "relation:public.a", "relation:public.a_idx"]);
+  // R444-19 : un objet d'un autre schéma se cherche dans le sien (la vraie 234).
+  assert.deepEqual([...objetsCrees("create table if not exists gestion_retours.avant (objet text);\nalter table gestion_retours.avant add column c int;")].sort(), ["colonne:gestion_retours.avant.c", "relation:gestion_retours.avant"]);
   const f = { ...fichiersDe(), "migration-23-d.sql": sql("create or replace function public.c() returns int language sql as $$ select 2 $$;\ncreate table public.d (id int);") };
-  assert.deepEqual(objetsPropres({ numero: 23, contenu: f["migration-23-d.sql"] }, f), ["relation:d"], "c() existait déjà : sa présence ne prouve rien");
+  assert.deepEqual(objetsPropres({ numero: 23, contenu: f["migration-23-d.sql"] }, f), ["relation:public.d"], "c() existait déjà : sa présence ne prouve rien");
 });
 
 test("02.12.2026 : avec les déploiements notés ce jour-là, les quatre fonctions oubliées sont dans la liste", () => {
@@ -147,6 +153,28 @@ test("registre en conflit : le gel se refait depuis la base, et aucun fichier su
   assert.deepEqual(trouves.stdout.trim().split("\n").filter(Boolean), []);
 });
 
+test("R444-20 : une migration qui tourne encore garde le verrou ; sans preuve, la commande n'affirme rien", async () => {
+  const base = fausseBase();
+  base.enCours = { n: 1, caches: 0 };
+  const b = bac(base, { casse: "migration-21-b.sql" });
+  await assert.rejects(b.lancer(), /Elle tourne ENCORE/);
+  assert.equal((await b.verrou()).length, 1);
+  assert.equal(b.verrouRendu, false);
+  b.outils.orphelin = (await b.verrou())[0].jeton;
+  await assert.rejects(b.reussir().lancer(), /exécute encore une migration/);
+  base.enCours = { n: 0, caches: 0 };
+  assert.deepEqual((await b.reussir().lancer()).migrations, [21, 22]);
+  const aveugle = fausseBase();
+  aveugle.enCours = { n: 0, caches: 2 };
+  await assert.rejects(bac(aveugle, { casse: "migration-21-b.sql" }).lancer(), /je ne peux pas voir si elle tourne encore/);
+});
+
+test("sans la migration 257, rien ne part", async () => {
+  const b = bac(fausseBase({ pret: false }));
+  await assert.rejects(b.lancer(), /la migration 257 .* n'est pas jouée/);
+  assert.deepEqual(b.gestes, []);
+});
+
 // Le déroulé entier avec une fausse base. La CI rejoue ces scénarios sur un vrai Postgres (docs/gestion/ci/essai-mise-en-ligne.mjs).
 for (const [titre, essai] of SCENARIOS) test(`déroulé : ${titre}`, () => essai(async () => fausseBase()));
 
@@ -171,7 +199,7 @@ test("commande : à blanc par défaut sans rien appeler ni écrire, refus d'une 
   const d = dossier(t);
   const depot = path.join(d, "depot");
   const ecrire = (f, x) => (fs.mkdirSync(path.dirname(path.join(depot, f)), { recursive: true }), fs.writeFileSync(path.join(depot, f), x));
-  for (const f of ["scripts/mettre-en-ligne.mjs", "scripts/mise-en-ligne-lib.mjs", "scripts/fonctions-a-redeployer.mjs", "scripts/deployer-gestion-dependances.mjs", "tests/aides-cliquet-base.js", "docs/gestion/sauvegarde/sauvegarde-lib.mjs"]) ecrire(f, fs.readFileSync(path.join(RACINE, f)));
+  for (const f of ["scripts/mettre-en-ligne.mjs", "scripts/mise-en-ligne-lib.mjs", "scripts/fonctions-a-redeployer.mjs", "scripts/deployer-gestion-dependances.mjs", "tests/aides-cliquet-base.js", "docs/gestion/sauvegarde/sauvegarde-lib.mjs", "docs/gestion/mise-en-ligne-reglages.json"]) ecrire(f, fs.readFileSync(path.join(RACINE, f)));
   ecrire("package.json", "{}");
   ecrire("supabase/config.toml", 'project_id = "projetfictif"\n');
   ecrire("supabase/functions/essai/index.ts", "export {};\n");
@@ -197,9 +225,12 @@ test("commande : à blanc par défaut sans rien appeler ni écrire, refus d'une 
 
   const blanc = lancer([c.slice(0, 8), "--cible", "production"]);
   assert.equal(blanc.code, 0, blanc.texte);
-  assert.match(blanc.texte, /migration-21-b\.sql\n {2}migration-22-c\.sql\n[\s\S]*essai +aucun déploiement noté[\s\S]*À blanc : rien n'est parti/);
+  assert.match(blanc.texte, /migration-21-b\.sql\n {2}migration-22-c\.sql\n {2}migration-257-mise-en-ligne\.sql\n[\s\S]*essai +aucun déploiement noté[\s\S]*À blanc : rien n'est parti/);
   // --jouer lit d'abord le registre : une lecture, jamais une écriture, avant de refuser l'absence de terminal.
   fs.writeFileSync(path.join(d, "bin/supabase"), `#!/bin/sh\necho "$@" >> "${appels}"\necho '[{"pret": false}]'\n`);
+  refus([c, "--cible", "production", "--lire"], /la migration 257 .* n'est pas jouée[\s\S]*SQL Editor[\s\S]*supabase db query/);
+  fs.writeFileSync(path.join(d, "bin/supabase"), `#!/bin/sh\necho "$@" >> "${appels}"\ncase "$(cat "$(echo "$@" | sed 's/.*-f \\([^ ]*\\).*/\\1/')")" in *to_regclass*) echo '[{"pret": true}]' ;; *) echo '[]' ;; esac\n`);
+  refus([c, "--cible", "production", "--monter"], /jamais la production/);
   refus([c, "--cible", "production", "--jouer"], /demande un terminal/);
   refus([c, "--cible", "production", "--jouer"], /ne se lance pas depuis une CI/, { CI: "1" });
   assert.ok(fs.readFileSync(appels, "utf8").trim().split("\n").every((l) => l.includes("--read-only")));
@@ -213,7 +244,7 @@ test("commande : à blanc par défaut sans rien appeler ni écrire, refus d'une 
   ecrire("docs/gestion/migration-23-clandestine.sql", "x");
   ecrire("tests/migrations-appliquees.json", '{"numeros":[20,21],"empreintes":{}}');
   const trafique = lancer([c, "--cible", "production"]);
-  assert.match(trafique.texte, /attente : 2\n {2}migration-21-b\.sql/);
+  assert.match(trafique.texte, /attente : 3\n {2}migration-21-b\.sql/);
   assert.doesNotMatch(trafique.texte, /clandestine/);
   git("checkout", "--quiet", "--", "tests/migrations-appliquees.json");
   // Le script d'un autre dossier est refusé (R444-13).
@@ -236,4 +267,8 @@ test("aucune CI n'appelle la mise en ligne, et la commande n'a pas d'option qui 
   const source = fs.readFileSync(path.join(RACINE, "scripts/mettre-en-ligne.mjs"), "utf8");
   assert.doesNotMatch(source, /"--oui"|"--force-production"/);
   assert.doesNotMatch(source, /SERVICE_ROLE|ACCESS_TOKEN|secrets set/);
+});
+
+test("l'accord par empreinte digitale est prêt et éteint", () => {
+  assert.equal(JSON.parse(fs.readFileSync(path.join(RACINE, "docs/gestion/mise-en-ligne-reglages.json"), "utf8")).accord_du_proprietaire, "eteint");
 });

@@ -10,11 +10,12 @@
 //   … --lire      à blanc, mais lit le registre de la base visée (lecture seule) : le plan exact
 //
 // Choix à dire exprès : --trous 218-229 (numéros réservés à d'autres PR), --en-retard 236 (plus petite que la dernière jouée),
-// --deja-jouee 230,231 (passée à la main), --annulee 22 (retour joué à la main), --liberer-verrou, --sans-preproduction "motif".
+// --deja-jouee 230,231 (passée à la main), --annulee 22 (retour joué à la main : elle est alors ignorée), --rejouer 22 (la rejouer quand même), --liberer-verrou, --sans-preproduction "motif".
 // --geler : refait tests/migrations-appliquees.json depuis le registre de la base (lecture seule), après un conflit de fusion.
+// --monter : une préproduction neuve et vide, schema.sql, la 257 puis toutes les migrations.
 // --creer-accord : une fois par Mac, par le propriétaire, crée la clé de son empreinte digitale et donne la clé publique à committer.
-// Jamais depuis une CI ni sans terminal. En production, les phrases à taper ne suffisent pas : le propriétaire signe le passage avec son empreinte
-// digitale. Ce qui reste contournable est écrit dans docs/gestion/mise-en-ligne.md.
+// Jamais depuis une CI ni sans terminal. Les phrases à taper évitent une erreur, elles n'arrêtent pas un agent qui pilote un terminal. La signature du
+// propriétaire par son empreinte digitale est prête et ÉTEINTE : mise-en-ligne-reglages.json, « accord_du_proprietaire ». Ce qui reste contournable est écrit dans docs/gestion/mise-en-ligne.md.
 // Projets : la production est celui de supabase/config.toml, la préproduction celui de $GESTION_PREPRODUCTION (aucune valeur par défaut).
 import fs from "node:fs";
 import os from "node:os";
@@ -27,12 +28,13 @@ import { fileURLToPath } from "node:url";
 import { fonctions } from "./deployer-gestion-dependances.mjs";
 import { aRedeployer } from "./fonctions-a-redeployer.mjs";
 import { lignesDeLaReponse } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
-import { SQL, accordValable, derouler, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, lireRegistre, messageAccord, noter, noterAnnulation, passagesSansAccord, planFonctions, planMigrations } from "./mise-en-ligne-lib.mjs";
+import { REGISTRE, SANS_REGISTRE, SQL, accordValable, derouler, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, lireRegistre, messageAccord, noter, noterAnnulation, passagesSansAccord, planFonctions, planMigrations } from "./mise-en-ligne-lib.mjs";
 
 const GEL = "tests/migrations-appliquees.json";
+const REGLAGES = "docs/gestion/mise-en-ligne-reglages.json";
 const CLES = "docs/gestion/accord-mise-en-ligne.pem";
-const AVEC_VALEUR = ["--cible", "--trous", "--en-retard", "--deja-jouee", "--annulee", "--sans-preproduction", "--ecran"];
-const SEULS = ["--jouer", "--lire", "--liberer-verrou", "--geler", "--creer-accord"];
+const AVEC_VALEUR = ["--cible", "--trous", "--en-retard", "--deja-jouee", "--annulee", "--rejouer", "--sans-preproduction", "--ecran"];
+const SEULS = ["--jouer", "--lire", "--liberer-verrou", "--geler", "--creer-accord", "--monter"];
 const arreter = (m) => { throw new Error(m); };
 
 function lireOptions(args) {
@@ -129,7 +131,7 @@ async function principal() {
     };
     const fairePlan = (registre, cible = o.cible) => ({
       fichiers,
-      migrations: planMigrations({ fichiers, gel, gelMaster, registre, production: cible === "production", trous: lireNumeros(o.trous), enRetard: lireNumeros(o["en-retard"]), dejaJouees: lireNumeros(o["deja-jouee"]) }),
+      migrations: planMigrations({ fichiers, gel, gelMaster, registre, production: cible === "production", trous: lireNumeros(o.trous), enRetard: lireNumeros(o["en-retard"]), dejaJouees: lireNumeros(o["deja-jouee"]), rejouer: lireNumeros(o.rejouer), monter: !!o.monter }),
       fonctions: planFonctions({ fonctions: toutesLesFonctions, journal: lireJournal(cheminDe(cible)), comparer }),
     });
 
@@ -153,9 +155,10 @@ async function principal() {
       confirmer,
       orphelin: poste ? poste.orphelin : null,
       verrouPris: (jeton) => poste && poste.tenir(jeton),
+      verrouRendu: (rendu) => poste && rendu && poste.lacher(),
       // En production, l'empreinte digitale du propriétaire. La clé publique est celle de master : le commit mis en ligne ne choisit pas qui l'approuve.
       accorder: async ({ commit: c, jeton, geste }) => {
-        if (!production) return null;
+        if (!production || reglages().accord_du_proprietaire === "eteint") return null;
         const cles = clesDeMaster();
         if (!cles) arreter(`aucune clé d'accord sur master (${CLES}). Une fois, par le propriétaire : node scripts/mettre-en-ligne.mjs ${o.commit} --creer-accord`);
         if (!fs.existsSync(cleLocale)) arreter(`ce Mac n'a pas de clé d'accord (${cleLocale}) : --creer-accord, puis sa clé publique sur master`);
@@ -191,6 +194,27 @@ async function principal() {
       },
     };
 
+    // Les réglages de master : le commit mis en ligne ne choisit pas ce qui l'approuve. Avant leur première fusion, ceux du commit.
+    const reglages = () => {
+      let texte;
+      try { texte = git("show", `origin/master:${REGLAGES}`); } catch { texte = git("show", `${commit}:${REGLAGES}`); }
+      const r = JSON.parse(texte);
+      return ["eteint", "empreinte"].includes(r.accord_du_proprietaire) ? r : arreter(`${REGLAGES} : accord_du_proprietaire « ${r.accord_du_proprietaire} » inconnu (eteint ou empreinte)`);
+    };
+    const nom257 = Object.keys(fichiers).find((n) => n.startsWith(`migration-${REGISTRE}-`)) || arreter(`migration ${REGISTRE} absente de ce commit`);
+    const commentJouerLeRegistre = () => `${SANS_REGISTRE}. Une fois par base, avant la première mise en ligne par cette commande, au choix :
+  - Supabase, SQL Editor : coller docs/gestion/${nom257} du commit ${commit.slice(0, 8)}, Run ;
+  - ou : supabase db query --remote=${ref} -f docs/gestion/${nom257}
+Elle ne dépend d'aucune autre et se rejoue sans effet. Relancez ensuite : la commande la trouvera et l'inscrira elle-même au registre.${production ? "" : " Base neuve et vide : --monter le fait."}`;
+    // Une préproduction neuve : rien dans public. schema.sql puis la 257, chacun dans sa transaction ; la suite est la mise en ligne ordinaire.
+    const monter = async () => {
+      const [{ n, registre: deja }] = await outils.lireSql("select count(*)::int as n, to_regclass('mise_en_ligne.registre') is not null as registre from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm');");
+      if (deja) return dire("Montage déjà commencé : il reprend où le registre s'est arrêté.");
+      if (n > 0) arreter(`--monter : cette base a déjà ${n} table(s) ou vue(s) dans public, ce n'est pas une préproduction neuve`);
+      if (!(await confirmer(`Monter la préproduction ${ref.slice(0, 4)}… depuis zéro : schema.sql, la ${REGISTRE}, puis toutes les migrations.`, `monter ${commit.slice(0, 8)}`))) arreter("rien n'est monté");
+      await outils.ecrireSql(`begin;\n${fichiers["schema.sql"]}\n${fichiers[nom257].replace(/^(?:begin|commit);$/gim, "")}\ncommit;\n`);
+      dire("schema.sql et la 257 : passés");
+    };
     const clesDeMaster = () => { try { return git("show", `origin/master:${CLES}`); } catch { return ""; } };
     if (o.geler) {
       if (!production) arreter("--geler : le gel ne parle que de la production");
@@ -199,7 +223,8 @@ async function principal() {
       return dire(`${GEL} refait depuis celui de master et le registre de la base : ${r.ajoutees.length ? `${r.ajoutees.join(", ")} ajoutée(s)` : "rien à ajouter"}. À commiter.`);
     }
     if (o["liberer-verrou"]) {
-      const [v] = (await outils.lireSql(SQL.pret))[0]?.pret ? await outils.lireSql(SQL.verrou) : [];
+      if (!(await outils.lireSql(SQL.pret))[0]?.pret) arreter(commentJouerLeRegistre());
+      const [v] = await outils.lireSql(SQL.verrou);
       if (!v) return dire("Aucun verrou posé.");
       dire(`Verrou : ${v.qui}, commit ${v.commit.slice(0, 8)}, depuis ${v.depuis}`);
       if (!o.jouer) return dire("À blanc : ajoutez --jouer pour le retirer.");
@@ -216,21 +241,29 @@ async function principal() {
       if (!o.jouer) return dire(`À blanc : ${nom} serait notée annulée sur la ${o.cible}, après lecture de la base. Ajoutez --jouer.`);
       exigerTerminal();
       await noterAnnulation({ m: { numero: Number(o.annulee), nom, contenu: fichiers[nom] }, fichiers, cible: o.cible, commit }, outils);
-      return dire(`${nom} : notée annulée. Elle est de nouveau en attente. Son fichier reste gelé : si c'est lui qui était faux, la correction est une nouvelle migration.`);
+      return dire(`${nom} : notée annulée. Les mises en ligne suivantes l'ignorent. Son fichier reste gelé : s'il était faux, la correction est une nouvelle migration. Pour la rejouer telle quelle : --rejouer ${o.annulee}`);
     }
 
     // 5. Le plan.
-    const registre = o.jouer || o.lire ? await lireRegistre(outils.lireSql) : null;
+    if (o.monter) {
+      if (production) arreter("--monter : une préproduction neuve seulement, jamais la production");
+      if (o.jouer) {
+        exigerTerminal();
+        await monter();
+      }
+    }
+    const registre = o.jouer || o.lire ? await lireRegistre(outils.lireSql).catch((err) => arreter(err.sansRegistre ? commentJouerLeRegistre() : err.message)) : null;
     const { migrations, fonctions: planF } = fairePlan(registre);
     const fetchLe = (() => { try { return fs.statSync(path.join(git("rev-parse", "--git-common-dir"), "FETCH_HEAD")).mtime.toISOString().slice(0, 16).replace("T", " "); } catch { return "date inconnue"; } })();
     dire(`Commit  ${commit.slice(0, 8)} ${git("log", "-1", "--format=%s", commit)}\nCible   ${o.cible}${ref ? ` (${ref.slice(0, 4)}…)` : " (GESTION_PREPRODUCTION n'est pas posée)"}\nMaster  ${git("rev-parse", "--short=8", "origin/master")}${o.jouer ? "" : `, lu le ${fetchLe} UTC (git fetch pour le rafraîchir)`}\nBase    ${registre ? `${registre.length} migration(s) à son registre` : "pas lue (--lire pour le plan exact)"}\nJournal ${cheminJournal}\n`);
-    if (registre && production) {
-      const sans = (await outils.lireSql(SQL.pret))[0]?.pret ? passagesSansAccord(clesDeMaster(), await outils.lireSql(SQL.passages)) : [];
+    if (registre && production && reglages().accord_du_proprietaire !== "eteint") {
+      const sans = passagesSansAccord(clesDeMaster(), await outils.lireSql(SQL.passages));
       if (sans.length) dire(`ATTENTION : ${sans.length} passage(s) en production sans l'empreinte du propriétaire : ${sans.map((p) => `${p.commit.slice(0, 8)} par ${p.qui}, ${p.le}`).join(" ; ")}\n`);
     }
     dire(`Migrations en attente : ${migrations.attente.length || "aucune"}`);
     for (const m of migrations.attente) dire(`  ${m.nom}`);
     for (const m of migrations.dejaJouees) dire(`  ${m.nom} (déclarée déjà jouée, à confirmer par la base)`);
+    if (migrations.annulees.length) dire(`Annulées, ignorées (--rejouer pour les jouer) : ${migrations.annulees.join(", ")}`);
     if (migrations.aGeler.length) dire(`Au registre de la base, à geler : ${migrations.aGeler.map((m) => m.numero).join(", ")}`);
     dire(`Fonctions à déployer : ${planF.aDeployer.length || "aucune"}`);
     for (const x of planF.aDeployer) dire(`  ${x.fonction.padEnd(18)} ${x.depuis ? `depuis ${x.depuis.slice(0, 8)} : ` : ""}${x.raison}`);
@@ -258,7 +291,7 @@ async function principal() {
       return r;
     };
     const ecrireGel = (jouees) => fs.writeFileSync(path.join(racine, GEL), JSON.stringify(geler(gel, { jouees, fichiers, commit, date: maintenant() }), null, 1) + "\n");
-    const fait = await derouler({ cible: o.cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer }, outils);
+    const fait = await derouler({ cible: o.cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer, monter: !!o.monter }, outils);
     dire(`\n${o.cible} : ${fait.migrations.length} migration(s), ${fait.fonctions.length} fonction(s), vérifiées.`);
     if (production) dire(`Reste à faire :\n  1. ${fait.gelees.length ? `commiter ${GEL} (gel de ${fait.gelees.join(", ")}) sur la branche, avec [skip netlify]` : "rien à geler"}\n  2. fusionner la PR puis publier l'écran (docs/gestion/exploitation.md, étape 7)\n  3. node scripts/mettre-en-ligne.mjs <commit publié> --ecran <adresse de Gestion>`);
   } finally {
@@ -292,7 +325,9 @@ function verrouDuPoste(chemin, dire) {
   return {
     orphelin,
     tenir: (jeton) => ((tenu = jeton), fs.writeFileSync(chemin, JSON.stringify({ pid: process.pid, jeton }))),
-    rendre: () => void (tenu === orphelin && orphelin ? fs.writeFileSync(chemin, JSON.stringify({ pid: 0, jeton: orphelin })) : fs.rmSync(chemin, { force: true })),
+    lacher: () => (tenu = null),
+    // Un verrou resté en base (migration encore en cours, base injoignable) garde sa trace ici : le lancement suivant le reprendra.
+    rendre: () => void (tenu ? fs.writeFileSync(chemin, JSON.stringify({ pid: 0, jeton: tenu })) : fs.rmSync(chemin, { force: true })),
   };
 }
 

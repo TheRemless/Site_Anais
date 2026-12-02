@@ -53,17 +53,10 @@ export function noter(chemin, colonnes) {
 const texteSql = (x) => `'${String(x).replace(/'/g, "''")}'`;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const uuid = (x) => { if (!UUID.test(x)) throw new Error("jeton illisible"); return texteSql(x); };
+// Créés par la migration 257, jamais par la commande. Hors de l'ordre des numéros : elle ne dépend d'aucune autre et passe la première.
+export const REGISTRE = 257;
+export const SANS_REGISTRE = `la migration ${REGISTRE} (registre et verrou des mises en ligne) n'est pas jouée sur cette base`;
 export const SQL = {
-  preparer: `begin;
-create schema if not exists mise_en_ligne;
-revoke all on schema mise_en_ligne from public;
-create table if not exists mise_en_ligne.registre (numero integer primary key, nom text not null, empreinte text not null, commit text not null, qui text not null, origine text not null default 'commande', le timestamptz not null default now(), annulee_le timestamptz);
-create table if not exists mise_en_ligne.verrou (seul boolean primary key default true check (seul), jeton uuid not null, qui text not null, commit text not null, depuis timestamptz not null default now());
-create table if not exists mise_en_ligne.passages (jeton uuid primary key, commit text not null, qui text not null, sauvegarde text, accord text, signature text, commence_le timestamptz not null default now(), fini_le timestamptz);
-alter table mise_en_ligne.passages enable row level security;
-alter table mise_en_ligne.registre enable row level security;
-alter table mise_en_ligne.verrou enable row level security;
-commit;`,
   pret: "select to_regclass('mise_en_ligne.registre') is not null and to_regclass('mise_en_ligne.verrou') is not null and to_regclass('mise_en_ligne.passages') is not null as pret;",
   registre: "select numero, nom, empreinte, commit, annulee_le is not null as annulee from mise_en_ligne.registre order by numero;",
   verrou: "select jeton::text as jeton, qui, commit, depuis::text as depuis from mise_en_ligne.verrou;",
@@ -77,12 +70,13 @@ commit;`,
   // La sauvegarde du premier lancement encore inachevé de ce commit, moins de 24 heures et sans passage achevé depuis.
   reprise: (commit) => `select p.sauvegarde from mise_en_ligne.passages p where p.commit = ${texteSql(commit)} and p.sauvegarde is not null and p.fini_le is null and p.commence_le > now() - interval '24 hours' and not exists (select 1 from mise_en_ligne.passages q where q.fini_le > p.commence_le) order by p.commence_le limit 1;`,
   passages: "select jeton::text as jeton, commit, qui, accord, signature, commence_le::text as le from mise_en_ligne.passages order by commence_le;",
-  enCours: (jeton) => `select count(*)::int as n from pg_stat_activity where pid <> pg_backend_pid() and state <> 'idle' and query like '%mise-en-ligne ' || ${uuid(jeton)} || '%';`,
+  // Postgres ne garde que le début d'une requête (1 024 octets) : le jeton est sur sa première ligne. `caches` : requêtes du même compte que la
+  // lecture seule n'a pas le droit de lire ; l'absence n'est alors pas une preuve.
+  enCours: (jeton) => `select count(*) filter (where state <> 'idle' and query like '-- mise-en-ligne ' || ${uuid(jeton)} || '%')::int as n, count(*) filter (where query = '<insufficient privilege>' and backend_type = 'client backend')::int as caches from pg_stat_activity where pid <> pg_backend_pid();`,
   // Placé juste après « begin; » : refuse sans le verrou ou si la migration est déjà au registre. Une annulée peut repasser.
   inscrire: ({ jeton, m, commit, qui, origine = "commande", annulee = false }) => `do $mise_en_ligne$
 declare n integer;
 begin
-  -- mise-en-ligne ${jeton}
   if not exists (select 1 from mise_en_ligne.verrou where jeton = ${uuid(jeton)}) then raise exception 'mise en ligne : le verrou n''est plus à cette session'; end if;
   insert into mise_en_ligne.registre (numero, nom, empreinte, commit, qui, origine, annulee_le)
     values (${Number(m.numero)}, ${texteSql(m.nom)}, ${texteSql(empreinte(m.contenu))}, ${texteSql(commit)}, ${texteSql(qui)}, ${texteSql(origine)}, ${annulee ? "now()" : "null"})
@@ -94,9 +88,12 @@ end $mise_en_ligne$;`,
 };
 // La migration telle qu'elle part : son fichier, avec l'inscription au registre en tête de sa propre transaction.
 export function avecInscription(m, infos) {
+  const tete = `-- mise-en-ligne ${infos.jeton}\n`;
+  // Montage d'une préproduction : deux anciennes migrations gelées (53, 132) ne tiennent pas en une transaction. Leurs bornes sont remplacées.
+  if (infos.envelopper) return `${tete}begin;\n${SQL.inscrire({ ...infos, m })}\n${m.contenu.replace(/^[ \t]*(?:begin|commit)[ \t]*;[ \t]*$/gim, "")}\ncommit;\n`;
   const i = debutTransaction(m.contenu);
   if (i < 0) throw new Error(`${m.nom} : « begin; » introuvable`);
-  return `${m.contenu.slice(0, i)}\n${SQL.inscrire({ ...infos, m })}\n${m.contenu.slice(i)}`;
+  return `${tete}${m.contenu.slice(0, i)}\n${SQL.inscrire({ ...infos, m })}\n${m.contenu.slice(i)}`;
 }
 // La position juste après le « begin; » qui ouvre le fichier, commentaires passés. -1 sinon.
 function debutTransaction(contenu) {
@@ -139,7 +136,7 @@ export function ecrireNumeros(liste) {
 // Ce qui est joué et ce qui attend. `fichiers` : { nom: contenu } de docs/gestion au commit ; `gel` : migrations-appliquees.json au commit ;
 // `gelMaster` : celui de master ; `registre` : les lignes de la base visée, null si elle n'a pas été lue (à blanc) ; `production` : le gel ne dit
 // que ce que la production a joué. Une seule erreur interdit tout.
-export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null, production = true, trous = new Set(), enRetard = new Set(), dejaJouees = new Set() }) {
+export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null, production = true, trous = new Set(), enRetard = new Set(), dejaJouees = new Set(), rejouer = new Set(), monter = false }) {
   const erreurs = [];
   const migrations = new Map();
   for (const nom of Object.keys(fichiers).sort()) {
@@ -160,42 +157,51 @@ export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null
   for (const n of gel.numeros) if (!Object.keys(gel.empreintes).some((x) => x.startsWith(`migration-${n}-`))) erreurs.push(`migration ${n} : gelée sans empreinte de son fichier`);
   const jouees = new Set(production ? gel.numeros : []);
   const enBase = new Set();
+  const annulees = new Set();
+  // La base a répondu à la lecture du registre : la 257 y est, elle se déclare toute seule.
+  if (registre && migrations.has(REGISTRE) && !registre.some((r) => Number(r.numero) === REGISTRE)) dejaJouees = new Set([...dejaJouees, REGISTRE]);
   for (const r of registre || []) {
     const m = migrations.get(Number(r.numero));
     if (!m) erreurs.push(`${r.nom} : au registre de la base, mais absente de ce commit`);
     else if (empreinte(m.contenu) !== r.empreinte) erreurs.push(`${m.nom} : jouée puis modifiée. Une correction est une nouvelle migration`);
-    if (r.annulee) jouees.delete(Number(r.numero));
+    // R444-18 : une annulée n'est plus jouée d'office, sa correction est en général une nouvelle migration. La rejouer se dit : --rejouer.
+    if (r.annulee) annulees.add(Number(r.numero)), rejouer.has(Number(r.numero)) ? jouees.delete(Number(r.numero)) : jouees.add(Number(r.numero));
     else jouees.add(Number(r.numero)), enBase.add(Number(r.numero));
   }
-  const derniere = Math.max(0, ...jouees);
+  for (const n of rejouer) if (!annulees.has(n)) erreurs.push(`--rejouer ${n} : pas une migration annulée au registre`);
+  const derniere = Math.max(0, ...[...jouees].filter((n) => n !== REGISTRE));
   // Avant la 17, tout est dans schema.sql.
   const restantes = [...migrations.values()].filter((m) => !jouees.has(m.numero) && m.numero >= 17).sort((a, b) => a.numero - b.numero);
   const declarees = restantes.filter((m) => dejaJouees.has(m.numero));
   for (const n of dejaJouees) if (!declarees.some((m) => m.numero === n)) erreurs.push(`--deja-jouee ${n} : pas une migration en attente`);
   const attente = restantes.filter((m) => !dejaJouees.has(m.numero));
-  const plancher = Math.max(derniere, ...declarees.map((m) => m.numero));
+  const plancher = Math.max(derniere, ...declarees.map((m) => m.numero).filter((n) => n !== REGISTRE));
   for (const m of attente) {
-    if (m.numero < plancher && !enRetard.has(m.numero)) erreurs.push(`migration ${m.numero} : en attente alors que la ${plancher} est déjà jouée. Vérifiez qu'elle ne défait rien, puis --en-retard ${m.numero}`);
+    if (m.numero === REGISTRE) continue;
+    if (m.numero < plancher && !enRetard.has(m.numero) && !rejouer.has(m.numero)) erreurs.push(`migration ${m.numero} : en attente alors que la ${plancher} est déjà jouée. Vérifiez qu'elle ne défait rien, puis --en-retard ${m.numero}`);
+    // Les règles de forme valent pour une migration nouvelle. Une gelée par master est déjà passée en production telle quelle.
+    if (monter && gelMaster.numeros.includes(m.numero)) continue;
     if (!fichiers[m.nom.replace(/^migration/, "retour")]) erreurs.push(`${m.nom} : pas de fichier de retour`);
     const nu = sansCorps(m.contenu);
     if ((nu.match(/^\s*begin\s*;/gim) || []).length !== 1 || (nu.match(/^\s*commit\s*;/gim) || []).length !== 1 || debutTransaction(m.contenu) < 0 || !/\bcommit\s*;\s*$/i.test(nu)) erreurs.push(`${m.nom} : pas une seule transaction « begin; … commit; ». Un échec la laisserait à moitié jouée`);
   }
   // Un numéro manquant est le plus souvent réservé par une autre session : le sauter doit être un choix dit.
-  const haut = Math.max(plancher, ...attente.map((m) => m.numero));
-  if (derniere) {
+  const haut = Math.max(plancher, ...attente.map((m) => m.numero).filter((n) => n !== REGISTRE));
+  if (derniere && !monter) {
     const manquants = [];
     for (let n = derniere + 1; n < haut; n++) if (!migrations.has(n) && !trous.has(n)) manquants.push(n);
     if (manquants.length) erreurs.push(`numéros absents de ce commit : ${ecrireNumeros(manquants)}. S'ils sont réservés à une PR qui viendra plus tard : --trous ${ecrireNumeros(manquants)}`);
   }
+  const hors = (m) => !annulees.has(m.numero);
   const liste = (f) => [...migrations.values()].filter(f).sort((a, b) => a.numero - b.numero);
   return {
-    erreurs, attente, dejaJouees: declarees, jouees,
+    erreurs, attente, dejaJouees: declarees, jouees, rejouees: rejouer, geleesMaster: new Set(gelMaster.numeros), annulees: [...annulees].filter((n) => !rejouer.has(n)).sort((a, b) => a - b),
     // Gelées par master, pas encore au registre de la base.
-    aSemer: production ? liste((m) => jouees.has(m.numero) && gelMaster.numeros.includes(m.numero) && !(registre || []).some((r) => Number(r.numero) === m.numero)) : [],
+    aSemer: production ? liste((m) => hors(m) && jouees.has(m.numero) && gelMaster.numeros.includes(m.numero) && !(registre || []).some((r) => Number(r.numero) === m.numero)) : [],
     // Au registre de la base, pas encore gelées dans ce commit.
     aGeler: production ? liste((m) => enBase.has(m.numero) && !gel.numeros.includes(m.numero)) : [],
     // Gelées par ce commit sans que master le sache ni que la base l'ait noté : la base doit le confirmer.
-    gelAConfirmer: production ? liste((m) => jouees.has(m.numero) && gel.numeros.includes(m.numero) && !gelMaster.numeros.includes(m.numero) && !enBase.has(m.numero)) : [],
+    gelAConfirmer: production ? liste((m) => hors(m) && jouees.has(m.numero) && gel.numeros.includes(m.numero) && !gelMaster.numeros.includes(m.numero) && !enBase.has(m.numero)) : [],
   };
 }
 
@@ -206,22 +212,26 @@ export const sansCorps = (sql) => String(sql).replace(/--[^\n]*/g, "").replace(/
 export function objetsCrees(sql) {
   const nu = sansCorps(sql);
   const o = new Map();
-  const voir = (motif, nom) => { for (const m of nu.matchAll(motif)) o.set(nom(m), m.index); };
-  const Q = '(?:public\\.)?"?(\\w+)"?';
+  // Un nom écrit avec son schéma reste dans le sien (R444-19) ; sans schéma, ou dans public, il est de public.
+  const Q = '(?:"?(\\w+)"?\\s*\\.\\s*)?"?(\\w+)"?';
   const r = (x) => new RegExp(x.replaceAll("Q", Q), "gim");
-  voir(r("^\\s*create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?Q"), (m) => `relation:${m[1]}`);
-  voir(r("^\\s*create\\s+(?:or\\s+replace\\s+)?(?:materialized\\s+)?view\\s+(?:if\\s+not\\s+exists\\s+)?Q"), (m) => `relation:${m[1]}`);
-  voir(r("^\\s*create\\s+(?:unique\\s+)?index\\s+(?:if\\s+not\\s+exists\\s+)?Q"), (m) => `relation:${m[1]}`);
-  voir(r("^\\s*create\\s+(?:or\\s+replace\\s+)?function\\s+Q\\s*\\("), (m) => `fonction:${m[1]}`);
-  voir(r("^\\s*create\\s+(?:or\\s+replace\\s+)?(?:constraint\\s+)?trigger\\s+Q\\s[^;]*?\\bon\\s+Q"), (m) => `declencheur:${m[2]}.${m[1]}`);
-  voir(r("^\\s*create\\s+policy\\s+Q\\s+on\\s+Q"), (m) => `politique:${m[2]}.${m[1]}`);
-  for (const a of nu.matchAll(r("^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?Q([^;]*);"))) for (const c of a[2].matchAll(/\badd\s+column\s+(?:if\s+not\s+exists\s+)?"?(\w+)"?/gi)) o.set(`colonne:${a[1]}.${c[1]}`, a.index);
-  // Retiré plus bas dans le même fichier (fonction d'appoint) : pas une preuve.
+  const nom = (schema, n) => `${(schema || "public").toLowerCase()}.${n.toLowerCase()}`;
+  const voir = (motif, cle) => { for (const m of nu.matchAll(motif)) o.set(cle(m), m.index); };
+  const relation = (m) => `relation:${nom(m[1], m[2])}`;
+  voir(r("^\\s*create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?Q"), relation);
+  voir(r("^\\s*create\\s+(?:or\\s+replace\\s+)?(?:materialized\\s+)?view\\s+(?:if\\s+not\\s+exists\\s+)?Q"), relation);
+  voir(r("^\\s*create\\s+(?:unique\\s+)?index\\s+(?:if\\s+not\\s+exists\\s+)?Q\\s+on\\s+(?:only\\s+)?Q"), (m) => `relation:${nom(m[3], m[2])}`);
+  voir(r("^\\s*create\\s+(?:or\\s+replace\\s+)?function\\s+Q\\s*\\("), (m) => `fonction:${nom(m[1], m[2])}`);
+  voir(r('^\\s*create\\s+(?:or\\s+replace\\s+)?(?:constraint\\s+)?trigger\\s+"?(\\w+)"?\\s[^;]*?\\bon\\s+Q'), (m) => `declencheur:${nom(m[2], m[3])}.${m[1].toLowerCase()}`);
+  voir(r('^\\s*create\\s+policy\\s+"?(\\w+)"?\\s+on\\s+Q'), (m) => `politique:${nom(m[2], m[3])}.${m[1].toLowerCase()}`);
+  for (const a of nu.matchAll(r("^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?Q([^;]*);"))) for (const c of a[3].matchAll(/\badd\s+column\s+(?:if\s+not\s+exists\s+)?"?(\w+)"?/gi)) o.set(`colonne:${nom(a[1], a[2])}.${c[1].toLowerCase()}`, a.index);
+  // Retiré plus bas dans le même fichier (fonction d'appoint, colonne de passage) : pas une preuve.
   for (const d of nu.matchAll(r("^\\s*drop\\s+(table|view|index|function)\\s+(?:if\\s+exists\\s+)?Q"))) {
-    const cle = `${d[1].toLowerCase() === "function" ? "fonction" : "relation"}:${d[2]}`;
+    const cle = `${d[1].toLowerCase() === "function" ? "fonction" : "relation"}:${nom(d[2], d[3])}`;
     if (o.has(cle) && o.get(cle) < d.index) o.delete(cle);
   }
-  return new Set(o.keys());
+  // Les objets temporaires (pg_temp) disparaissent avec la session.
+  return new Set([...o.keys()].filter((k) => !/^\w+:pg_temp\./.test(k)));
 }
 export function objetsPropres(migration, fichiers) {
   const avant = new Set(objetsCrees(fichiers["schema.sql"] || ""));
@@ -233,13 +243,14 @@ export function objetsPropres(migration, fichiers) {
 }
 // Lecture seule. Les noms viennent de \w+ : aucun guillemet possible.
 export const requeteObjets = (objets) =>
-  `select objet, case split_part(objet, ':', 1)
-    when 'relation' then to_regclass('public.' || quote_ident(split_part(objet, ':', 2))) is not null
-    when 'fonction' then exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = split_part(objet, ':', 2))
-    when 'declencheur' then exists (select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname || '.' || t.tgname = split_part(objet, ':', 2))
-    when 'politique' then exists (select 1 from pg_policies p where p.tablename || '.' || p.policyname = split_part(objet, ':', 2))
-    else exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name || '.' || c.column_name = split_part(objet, ':', 2))
-  end as present from unnest(array[${objets.map((x) => `'${x}'`).join(", ")}]::text[]) as objet;`;
+  `select objet, case genre
+    when 'relation' then to_regclass(quote_ident(sch) || '.' || quote_ident(tab)) is not null
+    when 'fonction' then exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = sch and p.proname = tab)
+    when 'declencheur' then exists (select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = sch and c.relname = tab and t.tgname = fin)
+    when 'politique' then exists (select 1 from pg_policies p where p.schemaname = sch and p.tablename = tab and p.policyname = fin)
+    else exists (select 1 from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = sch and c.relname = tab and a.attname = fin and not a.attisdropped)
+  end as present from (select objet, split_part(objet, ':', 1) as genre, split_part(split_part(objet, ':', 2), '.', 1) as sch, split_part(split_part(objet, ':', 2), '.', 2) as tab, split_part(split_part(objet, ':', 2), '.', 3) as fin
+    from unnest(array[${objets.map((x) => `'${x}'`).join(", ")}]::text[]) as objet) x;`;
 
 // ---- Fonctions ------------------------------------------------------------------------------------------------------------------------
 // Celles dont un fichier embarqué a changé depuis LEUR dernier déploiement noté, pas depuis la dernière mise en ligne : une fonction oubliée
@@ -290,11 +301,12 @@ export function gelDepuisRegistre({ gelMaster, registre, fichiers, commit, date 
 const IDENTIQUE = (p) => JSON.stringify([p.migrations.attente.map((m) => m.nom), p.migrations.dejaJouees.map((m) => m.nom), p.fonctions.aDeployer.map((x) => x.fonction)]);
 const arretDemande = "arrêté à votre demande : rien de plus n'est parti. La même commande reprend ici";
 
-// Le registre de la base, [] si elle n'a jamais reçu cette commande.
+// Le registre de la base. Sans la migration 257, la commande ne part pas.
 export async function lireRegistre(lireSql) {
   const pret = await lireSql(SQL.pret);
   if (!pret.length || typeof pret[0].pret !== "boolean") throw new Error("la base n'a pas répondu à la lecture du registre");
-  return pret[0].pret ? await lireSql(SQL.registre) : [];
+  if (!pret[0].pret) throw Object.assign(new Error(SANS_REGISTRE), { sansRegistre: true });
+  return lireSql(SQL.registre);
 }
 async function presents(lireSql, objets) {
   if (!objets.length) return { oui: [], non: [] };
@@ -306,8 +318,6 @@ async function presents(lireSql, objets) {
 // Prend le verrou de la base, fait `travail()`, le rend quoi qu'il arrive. Un verrou laissé par un arrêt brutal de CE Mac (`orphelin` : le jeton que
 // son processus mort tenait) se reprend seul, si la base n'exécute plus rien pour lui.
 export async function sousVerrou({ commit, jeton, accord = null, outils }, travail) {
-  const [{ pret } = {}] = await outils.lireSql(SQL.pret);
-  if (!pret) await outils.ecrireSql(SQL.preparer);
   const prendre = async () => {
     await outils.ecrireSql(SQL.prendre({ jeton, qui: outils.qui, commit }));
     return (await outils.lireSql(SQL.verrou))[0];
@@ -322,21 +332,29 @@ export async function sousVerrou({ commit, jeton, accord = null, outils }, trava
   }
   if (!v || v.jeton !== jeton) throw new Error(v ? `une mise en ligne est déjà en cours : ${v.qui}, commit ${v.commit.slice(0, 8)}, depuis ${v.depuis}. Si elle est abandonnée : --liberer-verrou` : "verrou non posé, sans raison connue");
   if (outils.verrouPris) outils.verrouPris(jeton);
+  let garde = false;
   try {
     await outils.ecrireSql(SQL.ouvrir({ jeton, commit, qui: outils.qui, accord }));
     const r = await travail();
     await outils.ecrireSql(SQL.finir(jeton));
     return r;
+  } catch (err) {
+    // Une migration tourne encore : le verrou reste, personne d'autre ne part par-dessus.
+    if (err.garderVerrou) garde = true;
+    throw err;
   } finally {
-    try {
+    if (garde) outils.dire("Le verrou reste posé tant que cette migration tourne. Relancer sur ce poste le reprendra quand elle sera finie");
+    else try {
       await outils.ecrireSql(SQL.rendre(jeton));
     } catch (err) {
+      garde = true;
       outils.dire(`Verrou non rendu (${err.message}) : il se reprendra au prochain lancement sur ce Mac, sinon --liberer-verrou`);
     }
+    if (outils.verrouRendu) outils.verrouRendu(!garde);
   }
 }
 
-export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer }, outils) {
+export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer, monter = false }, outils) {
   const { dire, lireSql } = outils;
   const production = cible === "production";
   const exiger = async (question, attendu) => {
@@ -356,11 +374,12 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
       if (!p.oui.length) await exiger(`La ${m.numero} est ${quoi} et ne crée aucun objet neuf : la base ne peut pas dire si elle est passée. L'avez-vous vérifié ?`, `jouee ${m.numero}`);
     }
   }
-  for (const m of migrations.attente) {
+  // Préproduction en montage : elle est vide, vérifiée telle, et ses migrations passent toutes par ici.
+  for (const m of monter ? [] : migrations.attente) {
     const p = await presents(lireSql, objetsPropres(m, fichiers));
     if (p.oui.length && !p.non.length) throw new Error(`migration ${m.numero} : tous ses objets sont déjà dans la base. Si elle a été jouée à la main : --deja-jouee ${m.numero}`);
     if (p.oui.length) throw new Error(`migration ${m.numero} : en partie dans la base (présents : ${p.oui.join(", ")} ; absents : ${p.non.join(", ")}). À éclaircir avant de la jouer`);
-    if (!p.non.length) await exiger(`La ${m.numero} ne crée aucun objet neuf : la base ne peut pas dire si elle a déjà été jouée à la main. Êtes-vous sûr qu'elle ne l'a jamais été ?`, `jamais jouee ${m.numero}`);
+    if (!p.non.length && !migrations.rejouees.has(m.numero)) await exiger(`La ${m.numero} ne crée aucun objet neuf : la base ne peut pas dire si elle a déjà été jouée à la main. Êtes-vous sûr qu'elle ne l'a jamais été ?`, `jamais jouee ${m.numero}`);
   }
 
   await exiger(`Mise en ligne de ${commit.slice(0, 8)} vers la ${cible}.`, `${cible} ${commit.slice(0, 8)}`);
@@ -395,11 +414,13 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
     }
     figer();
     for (const m of migrations.attente) {
-      await exiger(`Jouer ${m.nom} sur la ${cible} ? Retour prévu : ${m.nom.replace(/^migration/, "retour")}.`, `migration ${m.numero}`);
+      // Les anciennes d'un montage partent en bloc, sous la phrase de départ ; une migration que master n'a pas gelée garde la sienne.
+      const enBloc = monter && migrations.geleesMaster.has(m.numero);
+      if (!enBloc) await exiger(`Jouer ${m.nom} sur la ${cible} ? Retour prévu : ${m.nom.replace(/^migration/, "retour")}.`, `migration ${m.numero}`);
       await tenir();
       let panne = null;
       try {
-        await outils.ecrireSql(avecInscription(m, { jeton, commit, qui: outils.qui }));
+        await outils.ecrireSql(avecInscription(m, { jeton, commit, qui: outils.qui, envelopper: enBloc }));
       } catch (err) {
         panne = err;
       }
@@ -411,9 +432,10 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
         throw new Error(`migration ${m.numero} : ${panne ? panne.message : "envoyée"}, puis la base ne répond plus (${err.message}). Relancez plus tard : son registre dira si elle est passée`);
       }
       if (!ligne) {
-        const [{ n = 0 } = {}] = await lireSql(SQL.enCours(jeton));
-        if (n > 0) throw new Error(`migration ${m.numero} : ${panne ? panne.message : "sans réponse"}. Elle tourne ENCORE dans la base. Attendez sa fin avant de relancer : le registre dira si elle est passée`);
-        throw new Error(`migration ${m.numero} : ${panne ? panne.message : "la CLI n'a pas signalé d'erreur"}. Elle n'est pas passée, sa transaction est annulée. Corrigez puis relancez`);
+        const [{ n = 0, caches = 0 } = {}] = await lireSql(SQL.enCours(jeton));
+        const quoi = `migration ${m.numero} : ${panne ? panne.message : "la CLI n'a pas signalé d'erreur"}.`;
+        if (n > 0) throw Object.assign(new Error(`${quoi} Elle tourne ENCORE dans la base. Attendez sa fin avant de relancer : le registre dira si elle est passée`), { garderVerrou: true });
+        throw new Error(`${quoi} Elle n'est pas au registre${caches > 0 ? ", et je ne peux pas voir si elle tourne encore (droit de lecture sur pg_stat_activity)" : " et ne tourne plus"}. Lisez l'erreur, corrigez, relancez : si elle finissait entre-temps, le registre refuserait un second passage`);
       }
       if (ligne.empreinte !== empreinte(m.contenu)) throw new Error(`migration ${m.numero} : le registre porte une autre version de ce fichier`);
       const p = await presents(lireSql, objetsPropres(m, fichiers));

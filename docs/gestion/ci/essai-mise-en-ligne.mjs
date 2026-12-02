@@ -5,11 +5,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 
-const { SCENARIOS } = await import(pathToFileURL(path.resolve(process.env.GESTION_DEPOT || "../../..", "tests/aides-mise-en-ligne.mjs")).href);
+const { SCENARIOS, SQL_257 } = await import(pathToFileURL(path.resolve(process.env.GESTION_DEPOT || "../../..", "tests/aides-mise-en-ligne.mjs")).href);
 
 async function nouvelleBase() {
   const pg = new PGlite();
-  await pg.exec("create table public.clients (id uuid); create table public.a (id uuid);");
+  await pg.exec("create table public.clients (id uuid); create table public.a (id uuid);" + SQL_257);
   const ecrire = async (texte) => {
     try { await pg.exec(texte); }
     catch (err) { await pg.exec("rollback").catch(() => {}); throw err; }
@@ -24,7 +24,6 @@ for (const [titre, essai] of SCENARIOS) {
 // Le registre refuse lui-même un double passage et un jeton étranger, sans compter sur la commande.
 const { SQL, avecInscription } = await import(pathToFileURL(path.resolve(process.env.GESTION_DEPOT || "../../..", "scripts/mise-en-ligne-lib.mjs")).href);
 const base = await nouvelleBase();
-await base.ecrire(SQL.preparer);
 const [jeton, autre] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
 await base.ecrire(SQL.prendre({ jeton, qui: "un", commit: "a".repeat(40) }));
 await base.ecrire(SQL.prendre({ jeton: autre, qui: "deux", commit: "a".repeat(40) }));
@@ -36,5 +35,52 @@ await jouer(jeton);
 await assert.rejects(jouer(jeton), /migration 21 déjà jouée/);
 assert.equal((await base.lire("select count(*)::int as n from public.clients"))[0].n, 1, "la migration a eu un seul effet");
 console.log("ok   le registre refuse seul un double passage et un jeton étranger");
-console.log(echecs ? `${echecs} scénario(s) en échec` : `${SCENARIOS.length + 1} scénarios passés sur Postgres`);
+// R444-19 et R444-21 : une préproduction neuve se monte avec TOUTES les vraies migrations, puis chaque migration que master n'a pas gelée se déclare
+// « déjà jouée » sans être refusée. Vaut pour les suivantes : une migration que la commande ne saurait pas lire rougit ici.
+{
+  const fs = await import("node:fs");
+  const racine = path.resolve(process.env.GESTION_DEPOT || "../../..");
+  const { derouler, lireJournal, objetsPropres, planFonctions, planMigrations, requeteObjets } = await import(pathToFileURL(path.join(racine, "scripts/mise-en-ligne-lib.mjs")).href);
+  const d = path.join(racine, "docs/gestion/");
+  const fichiers = Object.fromEntries(fs.readdirSync(d).filter((n) => n === "schema.sql" || /^(migration|retour)-.*\.sql$/.test(n)).map((n) => [n, fs.readFileSync(d + n, "utf8")]));
+  const gel = JSON.parse(fs.readFileSync(path.join(racine, "tests/migrations-appliquees.json"), "utf8"));
+  const pg = new PGlite();
+  await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth;
+    create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now(), raw_user_meta_data jsonb, raw_app_meta_data jsonb, last_sign_in_at timestamptz);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid); alter table storage.objects enable row level security;
+    create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
+    grant usage on schema public, auth, storage to authenticated, anon, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant execute on functions to anon, authenticated;`);
+  const sansExt = (x) => x.replace("create extension if not exists pgcrypto;", "");
+  await pg.exec(sansExt(fichiers["schema.sql"]) + fichiers["migration-257-mise-en-ligne.sql"]);
+  const dossier = fs.mkdtempSync(path.join((await import("node:os")).tmpdir(), "montage-"));
+  const questions = [];
+  const commit = "c".repeat(40);
+  const lire = async (t) => (await pg.query(t)).rows;
+  const ecrire = async (t) => { try { await pg.exec(sansExt(t)); } catch (err) { await pg.exec("rollback").catch(() => {}); throw err; } };
+  const fairePlan = (registre) => ({ fichiers, migrations: planMigrations({ fichiers, gel, registre, production: false, monter: true }), fonctions: planFonctions({ fonctions: [], journal: lireJournal(path.join(dossier, "j")), comparer: () => [] }) });
+  try {
+    const r = await derouler({ cible: "preproduction", commit, fairePlan, cheminJournal: path.join(dossier, "j"), ecrireGel: () => { throw new Error("pas de gel"); }, toutesLesFonctions: [], comparer: () => [], monter: true },
+      { dire: () => {}, qui: "essai", jeton: () => jeton, maintenant: () => "2026-12-02T05:00:00Z", encoreValide: async () => {}, accorder: async () => null, confirmer: async (q, a) => (questions.push(a), true), lireSql: lire, ecrireSql: ecrire, fonctionsEnLigne: async () => [] });
+    const attendues = Object.keys(fichiers).filter((n) => /^migration-/.test(n) && Number(n.split("-")[1]) >= 17).length;
+    assert.equal(r.migrations.length, attendues);
+    assert.equal(questions.length, 1 + Object.keys(fichiers).filter((n) => /^migration-/.test(n) && Number(n.split("-")[1]) >= 17 && Number(n.split("-")[1]) !== 257 && !gel.numeros.includes(Number(n.split("-")[1]))).length, "une phrase de départ, puis une par migration que master n'a pas gelée");
+    console.log(`ok   une préproduction neuve se monte : ${attendues} migrations, ${questions.length} phrases`);
+    let vues = 0;
+    for (const nom of Object.keys(fichiers).filter((n) => /^migration-/.test(n))) {
+      const numero = Number(nom.split("-")[1]);
+      if (numero < 17 || gel.numeros.includes(numero)) continue;
+      const objets = objetsPropres({ numero, contenu: fichiers[nom] }, fichiers);
+      const absents = objets.length ? (await lire(requeteObjets(objets))).filter((x) => !x.present).map((x) => x.objet) : [];
+      assert.deepEqual(absents, [], `${nom} : --deja-jouee serait refusée`);
+      vues++;
+    }
+    console.log(`ok   les ${vues} migrations en attente se déclarent « déjà jouée »`);
+  } catch (err) { echecs++; console.log(`RATÉ montage avec les vraies migrations\n${err.stack.slice(0, 1500)}`); }
+  fs.rmSync(dossier, { recursive: true, force: true });
+}
+console.log(echecs ? `${echecs} scénario(s) en échec` : `${SCENARIOS.length + 3} essais passés sur Postgres`);
 process.exit(echecs ? 1 : 0);
