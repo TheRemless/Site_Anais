@@ -7,6 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-memoire-assistant.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -31,12 +32,11 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const MIG = "migration-186-memoire-assistant.sql";
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n) && n !== MIG).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(MIG));
-ok(true, "la migration 186 passe après les autres, sur une base vide");
-await db.exec(lire(MIG));
-ok(true, "la migration 186 se rejoue sans erreur");
+// Toutes les migrations dans l'ordre des numéros, la 186 deux fois à sa place : rejouée après la 192, elle retirerait le verrou d'option de
+// memoire_pour_assistant et memoire_controler (relevé du 02.12.2026).
+const migrations = migrationsDuDepot();
+for (const f of avecRejeu(migrations, MIG)) await db.exec(lire(f));
+ok(true, "la migration 186 passe à sa place et se rejoue sans erreur, sur une base vide");
 await db.exec("alter role service_role bypassrls; grant all on all tables in schema public to service_role;");
 
 async function essaie(role, userId, sql, params = []) {
@@ -184,6 +184,10 @@ r = await retenir("nani", ent.taxi, "Habitude de Taxi");
 ok(!r.ok && /memoire_non_permise/.test(r.err), "Nani n'écrit pas dans une entreprise où elle n'est pas");
 r = await retenir("ailleurs", ent.secret, "Habitude glissée chez Zwald");
 ok(!r.ok && /memoire_non_permise/.test(r.err), "l'autre organisation n'écrit pas chez Zwald");
+// Depuis la migration 192 (relecture R390-04), la mémoire est derrière l'option « assistant » : sans elle, l'autre organisation n'écrit rien.
+r = await retenir("ailleurs", ent2, "Pickup à 9 h pour le marché", null, conv);
+ok(!r.ok && /option_inactive:assistant/.test(r.err), "sans l'option « assistant », l'autre organisation n'écrit pas dans sa mémoire (migration 192)");
+exige({ ok: (await db.query("update organisations set options = array['assistant'] where id = $1", [ORG2])).affectedRows === 1, err: "option non posée" }, "option assistant de l'autre organisation");
 r = await retenir("ailleurs", ent2, "Pickup à 9 h pour le marché", null, conv);
 ok(r.ok && (await un("select conversation_id from agent_memoire where id = $1", [r.rows[0].r.id])).conversation_id === null, "l'autre organisation écrit chez elle ; une conversation de Zwald ne s'y relie pas");
 const habitude2 = r.rows[0].r.id;
