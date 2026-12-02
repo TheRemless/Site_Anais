@@ -1,0 +1,1312 @@
+{
+ "commit": "74db4701",
+ "formes": {
+  "demo": {
+   "agent_cartes": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "agent_conversations": {
+    "type": "tableau",
+    "colonnes": [
+     "apercu",
+     "cree_le",
+     "demo_etat",
+     "dossier_id",
+     "entite_id",
+     "id",
+     "maj_le",
+     "statut",
+     "titre",
+     "user_id"
+    ]
+   },
+   "agent_fichiers": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "agent_memoire": {
+    "type": "tableau",
+    "colonnes": [
+     "client_id",
+     "conversation_id",
+     "cree_le",
+     "entite_id",
+     "id",
+     "modifie_le",
+     "source",
+     "texte",
+     "user_id"
+    ]
+   },
+   "agent_messages": {
+    "type": "tableau",
+    "colonnes": [
+     "auteur_id",
+     "contenu",
+     "conversation_id",
+     "cree_le",
+     "id",
+     "role"
+    ]
+   },
+   "ameliorations": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "bandeaux_site": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "cible",
+     "created_at",
+     "cree_par",
+     "debut",
+     "entite_id",
+     "fermable",
+     "fin",
+     "id",
+     "lien",
+     "lien_page",
+     "marques",
+     "modele",
+     "priorite",
+     "produits",
+     "sections",
+     "texte",
+     "type",
+     "updated_at",
+     "valeurs"
+    ]
+   },
+   "banque_200": {
+    "type": "boolean"
+   },
+   "banque_categories": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "cle",
+     "id",
+     "libelle",
+     "libelle_en",
+     "ordre",
+     "organisation_id",
+     "systeme"
+    ]
+   },
+   "banque_comptes": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "banque",
+     "cree_le",
+     "devise",
+     "entite_id",
+     "format",
+     "id",
+     "libelle",
+     "mot_de_passe_pose_le",
+     "numero",
+     "organisation_id",
+     "titulaire"
+    ]
+   },
+   "banque_contreparties": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_depenses": {
+    "type": "tableau",
+    "colonnes": [
+     "annule_le",
+     "categorie",
+     "cree_le",
+     "date",
+     "devise",
+     "entite_id",
+     "fournisseur",
+     "id",
+     "libelle",
+     "montant",
+     "moyen",
+     "note",
+     "organisation_id",
+     "piece"
+    ]
+   },
+   "banque_imports": {
+    "type": "tableau",
+    "colonnes": [
+     "alertes_confirmees",
+     "compte_id",
+     "controles",
+     "demande_le",
+     "empreinte",
+     "entite_id",
+     "entrees",
+     "fichier",
+     "id",
+     "importe_le",
+     "montant_entrees",
+     "montant_sorties",
+     "organisation_id",
+     "periode",
+     "solde_debut",
+     "solde_fin",
+     "sorties",
+     "source",
+     "statut"
+    ]
+   },
+   "banque_mouvements": {
+    "type": "tableau",
+    "colonnes": [
+     "canal",
+     "cheque",
+     "code",
+     "compte_id",
+     "contrepartie",
+     "date",
+     "description",
+     "empreinte",
+     "entite_id",
+     "frais_de",
+     "heure",
+     "id",
+     "import_id",
+     "montant",
+     "note",
+     "organisation_id",
+     "rang",
+     "solde",
+     "statut",
+     "taxe"
+    ]
+   },
+   "banque_questions": {
+    "type": "tableau",
+    "colonnes": [
+     "choix",
+     "cree_le",
+     "entite_id",
+     "id",
+     "import_id",
+     "mouvements",
+     "organisation_id",
+     "question",
+     "reponse",
+     "statut"
+    ]
+   },
+   "banque_rapprochements": {
+    "type": "tableau",
+    "colonnes": [
+     "apprendre",
+     "categorie",
+     "cible",
+     "cible_entite_id",
+     "cible_id",
+     "confiance",
+     "entite_id",
+     "id",
+     "libelle",
+     "lot",
+     "montant",
+     "mouvement_id",
+     "organisation_id",
+     "origine",
+     "propose_le",
+     "raison",
+     "statut"
+    ]
+   },
+   "catalogue": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "created_at",
+     "entite_id",
+     "id",
+     "intro",
+     "kind",
+     "libelle",
+     "ordre",
+     "prix",
+     "puces"
+    ]
+   },
+   "clients": {
+    "type": "tableau",
+    "colonnes": [
+     "adresse",
+     "civilite",
+     "created_at",
+     "email",
+     "entite_id",
+     "id",
+     "nom",
+     "notes",
+     "prenom",
+     "telephone"
+    ]
+   },
+   "compteurs_ref": {
+    "type": "objet"
+   },
+   "corbeille_documents": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "demandes_site": {
+    "type": "tableau",
+    "colonnes": [
+     "adultes",
+     "created_at",
+     "date_service",
+     "decision",
+     "devise",
+     "dossier_id",
+     "enfants",
+     "entite_id",
+     "heure",
+     "id",
+     "marque",
+     "message",
+     "nom",
+     "option_id",
+     "option_titre",
+     "page_privee",
+     "page_url",
+     "pickup",
+     "produit",
+     "produit_id",
+     "ref",
+     "statut",
+     "telephone",
+     "telephone_saisi",
+     "total_estime",
+     "traitee_le",
+     "traitee_par",
+     "updated_at"
+    ]
+   },
+   "demo_apporteurs": {
+    "type": "number"
+   },
+   "demo_assistant_v2": {
+    "type": "boolean"
+   },
+   "demo_demandes_wa": {
+    "type": "number"
+   },
+   "demo_etapes": {
+    "type": "number"
+   },
+   "demo_jade": {
+    "type": "number"
+   },
+   "demo_memoire": {
+    "type": "number"
+   },
+   "demo_photos": {
+    "type": "number"
+   },
+   "demo_pret": {
+    "type": "number"
+   },
+   "demo_type_contact": {
+    "type": "number"
+   },
+   "demo_unifie": {
+    "type": "number"
+   },
+   "documents": {
+    "type": "tableau",
+    "colonnes": [
+     "contenu",
+     "created_at",
+     "date_emission",
+     "dossier_id",
+     "entite_id",
+     "envoye_le",
+     "id",
+     "type",
+     "updated_at"
+    ]
+   },
+   "dossiers": {
+    "type": "tableau",
+    "colonnes": [
+     "accepte_le",
+     "acompte_pct",
+     "annule",
+     "apporteur_id",
+     "bandeau",
+     "client_id",
+     "created_at",
+     "date_depart",
+     "date_retour",
+     "dossier_lie_id",
+     "entite_id",
+     "id",
+     "notes",
+     "pays",
+     "ref",
+     "responsable_id"
+    ]
+   },
+   "entites": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "created_at",
+     "id",
+     "nom",
+     "ordre",
+     "organisation_id",
+     "slug"
+    ]
+   },
+   "fichiers": {
+    "type": "objet"
+   },
+   "fiduciaire_factures": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "fiduciaire_releves": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "hotels_lieux": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "journal": {
+    "type": "tableau",
+    "colonnes": [
+     "action",
+     "cible",
+     "created_at",
+     "details",
+     "entite_id",
+     "id",
+     "libelle",
+     "table_name",
+     "user_id"
+    ]
+   },
+   "liaisons_ferry": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "membres": {
+    "type": "tableau",
+    "colonnes": [
+     "entite_id",
+     "role_id",
+     "user_id"
+    ]
+   },
+   "options_journal": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "options_l8": {
+    "type": "boolean"
+   },
+   "organisations": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "devise",
+     "fuseau",
+     "id",
+     "indicatif",
+     "langue",
+     "locale",
+     "nom",
+     "options",
+     "pays",
+     "statut"
+    ]
+   },
+   "paiements": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "date",
+     "dossier_id",
+     "entite_id",
+     "id",
+     "montant",
+     "moyen",
+     "note",
+     "origine_devise",
+     "origine_montant",
+     "type"
+    ]
+   },
+   "partages_clients": {
+    "type": "tableau",
+    "colonnes": [
+     "cible_id",
+     "organisation_id",
+     "source_id"
+    ]
+   },
+   "partenaires": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "categorie",
+     "checkin_passeport",
+     "contact",
+     "contrat",
+     "created_at",
+     "entite_id",
+     "groupe",
+     "id",
+     "nom",
+     "nom_thai",
+     "notes",
+     "ordre",
+     "payer_avant_veille",
+     "payer_avant_veille_sauf",
+     "regles",
+     "role",
+     "tarif_zone",
+     "taxi_defaut",
+     "updated_at"
+    ]
+   },
+   "partenaires_acces": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "partenaire_id",
+     "user_id"
+    ]
+   },
+   "partenaires_prives": {
+    "type": "tableau",
+    "colonnes": [
+     "banque",
+     "commissions",
+     "entite_id",
+     "id",
+     "paiement",
+     "partenaire_id"
+    ]
+   },
+   "pieces": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "plateforme_reglages": {
+    "type": "objet"
+   },
+   "prestations": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "created_at",
+     "details",
+     "entite_id",
+     "famille",
+     "groupe",
+     "id",
+     "libelle",
+     "libelle_en",
+     "option_de",
+     "ordre",
+     "partenaire_id",
+     "prix_vente",
+     "sur_place",
+     "unite",
+     "updated_at"
+    ]
+   },
+   "prestations_nets": {
+    "type": "tableau",
+    "colonnes": [
+     "entite_id",
+     "id",
+     "net",
+     "net_enfant",
+     "note",
+     "prestation_id"
+    ]
+   },
+   "profils": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "connecte_le",
+     "email",
+     "langue",
+     "nom",
+     "organisation_id",
+     "plateforme",
+     "super_admin",
+     "user_id"
+    ]
+   },
+   "reglages": {
+    "type": "fiches",
+    "champs": [
+     "agent_ia",
+     "apparence",
+     "assistant_ia",
+     "assistant_voix",
+     "bandeau_site",
+     "compagnies",
+     "conditions",
+     "destinations_passeport",
+     "devise",
+     "dossier",
+     "emetteur",
+     "exemples",
+     "facture_locale",
+     "fonctionnement",
+     "libelles",
+     "libelles_en",
+     "listes",
+     "messages",
+     "modules",
+     "numerotation",
+     "options",
+     "paiement",
+     "paiement_chauffeur",
+     "responsable",
+     "taux",
+     "textes",
+     "voucher",
+     "whatsapp_reponses_auto"
+    ]
+   },
+   "reglages_historique": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "reprise_l3": {
+    "type": "number"
+   },
+   "reservations": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "cree_par",
+     "date_service",
+     "details",
+     "dossier_id",
+     "entite_id",
+     "heure_pickup",
+     "id",
+     "libelle",
+     "lieu_pickup",
+     "ligne_id",
+     "montant_vente",
+     "notes",
+     "partenaire_id",
+     "paye_sur_place",
+     "personnes",
+     "prestation_id",
+     "reference_partenaire",
+     "statut",
+     "trajet_id",
+     "updated_at"
+    ]
+   },
+   "reservations_nets": {
+    "type": "tableau",
+    "colonnes": [
+     "commission_prevue",
+     "commission_prevue_auto",
+     "commission_recue",
+     "commission_recue_le",
+     "entite_id",
+     "id",
+     "net_paye",
+     "net_prevu",
+     "net_prevu_auto",
+     "paye_le",
+     "reservation_id"
+    ]
+   },
+   "roles": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "description",
+     "entite_id",
+     "id",
+     "nom",
+     "permissions",
+     "portee",
+     "systeme",
+     "tous_droits"
+    ]
+   },
+   "taches": {
+    "type": "tableau",
+    "colonnes": [
+     "assignee_id",
+     "created_at",
+     "cree_par",
+     "description",
+     "dossier_id",
+     "echeance",
+     "entite_id",
+     "fait",
+     "fait_le",
+     "fait_par",
+     "id",
+     "partenaire_id",
+     "titre",
+     "whatsapp_conversation_id"
+    ]
+   },
+   "temps_trajets": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "trajets": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "arrivee",
+     "bebe",
+     "created_at",
+     "de",
+     "depart",
+     "duree",
+     "entite_id",
+     "fenetres",
+     "id",
+     "mode",
+     "numero",
+     "partenaire_id",
+     "periode",
+     "prix_adulte",
+     "prix_enfant",
+     "vers"
+    ]
+   },
+   "trajets_nets": {
+    "type": "tableau",
+    "colonnes": [
+     "entite_id",
+     "id",
+     "net_adulte",
+     "net_enfant",
+     "trajet_id"
+    ]
+   },
+   "whatsapp_conversations": {
+    "type": "tableau",
+    "colonnes": [
+     "attend_depuis",
+     "avancee",
+     "client_id",
+     "created_at",
+     "dernier_message_le",
+     "dernier_sens",
+     "dernier_texte",
+     "dernier_type",
+     "dossier_id",
+     "entite_id",
+     "entite_source",
+     "id",
+     "nom",
+     "non_lus",
+     "organisation_id",
+     "paiement_signale",
+     "partenaire_id",
+     "pret_reserver",
+     "pret_retire_le",
+     "promesse_le",
+     "reponses",
+     "resume",
+     "resume_le",
+     "telephone",
+     "tri",
+     "type_avis",
+     "type_contact",
+     "type_signaux",
+     "type_source",
+     "updated_at"
+    ]
+   },
+   "whatsapp_messages": {
+    "type": "tableau",
+    "colonnes": [
+     "conversation_id",
+     "envoye_le",
+     "id",
+     "medias",
+     "modifie_le",
+     "origine",
+     "recu_le",
+     "sens",
+     "supprime_le",
+     "texte",
+     "type"
+    ]
+   },
+   "whatsapp_propositions": {
+    "type": "tableau",
+    "colonnes": [
+     "avertissements",
+     "conversation_id",
+     "cree_le",
+     "entite_id",
+     "entreprise_proposee",
+     "erreur",
+     "id",
+     "langue",
+     "message_id",
+     "statut",
+     "texte",
+     "traitee_le",
+     "traitee_par",
+     "traitee_par_quoi"
+    ]
+   },
+   "whatsapp_reglages": {
+    "type": "tableau",
+    "colonnes": [
+     "dernier_evenement_le",
+     "etat_compte",
+     "etat_le",
+     "nuit_active",
+     "nuit_debut",
+     "nuit_fin",
+     "nuit_texte",
+     "numero",
+     "organisation_id",
+     "reception_active",
+     "updated_at"
+    ]
+   }
+  },
+  "agence": {
+   "agent_cartes": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "agent_conversations": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "agent_fichiers": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "agent_memoire": {
+    "type": "tableau",
+    "colonnes": [
+     "client_id",
+     "conversation_id",
+     "cree_le",
+     "entite_id",
+     "id",
+     "modifie_le",
+     "source",
+     "texte",
+     "user_id"
+    ]
+   },
+   "agent_messages": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "ameliorations": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "bandeaux_site": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_200": {
+    "type": "boolean"
+   },
+   "banque_categories": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_comptes": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_contreparties": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_depenses": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_imports": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_mouvements": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_questions": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "banque_rapprochements": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "catalogue": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "clients": {
+    "type": "tableau",
+    "colonnes": [
+     "adresse",
+     "civilite",
+     "created_at",
+     "email",
+     "entite_id",
+     "id",
+     "nom",
+     "notes",
+     "prenom",
+     "telephone"
+    ]
+   },
+   "compteurs_ref": {
+    "type": "objet"
+   },
+   "corbeille_documents": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "demandes_site": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "demo_memoire": {
+    "type": "number"
+   },
+   "demo_salaires": {
+    "type": "number"
+   },
+   "documents": {
+    "type": "tableau",
+    "colonnes": [
+     "contenu",
+     "created_at",
+     "date_emission",
+     "dossier_id",
+     "entite_id",
+     "envoye_le",
+     "id",
+     "type",
+     "updated_at"
+    ]
+   },
+   "dossiers": {
+    "type": "tableau",
+    "colonnes": [
+     "accepte_le",
+     "acompte_pct",
+     "annule",
+     "bandeau",
+     "client_id",
+     "created_at",
+     "date_depart",
+     "date_retour",
+     "entite_id",
+     "id",
+     "notes",
+     "pays",
+     "ref",
+     "responsable_id"
+    ]
+   },
+   "entites": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "created_at",
+     "id",
+     "nom",
+     "ordre",
+     "organisation_id",
+     "publie_site",
+     "slug"
+    ]
+   },
+   "fichiers": {
+    "type": "objet"
+   },
+   "fiduciaire_factures": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "fiduciaire_releves": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "hotels_lieux": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "journal": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "liaisons_ferry": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "membres": {
+    "type": "tableau",
+    "colonnes": [
+     "entite_id",
+     "role_id",
+     "user_id"
+    ]
+   },
+   "options_journal": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "options_l8": {
+    "type": "boolean"
+   },
+   "organisations": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "devise",
+     "fuseau",
+     "id",
+     "indicatif",
+     "langue",
+     "locale",
+     "nom",
+     "options",
+     "pays",
+     "statut"
+    ]
+   },
+   "paie_employes": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "adresse",
+     "banque",
+     "compte",
+     "created_at",
+     "date_entree",
+     "entite_id",
+     "id",
+     "matricule",
+     "nom",
+     "numero_fiscal",
+     "numero_securite_sociale",
+     "poste",
+     "titulaire",
+     "updated_at"
+    ]
+   },
+   "paie_fiches": {
+    "type": "tableau",
+    "colonnes": [
+     "annee",
+     "annulee_jour",
+     "annulee_le",
+     "annulee_par",
+     "created_at",
+     "date_paiement",
+     "devise",
+     "emise_le",
+     "emise_par",
+     "employe_id",
+     "employeur",
+     "entite_id",
+     "frais",
+     "id",
+     "modele",
+     "motif_annulation",
+     "mouvement_bancaire_id",
+     "moyen",
+     "net",
+     "note",
+     "numero",
+     "organisation_id",
+     "periode",
+     "reference",
+     "remplace_id",
+     "salarie",
+     "seq",
+     "statut"
+    ]
+   },
+   "paiements": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "date",
+     "dossier_id",
+     "entite_id",
+     "id",
+     "montant",
+     "moyen",
+     "note",
+     "origine_devise",
+     "origine_montant",
+     "type"
+    ]
+   },
+   "partages_clients": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "partenaires": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "categorie",
+     "checkin_passeport",
+     "contact",
+     "contrat",
+     "created_at",
+     "entite_id",
+     "groupe",
+     "id",
+     "nom",
+     "nom_thai",
+     "notes",
+     "ordre",
+     "payer_avant_veille",
+     "payer_avant_veille_sauf",
+     "regles",
+     "role",
+     "tarif_zone",
+     "taxi_defaut",
+     "updated_at"
+    ]
+   },
+   "partenaires_acces": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "partenaires_prives": {
+    "type": "tableau",
+    "colonnes": [
+     "banque",
+     "commissions",
+     "entite_id",
+     "id",
+     "paiement",
+     "partenaire_id"
+    ]
+   },
+   "pieces": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "plateforme_reglages": {
+    "type": "objet"
+   },
+   "prestations": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "created_at",
+     "details",
+     "entite_id",
+     "famille",
+     "groupe",
+     "id",
+     "libelle",
+     "libelle_en",
+     "ordre",
+     "partenaire_id",
+     "prix_vente",
+     "sur_place",
+     "unite",
+     "updated_at"
+    ]
+   },
+   "prestations_nets": {
+    "type": "tableau",
+    "colonnes": [
+     "entite_id",
+     "id",
+     "net",
+     "net_enfant",
+     "note",
+     "prestation_id"
+    ]
+   },
+   "profils": {
+    "type": "tableau",
+    "colonnes": [
+     "actif",
+     "connecte_le",
+     "email",
+     "langue",
+     "nom",
+     "organisation_id",
+     "plateforme",
+     "super_admin",
+     "user_id"
+    ]
+   },
+   "reglages": {
+    "type": "fiches",
+    "champs": [
+     "agent_ia",
+     "apparence",
+     "assistant_ia",
+     "assistant_voix",
+     "bandeau_site",
+     "compagnies",
+     "conditions",
+     "destinations_passeport",
+     "devise",
+     "documents",
+     "dossier",
+     "emetteur",
+     "exemples",
+     "facture_locale",
+     "fiduciaire",
+     "fonctionnement",
+     "libelles",
+     "libelles_en",
+     "listes",
+     "messages",
+     "modules",
+     "numerotation",
+     "options",
+     "paiement",
+     "paiement_chauffeur",
+     "responsable",
+     "taux",
+     "textes",
+     "voucher",
+     "whatsapp_reponses_auto"
+    ]
+   },
+   "reglages_historique": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "reservations": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "cree_par",
+     "date_service",
+     "details",
+     "dossier_id",
+     "entite_id",
+     "heure_pickup",
+     "id",
+     "libelle",
+     "lieu_pickup",
+     "ligne_id",
+     "montant_vente",
+     "notes",
+     "partenaire_id",
+     "paye_sur_place",
+     "personnes",
+     "prestation_id",
+     "reference_partenaire",
+     "statut",
+     "trajet_id",
+     "updated_at"
+    ]
+   },
+   "reservations_nets": {
+    "type": "tableau",
+    "colonnes": [
+     "commission_prevue",
+     "commission_prevue_auto",
+     "commission_recue",
+     "commission_recue_le",
+     "entite_id",
+     "id",
+     "net_paye",
+     "net_prevu",
+     "net_prevu_auto",
+     "paye_le",
+     "reservation_id"
+    ]
+   },
+   "roles": {
+    "type": "tableau",
+    "colonnes": [
+     "created_at",
+     "description",
+     "entite_id",
+     "id",
+     "nom",
+     "permissions",
+     "portee",
+     "systeme",
+     "tous_droits"
+    ]
+   },
+   "taches": {
+    "type": "tableau",
+    "colonnes": [
+     "assignee_id",
+     "created_at",
+     "cree_par",
+     "description",
+     "dossier_id",
+     "echeance",
+     "entite_id",
+     "fait",
+     "fait_le",
+     "fait_par",
+     "id",
+     "partenaire_id",
+     "titre"
+    ]
+   },
+   "temps_trajets": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "trajets": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "trajets_nets": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "whatsapp_conversations": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "whatsapp_messages": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "whatsapp_propositions": {
+    "type": "tableau",
+    "colonnes": []
+   },
+   "whatsapp_reglages": {
+    "type": "tableau",
+    "colonnes": []
+   }
+  }
+ }
+}
