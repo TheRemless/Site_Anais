@@ -136,6 +136,24 @@ test("pendant le travail : un écran qui se viderait demande ce qui manque au li
   assert.deepEqual(j, ["code"]);
 });
 
+test("session fermée ailleurs : le jeton aal2 refusé mène à la connexion, pas à l'écran du code", async () => {
+  const c = fauxClient({ facteurs: [verifie("f1", "111111")], aal: "aal2", etat: { ...ADMISE, actif: true, admise: false } });
+  const m = fauxMagasin(c, () => ({ entites: [] }));
+  const j = await monter(c, m);
+  await m.session();
+  const fini = await Promise.race([m.charger().then(() => "rendu"), new Promise((r) => setTimeout(() => r("attend"), 30))]);
+  assert.deepEqual([fini, j, m.dehors], ["attend", ["recharge"], 1]);
+});
+
+test("la date limite s'affiche au jour de l'agence, pas au jour UTC", async () => {
+  const { jourLocal } = await js("contexte-org.mjs").then(() => js("defauts-organisation.mjs"));
+  const limite = new Date("2026-12-10T02:00:00Z");
+  assert.deepEqual([jourLocal({ fuseau: "America/Martinique" }, limite), jourLocal({ fuseau: "Asia/Bangkok" }, limite)], ["2026-12-09", "2026-12-10"]);
+  const vue = fs.readFileSync(path.join(R, "src/gestion/js/views/second-facteur.mjs"), "utf8");
+  assert.match(vue, /const jour = \(iso\) => formatDate\(jourLocal\(new Date\(iso\)\)\);/);
+  assert.doesNotMatch(vue, /slice\(0, 10\)/);
+});
+
 test("délai de grâce : le bandeau, jamais l'écran bloquant ; l'état se relit après dix minutes", async () => {
   let heure = Date.parse("2026-12-02T10:00:00Z");
   let etat = { ...ADMISE, exige_le: "2026-12-16T10:00:00Z" };

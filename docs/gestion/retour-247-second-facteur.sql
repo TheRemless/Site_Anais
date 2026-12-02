@@ -41,7 +41,7 @@ drop function if exists retirer_second_facteur(uuid);
 drop function if exists utiliser_code_secours(text);
 drop function if exists creer_codes_secours();
 drop function if exists mon_second_facteur();
-drop function if exists effacer_second_facteur(uuid, uuid);
+drop function if exists effacer_second_facteur(uuid, uuid, boolean);
 drop function if exists alerter_second_facteur(uuid, uuid, uuid);
 drop function if exists noter_second_facteur(uuid, uuid, text, jsonb);
 drop function if exists session_admise();

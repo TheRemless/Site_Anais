@@ -4,13 +4,14 @@
 import { etat, organisation } from "../etat.mjs";
 import { h, champ, modal, toast, confirmer, vider } from "../ui.mjs";
 import { tr, pluriel } from "../i18n.mjs";
-import { formatDate } from "../contexte-org.mjs";
+import { formatDate, jourLocal } from "../contexte-org.mjs";
 import { codeComplet, secoursComplet, grouperCle, joursRestants } from "../second-facteur.mjs";
 import { gestesDemo, CODE_DEMO } from "../second-facteur-demo.mjs";
 
 let demo = null;
 const gestesActuels = () => (etat.store && etat.store.secondFacteur) || (etat.store && etat.store.mode === "demo" ? (demo = demo || gestesDemo(() => ({ moi: etat.moi, profils: etat.brut.profils, clients: () => etat.store.clientsPlateforme() }))) : null);
-const jour = (iso) => formatDate(String(iso).slice(0, 10));
+// Le jour dans le fuseau de l'agence : la date limite est un instant, son jour en UTC peut être la veille ou le lendemain.
+const jour = (iso) => formatDate(jourLocal(new Date(iso)));
 const noteDemo = (g) => (g.demo ? h("p", { class: "bandeau-info" }, tr("Démonstration : rien n'est envoyé. Le code à saisir est {code}.", { code: CODE_DEMO })) : null);
 
 const FORME_SECOURS = Array(4).fill("XXXX").join("-");

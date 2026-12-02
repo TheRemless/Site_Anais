@@ -1646,7 +1646,7 @@
    "appel": "select creer_codes_secours()",
    "attendu": "refus",
    "temoin": "agit",
-   "avant": "insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), '{A.admin}', 'verified'); select set_config('request.jwt.claims', '{\"aal\": \"aal2\"}', true)",
+   "avant": "insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), '{A.admin}', 'verified'); select set_config('request.jwt.claims', '{\"aal\": \"aal2\", \"session_id\": \"{A.admin}\"}', true); insert into auth.sessions (id, user_id) values ('{A.admin}', '{A.admin}')",
    "lu": "codes de l'appelant seul, avec un facteur et une session aal2"
   },
   "utiliser_code_secours": {
@@ -1667,7 +1667,7 @@
    "appel": "select regler_second_facteur('{A.org}', true, 14)",
    "attendu": "refus",
    "temoin": "agit",
-   "avant": "insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), '{A.admin}', 'verified'); select set_config('request.jwt.claims', '{\"aal\": \"aal2\"}', true)"
+   "avant": "insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), '{A.admin}', 'verified'); select set_config('request.jwt.claims', '{\"aal\": \"aal2\", \"session_id\": \"{A.admin}\"}', true); insert into auth.sessions (id, user_id) values ('{A.admin}', '{A.admin}')"
   },
   "second_facteur_equipe": {
    "appel": "select second_facteur_equipe('{A.org}')",

@@ -182,6 +182,9 @@ export function avecSecondFacteur(magasin, sb, { demander, annoncer = () => {}, 
     const vide = lecture.status === "fulfilled" && !((lecture.value && lecture.value.entites) || []).length;
     if (lecture.status === "rejected" || (vide && pleine)) etat = await relire();
     const etape = etapePour(etat, maintenant());
+    // Jeton déjà aal2 et pourtant refusé : la session a été fermée ailleurs (code de secours, retrait par une autre personne). Un code n'y peut
+    // plus rien, il faut se reconnecter.
+    if (etape === "code" && (await niveau()).currentLevel === "aal2") return sortir();
     if (etape === "code" || etape === "activer") {
       if (!(await demander(etape, g, etat))) return sortir();
       relire();
