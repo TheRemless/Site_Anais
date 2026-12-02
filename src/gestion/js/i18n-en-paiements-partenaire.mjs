@@ -76,6 +76,7 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "Oui, le même argent": "Yes, the same money",
   "La sortie en banque de {montant} {quand} fait partie des {paye} déjà notés pour {partenaire} ? Rien ne sera ajouté.": "Is the bank payment of {montant} {quand} part of the {paye} already recorded for {partenaire}? Nothing will be added.",
   "{n} autre(s) sortie(s) ensuite": "{n} more bank payment(s) after this one",
+  "Saisissez le net prévu du service pour noter cette sortie.": "Enter the expected net price of the service to record this bank payment.",
   "Répondre pour la sortie en banque": "Answer for the bank payment",
   "Voir la sortie en attente dans le dossier": "See the waiting bank payment in the file",
   "Rien n'a été noté : cette sortie a déjà reçu sa réponse, ou a été rouverte dans la Banque. L'écran vient d'être relu.": "Nothing was recorded: this bank payment has already been answered, or was reopened in Bank. The screen has just been read again.",

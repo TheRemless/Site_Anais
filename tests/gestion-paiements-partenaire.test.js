@@ -919,3 +919,28 @@ test("R462-09 : la question se pose sortie par sortie quand la base les donne un
   assert.match(sql, /where p_rapprochement is null or t\.rapprochement = p_rapprochement loop/);
   assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /sortis\.entite === etat\.entiteId \? sortis\.attentes : null\)/);
 });
+
+test("relecture indépendante du lot B : la différence d'un « oui » compte une fois, un service soldé vu en banque ne s'annule pas à la main", () => {
+  const r = { id: "R1", partenaire_id: "p", statut: "confirme" };
+  // 400 notés, 420 sortis, « oui » : lien « relie » de 420 qui prouve 400, et 20 écrits par la banque. Puis 300 payés à la main, vus en
+  // banque : il reste 300 à prouver, pas 280 (avant : les 20 étaient retirés deux fois, « oui » notait 20 de trop).
+  const net = { id: "n", net_prevu: 1000, net_paye: 720, paye_le: "2026-11-25", paye_lot: "C", paye_versements: [{ date: "2026-11-10", montant: 400, lot: "A" }, { date: "2026-11-11", montant: 20, moyen: "@banque", note: null, lot: "X1" }, { date: "2026-11-25", montant: 300, lot: "C" }], paye_liens: [{ rapprochement: "X1", mouvement: "M1", montant: 420, date: "2026-11-11", mode: "relie", prouve: 400 }] };
+  let l = ligneAPayer(r, netAvecBanque(net, sortisParNet([{ net_id: "n", montant: 720, dernier: "2026-11-25" }]), attentesParNet([{ net_id: "n", rapprochement: "X2", montant: 300, date_sortie: "2026-11-25" }])));
+  assert.deepEqual([l.question, l.noteMain, l.sortieQuestion, l.ouiNote, reponsesSortie(l).oui.geste], [true, 300, 300, 0, "payer"], "300 à prouver face à 300 sortis : « oui » n'ajoute rien");
+  // La démonstration écrit `prouve` comme la base.
+  const b = jeu();
+  b.table.m1 = { id: "net-m1", net_prevu: 1000, net_paye: 400, paye_le: "2026-11-10", paye_lot: "A", paye_versements: [{ date: "2026-11-10", montant: 400, lot: "A" }] };
+  const sortis = sortisParNet([{ net_id: "net-m1", montant: 420, dernier: "2026-11-11" }]);
+  repondre(b, sortis, ligneAPayer(b.reservations.find((x) => x.id === "m1"), netAvecBanque(b.netDe(b.reservations.find((x) => x.id === "m1")), sortis)), true);
+  assert.deepEqual(b.table.m1.paye_liens.map((k) => [k.montant, k.mode, k.prouve]), [[420, "relie", 400]]);
+  // Service soldé, paiement simplement vu en banque : aucun lien, mais la garde de la base tient le versement. « Annuler » n'est plus proposé.
+  l = ligneAPayer(r, netAvecBanque({ id: "n", net_prevu: 600, net_paye: 600, paye_le: "2026-11-20", paye_lot: "A", paye_versements: [{ date: "2026-11-20", montant: 600, lot: "A" }] }, sortisParNet([{ net_id: "n", montant: 600, dernier: "2026-11-21" }]), new Map()));
+  assert.deepEqual([l.question, l.annulable, l.rapproche], [false, 0, 600]);
+  // Sans net prévu et rien de noté : la sortie se montre et l'écran dit de saisir le net prévu.
+  l = ligneAPayer(r, netAvecBanque({ id: "n", net_prevu: null }, sortisParNet([{ net_id: "n", montant: 300, dernier: "2026-11-21" }])));
+  assert.equal(l.sansPrevuSortie, true);
+  const sql = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
+  assert.match(sql, /'mode', 'relie', 'prouve', v_prouve\)/);
+  assert.match(sql, /coalesce\(\(l ->> 'prouve'\)::numeric, \(l ->> 'montant'\)::numeric\)/);
+  assert.match(sql, /if not exists \(select 1 from nets_sorties_libres\(n\.id\) t where t\.rapprochement = p_rapprochement\) then return; end if;/);
+});

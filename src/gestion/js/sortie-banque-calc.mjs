@@ -43,7 +43,10 @@ export function sortieBanque(n) {
   const totalMain = total(versements.filter((v) => v.moyen !== MOYEN_SORTIE_BANQUE));
   // Les sorties déjà rattachées : celles des liens, et les versements « banque » notés d'un geste sans lien (avant la 255).
   const explique = arrondi(total(liens) + total(ecrits.filter((v) => !lies.has(v.lot))));
-  const main = Math.max(0, arrondi(totalMain - total(liens.filter((l) => l.mode === "relie"))));
+  // Chaque lien « relie » retient ce qu'il prouve de ce qui est noté (`prouve`) : la part de sa sortie qui dépassait est un versement
+  // de la banque, hors de ce compte. Un lien sans `prouve` prouve au plus son montant.
+  const prouve = arrondi(liens.filter((l) => l.mode === "relie").reduce((t, l) => t + Number(l.prouve ?? l.montant), 0));
+  const main = Math.max(0, arrondi(totalMain - prouve));
   const banque = arrondi(paye - main);
   // Migration 255 : quand la base donne la liste des sorties en attente (`n.sorties_attente`, nets_sorties_en_attente), elle fait foi,
   // règle du service soldé comprise. La question se pose alors sortie par sortie, la plus ancienne d'abord (`une`, R462-09).

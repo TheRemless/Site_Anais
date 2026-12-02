@@ -25,6 +25,8 @@ export function versementsDe(n) {
 export const liensDe = (n) => (Array.isArray(n && n.paye_liens) ? n.paye_liens.filter((l) => l && Number(l.montant) > 0) : []);
 // Un versement que la banque a écrit : la sortie entière (lien « ajoute »), ou la part d'une sortie reliée qui dépassait le noté.
 const ecritParBanque = (v, liens) => v.moyen === MOYEN_SORTIE_BANQUE && liens.some((l) => l.rapprochement === v.lot);
+// Un service soldé dont le paiement est simplement vu en banque : aucun lien n'est posé, mais la garde de la base tient ses versements.
+const vuEnBanque = (n) => Number((n && n.sorti_banque) || 0) > 0 && !liensDe(n).length;
 // Les versements, marqués `rapprochement: true` quand la banque les tient : ceux qu'elle a écrits, et ceux qu'une sortie reliée prouve.
 // Comme la garde de la base : une sortie reliée se reconnaît par son montant ; si aucun versement ne porte ce montant (paiement découpé
 // autrement par la banque), on ne sait pas lequel elle prouve et tous les versements notés à la main sont tenus.
@@ -99,7 +101,9 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsMarques(n),
     // Un versement que la banque tient (elle l'a écrit, ou une sortie reliée le prouve) ne s'annule pas à la main : la base le
     // refuserait. `annulable` : ce que la personne peut annuler ici ; `rapproche` : ce que la banque tient.
-    ...partsRapprochees(n, paye || 0),
+    ...(!horsDu && vuEnBanque(n) && !(s.attend > 0 && !s.question) && !question ? { annulable: 0, rapproche: arrondi(paye || 0) } : partsRapprochees(n, paye || 0)),
+    // Sans net prévu, une sortie vue en banque ne peut pas être notée : l'écran le dit.
+    sansPrevuSortie: !horsDu && prevu === null && !(paye > 0) && s.attend > 0,
   };
 }
 function partsRapprochees(n, paye) {
@@ -271,7 +275,7 @@ export function ecrituresReponseSortie({ reservation_id, vu, meme }, { reservati
   if (!attend) return [];
   const prevu = nombre(n.net_prevu);
   const id = identifiant();
-  const liens = [...liensDe(n), { rapprochement: id, mouvement: null, montant: attend, date: le, mode: meme ? "relie" : "ajoute" }];
+  const liens = [...liensDe(n), { rapprochement: id, mouvement: null, montant: attend, date: le, mode: meme ? "relie" : "ajoute", ...(meme ? { prouve: Math.min(attend, sb.main) } : {}) }];
   // Ce qui s'ajoute au net payé : la sortie entière (« en plus »), ou ce qui manque au noté pour l'égaler (« le même argent »).
   const ajout = meme ? (prevu === null ? 0 : Math.max(0, arrondi(Math.min(attend, prevu - sb.banque) - sb.main))) : attend;
   if (!ajout) return [{ reservation_id, valeurs: { paye_liens: liens } }];

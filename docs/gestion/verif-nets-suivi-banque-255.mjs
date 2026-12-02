@@ -240,6 +240,46 @@ ok((await essaie(editeur, "select * from nets_trancher_sorties($1, $2, true, $3)
   const codes = await un("select count(*) filter (where paye_versements @> '[{\"moyen\": \"@banque\"}]'::jsonb)::int a, count(*) filter (where paye_versements @> '[{\"moyen\": \"banque\"}]'::jsonb)::int b from reservations_nets where reservation_id <> $1", [R6]);
   ok(codes.a > 0 && codes.b === 0, `les versements de la Banque portent le code réservé « @banque », jamais « banque » (${codes.a} nets, ${codes.b}) : une agence peut nommer un de ses moyens « Banque » (R462-06)`);
 }
+// Poser des rapprochements validés sans le déclencheur : l'état d'avant la migration, pour essayer la reprise.
+const sansSuivi = async (fn) => { await db.exec("alter table banque_rapprochements disable trigger suivre_net"); try { return await fn(); } finally { await db.exec("alter table banque_rapprochements enable trigger suivre_net"); } };
+// Relecture indépendante du diff final. (1) La différence d'un « oui » n'est pas retirée deux fois de ce qui reste à prouver.
+const I1 = await service("Différence comptée une fois essai", 1000);
+await payer(editeur, [{ reservation_id: I1, montant: 400 }], await lot(), { date: "current_date - 9" });
+await valider(await proposer(await netId(I1), 420, 110, "current_date - 8"));
+await trancher(editeur, I1, true);
+await payer(editeur, [{ reservation_id: I1, montant: 300 }], await lot(), { date: "current_date - 3" });
+await valider(await proposer(await netId(I1), 300, 111, "current_date - 3"));
+ok((await net(I1)).net_paye === 720 && (await attend(I1)).join() === "300", "400 notés puis 420 sortis (« oui » : 420), puis 300 payés à la main et vus en banque : 720, la sortie de 300 attend");
+ok((await trancher(editeur, I1, true)).ok && (await net(I1)).net_paye === 720, "« oui » pour les 300 : reliés, toujours 720 (avant : 740, les 20 de la première différence étaient retirés deux fois)");
+// (2) Deux sorties reliées, la différence écrite par la seconde : rouvrir la première ne laisse rien de faux, la revalider n'ajoute rien.
+const I2 = await service("Deux sorties reliées essai", 1000);
+await payer(editeur, [{ reservation_id: I2, montant: 400 }], await lot(), { date: "current_date - 9" });
+const rI2a = await proposer(await netId(I2), 200, 112, "current_date - 8");
+const rI2b = await proposer(await netId(I2), 250, 113, "current_date - 7");
+await valider(rI2a); await essaie(editeur, "select * from nets_trancher_sorties($1, $2, true, $3)", [I2, 400, rI2a]);
+await valider(rI2b); await essaie(editeur, "select * from nets_trancher_sorties($1, $2, true, $3)", [I2, 400, rI2b]);
+ok((await net(I2)).net_paye === 450 && (await net(I2)).paye_liens.map((l) => `${Number(l.montant)}:${Number(l.prouve)}`).join() === "200:200,250:200", "400 notés, sorties de 200 puis 250, « oui » aux deux : la première prouve 200, la seconde 200 et écrit 50, net payé 450");
+await rouvrir(rI2a);
+ok((await net(I2)).net_paye === 450 && (await attend(I2)).length === 0, "première sortie rouverte : son lien part, 200 notés redeviennent à prouver, la différence de 50 reste celle de la seconde");
+await valider(rI2a);
+ok((await essaie(editeur, "select * from nets_trancher_sorties($1, $2, true, $3)", [I2, 450, rI2a])).ok && (await net(I2)).net_paye === 450, "revalidée puis « oui » : toujours 450 pour 450 sortis (avant : 500)");
+// (3) Une sortie déjà notée d'un geste depuis l'écran (versement « @banque » sans lien, lot A) n'est ni notée deux fois ni mise en attente.
+const I3 = await service("Sortie notée d'un geste essai", 1000);
+// L'état laissé par l'écran d'avant cette migration : le versement « @banque » écrit par nets_payer, et la sortie validée sans suivi.
+ok((await payer(editeur, [{ reservation_id: I3, montant: 350 }], await lot(), { date: "current_date - 2", moyen: "@banque" })).ok, "préparation : 350 notés d'un geste, moyen « @banque »");
+const rI3 = await sansSuivi(async () => { const x = await proposer(await netId(I3), 350, 114); await valider(x); return x; });
+await db.query("select nets_noter_rapprochement($1, $2, (select mouvement_id from banque_rapprochements where id = $1), 350)", [rI3, await netId(I3)]);
+ok((await net(I3)).net_paye === 350 && (await attend(I3)).length === 0 && !(await un("select manque from fiduciaire_cible($1)", [I3])).manque.includes("sortie_banque_attend"), "350 notés d'un geste (« @banque » sans lien), la reprise passe : toujours 350, rien n'attend (avant : la sortie attendait, et « Noter la sortie » en ajoutait 350 de plus)");
+ok((await trancher(editeur, I3, false)).ok && (await net(I3)).net_paye === 350, "répondre « en plus » sur ce service : sans effet, 350");
+const rI3b = await proposer(await netId(I3), 200, 115);
+await valider(rI3b);
+ok((await net(I3)).net_paye === 550 && (await fiche(I3)).liens.join() === "200:ajoute", "la sortie suivante de 200 est un autre paiement : notée d'elle-même, 550");
+// (4) Payé sans net prévu (ancienne saisie), le paiement vu en banque : rien n'attend, le Fiduciaire ne change pas.
+const I4 = await service("Payé sans net prévu vu en banque essai", 600);
+await db.query("update reservations_nets set net_prevu = null, net_paye = 600, paye_le = current_date - 9 where reservation_id = $1", [I4]);
+await valider(await proposer(await netId(I4), 600, 116));
+ok((await attend(I4)).length === 0 && !(await un("select manque from fiduciaire_cible($1)", [I4])).manque.includes("sortie_banque_attend"), "600 payés sans net prévu, 600 vus en banque : rien n'attend, aucun motif de plus au Fiduciaire (avant : « une sortie attend », sans rien à répondre à l'écran)");
+
 // Sortie plus petite que le noté : rien ne s'ajoute.
 const R2 = await service("Sortie plus petite que le noté essai", 1000);
 await payer(editeur, [{ reservation_id: R2, montant: 600 }], await lot(), { date: "current_date - 4" });
@@ -337,7 +377,6 @@ ok((await un("select has_function_privilege('authenticated', 'nets_noter_rapproc
 
 // ---- Quatrième relecture (R404-21 à R404-27) : la banque ne double jamais un paiement noté à la main --------------------------------------
 // Chaque cas était faux avant : la somme notée à la main et la sortie s'additionnaient dès qu'elles tenaient dans le net prévu.
-const sansSuivi = async (fn) => { await db.exec("alter table banque_rapprochements disable trigger suivre_net"); try { return await fn(); } finally { await db.exec("alter table banque_rapprochements enable trigger suivre_net"); } };
 // R404-22, au quotidien, net de 1 000.
 const Q1 = await service("Découpé par la banque essai", 1000);
 await payer(editeur, [{ reservation_id: Q1, montant: 500 }], await lot(), { date: "current_date - 2" });
@@ -510,12 +549,6 @@ await rouvrir(rG1); await db.query("update reservations_nets set net_prevu = 100
 ok((await cible(G1)).manque.includes("sortie_banque_attend"), "sortie rouverte puis validée de nouveau sur un net prévu de 1 000 : le motif revient");
 await rouvrir(rG1);
 ok(!(await cible(G1)).manque.includes("sortie_banque_attend"), "sortie rouverte : plus rien n'attend, le motif part");
-// Net payé noté sans net prévu, une sortie validée : sans la règle le service passait pour prêt.
-const G2 = await service("Sans prévu noté à la main fiduciaire essai", 500);
-await db.query("update reservations_nets set net_prevu = null, net_paye = 300, paye_le = current_date - 9 where reservation_id = $1", [G2]);
-await valider(await proposer(await netId(G2), 320, 68));
-c = await cible(G2);
-ok(c.manque.includes("sortie_banque_attend") && !c.manque.some((x) => x.startsWith("prestataire")), "300 notés sans net prévu, 320 sortis : seul le motif « une sortie attend » retient la facture");
 c = await cible(Q11);
 ok(c.manque.includes("prestataire_non_paye") && c.manque.includes("sortie_banque_attend"), "net sans net prévu, deux sorties en attente : « pas encore payé » et « une sortie attend », les deux se disent");
 ok(!(await cible(B1)).manque.includes("sortie_banque_attend") && !(await cible(F2)).manque.includes("sortie_banque_attend"), "service sans sortie, et service dont les sorties sont toutes notées : pas de motif");
