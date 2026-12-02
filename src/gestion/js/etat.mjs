@@ -342,6 +342,8 @@ let numeroCalcule = { entites: null, liens: null, liste: [] };
 brancherNumero(() => {
   const b = etat.brut;
   if (!b) return [];
+  // R400-10 : liste illisible (null) : la liste précédente reste, la boîte ne disparaît pas sur une panne passagère.
+  if (b.whatsapp_compte_entites === null) return numeroCalcule.liste;
   if (numeroCalcule.entites !== b.entites || numeroCalcule.liens !== b.whatsapp_compte_entites) {
     numeroCalcule = { entites: b.entites, liens: b.whatsapp_compte_entites, liste: entreprisesDuNumero(b.entites || [], b.whatsapp_compte_entites || []) };
   }

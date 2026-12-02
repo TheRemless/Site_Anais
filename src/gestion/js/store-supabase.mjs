@@ -296,12 +296,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         }
       })(),
       // Lot L10 (migration 233) : les entreprises servies par le numéro de l'organisation et leur nom court. Table absente : aucune.
+      // R400-10 : une autre erreur (réseau, droit) rend null : l'écran garde la liste précédente au lieu de fermer la boîte.
       (async () => {
         try {
           const { data, error } = await sb.from("whatsapp_compte_entites").select("entite_id, libelle");
-          return error || !Array.isArray(data) ? [] : data;
+          if (error) return ["42P01", "PGRST205"].includes(error.code) ? [] : null;
+          return Array.isArray(data) ? data : null;
         } catch {
-          return [];
+          return null;
         }
       })(),
       // Le compte WhatsApp de l'organisation (état, numéro), sans le profil de messagerie (illisible pour tout connecté). Table absente : aucun.
@@ -318,7 +320,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       whatsapp_conversations: conversations || [],
       whatsapp_propositions: propositions || [],
       whatsapp_reglages: reglages || [],
-      whatsapp_compte_entites: compteEntites || [],
+      whatsapp_compte_entites: compteEntites,
       whatsapp_comptes: comptesWa || [],
       whatsapp_disponible: conversations !== null && reglages !== null,
       whatsapp_droits_en_base: droitsEnBase,

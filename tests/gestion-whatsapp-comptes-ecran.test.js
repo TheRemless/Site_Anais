@@ -53,3 +53,11 @@ test("Réglages : qui a quel droit, comme whatsapp_peut (permission dans une ent
   assert.equal(etatDuCompte({ statut: "actif" }).libelle, "En service");
   assert.equal(etatDuCompte(null).cle, "a_connecter");
 });
+
+test("R400-10 : une lecture en échec des entreprises du numéro garde la liste précédente ; seule une table absente rend une liste vide", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/gestion/js/store-supabase.mjs", import.meta.url), "utf8");
+  assert.match(src, /if \(error\) return \["42P01", "PGRST205"\]\.includes\(error\.code\) \? \[\] : null;/);
+  assert.match(src, /whatsapp_compte_entites: compteEntites,/);
+  const etat = (await import("node:fs")).readFileSync(new URL("../src/gestion/js/etat.mjs", import.meta.url), "utf8");
+  assert.match(etat, /if \(b\.whatsapp_compte_entites === null\) return numeroCalcule\.liste;/);
+});
