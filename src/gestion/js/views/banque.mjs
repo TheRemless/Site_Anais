@@ -6,7 +6,9 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, dossiersAnnules } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, dossiersAnnules, reglagesDe } from "../etat.mjs";
+import { MOYENS_DEFAUT } from "../defauts.mjs";
+import { nomMoyen } from "../reglages-calc.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
@@ -80,6 +82,10 @@ function montantFiche(cible, id, depenses) {
   if (cible === "depense") return nombre(((depenses || []).find((x) => x.id === id) || {}).montant);
   return null;
 }
+
+// Un singulier écrit sans nombre (« le mouvement restant ») : pluriel() y collerait « 1 » devant (défaut vu le 02.12.2026 :
+// « 1 Ask the AI about the remaining transaction »).
+const unOuPlusieurs = (n, un, plusieurs) => (n === 1 ? tr(un) : tr(plusieurs, { n }));
 
 const fichierEnBase64 = (f) =>
   new Promise((ok, ko) => {
@@ -298,7 +304,7 @@ export async function vueBanque() {
     // L'IA ne reçoit pas les lignes masquées.
     const pourIa = ecran.d.mouvements.filter((m) => m.statut === "a_expliquer" && !m.masque).length;
     const relancer = ecrit && (pourIa > 0)
-      ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), pluriel(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
+      ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), unOuPlusieurs(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
       : null;
     return h("div", null, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, relancer), zoneLot, zone);
   }
@@ -390,6 +396,9 @@ export async function vueBanque() {
     // Ce qui est déjà validé ce mois sur chaque fiche (la base compte tous les mois : elle reste juge).
     const deja = new Map();
     for (const r of ecran.d.rapprochements) if (r.statut === "valide" && r.cible_id) deja.set(`${r.cible}:${r.cible_id}`, (deja.get(`${r.cible}:${r.cible_id}`) || 0) + Math.round(Number(r.montant) * 100));
+    // La devise d'une fiche : celle de son entreprise (réglages) ; le compte a la sienne.
+    const deviseDe = (id) => ((etat.brut.reglages || {})[id] || {}).devise || "";
+    let autresDevises = false;
     // Les paiements des clients se lisent à la demande, autour de la date du mouvement, dans chaque entreprise de l'organisation.
     let paiements = null;
     const lirePaiements = async () => {
@@ -409,7 +418,9 @@ export async function vueBanque() {
     function choixFiche(part, nomGroupe) {
       const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Partenaire, dossier, client ou montant") });
       const liste = h("div", { class: "banque-fiches", role: "radiogroup", "aria-label": tr("Fiches") });
-      const noeud = h("div", { class: "banque-fiche-choix" }, recherche, liste);
+      const caseDevises = h("input", { type: "checkbox", onchange: (e) => ((autresDevises = e.target.checked), dessiner()) });
+      const ligneDevises = h("label", { class: "case banque-autres-devises", hidden: true }, caseDevises, h("span", null));
+      const noeud = h("div", { class: "banque-fiche-choix" }, recherche, liste, ligneDevises);
       let jeton = 0;
       async function dessiner() {
         const cible = part.type.value;
@@ -426,9 +437,17 @@ export async function vueBanque() {
             return;
           }
           if (moi !== jeton) return;
-          fiches = paiementsCandidats(etat.brut, lus, { montant: montantPart, date: m.date, recherche: recherche.value, deja }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen].filter(Boolean).join(" · "), montant: p.montant, reste: p.reste, deja: p.deja }));
+          fiches = paiementsCandidats(etat.brut, lus, { montant: montantPart, date: m.date, recherche: recherche.value, deja, devise: devise(), deviseDe, autresDevises: true }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen ? tr(nomMoyen([...MOYENS_DEFAUT, ...((reglagesDe(p.entite_id) || {}).moyens || [])], p.moyen)) : "", p.origine ? tr("reçu {montant}", { montant: formatMontant(p.origine.montant, p.origine.devise) }) : ""].filter(Boolean).join(" · "), montant: p.montant, devise: p.devise, autreDevise: p.autreDevise, reste: p.reste, deja: p.deja }));
         } else {
-          fiches = fichesCandidates(etat.brut, { cible, entites, montant: montantPart, date: m.date, recherche: recherche.value, deja, annules: dossiersAnnules() }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, reste: f.reste, deja: f.deja }));
+          fiches = fichesCandidates(etat.brut, { cible, entites, montant: montantPart, date: m.date, recherche: recherche.value, deja, annules: dossiersAnnules(), devise: devise(), deviseDe, autresDevises: true }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, devise: f.devise, autreDevise: f.autreDevise, reste: f.reste, deja: f.deja }));
+        }
+        // Les fiches d'une autre devise que le compte : cachées par défaut, montrées sur demande, jamais choisissables (la base compare les
+        // montants sans conversion : 200 CHF ne règlent pas 200 THB).
+        {
+          const autres = fiches.filter((f) => f.autreDevise).length;
+          ligneDevises.hidden = !autres;
+          ligneDevises.lastChild.textContent = unOuPlusieurs(autres, N_("Montrer la fiche dans une autre devise que le compte"), N_("Montrer les {n} fiches dans une autre devise que le compte"));
+          if (!autresDevises) fiches = fiches.filter((f) => !f.autreDevise);
         }
         // Une fiche choisie que la recherche cache n'est plus choisie : on n'enregistre jamais ce qu'on ne voit pas.
         if (part.fiche && !fiches.some((f) => f.id === part.fiche)) {
@@ -440,7 +459,7 @@ export async function vueBanque() {
           return;
         }
         liste.replaceChildren(...fiches.map((f) => {
-          return h("label", { class: "case banque-fiche", "data-epuisee": f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: f.deja > 0 && f.reste === 0, onchange: () => {
+          return h("label", { class: "case banque-fiche", "data-epuisee": f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: (f.deja > 0 && f.reste === 0) || f.autreDevise, onchange: () => {
             part.fiche = f.id;
             part.ficheTexte = f.titre;
             // Le montant de la part : ce qui reste sur la fiche, sans dépasser ce qui reste du mouvement.
@@ -450,7 +469,7 @@ export async function vueBanque() {
             majReste();
           } }),
             h("span", { class: "banque-fiche-texte" }, h("span", { class: "banque-fiche-titre" }, f.titre), f.detail ? h("span", { class: "banque-fiche-detail" }, f.detail) : null),
-            h("span", { class: "banque-fiche-montant" }, argent(f.montant), f.deja ? h("span", { class: "banque-fiche-reste" }, tr("{n} déjà rapprochés ce mois", { n: argent(f.deja) })) : null));
+            h("span", { class: "banque-fiche-montant" }, formatMontant(f.montant, f.devise || devise()), f.autreDevise ? h("span", { class: "banque-fiche-reste" }, tr("autre devise que le compte")) : null, f.deja ? h("span", { class: "banque-fiche-reste" }, tr("{n} déjà rapprochés ce mois", { n: argent(f.deja) })) : null));
         }));
       }
       let attente = null;
@@ -695,7 +714,7 @@ export async function vueBanque() {
         h("p", { class: "banque-import-titre" }, tr("Relevé de {mois}, compte {compte}, {devise}", { mois: libelleMois(a.periode), compte: a.compte.numero, devise: a.compte.devise })),
         listeControles(a.controles),
         remplacer ? h("label", { class: "case" }, remplacer, tr("Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.")) : null,
-        lu ? h("label", { class: "case" }, lu, pluriel(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
+        lu ? h("label", { class: "case" }, lu, unOuPlusieurs(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
         bloque.length ? h("p", { class: "erreur", role: "alert" }, tr("Un contrôle bloque l'import : le fichier n'est pas enregistré.")) : null,
         h("div", { class: "actions" }, bouton),
       ].filter(Boolean));

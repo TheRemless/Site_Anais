@@ -122,7 +122,7 @@ test("relecture indépendante : un dossier annulé ne propose plus sa commission
   assert.deepEqual(fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200 }).map((f) => f.id), ["n-2"]);
   assert.match(VUE, /recherche\.onkeydown = \(e\) => \{/);
   assert.match(VUE, /await Promise\.all\(parts\.map\(\(p\) => p\.finir\(\)\)\)/);
-  assert.match(VUE, /disabled: f\.deja > 0 && f\.reste === 0/);
+  assert.match(VUE, /disabled: \(f\.deja > 0 && f\.reste === 0\)/);
 });
 
 test("l'écran exige la fiche d'une commission, d'un net ou d'un paiement avant l'envoi", () => {
@@ -154,4 +154,29 @@ test("démo : la commission sans fiche est refusée comme en base, une commissio
   assert.equal(data.banque_rapprochements[0].cible_entite_id, "e-excursions");
   // Cas réel du 02.12 : le second virement de 200 sur une commission de 200 est refusé.
   await assert.rejects(rpc("banque_classer", { p_mouvement: "m-2", p_parts: [{ cible: "commission", cible_id: "n-1", montant: 200 }] }), /déjà rapprochée/);
+});
+
+test("devises (défaut du 02.12.2026) : une fiche d'une autre devise que le compte n'est proposée que sur demande, jamais choisissable", async () => {
+  const { paiementsCandidats, fichesCandidates, entitesOrganisation } = await FICHES();
+  const deviseDe = (id) => ({ "e-agence": "CHF", "e-excursions": "THB" })[id] || "";
+  const p = [
+    { id: "chf", entite_id: "e-agence", dossier_id: "d-2", date: "2026-10-29", montant: 200, origine_montant: 7500, origine_devise: "THB" },
+    { id: "thb", entite_id: "e-excursions", dossier_id: "d-1", date: "2026-11-02", montant: 200 },
+  ];
+  assert.deepEqual(paiementsCandidats(brut, p, { montant: 200, date: "2026-11-03", devise: "THB", deviseDe }).map((x) => x.id), ["thb"]);
+  const tous = paiementsCandidats(brut, p, { montant: 200, date: "2026-11-03", devise: "THB", deviseDe, autresDevises: true });
+  assert.deepEqual(tous.map((x) => [x.id, x.devise, x.autreDevise]), [["thb", "THB", false], ["chf", "CHF", true]]);
+  assert.deepEqual(tous[1].origine, { montant: 7500, devise: "THB" });
+  const b = JSON.parse(JSON.stringify(brut));
+  b.reservations[2].statut = "confirme"; // r-3 sous e-agence (CHF)
+  const l = fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200, devise: "THB", deviseDe });
+  assert.ok(!l.some((f) => f.id === "n-3"), "commission en CHF cachée sur un compte THB");
+  assert.ok(fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200, devise: "THB", deviseDe, autresDevises: true }).find((f) => f.id === "n-3").autreDevise);
+  assert.match(VUE, /disabled: \(f\.deja > 0 && f\.reste === 0\) \|\| f\.autreDevise/);
+  assert.match(VUE, /formatMontant\(f\.montant, f\.devise \|\| devise\(\)\)/);
+});
+
+test("singulier sans nombre : plus de « 1 Ask the AI… »", () => {
+  assert.match(VUE, /unOuPlusieurs\(pourIa, N_\("Demander à l'IA pour le mouvement restant"\)/);
+  assert.doesNotMatch(VUE, /pluriel\([^,]+, N_\("(Demander à l'IA pour le mouvement restant|J'ai lu l'alerte, importer quand même)"\)/);
 });
