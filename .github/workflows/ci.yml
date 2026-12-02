@@ -11,7 +11,139 @@ on:
 permissions:
   contents: read
 
+# Une poussée ou une étiquette de plus sur la même PR arrête la CI devenue inutile ; sur master, chaque fusion garde la sienne.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Quatre jobs en parallèle. Ce qu'ils vérifient et ce qu'ils ne vérifient pas : docs/gestion/ci.md.
 jobs:
+  # Quelques secondes : ce que la PR touche (les jobs « fonctions » et « navigateur » ne tournent que si c'est utile) et la liste des
+  # fonctions Supabase à redéployer, tenue à jour dans un seul commentaire de la PR.
+  perimetre:
+    name: Périmètre et fonctions à redéployer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      gestion: ${{ steps.lire.outputs.gestion }}
+      fonctions: ${{ steps.lire.outputs.fonctions }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: lire
+        name: Ce qui change
+        env:
+          # Sur master : la pointe d'avant la poussée. Dans une PR, la copie est la fusion : son premier parent est la branche visée.
+          AVANT: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || ! git cat-file -e "$AVANT^{commit}" 2>/dev/null; then AVANT="$(git rev-parse HEAD^1)"; fi
+          echo "base=$AVANT" >> "$GITHUB_OUTPUT"
+          touche() { git diff --quiet "$AVANT" HEAD -- "$@" && echo false || echo true; }
+          gestion="$(touche src/gestion src/images/gestion-reprise tests/navigateur tests/forme-demo-mise-en-ligne.json scripts/regrouper-gestion.cjs scripts/empreinte-gestion.cjs netlify.toml package-lock.json .github/workflows/ci.yml)"
+          fonctions="$(touche supabase tests/deno scripts/deployer-gestion-dependances.mjs .github/workflows/ci.yml)"
+          echo "gestion=$gestion" >> "$GITHUB_OUTPUT"
+          echo "fonctions=$fonctions" >> "$GITHUB_OUTPUT"
+          echo "Gestion touchée : $gestion ; fonctions touchées : $fonctions"
+
+      - name: Calculer la liste
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ steps.lire.outputs.base }}
+        run: node scripts/fonctions-a-redeployer.mjs "$BASE" HEAD --markdown | tee "$RUNNER_TEMP/liste.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Un seul commentaire, retrouvé par sa marque et réécrit. Rien n'est écrit sur une PR qui n'a jamais touché aux fonctions, ni depuis un fork
+      # (son jeton ne peut pas commenter).
+      - name: Commenter la PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- fonctions-a-redeployer -->"))) | .id' | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/liste.md" --silent
+          elif grep -q '^| `' "$RUNNER_TEMP/liste.md"; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/liste.md" --silent
+          else
+            echo "Aucune fonction à redéployer, aucun commentaire à tenir."
+          fi
+
+  # Fonctions edge lues par le Deno du runtime Supabase : syntaxe, imports, types sous plafond, lint (tests/deno/verifier.mjs).
+  fonctions:
+    name: Fonctions edge (Deno)
+    needs: perimetre
+    if: needs.perimetre.outputs.fonctions == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
+        with:
+          deno-version: '2.1.4'
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: node_modules/.cache/deno-gestion
+          key: deno-${{ hashFiles('tests/deno/deno.lock') }}
+
+      - run: node tests/deno/verifier.mjs
+
+  # La démo dans un vrai Chromium (tests/navigateur) : menus, adresses, dix parcours, reprise d'une démo enregistrée par la version en ligne.
+  navigateur:
+    name: Essais navigateur (démo)
+    needs: perimetre
+    if: needs.perimetre.outputs.gestion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            tests/navigateur/package-lock.json
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tests/navigateur/package-lock.json') }}
+
+      # esbuild (racine) regroupe l'outil comme au build ; Playwright a son propre verrou, hors du build de Netlify.
+      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts
+        working-directory: tests/navigateur
+      - run: npx playwright install chromium-headless-shell
+        working-directory: tests/navigateur
+
+      - run: npx playwright test
+        working-directory: tests/navigateur
+        env:
+          # Sur master, la version d'avant est la pointe d'avant la poussée ; dans une PR, celle de origin/master.
+          AVANT: ${{ github.event_name == 'push' && github.event.before || '' }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: traces-navigateur
+          path: tests/navigateur/traces
+          retention-days: 7
+          if-no-files-found: ignore
+
   test:
     runs-on: ubuntu-latest
     steps:
