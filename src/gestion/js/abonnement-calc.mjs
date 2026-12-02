@@ -156,6 +156,9 @@ export function ecartEncaissement({ montant, devise, echeance }, { montant: prix
   return montant >= du ? null : { cle: N_("Jusqu'à cette échéance, la formule demande {du}. Le règlement est de {montant}."), valeurs: { du, montant } };
 }
 
+// Ce règlement laisse-t-il l'échéance où elle est ? Partiel, remboursement, ou ancien règlement saisi après coup : la plus tardive compte.
+export const echeanceInchangee = ({ echeance }, { prochaine_echeance }) => !!lue(prochaine_echeance) && (!lue(echeance) || lue(echeance) <= lue(prochaine_echeance));
+
 // ---- L'éditeur : la liste ---------------------------------------------------------------------------------------------------------------------
 export const PAR_PAGE = 50;
 export const TRIS = [

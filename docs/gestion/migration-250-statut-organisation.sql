@@ -191,6 +191,9 @@ begin
     when 'plafond' then
       fr := 'Passages en lecture seule retenus'; en := 'Read-only changes held back';
       fr_corps := 'Trop d''agences devaient passer en lecture seule en même temps. Rien n''a changé. Vérifiez leurs dates dans Agences clientes.'; en_corps := 'Too many agencies were about to become read-only at once. Nothing has changed. Check their dates in Client agencies.';
+    when 'verrou' then
+      fr := 'Contrôle de la lecture seule en échec'; en := 'Read-only check failed';
+      fr_corps := 'Une agence en lecture seule pourrait encore enregistrer quelque chose. Transmettez ce message à la personne qui entretient la base.'; en_corps := 'A read-only agency might still be able to save something. Pass this message on to whoever maintains the database.';
     when 'avis_essai' then
       fr := 'L''essai se termine bientôt'; en := 'The trial ends soon';
       fr_corps := 'L''essai se termine le ' || j || '. Après cette date, l''outil passe en lecture seule.'; en_corps := 'The trial ends on ' || j || '. After that date the tool becomes read-only.';
@@ -436,7 +439,7 @@ begin
     def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
     continue when position(g.greffe in def) > 0 or (g.ancre = 'est_super_admin()' and position(g.ancre in def) = 0);
     if array_length(string_to_array(def, g.ancre), 1) <> 2 then
-      if p_strict then raise exception 'abonnement : % a changé de forme, son raccord (migration 250) est à revoir', g.fn; end if;
+      if p_strict then raise exception 'abonnement : % a changé de forme et ne peut pas être raccordée. Écrivez la fonction avec organisation_du_compte() et administre_son_compte(), ou redéfinissez abonnement_raccorder() dans la même migration, avant elle.', g.fn; end if;
       raise warning 'abonnement : % n''est pas raccordée, ancre introuvable', g.fn;
       continue;
     end if;
@@ -446,7 +449,7 @@ end
 $$;
 create or replace function abonnement_ddl() returns event_trigger language plpgsql set search_path = public, pg_temp as $$
 declare
-  depart boolean := false;
+  depart boolean;
 begin
   -- Les ordres que ce déclencheur lance lui-même, et ceux des retours, qui défont les greffes.
   if coalesce(current_setting('gestion.raccord', true), '') = 'oui' then return; end if;
@@ -462,7 +465,8 @@ begin
 -- verifier_verrou_abonnement() (251), jouée par les migrations suivantes et par verif-abonnement.mjs, refuse ensuite une table sans verrou.
 exception when others then
   perform set_config('gestion.raccord', '', true);
-  if depart then raise; end if;
+  -- « depart » encore inconnu : la panne est arrivée avant de savoir quel ordre passait. Une table passe, une fonction non.
+  if coalesce(depart, tg_tag = 'CREATE FUNCTION') then raise; end if;
   raise warning 'abonnement : verrou de lecture seule non posé après cette création (%)', sqlerrm;
 end
 $$;

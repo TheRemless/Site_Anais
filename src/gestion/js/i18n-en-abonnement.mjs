@@ -60,6 +60,7 @@ export const EN_ABONNEMENT = {
   "Encaissement introuvable": "Payment not found",
   "Encaissement noté : {montant}": "Payment recorded: {montant}",
   "Encaissement noté.": "Payment recorded.",
+  "Encaissement noté, échéance inchangée : {date}.": "Payment recorded, due date unchanged: {date}.",
   "Encaissement noté. {nom} est maintenant en abonnement actif.": "Payment recorded. {nom} now has an active subscription.",
   "Enregistrer la formule": "Save the plan",
   "Essai": "Trial",

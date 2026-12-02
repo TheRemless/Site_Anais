@@ -184,7 +184,7 @@ console.log(`  ${jugements} états jugés`);
     // Une 249 réécrite autrement : l'ordre s'arrête, il ne laisse pas une fonction sans raccord.
     await doit(b, "alter event trigger abonnement_ddl enable", "déclencheur remis");
     const e = await b.exec("create or replace function export_exclues() returns text[] language sql immutable as $$ select array['autre_table'] $$");
-    ok(/a changé de forme/.test(e) && (await juger(b)) === "", "une définition que la greffe ne reconnaît pas est refusée, la base ne bouge pas");
+    ok(/a changé de forme/.test(e) && /organisation_du_compte\(\) et administre_son_compte\(\), ou redéfinissez abonnement_raccorder\(\)/.test(e) && (await juger(b)) === "", "une définition que la greffe ne reconnaît pas est refusée, le message dit quoi écrire, la base ne bouge pas");
     // Une forme inconnue déjà en place (posée déclencheur coupé) n'arrête pas une table sans rapport.
     await doit(b, "alter event trigger abonnement_ddl disable; alter function export_exclues() rename to export_exclues_v6; create function export_exclues() returns text[] language sql immutable as $$ select array['autre_table'] $$; alter event trigger abonnement_ddl enable", "forme inconnue");
     const table = await b.exec("create table sans_rapport_v6 (id int)");
@@ -209,6 +209,16 @@ console.log(`  ${jugements} états jugés`);
     const division = await b.exec("create table pendant_la_division_v6 (id int)"), fonction = await b.exec("create or replace function noter_export(p_manquants integer default 0, p_org uuid default null) returns boolean language sql as $$ select true $$");
     ok(division === "" && /division by zero/.test(fonction), `une panne dans le déclencheur n'arrête pas une création de table, et refuse toujours une fonction du départ${division ? " ; " + division.slice(0, 200) : ""}${fonction ? "" : " ; fonction acceptée"}`);
     await corps(ANCRE + " perform 1 / 0;", ANCRE);
+    // La toute première instruction en panne, avant de savoir quel ordre passe : une table passe encore, une fonction du départ non.
+    const DEBUT = "if coalesce(current_setting('gestion.raccord', true), '') = 'oui' then return; end if;";
+    await doit(b, "alter event trigger abonnement_ddl disable", "coupé");
+    await corps(DEBUT, "perform 1 / 0; " + DEBUT);
+    await doit(b, "alter event trigger abonnement_ddl enable", "remis");
+    const debut = await b.exec("create table panne_au_debut_v6 (id int)"), fonction2 = await b.exec("create or replace function noter_export(p_manquants integer default 0, p_org uuid default null) returns boolean language sql as $$ select true $$");
+    ok(debut === "" && /division by zero/.test(fonction2), `une panne à la première ligne du déclencheur non plus${debut ? " ; " + debut.slice(0, 200) : ""}${fonction2 ? "" : " ; fonction acceptée"}`);
+    await doit(b, "alter event trigger abonnement_ddl disable", "coupé");
+    await corps("perform 1 / 0; " + DEBUT, DEBUT);
+    await doit(b, "alter event trigger abonnement_ddl enable; drop table panne_au_debut_v6", "remise");
     await doit(b, "drop table pendant_la_division_v6", "remise");
     await doit(b, "drop function poser_verrou_abonnement(); alter function poser_v6() rename to poser_verrou_abonnement; reset role; select verifier_verrou_abonnement(); drop owned by autre_role_v6; drop role autre_role_v6; drop table pendant_la_panne_v6, table_du_proprietaire_v6", "remise");
     await doit(b, "create table table_neuve_v6 (id int)", "table neuve");

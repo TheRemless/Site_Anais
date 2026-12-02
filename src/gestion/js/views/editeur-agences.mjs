@@ -8,7 +8,7 @@ import { tr, N_, pluriel } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
 import { uid } from "../defauts.mjs";
 import { MODULES } from "../modules.mjs";
-import { STATUTS, ALERTES, TRIS, PAR_PAGE, gestesDe, dateProposee, echeanceSuivante, encaissementDepuisFormulaire, ecartEncaissement, joursEntre, depuis, statutDe } from "../abonnement-calc.mjs";
+import { STATUTS, ALERTES, TRIS, PAR_PAGE, gestesDe, dateProposee, echeanceSuivante, encaissementDepuisFormulaire, ecartEncaissement, echeanceInchangee, joursEntre, depuis, statutDe } from "../abonnement-calc.mjs";
 import { feuilleAbonnement } from "./bandeau-abonnement.mjs";
 import { etiquetteStatut, montantPeriode, argent } from "./abonnement.mjs";
 
@@ -394,7 +394,7 @@ function noterEncaissement(f, b, relire) {
             bouton.textContent = tr("Noter quand même");
             return;
           }
-          if (await agir(bouton, () => etat.store.editeurNoterEncaissement(f.id, id, r.valeurs), (s) => (s !== f.statut ? tr("Encaissement noté. {nom} est maintenant en abonnement actif.", { nom: f.nom }) : tr("Encaissement noté.")), relire, erreur)) fermer();
+          if (await agir(bouton, () => etat.store.editeurNoterEncaissement(f.id, id, r.valeurs), (s) => (s !== f.statut ? tr("Encaissement noté. {nom} est maintenant en abonnement actif.", { nom: f.nom }) : echeanceInchangee(r.valeurs, b) ? tr("Encaissement noté, échéance inchangée : {date}.", { date: formatDate(String(b.prochaine_echeance).slice(0, 10)) }) : tr("Encaissement noté.")), relire, erreur)) fermer();
         },
       },
       h("div", { class: "agences-grille" }, champ(tr("Reçu le"), champs.recu_le), champ(tr("Moyen"), champs.moyen), champ(tr("Montant reçu"), champs.montant), champ(tr("Devise"), champs.devise), champ(tr("Référence"), champs.reference), champ(tr("Échéance suivante"), champs.echeance)),

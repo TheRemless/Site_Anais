@@ -77,6 +77,12 @@ test("encaissement : partiel, remboursement, virgule, refus", () => {
   assert.equal(f({ echeance: "2027-03-01" }).champ, "echeance");
   assert.equal(f({ montant: "-20", echeance: "2027-04-05" }).champ, "echeance", "un remboursement ne pose pas d'échéance");
 });
+test("échéance inchangée : partiel, ancien règlement, jamais pour une échéance plus tardive", () => {
+  const f = { prochaine_echeance: "2027-06-01" };
+  for (const e of [null, "2026-07-01", "2027-06-01"]) assert.equal(C.echeanceInchangee({ echeance: e }, f), true, String(e));
+  assert.equal(C.echeanceInchangee({ echeance: "2027-06-02" }, f), false);
+  for (const e of [null, "2027-06-02"]) assert.equal(C.echeanceInchangee({ echeance: e }, { prochaine_echeance: null }), false, "aucune échéance avant : rien à dire");
+});
 test("encaissement qui contredit la formule : à confirmer, jamais refusé", () => {
   const b = { montant: 100, devise: "EUR", periode: "mois" };
   const e = (montant, echeance, devise = "EUR", formule = b) => C.ecartEncaissement({ montant, devise, echeance }, formule, "2027-03-05");

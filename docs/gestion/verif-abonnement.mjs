@@ -327,7 +327,28 @@ const attenduVerrous = tables.filter((x) => !exemptees.includes(x)).length * 3 -
   // Une table que le déclencheur n'a pas pu verrouiller (ici coupé, comme pour un rôle qui n'est pas le propriétaire de la base) se voit et arrête la migration suivante.
   await db.exec("create role autre_role_v6; grant usage, create on schema public to autre_role_v6; alter event trigger abonnement_ddl disable; set role autre_role_v6; create table temoin_autre_role_v6 (id int); reset role; alter event trigger abonnement_ddl enable");
   ok((await sansVerrou()).join() === "temoin_autre_role_v6", "une table créée par un autre rôle sans verrou est nommée par ce contrôle");
+  // Le contrôle de nuit : une alerte à l'éditeur, une seule par jour, qui nomme la table ; aucune quand tout est verrouillé. La pose est coupée, comme pour une table
+  // qui n'appartient pas au rôle de la tâche.
+  {
+    const alertes = async () => q("select titre, corps from notifications where user_id = $1 and donnees->>'evenement' = 'verrou'", [editeur]);
+    const def = (await un("select pg_get_functiondef('poser_verrou_abonnement()'::regprocedure) d")).d;
+    await db.exec("create or replace function poser_verrou_abonnement() returns integer language sql as $$ select 0 $$");
+    const rendu = (await un("select abonnement_alerter_verrou() r")).r, un1 = await alertes();
+    await db.exec("select abonnement_alerter_verrou(); select abonnement_alerter_verrou()");
+    ok(/temoin_autre_role_v6/.test(rendu) && un1.length === 1 && /temoin_autre_role_v6/.test(un1[0].corps) && (await alertes()).length === 1, `contrôle de nuit en échec : l'éditeur reçoit une alerte qui nomme la table, une seule même rejoué (${un1.length}, puis ${(await alertes()).length})`);
+    ok((await un("select count(*)::int n from notifications where donnees->>'evenement' = 'verrou' and user_id <> $1", [editeur])).n === 0, "et personne d'autre");
+    let refus = ""; try { await db.exec("select verifier_verrou_abonnement()"); } catch (e) { refus = e.message; }
+    ok(/temoin_autre_role_v6/.test(refus), "la tâche de contrôle, elle, échoue : la trace reste dans cron.job_run_details");
+    // Une panne du contrôle au message interminable prévient aussi : le texte est coupé à la taille d'une notification.
+    await db.query("delete from notifications where donnees->>'evenement' = 'verrou'");
+    await db.exec("create or replace function poser_verrou_abonnement() returns integer language plpgsql as $$ begin raise exception '%', repeat('panne ', 300); end $$");
+    await db.exec("select abonnement_alerter_verrou()");
+    ok((await alertes()).length === 1 && /panne/.test((await alertes())[0].corps), "une panne du contrôle au message interminable prévient aussi");
+    await db.exec(def);
+    await db.query("delete from notifications where donnees->>'evenement' = 'verrou'");
+  }
   await db.exec("drop owned by autre_role_v6; drop role autre_role_v6");
+  ok((await un("select abonnement_alerter_verrou() r")).r === null && (await un("select count(*)::int n from notifications where donnees->>'evenement' = 'verrou'")).n === 0, "tout verrouillé : aucune alerte");
   await db.exec("drop trigger a_verrou_abonnement on temoin_v6; drop trigger a_verrou_abonnement on paiements");
   const sans = await sansVerrou();
   ok(sans.join() === "paiements,temoin_v6", "mutation : une table nouvelle sans verrou se voit");

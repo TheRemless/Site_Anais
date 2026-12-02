@@ -59,6 +59,7 @@ drop policy if exists "abonnement : ajouter un fichier" on storage.objects;
 drop policy if exists "abonnement : remplacer un fichier" on storage.objects;
 drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
 drop policy if exists "abonnement : exporter ses fichiers" on storage.objects;
+drop function if exists abonnement_alerter_verrou();
 drop function if exists verifier_verrou_abonnement();
 drop function if exists poser_verrou_abonnement();
 drop function if exists abonnement_tables_sans_verrou();

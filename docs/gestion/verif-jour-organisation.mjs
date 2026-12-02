@@ -410,7 +410,7 @@ const JOUR_ORG = {
   envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
   // Abonnement (migrations 250 à 253) : toute date d'abonnement est un jour du calendrier de l'agence.
   creer_organisation: "migration 250 : début et fin de l'essai", organisation_transition: "migration 250 : dates du nouveau statut, plus l'horodatage du passage",
-  organisation_retablir: "migration 250 : dates passées pendant la suspension", abonnement_echeances: "migration 250 : fin d'essai, échéance, fin de grâce et avis",
+  organisation_retablir: "migration 250 : dates passées pendant la suspension", abonnement_alerter_verrou: "migration 251 : une alerte par jour de l'organisation éditrice", abonnement_echeances: "migration 250 : fin d'essai, échéance, fin de grâce et avis",
   mon_abonnement: "migration 252 : jours restants", editeur_changer_statut: "migration 252 : bornes de la date choisie, plus l'horodatage", editeur_regler_abonnement: "migration 252 : borne de l'échéance, plus l'horodatage",
   editeur_noter_encaissement: "migration 252 : date de réception et échéance, plus l'horodatage", editeur_agences_lignes: "migration 253 : alertes datées, plus l'âge en jours du dernier usage",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",

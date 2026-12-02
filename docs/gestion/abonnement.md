@@ -20,15 +20,22 @@ Restent ouverts en lecture seule : sa langue, désactiver un compte, lire ses no
 
 ## Ajouter une table
 
-Elle est verrouillée dès sa création. Finir la migration par `select verifier_verrou_abonnement();` : elle échoue si une table de `public` est restée sans verrou, y compris une table créée par un autre rôle, et la nomme. Le déclencheur, lui, ne fait jamais échouer une création de table : dans le doute il la laisse passer avec un avertissement. `verif-abonnement.mjs` et la tâche `abonnement-controle` font le même contrôle. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
+Elle est verrouillée dès sa création. Finir la migration par `select verifier_verrou_abonnement();` : elle échoue si une table de `public` est restée sans verrou, y compris une table créée par un autre rôle, et la nomme. Le déclencheur, lui, ne fait jamais échouer une création de table : dans le doute il la laisse passer avec un avertissement. `verif-abonnement.mjs` et la tâche `abonnement-controle` font le même contrôle. En cas d'échec la nuit, l'éditeur reçoit une alerte, une par jour au plus (`abonnement-alerte`). Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
 
 ## Mise en ligne
 
-**Aucun ordre à respecter avec le départ d'une agence (248 et 249), aucun geste entre les fichiers.** La 250 pose un déclencheur d'événement, `abonnement_ddl` : toute fonction du départ créée après elle est raccordée dans l'ordre même qui la crée, et toute table neuve est verrouillée aussitôt. Une définition qu'il ne reconnaît pas arrête la migration. Si le rôle qui joue la 250 n'a pas le droit de créer ce déclencheur, elle refuse de passer avant les 248 et 249. `verif-abonnement-postgres.mjs` joue les quinze ordres et vérifie les deux propriétés après chaque migration : l'export ne rend jamais ce que l'éditeur écrit sur l'agence, une agence suspendue exporte et peut partir.
+**Aucun ordre à respecter avec le départ d'une agence (248 et 249), aucun geste entre les fichiers.** La 250 pose un déclencheur d'événement, `abonnement_ddl` : toute fonction du départ créée après elle est raccordée dans l'ordre même qui la crée, et toute table neuve est verrouillée aussitôt. Une définition qu'il ne reconnaît pas arrête la migration. Que faire alors : écrivez la fonction avec organisation_du_compte() et administre_son_compte(), ou redéfinissez abonnement_raccorder() dans la même migration, avant elle. Si le rôle qui joue la 250 n'a pas le droit de créer ce déclencheur, elle refuse de passer avant les 248 et 249. `verif-abonnement-postgres.mjs` joue les quinze ordres et vérifie les deux propriétés après chaque migration : l'export ne rend jamais ce que l'éditeur écrit sur l'agence, une agence suspendue exporte et peut partir.
+
+0. Lecture seule, avant de jouer. Zéro ligne attendue : une table de `public` qui appartient à un autre rôle ferait échouer la 251, la 252 ou la 253.
+
+```sql
+select c.relname, pg_get_userbyid(c.relowner) as proprietaire from pg_class c
+where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and pg_get_userbyid(c.relowner) <> current_user;
+```
 
 1. Migrations 250, 251, 252, 253, dans cet ordre, après les 245 et 246 (la 245 compare les politiques de lecture, la 251 n'en change aucune dans `public`).
 2. L'écran. Dans un ordre ou dans l'autre, rien ne casse : sans les migrations, l'écran ne montre ni bandeau ni menu Abonnement. La 247 (second facteur) et la 249 (départ) peuvent passer avant ou après la 251 : `mon_organisation()` est greffée, jamais réécrite, et `poser_verrou_abonnement()` raccorde les fonctions de la 249 dès qu'elle les voit.
-3. `cron-abonnement.sql`, trois tâches, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
+3. `cron-abonnement.sql`, quatre tâches, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
 
 Retour : 253, 252, 251, 250, avant celui de la 249. Le retour 250 supprime dates, historique et encaissements.
 

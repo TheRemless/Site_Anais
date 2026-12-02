@@ -168,7 +168,24 @@ begin
   end if;
 end
 $$;
-revoke all on function abonnement_tables_sans_verrou(), poser_verrou_abonnement(), verifier_verrou_abonnement() from public, anon, authenticated;
+-- La nuit (cron-abonnement.sql) : le même contrôle, qui prévient l'éditeur au lieu d'échouer, par le canal du plafond des fermetures et une fois par jour au
+-- plus. Toute panne du contrôle compte, pas seulement une table sans verrou.
+create or replace function abonnement_alerter_verrou() returns text language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_detail text;
+begin
+  begin
+    perform verifier_verrou_abonnement();
+    return null;
+  exception when others then v_detail := left(sqlerrm, 300);
+  end;
+  perform notifier_sans_echec(organisation_editrice(), 'abonnement.restreint', '{"plateforme": true}', jsonb_build_object(
+    'textes', (select jsonb_object_agg(l.key, l.value || jsonb_build_object('corps', left((l.value ->> 'corps') || ' ' || v_detail, 400))) from jsonb_each(abonnement_textes('verrou', null, null)) l),
+    'evenement', 'verrou', 'lien', '#/agences'), 'verrou:' || jour_organisation(organisation_editrice()));
+  return v_detail;
+end
+$$;
+revoke all on function abonnement_tables_sans_verrou(), poser_verrou_abonnement(), verifier_verrou_abonnement(), abonnement_alerter_verrou() from public, anon, authenticated;
 
 -- ---- 3. L'organisation du compte, suspendue ou non ------------------------------------------------------------------------------------------------
 -- Pour ce qui reste ouvert à une agence suspendue : lire son abonnement, exporter, partir. Une session sans son second facteur (247, si elle est là)
