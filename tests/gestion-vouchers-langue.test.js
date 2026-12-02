@@ -530,6 +530,7 @@ test("R447-25 : « Confirmer » n'écrit rien ; les textes d'aujourd'hui ne sont
   assert.ok(!/retirerTextesFiges/.test(src), "plus aucune écriture à « Confirmer »");
   assert.match(src, /noterEnvoi\(courante, cible, date, \{ textesAJour: textesAJour && courante\.id === r\.id \}\)/);
   assert.match(src, /\|\| \(textesAJour && y\.id === r\.id\)/, "le renvoi du même jour refige (R447-23)");
+  assert.match(src, /textesAJour = false;\n      langueChangee = true;[\s\S]{0,400}Object\.assign\(x, moi\);\n      majTextes\(\);/, "après l'envoi noté, le bandeau se relit sur la trace d'aujourd'hui");
 });
 
 test("R447-26 : « Confirmer » ne se débloque qu'après un délai et la page ne remonte pas", () => {

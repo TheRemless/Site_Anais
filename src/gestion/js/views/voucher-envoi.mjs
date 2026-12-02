@@ -290,6 +290,8 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
       textesAJour = false;
       langueChangee = true;
       window.dispatchEvent(new CustomEvent("gestion:voucher-langue", { detail: { dossier_id: dossier.id, reservation_id: r.id } }));
+      const moi = vouchersDuDossier(dossier.id).find((y) => y.reservation.id === r.id);
+      if (moi) Object.assign(x, moi);
       majTextes();
     }
     // Fenêtre déjà fermée pendant l'écriture : la fiche se redessine maintenant.
