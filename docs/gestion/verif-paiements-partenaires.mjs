@@ -328,6 +328,45 @@ r = await essaie(editeur, "select * from nets_payer($1::jsonb, $2, current_date 
 ok(refuse(r, "net payé affiché manquant"), "payer sans dire ce qu'on a vu : refusé");
 ok((await payer(editeur, [{ reservation_id: S10, vu: 250 }], await lot())).ok && (await net(S10)).net_paye === 600, "écran relu (250) : le solde passe");
 
+// ---- Écran Banque (PR 434, modifierNetSi) : un update direct des seules colonnes de commission, sous condition de ce qui a été lu ---------
+// Les gardes de la 236 n'écoutent que net_paye, paye_versements, paye_le et paye_lot : elles ne doivent ni refuser cet update ni toucher
+// au net payé. Et « ce que j'ai vu » (R404-14) ne compare que le net payé : une commission qui change ne périme pas l'écran de paiement.
+const S11 = await service("Commission et net essai", 600);
+const NET11 = (await un("select id from reservations_nets where reservation_id = $1", [S11])).id;
+const L11 = await lot();
+await payer(editeur, [{ reservation_id: S11, montant: 250 }], L11, { note: "N-250" });
+const R11 = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, (select id from banque_mouvements where import_id = $3 limit 1), gen_random_uuid(), 'net', $4, 250, 'personne', 'valide') returning id", [Z, SECRET, IMP, NET11])).id;
+const colonnesNet = "net_prevu, net_paye, paye_le, paye_moyen, paye_note, paye_lot, paye_versements";
+const avant11 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET11]);
+// Comme modifierNetSi : par l'identifiant, seulement si les trois colonnes de commission sont encore celles lues.
+const modifierNetSi = (qui, id, lu, valeurs) => essaie(qui, `update reservations_nets set ${Object.keys(valeurs).map((k, i) => `${k} = $${i + 5}`).join(", ")}
+  where id = $1 and commission_prevue is not distinct from $2 and commission_recue is not distinct from $3 and commission_recue_le is not distinct from $4 returning id`, [id, lu.commission_prevue, lu.commission_recue, lu.commission_recue_le, ...Object.values(valeurs)]);
+const luCom = () => un("select commission_prevue, commission_recue, commission_recue_le from reservations_nets where id = $1", [NET11]);
+let lu11 = await luCom();
+r = await modifierNetSi(editeur, NET11, lu11, { commission_prevue: 120, commission_prevue_auto: 120 });
+ok(r.ok && r.rows.length === 1, `commission prévue posée sur un net payé ET rapproché en banque : les gardes de la 236 ne refusent pas (${r.err || "ok"})`);
+lu11 = await luCom();
+r = await modifierNetSi(editeur, NET11, lu11, { commission_recue: 120, commission_recue_le: "2026-11-30", commission_partielle_le: null, commission_ecart_motif: null, commission_ecart_note: null });
+ok(r.ok && r.rows.length === 1, `commission reçue et sa date : acceptées (${r.err || "ok"})`);
+const apres11 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET11]);
+ok(JSON.stringify(apres11) === JSON.stringify(avant11), "net prévu, net payé, date, moyen, référence, lot et versements : identiques avant et après, rien n'est recalculé");
+r = await modifierNetSi(editeur, NET11, lu11, { commission_recue: 999 });
+ok(r.ok && r.rows.length === 0, "sa règle « ce que j'ai lu » tient : une lecture périmée de la commission ne change aucune ligne");
+// Les deux règles sur la même ligne, dans les deux ordres : aucune ne bloque l'autre.
+r = await payer(editeur, [{ reservation_id: S11, vu: 250 }], await lot(), { note: "N-350" });
+ok(r.ok && (await net(S11)).net_paye === 600, "payer avec « vu 250 » après un changement de commission : accepté, le net payé n'avait pas bougé");
+r = await modifierNetSi(editeur, NET11, await luCom(), { commission_recue: 100, commission_recue_le: "2026-12-01" });
+ok(r.ok && r.rows.length === 1 && (await net(S11)).net_paye === 600, "changer la commission après un paiement : accepté, le net payé reste 600");
+const com11 = await un("select commission_prevue::float8 p, commission_recue::float8 r, commission_recue_le::text le from reservations_nets where id = $1", [NET11]);
+ok(com11.p === 120 && com11.r === 100 && com11.le === "2026-12-01", "nets_payer n'a touché aucune colonne de commission");
+ok(refuse(await annuler(editeur, [S11], L11), "rapproché d'une ligne de banque"), "la garde tient toujours sur le versement rapproché");
+// Un update qui toucherait aussi le net payé reste gardé : la garde ne dépend pas de la présence d'une colonne de commission.
+r = await essaie(editeur, "update reservations_nets set commission_recue = 90, net_paye = 100 where id = $1", [NET11]);
+ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S11)).net_paye === 600, "un update qui baisserait aussi le net payé d'un net rapproché : refusé en entier");
+// Suppression : sans rapprochement validé, la ligne part avec son service, commission comprise.
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R11]);
+ok((await essaie(editeur, "delete from reservations where id = $1", [S11])).ok, "service sans rapprochement validé : supprimé, la garde de suppression ne regarde pas les commissions");
+
 // ---- Module Banque retiré sans le retour de la 236 : les gardes se taisent, les nets s'écrivent toujours ------------------------------------
 await db.exec("begin; alter table banque_rapprochements rename to banque_rapprochements_absente;");
 const sansBanque = await essaie(editeur, "update reservations_nets set net_paye = 50 where reservation_id = $1", [S7]);
