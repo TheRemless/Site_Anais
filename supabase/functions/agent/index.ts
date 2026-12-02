@@ -1373,7 +1373,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // par « beforeunload » avant d'arrêter. La conversation est rendue et l'aperçu dit l'échec : jamais une conversation « occupée » sans fin,
   // et l'écran propose « Relancer » (le message est gardé).
   // Le contrôle du quota juste avant le premier appel au modèle (lot L9) : une place réservée, rendue par la ligne du journal de l'échange.
-  // Refusée (vingt échanges au bord du plafond : un seul passe) : la conversation est rendue, rien n'est journalisé.
+  // Refusée (au bord du plafond, autant d'échanges passent que la place restante contient d'estimations, puis plus aucun) : la conversation
+  // est rendue, rien n'est journalisé.
   const place = await reserverQuota(admin, { org: optionAssistant.organisation, famille: "agent", userId });
   if (!place.ok) {
     if (place.raison === "quota_atteint" && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
