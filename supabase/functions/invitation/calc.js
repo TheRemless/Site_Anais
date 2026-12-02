@@ -12,7 +12,7 @@
 // (client_a_reprendre, migration 45).
 // La fonction n'envoie aucun e-mail : elle ne dépend pas du serveur d'envoi de Supabase. Le lien n'est jamais écrit dans le journal.
 
-export const ACTIONS = ["inviter", "lien_mot_de_passe", "supprimer", "creer_client", "reprendre_client"];
+export const ACTIONS = ["inviter", "lien_mot_de_passe", "supprimer", "annuler_invitation", "creer_client", "reprendre_client"];
 export const LANGUES = ["fr", "en"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/;
@@ -38,7 +38,7 @@ export function lireDemande(demande, { origines = [] } = {}) {
   if (!demande || typeof demande !== "object") return { ok: false, erreur: "demande_invalide" };
   const { action } = demande;
   if (!ACTIONS.includes(action)) return { ok: false, erreur: "action_inconnue" };
-  if (action === "supprimer") {
+  if (action === "supprimer" || action === "annuler_invitation") {
     if (!estUuid(demande.user_id)) return { ok: false, erreur: "personne_invalide" };
     return { ok: true, action, userId: demande.user_id };
   }
@@ -120,3 +120,8 @@ export const finDuLien = (maintenant, heures = HEURES_LIEN) => new Date(maintena
 // fonction refuse avant de créer le moindre compte Auth : une administratrice ne remplit pas le service d'authentification.
 export const INVITATIONS_PAR_JOUR = 50;
 export const invitationsPermises = (dejaEnvoyees) => (Number(dejaEnvoyees) || 0) < INVITATIONS_PAR_JOUR;
+
+// Annuler une invitation (R398-14) : seulement un compte qui ne s'est jamais connecté. Entre l'affichage de la liste et le clic, la
+// personne a pu ouvrir son lien : son compte n'est alors plus une invitation et n'est pas supprimé par ce geste.
+export const annulationPermise = (utilisateurAuth) => !!utilisateurAuth && !utilisateurAuth.last_sign_in_at;
+

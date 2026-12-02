@@ -851,7 +851,8 @@ async function renvoyerInvitation(p, rafraichir) {
 }
 async function annulerInvitation(p, rafraichir) {
   if (!(await confirmer(tr("Annuler l'invitation de {nom} ? Le lien envoyé ne marchera plus et le compte, jamais ouvert, est retiré.", { nom: p.nom || p.email }), tr("Annuler l'invitation"), true, tr("Garder l'invitation")))) return;
-  const r = await invitation({ action: "supprimer", user_id: p.user_id });
+  const r = await invitation({ action: "annuler_invitation", user_id: p.user_id });
+  if (r.erreur === "deja_connecte") return toast(tr("{nom} vient d'ouvrir son lien : ce n'est plus une invitation, rien n'est supprimé. Réglez son compte avec « Gérer l'accès ».", { nom: p.nom || p.email }), true), rafraichir();
   if (r.erreur) return toast(tr(messageInvitation(r.erreur)), true);
   toast(tr("Invitation annulée."));
   rafraichir();

@@ -4,7 +4,7 @@
 // qui ne quitte jamais le serveur, pour créer un compte, rendre un lien de mot de passe ou supprimer un compte.
 // Aucun e-mail n'est envoyé : l'outil montre le lien, Anaïs l'envoie elle-même. Voir calc.js pour les règles.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { accesCoherents, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, memeOrganisation, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
+import { accesCoherents, annulationPermise, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, memeOrganisation, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
 
 const ORIGINES = (Deno.env.get("INVITATION_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -141,7 +141,14 @@ Deno.serve(async (req) => {
     return json({ lien: lien.data.properties.action_link, expire_le });
   }
 
-  // Supprimer un compte.
+  // Annuler une invitation (R398-14) : la suppression ordinaire, seulement si le compte ne s'est jamais connecté (lu dans Auth).
+  if (lu.action === "annuler_invitation") {
+    const { data: u, error: errU } = await admin.auth.admin.getUserById(lu.userId);
+    if (errU || !u?.user) return json({ erreur: "personne_inconnue" }, 404);
+    if (!annulationPermise(u.user)) return json({ erreur: "deja_connecte" }, 409);
+  }
+
+  // Supprimer un compte (ou annuler une invitation, contrôlée ci-dessus).
   const [{ data: cible, error: e1 }, { count, error: e2 }] = await Promise.all([
     admin.from("profils").select("user_id, email, super_admin, actif, organisation_id").eq("user_id", lu.userId).maybeSingle(),
     admin.from("profils").select("user_id", { count: "exact", head: true }).eq("super_admin", true).eq("actif", true).eq("organisation_id", organisation),
@@ -151,6 +158,6 @@ Deno.serve(async (req) => {
   if (!permis.ok) return json({ erreur: permis.erreur }, 400);
   const { error } = await admin.auth.admin.deleteUser(lu.userId);
   if (error) return json({ erreur: "suppression_impossible" }, 500);
-  await noter("delete", cible!.email || "", lu.userId);
+  await noter(lu.action === "annuler_invitation" ? "annuler_invitation" : "delete", cible!.email || "", lu.userId);
   return json({ ok: true });
 });

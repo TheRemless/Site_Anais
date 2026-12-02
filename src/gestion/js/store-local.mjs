@@ -786,7 +786,9 @@ export function creer() {
         if (cible.invite_le && !cible.connecte_le) Object.assign(cible, { invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString() }), sauve();
         return { lien: lienDemo("mot-de-passe"), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString() };
       }
-      if (corps.action === "supprimer") {
+      // Comme annuler_invitation (R398-14) : un compte déjà connecté n'est plus une invitation.
+      if (corps.action === "annuler_invitation" && cible.connecte_le) return { erreur: "deja_connecte" };
+      if (corps.action === "supprimer" || corps.action === "annuler_invitation") {
         if (cible.user_id === utilisateur.user_id) return { erreur: "soi_meme" };
         if (cible.super_admin && data.profils.filter((p) => p.super_admin && p.actif && p.organisation_id === monOrg()).length <= 1) return { erreur: "derniere_administratrice" };
         data.profils = data.profils.filter((p) => p !== cible);

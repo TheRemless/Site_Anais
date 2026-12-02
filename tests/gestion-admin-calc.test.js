@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { refusCreation, codePris, nettoyer, droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
-import { finDuLien, HEURES_LIEN, invitationsPermises, INVITATIONS_PAR_JOUR } from "../supabase/functions/invitation/calc.js";
+import { finDuLien, HEURES_LIEN, invitationsPermises, INVITATIONS_PAR_JOUR, annulationPermise, lireDemande } from "../supabase/functions/invitation/calc.js";
 import { HEURES_LIEN as HEURES_ECRAN, messageLien } from "../src/gestion/js/compte-calc.mjs";
 
 const admin = fs.readFileSync(new URL("../src/gestion/js/views/admin.mjs", import.meta.url), "utf8");
@@ -167,4 +167,14 @@ test("R398-12 : quota de 50 invitations par organisation et par 24 heures, refus
 test("R398-13 : l'erreur du choix d'activité est reliée à chaque bouton radio", () => {
   assert.match(admin, /r\.setAttribute\("aria-describedby", `\$\{choix\.id\}-erreur`\)/);
   assert.match(admin, /r\.removeAttribute\("aria-describedby"\)/);
+});
+
+test("R398-14 : annuler une invitation ne supprime jamais un compte qui s'est connecté", () => {
+  assert.ok(annulationPermise({ last_sign_in_at: null }) && !annulationPermise({ last_sign_in_at: "2026-12-02T08:00:00Z" }) && !annulationPermise(null));
+  const id = "11111111-2222-4333-8444-555555555555";
+  assert.deepEqual(lireDemande({ action: "annuler_invitation", user_id: id }), { ok: true, action: "annuler_invitation", userId: id });
+  assert.equal(lireDemande({ action: "annuler_invitation", user_id: "x" }).ok, false);
+  const fonction = fs.readFileSync(new URL("../supabase/functions/invitation/index.ts", import.meta.url), "utf8");
+  assert.ok(fonction.indexOf("annulationPermise(u.user)") < fonction.indexOf("admin.auth.admin.deleteUser(lu.userId)"), "contrôle avant la suppression");
+  assert.match(admin, /action: "annuler_invitation"/);
 });
