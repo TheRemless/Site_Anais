@@ -215,7 +215,7 @@ test("l'écran : un seul bouton d'envoi, bouton protégé, aucun envoi sans rele
 
 test("le rejeu navigateur couvre chaque constat bloquant de la relecture 449", () => {
   const rejeu = fs.readFileSync("tests/navigateur/point-soir-rejeu.js", "utf8");
-  for (const c of ["R449-01", "R449-02", "R449-03", "R449-04", "R449-06", "R449-07", "R449-17", "R449-20", "R449-21", "R449-22"]) assert.ok(rejeu.includes(c), c);
+  for (const c of ["R449-01", "R449-02", "R449-03", "R449-04", "R449-06", "R449-07", "R449-17", "R449-20", "R449-21", "R449-22", "R449-28", "R449-29"]) assert.ok(rejeu.includes(c), c);
 });
 
 test("la fin de journée n'écrit aucune feuille de plus au site : styles dans un module à part, aucun css ajouté", () => {
@@ -227,9 +227,10 @@ test("la fin de journée n'écrit aucune feuille de plus au site : styles dans u
 
 test("pannes générales : liste fermée de codes, un refus propre à un client n'en est jamais une ; conversation sans numéro : pas de mise à jour de fiche", async () => {
   const vue = lire("views/point-soir.mjs");
-  assert.match(vue, /const PANNES_SURES = new Set\(\["non_configure", "numero_inconnu", "telnyx_refuse", "non_connecte"\]\)/);
-  assert.match(vue, /PANNES_SURES\.has\(e\.code\) \|\| e\.pasEssaye/);
-  assert.match(vue, /S\.incertains\.add\(r\.id\)/);
+  assert.match(vue, /const PANNES_SURES = new Set\(\["non_configure", "numero_inconnu", "telnyx_refuse", "non_connecte", "coexistence_inactive"\]\)/);
+  assert.match(vue, /SORTIES_SANS_ARRET = new Set\(\["image_trop_grande", "image_trop_grosse"\]\)/);
+  assert.match(vue, /PANNES_SURES\.has\(e\.code\) \|\| SORTIES_SANS_ARRET\.has\(e\.code\) \|\| e\.pasEssaye/);
+  assert.match(vue, /voucher_incertain: \{ le: new Date\(\)\.toISOString\(\) \}/, "la trace du voucher incertain est écrite sur la réservation");
   assert.match(vue, /droit && l\.client_id && l\.conversation\.telephone/);
   const { lignesClients } = await calc();
   const [l] = lignesClients([entree({ conversation: { id: "w1", telephone: "" }, ecrit: true, fenetreOuverte: true })]);

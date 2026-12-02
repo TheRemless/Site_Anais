@@ -189,8 +189,23 @@ async function rejeu(quoi = "tout") {
     await w(2500);
     const incertains = [...racine().querySelectorAll(".soir-puce")].filter((b) => /Voucher/.test(b.textContent) && /Maybe sent|Peut-être/.test(b.textContent));
     note("R449-22 le voucher incertain reste « incertain » dans la liste", incertains.length >= 1, `${incertains.length}`);
+    // R449-29 : la trace reste sur la réservation (elle survit à un rechargement), comme pickup_annonce.
+    note("R449-29 trace du voucher incertain écrite sur la réservation", etat.db.reservations.some((r) => r.details && r.details.voucher_incertain));
     note("R449-22 pas de sortie sans l'option pour un résultat incertain", !sortieOuverte);
     etat.store.whatsappEnvoyerVoucher = sauve;
+  }
+  // R449-28 : coexistence_inactive (le numéro n'est pas confirmé) est une panne nette : la sortie par l'appareil est offerte.
+  if (["tout", "coexistence"].includes(quoi)) {
+    const sauve = etat.store.whatsappEnvoyerVoucher;
+    etat.store.whatsappEnvoyerVoucher = async () => ({ erreur: "coexistence_inactive" });
+    const m = await ouvrirRelecture();
+    await attendre(() => !m.querySelector(".soir-envoyer").disabled);
+    m.querySelector(".soir-envoyer").click();
+    await attendre(() => bouton("WhatsApp on this device|WhatsApp sur cet appareil", document) || document.querySelector(".soir-pas-compteur"));
+    note("R449-28 coexistence_inactive : la sortie par l'appareil est offerte", !!bouton("WhatsApp on this device|WhatsApp sur cet appareil", document));
+    etat.store.whatsappEnvoyerVoucher = sauve;
+    document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
+    await w(500);
   }
   return sortie;
 }

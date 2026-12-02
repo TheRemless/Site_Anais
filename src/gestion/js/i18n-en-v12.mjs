@@ -26,6 +26,7 @@ export const EN_V12 = {
   "Peut-être parti : vérifiez dans WhatsApp": "Maybe sent: check in WhatsApp",
   "Préparation des images : {i} sur {n}…": "Preparing the images: {i} of {n}…",
   "Rien n'est reparti : ces {n} envois étaient déjà partis ou annulés.": "Nothing was sent again: these {n} messages had already gone out or were cancelled.",
+  "Agrandir l'image": "Enlarge the image",
   "Rappel": "Reminder",
   "Le message refusé ne part pas par WhatsApp : modifiez-le d'abord.": "The refused message is not sent through WhatsApp: edit it first.",
   "Depuis Gestion (WhatsApp)": "From Gestion (WhatsApp)",

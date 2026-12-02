@@ -13,7 +13,7 @@ import { formatDate } from "../calc.mjs";
 import { ajouterJours, personnesTexte, langueClient, variablesMessage, notePasseport, nomFichierVoucher, numeroVoucher, paiementDuService, controlesVoucher, lienWhatsApp } from "../operations-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { jourLocal, heureLocale, heureMinuteLocale, formatHeure } from "../contexte-org.mjs";
-import { ERREURS_ENVOI, envoiIncertain, nomConversation, motifRefusEnvoi, codeEnvoi } from "../whatsapp-calc.mjs";
+import { ERREURS_ENVOI, envoiIncertain, nomConversation, motifRefusEnvoi, codeEnvoi, aConfirmerEnvoi } from "../whatsapp-calc.mjs";
 import { numeroMasque, voucherIncertain, erreurVoucher } from "../whatsapp-voucher-calc.mjs";
 import { lienWhatsApp as lienConversation } from "../agent-whatsapp-lecture.mjs";
 import { joursDuPoint, pickupsDuPoint, messagePickup, modeleDuPickup, fenetreDepuis, detailsAvecAnnonce, annonceDe, sansReponse, lieuPickup, pointSoirVisible, nomsInterdits, heureNormalisee, lignesClients, envoisCoches, resumeRelecture, fileGuidee, aEcarter, servicesSansHeure, heureProposee, finDeJournee, divergenceAdultes, numeroClient } from "../point-soir-calc.mjs";
@@ -72,6 +72,29 @@ export async function noterAnnonce(r, par) {
   }
   tracesLocales.set(r.id, { le, par: par === "lien" ? "lien" : "incertain" });
   return false;
+}
+
+// Voucher au résultat inconnu : la trace reste sur la réservation (comme pickup_annonce), jamais seulement en mémoire (R449-29).
+async function noterVoucherIncertain(r) {
+  S.incertains.add(r.id);
+  if (!peut("dossiers.ecrire")) return;
+  try {
+    await modifier("reservations", r.id, { details: { ...(courante(r).details || {}), voucher_incertain: { le: new Date().toISOString() } } });
+  } catch {
+    // la trace locale (S.incertains) tient jusqu'au rechargement
+  }
+}
+async function effacerVoucherIncertain(r) {
+  S.incertains.delete(r.id);
+  const d = courante(r).details || {};
+  if (!d.voucher_incertain || !peut("dossiers.ecrire")) return;
+  const details = { ...d };
+  delete details.voucher_incertain;
+  try {
+    await modifier("reservations", r.id, { details });
+  } catch {
+    // sans conséquence : l'envoi noté fait passer le voucher à « envoyé »
+  }
 }
 
 // Remet la trace d'avant (ou l'efface) quand la personne dit « Non, pas envoyé » après avoir ouvert WhatsApp.
@@ -204,7 +227,7 @@ function collecter(jours, demain) {
       ecrit,
       controles: x ? controlesDe(r, c, x) : [],
       adultes: div,
-      voucherIncertain: !!x && S.incertains.has(r.id),
+      voucherIncertain: !!x && (S.incertains.has(r.id) || !!(r.details && r.details.voucher_incertain)),
       renvois: S.renvois.get(r.id) || {},
       lieu: msg && msg.lieu,
     };
@@ -252,7 +275,9 @@ const MOTIF_ECART = () => ({ annule: tr("Ce service a été annulé depuis la re
 
 // Les seuls codes qui disent « le fournisseur ou la configuration est en panne, rien n'est parti » : seuls eux ouvrent la sortie « WhatsApp sur cet appareil »
 // et arrêtent la tournée. Un refus propre à un client (déjà traité, texte refusé, fenêtre, numéro) n'est jamais pris pour une panne générale.
-const PANNES_SURES = new Set(["non_configure", "numero_inconnu", "telnyx_refuse", "non_connecte"]);
+const PANNES_SURES = new Set(["non_configure", "numero_inconnu", "telnyx_refuse", "non_connecte", "coexistence_inactive"]);
+// Une image que le serveur refuse (trop grosse ou trop grande) : la sortie par le téléphone est offerte pour ce voucher, sans arrêter la tournée.
+const SORTIES_SANS_ARRET = new Set(["image_trop_grande", "image_trop_grosse"]);
 
 // Un envoi depuis Gestion (WhatsApp intégré). Rend { ok: true } | { ok: false, code, motif?, incertain?, fenetre? }.
 // La clé d'envoi (x.envoi.cle) est la même à chaque reprise : un second essai ne range jamais deux messages.
@@ -280,15 +305,19 @@ async function envoyerDirect(x, { texte = null, confirmes = null } = {}) {
   const res = await etat.store.whatsappEnvoyerVoucher({ conversation_id: conversation.id, reservation_id: r.id, essai_id: envoi.cle, legende: legendeVoucher(x), numero_confirme: "", montants_confirmes: confirmes || [], fichier });
   if (res && (res.ok || res.demo)) {
     await noterEnvoiClient(r);
+    await effacerVoucherIncertain(r);
     return { ok: true };
   }
   const code = (res && res.erreur) || "inconnu";
   if (code === "fenetre_fermee") return { ok: false, code, fenetre: true };
   if (voucherIncertain(code)) {
     // Résultat inconnu : le voucher est peut-être parti. Il reste « incertain » dans la liste (jamais « Prêt ») jusqu'à « Renvoyer quand même ».
-    S.incertains.add(r.id);
+    await noterVoucherIncertain(r);
     return { ok: false, code, incertain: true, motif: tr(erreurVoucher(code)) };
   }
+  // Un prix de vente qui est aussi le net d'un autre service : « Envoyer quand même » pour cette légende telle quelle (le serveur la revérifie).
+  const question = aConfirmerEnvoi(res, legendeVoucher(x));
+  if (question) return { ok: false, code, motif: tr(question.texte, question.vars), confirmer: question.renvoi };
   return { ok: false, code, motif: tr(erreurVoucher(code, { aVerifier: !!(res && res.a_verifier) })) };
 }
 
@@ -334,18 +363,18 @@ function relecture(lignes, maj) {
     const edition = li.querySelector(".soir-edition");
     if (edition) edition.hidden = !(e.etat === "echec" && e.editable);
     li.querySelector(".soir-confirmer")?.remove();
-    if (e.etat === "echec" && e.confirmer && edition) {
+    if (e.etat === "echec" && e.confirmer && (edition || x.envoi.genre === "voucher")) {
       const encore = h("button", { class: "secondaire petit soir-confirmer", type: "button" }, tr("Envoyer quand même"));
-      edition.addEventListener("input", () => (encore.hidden = edition.value.trim() !== e.refuse));
+      if (edition) edition.addEventListener("input", () => (encore.hidden = edition.value.trim() !== e.refuse));
       encore.addEventListener("click", async () => {
-        if (edition.value.trim() !== e.refuse) return;
+        if (edition && edition.value.trim() !== e.refuse) return;
         encore.disabled = true;
         const res = await envoyerDirect(x, { texte: e.refuse, confirmes: e.confirmer }).catch((err) => ({ ok: false, motif: err.message }));
         etatDe.set(x.envoi.cle, res.ok ? { etat: "ok" } : { etat: "echec", motif: res.motif, editable: res.editable, confirmer: res.confirmer, refuse: e.refuse });
         afficherEtat(x);
         maj();
       });
-      edition.after(encore);
+      (edition || li.querySelector(".soir-etat")).after(encore);
     }
   };
 
@@ -375,7 +404,11 @@ function relecture(lignes, maj) {
     if (vignette) {
       nbImages++;
       chaine = chaine.then(() => (progressionImages.textContent = tr("Préparation des images : {i} sur {n}…", { i: Math.min(++faitesImages, nbImages), n: nbImages }), fichierDe(x))).then(
-        (f) => vignette.replaceChildren(h("img", { class: "soir-vignette-img", src: URL.createObjectURL(f), alt: tr("Image du voucher") })),
+        (f) => {
+          const adresse = URL.createObjectURL(f);
+          // Un tap ouvre l'image en grand : heure, lieu et personnes se lisent avant d'envoyer.
+          vignette.replaceChildren(h("button", { class: "soir-vignette-bouton", type: "button", "aria-label": tr("Agrandir l'image"), onclick: () => modal(tr("Image du voucher"), h("div", { class: "modal-corps" }, h("img", { class: "soir-image-grande", src: adresse, alt: tr("Image du voucher") })), { large: true, protege: false }) }, h("img", { class: "soir-vignette-img", src: adresse, alt: tr("Image du voucher") })));
+        },
         () => vignette.replaceChildren(h("p", { class: "aide" }, tr("L'image n'a pas pu être fabriquée.")))
       );
     }
@@ -445,7 +478,7 @@ function relecture(lignes, maj) {
       afficherEtat(x);
       const edition = lignesDom.get(x.envoi.cle).querySelector(".soir-edition");
       const res = await envoyerDirect(x, { texte: edition && !edition.hidden ? edition.value.trim() : null }).catch((err) => ({ ok: false, code: "inconnu", motif: err.message }));
-      if (res.ok) (S.incertains.delete(x.service.reservation.id), etatDe.set(x.envoi.cle, { etat: "ok", via: "direct" }));
+      if (res.ok) (etatDe.set(x.envoi.cle, { etat: "ok", via: "direct" }));
       else if (res.fenetre) etatDe.set(x.envoi.cle, { etat: "guide" });
       else etatDe.set(x.envoi.cle, { etat: res.incertain ? "incertain" : "echec", motif: res.motif, editable: res.editable, confirmer: res.confirmer, refuse: res.editable ? (edition && !edition.hidden ? edition.value.trim() : x.envoi.texte) : null, code: res.code });
       // Le fournisseur refuse ou ne répond pas : inutile d'insister sur les autres, la sortie « WhatsApp sur cet appareil » est offerte aussitôt.
@@ -471,7 +504,7 @@ function relecture(lignes, maj) {
       // incertain (vérifier dans WhatsApp d'abord) ni pour un texte refusé (le lien ne passe par aucun contrôle).
       const guidables = echecs.filter((x) => {
         const e = etatDe.get(x.envoi.cle);
-        return !e.editable && (PANNES_SURES.has(e.code) || e.pasEssaye);
+        return !e.editable && (PANNES_SURES.has(e.code) || SORTIES_SANS_ARRET.has(e.code) || e.pasEssaye);
       });
       if (guidables.length && !barre.querySelector(".soir-guider")) {
         barre.append(h("button", { class: "secondaire soir-guider", type: "button", onclick: () => {
@@ -490,13 +523,13 @@ function relecture(lignes, maj) {
   const garde = (e) => {
     if (!enCours) return;
     if (e.type === "keydown" && e.key !== "Escape") return;
-    if (e.type === "click" && !(e.target.closest && (e.target.closest(".modal-tete .bouton-icone") || (e.target.classList && e.target.classList.contains("modal-fond"))))) return;
+    if (e.type !== "keydown" && !(e.target.closest && (e.target.closest(".modal-tete .bouton-icone") || (e.target.classList && e.target.classList.contains("modal-fond"))))) return;
     e.stopPropagation();
     e.preventDefault();
   };
-  document.addEventListener("keydown", garde, true);
-  document.addEventListener("click", garde, true);
-  ferme = modal(tr("Relire avant d'envoyer"), corps, { large: true, protege: false, ferme: () => (document.removeEventListener("keydown", garde, true), document.removeEventListener("click", garde, true), maj()) });
+  const gestes = ["keydown", "click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend"];
+  for (const g of gestes) document.addEventListener(g, garde, true);
+  ferme = modal(tr("Relire avant d'envoyer"), corps, { large: true, protege: false, ferme: () => (gestes.forEach((g) => document.removeEventListener(g, garde, true)), maj()) });
 }
 
 // La file guidée sans l'option WhatsApp (ou fenêtre fermée) : un pas par client. Un tap ouvre WhatsApp avec le message prêt ; au retour dans
@@ -540,6 +573,7 @@ async function fileClients(corps, pas, { etatDe, fin, maj, fermer }) {
       if (ok) {
         faits.add(x.envoi.cle);
         effacerRenvoi(x);
+        if (x.envoi.genre === "voucher") effacerVoucherIncertain(x.service.reservation);
         etatDe.set(x.envoi.cle, { etat: "ok", via: "guide" });
       }
     };

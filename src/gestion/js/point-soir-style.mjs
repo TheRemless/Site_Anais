@@ -93,4 +93,6 @@ export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à pa
 .soir-question p { margin: 0 0 8px; }
 .soir-plus-tard { margin-top: 16px; }
 .soir-plus-tard summary { min-height: var(--cible); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.soir-vignette-bouton { display: block; padding: 0; min-height: var(--cible); background: transparent; border: 0; cursor: zoom-in; }
+.soir-image-grande { display: block; width: 100%; height: auto; }
 `;
