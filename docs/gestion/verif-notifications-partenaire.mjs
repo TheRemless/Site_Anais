@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-notifications-partenaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,21 +29,21 @@ const MIG = "migration-123-notifications-partenaire.sql";
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const db = new PGlite();
 await db.exec(harnais);
-// Les abonnements des téléphones (migration 17, avant la numérotation que rejouent les contrôles).
-await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql") + lire("migration-17-rappels.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+// Les abonnements des téléphones (migration 17) arrivent avec les autres, par le chargeur partagé.
+await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-119-corriger-commission.sql"), "la migration 123 passe après la 119, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 }
 async function commeRole(role, sql, params = []) {
   await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub', '', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
 }
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 

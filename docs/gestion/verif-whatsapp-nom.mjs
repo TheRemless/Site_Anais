@@ -6,6 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-nom.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,7 +30,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 ok(migrations.indexOf("migration-70-whatsapp-nom.sql") > migrations.indexOf("migration-69-ia-tous-contacts.sql"), "la migration 70 passe après la 69, sur une base vide");
 

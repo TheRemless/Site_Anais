@@ -8,6 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-fuites-organisations.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
@@ -39,11 +40,11 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 // Les migrations d'avant la 156 d'abord ; les suivantes (157 et plus, venues d'autres PR) sont jouées juste après la 156, dans l'ordre de mise en ligne.
 const num = (f) => parseInt(f.split("-")[1]);
 ok(migrations.includes(MIG), "la migration 156 passe avec les autres, sur une base vide");
-for (const f of migrations.filter((f) => num(f) < 156)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).avant) await db.exec(lire(f));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ent = {};
@@ -134,7 +135,7 @@ await db.exec(lire(MIG));
 ok(true, "la migration 156 passe");
 await db.exec(lire(MIG));
 ok(true, "… et se rejoue sans erreur");
-for (const f of migrations.filter((f) => num(f) > 156)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).apres) await db.exec(lire(f));
 ok(true, "les migrations suivantes passent après la 156");
 
 console.log("== recalculer_dossier : déclencheurs seulement ==");

@@ -23,7 +23,7 @@ import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
 import { salairesLocaux, salairesDemo } from "./salaires-local.mjs";
 import { memoireAllumee } from "./agent-memoire.mjs";
-import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
+import { whatsappDemo, conversationJade, numeroDemo } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
 // Vocal de la démonstration (WA-23) : deux secondes de son fabriquées en WAV, sans fichier ni réseau.
 let vocalDemoUrl = null;
@@ -214,6 +214,10 @@ export function creer() {
       Object.assign(data, wa);
       data.taches = [...(data.taches || []).filter((t) => !String(t.titre || "").startsWith("WhatsApp, ")), ...tachesWa];
     }
+    // Numéro de la démo (lot L10) : une démo enregistrée avant le lot a ses conversations mais aucun numéro ; sans lui, la boîte et le
+    // menu WhatsApp disparaissent (mise en ligne du 02.12.2026). Posé une fois, comme les conversations.
+    const sansNumero = !AGENCE && !sansWhatsApp && !data.whatsapp_comptes;
+    if (sansNumero) Object.assign(data, numeroDemo({ entites: data.entites, uid, organisation: ORG_DEMO }));
     for (const t of TABLES_WHATSAPP_DEMO) data[t] = data[t] || [];
     // Jade, travel planner (PR A du 21.11.2026) : ajoutée une fois aussi à une démo déjà enregistrée.
     const sansJade = !AGENCE && !data.demo_jade;
@@ -302,7 +306,7 @@ export function creer() {
         Object.assign(data, salairesDemo({ entiteId: entP.id, organisationId: entP.organisation_id || null, devise: r.devise, uid, aujourdhui: aujourdhui(), reglages: r }));
       }
     }
-    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires) sauve();
+    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.

@@ -4,6 +4,7 @@
 //   cp <repo>/docs/gestion/verif-sites.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-sites.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -32,11 +33,11 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
 const num = (f) => parseInt(f.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => num(a) - num(b));
+const migrations = migrationsDuDepot();
 const M159 = "migration-159-sites.sql";
 ok(migrations.includes(M159), "la migration 159 est dans le dossier");
 // Une base qui a déjà servi : une demande d'une page du carnet et une du site Secret existent avant la 159.
-for (const f of migrations.filter((f) => num(f) < 159)) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of autour(migrations, M159).avant) await db.exec(fs.readFileSync(W + f, "utf8"));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ZWALD = "00000000-0000-0000-0000-00000000a000";
 const ent = {};
@@ -46,7 +47,7 @@ const dCarnet = (await demande("https://www.zwaldtravelplanner.com/carnet/koh-sa
 const dSite = (await demande("https://secrettravelandtour.com/tours/4-islands/")).id;
 // Secret n'a pas encore de ligne de réglages : la reprise la crée pour y écrire site_url.
 await db.exec(`delete from reglages where entite_id = '${ent.secret}'`);
-for (const f of migrations.filter((f) => num(f) >= 159)) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of [M159, ...autour(migrations, M159).apres]) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec(fs.readFileSync(W + M159, "utf8"));
 ok(true, "la migration 159 se rejoue sans erreur");
 // Droits des tables comme sur Supabase, puis les « revoke » et « grant » de la 159 rejoués (la migration referme elle-même sa table).

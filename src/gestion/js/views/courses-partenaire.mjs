@@ -6,7 +6,8 @@ import { etat } from "../etat.mjs";
 import { h, vider, icone } from "../ui.mjs";
 import { aujourdhui } from "../calc.mjs";
 import { situation, activer, desactiver, essai } from "../rappels.mjs";
-import { TH, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCourse, lireMontant, erreurMontant, verrouillee, resteDu, posee_par_equipe, suivreRetour, reglerDestinataire } from "../courses-partenaire-calc.mjs";
+import { enThai, langueActive } from "../i18n.mjs";
+import { T as TH, uniteMonnaie, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCourse, lireMontant, erreurMontant, verrouillee, resteDu, posee_par_equipe, suivreRetour, reglerDestinataire } from "../courses-partenaire-calc.mjs";
 
 const telLien = (t) => `tel:${String(t || "").replace(/[^\d+]/g, "")}`;
 
@@ -62,7 +63,7 @@ export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null })
         h(
           "form",
           { class: "cp-form", onsubmit: envoyer, novalidate: true },
-          h("label", { for: `cp-${c.id}`, class: "cp-libelle" }, `${TH.commission} (${devise === "THB" ? "บาท" : devise})`),
+          h("label", { for: `cp-${c.id}`, class: "cp-libelle" }, `${TH.commission} (${uniteMonnaie(devise)})`),
           h("div", { class: "cp-saisie" }, champ, bouton),
           payee ? h("p", { class: "cp-payee" }, payee) : null,
           msg
@@ -205,7 +206,7 @@ export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null })
 
   const racine = h(
     "div",
-    { class: "coque-partenaire", lang: "th", "data-titre": TH.titre },
+    { class: "coque-partenaire", lang: enThai() ? "th" : langueActive(), "data-titre": TH.titre },
     h("header", { class: "cp-barre" }, h("div", { class: "cp-qui" }, h("strong", null, acces.contact || acces.partenaire), h("span", null, acces.entreprise)), boutonMenu, menu),
     h(
       "main",

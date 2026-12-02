@@ -89,7 +89,7 @@ test("plus de test de mode pour afficher un écran du menu ou du site ; « Colle
 
 test("le menu se refait quand un module s'allume ou s'éteint, sans recharger la page", () => {
   const app = fs.readFileSync("src/gestion/js/app.mjs", "utf8");
-  assert.match(app, /const cle = `\$\{etat\.entiteId\}\|\$\{roleActif\(\)\}\|\$\{etat\.session\.id\}\|\$\{langueActive\(\)\}\|\$\{MODULES\.filter\(\(m\) => moduleActif\(m\.id\)\)/);
+  assert.match(app, /const cle = `\$\{etat\.entiteId\}\|\$\{roleActif\(\)\}\|\$\{etat\.session\.id\}\|\$\{langueChoisie\(\)\}\|\$\{MODULES\.filter\(\(m\) => moduleActif\(m\.id\)\)/);
 });
 
 test("agence cliente (19.11.2026) : Trajets et règles masqués au départ, fiduciaire hors du menu tant qu'elle est éteinte", async () => {

@@ -262,4 +262,18 @@ export const EN_BANQUE = {
   "Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.": "No service with an expected amount. Note it in the booking, then come back here.",
   "{n} déjà rapprochés ce mois": "{n} already matched this month",
   "Lecture des paiements impossible : {message}": "Payments could not be read: {message}",
+  // Devises (02.12.2026)
+  "reçu {montant}": "received {montant}",
+  "Montrer la fiche dans une autre devise que le compte": "Show the record in another currency than the account",
+  "Montrer les {n} fiches dans une autre devise que le compte": "Show the {n} records in another currency than the account",
+  "autre devise que le compte": "other currency than the account",
+  "La fiche proposée est dans une autre devise que le compte : refusez cette proposition, puis expliquez le mouvement autrement.": "The proposed record is in another currency than the account: decline this suggestion, then explain the transaction another way.",
+  // Migration 216
+  "Remboursement d'un partenaire, à reverser au client": "Partner refund, to pass on to the client",
+  "Remboursement fait à un client": "Refund paid to a client",
+  "Retrait de l'associée": "Co-owner's withdrawal",
+  "Un remboursement client vise un remboursement noté dans le dossier": "A client refund must point to a refund recorded in the booking",
+  "Prêt de l'associée": "Co-owner's loan",
+  "Remboursement du prêt de l'associée": "Repayment of the co-owner's loan",
+  "Virement reçu par erreur ou renvoyé": "Transfer received by mistake, or sent back",
 };

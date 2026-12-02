@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-message-nuit.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,11 +30,10 @@ const TEXTE = "🌴 Hello and thank you for contacting us !\n\nOur team is curre
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.at(-1) === "migration-132-whatsapp-message-nuit.sql" || migrations.includes("migration-132-whatsapp-message-nuit.sql"), "la migration 132 passe après les autres");
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire("migration-132-whatsapp-message-nuit.sql"));
-await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
+// Sa migration rejouée à sa place (« se rejoue sans erreur »), jamais après les suivantes, qu'elle déferait (PR 420).
+for (const f of avecRejeu(migrations, "migration-132-whatsapp-message-nuit.sql", "migration-134-whatsapp-nuit-nouveaux.sql")) await db.exec(lire(f));
 ok(true, "la migration 132 se rejoue sans erreur");
 
 async function essaie(userId, sql, params) {

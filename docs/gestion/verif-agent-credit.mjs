@@ -5,6 +5,7 @@
 //   cp <repo>/docs/gestion/verif-agent-credit.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-agent-credit.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -26,10 +27,9 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(fs.readFileSync(W + f, "utf8"));
-ok(migrations.includes("migration-54-agent-credit-apprentissages.sql"), "la migration 54 est appliquée, après les autres");
-await db.exec(fs.readFileSync(W + "migration-54-agent-credit-apprentissages.sql", "utf8"));
+const migrations = migrationsDuDepot();
+for (const f of avecRejeu(migrations, "migration-54-agent-credit-apprentissages.sql")) await db.exec(fs.readFileSync(W + f, "utf8"));
+ok(migrations.includes("migration-54-agent-credit-apprentissages.sql"), "la migration 54 est appliquée avec les autres, dans l'ordre des numéros");
 ok(true, "la migration 54 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -57,7 +57,7 @@ const b0 = await un("select plafond_mois_usd, seuil_alerte_pct from assistant_bu
 ok(Number(b0.plafond_mois_usd) === 50 && b0.seuil_alerte_pct === 80, "plafond de 50 $ et alerte à 80 % par défaut");
 ok(!(await comme("anais", "select * from assistant_budget")).ok, "la table du plafond ne se lit pas directement");
 ok(!(await comme("anais", "select * from assistant_alertes")).ok, "le verrou des alertes ne se lit pas depuis l'outil");
-await essaie("postgres", null, `insert into assistant_journal (user_id, entite_id, usage, statut, cout_estime_usd) values ('${U.nani}', '${ent.secret}', 'agent', 'ok', 12.5), ('${U.ztp}', '${ent.ztp}', 'lire', 'ok', 0.5)`);
+exige(await essaie("postgres", null, `insert into assistant_journal (user_id, entite_id, usage, statut, cout_estime_usd) values ('${U.nani}', '${ent.secret}', 'agent', 'ok', 12.5), ('${U.ztp}', '${ent.ztp}', 'lire', 'ok', 0.5)`), "ligne 61 : \"postgres\", null, `insert into assistant_journal (user_id, entite_id, usage, statut, cout_", true);
 const etatAnais = (await comme("anais", "select assistant_budget_etat() e")).rows[0].e;
 ok(etatAnais && Number(etatAnais.cout_mois) === 13 && Number(etatAnais.plafond) === 50 && etatAnais.peut_regler === false, "une administratrice lit la dépense du mois de tout l'assistant, sans pouvoir régler");
 ok((await comme("nani", "select assistant_budget_etat() e")).rows[0].e === null, "l'assistante ne lit pas la dépense");

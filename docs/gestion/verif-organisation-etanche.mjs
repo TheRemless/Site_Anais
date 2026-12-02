@@ -7,6 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ [GESTION_SQL_EXTRA=<dossier des migrations 174 et 186>] node verif-organisation-etanche.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const X = process.env.GESTION_SQL_EXTRA || "";
 let echecs = 0, nok = 0;
@@ -30,8 +31,9 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (d, f) => fs.readFileSync(d + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const num = (n) => parseInt(n.split("-")[1]);
-let fichiers = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).map((n) => [W, n]);
-if (X) fichiers = fichiers.concat(fs.readdirSync(X).filter((n) => /^migration-\d+-.*\.sql$/.test(n)).map((n) => [X, n]));
+// Toutes les migrations du dépôt (chargeur partagé), plus celles d'une autre branche quand GESTION_SQL_EXTRA est donné.
+let fichiers = migrationsDuDepot(W).map((n) => [W, n]);
+if (X) fichiers = fichiers.concat(migrationsDuDepot(X).map((n) => [X, n]));
 fichiers.sort((a, b) => num(a[1]) - num(b[1]));
 const db = new PGlite();
 await db.exec(harnais);
@@ -95,7 +97,7 @@ const comme = async (qui, sql, params = []) => {
   await db.query("select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)", [sub, role ? JSON.stringify({ role, ...(sub ? { sub } : {}) }) : ""]);
   if (enTransaction) await db.exec("savepoint appel");
   if (role) await db.exec(`set role ${role}`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { if (enTransaction) await db.exec("rollback to savepoint appel"); return { ok: false, err: e.message }; }
   finally { await db.exec("reset role"); await db.query("select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false)"); }
 };
@@ -254,7 +256,8 @@ ok(lbl("org", await comme("adminB", "select organisation_de($1::uuid)::text v", 
 // La 160 refuse de passer sans la 157 (base où la 157 n'est pas encore jouée).
 const db2 = new PGlite();
 await db2.exec(harnais); await db2.exec(lire(W, "schema.sql") + lire(W, "donnees-ztp-depart.sql"));
-for (const [d, f] of fichiers.filter(([, f]) => num(f) < 157)) await db2.exec(lire(d, f));
+const AVANT157 = new Set(autour(migrationsDuDepot(W), "migration-157-contexte-organisation.sql").avant);
+for (const [d, f] of fichiers.filter(([dd, ff]) => dd === W && AVANT157.has(ff))) await db2.exec(lire(d, f));
 let sans157 = ""; try { await db2.exec(MIG160); } catch (e) { sans157 = e.message; }
 ok(/157/.test(sans157), "sans la 157, la 160 est refusée (« Appliquer d'abord la migration 157 »)");
 ok(!(await db.query("select has_function_privilege('authenticated', 'organisation_visible(uuid)', 'execute') a, has_function_privilege('anon', 'organisation_visible(uuid)', 'execute') b, has_function_privilege('service_role', 'organisation_visible(uuid)', 'execute') c")).rows.some((r) => r.a || r.b || r.c), "organisation_visible n'est appelable par aucun rôle de l'API");

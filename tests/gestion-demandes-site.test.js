@@ -388,7 +388,9 @@ test("demande-site : notification dans la langue de la personne", () => {
   assert.deepEqual(notification(l, AJD, "Ride Co", { langue: "en" }), { titre: "New request Ride Co", corps: "4 Islands (Join-in longtail), 2 adults, 1 child, Wednesday 18", tag: "demande-site-secret" });
   assert.equal(notification({ ...l, date_service: "2026-11-17" }, AJD, "", { langue: "en" }).corps.endsWith("tomorrow"), true);
   assert.equal(notification(l, AJD, "", { langue: "en" }).titre, "New website request");
-  assert.equal(notification(l, AJD, "Ride Co", { langue: "th" }).titre, "Nouvelle demande Ride Co", "une langue sans texte : le français");
+  // Lot L16 (R421-04) : une langue choisie sans texte (le thaï) lit l'anglais, comme son interface ; sans langue, le français.
+  assert.equal(notification(l, AJD, "Ride Co", { langue: "th" }).titre, "New request Ride Co", "une langue sans texte : l'anglais");
+  assert.equal(notification(l, AJD, "Ride Co", { langue: null }).titre, "Nouvelle demande Ride Co", "sans langue : le français");
   assert.match(notification({ ...l, date_service: "2027-01-05" }, AJD, "", { langue: "en" }).corps, /Tuesday 5 January$/);
   const src = fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8");
   assert.match(src, /select\("user_id, actif, super_admin, langue"\)\.eq\("organisation_id", organisation\)/, "la langue est lue avec le profil, dans l'organisation du site");

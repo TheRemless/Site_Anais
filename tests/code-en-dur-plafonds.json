@@ -405,7 +405,7 @@
    "THB": 1
   },
   "src/gestion/js/views/courses-partenaire.mjs": {
-   "THB": 2
+   "THB": 1
   },
   "src/gestion/js/views/demande.mjs": {
    "THB": 1
@@ -749,9 +749,6 @@
   "src/gestion/js/views/course-libre.mjs": {
    "attribut hors tr()": 1
   },
-  "src/gestion/js/views/courses-partenaire.mjs": {
-   "texte hors tr()": 1
-  },
   "src/gestion/js/views/demande.mjs": {
    "ternaire de langue": 2,
    "attribut hors tr()": 2
@@ -905,6 +902,9 @@
    "docs/gestion/migration-233-whatsapp-comptes.sql": {
     "slug en SQL": 2,
     "slug écrit": 4
+   },
+   "docs/gestion/migration-237-langue-thai.sql": {
+    "slug écrit": 1
    }
   },
   "G4": {},

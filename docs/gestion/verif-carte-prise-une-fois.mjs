@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-carte-prise-une-fois.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,13 +30,13 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-119-corriger-commission.sql"), "la migration 120 passe après la 119, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 }
@@ -75,7 +76,7 @@ ok((await prendre("nani", C)) === false, "une carte validée ne se reprend jamai
 await rendre("nani", C);
 ok((await un("select statut from agent_cartes where id = $1", [C])).statut === "validee", "rendre une carte validée ne change rien");
 const E = await carte("autre", convA);
-await essaie(u.autre, "update agent_cartes set statut = 'ecartee' where id = $1", [E]);
+exige(await essaie(u.autre, "update agent_cartes set statut = 'ecartee' where id = $1", [E]), "ligne 79 : u.autre, \"update agent_cartes set statut = 'ecartee' where id = $1\", [E]", true);
 ok((await prendre("autre", E)) === false, "une carte écartée ne se prend pas");
 
 // ---- Droits ----------------------------------------------------------------------------------------------------------------------------

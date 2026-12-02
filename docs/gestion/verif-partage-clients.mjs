@@ -8,6 +8,7 @@
 //   cp <repo>/docs/gestion/verif-partage-clients.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-partage-clients.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -31,8 +32,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-const avant46 = migrations.filter((f) => parseInt(f.split("-")[1]) < 46);
+const migrations = migrationsDuDepot();
+const M46 = "migration-46-partage-clients.sql";
+const avant46 = autour(migrations, M46).avant;
 for (const f of avant46) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const Z = (await un("select id from entites where slug = 'ztp'")).id;
@@ -49,6 +51,10 @@ await db.query("insert into dossiers (entite_id, ref, client_id) values ($1, 'ST
 await db.exec(lire("migration-46-partage-clients.sql"));
 await db.exec(lire("migration-46-partage-clients.sql"));
 ok(true, "la migration 46 s'applique sur une base qui a servi, et se rejoue");
+// Puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite vérifie la base telle qu'elle est aujourd'hui.
+const apres46 = autour(migrations, M46).apres;
+for (const f of apres46) await db.exec(lire(f));
+ok(apres46.at(-1) === migrations.at(-1), `puis les ${apres46.length} migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 // Droits des tables comme sur Supabase, puis les « revoke » et « grant » des migrations 42 et 46 rejoués.
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 for (const f of ["migration-42-organisations.sql", "migration-46-partage-clients.sql"])
@@ -56,7 +62,9 @@ for (const f of ["migration-42-organisations.sql", "migration-46-partage-clients
 
 console.log("== Réglage de Zwald ==");
 const partages = (await db.query("select s.slug || '>' || c.slug as p from partages_clients x join entites s on s.id = x.source_id join entites c on c.id = x.cible_id order by 1")).rows.map((r) => r.p);
-ok(partages.join() === "ztp>secret,ztp>taxi", "ZTP partage ses clients avec Secret et Taxi, et rien d'autre : " + partages.join());
+// Migration 63 (demande de Jérémy du 20.11.2026, « on va partager la base client entre taxi et secret ») : Secret et Taxi se partagent leurs
+// fiches dans les deux sens ; ZTP partage toujours à sens unique.
+ok(partages.join() === "secret>taxi,taxi>secret,ztp>secret,ztp>taxi", "ZTP partage ses clients avec Secret et Taxi, Secret et Taxi entre eux (migration 63), rien d'autre : " + partages.join());
 ok((await un("select count(*)::int n from dossiers where ref = 'ST-ANCIEN'")).n === 1, "les dossiers d'avant gardent leur client");
 const fk = (await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conrelid = 'dossiers'::regclass and contype = 'f' and pg_get_constraintdef(oid) like '%clients%'")).rows.map((r) => r.d);
 ok(fk.length === 1 && /FOREIGN KEY \(client_id\) REFERENCES clients\(id\) ON DELETE RESTRICT/.test(fk[0]), "une seule clé vers les clients, sur l'identifiant, on delete restrict");
@@ -145,7 +153,7 @@ ok((await essaie(ztpSeul, "select * from dossiers where entite_id <> $1", [Z])).
 const inverse = await dossier(anais, Z, secretClient);
 ok(!inverse.ok && /ne partage pas/.test(inverse.err), "même l'administration ne met pas une fiche Secret dans un dossier ZTP");
 ok(!(await dossier(anais, Z, taxiClient)).ok, "ni une fiche Taxi");
-ok(!(await dossier(anais, T, secretClient)).ok, "ni une fiche Secret dans un dossier Taxi (pas de partage Secret vers Taxi)");
+ok((await dossier(anais, T, secretClient)).ok, "une fiche Secret entre dans un dossier Taxi (partage réciproque Secret et Taxi, migration 63)");
 let sansConnexion = true;
 try { await db.query("insert into dossiers (entite_id, ref, client_id) values ($1, 'X-SQL', $2)", [Z, secretClient]); } catch { sansConnexion = false; }
 ok(!sansConnexion, "même sans connexion (éditeur SQL), le sens inverse est refusé");
@@ -185,7 +193,7 @@ ok(restaure.ok && (await un("select client_id from dossiers where id = $1", [aRe
 await db.query("insert into partages_clients (source_id, cible_id) values ($1, $2)", [Z, S]);
 const seulEnCorbeille = await nouveau(anais, S, "Corbeille");
 const dC = (await dossier(anais, S, seulEnCorbeille)).rows[0].id;
-await essaie(anais, "delete from dossiers where id = $1", [dC]);
+exige(await essaie(anais, "delete from dossiers where id = $1", [dC]), "ligne 189 : anais, \"delete from dossiers where id = $1\", [dC]", true);
 const deplace = await essaie(anais, "update clients set entite_id = $2 where id = $1", [seulEnCorbeille, Z]);
 ok(!deplace.ok, "une fiche dont le seul dossier est dans la corbeille ne change pas d'entreprise (la restauration recréerait un lien sans partage)");
 const faux = await essaie(mook, "insert into dossiers (id, entite_id, ref, client_id) values (gen_random_uuid(), $1, 'X-FAUX', $2)", [S, ztp]);
@@ -200,7 +208,27 @@ let entreOrg = true;
 try { await db.query("insert into partages_clients (source_id, cible_id) values ($1, $2)", [B, S]); } catch { entreOrg = false; }
 ok(!entreOrg, "même sans connexion, deux organisations ne partagent rien");
 ok(!(await dossier(anais, S, clientB)).ok, "un client d'une autre organisation n'entre dans aucun dossier");
-ok((await essaie(anais, "select * from partages_clients")).rows.length === 2, "Anaïs ne voit que les partages de son organisation");
+ok((await essaie(anais, "select * from partages_clients")).rows.length === 4, "Anaïs ne voit que les partages de son organisation (les quatre de Zwald depuis la migration 63)");
+// Défense en profondeur de fusionner_clients (trou de couverture R420-T2) : même si un partage et un accès entre deux organisations
+// existaient en base (posés ici à la main, déclencheurs coupés, ce que l'outil interdit), la fusion d'une fiche de l'autre organisation reste
+// refusée par le contrôle d'organisation de la fonction.
+{
+  const garde = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Jane', 'Gardee') returning id", [S])).id;
+  await db.exec("alter table partages_clients disable trigger user; alter table membres disable trigger user;");
+  exige({ ok: (await db.query("insert into partages_clients (source_id, cible_id, organisation_id) values ($1, $2, $3)", [S, B, ZWALD])).affectedRows === 1 }, "partage posé à la main");
+  const roleB = (await un("insert into roles (entite_id, nom, portee, permissions) values ($1, 'Admin posé', 'toute', $2) returning id", [B, ["clients.lire", "clients.ecrire", "clients.fusionner", "clients.supprimer", "dossiers.lire", "dossiers.ecrire", "reglages.ecrire"]])).id;
+  exige({ ok: (await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [anais, B, roleB])).affectedRows === 1 }, "accès posé à la main");
+  await db.exec("alter table partages_clients enable trigger user; alter table membres enable trigger user;");
+  const r = await essaie(anais, "select fusionner_clients($1, $2)", [garde, clientB]);
+  ok(!r.ok && (await un("select count(*)::int n from clients where id = $1", [clientB])).n === 1, `fusion entre deux organisations refusée même avec partage et accès posés à la main (${r.err || "acceptée !"})`);
+  // Le refus vient d'abord de a_permission (un accès à une autre organisation ne compte pas) : la ligne d'organisation de la fonction est une
+  // seconde barrière qu'aucun appel n'atteint. Elle est donc gardée par son texte : la retirer fait échouer ce point.
+  const corps = (await un("select pg_get_functiondef('fusionner_clients(uuid,uuid)'::regprocedure) d")).d;
+  ok(corps.includes("organisation_de(g.entite_id) = mon_organisation()") && corps.includes("organisation_de(a.entite_id) = mon_organisation()"), "fusionner_clients garde son contrôle d'organisation sur les deux fiches (seconde barrière)");
+  await db.query("delete from membres where user_id = $1 and entite_id = $2", [anais, B]);
+  await db.query("delete from partages_clients where source_id = $1 and cible_id = $2", [S, B]);
+  await db.query("delete from clients where id = $1", [garde]);
+}
 
 console.log("== Doublons d'avant le partage : rattacher la fiche Secret à la fiche ZTP ==");
 const nS = (await un("select count(*)::int n from clients where entite_id = $1", [S])).n;
@@ -234,7 +262,7 @@ let retourBloque = false;
 try { await db.exec(lire("retour-46-partage-clients.sql")); } catch (e) { retourBloque = /Retour impossible/.test(e.message); }
 ok(retourBloque, "le retour refuse tant que des dossiers utilisent une fiche d'une autre entreprise");
 await db.exec("rollback;").catch(() => {});
-ok((await un("select count(*)::int n from partages_clients")).n === 2, "et ne touche à rien");
+ok((await un("select count(*)::int n from partages_clients")).n === 4, "et ne touche à rien (les quatre partages de Zwald depuis la migration 63)");
 await db.exec("delete from dossiers d using clients c where c.id = d.client_id and c.entite_id <> d.entite_id");
 await db.exec(lire("retour-46-partage-clients.sql"));
 const fk2 = (await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conrelid = 'dossiers'::regclass and contype = 'f' and pg_get_constraintdef(oid) like '%clients%'")).rows.map((r) => r.d);

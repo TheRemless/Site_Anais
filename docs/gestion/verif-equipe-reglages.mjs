@@ -7,10 +7,11 @@
 //   cp <repo>/docs/gestion/verif-equipe-reglages.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-equipe-reglages.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { TOUTES_PERMISSIONS } = await import(SRC + "defauts.mjs");
-// Les trois droits WhatsApp arrivent avec la migration 146 (après celles jouées ici) : contrôlés par verif-whatsapp-droits.mjs.
+// Les trois droits WhatsApp arrivent avec la migration 146 : leur détail est contrôlé par verif-whatsapp-droits.mjs.
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = `
@@ -29,20 +30,16 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-// Toutes les migrations dans l'ordre (18 et suivantes), puis la 38 une seconde fois : elle se rejoue sans erreur ni doublon.
-const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+// Toutes les migrations du dépôt dans l'ordre (chargeur partagé), la 146 comprise : elle complète le catalogue des droits WhatsApp
+// (R371-12). La liste de la base se compare alors à celle de l'outil tout entière, sans rien retirer. La 38 se rejoue plus bas (partie 2).
+const migs = migrationsDuDepot();
 ok(migs.some((n) => n.startsWith("migration-38-")), "la migration 38 est trouvée");
+ok(migs.includes("migration-146-whatsapp-droits.sql"), "la migration 146 est jouée");
 for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
-await db.exec(fs.readFileSync(W + migs.find((n) => n.startsWith("migration-38-")), "utf8"));
-// Puis les migrations 100 et suivantes, comme en production (R371-12) : la 146 complète le catalogue des droits WhatsApp. La liste de la
-// base se compare alors à celle de l'outil tout entière, sans rien retirer.
-const migsSuite = fs.readdirSync(W).filter((n) => /^migration-[12]\d\d-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-ok(migsSuite.includes("migration-146-whatsapp-droits.sql"), "la migration 146 est jouée");
-for (const f of migsSuite) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   // La connexion simulée s'arrête avec l'essai : la suite (préparation des données) s'écrit comme la base elle-même, sans personne connectée.
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }

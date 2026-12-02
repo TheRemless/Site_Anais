@@ -3008,7 +3008,6 @@ export const EN = {
   "Location en cours, retour aujourd'hui": "Rental in progress, due back today",
   "Location en cours jusqu'au {date}": "Rental in progress until {date}",
   "Interface": "Interface",
-  "Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)": "Only see the “New voucher” screen, in Thai (company in taxi mode)",
   "Fiduciaire": "Accountant",
   "Préparer et envoyer les factures pour la fiduciaire": "Prepare and send the invoices for the accountant",
   "Corriger les factures pour la fiduciaire : avoirs et revue du calcul": "Correct the accountant invoices: credit notes and calculation review",
@@ -3510,7 +3509,6 @@ export const EN = {
   "Envoyez ce message à {nom}. En ouvrant le lien, la personne choisit son mot de passe et arrive dans l'outil.": "Send this message to {nom}. By opening the link, the person chooses their password and lands in the tool.",
   "Elle sert d'identifiant pour se connecter.": "It is used as the login.",
   "Langue de l'outil": "Language of the tool",
-  "Français ou anglais. La personne peut la changer ensuite dans « Mon compte ».": "French or English. The person can change it later in “My account”.",
   "Lien pour choisir un mot de passe": "Link to choose a password",
   "Envoyez ce message à {nom}. Le lien ouvre l'outil et demande un nouveau mot de passe.": "Send this message to {nom}. The link opens the tool and asks for a new password.",
   "Supprimer le compte": "Delete the account",
@@ -3972,7 +3970,6 @@ export const EN = {
   "Compagnies citées dans les libellés": "Companies named in service names",
   "« par X » devient « by X » sur les vouchers. Les noms des partenaires sont déjà connus : ajoutez seulement les autres compagnies.": "“par X” becomes “by X” on vouchers. Partner names are already known: only add other companies.",
   // Noms et marques à l'écran (migration 44).
-  "Pour la personne à la saisie des vouchers : un formulaire, l'aperçu du voucher et l'envoi de l'image à la personne responsable. Avec le droit « Préparer et envoyer les factures pour la fiduciaire », un second onglet ouvre ces factures. Ni menu, ni autres écrans.": "For the person entering vouchers: a form, the voucher preview and sending the image to the person in charge. With the right “Prepare and send the invoices for the accountant”, a second tab opens these invoices. No menu, no other screens.",
   "Voix de l'assistant IA": "AI assistant voice",
   "Personne responsable": "Person in charge",
   "{role} : voit toutes les entreprises et gère les accès": "{role}: sees all companies and manages access",
@@ -4791,4 +4788,5 @@ import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
+import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entries(EN_THAI)) if (!(k in EN)) EN[k] = v; // écrans thaïs dans la langue du compte (lot L16)
 import { EN_PAIEMENTS_PARTENAIRE } from "./i18n-en-paiements-partenaire.mjs"; for (const [k, v] of Object.entries(EN_PAIEMENTS_PARTENAIRE)) if (!(k in EN)) EN[k] = v; // payer les partenaires (migration 236)

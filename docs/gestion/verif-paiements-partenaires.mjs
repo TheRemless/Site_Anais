@@ -12,6 +12,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-paiements-partenaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -33,7 +34,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const NUM = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
+const migrations = migrationsDuDepot();
 const NOTRE = "migration-236-paiements-partenaires.sql";
 const RETOUR = "retour-236-paiements-partenaires.sql";
 ok(migrations.includes(NOTRE), "la migration 236 est dans la liste");

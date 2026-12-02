@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp).",
  "numeros": [
   2,
   3,
@@ -140,7 +140,11 @@
   212,
   213,
   214,
-  215
+  215,
+  230,
+  231,
+  233,
+  234
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -360,6 +364,14 @@
   "migration-214-banque-entreprise-des-propositions.sql": "a7e7be41250f782d0a9516b649b5220c8b23727dcce8e511defc7f402839cb38",
   "retour-214-banque-entreprise-des-propositions.sql": "021636c6c7d977a9f090d41769f92d7569ed2ba371a799c987efb3acad7dad18",
   "migration-215-journaux-archives.sql": "3aeae7cb8e5b8561082cfa4285189d8fd6159c4c98c84c546d6b13ea807b7989",
-  "retour-215-journaux-archives.sql": "b4271701940d43ee25639502a33c0426706e4b39bddaa65e7b9dd2f99bc75fde"
+  "retour-215-journaux-archives.sql": "b4271701940d43ee25639502a33c0426706e4b39bddaa65e7b9dd2f99bc75fde",
+  "migration-230-administration.sql": "d990430898f9c297797b5ea0a3906f9f05efcc7d72d46cfbfd16955d6ded0f4f",
+  "retour-230-administration.sql": "5fb26918d3f7c5aca553a2a1bc01ac8ec123d10612344e9823f65d4056bdce24",
+  "migration-231-quota-ia.sql": "2e1356762903186240dce6db2f1304f7999e12b980c831f363ae2ac23108bbda",
+  "retour-231-quota-ia.sql": "4911023ca5ed68c401956ea18f07bf6b44277e48e5cdc2edcf597297d64b79f5",
+  "migration-233-whatsapp-comptes.sql": "c8b3252909e3752ca2e2629963612110ee2f557a710aef3aa6debbccdf7a63a2",
+  "retour-233-whatsapp-comptes.sql": "63b641a75d28901d14c8a5299c42fea14a50b5e1777559a3260538c8e037e923",
+  "migration-234-whatsapp-sans-slug.sql": "b391bf4b78d107c198fcd6e6fd6536d75adba552dbde5775ce435aec29405ee7",
+  "retour-234-whatsapp-sans-slug.sql": "e6ec82af4a7f6a767135344ac866cabe3da86cedfbb6f059d468b629ff706e78"
  }
 }

@@ -66,13 +66,14 @@ test("raisons : un texte par langue pour chaque code posé par notifier()", () =
 test("notifier.js : textes nettoyés, une langue au moins, paramètres vérifiés", () => {
   assert.deepEqual(nettoyer({ titre: "  Deux\n lignes  ", corps: "a  b\n\n\n\nc" }), { titre: "Deux lignes", corps: "a b\n\nc" });
   assert.equal(nettoyer({ titre: "x".repeat(300) }).titre.length, 120);
-  assert.deepEqual(Object.keys(textesParLangue((l) => ({ titre: l === "fr" ? "Bonjour" : "Hello" }))), ["fr", "en"]);
+  // Lot L16 : une personne en thaï lit l'anglais quand le type n'a pas de texte thaï (copie de « en » sous « th »).
+  assert.deepEqual(textesParLangue((l) => ({ titre: l === "fr" ? "Bonjour" : "Hello" })), { fr: { titre: "Bonjour", corps: "" }, en: { titre: "Hello", corps: "" }, th: { titre: "Hello", corps: "" } });
   assert.deepEqual(Object.keys(textesParLangue({ fr: { titre: "Seul" } })), ["fr"]);
   assert.throws(() => textesParLangue(() => ({ titre: " " })), /aucun titre/);
   const p = parametres({ organisation: "o", type: "site.demande_recue", cible: { permission: "dossiers.ecrire" }, texte: () => ({ titre: "T", corps: "C" }), lien: "#/demandes?d=1", entite: "e", donnees: { demande: 1 }, cleUnique: "demande:1", cleGroupe: "g" });
   assert.deepEqual(p, {
     p_org: "o", p_type: "site.demande_recue", p_cible: { permission: "dossiers.ecrire" },
-    p_donnees: { demande: 1, textes: { fr: { titre: "T", corps: "C" }, en: { titre: "T", corps: "C" } }, lien: "#/demandes?d=1", entite: "e" },
+    p_donnees: { demande: 1, textes: { fr: { titre: "T", corps: "C" }, en: { titre: "T", corps: "C" }, th: { titre: "T", corps: "C" } }, lien: "#/demandes?d=1", entite: "e" },
     p_cle_unique: "demande:1", p_cle_groupe: "g",
   });
   const base = { organisation: "o", type: "tache.due", cible: { administrateurs: true }, texte: () => ({ titre: "T" }) };
@@ -197,7 +198,8 @@ test("R382 : texte de l'écran verrouillé, langues en plus, langue imposée", (
   assert.deepEqual(parametres(base).p_donnees.textes, { th: { titre: "T th", corps: "" } });
   assert.throws(() => parametres({ ...base, langues: ["thai"] }), /langues/);
   assert.throws(() => parametres({ ...base, cible: { personnes: ["u"], langue: "thai" } }), /langue invalide/);
-  assert.equal(titreResume("site.demande_recue", 2, "th"), titreResume("site.demande_recue", 2, "fr"), "résumé absent dans une langue : français");
+  assert.equal(titreResume("site.demande_recue", 2, "th"), titreResume("site.demande_recue", 2, "en"), "résumé absent en thaï : l'anglais, comme l'interface (lot L16)");
+  assert.equal(titreResume("site.demande_recue", 2, "de"), titreResume("site.demande_recue", 2, "fr"), "langue inconnue : français");
 });
 
 test("R382 : la base a déjà réveillé le distributeur, notifier.js ne le refait pas", async () => {

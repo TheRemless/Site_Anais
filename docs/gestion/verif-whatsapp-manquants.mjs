@@ -1,11 +1,12 @@
-// Vérifie la migration 100 (messages WhatsApp manquants) sur un Postgres en mémoire : schema.sql, toutes les migrations jusqu'à la 99,
-// des conversations et des événements inventés, puis la 100. BSUID rempli depuis les événements (seulement quand il est sûr), client sans
+// Vérifie la migration 100 (messages WhatsApp manquants) sur un Postgres en mémoire : schema.sql, les migrations jusqu'à la 99,
+// des conversations et des événements inventés, puis la 100, puis toutes les suivantes. BSUID rempli depuis les événements (seulement quand il est sûr), client sans
 // numéro rangé et retrouvé par son BSUID, ligne « non transmis » remplacée par le vrai message, id Telnyx complété après un rattrapage,
 // repère posé et effacé, droits réservés à la clé de service, migration rejouée, retour en arrière.
 // Dépôt public : numéros fictifs (+447700900…), BSUID et textes inventés.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-manquants.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,8 +31,11 @@ const numero = (n) => parseInt(n.split("-")[1]);
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const toutes = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => numero(a) - numero(b));
-for (const f of toutes.filter((f) => numero(f) < 100)) await db.exec(lire(f));
+const toutes = migrationsDuDepot();
+// Dans l'ordre des numéros : les migrations d'avant la 100, des conversations et des événements posés comme en production, la 100 (deux
+// fois, à sa place) et sa reprise vérifiée, puis toutes les suivantes : le reste du contrôle porte sur la base d'aujourd'hui.
+const { avant: avant100, apres: apres100 } = autour(toutes, "migration-100-whatsapp-manquants.sql");
+for (const f of avant100) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = [], role = "authenticated") {
   await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
@@ -65,10 +69,15 @@ await evenement("ev-b2", "message.received", { from: { phone_number: B }, to: NA
 ok(toutes.includes("migration-100-whatsapp-manquants.sql"), "la migration 100 est là");
 await db.exec(lire("migration-100-whatsapp-manquants.sql"));
 await db.exec(lire("migration-100-whatsapp-manquants.sql"));
-ok(true, "la migration passe après les autres et se rejoue");
+ok(true, "la migration passe à sa place et se rejoue");
 const conv = (id) => un("select * from whatsapp_conversations where id = $1", [id]);
 ok((await conv(convA)).bsuid === BA, "BSUID rempli depuis les événements gardés (reçu et écho)");
 ok((await conv(convB)).bsuid === null, "deux BSUID différents pour un numéro : rien de deviné");
+
+// ---- Puis toutes les migrations suivantes ---------------------------------------------------------------------------------------------
+for (const f of apres100) await db.exec(lire(f));
+ok(apres100.at(-1) === toutes.at(-1), `puis les ${apres100.length} migrations suivantes, jusqu'à ${toutes.at(-1)} : la suite vérifie la base d'aujourd'hui`);
+ok((await conv(convA)).bsuid === BA && (await conv(convB)).bsuid === null, "base d'aujourd'hui : la reprise des BSUID est intacte");
 
 // ---- Rangement par BSUID ---------------------------------------------------------------------------------------------------------
 const ranger = (tel, m, bsuid = null) => un("select whatsapp_ranger($1, $2, null, $3::jsonb) r", [ORG, tel, JSON.stringify({ ...m, bsuid })]);
@@ -214,6 +223,9 @@ try {
 ok(/sans_identifiant/.test(err || ""), "voucher vers une conversation sans numéro : refusé par la base");
 
 // ---- Retour en arrière -----------------------------------------------------------------------------------------------------------
+// Règle des retours (exploitation.md) : ceux des migrations d'après la 100 d'abord, dans l'ordre inverse des numéros, puis le sien.
+const RETOURS_APRES = apres100.map((f) => f.replace("migration-", "retour-")).filter((f) => fs.existsSync(W + f)).reverse();
+for (const f of RETOURS_APRES) await db.exec(lire(f));
 err = null;
 try { await db.exec(lire("retour-100-whatsapp-manquants.sql")); } catch (e) { err = e.message; }
 await db.exec("rollback").catch(() => {});
@@ -227,5 +239,8 @@ ok(r.nouveau === true, "retour : l'ancien whatsapp_ranger range de nouveau");
 await db.exec(lire("migration-100-whatsapp-manquants.sql"));
 ok(!!(await un("select 1 x from information_schema.columns where table_name = 'whatsapp_conversations' and column_name = 'bsuid'")), "la 100 repasse après le retour");
 
+// Remise en service : les migrations d'après la 100, dans l'ordre ; la base finit dans son état d'aujourd'hui.
+for (const f of apres100) await db.exec(lire(f));
+ok(true, `remise en service : ${RETOURS_APRES.length} retours défaits puis ${apres100.length} migrations rejouées dans l'ordre`);
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

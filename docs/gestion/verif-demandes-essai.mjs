@@ -6,6 +6,7 @@
 //   cp <repo>/docs/gestion/verif-demandes-essai.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-demandes-essai.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 let oks = 0;
@@ -37,7 +38,7 @@ const R = "retour-194-demandes-essai.sql";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => num(a) - num(b) || a.localeCompare(b));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(M), "la migration 194 est dans le dossier");
 for (const f of migrations) await db.exec(lire(f));
 const m194 = lire(M);
@@ -179,7 +180,7 @@ ok(!(await comme("editeur", "update demandes_essai set email = 'autre@example.in
 ok(!(await comme("editeur", "update demandes_essai set etat = 'gagnee' where id = $1", [d1.id])).ok, "un état inconnu est refusé");
 ok(!(await comme("editeur", "update demandes_essai set note = $2 where id = $1", [d1.id, "n".repeat(2001)])).ok, "une note de plus de 2000 caractères est refusée");
 const avantNote = (await un("select etat_le from demandes_essai where id = $1", [d1.id])).etat_le;
-await comme("editeur", "update demandes_essai set note = 'Autre note' where id = $1", [d1.id]);
+exige(await comme("editeur", "update demandes_essai set note = 'Autre note' where id = $1", [d1.id]), "ligne 183 : écriture de préparation", true);
 ok(String((await un("select etat_le from demandes_essai where id = $1", [d1.id])).etat_le) === String(avantNote), "la note seule ne change pas la date d'état (qui compte pour la purge)");
 const effEd = await comme("editeur", "delete from demandes_essai where id = $1", [html.id]);
 ok(effEd.ok && effEd.n === 1, "l'éditeur efface une demande (à la demande du prospect)");
