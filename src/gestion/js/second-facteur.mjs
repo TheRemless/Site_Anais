@@ -156,6 +156,19 @@ export function avecSecondFacteur(magasin, sb, { demander, annoncer = () => {}, 
     return new Promise(() => {}); // la page se recharge sur l'écran de connexion
   };
 
+  // La langue choisie sur l'écran du code ou de l'activation (g.langueChoisie). La base la refuse tant que la session n'est pas admise : elle
+  // s'écrit sur le compte juste après, par la méthode de l'outil (definir_ma_langue, ou choisir_ma_langue avec la PR 421), et avant que les
+  // données ne soient relues. Un échec ne bloque jamais l'ouverture, il est retenté au chargement suivant.
+  const garderLangue = async () => {
+    if (!g.langueChoisie || !magasin.definirMaLangue) return;
+    try {
+      await magasin.definirMaLangue(g.langueChoisie);
+      g.langueChoisie = null;
+    } catch (e) {
+      console.warn("langue", e.message);
+    }
+  };
+
   magasin.secondFacteur = g;
 
   // Au démarrage et juste après la connexion. Le lien de mot de passe et l'invitation passent ici aussi, avant l'écran du nouveau mot de passe.
@@ -169,6 +182,7 @@ export function avecSecondFacteur(magasin, sb, { demander, annoncer = () => {}, 
         await magasin.deconnecter().catch(() => {});
         return null;
       }
+      await garderLangue();
     }
     // Pas d'attente : la réponse se lit avec le premier chargement.
     relire();
@@ -188,11 +202,13 @@ export function avecSecondFacteur(magasin, sb, { demander, annoncer = () => {}, 
     if (etat && etat.fermee) return sortir();
     if (etape === "code" || etape === "activer") {
       if (!(await demander(etape, g, etat))) return sortir();
+      await garderLangue();
       relire();
       // Tout est relu : la copie précédente a pu être lue à moitié.
       return avant.charger();
     }
     if (lecture.status === "rejected") throw lecture.reason;
+    await garderLangue();
     pleine = !vide;
     if (etape === "annoncer") annoncer(etat, g);
     return lecture.value;

@@ -95,7 +95,7 @@ export function ouvrirCompte({ deconnecter, apresLangue } = {}) {
       reel()
         ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), deconnecterPartout()) }, tr("Déconnecter tous mes appareils")), deconnecter ? h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), deconnecter()) }, tr("Se déconnecter")) : null)
         : h("p", { class: "aide" }, tr("En démonstration, le mot de passe et les appareils ne se gèrent pas.")),
-      sectionSecondFacteur(() => fermer()),
+      sectionSecondFacteur(() => fermer(), apresLangue),
       h("h3", null, tr("Téléphone perdu ou volé")),
       h(
         "ol",

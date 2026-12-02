@@ -154,6 +154,39 @@ test("la date limite s'affiche au jour de l'agence, pas au jour UTC", async () =
   assert.doesNotMatch(vue, /slice\(0, 10\)/);
 });
 
+test("langue choisie sur l'écran du code ou de l'activation : sur le compte dès que la session est admise, jamais avant", async () => {
+  for (const chemin of ["code", "activer"]) {
+    let admise = chemin === "code" ? null : false;
+    const c = fauxClient({ facteurs: chemin === "code" ? [verifie("f1", "111111")] : [], etat: () => ({ ...ADMISE, admise: admise !== false, actif: admise === true || chemin === "code", exige: true, exige_le: "2026-12-01T00:00:00Z" }) });
+    const enregistrees = [], refus = [];
+    const m = fauxMagasin(c, () => ({ entites: admise === false ? [] : [{}] }));
+    // La base refuse définir sa langue à une session non admise, avec definir_ma_langue comme avec choisir_ma_langue (PR 421).
+    m.definirMaLangue = async (l) => (admise !== true ? (refus.push(l), Promise.reject(Object.assign(new Error("Second facteur requis"), { code: "42501" }))) : void enregistrees.push(l));
+    const j = await monter(c, m, { repondre: async (etape, g) => {
+      g.langueChoisie = "en";
+      if (etape === "code") await g.verifier("111111");
+      admise = true;
+      return true;
+    } });
+    await m.session();
+    await m.charger();
+    await m.charger({ ancien: {} });
+    assert.deepEqual([j, enregistrees, refus], [[chemin], ["en"], []], chemin);
+  }
+});
+
+test("langue choisie, enregistrement coupé : retenté au chargement suivant, l'ouverture n'est jamais bloquée", async () => {
+  const c = fauxClient({ facteurs: [verifie("f1", "111111")], etat: ADMISE });
+  const m = fauxMagasin(c);
+  let essais = 0;
+  m.definirMaLangue = async () => { if (++essais === 1) throw new Error("Failed to fetch"); };
+  await monter(c, m, { repondre: async (etape, g) => ((g.langueChoisie = "en"), await g.verifier("111111"), true) });
+  assert.ok(await m.session());
+  await m.charger();
+  await m.charger({ ancien: {} });
+  assert.equal(essais, 2);
+});
+
 test("délai de grâce : le bandeau, jamais l'écran bloquant ; l'état se relit après dix minutes", async () => {
   let heure = Date.parse("2026-12-02T10:00:00Z");
   let etat = { ...ADMISE, exige_le: "2026-12-16T10:00:00Z" };
@@ -289,7 +322,7 @@ test("mot de passe : douze caractères pour un nouveau, la robustesse conseille 
 test("branchement : la vraie base passe par avecSecondFacteur, « Mon compte » et la page de l'éditeur ont leur partie", () => {
   const lire = (f) => fs.readFileSync(path.join(R, "src/gestion/js", f), "utf8");
   assert.match(lire("store-supabase.mjs"), /return avecSecondFacteur\(magasin, sb, \{ \.\.\.ECRANS, temoin \}\);/);
-  assert.match(lire("views/compte.mjs"), /sectionSecondFacteur\(\(\) => fermer\(\)\)/);
+  assert.match(lire("views/compte.mjs"), /sectionSecondFacteur\(\(\) => fermer\(\), apresLangue\)/);
   assert.match(lire("views/options-organisation.mjs"), /blocSecondFacteurEditeur\(\)/);
   // Les méthodes que l'outil appelle existent dans la bibliothèque embarquée.
   const lib = fs.readFileSync(path.join(R, "src/gestion/vendor/supabase.mjs"), "utf8");

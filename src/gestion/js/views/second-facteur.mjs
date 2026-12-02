@@ -1,9 +1,9 @@
 // Second facteur de connexion (migration 247) : les écrans. « Mon compte » (activer, appareils, codes de secours), l'écran qui demande le code
 // après le mot de passe, l'écran d'activation quand il est exigé, le bandeau du délai de grâce, et les comptes de l'équipe pour l'administration.
 // La logique et les gestes vers Supabase sont dans ../second-facteur.mjs. Document : docs/gestion/second-facteur.md.
-import { etat, organisation } from "../etat.mjs";
+import { etat, organisation, choisirLangue } from "../etat.mjs";
 import { h, champ, modal, toast, confirmer, vider } from "../ui.mjs";
-import { tr, pluriel } from "../i18n.mjs";
+import { tr, pluriel, LANGUES, langueActive, definirLangue, pretLangue } from "../i18n.mjs";
 import { formatDate, jourLocal } from "../contexte-org.mjs";
 import { codeComplet, secoursComplet, grouperCle, joursRestants } from "../second-facteur.mjs";
 import { gestesDemo, CODE_DEMO } from "../second-facteur-demo.mjs";
@@ -40,6 +40,8 @@ function formulaire({ avant = null, controle, libelle, aide, valide, invalide, b
           erreur.textContent = err.message;
           controle.focus();
           if (controle.select) controle.select();
+          // Petit écran : le message entier, pas sa première ligne sous le bord.
+          erreur.scrollIntoView({ block: "nearest" });
         } finally {
           principal.disabled = false;
         }
@@ -84,11 +86,12 @@ function blocCodes(codes, fini) {
 }
 
 // Activer un appareil : le QR et la clé, puis un code. `fini(codes)` : les codes de secours à montrer, ou null (second appareil, codes gardés).
-function blocActivation(g, { nom, avecCodes, fini, secondaire = null }) {
+// `cle` garde l'appareil commencé quand l'écran se redessine dans une autre langue : un QR déjà scanné reste bon.
+function blocActivation(g, { nom, avecCodes, fini, secondaire = null, cle = {} }) {
   const zone = h("div", { "aria-live": "polite" }, h("p", { class: "aide" }, tr("Préparation…")));
   const preparer = async () => {
     try {
-      const a = await g.commencer(nom);
+      const a = cle.appareil || (cle.appareil = await g.commencer(nom));
       vider(zone).append(
         formulaire({
           avant: [
@@ -220,7 +223,7 @@ function ouvrirRetrait(g, appareil, { dernier, exige }) {
 }
 
 // La partie « Second facteur » de « Mon compte ». `fermer` ferme ce menu avant d'ouvrir une autre fenêtre. Vide tant que la migration manque.
-export function sectionSecondFacteur(fermer) {
+export function sectionSecondFacteur(fermer, apresLangue = () => {}) {
   const g = gestesActuels();
   const zone = h("div", { class: "compte-second-facteur" });
   if (!g) return zone;
@@ -259,7 +262,7 @@ export function sectionSecondFacteur(fermer) {
         e.actif ? bouton(tr("Ajouter un appareil"), () => ouvrirActivation({ premier: false })) : bouton(tr("Activer le second facteur"), () => ouvrirActivation()),
         e.actif ? bouton(tr("Nouveaux codes de secours"), () => ouvrirCodes(g)) : null,
         equipe,
-        g.demo && e.actif ? bouton(tr("Voir l'écran de connexion"), () => demanderSecondFacteur("code", g, e).then((ok) => toast(ok ? tr("Code accepté : la session est ouverte.") : tr("Déconnexion simulée.")))) : null
+        g.demo && e.actif ? bouton(tr("Voir l'écran de connexion"), () => demanderSecondFacteur("code", g, e).then((ok) => (g.langueChoisie && ((g.langueChoisie = null), apresLangue()), toast(ok ? tr("Code accepté : la session est ouverte.") : tr("Déconnexion simulée."))))) : null
       )
     );
   };
@@ -288,8 +291,27 @@ function montrer(etape, g, e) {
       repondre(ok);
     };
     const sortir = () => h("button", { class: "lien", type: "button", onclick: () => finir(false) }, tr("Se déconnecter"));
+    // Le choix de la langue, avant l'ouverture seulement : une fois l'outil ouvert, il suit déjà le compte. Le choix s'applique ici aussitôt et
+    // s'écrit sur le compte dès que la session est admise (avecSecondFacteur, second-facteur.mjs).
+    let refaire = () => {};
+    const langues = () =>
+      etat.brut && !g.demo
+        ? null
+        : h(
+            "div",
+            { class: "langues", role: "group", "aria-label": "Langue / Language" },
+            LANGUES.map((l) => h("button", { type: "button", lang: l.code, class: "langue", "aria-pressed": l.code === langueActive() ? "true" : "false", onclick: async () => {
+              if (l.code === langueActive()) return;
+              g.langueChoisie = l.code;
+              if (g.demo) await choisirLangue(l.code);
+              else definirLangue(l.code), await pretLangue();
+              fond.setAttribute("aria-label", tr("Second facteur de connexion"));
+              document.title = tr("Second facteur - Gestion");
+              refaire();
+            } }, l.nom))
+          );
     const placer = (...noeuds) => {
-      vider(corps).append(...noeuds.filter(Boolean));
+      vider(corps).append(...[...noeuds, langues()].filter(Boolean));
       const c = corps.querySelector("input[type=text]");
       if (c) c.focus();
     };
@@ -299,8 +321,8 @@ function montrer(etape, g, e) {
       if (neuf && !neuf.admise && !neuf.actif) return activer(neuf);
       finir(suite);
     };
-    const codes = (liste, suite) => placer(h("h1", null, tr("Codes de secours")), blocCodes(liste, suite));
-    const saisir = () =>
+    const codes = (liste, suite) => (refaire = () => codes(liste, suite)) && placer(h("h1", null, tr("Codes de secours")), blocCodes(liste, suite));
+    const saisir = () => (refaire = saisir) &&
       placer(
         h("h1", null, tr("Votre code")),
         h("p", { class: "sous" }, tr("Ouvrez l'application de codes de votre téléphone et saisissez le code de Gestion.")),
@@ -316,7 +338,7 @@ function montrer(etape, g, e) {
         h("p", null, h("button", { class: "lien", type: "button", style: "text-align:left", onclick: secours }, tr("Téléphone perdu ? Utiliser un code de secours"))),
         h("p", null, sortir())
       );
-    const secours = () =>
+    const secours = () => (refaire = secours) &&
       placer(
         h("h1", null, tr("Code de secours")),
         h("p", { class: "sous" }, tr("Un des dix codes gardés à l'activation. Il retire vos appareils et ferme vos autres sessions : vous en activerez un nouveau.")),
@@ -336,7 +358,9 @@ function montrer(etape, g, e) {
         h("p", null, sortir())
       );
     // Exigé, ou juste après un code de secours. Dans ce dernier cas, plus tard reste possible si aucun réglage ne l'exige.
+    const cle = {};
     const activer = async (etatLu) => {
+      refaire = () => activer(etatLu);
       const apresSecours = !!etatLu.apresSecours;
       const lu = apresSecours ? await g.etat().catch(() => null) : etatLu;
       const oblige = !!lu && !lu.admise;
@@ -346,6 +370,7 @@ function montrer(etape, g, e) {
         h("p", { class: "sous" }, oblige ? tr("Votre compte doit avoir un second facteur pour ouvrir Gestion. Il faut deux minutes et votre téléphone.") : tr("Code accepté, vos anciens appareils sont retirés. Activez votre nouveau téléphone maintenant.")),
         blocActivation(g, {
           nom: tr("Téléphone"),
+          cle,
           // Les codes restants servent encore : on n'en refait que s'il n'y en a plus.
           avecCodes: !gardes,
           fini: (liste) => (liste ? codes(liste, () => admise(true)) : admise(true)),

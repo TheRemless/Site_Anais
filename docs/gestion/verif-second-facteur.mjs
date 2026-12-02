@@ -209,7 +209,9 @@ await matrice();
     ok((await sous(A.admin, "aal1", sql)).code === "42501" && (await sous(A.admin, "aal2", sql)).ok, `${sql.slice(7, 25)}… : refusé en aal1, accepté en aal2`);
   }
   // Les fonctions qui n'écrivent que par l'identifiant : fermées par le déclencheur commun, sans être réécrites.
-  for (const sql of ["select definir_ma_langue('en')", "select definir_rappel_h1(false)"]) ok((await sous(A.admin, "aal1", sql)).code === "42501" && (await sous(A.admin, "aal2", sql)).ok && (await sous(A.employe, "aal1", sql)).ok, `${sql.slice(7)} : refusé sans le code, accepté avec, accepté pour un compte ordinaire`);
+  // choisir_ma_langue : la même chose avec le thaï (migration 237), quand elle est là.
+  const langues = ["select definir_ma_langue('en')", ...((await un("select to_regprocedure('public.choisir_ma_langue(text)') f")).f ? ["select choisir_ma_langue('en')"] : [])];
+  for (const sql of [...langues, "select definir_rappel_h1(false)"]) ok((await sous(A.admin, "aal1", sql)).code === "42501" && (await sous(A.admin, "aal2", sql)).ok && (await sous(A.employe, "aal1", sql)).ok, `${sql.slice(7)} : refusé sans le code, accepté avec, accepté pour un compte ordinaire`);
   await facteur(A.admin, false);
   // Les chemins sans personne connectée : clé de service, tâches planifiées.
   await regler("passé");
@@ -441,6 +443,47 @@ console.log("== Réglages ==");
   await regler("éteint");
   await facteur(A.admin, false);
   await facteur(editeur, false);
+}
+
+// ---- Une organisation vide ne donne aucun droit -------------------------------------------------------------------------------------------
+// mon_organisation() rendue vide alors que est_super_admin() reste vrai : une comparaison avec elle vaut « inconnu », et « not inconnu » ne refuse
+// rien. Les deux fonctions qui touchent au compte d'autrui se protègent par coalesce(…, false) (R453-11, R453-12).
+console.log("== Organisation vide ==");
+{
+  const defDe = async (fn) => (await un("select pg_get_functiondef(to_regprocedure($1)) d", [fn])).d;
+  const ORG = "mon_organisation()", RETIRER = "retirer_second_facteur(uuid)", REGLER = "regler_second_facteur(uuid,boolean,integer)";
+  const avantOrg = await defDe(ORG);
+  await db.exec("create or replace function mon_organisation() returns uuid language sql stable security definer set search_path = public as $$ select null::uuid $$");
+  // Contre une autre organisation : retirer le facteur d'un employé, éteindre l'exigence. Rend ce qui a été refusé et laissé intact.
+  const essais = async () => {
+    await regler("éteint");
+    await db.query("insert into second_facteur_exigences (organisation_id, exige_le) values ($1, now() + interval '3 days')", [B.org]);
+    await facteur(A.admin, true);
+    await facteur(B.employe, true);
+    const r = await sous(A.admin, "aal2", "select retirer_second_facteur($1) r", [B.employe]);
+    const e = await sous(A.admin, "aal2", "select regler_second_facteur($1, false)", [B.org]);
+    const reste = await un("select (select count(*) from auth.mfa_factors where user_id = $1)::int f, (select count(*) from second_facteur_exigences where organisation_id = $2)::int x", [B.employe, B.org]);
+    await facteur(A.admin, false);
+    await facteur(B.employe, false);
+    await regler("éteint");
+    return { retirer: r.code === "42501" && reste.f === 1, regler: e.code === "42501" && reste.x === 1 };
+  };
+  await facteur(A.admin, true);
+  ok((await sous(A.admin, "aal2", "select est_super_admin() and mon_organisation() is null v")).rows[0].v === true, "le cas est bien posé : administratrice, organisation vide");
+  await facteur(A.admin, false);
+  const vu = await essais();
+  ok(vu.retirer, "retirer le second facteur d'une autre organisation : refusé, le facteur reste");
+  ok(vu.regler, "régler l'exigence d'une autre organisation : refusé, le réglage reste");
+  // L'essai se contrôle : sans le coalesce de l'une, c'est elle, et elle seule, qui laisse passer.
+  for (const [fn, cle] of [[RETIRER, "retirer"], [REGLER, "regler"]]) {
+    const d = await defDe(fn);
+    const sans = d.replace(/not coalesce\(((?:.|\n)*?), false\) then/, "not ($1) then");
+    await db.exec(sans);
+    const x = await essais();
+    await db.exec(d);
+    ok(sans !== d && !x[cle] && x[cle === "retirer" ? "regler" : "retirer"], `sans le coalesce de ${fn.split("(")[0]}, l'essai rougit`);
+  }
+  await db.exec(avantOrg);
 }
 
 // ---- Le contrôle se contrôle --------------------------------------------------------------------------------------------------------------
