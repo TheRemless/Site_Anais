@@ -16,7 +16,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { lireContexteEntite, jourLocal } from "../_socle/contexte.js";
 import { debutMois } from "../assistant/budget.js";
-import { refusQuota, reserverQuota } from "../_socle/quota.js";
+import { depasseLimiteDuJour, libererQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
 import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
@@ -139,6 +139,10 @@ Deno.serve(async (req) => {
     if (!place.ok) {
       const refus = refusQuota(place);
       return json(refus.corps, refus.statut);
+    }
+    if (depasseLimiteDuJour(place, lu.data && lu.data.appels_jour, LIMITE_JOUR)) {
+      await libererQuota(admin, place.reservation);
+      return json({ erreur: "limite_jour", limite: LIMITE_JOUR }, 429);
     }
     return null;
   }

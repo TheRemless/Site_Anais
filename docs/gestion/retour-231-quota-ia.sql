@@ -10,6 +10,7 @@ drop trigger if exists assistant_journal_organisation on assistant_journal;
 drop function if exists quota_ia_journal_arrive();
 drop function if exists assistant_journal_organisation();
 drop function if exists quota_ia_reserver(uuid, text, uuid, numeric);
+drop function if exists quota_ia_reserver(uuid, text, uuid, numeric, text);
 drop function if exists quota_ia_liberer(uuid);
 drop function if exists quota_ia_lire(uuid);
 drop function if exists quota_ia_bilan();
@@ -23,6 +24,7 @@ drop function if exists quota_ia_voit_dollars();
 drop function if exists quota_ia_dollars_organisation(uuid);
 drop function if exists quota_ia_contact();
 drop function if exists quota_ia_estimation(uuid, text);
+drop function if exists quota_ia_plancher(text);
 
 -- Migration 52, au caractère près.
 create or replace function assistant_cout_depuis(debut timestamptz) returns numeric language sql stable security definer set search_path = public as $$

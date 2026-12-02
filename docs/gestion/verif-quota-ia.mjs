@@ -251,6 +251,22 @@ await db.query("update quotas_organisation set ia_plafond_mois = 10 where organi
 await journal("L", 0.5, "2026-11-05 10:00:00+00"); // l'estimation : le plus cher des derniers appels, 0,50 $
 await journal("L", 8.2, "2026-11-06 10:00:00+00", "lire"); // un usage de « Coller une demande » : il ne compte pas dans l'estimation de l'agent
 await horloge("2026-11-20 12:00:00+00");
+// R399-02 : un historique bon marché (« situer » à un centime) ne laisse plus passer des dizaines d'appels chers. Plancher par usage.
+{
+  await db.exec("delete from quotas_reservations");
+  const avantResa = (await un("select count(*)::int n from quotas_reservations")).n;
+  for (let i = 0; i < 5; i++) await journal("L", 0.01, `2026-11-0${i + 1} 10:00:00+00`, "situer");
+  const situer = await Promise.all(Array.from({ length: 200 }, () => quotaJs.reserverQuota(service, { org: ORGS.L, famille: "assistant", usage: "situer", userId: u.L.employe })));
+  const nSituer = situer.filter((r) => r.ok).length;
+  const enVolS = Number((await un("select coalesce(sum(estimation_usd), 0) s from quotas_reservations where organisation_id = $1", [ORGS.L])).s);
+  ok(avantResa === 0 && nSituer === 13 && Math.abs(enVolS - 1.3) < 1e-9, `R399-02 : historique à 0,01 $, 200 appels « situer » : ${nSituer} passent (plancher 0,10 $, en cours ${enVolS} $ pour 1,30 $ restant ; 130 avant)`);
+  await db.exec("delete from quotas_reservations");
+  const brochures = await Promise.all(Array.from({ length: 200 }, () => quotaJs.reserverQuota(service, { org: ORGS.L, famille: "assistant", usage: "brochure", userId: u.L.employe })));
+  ok(brochures.filter((r) => r.ok).length === 1, "R399-02 : 200 brochures au bord du plafond : une seule passe (plancher 1,50 $ pour 1,30 $ restant)");
+  const derniere = brochures.find((r) => r.ok);
+  ok(derniere.en_vol_personne === 1 && quotaJs.depasseLimiteDuJour({ en_vol_personne: 3 }, 38, 40) === true && quotaJs.depasseLimiteDuJour({ en_vol_personne: 2 }, 38, 40) === false, "R399-02 : les appels en cours de la personne comptent dans sa limite du jour");
+  await db.exec("delete from quotas_reservations; delete from assistant_journal where usage = 'situer'");
+}
 const vingt = await Promise.all(Array.from({ length: 20 }, () => quotaJs.reserverQuota(service, { org: ORGS.L, famille: "agent", userId: u.L.employe })));
 const passes = vingt.filter((r) => r.ok).length;
 const enVol = Number((await un("select coalesce(sum(estimation_usd), 0) s from quotas_reservations where organisation_id = $1", [ORGS.L])).s);

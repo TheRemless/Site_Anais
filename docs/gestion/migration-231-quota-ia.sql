@@ -22,8 +22,10 @@
 --   5. quota_ia_reserver(org, famille, personne) : le contrôle avant chaque appel au modèle. Option « assistant », puis dépense du mois plus
 --      appels en cours sous le plafond (et sous le sous-plafond WhatsApp pour la boîte). Sous verrou de la ligne du quota (select … for
 --      update) : deux réservations d'une même organisation passent l'une après l'autre. La réservation porte une estimation (le plus cher
---      des 50 derniers appels du même genre), compte dans les appels en cours, et disparaît quand la ligne du journal de l'appel arrive
---      (déclencheur) ou au bout de 10 minutes. Vingt appels simultanés au bord du plafond : un seul passe.
+--      des 50 derniers appels du même usage, jamais sous le plancher de l'usage, quota_ia_plancher), compte dans les appels en cours, et
+--      disparaît quand la ligne du journal de l'appel arrive (déclencheur) ou au bout de 10 minutes. Vingt appels simultanés au bord du
+--      plafond : autant d'appels que la place restante contient d'estimations, puis plus aucun. Les réservations en cours de la personne
+--      sont rendues (en_vol_personne) pour compter dans sa limite du jour.
 --   6. Écrans : quota_ia_etat() rend à un membre de l'organisation son pourcentage, la date de remise à zéro et le nombre de demandes du mois,
 --      jamais un dollar ; les dollars (dépense, plafond) seulement à qui quota_ia_voit_dollars() autorise. quota_ia_organisations() : l'éditeur,
 --      toutes les organisations en dollars. Le journal de l'assistant (coût, modèle, jetons) ne se lit plus directement que dans une
@@ -187,18 +189,38 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 revoke all on function assistant_cout_depuis(timestamptz) from public, anon, authenticated;
 
--- L'estimation d'un appel : le plus cher des 50 derniers appels du même genre de l'organisation sur 30 jours, sinon de la plateforme,
--- sinon 0,10 $. Large exprès : une réservation trop grosse refuse un peu tôt, une trop petite laisserait passer plusieurs appels au bord.
-create or replace function quota_ia_estimation(p_org uuid, p_famille text) returns numeric
+-- Le plancher d'une estimation, par usage (R399-02) : un historique fait d'appels bon marché (« situer » à un centime) ne doit pas laisser
+-- passer des dizaines d'appels chers (une brochure) au bord du plafond. Valeurs larges, au-dessus du coût habituel de chaque usage d'après
+-- les prix tenus par les fonctions (assistant/calc.js, agent/prompt.js, banque/rapprocher.js) ; ce sont des réserves, jamais des prix.
+create or replace function quota_ia_plancher(p_usage text) returns numeric language sql immutable set search_path = public, pg_temp as $$
+  select case p_usage
+    when 'brochure' then 1.50
+    when 'agent' then 0.50
+    when 'banque_pdf' then 0.50
+    when 'banque' then 0.50
+    when 'whatsapp' then 0.20
+    when 'situer' then 0.10
+    when 'itineraire' then 0.05
+    when 'repondre_itineraire' then 0.05
+    when 'rediger' then 0.05
+    else 0.05 end
+$$;
+revoke all on function quota_ia_plancher(text) from public, anon, authenticated;
+
+-- L'estimation d'un appel : le plus cher des 50 derniers appels du même usage de l'organisation sur 30 jours, sinon de la plateforme,
+-- jamais sous le plancher de l'usage. Large exprès : une réservation trop grosse refuse un peu tôt, une trop petite laisserait passer
+-- plusieurs appels au bord.
+drop function if exists quota_ia_estimation(uuid, text);
+create or replace function quota_ia_estimation(p_org uuid, p_usage text) returns numeric
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(
+  select greatest(quota_ia_plancher(p_usage), coalesce(
     (select max(c) from (select cout_estime_usd c from assistant_journal
-      where organisation_id = p_org and quota_ia_famille(usage) = p_famille and cout_estime_usd > 0 and cree_le > quota_ia_maintenant() - interval '30 days'
+      where organisation_id = p_org and usage = p_usage and cout_estime_usd > 0 and cree_le > quota_ia_maintenant() - interval '30 days'
       order by cree_le desc limit 50) x),
     (select max(c) from (select cout_estime_usd c from assistant_journal
-      where quota_ia_famille(usage) = p_famille and cout_estime_usd > 0 and cree_le > quota_ia_maintenant() - interval '30 days'
+      where usage = p_usage and cout_estime_usd > 0 and cree_le > quota_ia_maintenant() - interval '30 days'
       order by cree_le desc limit 50) y),
-    0.10)
+    0))
 $$;
 revoke all on function quota_ia_estimation(uuid, text) from public, anon, authenticated;
 
@@ -234,7 +256,10 @@ revoke all on function quota_ia_contact() from public, anon, authenticated;
 -- p_wa_repli : le sous-plafond WhatsApp du secret, lu par la fonction tant que la colonne est vide (repli retiré par la 232).
 -- Rend { ok, raison?, reservation?, cout, plafond, seuil, pct, reprise, dollars, contact } ; raison : option_inactive, quota_non_regle,
 -- quota_atteint, plafond_whatsapp. Les dollars ne quittent la base que vers la fonction, qui ne les montre qu'à qui les voit.
-create or replace function quota_ia_reserver(p_org uuid, p_famille text, p_user uuid default null, p_wa_repli numeric default null) returns jsonb
+-- p_usage : l'usage précis de l'appel (brochure, situer…) pour l'estimation ; sans lui, l'usage principal du genre.
+-- en_vol_personne : les réservations en cours de la personne pour ce genre, celle-ci comprise (la fonction l'ajoute à sa limite du jour).
+drop function if exists quota_ia_reserver(uuid, text, uuid, numeric);
+create or replace function quota_ia_reserver(p_org uuid, p_famille text, p_user uuid default null, p_wa_repli numeric default null, p_usage text default null) returns jsonb
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
   q quotas_organisation;
@@ -272,13 +297,14 @@ begin
       return base || jsonb_build_object('ok', false, 'raison', 'plafond_whatsapp');
     end if;
   end if;
-  estimation := quota_ia_estimation(p_org, p_famille);
+  estimation := quota_ia_estimation(p_org, coalesce(p_usage, case p_famille when 'assistant' then 'lire' else p_famille end));
   insert into quotas_reservations (organisation_id, famille, user_id, estimation_usd, cree_le, expire_le)
   values (p_org, p_famille, p_user, estimation, maintenant, maintenant + interval '10 minutes') returning id into r;
-  return base || jsonb_build_object('ok', true, 'reservation', r);
+  return base || jsonb_build_object('ok', true, 'reservation', r, 'en_vol_personne',
+    (select count(*) from quotas_reservations where organisation_id = p_org and famille = p_famille and user_id is not distinct from p_user));
 end
 $$;
-revoke all on function quota_ia_reserver(uuid, text, uuid, numeric) from public, anon, authenticated;
+revoke all on function quota_ia_reserver(uuid, text, uuid, numeric, text) from public, anon, authenticated;
 
 -- Une réservation rendue sans appel (refus d'une limite du jour, panne avant le modèle).
 create or replace function quota_ia_liberer(p_reservation uuid) returns void language sql volatile security definer set search_path = public, pg_temp as $$
@@ -334,7 +360,7 @@ revoke all on function quota_ia_bilan() from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    execute 'grant execute on function quota_ia_reserver(uuid, text, uuid, numeric), quota_ia_liberer(uuid), quota_ia_lire(uuid), quota_ia_bilan(), assistant_cout_depuis(uuid, timestamptz), assistant_cout_depuis(timestamptz) to service_role';
+    execute 'grant execute on function quota_ia_reserver(uuid, text, uuid, numeric, text), quota_ia_liberer(uuid), quota_ia_lire(uuid), quota_ia_bilan(), assistant_cout_depuis(uuid, timestamptz), assistant_cout_depuis(timestamptz) to service_role';
   end if;
 end
 $$;

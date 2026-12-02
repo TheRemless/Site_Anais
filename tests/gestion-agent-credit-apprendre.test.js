@@ -127,7 +127,7 @@ test("budget : l'agent et l'assistant refusent au plafond, avec la dépense et l
   assert.match(agent, /alerterEnFond\([^)]*\);\s*\/\/[^\n]*\n\s*await envoyer\(\{ t: "fin"/);
   assert.ok(!/await alerterBudget\(\{\}\)/.test(agent));
   const assistant = lire("supabase/functions/assistant/index.ts");
-  assert.match(assistant, /reserverQuota\(admin, \{ org: verrou\.organisation, famille: "assistant", userId \}\)/);
+  assert.match(assistant, /reserverQuota\(admin, \{ org: verrou\.organisation, famille: "assistant", userId, usage \}\)/);
   assert.match(assistant, /estCreditEpuise\(err\)/);
   const quota = lire("supabase/functions/_socle/quota.js");
   assert.match(quota, /erreur: "plafond_du_mois", plafond: Number\(r\.plafond\), depense/);

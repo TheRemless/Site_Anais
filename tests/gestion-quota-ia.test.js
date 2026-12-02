@@ -138,7 +138,7 @@ test("le nom du fournisseur et des modèles n'apparaît dans aucun texte d'écra
 });
 
 test("chaque appel au modèle passe par le contrôle du quota", () => {
-  assert.match(lire("supabase/functions/agent/index.ts"), /const place = await reserverQuota\(admin, \{ org: optionAssistant\.organisation, famille: "agent", userId \}\);[\s\S]{0,400}const surArret/);
+  assert.match(lire("supabase/functions/agent/index.ts"), /const place = await reserverQuota\(admin, \{ org: optionAssistant\.organisation, famille: "agent", userId \}\);[\s\S]{0,900}const surArret/);
   const assistant = lire("supabase/functions/assistant/index.ts");
   assert.ok(assistant.indexOf("reserverQuota(") < assistant.indexOf("anthropic.beta.messages.create(") && assistant.indexOf("reserverQuota(") > 0);
   const reponse = lire("supabase/functions/whatsapp/reponse.ts");

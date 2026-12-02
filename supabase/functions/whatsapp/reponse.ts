@@ -21,7 +21,7 @@ import { memoireAllumee } from "../agent/memoire.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { estCreditEpuise } from "../assistant/budget.js";
-import { quotaWhatsapp } from "../_socle/quota.js";
+import { libererQuota, quotaWhatsapp } from "../_socle/quota.js";
 import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
 import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { lireOption } from "../_socle/options.js";
@@ -106,10 +106,14 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     // Réponses sur demande (défaut) : le tri est gardé pour l'écran, rien n'est rédigé.
     if (!(await preparationAutoPermise(db, conv, decision.entreprise || null))) return;
     // Aucune notification sur le téléphone (Jérémy, 20.11.2026 : Nani serait débordée). Le compteur de non-lus de l'écran suffit.
+    // R399-02 : la préparation (plusieurs appels) a sa propre place ; la ligne du tri a déjà rendu la sienne. Rendue après la préparation.
+    const placePreparation = await quotaWhatsapp(db, conv);
+    if (!placePreparation) return;
     await preparer(db, conv, messages, messageId, t0, { anthropic: anthropic!, appels, j, suggestion: decision.entreprise || null }).catch((err) => {
       console.error("whatsapp : réponse non préparée", String(err?.message || err).slice(0, 200));
       return false;
     });
+    await libererQuota(db, placePreparation);
   } catch (err) {
     console.error("whatsapp : après message", String((err as Error)?.message || err).slice(0, 200));
   }

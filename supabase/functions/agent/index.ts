@@ -50,7 +50,7 @@ import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBan
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
 import { lireEstimation, parametresEstimation } from "./estimation.js";
 import { estCreditEpuise, etatBudget } from "../assistant/budget.js";
-import { limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
+import { depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { blocApporteur, contactApporteur, infoApporteur, nomsABloquer } from "./apporteur.js";
 import { dernierPrixAccepte, discussionPleine, resumeReport } from "./discussion-pleine.js";
 import { MESSAGES_MAX as MESSAGES_MAX_WA, MODES_DEMANDE as MODES_WA, QUESTION_MAX as QUESTION_MAX_WA, cartesRefuseesAutreEntreprise, conversationDansEntreprise, mediasAJoindre, texteDepuisWhatsApp, titreWhatsApp } from "./whatsapp.js";
@@ -1378,6 +1378,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (place.raison === "quota_atteint") alerterEnFond({});
     const refus = refusQuota(place);
     return repondre(refus.corps, refus.statut);
+  }
+  // R399-02 : ses échanges en cours comptent dans sa limite du jour (deux onglets lancés ensemble ne la dépassent pas).
+  if (depasseLimiteDuJour(place, echanges.count, limiteRetenue(quota, "agent_limite_jour", LIMITE_JOUR_DEFAUT))) {
+    await libererQuota(admin, place.reservation);
+    return repondre({ erreur: "limite_du_jour", limite: limiteRetenue(quota, "agent_limite_jour", LIMITE_JOUR_DEFAUT) }, 429);
   }
   const surArret = () => {
     if (!verrou) return;

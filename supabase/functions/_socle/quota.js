@@ -62,18 +62,27 @@ async function reserverSans163(db, { famille, maintenant }) {
 }
 
 // Réserve la place d'un appel. Rend { ok: true, reservation, … } ou { ok: false, raison, … } ; raison « base » si la lecture échoue.
-export async function reserverQuota(db, { org, famille, userId = null, waRepli = null, maintenant = Date.now() }) {
+// `usage` : l'usage précis (brochure, situer…), pour estimer la place (R399-02).
+export async function reserverQuota(db, { org, famille, userId = null, waRepli = null, usage = null, maintenant = Date.now() }) {
   if (!FAMILLES.includes(famille)) throw new Error(`quota : genre d'appel inconnu « ${famille} »`);
   if (!org) return { ok: false, raison: "option_inactive" };
-  const r = await db.rpc("quota_ia_reserver", { p_org: org, p_famille: famille, p_user: userId, p_wa_repli: waRepli });
+  const r = await db.rpc("quota_ia_reserver", { p_org: org, p_famille: famille, p_user: userId, p_wa_repli: waRepli, p_usage: usage });
   if (!r.error) return r.data && typeof r.data === "object" ? r.data : { ok: false, raison: "base" };
   if (absente(r.error)) return reserverSans163(db, { famille, maintenant });
   return { ok: false, raison: "base" };
 }
 
+// La limite du jour d'une personne compte aussi ses appels en cours (R399-02) : `appelsDuJour` lus dans le journal, plus ses autres
+// réservations de ce genre (en_vol_personne compte celle qui vient d'être prise). Vrai si cet appel dépasse la limite : la fonction rend
+// alors la place (libererQuota) et répond « limite du jour ».
+export function depasseLimiteDuJour(place, appelsDuJour, limite) {
+  const autres = Math.max(0, (Number(place && place.en_vol_personne) || 1) - 1);
+  return (Number(appelsDuJour) || 0) + autres >= Number(limite);
+}
+
 // Rend une réservation sans appel (refus d'une autre limite, panne avant le modèle). Sans effet si elle est déjà partie.
 export async function libererQuota(db, reservation) {
-  if (!reservation) return;
+  if (!reservation || typeof reservation !== "string") return;
   const r = await db.rpc("quota_ia_liberer", { p_reservation: reservation });
   if (r.error && !absente(r.error)) console.error("quota : réservation non rendue", String(r.error.message || "").slice(0, 120));
 }
@@ -100,9 +109,9 @@ export function contactSur(c) {
   return { libelle, lien };
 }
 
-// La boîte WhatsApp (réponse préparée, tri, suivi) : true si un appel peut partir. Réserve sa place ; la ligne du journal de l'appel la
-// rend. `waDefaut` : le sous-plafond par défaut de la boîte (proposer.js), utilisé tant que la colonne du quota est vide.
+// La boîte WhatsApp (réponse préparée, tri, suivi) : faux si aucun appel ne peut partir ; sinon l'identifiant de la place réservée (vrai
+// sans la migration 231), que libererQuota() rend si l'appel n'a pas lieu. La ligne du journal de l'appel la rend sinon. `waDefaut` : le sous-plafond par défaut de la boîte (proposer.js), utilisé tant que la colonne du quota est vide.
 export async function quotaWhatsapp(db, conv, { waDefaut = PLAFOND_WHATSAPP_MOIS_USD } = {}) {
   const r = await reserverQuota(db, { org: conv && conv.organisation_id, famille: "whatsapp", waRepli: secretsRepli().wa_plafond_mois || waDefaut });
-  return r.ok === true;
+  return r.ok === true ? r.reservation || true : false;
 }

@@ -43,7 +43,7 @@ import {
 } from "./itineraire.js";
 import { SCHEMA_BROCHURE, SCHEMA_RELECTURE, controlerAccesBrochure, delaiPasse, demandeCorrection, fusionnerRelecture, lireBrochure, masquerNets, parametresBrochure, promptBrochure, promptRelecture, validerBrochure, verifierExtraction, verifierFichiers } from "./brochure.js";
 import { estCreditEpuise } from "./budget.js";
-import { limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
+import { depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 
 const USAGES_CONNUS = ["lire", "itineraire", "situer", "repondre_itineraire", "brochure"];
 
@@ -237,10 +237,15 @@ Deno.serve(async (req) => {
   }
 
   // Le contrôle du quota juste avant l'appel au modèle (lot L9) : la place réservée est rendue par la ligne du journal écrite plus bas.
-  const place = await reserverQuota(admin, { org: verrou.organisation, famille: "assistant", userId });
+  const place = await reserverQuota(admin, { org: verrou.organisation, famille: "assistant", userId, usage });
   if (!place.ok) {
     const refus = refusQuota(place);
     return json(refus.corps, refus.statut);
+  }
+  // R399-02 : ses appels en cours comptent dans sa limite du jour.
+  if (depasseLimiteDuJour(place, appels.count, limite)) {
+    await libererQuota(admin, place.reservation);
+    return json({ erreur: "limite_du_jour", limite }, 429);
   }
   const debut = Date.now();
   let reponseClaude: Anthropic.Beta.BetaMessage | null = null;
