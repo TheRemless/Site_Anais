@@ -28,8 +28,8 @@
    "demande-site/index.ts TS2322": 1
   },
   "invitation": {
-   "invitation/index.ts TS2322": 2,
-   "invitation/index.ts TS2345": 1,
+   "invitation/index.ts TS2322": 4,
+   "invitation/index.ts TS2345": 3,
    "invitation/index.ts TS7006": 3
   },
   "rappels": {

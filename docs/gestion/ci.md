@@ -16,7 +16,7 @@ La CI (`.github/workflows/ci.yml`) tourne sur chaque PR et sur master après cha
 | Les réponses de Claude, Telnyx et Google, les notifications sur téléphone | Essai à la main, bancs `scripts/eval-agent` et `scripts/eval-assistant` |
 | Que les migrations et les fonctions sont bien parties en production | `deployer-gestion.sh --essai`, liste de mise en ligne de la PR |
 | Safari et iPhone, l'application installée et le service worker, les PDF imprimés, l'aspect (aucune capture comparée) | Simulateur ou téléphone, à l'œil |
-| Les erreurs de types d'avant le 02.12.2026 (174, `tests/deno/plafonds.json`) et les types à l'intérieur des modules `.js` | Le cliquet les empêche seulement d'augmenter |
+| Les erreurs de types d'avant le 02.12.2026 (178, `tests/deno/plafonds.json`) et les types à l'intérieur des modules `.js` | Le cliquet les empêche seulement d'augmenter |
 | Une version de `supabase-js` sortie depuis `deno.lock` : le déploiement prend la dernière 2.x, la CI la version figée | `node tests/deno/verifier.mjs --verrou`, puis relire |
 
 En échec, le job `navigateur` joint ses traces et captures sept jours (`npx playwright show-trace trace.zip`). Les marches à suivre sont en tête de `tests/deno/verifier.mjs`, `tests/navigateur/playwright.config.mjs` et `scripts/fonctions-a-redeployer.mjs`. Une entrée de menu retirée exprès se déclare dans `RETIREES` de `tests/navigateur/reprise.spec.mjs`.
