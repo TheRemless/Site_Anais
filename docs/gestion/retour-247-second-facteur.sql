@@ -45,6 +45,7 @@ drop function if exists effacer_second_facteur(uuid, uuid);
 drop function if exists alerter_second_facteur(uuid, uuid[]);
 drop function if exists noter_second_facteur(uuid, uuid, text, jsonb);
 drop function if exists session_admise();
+drop function if exists session_admise_lue();
 drop function if exists second_facteur_date(uuid);
 drop function if exists second_facteur_actif(uuid);
 drop function if exists niveau_session();

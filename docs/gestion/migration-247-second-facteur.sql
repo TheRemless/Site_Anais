@@ -1,5 +1,6 @@
 -- Gestion : migration 247, second facteur de connexion (code à six chiffres d'une application, TOTP de Supabase Auth).
--- Retour en arrière : retour-247-second-facteur.sql. Idempotente : la rejouer ne change rien. À jouer après la migration 242, avant ou après les 244 à 246 et 251.
+-- Retour en arrière : retour-247-second-facteur.sql. Idempotente : la rejouer ne change rien. À jouer après la 242, et après les 245
+-- et 246 si elles viennent (la 245 compare les politiques en place). La 244 et la 251 passent avant ou après.
 -- Document : docs/gestion/second-facteur.md (secours, mise en service, essais).
 --
 -- Cette migration n'exige rien de personne. Deux choses seulement font demander le code par la base :
@@ -85,13 +86,31 @@ revoke all on function second_facteur_date(uuid) from public, anon, authenticate
 
 -- La session connectée peut-elle se servir de l'outil ? Avec un facteur : le niveau aal2. Sans facteur : oui, sauf exigence dont la date est
 -- passée. Sans connexion (clé de service, SQL de maintenance) : oui, les droits de ces chemins se jugent ailleurs.
-create or replace function session_admise() returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+create or replace function session_admise_lue() returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   moi uuid := auth.uid();
 begin
   if moi is null then return true; end if;
   if second_facteur_actif(moi) then return niveau_session() = 'aal2'; end if;
   return not exists (select 1 from second_facteur_exigences x where x.exige_le <= now()) or coalesce(second_facteur_date(moi) > now(), true);
+end
+$$;
+revoke all on function session_admise_lue() from public, anon;
+grant execute on function session_admise_lue() to authenticated;
+
+-- La même réponse, gardée le temps de l'instruction : les politiques et les fonctions la demandent à chaque ligne (valider 500 mouvements de
+-- banque en une fois : 60 pour cent de calcul en plus sans ce souvenir). La clé change à chaque instruction et à chaque personne, et le réglage
+-- est local à la transaction : rien ne passe d'une requête à l'autre. Une personne ne peut pas l'écrire, l'API n'ouvre pas set_config.
+-- Ni « security definer » ni « set » ici : ils coûtent plus que le reste. Tout ce qu'elle appelle est nommé avec son schéma.
+create or replace function session_admise() returns boolean language plpgsql stable as $$
+declare
+  cle text := pg_catalog.concat(auth.uid(), ' ', pg_catalog.statement_timestamp());
+  reponse boolean;
+begin
+  if pg_catalog.current_setting('gestion.session_cle', true) = cle then return pg_catalog.current_setting('gestion.session_admise', true) = 'true'; end if;
+  reponse := public.session_admise_lue();
+  perform pg_catalog.set_config('gestion.session_admise', reponse::text, true), pg_catalog.set_config('gestion.session_cle', cle, true);
+  return reponse;
 end
 $$;
 revoke all on function session_admise() from public, anon;

@@ -157,6 +157,18 @@ await matrice();
   await facteur(A.admin, true);
   ok((await atteint(A.admin, "aal2")) === temoins["administratrice"], "dernier facteur : avant le retrait, l'administratrice travaille (témoin)");
   await facteur(A.admin, false);
+  {
+    // La réponse gardée le temps d'une instruction ne survit ni à la personne suivante ni à l'instruction suivante, dans la même transaction.
+    await facteur(A.admin, true);
+    await db.exec("begin");
+    const vu = [];
+    for (const [u, n] of [[A.admin, "aal2"], [A.admin, "aal1"], [A.employe, "aal1"], [A.admin, "aal2"]]) vu.push((await sous(u, n, "select session_admise() a, est_super_admin() s")).rows[0]);
+    await db.exec("delete from auth.mfa_factors where user_id = '" + A.admin + "'");
+    vu.push((await sous(A.admin, "aal2", "select session_admise() a, est_super_admin() s")).rows[0]);
+    await db.exec("rollback");
+    ok(JSON.stringify(vu.map((x) => [x.a, x.s])) === "[[true,true],[false,false],[true,false],[true,true],[false,false]]", `la réponse se relit à chaque instruction, même dans une transaction (${JSON.stringify(vu)})`);
+    await facteur(A.admin, false);
+  }
   ok(await ferme(A.admin, await atteint(A.admin, "aal2")), "dernier facteur retiré pendant que c'est exigé : fermé aussitôt, même avec un jeton encore aal2");
   ok((await sous(A.admin, "aal1", "select mon_second_facteur() e")).rows[0].e.exige === true, "et elle lit ce qu'il lui reste à faire");
   ok((await atteint(B.admin, "aal1")) === temoins["administratrice d'une autre organisation"], "le réglage d'une organisation ne touche pas l'autre");
@@ -327,8 +339,8 @@ console.log("== Mutations ==");
     await db.exec(def);
     ok(n > 0, `${titre} : la matrice rougit (${n} écarts)`);
   };
-  await muter("sans la condition aal2", "session_admise()", "niveau_session() = 'aal2'", "true");
-  await muter("une exigence dépassée ignorée", "session_admise()", "return not exists", "return true or not exists");
+  await muter("sans la condition aal2", "session_admise_lue()", "niveau_session() = 'aal2'", "true");
+  await muter("une exigence dépassée ignorée", "session_admise_lue()", "return not exists", "return true or not exists");
   await muter("un compte ordinaire concerné par erreur", "second_facteur_date(uuid)", "and p.super_admin", "");
   for (const fn of ["est_plateforme()", "est_super_admin()", "mon_organisation()", "partenaire_acces_de(uuid)"]) await muter(`${fn} sans la condition`, fn, " and session_admise()", "");
   await db.exec('drop policy "session admise" on membres');

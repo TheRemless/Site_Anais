@@ -1630,6 +1630,12 @@
    "temoin": "non-vide",
    "pourquoi": "état de la session de l'appelant, lu par les politiques (migration 247)"
   },
+  "session_admise_lue": {
+   "appel": "select session_admise_lue()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "même réponse que session_admise(), lue dans les tables ; état de l'appelant seul (migration 247)"
+  },
   "mon_second_facteur": {
    "appel": "select mon_second_facteur()",
    "attendu": "libre",
