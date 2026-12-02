@@ -532,9 +532,11 @@ export function nouveauClientModal(apres = () => {}, pre = {}) {
 // entreprise si elle manque, puis on produit un nouveau lien pour sa première administratrice.
 export function reprendreClientModal(client, apres = () => {}) {
   const sansEntreprise = !client.entreprises;
+  const deviseClient = ((etat.brut.organisations || []).find((o) => o.id === client.id) || {}).devise || "";
   const choixModele = h("select", { id: "rc-modele" }, ...MODELES.map((m) => h("option", { value: m.id }, tr(m.nom))));
   choixModele.value = MODELE_DEFAUT;
-  const devise = h("select", { id: "rc-devise", required: true }, h("option", { value: "" }, tr("Choisir")), ...devisesProposees(client.devise).map((d) => h("option", { value: d }, d)));
+  const devise = h("select", { id: "rc-devise", required: true }, h("option", { value: "" }, tr("Choisir")), ...devisesProposees(deviseClient).map((d) => h("option", { value: d }, d)));
+  devise.value = deviseClient;
   const erreur = h("p", { class: "erreur", role: "alert" });
   const fermer = modal(
     tr("Reprendre {nom}", { nom: client.nom }),
