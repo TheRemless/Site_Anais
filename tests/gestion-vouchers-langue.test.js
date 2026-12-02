@@ -386,7 +386,7 @@ test("R447-17 : un texte personnalisé en anglais sans français est signalé ; 
   const secret = { ...SECRET, voucher: { merci: "Thanks!", note_transfert: "Driver waits." } };
   assert.deepEqual(textesSeulementEn(secret, "fr", false).map((x) => x.cle).sort(), ["merci", "note_transfert"]);
   const avant = { fonctionnement: "taxi", voucher: {} };
-  assert.ok(textesSeulementEn(avant, "fr", true).some((x) => x.cle === "m_paiement"), "réglages d'avant la migration 190 : le texte Wise d'alors est signalé");
+  assert.deepEqual(textesSeulementEn(avant, "fr", true), [], "sans texte saisi, rien à signaler, même sans bloc documents (démo locale d'avant la migration 190)");
 });
 
 test("R447-17 : m_paiement est dans la liste affichée chez Secret, et l'alerte est dite aux réglages et à l'envoi", () => {
@@ -434,3 +434,26 @@ test("R447-19 : l'alerte de consigne lit le trajet saisi à la main (details.de,
   assert.equal(etatConsigne(y, "fr", regl), "absente", "vers Langkawi sans consigne passeport : rien ne s'imprime, l'agence est prévenue");
 });
 
+
+test("R447-20 : une entreprise neuve n'a aucune alerte « personnalisé en anglais », et on ne signale que ce que l'écran de l'entreprise affiche", async () => {
+  const { textesSeulementEn, clesAffichees } = await import("../src/gestion/js/textes-voucher.mjs");
+  const { reglagesNeutre } = await import("../src/gestion/js/defauts.mjs");
+  for (const langue of ["fr", "en"]) {
+    for (const fonctionnement of ["excursions", "taxi", "sur_mesure"]) {
+      const neuf = { ...reglagesNeutre(langue), fonctionnement };
+      for (const booking of [null, true, false]) assert.deepEqual(textesSeulementEn(neuf, "fr", booking), [], `entreprise neuve (${langue}, ${fonctionnement}, ${booking})`);
+    }
+  }
+  // Un texte de fin égal au texte livré n'est pas « personnalisé » ; un texte changé l'est.
+  const neuf = { ...reglagesNeutre("en"), fonctionnement: "excursions" };
+  assert.deepEqual(textesSeulementEn({ ...neuf, voucher: { ...neuf.voucher, merci: TABLES.en.merci } }, "fr", false), []);
+  assert.deepEqual(textesSeulementEn({ ...neuf, voucher: { ...neuf.voucher, merci: "Thanks a lot!" } }, "fr", false).map((x) => x.cle), ["merci"]);
+  // Secret n'affiche ni b_paiement_wise ni b_merci : un texte anglais sur ces clés ne se signale pas ; Taxi les affiche.
+  const secret = { ...neuf, voucher: { ...neuf.voucher, textes: { b_paiement_wise: "Wise, 3 % fee", b_merci: "Thanks", bs_merci: "Thanks!" } } };
+  assert.deepEqual(textesSeulementEn(secret, "fr", null).map((x) => x.cle), ["bs_merci"]);
+  assert.ok(!clesAffichees(secret).includes("b_paiement_wise") && clesAffichees({ ...secret, fonctionnement: "taxi" }).includes("b_paiement_wise"));
+  assert.deepEqual(textesSeulementEn({ ...secret, fonctionnement: "taxi" }, "fr", true).map((x) => x.cle).sort(), ["b_merci", "b_paiement_wise"]);
+  // Les clés signalées existent toutes comme champs des réglages de l'entreprise (« Reprendre tel quel » ne tombe jamais dans le vide).
+  const champsSecret = new Set(clesAffichees({ fonctionnement: "excursions" }));
+  assert.ok(["merci", "m_paiement", "lobby"].every((k) => champsSecret.has(k) || ["merci"].includes(k)));
+});

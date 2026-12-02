@@ -5,6 +5,10 @@ import { N_ } from "./i18n.mjs";
 import { PHRASE_RAMASSAGE, PAIEMENT_CHAUFFEUR } from "./message-voucher-calc.mjs";
 import { avant190 } from "./documents-reglages-calc.mjs";
 import { TEXTES_FR } from "./textes-voucher-fr.mjs";
+import { modeleDuFonctionnement } from "./modeles-metier.mjs";
+
+// L'entreprise de transferts (mode taxi) : sa Booking confirmation est la seule que ses réglages montrent. Lu par le modèle métier, jamais par un nom.
+const enTransferts = (reglages) => !!reglages && modeleDuFonctionnement(reglages.fonctionnement).id === "transfers";
 
 // Groupes affichés dans les réglages. `titre` : en français (interface) ; chaque ligne : [clé, texte par défaut].
 export const GROUPES_VOUCHER = [
@@ -270,24 +274,35 @@ export function textesVoucher(reglages, langue = LANGUE_PAR_DEFAUT, figes = null
   };
 }
 
+// Les clés que l'écran des réglages montre à cette entreprise, et que son voucher lit (V3, relecture de la PR 447) : Taxi n'a que sa Booking confirmation ; les autres ont
+// le voucher, la Booking confirmation des transferts payés au chauffeur (sans « tous frais compris », avec ses propres textes « bs_… ») et la phrase de paiement du message.
+// Une clé qu'elle ne voit pas ne se signale pas : l'agence ne pourrait ni la saisir ni la reprendre.
+const cles = (g) => g.flatMap((x) => x.cles.map(([k]) => k));
+export function clesAffichees(reglages, booking = null) {
+  const taxi = enTransferts(reglages);
+  const voucher = taxi ? [] : cles(GROUPES_VOUCHER);
+  const confirmation = taxi ? cles(GROUPES_BOOKING) : [...cles([GROUPES_BOOKING[0]]).filter((k) => k !== "b_tous_frais"), ...cles(GROUPES_BOOKING_SECRET), "m_paiement"];
+  return [...new Set([...(booking === true ? [] : voucher), ...(booking === false ? [] : confirmation)])];
+}
+
 // Les textes que l'agence a personnalisés en anglais et qui n'ont pas de français (V3) : l'anglais de Zwald propose par exemple un paiement par Wise avec 3 % de
 // frais (migration 190), le français livré n'en dit rien, car ce sont des faits de l'agence et non du logiciel. Rend [{ cle, texte }] : les textes saisis en
-// anglais (`voucher.textes`, les trois textes de fin de `voucher`, ceux d'avant la migration 190) sans équivalent dans cette langue. `booking` : true pour la
-// Booking confirmation, false pour le voucher, null pour les deux (l'écran des réglages).
+// anglais (`voucher.textes` : la migration 190 y a écrit le texte Wise de Zwald ; les trois textes de fin de `voucher`) qui diffèrent du texte livré, affichés dans les réglages de cette
+// entreprise, sans équivalent dans cette langue. `booking` : true pour la Booking confirmation, false pour le voucher, null pour les deux (l'écran des réglages).
+// Une entreprise qui part des réglages livrés n'a donc aucune alerte.
 export function textesSeulementEn(reglages, langue, booking = null) {
   if (langue === LANGUE_PAR_DEFAUT) return [];
   const v = (reglages && reglages.voucher) || {};
   const saisis = v.textes || {};
   const propres = v[cleReglageTextes(langue)] || {};
-  const historique = reglages && avant190(reglages) ? HISTORIQUE_190 : {};
-  const cles = new Set([...(booking === false ? [] : clesDuModele(true)), ...(booking === true ? [] : clesDuModele(false)), ...(booking === false ? [] : ["m_paiement"])]);
   const plein = (x) => typeof x === "string" && x.trim() !== "";
   const out = [];
-  for (const cle of cles) {
-    const texte = plein(saisis[cle]) && saisis[cle].trim() !== TABLES.en[cle] ? saisis[cle].trim() : historique[cle] || "";
+  for (const cle of clesAffichees(reglages, booking)) {
+    const texte = plein(saisis[cle]) && saisis[cle].trim() !== TABLES.en[cle] ? saisis[cle].trim() : "";
     if (texte && !plein(propres[cle])) out.push({ cle, texte });
   }
-  if (booking !== true) for (const cle of ["merci", "merci_transfert", "note_transfert"]) if (plein(v[cle]) && !plein(propres[cle])) out.push({ cle, texte: v[cle].trim() });
+  const taxi = enTransferts(reglages);
+  if (booking !== true && !taxi) for (const cle of ["merci", "merci_transfert", "note_transfert"]) if (plein(v[cle]) && v[cle].trim() !== TABLES.en[cle] && !plein(propres[cle])) out.push({ cle, texte: v[cle].trim() });
   return out;
 }
 
