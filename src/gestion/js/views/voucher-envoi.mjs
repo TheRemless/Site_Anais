@@ -17,7 +17,7 @@ import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
 import { textesVoucher, LANGUES_VOUCHER, textesSeulementEn } from "../textes-voucher.mjs";
-import { origineLangue, nomLangue, nomFichierLangue } from "../voucher-langue-calc.mjs";
+import { origineLangue, nomDansPhrase, nomFichierLangue } from "../voucher-langue-calc.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { moyen, partageFichiers, partager, enregistrer, copierTexte, copierImage, raccourci, zoneEnvoi } from "./partage.mjs";
 import { tr, N_, langueActive } from "../i18n.mjs";
@@ -92,7 +92,7 @@ export function replisLangue(x, langue) {
   const p = x.prestation || null;
   const catalogue = contexteOrg().langue;
   // Le nom de la langue au milieu d'une phrase : en minuscules en français (« en anglais »), tel quel en anglais (« in English »).
-  const dite = (code) => (langueActive() === "fr" ? tr(nomLangue(code)).toLowerCase() : tr(nomLangue(code)));
+  const dite = (code) => nomDansPhrase(code, langueActive());
   const sansLibelle = langue === "en" ? !p || !p.libelle_en : !p || !(p.details || {})[`libelle_${langue}`];
   if (p && catalogue !== langue && sansLibelle) out.push(tr("La prestation « {nom} » n'a pas de libellé en {langue} : le voucher l'imprime dans la langue du catalogue.", { nom: p.libelle, langue: dite(langue) }));
   if (langue !== "en" && p && catalogue !== langue && p.details && (p.details.parc || p.details.horaires || p.details.duree || p.details.bateau)) out.push(tr("Frais de parc, horaires, durée et bateau viennent du catalogue, écrit en {langue} : ils s'impriment tels quels.", { langue: dite(catalogue) }));

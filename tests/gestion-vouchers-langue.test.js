@@ -457,3 +457,11 @@ test("R447-20 : une entreprise neuve n'a aucune alerte « personnalisé en angla
   const champsSecret = new Set(clesAffichees({ fonctionnement: "excursions" }));
   assert.ok(["merci", "m_paiement", "lobby"].every((k) => champsSecret.has(k) || ["merci"].includes(k)));
 });
+
+test("R447-21 : le nom d'une langue dans une phrase de l'écran n'est jamais « en english »", () => {
+  assert.equal(L.nomDansPhrase("en", "fr"), "anglais");
+  assert.equal(L.nomDansPhrase("fr", "fr"), "français");
+  assert.equal(L.nomDansPhrase("en", "en"), "English");
+  assert.equal(L.nomDansPhrase("fr", "en"), "French");
+  assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /nomDansPhrase\(code, langueActive\(\)\)/);
+});

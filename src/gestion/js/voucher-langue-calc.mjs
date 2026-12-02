@@ -35,6 +35,9 @@ export function origineLangue({ reservation, voisines = [], regl = null } = {}) 
   if (voisines.some(langueChoisie)) return "dossier";
   return "defaut";
 }
+// Le nom d'une langue au milieu d'une phrase de l'écran (« en anglais », « in French ») : jamais « en english » (R447-21). `ecran` : la langue de l'interface.
+const NOMS_EN_PHRASE = { fr: { en: "anglais", fr: "français" }, en: { en: "English", fr: "French" } };
+export const nomDansPhrase = (code, ecran = "fr") => (NOMS_EN_PHRASE[ecran] || NOMS_EN_PHRASE.en)[code] || nomLangue(code);
 export const nomLangue = (code) => (LANGUES_VOUCHER.find((l) => l.code === code) || {}).nom || code;
 
 // ---- Dates et heures ---------------------------------------------------------------------------------------------------------------
