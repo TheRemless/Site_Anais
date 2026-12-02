@@ -257,6 +257,16 @@ export const SCENARIOS = [
     assert.deepEqual((await suite.lancer()).migrations, [21, 22]);
     assert.ok(!suite.gestes.some((g) => /^migration-/.test(g)));
   }],
+  ["R444-33 : base restaurée alors que la 257 est déjà gelée par master : elle passe comme les autres gelées", async (nouvelle) => {
+    const tout = (f) => { const g = { lire: "", numeros: [20, 21, 22, REGISTRE], empreintes: {} }; for (const n of Object.keys(f)) if (/^(migration|retour)-/.test(n)) g.empreintes[n] = empreinte(f[n]); return g; };
+    const base = await nouvelle();
+    await base.poser(["alter table public.a add column b text;", "colonne:public.a.b"]);
+    await base.poser(["create function public.c() returns int language sql as $$ select 1 $$;", "fonction:public.c"]);
+    const b = bac(base, { changer: (f, gel) => Object.assign(gel, tout(f)), gelMaster: tout });
+    assert.deepEqual((await b.brut()).migrations, []);
+    assert.deepEqual((await base.lire(SQL.registre)).map((r) => [Number(r.numero), r.origine]), [[20, "gel"], [21, "gel"], [22, "gel"], [REGISTRE, "gel"]]);
+    assert.deepEqual((await b.reussir().brut()).migrations, []);
+  }],
   ["R444-27 : le fichier vraiment joué doit être celui du commit", async (nouvelle) => {
     const base = await nouvelle();
     await base.poser(["alter table public.a add column b text;", "colonne:public.a.b"]);

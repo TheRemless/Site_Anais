@@ -291,7 +291,21 @@ test("commande : à blanc par défaut sans rien appeler ni écrire, refus d'une 
   // --jouer lit d'abord le registre : une lecture, jamais une écriture, avant de refuser l'absence de terminal.
   fs.writeFileSync(path.join(d, "bin/supabase"), `#!/bin/sh\necho "$@" >> "${appels}"\necho '[{"pret": false}]'\n`);
   refus([c, "--cible", "production", "--lire"], /la migration 257 .* n'est pas jouée[\s\S]*SQL Editor[\s\S]*supabase db query/);
-  fs.writeFileSync(path.join(d, "bin/supabase"), `#!/bin/sh\necho "$@" >> "${appels}"\ncase "$(cat "$(echo "$@" | sed 's/.*-f \\([^ ]*\\).*/\\1/')")" in *to_regclass*) echo '[{"pret": true}]' ;; *) echo '[]' ;; esac\n`);
+  // Une fausse base : la 257 y est, le registre est vide, les objets présents sont ceux de « presents ».
+  const presents = path.join(d, "presents");
+  fs.writeFileSync(presents, "");
+  fs.writeFileSync(path.join(d, "bin/supabase"), `#!${process.execPath}
+const fs = require("node:fs"); const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(appels)}, a.join(" ") + "\\n");
+const q = fs.readFileSync(a[a.indexOf("-f") + 1], "utf8"); const la = fs.readFileSync(${JSON.stringify(presents)}, "utf8").split(" ");
+console.log(JSON.stringify(q.includes("as pret") ? [{ pret: true }] : [...q.matchAll(/'((?:relation|fonction|colonne|politique|declencheur):[\\w.]+)'/g)].map((m) => ({ objet: m[1], present: m[1].includes("mise_en_ligne") || la.includes(m[1]) }))));\n`);
+  const lu = lancer([c, "--cible", "production", "--lire"]);
+  assert.equal(lu.code, 0, lu.texte);
+  assert.match(lu.texte, /base RESTAURÉE/);
+  assert.doesNotMatch(lu.texte, /DÉJÀ DANS LA BASE/);
+  fs.writeFileSync(presents, "colonne:public.a.b fonction:public.c");
+  assert.match(lancer([c, "--cible", "production", "--lire"]).texte, /migration-21-b\.sql {2}DÉJÀ DANS LA BASE[\s\S]*migration-22-c\.sql {2}DÉJÀ DANS LA BASE/);
+  fs.writeFileSync(presents, "");
   refus([c, "--cible", "production", "--monter"], /jamais la production/);
   refus([c, "--cible", "production", "--jouer"], /demande un terminal/);
   refus([c, "--cible", "production", "--jouer"], /ne se lance pas depuis une CI/, { CI: "1" });

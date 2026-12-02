@@ -182,8 +182,6 @@ export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null
   const jouees = new Set(production ? gel.numeros : []);
   const enBase = new Set();
   const annulees = new Set();
-  // La base a répondu à la lecture du registre : la 257 y est, elle se déclare toute seule.
-  if (registre && migrations.has(REGISTRE) && !registre.some((r) => Number(r.numero) === REGISTRE)) dejaJouees = new Map([...dejaJouees, [REGISTRE, migrations.get(REGISTRE).contenu]]);
   for (const r of registre || []) {
     const m = migrations.get(Number(r.numero));
     if (!m) erreurs.push(`${r.nom} : au registre de la base, mais absente de ce commit`);
@@ -198,8 +196,10 @@ export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null
   const inconnues = production && registre && !amorcer ? gelMaster.numeros.filter((n) => migrations.has(n) && !registre.some((r) => Number(r.numero) === n)) : [];
   for (const n of inconnues) {
     jouees.delete(n);
-    if (!dejaJouees.has(n) && !rejouer.has(n)) erreurs.push(`migration ${n} : gelée par master, absente du registre de la base. Passée à la main : --deja-jouee ${n}@commit. Jamais jouée : --rejouer ${n}`);
+    if (n !== REGISTRE && !dejaJouees.has(n) && !rejouer.has(n)) erreurs.push(`migration ${n} : gelée par master, absente du registre de la base. Passée à la main : --deja-jouee ${n}@commit. Jamais jouée : --rejouer ${n}`);
   }
+  // La base a répondu à la lecture du registre, donc la 257 y est. Ni au registre ni au gel, elle se déclare toute seule.
+  if (registre && migrations.has(REGISTRE) && !jouees.has(REGISTRE)) dejaJouees = new Map([...dejaJouees, [REGISTRE, migrations.get(REGISTRE).contenu]]);
   for (const n of rejouer) {
     if (amorcer && gelMaster.numeros.includes(n)) jouees.delete(n);
     else if (!annulees.has(n) && !inconnues.includes(n)) erreurs.push(`--rejouer ${n} : ni annulée au registre, ni gelée sans avoir été jouée`);
