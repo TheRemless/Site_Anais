@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-droits.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,9 +30,11 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
 ok(migrations.includes("migration-146-whatsapp-droits.sql"), "la migration 146 passe avec les autres, sur une base vide");
-// Sa migration rejouée à sa place (« se rejoue sans erreur »), jamais après les suivantes, qu'elle déferait (PR 420).
-for (const f of avecRejeu(migrations, "migration-146-whatsapp-droits.sql")) await db.exec(lire(f));
-ok(true, "la migration 146 se rejoue sans erreur");
+// Dans l'ordre des numéros : la base jusqu'à la 145, les rôles posés comme en production avant elle, la 146 (deux fois) et sa reprise, puis
+// toutes les suivantes. Rejouée après elles, la 146 remettrait whatsapp_peut sans la garde d'option de la 162.
+const M146 = "migration-146-whatsapp-droits.sql";
+const { avant: AVANT146, apres: APRES146 } = autour(migrations, M146);
+for (const f of AVANT146) await db.exec(lire(f));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(userId, sql, p = []) {
@@ -70,7 +72,7 @@ await membre("ancienAdmin", ent.secret, "Admin manuel");
 const comptage = fs.readFileSync(W + "whatsapp.md", "utf8").match(/```sql\n(-- Lecture seule : rôles que la migration 146 complète[\s\S]*?)```/)[1];
 const avantReprise = (await db.query(comptage)).rows;
 ok(avantReprise.length === 1 && avantReprise[0].role === "Admin manuel" && Number(avantReprise[0].membres) === 1 && avantReprise[0].deja_repris === false, "comptage avant la mise en ligne : le seul rôle du troisième cas, un membre, pas encore repris");
-await db.exec(lire("migration-146-whatsapp-droits.sql"));
+await db.exec(lire(M146));
 ok((await db.query(comptage)).rows.every((x) => x.deja_repris === true), "comptage après la 146 : tous repris");
 // L'écran lit le catalogue (toutes_permissions) avec la session de la personne pour choisir sa règle (ceinture de R371-01).
 const cat = await essaie(u.employe, "select toutes_permissions() t");
@@ -81,8 +83,10 @@ ok(["whatsapp.lire", "whatsapp.repondre", "whatsapp.regler"].every((p) => pm.inc
 ok(!(await perms("Réglages limités")).some((p) => p.startsWith("whatsapp.")), "un rôle à portée limitée n'en gagne aucun");
 ok(!(await perms("Admin ZTP manuel", ent.ztp)).some((p) => p.startsWith("whatsapp.")), "ni un rôle d'une entreprise sans WhatsApp");
 ok(!(await perms("Saisie")).some((p) => p.startsWith("whatsapp.")), "ni l'employé de saisie");
-await db.exec(lire("migration-146-whatsapp-droits.sql"));
-ok((await perms("Admin manuel")).filter((p) => p === "whatsapp.lire").length === 1, "rejouée, la reprise n'ajoute rien deux fois");
+await db.exec(lire(M146));
+ok((await perms("Admin manuel")).filter((p) => p === "whatsapp.lire").length === 1, "rejouée à sa place, la reprise n'ajoute rien deux fois");
+for (const f of APRES146) await db.exec(lire(f));
+ok(/option_active/.test((await un("select pg_get_functiondef(oid) d from pg_proc where proname = 'whatsapp_peut'")).d), `puis les suivantes, jusqu'à ${migrations.at(-1)} : whatsapp_peut porte la garde d'option de la 162`);
 
 // ---- Données
 const TEL = "+66800000006";

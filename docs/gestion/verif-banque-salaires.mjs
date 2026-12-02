@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-salaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, lot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, lot, avecRejeu, retoursApres } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -36,9 +36,9 @@ const RETOUR = "retour-213-banque-masque-salaires.sql";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(MASQUE));
-ok(true, "toutes les migrations passent, et la 213 se rejoue sans erreur");
+// La 213 rejouée à sa place : après la 216, elle remettrait banque_rapprochements_import() d'avant elle.
+for (const f of avecRejeu(migrations, MASQUE)) await db.exec(lire(f));
+ok(true, "toutes les migrations passent, et la 213 se rejoue sans erreur, à sa place");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(userId, sql, params = []) {
@@ -400,11 +400,17 @@ ok(!r.ok && /salaires\.voir/.test(r.err), "le drapeau ne dure que sa transaction
 await db.exec("drop function essai_ecriture(boolean, text)");
 
 // ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
+// Ce que la règle interdit (rejouer une migration appliquée), essayé exprès en fin de contrôle : même alors, aucun salaire ne fuit. La 216
+// repasse ensuite, comme le dit son en-tête (« rejouer la 206 ou la 213 après celle-ci remettrait leurs versions ; rejouer alors la 216 »).
 for (const f of lot(migrations, "migration-200-banque-option-droits.sql", "migration-206-banque-fonctions.sql")) await db.exec(lire(f));
 ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "200 à 206 rejouées : les politiques restrictives tiennent");
 await db.exec(lire(MASQUE));
 e = await ecran(sans, IMP12);
 ok(!SECRETS.test(sorties(e)), "puis la 213 : la fonction masque de nouveau");
+await db.exec(lire("migration-216-banque-natures.sql"));
+e = await ecran(sans, IMP12);
+ok(!SECRETS.test(sorties(e)), "puis la 216 : elle masque toujours");
+for (const f of retoursApres(migrations, MASQUE)) await db.exec(lire(f));
 for (let i = 0; i < 2; i++) await db.exec(lire(RETOUR));
 ok((await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "retour : la lecture d'avant revient (rejoué deux fois)");
 ok((await un("select to_regprocedure('public.banque_mouvements_masques()') f")).f === null, "retour : les fonctions sont retirées");
