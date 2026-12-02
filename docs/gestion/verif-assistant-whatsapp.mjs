@@ -7,7 +7,6 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-assistant-whatsapp.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const L = await import(SRC + "agent-whatsapp-lecture.mjs");
@@ -33,9 +32,10 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = migrationsDuDepot();
-for (const f of avecRejeu(migrations, "migration-67-assistant-whatsapp.sql")) await db.exec(lire(f));
-ok(migrations.includes("migration-67-assistant-whatsapp.sql"), "la migration 67 passe avec les autres, dans l'ordre des numéros");
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+for (const f of migrations) await db.exec(lire(f));
+ok(migrations.includes("migration-67-assistant-whatsapp.sql"), "la migration 67 passe après les autres");
+await db.exec(lire("migration-67-assistant-whatsapp.sql"));
 ok(true, "la migration 67 se rejoue sans erreur (idempotente)");
 
 async function essaie(userId, sql, params) {
