@@ -298,8 +298,8 @@ revoke all on function effacer_second_facteur(uuid, uuid, boolean) from public, 
 
 -- 9. Téléphone perdu, code de secours en main : après le mot de passe, la personne saisit un code. Le code disparaît, ses facteurs aussi, ses
 -- autres sessions se ferment, et elle en active un nouveau. Les codes restants servent encore. Un code faux s'écrit au journal et ne lève pas
--- d'erreur (elle effacerait la ligne). Au dixième code faux en vingt-quatre heures, une seule alerte part : à la
--- personne, à l'administration et à l'éditeur. Tous les dix codes faux, une attente : 15 minutes, 30, une heure, jusqu'à quatre. Elle ne vaut que pour les codes faux, un bon code passe toujours :
+-- d'erreur (elle effacerait la ligne). Dès dix codes faux en vingt-quatre heures, une alerte part à la personne,
+-- à l'administration et à l'éditeur, puis plus aucune pendant un jour (la date de la dernière est au journal). Tous les dix codes faux, une attente : 15 minutes, 30, une heure, jusqu'à quatre. Elle ne vaut que pour les codes faux, un bon code passe toujours :
 -- sinon qui connaît le mot de passe bloquerait le secours de la vraie personne. 80 bits ne se devinent pas.
 create or replace function utiliser_code_secours(p_code text) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -322,7 +322,9 @@ begin
       return jsonb_build_object('ok', false, 'erreur', 'trop_essais', 'minutes', ceil(extract(epoch from fin - now()) / 60));
     end if;
     perform noter_second_facteur(moi, org, 'code_secours_refuse');
-    if n + 1 = 10 then
+    if n + 1 >= 10 and not exists (select 1 from journal where table_name = 'comptes' and action = 'codes_secours_alerte' and cible = moi::text
+        and organisation_id is not distinct from org and created_at > now() - interval '24 hours') then
+      perform noter_second_facteur(moi, org, 'codes_secours_alerte');
       perform alerter_second_facteur(org, 'codes_refuses', moi, array[moi], false);
       perform alerter_second_facteur(org, 'codes_refuses', moi, '{}', true);
     end if;
@@ -346,7 +348,7 @@ declare
 begin
   select * into cible from profils where user_id = p_user;
   if auth.uid() is null or cible.user_id is null or p_user = auth.uid()
-     or not (est_plateforme() or (est_super_admin() and cible.organisation_id = mon_organisation() and not cible.plateforme)) then
+     or not coalesce(est_plateforme() or (est_super_admin() and cible.organisation_id = mon_organisation() and not cible.plateforme), false) then
     raise exception 'Réservé à un autre administrateur de l''organisation ou à l''éditeur du logiciel' using errcode = '42501';
   end if;
   -- Un employé garde la main sur le sien : l'éditeur n'entre pas dans les comptes ordinaires d'un client.
@@ -376,7 +378,7 @@ create or replace function regler_second_facteur(p_org uuid, p_actif boolean, p_
 declare
   v_le timestamptz;
 begin
-  if auth.uid() is null or not (est_plateforme() or (p_org is not null and est_super_admin() and p_org = mon_organisation())) then
+  if auth.uid() is null or not coalesce(est_plateforme() or (p_org is not null and est_super_admin() and p_org = mon_organisation()), false) then
     raise exception 'Réservé à l''administration de l''organisation ou à l''éditeur du logiciel' using errcode = '42501';
   end if;
   if p_actif is null or (p_org is not null and not exists (select 1 from organisations where id = p_org)) then raise exception 'Choix manquant' using errcode = '22023'; end if;

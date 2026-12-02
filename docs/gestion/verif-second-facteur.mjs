@@ -10,7 +10,8 @@
 //   cp <repo>/docs/gestion/verif-{migrations,second-facteur}.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-second-facteur.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations, HARNAIS_SUPABASE, empreinte } from "./verif-migrations.mjs";
+import * as outils from "./verif-migrations.mjs";
+const { migrations, HARNAIS_SUPABASE, empreinte } = outils;
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -110,6 +111,8 @@ ok((await un("select count(*)::int n from second_facteur_exigences")).n === 0, "
   await db.query("insert into auth.mfa_factors (user_id, status) select x, 'verified' from unnest($1::uuid[]) x", [[A.admin, A.employe]]);
   await db.query("insert into second_facteur_exigences (organisation_id, exige_le) values (null, now() - interval '1 day'), ($1, now() - interval '1 day')", [A.org]);
   ok((await ferme(A.admin, await atteint(A.admin, "aal1"))) && (await ferme(editeur, await atteint(editeur, "aal1"))), "avant le retour : administratrice et éditeur bien fermés en aal1 (témoin)");
+  // Garde d'ordre du chargeur, quand il l'a : ces huit vérifications portent exprès sur la base après le retour.
+  outils.horsEtatFinal?.("le retour de la 247 rend la base d'avant et ne laisse personne dehors", 8);
   await db.exec(lire(RETOUR));
   ok(tri(await empreinte(db)) === tri(avant), "le retour rend le schéma d'avant, politiques, fonctions et droits compris");
   for (const [nom, u] of Object.entries(COMPTES)) ok((await atteint(u, "aal1")) === temoins[nom], `après le retour, ${nom} voit ce qu'il voyait, facteur ou exigence compris`);
@@ -231,6 +234,8 @@ const qui = (l) => l.map((x) => x.u).sort().join();
 const attendus = (...u) => u.sort().join();
 const PERSONNEL = /@|[0-9a-f]{8}-[0-9a-f]{4}/i;
 // L'écran verrouillé ne dit ni qui ni où : ni nom, ni adresse, ni organisation (règle de la migration 242). Le centre, lui, nomme l'organisation.
+// Avec la migration 244, l'alerte vient de alerter_compte (son texte nomme l'écran Administration) et non du repli par notifier().
+const aEvenement = liste.includes("migration-244-profils-alertes.sql");
 const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.corps_push && !PERSONNEL.test(x.titre_push + x.corps_push) && !/corail|pin\b|admin2?|employe|editeur/i.test(`${x.titre_push} ${x.corps_push}`)) && l.some((x) => /corail/.test(x.corps));
 {
   for (const [cas, avec, niveau] of [["sans facteur", false, "aal2"], ["session aal1", true, "aal1"]]) {
@@ -290,7 +295,7 @@ const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.
   const ar = await alertes();
   ok(qui(ar) === attendus(A.admin, A.admin2, editeur, editeur2) && /votre compte|your account/.test(ar.find((x) => x.u === A.admin).corps) && ecranVerrouille(ar), "au dixième : la personne, l'administration et l'éditeur sont prévenus, rien de personnel à l'écran verrouillé");
   const bloque = await sous(A.admin, "aal1", "select utiliser_code_secours('CCCCCCCCCCCCCCCC') r");
-  ok(bloque.rows[0].r.erreur === "trop_essais" && (await journal()).length === 10, "après dix codes faux, un faux de plus attend et n'écrit plus au journal");
+  ok(bloque.rows[0].r.erreur === "trop_essais" && (await journal()).filter((x) => x.a === "code_secours_refuse").length === 10, "après dix codes faux, un faux de plus attend et n'écrit plus au journal");
   ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[2]])).rows[0].r.ok, "mais un bon code passe toujours : personne ne bloque le secours d'une autre");
   {
     // L'attente des codes faux double à chaque dizaine, jusqu'à quatre heures. Rien n'est définitif.
@@ -305,6 +310,22 @@ const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.
     await vider2();
     await sous(A.admin, "aal1", "select utiliser_code_secours('DDDDDDDDDDDDDDDD')");
     ok((await alertes()).length === 0, "une seule alerte par jour et par compte : les dizaines suivantes n'en envoient plus");
+    {
+      // Essais espacés : un ancien sort de la fenêtre de 24 heures à chaque nouveau, le compte repasse sans cesse de neuf à dix.
+      const garde = (await db.query("select id from journal where action = 'code_secours_refuse'")).rows.length;
+      await db.exec("create temp table mis_de_cote as select * from journal where action = 'code_secours_refuse'; delete from journal where action = 'code_secours_refuse'");
+      await db.query("insert into journal (organisation_id, user_id, table_name, action, cible, libelle) select $1::uuid, $2::uuid, 'comptes', 'code_secours_refuse', $2::uuid::text, '' from generate_series(1, 9)", [A.org, A.admin]);
+      for (let k = 0; k < 4; k++) {
+        await sous(A.admin, "aal1", "select utiliser_code_secours('DDDDDDDDDDDDDDDD')");
+        await db.exec("delete from journal where id = (select min(id) from journal where action = 'code_secours_refuse')");
+      }
+      ok((await alertes()).length === 0, "essais espacés, neuf puis dix quatre fois de suite : l'alerte du jour est déjà partie, aucune de plus");
+      await db.exec("update journal set created_at = now() - interval '25 hours' where action = 'codes_secours_alerte'");
+      await sous(A.admin, "aal1", "select utiliser_code_secours('DDDDDDDDDDDDDDDD')");
+      ok((await alertes()).length === 4, "le lendemain, une nouvelle alerte part");
+      await db.exec("delete from journal where action = 'code_secours_refuse'; insert into journal overriding system value select * from mis_de_cote; drop table mis_de_cote");
+      ok((await db.query("select id from journal where action = 'code_secours_refuse'")).rows.length === garde, "(journal de l'essai remis en place)");
+    }
     ok(minutes.join() === "15,30,60,120,240,240,240", `attente après dix codes faux, puis vingt, puis trente : ${minutes.join(", ")} minutes`);
     await db.query("delete from journal where action = 'code_secours_refuse' and id not in (select id from journal where action = 'code_secours_refuse' order by id limit 10)");
   }
@@ -355,7 +376,7 @@ console.log("== Téléphone perdu, rétabli par une autre personne ==");
       continue;
     }
     const autres = x.a.filter((y) => y.u !== cible), sienne = x.a.filter((y) => y.u === cible);
-    ok(qui(autres) === attendus(...[A.admin, A.admin2, editeur, editeur2].filter((u) => u !== par && u !== cible)) && autres.every((y) => /^Second fact/.test(y.titre)), `${nom} : l'administration et l'éditeur sont prévenus, pas la personne qui agit`);
+    ok(qui(autres) === attendus(...[A.admin, A.admin2, editeur, editeur2].filter((u) => u !== par && u !== cible)) && autres.every((y) => /^Second fact/.test(y.titre)) && (!aEvenement || autres.every((y) => /dans Administration|in Administration/.test(y.corps))), `${nom} : l'administration et l'éditeur sont prévenus, pas la personne qui agit`);
     ok(sienne.length === 1 && /^(Votre|Your) /.test(sienne[0].titre), `${nom} : la personne concernée reçoit la sienne, une seule`);
     ok(ecranVerrouille(x.a), `${nom} : rien sur l'organisation ni sur la personne à l'écran verrouillé, dans les deux alertes`);
   }
