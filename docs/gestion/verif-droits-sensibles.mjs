@@ -170,9 +170,12 @@ console.log("== Droits sensibles ==");
 
 console.log("== Les clés des autres migrations ==");
 {
-  const cles = async () => [...(await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'plateforme_reglages_cle_check'")).d.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort().join();
-  const poserCles = (l) => db.exec(`alter table plateforme_reglages drop constraint plateforme_reglages_cle_check; alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (${l.map((x) => `'${x}'`).join()}))`);
-  const vues = async (u) => (await connecte(u, "select cle from plateforme_reglages order by cle")).rows.map((x) => x.cle).join();
+  // Les clés de cet essai. Celles que d'autres migrations du dépôt ont posées avant (243 : « application ») restent en place et ne se comptent pas.
+  const NOS = ["contact_options", "autre_reglage", "droits_sensibles", "encore_un"];
+  const toutes = async () => [...(await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'plateforme_reglages_cle_check'")).d.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const cles = async () => (await toutes()).filter((x) => NOS.includes(x)).sort().join();
+  const poserCles = async (l) => { const l2 = [...l, ...(await toutes()).filter((x) => !NOS.includes(x))]; await db.exec(`alter table plateforme_reglages drop constraint plateforme_reglages_cle_check; alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (${l2.map((x) => `'${x}'`).join()}))`); };
+  const vues = async (u) => (await connecte(u, "select cle from plateforme_reglages order by cle")).rows.map((x) => x.cle).filter((x) => NOS.includes(x)).join();
   const essai = async (quoi, f) => { try { await db.exec(lire(f)); return true; } catch (e) { await db.exec("rollback"); ok(false, `${quoi} : ${e.message}`); return false; } };
   // Une autre migration est passée avant : sa clé et sa ligne sont là.
   await db.exec(lire(R256));
