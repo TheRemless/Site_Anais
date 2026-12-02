@@ -225,7 +225,32 @@ test("les règles et l'IA ne proposent que des fiches dans la devise du compte, 
     nets: [n("n1", "THB", { net_prevu: 600, net_paye: 250 }), n("n2", "CHF", { net_prevu: 600 })],
     commissions: [n("c1", "THB", { commission_prevue: 225, commission_recue: 100 }), n("c2", "THB", { commission_prevue: 225, commission_recue: 200, commission_recue_le: "2026-11-12" })],
   });
-  assert.deepEqual(c.P.map((x) => x.id), ["p2", "p3"]);
+  // Sans devise réglée : pas proposée, l'écran ne la laisserait pas valider.
+  assert.deepEqual(c.P.map((x) => x.id), ["p2"]);
   assert.deepEqual(c.N.map((x) => [x.id, x.montantC, x.libreC]), [["n1", 60000, 35000]]);
   assert.deepEqual(c.C.map((x) => [x.id, x.montantC]), [["c1", 22500], ["c2", 20000]]);
+});
+
+test("relecture de la 217 : un versement partiel se reconnaît par son montant noté ou par le solde, jamais par le prévu entier", async () => {
+  const { preparerCandidats, reglesDuCode, montantsReconnus } = await import("../supabase/functions/banque/rapprocher.js");
+  assert.deepEqual(montantsReconnus(25000, 60000, 60000), [25000, 35000]);
+  assert.deepEqual(montantsReconnus(25000, 60000, 35000), [35000]); // 250 déjà rapprochés
+  assert.deepEqual(montantsReconnus(0, 60000, 60000), [60000]);
+  assert.deepEqual(montantsReconnus(20000, 22500, 20000, true), [20000]); // commission soldée
+  const jouer = (montants, net) => {
+    const candidats = preparerCandidats({ devise: "THB", nets: [{ id: "n1", devise: "THB", partenaire_id: "pa", partenaire: "Essai", date_service: "2026-11-10", net_prevu: 600, ...net }] });
+    const mouvements = montants.map((m, i) => ({ id: `m${i}`, rang: i + 1, date: "2026-11-12", montant: -m, description: "", contrepartie: { compte: "9990002222" } }));
+    return reglesDuCode({ mouvements, candidats, connues: [{ banque: "", compte: "9990002222", genre: "partenaire", partenaire_id: "pa" }], categories: [] }).propositions.map((p) => [p.mouvement_id, p.parts[0].montant]);
+  };
+  assert.deepEqual(jouer([250], { net_paye: 250 }), [["m0", 250]]);
+  assert.deepEqual(jouer([350], { net_paye: 250 }), [["m0", 350]]);
+  assert.deepEqual(jouer([250, 350], { net_paye: 250 }), [["m0", 250], ["m1", 350]]);
+  assert.deepEqual(jouer([600], { net_paye: 250 }), [], "600 alors que 250 sont notés : à la personne de dire");
+  assert.deepEqual(jouer([550], { net_paye: 550 }), [["m0", 550]], "soldé moins cher : reconnu");
+  assert.deepEqual(jouer([600], {}), [["m0", 600]]);
+  // À l'écran, la sortie de 250 met en tête le net dont 250 sont notés payés, devant un net de 240.
+  const { fichesCandidates } = await FICHES();
+  const r = (id) => ({ id, entite_id: "e", date_service: "2026-11-10", statut: "confirme" });
+  const b = { reservations: [r("r1"), r("r2")], reservations_nets: [{ id: "n240", entite_id: "e", reservation_id: "r1", net_prevu: 240 }, { id: "n600", entite_id: "e", reservation_id: "r2", net_prevu: 600, net_paye: 250 }] };
+  for (const montant of [250, 350]) assert.equal(fichesCandidates(b, { cible: "net", entites: new Set(["e"]), montant, date: "2026-11-12" })[0].id, "n600", String(montant));
 });

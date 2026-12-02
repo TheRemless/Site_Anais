@@ -30,6 +30,14 @@ export const masquerNumeros = (texte) =>
 // Jusqu'où une fiche se rapproche, comme banque_valider_ligne (migration 217) : un net ou une commission réglés en partie vont jusqu'au prévu
 // (250 notés payés sur 600 : la sortie du solde de 350 se rapproche) ; réglés au-dessus du prévu, jusqu'au réglé ; une commission soldée
 // (commission_recue_le), jusqu'au reçu. Nul si rien n'est noté.
+// Les montants (centièmes) qui désignent la fiche, pour le tri de la liste : réglée en partie et rien encore rapproché, le montant noté ou le
+// solde ; sinon ce qui reste. Même règle que montantsReconnus de la fonction « banque » (rapprocher.js).
+function reconnus(cible, n, attenduC, resteC) {
+  const regle = c2(nombre(cible === "net" ? n.net_paye : n.commission_recue) || 0);
+  const prevu = c2(nombre(cible === "net" ? n.net_prevu : n.commission_prevue) || 0);
+  const enPartie = regle > 0 && regle < prevu && attenduC === prevu;
+  return enPartie && resteC === prevu ? [regle, prevu - regle] : [resteC];
+}
 const leplus = (a, b) => (a === null ? b : b === null ? a : Math.max(a, b));
 export function attenduFiche(cible, n) {
   if (!n) return null;
@@ -100,7 +108,7 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
       const texte = sansAccents([fiche.ref, fiche.client, fiche.partenaire, fiche.libelle, String(attendu), String(attendu).replace(".", ",")].join(" "));
       if (!mots.every((m) => texte.includes(m))) continue;
     }
-    const ecart = Math.abs(c2(fiche.deja ? fiche.reste : attendu) - vise);
+    const ecart = Math.min(...reconnus(cible_, n, c2(attendu), c2(fiche.reste)).map((x) => Math.abs(x - vise)));
     const jours = jMvt !== null && fiche.date ? Math.abs(jour(fiche.date) - jMvt) : 365;
     out.push({ fiche, rang: score(ecart, vise, jours) + (fiche.autreDevise ? 1e7 : 0) });
   }

@@ -63,11 +63,19 @@ export function dejaRapproche(lignes = []) {
   return deja;
 }
 // Montant d'un net ou d'une commission : jusqu'où la base les laisse rapprocher (banque_valider_ligne, migration 217). Réglé en partie : le plus
-// grand du réglé et du prévu ; commission soldée : le reçu. devise : celle du compte ; une fiche d'une autre devise connue n'est pas candidate.
+// grand du réglé et du prévu ; commission soldée : le reçu. devise : celle du compte ; une fiche d'une autre devise, ou sans devise réglée, n'est pas
+// candidate (l'écran ne la laisserait pas valider).
+// Ce plafond est une limite, pas le montant à reconnaître : voir montantsReconnus.
+// Les montants (centièmes) d'un virement qui désignent cette fiche sans ambiguïté. Réglée en partie et rien encore rapproché : le montant noté
+// (250) ou le solde (350 sur 600), jamais le prévu entier, dont une partie est déjà réglée. Sinon : ce qui reste libre.
+export function montantsReconnus(regleC, prevuC, libreC, soldee = false) {
+  const enPartie = !soldee && regleC > 0 && regleC < prevuC;
+  return enPartie && libreC === prevuC ? [...new Set([regleC, prevuC - regleC])] : [libreC];
+}
 const plafond = (regle, prevu) => Math.max(Number(regle ?? 0), Number(prevu ?? 0));
 export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNets = [], commissions: toutesCommissions = [], deja = new Map(), devise = "" }) {
   const code = (x) => String(x || "").trim().toUpperCase();
-  const memeDevise = (x) => !code(devise) || !code(x.devise) || code(x.devise) === code(devise);
+  const memeDevise = (x) => !code(devise) || code(x.devise) === code(devise);
   const [paiements, nets, commissions] = [tousPaiements, tousNets, toutesCommissions].map((l) => l.filter(memeDevise));
   const reste = (cle, total) => total - (deja.get(cle) || 0);
   const P = paiements
@@ -82,6 +90,7 @@ export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNet
     .filter((n) => n.montantC > 0)
     .map((n) => ({ ...n, libreC: reste(n.cle, n.montantC) }))
     .filter((n) => n.libreC > 0)
+    .map((n) => ({ ...n, reconnus: montantsReconnus(c2(n.net_paye ?? 0), c2(n.net_prevu ?? 0), n.libreC) }))
     .slice(0, MAX_CANDIDATS)
     .map((n, i) => ({ ...n, ref: `N${i + 1}` }));
   const C = commissions
@@ -89,6 +98,7 @@ export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNet
     .filter((c) => c.montantC > 0)
     .map((c) => ({ ...c, libreC: reste(c.cle, c.montantC) }))
     .filter((c) => c.libreC > 0)
+    .map((c) => ({ ...c, reconnus: montantsReconnus(c2(c.commission_recue ?? 0), c2(c.commission_prevue ?? 0), c.libreC, !!c.commission_recue_le) }))
     .slice(0, MAX_CANDIDATS)
     .map((c, i) => ({ ...c, ref: `C${i + 1}` }));
   const parRef = new Map([...P, ...N, ...C].map((x) => [x.ref, x]));
@@ -178,7 +188,9 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
     const partenaireId = (connue && connue.genre === "partenaire" && connue.partenaire_id) || (partenaireParBanque && partenaireParBanque.partenaire_id) || null;
     if (partenaireId) {
       const liste = montantC < 0 ? candidats.N : candidats.C;
-      const x = liste.filter((c) => c.partenaire_id === partenaireId && libre(c) === absC);
+      // Une fiche déjà prise en partie par un autre mouvement de ce relevé : seul son reste compte.
+      const reconnait = (c) => (utilise.get(c.cle) ? libre(c) === absC : c.reconnus.includes(absC));
+      const x = liste.filter((c) => c.partenaire_id === partenaireId && reconnait(c));
       if (x.length === 1) {
         if (prop([{ type: montantC < 0 ? "net" : "commission", cible_id: x[0].id, cible: x[0] }], { genre: "partenaire", partenaire_id: partenaireId }, partenaireParBanque && !connue ? "Numéro de compte de la fiche du partenaire, même montant." : "Compte déjà connu de ce partenaire, même montant.")) {
           prendre(x[0], absC);
@@ -307,9 +319,11 @@ export function promptRapprochement({ mouvements, candidats, connues = [], compt
   const blocs = [];
   blocs.push(`Relevé ${periode}, devise ${devise}.`);
   blocs.push(`MOUVEMENTS À EXPLIQUER (${mouvements.length})\n${mouvements.map(ligneMouvement).join("\n")}`);
+  // Une fiche réglée en partie : l'IA voit les deux montants qui la désignent.
+  const dejaRegle = (x) => (x.reconnus && x.reconnus.length > 1 ? ` (réglé en partie : ${x.reconnus.map(montantTexte).join(" déjà noté, solde ")})` : "");
   blocs.push(`PAIEMENTS DE CLIENTS (P)\n${candidats.P.map((p) => `${p.ref} | ${p.date} | ${montantTexte(p.libreC)}${p.libreC !== p.montantC ? ` libre sur ${montantTexte(p.montantC)}` : ""} | ${p.moyen || "?"} | ${p.dossier || ""} | ${p.client || ""} | ${p.entreprise || ""}`).join("\n") || "aucun"}`);
-  blocs.push(`NETS DES PARTENAIRES (N)\n${candidats.N.map((n) => `${n.ref} | service ${n.date_service || "?"} | ${montantTexte(n.libreC)} | ${n.paye_le ? `payé le ${n.paye_le}` : "pas encore marqué payé"} | ${n.partenaire || ""} | ${n.prestation || ""} | ${n.dossier || ""}`).join("\n") || "aucun"}`);
-  blocs.push(`COMMISSIONS DES PARTENAIRES (C)\n${candidats.C.map((c) => `${c.ref} | service ${c.date_service || "?"} | ${montantTexte(c.libreC)} | ${c.commission_recue_le ? `reçue le ${c.commission_recue_le}` : "attendue"} | ${c.partenaire || ""} | ${c.prestation || ""} | ${c.dossier || ""}`).join("\n") || "aucune"}`);
+  blocs.push(`NETS DES PARTENAIRES (N)\n${candidats.N.map((n) => `${n.ref} | service ${n.date_service || "?"} | ${montantTexte(n.libreC)}${dejaRegle(n)} | ${n.paye_le ? `payé le ${n.paye_le}` : "pas encore marqué payé"} | ${n.partenaire || ""} | ${n.prestation || ""} | ${n.dossier || ""}`).join("\n") || "aucun"}`);
+  blocs.push(`COMMISSIONS DES PARTENAIRES (C)\n${candidats.C.map((c) => `${c.ref} | service ${c.date_service || "?"} | ${montantTexte(c.libreC)}${dejaRegle(c)} | ${c.commission_recue_le ? `reçue le ${c.commission_recue_le}` : "attendue"} | ${c.partenaire || ""} | ${c.prestation || ""} | ${c.dossier || ""}`).join("\n") || "aucune"}`);
   // Les comptes des fiches partenaires aussi (quatre derniers chiffres) : un compte reconnu par les règles n'est pas « inconnu » pour l'IA
   // (défaut du 01.12.2026). Seuls ceux des mouvements envoyés, reconnus comme la règle 6 (jusqu'à dix derniers chiffres, six au moins).
   const comptesEnvoyes = [...new Set(mouvements.map((m) => chiffres((m.contrepartie || {}).compte)).filter((c) => c.length >= 6))];
