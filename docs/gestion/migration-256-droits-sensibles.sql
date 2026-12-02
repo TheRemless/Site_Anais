@@ -5,7 +5,8 @@
 --     « role » (un rôle en gagne un ; comprend toujours ceux de « personne »). Liste de départ ici, réglable par l'éditeur
 --     (regler_plateforme('droits_sensibles', …), rangée dans plateforme_reglages) ;
 --   * suivre_acces et suivre_role remplacent suivre_tous_droits (244) : mêmes alertes « tous droits », plus les droits sensibles et les accès
---     retirés. Une alerte par rôle ou par personne, par événement et par tranche de dix minutes (alerter_compte) ;
+--     retirés. Par événement et par tranche de dix minutes (alerter_compte) : une alerte par personne, une seule pour tous les rôles d'une organisation ;
+--   * une organisation ne lit plus que le contact des options dans plateforme_reglages, l'éditeur lit tout ;
 --   * alerter_compte : trois événements de plus (greffe dans la définition en place).
 -- Créer un rôle ou donner un accès n'est pas un droit du catalogue : l'administration générale seule le peut, et elle a déjà ses alertes (242, 244).
 -- Aucune ligne existante n'est modifiée.
@@ -22,6 +23,9 @@ $$;
 
 alter table plateforme_reglages drop constraint if exists plateforme_reglages_cle_check;
 alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in ('contact_options', 'droits_sensibles'));
+drop policy if exists "lire les réglages de la plateforme" on plateforme_reglages;
+create policy "lire les réglages de la plateforme" on plateforme_reglages for select to authenticated
+  using (cle = 'contact_options' or (select est_plateforme()));
 
 create or replace function regler_plateforme(p_cle text, p_valeur jsonb) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -58,9 +62,9 @@ $$;
 -- chaque invitation ordinaire alerterait. Un droit ajouté à toutes_permissions() se range ici s'il est sensible.
 create or replace function permissions_sensibles(p_usage text) returns text[] language sql stable security definer set search_path = public, pg_temp as $$
   with depart (personne, role) as (values (
-    array['reglages.ecrire', 'exports.faire', 'journal.voir', 'partenaires.nets', 'fiduciaire.gerer', 'whatsapp.regler',
+    array['reglages.ecrire', 'exports.faire', 'journal.voir', 'partenaires.nets', 'fiduciaire.gerer', 'whatsapp.lire', 'whatsapp.repondre', 'whatsapp.regler',
           'banque.voir', 'banque.rapprocher', 'banque.regler', 'salaires.voir', 'salaires.gerer'],
-    array['finances.voir', 'paiements.ecrire'])),
+    array['finances.voir', 'paiements.ecrire', 'fiduciaire.preparer'])),
   regle as (
     select array(select jsonb_array_elements_text(valeur -> 'personne')) as personne, array(select jsonb_array_elements_text(valeur -> 'role')) as role
     from plateforme_reglages where cle = 'droits_sensibles')
@@ -114,13 +118,13 @@ begin
       end if;
     elsif not v_editeur then
       select array_agg(x) into v_gain from unnest(v_apres.permissions) x
-      where x = any (permissions_sensibles('personne')) and not (v_memes and (coalesce(v_avant.tous_droits, false) or x = any (coalesce(v_avant.permissions, '{}'))));
+      where x = any (permissions_sensibles('personne')) and not (v_memes and (coalesce(v_avant.tous_droits, false) or coalesce(x = any (v_avant.permissions), false)));
       if v_gain is not null then perform alerter_compte(organisation_de(new.entite_id), 'droits_sensibles', array[auth.uid(), new.user_id], new.user_id); end if;
     end if;
   end if;
   if v_avant.id is not null and not v_editeur and exists (select 1 from profils where user_id = old.user_id and not (super_admin and actif)) then
     select array_agg(x) into v_perte from unnest(case when v_avant.tous_droits then permissions_sensibles('personne') else v_avant.permissions end) x
-    where x = any (permissions_sensibles('personne')) and not (v_memes and v_apres.id is not null and (v_apres.tous_droits or x = any (v_apres.permissions)));
+    where x = any (permissions_sensibles('personne')) and not (v_memes and v_apres.id is not null and (v_apres.tous_droits or coalesce(x = any (v_apres.permissions), false)));
     if v_perte is not null then perform alerter_compte(organisation_de(old.entite_id), 'acces_retire', array[auth.uid(), old.user_id], old.user_id); end if;
   end if;
   return null;
@@ -130,8 +134,9 @@ revoke all on function suivre_acces() from public, anon, authenticated;
 drop trigger if exists suivre_acces on membres;
 create trigger suivre_acces after insert or update or delete on membres for each row execute function suivre_acces();
 
--- Un rôle qui gagne un droit sensible, porté ou non par quelqu'un : une alerte pour le rôle. Un rôle qui devient « tous droits » : une par personne
--- qui le porte, ou une pour le rôle s'il n'est porté par personne. Un rôle changé sans connexion (migration, reprise) n'alerte pas.
+-- Un rôle qui gagne un droit sensible, porté ou non par quelqu'un : « rôle élargi », une alerte par organisation et non par rôle, le texte n'en nomme
+-- aucun. Un rôle qui devient « tous droits » : une par personne qui le porte, ou « rôle élargi » s'il n'est porté par personne. Un rôle changé sans
+-- connexion (migration, reprise) n'alerte pas. coalesce : une liste de droits peut contenir une valeur vide.
 create or replace function suivre_role() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_org uuid := organisation_de(new.entite_id);
@@ -144,10 +149,10 @@ begin
       perform alerter_compte(v_org, 'tous_droits', array[auth.uid(), m.user_id], m.user_id);
       v_n := v_n + 1;
     end loop;
-    if v_n = 0 and not est_plateforme() then perform alerter_compte(v_org, 'role_elargi', array[auth.uid()], new.id); end if;
+    if v_n = 0 and not est_plateforme() then perform alerter_compte(v_org, 'role_elargi', array[auth.uid()], v_org); end if;
   elsif not new.tous_droits and not old.tous_droits and not est_plateforme()
-    and exists (select 1 from unnest(new.permissions) x where x = any (permissions_sensibles('role')) and not x = any (old.permissions)) then
-    perform alerter_compte(v_org, 'role_elargi', array[auth.uid()], new.id);
+    and exists (select 1 from unnest(new.permissions) x where x = any (permissions_sensibles('role')) and not coalesce(x = any (old.permissions), false)) then
+    perform alerter_compte(v_org, 'role_elargi', array[auth.uid()], v_org);
   end if;
   return null;
 end

@@ -107,6 +107,22 @@ console.log("== Droits sensibles ==");
   await vider();
   await connecte(B.a1, "update roles set permissions = permissions || 'exports.faire'::text where id = $1", [B.simple]);
   ok((await alertes()).length === 2 && (await alertes()).every((x) => x.o === B.org && [B.a2, editeur].includes(x.u)), "témoin : rien chez l'administration d'une autre organisation");
+  // Listes de droits avec une valeur vide : mêmes alertes.
+  const creux = await role("Creux", ["clients.lire"]);
+  await connecte(A.a1, "update roles set permissions = array['clients.lire', null] where id = $1", [creux]);
+  ok((await geste("update roles set permissions = array['clients.lire', null, 'salaires.gerer'] where id = $1", [creux])) === "role_elargi", "un rôle dont la liste contient une valeur vide gagne un droit sensible : alerte");
+  const creuxSimple = await role("Creux simple", ["clients.lire"]);
+  await db.query("update roles set permissions = array['clients.lire', null] where id = $1", [creuxSimple]);
+  const n = await compte("vide@corail.test", A.org);
+  await connecte(A.a1, "insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [n, A.ent, creuxSimple]);
+  ok((await geste("update membres set role_id = $2 where user_id = $1", [n, creux])) === "droits_sensibles", "une personne passe d'un rôle à valeur vide à un rôle sensible à valeur vide : alerte");
+  ok((await geste("update membres set role_id = $2 where user_id = $1", [n, creuxSimple])) === "acces_retire", "et dans l'autre sens : alerte");
+  // Beaucoup de rôles élargis d'un coup.
+  await db.query("insert into roles (entite_id, nom, description, portee, permissions, systeme) select $1, 'Lot ' || i, '', 'toute', '{clients.lire}', false from generate_series(1, 300) i", [A.ent]);
+  await vider();
+  const lot = await connecte(A.a1, "update roles set permissions = permissions || 'exports.faire'::text where nom like 'Lot %'");
+  const lotAlertes = await alertes();
+  ok(lot.n === 300 && qui(lotAlertes) === gens(A.a2, editeur) && lotAlertes.every((x) => x.donnees.evenement === "role_elargi"), `300 rôles élargis en un geste : une alerte par destinataire (${lotAlertes.length} pour ${lot.n} rôles)`);
   // Un accès « tous droits » : les alertes de la 244 restent, sa perte alerte aussi.
   const t = await compte("tous@corail.test", A.org);
   ok((await geste("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [t, A.ent, A.tous])) === "tous_droits", "un accès « tous droits » créé : alerte");
@@ -130,6 +146,9 @@ console.log("== Droits sensibles ==");
   ok((await regler(editeur, { personne: ["clients.supprimer"], role: ["documents.supprimer"] })).ok, "l'éditeur règle la liste");
   const autre = await role("Autre", ["clients.lire"]);
   ok((await geste("update roles set permissions = permissions || 'clients.supprimer'::text where id = $1", [autre])) === "role_elargi", "un droit ajouté à la liste alerte");
+  const lues = async (u) => (await connecte(u, "select cle from plateforme_reglages order by cle")).rows.map((x) => x.cle).join();
+  await connecte(editeur, "select regler_plateforme('contact_options', '{\"libelle\": \"Support\", \"lien\": \"https://exemple.test\"}')");
+  ok((await lues(A.a1)) === "contact_options" && (await lues(editeur)) === "contact_options,droits_sensibles", "une organisation lit le contact des options, pas la liste réglée ; l'éditeur lit les deux");
   ok((await geste("update roles set permissions = permissions || 'exports.faire'::text where id = $1", [autre])) === "", "un droit retiré de la liste n'alerte plus");
   ok((await regler(editeur, {})).ok && (await un("select permissions_sensibles('role') r")).r.length === sens.r.length, "une valeur vide rend la liste de départ");
   ok((await connecte(editeur, "select regler_plateforme('contact_options', '{\"libelle\": \"Support\", \"lien\": \"https://exemple.test\"}')")).ok, "témoin : le contact des options se règle toujours");

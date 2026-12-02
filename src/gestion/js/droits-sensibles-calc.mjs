@@ -3,8 +3,8 @@
 import { PERMISSIONS, TOUTES_PERMISSIONS } from "./defauts.mjs";
 
 export const DEPART = Object.freeze({
-  personne: Object.freeze(["reglages.ecrire", "exports.faire", "journal.voir", "partenaires.nets", "fiduciaire.gerer", "whatsapp.regler", "banque.voir", "banque.rapprocher", "banque.regler", "salaires.voir", "salaires.gerer"]),
-  role: Object.freeze(["finances.voir", "paiements.ecrire"]),
+  personne: Object.freeze(["reglages.ecrire", "exports.faire", "journal.voir", "partenaires.nets", "fiduciaire.gerer", "whatsapp.lire", "whatsapp.repondre", "whatsapp.regler", "banque.voir", "banque.rapprocher", "banque.regler", "salaires.voir", "salaires.gerer"]),
+  role: Object.freeze(["finances.voir", "paiements.ecrire", "fiduciaire.preparer"]),
 });
 const codes = (l) => (Array.isArray(l) ? l.filter((c) => TOUTES_PERMISSIONS.includes(c)) : []);
 

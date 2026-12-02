@@ -54,6 +54,8 @@ $do$;
 delete from plateforme_reglages where cle = 'droits_sensibles';
 alter table plateforme_reglages drop constraint if exists plateforme_reglages_cle_check;
 alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in ('contact_options'));
+drop policy if exists "lire les réglages de la plateforme" on plateforme_reglages;
+create policy "lire les réglages de la plateforme" on plateforme_reglages for select to authenticated using (true);
 create or replace function regler_plateforme(p_cle text, p_valeur jsonb) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
