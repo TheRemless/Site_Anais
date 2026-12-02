@@ -1,22 +1,14 @@
 // Traductions anglaises du point du soir (22.11.2026), à part pour ne pas toucher le haut de i18n-en.mjs que d'autres travaux modifient.
 // Fusionnées dans EN (i18n-en.mjs) : le test de i18n les voit comme les autres.
-export const EN_POINT_SOIR = {
+import { EN_V12 } from "./i18n-en-v12.mjs";
+
+const EN_ANCIEN = {
   "Point du soir": "Evening check",
   "Ce qui part demain et ce qui attend encore. Rien ne part sans vous.": "What goes out tomorrow and what is still waiting. Nothing is sent without you.",
-  "Pickups de demain, {date}": "Tomorrow's pickups, {date}",
-  "{n} sans heure": "{n} without a time",
-  "Aucun pickup demain.": "No pickup tomorrow.",
-  "À compléter": "To complete",
-  "Sans heure de pickup": "No pickup time",
   "Message envoyé à {heure}": "Message sent at {heure}",
   "WhatsApp ouvert à {heure}": "WhatsApp opened at {heure}",
   "En démo, rien ne part : le message serait envoyé dans la conversation WhatsApp.": "In the demo nothing is sent: the message would go to the WhatsApp conversation.",
   "Message envoyé dans la conversation WhatsApp.": "Message sent in the WhatsApp conversation.",
-  "Booking confirmations à envoyer": "Booking confirmations to send",
-  "Vouchers à envoyer": "Vouchers to send",
-  "pas encore envoyé": "not sent yet",
-  "Toutes les Booking confirmations de demain et après-demain sont parties.": "All Booking confirmations for tomorrow and the day after have been sent.",
-  "Tous les vouchers de demain et après-demain sont partis.": "All vouchers for tomorrow and the day after have been sent.",
   "WhatsApp sans réponse depuis plus de 12 h": "WhatsApp without a reply for over 12 h",
   "attend depuis {duree}": "waiting for {duree}",
   "à trier": "to sort",
@@ -36,8 +28,6 @@ export const EN_POINT_SOIR = {
   "Le rappel est déjà parti à {heure}. L'envoyer de nouveau ?": "The reminder already went at {heure}. Send it again?",
   "WhatsApp a déjà été ouvert pour ce rappel à {heure}. L'envoyer quand même ?": "WhatsApp was already opened for this reminder at {heure}. Send it anyway?",
   "Renvoyer quand même": "Send again anyway",
-  "À : {nom}": "To: {nom}",
-  "Ce numéro est bien celui du client (la fiche indique {fiche})": "This is the client's number (the record says {fiche})",
   "Ce matin": "This morning",
   "Rappel à {nom} dans le point du soir": "Reminder to {nom} in the evening check",
   // Motif en clair d'un refus du serveur (point du soir et « Proposer une excursion », 22.11.2026)
@@ -55,12 +45,8 @@ export const EN_POINT_SOIR = {
   "Le montant {montants} est un prix de vente, mais aussi le net d'un autre service. Vérifiez avant d'envoyer.": "The amount {montants} is a selling price, but also the net of another service. Check before sending.",
   "Les montants {montants} sont des prix de vente, mais aussi les nets d'autres services. Vérifiez avant d'envoyer.": "The amounts {montants} are selling prices, but also the nets of other services. Check before sending.",
   "Un montant du message est un prix de vente, mais aussi le net d'un autre service. Vérifiez avant d'envoyer.": "An amount in the message is a selling price, but also the net of another service. Check before sending.",
-  "Le message refusé ne part pas par WhatsApp : modifiez-le d'abord.": "The refused message is not sent through WhatsApp: change it first.",
   "Message à modifier avant l'envoi": "Message to change before sending",
   // Audit mobile, relecture de la PR 361 : aperçu de deux lignes sur téléphone et raison du bouton grisé.
-  "Voir tout le message": "See the whole message",
-  "Réduire": "Show less",
-  "Cochez la case ci-dessus pour envoyer à ce numéro.": "Tick the box above to send to this number.",
-  "Ce bouton reste éteint tant que l'envoi est incertain. Pour renvoyer à ce numéro, cochez la case ci-dessus puis touchez « Renvoyer quand même ».": "This button stays off while the sending is uncertain. To send again to this number, tick the box above, then tap “Send again anyway”.",
-  "Ce bouton reste éteint tant que l'envoi est incertain. Pour renvoyer, touchez « Renvoyer quand même ».": "This button stays off while the sending is uncertain. To send again, tap “Send again anyway”.",
 };
+// Les textes de la V12 (02.12.2026) vivent dans i18n-en-v12.mjs, fusionnés ici : aucune ligne dans la fin partagée de i18n-en.mjs.
+export const EN_POINT_SOIR = { ...EN_V12, ...EN_ANCIEN };
