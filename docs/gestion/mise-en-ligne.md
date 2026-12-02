@@ -70,7 +70,17 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | `passages` | Une ligne par lancement : commit, qui, sauvegarde, accord signé, début et fin |
 | `verrou` | Une ligne au plus : la mise en ligne en cours. Une seconde session ou un autre Mac s'arrête en disant qui l'a et depuis quand |
 
-**Le registre de la base fait foi, le gel du dépôt ne prouve rien.** `tests/migrations-appliquees.json` en est la copie pour la CI. `--cible production --geler` la refait entièrement depuis la base, en lecture seule, même quand celle de master est en conflit. Ne rien recopier à la main.
+**Une seule source : le registre de la base.** Le gel du dépôt en est la copie, il ne fait jamais passer une migration pour jouée.
+
+| Écart entre les deux | Ce que fait la commande |
+|---|---|
+| Au registre, pas au gel | Elle complète le gel |
+| Au gel de master, pas au registre | Elle s'arrête |
+| Au gel du commit seulement | Elle cherche la migration dans la base avant de l'accepter |
+| Registre vide | Elle cherche chaque migration gelée dans la base, une fois |
+| Empreintes différentes | Elle s'arrête |
+
+ `tests/migrations-appliquees.json` en est la copie pour la CI. `--cible production --geler` la refait entièrement depuis la base, en lecture seule, même quand celle de master est en conflit. Ne rien recopier à la main.
 
 ## Ce qui arrête, et la suite
 

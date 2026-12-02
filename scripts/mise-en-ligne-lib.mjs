@@ -177,6 +177,8 @@ export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null
     else if (empreinte(fichiers[nom]) !== e) erreurs.push(`${nom} : gelée puis modifiée. Une correction est une nouvelle migration`);
   }
   for (const n of gel.numeros) if (!Object.keys(gel.empreintes).some((x) => x.startsWith(`migration-${n}-`))) erreurs.push(`migration ${n} : gelée sans empreinte de son fichier`);
+  // Une seule source une fois la base lue : son registre. Le gel ne sert alors qu'à être contrôlé contre lui (R444-32). Il ne dit « joué » que sans
+  // lecture (à blanc), au premier passage (chaque ligne est alors cherchée dans la base) et pour une ligne ajoutée par ce commit (même contrôle).
   const jouees = new Set(production ? gel.numeros : []);
   const enBase = new Set();
   const annulees = new Set();

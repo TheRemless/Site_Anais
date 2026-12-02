@@ -164,6 +164,26 @@ test("registre en conflit : le gel se refait depuis la base, et aucun fichier su
   assert.deepEqual(trouves.stdout.trim().split("\n").filter(Boolean), []);
 });
 
+test("R444-32 : une seule source, le registre. Le gel ne fait jamais passer une migration pour jouée sans que la base l'ait dit", () => {
+  const f = fichiersDe();
+  const ligne = (n) => { const nom = Object.keys(f).find((x) => x.startsWith(`migration-${n}-`)); return { numero: n, nom, empreinte: empreinte(f[nom]), commit: A, annulee: false }; };
+  const gelAvec = (...numeros) => ({ lire: "", numeros, empreintes: Object.fromEntries(numeros.map((n) => [ligne(n).nom, ligne(n).empreinte])) });
+  const p = (gelMaster, gel, registre) => planMigrations({ fichiers: f, gel, gelMaster, registre });
+  const n = (l) => l.map((m) => m.numero);
+  // Au registre, pas au gel : le gel se complète.
+  const a = p(gelAvec(20), gelAvec(20), [ligne(20), ligne(21), ligne(257)]);
+  assert.deepEqual([a.erreurs, n(a.aGeler), n(a.attente)], [[], [21, 257], [22]]);
+  // Au gel de master, pas au registre : arrêt, jamais « jouée ».
+  const b = p(gelAvec(20, 21), gelAvec(20, 21), [ligne(20), ligne(257)]);
+  assert.match(b.erreurs.join(), /migration 21 : gelée par master, absente du registre/);
+  assert.ok(!b.jouees.has(21));
+  assert.deepEqual(n(b.aSemer), []);
+  // Au gel du commit seulement : la base est interrogée avant.
+  assert.deepEqual(n(p(gelAvec(20), gelAvec(20, 21), [ligne(20), ligne(257)]).gelAConfirmer), [21]);
+  // Registre vide : toutes les gelées sont interrogées, une fois.
+  assert.deepEqual(n(p(gelAvec(20, 21), gelAvec(20, 21), []).aSemer), [20, 21]);
+});
+
 test("--deja-jouee dit toujours le commit joué", () => {
   assert.deepEqual([...lireDejaJouees("230,231@1234abcd,240-241@5678abcd")], [[230, "1234abcd"], [231, "1234abcd"], [240, "5678abcd"], [241, "5678abcd"]]);
   assert.throws(() => lireDejaJouees("230,231"), /dites le commit dont le fichier a été joué, par exemple 230-231@1234abcd/);
