@@ -178,3 +178,13 @@ export function nomFichierLangue(numero, nom, booking, t) {
   const prenomOuNom = String(nom || "").trim().split(/\s+/)[0] || "client";
   return `${t(booking ? "fichier_booking" : "fichier_voucher")} ${numero} - ${prenomOuNom}`.replace(/[\\/:*?"<>|]/g, "").trim() + ".png";
 }
+
+// Les rôles d'un service à quad (« 1 driver + 1 passenger », ou « 1 conducteur + 1 passager » saisi ainsi) dans la langue du voucher.
+export function rolesTexte(texte, langue = "en") {
+  const r = motsDe(langue).roles;
+  return String(texte || "")
+    .replace(/(\d+)\s+(?:drivers?|conducteurs?)/gi, (_, n) => `${n} ${Number(n) > 1 ? r.driver[1] : r.driver[0]}`)
+    .replace(/(\d+)\s+(?:passengers?|passagers?)/gi, (_, n) => `${n} ${Number(n) > 1 ? r.passenger[1] : r.passenger[0]}`);
+}
+// Les heures d'un horaire écrit dans le catalogue (« 08:00 - 15:30 (departure 09:00) ») dans la langue du voucher.
+export const heuresDansTexte = (texte, langue = "en") => String(texte || "").replace(/\b(\d{1,2}):(\d{2})\b/g, (m) => heureBooking(m, langue));

@@ -532,7 +532,7 @@ export function formulairePartenaire(p, apres) {
   const checkinPasseport = h("textarea", { id: "p-checkin-passeport", rows: 2, lang: "en", placeholder: "Check-in 90 minutes before departure. Passport of each passenger required." });
   checkinPasseport.value = p.checkin_passeport || "";
   const checkinPasseportFr = h("textarea", { id: "p-checkin-passeport-fr", rows: 2, lang: "fr" });
-  checkinPasseportFr.value = p.checkin_passeport_fr || "";
+  checkinPasseportFr.value = r.checkin_passeport_fr || "";
   const tarifZone = h("input", { id: "p-tarif-zone", type: "checkbox", checked: !!p.tarif_zone });
   const taxiDefaut = h("input", { id: "p-taxi-defaut", type: "checkbox", checked: !!p.taxi_defaut });
   const taxi = modeTaxi();
@@ -557,7 +557,7 @@ export function formulairePartenaire(p, apres) {
           role: role.value.trim(),
           contact: { ...c, personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
           // Taxi : le client paie toujours le chauffeur, le menu n'y est pas montré et le mode enregistré ne change pas (audit n° 55).
-          regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim(), checkin_voucher_fr: taxi ? r.checkin_voucher_fr : checkinVoucherFr.value.trim() || undefined },
+          regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim(), checkin_voucher_fr: taxi ? r.checkin_voucher_fr : checkinVoucherFr.value.trim() || undefined, checkin_passeport_fr: taxi ? r.checkin_passeport_fr : checkinPasseportFr.value.trim() || undefined },
           contrat: { ...ct, statut: statut.value.trim(), saison: saison.value.trim(), validite: validite.value.trim(), etat: etatC.value || undefined, fin: fin.value || null, documents: documents.value.split(",").map((x) => x.trim()).filter(Boolean) },
           notes: notes.value.trim(),
           actif: actif.checked,
@@ -565,7 +565,6 @@ export function formulairePartenaire(p, apres) {
           payer_avant_veille: taxi ? !!p.payer_avant_veille : avance.checked,
           payer_avant_veille_sauf: taxi ? p.payer_avant_veille_sauf || "" : avanceSauf.value.trim(),
           checkin_passeport: taxi ? p.checkin_passeport || "" : checkinPasseport.value.trim(),
-          checkin_passeport_fr: taxi ? p.checkin_passeport_fr : checkinPasseportFr.value.trim() || undefined,
           tarif_zone: tarifZone.checked,
           taxi_defaut: taxi ? taxiDefaut.checked : !!p.taxi_defaut,
         };

@@ -20,6 +20,7 @@ export const MOTS = {
     duree: { format: "about {n} {unite}", unite: ["hour", "hours"], singulier: [1, 1], virgule: "." },
     lieuVol: { vol: "flight", bateau: "boat", format: "{lieu}, {mot} {v}" },
     deuxPoints: ": ",
+    roles: { driver: ["driver", "drivers"], passenger: ["passenger", "passengers"] },
     // Le catalogue de l'agence est écrit dans sa langue principale : seul l'anglais peut en traduire des morceaux (horaires, durées, points
     // d'embarquement, frais de parc). Les autres langues impriment le texte du catalogue tel qu'il est (le repli est signalé avant l'envoi).
     traduitDuCatalogue: true,
@@ -39,6 +40,9 @@ export const MOTS = {
     lieuVol: { vol: "vol", bateau: "bateau", format: "{lieu}, {mot} {v}" },
     // Typographie française : une espace insécable avant les deux-points d'un libellé.
     deuxPoints: " : ",
+    roles: { driver: ["conducteur", "conducteurs"], passenger: ["passager", "passagers"] },
+    // Dans le message, un montant non rond s'écrit toujours avec deux décimales (« 1 034,50 »).
+    decimalesFixes: true,
     traduitDuCatalogue: false,
     locale: "fr-FR",
     // Les exemples de l'aperçu des réglages (noms de lieux et de prestations fictifs) : jamais enregistrés.

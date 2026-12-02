@@ -234,6 +234,7 @@ export const AUTRES_TEXTES = {
   msg_pickup_lieu: "Pickup location: {lieu}.",
   msg_a_heure: "at {heure}",
   a_heure_environ: "at",
+  lieu_pickup_location: "Pickup Location",
   msg_deja_paye: "Your transfer is already paid.",
   msg_reste: "The remaining {montant} will be collected in cash directly by the driver.",
   msg_jour_billet: "trip",
@@ -276,5 +277,5 @@ export function textesAEnregistrer(saisis, langue = LANGUE_PAR_DEFAUT) {
 }
 
 // Les textes qu'un voucher (ou une Booking confirmation) imprime, à figer à l'envoi : les clés de ses groupes, sans les phrases du message.
-export const clesDuModele = (booking) => (booking ? [...GROUPES_BOOKING, ...GROUPES_BOOKING_SECRET] : GROUPES_VOUCHER).flatMap((g) => g.cles.map(([k]) => k)).concat(booking ? [] : ["a_heure_environ"]);
+export const clesDuModele = (booking) => (booking ? [...GROUPES_BOOKING, ...GROUPES_BOOKING_SECRET] : GROUPES_VOUCHER).flatMap((g) => g.cles.map(([k]) => k)).concat(booking ? [] : ["a_heure_environ", "lieu_pickup_location"]);
 export const textesFiges = (t, booking = false) => Object.fromEntries(clesDuModele(booking).map((k) => [k, t(k)]));

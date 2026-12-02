@@ -4,7 +4,7 @@
 // Données pures, sans import : le tableau anglais / français complet est dans la description de la PR, pour relecture.
 export const TEXTES_FR = {
   // Titres et en-tête
-  titre_billet: "Billet de bateau",
+  titre_billet: "Voucher de traversée en bateau",
   titre_bateau: "Voucher d'excursion en bateau",
   titre_transfert: "Voucher de transfert",
   titre_activite: "Voucher d'activité ou d'excursion",
@@ -151,6 +151,7 @@ export const TEXTES_FR = {
   msg_pickup_lieu: "Lieu de rendez-vous : {lieu}.",
   msg_a_heure: "à {heure}",
   a_heure_environ: "",
+  lieu_pickup_location: "Lieu de prise du véhicule",
   msg_deja_paye: "Votre transfert est déjà payé.",
   msg_reste: "Il reste {montant} à régler en espèces, directement auprès du chauffeur.",
   msg_jour_billet: "traversée",

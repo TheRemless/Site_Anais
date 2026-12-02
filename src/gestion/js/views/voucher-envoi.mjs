@@ -12,7 +12,7 @@ import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { envoiANoter } from "../envoi-voucher-calc.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
-import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation } from "./voucher.mjs";
+import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, etatConsigne } from "./voucher.mjs";
 import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
@@ -97,9 +97,12 @@ export function replisLangue(x, langue) {
   if (p && catalogue !== langue && sansLibelle) out.push(tr("La prestation « {nom} » n'a pas de libellé en {langue} : le voucher l'imprime dans la langue du catalogue.", { nom: p.libelle, langue: dite(langue) }));
   if (langue !== "en" && p && catalogue !== langue && p.details && (p.details.parc || p.details.horaires || p.details.duree || p.details.bateau)) out.push(tr("Frais de parc, horaires, durée et bateau viennent du catalogue, écrit en {langue} : ils s'impriment tels quels.", { langue: dite(catalogue) }));
   const fiche = partenaireDe(x.reservation.partenaire_id);
-  // Un délai est un fait de la compagnie : sans consigne sur sa fiche, un voucher français n'en imprime aucune.
-  if (x.type === "billet" && langue !== "en" && !((fiche || {}).regles || {}).checkin_voucher && !(fiche || {})[`checkin_voucher_${langue}`] && !((fiche || {}).regles || {})[`checkin_voucher_${langue}`] && !(fiche || {}).checkin_passeport) out.push(tr("Aucune consigne de check-in sur la fiche de la compagnie : le voucher n'en imprime pas. À saisir dans sa fiche."));
-  if (x.type === "billet" && langue !== "en" && fiche && ((fiche.regles || {}).checkin_voucher || fiche.checkin_passeport) && !((fiche.regles || {})[`checkin_voucher_${langue}`] || fiche[`checkin_passeport_${langue}`])) out.push(tr("La consigne de check-in de {nom} n'est écrite qu'en anglais : le voucher l'imprime telle quelle, à compléter dans sa fiche.", { nom: fiche.nom }));
+  // La consigne de check-in réellement imprimée (passeport ou ordinaire, selon le trajet) : un délai est un fait de la compagnie, jamais une valeur par défaut.
+  if (x.type === "billet" && langue !== "en") {
+    const consigne = etatConsigne(x, langue);
+    if (consigne === "absente") out.push(tr("Aucune consigne de check-in sur la fiche de la compagnie : le voucher n'en imprime pas. À saisir dans sa fiche."));
+    else if (consigne === "autre") out.push(tr("La consigne de check-in de {nom} n'est écrite qu'en anglais : le voucher l'imprime telle quelle, à compléter dans sa fiche.", { nom: (fiche || {}).nom || "" }));
+  }
   return out;
 }
 

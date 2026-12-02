@@ -76,7 +76,8 @@ export function variablesVoucherLangue({ reservation = null, type = "", trajet =
   const reste = Number(solde) > 0 ? remplirModele(t("msg_reste"), { montant: [nombreLangue(Number(solde), langue), devise].filter(Boolean).join(" ") }) : "";
   return {
     paiement: paiement === "paye" ? t("msg_deja_paye") : paiement === "acompte" && reste ? reste : t("m_paiement"),
-    pickup: phrases.length ? `${phrases[0]}${approx && quand && t("phrase_ramassage") ? ` ${t("phrase_ramassage")}` : ""}${phrases[1] ? ` ${phrases[1]}` : ""}` : "",
+    // L'heure, puis le lieu, puis ce que le ramassage partagé change.
+    pickup: phrases.length ? `${phrases.join(" ")}${approx && quand && t("phrase_ramassage") ? ` ${t("phrase_ramassage")}` : ""}` : "",
     jour: t(JOUR_MESSAGE[type] || "msg_jour_activite"),
     ENTREPRISE: propre(entreprise).toUpperCase(),
   };

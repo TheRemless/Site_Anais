@@ -42,7 +42,7 @@ const extraitTrajet = (t) => (t ? { de: t.de || "", vers: t.vers || "", depart: 
 // Consignes de check-in écrites sur la fiche en français (`regles.checkin_voucher_fr`, `checkin_passeport_fr`) : figées avec le reste seulement quand
 // elles existent, la trace d'un voucher anglais ne change pas.
 const consignesParLangue = (source, cle) => Object.fromEntries(LANGUES_VOUCHER.filter((l) => l.code !== "en" && source && source[`${cle}_${l.code}`]).map((l) => [`${cle}_${l.code}`, source[`${cle}_${l.code}`]]));
-const extraitPartenaire = (p) => (p ? { nom: p.nom || "", contact: { embarcadere: (p.contact && p.contact.embarcadere) || "" }, regles: { points_embarquement: (p.regles && p.regles.points_embarquement) || [], checkin_voucher: (p.regles && p.regles.checkin_voucher) || "", ...consignesParLangue(p.regles, "checkin_voucher") }, checkin_passeport: p.checkin_passeport || "", ...consignesParLangue(p, "checkin_passeport"), tarif_zone: !!p.tarif_zone } : null);
+const extraitPartenaire = (p) => (p ? { nom: p.nom || "", contact: { embarcadere: (p.contact && p.contact.embarcadere) || "" }, regles: { points_embarquement: (p.regles && p.regles.points_embarquement) || [], checkin_voucher: (p.regles && p.regles.checkin_voucher) || "", ...consignesParLangue(p.regles, "checkin_voucher"), ...consignesParLangue(p.regles, "checkin_passeport") }, checkin_passeport: p.checkin_passeport || "", tarif_zone: !!p.tarif_zone } : null);
 // Fiche figée avant la migration 43 : ses consignes venaient alors du nom de la compagnie. Elle prend celles que la migration a écrites sur
 // la fiche actuelle (consigne de check-in quand la figée était vide, consigne « passeport », tarifs par zone) : le voucher renvoyé reste le même.
 export const completerFigee = (fige, live) => {
@@ -182,7 +182,8 @@ function consigneDuVoucher(partenaire, trajet, destinations, langue, t) {
   if (langue === "en") return consigneCheckinFiche(partenaire, trajet, destinations);
   const p = partenaire || {};
   const passeport = !!destinationPasseport(destinations, [trajet.de, trajet.vers]);
-  const propre = (passeport ? p[`checkin_passeport_${langue}`] : (p.regles || {})[`checkin_voucher_${langue}`]) || (passeport ? p.checkin_passeport : (p.regles || {}).checkin_voucher);
+  const regles = p.regles || {};
+  const propre = (passeport ? regles[`checkin_passeport_${langue}`] : regles[`checkin_voucher_${langue}`]) || (passeport ? p.checkin_passeport : regles.checkin_voucher);
   // Sans consigne sur la fiche, aucune consigne de la table : un délai est un fait de la compagnie, jamais une valeur par défaut. La ligne ne s'imprime
   // pas et l'écran d'envoi prévient l'agence (replisLangue).
   return String(propre || "").trim();
@@ -209,6 +210,18 @@ function detailParcLangue(chiffre, texte, personnes, devise, langue) {
 export function langueDeLaReservation(r, regl = reglages(), voisines = null) {
   const autres = voisines || (r && r.dossier_id && etat.db ? etat.db.reservations.filter((x) => x.dossier_id === r.dossier_id && x.id !== r.id).sort((a, b) => (a.created_at || "").localeCompare(b.created_at || "")) : []);
   return L.langueDuVoucher({ reservation: r, voisines: autres, regl });
+}
+
+// La consigne de check-in qu'un voucher imprimerait dans cette langue, d'après la fiche de la compagnie : « propre » (écrite dans la langue), « autre » (seulement
+// dans une autre langue : imprimée telle quelle) ou « absente » (rien ne s'imprime). Passeport ou ordinaire selon le trajet, comme consigneDuVoucher.
+export function etatConsigne(x, langue, regl = reglages()) {
+  const src = sourcesVoucher(x.reservation, x.prestation || null);
+  const fiche = src.partenaire || partenaireDe(x.reservation.partenaire_id) || {};
+  const trajet = src.trajet || {};
+  const passeport = !!destinationPasseport(regl.destinations_passeport, [trajet.de, trajet.vers]);
+  const regles = fiche.regles || {};
+  if (passeport ? regles[`checkin_passeport_${langue}`] : regles[`checkin_voucher_${langue}`]) return "propre";
+  return (passeport ? fiche.checkin_passeport : regles.checkin_voucher) ? "autre" : "absente";
 }
 
 // Les trois textes de fin d'un voucher de Secret, tels qu'il les imprime (V3) : en anglais ceux du bloc Vouchers (avec le texte d'avant le lot en
@@ -269,7 +282,8 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const lignesService = lignesDuVoucher(r);
   // Les rôles (conducteur, passager) se lisent sur les lignes du service, jamais sur ses options.
   const lignesRoles = lignesService.filter((l) => !l.option_de);
-  const roles = lignesRoles.length ? rolesDuService(lignesRoles, langue === "fr" ? "fr" : "en") : dt.roles || "";
+  // Les rôles se comptent en anglais puis s'écrivent avec les mots de la langue du voucher ; ceux saisis à la création (details.roles) de même.
+  const roles = L.rolesTexte(lignesRoles.length ? rolesDuService(lignesRoles, "en") : dt.roles || "", langue);
   const titrePrestation = roles && !brut(nomService).includes(brut(roles)) ? `${nomService}, ${roles}` : nomService;
   // Les options du service (26.11.2026) : une ligne « Options » en anglais, sans prix ni partenaire (le prix total les comprend).
   // Un service ajouté par une carte « reservation » n'a pas de ligne de facture : ses options sont sur la réservation (details.options).
@@ -286,7 +300,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const bq = traduit ? bateauEtQuai(p) : L.bateauBrut(p && p.details && p.details.bateau);
   const bateauTexte = dt.bateau || bq.bateau;
   // La capacité du bateau ne s'imprime plus sur le voucher (Jérémy, 13.11.2026) : elle reste dans la fiche de la prestation.
-  const horaires = traduit ? horairesTexte(p && p.details && p.details.horaires) : L.horairesBruts(p && p.details && p.details.horaires);
+  const horaires = traduit ? horairesTexte(p && p.details && p.details.horaires) : L.heuresDansTexte(L.horairesBruts(p && p.details && p.details.horaires), langue);
   const duree = traduit ? dureeTexte(p && p.details && p.details.duree) : L.dureeBrute(p && p.details && p.details.duree);
   // Le programme ne s'imprime que s'il a été saisi : le groupe de la base (« Cours de cuisine ») n'apprend rien au client.
   const programme = dt.programme || "";
@@ -320,6 +334,13 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const heureLangue = (h) => (langue === "en" || !L.heureEstNette(h) ? h : L.heureBooking(h, langue));
   const partage = pickupEnviron(regl) && ramassagePartage({ type, prestation: p, reservation: r, trajet });
   const heurePickup = langue !== "en" && partage && L.heureEstNette(r.heure_pickup) ? `${t("environ")} ${heureLangue(r.heure_pickup)}` : heureLangue(heureAutour(r.heure_pickup, partage, t("environ")));
+  // « Hôtel X, Kantiang, vers 7 h 15 » : en français l'heure approximative a sa virgule (« vers » n'a pas de « à » devant lui).
+  const pickupHotelTexte = () => {
+    if (!r.heure_pickup) return r.lieu_pickup || "";
+    const approx = heurePickup !== heureLangue(r.heure_pickup);
+    const mot = approx ? t("a_heure_environ") : t("a_heure");
+    return [r.lieu_pickup, [mot, heurePickup].filter(Boolean).join(" ")].filter(Boolean).join(approx && !mot ? ", " : " ");
+  };
   const pers = r.personnes || {};
   const a = Number(pers.adultes) || 0;
   const en_ = Number(pers.enfants) || 0;
@@ -384,14 +405,14 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
 
   const booking =
     type === "billet"
-      ? [ligne(t("route"), [dBillet.de, dBillet.vers].some(Boolean) ? `${dBillet.de} → ${dBillet.vers}` : ""), ligneOptions, ligne(t("date_trajet"), L.dateLongue(r.date_service, langue)), ligne(t("heure_depart"), heureLangue(dBillet.depart), ...cleEnLigne(t("heure_arrivee"), heureLangue(dBillet.arrivee))), ligneSi(t("bateau"), dBillet.mode), ligneSi(t("compagnie"), operateur), ligneSi(t("embarcadere"), embarquement), pickupInclus ? ligne(t("pickup_hotel"), [r.lieu_pickup, r.heure_pickup ? [heurePickup !== heureLangue(r.heure_pickup) ? t("a_heure_environ") : t("a_heure"), heurePickup].filter(Boolean).join(" ") : ""].filter(Boolean).join(" ")) : null, passagers(t("passagers"), Number(pers.bebes) > 0 || sansPersonnes), ligneSi(t("bagages"), bagagesTexte), ligneSi(t("remarques"), remarques)]
+      ? [ligne(t("route"), [dBillet.de, dBillet.vers].some(Boolean) ? `${dBillet.de} → ${dBillet.vers}` : ""), ligneOptions, ligne(t("date_trajet"), L.dateLongue(r.date_service, langue)), ligne(t("heure_depart"), heureLangue(dBillet.depart), ...cleEnLigne(t("heure_arrivee"), heureLangue(dBillet.arrivee))), ligneSi(t("bateau"), dBillet.mode), ligneSi(t("compagnie"), operateur), ligneSi(t("embarcadere"), embarquement), pickupInclus ? ligne(t("pickup_hotel"), pickupHotelTexte()) : null, passagers(t("passagers"), Number(pers.bebes) > 0 || sansPersonnes), ligneSi(t("bagages"), bagagesTexte), ligneSi(t("remarques"), remarques)]
       : type === "bateau"
       ? [ligne(t("nom_tour"), titrePrestation), ligneOptions, ligne(t("date"), L.dateLongue(r.date_service, langue)), horaires ? ligne(t("horaires"), horaires) : null, bateauTexte ? ligne(t("bateau"), bateauTexte) : null, bq.quai ? ligne(t("quai"), bq.quai) : null, ligne(t("heure_pickup"), heurePickup), ligne(t("lieu_pickup"), r.lieu_pickup || hotel), passagers(t("passagers")), h("p", { class: "v-ligne" }, cle(t("type_tour")), case_(!prive, t("join")), " ", case_(prive, t("prive"))), ligneOperateur, ligneSi(t("remarques"), remarques)]
       : type === "transfert"
         ? [ligne(t("date"), L.dateLongue(r.date_service, langue)), ligneOptions, ligne(t("heure_pickup"), heurePickup), ligneSi(t("heure_depart"), heureLangue(departTrajet)), ...(retourDepart ? [ligne(t("pickup_retour"), pickupTransfert), ligne(t("programme_trajet"), programmeTrajet), ligneSi(t("duree"), dureeTrajet)] : [ligne(t("lieu_pickup"), pickupTransfert), ligne(t("drop_off"), dropOff)]), avecVol ? ligne(t("vol"), volTexte) : null, ligne(t("passagers"), "", cle(t("adultes")), nbp(a), espace(), cle(t("enfants")), nbp(en_), L.siegesVoucher(dt, langue), ...cleEnLigne(t("bagages"), bagagesTexte)), h("p", { class: "v-ligne" }, cle(t("type_transfert")), ...[["taxi", t("taxi_prive")], ["minivan", t("minivan_prive")], ["partage", t("minivan_partage")]].flatMap(([k, l]) => [case_(transfert === k, l), " "])), ligneOperateur, ligneSi(t("remarques"), remarques)]
         : type === "location"
-          ? [ligne(t("vehicule"), titrePrestation), ligneOptions, typeVehicule ? ligne(t("type_moteur"), typeVehicule) : null, ligne(t("prise"), [L.dateLongue(r.date_service, langue), r.heure_pickup].filter(Boolean).join(", ")), ligne(t("lieu_pickup"), r.lieu_pickup || hotel), ligne(t("retour"), [L.dateLongue(dt.retour_date, langue), dt.retour_heure].filter(Boolean).join(", ")), ligne(t("lieu_retour"), dt.retour_lieu || r.lieu_pickup || hotel), jours ? ligne(t("duree_location"), `${jours} ${jours > 1 ? t("jours") : t("jour")}`) : null, ligne(t("conducteur"), nomClient), ligneSi(t("permis"), dt.permis), ligneSi(t("equipement"), dt.equipement), ligneOperateur, ligneSi(t("remarques"), remarques)]
-          : [ligne(t("activite"), titrePrestation), ligneOptions, programme ? ligne(t("programme"), programme) : null, ligne(t("date_heure"), [L.dateLongue(r.date_service, langue), dt.heure_service || horaires].filter(Boolean).join(", ")), duree ? ligne(t("duree"), duree) : null, ligneSi(t("heure_pickup"), heurePickup), ligneSi(t("lieu_pickup"), r.lieu_pickup || hotel), passagers(t("invites")), ligneOperateur, ligneSi(t("remarques"), remarques)];
+          ? [ligne(t("vehicule"), titrePrestation), ligneOptions, typeVehicule ? ligne(t("type_moteur"), typeVehicule) : null, ligne(t("prise"), [L.dateLongue(r.date_service, langue), heureLangue(r.heure_pickup)].filter(Boolean).join(", ")), ligne(t("lieu_pickup_location"), r.lieu_pickup || hotel), ligne(t("retour"), [L.dateLongue(dt.retour_date, langue), heureLangue(dt.retour_heure)].filter(Boolean).join(", ")), ligne(t("lieu_retour"), dt.retour_lieu || r.lieu_pickup || hotel), jours ? ligne(t("duree_location"), `${jours} ${jours > 1 ? t("jours") : t("jour")}`) : null, ligne(t("conducteur"), nomClient), ligneSi(t("permis"), dt.permis), ligneSi(t("equipement"), dt.equipement), ligneOperateur, ligneSi(t("remarques"), remarques)]
+          : [ligne(t("activite"), titrePrestation), ligneOptions, programme ? ligne(t("programme"), programme) : null, ligne(t("date_heure"), [L.dateLongue(r.date_service, langue), heureLangue(dt.heure_service) || horaires].filter(Boolean).join(", ")), duree ? ligne(t("duree"), duree) : null, ligneSi(t("heure_pickup"), heurePickup), ligneSi(t("lieu_pickup"), r.lieu_pickup || hotel), passagers(t("invites")), ligneOperateur, ligneSi(t("remarques"), remarques)];
 
   const paiement =
     type === "billet"

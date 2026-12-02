@@ -19,4 +19,8 @@ export function heureBooking(texte, langue = "en") {
 }
 
 // Un nombre écrit à la manière de la langue du voucher (« 2 600 », « 2,600 »), l'espace insécable remplacée par une espace.
-export const nombreLangue = (n, langue = "en") => new Intl.NumberFormat(motsDe(langue).locale || "en-US", { maximumFractionDigits: 2 }).format(n).replace(/[\u00a0\u202f]/g, " ");
+export const nombreLangue = (n, langue = "en") => {
+  const m = motsDe(langue);
+  const fixes = m.decimalesFixes && !Number.isInteger(Number(n)) ? 2 : 0;
+  return new Intl.NumberFormat(m.locale || "en-US", { minimumFractionDigits: fixes, maximumFractionDigits: 2 }).format(n).replace(/[\u00a0\u202f]/g, " ");
+};

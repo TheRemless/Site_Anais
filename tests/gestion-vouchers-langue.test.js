@@ -2,7 +2,7 @@
 // Un voucher, une Booking confirmation, son message et son image sortent dans la langue du client (anglais ou français), les textes se règlent par
 // langue, un voucher déjà parti garde sa langue et son texte. L'instantané de l'anglais est dans gestion-vouchers-instantane.test.js.
 import test, { mock } from "node:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 const lire = (c) => readFileSync(new URL(`../${c}`, import.meta.url), "utf8");
 import assert from "node:assert/strict";
 
@@ -167,7 +167,7 @@ test("message qui accompagne : en français, avec les phrases de la table, jamai
   const t = textesVoucher(SECRET, "fr");
   const r = { heure_pickup: "08:00", lieu_pickup: "Hôtel Exemple" };
   const v = variablesVoucher({ reservation: r, type: "bateau", partage: true, paiement: "sur_place", devise: "THB", entreprise: "Agence Exemple", langue: "fr", t });
-  assert.equal(v.pickup, "Votre prise en charge est prévue vers 8 h. Le chauffeur passe prendre d'autres clients en route et peut arriver un peu plus tôt ou un peu plus tard. Merci d'être sur place quelques minutes avant. Lieu de rendez-vous : Hôtel Exemple.");
+  assert.equal(v.pickup, "Votre prise en charge est prévue vers 8 h. Lieu de rendez-vous : Hôtel Exemple. Le chauffeur passe prendre d'autres clients en route et peut arriver un peu plus tôt ou un peu plus tard. Merci d'être sur place quelques minutes avant.");
   assert.equal(v.paiement, "Le paiement se fait en espèces, directement auprès du chauffeur.");
   assert.equal(v.jour, "excursion");
   assert.equal(variablesVoucher({ reservation: r, type: "transfert", paiement: "paye", langue: "fr", t }).paiement, "Votre transfert est déjà payé.");
@@ -182,7 +182,7 @@ test("troisième langue : une table de textes et une entrée de formats suffisen
   const exigees = Object.keys(TABLES.en);
   const manquantes = exigees.filter((k) => !(k in TABLES.fr));
   assert.deepEqual(manquantes, []);
-  assert.deepEqual(Object.keys(MOTS.fr).filter((k) => k !== "exemple").sort(), Object.keys(MOTS.en).sort(), "mêmes rubriques de formats dans chaque langue (les exemples de l'aperçu sont facultatifs)");
+  assert.deepEqual(Object.keys(MOTS.fr).filter((k) => !["exemple", "decimalesFixes"].includes(k)).sort(), Object.keys(MOTS.en).sort(), "mêmes rubriques de formats dans chaque langue (les exemples de l'aperçu sont facultatifs)");
 });
 
 test("catalogue sans libellé dans la langue : le voucher français garde le libellé du catalogue, sans traduction automatique", () => {
@@ -239,7 +239,6 @@ test("troisième langue réelle : une table et une entrée de formats, aucun aut
     assert.ok(texte(de["secret-bateau-join-around-parc"].html).includes("10. Dezember 2026"));
     const parc = texte(de["secret-bateau-join-around-parc"].html);
     assert.ok(parc.includes("Adulte étranger: 400 ฿") && !parc.includes("à régler"), "R447-08 : le texte du catalogue est imprimé tel quel, sans mise en forme française : " + parc);
-    assert.ok(texte(de["secret-bateau-join-around-parc"].html).includes("2 Erwachsene") === false || true);
   } finally {
     LANGUES_VOUCHER.pop();
     delete MOTS.de;
@@ -270,7 +269,7 @@ test("règle des faits : aucun délai, heure, durée ni montant dans la table fr
 });
 
 test("R447-07 : le français livré reprend les propositions de la relecture", () => {
-  const attendu = { titre_bateau: "Voucher d'excursion en bateau", titre_transfert: "Voucher de transfert", titre_activite: "Voucher d'activité ou d'excursion", titre_location: "Voucher de location", titre_billet: "Billet de bateau", prise: "Prise du véhicule", retour: "Retour du véhicule", sur_place_bateau: "À payer au quai ou auprès du prestataire", b_contact: "CONTACT :", bs_assistance: "En cas de changement urgent ou de retard de vol, écrivez-nous tout de suite sur WhatsApp.", bs_rencontre: "Votre chauffeur vous attendra dans la zone prévue, avec une pancarte à votre nom." };
+  const attendu = { titre_bateau: "Voucher d'excursion en bateau", titre_transfert: "Voucher de transfert", titre_activite: "Voucher d'activité ou d'excursion", titre_location: "Voucher de location", titre_billet: "Voucher de traversée en bateau", prise: "Prise du véhicule", retour: "Retour du véhicule", sur_place_bateau: "À payer au quai ou auprès du prestataire", b_contact: "CONTACT :", bs_assistance: "En cas de changement urgent ou de retard de vol, écrivez-nous tout de suite sur WhatsApp.", bs_rencontre: "Votre chauffeur vous attendra dans la zone prévue, avec une pancarte à votre nom." };
   for (const [k, v] of Object.entries(attendu)) assert.equal(TABLES.fr[k], v, k);
   for (const [k, v] of Object.entries(TABLES.fr)) {
     assert.ok(!/, et /.test(v) && !/ [–—-] /.test(v), `${k} : style`);
@@ -298,4 +297,75 @@ test("R447-11 : l'aperçu des réglages garde son modèle et ses exemples franç
   const { voucherExemple } = await import("../src/gestion/js/views/voucher.mjs");
   assert.match(texte(voucherExemple(SECRET, "billet", "fr").outerHTML), /Bagages : 2 valises/);
   assert.match(lire("src/gestion/js/views/reglages-vouchers.mjs"), /choixApercuVoucher\.value = taxi \? "transfert" : "bateau"/);
+});
+
+test("R447-13 : les clés envoyées par la fiche partenaire sont des colonnes de la table (la démo accepte n'importe quelle clé, la base non)", () => {
+  const source = lire("src/gestion/js/views/partenaires.mjs");
+  const bloc = source.slice(source.indexOf("const valeurs = {\n          nom: nom.value.trim()"), source.indexOf("        };\n        try {", source.indexOf("const valeurs = {\n          nom: nom.value.trim()")));
+  const envoyees = [...bloc.matchAll(/^ {10}(\w+):/gm)].map((m) => m[1]);
+  assert.ok(envoyees.length > 10 && envoyees.includes("regles"), envoyees.join(","));
+  const sql = ["schema.sql", ...readdirSync(new URL("../docs/gestion/", import.meta.url)).filter((f) => /^migration-.*\.sql$/.test(f))].map((f) => lire(`docs/gestion/${f}`)).join("\n");
+  const creation = (/create table (?:if not exists )?partenaires \(([\s\S]*?)\n\);/.exec(sql) || [])[1] || "";
+  const colonnes = new Set([...creation.matchAll(/^\s{2}(\w+) /gm)].map((m) => m[1]));
+  for (const m of sql.matchAll(/alter table (?:if exists )?partenaires\s+([^;]*);/gi)) for (const a of m[1].matchAll(/add column (?:if not exists )?(\w+)/gi)) colonnes.add(a[1]);
+  const inconnues = envoyees.filter((k) => !colonnes.has(k));
+  assert.deepEqual(inconnues, [], "colonnes inexistantes envoyées à la base : " + inconnues.join(", "));
+  assert.match(source, /regles: \{[^}]*checkin_passeport_fr:/, "la consigne passeport française est rangée dans regles");
+});
+
+test("R447-14 : les rôles d'un service à quad s'écrivent dans la langue, même saisis à la création", () => {
+  assert.equal(L.rolesTexte("1 driver + 1 passenger", "fr"), "1 conducteur + 1 passager");
+  assert.equal(L.rolesTexte("2 drivers + 2 passengers", "fr"), "2 conducteurs + 2 passagers");
+  assert.equal(L.rolesTexte("1 conducteur + 1 passager", "en"), "1 driver + 1 passenger");
+  assert.equal(L.rolesTexte("1 driver + 1 passenger", "en"), "1 driver + 1 passenger", "l'anglais ne change pas");
+  const cas = [["quad", SECRET, { id: "R1", dossier_id: "D1", entite_id: "E", libelle: "ATV 1h", date_service: "2026-12-10", heure_pickup: "08:00", lieu_pickup: "Hôtel", personnes: { adultes: 2, enfants: 0, bebes: 0 }, statut: "confirme", montant_vente: 3600, details: { langue_voucher: "fr", roles: "1 driver + 1 passenger" } }, "activite", { famille: "activite", groupe: "ATV", libelle: "ATV 1h" }, { total: 3600, recu: 3600 }, null]];
+  const t = texte(instantane(cas).quad.html);
+  assert.ok(t.includes("ATV 1h, 1 conducteur + 1 passager") && !/driver|passenger/.test(t), t);
+});
+
+test("R447-15 : un montant non rond du message a deux décimales en français, l'anglais ne change pas", () => {
+  assert.equal(L.nombreLangue(1034.5, "fr"), "1 034,50");
+  assert.equal(L.nombreLangue(2600, "fr"), "2 600");
+  assert.equal(L.nombreLangue(1034.5, "en"), "1,034.5");
+  assert.equal(variablesVoucher({ reservation: {}, type: "transfert", paiement: "acompte", solde: 1034.5, devise: "EUR", langue: "fr", t: textesVoucher(SECRET, "fr") }).paiement, "Il reste 1 034,50 EUR à régler en espèces, directement auprès du chauffeur.");
+});
+
+test("R447-16 : l'alerte de consigne suit la consigne réellement imprimée (passeport ou ordinaire)", async () => {
+  const { etatConsigne } = await import("../src/gestion/js/views/voucher.mjs");
+  const regl = { ...SECRET, destinations_passeport: [{ lieux: ["phuket"], mentions: [] }] };
+  const x = (partenaire, vers) => ({ reservation: { id: "R", dossier_id: "D", details: { voucher_fige: { valeurs: { prestation: null, trajet: { de: "Koh Lanta", vers }, partenaire, langue: "fr" } } } }, prestation: null });
+  const ordinaire = { nom: "C", regles: { checkin_voucher: "45 minutes before" }, checkin_passeport: "" };
+  const passeport = { nom: "C", regles: {}, checkin_passeport: "Check-in 90 minutes before. Passport required." };
+  assert.equal(etatConsigne(x(ordinaire, "Krabi"), "fr", regl), "autre");
+  assert.equal(etatConsigne(x(passeport, "Krabi"), "fr", regl), "absente", "trajet ordinaire : la consigne passeport ne s'imprime pas");
+  assert.equal(etatConsigne(x(ordinaire, "Phuket"), "fr", regl), "absente", "trajet à passeport : la consigne ordinaire ne s'imprime pas");
+  assert.equal(etatConsigne(x(passeport, "Phuket"), "fr", regl), "autre");
+  assert.equal(etatConsigne(x({ nom: "C", regles: { checkin_voucher_fr: "Au comptoir." } }, "Krabi"), "fr", regl), "propre");
+});
+
+test("R447-03 : la carte de vouchers de l'Assistant change de signature avec la langue des réservations citées", () => {
+  const src = lire("src/gestion/js/views/agent.mjs");
+  assert.match(src, /if \(it\.genre === "vouchers"\) \{[\s\S]{0,400}langue_voucher/, "signature de la carte de vouchers");
+});
+
+test("retouches du français : virgule avant « vers », lieu de prise du véhicule, heures écrites d'une seule façon", async () => {
+  assert.equal(TABLES.fr.titre_billet, "Voucher de traversée en bateau");
+  assert.equal(TABLES.fr.lieu_pickup_location, "Lieu de prise du véhicule");
+  assert.equal(TABLES.en.lieu_pickup_location, "Pickup Location", "l'anglais ne change pas");
+  assert.equal(L.heuresDansTexte("08:00 - 15:30 (departure 09:00)", "fr"), "8 h - 15 h 30 (departure 9 h)");
+  const loc = CAS.filter(([n]) => n === "secret-location-jours").map(([n, , r, ...reste]) => [n, SECRET, { ...r, details: { ...r.details, langue_voucher: "fr" } }, ...reste]);
+  const t = texte(instantane(loc)["secret-location-jours"].html);
+  assert.ok(t.includes("Lieu de prise du véhicule : Hotel Exemple") && t.includes("Retour du véhicule : 13 décembre 2026, 10 h") && !/\d{2}:\d{2}/.test(t.replace(/Voucher n°.*\n/, "")), t);
+  const { etat } = await import("../src/gestion/js/etat.mjs");
+  const avant = etat.db;
+  etat.db = { trajets: [], reservations: [], dossiers: [], clients: [], prestations: [], documents: [], partenaires: [] };
+  try {
+    const trajet = { de: "Lanta", vers: "Krabi", depart: "10:30", arrivee: "13:30", mode: "Speedboat" };
+    const fige = { le: "2026-12-01", trajet_id: "T", valeurs: { langue: "fr", prestation: null, trajet, partenaire: null } };
+    const hotel = CAS.filter(([n]) => n === "secret-billet-passeport").map(([n, , r, ...reste]) => [n, { ...SECRET, voucher: { ...SECRET.voucher, pickup_environ: true } }, { ...r, trajet_id: "T", heure_pickup: "07:15", lieu_pickup: "Lanta Demo Villas, Kantiang", details: { ...r.details, voucher_fige: fige } }, ...reste]);
+    const th = texte(instantane(hotel)["secret-billet-passeport"].html);
+    assert.ok(/Kantiang, vers 7 h 15/.test(th), th);
+  } finally {
+    etat.db = avant;
+  }
 });
