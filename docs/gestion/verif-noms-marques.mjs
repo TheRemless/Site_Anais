@@ -6,6 +6,7 @@
 //   cp <repo>/docs/gestion/verif-noms-marques.mjs v/ && cd v && GESTION_SQL=<repo>/docs/gestion/ node verif-noms-marques.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { MESSAGES_DEFAUT, completerReglages } from "../src/gestion/js/defauts.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -41,8 +42,9 @@ async function base() {
   await db.exec(harnais);
   await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
   const num = (f) => parseInt(f.split("-")[1]);
-  const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => num(a) - num(b));
-  for (const f of migrations.filter((f) => num(f) < 44)) await db.exec(fs.readFileSync(W + f, "utf8"));
+  const migrations = migrationsDuDepot();
+  const M44 = "migration-44-noms-marques.sql";
+  for (const f of autour(migrations, M44).avant) await db.exec(fs.readFileSync(W + f, "utf8"));
   const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
   const id = async (slug) => (await un("select id from entites where organisation_id = $1 and slug = $2", [ZWALD, slug]) || {}).id;
   const secret = await id("secret");
@@ -59,13 +61,15 @@ async function base() {
   await db.query("insert into reglages (entite_id, valeur) values ($1, $2)", [autre, { fonctionnement: "taxi", emetteur: { nom: "Agence Test" } }]);
   const r = async (e) => (await un("select valeur from reglages where entite_id = $1", [e])).valeur;
   const ecrire = (e, v) => db.query("update reglages set valeur = $2 where entite_id = $1", [e, v]);
-  return { db, un, r, ecrire, ztp, secret, taxi, autre, autreOrg };
+  // Puis toutes les migrations suivantes du dépôt (chargeur partagé), une fois la 44 vérifiée sur ses données.
+  const suivantes = async () => { for (const f of autour(migrations, M44).apres) await db.exec(fs.readFileSync(W + f, "utf8")); ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`); };
+  return { db, un, r, ecrire, ztp, secret, taxi, autre, autreOrg, suivantes };
 }
 
 // ---- 1. Production telle que relevée le 18.11.2026 -----------------------------------------------------------------------------------
 console.log("== Production d'aujourd'hui ==");
 {
-  const { db, un, r, ecrire, ztp, secret, taxi, autre, autreOrg } = await base();
+  const { db, un, r, ecrire, ztp, secret, taxi, autre, autreOrg, suivantes } = await base();
   // ZTP : aucun message enregistré. Secret : ses messages (avis avec Koh Lanta), son logo. Taxi : ses messages, son logo, pas de photo.
   const zAvant = await r(ztp);
   delete zAvant.messages;
@@ -113,6 +117,7 @@ console.log("== Production d'aujourd'hui ==");
   await db.exec(MIGRATION);
   ok((await versions()) === v1 && (await majs()) === m1, "rejouée : aucune ligne réécrite, aucun historique en plus");
 
+  await suivantes();
   console.log("== Droit de modifier le libellé ==");
   await db.exec("grant all on all tables in schema public to authenticated; revoke update on organisations from authenticated;");
   for (const l of fs.readFileSync(W + "migration-42-organisations.sql", "utf8").split("\n").filter((x) => /^grant update .* on organisations /.test(x))) await db.exec(l);
@@ -126,7 +131,7 @@ console.log("== Production d'aujourd'hui ==");
 // ---- 2. L'outil déployé avant la migration : réglages enregistrés avec les valeurs neutres vides ---------------------------------------
 console.log("== Outil déployé avant la migration ==");
 {
-  const { db, r, ecrire, ztp, taxi } = await base();
+  const { db, r, ecrire, ztp, taxi, suivantes } = await base();
   // Un enregistrement depuis Réglages écrit les réglages complétés : responsable, voix et libellé vides, messages neutres du nouveau code.
   await ecrire(ztp, completerReglages(await r(ztp)));
   await ecrire(taxi, completerReglages({ fonctionnement: "taxi", emetteur: { nom: "VIP Taxi Lanta" }, apparence: { logo: "" }, voucher: { nom: "VIP Taxi Lanta", bandeau: "" } }));
@@ -142,6 +147,7 @@ console.log("== Outil déployé avant la migration ==");
   ok(vZ.messages.length === z0.messages.length, "les autres messages enregistrés restent");
   ok(vT.apparence.logo === "assets/logo-vip-taxi.webp" && vT.voucher.bandeau === "assets/taxi-bandeau.webp", "un logo et une photo vides comptent comme absents");
   ok(vT.voucher.textes.b_signature === "VIP TAXI LANTA Team", "Taxi : textes d'avant enregistrés");
+  await suivantes();
 }
 
 console.log(echecs ? `${echecs} échec(s)` : "Tout est bon.");

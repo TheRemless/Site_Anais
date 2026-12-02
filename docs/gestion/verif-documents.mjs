@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-documents.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -23,18 +24,21 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|2\d|3[0-3])-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(fs.readFileSync(W + f, "utf8"));
+// Les migrations d'avant la 34, une base qui a servi (documents d'avant), la 34 deux fois, puis toutes les suivantes du dépôt.
+const migrations = migrationsDuDepot();
+const M34 = "migration-34-documents.sql";
+for (const f of autour(migrations, M34).avant) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role;"); }
 };
 const E = (await un("select id from entites where slug = 'ztp'")).id;
-await db.exec(`update reglages set valeur = valeur || '{"devise":"CHF","conditions":{"acompte_pct":30}}'::jsonb where entite_id = '${E}'`);
+// Un lien CGV, comme en production : la garde de la migration 190 arrête la reprise d'une entreprise sur mesure qui a émis un devis sans lui.
+await db.exec(`update reglages set valeur = valeur || '{"devise":"CHF","conditions":{"acompte_pct":30,"cgv_url":"https://exemple.test/cgv"}}'::jsonb where entite_id = '${E}'`);
 const C = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'A', 'B') returning id", [E])).id;
 const D = (await un("insert into dossiers (entite_id, ref, client_id) values ($1, 'ZT-2026-0007', $2) returning id", [E, C])).id;
 const doc = (await un(`insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ($1, $2, 'facture', '2026-11-02', '{"lignes":[{"id":"l1","kind":"ligne","libelle":"x","unite":100,"qte":1}]}') returning id`, [E, D])).id;
@@ -49,9 +53,11 @@ await db.exec(`insert into membres values ('${U.admin}', '${E}', (select id from
 await db.exec(`insert into membres values ('${U.lecteur}', '${E}', (select id from roles where entite_id = '${E}' and nom = 'Lecteur'))`);
 
 console.log("== migration 34");
-await db.exec(fs.readFileSync(W + "migration-34-documents.sql", "utf8"));
-await db.exec(fs.readFileSync(W + "migration-34-documents.sql", "utf8"));
+await db.exec(fs.readFileSync(W + M34, "utf8"));
+await db.exec(fs.readFileSync(W + M34, "utf8"));
 ok(true, "elle se rejoue sans erreur (idempotente)");
+for (const f of autour(migrations, M34).apres) await db.exec(fs.readFileSync(W + f, "utf8"));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 console.log("== devise toujours écrite");
 ok((await un("select contenu->>'devise' d from documents where id = $1", [doc])).d === "CHF", "un ancien document sans devise reçoit celle de son entreprise");

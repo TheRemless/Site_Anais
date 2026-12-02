@@ -10,6 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-images-entreprises.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || new URL("../../src/gestion/js/", "file://" + fs.realpathSync(W) + "/").href;
@@ -42,10 +43,12 @@ const AUTRE = "00000000-0000-0000-0000-00000000b000";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-// Les migrations d'avant la 171 seulement : celles qui viennent après (190 et 191 du lot L7 écrivent des réglages) se jouent en production
-// après elle, la comparaison « réglages d'avant le lot » se fait donc sur l'état que la 171 trouve.
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n) && parseInt(n.split("-")[1]) < 171).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
+// Les migrations d'avant la 171 d'abord : celles qui viennent après (190 et 191 du lot L7 écrivent des réglages) se jouent en production
+// après elle, la comparaison « réglages d'avant le lot » se fait donc sur l'état que la 171 trouve. Elles passent en fin de contrôle.
+const M171 = "migration-171-images-entreprises.sql";
+const migrations = migrationsDuDepot();
+const { avant: AVANT171, apres: APRES171 } = autour(migrations, M171);
+for (const f of AVANT171) await db.exec(lire(f));
 const un = async (sql, p) => (await db.query(sql, p)).rows[0];
 const id = async (slug, org = ZWALD) => (await un("select id from entites where slug = $1 and organisation_id = $2", [slug, org])).id;
 const reglagesDe = async (slug, org = ZWALD) => (await un("select r.valeur v from reglages r join entites e on e.id = r.entite_id where e.slug = $1 and e.organisation_id = $2", [slug, org])).v;
@@ -68,7 +71,7 @@ await db.query("insert into roles (entite_id, nom, portee, permissions) values (
 await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, (select id from roles where entite_id = $2 and nom = 'Lecteur test'))", [U.membreA, ent.secret]);
 
 await db.exec(lire("migration-171-images-entreprises.sql"));
-ok(true, "la migration 171 passe après les autres");
+ok(true, "la migration 171 passe à sa place");
 
 // ---- Bucket et cloison ----------------------------------------------------------------------------------------------------------------
 const b = await un("select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'images-entreprises'");
@@ -189,6 +192,18 @@ const ztpRetour = await reglagesDe("ztp");
 ok(!("images_stockage" in ztpRetour) && NOUVELLES.every((k) => !(k in ztpRetour)) && !("moyens_attente" in (ztpRetour.dossier || {})), "retour : les clés ajoutées par la reprise sont retirées");
 ok(ztpRetour.apparence.logo === "assets/logo.png", "retour : le logo garde son chemin d'avant");
 ok(!!(await un("select 1 x from storage.buckets where id = 'images-entreprises'")), "retour : le bucket qui a encore des fichiers reste (rien n'est perdu)");
+
+// ---- Migrations suivantes -------------------------------------------------------------------------------------------------------------
+// La 171 reposée, puis toutes les migrations suivantes du dépôt (chargeur partagé) : la cloison du bucket tient sur la base d'aujourd'hui.
+await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false)");
+await db.exec(lire(M171));
+for (const f of APRES171) await db.exec(lire(f));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
+const bFinal = await un("select public, file_size_limit from storage.buckets where id = 'images-entreprises'");
+ok(bFinal && bFinal.public === false && Number(bFinal.file_size_limit) === 2097152, "base d'aujourd'hui : bucket images-entreprises privé, 2 Mo");
+ok((await ajouter(U.adminA, `${ent.secret}/logo-final.png`)).ok, "base d'aujourd'hui : l'administrateur de A ajoute une image sous Secret");
+ok(!(await ajouter(U.adminB, `${ent.secret}/pirate-final.png`)).ok, "base d'aujourd'hui : B n'écrit rien sous une entreprise de A");
+ok(!(await ajouter(U.membreA, `${ent.secret}/membre-final.png`)).ok, "base d'aujourd'hui : un membre sans droit d'administration n'écrit rien");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

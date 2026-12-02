@@ -7,6 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-salaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, lot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const NUM = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
+const migrations = migrationsDuDepot();
 const MASQUE = "migration-213-banque-masque-salaires.sql";
 const RETOUR = "retour-213-banque-masque-salaires.sql";
 
@@ -266,13 +267,13 @@ ok(!SECRETS.test(JSON.stringify((await direct(dehors, "banque_contreparties")).f
 const IMPAN = await importer("2027-02");
 const CORRIGE = await mv(IMPAN, -88, "TR to 7000000066 PARTENAIRE DEUX", { compte: "7000000066", nom: "PARTENAIRE DEUX" });
 const LOTC = await proposer(CORRIGE, "salaire", 88);
-await essaie(avec, "select banque_refuser($1)", [[LOTC]]);
-await essaie(avec, "select banque_classer($1, $2)", [CORRIGE, [{ cible: "autre", apprendre: { genre: "partenaire" } }]]);
+exige(await essaie(avec, "select banque_refuser($1)", [[LOTC]]), "ligne 270 : avec, \"select banque_refuser($1)\", [[LOTC]]");
+exige(await essaie(avec, "select banque_classer($1, $2)", [CORRIGE, [{ cible: "autre", apprendre: { genre: "partenaire" } }]]), "ligne 271 : avec, \"select banque_classer($1, $2)\", [CORRIGE, [{ cible: \"autre\", apprendre: { genre: \"p");
 r = await essaie(sans, "select banque_import_annuler($1)", [IMPAN]);
 ok(r.ok && (await direct(sans, "banque_mouvements")).some((m) => m.id === CORRIGE), `relevé annulé : la ligne corrigée reste lisible ${r.err || ""}`);
 
 // ---- Droit dans l'entreprise du compte seulement, une autre entreprise ayant aussi un compte -------------------------------------------
-await essaie(admin, "select banque_compte_enregistrer($1)", [{ entite_id: ZWALD, numero: "222-2-22222-2", devise: "THB", banque: "Banque Essai" }]);
+exige(await essaie(admin, "select banque_compte_enregistrer($1)", [{ entite_id: ZWALD, numero: "222-2-22222-2", devise: "THB", banque: "Banque Essai" }]), "ligne 276 : admin, \"select banque_compte_enregistrer($1)\", [{ entite_id: ZWALD, numero: \"222-2-22222-2");
 const PAYE = await mv(IMP12, -12, "TR to 7000000077 PERSONNE SEPT", { compte: "7000000077", nom: "PERSONNE SEPT" });
 r = await essaie(avec, "select banque_classer($1, $2)", [PAYE, [{ cible: "salaire", apprendre: { genre: "personne", categorie: "salaires" } }]]);
 const K7 = (await direct(avec, "banque_contreparties")).find((c) => c.compte === "7000000077");
@@ -370,7 +371,7 @@ if (!refus211) { await db.exec(lire(migrations.find((n) => NUM(n) === 211))); aw
 // citaient. Les mêmes écritures sont faites ici par une fonction d'essai, avec et sans le drapeau.
 const IMPA = await importer("2027-05");
 const SAL9 = await mv(IMPA, -31, "TR to 7000000091 TIERS NEUVIEME", { compte: "7000000091" });
-await essaie(avec, "select banque_classer($1, $2)", [SAL9, [{ cible: "depense", categorie: "salaires", libelle: "Salaire neuvième" }]]);
+exige(await essaie(avec, "select banque_classer($1, $2)", [SAL9, [{ cible: "depense", categorie: "salaires", libelle: "Salaire neuvième" }]]), "ligne 374 : avec, \"select banque_classer($1, $2)\", [SAL9, [{ cible: \"depense\", categorie: \"salaires\", ");
 const DEP9 = (await un("select id from banque_depenses where montant = 31")).id;
 await db.exec(`create function essai_ecriture(p_drapeau boolean, p_sql text) returns void language plpgsql security definer set search_path = public as $f$
 begin
@@ -399,7 +400,7 @@ ok(!r.ok && /salaires\.voir/.test(r.err), "le drapeau ne dure que sa transaction
 await db.exec("drop function essai_ecriture(boolean, text)");
 
 // ---- Rejeu des migrations de la banque, puis retour arrière -------------------------------------------------------------------------
-for (const f of migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206)) await db.exec(lire(f));
+for (const f of lot(migrations, "migration-200-banque-option-droits.sql", "migration-206-banque-fonctions.sql")) await db.exec(lire(f));
 ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "200 à 206 rejouées : les politiques restrictives tiennent");
 await db.exec(lire(MASQUE));
 e = await ecran(sans, IMP12);
@@ -411,7 +412,7 @@ r = await essaie(sans, "select * from banque_rapprochements_import($1)", [IMP12]
 ok(r.ok, `retour : la fonction des rapprochements répond ${r.err || ""}`);
 await db.exec(lire(MASQUE));
 ok(!(await direct(sans, "banque_mouvements")).some((m) => m.id === SUIVANT), "la 213 repasse après le retour");
-for (const f of [RETOUR, ...migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206).reverse().map((n) => n.replace("migration-", "retour-"))]) await db.exec(lire(f));
+for (const f of [RETOUR, ...lot(migrations, "migration-200-banque-option-droits.sql", "migration-206-banque-fonctions.sql").reverse().map((n) => n.replace("migration-", "retour-"))]) await db.exec(lire(f));
 ok((await essaie(sans, "select count(*)::int n from storage.objects")).ok, "tous les retours : les fichiers se lisent toujours");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");

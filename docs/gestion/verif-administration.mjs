@@ -6,6 +6,7 @@
 //   cp <repo>/docs/gestion/verif-administration.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-administration.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,9 +30,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
-ok(migrations.includes("migration-230-administration.sql"), "la migration 230 est appliquée après les autres");
+ok(migrations.includes("migration-230-administration.sql"), "la migration 230 est appliquée avec les autres, dans l'ordre des numéros");
 // Droits des tables comme sur Supabase, puis les « grant » et « revoke » des migrations rejoués par-dessus.
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 for (const l of lire("migration-42-organisations.sql").split("\n").filter((x) => /^(revoke|grant) .* on organisations /.test(x))) await db.exec(l);

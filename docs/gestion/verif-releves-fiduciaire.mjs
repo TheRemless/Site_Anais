@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-releves-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,11 +31,11 @@ const B = "00000000-0000-0000-0000-00000000b000";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 await db.exec(lire(M207));
 await db.exec(lire(M207));
-ok(true, "la migration 207 passe après les autres, et se rejoue");
+ok(true, "la migration 207 passe avec les autres, dans l'ordre des numéros, et se rejoue");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const comme = async (userId, sql, params = []) => {

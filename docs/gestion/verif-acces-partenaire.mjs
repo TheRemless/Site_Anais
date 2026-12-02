@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-acces-partenaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,8 +30,8 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-// Toutes les migrations à partir de la 18 (la 237 compris : le SQL de création du compte pose langue = 'th', lot L16).
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && parseInt(n.split("-")[1]) >= 18).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+// Toutes les migrations du dépôt par le chargeur partagé (PR 420), la 237 comprise : le SQL de création du compte pose langue = 'th' (lot L16).
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-110-whatsapp-type-contact.sql"), "la migration 115 passe après la 110, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
@@ -42,7 +43,7 @@ async function essaie(userId, sql, params = []) {
 }
 async function anonyme(sql) {
   await db.exec("set role anon; select set_config('request.jwt.claim.sub', '', false);");
-  try { const r = await db.query(sql); return { ok: true, rows: r.rows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
+  try { const r = await db.query(sql); return { ok: true, rows: r.rows, n: r.affectedRows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
 }
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -195,7 +196,7 @@ r = await essaie(u.brown, "select partenaire_saisir_commission($1, 10000.01) v",
 ok(!r.ok && Number((await com(R.sansPrix)).commission_prevue) === 10000, "point 4 : prix de vente vide, plafond de 10 000");
 r = await essaie(u.brown, "select partenaire_saisir_commission($1, 1800) v", [R.demain]);
 ok(r.ok, "point 4 : jusqu'au prix de vente compris");
-await essaie(u.brown, "select partenaire_saisir_commission($1, null) v", [R.demain]);
+exige(await essaie(u.brown, "select partenaire_saisir_commission($1, null) v", [R.demain]), "ligne 198 : u.brown, \"select partenaire_saisir_commission($1, null) v\", [R.demain]");
 ok(!(await com(R.demain)).commission_prevue && !(await com(R.demain)).commission_partenaire, "il efface sa propre commission (montant et marquage)");
 for (const [m, quoi] of [[0, "zéro (point 1)"], [-1, "négatif"], [10.555, "trois décimales"], [1801, "plus que le prix de vente (point 4)"]]) {
   r = await essaie(u.brown, `select partenaire_saisir_commission($1, ${m}) v`, [R.demain]);
@@ -220,7 +221,7 @@ r = await essaie(u.brown, "select * from partenaire_courses()");
 ok(r.ok && !r.rows.some((x) => x.id === R.passeeSansCom), "une fois payée par Nani, la course passée quitte sa liste");
 
 // Nani change la commission saisie par Mr. Brown : elle redevient la sienne, il ne peut plus y toucher.
-await essaie(u.nani, "update reservations_nets set commission_prevue = 280 where reservation_id = $1", [R.aujourdhui]);
+exige(await essaie(u.nani, "update reservations_nets set commission_prevue = 280 where reservation_id = $1", [R.aujourdhui]), "ligne 223 : u.nani, \"update reservations_nets set commission_prevue = 280 where reservation_id = $1\", ", true);
 r = await essaie(u.brown, "select par_moi, modifiable, commission from partenaire_courses() where id = $1", [R.aujourdhui]);
 ok(r.ok && r.rows[0].par_moi === false && r.rows[0].modifiable === false && Number(r.rows[0].commission) === 280, "point 1 : corrigée par Nani, la commission n'est plus marquée comme la sienne et passe en lecture seule");
 r = await essaie(u.brown, "select partenaire_saisir_commission($1, 350) v", [R.aujourdhui]);

@@ -17,6 +17,7 @@
 //   cp <repo>/docs/gestion/verif-etancheite.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-etancheite.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const CONF = JSON.parse(fs.readFileSync(W + "etancheite-fonctions.json", "utf8"));
 let echecs = 0;
@@ -50,15 +51,13 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
 // Toutes les migrations numérotées depuis la 17 (les précédentes sont dans schema.sql), dans l'ordre.
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]) || a.localeCompare(b));
+const migrations = migrationsDuDepot();
 for (const f of migrations) {
   try { await db.exec(fs.readFileSync(W + f, "utf8")); }
   catch (e) { console.log(`  ECHEC: ${f} ne s'applique pas : ${e.message}`); process.exit(1); }
 }
-// Un fichier de migration que le motif ne charge pas ne serait vérifié par personne.
-for (const f of fs.readdirSync(W).filter((n) => /^migration.*\.sql$/i.test(n))) {
-  if (!migrations.includes(f) && !/^migration-([2-9]|1[0-6])-.*\.sql$/.test(f)) echec(`${f} : nom hors du motif « migration-<numéro>-<objet>.sql », ce fichier n'est ni appliqué ni vérifié`);
-}
+// Un fichier de migration que le motif ne charge pas ne serait vérifié par personne : le chargeur partagé (verif-migrations.mjs) refuse
+// un nom hors du motif « migration-<numéro>-<objet>.sql » ou un numéro en double, et le contrôle s'arrête alors avant ce point.
 console.log(`== ${migrations.length} migrations appliquées, jusqu'à ${migrations.at(-1)} ==`);
 
 // « corrige_depuis » : avec la migration qui ferme une fuite, elle n'est plus tolérée ; la mention peut s'ôter ensuite.
