@@ -22,6 +22,7 @@ const OBTENU = {
   codeDeLAccueil: 124.7, // chargé pendant cette lecture
   feuille: 47.7, // app.css et document.css (74 avant)
   fichiersAnnonces: 40, // demandés par la page (69 avant)
+  avance: 202.7, // écrans des onglets, téléchargés au repos, une fois par version
   requetesBase: 29, // lectures de la base à l'ouverture, boîte WhatsApp comprise (37 avant)
 };
 const tient = (nom, valeur) => assert.ok(valeur <= OBTENU[nom] * 1.1, `${nom} : ${Math.round(valeur * 10) / 10} pour un plafond de ${Math.round(OBTENU[nom] * 11) / 10}`);
@@ -86,6 +87,20 @@ test("budget : les requêtes de l'ouverture, toutes ensemble dès la deuxième o
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test("avance : la page dit les fichiers des écrans des onglets, présents et importables ; ils sont téléchargés, jamais importés d'avance", () => {
+  construit();
+  const ecrans = JSON.parse(page().index.match(/<meta name="gestion-ecrans" content='([^']+)'>/)[1]);
+  assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "agent", "dossiers", "dossier", "reservations", "clients"]);
+  for (const [cle, fichiers] of Object.entries(ecrans)) for (const f of fichiers) assert.ok(f.startsWith("b/") && fs.existsSync(path.join(SITE, f)), `${cle} : ${f}`);
+  const app = fs.readFileSync(path.join(RACINE, "src/gestion/js/app.mjs"), "utf8");
+  const avance = app.slice(app.indexOf("function telechargerEcransDesOnglets"), app.indexOf('const racine = document.getElementById("app")'));
+  assert.match(avance, /fetch\(f\)/);
+  assert.doesNotMatch(avance, /import\(|\.charge\(/, "un échec d'import peut rester dans le navigateur");
+  assert.match(app, /navigator\.connection\.saveData/, "jamais en économie de données");
+  // Une fois par version : tout ce qui est téléchargé d'avance, hors du premier écran.
+  tient("avance", ko([...new Set(Object.entries(ecrans).filter(([c]) => c !== "tableau").flatMap(([, f]) => f))]));
 });
 
 test("build : la feuille d'un seul écran porte l'empreinte de son contenu, comme le reste", () => {

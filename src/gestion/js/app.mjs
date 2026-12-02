@@ -84,30 +84,37 @@ const ROUTES = [
 ];
 
 // Le code d'un écran pas encore ouvert demande un aller-retour ou plus : au-delà de 150 ms, l'écran passe par un squelette d'au moins 400 ms. Deux
-// avances (02.12.2026), sans rien afficher ni lire dans la base : un lien du menu touché ou survolé charge l'écran qu'il ouvre ; et une fois
-// l'accueil en place et la page au repos, les écrans des onglets du téléphone (ouverts chaque jour) se chargent l'un après l'autre, une fois par
-// version publiée. Jamais en mode économie de données, ni hors connexion. Un échec ne dit rien : l'écran se charge à son ouverture, comme avant.
-const chargerRoute = (hash) => {
-  const r = ROUTES.find(([re]) => re.test(hash));
-  return r && r[2].charge ? r[2].charge().catch(() => {}) : Promise.resolve();
-};
-let ouvertures = 0;
+// avances (02.12.2026), sans rien afficher ni lire dans la base, jamais en mode économie de données ni hors connexion :
+//   1. un lien touché ou survolé charge l'écran qu'il ouvre ;
+//   2. l'accueil en place et la page au repos, les fichiers des écrans des onglets du téléphone (ouverts chaque jour) sont téléchargés dans le cache,
+//      l'un après l'autre, une fois par version publiée. Téléchargés seulement, pas importés : un navigateur peut garder l'échec d'un import, et une
+//      coupure pendant cette avance empêcherait ensuite l'écran de s'ouvrir. La liste est posée dans la page par le build (regrouper-gestion.cjs) ;
+//      sans elle (sources, prévisualisation), il ne se passe rien.
 const lignePermet = () => navigator.onLine !== false && !(navigator.connection && navigator.connection.saveData);
 for (const type of ["pointerdown", "pointerover"]) document.addEventListener(type, (e) => {
   if (type === "pointerover" && e.pointerType !== "mouse") return;
   const a = e.target && e.target.closest && e.target.closest('a[href^="#/"]');
-  if (a && lignePermet()) chargerRoute(a.getAttribute("href"));
+  if (!a || !lignePermet()) return;
+  const route = ROUTES.find(([re]) => re.test(a.getAttribute("href")));
+  if (route && route[2].charge) route[2].charge().catch(() => {});
 }, { capture: true, passive: true });
-function chargerEcransDesOnglets() {
+let ouvertures = 0;
+function telechargerEcransDesOnglets() {
   if (!lignePermet() || !etat.session || !etat.db || ecranVoucherSeul()) return;
-  // « #/dossier/x » : la fiche d'un dossier, ouverte depuis la liste des dossiers et l'accueil.
-  const suite = [...ongletsMobiles().map((cle) => (tousEcrans().find((e) => e.cle === cle) || {}).href).filter(Boolean), "#/dossier/x", "#/reservations", "#/clients"];
+  let fichiers = {};
+  try {
+    fichiers = JSON.parse(document.querySelector('meta[name="gestion-ecrans"]').content);
+  } catch {
+    return;
+  }
+  // « dossier » : la fiche d'un dossier, ouverte depuis la liste et l'accueil.
+  const suite = [...new Set([...ongletsMobiles(), "dossier", "reservations", "clients"].flatMap((cle) => fichiers[cle] || []))];
   const repos = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 5000 }) : (f) => setTimeout(f, 300);
-  // Un écran demandé passe devant : rien d'autre ne se télécharge pendant qu'il s'ouvre.
+  // Deux fichiers à la fois. Un écran demandé passe devant : rien d'autre ne part pendant qu'il s'ouvre. Une panne arrête l'avance.
   const suivant = () => {
-    if (!suite.length || document.visibilityState !== "visible") return;
+    if (!suite.length || document.visibilityState !== "visible" || !lignePermet()) return;
     if (ouvertures) return void setTimeout(suivant, 1000);
-    repos(() => chargerRoute(suite.shift()).then(suivant));
+    repos(() => Promise.all(suite.splice(0, 2).map((f) => fetch(f).then((r) => r.blob()))).then(suivant, () => {}));
   };
   setTimeout(suivant, 1500);
 }
@@ -1697,7 +1704,7 @@ init()
   .then(surveillerVersion)
   .then(surveillerDonnees)
   .then(installerTirer)
-  .then(chargerEcransDesOnglets)
+  .then(telechargerEcransDesOnglets)
   .catch((err) => {
     console.error(err);
     // Page ouverte avant une mise en ligne : le module de connexion à la base (store-supabase-….js) n'existe plus sous son ancien nom. Rien

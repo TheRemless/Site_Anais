@@ -15,6 +15,9 @@ const crypto = require("node:crypto");
 const DOSSIER = "b";
 const empreinte = (contenu) => crypto.createHash("sha256").update(contenu).digest("hex").slice(0, 10);
 
+// Clé d'onglet (app.mjs, ongletsMobiles) → écran. L'accueil en fait partie : l'outil peut s'ouvrir sur un autre écran.
+const ECRANS_DAVANCE = { tableau: "js/views/dashboard.mjs", whatsapp: "js/views/whatsapp.mjs", agent: "js/views/agent.mjs", dossiers: "js/views/dossiers.mjs", dossier: "js/views/dossier.mjs", reservations: "js/views/reservations.mjs", clients: "js/views/clients.mjs" };
+
 const compacter = (esbuild, css) => esbuild.transformSync(css, { loader: "css", minifyWhitespace: true, legalComments: "none", logLevel: "warning" }).code;
 
 async function regrouperGestion({ source, sortie }) {
@@ -99,6 +102,10 @@ async function regrouperGestion({ source, sortie }) {
   // La connexion à la base s'ouvre pendant que le code arrive : trois allers-retours de moins avant la première lecture. L'adresse vient de config.mjs.
   const base = (fs.readFileSync(path.join(source, "js/config.mjs"), "utf8").match(/SUPABASE_URL:\s*"(https:\/\/[^"/]+)/) || [])[1];
   if (base) index = index.replace('<link rel="preload" href="assets/fonts/', `<link rel="preconnect" href="${base}" crossorigin>\n$&`);
+  // Les fichiers de chaque écran des onglets, pour les télécharger d'avance une fois la page au repos (telechargerEcransDesOnglets, app.mjs).
+  const dejaLa = new Set([nom(entree), ...premiers, ...duAccueil]);
+  const ecrans = Object.fromEntries(Object.entries(ECRANS_DAVANCE).map(([cle, f]) => [cle, [sortieDe(f), ...statiques(sortieDe(f))].map(nom).filter((x) => cle === "tableau" || !dejaLa.has(x)).filter((x) => x !== nom(entree) && !premiers.includes(x))]));
+  index = index.replace("</title>\n", `</title>\n<meta name="gestion-ecrans" content='${JSON.stringify(ecrans)}'>\n`);
   if (!index.includes(nom(entree))) throw new Error("regrouper-gestion : balise du point d'entrée introuvable dans index.html");
   fs.writeFileSync(fichierIndex, index);
 
