@@ -117,4 +117,27 @@ $t$, '1']]);
 
 alter function partenaire_acces_de(uuid) rows 1000;
 
+drop index if exists trajets_nets_entite;
+drop index if exists prestations_nets_entite;
+drop index if exists reservations_nets_entite;
+drop index if exists partenaires_prives_entite;
+drop index if exists documents_nets_entite;
+drop index if exists documents_historique_entite;
+drop index if exists banque_mouvements_entite;
+drop index if exists banque_rapprochements_entite;
+drop index if exists whatsapp_messages_recu;
+drop index if exists whatsapp_evenements_organisation;
+drop index if exists journal_organisation;
+drop index if exists assistant_journal_usage;
+drop index if exists notifications_evenements_organisation;
+drop index if exists whatsapp_conversations_client;
+drop index if exists whatsapp_conversations_dossier;
+drop index if exists whatsapp_conversations_meme_client;
+drop index if exists whatsapp_propositions_message;
+drop index if exists whatsapp_messages_nuit_message;
+drop index if exists whatsapp_messages_nuit_declencheur;
+drop index if exists reservations_prestation;
+drop index if exists trajets_partenaire;
+drop index if exists demandes_site_dossier;
+drop index if exists reservations_trajet;
 commit;

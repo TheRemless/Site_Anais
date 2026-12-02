@@ -6,6 +6,20 @@
 --    clients_lies (à chaque ouverture de l'écran), assistant_journal_lignes, whatsapp_lit_chemin (chaque photo ou vocal ouvert relisait toutes
 --    les conversations de la base), fiduciaire_a_preparer, partenaire_notifs_changements (toutes les cinq minutes : les courses de chaque
 --    chauffeur étaient relues jusqu'à cinq fois dans le même passage, et la base croyait en trouver mille) et whatsapp_fuseau (message de nuit).
+-- 2. Les index : clés étrangères sans index (une suppression relisait la table entière), entreprise des tables de nets (lecture par agence),
+--    heure de réception des messages WhatsApp (la reprise de nuit relisait tous les messages de l'agence toutes les cinq minutes),
+--    usage du journal de l'IA (réserver un appel lisait un mois de journal de toutes les agences, la ligne du quota verrouillée).
+--
+-- Les index et le verrou. « create index » bloque les écritures de sa table le temps de la construire ; « create index concurrently » ne
+-- bloque rien mais refuse de tourner dans une transaction, donc dans une migration. Aux tailles du 02.12.2026 (la plus grosse table compte
+-- 11 155 lignes et 15 Mo) toute la migration prend 0,04 s sur un Mac, à compter en production autour d'une seconde : les 23 index sont donc ici,
+-- dans la transaction, avec lock_timeout.
+-- Marche à suivre quand une de ces tables aura dépassé 500 000 lignes (ou pour une base déjà chargée) : AVANT cette migration, hors
+-- transaction, une commande à la fois (psql sur la connexion directe, sans begin ni -1 ; le port du pooler en mode transaction ne convient pas),
+--      create index concurrently if not exists <nom> on <table> (<colonnes>);
+--    avec le nom et les colonnes écrits ici. Vérifier ensuite qu'aucun n'est resté invalide (un échec en laisse un, à supprimer puis refaire) :
+--      select indexrelid::regclass from pg_index where not indisvalid;
+--    La migration trouve alors l'index en place (« if not exists ») et ne bloque rien.
 -- Retour : retour-239-chemins-chauds.sql.
 begin;
 set local lock_timeout = '4s';
@@ -143,5 +157,30 @@ $t$, '1'],
 -- partenaire_acces_de rend une ligne au plus (limit 1). Sans le savoir, Postgres en prévoyait 1 000 et relisait dossiers, clients et
 -- prestations de toutes les agences pour chaque chauffeur.
 alter function partenaire_acces_de(uuid) rows 1;
+
+-- Index.
+create index if not exists trajets_nets_entite on trajets_nets (entite_id);
+create index if not exists prestations_nets_entite on prestations_nets (entite_id);
+create index if not exists reservations_nets_entite on reservations_nets (entite_id);
+create index if not exists partenaires_prives_entite on partenaires_prives (entite_id);
+create index if not exists documents_nets_entite on documents_nets (entite_id);
+create index if not exists documents_historique_entite on documents_historique (entite_id);
+create index if not exists banque_mouvements_entite on banque_mouvements (entite_id);
+create index if not exists banque_rapprochements_entite on banque_rapprochements (entite_id);
+create index if not exists whatsapp_messages_recu on whatsapp_messages (recu_le);
+create index if not exists whatsapp_evenements_organisation on whatsapp_evenements (organisation_id, recu_le);
+create index if not exists journal_organisation on journal (organisation_id);
+create index if not exists assistant_journal_usage on assistant_journal (usage, cree_le desc);
+create index if not exists notifications_evenements_organisation on notifications_evenements (organisation_id, cree_le);
+create index if not exists whatsapp_conversations_client on whatsapp_conversations (client_id) where client_id is not null;
+create index if not exists whatsapp_conversations_dossier on whatsapp_conversations (dossier_id) where dossier_id is not null;
+create index if not exists whatsapp_conversations_meme_client on whatsapp_conversations (meme_client_que) where meme_client_que is not null;
+create index if not exists whatsapp_propositions_message on whatsapp_propositions (message_id) where message_id is not null;
+create index if not exists whatsapp_messages_nuit_message on whatsapp_messages_nuit (message_id) where message_id is not null;
+create index if not exists whatsapp_messages_nuit_declencheur on whatsapp_messages_nuit (declencheur_id) where declencheur_id is not null;
+create index if not exists reservations_prestation on reservations (prestation_id) where prestation_id is not null;
+create index if not exists trajets_partenaire on trajets (partenaire_id) where partenaire_id is not null;
+create index if not exists demandes_site_dossier on demandes_site (dossier_id) where dossier_id is not null;
+create index if not exists reservations_trajet on reservations (trajet_id) where trajet_id is not null;
 
 commit;
