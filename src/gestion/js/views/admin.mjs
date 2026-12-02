@@ -803,7 +803,7 @@ function statutPersonne(p, attente) {
   if (!a) return { texte: tr("Actif") };
   const etatA = etatInvitation(a);
   if (etatA === "expiree") return { a, texte: tr("Invitation expirée"), detail: tr("Lien expiré le {date} à {heure}. Renvoyez-en un.", { date: formatDate(a.expire_le), heure: formatHeure(a.expire_le) }), expiree: true };
-  if (etatA === "valable") return { a, texte: tr("Invitation en attente"), detail: tr("Envoyée le {date}, valable jusqu'à {heure}.", { date: formatDate(a.envoye_le), heure: formatHeure(a.expire_le) }) };
+  if (etatA === "valable") return { a, texte: tr("Invitation en attente"), detail: tr("Envoyée le {date}, valable jusqu'au {fin} à {heure}.", { date: formatDate(a.envoye_le), fin: formatDate(a.expire_le), heure: formatHeure(a.expire_le) }) };
   return { a, texte: tr("Invitation en attente"), detail: a.envoye_le ? tr("Envoyée le {date}.", { date: formatDate(a.envoye_le) }) : null };
 }
 // Renvoyer : un nouveau lien remplace le précédent. Annuler : le compte jamais ouvert est retiré, ses accès avec lui.

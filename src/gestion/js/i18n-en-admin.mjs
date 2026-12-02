@@ -66,7 +66,7 @@ export const EN_ADMIN = {
   "Invitation expirée": "Invitation expired",
   "Lien expiré le {date} à {heure}. Renvoyez-en un.": "Link expired on {date} at {heure}. Send a new one.",
   "Invitation en attente": "Invitation pending",
-  "Envoyée le {date}, valable jusqu'à {heure}.": "Sent on {date}, valid until {heure}.",
+  "Envoyée le {date}, valable jusqu'au {fin} à {heure}.": "Sent on {date}, valid until {fin} at {heure}.",
   "Envoyée le {date}.": "Sent on {date}.",
   "Envoyez ce message à {nom}. Il remplace le lien précédent, qui ne marche plus.": "Send this message to {nom}. It replaces the previous link, which no longer works.",
   "Annuler l'invitation de {nom} ? Le lien envoyé ne marchera plus et le compte, jamais ouvert, est retiré.": "Cancel the invitation for {nom}? The link sent will stop working and the account, never opened, is removed.",
