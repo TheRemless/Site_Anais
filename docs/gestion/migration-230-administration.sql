@@ -53,6 +53,10 @@ begin
     if e is not null and exists (select 1 from entites where id = e and organisation_id = org) then return e; end if;
   end if;
   if length(trim(coalesce(p_nom, ''))) not between 1 and 120 then raise exception 'Nom d''entreprise invalide' using errcode = '22023'; end if;
+  -- R398-07 : un nom s'imprime sur les devis. Ni caractère de contrôle, de direction ou de largeur nulle, au moins un caractère visible,
+  -- et pas deux entreprises du même nom dans l'organisation (sans tenir compte de la casse ni des espaces autour).
+  if p_nom ~ '[\x01-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]' or btrim(p_nom) !~ '[^[:space:]]' then raise exception 'nom_invalide' using errcode = '22023'; end if;
+  if exists (select 1 from entites where organisation_id = org and lower(btrim(nom)) = lower(btrim(p_nom))) then raise exception 'nom_pris' using errcode = '23505'; end if;
   if coalesce(p_slug, '') !~ '^[a-z0-9][a-z0-9-]{0,39}$' then raise exception 'Code court invalide' using errcode = '22023'; end if;
   if exists (select 1 from entites where organisation_id = org and slug = p_slug) then raise exception 'code_pris' using errcode = '23505'; end if;
   if jsonb_typeof(p_reglages) is distinct from 'object' or octet_length(p_reglages::text) > 200000 then raise exception 'Réglages invalides' using errcode = '22023'; end if;

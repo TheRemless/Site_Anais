@@ -12,7 +12,7 @@ import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
-import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
+import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 
 // Contrôle d'un champ à sa sortie, sans déplacer la page sous un clic en cours : un message d'erreur qui apparaît pendant l'appui
@@ -308,7 +308,8 @@ export function nouvelleEntiteModal(apres = () => {}) {
             return;
           }
           envoi = (async () => {
-            const n = nom.value.trim();
+            // R398-07 : le nom part nettoyé (contrôle, direction, largeur nulle), comme il s'imprimera sur les devis.
+            const n = nettoyer(nom.value);
             const options = { modele: modeleDeLActivite(activiteChoisie()), devise: devise.value, cle };
             try {
               let e2;
@@ -381,7 +382,7 @@ function modifierEntiteModal(e, apres) {
 // `pre` (PR 393, demande d'essai) : valeurs proposées par une demande d'un prospect, donc hostiles. Chaque valeur est une chaîne,
 // nettoyée des caractères de contrôle et de direction, coupée à sa longueur, posée par .value (jamais en HTML). Un modèle ou une langue
 // inconnus sont ignorés. Rien ne part sans le clic de l'éditeur sur « Créer le client ».
-const propre = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+const propre = nettoyer;
 export function nouveauClientModal(apres = () => {}, pre = {}) {
   pre = pre && typeof pre === "object" ? pre : {};
   // Saisi pendant l'appel : le curseur va directement au nom, au doigt aussi.

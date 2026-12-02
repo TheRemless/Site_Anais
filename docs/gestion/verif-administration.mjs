@@ -205,6 +205,10 @@ console.log("== creer_entreprise : un seul geste, une seule entreprise ==");
   ok((await un("select organisation_id from entites where id = $1", [e])).organisation_id === A.org, "dans l'organisation de l'appelante, jamais une autre");
   const autre = await essaie(A.admin, "select creer_entreprise('Bateaux bis', 'bateaux-du-sud', $1::jsonb, $2::jsonb) id", [reglages, MODELE_ROLES]);
   ok(!autre.ok && autre.code === "23505" && /code_pris/.test(autre.err), "sans clé, un code déjà pris est refusé (code_pris), rien n'est écrit");
+  for (const [quoi, nomX] of [["largeur nulle seule", "\u200b"], ["contrôle et direction", "Agence\u202e\u0007"], ["en double (casse)", " bateaux du sud "]]) {
+    const x = await essaie(A.admin, "select creer_entreprise($1, 'x-nom', '{\"devise\": \"EUR\"}'::jsonb, $2::jsonb)", [nomX, MODELE_ROLES]);
+    ok(!x.ok && /nom_invalide|nom_pris/.test(x.err), `R398-07 : nom refusé (${quoi})`);
+  }
   const mauvais = await essaie(A.admin, "select creer_entreprise('X', 'Pas Bon', '{\"devise\": \"EUR\"}'::jsonb, $1::jsonb)", [MODELE_ROLES]);
   ok(!mauvais.ok, "un code avec majuscules ou espace est refusé");
   const sansAdmin = await essaie(A.admin, "select creer_entreprise('X', 'x-sans-admin', '{\"devise\": \"EUR\"}'::jsonb, '[{\"nom\":\"Lecteur\",\"portee\":\"toute\",\"permissions\":[]}]'::jsonb)");

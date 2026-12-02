@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
+import { nettoyer, droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
 import { finDuLien, HEURES_LIEN } from "../supabase/functions/invitation/calc.js";
 
@@ -112,4 +112,11 @@ test("R398-01 : les droits d'un module que l'agence n'a pas ne sont ni proposés
   const pose = droitsOuverts(proposes, { reglages: { fonctionnement: "excursions" }, options: [] }, (c) => c === "banque.voir");
   assert.ok(pose.some((p) => p.code === "banque.voir"), "un droit déjà posé reste, pour pouvoir le retirer");
   assert.ok(sans.some((p) => p.code === "clients.lire"), "les droits communs restent");
+});
+
+test("R398-07 : un nom invisible, de contrôle ou de direction est nettoyé à l'écran et refusé s'il ne reste rien", () => {
+  assert.equal(nettoyer("\u200b"), "");
+  assert.equal(nettoyer("Agence\u202e\u0007 Bleue"), "Agence Bleue");
+  assert.ok(erreursEntreprise({ nom: "\u200b\u200b", activite: "autre", devise: "EUR" }).nom);
+  assert.deepEqual(erreursEntreprise({ nom: "Agence\u202e", activite: "autre", devise: "EUR" }), {});
 });

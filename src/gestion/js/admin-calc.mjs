@@ -7,6 +7,10 @@ import { codeCourt } from "./modeles-metier.mjs";
 import { moduleDe, moduleAllume } from "./modules.mjs";
 
 export const NOM_MAX = 120;
+
+// Texte saisi ou reçu, nettoyé (R398-07, PR 393) : caractères de contrôle, de direction et de largeur nulle remplacés par une espace,
+// espaces réduites, coupé à `max`. Un texte fait seulement de ces caractères devient vide. Même règle qu'en base (creer_entreprise).
+export const nettoyer = (v, max = NOM_MAX) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
 export const EMAIL_MAX = 254;
 
 // ---- Créer une entreprise ----------------------------------------------------------------------------------------------------------
@@ -25,7 +29,7 @@ const pareil = (a, b) => String(a || "").trim().toLocaleLowerCase() === String(b
 // Erreurs de la fenêtre « Nouvelle entreprise », champ par champ (textes à traduire avec tr). Objet vide : tout est bon.
 export function erreursEntreprise({ nom = "", activite = "", devise = "" } = {}, entites = []) {
   const e = {};
-  const n = String(nom).trim();
+  const n = nettoyer(String(nom), 10000);
   if (!n) e.nom = N_("Donnez un nom à l'entreprise : il s'imprime sur les devis et les factures.");
   else if (n.length > NOM_MAX) e.nom = N_("120 caractères au plus.");
   else if (entites.some((x) => pareil(x.nom, n))) e.nom = N_("Une entreprise de l'agence porte déjà ce nom. Choisissez-en un autre pour les distinguer.");
