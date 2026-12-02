@@ -1,6 +1,8 @@
 // Traductions anglaises du point du soir (22.11.2026), à part pour ne pas toucher le haut de i18n-en.mjs que d'autres travaux modifient.
 // Fusionnées dans EN (i18n-en.mjs) : le test de i18n les voit comme les autres.
-export const EN_POINT_SOIR = {
+import { EN_V12 } from "./i18n-en-v12.mjs";
+
+const EN_ANCIEN = {
   "Point du soir": "Evening check",
   "Ce qui part demain et ce qui attend encore. Rien ne part sans vous.": "What goes out tomorrow and what is still waiting. Nothing is sent without you.",
   "Message envoyé à {heure}": "Message sent at {heure}",
@@ -46,3 +48,5 @@ export const EN_POINT_SOIR = {
   "Message à modifier avant l'envoi": "Message to change before sending",
   // Audit mobile, relecture de la PR 361 : aperçu de deux lignes sur téléphone et raison du bouton grisé.
 };
+// Les textes de la V12 (02.12.2026) vivent dans i18n-en-v12.mjs, fusionnés ici : aucune ligne dans la fin partagée de i18n-en.mjs.
+export const EN_POINT_SOIR = { ...EN_V12, ...EN_ANCIEN };

@@ -221,8 +221,8 @@ test("le rejeu navigateur couvre chaque constat bloquant de la relecture 449", (
 test("la fin de journée n'écrit aucune feuille de plus au site : styles dans un module à part, aucun css ajouté", () => {
   assert.ok(!fs.existsSync("src/gestion/css/point-soir.css"));
   assert.match(lire("views/point-soir.mjs"), /import \{ CSS_POINT_SOIR \} from "\.\.\/point-soir-style\.mjs"/);
-  assert.match(lire("i18n-en.mjs"), /i18n-en-v12\.mjs/);
-  assert.equal((lire("i18n-en.mjs").match(/i18n-en-v12/g) || []).length, 1, "une seule ligne d'import dans i18n-en.mjs");
+  assert.doesNotMatch(lire("i18n-en.mjs"), /i18n-en-v12/, "aucune ligne dans la fin partagée de i18n-en.mjs");
+  assert.match(lire("i18n-en-point-soir.mjs"), /\.\.\.EN_V12/);
 });
 
 test("pannes générales : liste fermée de codes, un refus propre à un client n'en est jamais une ; conversation sans numéro : pas de mise à jour de fiche", async () => {

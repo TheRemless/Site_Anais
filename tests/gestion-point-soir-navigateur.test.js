@@ -45,7 +45,7 @@ function jouer(port, scenario) {
 
 // Chaque scénario est une transition de la machine d'états d'un envoi : à envoyer → ouvert → confirmé / « Non, pas envoyé » ; refusé net → sortie ;
 // incertain ; déjà parti ailleurs ; annulé ; renvoi.
-const SCENARIOS = ["relecture", "guidee", "panne", "coexistence", "incertain", "annule", "renvoi", "tournees", "echap"];
+const SCENARIOS = ["relecture", "guidee", "panne", "coexistence", "incertain", "incertain2", "annule", "renvoi", "tournees", "echap"];
 for (const s of SCENARIOS) {
   test(`navigateur : ${s}`, { skip: chrome ? false : "Chrome introuvable (CHROME_BIN)" }, async () => {
     const srv = await serveur();
