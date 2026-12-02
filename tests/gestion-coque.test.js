@@ -58,6 +58,8 @@ test("FI-16 : adresse inconnue, module absent, option absente, entrée de menu a
   assert.deepEqual(ouvertureEcran({ route: "reglages", auMenu: [], adresseAModule: true }), { ouvrir: true }, "#/memoire : le module décide");
   assert.deepEqual(ouvertureEcran({ route: "dossiers", auMenu: ["dossiers"] }), { ouvrir: true });
   assert.deepEqual(ouvertureEcran({ route: "composants", auMenu: [] }), { ouvrir: true }, "hors menu : sa propre règle");
+  assert.deepEqual(ouvertureEcran({ route: "banque", auMenu: ["tableau"] }), { ouvrir: false, raison: "compte" }, "Banque sans « banque.voir » : pas d'entrée au menu");
+  assert.deepEqual(ouvertureEcran({ route: "banque", moduleFerme: true, optionAbsente: true }), { ouvrir: false, raison: "option" }, "Banque sans l'option");
   // Toute route du menu de app.mjs est dans la liste des clés gardées.
   const menu = app.slice(app.indexOf("function ecrans()"), app.indexOf("].filter((s) => s.items.length);"));
   for (const [, cle] of menu.matchAll(/cle: "([\w-]+)"/g)) assert.ok(CLES_DU_MENU.includes(cle), cle);

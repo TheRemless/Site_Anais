@@ -4822,5 +4822,8 @@ for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;
 
 import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)
 import { EN_ESSAI } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; // « Demander un essai » (migration 194) et MR-08
+import { EN_SALAIRES } from "./i18n-en-salaires.mjs"; for (const [k, v] of Object.entries(EN_SALAIRES)) if (!(k in EN)) EN[k] = v; // module Salaires (migrations 211 et 212)
 import { EN_DOCUMENTS } from "./i18n-en-documents.mjs"; for (const [k, v] of Object.entries(EN_DOCUMENTS)) if (!(k in EN)) EN[k] = v; // documents sans Zwald (lot L7)
+import { EN_BANQUE } from "./i18n-en-banque.mjs"; for (const [k, v] of Object.entries(EN_BANQUE)) if (!(k in EN)) EN[k] = v; // module Banque (migrations 200 à 206)
+import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.entries(EN_RELEVES)) if (!(k in EN)) EN[k] = v; // relevés par partenaire (migration 207)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
