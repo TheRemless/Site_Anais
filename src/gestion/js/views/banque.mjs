@@ -12,7 +12,7 @@ import { MOTIFS_CORRECTION, luCorrection } from "../encaisser-calc.mjs";
 import { planCorrection, versement } from "../banque-correction.mjs";
 import { MOYENS_DEFAUT } from "../defauts.mjs";
 import { nomMoyen } from "../reglages-calc.mjs";
-import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
+import { h, modal, toast as afficherMessage, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
@@ -23,6 +23,14 @@ import {
 import { attenduFiche, masquerNumeros, entitesOrganisation, fichesCandidates, paiementsCandidats, AVEC_FICHE, MANQUE_FICHE, refusLisible } from "../banque-fiches.mjs";
 
 const CSS = "css/banque.css";
+// Les erreurs restent affichées jusqu'à leur fermeture (ui.mjs). Celles de cet écran, et elles seules, sont retirées quand un geste suivant a réussi.
+let avertissements = [];
+function toast(message, erreur = false, options = {}) {
+  const r = afficherMessage(message, erreur, options);
+  if (erreur) avertissements.push(document.getElementById("toasts").lastElementChild);
+  return r;
+}
+const retirerAvertissements = () => (avertissements.forEach((t) => t.dispatchEvent(new Event("toast-partir"))), (avertissements = []));
 const ERREURS = {
   compte_introuvable: N_("Ce compte n'est plus accessible."),
   droit: N_("Vos droits ne permettent pas ce geste."),
@@ -270,6 +278,8 @@ export async function vueBanque() {
     try {
       const r = await travail();
       fait = true;
+      // Un geste passé : les avertissements d'avant ne valent plus, ils ne restent pas à côté de la réussite.
+      retirerAvertissements();
       if (succes) toast(typeof succes === "function" ? succes(r) : succes);
       await charger();
     } catch (err) {
@@ -634,9 +644,21 @@ export async function vueBanque() {
       agit
         ? h("div", { class: "banque-mvt-actions" },
           bloque ? null : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
-          h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")))
+          h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")),
+          // Une proposition impossible ne laisse jamais sans issue visible (demande de Jérémy du 02.12.2026) : les deux autres gestes sont ici aussi, pas
+          // seulement sous le formulaire, hors de vue. Un mouvement expliqué en partie ne s'ignore pas (la base le refuse).
+          !bloque ? null : h("button", { type: "button", class: "secondaire", onclick: (e) => allerExpliquer(e.currentTarget) }, tr("Expliquer")),
+          !bloque || validesDe(m).length ? null : h("button", { type: "button", class: "secondaire", onclick: () => ignorer(m) }, tr("Ignorer")))
         : null
     );
+  }
+
+  // Du bouton « Expliquer » d'une proposition au formulaire du même panneau (ou de la feuille du téléphone).
+  function allerExpliquer(bouton) {
+    const f = bouton.closest(".banque-panneau-corps")?.querySelector(".banque-expliquer");
+    if (!f) return;
+    f.scrollIntoView({ block: "start", behavior: "auto" });
+    f.querySelector("select")?.focus({ preventScroll: true });
   }
 
   async function ignorer(m) {
@@ -961,7 +983,7 @@ export async function vueBanque() {
     const partenaireConnu = nomCp ? (etat.brut.partenaires || []).find((x) => plat(x.nom).length >= 4 && nomCp.includes(plat(x.nom))) : null;
 
     function choixFiche(part, nomGroupe) {
-      const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Partenaire, dossier, client ou montant") });
+      const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Dossier, client, montant…") });
       const liste = h("div", { class: "banque-fiches", role: "radiogroup", "aria-label": tr("Fiches") });
       const correction = h("div", { class: "banque-correction" });
       const caseDevises = h("input", { type: "checkbox", onchange: (e) => ((autresDevises = e.target.checked), dessiner()) });

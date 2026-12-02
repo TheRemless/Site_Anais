@@ -165,3 +165,9 @@ test("reprise après une coupure : une correction de service soldé déjà écri
   // Après une coupure, l'état réel du mouvement est lu avant de recommencer.
   assert.ok(corps.indexOf("if (dejaClasse(d, m)) return finirEnregistrement") < corps.indexOf('"banque_classer"'));
 });
+test("une proposition bloquée montre « Expliquer » et « Ignorer » à côté de « Refuser » (jamais « Ignorer » sur un mouvement expliqué en partie)", () => {
+  const i = VUE.indexOf("function blocProposition(");
+  const corps = VUE.slice(i, VUE.indexOf("function allerExpliquer", i));
+  assert.match(corps, /!bloque \? null : h\("button"[^\n]*allerExpliquer/);
+  assert.match(corps, /!bloque \|\| validesDe\(m\)\.length \? null : h\("button"[^\n]*ignorer\(m\)/);
+});
