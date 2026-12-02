@@ -1058,8 +1058,10 @@ async function afficher() {
   }
   if (ecranVoucherSeul()) return afficherVoucherSeul();
   // Le menu dépend de l'entreprise active, des droits et des modules allumés (Réglages, Écrans) : on le refait quand l'un d'eux change.
+  // La décision d'ouvrir un écran lit ce menu (decisionEcran) : la case « Onglet Assistant » et les droits du rôle (même nom, droits
+  // changés) en font aussi partie (relecture R403-05).
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());

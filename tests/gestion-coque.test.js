@@ -132,3 +132,7 @@ test("R403-02 : Fiduciaire éteinte ouverte à fiduciaire.gerer seul ; relevés 
   assert.doesNotMatch(app.slice(app.indexOf("const fiduciaireRouvrable"), app.indexOf("function decisionEcran")), /reglages\.ecrire/);
   assert.match(app, /\/\^#\\\/fiduciaire\\\/releves\/\.test\(hash\) \? peutVoirReleves\(peut, \{ voitTout: voitToutDans\(etat\.entiteId\), reglages: etat\.db\.reglages \}\)/);
 });
+
+test("R403-05 : la clé de la coque suit la case Assistant et les droits du rôle", () => {
+  assert.match(app, /\|\$\{agentActif\(etat\.db\.reglages\)\}\|\$\{\[\.\.\.permissionsDe\(etat\.entiteId\)\]\.sort\(\)\.join\(","\)\}`;/);
+});
