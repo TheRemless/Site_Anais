@@ -145,7 +145,7 @@ test("envoi forcé d'un service : même message que le cron, hors fenêtre, mêm
   assert.match(fonction, /if \(type === "h1" && demande\.force\) return rappelForce\(demande, qui === "admin" \? await organisationAppelant\(fourni\) : null\)/);
   assert.match(fonction, /organisation !== null && \(!organisation \|\| !ent\.data \|\| ent\.data\.organisation_id !== organisation\)\) return json\(\{ erreur: "service_introuvable" \}, 404\)/, "une administratrice ne force que les services de son organisation");
   assert.match(fonction, /if \(qui === "admin"\) return json/, "une administratrice connectée n'a que l'envoi forcé");
-  assert.match(fonction, /moi\.data && moi\.data\.super_admin && moi\.data\.actif \? "admin" : null/);
+  assert.match(fonction, /const admin = await sb\.rpc\("est_super_admin"\);\s*return admin\.data === true \? "admin" : null/, "administratrice active, demandé à la base avec son jeton (second facteur compris, migration 247)");
   assert.match(fonction, /rappels_h1_envois"\)\.upsert/, "le service forcé est marqué : le cron n'enverra pas de doublon");
   assert.ok(!/messageTest|\[TEST\]/.test(fonction), "plus de notification test");
 });

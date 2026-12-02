@@ -6,6 +6,7 @@ import { BUCKET_IMAGES, DUREE_SIGNATURE_S } from "./images-entreprise.mjs";
 import { separerNets, fusionnerNets } from "./nets-documents.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { lireRetourLien } from "./compte-calc.mjs";
+import { avecSecondFacteur, ECRANS } from "./second-facteur.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-calc.mjs";
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
@@ -483,7 +484,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     };
   }
 
-  return {
+  const magasin = {
     mode: "supabase",
     ecouter,
     ecouterWhatsApp,
@@ -1987,6 +1988,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie({ data, error }) || [];
     },
   };
+  // Second facteur de connexion (migration 247) : il entoure session, charger et changerMotDePasse. Le client témoin vérifie le mot de passe actuel sans remplacer la session.
+  const temoin = () => createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "gestion-mot-de-passe" } });
+  return avecSecondFacteur(magasin, sb, { ...ECRANS, temoin });
 }
 
 // Import de tableurs (29.11.2026) : comme verifie(), le code SQL de l'erreur en plus (42501 : refus de droit).

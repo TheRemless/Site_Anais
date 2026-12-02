@@ -28,6 +28,9 @@ create role anon; create role authenticated;
 create schema auth;
 create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now(), raw_user_meta_data jsonb, raw_app_meta_data jsonb);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+-- Second facteur (migration 247) : les deux tables du service d'authentification que ses fonctions lisent.
+create table auth.mfa_factors (id uuid primary key, user_id uuid references auth.users (id) on delete cascade, status text);
+create table auth.sessions (id uuid primary key, user_id uuid references auth.users (id) on delete cascade);
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
@@ -501,6 +504,72 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
   } else for (const p of uniques) echec(`${nom} : ${p}`);
 }
 console.log(`  ok: ${fonctions.length} fonctions attaquées`);
+
+// ---------- Session sans second facteur (migration 247) ----------
+// L'administrateur de A, quand son organisation exige un second facteur qu'il n'a pas : sa session n'est pas admise. Sur ses propres lignes,
+// rien ne se lit (sauf sa fiche), rien ne s'écrit, et aucune fonction ouverte ne répond ni n'agit. Une table ou une fonction nouvelle qui ne
+// regarde que l'identifiant de la personne fait échouer ce contrôle : lui donner la politique « session admise » ou session_admise().
+// « session_non_admise » (etancheite-fonctions.json) nomme ce qui reste ouvert, avec la raison.
+if (relations.some((r) => r.nom === "second_facteur_exigences")) {
+  console.log("== Session sans second facteur ==");
+  avant = echecs;
+  const fermer = `update second_facteur_exigences set exige_le = now() - interval '1 day' where organisation_id = '${O.A.org}'`;
+  const ouvert = CONF.session_non_admise || {};
+  const copieDe = async (t) => {
+    const ligne = JSON.parse((await q(`select to_json(t)::text j from ${i(t.nom)} t where ${filtreA(t.nom)} limit 1`))[0]?.j || "null");
+    if (!ligne) return null;
+    if (/^[0-9a-f-]{36}$/.test(ligne.id || "")) ligne.id = uid("cccccccc", 1);
+    const cols = t.colonnes.filter((c) => !c.genere && !c.identite && ligne[c.nom] !== null).map((c) => i(c.nom)).join(",");
+    return `insert into ${i(t.nom)} (${cols}) select ${cols} from json_populate_record(null::${i(t.nom)}, $j$${JSON.stringify(ligne)}$j$::json)`;
+  };
+  // Déclencheurs coupés pendant les écritures : seule la sécurité par ligne répond, aucun déclencheur ne refuse à sa place.
+  const atteintes = (t, ferme) => aPart(async () => {
+    if (ferme) await db.exec(fermer);
+    const vues = [];
+    const etatTable = async () => (await q(`select coalesce(string_agg(t.ctid::text || ' ' || t.xmin::text, ',' order by t.ctid), '') e from ${i(t.nom)} t`))[0].e;
+    const lu = await sous(O.A.admin, `select count(*)::int n from ${i(t.nom)} t${t.nom === "profils" ? ` where user_id <> '${O.A.admin}'` : ""}`);
+    if (lu.ok && lu.rows[0].n) vues.push("lecture");
+    if (estVue(t.nom)) return vues;
+    await db.exec("set local session_replication_role = replica");
+    const base = await etatTable();
+    const col = i(t.colonnes.find((c) => !c.genere && !c.identite).nom);
+    for (const [geste, sql] of [["UPDATE", `update ${i(t.nom)} set ${col} = ${col}`], ["DELETE", `delete from ${i(t.nom)}`], ["INSERT", await copieDe(t)]]) {
+      if (!sql) continue;
+      await db.exec("savepoint geste");
+      const r = await sous(O.A.admin, sql);
+      if ((await etatTable()) !== base || (!r.ok && /^23/.test(r.code))) vues.push(geste);
+      await db.exec("rollback to savepoint geste; release savepoint geste");
+    }
+    return vues;
+  });
+  let temoins = 0;
+  for (const t of relations) {
+    const vues = await atteintes(t, true);
+    if (vues.length && !ouvert[t.nom]) echec(`${t.nom} : ouverte à une session non admise (${vues.join(", ")})`);
+    if ((await atteintes(t, false)).length) temoins++;
+  }
+  // Témoin : la même personne, réglage éteint, atteint ses tables.
+  if (temoins < 60) echec(`session sans second facteur : l'administrateur admis n'atteint que ${temoins} tables, le contrôle ne prouve rien`);
+  let jouees = 0;
+  // Un calcul sur ses seuls arguments (« immutable ») ne lit rien.
+  const calculs = new Set((await q("select proname n from pg_proc where pronamespace = 'public'::regnamespace and provolatile = 'i'")).map((x) => x.n));
+  for (const [nom, c] of Object.entries(CONF.fonctions)) {
+    if (!noms.includes(nom) || ouvert[nom] || calculs.has(nom)) continue;
+    await aPart(async () => {
+      if (c.avant) await db.exec(`set local session_replication_role = replica; ${remplir(c.avant)}; set local session_replication_role = origin;`);
+      // Le témoin d'une fonction du second facteur pose un facteur et une session aal2 : ici le code n'a pas été saisi.
+      await db.exec(`${fermer}; select set_config('request.jwt.claims', '', true)`);
+      const p = await photo();
+      const r = await sous(O.A.admin, remplir(c.appel));
+      const touchees = changees(p, await photo());
+      jouees++;
+      if (touchees.length) echec(`${nom} : une session non admise agit (${touchees.join(", ")})`);
+      else if (r.ok && !sansEffet(r.rows) && !refusMetier(r.rows)) echec(`${nom} : une session non admise reçoit une réponse : ${texteDe(r).slice(0, 160)}`);
+    });
+  }
+  for (const n of Object.keys(ouvert)) if (!ouvert[n] || !(noms.includes(n) || tables.some((t) => t.nom === n))) echec(`session_non_admise : « ${n} » n'existe plus ou n'a pas de raison`);
+  console.log(`  ok: ${relations.length} tables et vues, ${jouees} fonctions, ${temoins} tables atteintes par le témoin, ${echecs - avant} échec(s)`);
+}
 
 // ---------- Références au catalogue ----------
 // Le net, la commission et les libellés d'une réservation viennent du catalogue de son entreprise (migration 241). Chaque chemin est joué avec

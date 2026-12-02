@@ -60,6 +60,8 @@ export const PLATEFORME = {
   "public.demandes_essai": "demandes d'essai de prospects (migration 194), à l'éditeur seul, jamais à un client",
   "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
   "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
+  "public.second_facteur_codes": "codes de secours hachés des personnes (migration 247) : ils ne servent qu'ici, jamais rendus ni remis",
+  "public.second_facteur_revocations": "personnes dont les sessions ont été fermées (migration 247) : sans objet hors de cette base",
   "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 233",
 };
 

@@ -75,7 +75,8 @@ test("feuille hors ligne : le retour et la précision partent sur le téléphone
   const [auj, dem] = c.entreprises[0].jours;
   assert.deepEqual([auj.groupes[0].lignes[0].sorte, auj.groupes[0].lignes[0].precision], ["en_cours", "Ongoing rental, day 2 of 3, return 21 November 2026"]);
   assert.deepEqual([dem.groupes[0].lignes[0].sorte, dem.groupes[0].lignes[0].heure], ["retour", "16:00"]);
-  assert.ok(!JSON.stringify(c).includes("900"));
+  // Sans l'heure d'enregistrement : ses millisecondes valent 900 une fois sur mille, et le test échouait alors (CI du 02.12.2026).
+  assert.ok(!JSON.stringify({ ...c, enregistre_le: null }).includes("900"));
   assert.match(fs.readFileSync("src/gestion/hors-ligne.mjs", "utf8"), /l\.precision/, "la page hors connexion affiche la précision");
 });
 

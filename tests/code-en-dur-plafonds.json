@@ -809,7 +809,7 @@
    "table sans filtre d'organisation": 2
   },
   "supabase/functions/rappels/index.ts": {
-   "table sans filtre d'organisation": 37
+   "table sans filtre d'organisation": 36
   },
   "supabase/functions/whatsapp-envoi/index.ts": {
    "table sans filtre d'organisation": 8

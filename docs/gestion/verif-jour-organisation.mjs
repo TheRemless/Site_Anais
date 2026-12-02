@@ -459,6 +459,8 @@ const INSTANT = {
   // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
   // Salaires (migration 211) : date de modification d'un salarié, en UTC.
   paie_employe_suivre: "horodatage",
+  // Second facteur (migration 247) : des dates d'effet et un délai, comparés comme des instants.
+  session_admise: "horodatage", session_admise_lue: "horodatage", mon_second_facteur: "horodatage", regler_second_facteur: "horodatage", alerter_second_facteur: "purge", utiliser_code_secours: "verrou",
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
