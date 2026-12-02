@@ -96,6 +96,13 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
     sauve();
     return a.statut;
   };
+  // Comme abonnement_echeance() (migration 252) : le dernier encaissement valable noté après la dernière date posée à la main, sinon cette date.
+  const depart = (b) => void ("echeance_reglee" in b || Object.assign(b, { echeance_reglee: b.prochaine_echeance ?? null, regle_rang: 0 }));
+  const regler = (b) => void Object.assign(b, { echeance_reglee: b.prochaine_echeance ?? null, regle_rang: b.rang || 0 });
+  const recalculer = ({ abonnement: b, encaissements }) => {
+    const dernier = encaissements.filter((e) => !e.annule_le && e.echeance && e.rang > b.regle_rang).sort((x, y) => y.rang - x.rang)[0];
+    b.prochaine_echeance = dernier ? dernier.echeance : b.echeance_reglee;
+  };
   function passer(a, vers, motif = null) {
     if (a.statut === vers) return a.statut;
     if (!PASSAGES[a.statut].includes(vers)) throw new Error(tr("Passage de statut refusé"));
@@ -145,6 +152,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
         b[cle] = date;
       } else {
         if (date && cle) b[cle] = date;
+        if (date && vers === "actif") regler(b);
         passer(a, vers, motif);
       }
       return garder(a);
@@ -162,7 +170,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
       const propre = Object.fromEntries(Object.entries(reglage).map(([k, v]) => [k, v === "" || v === undefined ? null : v]));
       if ((propre.montant ?? b.montant) !== null && !("devise" in propre ? propre.devise : b.devise)) throw new Error(tr("Choisissez la devise du montant."));
       const ecart = Object.fromEntries(Object.entries(propre).filter(([k, v]) => (b[k] ?? null) !== v).map(([k, v]) => [k, { avant: b[k] ?? null, apres: v }]));
-      if (Object.keys(ecart).length) (Object.assign(b, propre), noter(a, "reglage", { details: ecart }), sauve());
+      if (Object.keys(ecart).length) (Object.assign(b, propre), ecart.prochaine_echeance && regler(b), noter(a, "reglage", { details: ecart }), sauve());
       return copie(b);
     },
     editeurAbonnementDefauts: async (p = null) => {
@@ -180,10 +188,11 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
       const a = trouver(orgId), b = a.abonnement;
       if (a.encaissements.some((x) => x.id === id)) return a.statut;
       if (e.montant < 0 && e.echeance) throw new Error(tr("Un remboursement ne change pas l'échéance : videz-la."));
-      a.encaissements.unshift({ id, ...e, echeance_avant: e.echeance ? b.prochaine_echeance : null, cree_le: new Date().toISOString(), cree_par_nom: utilisateur().nom, annule_le: null, annule_motif: null });
+      depart(b);
+      a.encaissements.unshift({ id, ...e, rang: (b.rang = (b.rang || 0) + 1), cree_le: new Date().toISOString(), cree_par_nom: utilisateur().nom, annule_le: null, annule_motif: null });
       noter(a, "encaissement", { details: { id, montant: e.montant, devise: e.devise, echeance: e.echeance } });
       if (e.echeance) {
-        b.prochaine_echeance = e.echeance;
+        recalculer(a);
         if (e.echeance >= jour() && ["essai", "impaye", "lecture_seule"].includes(a.statut)) passer(a, "actif");
       }
       return garder(a);
@@ -196,10 +205,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
       if (e.annule_le) return a.abonnement.prochaine_echeance;
       if (!String(motif || "").trim()) throw new Error(tr("Dites pourquoi cet encaissement est annulé."));
       Object.assign(e, { annule_le: new Date().toISOString(), annule_motif: motif.trim(), annule_par_nom: utilisateur().nom });
-      // Comme la base : l'encaissement suivant, parti de cette échéance, hérite de celle d'avant. La liste va du plus récent au plus ancien.
-      const suivant = a.encaissements.slice(0, a.encaissements.indexOf(e)).reverse().find((x) => !x.annule_le && x.echeance);
-      if (e.echeance && suivant && suivant.echeance_avant === e.echeance) suivant.echeance_avant = e.echeance_avant;
-      else if (e.echeance && e.echeance === a.abonnement.prochaine_echeance) a.abonnement.prochaine_echeance = e.echeance_avant;
+      recalculer(a);
       noter(a, "encaissement_annule", { motif: motif.trim(), details: { id, montant: e.montant, devise: e.devise, echeance: a.abonnement.prochaine_echeance } });
       sauve();
       return a.abonnement.prochaine_echeance;

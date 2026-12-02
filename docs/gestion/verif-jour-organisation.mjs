@@ -464,6 +464,7 @@ const INSTANT = {
   // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
   // Abonnement (migration 252) : horodatage de l'annulation.
   editeur_annuler_encaissement: "horodatage",
+  abonnement_echeance: "horodatage", abonnement_instant: "horodatage",
   // Salaires (migration 211) : date de modification d'un salarié, en UTC.
   paie_employe_suivre: "horodatage",
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",

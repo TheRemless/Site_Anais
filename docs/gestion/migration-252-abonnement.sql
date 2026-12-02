@@ -23,16 +23,16 @@ create table if not exists abonnements_encaissements (
   devise text not null check (devise ~ '^[A-Z]{3}$'),
   moyen text not null check (length(btrim(moyen)) between 1 and 60),
   reference text check (length(reference) <= 120),
-  -- L'échéance posée par cet encaissement et celle d'avant, rendue si on l'annule. Vide : l'échéance n'a pas bougé.
+  -- L'échéance posée par cet encaissement. Vide : il ne la change pas (partiel, remboursement).
   echeance date,
-  echeance_avant date,
   cree_le timestamptz not null default now(),
   cree_par uuid,
   cree_par_nom text check (length(cree_par_nom) <= 200),
   annule_le timestamptz,
   annule_par_nom text check (length(annule_par_nom) <= 200),
   annule_motif text check (length(annule_motif) <= 300),
-  check ((annule_le is null) = (annule_motif is null))
+  check ((annule_le is null) = (annule_motif is null)),
+  check (montant > 0 or echeance is null)
 );
 create index if not exists abonnements_encaissements_org on abonnements_encaissements (organisation_id, recu_le desc);
 alter table abonnements_encaissements enable row level security;
@@ -55,6 +55,25 @@ $$;
 
 create or replace function abonnement_noter(p_org uuid, p_genre text, p_motif text, p_details jsonb) returns void language sql security definer set search_path = public, pg_temp as $$
   insert into abonnements_historique (organisation_id, genre, par, par_nom, motif, details) values (p_org, p_genre, auth.uid(), abonnement_auteur(), left(nullif(btrim(p_motif), ''), 500), p_details)
+$$;
+
+-- La prochaine échéance, calculée depuis la liste entière : celle du dernier encaissement valable qui en pose une, noté après la dernière date posée à
+-- la main, sinon cette date. Rien ne s'ajoute ni ne se retire : annuler dans n'importe quel ordre finit toujours au même endroit.
+create or replace function abonnement_echeance(p_org uuid) returns date language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v date;
+begin
+  select coalesce((select e.echeance from abonnements_encaissements e where e.organisation_id = p_org and e.annule_le is null and e.echeance is not null
+    and e.cree_le > coalesce(a.echeance_reglee_le, '-infinity') order by e.cree_le desc, e.id desc limit 1), a.echeance_reglee)
+  into v from abonnements_organisation a where a.organisation_id = p_org;
+  update abonnements_organisation set prochaine_echeance = v, maj_le = now() where organisation_id = p_org and prochaine_echeance is distinct from v;
+  return v;
+end
+$$;
+-- Un instant plus grand que tout ce qui est déjà noté pour cette agence, même si deux gestes tombent dans la même microseconde ou si l'horloge recule.
+create or replace function abonnement_instant(p_org uuid) returns timestamptz language sql volatile security definer set search_path = public, pg_temp as $$
+  select greatest(clock_timestamp(), (select max(cree_le) from abonnements_encaissements where organisation_id = p_org) + interval '1 microsecond',
+    (select echeance_reglee_le from abonnements_organisation where organisation_id = p_org) + interval '1 microsecond')
 $$;
 
 -- ---- 2. Les gestes de l'éditeur -------------------------------------------------------------------------------------------------------
@@ -81,9 +100,12 @@ begin
     return v_de;
   end if;
   if p_date is not null then
+    if p_vers = 'actif' then
+      update abonnements_organisation set echeance_reglee = p_date, echeance_reglee_le = abonnement_instant(p_org) where organisation_id = p_org;
+      perform abonnement_echeance(p_org);
+    end if;
     update abonnements_organisation set
       essai_fin = case when p_vers = 'essai' then p_date else essai_fin end,
-      prochaine_echeance = case when p_vers = 'actif' then p_date else prochaine_echeance end,
       grace_fin = case when p_vers = 'impaye' then p_date else grace_fin end
     where organisation_id = p_org;
   end if;
@@ -127,7 +149,11 @@ begin
   v_apres := jsonb_build_object('formule', b.formule, 'montant', b.montant, 'devise', b.devise, 'periode', b.periode, 'prochaine_echeance', b.prochaine_echeance, 'grace_jours', b.grace_jours);
   v_ecart := (select jsonb_object_agg(k, jsonb_build_object('avant', v_avant -> k, 'apres', v_apres -> k)) from jsonb_object_keys(v_apres) k where v_avant -> k is distinct from v_apres -> k);
   if v_ecart is null then return v_apres; end if;
-  update abonnements_organisation set formule = b.formule, montant = b.montant, devise = b.devise, periode = b.periode, prochaine_echeance = b.prochaine_echeance, grace_jours = b.grace_jours, maj_le = now() where organisation_id = p_org;
+  update abonnements_organisation set formule = b.formule, montant = b.montant, devise = b.devise, periode = b.periode, grace_jours = b.grace_jours, maj_le = now() where organisation_id = p_org;
+  if b.prochaine_echeance is distinct from a.prochaine_echeance then
+    update abonnements_organisation set echeance_reglee = b.prochaine_echeance, echeance_reglee_le = abonnement_instant(p_org) where organisation_id = p_org;
+    perform abonnement_echeance(p_org);
+  end if;
   perform abonnement_noter(p_org, 'reglage', null, v_ecart);
   return v_apres;
 end
@@ -157,7 +183,6 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_statut text := editeur_agence_verrouiller(p_org);
   v_jour date := jour_organisation(p_org);
-  v_avant date;
   v_echeance date := nullif(p_encaissement ->> 'echeance', '')::date;
   v_recu date := nullif(p_encaissement ->> 'recu_le', '')::date;
   v_deja uuid;
@@ -169,27 +194,24 @@ begin
   if v_recu is null or v_recu > v_jour + 1 then raise exception 'La date de réception ne peut pas être dans le futur.' using errcode = '22023'; end if;
   if v_echeance is not null and (p_encaissement ->> 'montant')::numeric < 0 then raise exception 'Un remboursement ne change pas l''échéance : videz-la.' using errcode = '22023'; end if;
   if v_echeance > v_jour + 1100 then raise exception 'Choisissez une date à partir d''aujourd''hui, dans les trois ans.' using errcode = '22023'; end if;
-  select prochaine_echeance into v_avant from abonnements_organisation where organisation_id = p_org;
-  insert into abonnements_encaissements (id, organisation_id, recu_le, montant, devise, moyen, reference, echeance, echeance_avant, cree_par, cree_par_nom)
+  insert into abonnements_encaissements (id, organisation_id, recu_le, montant, devise, moyen, reference, echeance, cree_le, cree_par, cree_par_nom)
   values (p_id, p_org, v_recu, (p_encaissement ->> 'montant')::numeric, upper(btrim(p_encaissement ->> 'devise')), btrim(p_encaissement ->> 'moyen'), nullif(btrim(p_encaissement ->> 'reference'), ''),
-    v_echeance, case when v_echeance is null then null else v_avant end, auth.uid(), abonnement_auteur());
+    v_echeance, abonnement_instant(p_org), auth.uid(), abonnement_auteur());
   perform abonnement_noter(p_org, 'encaissement', null, jsonb_build_object('id', p_id, 'montant', (p_encaissement ->> 'montant')::numeric, 'devise', upper(btrim(p_encaissement ->> 'devise')), 'echeance', v_echeance));
   if v_echeance is null then return v_statut; end if;
-  update abonnements_organisation set prochaine_echeance = v_echeance, maj_le = now() where organisation_id = p_org;
+  perform abonnement_echeance(p_org);
   if v_echeance >= v_jour and v_statut in ('essai', 'impaye', 'lecture_seule') then return organisation_transition(p_org, 'actif'); end if;
   return v_statut;
 end
 $$;
 
--- Annuler rend l'échéance d'avant si c'est bien cet encaissement qui a posé l'actuelle. Si un encaissement suivant, encore valable, est parti de la
--- sienne, c'est lui qui hérite de l'échéance d'avant : annuler dans n'importe quel ordre finit à la même date. Le statut ne recule pas ici : le passage daté suivant
--- le recalcule, avec son délai de grâce.
+-- Annuler recalcule l'échéance depuis les encaissements qui restent valables. Le statut ne recule pas ici : le passage daté suivant le recalcule, avec
+-- son délai de grâce.
 create or replace function editeur_annuler_encaissement(p_id uuid, p_motif text) returns date
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   e abonnements_encaissements;
   v_echeance date;
-  v_suivant uuid;
 begin
   if not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
   select * into e from abonnements_encaissements where id = p_id;
@@ -200,15 +222,7 @@ begin
   if e.annule_le is not null then return v_echeance; end if;
   if nullif(btrim(p_motif), '') is null then raise exception 'Dites pourquoi cet encaissement est annulé.' using errcode = '22023'; end if;
   update abonnements_encaissements set annule_le = now(), annule_motif = left(btrim(p_motif), 300), annule_par_nom = abonnement_auteur() where id = p_id;
-  select id into v_suivant from (select id, echeance_avant from abonnements_encaissements
-    where organisation_id = e.organisation_id and annule_le is null and echeance is not null and cree_le > e.cree_le order by cree_le limit 1) s
-  where e.echeance is not null and s.echeance_avant = e.echeance;
-  if v_suivant is not null then
-    update abonnements_encaissements set echeance_avant = e.echeance_avant where id = v_suivant;
-  elsif e.echeance is not null and e.echeance = v_echeance then
-    v_echeance := e.echeance_avant;
-    update abonnements_organisation set prochaine_echeance = v_echeance, maj_le = now() where organisation_id = e.organisation_id;
-  end if;
+  v_echeance := abonnement_echeance(e.organisation_id);
   perform abonnement_noter(e.organisation_id, 'encaissement_annule', p_motif, jsonb_build_object('id', p_id, 'montant', e.montant, 'devise', e.devise, 'echeance', v_echeance));
   return v_echeance;
 end
@@ -234,7 +248,7 @@ create or replace function mon_abonnement() returns jsonb language sql stable se
   where p.user_id = auth.uid() and p.organisation_id = organisation_du_compte()
 $$;
 
-revoke all on function editeur_agence_verrouiller(uuid), abonnement_noter(uuid, text, text, jsonb) from public, anon, authenticated;
+revoke all on function editeur_agence_verrouiller(uuid), abonnement_noter(uuid, text, text, jsonb), abonnement_echeance(uuid), abonnement_instant(uuid) from public, anon, authenticated;
 revoke all on function editeur_changer_statut(uuid, text, text, date), editeur_retablir(uuid, text), editeur_regler_abonnement(uuid, jsonb), editeur_abonnement_defauts(integer, integer),
   editeur_noter_encaissement(uuid, uuid, jsonb), editeur_annuler_encaissement(uuid, text), mon_abonnement() from public, anon;
 grant execute on function editeur_changer_statut(uuid, text, text, date), editeur_retablir(uuid, text), editeur_regler_abonnement(uuid, jsonb), editeur_abonnement_defauts(integer, integer),

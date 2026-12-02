@@ -8,6 +8,8 @@ drop function if exists editeur_abonnement_defauts(integer, integer);
 drop function if exists editeur_regler_abonnement(uuid, jsonb);
 drop function if exists editeur_retablir(uuid, text);
 drop function if exists editeur_changer_statut(uuid, text, text, date);
+drop function if exists abonnement_echeance(uuid);
+drop function if exists abonnement_instant(uuid);
 drop function if exists abonnement_noter(uuid, text, text, jsonb);
 drop function if exists editeur_agence_verrouiller(uuid);
 drop table if exists abonnements_encaissements;

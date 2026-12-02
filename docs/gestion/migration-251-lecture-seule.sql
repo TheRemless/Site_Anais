@@ -77,9 +77,17 @@ update profils p set acces = acces_du_statut(o.statut) from organisations o wher
 
 -- ---- 2. Écrire -----------------------------------------------------------------------------------------------------------------------------
 create or replace function verrou_abonnement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_pile text;
 begin
   -- Personne de connecté : clé de service, tâche planifiée, message reçu. Compte « complet » : une ligne lue par sa clé, et c'est tout.
   if auth.uid() is not null and exists (select 1 from profils where user_id = auth.uid() and acces <> 'complet') then
+    -- Effacer une personne reste permis (248). Le réglage « gestion.effacement » ne suffit pas : une des fonctions d'effacement doit être en train de
+    -- s'exécuter, ce que la pile d'appels dit et qu'un compte ne peut pas imiter.
+    if current_setting('gestion.effacement', true) = 'oui' then
+      get diagnostics v_pile = pg_context;
+      if v_pile ~ '(^|\n)[^"\n]*\m(effacer_personne|effacer_personne_interne|rejouer_effacements|fichiers_a_vider|fichiers_vides)\(' then return case when tg_level = 'ROW' then coalesce(new, old) end; end if;
+    end if;
     raise exception 'Outil en lecture seule : rien n''a été enregistré. L''abonnement de l''agence est à régler.' using errcode = '42501', hint = 'abonnement_lecture_seule';
   end if;
   return case when tg_level = 'ROW' then coalesce(new, old) end;
@@ -103,8 +111,8 @@ create or replace function verrou_abonnement_exemptions() returns text[] languag
 $$;
 revoke all on function verrou_abonnement_exemptions() from public, anon, authenticated;
 
--- Pose ce qui manque, et rien d'autre : le verrou des tables qui ne l'ont pas, et le raccord des fonctions de la 249 si elles sont là. Appelée à la
--- fin de cette migration, par toute migration qui crée une table, et chaque heure par cron-abonnement.sql : une table oubliée ne le reste pas.
+-- Pose ce qui manque, et rien d'autre : le verrou des tables qui ne l'ont pas, et le raccord des fonctions du départ (abonnement_raccorder, 250).
+-- Appelée ici, puis par le déclencheur abonnement_ddl (250) à chaque table ou fonction du départ créée. Chaque heure aussi par cron-abonnement.sql.
 -- Les comptes : chacun change sa langue et son rappel, l'administration retire l'accès ou le droit d'administration d'une personne partie. Jamais
 -- l'inverse, ni un nom, ni un compte ajouté.
 -- Trois tables s'écrivent aussi en lisant : la conversation ouverte devient lue, un relevé téléchargé est daté, l'agence prête est datée. Leur
@@ -112,11 +120,7 @@ revoke all on function verrou_abonnement_exemptions() from public, anon, authent
 create or replace function poser_verrou_abonnement() returns integer language plpgsql set search_path = public, pg_temp as $$
 declare
   t text;
-  g record;
-  def text;
   libres text[];
-  -- Une écriture directe, ou une fonction qui n'est pas en train d'effacer une personne.
-  garde constant text := '(current_user in (''authenticated'', ''anon'') or coalesce(current_setting(''gestion.effacement'', true), '''') <> ''oui'')';
   n integer := 0;
 begin
   for t in
@@ -131,10 +135,10 @@ begin
       when 'whatsapp_conversations' then array['non_lus', 'non_lu_manuel', 'updated_at']
       when 'fiduciaire_releves' then array['telecharge_le'] end;
     if libres is null then
-      execute format('create trigger a_verrou_abonnement before insert or update or delete on %I for each statement when %s execute function verrou_abonnement()', t, garde);
+      execute format('create trigger a_verrou_abonnement before insert or update or delete on %I for each statement execute function verrou_abonnement()', t);
     else
-      execute format('create trigger a_verrou_abonnement before insert or delete on %I for each statement when %s execute function verrou_abonnement()', t, garde);
-      execute format('create or replace trigger a_verrou_abonnement_ligne before update on %I for each row when (%s and ((to_jsonb(new) - %L::text[]) is distinct from (to_jsonb(old) - %L::text[])%s)) execute function verrou_abonnement()', t, garde, libres, libres,
+      execute format('create trigger a_verrou_abonnement before insert or delete on %I for each statement execute function verrou_abonnement()', t);
+      execute format('create or replace trigger a_verrou_abonnement_ligne before update on %I for each row when ((to_jsonb(new) - %L::text[]) is distinct from (to_jsonb(old) - %L::text[])%s) execute function verrou_abonnement()', t, libres, libres,
         case when t = 'profils' then ' or (new.actif and not old.actif) or (new.super_admin and not old.super_admin)' else '' end);
     end if;
     n := n + 1;
@@ -143,29 +147,7 @@ begin
   if to_regprocedure('public.peut_vider_fichier(text,text)') is not null and exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'abonnement : supprimer un fichier' and qual not like '%peut_vider_fichier%') then
     alter policy "abonnement : supprimer un fichier" on storage.objects using (bucket_id is not null and ((select organisation_ecrit()) or peut_vider_fichier(bucket_id, name)));
   end if;
-  -- Le départ d'une agence (249) : l'organisation du compte, suspendue ou non ; et l'export ne remet ni les notes de l'éditeur ni ses annulations.
-  for g in select * from (values
-    ('fermeture_en_cours(uuid)', 'p_org = mon_organisation()', 'p_org = organisation_du_compte()'),
-    ('fermeture_etat(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
-    ('demander_fermeture(text)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
-    ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
-    ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
-    ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
-    ('fermeture_en_cours(uuid)', 'est_super_admin()', 'administre_son_compte()'),
-    ('fermeture_etat(uuid)', 'est_super_admin()', 'administre_son_compte()'),
-    ('demander_fermeture(text)', 'est_super_admin()', 'administre_son_compte()'),
-    ('annuler_fermeture(uuid)', 'est_super_admin()', 'administre_son_compte()'),
-    ('export_tables(uuid)', 'est_super_admin()', 'administre_son_compte()'),
-    ('export_page(text,integer,integer,uuid)', 'est_super_admin()', 'administre_son_compte()'),
-    ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''')
-  ) v(fn, ancre, greffe) loop
-    continue when to_regprocedure('public.' || g.fn) is null;
-    def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
-    continue when position(g.greffe in def) > 0 or (g.ancre = 'est_super_admin()' and position(g.ancre in def) = 0);
-    -- Une ancre perdue se signale sans défaire les verrous posés plus haut : la tâche planifiée passe ici chaque heure.
-    if array_length(string_to_array(def, g.ancre), 1) <> 2 then raise warning 'abonnement : % n''est pas raccordée, ancre introuvable', g.fn; continue; end if;
-    execute replace(def, g.ancre, g.greffe);
-  end loop;
+  perform abonnement_raccorder(false);
   return n;
 end
 $$;
@@ -300,7 +282,7 @@ $$;
 -- Les fonctions de la 249 présentes doivent être raccordées : ici une ancre perdue arrête tout, une tâche planifiée s'en contenterait d'un avertissement.
 do $$
 begin
-  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('fermeture_en_cours', 'fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page') and (prosrc like '%est_super_admin()%' or prosrc not like '%organisation_du_compte()%')) then
+  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('fermeture_en_cours', 'fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page', 'noter_export') and (prosrc like '%est_super_admin()%' or prosrc not like '%organisation_du_compte()%')) then
     raise exception 'migration 251 : une fonction du départ d''une agence (249) n''a pas pu être raccordée';
   end if;
 end

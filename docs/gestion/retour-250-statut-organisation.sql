@@ -6,6 +6,10 @@ begin;
 do $$ begin if to_regprocedure('public.verrou_abonnement()') is not null or to_regprocedure('public.mon_abonnement()') is not null then raise exception 'Jouer d''abord les retours 253, 252 et 251'; end if; end $$;
 set local lock_timeout = '4s';
 
+drop event trigger if exists abonnement_ddl;
+drop function if exists abonnement_ddl();
+drop function if exists abonnement_raccorder(boolean);
+
 do $do$
 declare
   g record;
@@ -16,8 +20,10 @@ begin
     ('creer_organisation(text,text,text,text)', '  update profils set organisation_id = org, super_admin = true', '  insert into abonnements_organisation (organisation_id, essai_debut, essai_fin)
   select org, jour_organisation(org), jour_organisation(org) + d.essai_jours from abonnement_defauts() d;
   update profils set organisation_id = org, super_admin = true'),
-    ('organisation_neuve(uuid)', 'and statut = ''actif''', 'and statut in (''essai'', ''actif'')')
+    ('organisation_neuve(uuid)', 'and statut = ''actif''', 'and statut in (''essai'', ''actif'')'),
+    ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''')
   ) v(fn, ancre, greffe) loop
+    continue when to_regprocedure(g.fn) is null;
     def := pg_get_functiondef(to_regprocedure(g.fn));
     continue when position(g.greffe in def) = 0;
     execute replace(def, g.greffe, g.ancre);

@@ -4,6 +4,8 @@
 begin;
 do $$ begin if to_regprocedure('public.mon_abonnement()') is not null then raise exception 'Jouer d''abord les retours 253 et 252'; end if; end $$;
 set local lock_timeout = '4s';
+-- Le déclencheur abonnement_ddl (250) ne regreffe pas ce que ce retour défait.
+set local gestion.raccord = 'oui';
 
 do $do$
 declare
@@ -38,7 +40,7 @@ begin
     ('annuler_fermeture(uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('export_tables(uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('export_page(text,integer,integer,uuid)', 'est_super_admin()', 'administre_son_compte()'),
-    ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''')
+    ('noter_export(integer,uuid)', 'est_super_admin()', 'administre_son_compte()')
   ) v(fn, ancre, greffe) loop
     continue when to_regprocedure('public.' || g.fn) is null;
     def := pg_get_functiondef(to_regprocedure('public.' || g.fn));

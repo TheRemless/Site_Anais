@@ -20,11 +20,11 @@ Restent ouverts en lecture seule : sa langue, désactiver un compte, lire ses no
 
 ## Ajouter une table
 
-Terminer la migration par `select poser_verrou_abonnement();`. Sans cela, `verif-abonnement.mjs` échoue et nomme la table ; en production, `cron-abonnement.sql` la verrouille dans l'heure. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
+Rien à faire : elle est verrouillée dès sa création. Filets : `verif-abonnement.mjs` nomme une table sans verrou, `cron-abonnement.sql` repasse chaque heure. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
 
 ## Mise en ligne
 
-**Ordre avec le départ d'une agence : 248 et 249 avant 250, ou `select poser_verrou_abonnement();` aussitôt après elles.** Posée après sans cet appel, la 249 laisse l'agence exporter les notes privées de l'éditeur et ferme l'export et le départ à une agence suspendue. La 249 finit par cet appel elle-même, `verif-abonnement.mjs` le contrôle dans les deux ordres.
+**Aucun ordre à respecter avec le départ d'une agence (248 et 249), aucun geste entre les fichiers.** La 250 pose un déclencheur d'événement, `abonnement_ddl` : toute fonction du départ créée après elle est raccordée dans l'ordre même qui la crée, et toute table neuve est verrouillée aussitôt. Une définition qu'il ne reconnaît pas arrête la migration. Si le rôle qui joue la 250 n'a pas le droit de créer ce déclencheur, elle refuse de passer avant les 248 et 249. `verif-abonnement-postgres.mjs` joue les quinze ordres et vérifie les deux propriétés après chaque migration : l'export ne rend jamais ce que l'éditeur écrit sur l'agence, une agence suspendue exporte et peut partir.
 
 1. Migrations 250, 251, 252, 253, dans cet ordre, après les 245 et 246 (la 245 compare les politiques de lecture, la 251 n'en change aucune dans `public`).
 2. L'écran. Dans un ordre ou dans l'autre, rien ne casse : sans les migrations, l'écran ne montre ni bandeau ni menu Abonnement. La 247 (second facteur) et la 249 (départ) peuvent passer avant ou après la 251 : `mon_organisation()` est greffée, jamais réécrite, et `poser_verrou_abonnement()` raccorde les fonctions de la 249 dès qu'elle les voit.
@@ -45,7 +45,11 @@ Le verrou ordinaire laisse passer la clé de service, parce que les messages et 
 
 ## Le drapeau d'effacement
 
-Effacer une personne reste possible en lecture seule : les fonctions de la 248 posent `gestion.effacement` le temps du geste, et le verrou laisse alors passer les écritures faites par une fonction de la base (jamais une écriture directe). Hypothèse : un compte ne peut pas poser ce réglage lui-même. C'est vrai par l'API, qui n'expose pas `set_config`, et tant qu'aucune fonction ouverte ne pose un réglage au nom libre. `verif-abonnement.mjs` refuse une telle fonction.
+Effacer une personne reste possible en lecture seule. Le verrou demande deux choses : `gestion.effacement` posé, et une des fonctions d'effacement de la 248 en train de s'exécuter, lue dans la pile d'appels. Le réglage seul, même posé par le compte, n'ouvre rien.
+
+## L'échéance
+
+`prochaine_echeance` se calcule toujours depuis la liste entière (`abonnement_echeance`) : le dernier encaissement valable qui pose une échéance, noté après la dernière date écrite à la main par l'éditeur, sinon cette date. Annuler dans n'importe quel ordre finit donc au même endroit. Un partiel ou un remboursement ne la change pas.
 
 ## Écrire une garde
 
@@ -53,11 +57,11 @@ Le compte d'une agence suspendue n'a plus d'organisation : `mon_organisation()` 
 
 ## Fonctions Edge : second temps
 
-Toutes les écritures faites avec la clé de service pour une personne, relevées sur `master` d50a307e. Seule la ligne « inviter » ferme quelque chose que la base laisse ouvert, les autres améliorent un message.
+Toutes les écritures faites avec la clé de service pour une personne, relevées sur `master` d50a307e. Celle qui fermait quelque chose, « inviter », est faite. Les autres améliorent un message.
 
 | Fonction | Écrit pour une personne | Fermé aujourd'hui par | Ligne à ajouter |
 |---|---|---|---|
-| `invitation/index.ts` | comptes, `profils`, `membres`, `journal` (88, 127, 130) | suspendue : `est_super_admin()` refuse. **Lecture seule : ouvert**, sans danger pour les données : le compte invité naît en lecture seule et ne peut rien écrire | après 97 : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: organisation }); if (ouvert.error) return json({ erreur: "base" }, 500); if (ouvert.data !== true) return json({ erreur: "abonnement" }, 403);` |
+| `invitation/index.ts` | comptes, `profils`, `membres`, `journal` | **faite dans cette PR** : `abonnement.js` refuse d'inviter en lecture seule et suspendue, code `abonnement`. À redéployer ; sans la migration 251, rien ne change | |
 | `banque/index.ts` | `banque_*` (106 à 120, 273 à 289, 376 à 408) | la base, `verrou_service()` | après 95, avant de lire le fichier ou d'appeler l'IA : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: compte.organisation_id }); if (ouvert.data !== true) return json({ erreur: "abonnement" }, 403);` |
 | `whatsapp-envoi/index.ts`, `piece.js`, `voucher.js` | `whatsapp_propositions`, `whatsapp_messages` (112, 120, 179, 199 ; 130 ; 216) | `whatsapp_peut_ecrire` (81 ; 33 ; 80) | après le refus, appeler `sb.rpc("organisation_ecrit")` et répondre `abonnement` si elle rend faux |
 | `whatsapp-preparer/index.ts` | file de préparation | `whatsapp_peut_ecrire` (48) | idem |

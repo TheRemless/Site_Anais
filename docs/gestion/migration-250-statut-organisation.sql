@@ -60,6 +60,10 @@ create table if not exists abonnements_organisation (
   devise text check (devise ~ '^[A-Z]{3}$'),
   periode text not null default 'mois' check (periode in ('mois', 'an')),
   prochaine_echeance date,
+  -- La date posée à la main par l'éditeur et l'instant où il l'a posée. La prochaine échéance se recalcule toujours depuis elle et la liste des
+  -- encaissements valables (abonnement_echeance, migration 252).
+  echeance_reglee date,
+  echeance_reglee_le timestamptz,
   -- Délai de grâce propre à cette agence, vide : celui de la plateforme (abonnement_defauts).
   grace_jours smallint check (grace_jours between 0 and 120),
   impaye_depuis date,
@@ -400,7 +404,76 @@ begin
 end
 $do$;
 
--- ---- 8. Droits ------------------------------------------------------------------------------------------------------------------------
+-- ---- 8. Le départ d'une agence (248 et 249), dans n'importe quel ordre ----------------------------------------------------------------------------
+-- Deux propriétés à tenir après chaque migration, que les 248 et 249 passent avant, pendant ou après ce lot, et sans geste manuel :
+--   * l'export d'une agence ne rend jamais ce que l'éditeur écrit sur elle (abonnements_historique, abonnements_encaissements) ;
+--   * une agence suspendue exporte et demande sa fermeture : ces fonctions lisent l'organisation du compte (251), pas mon_organisation().
+-- abonnement_raccorder() greffe les fonctions présentes. Le déclencheur d'événement abonnement_ddl l'appelle dans l'ordre même qui crée l'une d'elles, donc
+-- dans la même transaction : aucune autre session ne voit la fonction sans son raccord. Une définition que la greffe ne reconnaît pas arrête l'ordre.
+create or replace function abonnement_raccorder(p_strict boolean) returns void language plpgsql set search_path = public, pg_temp as $$
+declare
+  g record;
+  def text;
+begin
+  for g in select * from (values
+    ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''', null),
+    ('fermeture_en_cours(uuid)', 'p_org = mon_organisation()', 'p_org = organisation_du_compte()', 'organisation_du_compte()'),
+    ('fermeture_etat(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();', 'organisation_du_compte()'),
+    ('demander_fermeture(text)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();', 'organisation_du_compte()'),
+    ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();', 'organisation_du_compte()'),
+    ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();', 'organisation_du_compte()'),
+    ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();', 'organisation_du_compte()'),
+    ('fermeture_en_cours(uuid)', 'est_super_admin()', 'administre_son_compte()', 'administre_son_compte()'),
+    ('fermeture_etat(uuid)', 'est_super_admin()', 'administre_son_compte()', 'administre_son_compte()'),
+    ('demander_fermeture(text)', 'est_super_admin()', 'administre_son_compte()', 'administre_son_compte()'),
+    ('annuler_fermeture(uuid)', 'est_super_admin()', 'administre_son_compte()', 'administre_son_compte()'),
+    ('export_tables(uuid)', 'est_super_admin()', 'administre_son_compte()', 'administre_son_compte()'),
+    ('export_page(text,integer,integer,uuid)', 'est_super_admin()', 'administre_son_compte()', 'administre_son_compte()'),
+    ('noter_export(integer,uuid)', 'est_super_admin()', 'administre_son_compte()', 'administre_son_compte()')
+  ) v(fn, ancre, greffe, demande) loop
+    -- La fonction n'est pas là, ou celle que la greffe appelle arrive avec la 251 : rien à faire encore, et rien d'ouvert en attendant.
+    continue when to_regprocedure('public.' || g.fn) is null or (g.demande is not null and to_regprocedure('public.' || g.demande) is null);
+    def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
+    continue when position(g.greffe in def) > 0 or (g.ancre = 'est_super_admin()' and position(g.ancre in def) = 0);
+    if array_length(string_to_array(def, g.ancre), 1) <> 2 then
+      if p_strict then raise exception 'abonnement : % a changé de forme, son raccord (migration 250) est à revoir', g.fn; end if;
+      raise warning 'abonnement : % n''est pas raccordée, ancre introuvable', g.fn;
+      continue;
+    end if;
+    execute replace(def, g.ancre, g.greffe);
+  end loop;
+end
+$$;
+create or replace function abonnement_ddl() returns event_trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  -- Les ordres que ce déclencheur lance lui-même, et ceux des retours, qui défont les greffes.
+  if coalesce(current_setting('gestion.raccord', true), '') = 'oui' then return; end if;
+  -- Une table créée par un autre rôle (un service de l'hébergeur) n'est pas à nous : on ne la touche pas et on n'arrête pas son ordre.
+  if not exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name = 'public'
+    and (c.command_tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') and pg_has_role(current_user, (select p.proowner from pg_proc p where p.oid = to_regprocedure('public.abonnement_ddl()')), 'member')
+      or c.object_identity ~ '^public\.(fermeture_en_cours|fermeture_etat|demander_fermeture|annuler_fermeture|export_tables|export_page|export_exclues|noter_export|peut_vider_fichier)\(')) then return; end if;
+  perform set_config('gestion.raccord', 'oui', true);
+  perform abonnement_raccorder(true);
+  if to_regprocedure('public.poser_verrou_abonnement()') is not null then perform poser_verrou_abonnement(); end if;
+  perform set_config('gestion.raccord', '', true);
+end
+$$;
+revoke all on function abonnement_raccorder(boolean), abonnement_ddl() from public, anon, authenticated;
+do $do$
+begin
+  drop event trigger if exists abonnement_ddl;
+  create event trigger abonnement_ddl on ddl_command_end when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO', 'CREATE FUNCTION') execute function abonnement_ddl();
+exception when insufficient_privilege then
+  -- Sans ce déclencheur, un seul ordre est sûr : le départ d'abord. Tout autre s'arrête ici.
+  if to_regprocedure('public.export_page(text,integer,integer,uuid)') is null then
+    raise exception 'migration 250 : ce rôle ne peut pas créer de déclencheur d''événement. Jouer d''abord les migrations 248 et 249.';
+  end if;
+  raise warning 'migration 250 : pas de déclencheur d''événement sur cette base, les 248 et 249 sont déjà là';
+end
+$do$;
+select abonnement_raccorder(true);
+
+-- ---- 9. Droits ------------------------------------------------------------------------------------------------------------------------
 -- Aucune de ces fonctions n'est ouverte à un compte connecté : une agence ne demande jamais le statut d'une autre.
 revoke all on function abonnement_defauts(), organisation_peut_ecrire(uuid), organisation_ouverte(uuid), organisation_hors_cycle(uuid), statut_passage_permis(text, text),
   organisations_statut_garder(), organisations_statut_suivre(), abonnement_textes(text, text, date), abonnement_prevenir(uuid, text, date, boolean, text), abonnement_auteur(),

@@ -73,6 +73,8 @@ const sansVerrou = async () => (await q("select c.relname t from pg_class c wher
   const garde = "declare org uuid := mon_organisation(); begin if org is null or not est_super_admin() then raise exception ''non''; end if; return org; end";
   if (M249) await db.exec(lire(M249).replace(/^\s*(begin|commit);\s*$/gim, ""));
   else {
+    // Le déclencheur d'événement (250) les raccorderait aussitôt : coupé ici, verif-abonnement-postgres.mjs le joue dans tous les ordres.
+    await db.exec("alter event trigger abonnement_ddl disable");
     await db.exec(["fermeture_etat(p uuid)", "demander_fermeture(p text)", "annuler_fermeture(p uuid)", "export_tables(p uuid)", "export_page(p text, a integer, b integer, c uuid)"].map((f) => `create function ${f} returns uuid language plpgsql security definer as '${garde}';`).join("\n")
       + "create function fermeture_en_cours(p_org uuid) returns boolean language sql security definer as 'select p_org = mon_organisation() and est_super_admin()'; create function export_exclues() returns text[] language sql as 'select array[''abonnements_push'', ''journal'']';");
     ok((await ecarts()).length === 7, "témoin : posées après le lot, les sept fonctions du départ ne sont pas raccordées toutes seules");
@@ -144,7 +146,7 @@ const abo = async (o) => un("select *, jour_organisation(organisation_id)::text 
 const jour = async (o, n = 0) => (await un("select (jour_organisation($1) + $2::int)::text j", [o.org, n])).j;
 const gerer = (o, vers, date = null, motif = null) => comme(editeur, "select editeur_changer_statut($1, $2, $3, $4::date) s", { params: [o.org, vers, motif, date], garder: true });
 const echeances = async () => (await un("select abonnement_echeances() r")).r;
-const dates = (o, champs) => db.query(`update abonnements_organisation set ${Object.keys(champs).map((k, i) => `${k} = $${i + 2}`).join(", ")} where organisation_id = $1`, [o.org, ...Object.values(champs)]);
+const dates = (o, c, champs = "prochaine_echeance" in c ? { ...c, echeance_reglee: c.prochaine_echeance, echeance_reglee_le: new Date(Date.now() + 1000).toISOString() } : c) => db.query(`update abonnements_organisation set ${Object.keys(champs).map((k, i) => `${k} = $${i + 2}`).join(", ")} where organisation_id = $1`, [o.org, ...Object.values(champs)]);
 
 console.log("== 1. L'organisation éditrice ==");
 {
@@ -313,11 +315,16 @@ const attenduVerrous = tables.filter((x) => !exemptees.includes(x)).length * 3 -
     ok(/lecture seule/.test(err), `${t} : la modification d'une ligne est refusée aussi`);
   }
   // Le drapeau des fonctions d'effacement (248) : il ouvre depuis une fonction de la base, jamais pour une écriture directe par l'API.
-  const drapeau = async (role) => { await db.exec("begin"); await db.query("select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claim.role', 'authenticated', true), set_config('gestion.effacement', 'oui', true)", [A.admin]); if (role) await db.exec(`set local role ${role}`); let err = ""; try { await db.query("update clients set notes = notes where id = $1", [A.client]); await db.query("update whatsapp_conversations set nom = 'x' where id = $1", [A.conv]); } catch (e) { err = e.message; } await db.exec("rollback"); return err; };
-  ok((await drapeau(null)) === "" && /lecture seule/.test(await drapeau("authenticated")), "effacer une personne reste possible en lecture seule, par une fonction de la base ; le même drapeau posé par un compte n'ouvre rien");
+  await db.exec("create function effacer_personne(p_essai_controle integer) returns void language plpgsql security definer set search_path = public as $$ begin update clients set notes = notes; update whatsapp_conversations set nom = 'x'; end $$; create function autre_fonction() returns void language plpgsql security definer set search_path = public as $$ begin update clients set notes = notes; end $$");
+  const drapeau = async (sql, role = null) => { await db.exec("begin"); await db.query("select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claim.role', 'authenticated', true), set_config('gestion.effacement', 'oui', true)", [A.admin]); if (role) await db.exec(`set local role ${role}`); let err = ""; try { await db.query(sql); } catch (e) { err = e.message; } await db.exec("rollback"); return err; };
+  ok((await drapeau("select effacer_personne(1)", "authenticated")) === "", "effacer une personne reste possible en lecture seule, par la fonction d'effacement");
+  for (const [nom, sql, role] of [["une écriture directe", "update clients set notes = notes", "authenticated"], ["une autre fonction de la base", "select autre_fonction()", "authenticated"], ["un ordre du propriétaire qui cite la fonction", "update clients set notes = 'effacer_personne('", null]]) ok(/lecture seule/.test(await drapeau(sql, role)), `le même drapeau posé par le compte n'ouvre rien : ${nom}`);
+  await db.exec("drop function effacer_personne(integer); drop function autre_fonction()");
   await db.exec("drop trigger a_verrou_abonnement on paiements");
   ok((await verrouillees(A.admin)).length === attenduVerrous - 3, "mutation : le verrou retiré d'une table se voit aussitôt");
   await db.exec("create table temoin_v6 (id int)");
+  ok((await sansVerrou()).length === 0, "une table nouvelle est verrouillée dès sa création, et la table oubliée l'est de nouveau");
+  await db.exec("drop trigger a_verrou_abonnement on temoin_v6; drop trigger a_verrou_abonnement on paiements");
   const sans = await sansVerrou();
   ok(sans.join() === "paiements,temoin_v6", "mutation : une table nouvelle sans verrou se voit");
   ok((await un("select poser_verrou_abonnement() n")).n === 2 && (await un("select poser_verrou_abonnement() n")).n === 0, "poser_verrou_abonnement() ferme les deux oubliées, et rien d'autre la seconde fois");
