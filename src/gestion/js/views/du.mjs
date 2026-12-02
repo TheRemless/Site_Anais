@@ -5,8 +5,8 @@ import { etat, peut, naviguer, nomPartenaire, netReservation, dossiersAnnules } 
 import { h, champ, modal, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
-import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer } from "../paiements-partenaire-calc.mjs";
-import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie } from "./paiement-partenaire.mjs";
+import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer, payable } from "../paiements-partenaire-calc.mjs";
+import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, boutonPayer } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -24,7 +24,8 @@ export function vueDu() {
   // « Payer la sélection » ouvre la fenêtre du paiement (date, moyen, référence) pour ceux qui restent cochés.
   const detail = (g) => {
     const lignes = detailDu(g.reservations, netAvecSortie);
-    const coches = new Set(lignes.filter((l) => l.reste > 0).map((l) => l.reservation.id));
+    // Un service dont une sortie en banque attend d'être notée n'entre pas dans la sélection (R404-19) : il a son propre bouton.
+    const coches = new Set(lignes.filter(payable).map((l) => l.reservation.id));
     const choisies = () => lignes.filter((l) => coches.has(l.reservation.id));
     const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); ouvrirPaiementPartenaire(a, { apres: rafraichir }); } });
     const majBouton = () => {
@@ -45,9 +46,9 @@ export function vueDu() {
             const r = l.reservation;
             const id = `du-coche-${r.id}`;
             const client = clientDuService(r) || tr("Client inconnu");
-            const payable = ecrit && l.reste > 0;
+            const cochable = ecrit && payable(l);
             const contenu = [
-              payable ? h("input", { type: "checkbox", id, checked: true, onchange: (e) => { e.target.checked ? coches.add(r.id) : coches.delete(r.id); majBouton(); } }) : h("span", { class: "pp-sans-coche" }),
+              cochable ? h("input", { type: "checkbox", id, checked: true, onchange: (e) => { e.target.checked ? coches.add(r.id) : coches.delete(r.id); majBouton(); } }) : h("span", { class: "pp-sans-coche" }),
               h(
                 "div",
                 { class: "pp-quoi" },
@@ -56,12 +57,13 @@ export function vueDu() {
                 detailPaiements(l)
               ),
               montantLigne(l),
+              ecrit && (l.aNoter > 0 || l.question) ? h("div", { class: "pp-gestes" }, boutonPayer(l, { apres: () => { fermer(); rafraichir(); }, nom: client })) : null,
             ];
             // Relecture R404-09 : la ligne entière coche la case (cible de 44 px au moins), l'étiquette de la case est le texte de la ligne.
-            return h("li", { class: `pp-ligne ${l.etat}` }, payable ? h("label", { class: "pp-choix", for: id }, contenu) : contenu);
+            return h("li", { class: `pp-ligne ${l.etat}` }, cochable ? h("label", { class: "pp-choix", for: id }, contenu) : contenu);
           })
         ),
-        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), ecrit && g.reste > 0 ? bouton : null)
+        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), ecrit && lignes.some(payable) ? bouton : null)
       ),
       { large: true, protege: false }
     );
