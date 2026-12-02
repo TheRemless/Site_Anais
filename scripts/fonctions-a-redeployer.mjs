@@ -78,7 +78,7 @@ export function aRedeployer(racine, reference, arrivee = "HEAD") {
 
 export const MARQUE = "<!-- fonctions-a-redeployer -->";
 // Un chemin vient de la PR : hors de ces caractères il n'est pas recopié dans le commentaire.
-const court = (x) => (/^[\w./-]+$/.test(x) ? x.replace(/^supabase\/functions\//, "") : "(nom de fichier inhabituel, voir la PR)");
+const court = (x) => (/^[\w./-]+$/.test(x) ? x.replace(/^supabase\/functions\//, "") : "nom inhabituel, voir la PR");
 
 export function enMarkdown(liste, { reference, arrivee }) {
   const tete = `${MARQUE}\n### Fonctions à redéployer\n\n`;

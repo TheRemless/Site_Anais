@@ -16,7 +16,7 @@ export default defineConfig({
   timeout: 300_000,
   globalTimeout: 420_000,
   expect: { timeout: 20_000 },
-  reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
+  reporter: [["list"], ["./sans-saut.mjs"], ...(process.env.CI ? [["github"]] : [])],
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     browserName: "chromium",

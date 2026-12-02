@@ -12,6 +12,9 @@
 //   2. noms et imports : nom inconnu, import absent, constante réaffectée, erreur de syntaxe. Aucune tolérance.
 //   3. lint : les règles de vrais défauts de deno.json. Aucune tolérance.
 //
+// Aucune directive ne fait taire ces contrôles (R433-12) : @ts-nocheck, @ts-ignore et @ts-expect-error sont refusées partout, et un lint ne se tait que
+// pour « no-explicit-any », que deno.json ne vérifie pas. Pas de deno.json ni d'import_map.json à côté des fonctions : la liste à redéployer ne les verrait pas.
+//
 // Les versions de jsr: et npm: sont figées par deno.lock : sans lui, une sortie de supabase-js ferait échouer une PR qui n'y touche pas.
 // Un import nouveau : `node tests/deno/verifier.mjs --verrou` refait le verrou.
 import fs from "node:fs";
@@ -34,6 +37,30 @@ export function lireErreurs(sortie) {
     erreurs.push({ code: tete[1], message: tete[2], fichier: ou ? decodeURI(ou[1]) : "?", ligne: ou ? Number(ou[2]) : 0 });
   }
   return erreurs;
+}
+
+const REGLAGES = /^(deno\.jsonc?|import_map\.json|package\.json|package-lock\.json|deno\.lock|\.npmrc)$/;
+// Ce qui ferait taire ou dévier un contrôle : [« fichier:ligne raison »].
+export function contournements(racine) {
+  const sortie = [];
+  const voir = (d) => {
+    for (const e of fs.readdirSync(path.join(racine, d), { withFileTypes: true })) {
+      const f = `${d}/${e.name}`;
+      if (e.isDirectory()) { voir(f); continue; }
+      if (REGLAGES.test(e.name)) sortie.push(`${f} réglage à part : la liste à redéployer et ce contrôle ne le liraient pas`);
+      if (!/\.(?:[cm]?[jt]sx?)$/.test(e.name)) continue;
+      fs.readFileSync(path.join(racine, f), "utf8").split("\n").forEach((l, i) => {
+        const ts = l.match(/@ts-(?:nocheck|ignore|expect-error)\b/i);
+        if (ts) sortie.push(`${f}:${i + 1} ${ts[0]} fait taire le contrôle des types`);
+        const lint = l.match(/deno-lint-ignore(-file)?\b([^*]*)/);
+        if (lint && (lint[1] || lint[2].replace(/--.*$/, "").trim() !== "no-explicit-any")) sortie.push(`${f}:${i + 1} deno-lint-ignore${lint[1] || ""} : seul « deno-lint-ignore no-explicit-any » est admis`);
+      });
+    }
+  };
+  voir("supabase/functions");
+  const config = path.join(racine, "supabase/config.toml");
+  if (fs.existsSync(config)) fs.readFileSync(config, "utf8").split("\n").forEach((l, i) => /^\s*(?:import_map|entrypoint)\s*=/.test(l) && sortie.push(`supabase/config.toml:${i + 1} ${l.trim().split("=")[0].trim()} : point d'entrée ou imports à part, que ce contrôle ne suivrait pas`));
+  return sortie;
 }
 
 // Bruit écarté : ce que TypeScript déduit d'un module .js sans annotations, sans défaut derrière. Le garder bloquerait des PR saines à chaque
@@ -102,6 +129,8 @@ function principal() {
   }
   let echecs = 0;
   const echec = (...l) => (echecs++, console.log(...l));
+
+  for (const c of contournements(racine)) echec(`✗ ${c}`);
 
   // 1. Lecture et types, fonction par fonction : une fonction illisible se voit sous son nom.
   const connues = fs.existsSync(fichierPlafonds) ? JSON.parse(fs.readFileSync(fichierPlafonds, "utf8")).erreurs || {} : {};
