@@ -4,6 +4,7 @@
 import { h, vider } from "./ui.mjs";
 import { cibleDefilement, ATTENTE, attenteRestante } from "./formulaires-calc.mjs";
 import { tr } from "./i18n.mjs";
+import { enCours } from "./mouvement.mjs";
 import "./feuille-formulaires.mjs";
 
 const sansMouvement = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -205,20 +206,18 @@ export function suivreErreurs(form, collecter, { titreResume = (n) => tr("{n} po
   };
 }
 
-// Ces formulaires portent « data-sans-attente » : l'état « en cours » commun (lot de style, PR 389) ne s'y ajoute pas à celui-ci, qui
-// a en plus son libellé d'attente. À remplacer par le commun quand il saura changer le libellé.
-// Bouton d'envoi : inactif dès le premier geste, libellé d'attente après 200 ms (gardé 400 ms au moins), message au-delà de 10 s.
+// Bouton d'envoi : l'état « en cours » est celui du lot de style (enCours, mouvement.mjs) : aria-busy, clics et envois suivants refusés,
+// pastille après 200 ms gardée 400 ms au moins, sans retirer le focus. Ces formulaires portent « data-sans-attente » : le commun ne se
+// déclenche pas de lui-même sur leur envoi, il est lancé ici, avec en plus un libellé d'attente et un message au-delà de 10 s.
 // Rend { fin() } : à appeler quand l'enregistrement a échoué (après une réussite, l'écran change).
 export function boutonEnCours(bouton, { attente = tr("Enregistrement…"), long = null } = {}) {
   const avant = bouton.textContent;
-  const avaitFocus = document.activeElement === bouton;
+  let termine = () => {};
+  enCours(bouton, new Promise((ok) => (termine = ok)));
   let depuis = null;
-  bouton.disabled = true;
-  bouton.setAttribute("aria-busy", "true");
   const montrer = setTimeout(() => {
     depuis = performance.now();
     bouton.textContent = attente;
-    bouton.classList.add("envoi-en-attente");
   }, ATTENTE.apres);
   const trop = long ? setTimeout(() => (long.textContent = tr("L'enregistrement est long. Gardez cet écran ouvert.")), ATTENTE.long) : null;
   return {
@@ -229,11 +228,7 @@ export function boutonEnCours(bouton, { attente = tr("Enregistrement…"), long 
       if (reste) await new Promise((r) => setTimeout(r, reste));
       if (long) long.textContent = "";
       bouton.textContent = libelle;
-      bouton.classList.remove("envoi-en-attente");
-      bouton.removeAttribute("aria-busy");
-      bouton.disabled = false;
-      // Le bouton désactivé avait perdu le focus : on le lui rend, sauf si la personne est allée ailleurs.
-      if (avaitFocus && (!document.activeElement || document.activeElement === document.body)) bouton.focus({ preventScroll: true });
+      termine();
     },
   };
 }

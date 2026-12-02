@@ -159,7 +159,7 @@ test("déplacements : de combien ramener chaque bloc, les lignes nouvelles appar
 
 test("grille de mouvement : trois durées, courbes d'entrée et de sortie, « Annuler » 6 s", async () => {
   const { MOUVEMENT, erreurTitre } = await calc();
-  assert.deepEqual([MOUVEMENT.appui, MOUVEMENT.petit, MOUVEMENT.sortie, MOUVEMENT.annulation], [100, 180, 120, 6000]);
+  assert.deepEqual([MOUVEMENT.appui, MOUVEMENT.petit, MOUVEMENT.sortie, MOUVEMENT.annulation], [100, 200, 120, 6000]);
   assert.equal(MOUVEMENT.entree, "cubic-bezier(0.2, 0, 0, 1)");
   assert.equal(MOUVEMENT.courbeSortie, "cubic-bezier(0.3, 0, 1, 1)");
   assert.equal(erreurTitre("  "), "Indiquez la tâche à faire.");

@@ -151,12 +151,18 @@ test("sans réponse : au bout du délai on le sait, et la même promesse peut ê
   await assert.rejects(avecDelai(Promise.reject(new Error("coupure")), 10, horloge), /coupure/);
 });
 
-test("un seul état « en cours » : nos formulaires sont exclus de l'état commun du lot de style", () => {
-  // Le nom de classe de l'indicateur commun n'est pas le nôtre : sinon sa feuille en dessine un second sur nos boutons.
-  for (const f of ["js/erreurs-formulaire.mjs", "css/formulaires-taches.css"]) assert.doesNotMatch(require("node:fs").readFileSync(`src/gestion/${f}`, "utf8"), /(classList\.(add|remove)\("en-cours"\)|button\.en-cours)/, f);
-  const lire = (f) => require("node:fs").readFileSync(`src/gestion/js/views/${f}`, "utf8");
-  assert.equal(lire("nouveau-excursions.mjs").match(/"data-sans-attente": ""/g).length, 1);
-  assert.equal(lire("taches.mjs").match(/"data-sans-attente": ""/g).length, 2);
+test("un seul état « en cours » : celui du lot de style, lancé par boutonEnCours, sans indicateur propre sur le bouton", () => {
+  const fs = require("node:fs");
+  const lire = (f) => fs.readFileSync(`src/gestion/${f}`, "utf8");
+  const js = lire("js/erreurs-formulaire.mjs");
+  assert.match(js, /import \{ enCours \} from "\.\/mouvement\.mjs"/);
+  assert.match(js, /enCours\(bouton, new Promise/);
+  assert.doesNotMatch(js, /classList\.(add|remove)\("(en-cours|envoi-en-attente)"\)|bouton\.disabled/);
+  // Aucune pastille dessinée par la feuille du lot sur un bouton : la commune (app.css) suffit.
+  assert.doesNotMatch(lire("css/formulaires-taches.css"), /button[^{,]*::(before|after)|@keyframes formulaire-/);
+  assert.doesNotMatch(lire("css/formulaires-taches.css"), /var\(--(duree|duree-court|cycle-attente|courbe-attente), /);
+  assert.equal(lire("js/views/nouveau-excursions.mjs").match(/"data-sans-attente": ""/g).length, 1);
+  assert.equal(lire("js/views/taches.mjs").match(/"data-sans-attente": ""/g).length, 2);
 });
 
 // Une base avec sa clé primaire, dont la réponse peut se perdre après l'écriture.
@@ -259,4 +265,22 @@ test("libellés : chaque mot d'écran a son anglais, « Last name » pour le nom
   assert.equal(EN["Indiquez le nom de famille du client."], "Enter the client's last name.");
   assert.equal(EN["Pour le"], "Due date");
   assert.equal(EN["Pour le {date}"], "Due {date}");
+});
+
+// R386-15 : les deux textes de réservations vides ne parlent plus des « lignes de partenaires du devis » chez une agence qui n'a pas de devis.
+test("réservations vides : le texte suit le modèle métier (transferts, excursions, devis)", async () => {
+  const { reservationsVides } = await libelles();
+  const { departModele } = await import("../src/gestion/js/modeles-metier.mjs");
+  const { EN } = await import("../src/gestion/js/i18n-en.mjs");
+  const de = (modele) => reservationsVides(departModele(modele, { nom: "Agence Bleue" }).reglages);
+  const taxi = de("transfers");
+  const exc = de("tour_agency");
+  for (const t of [taxi, exc]) for (const cle of [t.fiche, t.liste]) {
+    assert.ok(cle in EN, `traduction manquante : ${cle}`);
+    assert.doesNotMatch(cle + EN[cle], /devis|quote|partner lines/i);
+  }
+  assert.match(taxi.liste, /course/);
+  assert.match(exc.liste, /Ajouter un service/);
+  assert.notEqual(taxi.fiche, exc.fiche);
+  assert.ok(!Object.values(EN).some((v) => /on site or pending/i.test(v)), "« To pay on site or pending » n'existe plus");
 });

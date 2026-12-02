@@ -1,5 +1,5 @@
 /* Formulaires et tâches (audit du 29.11.2026 : MR-14, MV-04). Chargée par js/feuille-formulaires.mjs, après app.css.
-   Jetons de :root (app.css). Les durées nommées du lot de style (--duree-court, --cycle-attente) gardent un repli tant qu'il n'est pas là. */
+   Jetons de :root (app.css). Durées, courbes et cycle d'attente : ceux du lot de style (PR 389). */
 
 /* ---- Erreurs ------------------------------------------------------------------------------------------------------ */
 .resume-erreurs { margin: 0 0 20px; padding: 12px 16px 4px; border: 1px solid var(--danger); border-left-width: 4px; border-radius: var(--rayon-carte); background: var(--danger-fond); }
@@ -17,10 +17,7 @@ button[data-invalide]:focus-visible { outline-width: 3px; }
 .formulaire-dossier > .aide[role="status"]:empty, .tache-form > .aide[role="status"]:empty, .formulaire-tache > .aide[role="status"]:empty { display: none; }
 
 /* ---- Enregistrement en cours -------------------------------------------------------------------------------------- */
-/* Pas « .en-cours » : le lot de style (PR 389) donne ce nom à son propre indicateur, les deux se dessineraient. */
-button.envoi-en-attente::after { content: ""; display: inline-block; width: 1em; height: 1em; margin-left: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-top-color: transparent; border-radius: var(--rayon-puce); animation: formulaire-attente var(--cycle-attente, 0.9s) linear infinite; }
-@keyframes formulaire-attente { to { transform: rotate(360deg); } }
-@keyframes formulaire-pouls { 50% { opacity: 0.35; } }
+/* Le bouton d'envoi prend la pastille commune (.en-cours, app.css) ; il ne reste ici que le signe d'attente de la case d'une tâche. */
 
 /* ---- Cibles ------------------------------------------------------------------------------------------------------- */
 .formulaire-dossier .petit, .formulaire-dossier .combo-choisi .lien, .formulaire-dossier .carte-ligne-tete .lien, .formulaire-dossier .demande-client button,
@@ -33,7 +30,7 @@ button.envoi-en-attente::after { content: ""; display: inline-block; width: 1em;
    Chaque ligne porte son fond et ses bords : elle se déplace entière quand la liste se réordonne. */
 .taches-liste { border: 0; background: transparent; }
 .taches-liste:empty { display: none; }
-.taches-liste .tache { background: var(--surface); border: 1px solid var(--bord); border-bottom-width: 0; transition: background-color var(--duree-court, 100ms) var(--courbe); }
+.taches-liste .tache { background: var(--surface); border: 1px solid var(--bord); border-bottom-width: 0; transition: background-color var(--duree-court) var(--courbe); }
 /* « .jour » désigne aussi un bloc de l'agenda dans app.css : sans cela, la tâche du jour garde un vide sous elle. */
 .taches-liste .tache.jour { margin-bottom: 0; }
 .taches-liste .tache:first-child { border-radius: var(--rayon-carte) var(--rayon-carte) 0 0; }
@@ -43,13 +40,13 @@ button.envoi-en-attente::after { content: ""; display: inline-block; width: 1em;
 /* Réponse qui tarde : la ligne reste lisible, un indicateur tourne près de la case. */
 .taches-liste .tache.attente .tache-texte { opacity: 0.6; }
 .taches-liste .tache.attente .case-tache { position: relative; }
-.taches-liste .tache.attente .case-tache::after { content: ""; position: absolute; inset: 8px; border: 2px solid var(--teal-600); border-top-color: transparent; border-radius: var(--rayon-puce); animation: formulaire-attente var(--cycle-attente, 0.9s) linear infinite; pointer-events: none; }
+.taches-liste .tache.attente .case-tache::after { content: ""; position: absolute; inset: 8px; border: 2px solid var(--teal-600); border-top-color: transparent; border-radius: var(--rayon-puce); animation: tourner var(--cycle-attente) var(--courbe-attente) infinite; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .taches-liste .tache { transition: none; }
   /* Mouvement réduit : plus de rotation, mais un signe d'attente reste (grille de mouvement, règle 10). Plus précis que la coupure
      générale d'app.css. */
-  button.envoi-en-attente::after, .taches-liste .tache.attente .case-tache::after { border-top-color: currentColor; animation: formulaire-pouls var(--cycle-attente, 1.6s) linear infinite !important; }
+  .taches-liste .tache.attente .case-tache::after { border-top-color: currentColor; animation: respirer var(--cycle-attente) var(--courbe-attente) infinite !important; }
 }
 .combo > .erreur-champ { margin: 0 0 8px; }
 

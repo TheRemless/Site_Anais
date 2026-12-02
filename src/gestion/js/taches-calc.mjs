@@ -2,7 +2,7 @@
 import { tr } from "./i18n.mjs";
 
 // La grille de mouvement commune (audit du 29.11.2026) : trois durées, une courbe d'entrée et de déplacement, une courbe de sortie.
-export const MOUVEMENT = { appui: 100, petit: 180, sortie: 120, annulation: 6000, entree: "cubic-bezier(0.2, 0, 0, 1)", courbeSortie: "cubic-bezier(0.3, 0, 1, 1)" };
+export const MOUVEMENT = { appui: 100, petit: 200, sortie: 120, annulation: 6000, entree: "cubic-bezier(0.2, 0, 0, 1)", courbeSortie: "cubic-bezier(0.3, 0, 1, 1)" };
 
 // « 180ms », « 0.2s » : une durée de :root en millisecondes ; sans jeton lisible, le repli de la grille.
 export function enMs(valeur, repli) {
