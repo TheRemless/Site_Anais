@@ -20,7 +20,6 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "Annuler le paiement de {montant} à {partenaire}": "Undo the payment of {montant} to {partenaire}",
   "Annuler le paiement": "Undo the payment",
   "Ce qu'on doit à chaque partenaire, par mois du service, pour les services réglés chez nous. Le détail donne les clients.": "What is owed to each partner, by month of service, for the services paid to us. The detail lists the customers.",
-  "Détail et paiement": "Detail and payment",
   "le moyen du paiement au partenaire": "the method of the payment to the partner",
   "la référence du paiement au partenaire": "the reference of the payment to the partner",
   "le lot du paiement au partenaire": "the batch of the payment to the partner",

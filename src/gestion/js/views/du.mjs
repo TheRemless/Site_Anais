@@ -130,7 +130,8 @@ export function vueDu() {
             h(
               "span",
               { class: "carte-actions" },
-              h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Détail et paiement") : tr("Détail")),
+              // Libellé court (relecture R404-08) : « Détail et paiement » faisait déborder le tableau de 17 px à 1440.
+              h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Payer") : tr("Détail")),
               h("a", { class: "bouton secondaire petit", href: lien(g) }, tr("Services"))
             ),
           tri: { cle: "mois", decroissant: true },
