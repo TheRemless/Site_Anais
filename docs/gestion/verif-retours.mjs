@@ -11,8 +11,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-retours.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { createHash } from "node:crypto";
-import { migrations as migrationsDuDepot, numero, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, HARNAIS_SUPABASE as harnais, empreinte } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -37,51 +36,9 @@ const GARDES = {
   "retour-46-partage-clients.sql": ["contrainte dossiers dossiers_client_id_entite_id_fkey"],
 };
 
-const harnais = `
-create role anon; create role authenticated; create role service_role bypassrls;
-create schema auth;
-create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now(), raw_user_meta_data jsonb, raw_app_meta_data jsonb, last_sign_in_at timestamptz);
-create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-create schema storage;
-create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
-alter table storage.objects enable row level security;
-create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
-create schema vault;
-create table vault.secrets (id uuid primary key default gen_random_uuid(), name text, description text, secret text);
-create view vault.decrypted_secrets as select id, name, description, secret as decrypted_secret from vault.secrets;
-create function vault.create_secret(new_secret text, new_name text default null, new_description text default '') returns uuid language sql as $$ insert into vault.secrets (secret, name, description) values (new_secret, new_name, new_description) returning id $$;
-create function vault.update_secret(secret_id uuid, new_secret text default null, new_name text default null, new_description text default null) returns void language sql as $$ update vault.secrets set secret = coalesce(new_secret, secret) where id = secret_id $$;
-grant usage on schema public, auth, storage to authenticated, anon, service_role;
-grant all on all tables in schema storage to authenticated, anon;
-grant execute on function auth.uid() to authenticated, anon, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
-alter default privileges in schema public grant execute on functions to anon, authenticated;
-`;
+
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 
-// Empreinte du schéma : ce qu'un retour puis la migration doivent rendre à l'identique.
-async function empreinte(db) {
-  const q = async (s) => (await db.query(s)).rows;
-  const o = {};
-  // Corps sans commentaires ni blancs : un retour qui remet la même fonction avec d'autres commentaires la rend à l'identique. Les droits
-  // d'une fonction de déclencheur ne comptent pas : Postgres ne vérifie pas EXECUTE quand un déclencheur l'appelle.
-  // Le résultat de toutes_permissions() compte, pas son écriture (retour-200 la remet en liste littérale, même contenu).
-  const corps = (t) => createHash("md5").update(t.split("\n").map((l) => l.replace(/--.*$/, "").trim()).filter(Boolean).join("\n")).digest("hex");
-  for (const r of await q("select p.oid::regprocedure::text k, pg_get_functiondef(p.oid) d, coalesce(array_to_string(p.proacl, ','), '') a, p.prorettype = 'trigger'::regtype t from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'storage') and p.prokind in ('f', 'p')")) o["fonction " + r.k] = corps(r.d) + " " + (r.t ? "déclencheur" : r.a);
-  if (o["fonction toutes_permissions()"]) o["fonction toutes_permissions()"] = "valeur " + JSON.stringify((await q("select toutes_permissions() t"))[0].t.slice().sort()) + " " + o["fonction toutes_permissions()"].split(" ").slice(1).join(" ");
-  for (const r of await q("select c.relname k, md5(pg_get_viewdef(c.oid)) v from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')")) o["vue " + r.k] = r.v;
-  // Données de référence (relecture R420-08) : rôles et réglages, sans identifiants ni horodatages qu'un rejeu renouvelle.
-  for (const t of ["roles", "reglages"]) o["données " + t] = (await q(`select md5(coalesce(string_agg(x, ';' order by x), '')) v from (select (to_jsonb(r) - 'id' - 'created_at' - 'updated_at')::text x from ${t} r) s`))[0].v;
-  for (const r of await q("select schemaname || '.' || tablename || ' ' || policyname k, md5(coalesce(qual, '') || coalesce(with_check, '') || cmd || permissive || array_to_string(roles::text[], ',')) v from pg_policies")) o["politique " + r.k] = r.v;
-  for (const r of await q("select tgrelid::regclass || ' ' || tgname k, md5(pg_get_triggerdef(oid)) || tgenabled::text v from pg_trigger where not tgisinternal")) o["déclencheur " + r.k] = r.v;
-  for (const r of await q("select conrelid::regclass || ' ' || conname k, md5(pg_get_constraintdef(oid)) v from pg_constraint where connamespace = 'public'::regnamespace")) o["contrainte " + r.k] = r.v;
-  for (const r of await q("select c.relname || ' (' || c.relkind::text || ')' k, coalesce(array_to_string(c.relacl, ','), '') || ' rls ' || c.relrowsecurity::text v from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'S')")) o["relation " + r.k] = r.v;
-  for (const r of await q("select table_name || '.' || column_name k, data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '') v from information_schema.columns where table_schema = 'public'")) o["colonne " + r.k] = r.v;
-  for (const r of await q("select indexrelid::regclass::text k, md5(pg_get_indexdef(indexrelid)) v from pg_index i join pg_class c on c.oid = i.indrelid where c.relnamespace = 'public'::regnamespace")) o["index " + r.k] = r.v;
-  return o;
-}
 
 const migrations = migrationsDuDepot();
 const db = new PGlite();
