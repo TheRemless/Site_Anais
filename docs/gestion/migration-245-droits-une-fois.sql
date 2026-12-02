@@ -2,26 +2,34 @@
 --
 -- Pourquoi. Les politiques de lecture appelaient a_permission(entite_id, …), voit_tout, est_membre, whatsapp_lit… sur chaque ligne de la
 -- table, et chaque appel relit profils, membres, roles et entites. Relevé en production le 02.12.2026 (36 jours de pg_stat_statements) :
--- 99 500 secondes de calcul pour les lectures de l'écran, 2,2 s en moyenne pour compter 594 trajets, 104 millions de balayages de la table
--- profils (5 lignes). Et les lignes des autres agences étaient payées aussi : sans condition utilisable par un index, la base essayait le
+-- 99 500 secondes de calcul pour les lectures de l'écran, 2,2 s en moyenne pour compter quelques centaines de trajets, 104 millions de
+-- balayages de la table profils. Et les lignes des autres agences étaient payées aussi : sans condition utilisable par un index, la base essayait le
 -- droit sur toutes les lignes de toutes les organisations. Avec 20 agences la lecture dépassait les 8 s que l'API accorde.
 --
 -- Comment. Sept fonctions rendent la liste des entreprises permises à la personne connectée (ou son organisation). Dans la politique, elles
 -- sont dans un (select …) : Postgres les évalue une seule fois par requête, puis compare entite_id à la liste, par l'index quand il sert.
 --
--- Qui voit quoi ne change pas. Chaque liste est faite avec la fonction d'origine, appelée sur les entreprises de l'organisation de la
--- personne : a_permission, voit_tout, est_membre et admin_de ne disent jamais oui hors d'elle (admin_de exige entites.organisation_id =
--- mon_organisation() ; l'autre branche exige profils.actif et profils.organisation_id = organisation_de(e)). Contrôle :
--- verif-droits-une-fois.mjs compare, ligne à ligne et pour chaque profil, ce que rend chaque table avant et après cette migration.
+-- Qui voit quoi ne change pas. Les listes disent la même chose que a_permission, voit_tout, est_membre, admin_de, banque_peut et whatsapp_lit, qui ne disent
+-- jamais oui hors de l'organisation de la personne (admin_de exige entites.organisation_id = mon_organisation() ; l'autre branche exige
+-- profils.actif et profils.organisation_id = organisation_de(e)). Elles sont écrites en une requête, sans appeler ces fonctions entreprise par
+-- entreprise : le temps réel relit chaque ligne changée par sa clé et paie la liste à chaque fois (relecture R440-02). Le prix : la règle est
+-- écrite deux fois. verif-droits-une-fois.mjs compare les deux sur la base finale, pour chaque profil, chaque entreprise et chaque permission :
+-- changer permissions_dans, voit_tout, est_membre, admin_de ou banque_peut sans changer la liste fait échouer la CI. Il compare aussi, ligne à
+-- ligne et pour chaque profil, ce que rend chaque table avant et après cette migration.
+--
+-- Messages, propositions, notes, brouillons et attributions WhatsApp, messages, cartes et fichiers de l'Assistant ne répètent plus la règle de
+-- leur conversation : pouvoir la lire suffit, sa propre politique la porte (comme un document suit son dossier).
 --
 -- Seule la condition de lecture (USING des politiques SELECT et ALL) change. Les politiques d'écriture gardent leur forme : elles jugent la
 -- ligne écrite, une à la fois. Les WITH CHECK écrits restent tels quels.
 --
--- ALTER POLICY prend un verrou exclusif bref sur chaque table : lock_timeout fait échouer la migration au lieu de bloquer l'écran si une
--- lecture longue est en cours ; elle se rejoue alors telle quelle. Aucune ligne n'est réécrite.
+-- ALTER POLICY verrouille chaque table en exclusif et garde tous les verrous jusqu'à la fin : l'écran attend pendant ce temps. La migration
+-- elle-même prend moins de 0,2 s, quel que soit le nombre d'agences. lock_timeout vaut pour chaque attente : à 1 s, une lecture longue en cours
+-- fait échouer la migration au lieu de bloquer l'écran, elle se rejoue alors telle quelle. À poser quand personne ne travaille.
+-- Aucune ligne n'est réécrite.
 -- Retour : retour-245-droits-une-fois.sql.
 begin;
-set local lock_timeout = '4s';
+set local lock_timeout = '1s';
 
 -- Garde : les politiques de lecture sont celles pour lesquelles cette migration est écrite, ou celles qu'elle pose (rejeu). Une autre
 -- écriture veut dire qu'une migration les a changées entre-temps : on s'arrête au lieu de défaire son travail.
@@ -36,51 +44,73 @@ begin
   end if;
   vu := (select left(md5(string_agg(p.tablename || '/' || p.policyname || ':' || regexp_replace(p.qual, '\s+', ' ', 'g'), E'\n' order by p.tablename collate "C", p.policyname collate "C")), 20)
     from pg_policies p where p.schemaname = 'public' and p.cmd in ('SELECT', 'ALL') and p.tablename = any (tables));
-  if vu is distinct from '35d8c3482a81fe56518d' and vu is distinct from 'c4fbeb062615f6b59627' then
+  if vu is distinct from '35d8c3482a81fe56518d' and vu is distinct from 'cd4dc7842d6dfe491cd7' then
     raise exception 'Migration 245 : les politiques de lecture ont changé depuis son écriture (empreinte %). Régénérer la migration, ne rien forcer.', vu;
   end if;
 end $$;
 
--- Les entreprises où la personne a la permission « p ».
+-- Les entreprises où la personne a la permission « p » (même règle que permissions_dans : administration, rôle « tous droits », rôle).
 create or replace function entites_avec(p text) returns uuid[]
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(e.id), '{}') from entites e where e.organisation_id = mon_organisation() and a_permission(e.id, p)
+  select coalesce(array_agg(e.id), '{}') from entites e
+  where e.organisation_id = (select mon_organisation())
+    and case when (select est_super_admin()) then p = any (toutes_permissions())
+      else exists (select 1 from membres m join roles r on r.id = m.role_id where m.user_id = (select auth.uid()) and m.entite_id = e.id
+        and p = any (case when r.tous_droits then toutes_permissions() else r.permissions end)) end
 $$;
 
--- Celles où elle voit tous les dossiers (portée « toute » ou administration).
+-- Celles où elle voit tous les dossiers (même règle que voit_tout : administration ou portée « toute »).
 create or replace function entites_voit_tout() returns uuid[]
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(e.id), '{}') from entites e where e.organisation_id = mon_organisation() and voit_tout(e.id)
+  select coalesce(array_agg(e.id), '{}') from entites e
+  where e.organisation_id = (select mon_organisation())
+    and ((select est_super_admin()) or exists (select 1 from membres m join roles r on r.id = m.role_id
+      where m.user_id = (select auth.uid()) and m.entite_id = e.id and r.portee = 'toute'))
 $$;
 
--- Celles dont elle est membre.
+-- Celles dont elle est membre (même règle que est_membre).
 create or replace function entites_membre() returns uuid[]
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(e.id), '{}') from entites e where e.organisation_id = mon_organisation() and est_membre(e.id)
+  select coalesce(array_agg(e.id), '{}') from entites e
+  where e.organisation_id = (select mon_organisation())
+    and ((select est_super_admin()) or exists (select 1 from membres m where m.user_id = (select auth.uid()) and m.entite_id = e.id))
 $$;
 
--- Celles qu'elle administre.
+-- Celles qu'elle administre (même règle que admin_de).
 create or replace function entites_administrees() returns uuid[]
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(e.id), '{}') from entites e where e.organisation_id = mon_organisation() and admin_de(e.id)
+  select coalesce(array_agg(e.id), '{}') from entites e
+  where e.organisation_id = (select mon_organisation()) and (select est_super_admin())
 $$;
 
--- Celles dont elle a le droit « p » de la Banque (option de l'organisation comprise).
+-- Celles dont elle a le droit « p » de la Banque, option de l'organisation comprise (même règle que banque_peut).
 create or replace function entites_banque(p text) returns uuid[]
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(e.id), '{}') from entites e where e.organisation_id = mon_organisation() and banque_peut(e.id, p)
+  select case when p in ('banque.voir', 'banque.rapprocher', 'banque.regler') and option_active(mon_organisation(), 'banque') then entites_avec(p) else '{}' end
 $$;
 
--- Toutes les entreprises de son organisation (une conversation WhatsApp rangée dans l'une d'elles se lit avec la boîte de l'organisation).
-create or replace function entites_organisation() returns uuid[]
-language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(e.id), '{}') from entites e where e.organisation_id = mon_organisation()
-$$;
-
--- Son organisation si elle lit la boîte WhatsApp, sinon rien. whatsapp_lit ne dit oui que pour l'organisation de la personne.
+-- Son organisation si elle lit la boîte WhatsApp, sinon rien (même règle que whatsapp_lit et whatsapp_peut, qui ne disent oui que pour
+-- l'organisation de la personne : option active, une entreprise du numéro où elle a « whatsapp.lire », et un rôle « tous droits » ne compte
+-- qu'avec la portée « toute »).
 create or replace function whatsapp_organisation_lue() returns uuid
 language sql stable security definer set search_path = public, pg_temp as $$
-  select o.id from (select mon_organisation() as id) o where whatsapp_lit(null, o.id)
+  select o.id from organisations o
+  where o.id = (select mon_organisation()) and 'whatsapp' = any (o.options) and exists (
+    select 1 from entites x
+    where x.organisation_id = o.id
+      and ((select est_super_admin()) or exists (select 1 from membres m join roles r on r.id = m.role_id where m.user_id = (select auth.uid()) and m.entite_id = x.id
+        and case when coalesce(r.tous_droits, false) then r.portee = 'toute' else 'whatsapp.lire' = any (r.permissions) end))
+      and est_entite_whatsapp(x.id))
+$$;
+
+-- Toutes les entreprises de l'organisation, pour qui a « whatsapp.lire » quelque part : une conversation rangée dans l'une d'elles se lit avec la
+-- boîte. Un chauffeur ou un employé sans WhatsApp reçoit une liste vide (relecture R440-01).
+create or replace function entites_organisation() returns uuid[]
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(array_agg(e.id), '{}') from entites e
+  where e.organisation_id = (select mon_organisation())
+    and ((select est_super_admin()) or (select exists (select 1 from membres m join roles r on r.id = m.role_id join entites x on x.id = m.entite_id
+      where m.user_id = (select auth.uid()) and x.organisation_id = (select mon_organisation()) and (coalesce(r.tous_droits, false) or 'whatsapp.lire' = any (r.permissions)))))
 $$;
 
 -- Appelées par les politiques sous le compte connecté ; elles ne disent à chacun que ses propres droits.
@@ -95,17 +125,17 @@ alter policy "arret a soi" on agent_arrets using (demande_par = (select auth.uid
 
 alter policy "brouillon a soi" on agent_brouillons using (user_id = (select auth.uid()));
 
-alter policy "lire mes cartes" on agent_cartes using (exists (select 1 from agent_conversations a where a.id = agent_cartes.conversation_id and a.entite_id = any ((select entites_avec('dossiers.ecrire'))::uuid[]) and (a.user_id = (select auth.uid()) or (a.entite_id = any ((select entites_avec('reglages.ecrire'))::uuid[]) and a.entite_id = any ((select entites_voit_tout())::uuid[])))));
+alter policy "lire mes cartes" on agent_cartes using (exists (select 1 from agent_conversations a where a.id = agent_cartes.conversation_id));
 
 alter policy "lire les conversations de l'assistant" on agent_conversations using ((entite_id = any ((select entites_avec('dossiers.ecrire'))::uuid[])) and ((user_id = (select auth.uid())) or (entite_id = any ((select entites_avec('reglages.ecrire'))::uuid[]) and entite_id = any ((select entites_voit_tout())::uuid[]))));
 
-alter policy "lire mes fichiers" on agent_fichiers using (exists (select 1 from agent_conversations a where a.id = agent_fichiers.conversation_id and a.entite_id = any ((select entites_avec('dossiers.ecrire'))::uuid[]) and (a.user_id = (select auth.uid()) or (a.entite_id = any ((select entites_avec('reglages.ecrire'))::uuid[]) and a.entite_id = any ((select entites_voit_tout())::uuid[])))));
+alter policy "lire mes fichiers" on agent_fichiers using (exists (select 1 from agent_conversations a where a.id = agent_fichiers.conversation_id));
 
 alter policy "lire la mémoire de l'assistant" on agent_memoire using (entite_id = any ((select entites_avec('reglages.ecrire'))::uuid[]));
 
 alter policy "lire le journal de la mémoire" on agent_memoire_journal using (entite_id = any ((select entites_avec('reglages.ecrire'))::uuid[]));
 
-alter policy "lire mes messages" on agent_messages using (exists (select 1 from agent_conversations a where a.id = agent_messages.conversation_id and a.entite_id = any ((select entites_avec('dossiers.ecrire'))::uuid[]) and (a.user_id = (select auth.uid()) or (a.entite_id = any ((select entites_avec('reglages.ecrire'))::uuid[]) and a.entite_id = any ((select entites_voit_tout())::uuid[])))));
+alter policy "lire mes messages" on agent_messages using (exists (select 1 from agent_conversations a where a.id = agent_messages.conversation_id));
 
 alter policy "pastille a soi" on agent_reponses_non_vues using (user_id = (select auth.uid()));
 
@@ -243,9 +273,9 @@ alter policy "modifier les nets des trajets" on trajets_nets using ((entite_id =
 
 alter policy "lire les trajets ORS" on trajets_ors using (entite_id = any ((select entites_avec('partenaires.lire'))::uuid[]));
 
-alter policy "lire le journal des attributions WhatsApp" on whatsapp_attributions using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_attributions.conversation_id) and (c.organisation_id = (select whatsapp_organisation_lue()) and (c.entite_id is null or c.entite_id = any ((select entites_organisation())::uuid[]))))));
+alter policy "lire le journal des attributions WhatsApp" on whatsapp_attributions using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_attributions.conversation_id))));
 
-alter policy "lire ses brouillons WhatsApp" on whatsapp_brouillons using ((user_id = (select auth.uid())) and (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_brouillons.conversation_id) and (c.organisation_id = (select whatsapp_organisation_lue()) and (c.entite_id is null or c.entite_id = any ((select entites_organisation())::uuid[])))))));
+alter policy "lire ses brouillons WhatsApp" on whatsapp_brouillons using ((user_id = (select auth.uid())) and (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_brouillons.conversation_id)))));
 
 alter policy "lire les entreprises du numéro" on whatsapp_compte_entites using (exists (select 1 from whatsapp_comptes c where ((c.id = whatsapp_compte_entites.compte_id) and ((select est_plateforme()) or c.organisation_id = (select whatsapp_organisation_lue())))));
 
@@ -255,11 +285,11 @@ alter policy "lire les conversations WhatsApp" on whatsapp_conversations using (
 
 alter policy "éditeur : événements ignorés" on whatsapp_evenements_ignores using ((select est_plateforme()));
 
-alter policy "lire les messages WhatsApp" on whatsapp_messages using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_messages.conversation_id) and (c.organisation_id = (select whatsapp_organisation_lue()) and (c.entite_id is null or c.entite_id = any ((select entites_organisation())::uuid[]))))));
+alter policy "lire les messages WhatsApp" on whatsapp_messages using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_messages.conversation_id))));
 
-alter policy "lire les notes WhatsApp" on whatsapp_notes using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_notes.conversation_id) and (c.organisation_id = whatsapp_notes.organisation_id) and (c.organisation_id = (select whatsapp_organisation_lue()) and (c.entite_id is null or c.entite_id = any ((select entites_organisation())::uuid[]))))));
+alter policy "lire les notes WhatsApp" on whatsapp_notes using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_notes.conversation_id) and (c.organisation_id = whatsapp_notes.organisation_id))));
 
-alter policy "lire les propositions WhatsApp" on whatsapp_propositions using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_propositions.conversation_id) and (c.organisation_id = (select whatsapp_organisation_lue()) and (c.entite_id is null or c.entite_id = any ((select entites_organisation())::uuid[]))))));
+alter policy "lire les propositions WhatsApp" on whatsapp_propositions using (exists (select 1 from whatsapp_conversations c where ((c.id = whatsapp_propositions.conversation_id))));
 
 alter policy "lire les réglages WhatsApp" on whatsapp_reglages using (organisation_id = (select whatsapp_organisation_lue()));
 

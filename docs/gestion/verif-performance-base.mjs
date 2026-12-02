@@ -7,7 +7,7 @@
 //    Un (select a_permission(entite_id, …)) ne compte pas comme enveloppé : il dépend de la ligne, Postgres le refait à chaque fois.
 //    Seules les politiques qui servent à lire (SELECT et ALL) sont jugées : celles d'écriture voient une ligne à la fois.
 //    Une exception s'inscrit dans EXCEPTIONS avec sa raison ; une exception qui ne sert plus fait échouer.
-// 2. Chaque clé étrangère d'une table de plus de « seuil » lignes par agence (volumes-tables.json) a un index : sans lui, supprimer la ligne
+// 2. Chaque clé étrangère d'une table qui n'est pas dans tables-petites.json a un index : sans lui, supprimer la ligne
 //    visée relit toute la table. Un index partiel « … is not null » convient.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-performance-base.mjs
 import { PGlite } from "@electric-sql/pglite";
@@ -62,9 +62,11 @@ async function fautives() {
     for (const f of appelsParLigne(p.qual)) trouve.push(`${p.s}.${p.t} / ${p.n} : ${f}`);
   return trouve;
 }
+// Le contrôle lit un texte : quelques formes constantes lui échappent (relecture R440-07). Le message dit l'écriture qu'il reconnaît.
+const AIDE = "Écriture acceptée : entite_id = any ((select entites_avec('dossiers.lire'))::uuid[]), cree_par = (select auth.uid()). Un seul appel par « (select …) », les « or », « and » et « not » dehors : (select est_super_admin()) or (select est_plateforme()). Deux droits : deux comparaisons reliées par « or ». Rien ne convient : une fonction sans argument de la ligne, ou une exception écrite avec sa raison";
 const vues = await fautives();
 const neuves = vues.filter((x) => !(x in EXCEPTIONS));
-ok(neuves.length === 0, `aucune politique de lecture n'appelle une fonction à chaque ligne, hors ${Object.keys(EXCEPTIONS).length} exceptions écrites${neuves.length ? ` ; à envelopper (voir l'en-tête de ce fichier) : ${neuves.join(" | ")}` : ""}`);
+ok(neuves.length === 0, `aucune politique de lecture n'appelle une fonction à chaque ligne, hors ${Object.keys(EXCEPTIONS).length} exceptions écrites${neuves.length ? ` ; ${neuves.join(" | ")}. ${AIDE}` : ""}`);
 const inutiles = Object.keys(EXCEPTIONS).filter((x) => !vues.includes(x));
 ok(inutiles.length === 0, `chaque exception sert encore${inutiles.length ? ` ; à retirer : ${inutiles.join(" | ")}` : ""}`);
 
@@ -89,10 +91,10 @@ for (const [forme, mauvaise] of [
 }
 
 // ---------- 2. Clés étrangères ----------
-const VOLUMES = JSON.parse(fs.readFileSync(W + "volumes-tables.json", "utf8"));
+const PETITES = JSON.parse(fs.readFileSync(W + "tables-petites.json", "utf8")).petites;
 const existantes = new Set((await q("select relname t from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')")).map((x) => x.t));
-const disparues = Object.keys(VOLUMES.lignes).filter((t) => !existantes.has(t));
-ok(disparues.length === 0, `volumes-tables.json ne nomme que des tables existantes${disparues.length ? " ; à retirer : " + disparues.join(", ") : ""}`);
+const disparues = PETITES.filter((t) => !existantes.has(t));
+ok(disparues.length === 0, `tables-petites.json ne nomme que des tables existantes${disparues.length ? " ; à retirer : " + disparues.join(", ") : ""}`);
 async function sansIndex() {
   // Couverte : un index, entier ou partiel « is not null », dont la première colonne est une colonne de la clé. Pour une clé à deux colonnes
   // (dossier_id, entite_id), celle qui choisit la ligne, pas l'entreprise.
@@ -101,12 +103,12 @@ async function sansIndex() {
       select 1 from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
       where i.indrelid = c.conrelid and a.attnum = any (c.conkey) and (cardinality(c.conkey) = 1 or a.attname not in ('entite_id', 'organisation_id'))
         and (i.indpred is null or pg_get_expr(i.indpred, i.indrelid) = '(' || a.attname || ' IS NOT NULL)'))
-    order by 1, 2`)).filter((x) => (VOLUMES.lignes[x.t] ?? Infinity) > VOLUMES.seuil).map((x) => `${x.t} (${x.cols})${x.t in VOLUMES.lignes ? "" : ", table absente de volumes-tables.json"}`);
+    order by 1, 2`)).filter((x) => !PETITES.includes(x.t)).map((x) => `${x.t} (${x.cols})`);
 }
 const nues = await sansIndex();
-ok(nues.length === 0, `chaque clé étrangère d'une table de plus de ${VOLUMES.seuil} lignes par agence a un index${nues.length ? ` ; manquent : ${nues.join(" | ")}` : ""}`);
+ok(nues.length === 0, `chaque clé étrangère a un index, hors ${PETITES.length} tables qui restent petites (tables-petites.json)${nues.length ? ` ; manquent : ${nues.join(" | ")}` : ""}`);
 await db.exec("begin; create table temoin (id uuid primary key, dossier_id uuid references dossiers (id))");
-ok((await sansIndex()).some((x) => x.startsWith("temoin (dossier_id), table absente")), "témoin refusé : une table nouvelle, non inscrite, avec une clé étrangère sans index");
+ok((await sansIndex()).some((x) => x.startsWith("temoin (dossier_id)")), "témoin refusé : une table nouvelle, non inscrite, avec une clé étrangère sans index");
 await db.exec("create index on temoin (dossier_id) where dossier_id is not null");
 ok(!(await sansIndex()).length, "témoin accepté : la même avec un index partiel");
 await db.exec("rollback");

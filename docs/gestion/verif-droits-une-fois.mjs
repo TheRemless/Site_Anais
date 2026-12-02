@@ -220,6 +220,13 @@ ok((await politiques()) === pose, "rejouée, la 245 ne change rien");
 await db.exec(lire("retour-245-droits-une-fois.sql"));
 ok((await politiques()) === origine, "le retour remet chaque politique dans son écriture d'avant, au caractère près");
 ok((await q("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace and proname in ('entites_avec', 'entites_voit_tout', 'entites_membre', 'entites_administrees', 'entites_banque', 'entites_organisation', 'whatsapp_organisation_lue')"))[0].n === 0, "le retour retire les sept fonctions");
+// R440-04 : avec la 246 en place, le retour de la 245 refuse au lieu de casser l'ouverture de l'écran.
+await db.exec(lire(M245) + lire(M246));
+let refus = null;
+try { await db.exec(lire("retour-245-droits-une-fois.sql")); } catch (e) { refus = e.message; await db.exec("rollback"); }
+ok(/jouer d'abord retour-246/.test(refus || "") && (await politiques()) === pose, "R440-04 : retour-245 avant retour-246 refusé, rien ne change");
+await db.exec(lire("retour-246-chemins-chauds.sql") + lire("retour-245-droits-une-fois.sql"));
+ok((await politiques()) === origine, "dans l'ordre, les deux retours passent");
 await db.exec(`create policy zz_temoin on trajets_ors for select to authenticated using (true)`);
 await db.exec("drop policy zz_temoin on trajets_ors; alter policy \"lire les trajets ORS\" on trajets_ors using (false)");
 let garde = null;
@@ -237,6 +244,39 @@ for (const f of apres) {
 }
 const nonVides = FONCTIONS.filter((f) => !COMPTES.some(([n]) => !/^(0 |refus)/.test(f1.get(`${n} appelle ${f}`))));
 ok(nonVides.length === 0, `chaque fonction comparée rend des lignes à quelqu'un${nonVides.length ? " ; vide pour tous : " + nonVides.join(" | ") : ""}`);
+
+console.log("== Les listes disent la même chose que les fonctions de droit, sur la base finale ==");
+// La règle est écrite deux fois (migration 245) : changer permissions_dans, voit_tout, est_membre, admin_de ou banque_peut sans la liste échoue ici.
+const ENTREPRISES = "(select zz('ent', o, e) id from generate_series(1, 3) o, generate_series(1, 3) e) x";
+const PERMISES = [...(await q("select unnest(toutes_permissions()) p")).map((x) => x.p), "vouchers.seul", "inconnue"];
+const LISTES = [["entites_voit_tout()", "voit_tout(x.id)"], ["entites_membre()", "est_membre(x.id)"], ["entites_administrees()", "admin_de(x.id)"],
+  ...PERMISES.map((p) => [`entites_avec('${p}')`, `a_permission(x.id, '${p}')`]),
+  ...["banque.voir", "banque.rapprocher", "banque.regler", "dossiers.lire"].map((p) => [`entites_banque('${p}')`, `banque_peut(x.id, '${p}')`]),
+  // Toutes celles de l'organisation, pour qui lit sa boîte WhatsApp seulement : un chauffeur n'en reçoit aucune (relecture R440-01).
+  ["entites_organisation()", "(select bool_or(a_permission(y.id, 'whatsapp.lire')) from (select zz('ent', o, e) id from generate_series(1, 3) o, generate_series(1, 3) e) y) and organisation_de(x.id) = mon_organisation()"],
+  // Une organisation, pas des entreprises : la même comparaison, sur les trois organisations.
+  ["array_remove(array[whatsapp_organisation_lue()], null)", null, "select o.id from (select zz('org', n, 0) id from generate_series(1, 3) n) o where whatsapp_lit(null, o.id)"]];
+const ecarts = [], rendues = new Set();
+for (const [nom, compte] of COMPTES) if (compte) await sous(compte, async () => {
+  for (const [liste, droit, requete] of LISTES) {
+    const r = (await q(`select array(select unnest(${liste}) order by 1)::text a, array(${requete || `select x.id from ${ENTREPRISES} where ${droit}`} order by 1)::text b`))[0];
+    if (r.a !== r.b) ecarts.push(`${nom} : ${liste} ${r.a}, ${droit || "whatsapp_lit"} ${r.b}`);
+    if (r.a !== "{}") rendues.add(liste);
+  }
+});
+ok(ecarts.length === 0, `${LISTES.length} listes identiques à leur droit pour ${COMPTES.length - 1} comptes et 9 entreprises${ecarts.length ? ` ; ${ecarts.length} écart(s) : ${ecarts.slice(0, 4).join(" | ")}` : ""}`);
+ok(rendues.size === LISTES.length - 2, `chaque liste est remplie pour quelqu'un, sauf la permission inconnue et un droit qui n'est pas de la Banque (${rendues.size} sur ${LISTES.length})`);
+ok(!rendues.has("entites_avec('inconnue')") && !rendues.has("entites_banque('dossiers.lire')"), "ces deux-là sont vides pour tous");
+// R440-01 : aucune liste n'ouvre à un compte sans droit ce que les tables lui cachent. Chaque type de compte, chaque fonction de liste ; le témoin
+// (administrateur et employé) montre qu'elles se remplissent.
+const ENTIERES = { "entites_avec": PERMISES.map((p) => `entites_avec('${p}')`), entites_voit_tout: ["entites_voit_tout()"], entites_membre: ["entites_membre()"], entites_administrees: ["entites_administrees()"],
+  entites_banque: ["banque.voir", "banque.rapprocher", "banque.regler"].map((p) => `entites_banque('${p}')`), entites_organisation: ["entites_organisation()"], whatsapp_organisation_lue: ["array_remove(array[whatsapp_organisation_lue()], null)"] };
+const rempli = async (k, o = 1) => sous(`zz('user', ${o}, ${k})`, async () => { const r = []; for (const [nom, appels] of Object.entries(ENTIERES)) for (const a of appels) if (!r.includes(nom) && (await q(`select cardinality(${a}) n`))[0].n > 0) r.push(nom); return r; });
+for (const nom of ["sans entreprise", "partenaire", "désactivé", "sans organisation", "membre ailleurs"]) { const r = await rempli(PROFILS[nom]); ok(r.length === 0, `R440-01 : ${nom}, les ${Object.keys(ENTIERES).length} fonctions de liste sont vides${r.length ? " ; remplies : " + r.join(", ") : ""}`); }
+const sansPerm = await rempli(PROFILS["sans permission"]);
+ok(!["entites_avec", "entites_banque", "entites_organisation", "whatsapp_organisation_lue", "entites_administrees"].some((x) => sansPerm.includes(x)), `R440-01 : sans permission, seules ses entreprises et sa portée (${sansPerm.join(", ")})`);
+ok(!(await rempli(PROFILS.fiduciaire)).some((x) => /organisation/.test(x)), "R440-01 : fiduciaire sans « whatsapp.lire », rien des autres entreprises de l'agence");
+ok((await rempli(PROFILS.administrateur)).length === Object.keys(ENTIERES).length && (await rempli(PROFILS.employé)).includes("entites_organisation"), "témoin : l'administrateur remplit les sept, l'employé qui lit WhatsApp obtient les entreprises de la boîte");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

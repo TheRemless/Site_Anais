@@ -2,6 +2,14 @@
 -- chaque ligne), puis les sept fonctions de liste sont retirées. Aucune donnée touchée, aucune ligne gagnée ni perdue par personne : seul le
 -- temps de lecture remonte. Se rejoue sans effet. Après la 246 : jouer d'abord retour-246, ses fonctions appellent celles-ci.
 begin;
+set local lock_timeout = '1s';
+-- Garde (relecture R440-04) : la 246 en place, trois fonctions appelleraient des listes retirées et l'écran ne s'ouvrirait plus.
+do $$ begin
+  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('clients_lies', 'assistant_journal_lignes', 'fiduciaire_a_preparer') and prosrc like '%entites\_avec(%') then
+    raise exception 'Retour 245 refusé : jouer d''abord retour-246-chemins-chauds.sql.';
+  end if;
+end $$;
+
 alter policy "voir ses abonnements" on abonnements_push using ((user_id = auth.uid()));
 alter policy "lire les apprentissages de l'agent" on agent_apprentissages using (((a_permission(entite_id, 'dossiers.ecrire'::text) AND a_permission(entite_id, 'partenaires.lire'::text)) OR a_permission(entite_id, 'journal.voir'::text)));
 alter policy "arret a soi" on agent_arrets using ((demande_par = auth.uid()));

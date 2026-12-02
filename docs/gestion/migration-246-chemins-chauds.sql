@@ -11,8 +11,8 @@
 --    usage du journal de l'IA (réserver un appel lisait un mois de journal de toutes les agences, la ligne du quota verrouillée).
 --
 -- Les index et le verrou. « create index » bloque les écritures de sa table le temps de la construire ; « create index concurrently » ne
--- bloque rien mais refuse de tourner dans une transaction, donc dans une migration. Aux tailles du 02.12.2026 (la plus grosse table compte
--- 11 155 lignes et 15 Mo) toute la migration prend 0,04 s sur un Mac, à compter en production autour d'une seconde : les 23 index sont donc ici,
+-- bloque rien mais refuse de tourner dans une transaction, donc dans une migration. Aux tailles du 02.12.2026 (la plus grosse table
+-- pèse 15 Mo) toute la migration prend 0,04 s sur un Mac, à compter en production autour d'une seconde : les 23 index sont donc ici,
 -- dans la transaction, avec lock_timeout.
 -- Marche à suivre quand une de ces tables aura dépassé 500 000 lignes (ou pour une base déjà chargée) : AVANT cette migration, hors
 -- transaction, une commande à la fois (psql sur la connexion directe, sans begin ni -1 ; le port du pooler en mode transaction ne convient pas),
@@ -22,7 +22,7 @@
 --    La migration trouve alors l'index en place (« if not exists ») et ne bloque rien.
 -- Retour : retour-246-chemins-chauds.sql.
 begin;
-set local lock_timeout = '4s';
+set local lock_timeout = '1s';
 
 do $$
 begin
@@ -75,7 +75,8 @@ AS $function$
 $function$;
 
 -- Le fuseau se vérifie à la conversion, comme dans notification_fin_silence : lire pg_timezone_names ouvre 600 fichiers (237 ms en production).
--- Un fuseau inconnu ne s'écrit plus depuis la 157 (organisations_fuseau_valide) ; s'il en restait un, la réponse est « UTC », comme avant.
+-- Un fuseau inconnu ne s'écrit plus depuis la 157 (organisations_fuseau_valide) ; s'il en restait un, la réponse est « UTC ».
+-- Seule différence, hors d'atteinte par ce déclencheur : une abréviation que Postgres comprend (« ICT ») est rendue telle quelle au lieu d'« UTC ».
 create or replace function whatsapp_fuseau(p_org uuid)
  RETURNS text
  LANGUAGE plpgsql
