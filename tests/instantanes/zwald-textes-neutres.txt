@@ -452,7 +452,7 @@ Le lien ne sert qu'une fois et reste valable 24 heures.
 
 ## compte.motdepasse
 [
- "Au moins 8 caractères.",
+ "Au moins 12 caractères.",
  "Pas d'espace au début ni à la fin.",
  "Les deux mots de passe ne sont pas identiques."
 ]

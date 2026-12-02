@@ -1,0 +1,335 @@
+-- Gestion : migration 247, second facteur de connexion (code à six chiffres d'une application, TOTP de Supabase Auth).
+-- Retour en arrière : retour-247-second-facteur.sql. Idempotente : la rejouer ne change rien. À jouer après la migration 242, avant ou après les 244 à 246 et 251.
+-- Document : docs/gestion/second-facteur.md (secours, mise en service, essais).
+--
+-- Cette migration n'exige rien de personne. Deux choses seulement font demander le code par la base :
+--   * la personne a activé elle-même son second facteur (auth.mfa_factors, status verified) : sa session doit être au niveau aal2 ;
+--   * un réglage est allumé (second_facteur_exigences) et sa date est passée : l'éditeur, ou les administrateurs d'une organisation, doivent
+--     en avoir un. Table vide à l'arrivée : aucun réglage allumé.
+--
+-- Une session qui ne remplit pas la condition est « non admise ». Elle garde son propre profil, mon_second_facteur(), le code de secours et le
+-- service d'authentification (activer, saisir son code). Tout le reste est fermé ici :
+--   * est_plateforme(), est_super_admin() et mon_organisation() rendent faux ou rien. Toutes les permissions en dépendent (permissions_dans,
+--     voit_tout, est_membre, admin_de, organisation_visible…), donc les politiques, les fichiers et les fonctions ;
+--   * une politique restrictive ferme les tables où une ligne se lit ou s'écrit par le seul identifiant de la personne, ou par tous ;
+--   * partenaire_acces_de, abonner_rappels et signaler_presence, qui ne regardaient que l'identifiant, demandent une session admise.
+-- verif-etancheite.mjs joue chaque table et chaque fonction ouverte avec une session non admise : une table ou une fonction nouvelle qui
+-- l'oublierait le fait échouer. verif-second-facteur.mjs joue la matrice des comptes.
+
+begin;
+set local lock_timeout = '4s';
+
+do $$
+begin
+  if to_regprocedure('public.suivre_profil()') is null then raise exception 'migration 247 : jouer d''abord la migration 242'; end if;
+  -- En production, remettre un compte en route efface son facteur et ferme ses sessions : le propriétaire des fonctions doit en avoir le droit.
+  if (select tableowner from pg_catalog.pg_tables where schemaname = 'auth' and tablename = 'users') <> current_user and (
+    to_regclass('auth.mfa_factors') is null or to_regclass('auth.sessions') is null
+    or not has_table_privilege(current_user, 'auth.mfa_factors', 'select') or not has_table_privilege(current_user, 'auth.mfa_factors', 'delete')
+    or not has_table_privilege(current_user, 'auth.sessions', 'delete')
+    or not exists (select 1 from pg_roles where rolname = current_user and (rolbypassrls or rolsuper))) then
+    raise exception 'migration 247 : le compte qui joue la migration ne peut pas lire et effacer un facteur (auth.mfa_factors) ou fermer une session (auth.sessions)';
+  end if;
+end
+$$;
+
+-- 1. Les réglages. Une ligne = exigence allumée, à partir de exige_le (délai de grâce avant). organisation_id vide : l'éditeur du logiciel.
+create table if not exists second_facteur_exigences (
+  id uuid primary key default gen_random_uuid(),
+  organisation_id uuid references organisations (id) on delete cascade,
+  exige_le timestamptz not null,
+  regle_par uuid,
+  regle_le timestamptz not null default now()
+);
+create unique index if not exists second_facteur_exigences_une on second_facteur_exigences (coalesce(organisation_id, '00000000-0000-0000-0000-000000000000'::uuid));
+
+-- 2. Les codes de secours : dix par personne, 80 bits tirés au hasard chacun, gardés hachés (SHA-256 et un sel par code). Un code utilisé
+-- disparaît. Un hachage lent n'apporterait rien : 80 bits ne se devinent pas, et chaque code est tiré ici, jamais choisi par une personne.
+create table if not exists second_facteur_codes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profils (user_id) on delete cascade,
+  sel uuid not null default gen_random_uuid(),
+  empreinte bytea not null,
+  cree_le timestamptz not null default now()
+);
+create index if not exists second_facteur_codes_user on second_facteur_codes (user_id);
+
+-- Ni l'une ni l'autre ne se lit ni ne s'écrit par l'API : seulement par les fonctions ci-dessous.
+alter table second_facteur_exigences enable row level security;
+alter table second_facteur_codes enable row level security;
+revoke all on second_facteur_exigences, second_facteur_codes from public, anon, authenticated;
+
+-- 3. Le niveau de la session (auth.jwt()->>'aal') et l'état du compte.
+create or replace function niveau_session() returns text language sql stable set search_path = public, pg_temp as $$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal', 'aal1')
+$$;
+revoke all on function niveau_session() from public, anon, authenticated;
+
+-- En plpgsql : la table du service d'authentification n'est lue qu'à l'exécution, les contrôles en mémoire n'ont pas tous cette table.
+create or replace function second_facteur_actif(p_user uuid) returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if to_regclass('auth.mfa_factors') is null then return false; end if;
+  return exists (select 1 from auth.mfa_factors f where f.user_id = p_user and f.status = 'verified');
+end
+$$;
+revoke all on function second_facteur_actif(uuid) from public, anon, authenticated;
+
+-- La date à partir de laquelle ce compte doit avoir un second facteur, vide si aucun réglage ne le concerne. Un compte ordinaire (employé,
+-- accès partenaire) n'est jamais concerné : seuls l'éditeur et les administrateurs de l'organisation le sont.
+create or replace function second_facteur_date(p_user uuid) returns timestamptz language sql stable security definer set search_path = public, pg_temp as $$
+  select min(x.exige_le) from profils p join second_facteur_exigences x
+    on (x.organisation_id is null and p.plateforme) or (x.organisation_id = p.organisation_id and p.super_admin)
+  where p.user_id = p_user and p.actif
+$$;
+revoke all on function second_facteur_date(uuid) from public, anon, authenticated;
+
+-- La session connectée peut-elle se servir de l'outil ? Avec un facteur : le niveau aal2. Sans facteur : oui, sauf exigence dont la date est
+-- passée. Sans connexion (clé de service, SQL de maintenance) : oui, les droits de ces chemins se jugent ailleurs.
+create or replace function session_admise() returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  moi uuid := auth.uid();
+begin
+  if moi is null then return true; end if;
+  if second_facteur_actif(moi) then return niveau_session() = 'aal2'; end if;
+  return not exists (select 1 from second_facteur_exigences x where x.exige_le <= now()) or coalesce(second_facteur_date(moi) > now(), true);
+end
+$$;
+revoke all on function session_admise() from public, anon;
+grant execute on function session_admise() to authenticated;
+
+-- 4. La condition entre dans les fonctions d'identité, et dans les trois fonctions qui ne regardaient que l'identifiant. Par une greffe dans la
+-- définition en place, pas par une réécriture : une autre migration peut en avoir changé le reste, avant ou après celle-ci. Une ancre perdue
+-- arrête la migration. Une migration suivante qui réécrit l'une d'elles doit garder « session_admise() » : verif-etancheite.mjs le vérifie.
+do $do$
+declare
+  g record;
+  def text;
+begin
+  for g in select * from (values
+    ('est_plateforme()', 'plateforme and actif', 'plateforme and actif and session_admise()'),
+    ('est_super_admin()', 'super_admin and actif', 'super_admin and actif and session_admise()'),
+    ('mon_organisation()', 'actif', 'actif and session_admise()'),
+    ('partenaire_acces_de(uuid)', 'and a.user_id = p_user', 'and a.user_id = p_user and session_admise()'),
+    ('abonner_rappels(text,text,text)', 'if auth.uid() is null then', 'if auth.uid() is null or not session_admise() then'),
+    ('signaler_presence()', 'if auth.uid() is null then', 'if auth.uid() is null or not session_admise() then')) v(fn, ancre, greffe)
+  loop
+    -- Les abonnements aux rappels (migration 17) manquent dans une base montée sans eux : rien à fermer.
+    continue when g.fn like 'abonner_rappels%' and to_regprocedure('public.' || g.fn) is null;
+    def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
+    continue when position(g.greffe in def) > 0;
+    if def is null or array_length(string_to_array(def, g.ancre), 1) <> 2 then raise exception 'migration 247 : ancre introuvable dans %', g.fn; end if;
+    execute replace(def, g.ancre, g.greffe);
+  end loop;
+end
+$do$;
+
+-- 5. Les lignes lues ou écrites par le seul identifiant de la personne, ou par tous les connectés.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['abonnements_push', 'agent_arrets', 'agent_brouillons', 'agent_reponses_non_vues', 'assistant_journal', 'assistant_retouches', 'membres',
+    'notifications_presence', 'notifications_types', 'partenaires_acces', 'plateforme_reglages', 'whatsapp_brouillons', 'whatsapp_notes'] loop
+    continue when t = 'abonnements_push' and to_regclass('public.abonnements_push') is null;
+    execute format('drop policy if exists "session admise" on %I', t);
+    execute format('create policy "session admise" on %I as restrictive for all to authenticated using ((select session_admise())) with check ((select session_admise()))', t);
+  end loop;
+end
+$$;
+
+-- 6. Ce que la personne lit de son propre état, admise ou non.
+create or replace function mon_second_facteur() returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'niveau', niveau_session(),
+    'actif', second_facteur_actif(p.user_id),
+    'admise', session_admise(),
+    'exige_le', second_facteur_date(p.user_id),
+    'exige', coalesce(second_facteur_date(p.user_id) <= now(), false),
+    'codes', (select count(*) from second_facteur_codes c where c.user_id = p.user_id))
+  from profils p where p.user_id = auth.uid() and p.actif
+$$;
+revoke all on function mon_second_facteur() from public, anon;
+grant execute on function mon_second_facteur() to authenticated;
+
+-- 7. Codes de secours. La liste remplace la précédente et n'est rendue qu'ici, une fois. Alphabet sans I, O, 0 ni 1 : il se recopie à la main.
+create or replace function creer_codes_secours() returns text[] language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  lettres constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  moi uuid := auth.uid();
+  hasard bytea;
+  code text;
+  v_sel uuid;
+  codes text[] := '{}';
+begin
+  if moi is null or not second_facteur_actif(moi) or niveau_session() <> 'aal2' then
+    raise exception 'Activez d''abord votre second facteur et saisissez un code' using errcode = '42501';
+  end if;
+  perform 1 from profils where user_id = moi for update;
+  delete from second_facteur_codes where user_id = moi;
+  for i in 1..10 loop
+    hasard := sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid()));
+    code := '';
+    for j in 0..15 loop code := code || substr(lettres, (get_byte(hasard, j) & 31) + 1, 1); end loop;
+    v_sel := gen_random_uuid();
+    insert into second_facteur_codes (user_id, sel, empreinte) values (moi, v_sel, sha256(uuid_send(v_sel) || convert_to(code, 'UTF8')));
+    codes := codes || (substr(code, 1, 4) || '-' || substr(code, 5, 4) || '-' || substr(code, 9, 4) || '-' || substr(code, 13, 4));
+  end loop;
+  perform noter_second_facteur(moi, (select organisation_id from profils where user_id = moi), 'codes_secours_crees');
+  return codes;
+end
+$$;
+revoke all on function creer_codes_secours() from public, anon;
+grant execute on function creer_codes_secours() to authenticated;
+
+-- Le journal de l'organisation et l'alerte de la catégorie « compte ». Le nom de la fiche, jamais son adresse.
+create or replace function noter_second_facteur(p_user uuid, p_org uuid, p_action text, p_details jsonb default '{}') returns void
+language sql security definer set search_path = public, pg_temp as $$
+  insert into journal (entite_id, organisation_id, user_id, table_name, action, cible, libelle, details)
+  values (null, p_org, auth.uid(), 'comptes', p_action, coalesce(p_user, p_org)::text,
+    coalesce((select btrim(nom) from profils where user_id = p_user), ''), p_details)
+$$;
+revoke all on function noter_second_facteur(uuid, uuid, text, jsonb) from public, anon, authenticated;
+
+-- alerter_compte (migration 242, refaite par la 244) reste la seule définition des alertes de compte. Tant que l'événement « second_facteur »
+-- lui est inconnu, elle rend null : la même notification part alors par notifier(), avec le même type.
+create or replace function alerter_second_facteur(p_org uuid, p_sauf uuid[]) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_nom text;
+  v_textes jsonb;
+begin
+  if p_org is null or alerter_compte(p_org, 'second_facteur', p_sauf) is not null then return; end if;
+  select nom into v_nom from organisations where id = p_org;
+  v_textes := jsonb_build_object(
+    'fr', jsonb_build_object('titre', 'Second facteur retiré', 'titre_push', 'Second facteur retiré', 'corps_push', 'Ouvrez Gestion pour vérifier.',
+      'corps', v_nom || ' : le second facteur de connexion d''un compte vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
+    'en', jsonb_build_object('titre', 'Second factor removed', 'titre_push', 'Second factor removed', 'corps_push', 'Open Gestion to check.',
+      'corps', v_nom || ': the second sign-in factor of an account has just been removed. If you did not expect this, check the accounts in Administration.'));
+  perform notifier(p_org, 'compte.acces_modifie',
+    jsonb_build_object('plateforme', true, 'administrateurs', true, 'sauf', to_jsonb(array_remove(coalesce(p_sauf, '{}'), null))),
+    jsonb_build_object('textes', v_textes, 'evenement', 'second_facteur', 'lien', '#/admin'));
+exception when others then
+  raise warning 'alerte de second facteur non envoyée (%)', sqlstate;
+end
+$$;
+revoke all on function alerter_second_facteur(uuid, uuid[]) from public, anon, authenticated;
+
+-- Retirer les facteurs d'un compte et fermer ses sessions, sauf celle de p_session. Fermer les sessions compte autant que le facteur : une
+-- session déjà au niveau aal2 le resterait sur le téléphone perdu. Un jeton déjà délivré vit encore jusqu'à une heure.
+create or replace function effacer_second_facteur(p_user uuid, p_session uuid default null) returns integer language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  n integer := 0;
+begin
+  if to_regclass('auth.mfa_factors') is not null then
+    delete from auth.mfa_factors where user_id = p_user;
+    get diagnostics n = row_count;
+  end if;
+  if to_regclass('auth.sessions') is not null then delete from auth.sessions where user_id = p_user and id is distinct from p_session; end if;
+  return n;
+end
+$$;
+revoke all on function effacer_second_facteur(uuid, uuid) from public, anon, authenticated;
+
+-- 8. Téléphone perdu, code de secours en main : après le mot de passe, la personne saisit un code. Le code disparaît, ses facteurs aussi, ses
+-- autres sessions se ferment, et elle en active un nouveau. Les codes restants servent encore. Un code faux s'écrit au journal et ne lève pas
+-- d'erreur (elle effacerait la ligne). Dix codes faux en quinze minutes : il faut attendre.
+create or replace function utiliser_code_secours(p_code text) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  moi uuid := auth.uid();
+  org uuid;
+  code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  v_id uuid;
+begin
+  select organisation_id into org from profils where user_id = moi and actif for update;
+  if not found then raise exception 'Connexion requise' using errcode = '42501'; end if;
+  if not second_facteur_actif(moi) then return jsonb_build_object('ok', false, 'erreur', 'sans_facteur'); end if;
+  if (select count(*) from journal where table_name = 'comptes' and action = 'code_secours_refuse' and cible = moi::text
+      and organisation_id is not distinct from org and created_at > now() - interval '15 minutes') >= 10 then
+    return jsonb_build_object('ok', false, 'erreur', 'trop_essais');
+  end if;
+  delete from second_facteur_codes c where c.user_id = moi and c.empreinte = sha256(uuid_send(c.sel) || convert_to(code, 'UTF8')) returning c.id into v_id;
+  if v_id is null then
+    perform noter_second_facteur(moi, org, 'code_secours_refuse');
+    return jsonb_build_object('ok', false, 'erreur', 'code_faux');
+  end if;
+  perform effacer_second_facteur(moi, (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id')::uuid);
+  perform noter_second_facteur(moi, org, 'code_secours_utilise');
+  perform alerter_second_facteur(org, '{}');
+  return jsonb_build_object('ok', true, 'codes', (select count(*) from second_facteur_codes where user_id = moi));
+end
+$$;
+revoke all on function utiliser_code_secours(text) from public, anon;
+grant execute on function utiliser_code_secours(text) to authenticated;
+
+-- 9. Téléphone perdu sans code : un autre administrateur de la même organisation, ou l'éditeur, retire le second facteur. Pour soi-même, c'est
+-- « Mon compte » (avec un code) ou un code de secours. Le compte de l'éditeur ne se touche que par un compte éditeur.
+create or replace function retirer_second_facteur(p_user uuid) returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  cible profils;
+  n integer;
+begin
+  select * into cible from profils where user_id = p_user;
+  if auth.uid() is null or cible.user_id is null or p_user = auth.uid()
+     or not (est_plateforme() or (est_super_admin() and cible.organisation_id = mon_organisation() and not cible.plateforme)) then
+    raise exception 'Réservé à un autre administrateur de l''organisation ou à l''éditeur du logiciel' using errcode = '42501';
+  end if;
+  -- Un employé garde la main sur le sien : l'éditeur n'entre pas dans les comptes ordinaires d'un client.
+  if est_plateforme() and not (est_super_admin() and cible.organisation_id is not distinct from mon_organisation()) and not cible.super_admin and not cible.plateforme then
+    raise exception 'L''administration de l''organisation le fait pour ses comptes' using errcode = '42501';
+  end if;
+  if not second_facteur_actif(p_user) then return false; end if;
+  n := effacer_second_facteur(p_user);
+  delete from second_facteur_codes where user_id = p_user;
+  perform noter_second_facteur(p_user, cible.organisation_id, 'second_facteur_retire', jsonb_build_object('facteurs', n));
+  perform alerter_second_facteur(cible.organisation_id, array[auth.uid()]);
+  return true;
+end
+$$;
+revoke all on function retirer_second_facteur(uuid) from public, anon;
+grant execute on function retirer_second_facteur(uuid) to authenticated;
+
+-- 10. Les réglages. p_org vide : l'éditeur du logiciel. Allumer demande d'avoir soi-même un second facteur et de l'avoir saisi : preuve qu'il
+-- marche sur ce projet avant de l'exiger d'autres. p_jours : le délai de grâce.
+create or replace function regler_second_facteur(p_org uuid, p_actif boolean, p_jours integer default 14) returns timestamptz language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_le timestamptz;
+begin
+  if auth.uid() is null or not (est_plateforme() or (p_org is not null and est_super_admin() and p_org = mon_organisation())) then
+    raise exception 'Réservé à l''administration de l''organisation ou à l''éditeur du logiciel' using errcode = '42501';
+  end if;
+  if p_actif is null or (p_org is not null and not exists (select 1 from organisations where id = p_org)) then raise exception 'Choix manquant' using errcode = '22023'; end if;
+  if not p_actif then
+    delete from second_facteur_exigences where organisation_id is not distinct from p_org;
+    if found then perform noter_second_facteur(null, p_org, 'second_facteur_libre'); end if;
+    return null;
+  end if;
+  if p_jours is null or p_jours not between 1 and 90 then raise exception 'Délai entre 1 et 90 jours' using errcode = '22023'; end if;
+  if not second_facteur_actif(auth.uid()) or niveau_session() <> 'aal2' then raise exception 'facteur_requis' using errcode = '42501', hint = 'Activez d''abord votre propre second facteur.'; end if;
+  v_le := now() + make_interval(days => p_jours);
+  insert into second_facteur_exigences (organisation_id, exige_le, regle_par) values (p_org, v_le, auth.uid())
+  on conflict (coalesce(organisation_id, '00000000-0000-0000-0000-000000000000'::uuid)) do update set exige_le = excluded.exige_le, regle_par = excluded.regle_par, regle_le = excluded.regle_le;
+  perform noter_second_facteur(null, p_org, 'second_facteur_exige', jsonb_build_object('exige_le', v_le));
+  return v_le;
+end
+$$;
+revoke all on function regler_second_facteur(uuid, boolean, integer) from public, anon;
+grant execute on function regler_second_facteur(uuid, boolean, integer) to authenticated;
+
+-- 11. Où en est l'organisation : le réglage et les comptes. Son administration voit toute son équipe ; l'éditeur ne voit d'un client que ses
+-- administrateurs. p_org vide : les comptes éditeur, lus par l'éditeur.
+create or replace function second_facteur_equipe(p_org uuid) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  chez_moi boolean := coalesce(p_org is not null and est_super_admin() and p_org = mon_organisation(), false);
+begin
+  if not chez_moi and not est_plateforme() then raise exception 'Réservé à l''administration de l''organisation ou à l''éditeur du logiciel' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'exige_le', (select exige_le from second_facteur_exigences where organisation_id is not distinct from p_org),
+    'comptes', coalesce((select jsonb_agg(jsonb_build_object('user_id', p.user_id, 'nom', coalesce(nullif(btrim(p.nom), ''), p.email),
+        'admin', p.super_admin, 'plateforme', p.plateforme, 'actif', second_facteur_actif(p.user_id), 'moi', p.user_id = auth.uid()) order by p.super_admin desc, p.nom, p.email)
+      from profils p
+      where p.actif and (case when p_org is null then p.plateforme else p.organisation_id = p_org and (chez_moi or p.super_admin) end)), '[]'));
+end
+$$;
+revoke all on function second_facteur_equipe(uuid) from public, anon;
+grant execute on function second_facteur_equipe(uuid) to authenticated;
+
+commit;

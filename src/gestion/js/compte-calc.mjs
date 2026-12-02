@@ -15,14 +15,33 @@ export function lireRetourLien(hash) {
   return { type: type === "invite" || type === "recovery" ? type : null, erreur: null };
 }
 
-export const LONGUEUR_MIN_MOT_DE_PASSE = 8;
+// Douze depuis la migration 247, pour les nouveaux mots de passe seulement : la connexion ne contrôle aucune longueur, un compte existant garde
+// le sien tant qu'il ne le change pas.
+export const LONGUEUR_MIN_MOT_DE_PASSE = 12;
 // Contrôle d'un nouveau mot de passe avant l'envoi. Renvoie null si tout va bien, sinon le texte à afficher (à traduire avec tr).
 export function erreurMotDePasse(nouveau, confirmation) {
   const n = String(nouveau || "");
-  if (n.length < LONGUEUR_MIN_MOT_DE_PASSE) return N_("Au moins 8 caractères.");
+  if (n.length < LONGUEUR_MIN_MOT_DE_PASSE) return N_("Au moins 12 caractères.");
   if (/^\s|\s$/.test(n)) return N_("Pas d'espace au début ni à la fin.");
   if (n !== String(confirmation || "")) return N_("Les deux mots de passe ne sont pas identiques.");
   return null;
+}
+
+// Ce qu'un mot de passe vaut à peu près, pour conseiller pendant la saisie : { niveau de 0 à 4, texte à traduire avec tr }. Une estimation faite
+// ici, sans envoyer le mot de passe ailleurs. Les suites du clavier, les répétitions, l'année et le nom de l'adresse ne comptent presque pas.
+const FACILES = /azerty|qwerty|qwertz|asdf|motdepasse|password|passwort|bonjour|welcome|gestion|voyage|travel|admin|soleil|(?:0123|1234|2345|3456|4567|5678|6789|abcd)\d*|(?:19|20)\d\d|(.)\1{2,}/gi;
+export function robustesse(motDePasse, email = "") {
+  const brut = String(motDePasse || "");
+  if (brut.length < LONGUEUR_MIN_MOT_DE_PASSE) return { niveau: brut ? 1 : 0, texte: N_("Trop court : douze caractères au moins.") };
+  const nom = String(email || "").split("@")[0].toLowerCase();
+  let reste = brut.replace(FACILES, "#");
+  if (nom.length > 2) reste = reste.replace(new RegExp(nom.replace(/[^a-z0-9]/g, "\\$&"), "gi"), "#");
+  const differents = new Set(reste.toLowerCase()).size;
+  if (reste.length < 8 || differents < 6) return { niveau: 1, texte: N_("Facile à deviner : évitez les suites, les répétitions, l'année et votre nom.") };
+  const genres = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((x) => x.test(reste)).length;
+  if (reste.length >= 18 || (reste.length >= 14 && genres >= 3)) return { niveau: 4, texte: N_("Très bon mot de passe.") };
+  if (reste.length >= 14 || genres >= 3) return { niveau: 3, texte: N_("Bon mot de passe.") };
+  return { niveau: 2, texte: N_("Correct. Un mot de plus le rendrait bien meilleur.") };
 }
 
 // Réponses de la fonction « invitation » (supabase/functions/invitation) dites en clair.

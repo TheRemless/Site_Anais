@@ -91,10 +91,10 @@ test("n° 2 : retour d'un lien d'invitation, de mot de passe ou expiré", async 
 
 test("n° 2 : contrôle du nouveau mot de passe", async () => {
   const { erreurMotDePasse } = await js("compte-calc.mjs");
-  assert.equal(erreurMotDePasse("court", "court"), "Au moins 8 caractères.");
-  assert.equal(erreurMotDePasse("assez long", "assez lonG"), "Les deux mots de passe ne sont pas identiques.");
-  assert.equal(erreurMotDePasse(" espaces ", " espaces "), "Pas d'espace au début ni à la fin.");
-  assert.equal(erreurMotDePasse("Lanta-2026!", "Lanta-2026!"), null);
+  assert.equal(erreurMotDePasse("court", "court"), "Au moins 12 caractères.");
+  assert.equal(erreurMotDePasse("bien assez long", "bien assez lonG"), "Les deux mots de passe ne sont pas identiques.");
+  assert.equal(erreurMotDePasse(" des espaces ", " des espaces "), "Pas d'espace au début ni à la fin.");
+  assert.equal(erreurMotDePasse("Lanta-2026!x", "Lanta-2026!x"), null);
 });
 
 test("n° 1 : message d'invitation dans la langue de la personne, accès choisis", async () => {

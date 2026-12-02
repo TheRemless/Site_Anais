@@ -63,7 +63,7 @@ Tout se fait dans l'outil, sans ouvrir Supabase (lot D, 17.11.2026), une fois la
 ## Mot de passe et compte de chacun
 
 - **Mot de passe oublié ?** sur l'écran de connexion : Supabase envoie un e-mail avec un lien. Il faut que l'envoi d'e-mails de Supabase soit réglé (**Authentication**, **Emails**, **SMTP Settings**, par exemple avec le compte Infomaniak) : le serveur d'envoi intégré de Supabase n'écrit qu'aux membres de l'équipe du projet, quelques fois par heure. Sans réglage, l'administratrice crée le lien dans **Gérer l'accès** et l'envoie par WhatsApp.
-- **Mon compte** (le nom en bas du menu, ou dans « Plus » sur téléphone ; l'icône en haut de l'écran simple de l'assistante) est ouvert à tous : langue de l'outil, **Changer mon mot de passe** (l'actuel est demandé), **Déconnecter tous mes appareils**, et la marche à suivre pour un téléphone perdu.
+- **Mon compte** (le nom en bas du menu, ou dans « Plus » sur téléphone ; l'icône en haut de l'écran simple de l'assistante) est ouvert à tous : langue de l'outil, **Changer mon mot de passe** (l'actuel est demandé), **Déconnecter tous mes appareils**, le second facteur de connexion (code du téléphone, voir [second-facteur.md](second-facteur.md)) et la marche à suivre pour un téléphone perdu.
 
 ## Mise en route d'un client du logiciel
 

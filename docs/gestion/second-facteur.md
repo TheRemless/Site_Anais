@@ -1,0 +1,106 @@
+# Second facteur de connexion
+
+Après le mot de passe, la personne saisit un code à six chiffres affiché par une application de son téléphone (Mots de passe sur iPhone, Google Authenticator ou une autre). Migration 247, contrôle `verif-second-facteur.mjs`.
+
+## Qui doit l'avoir
+
+| Compte | Réglages éteints (état d'arrivée) | Réglage allumé, pendant le délai | Après la date |
+|---|---|---|---|
+| Éditeur | libre | libre, un bandeau annonce la date | obligatoire |
+| Administration d'une organisation qui l'exige | libre | libre, un bandeau annonce la date | obligatoire |
+| Tous les autres (équipe, accès partenaire, autres organisations) | libre | libre | libre |
+
+Qui a activé son second facteur doit toujours saisir un code, quel que soit son rôle. C'est la base qui le vérifie, pas seulement l'écran.
+
+Un compte qui n'a pas encore saisi son code, ou qui doit encore activer, ne garde que sa propre fiche, l'état de son second facteur et l'activation. Les tables, les fichiers et les fonctions lui sont fermés.
+
+## Où c'est dans l'outil
+
+- **Mon compte**, **Second facteur de connexion** : activer, ajouter un second appareil, retirer un appareil (avec un code), refaire les codes de secours. Un appareil retiré demande le code d'un appareil gardé. Le dernier appareil ne se retire pas tant qu'il est obligatoire.
+- **Mon compte**, **Second facteur de l'équipe** (administration et éditeur) : qui l'a activé, le rendre obligatoire avec un délai de 7, 14 ou 30 jours, **Téléphone perdu** pour rétablir une personne. Un compte éditeur sans entreprise trouve les deux sous **Options des organisations**.
+- Pour le rendre obligatoire, il faut avoir activé le sien.
+
+## Téléphone perdu
+
+1. **Un code de secours.** Dix codes sont montrés une seule fois à l'activation. Sur l'écran du code, **Téléphone perdu ? Utiliser un code de secours**. Le code disparaît, les appareils sont retirés, les autres sessions se ferment et la personne active son nouveau téléphone. Les codes restants servent encore.
+2. **Une autre personne qui administre l'organisation.** Mon compte, Second facteur de l'équipe, **Téléphone perdu**. Le faire seulement si la personne l'a demandé de vive voix. Ses appareils, ses codes et ses sessions sont effacés, elle se reconnecte avec son mot de passe et en active un nouveau.
+3. **L'éditeur**, de la même façon, pour l'administration d'une agence cliente.
+
+Chaque retrait par une autre personne et chaque code de secours utilisé s'écrivent au journal et préviennent l'administration et l'éditeur (catégorie de notification « compte »). Une session déjà ouverte sur le téléphone perdu peut encore servir jusqu'à une heure, le temps que son jeton expire.
+
+Les codes de secours sont tirés par la base (80 bits chacun) et gardés dans `second_facteur_codes` sous forme d'empreinte SHA-256 avec un sel par code. Personne ne peut les relire. La table ne se lit pas par l'API et ne sort pas dans l'export d'une agence.
+
+### L'éditeur lui-même
+
+À préparer avant d'activer, hors de tout appareil :
+
+- deux appareils activés (le téléphone et une tablette, par exemple) ;
+- les dix codes de secours sur papier, rangés ailleurs que les appareils ;
+- l'accès au tableau de bord Supabase, protégé par son propre second facteur, dont les codes de récupération sont rangés avec les premiers.
+
+S'il ne reste ni appareil ni code : se connecter au tableau de bord Supabase, ouvrir l'éditeur SQL et remplacer l'adresse.
+
+```sql
+select effacer_second_facteur((select id from auth.users where email = 'adresse@exemple.test'));
+```
+
+Si l'outil demande encore d'activer et que ce n'est pas possible tout de suite, éteindre l'exigence des comptes éditeur :
+
+```sql
+delete from second_facteur_exigences where organisation_id is null;
+```
+
+Se connecter avec le mot de passe, activer un nouveau téléphone, refaire les codes, rallumer l'exigence.
+
+## Mise en service
+
+Dans cet ordre. Rien n'est demandé à personne avant l'étape 4.
+
+1. Contrôle en lecture : personne ne doit déjà avoir de facteur et le propriétaire des fonctions doit pouvoir en effacer un. Attendu : `0, true, true, true`.
+
+```sql
+select (select count(*) from auth.mfa_factors) as facteurs,
+       has_table_privilege('postgres', 'auth.mfa_factors', 'select') and has_table_privilege('postgres', 'auth.mfa_factors', 'delete') as lire_effacer_facteur,
+       has_table_privilege('postgres', 'auth.sessions', 'delete') as fermer_session,
+       (select rolbypassrls or rolsuper from pg_roles where rolname = 'postgres') as lit_tout;
+```
+
+2. Migration 247, puis mise en ligne de l'écran. Avant la migration, l'écran ne propose rien.
+3. Essai sur un compte d'essai (ci-dessous).
+4. Chacun active le sien : l'éditeur d'abord, avec deux appareils et ses codes, puis chaque administration.
+5. Allumer l'exigence, avec le délai, une fois que chacun l'a activé.
+
+`retour-247-second-facteur.sql` rend la base d'avant. Les facteurs activés restent dans Supabase Auth et l'écran continue de demander le code à qui en a un. Pour un téléphone perdu dans ce cas : `delete from auth.mfa_factors where user_id = …;`.
+
+## Essai sur un vrai projet
+
+Ce que les contrôles en mémoire ne prouvent pas : l'activation auprès de Supabase Auth, le niveau `aal2` dans un vrai jeton, la fermeture des sessions. À jouer sur la base d'essai, avec deux comptes d'administration d'une organisation fictive, A et B.
+
+1. Supabase, Authentication, Multi-Factor : TOTP est sur « Enabled » (valeur d'origine).
+2. A active son second facteur en scannant le QR avec un vrai téléphone. Un code faux d'abord : refusé, rien d'activé.
+3. Garder les dix codes, recharger la page : le code n'est pas redemandé.
+4. Console du navigateur, jeton de la session : `aal` vaut `aal2` et `session_id` est présent.
+5. Se déconnecter, se reconnecter : le code est demandé. Recharger sur cet écran : il est toujours demandé.
+6. Avec le jeton `aal1` de cet instant, `GET /rest/v1/clients` rend `[]` et `POST /rest/v1/rpc/est_super_admin` rend `false`. Avec le jeton d'après le code : les clients et `true`.
+7. Lien de mot de passe pour A : le code est demandé avant le nouveau mot de passe, puis le mot de passe change. Depuis Mon compte, le changer aussi : pas de code redemandé.
+8. Ouvrir A sur deux navigateurs, utiliser un code de secours sur le second : l'appareil est retiré, le premier navigateur est déconnecté en une heure au plus, B reçoit l'alerte.
+9. B retire le second facteur de A (**Téléphone perdu**) : `auth.mfa_factors` n'a plus de ligne pour A, le journal et les notifications ont la leur.
+10. A active de nouveau et le rend obligatoire. B voit le bandeau et travaille. Dans SQL, `update second_facteur_exigences set exige_le = now()` : B doit activer pour continuer, un employé ne voit rien. Éteindre le réglage, jouer `retour-247`, vérifier que A et B entrent.
+
+## Mot de passe
+
+Un nouveau mot de passe a au moins douze caractères et une indication de robustesse s'affiche pendant la saisie. La connexion ne contrôle aucune longueur : un mot de passe existant plus court marche toujours, jusqu'à ce que la personne le change.
+
+Supabase peut refuser les mots de passe connus des listes publiques (Authentication, Policies, « Leaked password protection »). La documentation de Supabase le réserve à l'offre Pro et au-dessus. Ce réglage n'a pas été touché. Les comptes existants restent valables quand on l'allume, d'après la même documentation.
+
+## Fonctions Edge
+
+Les fonctions qui demandent les droits à la base avec le jeton de la personne héritent de la condition sans changement : `invitation` (toutes ses actions passent par `est_super_admin`, `est_plateforme` ou `client_a_reprendre`), `agent`, `assistant`, `banque`, `ameliorations`, `whatsapp-envoi`, `whatsapp-preparer`. `rappels` lit le profil avec la clé de service après `getUser()`, à deux endroits : `appelant()` et `organisationAppelant()`. La liste précise des corrections est dans la PR qui apporte ce document.
+
+## Écrire une migration après celle-ci
+
+- `est_plateforme()`, `est_super_admin()`, `mon_organisation()` et `partenaire_acces_de()` portent `and session_admise()`. Qui les réécrit garde cette condition.
+- Une table qui se lit par le seul identifiant de la personne, ou par tous les connectés, reçoit la politique restrictive « session admise ».
+- Une fonction `security definer` ouverte aux connectés qui ne passe par aucune de ces quatre fonctions appelle `session_admise()`.
+
+`verif-etancheite.mjs` joue chaque table et chaque fonction avec une session non admise et échoue si l'une d'elles répond.

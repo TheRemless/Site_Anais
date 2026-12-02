@@ -3473,7 +3473,6 @@ export const EN = {
   "Les réglages modifiés ne sont pas enregistrés. Quitter sans enregistrer ?": "The changed settings are not saved. Leave without saving?",
   "Quitter sans enregistrer": "Leave without saving",
   "Rester": "Stay",
-  "Au moins 8 caractères.": "At least 8 characters.",
   "Pas d'espace au début ni à la fin.": "No space at the start or the end.",
   "Les deux mots de passe ne sont pas identiques.": "The two passwords are not the same.",
   "Votre session a expiré : reconnectez-vous, puis recommencez.": "Your session has expired: sign in again, then start over.",
@@ -4797,3 +4796,4 @@ import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
+import { EN_2FA } from "./i18n-en-2fa.mjs"; for (const [k, v] of Object.entries(EN_2FA)) if (!(k in EN)) EN[k] = v; // second facteur de connexion (migration 247)

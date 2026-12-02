@@ -1,0 +1,339 @@
+// Vérifie la migration 247 (second facteur de connexion) sur un Postgres en mémoire, toutes migrations jouées, avec les deux tables de Supabase
+// Auth que ses fonctions lisent (auth.mfa_factors, auth.sessions). Deux organisations fictives.
+//   * la migration se rejoue, son retour rend la base d'avant et ne laisse personne dehors ;
+//   * juste après elle, réglages éteints et sans facteur, chaque compte voit exactement ce qu'il voyait ;
+//   * la matrice : sept comptes, avec et sans facteur, réglage éteint, délai de grâce, date passée, session aal1 et aal2. Chaque essai est comparé
+//     à ce que le même compte voyait avant la migration (témoin) ou à une session fermée ;
+//   * les codes de secours, le retrait par une autre personne, les réglages, le journal et les alertes ;
+//   * les mutations : sans la condition aal2, ou sans la greffe dans une fonction d'identité, la matrice rougit.
+// Ce qu'il ne prouve pas : un vrai jeton et un vrai code, voir docs/gestion/second-facteur.md (essai sur un vrai projet).
+//   cp <repo>/docs/gestion/verif-{migrations,second-facteur}.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-second-facteur.mjs
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+import { migrations, HARNAIS_SUPABASE, empreinte } from "./verif-migrations.mjs";
+const W = process.env.GESTION_SQL || "./";
+let echecs = 0;
+const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
+const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
+const M = "migration-247-second-facteur.sql", RETOUR = "retour-247-second-facteur.sql";
+
+const db = new PGlite();
+await db.exec(HARNAIS_SUPABASE);
+// Comme Supabase Auth : le statut est un type énuméré, une session supprimée emporte ses jetons de rafraîchissement.
+await db.exec(`create type auth.factor_status as enum ('unverified', 'verified');
+create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users (id) on delete cascade, friendly_name text, status auth.factor_status not null, created_at timestamptz default now());
+create table auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users (id) on delete cascade);
+create table auth.refresh_tokens (id uuid primary key default gen_random_uuid(), session_id uuid references auth.sessions (id) on delete cascade);`);
+await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+const liste = migrations(W);
+const rang = liste.indexOf(M);
+
+const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+// Une requête comme PostgREST la joue : le rôle, l'identifiant et les déclarations du jeton. `niveau` null : un jeton sans « aal ».
+const sous = async (u, niveau, sql, params = [], session = null) => {
+  const jeton = JSON.stringify({ sub: u, role: "authenticated", ...(niveau ? { aal: niveau } : {}), ...(session ? { session_id: session } : {}) });
+  await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${u}', false), set_config('request.jwt.claims', '${jeton}', false);`);
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows ?? r.rows.length }; }
+  catch (e) { return { ok: false, err: e.message, code: e.code }; }
+  finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false);"); }
+};
+
+// ---- Les comptes, posés avant la migration ------------------------------------------------------------------------------------------------
+for (const f of liste.slice(0, rang)) await db.exec(lire(f));
+const compte = async (email) => (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
+const agence = async (nom) => {
+  const org = (await un("insert into organisations (nom, fuseau, langue) values ($1, 'Europe/Lisbon', 'en') returning id", [nom])).id;
+  const ent = (await un("insert into entites (nom, slug, actif, ordre, organisation_id) values ($1, 'principale', true, 1, $2) returning id", [nom, org])).id;
+  const role = (await un("insert into roles (entite_id, nom, description, portee, permissions) values ($1, 'Bureau', '', 'toute', '{clients.lire,clients.ecrire,dossiers.lire}') returning id", [ent])).id;
+  const profil = async (quoi, admin = false) => {
+    const id = await compte(`${quoi}@${nom}.test`);
+    await db.query("update profils set organisation_id = $2, super_admin = $3, nom = $4 where user_id = $1", [id, org, admin, `${quoi} ${nom}`]);
+    return id;
+  };
+  const a = { org, ent, role, admin: await profil("admin", true), admin2: await profil("admin2", true), employe: await profil("employe"), partenaire: await profil("partenaire"), desactive: await profil("desactive", true) };
+  await db.query("update profils set actif = false where user_id = $1", [a.desactive]);
+  await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [a.employe, ent, role]);
+  await db.query("insert into reglages (entite_id, valeur) values ($1, '{\"fonctionnement\": \"taxi\"}')", [ent]);
+  const part = (await un("insert into partenaires (entite_id, nom) values ($1, 'Chauffeur') returning id", [ent])).id;
+  await db.query("insert into partenaires_acces (user_id, partenaire_id) values ($1, $2)", [a.partenaire, part]);
+  await db.query("insert into clients (entite_id, nom) values ($1, 'Client un'), ($1, 'Client deux')", [ent]);
+  return a;
+};
+const A = await agence("corail"), B = await agence("pin");
+const editeur = await compte("editeur@logiciel.test"), editeur2 = await compte("editeur2@logiciel.test");
+await db.query("update profils set plateforme = true where user_id = any($1)", [[editeur, editeur2]]);
+const COMPTES = { "éditeur": editeur, "administratrice": A.admin, "employé": A.employe, "accès partenaire": A.partenaire, "compte désactivé": A.desactive, "administratrice d'une autre organisation": B.admin, "employé d'une autre organisation": B.employe };
+const CONCERNES = { "éditeur": null, "administratrice": A.org };
+
+// Ce qu'une session atteint : des tables, des fonctions, une écriture. Le même relevé sert de témoin.
+const RELEVE = [
+  "select count(*)::int v from clients", "select count(*)::int v from organisations", "select count(*)::int v from profils", "select count(*)::int v from entites",
+  "select count(*)::int v from membres", "select count(*)::int v from notifications_types", "select count(*)::int v from plateforme_reglages", "select count(*)::int v from partenaires_acces", "select (count(*) > 0)::int v from journal",
+  "select est_super_admin() v", "select est_plateforme() v", "select mon_organisation() v", "select count(*)::int v from clients_plateforme()", "select count(*)::int v from partenaire_mon_acces()",
+];
+const atteint = async (u, niveau) => {
+  const vu = [];
+  for (const sql of RELEVE) {
+    const r = await sous(u, niveau, sql);
+    vu.push(r.ok ? r.rows[0].v : r.code);
+  }
+  await db.exec("begin");
+  const e = await sous(u, niveau, "update clients set nom = nom");
+  vu.push(e.ok ? e.n : e.code);
+  await db.exec("rollback");
+  return JSON.stringify(vu);
+};
+const temoins = {};
+for (const [nom, u] of Object.entries(COMPTES)) temoins[nom] = await atteint(u, "aal1");
+const ferme = async (u, vu) => {
+  const v = JSON.parse(vu);
+  // Sa propre fiche, et rien d'autre : zéro, faux, vide ou refus partout.
+  return v[2] === 1 && v.every((x, i) => i === 2 || x === 0 || x === false || x === null || x === "42501");
+};
+ok(new Set(Object.values(temoins)).size >= 5 && !(await ferme(A.admin, temoins["administratrice"])), "les témoins : chaque compte voit autre chose, l'administratrice voit son agence");
+
+// ---- La migration, son rejeu, son retour --------------------------------------------------------------------------------------------------
+console.log("== Migration 247 et retour ==");
+const tri = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, v]) => [k, k.startsWith("relation ") || / \(r\)$/.test(k) ? String(v).split(/[ ,]/).sort().join() : v])));
+const avant = await empreinte(db);
+await db.exec(lire(M));
+const apres = await empreinte(db);
+ok(tri(apres) !== tri(avant), "la migration change la base");
+await db.exec(lire(M));
+ok(tri(await empreinte(db)) === tri(apres), "elle se rejoue sans rien changer");
+for (const [nom, u] of Object.entries(COMPTES)) for (const niveau of ["aal1", "aal2", null]) ok((await atteint(u, niveau)) === temoins[nom], `réglages éteints, sans facteur, session ${niveau || "sans niveau"} : ${nom} voit exactement ce qu'il voyait avant`);
+ok((await un("select count(*)::int n from second_facteur_exigences")).n === 0, "aucun réglage n'est allumé par la migration");
+{
+  // Retour avec tout allumé : des facteurs, des exigences dépassées, des codes. Personne ne reste dehors.
+  await db.query("insert into auth.mfa_factors (user_id, status) select x, 'verified' from unnest($1::uuid[]) x", [[A.admin, A.employe]]);
+  await db.query("insert into second_facteur_exigences (organisation_id, exige_le) values (null, now() - interval '1 day'), ($1, now() - interval '1 day')", [A.org]);
+  ok((await ferme(A.admin, await atteint(A.admin, "aal1"))) && (await ferme(editeur, await atteint(editeur, "aal1"))), "avant le retour : administratrice et éditeur bien fermés en aal1 (témoin)");
+  await db.exec(lire(RETOUR));
+  ok(tri(await empreinte(db)) === tri(avant), "le retour rend le schéma d'avant, politiques, fonctions et droits compris");
+  for (const [nom, u] of Object.entries(COMPTES)) ok((await atteint(u, "aal1")) === temoins[nom], `après le retour, ${nom} voit ce qu'il voyait, facteur ou exigence compris`);
+  await db.exec("delete from auth.mfa_factors");
+}
+// Les migrations suivantes, comme en production.
+for (const f of liste.slice(rang)) await db.exec(lire(f));
+for (const [nom, u] of Object.entries(COMPTES)) if ((await atteint(u, "aal1")) !== temoins[nom]) temoins[nom] = await atteint(u, "aal1");
+
+// ---- La matrice ---------------------------------------------------------------------------------------------------------------------------
+const facteur = async (u, oui, statut = "verified") => { await db.query("delete from auth.mfa_factors where user_id = $1", [u]); if (oui) await db.query("insert into auth.mfa_factors (user_id, friendly_name, status) values ($1, 'Téléphone', $2)", [u, statut]); };
+const regler = async (etat) => {
+  await db.exec("delete from second_facteur_exigences");
+  if (etat !== "éteint") await db.query(`insert into second_facteur_exigences (organisation_id, exige_le) select x, now() ${etat === "grâce" ? "+" : "-"} interval '3 days' from unnest($1::uuid[]) x`, [[null, A.org]]);
+};
+// `compter` : rend le nombre d'écarts au lieu de les afficher (mutations).
+async function matrice({ compter = false } = {}) {
+  let ecarts = 0;
+  for (const reglage of ["éteint", "grâce", "passé"]) {
+    await regler(reglage);
+    for (const [nom, u] of Object.entries(COMPTES)) {
+      for (const avec of [false, true]) {
+        await facteur(u, avec);
+        for (const niveau of ["aal1", "aal2"]) {
+          // Avec un facteur : la session doit être aal2. Sans : admise, sauf si un réglage dont la date est passée concerne ce compte.
+          const admise = avec ? niveau === "aal2" : !(reglage === "passé" && nom in CONCERNES);
+          const vu = await atteint(u, niveau);
+          const bon = admise ? vu === temoins[nom] : nom === "compte désactivé" ? vu === temoins[nom] || (await ferme(u, vu)) : await ferme(u, vu);
+          const etat = (await sous(u, niveau, "select mon_second_facteur() e")).rows[0].e;
+          const dit = nom === "compte désactivé" ? etat === null : etat.admise === admise && etat.actif === avec && etat.exige === (reglage === "passé" && nom in CONCERNES) && (etat.exige_le !== null) === (reglage !== "éteint" && nom in CONCERNES);
+          if (!bon || !dit) ecarts++;
+          if (!compter) ok(bon && dit, `${nom} · ${avec ? "avec" : "sans"} facteur · réglage ${reglage} · ${niveau} : ${admise ? "comme avant" : "sa fiche et rien d'autre"}${bon && dit ? "" : ` (${vu}, ${JSON.stringify(etat)})`}`);
+        }
+        await facteur(u, false);
+      }
+    }
+  }
+  await regler("éteint");
+  return ecarts;
+}
+console.log("== Matrice des comptes ==");
+await matrice();
+{
+  await regler("passé");
+  await facteur(A.admin, true, "unverified");
+  ok(await ferme(A.admin, await atteint(A.admin, "aal2")), "un appareil commencé et jamais confirmé ne compte pas");
+  await facteur(A.admin, true);
+  ok((await atteint(A.admin, "aal2")) === temoins["administratrice"], "dernier facteur : avant le retrait, l'administratrice travaille (témoin)");
+  await facteur(A.admin, false);
+  ok(await ferme(A.admin, await atteint(A.admin, "aal2")), "dernier facteur retiré pendant que c'est exigé : fermé aussitôt, même avec un jeton encore aal2");
+  ok((await sous(A.admin, "aal1", "select mon_second_facteur() e")).rows[0].e.exige === true, "et elle lit ce qu'il lui reste à faire");
+  ok((await atteint(B.admin, "aal1")) === temoins["administratrice d'une autre organisation"], "le réglage d'une organisation ne touche pas l'autre");
+  await regler("éteint");
+  await facteur(A.admin, true);
+  for (const sql of ["select abonner_rappels('https://push.test/x', 'a', 'b')", "select signaler_presence()"]) {
+    ok((await sous(A.admin, "aal1", sql)).code === "42501" && (await sous(A.admin, "aal2", sql)).ok, `${sql.slice(7, 25)}… : refusé en aal1, accepté en aal2`);
+  }
+  ok((await sous(A.admin, "aal1", "select definir_ma_langue('en')")).ok, "sa langue se règle encore : l'écran d'activation la suit");
+  await facteur(A.admin, false);
+  // Les chemins sans personne connectée : clé de service, tâches planifiées.
+  await regler("passé");
+  await db.exec("set role service_role");
+  const service = (await db.query("select count(*)::int n from clients where entite_id = $1", [A.ent])).rows[0].n;
+  await db.exec("reset role");
+  ok(service === 2 && (await db.query("select * from partenaire_acces_de($1)", [A.partenaire])).rows.length === 1, "clé de service et tâches planifiées : rien ne change");
+  await regler("éteint");
+}
+
+// ---- Codes de secours ---------------------------------------------------------------------------------------------------------------------
+console.log("== Codes de secours ==");
+const journal = async () => (await db.query("select organisation_id o, user_id par, action a, cible, libelle, details d from journal where table_name = 'comptes' order by id")).rows;
+const alertes = async () => (await db.query("select user_id u, titre, corps, titre_push, corps_push, type from notifications order by user_id")).rows;
+const vider = () => db.exec("delete from notifications; delete from journal where table_name = 'comptes'");
+const qui = (l) => l.map((x) => x.u).sort().join();
+const attendus = (...u) => u.sort().join();
+const PERSONNEL = /@|[0-9a-f]{8}-[0-9a-f]{4}/i;
+{
+  for (const [cas, avec, niveau] of [["sans facteur", false, "aal2"], ["session aal1", true, "aal1"]]) {
+    await facteur(A.admin, avec);
+    ok((await sous(A.admin, niveau, "select creer_codes_secours()")).code === "42501", `créer ses codes, ${cas} : refusé`);
+  }
+  await facteur(A.admin, true);
+  const r = await sous(A.admin, "aal2", "select creer_codes_secours() c");
+  const codes = r.rows[0].c;
+  ok((await journal()).some((x) => x.a === "codes_secours_crees" && x.par === A.admin), "créer ses codes, donc activer, s'écrit au journal, sans les codes");
+  ok(codes.length === 10 && new Set(codes).size === 10 && codes.every((c) => /^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/.test(c)), "dix codes différents, seize signes sans I, O, 0 ni 1");
+  const enBase = JSON.stringify((await db.query("select encode(empreinte, 'hex') e, encode(empreinte, 'escape') x, sel from second_facteur_codes")).rows);
+  ok(codes.every((c) => !enBase.includes(c) && !enBase.includes(c.replaceAll("-", ""))), "en base, aucun code lisible : empreinte et sel");
+  for (const t of ["second_facteur_codes", "second_facteur_exigences"]) for (const geste of [`select * from ${t}`, `delete from ${t}`]) ok((await sous(A.admin, "aal2", geste)).code === "42501", `« ${geste} » par l'API : refusé`);
+  const s1 = (await un("insert into auth.sessions (user_id) values ($1) returning id", [A.admin])).id, s2 = (await un("insert into auth.sessions (user_id) values ($1) returning id", [A.admin])).id;
+  const sB = (await un("insert into auth.sessions (user_id) values ($1) returning id", [B.admin])).id;
+  await db.query("insert into auth.refresh_tokens (session_id) values ($1), ($2)", [s1, s2]);
+  await vider();
+  const faux = await sous(A.admin, "aal1", "select utiliser_code_secours('AAAA-AAAA-AAAA-AAAA') r", [], s1);
+  ok(faux.rows[0].r.ok === false && faux.rows[0].r.erreur === "code_faux" && (await journal())[0]?.a === "code_secours_refuse", "un code faux : refusé, écrit au journal");
+  await facteur(B.admin, true);
+  ok((await sous(B.admin, "aal1", "select utiliser_code_secours($1) r", [codes[0]])).rows[0].r.ok === false, "le code d'une autre personne : refusé");
+  await facteur(B.admin, false);
+  await vider();
+  const bon = await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [` ${codes[0].toLowerCase().replaceAll("-", " ")} `], s1);
+  ok(bon.rows[0].r.ok === true && bon.rows[0].r.codes === 9, "un bon code, recopié en minuscules et sans tirets : accepté, neuf restent");
+  ok((await un("select count(*)::int n from auth.mfa_factors where user_id = $1", [A.admin])).n === 0, "ses appareils sont retirés");
+  ok((await db.query("select id from auth.sessions order by 1")).rows.map((x) => x.id).sort().join() === attendus(s1, sB) && (await un("select count(*)::int n from auth.refresh_tokens")).n === 1, "ses autres sessions sont fermées, la sienne reste, celles des autres aussi");
+  ok((await atteint(A.admin, "aal1")) === temoins["administratrice"], "réglage éteint : elle travaille aussitôt");
+  const j = await journal(), al = await alertes();
+  ok(j.length === 1 && j[0].a === "code_secours_utilise" && j[0].o === A.org && j[0].par === A.admin && j[0].libelle === "admin corail" && !/@/.test(JSON.stringify(j)), "une ligne au journal, sans adresse");
+  ok(qui(al) === attendus(A.admin, A.admin2, editeur, editeur2) && al.every((x) => x.type === "compte.acces_modifie"), "alerte à l'administration, elle comprise, et à l'éditeur");
+  await facteur(A.admin, true);
+  ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[0]])).rows[0].r.ok === false, "le même code une seconde fois : refusé");
+  await regler("passé");
+  ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[1]])).rows[0].r.ok && (await ferme(A.admin, await atteint(A.admin, "aal1"))), "c'est exigé : le code de secours ouvre l'activation, pas l'outil");
+  await regler("éteint");
+  await facteur(A.admin, true);
+  await vider();
+  for (let k = 0; k < 10; k++) await sous(A.admin, "aal1", "select utiliser_code_secours('BBBBBBBBBBBBBBBB')");
+  const bloque = await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[2]]);
+  ok(bloque.rows[0].r.erreur === "trop_essais" && (await journal()).length === 10, "après dix codes faux, même un bon code attend");
+  await db.exec("update journal set created_at = now() - interval '16 minutes' where action = 'code_secours_refuse'");
+  ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[2]])).rows[0].r.ok, "quinze minutes plus tard, il passe");
+  await facteur(A.admin, true);
+  const neufs = (await sous(A.admin, "aal2", "select creer_codes_secours() c")).rows[0].c;
+  ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[5]])).rows[0].r.ok === false && (await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [neufs[9]])).rows[0].r.ok, "de nouveaux codes remplacent les anciens");
+  await db.query("update profils set actif = false where user_id = $1", [A.admin2]);
+  ok((await sous(A.admin2, "aal1", "select utiliser_code_secours($1) r", [neufs[1]])).code === "42501", "un compte désactivé n'a rien à débloquer");
+  await db.query("update profils set actif = true where user_id = $1", [A.admin2]);
+  // L'éditeur, sans organisation : ses codes sont son premier secours.
+  await facteur(editeur, true);
+  await regler("passé");
+  const ce = (await sous(editeur, "aal2", "select creer_codes_secours() c")).rows[0].c;
+  ok((await sous(editeur, "aal1", "select utiliser_code_secours($1) r", [ce[0]])).rows[0].r.ok && (await un("select count(*)::int n from journal where action = 'code_secours_utilise' and cible = $1 and organisation_id is null", [editeur])).n === 1, "l'éditeur se débloque avec ses propres codes, au journal aussi");
+  await regler("éteint");
+}
+
+// ---- Rétabli par une autre personne -------------------------------------------------------------------------------------------------------
+console.log("== Téléphone perdu, rétabli par une autre personne ==");
+{
+  const GESTE = "select retirer_second_facteur($1) r";
+  const essai = async (par, cible, niveau = "aal1") => {
+    await facteur(cible, true);
+    await db.query("insert into second_facteur_codes (user_id, empreinte) values ($1, '\\x00')", [cible]);
+    await db.query("insert into auth.sessions (user_id) values ($1)", [cible]);
+    await vider();
+    const r = await sous(par, niveau, GESTE, [cible]);
+    const reste = (await un("select (select count(*) from auth.mfa_factors where user_id = $1)::int f, (select count(*) from second_facteur_codes where user_id = $1)::int c, (select count(*) from auth.sessions where user_id = $1)::int s", [cible]));
+    const sortie = { r, retire: r.ok && r.rows[0].r === true && reste.f + reste.c + reste.s === 0, intact: reste.f === 1 && reste.c === 1 && reste.s === 1, j: await journal(), a: await alertes() };
+    await facteur(cible, false);
+    await db.query("delete from second_facteur_codes where user_id = $1", [cible]);
+    await db.query("delete from auth.sessions where user_id = $1", [cible]);
+    return sortie;
+  };
+  const PERMIS = [["une autre administratrice de l'organisation", A.admin2, A.admin], ["une administratrice, pour un employé", A.admin, A.employe], ["l'éditeur, pour une administratrice", editeur, A.admin], ["un autre compte éditeur", editeur2, editeur]];
+  for (const [nom, par, cible] of PERMIS) {
+    const x = await essai(par, cible);
+    ok(x.retire && x.j.length === 1 && x.j[0].a === "second_facteur_retire" && x.j[0].par === par && x.j[0].cible === cible, `${nom} : facteur, codes et sessions effacés, une ligne au journal`);
+    if (cible !== editeur) ok(x.a.length && !x.a.some((y) => y.u === par) && x.a.some((y) => y.u === (cible === A.employe ? A.admin2 : cible)) && x.a.every((y) => /retiré|removed/.test(y.titre) && !PERSONNEL.test([y.titre, y.corps, y.titre_push, y.corps_push].join(" "))), `${nom} : l'administration et l'éditeur sont prévenus, sans nom ni adresse, pas la personne qui agit`);
+  }
+  const REFUSES = [["soi-même", A.admin, A.admin], ["un employé", A.employe, A.admin], ["un accès partenaire", A.partenaire, A.employe], ["une administratrice d'une autre organisation", B.admin, A.admin], ["une administratrice, pour l'éditeur", A.admin, editeur], ["l'éditeur, pour un employé d'un client", editeur, A.employe], ["un compte désactivé", A.desactive, A.admin]];
+  for (const [nom, par, cible] of REFUSES) {
+    const x = await essai(par, cible);
+    ok(x.r.code === "42501" && x.intact && !x.j.length && !x.a.length, `${nom} : refusé, rien ne bouge`);
+  }
+  // L'éditeur rattaché à l'organisation : son administration ne le touche pas.
+  await db.query("update profils set organisation_id = $2, super_admin = true where user_id = $1", [editeur2, A.org]);
+  ok((await essai(A.admin, editeur2)).r.code === "42501", "un compte éditeur qui administre l'organisation : refusé à ses collègues");
+  ok((await essai(editeur2, A.employe)).retire, "un éditeur qui administre l'organisation agit dans la sienne comme une administratrice");
+  await db.query("update profils set organisation_id = $1, super_admin = false where user_id = $2", [A.org, editeur2]);
+  await facteur(A.admin2, true);
+  ok((await essai(A.admin2, A.admin, "aal1")).r.code === "42501", "une administratrice qui a un facteur mais n'a pas saisi son code : refusé");
+  ok((await essai(A.admin2, A.admin, "aal2")).retire, "son code saisi : accepté (témoin)");
+  await facteur(A.admin2, false);
+  ok((await sous(A.admin2, "aal1", GESTE, [A.admin])).rows[0].r === false, "sans facteur à retirer : dit non, sans ligne au journal");
+}
+
+// ---- Réglages et vue d'équipe -------------------------------------------------------------------------------------------------------------
+console.log("== Réglages ==");
+{
+  const R = "select regler_second_facteur($1, $2, $3) le";
+  ok(/facteur_requis/.test((await sous(A.admin, "aal1", R, [A.org, true, 14])).err || ""), "exiger sans avoir soi-même un second facteur : refusé");
+  const collegue = await atteint(A.admin2, "aal1");
+  await facteur(A.admin, true);
+  ok((await sous(A.admin, "aal1", R, [A.org, true, 14])).code === "42501", "exiger sans avoir saisi son code : refusé");
+  await vider();
+  const r = await sous(A.admin, "aal2", R, [A.org, true, 14]);
+  const jours = (new Date(r.rows[0].le) - Date.now()) / 864e5;
+  ok(jours > 13.9 && jours < 14.1 && (await journal()).some((x) => x.a === "second_facteur_exige" && x.o === A.org), "exigé dans quatorze jours, au journal");
+  ok((await atteint(A.admin2, "aal1")) === collegue && !(await ferme(A.admin2, collegue)), "pendant le délai, une administratrice sans facteur travaille");
+  for (const n of [0, 91, null]) ok(!(await sous(A.admin, "aal2", R, [A.org, true, n])).ok, `délai ${n} : refusé (un délai de grâce est toujours laissé)`);
+  ok((await sous(A.admin, "aal2", R, [A.org, true, 30])).ok && (await un("select count(*)::int n from second_facteur_exigences")).n === 1, "changer le délai remplace la date");
+  for (const [nom, u, org] of [["l'organisation d'une autre", A.admin, B.org], ["le réglage de l'éditeur", A.admin, null], ["un employé", A.employe, A.org], ["une administratrice d'une autre organisation", B.admin, A.org]]) ok((await sous(u, "aal2", R, [org, false, 14])).code === "42501", `régler, ${nom} : refusé`);
+  await facteur(editeur, true);
+  ok((await sous(editeur, "aal2", R, [null, true, 7])).ok && (await sous(editeur, "aal2", R, [B.org, true, 7])).ok, "l'éditeur règle ses comptes et ceux d'un client");
+  const e = (await sous(A.admin, "aal2", "select second_facteur_equipe($1) e", [A.org])).rows[0].e;
+  ok(e.exige_le && e.comptes.length === 5 && e.comptes.find((c) => c.moi).actif === true && !e.comptes.some((c) => c.user_id === A.desactive), `l'administration voit son équipe active et qui a activé (${e.comptes.length} comptes)`);
+  const vueEd = (await sous(editeur, "aal2", "select second_facteur_equipe($1) e", [A.org])).rows[0].e;
+  ok(vueEd.comptes.length === 2 && vueEd.comptes.every((c) => c.admin), "l'éditeur ne voit d'un client que ses administrateurs");
+  for (const u of [A.employe, A.partenaire, B.admin]) ok((await sous(u, "aal1", "select second_facteur_equipe($1)", [A.org])).code === "42501", "la vue d'équipe est refusée aux autres comptes");
+  ok((await sous(A.admin, "aal2", R, [A.org, false, 14])).ok && (await sous(editeur, "aal2", R, [null, false, 14])).ok && (await sous(editeur, "aal2", R, [B.org, false, 14])).ok && (await un("select count(*)::int n from second_facteur_exigences")).n === 0, "éteindre efface la date");
+  // Une exigence dépassée n'empêche pas d'éteindre : qui a son facteur le peut toujours, et qui ne l'a pas peut toujours l'activer.
+  await regler("passé");
+  ok((await sous(A.admin, "aal2", R, [A.org, false, 14])).ok, "éteindre après la date : possible avec son code");
+  await regler("éteint");
+  await facteur(A.admin, false);
+  await facteur(editeur, false);
+}
+
+// ---- Le contrôle se contrôle --------------------------------------------------------------------------------------------------------------
+console.log("== Mutations ==");
+{
+  // L'équipe a changé pendant les essais (un compte éditeur rattaché) : les témoins se relèvent de nouveau, réglages éteints et sans facteur.
+  for (const [nom, u] of Object.entries(COMPTES)) temoins[nom] = await atteint(u, "aal1");
+  ok((await matrice({ compter: true })) === 0 && !(await ferme(A.admin, temoins["administratrice"])), "la matrice est juste avant toute mutation (témoin)");
+  const muter = async (titre, fn, ancre, par) => {
+    const def = (await un("select pg_get_functiondef(to_regprocedure($1)) d", [fn])).d;
+    if (!def.includes(ancre)) return ok(false, `${titre} : ancre introuvable`);
+    await db.exec(def.replace(ancre, par));
+    const n = await matrice({ compter: true });
+    await db.exec(def);
+    ok(n > 0, `${titre} : la matrice rougit (${n} écarts)`);
+  };
+  await muter("sans la condition aal2", "session_admise()", "niveau_session() = 'aal2'", "true");
+  await muter("une exigence dépassée ignorée", "session_admise()", "return not exists", "return true or not exists");
+  await muter("un compte ordinaire concerné par erreur", "second_facteur_date(uuid)", "and p.super_admin", "");
+  for (const fn of ["est_plateforme()", "est_super_admin()", "mon_organisation()", "partenaire_acces_de(uuid)"]) await muter(`${fn} sans la condition`, fn, " and session_admise()", "");
+  await db.exec('drop policy "session admise" on membres');
+  ok((await matrice({ compter: true })) > 0, "une politique « session admise » en moins : la matrice rougit");
+}
+
+console.log(echecs ? `\n${echecs} ECHEC(S)` : "\nTout est vert.");
+process.exit(echecs ? 1 : 0);

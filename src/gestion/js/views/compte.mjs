@@ -3,7 +3,8 @@
 // passe après un lien d'invitation ou de mot de passe oublié, et « Mot de passe oublié » depuis la connexion.
 import { etat, choisirLangue, roleActif } from "../etat.mjs";
 import { h, champ, modal, toast, confirmer, saisie } from "../ui.mjs";
-import { erreurMotDePasse } from "../compte-calc.mjs";
+import { erreurMotDePasse, robustesse, LONGUEUR_MIN_MOT_DE_PASSE } from "../compte-calc.mjs";
+import { sectionSecondFacteur } from "./second-facteur.mjs";
 import { tr, LANGUES, langueActive } from "../i18n.mjs";
 
 const reel = () => etat.store.mode === "supabase";
@@ -11,10 +12,18 @@ const reel = () => etat.store.mode === "supabase";
 // Deux champs (nouveau et confirmation), plus l'actuel quand on le change depuis le menu. `apres` reçoit le nouveau mot de passe enregistré.
 function formulaireMotDePasse({ demanderActuel, libelle, apres }) {
   const actuel = demanderActuel ? h("input", { id: "mdp-actuel", type: "password", required: true, autocomplete: "current-password" }) : null;
-  const nouveau = h("input", { id: "mdp-nouveau", type: "password", required: true, autocomplete: "new-password", minlength: 8 });
+  const nouveau = h("input", { id: "mdp-nouveau", type: "password", required: true, autocomplete: "new-password", minlength: LONGUEUR_MIN_MOT_DE_PASSE, oninput: () => montrerRobustesse() });
   const confirmation = h("input", { id: "mdp-confirmation", type: "password", required: true, autocomplete: "new-password" });
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const bouton = h("button", { class: "principal", type: "submit" }, libelle);
+  // La robustesse se dit en mots et en barre, pendant la saisie. Elle conseille, seule la longueur refuse.
+  const barre = h("meter", { min: 0, max: 4, low: 2, high: 3, optimum: 4, style: "width:100%;height:10px", "aria-hidden": "true" });
+  const mots = h("p", { class: "aide", role: "status" }, tr("Douze caractères au moins. Quatre mots sans lien entre eux font un bon mot de passe."));
+  const montrerRobustesse = () => {
+    const r = robustesse(nouveau.value, etat.session && etat.session.email);
+    barre.value = r.niveau;
+    mots.textContent = tr(r.texte);
+  };
   return h(
     "form",
     {
@@ -36,7 +45,8 @@ function formulaireMotDePasse({ demanderActuel, libelle, apres }) {
       },
     },
     actuel ? champ(tr("Mot de passe actuel"), actuel) : null,
-    champ(tr("Nouveau mot de passe"), nouveau, tr("Au moins 8 caractères.")),
+    champ(tr("Nouveau mot de passe"), nouveau),
+    h("div", { class: "champ" }, barre, mots),
     champ(tr("Le même, une seconde fois"), confirmation),
     erreur,
     h("div", { class: "actions" }, bouton)
@@ -85,6 +95,7 @@ export function ouvrirCompte({ deconnecter, apresLangue } = {}) {
       reel()
         ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), deconnecterPartout()) }, tr("Déconnecter tous mes appareils")), deconnecter ? h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), deconnecter()) }, tr("Se déconnecter")) : null)
         : h("p", { class: "aide" }, tr("En démonstration, le mot de passe et les appareils ne se gèrent pas.")),
+      sectionSecondFacteur(() => fermer()),
       h("h3", null, tr("Téléphone perdu ou volé")),
       h(
         "ol",

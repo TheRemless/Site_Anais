@@ -45,7 +45,7 @@ async function instantane() {
   for (const code of [...Object.keys(compte.ERREURS_INVITATION), "inconnu"]) note(`compte.erreur.${code}`, i18n.tr(compte.messageInvitation(code, org)));
   for (const langue of ["fr", "en"]) for (const type of ["invite", "recovery"]) for (const nom of ["", "Mook"]) note(`compte.lien.${langue}.${type}.${nom}`, compte.messageLien({ lien: "https://example.com/l", langue, type, nom }));
   note("compte.lien.sans_langue", compte.messageLien({ lien: "https://example.com/l", langue: "", type: "invite" }));
-  note("compte.motdepasse", [compte.erreurMotDePasse("court", "court"), compte.erreurMotDePasse(" espaces ", " espaces "), compte.erreurMotDePasse("assez long", "autre long")]);
+  note("compte.motdepasse", [compte.erreurMotDePasse("court", "court"), compte.erreurMotDePasse(" des espaces ", " des espaces "), compte.erreurMotDePasse("bien assez long", "un autre assez long")]);
 
   // Demande de prix et d'horaires (réponse simulée de la démonstration), dans les deux langues du client.
   for (const langue of ["fr", "en"]) {
