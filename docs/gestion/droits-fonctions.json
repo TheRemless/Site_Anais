@@ -1,0 +1,719 @@
+{
+ "lire": "Rôles qui peuvent exécuter chaque fonction security definer de public, toutes migrations jouées. Contrôle : verif-droits-fonctions.mjs (R420-T1). Un changement se relit.",
+ "fonctions": {
+  "a_permission(uuid,text)": [
+   "authenticated"
+  ],
+  "abonner_rappels(text,text,text)": [
+   "authenticated"
+  ],
+  "admin_de(uuid)": [
+   "authenticated"
+  ],
+  "agent_brouillon_parti(uuid)": [
+   "authenticated"
+  ],
+  "agent_carte_envoyee(uuid)": [
+   "authenticated"
+  ],
+  "agent_ma_conversation(uuid)": [
+   "authenticated"
+  ],
+  "agent_membre_de(uuid,uuid)": [
+   "authenticated"
+  ],
+  "agent_voit_equipe(uuid)": [
+   "authenticated"
+  ],
+  "agent_whatsapp_lisible()": [
+   "authenticated"
+  ],
+  "analyse_faits(uuid,date,date,date,text[])": [
+   "authenticated"
+  ],
+  "annuler_facture_fiduciaire(uuid,date,text)": [
+   "authenticated"
+  ],
+  "annuler_import(uuid,boolean)": [
+   "authenticated"
+  ],
+  "archiver_document()": [
+   "authenticated"
+  ],
+  "archiver_dossier()": [
+   "authenticated"
+  ],
+  "archiver_nets_document()": [],
+  "archiver_notifications(uuid[])": [
+   "authenticated"
+  ],
+  "archiver_reglages()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "arreter_agent_reponse(uuid)": [
+   "authenticated"
+  ],
+  "assistant_budget_etat()": [
+   "authenticated"
+  ],
+  "assistant_cout_depuis(timestamp with time zone)": [],
+  "assistant_signaler_fin(uuid,uuid,text)": [
+   "service_role"
+  ],
+  "banque_a_la_banque()": [],
+  "banque_apprendre(banque_mouvements,jsonb)": [],
+  "banque_budget(uuid,timestamp with time zone)": [
+   "service_role"
+  ],
+  "banque_calcul_du_geste(text)": [],
+  "banque_categorie_enregistrer(jsonb)": [
+   "authenticated"
+  ],
+  "banque_categories_depart(uuid)": [],
+  "banque_cible_visible(uuid,text,uuid)": [],
+  "banque_classer(uuid,jsonb)": [
+   "authenticated"
+  ],
+  "banque_compte_enregistrer(jsonb)": [
+   "authenticated"
+  ],
+  "banque_contrepartie_oublier(uuid)": [
+   "authenticated"
+  ],
+  "banque_contreparties_cachees()": [],
+  "banque_contreparties_masquees()": [
+   "authenticated"
+  ],
+  "banque_depense_annuler(uuid)": [
+   "authenticated"
+  ],
+  "banque_depense_enregistrer(jsonb)": [
+   "authenticated"
+  ],
+  "banque_depense_interdite(uuid)": [],
+  "banque_depenses_cachees()": [],
+  "banque_depenses_masquees()": [
+   "authenticated"
+  ],
+  "banque_depenses_mois(uuid,date,date)": [
+   "authenticated"
+  ],
+  "banque_ignorer(uuid,text)": [
+   "authenticated"
+  ],
+  "banque_import_annuler(uuid)": [
+   "authenticated"
+  ],
+  "banque_import_annuler_interne(uuid,uuid)": [],
+  "banque_import_remplacer(uuid,uuid)": [
+   "authenticated"
+  ],
+  "banque_ligne_interdite(uuid)": [],
+  "banque_masques_liste()": [
+   "authenticated"
+  ],
+  "banque_mouvement_recalculer(uuid)": [],
+  "banque_mouvements_caches()": [],
+  "banque_mouvements_import(uuid)": [
+   "authenticated"
+  ],
+  "banque_mouvements_masques()": [
+   "authenticated"
+  ],
+  "banque_peut(uuid,text)": [
+   "authenticated",
+   "service_role"
+  ],
+  "banque_piece_masquee(text)": [
+   "authenticated"
+  ],
+  "banque_rapprochements_import(uuid)": [
+   "authenticated"
+  ],
+  "banque_refuser(uuid[])": [
+   "authenticated"
+  ],
+  "banque_repondre(uuid,text)": [
+   "authenticated"
+  ],
+  "banque_rouvrir(uuid)": [
+   "authenticated"
+  ],
+  "banque_salaire_directs(uuid)": [],
+  "banque_salaire_mouvements(uuid)": [],
+  "banque_salaires_garde_contrepartie()": [],
+  "banque_salaires_garde_depense()": [],
+  "banque_salaires_garde_mouvement()": [],
+  "banque_salaires_garde_question()": [],
+  "banque_salaires_garde_rapprochement()": [],
+  "banque_valider(uuid[])": [
+   "authenticated"
+  ],
+  "banque_valider_ligne(banque_rapprochements)": [],
+  "banque_voit_salaires_comptes()": [],
+  "banque_voit_tous_salaires()": [],
+  "calculer_nets_reservation(uuid,boolean,boolean)": [],
+  "champs_import(uuid,text,jsonb)": [],
+  "client_a_reprendre(uuid)": [
+   "authenticated"
+  ],
+  "clients_lies()": [
+   "authenticated"
+  ],
+  "clients_plateforme()": [
+   "authenticated"
+  ],
+  "cocher_mise_en_route(text,uuid,boolean)": [
+   "authenticated"
+  ],
+  "commencer_import(uuid,text,text,text,integer)": [
+   "authenticated"
+  ],
+  "controler_apporteur_dossier()": [
+   "authenticated"
+  ],
+  "controler_client_dossier()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "controler_dossier_lie()": [
+   "authenticated"
+  ],
+  "controler_marques_site()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "controler_membre()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "controler_option_prestation()": [],
+  "controler_partage_clients()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "controler_preference_notification()": [],
+  "controler_sections_bandeau()": [],
+  "controler_service_avec_options()": [],
+  "controler_service_sur_place()": [],
+  "controler_site()": [],
+  "creer_organisation(text,text,text,text)": [
+   "authenticated"
+  ],
+  "creer_profil()": [
+   "authenticated"
+  ],
+  "definir_ma_langue(text)": [
+   "authenticated"
+  ],
+  "definir_rappel_h1(boolean)": [
+   "authenticated"
+  ],
+  "demande_essai_suivre()": [],
+  "demande_site_delier(uuid)": [
+   "authenticated"
+  ],
+  "demande_site_relier(uuid,uuid)": [
+   "authenticated"
+  ],
+  "demandes_site_une_fois()": [],
+  "deposer_demande_essai(jsonb,text,uuid)": [
+   "service_role"
+  ],
+  "documents_supprimes(uuid)": [
+   "authenticated"
+  ],
+  "doublons_clients_partages()": [
+   "authenticated"
+  ],
+  "ecrire_devise_document()": [],
+  "emettre_facture_fiduciaire(uuid,date,text)": [
+   "authenticated"
+  ],
+  "envoyer_releves_fiduciaire(uuid[],date)": [
+   "authenticated"
+  ],
+  "equipe_de(uuid)": [
+   "authenticated"
+  ],
+  "essai_config()": [
+   "service_role"
+  ],
+  "essai_poser_turnstile(text,text)": [
+   "authenticated"
+  ],
+  "essai_reglages_dater()": [],
+  "essai_turnstile()": [
+   "service_role"
+  ],
+  "est_membre(uuid)": [
+   "authenticated"
+  ],
+  "est_plateforme()": [
+   "authenticated"
+  ],
+  "est_super_admin()": [
+   "authenticated"
+  ],
+  "etat_mise_en_route(uuid)": [
+   "authenticated"
+  ],
+  "exiger_droit_import(uuid,text,text)": [],
+  "fiche_liee(regclass,uuid,regclass[])": [],
+  "fiduciaire_a_preparer()": [
+   "authenticated"
+  ],
+  "fiduciaire_calcul(uuid)": [
+   "authenticated"
+  ],
+  "fiduciaire_cible(uuid)": [],
+  "fiduciaire_concernee(uuid)": [],
+  "fiduciaire_depuis(uuid)": [],
+  "fiduciaire_emetteur(uuid)": [],
+  "fiduciaire_libelle(uuid)": [],
+  "fiduciaire_organisation()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "fiduciaire_prochain_numero(text,date,text)": [],
+  "fiduciaire_reglages(uuid)": [],
+  "fiduciaire_releve_lignes(uuid,date)": [
+   "authenticated"
+  ],
+  "fiduciaire_releve_partenaire(uuid,text,date)": [],
+  "fiduciaire_releve_voit(uuid)": [
+   "authenticated"
+  ],
+  "fiduciaire_voit(uuid,uuid)": [
+   "authenticated"
+  ],
+  "fixer_prochain_numero(uuid,integer,integer)": [
+   "authenticated"
+  ],
+  "fusionner_clients(uuid,uuid)": [
+   "authenticated"
+  ],
+  "fusionner_nets_reservation()": [],
+  "garder_agent_brouillon(uuid,uuid,text,integer,bigint)": [
+   "authenticated"
+  ],
+  "garder_entite_client()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "importer_clients(uuid,uuid,jsonb)": [
+   "authenticated"
+  ],
+  "importer_partenaires(uuid,uuid,jsonb)": [
+   "authenticated"
+  ],
+  "importer_tarifs(uuid,uuid,jsonb)": [
+   "authenticated"
+  ],
+  "installer_entreprise(uuid,text,text,jsonb,jsonb,jsonb)": [
+   "authenticated"
+  ],
+  "jour_organisation(uuid)": [
+   "authenticated",
+   "service_role"
+  ],
+  "journaliser()": [
+   "authenticated"
+  ],
+  "journaliser_agent_memoire()": [],
+  "journaliser_nets_reservation()": [],
+  "journaux_archiver()": [],
+  "ligne_deja_importee(uuid,text,text,uuid)": [],
+  "ligne_deja_recue(uuid,integer)": [],
+  "lire_prochain_numero(uuid,integer)": [
+   "authenticated"
+  ],
+  "lit_demandes_site(uuid)": [
+   "authenticated"
+  ],
+  "maj_resume()": [
+   "authenticated"
+  ],
+  "marquer_envoyee_fiduciaire(uuid[],date)": [
+   "authenticated"
+  ],
+  "marquer_notifications_lues(uuid[])": [
+   "authenticated"
+  ],
+  "marquer_notifications_lues_groupe(text)": [
+   "authenticated"
+  ],
+  "memoire_ajouter(uuid,text,uuid)": [
+   "authenticated"
+  ],
+  "memoire_client_visible(uuid)": [],
+  "memoire_controler(uuid,uuid,text,uuid)": [],
+  "memoire_modifier(uuid,text)": [
+   "authenticated"
+  ],
+  "memoire_oublier(uuid)": [
+   "authenticated"
+  ],
+  "memoire_pour_assistant(uuid[],uuid[],boolean)": [
+   "authenticated"
+  ],
+  "memoire_retenir(uuid,text,uuid,uuid)": [
+   "authenticated"
+  ],
+  "memoire_supprimer(uuid)": [
+   "authenticated"
+  ],
+  "memoriser_correspondance(uuid,text,jsonb)": [
+   "authenticated"
+  ],
+  "mise_en_route_calcul(uuid)": [],
+  "mise_en_route_whatsapp(uuid)": [],
+  "mon_organisation()": [
+   "authenticated"
+  ],
+  "net_catalogue_ligne(text,text,boolean)": [],
+  "net_reservation_calcule(reservations)": [],
+  "nettoyer_reference(jsonb,text,text,text)": [],
+  "noter_essai(text)": [
+   "service_role"
+  ],
+  "noter_telechargement_releve_fiduciaire(uuid)": [
+   "authenticated"
+  ],
+  "notification_canal_actif(uuid,uuid,uuid,text,text)": [],
+  "notification_encore_due(uuid,uuid,uuid[],text)": [
+   "authenticated"
+  ],
+  "notification_fin_silence(uuid,uuid,timestamp with time zone,text)": [],
+  "notification_permet(uuid,uuid,text)": [],
+  "notification_toujours_due(uuid,uuid,uuid,uuid[],text)": [],
+  "notifications_a_distribuer(integer)": [
+   "service_role"
+  ],
+  "notifications_distribuees(jsonb)": [
+   "service_role"
+  ],
+  "notifications_reveiller()": [],
+  "notifier(uuid,text,jsonb,jsonb,text,text)": [
+   "service_role"
+  ],
+  "notifier_sans_echec(uuid,text,jsonb,jsonb,text,text)": [
+   "service_role"
+  ],
+  "option_active(uuid,text)": [
+   "authenticated",
+   "service_role"
+  ],
+  "option_assistant_memoire()": [],
+  "organisation_de(uuid)": [
+   "authenticated"
+  ],
+  "organisation_editrice()": [
+   "service_role"
+  ],
+  "organisation_neuve(uuid)": [],
+  "organisation_visible(uuid)": [],
+  "oublier_apprentissages_conversation()": [],
+  "ouvrir_lot_import(uuid,text,uuid,jsonb)": [],
+  "paie_annuler(uuid,text)": [
+   "authenticated"
+  ],
+  "paie_emettre(jsonb)": [
+   "authenticated"
+  ],
+  "paie_reglages_garder()": [],
+  "partage_clients_permis(uuid,uuid)": [
+   "authenticated"
+  ],
+  "partage_reciproque(uuid,uuid)": [
+   "authenticated"
+  ],
+  "partenaire_acces_actuel()": [],
+  "partenaire_acces_de(uuid)": [],
+  "partenaire_courses()": [
+   "authenticated"
+  ],
+  "partenaire_courses_de(uuid)": [],
+  "partenaire_mon_acces()": [
+   "authenticated"
+  ],
+  "partenaire_notif_courses(uuid)": [
+   "service_role"
+  ],
+  "partenaire_notifs_changements(interval)": [
+   "service_role"
+  ],
+  "partenaire_saisir_commission(uuid,numeric)": [
+   "authenticated"
+  ],
+  "permissions_dans(uuid)": [
+   "authenticated"
+  ],
+  "plus_grand_numero_ref(uuid,integer)": [],
+  "preparer_releve_fiduciaire(uuid,text,date)": [
+   "authenticated"
+  ],
+  "prochain_numero_ref(uuid,integer,integer)": [
+   "authenticated"
+  ],
+  "proteger_client_corbeille()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "proteger_options_organisation()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "proteger_profil()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "publie_sur_le_site(uuid)": [
+   "authenticated"
+  ],
+  "purger_agent_apprentissages()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "purger_agent_memoire_journal()": [],
+  "purger_assistant_journal()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "purger_assistant_retouches()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "purger_champ(uuid)": [
+   "authenticated"
+  ],
+  "purger_demandes_essai()": [
+   "service_role"
+  ],
+  "purger_journal_memoire()": [],
+  "purger_notifications()": [
+   "service_role"
+  ],
+  "purger_rappels_h1()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "purger_rappels_suivi()": [
+   "anon",
+   "authenticated",
+   "service_role"
+  ],
+  "purger_whatsapp(uuid)": [
+   "service_role"
+  ],
+  "purger_whatsapp_propositions(uuid)": [
+   "service_role"
+  ],
+  "recalculer_dossier(uuid)": [],
+  "recalculer_dossier_annule()": [],
+  "recalculer_dossier_service()": [],
+  "reessayer_agent_reponse(uuid,uuid)": [
+   "authenticated"
+  ],
+  "refuser_membre_partenaire()": [],
+  "regler_option_organisation(uuid,text,boolean)": [
+   "authenticated"
+  ],
+  "regler_plafond_assistant(numeric,smallint)": [
+   "authenticated"
+  ],
+  "regler_plateforme(text,jsonb)": [
+   "authenticated"
+  ],
+  "remise_reservation(uuid)": [],
+  "remplir_nets_reservation()": [],
+  "restaurer_document(uuid)": [
+   "authenticated"
+  ],
+  "restaurer_dossier(uuid)": [
+   "authenticated"
+  ],
+  "restaurer_lignes(text,jsonb)": [],
+  "retirer_envoi_releve_fiduciaire(uuid)": [
+   "authenticated"
+  ],
+  "retirer_option_supprimee()": [],
+  "sauvegarde_etat()": [
+   "authenticated"
+  ],
+  "sauvegarde_noter(boolean,integer,text,text)": [],
+  "sauvegarde_schema()": [],
+  "sauvegarde_table(text,text)": [],
+  "sauvegarde_tables()": [],
+  "signaler_presence()": [
+   "authenticated"
+  ],
+  "site_de_l_origine(text)": [
+   "service_role"
+  ],
+  "site_effacer_cle()": [],
+  "site_par_id(uuid)": [
+   "service_role"
+  ],
+  "site_poser_turnstile(uuid,text)": [
+   "authenticated"
+  ],
+  "site_turnstile(uuid)": [
+   "service_role"
+  ],
+  "suivre_nets_options_document()": [],
+  "tableau_analytique(uuid,date,date,date)": [
+   "authenticated"
+  ],
+  "taches_whatsapp_lien()": [],
+  "terminer_import(uuid)": [
+   "authenticated"
+  ],
+  "valider_cartes_ameliorations_envoyees()": [],
+  "verifier_acces_partenaire()": [],
+  "voit_tout(uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_admin(uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_ajouter_avis_type(uuid,jsonb)": [
+   "service_role"
+  ],
+  "whatsapp_apercu(uuid)": [],
+  "whatsapp_apercu_message()": [],
+  "whatsapp_attribuer(uuid,uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_brouillons_suivre_proposition()": [],
+  "whatsapp_confirmer_envoi(uuid,boolean)": [
+   "authenticated"
+  ],
+  "whatsapp_desarchiver_au_message()": [],
+  "whatsapp_ecrit(uuid,uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_equipe()": [
+   "authenticated"
+  ],
+  "whatsapp_etape_outil()": [],
+  "whatsapp_etat_reception()": [
+   "authenticated"
+  ],
+  "whatsapp_garder_brouillon(uuid,uuid,text,uuid,bigint)": [
+   "authenticated"
+  ],
+  "whatsapp_lit(uuid,uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_lit_chemin(text)": [
+   "authenticated"
+  ],
+  "whatsapp_lit_pour(uuid,uuid)": [],
+  "whatsapp_marquer(uuid,text,boolean)": [
+   "authenticated"
+  ],
+  "whatsapp_nom_insertion()": [],
+  "whatsapp_nom_manuel()": [],
+  "whatsapp_notes_poser()": [],
+  "whatsapp_nuit_motif(uuid,timestamp with time zone)": [
+   "service_role"
+  ],
+  "whatsapp_nuit_resultat(uuid,text,text,text)": [
+   "service_role"
+  ],
+  "whatsapp_numero_partenaire(uuid,text)": [],
+  "whatsapp_partenaires_parmi(text[])": [
+   "authenticated"
+  ],
+  "whatsapp_peut(uuid,text)": [
+   "authenticated"
+  ],
+  "whatsapp_peut_dans(uuid,uuid,text)": [
+   "authenticated"
+  ],
+  "whatsapp_peut_ecrire(uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_pret_outil()": [],
+  "whatsapp_proposition_traitee()": [
+   "authenticated"
+  ],
+  "whatsapp_proteger_classement()": [],
+  "whatsapp_ranger(uuid,text,text,jsonb)": [
+   "service_role"
+  ],
+  "whatsapp_ranger_envoi(uuid,text,jsonb,uuid)": [
+   "service_role"
+  ],
+  "whatsapp_ranger_envoi(uuid,text,jsonb,uuid,uuid,uuid)": [
+   "service_role"
+  ],
+  "whatsapp_ranger_voucher(uuid,uuid,text,jsonb)": [
+   "service_role"
+  ],
+  "whatsapp_rattacher(uuid,uuid)": [
+   "service_role"
+  ],
+  "whatsapp_recalculer_dernier(uuid)": [
+   "service_role"
+  ],
+  "whatsapp_reclasser()": [
+   "authenticated"
+  ],
+  "whatsapp_regle(uuid,uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_regler_nuit(uuid,boolean,text,time without time zone,time without time zone,timestamp with time zone)": [
+   "authenticated"
+  ],
+  "whatsapp_relancer_evenements()": [
+   "authenticated"
+  ],
+  "whatsapp_relier_apres_demande(uuid)": [
+   "authenticated"
+  ],
+  "whatsapp_reprendre_nuit(uuid)": [
+   "service_role"
+  ],
+  "whatsapp_reserver_evenement(text)": [
+   "service_role"
+  ],
+  "whatsapp_reserver_nuit(uuid)": [
+   "service_role"
+  ],
+  "whatsapp_retirer_envoi(uuid)": [
+   "service_role"
+  ],
+  "whatsapp_signaler(text,uuid,uuid,uuid,jsonb)": [],
+  "whatsapp_signaler_manque(uuid,timestamp with time zone)": [
+   "service_role"
+  ],
+  "whatsapp_signaler_message()": [],
+  "whatsapp_suivi_outil()": [
+   "authenticated"
+  ],
+  "whatsapp_trouver_client(uuid,text)": [
+   "service_role"
+  ],
+  "whatsapp_type_coherent()": [
+   "authenticated"
+  ],
+  "whatsapp_type_source()": []
+ }
+}
