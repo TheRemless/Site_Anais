@@ -140,13 +140,15 @@ test("réponse préparée d'office : le client créé après le tri rappelle aus
   assert.deepEqual([b.prises, b.places.length], [2, 0]);
 });
 
-test("réponse préparée, API muette : coupée avant 150 s, échec visible et place rendue", async () => {
-  const b = boite();
-  S.jouer(() => {});
-  const ms = await duree(async () => (await WA.preparerALaDemande(b, "c1")).tache);
-  assert.ok(ms < BORNE, `${ms} ms`);
-  assert.equal(b.tables.whatsapp_propositions[0].statut, "echec");
-  assert.equal(b.places.length, 0);
+test("réponse préparée, API muette (sans réponse, ou flux ouvert puis silencieux) : coupée, échec visible et place rendue", { timeout: 60_000 }, async () => {
+  for (const muet of [() => {}, flux("", { fin: false })]) {
+    const b = boite();
+    S.jouer(muet);
+    const ms = await duree(async () => (await WA.preparerALaDemande(b, "c1")).tache);
+    assert.ok(ms < BORNE, `${ms} ms`);
+    assert.equal(b.tables.whatsapp_propositions[0].statut, "echec");
+    assert.equal(b.places.length, 0);
+  }
 });
 
 // ---- Banque ------------------------------------------------------------------------------------------------------------------------
