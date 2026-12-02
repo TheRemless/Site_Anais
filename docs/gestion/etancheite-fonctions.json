@@ -1292,6 +1292,18 @@
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme) (migration 162)"
   },
+  "creer_entreprise": {
+   "appel": "with e as (select creer_entreprise('Essai', 'essai-g3', '{\"devise\": \"EUR\"}', '[{\"nom\": \"Administrateur\", \"portee\": \"toute\", \"permissions\": [], \"tous_droits\": true}]') id) select count(*) from entites, e where entites.id = e.id and entites.organisation_id = '{A.org}'",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "organisation prise sur mon_organisation(), jamais en paramètre : appelée par B, l'entreprise naît chez B, aucune chez A (migration 230)"
+  },
+  "invitations_en_attente": {
+   "appel": "select * from invitations_en_attente() where user_id = '{A.admin}'",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "comptes de l'organisation de l'appelant seulement, et seulement pour son administration : B ne voit aucun compte de A (migration 230)"
+  },
   "essai_poser_turnstile": {
    "appel": "select essai_poser_turnstile('0x4AAAAAAAsitesite', '0x4AAAAAAAsecretsecret')",
    "attendu": "refus",

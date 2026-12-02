@@ -30,25 +30,13 @@ const dateHeure = (iso) => {
 };
 const nomActivite = (id) => tr((activites().find((a) => a.id === id) || { nom: id }).nom);
 
-// Ouvre « Nouveau client » (views/admin.mjs, inchangé) puis remplit ses champs par leur identifiant. Rend false si le formulaire n'a pas
-// les champs attendus (admin.mjs modifié) : l'éditeur les remplit alors à la main, rien n'est perdu.
+// Ouvre « Nouveau client » (views/admin.mjs) préremplie par la demande (R398-09) : admin.mjs nettoie chaque valeur (contrôle, direction,
+// largeur nulle), la coupe, ignore un modèle ou une langue inconnus et la pose par .value. Rien ne part sans le clic de l'éditeur.
+// Rend true (compatibilité avec l'appel qui disait si tous les champs avaient été trouvés).
 export async function ouvrirNouveauClient(d, apres) {
   const { nouveauClientModal } = await import("./admin.mjs");
-  nouveauClientModal(apres);
-  const pre = preremplissage(d);
-  let tout = true;
-  for (const [id, v] of [["nc-organisation", pre.organisation], ["nc-modele", pre.modele], ["nc-nom", pre.nom], ["nc-email", pre.email], ["nc-langue", pre.langue]]) {
-    const el = document.getElementById(id);
-    if (!el) {
-      tout = false;
-      continue;
-    }
-    if (!v) continue;
-    el.value = v;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-  return tout;
+  nouveauClientModal(apres, preremplissage(d));
+  return true;
 }
 
 function carte(d, rafraichir) {
