@@ -27,7 +27,9 @@ test("défaut 2 : l'adresse de l'écran ne porte jamais « compte=null »", asyn
   assert.equal(adresseBanque({ compteId: null, periode: "2026-11", onglet: "mouvements" }), "#/banque?mois=2026-11&vue=mouvements");
   assert.equal(adresseBanque({ compteId: "c-1", periode: "2026-11", onglet: "questions" }), "#/banque?compte=c-1&mois=2026-11&vue=questions");
   // Fermer « Comptes » après le premier compte : l'écran prend ce compte, l'adresse le dit.
-  assert.match(VUE, /ferme: \(\) => \(\(ecran\.compteId = ecran\.compteId \|\| premierCompte\(\)\), naviguer\(adresse\(\)\)\)/);
+  // (depuis le lot 2 : seulement si un compte a été ajouté, jamais par-dessus une explication commencée).
+  assert.match(VUE, /ferme: \(\) => \{[\s\S]{0,200}ecran\.compteId = ecran\.compteId \|\| premierCompte\(\);\s+if \(change && !\(ecran\.d && saisieEnCours\(\)\)\) naviguer\(adresse\(\)\);/);
+  assert.match(VUE, /change = true;\s+toast\(tr\("Compte ajouté"\)\)/);
 });
 
 test("défaut 3 : les dates AAAA-MM-JJ écrites par l'IA s'affichent au format de l'outil", async () => {
