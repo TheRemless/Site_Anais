@@ -67,6 +67,8 @@ await db.query("update profils set plateforme = true where user_id = $1", [edite
 // Le cas le plus ouvert : un éditeur qui administre aussi une organisation.
 const editeurAdmin = await compte("editeur-admin@logiciel.test");
 await db.query("update profils set plateforme = true, super_admin = true, organisation_id = $2 where user_id = $1", [editeurAdmin, A.org]);
+// Les droits de la migration 242, remis après un essai où le droit de table est rendu.
+const DROITS_ECRAN = "revoke update on profils from authenticated; grant update (nom, actif, super_admin, langue) on profils to authenticated";
 const profils = async () => JSON.stringify((await db.query("select user_id, email from profils order by user_id")).rows);
 const depart = await profils();
 
@@ -91,7 +93,7 @@ await db.exec("grant update on profils to authenticated");
 await matrice("Seconde barrière : le déclencheur seul (droit de table rendu pour l'essai)", true);
 for (const [nom, u] of [["administratrice", A.admin], ["éditeur et administrateur", editeurAdmin]])
   ok(/Adresse et identifiant/.test((await connecte(u, GESTES[0][1], [A.employe])).err || ""), `${nom} : le refus vient bien du déclencheur`);
-await db.exec(lire(M242));
+await db.exec(DROITS_ECRAN);
 
 console.log("== Les écritures voulues passent encore ==");
 {
@@ -125,7 +127,7 @@ for (const droit of ["droit de colonne", "déclencheur seul"]) {
   for (const [quoi, sql, p] of [["statut d'éditeur", "update profils set plateforme = true where user_id = $1", [A.employe]], ["organisation", "update profils set organisation_id = $2 where user_id = $1", [A.employe, B.org]]])
     ok((await connecte(A.admin, sql, p)).code === "42501", `${quoi} non modifiable (${droit})`);
 }
-await db.exec(lire(M242));
+await db.exec(DROITS_ECRAN);
 for (const champ of ["actif", "super_admin"]) ok(/Compte de l'éditeur/.test((await connecte(A.admin, `update profils set ${champ} = not ${champ} where user_id = $1`, [editeurAdmin])).err || ""), `compte éditeur : « ${champ} » non modifiable par l'administration d'une organisation`);
 ok((await connecte(editeurAdmin, "update profils set actif = actif, super_admin = false where user_id = $1", [editeurAdmin])).n === 1, "l'éditeur garde la main sur son propre compte");
 await db.query("update profils set super_admin = true where user_id = $1", [editeurAdmin]);
@@ -200,7 +202,7 @@ console.log("== Journal et alertes des comptes ==");
   ok(promo.a.every((x) => !PERSONNEL.test([x.titre, x.corps, x.titre_push, x.corps_push, JSON.stringify(x.donnees)].join(" "))), "aucun nom, adresse ni identifiant dans le texte");
   ok(promo.a.every((x) => !/corail/i.test(x.titre_push + x.corps_push)), "rien sur l'organisation à l'écran verrouillé");
   const retrait = await geste("update profils set super_admin = false where user_id = $1", [A.employe]);
-  ok(retrait.j.length === 1 && retrait.a.length === 0, "une administration retirée : une ligne au journal, pas d'alerte");
+  ok(retrait.j.length === 1, "une administration retirée : une ligne au journal (alertes : verif-profils-alertes.mjs)");
   for (const [mot, sens, titre] of [["désactivation", "false", /désactivé|deactivated/], ["réactivation", "true", /réactivé|reactivated/]]) {
     const x = await geste(`update profils set actif = ${sens} where user_id = $1`, [A.employe]);
     ok(x.j.length === 1 && x.j[0].d.actif.apres === (sens === "true") && qui(x.a) === attendus(admin2, editeur, editeurAdmin) && x.a.every((l) => titre.test(l.titre)), `${mot} d'un compte : journal et alertes`);

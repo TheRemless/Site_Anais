@@ -44,6 +44,8 @@ export const ERREURS_INVITATION = {
   organisation_invalide: N_("Donnez un nom à l'organisation du client."),
   organisation_impossible: N_("L'organisation n'a pas pu être créée. Le compte a été retiré : réessayez."),
   client_en_service: N_("Quelqu'un de ce client s'est déjà connecté : son administrateur règle la suite lui-même (« Mot de passe oublié » sur l'écran de connexion)."),
+  geste_simultane: N_("Un autre changement de compte est en cours. Réessayez dans un instant."),
+  suppression_impossible: N_("Le compte n'a pas été supprimé. Réessayez dans un moment."),
   compte_a_verifier: N_("Aucun lien n'a été créé : ce compte est à vérifier. Contactez l'éditeur de l'outil."),
   lien_impossible: N_("Le lien n'a pas pu être créé. Réessayez dans un moment."),
   indisponible: N_("La fonction d'invitation ne répond pas. Elle n'est peut-être pas encore installée (voir docs/gestion/mise-en-route.md)."),

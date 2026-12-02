@@ -46,6 +46,18 @@ export const langueDocuments = (r) => (["fr", "en"].includes(bloc(r, "documents"
 // La langue des mentions d'un document : la sienne s'il en a une, sinon celle de l'entreprise.
 export const langueDuDocument = (contenu, r) => (contenu && ["fr", "en"].includes(contenu.langue) ? contenu.langue : langueDocuments(r));
 export const civiliteImprimee = (r) => lu(r, "documents", "civilite") !== false;
+// Le numéro fiscal de l'entreprise imprimé sous l'adresse des devis, factures et avoirs (V-02) : réglage `documents.numero_fiscal`, coché
+// chez une entreprise neuve. Sans la clé (entreprise d'avant le lot V0, dont le numéro ne servait qu'aux fiches de salaire), rien ne s'imprime
+// tant que la case n'est pas cochée. Un document envoyé garde ce qui était imprimé le jour de son envoi : sa copie figée le dit seule.
+export const LIBELLE_FISCAL = { fr: "Numéro fiscal", en: "Tax number" };
+export function numeroFiscalImprime(reglages, contenu = null, enClient = false) {
+  const e = (reglages && reglages.emetteur) || {};
+  const numero = String(e.numero_fiscal || "").trim();
+  if (!numero || !((contenu && contenu.fige) || bloc(reglages, "documents").numero_fiscal === true)) return "";
+  const fr = String(e.numero_fiscal_libelle || "").trim();
+  const en = String(e.numero_fiscal_libelle_en || "").trim();
+  return `${enClient ? en || fr || LIBELLE_FISCAL.en : fr || LIBELLE_FISCAL.fr}: ${numero}`;
+}
 export const pickupEnviron = (r) => modeleDe(r) !== MODELE_TRANSFERTS && lu(r, "voucher", "pickup_environ") === true;
 export const bookingDirect = (r) => lu(r, "voucher", "booking_direct") === true;
 export const imageBookingDirect = (r) => String(lu(r, "voucher", "booking_image") || "");

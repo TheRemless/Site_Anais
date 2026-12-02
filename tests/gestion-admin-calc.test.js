@@ -175,6 +175,6 @@ test("R398-14 : annuler une invitation ne supprime jamais un compte qui s'est co
   assert.deepEqual(lireDemande({ action: "annuler_invitation", user_id: id }), { ok: true, action: "annuler_invitation", userId: id });
   assert.equal(lireDemande({ action: "annuler_invitation", user_id: "x" }).ok, false);
   const fonction = fs.readFileSync(new URL("../supabase/functions/invitation/index.ts", import.meta.url), "utf8");
-  assert.ok(fonction.indexOf("annulationPermise(u.user)") < fonction.indexOf("admin.auth.admin.deleteUser(lu.userId)"), "contrôle avant la suppression");
+  assert.ok(fonction.indexOf("annulationPermise(u.user)") < fonction.indexOf("await supprimerCompte({"), "contrôle avant la suppression");
   assert.match(admin, /action: "annuler_invitation"/);
 });
