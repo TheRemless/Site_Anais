@@ -34,6 +34,10 @@ export function plafondRetenu(ligne, secret) {
 // Où en est le mois : part dépensée (en %), alerte (seuil passé) et plafond atteint.
 export function etatBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT }) {
   const c = Math.max(0, Number(cout) || 0);
+  // R399-12 : un plafond réglé à 0 (migration 231 : l'IA de l'organisation arrêtée) est atteint, jamais lu comme 50 $. Un plafond absent
+  // garde le défaut d'avant.
+  if (plafond !== null && plafond !== undefined && plafond !== "" && Number(plafond) === 0)
+    return { cout: Math.round(c * 100) / 100, plafond: 0, seuil, pct: 100, alerte: true, atteint: true };
   const p = Number(plafond) > 0 ? Number(plafond) : PLAFOND_DEFAUT_USD;
   const pct = Math.floor((c / p) * 100);
   return { cout: Math.round(c * 100) / 100, plafond: p, seuil, pct, alerte: pct >= seuil, atteint: c >= p };

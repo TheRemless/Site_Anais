@@ -273,3 +273,10 @@ test("R399-11 : la passe des alertes n'est relancée qu'une fois par minute et p
   assert.equal((agent.match(/alerteAPropos\(optionAssistant\.organisation\)\) alerterEnFond\(\{\}\)/g) || []).length, 3);
   assert.match(agent, /if \(statut === "credit_epuise"\) alerterEnFond\(\{ credit_epuise: true \}\);/, "le crédit épuisé part toujours");
 });
+
+test("R399-12 : un plafond à 0 est atteint, jamais lu comme 50 $", async () => {
+  const { etatBudget, alertesBudget } = await import("../supabase/functions/assistant/budget.js");
+  assert.deepEqual(etatBudget({ cout: 0, plafond: 0 }), { cout: 0, plafond: 0, seuil: 80, pct: 100, alerte: true, atteint: true });
+  assert.equal(etatBudget({ cout: 10, plafond: undefined }).plafond, 50, "sans plafond, le défaut d'avant");
+  assert.deepEqual(alertesBudget({ cout: 0, plafond: 0, organisation: "o", mois: "2026-12" }), [{ cle: "o:2026-12:100:0", niveau: "plafond" }]);
+});
