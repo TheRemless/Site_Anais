@@ -68,7 +68,8 @@ export function erreurPaiement(lignes, { montant = null, date = "", note = "" } 
   if (!lignes || !lignes.length || lignes.some((l) => !(l.reste > 0))) return { champ: "montant", code: "rien" };
   if (lignes.length === 1) {
     if (montant === null || montant === undefined || Number.isNaN(Number(montant))) return { champ: "montant", code: "vide" };
-    if (!(Number(montant) > 0)) return { champ: "montant", code: "nul" };
+    // Après arrondi (relecture R404-04) : 0,004 n'est pas un paiement, il écrivait un versement de 0 et effaçait la référence du vrai.
+    if (!(arrondi(Number(montant)) > 0)) return { champ: "montant", code: "nul" };
     if (arrondi(Number(montant)) > lignes[0].reste) return { champ: "montant", code: "trop" };
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return { champ: "date", code: "date" };

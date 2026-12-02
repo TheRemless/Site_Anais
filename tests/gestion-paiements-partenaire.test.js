@@ -146,6 +146,8 @@ test("contrôles : montant vide, nul, date absente ou future, référence trop l
   const l = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D47"), b.netDe).aPayer;
   assert.equal(erreurPaiement(l, { montant: null, date: AJD }, AJD).code, "vide");
   assert.equal(erreurPaiement(l, { montant: 0, date: AJD }, AJD).code, "nul");
+  assert.equal(erreurPaiement(l, { montant: 0.004, date: AJD }, AJD).code, "nul", "R404-04 : nul après arrondi");
+  assert.equal(erreurPaiement(l, { montant: 0.005, date: AJD }, AJD), null, "0,005 s'arrondit à 0,01");
   assert.equal(erreurPaiement(l, { montant: 650, date: "" }, AJD).code, "date");
   assert.equal(erreurPaiement(l, { montant: 650, date: "2026-12-02" }, AJD).code, "futur");
   assert.equal(erreurPaiement(l, { montant: 650, date: AJD, note: "x".repeat(NOTE_PAIEMENT_MAX + 1) }, AJD).code, "long");
