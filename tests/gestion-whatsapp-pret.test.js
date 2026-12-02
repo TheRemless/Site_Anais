@@ -42,7 +42,7 @@ test("modèle C36 : demande du site, prix, question de paiement, « would you li
     ["entrant", "Cash works for us"],
   ]);
   assert.equal(d.pret, true);
-  assert.equal(d.source, "nani");
+  assert.equal(d.source, "equipe", "lot L10 : la source « l'équipe a écrit », sans prénom");
   assert.equal(d.motif, "confirmation");
   assert.deepEqual(d.carte, { date: "Mon 7 Dec 2026", heure: "09:00", personnes: "3 adults", depart: "Hotel A", arrivee: "Airport B", nom: "Paul Example", prix: "1,900 THB" });
   assert.ok(!JSON.stringify(d.carte).includes("10000000000"), "jamais le numéro WhatsApp de la demande dans la carte");

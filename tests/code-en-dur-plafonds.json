@@ -240,8 +240,7 @@
   },
   "supabase/functions/whatsapp/pret.js": {
    "THB": 2,
-   "CHF": 1,
-   "Nani": 2
+   "CHF": 1
   },
   "supabase/functions/whatsapp/proposer.js": {
    "UTC+7 chiffré": 1
@@ -688,13 +687,10 @@
    "uuid": 1
   },
   "supabase/functions/whatsapp/etapes.js": {
-   "slug écrit": 7
+   "slug écrit": 5
   },
   "supabase/functions/whatsapp/index.ts": {
    "uuid": 1
-  },
-  "supabase/functions/whatsapp/pret.js": {
-   "slug écrit": 2
   },
   "supabase/functions/whatsapp/proposer.js": {
    "slug écrit": 1

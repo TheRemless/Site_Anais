@@ -16,7 +16,6 @@
 // moment : un contact remis en Client est repris tout de suite.
 import { plat, etatPret, contientPrix, MESSAGES_LUS } from "./pret.js";
 
-export const ENTREPRISES = ["secret", "taxi"];
 export const VERSION_FAITS = 2;
 const L = "(?<![\\p{L}\\p{N}])";
 const R = "(?![\\p{L}\\p{N}])";
@@ -77,7 +76,9 @@ const REFUS = re(
 const MOTS_VOUCHER = re("voucher|vouchers|booking confirmation|confirmation de reservation|bon de reservation|(?:your|votre|ta) confirmation|attached confirmation|confirmation (?:attached|ci-jointe)");
 const texteDe = (m) => [m.texte || "", ...((m.medias || []).map((x) => (x && x.legende) || ""))].join("\n").trim();
 const vivants = (messages = []) => messages.filter((m) => m && !m.supprime_le && m.type !== "reaction" && m.type !== "non_transmis").sort((a, b) => String(a.envoye_le).localeCompare(String(b.envoye_le)));
-const entrepriseTri = (conv) => (conv && conv.tri && ENTREPRISES.includes(conv.tri.entreprise) ? conv.tri.entreprise : null);
+// Lot L10 : l'entreprise suggérée par le tri, déjà contrôlée au tri (une entreprise du numéro, lireDecision), plus une liste écrite ici.
+// « inconnu » est la réponse du tri quand il ne sait pas (proposer.js), jamais une entreprise.
+const entrepriseTri = (conv) => (conv && conv.tri && typeof conv.tri.entreprise === "string" && conv.tri.entreprise && conv.tri.entreprise !== "inconnu" ? conv.tri.entreprise : null);
 
 // L'entreprise d'un message de Nani : ses propres mots, puis le tri (déjà calculé), puis les mots des messages du client juste avant.
 export function entrepriseDuMessage(v, i, conv) {
