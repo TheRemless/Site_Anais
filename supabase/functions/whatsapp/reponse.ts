@@ -67,7 +67,7 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     }
     const anthropic = cle ? new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 }) : null;
     const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-    const j = journalEnCours(db, appels);
+    const j = journalEnCours(db, appels, conv.organisation_id);
     if (!decision) {
       try {
         // deno-lint-ignore no-explicit-any
@@ -174,7 +174,7 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   const t0 = Date.now() + ATTENTE_MS; // pas d'attente ici : tout le temps de la boîte va à la préparation
   const anthropic = new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 });
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-  const j = journalEnCours(db, appels);
+  const j = journalEnCours(db, appels, conv.organisation_id);
   const tache = preparer(db, lu.conv, lu.messages, dernier.id, t0, { anthropic, appels, j, suggestion, defaut }).catch((err) => {
     console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
     return false;
@@ -462,7 +462,9 @@ async function echecVisible(db: SupabaseClient, conversationId: string, messageI
 
 // Le journal de l'assistant pour une préparation : une ligne créée au premier appel, mise à jour à chaque tour (coût à jour même si la
 // fonction est arrêtée en route).
-export function journalEnCours(db: SupabaseClient, appels: { usage: Record<string, unknown>; modele: string }[]) {
+// Lot L9 (R399-01) : la ligne porte l'organisation de la conversation, même sans entreprise (tri d'une conversation à trier) : son coût
+// compte dans le quota de cette organisation et rend sa réservation. Sans la migration 231 (colonne absente), la ligne d'avant.
+export function journalEnCours(db: SupabaseClient, appels: { usage: Record<string, unknown>; modele: string }[], organisationId: string | null = null) {
   const t0 = Date.now();
   let id: number | null = null;
   return {
@@ -470,7 +472,9 @@ export function journalEnCours(db: SupabaseClient, appels: { usage: Record<strin
       if (!appels.length) return;
       const ligne = { ...ligneJournal({ userId: AUCUN, entiteId, statut, appels, dureeMs: Date.now() - t0 }), usage: "whatsapp" };
       if (id === null) {
-        const { data, error } = await db.from("assistant_journal").insert(ligne).select("id").single();
+        const inserer = (l: Record<string, unknown>) => db.from("assistant_journal").insert(l).select("id").single();
+        let { data, error } = await inserer(organisationId ? { ...ligne, organisation_id: organisationId } : ligne);
+        if (error && organisationId && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await inserer(ligne));
         if (error) console.error("whatsapp : journal", error.message);
         else id = data.id;
       } else {

@@ -84,7 +84,7 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
   if (!reserve || !reserve.length) return;
   const rendre = () => db.from("whatsapp_conversations").update({ promesse_le: avant }).eq("id", conv.id).eq("promesse_le", ajd);
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-  const j = journalEnCours(db, appels);
+  const j = journalEnCours(db, appels, conv.organisation_id);
   // deno-lint-ignore no-explicit-any
   const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd, { qui: (await voixSuivi(db, conv)).qui }) as any);
   appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
@@ -109,7 +109,7 @@ async function resumer(db: SupabaseClient, anthropic: Anthropic, conv: Record<st
   if (!(await quotaWhatsapp(db, conv))) return;
   const depart = new Date().toISOString();
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-  const j = journalEnCours(db, appels);
+  const j = journalEnCours(db, appels, conv.organisation_id);
   // deno-lint-ignore no-explicit-any
   const r = await anthropic.messages.create(parametresResume(messages, await voixSuivi(db, conv)) as any);
   appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });

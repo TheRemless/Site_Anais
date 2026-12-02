@@ -307,6 +307,11 @@ await db.query("delete from quotas_reservations");
 await quotaJs.quotaWhatsapp(service, { organisation_id: ORGS.K });
 await db.query("insert into assistant_journal (user_id, entite_id, usage, statut, cout_estime_usd) values ('00000000-0000-0000-0000-000000000000', $1, 'whatsapp', 'tri', 0.001)", [ent.K]);
 ok((await un("select count(*)::int n from quotas_reservations")).n === 0, "WhatsApp : la ligne du journal de la boîte rend la réservation");
+// R399-01 : un tri d'une conversation à trier (aucune entreprise) d'une agence, écrit avec l'organisation de la conversation : compté chez
+// elle, sa réservation rendue ; rien chez Zwald.
+await quotaJs.quotaWhatsapp(service, { organisation_id: ORGS.K });
+await db.query("insert into assistant_journal (user_id, entite_id, organisation_id, usage, statut, cout_estime_usd) values ('00000000-0000-0000-0000-000000000000', null, $1, 'whatsapp', 'tri', 0.003)", [ORGS.K]);
+ok((await un("select organisation_id o from assistant_journal where statut = 'tri' and cout_estime_usd = 0.003")).o === ORGS.K && (await un("select count(*)::int n from quotas_reservations")).n === 0, "R399-01 : le tri sans entreprise d'une agence est compté chez elle et rend sa réservation");
 await horloge(null);
 
 // ---- Banque (migration 205) : son IA puise dans le même quota, avec sa propre option ------------------------------------------------
