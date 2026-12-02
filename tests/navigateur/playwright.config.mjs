@@ -2,6 +2,8 @@
 // (dans tests/navigateur). Un seul essai : npx playwright test parcours -g "voucher". Voir docs/gestion/ci.md.
 import { defineConfig } from "@playwright/test";
 
+// GESTION_EN_LIGNE : l'adresse publiée, pour « mettre-en-ligne.mjs --ecran ». La démo garde ses données dans le navigateur, rien n'est écrit.
+const EN_LIGNE = process.env.GESTION_EN_LIGNE;
 const PORT = Number(process.env.PORT_ESSAIS || 8497);
 export default defineConfig({
   testDir: ".",
@@ -17,7 +19,7 @@ export default defineConfig({
   expect: { timeout: 5_000 },
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   use: {
-    baseURL: `http://127.0.0.1:${PORT}`,
+    baseURL: EN_LIGNE || `http://127.0.0.1:${PORT}`,
     browserName: "chromium",
     locale: "fr-CH",
     timezoneId: "Asia/Bangkok",
@@ -28,5 +30,5 @@ export default defineConfig({
     trace: { mode: "retain-on-failure", screenshots: false, sources: false },
     screenshot: "only-on-failure",
   },
-  webServer: { command: "node serveur.mjs", url: `http://127.0.0.1:${PORT}/gestion/version.json`, reuseExistingServer: false, timeout: 60_000 },
+  webServer: EN_LIGNE ? undefined : { command: "node serveur.mjs", url: `http://127.0.0.1:${PORT}/gestion/version.json`, reuseExistingServer: false, timeout: 60_000 },
 });

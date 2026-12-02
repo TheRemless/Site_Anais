@@ -37,7 +37,8 @@ export class Gestion {
   async preparer() {
     await this.page.clock.setFixedTime(MAINTENANT);
     // La démo ne sort jamais du navigateur : toute autre adresse est coupée et notée.
-    await this.page.route((u) => u.hostname !== "127.0.0.1", (r) => (this.incidents.push(`${this.ou} : appel extérieur ${r.request().url()}`), r.abort()));
+    const hote = process.env.GESTION_EN_LIGNE ? new URL(process.env.GESTION_EN_LIGNE).hostname : "127.0.0.1";
+    await this.page.route((u) => u.hostname !== hote, (r) => (this.incidents.push(`${this.ou} : appel extérieur ${r.request().url()}`), r.abort()));
     await this.page.addInitScript((l) => localStorage.getItem("gestion-langue") || localStorage.setItem("gestion-langue", l), this.langue);
   }
   async demo(recherche = "?demo", { dossier = "/gestion/", adresse = "" } = {}) {
