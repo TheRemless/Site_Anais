@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-reprise-consignes.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -35,7 +35,7 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const M158 = "migration-158-reprise-consignes.sql";
 const migrations = migrationsDuDepot();
-for (const f of migrations.slice(0, migrations.indexOf(M158))) await db.exec(lire(f));
+for (const f of autour(migrations, M158).avant) await db.exec(lire(f));
 const un = async (sql, p) => (await db.query(sql, p)).rows[0];
 const voix = async (slug, org = ZWALD) => (await un("select r.valeur -> 'assistant_voix' v from reglages r join entites e on e.id = r.entite_id where e.slug = $1 and e.organisation_id = $2", [slug, org])).v;
 const id = async (slug, org = ZWALD) => (await un("select id from entites where slug = $1 and organisation_id = $2", [slug, org])).id;
@@ -121,7 +121,7 @@ await db.query("update reglages set valeur = jsonb_set(valeur, '{assistant_voix,
 
 // Contrôle d'une reprise de données : vérifiée à sa place (avant les migrations suivantes, comme en production), retour compris. Puis toutes
 // les migrations suivantes du dépôt (chargeur partagé) : elles passent sur la base reprise, jusqu'à la dernière.
-for (const f of migrations.slice(migrations.indexOf(M158) + 1)) await db.exec(lire(f));
+for (const f of autour(migrations, M158).apres) await db.exec(lire(f));
 ok(true, `puis les migrations suivantes passent sur la base reprise, jusqu'à ${migrations.at(-1)}`);
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");

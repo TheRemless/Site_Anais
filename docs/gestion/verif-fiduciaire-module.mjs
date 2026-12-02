@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-fiduciaire-module.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -33,7 +33,7 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const M191 = "migration-191-fiduciaire-module.sql";
 const migrations = migrationsDuDepot();
-for (const f of migrations.slice(0, migrations.indexOf(M191))) await db.exec(lire(f));
+for (const f of autour(migrations, M191).avant) await db.exec(lire(f));
 const tous = async () => Object.fromEntries((await db.query("select e.slug || '@' || e.organisation_id k, r.valeur v from reglages r join entites e on e.id = r.entite_id order by 1")).rows.map((x) => [x.k, x.v]));
 const id = async (slug, org = ZWALD) => (await db.query("select id from entites where slug = $1 and organisation_id = $2", [slug, org])).rows[0].id;
 const poser = async (slug, chemin, valeur, org = ZWALD) => db.query(`update reglages set valeur = jsonb_set(valeur, $1::text[], $2::jsonb, true) where entite_id = $3`, [chemin, JSON.stringify(valeur), await id(slug, org)]);
@@ -64,7 +64,7 @@ await poser("agence-test", ["fiduciaire", "disponible"], true, "00000000-0000-00
 ok((await rendu())["agence-test@00000000-0000-0000-0000-00000000b000"][0] === true, "une agence sur mesure qui allume le réglage a l'écran Fiduciaire");
 // Puis toutes les migrations suivantes du dépôt (chargeur partagé), dans l'ordre des numéros : la suite vérifie la base telle qu'elle est
 // aujourd'hui, la migration du contrôle à sa place et non rejouée après les plus récentes.
-for (const f of migrations.slice(migrations.indexOf(M191) + 1)) await db.exec(lire(f));
+for (const f of autour(migrations, M191).apres) await db.exec(lire(f));
 ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 // ---- R394-14 : cloisonnement entre organisations avec la fiduciaire ouverte par réglage ----------------------------------------------------

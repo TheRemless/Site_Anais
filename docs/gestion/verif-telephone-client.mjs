@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-telephone-client.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -31,7 +31,7 @@ await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-128-frais-parc-libelle.sql"), "la migration 129 passe après la 128");
 // Une fiche ancienne au numéro coupé, écrite avant la migration : elle reste lisible et modifiable sur ses autres champs.
-const migrationsAvant = migrations.slice(0, migrations.indexOf(MIG));
+const migrationsAvant = autour(migrations, MIG).avant;
 for (const f of migrationsAvant) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const E = (await un("select id from entites where slug = 'secret'")).id;
@@ -39,7 +39,7 @@ const ancien = (await un("insert into clients (entite_id, nom, telephone) values
 await db.exec(lire(MIG));
 // Puis toutes les migrations suivantes du dépôt (chargeur partagé), dans l'ordre des numéros : la suite vérifie la base telle qu'elle est
 // aujourd'hui, la migration du contrôle à sa place et non rejouée après les plus récentes.
-for (const f of migrations.slice(migrations.indexOf(MIG) + 1)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).apres) await db.exec(lire(f));
 ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 const U = (await un("insert into auth.users (email) values ('nani@test') returning id")).id;

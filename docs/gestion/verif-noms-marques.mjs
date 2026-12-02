@@ -6,7 +6,7 @@
 //   cp <repo>/docs/gestion/verif-noms-marques.mjs v/ && cd v && GESTION_SQL=<repo>/docs/gestion/ node verif-noms-marques.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { MESSAGES_DEFAUT, completerReglages } from "../src/gestion/js/defauts.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -44,7 +44,7 @@ async function base() {
   const num = (f) => parseInt(f.split("-")[1]);
   const migrations = migrationsDuDepot();
   const M44 = "migration-44-noms-marques.sql";
-  for (const f of migrations.slice(0, migrations.indexOf(M44))) await db.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of autour(migrations, M44).avant) await db.exec(fs.readFileSync(W + f, "utf8"));
   const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
   const id = async (slug) => (await un("select id from entites where organisation_id = $1 and slug = $2", [ZWALD, slug]) || {}).id;
   const secret = await id("secret");
@@ -62,7 +62,7 @@ async function base() {
   const r = async (e) => (await un("select valeur from reglages where entite_id = $1", [e])).valeur;
   const ecrire = (e, v) => db.query("update reglages set valeur = $2 where entite_id = $1", [e, v]);
   // Puis toutes les migrations suivantes du dépôt (chargeur partagé), une fois la 44 vérifiée sur ses données.
-  const suivantes = async () => { for (const f of migrations.slice(migrations.indexOf(M44) + 1)) await db.exec(fs.readFileSync(W + f, "utf8")); ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`); };
+  const suivantes = async () => { for (const f of autour(migrations, M44).apres) await db.exec(fs.readFileSync(W + f, "utf8")); ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`); };
   return { db, un, r, ecrire, ztp, secret, taxi, autre, autreOrg, suivantes };
 }
 

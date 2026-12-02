@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-documents.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,7 +27,7 @@ await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "
 // Les migrations d'avant la 34, une base qui a servi (documents d'avant), la 34 deux fois, puis toutes les suivantes du dépôt.
 const migrations = migrationsDuDepot();
 const M34 = "migration-34-documents.sql";
-for (const f of migrations.slice(0, migrations.indexOf(M34))) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of autour(migrations, M34).avant) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const essaie = async (userId, sql, params = []) => {
@@ -56,7 +56,7 @@ console.log("== migration 34");
 await db.exec(fs.readFileSync(W + M34, "utf8"));
 await db.exec(fs.readFileSync(W + M34, "utf8"));
 ok(true, "elle se rejoue sans erreur (idempotente)");
-for (const f of migrations.slice(migrations.indexOf(M34) + 1)) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of autour(migrations, M34).apres) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 console.log("== devise toujours écrite");

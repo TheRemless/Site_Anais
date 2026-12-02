@@ -3,7 +3,7 @@
 //   cp <repo>/docs/gestion/verif-organisations.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-organisations.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,10 +29,10 @@ await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "
 // Toutes les migrations depuis la 17 (les précédentes sont dans schema.sql) : les plus récentes se vérifient aussi entre organisations.
 const migrations = migrationsDuDepot();
 // Une base qui a déjà servi : des numéros de fiduciaire et un suivi de rappels existent avant la migration 42.
-const avant41 = migrations.slice(0, migrations.indexOf("migration-41-demande-whatsapp.sql"));
+const { avant: avant41, apres: apres41 } = autour(migrations, "migration-41-demande-whatsapp.sql");
 for (const f of avant41) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec("insert into fiduciaire_compteurs (prefixe, annee, type, dernier) values ('COM', 2026, 'facture', 7); insert into rappels_suivi (type) values ('veille');");
-for (const f of avecRejeu(migrations.slice(avant41.length), "migration-42-organisations.sql")) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of avecRejeu(["migration-41-demande-whatsapp.sql", ...apres41], "migration-42-organisations.sql")) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(migrations.includes("migration-42-organisations.sql"), "la migration 42 est appliquée (les suivantes après elle)");
 ok(true, "la migration 42 se rejoue sans erreur, à sa place");
 // Droits des tables comme sur Supabase, puis les « revoke » et « grant » de la migration 42 rejoués.

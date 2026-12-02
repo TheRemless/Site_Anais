@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=<repo>/src/gestion/js/ node verif-mise-en-route-liste.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC ? (process.env.GESTION_SRC.startsWith("file:") ? new URL(process.env.GESTION_SRC.replace(/\/?$/, "/")) : pathToFileURL(process.env.GESTION_SRC.replace(/\/?$/, "/"))) : new URL("../../src/gestion/js/", import.meta.url);
@@ -42,7 +42,7 @@ ok(migrations.includes(MIG), "la migration 176 est dans la liste");
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.slice(0, migrations.indexOf(MIG))) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).avant) await db.exec(lire(f));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(userId, sql, params = []) {
@@ -84,7 +84,7 @@ const pretA = (await un("select pret_le::text p from organisations where id = $1
 await db.exec(lire(MIG));
 ok((await un("select pret_le::text p from organisations where id = $1", [A])).p === pretA, "la migration se rejoue sans changer la date « prête »");
 // Puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite vérifie la base telle qu'elle est aujourd'hui.
-for (const f of migrations.slice(migrations.indexOf(MIG) + 1)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).apres) await db.exec(lire(f));
 ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 console.log("== Une agence neuve, créée par l'éditeur ==");

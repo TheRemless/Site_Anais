@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ [GESTION_SQL_EXTRA=<dossier des migrations 174 et 186>] node verif-organisation-etanche.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const X = process.env.GESTION_SQL_EXTRA || "";
 let echecs = 0, nok = 0;
@@ -256,7 +256,8 @@ ok(lbl("org", await comme("adminB", "select organisation_de($1::uuid)::text v", 
 // La 160 refuse de passer sans la 157 (base où la 157 n'est pas encore jouée).
 const db2 = new PGlite();
 await db2.exec(harnais); await db2.exec(lire(W, "schema.sql") + lire(W, "donnees-ztp-depart.sql"));
-for (const [d, f] of fichiers.slice(0, fichiers.findIndex(([, f]) => f === "migration-157-contexte-organisation.sql"))) await db2.exec(lire(d, f));
+const AVANT157 = new Set(autour(migrationsDuDepot(W), "migration-157-contexte-organisation.sql").avant);
+for (const [d, f] of fichiers.filter(([dd, ff]) => dd === W && AVANT157.has(ff))) await db2.exec(lire(d, f));
 let sans157 = ""; try { await db2.exec(MIG160); } catch (e) { sans157 = e.message; }
 ok(/157/.test(sans157), "sans la 157, la 160 est refusée (« Appliquer d'abord la migration 157 »)");
 ok(!(await db.query("select has_function_privilege('authenticated', 'organisation_visible(uuid)', 'execute') a, has_function_privilege('anon', 'organisation_visible(uuid)', 'execute') b, has_function_privilege('service_role', 'organisation_visible(uuid)', 'execute') c")).rows.some((r) => r.a || r.b || r.c), "organisation_visible n'est appelable par aucun rôle de l'API");

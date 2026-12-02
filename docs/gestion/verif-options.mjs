@@ -8,7 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-options.mjs        (MATRICE=<fichier.md> écrit la matrice en Markdown)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -61,8 +61,8 @@ const verrouMemoire = async (base) => ({
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const SUIVANTES = migrations.slice(migrations.indexOf(M192) + 1);
-for (const f of migrations.slice(0, migrations.indexOf(M192) + 1).filter((x) => !NOTRES.includes(x))) await db.exec(lire(f));
+const SUIVANTES = autour(migrations, M192).apres;
+for (const f of [...autour(migrations, M192).avant, M192].filter((x) => !NOTRES.includes(x))) await db.exec(lire(f));
 // Les définitions d'aujourd'hui, que les retours arrière doivent rendre à l'identique.
 const photo = async () => ({
   fonctions: Object.fromEntries(await Promise.all(GARDES.map(async (f) => [f, (await db.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows.map((r) => r.d).join("\n")]))),

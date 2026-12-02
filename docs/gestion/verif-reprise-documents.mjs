@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-reprise-documents.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -37,7 +37,7 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const M190 = "migration-190-reprise-documents.sql";
 const migrations = migrationsDuDepot();
-for (const f of migrations.slice(0, migrations.indexOf(M190))) await db.exec(lire(f));
+for (const f of autour(migrations, M190).avant) await db.exec(lire(f));
 const tous = async () => Object.fromEntries((await db.query("select e.slug || '@' || e.organisation_id k, r.valeur v from reglages r join entites e on e.id = r.entite_id order by 1")).rows.map((x) => [x.k, x.v]));
 const id = async (slug, org = ZWALD) => (await db.query("select id from entites where slug = $1 and organisation_id = $2", [slug, org])).rows[0].id;
 const poser = async (slug, chemin, valeur, org = ZWALD) => db.query(`update reglages set valeur = jsonb_set(valeur, $1::text[], $2::jsonb, true) where entite_id = $3`, [chemin, JSON.stringify(valeur), await id(slug, org)]);
@@ -119,7 +119,7 @@ ok(isDeepStrictEqual(rendu((await tous())[`secret@${ZWALD}`]), rendu(avant[`secr
 
 // Contrôle d'une reprise de données : vérifiée à sa place (avant les migrations suivantes, comme en production), retour compris. Puis toutes
 // les migrations suivantes du dépôt (chargeur partagé) : elles passent sur la base reprise, jusqu'à la dernière.
-for (const f of migrations.slice(migrations.indexOf(M190) + 1)) await db.exec(lire(f));
+for (const f of autour(migrations, M190).apres) await db.exec(lire(f));
 ok(true, `puis les migrations suivantes passent sur la base reprise, jusqu'à ${migrations.at(-1)}`);
 
 console.log(echecs ? `${echecs} échec(s)` : "verif-reprise-documents : tout est bon");

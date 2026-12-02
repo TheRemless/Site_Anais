@@ -4,7 +4,7 @@
 //   cp <repo>/docs/gestion/verif-fiduciaire.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { cibleAgence, aEmettre, libelleFacture, formaterNumero, parDestinataire, partRemise } = await import(SRC + "fiduciaire-calc.mjs");
@@ -391,7 +391,7 @@ ok(Object.prototype.hasOwnProperty.call(fSq.emetteur.paiement, "texte"), "le tex
 console.log("Migration 36 sur une base qui a déjà des factures (comme la production)");
 {
   // La base d'avant la 36 (comme la production le 16.11.2026), puis la 36, puis toutes les suivantes du dépôt.
-  const ancienne = await nouvelleBase(migrations.slice(0, migrations.indexOf(M36)));
+  const ancienne = await nouvelleBase(autour(migrations, M36).avant);
   const q1 = async (sql, p = []) => (await ancienne.query(sql, p)).rows[0];
   const sec = (await q1("select id from entites where slug = 'secret'")).id;
   await ancienne.exec(`update reglages set valeur = valeur || '{"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour"},"paiement":{"texte":"x"}}'::jsonb where entite_id = '${sec}'`);
@@ -413,7 +413,7 @@ console.log("Migration 36 sur une base qui a déjà des factures (comme la produ
   const f1b = (await commeRoot(`select emettre_facture_fiduciaire('${r0}') id`)).id;
   const comp = await q1("select numero, montant from fiduciaire_factures where id = $1", [f1b]);
   ok(comp.numero === "COM-2026-002" && Number(comp.montant) === 50, "la série continue (COM-2026-002) et le complément tient compte de l'ancienne facture");
-  const suite = migrations.slice(migrations.indexOf(M36) + 1);
+  const suite = autour(migrations, M36).apres;
   // Les migrations se jouent comme dans l'éditeur SQL, sans personne connectée (commeRoot a laissé son identifiant dans la session).
   await ancienne.exec("select set_config('request.jwt.claim.sub', '', false)");
   for (const f of suite) await ancienne.exec(fs.readFileSync(W + f, "utf8"));

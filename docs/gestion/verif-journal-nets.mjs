@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-journal-nets.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,7 +30,7 @@ await db.exec(lire(W + "schema.sql")); await db.exec(lire(W + "donnees-ztp-depar
 // Les migrations d'avant la 37 (chargeur partagé), une base qui a servi, la 37 deux fois, puis toutes les suivantes du dépôt.
 const migrations = migrationsDuDepot();
 const M37 = "migration-37-journal-nets.sql";
-for (const f of migrations.slice(0, migrations.indexOf(M37))) await db.exec(lire(W + f));
+for (const f of autour(migrations, M37).avant) await db.exec(lire(W + f));
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 
 async function essaie(userId, sql) {
@@ -63,7 +63,7 @@ await db.exec(lire(W + "migration-37-journal-nets.sql"));
 ok(true, "la migration se rejoue sans erreur (idempotente)");
 // Les migrations se jouent comme dans l'éditeur SQL, sans personne connectée (essaie() laisse l'identifiant du dernier essai dans la session).
 await db.exec("select set_config('request.jwt.claim.sub', '', false)");
-for (const f of migrations.slice(migrations.indexOf(M37) + 1)) await db.exec(lire(W + f));
+for (const f of autour(migrations, M37).apres) await db.exec(lire(W + f));
 ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 await db.exec("grant all on all tables in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 

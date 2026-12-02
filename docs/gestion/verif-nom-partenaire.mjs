@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-nom-partenaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -33,7 +33,7 @@ await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const numero = (n) => parseInt(n.split("-")[1], 10);
 const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG), "la migration 166 est là");
-for (const f of migrations.slice(0, migrations.indexOf(MIG))) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).avant) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
@@ -98,7 +98,7 @@ ok(!(await valeur(ent.b)).responsable?.nom_partenaire && !(await valeur(ent.b2))
 
 // ---- Migrations suivantes ---------------------------------------------------------------------------------------------
 // Puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite vérifie la base telle qu'elle est aujourd'hui.
-for (const f of migrations.slice(migrations.indexOf(MIG) + 1)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).apres) await db.exec(lire(f));
 ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 // ---- La fonction ---------------------------------------------------------------------------------------------------------------------------

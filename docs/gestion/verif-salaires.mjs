@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-salaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -37,13 +37,13 @@ const num = (n) => parseInt(n.split("-")[1], 10);
 // Toutes les migrations du dépôt dans l'ordre des numéros : celles d'avant la 211, la 211 et la 212 (deux fois), puis les suivantes (la 213
 // comprise, jamais jouée ici avant le 02.12.2026).
 const migrations = migrationsDuDepot();
-for (const f of migrations.slice(0, migrations.indexOf(MIGS[0]))) await db.exec(lire(f));
+for (const f of autour(migrations, MIGS[0]).avant) await db.exec(lire(f));
 const catalogueAvant = (await db.query("select toutes_permissions() t")).rows[0].t;
 for (const f of MIGS) await db.exec(lire(f));
 ok(true, "les migrations 211 et 212 passent à leur place, sur une base vide");
 for (const f of MIGS) await db.exec(lire(f));
 ok(true, "elles se rejouent sans erreur");
-const SUIVANTES = migrations.slice(migrations.indexOf(MIGS.at(-1)) + 1);
+const SUIVANTES = autour(migrations, MIGS.at(-1)).apres;
 for (const f of SUIVANTES) await db.exec(lire(f));
 ok(APRES.every((m) => SUIVANTES.includes(m)) && SUIVANTES.at(-1) === migrations.at(-1), `puis les suivantes, la 213 comprise, jusqu'à ${migrations.at(-1)}`);
 await db.exec("alter role service_role bypassrls; grant all on all tables in schema public to service_role;");

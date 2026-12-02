@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-champs.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -33,11 +33,11 @@ const migrations = migrationsDuDepot();
 const MIG = "migration-187-champs-propres.sql";
 ok(migrations.includes(MIG), "la migration 187 est dans la liste");
 // Une fiche Zwald écrite avant la 187 : elle doit rester telle quelle.
-for (const f of migrations.slice(0, migrations.indexOf(MIG))) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).avant) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ZE = (await un("select id from entites where slug = 'secret'")).id;
 const zAvant = (await un("insert into clients (entite_id, nom, telephone, notes) values ($1, 'Zwald Avant', '+41791234567', 'x') returning *", [ZE]));
-for (const f of migrations.slice(migrations.indexOf(MIG))) await db.exec(lire(f));
+for (const f of [MIG, ...autour(migrations, MIG).apres]) await db.exec(lire(f));
 const zApres = await un("select * from clients where id = $1", [zAvant.id]);
 ok(JSON.stringify(zApres.champs) === "{}" && zApres.updated_at.getTime() === zAvant.updated_at.getTime() && zApres.notes === "x", "une fiche Zwald d'avant la 187 : champs vides, rien d'autre ne bouge (même version)");
 

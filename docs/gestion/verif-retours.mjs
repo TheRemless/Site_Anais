@@ -12,7 +12,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
-import { migrations as migrationsDuDepot, numero } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, numero, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -132,7 +132,7 @@ ok(refus.length === 0, `tous les retours passent dans l'ordre inverse des numér
 // Puis toutes les migrations depuis la plus ancienne défaite (celle du dernier retour joué), comme une remise en service. Celles d'avant
 // n'ont pas de retour, n'ont pas été défaites et sont marquées « à exécuter une seule fois » (17, 18, 28, 30 et 36 ne se rejouent pas).
 const premiereDefaite = retours.at(-1).replace("retour-", "migration-");
-const aRejouer = migrations.slice(migrations.indexOf(premiereDefaite));
+const aRejouer = [premiereDefaite, ...autour(migrations, premiereDefaite).apres];
 const rejeu = [];
 for (const f of aRejouer) {
   try { await db.exec(lire(f)); }

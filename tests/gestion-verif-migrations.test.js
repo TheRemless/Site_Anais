@@ -43,6 +43,8 @@ function ecarts(source) {
   // Aucun contrôle ne lit un dossier lui-même (relecture R420-02) : le chargeur le fait, et la garde à l'exécution vérifie ce qui est lu.
   for (const instr of code.split(/;\s*\n/)) if (/readdirSync\(/.test(instr)) e.push(`lit un dossier lui-même : ${instr.trim().slice(0, 90)}`);
   for (const m of code.matchAll(/\/\^migration-[^/]*\//g)) e.push(`motif de nom de migration : ${m[0]}`);
+  // Une coupe par position silencieuse : indexOf rend -1 sur un nom mal écrit (R420-05). autour() du chargeur lève une erreur.
+  for (const m of code.matchAll(/\.slice\([^;\n]*?\.(?:indexOf|findIndex)\((?!"`)/g)) e.push(`coupe de liste par indexOf (utiliser autour) : ${m[0]}`);
   for (const m of code.matchAll(/(?:\b(?:num|NUM|numero)\(\w+\)|parseInt\(\w+\.split\("-"\)\[1\](?:, 10)?\))\s*(?:<=?|>=?)\s*\d+/g)) e.push(`numéro de migration comparé à un nombre écrit : ${m[0]}`);
   // Une liste écrite à la main avant le premier appel du chargeur construit la base sans lui ; après, c'est un rejeu en fin de contrôle.
   const alias = (code.match(/import \{[^}]*?\bmigrations(?: as (\w+))?[^}]*\} from "\.\/verif-migrations\.mjs"/) || [])[1] || "migrations";
@@ -78,6 +80,8 @@ test("la règle reconnaît les façons de choisir ses migrations qu'elle interdi
   assert.equal(ecarts(bon.replace("for (", liste + "for (")).length, 1, "liste écrite à la main qui construit la base");
   assert.equal(ecarts(bon + liste).length, 0, "la même liste en fin de contrôle est un rejeu");
   assert.equal(ecarts('for (const f of fichiers) x(f);').length, 1, "chargeur absent");
+  assert.equal(ecarts(bon + 'for (const f of migrations.slice(0, migrations.indexOf(M46))) x(f);').length, 1, "coupe par indexOf");
+  assert.equal(ecarts(bon + 'for (const f of autour(migrations, M46).avant) x(f);').length, 0, "coupe par autour()");
 });
 
 test("le chargeur rend toutes les migrations depuis la 17, triées par numéro, jusqu'à la dernière du dépôt", async () => {

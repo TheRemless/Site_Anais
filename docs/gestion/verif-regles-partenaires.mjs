@@ -4,7 +4,7 @@
 //   cp <repo>/docs/gestion/verif-regles-partenaires.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-regles-partenaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -31,7 +31,7 @@ await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "
 const migrations = migrationsDuDepot();
 const M43 = "migration-43-regles-partenaires.sql";
 ok(migrations.includes(M43), "la migration 43 existe");
-for (const f of migrations.slice(0, migrations.indexOf(M43))) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of autour(migrations, M43).avant) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ZWALD = "00000000-0000-0000-0000-00000000a000";
@@ -105,7 +105,7 @@ ok((await un("select count(*)::int n from reglages_historique")).n === histAvant
 
 // La reprise de la 43 est vérifiée sur ses propres données ; puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite
 // vérifie la base telle qu'elle est aujourd'hui.
-for (const f of migrations.slice(migrations.indexOf(M43) + 1)) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of autour(migrations, M43).apres) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 console.log("== Autres organisations ==");

@@ -8,7 +8,7 @@
 //   cp <repo>/docs/gestion/verif-partage-clients.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-partage-clients.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -34,7 +34,7 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
 const M46 = "migration-46-partage-clients.sql";
-const avant46 = migrations.slice(0, migrations.indexOf(M46));
+const avant46 = autour(migrations, M46).avant;
 for (const f of avant46) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const Z = (await un("select id from entites where slug = 'ztp'")).id;
@@ -52,7 +52,7 @@ await db.exec(lire("migration-46-partage-clients.sql"));
 await db.exec(lire("migration-46-partage-clients.sql"));
 ok(true, "la migration 46 s'applique sur une base qui a servi, et se rejoue");
 // Puis toutes les migrations suivantes du dépôt (chargeur partagé) : la suite vérifie la base telle qu'elle est aujourd'hui.
-const apres46 = migrations.slice(migrations.indexOf(M46) + 1);
+const apres46 = autour(migrations, M46).apres;
 for (const f of apres46) await db.exec(lire(f));
 ok(apres46.at(-1) === migrations.at(-1), `puis les ${apres46.length} migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 // Droits des tables comme sur Supabase, puis les « revoke » et « grant » des migrations 42 et 46 rejoués.
