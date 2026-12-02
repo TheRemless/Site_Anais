@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-contacts-apporteurs.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,10 +28,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
-ok(migrations.at(-1) === "migration-68-contacts-apporteurs.sql" || migrations.includes("migration-68-contacts-apporteurs.sql"), "la migration 68 passe après les autres");
-await db.exec(lire("migration-68-contacts-apporteurs.sql"));
+const migrations = migrationsDuDepot();
+for (const f of avecRejeu(migrations, "migration-68-contacts-apporteurs.sql")) await db.exec(lire(f));
+ok(migrations.at(-1) === "migration-68-contacts-apporteurs.sql" || migrations.includes("migration-68-contacts-apporteurs.sql"), "la migration 68 passe avec les autres, dans l'ordre des numéros");
 ok(true, "la migration 68 se rejoue sans erreur (idempotente)");
 ok((await db.query("select 1 from information_schema.columns where table_name = 'partenaires_prives' and column_name = 'remuneration'")).rows.length === 0 && (await db.query("select to_regclass('public.apporteurs_reverse') t")).rows[0].t === null, "aucune rémunération ni commission reversée : personne n'est payé en commission");
 
@@ -111,9 +111,12 @@ const ranger = async (tel, nom, m) => (await un("select whatsapp_ranger($1, $2, 
 const c1 = (await ranger("+447700900611", "Jade", msg(1))).conversation_id;
 const conv = (id) => un("select type_contact, reponses, partenaire_id, entite_id from whatsapp_conversations where id = $1", [id]);
 ok((await conv(c1)).type_contact === null, "une nouvelle conversation n'a pas de type");
-// La fonction (sans personne connectée) peut remplir un type encore vide.
+// La fonction (sans personne connectée) peut remplir un type encore vide, « partenaire » seulement depuis la migration 110 (point 5 : la
+// base le marque « deduit ») ; un autre type posé par elle est ignoré.
 await db.query("update whatsapp_conversations set type_contact = 'client' where id = $1", [c1]);
-ok((await conv(c1)).type_contact === "client", "la fonction remplit un type encore vide");
+ok((await conv(c1)).type_contact === null, "la fonction ne pose pas « client » (migration 110)");
+await db.query("update whatsapp_conversations set type_contact = 'partenaire' where id = $1", [c1]);
+ok((await un("select type_contact, type_source from whatsapp_conversations where id = $1", [c1])).type_source === "deduit" && (await conv(c1)).type_contact === "partenaire", "la fonction remplit un type encore vide (« partenaire », marqué « deduit »)");
 await db.query("update whatsapp_conversations set entite_id = $2, entite_source = 'manuel' where id = $1", [c1, ent.secret]);
 r = await essaie(u.mook, `update whatsapp_conversations set type_contact = 'apporteur' where id = '${c1}'`);
 ok(!r.ok || r.n === 0, "Mook ne type pas une conversation (réservé aux administrateurs de Secret et Taxi)");
@@ -126,16 +129,17 @@ r = await essaie(u.adminSecret, `update whatsapp_conversations set partenaire_id
 ok(!r.ok, "une fiche d'une autre entreprise est refusée sur la conversation");
 r = await essaie(u.adminSecret, `update whatsapp_conversations set partenaire_id = '${bateau}' where id = '${c1}' returning partenaire_id`);
 ok(r.ok && r.rows[0].partenaire_id === bateau, "une autre fiche de Secret se relie (partenaire, hôtel)");
-await essaie(u.adminSecret, `update whatsapp_conversations set partenaire_id = '${jade}' where id = '${c1}'`);
+exige(await essaie(u.adminSecret, `update whatsapp_conversations set partenaire_id = '${jade}' where id = '${c1}'`), "ligne 133 : u.adminSecret, `update whatsapp_conversations set partenaire_id = '${jade}' where id = '${", true);
 
 // Typer ne rouvre jamais l'IA : le type et le réglage des réponses sont indépendants en base (l'écran les couple au tap).
 r = await essaie(u.adminSecret, `update whatsapp_conversations set reponses = 'jamais' where id = '${c1}' returning type_contact, reponses`);
 ok(r.ok && r.rows[0].reponses === "jamais" && r.rows[0].type_contact === "apporteur", "le réglage des réponses se change à part, le type reste");
-r = await essaie(u.adminSecret, `update whatsapp_conversations set type_contact = 'chauffeur' where id = '${c1}' returning type_contact, reponses`);
-ok(r.ok && r.rows[0].type_contact === "chauffeur" && r.rows[0].reponses === "jamais", "typer un contact « jamais » ne le rouvre pas à l'IA");
+// « chauffeur » n'existe plus depuis la migration 110 (les chauffeurs sont des partenaires, demande de Jérémy du 22.11.2026).
+r = await essaie(u.adminSecret, `update whatsapp_conversations set type_contact = 'partenaire' where id = '${c1}' returning type_contact, reponses`);
+ok(r.ok && r.rows[0].type_contact === "partenaire" && r.rows[0].reponses === "jamais", "typer un contact « jamais » ne le rouvre pas à l'IA");
 await db.query("update whatsapp_conversations set type_contact = 'client', reponses = 'auto' where id = $1", [c1]);
 x = await conv(c1);
-ok(x.type_contact === "chauffeur" && x.reponses === "jamais", "la fonction ne change ni le type ni le « jamais » posés par Nani");
+ok(x.type_contact === "partenaire" && x.reponses === "jamais", "la fonction ne change ni le type ni le « jamais » posés par Nani");
 r = await essaie(u.adminSecret, `update whatsapp_conversations set type_contact = null, reponses = 'jamais' where id = '${c1}' returning type_contact, reponses`);
 ok(r.ok && r.rows[0].type_contact === null && r.rows[0].reponses === "jamais", "personnel : « jamais » sans type");
 await db.query("update whatsapp_conversations set type_contact = 'client' where id = $1", [c1]);
@@ -143,15 +147,15 @@ ok((await conv(c1)).type_contact === null, "la fonction ne type pas un contact p
 r = await essaie(u.adminSecret, `update whatsapp_conversations set type_contact = 'ami' where id = '${c1}'`);
 ok(!r.ok, "un type inconnu est refusé");
 ok((await un("select count(*)::int n from pg_constraint where conname = 'whatsapp_conversations_personnel_check'")).n === 0, "aucune contrainte ne lie le type aux réponses");
-await essaie(u.adminSecret, `update whatsapp_conversations set reponses = 'auto' where id = '${c1}'`);
-await essaie(u.adminSecret, `update whatsapp_conversations set type_contact = 'apporteur', partenaire_id = '${jade}' where id = '${c1}'`);
+exige(await essaie(u.adminSecret, `update whatsapp_conversations set reponses = 'auto' where id = '${c1}'`), "ligne 151 : u.adminSecret, `update whatsapp_conversations set reponses = 'auto' where id = '${c1}'`", true);
+exige(await essaie(u.adminSecret, `update whatsapp_conversations set type_contact = 'apporteur', partenaire_id = '${jade}' where id = '${c1}'`), "ligne 152 : u.adminSecret, `update whatsapp_conversations set type_contact = 'apporteur', partenaire_i", true);
 
 // Changement d'entreprise : la fiche de Secret n'est plus reliée.
 r = await essaie(u.adminDeux, `update whatsapp_conversations set entite_id = '${ent.taxi}' where id = '${c1}' returning partenaire_id, type_contact`);
 ok(r.ok && r.rows[0].partenaire_id === null && r.rows[0].type_contact === "apporteur", "ranger la conversation chez Taxi retire la fiche de Secret, le type reste" + (r.ok ? "" : ` (${r.err})`));
 
 // Supprimer la fiche apporteur : le dossier et la conversation la perdent, sans erreur.
-await essaie(u.adminDeux, `update whatsapp_conversations set partenaire_id = '${jadeTaxi}' where id = '${c1}'`);
+exige(await essaie(u.adminDeux, `update whatsapp_conversations set partenaire_id = '${jadeTaxi}' where id = '${c1}'`), "ligne 159 : u.adminDeux, `update whatsapp_conversations set partenaire_id = '${jadeTaxi}' where id = '", true);
 await db.query("delete from partenaires where id = $1", [jadeTaxi]);
 ok((await conv(c1)).partenaire_id === null, "une fiche supprimée laisse la conversation sans fiche");
 await db.query("delete from partenaires where id = $1", [jade]);
@@ -161,8 +165,15 @@ ok((await un("select apporteur_id from dossiers where id = $1", [dS])).apporteur
 await db.exec(lire("retour-68-contacts-apporteurs.sql"));
 const colonnes = (await db.query("select table_name || '.' || column_name c from information_schema.columns where (table_name, column_name) in (('dossiers', 'apporteur_id'), ('whatsapp_conversations', 'type_contact'), ('whatsapp_conversations', 'partenaire_id'))")).rows;
 ok(colonnes.length === 0, "le retour en arrière retire les trois colonnes");
-await db.query("update whatsapp_conversations set reponses = 'jamais' where id = $1", [c1]);
-ok((await un("select reponses from whatsapp_conversations where id = $1", [c1])).reponses === "auto", "le classement protégé de la migration 60 marche encore après le retour");
+// DÉFAUT OUVERT (c), relevé le 02.12.2026 : avec la migration 110 en place, retour-68 retire type_contact sans refuser, et le déclencheur
+// whatsapp_type_source de la 110 casse alors toute mise à jour d'une conversation (« record "old" has no field "type_contact" »).
+// Ni le produit ni l'attendu ne sont changés ici : le point reste rouge tant que le défaut n'est pas tranché.
+let apresRetour;
+try {
+  await db.query("update whatsapp_conversations set reponses = 'jamais' where id = $1", [c1]);
+  apresRetour = (await un("select reponses from whatsapp_conversations where id = $1", [c1])).reponses;
+} catch (e) { apresRetour = `erreur : ${e.message}`; }
+ok(apresRetour === "auto", `le classement protégé de la migration 60 marche encore après le retour (${apresRetour})`);
 await db.exec(lire("migration-68-contacts-apporteurs.sql"));
 ok(true, "la migration 68 se rejoue après le retour en arrière");
 
