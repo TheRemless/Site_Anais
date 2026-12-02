@@ -17,9 +17,9 @@ begin;
 
 do $$
 begin
-  if to_regclass('public.whatsapp_comptes') is null or to_regclass('public.journaux_archives') is null or to_regprocedure('public.suivre_profil()') is null then
-    raise exception 'migration 248 : jouer d''abord les migrations 215, 233 et 242';
-  end if;
+  if to_regprocedure('public.suivre_profil()') is null then raise exception 'migration 248 : jouer d''abord la migration 242'; end if;
+  -- Les numéros WhatsApp par organisation : l'effacement refuse de travailler sans eux (effacer_personne_interne).
+  if to_regprocedure('public.whatsapp_numero_evenement(text,jsonb)') is null then raise warning 'migration 248 : la 233 manque, aucun effacement ne sera possible avant elle'; end if;
 end
 $$;
 
@@ -425,7 +425,7 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   mot text := case when (select langue from organisations where id = p_org) = 'fr' then '[effacé]' else '[erased]' end;
   nom_vide text := case when (select langue from organisations where id = p_org) = 'fr' then 'Personne effacée' else 'Erased person' end;
-  jour date := (now() at time zone coalesce((select nullif(fuseau, '') from organisations where id = p_org), 'UTC'))::date;
+  jour date := jour_organisation(p_org);
   cs uuid[] := coalesce(p_clients, '{}');
   vs uuid[] := coalesce(p_conversations, '{}');
   distincts uuid[] := coalesce(p_distincts, '{}');
@@ -444,6 +444,7 @@ declare
   homonymes integer := 0; noms_publics integer := 0; nom_seul integer := 0; relies integer := 0; fichiers integer := 0;
   qui text; jeton_jwt text;
 begin
+  if to_regprocedure('public.whatsapp_numero_evenement(text,jsonb)') is null then raise exception 'Effacement indisponible : la migration 233 manque' using errcode = '0A000'; end if;
   -- Un seul effacement à la fois par organisation. Les lignes sont prises dans le même ordre que whatsapp_ranger (la conversation d'abord) : un message entrant
   -- attend, puis ouvre une conversation neuve qui ne contient que lui.
   perform pg_advisory_xact_lock(hashtextextended('effacement:' || p_org::text, 248));
