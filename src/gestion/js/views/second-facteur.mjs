@@ -456,14 +456,18 @@ function blocEquipe(g, org, { titre = null, phrase }) {
         e.exige_le
           ? h("p", null, h("strong", null, Date.parse(e.exige_le) > Date.now() ? tr("Obligatoire à partir du {date}.", { date: jour(e.exige_le) }) : tr("Obligatoire depuis le {date}.", { date: jour(e.exige_le) })), " ", manquent ? pluriel(manquent, "{n} compte concerné ne l'a pas encore activé.", "{n} comptes concernés ne l'ont pas encore activé.") : tr("Tous les comptes concernés l'ont activé."))
           : h("p", null, h("strong", null, tr("Facultatif.")), " ", phrase),
-        e.exige_le
-          ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: eteindre }, tr("Ne plus exiger")))
-          : h(
-              "div",
-              { style: "display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 12px" },
-              champ(tr("Délai laissé aux personnes concernées"), delai),
-              h("div", { class: "champ" }, h("button", { class: "secondaire", type: "button", onclick: allumer }, tr("Rendre obligatoire")))
-            ),
+        // Allumé : la date se change (délai compté d'aujourd'hui) ou le réglage s'éteint.
+        h(
+          "div",
+          { style: "display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 12px" },
+          champ(e.exige_le ? tr("Nouveau délai, à partir d'aujourd'hui") : tr("Délai laissé aux personnes concernées"), delai),
+          h(
+            "div",
+            { class: "champ", style: "display:flex;flex-wrap:wrap;gap:8px 12px" },
+            h("button", { class: "secondaire", type: "button", onclick: allumer }, e.exige_le ? tr("Changer la date") : tr("Rendre obligatoire")),
+            e.exige_le ? h("button", { class: "secondaire", type: "button", onclick: eteindre }, tr("Ne plus exiger")) : null
+          )
+        ),
         h(
           "table",
           { class: "tableau simple" },

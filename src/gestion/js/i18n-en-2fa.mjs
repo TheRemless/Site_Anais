@@ -83,6 +83,8 @@ export const EN_2FA = {
   "Vous pouvez l'exiger des comptes éditeur. Les agences ne sont pas concernées.": "You can require it from publisher accounts. Agencies are not affected.",
   "Délai laissé aux personnes concernées": "Time given to the people concerned",
   "{n} jour": "{n} day",
+  "Nouveau délai, à partir d'aujourd'hui": "New period, from today",
+  "Changer la date": "Change the date",
   "Rendre obligatoire": "Make it required",
   "Ne plus exiger": "Stop requiring it",
   "Ne plus exiger le second facteur ? Les personnes qui l'ont activé le gardent.": "Stop requiring the second factor? People who turned it on keep it.",
