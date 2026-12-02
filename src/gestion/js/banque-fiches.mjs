@@ -7,13 +7,25 @@ const nombre = (x) => (x === null || x === undefined || x === "" ? null : Number
 const c2 = (x) => Math.round(Number(x) * 100);
 const sansAccents = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-// Un numéro de compte (8 chiffres ou plus, tirets permis entre eux ; un espace sépare deux nombres) ne s'affiche que par ses 4 derniers chiffres, partout dans
-// l'écran (défaut du 02.12.2026 : la fenêtre « Expliquer » montrait le libellé brut du relevé, numéro complet compris).
+// Un numéro (compte, carte, chèque, IBAN) ne s'affiche jamais en entier : même règle que le masque du prompt de l'IA
+// (supabase/functions/banque/rapprocher.js, relectures R407-06 et R409-09), reprise ici pour l'écran (défaut du 02.12.2026 : la fenêtre
+// « Expliquer » montrait le libellé brut du relevé). Suites de 7 chiffres ou plus, numéros à tirets de 6 chiffres ou plus, carte en
+// quatre groupes de quatre ; restent les 4 derniers chiffres d'un long numéro, les 2 derniers d'un court. Une date AAAA-MM-JJ ou
+// JJ-MM-AAAA et un montant à groupes de trois chiffres restent.
+const chiffresDe = (x) => String(x).replace(/\D/g, "");
+const finMasquee = (x) => {
+  const c = chiffresDe(x);
+  return `…${c.slice(c.length >= 10 ? -4 : -2)}`;
+};
 export const masquerNumeros = (texte) =>
-  String(texte ?? "").replace(/\d(?:[\d-]*\d)?/g, (x) => {
-    const chiffres = x.replace(/\D/g, "");
-    return chiffres.length >= 8 ? `…${chiffres.slice(-4)}` : x;
-  });
+  String(texte ?? "")
+    .replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g, finMasquee)
+    .replace(/\b\d{4}(?: \d{4}){3}\b/g, finMasquee)
+    .replace(/\d+(?:-\d+)*/g, (x) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(x) || /^\d{2}-\d{2}-\d{4}$/.test(x)) return x;
+      const c = chiffresDe(x);
+      return (x.includes("-") ? c.length >= 6 : c.length >= 7) ? finMasquee(x) : x;
+    });
 
 // Ce que la base compte pour une fiche (banque_valider_ligne, migration 206).
 export function attenduFiche(cible, n) {
@@ -33,7 +45,7 @@ const score = (ecart, vise, jours) => (ecart === 0 ? 0 : 1e6) + (vise ? (ecart /
 // Rend [{ id (reservations_nets.id), entite_id, reservation_id, dossier_id, ref, client, partenaire, libelle, date, attendu, prevue, recue,
 //   deja (validé ce mois sur cette fiche), reste }], les plus proches du montant puis de la date d'abord. `recherche` filtre sur le
 // partenaire, le dossier, le client, la prestation ou le montant.
-export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), limite = 40 }) {
+export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), annules = new Set(), limite = 40 }) {
   const b = brut || {};
   const resa = new Map((b.reservations || []).map((r) => [r.id, r]));
   const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
@@ -49,6 +61,9 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
     if (entites && !entites.has(n.entite_id)) continue;
     const r = resa.get(n.reservation_id);
     if (!r || r.statut === "annule") continue;
+    // Un dossier annulé ne reçoit plus de commission (relecture indépendante de la PR 424).
+    const dossier = (b.dossiers || []).find((d) => d.id === r.dossier_id);
+    if (annules.has(r.dossier_id) || (dossier && dossier.annule)) continue;
     const attendu = attenduFiche(cible_, n);
     if (attendu === null) continue;
     const d = dossiers.get(r.dossier_id) || {};
@@ -118,7 +133,7 @@ const TECHNIQUE = /violates|constraint|relation "|duplicate key|null value in co
 export function refusLisible(message) {
   const m = String(message || "");
   if (/banque_rapprochements_check/.test(m)) return N_("Cette sorte d'explication demande de choisir la fiche qu'elle règle.");
-  if (/banque_rapprochements_unique|duplicate key/.test(m)) return N_("Cette fiche est déjà liée à ce mouvement.");
+  if (/banque_rapprochements_unique/.test(m)) return N_("Cette fiche est déjà liée à ce mouvement.");
   if (/permission denied/i.test(m)) return N_("Vos droits ne permettent pas ce geste.");
   if (TECHNIQUE.test(m)) return N_("La base a refusé l'enregistrement : rien n'a été changé. Rechargez l'écran et réessayez.");
   return m;

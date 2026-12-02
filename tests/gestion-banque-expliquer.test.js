@@ -92,6 +92,14 @@ test("numéro de compte : jamais en clair, quatre derniers chiffres seulement", 
   // Relecture : un espace sépare deux nombres, jamais une fin de compte fausse ni un montant masqué.
   assert.equal(masquerNumeros("TR fr 014-7000011111 25"), "TR fr …1111 25");
   assert.equal(masquerNumeros("12 345 678"), "12 345 678");
+  // Relecture indépendante : même masque que le prompt de l'IA (carte, IBAN, chèque), dates intactes.
+  assert.equal(masquerNumeros("CARTE 4111 1111 1111 1234"), "CARTE …1234");
+  assert.equal(masquerNumeros("CH93 0076 2011 6238 5295 7"), "…2957");
+  assert.equal(masquerNumeros("CHQ 4567890"), "CHQ …90");
+  assert.equal(masquerNumeros("du 02-12-2026 et du 2026-12-02"), "du 02-12-2026 et du 2026-12-02");
+  // La ligne sans contrepartie lue et les questions de l'IA passent aussi par le masque.
+  assert.match(VUE, /\|\| masquerNumeros\(m\.description\);/);
+  assert.match(VUE, /: masquerNumeros\(m\.description\)\)\)\)\)\),/);
   // La fenêtre « Expliquer » et la liste passent par le masque.
   assert.match(VUE, /h\("p", \{ class: "banque-rappel" \}, masquerNumeros\(m\.description\)\)/);
   assert.doesNotMatch(VUE, /\(\{ class: "banque-rappel" \}, m\.description\)/);
@@ -105,6 +113,16 @@ test("refus de la base : jamais d'erreur SQL brute", async () => {
   assert.doesNotMatch(refusLisible("permission denied for table banque_comptes"), /permission denied/);
   // Les refus écrits pour l'écran passent tels quels (traduits ensuite par tr).
   assert.equal(refusLisible("Cette fiche est déjà rapprochée pour tout son montant"), "Cette fiche est déjà rapprochée pour tout son montant");
+});
+
+test("relecture indépendante : un dossier annulé ne propose plus sa commission ; Entrée dans la recherche n'envoie rien", async () => {
+  const { fichesCandidates, entitesOrganisation } = await FICHES();
+  const b = JSON.parse(JSON.stringify(brut));
+  b.dossiers[0].annule = true;
+  assert.deepEqual(fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200 }).map((f) => f.id), ["n-2"]);
+  assert.match(VUE, /recherche\.onkeydown = \(e\) => \{/);
+  assert.match(VUE, /await Promise\.all\(parts\.map\(\(p\) => p\.finir\(\)\)\)/);
+  assert.match(VUE, /disabled: f\.deja > 0 && f\.reste === 0/);
 });
 
 test("l'écran exige la fiche d'une commission, d'un net ou d'un paiement avant l'envoi", () => {

@@ -124,7 +124,8 @@
 .banque-fiche-titre { font-weight: 600; overflow-wrap: anywhere; }
 .banque-fiche-detail { font-size: var(--texte-s); color: var(--texte-2); overflow-wrap: anywhere; }
 .banque-fiche-montant { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.banque-fiche-reste { font-size: var(--texte-xs); color: var(--banque-propose); }
+.banque-fiche-reste { font-size: var(--texte-xs); color: var(--banque-propose); white-space: normal; text-align: right; max-width: 9rem; }
+.banque-fiche:has(input:disabled) { cursor: not-allowed; }
 .banque-parts + .aide.erreur { color: var(--danger); }
 
 /* Questions de l'IA. */

@@ -6,7 +6,7 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif, organisationActiveId } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, dossiersAnnules } from "../etat.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
@@ -94,10 +94,12 @@ export async function vueBanque() {
   const titre = tr("Banque");
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "banque" });
   if (!peut("banque.voir")) return h("div", { "data-titre": titre }, h("div", { class: "entete" }, h("h1", null, titre)), vide(tr("Accès réservé"), tr("Cet écran demande le droit de voir les relevés bancaires.")));
-  const ecrit = peut("banque.rapprocher");
-  const regle = peut("banque.regler");
-  const voitSalaires = peut("salaires.voir");
-  const importe = ecrit && voitSalaires;
+  // Droits lus sur l'entreprise du compte, qui peut être une autre entreprise de l'organisation (la base les vérifie là) : posés plus
+  // bas, une fois le compte choisi (relecture indépendante de la PR 424).
+  let ecrit = peut("banque.rapprocher");
+  let regle = peut("banque.regler");
+  let voitSalaires = peut("salaires.voir");
+  let importe = ecrit && voitSalaires;
   const IMPORT_RESERVE = N_("Importer un relevé demande aussi le droit de voir les salaires : le relevé les montre.");
   const categorieProposee = (c) => voitSalaires || c.cle !== "salaires";
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -126,6 +128,13 @@ export async function vueBanque() {
   const nomEntite = (id) => ((etat.brut.entites || []).find((e) => e.id === id) || {}).nom || "";
   if (!ecran.compteId || !ici.some((c) => c.id === ecran.compteId)) ecran.compteId = premierCompte();
   const compte = () => ecran.comptes.find((c) => c.id === ecran.compteId) || null;
+  if (compte() && compte().entite_id !== etat.entiteId) {
+    const droits = permissionsDe(compte().entite_id);
+    ecrit = droits.includes("banque.rapprocher");
+    regle = droits.includes("banque.regler");
+    voitSalaires = droits.includes("salaires.voir");
+    importe = ecrit && voitSalaires;
+  }
   const devise = () => (compte() || {}).devise || "";
   const argent = (n) => formatMontant(n, devise());
   const enCentiemes = (c) => argent(c / 100);
@@ -298,7 +307,7 @@ export async function vueBanque() {
     const entree = m.montant > 0;
     const cp = m.contrepartie || {};
     const agit = ecrit && !m.masque;
-    const qui = m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || m.description;
+    const qui = m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || masquerNumeros(m.description);
     const parent = m.frais_de ? ecran.d.mouvements.find((x) => x.id === m.frais_de) : null;
     return h(
       "li",
@@ -386,7 +395,8 @@ export async function vueBanque() {
     const lirePaiements = async () => {
       if (paiements) return paiements;
       const jour = (n) => new Date(Date.parse(`${m.date}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-      const lus = await Promise.all([...entites].map((id) => etat.store.paiementsPeriode({ entiteId: id, du: jour(-120), au: jour(30) }).catch(() => [])));
+      // Une entreprise où la personne ne voit pas les paiements rend une liste vide (la base filtre) ; une vraie erreur de lecture se dit.
+      const lus = await Promise.all([...entites].map((id) => etat.store.paiementsPeriode({ entiteId: id, du: jour(-120), au: jour(30) })));
       paiements = lus.flat().filter(Boolean);
       return paiements;
     };
@@ -408,11 +418,17 @@ export async function vueBanque() {
         let fiches;
         if (cible === "paiement") {
           liste.replaceChildren(h("p", { class: "aide" }, tr("Lecture des paiements…")));
-          const lus = await lirePaiements();
+          let lus;
+          try {
+            lus = await lirePaiements();
+          } catch (err) {
+            if (moi === jeton) liste.replaceChildren(h("p", { class: "aide erreur", role: "alert" }, tr("Lecture des paiements impossible : {message}", { message: tr(refusLisible(err.message)) })));
+            return;
+          }
           if (moi !== jeton) return;
           fiches = paiementsCandidats(etat.brut, lus, { montant: montantPart, date: m.date, recherche: recherche.value, deja }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen].filter(Boolean).join(" · "), montant: p.montant, reste: p.reste, deja: p.deja }));
         } else {
-          fiches = fichesCandidates(etat.brut, { cible, entites, montant: montantPart, date: m.date, recherche: recherche.value, deja }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, reste: f.reste, deja: f.deja }));
+          fiches = fichesCandidates(etat.brut, { cible, entites, montant: montantPart, date: m.date, recherche: recherche.value, deja, annules: dossiersAnnules() }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, reste: f.reste, deja: f.deja }));
         }
         // Une fiche choisie que la recherche cache n'est plus choisie : on n'enregistre jamais ce qu'on ne voit pas.
         if (part.fiche && !fiches.some((f) => f.id === part.fiche)) {
@@ -424,7 +440,7 @@ export async function vueBanque() {
           return;
         }
         liste.replaceChildren(...fiches.map((f) => {
-          return h("label", { class: "case banque-fiche", "data-epuisee": f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, onchange: () => {
+          return h("label", { class: "case banque-fiche", "data-epuisee": f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: f.deja > 0 && f.reste === 0, onchange: () => {
             part.fiche = f.id;
             part.ficheTexte = f.titre;
             // Le montant de la part : ce qui reste sur la fiche, sans dépasser ce qui reste du mouvement.
@@ -438,8 +454,23 @@ export async function vueBanque() {
         }));
       }
       let attente = null;
-      recherche.oninput = () => (clearTimeout(attente), (attente = setTimeout(dessiner, 150)));
-      return { noeud, dessiner };
+      recherche.oninput = () => (clearTimeout(attente), (attente = setTimeout(() => ((attente = null), dessiner()), 150)));
+      // Entrée dans la recherche ne doit pas envoyer le formulaire avec une fiche que la recherche va cacher (relecture de la PR 424).
+      recherche.onkeydown = (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        clearTimeout(attente);
+        attente = null;
+        dessiner();
+      };
+      // Avant l'envoi : la liste est redessinée si une recherche attend encore, pour que la fiche choisie soit bien visible.
+      const finir = async () => {
+        if (!attente) return;
+        clearTimeout(attente);
+        attente = null;
+        await dessiner();
+      };
+      return { noeud, dessiner, finir };
     }
 
     const ajouterPart = (montant) => {
@@ -450,6 +481,7 @@ export async function vueBanque() {
       const libelle = h("input", { type: "text", maxlength: 200, "aria-label": tr("Libellé"), placeholder: tr("Libellé (facultatif)") });
       const p = { type, cat, somme, libelle, fiche: null, ficheTexte: "" };
       const choix = choixFiche(p, `banque-fiche-${m.id}-${rang}-${Date.now()}`);
+      p.finir = choix.finir;
       const ligne = h("div", { class: "banque-part" }, type, cat, somme, libelle, parts.length ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Retirer cette part"), onclick: () => (ligne.remove(), parts.splice(parts.indexOf(p), 1), majReste()) }, icone("fermer")) : null, choix.noeud);
       const majType = () => {
         cat.hidden = type.value !== "depense";
@@ -475,8 +507,9 @@ export async function vueBanque() {
     const fermer = modal(
       tr("Expliquer {montant} du {date}", { montant: argent(Math.abs(m.montant)), date: formatDate(m.date) }),
       h("form", {
-        onsubmit: (e) => {
+        onsubmit: async (e) => {
           e.preventDefault();
+          await Promise.all(parts.map((p) => p.finir()));
           // Une sorte qui règle une fiche demande la fiche : sans elle, la base refuserait (contrainte de la migration 205).
           const sansFiche = parts.find((p) => AVEC_FICHE.includes(p.type.value) && !p.fiche);
           if (sansFiche) return toast(tr(MANQUE_FICHE[sansFiche.type.value]), true);
@@ -532,7 +565,7 @@ export async function vueBanque() {
           "article",
           { class: `banque-question ${q.statut}` },
           h("p", { class: "banque-question-texte" }, lisible(q.question)),
-          h("ul", { class: "banque-question-mvts" }, mvts.map((m) => h("li", null, formatDate(m.date), " ", h("strong", null, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`), " ", h("span", null, (m.contrepartie || {}).nom || ((m.contrepartie || {}).compte ? `${tr("compte")} …${String(m.contrepartie.compte).slice(-4)}` : m.description))))),
+          h("ul", { class: "banque-question-mvts" }, mvts.map((m) => h("li", null, formatDate(m.date), " ", h("strong", null, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`), " ", h("span", null, (m.contrepartie || {}).nom || ((m.contrepartie || {}).compte ? `${tr("compte")} …${String(m.contrepartie.compte).slice(-4)}` : masquerNumeros(m.description)))))),
           q.statut === "repondue"
             ? h("p", { class: "banque-reponse" }, icone("coche", 16), lisible(q.reponse))
             : ecrit
