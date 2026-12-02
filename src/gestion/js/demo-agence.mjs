@@ -3,7 +3,7 @@
 // d'Anaïs : les lieux sont des noms communs (Main Pier, North Beach, City Airport). La démo d'Anaïs (/gestion/?demo, defauts.mjs) reste
 // celle qui sert à tester ses parcours. Le hasard est fixé : mêmes chiffres à chaque ouverture.
 
-import { CONTENU_DEFAUT, nouvelleLigne, REGLES_PARTENAIRE_NEUTRES, ROLES_SYSTEME, uid } from "./defauts.mjs";
+import { CONTENU_DEFAUT, nouvelleLigne, REGLES_PARTENAIRE_NEUTRES, uid } from "./defauts.mjs";
 import { departModele } from "./modeles-metier.mjs";
 
 export const ORG_AGENCE = "demo-agence"; // distinct de la démo d'Anaïs : les exemples de Lanta (exemples.mjs) ne s'y affichent pas
@@ -49,13 +49,12 @@ export function donneesDemoAgence(ajd, ajouterJours) {
     },
   };
   const roles = depart.roles.map((r) => ({ id: uid(), created_at: j(-400), entite_id: e.id, ...r, systeme: true }));
-  const role = (nom) => roles.find((r) => r.nom === nom).id;
   // Un rôle sans chiffres, pour montrer qu'un guide voit le planning sans les prix.
   const rOps = { id: uid(), created_at: j(-60), entite_id: e.id, nom: "Operations", description: "Sees clients, bookings and today's schedule, never the amounts.", portee: "toute", permissions: ["clients.lire", "dossiers.lire", "partenaires.lire"], systeme: false, tous_droits: false };
   roles.push(rOps);
-  const editeur = ROLES_SYSTEME.find((r) => !r.tous_droits && r.permissions.includes("dossiers.ecrire"));
+  const editeur = roles.find((r) => !r.tous_droits && r.permissions.includes("dossiers.ecrire"));
   const membres = [
-    { user_id: sales.user_id, entite_id: e.id, role_id: role(editeur.nom) },
+    { user_id: sales.user_id, entite_id: e.id, role_id: editeur.id },
     { user_id: guide.user_id, entite_id: e.id, role_id: rOps.id },
   ];
 

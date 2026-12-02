@@ -2,7 +2,8 @@
 // Aucune dépendance au navigateur pour pouvoir la tester avec node --test.
 
 import { moisLong, tr, N_ } from "./i18n.mjs";
-import { formatNombre as nombreOrganisation, contexteHistorique } from "./defauts-organisation.mjs";
+import { contexteHistorique } from "./defauts-organisation.mjs";
+import { nombreDuContexte, montantDuContexte, dateDuContexte, jourMoisDuContexte } from "./pays.mjs";
 
 export const STATUTS = {
   brouillon: N_("Brouillon"),
@@ -61,7 +62,7 @@ export function reglerFormat(ctx) {
 }
 // Valeur absolue arrondie au centime (le signe est écrit par formatMontant), entière sans décimales, sinon deux décimales.
 export function formatNombre(n) {
-  return nombreOrganisation(Math.abs(arrondi(n)), contexteFormat);
+  return nombreDuContexte(Math.abs(arrondi(n)), contexteFormat);
 }
 // Un montant dans le texte d'un message, selon la langue du texte et non celle de l'organisation : « 2,700.5 » en anglais, « 2 700,5 » en
 // français. Un seul endroit pour les messages de voucher, de devis, de réponse et de commission (lot L7, AR-13).
@@ -84,8 +85,15 @@ export function setMasquerMontants(oui) {
 export function formatMontant(n, code) {
   if (masquer) return "—";
   const v = arrondi(n);
-  return `${v < 0 ? "- " : ""}${code || devise} ${formatNombre(v)}`;
+  return `${v < 0 ? "- " : ""}${montantEnDevise(v, code || devise, { centimes: false })}`;
 }
+// Le montant et sa devise dans le format de l'organisation, sans signe et sans masquage (un voucher imprime son prix à qui a le droit de
+// l'imprimer). Lot V0 : la place de la devise suit la locale, « 3 200 € » en France, « CHF 1'234.50 » chez qui l'écrivait déjà ainsi.
+// C'est celui des documents (facture, voucher, Booking confirmation) : toujours les centimes. Un écran passe par formatMontant.
+export const montantEnDevise = (n, code, options) => montantDuContexte(Math.abs(arrondi(n)), code, contexteFormat, { centimes: true, ...options });
+// Le même, avec le signe et le masquage de formatMontant : les lignes et les totaux d'une facture.
+export const montantDeDocument = (n, code) => (masquer ? "—" : `${arrondi(n) < 0 ? "- " : ""}${montantEnDevise(n, code || devise)}`);
+export const formatSuisse = () => /-CH$/.test(contexteFormat.locale);
 
 export const devisePar = () => devise;
 
@@ -100,11 +108,9 @@ export function formatSommes(paires, defaut) {
   return [...sommes].map(([code, v]) => formatMontant(v, code)).join(" · ");
 }
 
-export function formatDate(iso) {
-  if (!iso) return "";
-  const [a, m, j] = iso.slice(0, 10).split("-");
-  return `${j}/${m}/${a}`;
-}
+// La date dans le format de l'organisation (lot V0) : « 02/12/2026 » en France et en Suisse romande, « 02.12.2026 » en Allemagne, « 12/02/2026 » aux États-Unis.
+export const formatDate = (iso) => dateDuContexte(iso, contexteFormat);
+export const formatJourMois = (iso) => jourMoisDuContexte(iso, contexteFormat);
 
 export function aujourdhui(d = new Date()) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -176,7 +182,8 @@ export function totaux(contenu, recu = 0) {
   const net = arrondi(sousTotal + remises);
   const r = arrondi(recu);
   // Le reste imprimé ne devient jamais négatif (migration 131) : un reçu au-delà du dû chez nous paie les services sur place (leurs vouchers).
-  return { sousTotal, remises, net, recu: r, reste: arrondi(Math.max(0, net - r)), montants };
+  // Un avoir (ses lignes sont négatives, rien n'est reçu) garde son montant. Des remises plus grandes que les lignes, elles, restent bornées à zéro.
+  return { sousTotal, remises, net, recu: r, reste: sousTotal < 0 && r === 0 ? net : arrondi(Math.max(0, net - r)), montants };
 }
 
 export function afficherSousTotal(contenu, recu = 0) {
