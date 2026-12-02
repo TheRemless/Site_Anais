@@ -2077,6 +2077,7 @@ export const EN = {
   "Virement bancaire": "Bank transfer",
   "Visible seulement avec le droit « prix nets ». Ne figure jamais sur un document client.": "Only visible with the \"net prices\" right. Never appears on a client document.",
   "Visibles seulement ici, jamais sur les documents": "Only visible here, never on the documents",
+  "Voir": "View",
   "Voir le journal d'activité": "View the activity log",
   "Voir le tableau analytique": "View the analytics",
   "Voir les {n} tâches": "See the {n} tasks",
