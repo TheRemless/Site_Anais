@@ -61,7 +61,25 @@ export function phrasePaiement({ paiement = "", solde = null, devise = "", chauf
   return chauffeur || PAIEMENT_CHAUFFEUR;
 }
 
-export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", phrase = PHRASE_RAMASSAGE, paiement = "", solde = null, devise = "", entreprise = "", chauffeur = PAIEMENT_CHAUFFEUR } = {}) {
+// Le même message dans une autre langue (V3, 02.12.2026) : les phrases viennent de la table de textes de cette langue (`t`, textesVoucher), jamais
+// de l'anglais ci-dessus. `t` donne aussi le mot et la phrase du ramassage partagé et la phrase du paiement au chauffeur.
+const JOUR_MESSAGE = { billet: "msg_jour_billet", bateau: "msg_jour_bateau", transfert: "msg_jour_transfert" };
+const remplirModele = (modele, vars) => String(modele).replace(/\{(\w+)\}/g, (_, k) => (vars[k] === undefined || vars[k] === null ? "" : String(vars[k])));
+export function variablesVoucherLangue({ reservation = null, type = "", trajet = false, partage = false, paiement = "", solde = null, devise = "", entreprise = "", langue = "fr", t }) {
+  const p = pickupDuVoucher(reservation, { type, trajet });
+  const approx = !!p && partage && heureNette(p.heure);
+  const ou = p ? [p.heure ? (approx ? `${t("environ")} ${p.heure}` : remplirModele(t("msg_a_heure"), { heure: p.heure })) : "", p.lieu ? remplirModele(t("msg_a_lieu"), { lieu: p.lieu }) : ""].filter(Boolean).join(" ") : "";
+  const reste = Number(solde) > 0 ? remplirModele(t("msg_reste"), { montant: [nombreTexte(Number(solde), langue), devise].filter(Boolean).join(" ") }) : "";
+  return {
+    paiement: paiement === "paye" ? t("msg_deja_paye") : paiement === "acompte" && reste ? reste : t("m_paiement"),
+    pickup: ou ? `${remplirModele(t("msg_pickup"), { ou })}${approx && t("phrase_ramassage") ? ` ${t("phrase_ramassage")}` : ""}` : "",
+    jour: t(JOUR_MESSAGE[type] || "msg_jour_activite"),
+    ENTREPRISE: propre(entreprise).toUpperCase(),
+  };
+}
+
+export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", phrase = PHRASE_RAMASSAGE, paiement = "", solde = null, devise = "", entreprise = "", chauffeur = PAIEMENT_CHAUFFEUR, langue = "en", t = null } = {}) {
+  if (langue !== "en" && t) return variablesVoucherLangue({ reservation, type, trajet, partage, paiement, solde, devise, entreprise, langue, t });
   return {
     paiement: phrasePaiement({ paiement, solde, devise, chauffeur }),
     pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet }), { partage, mot, phrase }),

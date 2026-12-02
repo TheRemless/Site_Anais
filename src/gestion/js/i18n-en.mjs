@@ -1538,7 +1538,6 @@ export const EN = {
   "Les trajets des compagnies s'importent depuis Réglages, Sauvegarde, ou se créent ici.": "Company routes are imported from Settings, Backup, or created here.",
   "Les variables entre accolades sont remplies d'après la réservation ou le dossier. Les textes thaïs sont des propositions à faire relire avant usage.": "Variables in braces are filled in from the reservation or the file. The Thai texts are suggestions to have checked before real use.",
   "Les vouchers se préparent depuis les réservations du dossier.": "Vouchers are prepared from the reservations of the file.",
-  "Les vouchers sont en anglais. Un champ vide reprend la valeur de l'onglet Entreprise (nom, sous-titre, adresse, téléphone) ; le logo est celui de l'onglet Apparence. L'aperçu à droite suit vos modifications.": "Vouchers are in English. An empty field takes the value from the Company tab (name, subtitle, address, phone); the logo is the one from the Appearance tab. The preview on the right follows your changes.",
   "Libellé": "Label",
   "Libellé de la date": "Date label",
   "Libellé en anglais": "Label in English",
@@ -3252,7 +3251,6 @@ export const EN = {
   "Booking confirmation : titre et rubriques": "Booking confirmation: title and headings",
   "Booking confirmation des transferts payés au chauffeur": "Booking confirmation for transfers paid to the driver",
   "Textes du voucher": "Voucher texts",
-  "Chaque ligne montre le texte imprimé aujourd'hui. Tapez le vôtre pour le remplacer ; un champ vide reprend le texte d'origine. Les vouchers sont en anglais.": "Each line shows the text printed today. Type yours to replace it; an empty field goes back to the original text. Vouchers are in English.",
   "Photo du bandeau": "Banner photo",
   "Automatique : {nom}": "Automatic: {nom}",
   "Plusieurs partenaires actifs : choisissez le chauffeur, sinon les courses vont à « {nom} », deviné d'après son nom.": "Several active partners: choose the driver, otherwise rides go to “{nom}”, guessed from its name.",
@@ -4797,3 +4795,4 @@ import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
+import { EN_V3 } from "./i18n-en-v3.mjs"; for (const [k, v] of Object.entries(EN_V3)) if (!(k in EN)) EN[k] = v; // langue des vouchers (V3, 02.12.2026)
