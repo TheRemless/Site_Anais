@@ -3,8 +3,9 @@
 -- politique, aucune donnée modifiée.
 -- Défaut : l'encaissement partiel (migration 57) note commission_recue et commission_partielle_le ; commission_recue_le ne se remplit qu'au
 -- solde. fiduciaire_cible exigeait commission_recue_le : un partiel sortait « La date de réception de la commission manque », alors que la
--- règle de Jérémy du 12.11.2026 dit qu'une commission partielle se facture pour ce qui est reçu, le complément plus tard. Le même défaut
--- bloquerait chaque virement partiel validé dans Banque.
+-- règle de Jérémy du 12.11.2026 dit qu'une commission partielle se facture pour ce qui est reçu, le complément plus tard. Aujourd'hui seul
+-- l'écran « À encaisser » écrit un partiel ; la validation d'un virement dans Banque n'écrit pas encore la commission (migration 221 de la Banque) :
+-- quand elle le fera, ses partiels porteront eux aussi commission_partielle_le.
 -- Règle : date de réception = commission_recue_le (solde), sinon commission_partielle_le (dernier versement). Le reste est inchangé :
 -- montant = commission reçue, écart avec le prévu, complément facturé au solde (aEmettre), date du solde pour le complément.
 --   1. fiduciaire_cible : la règle.
