@@ -268,4 +268,12 @@ export const EN_BANQUE = {
   "Montrer les {n} fiches dans une autre devise que le compte": "Show the {n} records in another currency than the account",
   "autre devise que le compte": "other currency than the account",
   "La fiche proposée est dans une autre devise que le compte : refusez cette proposition, puis expliquez le mouvement autrement.": "The proposed record is in another currency than the account: decline this suggestion, then explain the transaction another way.",
+  // Migration 216
+  "Remboursement d'un partenaire, à reverser au client": "Partner refund, to pass on to the client",
+  "Remboursement fait à un client": "Refund paid to a client",
+  "Retrait de l'associée": "Co-owner's withdrawal",
+  "Un remboursement client vise un remboursement noté dans le dossier": "A client refund must point to a refund recorded in the booking",
+  "Prêt de l'associée": "Co-owner's loan",
+  "Remboursement du prêt de l'associée": "Repayment of the co-owner's loan",
+  "Virement reçu par erreur ou renvoyé": "Transfer received by mistake, or sent back",
 };

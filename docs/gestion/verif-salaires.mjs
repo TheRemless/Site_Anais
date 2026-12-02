@@ -31,8 +31,9 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const MIGS = ["migration-211-salaires.sql", "migration-212-salaires-emettre.sql"];
-// La 213 (module Banque) lit les fiches de salaire : elle ne passe qu'après les 211 et 212 (contrôle verif-banque-salaires.mjs).
-const APRES = ["migration-213-banque-masque-salaires.sql"];
+// La 213 (module Banque) lit les fiches de salaire : elle ne passe qu'après les 211 et 212 (contrôle verif-banque-salaires.mjs). La 216
+// remplace des fonctions de la 213 et refuse de passer sans elle : écartée ici avec elle (contrôle verif-banque-216.mjs).
+const APRES = ["migration-213-banque-masque-salaires.sql", "migration-216-banque-natures.sql"];
 const num = (n) => parseInt(n.split("-")[1], 10);
 // Toutes les migrations du dépôt dans l'ordre des numéros : celles d'avant la 211, la 211 et la 212 (deux fois), puis les suivantes (la 213
 // comprise, jamais jouée ici avant le 02.12.2026).

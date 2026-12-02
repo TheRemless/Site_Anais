@@ -18,6 +18,13 @@ export const TYPES_PART = {
   salaire: N_("Salaire"),
   transfert: N_("Transfert entre comptes"),
   apport: N_("Apport de l'associée"),
+  // Migration 216.
+  rembourse_recu: N_("Remboursement d'un partenaire, à reverser au client"),
+  rembourse_client: N_("Remboursement fait à un client"),
+  retrait: N_("Retrait de l'associée"),
+  pret_recu: N_("Prêt de l'associée"),
+  pret_rembourse: N_("Remboursement du prêt de l'associée"),
+  erreur: N_("Virement reçu par erreur ou renvoyé"),
   autre: N_("Autre"),
 };
 // Ce qu'une part peut expliquer selon le sens du mouvement (même règle que supabase/functions/banque/rapprocher.js).
