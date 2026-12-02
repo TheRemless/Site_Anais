@@ -34,8 +34,8 @@ export function parFamille(comptes) {
 }
 
 // Ce qui reste, et pourquoi. `quoi` et `raison` viennent de la base.
-const GARDES = { dossiers: N_("Dossiers payés ou facturés, sans leurs notes"), documents: N_("Factures et devis payés, avec le nom et l'adresse imprimés dessus"), documents_autres: N_("Factures d'autres clients où son nom figure"), paiements: N_("Paiements, sans leur note"), banque_mouvements: N_("Lignes du relevé bancaire"), banque_depenses: N_("Registre des dépenses"), fiduciaire_factures: N_("Factures pour la fiduciaire (initiales seulement)"), fiduciaire_releves: N_("Relevés des partenaires (initiales seulement)"), partenaires: N_("Fiche partenaire"), profils: N_("Compte de l'équipe") };
-const RAISONS = { comptabilite: N_("à garder pour la comptabilité"), facture: N_("une facture émise ne se réécrit pas"), banque: N_("pièce comptable"), releve: N_("pièce comptable"), partenaire: N_("se supprime dans Partenaires"), equipe: N_("se gère dans Utilisateurs"), reglage: N_("à corriger dans les réglages") };
+const GARDES = { dossiers: N_("Dossiers payés ou facturés, sans leurs notes"), documents: N_("Factures et devis payés, avec le nom et l'adresse imprimés dessus"), documents_autres: N_("Factures d'autres clients où son nom figure"), paiements: N_("Paiements, sans leur note"), banque_mouvements: N_("Lignes du relevé bancaire"), banque_depenses: N_("Registre des dépenses"), fiduciaire_factures: N_("Factures pour la fiduciaire (initiales seulement)"), fiduciaire_releves: N_("Relevés des partenaires (initiales seulement)"), partenaires: N_("Fiche partenaire"), profils: N_("Compte de l'équipe"), pieces_jointes: N_("Fichiers à son nom dans d'autres dossiers"), agent_fichiers: N_("Fichiers joints à une conversation de l'assistant qui la cite") };
+const RAISONS = { comptabilite: N_("à garder pour la comptabilité"), facture: N_("une facture émise ne se réécrit pas"), banque: N_("pièce comptable"), releve: N_("pièce comptable"), partenaire: N_("se supprime dans Partenaires"), equipe: N_("se gère dans Utilisateurs"), reglage: N_("à corriger dans les réglages"), fichier: N_("à supprimer ou à renommer dans le dossier"), fil_cite: N_("peut-être ceux d'un autre client, à vérifier") };
 export const texteGarde = (g) => ({ quoi: GARDES[g.quoi] || AUTRES, raison: RAISONS[g.raison] || "", n: Number(g.n) || 0 });
 
 // Les refus de la base, en clair. Chaque phrase dit quoi faire.
@@ -47,6 +47,9 @@ export const REFUS = {
   numero_partage: N_("Ce numéro sert aussi à un client que vous gardez : la conversation reste à ce client."),
   introuvable: N_("Cette personne n'est plus dans l'agence : elle a peut-être déjà été effacée."),
   perime: N_("Quelque chose a changé depuis l'aperçu, par exemple un message reçu. Rien n'a été effacé. Relisez le nouvel aperçu."),
+  reste: N_("L'outil a trouvé des données qu'il ne sait pas nettoyer. Rien n'a été effacé. Si un message vient d'arriver, réessayez dans quelques minutes, sinon prévenez l'éditeur."),
+  saisie: N_("Donnez le prénom et le nom, ou un numéro de téléphone complet, ou une adresse e-mail. Un nom de famille seul toucherait d'autres personnes."),
+  aucune_trace: N_("Aucune trace de cette personne dans l'agence. Vérifiez l'orthographe, ou essayez avec son téléphone ou son e-mail."),
   editrice: N_("L'organisation qui édite le logiciel ne s'efface pas."),
   derniere: N_("La dernière organisation ne s'efface pas."),
   sans_demande: N_("Cette agence n'a pas demandé sa fermeture."),
@@ -58,12 +61,12 @@ export const RAISONS_FICHE = { telephone: N_("même téléphone"), email: N_("m�
 
 // Durées de conservation : le nom de chaque famille et ce que « trop vieux » veut dire pour elle.
 export const CONSERVATION = {
-  journal: [N_("Journal d'activité"), N_("Qui a créé, modifié ou supprimé quoi.")],
+  journal: [N_("Journal d'activité"), N_("Qui a créé, modifié ou supprimé quoi. Les changements de paiements et de factures restent.")],
   demandes_site: [N_("Demandes du site sans suite"), N_("Celles qui ne sont pas devenues un dossier.")],
-  documents_historique: [N_("Anciennes versions des documents"), N_("Les devis et factures d'avant une correction. La version actuelle reste.")],
+  documents_historique: [N_("Anciennes versions des documents"), N_("Les devis d'avant une correction. Les factures et leurs versions restent.")],
   whatsapp_evenements: [N_("Événements WhatsApp bruts"), N_("Ce que le fournisseur envoie. Les messages restent. Déjà supprimés à 30 jours.")],
   whatsapp_medias: [N_("Photos et fichiers WhatsApp"), N_("Le message reste, le fichier part. Déjà supprimés à 90 jours.")],
-  corbeille: [N_("Corbeille des dossiers"), N_("Passé ce délai, un dossier supprimé ne se restaure plus. Déjà vidée à 90 jours.")],
+  corbeille: [N_("Corbeille des dossiers"), N_("Passé ce délai, un dossier supprimé ne se restaure plus. Un dossier payé ou facturé attend toujours les 90 jours.")],
   notifications: [N_("Notifications"), N_("Celles du centre de notifications. Déjà supprimées à 90 jours.")],
 };
 // Les saisies du formulaire → { durees } à envoyer (seulement ce qui change), ou { erreur: famille }.
@@ -77,6 +80,13 @@ export function dureesSaisies(familles, saisies) {
     if (n !== f.jours) durees[f.famille] = n;
   }
   return { durees };
+}
+// Ce qu'on tape pour une personne sans fiche : le prénom avec le nom, un numéro entier ou une adresse. null : pas assez pour ne viser qu'elle (même règle que la base).
+export function personneSaisie({ prenom = "", nom = "", telephone = "", email = "" }) {
+  const s = Object.fromEntries(Object.entries({ prenom, nom, telephone, email }).map(([k, v]) => [k, String(v || "").trim()]).filter(([, v]) => v));
+  const entier = (s.prenom || "").length >= 2 && (s.nom || "").length >= 2;
+  if (!entier && (s.prenom || s.nom)) return null;
+  return entier || (s.telephone || "").replace(/\D/g, "").length >= 7 || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email || "") ? s : null;
 }
 export const aPurger = (familles) => familles.reduce((s, f) => s + (Number(f.a_purger) || 0), 0);
 

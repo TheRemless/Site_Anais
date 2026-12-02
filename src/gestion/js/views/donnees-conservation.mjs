@@ -9,7 +9,7 @@ import { h, vider, modal, toast, confirmer, champ } from "../ui.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 import { formatMontant } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { parFamille, texteGarde, REFUS, RAISONS_FICHE, CONSERVATION, dureesSaisies, aPurger, dejaEffacee } from "../effacement-calc.mjs";
+import { parFamille, texteGarde, REFUS, RAISONS_FICHE, CONSERVATION, dureesSaisies, aPurger, dejaEffacee, personneSaisie } from "../effacement-calc.mjs";
 import { entreesTables, morceauxZip, nomArchive, LOT_OCTETS, LOT_FICHIERS } from "../export-organisation-calc.mjs";
 
 const jour = (iso) => formatDate(String(iso || "").slice(0, 10));
@@ -41,14 +41,15 @@ export function zoneEffacer(client) {
   );
 }
 
-export function ouvrirEffacement({ client = null, conversation = null }) {
+// `saisi` : { prenom, nom, telephone, email } quand la fiche n'existe plus.
+export function ouvrirEffacement({ client = null, conversation = null, saisi = null }) {
   if (!disponible()) return;
   chargerFeuille();
-  const choix = { clients: new Set(client ? [client.id] : conversation && conversation.client_id ? [conversation.client_id] : []), conversations: new Set(conversation ? [conversation.id] : []), distincts: new Set() };
+  const choix = { clients: new Set(client ? [client.id] : conversation && conversation.client_id ? [conversation.client_id] : []), conversations: new Set(conversation ? [conversation.id] : []), distincts: new Set(), noms: new Set() };
   const corps = h("div", { class: "modal-corps dc-effacer", "aria-live": "polite" });
   let vivant = true;
   const fermer = modal(tr("Effacer cette personne"), corps, { feuille: true, protege: false, ferme: () => (vivant = false) });
-  const demande = (plus) => etat.store.effacerPersonne({ clients: [...choix.clients], conversations: [...choix.conversations], distincts: [...choix.distincts], ...plus });
+  const demande = (plus) => etat.store.effacerPersonne({ clients: [...choix.clients], conversations: [...choix.conversations], distincts: [...choix.distincts], noms: [...choix.noms], saisi, ...plus });
 
   async function apercu(message = "") {
     vider(corps).append(charger());
@@ -72,6 +73,7 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
         ? h("ul", { class: "dc-liste" }, b.dossiers.map((d) => (typeof d === "string" ? h("li", null, h("span", null, d)) : h("li", null, h("span", null, d.ref, d.fin ? h("span", { class: "sous-ligne" }, tr("jusqu'au {date}", { date: jour(d.fin) })) : null), d.reste !== undefined ? h("strong", null, d.reste < 0 ? tr("à rembourser : {montant}", { montant: formatMontant(-d.reste, d.devise) }) : formatMontant(d.reste, d.devise)) : null))))
         : null,
       b.noms && b.noms.length ? h("p", { class: "aide" }, b.noms.join(", ")) : null,
+      b.reste ? compte(parFamille(b.reste)) : null,
       h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))),
     ].filter(Boolean));
   }
@@ -107,11 +109,25 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
     );
   }
 
+  // Quelques phrases, avec la référence du dossier quand il y en a une. Les fils de l'assistant et les brouillons des collègues n'en donnent jamais : la base les compte.
+  const phrases = (liste, total) => h("ul", { class: "dc-phrases" }, liste.map((x) => h("li", null, x.ref ? h("strong", null, x.ref) : null, x.ref ? " " : "", x.extrait)), total > liste.length ? h("li", { class: "aide" }, pluriel(total - liste.length, N_("et {n} autre texte"), N_("et {n} autres textes"))) : null);
+  // Un nom de profil WhatsApp, une demande du site ou un nom d'un seul tenant : « Bonne Journée » ne doit pas disparaître des dossiers des autres. On lit, puis on coche.
+  function aConfirmer(b) {
+    const liste = [...[...choix.noms].map((nom) => ({ nom, coche: true })), ...(b.candidats || []).filter((c) => c.n && !choix.noms.has(c.nom))];
+    if (!liste.length) return [];
+    return [
+      h("h3", null, tr("À vous de dire")),
+      ...liste.map((c, i) => h("div", { class: "dc-candidat" },
+        h("label", { class: "case", for: `dc-nom-${i}` }, h("input", { type: "checkbox", id: `dc-nom-${i}`, checked: !!c.coche, onchange: (e) => { choix.noms[e.target.checked ? "add" : "delete"](c.nom); apercu(); } }), " ", tr("« {nom} » est bien son nom : le retirer aussi des textes des autres", { nom: c.nom })),
+        c.extraits && c.extraits.length ? phrases(c.extraits, c.n) : c.n ? h("p", { class: "aide" }, pluriel(c.n, N_("{n} texte le porte."), N_("{n} textes le portent."))) : null)),
+    ];
+  }
+
   function montrer(b, message) {
     const efface = parFamille(b.efface);
     const remplace = parFamille(b.remplace);
     const garde = (b.garde || []).map(texteGarde);
-    const reste = parFamille(b.reste);
+    const ecartes = (raison) => (b.ecartes || []).filter((x) => x.raison === raison).map((x) => x.nom).join(", ");
     const compris = h("input", { type: "checkbox", id: "dc-compris" });
     const bouton = h("button", { class: "danger", type: "button", disabled: true, onclick: () => executer(b.jeton) }, tr("Effacer définitivement"));
     compris.addEventListener("change", () => (bouton.disabled = !compris.checked));
@@ -124,15 +140,21 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
         b.dossiers_effaces && b.dossiers_effaces.length ? h("p", { class: "aide" }, tr("Dossiers effacés : {refs}", { refs: b.dossiers_effaces.join(", ") })) : null,
         remplace.length ? h("h3", null, tr("Son nom et ses coordonnées seront retirés de")) : null,
         remplace.length ? compte(remplace) : null,
+        b.extraits && b.extraits.length ? h("details", { class: "dc-details" }, h("summary", null, tr("Lire les phrases où son nom part")), phrases(b.extraits, 0)) : null,
+        ...aConfirmer(b),
         garde.length ? h("h3", null, tr("Restera, et pourquoi")) : null,
         garde.length ? compte(garde) : null,
         b.dossiers_gardes && b.dossiers_gardes.length ? h("p", { class: "aide" }, tr("Dossiers gardés : {refs}", { refs: b.dossiers_gardes.join(", ") })) : null,
         b.conversations_gardees ? h("p", { class: "aide" }, tr("Son numéro sert aussi à un client que vous gardez : la conversation WhatsApp reste à ce client.")) : null,
-        b.cherches && b.cherches.length ? h("p", { class: "aide" }, tr("Recherché dans tous les textes : {liste}. Si l'un de ces mots est trop général, annulez et corrigez d'abord le nom sur la fiche.", { liste: b.cherches.join(", ") })) : null,
-        b.nom_public ? h("p", { class: "aide" }, tr("Son nom sert aussi à un partenaire, un service ou une entreprise : il reste dans les textes des autres.")) : null,
+        b.cherches && b.cherches.length ? h("p", { class: "aide" }, tr("Recherché dans tous les textes : {liste}.", { liste: b.cherches.join(", ") })) : null,
+        ecartes("lieu") ? h("p", { class: "aide" }, tr("Aussi le nom d'un lieu, d'un service ou d'un partenaire, gardé dans les textes des autres : {liste}.", { liste: ecartes("lieu") })) : null,
+        ecartes("equipe") ? h("p", { class: "aide" }, tr("Aussi le nom, le numéro ou l'adresse d'une personne de l'équipe ou de l'agence, gardé dans les textes des autres : {liste}.", { liste: ecartes("equipe") })) : null,
+        b.anciennes ? h("p", { class: "aide" }, pluriel(b.anciennes, N_("{n} fiche à son nom avait déjà été supprimée : ce qu'il en reste au journal et à la corbeille part aussi."), N_("{n} fiches à son nom avaient déjà été supprimées : ce qu'il en reste au journal et à la corbeille part aussi."))) : null,
         b.homonymes ? h("p", { class: "aide" }, tr("Un autre client porte le même nom : les textes qui ne citent que ce nom ne changent pas.")) : null,
         b.nom_seul ? h("p", { class: "aide" }, pluriel(b.nom_seul, N_("{n} texte porte le même mot et peut parler d'elle. Cherchez son nom dans l'outil après l'effacement."), N_("{n} textes portent le même mot et peuvent parler d'elle. Cherchez son nom dans l'outil après l'effacement."))) : null,
-        reste.length ? h("div", { class: "erreur-form", role: "alert" }, h("p", null, tr("L'outil ne sait pas nettoyer ces données. Prévenez l'éditeur avant d'effacer.")), compte(reste)) : null,
+        b.a_relire && b.a_relire.n ? h("h3", null, tr("À relire vous-même")) : null,
+        b.a_relire && b.a_relire.n ? h("p", { class: "aide" }, pluriel(b.a_relire.n, N_("{n} texte porte son nom de famille seul. C'est peut-être un proche : l'outil n'y touche pas. Notez-le avant d'effacer."), N_("{n} textes portent son nom de famille seul. C'est peut-être un proche : l'outil n'y touche pas. Notez-les avant d'effacer."))) : null,
+        b.a_relire && b.a_relire.n ? phrases(b.a_relire.extraits || [], b.a_relire.n) : null,
         h("p", { class: "aide" }, tr("Ce qui est déjà sorti de Gestion ne s'efface pas d'ici : l'application WhatsApp de l'agence, les e-mails, les fichiers téléchargés. Les sauvegardes déjà faites gardent une copie jusqu'à leur suppression : après toute restauration, l'effacement est refait.")),
         h("label", { class: "case", for: "dc-compris" }, compris, " ", tr("J'ai compris que c'est définitif.")),
         h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), bouton),
@@ -154,9 +176,27 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
     toast(f.restent ? tr("Personne effacée. Des fichiers restent à supprimer : Administration, Données et conservation.") : tr("Personne effacée."), !!f.restent);
     fermer();
     await recharger();
-    naviguer(conversation ? "#/whatsapp" : "#/clients");
+    if (!saisi) naviguer(conversation ? "#/whatsapp" : "#/clients");
   }
   apercu();
+}
+
+// La fiche a été supprimée par le bouton habituel, mais le journal, la corbeille ou un texte la nomment encore.
+function effacerSansFiche() {
+  const prenom = h("input", { autocomplete: "off", "data-autofocus": "" }), nom = h("input", { autocomplete: "off" }), telephone = h("input", { type: "tel", autocomplete: "off" }), email = h("input", { type: "email", autocomplete: "off" });
+  const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
+  const fermer = modal(tr("Effacer une personne sans fiche"), h("form", { class: "modal-corps", novalidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    const saisi = personneSaisie({ prenom: prenom.value, nom: nom.value, telephone: telephone.value, email: email.value });
+    if (!saisi) return void ((alerte.hidden = false), prenom.focus());
+    fermer();
+    ouvrirEffacement({ saisi });
+  } },
+    h("p", { class: "aide" }, tr("Pour une personne dont la fiche a déjà été supprimée : son nom peut rester au journal, dans la corbeille ou dans un texte. Vous voyez le détail avant.")),
+    champ(tr("Prénom"), prenom), champ(tr("Nom"), nom), champ(tr("Téléphone"), telephone), champ(tr("E-mail"), email), alerte,
+    h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "submit" }, tr("Voir ce qui serait effacé")))
+  ), { protege: false });
+  alerte.textContent = tr(REFUS.saisie);
 }
 
 // ---- La section d'Administration -------------------------------------------------------------------------------------------------------------------------------
@@ -248,7 +288,8 @@ export function sectionDonnees({ suspendue = false } = {}) {
             const n = Object.values(e.perimetre.efface || {}).reduce((s, x) => s + Number(x || 0), 0);
             return h("li", null, h("span", null, tr("Effacement du {date} à {heure}", { date: jour(e.fait_le), heure: formatHeure(e.fait_le) }), e.rejoue_le ? h("span", { class: "sous-ligne" }, tr("refait après une restauration le {date}", { date: jour(e.rejoue_le) })) : null), h("strong", null, pluriel(n, N_("{n} ligne"), N_("{n} lignes"))));
           }))
-        : h("p", { class: "aide" }, tr("Aucune pour l'instant."))
+        : h("p", { class: "aide" }, tr("Aucune pour l'instant.")),
+      h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: effacerSansFiche }, tr("Effacer une personne sans fiche")))
     );
   });
   if (!suspendue) lireRegistre();
@@ -333,6 +374,7 @@ function effacerAgence(d, apres) {
         h("p", { class: "aide" }, tr("Avec les comptes de connexion, les réglages et les entreprises de cette agence. Aucune autre agence n'est touchée.")),
         h("p", { class: "aide" }, tr("Les sauvegardes déjà faites gardent une copie de l'agence jusqu'à leur suppression.")),
         b.archives_gardees ? h("p", { class: "aide" }, pluriel(b.archives_gardees, N_("{n} ligne d'archive du journal (options et coût de l'IA) reste, avec le nom de son auteur."), N_("{n} lignes d'archive du journal (options et coût de l'IA) restent, avec le nom de leur auteur."))) : null,
+        b.encaissements_gardes ? h("p", { class: "aide" }, pluriel(b.encaissements_gardes, N_("{n} paiement de cette agence pour son abonnement reste dans votre comptabilité."), N_("{n} paiements de cette agence pour son abonnement restent dans votre comptabilité."))) : null,
         h("p", { role: "status" }, b.exporte_le ? (b.exporte_manquants ? pluriel(b.exporte_manquants, N_("L'agence a téléchargé son export, sans {n} fichier illisible."), N_("L'agence a téléchargé son export, sans {n} fichiers illisibles.")) : tr("L'agence a téléchargé son export complet le {date}.", { date: jour(b.exporte_le) })) : tr("L'agence n'a pas téléchargé l'export complet depuis sa demande.")),
         b.possible && renonce ? h("label", { class: "case", for: "dc-renonce" }, renonce, " ", tr("Elle a reçu ses données autrement, ou y a renoncé par écrit.")) : null,
         b.possible ? champ(tr("Tapez le nom de l'agence : {nom}", { nom: b.nom }), nom) : h("p", { role: "status" }, tr("Effaçable à partir du {date}. Rien n'a été effacé.", { date: jour(b.effacable_le) })),

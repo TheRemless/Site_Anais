@@ -206,6 +206,7 @@ console.log("== Refus clairs et cas particuliers ==");
   await refus("depuis la conversation, la fiche reliée est proposée", "", "autres_fiches", { conversations: [V(0)] }, (r) => r.fiches.some((x) => x.id === C(0) && x.raisons.includes("conversation")));
   ok((await effacer(origine, { clients: [C(0, "B")] })).code === "42501", "fiche d'une autre agence : introuvable");
 
+  await refus("deux fiches au même nom d'un seul tenant (« Famille Passavant ») : l'écran doit trancher", `insert into clients (id, entite_id, nom) values ('${uid("A", 7005)}', '${O.A.e1}', 'Famille Passavant'), ('${uid("A", 7006)}', '${O.A.e2}', 'FAMILLE PASSAVANT')`, "autres_fiches", { clients: [uid("A", 7005)] }, (r) => r.fiches[0].id === uid("A", 7006) && r.fiches[0].raisons.join() === "nom");
   // Deux fiches pour la même personne, dans deux entreprises.
   const seconde = uid("A", 7001), secondeSql = `insert into clients (id, entite_id, prenom, nom, telephone) values ('${seconde}', '${O.A.e2}', 'Zelie', 'QUARTEFEUILLE', '07700 900123')`;
   const deux = await refus("deux fiches pour la même personne : l'écran doit trancher", secondeSql, "autres_fiches", undefined, (r) => r.fiches.length === 1 && r.fiches[0].id === seconde && r.fiches[0].raisons.join() === "telephone,nom" && r.fiches[0].entreprise === "Entreprise 2 A");
@@ -266,24 +267,24 @@ const chezA = (p) => Object.fromEntries(Object.entries(p).map(([t, l]) => [t, l.
 const HORS = ["fichiers_a_effacer", "storage.objects"];
 const tache = (n, titre) => `insert into taches (id, entite_id, titre) values ('${uid("A", n)}', '${O.A.e1}', ${lit(titre)});`;
 const titre = async (db, n) => (await q(db, "select titre from taches where id = $1", [uid("A", n)]))[0]?.titre;
-{
-  // Une information par ligne, chez quelqu'un d'autre, dans chaque colonne JSON de la carte : le « \n » d'un JSON collait au nom.
-  const db = await copier(origine);
-  const LIGNES = "Passagers :\nZélie Quartefeuille\n07700 900123\nzelie.quartefeuille@exemple.test\n\tQUARTEFEUILLE/ZELIE MRS";
-  const posees = [];
-  for (const l of await q(db, "select distinct nom_table t, k c, condition from carte_effacement(), unnest(colonnes) k")) {
+// Une information par ligne, chez quelqu'un d'autre, dans chaque colonne JSON de la carte : le « \n » d'un JSON collait au nom. Une seule trace à la fois : sinon
+// le téléphone ferait trouver la ligne et cacherait un nom manqué.
+for (const [nom, valeur] of [["son nom en début de ligne", "Passagers :\nZélie Quartefeuille\nmerci"], ["son e-mail en début de ligne", "Écrire à\nzelie.quartefeuille@exemple.test\nmerci"], ["son numéro en début de ligne", "Appeler\n07700 900123\nmerci"],
+  ["son nom entre guillemets et tabulations", 'Dit "Zélie\tQuartefeuille" ici'], ["prénom et nom dans deux champs", { prenom: "Zélie", ville: "Lausanne", nom: "Quartefeuille" }]]) {
+  const db = await copier(origine), posees = [];
+  for (const l of await q(db, "select distinct nom_table t, k c from carte_effacement(), unnest(colonnes) k order by 1, 2")) {
     const k = s0.cols[l.t]?.find((x) => x.n === l.c);
     if (k?.ty !== "jsonb") continue;
     await db.exec("begin; set local session_replication_role = replica;");
     try {
-      const r = await db.query(`update ${i(l.t)} x set ${i(l.c)} = ${lit(k.liste ? [LIGNES] : { a: LIGNES, suite: [{ prenom: "Zélie", ville: "Lausanne", nom: "Quartefeuille" }] })}::jsonb where ctid in (select ctid from ${i(l.t)} y where y::text like '%${PREFIXE.A}%' and y::text like '%Marchandisse%'${l.t === "documents" ? " and type = 'devis'" : ""} limit 1) returning 1`);
+      const r = await db.query(`update ${i(l.t)} x set ${i(l.c)} = ${lit(k.liste ? [valeur] : { a: valeur })}::jsonb where ctid in (select ctid from ${i(l.t)} y where y::text like '%${PREFIXE.A}%' and y::text like '%Marchandisse%'${l.t === "documents" ? " and type = 'devis'" : ""} limit 1) returning 1`);
       await db.exec("commit"); if (r.rows.length) posees.push(`${l.t}.${l.c}`);
     } catch { await db.exec("rollback"); }
   }
-  ok(posees.length >= 20, `témoin : la citation sur plusieurs lignes est posée dans ${posees.length} colonnes JSON d'une autre cliente`);
   const b = await effacerVraiment(db, { clients: [C(0)] });
   const reste = balayer(chezA(await photo(db)), HORS);
-  ok(b.recu && !Object.keys(reste).length, `une information par ligne, prénom et nom dans deux champs : zéro trace${Object.keys(reste).length ? ` ; RESTE ${dire(reste)}` : b.recu ? "" : ` : ${JSON.stringify(b)}`}`);
+  ok(posees.length >= 20 && b.recu && !Object.keys(reste).length, `${nom}, dans ${posees.length} colonnes JSON d'une autre cliente : zéro trace${Object.keys(reste).length ? ` ; RESTE ${dire(reste)}` : ""}${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)}`}`);
+  await db.close();
 }
 {
   const db = await copier(origine);

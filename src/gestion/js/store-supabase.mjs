@@ -1987,9 +1987,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie({ data, error }) || [];
     },
     // ---- Effacer une personne, conservation, départ (migrations 248 et 249) ----
-    // { clients, conversations, distincts, essai, jeton } → l'aperçu ou le reçu, ou { refus }. null sans la migration.
-    async effacerPersonne({ clients = [], conversations = [], distincts = [], essai = true, jeton = null }) {
-      const { data, error } = await sb.rpc("effacer_personne", { p_clients: clients, p_conversations: conversations, p_distincts: distincts, p_essai: essai, p_jeton: jeton });
+    // { clients, conversations, distincts, noms, saisi, essai, jeton } → l'aperçu ou le reçu, ou { refus }. null sans la migration.
+    async effacerPersonne({ clients = [], conversations = [], distincts = [], noms = [], saisi = null, essai = true, jeton = null }) {
+      const { data, error } = await sb.rpc("effacer_personne", { p_clients: clients, p_conversations: conversations, p_distincts: distincts, p_essai: essai, p_jeton: jeton, p_noms: noms, p_saisi: saisi });
       return fonctionAbsente(error) ? null : avecCode({ data, error });
     },
     async effacementsFaits() {

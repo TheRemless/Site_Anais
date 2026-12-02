@@ -26,10 +26,11 @@ test("chaque table que la base nettoie ou efface a sa famille à l'écran", asyn
 
 test("chaque refus et chaque raison de la base ont leur phrase", async () => {
   const { REFUS, texteGarde, RAISONS_FICHE, CONSERVATION } = await js("effacement-calc.mjs");
-  for (const m of (sql248 + sql249).matchAll(/'refus', '([a-z_]+)'/g)) if (m[1] !== "autres_fiches") assert.ok(REFUS[m[1]], m[1]);
+  for (const m of (sql248 + sql249).matchAll(/'refus', '([a-z_]+)'/g)) if (!["autres_fiches", "a_revoir"].includes(m[1])) // a_revoir : réponse du rejeu, jamais à l'écran
+    assert.ok(REFUS[m[1]], m[1]);
   for (const m of sql248.matchAll(/then '(numero_partage)' else '(introuvable)'/g)) assert.ok(REFUS[m[1]] && REFUS[m[2]]);
   const gardee = sql248.slice(sql248.indexOf("function carte_gardee()"), sql248.indexOf("revoke all on function carte_gardee()"));
-  for (const m of gardee.matchAll(/\('([a-z_]+)', '([a-z_]+)'\)/g)) assert.ok(texteGarde({ quoi: m[1], raison: m[2], n: 1 }).raison, m[2]);
+  for (const m of gardee.matchAll(/\('([a-z_]+)', '([a-z_]+)', /g)) assert.ok(texteGarde({ quoi: m[1], raison: m[2], n: 1 }).raison, m[2]);
   for (const r of ["telephone", "email", "nom", "conversation"]) assert.ok(RAISONS_FICHE[r]);
   for (const m of sql249.matchAll(/\(\d+, '([a-z_]+)', \d+, \d+, \d+, '/g)) assert.ok(CONSERVATION[m[1]], m[1]);
 });
@@ -71,6 +72,19 @@ test("la démonstration efface comme la base : aperçu sans effet, refus, homony
   assert.equal(outils(encours).effacer({ clients: ["c1"] }).refus, "en_cours");
   const deux = base(); deux.clients[1].telephone = "07700 900123";
   assert.equal(outils(deux).effacer({ clients: ["c1"] }).refus, "autres_fiches");
+  // Un nom de profil attend un oui, le nom de famille seul se compte, une fiche déjà supprimée se saisit.
+  const profil = base(); profil.whatsapp_conversations = [{ id: "w2", organisation_id: "o", telephone: "+447700900666", nom: "Bonne Journée" }]; profil.taches = [{ id: "t2", entite_id: "e", titre: "Odette, bonne journée" }, { id: "t3", entite_id: "e", titre: "Mme Quartefeuille" }];
+  const p = outils(profil).effacer({ conversations: ["w2"] });
+  assert.deepEqual([p.candidats[0].nom, p.candidats[0].n, p.candidats[0].extraits[0].extrait, p.remplace.taches], ["Bonne Journée", 1, "Odette, bonne journée", undefined]);
+  assert.equal(outils(profil).effacer({ conversations: ["w2"], noms: ["Bonne Journée"] }).remplace.taches, 1);
+  assert.equal(outils(profil).effacer({ clients: ["c1"] }).a_relire.n, 1);
+  const parti = base(); parti.clients.shift(); parti.dossiers = []; parti.whatsapp_conversations = []; parti.journal[0].entite_id = "e";
+  assert.equal(outils(parti).effacer({ saisi: { nom: "Quartefeuille" } }).refus, "saisie");
+  assert.equal(outils(parti).effacer({ saisi: { prenom: "Ana", nom: "Inconnue" } }).refus, "aucune_trace");
+  const sp = outils(parti).effacer({ saisi: { prenom: "zelie", nom: "QUARTEFEUILLE", telephone: "07700 900123" } });
+  assert.deepEqual([sp.anciennes, sp.remplace.journal, sp.remplace.taches], [1, 1, 1]);
+  assert.ok(outils(parti).effacer({ saisi: { prenom: "zelie", nom: "QUARTEFEUILLE", telephone: "07700 900123" }, essai: false, jeton: sp.jeton }).recu);
+  assert.ok(!/Quartefeuille|900123|900 123/i.test(JSON.stringify(parti)), JSON.stringify(parti));
   assert.throws(() => outils(base(), { user_id: "u", super_admin: false }).effacer({ clients: ["c1"] }), /administration générale/);
 });
 
@@ -85,7 +99,7 @@ test("rien ne s'allume tout seul : la migration n'insère aucun réglage et la p
 });
 
 test("les fonctions qui effacent sont fermées aux comptes, l'écran passe par celles qui contrôlent", () => {
-  for (const f of ["effacer_personne_interne(uuid, uuid[], uuid[], uuid[], uuid[], boolean)", "registre_effacements(), rejouer_effacements(jsonb)"]) assert.ok(sql248.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
+  for (const f of ["effacer_personne_interne(uuid, uuid[], uuid[], uuid[], uuid[], text[], jsonb, effacements)", "registre_effacements(), rejouer_effacements(jsonb, boolean, text)"]) assert.ok(sql248.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
   for (const f of ["effacer_organisation_interne(uuid)", "purger_conservation()"]) assert.ok(sql249.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
   const store = lire("src/gestion/js/store-supabase.mjs");
   assert.ok(!/_interne"|rejouer_effacements|registre_effacements|purger_conservation/.test(store));

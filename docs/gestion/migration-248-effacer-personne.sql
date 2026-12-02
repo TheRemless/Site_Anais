@@ -208,9 +208,9 @@ create or replace function eff_details(p jsonb) returns jsonb language sql immut
       then v else to_jsonb('modifié'::text) end) from jsonb_each(p) x(k, v)), '{}'::jsonb) end
 $$;
 
--- Le même travail, autrement, pour le contrôle final : accents, casse, échappements et séparateurs disparaissent avant la comparaison.
+-- Le même travail, autrement, pour le contrôle final : accents, casse, échappements (sans eff_plat) et séparateurs disparaissent avant la comparaison.
 create or replace function eff_fondre(p text) returns text language sql immutable set search_path = public, pg_temp as $$
-  select lower(translate(regexp_replace(normalize(eff_plat(coalesce(p, '')), NFKD), '[̀-ͯ]+', '', 'g'), 'ØøŁłĐđı', 'OoLlDdi'))
+  select lower(translate(regexp_replace(normalize(regexp_replace(coalesce(p, ''), '\\(?:u[0-9a-fA-F]{4}|.)', ' ', 'g'), NFKD), '[̀-ͯ]+', '', 'g'), 'ØøŁłĐđı', 'OoLlDdi'))
 $$;
 create or replace function eff_mots(p text) returns text language sql immutable set search_path = public, pg_temp as $$
   select btrim(regexp_replace(eff_fondre(p), '[^[:alnum:]]+', ' ', 'g'))
@@ -464,7 +464,7 @@ revoke all on function eff_est_lieu(uuid, text, boolean) from public, anon, auth
 create or replace function fichier_en_effacement(p_seau text, p_chemin text) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from fichiers_a_effacer f where f.seau = p_seau and f.chemin = p_chemin
-    and (f.organisation_id = (select p.organisation_id from profils p where p.user_id = auth.uid()) or coalesce(est_plateforme(), false)))
+    and (f.organisation_id = (select p.organisation_id from profils p where p.user_id = auth.uid() and p.actif) or coalesce(est_plateforme(), false)))
 $$;
 -- Qui vide la file : l'administration générale de l'organisation, ou l'éditeur (agence partie).
 create or replace function peut_vider_fichier(p_seau text, p_chemin text) returns boolean
@@ -710,13 +710,13 @@ begin
         case when exists (select 1 from unnest(tels) t where meme_telephone(t, c.telephone)) then 'telephone' end,
         case when exists (select 1 from unnest(mails) m where lower(m) = lower(btrim(c.email))) then 'email' end,
         case when exists (select 1 from whatsapp_conversations w where w.id = any (vs) and w.client_id = c.id) then 'conversation' end,
-        case when eff_mots(coalesce(c.prenom, '') || ' ' || c.nom) in (select eff_mots(d) from unnest(dits || noms) d union select eff_mots(prenoms[k] || ' ' || noms_f[k]) from generate_subscripts(noms_f, 1) k union select eff_mots(noms_f[k] || ' ' || prenoms[k]) from generate_subscripts(noms_f, 1) k) then 'nom' end], null) raisons
+        case when eff_mots(coalesce(c.prenom, '') || ' ' || c.nom) in (select eff_mots(d) from unnest(dits || noms || attente) d union select eff_mots(prenoms[k] || ' ' || noms_f[k]) from generate_subscripts(noms_f, 1) k union select eff_mots(noms_f[k] || ' ' || prenoms[k]) from generate_subscripts(noms_f, 1) k) then 'nom' end], null) raisons
     from clients c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.id <> all (cs) and (not rejeu or c.created_at <= avant)
     union all
     select w.id, 'conversation', coalesce(w.nom, w.telephone, ''), null, array['nom']
     from whatsapp_conversations w where w.organisation_id = p_org and w.id <> all (vs) and (w.client_id is null or (w.client_id <> all (distincts) and w.client_id <> all (cs))) and (not rejeu or w.created_at <= avant)
       and not exists (select 1 from clients k where k.id = any (distincts) and meme_telephone(k.telephone, w.telephone))
-      and eff_mots(w.nom) in (select eff_mots(d) from unnest(dits || noms) d))
+      and eff_mots(w.nom) in (select eff_mots(d) from unnest(dits || noms || attente) d))
   select jsonb_agg(to_jsonb(a) order by a.nom, a.id) filter (where a.id <> all (distincts)), count(*) filter (where (rejeu or a.id = any (distincts)) and 'nom' = any (a.raisons)),
     array_agg(a.id) filter (where (rejeu or a.id = any (distincts)) and 'telephone' = any (a.raisons))
   into liste, homonymes, v2 from autres a where cardinality(a.raisons) > 0;

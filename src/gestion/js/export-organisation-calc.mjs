@@ -6,7 +6,7 @@
 // fournisseur WhatsApp (les messages sont dans whatsapp_messages), les réservations du quota IA, et les deux tables d'effacement (registre, fichiers en attente).
 export const TABLES_JAMAIS_REMISES = [
   "auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations",
-  "public.banque_comptes_secrets", "public.effacements", "public.fichiers_a_effacer", "public.encaissements_gardes",
+  "public.banque_comptes_secrets", "public.effacements", "public.fichiers_a_effacer",
   // Notes privées de l'éditeur (migrations 250 et 252).
   "public.abonnements_historique", "public.abonnements_encaissements",
 ];
