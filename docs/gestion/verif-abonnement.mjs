@@ -270,6 +270,14 @@ await passer("lecture seule", LECTURE, false);
   const x = await comme(null, "select abonnement_echeances(true)", { role: "service_role" }), y = await comme(editeur, "select abonnement_echeances(true)");
   ok(!x.ok && x.code === "42501" && !y.ok && y.code === "42501", "passer outre le plafond de fermetures : ni la clé de service ni un compte éditeur, seulement le propriétaire de la base");
 }
+{
+  // Le verrou laisse passer une fonction de la base quand « gestion.effacement » vaut « oui » (248). Un compte ne doit donc pouvoir poser aucun réglage
+  // de session de son choix : aucune fonction ouverte ne passe à set_config un nom qui n'est pas écrit en toutes lettres.
+  const ouvertes = await q("select p.proname n, p.prosrc s from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))");
+  const libre = (s) => /set_config\s*\(\s*(?!')/i.test(s) || /execute[^;]*\bset\s+(local\s+|session\s+)?%/i.test(s);
+  const fautives = ouvertes.filter((f) => libre(f.s)).map((f) => f.n);
+  ok(libre("perform set_config(p_nom, p_valeur, true)") && !libre("perform set_config('gestion.effacement', 'oui', true)") && ouvertes.length > 100 && !fautives.length, `${ouvertes.length} fonctions ouvertes, aucune ne pose un réglage de session au nom libre${fautives.length ? " ; " + fautives.join(", ") : ""}`);
+}
 console.log("== 3. Toutes les tables ==");
 const exemptees = (await un("select verrou_abonnement_exemptions() e")).e;
 const tables = (await q("select c.relname t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition order by 1")).map((x) => x.t);

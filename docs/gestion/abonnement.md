@@ -43,6 +43,10 @@ Retour : 253, 252, 251, 250, avant celui de la 249. Le retour 250 supprime dates
 
 Le verrou ordinaire laisse passer la clé de service, parce que les messages et les demandes du site arrivent par elle. La Banque n'attend rien du dehors : ses six tables refusent aussi la clé de service (`verrou_service()`). Une table remplie seulement par une personne, à travers une fonction Edge, se traite de la même façon.
 
+## Le drapeau d'effacement
+
+Effacer une personne reste possible en lecture seule : les fonctions de la 248 posent `gestion.effacement` le temps du geste, et le verrou laisse alors passer les écritures faites par une fonction de la base (jamais une écriture directe). Hypothèse : un compte ne peut pas poser ce réglage lui-même. C'est vrai par l'API, qui n'expose pas `set_config`, et tant qu'aucune fonction ouverte ne pose un réglage au nom libre. `verif-abonnement.mjs` refuse une telle fonction.
+
 ## Écrire une garde
 
 Le compte d'une agence suspendue n'a plus d'organisation : `mon_organisation()` rend vide et `est_super_admin()` rend faux. Une garde compare donc par `coalesce(x = mon_organisation(), false)` ou `is distinct from`. `verif-etancheite.mjs` rejoue chaque fonction ouverte aux comptes connectés avec une administration suspendue, contre une autre agence, et exige le même refus que pour une agence active.
