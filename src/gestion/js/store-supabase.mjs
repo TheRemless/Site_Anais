@@ -152,6 +152,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   let catalogueLuA = 0;
   let catalogueAChange = true;
   let enDeconnexion = false;
+  // Le même marqueur, tiré des lignes qu'on vient de lire : à l'ouverture tout le catalogue arrive de toute façon, le redemander à la base coûtait
+  // huit requêtes de plus sur quarante-deux. Comme elle : le nombre de lignes lues, et la plus récente modification (une date vide passe devant,
+  // comme dans un tri décroissant de Postgres). S'il différait quand même, la synchronisation suivante relirait le catalogue, sans rien manquer.
+  function empreinteDesLignes(lu) {
+    const instant = (d) => [Date.parse(d), String(d).replace(/[+Z].*$/, "").padEnd(32, "0")];
+    const apres = (a, b) => a[0] - b[0] || (a[1] > b[1] ? 1 : a[1] < b[1] ? -1 : 0);
+    return CATALOGUE.flatMap((t) => {
+      const dates = AVEC_DATE.includes(t) ? lu[t].map((r) => r.updated_at) : [];
+      const derniere = dates.some((d) => !d) ? "" : dates.reduce((m, d) => (m === "" || apres(instant(d), instant(m)) > 0 ? d : m), "");
+      return [`${t}:${lu[t].length}`, ...(AVEC_DATE.includes(t) ? [`${t}@${derniere}`] : [])];
+    }).join("|");
+  }
 
   async function toutes(table) {
     const lignes = [];
@@ -1407,12 +1419,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       let nouvelle = empreinte;
       // Marqueur lu avant le catalogue : un changement survenu pendant la lecture sera vu à la synchronisation suivante.
       // Un marqueur illisible (coupure, droit retiré) ne fait pas échouer la synchronisation : on relit simplement le catalogue.
-      // Au premier chargement, tout est relu de toute façon : le marqueur part en même temps que les tables (un aller-retour de moins à
-      // l'ouverture, 19.11.2026), toujours lancé avant elles.
-      const marqueur = empreinteCatalogue().then((e) => e, () => null);
+      // Au premier chargement, tout est relu de toute façon : le marqueur se tire des lignes lues, sans rien demander à la base (empreinteDesLignes).
       const ouverture = !reutilisable;
       if (!ouverture) {
-        nouvelle = await marqueur;
+        nouvelle = await empreinteCatalogue().then((e) => e, () => null);
         relire = relire || nouvelle === null || nouvelle !== empreinte;
       }
       const tables = ["entites", "profils", "roles", "membres", ...CHARGEES.filter((t) => relire || !CATALOGUE.includes(t))];
@@ -1442,7 +1452,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       out.partages_clients = partages.partages_clients;
       out.clients = avecNomsLies(out.clients, partages.lies);
       Object.assign(out, site, whatsapp);
-      if (ouverture) nouvelle = await marqueur;
+      if (ouverture) nouvelle = empreinteDesLignes(out);
       if (!relire) for (const t of CATALOGUE) out[t] = ancien[t];
       else {
         empreinte = nouvelle;

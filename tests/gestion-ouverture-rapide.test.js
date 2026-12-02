@@ -114,10 +114,10 @@ test("sources : imports écrits en entier (le regroupement les suit), service wo
   assert.match(fs.readFileSync(path.join(RACINE, ".eleventy.js"), "utf8"), /await regrouperGestion\(\{ source: path\.join\(__dirname, "src\/gestion"\), sortie: path\.join\(dir\.output, "gestion"\) \}\);/);
 });
 
-test("données : à l'ouverture, le marqueur du catalogue part avec les tables (un aller-retour de moins) ; le journal n'est jamais lu au démarrage", () => {
+test("données : à l'ouverture, aucune requête de marqueur du catalogue (tiré des lignes lues) ; le journal n'est jamais lu au démarrage", () => {
   const store = fs.readFileSync(path.join(RACINE, "src/gestion/js/store-supabase.mjs"), "utf8");
-  assert.match(store, /const marqueur = empreinteCatalogue\(\)\.then\(\(e\) => e, \(\) => null\);/);
-  assert.match(store, /if \(!ouverture\) \{\n\s+nouvelle = await marqueur;/);
+  assert.match(store, /if \(!ouverture\) \{\n\s+nouvelle = await empreinteCatalogue\(\)/);
+  assert.match(store, /if \(ouverture\) nouvelle = empreinteDesLignes\(out\);/);
   const charger = store.slice(store.indexOf("async charger("), store.indexOf("async inserer("));
   assert.ok(!/journal/.test(charger), "le journal se lit à l'écran Journal seulement");
 });
