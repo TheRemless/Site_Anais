@@ -221,7 +221,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     // Le plafond réglé par Jérémy (migration 54) ; sans la table, le secret AGENT_PLAFOND_MOIS_USD, sinon 50 $.
     admin.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
     // L'organisation éditrice (editrice.js, AS-01) : une lecture, organisation_editrice() de la 156 (R372-12).
-    lireOrganisationEditrice(admin),,
+    lireOrganisationEditrice(admin),
     // Lot L10 : l'entreprise active est-elle servie par le numéro WhatsApp (whatsapp_compte_entites, avec la session) ? Lu une fois ici.
     sb.from("whatsapp_compte_entites").select("entite_id").eq("entite_id", entiteId).limit(1)
   ]);
