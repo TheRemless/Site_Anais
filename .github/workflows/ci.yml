@@ -11,18 +11,16 @@ on:
 permissions:
   contents: read
 
-# Quatre jobs en parallèle. Ce qu'ils vérifient et ce qu'ils ne vérifient pas : docs/gestion/ci.md.
+# Des jobs en parallèle. Ce qu'ils vérifient et ce qu'ils ne vérifient pas : docs/gestion/ci.md.
 jobs:
   # Quelques secondes : ce que la PR touche (les jobs « fonctions » et « navigateur » ne tournent que si c'est utile) et la liste des
-  # fonctions Supabase à redéployer, tenue à jour dans un seul commentaire de la PR.
+  # fonctions Supabase à redéployer. Ce job joue du code de la PR : il n'a qu'un droit de lecture (R433-06).
   perimetre:
     name: Périmètre et fonctions à redéployer
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: write
     outputs:
+      liste: ${{ steps.liste.outputs.liste }}
       gestion: ${{ steps.lire.outputs.gestion }}
       fonctions: ${{ steps.lire.outputs.fonctions }}
     steps:
@@ -46,24 +44,40 @@ jobs:
           echo "fonctions=$fonctions" >> "$GITHUB_OUTPUT"
           echo "Gestion touchée : $gestion ; fonctions touchées : $fonctions"
 
-      - name: Calculer la liste
+      - id: liste
+        name: Calculer la liste
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ steps.lire.outputs.base }}
-        run: node scripts/fonctions-a-redeployer.mjs "$BASE" HEAD --markdown | tee "$RUNNER_TEMP/liste.md" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          node scripts/fonctions-a-redeployer.mjs "$BASE" HEAD --markdown > "$RUNNER_TEMP/liste.md"
+          cat "$RUNNER_TEMP/liste.md" >> "$GITHUB_STEP_SUMMARY"
+          # En base64 sur une ligne : rien de la PR ne peut ajouter une sortie à ce job.
+          echo "liste=$(base64 -w0 < "$RUNNER_TEMP/liste.md")" >> "$GITHUB_OUTPUT"
 
-      # Un seul commentaire, retrouvé par sa marque et réécrit. Rien n'est écrit sur une PR qui n'a jamais touché aux fonctions, ni depuis un fork
-      # (son jeton ne peut pas commenter).
-      - name: Commenter la PR
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+  # Le seul job qui peut écrire sur la PR : il ne lit ni n'exécute aucun fichier de la PR, seulement la liste calculée plus haut. Un seul commentaire,
+  # retrouvé par sa marque et réécrit ; un à la fois par PR, le plus récent gagne (R433-09). Rien depuis un fork : son jeton ne peut pas commenter.
+  commentaire:
+    name: Commentaire des fonctions à redéployer
+    needs: perimetre
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: commentaire-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Tenir le commentaire
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          LISTE: ${{ needs.perimetre.outputs.liste }}
         run: |
-          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- fonctions-a-redeployer -->"))) | .id')"
-          id="$(printf '%s\n' "$ids" | head -n 1)"
-          # Deux CI lancées à la même seconde peuvent en créer deux : seul le premier reste.
-          for double in $(printf '%s\n' "$ids" | tail -n +2); do gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$double" --silent; done
+          printf '%s' "$LISTE" | base64 -d > "$RUNNER_TEMP/liste.md"
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- fonctions-a-redeployer -->"))) | .id' | head -n 1)"
           if [ -n "$id" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/liste.md" --silent
           elif grep -q '^| `' "$RUNNER_TEMP/liste.md"; then
@@ -101,7 +115,7 @@ jobs:
     needs: perimetre
     if: needs.perimetre.outputs.gestion == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

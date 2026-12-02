@@ -100,12 +100,16 @@ function haussesMigrations(base, tete, sortie) {
   for (const [nom, e] of Object.entries(base.empreintes || {})) if (tete.empreintes?.[nom] !== e) sortie.push(`${FICHIERS.migrations} : empreinte de ${nom} changée ou retirée (migration appliquée en production : créer une nouvelle migration)`);
 }
 
-// Erreurs de types des fonctions edge (tests/deno/verifier.mjs), par fonction, fichier et code TypeScript. Le plus haut plafond d'une fonction
-// pour ce même fichier et ce code vaut pour toutes : une fonction qui embarque un fichier de plus n'invente aucune erreur.
+// Erreurs de types des fonctions edge (tests/deno/verifier.mjs), une par une : aucune ne s'ajoute à la liste, même quand une autre en sort.
 function haussesDeno(base, tete, sortie) {
-  const admis = {};
-  for (const regles of Object.values(base.fonctions || {})) for (const [cle, n] of Object.entries(regles)) admis[cle] = Math.max(admis[cle] || 0, n);
-  for (const [f, regles] of Object.entries(tete.fonctions || {})) for (const [cle, n] of Object.entries(regles)) if (n > (admis[cle] || 0)) sortie.push(`${FICHIERS.deno} : ${f} « ${cle} » ${admis[cle] || 0} → ${n}`);
+  for (const [fichier, erreurs] of Object.entries(tete.erreurs || {})) {
+    const reste = [...((base.erreurs || {})[fichier] || [])];
+    for (const e of erreurs) {
+      const i = reste.indexOf(e);
+      if (i < 0) sortie.push(`${FICHIERS.deno} : ${fichier}, erreur ajoutée « ${e.slice(0, 160)} »`);
+      else reste.splice(i, 1);
+    }
+  }
 }
 
 const COMPARER = { plafonds: haussesPlafonds, etancheite: haussesEtancheite, secrets: haussesSecrets, dispenses: haussesDispenses, migrations: haussesMigrations, deno: haussesDeno };

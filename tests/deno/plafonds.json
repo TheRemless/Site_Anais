@@ -1,72 +1,232 @@
 {
- "lire": "Erreurs de types déjà là au 02.12.2026, par fonction, fichier et code TypeScript. Ne peut que baisser (cliquet contre la base). Voir tests/deno/verifier.mjs.",
- "fonctions": {
-  "agent": {
-   "agent/index.ts TS2322": 2,
-   "agent/index.ts TS2339": 6,
-   "agent/index.ts TS2345": 3,
-   "agent/index.ts TS2353": 1,
-   "agent/index.ts TS2769": 1,
-   "agent/index.ts TS7006": 2
-  },
-  "ameliorations": {
-   "ameliorations/index.ts TS2322": 1
-  },
-  "assistant": {
-   "assistant/index.ts TS18047": 6,
-   "assistant/index.ts TS2339": 2,
-   "assistant/index.ts TS2345": 1,
-   "assistant/index.ts TS2352": 1,
-   "assistant/index.ts TS7006": 3
-  },
-  "banque": {
-   "banque/index.ts TS2322": 2,
-   "banque/index.ts TS7005": 1,
-   "banque/index.ts TS7034": 1
-  },
-  "demande-site": {
-   "demande-site/index.ts TS2322": 1
-  },
-  "invitation": {
-   "invitation/index.ts TS2322": 4,
-   "invitation/index.ts TS2345": 1,
-   "invitation/index.ts TS7006": 3
-  },
-  "rappels": {
-   "rappels/index.ts TS18046": 10,
-   "rappels/index.ts TS18047": 5,
-   "rappels/index.ts TS18048": 1,
-   "rappels/index.ts TS2322": 1,
-   "rappels/index.ts TS2339": 68,
-   "rappels/index.ts TS2345": 15,
-   "rappels/index.ts TS2353": 3,
-   "rappels/index.ts TS2698": 1,
-   "rappels/index.ts TS7006": 3
-  },
-  "whatsapp": {
-   "whatsapp/index.ts TS2322": 1,
-   "whatsapp/pret.ts TS7006": 1,
-   "whatsapp/reponse.ts TS18047": 1,
-   "whatsapp/reponse.ts TS18048": 1,
-   "whatsapp/reponse.ts TS2322": 2,
-   "whatsapp/reponse.ts TS2339": 6,
-   "whatsapp/reponse.ts TS2345": 1,
-   "whatsapp/reponse.ts TS2353": 2,
-   "whatsapp/reponse.ts TS7006": 3,
-   "whatsapp/suivi.ts TS7006": 1
-  },
-  "whatsapp-envoi": {
-   "whatsapp-envoi/index.ts TS2322": 2,
-   "whatsapp-envoi/index.ts TS2339": 6
-  },
-  "whatsapp-preparer": {
-   "whatsapp/reponse.ts TS18047": 1,
-   "whatsapp/reponse.ts TS18048": 1,
-   "whatsapp/reponse.ts TS2322": 2,
-   "whatsapp/reponse.ts TS2339": 6,
-   "whatsapp/reponse.ts TS2345": 1,
-   "whatsapp/reponse.ts TS2353": 2,
-   "whatsapp/reponse.ts TS7006": 3
-  }
+ "lire": "Erreurs de types déjà là au 02.12.2026, une par une : fichier, puis code TypeScript et message. La liste ne peut que raccourcir (cliquet contre la base). Voir tests/deno/verifier.mjs.",
+ "erreurs": {
+  "_socle/contexte.js": [
+   "TS2769 No overload matches this call."
+  ],
+  "agent/apprendre.js": [
+   "TS2345 Argument of type 'any[] | \"tous\"' is not assignable to parameter of type 'any[]'.",
+   "TS2367 This comparison appears to be unintentional because the types 'any[]' and 'string' have no overlap."
+  ],
+  "agent/fichiers.js": [
+   "TS2580 Cannot find name 'Buffer'."
+  ],
+  "agent/index.ts": [
+   "TS2322 Type 'any[]' is not assignable to type 'never[]'.",
+   "TS2322 Type 'any[]' is not assignable to type 'never[]'.",
+   "TS2339 Property 'catch' does not exist on type 'never'.",
+   "TS2339 Property 'count' does not exist on type '{ c: any; erreur: null; } | { c: null; erreur: string; }'.",
+   "TS2339 Property 'count' does not exist on type '{ c: any; erreur: null; } | { c: null; erreur: string; }'.",
+   "TS2339 Property 'error' does not exist on type '{ c: any; erreur: null; } | { c: null; erreur: string; }'.",
+   "TS2339 Property 'fichiers' does not exist on type '{ ok: boolean; fichiers: { media_type: any; data: any; }[]; erreur?: undefined; } | { ok: boolean; erreur: string; }'.",
+   "TS2339 Property 'fichiers' does not exist on type '{ ok: boolean; fichiers: { media_type: any; data: any; }[]; erreur?: undefined; } | { ok: boolean; erreur: string; }'.",
+   "TS2345 Argument of type '({ c, erreur }: { c: any; erreur: null; } | { c: null; erreur: string; }) => PostgrestFilterBuilder<any, any, any, { id: any; }[], \"assistant_journal\", unknown, \"GET\", false> | { ...; }' is not assignable to parameter of t",
+   "TS2345 Argument of type 'PostgrestSingleResponse<any>' is not assignable to parameter of type '{ data?: null | undefined; error?: null | undefined; } | undefined'.",
+   "TS2345 Argument of type '{ entiteId: string; permissions: any; reglages: any; echangesDuJour: any; limiteJour: any; }' is not assignable to parameter of type '{ entiteId: any; permissions: any; reglages: any; echangesDuJour: any; limiteJour?: numb",
+   "TS2353 Object literal may only specify known properties, and 'active' does not exist in type '{ permissions?: any[] | undefined; permissionsAutre?: any[] | undefined; reglagesAutre?: null | undefined; interrupteur?: string | undefined; }'.",
+   "TS2769 No overload matches this call.",
+   "TS7006 Parameter 'cols' implicitly has an 'any' type.",
+   "TS7006 Parameter 'cols' implicitly has an 'any' type."
+  ],
+  "agent/outils.js": [
+   "TS2322 Type '{ offre: { genre: string; id: any; }; libelle: string; prix: number; origine_prix: string; qte: number; unite: string; } | { offre: { genre: string; id: any; }; libelle: string; prix: number; origine_prix: string; qte: number; }' is n",
+   "TS2345 Argument of type 'string | number' is not assignable to parameter of type 'number'.",
+   "TS2741 Property 'unite' is missing in type '{ offre: { genre: string; id: any; }; libelle: string; prix: number; origine_prix: string; qte: number; }' but required in type '{ offre: { genre: string; id: any; }; libelle: string; prix: number; origi"
+  ],
+  "ameliorations/index.ts": [
+   "TS2322 Type '() => Promise<{ id: any; conversation_id: any; genre: any; titre: any; donnees: any; avertissements: any; statut: any; cree_le: any; decide_le: any; } | null>' is not assignable to type '() => Promise<null>'."
+  ],
+  "assistant/budget.js": [
+   "TS2345 Argument of type '{ langue: any; maintenant: number; }' is not assignable to parameter of type '{ cout: any; plafond: any; pct: any; langue?: string; maintenant?: number; }'."
+  ],
+  "assistant/index.ts": [
+   "TS18047 'premier' is possibly 'null'.",
+   "TS18047 'premier' is possibly 'null'.",
+   "TS18047 'premier' is possibly 'null'.",
+   "TS18047 'premier' is possibly 'null'.",
+   "TS18047 'reponseClaude' is possibly 'null'.",
+   "TS18047 'reponseClaude' is possibly 'null'.",
+   "TS2339 Property 'brochure' does not exist on type '{ ok: boolean; brochure: { partenaire_lu: string; partenaire_thai: string; lieu_depart: string; contacts: { telephones: { numero: string; libelle: string; whatsapp: boolean; line: boolean; }[]; em",
+   "TS2339 Property 'brochure' does not exist on type '{ ok: boolean; brochure: { partenaire_lu: string; partenaire_thai: string; lieu_depart: string; contacts: { telephones: { numero: string; libelle: string; whatsapp: boolean; line: boolean; }[]; em",
+   "TS2345 Argument of type 'BetaMessage | null' is not assignable to parameter of type 'BetaMessage'.",
+   "TS2352 Conversion of type 'Record<string, unknown>' to type 'MessageCreateParamsNonStreaming' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.",
+   "TS7006 Parameter 'a' implicitly has an 'any' type.",
+   "TS7006 Parameter 'h' implicitly has an 'any' type.",
+   "TS7006 Parameter 'i' implicitly has an 'any' type."
+  ],
+  "banque/index.ts": [
+   "TS2322 Type 'string | undefined' is not assignable to type 'string'.",
+   "TS2322 Type 'string | undefined' is not assignable to type 'string'.",
+   "TS7005 Variable 'ctx' implicitly has an 'any' type.",
+   "TS7034 Variable 'ctx' implicitly has type 'any' in some locations where its type cannot be determined."
+  ],
+  "demande-site/calc.js": [
+   "TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.",
+   "TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.",
+   "TS2363 The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.",
+   "TS2363 The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type."
+  ],
+  "demande-site/index.ts": [
+   "TS2322 Type '(abonnement: unknown, charge: string) => any' is not assignable to type '() => Promise<void>'."
+  ],
+  "invitation/index.ts": [
+   "TS2322 Type '() => PromiseLike<null>' is not assignable to type '() => Promise<void>'.",
+   "TS2322 Type '() => PromiseLike<null>' is not assignable to type '() => Promise<void>'.",
+   "TS2322 Type 'string | undefined' is not assignable to type 'string'.",
+   "TS2322 Type 'string | undefined' is not assignable to type 'string'.",
+   "TS2345 Argument of type 'string | undefined' is not assignable to parameter of type 'string'.",
+   "TS7006 Parameter 'a' implicitly has an 'any' type.",
+   "TS7006 Parameter 'a' implicitly has an 'any' type.",
+   "TS7006 Parameter 'a' implicitly has an 'any' type."
+  ],
+  "rappels/index.ts": [
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18046 'err' is of type 'unknown'.",
+   "TS18047 'lue.data' is possibly 'null'.",
+   "TS18047 'lue.data' is possibly 'null'.",
+   "TS18047 'lue.data' is possibly 'null'.",
+   "TS18047 'lue.data' is possibly 'null'.",
+   "TS18047 'lue.data' is possibly 'null'.",
+   "TS18048 'choix.service' is possibly 'undefined'.",
+   "TS2322 Type '(entiteId: string) => string' is not assignable to type '() => \"Asia/Bangkok\"'.",
+   "TS2339 Property 'adresse' does not exist on type '{}'.",
+   "TS2339 Property 'annule' does not exist on type 'never'.",
+   "TS2339 Property 'annule' does not exist on type 'never'.",
+   "TS2339 Property 'auth' does not exist on type 'never'.",
+   "TS2339 Property 'auth' does not exist on type 'never'.",
+   "TS2339 Property 'client_id' does not exist on type 'never'.",
+   "TS2339 Property 'client_id' does not exist on type 'never'.",
+   "TS2339 Property 'dossier_id' does not exist on type 'never'.",
+   "TS2339 Property 'dossier_id' does not exist on type 'never'.",
+   "TS2339 Property 'dossier_id' does not exist on type 'never'.",
+   "TS2339 Property 'dossier_id' does not exist on type 'never'.",
+   "TS2339 Property 'endpoint' does not exist on type 'never'.",
+   "TS2339 Property 'endpoint' does not exist on type 'never'.",
+   "TS2339 Property 'entite_id' does not exist on type 'never'.",
+   "TS2339 Property 'entite_id' does not exist on type 'never'.",
+   "TS2339 Property 'fuseau' does not exist on type 'never'.",
+   "TS2339 Property 'fuseau' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'id' does not exist on type 'never'.",
+   "TS2339 Property 'langue' does not exist on type 'never'.",
+   "TS2339 Property 'langue' does not exist on type 'never'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'message' does not exist on type '{}'.",
+   "TS2339 Property 'organisation_id' does not exist on type 'never'.",
+   "TS2339 Property 'organisation_id' does not exist on type 'never'.",
+   "TS2339 Property 'p256dh' does not exist on type 'never'.",
+   "TS2339 Property 'p256dh' does not exist on type 'never'.",
+   "TS2339 Property 'reservation_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'user_id' does not exist on type 'never'.",
+   "TS2339 Property 'valeur' does not exist on type 'never'.",
+   "TS2339 Property 'valeur' does not exist on type 'never'.",
+   "TS2339 Property 'valeur' does not exist on type 'never'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type 'SupabaseClient<any, \"public\", \"public\", any, any>' is not assignable to parameter of type 'SupabaseClient<unknown, { PostgrestVersion: string; }, never, never, { PostgrestVersion: string; }>'.",
+   "TS2345 Argument of type '{ cle: string; organisation: any; type: string; cible: { plateforme: boolean; }; texte: (langue: any) => { titre: string; corps: any; }; }' is not assignable to parameter of type '{ cle: string; organisation: any; type: st",
+   "TS2345 Argument of type '{ p_user: string; }' is not assignable to parameter of type 'undefined'.",
+   "TS2345 Argument of type '{ reservation: any; debut: number; minutes: number; } | undefined' is not assignable to parameter of type '{ reservation: any; minutes: any; }'.",
+   "TS2345 Argument of type '{ reservation_id: string; debut: string; }[]' is not assignable to parameter of type 'never[]'.",
+   "TS2353 Object literal may only specify known properties, and 'fuseau' does not exist in type '{ fenetre?: { max: number; min: number; } | undefined; }'.",
+   "TS2353 Object literal may only specify known properties, and 'type' does not exist in type 'never[]'.",
+   "TS2353 Object literal may only specify known properties, and 'user_id' does not exist in type 'never[]'.",
+   "TS2698 Spread types may only be created from object types.",
+   "TS7006 Parameter 'd' implicitly has an 'any' type.",
+   "TS7006 Parameter 'd' implicitly has an 'any' type.",
+   "TS7006 Parameter 'd' implicitly has an 'any' type."
+  ],
+  "whatsapp-envoi/index.ts": [
+   "TS2322 Type 'number | undefined' is not assignable to type 'number'.",
+   "TS2322 Type 'number | undefined' is not assignable to type 'number'.",
+   "TS2339 Property 'numero' does not exist on type '{ ok: boolean; numero: string; profil: any; erreur?: undefined; } | { ok: boolean; erreur: string; }'.",
+   "TS2339 Property 'organisation' does not exist on type '{ ok: boolean; organisation: null; statut?: undefined; corps?: undefined; } | { ok: boolean; statut: number; corps: { erreur: string; }; }'.",
+   "TS2339 Property 'organisation' does not exist on type '{ ok: boolean; organisation: null; statut?: undefined; corps?: undefined; } | { ok: boolean; statut: number; corps: { erreur: string; }; }'.",
+   "TS2339 Property 'organisation' does not exist on type '{ ok: boolean; organisation: null; statut?: undefined; corps?: undefined; } | { ok: boolean; statut: number; corps: { erreur: string; }; }'.",
+   "TS2339 Property 'organisation' does not exist on type '{ ok: boolean; organisation: null; statut?: undefined; corps?: undefined; } | { ok: boolean; statut: number; corps: { erreur: string; }; }'.",
+   "TS2339 Property 'profil' does not exist on type '{ ok: boolean; numero: string; profil: any; erreur?: undefined; } | { ok: boolean; erreur: string; }'."
+  ],
+  "whatsapp/index.ts": [
+   "TS2322 Type '(r: { active?: boolean; }) => boolean' is not assignable to type '() => true'."
+  ],
+  "whatsapp/pret.js": [
+   "TS2322 Type 'string | RegExp' is not assignable to type 'string | number | symbol'."
+  ],
+  "whatsapp/pret.ts": [
+   "TS7006 Parameter 'cols' implicitly has an 'any' type."
+  ],
+  "whatsapp/reponse.ts": [
+   "TS18047 'data' is possibly 'null'.",
+   "TS18048 'lu.conv.tri' is possibly 'undefined'.",
+   "TS2322 Type 'any[]' is not assignable to type 'never[]'.",
+   "TS2322 Type 'any[]' is not assignable to type 'never[]'.",
+   "TS2339 Property 'avertissements' does not exist on type 'never'.",
+   "TS2339 Property 'donnees' does not exist on type 'never'.",
+   "TS2339 Property 'donnees' does not exist on type 'never'.",
+   "TS2339 Property 'donnees' does not exist on type 'never'.",
+   "TS2339 Property 'entreprise' does not exist on type '{ preparer: boolean; motif: string; }'.",
+   "TS2339 Property 'entreprise' does not exist on type '{ preparer: boolean; motif: string; }'.",
+   "TS2345 Argument of type '{ entreprises: { id: string; slug: string; nom: string; reglages: any; }[]; pays: string | null; }' is not assignable to parameter of type '{ entreprises?: any[] | undefined; pays?: null | undefined; }'.",
+   "TS2353 Object literal may only specify known properties, and 'active' does not exist in type '{ dbNets?: any; autre?: null | undefined; jusqua?: null | undefined; limite?: number | undefined; nets?: null | undefined; pourClient?: boolean | undefin",
+   "TS2353 Object literal may only specify known properties, and 'active' does not exist in type '{ reglagesAutre?: null | undefined; interrupteur?: string | undefined; }'.",
+   "TS7006 Parameter 'cols' implicitly has an 'any' type.",
+   "TS7006 Parameter 'cols' implicitly has an 'any' type.",
+   "TS7006 Parameter 'cols' implicitly has an 'any' type."
+  ],
+  "whatsapp/suivi.ts": [
+   "TS7006 Parameter 'cols' implicitly has an 'any' type."
+  ]
  }
 }

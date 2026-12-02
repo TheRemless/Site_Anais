@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { lireErreurs, compter, ecarts, VERSION_DENO } from "./deno/verifier.mjs";
+import { lireErreurs, listes, enPlus, VERSION_DENO } from "./deno/verifier.mjs";
 
 const { hausses } = createRequire(import.meta.url)("./aides-cliquet-base.js");
 const ici = path.dirname(fileURLToPath(import.meta.url));
@@ -35,17 +35,27 @@ Found 3 errors.`;
 test("chaque erreur est lue une fois, avec son fichier, sa ligne et son code", () => {
   const e = lireErreurs(SORTIE);
   assert.deepEqual(e.map((x) => [x.fichier, x.ligne, x.code]), [["agent/index.ts", 194, "TS2322"], ["agent/index.ts", 227, "TS18048"], ["whatsapp/reponse.ts", 84, "TS2322"]]);
-  assert.deepEqual(compter(e), { "agent/index.ts TS18048": 1, "whatsapp/reponse.ts TS2322": 1 }, "un paramètre « = null » d'un module .js ne compte pas");
-  assert.deepEqual(ecarts(compter(e), { "whatsapp/reponse.ts TS2322": 2 }), [{ cle: "agent/index.ts TS18048", plafond: 0, constat: 1 }, { cle: "whatsapp/reponse.ts TS2322", plafond: 2, constat: 1 }]);
+  assert.deepEqual(listes([e, e]), { "agent/index.ts": ["TS18048 'numeroLu' is possibly 'undefined'."], "whatsapp/reponse.ts": ["TS2322 Type 'a' is not assignable to type 'b'."] }, "un paramètre « = null » ne compte pas, deux fonctions qui embarquent le même fichier non plus");
 });
 
-test("cliquet contre la base : une hausse ou une clé nouvelle est refusée, un fichier partagé embarqué en plus passe", () => {
-  const base = { deno: { fonctions: { a: { "a/index.ts TS2322": 2, "commun.ts TS7006": 1 }, b: {} } } };
-  const apres = (fonctions) => hausses(base, { deno: { fonctions } });
-  assert.deepEqual(apres({ a: { "a/index.ts TS2322": 1, "commun.ts TS7006": 1 } }), []);
-  assert.deepEqual(apres({ b: { "commun.ts TS7006": 1 } }), []);
-  assert.equal(apres({ a: { "a/index.ts TS2322": 3 } }).length, 1);
-  assert.equal(apres({ b: { "b/index.ts TS2304": 1 } }).length, 1);
+test("R433-05 : une erreur corrigée n'en autorise pas une autre du même code, une répétition non plus", () => {
+  const e = (message, fichier = "a/index.ts", code = "TS2322") => ({ code, message, fichier, ligne: 1 });
+  const avant = listes([[e("un"), e("un"), e("deux")]]);
+  assert.deepEqual(enPlus(listes([[e("un"), e("un"), e("trois")]]), avant), [{ fichier: "a/index.ts", erreur: "TS2322 trois" }]);
+  assert.deepEqual(enPlus(listes([[e("un"), e("un"), e("un")]]), avant), [{ fichier: "a/index.ts", erreur: "TS2322 un" }]);
+  assert.deepEqual(enPlus(listes([[e("deux")]]), avant), []);
+  const js = (code, message) => e(message, "a/calc.js", code);
+  assert.deepEqual(Object.keys(listes([[js("TS2339", "Property 'x' does not exist"), js("TS2554", "Expected 0 arguments, but got 1.")]])), [], "ce que TypeScript devine mal d'un module sans annotations");
+  assert.deepEqual(listes([[js("TS2362", "The left-hand side"), js("TS2554", "Expected 2 arguments, but got 1.")]])["a/calc.js"].length, 2);
+});
+
+test("cliquet contre la base : la liste ne peut que raccourcir", () => {
+  const base = { deno: { erreurs: { "a.ts": ["TS1 x", "TS1 x", "TS2 y"] } } };
+  const apres = (erreurs) => hausses(base, { deno: { erreurs } }).length;
+  assert.equal(apres({ "a.ts": ["TS1 x"] }), 0);
+  assert.equal(apres({ "a.ts": ["TS1 x", "TS1 z"] }), 1, "échangée contre une autre");
+  assert.equal(apres({ "a.ts": ["TS1 x", "TS1 x", "TS1 x"] }), 1);
+  assert.equal(apres({ "b.ts": ["TS2 y"] }), 1);
 });
 
 test("la CI installe la version de Deno que le contrôle demande", () => {

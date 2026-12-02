@@ -5,6 +5,7 @@ import path from "node:path";
 import { test as base, expect } from "@playwright/test";
 import { RACINE } from "./construire.mjs";
 import { definirLangue, pretLangue, trDans } from "../../src/gestion/js/i18n.mjs";
+import { EN } from "../../src/gestion/js/i18n-en.mjs";
 
 // Le dictionnaire anglais de l'outil ; le stockage du navigateur n'existe pas ici.
 definirLangue("en");
@@ -15,6 +16,14 @@ export const MAINTENANT = new Date("2026-12-02T10:00:00+07:00");
 export const ORDINATEUR = { width: 1440, height: 900 };
 export const TELEPHONE = { width: 390, height: 844 };
 export const CLES = { "?demo": "gestion-zwald-demo-v13", "?demo=agence": "gestion-demo-agence-v2" };
+
+// Les textes du code (tr, N_) qui n'ont pas d'entrée dans le dictionnaire anglais.
+const SANS_TRADUCTION = (() => {
+  const dossiers = ["src/gestion/js", "src/gestion/js/views"].map((d) => path.join(RACINE, d));
+  const textes = new Set();
+  for (const d of dossiers) for (const f of fs.readdirSync(d)) if (f.endsWith(".mjs") && !f.startsWith("i18n")) for (const m of fs.readFileSync(path.join(d, f), "utf8").matchAll(/\b(?:tr|N_)\(\s*"((?:[^"\\]|\\.)*)"/g)) textes.add(JSON.parse(`"${m[1]}"`));
+  return [...textes].filter((x) => !(x in EN));
+})();
 
 export class Gestion {
   constructor(page, langue = "fr") {
@@ -32,6 +41,8 @@ export class Gestion {
   }
   // Un texte de l'interface dans la langue de l'essai, par le dictionnaire de l'outil : un libellé renommé se renomme ici, pas deux fois.
   t(fr, vars) {
+    // Sans traduction, l'outil et l'essai afficheraient tous deux le français et tomberaient d'accord (R433-03).
+    if (this.langue === "en" && !(fr in EN)) this.incidents.push(`${this.ou} : « ${fr} » n'a pas de traduction anglaise`);
     return trDans(this.langue, fr, vars);
   }
   async preparer() {
@@ -43,7 +54,7 @@ export class Gestion {
   async demo(recherche = "?demo", { dossier = "/gestion/", adresse = "" } = {}) {
     this.ou = `${dossier === "/gestion/" ? "" : dossier}${recherche}${adresse}`;
     await this.page.goto(`${dossier}${recherche}${adresse}`);
-    await expect(this.page.locator("#app h1").first()).toBeVisible();
+    await expect(this.page.locator("#app h1").first()).toBeVisible({ timeout: 30_000 });
   }
   // Fait `action` et attend un écran neuf. `marque` : ce qui doit être remplacé (l'écran, ou toute la coque au changement de personne).
   async neuf(action, marque = "#principal > *") {
@@ -92,8 +103,26 @@ export class Gestion {
   bouton(fr, dans = this.page.locator("main")) {
     return dans.getByRole("button", { name: this.t(fr), exact: true });
   }
+  // En anglais, aucun texte français du code sans traduction à l'écran. Vide tant que le dictionnaire est complet.
+  async sansFrancais() {
+    if (!SANS_TRADUCTION.length) return;
+    const vus = await this.page.evaluate((liste) => {
+      const cherches = new Set(liste);
+      const vus = new Set();
+      const noter = (x) => cherches.has((x || "").trim()) && vus.add(x.trim());
+      const marche = document.createTreeWalker(document.getElementById("app"), NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      while (marche.nextNode()) {
+        const n = marche.currentNode;
+        if (n.nodeType === Node.TEXT_NODE) noter(n.data);
+        else for (const a of ["aria-label", "title", "placeholder"]) noter(n.getAttribute(a));
+      }
+      return [...vus];
+    }, SANS_TRADUCTION);
+    for (const x of vus) this.incidents.push(`${this.ou} : « ${x} » affiché en français dans l'interface anglaise`);
+  }
   // L'écran affiché : un titre, aucun bandeau d'erreur, aucune valeur ratée dans le texte.
   async sain() {
+    if ((await this.page.evaluate(() => document.documentElement.lang)) === "en") await this.sansFrancais();
     const e = await this.page.evaluate(() => {
       const visible = (n) => n.getClientRects().length > 0;
       // Les écrans sans menu (éditeur du logiciel, demande d'essai) n'ont pas de <main>.

@@ -2,14 +2,15 @@
 // supabase/edge-runtime v1.80.0, deno/Cargo.toml, le 02.12.2026). Rien n'est exécuté ni déployé.
 //
 //   node tests/deno/verifier.mjs            contrôle (la CI : .github/workflows/ci.yml, job « fonctions »)
-//   node tests/deno/verifier.mjs --ecrire   réécrit plafonds.json au niveau constaté, après avoir corrigé des erreurs
+//   node tests/deno/verifier.mjs --ecrire   réécrit la liste des erreurs connues, après en avoir corrigé
 //   DENO=/chemin/vers/deno …                un autre exécutable
 //
 // Trois contrôles :
-//   1. types : chaque supabase/functions/<fonction>/index.ts. Les erreurs d'avant ce contrôle sont dans plafonds.json, par fonction, fichier et
-//      code ; une erreur de plus échoue, une de moins est signalée sans bloquer (deux PR fusionnées à la suite rendraient sinon master rouge). Le cliquet contre la base refuse toute hausse.
-//   2. noms et imports, modules .js compris (le premier ne vérifie que les .ts) : nom inconnu, import absent, constante réaffectée. Aucun plafond.
-//   3. lint : les règles de vrais défauts de deno.json. Aucun plafond.
+//   1. types : chaque supabase/functions/<fonction>/index.ts et ce qu'elle embarque, modules .js compris. Les erreurs d'avant sont dans plafonds.json,
+//      UNE PAR UNE (fichier, code, message) : en corriger une n'en autorise pas une autre (R433-05). Une erreur de moins est signalée sans bloquer
+//      (deux PR fusionnées à la suite rendraient sinon master rouge). Le cliquet contre la base refuse tout ajout à la liste.
+//   2. noms et imports : nom inconnu, import absent, constante réaffectée, erreur de syntaxe. Aucune tolérance.
+//   3. lint : les règles de vrais défauts de deno.json. Aucune tolérance.
 //
 // Les versions de jsr: et npm: sont figées par deno.lock : sans lui, une sortie de supabase-js ferait échouer une PR qui n'y touche pas.
 // Un import nouveau : `node tests/deno/verifier.mjs --verrou` refait le verrou.
@@ -35,20 +36,38 @@ export function lireErreurs(sortie) {
   return erreurs;
 }
 
-// Bruit écarté : un paramètre « = null » d'un module .js est lu par TypeScript comme n'acceptant que null. Toute valeur passée est alors une
-// « erreur », à chaque argument nouveau, sans jamais de défaut derrière : le garder bloquerait des PR saines.
+// Bruit écarté : ce que TypeScript déduit d'un module .js sans annotations, sans défaut derrière. Le garder bloquerait des PR saines à chaque
+// argument ou champ nouveau. Partout : un paramètre « = null » lu comme n'acceptant que null. Dans les .js : un paramètre « = () => x » lu comme une
+// fonction sans argument, et un champ absent de la forme déduite d'un « = {} » (2339, 2353, 2561). C'est écrit dans docs/gestion/ci.md.
 const BRUIT = /is not assignable to (?:parameter of )?type 'null \| undefined'\.$/;
+const bruit = (e) => BRUIT.test(e.message) || (/\.js$/.test(e.fichier) && (/^TS(2339|2353|2561)$/.test(e.code) || /^Expected 0 arguments/.test(e.message)));
 
-export function compter(erreurs) {
-  const n = {};
-  for (const e of erreurs.filter((x) => !BRUIT.test(x.message))) n[`${e.fichier} ${e.code}`] = (n[`${e.fichier} ${e.code}`] || 0) + 1;
-  return Object.fromEntries(Object.entries(n).sort(([a], [b]) => (a < b ? -1 : 1)));
+// Une erreur se reconnaît à son code et à son message, pas à sa ligne, qui bouge avec chaque édition du fichier.
+export const signature = (e) => `${e.code} ${e.message.replace(/file:\/\/\S+/g, "…").replace(/\s+/g, " ").trim().slice(0, 240)}`;
+
+// { fichier: [signatures triées, répétées si l'erreur l'est] }. Un fichier partagé donne les mêmes erreurs dans chaque fonction : compté une fois.
+export function listes(parPassage) {
+  const max = {};
+  for (const erreurs of parPassage) {
+    const n = {};
+    for (const e of erreurs.filter((x) => !bruit(x))) (n[e.fichier] ||= {})[signature(e)] = ((n[e.fichier] || {})[signature(e)] || 0) + 1;
+    for (const [f, s] of Object.entries(n)) for (const [k, v] of Object.entries(s)) (max[f] ||= {})[k] = Math.max((max[f] || {})[k] || 0, v);
+  }
+  return Object.fromEntries(Object.entries(max).sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, s]) => [f, Object.entries(s).flatMap(([k, v]) => Array(v).fill(k)).sort()]));
 }
 
-// Écarts entre le constat et les plafonds : [{ cle, plafond, constat }].
-export function ecarts(constat, plafonds) {
-  const cles = new Set([...Object.keys(constat), ...Object.keys(plafonds)]);
-  return [...cles].sort().map((cle) => ({ cle, plafond: plafonds[cle] || 0, constat: constat[cle] || 0 })).filter((x) => x.plafond !== x.constat);
+// Ce que `a` a de plus que `b`, répétitions comprises : [{ fichier, erreur }].
+export function enPlus(a, b) {
+  const sortie = [];
+  for (const [fichier, erreurs] of Object.entries(a)) {
+    const reste = [...(b[fichier] || [])];
+    for (const erreur of erreurs) {
+      const i = reste.indexOf(erreur);
+      if (i < 0) sortie.push({ fichier, erreur });
+      else reste.splice(i, 1);
+    }
+  }
+  return sortie;
 }
 
 function principal() {
@@ -84,48 +103,52 @@ function principal() {
   let echecs = 0;
   const echec = (...l) => (echecs++, console.log(...l));
 
-  // 1. Types, fonction par fonction : un fichier partagé compte dans chaque fonction qui l'embarque.
-  const plafonds = fs.existsSync(fichierPlafonds) ? JSON.parse(fs.readFileSync(fichierPlafonds, "utf8")).fonctions : {};
-  const constats = {};
+  // 1. Lecture et types, fonction par fonction : une fonction illisible se voit sous son nom.
+  const connues = fs.existsSync(fichierPlafonds) ? JSON.parse(fs.readFileSync(fichierPlafonds, "utf8")).erreurs || {} : {};
+  const passages = [];
+  let illisibles = 0;
   for (const f of toutes) {
     const r = lancer("check", "--config", "tests/deno/deno.json", ...verrou, "--frozen", entree(f));
     const erreurs = lireErreurs(r.sortie);
-    // Refus sans erreur de types : syntaxe, import introuvable, verrou dépassé. Jamais couvert par un plafond.
+    // Refus sans erreur de types : syntaxe, import introuvable, verrou dépassé. Jamais toléré.
     if (!r.ok && !erreurs.length) {
       const pourquoi = /lockfile is out of date/.test(r.sortie) ? "un paquet est nouveau ou a changé de version. Refaites le verrou : node tests/deno/verifier.mjs --verrou" : "Deno ne lit pas la fonction, elle ne se déploierait pas.";
       echec(`✗ ${f} : ${pourquoi}\n${r.sortie.trim()}\n`);
+      illisibles++;
       continue;
     }
-    constats[f] = compter(erreurs);
-    const diff = ecarts(constats[f], plafonds[f] || {});
-    const plus = diff.filter((x) => x.constat > x.plafond);
-    const total = Object.values(constats[f]).reduce((a, b) => a + b, 0);
-    if (!plus.length) console.log(`✓ ${f} : ${total ? `${total} erreur(s) de types d'avant, sous plafond` : "aucune erreur de types"}`);
-    for (const x of plus) {
-      const [fichier, code] = x.cle.split(" ");
-      echec(`✗ ${f} : ${fichier}, ${code}, ${x.constat} erreur(s) pour un plafond de ${x.plafond}. La nouvelle est parmi :`);
-      for (const e of erreurs.filter((y) => y.fichier === fichier && y.code === code && !BRUIT.test(y.message))) console.log(`    supabase/functions/${e.fichier}:${e.ligne} ${e.message}`);
-    }
-    if (!process.argv.includes("--ecrire")) for (const x of diff.filter((y) => y.constat < y.plafond)) console.log(`::warning::${f} : ${x.cle}, plafond ${x.plafond} mais ${x.constat} erreur(s). À baisser : node tests/deno/verifier.mjs --ecrire`);
+    passages.push(erreurs.filter((e) => e.fichier.endsWith(".ts")));
+    console.log(`  ${f} : lue`);
   }
-  for (const f of Object.keys(plafonds)) if (!toutes.includes(f) && !process.argv.includes("--ecrire")) echec(`✗ ${f} : plafonds d'une fonction qui n'existe plus. Retirez-les : node tests/deno/verifier.mjs --ecrire`);
 
-  // 2. Noms et imports, modules .js compris.
-  const noms = lancer("check", "--config", "tests/deno/noms.json", ...verrou, "--frozen", ...toutes.map(entree));
-  const inconnus = lireErreurs(noms.sortie).filter((e) => NOMS.test(e.code));
+  // 2. Les modules .js dans un second passage, moins strict (ils n'ont pas d'annotations), qui donne aussi les noms et imports inconnus.
+  const souple = lancer("check", "--config", "tests/deno/noms.json", ...verrou, "--frozen", ...toutes.map(entree));
+  const erreursSouples = lireErreurs(souple.sortie);
+  const inconnus = erreursSouples.filter((e) => NOMS.test(e.code));
   for (const e of inconnus) echec(`✗ supabase/functions/${e.fichier}:${e.ligne} ${e.code} ${e.message}`);
-  if (!noms.ok && !lireErreurs(noms.sortie).length) echec(`✗ noms et imports : Deno ne lit pas les fonctions.\n${noms.sortie.trim()}`);
+  if (!souple.ok && !erreursSouples.length) echec(`✗ noms et imports : Deno ne lit pas les fonctions.\n${souple.sortie.trim()}`), illisibles++;
   else if (!inconnus.length) console.log("✓ noms et imports : rien d'inconnu, modules .js compris");
+  passages.push(erreursSouples.filter((e) => !e.fichier.endsWith(".ts") && !NOMS.test(e.code)));
+
+  const constat = listes(passages);
+  const ecrire = process.argv.includes("--ecrire");
+  const neuves = enPlus(constat, connues);
+  for (const { fichier, erreur } of ecrire ? [] : neuves) {
+    const lignes = [...new Set(passages.flat().filter((e) => e.fichier === fichier && signature(e) === erreur).map((e) => e.ligne))];
+    echec(`✗ erreur de types nouvelle, supabase/functions/${fichier}:${lignes.join(", ")}\n    ${erreur}`);
+  }
+  // Un fichier illisible n'a pas « corrigé » ses erreurs.
+  if (!illisibles && !ecrire) for (const { fichier, erreur } of enPlus(connues, constat)) console.log(`::warning::${fichier} : erreur corrigée, à retirer de la liste (node tests/deno/verifier.mjs --ecrire) : ${erreur.slice(0, 120)}`);
+  if (!neuves.length) console.log(`✓ types : aucune erreur nouvelle (${Object.values(constat).flat().length} connues)`);
 
   // 3. Lint.
   const lint = lancer("lint", "--config", "tests/deno/deno.json", "supabase/functions");
   if (lint.ok) console.log("✓ deno lint : aucun défaut");
   else echec(`✗ deno lint\n${lint.sortie.trim()}`);
 
-  if (process.argv.includes("--ecrire")) {
-    if (Object.keys(constats).length < toutes.length) throw new Error("plafonds.json n'est pas réécrit : une fonction est illisible");
-    const garde = Object.fromEntries(Object.entries(constats).filter(([, v]) => Object.keys(v).length));
-    fs.writeFileSync(fichierPlafonds, JSON.stringify({ lire: "Erreurs de types déjà là au 02.12.2026, par fonction, fichier et code TypeScript. Ne peut que baisser (cliquet contre la base). Voir tests/deno/verifier.mjs.", fonctions: garde }, null, 1) + "\n");
+  if (ecrire) {
+    if (illisibles) throw new Error("plafonds.json n'est pas réécrit : une fonction est illisible");
+    fs.writeFileSync(fichierPlafonds, JSON.stringify({ lire: "Erreurs de types déjà là au 02.12.2026, une par une : fichier, puis code TypeScript et message. La liste ne peut que raccourcir (cliquet contre la base). Voir tests/deno/verifier.mjs.", erreurs: constat }, null, 1) + "\n");
     console.log("tests/deno/plafonds.json réécrit.");
     return 0;
   }
