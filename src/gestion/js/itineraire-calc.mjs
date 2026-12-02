@@ -282,7 +282,7 @@ export function simulerItineraire(texte, aujourdhui) {
     etapes.push({ hotel, lieu_ecrit: "", du: iso(m[1], debut, aujourdhui), au: iso(m[3], fin, aujourdhui) });
   }
   const fr = /\b(bonjour|merci|nous|vous|nos|hôtels?)\b/i.test(t);
-  return { ok: true, usage: "itineraire", modele: "simulation", itineraire: { prenom: "", langue: fr ? "fr" : "en", adultes: 0, enfants: 0, ages_enfants: [], bebes: 0, etapes, remarques: tr("Réponse simulée (mode démo) : aucun appel à Claude.") }, avertissements: [] };
+  return { ok: true, usage: "itineraire", modele: "simulation", itineraire: { prenom: "", langue: fr ? "fr" : "en", adultes: 0, enfants: 0, ages_enfants: [], bebes: 0, etapes, remarques: tr("Réponse simulée (mode démo) : aucun appel à l'IA.") }, avertissements: [] };
 }
 
 // Situe un hôtel quand son nom contient un lieu du catalogue (« Paradise Resort Phi Phi ») ; sinon la recherche « ne tranche pas ».

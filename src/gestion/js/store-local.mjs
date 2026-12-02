@@ -3,6 +3,7 @@
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
 import { nettoyerSaisie } from "./essai-calc.mjs";
+import { HEURES_LIEN } from "./compte-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
@@ -771,16 +772,23 @@ export function creer() {
         if (data.profils.some((p) => (p.email || "").toLowerCase() === email)) return { erreur: "deja_inscrit" };
         const acces = corps.acces || [];
         if (!acces.every((a) => data.roles.some((r) => r.id === a.role_id && r.entite_id === a.entite_id))) return { erreur: "acces_invalide" };
-        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg() };
+        // Invitation en attente (migration 230) : envoyée maintenant, valable 24 heures comme le lien de la vraie base, personne de connecté.
+        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg(), connecte_le: null, invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString(), created_at: new Date().toISOString() };
         data.profils.push(p);
         for (const a of acces) data.membres.push({ user_id: p.user_id, entite_id: a.entite_id, role_id: a.role_id });
         sauve();
-        return { user_id: p.user_id, lien: lienDemo("invitation") };
+        return { user_id: p.user_id, lien: lienDemo("invitation"), expire_le: p.expire_le };
       }
       const cible = data.profils.find((p) => p.user_id === corps.user_id && p.organisation_id === monOrg());
       if (!cible) return { erreur: "personne_inconnue" };
-      if (corps.action === "lien_mot_de_passe") return { lien: lienDemo("mot-de-passe") };
-      if (corps.action === "supprimer") {
+      if (corps.action === "lien_mot_de_passe") {
+        // Un nouveau lien renouvelle la validité d'une invitation en attente (comme le journal de la fonction « invitation »).
+        if (cible.invite_le && !cible.connecte_le) Object.assign(cible, { invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString() }), sauve();
+        return { lien: lienDemo("mot-de-passe"), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString() };
+      }
+      // Comme annuler_invitation (R398-14) : un compte déjà connecté n'est plus une invitation.
+      if (corps.action === "annuler_invitation" && cible.connecte_le) return { erreur: "deja_connecte" };
+      if (corps.action === "supprimer" || corps.action === "annuler_invitation") {
         if (cible.user_id === utilisateur.user_id) return { erreur: "soi_meme" };
         if (cible.super_admin && data.profils.filter((p) => p.super_admin && p.actif && p.organisation_id === monOrg()).length <= 1) return { erreur: "derniere_administratrice" };
         data.profils = data.profils.filter((p) => p !== cible);
@@ -807,6 +815,31 @@ export function creer() {
       for (const [i, c] of (catalogue || []).entries()) data.catalogue.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(c), ordre: i + 1, actif: true });
       sauve();
       return e.id;
+    },
+    // Créer une entreprise d'un seul geste (comme creer_entreprise, migration 230) : administration de l'organisation, code libre, clé
+    // d'envoi idempotente (un double clic rend la même entreprise).
+    async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
+      await new Promise((r) => setTimeout(r, 300));
+      if (!utilisateur.super_admin || !monOrg()) throw Object.assign(new Error(tr("Réservé à l'administration de l'organisation")), { code: "42501" });
+      data.cles_entreprises = data.cles_entreprises || {};
+      if (cle && data.cles_entreprises[cle] && data.entites.some((e) => e.id === data.cles_entreprises[cle])) return data.cles_entreprises[cle];
+      if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug || "")) throw Object.assign(new Error(tr("Code court invalide")), { code: "22023" });
+      if (data.entites.some((e) => e.organisation_id === monOrg() && e.slug === slug)) throw Object.assign(new Error("code_pris"), { code: "23505" });
+      if (!roles.length || !roles[0].tous_droits || roles.slice(1).some((r) => r.tous_droits)) throw Object.assign(new Error(tr("Rôles invalides")), { code: "22023" });
+      const ordre = Math.max(0, ...data.entites.filter((e) => e.organisation_id === monOrg()).map((e) => e.ordre || 0)) + 1;
+      const e = { id: uid(), created_at: aujourdhui(), slug, nom: String(nom).trim(), actif: true, ordre, organisation_id: monOrg() };
+      data.entites.push(e);
+      data.reglages[e.id] = structuredClone(reglages);
+      for (const [i, r] of roles.entries()) data.roles.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(r), systeme: true, tous_droits: i === 0 });
+      for (const [i, c] of (catalogue || []).entries()) data.catalogue.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(c), ordre: i + 1, actif: true });
+      if (cle) data.cles_entreprises[cle] = e.id;
+      sauve();
+      return e.id;
+    },
+    // Invitations en attente (comme invitations_en_attente, migration 230) : les comptes invités dans cette démo, jamais connectés.
+    async invitationsEnAttente() {
+      if (!utilisateur.super_admin) return [];
+      return data.profils.filter((p) => p.organisation_id === monOrg() && p.invite_le && !p.connecte_le).map((p) => ({ user_id: p.user_id, envoye_le: p.invite_le, expire_le: p.expire_le || null }));
     },
     // Liste des clients de l'éditeur (comme clients_plateforme, migration 45).
     async clientsPlateforme() {
@@ -2313,7 +2346,11 @@ export function creer() {
       sauve();
     },
     async modifierProfil(userId, patch) {
-      Object.assign(data.profils.find((p) => p.user_id === userId), patch);
+      const p = data.profils.find((x) => x.user_id === userId);
+      // Comme garder_une_administration (migration 230) : jamais sans un compte qui administre l'organisation.
+      const perd = p && p.super_admin && p.actif && (patch.super_admin === false || patch.actif === false);
+      if (perd && !data.profils.some((x) => x !== p && x.organisation_id === p.organisation_id && x.super_admin && x.actif)) throw Object.assign(new Error("derniere_administratrice"), { code: "42501" });
+      Object.assign(p, patch);
       sauve();
     },
     async donnerAcces(userId, entiteId, roleId) {
@@ -2621,5 +2658,84 @@ export function creer() {
     async imports(entiteId) {
       return structuredClone((data.imports || []).filter((i) => i.entite_id === entiteId && droit(entiteId, droitImport(i.objet, "lire"))).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, 20));
     },
+    // ---- Quota IA par organisation (lot L9, migration 231), en démonstration ----
+    // Même forme que quota_ia_etat() : un pourcentage pour l'agence des prospects, les dollars pour l'organisation de démo (comme Zwald).
+    async quotaIaEtat() {
+      const org = utilisateur && utilisateur.organisation_id;
+      if (!org) return null;
+      const membre = utilisateur.plateforme || utilisateur.super_admin || data.entites.some((e) => e.organisation_id === org && permissionsDans(contexte(), e.id).length);
+      if (!membre) return null;
+      const b = quotaDemo(org);
+      const o = data.organisations.find((x) => x.id === org) || {};
+      const admin = utilisateur.super_admin || data.entites.some((e) => e.organisation_id === org && permissionsDans(contexte(), e.id).includes("reglages.ecrire") && permissionsDans(contexte(), e.id).includes("journal.voir"));
+      const dollars = !!utilisateur.plateforme || (org === ORG_DEMO && admin);
+      const pct = b.plafond > 0 ? Math.floor((b.cout / b.plafond) * 100) : 100;
+      const sortie = { option: (o.options || []).includes("assistant"), regle: true, pct, seuil: b.seuil, alerte: pct >= b.seuil, atteint: b.cout >= b.plafond, reprise: b.reprise, demandes: b.demandes, contact: data.plateforme_reglages && data.plateforme_reglages.contact_options ? structuredClone(data.plateforme_reglages.contact_options) : null, dollars: false };
+      return dollars ? { ...sortie, dollars: true, cout: Math.round(b.cout * 1e6) / 1e6, plafond: b.plafond, peut_regler: !!utilisateur.plateforme } : sortie;
+    },
+    async assistantJournalLignes({ entiteIds, depuis }) {
+      const r = await this.assistantSuivi({ entiteIds, depuis });
+      const e = await this.quotaIaEtat();
+      return (r.lignes || []).map((l) => ({ cree_le: l.cree_le, user_id: l.user_id, entite_id: l.entite_id, usage: l.usage, statut: l.statut, cout_estime_usd: e && e.dollars ? l.cout_estime_usd : null }));
+    },
+    async quotaIaOrganisations() {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      return data.organisations.map((o) => {
+        const q = (data.quotas_organisation || {})[o.id] || (o.id === ORG_DEMO || AGENCE ? {} : null);
+        const b = quotaDemo(o.id);
+        return { organisation_id: o.id, nom: o.nom, fuseau: o.fuseau, option: (o.options || []).includes("assistant"), editrice: o.id === ORG_DEMO, regle: !!q, plafond: q ? b.plafond : null, seuil: q ? b.seuil : null, agent_limite_jour: q ? q.agent_limite_jour ?? null : null, assistant_limite_jour: q ? q.assistant_limite_jour ?? null : null, wa_plafond_mois: q ? q.wa_plafond_mois ?? null : null, ameliorations_limite_jour: q ? q.ameliorations_limite_jour ?? null : null, cout: b.cout, demandes: b.demandes, reprise: b.reprise };
+      });
+    },
+    async reglerQuotaOrganisation(organisationId, reglage) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      data.quotas_organisation = data.quotas_organisation || {};
+      const avant = data.quotas_organisation[organisationId] ? { ...data.quotas_organisation[organisationId] } : null;
+      if (!avant && !("ia_plafond_mois" in reglage)) throw new Error(tr("Plafond du mois à donner"));
+      const b = quotaDemo(organisationId);
+      const apres = { ia_plafond_mois: b.plafond, ia_seuil_alerte_pct: b.seuil, ...(avant || {}), ...reglage };
+      data.quotas_organisation[organisationId] = apres;
+      data.quotas_journal = [{ id: uid(), organisation_id: organisationId, le: new Date().toISOString(), par: utilisateur.user_id, avant, apres }, ...(data.quotas_journal || [])].slice(0, 200);
+      if (organisationId === ORG_DEMO) data.assistant_budget = { plafond: Number(apres.ia_plafond_mois) || 50, seuil: Number(apres.ia_seuil_alerte_pct) || 80 };
+      sauve();
+      return structuredClone(apres);
+    },
+    async quotaIaFournisseur() {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      // Les dernières 24 heures (86 400 s), sans rapport avec la durée du lien d'invitation (HEURES_LIEN, test R398-10).
+      const hier = new Date(Date.now() - 86400e3).toISOString();
+      const l = (data.assistant_journal || []).filter((x) => x.statut === "credit_epuise" && x.cree_le > hier).map((x) => x.cree_le).sort().pop();
+      return { credit_epuise_le: l || null };
+    },
+    async quotaIaJournal({ limite = 30 } = {}) {
+      if (!utilisateur.plateforme) return [];
+      return structuredClone((data.quotas_journal || []).slice(0, limite));
+    },
   };
+
+  // Le quota d'une organisation de démonstration et sa dépense du mois, comptée dans le fuseau de l'organisation.
+  function quotaDemo(org) {
+    // Le journal fictif naît à la première lecture (comme dans assistantSuivi) : le quota le compte dès l'ouverture de l'écran.
+    if (!data.assistant_journal) {
+      const { lignes, retouches } = journalAssistantDemo({ entites: data.entites, profils: data.profils, ajd: aujourdhui() });
+      data.assistant_journal = lignes;
+      data.assistant_retouches = [...(data.assistant_retouches || []), ...retouches];
+      sauve();
+    }
+    const o = data.organisations.find((x) => x.id === org) || {};
+    const fuseau = o.fuseau || "UTC";
+    const moisDe = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit" }).format(new Date(iso)).slice(0, 7);
+    const ce = moisDe(new Date().toISOString());
+    const entites = new Set(data.entites.filter((e) => e.organisation_id === org).map((e) => e.id));
+    const lignes = (data.assistant_journal || []).filter((l) => entites.has(l.entite_id) && moisDe(l.cree_le) === ce);
+    const q = (data.quotas_organisation || {})[org] || {};
+    const b = org === ORG_DEMO ? data.assistant_budget || {} : {};
+    const [a, m] = ce.split("-").map(Number);
+    return {
+      plafond: Number(q.ia_plafond_mois ?? b.plafond ?? 50),
+      seuil: Number(q.ia_seuil_alerte_pct ?? b.seuil ?? 80),
+      cout: lignes.reduce((t, l) => t + (Number(l.cout_estime_usd) || 0), 0),
+      demandes: lignes.length,
+      reprise: m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, "0")}-01`,
+    };
+  }
 }

@@ -30,6 +30,8 @@ const ERREURS = {
   releve_periode_absente: N_("La période du relevé (mois et année) manque dans le fichier."),
   plafond_du_mois: N_("Le plafond du mois de l'IA est atteint : le rapprochement par l'IA reprend le mois prochain."),
   limite_jour: N_("Trop de demandes à l'IA aujourd'hui : réessayez demain."),
+  // Lot L9 (migration 231) : le quota IA de l'organisation atteint, ou pas encore réglé (une agence ne voit jamais de montant).
+  quota_atteint: N_("Le quota IA du mois est atteint. Le rapprochement par l'IA reprend à la remise à zéro, la saisie manuelle reste ouverte."),
   non_configure: N_("La lecture des fichiers ou l'IA n'est pas encore configurée sur le serveur."),
   migration_manquante: N_("Le module Banque n'est pas encore installé dans la base."),
   deja_importe: N_("Ce mois vient d'être importé par quelqu'un d'autre : rechargez."),

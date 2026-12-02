@@ -19,7 +19,9 @@
 // ses courses de demain. Une panne de ce passage ne touche jamais les envois des membres.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { alertesBudget, debutMois, destinatairesBudget, etatBudget, messageBudget, organisationEditrice, plafondRetenu, tableAbsente } from "../assistant/budget.js";
+import { debutMois, envoiResume, organisationEditrice, planAlertes, plafondRetenu, tableAbsente } from "../assistant/budget.js";
+import { secretsRepli } from "../_socle/quota.js";
+import { notifier } from "../_socle/notifier.js";
 import { destinatairesRelecture } from "./destinataires.js";
 import { STATUTS_SUIVIS, DEPOT, changement, lireSuivi, notification } from "../ameliorations/calc.js";
 import { cacheOption, lireOption } from "../_socle/options.js";
@@ -495,58 +497,51 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
   return { abonnements: abos.data!.length, envoyes, retires, echecs };
 }
 
-// ---- Crédit de l'assistant IA ----------------------------------------------------------------------------------------------------------
-// La dépense du mois (toutes entreprises) et le plafond réglé par Jérémy. Chaque alerte pose d'abord sa clé dans assistant_alertes : une clé déjà là
-// veut dire « déjà envoyée », rien ne repart. Sans la migration 54, rien n'est fait.
-// Migration 156 : tant que le budget est commun (lot L9), il est celui de l'organisation éditrice. L'alerte ne part qu'aux éditeurs et aux
-// administrateurs de cette organisation (destinatairesBudget), jamais à ceux d'une autre organisation ; sa clé commence par l'organisation.
+// ---- Quota IA des organisations (lot L9, migration 231) --------------------------------------------------------------------------------
+// Chaque organisation avec l'option « assistant » et un quota : sa dépense du mois (son fuseau) face à son plafond. Chaque alerte pose d'abord
+// sa clé dans assistant_alertes : une clé déjà là veut dire « déjà envoyée », rien ne repart (les clés de Zwald gardent leur forme d'avant).
+// Une organisation n'alerte que ses administrateurs ; l'éditrice garde l'éditeur parmi ses destinataires, comme avant ; l'éditeur reçoit un
+// résumé des autres. Envoi par le socle des notifications (notifier, migration 177) : centre de notifications et push selon les préférences.
+// Sans la migration 231 (retour arrière) : le budget commun d'avant, celui de l'organisation éditrice (assistant_budget), comme la 156.
 async function verifierBudget({ creditEpuise = false }: { creditEpuise?: boolean }) {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const [budget, mois] = await Promise.all([db.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(), db.rpc("assistant_cout_depuis", { debut: debutMois() })]);
-  if (budget.error) return tableAbsente(budget.error) ? { alertes: [] } : Promise.reject(new Error(budget.error.message));
-  if (mois.error) throw new Error(mois.error.message);
-  const { plafond, seuil } = plafondRetenu(budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
-  const etatMois = etatBudget({ cout: Number(mois.data) || 0, plafond, seuil });
-  const [profils, organisations] = await Promise.all([db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id, langue, created_at"), db.from("organisations").select("id, created_at")]);
+  const [profils, organisations, bilanLu] = await Promise.all([db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id, langue, created_at"), db.from("organisations").select("id, nom, created_at"), db.rpc("quota_ia_bilan")]);
   for (const r of [profils, organisations]) if (r.error) throw new Error(r.error.message);
-  const organisation = organisationEditrice({ profils: profils.data!, organisations: organisations.data! });
-  let aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise, organisation });
-  if (!aEnvoyer.length) return { alertes: [], ...etatMois };
-  const poser = (liste: { cle: string }[]) => db.from("assistant_alertes").upsert(liste.map((a) => ({ cle: a.cle })), { onConflict: "cle", ignoreDuplicates: true }).select("cle");
-  let { data: posees, error } = await poser(aEnvoyer);
-  // Migration 156 pas encore appliquée : la colonne refuse plus de 40 caractères (23514). Les clés d'avant, sans organisation.
-  if (error && error.code === "23514") {
-    aEnvoyer = alertesBudget({ cout: etatMois.cout, plafond, seuil, creditEpuise });
-    ({ data: posees, error } = await poser(aEnvoyer));
+  const editrice = organisationEditrice({ profils: profils.data!, organisations: organisations.data! });
+  let bilan = bilanLu.data as Record<string, unknown>[] | null;
+  if (bilanLu.error) {
+    if (!["PGRST202", "42883"].includes(bilanLu.error.code || "")) throw new Error(bilanLu.error.message);
+    const [budget, mois] = await Promise.all([db.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(), db.rpc("assistant_cout_depuis", { debut: debutMois() })]);
+    if (budget.error) return tableAbsente(budget.error) ? { alertes: [] } : Promise.reject(new Error(budget.error.message));
+    if (mois.error) throw new Error(mois.error.message);
+    const { plafond, seuil } = plafondRetenu(budget.data, secretsRepli().plafond);
+    bilan = editrice ? [{ organisation_id: editrice, nom: "", dollars: true, cout: Number(mois.data) || 0, plafond, seuil, mois: null, reprise: null }] : [];
   }
-  if (error) throw new Error(error.message);
-  const nouvelles = aEnvoyer.filter((a) => (posees || []).some((p) => p.cle === a.cle));
-  if (!nouvelles.length) return { alertes: [], ...etatMois };
   const [membres, roles, entites] = await Promise.all([db.from("membres").select("user_id, entite_id, role_id"), db.from("roles").select("id, permissions, tous_droits"), db.from("entites").select("id, organisation_id")]);
   for (const r of [membres, roles, entites]) if (r.error) throw new Error(r.error.message);
-  const ids = destinatairesBudget({ profils: profils.data!, membres: membres.data!, roles: roles.data!, entites: entites.data!, organisation });
-  if (!ids.length) return { alertes: nouvelles.map((a) => a.cle), envoyes: 0, echecs: 0, ...etatMois };
-  const abos = await db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids);
-  if (abos.error) throw new Error(abos.error.message);
-  webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
-  let envoyes = 0;
+  const plan = planAlertes({ bilan: bilan || [], creditEpuise, editrice, profils: profils.data!, membres: membres.data!, roles: roles.data!, entites: entites.data! });
+  const poser = async (cles: string[]) => {
+    if (!cles.length) return [] as string[];
+    const { data, error } = await db.from("assistant_alertes").upsert(cles.map((cle) => ({ cle })), { onConflict: "cle", ignoreDuplicates: true }).select("cle");
+    if (error) throw new Error(error.message);
+    return (data || []).map((x: { cle: string }) => x.cle);
+  };
+  const posees = new Set(await poser(plan.cles));
+  const nouvelles = plan.envois.filter((x) => posees.has(x.cle));
+  const resume = envoiResume(nouvelles, editrice);
+  if (resume && (await poser([resume.cle])).length) nouvelles.push(resume);
+  let creees = 0;
   let echecs = 0;
-  for (const a of nouvelles) {
-    for (const userId of ids) {
-      const profil = profils.data!.find((p) => p.user_id === userId);
-      const charge = JSON.stringify({ ...messageBudget(a.niveau, { ...etatMois, langue: langueDesTextes(profil && profil.langue) }), url: "/gestion/#/assistant" });
-      for (const abo of abos.data!.filter((x) => x.user_id === userId)) {
-        try {
-          await webpush.sendNotification({ endpoint: abo.endpoint, keys: { p256dh: abo.p256dh, auth: abo.auth } }, charge, { TTL: 24 * 3600 });
-          envoyes++;
-        } catch (err) {
-          if (err.statusCode === 404 || err.statusCode === 410) await db.from("abonnements_push").delete().eq("id", abo.id);
-          else echecs++;
-        }
-      }
+  for (const x of nouvelles) {
+    try {
+      const r = await notifier(db, { organisation: x.organisation, type: x.type, cible: x.cible, texte: x.texte, lien: "#/assistant", cleUnique: x.cle });
+      creees += Number(r.creees) || 0;
+    } catch (err) {
+      echecs++;
+      console.error("quota IA : alerte", String((err as Error)?.message || err).slice(0, 200));
     }
   }
-  return { alertes: nouvelles.map((a) => a.cle), envoyes, echecs, ...etatMois };
+  return { alertes: nouvelles.map((x) => x.cle), creees, echecs };
 }
 
 // ---- Demandes d'amélioration (20.11.2026) -------------------------------------------------------------------------------------------

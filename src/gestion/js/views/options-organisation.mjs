@@ -8,6 +8,7 @@ import { MODULES, moduleDe, moduleDeLOption } from "../modules.mjs";
 import { h, champ, confirmer, toast } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
+import { blocQuotaEditeur } from "./quota-ia-editeur.mjs";
 
 const OPTIONS_VENDUES = MODULES.filter((m) => m.option);
 const nomOption = (option) => tr((moduleDeLOption(option) || { nom: option }).nom);
@@ -86,6 +87,8 @@ export function sectionOptionsEditeur(apres = () => {}) {
       if (ligne) ligne.options = options;
       toast(active ? tr("Option activée.") : tr("Option retirée."));
       dessiner();
+      // Lot L9 (R399-05) : une option qui consomme l'IA vient d'être activée, la ligne de quota de l'agence se relit (« Quota à régler »).
+      if (quotas && quotas.recharger) quotas.recharger();
       apres();
     } catch (err) {
       toast(tr("Changement impossible : {message}", { message: err.message }), true);
@@ -171,6 +174,8 @@ export function sectionOptionsEditeur(apres = () => {}) {
   );
 
   dessiner();
+  // Lot L9 (R399-05) : le réglage des quotas IA, ici aussi, pour un compte éditeur sans entreprise (sa seule page).
+  const quotas = blocQuotaEditeur();
   return h(
     "section",
     { class: "options-editeur" },
@@ -179,6 +184,7 @@ export function sectionOptionsEditeur(apres = () => {}) {
     corps,
     journal,
     h("h3", null, tr("Contact pour une option")),
-    contact
+    contact,
+    quotas || ""
   );
 }
