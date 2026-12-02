@@ -992,5 +992,14 @@ function ficheDossierVue(id) {
       ouvrirPaiement({ defiler: false });
       formPaiement.scrollIntoView({ block: "center" });
     })), 0);
+  // Depuis le module Fiduciaire : « ?services=1 » mène aux services (corriger le net prévu) et « ?apayer=1 » à « À payer aux partenaires »
+  // (répondre pour une sortie en banque). Une ancre collée à l'adresse (« #/dossier/<id>#services ») ne mène à aucun écran.
+  const viser = /[?&]services=1(&|$)/.test(location.hash) ? services : /[?&]apayer=1(&|$)/.test(location.hash) ? racine.querySelector(".a-payer-partenaires") : null;
+  if (viser)
+    setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!viser.isConnected) return;
+      ouvrirSection(viser);
+      viser.scrollIntoView({ block: "start" });
+    })), 0);
   return racine;
 }

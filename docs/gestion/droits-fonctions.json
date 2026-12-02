@@ -417,6 +417,13 @@
   "net_reservation_calcule(reservations)": [],
   "nets_garde_rapprochement()": [],
   "nets_garde_suppression()": [],
+  "nets_noter_rapprochement(uuid,uuid,uuid,numeric)": [],
+  "nets_retirer_rapprochement(uuid,uuid)": [],
+  "nets_sortie_attend(uuid)": [],
+  "nets_sorties_a_trancher(uuid)": [
+   "authenticated"
+  ],
+  "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
   "noter_essai(text)": [
    "service_role"

@@ -10,11 +10,13 @@
 //     quand un autre versement couvrirait le total (RB-03).
 // PGlite n'a qu'une connexion : la concurrence est montrée en rejouant deux appels préparés sur la même lecture. Le verrou lui-même
 // (`for update`, attente de la seconde connexion) se prouve sur un vrai Postgres, voir la PR 404.
+// Le suivi de la Banque (une sortie validée note le paiement, migration 255) a son contrôle : verif-nets-suivi-banque-255.mjs. Ici la base
+// est celle d'aujourd'hui, 255 comprise : un rapprochement validé posé par ce contrôle relie ou attend selon sa règle.
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-paiements-partenaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -39,13 +41,15 @@ const NUM = (n) => parseInt(n.split("-")[1]);
 const migrations = migrationsDuDepot();
 const NOTRE = "migration-236-paiements-partenaires.sql";
 const RETOUR = "retour-236-paiements-partenaires.sql";
+const SUIVI = "migration-255-nets-suivi-banque.sql";
+const RETOUR_SUIVI = "retour-255-nets-suivi-banque.sql";
 ok(migrations.includes(NOTRE), "la migration 236 est dans la liste");
 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(NOTRE));
+// La 236 deux fois de suite À SA PLACE : rejouée après la 255, elle remettrait son nets_payer et sa garde, sans le suivi de la Banque.
+for (const f of avecRejeu(migrations, NOTRE)) await db.exec(lire(f));
 ok(true, "toutes les migrations passent, et la 236 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -92,7 +96,7 @@ const service = async (libelle, net, extra = {}) => {
   if (extra.paye) await db.query("update reservations_nets set net_paye = $2, paye_le = current_date - 9 where reservation_id = $1", [r, extra.paye]);
   return r;
 };
-const net = async (r) => un("select net_prevu::float8 net_prevu, net_paye::float8 net_paye, paye_le::text, paye_moyen, paye_note, paye_lot, paye_versements from reservations_nets where reservation_id = $1", [r]);
+const net = async (r) => un("select net_prevu::float8 net_prevu, net_paye::float8 net_paye, paye_le::text, paye_moyen, paye_note, paye_lot, paye_versements, paye_liens from reservations_nets where reservation_id = $1", [r]);
 const montants = (n) => (n.paye_versements || []).map((v) => Number(v.montant));
 const lot = async () => (await un("select gen_random_uuid() id")).id;
 // « Ce que j'ai vu » (R404-14 à R404-16) : chaque appel porte le net payé que l'écran affiche. Ici, sauf mention, une lecture fraîche.
@@ -389,14 +393,16 @@ await db.exec(`
   begin insert into essai_profondeurs values ('net', pg_trigger_depth(), auth.uid()); return new; end $f$;
   create trigger essai_profondeur before update on reservations_nets for each row execute function essai_note_profondeur();
 `);
-const avant12 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET12]);
+// Depuis le suivi de la Banque, valider relie le versement de 250 au rapprochement (deux clés en plus dans le versement) : on compare le fond.
+const fondNet = `net_prevu, net_paye, paye_le, paye_moyen, paye_note, paye_lot, (select jsonb_agg(jsonb_build_object('d', v -> 'date', 'm', v -> 'montant', 'l', v -> 'lot')) from jsonb_array_elements(paye_versements) v) versements`;
+const avant12 = await un(`select ${fondNet} from reservations_nets where id = $1`, [NET12]);
 // Sans session : comme un déclencheur lancé par une fonction de service, ou par une tâche.
 let erreur12 = null;
 try { await db.query("update banque_rapprochements set statut = 'valide' where id = $1", [R12]); } catch (e) { erreur12 = e.message; }
 ok(erreur12 === null, `le déclencheur écrit la commission sur un net payé et rapproché : aucune garde de la 236 ne refuse (${erreur12 || "ok"})`);
 const prof = (await db.query("select ou, profondeur, session from essai_profondeurs order by profondeur")).rows;
 ok(prof.some((x) => x.ou === "net" && x.profondeur > 1 && x.session === null), `l'écriture arrive bien d'un déclencheur, profondeur ${(prof.find((x) => x.ou === "net") || {}).profondeur}, sans session`);
-const apres12 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET12]);
+const apres12 = await un(`select ${fondNet} from reservations_nets where id = $1`, [NET12]);
 ok(JSON.stringify(apres12) === JSON.stringify(avant12), "net prévu, net payé, date, moyen, référence, lot et versements : identiques, rien n'est recalculé");
 const com12 = await un("select commission_recue::float8 r, commission_recue_le is not null le from reservations_nets where id = $1", [NET12]);
 ok(com12.r === 75 && com12.le === true, "la commission reçue et sa date sont écrites");
@@ -419,13 +425,16 @@ await db.exec("rollback;");
 ok(sansBanque.ok, "table des rapprochements absente : baisser un net payé ne lève pas d'erreur de la garde");
 
 // ---- Retour puis migration rejouée ------------------------------------------------------------------------------------------------------------------------------
+// Règle des retours : celui de la 255 (qui redéfinit nets_payer et la garde de la 236) passe avant celui de la 236.
 const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s from reservations_nets");
-horsEtatFinal("retour arrière et rejeu de la migration 236", 1);
+horsEtatFinal("retour de la 255 puis retour arrière et rejeu de la migration 236", 1);
+await db.exec(lire(RETOUR_SUIVI));
 await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));
 const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name in ('paye_moyen', 'paye_note', 'paye_lot', 'paye_versements')) c from reservations_nets");
 ok(apresRetour.n === avant.n && apresRetour.s === avant.s && apresRetour.f === 0 && apresRetour.c === 0, "retour rejoué deux fois : fonctions et colonnes retirées, montants payés et lignes intacts");
 await db.exec(lire(NOTRE)); await db.exec(lire(NOTRE));
-ok((await payer(editeur, [{ reservation_id: S3, montant: 1 }], await lot())).ok, "migration rejouée après le retour : payer fonctionne");
+await db.exec(lire(SUIVI));
+ok((await payer(editeur, [{ reservation_id: S3, montant: 1 }], await lot())).ok, "migrations rejouées après le retour : payer fonctionne");
 
 console.log(echecs ? `\n${echecs} échec(s).` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

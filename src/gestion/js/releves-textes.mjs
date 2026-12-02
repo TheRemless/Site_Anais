@@ -48,6 +48,8 @@ const RAISONS = {
   prix_vente: "sale price missing",
   client_non_solde: "client has not paid in full",
   prestataire_non_paye: "provider not paid yet",
+  prestataire_partiel: "provider only partly paid",
+  sortie_banque_attend: "bank payment awaiting an answer",
   marge_nulle: "no margin",
 };
 

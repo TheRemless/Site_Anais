@@ -344,13 +344,19 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
       g.net_prevu += Number(n.net_prevu);
       g.venteAvecNet += Number(r.montant_vente) || 0;
     } else g.sansNet++;
-    // Banque (migration 217, RB-02) : `n.sorti_banque`, ce que la banque a déjà sorti pour ce net. Le payé montré est le PLUS GRAND du
-    // net noté payé et de la sortie en banque, jamais leur somme. `sorti_banque` : ce que la banque prouve là où elle dépasse le noté.
+    // Banque (migrations 217 et 236) : `n.sorti_banque`, ce que la banque a sorti pour ce net ; `n.paye_liens`, les sorties déjà
+    // rattachées (versement écrit par la banque, ou paiement noté à la main qu'elle prouve). Ce qui n'est rattaché à rien attend
+    // (`sorti_banque`). Il compte comme payé seulement si rien n'est noté à la main : sinon c'est peut-être le même paiement, la
+    // question se pose dans le détail et le net noté est montré seul (même règle que ligneAPayer, paiements-partenaire-calc.mjs).
     const note = n && n.net_paye !== null && n.net_paye !== undefined ? Number(n.net_paye) : 0;
     const sorti = (n && Number(n.sorti_banque)) || 0;
-    const montre = Math.max(note, sorti);
+    const liens = Array.isArray(n && n.paye_liens) ? n.paye_liens : [];
+    const attend = Math.max(0, arr(sorti - liens.reduce((t, l) => t + (Number(l && l.montant) || 0), 0)));
+    const aMain = arr(note - liens.filter((l) => l && l.mode === "ajoute").reduce((t, l) => t + (Number(l.montant) || 0), 0)) > 0;
+    const prevuConnu = n && n.net_prevu !== null && n.net_prevu !== undefined;
+    const montre = note + (aMain || !prevuConnu || arr(note + attend) > Number(n.net_prevu) ? 0 : attend);
     g.net_paye += montre;
-    if (sorti > note) g.sorti_banque += sorti;
+    g.sorti_banque += attend;
     // Le reste se compte service par service : un service payé plus que son net ne masque pas ce qui reste dû sur un autre.
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) g.reste += Math.max(0, Number(n.net_prevu) - montre);
     // Ce qui ne rentre plus dans le reste (relecture R404-03) : payé au-delà du net prévu, ou payé sans net prévu. Montré à part.
