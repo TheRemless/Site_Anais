@@ -389,6 +389,7 @@ ok(!cr.ok, "une organisation neuve au fuseau inconnu est refusée");
 // Une fonction métier neuve qui lit current_date, ou l'horloge sans être listée, fait échouer ce contrôle : passez par jour_organisation()
 // ou jour_organisation(organisation_de(…)), ou ajoutez-la à INSTANT avec sa raison si c'est vraiment un instant.
 const JOUR = {
+  whatsapp_fuseau: "a, migration 239 : essaie le fuseau de l'organisation sur un instant pour savoir s'il existe, ne lit aucun jour",
   jour_organisation: "la source du jour local (migration 157)",
   assistant_budget_etat: "classe c : mois du budget de l'organisation éditrice, compté par quota_ia_debut_mois dans son fuseau depuis la migration 231 (lot L9) ; retirée par la 232",
   quota_ia_debut_mois: "lot L9 (migration 231) : le 1er du mois à minuit dans organisations.fuseau, pour l'instant donné (aucune horloge lue)",
