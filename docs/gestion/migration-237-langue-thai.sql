@@ -10,6 +10,8 @@
 --    choisir_ma_langue (nouvelle, appelée par l'écran de cette version). definir_ma_langue, appelée par l'écran d'avant (y compris une
 --    version gardée en cache sur un téléphone), garde 'fr' et 'en' et ne remplace plus jamais 'th' : l'écran d'avant, qui ne connaît pas
 --    le thaï, réécrivait la langue du compte avec celle du navigateur (adopterLangue) et aurait défait la reprise.
+--    En contrepartie, une personne en 'th' ne change de langue que depuis la version de cette PR : l'écran d'avant garde le thaï en base
+--    (son choix ne vaut que sur ce téléphone, jusqu'à la nouvelle version).
 -- 2. Reprise : passent en 'th' les comptes qui voient du thaï aujourd'hui, repérés par les règles de l'outil :
 --    a. compte partenaire chauffeur (une ligne dans partenaires_acces) ;
 --    b. compte (actif ou non : réactivé, il retrouve son écran en thaï), pas administrateur général, dont le rôle (sans « tous droits ») a « vouchers.seul » dans une entreprise active en mode taxi ;
