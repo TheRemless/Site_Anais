@@ -260,5 +260,5 @@ export const EN_BANQUE = {
   "Aucune fiche ne correspond à cette recherche.": "No record matches this search.",
   "Aucun paiement de client enregistré autour de cette date. Enregistrez-le dans le dossier, puis revenez ici.": "No client payment recorded around this date. Record it in the booking, then come back here.",
   "Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.": "No service with an expected amount. Note it in the booking, then come back here.",
-  "reste {n}": "{n} left",
+  "{n} déjà rapprochés ce mois": "{n} already matched this month",
 };

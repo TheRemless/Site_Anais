@@ -7,10 +7,10 @@ const nombre = (x) => (x === null || x === undefined || x === "" ? null : Number
 const c2 = (x) => Math.round(Number(x) * 100);
 const sansAccents = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-// Un numéro de compte (8 chiffres ou plus, tirets ou espaces permis entre eux) ne s'affiche que par ses 4 derniers chiffres, partout dans
+// Un numéro de compte (8 chiffres ou plus, tirets permis entre eux ; un espace sépare deux nombres) ne s'affiche que par ses 4 derniers chiffres, partout dans
 // l'écran (défaut du 02.12.2026 : la fenêtre « Expliquer » montrait le libellé brut du relevé, numéro complet compris).
 export const masquerNumeros = (texte) =>
-  String(texte ?? "").replace(/\d(?:[\d -]*\d)?/g, (x) => {
+  String(texte ?? "").replace(/\d(?:[\d-]*\d)?/g, (x) => {
     const chiffres = x.replace(/\D/g, "");
     return chiffres.length >= 8 ? `…${chiffres.slice(-4)}` : x;
   });
@@ -25,6 +25,9 @@ export function attenduFiche(cible, n) {
 
 // Les entreprises de l'organisation du compte.
 export const entitesOrganisation = (brut, organisationId) => new Set(((brut && brut.entites) || []).filter((e) => e.organisation_id === organisationId).map((e) => e.id));
+
+// Le rang d'une fiche : le montant exact d'abord, puis l'écart relatif de montant (10 % pèsent comme 3 jours) ajouté à l'écart de dates.
+const score = (ecart, vise, jours) => (ecart === 0 ? 0 : 1e6) + (vise ? (ecart / vise) * 30 : 0) + Math.min(jours, 999);
 
 // Commissions (cible « commission », entrée) ou nets payés aux partenaires (cible « net », sortie) qu'un mouvement peut régler.
 // Rend [{ id (reservations_nets.id), entite_id, reservation_id, dossier_id, ref, client, partenaire, libelle, date, attendu, prevue, recue,
@@ -70,15 +73,15 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
       const texte = sansAccents([fiche.ref, fiche.client, fiche.partenaire, fiche.libelle, String(attendu), String(attendu).replace(".", ",")].join(" "));
       if (!mots.every((m) => texte.includes(m))) continue;
     }
-    const ecart = Math.abs(c2(fiche.reste || attendu) - vise);
+    const ecart = Math.abs(c2(fiche.deja ? fiche.reste : attendu) - vise);
     const jours = jMvt !== null && fiche.date ? Math.abs(jour(fiche.date) - jMvt) : 365;
-    out.push({ fiche, rang: (ecart === 0 ? 0 : ecart <= vise ? 1 : 2) * 1e6 + Math.min(jours, 999) * 1e3 + Math.min(ecart / 100, 999) });
+    out.push({ fiche, rang: score(ecart, vise, jours) });
   }
   return out.sort((a, b) => a.rang - b.rang).slice(0, limite).map((x) => x.fiche);
 }
 
 // Paiements de clients (cible « paiement ») qu'un dépôt peut régler, lus par entreprise autour de la date (paiementsPeriode du magasin).
-export function paiementsCandidats(brut, paiements, { montant, date, recherche = "", limite = 40 }) {
+export function paiementsCandidats(brut, paiements, { montant, date, recherche = "", deja = new Map(), limite = 40 }) {
   const b = brut || {};
   const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
   const clients = new Map((b.clients || []).map((c) => [c.id, c]));
@@ -91,10 +94,11 @@ export function paiementsCandidats(brut, paiements, { montant, date, recherche =
     .map((p) => {
       const d = dossiers.get(p.dossier_id) || {};
       const c = clients.get(d.client_id);
-      return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "" };
+      const dejaP = (deja.get(`paiement:${p.id}`) || 0) / 100;
+      return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "", deja: dejaP, reste: Math.max(0, c2(p.montant) - c2(dejaP)) / 100 };
     })
     .filter((p) => !mots.length || mots.every((m) => sansAccents([p.ref, p.client, String(p.montant), String(p.montant).replace(".", ",")].join(" ")).includes(m)))
-    .map((p) => ({ p, rang: (c2(p.montant) === vise ? 0 : 1) * 1e6 + Math.min(jMvt !== null && p.date ? Math.abs(jour(p.date) - jMvt) : 999, 999) * 1e3 + Math.min(Math.abs(c2(p.montant) - vise) / 100, 999) }))
+    .map((p) => ({ p, rang: score(Math.abs(c2(p.deja ? p.reste : p.montant) - vise), vise, jMvt !== null && p.date ? Math.abs(jour(p.date) - jMvt) : 365) }))
     .sort((a, b) => a.rang - b.rang)
     .slice(0, limite)
     .map((x) => x.p);

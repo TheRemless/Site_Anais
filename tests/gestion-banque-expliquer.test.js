@@ -65,6 +65,21 @@ test("paiements de clients : le montant exact puis la date la plus proche", asyn
   ];
   assert.deepEqual(paiementsCandidats(brut, p, { montant: 4500, date: "2026-11-03" }).map((x) => x.id), ["x-2", "x-1", "x-3"]);
   assert.deepEqual(paiementsCandidats(brut, p, { montant: 4500, date: "2026-11-03", recherche: "anne" }).map((x) => x.id), ["x-1"]);
+  // Relecture : un paiement déjà rapproché ce mois passe après les autres et porte son reste.
+  const l = paiementsCandidats(brut, p, { montant: 4500, date: "2026-11-03", deja: new Map([["paiement:x-2", 450000]]) });
+  assert.equal(l[0].id, "x-1");
+  assert.equal(l.find((x) => x.id === "x-2").reste, 0);
+});
+
+test("relecture : le montant pèse plus qu'un écart de quelques jours", async () => {
+  const { fichesCandidates, entitesOrganisation } = await FICHES();
+  const b = JSON.parse(JSON.stringify(brut));
+  b.reservations_nets[0].commission_prevue = 190; // r-1, le 14.11
+  b.reservations.push({ id: "r-5", entite_id: "e-excursions", dossier_id: "d-1", partenaire_id: "p-taxi", libelle: "Taxi", date_service: "2026-11-21", statut: "confirme" });
+  b.reservations_nets.push({ id: "n-5", entite_id: "e-excursions", reservation_id: "r-5", commission_prevue: 20 });
+  const l = fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200, date: "2026-11-22" });
+  const ids = l.map((f) => f.id);
+  assert.ok(ids.indexOf("n-1") < ids.indexOf("n-5"), ids.join());
 });
 
 test("numéro de compte : jamais en clair, quatre derniers chiffres seulement", async () => {
@@ -74,6 +89,9 @@ test("numéro de compte : jamais en clair, quatre derniers chiffres seulement", 
   assert.equal(masquerNumeros("TR to 7000022222 BATEAUX 20261106005000000001"), "TR to …2222 BATEAUX …0001");
   // Montants, heures et dates restent.
   assert.equal(masquerNumeros("1 600.00 le 14/11/2026 à 16:31"), "1 600.00 le 14/11/2026 à 16:31");
+  // Relecture : un espace sépare deux nombres, jamais une fin de compte fausse ni un montant masqué.
+  assert.equal(masquerNumeros("TR fr 014-7000011111 25"), "TR fr …1111 25");
+  assert.equal(masquerNumeros("12 345 678"), "12 345 678");
   // La fenêtre « Expliquer » et la liste passent par le masque.
   assert.match(VUE, /h\("p", \{ class: "banque-rappel" \}, masquerNumeros\(m\.description\)\)/);
   assert.doesNotMatch(VUE, /\(\{ class: "banque-rappel" \}, m\.description\)/);

@@ -410,9 +410,14 @@ export async function vueBanque() {
           liste.replaceChildren(h("p", { class: "aide" }, tr("Lecture des paiements…")));
           const lus = await lirePaiements();
           if (moi !== jeton) return;
-          fiches = paiementsCandidats(etat.brut, lus, { montant: montantPart, date: m.date, recherche: recherche.value }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen].filter(Boolean).join(" · "), montant: p.montant, reste: null }));
+          fiches = paiementsCandidats(etat.brut, lus, { montant: montantPart, date: m.date, recherche: recherche.value, deja }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen].filter(Boolean).join(" · "), montant: p.montant, reste: p.reste, deja: p.deja }));
         } else {
           fiches = fichesCandidates(etat.brut, { cible, entites, montant: montantPart, date: m.date, recherche: recherche.value, deja }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, reste: f.reste, deja: f.deja }));
+        }
+        // Une fiche choisie que la recherche cache n'est plus choisie : on n'enregistre jamais ce qu'on ne voit pas.
+        if (part.fiche && !fiches.some((f) => f.id === part.fiche)) {
+          part.fiche = null;
+          part.ficheTexte = "";
         }
         if (!fiches.length) {
           liste.replaceChildren(h("p", { class: "aide" }, recherche.value ? tr("Aucune fiche ne correspond à cette recherche.") : cible === "paiement" ? tr("Aucun paiement de client enregistré autour de cette date. Enregistrez-le dans le dossier, puis revenez ici.") : tr("Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.")));
@@ -429,7 +434,7 @@ export async function vueBanque() {
             majReste();
           } }),
             h("span", { class: "banque-fiche-texte" }, h("span", { class: "banque-fiche-titre" }, f.titre), f.detail ? h("span", { class: "banque-fiche-detail" }, f.detail) : null),
-            h("span", { class: "banque-fiche-montant" }, argent(f.montant), f.deja ? h("span", { class: "banque-fiche-reste" }, tr("reste {n}", { n: argent(f.reste) })) : null));
+            h("span", { class: "banque-fiche-montant" }, argent(f.montant), f.deja ? h("span", { class: "banque-fiche-reste" }, tr("{n} déjà rapprochés ce mois", { n: argent(f.deja) })) : null));
         }));
       }
       let attente = null;
