@@ -17,7 +17,7 @@ import {
   STATUTS_MOUVEMENT, TYPES_PART, TYPES_ENTREE, TYPES_SORTIE, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
   lienSalaire, lotsIaAffiches, restesFiches, lotEpuise, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
 } from "../banque-calc.mjs";
-import { masquerNumeros, entitesOrganisation, fichesCandidates, paiementsCandidats, AVEC_FICHE, MANQUE_FICHE, refusLisible } from "../banque-fiches.mjs";
+import { attenduFiche, masquerNumeros, entitesOrganisation, fichesCandidates, paiementsCandidats, AVEC_FICHE, MANQUE_FICHE, refusLisible } from "../banque-fiches.mjs";
 
 const CSS = "css/banque.css";
 const ERREURS = {
@@ -45,6 +45,8 @@ const erreurTexte = (code) => (ERREURS[code] ? tr(ERREURS[code]) : String(code |
 // passe par tr() (agir). Défaut du 02.12.2026 : « Cette fiche est déjà rapprochée… » s'affichait en français sur l'interface anglaise.
 export const REFUS_BASE = [
   N_("Cette fiche est déjà rapprochée pour tout son montant"),
+  N_("Ce montant dépasse celui de la fiche"),
+  N_("Cette fiche est dans une autre devise que le compte"),
   N_("Cette sorte de rapprochement ne va pas dans le sens du mouvement"),
   N_("Cette sorte de rapprochement ne prend pas de fiche"),
   N_("Les parts validées dépassent le montant du mouvement"),
@@ -72,14 +74,7 @@ function montantFiche(cible, id, depenses) {
   const b = etat.brut || {};
   const trouver = (t) => (b[t] || []).find((x) => x.id === id);
   if (cible === "paiement") return nombre((trouver("paiements") || {}).montant);
-  if (cible === "net") {
-    const n = trouver("reservations_nets") || {};
-    return nombre(n.net_paye) ?? nombre(n.net_prevu);
-  }
-  if (cible === "commission") {
-    const n = trouver("reservations_nets") || {};
-    return nombre(n.commission_recue) ?? nombre(n.commission_prevue);
-  }
+  if (cible === "net" || cible === "commission") return attenduFiche(cible, trouver("reservations_nets"));
   if (cible === "depense") return nombre(((depenses || []).find((x) => x.id === id) || {}).montant);
   return null;
 }
@@ -147,7 +142,13 @@ export async function vueBanque() {
   // La devise d'une entreprise (réglages complétés, comme le reste de Gestion). Une proposition (IA, règle) dont la fiche est dans une autre
   // devise que le compte ne se valide pas : la base compare les montants sans conversion (relecture de la PR 429).
   const deviseEntite = (id) => (id ? String((reglagesDe(id) || {}).devise || "") : "");
-  const propositionAutreDevise = (p) => !!devise() && p.parts.some((r) => ["paiement", "commission", "net"].includes(r.cible) && r.cible_entite_id && deviseEntite(r.cible_entite_id).toUpperCase() !== devise().toUpperCase());
+  // Un paiement est dans la devise de son dossier, que la proposition ne dit pas : jugé ici seulement si aucun dossier de l'entreprise n'est
+  // facturé dans la devise du compte. La base juge dans tous les cas (migration 217).
+  const factureDans = (entiteId, code) => (etat.brut.dossiers || []).some((x) => x.entite_id === entiteId && String(x.devise || "").toUpperCase() === code);
+  const propositionAutreDevise = (p) => {
+    const code = devise().toUpperCase();
+    return !!code && p.parts.some((r) => ["paiement", "commission", "net"].includes(r.cible) && r.cible_entite_id && deviseEntite(r.cible_entite_id).toUpperCase() !== code && !(r.cible === "paiement" && factureDans(r.cible_entite_id, code)));
+  };
   const sansAutreDevise = (parMvt) => new Map([...parMvt].map(([id, lots]) => [id, lots.filter((p) => !propositionAutreDevise(p))]));
   const enCentiemes = (c) => argent(c / 100);
 
