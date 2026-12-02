@@ -225,4 +225,39 @@ select c.id, e.id from entites e join whatsapp_comptes c on c.organisation_id = 
 where e.slug in ('secret', 'taxi') -- code-en-dur[slug en SQL,slug écrit]: reprise Zwald, les entreprises du numéro de la migration 58
 on conflict do nothing;
 
+
+-- 7. Retour arrière vers l'ancienne fonction « whatsapp » : elle range tout événement chez WHATSAPP_ORGANISATION, quel que soit le numéro
+--    appelé. L'événement brut porte ce numéro : s'il est celui du compte en service d'une AUTRE organisation, l'événement est rangé chez
+--    elle et mis de côté (essais = 5 : ni l'ancienne fonction ni la reprise ne le traitent), jamais rangé chez l'organisation de repli. La
+--    fonction du lot L10 revenue le reprend à sa prochaine reprise (erreur « autre_organisation »). Sans effet sur la fonction du lot L10,
+--    qui écrit déjà la bonne organisation. Le webhook du compte WhatsApp (lot de plusieurs numéros) n'est pas concerné : l'ancienne fonction
+--    n'y range que le numéro appris de son organisation.
+create or replace function whatsapp_numero_evenement(p_type text, p_brut jsonb) returns text language sql immutable set search_path = public, pg_temp as $$
+  select whatsapp_e164(case
+    when p_type = 'message.received' then coalesce(p_brut #>> '{data,payload,to,0,phone_number}', p_brut #>> '{data,payload,to,phone_number}')
+    when p_type in ('message.echo', 'message.sent', 'message.finalized', 'message.read') then p_brut #>> '{data,payload,from,phone_number}'
+  end)
+$$;
+revoke all on function whatsapp_numero_evenement(text, jsonb) from public, anon, authenticated;
+
+create or replace function whatsapp_evenement_garde() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  n text;
+  autre uuid;
+begin
+  n := whatsapp_numero_evenement(new.type, new.brut);
+  if n is null then return new; end if;
+  select c.organisation_id into autre from whatsapp_comptes c
+  where c.numero_e164 = n and c.statut <> 'retire' and c.organisation_id is distinct from new.organisation_id limit 1;
+  if autre is null then return new; end if;
+  new.organisation_id := autre;
+  new.essais := 5;
+  new.erreur := 'autre_organisation';
+  return new;
+end
+$$;
+revoke all on function whatsapp_evenement_garde() from public, anon, authenticated;
+drop trigger if exists whatsapp_evenement_garde on whatsapp_evenements;
+create trigger whatsapp_evenement_garde before insert on whatsapp_evenements for each row execute function whatsapp_evenement_garde();
+
 commit;

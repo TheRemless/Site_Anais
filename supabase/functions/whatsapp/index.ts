@@ -273,6 +273,9 @@ async function organisationsServies(db: SupabaseClient) {
 // récent ; purge au plus une fois par heure.
 async function traiterEnAttente(db: SupabaseClient, idCourant: string | null, org: string) {
   const max = idCourant ? 11 : 25;
+  // Reprise : les événements que la base a mis de côté pendant un retour à l'ancienne fonction (migration 233, rangés chez cette
+  // organisation par leur numéro appelé) repartent dans la file normale.
+  if (!idCourant) await db.from("whatsapp_evenements").update({ essais: 0, erreur: null }).eq("organisation_id", org).eq("erreur", "autre_organisation").is("traite_le", null).then(() => {}, () => {});
   const { data: enAttente, error } = await db.from("whatsapp_evenements").select("id").is("traite_le", null).lt("essais", 5).eq("organisation_id", org).order("recu_le").limit(max);
   if (error) console.error("événements à reprendre illisibles :", error.message);
   const ids = [...(idCourant ? [idCourant] : []), ...((enAttente || []).map((e) => e.id).filter((id) => id !== idCourant))].slice(0, max);

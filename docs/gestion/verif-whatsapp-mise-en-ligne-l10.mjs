@@ -109,6 +109,51 @@ for (const code of ["ancien", "nouveau"]) for (const m233 of [false, true]) for 
   if (m) motifs.add(m);
 }
 ok(motifs.size === 1, `message de nuit : la même décision dans toutes les combinaisons possibles (${[...motifs].join(", ")})`);
+// ---- Retour arrière : nouvelle fonction déployée (témoin présent), numéros posés, puis retour à l'ancienne fonction -------------------------
+{
+  const db = await base({ m233: true, m234: true });
+  await db.query("insert into whatsapp_fonctions_vues (fonction, version) values ('whatsapp', 'L10')");
+  await db.query("update whatsapp_comptes set numero_e164 = $1, profil_messagerie = 'profil-z', statut = 'actif' where organisation_id = $2", [NUM, Z]);
+  const B = (await un(db, "insert into organisations (nom, fuseau, langue, options) values ('Agence B', 'Europe/Lisbon', 'en', array['whatsapp']) returning id")).id;
+  const eB = (await un(db, "insert into entites (nom, slug, organisation_id) values ('Entreprise B', 'ent-b', $1) returning id", [B])).id;
+  await db.query("insert into whatsapp_comptes (organisation_id, numero_e164, profil_messagerie, statut) values ($1, '+15550000002', 'profil-b', 'actif')", [B]);
+  await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) select id, $2 from whatsapp_comptes where organisation_id = $1", [B, eB]);
+  // L'ancienne fonction : l'événement gardé chez WHATSAPP_ORGANISATION, puis whatsapp_reserver_evenement et whatsapp_ranger chez elle.
+  const ancien = async (corps) => {
+    const ev = lireEnveloppe(corps);
+    await db.query("insert into whatsapp_evenements (id, type, organisation_id, brut) values ($1, $2, $3, $4::jsonb) on conflict (id) do nothing", [ev.id, ev.type, Z, JSON.stringify(ev.brut)]);
+    const pris = (await db.query("select * from whatsapp_reserver_evenement($1)", [ev.id])).rows[0];
+    if (!pris) return { ev, range: null };
+    const a = interpreter({ ...ev, payload: pris.brut.data.payload });
+    return { ev, range: (await un(db, "select whatsapp_ranger($1, $2, $3, $4::jsonb) r", [Z, a.telephone, a.nom, JSON.stringify(a.message)])).r };
+  };
+  const versB = (tel, texte) => recu(tel, texte, new Date().toISOString()).replace(NUM, "+15550000002");
+  const zw = await ancien(recu("+447700900401", "Hello Zwald", new Date().toISOString()));
+  ok(zw.range && zw.range.message_id, "retour arrière : un message vers Zwald est rangé chez Zwald par l'ancienne fonction");
+  const b = await ancien(versB("+447700900402", "Hello B"));
+  const ligneB = await un(db, "select organisation_id, essais, erreur, traite_le from whatsapp_evenements where id = $1", [b.ev.id]);
+  ok(!b.range && ligneB.organisation_id === B && ligneB.essais === 5 && ligneB.erreur === "autre_organisation", "retour arrière : un message vers le numéro de B n'est PAS rangé chez Zwald ; l'événement est gardé chez B, mis de côté");
+  ok((await un(db, "select count(*)::int n from whatsapp_messages where texte = 'Hello B'")).n === 0, "… et aucun message de B n'apparaît nulle part pendant le retour");
+  // Numéro de Zwald déjà posé : l'ancienne fonction envoie avec le numéro appris et le profil d'environnement, les mêmes valeurs pour Zwald.
+  ok((await un(db, "select numero from whatsapp_reglages where organisation_id = $1", [Z])).numero === NUM, "retour arrière : l'envoi de Zwald part du même numéro (appris = posé)");
+  // Un numéro posé pendant le retour (témoin encore frais) : la garde range ses messages de côté aussi.
+  const C = (await un(db, "insert into organisations (nom, fuseau, langue, options) values ('Agence C', 'UTC', 'en', array['whatsapp']) returning id")).id;
+  await db.query("insert into whatsapp_comptes (organisation_id, numero_e164, profil_messagerie, statut) values ($1, '+15550000003', 'profil-c', 'actif')", [C]);
+  const c = await ancien(recu("+447700900403", "Hello C", new Date().toISOString()).replace(NUM, "+15550000003"));
+  ok(!c.range && (await un(db, "select organisation_id from whatsapp_evenements where id = $1", [c.ev.id])).organisation_id === C, "retour arrière : un numéro posé pendant le retour n'envoie rien chez Zwald non plus");
+  // La fonction du lot L10 revient : sa reprise remet en file les événements de B, rangés chez B.
+  await db.query("update whatsapp_evenements set essais = 0, erreur = null where organisation_id = $1 and erreur = 'autre_organisation' and traite_le is null", [B]);
+  const pris = (await db.query("select * from whatsapp_reserver_evenement($1)", [b.ev.id])).rows[0];
+  const a = interpreter({ ...b.ev, payload: pris.brut.data.payload });
+  const r = (await un(db, "select whatsapp_ranger($1, $2, $3, $4::jsonb) r", [B, a.telephone, a.nom, JSON.stringify(a.message)])).r;
+  ok(r && r.message_id && (await un(db, "select c.organisation_id from whatsapp_messages m join whatsapp_conversations c on c.id = m.conversation_id where m.id = $1", [r.message_id])).organisation_id === B, "la fonction du lot L10 revenue : le message de B, gardé pendant le retour, est rangé chez B");
+  // La garde ne touche pas la nouvelle fonction (bonne organisation écrite d'emblée).
+  const ev2 = lireEnveloppe(versB("+447700900404", "Direct B"));
+  await db.query("insert into whatsapp_evenements (id, type, organisation_id, brut) values ($1, $2, $3, $4::jsonb)", [ev2.id, ev2.type, B, JSON.stringify(ev2.brut)]);
+  ok((await un(db, "select essais, erreur from whatsapp_evenements where id = $1", [ev2.id])).erreur === null, "nouvelle fonction : l'événement de B reste normal");
+  lignes.push(["retour à l'ancien code après numéros posés", "Zwald : chez Zwald ; autre agence : gardé chez elle, mis de côté, rangé au retour du nouveau code", "Zwald : même numéro et profil", "chez l'organisation du numéro", "Zwald", "même décision"]);
+}
+
 console.log("\n| Combinaison | Entrant | Envoi | Statut | Reprise | Nuit |\n|---|---|---|---|---|---|");
 for (const l of lignes) console.log(`| ${l.join(" | ")} |`);
 console.log(echecs ? `\nÉCHEC : ${echecs} contrôle(s).` : "\nTout est bon.");
