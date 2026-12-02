@@ -66,7 +66,7 @@ test("point 2 : lire_conversation et chercher_conversations d'un partenaire rend
   for (const type of ["partenaire"]) {
     const c = conv({ type_contact: type, nom: `Contact ${type}` });
     const ctx = {
-      whatsapp: { permis: true, slug: "secret", qui: "Nani", candidats: async () => ({ conversations: [c], entites: ENTITES, trouves: [{ conversation_id: c.id, message_id: id(), extrait: "kids net 950", envoye_le: "2026-11-21T05:00:00Z" }] }), conversation: async () => ({ conversation: c, messages: [msg(c, "net 1,350 per pax, commission 200")], entites: ENTITES }), aFaire: async () => ({ conversations: [] }) },
+      whatsapp: { permis: true, duNumero: true, slug: "secret", qui: "Nani", candidats: async () => ({ conversations: [c], entites: ENTITES, trouves: [{ conversation_id: c.id, message_id: id(), extrait: "kids net 950", envoye_le: "2026-11-21T05:00:00Z" }] }), conversation: async () => ({ conversation: c, messages: [msg(c, "net 1,350 per pax, commission 200")], entites: ENTITES }), aFaire: async () => ({ conversations: [] }) },
       maintenant: () => Date.parse("2026-11-21T06:00:00Z"),
     };
     const memo = memoDepuis([]);

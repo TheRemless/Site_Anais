@@ -219,9 +219,9 @@ test("fonction « whatsapp » : déclenché seulement par un nouveau message du 
   assert.match(index, /import \{ messageDeNuit, reprendreNuit \} from "\.\/nuit\.ts";/);
   // Dans la branche d'un nouveau message (data.nouveau) du client (sens entrant) : un doublon d'événement ne rejoue rien.
   const bloc = index.slice(index.indexOf("if (data?.nouveau && data.message_id) {\n    // Suivi"), index.indexOf("if (!a.message.medias.length || !data?.message_id) return;"));
-  assert.match(bloc, /if \(a\.message\.sens === "entrant"\) \{\n\s+enFond\(apresMessageClient[^\n]+\n[^\n]+\n\s+enFond\(messageDeNuit\(db, data\.message_id\)\);/);
+  assert.match(bloc, /if \(a\.message\.sens === "entrant"\) \{\n\s+enFond\(apresMessageClient[^\n]+\n[^\n]+\n\s+enFond\(messageDeNuit\(db, data\.message_id, org, REPLI\)\);/);
   assert.equal((index.match(/messageDeNuit\(/g) || []).length, 1);
-  assert.match(index, /if \(!idCourant\) await reprendreNuit\(db, ORGANISATION\)/);
+  assert.match(index, /if \(!idCourant\) await reprendreNuit\(db, org, REPLI\)/);
   // Le repère « message manquant » ne prend pas le message automatique pour une réponse de Nani.
   assert.match(index, /\.is\("automatique", null\)\.lte\("envoye_le", m\.envoye_le\)/);
   const nuit = lire("supabase/functions/whatsapp/nuit.ts");

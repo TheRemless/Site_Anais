@@ -124,11 +124,12 @@ export function titreWhatsApp(conv) {
 }
 
 // Une conversation WhatsApp lue pour l'Assistant de l'entreprise `entiteId` (relecture de la PR 355) : rangée dans cette entreprise, ou encore
-// à trier quand l'Assistant est celui de Secret ou de Taxi (`slugActif`). Même règle pour la conversation jointe et pour la conversation liée.
-export function conversationDansEntreprise(conv, entiteId, slugActif = "") {
+// à trier quand l'Assistant est celui d'une entreprise du numéro (`duNumero`, lot L10 : lu dans whatsapp_compte_entites). Même règle pour la
+// conversation jointe et pour la conversation liée.
+export function conversationDansEntreprise(conv, entiteId, duNumero = false) {
   if (!conv || !entiteId) return false;
   if (conv.entite_id === entiteId) return true;
-  return conv.entite_id === null && ["secret", "taxi"].includes(slugActif);
+  return conv.entite_id === null && duNumero === true;
 }
 
 // Conversation liée rangée dans une autre entreprise que l'Assistant (contre-relecture de la PR 355) : faut-il refuser les cartes ?

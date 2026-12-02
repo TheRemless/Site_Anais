@@ -311,12 +311,10 @@ export const EN = {
   "Boîte WhatsApp (réponses préparées)": "WhatsApp inbox (prepared replies)",
   "Boîte WhatsApp": "WhatsApp inbox",
   "Le numéro WhatsApp n'est pas encore relié à cette organisation.": "The WhatsApp number is not linked to this organisation yet.",
-  "Couper la réception ? Les messages des clients continuent d'arriver dans l'app de Nani mais plus dans Gestion, sans réponse préparée ni notification.": "Turn off reception? Client messages still reach Nani's app but no longer Gestion, with no prepared reply and no notification.",
   "Couper la réception": "Turn off reception",
   "Réception WhatsApp rallumée.": "WhatsApp reception turned back on.",
   "Réception WhatsApp coupée.": "WhatsApp reception turned off.",
   "Recevoir les messages WhatsApp": "Receive WhatsApp messages",
-  "Le numéro de Secret et de VIP Taxi Lanta. Chaque message arrive dans l'écran WhatsApp avec une réponse préparée. Cette case s'enregistre tout de suite.": "The Secret and VIP Taxi Lanta number. Each message arrives in the WhatsApp screen with a prepared reply. This box is saved right away.",
   "Compte": "Account",
   "Dernier message reçu": "Last message received",
   "Aucun pour l'instant": "None yet",
@@ -380,7 +378,6 @@ export const EN = {
   "Aucune conversation. Les messages reçus sur le numéro arrivent ici, avec une notification si la cloche est activée.": "No conversation. Messages received on the number arrive here, with a notification if the bell is on.",
   "Cette conversation n'existe plus ou n'est pas dans vos entreprises.": "This conversation no longer exists or is not in your companies.",
   "Choisissez une conversation.": "Choose a conversation.",
-  "Secret": "Secret",
   "Réponse prête": "Reply ready",
   "Réponse en préparation": "Preparing a reply",
   "Pas de réponse préparée": "No prepared reply",
@@ -4794,6 +4791,7 @@ import { EN_DOCUMENTS } from "./i18n-en-documents.mjs"; for (const [k, v] of Obj
 import { EN_QUOTA } from "./i18n-en-quota.mjs"; for (const [k, v] of Object.entries(EN_QUOTA)) if (!(k in EN)) EN[k] = v; // quota IA par organisation (lot L9)
 import { EN_BANQUE } from "./i18n-en-banque.mjs"; for (const [k, v] of Object.entries(EN_BANQUE)) if (!(k in EN)) EN[k] = v; // module Banque (migrations 200 à 206)
 import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.entries(EN_RELEVES)) if (!(k in EN)) EN[k] = v; // relevés par partenaire (migration 207)
+import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
 import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entries(EN_THAI)) if (!(k in EN)) EN[k] = v; // écrans thaïs dans la langue du compte (lot L16)

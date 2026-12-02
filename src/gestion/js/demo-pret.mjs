@@ -20,7 +20,7 @@ export function conversationPret({ taxi, uid, organisation, maintenant = Date.no
     le: dernier.envoye_le,
     depuis: messages[1].envoye_le,
     message_id: dernier.id,
-    source: "nani",
+    source: "equipe",
     motif: "confirmation",
     carte: { nom: "Sophie", date: "Saturday", heure: "10am", depart: "Pier", arrivee: "beach hotel", personnes: "3 adults", prix: "450 THB" },
     calcule_le: dernier.envoye_le,

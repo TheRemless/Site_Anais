@@ -36,12 +36,6 @@
   "src/gestion/js/views/temps-trajets.mjs": {
    "Lanta": 1
   },
-  "src/gestion/js/views/whatsapp-reglages.mjs": {
-   "Nani": 2,
-   "VIP Taxi": 1,
-   "Lanta": 1,
-   "Thaïlande": 1
-  },
   "src/gestion/js/views/whatsapp.mjs": {
    "Nani": 1
   },
@@ -234,8 +228,7 @@
   },
   "supabase/functions/whatsapp/pret.js": {
    "THB": 2,
-   "CHF": 1,
-   "Nani": 2
+   "CHF": 1
   },
   "supabase/functions/whatsapp/proposer.js": {
    "UTC+7 chiffré": 1
@@ -253,7 +246,7 @@
    "Bangkok": 1
   },
   "supabase/functions/whatsapp/type-contact.js": {
-   "Nani": 4,
+   "Nani": 2,
    "+66": 1,
    "THB": 1,
    "CHF": 1
@@ -450,9 +443,6 @@
   "src/gestion/js/views/taxi-hier.mjs": {
    "THB": 1
   },
-  "src/gestion/js/views/whatsapp-reglages.mjs": {
-   "Asia/Bangkok": 1
-  },
   "src/gestion/js/views/whatsapp.mjs": {
    "Asia/Bangkok": 1
   },
@@ -469,9 +459,6 @@
   "src/gestion/js/whatsapp-nuit-calc.mjs": {
    "Asia/Bangkok": 1,
    "UTC+7 chiffré": 1
-  },
-  "src/gestion/js/whatsapp-type-calc.mjs": {
-   "Nani": 2
   }
  },
  "G2": {
@@ -486,10 +473,6 @@
   },
   "src/gestion/js/agent-vouchers.mjs": {
    "slug écrit": 2
-  },
-  "src/gestion/js/agent-whatsapp-lecture.mjs": {
-   "MARQUES": 1,
-   "slug écrit": 8
   },
   "src/gestion/js/ameliorations-calc.mjs": {
    "slug écrit": 3
@@ -536,7 +519,7 @@
    "slug écrit": 1
   },
   "src/gestion/js/excursion-proposee-calc.mjs": {
-   "slug écrit": 6
+   "slug écrit": 4
   },
   "src/gestion/js/groupe.mjs": {
    "slug écrit": 1
@@ -570,7 +553,7 @@
    "slug écrit": 1
   },
   "src/gestion/js/telephone-carte-calc.mjs": {
-   "slug écrit": 7
+   "slug écrit": 1
   },
   "src/gestion/js/textes-thai.mjs": {
    "slug écrit": 3
@@ -645,34 +628,14 @@
   "src/gestion/js/views/voucher.mjs": {
    "slug écrit": 1
   },
-  "src/gestion/js/views/whatsapp-a-faire.mjs": {
-   "slug écrit": 2
-  },
-  "src/gestion/js/views/whatsapp-etapes.mjs": {
-   "slug écrit": 4
-  },
-  "src/gestion/js/views/whatsapp.mjs": {
-   "slug écrit": 7
-  },
   "src/gestion/js/voucher-rapide-calc.mjs": {
    "slug écrit": 2
   },
-  "src/gestion/js/whatsapp-calc.mjs": {
-   "MARQUES": 1,
-   "slug écrit": 14
-  },
   "src/gestion/js/whatsapp-etapes-calc.mjs": {
-   "slug écrit": 9
-  },
-  "src/gestion/js/whatsapp-pret-calc.mjs": {
-   "slug écrit": 4
+   "slug écrit": 1
   },
   "supabase/functions/agent/ameliorer.js": {
    "slug écrit": 1
-  },
-  "supabase/functions/agent/apprendre-whatsapp.js": {
-   "slug filtré": 1,
-   "slug écrit": 2
   },
   "supabase/functions/agent/index.ts": {
    "slug filtré": 2,
@@ -693,13 +656,6 @@
   "supabase/functions/agent/vouchers.js": {
    "slug écrit": 2
   },
-  "supabase/functions/agent/whatsapp-lecture.js": {
-   "MARQUES": 1,
-   "slug écrit": 8
-  },
-  "supabase/functions/agent/whatsapp.js": {
-   "slug écrit": 2
-  },
   "supabase/functions/ameliorations/calc.js": {
    "slug écrit": 3
   },
@@ -709,36 +665,17 @@
   "supabase/functions/rappels/calc.js": {
    "slug écrit": 2
   },
-  "supabase/functions/whatsapp-envoi/calc.js": {
-   "slug écrit": 2
-  },
   "supabase/functions/whatsapp-envoi/index.ts": {
-   "slug filtré": 1,
-   "slug écrit": 2,
-   "uuid": 2
-  },
-  "supabase/functions/whatsapp-envoi/voucher.js": {
-   "slug écrit": 2
+   "uuid": 1
   },
   "supabase/functions/whatsapp/etapes.js": {
-   "slug écrit": 7
+   "slug écrit": 3
   },
   "supabase/functions/whatsapp/index.ts": {
    "uuid": 1
   },
-  "supabase/functions/whatsapp/pret.js": {
-   "slug écrit": 2
-  },
-  "supabase/functions/whatsapp/pret.ts": {
-   "slug filtré": 1,
-   "slug écrit": 2
-  },
   "supabase/functions/whatsapp/proposer.js": {
-   "slug écrit": 3
-  },
-  "supabase/functions/whatsapp/reponse.ts": {
-   "slug filtré": 6,
-   "slug écrit": 14
+   "slug écrit": 1
   },
   "docs/gestion/migration-158-reprise-consignes.sql": {
    "slug en SQL": 2,
@@ -886,7 +823,7 @@
    "table sans filtre d'organisation": 1
   },
   "supabase/functions/whatsapp/index.ts": {
-   "table sans filtre d'organisation": 20
+   "table sans filtre d'organisation": 18
   },
   "supabase/functions/whatsapp/pays.ts": {
    "table sans filtre d'organisation": 1
@@ -961,6 +898,10 @@
    },
    "docs/gestion/migration-171-images-entreprises.sql": {
     "uuid": 1
+   },
+   "docs/gestion/migration-233-whatsapp-comptes.sql": {
+    "slug en SQL": 2,
+    "slug écrit": 4
    },
    "docs/gestion/migration-237-langue-thai.sql": {
     "slug écrit": 1

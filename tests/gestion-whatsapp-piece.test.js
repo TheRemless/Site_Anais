@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { envoyerPiece } from "../supabase/functions/whatsapp-envoi/piece.js";
 import { viderCacheCoexistence } from "../supabase/functions/whatsapp-envoi/voucher.js";
 import * as S from "../supabase/functions/whatsapp-envoi/calc.js";
+import { expediteurDe } from "../supabase/functions/whatsapp/comptes.js";
 import * as P from "../src/gestion/js/whatsapp-piece-calc.mjs";
 import { etatMedia } from "../src/gestion/js/whatsapp-calc.mjs";
 
@@ -75,6 +76,8 @@ function monde(o = {}) {
     const f = Object.fromEntries(e.filtres.map((x) => [x[0], x[1]]));
     if (e.table === "whatsapp_conversations") return { data: f.id === w.conv.id ? w.conv : null, error: null };
     if (e.table === "whatsapp_reglages") return { data: { numero: w.numero }, error: null };
+    // Lot L10 : le compte WhatsApp de l'organisation (aucun ici : le numéro appris et le repli, comme avant le lot).
+    if (e.table === "whatsapp_comptes") return { data: w.compte ?? null, error: null };
     if (e.table === "whatsapp_messages" && e.op === "update") return (appels.maj.push(e.valeurs), { data: [{ id: M }], error: null });
     if (e.table === "whatsapp_messages" && f.sens === "entrant") return { data: w.dernierEntrant ? [{ sens: "entrant", envoye_le: w.dernierEntrant }] : [], error: null };
     if (e.table === "whatsapp_messages" && f.envoi_id) return { data: w.connu, error: null };
@@ -83,7 +86,7 @@ function monde(o = {}) {
   const client = () => {
     const chaine = (table, op, valeurs) => {
       const e = { table, op, valeurs, filtres: [] };
-      const q = { select: () => q, order: () => q, limit: () => q, eq: (k, v) => (e.filtres.push([k, v]), q), in: () => q, maybeSingle: async () => resultat(e), then: (ok, ko) => Promise.resolve().then(() => resultat(e)).then(ok, ko) };
+      const q = { select: () => q, order: () => q, limit: () => q, neq: () => q,  eq: (k, v) => (e.filtres.push([k, v]), q), in: () => q, maybeSingle: async () => resultat(e), then: (ok, ko) => Promise.resolve().then(() => resultat(e)).then(ok, ko) };
       return q;
     };
     return {
@@ -116,7 +119,7 @@ function monde(o = {}) {
     return rep(w.coexistence);
   };
   const ctx = {
-    sb: client(), admin: client(), fetch, cle: "test", webhook: "https://projet.supabase.co/functions/v1/whatsapp", organisation: ORG, auteur: AUTEUR,
+    sb: client(), admin: client(), fetch, cle: "test", webhook: "https://projet.supabase.co/functions/v1/whatsapp", organisationAppelant: ORG, expediteur: (org) => expediteurDe(ctx.admin, org, { organisation: ORG, profil: w.profil ?? null }), auteur: AUTEUR,
     contenuInterne: async (_a, _c, texte) => S.controleEnvoi(texte, { nets: [{ montant: 1500, prestation_id: "p" }], servicesEnCours: new Set(["p"]), prestataires: ["Lazy Day"] }),
     uuid: () => ID, maintenant: () => MAINTENANT, journal: () => {},
   };

@@ -182,7 +182,7 @@ test("WABA : seulement le numéro de Nani ; un autre numéro du compte, un numé
   const telnyx = interpreterWaba(ev(waba({ id: "tx-n4", from: { phone_number: CLIENT }, to: "+447700900099", body: { from: CLIENT.slice(1), from_user_id: BSUID, foreign_id: "wamid.N4", type: "text", text: { body: "x" } } })));
   assert.equal(telnyx.raison, "waba_autre_numero", "format Telnyx : le destinataire fait foi");
   const src = lire("supabase/functions/whatsapp/index.ts");
-  assert.match(src, /interpreterWaba\(ev, \{ numero: \(await reglages\(db\)\)\.numero \}\)/);
+  assert.match(src, /interpreterWaba\(ev, \{ numero: await numeroDe\(db, org\) \}\)/);
   assert.match(src, /if \(a\.entreprise && !a\.waba && a\.entreprise !== r\.numero\)/, "whatsapp_reglages.numero jamais réécrit depuis le webhook du compte");
 });
 
@@ -311,7 +311,7 @@ test("fonction : la ligne « non transmis » et le repère n'appellent ni l'IA n
   assert.doesNotMatch(reperer, /apresMessageClient|suiviApresMessage|fetch\(|anthropic|push|notif/i);
   assert.match(reperer, /update\(\{ repere: REPERE \}\)/);
   assert.match(reperer, /rpc\("whatsapp_signaler_manque"/);
-  assert.match(src, /interpreterStatut\(ev\) \|\| interpreterWaba\(ev, \{ numero: \(await reglages\(db\)\)\.numero \}\) \|\| interpreter\(ev\)/);
+  assert.match(src, /interpreterStatut\(ev\) \|\| interpreterWaba\(ev, \{ numero: await numeroDe\(db, org\) \}\) \|\| interpreter\(ev\)/);
   assert.match(src, /a\.message\.origine === "app" && a\.message\.type !== "reaction" && !data\.remplace\) await reperer\(/, "une réaction ne pose aucun repère");
   assert.match(src, /if \(!\(err instanceof Classe\) && !premiere\) premiere = err;/, "lot : une action classée n'arrête pas les suivantes");
   assert.match(src, /if \(rattrapageAttend\(pris\.recu_le\)\) throw new Patiente\("rattrapage"\);/);

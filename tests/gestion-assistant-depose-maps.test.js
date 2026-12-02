@@ -19,6 +19,9 @@ import { faitsAvancee, entrepriseDuMessage } from "../supabase/functions/whatsap
 import { pretAReserver, serviceCree } from "../src/gestion/js/whatsapp-pret-calc.mjs";
 import { etapesConversation } from "../src/gestion/js/whatsapp-etapes-calc.mjs";
 import { partenaireDeTaxi } from "../src/gestion/js/voucher-rapide-calc.mjs";
+import { brancherNumero as brancherNumeroL10 } from "../src/gestion/js/whatsapp-calc.mjs";
+// Lot L10 : les entreprises du numéro viennent de whatsapp_compte_entites ; ici, les deux clés de Zwald.
+brancherNumeroL10(() => [{ id: "_secret", cle: "secret", libelle: "Secret" }, { id: "_taxi", cle: "taxi", libelle: "Taxi" }]);
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 const COURT = "https://maps.app.goo.gl/ExempleLienCourt1?g_st=ic";
@@ -209,10 +212,11 @@ test("prêt : un service créé depuis le prix retire « prêt », même dans un
 
 test("prêt : la fonction lit les services des dossiers du client chez Secret et Taxi seulement, et les passe aux deux calculs", () => {
   const ts = lire("supabase/functions/whatsapp/pret.ts");
-  assert.match(ts, /\.from\("entites"\)\.select\("id, slug"\)\.eq\("organisation_id", conv\.organisation_id\)\.in\("slug", \["secret", "taxi"\]\)/);
+  // Lot L10 : les entreprises du numéro de l'organisation (whatsapp_compte_entites), plus une liste de slugs.
+  assert.match(ts, /await entitesDuNumero\(db, conv\.organisation_id\);/);
   assert.match(ts, /\.from\("dossiers"\)\.select\("id"\)\.in\("entite_id", ids\)\.eq\("annule", false\)/);
   assert.match(ts, /etatPret\(conv, messages, undefined, \{ reservations, entrepriseDu:/);
-  assert.match(ts, /faitsAvancee\(conv, messages, undefined, \{ reservations \}\)/);
+  assert.match(ts, /faitsAvancee\(conv, messages, undefined, \{ reservations, cles \}\)/, "R400-05 : les clés des entreprises du numéro");
 });
 
 test("prêt (écran) : une décision gardée « prêt » sort dès que le service existe, sans attendre un message ; jamais un dossier ZTP", () => {
