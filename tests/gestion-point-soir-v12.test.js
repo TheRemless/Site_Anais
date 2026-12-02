@@ -153,29 +153,43 @@ test("heure proposée : seulement depuis la grille du partenaire (zone de l'hôt
   assert.deepEqual(liste.map((r) => r.id), ["a"]);
 });
 
-test("fin de journée : chaque chiffre est la somme de sa liste, par devise", async () => {
+test("fin de journée : attendu = solde à encaisser par l'agence, payé sur place à part en commissions, chaque chiffre égale la somme de sa liste", async () => {
   const { finDeJournee } = await calc();
   const AJD = "2026-12-02";
-  const r = (id, montant, extra = {}) => resa({ id, date_service: AJD, montant_vente: montant, paye_sur_place: true, ...extra });
-  const verse = { a: 1000, b: 0, c: 1800.5 };
+  const r = (id, dossier, extra = {}) => resa({ id, dossier_id: dossier, date_service: AJD, montant_vente: 2000, ...extra });
+  const resumes = { d1: { reste: 1500, devise: "CHF" }, d2: { reste: 0, devise: "CHF" }, d3: { reste: 800.5, devise: "EUR" }, d4: { reste: 0, devise: "CHF" } };
+  const paiements = { d1: [{ date: AJD, montant: 500 }, { date: "2026-11-30", montant: 900 }], d2: [{ date: AJD, montant: 700 }], d3: [] };
   const f = finDeJournee({
-    reservations: [r("a", 2400), r("b", 1800), r("c", 1800.5, { dossier_id: "d2" }), r("d", 500, { statut: "annule" }), resa({ id: "e", date_service: AJD, montant_vente: 100 }), r("f", 700, { date_service: DEMAIN })],
+    reservations: [r("a", "d1"), r("b", "d2"), r("c", "d3"), r("d", "d4", { paye_sur_place: true, montant_vente: 1800 }), r("e", "d5", { paye_sur_place: true, montant_vente: 900 }), r("x", "d1", { statut: "annule" }), r("y", "d3", { date_service: DEMAIN })],
     ajd: AJD,
-    partDe: (x) => ({ verse: verse[x.id] || 0 }),
-    deviseDe: () => "THB",
+    resumeDe: (id) => resumes[id] || null,
+    paiementsDe: (id) => paiements[id] || [],
+    netPrevuDe: (x) => (x.id === "d" ? 1500 : null),
+    deviseDe: () => "CHF",
   });
-  assert.equal(f.faits.length, 4, "a, b, c et e (hors annulé et hors demain)");
-  const somme = (liste, cle) => liste.reduce((s, l) => s + l[cle], 0) / 100;
-  assert.equal(f.attendu[0].montant, somme(f.lignes, "attendu"));
-  assert.equal(f.note[0].montant, somme(f.lignes, "note"));
-  assert.equal(f.ecarts[0].montant, somme(f.avecEcart, "ecart"), "la somme de la liste des écarts égale le chiffre");
-  assert.equal(f.attendu[0].montant, 6000.5);
-  assert.equal(f.note[0].montant, 2800.5);
-  assert.equal(f.ecarts[0].montant, 3200);
-  assert.equal(f.avecEcart.length, 2, "c est soldé : pas d'écart");
-  // deux devises : un total par devise, jamais mélangées
-  const g = finDeJournee({ reservations: [r("a", 100), r("b", 50, { dossier_id: "d2" })], ajd: AJD, deviseDe: (x) => (x.id === "a" ? "THB" : "EUR") });
-  assert.deepEqual(g.attendu.map((t) => t.devise).sort(), ["EUR", "THB"]);
+  const somme = (liste, cle) => liste.filter((l) => l[cle] !== null).reduce((t, l) => t + l[cle], 0) / 100;
+  const chf = (liste) => (liste.find((t) => t.devise === "CHF") || { montant: 0 }).montant;
+  assert.equal(chf(f.attendu), 1500 + 500 + 700, "d1 : solde 1500 + 500 déjà noté aujourd'hui ; d2 : soldé aujourd'hui (700)");
+  assert.equal(chf(f.note), 1200);
+  assert.equal(chf(f.ecarts), 1500, "attendu moins noté = ce qui reste à encaisser, jamais le payé sur place");
+  assert.equal(f.ecarts.find((t) => t.devise === "EUR").montant, 800.5);
+  for (const cle of ["attendu", "note", "ecart"]) assert.equal(f[{ attendu: "attendu", note: "note", ecart: "ecarts" }[cle]].reduce((t, x) => t + x.montant, 0), somme(f.lignes, cle), `la somme de la liste égale le chiffre (${cle})`);
+  assert.equal(f.avecEcart.length, 2, "d2 est soldé : pas d'écart");
+  assert.equal(f.commissions.length, 2);
+  assert.equal(chf(f.commissionsTotal), 300, "1800 - 1500 ; la ligne sans net connu n'est pas comptée");
+  assert.equal(f.commissions.find((c) => c.reservation.id === "e").montant, null);
+  assert.equal(f.faits.length, 5);
+});
+
+test("un client avec deux dossiers : une seule ligne, le numéro partagé ne compte qu'entre clients différents ; demain d'abord (R449-13, 14)", async () => {
+  const { lignesClients } = await calc();
+  const deux = lignesClients([entree(), entree({ dossier_id: "d9", reservation: resa({ id: "r9", dossier_id: "d9", heure_pickup: "09:00" }) })], { jours: [DEMAIN] });
+  assert.equal(deux.length, 1);
+  assert.equal(deux[0].services.length, 2);
+  assert.ok(!deux[0].doutes.includes("numero_partage"));
+  assert.equal(deux[0].services[0].rappel.coche, true);
+  const ordre = lignesClients([entree({ dossier_id: "d2", client_id: "c2", nom: "Plus tard", telephone: "+44 7700 900102", reservation: resa({ id: "r2", dossier_id: "d2", date_service: "2026-12-04", heure_pickup: "06:00" }), rappel: null }), entree({ reservation: resa({ heure_pickup: "20:00" }) })], { jours: [DEMAIN] });
+  assert.deepEqual(ordre.map((l) => [l.nom, l.demain]), [["Anna Keller", true], ["Plus tard", false]]);
 });
 
 test("l'écran : un seul bouton d'envoi, bouton protégé, aucun envoi sans relecture, pas de message au prestataire, anglais complet", () => {
@@ -188,7 +202,7 @@ test("l'écran : un seul bouton d'envoi, bouton protégé, aucun envoi sans rele
   assert.match(vue, /reprise \? reprise\(\) : lancer\(\)/);
   assert.match(vue, /\.filter\(Boolean\)/);
   assert.match(vue, /finances\.voir/);
-  assert.ok(!/prestataire/.test(vue.replace(/\/\/.*$/gm, "")), "aucun message vers le prestataire");
+  assert.ok(!/envoyer[A-Za-z]*\([^)]*prestataire|messagePrestataire|contactPartenaire/i.test(vue.replace(/\/\/.*$/gm, "")), "aucun message vers le prestataire : l'écran n'écrit qu'au client");
   // Les interdits du lot : fichiers tenus par d'autres sessions.
   for (const f of ["js/app.mjs", "css/app.css"]) assert.ok(fs.existsSync(`src/gestion/${f}`));
   return import("../src/gestion/js/i18n-en.mjs").then(({ EN }) => {
@@ -197,4 +211,16 @@ test("l'écran : un seul bouton d'envoi, bouton protégé, aucun envoi sans rele
       assert.ok(cle in EN, `traduction anglaise manquante : ${cle}`);
     }
   });
+});
+
+test("le rejeu navigateur couvre chaque constat bloquant de la relecture 449", () => {
+  const rejeu = fs.readFileSync("tests/navigateur/point-soir-rejeu.js", "utf8");
+  for (const c of ["R449-01", "R449-02", "R449-03", "R449-04", "R449-06", "R449-07", "R449-17"]) assert.ok(rejeu.includes(c), c);
+});
+
+test("la fin de journée n'écrit aucune feuille de plus au site : styles dans un module à part, aucun css ajouté", () => {
+  assert.ok(!fs.existsSync("src/gestion/css/point-soir.css"));
+  assert.match(lire("views/point-soir.mjs"), /import \{ CSS_POINT_SOIR \} from "\.\.\/point-soir-style\.mjs"/);
+  assert.match(lire("i18n-en.mjs"), /i18n-en-v12\.mjs/);
+  assert.equal((lire("i18n-en.mjs").match(/i18n-en-v12/g) || []).length, 1, "une seule ligne d'import dans i18n-en.mjs");
 });

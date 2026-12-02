@@ -1,4 +1,6 @@
-/* Point du soir, V12 (02.12.2026). Feuille à part : chargée par views/point-soir.mjs. Tout passe par les jetons de app.css (couleurs, rayons,
+// Feuille de style du Point du soir (V12), posée une seule fois avec l'écran : un fichier à part, sans toucher à css/app.css ni ajouter de feuille
+// au site (la page l'autorise : style-src 'unsafe-inline'). Tout passe par les jetons de app.css.
+export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à part : chargée par views/point-soir.mjs. Tout passe par les jetons de app.css (couleurs, rayons,
    tailles de texte, cible de 44 px), donc le thème sombre, s'il existe, suit. Pas de nouvelle couleur : le teal de la marque pour « prêt »,
    le fond d'alerte existant pour ce qui demande un geste. */
 .soir { --soir-espace: 12px; }
@@ -87,3 +89,8 @@
 .soir-vignette { margin: 6px 0; }
 .soir-vignette-img { display: block; max-width: 100%; max-height: 240px; border: 1px solid var(--bord); border-radius: var(--rayon); background: #fff; }
 .soir-guider { margin-left: 8px; }
+.soir-question { margin: 8px 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
+.soir-question p { margin: 0 0 8px; }
+.soir-plus-tard { margin-top: 16px; }
+.soir-plus-tard summary { min-height: var(--cible); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+`;

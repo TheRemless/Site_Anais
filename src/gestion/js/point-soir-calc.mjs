@@ -288,7 +288,8 @@ export function servicesSansHeure(reservations = [], jours = [], { ecartes = new
 export function lignesClients(entrees = [], { jours = null } = {}) {
   const parClient = new Map();
   for (const e of entrees) {
-    const cle = e.dossier_id || e.client_id || e.reservation.id;
+    // Un client avec deux dossiers reste une seule ligne (R449-13) : le numéro partagé ne compte qu'entre clients différents.
+    const cle = e.client_id || e.dossier_id || e.reservation.id;
     if (!parClient.has(cle)) parClient.set(cle, []);
     parClient.get(cle).push(e);
   }
@@ -315,7 +316,8 @@ export function lignesClients(entrees = [], { jours = null } = {}) {
         };
       })
       .sort((a, b) => a.reservation.date_service.localeCompare(b.reservation.date_service) || minutesDe(a.reservation.heure_pickup) - minutesDe(b.reservation.heure_pickup));
-    lignes.push({ cle, dossier_id: premier.dossier_id || null, client_id: premier.client_id || null, nom: premier.nom || "", telephone: fiche, numero, conversation, autreNumero: autre, services });
+    const demain = !jours || services.some((sv) => jours.includes(sv.reservation.date_service));
+    lignes.push({ cle, demain, dossier_id: premier.dossier_id || null, client_id: premier.client_id || null, nom: premier.nom || "", telephone: fiche, numero, conversation, autreNumero: autre, services });
   }
   // Un même numéro pour deux clients : doute pour les deux.
   const vus = new Map();
@@ -346,7 +348,7 @@ export function lignesClients(entrees = [], { jours = null } = {}) {
       }
     }
   }
-  return lignes.sort((a, b) => minutesDe(a.services[0].reservation.heure_pickup) - minutesDe(b.services[0].reservation.heure_pickup) || a.nom.localeCompare(b.nom));
+  return lignes.sort((a, b) => Number(b.demain) - Number(a.demain) || a.services[0].reservation.date_service.localeCompare(b.services[0].reservation.date_service) || minutesDe(a.services[0].reservation.heure_pickup) - minutesDe(b.services[0].reservation.heure_pickup) || a.nom.localeCompare(b.nom));
 }
 
 // Les envois cochés, dans l'ordre : pour chaque client, ses rappels puis ses vouchers. `coches` : l'ensemble des clés cochées.
@@ -387,24 +389,36 @@ export function aEcarter(x, { courant, annules = new Set(), traceDe = () => null
   return { ok: true };
 }
 
-// ---- Fin de journée (Q-10) ------------------------------------------------------------------------------------------------------------
-// Les services faits aujourd'hui, l'argent attendu (le prix des services payés sur place), l'argent noté (ce qui est imputé au service) et les écarts.
-// Chaque chiffre est la somme de sa liste, par devise : `lignes` porte, pour chaque service payé sur place, { attendu, note, ecart }.
-// `partDe(reservation)` : { verse } (le versé imputé à ce service, 0 sans rien) ; `deviseDe(reservation)` : sa devise.
-export function finDeJournee({ reservations = [], ajd = "", ecartes = new Set(), prestationDe = null, partDe = () => ({ verse: 0 }), deviseDe = () => "" } = {}) {
+// ---- Fin de journée (Q-10, R449-10 tranché par l'orchestration le 02.12.2026) ---------------------------------------------------------------
+// « Argent attendu » : ce que l'agence doit encaisser elle-même pour les services du jour (le solde des dossiers dont un service a lieu aujourd'hui,
+// avant les encaissements du jour). « Argent noté » : les paiements datés d'aujourd'hui sur ces dossiers. « Écarts » : attendu moins noté. Le payé
+// sur place va au prestataire : il n'y entre pas. « Commissions à recevoir » : pour les services payés sur place du jour, le prix de vente moins le
+// net prévu du prestataire, seulement quand les deux sont connus. Chaque chiffre est la somme de sa liste, par devise.
+// `resumeDe(dossier_id)` : { reste, devise } ; `paiementsDe(dossier_id)` : [{ date, montant }] ; `netPrevuDe(reservation)` : nombre ou null.
+export function finDeJournee({ reservations = [], ajd = "", ecartes = new Set(), prestationDe = null, resumeDe = () => null, paiementsDe = () => [], netPrevuDe = () => null, deviseDe = () => "" } = {}) {
   const estFrais = fraisAvec(prestationDe);
   const faits = (reservations || []).filter((r) => r && r.date_service === ajd && r.statut !== "annule" && !ecartes.has(r.dossier_id) && !estFrais(r));
-  const sur = faits.filter((r) => r.paye_sur_place);
   const centimes = (n) => Math.round((Number(n) || 0) * 100);
-  const lignes = sur.map((r) => {
-    const attendu = centimes(r.montant_vente);
-    const note = centimes((partDe(r) || {}).verse);
-    return { reservation: r, devise: deviseDe(r) || "", attendu, note, ecart: attendu - note };
-  });
-  const total = (cle) => {
+  const lignes = [];
+  for (const id of [...new Set(faits.filter((r) => !r.paye_sur_place).map((r) => r.dossier_id))]) {
+    const res = resumeDe(id);
+    if (!res) continue;
+    const note = (paiementsDe(id) || []).filter((p) => p.date === ajd).reduce((t, p) => t + centimes(p.montant), 0);
+    const attendu = Math.max(0, centimes(res.reste)) + note;
+    if (!attendu && !note) continue;
+    lignes.push({ dossier_id: id, devise: res.devise || "", attendu, note, ecart: attendu - note });
+  }
+  const commissions = faits
+    .filter((r) => r.paye_sur_place)
+    .map((r) => {
+      const net = netPrevuDe(r);
+      const vente = Number(r.montant_vente);
+      return { reservation: r, devise: deviseDe(r) || "", montant: net !== null && net !== undefined && Number.isFinite(Number(net)) && Number.isFinite(vente) ? centimes(vente) - centimes(net) : null };
+    });
+  const total = (liste, cle) => {
     const m = new Map();
-    for (const l of lignes) m.set(l.devise, (m.get(l.devise) || 0) + l[cle]);
+    for (const l of liste) if (l[cle] !== null) m.set(l.devise, (m.get(l.devise) || 0) + l[cle]);
     return [...m].map(([devise, c]) => ({ devise, montant: c / 100 }));
   };
-  return { faits, lignes, attendu: total("attendu"), note: total("note"), ecarts: total("ecart"), avecEcart: lignes.filter((l) => l.ecart !== 0) };
+  return { faits, lignes, attendu: total(lignes, "attendu"), note: total(lignes, "note"), ecarts: total(lignes, "ecart"), avecEcart: lignes.filter((l) => l.ecart !== 0), commissions, commissionsTotal: total(commissions, "montant") };
 }

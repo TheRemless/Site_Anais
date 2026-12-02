@@ -6,7 +6,7 @@
 //   - sans l'option (ou fenêtre fermée) : file guidée, un client à la fois, WhatsApp s'ouvre avec le message prêt (image à joindre par le partage).
 // Rien ne part sans la relecture. Aucun message vers le prestataire. Chaque entreprise garde ses éléments (etat.db est celle de l'entreprise ouverte).
 // Un client ne reçoit jamais deux rappels : la trace details.pickup_annonce est partagée avec le bouton WhatsApp de « Demain » (dashboard).
-import { etat, chargerDossier, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
+import { etat, chargerDossier, recharger, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
 import { tr, N_, langueActive, pluriel } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
@@ -17,6 +17,7 @@ import { ERREURS_ENVOI, envoiIncertain, nomConversation, motifRefusEnvoi, codeEn
 import { numeroMasque, voucherIncertain, erreurVoucher } from "../whatsapp-voucher-calc.mjs";
 import { lienWhatsApp as lienConversation } from "../agent-whatsapp-lecture.mjs";
 import { joursDuPoint, pickupsDuPoint, messagePickup, modeleDuPickup, fenetreDepuis, detailsAvecAnnonce, annonceDe, sansReponse, lieuPickup, pointSoirVisible, nomsInterdits, heureNormalisee, lignesClients, envoisCoches, resumeRelecture, fileGuidee, aEcarter, servicesSansHeure, heureProposee, finDeJournee, divergenceAdultes, numeroClient } from "../point-soir-calc.mjs";
+import { CSS_POINT_SOIR } from "../point-soir-style.mjs";
 import { lienDossier } from "./commun.mjs";
 import { messagesTypes } from "./messages.mjs";
 import { vouchersDuDossier } from "./voucher.mjs";
@@ -25,13 +26,12 @@ import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { imageVoucher, messageClientVoucher, AVERTISSEMENTS } from "./voucher-envoi.mjs";
 import { partager, copierImage, copierTexte, enregistrer, moyen } from "./partage.mjs";
 
-// La feuille de style du Point du soir est à part (css/point-soir.css) : elle se charge avec l'écran, une seule fois.
+// La feuille de style du Point du soir est à part (point-soir-style.mjs) : posée une seule fois avec l'écran.
 if (typeof document !== "undefined" && !document.getElementById("css-point-soir")) {
-  const lien = document.createElement("link");
-  lien.id = "css-point-soir";
-  lien.rel = "stylesheet";
-  lien.href = new URL("css/point-soir.css", document.baseURI).href;
-  document.head.append(lien);
+  const style = document.createElement("style");
+  style.id = "css-point-soir";
+  style.textContent = CSS_POINT_SOIR;
+  document.head.append(style);
 }
 
 const RAISONS = {
@@ -89,7 +89,7 @@ export async function confirmerNouvelEnvoi(r) {
 
 // ---- Données de l'écran -------------------------------------------------------------------------------------------------------------------
 // L'état de l'écran vit tant que la page reste ouverte : les cases décochées à la main, les renvois demandés, les fenêtres de 24 h lues.
-const S = { choix: new Map(), renvois: new Map(), fenetres: new Map(), charges: new Set(), occupe: false };
+const S = { focus: null, choix: new Map(), renvois: new Map(), fenetres: new Map(), charges: new Set(), occupe: false };
 const dossierDe = (r) => etat.db.dossiers.find((x) => x.id === r.dossier_id) || null;
 const clientDe = (d) => (d && etat.db.clients.find((x) => x.id === d.client_id)) || null;
 // Les lignes du seul document de référence du dossier (la facture la plus récente ; ni devis ni facture locale), et seulement quand aucune autre
@@ -285,7 +285,7 @@ function relecture(lignes, maj) {
   const tete = h("p", { class: "soir-relecture-resume" }, r.direct && !r.guides ? pluriel(r.envois, N_("{n} message part depuis Gestion, pour {c}."), N_("{n} messages partent depuis Gestion, pour {c}."), { c: nbClients(r.clients) }) : r.direct ? tr("{n} messages pour {c} : {d} partent depuis Gestion, {g} s'ouvrent dans WhatsApp sur cet appareil.", { n: r.envois, c: nbClients(r.clients), d: r.direct, g: r.guides }) : tr("{n} messages pour {c} : WhatsApp s'ouvre avec chaque message prêt, un client à la fois.", { n: r.envois, c: nbClients(r.clients) }));
   const liste = h("ul", { class: "soir-relecture-liste" });
   const progression = h("p", { class: "aide", role: "status", "aria-live": "polite", hidden: true });
-  const aide = h("p", { class: "aide" }, tr("Rien ne part avant ce bouton. Vous pouvez décocher un envoi en revenant à la liste."));
+  const aide = h("p", { class: "aide" }, tr("Rien ne part avant ce bouton. Le bouton s'allume quand toutes les images sont prêtes. Pour retirer un envoi, revenez à la liste et décochez-le."));
 
   const afficherEtat = (x) => {
     const li = lignesDom.get(x.envoi.cle);
@@ -353,7 +353,8 @@ function relecture(lignes, maj) {
     liste.append(li);
   }
 
-  const envoyer = h("button", { class: "principal soir-envoyer", type: "button" }, icone("whatsapp", 18), r.direct ? tr("Envoyer {n} messages", { n: r.envois }) : tr("Commencer l'envoi ({n})", { n: r.envois }));
+  const envoyer = h("button", { class: "principal soir-envoyer", type: "button", disabled: true }, icone("whatsapp", 18), r.direct ? tr("Envoyer {n} messages", { n: r.envois }) : tr("Commencer l'envoi ({n})", { n: r.envois }));
+  chaine.then(() => (envoyer.disabled = false));
   const annuler = h("button", { class: "secondaire", type: "button", onclick: () => ferme && ferme() }, tr("Annuler"));
   const barre = h("div", { class: "barre-modal" }, annuler, envoyer);
   corps.append(tete, liste, progression, aide, barre);
@@ -369,8 +370,9 @@ function relecture(lignes, maj) {
     maj();
     const ok = [...etatDe.values()].filter((e) => e.etat === "ok").length;
     const reste = [...etatDe.values()].filter((e) => e.etat !== "ok").length;
+    const partis = [...etatDe.values()].filter((e) => e.etat === "ok" && e.via === "direct").length;
     corps.replaceChildren(
-      h("p", { class: "soir-fin", role: "status" }, reste ? tr("{ok} sur {n} envois sont partis. Les {r} autres attendent encore dans la liste.", { ok, n: etatDe.size, r: reste }) : tr("Tout est parti : {n} messages.", { n: ok })),
+      h("p", { class: "soir-fin", role: "status" }, reste ? tr("{ok} sur {n} envois sont faits. Les {r} autres attendent encore dans la liste.", { ok, n: etatDe.size, r: reste }) : partis === ok ? tr("Tout est parti : {n} messages.", { n: ok }) : tr("{n} messages ouverts ou partagés ({p} partis depuis Gestion). Dans WhatsApp, vérifiez que chacun est bien envoyé.", { n: ok, p: partis })),
       h("div", { class: "barre-modal" }, h("button", { class: "principal", type: "button", onclick: () => ferme && ferme() }, tr("Fermer")))
     );
   };
@@ -382,6 +384,10 @@ function relecture(lignes, maj) {
     envoyer.disabled = annuler.disabled = true;
     progression.hidden = false;
     aide.hidden = true;
+    // « Renvoyer » vaut pour UNE fois : désarmé dès que l'envoi est lancé (sa clé d'envoi reste celle de cet essai).
+    for (const x of choisis) effacerRenvoi(x);
+    // L'état vient de la base au moment d'envoyer, pas de l'écran chargé : un service annulé ou un rappel parti ailleurs est vu ici.
+    await recharger().catch(() => {});
     const aFaire = choisis.filter((x) => !seulementEchecs || ["echec", "attente", "cours"].includes(etatDe.get(x.envoi.cle).etat));
     // Ce qui a changé depuis la relecture : un service annulé ou un rappel déjà parti (sur un autre téléphone) est retiré, jamais envoyé.
     const verifies = [];
@@ -394,15 +400,23 @@ function relecture(lignes, maj) {
     }
     const directs = verifies.filter((x) => x.envoi.moyen === "direct");
     let fait = 0;
+    let panne = false;
     for (const x of directs) {
+      if (panne) {
+        etatDe.set(x.envoi.cle, { etat: "echec", motif: tr("Pas essayé : l'envoi depuis Gestion ne fonctionne pas pour le moment.") });
+        afficherEtat(x);
+        continue;
+      }
       progression.textContent = tr("Envoi {i} sur {n}…", { i: fait + 1, n: directs.length });
       etatDe.set(x.envoi.cle, { etat: "cours" });
       afficherEtat(x);
       const edition = lignesDom.get(x.envoi.cle).querySelector(".soir-edition");
       const res = await envoyerDirect(x, { texte: edition && !edition.hidden ? edition.value.trim() : null }).catch((err) => ({ ok: false, code: "inconnu", motif: err.message }));
-      if (res.ok) (effacerRenvoi(x), etatDe.set(x.envoi.cle, { etat: "ok" }));
+      if (res.ok) etatDe.set(x.envoi.cle, { etat: "ok", via: "direct" });
       else if (res.fenetre) etatDe.set(x.envoi.cle, { etat: "guide" });
       else etatDe.set(x.envoi.cle, { etat: res.incertain ? "incertain" : "echec", motif: res.motif, editable: res.editable, confirmer: res.confirmer, refuse: res.editable ? (edition && !edition.hidden ? edition.value.trim() : x.envoi.texte) : null });
+      // Le fournisseur refuse ou ne répond pas : inutile d'insister sur les autres, la sortie « WhatsApp sur cet appareil » est offerte aussitôt.
+      if (!res.ok && !res.fenetre && !res.incertain && !res.editable) panne = true;
       afficherEtat(x);
       fait++;
     }
@@ -412,7 +426,7 @@ function relecture(lignes, maj) {
     maj();
     const guides = verifies.filter((x) => (x.envoi.moyen !== "direct" || etatDe.get(x.envoi.cle).etat === "guide") && !['ok'].includes(etatDe.get(x.envoi.cle).etat));
     const echecs = choisis.filter((x) => etatDe.get(x.envoi.cle).etat === "echec");
-    if (guides.length) return lancerFile(guides);
+    // Des échecs d'abord : ils s'affichent avec leur sortie avant que la file guidée prenne la place de l'écran.
     if (echecs.length) {
       // Reprise : seuls les envois en échec repartent, avec leur clé d'envoi (jamais de double).
       annuler.disabled = false;
@@ -426,15 +440,27 @@ function relecture(lignes, maj) {
       if (guidables.length && !barre.querySelector(".soir-guider")) {
         barre.append(h("button", { class: "secondaire soir-guider", type: "button", onclick: () => {
           for (const x of guidables) x.envoi.moyen = x.envoi.genre === "rappel" ? "lien" : "partage";
-          lancerFile(guidables);
+          lancerFile([...guidables, ...guides]);
         } }, tr("Passer par WhatsApp sur cet appareil")));
       }
+      if (guides.length && !barre.querySelector(".soir-continuer")) barre.append(h("button", { class: "secondaire soir-continuer", type: "button", onclick: () => lancerFile(guides) }, tr("Continuer avec les autres clients")));
       return;
     }
+    if (guides.length) return lancerFile(guides);
     fin();
   }
   envoyer.addEventListener("click", () => (reprise ? reprise() : lancer()));
-  ferme = modal(tr("Relire avant d'envoyer"), corps, { large: true, protege: false, ferme: () => maj() });
+  // Pendant l'envoi groupé, Échap et la croix ne ferment pas la fenêtre : l'envoi continue sous les yeux de la personne (R449-17).
+  const garde = (e) => {
+    if (!enCours) return;
+    if (e.type === "keydown" && e.key !== "Escape") return;
+    if (e.type === "click" && !(e.target.closest && e.target.closest(".modal-tete .bouton-icone"))) return;
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  document.addEventListener("keydown", garde, true);
+  document.addEventListener("click", garde, true);
+  ferme = modal(tr("Relire avant d'envoyer"), corps, { large: true, protege: false, ferme: () => (document.removeEventListener("keydown", garde, true), document.removeEventListener("click", garde, true), maj()) });
 }
 
 // La file guidée sans l'option WhatsApp (ou fenêtre fermée) : un pas par client. Un tap ouvre WhatsApp avec le message prêt ; au retour dans
@@ -462,46 +488,64 @@ async function fileClients(corps, pas, { etatDe, fin, maj, fermer }) {
       afficher();
     };
     const fiche = h("div", { class: "soir-pas" });
+    function nettoyer() {
+      document.removeEventListener("visibilitychange", surRetour);
+    }
     const faits = new Set();
+    // Ce qui a été ouvert dans WhatsApp et attend la réponse « envoyé ? » au retour dans l'application : { items, question, rearmer }.
     const attendRetour = [];
     const verifierPas = () => {
-      if ([...p.rappels, ...p.vouchers].every((x) => faits.has(x.envoi.cle))) suivant();
+      if ([...p.rappels, ...p.vouchers].every((x) => faits.has(x.envoi.cle))) {
+        nettoyer();
+        suivant();
+      }
     };
     const marquer = (x, ok) => {
       if (ok) {
         faits.add(x.envoi.cle);
         effacerRenvoi(x);
-        etatDe.set(x.envoi.cle, { etat: "ok" });
+        etatDe.set(x.envoi.cle, { etat: "ok", via: "guide" });
       }
     };
     const boutons = [];
+    // Un envoi ouvert change d'état tout de suite, demande « envoyé ? » au retour dans l'application et ne se rouvre que par un geste distinct (R449-01).
+    const questionRetour = (libelle, oui, non) => {
+      const q = h("div", { class: "soir-question", role: "group", "aria-label": libelle, hidden: true }, h("p", null, h("strong", null, libelle)), h("div", { class: "soir-alerte-gestes" }, h("button", { class: "principal petit", type: "button", onclick: oui }, tr("Oui, envoyé")), h("button", { class: "secondaire petit", type: "button", onclick: non }, tr("Non, pas envoyé"))));
+      return q;
+    };
     for (const x of p.rappels) {
       const lien = lienWhatsApp(ligne.numero || numeroClient(ligne.telephone), x.envoi.texte);
-      const a = h(
-        "a",
-        { class: "bouton principal soir-gros", href: lien || null, target: "_blank", rel: "noopener", "aria-disabled": lien ? "false" : "true", onclick: async (e) => {
-          if (!lien) return e.preventDefault();
-          // Déjà ouvert dans cette file : rouvrir se confirme, jamais deux rappels par un second tap.
-          if (ouvert) {
-            e.preventDefault();
-            if (await confirmerNouvelEnvoi(x.service.reservation)) window.open(lien, "_blank", "noopener");
-            return;
-          }
-          const v = verifierEnvoi(x);
-          if (!v.ok) {
-            e.preventDefault();
-            return void (a.querySelector("span").textContent = MOTIF_ECART()[v.raison]);
-          }
-          ouvert = true;
-          attendRetour.push(x);
-          await noterAnnonce(x.service.reservation, "lien");
-          a.querySelector("span").textContent = tr("Ouvert à {heure} : toucher pour rouvrir", { heure: formatHeure(new Date().toISOString()) });
-        } },
-        icone("whatsapp", 18),
-        h("span", null, tr("Ouvrir WhatsApp avec le rappel"))
-      );
       let ouvert = false;
-      boutons.push(h("div", { class: "soir-pas-envoi" }, h("p", { class: "aide" }, `${tr("Rappel")} · ${x.service.reservation.libelle}`), h("details", { class: "soir-texte" }, h("summary", null, tr("Lire le message")), h("p", { class: "soir-texte-corps", lang: langueClient(reglages()) }, x.envoi.texte)), a));
+      const libelle = h("span", null, tr("Ouvrir WhatsApp avec le rappel"));
+      const a = h("a", { class: "bouton principal soir-gros", href: lien || null, target: "_blank", rel: "noopener", "aria-disabled": lien ? "false" : "true" }, icone("whatsapp", 18), libelle);
+      const q = questionRetour(tr("Le rappel est-il bien parti ?"), () => (q.hidden = true, marquer(x, true), verifierPas()), () => rearmer());
+      const rearmer = () => {
+        ouvert = false;
+        q.hidden = true;
+        a.classList.replace("secondaire", "principal");
+        libelle.textContent = tr("Ouvrir WhatsApp avec le rappel");
+      };
+      a.addEventListener("click", async (e) => {
+        if (!lien) return e.preventDefault();
+        if (ouvert) {
+          // Déjà ouvert : rouvrir est un geste distinct, confirmé.
+          e.preventDefault();
+          if (await confirmerNouvelEnvoi(x.service.reservation)) window.open(lien, "_blank", "noopener");
+          return;
+        }
+        const v = verifierEnvoi(x);
+        if (!v.ok) {
+          e.preventDefault();
+          libelle.textContent = MOTIF_ECART()[v.raison];
+          return;
+        }
+        ouvert = true;
+        a.classList.replace("principal", "secondaire");
+        libelle.textContent = tr("Ouvert à {heure} : toucher pour rouvrir", { heure: formatHeure(new Date().toISOString()) });
+        attendRetour.push({ items: [x], question: q, rearmer });
+        await noterAnnonce(x.service.reservation, "lien");
+      });
+      boutons.push(h("div", { class: "soir-pas-envoi" }, h("p", { class: "aide" }, `${tr("Rappel")} · ${x.service.reservation.libelle}`), h("details", { class: "soir-texte" }, h("summary", null, tr("Lire le message")), h("p", { class: "soir-texte-corps", lang: langueClient(reglages()) }, x.envoi.texte)), a, q));
     }
     // Les vouchers d'un client partent ensemble : une seule image par service, un seul partage (un tap).
     if (p.vouchers.length) {
@@ -522,6 +566,11 @@ async function fileClients(corps, pas, { etatDe, fin, maj, fermer }) {
           marquer(x, true);
         }
       };
+      const q = questionRetour(tr("L'image est-elle bien collée et envoyée ?"), async () => (q.hidden = true, await noterTous(), verifierPas()), () => rearmerV());
+      const rearmerV = () => {
+        q.hidden = true;
+        b.disabled = false;
+      };
       b.addEventListener("click", async () => {
         if (!fichiers) return;
         const ecartes = p.vouchers.filter((x) => !verifierEnvoi(x).ok);
@@ -535,28 +584,27 @@ async function fileClients(corps, pas, { etatDe, fin, maj, fermer }) {
           if (res !== "annule") etatImage.textContent = tr("Le partage a échoué : enregistrez l'image puis joignez-la dans WhatsApp.");
           return;
         }
-        // Ordinateur : une image se copie et se colle ; plusieurs s'enregistrent. La conversation s'ouvre avec le message.
+        // Ordinateur : une image se copie et se colle ; plusieurs s'enregistrent. Rien n'est noté avant la réponse « envoyé ? » (R449-16).
         const copie = fichiers.length === 1 ? await copierImage(fichiers[0]) : { ok: false };
         if (!copie.ok) {
           enregistrer(fichiers);
           etatImage.textContent = tr("L'image a été enregistrée : joignez-la dans WhatsApp.");
         } else etatImage.textContent = tr("Image copiée : collez-la dans la conversation WhatsApp.");
         window.open(lienWhatsApp(ligne.numero || numeroClient(ligne.telephone), legendeVoucher(p.vouchers[0])), "_blank", "noopener");
-        attendRetour.push(...p.vouchers);
-        await noterTous();
+        b.disabled = true;
+        attendRetour.push({ items: p.vouchers, question: q, rearmer: rearmerV });
+        q.hidden = false;
       });
       // Le message sous l'image ne part pas avec le partage : il se copie, à coller sous l'image.
       const copier = h("button", { class: "secondaire", type: "button", onclick: () => copierTexte(p.vouchers.map((x) => legendeVoucher(x)).join("\n\n")) }, tr("Copier le message"));
-      boutons.push(h("div", { class: "soir-pas-envoi" }, h("p", { class: "aide" }, `${nomGenre(p.vouchers[0].envoi)} · ${p.vouchers.map((x) => x.service.reservation.libelle).join(", ")}`), etatImage, b, copier));
+      boutons.push(h("div", { class: "soir-pas-envoi" }, h("p", { class: "aide" }, `${nomGenre(p.vouchers[0].envoi)} · ${p.vouchers.map((x) => x.service.reservation.libelle).join(", ")}`), etatImage, b, copier, q));
     }
     const surRetour = () => {
       if (document.visibilityState !== "visible" || !attendRetour.length) return;
-      const faits = attendRetour.splice(0);
-      for (const x of faits) marquer(x, true);
-      verifierPas();
+      // Au retour : la question « envoyé ? » s'affiche, rien n'est noté parti avant la réponse.
+      for (const t of attendRetour.splice(0)) t.question.hidden = false;
     };
     document.addEventListener("visibilitychange", surRetour);
-    const nettoyer = () => document.removeEventListener("visibilitychange", surRetour);
     fiche.append(
       h("p", { class: "soir-pas-compteur" }, tr("Client {i} sur {n}", { i: i + 1, n: pas.length })),
       h("h3", null, ligne.nom),
@@ -590,7 +638,7 @@ function puce(env, service, maj) {
   else sous = tr("Prêt");
   const b = h(
     "button",
-    { class: `soir-puce${coch ? " cochee" : ""}${parti ? " partie" : ""}`, type: "button", role: "checkbox", "aria-checked": String(coch), disabled: parti || impossible || env.bloque, onclick: () => (S.choix.set(env.cle, !coche(env)), maj()) },
+    { class: `soir-puce${coch ? " cochee" : ""}${parti ? " partie" : ""}`, type: "button", role: "checkbox", "aria-checked": String(coch), disabled: parti || impossible || env.bloque, "data-cle": env.cle, onclick: () => (S.choix.set(env.cle, !coche(env)), (S.focus = env.cle), maj()) },
     h("span", { class: "soir-case", "aria-hidden": "true" }, coch ? icone("coche", 16) : null),
     h("span", { class: "soir-puce-texte" }, h("strong", null, nom), h("span", null, sous))
   );
@@ -707,48 +755,56 @@ function blocACompleter(demain, maj) {
   );
 }
 
-function blocFinDeJournee(maj) {
+function blocFinDeJournee() {
   const ajd = jourLocal();
   const montre = peut("finances.voir");
   const prestationDe = (id) => etat.db.prestations.find((p) => p.id === id) || null;
+  const nombre = (n) => n.toLocaleString(langueActive() === "en" ? "en-GB" : "fr-FR");
   const f = finDeJournee({
     reservations: etat.db.reservations,
     ajd,
     ecartes: dossiersAnnules(),
     prestationDe,
-    partDe: (r) => ({ verse: (paiementDuService(r, { resume: resumeDossier(r.dossier_id) }) || {}).verse || 0 }),
+    resumeDe: (id) => {
+      const r = resumeDossier(id);
+      return r ? { reste: r.reste, devise: r.devise || reglages().devise || "" } : null;
+    },
+    paiementsDe: (id) => etat.db.paiements.filter((p) => p.dossier_id === id),
+    netPrevuDe: (r) => {
+      const n = (etat.db.reservations_nets || []).find((x) => x.reservation_id === r.id);
+      return n && n.net_prevu !== null && n.net_prevu !== undefined ? n.net_prevu : null;
+    },
     deviseDe: (r) => (resumeDossier(r.dossier_id) || {}).devise || reglages().devise || "",
   });
-  const argent = (liste) => (liste.length ? liste.map((t) => `${t.devise} ${t.montant.toLocaleString(langueActive() === "en" ? "en-GB" : "fr-FR")}`.trim()).join(" + ") : "0");
+  const argent = (liste) => (liste.length ? liste.map((t) => `${t.devise} ${nombre(t.montant)}`.trim()).join(" + ") : "0");
   const ouvert = h("div", { class: "soir-detail", hidden: true });
-  const montrer = (titre, lignes, cle) => {
-    ouvert.hidden = false;
-    ouvert.replaceChildren(
-      h("h4", null, titre),
-      lignes.length
-        ? h("ul", { class: "soir-liste-simple" }, lignes.map((l) => {
-            const d = dossierDe(l.reservation);
-            const c = clientDe(d);
-            return h("li", null, h("span", null, `${c ? nomClient(c) : ""} · ${l.reservation.libelle}`), h("strong", null, `${l.devise} ${(l[cle] / 100).toLocaleString(langueActive() === "en" ? "en-GB" : "fr-FR")}`.trim()));
-          }))
-        : h("p", { class: "vide-court" }, tr("Rien dans cette liste."))
-    );
+  const nomDe = (r) => {
+    const c = clientDe(dossierDe(r));
+    return c ? nomClient(c) : "";
   };
+  const liste = (titre, rangees) => {
+    ouvert.hidden = false;
+    ouvert.replaceChildren(h("h4", null, titre), rangees.length ? h("ul", { class: "soir-liste-simple" }, rangees.map(([gauche, droite]) => h("li", null, h("span", null, gauche), droite ? h("strong", null, droite) : null))) : h("p", { class: "vide-court" }, tr("Rien dans cette liste.")));
+  };
+  const dossierNom = (l) => {
+    const d = etat.db.dossiers.find((x) => x.id === l.dossier_id);
+    const c = clientDe(d);
+    return `${c ? nomClient(c) : ""} · ${(d && d.ref) || ""}`;
+  };
+  const montantLigne = (l, cle) => `${l.devise} ${nombre(l[cle] / 100)}`.trim();
   const chiffre = (libelle, valeur, action) => h("button", { class: "soir-chiffre", type: "button", onclick: action }, h("strong", null, valeur), h("span", null, libelle));
   const cases = [
-    chiffre(tr("Services faits aujourd'hui"), String(f.faits.length), () => {
-      ouvert.hidden = false;
-      ouvert.replaceChildren(h("h4", null, tr("Services faits aujourd'hui")), f.faits.length ? h("ul", { class: "soir-liste-simple" }, f.faits.map((r) => { const c = clientDe(dossierDe(r)); return h("li", null, h("span", null, `${r.heure_pickup || "—"} · ${c ? nomClient(c) : ""} · ${r.libelle}`)); })) : h("p", { class: "vide-court" }, tr("Aucun service aujourd'hui.")));
-    }),
+    chiffre(tr("Services faits aujourd'hui"), String(f.faits.length), () => liste(tr("Services faits aujourd'hui"), f.faits.map((r) => [`${r.heure_pickup || "—"} · ${nomDe(r)} · ${r.libelle}`, ""]))),
   ];
   if (montre) {
     cases.push(
-      chiffre(tr("Argent attendu"), argent(f.attendu), () => montrer(tr("Argent attendu"), f.lignes, "attendu")),
-      chiffre(tr("Argent noté"), argent(f.note), () => montrer(tr("Argent noté"), f.lignes.filter((l) => l.note), "note")),
-      chiffre(tr("Écarts"), argent(f.ecarts), () => montrer(tr("Écarts"), f.avecEcart, "ecart"))
+      chiffre(tr("Argent attendu"), argent(f.attendu), () => liste(tr("Argent attendu"), f.lignes.map((l) => [dossierNom(l), montantLigne(l, "attendu")]))),
+      chiffre(tr("Argent noté"), argent(f.note), () => liste(tr("Argent noté"), f.lignes.filter((l) => l.note).map((l) => [dossierNom(l), montantLigne(l, "note")]))),
+      chiffre(tr("Écarts"), argent(f.ecarts), () => liste(tr("Écarts"), f.avecEcart.map((l) => [dossierNom(l), montantLigne(l, "ecart")]))),
+      chiffre(tr("Commissions à recevoir"), argent(f.commissionsTotal), () => liste(tr("Commissions à recevoir"), f.commissions.map((c) => [`${nomDe(c.reservation)} · ${c.reservation.libelle}`, c.montant === null ? tr("net inconnu") : montantLigne(c, "montant")])))
     );
   }
-  return h("div", { class: "point-soir-bloc soir-fin-journee" }, h("h3", null, tr("Fin de journée")), h("div", { class: "soir-chiffres" }, ...cases), ouvert, montre ? null : h("p", { class: "aide" }, tr("Les montants ne s'affichent que pour les comptes qui voient les finances.")));
+  return h("div", { class: "point-soir-bloc soir-fin-journee" }, h("h3", null, tr("Fin de journée")), h("div", { class: "soir-chiffres" }, ...cases), ouvert, montre ? h("p", { class: "aide" }, tr("Argent attendu : ce que l'agence doit encaisser elle-même pour les services du jour. Le payé sur place va au prestataire : il n'y entre pas.")) : h("p", { class: "aide" }, tr("Les montants ne s'affichent que pour les comptes qui voient les finances.")));
 }
 
 function blocWhatsApp() {
@@ -796,16 +852,24 @@ export function sectionPointSoir({ titre = true } = {}) {
       ...[
       ...(titre ? [h("h2", null, icone("lune", 20), " ", tr("Point du soir"))] : []),
       h("p", { class: "soir-intro" }, tr("Demain, {date} : {c}.", { date: formatDate(demain), c: nbClients(lignes.filter((l) => l.services.some((s) => jours.includes(s.reservation.date_service))).length) }), nbPartis ? ` ${pluriel(nbPartis, N_("{n} envoi déjà parti."), N_("{n} envois déjà partis."))}` : ""),
-      lignes.length
-        ? h("ul", { class: "soir-clients" }, lignes.map((l) => ligneClient(l, dessiner)))
+      lignes.some((l) => l.demain)
+        ? h("ul", { class: "soir-clients" }, lignes.filter((l) => l.demain).map((l) => ligneClient(l, dessiner)))
         : h("p", { class: "vide-court" }, tr("Aucun service demain : rien à envoyer ce soir.")),
+      // Les vouchers d'après-demain se voient, repliés sous les clients de demain, et ne se cochent pas d'office.
+      lignes.some((l) => !l.demain) ? h("details", { class: "soir-plus-tard" }, h("summary", null, tr("Après-demain : vouchers à envoyer en avance")), h("ul", { class: "soir-clients" }, lignes.filter((l) => !l.demain).map((l) => ligneClient(l, dessiner)))) : null,
       // Les deux blocs nouveaux ne concernent que Secret (excursions) et Taxi : l'entreprise de voyages sur mesure (ZTP) n'en reçoit aucun.
       modeTaxi() || modeExcursions() ? blocACompleter(demain, dessiner) : null,
       blocWhatsApp(),
-      modeTaxi() || modeExcursions() ? blocFinDeJournee(dessiner) : null,
+      modeTaxi() || modeExcursions() ? blocFinDeJournee() : null,
       lignes.length ? barre : null
       ].filter(Boolean)
     );
+    // Après un tap sur une case, le focus reste sur elle (R449-19).
+    if (S.focus) {
+      const cible = [...racine.querySelectorAll("[data-cle]")].find((e) => e.dataset.cle === S.focus);
+      S.focus = null;
+      if (cible) cible.focus({ preventScroll: true });
+    }
   };
   racine.append(h("p", { class: "aide" }, tr("Chargement…")));
   dessiner().catch((err) => racine.replaceChildren(h("p", { class: "erreur-form", role: "alert" }, tr("Le point du soir n'a pas pu se charger : {message}", { message: err.message }))));

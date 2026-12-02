@@ -255,7 +255,11 @@ test("écran : accueil de 17h à 6h, route #/soir, menu « Point du soir », rie
   assert.match(lire("app.mjs"), /href: "#\/soir", libelle: tr\("Point du soir"\)/);
   assert.match(vue, /etat\.store\.whatsappEnvoyer\(\{ conversation_id: conversation\.id, texte: envoye, envoi_id: envoi\.cle, \.\.\.\(confirmes \? \{ montants_confirmes: confirmes \} : \{\}\) \}\)/);
   assert.doesNotMatch(vue, /type: "template"|template_name|new Notification|pushManager|showNotification|functions\/v1\/rappels/);
-  assert.doesNotMatch(vue + lire("point-soir-calc.mjs"), /_nets|netReservation|netPrestation|commission/);
+  // Aucun net dans les messages ni dans les envois. La seule exception (V12, décidée par l'orchestration) : « Commissions à recevoir » de la fin de journée,
+  // calculée dans finDeJournee, lue seulement avec le droit « finances.voir », jamais dans un texte envoyé.
+  const horsFin = vue.replace(/function blocFinDeJournee\(\) \{[\s\S]*?\n\}\n/, "");
+  assert.doesNotMatch(horsFin + lire("point-soir-calc.mjs").replace(/export function finDeJournee[\s\S]*$/, ""), /_nets|netReservation|netPrestation|commission/);
+  assert.match(vue, /function blocFinDeJournee\(\) \{[\s\S]*peut\("finances\.voir"\)/);
 });
 
 test("la fonction « rappels » (18h et H-1) n'est pas touchée par le point du soir", () => {
