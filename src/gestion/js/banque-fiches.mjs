@@ -1,0 +1,121 @@
+// Banque, expliquer à la main (02.12.2026) : les fiches qu'un mouvement peut régler, cherchées dans toutes les entreprises de l'organisation
+// que la personne voit (décision du 01.12.2026 : un compte ouvert sous une entreprise reçoit les commissions d'une autre), et les refus de la
+// base rendus en mots. Fonctions pures, sans écran : testées par tests/gestion-banque-expliquer.test.js.
+import { N_ } from "./i18n.mjs";
+
+const nombre = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
+const c2 = (x) => Math.round(Number(x) * 100);
+const sansAccents = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+// Un numéro de compte (8 chiffres ou plus, tirets ou espaces permis entre eux) ne s'affiche que par ses 4 derniers chiffres, partout dans
+// l'écran (défaut du 02.12.2026 : la fenêtre « Expliquer » montrait le libellé brut du relevé, numéro complet compris).
+export const masquerNumeros = (texte) =>
+  String(texte ?? "").replace(/\d(?:[\d -]*\d)?/g, (x) => {
+    const chiffres = x.replace(/\D/g, "");
+    return chiffres.length >= 8 ? `…${chiffres.slice(-4)}` : x;
+  });
+
+// Ce que la base compte pour une fiche (banque_valider_ligne, migration 206).
+export function attenduFiche(cible, n) {
+  if (!n) return null;
+  if (cible === "commission") return nombre(n.commission_recue) ?? nombre(n.commission_prevue);
+  if (cible === "net") return nombre(n.net_paye) ?? nombre(n.net_prevu);
+  return null;
+}
+
+// Les entreprises de l'organisation du compte.
+export const entitesOrganisation = (brut, organisationId) => new Set(((brut && brut.entites) || []).filter((e) => e.organisation_id === organisationId).map((e) => e.id));
+
+// Commissions (cible « commission », entrée) ou nets payés aux partenaires (cible « net », sortie) qu'un mouvement peut régler.
+// Rend [{ id (reservations_nets.id), entite_id, reservation_id, dossier_id, ref, client, partenaire, libelle, date, attendu, prevue, recue,
+//   deja (validé ce mois sur cette fiche), reste }], les plus proches du montant puis de la date d'abord. `recherche` filtre sur le
+// partenaire, le dossier, le client, la prestation ou le montant.
+export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), limite = 40 }) {
+  const b = brut || {};
+  const resa = new Map((b.reservations || []).map((r) => [r.id, r]));
+  const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
+  const clients = new Map((b.clients || []).map((c) => [c.id, c]));
+  const partenaires = new Map((b.partenaires || []).map((p) => [p.id, p]));
+  const cible_ = cible === "net" ? "net" : "commission";
+  const mots = sansAccents(recherche).split(/\s+/).filter(Boolean);
+  const vise = c2(Math.abs(Number(montant) || 0));
+  const jour = (iso) => (iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / 86400000 : null);
+  const jMvt = jour(date);
+  const out = [];
+  for (const n of b.reservations_nets || []) {
+    if (entites && !entites.has(n.entite_id)) continue;
+    const r = resa.get(n.reservation_id);
+    if (!r || r.statut === "annule") continue;
+    const attendu = attenduFiche(cible_, n);
+    if (attendu === null) continue;
+    const d = dossiers.get(r.dossier_id) || {};
+    const c = clients.get(d.client_id);
+    const fiche = {
+      id: n.id,
+      entite_id: n.entite_id,
+      reservation_id: r.id,
+      dossier_id: r.dossier_id,
+      ref: d.ref || "",
+      client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "",
+      partenaire: (partenaires.get(r.partenaire_id) || {}).nom || "",
+      libelle: r.libelle || "",
+      date: r.date_service || null,
+      attendu,
+      prevue: cible_ === "commission" ? nombre(n.commission_prevue) : nombre(n.net_prevu),
+      recue: cible_ === "commission" ? nombre(n.commission_recue) : nombre(n.net_paye),
+      deja: (deja.get(`${cible_}:${n.id}`) || 0) / 100,
+    };
+    fiche.reste = Math.max(0, c2(attendu) - c2(fiche.deja)) / 100;
+    if (mots.length) {
+      const texte = sansAccents([fiche.ref, fiche.client, fiche.partenaire, fiche.libelle, String(attendu), String(attendu).replace(".", ",")].join(" "));
+      if (!mots.every((m) => texte.includes(m))) continue;
+    }
+    const ecart = Math.abs(c2(fiche.reste || attendu) - vise);
+    const jours = jMvt !== null && fiche.date ? Math.abs(jour(fiche.date) - jMvt) : 365;
+    out.push({ fiche, rang: (ecart === 0 ? 0 : ecart <= vise ? 1 : 2) * 1e6 + Math.min(jours, 999) * 1e3 + Math.min(ecart / 100, 999) });
+  }
+  return out.sort((a, b) => a.rang - b.rang).slice(0, limite).map((x) => x.fiche);
+}
+
+// Paiements de clients (cible « paiement ») qu'un dépôt peut régler, lus par entreprise autour de la date (paiementsPeriode du magasin).
+export function paiementsCandidats(brut, paiements, { montant, date, recherche = "", limite = 40 }) {
+  const b = brut || {};
+  const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
+  const clients = new Map((b.clients || []).map((c) => [c.id, c]));
+  const mots = sansAccents(recherche).split(/\s+/).filter(Boolean);
+  const vise = c2(Math.abs(Number(montant) || 0));
+  const jour = (iso) => (iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / 86400000 : null);
+  const jMvt = jour(date);
+  return (paiements || [])
+    .filter((p) => Number(p.montant) > 0)
+    .map((p) => {
+      const d = dossiers.get(p.dossier_id) || {};
+      const c = clients.get(d.client_id);
+      return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "" };
+    })
+    .filter((p) => !mots.length || mots.every((m) => sansAccents([p.ref, p.client, String(p.montant), String(p.montant).replace(".", ",")].join(" ")).includes(m)))
+    .map((p) => ({ p, rang: (c2(p.montant) === vise ? 0 : 1) * 1e6 + Math.min(jMvt !== null && p.date ? Math.abs(jour(p.date) - jMvt) : 999, 999) * 1e3 + Math.min(Math.abs(c2(p.montant) - vise) / 100, 999) }))
+    .sort((a, b) => a.rang - b.rang)
+    .slice(0, limite)
+    .map((x) => x.p);
+}
+
+// Les sortes qui exigent une fiche (contrainte banque_rapprochements_check, migration 205).
+export const AVEC_FICHE = ["paiement", "net", "commission"];
+export const MANQUE_FICHE = {
+  paiement: N_("Choisissez le paiement que ce dépôt règle."),
+  commission: N_("Choisissez la commission que ce virement règle."),
+  net: N_("Choisissez le service dont ce virement paie le net."),
+};
+
+// Un refus de la base, en mots. Les refus écrits pour l'écran (REFUS_BASE de la vue) passent tels quels ; une erreur technique de Postgres
+// (contrainte, relation, clé en double) n'arrive jamais brute à l'écran (défaut du 02.12.2026).
+const TECHNIQUE = /violates|constraint|relation "|duplicate key|null value in column|invalid input syntax|permission denied|column .* does not exist|function .* does not exist/i;
+export function refusLisible(message) {
+  const m = String(message || "");
+  if (/banque_rapprochements_check/.test(m)) return N_("Cette sorte d'explication demande de choisir la fiche qu'elle règle.");
+  if (/banque_rapprochements_unique|duplicate key/.test(m)) return N_("Cette fiche est déjà liée à ce mouvement.");
+  if (/permission denied/i.test(m)) return N_("Vos droits ne permettent pas ce geste.");
+  if (TECHNIQUE.test(m)) return N_("La base a refusé l'enregistrement : rien n'a été changé. Rechargez l'écran et réessayez.");
+  return m;
+}

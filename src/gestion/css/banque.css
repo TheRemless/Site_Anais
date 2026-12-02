@@ -105,9 +105,26 @@
 /* Expliquer à la main. */
 .banque-rappel { color: var(--texte-2); font-size: var(--texte-s); overflow-wrap: anywhere; }
 .banque-parts { display: flex; flex-direction: column; gap: var(--espace-3); margin-bottom: var(--espace-2); }
-.banque-part { display: grid; grid-template-columns: 12rem minmax(0, 1fr) 8rem minmax(0, 1fr) auto; gap: var(--espace-2); align-items: center; }
+.banque-part { display: grid; grid-template-columns: 15rem 8rem minmax(0, 1fr) 2.75rem; gap: var(--espace-2); align-items: center; padding-bottom: var(--espace-3); border-bottom: 1px solid var(--bord); }
 .banque-part [hidden] { display: none; }
-.banque-part select[hidden] + select:not([hidden]), .banque-part select:not([hidden]) { min-width: 0; }
+.banque-part > select { min-width: 0; }
+/* La catégorie et la liste des fiches prennent la largeur de la part, sous la ligne nature, montant, libellé. */
+.banque-part > select:nth-child(2), .banque-part > .banque-fiche-choix { grid-column: 1 / -1; order: 5; }
+.banque-part > .banque-fiche-choix { order: 6; }
+.banque-fiche-choix { display: flex; flex-direction: column; gap: var(--espace-2); }
+.banque-fiches { max-height: 16rem; overflow-y: auto; border: 1px solid var(--bord); border-radius: var(--rayon); }
+.banque-fiches > .aide { margin: 0; padding: var(--espace-3); }
+.banque-fiche { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--espace-3); align-items: center; min-height: 44px; padding: var(--espace-2) var(--espace-3); border-bottom: 1px solid var(--bord); cursor: pointer; }
+.banque-fiche:last-child { border-bottom: 0; }
+.banque-fiche:hover { background: var(--surface-2); }
+.banque-fiche:has(input:checked) { background: var(--teal-100); }
+.banque-fiche:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: -3px; }
+.banque-fiche[data-epuisee] { color: var(--texte-2); }
+.banque-fiche-texte { display: flex; flex-direction: column; min-width: 0; }
+.banque-fiche-titre { font-weight: 600; overflow-wrap: anywhere; }
+.banque-fiche-detail { font-size: var(--texte-s); color: var(--texte-2); overflow-wrap: anywhere; }
+.banque-fiche-montant { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.banque-fiche-reste { font-size: var(--texte-xs); color: var(--banque-propose); }
 .banque-parts + .aide.erreur { color: var(--danger); }
 
 /* Questions de l'IA. */
@@ -165,8 +182,11 @@
   .banque-part-libelle { grid-column: 1 / -1; grid-row: 2; }
   .banque-mvt-actions > button, .banque-mvt-actions > .bouton { flex: 1 1 auto; }
   .banque-recherche { max-width: none; }
-  .banque-part { grid-template-columns: minmax(0, 1fr) 7rem auto; }
+  .banque-part { grid-template-columns: minmax(0, 1fr) 7rem; }
   .banque-part > select, .banque-part > input[type="text"] { grid-column: 1 / -1; }
+  .banque-part > select:first-child { grid-column: 1; }
+  .banque-part > .bouton-icone { grid-column: 2; justify-self: end; }
+  .banque-fiches { max-height: 50vh; }
   .banque-form { grid-template-columns: minmax(0, 1fr); }
   .banque-table thead { display: none; }
   .banque-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: var(--espace-3) 0; border-bottom: 1px solid var(--bord); }
