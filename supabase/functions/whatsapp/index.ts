@@ -104,7 +104,7 @@ let ignoresJournal = 0;
 async function ignorer(db: SupabaseClient, ev: any, raison: string, cite: any, org: string | null = null) {
   ignoresJournal++;
   if (ignoresJournal === 1 || ignoresJournal % 100 === 0) console.error("whatsapp : événement rangé chez personne :", raison, "type", String(ev.type || "").slice(0, 60), "fin du numéro", finDeNumero(cite) || "-", "(", ignoresJournal, "depuis le démarrage )");
-  const { error } = await db.from("whatsapp_evenements_ignores").upsert({ id: ev.id, type: String(ev.type || "inconnu").slice(0, 60) || "inconnu", raison, numero_fin: finDeNumero(cite), organisation_id: org }, { onConflict: "id", ignoreDuplicates: true });
+  const { error } = await db.from("whatsapp_evenements_ignores").upsert({ id: ev.id, type: String(ev.type || "inconnu").slice(0, 60) || "inconnu", raison, numero_fin: finDeNumero(cite), organisation_id: org, brut: ev.brut ?? null }, { onConflict: "id", ignoreDuplicates: true });
   if (error && !["42P01", "PGRST205"].includes(error.code || "")) console.error("journal des événements ignorés :", error.message);
 }
 
@@ -165,12 +165,15 @@ Deno.serve(async (req) => {
           if (!option.ok) { panne = true; continue; }
           // Option retirée : ni reprise, ni purge, ni message de nuit. Les données restent telles quelles (rien n'est supprimé).
           if (!option.active) { bilans[org] = { ignore: "option_inactive" }; continue; }
+          await rejouerQuarantaine(cron, org).catch((err) => console.error("quarantaine,", org, ":", String((err as Error)?.message || err).slice(0, 200)));
           bilans[org] = await traiterEnAttente(cron, null, org);
         } catch (err) {
           panne = true;
           console.error("reprise, organisation", org, ":", String((err as Error)?.message || err).slice(0, 200));
         }
       }
+      // R400-02 : la quarantaine relue contre les comptes du moment (numéro posé ou corrigé, option rallumée).
+      await rejouerQuarantaine(cron, null).catch((err) => console.error("quarantaine :", String((err as Error)?.message || err).slice(0, 200)));
       // Témoin de version (migration 233) : la base n'accepte un numéro ou un profil de compte qu'avec cette fonction-ci en ligne.
       await cron.from("whatsapp_fonctions_vues").upsert({ fonction: "whatsapp", version: "L10", vu_le: new Date().toISOString() }, { onConflict: "fonction" }).then(() => {}, () => {});
       await cron.from("whatsapp_evenements_ignores").delete().lt("recu_le", new Date(Date.now() - 30 * 86400_000).toISOString()).then(() => {}, () => {});
@@ -259,6 +262,36 @@ Deno.serve(async (req) => {
   else await suite;
   return repondre(REPONSES.ok);
 });
+
+// Quarantaine (R400-02) : 50 événements au plus par passage, les plus anciens d'abord. Rangé maintenant chez une organisation (option
+// allumée) : gardé comme un événement reçu, puis traité par la file normale ; sinon, il reste en quarantaine (purgé après 30 jours).
+// `org` : null pour les événements rangés chez personne (numéro inconnu, conflit), sinon ceux de cette organisation (option coupée).
+async function rejouerQuarantaine(db: SupabaseClient, org: string | null) {
+  const { data, error } = org
+    ? await db.from("whatsapp_evenements_ignores").select("id, type, brut").eq("organisation_id", org).not("brut", "is", null).order("recu_le").limit(50)
+    : await db.from("whatsapp_evenements_ignores").select("id, type, brut").is("organisation_id", null).not("brut", "is", null).order("recu_le").limit(50);
+  if (error) return;
+  for (const q of data || []) {
+    // deno-lint-ignore no-explicit-any
+    const d = (q.brut as any)?.data || {};
+    const ev = { id: q.id, type: q.type, survenu_le: d.occurred_at || null, payload: d.payload || {}, brut: q.brut };
+    const route = await organisationsDe(db, ev);
+    if ("ignore" in route) continue;
+    const plusieurs = route.organisations.length > 1;
+    let tous = true;
+    for (const { organisation: org, numeros } of route.organisations) {
+      const option = await optionLue(org, "whatsapp").catch(() => ({ ok: false }));
+      if (!(option as { active?: boolean }).active) { tous = false; continue; }
+      const { error: e } = await db.from("whatsapp_evenements").upsert(
+        { id: idPourOrganisation(ev.id, org, plusieurs), type: ev.type, survenu_le: ev.survenu_le, organisation_id: org, brut: plusieurs ? brutPourNumeros(ev.brut, numeros) : ev.brut },
+        { onConflict: "id", ignoreDuplicates: true },
+      );
+      if (e) tous = false;
+    }
+    if (tous && org) await db.from("whatsapp_evenements_ignores").delete().eq("organisation_id", org).eq("id", q.id);
+    else if (tous) await db.from("whatsapp_evenements_ignores").delete().is("organisation_id", null).eq("id", q.id);
+  }
+}
 
 // Les organisations que la reprise parcourt : chaque compte en service qui a son numéro, et l'organisation de repli (comme avant le lot).
 async function organisationsServies(db: SupabaseClient) {

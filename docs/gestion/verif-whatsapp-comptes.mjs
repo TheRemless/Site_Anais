@@ -78,7 +78,7 @@ async function webhook(corps) {
     if (m) d = router(cite, await comptes(), { organisation: Z, numeroAppris: appris }, { organisationDuMessage: m.organisation_id });
   }
   if ("ignore" in d) {
-    await db.query("insert into whatsapp_evenements_ignores (id, type, raison, numero_fin) values ($1, $2, $3, $4) on conflict do nothing", [ev.id, ev.type, d.ignore, finDeNumero(cite)]);
+    await db.query("insert into whatsapp_evenements_ignores (id, type, raison, numero_fin, brut) values ($1, $2, $3, $4, $5::jsonb) on conflict do nothing", [ev.id, ev.type, d.ignore, finDeNumero(cite), JSON.stringify(ev.brut)]);
     return { ignore: d.ignore };
   }
   const ranges = [];
@@ -183,8 +183,9 @@ await D("employé A whatsapp.repondre", "authenticated", u.repondA, "select est_
 await D("employé A whatsapp.repondre", "authenticated", u.repondA, "select 1 x where whatsapp_lit(null, $1)", [Z], /^lit 1$/);
 await D("employé A whatsapp.repondre", "authenticated", u.repondA, "select 1 x where whatsapp_lit(null, $1)", [O.B], /^rien$/);
 await D("anon", "anon", null, "select * from entites_whatsapp($1)", [Z], /^refus$/);
-await D("employé A", "authenticated", u.repondA, "select * from whatsapp_evenements_ignores", [], /^rien$/);
-await D("éditeur", "authenticated", u.editeur, "select * from whatsapp_evenements_ignores", [], /^lit/);
+await D("employé A", "authenticated", u.repondA, "select id, type, raison, numero_fin from whatsapp_evenements_ignores", [], /^rien$/);
+await D("éditeur", "authenticated", u.editeur, "select id, type, raison, numero_fin from whatsapp_evenements_ignores", [], /^lit/);
+await D("éditeur", "authenticated", u.editeur, "select brut from whatsapp_evenements_ignores", [], /^refus$/);
 await D("administratrice A", "authenticated", u.adminA, "select * from whatsapp_fonctions_vues", [], /^refus$/);
 await D("administratrice A", "authenticated", u.adminA, "select * from gestion_retours.whatsapp_l10_avant", [], /^refus$/);
 await D("éditeur", "authenticated", u.editeur, "select whatsapp_regler_compte($1, null, null, 'actif', null) is not null x", [O.C], /^lit 1$/);
@@ -251,6 +252,34 @@ ok((await gros.query("select e.slug from whatsapp_propositions p join entites e 
 const refus = await gros.query("insert into whatsapp_propositions (conversation_id, statut, entreprise_proposee) values ($1, 'a_faire', 'ztp')", [conv]).then(() => false, () => true);
 ok(refus, "une entreprise hors du numéro est refusée comme avant");
 
+// ---- R400-02 : quarantaine avec l'enveloppe, rejouée quand un compte reconnaît le numéro ; numéro posé = numéro appris -------------
+{
+  const E2 = "+15550000088";
+  const D2 = await org("Agence E", ["whatsapp"]);
+  const enAttente = await webhook(evRecu(E2, "+447700900199", "Message avant la pose du numéro"));
+  ok(enAttente.ignore === "numero_inconnu", "R400-02 : avant sa ligne, le message de l'agence E est mis en quarantaine");
+  const q = await un("select brut is not null b from whatsapp_evenements_ignores where numero_fin = '0088'");
+  ok(q && q.b, "R400-02 : la quarantaine garde l'enveloppe (clé de service)");
+  r = await essaie("authenticated", u.editeur, "select brut from whatsapp_evenements_ignores");
+  ok(!r.ok, "R400-02 : l'éditeur ne lit pas le contenu de la quarantaine");
+  await db.query("insert into whatsapp_comptes (organisation_id, numero_e164, profil_messagerie, statut) values ($1, $2, 'profil-e', 'actif')", [D2, E2]);
+  // Rejeu (comme rejouerQuarantaine de la fonction) : routage contre les comptes du moment, puis rangé.
+  const lignesQ = await tous("select id, type, brut from whatsapp_evenements_ignores where brut is not null and numero_fin = '0088'");
+  for (const l of lignesQ) {
+    const res = await webhook(JSON.stringify(l.brut));
+    ok(res.ranges && res.ranges[0] && res.ranges[0].org === D2, "R400-02 : rejouée après la pose du numéro, la conversation arrive chez E");
+    await db.query("delete from whatsapp_evenements_ignores where id = $1", [l.id]);
+  }
+  // Un numéro posé différent de celui appris : refusé, sauf choix explicite.
+  await db.query("insert into whatsapp_reglages (organisation_id, numero) values ($1, '+15550000077') on conflict (organisation_id) do update set numero = excluded.numero", [D2]);
+  const refus = await db.query("update whatsapp_comptes set numero_e164 = '+15550000078' where organisation_id = $1", [D2]).then(() => "", (e) => e.message);
+  ok(/différent/.test(refus), "R400-02 : un numéro posé différent du numéro appris est refusé (faute de frappe)");
+  await db.exec("begin; set local gestion.numero_force = 'oui';");
+  await db.query("update whatsapp_comptes set numero_e164 = '+15550000078' where organisation_id = $1", [D2]);
+  await db.exec("commit;");
+  ok((await un("select numero_e164 from whatsapp_comptes where organisation_id = $1", [D2])).numero_e164 === "+15550000078", "… et accepté avec le choix explicite de l'éditeur");
+}
+
 // ---- R400-03 : retirer puis recréer un compte garde la boîte ----------------------------------------------------------------------
 r = await essaie("authenticated", u.editeur, "select whatsapp_regler_compte($1, null, null, 'retire', null)", [O.C]);
 ok(r.ok && (await un("select count(*)::int n from whatsapp_compte_entites ce join whatsapp_comptes c on c.id = ce.compte_id where c.organisation_id = $1", [O.C])).n === 0, "R400-03 : un compte retiré rend ses entreprises");
@@ -270,6 +299,12 @@ ok(/sans entreprise reliée/.test(garde) && (await un("select to_regprocedure('e
 for (const k of ["B", "C"]) {
   await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [O[k]]);
   await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) select id, $2 from whatsapp_comptes where organisation_id = $1", [O[k], E[k]]);
+}
+// L'agence E (R400-02) a aussi des conversations : son entreprise reliée à un compte, comme le ferait l'éditeur.
+for (const { organisation_id: o } of await tous("select distinct w.organisation_id from whatsapp_conversations w where not exists (select 1 from whatsapp_comptes c where c.organisation_id = w.organisation_id)")) {
+  const e = (await un("insert into entites (nom, slug, organisation_id) values ('Entreprise E', 'ent-e', $1) returning id", [o])).id;
+  await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [o]);
+  await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) select id, $2 from whatsapp_comptes where organisation_id = $1", [o, e]);
 }
 await db.exec(lire("migration-234-whatsapp-sans-slug.sql"));
 ok((await un("select count(*)::int n from entites_whatsapp($1)", [Z])).n === 2, "233 et 234 rejouées après les retours : Zwald retrouve ses deux entreprises du numéro");

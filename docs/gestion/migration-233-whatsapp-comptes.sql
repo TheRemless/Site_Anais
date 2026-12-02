@@ -75,16 +75,19 @@ alter table whatsapp_compte_entites add column if not exists libelle text check 
 -- Une entreprise n'est servie que par un numéro.
 create unique index if not exists whatsapp_compte_entites_une_fois on whatsapp_compte_entites (entite_id);
 
--- Événements reçus que le webhook n'a rangés chez personne (numéro inconnu, conflit numéro et profil, option absente) : jamais leur
--- contenu, seulement de quoi les compter et reconnaître le numéro (4 derniers chiffres). Lu par l'éditeur. Purgé après 30 jours.
+-- Événements reçus que le webhook n'a rangés chez personne (numéro inconnu, conflit numéro et profil, option absente) : mis en quarantaine
+-- avec leur enveloppe (R400-02), lue par la clé de service seule, pour être rejoués par la reprise dès qu'un compte les reconnaît (numéro
+-- posé ou corrigé, option rallumée). L'éditeur en voit le type, la raison et les 4 derniers chiffres, jamais le contenu. Purgé après 30 jours.
 create table if not exists whatsapp_evenements_ignores (
   id text primary key check (id ~ '^[A-Za-z0-9._:-]{1,100}$'),
   recu_le timestamptz not null default now(),
   type text not null check (length(type) between 1 and 60),
   raison text not null check (raison in ('numero_inconnu', 'conflit', 'compte_retire', 'option_inactive', 'sans_numero')),
   numero_fin text check (numero_fin is null or numero_fin ~ '^[0-9]{1,4}$'),
-  organisation_id uuid references organisations (id) on delete set null
+  organisation_id uuid references organisations (id) on delete set null,
+  brut jsonb check (brut is null or length(brut::text) <= 2000000)
 );
+alter table whatsapp_evenements_ignores add column if not exists brut jsonb check (brut is null or length(brut::text) <= 2000000);
 create index if not exists whatsapp_evenements_ignores_recu on whatsapp_evenements_ignores (recu_le);
 
 -- Témoin de version des fonctions edge : la fonction « whatsapp » du lot L10 s'y inscrit à chaque reprise (toutes les 5 minutes). L'ancienne
@@ -126,6 +129,13 @@ begin
      and not exists (select 1 from whatsapp_fonctions_vues f where f.fonction = 'whatsapp' and f.version ~ '^L[0-9]+$' and substr(f.version, 2)::integer >= 10 and f.vu_le > now() - interval '24 hours') then
     raise exception 'Numéro WhatsApp refusé : déployer d''abord la fonction « whatsapp » du lot L10 et attendre sa première reprise (5 minutes)' using errcode = '55000';
   end if;
+  -- R400-02 : un numéro posé différent de celui que le webhook a déjà appris pour cette organisation (faute de frappe) couperait ses
+  -- messages : refusé, sauf choix explicite de l'éditeur (set local gestion.numero_force = 'oui').
+  if new.numero_e164 is not null and (tg_op = 'INSERT' or new.numero_e164 is distinct from old.numero_e164)
+     and coalesce(current_setting('gestion.numero_force', true), '') <> 'oui'
+     and exists (select 1 from whatsapp_reglages g where g.organisation_id = new.organisation_id and g.numero is not null and whatsapp_e164(g.numero) is distinct from new.numero_e164) then
+    raise exception 'Numéro différent de celui déjà reçu pour cette organisation : vérifier, ou poser avec set local gestion.numero_force = ''oui''' using errcode = '22023';
+  end if;
   new.maj_le := now();
   return new;
 end
@@ -156,7 +166,7 @@ revoke all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ign
 -- Le profil de messagerie, l'identifiant WABA, la référence de secret et « compte géré » ne sont lisibles par aucun connecté.
 grant select (id, organisation_id, numero_e164, fournisseur, mode, statut, cree_le, maj_le) on whatsapp_comptes to authenticated;
 grant select on whatsapp_compte_entites to authenticated;
-grant select on whatsapp_evenements_ignores to authenticated;
+grant select (id, recu_le, type, raison, numero_fin, organisation_id) on whatsapp_evenements_ignores to authenticated;
 
 -- Visible : l'éditeur, ou une personne qui lit WhatsApp dans l'organisation du compte.
 create or replace function whatsapp_compte_visible(p_org uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
