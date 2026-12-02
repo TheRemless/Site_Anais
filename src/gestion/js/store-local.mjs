@@ -778,6 +778,9 @@ export function creer() {
         if (!cible) return { erreur: "personne_inconnue" };
         return { lien: lienDemo("mot-de-passe"), email: cible.email, nom: cible.nom || "", langue: cible.langue || "en", user_id: cible.user_id };
       }
+      if (corps.action === "inviter") {
+        try { abonnement.verrouAbonnement(); } catch { return { erreur: "abonnement" }; }
+      }
       if (!utilisateur.super_admin) return { erreur: "droit_manquant" };
       if (corps.action === "inviter") {
         const email = String(corps.email || "").trim().toLowerCase();

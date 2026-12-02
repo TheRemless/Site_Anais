@@ -144,6 +144,7 @@ export const EN_ABONNEMENT = {
   "Tout fonctionne. Aucune échéance n'est notée pour l'instant.": "Everything works. No due date is recorded yet.",
   "Tout se rouvre chez l'agence jusqu'à ce jour compris. Son administration est prévenue.": "Everything reopens for the agency up to and including this day. Its administrators are notified.",
   "Utilisation": "Activity",
+  "Aucune invitation n'est partie : l'abonnement de votre agence est à régler.": "No invitation was sent: your agency's subscription needs to be paid.",
   "Vide : aucune échéance, l'agence ne passe jamais en impayé.": "Empty: no due date, the agency never becomes unpaid.",
   "Vide : {n} jours, la durée par défaut.": "Empty: {n} days, the default length.",
   "Virement": "Bank transfer",

@@ -29,6 +29,7 @@ export function erreurMotDePasse(nouveau, confirmation) {
 export const ERREURS_INVITATION = {
   non_connecte: N_("Votre session a expiré : reconnectez-vous, puis recommencez."),
   droit_manquant: N_("Seule l'administration de l'organisation peut faire ce geste."),
+  abonnement: N_("Aucune invitation n'est partie : l'abonnement de votre agence est à régler."),
   demande_invalide: N_("La demande est incomplète."),
   action_inconnue: N_("La demande est incomplète."),
   email_invalide: N_("Cette adresse e-mail n'est pas valide."),

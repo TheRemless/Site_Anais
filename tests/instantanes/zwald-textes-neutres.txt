@@ -321,6 +321,9 @@ Votre session a expiré : reconnectez-vous, puis recommencez.
 ## compte.erreur.droit_manquant
 Seule l'administratrice générale peut faire ce geste.
 
+## compte.erreur.abonnement
+Aucune invitation n'est partie : l'abonnement de votre agence est à régler.
+
 ## compte.erreur.demande_invalide
 La demande est incomplète.
 
