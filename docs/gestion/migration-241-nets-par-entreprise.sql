@@ -136,7 +136,7 @@ declare
 begin
   select * into r from reservations where id = p_id;
   if r.id is null or r.statut = 'annule' then return false; end if;
-  if not exists (select 1 from reglages g where g.entite_id = r.entite_id and g.valeur->>'fonctionnement' = 'excursions') then return false; end if;
+  if not exists (select 1 from reglages g where g.entite_id = r.entite_id and g.valeur @> '{"fonctionnement":"excursions"}') then return false; end if;
   if exists (select 1 from dossiers d where d.id = r.dossier_id and d.annule) then return false; end if;
   select * into n from reservations_nets where reservation_id = r.id for update;
   net_gere := n.id is null or (n.net_paye is null and n.paye_le is null and (n.net_prevu is null or (p_suivre_net and not p_vides_seulement and n.net_prevu = n.net_prevu_auto)));
