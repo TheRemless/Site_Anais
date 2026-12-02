@@ -408,8 +408,8 @@ revoke all on function abonnement_defauts(), organisation_peut_ecrire(uuid), org
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
-    execute 'revoke all on function organisation_transition(uuid, text, text, boolean), organisation_retablir(uuid, text) from service_role';
-    execute 'grant execute on function organisation_peut_ecrire(uuid), organisation_ouverte(uuid), abonnement_echeances(boolean) to service_role';
+    execute 'revoke all on function organisation_transition(uuid, text, text, boolean), organisation_retablir(uuid, text), abonnement_echeances(boolean) from service_role';
+    execute 'grant execute on function organisation_peut_ecrire(uuid), organisation_ouverte(uuid) to service_role';
   end if;
 end
 $$;

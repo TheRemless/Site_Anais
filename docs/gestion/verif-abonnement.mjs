@@ -266,6 +266,10 @@ await passer("lecture seule", LECTURE, false);
   const f = (u) => comme(u, "insert into storage.objects (bucket_id, name) values ('pieces', $1)", { params: [`${u === A.admin ? A.entite : B.entite}/x/y.pdf`] });
   ok(!(await f(A.admin)).ok && (await f(B.admin)).ok, "un fichier ne s'ajoute plus chez A, il s'ajoute chez B");
 }
+{
+  const x = await comme(null, "select abonnement_echeances(true)", { role: "service_role" }), y = await comme(editeur, "select abonnement_echeances(true)");
+  ok(!x.ok && x.code === "42501" && !y.ok && y.code === "42501", "passer outre le plafond de fermetures : ni la clé de service ni un compte éditeur, seulement le propriétaire de la base");
+}
 console.log("== 3. Toutes les tables ==");
 const exemptees = (await un("select verrou_abonnement_exemptions() e")).e;
 const tables = (await q("select c.relname t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition order by 1")).map((x) => x.t);
