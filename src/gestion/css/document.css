@@ -232,5 +232,7 @@
 .sheet > .sheet-tete > .sheet-logo { width: auto; height: auto; max-width: 25.5mm; max-height: 25.5mm; }
 .sheet > .sheet-tete.centre > .sheet-logo { max-width: 36mm; max-height: 36mm; }
 .sheet:not(.paie) > .sheet-tete > .sheet-logo ~ .sheet-titre-texte { padding: 0 24mm 4mm; }
+/* Titre du document en image sous un logo centré : dans la rangée du titre, jamais sous le logo (R445-06). */
+.sheet:not(.paie) > .sheet-tete.centre > .sheet-type { top: 43.5mm; }
 /* En-tête centré : le logo d'abord, puis le titre du document, la référence et la date sous l'adresse. */
 .sheet:not(.paie) > .sheet-tete.centre { min-height: 93mm; grid-template-rows: minmax(40mm, auto) minmax(12.5mm, auto) minmax(27.5mm, auto) minmax(13mm, auto); }

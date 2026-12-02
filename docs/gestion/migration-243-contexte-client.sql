@@ -7,7 +7,9 @@
 -- 2. Constat M-17 : une application installée chez un autre client portait le nom et l'icône de la première agence. L'écran prend maintenant
 --    un nom et une icône neutres, sauf pour l'organisation nommée ici, la plus ancienne de la base : ses applications installées ne changent
 --    ni de nom ni d'icône. Clé « application » de plateforme_reglages, { "origine": <id de l'organisation> }, lue par les comptes connectés.
---    Pour mettre aussi cette organisation au nom du produit, l'éditeur efface la ligne ; aucune autre donnée n'en dépend.
+--    Pour mettre aussi cette organisation au nom du produit, la ligne reste et son origine se vide (effacée, elle reviendrait au rejeu) :
+--      update plateforme_reglages set valeur = '{"origine": null}'::jsonb where cle = 'application';
+--    À jouer juste avant l'écran du lot V0 : sans elle, un appareil de cette organisation déconnecté ou neuf reçoit l'application neutre.
 --
 -- Aucune organisation existante n'est modifiée. Rejouable sans effet. Retour : retour-243-contexte-client.sql. Contrôle : verif-contexte-client.mjs.
 begin;

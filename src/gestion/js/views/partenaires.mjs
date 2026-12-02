@@ -1,5 +1,5 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
-import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent } from "../etat.mjs";
+import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
@@ -477,7 +477,7 @@ function ligneTelephone(t = {}) {
   // LINE (24.11.2026) : le numéro répond sur LINE, comme imprimé sur la brochure d'un partenaire thaï.
   const line = h("input", { id: `tel-line-${k}`, type: "checkbox", checked: !!t.line });
   return {
-    noeud: h("div", { class: "ligne-saisie tel-ligne" }, numero, libelle, h("label", { class: "case", for: wa.id }, wa, tr("WhatsApp")), h("label", { class: "case", for: line.id }, line, "LINE")),
+    noeud: h("div", { class: "ligne-saisie tel-ligne" }, numero, libelle, h("label", { class: "case", for: wa.id }, wa, tr("WhatsApp")), linePresent() || t.line ? h("label", { class: "case", for: line.id }, line, "LINE") : null),
     valeur: () => ({ numero: numero.value.trim(), libelle: libelle.value.trim(), whatsapp: wa.checked, ...(line.checked ? { line: true } : {}) }),
   };
 }
@@ -576,8 +576,8 @@ export function formulairePartenaire(p, apres) {
     champ(tr("Rôle"), role),
     apporteur ? h("label", { class: "case", for: "p-apporteur" }, apporteur, tr("Apporteur d'affaires : envoie des clients (travel planner, agence)")) : null,
     h("h3", null, tr("Contact")),
-    h("div", { class: "grille-form" }, champ(tr("Personne"), personne), champ(tr("E-mails, séparés par des virgules"), emails), champ(tr("Line"), line), champ(tr("Site"), web)),
-    h("div", { class: "champ" }, h("p", { class: "etiquette" }, tr("Téléphones")), tels.noeud, h("p", { class: "aide" }, tr("Un numéro par ligne. Cochez WhatsApp pour le bouton WhatsApp de la fiche, LINE si le numéro répond sur LINE."))),
+    h("div", { class: "grille-form" }, champ(tr("Personne"), personne), champ(tr("E-mails, séparés par des virgules"), emails), linePresent() || c.line ? champ(tr("Line"), line) : null, champ(tr("Site"), web)),
+    h("div", { class: "champ" }, h("p", { class: "etiquette" }, tr("Téléphones")), tels.noeud, h("p", { class: "aide" }, linePresent() ? tr("Un numéro par ligne. Cochez WhatsApp pour le bouton WhatsApp de la fiche, LINE si le numéro répond sur LINE.") : tr("Un numéro par ligne. Cochez WhatsApp pour le bouton WhatsApp de la fiche."))),
     // Taxi : ni embarcadère, ni check-in, ni contrat. Les champs masqués gardent leur valeur et s'enregistrent tels quels.
     h("div", { class: "grille-form" }, champ(tr("Adresse"), adresse), taxi ? null : champ(tr("Embarcadère ou point de départ"), embarcadere), champ(tr("Licence"), licence)),
     h("h3", null, tr("Règles")),

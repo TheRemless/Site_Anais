@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { PAYS, devisesProposees, localeDuPays, propositionsDuPays, montantDuContexte, nombreDuContexte, dateDuContexte, jourMoisDuContexte, LOCALES_PROPOSEES, exempleDeFormat, thaiUtile } from "../src/gestion/js/pays.mjs";
+import { PAYS, devisesProposees, localeDuPays, propositionsDuPays, montantDuContexte, nombreDuContexte, dateDuContexte, jourMoisDuContexte, LOCALES_PROPOSEES, exempleDeFormat, thaiUtile, lineUtile } from "../src/gestion/js/pays.mjs";
 import { PAYS as NUMEROS, contexteDe, formatNombre } from "../src/gestion/js/defauts-organisation.mjs";
 import { codesPays, AUTRE_PAYS } from "../src/gestion/js/essai-calc.mjs";
 import { departModele, MODELES } from "../src/gestion/js/modeles-metier.mjs";
@@ -52,7 +52,7 @@ test("V-04, M-15 : les montants et les dates suivent le pays", () => {
   assert.equal(ecrit("fr-FR", 130, "USD"), "130 USD", "un dollar garde son code");
   assert.equal(ecrit("fr-CH", 1234.5, "CHF"), "CHF 1'234.50");
   assert.equal(ecrit("fr-CH", 2700, "THB"), "THB 2'700");
-  for (const l of LOCALES_PROPOSEES) for (const n of [0, -0, 1, 999, 1000.5, 1234567.891, -42.1, null, "", "abc", Infinity]) assert.equal(nombreDuContexte(n, contexteDe({ locale: l })), formatNombre(n, contexteDe({ locale: l })).replace(/\u202f/g, "\u00a0"), `${l} ${n} : la règle des fonctions`);
+  for (const l of LOCALES_PROPOSEES) for (const n of [0, -0, 1, 999, 1000.5, 1234567.891, -42.1, null, "", "abc", Infinity]) assert.equal(nombreDuContexte(n, contexteDe({ locale: l })), formatNombre(n, contexteDe({ locale: l })).replace(/\u202f/g, "\u00a0").replace(/(\d)\.(?=\d{3})/g, "$1\u00a0"), `${l} ${n} : la règle des fonctions, sans le point des milliers`);
   const date = (l) => dateDuContexte("2026-12-02", contexteDe({ locale: l }));
   assert.deepEqual([date("fr-FR"), date("fr-CH"), date("de-DE"), date("en-US")], ["02/12/2026", "02/12/2026", "02.12.2026", "12/02/2026"]);
   assert.equal(jourMoisDuContexte("2026-12-02", contexteDe({ locale: "fr-CH" })), "02/12");
@@ -60,11 +60,24 @@ test("V-04, M-15 : les montants et les dates suivent le pays", () => {
   for (const l of LOCALES_PROPOSEES) assert.doesNotMatch(exempleDeFormat(l, "EUR"), / |25(69|70)|[฀-๿٠-٩]/, `${l} : ni espace fine, ni année bouddhique, ni chiffres d'un autre alphabet`);
 });
 
+test("R445-01 : aucun pays n'écrit un point pour les milliers, un document en anglais ne se lit jamais « trois dirhams vingt »", () => {
+  for (const p of ["MA", "DE", "AT", "NL", "GR", "HR", "BR", "ID", "VN", "ES", "IT", "PT", "FR", "BE"]) for (const n of [3200, 12345, 12345.6, 1234567]) {
+    const { locale, devise } = propositionsDuPays(p, "en");
+    const t = montantDuContexte(n, devise, contexteDe({ locale }));
+    assert.doesNotMatch(t, /[.,]\d{3}/, `${p} ${t}`);
+    assert.doesNotMatch(nombreDuContexte(n, contexteDe({ locale })), /[.,]\d{3}/, p);
+  }
+  assert.equal(ecrit("fr-MA", 3200, "MAD"), "3 200 MAD");
+  assert.equal(ecrit("de-AT", 3200.5, "EUR"), "€ 3 200,50");
+  assert.equal(ecrit("en-US", 3200, "USD"), "USD 3,200", "la virgule anglaise reste chez les anglophones");
+});
+
 test("V-11 : le thaï n'apparaît qu'en Thaïlande ou quand une personne travaille en thaï, avant et après la migration 237", () => {
   assert.equal(thaiUtile({ pays: "TH", profils: [{ langue: "fr" }] }), true);
   assert.equal(thaiUtile({ pays: "PT", profils: [{ langue: "en" }, { langue: null }] }), false, "avant la 237, aucun profil n'est en thaï");
   assert.equal(thaiUtile({ pays: "PT", profils: [{ langue: "en" }, { langue: "th" }] }), true);
   assert.equal(thaiUtile({ pays: "", profils: [null, undefined] }), false);
+  assert.deepEqual([lineUtile({ pays: "TH" }), lineUtile({ pays: "JP" }), lineUtile({ pays: "PT", profils: [{ langue: "en" }] })], [true, true, false], "R445-07");
   // L'organisation d'avant la migration 157 (colonne pas lue) garde son comportement : la Thaïlande.
   assert.equal(thaiUtile({ pays: contexteDe({ id: "x" }).pays }), true);
 });
@@ -140,6 +153,7 @@ test("M-17 : l'organisation d'origine garde son application, une autre a celle d
   const p = { application: { origine: "o1" } };
   assert.equal(identiteDe(p, "o1"), "origine");
   assert.equal(identiteDe(p, "o2"), "neutre");
+  assert.equal(identiteDe({ application: { origine: null } }, "o1"), "neutre", "R445-10 : origine vidée, plus aucune agence ne garde l'ancienne");
   for (const [r, o] of [[{}, "o1"], [null, "o1"], [p, null]]) assert.equal(identiteDe(r, o), null);
 });
 

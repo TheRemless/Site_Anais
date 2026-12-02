@@ -69,13 +69,20 @@ export function propositionsDuPays(pays, langue = "") {
 // dont une personne travaille en thaï (profils.langue « th », permise depuis la migration 237 ; avant elle, seul le pays compte).
 export const thaiUtile = ({ pays = "", profils = [] } = {}) => pays === "TH" || (profils || []).some((p) => p && p.langue === "th");
 
+// LINE, la messagerie de Thaïlande et du Japon : ni case ni champ ailleurs, sauf si une valeur est déjà là (R445-07).
+export const lineUtile = (o = {}) => thaiUtile(o) || o.pays === "JP";
+
 // ---- Écrire un montant ---------------------------------------------------------------------------------------------------------------
 // Une seule règle pour l'écran et les documents. L'euro et la livre ont leur signe ; toute autre devise garde son code (« USD 130 » : un « $ »
 // ne dit pas lequel à un voyageur). La place du signe, les milliers et la virgule viennent de la locale : « 3 200 € », « 18,50 € », « USD 130 ».
 // En Suisse, et pour les documents déjà émis sous ce format : le code puis l'apostrophe, « CHF 1'234.50 », lettre pour lettre.
 const suisse = (locale) => /-CH$/.test(locale);
 const SIGNES = new Set(["EUR", "GBP"]);
-const insecable = (t) => t.replace(/ /g, " "); // espace fine : absente des polices des documents, sa largeur varie d'un appareil à l'autre
+const insecable = (t) => t.replace(/\u202f/g, "\u00a0"); // espace fine : absente des polices des documents, sa largeur varie d'un appareil à l'autre
+// R445-01 : jamais un point pour les milliers. Les documents se lisent en anglais ou en français, par des voyageurs de partout : « 3.200 MAD »
+// s'y lit trois dirhams vingt. Neuf pays l'écrivent ainsi, l'Espagne et l'Italie à partir de 10 000. Une espace se lit pareil dans les deux
+// langues et reste permise partout (ISO 80000-1) : « 3 200 MAD », « 12 345,60 € ». La virgule des milliers reste dans les pays anglophones.
+const sansPoint = (parts) => insecable(parts.map((p) => (p.type === "group" && p.value === "." ? "\u00a0" : p.value)).join(""));
 // Un formateur Intl coûte cher à créer (dix mille lignes d'un import : cinq secondes) : un seul par locale et par nombre de décimales.
 const formateurs = new Map();
 const formateur = (locale, decimales, devise = "") => {
@@ -83,12 +90,12 @@ const formateur = (locale, decimales, devise = "") => {
   if (!formateurs.has(cle)) formateurs.set(cle, new Intl.NumberFormat(locale, { minimumFractionDigits: decimales, maximumFractionDigits: decimales, ...(devise ? { style: "currency", currency: devise, currencyDisplay: SIGNES.has(devise) ? "narrowSymbol" : "code" } : {}) }));
   return formateurs.get(cle);
 };
-// Comme formatNombre (defauts-organisation.mjs, copié côté fonctions), au caractère près : tests/gestion-l7-formats.test.js le compare.
+// Comme formatNombre (defauts-organisation.mjs, copié côté fonctions), sauf le point des milliers : tests/gestion-v0-premiere-facture.test.js le compare.
 export function nombreDuContexte(n, ctx) {
   if (n === null || n === undefined || n === "" || !Number.isFinite(Number(n))) return "";
   const v = Math.round(Number(n) * 100) / 100;
   const f = formateur(ctx.locale, Number.isInteger(v) ? 0 : 2);
-  if (!suisse(ctx.locale)) return insecable(f.format(v));
+  if (!suisse(ctx.locale)) return sansPoint(f.formatToParts(v));
   return f.formatToParts(v).map((p) => (p.type === "group" ? "'" : p.type === "decimal" ? "." : p.value)).join("");
 }
 // `apres` : la devise après le nombre sous ce même format (« 2'500 THB », Booking confirmation et phrases des conditions).
@@ -97,7 +104,7 @@ export function montantDuContexte(n, devise, ctx, { apres = false } = {}) {
   const code = String(devise || "").trim().toUpperCase();
   if (suisse(ctx.locale)) return apres ? `${nombreDuContexte(v, ctx)} ${devise || ""}`.trim() : `${devise || ""} ${nombreDuContexte(v, ctx)}`;
   if (!/^[A-Z]{3}$/.test(code)) return [devise, nombreDuContexte(v, ctx)].filter(Boolean).join(" ");
-  return insecable(formateur(ctx.locale, Number.isInteger(v) ? 0 : 2, code).format(v));
+  return sansPoint(formateur(ctx.locale, Number.isInteger(v) ? 0 : 2, code).formatToParts(v));
 }
 
 // ---- Écrire une date -----------------------------------------------------------------------------------------------------------------

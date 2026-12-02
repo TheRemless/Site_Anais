@@ -22,6 +22,13 @@ export const EN_V0 = {
   "Utilisés seulement quand vous affichez un équivalent dans une autre devise sur un document. À mettre à jour de temps en temps.": "Only used when you show an equivalent in another currency on a document. Update them from time to time.",
   "Factures de commission adressées à un partenaire, pour votre comptable. Éteintes au départ et absentes du menu : ouvrez l'écran pour les allumer si vous en avez besoin.": "Commission invoices to a partner, for your accountant. Off at the start and not in the menu: open the screen to turn them on if you need them.",
   "Initiales, date et destination (ex. LD20261009 Islande)": "Initials, date and destination (e.g. LD20261009 Iceland)",
+  "Imprimé sur les fiches de salaire, et sur les devis et factures si la case ci-dessous est cochée.": "Printed on salary slips, and on quotes and invoices if the box below is ticked.",
+  "Un numéro par ligne. Cochez WhatsApp pour le bouton WhatsApp de la fiche.": "One number per line. Tick WhatsApp for the WhatsApp button on the record.",
+  "{n} tarif sans unité porte le nom d'un groupe ou d'un privé ({exemple}). Son prix est": "{n} rate without a unit is named as a group or private service ({exemple}). Its price is",
+  "{n} tarifs sans unité portent le nom d'un groupe ou d'un privé ({exemple}…). Leur prix est": "{n} rates without a unit are named as group or private services ({exemple}…). Their price is",
+  "Par groupe, le prix compte une seule fois. Regardez ces lignes dans le tableau avant d'importer.": "Per group, the price counts once. Check these lines in the table before importing.",
+  "Tarifs sans unité": "Rates without a unit",
+  "Leur prix compte une seule fois, même pour quatre personnes. Ouvrez le tarif et choisissez « par personne », « par groupe » ou une autre unité.": "Their price counts once, even for four people. Open the rate and choose “per person”, “per group” or another unit.",
   "unité": "unit",
   "1 {devise} en {autre}": "1 {devise} in {autre}",
 };

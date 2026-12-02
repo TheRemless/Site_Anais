@@ -4,7 +4,7 @@ import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./mod
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
-import { thaiUtile } from "./pays.mjs";
+import { thaiUtile, lineUtile } from "./pays.mjs";
 import { suivreIdentite } from "./identite.mjs";
 import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
@@ -673,7 +673,9 @@ async function modifierOrganisationBrut(patch) {
 export const modifierOrganisation = (...a) => ecrire(() => modifierOrganisationBrut(...a));
 
 // Cette organisation a-t-elle l'usage du thaï (V-11, pays.mjs) ? Sinon aucun texte, champ ni réglage thaï ne s'affiche.
-export const thaiPresent = () => thaiUtile({ pays: contexteDe(organisation()).pays, profils: [etat.moi, ...((etat.brut && etat.brut.profils) || [])] });
+const usages = () => ({ pays: contexteDe(organisation()).pays, profils: [etat.moi, ...((etat.brut && etat.brut.profils) || [])] });
+export const thaiPresent = () => thaiUtile(usages());
+export const linePresent = () => lineUtile(usages());
 
 // Organisation de l'entreprise ouverte (celle de la personne connectée à défaut) : choisit les exemples de Lanta ou neutres (exemples.mjs).
 export const organisationActiveId = () => (etat.brut && (entiteActive() || {}).organisation_id) || (organisation() || {}).id || null;

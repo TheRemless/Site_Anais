@@ -75,5 +75,9 @@ ok(!(await sous("anon", "", "select valeur from plateforme_reglages")).ok, "pas 
 ok(!(await sous("authenticated", admin, "update plateforme_reglages set valeur = '{}' where cle = 'application'")).ok, "personne ne l'écrit par l'API");
 ok((await sous("authenticated", editeur, "select regler_plateforme('application', '{\"lien\":\"https://x.test\"}'::jsonb)")).code === "22023", "regler_plateforme ne touche toujours que contact_options");
 
+await db.query(`update plateforme_reglages set valeur = '{"origine": null}'::jsonb where cle = 'application'`);
+await db.exec(lire(M));
+ok((await un("select valeur -> 'origine' = 'null'::jsonb as vide from plateforme_reglages where cle = 'application'")).vide, "une origine vidée exprès le reste quand la migration est rejouée");
+
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

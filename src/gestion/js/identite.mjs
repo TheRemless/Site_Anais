@@ -10,8 +10,9 @@ const JOUR = 24 * 3600 * 1000;
 
 // Pure : ce que dit la plateforme pour cette organisation. null : elle ne dit rien.
 export const identiteDe = (reglagesPlateforme, organisationId) => {
-  const origine = reglagesPlateforme && reglagesPlateforme.application && reglagesPlateforme.application.origine;
-  return origine && organisationId ? (origine === organisationId ? "origine" : "neutre") : null;
+  const application = reglagesPlateforme && reglagesPlateforme.application;
+  if (!application || !("origine" in application) || !organisationId) return null;
+  return application.origine === organisationId ? "origine" : "neutre"; // origine null : plus aucune agence ne garde l'ancienne application
 };
 
 async function noter(identite) {

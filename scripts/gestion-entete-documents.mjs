@@ -15,12 +15,16 @@ const LOGOS = {
   carre: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="#2f4858"/></svg>')}`,
   large: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="180"><rect width="900" height="180" fill="#2f4858"/></svg>')}`,
 };
+const TITRE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="80"><rect width="600" height="80" fill="#222"/></svg>')}`;
 export const COMBINAISONS = [];
 for (const entete of ["classique", "centre"]) for (const n of [1, 2, 3, 4, 5]) for (const mentions of [0, 1, 2, 3]) {
   const i = COMBINAISONS.length;
   const long = i % 3 === 1;
   COMBINAISONS.push({ entete, adresse: ADRESSE.slice(0, n - 1).concat(ADRESSE[4]).slice(0, n).join("\n"), telephone: mentions > 0 ? "+33 5 00 00 00 00" : "", licence: mentions > 1 ? "IM000000001" : "", fiscal: mentions > 2 ? "FR00 000 000 000" : "", sousTitre: i % 4 === 3 ? "Une marque de Voyages Exemple Co., Ltd." : "", logo: ["absent", "carre", "large"][i % 3], nom: long ? "Compagnie des Voyages et Excursions de la Grande Baie des Essais" : "Cap Exemple", clientLong: i % 2 === 1, langue: i % 5 === 0 ? "en" : "" });
 }
+
+// Les mêmes logos avec le titre du document en image (relecture de la PR 445, R445-06).
+for (const entete of ["classique", "centre"]) for (const logo of Object.keys(LOGOS)) COMBINAISONS.push({ ...COMBINAISONS[7], entete, logo, nom: "Cap Exemple", sousTitre: "", titre: TITRE });
 
 async function rendre(liste) {
   const { renderDocument } = await import("/gestion/js/document.mjs");
@@ -31,7 +35,7 @@ async function rendre(liste) {
   for (const x of liste.combinaisons) {
     const r = completerReglages(reglagesModele("travel_planner", { nom: x.nom, devise: "EUR", langue: "fr" }));
     Object.assign(r.emetteur, { nom: x.nom, adresse: x.adresse, telephone: x.telephone, licence: x.licence, numero_fiscal: x.fiscal, sous_titre: x.sousTitre, contact: "Alex Exemple\ncontact@example.com" });
-    Object.assign(r.apparence, { entete: x.entete, logo: liste.logos[x.logo] });
+    Object.assign(r.apparence, { entete: x.entete, logo: liste.logos[x.logo], ...(x.titre ? { titre_image: x.titre, type_images: { facture: x.titre, devis: x.titre } } : {}) });
     const client = x.clientLong ? { civilite: "Monsieur", prenom: "Jean-Christophe", nom: "Exemple-Delamontagne", adresse: "Résidence des Exemples, bâtiment C\n128 bis avenue du Général-Modèle prolongée\nLieu-dit Les Essais\n00000 Villeneuve-des-Essais\nBelgique", telephone: "+32 400 00 00 00" } : { civilite: "Madame", prenom: "Julie", nom: "Exemple", adresse: "", telephone: "+33 6 00 00 00 00" };
     racine.append(renderDocument({ type: "facture", dossier: { ref: "2026-0001" }, client, reglages: r, recu: 960, doc: { type: "facture", date_emission: "2026-12-02", contenu: { bandeau: "PORTUGAL - DU 10 AU 20 MARS 2027", colonnes: "total", pied: "qr", variante: "facture", langue: x.langue, equivalents: { actif: false }, prestataire: x.clientLong ? "Rio Exemple" : "", lignes: [{ id: "l", kind: "ligne", libelle: "Circuit de dix jours, deux personnes", montant: 3200 }] } } }));
   }
