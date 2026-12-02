@@ -139,7 +139,8 @@ ok(r.ok && r2.ok, `virement reçu par erreur puis renvoyé : « erreur » dans l
 // ---- Remboursement fait à un client : plafond, autre organisation -------------------------------------------------------------------
 const PREM = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-20', -250, 'virement') returning id", [AUTRE, dos])).id;
 r = await essaie(comptable, "select banque_classer($1, $2)", [RCL, [{ cible: "rembourse_client", cible_id: PREM, montant: 300 }]]);
-ok(!r.ok && /tout son montant/.test(r.err), "un remboursement client ne dépasse pas le remboursement noté (250)");
+// Migration 217, point 4 : le message dit ce qui se passe quand rien n'est encore rapproché de la fiche.
+ok(!r.ok && /Ce montant dépasse celui de la fiche/.test(r.err), `un remboursement client ne dépasse pas le remboursement noté (250) ${r.err || ""}`);
 r = await essaie(comptable, "select banque_classer($1, $2)", [RCL, [{ cible: "rembourse_client", cible_id: PREM, montant: 250 }, { cible: "autre", montant: 50 }]]);
 ok(r.ok, `remboursement client de 250 + 50 autre ${r.err || ""}`);
 const PPOS = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-20', 300, 'virement') returning id", [AUTRE, dos])).id;
