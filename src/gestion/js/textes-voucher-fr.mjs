@@ -128,7 +128,7 @@ export const TEXTES_FR = {
   b_paiement_paye: "Votre transfert est payé en totalité. Rien à régler au chauffeur.",
   b_attente: "Votre chauffeur vous attendra au point de rendez-vous.",
   b_changement: "Si votre programme change, merci de nous prévenir dès que possible.",
-  b_merci: "Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination, en sécurité et confortablement. 🚐✨",
+  b_merci: "Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination.",
   b_salutation: "Cordialement,",
   b_signature: "L'équipe {ENTREPRISE}",
   m_paiement: "Le paiement se fait en espèces, directement auprès du chauffeur.",

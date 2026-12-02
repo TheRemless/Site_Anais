@@ -159,6 +159,12 @@ export function textesPerimes(x, regl = reglages()) {
   return L.clesDifferentes(src.textes, actuels);
 }
 
+// Un voucher parti dont les textes figés ont été retirés (« Renvoyer avec les textes à jour ») : le prochain renvoi doit les figer de nouveau, même noté le même jour.
+export const textesAFiger = (r) => {
+  const f = r && r.details && r.details.voucher_fige;
+  return !!(f && f.valeurs && f.valeurs.langue && !f.valeurs.textes);
+};
+
 // La trace à poser sur la réservation quand son voucher part (premier envoi ou renvoi) : `x` vient de vouchersDuDossier.
 export function figerVoucher(x, date = aujourdhui()) {
   const r = etat.db.reservations.find((y) => y.id === x.reservation.id) || x.reservation;

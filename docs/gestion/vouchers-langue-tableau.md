@@ -155,7 +155,7 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | b_paiement_paye | Your transfer is fully paid: nothing to pay to the driver. | Votre transfert est payé en totalité. Rien à régler au chauffeur. |
 | b_attente | Your driver will be waiting for you at the meeting point. | Votre chauffeur vous attendra au point de rendez-vous. |
 | b_changement | If your plan changes, please let us know as soon as possible. | Si votre programme change, merci de nous prévenir dès que possible. |
-| b_merci | Thank you for choosing {ENTREPRISE}, we look forward to driving you to your destination! | Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination, en sécurité et confortablement. 🚐✨ |
+| b_merci | Thank you for choosing {ENTREPRISE}, we look forward to driving you to your destination! | Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination. |
 | b_salutation | Kind regards, | Cordialement, |
 | b_signature | {ENTREPRISE} Team | L'équipe {ENTREPRISE} |
 | m_paiement | Payment will be collected in cash directly by the driver. | Le paiement se fait en espèces, directement auprès du chauffeur. |

@@ -500,5 +500,23 @@ test("retouches du français validées : « Voici votre voucher », « Voici vot
   assert.match(TABLES.fr.message_booking, /Voici votre confirmation\. Montrez-la/);
   assert.ok(!/pièce jointe/.test(TABLES.fr.message_voucher + TABLES.fr.message_booking));
   assert.equal(TABLES.fr.bs_paiement, "Le transfert se règle en espèces directement à votre chauffeur, à l'arrivée ou à la prise en charge.");
-  assert.equal(TABLES.fr.b_merci, "Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination, en sécurité et confortablement. 🚐✨");
+  assert.equal(TABLES.fr.b_merci, "Merci d'avoir choisi {ENTREPRISE}. Nous serons ravis de vous conduire à destination.", "R447-22 : la phrase de Zwald (« en sécurité et confortablement ») se saisit dans ses réglages, elle n'est pas promise à toutes les agences");
+  assert.ok(!/sécurité|confortablement/.test(TABLES.fr.b_merci));
+});
+
+test("R447-23 et R447-24 : le renvoi du même jour refige les textes retirés, et le bandeau suit la langue", async () => {
+  const { textesAFiger } = await import("../src/gestion/js/views/voucher.mjs");
+  const { envoiANoter } = await import("../src/gestion/js/envoi-voucher-calc.mjs");
+  const fige = (valeurs) => ({ details: { voucher_fige: { le: "2026-12-02", valeurs } } });
+  assert.equal(textesAFiger(fige({ langue: "fr" })), true, "langue gardée, textes retirés");
+  assert.equal(textesAFiger(fige({ langue: "fr", textes: { a: "b" } })), false, "textes encore figés");
+  assert.equal(textesAFiger(fige({})), false, "voucher parti avant le lot : rien à refiger");
+  assert.equal(textesAFiger({ details: {} }), false);
+  // Sans le drapeau, un renvoi noté le même jour ne note rien ; avec lui, il note et refige.
+  const envois = { client: "2026-12-02" };
+  assert.equal(envoiANoter({ pour: "client", issue: "manuel", envois, date: "2026-12-02", modifie: false }), null);
+  assert.equal(envoiANoter({ pour: "client", issue: "manuel", envois, date: "2026-12-02", modifie: textesAFiger(fige({ langue: "fr" })) }), "client");
+  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  assert.match(src, /\.modifie \|\| textesAFiger\(courante\)/, "noter() tient compte des textes retirés");
+  assert.match(src, /majLangue\(\);\n    \/\/ Le bandeau[^\n]*\n    confirmerTextes = false;\n    majTextes\(\);/, "le bandeau se met à jour au changement de langue");
 });

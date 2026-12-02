@@ -12,7 +12,7 @@ import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { envoiANoter } from "../envoi-voucher-calc.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
-import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, etatConsigne, textesPerimes } from "./voucher.mjs";
+import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, etatConsigne, textesPerimes, textesAFiger } from "./voucher.mjs";
 import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
@@ -273,7 +273,8 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
     let n = 0;
     for (const y of reservations) {
       const courante = etat.db.reservations.find((z) => z.id === y.id) || y;
-      const modifie = !!((vouchersDuDossier(courante.dossier_id).find((v) => v.reservation.id === courante.id) || {}).envoi || {}).modifie;
+      // Textes figés retirés par « Renvoyer avec les textes à jour » : le renvoi du même jour les fige de nouveau (R447-23).
+      const modifie = !!((vouchersDuDossier(courante.dossier_id).find((v) => v.reservation.id === courante.id) || {}).envoi || {}).modifie || textesAFiger(courante);
       const cible = envoiANoter({ pour, issue, envois: courante.details && courante.details.envois, date, modifie });
       if (!cible) continue;
       if (!(await noterEnvoi(courante, cible, date))) break;
@@ -513,6 +514,9 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
       fabriquer();
     }
     majLangue();
+    // Le bandeau « Renvoyer avec les textes à jour » suit la langue d'aujourd'hui : il disparaît quand rien n'est périmé dans l'autre langue (R447-24).
+    confirmerTextes = false;
+    majTextes();
     choixLangue.disabled = !peut("dossiers.ecrire");
   });
   majLangue();
