@@ -1,0 +1,199 @@
+// Prouve la migration 249 (durées de conservation, purge éteinte par défaut, demande de fermeture, export chez l'agence, effacement d'une organisation par l'éditeur)
+// sur Postgres en mémoire (PGlite), jamais sur une vraie base. Trois agences inventées (semis-organisations.mjs) ; l'agence C est celle de l'éditeur.
+//   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
+//   cp <repo>/docs/gestion/verif-depart.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-depart.mjs
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+const W = process.env.GESTION_SQL || "./";
+const { filtres, lireStructure, exporterOrganisation, copiePourLeClient, TABLES_JAMAIS_REMISES } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
+const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
+const { q, base, copier, photo, PREFIXE, uid, O, semer, sous, viderFichiers, empreinte } = await preparer(PGlite, W);
+let echecs = 0;
+const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); return c; };
+const appel = async (db, qui, sql, p = []) => { const r = await sous(db, qui, `select ${sql} b`, p); return r.ok ? r.rows[0].b : { erreur: r.err, code: r.code }; };
+const memes = (a, b, sauf = []) => Object.keys(a).filter((t) => !sauf.includes(t) && JSON.stringify(a[t]) !== JSON.stringify(b[t] || []));
+
+const { db: origine } = await base();
+const { idDe } = await semer(origine);
+await origine.exec(`set session_replication_role = replica; update profils set plateforme = true where user_id = '${O.C.admin}'; update organisations set created_at = '2020-01-01' where id = '${O.C.org}'; set session_replication_role = origin;`);
+
+console.log("== Éteinte par défaut : une agence existante ne perd rien ==");
+{
+  const db = await copier(origine);
+  const avant = await photo(db);
+  const r = (await q(db, "select purger_conservation() r"))[0].r;
+  ok(JSON.stringify(r) === "{}" && !memes(avant, await photo(db)).length, "la purge planifiée tourne sans rien allumé : aucune ligne d'aucune table ne change");
+  const l = await appel(db, O.A.admin, "conservation_lire()");
+  ok(l.active === false && l.dernier_passage === null && l.familles.length === 7 && !memes(avant, await photo(db)).length, "lire les durées et les comptes n'écrit rien");
+  ok(l.familles.every((f) => f.jours === f.defaut && !f.propre && f.jours >= f.mini && f.jours <= f.maxi), `défauts : ${l.familles.map((f) => `${f.famille} ${f.jours}`).join(", ")}`);
+  // Les lignes semées datent de mars 2026 : les comptes à blanc les voient.
+  const n = Object.fromEntries(l.familles.map((f) => [f.famille, f.a_purger]));
+  ok(n.whatsapp_medias === 2 && Object.keys(n).length === 7, `compte à blanc : ${JSON.stringify(n)}`);
+
+  console.log("== Réglage ==");
+  for (const [nom, qui] of [["un employé", O.A.employe], ["un visiteur", null]]) ok((await appel(db, qui, "conservation_lire()")).code === "42501" && (await appel(db, qui, "conservation_regler('{}', true)")).code === "42501", `${nom} : ni lecture ni réglage`);
+  ok((await appel(db, O.A.admin, `conservation_regler('{"journal": 5}')`)).code === "22023" && (await appel(db, O.A.admin, `conservation_regler('{"corbeille": 365}')`)).code === "22023" && (await appel(db, O.A.admin, `conservation_regler('{"journal": "30 days"}')`)).code === "22023" && (await appel(db, O.A.admin, `conservation_regler('{"clients": 30}')`)).code === "22023", "durée hors limites, texte ou famille inconnue : refusés");
+  ok((await appel(db, O.A.admin, `conservation_regler('{"journal": 400}', null, true)`)).code === "42501", "le défaut commun n'est pas à une agence");
+  const g = await appel(db, O.A.admin, `conservation_regler('{"journal": 400}')`);
+  ok(g.active === false && g.familles.find((f) => f.famille === "journal").jours === 400 && (await appel(db, O.B.admin, "conservation_lire()")).familles.find((f) => f.famille === "journal").jours === 1095, "changer une durée n'allume rien et ne touche pas une autre agence");
+  await appel(db, O.C.admin, `conservation_regler('{"journal": 800, "fermeture": 45}', null, true)`);
+  ok((await appel(db, O.B.admin, "conservation_lire()")).familles.find((f) => f.famille === "journal").jours === 800 && (await appel(db, O.A.admin, "conservation_lire()")).familles.find((f) => f.famille === "journal").jours === 400, "le défaut de la plateforme vaut pour qui n'a rien réglé, pas pour les autres");
+  ok((await appel(db, O.A.admin, `conservation_regler('{"journal": null}')`)).familles.find((f) => f.famille === "journal").jours === 800, "rendre le défaut");
+  ok((await q(db, "select 1 from journal where table_name = 'conservation' and organisation_id = $1", [O.A.org])).length === 2, "chaque réglage est au journal de l'organisation");
+}
+
+console.log("== Allumée : la purge fait ce que le compte à blanc disait, dans cette agence seule ==");
+{
+  const db = await copier(origine);
+  // Une demande ancienne convertie, une récente, un événement encore à traiter, un journal vieux de quatre ans.
+  await db.exec(`set session_replication_role = replica;
+    update demandes_site set created_at = now() - interval '400 days', traitee_le = now() - interval '399 days';
+    insert into demandes_site (id, entite_id, marque, produit_id, devise, statut, dossier_id, created_at) values ('${uid("A", 8001)}', '${O.A.e1}', 'secret', 'tour', 'EUR', 'confirmee', '${idDe("dossiers", "A", 1)}', now() - interval '900 days'), ('${uid("A", 8002)}', '${O.A.e1}', 'secret', 'tour', 'EUR', 'nouvelle', null, now() - interval '10 days');
+    insert into whatsapp_evenements (id, type, organisation_id, brut, recu_le) values ('a-traiter', 'message.received', '${O.A.org}', '{}', now() - interval '60 days');
+    update whatsapp_evenements set recu_le = now() - interval '40 days' where traite_le is not null;
+    update corbeille set supprime_le = now() - interval '100 days';
+    insert into journal (entite_id, table_name, action, cible, created_at) select '${O.A.e1}', 'dossiers', 'update', 'vieux', now() - interval '4 years' from generate_series(1, 3);
+    insert into journal (entite_id, table_name, action, cible, created_at) values ('${O.B.e1}', 'dossiers', 'update', 'vieux', now() - interval '4 years');
+    update notifications set cree_le = now() - interval '100 days' where id = '${idDe("notifications", "A", 0)}'; update notifications set cree_le = now() where id = '${idDe("notifications", "A", 1)}';
+    set session_replication_role = origin;`);
+  const l = await appel(db, O.A.admin, "conservation_regler('{}', true)");
+  const prevu = Object.fromEntries(l.familles.map((f) => [f.famille, f.a_purger]));
+  ok(l.active && prevu.journal === 3 && prevu.demandes_site === 2 && prevu.corbeille === 2 && prevu.notifications === 1 && prevu.whatsapp_medias === 2 && prevu.whatsapp_evenements === 2, `compte à blanc : ${JSON.stringify(prevu)}`);
+  const avant = await photo(db);
+  const r = (await q(db, "select purger_conservation() r"))[0].r;
+  ok(Object.keys(r).join() === O.A.org && Object.keys(prevu).every((k) => r[O.A.org][k] === prevu[k]), `la purge fait exactement ces comptes (${JSON.stringify(r[O.A.org])})`);
+  const apres = await photo(db);
+  const autres = (p) => Object.fromEntries(Object.entries(p).map(([t, x]) => [t, x.filter((y) => y.includes(PREFIXE.B) || y.includes(PREFIXE.C))]));
+  ok(!memes(autres(avant), autres(apres)).length, `les agences B et C, purge éteinte, sont identiques ligne pour ligne${memes(autres(avant), autres(apres)).join(", ")}`);
+  ok((await q(db, "select 1 from demandes_site where id = any ($1::uuid[])", [`{${uid("A", 8001)},${uid("A", 8002)}}`])).length === 2 && (await q(db, "select 1 from whatsapp_evenements where id = 'a-traiter'")).length === 1, "une demande devenue dossier, une demande récente et un événement à traiter restent");
+  const m = (await q(db, "select medias from whatsapp_messages where id = $1", [idDe("whatsapp_messages", "A", 0)]))[0].medias;
+  ok(m[0].statut === "efface" && m[0].chemin === null && (await q(db, "select 1 from fichiers_a_effacer where organisation_id = $1 and seau = 'whatsapp'", [O.A.org])).length === 2, "les médias anciens : le message reste, le fichier entre dans la file");
+  ok((await appel(db, O.A.admin, "conservation_lire()")).familles.every((f) => f.a_purger === 0), "après la purge, le compte à blanc est à zéro");
+  const t = await photo(db); await q(db, "select purger_conservation()");
+  ok(!memes(t, await photo(db), ["conservation_etat"]).length, "un second passage ne trouve plus rien et n'écrit rien au journal");
+  ok((await appel(db, O.A.admin, "conservation_regler('{}', false)")).active === false && JSON.stringify((await q(db, "select purger_conservation() r"))[0].r) === "{}", "éteinte, elle ne tourne plus");
+  const e = await copier(db);
+  await e.exec(`update conservation_etat set active = true; alter table notifications add column bloque int; create function casse() returns trigger language plpgsql as $$ begin raise exception 'bloqué'; end $$; create trigger casse before delete on notifications for each row execute function casse(); insert into conservation_etat (organisation_id, active) values ('${O.B.org}', true); update notifications set cree_le = now() - interval '100 days' where organisation_id = '${O.A.org}'; update notifications set cree_le = now() where organisation_id = '${O.B.org}'`);
+  const rr = (await q(e, "select purger_conservation() r"))[0].r;
+  ok(!(O.A.org in rr) && O.B.org in rr && (await q(e, "select dernier_bilan from conservation_etat where organisation_id = $1", [O.A.org]))[0].dernier_bilan.erreur === "P0001", "l'échec d'une agence n'arrête pas la suivante et se lit à l'écran");
+}
+
+console.log("== Demander la fermeture, l'annuler ==");
+const depart = await copier(origine);
+{
+  ok((await appel(depart, O.A.employe, "demander_fermeture('Agence A')")).code === "42501" && (await appel(depart, O.A.admin, "demander_fermeture('Agence')")).code === "42501", "un employé, ou un nom mal tapé : refusé");
+  ok(/ne se ferme pas/.test((await appel(depart, O.C.admin, "demander_fermeture('Agence C')")).erreur), "l'organisation éditrice ne se ferme pas");
+  const f = await appel(depart, O.A.admin, "demander_fermeture(' agence a ')");
+  const jours = (new Date(f.demande.effacable_le) - new Date(f.demande.demandee_le)) / 864e5;
+  ok(Math.abs(jours - 30) < 0.1 && (await appel(depart, O.A.admin, "fermeture_en_cours($1)", [O.A.org])) !== null && (await appel(depart, O.B.admin, "fermeture_en_cours($1)", [O.A.org])) === null, "la demande est datée, effaçable trente jours plus tard, invisible d'une autre agence");
+  const encore = await appel(depart, O.A.admin2, "demander_fermeture('Agence A')");
+  ok(encore.demande.effacable_le === f.demande.effacable_le, "une seconde demande ne repousse ni n'avance la date");
+  ok((await q(depart, "select user_id from notifications where donnees->>'evenement' = 'fermeture'")).map((x) => x.user_id).sort().join() === [O.A.admin2, O.C.admin].sort().join(), "l'autre administratrice et l'éditeur sont prévenus");
+  ok((await q(depart, "select statut from organisations where id = $1", [O.A.org]))[0].statut === (await q(origine, "select statut from organisations where id = $1", [O.A.org]))[0].statut && !(await sous(depart, O.A.employe, "insert into clients (entite_id, nom) values ($1, 'Pendant la rétractation')", [O.A.e1])).err, "le statut de l'organisation ne bouge pas, l'agence travaille normalement");
+  ok((await appel(depart, O.C.admin, "fermeture_etat()")).demandes[0].nom === "Agence A" && (await appel(depart, O.A.admin, "fermeture_etat()")).demandes.length === 0, "l'éditeur voit la liste des demandes, l'agence seulement la sienne");
+  ok((await appel(depart, O.B.admin, "annuler_fermeture($1)", [O.A.org])).code === "42501" && (await appel(depart, O.A.admin2, "annuler_fermeture()")).demande === null && (await appel(depart, O.A.admin, "fermeture_en_cours($1)", [O.A.org])) === null, "une autre agence ne peut pas l'annuler, une administratrice de l'agence si");
+  ok((await appel(depart, O.A.admin, "demander_fermeture('Agence A')")).demande !== null, "elle peut être redemandée");
+}
+
+console.log("== L'export dans le navigateur est celui de la ligne de commande ==");
+{
+  const t = await appel(origine, O.A.admin, "export_tables()");
+  const cli = copiePourLeClient(await exporterOrganisation((sql) => q(origine, sql), O.A.org));
+  const attendues = Object.entries(cli.tables).filter(([n]) => n.startsWith("public.")).map(([n, l]) => [n.slice(7), l]);
+  const ecarts = [];
+  const norme = (l) => JSON.stringify(l.map((x) => JSON.stringify(x, Object.keys(x).sort())).sort());
+  for (const [n, l] of attendues) {
+    const annonce = t.tables.find((x) => x.table === n);
+    if (!annonce) { ecarts.push(`${n} absente`); continue; }
+    const lues = [];
+    for (let d = 0; d < annonce.lignes; d += 1) lues.push(...(await appel(origine, O.A.admin, "export_page($1, $2, 1)", [n, d])));
+    if (norme(lues) !== norme(l)) ecarts.push(`${n} : ${lues.length} ligne(s) au lieu de ${l.length}`);
+  }
+  for (const x of t.tables) if (!attendues.some(([n]) => n === x.table)) ecarts.push(`${x.table} en trop`);
+  ok(!ecarts.length, `mêmes ${attendues.length} tables, mêmes lignes, page par page${ecarts.length ? ` : ${ecarts.join(" ; ")}` : ""}`);
+  ok(TABLES_JAMAIS_REMISES.filter((x) => x.startsWith("public.")).every((x) => !t.tables.some((y) => `public.${y.table}` === x)), "comptes, clés, coûts et empreintes ne sortent pas");
+  ok(t.fichiers.length === cli.fichiers.filter((f) => f.dossier !== "whatsapp-sortant").length && t.fichiers.every((f) => f.chemin.startsWith(PREFIXE.A)), `les ${t.fichiers.length} fichiers de l'agence sont listés, aucun d'une autre`);
+  // Chaque fichier annoncé se télécharge bien par les droits de l'administration.
+  const lus = (await sous(origine, O.A.admin, "select name from storage.objects", [], { operation: "storage.object.get_authenticated" })).rows.map((x) => x.name);
+  const illisibles = t.fichiers.filter((f) => !lus.includes(f.chemin) && !f.chemin.includes("oublie-"));
+  ok(!illisibles.length, `l'administration lit chaque fichier annoncé (un fichier sans ligne, « oublié », est listé comme manquant)${illisibles.map((x) => x.chemin).join(", ")}`);
+  for (const [nom, qui] of [["un employé", O.A.employe], ["une autre agence", O.B.admin], ["un visiteur", null]]) ok((await appel(origine, qui, "export_page('clients', 0, 10, $1)", [O.A.org])).code === "42501" && (await appel(origine, qui, "export_tables($1)", [O.A.org])).code === "42501", `${nom} : refusé`);
+  ok((await appel(origine, O.A.admin, "export_page('assistant_journal')")).code === "42501" && (await appel(origine, O.A.admin, "export_page('sauvegarde_suivi')")).code === "42501" && (await appel(origine, O.A.admin, `export_page('clients x; drop table clients; --')`)).code === "42501", "table exclue, table de la plateforme ou texte piégé : refusés");
+}
+
+console.log("== Effacer l'organisation : l'éditeur seul, après la rétractation, à blanc d'abord ==");
+{
+  const db = depart;
+  const avant = await photo(db);
+  const eff = (qui, org, nom = null, essai = true, jeton = null) => appel(db, qui, "effacer_organisation($1, $2, $3, $4)", [org, nom, essai, jeton]);
+  for (const [nom, qui] of [["l'administration de l'agence", O.A.admin], ["celle d'une autre", O.B.admin], ["un employé", O.A.employe], ["un visiteur", null]]) ok((await eff(qui, O.A.org)).code === "42501", `${nom} : refusée`);
+  ok((await eff(O.C.admin, O.C.org)).refus === "editrice" && (await eff(O.C.admin, O.B.org)).refus === "sans_demande" && (await eff(O.C.admin, uid("B", 99999))).refus === "introuvable", "l'organisation éditrice, une agence qui n'a rien demandé, une agence inconnue : refusées");
+  ok(!memes(avant, await photo(db)).length, "aucun de ces refus n'a effacé une ligne (défaut du 02.12.2026 : l'agence sans demande partait, puis le refus s'affichait)");
+  const essai = await eff(O.C.admin, O.A.org);
+  ok(essai.essai && essai.possible === false && essai.efface.clients === 3 && essai.fichiers === 12 && !memes(avant, await photo(db)).length, `à blanc pendant la rétractation : ${Object.keys(essai.efface || {}).length} familles, ${essai.fichiers} fichiers, rien d'écrit${essai.erreur || ""}`);
+  ok((await eff(O.C.admin, O.A.org, "Agence A", false, essai.jeton)).refus === "delai", "effacer pendant la rétractation : refusé");
+  await db.exec(`update fermetures_organisation set effacable_le = now() - interval '1 hour' where organisation_id = '${O.A.org}'`);
+  const pret = await eff(O.C.admin, O.A.org);
+  const avantRefus = await photo(db);
+  ok((await eff(O.C.admin, O.A.org, "Agence B", false, pret.jeton)).refus === "nom" && (await eff(O.C.admin, O.A.org, "Agence A", false, "x")).refus === "perime", "un nom mal tapé ou un aperçu périmé : refusés");
+  ok(!memes(avantRefus, await photo(db)).length && (await q(db, "select 1 from organisations")).length === 3, "et rien n'a bougé, les trois agences sont là");
+  const avantVrai = await photo(db);
+  const sauvegarde = await db.dumpDataDir();
+  // Le coffre et le compte de l'agence partent aussi, ceux de B restent.
+  const fait = await eff(O.C.admin, O.A.org, "agence a", false, pret.jeton);
+  ok(fait.recu && JSON.stringify(fait.efface) === JSON.stringify(pret.efface), `effacée, exactement comme annoncé${fait.recu ? "" : ` : ${JSON.stringify(fait)}`}`);
+  const apres = await photo(db);
+  // demandes_essai est à la plateforme : une demande d'essai n'est à aucune agence.
+  const SAUF = ["effacements", "fichiers_a_effacer", "storage.objects", "demandes_essai"], MARQUE = `${PREFIXE.A}-0000-4000`;
+  const restes = Object.entries(apres).filter(([t, l]) => !SAUF.includes(t) && l.some((x) => x.includes(MARQUE))).map(([t, l]) => `${t} (${l.find((x) => x.includes(MARQUE)).slice(0, 200)})`);
+  ok(!restes.length, `plus une ligne de l'agence A dans ${Object.keys(apres).length} tables, comptes de connexion compris${restes.length ? ` ; RESTE ${restes.join(" ; ")}` : ""}`);
+  const { colonnes } = await lireStructure((sql) => q(db, sql));
+  const { retenus } = filtres(colonnes, O.A.org);
+  let n = 0; for (const [t, f] of Object.entries(retenus)) if (!["storage.objects", "public.effacements", "public.fichiers_a_effacer"].includes(t)) n += Number((await q(db, `select count(*) n from ${t} where ${f}`))[0].n);
+  ok(n === 0, "l'export en ligne de commande n'y trouve plus rien non plus");
+  // L'alerte de fermeture a créé des envois vers l'éditeur : ils sont à une notification de A, et partent avec elle.
+  const deA = new Set(avantVrai.notifications.filter((x) => x.includes(O.A.org)).map((x) => JSON.parse(x).id));
+  const sansA = (p) => Object.fromEntries(Object.entries(p).map(([t, l]) => [t, l.filter((x) => !x.includes(MARQUE) && !(t === "notifications_envois" && deA.has(JSON.parse(x).notification_id)))]));
+  const bouge = memes(sansA(avantVrai), sansA(apres));
+  ok(!bouge.length, `les agences B et C et les tables de la plateforme : identiques ligne pour ligne${bouge.length ? `, sauf ${bouge.join(", ")}` : ""}`);
+  const v = await viderFichiers(db, O.C.admin, O.A.org);
+  ok(v.n === 12 && v.bilan.restent === 0 && (await q(db, "select 1 from storage.objects where name like $1", [`${PREFIXE.A}%`])).length === 0 && (await q(db, "select 1 from storage.objects")).length === 24, "l'éditeur vide la file : les 12 fichiers de A partent, les 24 autres restent");
+  const reg = (await q(db, "select genre, cibles, perimetre from effacements where organisation_id = $1", [O.A.org]))[0];
+  ok(reg.genre === "organisation" && !JSON.stringify(reg).includes("Agence A"), "le registre garde la date et les comptes, pas le nom");
+  ok((await appel(db, O.C.admin, "effacer_organisation($1)", [O.A.org])).refus === "introuvable", "une seconde fois : introuvable");
+
+  const registre = (await q(db, "select registre_effacements() r"))[0].r;
+  const restauree = new PGlite({ loadDataDir: sauvegarde });
+  ok((await q(restauree, "select 1 from organisations where id = $1", [O.A.org])).length === 1, "témoin : une sauvegarde restaurée fait revenir l'agence");
+  const r = (await q(restauree, "select rejouer_effacements($1::jsonb) r", [JSON.stringify(registre)]))[0].r;
+  const p2 = await photo(restauree);
+  ok(r.rejoues === 1 && !Object.entries(p2).some(([t, l]) => !SAUF.includes(t) && l.some((x) => x.includes(MARQUE))) && !memes(sansA(avantVrai), sansA(p2)).length, "le rejeu l'efface de nouveau, sans toucher les autres");
+
+  // La dernière organisation, et une référence croisée venue d'une autre agence.
+  const seule = await copier(origine);
+  await seule.exec(`set session_replication_role = replica; delete from organisations where id in ('${O.B.org}', '${O.C.org}'); update profils set plateforme = false, organisation_id = '${O.B.org}' where user_id = '${O.C.admin}'; set session_replication_role = origin;`);
+  ok((await q(seule, "select effacer_organisation_interne($1) r", [O.A.org]))[0].r.refus !== undefined && (await q(seule, "select 1 from organisations")).length === 1, "la dernière organisation ne s'efface pas");
+  const croisee = await copier(origine);
+  await croisee.exec(`set session_replication_role = replica; update taches set assignee_id = '${O.A.employe}' where id = '${idDe("taches", "B", 0)}'; set session_replication_role = origin;`);
+  await croisee.query("select effacer_organisation_interne($1)", [O.A.org]);
+  ok((await q(croisee, "select assignee_id from taches where id = $1", [idDe("taches", "B", 0)]))[0].assignee_id === null, "une référence facultative venue d'une autre agence est vidée, sa ligne reste");
+  const dure = await copier(origine);
+  await dure.exec(`set session_replication_role = replica; update dossiers set client_id = '${idDe("clients", "A", 0)}' where id = '${idDe("dossiers", "B", 0)}'; set session_replication_role = origin;`);
+  const pd = await photo(dure); let err = ""; try { await dure.query("select effacer_organisation_interne($1)", [O.A.org]); } catch (e) { err = e.message; }
+  ok(/Effacement arrêté/.test(err) && !memes(pd, await photo(dure)).length, "une référence obligatoire venue d'une autre agence arrête tout, rien n'est effacé");
+}
+
+console.log("== Retour arrière ==");
+{
+  const db = await copier(origine);
+  const avec = await empreinte(db);
+  await db.exec(fs.readFileSync(W + "retour-249-conservation-depart.sql", "utf8"));
+  const sans = await empreinte(db);
+  ok(!Object.keys(sans).some((k) => /conservation|fermeture|export_(tables|page)|effacer_organisation/.test(k)), "le retour retire tout ce que la 249 a posé");
+  await db.exec(fs.readFileSync(W + "migration-249-conservation-depart.sql", "utf8"));
+  const encore = await empreinte(db);
+  ok(!Object.keys(avec).some((k) => avec[k] !== encore[k]), "rejouée, elle redonne le même schéma");
+}
+console.log(echecs ? `\n${echecs} ÉCHEC(S)` : "\nTOUT EST BON");
+process.exit(echecs ? 1 : 0);

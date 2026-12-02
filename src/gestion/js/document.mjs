@@ -10,7 +10,9 @@ import { langueDuDocument, civiliteImprimee } from "./documents-reglages-calc.mj
 const CIVILITES_EN = { Madame: "Mrs", Monsieur: "Mr", Mademoiselle: "Ms" };
 const lignes = (texte) => (texte || "").split("\n").filter((l) => l.trim() !== "");
 
-export function renderDocument({ type, doc, dossier, client, reglages: reglagesDuJour, recu, nomPartenaire = () => "" }) {
+export function renderDocument({ type, doc, dossier, client: clientDuJour, reglages: reglagesDuJour, recu, nomPartenaire = () => "" }) {
+  // Personne effacée (migration 248) : la facture émise garde le nom et l'adresse qui y étaient imprimés, la fiche ne les a plus.
+  const client = (doc && doc.contenu && doc.contenu.client_fige) || clientDuJour;
   const c = doc.contenu;
   // Un document envoyé garde l'émetteur, la banque, la devise et l'acompte du jour de son envoi (contenu.fige) : changer les réglages ne le redessine pas.
   const reglages = reglagesDuDocument(reglagesDuJour, c);

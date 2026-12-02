@@ -12,6 +12,7 @@ import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
+import { sectionDonnees } from "./donnees-conservation.mjs";
 import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, refusCreation, codePris, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 
@@ -956,7 +957,8 @@ export function vueAdmin() {
       h("div", { class: "entete petit-entete" }, h("h2", null, tr("Utilisateurs")), h("div", { class: "entete-actions" }, h("button", { class: "secondaire", type: "button", onclick: () => inviterModal(rafraichir, attenteLue || []) }, tr("Inviter une personne")))),
       h("p", { class: "aide" }, tr("« Inviter une personne » crée son compte avec ses accès et vous donne un lien à lui envoyer : elle y choisit son mot de passe. Tant qu'elle ne s'est pas connectée, l'invitation reste en attente : renvoyez un lien ou annulez-la. « Gérer l'accès » change ses rôles et sa langue, coupe ou supprime le compte.")),
       zoneUtilisateurs
-    )
+    ),
+    sectionDonnees()
   );
   // Invitations en attente (migration 230) : la liste s'affiche tout de suite, puis se complète. Sans la fonction : comme avant.
   dessinerUtilisateurs(zoneUtilisateurs, attenteLue || [], rafraichir);

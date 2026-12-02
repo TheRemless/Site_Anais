@@ -1943,6 +1943,59 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error && (error.code === "42P01" || error.code === "PGRST205")) return [];
       return verifie({ data, error }) || [];
     },
+    // ---- Effacer une personne, conservation, départ (migrations 248 et 249) ----
+    // { clients, conversations, distincts, essai, jeton } → l'aperçu ou le reçu, ou { refus }. null sans la migration.
+    async effacerPersonne({ clients = [], conversations = [], distincts = [], essai = true, jeton = null }) {
+      const { data, error } = await sb.rpc("effacer_personne", { p_clients: clients, p_conversations: conversations, p_distincts: distincts, p_essai: essai, p_jeton: jeton });
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    async effacementsFaits() {
+      const { data, error } = await sb.rpc("effacements_faits");
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    // Les fichiers effacés en base attendent dans une file que personne ne peut lire. L'API du stockage les efface d'ici, par lots, puis la base vérifie
+    // elle-même ce qu'il en reste. S'arrête quand un tour n'avance plus : l'écran le dit et propose de réessayer.
+    async viderFichiers(organisationId = null) {
+      let effaces = 0;
+      for (let tour = 0; tour < 100; tour++) {
+        const liste = avecCode(await sb.rpc("fichiers_a_vider", { p_org: organisationId })) || [];
+        if (!liste.length) return { effaces, restent: 0 };
+        for (const seau of [...new Set(liste.map((f) => f.seau))]) await sb.storage.from(seau).remove(liste.filter((f) => f.seau === seau).map((f) => f.chemin));
+        const b = avecCode(await sb.rpc("fichiers_vides", { p_fichiers: liste, p_org: organisationId }));
+        effaces += b.effaces;
+        if (!b.effaces) return { effaces, restent: b.restent };
+      }
+      return { effaces, restent: -1 };
+    },
+    async conservationLire() {
+      const { data, error } = await sb.rpc("conservation_lire");
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    async conservationRegler({ durees = {}, active = null }) {
+      return avecCode(await sb.rpc("conservation_regler", { p_durees: durees, p_active: active }));
+    },
+    async fermetureEtat() {
+      const { data, error } = await sb.rpc("fermeture_etat");
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    async demanderFermeture(nom) {
+      return avecCode(await sb.rpc("demander_fermeture", { p_nom: nom }));
+    },
+    async annulerFermeture() {
+      return avecCode(await sb.rpc("annuler_fermeture"));
+    },
+    async exportTables() {
+      return avecCode(await sb.rpc("export_tables"));
+    },
+    async exportPage(table, depuis, lignes) {
+      return avecCode(await sb.rpc("export_page", { p_table: table, p_depuis: depuis, p_lignes: lignes })) || [];
+    },
+    async exportFichier(seau, chemin) {
+      return avecCode(await sb.storage.from(seau).download(chemin));
+    },
+    async effacerOrganisation({ organisation, nom = null, essai = true, jeton = null }) {
+      return avecCode(await sb.rpc("effacer_organisation", { p_org: organisation, p_nom: nom, p_essai: essai, p_jeton: jeton }));
+    },
   };
 }
 

@@ -1,0 +1,29 @@
+/* Données et conservation (views/donnees-conservation.mjs). Jetons de la coque seulement, aucune couleur en dur. */
+.dc-bloc { padding: 1.25rem 0; border-top: 1px solid var(--bord); }
+.dc-bloc:first-of-type { border-top: 0; }
+.dc-bloc > h3, .dc-editeur > h3 { margin: 0 0 .25rem; }
+.dc-liste { list-style: none; margin: .5rem 0; padding: 0; }
+.dc-liste > li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--bord); }
+.dc-liste > li > strong:last-child { flex: none; font-variant-numeric: tabular-nums; }
+.dc-liste > li:last-child { border-bottom: 0; }
+.dc-etat .tag { margin-left: 0; }
+.dc-attente button { margin-top: .75rem; }
+.dc-liste .sous-ligne { display: block; }
+.dc-effacer h3 { margin: 1.25rem 0 0; font-size: 1rem; }
+.dc-effacer fieldset { margin: 1rem 0; }
+.dc-choix { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
+.dc-choix input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; }
+.dc-nom .sous-ligne { display: block; }
+.dc-duree { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1.5rem; align-items: start; padding: .9rem 0; border-top: 1px solid var(--bord); }
+.dc-duree label { font-weight: 600; }
+.dc-duree .aide { margin: .15rem 0 0; }
+.dc-saisie { display: flex; align-items: center; gap: .5rem; }
+.dc .dc-saisie input { width: 5.5rem; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.dc-compte { grid-column: 1 / -1; margin: 0; font-size: .875rem; }
+.dc-attente { padding: 1rem; border: 1px solid var(--bord); border-radius: 8px; }
+.dc-attente p:first-child { margin-top: 0; }
+.dc-editeur { margin-top: 1.5rem; }
+@media (min-width: 720px) {
+  .dc-duree { grid-template-columns: minmax(0, 1fr) auto 14rem; }
+  .dc-compte { grid-column: auto; align-self: center; text-align: right; }
+}

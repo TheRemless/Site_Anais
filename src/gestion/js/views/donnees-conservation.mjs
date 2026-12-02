@@ -1,0 +1,387 @@
+// Données et conservation (migrations 248 et 249) : une section d'Administration, pour l'administration générale seule.
+//   * ouvrirEffacement : effacer une personne, depuis sa fiche ou sa conversation WhatsApp. Aperçu exact d'abord (la base fait tout puis l'annule), ensuite
+//     l'effacement, puis les fichiers du stockage ;
+//   * durées de conservation : la purge est éteinte tant que personne ne l'allume ici ;
+//   * export complet préparé dans le navigateur (aucun serveur entre l'agence et ses données) ;
+//   * fermeture de l'agence : demande datée, annulable ; l'éditeur efface après la rétractation.
+import { etat, estSuperAdmin, naviguer, recharger } from "../etat.mjs";
+import { h, vider, modal, toast, confirmer, champ, icone } from "../ui.mjs";
+import { formatDate, formatHeure } from "../contexte-org.mjs";
+import { formatMontant } from "../calc.mjs";
+import { tr, N_, pluriel } from "../i18n.mjs";
+import { parFamille, texteGarde, REFUS, RAISONS_FICHE, CONSERVATION, dureesSaisies, aPurger, dejaEffacee } from "../effacement-calc.mjs";
+import { entreesTables, morceauxZip, nomArchive, LOT_OCTETS, LOT_FICHIERS } from "../export-organisation-calc.mjs";
+
+const jour = (iso) => formatDate(String(iso || "").slice(0, 10));
+const charger = () => h("p", { class: "aide", role: "status" }, tr("Chargement…"));
+const erreur = (message, ressayer = null) => h("div", { class: "erreur-form", role: "alert" }, h("p", null, message), ressayer ? h("button", { class: "secondaire", type: "button", onclick: ressayer }, tr("Réessayer")) : null);
+const disponible = () => estSuperAdmin() && !!etat.store.effacerPersonne;
+// Une liste « ce que c'est, combien », alignée à droite, sans tableau : elle tient sur un téléphone.
+const compte = (lignes) =>
+  h("ul", { class: "dc-liste" }, lignes.map((l) => h("li", null, h("span", null, tr(l.famille || l.quoi), l.raison ? h("span", { class: "sous-ligne" }, tr(l.raison)) : null), h("strong", null, String(l.n)))));
+
+let feuille = false;
+function chargerFeuille() {
+  if (feuille || typeof document === "undefined") return;
+  feuille = true;
+  document.head.append(h("link", { rel: "stylesheet", href: new URL("../../css/donnees-conservation.css", import.meta.url).href }));
+}
+
+// ---- Effacer une personne ------------------------------------------------------------------------------------------------------------------------------------
+// La ligne de la fiche client. Rien pour qui n'administre pas l'agence, ni pour une fiche déjà réduite.
+export function zoneEffacer(client) {
+  if (!disponible() || !client || dejaEffacee(client)) return null;
+  return h(
+    "section",
+    { class: "zone-danger" },
+    h("h2", null, tr("Effacer cette personne")),
+    h("p", { class: "aide" }, tr("Sa fiche, ses conversations, ses fichiers et toutes les copies, dans toutes les entreprises de l'agence. Ce que la comptabilité oblige à garder reste. Vous voyez le détail avant.")),
+    // Un aperçu n'est pas encore un geste dangereux : le bouton rouge est dans la fenêtre.
+    h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => ouvrirEffacement({ client }) }, tr("Voir ce qui serait effacé")))
+  );
+}
+
+export function ouvrirEffacement({ client = null, conversation = null }) {
+  if (!disponible()) return;
+  chargerFeuille();
+  const choix = { clients: new Set(client ? [client.id] : conversation && conversation.client_id ? [conversation.client_id] : []), conversations: new Set(conversation ? [conversation.id] : []), distincts: new Set() };
+  const corps = h("div", { class: "modal-corps dc-effacer", "aria-live": "polite" });
+  let vivant = true;
+  const fermer = modal(tr("Effacer cette personne"), corps, { feuille: true, protege: false, ferme: () => (vivant = false) });
+  const demande = (plus) => etat.store.effacerPersonne({ clients: [...choix.clients], conversations: [...choix.conversations], distincts: [...choix.distincts], ...plus });
+
+  async function apercu(message = "") {
+    vider(corps).append(charger());
+    try {
+      const b = await demande({ essai: true });
+      if (!vivant) return;
+      if (b === null) return void vider(corps).append(h("p", { class: "aide" }, tr("L'effacement d'une personne s'installe avec la mise à jour 248 de la base.")));
+      if (b.refus === "autres_fiches") return trancher(b.fiches);
+      if (b.refus) return refuser(b);
+      montrer(b, message);
+    } catch (err) {
+      vider(corps).append(erreur(tr("Aperçu impossible : {message}", { message: err.message }), () => apercu()));
+    }
+  }
+
+  function refuser(b) {
+    // Un nœud absent ne s'écrit pas : append(null) écrirait « null ».
+    vider(corps).append(...[
+      h("p", { role: "alert" }, tr(REFUS[b.refus] || N_("Cette personne ne peut pas être effacée pour l'instant."))),
+      b.dossiers && b.dossiers.length
+        ? h("ul", { class: "dc-liste" }, b.dossiers.map((d) => (typeof d === "string" ? h("li", null, h("span", null, d)) : h("li", null, h("span", null, d.ref, d.fin ? h("span", { class: "sous-ligne" }, tr("jusqu'au {date}", { date: jour(d.fin) })) : null), d.reste !== undefined ? h("strong", null, d.reste < 0 ? tr("à rembourser : {montant}", { montant: formatMontant(-d.reste, d.devise) }) : formatMontant(d.reste, d.devise)) : null))))
+        : null,
+      b.noms && b.noms.length ? h("p", { class: "aide" }, b.noms.join(", ")) : null,
+      h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))),
+    ].filter(Boolean));
+  }
+
+  // D'autres fiches ressemblent : la personne qui connaît le client tranche, une fiche après l'autre.
+  function trancher(fiches) {
+    const groupes = fiches.map((f, i) => {
+      const radio = (valeur, libelle) => h("label", { class: "dc-choix" }, h("input", { type: "radio", name: `dc-fiche-${i}`, value: valeur }), " ", libelle);
+      const bloc = h(
+        "fieldset",
+        null,
+        h("legend", null, f.nom || tr("Sans nom")),
+        h("p", { class: "aide" }, [f.genre === "conversation" ? tr("conversation WhatsApp") : f.entreprise, f.raisons.map((r) => tr(RAISONS_FICHE[r] || r)).join(", ")].filter(Boolean).join(" · ")),
+        radio("meme", tr("C'est la même personne, l'effacer aussi")),
+        radio("autre", tr("C'est quelqu'un d'autre, la garder"))
+      );
+      return { f, bloc, valeur: () => (bloc.querySelector("input:checked") || {}).value };
+    });
+    const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true }, tr("Répondez pour chaque fiche."));
+    vider(corps).append(
+      h("p", null, fiches.length > 1 ? tr("Ces fiches ressemblent à celle que vous effacez.") : tr("Cette fiche ressemble à celle que vous effacez.")),
+      ...groupes.map((g) => g.bloc),
+      alerte,
+      h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", {
+        class: "principal",
+        type: "button",
+        onclick: () => {
+          if (groupes.some((g) => !g.valeur())) return void ((alerte.hidden = false), (groupes.find((g) => !g.valeur()).bloc.querySelector("input")).focus());
+          for (const g of groupes) (g.valeur() === "autre" ? choix.distincts : g.f.genre === "conversation" ? choix.conversations : choix.clients).add(g.f.id);
+          apercu();
+        },
+      }, tr("Continuer")))
+    );
+  }
+
+  function montrer(b, message) {
+    const efface = parFamille(b.efface);
+    const remplace = parFamille(b.remplace);
+    const garde = (b.garde || []).map(texteGarde);
+    const reste = parFamille(b.reste);
+    const compris = h("input", { type: "checkbox", id: "dc-compris" });
+    const bouton = h("button", { class: "danger", type: "button", disabled: true, onclick: () => executer(b.jeton) }, tr("Effacer définitivement"));
+    compris.addEventListener("change", () => (bouton.disabled = !compris.checked));
+    vider(corps).append(
+      ...[
+        message ? h("p", { class: "erreur-form", role: "alert" }, message) : null,
+        h("p", { class: "dc-nom" }, h("strong", null, b.nom || tr("Sans nom")), b.entreprises && b.entreprises.length ? h("span", { class: "sous-ligne" }, b.entreprises.join(", ")) : null),
+        h("h3", null, tr("Sera effacé")),
+        compte([...efface, ...(b.fichiers ? [{ famille: N_("Photos et fichiers"), n: b.fichiers }] : [])]),
+        b.dossiers_effaces && b.dossiers_effaces.length ? h("p", { class: "aide" }, tr("Dossiers effacés : {refs}", { refs: b.dossiers_effaces.join(", ") })) : null,
+        remplace.length ? h("h3", null, tr("Son nom et ses coordonnées seront retirés de")) : null,
+        remplace.length ? compte(remplace) : null,
+        garde.length ? h("h3", null, tr("Restera, et pourquoi")) : null,
+        garde.length ? compte(garde) : null,
+        b.dossiers_gardes && b.dossiers_gardes.length ? h("p", { class: "aide" }, tr("Dossiers gardés : {refs}", { refs: b.dossiers_gardes.join(", ") })) : null,
+        b.conversations_gardees ? h("p", { class: "aide" }, tr("Son numéro sert aussi à un client que vous gardez : la conversation WhatsApp reste à ce client.")) : null,
+        b.homonymes ? h("p", { class: "aide" }, tr("Un autre client porte le même nom : les textes qui ne citent que ce nom ne changent pas.")) : null,
+        b.nom_seul ? h("p", { class: "aide" }, pluriel(b.nom_seul, N_("{n} texte porte le même mot et peut parler d'elle. Cherchez son nom dans l'outil après l'effacement."), N_("{n} textes portent le même mot et peuvent parler d'elle. Cherchez son nom dans l'outil après l'effacement."))) : null,
+        reste.length ? h("div", { class: "erreur-form", role: "alert" }, h("p", null, tr("L'outil ne sait pas nettoyer ces données. Prévenez l'éditeur avant d'effacer.")), compte(reste)) : null,
+        h("p", { class: "aide" }, tr("Ce qui est déjà sorti de Gestion ne s'efface pas d'ici : l'application WhatsApp de l'agence, les e-mails, les fichiers téléchargés.")),
+        h("label", { class: "dc-choix", for: "dc-compris" }, compris, " ", tr("J'ai compris que c'est définitif.")),
+        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), bouton),
+      ].filter(Boolean)
+    );
+  }
+
+  async function executer(jeton) {
+    vider(corps).append(h("p", { class: "aide", role: "status" }, tr("Effacement en cours. Gardez cette fenêtre ouverte.")));
+    let b;
+    try {
+      b = await demande({ essai: false, jeton });
+    } catch (err) {
+      return void vider(corps).append(erreur(tr("Rien n'a été effacé : {message}", { message: err.message }), () => apercu()));
+    }
+    if (b.refus === "perime") return apercu(tr(REFUS.perime));
+    if (b.refus) return refuser(b);
+    const f = b.fichiers ? await etat.store.viderFichiers().catch(() => ({ restent: -1 })) : { restent: 0 };
+    toast(f.restent ? tr("Personne effacée. Des fichiers restent à supprimer : Administration, Données et conservation.") : tr("Personne effacée."), !!f.restent);
+    fermer();
+    await recharger();
+    naviguer(conversation ? "#/whatsapp" : "#/clients");
+  }
+  apercu();
+}
+
+// ---- La section d'Administration -------------------------------------------------------------------------------------------------------------------------------
+export function sectionDonnees() {
+  if (!estSuperAdmin() || !etat.store.conservationLire) return null;
+  chargerFeuille();
+  const bloc = (titre, aide = null) => {
+    const corps = h("div", { class: "dc-corps" }, charger());
+    return { corps, noeud: h("div", { class: "dc-bloc" }, h("h3", null, titre), aide ? h("p", { class: "aide" }, aide) : null, corps) };
+  };
+  const enAttente = h("div");
+  const durees = bloc(tr("Durées de conservation"));
+  const registre = bloc(tr("Personnes effacées"), tr("Le registre garde la date et les comptes, sans nom ni coordonnées. Pour effacer une personne : sa fiche client, ou le menu de sa conversation WhatsApp."));
+  const exporter = bloc(tr("Exporter toutes les données"), tr("Une archive à garder chez vous : chaque table en CSV pour un tableur et en JSON pour un autre logiciel, avec les fichiers joints. Elle se prépare dans votre navigateur."));
+  const depart = bloc(tr("Fermer l'agence"));
+  const racine = h("section", { class: "dc" }, h("h2", null, tr("Données et conservation")), enAttente, durees.noeud, registre.noeud, exporter.noeud, depart.noeud);
+
+  const lire = (b, faire) => async () => {
+    vider(b.corps).append(charger());
+    try { await faire(b.corps); } catch (err) { vider(b.corps).append(erreur(tr("Lecture impossible : {message}", { message: err.message }), lire(b, faire))); }
+  };
+  const absente = (corps) => vider(corps).append(h("p", { class: "aide" }, tr("Cette partie s'installe avec les mises à jour 248 et 249 de la base.")));
+
+  // ---- Durées
+  const dessinerDurees = (corps, c) => {
+    if (c === null) return void absente(corps);
+    const total = aPurger(c.familles);
+    const champs = {};
+    const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
+    const envoyer = async (x, message) => { try { const n = await etat.store.conservationRegler(x); toast(message); dessinerDurees(corps, n); } catch (err) { toast(tr("Réglage impossible : {message}", { message: err.message }), true); } };
+    const enregistrer = (e) => {
+      e.preventDefault();
+      const r = dureesSaisies(c.familles, Object.fromEntries(Object.entries(champs).map(([k, i]) => [k, i.value])));
+      if (r.erreur) {
+        const f = c.familles.find((x) => x.famille === r.erreur);
+        alerte.textContent = tr("{nom} : un nombre de jours entre {mini} et {maxi}.", { nom: tr(CONSERVATION[f.famille][0]), mini: f.mini, maxi: f.maxi });
+        alerte.hidden = false;
+        return champs[r.erreur].focus();
+      }
+      if (!Object.keys(r.durees).length) return toast(tr("Aucune durée n'a changé."));
+      envoyer({ durees: r.durees }, tr("Durées enregistrées."));
+    };
+    const basculer = async () => {
+      if (!c.active && !(await confirmer(total ? pluriel(total, N_("La purge tournera chaque nuit. Aujourd'hui, elle supprimerait {n} ligne, sans retour possible. Allumer ?"), N_("La purge tournera chaque nuit. Aujourd'hui, elle supprimerait {n} lignes, sans retour possible. Allumer ?")) : tr("La purge tournera chaque nuit. Aujourd'hui, elle ne supprimerait rien. Allumer ?"), tr("Allumer la purge"), true))) return;
+      envoyer({ active: !c.active }, c.active ? tr("Purge éteinte.") : tr("Purge allumée."));
+    };
+    vider(corps).append(
+      h("p", { class: "dc-etat" }, h("span", { class: "tag" }, c.active ? tr("Allumée") : tr("Éteinte")), " ", c.active ? (c.dernier_passage ? tr("Dernier passage le {date} à {heure}.", { date: jour(c.dernier_passage), heure: formatHeure(c.dernier_passage) }) : tr("Elle n'est pas encore passée.")) : tr("Rien n'est supprimé par ces durées tant que la purge est éteinte.")),
+      h(
+        "form",
+        { class: "dc-durees", onsubmit: enregistrer, novalidate: true },
+        c.familles.map((f) => {
+          const [nom, aide] = CONSERVATION[f.famille] || [f.famille, ""];
+          const id = `dc-${f.famille}`;
+          champs[f.famille] = h("input", { id, type: "text", inputmode: "numeric", autocomplete: "off", value: f.propre ? String(f.jours) : "", placeholder: String(f.defaut), "aria-describedby": `${id}-aide` });
+          return h(
+            "div",
+            { class: "dc-duree" },
+            h("div", null, h("label", { for: id }, tr(nom)), h("p", { class: "aide", id: `${id}-aide` }, tr(aide), " ", tr("De {mini} à {maxi} jours.", { mini: f.mini, maxi: f.maxi }))),
+            h("div", { class: "dc-saisie" }, champs[f.famille], h("span", null, tr("jours"))),
+            h("p", { class: "dc-compte" }, f.a_purger ? pluriel(f.a_purger, N_("{n} à supprimer aujourd'hui"), N_("{n} à supprimer aujourd'hui")) : tr("rien à supprimer aujourd'hui"))
+          );
+        }),
+        alerte,
+        h("p", { class: "aide" }, tr("Un champ vide suit la durée proposée. Ces durées sont prudentes et restent à valider par un juriste : certaines pièces ont une durée légale propre à chaque pays.")),
+        h("div", { class: "actions gauche" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer les durées")), h("button", { class: "secondaire", type: "button", onclick: basculer }, c.active ? tr("Éteindre la purge") : tr("Allumer la purge")))
+      )
+    );
+  };
+  lire(durees, async (corps) => dessinerDurees(corps, await etat.store.conservationLire()))();
+
+  // ---- Registre et fichiers en attente
+  const lireRegistre = lire(registre, async (corps) => {
+    const r = await etat.store.effacementsFaits();
+    vider(enAttente);
+    if (r === null) return void absente(corps);
+    if (r.fichiers_en_attente) {
+      const finir = h("button", { class: "principal", type: "button", onclick: async () => {
+        finir.disabled = true;
+        try { const f = await etat.store.viderFichiers(); toast(f.restent ? tr("Des fichiers résistent encore. Réessayez dans quelques minutes.") : tr("Fichiers supprimés."), !!f.restent); } catch (err) { toast(tr("Suppression impossible : {message}", { message: err.message }), true); }
+        lireRegistre();
+      } }, tr("Finir la suppression"));
+      enAttente.append(h("div", { class: "dc-attente", role: "status" }, h("p", null, pluriel(r.fichiers_en_attente, N_("{n} fichier d'une personne effacée est encore au stockage. Plus personne ne peut l'ouvrir."), N_("{n} fichiers de personnes effacées sont encore au stockage. Plus personne ne peut les ouvrir."))), finir));
+    }
+    vider(corps).append(
+      r.effacements.length
+        ? h("ul", { class: "dc-liste" }, r.effacements.slice(0, 20).map((e) => {
+            const n = Object.values(e.perimetre.efface || {}).reduce((s, x) => s + Number(x || 0), 0);
+            return h("li", null, h("span", null, tr("Effacement du {date} à {heure}", { date: jour(e.fait_le), heure: formatHeure(e.fait_le) }), e.rejoue_le ? h("span", { class: "sous-ligne" }, tr("refait après une restauration le {date}", { date: jour(e.rejoue_le) })) : null), h("strong", null, pluriel(n, N_("{n} ligne"), N_("{n} lignes"))));
+          }))
+        : h("p", { class: "aide" }, tr("Aucune pour l'instant."))
+    );
+  });
+  lireRegistre();
+
+  // ---- Export
+  const dessinerExport = () => {
+    const suivi = h("p", { class: "aide", role: "status" });
+    const bouton = h("button", { class: "secondaire", type: "button", onclick: async () => {
+      bouton.disabled = true;
+      try { const r = await exporterAgence((t) => (suivi.textContent = t)); suivi.textContent = r.manquants ? pluriel(r.manquants, N_("Export téléchargé. {n} fichier n'a pas pu être lu : il est nommé dans FICHIERS-MANQUANTS.txt."), N_("Export téléchargé. {n} fichiers n'ont pas pu être lus : ils sont nommés dans FICHIERS-MANQUANTS.txt.")) : tr("Export téléchargé."); }
+      catch (err) { suivi.textContent = tr("Export impossible : {message}", { message: err.message }); }
+      bouton.disabled = false;
+    } }, tr("Préparer l'export"));
+    vider(exporter.corps).append(h("p", { class: "aide" }, tr("L'archive contient toutes les données personnelles de l'agence : rangez-la dans un endroit protégé. Elle ne contient ni les mots de passe ni les clés.")), h("div", { class: "actions gauche" }, bouton), suivi);
+  };
+  dessinerExport();
+
+  // ---- Fermeture
+  const dessinerDepart = (corps, f) => {
+    if (f === null) return void absente(corps);
+    vider(corps).append(...[
+      f.demande
+        ? h("div", { class: "dc-attente" }, h("p", null, tr("Fermeture demandée le {date}. Vous pouvez l'annuler jusqu'au {fin}. Après cette date, l'éditeur efface l'agence et ses données.", { date: jour(f.demande.demandee_le), fin: jour(f.demande.effacable_le) })), h("p", { class: "aide" }, tr("D'ici là, l'outil fonctionne comme d'habitude. Pensez à télécharger l'export.")), h("button", { class: "principal", type: "button", onclick: async () => { try { dessinerDepart(corps, await etat.store.annulerFermeture()); toast(tr("Demande de fermeture annulée.")); } catch (err) { toast(tr("Annulation impossible : {message}", { message: err.message }), true); } } }, tr("Annuler la fermeture")))
+        : f.editrice
+        ? h("p", { class: "aide" }, tr("Cette organisation édite le logiciel : elle ne se ferme pas d'ici."))
+        : h("div", null, h("p", { class: "aide" }, tr("Vous gardez l'outil {n} jours après la demande et pouvez l'annuler pendant ce temps. Ensuite, l'éditeur efface toutes les données de l'agence.", { n: f.delai })), h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => demander(corps, f) }, tr("Demander la fermeture")))),
+      f.demandes && f.demandes.length ? h("div", { class: "dc-editeur" }, h("h3", null, tr("Fermetures demandées par vos clients")), h("ul", { class: "dc-liste" }, f.demandes.map((d) => h("li", null, h("span", null, h("strong", null, d.nom), h("span", { class: "sous-ligne" }, tr("demandée le {date}, effaçable le {fin}", { date: jour(d.demandee_le), fin: jour(d.effacable_le) }))), h("button", { class: "secondaire petit", type: "button", onclick: () => effacerAgence(d, lireDepart) }, tr("Voir ce qui serait effacé")))))) : null,
+    ].filter(Boolean));
+  };
+  const lireDepart = lire(depart, async (corps) => dessinerDepart(corps, await etat.store.fermetureEtat()));
+  const demander = (corps, f) => {
+    const nom = h("input", { id: "dc-nom-agence", autocomplete: "off", "data-autofocus": "" });
+    const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true });
+    const fermer = modal(tr("Demander la fermeture"), h("form", { class: "modal-corps", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      try { const r = await etat.store.demanderFermeture(nom.value); fermer(); dessinerDepart(corps, r); toast(tr("Fermeture demandée.")); }
+      catch (err) { alerte.textContent = err.code === "42501" ? tr("Ce n'est pas le nom de votre agence.") : err.message; alerte.hidden = false; nom.focus(); }
+    } },
+      h("p", null, tr("Les autres administrateurs et l'éditeur seront prévenus. Rien n'est effacé avant {n} jours.", { n: f.delai })),
+      champ(tr("Tapez le nom de l'agence : {nom}", { nom: f.organisation }), nom), alerte,
+      h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "danger", type: "submit" }, tr("Demander la fermeture")))
+    ), { protege: false });
+  };
+  lireDepart();
+  return racine;
+}
+
+// ---- L'éditeur efface une agence partie -------------------------------------------------------------------------------------------------------------------------
+function effacerAgence(d, apres) {
+  const corps = h("div", { class: "modal-corps dc-effacer", "aria-live": "polite" });
+  const fermer = modal(tr("Effacer {nom}", { nom: d.nom }), corps, { feuille: true, protege: false });
+  const refuser = (b) => vider(corps).append(h("p", { role: "alert" }, tr(REFUS[b.refus] || N_("Cette agence ne peut pas être effacée."))), h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))));
+  const apercu = async (message = "") => {
+    vider(corps).append(charger());
+    try {
+      const b = await etat.store.effacerOrganisation({ organisation: d.organisation_id });
+      if (b.refus) return refuser(b);
+      const nom = h("input", { id: "dc-nom-effacer", autocomplete: "off" });
+      const bouton = h("button", { class: "danger", type: "button", disabled: true, onclick: () => executer(nom.value, b.jeton) }, tr("Effacer l'agence"));
+      nom.addEventListener("input", () => (bouton.disabled = nom.value.trim().toLowerCase() !== b.nom.trim().toLowerCase()));
+      vider(corps).append(...[
+        message ? h("p", { class: "erreur-form", role: "alert" }, message) : null,
+        h("h3", null, tr("Sera effacé")), compte([...parFamille(b.efface), ...(b.fichiers ? [{ famille: N_("Photos et fichiers"), n: b.fichiers }] : [])]),
+        h("p", { class: "aide" }, tr("Avec les comptes de connexion, les réglages et les entreprises de cette agence. Aucune autre agence n'est touchée.")),
+        b.possible ? champ(tr("Tapez le nom de l'agence : {nom}", { nom: b.nom }), nom) : h("p", { role: "status" }, tr("Effaçable à partir du {date}. Rien n'a été effacé.", { date: jour(b.effacable_le) })),
+        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, b.possible ? tr("Annuler") : tr("Fermer")), b.possible ? bouton : null),
+      ].filter(Boolean));
+    } catch (err) { vider(corps).append(erreur(tr("Aperçu impossible : {message}", { message: err.message }), () => apercu())); }
+  };
+  const executer = async (nom, jeton) => {
+    vider(corps).append(h("p", { class: "aide", role: "status" }, tr("Effacement en cours. Gardez cette fenêtre ouverte.")));
+    try {
+      const b = await etat.store.effacerOrganisation({ organisation: d.organisation_id, nom, essai: false, jeton });
+      if (b.refus === "perime") return apercu(tr(REFUS.perime));
+      if (b.refus) return refuser(b);
+      const f = b.fichiers ? await etat.store.viderFichiers(d.organisation_id).catch(() => ({ restent: -1 })) : { restent: 0 };
+      if (f.restent) return void vider(corps).append(h("p", { role: "alert" }, tr("Les données sont effacées. Des fichiers restent au stockage, plus personne ne peut les ouvrir.")), h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: async () => { const g = await etat.store.viderFichiers(d.organisation_id).catch(() => ({ restent: -1 })); if (!g.restent) (fermer(), toast(tr("Agence effacée.")), apres()); else toast(tr("Des fichiers résistent encore. Réessayez dans quelques minutes."), true); } }, tr("Finir la suppression"))));
+      toast(tr("Agence effacée."));
+      fermer();
+      await recharger();
+      apres();
+    } catch (err) { vider(corps).append(erreur(tr("Rien n'a été effacé : {message}", { message: err.message }), () => apercu())); }
+  };
+  apercu();
+}
+
+// ---- Préparer l'archive dans le navigateur ----------------------------------------------------------------------------------------------------------------------
+const PAGE = 500;
+const telecharger = (nom, morceaux) => {
+  const url = URL.createObjectURL(new Blob(morceaux, { type: "application/zip" }));
+  const a = h("a", { href: url, download: nom, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+};
+export async function exporterAgence(dire, store = etat.store, livrer = telecharger) {
+  const date = new Date();
+  const liste = await store.exportTables();
+  const remplies = liste.tables.filter((t) => Number(t.lignes));
+  const tables = {};
+  for (const [i, t] of remplies.entries()) {
+    dire(tr("Données : table {n} sur {total}", { n: i + 1, total: remplies.length }));
+    const lignes = [];
+    for (;;) {
+      const page = await store.exportPage(t.table, lignes.length, PAGE);
+      lignes.push(...page);
+      if (page.length < PAGE) break;
+    }
+    tables[t.table] = lignes;
+  }
+  const lisezMoi = [
+    tr("Export de {nom}, préparé le {date}.", { nom: liste.organisation.nom, date: formatDate(date.toISOString().slice(0, 10)) }), "",
+    tr("tables : une table par fichier CSV, à ouvrir avec un tableur (séparateur point-virgule, UTF-8)."),
+    tr("json : les mêmes données en JSON, sans rien perdre, pour un autre logiciel."),
+    tr("fichiers : les pièces jointes, photos et images, rangées comme dans l'outil."),
+    tr("Les lignes se relient par leurs identifiants : dossiers.client_id désigne clients.id, documents.dossier_id désigne dossiers.id."), "",
+    tr("Ce fichier contient des données personnelles."), "",
+    ...remplies.map((t) => `${t.table} : ${tables[t.table].length}`),
+  ].join("\r\n");
+  const manquants = [];
+  let lot = [], octets = 0, partie = 0;
+  const premier = [{ chemin: "LISEZ-MOI.txt", octets: "﻿" + lisezMoi }, ...entreesTables(tables)];
+  const livrerLot = () => { if (lot.length) livrer(nomArchive(liste.organisation.nom, date, ++partie), morceauxZip(lot, date)); (lot = []), (octets = 0); };
+  // Les données partent d'abord : un fichier illisible ou un onglet fermé ne les fait pas perdre.
+  livrer(nomArchive(liste.organisation.nom, date), morceauxZip(premier, date));
+  for (const [i, f] of liste.fichiers.entries()) {
+    dire(tr("Fichiers : {n} sur {total}", { n: i + 1, total: liste.fichiers.length }));
+    try {
+      const contenu = new Uint8Array(await (await store.exportFichier(f.seau, f.chemin)).arrayBuffer());
+      if (lot.length && (octets + contenu.length > LOT_OCTETS || lot.length >= LOT_FICHIERS)) livrerLot();
+      lot.push({ chemin: `fichiers/${f.seau}/${f.chemin}`, octets: contenu });
+      octets += contenu.length;
+    } catch { manquants.push(`${f.seau}/${f.chemin}`); }
+  }
+  if (manquants.length) lot.push({ chemin: "FICHIERS-MANQUANTS.txt", octets: "﻿" + manquants.join("\r\n") });
+  livrerLot();
+  return { tables: remplies.length, fichiers: liste.fichiers.length - manquants.length, manquants: manquants.length };
+}
