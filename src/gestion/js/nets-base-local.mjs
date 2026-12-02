@@ -1,4 +1,4 @@
-// Le net et la commission prévus d'une réservation, calculés comme la base (migration 32 : net_reservation_calcule, calculer_nets_reservation,
+// Le net et la commission prévus d'une réservation, calculés comme la base (migrations 32, 130 et 241 : net_reservation_calcule, calculer_nets_reservation,
 // remplir_nets_reservation), pour la démo (store-local.mjs) : sans ce miroir, la démo ne recalculait rien et un enfant ajouté après coup laissait
 // le net prévu à l'ancien montant (contrôle du 17.11.2026, D2). Logique pure, testée avec node --test et comparée à la base dans
 // verif-securite-argent.mjs. Toute règle changée ici doit l'être aussi dans la migration (et l'inverse).
@@ -18,15 +18,16 @@ const vide = (v) => v === null || v === undefined;
 const ligneEnfant = (l) => /(enfant|child)/i.test(String(l.intro || "")) || /,\s*(child|enfant)\b/i.test(String((l.titre || "").trim() ? l.titre : l.libelle || ""));
 
 // Net du catalogue pour une ligne : trajet (net adulte ou enfant), sinon prestation (net, ou net enfant s'il existe pour une ligne enfant).
-// Un frais réglé sur place par le client n'a pas de net chez nous.
-function netCatalogue(l, db, enfant) {
+// Un frais réglé sur place par le client n'a pas de net chez nous. Seul le catalogue de l'entreprise `entite` compte (migration 241).
+function netCatalogue(l, db, enfant, entite) {
   if (l.trajet_id) {
+    const t = (db.trajets || []).find((x) => x.id === l.trajet_id && x.entite_id === entite);
     const n = (db.trajets_nets || []).find((x) => x.trajet_id === l.trajet_id);
-    if (!n) return null;
+    if (!t || !n) return null;
     return nombre(enfant ? n.net_enfant : n.net_adulte);
   }
   if (l.prestation_id) {
-    const p = (db.prestations || []).find((x) => x.id === l.prestation_id);
+    const p = (db.prestations || []).find((x) => x.id === l.prestation_id && x.entite_id === entite);
     const n = (db.prestations_nets || []).find((x) => x.prestation_id === l.prestation_id);
     if (!p || p.sur_place || !n) return null;
     return enfant ? nombre(n.net_enfant) ?? nombre(n.net) : nombre(n.net);
@@ -54,7 +55,7 @@ export function netReservationCalcule(r, db) {
         trouve = true;
         const q = nombre(l.qte) ?? 1;
         const brut = nombre(l.unite) !== null && nombre(l.qte) !== null ? nombre(l.unite) * nombre(l.qte) : nombre(l.montant);
-        const ln = nombre(l.net) ?? netCatalogue(l, db, ligneEnfant(l));
+        const ln = nombre(l.net) ?? netCatalogue(l, db, ligneEnfant(l), r.entite_id);
         if (ln !== null) net = (net || 0) + arr(ln * q);
         else if ((brut || 0) > 0) complet = false;
       }
@@ -62,7 +63,8 @@ export function netReservationCalcule(r, db) {
   }
   if (trouve) return { net: complet && net !== null ? arr(net) : null, complet };
   if (r.trajet_id) {
-    const t = (db.trajets || []).find((x) => x.id === r.trajet_id) || {};
+    const t = (db.trajets || []).find((x) => x.id === r.trajet_id && x.entite_id === r.entite_id);
+    if (!t) return { net: null, complet: false };
     const tn = (db.trajets_nets || []).find((x) => x.trajet_id === r.trajet_id) || {};
     if (a > 0) {
       if (nombre(tn.net_adulte) !== null) net = arr(nombre(tn.net_adulte) * a);
@@ -75,7 +77,7 @@ export function netReservationCalcule(r, db) {
     return { net: complet ? net : null, complet };
   }
   if (r.prestation_id) {
-    const x = (db.prestations || []).find((y) => y.id === r.prestation_id);
+    const x = (db.prestations || []).find((y) => y.id === r.prestation_id && y.entite_id === r.entite_id);
     if (!x || x.sur_place) return { net: null, complet: false };
     const pn = (db.prestations_nets || []).find((y) => y.prestation_id === x.id) || {};
     const jours = nombre(r.details && r.details.jours);
@@ -85,7 +87,7 @@ export function netReservationCalcule(r, db) {
     let net = arr(nombre(pn.net) * q);
     for (const o of Array.isArray(r.details && r.details.options) ? r.details.options : []) {
       const on = (db.prestations_nets || []).find((y) => y.prestation_id === o.prestation_id) || {};
-      const op = (db.prestations || []).find((y) => y.id === o.prestation_id);
+      const op = (db.prestations || []).find((y) => y.id === o.prestation_id && y.entite_id === r.entite_id);
       if (!op || op.sur_place || nombre(on.net) === null) return { net: null, complet: false };
       net = arr(net + nombre(on.net) * (nombre(o.qte) || 1));
     }
@@ -114,7 +116,7 @@ export function calculerNets(r, n, db, { videsSeulement = false, suivreNet = tru
   if (comGere) {
     let v = null;
     if (r.paye_sur_place && r.partenaire_id) {
-      const regle = ((db.partenaires_prives || []).find((x) => x.partenaire_id === r.partenaire_id) || {}).commission_regle || null;
+      const regle = ((db.partenaires_prives || []).find((x) => x.partenaire_id === r.partenaire_id && x.entite_id === r.entite_id) || {}).commission_regle || null;
       const netPourCom = netGere ? (c.complet ? c.net : null) : n.net_prevu ?? null;
       const p = r.personnes || {};
       v = commissionPrevue(regle, { vente: vide(r.montant_vente) ? null : Number(r.montant_vente), net: vide(netPourCom) ? null : Number(netPourCom), adultes: nombre(p.adultes) || 0, enfants: nombre(p.enfants) || 0 });
