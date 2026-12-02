@@ -3,7 +3,7 @@
 //   cp <repo>/docs/gestion/verif-{migrations,droits-sensibles}.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-droits-sensibles.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations, HARNAIS_SUPABASE, empreinte } from "./verif-migrations.mjs";
+import { migrations, HARNAIS_SUPABASE, empreinte, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -23,6 +23,7 @@ for (const f of migrations(W)) {
   const apres = await empreinte(db);
   await db.exec(lire(f));
   ok(tri(await empreinte(db)) === tri(apres), "la migration se rejoue sans rien changer");
+  horsEtatFinal("retour de la 256 essayé à sa place, avant les migrations suivantes", 1);
   await db.exec(lire(R256));
   ok(tri(await empreinte(db)) === tri(avant), "le retour rend le schéma d'avant");
   await db.exec(lire(f));
@@ -168,6 +169,19 @@ console.log("== Droits sensibles ==");
   ok((await connecte(A.a1, "select permissions_sensibles('role')")).code === "42501", "permissions_sensibles ne s'appelle pas depuis l'écran");
 }
 
+console.log("== Fonctions ==");
+for (const f of ["suivre_acces", "suivre_role", "verifier_droits_role", "permissions_sensibles", "regler_plateforme", "alerter_compte"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
+
+console.log("== Sans la 244 ==");
+{
+  const vierge = new PGlite();
+  await vierge.exec(HARNAIS_SUPABASE);
+  let refus = "";
+  try { await vierge.exec(lire(M256)); } catch (e) { refus = e.message; }
+  ok(/jouer d'abord les migrations 162 et 244/.test(refus), "sur une base sans la 244, la migration refuse de partir");
+  await vierge.close();
+}
+
 console.log("== Les clés des autres migrations ==");
 {
   // Les clés de cet essai. Celles que d'autres migrations du dépôt ont posées avant (243 : « application ») restent en place et ne se comptent pas.
@@ -178,6 +192,7 @@ console.log("== Les clés des autres migrations ==");
   const vues = async (u) => (await connecte(u, "select cle from plateforme_reglages order by cle")).rows.map((x) => x.cle).filter((x) => NOS.includes(x)).join();
   const essai = async (quoi, f) => { try { await db.exec(lire(f)); return true; } catch (e) { await db.exec("rollback"); ok(false, `${quoi} : ${e.message}`); return false; } };
   // Une autre migration est passée avant : sa clé et sa ligne sont là.
+  horsEtatFinal("la 256 retirée, rejouée et retirée encore autour de clés fictives posées par d'autres migrations", 4);
   await db.exec(lire(R256));
   await poserCles(["contact_options", "autre_reglage"]);
   await db.exec("insert into plateforme_reglages (cle, valeur) values ('autre_reglage', '{}')");
@@ -190,17 +205,6 @@ console.log("== Les clés des autres migrations ==");
   if (await essai("retour", R256)) ok((await cles()) === "autre_reglage,contact_options,encore_un" && (await un("select count(*)::int n from plateforme_reglages where cle = 'autre_reglage'")).n === 1, "le retour ne retire que sa clé, les autres lignes restent");
   await db.exec("delete from plateforme_reglages where cle = 'autre_reglage'");
   await db.exec(lire(M256));
-}
-
-console.log("== Fonctions ==");
-for (const f of ["suivre_acces", "suivre_role", "verifier_droits_role", "permissions_sensibles", "regler_plateforme", "alerter_compte"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
-{
-  const vierge = new PGlite();
-  await vierge.exec(HARNAIS_SUPABASE);
-  let refus = "";
-  try { await vierge.exec(lire(M256)); } catch (e) { refus = e.message; }
-  ok(/jouer d'abord les migrations 162 et 244/.test(refus), "sur une base sans la 244, la migration refuse de partir");
-  await vierge.close();
 }
 
 console.log(echecs ? `\n${echecs} ECHEC(S)` : "\nTout est vert.");
