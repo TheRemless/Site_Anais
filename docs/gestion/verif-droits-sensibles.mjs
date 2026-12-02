@@ -159,7 +159,9 @@ console.log("== Droits sensibles ==");
   ok((await geste("update roles set permissions = permissions || 'clients.supprimer'::text where id = $1", [autre])) === "role_elargi", "un droit ajouté à la liste alerte");
   const lues = async (u) => (await connecte(u, "select cle from plateforme_reglages order by cle")).rows.map((x) => x.cle).join();
   await connecte(editeur, "select regler_plateforme('contact_options', '{\"libelle\": \"Support\", \"lien\": \"https://exemple.test\"}')");
-  ok((await lues(A.a1)) === "contact_options" && (await lues(editeur)) === "contact_options,droits_sensibles", "une organisation lit le contact des options, pas la liste des droits ; l'éditeur lit les deux");
+  // D'autres migrations ajoutent leurs clés lisibles par tous (243 : « application ») : on vérifie la présence et l'absence, pas la liste entière.
+  const clesOrg = (await lues(A.a1)).split(","), clesEditeur = (await lues(editeur)).split(",");
+  ok(clesOrg.includes("contact_options") && !clesOrg.includes("droits_sensibles") && clesEditeur.includes("contact_options") && clesEditeur.includes("droits_sensibles"), "une organisation lit le contact des options, pas la liste des droits ; l'éditeur lit les deux");
   ok((await geste("update roles set permissions = permissions || 'exports.faire'::text where id = $1", [autre])) === "", "un droit retiré de la liste n'alerte plus");
   ok((await regler(editeur, {})).ok && (await un("select permissions_sensibles('role') r")).r.length === sens.r.length, "une valeur vide rend la liste de départ");
   ok((await connecte(editeur, "select regler_plateforme('contact_options', '{\"libelle\": \"Support\", \"lien\": \"https://exemple.test\"}')")).ok, "témoin : le contact des options se règle toujours");
