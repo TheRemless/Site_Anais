@@ -1,15 +1,16 @@
 // Administration : entreprises et accès des utilisateurs. Réservée à l'administration de l'organisation.
 // Lot D (17.11.2026) : inviter une personne, lien de mot de passe, supprimer un compte, langue d'une autre personne, Administrateur calculé.
 import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
-import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients, changerEntite } from "../etat.mjs";
+import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, reglerContexteClient, partagerClients, changerEntite } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
 import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien, HEURES_LIEN } from "../compte-calc.mjs";
 import { h, champ, modal, toast, confirmer, icone, saisie, erreurChamp, focusPremiereErreur } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
-import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs";
-import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
+import { MODELES, MODELE_DEFAUT } from "../modeles-metier.mjs";
+import { DEFAUTS_ORGANISATION, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
+import { PAYS, LOCALES_PROPOSEES, devisesProposees, localeDuPays, propositionsDuPays, exempleDeFormat } from "../pays.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
 import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, refusCreation, codePris, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
@@ -154,10 +155,20 @@ function roleModal(entite, role, apres) {
 }
 
 // Fuseaux proposés pour l'organisation : la liste du navigateur (ou une liste courte s'il ne la donne pas), plus le fuseau actuel.
-const FUSEAUX_COURTS = ["UTC", "Europe/Zurich", "Europe/Paris", "Europe/Lisbon", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Asia/Makassar", "Australia/Sydney"];
+const FUSEAUX_COURTS = ["UTC", "Europe/Zurich", "Europe/Paris", "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "America/Toronto", "America/Mexico_City", "America/Sao_Paulo", "Pacific/Auckland", "Asia/Singapore", "Asia/Makassar", "Australia/Sydney"];
 const fuseaux = (actuel = "") => {
   const liste = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : FUSEAUX_COURTS;
   return [...new Set(liste.concat(FUSEAUX_COURTS, actuel ? [actuel] : []))].sort();
+};
+// Le fuseau d'un pays (V-15) : le seul du pays, sinon celui de la liste courte. Un navigateur qui ne sait pas le dire laisse le fuseau affiché.
+const fuseauDuPays = (code) => {
+  try {
+    const l = new Intl.Locale("und", { region: code });
+    const zones = (typeof l.getTimeZones === "function" ? l.getTimeZones() : l.timeZones) || [];
+    return zones.length === 1 ? zones[0] : zones.find((z) => FUSEAUX_COURTS.includes(z)) || "";
+  } catch {
+    return "";
+  }
 };
 // Pays proposés (lot L4) : nom dans la langue de l'outil, indicatif entre parenthèses.
 const nomPays = (code) => {
@@ -167,6 +178,15 @@ const nomPays = (code) => {
     return code;
   }
 };
+// « français (France) » : la langue et le pays d'un format, dans la langue de l'outil.
+const nomLocale = (l) => {
+  try {
+    return new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language", languageDisplay: "standard" }).of(l) || l;
+  } catch {
+    return l;
+  }
+};
+const entiteDevise = () => ((etat.db && etat.db.reglages) || {}).devise || "";
 // Ce qu'« Enregistrer » écrit pour le pays et l'indicatif : seulement ce qui a changé par rapport à la ligne lue. Un champ laissé tel quel
 // n'est jamais réécrit, donc jamais remis à null (R375-06). Un pays choisi sans indicatif tapé prend l'indicatif du pays.
 const champsOrganisationModifies = (o, saisie) => {
@@ -197,9 +217,22 @@ function blocOrganisation(rafraichir) {
   const avecPays = "pays" in o && "indicatif" in o;
   const pays = avecPays ? h("select", { id: "org-pays" }, h("option", { value: "" }, tr("Choisir")), ...optionsPays(o.pays).map((p) => h("option", { value: p.code }, p.nom))) : null;
   const indicatif = avecPays ? h("input", { id: "org-indicatif", value: o.indicatif || "", maxlength: 5, inputmode: "tel", pattern: "\\+[1-9][0-9]{0,3}" }) : null;
+  // Lot V0 (V-04) : la façon d'écrire les montants et les dates, partout dans l'outil et sur les documents. Choisir un pays la propose.
+  const format = avecPays ? h("select", { id: "org-format" }, ...[...new Set([...LOCALES_PROPOSEES, contexteOrg().locale])].sort().map((l) => h("option", { value: l }, nomLocale(l)))) : null;
+  const deviseOrg = avecPays ? h("select", { id: "org-devise" }, h("option", { value: "" }, tr("Choisir")), ...devisesProposees(o.devise).map((d) => h("option", { value: d }, d))) : null;
+  const exempleFormat = h("output", { class: "aide", id: "org-format-exemple", for: "org-format org-devise" });
+  const montrerFormat = () => (exempleFormat.textContent = tr("Exemple : {exemple}", { exemple: exempleDeFormat(format.value, deviseOrg.value || entiteDevise()) }));
+  if (format) {
+    format.value = contexteOrg().locale;
+    deviseOrg.value = o.devise || "";
+    for (const s of [format, deviseOrg]) s.addEventListener("change", montrerFormat);
+    montrerFormat();
+  }
   if (pays) {
     pays.value = o.pays || "";
     pays.addEventListener("change", () => (indicatif.value = indicatifDuPays(pays.value) || indicatif.value));
+    // Revenir au pays enregistré rend le format enregistré : un format choisi à la main ne se perd pas dans un aller-retour.
+    pays.addEventListener("change", () => ((format.value = pays.value === (o.pays || "") ? contexteOrg().locale : localeDuPays(pays.value, langue.value)), montrerFormat()));
     indicatif.placeholder = contexteOrg().indicatif || "+…";
   }
   return h(
@@ -218,6 +251,9 @@ function blocOrganisation(rafraichir) {
             await modifierOrganisation({ nom: nom.value.trim(), fuseau: fuseau.value, langue: langue.value, ...(libelleRole ? { libelle_admin: libelleRole.value } : {}) });
             if (pays) {
               const patch = champsOrganisationModifies(o, { pays: pays.value, indicatif: indicatif.value });
+              // Comme le pays : seulement ce qui a changé. Sans format enregistré, celui affiché est le format par défaut, jamais écrit seul.
+              if (format.value !== contexteOrg().locale) patch.locale = format.value;
+              if (deviseOrg.value !== String(o.devise || "")) patch.devise = deviseOrg.value || null;
               if (Object.keys(patch).length) await modifier("organisations", o.id, patch);
             }
             toast(tr("Organisation enregistrée."));
@@ -234,6 +270,8 @@ function blocOrganisation(rafraichir) {
       champ(tr("Langue de départ"), langue, tr("Langue de l'interface pour les nouveaux comptes. Chacun peut ensuite choisir la sienne.")),
       pays ? champ(tr("Pays"), pays) : null,
       indicatif ? champ(tr("Indicatif téléphonique"), indicatif, tr("Ajouté aux numéros de partenaires écrits sans indicatif, pour les liens d'appel et de messagerie. Les numéros des clients ne sont jamais complétés.")) : null,
+      format ? h("div", { class: "champ" }, h("label", { for: "org-format" }, tr("Montants et dates")), format, exempleFormat, h("p", { class: "aide" }, tr("Le même format partout : écrans, devis, factures et vouchers. Un document déjà envoyé le suit aussi."))) : null,
+      deviseOrg ? champ(tr("Devise proposée"), deviseOrg, tr("Pour une nouvelle entreprise. La devise d'une entreprise se change dans ses Réglages.")) : null,
       libelleRole ? champ(tr("Nom du rôle d'administration"), libelleRole, tr("Affiché à côté du nom des personnes qui administrent l'organisation. Vide : « {neutre} ».", { neutre: tr(LIBELLE_ADMIN_NEUTRE) })) : null,
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Enregistrer")))
     )
@@ -251,8 +289,8 @@ export function nouvelleEntiteModal(apres = () => {}) {
   // Première entreprise : le nom de l'organisation, sauf s'il est déjà pris.
   const nomDepart = !entites.length && o.nom && !entites.some((x) => x.nom === o.nom) ? String(o.nom).slice(0, NOM_MAX) : "";
   const nom = saisie(h("input", { id: "ne-nom", maxlength: NOM_MAX, value: nomDepart, required: true, "aria-required": "true", "data-autofocus": true }), "nom");
-  const devise = h("select", { id: "ne-devise", required: true, "aria-required": "true" }, h("option", { value: "" }, tr("Choisir")), ...DEVISES_PROPOSEES.map((d) => h("option", { value: d }, d)));
-  devise.value = deviseProposee({ organisation: o, entites, reglages: etat.brut.reglages || {}, proposees: DEVISES_PROPOSEES });
+  const devise = h("select", { id: "ne-devise", required: true, "aria-required": "true" }, h("option", { value: "" }, tr("Choisir")), ...devisesProposees(o.devise).map((d) => h("option", { value: d }, d)));
+  devise.value = deviseProposee({ organisation: o, entites, reglages: etat.brut.reglages || {}, proposees: devisesProposees(o.devise) });
   const cle = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : null;
   // Ce que vend l'entreprise : quatre choix, aucun coché d'office. L'aperçu dit ce que le choix met en place.
   const groupe = "ne-activite";
@@ -405,7 +443,7 @@ export function nouveauClientModal(apres = () => {}, pre = {}) {
   const decrire = () => (aideModele.textContent = tr(MODELES.find((m) => m.id === choixModele.value).description));
   choixModele.addEventListener("change", decrire);
   decrire();
-  const devise = h("select", { id: "nc-devise", required: true }, h("option", { value: "" }, tr("Choisir")), ...DEVISES_PROPOSEES.map((d) => h("option", { value: d }, d)));
+  const devise = h("select", { id: "nc-devise", required: true }, h("option", { value: "" }, tr("Choisir")), ...devisesProposees().map((d) => h("option", { value: d }, d)));
   const nom = h("input", { id: "nc-nom", maxlength: 120 });
   const email = h("input", { id: "nc-email", type: "email", required: true });
   const fuseau = h("select", { id: "nc-fuseau" }, ...fuseaux().map((z) => h("option", { value: z }, z)));
@@ -416,12 +454,21 @@ export function nouveauClientModal(apres = () => {}, pre = {}) {
   }
   const langue = h("select", { id: "nc-langue" }, ...LANGUES.map((l) => h("option", { value: l.code }, l.nom)));
   langue.value = "en";
+  // V-15 : le pays remplit ce qui en découle (devise, fuseau, indicatif, format). Chaque valeur reste modifiable avant et après la création.
+  const pays = h("select", { id: "nc-pays" }, h("option", { value: "" }, tr("Autre pays")), ...optionsPays().map((p) => h("option", { value: p.code }, p.nom)));
+  const proposer = () => {
+    const p = propositionsDuPays(pays.value, langue.value);
+    if (p.devise) devise.value = p.devise;
+    fuseau.value = fuseauDuPays(pays.value) || fuseau.value;
+  };
+  pays.addEventListener("change", proposer);
   organisationNom.value = propre(pre.organisation, 120);
   if (MODELES.some((m) => m.id === pre.modele)) (choixModele.value = pre.modele), decrire();
   nom.value = propre(pre.nom, 120);
   const emailPre = propre(pre.email, 254);
   if (emailPlausible(emailPre)) email.value = emailPre;
   if (LANGUES.some((l) => l.code === pre.langue)) langue.value = pre.langue;
+  if (PAYS[pre.pays]) (pays.value = pre.pays), proposer();
   const erreur = h("p", { class: "erreur", role: "alert" });
   const fermer = modal(
     tr("Nouveau client"),
@@ -442,6 +489,8 @@ export function nouveauClientModal(apres = () => {}, pre = {}) {
           }
           // Première entreprise, au nom de l'organisation, depuis le modèle choisi.
           let rate = "";
+          let sansPays = false;
+          if (pays.value) sansPays = !(await reglerContexteClient(r.organisation_id, { ...propositionsDuPays(pays.value, langue.value), devise: devise.value }).catch(() => false));
           try {
             await installerClient(r.organisation_id, { nom: nomOrg, modele: choixModele.value, devise: devise.value });
           } catch (err) {
@@ -449,6 +498,7 @@ export function nouveauClientModal(apres = () => {}, pre = {}) {
           }
           fermer();
           apres();
+          if (sansPays) toast(tr("Client créé, mais son pays n'a pas pu être enregistré. Son administrateur le choisit dans Administration, Organisation."), true);
           lienModal({
             titre: tr("Client créé"),
             intro: rate
@@ -467,6 +517,7 @@ export function nouveauClientModal(apres = () => {}, pre = {}) {
       champ(tr("Nom de l'organisation"), organisationNom, tr("C'est aussi le nom de sa première entreprise. Le client le change ensuite s'il le souhaite.")),
       champ(tr("Type d'activité"), choixModele),
       aideModele,
+      champ(tr("Pays"), pays, tr("Il propose la devise, le fuseau, l'indicatif et la façon d'écrire les montants. Tout se change ensuite.")),
       champ(tr("Devise des documents"), devise),
       champ(tr("Fuseau horaire"), fuseau),
       champ(tr("Langue de départ"), langue),
@@ -482,9 +533,11 @@ export function nouveauClientModal(apres = () => {}, pre = {}) {
 // entreprise si elle manque, puis on produit un nouveau lien pour sa première administratrice.
 export function reprendreClientModal(client, apres = () => {}) {
   const sansEntreprise = !client.entreprises;
+  const deviseClient = ((etat.brut.organisations || []).find((o) => o.id === client.id) || {}).devise || "";
   const choixModele = h("select", { id: "rc-modele" }, ...MODELES.map((m) => h("option", { value: m.id }, tr(m.nom))));
   choixModele.value = MODELE_DEFAUT;
-  const devise = h("select", { id: "rc-devise", required: true }, h("option", { value: "" }, tr("Choisir")), ...DEVISES_PROPOSEES.map((d) => h("option", { value: d }, d)));
+  const devise = h("select", { id: "rc-devise", required: true }, h("option", { value: "" }, tr("Choisir")), ...devisesProposees(deviseClient).map((d) => h("option", { value: d }, d)));
+  devise.value = deviseClient;
   const erreur = h("p", { class: "erreur", role: "alert" });
   const fermer = modal(
     tr("Reprendre {nom}", { nom: client.nom }),

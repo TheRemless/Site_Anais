@@ -1357,6 +1357,13 @@
    "avant": "update organisations set options = array['whatsapp'] where id = '{A.org}'",
    "lu": "son organisation seule (mon_organisation), sauf éditeur et clé de service : false pour une autre (migration 162)"
   },
+  "regler_contexte_client": {
+   "appel": "select regler_contexte_client('{A.org}', 'PT', '+351', 'pt-PT', 'EUR')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'; delete from dossiers where entite_id in (select id from entites where organisation_id = '{A.org}'); delete from clients where entite_id in (select id from entites where organisation_id = '{A.org}')",
+   "lu": "réservée à l'éditeur du logiciel, sur un client neuf (migration 243) : un administrateur d'organisation est refusé"
+  },
   "regler_option_organisation": {
    "appel": "select regler_option_organisation('{A.org}', 'ameliorations', true)",
    "attendu": "refus",

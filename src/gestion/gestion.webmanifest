@@ -1,0 +1,61 @@
+{
+  "id": "/gestion/",
+  "name": "Gestion",
+  "short_name": "Gestion",
+  "description": "Quotes, invoices, bookings and payments.",
+  "lang": "en",
+  "start_url": "/gestion/",
+  "scope": "/gestion/",
+  "display": "standalone",
+  "orientation": "any",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "background_color": "#f5f8f8",
+  "theme_color": "#ffffff",
+  "shortcuts": [
+    {
+      "name": "Today",
+      "url": "/gestion/#/",
+      "icons": [
+        {
+          "src": "assets/gestion-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "New file",
+      "url": "/gestion/#/dossiers/nouveau",
+      "icons": [
+        {
+          "src": "assets/gestion-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "assets/gestion-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/gestion-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/gestion-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

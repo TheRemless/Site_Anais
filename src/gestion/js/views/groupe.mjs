@@ -3,14 +3,14 @@
 import { etat, entitesAnalysables, peut } from "../etat.mjs";
 import { completerReglages } from "../defauts.mjs";
 import { h, vider, toast } from "../ui.mjs";
-import { aujourdhui, formatNombre, nomMois } from "../calc.mjs";
+import { aujourdhui, formatNombre, montantEnDevise, nomMois } from "../calc.mjs";
 import { tauxDepuisReglages, periodePrecedente, syntheseEntite, consolider, seriesMensuelles, classementGroupe, avecDevis } from "../groupe.mjs";
 import { s, periodes, listeMois, libelleMois, libelleSpecial, barresHorizontales } from "./analyses.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 const CLE_TAUX = "gestion-groupe-taux";
-const montant = (n, dev) => `${dev} ${formatNombre(Math.round(Number(n) || 0))}`;
+const montant = (n, dev) => montantEnDevise(Math.round(Number(n) || 0), dev, { centimes: false });
 
 const lireTauxPerso = (cible) => {
   try {
