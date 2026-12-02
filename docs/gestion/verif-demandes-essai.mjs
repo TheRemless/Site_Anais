@@ -6,7 +6,7 @@
 //   cp <repo>/docs/gestion/verif-demandes-essai.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-demandes-essai.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 let oks = 0;
@@ -40,14 +40,12 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
 ok(migrations.includes(M), "la migration 194 est dans le dossier");
-for (const f of migrations) await db.exec(lire(f));
+// La 194 deux fois, à sa place. Les droits des tables viennent des droits par défaut du harnais, comme sur Supabase (tout ouvert) : c'est la 194
+// qui referme les siennes.
+for (const f of avecRejeu(migrations, M)) await db.exec(lire(f));
 const m194 = lire(M);
 ok(/^begin;$/m.test(m194) && /^commit;$/m.test(m194), "la migration est en une transaction");
-await db.exec(m194);
 ok(true, "la migration 194 se rejoue sans erreur (deuxième passage)");
-// Droits des tables comme sur Supabase (tout ouvert par défaut), puis les « revoke » et « grant » de la 194 rejoués : la migration referme elle-même ses tables.
-await db.exec("grant all on all tables in schema public to anon, authenticated;");
-await db.exec(m194);
 
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -235,6 +233,7 @@ ok(recue.length === 1 && recue[0].user_id === U.editeur && !/prospect|Fictive|\+
 
 console.log("== Retour arrière ==");
 const avantRetour = (await un("select count(*)::int n from vault.secrets")).n;
+horsEtatFinal("retour arrière et rejeu de la migration 194", 5);
 await db.exec(lire(R));
 await db.exec(lire(R));
 ok((await un("select to_regclass('public.demandes_essai') t")).t === null && (await un("select to_regclass('public.essai_reglages') t")).t === null, "le retour, rejoué deux fois, retire les deux tables");
