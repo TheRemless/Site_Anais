@@ -145,3 +145,26 @@ test("R421-01 : la fiche d'une personne en th garde son thaï ; l'invitation pro
   assert.match(admin, /\.\.\.patchLangue\(langue\.value, profil\.langue\)/);
   assert.doesNotMatch(admin, /Français ou anglais\. La personne/);
 });
+
+test("R421-04 : toute notification hors du socle donne l'anglais à un compte en th", async () => {
+  const { langueNotification } = await import("../supabase/functions/demande-site/calc.js");
+  assert.deepEqual(["fr", "en", "th", null, undefined].map(langueNotification), ["fr", "en", "en", "fr", "fr"]);
+  const { donneesFin } = await import("../supabase/functions/agent/reprise.js");
+  assert.deepEqual(donneesFin({ conversationId: "c", entiteId: "e", resultat: "ok" }).textes.th, donneesFin({ conversationId: "c", entiteId: "e", resultat: "ok" }).textes.en);
+  // Chaque appel à notifier hors du socle : par notifier() du socle (qui passe par textesParLangue), ou rpc("notifier") avec des textes
+  // faits par textesParLangue. Un nouvel appel direct fait échouer ce test tant qu'il n'est pas classé ici.
+  const racine = new URL("../supabase/functions/", import.meta.url);
+  const fichiers = [];
+  const parcourir = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const u = new URL(e.name + (e.isDirectory() ? "/" : ""), dir); if (e.isDirectory()) { if (e.name !== "_socle") parcourir(u); } else if (/\.(js|ts)$/.test(e.name)) fichiers.push(u); } };
+  parcourir(racine);
+  const directs = [];
+  for (const u of fichiers) {
+    const t = fs.readFileSync(u, "utf8");
+    const rel = u.pathname.split("/supabase/functions/")[1];
+    if (/rpc\("notifier"/.test(t)) directs.push(rel);
+    if (/\bnotifier\(\s*(db|admin|sb|service)\b/.test(t)) assert.match(t, /from "\.\.\/_socle\/notifier\.js"/, `${rel} : notifier() vient du socle`);
+  }
+  assert.deepEqual(directs, ["agent/index.ts"], "appels directs à rpc(\"notifier\") connus");
+  assert.match(lire("supabase/functions/agent/index.ts"), /p_donnees: donneesFin\(/);
+  assert.match(lire("supabase/functions/agent/reprise.js"), /textes: textesParLangue\(/);
+});
