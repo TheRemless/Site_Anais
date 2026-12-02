@@ -307,7 +307,10 @@ test("migration 236 : ajout seulement, idempotente, avec son retour ; les écran
   // Hors du corps des fonctions (qui écrivent à l'appel, pas à la migration) : aucune donnée existante n'est touchée.
   assert.doesNotMatch(sql.replace(/^\s*--.*$/gm, "").replace(/\$\$[\s\S]*?\$\$/g, ""), /drop column|drop table|delete from|^\s*update /im);
   // Banque : un net payé ne baisse pas sous ce que la banque a rapproché de lui (annulation d'un seul côté).
-  assert.match(sql, /create trigger garde_rapprochement before update of net_paye on reservations_nets/);
+  assert.match(sql, /create trigger garde_rapprochement before update of net_paye, paye_versements, paye_le, paye_lot on reservations_nets/);
+  // RB-03 : la garde protège le versement que la banque prouve (même montant), pas seulement le total.
+  assert.match(sql, /where m\.apres < least\(m\.rapproches, m\.avant\)/);
+  assert.ok(sql.indexOf("function nets_versements") < sql.indexOf("function nets_garde_rapprochement"), "nets_versements est créée avant la garde qui l'appelle");
   assert.match(sql, /cible = 'net' and x\.cible_id = old\.id and x\.statut = 'valide'/);
   assert.match(sql, /revoke all on function nets_garde_rapprochement\(\) from public, anon, authenticated/);
   const retour = lire("docs/gestion/retour-236-paiements-partenaires.sql");

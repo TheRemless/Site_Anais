@@ -5,7 +5,8 @@
 //   * montant nul après arrondi, trop-perçu, date future dans le fuseau de l'organisation, 51e versement, service annulé ou sur place : refus ;
 //   * le même lot rejoué est sans effet, annuler deux fois aussi ;
 //   * droits : sans « partenaires.nets » et « dossiers.ecrire », ou depuis une autre organisation, rien ne s'écrit ;
-//   * Banque : un net rapproché ne s'annule pas et son service ne se supprime pas.
+//   * Banque : un net rapproché ne s'annule pas et son service ne se supprime pas ; le versement que la banque prouve est gardé, même
+//     quand un autre versement couvrirait le total (RB-03).
 // PGlite n'a qu'une connexion : la concurrence est montrée en rejouant deux appels préparés sur la même lecture. Le verrou lui-même
 // (`for update`, attente de la seconde connexion) se prouve sur un vrai Postgres, voir la PR 404.
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
@@ -208,6 +209,58 @@ ok(refuse(r, "rapproché d'une ligne de banque") && (await un("select count(*)::
 await db.query("update banque_rapprochements set statut = 'refuse' where cible_id = $1", [NET3]);
 ok((await annuler(editeur, [S3])).ok && (await net(S3)).net_paye === null, "rapprochement retiré : l'annulation passe");
 ok((await essaie(editeur, "delete from reservations where id = $1", [S4])).ok, "un service sans rapprochement se supprime comme avant");
+
+// ---- Banque, RB-03 : la garde protège LE versement rapproché, pas seulement le total ---------------------------------------------------------
+// Net de 600 payé en deux fois, 250 puis 350. La banque rapproche la sortie de 250.
+const S7 = await service("Deux versements essai", 600);
+const NET7 = (await un("select id from reservations_nets where reservation_id = $1", [S7])).id;
+const L250 = await lot();
+const L350 = await lot();
+await payer(editeur, [{ reservation_id: S7, montant: 250 }], L250, { note: "V-250" });
+await payer(editeur, [{ reservation_id: S7, montant: 350 }], L350, { note: "V-350" });
+const rapprocher = async (montant, rang) => {
+  const m = (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, $5, current_date - 1, $6, 0, $7) returning id", [IMP, CPT, Z, SECRET, rang, -montant, "rb03-" + rang])).id;
+  return (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, $5, 'personne', 'valide') returning id", [Z, SECRET, m, NET7, montant])).id;
+};
+const R250 = await rapprocher(250, 2);
+r = await annuler(editeur, [S7], L250);
+n = await net(S7);
+ok(refuse(r, "rapproché d'une ligne de banque") && n.net_paye === 600 && montants(n).join() === "250,350", "250 rapproché, 350 non : annuler le 250 est refusé, alors que 350 resteraient (RB-03)");
+r = await annuler(editeur, [S7]);
+ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, "annuler tout le service : refusé");
+r = await essaie(editeur, "update reservations_nets set net_paye = 500, paye_versements = null, paye_lot = null where reservation_id = $1", [S7]);
+ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, "réduire à la main le net payé à 500 : refusé, le versement de 250 ne se retrouverait plus");
+r = await annuler(editeur, [S7], L350);
+n = await net(S7);
+ok(r.ok && n.net_paye === 250 && montants(n).join() === "250" && n.paye_note === "V-250", "annuler le 350, non rapproché : accepté, le 250 reste avec sa référence");
+const L350b = await lot();
+r = await payer(editeur, [{ reservation_id: S7 }], L350b, { note: "V-350-B" });
+ok(r.ok && (await net(S7)).net_paye === 600, "payer de nouveau le solde de 350 sur un net rapproché en partie : accepté, rien n'est retiré");
+const R350 = await rapprocher(350, 3);
+for (const [l, quoi] of [[L250, "le 250"], [L350b, "le 350"], [null, "tout"]]) ok(refuse(await annuler(editeur, [S7], l), "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, `tout est rapproché : annuler ${quoi} est refusé`);
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R350]);
+r = await annuler(editeur, [S7], L350b);
+ok(r.ok && (await net(S7)).net_paye === 250, "rapprochement du 350 rouvert : son annulation passe, le 250 toujours gardé");
+ok(refuse(await annuler(editeur, [S7], L250), "rapproché d'une ligne de banque"), "le 250 reste rapproché : toujours refusé");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R250]);
+r = await annuler(editeur, [S7], L250);
+ok(r.ok && (await net(S7)).net_paye === null, "rapprochement du 250 rouvert : l'annulation passe");
+// Deux versements du même montant, un seul rapproché : il doit en rester un, n'importe lequel (le rapprochement ne dit pas lequel).
+const La = await lot();
+const Lb = await lot();
+await payer(editeur, [{ reservation_id: S7, montant: 300 }], La);
+await payer(editeur, [{ reservation_id: S7, montant: 300 }], Lb);
+const R300 = await rapprocher(300, 4);
+ok((await annuler(editeur, [S7], La)).ok && (await net(S7)).net_paye === 300, "deux versements de 300, un rapproché : le premier s'annule, il en reste un");
+ok(refuse(await annuler(editeur, [S7], Lb), "rapproché d'une ligne de banque"), "le dernier versement de 300 ne s'annule plus");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R300]);
+await annuler(editeur, [S7]);
+// Un ancien net payé sans versement noté, rapproché pour une partie seulement (montant différent) : la règle du total s'applique.
+await db.query("update reservations_nets set net_paye = 600, paye_le = current_date - 9 where id = $1", [NET7]);
+const R200 = await rapprocher(200, 5);
+ok((await essaie(editeur, "update reservations_nets set net_paye = 400 where reservation_id = $1", [S7])).ok, "ancien net de 600 rapproché pour 200 : baisser à 400 passe (400 couvrent les 200)");
+ok(refuse(await essaie(editeur, "update reservations_nets set net_paye = 100 where reservation_id = $1", [S7]), "rapproché d'une ligne de banque"), "baisser à 100 : refusé (sous les 200 rapprochés)");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R200]);
 
 // ---- Retour puis migration rejouée ------------------------------------------------------------------------------------------------------------------------------
 const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s from reservations_nets");

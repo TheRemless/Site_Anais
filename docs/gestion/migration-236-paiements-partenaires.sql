@@ -17,6 +17,8 @@
 --      un net payé ne baisse pas et ne s'efface pas sous le montant que la banque a déjà rapproché de lui. Sans elle, annuler un paiement
 --      dans Gestion remettait le service « à payer » alors que le relevé prouve la sortie, au risque de payer le partenaire deux fois.
 --      Pour corriger, rouvrir d'abord le mouvement dans Banque. Une hausse, ou un net jamais marqué payé, ne sont pas concernés.
+--      La garde protège aussi LE versement que la banque prouve (RB-03), reconnu par son montant : payé 250 puis 350, les 250
+--      rapprochés, annuler les 250 est refusé même si 350 restent ; annuler les 350 passe.
 --   6. Écriture (relecture R404-01 et R404-02) : l'écran n'écrit plus ces colonnes lui-même. Deux fonctions, avec les droits de la personne
 --      (`security invoker` : les politiques de `reservations_nets` décident, comme avant) :
 --        * `nets_payer(lignes, lot, date, moyen, note)` : verrouille chaque ligne de nets (`for update`), recalcule le reste EN BASE, refuse un
@@ -45,22 +47,53 @@ alter table reservations_nets add constraint reservations_nets_paye_moyen_check 
 alter table reservations_nets drop constraint if exists reservations_nets_paye_versements_check;
 alter table reservations_nets add constraint reservations_nets_paye_versements_check check (paye_versements is null or (jsonb_typeof(paye_versements) = 'array' and jsonb_array_length(paye_versements) <= 50));
 
+-- Les versements qui font foi pour une ligne : ceux de `paye_versements` quand leur somme égale le net payé, sinon l'ancien net payé
+-- (saisi avant cette migration, ou corrigé dans la fiche du service) repris comme un seul versement, à sa date, avec un lot à lui.
+create or replace function nets_versements(n reservations_nets) returns jsonb language sql volatile set search_path = public, pg_temp as $$
+  select case
+    when coalesce(n.net_paye, 0) <= 0 then '[]'::jsonb
+    when jsonb_typeof(n.paye_versements) = 'array' and jsonb_array_length(n.paye_versements) > 0
+         and (select coalesce(sum((v ->> 'montant')::numeric), 0) from jsonb_array_elements(n.paye_versements) v) = n.net_paye then n.paye_versements
+    else jsonb_build_array(jsonb_build_object('date', n.paye_le, 'montant', n.net_paye, 'moyen', n.paye_moyen, 'note', n.paye_note, 'lot', coalesce(n.paye_lot, gen_random_uuid())))
+  end
+$$;
+revoke all on function nets_versements(reservations_nets) from public, anon;
+grant execute on function nets_versements(reservations_nets) to authenticated;
+
 create or replace function nets_garde_rapprochement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_deja numeric;
+  v_montant numeric;
 begin
-  if coalesce(new.net_paye, 0) >= coalesce(old.net_paye, 0) then return new; end if;
+  -- Rien de rapproché : la garde ne dit rien (le cas de presque toutes les écritures).
   select coalesce(sum(x.montant), 0) into v_deja from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide';
-  if v_deja > coalesce(new.net_paye, 0) then
+  if v_deja = 0 then return new; end if;
+  -- 1. Le total : ce qui reste payé ne passe pas sous ce que la banque a rapproché.
+  if coalesce(new.net_paye, 0) < coalesce(old.net_paye, 0) and v_deja > coalesce(new.net_paye, 0) then
     raise exception 'Ce paiement est rapproché d''une ligne de banque : rouvrez d''abord le mouvement dans Banque' using errcode = '22023';
   end if;
+  -- 2. Le versement que la banque prouve (rencontre avec la Banque, RB-03). Le rapprochement ne porte pas le lot du versement (tables de
+  --    la Banque, non touchées ici) : il est reconnu par son montant. Pour chaque montant rapproché qui avait un versement du même
+  --    montant, il doit en rester au moins autant après l'écriture. Net de 600 payé 250 puis 350, les 250 rapprochés : annuler les 250 est
+  --    refusé (350 restent, mais la banque prouve justement les 250), annuler les 350 passe. Une hausse par un nouveau versement passe
+  --    toujours : elle n'en retire aucun.
+  for v_montant in
+    select m.montant from (
+      select x.montant, count(*) as rapproches,
+             (select count(*) from jsonb_array_elements(nets_versements(old)) v where (v ->> 'montant')::numeric = x.montant) as avant,
+             (select count(*) from jsonb_array_elements(nets_versements(new)) v where (v ->> 'montant')::numeric = x.montant) as apres
+      from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide' group by x.montant
+    ) m where m.apres < least(m.rapproches, m.avant)
+  loop
+    raise exception 'Ce paiement est rapproché d''une ligne de banque : rouvrez d''abord le mouvement dans Banque' using errcode = '22023';
+  end loop;
   return new;
 end
 $$;
 revoke all on function nets_garde_rapprochement() from public, anon, authenticated;
 
 drop trigger if exists garde_rapprochement on reservations_nets;
-create trigger garde_rapprochement before update of net_paye on reservations_nets for each row execute function nets_garde_rapprochement();
+create trigger garde_rapprochement before update of net_paye, paye_versements, paye_le, paye_lot on reservations_nets for each row execute function nets_garde_rapprochement();
 
 -- Service supprimé (relecture R404-10) : la ligne de nets part en cascade. Refusé tant qu'un rapprochement validé pointe sur elle, sinon
 -- le mouvement bancaire resterait expliqué par une fiche disparue. La suppression de toute l'entreprise (ou de l'organisation) passe :
@@ -78,19 +111,6 @@ revoke all on function nets_garde_suppression() from public, anon, authenticated
 
 drop trigger if exists garde_suppression on reservations_nets;
 create trigger garde_suppression before delete on reservations_nets for each row execute function nets_garde_suppression();
-
--- Les versements qui font foi pour une ligne : ceux de `paye_versements` quand leur somme égale le net payé, sinon l'ancien net payé
--- (saisi avant cette migration, ou corrigé dans la fiche du service) repris comme un seul versement, à sa date, avec un lot à lui.
-create or replace function nets_versements(n reservations_nets) returns jsonb language sql volatile set search_path = public, pg_temp as $$
-  select case
-    when coalesce(n.net_paye, 0) <= 0 then '[]'::jsonb
-    when jsonb_typeof(n.paye_versements) = 'array' and jsonb_array_length(n.paye_versements) > 0
-         and (select coalesce(sum((v ->> 'montant')::numeric), 0) from jsonb_array_elements(n.paye_versements) v) = n.net_paye then n.paye_versements
-    else jsonb_build_array(jsonb_build_object('date', n.paye_le, 'montant', n.net_paye, 'moyen', n.paye_moyen, 'note', n.paye_note, 'lot', coalesce(n.paye_lot, gen_random_uuid())))
-  end
-$$;
-revoke all on function nets_versements(reservations_nets) from public, anon;
-grant execute on function nets_versements(reservations_nets) to authenticated;
 
 -- Payer un ou plusieurs services d'un même geste. `p_lignes` : [{ "reservation_id": uuid, "montant": nombre ou absent }] ; sans montant,
 -- le service est soldé de son reste. Rend les lignes de nets écrites.
