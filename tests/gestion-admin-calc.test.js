@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { refusCreation, codePris, nettoyer, droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
-import { finDuLien, HEURES_LIEN } from "../supabase/functions/invitation/calc.js";
+import { finDuLien, HEURES_LIEN, invitationsPermises, INVITATIONS_PAR_JOUR } from "../supabase/functions/invitation/calc.js";
 import { HEURES_LIEN as HEURES_ECRAN, messageLien } from "../src/gestion/js/compte-calc.mjs";
 
 const admin = fs.readFileSync(new URL("../src/gestion/js/views/admin.mjs", import.meta.url), "utf8");
@@ -152,4 +152,14 @@ test("R398-11 : code toujours valide (40 au plus, même après 999 homonymes ou 
     assert.equal(r.champ, null);
     assert.doesNotMatch(r.texte, /code|22023|42501|boum/i);
   }
+});
+
+test("R398-12 : quota de 50 invitations par organisation et par 24 heures, refusé avant tout compte créé", () => {
+  assert.equal(INVITATIONS_PAR_JOUR, 50);
+  assert.ok(invitationsPermises(0) && invitationsPermises(49) && !invitationsPermises(50) && invitationsPermises(null));
+  const fonction = fs.readFileSync(new URL("../supabase/functions/invitation/index.ts", import.meta.url), "utf8");
+  const avant = fonction.indexOf("invitationsPermises(envoyees)");
+  assert.ok(avant > 0 && avant < fonction.indexOf('generateLink({ type: "invite", email: lu.email, options: { redirectTo: lu.retour } })'), "le quota est compté avant la création du compte");
+  assert.match(fonction, /\.eq\("organisation_id", organisation\)\.eq\("table_name", "comptes"\)\.eq\("action", "invite"\)/);
+  assert.match(admin, /r\.erreur === "trop_invitations"/);
 });

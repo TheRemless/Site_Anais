@@ -115,3 +115,8 @@ export function premiereAdministratrice(profils, organisation) {
 // 24 heures, le maximum du service (décision de Jérémy du 01.12.2026) : Email OTP Expiration = 86400 secondes.
 export const HEURES_LIEN = 24;
 export const finDuLien = (maintenant, heures = HEURES_LIEN) => new Date(maintenant.getTime() + heures * 3600e3).toISOString();
+
+// Quota d'invitations (R398-12) : 50 par organisation et par 24 heures glissantes, comptées au journal (action « invite »). Au-delà, la
+// fonction refuse avant de créer le moindre compte Auth : une administratrice ne remplit pas le service d'authentification.
+export const INVITATIONS_PAR_JOUR = 50;
+export const invitationsPermises = (dejaEnvoyees) => (Number(dejaEnvoyees) || 0) < INVITATIONS_PAR_JOUR;

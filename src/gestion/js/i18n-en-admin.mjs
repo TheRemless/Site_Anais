@@ -39,6 +39,7 @@ export const EN_ADMIN = {
   "Elle se change ensuite dans Réglages, sans convertir les montants déjà saisis.": "You can change it later in Settings; amounts already entered are not converted.",
   "Seule l'administration de l'agence peut créer une entreprise.": "Only your agency's administrators can create a company.",
   "L'entreprise n'a pas pu être créée. Vérifiez les champs, puis recommencez.": "The company could not be created. Check the fields, then try again.",
+  "Votre agence a envoyé {n} invitations en 24 heures, la limite. Réessayez demain.": "Your agency has sent {n} invitations in 24 hours, the limit. Try again tomorrow.",
   // Rôles, invitation
   "Sans l'écran simple, la personne passe à l'outil complet, dans la langue de son compte.": "Without the simple screen, the person gets the full tool, in their account's language.",
   "Ajouté aux numéros de partenaires écrits sans indicatif, pour les liens d'appel et de messagerie. Les numéros des clients ne sont jamais complétés.": "Added to partner numbers written without a country code, for call and messaging links. Client numbers are never completed.",

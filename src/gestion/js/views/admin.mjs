@@ -679,6 +679,8 @@ function inviterModal(apres, attente = []) {
                 // Adresse refusée par le serveur : même phrase qu'elle soit inconnue ailleurs ou déjà prise ailleurs (rien n'est révélé).
                 if (r.erreur === "deja_inscrit") return void (erreurChamp(email, tr("Cette adresse ne peut pas recevoir d'invitation de votre agence. Demandez à la personne une autre adresse.")), email.focus());
                 if (r.erreur === "email_invalide") return void (erreurChamp(email, tr(messageInvitation(r.erreur))), email.focus());
+                // R398-12 : quota d'invitations de l'agence atteint (50 en 24 heures).
+                if (r.erreur === "trop_invitations") return void ((bandeau.textContent = tr("Votre agence a envoyé {n} invitations en 24 heures, la limite. Réessayez demain.", { n: r.limite || 50 })), (bandeau.hidden = false));
                 bandeau.textContent = tr(messageInvitation(r.erreur));
                 bandeau.hidden = false;
                 return;

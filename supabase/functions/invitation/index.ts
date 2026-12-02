@@ -4,7 +4,7 @@
 // qui ne quitte jamais le serveur, pour créer un compte, rendre un lien de mot de passe ou supprimer un compte.
 // Aucun e-mail n'est envoyé : l'outil montre le lien, Anaïs l'envoie elle-même. Voir calc.js pour les règles.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { accesCoherents, dejaInscrit, finDuLien, entreprisesDeLOrganisation, invitationPermise, lireDemande, memeOrganisation, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
+import { accesCoherents, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, memeOrganisation, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
 
 const ORIGINES = (Deno.env.get("INVITATION_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -98,6 +98,11 @@ Deno.serve(async (req) => {
       if (error || errE) return json({ erreur: "base" }, 500);
       if (!accesCoherents(lu.acces, roles || []) || !entreprisesDeLOrganisation(lu.acces, ents || [], organisation)) return json({ erreur: "acces_invalide" }, 400);
     }
+    // Quota (R398-12) : compté avant tout compte créé, dans l'organisation de l'appelante seulement.
+    const depuis = new Date(Date.now() - 24 * 3600e3).toISOString();
+    const { count: envoyees, error: errQ } = await admin.from("journal").select("id", { count: "exact", head: true }).eq("organisation_id", organisation).eq("table_name", "comptes").eq("action", "invite").gte("created_at", depuis);
+    if (errQ) return json({ erreur: "base" }, 500);
+    if (!invitationsPermises(envoyees)) return json({ erreur: "trop_invitations", limite: INVITATIONS_PAR_JOUR }, 429);
     // Adresse déjà inscrite dans une autre organisation (ou dans aucune) : refus avant tout lien. Un nouveau lien remplacerait celui que
     // la personne a reçu de son propre administrateur, et la suite rattacherait son compte à l'organisation de l'appelant.
     const { data: existant, error: errEx } = await admin.from("profils").select("organisation_id").eq("email", lu.email).maybeSingle();
