@@ -51,6 +51,7 @@
 .agences-valeur { font-variant-numeric: lining-nums tabular-nums; }
 .agences-numero .agences-valeur { white-space: nowrap; }
 .agences-tri { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.agences .sous a { display: inline-flex; align-items: center; min-height: var(--cible); }
 .agences-fleche { min-width: 1em; }
 .agences-alertes ul { margin: 0; padding: 0; list-style: none; color: #8a5200; font-size: var(--texte-s); }
 .agences-vide { max-width: 60ch; padding: 24px 0; }
@@ -76,6 +77,8 @@
   .agences-table td.agences-nom { display: block; text-align: left; }
   .agences-table td.agences-nom a { display: inline-flex; align-items: center; min-height: var(--cible); font-size: var(--texte-m); }
   .agences-table td.sans { display: none; }
+  /* Le tri passe par la liste « Trier » : les boutons de l'en-tête, cachés hors de l'écran, ne prennent plus le clavier. */
+  .agences-table thead { display: none; }
   .agences .entete-actions { width: 100%; }
   .agences .entete-actions > * { flex: 1 1 auto; padding: 0 12px; text-align: center; white-space: nowrap; }
   .agences .onglets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
