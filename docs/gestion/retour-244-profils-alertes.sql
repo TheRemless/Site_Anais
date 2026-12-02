@@ -22,11 +22,9 @@ end
 $do$;
 drop function if exists notification_fin_silence_type(uuid, uuid, timestamptz, text, text);
 
-drop trigger if exists suivre_acces on membres;
-drop trigger if exists suivre_role on roles;
-drop function if exists suivre_acces();
-drop function if exists suivre_role();
-drop function if exists permissions_sensibles(boolean);
+drop trigger if exists suivre_tous_droits on membres;
+drop trigger if exists suivre_tous_droits on roles;
+drop function if exists suivre_tous_droits();
 drop trigger if exists suivre_profil_suppression on profils;
 
 create or replace function garder_une_administration() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
