@@ -12,8 +12,8 @@
 --    le thaï, réécrivait la langue du compte avec celle du navigateur (adopterLangue) et aurait défait la reprise.
 -- 2. Reprise : passent en 'th' les comptes qui voient du thaï aujourd'hui, repérés par les règles de l'outil :
 --    a. compte partenaire chauffeur (une ligne dans partenaires_acces) ;
---    b. compte actif, pas administrateur général, dont le rôle (sans « tous droits ») a « vouchers.seul » dans une entreprise active en mode taxi ;
---    c. compte actif, pas administrateur général, dont le rôle a « fiduciaire.preparer » sans « fiduciaire.gerer » dans une entreprise active
+--    b. compte (actif ou non : réactivé, il retrouve son écran en thaï), pas administrateur général, dont le rôle (sans « tous droits ») a « vouchers.seul » dans une entreprise active en mode taxi ;
+--    c. compte (actif ou non), pas administrateur général, dont le rôle a « fiduciaire.preparer » sans « fiduciaire.gerer » dans une entreprise active
 --       où la fiduciaire est disponible et allumée (fiduciaire_concernee et fiduciaire_reglages, la règle du menu et de l'écran).
 --    Tous les autres gardent leur langue. La langue d'avant de chaque compte repris est gardée dans langues_avant_237 pour le retour.
 -- Aucun nom de personne ni d'organisation dans ce fichier : la reprise vaut pour toute organisation, avec les mêmes règles.
@@ -86,7 +86,7 @@ begin
   insert into langues_avant_237 (user_id, langue, regle)
   select p.user_id, p.langue, 'voucher_seul'
   from profils p
-  where p.actif and not coalesce(p.super_admin, false) and p.langue is distinct from 'th'
+  where not coalesce(p.super_admin, false) and p.langue is distinct from 'th'
     and exists (
       select 1 from membres m
       join roles r on r.id = m.role_id
@@ -101,7 +101,7 @@ begin
   insert into langues_avant_237 (user_id, langue, regle)
   select p.user_id, p.langue, 'fiduciaire_simple'
   from profils p
-  where p.actif and not coalesce(p.super_admin, false) and p.langue is distinct from 'th'
+  where not coalesce(p.super_admin, false) and p.langue is distinct from 'th'
     and exists (
       select 1 from membres m
       join roles r on r.id = m.role_id
