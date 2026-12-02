@@ -43,6 +43,10 @@ export const EN_FORMULAIRES_TACHES = {
   "Suppression annulée.": "Deletion undone.",
   "Ajout…": "Adding…",
   "Annuler l'action": "Undo",
+  // Réservations vides selon le modèle métier (libelles-modele.mjs, R386-15)
+  "Aucune réservation. Ajoutez une course au dossier, ou créez-la à la main.": "No reservations. Add a ride to the booking, or create one by hand.",
+  "Les réservations se créent depuis la fiche d'un dossier, avec sa course.": "Reservations are created from a booking's page, with its ride.",
+  "Les réservations se créent depuis la fiche d'un dossier, avec « Ajouter un service ».": "Reservations are created from a booking's page, with “Add a service”.",
 };
 
 // Libellés de i18n-en.mjs rendus plus justes ici (le texte français ne change pas) : « For » ne disait pas qu'il s'agit de l'échéance.

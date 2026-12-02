@@ -41,3 +41,19 @@ const TRANSFERTS = {
 export const LIBELLES_DOSSIER = [EXCURSIONS, TRANSFERTS];
 // Les transferts se reconnaissent à la façon de travailler enregistrée (estTaxi), tout autre modèle de cet écran parle d'excursions.
 export const libellesDossier = (reglages) => (estTaxi(reglages) ? TRANSFERTS : EXCURSIONS);
+
+// Réservations vides (MR-15, R386-15) : « fiche » sous la liste d'un dossier, « liste » dans l'écran Réservations. Les transferts créent la
+// réservation avec la course, les excursions avec « Ajouter un service » ; seul le modèle à devis parle des lignes de partenaires du devis.
+const VIDES_TRANSFERTS = {
+  fiche: N_("Aucune réservation. Ajoutez une course au dossier, ou créez-la à la main."),
+  liste: N_("Les réservations se créent depuis la fiche d'un dossier, avec sa course."),
+};
+const VIDES_EXCURSIONS = {
+  fiche: N_("Aucune réservation. « Ajouter un service » met la prestation sur la facture et crée sa réservation."),
+  liste: N_("Les réservations se créent depuis la fiche d'un dossier, avec « Ajouter un service »."),
+};
+const VIDES_DEVIS = {
+  fiche: N_("Aucune réservation. Elles se créent depuis les lignes de partenaires du devis, ou à la main."),
+  liste: N_("Les réservations se créent depuis la fiche d'un dossier, à partir des lignes de partenaires du devis."),
+};
+export const reservationsVides = (reglages) => (estTaxi(reglages) ? VIDES_TRANSFERTS : reglages && reglages.fonctionnement === "excursions" ? VIDES_EXCURSIONS : VIDES_DEVIS);
