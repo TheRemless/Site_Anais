@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-journal-nets.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -26,7 +27,10 @@ const lire = (f) => fs.readFileSync(f, "utf8").replace("create extension if not 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire(W + "schema.sql")); await db.exec(lire(W + "donnees-ztp-depart.sql"));
-for (const f of ["migration-18-sur-place.sql", "migration-19-paiements.sql"]) await db.exec(lire(W + f));
+// Les migrations d'avant la 37 (chargeur partagé), une base qui a servi, la 37 deux fois, puis toutes les suivantes du dépôt.
+const migrations = migrationsDuDepot();
+const M37 = "migration-37-journal-nets.sql";
+for (const f of migrations.slice(0, migrations.indexOf(M37))) await db.exec(lire(W + f));
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 
 async function essaie(userId, sql) {
@@ -51,12 +55,16 @@ const D = (await db.query("insert into dossiers (entite_id, ref, client_id) valu
 const R = (await db.query("insert into reservations (entite_id, dossier_id, libelle, date_service, montant_vente) values ($1, $2, '4 îles', '2026-12-10', 2400) returning id", [E, D])).rows[0].id;
 
 const avant = (await db.query("select count(*)::int n from journal where table_name = 'reservations_nets'")).rows[0].n;
-await essaie(u.admin, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${E}', '${R}', 1600)`);
+exige(await essaie(u.admin, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${E}', '${R}', 1600)`), "ligne 54 : u.admin, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${", true);
 ok(avant === 0 && (await db.query("select count(*)::int n from journal where table_name = 'reservations_nets'")).rows[0].n === 0, "avant la migration, les nets ne passent pas par le journal");
 
 await db.exec(lire(W + "migration-37-journal-nets.sql"));
 await db.exec(lire(W + "migration-37-journal-nets.sql"));
 ok(true, "la migration se rejoue sans erreur (idempotente)");
+// Les migrations se jouent comme dans l'éditeur SQL, sans personne connectée (essaie() laisse l'identifiant du dernier essai dans la session).
+await db.exec("select set_config('request.jwt.claim.sub', '', false)");
+for (const f of migrations.slice(migrations.indexOf(M37) + 1)) await db.exec(lire(W + f));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 await db.exec("grant all on all tables in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 
 ok((await essaie(u.admin, `update reservations_nets set net_prevu = 1500, commission_prevue = 200 where reservation_id = '${R}'`)).n === 1, "l'administratrice change le net prévu et la commission");
@@ -67,11 +75,11 @@ const d = lignes[0] ? lignes[0].details : {};
 ok(Number(d.net_prevu?.avant) === 1600 && Number(d.net_prevu?.apres) === 1500 && d.commission_prevue?.avant === null && Number(d.commission_prevue?.apres) === 200, "les montants avant et après sont notés");
 ok(!("id" in d) && !("entite_id" in d) && !("reservation_id" in d), "les identifiants ne sont pas recopiés comme des changements");
 
-await essaie(u.admin, `update reservations_nets set net_prevu = 1500 where reservation_id = '${R}'`);
+exige(await essaie(u.admin, `update reservations_nets set net_prevu = 1500 where reservation_id = '${R}'`), "ligne 70 : u.admin, `update reservations_nets set net_prevu = 1500 where reservation_id = '${R}'`", true);
 ok((await db.query("select count(*)::int n from journal where table_name = 'reservations_nets'")).rows[0].n === 1, "une modification sans changement n'est pas notée");
 
 const R2 = (await db.query("insert into reservations (entite_id, dossier_id, libelle, date_service) values ($1, $2, 'Kayak', '2026-12-11') returning id", [E, D])).rows[0].id;
-await essaie(u.admin, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${E}', '${R2}', 700)`);
+exige(await essaie(u.admin, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${E}', '${R2}', 700)`), "ligne 74 : u.admin, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${", true);
 const cree = (await db.query("select details from journal where table_name = 'reservations_nets' and action = 'insert'")).rows[0];
 ok(cree && Number(cree.details.net_prevu?.apres) === 700 && !("net_paye" in cree.details), "une création note les valeurs saisies, pas les champs vides");
 await db.exec(`delete from reservations where id = '${R2}'`);
