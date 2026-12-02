@@ -43,10 +43,9 @@ export function vueDu() {
             const r = l.reservation;
             const id = `du-coche-${r.id}`;
             const client = clientDuService(r) || tr("Client inconnu");
-            return h(
-              "li",
-              { class: `pp-ligne ${l.etat}` },
-              ecrit && l.reste > 0 ? h("input", { type: "checkbox", id, checked: true, "aria-label": tr("Payer {client}, {libelle}", { client, libelle: r.libelle }), onchange: (e) => { e.target.checked ? coches.add(r.id) : coches.delete(r.id); majBouton(); } }) : h("span", { class: "pp-sans-coche" }),
+            const payable = ecrit && l.reste > 0;
+            const contenu = [
+              payable ? h("input", { type: "checkbox", id, checked: true, onchange: (e) => { e.target.checked ? coches.add(r.id) : coches.delete(r.id); majBouton(); } }) : h("span", { class: "pp-sans-coche" }),
               h(
                 "div",
                 { class: "pp-quoi" },
@@ -54,8 +53,10 @@ export function vueDu() {
                 h("span", null, [refDuService(r), r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle].filter(Boolean).join(" · ")),
                 detailPaiements(l)
               ),
-              montantLigne(l)
-            );
+              montantLigne(l),
+            ];
+            // Relecture R404-09 : la ligne entière coche la case (cible de 44 px au moins), l'étiquette de la case est le texte de la ligne.
+            return h("li", { class: `pp-ligne ${l.etat}` }, payable ? h("label", { class: "pp-choix", for: id }, contenu) : contenu);
           })
         ),
         h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), ecrit && g.reste > 0 ? bouton : null)
@@ -130,9 +131,10 @@ export function vueDu() {
             h(
               "span",
               { class: "carte-actions" },
-              // Libellé court (relecture R404-08) : « Détail et paiement » faisait déborder le tableau de 17 px à 1440.
-              h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Payer") : tr("Détail")),
-              h("a", { class: "bouton secondaire petit", href: lien(g) }, tr("Services"))
+              // Libellé court (relecture R404-08 : « Détail et paiement » faisait déborder le tableau de 17 px à 1440) ; le nom complet, avec le
+              // partenaire et le mois, est pour le lecteur d'écran (R404-09 : cinq boutons portaient le même nom).
+              h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", "aria-label": ecrit && g.reste > 0 ? tr("Détail et paiement, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) : tr("Détail, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }), onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Payer") : tr("Détail")),
+              h("a", { class: "bouton secondaire petit", href: lien(g), "aria-label": tr("Services, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) }, tr("Services"))
             ),
           tri: { cle: "mois", decroissant: true },
         }).noeud,
