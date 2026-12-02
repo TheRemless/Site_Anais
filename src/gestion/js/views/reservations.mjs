@@ -12,16 +12,15 @@ import { formatMontant, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE
 import { MODELES_VOUCHER, SANS_VOUCHER, modeleChoisi, typeVoucherDeduit, typeTransfert, valeursFigees } from "../operations-calc.mjs";
 import { SIEGES_MAX } from "../creation-voucher-calc.mjs";
 import { siegesLus, siegesTotal, siegesChoisis, detailsAvecSieges, siegesAChoisir } from "../sieges-calc.mjs";
-import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
+import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { STATUTS_RESERVATION, statutReservation, reservationsDepuisDocument, rattachementsDepuisDocument, rolesDuService, variablesMessage, personnesTexte, dateTexte, typeVoucher, champsVoucherDe, bebesDemandes, TITRES_VOUCHER, datesDepuisReservations, descriptionService, ecartReservation, contenuSansReservation, contenuAvecSurPlace, contenuAvecReservation, contenuAvecServiceDuplique, hotelEtChambre, attenduDepuisFacture, modeParDefaut, commissionPrevue as commissionPrevue_, lieuParDefaut, notePasseport, alerteAvantVeille, dateFinService, locationEnCours, cleMessageReservation, langueClient, optionsDuService, texteOptionService } from "../operations-calc.mjs";
 import { personnesSelonDossier, personnesPourService } from "../dossier-gestes-calc.mjs";
-import { venteDuTarif } from "../demande-calc.mjs";
-import { choisirPrestation } from "./choix-prestation.mjs";
+import { venteDuTarif } from "../demande-base.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { CONTENU_DEFAUT, messagesDefautPour } from "../defauts.mjs";
 import { vide, barreFiltres, lienDossier } from "./commun.mjs";
 import { ouvrirMessage } from "./messages.mjs";
-import { prix, voitNets } from "./partenaires.mjs";
+import { prix, voitNets } from "./prix.mjs";
 import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { commissionsPartenaire, libelleClient, libelleUnite, quantiteParDefaut, prixVenteFige, estPrestationOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
@@ -875,7 +874,7 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
 
 
 // Ajouter des services à un dossier existant : les lignes vont dans la facture (créée si besoin), puis chacune a sa réservation.
-export function ajouterServices(d, doc, apres) {
+export async function ajouterServices(d, doc, apres) {
   const regl = reglages();
   const langue = langueClient(regl) === "en" ? "en" : "";
   let cibleId = doc ? doc.id : null;
@@ -900,6 +899,8 @@ export function ajouterServices(d, doc, apres) {
       toast(tr("Ajout impossible : {message}", { message: err.message }), true);
     }
   }
+  // La fenêtre du catalogue se charge au clic : les cartes de service de l'accueil n'en ont pas besoin.
+  const { choisirPrestation } = await import("./choix-prestation.mjs");
   choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, dossierId: d.id, onAjout: (nouvelles) => (file = file.then(() => ajouter(nouvelles))) });
 }
 

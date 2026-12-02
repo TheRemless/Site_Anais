@@ -593,7 +593,7 @@ test("temps réel : canal Supabase qui se répare (retrait, jeton rafraîchi, r�
   const lus = [];
   const requete = (table) => {
     lus.push(table);
-    const q = { select() { return q; }, order() { return q; }, limit() { return q; }, eq() { return q; }, then(ok) { return Promise.resolve({ data: [], error: null }).then(ok); } };
+    const q = { select() { return q; }, order() { return q; }, limit() { return q; }, range() { return q; }, eq() { return q; }, then(ok) { return Promise.resolve({ data: [], error: null }).then(ok); } };
     return q;
   };
   const sb = {

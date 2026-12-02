@@ -5,12 +5,15 @@ import { h, champ } from "../ui.mjs";
 import { etat } from "../etat.mjs";
 import { tr, N_, langueActive } from "../i18n.mjs";
 import { libelleLicence, responsableDe, voyelle } from "../noms-calc.mjs";
-import { GROUPES_VOUCHER, GROUPES_BOOKING, GROUPES_BOOKING_SECRET, textesAEnregistrer, textesVoucher } from "../textes-voucher.mjs";
+import { GROUPES_VOUCHER, GROUPES_BOOKING, GROUPES_BOOKING_SECRET, GROUPE_FIN, LANGUES_VOUCHER, TABLES, cleReglageTextes, textesAEnregistrer, textesVoucher, textesSeulementEn } from "../textes-voucher.mjs";
+import { definirLangueApercu } from "./voucher.mjs";
 
 // Secret (18.11.2026) : sa Booking confirmation des transferts payés au chauffeur reprend le titre et les rubriques de celle de Taxi (sans
 // « (all fees included) », que son modèle n'imprime pas) et a ses propres textes.
 const groupesBookingSecret = () => [
   { titre: N_("Booking confirmation : titre et rubriques"), cles: GROUPES_BOOKING[0].cles.filter(([k]) => k !== "b_tous_frais") },
+  // La phrase de paiement du message qui accompagne la Booking confirmation de Secret (le message français livré l'utilise aussi).
+  { titre: N_("Message sous la Booking confirmation"), cles: GROUPES_BOOKING[1].cles.filter(([k]) => k === "m_paiement") },
   ...GROUPES_BOOKING_SECRET,
 ];
 import { chauffeurAChoisir, partenaireDeTaxi } from "../voucher-rapide-calc.mjs";
@@ -44,38 +47,108 @@ export function numeroLicenceDe(r) {
 // Le prénom de la personne responsable dans un libellé : « WhatsApp d'Anaïs », « WhatsApp de Mook ».
 const responsableReglages = (r) => responsableDe(r, { profils: etat.brut.profils || [], membres: etat.brut.membres || [], roles: etat.brut.roles || [], entiteId: etat.entiteId }).prenom;
 
+// La langue des textes en cours de modification : gardée d'un dessin à l'autre de l'écran des réglages.
+let langueChoisieEdition = "en";
+// La langue par défaut de l'entreprise (`voucher.langue`) : anglaise tant que personne ne la change.
+function langueParDefaut(r, marque) {
+  const el = h("select", { id: "vt-langue-defaut" }, LANGUES_VOUCHER.map((l) => h("option", { value: l.code }, l.nom)));
+  el.value = LANGUES_VOUCHER.some((l) => l.code === (r.voucher || {}).langue) ? r.voucher.langue : "en";
+  el.addEventListener("change", () => {
+    r.voucher = r.voucher || {};
+    if (el.value === "en") delete r.voucher.langue;
+    else r.voucher.langue = el.value;
+    marque();
+  });
+  return el;
+}
+
 // `r` : les réglages en cours de modification. `texte`, `image` : les champs liés à un chemin des réglages (reglages.mjs).
 // `marque()` : signale une modification. `choixApercuVoucher` : le menu du modèle montré dans l'aperçu.
 export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVoucher }) {
   r.voucher = r.voucher || {};
   r.voucher.textes = r.voucher.textes || {};
+  // Le menu de l'aperçu montre le modèle que l'aperçu montre (reglages.mjs) : changer de langue ne le fait pas sauter à un autre.
+  if (choixApercuVoucher && "value" in choixApercuVoucher) choixApercuVoucher.value = taxi ? "transfert" : "bateau";
+
+  // La langue dont on modifie les textes (V3) : l'anglais, ou le français livré. Chaque langue a ses textes (`voucher.textes`, `voucher.textes_fr`) et son
+  // retour au texte livré ; un texte écrit dans une seule langue ne change pas l'autre.
+  let langueEdition = LANGUES_VOUCHER.some((l) => l.code === langueChoisieEdition) ? langueChoisieEdition : "en";
+  const textesDe = (langue) => (r.voucher[cleReglageTextes(langue)] = r.voucher[cleReglageTextes(langue)] || {});
 
   // Une clé par ligne : l'intitulé d'aujourd'hui sert d'étiquette et de texte grisé ; un champ vide garde ce texte.
-  const ligneTexte = ([cle, defaut]) => {
+  const ligneTexte = ([cle, defautEn], { multi = false } = {}) => {
     const id = `vt-${cle}`;
-    const el = h("input", { id, placeholder: defaut, autocomplete: "off" });
-    el.value = r.voucher.textes[cle] || "";
+    const defaut = TABLES[langueEdition][cle] ?? defautEn;
+    const el = h(multi ? "textarea" : "input", { id, placeholder: defaut, autocomplete: "off", ...(multi ? { rows: 2 } : {}) });
+    el.value = textesDe(langueEdition)[cle] || "";
+    const retour = h("button", { type: "button", class: "lien retour-texte", hidden: !el.value, title: tr("Revenir au texte livré") }, tr("Texte livré"));
     // Seul ce qui diffère du texte d'origine se garde : un texte identique continue de suivre le défaut.
     el.addEventListener("input", () => {
-      r.voucher.textes = textesAEnregistrer({ ...r.voucher.textes, [cle]: el.value });
+      r.voucher[cleReglageTextes(langueEdition)] = textesAEnregistrer({ ...textesDe(langueEdition), [cle]: el.value }, langueEdition);
+      retour.hidden = !(r.voucher[cleReglageTextes(langueEdition)] || {})[cle];
+      majAlerteEn();
       marque();
     });
-    return h("div", { class: "champ" }, h("label", { for: id }, defaut), el);
+    retour.addEventListener("click", () => {
+      el.value = "";
+      el.dispatchEvent(new Event("input"));
+    });
+    return h("div", { class: "champ" }, h("label", { for: id }, defaut), el, retour);
   };
-  const blocTextes = (groupes) =>
-    h(
-      "fieldset",
-      null,
-      h("legend", null, taxi ? tr("Textes de la Booking confirmation") : tr("Textes du voucher")),
-      h("p", { class: "aide" }, tr("Chaque ligne montre le texte imprimé aujourd'hui. Tapez le vôtre pour le remplacer ; un champ vide reprend le texte d'origine. Les vouchers sont en anglais.")),
-      groupes.map((g) => h("details", { class: "aide-repli" }, h("summary", null, tr(g.titre)), h("div", { class: "grille-form" }, g.cles.map(ligneTexte))))
+  // Les textes personnalisés en anglais sans français : dits ici, avec le choix de les saisir en français ou de les reprendre tels quels.
+  const alerteEn = h("div", { class: "bandeau-info", role: "status", id: "vt-seulement-en" });
+  const majAlerteEn = () => {
+    const liste = textesSeulementEn(r, langueEdition, taxi ? true : null);
+    alerteEn.hidden = !liste.length;
+    alerteEn.replaceChildren(
+      ...(liste.length ? [h("p", null, tr("Ces textes sont personnalisés en anglais et n'existent pas en français : le voucher français imprime à leur place le texte livré, qui peut dire autre chose."))] : []),
+      ...liste.map(({ cle, texte }) =>
+        h(
+          "p",
+          { class: "ligne-seulement-en" },
+          h("strong", null, `${TABLES[langueEdition][cle] || cle}`),
+          h("span", null, ` ${tr("Anglais :")} « ${texte} » `),
+          h("button", { type: "button", class: "lien", onclick: () => ((document.getElementById(`vt-${cle}`) || {}).value = texte, document.getElementById(`vt-${cle}`) && document.getElementById(`vt-${cle}`).dispatchEvent(new Event("input"))) }, tr("Reprendre tel quel")),
+          h("button", { type: "button", class: "lien", onclick: () => { const el = document.getElementById(`vt-${cle}`); if (el) { const d = el.closest("details"); if (d) d.open = true; el.scrollIntoView({ block: "center" }); el.focus(); } } }, tr("Saisir le français"))
+        )
+      )
     );
+  };
+  const groupesDe = (groupes) => (langueEdition === "en" ? groupes : [...groupes, ...(taxi ? [] : [GROUPE_FIN])]);
+  const blocGroupes = h("div", null);
+  const dessinerGroupes = (groupes) => {
+    blocGroupes.replaceChildren(...groupesDe(groupes).map((g) => h("details", { class: "aide-repli" }, h("summary", null, tr(g.titre)), h("div", { class: "grille-form" }, g.cles.map((c) => ligneTexte(c, { multi: g === GROUPE_FIN }))))));
+  };
+  const blocTextes = (groupes) => {
+    const choix = h("select", { id: "vt-langue-edition" }, LANGUES_VOUCHER.map((l) => h("option", { value: l.code }, l.nom)));
+    choix.value = langueEdition;
+    const aide = h("p", { class: "aide" });
+    const majAide = () => {
+      aide.textContent = tr("Chaque ligne montre le texte livré dans cette langue. Tapez le vôtre pour le remplacer ; un champ vide reprend le texte livré. Chaque voucher sort dans la langue du client : les textes de l'anglais et du français se règlent à part.");
+    };
+    choix.addEventListener("change", () => {
+      langueEdition = choix.value;
+      langueChoisieEdition = choix.value;
+      definirLangueApercu(choix.value);
+      dessinerGroupes(groupes);
+      majAide();
+      majAlerteEn();
+      // L'aperçu à droite se redessine dans cette langue sans compter comme une modification des réglages.
+      if (choixApercuVoucher && choixApercuVoucher.dispatchEvent) choixApercuVoucher.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    definirLangueApercu(langueEdition);
+    dessinerGroupes(groupes);
+    majAide();
+    majAlerteEn();
+    return h("fieldset", null, h("legend", null, taxi ? tr("Textes de la Booking confirmation") : tr("Textes du voucher")), champ(tr("Langue des textes"), choix), aide, alerteEn, blocGroupes);
+  };
 
   const entete = h(
     "fieldset",
     null,
     h("legend", null, taxi ? tr("Booking confirmation") : tr("Vouchers")),
-    h("p", { class: "aide" }, tr("Les vouchers sont en anglais. Un champ vide reprend la valeur de l'onglet Entreprise (nom, sous-titre, adresse, téléphone) ; le logo est celui de l'onglet Apparence. L'aperçu à droite suit vos modifications.")),
+    h("p", { class: "aide" }, tr("Un champ vide reprend la valeur de l'onglet Entreprise (nom, sous-titre, adresse, téléphone) ; le logo est celui de l'onglet Apparence. L'aperçu à droite suit vos modifications. Le nom, le sous-titre et l'adresse s'impriment tels que vous les écrivez, dans toutes les langues.")),
+    champ(tr("Langue par défaut des vouchers"), langueParDefaut(r, marque), tr("Celle des vouchers dont le client ou le dossier n'a pas de langue. Un voucher déjà parti garde la sienne.")),
     h("div", { class: "grille-form" }, texte(N_("Nom affiché"), "voucher.nom", { placeholder: r.emetteur.nom }), texte(N_("Sous-titre"), "voucher.sous_titre", { placeholder: r.emetteur.sous_titre || "" }), taxi ? null : texte(numeroLicenceDe(r), "voucher.licence", { aide: tr("Son intitulé (« {intitule} ») se change dans « Textes du voucher ».", { intitule: textesVoucher(r)("licence") }) }), texte(N_("WhatsApp affiché"), "voucher.whatsapp", { placeholder: r.emetteur.telephone }), texte(N_("E-mail affiché"), "voucher.email", { type: "email" })),
     texte(N_("Adresse sur une ligne"), "voucher.adresse", { placeholder: (r.emetteur.adresse || "").split("\n").join(", ") }),
     // Taxi : l'assistante envoie les vouchers de l'écran « Nouveau voucher » à Anaïs, qui les transmet au client.

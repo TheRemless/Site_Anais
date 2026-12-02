@@ -8,6 +8,7 @@ import { textesVoucher, DEFAUTS_TEXTES } from "./textes-voucher.mjs";
 import { siegesAnglais } from "./sieges-calc.mjs";
 import { bookingDirect } from "./documents-reglages-calc.mjs";
 import { formatNombre, montantEnDevise } from "./calc.mjs";
+import * as L from "./voucher-langue-calc.mjs";
 
 export const FONCTIONNEMENT_TAXI = "taxi";
 export const estTaxi = (reglages) => !!reglages && reglages.fonctionnement === FONCTIONNEMENT_TAXI;
@@ -123,18 +124,18 @@ export function lieuxAvecVol(pickup = "", dropoff = "", vol = "") {
 // `paiement` : paiementDuService (operations-calc.mjs). Un acompte déjà versé ajoute « ALREADY PAID » et « BALANCE TO PAY » sous
 // le prix ; un service sans part imputée par la base (dossiers_resume.parts) : rien de plus.
 // `options` (26.11.2026) : les options du service en anglais (optionsVoucher), une ligne « OPTIONS » sous les passagers.
-export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null) }) {
-  ({ pickup, dropoff } = lieuxAvecVol(pickup, retour ? "" : dropoff, vol));
+export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null), langue = "en" }) {
+  ({ pickup, dropoff } = L.lieuxAvecVol(pickup, retour ? "" : dropoff, vol, langue, volDejaDans));
   const rem = String(remarques || "").trim();
   return [
     { cle: t("b_nom"), valeur: nom },
-    { cle: t("b_date"), valeur: dateBookingTexte(date), date: dateBooking(date) },
+    { cle: t("b_date"), valeur: L.dateBookingTexte(date, langue), date: L.dateBooking(date, langue) },
     { cle: retour ? t("b_pickup_retour") : t("b_pickup"), valeur: pickup },
-    { cle: t("b_heure"), valeur: heureBooking(heure) },
+    { cle: t("b_heure"), valeur: L.heureBooking(heure, langue) },
     ...(retour ? [{ cle: t("b_programme"), valeur: retour.programme || "" }, ...(retour.duree ? [{ cle: t("b_duree"), valeur: retour.duree }] : [])] : [{ cle: t("b_dropoff"), valeur: dropoff }]),
     // Les personnes (et leurs sièges enfant), puis les bagages sur leur propre ligne, seulement s'il y en a (18.11.2026).
-    { cle: t("b_passagers"), valeur: passagersBooking(personnes, "", sieges) },
-    ...(bagagesBooking(bagages) ? [{ cle: t("b_bagages"), valeur: bagagesBooking(bagages) }] : []),
+    { cle: t("b_passagers"), valeur: L.passagersTexte(personnes, "", sieges, langue) },
+    ...(L.bagagesLigne(bagages, langue) ? [{ cle: t("b_bagages"), valeur: L.bagagesLigne(bagages, langue) }] : []),
     ...(String(options || "").trim() ? [{ cle: t("b_options"), valeur: String(options).trim() }] : []),
     { cle: t("b_prix"), valeur: prixBooking(montant, devise, t) },
     ...(paiement && paiement.verse > 0 ? [{ cle: t("b_verse"), valeur: montantBooking(paiement.verse, devise) }] : []),

@@ -206,7 +206,7 @@ test("pied jamais coupé (18.11.2026) : la Booking confirmation se resserre à l
   const lire = (f) => readFileSync(new URL(`../src/gestion/${f}`, import.meta.url), "utf8");
   assert.match(lire("js/views/voucher-envoi.mjs"), /ajusterBooking\(hote\);\n\s+const canvas = await html2canvas/, "mesure avant de fabriquer l'image");
   const voucher = lire("js/views/voucher.mjs");
-  assert.match(voucher, /imprimer\(ajusterHorsEcran\(renderVoucher\(x\)\)/, "impression d'un voucher");
+  assert.match(voucher, /imprimer\(ajusterHorsEcran\(renderVoucher\(x(?:, [^)]*)?\)\)/, "impression d'un voucher");
   assert.match(voucher, /imprimer\(ajusterHorsEcran\(h\("div", \{ class: "vouchers" \}/, "impression de tous les vouchers");
   const taxi = lire("js/views/voucher-taxi.mjs");
   assert.match(taxi, /const CRANS = \["vt-serre", "vt-serre-fort", "vt-serre-max", "vt-serre-ultra"\];/);

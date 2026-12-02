@@ -11,7 +11,10 @@ import { CHAMPS, valeursVides, erreursVoucher, donneesVoucher, reservationApercu
 import { TEXTES_VOUCHER as TH, dateCourteVoucher as dateCourteTh } from "../textes-thai.mjs";
 import { enThai, langueActive } from "../i18n.mjs";
 import { contenuCourse, heureBooking, estBookingConfirmation } from "../taxi-calc.mjs";
-import { numeroVoucher, nomFichierVoucher, lienWhatsApp } from "../operations-calc.mjs";
+import { numeroVoucher, lienWhatsApp } from "../operations-calc.mjs";
+import { textesVoucher } from "../textes-voucher.mjs";
+import { nomFichierLangue } from "../voucher-langue-calc.mjs";
+import { langueDeLaReservation } from "./voucher.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { synchroniserDatesDossier } from "./suivi-facture.mjs";
 import { creerCourse, courseDuDossier, majClientCourse } from "./creation-course.mjs";
@@ -292,7 +295,7 @@ export function vueVoucherRapide() {
     const d = v.dossier;
     const client = v.client;
     // Sous un autre logo que Taxi, le nom du fichier commence par l'entreprise : Anaïs sait d'un coup d'œil de laquelle il s'agit.
-    const fichier = nomFichierVoucher(v.numero || numeroVoucher(d.ref || "", v.index), client.nom || client.prenom || "", { taxi: estBookingConfirmation(v.reservation, v.type, reglages()) });
+    const fichier = nomFichierLangue(v.numero || numeroVoucher(d.ref || "", v.index), client.nom || client.prenom || "", estBookingConfirmation(v.reservation, v.type, reglages()), textesVoucher(reglages(), langueDeLaReservation(v.reservation)));
     const prefixe = d.entite_id && d.entite_id !== origine ? `${nomEntite(d.entite_id).replace(/[\\/:*?"<>|]/g, "").trim()} - ` : "";
     return { ...v, nomFichier: `${prefixe}${fichier}` };
   };
