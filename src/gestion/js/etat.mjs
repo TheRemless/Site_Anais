@@ -97,8 +97,6 @@ export async function recharger() {
   etat.brut = await etat.store.charger();
   signerImages().then(apresSignature);
   etat.moi = etat.brut.profils.find((p) => p.user_id === etat.session.id) || { user_id: etat.session.id, email: etat.session.email, super_admin: false, actif: true };
-  adopterLangue();
-  await pretLangue();
   let choisi = null;
   try {
     choisi = localStorage.getItem(CLE_ENTITE);
@@ -117,6 +115,9 @@ export async function recharger() {
       etat.partenaire = null;
     }
   }
+  // Après la lecture de l'accès partenaire : un compte de chauffeur sans langue lit le thaï, comme ses notifications (lot L16, R421-02).
+  adopterLangue({ partenaire: !!etat.partenaire });
+  await pretLangue();
   rebatir();
   copierPourHorsLigne();
   signature = signer(etat.brut);
@@ -213,10 +214,13 @@ export function appliquerWhatsApp(neuf) {
 // Langue de l'interface : celle du compte (elle suit la personne d'un appareil à l'autre). Un compte qui n'en a pas encore
 // reprend celle de ce navigateur, y compris un choix fait sur l'écran de connexion, et l'enregistre.
 export const connexion = { langueChoisie: false };
-function adopterLangue() {
+// Un compte de partenaire chauffeur sans langue lit le thaï (règle de languePartenaire, rappels/partenaire.js), sans rien enregistrer.
+export function adopterLangue({ partenaire = false } = {}) {
   const compte = etat.moi.langue;
   const locale = langueStockee();
   if (estLangue(compte) && !connexion.langueChoisie) return void definirLangue(compte);
+  // Un choix fait sur l'écran de connexion reste prioritaire (il s'enregistre plus bas, comme pour tout compte).
+  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void definirLangue("th");
   connexion.langueChoisie = false;
   if (locale) {
     definirLangue(locale);
