@@ -173,7 +173,8 @@ test("point 4 : trace « incertain » qui bloque le bouton, et toute trace deman
   // tout seul (« Renvoyer »), et un rappel parti entre-temps sur un autre téléphone est écarté au moment de l'envoi (aEcarter).
   assert.match(vue, /env\.etat === "incertain" \? tr\("Renvoyer quand même"\) : tr\("Renvoyer"\)/);
   assert.match(vue, /disabled: parti \|\| impossible \|\| env\.bloque/);
-  assert.match(vue, /aEcarter\(x, \{ courant:/);
+  assert.match(vue, /aEcarter\(x, \{\s*courant:/);
+  assert.match(vue, /await confirmerNouvelEnvoi\(service\.reservation\)/, "« Renvoyer » se confirme avant que l'envoi redevienne prêt");
   // Le bouton WhatsApp de « Demain » garde sa confirmation (exportée d'ici).
   assert.match(vue, /export async function confirmerNouvelEnvoi\(r\)/);
 });
@@ -185,7 +186,7 @@ test("point 5 : le destinataire est affiché avant l'envoi direct, un autre num�
   assert.match(vue, /ligne\.numero \? \(autre \? ligne\.numero : numeroMasque\(ligne\.numero\)\)/);
   assert.match(vue, /const autre = ligne\.autreNumero;/);
   assert.match(vue, /tr\("Oui, et mettre la fiche à jour"\)/);
-  assert.match(vue, /numero_confirme: ligne\.autreNumero \? conversation\.telephone : ""/);
+  assert.match(vue, /numero_confirme: ""/, "un numéro différent n'est jamais confirmé tout seul : l'envoi reste bloqué tant que la fiche n'est pas mise à jour");
 });
 
 test("point 6 : la fenêtre de 24 h se lit sur le seul dernier message du client", async () => {

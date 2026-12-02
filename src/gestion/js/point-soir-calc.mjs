@@ -234,7 +234,9 @@ export function etatVoucher(x) {
 export function adultesDesLignes(reservation, lignes = []) {
   const ids = new Set([reservation.ligne_id, ...(((reservation.details || {}).lignes_ids) || [])].filter(Boolean));
   const siennes = (lignes || []).filter((l) => l && ids.has(l.id) && l.kind !== "texte" && l.kind !== "remise" && !l.option_de);
-  if (!siennes.length) return null;
+  // Prudence : seule une ligne unique et claire se compare. Plusieurs lignes (base de 1 à 2 personnes et suppléments, adulte et enfant), c'est à
+  // la création du dossier de les ranger (reservationsDepuisDocument) : ici, aucune alerte plutôt qu'une fausse.
+  if (siennes.length !== 1 || ["sup"].includes(siennes[0].par)) return null;
   // Les participants gardés sur la ligne (prix par groupe ou par véhicule) l'emportent ; sinon seules les unités de personnes comptent des adultes :
   // un bateau privé « 1 à 6 personnes » facturé une fois n'a pas « 1 adulte ».
   const participants = participantsDuService(siennes);
@@ -339,7 +341,7 @@ export function lignesClients(entrees = [], { jours = null } = {}) {
         const aFaire = env.etat === "pret" || env.etat === "modifie" || !!env.renvoi;
         env.coche = aFaire && doutes.length === 0;
         // Une alerte d'adultes ou un contrôle bloquent le voucher : pas d'envoi tant qu'ils ne sont pas réglés. Le reste se coche à la main.
-        env.bloque = env.genre === "voucher" && (doutes.includes("adultes") || doutes.includes("controle")) || doutes.includes("sans_numero");
+        env.bloque = (env.genre === "voucher" && doutes.includes("adultes")) || doutes.includes("sans_numero") || doutes.includes("numero_autre");
         env.cle = cleDEnvoi(s.reservation.id, env.genre, env.genre === "rappel" ? env.texte : (env.envoi && env.envoi.le) || "", env.renvoi || "");
       }
     }
@@ -373,10 +375,15 @@ export function fileGuidee(choisis = []) {
 
 // Avant l'envoi : ce qui a changé depuis la relecture. `courant(reservation_id)` rend la réservation actuelle ou null ; `annules` : dossiers annulés ;
 // `traceDe(reservation_id)` la trace de rappel actuelle. Rend { ok } ou { ok: false, raison } : « annule », « deja_parti ».
-export function aEcarter(x, { courant, annules = new Set(), traceDe = () => null } = {}) {
+export function aEcarter(x, { courant, annules = new Set(), traceDe = () => null, envoiDe = () => null } = {}) {
   const r = courant(x.service.reservation.id);
   if (!r || r.statut === "annule" || annules.has(r.dossier_id)) return { ok: false, raison: "annule" };
   if (x.envoi.genre === "rappel" && traceDe(r.id) && !x.envoi.renvoi) return { ok: false, raison: "deja_parti" };
+  // Un voucher parti depuis la relecture (autre téléphone) et non modifié depuis : jamais renvoyé sans « Renvoyer ».
+  if (x.envoi.genre === "voucher" && !x.envoi.renvoi) {
+    const e = envoiDe(r.id);
+    if (e && e.le && !e.modifie && !(x.envoi.envoi && x.envoi.envoi.le && x.envoi.envoi.modifie)) return { ok: false, raison: "deja_parti" };
+  }
   return { ok: true };
 }
 

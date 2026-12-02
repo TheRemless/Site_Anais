@@ -32,6 +32,7 @@ test("un numéro de conversation différent de la fiche : rien n'est coché (Q-0
   const [avant] = lignesClients([entree({ conversation: conv, ecrit: true, fenetreOuverte: true })]);
   assert.ok(avant.doutes.includes("numero_autre"));
   assert.equal(avant.services[0].rappel.coche, false);
+  assert.equal(avant.services[0].rappel.bloque, true, "pas de case à cocher sans réponse à la question");
   assert.equal(avant.services[0].rappel.moyen, "direct");
   // « Oui, et mettre la fiche à jour » : la fiche porte le numéro de la conversation, la question ne revient plus.
   const [apres] = lignesClients([entree({ telephone: "+44 7700 900999", conversation: conv, ecrit: true, fenetreOuverte: true })]);
@@ -76,18 +77,21 @@ test("déjà parti : ne se recoche pas tout seul, « Renvoyer » donne une clé 
   assert.equal(modifie.services[0].voucher.coche, true);
 });
 
-test("sans heure : le rappel est impossible et le voucher bloqué tant qu'un contrôle manque (Q-05)", async () => {
+test("sans heure : le rappel est impossible et le voucher n'est pas coché d'office (Q-05), sans être interdit", async () => {
   const { lignesClients } = await calc();
   const [l] = lignesClients([entree({ reservation: resa({ heure_pickup: "" }), rappel: { texte: null, raison: "Heure à saisir" }, controles: ["sans_heure"] })]);
   assert.equal(l.services[0].rappel.etat, "impossible");
   assert.equal(l.services[0].rappel.coche, false);
-  assert.equal(l.services[0].voucher.bloque, true);
+  assert.equal(l.services[0].voucher.coche, false);
+  assert.equal(l.services[0].voucher.bloque, false, "un contrôle est un avertissement, comme avant : la personne peut cocher");
 });
 
 test("adultes du dossier et du service qui divergent : alerte, le voucher est bloqué avant tout envoi (Q-04)", async () => {
   const { divergenceAdultes, adultesDesLignes, lignesClients } = await calc();
-  const lignes = [{ id: "l1", titre: "4 Islands", par: "pp", qte: 3 }, { id: "l2", titre: "4 Islands, enfant", par: "ch", qte: 1 }, { id: "l3", titre: "Lunch", par: "pp", qte: 2, option_de: "l1" }];
-  const r = resa({ ligne_id: "l1", details: { lignes_ids: ["l2", "l3"] } });
+  const lignes = [{ id: "l1", titre: "4 Islands", par: "pp", qte: 3 }, { id: "l3", titre: "Lunch", par: "pp", qte: 2, option_de: "l1" }];
+  const r = resa({ ligne_id: "l1", details: { lignes_ids: ["l3"] } });
+  // Plusieurs lignes (adulte et enfant, base et suppléments) : aucune alerte, la création du dossier les range.
+  assert.equal(adultesDesLignes(resa({ ligne_id: "l1", details: { lignes_ids: ["l2"] } }), [lignes[0], { id: "l2", titre: "4 Islands, enfant", par: "ch", qte: 1 }]), null);
   assert.equal(adultesDesLignes(r, lignes), 3);
   assert.deepEqual(divergenceAdultes(r, lignes), { service: 2, dossier: 3 });
   assert.equal(divergenceAdultes(resa({ ligne_id: "l1", personnes: { adultes: 3 } }), lignes), null);
@@ -180,6 +184,9 @@ test("l'écran : un seul bouton d'envoi, bouton protégé, aucun envoi sans rele
   assert.match(vue, /enCours/);
   assert.match(vue, /envoi_id: envoi\.cle/);
   assert.match(vue, /essai_id: envoi\.cle/);
+  assert.match(vue, /const verifierEnvoi = /);
+  assert.match(vue, /reprise \? reprise\(\) : lancer\(\)/);
+  assert.match(vue, /\.filter\(Boolean\)/);
   assert.match(vue, /finances\.voir/);
   assert.ok(!/prestataire/.test(vue.replace(/\/\/.*$/gm, "")), "aucun message vers le prestataire");
   // Les interdits du lot : fichiers tenus par d'autres sessions.
