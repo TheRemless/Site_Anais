@@ -174,6 +174,7 @@ export const EN_ABONNEMENT = {
   "période": "billing period",
   "sans administration active": "no active administrator",
   "{debut} à {fin} sur {total}": "{debut} to {fin} of {total}",
+  "{geste} : {nom}": "{geste}: {nom}",
   "{montant} reçus le {date}. La ligne reste visible chez vous, barrée, et disparaît chez l'agence.": "{montant} received on {date}. The line stays visible to you, struck through, and disappears for the agency.",
   "{nom} : {statut}.": "{nom}: {statut}.",
   "{n} agence": "{n} agency",

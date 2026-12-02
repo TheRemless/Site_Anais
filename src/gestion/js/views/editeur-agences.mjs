@@ -256,7 +256,7 @@ function ouvrirGeste(f, b, g, relire) {
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const bouton = h("button", { type: "submit", class: g.danger ? "danger" : "principal" }, tr(g.nom));
   const fermer = modal(
-    `${tr(g.nom)} : ${f.nom}`,
+    tr("{geste} : {nom}", { geste: tr(g.nom), nom: f.nom }),
     h(
       "form",
       {
