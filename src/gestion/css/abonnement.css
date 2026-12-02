@@ -1,0 +1,87 @@
+/* Abonnement d'une agence et liste des agences de l'éditeur (lot V6). Chargée par ces écrans seulement (feuilleAbonnement). Jetons de :root
+   (app.css) tels quels. */
+
+/* Bandeau daté en haut de l'outil */
+.bandeau-abonnement { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); background: var(--surface); }
+.bandeau-abonnement[hidden] { display: none; }
+.bandeau-abonnement p { flex: 1 1 280px; margin: 0; font-weight: 600; text-wrap: pretty; }
+.bandeau-abonnement.alerte { border-color: #d8b24a; background: #fff4d6; color: #5a4300; }
+.bandeau-abonnement.ferme { border-color: var(--danger); background: var(--danger-fond); color: #7a2323; }
+
+/* Statut : le texte porte le sens, le point ne fait que le rappeler */
+.abo-statut.bon { color: #25653d; }
+.abo-statut.neutre { color: #2b5d8f; }
+.abo-statut.alerte { color: #8a5200; }
+.abo-statut.ferme { color: #8f3a3a; }
+
+.abo-etat { margin-bottom: 32px; padding: 20px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.abo-etat > p { max-width: 68ch; }
+.abo-etat-titre { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.abo-etat-titre .statut { font-size: var(--texte-l); }
+.abo-etat .actions { margin: 16px 0 0; }
+.abo-alertes { margin: 0; padding-left: 20px; color: #8a5200; }
+.abo-faits { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
+.abo-faits dt { color: var(--texte-2); }
+.abo-faits dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: lining-nums tabular-nums; }
+.abo-changements { margin: 0; padding: 0; list-style: none; }
+.abo-changements li { display: flex; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--bord); }
+.abo-changements li:first-child { border-top: 0; }
+.abo-quand { flex: 0 0 9.5em; color: var(--texte-2); font-variant-numeric: lining-nums tabular-nums; }
+.abo-reglements { max-width: 760px; }
+.abo-annule td { color: var(--texte-2); }
+.abo-annule .num { text-decoration: line-through; }
+.abo-ferme { max-width: 480px; text-align: left; }
+.abo-ferme .actions { flex-wrap: wrap; margin-top: 20px; }
+.abo-ferme h1 { margin: 20px 0 12px; text-wrap: balance; }
+
+/* Écran de l'éditeur. Sans coque, il garde ses propres marges. */
+#app > .agences { max-width: 1280px; margin: 0 auto; padding: 16px 20px 48px; }
+.agences .onglets { margin-bottom: 20px; border-bottom: 1px solid var(--bord); }
+.agences .onglets button { min-height: var(--cible); }
+.agences-filtres { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(180px, 1fr) minmax(180px, 1fr); gap: 0 16px; max-width: 900px; }
+.agences-filtres :is(input, select) { width: 100%; }
+.agences-resultat { margin-top: 12px; scroll-margin-top: 72px; }
+.agences-resultat[aria-busy="true"] { opacity: 0.6; }
+.agences-table td { vertical-align: top; }
+.agences-table .sous-ligne { display: block; overflow-wrap: anywhere; }
+.agences-nom a { font-weight: 700; }
+.agences-valeur { font-variant-numeric: lining-nums tabular-nums; }
+.agences-numero .agences-valeur { white-space: nowrap; }
+.agences-tri { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.agences-fleche { min-width: 1em; }
+.agences-alertes ul { margin: 0; padding: 0; list-style: none; color: #8a5200; font-size: var(--texte-s); }
+.agences-vide { max-width: 60ch; padding: 24px 0; }
+.agences-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 16px 0 0; color: var(--texte-2); font-variant-numeric: lining-nums tabular-nums; }
+.agences-durees { max-width: 520px; }
+.agences-durees input { width: 8em; }
+.agences-retour { display: inline-flex; align-items: center; gap: 4px; min-height: var(--cible); }
+.agences-fiche { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 32px; align-items: start; }
+.agences-formule { margin-bottom: 32px; }
+.agences-formule > .aide { margin-bottom: 16px; }
+.agences-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.agences-grille :is(input, select) { width: 100%; }
+.agences-grille .agences-devise { width: 6em; text-transform: uppercase; }
+.agences-options { margin: 0; padding: 0; list-style: none; }
+.agences-options li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--bord); }
+.agences .danger-texte { color: var(--danger); }
+
+@media (max-width: 1099px) { .agences-fiche { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+@media (max-width: 719px) {
+  .agences-filtres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agences-filtres > :first-child { grid-column: 1 / -1; }
+  /* Une agence par bloc : son nom en titre, puis ce qu'elle a vraiment. Les valeurs vides ne prennent pas de ligne. */
+  .agences-table td.agences-nom { display: block; text-align: left; }
+  .agences-table td.agences-nom a { display: inline-flex; align-items: center; min-height: var(--cible); font-size: var(--texte-m); }
+  .agences-table td.sans { display: none; }
+  .agences .entete-actions { width: 100%; }
+  .agences .entete-actions > * { flex: 1 1 0; text-align: center; }
+  .agences .onglets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .agences .onglets button { flex: none; padding: 0 8px; }
+  .agences-alertes ul { text-align: right; }
+  .abo-changements li { flex-direction: column; }
+  .abo-quand { flex: none; }
+  .abo-etat { padding: 16px; }
+  .abo-etat .actions { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .agences-pages { justify-content: space-between; }
+}
+@media (max-width: 419px) { .agences-grille { grid-template-columns: minmax(0, 1fr); } }

@@ -28,6 +28,8 @@ async function base({ m233, m234 }) {
   for (const f of toutes) {
     if (f.startsWith("migration-233-") && !m233) continue;
     if (f.startsWith("migration-234-") && !m234) continue;
+    // Le lot Abonnement (250 et suivantes) lit whatsapp_comptes : il suit la 233, sur une base où elle est passée.
+    if (parseInt(f.split("-")[1]) >= 250 && !m233) continue;
     await db.exec(lire(f));
   }
   await db.query("update whatsapp_reglages set numero = $1, nuit_active = true, nuit_debut = '22:00', nuit_fin = '06:00' where organisation_id = $2", [NUM, Z]);

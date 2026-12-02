@@ -459,6 +459,18 @@
   },
   "whatsapp_fonctions_vues": {
    "_globale": true
+  },
+  "abonnements_encaissements": {
+   "recu_le": "2026-11-20",
+   "montant": 10,
+   "devise": "EUR",
+   "moyen": "{marque} moyen"
+  },
+  "abonnements_historique": {
+   "genre": "statut",
+   "avant": "essai",
+   "apres": "actif",
+   "motif": "{marque} note"
   }
  },
  "lignes_globales": {
@@ -1609,6 +1621,68 @@
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'; insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
    "lu": "réservé à l'éditeur (est_plateforme) : une agence ne renomme pas les entreprises de son numéro (migration 233)"
+  },
+  "mon_abonnement": {
+   "appel": "select mon_abonnement()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "sans argument : l'abonnement de l'organisation de l'appelant, jamais celui d'une autre (migration 252)"
+  },
+  "organisation_ecrit": {
+   "appel": "select organisation_ecrit()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "pourquoi": "sans argument : dit si l'organisation de l'appelant peut écrire (migration 251)"
+  },
+  "editeur_agences": {
+   "appel": "select editeur_agences('{}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) (migration 253)"
+  },
+  "editeur_abonnement_defauts": {
+   "appel": "select editeur_abonnement_defauts(20, 20)",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) (migration 252)"
+  },
+  "editeur_agence": {
+   "appel": "select editeur_agence('{A.org}')",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 253)"
+  },
+  "editeur_changer_statut": {
+   "appel": "select editeur_changer_statut('{A.org}', 'suspendu')",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+  },
+  "editeur_retablir": {
+   "appel": "select editeur_retablir('{A.org}')",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+  },
+  "editeur_regler_abonnement": {
+   "appel": "select editeur_regler_abonnement('{A.org}', '{\"formule\": \"x\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+  },
+  "editeur_noter_encaissement": {
+   "appel": "select editeur_noter_encaissement('{A.org}', gen_random_uuid(), '{}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+  },
+  "editeur_annuler_encaissement": {
+   "appel": "select editeur_annuler_encaissement('{A.abonnements_encaissements}', 'x')",
+   "attendu": "refus",
+   "temoin": "aucun",
+   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
   }
  },
  "hors_base": [

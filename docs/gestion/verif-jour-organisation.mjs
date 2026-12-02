@@ -408,6 +408,11 @@ const JOUR_ORG = {
   paie_emettre: "migration 212 : bornes de la date de paiement et de la période, jour d'émission",
   paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
   envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
+  // Abonnement (migrations 250 à 253) : toute date d'abonnement est un jour du calendrier de l'agence.
+  creer_organisation: "migration 250 : début et fin de l'essai", organisation_transition: "migration 250 : dates du nouveau statut, plus l'horodatage du passage",
+  organisation_retablir: "migration 250 : dates passées pendant la suspension", abonnement_echeances: "migration 250 : fin d'essai, échéance, fin de grâce et avis",
+  mon_abonnement: "migration 252 : jours restants", editeur_changer_statut: "migration 252 : bornes de la date choisie, plus l'horodatage", editeur_regler_abonnement: "migration 252 : borne de l'échéance, plus l'horodatage",
+  editeur_noter_encaissement: "migration 252 : date de réception et échéance, plus l'horodatage", editeur_agences_lignes: "migration 253 : alertes datées, plus l'âge en jours du dernier usage",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };
 const INSTANT_RAISONS = {
@@ -455,6 +460,8 @@ const INSTANT = {
   annuler_import: "horodatage", controler_champ_definition: "horodatage", controler_champs: "purge", memoriser_correspondance: "horodatage",
   terminer_import: "horodatage",
   // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
+  // Abonnement (migration 252) : horodatage de l'annulation.
+  editeur_annuler_encaissement: "horodatage",
   // Salaires (migration 211) : date de modification d'un salarié, en UTC.
   paie_employe_suivre: "horodatage",
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",
@@ -494,6 +501,7 @@ const DYNAMIQUE = {
   sauvegarde_table: "format() sur un nom de schéma et de table (sauvegarde), sans horloge",
   whatsapp_rattacher: "format() sur des noms de table et de colonne (fusion de conversations), sans horloge",
   notifications_reveiller: "PR 382 (migration 177) : texte fixe, le || est dans les paramètres (jeton), sans horloge",
+  poser_verrou_abonnement: "migration 251 : format() sur des noms de table lus dans pg_class et des noms de colonne fixes, sans horloge",
   purger_champ: "PR 388 (migration 187) : format() sur un nom de table fixe (clients, dossiers ou reservations), sans horloge",
   fiche_liee: "PR 388 (migration 188) : format() sur une table et une colonne lues dans pg_constraint (clés étrangères), sans horloge",
 };

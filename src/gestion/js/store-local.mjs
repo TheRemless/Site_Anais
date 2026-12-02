@@ -2,6 +2,7 @@
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
+import { abonnementDemo } from "./abonnement-demo.mjs";
 import { nettoyerSaisie } from "./essai-calc.mjs";
 import { HEURES_LIEN } from "./compte-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
@@ -143,6 +144,8 @@ export function creer() {
     // Contexte d'organisation (migration 157) : les colonnes existent dans la démo comme en base. L'organisation de démo garde la Thaïlande,
     // l'indicatif +66 et le format suisse (sa reprise) ; l'agence neutre et les organisations créées en démo n'ont rien (défaut neutre).
     for (const o of data.organisations) if (!("pays" in o)) Object.assign(o, o.id === ORG_DEMO && !AGENCE ? { pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null } : { pays: null, indicatif: null, locale: null, devise: null });
+    // Comme la migration 250 : l'organisation de la démonstration est l'éditrice, hors du cycle d'abonnement ; les autres sont des clientes.
+    for (const o of data.organisations) o.hors_cycle = o.id === ORG_DEMO && !AGENCE;
     for (const e of data.entites) if (!e.organisation_id) e.organisation_id = ORG_DEMO;
     // Reprise de la migration 171 (lot L3), comme en base : les entreprises de l'organisation de démo gardent les valeurs d'avant le lot,
     // aussi dans une démo déjà enregistrée dans ce navigateur. Une entreprise créée pour un autre client n'est pas touchée.
@@ -660,7 +663,7 @@ export function creer() {
       : data.membres.filter((m) => m.user_id === utilisateur.user_id && (data.entites.find((e) => e.id === m.entite_id) || {}).organisation_id === monOrg()).map((m) => m.entite_id);
   // Comme organisation_neuve (migration 45) : active, personne de connecté, aucune fiche client.
   const organisationNeuve = (org) =>
-    data.organisations.some((o) => o.id === org && o.statut === "actif") &&
+    data.organisations.some((o) => o.id === org && ["essai", "actif"].includes(o.statut)) &&
     !data.profils.some((p) => p.organisation_id === org && p.connecte_le) &&
     !data.clients.some((c) => (data.entites.find((e) => e.id === c.entite_id) || {}).organisation_id === org);
   const nomDe = (id) => (data.profils.find((p) => p.user_id === id) || {}).nom || null;
@@ -732,8 +735,11 @@ export function creer() {
     data.journal.length = Math.min(data.journal.length, 500);
   };
 
+  // Abonnement (lot V6) : l'organisation de la démonstration tient la place de l'éditrice, sauf dans la démo des prospects.
+  const abonnement = abonnementDemo({ donnees: () => data, utilisateur: () => utilisateur, orgEditrice: ORG_DEMO, jour: aujourdhui, sauve: () => sauve(), agence: AGENCE, parametres: new URLSearchParams(typeof location === "undefined" ? "" : location.search) });
   return {
     mode: "demo",
+    ...abonnement,
     ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
       return { id: utilisateur.user_id, email: utilisateur.email };
@@ -756,7 +762,7 @@ export function creer() {
         const nomOrg = String(corps.organisation || "").trim().slice(0, 120);
         if (!nomOrg) return { erreur: "organisation_invalide" };
         if (data.profils.some((p) => (p.email || "").toLowerCase() === email)) return { erreur: "deja_inscrit" };
-        const org = { id: uid(), nom: nomOrg, fuseau: corps.fuseau || "Asia/Bangkok", langue: corps.langue === "fr" ? "fr" : "en", statut: "actif", options: [], pays: null, indicatif: null, locale: null, devise: null, created_at: new Date().toISOString() };
+        const org = { id: uid(), nom: nomOrg, fuseau: corps.fuseau || "Asia/Bangkok", langue: corps.langue === "fr" ? "fr" : "en", statut: "essai", options: [], pays: null, indicatif: null, locale: null, devise: null, created_at: new Date().toISOString() };
         data.organisations.push(org);
         const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: true, plateforme: false, actif: true, organisation_id: org.id, langue: org.langue, connecte_le: null, created_at: new Date().toISOString() };
         data.profils.push(p);
@@ -1605,6 +1611,8 @@ export function creer() {
     async reglerOptionOrganisation(organisationId, option, active) {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
       if (!["whatsapp", "assistant", "ameliorations", "banque"].includes(option)) throw new Error(tr("Option inconnue"));
+      const inventee = abonnement.optionInventee(organisationId, option, active);
+      if (inventee) return inventee;
       const o = data.organisations.find((x) => x.id === organisationId);
       if (!o) throw new Error(tr("Organisation inconnue"));
       const avant = (o.options || []).includes(option);
@@ -2057,6 +2065,8 @@ export function creer() {
     async charger() {
       const ids = new Set(accessibles());
       const ctx = contexte();
+      // Comme la migration 251 : une agence suspendue ne lit plus rien.
+      if (abonnement.abonnementFerme()) ids.clear();
       const out = { entites: data.entites.filter((e) => ids.has(e.id)), reglages: {}, roles: data.roles.filter((r) => ids.has(r.entite_id)) };
       for (const id of ids) out.reglages[id] = data.reglages[id];
       const uidCourant = utilisateur.user_id;
@@ -2152,6 +2162,7 @@ export function creer() {
       }
     },
     async inserer(table, row) {
+      abonnement.verrouAbonnement();
       const ligne = { id: uid(), created_at: aujourdhui(), ...row };
       garderPrix(table, null, ligne);
       garderClientDossier(table, null, ligne);
@@ -2190,6 +2201,7 @@ export function creer() {
       return structuredClone(ligne);
     },
     async modifier(table, id, patch, avant) {
+      abonnement.verrouAbonnement();
       const ligne = data[table].find((r) => r.id === id);
       // Même contrôle que la base : la ligne a changé depuis qu'on l'a lue (autre onglet), rien n'est écrit.
       if (avant && ligne.updated_at && ligne.updated_at !== avant) throw Object.assign(new Error(tr("Cette fiche a été modifiée par quelqu'un d'autre depuis que vous l'avez ouverte.")), { conflit: true });
@@ -2234,6 +2246,7 @@ export function creer() {
       return structuredClone(ligne);
     },
     async supprimer(table, id) {
+      abonnement.verrouAbonnement();
       const ligne = data[table].find((r) => r.id === id);
       if (ligne) garderBandeau(table, ligne.entite_id);
       // Un devis ou une facture supprimé seul reste 90 jours restaurable (comme documents_historique en base).
@@ -2258,6 +2271,7 @@ export function creer() {
       sauve();
     },
     async enregistrerReglages(entiteId, valeur) {
+      abonnement.verrouAbonnement();
       const ancienne = data.reglages[entiteId];
       if (ancienne && JSON.stringify(ancienne) !== JSON.stringify(valeur)) {
         data.reglages_historique.unshift({ id: Date.now() + Math.random(), entite_id: entiteId, valeur: structuredClone(ancienne), version_du: (data.reglages_maj || {})[entiteId] || null, remplace_le: new Date().toISOString(), remplace_par: utilisateur.user_id });

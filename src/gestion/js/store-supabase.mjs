@@ -41,7 +41,7 @@ function conflit() {
 }
 
 function verifie({ data, error }) {
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error.hint === "abonnement_lecture_seule" ? tr("Outil en lecture seule : rien n'a été enregistré. L'abonnement de l'agence est à régler.") : error.message);
   return data;
 }
 
@@ -340,7 +340,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas. Pays, indicatif, locale et devise (migration 157,
   // lus par contexte-org.mjs) : relus sans eux tant que la base ne les a pas, le contexte garde alors son repli historique.
   async function lireOrganisations() {
-    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise`);
+    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise, hors_cycle`);
+    // Sans la migration 250 : aucune organisation n'a d'abonnement à montrer.
+    if (error && colonneAbsente(error, "hors_cycle")) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise`));
     if (error && /column [^ ]*(?:pays|indicatif|locale|devise)[^ ]* does not exist|Could not find the '(?:pays|indicatif|locale|devise)' column/i.test(error.message || "")) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`));
     if (error && colonneAbsente(error, "libelle_admin")) ({ data, error } = await sb.from("organisations").select(COLONNES_ORGANISATION));
     if (!error) return data || [];
@@ -1923,6 +1925,24 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return data || [];
     },
     // L'éditeur : toutes les organisations, leur quota et leur dépense du mois.
+    // ---- Abonnement (migrations 250 à 253). Sans elles : rien à montrer à l'agence (null), l'écran de l'éditeur dit quoi jouer. ----
+    async monAbonnement() {
+      const { data, error } = await sb.rpc("mon_abonnement");
+      if (fonctionAbsente(error)) return null;
+      return verifie({ data, error });
+    },
+    async editeurAgences(p) {
+      const { data, error } = await sb.rpc("editeur_agences", { p });
+      if (fonctionAbsente(error)) return null;
+      return verifie({ data, error });
+    },
+    editeurAgence: async (id) => verifie(await sb.rpc("editeur_agence", { p_org: id })),
+    editeurChangerStatut: async (id, vers, motif, date) => verifie(await sb.rpc("editeur_changer_statut", { p_org: id, p_vers: vers, p_motif: motif || null, p_date: date || null })),
+    editeurRetablir: async (id, motif) => verifie(await sb.rpc("editeur_retablir", { p_org: id, p_motif: motif || null })),
+    editeurReglerAbonnement: async (id, reglage) => verifie(await sb.rpc("editeur_regler_abonnement", { p_org: id, p_reglage: reglage })),
+    editeurAbonnementDefauts: async (p = null) => verifie(await sb.rpc("editeur_abonnement_defauts", p ? { p_essai_jours: p.essai_jours, p_grace_jours: p.grace_jours } : {})),
+    editeurNoterEncaissement: async (orgId, id, e) => verifie(await sb.rpc("editeur_noter_encaissement", { p_org: orgId, p_id: id, p_encaissement: e })),
+    editeurAnnulerEncaissement: async (id, motif) => verifie(await sb.rpc("editeur_annuler_encaissement", { p_id: id, p_motif: motif })),
     async quotaIaOrganisations() {
       const { data, error } = await sb.rpc("quota_ia_organisations");
       if (error && fonctionAbsente(error)) return null;
