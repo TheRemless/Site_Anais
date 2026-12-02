@@ -268,8 +268,9 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
   const ins2 = await essaie(U.anais, `insert into reservations_nets (entite_id, reservation_id, commission_recue) values ('${S}', '${id(58)}', 10) returning net_prevu::float8 as net`);
   ok(ins2.ok && ins2.rows[0].net === 650, "une insertion partielle garde les valeurs déjà là");
   ok(!(await essaie(U.mook, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${S}', '${id(51)}', 1)`)).ok, "Mook n'écrit toujours aucun net");
-  for (const f of [`calculer_nets_reservation('${id(51)}')`, `net_reservation_calcule(r) from reservations r`, `net_catalogue_ligne('${X}', null, false)`]) {
-    ok(!(await essaie(U.mook, `select ${f}`)).ok, `Mook n'appelle pas ${f.split("(")[0]}`);
+  for (const f of [`calculer_nets_reservation('${id(51)}')`, `net_reservation_calcule(r) from reservations r`, `net_catalogue_ligne('${S}', '${X}', null, false)`]) {
+    const refus = await essaie(U.mook, `select ${f}`);
+    ok(!refus.ok && /permission denied/.test(refus.err), `Mook n'appelle pas ${f.split("(")[0]}`);
   }
 
   // 5. Mêmes résultats que l'interface : une facture faite par Anaïs (nets visibles) donne, par reservationsDepuisDocument, le net et la
