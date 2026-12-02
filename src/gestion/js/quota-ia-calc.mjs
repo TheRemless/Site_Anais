@@ -84,7 +84,7 @@ export function lignesEditeur(liste) {
       niveau,
       demandes: nombre(o.demandes) ?? 0,
       reprise: o.reprise || null,
-      limites: { agent_limite_jour: nombre(o.agent_limite_jour), assistant_limite_jour: nombre(o.assistant_limite_jour), wa_plafond_mois: nombre(o.wa_plafond_mois), ameliorations_limite_jour: nombre(o.ameliorations_limite_jour) },
+      limites: { agent_limite_jour: nombre(o.agent_limite_jour), assistant_limite_jour: nombre(o.assistant_limite_jour), wa_plafond_mois: nombre(o.wa_plafond_mois), ameliorations_limite_jour: nombre(o.ameliorations_limite_jour), ...("wa_reponses_jour" in o ? { wa_reponses_jour: nombre(o.wa_reponses_jour) } : {}) },
     };
   });
 }
@@ -101,7 +101,7 @@ export const NIVEAUX = {
 // ou { erreur } (clé de texte de l'écran).
 export function reglageDepuisFormulaire(valeurs, avant = {}) {
   const reglage = {};
-  const bornes = { ia_plafond_mois: [0, 1000, false], ia_seuil_alerte_pct: [50, 99, true], agent_limite_jour: [1, 1000, true], assistant_limite_jour: [1, 1000, true], wa_plafond_mois: [0, 1000, false], ameliorations_limite_jour: [0, 100, true] };
+  const bornes = { ia_plafond_mois: [0, 1000, false], ia_seuil_alerte_pct: [50, 99, true], agent_limite_jour: [1, 1000, true], assistant_limite_jour: [1, 1000, true], wa_plafond_mois: [0, 1000, false], ameliorations_limite_jour: [0, 100, true], wa_reponses_jour: [1, 1000, true] };
   for (const [cle, [min, max, entier]] of Object.entries(bornes)) {
     if (!(cle in valeurs)) continue;
     const brut = String(valeurs[cle] ?? "").trim().replace(",", ".");
@@ -120,4 +120,5 @@ export const ERREURS_REGLAGE = {
   assistant_limite_jour: N_("La limite de « Coller une demande » va de 1 à 1 000 appels par jour."),
   wa_plafond_mois: N_("Le plafond WhatsApp va de 0 à 1 000 $."),
   ameliorations_limite_jour: N_("La limite des demandes d'amélioration va de 0 à 100 par jour."),
+  wa_reponses_jour: N_("La limite des réponses WhatsApp va de 1 à 1 000 par jour."),
 };

@@ -28,7 +28,8 @@ import { lireOption } from "../_socle/options.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
-import { ATTENTE_MS, DUREE_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
+import { ATTENTE_MS, DUREE_BOITE_MS, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
+import { sousLimitesReponses } from "./limites.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
 import { entitesDuNumero } from "./comptes.js";
 import { paysOrganisation } from "./pays.ts";
@@ -311,15 +312,9 @@ definirRepliWhatsapp(async (db: SupabaseClient) => {
   return coutBoite < (secretsRepli().wa_plafond_mois || PLAFOND_WHATSAPP_MOIS_USD);
 });
 
-// Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et pour la boîte.
+// Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et par organisation.
 async function budgetOuvert(db: SupabaseClient, conv: Conv) {
-  const jour = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const [parConv, boite] = await Promise.all([
-    db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).gte("cree_le", jour),
-    db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).gte("cree_le", jour),
-  ]);
-  if (parConv.error || boite.error) return false;
-  return (parConv.count || 0) < LIMITE_CONVERSATION_JOUR && (boite.count || 0) < LIMITE_BOITE_JOUR && (await quotaWhatsapp(db, conv));
+  return (await sousLimitesReponses(db, conv)) && (await quotaWhatsapp(db, conv));
 }
 
 // Rend true si une réponse est prête à copier (et toujours utile : le client n'a pas réécrit, Nani n'a pas répondu).

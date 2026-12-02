@@ -16,6 +16,7 @@ const CHAMPS = [
   ["agent_limite_jour", N_("Échanges de l'Assistant par personne et par jour"), "1", "numeric"],
   ["assistant_limite_jour", N_("Appels de « Coller une demande » par personne et par jour"), "1", "numeric"],
   ["wa_plafond_mois", N_("Plafond WhatsApp du mois ($)"), "0.01", "decimal"],
+  ["wa_reponses_jour", N_("Réponses WhatsApp préparées en 24 heures"), "1", "numeric"],
   ["ameliorations_limite_jour", N_("Demandes d'amélioration par jour"), "1", "numeric"],
 ];
 const NOMS_CHAMPS = Object.fromEntries(CHAMPS.map(([cle, libelle]) => [cle, libelle]));
@@ -66,14 +67,16 @@ export function blocQuotaEditeur() {
 
   function formulaire(lignes) {
     if (!lignes.length) return null;
+    // Une limite que la base ne connaît pas encore (migration NNN) n'a pas de champ : la régler serait refusé.
+    const CONNUS = CHAMPS.filter(([cle]) => cle !== "wa_reponses_jour" || cle in lignes[0].limites);
     const erreur = h("p", { class: "erreur-form", role: "alert" });
     const choix = h("select", { id: "as-quota-org", onchange: () => remplir() }, lignes.map((l) => h("option", { value: l.id }, l.nom)));
-    const champs = Object.fromEntries(CHAMPS.map(([cle, , pas, mode]) => [cle, h("input", { id: `as-quota-${cle}`, type: "number", min: "0", step: pas, inputmode: mode })]));
+    const champs = Object.fromEntries(CONNUS.map(([cle, , pas, mode]) => [cle, h("input", { id: `as-quota-${cle}`, type: "number", min: "0", step: pas, inputmode: mode })]));
     const actuelle = () => lignes.find((l) => l.id === choix.value) || lignes[0];
     const avant = (l) => ({ ia_plafond_mois: l.plafond, ia_seuil_alerte_pct: l.regle ? l.seuil : null, ...l.limites });
     function remplir() {
       const a = avant(actuelle());
-      for (const [cle] of CHAMPS) champs[cle].value = a[cle] === null || a[cle] === undefined ? "" : String(a[cle]);
+      for (const [cle] of CONNUS) champs[cle].value = a[cle] === null || a[cle] === undefined ? "" : String(a[cle]);
       erreur.textContent = "";
     }
     remplir();
@@ -85,7 +88,7 @@ export function blocQuotaEditeur() {
         onsubmit: async (e) => {
           e.preventDefault();
           const l = actuelle();
-          const r = reglageDepuisFormulaire(Object.fromEntries(CHAMPS.map(([cle]) => [cle, champs[cle].value])), avant(l));
+          const r = reglageDepuisFormulaire(Object.fromEntries(CONNUS.map(([cle]) => [cle, champs[cle].value])), avant(l));
           if (r.erreur) return void (erreur.textContent = tr(r.erreur));
           if (!Object.keys(r.reglage).length) return void (erreur.textContent = tr("Rien n'a changé."));
           bouton.disabled = true;
@@ -101,7 +104,7 @@ export function blocQuotaEditeur() {
         },
       },
       h("div", { class: "champ pleine-largeur" }, h("label", { for: "as-quota-org" }, tr("Organisation")), choix),
-      CHAMPS.map(([cle, libelle]) => h("div", { class: "champ" }, h("label", { for: `as-quota-${cle}` }, tr(libelle)), champs[cle])),
+      CONNUS.map(([cle, libelle]) => h("div", { class: "champ" }, h("label", { for: `as-quota-${cle}` }, tr(libelle)), champs[cle])),
       h("p", { class: "aide pleine-largeur" }, tr("Une limite laissée vide garde la valeur du serveur. Un plafond à 0 arrête l'IA de l'organisation.")),
       bouton,
       erreur
