@@ -236,6 +236,33 @@ async function rejeu(quoi = "tout") {
     document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
     await w(500);
   }
+  // R449-32 (deux onglets) : Nani et une collègue ont l'écran ouvert ; le voucher de Tom devient « incertain » chez Nani ; chez la collègue, sans aucune panne,
+  // « Commencer » ne l'envoie ni ne le propose : ni appel au serveur, ni partage dans la file.
+  if (["tout", "deuxonglets"].includes(quoi)) {
+    const appels = [];
+    const sauve = [etat.store.whatsappEnvoyer, etat.store.whatsappEnvoyerVoucher];
+    const m = await ouvrirRelecture();
+    await attendre(() => !m.querySelector(".soir-envoyer").disabled);
+    const tom = etat.db.reservations.filter((x) => x.details && x.details.soiree_type && /Phi Phi/.test(x.libelle) && x.heure_pickup === "09:00").sort((x, y) => y.date_service.localeCompare(x.date_service))[0];
+    await modifier("reservations", tom.id, { details: { ...tom.details, voucher_incertain: { le: new Date().toISOString() } } });
+    etat.store.whatsappEnvoyerVoucher = async (a) => (appels.push(a.reservation_id), sauve[1](a));
+    m.querySelector(".soir-envoyer").click();
+    await attendre(() => document.querySelector(".soir-pas-compteur") || /Everything|Tout est|done|faits|opened or shared|Nothing was sent/.test(document.querySelector(".modal-corps").innerText));
+    let propose = false;
+    for (let pas = 0; pas < 10 && document.querySelector(".soir-pas-compteur"); pas++) {
+      const corps = document.querySelector(".modal-corps");
+      if (corps.querySelector("h3")?.textContent.includes("Tom") && corps.querySelector("button.soir-gros")) propose = true;
+      const passer = bouton("Skip this client|Passer ce client", corps);
+      if (!passer) break;
+      passer.click();
+      await w(400);
+    }
+    note("R449-32 aucun appel serveur pour le voucher incertain", !appels.includes(tom.id), `appels=${appels.length}`);
+    note("R449-32 le voucher incertain n'est pas proposé dans la file", !propose);
+    etat.store.whatsappEnvoyerVoucher = sauve[1];
+    document.querySelectorAll(".modal-tete .bouton-icone").forEach((b) => b.click());
+    await w(500);
+  }
   return sortie;
 }
 window.rejeu = rejeu;

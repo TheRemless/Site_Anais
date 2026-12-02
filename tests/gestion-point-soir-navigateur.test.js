@@ -45,7 +45,12 @@ function jouer(port, scenario) {
 
 // Chaque scénario est une transition de la machine d'états d'un envoi : à envoyer → ouvert → confirmé / « Non, pas envoyé » ; refusé net → sortie ;
 // incertain ; déjà parti ailleurs ; annulé ; renvoi.
-const SCENARIOS = ["relecture", "guidee", "panne", "coexistence", "incertain", "incertain2", "annule", "renvoi", "tournees", "echap"];
+const SCENARIOS = ["relecture", "guidee", "panne", "coexistence", "incertain", "incertain2", "deuxonglets", "annule", "renvoi", "tournees", "echap"];
+// En CI (variable CI posée), un Chrome absent fait échouer les tests au lieu de les ignorer (R449-35) : ils ne sont pas rendus muets par un poste mal outillé.
+test("navigateur : Chrome est présent en CI", { skip: process.env.CI ? false : "hors CI, Chrome facultatif" }, () => {
+  assert.ok(chrome, "Chrome introuvable : poser CHROME_BIN ou l'installer sur le poste de CI");
+});
+
 for (const s of SCENARIOS) {
   test(`navigateur : ${s}`, { skip: chrome ? false : "Chrome introuvable (CHROME_BIN)" }, async () => {
     const srv = await serveur();
