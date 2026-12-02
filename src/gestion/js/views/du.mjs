@@ -1,5 +1,5 @@
 // Dû aux partenaires : par partenaire et par mois, net prévu, net payé, reste et marge. Réservé au droit « prix nets ».
-// Depuis le 01.12.2026 (migration 198) : le détail par client de chaque ligne, un paiement enregistré avec sa date, son moyen et sa référence,
+// Depuis le 01.12.2026 (migration 236) : le détail par client de chaque ligne, un paiement enregistré avec sa date, son moyen et sa référence,
 // et la liste des paiements faits, à pointer contre le relevé bancaire (recherche par montant, client, partenaire ou référence).
 import { etat, peut, naviguer, nomPartenaire, netReservation, dossiersAnnules } from "../etat.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";

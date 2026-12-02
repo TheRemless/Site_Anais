@@ -1,4 +1,4 @@
-// Payer les partenaires (migration 198) : traductions anglaises à part, ajoutées dans i18n-en.mjs sans remplacer une clé déjà là.
+// Payer les partenaires (migration 236) : traductions anglaises à part, ajoutées dans i18n-en.mjs sans remplacer une clé déjà là.
 export const EN_PAIEMENTS_PARTENAIRE = {
   "Cochez au moins un service à payer.": "Tick at least one service to pay.",
   "Payer la sélection ({montant})": "Pay the selection ({montant})",
@@ -25,6 +25,7 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "la référence du paiement au partenaire": "the reference of the payment to the partner",
   "le lot du paiement au partenaire": "the batch of the payment to the partner",
   "les versements au partenaire": "the payments to the partner",
+  "Ce paiement est rapproché d'une ligne de banque : rouvrez d'abord le mouvement dans Banque.": "This payment is matched to a bank line: reopen the transaction in Bank first.",
   "Paiements faits": "Payments made",
   "Paiements faits aux partenaires": "Payments made to partners",
   "Ce qui est sorti du compte, par date de paiement. Pour retrouver une ligne du relevé bancaire, cherchez son montant.": "What left the account, by payment date. To find a line of the bank statement, search for its amount.",

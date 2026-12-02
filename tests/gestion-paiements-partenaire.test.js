@@ -1,4 +1,4 @@
-// tests/gestion-paiements-partenaire.test.js : payer les partenaires (01.12.2026, migration 198).
+// tests/gestion-paiements-partenaire.test.js : payer les partenaires (01.12.2026, migration 236).
 // Le cas de départ (comptabilité de novembre 2026) : une cliente paie chez nous 850, le net de 650 est dû au partenaire. Le dossier doit le
 // montrer, le paiement se note avec sa date, son moyen et sa référence, et la sortie du compte se retrouve par son montant.
 import test from "node:test";
@@ -207,11 +207,16 @@ test("détail d'une ligne du dû : les services à payer d'abord, puis par date"
   assert.deepEqual(d.map((l) => l.reservation.id), ["m1", "b2", "b1"]);
 });
 
-test("migration 198 : ajout seulement, idempotente, avec son retour ; les écrans l'utilisent", () => {
-  const sql = lire("docs/gestion/migration-198-paiements-partenaires.sql");
+test("migration 236 : ajout seulement, idempotente, avec son retour ; les écrans l'utilisent", () => {
+  const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
   for (const c of ["paye_moyen", "paye_note", "paye_lot", "paye_versements"]) assert.match(sql, new RegExp(`add column if not exists ${c} `));
-  assert.doesNotMatch(sql.replace(/^--.*$/gm, ""), /drop column|drop table|delete from|update /i);
-  const retour = lire("docs/gestion/retour-198-paiements-partenaires.sql");
+  assert.doesNotMatch(sql.replace(/^--.*$/gm, ""), /drop column|drop table|delete from|^\s*update /im);
+  // Banque : un net payé ne baisse pas sous ce que la banque a rapproché de lui (annulation d'un seul côté).
+  assert.match(sql, /create trigger garde_rapprochement before update of net_paye on reservations_nets/);
+  assert.match(sql, /cible = 'net' and x\.cible_id = old\.id and x\.statut = 'valide'/);
+  assert.match(sql, /revoke all on function nets_garde_rapprochement\(\) from public, anon, authenticated/);
+  const retour = lire("docs/gestion/retour-236-paiements-partenaires.sql");
+  assert.match(retour, /drop function if exists nets_garde_rapprochement\(\)/);
   for (const c of ["paye_moyen", "paye_note", "paye_lot", "paye_versements"]) assert.match(retour, new RegExp(`drop column if exists ${c}`));
   assert.match(lire("src/gestion/js/views/dossier.mjs"), /sectionAPayerDossier\(d\)/);
   const du = lire("src/gestion/js/views/du.mjs");

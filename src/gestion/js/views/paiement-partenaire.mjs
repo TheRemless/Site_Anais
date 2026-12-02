@@ -1,4 +1,4 @@
-// Payer un partenaire (01.12.2026, migration 198) : la fenêtre d'enregistrement d'un paiement et la section « À payer aux partenaires » du
+// Payer un partenaire (01.12.2026, migration 236) : la fenêtre d'enregistrement d'un paiement et la section « À payer aux partenaires » du
 // dossier. La même fenêtre sert dans « Dû aux partenaires » (un ou plusieurs services d'un même partenaire).
 // Réservé au droit « partenaires.nets » ; écrire demande aussi « dossiers.ecrire », comme tous les nets. Rien en Taxi (le client paie le chauffeur).
 import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, enregistrerLie, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
@@ -142,7 +142,9 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, vers
     toast(tr("Paiement annulé."));
     apres();
   } catch (err) {
-    toast(tr("Annulation impossible : {message}", { message: err.message }), true);
+    // Refus de la base (migration 236) : la banque a déjà rapproché ce net d'une ligne de relevé. Le message se dit dans la langue de l'écran.
+    const rapproche = /rapproché d'une ligne de banque/.test(err.message || "");
+    toast(rapproche ? tr("Ce paiement est rapproché d'une ligne de banque : rouvrez d'abord le mouvement dans Banque.") : tr("Annulation impossible : {message}", { message: err.message }), true);
     if (faits) apres();
   }
 }

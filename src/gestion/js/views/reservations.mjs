@@ -777,7 +777,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           // Ce que la base vient de recalculer n'est pas réécrit par le champ vidé (ou rempli d'après la règle) du formulaire.
           if (serviceChange && !netTape) delete netsChanges.net_prevu;
           if (serviceChange && !commissionTapee) delete netsChanges.commission_prevue;
-          // Net payé ou date corrigés ici : le moyen, la référence, le lot et les versements notés par la fenêtre de paiement (migration 198)
+          // Net payé ou date corrigés ici : le moyen, la référence, le lot et les versements notés par la fenêtre de paiement (migration 236)
           // ne valent plus. Seulement si la ligne en porte : rien de plus ne s'écrit sinon.
           if (n && (n.paye_moyen || n.paye_note || n.paye_lot || n.paye_versements)) Object.assign(netsChanges, viderPaiementCorrige(netsChanges));
           if (Object.keys(netsChanges).length) await enregistrerLie("reservations_nets", "reservation_id", res.id, netsChanges);

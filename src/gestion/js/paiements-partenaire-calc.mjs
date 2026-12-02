@@ -1,4 +1,4 @@
-// Payer les partenaires (01.12.2026, migration 198) : ce qu'on doit pour chaque service réglé chez nous, l'enregistrement d'un paiement
+// Payer les partenaires (01.12.2026, migration 236) : ce qu'on doit pour chaque service réglé chez nous, l'enregistrement d'un paiement
 // (montant, date, moyen, référence) et la liste des paiements faits, pour retrouver une sortie du compte bancaire.
 // Demande de Jérémy (comptabilité de novembre 2026) : « on voit des sorties dans notre compte bancaire mais on n'arrive pas à trouver à quoi ça
 // correspond », et dans le dossier « voir facilement ce qu'on doit payer au partenaire et enregistrer le paiement sans aller modifier un voucher ».
@@ -10,7 +10,7 @@ export const NOTE_PAIEMENT_MAX = 200;
 
 const nombre = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
 
-// Les versements d'un service (migration 198) : [{ date, montant, moyen, note, lot }]. Ils ne font foi que si leur somme égale le net payé :
+// Les versements d'un service (migration 236) : [{ date, montant, moyen, note, lot }]. Ils ne font foi que si leur somme égale le net payé :
 // un net payé corrigé à la main depuis (fiche du service) les rend caducs, la ligne redevient un seul paiement.
 export function versementsDe(n) {
   const liste = Array.isArray(n && n.paye_versements) ? n.paye_versements.filter((v) => v && Number(v.montant) > 0) : [];
@@ -106,7 +106,7 @@ export const viderPaiementCorrige = (changes) => ("net_paye" in (changes || {}) 
 // Total d'un paiement en préparation : la somme des restes (plusieurs services) ou le reste du seul service.
 export const totalAPayer = (lignes) => arrondi((lignes || []).reduce((s, l) => s + (l.reste || 0), 0));
 
-// Les paiements faits aux partenaires, le plus récent d'abord : ce qui est sorti du compte. Un lot (migration 198) fait une seule ligne,
+// Les paiements faits aux partenaires, le plus récent d'abord : ce qui est sorti du compte. Un lot (migration 236) fait une seule ligne,
 // son montant est la somme de ce que ce lot a versé sur chacun de ses services. Un service payé en plusieurs fois donne une ligne par
 // versement. Un net payé sans lot (saisie d'avant, ou dans la fiche du service) fait sa ligne.
 // Un service annulé depuis, ou passé « sur place », y reste, marqué `aRevoir` : l'argent est sorti quand même.

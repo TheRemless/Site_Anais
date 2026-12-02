@@ -3753,7 +3753,7 @@ input.paie-gros { font-size: var(--texte-xl); font-weight: 700; font-variant-num
 .paie-annulation { margin: 0 0 var(--espace-4); padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-controle); background: var(--danger-fond); }
 .paie-annulation p { margin: var(--espace-1) 0; }
 .paie-danger { margin-top: var(--espace-5); }
-/* Payer les partenaires (migration 198) : section du dossier, détail d'une ligne du dû, fenêtre du paiement. */
+/* Payer les partenaires (migration 236) : section du dossier, détail d'une ligne du dû, fenêtre du paiement. */
 .pp-resume { margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
 .pp-resume.du { font-weight: 600; color: var(--texte); }
 .pp-lignes, .pp-services { list-style: none; margin: 0 0 var(--espace-3); padding: 0; }
