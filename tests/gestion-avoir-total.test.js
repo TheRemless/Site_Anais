@@ -38,3 +38,12 @@ test("la borne de la migration 131 reste : un reçu au-delà du dû n'imprime ja
   assert.equal(totaux(l(-50), 10).reste, 0, "un net négatif avec un paiement noté : inchangé");
   assert.equal(totaux(l(-50)).reste, -50);
 });
+
+test("choix du 02.12.2026 : un devis ou une facture client dont les remises dépassent les lignes garde un total de zéro", () => {
+  const remise = (r) => ({ lignes: [{ kind: "ligne", montant: 100 }, { kind: "remise", ...r }] });
+  const t = totaux(remise({ montant: 130 }));
+  assert.deepEqual([t.sousTotal, t.net, t.reste], [100, -30, 0], "l'exception vise les avoirs, pas une remise mal saisie");
+  assert.equal(totaux(remise({ pct: 120 })).reste, 0);
+  assert.equal(totaux(remise({ montant: 130 }), 20).reste, 0);
+  assert.equal(totaux({ lignes: [{ kind: "remise", montant: 30 }] }).reste, 0, "une remise seule");
+});
