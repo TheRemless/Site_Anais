@@ -2367,13 +2367,13 @@ export function creer() {
       if (m) m.role_id = roleId;
       else data.membres.push({ user_id: userId, entite_id: entiteId, role_id: roleId });
       journaliser("membres", "update", { entite_id: entiteId, id: `${entiteId}:${userId}` }, { role_id: { apres: roleId } });
-      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).email || "";
+      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).nom || "";
       sauve();
     },
     async retirerAcces(userId, entiteId) {
       data.membres = data.membres.filter((x) => !(x.user_id === userId && x.entite_id === entiteId));
       journaliser("membres", "delete", { entite_id: entiteId, id: `${entiteId}:${userId}` });
-      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).email || "";
+      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).nom || "";
       sauve();
     },
     // Les collègues d'une entreprise, pour choisir un responsable de dossier.
