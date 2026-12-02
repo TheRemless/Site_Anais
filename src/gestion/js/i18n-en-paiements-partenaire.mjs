@@ -57,6 +57,7 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "rien de noté payé": "nothing recorded as paid",
   "Une sortie en banque attend d'être notée sur ce service : notez-la d'abord.": "A bank payment is waiting to be recorded on this service: record it first.",
   "Rien n'a été annulé : ce paiement l'était déjà, ou a changé depuis. L'écran vient d'être relu.": "Nothing was undone: this payment already was, or has changed since. The screen has just been read again.",
+  "Paiement annulé pour {faits} sur {total} services. Les autres avaient déjà changé : l'écran vient d'être relu.": "Payment undone for {faits} of {total} services. The others had already changed: the screen has just been read again.",
   "du {date}": "of {date}",
   "Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?": "Record the bank payment of {montant} {quand} as paid to {partenaire}?",
   "Noter la sortie": "Record the payment",

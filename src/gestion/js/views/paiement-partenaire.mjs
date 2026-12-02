@@ -193,9 +193,18 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
     try {
       const lus = await annulerPaiementNets(vus);
       // La base répond aussi quand il n'y avait plus rien à retirer (versements déjà annulés puis resaisis par un collègue, relecture
-      // R404-20) : on n'annonce une annulation que si un net payé a vraiment baissé par rapport à ce que l'écran affichait.
-      const baisse = liste.some((l) => { const n = lus.find((x) => x.reservation_id === l.reservation.id); return n && Number(n.net_paye || 0) < l.paye; });
-      toast(baisse ? tr("Paiement annulé.") : tr("Rien n'a été annulé : ce paiement l'était déjà, ou a changé depuis. L'écran vient d'être relu."), !baisse);
+      // R404-20) : on n'annonce une annulation que pour les services dont le net payé a vraiment baissé par rapport à ce que l'écran
+      // affichait. Dès qu'un service n'a pas bougé, ses nets sont relus en base : le message dit vrai même si l'appel n'a rien rendu.
+      const annules = liste.filter((l) => { const n = lus.find((x) => x.reservation_id === l.reservation.id); return n && Number(n.net_paye || 0) < l.paye; }).length;
+      if (annules < liste.length) await relireNets(ids).catch(() => {});
+      toast(
+        annules === liste.length
+          ? tr("Paiement annulé.")
+          : annules
+            ? tr("Paiement annulé pour {faits} sur {total} services. Les autres avaient déjà changé : l'écran vient d'être relu.", { faits: annules, total: liste.length })
+            : tr("Rien n'a été annulé : ce paiement l'était déjà, ou a changé depuis. L'écran vient d'être relu."),
+        annules < liste.length
+      );
       apres();
     } catch (err) {
       if (conflitPassager(err)) return toast(tr("Un autre enregistrement touchait ces services au même moment. Rien n'a été annulé."), true, { action: tr("Réessayer"), faire });
@@ -241,8 +250,11 @@ export function montantLigne(l) {
   return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.montre)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
 }
 
-// Noter une sortie que la banque prouve et que personne n'a notée (R404-19) : la différence, à la date de la sortie, moyen « banque ».
-// Après cela le versement a le montant de la ligne de banque, la garde le reconnaît, et le solde se paie normalement.
+// Noter une sortie que la banque prouve et que personne n'a notée (R404-19) : la différence entre ce que la banque a sorti et ce qui est
+// noté, en UN versement, à la date de la dernière sortie, moyen « banque ». Le solde se paie ensuite normalement.
+// Une seule sortie et rien de noté : le versement a le montant de la ligne de banque et la garde de la base le reconnaît. Plusieurs
+// sorties, ou un montant déjà noté : le versement ne porte le montant d'aucune ligne du relevé ; la garde refuse alors toute annulation
+// sur ce service tant que les lignes sont rapprochées, et « Paiements faits » ne retrouve pas chaque ligne par son montant.
 export async function noterSortieBanque(l, { apres = () => {} } = {}) {
   if (!(l.aNoter > 0)) return;
   const partenaire = nomPartenaire(l.partenaire_id) || tr("ce partenaire");

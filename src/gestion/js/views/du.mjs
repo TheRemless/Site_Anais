@@ -63,7 +63,7 @@ export function vueDu() {
             return h("li", { class: `pp-ligne ${l.etat}` }, cochable ? h("label", { class: "pp-choix", for: id }, contenu) : contenu);
           })
         ),
-        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), ecrit && g.reste > 0 ? bouton : null)
+        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), ecrit && lignes.some(payable) ? bouton : null)
       ),
       { large: true, protege: false }
     );

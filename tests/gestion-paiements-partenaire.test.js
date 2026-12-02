@@ -421,8 +421,16 @@ test("R404-19 : une sortie en banque non notée se note d'abord, puis le solde s
 test("R404-20 : une annulation restée sans effet n'est pas annoncée comme faite", () => {
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /const lus = await annulerPaiementNets\(vus\);/);
-  assert.match(vue, /return n && Number\(n\.net_paye \|\| 0\) < l\.paye;/, "comparé au montant vu");
-  assert.match(vue, /toast\(baisse \? tr\("Paiement annulé\."\) : tr\("Rien n'a été annulé/);
+  assert.match(vue, /return n && Number\(n\.net_paye \|\| 0\) < l\.paye; \}\)\.length;/, "comparé au montant vu, service par service");
+  assert.match(vue, /if \(annules < liste\.length\) await relireNets\(ids\)\.catch\(\(\) => \{\}\);/, "relu en base dès qu'un service n'a pas bougé");
+  assert.match(vue, /annules === liste\.length\s+\? tr\("Paiement annulé\."\)/, "« Paiement annulé » seulement quand tous l'ont été");
+  assert.match(vue, /tr\("Paiement annulé pour \{faits\} sur \{total\} services\./);
+  assert.match(vue, /: tr\("Rien n'a été annulé : ce paiement l'était déjà/);
+  // Le détail du dû : pas de bouton de paiement quand aucune ligne n'est payable (toutes attendent une sortie à noter).
+  assert.match(lire("src/gestion/js/views/du.mjs"), /ecrit && lignes\.some\(payable\) \? bouton : null/);
+  // Une seule définition du prix affiché : partenaires.mjs la réexporte.
+  assert.match(lire("src/gestion/js/views/partenaires.mjs"), /import \{ prix, voitNets \} from "\.\/prix\.mjs";/);
+  assert.doesNotMatch(lire("src/gestion/js/views/partenaires.mjs"), /export const prix = /);
   assert.match(lire("src/gestion/js/etat.mjs"), /const lus = await etat\.store\.netsAnnulerPaiement\(vus\);\s+poserNets\(lus\);\s+return lus \|\| \[\];/);
   // La règle rejouée : des versements vus qui n'existent plus ne changent rien.
   const b = jeu();

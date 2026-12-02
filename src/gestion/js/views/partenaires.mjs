@@ -17,6 +17,7 @@ import { apporteursActifs, blocsFicheApporteur } from "./apporteurs.mjs";
 
 // Une fiche apporteur (migration 68) : sa catégorie technique « apporteur » se lit « Apporteur d'affaires ».
 const libelleCategorie = (p) => (estApporteur(p) ? tr("Apporteur d'affaires") : p.categorie);
+import { prix, voitNets } from "./prix.mjs";
 import { ouvrirRecalculCommissions } from "./recalcul-commission.mjs";
 
 export const GROUPES = [
@@ -27,8 +28,7 @@ export const GROUPES = [
   ["autre", N_("Autres")],
 ];
 
-export const prix = (n) => (n === null || n === undefined || n === "" ? "—" : formatMontant(n));
-export const voitNets = () => peut("partenaires.nets");
+export { prix, voitNets };
 // Nets et marges des tarifs : jamais en Taxi, où le chauffeur n'est pas payé par l'agence et aucun tarif n'a de net.
 // `voitNets` reste le droit seul : il ouvre aussi les commissions de Taxi (À encaisser, Commission calculée).
 const voitNetsTarifs = () => voitNets() && !modeTaxi();
