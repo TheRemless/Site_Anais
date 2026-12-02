@@ -5,6 +5,7 @@
 // - Une ligne sans prix bloque l'envoi d'une facture ; une ligne « Offert » compte 0 et s'imprime comme offerte.
 // Logique pure, sans navigateur, testée par node --test.
 import { modePaiement, MESSAGES_DEFAUT } from "./defauts.mjs";
+import { numeroFiscalImprime } from "./documents-reglages-calc.mjs";
 import { imageEnregistree, imageAffichee } from "./images-entreprise.mjs";
 import { sommePaiements, arrondi, acomptePct, joursRelance, periodeTexte, lignesEquivalents } from "./calc.mjs";
 export { acomptePct, joursRelance };
@@ -46,7 +47,8 @@ const choisir = (o, cles) => Object.fromEntries(cles.filter((k) => o && o[k] !==
 export function figerReglages(reglages, contenu) {
   const mode = modePaiement(reglages, contenu.paiement);
   return {
-    emetteur: choisir(reglages.emetteur, ["nom", "sous_titre", "adresse", "telephone", "licence", "licence_libelle", "licence_libelle_en", "contact"]),
+    // Le numéro fiscal ne se fige que s'il s'imprime (V-02) : les documents d'une entreprise qui ne l'imprime pas gardent leur copie d'avant.
+    emetteur: choisir(reglages.emetteur, ["nom", "sous_titre", "adresse", "telephone", "licence", "licence_libelle", "licence_libelle_en", "contact", ...(numeroFiscalImprime(reglages) ? ["numero_fiscal", "numero_fiscal_libelle", "numero_fiscal_libelle_en"] : [])]),
     // Le QR figé est la valeur enregistrée (« assets/… », data:), jamais l'adresse signée ni le repli affichés à l'écran.
     paiement: { texte: mode.texte || "", qr_image: imageEnregistree(mode.qr_image) || "", qr_pseudo: mode.qr_pseudo || "" },
     devise: contenu.devise || reglages.devise || "",
@@ -61,7 +63,7 @@ export function reglagesDuDocument(reglages, contenu) {
   if (!f) return reglages;
   return {
     ...reglages,
-    emetteur: { ...reglages.emetteur, ...(f.emetteur || {}) },
+    emetteur: { ...reglages.emetteur, numero_fiscal: "", ...(f.emetteur || {}) },
     conditions: { ...reglages.conditions, acompte_pct: f.acompte_pct ?? reglages.conditions.acompte_pct, ...(f.delai_jours !== undefined ? { delai_jours: f.delai_jours } : {}) },
     devise: f.devise || reglages.devise,
   };

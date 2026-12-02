@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456).",
  "numeros": [
   2,
   3,
@@ -149,7 +149,10 @@
   234,
   240,
   241,
-  242
+  242,
+  243,
+  244,
+  256
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -387,6 +390,12 @@
   "migration-241-nets-par-entreprise.sql": "447add20064221d58106bf44a0bea483461445df5997c4d5670414c8d3665b48",
   "retour-241-nets-par-entreprise.sql": "2c2aa10a5a12157c096f12676bcf4450032f00483e25e984aad716956de8a380",
   "migration-242-profils-journal.sql": "b5313d7078ebe76158ae8d346d3da19a114350fadedd6ec993d9c4171ed4120d",
-  "retour-242-profils-journal.sql": "ddd2d9c9d27e0c3598e3cf9b1f21c3875993bd11c2a58e4bf5f72643e69ed63a"
+  "retour-242-profils-journal.sql": "ddd2d9c9d27e0c3598e3cf9b1f21c3875993bd11c2a58e4bf5f72643e69ed63a",
+  "migration-243-contexte-client.sql": "039caaf60b2a2093e9f56790f5d87deea94c666c58547813d91bac8f34b04b56",
+  "retour-243-contexte-client.sql": "be5f3d1efbdbb40eb9833a3326fc43074e26dcfd571b2d7e458f8da6519e8965",
+  "migration-244-profils-alertes.sql": "e8edd51be6aac0dca1d8e73eaf4a452da1f2887f7ec0e6de59d1ace083e58658",
+  "retour-244-profils-alertes.sql": "55d41fc031fc5dcc0d47f509573ade83a802a38e50bf3b5d1bd4531eac997555",
+  "migration-256-droits-sensibles.sql": "f9d17611bcfe2e87bd3a110ec3551157faa6d75f89f55b636e726e0583fc0cad",
+  "retour-256-droits-sensibles.sql": "990a296667b8822df126ecb728c0ab2c901b63eba1c2f3776693af28affdfea6"
  }
 }

@@ -28,7 +28,7 @@
   "agent_whatsapp_lisible()": [
    "authenticated"
   ],
-  "alerter_compte(uuid,text,uuid[])": [
+  "alerter_compte(uuid,text,uuid[],uuid)": [
    "service_role"
   ],
   "analyse_faits(uuid,date,date,date,text[])": [
@@ -432,6 +432,7 @@
    "authenticated"
   ],
   "notification_fin_silence(uuid,uuid,timestamp with time zone,text)": [],
+  "notification_fin_silence_type(uuid,uuid,timestamp with time zone,text,text)": [],
   "notification_permet(uuid,uuid,text)": [],
   "notification_toujours_due(uuid,uuid,uuid,uuid[],text)": [],
   "notifications_a_distribuer(integer)": [
@@ -496,6 +497,7 @@
   "permissions_dans(uuid)": [
    "authenticated"
   ],
+  "permissions_sensibles(text)": [],
   "plus_grand_numero_ref(uuid,integer)": [],
   "preparer_releve_fiduciaire(uuid,text,date)": [
    "authenticated"
@@ -601,6 +603,9 @@
    "authenticated"
   ],
   "refuser_membre_partenaire()": [],
+  "regler_contexte_client(uuid,text,text,text,text)": [
+   "authenticated"
+  ],
   "regler_option_organisation(uuid,text,boolean)": [
    "authenticated"
   ],
@@ -649,8 +654,10 @@
   "site_turnstile(uuid)": [
    "service_role"
   ],
+  "suivre_acces()": [],
   "suivre_nets_options_document()": [],
   "suivre_profil()": [],
+  "suivre_role()": [],
   "tableau_analytique(uuid,date,date,date)": [
    "authenticated"
   ],
@@ -660,6 +667,7 @@
   ],
   "valider_cartes_ameliorations_envoyees()": [],
   "verifier_acces_partenaire()": [],
+  "verifier_droits_role()": [],
   "voit_tout(uuid)": [
    "authenticated"
   ],

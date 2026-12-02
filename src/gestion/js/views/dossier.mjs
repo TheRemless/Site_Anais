@@ -1,7 +1,7 @@
 import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, icone, barreAction } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
+import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
 import { contenuLocale } from "./facture-locale.mjs";
@@ -748,7 +748,7 @@ function ficheDossierVue(id) {
   // (à 375 px, le bouton principal tient environ 15 caractères ; le libellé complet reste dans le title).
   // Voucher : le libellé court dit lequel, par sa date (« Envoyer le voucher du 27/11 », relecture de la PR #360).
   const voucherCourt = (jour) => {
-    const date = jour ? formatDate(jour).slice(0, 5) : "";
+    const date = jour ? formatJourMois(jour) : "";
     if (taxi) return date ? tr("Envoyer la confirmation du {date}", { date }) : tr("Envoyer la confirmation");
     return date ? tr("Envoyer le voucher du {date}", { date }) : tr("Envoyer le voucher");
   };

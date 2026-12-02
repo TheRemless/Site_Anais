@@ -29,9 +29,7 @@
    "+66": 1
   },
   "src/gestion/js/views/reglages.mjs": {
-   "Thaïlande": 3,
-   "THB": 2,
-   "CHF": 2
+   "Thaïlande": 3
   },
   "src/gestion/js/views/temps-trajets.mjs": {
    "Lanta": 1
@@ -252,7 +250,7 @@
    "CHF": 1
   },
   "src/gestion/index.html": {
-   "Zwald": 3
+   "Zwald": 2
   },
   "src/gestion/manifest.webmanifest": {
    "Zwald": 6
