@@ -812,7 +812,7 @@ export async function vueBanque() {
     const x = await etat.store.modifierNetSi(id, patch, lu);
     return { resultat: x, lignes: { reservations_nets: [x] } };
   });
-  // Les corrections de services soldés écrites et pas encore suivies d'un classement certain (coupure) : { n (ligne d'avant), plan, juste }.
+  // Les corrections de services soldés écrites et pas encore suivies d'un classement certain (coupure) : { n (ligne d'avant), plan, choix }.
   const reprises = new Map();
   const oublierReprises = (m) => [...reprises.keys()].filter((k) => k.startsWith(`${m.id}:`)).forEach((k) => reprises.delete(k));
   const memeNet = (a, b) => ["commission_prevue", "commission_recue"].every((k) => (nombre(a[k]) === null ? null : Math.round(nombre(a[k]) * 100)) === (nombre(b[k]) === null ? null : Math.round(nombre(b[k]) * 100))) && (a.commission_recue_le || null) === (b.commission_recue_le || null);
@@ -853,14 +853,21 @@ export async function vueBanque() {
       for (const c of corrections) {
         const r = (etat.brut.reservations || []).find((x) => x.id === c.reservationId);
         if (!r) throw new Error(tr("Service introuvable"));
-        const n = ((await etat.store.netsReservations([r.id])) || []).find((x) => x.reservation_id === r.id) || null;
+        const lireNet = async () => ((await etat.store.netsReservations([r.id])) || []).find((x) => x.reservation_id === r.id) || null;
+        let n = await lireNet();
         // Une première tentative coupée a déjà écrit cette correction (service soldé) : ne rien recalculer, sinon le virement compterait deux fois.
         const cleReprise = `${m.id}:${r.id}`;
         const reprise = reprises.get(cleReprise);
-        if (reprise && n && reprise.juste === c.juste && memeNet(n, { ...reprise.n, ...reprise.plan.solde })) {
-          defaire.push(() => remettreNet(reprise.n, reprise.plan));
-          parts[c.rang] = { ...parts[c.rang], cible_id: n.id };
-          continue;
+        const choix = JSON.stringify([c.juste, c.enPlus, c.motif, c.note, Number(parts[c.rang].montant)]);
+        if (reprise && n && memeNet(n, { ...reprise.n, ...reprise.plan.solde })) {
+          if (reprise.choix === choix) {
+            defaire.push(() => remettreNet(reprise.n, reprise.plan));
+            parts[c.rang] = { ...parts[c.rang], cible_id: n.id };
+            continue;
+          }
+          // La personne a changé sa réponse entre-temps : repartir de l'état d'avant, jamais de la première écriture.
+          await remettreNet(reprise.n, reprise.plan);
+          n = await lireNet();
         }
         reprises.delete(cleReprise);
         const plan = planCorrection(r, n, { juste: c.juste, motif: c.motif, note: c.note, enPlus: c.enPlus, dejaBanque: n ? (dejaParFiche().get(`commission:${n.id}`) || 0) / 100 : 0, partMouvement: Number(parts[c.rang].montant), date: m.date });
@@ -871,7 +878,7 @@ export async function vueBanque() {
           // Prévu avant l'écriture : si sa réponse se perd, on sait quand même remettre l'état d'avant.
           const remettre = () => remettreNet(n, plan);
           defaire.push(remettre);
-          reprises.set(cleReprise, { n, plan, juste: c.juste });
+          reprises.set(cleReprise, { n, plan, choix });
           ligne = (await ecrireNet(n.id, plan.solde, n).catch((err) => {
             // Changée ailleurs entre la lecture et l'écriture : rien n'est de nous, rien à remettre.
             if (err.conflit) (defaire.splice(defaire.indexOf(remettre), 1), reprises.delete(cleReprise));
@@ -1481,6 +1488,7 @@ export async function vueBanque() {
 
   // ---- Comptes ---------------------------------------------------------------------------------------------------------------
   function fenetreComptes() {
+    let change = false;
     const liste = h("div", { class: "banque-comptes" });
     const dessiner = () =>
       liste.replaceChildren(
@@ -1515,6 +1523,7 @@ export async function vueBanque() {
           try {
             await etat.store.banqueRpc("banque_compte_enregistrer", { p: { entite_id: etat.entiteId, format: "krungthai", banque: banque.value, libelle: libelle.value, numero: numero.value, devise: deviseC.value.toUpperCase(), titulaire: titulaire.value } });
             ecran.comptes = await etat.store.banqueComptes();
+            change = true;
             toast(tr("Compte ajouté"));
             dessiner();
           } catch (err) {
@@ -1526,7 +1535,11 @@ export async function vueBanque() {
         h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Ajouter le compte")))));
     };
     dessiner();
-    modal(tr("Comptes bancaires"), liste, { large: true, ferme: () => ((ecran.compteId = ecran.compteId || premierCompte()), naviguer(adresse())) });
+    modal(tr("Comptes bancaires"), liste, { large: true, ferme: () => {
+      // L'écran ne se relance que si un compte a été ajouté, et jamais par-dessus une explication commencée.
+      ecran.compteId = ecran.compteId || premierCompte();
+      if (change && !(ecran.d && saisieEnCours())) naviguer(adresse());
+    } });
   }
 
   // ---- Rendu -----------------------------------------------------------------------------------------------------------------

@@ -158,6 +158,8 @@ test("reprise après une coupure : une correction de service soldé déjà écri
   assert.equal(planCorrection({ montant_vente: 2000 }, { ...n, ...plan.solde }, choix).recu.commission_recue, 300);
   const i = VUE.indexOf("async function enregistrer(m, parts");
   const corps = VUE.slice(i, VUE.indexOf("const texteEnregistre", i));
+  // Réponse changée entre-temps (« fait partie » au lieu de « s'ajoute ») : remise à l'état d'avant, puis nouveau calcul.
+  assert.match(corps, /if \(reprise\.choix === choix\) \{[\s\S]{0,200}continue;[\s\S]{0,200}await remettreNet\(reprise\.n, reprise\.plan\);\s+n = await lireNet\(\);/);
   assert.ok(corps.indexOf("memeNet(n, { ...reprise.n, ...reprise.plan.solde })") > 0 && corps.indexOf("memeNet(n, { ...reprise.n") < corps.indexOf("planCorrection("));
   assert.match(corps, /if \(err\.conflit\) \(defaire\.splice/);
   // Après une coupure, l'état réel du mouvement est lu avant de recommencer.

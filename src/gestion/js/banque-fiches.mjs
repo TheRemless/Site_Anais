@@ -38,7 +38,7 @@ function reconnus(cible, n, attenduC, resteC) {
   const enPartie = cible !== "service" && regle > 0 && regle < prevu && attenduC === prevu;
   const deja = prevu - resteC;
   // Le solde déjà rapproché avant le versement noté (net 600, 400 notés, 200 rapprochés) : ce qui reste libre désigne aussi la fiche.
-  return enPartie && deja < regle ? [regle - deja, prevu - regle, ...(deja ? [resteC] : [])] : [resteC];
+  return enPartie && deja < regle ? [regle - deja, prevu - regle, ...(deja > 0 && deja === prevu - regle ? [resteC] : [])] : [resteC];
 }
 const leplus = (a, b) => (a === null ? b : b === null ? a : Math.max(a, b));
 export function attenduFiche(cible, n) {
