@@ -241,19 +241,20 @@ export async function vueBanque() {
         const expliques = n.rapproche + n.ignore;
         const justifies = j.justifie + j.releve;
         const pret = n.propose + n.a_expliquer === 0 && j.sans === 0;
+        // Chaque segment a sa légende : « proposé, à relire » ne se confond pas avec « expliqué » (retour de la coordination).
         const jauge = (libelle, valeur, totalJ, segments, action) => h("div", { class: "banque-jauge" },
           h("span", { class: "banque-jauge-libelle" }, libelle),
           h("span", { class: "banque-jauge-valeur" }, `${valeur} / ${totalJ}`),
-          h("div", { class: "banque-barre", role: "img", "aria-label": `${libelle} : ${valeur} / ${totalJ}` }, segments.map(([classe, k]) => h("span", { class: classe, style: `--part: ${(k / Math.max(totalJ, 1)) * 100}%` }))),
-          action);
+          h("div", { class: "banque-barre", role: "img", "aria-label": `${libelle} : ${segments.filter(([, k]) => k).map(([, k, nom]) => `${k} ${nom}`).join(", ")}` }, segments.map(([classe, k]) => h("span", { class: classe, style: `--part: ${(k / Math.max(totalJ, 1)) * 100}%` }))),
+          h("p", { class: "banque-legende" }, segments.filter(([, k]) => k).map(([classe, k, nom]) => h("span", { class: `point ${classe}` }, `${k} ${nom}`)), action));
         return h("div", { class: "banque-avancement" },
           h("div", { class: "banque-cloture-tete" },
             h("span", { class: `banque-etat-cloture ${pret ? "pret" : "ouvert"}` }, pret ? tr("Prêt pour la clôture") : tr("Mois ouvert")),
             h("button", { type: "button", class: "lien banque-controles-lien", onclick: () => fenetreControles(imp) }, ok ? (alertes ? pluriel(alertes, N_("Contrôles passés, {n} alerte"), N_("Contrôles passés, {n} alertes")) : tr("Tous les contrôles sont passés")) : tr("Un contrôle a échoué"))),
-          jauge(tr("Expliqués"), expliques, total, [["rapproche", expliques], ["propose", n.propose], ["a_expliquer", n.a_expliquer]],
-            n.propose + n.a_expliquer ? h("button", { type: "button", class: "lien", onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "a_traiter"), changerAdresse(), rendre()) }, tr("{p} à valider, {a} à expliquer", { p: n.propose, a: n.a_expliquer })) : null),
-          jauge(tr("Justifiés"), justifies, actifs, [["rapproche", justifies], ["a_expliquer", j.sans]],
-            j.sans ? h("button", { type: "button", class: `lien banque-sans-justif manque`, onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "sans_justif"), changerAdresse(), rendre()) }, pluriel(j.sans, N_("{n} sans justificatif"), N_("{n} sans justificatif"))) : null));
+          jauge(tr("Expliqués"), expliques, total, [["rapproche", expliques, tr("expliqués")], ["propose", n.propose, tr("proposés, à relire")], ["a_expliquer", n.a_expliquer, tr("à expliquer")]],
+            n.propose + n.a_expliquer ? h("button", { type: "button", class: "lien", onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "a_traiter"), changerAdresse(), rendre()) }, tr("Traiter")) : null),
+          jauge(tr("Justifiés"), justifies, actifs, [["rapproche", justifies, tr("justifiés")], ["a_expliquer", j.sans, tr("sans justificatif")]],
+            j.sans ? h("button", { type: "button", class: `lien banque-sans-justif manque`, onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "sans_justif"), changerAdresse(), rendre()) }, tr("Voir")) : null));
       })()
     );
   }
@@ -295,6 +296,7 @@ export async function vueBanque() {
     const zone = h("div", { class: "banque-liste", role: "list", "aria-label": tr("Mouvements du relevé") });
     // La barre de lot suit la liste affichée, recherche comprise : un geste en lot ne prend jamais une ligne que la recherche cache.
     const zoneLot = h("div");
+    const zoneGestes = h("span", { class: "banque-gestes-lot" });
     const rendreListe = () => {
       let l = mouvementsFiltres(ecran.d.mouvements, { filtre, recherche: ecran.recherche });
       if (ecran.filtre === "a_traiter") l = l.filter((m) => m.statut === "propose" || m.statut === "a_expliquer");
@@ -306,30 +308,39 @@ export async function vueBanque() {
           h("h3", { class: "banque-jour-titre" }, h("time", { datetime: jour }, jourLong(jour))),
           ...ms.map((m) => ligneMouvement(m, parMvt.get(m.id) || [], valides.get(m.id) || []))))
         : [h("p", { class: "banque-vide" }, ecran.filtre === "a_traiter" ? tr("Tout est rapproché pour ce mois.") : ecran.filtre === "sans_justif" ? tr("Chaque mouvement expliqué a son justificatif.") : tr("Aucun mouvement ne correspond."))]));
-      const lot = barreLot(l);
+      const lot = barreLot();
       zoneLot.replaceChildren(...(lot ? [lot] : []));
+      zoneGestes.replaceChildren(...gestesLot(l));
     };
-    // Un singulier sans nombre (« Valider la proposition choisie ») : pluriel() y collerait « 1 » devant.
+    // Un singulier sans nombre : pluriel() y collerait « 1 » devant.
     const nombreOuUn = (n, un, plusieurs) => (n === 1 ? tr(un) : tr(plusieurs, { n }));
-    function barreLot(liste) {
+    // Le nombre de mouvements que touchent des lots (le message parle de mouvements, jamais de « parts »).
+    const mouvementsDes = (lots) => new Set(ecran.d.rapprochements.filter((r) => lots.includes(r.lot)).map((r) => r.mouvement_id)).size;
+    const valider = (lots) => {
+      const n = mouvementsDes(lots);
+      agir(() => etat.store.banqueRpc("banque_valider", { p_lots: lots }), () => pluriel(n, N_("{n} mouvement rapproché"), N_("{n} mouvements rapprochés")));
+    };
+    // Les gestes de lot sans sélection (propositions sûres, propositions de l'IA à cocher), dans la rangée des filtres.
+    function gestesLot(liste) {
+      if (!ecrit || ecran.choisis.size) return [];
       const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))), 80, restes);
-      // Un mouvement dont une proposition est déjà cochée garde le choix de la personne.
-      const ia = lotsIaAffiches(parMvt, liste.filter((m) => !(parMvt.get(m.id) || []).some((p) => ecran.choisis.has(p.lot))), restes);
-      if (!ecrit || !(surs.length || ecran.choisis.size || ia.length)) return null;
-      return h("div", { class: "banque-lot", role: "region", "aria-label": tr("Validation en lot") },
-        ecran.choisis.size
-          ? h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [...ecran.choisis] }), (k) => pluriel(k, N_("{n} part validée"), N_("{n} parts validées"))) }, icone("coche"), nombreOuUn(ecran.choisis.size, N_("Valider la proposition choisie"), N_("Valider les {n} propositions choisies")))
-          : surs.length ? h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: surs }), (k) => pluriel(k, N_("{n} part validée"), N_("{n} parts validées"))) }, icone("coche"), nombreOuUn(surs.length, N_("Valider la proposition sûre"), N_("Valider les {n} propositions sûres"))) : null,
-        ecran.choisis.size ? h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [...ecran.choisis] }), (k) => pluriel(k, N_("{n} proposition refusée"), N_("{n} propositions refusées"))) }, nombreOuUn(ecran.choisis.size, N_("Refuser la proposition choisie"), N_("Refuser les {n} propositions choisies"))) : null,
-        ecran.choisis.size ? h("button", { type: "button", class: "lien", onclick: () => (ecran.choisis.clear(), rendre()) }, tr("Tout décocher")) : null,
-        !ecran.choisis.size && ia.length
-          ? h("button", { type: "button", class: "secondaire", onclick: () => {
-            // Coche seulement, une proposition par mouvement : la personne relit, décoche ce qui ne va pas, puis valide.
-            for (const lot of ia) ecran.choisis.add(lot);
-            rendre();
-          } }, icone("etincelle"), nombreOuUn(ia.length, N_("Cocher la proposition de l'IA affichée"), N_("Cocher les {n} propositions de l'IA affichées")))
-          : null,
-        h("span", { class: "aide" }, ecran.choisis.size ? tr("Cochées dans la liste : relisez-les avant de valider.") : surs.length ? tr("Confiance de 80 % ou plus. Les autres se valident une à une.") : tr("Les propositions de l'IA se cochent ici ou une à une, puis se valident après lecture.")));
+      const ia = lotsIaAffiches(parMvt, liste, restes);
+      return [
+        surs.length ? h("button", { type: "button", class: "secondaire", title: tr("Confiance de 80 % ou plus. Les autres se valident une à une."), onclick: () => valider(surs) }, icone("coche"), tr("Valider les sûres ({n})", { n: surs.length })) : null,
+        ia.length ? h("button", { type: "button", class: "secondaire", title: tr("Coche seulement : relisez, décochez ce qui ne va pas, puis validez."), onclick: () => (ia.forEach((lot) => ecran.choisis.add(lot)), rendre()) }, icone("etincelle"), tr("Cocher les propositions de l'IA ({n})", { n: ia.length })) : null,
+      ].filter(Boolean);
+    }
+    // La barre de la sélection : seulement s'il y a une sélection, avec son nombre (retour de la coordination du 02.12.2026).
+    function barreLot() {
+      if (!ecrit || !ecran.choisis.size) return null;
+      const lots = [...ecran.choisis];
+      const n = lots.length;
+      return h("div", { class: "banque-lot", role: "region", "aria-label": tr("Sélection") },
+        h("strong", { class: "banque-lot-nombre" }, pluriel(n, N_("{n} sélectionné"), N_("{n} sélectionnés"))),
+        h("button", { type: "button", class: "principal", onclick: () => valider(lots) }, icone("coche"), tr("Valider {n}", { n })),
+        h("button", { type: "button", class: "secondaire", onclick: () => { const k = mouvementsDes(lots); agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: lots }), () => pluriel(k, N_("{n} proposition refusée"), N_("{n} propositions refusées"))); } }, tr("Refuser {n}", { n })),
+        h("button", { type: "button", class: "lien", onclick: () => (ecran.choisis.clear(), rendre()) }, tr("Tout décocher")),
+        h("span", { class: "aide" }, tr("Relisez chaque ligne cochée avant de valider.")));
     }
     rendreListe();
     // L'IA ne reçoit pas les lignes masquées.
@@ -337,7 +348,7 @@ export async function vueBanque() {
     const relancer = ecrit && (pourIa > 0)
       ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), pluriel(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
       : null;
-    return h("div", { class: "banque-mouvements" }, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, relancer), zoneLot, zone);
+    return h("div", { class: "banque-mouvements" }, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, h("div", { class: "banque-gestes" }, relancer, zoneGestes)), zoneLot, zone);
   }
 
   const jourLong = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(document.documentElement.lang || "fr", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -422,7 +433,7 @@ export async function vueBanque() {
     const p = (propositionsParMouvement(ecran.d.rapprochements).get(m.id) || [])[0];
     if (!p || m.masque || lotEpuise(p, restes)) return;
     if (e.key === "x") return (e.preventDefault(), cocher(m, p, !ecran.choisis.has(p.lot)), racine.querySelector(`.banque-ligne[data-id="${m.id}"]`)?.focus());
-    if (e.key === "v") return (e.preventDefault(), agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")));
+    if (e.key === "v") return (e.preventDefault(), agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Mouvement rapproché")));
   });
 
   const libellePartVue = (m, r) => (m.masque || (r.libelle_masque && (r.cible === "salaire" || r.categorie === "salaires")) ? tr(DETAIL_SALAIRE) : r.libelle_masque ? tr("Détail réservé à qui voit cette fiche") : r.libelle || "");
@@ -958,6 +969,15 @@ export async function vueBanque() {
   // Le dossier du mois pour la fiduciaire (maquette du 02.12.2026) : ce que la clôture produira. Relevé importé, liste des mouvements avec
   // nature, contrepartie et référence du justificatif, pièces jointes ; PDF et tableur. La clôture fige les rapprochements du mois
   // (réouverture tracée, droit dédié) : elle attend la migration de clôture, d'ici là les boutons le disent.
+  // Le total par nature des parts validées (entrées en positif, sorties en négatif), pour le pied du dossier.
+  function totauxNature(lignes, valides) {
+    const t = new Map();
+    for (const m of lignes) for (const r of valides.get(m.id) || []) {
+      const nom = tr(NOM_CIBLE[r.cible] || r.cible);
+      t.set(nom, (t.get(nom) || 0) + Math.round(Number(r.montant) * 100) * (m.montant < 0 ? -1 : 1));
+    }
+    return [...t.entries()].map(([nom, c]) => [nom, c / 100]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  }
   function dossierFiduciaire() {
     const valides = validesParMouvement(ecran.d.rapprochements);
     const j = comptesJustif(ecran.d.mouvements, justifDe);
@@ -983,19 +1003,24 @@ export async function vueBanque() {
         j.sans ? h("li", { class: "banque-manque" }, pluriel(j.sans, N_("{n} mouvement sans justificatif : à compléter avant la clôture"), N_("{n} mouvements sans justificatif : à compléter avant la clôture"))) : null),
       h("div", { class: "banque-dossier-defile" },
         h("table", { class: "banque-table banque-dossier-table" },
-          h("thead", null, h("tr", null, h("th", null, tr("Date")), h("th", { class: "num" }, tr("Montant")), h("th", null, tr("Nature")), h("th", null, tr("Contrepartie")), h("th", null, tr("Justificatif")))),
-          h("tbody", null, lignes.slice(0, 8).map((m) => h("tr", null,
-            h("td", { "data-titre": tr("Date") }, formatDate(m.date)),
-            h("td", { class: "num", "data-titre": tr("Montant") }, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`),
-            h("td", { "data-titre": tr("Nature") }, (valides.get(m.id) || []).map((r) => tr(NOM_CIBLE[r.cible] || r.cible)).join(" + ") || "—"),
-            h("td", { "data-titre": tr("Contrepartie") }, qui(m)),
-            h("td", { "data-titre": tr("Justificatif") }, refJustif(m))))))),
-      lignes.length > 8 ? h("p", { class: "aide" }, tr("Aperçu des 8 premières lignes sur {n}.", { n: lignes.length })) : null,
-      h("div", { class: "actions" },
-        h("button", { type: "button", class: "secondaire", disabled: true }, icone("telecharger"), tr("Dossier en PDF")),
-        h("button", { type: "button", class: "secondaire", disabled: true }, icone("telecharger"), tr("Dossier en tableur")),
-        h("button", { type: "button", class: "principal", disabled: true }, tr("Clôturer le mois"))),
-      h("p", { class: "aide" }, tr("La clôture et le dossier arrivent avec la prochaine mise à jour de la base. Une fois clôturé, le mois ne se modifie plus sans réouverture notée.")));
+          h("thead", null, h("tr", null, h("th", null, tr("Date")), h("th", { class: "num" }, tr("Montant")), h("th", null, tr("Nature")), h("th", null, tr("Contrepartie")), h("th", null, tr("Dossier ou partenaire")), h("th", null, tr("Justificatif")))),
+          h("tbody", null, lignes.slice(0, 12).map((m) => {
+            const parts = valides.get(m.id) || [];
+            return h("tr", null,
+              h("td", { "data-titre": tr("Date") }, formatDate(m.date)),
+              h("td", { class: "num", "data-titre": tr("Montant") }, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`),
+              h("td", { "data-titre": tr("Nature") }, parts.length ? [...new Set(parts.map((r) => tr(NOM_CIBLE[r.cible] || r.cible)))].join(" + ") : h("span", { class: "banque-manque" }, tr(m.statut === "propose" ? "À valider" : "À expliquer"))),
+              h("td", { "data-titre": tr("Contrepartie") }, qui(m)),
+              h("td", { "data-titre": tr("Dossier ou partenaire") }, m.masque ? "" : parts.map((r) => (r.libelle_masque ? "" : r.libelle)).filter(Boolean).join(" ; ") || "—"),
+              h("td", { "data-titre": tr("Justificatif") }, refJustif(m)));
+          })),
+          h("tfoot", null,
+            ...totauxNature(lignes, valides).map(([nom, montant]) => h("tr", null, h("th", { scope: "row", colspan: 2 }, nom), h("td", { class: "num", colspan: 4 }, argent(montant)))),
+            h("tr", { class: "total" }, h("th", { scope: "row", colspan: 2 }, tr("Solde au début")), h("td", { class: "num", colspan: 4 }, argent(Number(ecran.d.imp.solde_debut)))),
+            h("tr", { class: "total" }, h("th", { scope: "row", colspan: 2 }, tr("Solde à la fin")), h("td", { class: "num", colspan: 4 }, argent(Number(ecran.d.imp.solde_fin))))))),
+      lignes.length > 12 ? h("p", { class: "aide" }, tr("Aperçu des 12 premières lignes sur {n}. Le dossier complet part avec la clôture.", { n: lignes.length })) : null,
+      // PDF, tableur et clôture arrivent avec la migration de clôture : aucun bouton qui ne fait rien en ligne d'ici là.
+      h("p", { class: "aide" }, tr("La clôture du mois et le dossier en PDF et en tableur arrivent avec la prochaine mise à jour de la base. Une fois clôturé, le mois ne se modifie plus sans réouverture notée.")));
   }
 
   // ---- Import ----------------------------------------------------------------------------------------------------------------

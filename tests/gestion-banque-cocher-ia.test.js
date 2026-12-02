@@ -15,21 +15,23 @@ test("lotsIaAffiches : la meilleure proposition de l'IA de chaque mouvement affi
   assert.deepEqual(lotsIaAffiches(par, [{ id: "m2" }]), []);
 });
 
-test("le bouton coche seulement : il remplit la sélection, la validation reste le bouton « Valider les N propositions choisies »", () => {
-  const i = VUE.indexOf("Cocher les {n} propositions de l'IA affichées");
+test("le bouton coche seulement : il remplit la sélection, la validation reste le bouton « Valider {n} » de la barre de sélection", () => {
+  const i = VUE.indexOf("Cocher les propositions de l'IA ({n})");
   assert.ok(i > 0, "bouton présent");
   const bloc = VUE.slice(VUE.lastIndexOf("h(\"button\"", i), i);
   assert.ok(!/banque_valider/.test(bloc), "le bouton n'appelle pas banque_valider");
   assert.match(bloc, /ecran\.choisis\.add/);
 });
 
-test("revue de la 416 : la barre de lot se recalcule à chaque frappe de la recherche (aucune ligne cachée cochée ni validée en lot)", () => {
+test("revue de la 416, refonte du 02.12.2026 : les gestes de lot se recalculent à chaque frappe sur la liste affichée ; la barre ne paraît qu'avec une sélection", () => {
   const debut = VUE.indexOf("const rendreListe = () => {");
   const corps = VUE.slice(debut, VUE.indexOf("};", debut));
-  assert.match(corps, /const lot = barreLot\(l\);/);
-  assert.match(VUE, /function barreLot\(liste\) \{\n\s+const surs = lotsSurs/);
+  assert.match(corps, /zoneGestes\.replaceChildren\(\.\.\.gestesLot\(l\)\)/);
+  assert.match(VUE, /function gestesLot\(liste\) \{\n\s+if \(!ecrit \|\| ecran\.choisis\.size\) return \[\];\n\s+const surs = lotsSurs\(new Map\(\[\.\.\.parMvt\]\.filter\(\(\[id\]\) => liste\.some/);
+  assert.match(VUE, /function barreLot\(\) \{\n\s+if \(!ecrit \|\| !ecran\.choisis\.size\) return null;/);
 });
 
-test("au singulier, les boutons de la barre de lot n'ont pas de « 1 » devant le texte", () => {
-  for (const cle of ["Valider la proposition choisie", "Valider la proposition sûre", "Cocher la proposition de l'IA affichée"]) assert.ok(VUE.includes(`nombreOuUn(`) && new RegExp(`nombreOuUn\\([^,]+, N_\\("${cle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\)`).test(VUE), cle);
+test("la barre de sélection affiche toujours le nombre (« Valider 3 »), un seul verbe par geste", () => {
+  for (const cle of ["Valider {n}", "Refuser {n}"]) assert.ok(VUE.includes(`tr("${cle}", { n })`), cle);
+  assert.doesNotMatch(VUE, /proposition choisie|propositions choisies/);
 });

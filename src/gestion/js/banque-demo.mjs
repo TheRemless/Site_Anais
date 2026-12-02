@@ -35,7 +35,8 @@ export function grilleDemo(periode, { numero, devise, depots = [], partenaires =
     [jour(Number(finDuMois(periode).slice(-2)), "17:20"), "IORSWT", "TR to 7000099999 Marie Exemple 20261130005000000004", -1500000],
     [jour(Number(finDuMois(periode).slice(-2)), "17:20"), "IORSFE", "Transaction Fee", -500],
   ];
-  const debut = 2000000;
+  // Un solde de départ qui garde le compte positif tout le mois (un prospect voit cette démo).
+  const debut = 6000000;
   let solde = debut;
   const corps = lignes.map(([d, code, desc, montant]) => {
     solde += montant;

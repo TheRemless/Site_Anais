@@ -306,3 +306,9 @@
 .banque-dossier-tete h2 { margin: 0; }
 .banque-dossier-contenu { margin: var(--espace-3) 0; padding-left: var(--espace-4); }
 .banque-dossier-defile { overflow-x: auto; }
+.banque-jauge .banque-legende { grid-column: 1 / -1; margin: 0; }
+.banque-lot-nombre { font-variant-numeric: tabular-nums; }
+.banque-gestes { display: flex; flex-wrap: wrap; gap: var(--espace-2); }
+.banque-gestes-lot { display: contents; }
+.banque-dossier-table tfoot th, .banque-dossier-table tfoot td { font-weight: 600; }
+.banque-dossier-table tfoot tr.total th, .banque-dossier-table tfoot tr.total td { border-bottom: 0; }
