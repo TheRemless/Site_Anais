@@ -38,7 +38,7 @@ import { champApporteur, patchApporteur, blocResumeApporteur } from "./apporteur
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { retourEncaisser, CLE_RETOUR } from "../encaisser-calc.mjs";
 import { alertesPaiementsDossier } from "./paiement-service.mjs";
-import { sectionAPayerDossier, TITRE_A_PAYER } from "./paiement-partenaire.mjs";
+import { sectionAPayerDossier, TITRE_A_PAYER, messageRefus } from "./paiement-partenaire.mjs";
 
 // Paiement d'une course de taxi (MR-03) : un moyen accepté à l'avance et ses frais viennent des réglages (paiement_chauffeur), vides au départ.
 const avanceChauffeur = (regl) => {
@@ -943,7 +943,13 @@ function ficheDossierVue(id) {
             onclick: async () => {
               // La base garde le dossier 90 jours dans la corbeille (Réglages, onglet Sauvegarde) : le message le dit (17.11.2026).
               if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste 90 jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps.") : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré."), tr("Supprimer le dossier"), true)) {
-                await supprimer("dossiers", d.id);
+                // La base refuse quand un net du dossier est rapproché d'une ligne de banque (migration 236, relecture R404-10) : le refus se
+                // dit dans la langue de l'écran, le dossier reste ouvert.
+                try {
+                  await supprimer("dossiers", d.id);
+                } catch (err) {
+                  return toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
+                }
                 naviguer("#/dossiers");
                 toast(tr("Dossier supprimé."));
               }

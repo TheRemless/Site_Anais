@@ -252,6 +252,13 @@ test("R404-02 : un lot est tout ou rien, un service refusé n'en laisse aucun pa
   assert.equal(refusBase("panne du réseau"), null);
 });
 
+test("R404-10 : le refus de la garde Banque se dit dans la langue de l'écran partout où il peut tomber, et la suppression est gardée", () => {
+  for (const f of ["views/paiement-partenaire.mjs", "views/reservations.mjs", "views/dossier.mjs"]) assert.match(lire(`src/gestion/js/${f}`), /messageRefus\(err\)/, f);
+  const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
+  assert.match(sql, /create trigger garde_suppression before delete on reservations_nets/);
+  assert.match(sql, /if not exists \(select 1 from entites e where e\.id = old\.entite_id\) then return old; end if;/, "la suppression de toute l'entreprise passe");
+});
+
 test("R404-07 : la date proposée et la borne « pas dans le futur » suivent le fuseau de l'organisation", async () => {
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /const ajd = jourLocal\(\);/);
