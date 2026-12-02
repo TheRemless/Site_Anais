@@ -86,10 +86,10 @@ const ROUTES = [
 // Le code d'un écran pas encore ouvert demande un aller-retour ou plus : au-delà de 150 ms, l'écran passe par un squelette d'au moins 400 ms. Deux
 // avances (02.12.2026), sans rien afficher ni lire dans la base, jamais en mode économie de données ni hors connexion :
 //   1. un lien touché ou survolé charge l'écran qu'il ouvre ;
-//   2. l'accueil en place et la page au repos, les fichiers des écrans des onglets du téléphone (ouverts chaque jour) sont téléchargés dans le cache,
-//      l'un après l'autre, une fois par version publiée. Téléchargés seulement, pas importés : un navigateur peut garder l'échec d'un import, et une
-//      coupure pendant cette avance empêcherait ensuite l'écran de s'ouvrir. La liste est posée dans la page par le build (regrouper-gestion.cjs) ;
-//      sans elle (sources, prévisualisation), il ne se passe rien.
+//   2. l'accueil en place et la page au repos, les écrans des onglets du téléphone (ouverts chaque jour) arrivent l'un après l'autre, une fois par
+//      version publiée. Leurs fichiers sont d'abord téléchargés dans le cache, et l'écran n'est importé que s'ils y sont tous : un navigateur peut garder
+//      l'échec d'un import, et une coupure pendant cette avance empêcherait ensuite l'écran de s'ouvrir. La liste est posée dans la page par le build
+//      (regrouper-gestion.cjs) ; sans elle (sources, prévisualisation), il ne se passe rien.
 const lignePermet = () => navigator.onLine !== false && !(navigator.connection && navigator.connection.saveData);
 for (const type of ["pointerdown", "pointerover"]) document.addEventListener(type, (e) => {
   if (type === "pointerover" && e.pointerType !== "mouse") return;
@@ -99,7 +99,7 @@ for (const type of ["pointerdown", "pointerover"]) document.addEventListener(typ
   if (route && route[2].charge) route[2].charge().catch(() => {});
 }, { capture: true, passive: true });
 let ouvertures = 0;
-function telechargerEcransDesOnglets() {
+function avancerEcransDesOnglets() {
   if (!lignePermet() || !etat.session || !etat.db || ecranVoucherSeul()) return;
   let fichiers = {};
   try {
@@ -108,15 +108,33 @@ function telechargerEcransDesOnglets() {
     return;
   }
   // « dossier » : la fiche d'un dossier, ouverte depuis la liste et l'accueil.
-  const suite = [...new Set([...ongletsMobiles(), "dossier", "reservations", "clients"].flatMap((cle) => fichiers[cle] || []))];
-  const repos = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 5000 }) : (f) => setTimeout(f, 300);
-  // Deux fichiers à la fois. Un écran demandé passe devant : rien d'autre ne part pendant qu'il s'ouvre. Une panne arrête l'avance.
-  const suivant = () => {
-    if (!suite.length || document.visibilityState !== "visible" || !lignePermet()) return;
-    if (ouvertures) return void setTimeout(suivant, 1000);
-    repos(() => Promise.all(suite.splice(0, 2).map((f) => fetch(f).then((r) => r.blob()))).then(suivant, () => {}));
+  const ADRESSES = { tableau: "#/", agent: "#/agent", dossier: "#/dossier/x" };
+  const suite = [...new Set([...ongletsMobiles(), "dossier", "reservations", "clients"])].filter((cle) => fichiers[cle]);
+  const lus = new Set();
+  const repos = () => new Promise((f) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 5000 }) : setTimeout(f, 300)));
+  const libre = async () => {
+    // Un écran demandé passe devant : rien d'autre ne part pendant qu'il s'ouvre.
+    while (ouvertures) await new Promise((f) => setTimeout(f, 1000));
+    await repos();
+    return document.visibilityState === "visible" && lignePermet();
   };
-  setTimeout(suivant, 1500);
+  const suivant = async () => {
+    for (const cle of suite) {
+      const manquants = fichiers[cle].filter((f) => !lus.has(f));
+      while (manquants.length) {
+        if (!(await libre())) return;
+        // Deux fichiers à la fois. Une panne ou un fichier disparu (nouvelle version en ligne) arrête l'avance.
+        const deux = manquants.splice(0, 2);
+        const reponses = await Promise.all(deux.map((f) => fetch(f).then(async (r) => (await r.blob(), r.ok))));
+        if (!reponses.every(Boolean)) return;
+        deux.forEach((f) => lus.add(f));
+      }
+      if (!(await libre())) return;
+      const route = ROUTES.find(([re]) => re.test(ADRESSES[cle] || `#/${cle}`));
+      await route[2].charge();
+    }
+  };
+  setTimeout(() => suivant().catch(() => {}), 1500);
 }
 
 const racine = document.getElementById("app");
@@ -1704,7 +1722,7 @@ init()
   .then(surveillerVersion)
   .then(surveillerDonnees)
   .then(installerTirer)
-  .then(telechargerEcransDesOnglets)
+  .then(avancerEcransDesOnglets)
   .catch((err) => {
     console.error(err);
     // Page ouverte avant une mise en ligne : le module de connexion à la base (store-supabase-….js) n'existe plus sous son ancien nom. Rien

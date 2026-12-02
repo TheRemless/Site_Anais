@@ -89,15 +89,14 @@ test("budget : les requêtes de l'ouverture, toutes ensemble dès la deuxième o
   }
 });
 
-test("avance : la page dit les fichiers des écrans des onglets, présents et importables ; ils sont téléchargés, jamais importés d'avance", () => {
+test("avance : la page dit les fichiers des écrans des onglets, présents ; un écran n'est importé d'avance que si tous ses fichiers sont déjà là", () => {
   construit();
   const ecrans = JSON.parse(page().index.match(/<meta name="gestion-ecrans" content='([^']+)'>/)[1]);
   assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "agent", "dossiers", "dossier", "reservations", "clients"]);
   for (const [cle, fichiers] of Object.entries(ecrans)) for (const f of fichiers) assert.ok(f.startsWith("b/") && fs.existsSync(path.join(SITE, f)), `${cle} : ${f}`);
   const app = fs.readFileSync(path.join(RACINE, "src/gestion/js/app.mjs"), "utf8");
-  const avance = app.slice(app.indexOf("function telechargerEcransDesOnglets"), app.indexOf('const racine = document.getElementById("app")'));
-  assert.match(avance, /fetch\(f\)/);
-  assert.doesNotMatch(avance, /import\(|\.charge\(/, "un échec d'import peut rester dans le navigateur");
+  const avance = app.slice(app.indexOf("function avancerEcransDesOnglets"), app.indexOf('const racine = document.getElementById("app")'));
+  assert.match(avance, /if \(!reponses\.every\(Boolean\)\) return;[\s\S]*await route\[2\]\.charge\(\);/, "un échec d'import peut rester dans le navigateur : les fichiers d'abord");
   assert.match(app, /navigator\.connection\.saveData/, "jamais en économie de données");
   // Une fois par version : tout ce qui est téléchargé d'avance, hors du premier écran.
   tient("avance", ko([...new Set(Object.entries(ecrans).filter(([c]) => c !== "tableau").flatMap(([, f]) => f))]));
