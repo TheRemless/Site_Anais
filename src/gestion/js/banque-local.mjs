@@ -186,6 +186,40 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     };
   };
 
+  // Comme banque_commission_noter (migration 221) : le reçu d'une commission suit ses parts validées, jamais par-dessus une saisie.
+  const CHAMPS_RECU = ["commission_recue", "commission_recue_le", "commission_partielle_le"];
+  const noterCommissions = (avantValides) => {
+    const valides = () => new Map(d().banque_rapprochements.filter((r) => r.cible === "commission" && r.cible_id && r.statut === "valide").map((r) => [r.id, r.cible_id]));
+    const apres = valides();
+    const touchees = new Set([...[...apres].filter(([id]) => !avantValides.has(id)), ...[...avantValides].filter(([id]) => !apres.has(id))].map(([, net]) => net));
+    const suivi = (d().banque_commissions_notees = d().banque_commissions_notees || []);
+    const val = (x) => (x === undefined || x === "" ? null : x);
+    for (const id of touchees) {
+      const n = (d().reservations_nets || []).find((x) => x.id === id);
+      if (!n) continue;
+      const parts = d().banque_rapprochements.filter((r) => r.cible === "commission" && r.cible_id === id && r.statut === "valide");
+      const total = parts.length ? parts.reduce((t, r) => t + c2(r.montant), 0) / 100 : null;
+      const i = suivi.findIndex((x) => x.net_id === id);
+      const note = i >= 0 ? suivi[i] : null;
+      if (note) {
+        if (CHAMPS_RECU.some((k) => val(n[k]) !== val(note.ecrit[k])) && !(total !== null && val(n.commission_recue) !== null && c2(n.commission_recue) === c2(total))) {
+          suivi.splice(i, 1);
+          continue;
+        }
+      } else if (total === null || val(n.commission_recue) !== null || val(n.commission_recue_le) !== null) continue;
+      if (total === null) {
+        Object.assign(n, note.avant);
+        suivi.splice(i, 1);
+        continue;
+      }
+      const dernier = parts.map((r) => (d().banque_mouvements.find((m) => m.id === r.mouvement_id) || {}).date || "").sort().pop();
+      const ecrit = { commission_recue: total, commission_recue_le: val(n.commission_prevue) !== null && c2(total) >= c2(n.commission_prevue) ? dernier : null, commission_partielle_le: dernier };
+      if (note) note.ecrit = ecrit;
+      else suivi.push({ net_id: id, avant: Object.fromEntries(CHAMPS_RECU.map((k) => [k, val(n[k])])), ecrit });
+      Object.assign(n, ecrit);
+    }
+  };
+
   const RPC = {
     banque_valider({ p_lots }) {
       const lignes = d().banque_rapprochements.filter((r) => p_lots.includes(r.lot) && r.statut === "propose");
@@ -381,7 +415,9 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       // Comme une transaction de la base : un refus au milieu d'un lot n'en laisse rien.
       const avant = TABLES_BANQUE.filter((t) => d()[t]).map((t) => [t, d()[t].map((ligne) => [ligne, structuredClone(ligne)])]);
       try {
+        const valides = new Map(d().banque_rapprochements.filter((r) => r.cible === "commission" && r.cible_id && r.statut === "valide").map((r) => [r.id, r.cible_id]));
         const r = RPC[nom](args);
+        noterCommissions(valides);
         sauve();
         return r;
       } catch (e) {

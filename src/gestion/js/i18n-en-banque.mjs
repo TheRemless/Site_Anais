@@ -432,7 +432,7 @@ export const EN_BANQUE = {
   "Fiche déjà liée à ce mouvement": "Record already linked to this transaction",
   "Cette fiche explique déjà une partie de ce mouvement : rouvrez-le pour en changer le montant.": "This record already explains part of this transaction: reopen it to change the amount.",
   "Expliquez le reste plus bas, ou rouvrez le mouvement.": "Explain the rest below, or reopen the transaction.",
-  "La commission et son reçu restent comme ils sont notés dans le dossier : corrigez-les dans À encaisser s'ils sont faux.": "The commission and the amount received stay as recorded in the booking: correct them in To collect if they are wrong.",
+  "Le reçu que la banque avait noté sur la commission est retiré. Un montant saisi à la main reste : corrigez-le dans À encaisser s'il est faux.": "The amount the bank had recorded on the commission is removed. An amount entered by hand stays: correct it in To collect if it is wrong.",
   "La connexion a coupé pendant l'enregistrement : vérifiez le réseau, puis recommencez ici même.": "The connection dropped while saving: check your network, then try again right here.",
   "La commission est peut-être déjà corrigée.": "The commission may already be corrected.",
   "déjà liée à ce mouvement": "already linked to this transaction",

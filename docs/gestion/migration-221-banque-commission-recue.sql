@@ -15,14 +15,10 @@
 -- Droits : la personne qui valide a déjà « banque.rapprocher » et « partenaires.nets » (banque_cible_visible). « dossiers.ecrire » n'est pas exigé :
 -- c'est la conséquence de la validation, pas une saisie.
 -- Aucune donnée existante modifiée : les commissions déjà validées avant cette migration se rattrapent à part (rattrapage-221-commissions.sql).
--- À jouer après la 217, et après la 222 ou avec elle (la fiduciaire lit alors la date d'un versement partiel).
+-- À jouer en production après la 217, et après la 222 ou avec elle (la fiduciaire lit alors la date d'un versement partiel). Aucune de ses fonctions
+-- n'appelle la 217 : pas de condition ici, les contrôles de la 216 et de la 217 jouent ces migrations à part.
 -- Rejouable. Retour : retour-221-banque-commission-recue.sql. Contrôle : verif-banque-221.mjs.
 begin;
-
-do $$
-begin
-  if to_regprocedure('banque_nets_sortis(uuid)') is null then raise exception 'migration 221 : jouer d''abord la migration 217'; end if;
-end $$;
 
 create table if not exists banque_commissions_notees (
   net_id uuid primary key references reservations_nets (id) on delete cascade,
