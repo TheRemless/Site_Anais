@@ -3,6 +3,9 @@
 //
 //   node sauvegarder.mjs            sauvegarde du jour si elle manque
 //   node sauvegarder.mjs --force    en refait une même si celle du jour existe
+//   node sauvegarder.mjs --avant gestion-avant-2026-12-02T0500Z-1234abcd.gsb    à part, sous ce nom, hors rotation, jamais réécrite
+//   node sauvegarder.mjs --verifier gestion-avant-….gsb    relit celle-là, sans rien écrire
+//                                   (scripts/mettre-en-ligne.mjs : la quotidienne refaite après une migration ne remplace pas celle d'avant)
 //
 // La phrase de chiffrement est dans le trousseau macOS (service « Sauvegardes Gestion »), jamais dans un fichier.
 import fs from "node:fs";
@@ -18,10 +21,12 @@ const heureLocale = (d) => `${jourLocal(d)} ${String(d.getHours()).padStart(2, "
 const lireJson = (f, defaut) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return defaut; } };
 
 // Cœur de la sauvegarde, avec ses dépendances passées en paramètres pour pouvoir être testé sans réseau ni trousseau.
-export async function lancerSauvegarde({ requete, phrase, destination, copies = [], dossierEtat, projet = "", maintenant = () => new Date(), notifier = () => {}, force = false }) {
+export async function lancerSauvegarde({ requete, phrase, destination, copies = [], dossierEtat, projet = "", maintenant = () => new Date(), notifier = () => {}, force = false, nomAPart = null }) {
   const t0 = maintenant();
   const aujourdhui = jourLocal(t0);
-  const nom = nomSauvegarde(aujourdhui);
+  const nom = nomAPart || nomSauvegarde(aujourdhui);
+  if (nomAPart && !/^gestion-avant-[\w-]+\.gsb$/.test(nomAPart)) return { statut: "echec", nom, erreur: "nom de sauvegarde refusé" };
+  if (nomAPart && [destination, ...copies].some((d) => fs.existsSync(path.join(d, nom)))) return { statut: "echec", nom, erreur: "cette sauvegarde existe déjà : elle n'est jamais réécrite" };
   fs.mkdirSync(destination, { recursive: true });
   fs.mkdirSync(dossierEtat, { recursive: true });
   const fichierEtat = path.join(dossierEtat, "etat.json");
@@ -83,6 +88,8 @@ export async function lancerSauvegarde({ requete, phrase, destination, copies = 
     const sha = crypto.createHash("sha256").update(chiffre).digest("hex").slice(0, 16);
     if (sauvegarde.manifest.fichiers_joints > 0) avertissements.push(`${sauvegarde.manifest.fichiers_joints} fichier(s) joint(s) existent : ils ne sont PAS dans cette sauvegarde`);
     noter(`OK ${nom} ${sauvegarde.manifest.total_lignes} lignes, ${Object.keys(sauvegarde.tables).length} tables, ${chiffre.length} octets, sha256 ${sha}, ${copies.length - avertissements.filter((a) => a.startsWith("copie")).length} copie(s) en plus, ${Math.round((maintenant() - t0) / 1000)} s${avertissements.length ? ` ; ATTENTION : ${avertissements.join(" ; ")}` : ""}`);
+    // Une sauvegarde à part ne compte pas pour la quotidienne.
+    if (nomAPart) return { statut: "ok", nom, projet: relue.manifest.projet, taille: chiffre.length, lignes: sauvegarde.manifest.total_lignes, avertissements };
     etat.dernier_succes = aujourdhui;
     etat.derniere_alerte = etat.derniere_alerte === aujourdhui ? null : etat.derniere_alerte;
     sauverEtat();
@@ -95,6 +102,17 @@ export async function lancerSauvegarde({ requete, phrase, destination, copies = 
     return { statut: "echec", nom, erreur: err.message };
   } finally {
     fs.rmSync(verrou, { force: true });
+  }
+}
+
+export function relireSauvegarde(chemin, phrase) {
+  try {
+    const relue = deserialiser(dechiffrer(fs.readFileSync(chemin), phrase));
+    const pb = verifier(relue);
+    if (pb.length) throw new Error(pb[0]);
+    return { statut: "ok", nom: path.basename(chemin), projet: relue.manifest.projet, lignes: relue.manifest.total_lignes };
+  } catch (err) {
+    return { statut: "echec", nom: path.basename(chemin), erreur: err.message };
   }
 }
 
@@ -168,10 +186,19 @@ async function principal() {
     notifierMac("Sauvegarde Gestion", "Phrase de chiffrement introuvable dans le trousseau : sauvegarde impossible.");
     process.exit(2);
   }
-  const resultat = await lancerSauvegarde({ requete: requeteSupabase({ ref, app: c.app }), phrase, destination: c.destination, copies, dossierEtat: c.app, projet: ref, notifier: notifierMac, force: process.argv.includes("--force") });
+  // Relire une sauvegarde à part sans rien écrire : déchiffrée, complète, et de quel projet.
+  const iVerifier = process.argv.indexOf("--verifier");
+  if (iVerifier > 0) {
+    const resultat = relireSauvegarde(path.join(c.destination, path.basename(process.argv[iVerifier + 1] || "(sans nom)")), phrase);
+    console.log(JSON.stringify(resultat));
+    process.exit(resultat.statut === "ok" ? 0 : 1);
+  }
+  const iAvant = process.argv.indexOf("--avant");
+  const resultat = await lancerSauvegarde({ requete: requeteSupabase({ ref, app: c.app }), phrase, destination: c.destination, copies, dossierEtat: c.app, projet: ref, notifier: notifierMac, force: process.argv.includes("--force"), nomAPart: iAvant > 0 ? process.argv[iAvant + 1] || "(sans nom)" : null });
   if (resultat.statut === "deja") verifierFraicheur({ dossierEtat: c.app, destination: c.destination, notifier: notifierMac });
   console.log(JSON.stringify(resultat));
   process.exit(resultat.statut === "echec" ? 1 : 0);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) principal();
+// Chemins réels : lancé par un lien symbolique (/var vers /private/var sur un Mac), le script se taisait et rendait 0 (R444-31).
+if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) principal();

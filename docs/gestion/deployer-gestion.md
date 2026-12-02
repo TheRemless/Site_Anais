@@ -2,6 +2,10 @@
 
 Créé le 20.11.2026 après l'audit dev (B1 et I26). Les fonctions s'importent entre elles : `whatsapp-envoi` embarque `agent/outils.js`, `whatsapp` et `whatsapp-preparer` embarquent tout `agent/`, `agent` embarque une partie d'`assistant/`, `rappels` embarque `ameliorations/`. Déployer une seule fonction à la main laissait les autres sur un vieux code de l'agent. Le 20.11, `whatsapp-preparer` et `whatsapp-envoi` tournaient ainsi sur le code d'avant l'espace unifié.
 
+Pour une mise en ligne complète (migrations, fonctions, gel) depuis un commit validé pas encore fusionné : [`mise-en-ligne.md`](mise-en-ligne.md). Ce script-ci ne sert plus qu'à redéployer des fonctions depuis `origin/master`.
+
+Avant la fusion, la CI écrit en commentaire de la PR les fonctions qu'elle changera. Entre deux commits quelconques : `node scripts/fonctions-a-redeployer.mjs 74db4701 eee0c3dd`. Même graphe d'imports que ce script, mais un changement de `supabase/config.toml` n'y compte que pour la fonction dont le bloc a changé.
+
 ## Ce que fait le script
 
 1. Il refuse de partir si le dossier n'est pas exactement sur `origin/master` à jour : fichier suivi modifié, branche en retard ou en avance, ou fichier embarqué absent de git.

@@ -1,0 +1,31 @@
+{
+ "lire": "Preuve en base des migrations « muettes » : celles qui ne créent aucun objet qu'elles seules créent. Chacune laisse un texte précis, lu par scripts/mettre-en-ligne.mjs (lecture seule) pour savoir si elle est passée. La CI vérifie sur Postgres que chaque preuve est fausse avant la migration, vraie après, et encore vraie à la fin. Une migration muette nouvelle doit entrer ici, ou dans « sans_preuve » avec sa raison : elle se confirmera alors à la main, une par une.",
+ "preuves": {
+  "21": { "fonction": "tableau_analytique", "contient": "(voit_tout(e) or d.responsable_id = auth.uid() or d.cree_par = auth.uid())" },
+  "29": { "fonction": "analyse_faits", "contient": "'date_fin', x.date_fin" },
+  "33": { "politique": "partenaires.supprimer les partenaires", "contient": "partenaires.supprimer" },
+  "39": { "fonction": "tableau_analytique", "contient": "'ecart_par_mois'" },
+  "40": { "fonction": "publie_sur_le_site", "contient": "a_permission(e, 'reglages.ecrire')" },
+  "47": { "publication": "demandes_site" },
+  "50": { "contrainte": "assistant_journal.assistant_journal_usage_check", "contient": "'brochure'" },
+  "69": { "commentaire": "whatsapp_partenaires_parmi", "contient": "Plus appelée depuis la migration 69" },
+  "118": { "fonction": "partenaire_champs_details", "contient": "'sieges_bebe'" },
+  "125": { "fonction": "partenaire_notifs_changements", "contient": "(r.date_service is null and x.empreinte_vue = 'sans_date')" },
+  "126": { "contrainte": "bandeaux_site.bandeaux_site_texte_check", "contient": "<= 600" },
+  "134": { "fonction": "whatsapp_nuit_motif", "contient": "'deja_connu'" },
+  "137": { "panier": "whatsapp-sortant", "contient": "16777216" },
+  "160": { "fonction": "organisation_de", "contient": "organisation_visible(x.organisation_id)" },
+  "161": { "contrainte": "organisations.organisations_devise_format", "contient": "'AED'" },
+  "166": { "fonction": "partenaire_mon_acces", "contient": "'nom_partenaire'" },
+  "171": { "panier": "images-entreprises", "contient": "2097152" },
+  "191": { "fonction": "fiduciaire_concernee", "contient": "{fiduciaire,disponible}" },
+  "216": { "fonction": "banque_cible_visible", "contient": "'rembourse_client'" },
+  "240": { "fonction": "proteger_profil", "contient": "new.email is distinct from old.email" },
+  "241": { "fonction": "net_catalogue_ligne", "contient": "n.entite_id = p_entite" }
+ },
+ "sans_preuve": {
+  "158": "reprend des consignes dans les réglages d'une organisation, données modifiables ensuite à l'écran",
+  "190": "reprend des réglages de documents, données modifiables ensuite à l'écran",
+  "214": "complète des propositions de rapprochement encore ouvertes, qui disparaissent une fois traitées"
+ }
+}
