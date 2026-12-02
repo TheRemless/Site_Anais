@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { nettoyer, droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
+import { refusCreation, codePris, nettoyer, droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
 import { finDuLien, HEURES_LIEN } from "../supabase/functions/invitation/calc.js";
 import { HEURES_LIEN as HEURES_ECRAN, messageLien } from "../src/gestion/js/compte-calc.mjs";
@@ -138,4 +138,18 @@ test("R398-10 : une seule durée de lien, la même pour la fonction, l'écran, l
   assert.doesNotMatch(admin, /expire vite/);
   const demo = fs.readFileSync(new URL("../src/gestion/js/store-local.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(demo, /24 \* 3600e3/);
+});
+
+test("R398-11 : code toujours valide (40 au plus, même après 999 homonymes ou au hasard) et chaque refus dit en phrase de l'écran", () => {
+  const pris = [{ slug: "x".repeat(32) }, ...Array.from({ length: 998 }, (_, i) => ({ slug: `${"x".repeat(32)}-${i + 2}` }))];
+  for (const c of [codeLibre("x".repeat(80), pris), codeLibre("Agence Bleue", [], "AbC123xyz"), codeLibre("Agence Bleue", [], "!!!")]) assert.match(c, /^[a-z0-9][a-z0-9-]{0,39}$/, c);
+  assert.notEqual(codeLibre("Agence", [], "a1"), codeLibre("Agence", [], "b2"));
+  assert.ok(codePris({ code: "23505", message: "code_pris" }) && !codePris({ code: "23505", message: "nom_pris" }));
+  assert.equal(refusCreation({ code: "23505", message: "nom_pris" }).champ, "nom");
+  assert.equal(refusCreation({ code: "22023", message: "devise_invalide" }).champ, "devise");
+  for (const err of [{ code: "42501", message: "Réservé à l'administration" }, { code: "22023", message: "Code court invalide" }, { message: "boum" }]) {
+    const r = refusCreation(err);
+    assert.equal(r.champ, null);
+    assert.doesNotMatch(r.texte, /code|22023|42501|boum/i);
+  }
 });

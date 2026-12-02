@@ -15,14 +15,30 @@ export const EMAIL_MAX = 254;
 
 // ---- Créer une entreprise ----------------------------------------------------------------------------------------------------------
 
-// Code interne d'une entreprise, tiré du nom et jamais montré : le premier libre dans l'organisation (« agence-bleue », puis « agence-bleue-2 »).
-export function codeLibre(nom, entites = []) {
+// Code interne d'une entreprise, tiré du nom et jamais montré : le premier libre dans l'organisation (« agence-bleue », puis
+// « agence-bleue-2 »). `hasard` (R398-11) : suffixe tiré au hasard, pour une reprise après un code pris par un autre onglet.
+// Toujours 40 caractères au plus, lettres minuscules, chiffres et tirets, comme la base l'exige.
+export const CODE_MAX = 40;
+export function codeLibre(nom, entites = [], hasard = null) {
   const pris = new Set(entites.map((e) => e.slug));
-  const base = codeCourt(nom).slice(0, 36).replace(/-+$/, "") || "entreprise";
+  const base = (codeCourt(nom).slice(0, 32).replace(/-+$/, "") || "entreprise").replace(/^-+/, "") || "entreprise";
+  if (hasard) return `${base}-${String(hasard).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 7) || "x"}`.slice(0, CODE_MAX);
   if (!pris.has(base)) return base;
   for (let i = 2; i < 1000; i++) if (!pris.has(`${base}-${i}`)) return `${base}-${i}`;
-  return `${base}-${Date.now().toString(36)}`;
+  return `${base}-${Date.now().toString(36).slice(-7)}`.slice(0, CODE_MAX);
 }
+
+// Refus de creer_entreprise traduit en phrase de l'écran (R398-11) : jamais un code de la base. `champ` : où le dire.
+export function refusCreation(err) {
+  const m = String((err && err.message) || "");
+  const code = err && err.code;
+  if (/nom_pris/.test(m)) return { champ: "nom", texte: N_("Une entreprise de l'agence porte déjà ce nom. Choisissez-en un autre pour les distinguer.") };
+  if (/nom_invalide|Nom d'entreprise invalide/.test(m)) return { champ: "nom", texte: N_("Donnez un nom à l'entreprise : il s'imprime sur les devis et les factures.") };
+  if (/devise_invalide/.test(m)) return { champ: "devise", texte: N_("Choisissez la devise des devis et des factures.") };
+  if (code === "42501" || /Réservé/.test(m)) return { champ: null, texte: N_("Seule l'administration de l'agence peut créer une entreprise.") };
+  return { champ: null, texte: N_("L'entreprise n'a pas pu être créée. Vérifiez les champs, puis recommencez.") };
+}
+export const codePris = (err) => !!err && (/code_pris/.test(String(err.message || "")) || (err.code === "23505" && !/nom_pris/.test(String(err.message || ""))));
 
 const pareil = (a, b) => String(a || "").trim().toLocaleLowerCase() === String(b || "").trim().toLocaleLowerCase();
 

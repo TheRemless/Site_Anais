@@ -1153,7 +1153,6 @@ export const EN = {
   "Couleur claire (bandeau)": "Light colour (banner)",
   "Couleur principale (barre de total, titres)": "Main colour (total bar, titles)",
   "Couleurs": "Colours",
-  "Création impossible : {message}": "Could not create: {message}",
   "Création…": "Creating…",
   "Créé le": "Created on",
   "Créer {n} réservation depuis la facture": "Create {n} reservation from the invoice",

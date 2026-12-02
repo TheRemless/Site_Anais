@@ -12,7 +12,7 @@ import { MODELES, MODELE_DEFAUT, DEVISES_PROPOSEES } from "../modeles-metier.mjs
 import { DEFAUTS_ORGANISATION, PAYS, indicatifDuPays, indicatifValide } from "../defauts-organisation.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
-import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
+import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, refusCreation, codePris, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 
 // Contrôle d'un champ à sa sortie, sans déplacer la page sous un clic en cours : un message d'erreur qui apparaît pendant l'appui
@@ -312,20 +312,27 @@ export function nouvelleEntiteModal(apres = () => {}) {
             const n = nettoyer(nom.value);
             const options = { modele: modeleDeLActivite(activiteChoisie()), devise: devise.value, cle };
             try {
-              let e2;
-              try {
-                e2 = await creerEntite(n, codeLibre(n, etat.brut.entites), options);
-              } catch (err) {
-                // Code pris entre-temps (autre onglet) : un autre code, la même clé.
-                if (err && (err.code === "23505" || /code_pris/.test(err.message || ""))) e2 = await creerEntite(n, codeLibre(n, [...etat.brut.entites, { slug: codeLibre(n, etat.brut.entites) }]), options);
-                else throw err;
+              // R398-11 : un code pris entre-temps (autre onglet) relance avec un suffixe tiré au hasard, trois fois au plus, même clé.
+              let e2 = null;
+              for (let essai = 0; !e2; essai++) {
+                try {
+                  e2 = await creerEntite(n, essai ? codeLibre(n, etat.brut.entites, Math.random().toString(36).slice(2)) : codeLibre(n, etat.brut.entites), options);
+                } catch (err) {
+                  if (!codePris(err) || essai >= 2) throw err;
+                }
               }
               fermer();
               toast(tr("« {nom} » est créée et ouverte. L'accueil dit ce qu'il reste à régler.", { nom: n }));
               apres(e2);
             } catch (err) {
               const reseau = !err.code && /fetch|network|réseau|Failed/i.test(err.message || "");
-              bandeau.textContent = reseau ? tr("La connexion a coupé : l'entreprise n'est peut-être pas créée. Renvoyez : si elle l'a été, vous la retrouverez sans doublon.") : tr("Création impossible : {message}", { message: err.message });
+              const refus = reseau ? null : refusCreation(err);
+              if (refus && refus.champ) {
+                erreurChamp(cible[refus.champ], tr(refus.texte));
+                cible[refus.champ].focus();
+                return;
+              }
+              bandeau.textContent = reseau ? tr("La connexion a coupé : l'entreprise n'est peut-être pas créée. Renvoyez : si elle l'a été, vous la retrouverez sans doublon.") : tr(refus.texte);
               bandeau.hidden = false;
             } finally {
               envoi = null;
