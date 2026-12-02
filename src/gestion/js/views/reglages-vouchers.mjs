@@ -65,6 +65,8 @@ function langueParDefaut(r, marque) {
 export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVoucher }) {
   r.voucher = r.voucher || {};
   r.voucher.textes = r.voucher.textes || {};
+  // Le menu de l'aperçu montre le modèle que l'aperçu montre (reglages.mjs) : changer de langue ne le fait pas sauter à un autre.
+  if (choixApercuVoucher && "value" in choixApercuVoucher) choixApercuVoucher.value = taxi ? "transfert" : "bateau";
 
   // La langue dont on modifie les textes (V3) : l'anglais, ou le français livré. Chaque langue a ses textes (`voucher.textes`, `voucher.textes_fr`) et son
   // retour au texte livré ; un texte écrit dans une seule langue ne change pas l'autre.

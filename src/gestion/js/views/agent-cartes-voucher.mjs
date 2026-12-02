@@ -14,7 +14,9 @@ import { h, icone, toast } from "../ui.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 import { groupesVouchers, reservationDeRef, vouchersPermis } from "../agent-vouchers.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { controlesVoucher, nomFichierVoucher, numeroVoucher } from "../operations-calc.mjs";
+import { controlesVoucher, numeroVoucher } from "../operations-calc.mjs";
+import { textesVoucher } from "../textes-voucher.mjs";
+import { nomFichierLangue } from "../voucher-langue-calc.mjs";
 import { ouvrirDansEntreprise, marqueUnifiee, LIBELLES_MARQUES } from "../espace-unifie-calc.mjs";
 import { dansEntreprise, parEntreprise, cleImage } from "../agent-cartes-voucher-calc.mjs";
 
@@ -39,7 +41,7 @@ const jourCourt = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateStrin
 
 // Ce que l'écran relit d'une ligne du résultat, dans son entreprise : la réservation chargée, son dossier, son client, son voucher rendu et
 // ce qui manque. Revue de sécurité de la PR 303 : rien du fil (texte écrit par l'agent) ne s'affiche, seulement ces données relues.
-function relire(r, { renderVoucher, vouchersDuDossier }, { conversationPourVoucher }) {
+function relire(r, { renderVoucher, vouchersDuDossier, langueDeLaReservation }, { conversationPourVoucher }) {
   const ent = r.entite_id;
   const d = etat.db.dossiers.find((y) => y.id === r.dossier_id) || null;
   if (!d) return null;
@@ -47,7 +49,7 @@ function relire(r, { renderVoucher, vouchersDuDossier }, { conversationPourVouch
   const x = vouchersDuDossier(r.dossier_id).find((v) => v.reservation.id === r.id) || null;
   if (!x) return { r, ent, dossier: d, client, sansVoucher: true };
   const booking = estBookingConfirmation(r, x.type, etat.db.reglages);
-  return { r, ent, dossier: d, client, booking, conversation: conversationPourVoucher(x), cle: cleImage({ reservation: r, client, dossier: d, reglages: etat.db.reglages }), manque: controlesVoucher(r, client, x.type || ""), noeud: renderVoucher(x), nom: nomFichierVoucher(x.numero || numeroVoucher(d.ref || "", x.index), nomClient(client), { taxi: booking }) };
+  return { r, ent, dossier: d, client, booking, conversation: conversationPourVoucher(x), cle: cleImage({ reservation: r, client, dossier: d, reglages: etat.db.reglages }), manque: controlesVoucher(r, client, x.type || ""), noeud: renderVoucher(x), nom: nomFichierLangue(x.numero || numeroVoucher(d.ref || "", x.index), nomClient(client), booking, textesVoucher(etat.db.reglages, langueDeLaReservation(r, etat.db.reglages))) };
 }
 // Toutes les lignes d'un résultat : les références retrouvées parmi les réservations chargées, les droits de l'écran contrôlés, puis une
 // seule bascule par entreprise. Rend { lus (dans l'ordre du résultat), absents (nombre de lignes qui ne se relisent pas) }.

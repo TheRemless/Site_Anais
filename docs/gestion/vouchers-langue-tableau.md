@@ -6,11 +6,11 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 
 | Clé | English | Français |
 |---|---|---|
-| titre_billet | Boat Ticket Voucher | Voucher billet de bateau |
-| titre_bateau | Boat Tour Voucher | Voucher excursion en bateau |
-| titre_transfert | Transfer Voucher | Voucher transfert |
-| titre_activite | Activity & Tour Voucher | Voucher activité et excursion |
-| titre_location | Rental Voucher | Voucher location |
+| titre_billet | Boat Ticket Voucher | Billet de bateau |
+| titre_bateau | Boat Tour Voucher | Voucher d'excursion en bateau |
+| titre_transfert | Transfer Voucher | Voucher de transfert |
+| titre_activite | Activity & Tour Voucher | Voucher d'activité ou d'excursion |
+| titre_location | Rental Voucher | Voucher de location |
 | numero | Voucher No. | Voucher n° |
 | date_emission | Date | Date |
 | licence | Licence | Licence |
@@ -43,7 +43,7 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | pickup_hotel | Hotel Pickup | Prise en charge à l'hôtel |
 | a_heure | at | à |
 | environ | around | vers |
-| phrase_ramassage | The driver picks up other guests along the way and may come a little earlier or later, so please be ready a few minutes before. | Le chauffeur prend d'autres clients en route et peut arriver un peu plus tôt ou un peu plus tard. Merci d'être prêt quelques minutes avant. |
+| phrase_ramassage | The driver picks up other guests along the way and may come a little earlier or later, so please be ready a few minutes before. | Le chauffeur passe prendre d'autres clients en route et peut arriver un peu plus tôt ou un peu plus tard. Merci d'être sur place quelques minutes avant. |
 | passagers | Number of Passengers | Nombre de passagers |
 | invites | Number of Guests | Nombre de participants |
 | adultes | Adults | Adultes |
@@ -71,8 +71,8 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | minivan_partage | Shared Minivan | Minivan partagé |
 | vehicule | Vehicle | Véhicule |
 | type_moteur | Type / Engine | Type / moteur |
-| prise | Pickup Date & Time | Date et heure de prise |
-| retour | Return Date & Time | Date et heure de retour |
+| prise | Pickup Date & Time | Prise du véhicule |
+| retour | Return Date & Time | Retour du véhicule |
 | lieu_retour | Return Location | Lieu de retour |
 | duree_location | Rental Duration | Durée de la location |
 | jour | day | jour |
@@ -105,7 +105,7 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | acompte | Deposit Paid | Acompte versé |
 | en_attente | Payment Pending | Paiement en attente |
 | sur_place_billet | Pay at Counter | À payer au comptoir |
-| sur_place_bateau | Pay at Pier / Provider | À payer au quai ou au prestataire |
+| sur_place_bateau | Pay at Pier / Provider | À payer au quai ou auprès du prestataire |
 | sur_place_transfert | Pay Driver Directly | À payer directement au chauffeur |
 | sur_place_activite | Pay on Arrival | À payer sur place |
 | montant_verse | Amount Already Paid | Montant déjà versé |
@@ -118,7 +118,7 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | Clé | English | Français |
 |---|---|---|
 | checkin | Check-in | Enregistrement |
-| lobby | Please be ready in your hotel lobby a few minutes before the pickup time, with this voucher and your passport or ID. | Merci d'être prêt dans le hall de votre hôtel quelques minutes avant l'heure de prise en charge, avec ce voucher et votre passeport ou une pièce d'identité. |
+| lobby | Please be ready in your hotel lobby a few minutes before the pickup time, with this voucher and your passport or ID. | Merci d'attendre dans le hall de votre hôtel quelques minutes avant l'heure de prise en charge, avec ce voucher et votre passeport ou une pièce d'identité. |
 | conditions_location | Rental terms | Conditions de location |
 
 ## Titre et rubriques
@@ -143,7 +143,7 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 | b_reste | BALANCE TO PAY | RESTE À PAYER |
 | b_options | OPTIONS | OPTIONS |
 | b_tous_frais | (all fees included) | (tous frais compris) |
-| b_contact | CONTACT US: | NOUS CONTACTER : |
+| b_contact | CONTACT US: | CONTACT : |
 
 ## Textes
 
@@ -166,10 +166,10 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 |---|---|---|
 | bs_intro | We’re happy to confirm your transport reservation details: | Nous avons le plaisir de confirmer votre réservation de transport : |
 | bs_info | IMPORTANT INFORMATION & PAYMENT: | INFORMATIONS IMPORTANTES ET PAIEMENT : |
-| bs_paiement | Payment: To be paid directly in cash to your driver upon arrival/pickup. | Paiement : à régler directement en espèces à votre chauffeur, à l'arrivée ou à la prise en charge. |
-| bs_paiement_paye | Payment: fully paid, nothing to pay to your driver. | Paiement : payé en totalité, rien à régler à votre chauffeur. |
-| bs_rencontre | Meeting Point: Your assigned driver will be holding a sign with your name at the designated meeting area. | Point de rendez-vous : votre chauffeur tiendra une pancarte à votre nom dans la zone de rendez-vous prévue. |
-| bs_assistance | Assistance: For any urgent changes or flight delays, please contact us immediately on WhatsApp. | Assistance : pour tout changement urgent ou retard de vol, merci de nous contacter immédiatement sur WhatsApp. |
+| bs_paiement | Payment: To be paid directly in cash to your driver upon arrival/pickup. | Le transfert se règle en espèces à votre chauffeur, à l'arrivée ou à la prise en charge. |
+| bs_paiement_paye | Payment: fully paid, nothing to pay to your driver. | Votre transfert est payé en totalité. Rien à régler au chauffeur. |
+| bs_rencontre | Meeting Point: Your assigned driver will be holding a sign with your name at the designated meeting area. | Votre chauffeur vous attendra dans la zone prévue, avec une pancarte à votre nom. |
+| bs_assistance | Assistance: For any urgent changes or flight delays, please contact us immediately on WhatsApp. | En cas de changement urgent ou de retard de vol, écrivez-nous tout de suite sur WhatsApp. |
 | bs_merci | Thank you for booking with {ENTREPRISE}!<br>We wish you a pleasant journey. ✨ | Merci d'avoir réservé avec {ENTREPRISE}.<br>Nous vous souhaitons un agréable voyage. ✨ |
 | bs_signature | {ENTREPRISE} Team | L'équipe {ENTREPRISE} |
 
@@ -187,18 +187,19 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 |---|---|---|
 | b_lieu |  |  |
 | checkin_defaut | Please arrive at the pier 30 minutes before departure with this voucher and your passport or ID. | Merci d'arriver au quai 30 minutes avant le départ, avec ce voucher et votre passeport ou une pièce d'identité. |
-| checkin_passeport_defaut | Check-in 90 minutes before departure for immigration formalities. Passport of each passenger required. | Enregistrement 90 minutes avant le départ pour les formalités d'immigration. Passeport de chaque passager obligatoire. |
-| msg_pickup | Your pickup will be {ou}. | Votre prise en charge est prévue {ou}. |
+| checkin_passeport_defaut | Check-in 90 minutes before departure for immigration formalities. Passport of each passenger required. | 90 minutes avant le départ, pour les formalités d'immigration. Passeport obligatoire pour chaque passager. |
+| msg_pickup_heure | Your pickup will be {heure}. | Votre prise en charge est prévue {heure}. |
+| msg_pickup_lieu | Pickup location: {lieu}. | Lieu de rendez-vous : {lieu}. |
 | msg_a_heure | at {heure} | à {heure} |
-| msg_a_lieu | at {lieu} | à {lieu} |
+| a_heure_environ | at |  |
 | msg_deja_paye | Your transfer is already paid. | Votre transfert est déjà payé. |
 | msg_reste | The remaining {montant} will be collected in cash directly by the driver. | Il reste {montant} à régler en espèces, directement auprès du chauffeur. |
 | msg_jour_billet | trip | traversée |
 | msg_jour_bateau | trip | excursion |
 | msg_jour_transfert | transfer | transfert |
 | msg_jour_activite | activity | activité |
-| message_voucher | Thank you for booking with {entreprise}. ✨<br><br>Please find your voucher attached and keep it on your phone for the day of your {jour}.<br>Let us know if everything is correct.<br><br>{pickup}<br><br>If anything changes, please let us know as soon as possible.<br><br>Have a nice day ☀️<br>{entreprise} 🌴 | Merci d'avoir réservé avec {entreprise}. ✨<br><br>Votre voucher est en pièce jointe. Gardez-le sur votre téléphone pour le jour de votre {jour}.<br>Dites-nous si tout est correct.<br><br>{pickup}<br><br>Si quelque chose change, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{entreprise} 🌴 |
-| message_booking | Thank you for choosing {ENTREPRISE}. ✨<br><br>Please see the attached confirmation and show it to the driver at pick-up.<br>Let us know if everything is correct<br><br>{paiement}<br><br>If you have any changes, please inform us as soon as possible.<br><br>Have a nice day ☀️<br>{ENTREPRISE} 🌴 | Merci d'avoir choisi {ENTREPRISE}. ✨<br><br>Votre confirmation est en pièce jointe. Merci de la montrer au chauffeur lors de la prise en charge.<br>Dites-nous si tout est correct.<br><br>{paiement}<br><br>Si quelque chose change, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{ENTREPRISE} 🌴 |
+| message_voucher | Thank you for booking with {entreprise}. ✨<br><br>Please find your voucher attached and keep it on your phone for the day of your {jour}.<br>Let us know if everything is correct.<br><br>{pickup}<br><br>If anything changes, please let us know as soon as possible.<br><br>Have a nice day ☀️<br>{entreprise} 🌴 | Merci d'avoir réservé avec {entreprise}. ✨<br><br>Votre voucher est en pièce jointe. Gardez-le sur votre téléphone pour le jour de votre {jour}.<br>Dites-nous si tout est correct.<br><br>{pickup}<br><br>En cas de changement, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{entreprise} 🌴 |
+| message_booking | Thank you for choosing {ENTREPRISE}. ✨<br><br>Please see the attached confirmation and show it to the driver at pick-up.<br>Let us know if everything is correct<br><br>{paiement}<br><br>If you have any changes, please inform us as soon as possible.<br><br>Have a nice day ☀️<br>{ENTREPRISE} 🌴 | Merci d'avoir choisi {ENTREPRISE}. ✨<br><br>Votre confirmation est en pièce jointe. Montrez-la au chauffeur à la prise en charge.<br>Dites-nous si tout est correct.<br><br>{paiement}<br><br>En cas de changement, merci de nous prévenir dès que possible.<br><br>Bonne journée ☀️<br>{ENTREPRISE} 🌴 |
 | fichier_voucher | Voucher | Voucher |
 | fichier_booking | Booking confirmation | Confirmation de réservation |
 | fichier_vouchers | Vouchers | Vouchers |

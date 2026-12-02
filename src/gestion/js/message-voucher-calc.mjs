@@ -16,6 +16,7 @@
 // La phrase sur le paiement au chauffeur se règle (clé « m_paiement » de Réglages > Vouchers, textes-voucher.mjs, lot L7) : celle-ci est le
 // défaut neutre, sans moyen de paiement propre à une agence.
 import { nombreTexte } from "./calc.mjs";
+import { heureBooking, nombreLangue } from "./voucher-formats.mjs";
 
 export const PAIEMENT_CHAUFFEUR = "Payment will be collected in cash directly by the driver.";
 export const DEJA_PAYE = "Your transfer is already paid.";
@@ -68,11 +69,14 @@ const remplirModele = (modele, vars) => String(modele).replace(/\{(\w+)\}/g, (_,
 export function variablesVoucherLangue({ reservation = null, type = "", trajet = false, partage = false, paiement = "", solde = null, devise = "", entreprise = "", langue = "fr", t }) {
   const p = pickupDuVoucher(reservation, { type, trajet });
   const approx = !!p && partage && heureNette(p.heure);
-  const ou = p ? [p.heure ? (approx ? `${t("environ")} ${p.heure}` : remplirModele(t("msg_a_heure"), { heure: p.heure })) : "", p.lieu ? remplirModele(t("msg_a_lieu"), { lieu: p.lieu }) : ""].filter(Boolean).join(" ") : "";
-  const reste = Number(solde) > 0 ? remplirModele(t("msg_reste"), { montant: [nombreTexte(Number(solde), langue), devise].filter(Boolean).join(" ") }) : "";
+  // L'heure s'écrit comme sur la Booking confirmation de cette langue (« 8 h », « 14 h 30 »), le lieu tel qu'il est saisi.
+  const heure = p && p.heure ? heureBooking(p.heure, langue) : "";
+  const quand = !heure ? "" : approx ? `${t("environ")} ${heure}` : remplirModele(t("msg_a_heure"), { heure });
+  const phrases = p ? [quand ? remplirModele(t("msg_pickup_heure"), { heure: quand }) : "", p.lieu ? remplirModele(t("msg_pickup_lieu"), { lieu: p.lieu }) : ""].filter(Boolean) : [];
+  const reste = Number(solde) > 0 ? remplirModele(t("msg_reste"), { montant: [nombreLangue(Number(solde), langue), devise].filter(Boolean).join(" ") }) : "";
   return {
     paiement: paiement === "paye" ? t("msg_deja_paye") : paiement === "acompte" && reste ? reste : t("m_paiement"),
-    pickup: ou ? `${remplirModele(t("msg_pickup"), { ou })}${approx && t("phrase_ramassage") ? ` ${t("phrase_ramassage")}` : ""}` : "",
+    pickup: phrases.length ? `${phrases[0]}${approx && quand && t("phrase_ramassage") ? ` ${t("phrase_ramassage")}` : ""}${phrases[1] ? ` ${phrases[1]}` : ""}` : "",
     jour: t(JOUR_MESSAGE[type] || "msg_jour_activite"),
     ENTREPRISE: propre(entreprise).toUpperCase(),
   };

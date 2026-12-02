@@ -7,10 +7,13 @@
 // Ni la fiche client ni le pays du dossier ne la décident : ni l'un ni l'autre ne dit la langue lue (un client suisse ou belge peut la préférer
 // en anglais) et la lire à leur place changerait les vouchers de Zwald.
 import { motsDe } from "./voucher-mots.mjs";
+import { heureBooking, nombreLangue, remplir } from "./voucher-formats.mjs";
+export { heureBooking, nombreLangue };
+// Une heure saisie au format HH:MM (comme message-voucher-calc.mjs, heureNette).
+export const heureEstNette = (h) => /^\s*\d{1,2}:\d{2}(?::\d{2})?\s*$/.test(String(h ?? ""));
 import { siegesLus } from "./sieges-calc.mjs";
 import { LANGUES_VOUCHER, LANGUE_PAR_DEFAUT, estLangueVoucher } from "./textes-voucher.mjs";
 
-const remplir = (modele, vars) => String(modele).replace(/\{(\w+)\}/g, (_, k) => (vars[k] === undefined || vars[k] === null ? "" : String(vars[k])));
 const valide = (code) => (estLangueVoucher(code) ? code : null);
 
 // ---- Quelle langue ----------------------------------------------------------------------------------------------------------------
@@ -46,7 +49,7 @@ export function suffixeOrdinal(n, langue = "en") {
 export function dateLongue(iso, langue = "en") {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
   if (!m) return "";
-  return remplir(motsDe(langue).date, { j: Number(m[3]), mois: motsDe(langue).mois[Number(m[2]) - 1], a: m[1] });
+  return remplir(motsDe(langue).date, { j: Number(m[3]), sfx: suffixeOrdinal(Number(m[3]), langue), mois: motsDe(langue).mois[Number(m[2]) - 1], a: m[1] });
 }
 // La date de la Booking confirmation en morceaux, pour mettre le suffixe en exposant : « December 10 » + « th » + « 2026 » (anglais),
 // « 1 » + « er » + « décembre 2026 » (français). `suffixe` vide : pas d'exposant.
@@ -64,20 +67,6 @@ export const dateBookingTexte = (iso, langue = "en") => {
   const d = dateBooking(iso, langue);
   return d ? `${d.avant}${d.suffixe}${d.apres}` : "";
 };
-
-// « 11 am », « 2:30 pm », « 12 pm » (anglais) ; « 11 h », « 14 h 30 » (français). Un texte qui n'est pas une heure (« after the flight ») reste tel quel.
-export function heureBooking(texte, langue = "en") {
-  const t = String(texte || "").trim();
-  const m = /^(\d{1,2})[:h.](\d{2})$/.exec(t) || /^(\d{1,2})$/.exec(t);
-  if (!m) return t;
-  const h = Number(m[1]);
-  const min = m[2] ? Number(m[2]) : 0;
-  if (h > 23 || min > 59) return t;
-  const f = motsDe(langue).heure;
-  const mm = String(min).padStart(2, "0");
-  if (f.format === "12h") return remplir(min ? f.minutes : f.pile, { h: h % 12 === 0 ? 12 : h % 12, mm, ampm: h < 12 ? f.matin : f.apres });
-  return remplir(min ? f.minutes : f.pile, { h, mm });
-}
 
 // ---- Personnes, sièges, bagages ----------------------------------------------------------------------------------------------------
 const compte = (n, formes) => `${n} ${n > 1 ? formes[1] : formes[0]}`;
@@ -164,6 +153,9 @@ export function texteParcFr(texte) {
   s = s.replace(/[\s.,;:]+$/, "");
   return /cash|on site|on the day|sur place|en espèces|le jour même/i.test(s) ? s : `${s} ; à régler en espèces le jour même`;
 }
+// Frais de parc dans la langue du voucher : le français remet en forme le texte du catalogue (texteParcFr) ; une autre langue l'imprime tel qu'il est
+// écrit, espaces nettoyés, sans rien traduire.
+export const texteParc = (texte, langue) => (langue === "fr" ? texteParcFr(texte) : String(texte || "").replace(/\s*\n\s*/g, " ").replace(/\s+/g, " ").trim());
 // Horaires du catalogue (« 09h00 - 16h00 (Journée) ») : l'heure normalisée, la parenthèse telle que le catalogue l'écrit ; rien pour des jours d'ouverture.
 export function horairesBruts(horaires) {
   const premiere = String(horaires || "").split("\n")[0].trim();
@@ -178,4 +170,10 @@ export const dureeBrute = (duree) => String(duree || "").split("\n")[0].trim();
 export function bateauBrut(bateau) {
   const lignes = String(bateau || "").split("\n").map((l) => l.trim()).filter(Boolean);
   return { bateau: lignes[0] || "", quai: lignes.slice(1).find((l) => /pier|quai|jetty|embarcad/i.test(l)) || "" };
+}
+
+// Le nom du fichier image (« Voucher INV-2026-001-1 - Jane.png », « Confirmation de réservation … »), dans la langue du voucher.
+export function nomFichierLangue(numero, nom, booking, t) {
+  const prenomOuNom = String(nom || "").trim().split(/\s+/)[0] || "client";
+  return `${t(booking ? "fichier_booking" : "fichier_voucher")} ${numero} - ${prenomOuNom}`.replace(/[\\/:*?"<>|]/g, "").trim() + ".png";
 }

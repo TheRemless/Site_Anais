@@ -17,7 +17,7 @@ import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
 import { textesVoucher, LANGUES_VOUCHER } from "../textes-voucher.mjs";
-import { origineLangue, nomLangue } from "../voucher-langue-calc.mjs";
+import { origineLangue, nomLangue, nomFichierLangue } from "../voucher-langue-calc.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { moyen, partageFichiers, partager, enregistrer, copierTexte, copierImage, raccourci, zoneEnvoi } from "./partage.mjs";
 import { tr, N_, langueActive } from "../i18n.mjs";
@@ -73,11 +73,6 @@ export function gabaritVoucherLangue(stockes, defauts, langue, t, booking) {
   if (propre && propre.corps) return propre.corps;
   return t(booking ? "message_booking" : "message_voucher");
 }
-// Le nom du fichier image (« Voucher INV-2026-001-1 - Jane.png », « Confirmation de réservation … »), dans la langue du voucher.
-export function nomFichierLangue(numero, nom, booking, t) {
-  const prenomOuNom = String(nom || "").trim().split(/\s+/)[0] || "client";
-  return `${t(booking ? "fichier_booking" : "fichier_voucher")} ${numero} - ${prenomOuNom}`.replace(/[\\/:*?"<>|]/g, "").trim() + ".png";
-}
 // Le choix de la langue pour ce dossier : posé sur ce voucher et sur ceux du dossier qui ne sont pas encore partis chez le client (un voucher déjà
 // parti garde sa langue et son texte). Renvoie true si c'est enregistré.
 export async function choisirLangueVoucher(x, code) {
@@ -93,16 +88,16 @@ export async function choisirLangueVoucher(x, code) {
 }
 // Ce que le voucher dans cette langue imprime tel que le catalogue l'écrit (jamais traduit tout seul) : dit avant l'envoi.
 export function replisLangue(x, langue) {
-  if (langue === "en") return [];
   const out = [];
   const p = x.prestation || null;
   const catalogue = contexteOrg().langue;
   // Le nom de la langue au milieu d'une phrase : en minuscules en français (« en anglais »), tel quel en anglais (« in English »).
   const dite = (code) => (langueActive() === "fr" ? tr(nomLangue(code)).toLowerCase() : tr(nomLangue(code)));
-  if (p && catalogue !== langue && !((p.details || {})[`libelle_${langue}`])) out.push(tr("La prestation « {nom} » n'a pas de libellé en {langue} : le voucher l'imprime dans la langue du catalogue.", { nom: p.libelle, langue: dite(langue) }));
-  if (p && catalogue !== langue && p.details && (p.details.parc || p.details.horaires || p.details.duree || p.details.bateau)) out.push(tr("Frais de parc, horaires, durée et bateau viennent du catalogue, écrit en {langue} : ils s'impriment tels quels.", { langue: dite(catalogue) }));
+  const sansLibelle = langue === "en" ? !p || !p.libelle_en : !p || !(p.details || {})[`libelle_${langue}`];
+  if (p && catalogue !== langue && sansLibelle) out.push(tr("La prestation « {nom} » n'a pas de libellé en {langue} : le voucher l'imprime dans la langue du catalogue.", { nom: p.libelle, langue: dite(langue) }));
+  if (langue !== "en" && p && catalogue !== langue && p.details && (p.details.parc || p.details.horaires || p.details.duree || p.details.bateau)) out.push(tr("Frais de parc, horaires, durée et bateau viennent du catalogue, écrit en {langue} : ils s'impriment tels quels.", { langue: dite(catalogue) }));
   const fiche = partenaireDe(x.reservation.partenaire_id);
-  if (x.type === "billet" && fiche && ((fiche.regles || {}).checkin_voucher || fiche.checkin_passeport) && !((fiche.regles || {})[`checkin_voucher_${langue}`] || fiche[`checkin_passeport_${langue}`])) out.push(tr("La consigne de check-in de {nom} n'est écrite qu'en anglais : le voucher imprime la consigne générale.", { nom: fiche.nom }));
+  if (x.type === "billet" && langue !== "en" && fiche && ((fiche.regles || {}).checkin_voucher || fiche.checkin_passeport) && !((fiche.regles || {})[`checkin_voucher_${langue}`] || fiche[`checkin_passeport_${langue}`])) out.push(tr("La consigne de check-in de {nom} n'est écrite qu'en anglais : le voucher l'imprime telle quelle, à compléter dans sa fiche.", { nom: fiche.nom }));
   return out;
 }
 
@@ -183,7 +178,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
     const langue = langueDeLaReservation(x.reservation);
     choixLangue.value = langue;
     const origine = origineLangue({ reservation: x.reservation, voisines: etat.db.reservations.filter((y) => y.dossier_id === dossier.id && y.id !== x.reservation.id), regl: reglages() });
-    noteLangue.textContent = origine === "choisie" ? tr("Langue choisie pour ce dossier. Les vouchers déjà partis gardent la leur.") : origine === "envoyee" ? tr("Langue du premier envoi. Un autre choix fait repasser le voucher « à renvoyer ».") : origine === "dossier" ? tr("Langue choisie pour une autre réservation de ce dossier.") : tr("Langue par défaut de l'entreprise. Choisissez celle du client pour ce dossier.");
+    noteLangue.textContent = origine === "choisie" ? tr("Langue choisie pour ce dossier. Les vouchers déjà partis gardent la leur.") : origine === "envoyee" ? tr("Langue du premier envoi. Un autre choix fait repasser le voucher « à renvoyer ».") : origine === "dossier" ? tr("Langue choisie pour une autre réservation de ce dossier.") : tr("Langue par défaut de l'entreprise. Choisir une autre langue l'enregistre pour ce dossier.");
     const liste = replisLangue(x, langue);
     replis.replaceChildren(...liste.map((m) => h("li", null, m)));
     replis.hidden = !liste.length;
@@ -406,13 +401,16 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
       ferme: () => {
         ferme = true;
         if (avantNavigation) avantNavigation();
-        if (note) naviguer(location.hash);
+        if (note || langueChangee) naviguer(location.hash);
       },
     }
   );
 
   // L'image se fabrique à l'ouverture et à chaque changement de langue : seule la dernière demande compte.
   let jeton = 0;
+  // Après un changement de langue, l'écran qui a ouvert la fenêtre (fiche du dossier, Assistant) se redessine à la fermeture : ses images et ses
+  // boutons repartent de la nouvelle langue.
+  let langueChangee = false;
   const fabriquer = () => {
     const moi = ++jeton;
     fichier = null;
@@ -441,6 +439,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
     choixLangue.disabled = true;
     const ok = await choisirLangueVoucher(x, code);
     if (ok) {
+      langueChangee = true;
       const frais = vouchersDuDossier(dossier.id);
       const moi = frais.find((y) => y.reservation.id === r.id);
       if (moi) Object.assign(x, moi);

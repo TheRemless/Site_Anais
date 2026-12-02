@@ -567,9 +567,6 @@
   "src/gestion/js/views/admin.mjs": {
    "slug écrit": 2
   },
-  "src/gestion/js/views/agent-cartes-voucher.mjs": {
-   "slug écrit": 1
-  },
   "src/gestion/js/views/agent-valider.mjs": {
    "slug écrit": 4
   },
@@ -583,9 +580,6 @@
    "slug écrit": 3
   },
   "src/gestion/js/views/champs-voucher.mjs": {
-   "slug écrit": 1
-  },
-  "src/gestion/js/views/confirmation.mjs": {
    "slug écrit": 1
   },
   "src/gestion/js/views/demande.mjs": {
@@ -617,9 +611,6 @@
    "slug écrit": 12
   },
   "src/gestion/js/views/saisie-net.mjs": {
-   "slug écrit": 1
-  },
-  "src/gestion/js/views/voucher-rapide.mjs": {
    "slug écrit": 1
   },
   "src/gestion/js/views/voucher.mjs": {

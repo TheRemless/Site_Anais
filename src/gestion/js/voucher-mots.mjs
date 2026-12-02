@@ -23,22 +23,26 @@ export const MOTS = {
     // Le catalogue de l'agence est écrit dans sa langue principale : seul l'anglais peut en traduire des morceaux (horaires, durées, points
     // d'embarquement, frais de parc). Les autres langues impriment le texte du catalogue tel qu'il est (le repli est signalé avant l'envoi).
     traduitDuCatalogue: true,
+    locale: "en-US",
   },
   fr: {
     mois: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
-    date: "{j} {mois} {a}",
+    date: "{j}{sfx} {mois} {a}",
     dateOrdinale: "{j}{sfx} {mois} {a}",
     suffixes: { defaut: "", fin: {}, sauf: [], exact: { 1: "er" } },
     // « 8 h », « 14 h 30 ».
     heure: { format: "24h", pile: "{h} h", minutes: "{h} h {mm}" },
     personnes: { adulte: ["adulte", "adultes"], enfant: ["enfant", "enfants"], bebe: ["bébé", "bébés"], liaison: ", ", siege: "{liste} ({sieges})" },
     sieges: { enfant: ["siège enfant", "sièges enfant"], bebe: ["siège bébé", "sièges bébé"], liaison: ", ", aucun: "pas de siège enfant nécessaire" },
-    bagages: { unite: ["bagage", "bagages"], avecPersonnes: "{n} {unite}", seul: "{n} {unite}", oui: "bagages", ouiSeul: "Oui", liaison: " + " },
+    bagages: { unite: ["bagage", "bagages"], avecPersonnes: "{n} {unite}", seul: "{n}", oui: "bagages", ouiSeul: "Oui", liaison: " + " },
     duree: { format: "environ {n} {unite}", unite: ["heure", "heures"], singulier: [0, 1.999], virgule: "," },
     lieuVol: { vol: "vol", bateau: "bateau", format: "{lieu}, {mot} {v}" },
     // Typographie française : une espace insécable avant les deux-points d'un libellé.
     deuxPoints: " : ",
     traduitDuCatalogue: false,
+    locale: "fr-FR",
+    // Les exemples de l'aperçu des réglages (noms de lieux et de prestations fictifs) : jamais enregistrés.
+    exemple: { billet: "Bateau rapide : Embarcadère principal → Île de la Tortue", transfert: "Minivan privé : Aéroport → Plage du Nord", location: "Scooter 125 cc", activite: "Cours de cuisine, visite du marché et déjeuner", bateau: "Tour des îles en bateau, journée complète", hotel: "Hôtel Exemple, Plage du Nord", vol: "AB 1234", embarquement: "Embarcadère principal", parc: "Droit d'entrée payé en espèces sur l'île", typeBateau: "Bateau rapide", de: "Embarcadère principal", vers: "Île de la Tortue", mode: "Bateau rapide", bagages3: "3 valises", bagages2: "2 valises" },
   },
 };
 
