@@ -256,12 +256,25 @@ console.log("== Garde de départ (R398-15) ==");
   await vierge.close();
 }
 
+console.log("== Index du journal (R398-06) ==");
+{
+  const idx = async () => (await un("select array_agg(indexname order by indexname) n from pg_indexes where indexname in ('journal_comptes_cible', 'journal_cle_entreprise')")).n || [];
+  ok((await idx()).join() === "journal_cle_entreprise,journal_comptes_cible", "les deux index du journal sont posés");
+  await db.exec("set enable_seqscan = off");
+  const plan1 = (await db.query("explain select 1 from journal where organisation_id = $1 and table_name = 'comptes' and cible = 'x'", [A.org])).rows.map((r) => Object.values(r)[0]).join(" ");
+  const plan2 = (await db.query("explain select 1 from journal where organisation_id = $1 and table_name = 'entites' and action = 'creer_entreprise' and details->>'cle' = 'x'", [A.org])).rows.map((r) => Object.values(r)[0]).join(" ");
+  await db.exec("reset enable_seqscan");
+  ok(/journal_comptes_cible/.test(plan1), "la lecture des invitations en attente passe par journal_comptes_cible");
+  ok(/journal_cle_entreprise/.test(plan2), "la recherche de la clé d'envoi passe par journal_cle_entreprise");
+}
+
 console.log("== Retour en arrière ==");
 {
   await db.exec(lire("retour-230-administration.sql"));
   const n = await un("select count(*)::int n from pg_proc where proname in ('creer_entreprise', 'garder_une_administration', 'invitations_en_attente')");
   ok(n.n === 0, "le retour retire les trois fonctions");
   ok((await un("select count(*)::int n from pg_trigger where tgname = 'garder_une_administration'")).n === 0, "et le déclencheur");
+  ok((await un("select count(*)::int n from pg_indexes where indexname in ('journal_comptes_cible', 'journal_cle_entreprise')")).n === 0, "et les deux index");
   await db.exec(lire("migration-230-administration.sql"));
   ok((await un("select count(*)::int n from pg_proc where proname = 'creer_entreprise'")).n === 1, "la migration se réapplique après le retour");
 }

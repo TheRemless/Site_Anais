@@ -2,6 +2,8 @@
 -- en attente (fonctions absentes reconnues). La base ne protège plus le dernier compte d'administration. Aucune donnée n'est perdue.
 begin;
 
+drop index if exists journal_cle_entreprise;
+drop index if exists journal_comptes_cible;
 drop trigger if exists garder_une_administration on profils;
 drop function if exists garder_une_administration();
 drop function if exists invitations_en_attente();

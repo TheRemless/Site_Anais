@@ -136,4 +136,8 @@ $$;
 revoke all on function invitations_en_attente() from public, anon;
 grant execute on function invitations_en_attente() to authenticated;
 
+-- 4. Index des deux lectures du journal (R398-06) : sans eux, chaque compte en attente et chaque création balaient tout le journal.
+create index if not exists journal_comptes_cible on journal (organisation_id, cible) where table_name = 'comptes';
+create index if not exists journal_cle_entreprise on journal (organisation_id, (details->>'cle')) where action = 'creer_entreprise';
+
 commit;
