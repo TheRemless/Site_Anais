@@ -6,7 +6,7 @@
 // `locales` : la première est celle du pays ; une autre ne sert que si la langue de l'organisation est la sienne (fr au Canada, en en Suisse).
 // Un pays dont les chiffres ou le calendrier usuels ne se lisent pas hors du pays (année bouddhique, chiffres khmers, yen pleine chasse)
 // prend le format international en-GB : ses documents partent chez des voyageurs étrangers.
-import { PAYS as NUMEROS, DEFAUTS_ORGANISATION, contexteDe, contexteHistorique, formatDate, formatNombre } from "./defauts-organisation.mjs";
+import { PAYS as NUMEROS, DEFAUTS_ORGANISATION, contexteDe, contexteHistorique, formatDate } from "./defauts-organisation.mjs";
 import { DEVISES_PAYS } from "./modeles-metier.mjs";
 
 const LOCALES = {
@@ -76,15 +76,28 @@ export const thaiUtile = ({ pays = "", profils = [] } = {}) => pays === "TH" || 
 const suisse = (locale) => /-CH$/.test(locale);
 const SIGNES = new Set(["EUR", "GBP"]);
 const insecable = (t) => t.replace(/ /g, " "); // espace fine : absente des polices des documents, sa largeur varie d'un appareil à l'autre
-export const nombreDuContexte = (n, ctx) => insecable(formatNombre(n, ctx));
+// Un formateur Intl coûte cher à créer (dix mille lignes d'un import : cinq secondes) : un seul par locale et par nombre de décimales.
+const formateurs = new Map();
+const formateur = (locale, decimales, devise = "") => {
+  const cle = `${locale}|${decimales}|${devise}`;
+  if (!formateurs.has(cle)) formateurs.set(cle, new Intl.NumberFormat(locale, { minimumFractionDigits: decimales, maximumFractionDigits: decimales, ...(devise ? { style: "currency", currency: devise, currencyDisplay: SIGNES.has(devise) ? "narrowSymbol" : "code" } : {}) }));
+  return formateurs.get(cle);
+};
+// Comme formatNombre (defauts-organisation.mjs, copié côté fonctions), au caractère près : tests/gestion-l7-formats.test.js le compare.
+export function nombreDuContexte(n, ctx) {
+  if (n === null || n === undefined || n === "" || !Number.isFinite(Number(n))) return "";
+  const v = Math.round(Number(n) * 100) / 100;
+  const f = formateur(ctx.locale, Number.isInteger(v) ? 0 : 2);
+  if (!suisse(ctx.locale)) return insecable(f.format(v));
+  return f.formatToParts(v).map((p) => (p.type === "group" ? "'" : p.type === "decimal" ? "." : p.value)).join("");
+}
 // `apres` : la devise après le nombre sous ce même format (« 2'500 THB », Booking confirmation et phrases des conditions).
 export function montantDuContexte(n, devise, ctx, { apres = false } = {}) {
   const v = Math.round(Number(n) * 100) / 100;
   const code = String(devise || "").trim().toUpperCase();
-  if (suisse(ctx.locale)) return apres ? `${formatNombre(v, ctx)} ${devise || ""}`.trim() : `${devise || ""} ${formatNombre(v, ctx)}`;
+  if (suisse(ctx.locale)) return apres ? `${nombreDuContexte(v, ctx)} ${devise || ""}`.trim() : `${devise || ""} ${nombreDuContexte(v, ctx)}`;
   if (!/^[A-Z]{3}$/.test(code)) return [devise, nombreDuContexte(v, ctx)].filter(Boolean).join(" ");
-  const decimales = Number.isInteger(v) ? 0 : 2;
-  return insecable(new Intl.NumberFormat(ctx.locale, { style: "currency", currency: code, currencyDisplay: SIGNES.has(code) ? "narrowSymbol" : "code", minimumFractionDigits: decimales, maximumFractionDigits: decimales }).format(v));
+  return insecable(formateur(ctx.locale, Number.isInteger(v) ? 0 : 2, code).format(v));
 }
 
 // ---- Écrire une date -----------------------------------------------------------------------------------------------------------------

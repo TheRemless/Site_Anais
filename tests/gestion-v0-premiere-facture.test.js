@@ -3,8 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { PAYS, devisesProposees, localeDuPays, propositionsDuPays, montantDuContexte, dateDuContexte, jourMoisDuContexte, LOCALES_PROPOSEES, exempleDeFormat, thaiUtile } from "../src/gestion/js/pays.mjs";
-import { PAYS as NUMEROS, contexteDe } from "../src/gestion/js/defauts-organisation.mjs";
+import { PAYS, devisesProposees, localeDuPays, propositionsDuPays, montantDuContexte, nombreDuContexte, dateDuContexte, jourMoisDuContexte, LOCALES_PROPOSEES, exempleDeFormat, thaiUtile } from "../src/gestion/js/pays.mjs";
+import { PAYS as NUMEROS, contexteDe, formatNombre } from "../src/gestion/js/defauts-organisation.mjs";
 import { codesPays, AUTRE_PAYS } from "../src/gestion/js/essai-calc.mjs";
 import { departModele, MODELES } from "../src/gestion/js/modeles-metier.mjs";
 import { completerReglages, mentionTva } from "../src/gestion/js/defauts.mjs";
@@ -52,6 +52,7 @@ test("V-04, M-15 : les montants et les dates suivent le pays", () => {
   assert.equal(ecrit("fr-FR", 130, "USD"), "130 USD", "un dollar garde son code");
   assert.equal(ecrit("fr-CH", 1234.5, "CHF"), "CHF 1'234.50");
   assert.equal(ecrit("fr-CH", 2700, "THB"), "THB 2'700");
+  for (const l of LOCALES_PROPOSEES) for (const n of [0, -0, 1, 999, 1000.5, 1234567.891, -42.1, null, "", "abc", Infinity]) assert.equal(nombreDuContexte(n, contexteDe({ locale: l })), formatNombre(n, contexteDe({ locale: l })).replace(/\u202f/g, "\u00a0"), `${l} ${n} : la règle des fonctions`);
   const date = (l) => dateDuContexte("2026-12-02", contexteDe({ locale: l }));
   assert.deepEqual([date("fr-FR"), date("fr-CH"), date("de-DE"), date("en-US")], ["02/12/2026", "02/12/2026", "02.12.2026", "12/02/2026"]);
   assert.equal(jourMoisDuContexte("2026-12-02", contexteDe({ locale: "fr-CH" })), "02/12");
