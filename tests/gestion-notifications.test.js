@@ -55,7 +55,7 @@ test("catalogue : décisions du 29.11 (push WhatsApp reçu éteint, urgences) et
   for (const c of reprise) assert.ok(categories().includes(c), c);
   // Ce qui pousse aujourd'hui garde son push dans la reprise ; tout le reste est coupé.
   const gardees = categories().filter((c) => !reprise.includes(c)).sort();
-  assert.deepEqual(gardees, ["amelioration", "plateforme", "rappel", "site"]);
+  assert.deepEqual(gardees, ["amelioration", "compte", "plateforme", "rappel", "site"]);
 });
 
 test("raisons : un texte par langue pour chaque code posé par notifier()", () => {

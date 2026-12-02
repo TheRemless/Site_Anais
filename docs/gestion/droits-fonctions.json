@@ -28,6 +28,7 @@
   "agent_whatsapp_lisible()": [
    "authenticated"
   ],
+  "alerter_compte(uuid,text,uuid[])": [],
   "analyse_faits(uuid,date,date,date,text[])": [
    "authenticated"
   ],
@@ -640,6 +641,7 @@
    "service_role"
   ],
   "suivre_nets_options_document()": [],
+  "suivre_profil()": [],
   "tableau_analytique(uuid,date,date,date)": [
    "authenticated"
   ],
