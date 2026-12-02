@@ -486,7 +486,7 @@ function ecranBrochure(p, { aEcrit, fini, depuisAgent = null }) {
     "div",
     { class: "modal-corps brochure" },
     h("p", null, tr("Envoyez la photo, la capture ou le PDF de la brochure de {partenaire}. L'assistant relève les tarifs, les horaires et les nets qui y figurent, puis relit sa lecture ; vous choisissez ensuite ce qui entre dans le catalogue.", { partenaire: partenaire.nom })),
-    h("p", { class: "aide" }, tr("Les fichiers partent chez Anthropic pour être lus, rien d'autre : ni le catalogue, ni les nets de la base. Six fichiers au plus.")),
+    h("p", { class: "aide" }, tr("Les fichiers partent au service d'IA pour être lus, rien d'autre : ni le catalogue, ni les nets de la base. Six fichiers au plus.")),
     h("div", { class: "actions gauche brochure-choix" }, choix, boutonChoisir, boutonLire),
     liste,
     etatLecture,

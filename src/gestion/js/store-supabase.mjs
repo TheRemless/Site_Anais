@@ -1885,6 +1885,42 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (fonctionAbsente(error)) return null;
       return avecCode({ data, error }) || [];
     },
+    // ---- Quota IA par organisation (lot L9, migration 231) ----
+    // L'état du mois de son organisation : pourcentage, remise à zéro, demandes ; les dollars seulement pour qui les voit. undefined sans la
+    // migration (l'écran garde alors le crédit d'avant), null pour un compte qui n'a rien à voir.
+    async quotaIaEtat() {
+      const { data, error } = await sb.rpc("quota_ia_etat");
+      if (error) return fonctionAbsente(error) ? undefined : verifie({ data, error });
+      return data || null;
+    },
+    // Le journal de l'assistant pour l'écran, coût masqué pour qui ne voit pas les dollars. null sans la migration : l'écran relit le
+    // journal comme avant (assistantSuivi).
+    async assistantJournalLignes({ entiteIds, depuis }) {
+      const { data, error } = await sb.rpc("assistant_journal_lignes", { p_entites: entiteIds, p_depuis: depuis });
+      if (error) return fonctionAbsente(error) ? null : verifie({ data, error });
+      return data || [];
+    },
+    // L'éditeur : toutes les organisations, leur quota et leur dépense du mois.
+    async quotaIaOrganisations() {
+      const { data, error } = await sb.rpc("quota_ia_organisations");
+      if (error && fonctionAbsente(error)) return null;
+      return verifie({ data, error }) || [];
+    },
+    // L'éditeur : le crédit du fournisseur d'IA refusé dans les dernières 24 heures ({ credit_epuise_le } ou null).
+    async quotaIaFournisseur() {
+      const { data, error } = await sb.rpc("quota_ia_fournisseur");
+      if (error && fonctionAbsente(error)) return null;
+      return verifie({ data, error }) || null;
+    },
+    async reglerQuotaOrganisation(organisationId, reglage) {
+      return verifie(await sb.rpc("regler_quota_organisation", { p_org: organisationId, p_reglage: reglage }));
+    },
+    // Les derniers réglages de quota (l'éditeur seul les lit), toutes organisations.
+    async quotaIaJournal({ limite = 30 } = {}) {
+      const { data, error } = await sb.from("quotas_journal").select("id, organisation_id, le, par, avant, apres").order("le", { ascending: false }).limit(limite);
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return [];
+      return verifie({ data, error }) || [];
+    },
   };
 }
 
