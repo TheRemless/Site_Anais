@@ -60,10 +60,10 @@ const montantsLus = (lu) => (lu && Array.isArray(lu.a_confirmer) ? lu.a_confirme
 const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0 } : dossier);
 
 // Le catalogue (partenaires, tarifs, trajets et leurs nets) pèse l'essentiel de la lecture et ne change presque jamais : à la synchronisation de chaque minute on ne le relit
-// que s'il a changé (nombre de lignes, ou dernière modification des tables qui en ont une), ou au plus tard après un quart d'heure (les nets n'ont pas de date de modification).
+// que s'il a changé (nombre de lignes, ou dernière modification d'une table), ou au plus tard après un quart d'heure.
 const CATALOGUE = ["partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets"];
-// Seules ces deux tables ont une colonne `updated_at` (vérifié sur la base) : les trajets et les tables de nets ne se comptent que.
-const AVEC_DATE = ["partenaires", "prestations"];
+// Toutes ont une colonne `updated_at` tenue par la base (trajets, nets et données privées : migration 260, vérifié par verif-synchro-catalogue.mjs).
+const AVEC_DATE = CATALOGUE;
 const CATALOGUE_AGE_MAX = 15 * 60 * 1000;
 
 // Colonnes lues de l'organisation. Une colonne ajoutée par une migration pas encore passée (42703 dans Postgres, PGRST204 ou « column … does
@@ -145,14 +145,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     return { ...ligne, contenu: fusionnerNets(ligne.contenu, aEcrire || nets) };
   }
 
-  // Marqueur du catalogue : une lecture minuscule par table (un comptage, et la dernière modification quand la table en a une).
-  async function empreinteCatalogue() {
-    const parties = await Promise.all(CATALOGUE.flatMap((t) => [
-      sb.from(t).select("id", { count: "exact", head: true }).then(({ count, error }) => { if (error) throw new Error(error.message); return `${t}:${count}`; }),
-      ...(AVEC_DATE.includes(t) ? [sb.from(t).select("updated_at").order("updated_at", { ascending: false }).limit(1).then(({ data, error }) => { if (error) throw new Error(error.message); return `${t}@${(data && data[0] && data[0].updated_at) || ""}`; })] : []),
-    ]));
-    return parties.join("|");
+  // Marqueur du catalogue : une lecture minuscule par table, qui rend le nombre de lignes et la dernière modification.
+  // Une base sans la colonne (avant la migration 260) : la table ne se compte que, et la colonne n'est plus demandée jusqu'au prochain rechargement.
+  const sansDate = new Set();
+  async function empreinteTable(t) {
+    if (AVEC_DATE.includes(t) && !sansDate.has(t)) {
+      const { data, count, error } = await sb.from(t).select("updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(1);
+      if (!error) return `${t}:${count}|${t}@${(data && data[0] && data[0].updated_at) || ""}`;
+      if (!/updated_at/.test(error.message || "")) throw new Error(error.message);
+      sansDate.add(t);
+    }
+    const { count, error } = await sb.from(t).select("id", { count: "exact", head: true });
+    if (error) throw new Error(error.message);
+    return `${t}:${count}|${t}@`;
   }
+  const empreinteCatalogue = async () => (await Promise.all(CATALOGUE.map(empreinteTable))).join("|");
   let empreinte = null;
   let catalogueLuA = 0;
   let catalogueAChange = true;
