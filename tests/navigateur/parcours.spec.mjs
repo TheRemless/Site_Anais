@@ -141,12 +141,19 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
     test("payer un partenaire", async ({ gestion, page }) => {
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/du");
-      const payer = gestion.bouton("Marquer payé");
-      const avant = await payer.count();
-      await payer.first().click();
-      await gestion.bouton("Marquer payé", gestion.dialogue()).click();
-      await expect(page.locator("#toasts")).toContainText(gestion.t("Paiement noté."));
-      await expect(payer).toHaveCount(avant - 1);
+      // Chaque ligne qui a un reste ouvre ses services, tous cochés, puis la fenêtre de paiement.
+      const aPayer = page.locator("main button.principal.petit:visible");
+      const avant = await aPayer.count();
+      await aPayer.first().click();
+      await gestion.dialogue().locator("button.principal").click();
+      await expect(gestion.bouton("Enregistrer le paiement", gestion.dialogue())).toBeVisible();
+      await gestion.dialogue().getByLabel(gestion.t("Référence ou note"), { exact: true }).fill("VIREMENT ESSAI 42");
+      await gestion.bouton("Enregistrer le paiement", gestion.dialogue()).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(aPayer).toHaveCount(avant - 1);
+      // Le paiement se retrouve par sa référence, comme pour lire un relevé bancaire.
+      await page.getByLabel(gestion.t("Rechercher un paiement"), { exact: true }).fill("VIREMENT ESSAI 42");
+      await expect(page.locator(".du-faits")).toContainText("VIREMENT ESSAI 42");
     });
   });
 }
