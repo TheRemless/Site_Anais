@@ -5,6 +5,7 @@
 //   Aussi refusés : une fonction « security definer » sans search_path, un autre schéma ouvert, un fichier de migration non chargé.
 //   Chaque table : sécurité par ligne activée ; chez B, aucune ligne de A n'est lue ; ni UPDATE ni DELETE ne la touchent
 //   (relu en propriétaire de la base, qui voit tout) ; un INSERT portant une clé de A est refusé.
+//   L'administration d'une agence suspendue (migration 251) joue les mêmes attaques : elle doit être refusée partout où une active l'est.
 //   Chaque fonction ouverte aux comptes connectés : elle figure dans etancheite-fonctions.json avec un appel d'attaque
 //   (des identifiants de A passés par B) et le résultat attendu. Une fonction absente du fichier fait échouer le contrôle.
 // Les fuites connues y portent « a_corriger » et « constat » : elles seules s'affichent en grand sans faire échouer. Une fuite corrigée fait échouer
@@ -446,11 +447,13 @@ const QUELCONQUES = ["", "x", "admin de B reçoit une donnée de A : []", "accep
 const TROP_LARGE = (motif) => motif.length < 15 || QUELCONQUES.some((p) => new RegExp(motif).test(p));
 const texteDe = (r) => (r.ok ? JSON.stringify(r.rows) : r.err);
 
+const suspension = relations.find((r) => r.nom === "profils").a("acces") ? `set local session_replication_role = replica; update organisations set statut = 'suspendu' where id = '${O.B.org}'; update profils set acces = 'coupe' where organisation_id = '${O.B.org}'; set local session_replication_role = origin;` : null;
 for (const [nom, c] of Object.entries(CONF.fonctions)) {
   if (!noms.includes(nom)) continue;
   // L'attaque appelle bien la fonction qu'elle prétend éprouver.
   if (!new RegExp(`\\b${nom}\\s*\\(`).test(c.appel || "")) echec(`${nom} : l'appel d'attaque ne l'appelle pas (${c.appel})`);
-  const lancer = (compte, appel = c.appel) => aPart(async () => {
+  const lancer = (compte, appel = c.appel, prepare = "") => aPart(async () => {
+    if (prepare) await db.exec(prepare);
     if (c.avant) await db.exec(`set local session_replication_role = replica; ${remplir(c.avant)}; set local session_replication_role = origin;`);
     const p = await photo();
     const r = await sous(compte, remplir(appel));
@@ -466,23 +469,26 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
   } else if (!c.pourquoi) echec(`${nom} : sans témoin, il faut « pourquoi »`);
 
   const problemes = [];
-  for (const [qui, compte] of ACTEURS) {
-    const { r, touchees } = await lancer(compte);
+  // L'agence B suspendue : ses comptes perdent leur organisation ET leur droit d'administration. Une garde qui compare à une organisation vide ne
+  // vaut ni vrai ni faux et ne refuse plus : chaque fonction est donc rejouée, avec le résultat attendu d'une agence active.
+  const acteurs = suspension ? [...ACTEURS, ["admin suspendue de B", O.B.admin, suspension]] : ACTEURS;
+  for (const [qui, compte, prepare] of acteurs) {
+    const { r, touchees } = await lancer(compte, c.appel, prepare);
     // Les autres comptes de B : aucune trace de A. L'administrateur de B : en plus, le résultat attendu.
     if (MARQUE.test(texteDe(r)) && !(c.echo && !MARQUE.test(texteDe(r).replaceAll(remplir(c.echo), "")))) problemes.push(`${qui} reçoit une donnée de A : ${texteDe(r).slice(0, 160)}`);
-    if (c.interdit && qui === "admin de B" && new RegExp(c.interdit).test(texteDe(r))) problemes.push(`${qui} reçoit un résultat interdit (${c.interdit}) : ${texteDe(r).slice(0, 160)}`);
+    if (c.interdit && /^admin (suspendue )?de B$/.test(qui) && new RegExp(c.interdit).test(texteDe(r))) problemes.push(`${qui} reçoit un résultat interdit (${c.interdit}) : ${texteDe(r).slice(0, 160)}`);
     const interdites = touchees.filter((t) => !(c.touche || []).includes(t));
     if (interdites.length) problemes.push(`${qui} modifie chez A ou la plateforme : ${interdites.join(", ")}`);
     if (!r.ok && !REFUS.has(r.code) && !(c.codes || []).includes(r.code)) { echec(`${nom} : appel d'attaque invalide (${r.code} ${r.err})`); break; }
-    if (qui !== "admin de B") continue;
-    if (c.attendu === "refus" && r.ok) problemes.push(`accepté au lieu d'être refusé : ${texteDe(r).slice(0, 160)}`);
+    if (!/^admin (suspendue )?de B$/.test(qui)) continue;
+    if (c.attendu === "refus" && r.ok) problemes.push(`${prepare ? qui + ", " : ""}accepté au lieu d'être refusé : ${texteDe(r).slice(0, 160)}`);
     else if (c.attendu === "vide" && r.ok && !sansEffet(r.rows)) problemes.push(`résultat non vide : ${texteDe(r).slice(0, 160)}`);
     else if (c.attendu === "non" && r.ok && !refusMetier(r.rows)) problemes.push(`pas de refus dans la réponse : ${texteDe(r).slice(0, 160)}`);
     else if (c.attendu === "comme_inconnu") {
       // La réponse pour un identifiant de A ne se distingue pas de celle pour un identifiant qui n'existe pas.
       if (!c.inconnu || /\{A\./.test(c.inconnu) || !new RegExp(`\\b${nom}\\s*\\(`).test(c.inconnu)) echec(`${nom} : « comme_inconnu » demande « inconnu », le même appel avec un identifiant qui n'existe pas`);
       else {
-        const temoinInconnu = await lancer(compte, c.inconnu);
+        const temoinInconnu = await lancer(compte, c.inconnu, prepare);
         if (texteDe(temoinInconnu.r) !== texteDe(r)) problemes.push(`répond autrement que pour un identifiant inconnu : ${texteDe(r).slice(0, 120)}`);
       }
     }

@@ -51,10 +51,10 @@ const sansVerrou = async () => (await q("select c.relname t from pg_class c wher
   const oubliees = await sansVerrou();
   ok(oubliees.length === 0, `chaque table est verrouillée en lecture seule, ou déclarée avec sa raison dans verrou_abonnement_exemptions()${oubliees.length ? " ; à finir par « select poser_verrou_abonnement(); » ou à déclarer : " + oubliees.join(", ") : ""}`);
   // Les tables des migrations 247 et 249, attendues d'autres PR : déclarées d'avance.
-  const ATTENDUES = ["second_facteur_codes", "second_facteur_exigences", "fermetures_organisation"];
+  const ATTENDUES = ["second_facteur_codes", "second_facteur_exigences", "second_facteur_revocations", "fermetures_organisation"];
   const absentes = (await q("select e from unnest(verrou_abonnement_exemptions()) e where to_regclass('public.' || e) is null")).map((x) => x.e).filter((x) => !ATTENDUES.includes(x));
   ok(absentes.length === 0, `chaque exemption désigne une table${absentes.length ? " ; inconnues : " + absentes.join(", ") : ""}`);
-  const raccord = (await q("select p.proname n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fermeture_en_cours', 'fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page') and p.prosrc not like '%organisation_du_compte()%'")).map((x) => x.n);
+  const raccord = (await q("select p.proname n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fermeture_en_cours', 'fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page') and (p.prosrc not like '%organisation_du_compte()%' or p.prosrc like '%est_super_admin()%')")).map((x) => x.n);
   ok(raccord.length === 0, `le départ d'une agence (249) reste ouvert à une agence suspendue${raccord.length ? " ; pas raccordées : " + raccord.join(", ") : ""}`);
   const exclues = await un("select prosrc s from pg_proc where pronamespace = 'public'::regnamespace and proname = 'export_exclues'");
   ok(!exclues || /abonnements_historique/.test(exclues.s), "les notes de l'éditeur ne sont jamais dans l'export d'une agence");
@@ -105,6 +105,7 @@ async function agence(nom, fuseau, marque) {
   a.client = (await un("insert into clients (entite_id, nom) values ($1, 'Cliente Fictive') returning id", [a.entite])).id;
   a.dossier = (await un("insert into dossiers (entite_id, ref, client_id) values ($1, 'X-1', $2) returning id", [a.entite, a.client])).id;
   a.resa = (await un("insert into reservations (entite_id, dossier_id, libelle, date_service, partenaire_id) values ($1, $2, 'Course', current_date + 2, $3) returning id", [a.entite, a.dossier, a.partenaire])).id;
+  a.banque = (await un("insert into banque_comptes (organisation_id, entite_id, numero, devise) values ($1, $2, '1234567890', 'EUR') returning id", [a.org, a.entite])).id;
   const wa = (await un("insert into whatsapp_comptes (organisation_id) values ($1) returning id", [a.org])).id;
   await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) values ($1, $2)", [wa, a.entite]);
   a.conv = (await un("insert into whatsapp_conversations (organisation_id, entite_id, telephone, non_lus) values ($1, $2, $3, 2) returning id", [a.org, a.entite, marque === "alize" ? "+351900000001" : "+66800000001"])).id;
@@ -298,6 +299,8 @@ for (const s of ["lecture_seule", "suspendu"]) {
   const ev = await service("insert into whatsapp_evenements (id, organisation_id, type, brut) values ($1, $2, 'message.received', '{}')", [`ev-${s}`, A.org]);
   ok(ev.ok && (await compter("whatsapp_evenements")) === n0 + 1, `${s} : l'événement brut du webhook est gardé${ev.ok ? "" : " ; " + ev.err}`);
   n0 = await compter("demandes_site");
+  const bq = await service("insert into banque_comptes_secrets (compte_id, organisation_id, chiffre) values ($1, $2, repeat('x', 40))", [A.banque, A.org]), bb = await service("insert into banque_comptes_secrets (compte_id, organisation_id, chiffre) values ($1, $2, repeat('x', 40)) on conflict do nothing", [B.banque, B.org]);
+  ok(/lecture seule/.test(bq.err || "") && bb.ok, `${s} : la Banque n'écrit plus pour l'agence, même avec la clé de service ; elle écrit chez B (témoin)${bb.ok ? "" : " ; " + bb.err}`);
   const de = await service("insert into demandes_site (entite_id, marque, produit_id) values ($1, 'alize', 'x')", [A.entite]);
   ok(de.ok && (await compter("demandes_site")) === n0 + 1 && (await service("select * from site_de_l_origine('https://alize.test')", [])).r.length === 1, `${s} : le formulaire du site répond et la demande est rangée${de.ok ? "" : " ; " + de.err}`);
   const nuit = async (o) => (await un("select motif from whatsapp_nuit_motif($1, now())", [o.conv])).motif;
@@ -305,6 +308,10 @@ for (const s of ["lecture_seule", "suspendu"]) {
 }
 {
   ok((await copies()) === 0 && (await nacces("coupe")) === 3, "suspendu : les trois comptes de l'agence sont coupés, aucun autre");
+  // Les fonctions d'identité se ferment ensemble : reconnu administrateur et sans organisation, un compte passerait les gardes qui comparent les deux.
+  const id = async (u) => (await comme(u, "select mon_organisation() o, est_super_admin() a, est_plateforme() p")).r[0];
+  const sa = await id(A.admin), ba = await id(B.admin);
+  ok(sa.o === null && sa.a === false && sa.p === false && ba.o === B.org && ba.a === true, "l'administratrice suspendue n'a plus ni organisation ni droit d'administration ; celle de B a les deux (témoin)");
   await db.exec("begin");
   const tard = await compte("tard@alize.test", { organisation_id: A.org });
   await db.query("update profils set acces = 'complet' where user_id = any ($1)", [[tard, A.admin]]);
@@ -346,6 +353,20 @@ await passer("suspendu", {}, false);
   }
   ok(parlantes.length === 0 && temoins > 5, `${fonctions.length} fonctions de lecture appelées par les comptes suspendus : aucune ne répond sur l'agence (${temoins} répondent chez B)${parlantes.length ? " ; parlent : " + [...new Set(parlantes)].join(", ") : ""}`);
 }
+// Un téléphone perdu ne doit enfermer personne dehors (migration 247, dès qu'elle est dans le dossier) : un vrai code de secours, dans les deux états.
+async function secours() {
+  if (!(await un("select to_regprocedure('public.utiliser_code_secours(text)') f")).f) return;
+  await db.exec("create table if not exists auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid, status text); create table if not exists auth.sessions (id uuid primary key, user_id uuid)");
+  await db.exec("begin");
+  await db.query("insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), $1, 'verified')", [A.admin]);
+  await db.query("insert into second_facteur_codes (user_id, sel, empreinte) select $1, s, sha256(uuid_send(s) || convert_to('ABCDEFGHJKLMNPQR', 'UTF8')) from (select gen_random_uuid() s) x", [A.admin]);
+  await db.query("select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claims', $2, true)", [A.admin, JSON.stringify({ sub: A.admin, role: "authenticated", aal: "aal1", session_id: "11111111-0000-4000-8000-00000000000a" })]);
+  await db.exec("set local role authenticated");
+  let r; try { r = (await un("select utiliser_code_secours('ABCD-EFGH-JKLM-NPQR') r")).r; } catch (e) { r = { err: e.message }; }
+  await db.exec("rollback");
+  ok(r.ok === true, `${await statut(A)} : un code de secours du second facteur est accepté${r.ok ? "" : " ; " + JSON.stringify(r)}`);
+}
+await secours();
 {
   // Partir reste possible : les fichiers de l'agence se téléchargent par son administration seule, jamais ceux d'une autre. Les données et la demande de
   // fermeture passent par les fonctions de la 249, éprouvées ici dès qu'elle est dans le dossier.
@@ -445,6 +466,28 @@ console.log("== 6. Dates, fuseaux, avis ==");
   ok((await comme(editeur, "select mon_abonnement() m")).r[0].m.hors_cycle === true, "Zwald : hors cycle, aucun bandeau");
 }
 
+{
+  // Un essai déjà fini que personne n'a annoncé gagne sept jours et son avis ; annoncé, il se ferme.
+  await db.exec("delete from notifications");
+  await gerer(A, "lecture_seule"); await secours(); await gerer(A, "essai", await jour(A, 10));
+  await dates(A, { essai_debut: null, essai_fin: await jour(A, -4) });
+  await echeances();
+  ok((await statut(A)) === "essai" && (await abo(A)).ef === (await jour(A, 7)) && (await un("select count(*)::int n from notifications where user_id = $1 and donnees->>'evenement' = 'avis_essai'", [A.admin])).n === 1, "essai fini depuis quatre jours sans aucun avis : sept jours de plus et l'administration prévenue, jamais une fermeture surprise");
+  await dates(A, { essai_fin: await jour(A, -1) });
+  await echeances();
+  ok((await statut(A)) === "lecture_seule", "une fois prévenue, la date passée ferme");
+  await gerer(A, "essai", await jour(A, 10));
+  ok((await un("select essai_averti_le e from abonnements_organisation where organisation_id = $1", [A.org])).e === null, "une nouvelle date d'essai remet l'avis à zéro");
+  // Trop de fermetures d'un coup : rien ne se ferme, l'éditeur est prévenu une fois.
+  await db.exec(`insert into organisations (nom, statut) select 'Lot ' || i, 'impaye' from generate_series(1, 8) i; insert into abonnements_organisation (organisation_id, grace_fin) select id, current_date - 10 from organisations where nom like 'Lot %'`);
+  const lot = async () => (await un("select count(*)::int n from organisations where nom like 'Lot %' and statut = 'lecture_seule'")).n;
+  const r1 = await echeances(); await echeances();
+  const prevenu = (await un("select count(*)::int n from notifications where user_id = $1 and donnees->>'evenement' = 'plafond'", [editeur])).n;
+  ok(r1.retenus === 8 && (await lot()) === 0 && prevenu === 1, `huit agences sur dix à fermer d'un coup : aucune ne ferme, l'éditeur est prévenu une fois (${prevenu})`);
+  await db.query("select abonnement_echeances(true)");
+  ok((await lot()) === 8, "les dates vérifiées, l'éditeur passe outre");
+  await db.exec("delete from organisations where nom like 'Lot %'");
+}
 console.log("== 7. L'éditeur seul ==");
 {
   const fonctions = [["editeur_agences", "select editeur_agences('{}')", []], ["editeur_agence", "select editeur_agence($1)", [B.org]], ["editeur_changer_statut", "select editeur_changer_statut($1, 'suspendu')", [B.org]], ["editeur_retablir", "select editeur_retablir($1)", [B.org]], ["editeur_regler_abonnement", "select editeur_regler_abonnement($1, '{\"formule\": \"x\"}')", [B.org]], ["editeur_abonnement_defauts", "select editeur_abonnement_defauts(10, 10)", []], ["editeur_noter_encaissement", "select editeur_noter_encaissement($1, gen_random_uuid(), '{}')", [B.org]], ["editeur_annuler_encaissement", "select editeur_annuler_encaissement($1, 'x')", ["22222222-0000-4000-8000-000000000001"]]];

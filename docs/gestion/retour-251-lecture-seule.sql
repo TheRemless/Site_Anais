@@ -12,6 +12,13 @@ declare
   def text;
 begin
   for g in select * from (values
+    ('est_super_admin()', 'select super_admin', 'select acces <> ''coupe'' and super_admin'),
+    ('etat_mise_en_route(uuid)', '(est_super_admin() and v_org = mon_organisation())', '(est_super_admin() and coalesce(v_org = mon_organisation(), false))'),
+    ('sauvegarde_etat()', '(mon_organisation() = organisation_editrice()', '(coalesce(mon_organisation() = organisation_editrice(), false)'),
+    ('assistant_budget_etat()', '(mon_organisation() = organisation_editrice()', '(coalesce(mon_organisation() = organisation_editrice(), false)'),
+    ('regler_plafond_assistant(numeric,smallint)', '(est_super_admin() and mon_organisation() = organisation_editrice())', '(est_super_admin() and coalesce(mon_organisation() = organisation_editrice(), false))'),
+    ('site_poser_turnstile(uuid,text)', '(est_super_admin() and s.organisation_id = mon_organisation())', '(est_super_admin() and coalesce(s.organisation_id = mon_organisation(), false))'),
+    ('fusionner_clients(uuid,uuid)', 'organisation_de(g.entite_id) = mon_organisation() and organisation_de(a.entite_id) = mon_organisation()', 'coalesce(organisation_de(g.entite_id) = mon_organisation() and organisation_de(a.entite_id) = mon_organisation(), false)'),
     ('mon_organisation()', 'user_id = auth.uid() and', 'user_id = auth.uid() and acces <> ''coupe'' and'),
     ('whatsapp_peut_ecrire(uuid)', 'where c.id = p_conversation and whatsapp_ecrit(', 'where c.id = p_conversation and organisation_peut_ecrire(c.organisation_id) and whatsapp_ecrit('),
     ('quota_ia_reserver(uuid,text,uuid,numeric,text)', '  -- Le verrou : la ligne du quota de l''organisation', '  if not organisation_peut_ecrire(p_org) then return jsonb_build_object(''ok'', false, ''raison'', ''option_inactive'', ''option'', case when p_famille = ''banque'' then ''banque'' else ''assistant'' end, ''cause'', ''abonnement''); end if;
@@ -25,6 +32,11 @@ begin
     ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('fermeture_etat(uuid)', 'est_super_admin()', 'administre_son_compte()'),
+    ('demander_fermeture(text)', 'est_super_admin()', 'administre_son_compte()'),
+    ('annuler_fermeture(uuid)', 'est_super_admin()', 'administre_son_compte()'),
+    ('export_tables(uuid)', 'est_super_admin()', 'administre_son_compte()'),
+    ('export_page(text,integer,integer,uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''')
   ) v(fn, ancre, greffe) loop
     continue when to_regprocedure('public.' || g.fn) is null;
@@ -32,7 +44,7 @@ begin
     continue when position(g.greffe in def) = 0;
     execute replace(def, g.greffe, g.ancre);
   end loop;
-  for t in select tgrelid::regclass::text r, tgname n from pg_trigger where not tgisinternal and tgname in ('a_verrou_abonnement', 'a_verrou_abonnement_ligne') loop
+  for t in select tgrelid::regclass::text r, tgname n from pg_trigger where not tgisinternal and tgname in ('a_verrou_abonnement', 'a_verrou_abonnement_ligne', 'a_verrou_service') loop
     execute format('drop trigger %I on %s', t.n, t.r);
   end loop;
 end
@@ -44,9 +56,11 @@ drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
 drop policy if exists "abonnement : exporter ses fichiers" on storage.objects;
 drop function if exists poser_verrou_abonnement();
 drop function if exists verrou_abonnement();
+drop function if exists verrou_service();
 drop function if exists verrou_abonnement_exemptions();
 drop function if exists dossiers_a_exporter();
 drop function if exists organisation_ecrit();
+drop function if exists administre_son_compte();
 drop function if exists organisation_du_compte();
 drop trigger if exists organisations_acces on organisations;
 drop trigger if exists profils_acces on profils;

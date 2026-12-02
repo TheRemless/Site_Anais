@@ -3,7 +3,8 @@
 --
 -- profils.acces recopie sur chaque compte ce que permet le statut de son organisation : « complet », « lecture » ou « coupe ». Deux déclencheurs
 -- la tiennent, personne ne l'écrit. Les deux questions posées à chaque requête se répondent ainsi par la ligne du compte, déjà lue :
---   * lire : mon_organisation() ne rend rien à un compte « coupe ». Toutes les politiques et toutes les gardes passent par elle ;
+--   * lire : mon_organisation() ne rend rien à un compte « coupe » et est_super_admin() répond non. Toutes les politiques et toutes les gardes
+--     passent par ces deux fonctions. Elles se ferment ENSEMBLE : un compte reconnu administrateur a toujours une organisation ;
 --   * écrire : un déclencheur « avant instruction » sur chaque table refuse un compte qui n'est pas « complet ».
 --
 -- Pourquoi un déclencheur et pas une condition dans les politiques d'écriture : il voit aussi les écritures des fonctions « security definer »
@@ -24,8 +25,11 @@
 -- temps de leur geste. Le drapeau se lit dans la condition du déclencheur, où current_user est encore celui qui écrit : il ne vaut que depuis une
 -- fonction de la base, jamais pour une écriture directe par l'API, même si quelqu'un parvenait à le poser.
 --
--- mon_organisation() est greffée, pas réécrite : la migration 247 (second facteur) y ajoute session_admise(), avant ou après celle-ci. Une
--- définition inattendue arrête la migration.
+-- mon_organisation() et est_super_admin() sont greffées, pas réécrites : la migration 247 (second facteur) y ajoute session_admise(), avant ou
+-- après celle-ci. Une définition inattendue arrête la migration.
+--
+-- La Banque écrit avec la clé de service pour le compte d'une personne, et rien n'y arrive du monde extérieur : ses tables se ferment aussi à la
+-- clé de service quand l'agence ne peut pas écrire (verrou_service).
 --
 -- Pour Zwald : le statut est « actif » et la contrainte de la 250 l'y maintient, donc ses comptes sont « complet » et chaque question répond comme avant.
 
@@ -88,7 +92,7 @@ revoke all on function verrou_abonnement() from public, anon, authenticated;
 create or replace function verrou_abonnement_exemptions() returns text[] language sql immutable set search_path = public, pg_temp as $$
   select array[
     -- la sécurité des comptes : sa langue, désactiver une personne partie, son second facteur (247)
-    'profils', 'second_facteur_codes', 'second_facteur_exigences',
+    'profils', 'second_facteur_codes', 'second_facteur_exigences', 'second_facteur_revocations',
     -- lire ses notifications, régler ses préférences et ses appareils
     'abonnements_push', 'notifications', 'notifications_envois', 'notifications_presence', 'notifications_evenements', 'preferences_notifications',
     -- arrêter une réponse en cours, effacer la pastille d'une réponse lue
@@ -143,12 +147,18 @@ begin
     ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('fermeture_etat(uuid)', 'est_super_admin()', 'administre_son_compte()'),
+    ('demander_fermeture(text)', 'est_super_admin()', 'administre_son_compte()'),
+    ('annuler_fermeture(uuid)', 'est_super_admin()', 'administre_son_compte()'),
+    ('export_tables(uuid)', 'est_super_admin()', 'administre_son_compte()'),
+    ('export_page(text,integer,integer,uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('export_exclues()', 'array[''abonnements_push''', 'array[''abonnements_historique'', ''abonnements_encaissements'', ''abonnements_push''')
   ) v(fn, ancre, greffe) loop
     continue when to_regprocedure('public.' || g.fn) is null;
     def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
     continue when position(g.greffe in def) > 0;
-    if array_length(string_to_array(def, g.ancre), 1) <> 2 then raise exception 'abonnement : ancre introuvable dans %', g.fn; end if;
+    -- Une ancre perdue se signale sans défaire les verrous posés plus haut : la tâche planifiée passe ici chaque heure.
+    if array_length(string_to_array(def, g.ancre), 1) <> 2 then raise warning 'abonnement : % n''est pas raccordée, ancre introuvable', g.fn; continue; end if;
     execute replace(def, g.ancre, g.greffe);
   end loop;
   return n;
@@ -168,6 +178,10 @@ begin
   return (select organisation_id from profils where user_id = auth.uid() and actif);
 end
 $$;
+-- Administre-t-elle son organisation, suspendue ou non ? Pour les mêmes gestes seulement ; partout ailleurs, est_super_admin().
+create or replace function administre_son_compte() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((select p.super_admin and p.organisation_id = organisation_du_compte() from profils p where p.user_id = auth.uid()), false)
+$$;
 -- La même question pour les politiques du stockage, évaluée une fois par requête. Une session sans son second facteur : faux. Sans organisation
 -- (compte en attente) : vrai, les autres droits décident.
 create or replace function organisation_ecrit() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
@@ -177,10 +191,10 @@ $$;
 -- politiques habituelles décident.
 create or replace function dossiers_a_exporter() returns text[] language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce(array_agg(x.id::text), '{}')
-  from (select p.organisation_id org from profils p where p.user_id = auth.uid() and p.acces = 'coupe' and p.super_admin and p.organisation_id = organisation_du_compte()) m
+  from (select p.organisation_id org from profils p where p.user_id = auth.uid() and p.acces = 'coupe' and administre_son_compte()) m
     cross join lateral (select m.org id union all select e.id from entites e where e.organisation_id = m.org) x
 $$;
-revoke all on function organisation_du_compte() from public, anon, authenticated;
+revoke all on function organisation_du_compte(), administre_son_compte() from public, anon, authenticated;
 revoke all on function organisation_ecrit(), dossiers_a_exporter() from public, anon;
 grant execute on function organisation_ecrit(), dossiers_a_exporter() to authenticated;
 
@@ -201,7 +215,7 @@ create policy "abonnement : exporter ses fichiers" on storage.objects for select
 select poser_verrou_abonnement();
 
 -- ---- 5. Les greffes -----------------------------------------------------------------------------------------------------------------------
--- mon_organisation() d'abord, avec sa garde : l'une des quatre définitions connues (avec ou sans la 247, avec ou sans celle-ci).
+-- Les deux fonctions d'identité d'abord, avec leur garde : l'une des quatre définitions connues (avec ou sans la 247, avec ou sans celle-ci).
 do $do$
 declare
   def text := pg_get_functiondef('public.mon_organisation()'::regprocedure);
@@ -215,6 +229,16 @@ begin
     raise exception 'migration 251 : définition inattendue de mon_organisation() : %', corps;
   end if;
   if position('acces <> ''coupe''' in def) = 0 then execute replace(def, 'user_id = auth.uid() and', 'user_id = auth.uid() and acces <> ''coupe'' and'); end if;
+  def := pg_get_functiondef('public.est_super_admin()'::regprocedure);
+  corps := btrim(regexp_replace((select prosrc from pg_proc where oid = 'public.est_super_admin()'::regprocedure), '\s+', ' ', 'g'));
+  if corps not in (
+    'select coalesce((select super_admin and actif and organisation_id is not null from profils where user_id = auth.uid()), false)',
+    'select coalesce((select super_admin and actif and session_admise() and organisation_id is not null from profils where user_id = auth.uid()), false)',
+    'select coalesce((select acces <> ''coupe'' and super_admin and actif and organisation_id is not null from profils where user_id = auth.uid()), false)',
+    'select coalesce((select acces <> ''coupe'' and super_admin and actif and session_admise() and organisation_id is not null from profils where user_id = auth.uid()), false)') then
+    raise exception 'migration 251 : définition inattendue de est_super_admin() : %', corps;
+  end if;
+  if position('acces <> ''coupe''' in def) = 0 then execute replace(def, 'select super_admin', 'select acces <> ''coupe'' and super_admin'); end if;
 end
 $do$;
 
@@ -231,7 +255,14 @@ begin
   -- Le verrou : la ligne du quota de l''organisation'),
     ('whatsapp_nuit_motif(uuid,timestamptz)', 'if c.telephone is null then motif := ''sans_numero''; return; end if;', 'if c.telephone is null then motif := ''sans_numero''; return; end if;
   if not organisation_peut_ecrire(c.organisation_id) then motif := ''abonnement''; return; end if;'),
-    ('partenaire_acces_de(uuid)', 'and pr.actif and not pr.super_admin', 'and organisation_ouverte(pr.organisation_id) and pr.actif and not pr.super_admin')
+    ('partenaire_acces_de(uuid)', 'and pr.actif and not pr.super_admin', 'and organisation_ouverte(pr.organisation_id) and pr.actif and not pr.super_admin'),
+    -- Une garde « if not (… = mon_organisation()) » comparée au vide ne vaut ni vrai ni faux : elle doit refuser, quoi que deviennent les fonctions d'identité.
+    ('etat_mise_en_route(uuid)', '(est_super_admin() and v_org = mon_organisation())', '(est_super_admin() and coalesce(v_org = mon_organisation(), false))'),
+    ('sauvegarde_etat()', '(mon_organisation() = organisation_editrice()', '(coalesce(mon_organisation() = organisation_editrice(), false)'),
+    ('assistant_budget_etat()', '(mon_organisation() = organisation_editrice()', '(coalesce(mon_organisation() = organisation_editrice(), false)'),
+    ('regler_plafond_assistant(numeric,smallint)', '(est_super_admin() and mon_organisation() = organisation_editrice())', '(est_super_admin() and coalesce(mon_organisation() = organisation_editrice(), false))'),
+    ('site_poser_turnstile(uuid,text)', '(est_super_admin() and s.organisation_id = mon_organisation())', '(est_super_admin() and coalesce(s.organisation_id = mon_organisation(), false))'),
+    ('fusionner_clients(uuid,uuid)', 'organisation_de(g.entite_id) = mon_organisation() and organisation_de(a.entite_id) = mon_organisation()', 'coalesce(organisation_de(g.entite_id) = mon_organisation() and organisation_de(a.entite_id) = mon_organisation(), false)')
   ) v(fn, ancre, greffe) loop
     def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
     continue when position(g.greffe in def) > 0;
@@ -240,5 +271,34 @@ begin
   end loop;
 end
 $do$;
+
+-- ---- 6. La Banque, pour la clé de service ---------------------------------------------------------------------------------------------------
+create or replace function verrou_service() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if exists (select 1 from organisations where id = coalesce(new.organisation_id, old.organisation_id) and statut not in ('essai', 'actif', 'impaye')) then
+    raise exception 'Outil en lecture seule : rien n''a été enregistré. L''abonnement de l''agence est à régler.' using errcode = '42501', hint = 'abonnement_lecture_seule';
+  end if;
+  return coalesce(new, old);
+end
+$$;
+revoke all on function verrou_service() from public, anon, authenticated;
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['banque_comptes', 'banque_comptes_secrets', 'banque_imports', 'banque_mouvements', 'banque_rapprochements', 'banque_questions'] loop
+    execute format('create or replace trigger a_verrou_service before insert or update or delete on %I for each row when (current_user = ''service_role'') execute function verrou_service()', t);
+  end loop;
+end
+$$;
+
+-- Les fonctions de la 249 présentes doivent être raccordées : ici une ancre perdue arrête tout, une tâche planifiée s'en contenterait d'un avertissement.
+do $$
+begin
+  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page') and (prosrc like '%est_super_admin()%' or prosrc not like '%organisation_du_compte()%')) then
+    raise exception 'migration 251 : une fonction du départ d''une agence (249) n''a pas pu être raccordée';
+  end if;
+end
+$$;
 
 commit;

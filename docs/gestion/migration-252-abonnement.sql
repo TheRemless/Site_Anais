@@ -75,7 +75,7 @@ begin
     if p_vers not in ('essai', 'impaye') or p_date is null then return v_de; end if;
     select case p_vers when 'essai' then essai_fin else grace_fin end into v_avant from abonnements_organisation where organisation_id = p_org;
     if v_avant = p_date then return v_de; end if;
-    update abonnements_organisation set essai_fin = case when p_vers = 'essai' then p_date else essai_fin end, grace_fin = case when p_vers = 'impaye' then p_date else grace_fin end, maj_le = now() where organisation_id = p_org;
+    update abonnements_organisation set essai_fin = case when p_vers = 'essai' then p_date else essai_fin end, essai_averti_le = case when p_vers = 'essai' then null else essai_averti_le end, grace_fin = case when p_vers = 'impaye' then p_date else grace_fin end, maj_le = now() where organisation_id = p_org;
     perform abonnement_noter(p_org, case p_vers when 'essai' then 'essai' else 'grace' end, p_motif, jsonb_build_object('avant', v_avant, 'apres', p_date));
     perform abonnement_prevenir(p_org, p_vers, p_date, false);
     return v_de;

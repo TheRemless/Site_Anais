@@ -20,7 +20,8 @@
 -- posé à part). Rien ne passe de statut depuis l'écran tout seul, et rien ne passe tant que ce fichier n'est pas posé.
 --
 -- L'organisation éditrice est hors du cycle : hors_cycle est vrai et une contrainte de table lui interdit tout autre statut que « actif ».
--- Aucun code, aucun déclencheur coupé, aucune clé de service ne la contourne. Une organisation qui contient un compte éditeur est refusée aussi.
+-- Elle tient contre les fonctions, la clé de service, une écriture directe et les déclencheurs coupés. Seul le propriétaire de la base peut la lever,
+-- exprès, en retirant d'abord hors_cycle. Une organisation qui contient un compte éditeur est refusée aussi.
 -- Pour Zwald : une colonne de plus à « vrai », rien d'autre. Elle n'a pas de ligne dans abonnements_organisation.
 
 begin;
@@ -52,6 +53,8 @@ create table if not exists abonnements_organisation (
   organisation_id uuid primary key references organisations (id) on delete cascade,
   essai_debut date,
   essai_fin date,
+  -- Le jour du premier avis de fin d'essai. Vide : l'administration n'a pas encore été prévenue, l'essai ne se ferme pas.
+  essai_averti_le date,
   formule text check (length(formule) between 1 and 80),
   montant numeric(12, 2) check (montant >= 0),
   devise text check (devise ~ '^[A-Z]{3}$'),
@@ -181,6 +184,9 @@ begin
     when 'suspendu' then
       fr := 'Compte suspendu'; en := 'Account suspended';
       fr_corps := 'L''accès aux écrans est coupé. Les données sont gardées.'; en_corps := 'Access to the screens is closed. The data is kept.';
+    when 'plafond' then
+      fr := 'Passages en lecture seule retenus'; en := 'Read-only changes held back';
+      fr_corps := 'Trop d''agences devaient passer en lecture seule en même temps. Rien n''a changé. Vérifiez leurs dates dans Agences clientes.'; en_corps := 'Too many agencies were about to become read-only at once. Nothing has changed. Check their dates in Client agencies.';
     when 'avis_essai' then
       fr := 'L''essai se termine bientôt'; en := 'The trial ends soon';
       fr_corps := 'L''essai se termine le ' || j || '. Après cette date, l''outil passe en lecture seule.'; en_corps := 'The trial ends on ' || j || '. After that date the tool becomes read-only.';
@@ -259,6 +265,7 @@ begin
   update abonnements_organisation set
     essai_debut = case when p_vers = 'essai' then coalesce(essai_debut, v_jour) else essai_debut end,
     essai_fin = case when p_vers = 'essai' and (essai_fin is null or essai_fin < v_jour) then v_jour + d.essai_jours else essai_fin end,
+    essai_averti_le = case when p_vers = 'essai' and v_de <> 'suspendu' then null else essai_averti_le end,
     impaye_depuis = case when p_vers = 'impaye' then coalesce(least(prochaine_echeance, v_jour), v_jour) when p_vers in ('essai', 'actif') then null else impaye_depuis end,
     -- Une tâche planifiée posée en retard ne ferme jamais d'un coup : au moins sept jours entre l'avis et la lecture seule (moins si le
     -- délai choisi est plus court).
@@ -302,7 +309,11 @@ $$;
 -- ---- 6. Les passages datés ---------------------------------------------------------------------------------------------------------------
 -- Une agence à la fois, chacune dans son bloc : une erreur sur l'une n'arrête pas les autres. Rejouable autant de fois qu'on veut dans la
 -- journée. Appelée chaque heure, parce que minuit ne tombe pas à la même heure partout.
-create or replace function abonnement_echeances() returns jsonb
+-- Deux filets :
+--   * un essai déjà fini dont aucun avis n'est parti (tâche posée en retard, ou arrêtée) gagne sept jours et son avis ;
+--   * au-delà de cinq agences ET du quart des agences ouvertes, aucun passage en lecture seule : une horloge ou une saisie en masse fausse ne ferme
+--     pas tout le monde. L'éditeur est prévenu une fois par jour. Les dates vérifiées, « select abonnement_echeances(true) » passe outre.
+create or replace function abonnement_echeances(p_sans_plafond boolean default false) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   o record;
@@ -312,10 +323,21 @@ declare
   v_fin date;
   v_avis text;
   v_seuil integer;
+  n_a_fermer integer;
+  n_ouvertes integer;
+  v_retenus boolean;
   n_passages integer := 0;
   n_avis integer := 0;
   n_erreurs integer := 0;
 begin
+  select count(*) filter (where (g.statut = 'essai' and b.essai_averti_le is not null and b.essai_fin < jour_organisation(g.id)) or (g.statut = 'impaye' and b.grace_fin < jour_organisation(g.id))), count(*)
+    into n_a_fermer, n_ouvertes
+  from organisations g left join abonnements_organisation b on b.organisation_id = g.id where g.statut in ('essai', 'actif', 'impaye') and not organisation_hors_cycle(g.id);
+  v_retenus := not p_sans_plafond and n_a_fermer > 5 and n_a_fermer * 4 > n_ouvertes;
+  if v_retenus then
+    raise warning 'abonnement_echeances : % passages en lecture seule retenus sur % agences ouvertes', n_a_fermer, n_ouvertes;
+    perform notifier_sans_echec(organisation_editrice(), 'abonnement.restreint', '{"plateforme": true}', jsonb_build_object('textes', abonnement_textes('plafond', null, null), 'evenement', 'plafond', 'lien', '#/agences'), 'plafond:' || jour_organisation(organisation_editrice()));
+  end if;
   for o in
     select g.id from organisations g join abonnements_organisation b on b.organisation_id = g.id
     where g.statut in ('essai', 'actif', 'impaye') and not organisation_hors_cycle(g.id) order by g.id
@@ -324,10 +346,15 @@ begin
       select g.id, g.statut into o from organisations g where g.id = o.id for no key update;
       select * into a from abonnements_organisation where organisation_id = o.id;
       v_jour := jour_organisation(o.id);
+      if o.statut = 'essai' and a.essai_fin < v_jour and a.essai_averti_le is null then
+        update abonnements_organisation set essai_fin = v_jour + 7, maj_le = now() where organisation_id = o.id returning * into a;
+        insert into abonnements_historique (organisation_id, genre, auto, details) values (o.id, 'essai', true, jsonb_build_object('apres', a.essai_fin, 'raison', 'aucun avis envoyé'));
+      end if;
       v_vers := case
         when o.statut = 'essai' and a.essai_fin < v_jour then 'lecture_seule'
         when o.statut = 'actif' and a.prochaine_echeance < v_jour then 'impaye'
         when o.statut = 'impaye' and a.grace_fin < v_jour then 'lecture_seule' end;
+      if v_vers = 'lecture_seule' and v_retenus then continue; end if;
       if v_vers is not null then
         perform organisation_transition(o.id, v_vers, null, true);
         n_passages := n_passages + 1;
@@ -338,6 +365,7 @@ begin
         v_seuil := (select min(s) from unnest(array[1, 3, 7]) s where v_fin - v_jour <= s);
         if v_seuil is not null then
           perform abonnement_prevenir(o.id, v_avis, v_fin, false, v_avis || ':' || v_fin || ':' || v_seuil);
+          if o.statut = 'essai' then update abonnements_organisation set essai_averti_le = coalesce(essai_averti_le, v_jour) where organisation_id = o.id; end if;
           n_avis := n_avis + 1;
         end if;
       end if;
@@ -346,7 +374,7 @@ begin
       raise warning 'abonnement_echeances % : %', o.id, sqlerrm;
     end;
   end loop;
-  return jsonb_build_object('passages', n_passages, 'avis', n_avis, 'erreurs', n_erreurs);
+  return jsonb_build_object('passages', n_passages, 'avis', n_avis, 'erreurs', n_erreurs, 'retenus', case when v_retenus then n_a_fermer else 0 end);
 end
 $$;
 
@@ -376,12 +404,12 @@ $do$;
 -- Aucune de ces fonctions n'est ouverte à un compte connecté : une agence ne demande jamais le statut d'une autre.
 revoke all on function abonnement_defauts(), organisation_peut_ecrire(uuid), organisation_ouverte(uuid), organisation_hors_cycle(uuid), statut_passage_permis(text, text),
   organisations_statut_garder(), organisations_statut_suivre(), abonnement_textes(text, text, date), abonnement_prevenir(uuid, text, date, boolean, text), abonnement_auteur(),
-  organisation_transition(uuid, text, text, boolean), organisation_retablir(uuid, text), abonnement_echeances() from public, anon, authenticated;
+  organisation_transition(uuid, text, text, boolean), organisation_retablir(uuid, text), abonnement_echeances(boolean) from public, anon, authenticated;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     execute 'revoke all on function organisation_transition(uuid, text, text, boolean), organisation_retablir(uuid, text) from service_role';
-    execute 'grant execute on function organisation_peut_ecrire(uuid), organisation_ouverte(uuid), abonnement_echeances() to service_role';
+    execute 'grant execute on function organisation_peut_ecrire(uuid), organisation_ouverte(uuid), abonnement_echeances(boolean) to service_role';
   end if;
 end
 $$;

@@ -27,7 +27,7 @@ $do$;
 
 drop trigger if exists organisations_statut_suivre on organisations;
 drop trigger if exists organisations_statut_garder on organisations;
-drop function if exists abonnement_echeances();
+drop function if exists abonnement_echeances(boolean);
 drop function if exists organisation_retablir(uuid, text);
 drop function if exists organisation_transition(uuid, text, text, boolean);
 drop function if exists organisations_statut_suivre();

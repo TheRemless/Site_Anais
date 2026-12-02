@@ -1658,38 +1658,50 @@
   "editeur_agence": {
    "appel": "select editeur_agence('{A.org}')",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 253)"
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update profils set plateforme = true, organisation_id = null where user_id = '{A.employe}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : le témoin est un compte éditeur sans organisation, l'administration de l'agence est refusée (migrations 252 et 253)"
   },
   "editeur_changer_statut": {
    "appel": "select editeur_changer_statut('{A.org}', 'suspendu')",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+   "temoin": "agit",
+   "temoin_compte": "employe",
+   "avant": "update profils set plateforme = true, organisation_id = null where user_id = '{A.employe}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : le témoin est un compte éditeur sans organisation, l'administration de l'agence est refusée (migrations 252 et 253)"
   },
   "editeur_retablir": {
    "appel": "select editeur_retablir('{A.org}')",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+   "temoin": "agit",
+   "temoin_compte": "employe",
+   "avant": "update profils set plateforme = true, organisation_id = null where user_id = '{A.employe}'; update organisations set statut = 'suspendu' where id = '{A.org}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : le témoin est un compte éditeur sans organisation, l'administration de l'agence est refusée (migrations 252 et 253)"
   },
   "editeur_regler_abonnement": {
    "appel": "select editeur_regler_abonnement('{A.org}', '{\"formule\": \"x\"}'::jsonb)",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+   "temoin": "agit",
+   "temoin_compte": "employe",
+   "avant": "update profils set plateforme = true, organisation_id = null where user_id = '{A.employe}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : le témoin est un compte éditeur sans organisation, l'administration de l'agence est refusée (migrations 252 et 253)"
   },
   "editeur_noter_encaissement": {
-   "appel": "select editeur_noter_encaissement('{A.org}', gen_random_uuid(), '{}'::jsonb)",
+   "appel": "select editeur_noter_encaissement('{A.org}', '11111111-2222-4333-8444-555555555555', '{\"recu_le\": \"2026-11-20\", \"montant\": 5, \"devise\": \"EUR\", \"moyen\": \"x\"}'::jsonb)",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+   "temoin": "agit",
+   "temoin_compte": "employe",
+   "avant": "update profils set plateforme = true, organisation_id = null where user_id = '{A.employe}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : le témoin est un compte éditeur sans organisation, l'administration de l'agence est refusée (migrations 252 et 253)"
   },
   "editeur_annuler_encaissement": {
    "appel": "select editeur_annuler_encaissement('{A.abonnements_encaissements}', 'x')",
    "attendu": "refus",
-   "temoin": "aucun",
-   "pourquoi": "réservé à l'éditeur (est_plateforme). Témoin dans verif-abonnement.mjs : ici, A devenue éditrice est hors du cycle, donc refusée aussi (migration 252)"
+   "temoin": "agit",
+   "temoin_compte": "employe",
+   "avant": "update profils set plateforme = true, organisation_id = null where user_id = '{A.employe}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : le témoin est un compte éditeur sans organisation, l'administration de l'agence est refusée (migrations 252 et 253)"
   },
   "dossiers_a_exporter": {
    "appel": "select dossiers_a_exporter()",
