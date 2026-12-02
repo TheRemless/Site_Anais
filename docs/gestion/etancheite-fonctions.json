@@ -1681,10 +1681,10 @@
   },
   "fermeture_en_cours": {
    "appel": "select fermeture_en_cours('{A.org}')",
-   "attendu": "vide",
+   "attendu": "refus",
    "temoin": "non-vide",
    "avant": "update fermetures_organisation set annulee_le = null where organisation_id = '{A.org}'",
-   "lu": "son organisation, ou l'éditeur (migration 249)"
+   "lu": "l'éditeur, ou l'administration générale de cette agence (migration 249)"
   },
   "fermeture_etat": {
    "appel": "select fermeture_etat('{A.org}')",

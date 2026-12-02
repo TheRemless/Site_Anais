@@ -195,9 +195,13 @@ create table if not exists fermetures_organisation (
 alter table fermetures_organisation enable row level security;
 revoke all on fermetures_organisation from public, anon, authenticated;
 
--- La date à partir de laquelle l'éditeur peut effacer, vide sans demande en cours. Pour l'écran de l'éditeur et celui de l'agence.
-create or replace function fermeture_en_cours(p_org uuid) returns timestamptz language sql stable security definer set search_path = public, pg_temp as $$
-  select f.effacable_le from fermetures_organisation f where f.organisation_id = p_org and f.annulee_le is null and (p_org = mon_organisation() or est_plateforme())
+-- La date à partir de laquelle l'éditeur peut effacer, vide sans demande en cours. L'éditeur pour toute agence, l'administration générale pour la sienne,
+-- refusée aux autres.
+create or replace function fermeture_en_cours(p_org uuid) returns timestamptz language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if not (est_plateforme() or coalesce(p_org = mon_organisation(), false) and est_super_admin()) then raise exception 'Réservé à l''éditeur et à l''administration de cette agence' using errcode = '42501'; end if;
+  return (select f.effacable_le from fermetures_organisation f where f.organisation_id = p_org and f.annulee_le is null);
+end
 $$;
 revoke all on function fermeture_en_cours(uuid) from public, anon;
 grant execute on function fermeture_en_cours(uuid) to authenticated;
@@ -273,7 +277,7 @@ grant execute on function demander_fermeture(text), annuler_fermeture(uuid) to a
 -- base rendent les tables de SON organisation, page par page, avec la découpe de filtre_organisation (la même que l'export en ligne de commande, comparée par le
 -- contrôle). Jamais remis : les comptes de connexion, les clés, les coûts de l'IA, les événements bruts, les empreintes du registre (TABLES_JAMAIS_REMISES).
 create or replace function export_exclues() returns text[] language sql immutable set search_path = public, pg_temp as $$
-  select array['abonnements_push', 'assistant_journal', 'whatsapp_evenements', 'quotas_reservations', 'banque_comptes_secrets', 'effacements', 'fichiers_a_effacer']
+  select array['abonnements_historique', 'abonnements_encaissements', 'abonnements_push', 'assistant_journal', 'whatsapp_evenements', 'quotas_reservations', 'banque_comptes_secrets', 'effacements', 'fichiers_a_effacer']
 $$;
 revoke all on function export_exclues() from public, anon, authenticated;
 
@@ -358,11 +362,13 @@ begin
   -- Aucune ligne d'une autre organisation ne doit désigner ce qui vient de partir. Une référence facultative est vidée, une obligatoire arrête tout.
   for r in select fk.conrelid::regclass::text enfant, fk.confrelid::regclass::text parent, fk.conname,
       string_agg(format('x.%I = p.%I', a.attname, b.attname), ' and ' order by k.i) jonction, string_agg(format('x.%I is not null', a.attname), ' and ') remplies,
-      min(a.attname) col, count(*) nb, bool_and(not a.attnotnull) facultative
+      min(a.attname) col, count(*) nb, bool_and(not a.attnotnull) facultative, bool_or(fk.confdeltype = 'c') as cascade
     from pg_constraint fk, unnest(fk.conkey, fk.confkey) with ordinality k(n, m, i), pg_attribute a, pg_attribute b
     where fk.contype = 'f' and fk.connamespace = 'public'::regnamespace and fk.confrelid::regclass::text not like 'auth.%' and a.attrelid = fk.conrelid and a.attnum = k.n and b.attrelid = fk.confrelid and b.attnum = k.m group by fk.oid, 1, 2, 3 loop
     execute format('select count(*) from %s x where %s and not exists (select 1 from %s p where %s)', r.enfant, r.remplies, r.parent, r.jonction) into n;
-    if n > 0 and r.nb = 1 and r.facultative then execute format('update %s x set %I = null where %s and not exists (select 1 from %s p where %s)', r.enfant, r.col, r.remplies, r.parent, r.jonction);
+    -- Une table de la plateforme rangée par personne (codes du second facteur, migration 247) : ce que sa clé « on delete cascade » aurait fait.
+    if n > 0 and r.cascade and filtre_organisation(r.enfant) is null then execute format('delete from %s x where %s and not exists (select 1 from %s p where %s)', r.enfant, r.remplies, r.parent, r.jonction);
+    elsif n > 0 and r.nb = 1 and r.facultative then execute format('update %s x set %I = null where %s and not exists (select 1 from %s p where %s)', r.enfant, r.col, r.remplies, r.parent, r.jonction);
     elsif n > 0 then raise exception 'Effacement arrêté : % ligne(s) d''une autre organisation désignent celle-ci (%)', n, r.conname; end if;
   end loop;
 
@@ -419,5 +425,9 @@ begin
   end if;
 end
 $$;
+
+-- L'abonnement (migration 251) : s'il est déjà là, il raccorde les fonctions ci-dessus (une agence suspendue exporte et demande sa fermeture) et verrouille les
+-- tables neuves.
+do $$ begin if to_regprocedure('public.poser_verrou_abonnement()') is not null then perform poser_verrou_abonnement(); end if; end $$;
 
 commit;

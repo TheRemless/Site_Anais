@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
+const { retoursApres, migrations } = await import(pathToFileURL(W + "verif-migrations.mjs"));
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
 const { q, i, lit, base, copier, P, A, traces, photo, balayer, dire, PREFIXE, uid, O, sub, semer, sous, tab, effacer, effacerVraiment, viderFichiers, CARTE, empreinte } = await preparer(PGlite, W);
 let echecs = 0;
@@ -41,7 +42,7 @@ console.log("== La carte des données personnelles couvre le schéma ==");
     if (/^(mots|ligne)$/.test(sort) && l?.sort !== sort) ecarts.push(`${t}.${c} : ${sort} dans la carte, ${l?.sort || "absente"} dans carte_effacement()`);
     if (/^garde:|^equipe$|^partenaire$|^reglage$/.test(sort) && l) ecarts.push(`${t}.${c} : gardée dans la carte, traitée par carte_effacement()`);
   }
-  for (const l of sql) for (const c of l.colonnes) if (!CARTE.tables[l.nom_table]?.colonnes[c]) ecarts.push(`${l.nom_table}.${c} : traitée en SQL, absente de la carte`);
+  for (const l of sql) for (const c of l.colonnes) if (reelles[l.nom_table]?.includes(c) && !CARTE.tables[l.nom_table]?.colonnes[c]) ecarts.push(`${l.nom_table}.${c} : traitée en SQL, absente de la carte`);
   ok(!ecarts.length, `la carte et carte_effacement() disent la même chose${ecarts.length ? ` : ${ecarts.join(" ; ")}` : ""}`);
   const gardees = new Set((await q(origine, "select nom_table from carte_gardee()")).map((x) => x.nom_table));
   const muettes = Object.entries(CARTE.tables).filter(([t, d]) => Object.values(d.colonnes).some((x) => /^garde:/.test(x)) && !gardees.has(t)).map(([t]) => t);
@@ -323,15 +324,16 @@ console.log("== Retour arrière de la migration ==");
 {
   const db = await copier(origine);
   const apres = await empreinte(db);
-  const r249 = fs.readdirSync(W).find((f) => f.startsWith("retour-249-"));
-  if (r249) await db.exec(fs.readFileSync(W + r249, "utf8"));
+  // Du plus grand numéro au plus petit, jusqu'à la 248 (règle des retours, exploitation.md).
+  const R248 = "migration-248-effacer-personne.sql";
+  for (const f of retoursApres(migrations(W), R248, W)) await db.exec(fs.readFileSync(W + f, "utf8"));
   await db.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8"));
   const retour = await empreinte(db);
   // Le registre reste exprès : sans lui, une sauvegarde restaurée plus tard ferait revenir des personnes effacées.
   const hors = (k) => /effacements|fichiers_a_effacer/.test(k) || /storage\.objects/.test(k);
   const ecarts = [...new Set([...Object.keys(avant248), ...Object.keys(retour)])].filter((k) => !hors(k) && avant248[k] !== retour[k] && !/^données /.test(k));
   ok(!ecarts.length && (await q(db, "select to_regclass('effacements') r"))[0].r, `le retour rend le schéma d'avant, registre gardé${ecarts.length ? ` ; écarts : ${ecarts.slice(0, 8).join(", ")}` : ""}`);
-  for (const f of fs.readdirSync(W).filter((x) => /^migration-24[89]-/.test(x)).sort()) await db.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of migrations(W).slice(migrations(W).indexOf(R248))) await db.exec(fs.readFileSync(W + f, "utf8"));
   const encore = await empreinte(db);
   const e2 = Object.keys(apres).filter((k) => apres[k] !== encore[k] && !/^données /.test(k));
   ok(!e2.length, `rejouée après son retour, la migration redonne le même schéma${e2.length ? ` ; écarts : ${e2.slice(0, 8).join(", ")}` : ""}`);
@@ -350,11 +352,11 @@ console.log("== Mutations : chaque table retirée de l'effacement fait rougir le
   for (const t of tables) {
     // Les colonnes de texte libre d'abord : un nom ou un numéro exact part par un autre chemin.
     const colonnes = (await q(db, "select colonnes from carte_effacement() where nom_table = $1 order by rang desc", [t])).flatMap((x) => x.colonnes);
-    const c = jeu.cols[t].find((x) => colonnes.includes(x.n) && ["text", "jsonb", "text[]"].includes(x.ty));
-    await db.exec("begin; set local session_replication_role = replica;");
+        await db.exec("begin; set local session_replication_role = replica;");
     let pose = null;
     for (const col of colonnes) {
       const k = jeu.cols[t].find((x) => x.n === col);
+      if (!k) continue; // colonne d'une migration pas encore là
       const v = k.ty === "jsonb" ? (k.liste ? ["Zélie Quartefeuille"] : { x: "Zélie Quartefeuille" }) : k.ty === "text[]" ? null : "Zélie Quartefeuille";
       if (v === null) continue;
       await db.exec("savepoint p");

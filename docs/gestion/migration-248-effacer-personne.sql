@@ -75,7 +75,8 @@ begin
     ('partenaires_notifs_etat', 'user_id', 'partenaires_acces', 'user_id'), ('prix_site_publies', 'prestation_id', 'prestations', 'id'),
     ('rappels_depart_envois', 'dossier_id', 'dossiers', 'id'), ('rappels_h1_envois', 'reservation_id', 'reservations', 'id'),
     ('whatsapp_messages', 'conversation_id', 'whatsapp_conversations', 'id'), ('whatsapp_compte_entites', 'compte_id', 'whatsapp_comptes', 'id'),
-    ('whatsapp_propositions', 'conversation_id', 'whatsapp_conversations', 'id')
+    ('whatsapp_propositions', 'conversation_id', 'whatsapp_conversations', 'id'),
+    ('langues_avant_237', 'user_id', 'profils', 'user_id')
   ) v(enfant, col, mere, cible) where v.enfant = p_table;
   if found then
     return format('%s.%I in (select %s.%I from public.%I %s where %s)', p_alias, p.col, suivant, p.cible, p.mere, suivant, filtre_organisation(p.mere, suivant));
@@ -225,7 +226,7 @@ language sql immutable set search_path = public, pg_temp as $$
     -- Une facture émise ne se réécrit pas, celle d'un autre client non plus.
     (32, 'documents', array['contenu'], 'mots', 'x.type = ''devis'' and not x.contenu ? ''client_fige'''),
     (33, 'paiements', array['note'], 'mots', null),
-    (33, 'reservations_nets', array['commission_ecart_note', 'commission_corrigee_note'], 'mots', null),
+    (33, 'reservations_nets', array['commission_ecart_note', 'commission_corrigee_note', 'paye_note', 'paye_versements'], 'mots', null),
     (34, 'taches', array['titre', 'description'], 'mots', null),
     (35, 'pieces_jointes', array['nom'], 'mots', null),
     (36, 'imports', array['fichier'], 'mots', null),
@@ -357,11 +358,13 @@ declare
   org uuid := coalesce(p_org, mon_organisation());
 begin
   if org is null or not ((org = mon_organisation() and est_super_admin()) or est_plateforme()) then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  perform set_config('gestion.effacement', 'oui', true);
   insert into fichiers_a_effacer (organisation_id, seau, chemin)
     select org, o.bucket_id, o.name from storage.objects o
     where o.bucket_id = 'whatsapp' and split_part(o.name, '/', 1) = org::text
       and not exists (select 1 from whatsapp_conversations c where c.id::text = split_part(o.name, '/', 2))
     on conflict do nothing;
+  perform set_config('gestion.effacement', '', true);
   return (select coalesce(jsonb_agg(jsonb_build_object('seau', f.seau, 'chemin', f.chemin) order by f.essais, f.id), '[]'::jsonb)
     from (select * from fichiers_a_effacer where organisation_id = org order by essais, id limit 500) f);
 end
@@ -375,12 +378,14 @@ declare
 begin
   if org is null or not ((org = mon_organisation() and est_super_admin()) or est_plateforme()) then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   if jsonb_typeof(p_fichiers) is distinct from 'array' or jsonb_array_length(p_fichiers) > 1000 then raise exception 'Liste de fichiers invalide' using errcode = '22023'; end if;
+  perform set_config('gestion.effacement', 'oui', true);
   delete from fichiers_a_effacer f using jsonb_to_recordset(p_fichiers) as x(seau text, chemin text)
     where f.organisation_id = org and f.seau = x.seau and f.chemin = x.chemin
       and not exists (select 1 from storage.objects o where o.bucket_id = f.seau and o.name = f.chemin);
   get diagnostics n = row_count;
   update fichiers_a_effacer f set essais = f.essais + 1 from jsonb_to_recordset(p_fichiers) as x(seau text, chemin text)
     where f.organisation_id = org and f.seau = x.seau and f.chemin = x.chemin;
+  perform set_config('gestion.effacement', '', true);
   return jsonb_build_object('effaces', n, 'restent', (select count(*) from fichiers_a_effacer where organisation_id = org));
 end
 $$;
@@ -612,6 +617,8 @@ begin
       || case jsonb_typeof(c.liees -> 'taches') when 'array' then c.liees -> 'taches' else '[]'::jsonb end) y where c.table_name = 'dossiers' and (c.ligne ->> 'id')::uuid = any (dt)) z where x is not null);
   motif_ids := nullif(array_to_string(array(select x from unnest(liees) x where x ~ '^[0-9a-f-]{36}$'), '|'), '');
 
+  -- « gestion.effacement » : posée seulement par les fonctions de cette migration. Elle ouvre les demandes du site figées et le verrou de l'abonnement (migration
+  -- 251) : une agence en lecture seule doit pouvoir répondre à une personne qui demande son effacement.
   perform set_config('gestion.effacement', 'oui', true);
 
   -- Les fichiers, avant les lignes qui les nomment. Un chemin qui n'est pas celui du dossier n'est jamais suivi.
@@ -729,7 +736,6 @@ begin
       details = eff_details(j.details)
     where j.cible = any (liees) and (j.entite_id in (select id from entites where organisation_id = p_org) or j.organisation_id = p_org);
   get diagnostics n = row_count; remplace := remplace || jsonb_build_object('journal', coalesce((remplace ->> 'journal')::integer, 0) + n);
-  perform set_config('gestion.effacement', '', true);
 
   -- Le contrôle : tout relire. Ce qui reste est soit gardé pour une raison connue, soit signalé.
   for r in select k, v::integer v, (select raison from carte_gardee() g where g.nom_table = k) raison from jsonb_each_text(eff_balayer(p_org, motif)) x(k, v) loop
@@ -800,6 +806,7 @@ begin
     when sqlstate 'GE249' then return jsonb_build_object('refus', 'perime');
     when sqlstate 'GE250' then return b;
   end;
+  perform set_config('gestion.effacement', '', true);
   return (b - '_tels' - '_mails' - 'cibles' - 'distincts' - 'nom' - 'cherches') || jsonb_build_object('essai', false, 'recu', recu, 'fait_le', now());
 end
 $$;
@@ -857,6 +864,7 @@ begin
     update effacements set rejoue_le = now() where id = e.id;
     faits := faits + 1;
   end loop;
+  perform set_config('gestion.effacement', '', true);
   return jsonb_build_object('registre', vus, 'rejoues', faits, 'reste', reste, 'fichiers_en_attente', (select count(*) from fichiers_a_effacer));
 end
 $$;

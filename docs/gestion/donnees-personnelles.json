@@ -1393,5 +1393,81 @@
     "nuit_texte"
    ]
   }
+ },
+ "a_venir_lire": "Tables et colonnes de PR pas encore fusionnées. Une entrée ne compte que si la colonne existe dans le schéma : elle attend sa migration sans rien faire échouer. À ranger dans « tables » une fois la migration appliquée.",
+ "a_venir": {
+  "236 (PR 404)": {
+   "reservations_nets": {
+    "colonnes": {
+     "paye_note": "mots",
+     "paye_versements": "mots"
+    },
+    "neutres": [
+     "paye_moyen"
+    ]
+   }
+  },
+  "247 (PR 453)": {
+   "second_facteur_codes": {
+    "personnes": [
+     "employé"
+    ],
+    "rattachement": "user_id ; codes hachés, jamais remis",
+    "colonnes": {
+     "empreinte": "equipe"
+    },
+    "neutres": []
+   }
+  },
+  "250 à 253 (PR 452)": {
+   "abonnements_encaissements": {
+    "personnes": [
+     "employé"
+    ],
+    "rattachement": "cree_par",
+    "colonnes": {
+     "reference": "equipe",
+     "cree_par_nom": "equipe",
+     "annule_par_nom": "equipe",
+     "annule_motif": "equipe"
+    },
+    "neutres": [
+     "devise",
+     "moyen"
+    ]
+   },
+   "abonnements_historique": {
+    "personnes": [
+     "employé"
+    ],
+    "rattachement": "par",
+    "colonnes": {
+     "par_nom": "equipe",
+     "motif": "equipe"
+    },
+    "neutres": [
+     "genre",
+     "avant",
+     "apres",
+     "details"
+    ]
+   },
+   "abonnements_organisation": {
+    "personnes": [],
+    "colonnes": {},
+    "neutres": [
+     "formule",
+     "devise",
+     "periode",
+     "statut_avant"
+    ]
+   },
+   "profils": {
+    "colonnes": {},
+    "neutres": [
+     "acces"
+    ]
+   }
+  }
  }
 }

@@ -7,8 +7,9 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure, exporterOrganisation, copiePourLeClient, TABLES_JAMAIS_REMISES } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
+const { retoursApres, migrations } = await import(pathToFileURL(W + "verif-migrations.mjs"));
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
-const { q, base, copier, photo, PREFIXE, uid, O, semer, sous, viderFichiers, empreinte } = await preparer(PGlite, W);
+const { q, base, copier, effacerVraiment, photo, PREFIXE, uid, O, semer, sous, viderFichiers, empreinte } = await preparer(PGlite, W);
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); return c; };
 const appel = async (db, qui, sql, p = []) => { const r = await sous(db, qui, `select ${sql} b`, p); return r.ok ? r.rows[0].b : { erreur: r.err, code: r.code }; };
@@ -86,7 +87,8 @@ const depart = await copier(origine);
   ok(/ne se ferme pas/.test((await appel(depart, O.C.admin, "demander_fermeture('Agence C')")).erreur), "l'organisation éditrice ne se ferme pas");
   const f = await appel(depart, O.A.admin, "demander_fermeture(' agence a ')");
   const jours = (new Date(f.demande.effacable_le) - new Date(f.demande.demandee_le)) / 864e5;
-  ok(Math.abs(jours - 30) < 0.1 && (await appel(depart, O.A.admin, "fermeture_en_cours($1)", [O.A.org])) !== null && (await appel(depart, O.B.admin, "fermeture_en_cours($1)", [O.A.org])) === null, "la demande est datée, effaçable trente jours plus tard, invisible d'une autre agence");
+  ok(Math.abs(jours - 30) < 0.1 && (await appel(depart, O.A.admin, "fermeture_en_cours($1)", [O.A.org])) !== null && (await appel(depart, O.C.admin, "fermeture_en_cours($1)", [O.A.org])) !== null, "la demande est datée, effaçable trente jours plus tard, lue par l'agence et par l'éditeur");
+  for (const [nom, qui] of [["une autre agence", O.B.admin], ["un employé de l'agence", O.A.employe], ["un visiteur", null]]) ok((await appel(depart, qui, "fermeture_en_cours($1)", [O.A.org])).code === "42501", `fermeture_en_cours : refusée à ${nom}`);
   const encore = await appel(depart, O.A.admin2, "demander_fermeture('Agence A')");
   ok(encore.demande.effacable_le === f.demande.effacable_le, "une seconde demande ne repousse ni n'avance la date");
   ok((await q(depart, "select user_id from notifications where donnees->>'evenement' = 'fermeture'")).map((x) => x.user_id).sort().join() === [O.A.admin2, O.C.admin].sort().join(), "l'autre administratrice et l'éditeur sont prévenus");
@@ -140,6 +142,14 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   ok(!memes(avantRefus, await photo(db)).length && (await q(db, "select 1 from organisations")).length === 3, "et rien n'a bougé, les trois agences sont là");
   // Une clé de chaque agence au coffre : celle de A part avec elle, celle de B reste.
   await db.exec(`insert into vault.secrets (id, secret) values ('${uid("A", 9001)}', 'cle-a'), ('${uid("B", 9001)}', 'cle-b'); set session_replication_role = replica; update whatsapp_comptes set secret_id = '${uid("A", 9001)}' where organisation_id = '${O.A.org}'; update whatsapp_comptes set secret_id = '${uid("B", 9001)}' where organisation_id = '${O.B.org}'; set session_replication_role = origin;`);
+  // L'effacement relit lui-même la demande : annulée ou repoussée après l'aperçu, il refuse, quel que soit le statut de l'agence.
+  for (const [nom, sql, refus] of [["annulée", "annulee_le = now()", "sans_demande"], ["repoussée", "effacable_le = now() + interval '1 day'", "delai"]]) for (const st of ["actif", "suspendu"]) {
+    const t = await copier(db);
+    await t.exec(`set session_replication_role = replica; update fermetures_organisation set ${sql} where organisation_id = '${O.A.org}'; update organisations set statut = '${st}' where id = '${O.A.org}'; set session_replication_role = origin;`);
+    const p = await photo(t);
+    ok((await appel(t, O.C.admin, "effacer_organisation($1, $2, $3, $4)", [O.A.org, "Agence A", false, pret.jeton])).refus === refus && !memes(p, await photo(t)).length, `demande ${nom} après l'aperçu, agence « ${st} » : refusé, rien d'effacé`);
+    await t.close();
+  }
   const avantVrai = await photo(db);
   const sauvegarde = await db.dumpDataDir();
   const fait = await eff(O.C.admin, O.A.org, "agence a", false, pret.jeton);
@@ -186,14 +196,39 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   ok(/Effacement arrêté/.test(err) && !memes(pd, await photo(dure)).length, "une référence obligatoire venue d'une autre agence arrête tout, rien n'est effacé");
 }
 
+// Avec l'abonnement (migrations 250 à 253) : lecture seule et suspension n'empêchent ni de partir, ni d'exporter, ni d'effacer une personne qui le demande.
+if ((await q(origine, "select to_regprocedure('public.verrou_abonnement()') f"))[0].f) {
+  console.log("== Agence en lecture seule, agence suspendue ==");
+  for (const statut of ["lecture_seule", "suspendu"]) {
+    const db = await copier(origine);
+    await db.query("select organisation_transition($1, $2)", [O.A.org, statut]);
+    ok(/lecture seule/.test((await sous(db, O.A.admin, "insert into clients (entite_id, nom) values ($1, 'x')", [O.A.e1])).err || "") || statut === "suspendu", `${statut} : témoin, une écriture ordinaire est refusée`);
+    const dem = await appel(db, O.A.admin, "demander_fermeture('Agence A')");
+    ok(dem.demande?.effacable_le && (await appel(db, O.A.admin, "annuler_fermeture()")).demande === null, `${statut} : la fermeture se demande et s'annule${dem.erreur || ""}`);
+    const t = await appel(db, O.A.admin, "export_tables()");
+    const pages = await appel(db, O.A.admin, "export_page('clients')");
+    const lus = (await sous(db, O.A.admin, "select name from storage.objects", [], { operation: "storage.object.get_authenticated" })).rows.map((x) => x.name);
+    ok(t.tables?.length > 40 && pages.length === 2 && t.fichiers.filter((f) => !f.chemin.includes("oublie-")).every((f) => lus.includes(f.chemin)) && lus.every((x) => x.startsWith(PREFIXE.A)), `${statut} : l'export rend les tables et les fichiers de l'agence, ceux-là seulement`);
+  }
+  const db = await copier(origine);
+  await db.query("select organisation_transition($1, 'lecture_seule')", [O.A.org]);
+  const c = idDe("clients", "A", 0);
+  const b = await effacerVraiment(db, { clients: [c] });
+  ok(b.recu && !(await q(db, "select 1 from clients where id = $1", [c])).length, `lecture seule : une personne qui le demande est effacée${b.recu ? "" : ` : ${JSON.stringify(b)}`}`);
+  const v = b.recu ? await viderFichiers(db) : { n: 0, bilan: {} };
+  ok(v.n === 4 && v.bilan.restent === 0, `lecture seule : ses fichiers partent aussi (${v.n})`);
+  ok(/lecture seule/.test((await sous(db, O.A.admin, "insert into clients (entite_id, nom) values ($1, 'x')", [O.A.e1])).err || ""), "et le verrou reste fermé pour le reste");
+}
+
 console.log("== Retour arrière ==");
 {
   const db = await copier(origine);
   const avec = await empreinte(db);
-  await db.exec(fs.readFileSync(W + "retour-249-conservation-depart.sql", "utf8"));
+  const R249 = "migration-249-conservation-depart.sql", liste = migrations(W);
+  for (const f of [...retoursApres(liste, R249, W), "retour-249-conservation-depart.sql"]) await db.exec(fs.readFileSync(W + f, "utf8"));
   const sans = await empreinte(db);
   ok(!Object.keys(sans).some((k) => /conservation|fermeture|export_(tables|page)|effacer_organisation/.test(k)), "le retour retire tout ce que la 249 a posé");
-  await db.exec(fs.readFileSync(W + "migration-249-conservation-depart.sql", "utf8"));
+  for (const f of liste.slice(liste.indexOf(R249))) await db.exec(fs.readFileSync(W + f, "utf8"));
   const encore = await empreinte(db);
   ok(!Object.keys(avec).some((k) => avec[k] !== encore[k]), "rejouée, elle redonne le même schéma");
 }

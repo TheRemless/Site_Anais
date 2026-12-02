@@ -7,6 +7,8 @@
 export const TABLES_JAMAIS_REMISES = [
   "auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations",
   "public.banque_comptes_secrets", "public.effacements", "public.fichiers_a_effacer",
+  // Notes privées de l'éditeur (migrations 250 et 252).
+  "public.abonnements_historique", "public.abonnements_encaissements",
 ];
 
 // ---- CSV ouvert par un tableur (point-virgule, guillemets doublés, marque d'ordre des octets) ------------------------------------------------------------------

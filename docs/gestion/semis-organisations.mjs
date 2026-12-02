@@ -27,6 +27,14 @@ async function base() {
     if (f.startsWith("migration-248-")) avant248 = await empreinte(db);
     await db.exec(fs.readFileSync(W + f, "utf8"));
   }
+  // Les entrées « à venir » de la carte, pour les colonnes que les migrations du dossier ont apportées.
+  for (const tables of Object.values(CARTE.a_venir || {})) for (const [t, d] of Object.entries(tables)) {
+    const reelles = new Set((await q(db, "select column_name c from information_schema.columns where table_schema = 'public' and table_name = $1", [t])).map((x) => x.c));
+    if (!reelles.size) continue;
+    const ici = (CARTE.tables[t] ||= { personnes: d.personnes || [], rattachement: d.rattachement, colonnes: {}, neutres: [] });
+    for (const [c, x] of Object.entries(d.colonnes)) if (reelles.has(c)) ici.colonnes[c] ||= x;
+    for (const c of d.neutres) if (reelles.has(c) && !ici.neutres.includes(c)) ici.neutres.push(c);
+  }
   return { db, avant248, liste };
 }
 const copier = async (db) => new PGlite({ loadDataDir: await db.dumpDataDir() });

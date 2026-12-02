@@ -160,7 +160,8 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
 }
 
 // ---- La section d'Administration -------------------------------------------------------------------------------------------------------------------------------
-export function sectionDonnees() {
+// `suspendue` : l'écran d'une agence suspendue (views/abonnement.mjs) ne montre que l'export et la fermeture. Le reste répond par l'organisation ouverte, vide là-bas.
+export function sectionDonnees({ suspendue = false } = {}) {
   if (!estSuperAdmin() || !etat.store.conservationLire) return null;
   chargerFeuille();
   const bloc = (titre, aide = null) => {
@@ -172,7 +173,7 @@ export function sectionDonnees() {
   const registre = bloc(tr("Personnes effacées"), tr("Le registre garde la date et les comptes, sans nom ni coordonnées. Pour effacer une personne : sa fiche client, ou le menu de sa conversation WhatsApp."));
   const exporter = bloc(tr("Exporter toutes les données"), tr("Une archive à garder chez vous : chaque table en CSV pour un tableur et en JSON pour un autre logiciel, avec les fichiers joints. Elle se prépare dans votre navigateur."));
   const depart = bloc(tr("Fermer l'agence"));
-  const racine = h("section", { class: "dc" }, h("h2", null, tr("Données et conservation")), enAttente, durees.noeud, registre.noeud, exporter.noeud, depart.noeud);
+  const racine = h("section", { class: "dc" }, h("h2", null, tr("Données et conservation")), suspendue ? null : [enAttente, durees.noeud, registre.noeud], exporter.noeud, depart.noeud);
 
   const lire = (b, faire) => async () => {
     vider(b.corps).append(charger());
@@ -226,7 +227,7 @@ export function sectionDonnees() {
       )
     );
   };
-  lire(durees, async (corps) => dessinerDurees(corps, await etat.store.conservationLire()))();
+  if (!suspendue) lire(durees, async (corps) => dessinerDurees(corps, await etat.store.conservationLire()))();
 
   // ---- Registre et fichiers en attente
   const lireRegistre = lire(registre, async (corps) => {
@@ -250,7 +251,7 @@ export function sectionDonnees() {
         : h("p", { class: "aide" }, tr("Aucune pour l'instant."))
     );
   });
-  lireRegistre();
+  if (!suspendue) lireRegistre();
 
   // ---- Export
   const dessinerExport = () => {
