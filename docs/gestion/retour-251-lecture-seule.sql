@@ -14,6 +14,8 @@ begin
     ('whatsapp_peut_ecrire(uuid)', 'where c.id = p_conversation and whatsapp_ecrit(', 'where c.id = p_conversation and organisation_peut_ecrire(c.organisation_id) and whatsapp_ecrit('),
     ('quota_ia_reserver(uuid,text,uuid,numeric,text)', '  -- Le verrou : la ligne du quota de l''organisation', '  if not organisation_peut_ecrire(p_org) then return jsonb_build_object(''ok'', false, ''raison'', ''option_inactive'', ''option'', case when p_famille = ''banque'' then ''banque'' else ''assistant'' end, ''cause'', ''abonnement''); end if;
   -- Le verrou : la ligne du quota de l''organisation'),
+    ('whatsapp_nuit_motif(uuid,timestamptz)', 'if c.telephone is null then motif := ''sans_numero''; return; end if;', 'if c.telephone is null then motif := ''sans_numero''; return; end if;
+  if not organisation_peut_ecrire(c.organisation_id) then motif := ''abonnement''; return; end if;'),
     ('partenaire_acces_de(uuid)', 'and pr.actif and not pr.super_admin', 'and organisation_ouverte(pr.organisation_id) and pr.actif and not pr.super_admin'),
     ('site_de_l_origine(text)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and'),
     ('site_par_id(uuid)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and')

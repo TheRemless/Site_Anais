@@ -270,6 +270,8 @@ for (const [s, rangee] of [["lecture_seule", true], ["suspendu", false]]) {
   const n0 = (await un("select count(*)::int n from whatsapp_messages")).n;
   const r = await comme(null, "select whatsapp_ranger($1, '+351900000099', 'Visiteuse', $2) r", { params: [A.org, JSON.stringify({ telnyx_id: `m-${s}`, sens: "entrant", origine: "client", type: "texte", texte: "Bonjour", envoye_le: new Date().toISOString() })], role: "service_role", garder: true });
   ok(r.ok && (await un("select count(*)::int n from whatsapp_messages")).n === n0 + 1, `${s} : le message WhatsApp d'un client est rangé${r.ok ? "" : " ; " + r.err}`);
+  const nuit = async (o) => (await un("select motif from whatsapp_nuit_motif($1, now())", [o.conv])).motif;
+  ok((await nuit(A)) === "abonnement" && (await nuit(B)) !== "abonnement", `${s} : le message automatique de nuit ne part plus chez A, rien ne change chez B`);
   const site = (await comme(null, "select * from site_de_l_origine('https://alize.test')", { role: "service_role" })).r;
   ok(site.length === (rangee ? 1 : 0), `${s} : le formulaire du site de l'agence ${rangee ? "répond" : "est fermé"}`);
   ok((await comme(null, "select * from site_de_l_origine('https://bora.test')", { role: "service_role" })).r.length === 1, `${s} : celui de l'autre agence répond (témoin)`);

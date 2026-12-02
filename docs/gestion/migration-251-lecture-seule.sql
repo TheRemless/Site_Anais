@@ -9,6 +9,7 @@
 -- Les tâches planifiées et la clé de service (auth.uid() vide) passent : un message WhatsApp reçu ou une demande du site est toujours rangé.
 -- Ce qu'elles ne doivent plus faire pour l'agence est fermé aux fonctions qu'elles interrogent avant d'agir :
 --   * whatsapp_peut_ecrire : envoyer un message, un voucher, une pièce, préparer une réponse (whatsapp-envoi, whatsapp-preparer, agent) ;
+--   * whatsapp_nuit_motif : le message automatique de nuit ;
 --   * quota_ia_reserver : tout appel à l'IA (agent, assistant, whatsapp, banque).
 --
 -- Suspendu (suspendu, ferme) : mon_organisation() ne rend plus rien. Elle est appelée à chaque ligne par les politiques d'avant la 245 : une
@@ -25,7 +26,7 @@ do $$
 begin
   if to_regprocedure('public.organisation_transition(uuid,text,text,boolean)') is null then raise exception 'migration 251 : jouer d''abord la 250'; end if;
   if to_regprocedure('public.quota_ia_reserver(uuid,text,uuid,numeric,text)') is null or to_regprocedure('public.whatsapp_peut_ecrire(uuid)') is null
-     or to_regprocedure('public.partenaire_acces_de(uuid)') is null or to_regprocedure('public.site_par_id(uuid)') is null then
+     or to_regprocedure('public.partenaire_acces_de(uuid)') is null or to_regprocedure('public.whatsapp_nuit_motif(uuid,timestamptz)') is null or to_regprocedure('public.site_par_id(uuid)') is null then
     raise exception 'migration 251 : jouer d''abord les migrations 125, 146, 159 et 231';
   end if;
 end
@@ -154,6 +155,8 @@ begin
     ('whatsapp_peut_ecrire(uuid)', 'where c.id = p_conversation and whatsapp_ecrit(', 'where c.id = p_conversation and organisation_peut_ecrire(c.organisation_id) and whatsapp_ecrit('),
     ('quota_ia_reserver(uuid,text,uuid,numeric,text)', '  -- Le verrou : la ligne du quota de l''organisation', '  if not organisation_peut_ecrire(p_org) then return jsonb_build_object(''ok'', false, ''raison'', ''option_inactive'', ''option'', case when p_famille = ''banque'' then ''banque'' else ''assistant'' end, ''cause'', ''abonnement''); end if;
   -- Le verrou : la ligne du quota de l''organisation'),
+    ('whatsapp_nuit_motif(uuid,timestamptz)', 'if c.telephone is null then motif := ''sans_numero''; return; end if;', 'if c.telephone is null then motif := ''sans_numero''; return; end if;
+  if not organisation_peut_ecrire(c.organisation_id) then motif := ''abonnement''; return; end if;'),
     ('partenaire_acces_de(uuid)', 'and pr.actif and not pr.super_admin', 'and organisation_ouverte(pr.organisation_id) and pr.actif and not pr.super_admin'),
     ('site_de_l_origine(text)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and'),
     ('site_par_id(uuid)', 'where s.actif and', 'where organisation_ouverte(s.organisation_id) and s.actif and')

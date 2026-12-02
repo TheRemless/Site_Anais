@@ -75,7 +75,7 @@
   .agences-table td.agences-nom a { display: inline-flex; align-items: center; min-height: var(--cible); font-size: var(--texte-m); }
   .agences-table td.sans { display: none; }
   .agences .entete-actions { width: 100%; }
-  .agences .entete-actions > * { flex: 1 1 0; text-align: center; }
+  .agences .entete-actions > * { flex: 1 1 auto; padding: 0 12px; text-align: center; white-space: nowrap; }
   .agences .onglets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .agences .onglets button { flex: none; padding: 0 8px; }
   .agences-alertes ul { text-align: right; }
