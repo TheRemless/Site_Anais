@@ -28,7 +28,7 @@ cd ~/gestion-mise-en-ligne && npm ci && node scripts/mettre-en-ligne.mjs identif
 
 ## L'accord du propriétaire (prêt, éteint)
 
-**Aujourd'hui, rien n'empêche une session de se répondre à elle-même** : les phrases évitent une erreur, pas un agent qui pilote un terminal. Une session ne lance `--jouer --cible production` que sur le oui de Jérémy pour ce commit.
+**Aujourd'hui, rien n'empêche une session de se répondre à elle-même** : les phrases évitent une erreur, pas un agent qui pilote un terminal. Une session ne lance `--jouer --cible production` que sur le oui de Jérémy pour ce commit. La commande exige la tête d'une PR ouverte vers master, ou master, avec une CI verte. Elle ne peut pas vérifier que Jérémy l'a relue : GitHub ne laisse pas approuver sa propre PR, et les sessions emploient son compte.
 
 Le choix de Jérémy tient en une ligne de `docs/gestion/mise-en-ligne-reglages.json`, lue sur master :
 

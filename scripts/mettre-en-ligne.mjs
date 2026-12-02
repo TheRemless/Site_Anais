@@ -348,6 +348,15 @@ function verrouDuPoste(chemin, dire) {
 
 // « Validé » : le commit est poussé, et chaque contrôle de la CI sur CE commit est vert, le job « test » compris.
 function exigerCiVerte(commit, dire) {
+  // Une tête que personne n'a sous les yeux n'est pas relue : la pointe d'une PR ouverte vers master, ou master lui-même (R444-34). GitHub ne laisse pas
+  // approuver sa propre PR, et les sessions emploient le compte de Jérémy : seul l'accord par empreinte prouverait que c'est lui.
+  if (execFileSync("git", ["rev-parse", "origin/master"], { encoding: "utf8" }).trim() !== commit) {
+    const p = spawnSync("gh", ["api", `repos/{owner}/{repo}/commits/${commit}/pulls`, "--jq", "[.[] | {numero: .number, titre: .title, etat: .state, tete: .head.sha, base: .base.ref}]"], { encoding: "utf8", timeout: 60_000 });
+    if (p.error || p.status !== 0) arreter(`PR de ${commit.slice(0, 8)} illisibles : ${(p.stderr || (p.error && p.error.message) || "").trim().slice(0, 200)}`);
+    const pr = JSON.parse(p.stdout || "[]").find((x) => x.etat === "open" && x.tete === commit && x.base === "master");
+    if (!pr) arreter(`${commit.slice(0, 8)} n'est ni master ni la tête d'une PR ouverte vers master : ce n'est pas une tête relue`);
+    dire(`PR      ${pr.numero}, ${pr.titre}`);
+  }
   const r = spawnSync(process.env.GH_BIN || "gh", ["api", `repos/{owner}/{repo}/commits/${commit}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {nom: .name, fini: (.status == \"completed\"), issue: .conclusion}]"], { encoding: "utf8", timeout: 60_000 });
   if (r.error || r.status !== 0) arreter(`CI de ${commit.slice(0, 8)} illisible : commit pas poussé, ou gh indisponible (${(r.stderr || (r.error && r.error.message) || "").trim().slice(0, 200)})`);
   const liste = JSON.parse(r.stdout || "[]");
