@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dependances, fonctions } from "./deployer-gestion-dependances.mjs";
+import { NOM_FONCTION, dependances, fonctions } from "./deployer-gestion-dependances.mjs";
 
 const CONFIG = "supabase/config.toml";
 const git = (racine, ...args) => execFileSync("git", args, { cwd: racine, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
@@ -77,7 +77,8 @@ export function aRedeployer(racine, reference, arrivee = "HEAD") {
 }
 
 export const MARQUE = "<!-- fonctions-a-redeployer -->";
-const court = (x) => x.replace(/^supabase\/functions\//, "");
+// Un chemin vient de la PR : hors de ces caractères il n'est pas recopié dans le commentaire.
+const court = (x) => (/^[\w./-]+$/.test(x) ? x.replace(/^supabase\/functions\//, "") : "(nom de fichier inhabituel, voir la PR)");
 
 export function enMarkdown(liste, { reference, arrivee }) {
   const tete = `${MARQUE}\n### Fonctions à redéployer\n\n`;
@@ -89,7 +90,9 @@ export function enMarkdown(liste, { reference, arrivee }) {
     const noms = x.fichiers.map((f) => `\`${court(f.fichier)}\`${f.etat === "modifié" ? "" : ` (${f.etat})`}`);
     return `| \`${x.fonction}\` | ${noms.length > 8 ? `${noms.slice(0, 8).join(", ")} et ${noms.length - 8} autre(s)` : noms.join(", ")} |`;
   };
-  const noms = liste.filter((x) => x.etat !== "retiree").map((x) => x.fonction);
+  const refus = liste.filter((x) => !NOM_FONCTION.test(x.fonction));
+  if (refus.length) throw new Error(`nom de fonction refusé : ${JSON.stringify(refus[0].fonction)}`);
+  const noms = liste.filter((x) => x.etat !== "retiree").map((x) => `'${x.fonction}'`);
   return `${tete}| Fonction | Ce qui a changé dans ce qu'elle embarque |\n|---|---|\n${liste.map(ligne).join("\n")}${noms.length ? `\n\n\`\`\`bash\nscripts/deployer-gestion.sh ${noms.join(" ")}\n\`\`\`` : ""}${pied}`;
 }
 

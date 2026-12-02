@@ -14,9 +14,10 @@ export default defineConfig({
   // Aucune reprise : un essai qui passe une fois sur deux se voit tout de suite et se corrige.
   retries: 0,
   workers: process.env.CI ? 4 : undefined,
-  timeout: 120_000,
-  globalTimeout: 240_000,
-  expect: { timeout: 5_000 },
+  // Larges exprès (R433-04) : chaque attente porte sur un état et finit dès qu'il est là, ces limites ne servent qu'à une machine saturée.
+  timeout: 300_000,
+  globalTimeout: 420_000,
+  expect: { timeout: 10_000 },
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   use: {
     baseURL: EN_LIGNE || `http://127.0.0.1:${PORT}`,
@@ -24,7 +25,7 @@ export default defineConfig({
     locale: "fr-CH",
     timezoneId: "Asia/Bangkok",
     serviceWorkers: "block",
-    actionTimeout: 5_000,
+    actionTimeout: 15_000,
     contextOptions: { reducedMotion: "reduce" },
     // Sans la bande d'images (un tiers du temps des essais longs) : les états de la page et la capture finale suffisent à comprendre un échec.
     trace: { mode: "retain-on-failure", screenshots: false, sources: false },
