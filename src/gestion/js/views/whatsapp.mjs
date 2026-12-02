@@ -401,8 +401,7 @@ function menuConversation(c, bouton = null) {
       rangeable(c) ? item(tr("Marquer comme non lue"), () => marquerConversation(c, "non_lu", true)) : null,
       rangeable(c) ? item(estEpinglee(c) ? tr("Désépingler") : tr("Épingler en haut de la liste"), () => marquerConversation(c, "epingler", !estEpinglee(c))) : null,
       rangeable(c) ? item(estArchivee(c) ? tr("Sortir des archives") : tr("Archiver"), () => marquerConversation(c, "archiver", !estArchivee(c))) : null,
-      wa ? h("a", { class: "bouton secondaire", href: wa, target: "_blank", rel: "noopener", onclick: () => fermer() }, icone("whatsapp", 18), tr("Ouvrir dans WhatsApp")) : null,
-      etat.moi && etat.moi.super_admin ? item(tr("Effacer cette personne…"), async () => (await import("./donnees-conservation.mjs")).ouvrirEffacement({ conversation: c })) : null
+      wa ? h("a", { class: "bouton secondaire", href: wa, target: "_blank", rel: "noopener", onclick: () => fermer() }, icone("whatsapp", 18), tr("Ouvrir dans WhatsApp")) : null
     ),
     { feuille: true, protege: false }
   );
