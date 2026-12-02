@@ -4798,3 +4798,4 @@ import { EN_QUOTA } from "./i18n-en-quota.mjs"; for (const [k, v] of Object.entr
 import { EN_BANQUE } from "./i18n-en-banque.mjs"; for (const [k, v] of Object.entries(EN_BANQUE)) if (!(k in EN)) EN[k] = v; // module Banque (migrations 200 à 206)
 import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.entries(EN_RELEVES)) if (!(k in EN)) EN[k] = v; // relevés par partenaire (migration 207)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
+import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)

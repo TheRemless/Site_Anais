@@ -8,7 +8,7 @@ import { h, vider, toast, modal, confirmer, champ, saisie, erreurChamp, focusPre
 import { formatDate, formatMontant } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
-import { vide, apercuA4 } from "./commun.mjs";
+import { vide, apercuA4, introuvable } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { feuilleSalaire } from "../salaires-document.mjs";
 import { fabriquerPdfSalaire } from "./salaires-pdf.mjs";
@@ -141,7 +141,7 @@ function ecranSalaries({ employes, fiches }) {
 function ecranSalarie({ employes, fiches, ent }, id) {
   const nouveau = id === "nouveau";
   const e = nouveau ? { nom: "", actif: true, date_entree: null } : employes.find((x) => x.id === id);
-  if (!e) return vide(tr("Salarié introuvable"), tr("Cette fiche n'existe pas dans cette entreprise."), h("a", { class: "bouton secondaire", href: "#/salaires/salaries" }, tr("Retour aux salariés")));
+  if (!e) return introuvable(tr("Salarié introuvable"), tr("Cette fiche n'existe pas dans cette entreprise."), h("a", { class: "bouton secondaire", href: "#/salaires/salaries" }, tr("Retour aux salariés")));
   const gere = peut("salaires.gerer");
   const c = {};
   const texte = (cle, libelle, { multi = false, aide, sens = "texte", type = "text" } = {}) => {
@@ -357,7 +357,7 @@ function ecranNouvelle({ employes, fiches, ent }, params) {
 // ---- Une fiche émise ----------------------------------------------------------------------------------------------
 function ecranFiche({ fiches }, id) {
   const f = fiches.find((x) => x.id === id);
-  if (!f) return vide(tr("Fiche introuvable"), tr("Cette fiche n'existe pas dans cette entreprise."), h("a", { class: "bouton secondaire", href: "#/salaires" }, tr("Retour aux fiches")));
+  if (!f) return introuvable(tr("Fiche introuvable"), tr("Cette fiche n'existe pas dans cette entreprise."), h("a", { class: "bouton secondaire", href: "#/salaires" }, tr("Retour aux fiches")));
   const complete = avecRemplacee(f, fiches);
   const annulee = f.statut === "annulee";
   const remplacante = fiches.find((x) => x.remplace_id === f.id && x.statut === "emise");

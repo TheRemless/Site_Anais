@@ -1,7 +1,7 @@
 import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
-import { pastille, vide, listeAdaptative, barreFiltres } from "./commun.mjs";
+import { pastille, vide, listeAdaptative, barreFiltres, introuvable } from "./commun.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { correspond } from "../mobile-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -238,7 +238,7 @@ export function listeClients() {
 
 export function ficheClient(id) {
   const client = clientParId(id);
-  if (!client) return vide(tr("Client introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/clients" }, tr("Retour aux clients")));
+  if (!client) return introuvable(tr("Client introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/clients" }, tr("Retour aux clients")));
   // Client d'une autre entreprise dont la personne ne voit que le nom (sur un dossier d'ici) : sa fiche n'est pas ouverte ici.
   if (client.nom_seul) return vide(nomClient(client), tr("Ce client a sa fiche dans une autre entreprise. Son nom figure sur vos dossiers et vos vouchers ; ses coordonnées sont réservées à l'administration."), h("a", { class: "bouton secondaire", href: "#/clients" }, tr("Retour aux clients")));
   const etrangere = clientEtranger(client);

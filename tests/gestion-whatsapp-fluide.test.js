@@ -300,7 +300,8 @@ test("routeur : naviguer et actualiser seulement si l'écran monté les définit
   assert.match(aff, /pris = monte\.naviguer\(hash\) === true;/);
   assert.match(aff, /if \(pris\) \{\n      \/\/ [^\n]+\n      \+\+rendu;\n      return void finirAffichage\(principal, monte, cleRoute, hash\);/);
   // Rendu complet inchangé pour tous : squelette, remplacement, route notée, puis la même fin d'affichage qu'avant.
-  assert.match(aff, /const attente = hash !== derniereVue \? setTimeout\(\(\) => moi === rendu && principal\.replaceChildren\(squelette\(4\)\), 150\) : null;/);
+  // Squelette temporisé par les jetons (lot Coque, MV-06) : même condition, même garde de rendu, durées lues dans la feuille.
+  assert.match(aff, /const attente = hash !== derniereVue \? setTimeout\(\(\) => moi === rendu && \(principal\.replaceChildren\(squelette\(4\)\), \(montreA = performance\.now\(\)\)\), delai\) : null;/);
   assert.match(aff, /  principal\.replaceChildren\(noeud\);\n[^\n]+\n  if \(noeud\.dataset\) noeud\.dataset\.route = cleRoute;/);
   const fin = app.slice(app.indexOf("function finirAffichage("), app.indexOf("// Badges du menu"));
   for (const x of ["nouvelEcran();", "document.title =", "restaurerDefilement(hash);", 'if (typeof noeud.apresInsertion === "function") noeud.apresInsertion();', "indicesDefilement(principal);", "derniereVue = hash;", "majBadges();"]) assert.ok(fin.includes(x), x);
