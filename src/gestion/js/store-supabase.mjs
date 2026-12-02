@@ -159,7 +159,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     if (error) throw new Error(error.message);
     return `${t}:${count}|${t}@`;
   }
-  const empreinteCatalogue = async () => (await Promise.all(CATALOGUE.map(empreinteTable))).join("|");
+  async function empreinteCatalogue() {
+    const parties = await Promise.all(CATALOGUE.map(empreinteTable));
+    return parties.join("|");
+  }
   let empreinte = null;
   let catalogueLuA = 0;
   let catalogueAChange = true;
