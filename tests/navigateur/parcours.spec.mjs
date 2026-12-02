@@ -1,0 +1,152 @@
+// Dix gestes de tous les jours, de bout en bout, sur téléphone et sur ordinateur, en français et en anglais.
+import { test, expect, ORDINATEUR, TELEPHONE } from "./aides.mjs";
+
+const CLIENT = "Zoé Essai";
+
+// Dans un formulaire « Nouveau dossier » : un client qui n'existe pas encore.
+async function nouveauClient(gestion, page, libelle) {
+  const champ = page.getByRole("combobox", { name: gestion.t(libelle), exact: true });
+  await champ.fill(CLIENT);
+  await page.getByRole("option", { name: CLIENT }).click();
+  await expect(page.getByLabel(gestion.t("Prénom"), { exact: true })).toHaveValue("Zoé");
+}
+// Un dossier d'excursion avec un service daté ; rend son adresse.
+async function dossierAvecService(gestion, page) {
+  await gestion.entreprise("Excursions démo");
+  await gestion.aller("#/dossiers/nouveau");
+  await nouveauClient(gestion, page, "Client");
+  await gestion.bouton("Ajouter un service").click();
+  await gestion.dialogue().getByRole("button", { name: /^Discover Scuba Diving/ }).click();
+  await gestion.bouton("Ajouter", gestion.dialogue()).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByLabel(gestion.t("Date du service"), { exact: true }).fill("2026-12-05");
+  await page.getByLabel(gestion.t("Heure de pickup"), { exact: true }).fill("08:30");
+  await gestion.neuf(() => gestion.bouton("Créer la facture").click());
+  await expect(page).toHaveURL(/#\/dossier\/[\w-]+$/);
+  return gestion.hash();
+}
+
+for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEPHONE, "fr"], [TELEPHONE, "en"]]) {
+  test.describe(`${viewport.width} px, ${langue}`, () => {
+    test.use({ viewport, langue });
+
+    const mobile = viewport === TELEPHONE;
+
+    test.beforeEach(async ({ gestion, page }) => {
+      await gestion.demo();
+      await expect(page.locator("html")).toHaveAttribute("lang", langue);
+    });
+    test.afterEach(({ gestion }) => gestion.sain());
+
+    test("créer un dossier", async ({ gestion, page }) => {
+      await gestion.entreprise("Agence démo");
+      await gestion.aller("#/dossiers");
+      // Le lien en haut de la liste sur ordinateur, le « + » flottant sur téléphone.
+      if (mobile) await page.locator(".bouton-plus").click();
+      await gestion.neuf(() => (mobile ? gestion.dialogue().getByRole("button", { name: gestion.t("Nouveau dossier") }) : page.locator("a[href='#/dossiers/nouveau']:visible").first()).click());
+      await nouveauClient(gestion, page, "Rechercher ou créer un client");
+      await gestion.neuf(() => gestion.bouton("Créer le dossier").click());
+      await gestion.aller("#/dossiers");
+      await expect(page.getByRole("link", { name: CLIENT }).first()).toBeVisible();
+    });
+
+    test("ajouter un service et obtenir la facture", async ({ gestion, page }) => {
+      const adresse = await dossierAvecService(gestion, page);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(CLIENT);
+      const d = await gestion.donnees();
+      const id = adresse.split("/")[2];
+      expect(d.reservations.filter((r) => r.dossier_id === id && r.date_service === "2026-12-05")).toHaveLength(1);
+      expect(d.documents.filter((x) => x.dossier_id === id && x.type === "facture")).toHaveLength(1);
+    });
+
+    test("un devis puis sa facture", async ({ gestion, page }) => {
+      await gestion.entreprise("Agence démo");
+      await gestion.aller("#/dossiers/nouveau");
+      await nouveauClient(gestion, page, "Rechercher ou créer un client");
+      await gestion.neuf(() => gestion.bouton("Créer le dossier").click());
+      await expect(page).toHaveURL(/#\/doc\//);
+      await gestion.bouton("Ajouter une ligne").click();
+      await page.getByLabel(gestion.t("Libellé"), { exact: true }).fill("Circuit d'essai");
+      await page.locator("main input[type=number]:visible").first().fill("1250");
+      await expect(page.getByText("Circuit d'essai").first()).toBeAttached();
+      await gestion.neuf(() => page.getByRole("link", { name: `← ${CLIENT}` }).click());
+      await gestion.neuf(() => gestion.bouton("Créer la facture").first().click());
+      await expect(page).toHaveURL(/#\/doc\//);
+      await expect(page.getByLabel(gestion.t("Libellé"), { exact: true })).toHaveValue("Circuit d'essai");
+      // L'agence de démo n'a pas de conditions propres aux factures : l'outil le signale, et l'essai vérifie qu'il le fait.
+      const avis = gestion.t("Aucune variante de conditions pour les factures dans les réglages : la facture garde celle du devis. Vérifiez la phrase avant l'envoi.");
+      await expect(page.locator("#toasts")).toContainText(avis);
+      gestion.admis.push(avis);
+      const d = await gestion.donnees();
+      const dossier = d.documents.find((x) => x.id === page.url().split("/doc/")[1]).dossier_id;
+      expect(d.documents.filter((x) => x.dossier_id === dossier).map((x) => x.type).sort()).toEqual(["devis", "facture"]);
+    });
+
+    test("ouvrir un voucher", async ({ gestion, page }) => {
+      await dossierAvecService(gestion, page);
+      await gestion.bouton("Envoyer le voucher").first().click();
+      await expect(gestion.dialogue()).toBeVisible();
+      await expect(gestion.dialogue().locator(".voucher, canvas, img, iframe").first()).toBeVisible();
+    });
+
+    test("cocher une tâche", async ({ gestion, page }) => {
+      await gestion.entreprise("Agence démo");
+      await gestion.aller("#/taches");
+      const avant = (await gestion.donnees()).taches.filter((t) => t.fait).length;
+      await page.locator("main li input[type=checkbox]").first().click();
+      await expect.poll(async () => (await gestion.donnees()).taches.filter((t) => t.fait).length).toBe(avant + 1);
+    });
+
+    test("ouvrir une conversation WhatsApp et préparer une réponse", async ({ gestion, page }) => {
+      await gestion.entreprise("Excursions démo");
+      await gestion.aller("#/whatsapp");
+      await page.locator("a.wa-conv:visible", { hasText: "Lea Moreau" }).first().click();
+      await gestion.bouton("Préparer une réponse").click();
+      await expect(page.getByLabel(gestion.t("Réponse préparée"), { exact: true })).toHaveValue(/\S{2,}/);
+    });
+
+    test("poser une question à l'Assistant de démo", async ({ gestion, page }) => {
+      await gestion.entreprise("Excursions démo");
+      await gestion.aller("#/agent");
+      if (mobile) await gestion.bouton("Nouvelle").click();
+      await page.getByRole("textbox", { name: gestion.t("Message à l'assistant"), exact: true }).fill("Une sortie en longtail samedi ?");
+      await gestion.bouton("Envoyer").click();
+      await expect(gestion.bouton("Copier la réponse").first()).toBeVisible({ timeout: 10_000 });
+      await expect(page).toHaveURL(/#\/agent\/[\w-]+$/);
+    });
+
+    test("importer un petit tableur", async ({ gestion, page }) => {
+      await gestion.entreprise("Excursions démo");
+      await gestion.aller("#/import");
+      await page.locator("main input[type=file]").setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from("Prénom;Nom;E-mail;Téléphone\nAda;Exemple;ada@example.com;+41790000001\nBen;Exemple;ben@example.com;+41790000002\n") });
+      await gestion.bouton("Voir l'aperçu").click();
+      await page.locator("main button.principal:visible").last().click();
+      await expect(page.getByRole("heading", { name: gestion.t("Import terminé"), exact: true })).toBeVisible();
+      expect((await gestion.donnees()).clients.filter((c) => c.nom === "Exemple").map((c) => c.prenom).sort()).toEqual(["Ada", "Ben"]);
+    });
+
+    test("inviter une personne", async ({ gestion, page }) => {
+      await gestion.entreprise("Excursions démo");
+      await gestion.aller("#/admin");
+      if (mobile) await gestion.bouton("Utilisateurs").click();
+      await gestion.bouton("Inviter une personne").click();
+      await gestion.dialogue().getByLabel(gestion.t("Adresse e-mail"), { exact: true }).fill("ada@example.com");
+      await gestion.dialogue().getByLabel(gestion.t("Nom affiché"), { exact: true }).fill("Ada Exemple");
+      await gestion.bouton("Créer le compte et le lien", gestion.dialogue()).click();
+      await expect(page.getByRole("dialog", { name: gestion.t("Compte créé") })).toBeVisible();
+      expect((await gestion.donnees()).profils.some((p) => p.email === "ada@example.com")).toBe(true);
+    });
+
+    test("payer un partenaire", async ({ gestion, page }) => {
+      await gestion.entreprise("Excursions démo");
+      await gestion.aller("#/du");
+      const payer = gestion.bouton("Marquer payé");
+      const avant = await payer.count();
+      await payer.first().click();
+      await gestion.bouton("Marquer payé", gestion.dialogue()).click();
+      await expect(page.locator("#toasts")).toContainText(gestion.t("Paiement noté."));
+      await expect(payer).toHaveCount(avant - 1);
+    });
+  });
+}
