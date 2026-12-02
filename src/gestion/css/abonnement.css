@@ -50,7 +50,7 @@
 .agences-nom a { font-weight: 700; }
 .agences-valeur { font-variant-numeric: lining-nums tabular-nums; }
 .agences-numero .agences-valeur { white-space: nowrap; }
-.agences-tri { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.agences-tri { display: inline-flex; align-items: center; gap: 4px; min-height: var(--cible); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .agences .sous a { display: inline-flex; align-items: center; min-height: var(--cible); }
 .agences-fleche { min-width: 1em; }
 .agences-alertes ul { margin: 0; padding: 0; list-style: none; color: #8a5200; font-size: var(--texte-s); }
