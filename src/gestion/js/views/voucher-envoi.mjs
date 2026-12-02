@@ -20,7 +20,7 @@ import { textesVoucher, LANGUES_VOUCHER } from "../textes-voucher.mjs";
 import { origineLangue, nomLangue } from "../voucher-langue-calc.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { moyen, partageFichiers, partager, enregistrer, copierTexte, copierImage, raccourci, zoneEnvoi } from "./partage.mjs";
-import { tr, N_ } from "../i18n.mjs";
+import { tr, N_, langueActive } from "../i18n.mjs";
 import { conversationPourVoucher, boutonVoucherWhatsApp } from "./voucher-whatsapp.mjs";
 import { envoiDirectOuvert } from "../whatsapp-voucher-calc.mjs";
 import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";
@@ -68,10 +68,9 @@ let adresseApercu = null;
 // message de l'entreprise écrit dans cette langue (écran Messages), sinon le modèle de la table de textes de la langue.
 export function gabaritVoucherLangue(stockes, defauts, langue, t, booking) {
   if (langue === "en") return gabaritConfirmationVoucher(stockes, defauts);
-  for (const cle of ["voucher", "confirmation"]) {
-    const choisi = gabaritsPropose(stockes, [], { pour: "client", langue, cle }).choisi;
-    if (choisi && choisi.corps) return choisi.corps;
-  }
+  // Le message « voucher » de l'entreprise dans cette langue, jamais sa « confirmation » (qui ne parle pas du voucher en pièce jointe).
+  const propre = gabaritsPropose(stockes, [], { pour: "client", langue, cle: "voucher" }).choisi;
+  if (propre && propre.corps) return propre.corps;
   return t(booking ? "message_booking" : "message_voucher");
 }
 // Le nom du fichier image (« Voucher INV-2026-001-1 - Jane.png », « Confirmation de réservation … »), dans la langue du voucher.
@@ -98,8 +97,10 @@ export function replisLangue(x, langue) {
   const out = [];
   const p = x.prestation || null;
   const catalogue = contexteOrg().langue;
-  if (p && catalogue !== langue && !((p.details || {})[`libelle_${langue}`])) out.push(tr("La prestation « {nom} » n'a pas de libellé en {langue} : le voucher l'imprime dans la langue du catalogue.", { nom: p.libelle, langue: tr(nomLangue(langue)).toLowerCase() }));
-  if (p && catalogue !== langue && p.details && (p.details.parc || p.details.horaires || p.details.duree || p.details.bateau)) out.push(tr("Frais de parc, horaires, durée et bateau viennent du catalogue, écrit en {langue} : ils s'impriment tels quels.", { langue: tr(nomLangue(catalogue)).toLowerCase() }));
+  // Le nom de la langue au milieu d'une phrase : en minuscules en français (« en anglais »), tel quel en anglais (« in English »).
+  const dite = (code) => (langueActive() === "fr" ? tr(nomLangue(code)).toLowerCase() : tr(nomLangue(code)));
+  if (p && catalogue !== langue && !((p.details || {})[`libelle_${langue}`])) out.push(tr("La prestation « {nom} » n'a pas de libellé en {langue} : le voucher l'imprime dans la langue du catalogue.", { nom: p.libelle, langue: dite(langue) }));
+  if (p && catalogue !== langue && p.details && (p.details.parc || p.details.horaires || p.details.duree || p.details.bateau)) out.push(tr("Frais de parc, horaires, durée et bateau viennent du catalogue, écrit en {langue} : ils s'impriment tels quels.", { langue: dite(catalogue) }));
   const fiche = partenaireDe(x.reservation.partenaire_id);
   if (x.type === "billet" && fiche && ((fiche.regles || {}).checkin_voucher || fiche.checkin_passeport) && !((fiche.regles || {})[`checkin_voucher_${langue}`] || fiche[`checkin_passeport_${langue}`])) out.push(tr("La consigne de check-in de {nom} n'est écrite qu'en anglais : le voucher imprime la consigne générale.", { nom: fiche.nom }));
   return out;
