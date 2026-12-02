@@ -206,6 +206,70 @@ console.log("== E. Rôle « tous droits » ==");
   await vider();
   await connecte(A.a1, "insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [A.a2, A.ent, A.tous]);
   ok((await alertes()).length === 0, "témoin : une personne qui administre déjà l'organisation n'y gagne rien, aucune alerte");
+  await vider();
+  await connecte(A.a1, "delete from membres where user_id = $1 and entite_id = $2", [A.a2, A.ent]);
+  ok((await alertes()).length === 0, "témoin : ni n'y perd rien");
+
+}
+
+console.log("== F. Droits sensibles ==");
+{
+  const sens = (await un("select permissions_sensibles(false) p, permissions_sensibles(true) r, toutes_permissions() t"));
+  ok(sens.r.every((x) => sens.t.includes(x)) && sens.p.every((x) => sens.r.includes(x)), "la liste ne nomme que des droits du catalogue");
+  const role = async (nom, perms) => (await un("insert into roles (entite_id, nom, description, portee, permissions, systeme) values ($1, $2, '', 'toute', $3, false) returning id", [A.ent, nom, perms])).id;
+  const courant = await role("Éditeur ordinaire", ["clients.lire", "dossiers.lire", "finances.voir", "paiements.ecrire", "partenaires.lire"]);
+  const compta = await role("Comptable", ["clients.lire", "finances.voir", "partenaires.nets"]);
+  const p = await compte("droits@corail.test", A.org);
+  const geste = async (sql, params, u = A.a1) => { await vider(); const r = await connecte(u, sql, params); if (!r.ok) ok(false, `${sql} : ${r.err}`); return (await alertes()).filter((x) => x.u === editeur).map((x) => x.donnees.evenement).sort().join(); };
+  ok((await geste("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [p, A.ent, courant])) === "", "témoin : une invitation avec un rôle ordinaire (montants compris) n'alerte pas");
+  ok((await geste("update membres set role_id = $2 where user_id = $1", [p, compta])) === "droits_sensibles", "une personne qui reçoit un rôle à droits sensibles : alerte");
+  const a = await alertes("droits_sensibles");
+  ok(qui(a) === gens(A.a2, editeur) && neutre(a), "à l'éditeur et aux autres administrateurs, sans nom");
+  ok((await geste("update membres set role_id = $2 where user_id = $1", [p, courant])) === "acces_retire", "elle le perd : alerte");
+  await connecte(A.a1, "update membres set role_id = $2 where user_id = $1", [p, compta]);
+  ok((await geste("delete from membres where user_id = $1", [p])) === "acces_retire", "son accès est supprimé : alerte");
+  await connecte(A.a1, "insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [p, A.ent, A.tous]);
+  ok((await geste("delete from membres where user_id = $1", [p])) === "acces_retire", "un accès « tous droits » supprimé : alerte");
+  // Les droits donnés un par un au rôle, et un de moins que tous.
+  await connecte(A.a1, "insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [p, A.ent, courant]);
+  ok((await geste("update roles set permissions = permissions || 'clients.ecrire'::text where id = $1", [courant])) === "", "témoin : un droit ordinaire ajouté à un rôle n'alerte pas");
+  const bruts = sens.r.filter((x) => !["finances.voir", "paiements.ecrire"].includes(x));
+  const rates = [];
+  for (const x of bruts) if ((await geste("update roles set permissions = permissions || $2::text where id = $1", [courant, x])) !== "role_elargi") rates.push(x);
+  ok(rates.length === 0, `chacun des ${bruts.length} droits sensibles ajouté seul à un rôle alerte ${rates.join()}`);
+  const vide = await role("Vide", ["clients.lire"]);
+  ok((await geste("update roles set permissions = $2 where id = $1", [vide, ["clients.lire", "finances.voir"]])) === "role_elargi", "un rôle qui gagne les montants alerte, même porté par personne");
+  ok((await geste("update roles set permissions = $2 where id = $1", [vide, ["clients.lire"]])) === "", "témoin : un rôle qui perd un droit n'alerte pas");
+  ok((await geste("update roles set nom = 'Vide 2', description = 'x' where id = $1", [vide])) === "", "témoin : un rôle renommé n'alerte pas");
+  await vider();
+  await db.query("update roles set permissions = permissions || 'banque.regler'::text where id = $1", [vide]);
+  ok((await alertes()).length === 0, "témoin : un rôle changé par une migration n'alerte pas");
+  await vider();
+  await db.exec(`begin; set local role authenticated; select set_config('request.jwt.claim.sub', '${A.a1}', true);`);
+  for (let i = 0; i < 50; i++) { await db.query("update roles set permissions = array['clients.lire', 'exports.faire'] where id = $1", [vide]); await db.query("update roles set permissions = array['clients.lire'] where id = $1", [vide]); }
+  for (let i = 0; i < 50; i++) { await db.query("update membres set role_id = $2 where user_id = $1", [p, compta]); await db.query("update membres set role_id = $2 where user_id = $1", [p, vide]); }
+  await db.exec("commit");
+  const tri = (await alertes()).filter((x) => x.u === editeur).map((x) => x.donnees.evenement).sort().join();
+  ok(tri === "acces_retire,droits_sensibles,role_elargi", `cent bascules de rôle et d'accès : une alerte par événement (${tri})`);
+  await vider();
+  await connecte(B.a1, "update roles set permissions = permissions || 'exports.faire'::text where id = $1", [B.simple]);
+  ok((await alertes()).length === 2 && (await alertes()).every((x) => x.o === B.org && [B.a2, editeur].includes(x.u)), "témoin : rien chez l'administration d'une autre organisation");
+}
+
+console.log("== Journal des accès ==");
+{
+  const p = await compte("journal-secret@corail.test", A.org);
+  await db.query("update profils set nom = 'Mara' where user_id = $1", [p]);
+  const sans = await compte("sansnom@corail.test", A.org);
+  await db.query("update profils set nom = null where user_id = $1", [sans]);
+  await vider();
+  for (const u of [p, sans]) await connecte(A.a1, "insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [u, A.ent, A.simple]);
+  await connecte(A.a1, "delete from membres where user_id = $1", [p]);
+  const l = await journal("membres");
+  ok(l.map((x) => x.libelle).join("|") === "Mara||Mara" && !/@/.test(JSON.stringify(l)), "création et suppression d'un accès : le nom, jamais l'adresse");
+  ok(l.every((x) => x.cible.startsWith(A.ent)), "témoin : la ligne désigne toujours l'accès");
+  await connecte(A.a1, "update roles set nom = 'Saisie 2' where id = $1", [A.simple]);
+  ok((await journal("roles"))[0].libelle === "Saisie 2", "témoin : les autres lignes du journal gardent leur libellé");
 }
 
 console.log("== Second facteur retiré (événement prêt, émis par une migration suivante) ==");
@@ -223,7 +287,7 @@ console.log("== Second facteur retiré (événement prêt, émis par une migrati
 }
 
 console.log("== Fonctions ==");
-for (const f of ["suivre_profil", "suivre_tous_droits", "alerter_compte", "garder_une_administration", "notification_fin_silence_type"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
+for (const f of ["suivre_profil", "suivre_acces", "suivre_role", "alerter_compte", "garder_une_administration", "notification_fin_silence_type"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
 ok((await un("select count(*)::int n from pg_proc where proname = 'alerter_compte'")).n === 1, "une seule alerter_compte");
 for (const [nom, u] of [["administratrice", A.a1], ["anon", null]]) ok((await connecte(u, "select alerter_compte($1, 'lien')", [A.org])).code === "42501", `alerter_compte fermée à ${nom}`);
 {

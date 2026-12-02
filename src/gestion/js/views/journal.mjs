@@ -20,6 +20,9 @@ const CHAMPS = { bandeau: N_("le titre"), accepte_le: N_("la date d'acceptation"
 const PERSONNES = new Map();
 const valeur = (v, cle) => (cle === "portee" && porteeJournal(v)) || (cle === "permissions" && droitsJournal(v)) || valeurJournal(cle, v, { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, clients: etat.db.clients, personnes: PERSONNES });
 
+// Un accès sans nom au journal (migration 244 : jamais l'adresse) : la personne se retrouve dans l'équipe d'aujourd'hui, tant qu'elle en fait partie.
+const nomLigne = (l) => (l.libelle ? libelleJournal(l.table_name, l.libelle) : l.table_name === "membres" ? PERSONNES.get(String(l.cible || "").split(":")[1]) || "" : "");
+
 function detail(l) {
   const entrees = Object.entries(l.details || {});
   if (!entrees.length) return null;
@@ -61,7 +64,7 @@ export function vueJournal() {
           "div",
           { class: "journal-ligne" },
           h("time", { datetime: l.created_at }, new Date(l.created_at).toLocaleString(localeActive(), { dateStyle: "short", timeStyle: "short" })),
-          h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, l.libelle ? h("strong", null, ` ${libelleJournal(l.table_name, l.libelle)}`) : null), detail(l))
+          h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, nomLigne(l) ? h("strong", null, ` ${nomLigne(l)}`) : null), detail(l))
         )
       );
       derniere = l.created_at;

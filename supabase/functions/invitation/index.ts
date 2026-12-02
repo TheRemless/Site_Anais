@@ -6,6 +6,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { accesCoherents, annulationPermise, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
 import { alerterLien, lienDeMotDePasse } from "./liens.js";
+import { supprimerCompte } from "./suppression.js";
 
 const ORIGINES = (Deno.env.get("INVITATION_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -159,8 +160,8 @@ Deno.serve(async (req) => {
     if (errU || !u?.user) return json({ erreur: "personne_inconnue" }, 404);
     if (!annulationPermise(u.user)) return json({ erreur: "deja_connecte" }, 409);
   }
-  const { error } = await admin.auth.admin.deleteUser(lu.userId);
-  if (error) return json({ erreur: "suppression_impossible" }, 500);
+  const supprime = await supprimerCompte({ service: admin, userId: lu.userId, organisation });
+  if (!supprime.ok) return json({ erreur: supprime.erreur }, supprime.statut);
   await noter(lu.action === "annuler_invitation" ? "annuler_invitation" : "delete", cible!.nom || "", lu.userId);
   return json({ ok: true });
 });

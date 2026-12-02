@@ -9,6 +9,7 @@ declare
   def text;
 begin
   for g in select * from (values
+    ('journaliser()', '(select nom from profils where user_id', '(select email from profils where user_id'),
     ('notifier(uuid,text,jsonb,jsonb,text,text)', 'notification_fin_silence_type(d.user_id, v_org_pref, v_prevu, t.urgence, p_type)', 'notification_fin_silence(d.user_id, v_org_pref, v_prevu, t.urgence)'),
     ('notifications_distribuees(jsonb)', 'prevu_le = notification_fin_silence_type(e.user_id', 'prevu_le = notification_fin_silence(e.user_id'),
     ('notifications_distribuees(jsonb)', 'now() + make_interval(mins => e.tentatives), n.urgence, n.type)', 'now() + make_interval(mins => e.tentatives), n.urgence)')) v(fn, ancre, greffe)
@@ -21,9 +22,11 @@ end
 $do$;
 drop function if exists notification_fin_silence_type(uuid, uuid, timestamptz, text, text);
 
-drop trigger if exists suivre_tous_droits on membres;
-drop trigger if exists suivre_tous_droits on roles;
-drop function if exists suivre_tous_droits();
+drop trigger if exists suivre_acces on membres;
+drop trigger if exists suivre_role on roles;
+drop function if exists suivre_acces();
+drop function if exists suivre_role();
+drop function if exists permissions_sensibles(boolean);
 drop trigger if exists suivre_profil_suppression on profils;
 
 create or replace function garder_une_administration() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$

@@ -743,7 +743,7 @@ function accesModal(profil, apres) {
             apres();
           } catch (err) {
             // La base garde toujours un compte d'administration (migration 230) : le refus est dit en clair.
-            toast(/derniere_administratrice/.test(err.message || "") ? tr(messageInvitation("derniere_administratrice")) : /geste_simultane/.test(err.message || "") ? tr("Un autre changement de compte est en cours. Réessayez dans un instant.") : tr("Enregistrement impossible : {message}", { message: err.message }), true);
+            toast(/derniere_administratrice/.test(err.message || "") ? tr(messageInvitation("derniere_administratrice")) : /geste_simultane/.test(err.message || "") ? tr(messageInvitation("geste_simultane")) : tr("Enregistrement impossible : {message}", { message: err.message }), true);
           }
         },
       },

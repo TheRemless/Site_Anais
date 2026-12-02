@@ -2,11 +2,13 @@
 -- Retour en arrière : retour-244-profils-alertes.sql. Idempotente : la rejouer ne change rien.
 --
 --   * suivre_profil (242) suit aussi la suppression d'un profil, quelle que soit la voie ;
---   * alerter_compte (242) : quatre événements de plus (administration retirée, compte supprimé, tous les droits accordés, second facteur
---     retiré ; ce dernier n'est encore émis par rien), la personne dont
+--   * alerter_compte (242) : les événements de plus : administration retirée, compte supprimé, droits accordés ou retirés, rôle élargi, second
+--     facteur retiré (encore émis par rien), la personne dont
 --     l'administration est retirée est prévenue elle aussi, et un même événement sur un même compte ne prévient qu'une fois par tranche de dix
 --     minutes. p_compte : le compte concerné. L'appel de la fonction « invitation » d'avant (trois paramètres nommés) marche encore ;
---   * suivre_tous_droits : un rôle « tous droits » donné à une personne, ou un rôle qui le devient, alerte l'administration ;
+--   * suivre_acces et suivre_role : alertes quand une personne gagne ou perd un rôle « tous droits » ou à droits sensibles, et quand un rôle en
+--     gagne un. La liste des droits sensibles : permissions_sensibles() ;
+--   * journaliser() : les nouvelles lignes d'accès portent le nom de la personne, plus son adresse (greffe) ;
 --   * notification_fin_silence_type : pour la catégorie « compte », seule la plage de silence de la personne compte, jamais celle de
 --     l'organisation. notifier() et notifications_distribuees() l'appellent (greffe dans leur définition en place) ;
 --   * garder_une_administration (242) : deux gestes croisés ne se bloquent plus, le second renonce au bout d'une demi-seconde.
@@ -95,6 +97,15 @@ begin
     when 'second_facteur_personne' then jsonb_build_object(
       'fr', jsonb_build_object('titre', 'Votre second facteur a été retiré', 'corps', v_nom || ' : une autre personne a retiré le second facteur de connexion de votre compte. Si ce n''est pas prévu, changez votre mot de passe et parlez-en à l''éditeur de l''outil.'),
       'en', jsonb_build_object('titre', 'Your second factor was removed', 'corps', v_nom || ': someone else removed the second sign-in factor of your account. If you did not expect this, change your password and tell the software publisher.'))
+    when 'droits_sensibles' then jsonb_build_object(
+      'fr', jsonb_build_object('titre', 'Droits sensibles accordés', 'corps', v_nom || ' : un compte a reçu des droits sensibles dans une entreprise (réglages, exports, nets, banque, salaires…). Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
+      'en', jsonb_build_object('titre', 'Sensitive rights granted', 'corps', v_nom || ': an account was given sensitive rights in a company (settings, exports, net prices, bank, salaries…). If you did not expect this, check the accounts in Administration.'))
+    when 'role_elargi' then jsonb_build_object(
+      'fr', jsonb_build_object('titre', 'Rôle élargi', 'corps', v_nom || ' : un rôle a reçu un droit sensible. Il vaut tout de suite pour les personnes qui ont ce rôle. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
+      'en', jsonb_build_object('titre', 'Role extended', 'corps', v_nom || ': a role was given a sensitive right. It applies at once to the people who have this role. If you did not expect this, check the accounts in Administration.'))
+    when 'acces_retire' then jsonb_build_object(
+      'fr', jsonb_build_object('titre', 'Accès sensible retiré', 'corps', v_nom || ' : un compte a perdu un accès à droits sensibles dans une entreprise. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
+      'en', jsonb_build_object('titre', 'Sensitive access removed', 'corps', v_nom || ': an account lost an access with sensitive rights in a company. If you did not expect this, check the accounts in Administration.'))
   end;
   if v_textes is null then raise exception 'événement de compte inconnu' using errcode = '22023'; end if;
   v_textes := jsonb_build_object(
@@ -163,32 +174,79 @@ revoke all on function suivre_profil() from public, anon, authenticated;
 drop trigger if exists suivre_profil_suppression on profils;
 create trigger suivre_profil_suppression after delete on profils for each row execute function suivre_profil();
 
--- Les accès (membres) et les rôles sont déjà au journal (journaliser). Ici, l'alerte seule : une personne reçoit un rôle « tous droits » (accès
--- créé, changé ou passé d'une autre personne ou d'une autre entreprise), ou un rôle qu'elle porte le devient. Une personne qui administre déjà l'organisation n'y gagne rien : pas d'alerte.
-create or replace function suivre_tous_droits() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+-- Droits dont le gain se signale, quand une personne les reçoit (p_role faux) ou quand un rôle les gagne (p_role vrai). Voir et encaisser les
+-- montants ne comptent que pour un rôle qui les gagne : les rôles livrés avec chaque entreprise les portent, chaque invitation ordinaire
+-- alerterait. Un droit ajouté à toutes_permissions() se range ici s'il est sensible.
+create or replace function permissions_sensibles(p_role boolean) returns text[] language sql immutable set search_path = public, pg_temp as $$
+  select array['reglages.ecrire', 'exports.faire', 'journal.voir', 'partenaires.nets', 'fiduciaire.gerer', 'whatsapp.regler',
+               'banque.voir', 'banque.rapprocher', 'banque.regler', 'salaires.voir', 'salaires.gerer']
+         || case when p_role then array['finances.voir', 'paiements.ecrire'] else '{}'::text[] end
+$$;
+revoke all on function permissions_sensibles(boolean) from public, anon, authenticated;
+
+-- Les accès (membres) et les rôles sont déjà au journal (journaliser). Ici, les alertes : qui gagne ou perd un rôle « tous droits » ou à droits
+-- sensibles, que l'accès soit créé, changé, passé à une autre personne ou à une autre entreprise, ou supprimé. Une personne qui administre
+-- l'organisation n'y gagne ni n'y perd rien : pas d'alerte. Une suppression de compte ou d'entreprise a sa propre alerte ou son journal.
+create or replace function suivre_acces() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  v_org uuid := organisation_de(new.entite_id);
-  m record;
+  v_avant roles;
+  v_apres roles;
+  v_memes boolean := false;
+  v_gain text[];
+  v_perte text[];
 begin
-  if v_org is null then return null; end if;
-  for m in
-    select x.user_id from membres x join profils p on p.user_id = x.user_id and p.actif and not p.super_admin
-    where case when tg_table_name = 'membres' then x.user_id = (to_jsonb(new) ->> 'user_id')::uuid and x.entite_id = new.entite_id
-                 and exists (select 1 from roles r where r.id = x.role_id and r.tous_droits)
-                 and (tg_op = 'INSERT' or (to_jsonb(old) ->> 'user_id')::uuid <> x.user_id or (to_jsonb(old) ->> 'entite_id')::uuid <> x.entite_id
-                      or not exists (select 1 from roles r where r.id = (to_jsonb(old) ->> 'role_id')::uuid and r.tous_droits))
-               else x.role_id = (to_jsonb(new) ->> 'id')::uuid end
-  loop
-    perform alerter_compte(v_org, 'tous_droits', array[auth.uid(), m.user_id], m.user_id);
-  end loop;
+  if tg_op <> 'INSERT' then select * into v_avant from roles where id = old.role_id; end if;
+  if tg_op <> 'DELETE' then select * into v_apres from roles where id = new.role_id; end if;
+  if tg_op = 'UPDATE' then v_memes := old.user_id = new.user_id and old.entite_id = new.entite_id; end if;
+  if v_apres.id is not null and not exists (select 1 from profils where user_id = new.user_id and super_admin and actif) then
+    if v_apres.tous_droits then
+      if not v_memes or not coalesce(v_avant.tous_droits, false) then
+        perform alerter_compte(organisation_de(new.entite_id), 'tous_droits', array[auth.uid(), new.user_id], new.user_id);
+      end if;
+    else
+      select array_agg(x) into v_gain from unnest(v_apres.permissions) x
+      where x = any (permissions_sensibles(false)) and not (v_memes and (coalesce(v_avant.tous_droits, false) or x = any (coalesce(v_avant.permissions, '{}'))));
+      if v_gain is not null then perform alerter_compte(organisation_de(new.entite_id), 'droits_sensibles', array[auth.uid(), new.user_id], new.user_id); end if;
+    end if;
+  end if;
+  if v_avant.id is not null and exists (select 1 from profils where user_id = old.user_id and not (super_admin and actif)) then
+    select array_agg(x) into v_perte from unnest(case when v_avant.tous_droits then permissions_sensibles(false) else v_avant.permissions end) x
+    where x = any (permissions_sensibles(false)) and not (v_memes and v_apres.id is not null and (v_apres.tous_droits or x = any (v_apres.permissions)));
+    if v_perte is not null then perform alerter_compte(organisation_de(old.entite_id), 'acces_retire', array[auth.uid(), old.user_id], old.user_id); end if;
+  end if;
   return null;
 end
 $$;
-revoke all on function suivre_tous_droits() from public, anon, authenticated;
-drop trigger if exists suivre_tous_droits on membres;
-create trigger suivre_tous_droits after insert or update on membres for each row execute function suivre_tous_droits();
-drop trigger if exists suivre_tous_droits on roles;
-create trigger suivre_tous_droits after update of tous_droits on roles for each row when (new.tous_droits and not old.tous_droits) execute function suivre_tous_droits();
+revoke all on function suivre_acces() from public, anon, authenticated;
+drop trigger if exists suivre_acces on membres;
+create trigger suivre_acces after insert or update or delete on membres for each row execute function suivre_acces();
+
+-- Un rôle qui gagne un droit sensible, porté ou non par quelqu'un : une alerte pour le rôle. Un rôle qui devient « tous droits » : une par personne
+-- qui le porte, ou une pour le rôle s'il n'est porté par personne. Un rôle changé sans connexion (migration, reprise) n'alerte pas.
+create or replace function suivre_role() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_org uuid := organisation_de(new.entite_id);
+  v_n integer := 0;
+  m record;
+begin
+  if v_org is null or auth.uid() is null then return null; end if;
+  if new.tous_droits and not old.tous_droits then
+    for m in select x.user_id from membres x join profils p on p.user_id = x.user_id where x.role_id = new.id and not (p.super_admin and p.actif) order by x.user_id loop
+      perform alerter_compte(v_org, 'tous_droits', array[auth.uid(), m.user_id], m.user_id);
+      v_n := v_n + 1;
+    end loop;
+    if v_n = 0 then perform alerter_compte(v_org, 'role_elargi', array[auth.uid()], new.id); end if;
+  elsif not new.tous_droits and not old.tous_droits
+    and exists (select 1 from unnest(new.permissions) x where x = any (permissions_sensibles(true)) and not x = any (old.permissions)) then
+    perform alerter_compte(v_org, 'role_elargi', array[auth.uid()], new.id);
+  end if;
+  return null;
+end
+$$;
+revoke all on function suivre_role() from public, anon, authenticated;
+drop trigger if exists suivre_role on roles;
+create trigger suivre_role after update on roles for each row
+  when (new.tous_droits is distinct from old.tous_droits or new.permissions is distinct from old.permissions) execute function suivre_role();
 
 -- Heures de silence : pour une alerte de compte, celles de la personne seule. Une alerte urgente passe, sauf si la personne a choisi le contraire.
 create or replace function notification_fin_silence_type(p_user uuid, p_org uuid, p_a timestamptz, p_urgence text, p_type text) returns timestamptz
@@ -213,6 +271,8 @@ declare
   def text;
 begin
   for g in select * from (values
+    -- Le journal des accès nomme la personne, jamais son adresse. Les lignes déjà écrites ne changent pas.
+    ('journaliser()', '(select email from profils where user_id', '(select nom from profils where user_id'),
     ('notifier(uuid,text,jsonb,jsonb,text,text)', 'notification_fin_silence(d.user_id, v_org_pref, v_prevu, t.urgence)', 'notification_fin_silence_type(d.user_id, v_org_pref, v_prevu, t.urgence, p_type)'),
     ('notifications_distribuees(jsonb)', 'prevu_le = notification_fin_silence(e.user_id', 'prevu_le = notification_fin_silence_type(e.user_id'),
     ('notifications_distribuees(jsonb)', 'now() + make_interval(mins => e.tentatives), n.urgence)', 'now() + make_interval(mins => e.tentatives), n.urgence, n.type)')) v(fn, ancre, greffe)
