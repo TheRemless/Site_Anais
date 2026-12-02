@@ -42,6 +42,7 @@ export const EN_ADMIN = {
   "Votre agence a envoyé {n} invitations en 24 heures, la limite. Réessayez demain.": "Your agency has sent {n} invitations in 24 hours, the limit. Try again tomorrow.",
   "{nom} vient d'ouvrir son lien : ce n'est plus une invitation, rien n'est supprimé. Réglez son compte avec « Gérer l'accès ».": "{nom} has just opened their link: this is no longer an invitation and nothing was deleted. Manage their account with “Manage access”.",
   "Aucun lien n'a été créé : ce compte est à vérifier. Contactez l'éditeur de l'outil.": "No link was created: this account needs checking. Contact the software publisher.",
+  "Un autre changement de compte est en cours. Réessayez dans un instant.": "Another account change is in progress. Try again in a moment.",
   // Rôles, invitation
   "Sans l'écran simple, la personne passe à l'outil complet, dans la langue de son compte.": "Without the simple screen, the person gets the full tool, in their account's language.",
   "Ajouté aux numéros de partenaires écrits sans indicatif, pour les liens d'appel et de messagerie. Les numéros des clients ne sont jamais complétés.": "Added to partner numbers written without a country code, for call and messaging links. Client numbers are never completed.",

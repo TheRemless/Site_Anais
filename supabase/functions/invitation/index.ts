@@ -130,7 +130,8 @@ Deno.serve(async (req) => {
       // Le compte existe déjà : l'outil le dit et propose de régler les accès à la main plutôt que de tout perdre.
       if (m.error) return json({ erreur: "acces_impossible", user_id: userId, lien: data.properties.action_link }, 500);
     }
-    await noter("invite", lu.email, userId, { expire_le });
+    // Le journal des comptes porte l'identifiant et le nom, jamais l'adresse : elle se lit dans la fiche tant que le compte existe.
+    await noter("invite", lu.nom, userId, { expire_le });
     return json({ user_id: userId, lien: data.properties.action_link, expire_le });
   }
 
@@ -146,7 +147,7 @@ Deno.serve(async (req) => {
 
   // Supprimer un compte (ou annuler une invitation).
   const [{ data: cible, error: e1 }, { count, error: e2 }] = await Promise.all([
-    admin.from("profils").select("user_id, email, super_admin, plateforme, actif, organisation_id").eq("user_id", lu.userId).maybeSingle(),
+    admin.from("profils").select("user_id, nom, super_admin, plateforme, actif, organisation_id").eq("user_id", lu.userId).maybeSingle(),
     admin.from("profils").select("user_id", { count: "exact", head: true }).eq("super_admin", true).eq("actif", true).eq("organisation_id", organisation),
   ]);
   if (e1 || e2) return json({ erreur: "base" }, 500);
@@ -160,6 +161,6 @@ Deno.serve(async (req) => {
   }
   const { error } = await admin.auth.admin.deleteUser(lu.userId);
   if (error) return json({ erreur: "suppression_impossible" }, 500);
-  await noter(lu.action === "annuler_invitation" ? "annuler_invitation" : "delete", cible!.email || "", lu.userId);
+  await noter(lu.action === "annuler_invitation" ? "annuler_invitation" : "delete", cible!.nom || "", lu.userId);
   return json({ ok: true });
 });
