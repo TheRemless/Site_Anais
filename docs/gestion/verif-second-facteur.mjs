@@ -230,7 +230,6 @@ const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.
   ok(j.length === 1 && j[0].a === "code_secours_utilise" && j[0].o === A.org && j[0].par === A.admin && j[0].libelle === "admin corail" && !/@/.test(JSON.stringify(j)), "une ligne au journal, sans adresse");
   ok(qui(al) === attendus(A.admin, A.admin2, editeur, editeur2) && al.every((x) => x.type === "compte.acces_modifie"), "alerte à l'administration, elle comprise, et à l'éditeur");
   ok(ecranVerrouille(al), `code de secours : rien sur l'organisation ni sur la personne à l'écran verrouillé (${al[0]?.titre_push} / ${al[0]?.corps_push})`);
-  ok(ecranVerrouille(al), `code de secours : rien sur l'organisation ni sur la personne à l'écran verrouillé (${al[0]?.titre_push} / ${al[0]?.corps_push})`);
   await facteur(A.admin, true);
   ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[0]])).rows[0].r.ok === false, "le même code une seconde fois : refusé");
   await regler("passé");
