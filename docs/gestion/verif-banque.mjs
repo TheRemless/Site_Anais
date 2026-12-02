@@ -8,7 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, lot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, lot, avecRejeu, autour, retoursApres } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -41,9 +41,10 @@ ok(NOTRES.length === 7, `sept migrations Banque (${NOTRES.join(", ")})`);
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
-for (const f of [...NOTRES, MASQUE]) await db.exec(lire(f));
-ok(true, "toutes les migrations passent, et les 200 à 206 se rejouent sans erreur");
+// Les 200 à 206 et la 213 rejouées à leur place : rejouées après la 216, la 206 et la 213 remettraient leurs fonctions d'avant elle
+// (banque_cible_visible, banque_valider_ligne, banque_rapprochements_import) et tout le contrôle porterait sur une base sans la 216.
+for (const f of avecRejeu(migrations, ...NOTRES, MASQUE)) await db.exec(lire(f));
+ok(true, "toutes les migrations passent, et les 200 à 206 se rejouent sans erreur, à leur place");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(userId, sql, params = []) {
@@ -81,6 +82,8 @@ const adminA = await compte("admin-a@essai.local", A, true);
 ok((await un("select 'banque.regler' = any (toutes_permissions()) b")).b, "toutes_permissions() porte les droits banque");
 
 // ---- Compte bancaire --------------------------------------------------------------------------------------------------------------
+// La devise des entreprises d'essai, comme en production : celle du compte (THB).
+await db.query("insert into reglages (entite_id, valeur) select id, '{\"devise\": \"THB\"}' from entites where organisation_id = $1 on conflict (entite_id) do update set valeur = reglages.valeur || excluded.valeur", [Z]);
 const pCompte = { entite_id: SECRET, format: "krungthai", banque: "Banque Essai", libelle: "Épargne", numero: "111-1-11111-1", devise: "THB", titulaire: "Société Essai" };
 let r = await essaie(comptable, "select banque_compte_enregistrer($1) id", [pCompte]);
 ok(!r.ok && /banque.regler/.test(r.err), "sans « banque.regler », pas de compte");
@@ -341,11 +344,13 @@ try { await db.query("insert into assistant_journal (user_id, usage, statut) val
 ok(!journal, `usages « banque » et « agent » permis dans le journal ${journal || ""}`);
 
 // ---- Retour arrière ---------------------------------------------------------------------------------------------------------------
-for (let i = 0; i < 2; i++) for (const f of RETOURS) await db.exec(lire(f));
+// Règle des retours : tous ceux des migrations suivantes d'abord, dans l'ordre inverse, puis les sept. Ceux de la Banque une seconde fois.
+for (const f of [...retoursApres(migrations, NOTRES[0]), NOTRES[0].replace("migration-", "retour-")]) await db.exec(lire(f));
+for (const f of RETOURS) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t === null, "les retours suppriment les tables et se rejouent");
 ok(!(await un("select 'banque.voir' = any (toutes_permissions()) b")).b, "toutes_permissions() revient à la liste d'avant");
 ok(!/banque/.test((await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'assistant_journal_usage_check'")).d), "le journal revient à ses usages");
-for (const f of [...NOTRES, MASQUE, ENTREPRISE]) await db.exec(lire(f));
+for (const f of [NOTRES[0], ...autour(migrations, NOTRES[0]).apres]) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t !== null, "les migrations repassent après le retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");

@@ -28,6 +28,9 @@
   "agent_whatsapp_lisible()": [
    "authenticated"
   ],
+  "alerter_compte(uuid,text,uuid[])": [
+   "service_role"
+  ],
   "analyse_faits(uuid,date,date,date,text[])": [
    "authenticated"
   ],
@@ -109,6 +112,7 @@
   "banque_depenses_mois(uuid,date,date)": [
    "authenticated"
   ],
+  "banque_devise_fiche(text,uuid)": [],
   "banque_ignorer(uuid,text)": [
    "authenticated"
   ],
@@ -129,6 +133,9 @@
    "authenticated"
   ],
   "banque_mouvements_masques()": [
+   "authenticated"
+  ],
+  "banque_nets_sortis(uuid)": [
    "authenticated"
   ],
   "banque_peut(uuid,text)": [
@@ -658,6 +665,7 @@
    "service_role"
   ],
   "suivre_nets_options_document()": [],
+  "suivre_profil()": [],
   "tableau_analytique(uuid,date,date,date)": [
    "authenticated"
   ],
