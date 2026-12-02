@@ -15,6 +15,7 @@ $$;
 drop trigger if exists whatsapp_evenement_garde on whatsapp_evenements;
 drop function if exists whatsapp_evenement_garde();
 drop function if exists whatsapp_numero_evenement(text, jsonb);
+drop function if exists whatsapp_numero_json(jsonb);
 drop function if exists whatsapp_regler_compte(uuid, text, text, text, uuid[]);
 drop function if exists whatsapp_nommer_entite(uuid, text);
 drop table if exists whatsapp_compte_entites;

@@ -152,6 +152,14 @@ ok(motifs.size === 1, `message de nuit : la même décision dans toutes les comb
   await db.query("insert into whatsapp_comptes (organisation_id, numero_e164, profil_messagerie, statut) values ($1, '+15550000003', 'profil-c', 'actif')", [C]);
   const c = await ancien(recu("+447700900403", "Hello C", new Date().toISOString()).replace(NUM, "+15550000003"));
   ok(!c.range && (await un(db, "select organisation_id from whatsapp_evenements where id = $1", [c.ev.id])).organisation_id === C, "retour arrière : un numéro posé pendant le retour n'envoie rien chez Zwald non plus");
+  // R400-04 : « to » en chaîne et en liste de chaînes (formes lues par e164() de calc.js) : gardés chez B aussi.
+  for (const [nom, forme] of [["chaîne", "\"+15550000002\""], ["liste de chaînes", "[\"15550000002\"]"]]) {
+    const corps = JSON.parse(recu("+447700900405", `Forme ${nom}`, new Date().toISOString()));
+    corps.data.payload.to = JSON.parse(forme);
+    const x = await ancien(JSON.stringify(corps));
+    ok(!x.range && (await un(db, "select organisation_id from whatsapp_evenements where id = $1", [x.ev.id])).organisation_id === B, `retour arrière, « to » en ${nom} : gardé chez B, jamais chez Zwald`);
+  }
+  ok((await un(db, "select count(*)::int n from whatsapp_messages m join whatsapp_conversations c on c.id = m.conversation_id where c.organisation_id = $1 and m.texte like 'Forme %'", [Z])).n === 0, "aucun message de B visible chez Zwald, quelle que soit la forme");
   // La fonction du lot L10 revient : sa reprise remet en file les événements de B, rangés chez B.
   await db.query("update whatsapp_evenements set essais = 0, erreur = null where organisation_id = $1 and erreur = 'autre_organisation' and traite_le is null", [B]);
   const pris = (await db.query("select * from whatsapp_reserver_evenement($1)", [b.ev.id])).rows[0];

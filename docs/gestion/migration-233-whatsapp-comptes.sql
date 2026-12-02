@@ -249,10 +249,19 @@ on conflict do nothing;
 --    fonction du lot L10 revenue le reprend à sa prochaine reprise (erreur « autre_organisation »). Sans effet sur la fonction du lot L10,
 --    qui écrit déjà la bonne organisation. Le webhook du compte WhatsApp (lot de plusieurs numéros) n'est pas concerné : l'ancienne fonction
 --    n'y range que le numéro appris de son organisation.
+-- R400-04 : les mêmes formes que e164() de calc.js : objet { phone_number }, chaîne, liste d'objets ou de chaînes.
+create or replace function whatsapp_numero_json(p jsonb) returns text language sql immutable set search_path = public, pg_temp as $$
+  select case jsonb_typeof(p)
+    when 'string' then p #>> '{}'
+    when 'object' then p ->> 'phone_number'
+    when 'array' then case jsonb_typeof(p -> 0) when 'string' then p ->> 0 when 'object' then p -> 0 ->> 'phone_number' end
+  end
+$$;
+revoke all on function whatsapp_numero_json(jsonb) from public, anon, authenticated;
 create or replace function whatsapp_numero_evenement(p_type text, p_brut jsonb) returns text language sql immutable set search_path = public, pg_temp as $$
   select whatsapp_e164(case
-    when p_type = 'message.received' then coalesce(p_brut #>> '{data,payload,to,0,phone_number}', p_brut #>> '{data,payload,to,phone_number}')
-    when p_type in ('message.echo', 'message.sent', 'message.finalized', 'message.read') then p_brut #>> '{data,payload,from,phone_number}'
+    when p_type = 'message.received' then whatsapp_numero_json(p_brut #> '{data,payload,to}')
+    when p_type in ('message.echo', 'message.sent', 'message.finalized', 'message.read') then whatsapp_numero_json(p_brut #> '{data,payload,from}')
   end)
 $$;
 revoke all on function whatsapp_numero_evenement(text, jsonb) from public, anon, authenticated;
