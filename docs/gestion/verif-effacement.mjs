@@ -249,6 +249,14 @@ console.log("== Refus clairs et cas particuliers ==");
   ok(bw.recu && bw.efface.whatsapp_conversations === 1 && !Object.values(await photo(w)).flat().some((l) => /passavant|7700900777/i.test(l)), `un contact sans fiche s'efface depuis sa conversation${bw.recu ? "" : ` : ${JSON.stringify(bw)}`}`);
 }
 
+{
+  // Un nom de profil qui est aussi un lieu de l'agence : les textes des autres gardent leur lieu, les coordonnées partent quand même.
+  const db = await copier(origine);
+  await db.exec(`update trajets set de = 'Koh Lanta' where id = '${idDe("trajets", "A", 1)}'; insert into whatsapp_conversations (id, organisation_id, telephone, nom) values ('${uid("A", 7030)}', '${O.A.org}', '+447700900666', 'Koh Lanta'); insert into taches (id, entite_id, titre) values ('${uid("A", 7031)}', '${O.A.e1}', 'Bateau de Koh Lanta, client au 07700 900666')`);
+  const b = await effacerVraiment(db, { conversations: [uid("A", 7030)] });
+  ok(b.recu && b.nom_public === true && (await q(db, "select titre from taches where id = $1", [uid("A", 7031)]))[0].titre === "Bateau de Koh Lanta, client au [effacé]", `un nom qui est aussi un lieu de l'agence reste dans les textes des autres, le numéro en part${b.recu ? "" : ` : ${JSON.stringify(b)}`}`);
+}
+
 // ---------- 6. Droits ----------
 console.log("== Droits ==");
 {

@@ -155,4 +155,6 @@ export const EN_EFFACEMENT = {
   "Notifications": "Notifications",
   "Celles du centre de notifications. Déjà supprimées à 90 jours.": "Those in the notification centre. Already deleted after 90 days.",
   "Effacer cette personne…": "Erase this person…",
+  "Recherché dans tous les textes : {liste}. Si l'un de ces mots est trop général, annulez et corrigez d'abord le nom sur la fiche.": "Searched for in all texts: {liste}. If one of these words is too general, cancel and correct the name on the record first.",
+  "Son nom sert aussi à un partenaire, un service ou une entreprise : il reste dans les textes des autres.": "Their name is also used by a partner, a service or a company: it stays in other people's texts.",
 };

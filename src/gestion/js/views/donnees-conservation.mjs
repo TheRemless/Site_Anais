@@ -5,7 +5,7 @@
 //   * export complet préparé dans le navigateur (aucun serveur entre l'agence et ses données) ;
 //   * fermeture de l'agence : demande datée, annulable ; l'éditeur efface après la rétractation.
 import { etat, estSuperAdmin, naviguer, recharger } from "../etat.mjs";
-import { h, vider, modal, toast, confirmer, champ, icone } from "../ui.mjs";
+import { h, vider, modal, toast, confirmer, champ } from "../ui.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 import { formatMontant } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -79,7 +79,7 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
   // D'autres fiches ressemblent : la personne qui connaît le client tranche, une fiche après l'autre.
   function trancher(fiches) {
     const groupes = fiches.map((f, i) => {
-      const radio = (valeur, libelle) => h("label", { class: "dc-choix" }, h("input", { type: "radio", name: `dc-fiche-${i}`, value: valeur }), " ", libelle);
+      const radio = (valeur, libelle) => h("label", { class: "case" }, h("input", { type: "radio", name: `dc-fiche-${i}`, value: valeur }), " ", libelle);
       const bloc = h(
         "fieldset",
         null,
@@ -128,11 +128,13 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
         garde.length ? compte(garde) : null,
         b.dossiers_gardes && b.dossiers_gardes.length ? h("p", { class: "aide" }, tr("Dossiers gardés : {refs}", { refs: b.dossiers_gardes.join(", ") })) : null,
         b.conversations_gardees ? h("p", { class: "aide" }, tr("Son numéro sert aussi à un client que vous gardez : la conversation WhatsApp reste à ce client.")) : null,
+        b.cherches && b.cherches.length ? h("p", { class: "aide" }, tr("Recherché dans tous les textes : {liste}. Si l'un de ces mots est trop général, annulez et corrigez d'abord le nom sur la fiche.", { liste: b.cherches.join(", ") })) : null,
+        b.nom_public ? h("p", { class: "aide" }, tr("Son nom sert aussi à un partenaire, un service ou une entreprise : il reste dans les textes des autres.")) : null,
         b.homonymes ? h("p", { class: "aide" }, tr("Un autre client porte le même nom : les textes qui ne citent que ce nom ne changent pas.")) : null,
         b.nom_seul ? h("p", { class: "aide" }, pluriel(b.nom_seul, N_("{n} texte porte le même mot et peut parler d'elle. Cherchez son nom dans l'outil après l'effacement."), N_("{n} textes portent le même mot et peuvent parler d'elle. Cherchez son nom dans l'outil après l'effacement."))) : null,
         reste.length ? h("div", { class: "erreur-form", role: "alert" }, h("p", null, tr("L'outil ne sait pas nettoyer ces données. Prévenez l'éditeur avant d'effacer.")), compte(reste)) : null,
         h("p", { class: "aide" }, tr("Ce qui est déjà sorti de Gestion ne s'efface pas d'ici : l'application WhatsApp de l'agence, les e-mails, les fichiers téléchargés.")),
-        h("label", { class: "dc-choix", for: "dc-compris" }, compris, " ", tr("J'ai compris que c'est définitif.")),
+        h("label", { class: "case", for: "dc-compris" }, compris, " ", tr("J'ai compris que c'est définitif.")),
         h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), bouton),
       ].filter(Boolean)
     );
@@ -272,7 +274,6 @@ export function sectionDonnees() {
         : f.editrice
         ? h("p", { class: "aide" }, tr("Cette organisation édite le logiciel : elle ne se ferme pas d'ici."))
         : h("div", null, h("p", { class: "aide" }, tr("Vous gardez l'outil {n} jours après la demande et pouvez l'annuler pendant ce temps. Ensuite, l'éditeur efface toutes les données de l'agence.", { n: f.delai })), h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => demander(corps, f) }, tr("Demander la fermeture")))),
-      f.demandes && f.demandes.length ? h("div", { class: "dc-editeur" }, h("h3", null, tr("Fermetures demandées par vos clients")), h("ul", { class: "dc-liste" }, f.demandes.map((d) => h("li", null, h("span", null, h("strong", null, d.nom), h("span", { class: "sous-ligne" }, tr("demandée le {date}, effaçable le {fin}", { date: jour(d.demandee_le), fin: jour(d.effacable_le) }))), h("button", { class: "secondaire petit", type: "button", onclick: () => effacerAgence(d, lireDepart) }, tr("Voir ce qui serait effacé")))))) : null,
     ].filter(Boolean));
   };
   const lireDepart = lire(depart, async (corps) => dessinerDepart(corps, await etat.store.fermetureEtat()));
@@ -291,6 +292,21 @@ export function sectionDonnees() {
   };
   lireDepart();
   return racine;
+}
+
+// Les demandes de fermeture, pour le compte éditeur : montées sous « Options des organisations », la seule page d'un éditeur sans entreprise. Rien sans demande.
+export function blocFermeturesEditeur() {
+  if (!(etat.moi && etat.moi.plateforme) || !etat.store.fermetureEtat) return null;
+  chargerFeuille();
+  const corps = h("div", { class: "dc-editeur" });
+  const lire = async () => {
+    const f = await etat.store.fermetureEtat().catch(() => null);
+    vider(corps);
+    if (!f || !f.demandes.length) return;
+    corps.append(h("h3", null, tr("Fermetures demandées par vos clients")), h("ul", { class: "dc-liste" }, f.demandes.map((d) => h("li", null, h("span", null, h("strong", null, d.nom), h("span", { class: "sous-ligne" }, tr("demandée le {date}, effaçable le {fin}", { date: jour(d.demandee_le), fin: jour(d.effacable_le) }))), h("button", { class: "secondaire petit", type: "button", onclick: () => effacerAgence(d, lire) }, tr("Voir ce qui serait effacé"))))));
+  };
+  lire();
+  return corps;
 }
 
 // ---- L'éditeur efface une agence partie -------------------------------------------------------------------------------------------------------------------------

@@ -52,6 +52,9 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
       ...toutesConvs.filter((c) => !vs.has(c.id) && !cs.has(c.client_id) && noms.some((n) => simple(n) === simple(c.nom))).map((c) => ({ id: c.id, genre: "conversation", nom: c.nom, entreprise: null, raisons: ["nom"] })),
     ].filter((x) => x.raisons.length);
     if (autres.some((x) => !gardes.has(x.id))) return { refus: "autres_fiches", fiches: autres.filter((x) => !gardes.has(x.id)) };
+    const publics = [...(data.partenaires || []).map((p) => p.nom), ...(data.prestations || []).map((p) => p.libelle), ...(data.trajets || []).flatMap((t) => [t.de, t.vers]), ...data.entites.map((e) => e.nom)].map(simple).join(" | ");
+    const nomPublic = noms.some((n) => publics.includes(simple(n)));
+    noms = noms.filter((n) => !publics.includes(simple(n)));
     const homonymes = autres.filter((x) => x.raisons.includes("nom")).length;
     if (homonymes) noms = [];
 
@@ -124,7 +127,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const renommer = (o) => Object.fromEntries(Object.entries(o).map(([k, n]) => [{ pieces: "pieces_jointes", corbeille_documents: "documents_historique" }[k] || k, n]));
     const bilan = {
       nom: noms[0] || nomDe(data.clients.find((c) => cs.has(c.id)) || {}) || (toutesConvs.find((c) => vs.has(c.id)) || {}).nom || tels()[0] || "", entreprises: [...new Set([...data.clients.filter((c) => cs.has(c.id)), ...dossiers].map((x) => (data.entites.find((e) => e.id === x.entite_id) || {}).nom))].filter(Boolean),
-      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, conversations_gardees: 0, nom_seul: 0,
+      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, nom_public: nomPublic, cherches: [...new Set([...noms, ...mails, ...tels()])], conversations_gardees: 0, nom_seul: 0,
     };
     const clef = JSON.stringify(bilan);
     if (essai) return { ...bilan, essai: true, jeton: clef };
@@ -159,7 +162,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
   const fermeture = () => {
     if (!utilisateur().plateforme) exiger();
     const o = data.organisations.find((x) => x.id === organisation()) || {};
-    return { organisation: o.nom, delai: DELAI_FERMETURE, editrice: o.id === editrice && !!utilisateur().plateforme, demande: demande(o.id), demandes: utilisateur().plateforme ? data.organisations.filter((x) => demande(x.id)).map((x) => ({ organisation_id: x.id, nom: x.nom, ...demande(x.id) })) : [] };
+    return { organisation: o.nom, delai: DELAI_FERMETURE, editrice: o.id === editrice && !!utilisateur().plateforme, demande: demande(o.id), demandes: utilisateur().plateforme ? data.organisations.filter((x) => demande(x.id)).map((x) => ({ organisation_id: x.id, nom: x.nom, ...demande(x.id) })).sort((a, b) => a.effacable_le.localeCompare(b.effacable_le)) : [] };
   };
   return {
     // `sauver` : remplace les données de la démo par la copie travaillée. L'aperçu ne l'appelle jamais.

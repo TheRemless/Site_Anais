@@ -366,7 +366,8 @@ begin
     elsif n > 0 then raise exception 'Effacement arrêté : % ligne(s) d''une autre organisation désignent celle-ci (%)', n, r.conname; end if;
   end loop;
 
-  delete from vault.secrets where id = any (coffres);
+  -- Le coffre de Supabase, seulement s'il y a une clé à retirer.
+  if cardinality(coffres) > 0 then execute 'delete from vault.secrets where id = any ($1)' using coffres; end if;
   delete from auth.users where id = any (comptes);
   get diagnostics n = row_count;
   return jsonb_build_object('efface', efface || jsonb_build_object('comptes', n), 'fichiers', fichiers, 'cibles', jsonb_build_array(p_org));

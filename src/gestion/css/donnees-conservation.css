@@ -11,8 +11,6 @@
 .dc-liste .sous-ligne { display: block; }
 .dc-effacer h3 { margin: 1.25rem 0 0; font-size: 1rem; }
 .dc-effacer fieldset { margin: 1rem 0; }
-.dc-choix { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
-.dc-choix input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; }
 .dc-nom .sous-ligne { display: block; }
 .dc-duree { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1.5rem; align-items: start; padding: .9rem 0; border-top: 1px solid var(--bord); }
 .dc-duree label { font-weight: 600; }

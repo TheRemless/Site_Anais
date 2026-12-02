@@ -431,7 +431,7 @@ declare
   distincts uuid[] := coalesce(p_distincts, '{}');
   ss uuid[] := coalesce(p_demandes, '{}');
   ds uuid[]; dk uuid[]; dt uuid[]; docs_gardes uuid[]; rs uuid[]; fils uuid[]; liees text[];
-  noms text[] := '{}'; seuls text[] := '{}'; tels text[] := '{}'; mails text[] := '{}'; ids_wa text[] := '{}';
+  noms text[] := '{}'; dits text[] := '{}'; nom_affiche text; seuls text[] := '{}'; tels text[] := '{}'; mails text[] := '{}'; ids_wa text[] := '{}';
   tels_partages text[] := '{}';
   v2 uuid[];
   motifs text[] := '{}';
@@ -441,8 +441,7 @@ declare
   liste jsonb;
   efface jsonb := '{}'; remplace jsonb := '{}'; garde jsonb := '[]'; reste jsonb := '{}';
   refs_supprimes jsonb; refs_gardes jsonb; entreprises jsonb;
-  homonymes integer := 0; nom_seul integer := 0; relies integer := 0; fichiers integer := 0;
-  avant integer;
+  homonymes integer := 0; noms_publics integer := 0; nom_seul integer := 0; relies integer := 0; fichiers integer := 0;
   qui text; jeton_jwt text;
 begin
   -- Un seul effacement à la fois par organisation. Les lignes sont prises dans le même ordre que whatsapp_ranger (la conversation d'abord) : un message entrant
@@ -475,6 +474,8 @@ begin
     return jsonb_build_object('refus', case when exists (select 1 from whatsapp_conversations where id = any (p_conversations) and organisation_id = p_org) then 'numero_partage' else 'introuvable' end);
   end if;
 
+  nom_affiche := coalesce((select btrim(coalesce(prenom, '') || ' ' || nom) from clients where id = any (cs) order by array_position(p_clients, id) limit 1), (select coalesce(nom, telephone) from whatsapp_conversations where id = any (vs) order by array_position(p_conversations, id) limit 1), '');
+
   -- Ce qui la désigne : valeurs d'aujourd'hui et anciennes valeurs (journal, corbeille n'y ajoute rien : elle ne garde que des dossiers).
   select array_agg(distinct btrim(m)) filter (where btrim(coalesce(m, '')) <> '') into mails from (
     select email m from clients where id = any (cs)
@@ -503,14 +504,23 @@ begin
     union select j.details #>> '{prenom,avant}', coalesce(j.details #>> '{nom,avant}', c.nom) from journal j join clients c on c.id::text = j.cible where j.table_name = 'clients' and c.id = any (cs) and (j.details ? 'prenom' or j.details ? 'nom')
   loop
     if eff_motif_nom(r.p) is not null and eff_motif_nom(r.n) is not null then
-      noms := noms || array[btrim(r.p) || ' ' || btrim(r.n), btrim(r.n) || ' ' || btrim(r.p)];
+      noms := noms || array[btrim(r.p) || ' ' || btrim(r.n), btrim(r.n) || ' ' || btrim(r.p)]; dits := dits || (btrim(r.p) || ' ' || btrim(r.n));
     elsif btrim(coalesce(r.n, '')) ~ '\S\s+\S' and length(btrim(r.n)) >= 5 then
-      noms := noms || btrim(r.n);
+      noms := noms || btrim(r.n); dits := dits || btrim(r.n);
     end if;
     seuls := seuls || array[btrim(r.p), btrim(r.n)];
   end loop;
   noms := array(select distinct x from unnest(noms) x where x is not null and length(x) >= 5 and lower(x) not in (lower(nom_vide)));
   seuls := array(select distinct x from unnest(seuls) x where length(coalesce(x, '')) >= 2 and lower(x) not in (lower(nom_vide)));
+
+  -- Un nom de profil « Koh Lanta » ou une société saisie comme client : le même mot sert à un partenaire, un service, un trajet ou une entreprise. Il ne se retire pas
+  -- des textes des autres, sinon leurs lieux et leurs services disparaîtraient.
+  n := cardinality(noms);
+  noms := array(select x from unnest(noms) x where not exists (
+    select 1 from (select p.nom v from partenaires p join entites e on e.id = p.entite_id where e.organisation_id = p_org union all select p.libelle from prestations p join entites e on e.id = p.entite_id where e.organisation_id = p_org
+      union all select t.de from trajets t join entites e on e.id = t.entite_id where e.organisation_id = p_org union all select t.vers from trajets t join entites e on e.id = t.entite_id where e.organisation_id = p_org
+      union all select nom from entites where organisation_id = p_org union all select nom from organisations where id = p_org) y where y.v ~* eff_motif_nom(x)));
+  noms_publics := n - cardinality(noms);
 
   -- D'autres fiches ou conversations qui peuvent être la même personne : même téléphone, même e-mail, même nom. À trancher par la personne, jamais ici.
   with autres as (
@@ -617,7 +627,7 @@ begin
 
   -- Numéro partagé : la conversation reste à l'autre fiche. Déclarée par une personne connectée (whatsapp_proteger_classement remet le client sans cela).
   qui := coalesce(current_setting('request.jwt.claim.sub', true), ''); jeton_jwt := coalesce(current_setting('request.jwt.claims', true), '');
-  if auth.uid() is null then perform set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000248', true); end if;
+  if auth.uid() is null then perform set_config('request.jwt.claim.sub', gen_random_uuid()::text, true); end if;
   update whatsapp_conversations w set client_id = (select c.id from clients c where c.id = any (distincts) and c.entite_id = w.entite_id and meme_telephone(c.telephone, w.telephone) limit 1), dossier_id = null
     where w.organisation_id = p_org and w.id <> all (vs) and (w.client_id = any (cs) or w.dossier_id = any (ds));
   get diagnostics relies = row_count;
@@ -738,10 +748,10 @@ begin
   end if;
 
   return jsonb_strip_nulls(jsonb_build_object(
-    'nom', (select coalesce(noms[1], seuls[1], tels[1], '')), 'entreprises', coalesce(entreprises, '[]'::jsonb), 'dossiers_effaces', coalesce(refs_supprimes, '[]'::jsonb), 'dossiers_gardes', coalesce(refs_gardes, '[]'::jsonb),
+    'nom', nom_affiche, 'entreprises', coalesce(entreprises, '[]'::jsonb), 'dossiers_effaces', coalesce(refs_supprimes, '[]'::jsonb), 'dossiers_gardes', coalesce(refs_gardes, '[]'::jsonb),
     'efface', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(efface) x(k, v) where v <> '0'::jsonb),
     'remplace', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(remplace) x(k, v) where v <> '0'::jsonb),
-    'garde', garde, 'reste', reste, 'fichiers', fichiers, 'homonymes', homonymes, 'numeros_partages', cardinality(tels_partages), 'conversations_gardees', relies, 'nom_seul', nom_seul,
+    'garde', garde, 'reste', reste, 'fichiers', fichiers, 'homonymes', homonymes, 'nom_public', noms_publics > 0, 'cherches', to_jsonb(array(select distinct x from unnest(array(select d from unnest(dits) d where d = any (noms)) || mails || tels) x order by 1)), 'numeros_partages', cardinality(tels_partages), 'conversations_gardees', relies, 'nom_seul', nom_seul,
     'cibles', to_jsonb(array(select x from unnest(cs || vs || ss) x order by 1)), 'distincts', to_jsonb(distincts), '_tels', to_jsonb(tels || tels_partages), '_mails', to_jsonb(mails)));
 end
 $$;
@@ -778,7 +788,7 @@ begin
     if b ->> 'refus' = 'introuvable' then raise exception 'Personne introuvable dans votre agence' using errcode = '42501'; end if;
     -- Un refus ne touche rien (les contrôles passent avant la première écriture). L'exception le garantit même si un contrôle futur arrivait trop tard.
     if b ? 'refus' then raise exception 'refus' using errcode = 'GE250'; end if;
-    jeton := md5((b - 'nom')::text);
+    jeton := md5((b - 'nom' - 'cherches')::text);
     -- L'essai a tout fait : il s'annule ici et ne garde que le compte.
     if coalesce(p_essai, true) then raise exception 'essai' using errcode = 'GE248'; end if;
     if p_jeton is distinct from jeton then raise exception 'perime' using errcode = 'GE249'; end if;
@@ -789,7 +799,7 @@ begin
     when sqlstate 'GE249' then return jsonb_build_object('refus', 'perime');
     when sqlstate 'GE250' then return b;
   end;
-  return (b - '_tels' - '_mails' - 'cibles' - 'distincts' - 'nom') || jsonb_build_object('essai', false, 'recu', recu, 'fait_le', now());
+  return (b - '_tels' - '_mails' - 'cibles' - 'distincts' - 'nom' - 'cherches') || jsonb_build_object('essai', false, 'recu', recu, 'fait_le', now());
 end
 $$;
 revoke all on function effacer_personne(uuid[], uuid[], uuid[], boolean, text) from public, anon;

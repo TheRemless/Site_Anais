@@ -1,0 +1,96 @@
+// Effacer une personne, durées de conservation, départ d'une agence (migrations 248 et 249) : le calcul de l'écran, la démonstration et les gardes du dépôt.
+// La base est contrôlée par docs/gestion/verif-effacement.mjs et verif-depart.mjs.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const racine = path.join(__dirname, "..");
+const lire = (f) => fs.readFileSync(path.join(racine, f), "utf8");
+const js = (f) => import(path.join(racine, "src/gestion/js", f));
+const sql248 = lire("docs/gestion/migration-248-effacer-personne.sql");
+const sql249 = lire("docs/gestion/migration-249-conservation-depart.sql");
+
+test("les comptes se rangent par famille, une table inconnue reste visible", async () => {
+  const { parFamille } = await js("effacement-calc.mjs");
+  assert.deepEqual(parFamille({ clients: 1, documents: 2, reservations: 3, table_future: 4, journal: 0 }), [{ famille: "Fiche du client", n: 1 }, { famille: "Dossiers, devis et services", n: 5 }, { famille: "Autres données", n: 4 }]);
+  assert.deepEqual(parFamille(null), []);
+});
+
+test("chaque table que la base nettoie ou efface a sa famille à l'écran", async () => {
+  const { parFamille } = await js("effacement-calc.mjs");
+  const carte = sql248.slice(sql248.indexOf("function carte_effacement()"), sql248.indexOf("revoke all on function carte_effacement()"));
+  const tables = new Set([...carte.matchAll(/\(\d+, '([a-z_]+)'/g)].map((m) => m[1]).concat([...sql248.matchAll(/jsonb_build_object\('([a-z_]+)', n\)/g)].map((m) => m[1])));
+  assert.ok(tables.size > 35);
+  for (const t of tables) assert.notEqual(parFamille({ [t]: 1 })[0].famille, "Autres données", t);
+});
+
+test("chaque refus et chaque raison de la base ont leur phrase", async () => {
+  const { REFUS, texteGarde, RAISONS_FICHE, CONSERVATION } = await js("effacement-calc.mjs");
+  for (const m of (sql248 + sql249).matchAll(/'refus', '([a-z_]+)'/g)) if (m[1] !== "autres_fiches") assert.ok(REFUS[m[1]], m[1]);
+  for (const m of sql248.matchAll(/then '(numero_partage)' else '(introuvable)'/g)) assert.ok(REFUS[m[1]] && REFUS[m[2]]);
+  const gardee = sql248.slice(sql248.indexOf("function carte_gardee()"), sql248.indexOf("revoke all on function carte_gardee()"));
+  for (const m of gardee.matchAll(/\('([a-z_]+)', '([a-z_]+)'\)/g)) assert.ok(texteGarde({ quoi: m[1], raison: m[2], n: 1 }).raison, m[2]);
+  for (const r of ["telephone", "email", "nom", "conversation"]) assert.ok(RAISONS_FICHE[r]);
+  for (const m of sql249.matchAll(/\(\d+, '([a-z_]+)', \d+, \d+, \d+, '/g)) assert.ok(CONSERVATION[m[1]], m[1]);
+});
+
+test("durées saisies : seules celles qui changent partent, un champ vidé rend le défaut", async () => {
+  const { dureesSaisies } = await js("effacement-calc.mjs");
+  const f = [{ famille: "journal", jours: 1095, mini: 90, maxi: 3650, propre: false }, { famille: "corbeille", jours: 30, mini: 7, maxi: 90, propre: true }];
+  assert.deepEqual(dureesSaisies(f, { journal: "", corbeille: "30" }), { durees: {} });
+  assert.deepEqual(dureesSaisies(f, { journal: "400", corbeille: "" }), { durees: { journal: 400, corbeille: null } });
+  for (const v of ["5", "4000", "12.5", "abc", "-90"]) assert.deepEqual(dureesSaisies(f, { journal: v, corbeille: "30" }), { erreur: "journal" }, v);
+});
+
+test("une fiche réduite est reconnue dans les deux langues, un vrai nom ne l'est pas", async () => {
+  const { dejaEffacee } = await js("effacement-calc.mjs");
+  const id = "0a1b2c3d-0000-4000-8000-000000000001";
+  assert.ok(dejaEffacee({ id, nom: "Personne effacée 0a1b2c3d" }) && dejaEffacee({ id, nom: "Erased person 0a1b2c3d", telephone: null }));
+  assert.ok(!dejaEffacee({ id, nom: "Personne effacée 0a1b2c3d", telephone: "+447700900123" }) && !dejaEffacee({ id, nom: "Martin" }) && !dejaEffacee(null));
+});
+
+test("la démonstration efface comme la base : aperçu sans effet, refus, homonyme, reçu", async () => {
+  const { effacementLocal } = await js("effacement-local.mjs");
+  const base = () => ({
+    organisations: [{ id: "o", nom: "Agence", langue: "fr" }], entites: [{ id: "e", organisation_id: "o", nom: "Une" }], profils: [], journal: [{ cible: "c1", table_name: "clients", libelle: "Zélie Quartefeuille", details: { telephone: { avant: "a", apres: "b" } } }],
+    clients: [{ id: "c1", entite_id: "e", prenom: "Zélie", nom: "Quartefeuille", telephone: "+44 7700 900123" }, { id: "c2", entite_id: "e", prenom: "Odette", nom: "Marchandisse", telephone: "+447700900789", notes: "Amie de Zelie" }],
+    dossiers: [{ id: "d1", entite_id: "e", client_id: "c1", ref: "A1", date_retour: "2026-03-01" }], documents: [], paiements: [], reservations: [], reservations_nets: [],
+    taches: [{ id: "t1", entite_id: "e", titre: "Rappeler Zélie Quartefeuille au 07700 900123" }], whatsapp_conversations: [{ id: "w1", organisation_id: "o", client_id: "c1", telephone: "+447700900123", nom: "Zélie" }], whatsapp_messages: [{ id: "m", conversation_id: "w1" }],
+  });
+  const outils = (data, user = { user_id: "u", super_admin: true }) => effacementLocal({ data, utilisateur: () => user, organisation: () => "o", editrice: null, resumeDe: () => ({ total: 0, recu: 0, sur_place: 0, a_rembourser: 0 }), aujourdhui: () => "2026-12-02", uid: () => "recu" });
+  const data = base();
+  const avant = JSON.stringify(data.clients) + JSON.stringify(data.taches);
+  const a = outils(data).effacer({ clients: ["c1"] });
+  assert.equal(JSON.stringify(data.clients) + JSON.stringify(data.taches), avant);
+  assert.deepEqual([a.efface.clients, a.efface.dossiers, a.efface.whatsapp_conversations, a.remplace.taches], [1, 1, 1, 1]);
+  assert.equal(outils(data).effacer({ clients: ["c1"], essai: false, jeton: "x" }).refus, "perime");
+  assert.ok(outils(data).effacer({ clients: ["c1"], essai: false, jeton: a.jeton }).recu);
+  assert.ok(!/Quartefeuille|900123|900 123/.test(JSON.stringify(data)), JSON.stringify(data));
+  assert.equal(data.clients.length, 1);
+  const encours = base(); encours.dossiers[0].date_retour = "2026-12-31";
+  assert.equal(outils(encours).effacer({ clients: ["c1"] }).refus, "en_cours");
+  const deux = base(); deux.clients[1].telephone = "07700 900123";
+  assert.equal(outils(deux).effacer({ clients: ["c1"] }).refus, "autres_fiches");
+  assert.throws(() => outils(base(), { user_id: "u", super_admin: false }).effacer({ clients: ["c1"] }), /administration générale/);
+});
+
+test("rien ne s'allume tout seul : la migration n'insère aucun réglage et la purge reste éteinte par défaut", () => {
+  assert.match(sql249, /active boolean not null default false/);
+  const hors = sql249.replace(/\$\$[\s\S]*?\$\$/g, "").replace(/^\s*--.*$/gm, "");
+  assert.doesNotMatch(hors, /insert into|update |delete from|cron\.schedule/i);
+  assert.doesNotMatch(sql248.replace(/\$\$[\s\S]*?\$\$/g, "").replace(/^\s*--.*$/gm, ""), /insert into|delete from|\bupdate (?!of)\w+ set/i);
+  const cron = lire("docs/gestion/cron-conservation.sql");
+  assert.match(cron, /'select purger_conservation\(\)'/);
+  assert.match(sql249, /from conservation_etat where active /);
+});
+
+test("les fonctions qui effacent sont fermées aux comptes, l'écran passe par celles qui contrôlent", () => {
+  for (const f of ["effacer_personne_interne(uuid, uuid[], uuid[], uuid[], uuid[], boolean)", "registre_effacements(), rejouer_effacements(jsonb)"]) assert.ok(sql248.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
+  for (const f of ["effacer_organisation_interne(uuid)", "purger_conservation()"]) assert.ok(sql249.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
+  const store = lire("src/gestion/js/store-supabase.mjs");
+  assert.ok(!/_interne"|rejouer_effacements|registre_effacements|purger_conservation/.test(store));
+});
+
+test("une facture d'une personne effacée garde le nom qui y était imprimé", () => {
+  assert.match(lire("src/gestion/js/document.mjs"), /const client = \(doc && doc\.contenu && doc\.contenu\.client_fige\) \|\| clientDuJour;/);
+});
