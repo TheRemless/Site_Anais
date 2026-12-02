@@ -12,10 +12,13 @@ begin
   for p in select tablename from pg_policies where schemaname = 'public' and policyname = 'session admise' loop
     execute format('drop policy "session admise" on %I', p.tablename);
   end loop;
+  for p in select tgrelid::regclass as t from pg_trigger where tgname = 'session_admise' and not tgisinternal loop
+    execute format('drop trigger session_admise on %s', p.t);
+  end loop;
 end
 $$;
 
--- La condition sort des six fonctions où elle a été greffée ; le reste de leur définition ne bouge pas.
+-- La condition sort des quatre fonctions où elle a été greffée ; le reste de leur définition ne bouge pas.
 do $do$
 declare
   g record;
@@ -25,9 +28,7 @@ begin
     ('est_plateforme()', ' and session_admise()', ''),
     ('est_super_admin()', ' and session_admise()', ''),
     ('mon_organisation()', ' and session_admise()', ''),
-    ('partenaire_acces_de(uuid)', ' and session_admise()', ''),
-    ('abonner_rappels(text,text,text)', ' or not session_admise()', ''),
-    ('signaler_presence()', ' or not session_admise()', '')) v(fn, greffe, rien)
+    ('partenaire_acces_de(uuid)', ' and session_admise()', '')) v(fn, greffe, rien)
   loop
     def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
     if coalesce(position(g.greffe in def), 0) > 0 then execute replace(def, g.greffe, g.rien); end if;
@@ -44,6 +45,7 @@ drop function if exists mon_second_facteur();
 drop function if exists effacer_second_facteur(uuid, uuid, boolean);
 drop function if exists alerter_second_facteur(uuid, text, uuid, uuid[], boolean);
 drop function if exists noter_second_facteur(uuid, uuid, text, jsonb);
+drop function if exists garder_session_admise();
 drop function if exists session_admise();
 drop function if exists session_admise_lue();
 drop function if exists session_fermee(uuid);

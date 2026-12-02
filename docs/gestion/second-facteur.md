@@ -102,7 +102,7 @@ Les fonctions qui demandent les droits à la base avec le jeton de la personne h
 ## Écrire une migration après celle-ci
 
 - `est_plateforme()`, `est_super_admin()`, `mon_organisation()` et `partenaire_acces_de()` portent `and session_admise()`. Qui les réécrit garde cette condition.
-- Une table qui se lit par le seul identifiant de la personne, ou par tous les connectés, reçoit la politique restrictive « session admise ».
-- Une fonction `security definer` ouverte aux connectés qui ne passe par aucune de ces quatre fonctions appelle `session_admise()`.
+- Une table qui se lit ou s'écrit par le seul identifiant de la personne, ou par tous les connectés, reçoit la politique restrictive « session admise » et le déclencheur `session_admise`.
+- Une fonction `security definer` ouverte aux connectés qui ne passe par aucune de ces quatre fonctions appelle `session_admise()`, sauf si elle n'écrit que dans des tables à déclencheur : elle est alors fermée d'office (langue, rappel, présence, téléphone).
 
-`verif-etancheite.mjs` joue chaque table et chaque fonction avec une session non admise et échoue si l'une d'elles répond.
+`verif-etancheite.mjs` joue chaque table et chaque fonction avec une session non admise et échoue si l'une d'elles répond. `verif-second-facteur.mjs` nomme toute fonction ouverte sans garde.

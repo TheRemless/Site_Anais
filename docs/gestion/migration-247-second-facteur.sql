@@ -12,10 +12,10 @@
 -- service d'authentification (activer, saisir son code). Tout le reste est fermé ici :
 --   * est_plateforme(), est_super_admin() et mon_organisation() rendent faux ou rien. Toutes les permissions en dépendent (permissions_dans,
 --     voit_tout, est_membre, admin_de, organisation_visible…), donc les politiques, les fichiers et les fonctions ;
---   * une politique restrictive ferme les tables où une ligne se lit ou s'écrit par le seul identifiant de la personne, ou par tous ;
---   * partenaire_acces_de, abonner_rappels et signaler_presence, qui ne regardaient que l'identifiant, demandent une session admise.
+--   * une garde commune (politique restrictive et déclencheur) ferme les tables où une ligne se lit ou s'écrit par le seul identifiant de la
+--     personne, ou par tous, y compris pour les fonctions « security definer » qui y écrivent.
 -- verif-etancheite.mjs joue chaque table et chaque fonction ouverte avec une session non admise : une table ou une fonction nouvelle qui
--- l'oublierait le fait échouer. verif-second-facteur.mjs joue la matrice des comptes.
+-- l'oublierait le fait échouer. verif-second-facteur.mjs joue la matrice des comptes et nomme toute fonction ouverte sans garde.
 
 begin;
 set local lock_timeout = '4s';
@@ -53,6 +53,7 @@ create table if not exists second_facteur_codes (
   empreinte bytea not null,
   cree_le timestamptz not null default now()
 );
+create index if not exists second_facteur_exigences_organisation on second_facteur_exigences (organisation_id);
 create index if not exists second_facteur_codes_user on second_facteur_codes (user_id);
 
 -- 3. Les personnes dont les sessions ont été fermées par un secours ou un retrait. Pour elles, une session doit exister encore dans le service
@@ -136,7 +137,7 @@ $$;
 revoke all on function session_admise() from public, anon;
 grant execute on function session_admise() to authenticated;
 
--- 5. La condition entre dans les fonctions d'identité, et dans les trois fonctions qui ne regardaient que l'identifiant. Par une greffe dans la
+-- 5. La condition entre dans les fonctions d'identité, et dans celle des accès partenaires. Par une greffe dans la
 -- définition en place, pas par une réécriture : une autre migration peut en avoir changé le reste, avant ou après celle-ci. Une ancre perdue
 -- arrête la migration. Une migration suivante qui réécrit l'une d'elles doit garder « session_admise() » : verif-etancheite.mjs le vérifie.
 do $do$
@@ -148,12 +149,8 @@ begin
     ('est_plateforme()', 'plateforme and actif', 'plateforme and actif and session_admise()'),
     ('est_super_admin()', 'super_admin and actif', 'super_admin and actif and session_admise()'),
     ('mon_organisation()', 'actif', 'actif and session_admise()'),
-    ('partenaire_acces_de(uuid)', 'and a.user_id = p_user', 'and a.user_id = p_user and session_admise()'),
-    ('abonner_rappels(text,text,text)', 'if auth.uid() is null then', 'if auth.uid() is null or not session_admise() then'),
-    ('signaler_presence()', 'if auth.uid() is null then', 'if auth.uid() is null or not session_admise() then')) v(fn, ancre, greffe)
+    ('partenaire_acces_de(uuid)', 'and a.user_id = p_user', 'and a.user_id = p_user and session_admise()')) v(fn, ancre, greffe)
   loop
-    -- Les abonnements aux rappels (migration 17) manquent dans une base montée sans eux : rien à fermer.
-    continue when g.fn like 'abonner_rappels%' and to_regprocedure('public.' || g.fn) is null;
     def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
     continue when position(g.greffe in def) > 0;
     if def is null or array_length(string_to_array(def, g.ancre), 1) <> 2 then raise exception 'migration 247 : ancre introuvable dans %', g.fn; end if;
@@ -162,14 +159,28 @@ begin
 end
 $do$;
 
--- 6. Les lignes lues ou écrites par le seul identifiant de la personne, ou par tous les connectés.
+-- 6. La garde commune des lignes lues ou écrites par le seul identifiant de la personne, ou par tous les connectés. Une politique pour ce qui vient
+-- de l'API, un déclencheur pour ce qu'écrit une fonction « security definer » (elle passe outre les politiques) : définir sa langue, son rappel, sa
+-- présence, son téléphone. Aucune de ces fonctions n'est réécrite, et une nouvelle qui écrit dans une de ces tables est fermée sans rien faire.
+-- profils n'a que le déclencheur : une session non admise lit sa propre fiche.
+-- « security definer » : la clé de service et le service d'authentification écrivent dans ces tables sans avoir le droit d'appeler session_admise().
+create or replace function garder_session_admise() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not public.session_admise() then raise exception 'Second facteur requis' using errcode = '42501'; end if;
+  return null;
+end
+$$;
+revoke all on function garder_session_admise() from public, anon, authenticated;
 do $$
 declare
   t text;
 begin
-  foreach t in array array['abonnements_push', 'agent_arrets', 'agent_brouillons', 'agent_reponses_non_vues', 'assistant_journal', 'assistant_retouches', 'membres',
+  foreach t in array array['profils', 'abonnements_push', 'agent_arrets', 'agent_brouillons', 'agent_reponses_non_vues', 'assistant_journal', 'assistant_retouches', 'membres',
     'notifications_presence', 'notifications_types', 'partenaires_acces', 'plateforme_reglages', 'whatsapp_brouillons', 'whatsapp_notes'] loop
     continue when t = 'abonnements_push' and to_regclass('public.abonnements_push') is null;
+    execute format('drop trigger if exists session_admise on %I', t);
+    execute format('create trigger session_admise before insert or update or delete on %I for each statement execute function garder_session_admise()', t);
+    continue when t = 'profils';
     execute format('drop policy if exists "session admise" on %I', t);
     execute format('create policy "session admise" on %I as restrictive for all to authenticated using ((select session_admise())) with check ((select session_admise()))', t);
   end loop;

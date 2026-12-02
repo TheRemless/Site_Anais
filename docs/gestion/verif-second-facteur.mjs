@@ -205,13 +205,18 @@ await matrice();
   for (const sql of ["select abonner_rappels('https://push.test/x', 'a', 'b')", "select signaler_presence()"]) {
     ok((await sous(A.admin, "aal1", sql)).code === "42501" && (await sous(A.admin, "aal2", sql)).ok, `${sql.slice(7, 25)}… : refusé en aal1, accepté en aal2`);
   }
-  ok((await sous(A.admin, "aal1", "select definir_ma_langue('en')")).ok, "sa langue se règle encore : l'écran d'activation la suit");
+  // Les fonctions qui n'écrivent que par l'identifiant : fermées par le déclencheur commun, sans être réécrites.
+  for (const sql of ["select definir_ma_langue('en')", "select definir_rappel_h1(false)"]) ok((await sous(A.admin, "aal1", sql)).code === "42501" && (await sous(A.admin, "aal2", sql)).ok && (await sous(A.employe, "aal1", sql)).ok, `${sql.slice(7)} : refusé sans le code, accepté avec, accepté pour un compte ordinaire`);
   await facteur(A.admin, false);
   // Les chemins sans personne connectée : clé de service, tâches planifiées.
   await regler("passé");
   await db.exec("set role service_role");
   const service = (await db.query("select count(*)::int n from clients where entite_id = $1", [A.ent])).rows[0].n;
+  // La fonction « invitation » et les rappels écrivent avec cette clé dans les tables gardées.
+  let ecrits = 0;
+  for (const sql of ["update profils set nom = nom", "update membres set role_id = role_id", "delete from abonnements_push where false", "update notifications_presence set vu_le = vu_le"]) await db.query(sql).then(() => ecrits++, (e) => console.log("  ", sql, e.message));
   await db.exec("reset role");
+  ok(ecrits === 4, "clé de service : elle écrit toujours dans les tables gardées, exigence dépassée ou non");
   ok(service === 2 && (await db.query("select * from partenaire_acces_de($1)", [A.partenaire])).rows.length === 1, "clé de service et tâches planifiées : rien ne change");
   await regler("éteint");
 }
@@ -441,9 +446,40 @@ console.log("== Mutations ==");
 
 // Une migration suivante qui réécrit l'une de ces fonctions sans la condition est nommée ici (R453-05).
 {
-  const sans = (await db.query(`select f from unnest(array['est_plateforme()', 'est_super_admin()', 'mon_organisation()', 'partenaire_acces_de(uuid)', 'abonner_rappels(text,text,text)', 'signaler_presence()']) f
+  const sans = (await db.query(`select f from unnest(array['est_plateforme()', 'est_super_admin()', 'mon_organisation()', 'partenaire_acces_de(uuid)']) f
     where to_regprocedure('public.' || f) is null or (select regexp_replace(prosrc, '--[^\n]*', '', 'g') from pg_proc where oid = to_regprocedure('public.' || f)) !~* '(and|not)\\s+(public\\.)?session_admise\\(\\)'`)).rows;
   ok(sans.length === 0, `les fonctions d'identité gardent « session_admise() »${sans.length ? " ; perdue dans " + sans.map((x) => x.f).join(", ") : ""}`);
+}
+
+// Chaque fonction « security definer » ouverte aux connectés est couverte : elle appelle session_admise(), directement ou par les fonctions qu'elle
+// appelle, ou bien elle n'écrit que dans des tables à déclencheur « session_admise ». Les autres sont nommées avec leur raison dans
+// « session_non_admise » (etancheite-fonctions.json). verif-etancheite.mjs, lui, les appelle toutes avec une session non admise.
+{
+  const raisons = JSON.parse(fs.readFileSync(W + "etancheite-fonctions.json", "utf8")).session_non_admise || {};
+  const nonCouvertes = async () => {
+    const l = (await db.query("select proname n, regexp_replace(prosrc, '--[^\\n]*', '', 'g') s, prosecdef and prorettype <> 'trigger'::regtype and has_function_privilege('authenticated', oid, 'execute') o from pg_proc where pronamespace = 'public'::regnamespace and prokind = 'f'")).rows;
+    const gardees = new Set((await db.query("select tgrelid::regclass::text t from pg_trigger where tgname = 'session_admise' and not tgisinternal")).rows.map((x) => x.t));
+    const textes = new Map();
+    for (const x of l) textes.set(x.n, `${textes.get(x.n) || ""}\n${x.s}`);
+    const appels = (n) => [...textes.get(n).matchAll(/\b([a-z_0-9]+)\s*\(/g)].map((m) => m[1]).filter((m) => m !== n && textes.has(m));
+    const atteint = (n, vus = new Set()) => n === "session_admise" || n === "session_admise_lue" || (!vus.has(n) && (vus.add(n), appels(n).some((m) => atteint(m, vus))));
+    const ecrit = (n) => [...textes.get(n).matchAll(/\b(?:insert\s+into|update|delete\s+from)\s+(?:only\s+)?(?:public\.)?([a-z_][a-z_0-9]*)/gi)].map((m) => m[1]).filter((t) => t !== "set" && t !== "skip");
+    const ouvertes = [...new Set(l.filter((x) => x.o).map((x) => x.n))];
+    return { total: ouvertes.length, manquent: ouvertes.filter((n) => !raisons[n] && !atteint(n) && !(ecrit(n).length && ecrit(n).every((t) => gardees.has(t)))) };
+  };
+  const r = await nonCouvertes();
+  ok(r.total > 140 && r.manquent.length === 0, `les ${r.total} fonctions ouvertes passent par session_admise() ou par la garde commune${r.manquent.length ? " ; non couvertes : " + r.manquent.join(", ") : ""}`);
+  // Le contrôle se contrôle : trois fonctions neuves, une qui écrit ailleurs, une qui lit, une qui écrit dans une table gardée.
+  await db.exec(`create function essai_ecrit() returns void language sql security definer set search_path = public as $$ update taches set titre = 'x' where assignee_id = auth.uid() $$;
+    create function essai_lit() returns bigint language sql security definer set search_path = public as $$ select count(*) from taches where assignee_id = auth.uid() $$;
+    create function essai_gardee() returns void language sql security definer set search_path = public as $$ update profils set langue = 'en' where user_id = auth.uid() $$;
+    grant execute on function essai_ecrit(), essai_lit(), essai_gardee() to authenticated`);
+  const m = (await nonCouvertes()).manquent.sort().join();
+  ok(m === "essai_ecrit,essai_lit", `une fonction neuve sans garde fait rougir (${m})`);
+  await facteur(A.admin, true);
+  ok((await sous(A.admin, "aal1", "select essai_gardee()")).code === "42501" && (await sous(A.admin, "aal2", "select essai_gardee()")).ok, "une fonction neuve qui écrit dans une table gardée est fermée sans rien faire de plus");
+  await facteur(A.admin, false);
+  await db.exec("drop function essai_ecrit(), essai_lit(), essai_gardee()");
 }
 
 console.log(echecs ? `\n${echecs} ECHEC(S)` : "\nTout est vert.");

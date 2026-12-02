@@ -1724,10 +1724,9 @@
  ],
  "session_non_admise": {
   "mon_second_facteur": "dit à la personne ce qu'il lui reste à faire",
-  "definir_ma_langue": "sa langue seule, lue sur l'écran d'activation",
-  "definir_rappel_h1": "son propre rappel seul, sans lecture de donnée",
   "utiliser_code_secours": "c'est le secours de la personne qui ne peut plus saisir son code",
   "jour_organisation": "la date du jour dans un fuseau, aucune donnée",
-  "notification_encore_due": "vrai ou faux sur ses propres droits, aucune donnée"
+  "notification_encore_due": "vrai ou faux sur ses propres droits, aucune donnée",
+  "quota_ia_dollars_organisation": "dit si une organisation est celle de l'éditeur, aucune donnée"
  }
 }
