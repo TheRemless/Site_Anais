@@ -299,6 +299,8 @@ begin
   select * into n from reservations_nets where id = p_net for update;
   if not found then return; end if;
   select m.date into v_date from banque_mouvements m where m.id = p_mouvement;
+  -- La date du versement est celle du mouvement de banque, jamais le jour courant : sans mouvement daté, rien n'est noté.
+  if v_date is null then return; end if;
   v_vers := nets_versements(n);
   -- Déjà noté ou relié par ce rapprochement (migration rejouée, statut réécrit) : rien à refaire.
   if exists (select 1 from jsonb_array_elements(v_vers) v where v ->> 'rapprochement' = p_rapprochement::text) then return; end if;
@@ -316,8 +318,8 @@ begin
   if jsonb_array_length(v_vers) >= 50 then return; end if;
   -- (b) la banque note le versement.
   update reservations_nets set
-    net_paye = coalesce(net_paye, 0) + p_montant, paye_le = coalesce(v_date, current_date), paye_moyen = 'banque', paye_note = null, paye_lot = p_rapprochement,
-    paye_versements = v_vers || (jsonb_build_object('date', coalesce(v_date, current_date), 'montant', p_montant, 'moyen', 'banque', 'note', null, 'lot', p_rapprochement) || v_lien)
+    net_paye = coalesce(net_paye, 0) + p_montant, paye_le = v_date, paye_moyen = 'banque', paye_note = null, paye_lot = p_rapprochement,
+    paye_versements = v_vers || (jsonb_build_object('date', v_date, 'montant', p_montant, 'moyen', 'banque', 'note', null, 'lot', p_rapprochement) || v_lien)
   where id = n.id;
 end
 $$;
