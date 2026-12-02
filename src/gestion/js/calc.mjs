@@ -182,7 +182,8 @@ export function totaux(contenu, recu = 0) {
   const net = arrondi(sousTotal + remises);
   const r = arrondi(recu);
   // Le reste imprimé ne devient jamais négatif (migration 131) : un reçu au-delà du dû chez nous paie les services sur place (leurs vouchers).
-  return { sousTotal, remises, net, recu: r, reste: arrondi(Math.max(0, net - r)), montants };
+  // Un avoir (ses lignes sont négatives, rien n'est reçu) garde son montant. Des remises plus grandes que les lignes, elles, restent bornées à zéro.
+  return { sousTotal, remises, net, recu: r, reste: sousTotal < 0 && r === 0 ? net : arrondi(Math.max(0, net - r)), montants };
 }
 
 export function afficherSousTotal(contenu, recu = 0) {
