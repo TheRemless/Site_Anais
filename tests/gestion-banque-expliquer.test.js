@@ -101,8 +101,9 @@ test("numéro de compte : jamais en clair, quatre derniers chiffres seulement", 
   assert.match(VUE, /\|\| masquerNumeros\(m\.description\);/);
   assert.match(VUE, /: masquerNumeros\(m\.description\)\)\)\)\)\),/);
   // La fenêtre « Expliquer » et la liste passent par le masque.
-  assert.match(VUE, /h\("p", \{ class: "banque-rappel" \}, masquerNumeros\(m\.description\)\)/);
-  assert.doesNotMatch(VUE, /\(\{ class: "banque-rappel" \}, m\.description\)/);
+  // Le panneau du mouvement (refonte) passe le libellé du relevé par le masque ; aucun libellé brut ne s'affiche.
+  assert.match(VUE, /`\$\{m\.code\} · \$\{masquerNumeros\(m\.description\)\}`/);
+  assert.doesNotMatch(VUE, /, m\.description\)/);
 });
 
 test("refus de la base : jamais d'erreur SQL brute", async () => {
@@ -123,12 +124,16 @@ test("relecture indépendante : un dossier annulé ne propose plus sa commission
   assert.deepEqual(fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200 }).map((f) => f.id), ["n-2"]);
   assert.match(VUE, /recherche\.onkeydown = \(e\) => \{/);
   assert.match(VUE, /await Promise\.all\(parts\.map\(\(p\) => p\.finir\(\)\)\)/);
-  assert.match(VUE, /disabled: \(f\.deja > 0 && f\.reste === 0\)/);
+  // Une fiche épuisée ne s'enregistre pas ; seule une commission se choisit encore, pour la corriger (cas des 25 THB).
+  assert.match(VUE, /const epuisee = \(f\) => f\.deja > 0 && f\.reste === 0;/);
+  assert.match(VUE, /if \(parts\.some\(\(p\) => p\.epuisee\(\)\)\) return toast\(/);
 });
 
 test("l'écran exige la fiche d'une commission, d'un net ou d'un paiement avant l'envoi", () => {
-  assert.match(VUE, /const sansFiche = parts\.find\(\(p\) => AVEC_FICHE\.includes\(p\.type\.value\) && !p\.fiche\)/);
-  assert.match(VUE, /cible_id: AVEC_FICHE\.includes\(p\.type\.value\) \? p\.fiche : null/);
+  // Seul un remboursement peut se passer de fiche (migration 216), avec un libellé.
+  assert.match(VUE, /const libre = \(p\) => NATURES\[p\.type\.value\]\.cible\.startsWith\("rembourse_"\);/);
+  assert.match(VUE, /const sansFiche = parts\.find\(\(p\) => NATURES\[p\.type\.value\]\.fiche && !p\.fiche && !\(libre\(p\) && p\.libelle\.value\.trim\(\)\)\)/);
+  assert.match(VUE, /cible_id: n\.fiche \? p\.fiche : null/);
   // Plus de liste de paiements lue dans la seule entreprise active.
   assert.doesNotMatch(VUE, /etat\.db && etat\.db\.paiements/);
 });
@@ -173,7 +178,7 @@ test("devises (défaut du 02.12.2026) : une fiche d'une autre devise que le comp
   const l = fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200, devise: "THB", deviseDe });
   assert.ok(!l.some((f) => f.id === "n-3"), "commission en CHF cachée sur un compte THB");
   assert.ok(fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200, devise: "THB", deviseDe, autresDevises: true }).find((f) => f.id === "n-3").autreDevise);
-  assert.match(VUE, /disabled: \(f\.deja > 0 && f\.reste === 0\) \|\| f\.autreDevise/);
+  assert.match(VUE, /disabled: \(epuisee\(f\) && !\([^\n]*peutCorriger\(f\.entite_id\)\)\) \|\| f\.autreDevise/);
   assert.match(VUE, /formatMontant\(f\.montant, f\.devise \|\| devise\(\)\)/);
 });
 
@@ -183,10 +188,14 @@ test("singulier sans nombre : plus de « 1 Ask the AI… »", () => {
 });
 
 test("relecture de la PR 429 : une proposition dont la fiche est dans une autre devise ne se valide ni seule ni en lot ; devise inconnue = autre devise", async () => {
-  assert.match(VUE, /const coche = agit && !epuise && !autreDev \?/);
-  assert.match(VUE, /epuise \|\| autreDev \? null :/);
-  assert.match(VUE, /lotsSurs\(new Map\(\[\.\.\.sansAutreDevise\(parMvt\)\]/);
-  assert.match(VUE, /lotsIaAffiches\(sansAutreDevise\(parMvt\)/);
+  // Les quatre chemins (panneau, case de la ligne, clavier, lots) passent par le même contrôle : blocage(p).
+  assert.match(VUE, /autreDevise: propositionAutreDevise/);
+  assert.match(VUE, /const coche = agit && !bloque \?/);
+  assert.match(VUE, /bloque \? null : h\("button", \{ type: "button", class: "principal"/);
+  assert.match(VUE, /const choisissable = agit && p && m\.statut === "propose" && !bloque;/);
+  assert.match(VUE, /if \(!p \|\| blocage\(p\)\) return;/);
+  assert.match(VUE, /lotsSurs\(new Map\(\[\.\.\.utiles\(parMvt\)\]/);
+  assert.match(VUE, /lotsIaAffiches\(utiles\(parMvt\)/);
   const { paiementsCandidats } = await FICHES();
   const p = [{ id: "x", entite_id: "e-inconnue", dossier_id: "d-1", date: "2026-11-02", montant: 200 }];
   assert.deepEqual(paiementsCandidats(brut, p, { montant: 200, devise: "THB", deviseDe: () => "" }), []);
@@ -207,6 +216,10 @@ test("plafond d'une fiche, comme la base (migration 217) : RB-01, versement part
   const b = { reservations: [{ id: "r", entite_id: "e", date_service: "2026-11-10", statut: "confirme" }], reservations_nets: [{ id: "n", entite_id: "e", reservation_id: "r", net_prevu: 600, net_paye: 250 }] };
   const [f] = fichesCandidates(b, { cible: "net", entites: new Set(["e"]), montant: 350, date: "2026-11-20", deja: new Map([["net:n", 25000]]) });
   assert.deepEqual([f.attendu, f.reste], [600, 350]);
+  // Le solde de 200 rapproché avant le versement noté de 400 : la sortie de 400 désigne la fiche.
+  b.reservations_nets[0].net_paye = 400;
+  const [g] = fichesCandidates(b, { cible: "net", entites: new Set(["e"]), montant: 400, date: "2026-11-20", deja: new Map([["net:n", 20000]]) });
+  assert.equal(g.exact, true);
 });
 
 test("devise d'un paiement : celle de son dossier, sinon celle de l'entreprise", async () => {
