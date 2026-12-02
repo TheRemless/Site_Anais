@@ -598,13 +598,23 @@ export const enregistrerReglages = (...a) => ecrire(() => enregistrerReglagesBru
 
 // Administration (administrateur général seulement, la base le refuse aux autres)
 // `modele` : un modèle métier (modeles-metier.mjs) qui donne la façon de travailler et des textes neutres. Sans modèle : réglages vides, comme avant.
-export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}) {
-  const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
-  const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
+export async function creerEntite(nom, slug, { modele = null, devise = "", cle = null } = {}) {
   // Lot L7 : les textes de départ dans la langue de l'organisation (français ou anglais).
   const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
   const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
+  // Migration 230 : un seul geste en base, dans une transaction, idempotent par sa clé (double clic, renvoi après coupure). Sans la
+  // fonction (migration pas encore appliquée), l'ancien chemin ligne par ligne ci-dessous.
+  if (etat.store.creerEntreprise) {
+    const roles = ROLES_SYSTEME.map((r) => ({ nom: r.nom, description: r.description, portee: r.portee, permissions: [...r.permissions], tous_droits: !!r.tous_droits }));
+    const id = await etat.store.creerEntreprise({ nom, slug, reglages: base, roles, catalogue: (depart && depart.catalogue) || [], cle });
+    if (id) {
+      await recharger();
+      return etat.brut.entites.find((x) => x.id === id) || { id, nom, slug };
+    }
+  }
+  const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
+  const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
   await etat.store.enregistrerReglages(e.id, base);
   // `tous_droits` (migration 38) n'est écrit que si la base a déjà la colonne : avant la migration, l'insertion échouerait.
   // Sans aucun rôle chargé (première entreprise d'un nouveau client), la base a forcément la colonne : les organisations (migration 42) viennent après.

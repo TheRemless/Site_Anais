@@ -144,3 +144,12 @@ test("R400-05 : une autre agence, tri sur son entreprise ou mots de Zwald : les 
   const z = faitsAvancee(conv(null), messages, "2026-12-02T11:00:00Z", { cles: ["secret", "taxi"] });
   assert.ok(z.par && z.par.taxi && z.par.taxi.prix_le, JSON.stringify(z.par));
 });
+
+test("quota IA (lot L9) : pris sur l'organisation de la conversation, rangée par le numéro appelé ; aucun repli d'organisation", () => {
+  const lire = (f) => fs.readFileSync(new URL(`../supabase/functions/${f}`, import.meta.url), "utf8");
+  assert.match(lire("_socle/quota.js"), /reserverQuota\(db, \{ org: conv && conv\.organisation_id, famille: "whatsapp"/);
+  assert.doesNotMatch(lire("_socle/quota.js"), /WHATSAPP_ORGANISATION/);
+  // La conversation passée à la préparation est relue en base par son id, après whatsapp_ranger(org) : l'organisation routée.
+  assert.match(lire("whatsapp/index.ts"), /db\.rpc\("whatsapp_ranger", \{ org, tel:/);
+  assert.match(lire("whatsapp/index.ts"), /enFond\(apresMessageClient\(db, data\.conversation_id, data\.message_id\)\)/);
+});

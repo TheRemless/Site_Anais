@@ -138,3 +138,17 @@ test("aucun texte de message ni de réponse ne quitte le navigateur pour la qual
   const appel = store.slice(store.indexOf("async noterRetouche"), store.indexOf("},", store.indexOf("async noterRetouche")));
   assert.doesNotMatch(appel, /message|texte|brouillon/i);
 });
+
+// R399-06 (lot L9) : le jour du Suivi suit le fuseau de l'organisation, comme la limite du jour du serveur ; Bangkok reste le défaut.
+test("Suivi : jour et début de lecture dans le fuseau de l'organisation", async () => {
+  const { suiviAssistant: S, debutLecture: D } = await import("../src/gestion/js/assistant-suivi-calc.mjs");
+  const { jourLocal, instantLocal } = await import("../src/gestion/js/defauts-organisation.mjs");
+  const ctx = { fuseau: "Pacific/Auckland" };
+  const jourDe = (iso) => jourLocal(ctx, new Date(iso));
+  // 2026-11-30 11:30 UTC = 1er décembre 00:30 à Auckland : jour du 1er décembre, pas du 30 novembre.
+  const r = S({ lignes: [{ cree_le: "2026-11-30T11:30:00Z", user_id: "u", entite_id: "e", usage: "lire", statut: "ok", cout_estime_usd: 0 }], jour: "2026-12-01", entites: [{ id: "e", nom: "E" }], jourDe });
+  if (r.aujourdhui.appels !== 1) throw new Error(`appels du jour à Auckland : ${r.aujourdhui.appels}`);
+  const minuit = (j) => new Date(instantLocal(ctx, +j.slice(0, 4), +j.slice(5, 7), +j.slice(8, 10))).toISOString();
+  if (D("2026-12-15", minuit) !== "2026-11-15T11:00:00.000Z") throw new Error(`début de lecture : ${D("2026-12-15", minuit)}`);
+  if (D("2026-12-15") !== "2026-11-15T17:00:00.000Z") throw new Error("le défaut reste Bangkok");
+});

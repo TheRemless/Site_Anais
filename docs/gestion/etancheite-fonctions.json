@@ -446,6 +446,11 @@
    ],
    "question": "ZZ question ?"
   },
+  "quotas_reservations": {
+   "famille": "agent",
+   "estimation_usd": 0.1,
+   "expire_le": "2099-01-01T00:00:00Z"
+  },
   "whatsapp_evenements_ignores": {
    "id": "ev-ignore-{A.org}",
    "type": "message.received",
@@ -1366,6 +1371,18 @@
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme) (migration 162)"
   },
+  "creer_entreprise": {
+   "appel": "with e as (select creer_entreprise('Essai', 'essai-g3', '{\"devise\": \"EUR\"}', '[{\"nom\": \"Administrateur\", \"portee\": \"toute\", \"permissions\": [], \"tous_droits\": true}]') id) select count(*) from entites, e where entites.id = e.id and entites.organisation_id = '{A.org}'",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "organisation prise sur mon_organisation(), jamais en paramètre : appelée par B, l'entreprise naît chez B, aucune chez A (migration 230)"
+  },
+  "invitations_en_attente": {
+   "appel": "select * from invitations_en_attente() where user_id = '{A.admin}'",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "comptes de l'organisation de l'appelant seulement, et seulement pour son administration : B ne voit aucun compte de A (migration 230)"
+  },
   "essai_poser_turnstile": {
    "appel": "select essai_poser_turnstile('0x4AAAAAAAsitesite', '0x4AAAAAAAsecretsecret')",
    "attendu": "refus",
@@ -1517,6 +1534,47 @@
    "temoin": "non-vide",
    "lu": "migration 213 : banque.voir sur l'entreprise demandée"
   },
+  "quota_ia_etat": {
+   "appel": "select quota_ia_etat()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "avant": "update organisations set options = array['assistant'] where id = '{A.org}'; insert into quotas_organisation (organisation_id, ia_plafond_mois) values ('{A.org}', 7.77) on conflict (organisation_id) do update set ia_plafond_mois = 7.77; update assistant_journal set cree_le = now(), cout_estime_usd = 3.33 where entite_id = '{A.entite}'",
+   "interdit": "\"pct\": ?42|7\\.77|3\\.33",
+   "pourquoi": "sans argument : chacun lit l'état de sa propre organisation (pourcentage, remise à zéro), jamais celui de A ni un montant (migration 231)"
+  },
+  "quota_ia_dollars_organisation": {
+   "appel": "select quota_ia_dollars_organisation('{A.org}')",
+   "attendu": "libre",
+   "temoin": "accepte",
+   "pourquoi": "rend seulement si l'organisation donnée est l'éditrice, sans aucun montant ; lue par la politique restrictive du journal de l'assistant (migration 231)"
+  },
+  "assistant_journal_lignes": {
+   "appel": "select * from assistant_journal_lignes(array['{A.entite}']::uuid[], now() - interval '400 days')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "les lignes que la politique du journal laisse lire, dans son organisation ; coût seulement pour qui voit les dollars (migration 231)"
+  },
+  "quota_ia_organisations": {
+   "appel": "select quota_ia_organisations()",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) (migration 231)"
+  },
+  "quota_ia_fournisseur": {
+   "appel": "select quota_ia_fournisseur()",
+   "attendu": "refus",
+   "temoin": "accepte",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) (migration 231)"
+  },
+  "regler_quota_organisation": {
+   "appel": "select regler_quota_organisation('{A.org}', '{\"ia_plafond_mois\": 5}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : une administratrice ne règle le quota d'aucune organisation, la sienne comprise (migration 231)"
+  },
   "entites_whatsapp": {
    "appel": "select * from entites_whatsapp('{A.org}')",
    "attendu": "vide",
@@ -1558,7 +1616,14 @@
    "ref": "IS-3",
    "ou": "assistant_cout_depuis, appelée par le serveur seul",
    "raison": "la dépense de toute la plateforme est comparée au plafond.",
-   "a_corriger": "L9"
+   "a_corriger": "L9",
+   "corrige_si": {
+    "fichier": "docs/gestion/migration-231-quota-ia.sql",
+    "contient": [
+     "select assistant_cout_depuis\\(organisation_editrice\\(\\), debut\\)",
+     "where organisation_id = p_org and cree_le >= p_depuis"
+    ]
+   }
   },
   {
    "ref": "IS-5",
@@ -1581,7 +1646,7 @@
     "fichier": "supabase/functions/rappels/index.ts",
     "contient": [
      "destinatairesRelecture\\(\\{",
-     "destinatairesBudget\\(\\{[^}]*\\borganisation\\b"
+     "planAlertes\\(\\{ bilan: bilan \\|\\| \\[\\], creditEpuise, editrice"
     ]
    }
   }

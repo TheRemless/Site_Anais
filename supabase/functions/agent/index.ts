@@ -49,7 +49,8 @@ import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } fro
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
 import { lireEstimation, parametresEstimation } from "./estimation.js";
-import { debutMois, estCreditEpuise, etatBudget, plafondRetenu, reprise, tableAbsente } from "../assistant/budget.js";
+import { estCreditEpuise, etatBudget } from "../assistant/budget.js";
+import { alerteAPropos, depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { blocApporteur, contactApporteur, infoApporteur, nomsABloquer } from "./apporteur.js";
 import { dernierPrixAccepte, discussionPleine, resumeReport } from "./discussion-pleine.js";
 import { MESSAGES_MAX as MESSAGES_MAX_WA, MODES_DEMANDE as MODES_WA, QUESTION_MAX as QUESTION_MAX_WA, cartesRefuseesAutreEntreprise, conversationDansEntreprise, mediasAJoindre, texteDepuisWhatsApp, titreWhatsApp } from "./whatsapp.js";
@@ -211,40 +212,37 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     return new Response(`${JSON.stringify({ t: "arret", ...corps })}\n${JSON.stringify({ t: "fin", statut: "arret_demande" })}\n`, { headers: { ...entetes(req, "application/x-ndjson; charset=utf-8"), "Cache-Control": "no-store" } });
   }
 
-  const [regl, perms, echanges, mois, ent, budget, editriceLue, numeroLu] = await Promise.all([
+  const [regl, perms, echanges, quotaLu, ent, editriceLue, numeroLu] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
     contexteJourLu.then(({ c, erreur }) => (c ? admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("usage", "agent").gte("cree_le", debutJourOrganisation(c)) : { count: null, error: { message: `contexte : ${erreur}` } })),
-    // Le plafond du mois compte toute la dépense de l'assistant (tous usages, toutes personnes) : il protège le crédit.
-    admin.rpc("assistant_cout_depuis", { debut: debutMois() }),
+    // Le quota IA de l'organisation (lot L9, migration 231) : limite du jour par personne, plafond et dépense du mois.
+    lireQuota(admin, optionAssistant.organisation),
     sb.from("entites").select("nom, organisation_id, slug").eq("id", entiteId).maybeSingle(),
-    // Le plafond réglé par Jérémy (migration 54) ; sans la table, le secret AGENT_PLAFOND_MOIS_USD, sinon 50 $.
-    admin.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
     // L'organisation éditrice (editrice.js, AS-01) : une lecture, organisation_editrice() de la 156 (R372-12).
     lireOrganisationEditrice(admin),
     // Lot L10 : l'entreprise active est-elle servie par le numéro WhatsApp (whatsapp_compte_entites, avec la session) ? Lu une fois ici.
     sb.from("whatsapp_compte_entites").select("entite_id").eq("entite_id", entiteId).limit(1)
   ]);
   const duNumeroActif = !numeroLu.error && (numeroLu.data || []).length > 0;
-  if (regl.error || perms.error || echanges.error || mois.error) return json({ erreur: "base" }, 500);
+  if (regl.error || perms.error || echanges.error || !quotaLu.ok) return json({ erreur: "base" }, 500);
   if (ent.error) console.error("agent : entreprise", ent.error.message);
   const reglages = regl.data ? regl.data.valeur : null;
-  const coutDuMois = Number(mois.data) || 0;
-  if (budget.error && !tableAbsente(budget.error)) console.error("agent : plafond", budget.error.message);
-  const { plafond, seuil } = plafondRetenu(budget.error ? null : budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
+  // Sans la migration 231 (retour arrière), le mois se contrôle à la réservation (repli de _socle/quota.js).
+  const quota = quotaLu.q;
   const acces = controlerAcces({
     entiteId,
     permissions: perms.data || [],
     reglages,
     echangesDuJour: echanges.count || 0,
-    limiteJour: Number(Deno.env.get("AGENT_LIMITE_JOUR")) || LIMITE_JOUR_DEFAUT,
-    coutDuMois,
-    plafondMois: plafond,
+    limiteJour: limiteRetenue(quota, "agent_limite_jour", LIMITE_JOUR_DEFAUT),
   });
-  if (!acces.ok) {
-    // Plafond atteint : l'alerte part (une seule fois par mois) si aucun échange ne l'a encore envoyée.
-    if (acces.erreur === "plafond_du_mois") alerterEnFond({});
-    return json({ erreur: acces.erreur, ...(acces.manque ? { manque: acces.manque } : {}), ...(acces.limite ? { limite: acces.limite } : {}), ...(acces.plafond ? { plafond: acces.plafond, depense: acces.depense, reprise: reprise() } : {}) }, acces.statut);
+  if (!acces.ok) return json({ erreur: acces.erreur, ...(acces.manque ? { manque: acces.manque } : {}), ...(acces.limite ? { limite: acces.limite } : {}) }, acces.statut);
+  // Le mois déjà épuisé (ou aucun quota réglé) : refus avant toute écriture ; l'alerte part (une fois par mois) si aucun échange ne l'a envoyée.
+  if (quota && (!quota.regle || Number(quota.cout) >= Number(quota.plafond))) {
+    if (quota.regle && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
+    const refus = refusQuota({ ...quota, raison: quota.regle ? "quota_atteint" : "quota_non_regle" });
+    return json(refus.corps, refus.statut);
   }
   const cle = Deno.env.get("ANTHROPIC_API_KEY");
   if (!cle) return json({ erreur: "non_configure" }, 503);
@@ -1372,12 +1370,28 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     const { error: errJ } = await admin.from("assistant_journal").insert(ligne);
     if (errJ) console.error("journal de l'agent non écrit :", errJ.message);
     // Seuil d'alerte passé avec cet échange (ou crédit épuisé) : la fonction « rappels » prévient, une fois par alerte, en tâche de fond.
-    if (statut === "credit_epuise" || etatBudget({ cout: coutDuMois + (Number(ligne.cout_estime_usd) || 0), plafond, seuil }).alerte) alerterEnFond(statut === "credit_epuise" ? { credit_epuise: true } : {});
-    await envoyer({ t: "fin", statut, cout_usd: ligne.cout_estime_usd, modele: ligne.modele });
+    if (statut === "credit_epuise") alerterEnFond({ credit_epuise: true });
+    else if (etatBudget({ cout: (Number(place.cout) || 0) + (Number(ligne.cout_estime_usd) || 0), plafond: Number(place.plafond), seuil: Number(place.seuil) || undefined }).alerte && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
+    // Le coût et le modèle ne partent à l'écran que dans une organisation qui voit ses dollars (lot L9).
+    await envoyer({ t: "fin", statut, ...(place.dollars === true ? { cout_usd: ligne.cout_estime_usd, modele: ligne.modele } : {}) });
   };
   // La limite de durée de la fonction atteinte (150 s en offre gratuite, 400 s en payante : docs Supabase « Limits ») : le runtime prévient
   // par « beforeunload » avant d'arrêter. La conversation est rendue et l'aperçu dit l'échec : jamais une conversation « occupée » sans fin,
   // et l'écran propose « Relancer » (le message est gardé).
+  // Le contrôle du quota juste avant le premier appel au modèle (lot L9) : une place réservée, rendue par la ligne du journal de l'échange.
+  // Refusée (au bord du plafond, autant d'échanges passent que la place restante contient d'estimations, puis plus aucun) : la conversation
+  // est rendue, rien n'est journalisé.
+  const place = await reserverQuota(admin, { org: optionAssistant.organisation, famille: "agent", userId });
+  if (!place.ok) {
+    if (place.raison === "quota_atteint" && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
+    const refus = refusQuota(place);
+    return repondre(refus.corps, refus.statut);
+  }
+  // R399-02 : ses échanges en cours comptent dans sa limite du jour (deux onglets lancés ensemble ne la dépassent pas).
+  if (depasseLimiteDuJour(place, echanges.count, limiteRetenue(quota, "agent_limite_jour", LIMITE_JOUR_DEFAUT))) {
+    await libererQuota(admin, place.reservation);
+    return repondre({ erreur: "limite_du_jour", limite: limiteRetenue(quota, "agent_limite_jour", LIMITE_JOUR_DEFAUT) }, 429);
+  }
   const surArret = () => {
     if (!verrou) return;
     // R372-06 : l'appel arrêté par la limite compte aussi dans le journal (et le plafond du mois).

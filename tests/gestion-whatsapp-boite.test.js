@@ -403,7 +403,8 @@ test("notification d'une conversation à trier depuis ZTP : passage dans la prem
   const app = source("app.mjs");
   assert.match(app, /if \(\/\^#\\\/whatsapp\(\\\?\|\$\)\/\.test\(location\.hash\) && etat\.brut\.whatsapp_disponible === true && !whatsappVisible\(\)\) \{/);
   // Placé avant le contrôle de l'écran de l'entreprise, qui ramènerait sinon à l'accueil.
-  assert.ok(app.indexOf("!whatsappVisible()) {") < app.indexOf("if (!ecranDeLEntreprise(cleRoute))"));
+  assert.ok(app.indexOf("!whatsappVisible()) {") < app.indexOf("const decision = decisionEcran(cleRoute, hash);"));
+  assert.ok(app.includes("const decision = decisionEcran(cleRoute, hash);"), "contrôle de l'écran (lot Coque, FI-16)");
 });
 
 test("démo : changer d'entreprise remplace les propositions ouvertes d'une autre entreprise, lecture réservée à leur entreprise", async () => {

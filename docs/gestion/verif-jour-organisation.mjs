@@ -389,7 +389,10 @@ ok(!cr.ok, "une organisation neuve au fuseau inconnu est refusée");
 // ou jour_organisation(organisation_de(…)), ou ajoutez-la à INSTANT avec sa raison si c'est vraiment un instant.
 const JOUR = {
   jour_organisation: "la source du jour local (migration 157)",
-  assistant_budget_etat: "classe c : mois du budget IA commun à la plateforme, pas à une organisation ; lot L9 et PR 374 (migration 156) le redéfinissent",
+  assistant_budget_etat: "classe c : mois du budget de l'organisation éditrice, compté par quota_ia_debut_mois dans son fuseau depuis la migration 231 (lot L9) ; retirée par la 232",
+  quota_ia_debut_mois: "lot L9 (migration 231) : le 1er du mois à minuit dans organisations.fuseau, pour l'instant donné (aucune horloge lue)",
+  quota_ia_reprise: "lot L9 (migration 231) : le 1er du mois suivant dans organisations.fuseau, pour l'instant donné",
+  quota_ia_mois: "lot L9 (migration 231) : le mois AAAA-MM dans organisations.fuseau, pour l'instant donné (clé des alertes)",
   whatsapp_nuit_cle: "classe c : clé de la nuit ; heure de Bangkok (migration 132), gardée pour le retour de la 234 ; plus appelée depuis la 234 (whatsapp_cle_horaire)",
   whatsapp_nuit_motif: "classe c : même nuit (TE-5), lue dans le fuseau de l'organisation depuis la migration 234 (lot L10)",
   whatsapp_cle_horaire: "classe c : clé de la nuit dans le fuseau passé par l'appelant (whatsapp_fuseau de l'organisation), migration 234 (lot L10)",
@@ -427,7 +430,7 @@ const INSTANT = {
   partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", noter_telechargement_releve_fiduciaire: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
   proteger_client_corbeille: "purge", purger_agent_apprentissages: "purge", purger_agent_conversations: "purge", purger_agent_fichiers: "purge",
   purger_assistant_journal: "purge", purger_assistant_retouches: "purge", purger_google_agent: "purge", purger_rappels_h1: "purge", purger_rappels_suivi: "purge",
-  purger_whatsapp: "purge", purger_whatsapp_propositions: "purge", regler_plafond_assistant: "horodatage", remplacer_agent_conversation: "verrou",
+  purger_whatsapp: "purge", purger_whatsapp_propositions: "purge", regler_plafond_assistant: "horodatage", quota_ia_maintenant: "horodatage", remplacer_agent_conversation: "verrou",
   restaurer_document: "purge", sauvegarde_etat: "horodatage", sauvegarde_noter: "horodatage", site_tenir_a_jour: "horodatage", tenir_a_jour: "horodatage",
   tenir_a_jour_dossier: "horodatage", whatsapp_ajouter_avis_type: "horodatage", whatsapp_confirmer_envoi: "horodatage", whatsapp_etape_outil: "horodatage",
   whatsapp_etat_reception: "file", whatsapp_nuit_resultat: "horodatage", whatsapp_pret_outil: "horodatage", whatsapp_proposition_traitee: "horodatage",

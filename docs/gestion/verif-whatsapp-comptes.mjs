@@ -134,6 +134,18 @@ await db.query("select whatsapp_ranger($1, '+447700900102', null, $2::jsonb)", [
 const st = JSON.parse(evStatut("+19999999999", "tx-out-b"));
 st.data.id = "ev-st-sans-numero";
 await cas("statut sans numéro reconnu, trouvé par l'id du message", JSON.stringify(st), "rangé chez B");
+// ---- Quota IA (lot L9, migration 231) : pris sur l'organisation du NUMÉRO appelé ----------------------------------------------------
+// La fonction réserve avec conv.organisation_id (_socle/quota.js, quotaWhatsapp) ; la conversation est celle que le routage a rangée.
+if ((await un("select to_regprocedure('quota_ia_reserver(uuid,text,uuid,numeric,text)') f")).f) {
+  await db.query("insert into quotas_organisation (organisation_id, ia_plafond_mois, wa_plafond_mois) values ($1, 10, 5) on conflict do nothing", [O.B]);
+  const convB = await un("select organisation_id from whatsapp_conversations where id = $1", [rB.ranges[0].conversation]);
+  ok(convB.organisation_id === O.B, "quota : la conversation du message vers B est chez B (routage par le numéro)");
+  const res = (await un("select quota_ia_reserver($1, 'whatsapp', null, 5, 'whatsapp') r", [convB.organisation_id])).r;
+  const ligne = res && res.reservation ? await un("select organisation_id from quotas_reservations where id = $1", [res.reservation]) : null;
+  ok(res && res.ok && ligne && ligne.organisation_id === O.B, `quota : la réservation de l'IA pour ce message est prise chez B, jamais chez l'organisation de repli (${JSON.stringify(res)})`);
+  ok((await un("select count(*)::int n from quotas_reservations where organisation_id = $1", [Z])).n === 0, "quota : rien n'est réservé chez Zwald pour un message de B");
+} else ok(true, "quota : migration 231 absente de cette base, sans objet");
+
 console.log("\nMatrice du webhook :");
 for (const [l, v] of matrice) console.log(`  | ${l} | ${v} |`);
 

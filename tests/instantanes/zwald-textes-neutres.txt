@@ -381,7 +381,7 @@ Bonjour,
 Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :
 https://example.com/l
 
-Le lien ne sert qu'une fois et expire vite.
+Le lien ne sert qu'une fois et reste valable 24 heures.
 
 ## compte.lien.fr.invite.Mook
 Bonjour Mook,
@@ -389,7 +389,7 @@ Bonjour Mook,
 Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :
 https://example.com/l
 
-Le lien ne sert qu'une fois et expire vite.
+Le lien ne sert qu'une fois et reste valable 24 heures.
 
 ## compte.lien.fr.recovery.
 Bonjour,
@@ -397,7 +397,7 @@ Bonjour,
 Ouvrez ce lien pour choisir un nouveau mot de passe pour Gestion :
 https://example.com/l
 
-Le lien ne sert qu'une fois et expire vite.
+Le lien ne sert qu'une fois et reste valable 24 heures.
 
 ## compte.lien.fr.recovery.Mook
 Bonjour Mook,
@@ -405,7 +405,7 @@ Bonjour Mook,
 Ouvrez ce lien pour choisir un nouveau mot de passe pour Gestion :
 https://example.com/l
 
-Le lien ne sert qu'une fois et expire vite.
+Le lien ne sert qu'une fois et reste valable 24 heures.
 
 ## compte.lien.en.invite.
 Hello,
@@ -413,7 +413,7 @@ Hello,
 Here is your access to Gestion. Open this link and choose your password:
 https://example.com/l
 
-The link works once and expires soon.
+The link works once and stays valid for 24 hours.
 
 ## compte.lien.en.invite.Mook
 Hello Mook,
@@ -421,7 +421,7 @@ Hello Mook,
 Here is your access to Gestion. Open this link and choose your password:
 https://example.com/l
 
-The link works once and expires soon.
+The link works once and stays valid for 24 hours.
 
 ## compte.lien.en.recovery.
 Hello,
@@ -429,7 +429,7 @@ Hello,
 Open this link to choose a new password for Gestion:
 https://example.com/l
 
-The link works once and expires soon.
+The link works once and stays valid for 24 hours.
 
 ## compte.lien.en.recovery.Mook
 Hello Mook,
@@ -437,7 +437,7 @@ Hello Mook,
 Open this link to choose a new password for Gestion:
 https://example.com/l
 
-The link works once and expires soon.
+The link works once and stays valid for 24 hours.
 
 ## compte.lien.sans_langue
 Bonjour,
@@ -445,7 +445,7 @@ Bonjour,
 Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :
 https://example.com/l
 
-Le lien ne sert qu'une fois et expire vite.
+Le lien ne sert qu'une fois et reste valable 24 heures.
 
 ## compte.motdepasse
 [

@@ -38,13 +38,19 @@ function fichiers(dossier) {
 }
 
 // Tout ce qui ne va pas entre les lectures et le classement.
-function ecarts(parFichier, declare, aujourdhui) {
+// « retire » (lot L9) : un secret remplacé par la base, encore lu en repli dans un seul fichier (« repli ») tant que la migration qui retire
+// le repli (« jusqua ») n'est pas écrite ; dès qu'elle l'est, plus aucune lecture n'est admise.
+const migrationEcrite = (n) => fs.readdirSync(path.join(RACINE, "docs/gestion")).some((f) => f.startsWith(`migration-${n}-`) && f.endsWith(".sql"));
+function ecarts(parFichier, declare, aujourdhui, { existe = migrationEcrite } = {}) {
   const sortie = [];
   const lus = new Set();
   const fois = {}; // lectures par secret
-  const lire = (x) => { lus.add(x); fois[x] = (fois[x] || 0) + 1; };
+  const ou = {}; // fichiers qui lisent chaque secret
+  let courant = null;
+  const lire = (x) => { lus.add(x); fois[x] = (fois[x] || 0) + 1; (ou[x] ||= new Set()).add(courant); };
   const indirectes = declare.lectures_indirectes || {};
   for (const [fichier, { noms, indirectes: n, code }] of Object.entries(parFichier)) {
+    courant = fichier;
     noms.forEach(lire);
     const attendu = indirectes[fichier]?.nombre || 0;
     if (n !== attendu) sortie.push(`${fichier} : ${n} lecture(s) de Deno.env sans nom écrit, ${attendu} déclarée(s) dans lectures_indirectes`);
@@ -67,6 +73,12 @@ function ecarts(parFichier, declare, aujourdhui) {
   for (const [nom, s] of Object.entries(declare.secrets)) {
     if (!lus.has(nom)) sortie.push(`${nom} : classé mais plus lu, retirez-le du fichier`);
     if (s.classe === "plateforme") continue;
+    if (s.classe === "retire") {
+      if (!s.repli || !s.jusqua) { sortie.push(`${nom} : « retire » sans repli ni migration qui le retire`); continue; }
+      for (const f of ou[nom] || []) if (f !== s.repli) sortie.push(`${nom} : retiré, lu hors de son repli (${f})`);
+      if (lus.has(nom) && existe(s.jusqua)) sortie.push(`${nom} : la migration ${s.jusqua} retire le repli, le secret ne doit plus être lu`);
+      continue;
+    }
     if (s.classe !== "client-transitoire") { sortie.push(`${nom} : classe inconnue « ${s.classe} »`); continue; }
     // Un réglage de client ne gagne pas de lecteur en attendant son lot.
     if (lus.has(nom) && s.lectures !== fois[nom]) sortie.push(`${nom} : ${fois[nom]} lecture(s) pour « lectures » : ${s.lectures ?? "absent"}`);
@@ -106,4 +118,9 @@ test("G5 refuse un secret non classé, oublié, indirect ou en retard", () => {
   assert.deepEqual(ecarts({ ...lu, "b.ts": lectures('for (const n of ["URL"]) Deno.env.get(n)') }, indirect, "2026-01-01"), []);
   assert.match(ecarts({ ...lu, "b.ts": lectures('for (const n of ["URL", "NEUF"]) Deno.env.get(n)') }, indirect, "2026-01-01")[0], /n'est plus \["URL"\]/);
   assert.match(ecarts(lu, { ...declare, secrets: { ...declare.secrets, CLE: { classe: "client-transitoire", lot: "L99", lectures: 1 } } }, "2026-01-01")[0], /sans lot connu/);
+  // « retire » : lu dans son repli seulement, et plus du tout une fois la migration qui le retire écrite.
+  const retire = { ...declare, secrets: { URL: declare.secrets.URL, CLE: { classe: "retire", lot: "L9", repli: "a.ts", jusqua: "232" } } };
+  assert.deepEqual(ecarts(lu, retire, "2026-01-01", { existe: () => false }), []);
+  assert.match(ecarts({ ...lu, "z.ts": lectures('Deno.env.get("CLE")') }, retire, "2026-01-01", { existe: () => false })[0], /CLE : retiré, lu hors de son repli \(z\.ts\)/);
+  assert.match(ecarts(lu, retire, "2026-01-01", { existe: () => true })[0], /la migration 232 retire le repli/);
 });

@@ -21,6 +21,9 @@ import { CLE_RETOUR_ENTITE, entrepriseAAfficher } from "./whatsapp-relie-calc.mj
 import { ATTENTE_WHATSAPP_MS, intervalleRepli, signatureWhatsApp, directCoupe } from "./direct-reprise-calc.mjs";
 import { lireEvenement, planMessages } from "./whatsapp-direct-calc.mjs";
 import { etatBoutonPlus } from "./mobile-calc.mjs";
+import { peutVoirReleves } from "./releves-calc.mjs";
+// Coque (lot du 30.11.2026) : squelette, menu, écrans ouverts par leur adresse, focus au retour.
+import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus } from "./coque-calc.mjs";
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
 import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
 import { marqueUnifiee } from "./espace-unifie-calc.mjs";
@@ -240,7 +243,8 @@ function ecrans() {
     { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
     { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(peut("banque.voir") && moduleActif("banque"), { href: "#/banque", libelle: tr("Banque"), cle: "banque", icone: "billet" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
     {
-      titre: tr("Partenaires"),
+      // « Prestataires » : le groupe ne porte plus le nom de sa première entrée (FI-10, « Partners » deux fois).
+      titre: tr("Prestataires"),
       items: si(peut("partenaires.lire") && moduleActif("partenaires"), null).length
         ? [
             { href: "#/partenaires", libelle: tr("Partenaires"), cle: "partenaires", icone: "partenaires" },
@@ -257,7 +261,8 @@ function ecrans() {
     // Comptabilité : le module Salaires (01.12.2026), éteint par défaut, pour qui a « salaires.voir ».
     { titre: tr("Comptabilité"), items: si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" }) },
     {
-      titre: tr("Administration"),
+      // « Pilotage » : l'entrée « Administration » (administratrice générale) ne répète plus le titre de son groupe (FI-10).
+      titre: tr("Pilotage"),
       items: [
         ...si(peut("analytics.voir") && peut("finances.voir"), { href: "#/analyses", libelle: tr("Statistiques"), cle: "analyses", icone: "analyses" }),
         ...si(entitesAnalysables().length > 1, { href: "#/groupe", libelle: tr("Vue d'ensemble"), cle: "groupe", icone: "groupe" }),
@@ -334,14 +339,20 @@ function majLogosCoque() {
 }
 if (typeof window !== "undefined") window.addEventListener("gestion:images", majLogosCoque);
 
+// Repères (FI-04) : l'en-tête (marque, entreprise, recherche) est la bannière de la page, les écrans sont la navigation nommée ; le compte
+// reste à part, sous la navigation. La barre latérale garde sa mise en page (.menu, colonne).
 function menu() {
   return h(
-    "nav",
-    { class: "menu", "aria-label": tr("Navigation principale") },
-    h("a", { class: "marque", href: "#/" }, logoCoque(null), h("span", null, tr("Gestion"))),
-    selecteurEntite("menu"),
-    h("button", { class: "recherche-bouton", type: "button", onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/")),
-    sections(ecrans()),
+    "div",
+    { class: "menu" },
+    h(
+      "header",
+      { class: "menu-tete" },
+      h("a", { class: "marque", href: "#/" }, logoCoque(null), h("span", null, tr("Gestion"))),
+      selecteurEntite("menu"),
+      h("button", { class: "recherche-bouton", type: "button", onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/"))
+    ),
+    h("nav", { class: "menu-ecrans", "aria-label": tr("Navigation principale") }, sections(ecrans())),
     h("div", { class: "menu-bas" }, selecteurLangue(), blocCompte(), h("div", { class: "menu-outils" }, outilsCompte()))
   );
 }
@@ -622,7 +633,7 @@ async function afficherVoucherSeul() {
 function coque() {
   // Lien d'évitement (WA-09) : la première tabulation propose d'aller au contenu de l'écran sans traverser le menu.
   const eviter = h("a", { class: "lien-evitement", href: "#principal", onclick: (e) => (e.preventDefault(), document.getElementById("principal").focus()) }, tr("Aller au contenu"));
-  return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus());
+  return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus(), h("div", { id: "annonce-ecran", class: "visuellement-cache", role: "status", "aria-live": "polite" }));
 }
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
@@ -788,7 +799,8 @@ function ouvrirRecherche() {
       { class: "palette", role: "dialog", "aria-modal": "true", "aria-label": tr("Recherche") },
       h("div", { class: "palette-champ" }, icone("recherche", 20), champ, h("button", { class: "bouton-icone lien", type: "button", onclick: fermer, "aria-label": tr("Fermer") }, icone("fermer", 20))),
       liste,
-      h("p", { class: "palette-aide" }, h("span", null, h("kbd", null, "↑"), h("kbd", null, "↓"), " choisir"), h("span", null, h("kbd", null, tr("Entrée")), " ouvrir"), h("span", null, h("kbd", null, tr("Échap")), " fermer"))
+      // Aide du bas, entièrement traduite (FI-09 : « choisir », « ouvrir », « fermer » restaient en français).
+      h("p", { class: "palette-aide" }, h("span", null, h("kbd", null, "↑"), h("kbd", null, "↓"), " ", tr("choisir")), h("span", null, h("kbd", null, tr("Entrée")), " ", tr("ouvrir")), h("span", null, h("kbd", null, tr("Échap")), " ", tr("fermer")))
     )
   );
   document.body.append(fond);
@@ -804,23 +816,149 @@ let compteurHistorique = 0;
 const rs = history.replaceState.bind(history);
 // Les écrans de liste réécrivent l'adresse avec replaceState(null, …) pour garder leurs filtres : on conserve le numéro d'entrée.
 history.replaceState = (etatNeuf, titre, url) => rs(etatNeuf ?? history.state, titre, url);
+// Rend « retour » (entrée déjà vue : défilement et focus retrouvés), « neuf » (lien neuf : en haut) ou null (même écran redessiné).
 function restaurerDefilement(hash) {
   const changeDePage = hash !== derniereVue;
   const numero = history.state && history.state.gestionEntree;
-  if (derniereVue !== null && changeDePage) positions.set(derniereVue, defilementAvant);
-  if (!changeDePage) return;
+  if (derniereVue !== null && changeDePage) (positions.set(derniereVue, defilementAvant), focusQuitte.set(derniereVue, focusAvant));
+  if (!changeDePage) return null;
   if (numero) {
     const y = positions.get(hash) ?? 0;
     // Le contenu des écrans est déjà là : un seul passage au prochain affichage suffit, deux pour les mises en page tardives.
     requestAnimationFrame(() => (window.scrollTo(0, y), requestAnimationFrame(() => window.scrollTo(0, y))));
-  } else {
-    rs({ ...(history.state || {}), gestionEntree: ++compteurHistorique }, "");
-    window.scrollTo(0, 0);
+    return "retour";
   }
+  rs({ ...(history.state || {}), gestionEntree: ++compteurHistorique }, "");
+  window.scrollTo(0, 0);
+  return "neuf";
 }
 // La position se lit au moment où l'adresse change, avant que l'écran suivant ne remplace le contenu (ce qui ferait glisser la page).
+// L'élément d'où l'on part aussi (point 6 du lot Coque) : celui qui a le focus dans le contenu, sinon le dernier touché (Safari ne donne
+// pas le focus à un lien qu'on touche). Au retour sur cet écran, le focus y revient.
 let defilementAvant = 0;
-window.addEventListener("hashchange", () => (defilementAvant = window.scrollY));
+let focusAvant = null;
+const focusQuitte = new Map();
+const FOCALISABLES = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+let dernierTouche = null;
+document.addEventListener("click", (e) => (dernierTouche = (e.target && e.target.closest && e.target.closest(FOCALISABLES)) || null), true);
+// Seuls les éléments affichés comptent : une liste peut exister deux fois (cartes sur téléphone, tableau sur ordinateur), l'une cachée.
+const visibles = (p, sel) => [...p.querySelectorAll(sel)].filter((x) => x.getClientRects().length > 0);
+function noterFocus() {
+  const p = document.getElementById("principal");
+  if (!p) return null;
+  const a = document.activeElement;
+  const el = a && a !== document.body && p.contains(a) ? a : dernierTouche && p.contains(dernierTouche) ? dernierTouche : null;
+  if (!el) return null;
+  const href = (el.matches("a[href]") && el.getAttribute("href")) || "";
+  // Le rang (qui lit la mise en page de tout le contenu) n'est calculé que si ni l'id ni l'adresse ne suffisent.
+  return descripteurFocus({ id: el.id, href, rang: el.id || href ? -1 : visibles(p, FOCALISABLES).indexOf(el) });
+}
+function retrouverFocus(p, d) {
+  if (!d) return null;
+  if (d.id) return document.getElementById(d.id);
+  if (d.href) return visibles(p, "a[href]").find((a) => a.getAttribute("href") === d.href) || null;
+  return visibles(p, FOCALISABLES)[d.rang] || null;
+}
+window.addEventListener("hashchange", () => ((defilementAvant = window.scrollY), (focusAvant = noterFocus())));
+
+// Focus après un changement d'écran (FI-04) : sur le titre de l'écran (tabindex -1, sans anneau à la souris), que le lecteur d'écran lit
+// une fois. Au retour, sur l'élément d'origine. Rien ne bouge au premier affichage, quand l'écran est seulement redessiné (synchro), quand une
+// fenêtre est ouverte, ni quand l'écran a déjà placé le focus lui-même (un champ de saisie). Sans titre : le contenu, et l'annonce du titre.
+// Écran redessiné sur place (synchronisation) alors que son titre avait le focus : le focus passe au nouveau titre au lieu de retomber sur la page.
+let titreAvaitLeFocus = false;
+function placerFocus(principal, mode, hash, premier) {
+  if (!mode && titreAvaitLeFocus && document.activeElement === document.body) mode = "titre";
+  titreAvaitLeFocus = false;
+  if (!mode || premier || document.querySelector(".modal-fond")) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && a !== principal && principal.contains(a)) return;
+  const d = mode === "retour" ? focusQuitte.get(hash) : null;
+  const origine = retrouverFocus(principal, d);
+  if (origine && origine.isConnected) {
+    origine.focus({ preventScroll: true });
+    // Une liste qui reconstruit ses lignes juste après l'affichage (Clients) remplace l'élément : on le retrouve une fois la liste posée,
+    // tant que personne n'a déplacé le focus et que l'écran est le même.
+    const reprendre = () => {
+      if (location.hash !== hash || document.activeElement !== document.body) return;
+      const neuf = retrouverFocus(principal, d);
+      if (neuf) neuf.focus({ preventScroll: true });
+    };
+    requestAnimationFrame(() => requestAnimationFrame(reprendre));
+    setTimeout(reprendre, 300);
+    return;
+  }
+  const focaliserTitre = (titre) => {
+    titre.setAttribute("tabindex", "-1");
+    titre.classList.add("titre-ecran");
+    titre.focus({ preventScroll: true });
+  };
+  const titre = principal.querySelector("h1");
+  if (titre) return void focaliserTitre(titre);
+  // Un écran qui pose son titre après le premier rendu (Salaires) : le focus attend ce titre une seconde au plus, tant que personne ne l'a
+  // déplacé et que l'écran est le même ; sinon le contenu reçoit le focus et le titre du document est annoncé (une seule lecture).
+  principal.focus({ preventScroll: true });
+  const fin = Date.now() + 1000;
+  const observer = new MutationObserver(() => {
+    const h1 = principal.querySelector("h1");
+    const libre = document.activeElement === principal || document.activeElement === document.body;
+    if (h1 && libre && location.hash === hash) return void (observer.disconnect(), clearTimeout(repli), focaliserTitre(h1));
+    if (!libre || location.hash !== hash || Date.now() > fin) observer.disconnect();
+  });
+  observer.observe(principal, { childList: true, subtree: true });
+  const repli = setTimeout(() => {
+    observer.disconnect();
+    if (location.hash !== hash || document.activeElement !== principal) return;
+    const annonce = document.getElementById("annonce-ecran");
+    if (annonce) (annonce.textContent = ""), requestAnimationFrame(() => (annonce.textContent = document.title));
+  }, 1000);
+}
+
+// Durées du squelette (MV-06), lues une fois dans les jetons de la feuille (--squelette-delai, --squelette-min).
+let dureesSquelette = null;
+function lireDureesSquelette() {
+  if (!dureesSquelette) {
+    const style = getComputedStyle(document.documentElement);
+    dureesSquelette = { delai: dureeMs(style.getPropertyValue("--squelette-delai"), SQUELETTE_DELAI_MS), min: dureeMs(style.getPropertyValue("--squelette-min"), SQUELETTE_MIN_MS) };
+  }
+  return dureesSquelette;
+}
+// L'attente du complément de squelette : une seule à la fois, levée dès qu'un autre écran est demandé (aucune minuterie orpheline).
+let attenteSquelette = null;
+function patienter(ms) {
+  if (attenteSquelette) attenteSquelette.lever();
+  return new Promise((fin) => {
+    const t = setTimeout(() => ((attenteSquelette = null), fin()), ms);
+    attenteSquelette = { lever: () => (clearTimeout(t), (attenteSquelette = null), fin()) };
+  });
+}
+
+// Écran fermé par son adresse (FI-16) : l'accueil, avec une ligne sobre, jamais un bandeau d'erreur. L'adresse fautive est remplacée ;
+// le focus va au titre de l'accueil, même quand l'accueil était déjà l'écran affiché.
+let focusAFaire = false;
+function fermerAdresse(message) {
+  if (message) toast(message);
+  focusAFaire = true;
+  if (location.hash === "#/" || location.hash === "") return void afficher();
+  location.replace("#/");
+}
+// Fiduciaire éteinte (D10, views/reglages.mjs) : l'écran reste ouvert hors menu à qui gère ces factures, pour revoir celles déjà émises
+// ou les rallumer ; les relevés suivent leur propre règle, celle de la base (peutVoirReleves, relecture R403-02).
+const fiduciaireRouvrable = (hash) =>
+  /^#\/fiduciaire\/releves/.test(hash) ? peutVoirReleves(peut, { voitTout: voitToutDans(etat.entiteId), reglages: etat.db.reglages }) : moduleActif("fiduciaire") && peut("fiduciaire.gerer");
+function decisionEcran(cleRoute, hash) {
+  const m = moduleDeLAdresse(hash) || moduleDeLEcran(cleRoute);
+  return ouvertureEcran({
+    route: cleRoute,
+    moduleFerme: !ecranDeLEntreprise(cleRoute, hash) && !(m && moduleActif(m.id) && ["demandes", "bandeau", "whatsapp"].includes(cleRoute)),
+    optionAbsente: !!(m && m.option && !optionPrise(m.option)),
+    // Les entrées déjà posées dans le menu de la coque (refait quand entreprise, rôle, langue ou modules changent) : rien à recalculer.
+    auMenu: [...document.querySelectorAll(".menu .lien-ecran")].map((a) => a.dataset.cle),
+    // Deux écrans hors menu qui expliquent eux-mêmes comment les allumer : Fiduciaire éteinte (D10) et l'Assistant éteint dans les
+    // Réglages (« Ouvrir les réglages »), quand l'option est prise.
+    exception: (cleRoute === "fiduciaire" && fiduciaireRouvrable(hash)) || (cleRoute === "agent" && moduleActif("assistant")),
+    adresseAModule: !!moduleDeLAdresse(hash),
+  });
+}
 
 // Rotation d'une tablette ou fenêtre élargie : dès 720 px les titres des blocs repliables ne se cliquent plus, tout doit donc s'ouvrir.
 window.matchMedia("(min-width: 720px)").addEventListener("change", (e) => e.matches && document.querySelectorAll("details.filtres-plus").forEach((d) => (d.open = true)));
@@ -920,8 +1058,10 @@ async function afficher() {
   }
   if (ecranVoucherSeul()) return afficherVoucherSeul();
   // Le menu dépend de l'entreprise active, des droits et des modules allumés (Réglages, Écrans) : on le refait quand l'un d'eux change.
+  // La décision d'ouvrir un écran lit ce menu (decisionEcran) : la case « Onglet Assistant » et les droits du rôle (même nom, droits
+  // changés) en font aussi partie (relecture R403-05).
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());
@@ -929,19 +1069,14 @@ async function afficher() {
   }
   const hash = location.hash || "#/";
   const trouvee = ROUTES.find(([re]) => re.test(hash));
-  if (!trouvee) {
-    location.replace("#/");
-    return;
-  }
+  // Une adresse inconnue, tapée ou d'un ancien favori : l'accueil, et une ligne qui le dit (FI-16).
+  if (!trouvee) return void fermerAdresse(messageFermeture("inconnue"));
   const [re, cleRoute, vue] = trouvee;
   // Une adresse tapée, un favori ou un raccourci n'ouvrent pas un écran que l'entreprise active n'a pas (Jérémy, 12.11.2026).
-  // Fermé par une option payante absente (lot L8) : l'accueil, avec une ligne qui le dit, jamais un écran vide ni une erreur.
-  if (!ecranDeLEntreprise(cleRoute)) {
-    const m = moduleDeLAdresse(hash) || moduleDeLEcran(cleRoute);
-    if (m && m.option && !optionPrise(m.option)) toast(tr("Cet écran n'est pas activé pour votre organisation."));
-    location.replace("#/");
-    return;
-  }
+  // Fermé par une option payante absente (lot L8), par le modèle métier ou par le rôle (FI-16) : l'accueil, avec une ligne qui le dit,
+  // jamais un écran vide ni une erreur. Même règle que le menu : un écran du menu ne s'ouvre que pour qui a son entrée.
+  const decision = decisionEcran(cleRoute, hash);
+  if (!decision.ouvrir) return void fermerAdresse(messageFermeture(decision.raison, entiteActive().nom));
   const principal = document.getElementById("principal");
   // Contrat de routeur (29.11.2026, écrans WhatsApp et Assistant) : l'écran encore monté pour la même route peut prendre le changement d'adresse
   // à son compte (`naviguer(hash)` rend true) ; rien n'est alors remplacé (liste gardée, défilement, focus). Sans cette méthode, ou si elle
@@ -962,9 +1097,13 @@ async function afficher() {
   }
   document.documentElement.classList.remove("a-barre-action", "plus-replie");
   const moi = ++rendu;
+  if (attenteSquelette) attenteSquelette.lever();
   let noeud;
-  // Une première visite d'un écran télécharge son code : au-delà de 150 ms, un squelette tient la place plutôt qu'un écran figé.
-  const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && principal.replaceChildren(squelette(4)), 150) : null;
+  // Une première visite d'un écran télécharge son code : au-delà du délai (jeton --squelette-delai, 150 ms), un squelette tient la place
+  // plutôt qu'un écran figé ; affiché, il reste au moins --squelette-min (400 ms), pour ne pas clignoter (MV-06).
+  const { delai, min } = lireDureesSquelette();
+  let montreA = null;
+  const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && (principal.replaceChildren(squelette(4)), (montreA = performance.now())), delai) : null;
   try {
     noeud = await vue(...hash.match(re).slice(1));
     // Une navigation plus récente a pris le relais pendant le chargement : on abandonne celle-ci.
@@ -977,6 +1116,19 @@ async function afficher() {
   } finally {
     clearTimeout(attente);
   }
+  const reste = resteSquelette({ montreA, maintenant: performance.now(), min });
+  if (reste > 0) {
+    await patienter(reste);
+    if (moi !== rendu) return;
+  }
+  // Fiche introuvable (identifiant supprimé, faux ou d'une autre entreprise) : l'écran rend son état vide marqué data-introuvable
+  // (introuvable(), views/commun.mjs) ; la coque le remplace par l'accueil et une ligne qui le dit (FI-16). Un autre état vide (accès
+  // réservé, client en nom seul) reste à l'écran (relecture R403-01).
+  if (noeud && noeud.dataset && noeud.dataset.introuvable !== undefined) {
+    const titre = noeud.querySelector("h2, h1");
+    return void fermerAdresse(messageIntrouvable(titre ? titre.textContent : tr("Fiche introuvable")));
+  }
+  titreAvaitLeFocus = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("titre-ecran"));
   principal.replaceChildren(noeud);
   // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
   if (noeud.dataset) noeud.dataset.route = cleRoute;
@@ -994,10 +1146,14 @@ function finirAffichage(principal, noeud, cleRoute, hash) {
   // L'onglet « Plus » est marqué quand l'écran ouvert n'a pas d'onglet à lui.
   for (const a of document.querySelectorAll("nav [data-cle]")) a.toggleAttribute("aria-current", a.dataset.cle === cleRoute || (a.dataset.cle === "plus" && !ongletsMobiles().includes(cleRoute)));
   document.querySelector(".coque").classList.toggle("avec-plus", ECRANS_AVEC_PLUS.test(hash) && !!document.querySelector(".bouton-plus"));
-  restaurerDefilement(hash);
+  const premier = derniereVue === null;
+  let mode = restaurerDefilement(hash);
+  if (!mode && focusAFaire) mode = "neuf";
+  focusAFaire = false;
   // L'écran place lui-même son défilement une fois en place, avant l'affichage (fils WhatsApp, fil-defilement.mjs).
   if (typeof noeud.apresInsertion === "function") noeud.apresInsertion();
   indicesDefilement(principal);
+  placerFocus(principal, mode, hash, premier);
   derniereVue = hash;
   majBadges();
 }

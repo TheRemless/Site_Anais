@@ -21,6 +21,7 @@ import { memoireAllumee } from "../agent/memoire.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
+import { definirRepliWhatsapp, libererQuota, quotaWhatsapp, secretsRepli } from "../_socle/quota.js";
 import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
 import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { lireOption } from "../_socle/options.js";
@@ -59,15 +60,17 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     let decision = triSansAppel({ conv, messages });
     // Assistant éteint ou réception suspendue (audit sécurité n° 1) : pas même le tri chez Anthropic.
     if (!decision && !(await iaOuverte(db, conv))) decision = { preparer: false, motif: "ia_coupee" };
-    if (!decision && !(await budgetOuvert(db, conv))) decision = { preparer: false, motif: "limite" };
+    // R399-10 : la clé d'abord, la place ensuite (une place prise sans clé resterait 10 minutes).
     const cle = Deno.env.get("ANTHROPIC_API_KEY");
     if (!decision && !cle) {
       console.error("whatsapp : ANTHROPIC_API_KEY absente, aucun tri possible");
       decision = { preparer: false, motif: "tri_illisible" };
     }
+    const placeTri = decision ? null : await budgetOuvert(db, conv);
+    if (!decision && !placeTri) decision = { preparer: false, motif: "limite" };
     const anthropic = cle ? new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 }) : null;
     const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-    const j = journalEnCours(db, appels);
+    const j = journalEnCours(db, appels, conv.organisation_id);
     if (!decision) {
       try {
         // deno-lint-ignore no-explicit-any
@@ -88,6 +91,8 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         decision = { preparer: false, motif: "tri_illisible" };
       }
       await j.noter(conv.entite_id, decision.motif === "tri_illisible" ? "tri_illisible" : "tri");
+      // Tri en panne avant tout appel noté : aucune ligne de journal ne rendra la place, elle est rendue ici.
+      if (!appels.length) await libererQuota(db, placeTri);
     }
     await garderTri(db, conv.id, decision);
     // Migration 110 : la décision « type du contact » du même tri (aucun autre appel), puis le type « partenaire » déduit si la règle le dit.
@@ -106,10 +111,14 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     // Réponses sur demande (défaut) : le tri est gardé pour l'écran, rien n'est rédigé.
     if (!(await preparationAutoPermise(db, conv, decision.entreprise || null))) return;
     // Aucune notification sur le téléphone (Jérémy, 20.11.2026 : Nani serait débordée). Le compteur de non-lus de l'écran suffit.
+    // R399-02 : la préparation (plusieurs appels) a sa propre place ; la ligne du tri a déjà rendu la sienne. Rendue après la préparation.
+    const placePreparation = await quotaWhatsapp(db, conv);
+    if (!placePreparation) return;
     await preparer(db, conv, messages, messageId, t0, { anthropic: anthropic!, appels, j, suggestion: decision.entreprise || null }).catch((err) => {
       console.error("whatsapp : réponse non préparée", String(err?.message || err).slice(0, 200));
       return false;
     });
+    await libererQuota(db, placePreparation);
   } catch (err) {
     console.error("whatsapp : après message", String((err as Error)?.message || err).slice(0, 200));
   }
@@ -154,7 +163,6 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   if (!dernier || dernier.sens !== "entrant") return { erreur: "rien_a_repondre" };
   const cle = Deno.env.get("ANTHROPIC_API_KEY");
   if (!cle) return { erreur: "non_configure" };
-  if (!(await budgetOuvert(db, lu.conv))) return { erreur: "limite" };
   // Une conversation à trier sans entreprise suggérée : avec l'espace unifié (AGENT_UNIFIE), l'agent cherche dans les deux catalogues et
   // choisit l'entreprise de chaque service, on part donc de la première entreprise du numéro sans rien ranger (lot 2 du 20.11.2026 : ne
   // plus bloquer sur « à trier »). Sans l'espace unifié, Nani choisit d'abord (on ne prend pas un catalogue au hasard).
@@ -172,14 +180,20 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   if (!ent) return { erreur: "a_trier" };
   const { data: regl } = await db.from("reglages").select("valeur").eq("entite_id", ent.id).maybeSingle();
   if (!regl || !regl.valeur || regl.valeur.agent_ia !== true) return { erreur: "agent_eteint" };
+  // R399-10 : la place se prend après les refus de cette fonction, pour qu'aucun ne laisse une place sans appel.
+  const place = await budgetOuvert(db, lu.conv);
+  if (!place) return { erreur: "limite" };
   const t0 = Date.now() + ATTENTE_MS; // pas d'attente ici : tout le temps de la boîte va à la préparation
   const anthropic = new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 });
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-  const j = journalEnCours(db, appels);
-  const tache = preparer(db, lu.conv, lu.messages, dernier.id, t0, { anthropic, appels, j, suggestion, defaut }).catch((err) => {
-    console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
-    return false;
-  });
+  const j = journalEnCours(db, appels, lu.conv.organisation_id);
+  const tache = preparer(db, lu.conv, lu.messages, dernier.id, t0, { anthropic, appels, j, suggestion, defaut })
+    .catch((err) => {
+      console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
+      return false;
+    })
+    // Aucun appel noté (panne avant le premier) : la place est rendue ; sinon la ligne du journal l'a déjà rendue.
+    .then(async (r) => (appels.length ? r : (await libererQuota(db, place), r)));
   return { tache };
 }
 
@@ -282,31 +296,30 @@ async function lireConversation(db: SupabaseClient, conversationId: string) {
   return { conv: conv as Conv, messages: [...sansAutomatiques(msgs)].reverse() as Record<string, any>[] };
 }
 
-// Les limites avant tout appel à Claude. Une lecture impossible ferme le budget (jamais l'inverse).
-// Plafond du mois de l'assistant et sous-plafond de la boîte. Une lecture impossible ferme (jamais l'inverse). Sert aussi au suivi (suivi.ts).
-export async function plafondsOuverts(db: SupabaseClient) {
+// Repli sans la migration 231 (lot L9, R399-03) : le contrôle d'avant, à l'identique (plafond commun de l'organisation éditrice, puis
+// sous-plafond du mois de la boîte), pour l'organisation éditrice seule (_socle/quota.js). Une lecture impossible ferme.
+definirRepliWhatsapp(async (db: SupabaseClient) => {
   const [mois, budget, wa] = await Promise.all([
     db.rpc("assistant_cout_depuis", { debut: debutMois() }),
     db.from("assistant_budget").select("plafond_mois_usd, seuil_alerte_pct").maybeSingle(),
     db.from("assistant_journal").select("cout_estime_usd").eq("usage", "whatsapp").gte("cree_le", debutMois()).limit(20000),
   ]);
   if (mois.error || wa.error || mois.data === null || mois.data === undefined) return false;
-  const { plafond } = plafondRetenu(budget.error ? null : budget.data, Deno.env.get("AGENT_PLAFOND_MOIS_USD"));
+  const { plafond } = plafondRetenu(budget.error ? null : budget.data, secretsRepli().plafond);
   if (Number(mois.data) >= plafond) return false;
   const coutBoite = (wa.data || []).reduce((s, l) => s + (Number(l.cout_estime_usd) || 0), 0);
-  return coutBoite < (Number(Deno.env.get("WHATSAPP_PLAFOND_MOIS_USD")) || PLAFOND_WHATSAPP_MOIS_USD);
-}
+  return coutBoite < (secretsRepli().wa_plafond_mois || PLAFOND_WHATSAPP_MOIS_USD);
+});
 
 // Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et pour la boîte.
 async function budgetOuvert(db: SupabaseClient, conv: Conv) {
   const jour = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const [ouverts, parConv, boite] = await Promise.all([
-    plafondsOuverts(db),
+  const [parConv, boite] = await Promise.all([
     db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).gte("cree_le", jour),
     db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).gte("cree_le", jour),
   ]);
-  if (!ouverts || parConv.error || boite.error) return false;
-  return (parConv.count || 0) < LIMITE_CONVERSATION_JOUR && (boite.count || 0) < LIMITE_BOITE_JOUR;
+  if (parConv.error || boite.error) return false;
+  return (parConv.count || 0) < LIMITE_CONVERSATION_JOUR && (boite.count || 0) < LIMITE_BOITE_JOUR && (await quotaWhatsapp(db, conv));
 }
 
 // Rend true si une réponse est prête à copier (et toujours utile : le client n'a pas réécrit, Nani n'a pas répondu).
@@ -479,7 +492,9 @@ async function echecVisible(db: SupabaseClient, conversationId: string, messageI
 
 // Le journal de l'assistant pour une préparation : une ligne créée au premier appel, mise à jour à chaque tour (coût à jour même si la
 // fonction est arrêtée en route).
-export function journalEnCours(db: SupabaseClient, appels: { usage: Record<string, unknown>; modele: string }[]) {
+// Lot L9 (R399-01) : la ligne porte l'organisation de la conversation, même sans entreprise (tri d'une conversation à trier) : son coût
+// compte dans le quota de cette organisation et rend sa réservation. Sans la migration 231 (colonne absente), la ligne d'avant.
+export function journalEnCours(db: SupabaseClient, appels: { usage: Record<string, unknown>; modele: string }[], organisationId: string | null = null) {
   const t0 = Date.now();
   let id: number | null = null;
   return {
@@ -487,7 +502,9 @@ export function journalEnCours(db: SupabaseClient, appels: { usage: Record<strin
       if (!appels.length) return;
       const ligne = { ...ligneJournal({ userId: AUCUN, entiteId, statut, appels, dureeMs: Date.now() - t0 }), usage: "whatsapp" };
       if (id === null) {
-        const { data, error } = await db.from("assistant_journal").insert(ligne).select("id").single();
+        const inserer = (l: Record<string, unknown>) => db.from("assistant_journal").insert(l).select("id").single();
+        let { data, error } = await inserer(organisationId ? { ...ligne, organisation_id: organisationId } : ligne);
+        if (error && organisationId && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await inserer(ligne));
         if (error) console.error("whatsapp : journal", error.message);
         else id = data.id;
       } else {
