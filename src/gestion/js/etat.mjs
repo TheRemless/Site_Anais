@@ -5,6 +5,7 @@ import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
 import { thaiUtile } from "./pays.mjs";
+import { suivreIdentite } from "./identite.mjs";
 import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
 import { reglerLieuBase } from "./demande-calc.mjs";
@@ -267,6 +268,7 @@ function rebatir() {
   setDevise(db.reglages.devise);
   // Lot L7 : les montants dans la locale de l'organisation (un seul format, calc.mjs formatNombre).
   reglerFormat(contexteDe(organisation()));
+  suivreIdentite(etat.store, (organisation() || {}).id);
   // Lot L7 (GE-1) : le lieu de base de l'entreprise, point de départ sous-entendu d'un transfert dans la lecture des demandes.
   reglerLieuBase((db.reglages.assistant_voix || {}).lieu);
   setMasquerMontants(!peut("finances.voir"));

@@ -38,7 +38,7 @@ test("V-12 : chaque unité proposée est une unité de la base, et l'aperçu l'�
   for (const u of UNITES_IMPORT) {
     const [l] = prepare({ uniteDefaut: u });
     assert.equal(l.valeurs.unite, u);
-    assert.match(l.resume, /18\.5 (par|per) /, l.resume);
+    assert.match(l.resume, /18\.50 (par|per) /, l.resume);
   }
   assert.equal(prepare({ uniteDefaut: "n'importe quoi" })[0].valeurs.unite, "pp");
 });

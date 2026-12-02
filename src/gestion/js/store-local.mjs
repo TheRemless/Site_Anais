@@ -180,7 +180,7 @@ export function creer() {
       data.banque_200 = true;
     }
     data.plateforme_reglages = data.plateforme_reglages || {};
-    if (!AGENCE && !data.plateforme_reglages.application) data.plateforme_reglages.application = { origine: ORG_DEMO }; // migration 243
+    if (!data.plateforme_reglages.application) data.plateforme_reglages.application = { origine: ORG_DEMO }; // migration 243 ; la démo des prospects est une autre agence
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.
     for (const p of data.profils) if (!("connecte_le" in p)) p.connecte_le = p.organisation_id === ORG_DEMO ? aujourdhui() : null;
     // Fiches clients partagées (migration 46) : l'agence (voyages sur mesure) partage ses clients avec les entreprises d'excursions et de taxi

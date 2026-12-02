@@ -1,10 +1,11 @@
-import { etat, resumes, inserer, modifier, nomClient, naviguer, reglages, peut, equipe, modeExcursions, modeTaxi, numeroSuivant, moduleActif, clientParId } from "../etat.mjs";
+import { etat, resumes, inserer, modifier, nomClient, naviguer, reglages, peut, equipe, modeExcursions, modeTaxi, numeroSuivant, moduleActif, clientParId, thaiPresent } from "../etat.mjs";
 import { nouveauDossierExcursions } from "./nouveau-excursions.mjs";
 import { boutonAssistant } from "./commun.mjs";
 import { h, champ, vider, toast, erreurChamp } from "../ui.mjs";
 import { identiteDepuisSaisie, verifierNouveauClient, messageTelephone } from "../client-calc.mjs";
 import { formatMontant, formatDate, aujourdhui, nouvelleRef, sequenceRef, refDepuisNumero, periodeTexte, STATUTS } from "../calc.mjs";
 import { CONTENU_DEFAUT } from "../defauts.mjs";
+import { langueDocuments } from "../documents-reglages-calc.mjs";
 import { pastille, vide, voyageTexte, cartes, sousTitreDossier, barreFiltres } from "./commun.mjs";
 import { selecteurClient } from "./selecteur-client.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -316,7 +317,7 @@ export function nouveauDossier() {
         date_emission: aujourdhui(),
         envoye_le: null,
         updated_at: new Date().toISOString(),
-        contenu: { ...CONTENU_DEFAUT(), bandeau: bandeau.value.trim(), variante: (regl.textes.variantes[0] || {}).id || "", equivalents: { actif: false, eur: regl.taux.eur, thb: regl.taux.thb } },
+        contenu: { ...CONTENU_DEFAUT(), bandeau: bandeau.value.trim(), variante: (regl.textes.variantes[0] || {}).id || "", equivalents: { actif: false, ...(thaiPresent() ? { eur: regl.taux.eur, thb: regl.taux.thb } : { lignes: regl.listes.devises.filter((x) => x && x !== regl.devise).map((x) => ({ code: x, taux: regl.taux[x.toLowerCase()] ?? null })) }) } },
       });
       naviguer(`#/doc/${doc.id}`);
     } catch (err) {

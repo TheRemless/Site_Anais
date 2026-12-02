@@ -7,6 +7,7 @@ import { actives, erreurValeur, champRempli } from "./champs-calc.mjs";
 // Règle du numéro local par pays (lot L4, PR 375) : la même que les écrans, l'Italie garde son 0.
 import { numeroLocal } from "./defauts-organisation.mjs";
 import { libelleUnite } from "./partenaires-calc.mjs";
+import { formatNombre } from "./calc.mjs";
 
 // Plafonds : 5 Mo par fichier, 10 000 lignes par import, 500 lignes par envoi à la base, 60 colonnes lues, 20 Mo décompressés pour un XLSX.
 export const PLAFONDS = { octets: 5 * 1024 * 1024, lignes: 10000, lot: 500, colonnes: 60, decompresse: 20 * 1024 * 1024 };
@@ -526,7 +527,7 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
 }
 
 export const resumeLigne = (objet, v) =>
-  objet === "clients" ? [[v.prenom, v.nom].filter(Boolean).join(" "), v.telephone || v.email || ""].filter(Boolean).join(" · ") : objet === "partenaires" ? [v.nom, (v.telephones || [])[0] || (v.emails || [])[0] || v.categorie || ""].filter(Boolean).join(" · ") : [v.libelle, v.partenaire, v.prix_vente !== undefined ? [v.prix_vente, libelleUnite(v.unite || "")].filter((x) => x !== "").join(" ") : ""].filter(Boolean).join(" · ");
+  objet === "clients" ? [[v.prenom, v.nom].filter(Boolean).join(" "), v.telephone || v.email || ""].filter(Boolean).join(" · ") : objet === "partenaires" ? [v.nom, (v.telephones || [])[0] || (v.emails || [])[0] || v.categorie || ""].filter(Boolean).join(" · ") : [v.libelle, v.partenaire, v.prix_vente !== undefined ? [formatNombre(v.prix_vente), libelleUnite(v.unite || "")].filter((x) => x !== "").join(" ") : ""].filter(Boolean).join(" · ");
 
 // Doublons dans le fichier lui-même (même téléphone, même e-mail, même nom de partenaire, même tarif chez le même partenaire) : la
 // deuxième ligne est marquée, avec le numéro de la première. La base les retrouve aussi à l'envoi.
