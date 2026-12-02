@@ -41,7 +41,7 @@ function etatAu(racine, commit) {
   try {
     execFileSync("tar", ["-x", "-C", dossier], { input: execFileSync("git", ["archive", commit, "supabase"], { cwd: racine, maxBuffer: 1 << 28 }) });
     const liste = new Map();
-    for (const f of fonctions(dossier)) liste.set(f, new Map(dependances(dossier, f).map((x) => [x, empreintes.get(x)])));
+    for (const f of fonctions(dossier)) liste.set(f, new Map(dependances(dossier, f).filter((x) => x.startsWith(`supabase/functions/${f}/`)).map((x) => [x, empreintes.get(x)])));
     const config = path.join(dossier, CONFIG);
     return { fonctions: liste, config: blocsConfig(fs.existsSync(config) ? fs.readFileSync(config, "utf8") : "") };
   } finally {
