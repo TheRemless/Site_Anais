@@ -1,4 +1,4 @@
-// Vérifie la migration 163 (lot L9, quota IA par organisation) sur un Postgres en mémoire : schema.sql, données de départ de Zwald, toutes
+// Vérifie la migration 231 (lot L9, quota IA par organisation) sur un Postgres en mémoire : schema.sql, données de départ de Zwald, toutes
 // les migrations. Organisations inventées : Zwald (éditrice, Asia/Bangkok), une agence à Lisbonne, une à Auckland, une sans l'option.
 // Six rôles (éditeur, administratrice, employé, compte partenaire, anon, service_role) sur chaque table, chaque fonction SQL, le contrôle des
 // fonctions edge (_socle/quota.js joué contre la base) et ce que l'écran reçoit. Puis : reprise de Zwald lue dans assistant_budget,
@@ -35,19 +35,19 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const M163 = "migration-163-quota-ia.sql";
-const R163 = "retour-163-quota-ia.sql";
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-ok(migrations.includes(M163), "la migration 163 est dans la liste");
+const M231 = "migration-231-quota-ia.sql";
+const R231 = "retour-231-quota-ia.sql";
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+ok(migrations.includes(M231), "la migration 231 est dans la liste");
 
-// ---- Ordre de production : toutes les autres migrations, puis la 163 -------------------------------------------------------------------
+// ---- Ordre de production : toutes les autres migrations, puis la 231 -------------------------------------------------------------------
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((x) => x !== M163)) await db.exec(lire(f));
+for (const f of migrations.filter((x) => x !== M231)) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const Z = "00000000-0000-0000-0000-00000000a000";
-// Le plafond et le seuil de Zwald, réglés à des valeurs inventées avant la migration : la 163 doit les lire, pas les écrire.
+// Le plafond et le seuil de Zwald, réglés à des valeurs inventées avant la migration : la 231 doit les lire, pas les écrire.
 await db.query("update assistant_budget set plafond_mois_usd = 73.5, seuil_alerte_pct = 85 where id");
 const photo = async () => ({
   fonctions: (await db.query("select p.proname, pg_get_functiondef(p.oid) d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('assistant_cout_depuis', 'assistant_budget_etat', 'regler_plafond_assistant') order by 1, 2")).rows,
@@ -60,15 +60,15 @@ const photo = async () => ({
 const avant = await photo();
 ok(avant.fonctions.length === 3, "les trois fonctions d'avant existent (52, 156)");
 
-// Garde : sans la 162, la 163 refuse de passer et ne laisse rien.
+// Garde : sans la 162, la 231 refuse de passer et ne laisse rien.
 {
   const sans = new PGlite();
   await sans.exec(harnais);
   await sans.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
   for (const f of migrations.filter((x) => parseInt(x.split("-")[1]) < 162)) await sans.exec(lire(f));
   let refus = "";
-  try { await sans.exec(lire(M163)); } catch (e) { refus = e.message; await sans.exec("rollback").catch(() => {}); }
-  ok(/demande la 162/.test(refus), `sans la 162, la 163 refuse (« ${refus.slice(0, 60)} »)`);
+  try { await sans.exec(lire(M231)); } catch (e) { refus = e.message; await sans.exec("rollback").catch(() => {}); }
+  ok(/demande la 162/.test(refus), `sans la 162, la 231 refuse (« ${refus.slice(0, 60)} »)`);
   ok((await sans.query("select to_regclass('public.quotas_organisation') t")).rows[0].t === null, "sans la 162, aucune table du quota n'est créée (transaction)");
   await sans.close();
 }
@@ -78,16 +78,16 @@ ok(avant.fonctions.length === 3, "les trois fonctions d'avant existent (52, 156)
   const essai = new PGlite();
   await essai.exec(harnais);
   await essai.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-  for (const f of migrations.filter((x) => x !== M163)) await essai.exec(lire(f));
+  for (const f of migrations.filter((x) => x !== M231)) await essai.exec(lire(f));
   await essai.exec("set gestion.quota_agent_limite_jour = '61'; set gestion.quota_assistant_limite_jour = '41'; set gestion.quota_wa_plafond_mois = '16.5'; set gestion.quota_ameliorations_limite_jour = '4';");
-  await essai.exec(lire(M163));
+  await essai.exec(lire(M231));
   const q = (await essai.query("select agent_limite_jour a, assistant_limite_jour s, wa_plafond_mois::text w, ameliorations_limite_jour m from quotas_organisation")).rows[0];
   ok(q.a === 61 && q.s === 41 && q.w === "16.50" && q.m === 4, `paramètres de session posés : limites recopiées (${JSON.stringify(q)})`);
   await essai.close();
 }
 
-for (let i = 0; i < 2; i++) await db.exec(lire(M163));
-ok(true, "la 163 passe après toutes les autres et se rejoue sans erreur");
+for (let i = 0; i < 2; i++) await db.exec(lire(M231));
+ok(true, "la 231 passe après toutes les autres et se rejoue sans erreur");
 const repris = await un("select ia_plafond_mois::text p, ia_seuil_alerte_pct s, agent_limite_jour a, assistant_limite_jour b, wa_plafond_mois w, ameliorations_limite_jour m from quotas_organisation where organisation_id = $1", [Z]);
 ok(repris.p === "73.50" && repris.s === 85, `Zwald : plafond et seuil lus dans assistant_budget (${repris.p} $, ${repris.s} %)`);
 ok(repris.a === null && repris.b === null && repris.w === null && repris.m === null, "Zwald : limites vides sans paramètre de session (la fonction garde son secret, puis son défaut)");
@@ -95,12 +95,12 @@ ok((await un("select count(*)::int n from quotas_organisation")).n === 1, "une s
 ok((await un("select count(*)::int n from quotas_journal where organisation_id = $1", [Z])).n === 1, "la reprise est inscrite au journal des quotas, une fois malgré le rejeu");
 ok((await un("select count(*)::int n from assistant_journal where organisation_id is null")).n === 0, "chaque ligne du journal porte son organisation");
 
-// Retour arrière rejoué deux fois : tout redevient comme avant, au caractère près ; puis la 163 repasse.
-for (let i = 0; i < 2; i++) await db.exec(lire(R163));
+// Retour arrière rejoué deux fois : tout redevient comme avant, au caractère près ; puis la 231 repasse.
+for (let i = 0; i < 2; i++) await db.exec(lire(R231));
 const apresRetour = await photo();
 ok(JSON.stringify(apresRetour) === JSON.stringify(avant), "retour rejoué deux fois : fonctions, politiques, colonnes, droits et déclencheurs du journal identiques à avant");
-await db.exec(lire(M163));
-ok((await un("select ia_plafond_mois::text p from quotas_organisation where organisation_id = $1", [Z])).p === "73.50", "la 163 repasse après son retour");
+await db.exec(lire(M231));
+ok((await un("select ia_plafond_mois::text p from quotas_organisation where organisation_id = $1", [Z])).p === "73.50", "la 231 repasse après son retour");
 
 // ---- Horloge simulée ---------------------------------------------------------------------------------------------------------------
 // Toutes les fonctions du quota lisent l'heure par quota_ia_maintenant() (le contrôle le vérifie) ; ici seulement, elle lit verif.maintenant.
@@ -309,15 +309,33 @@ await db.query("insert into assistant_journal (user_id, entite_id, usage, statut
 ok((await un("select count(*)::int n from quotas_reservations")).n === 0, "WhatsApp : la ligne du journal de la boîte rend la réservation");
 await horloge(null);
 
-// ---- Repli sans la 163 ------------------------------------------------------------------------------------------------------------
+// ---- Banque (migration 205) : son IA puise dans le même quota, avec sa propre option ------------------------------------------------
+{
+  await vider();
+  await horloge("2026-11-20 12:00:00+00");
+  await db.query("update quotas_organisation set ia_plafond_mois = 10, wa_plafond_mois = null where organisation_id = $1", [ORGS.K]);
+  const sansOption = await quotaJs.reserverQuota(service, { org: ORGS.K, famille: "banque", userId: u.K.employe });
+  ok(sansOption.raison === "option_inactive" && JSON.stringify(quotaJs.refusQuota(sansOption).corps) === JSON.stringify({ erreur: "option_inactive", option: "banque" }), "Banque sans l'option « banque » : refus 403 qui nomme l'option banque");
+  await db.query("update organisations set options = array['assistant', 'whatsapp', 'banque'] where id = $1", [ORGS.K]);
+  ok((await quotaJs.reserverQuota(service, { org: ORGS.K, famille: "banque", userId: u.K.employe })).ok === true, "Banque avec l'option, quota libre : l'appel passe");
+  await db.query("insert into assistant_journal (user_id, entite_id, usage, statut, cout_estime_usd) values ($1, $2, 'banque_pdf', 'ok', 0.2)", [u.K.employe, ent.K]);
+  ok((await un("select count(*)::int n from quotas_reservations")).n === 0, "Banque : la ligne du journal « banque_pdf » rend la réservation");
+  await journal("K", 10, "2026-11-10 10:00:00+13", "agent");
+  const atteint = await quotaJs.reserverQuota(service, { org: ORGS.K, famille: "banque", userId: u.K.employe });
+  ok(atteint.raison === "quota_atteint" && quotaJs.refusQuota(atteint).corps.erreur === "quota_atteint", "Banque : la dépense de l'Assistant épuise aussi l'IA de la Banque (un seul quota par organisation)");
+  await db.query("update organisations set options = array['assistant', 'whatsapp'] where id = $1", [ORGS.K]);
+  await horloge(null);
+}
+
+// ---- Repli sans la 231 ------------------------------------------------------------------------------------------------------------
 {
   const sans = { rpc: async (nom, a) => (nom.startsWith("quota_ia") ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : service.rpc(nom, a)) };
   await vider();
   await journal("Z", 60, new Date().toISOString());
   process.env.AGENT_PLAFOND_MOIS_USD = "";
   const r = await quotaJs.reserverQuota(sans, { org: Z, famille: "agent" });
-  ok(r.ok === false && r.raison === "quota_atteint" && r.sans163 === true && quotaJs.refusQuota(r).corps.erreur === "plafond_du_mois", "sans la 163 : la dépense d'avant face au secret, sinon 50 $ (refus à 60 $)");
-  ok((await quotaJs.reserverQuota(sans, { org: Z, famille: "whatsapp" })).ok === false, "sans la 163 : la boîte WhatsApp reste fermée (son sous-plafond ne se lit plus)");
+  ok(r.ok === false && r.raison === "quota_atteint" && r.sans163 === true && quotaJs.refusQuota(r).corps.erreur === "plafond_du_mois", "sans la 231 : la dépense d'avant face au secret, sinon 50 $ (refus à 60 $)");
+  ok((await quotaJs.reserverQuota(sans, { org: Z, famille: "whatsapp" })).ok === false, "sans la 231 : la boîte WhatsApp reste fermée (son sous-plafond ne se lit plus)");
   ok(quotaJs.limiteRetenue(null, "agent_limite_jour", 60, { agent_limite_jour: 75 }) === 75 && quotaJs.limiteRetenue(null, "agent_limite_jour", 60, {}) === 60 && quotaJs.limiteRetenue({ agent_limite_jour: 12 }, "agent_limite_jour", 60, { agent_limite_jour: 75 }) === 12, "limite du jour : colonne, sinon secret, sinon défaut");
 }
 

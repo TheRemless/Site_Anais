@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
     admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("cree_le", debutJourOrganisation(contexteJour)),
-    // Le quota IA de l'organisation (lot L9, migration 163) : limite du jour par personne et état du mois.
+    // Le quota IA de l'organisation (lot L9, migration 231) : limite du jour par personne et état du mois.
     lireQuota(admin, verrou.organisation),
   ]);
   if (regl.error || perms.error || appels.error || !quotaLu.ok) return json({ erreur: "base" }, 500);

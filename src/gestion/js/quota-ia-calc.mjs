@@ -1,4 +1,4 @@
-// Quota IA du mois (lot L9, migration 163) : ce que l'écran montre à une agence et à l'éditeur. Logique pure, testée par
+// Quota IA du mois (lot L9, migration 231) : ce que l'écran montre à une agence et à l'éditeur. Logique pure, testée par
 // tests/gestion-quota-ia.test.js. Une agence ne voit jamais un dollar ni le nom du fournisseur : un pourcentage, la date de remise à zéro
 // (le 1er du mois à minuit, dans le fuseau de son organisation), le nombre de demandes et, quota atteint, le contact posé par l'éditeur.
 import { N_ } from "./i18n.mjs";

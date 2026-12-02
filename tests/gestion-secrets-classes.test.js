@@ -119,8 +119,8 @@ test("G5 refuse un secret non classé, oublié, indirect ou en retard", () => {
   assert.match(ecarts({ ...lu, "b.ts": lectures('for (const n of ["URL", "NEUF"]) Deno.env.get(n)') }, indirect, "2026-01-01")[0], /n'est plus \["URL"\]/);
   assert.match(ecarts(lu, { ...declare, secrets: { ...declare.secrets, CLE: { classe: "client-transitoire", lot: "L99", lectures: 1 } } }, "2026-01-01")[0], /sans lot connu/);
   // « retire » : lu dans son repli seulement, et plus du tout une fois la migration qui le retire écrite.
-  const retire = { ...declare, secrets: { URL: declare.secrets.URL, CLE: { classe: "retire", lot: "L9", repli: "a.ts", jusqua: "164" } } };
+  const retire = { ...declare, secrets: { URL: declare.secrets.URL, CLE: { classe: "retire", lot: "L9", repli: "a.ts", jusqua: "232" } } };
   assert.deepEqual(ecarts(lu, retire, "2026-01-01", { existe: () => false }), []);
   assert.match(ecarts({ ...lu, "z.ts": lectures('Deno.env.get("CLE")') }, retire, "2026-01-01", { existe: () => false })[0], /CLE : retiré, lu hors de son repli \(z\.ts\)/);
-  assert.match(ecarts(lu, retire, "2026-01-01", { existe: () => true })[0], /la migration 164 retire le repli/);
+  assert.match(ecarts(lu, retire, "2026-01-01", { existe: () => true })[0], /la migration 232 retire le repli/);
 });

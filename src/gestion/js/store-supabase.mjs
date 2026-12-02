@@ -1874,7 +1874,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return null;
       return verifie({ data, error });
     },
-    // ---- Quota IA par organisation (lot L9, migration 163) ----
+    // ---- Quota IA par organisation (lot L9, migration 231) ----
     // L'état du mois de son organisation : pourcentage, remise à zéro, demandes ; les dollars seulement pour qui les voit. undefined sans la
     // migration (l'écran garde alors le crédit d'avant), null pour un compte qui n'a rien à voir.
     async quotaIaEtat() {

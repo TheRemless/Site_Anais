@@ -1,4 +1,4 @@
--- Retour en arrière de la migration 163 (quota IA par organisation). Les fonctions d'avant reprennent leur définition de la 52 (dépense
+-- Retour en arrière de la migration 231 (quota IA par organisation). Les fonctions d'avant reprennent leur définition de la 52 (dépense
 -- de toute la plateforme) et de la 156 (budget et plafond de l'organisation éditrice) au caractère près ; le journal de l'assistant se relit
 -- avec une session comme avant ; les tables du quota, leur journal et les réservations sont supprimés. assistant_budget n'a jamais cessé
 -- d'être tenu à jour : le plafond réglé entre-temps pour l'organisation éditrice y est. Les quotas des autres organisations sont perdus

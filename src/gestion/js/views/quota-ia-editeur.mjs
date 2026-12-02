@@ -1,4 +1,4 @@
-// Quotas IA des organisations (lot L9, migration 163) : l'écran de l'éditeur du logiciel, monté dans « Suivi de l'assistant » quand le
+// Quotas IA des organisations (lot L9, migration 231) : l'écran de l'éditeur du logiciel, monté dans « Suivi de l'assistant » quand le
 // compte est l'éditeur (profils.plateforme). Dépense du mois en dollars par organisation, plafond et limites modifiables (journal de chaque
 // réglage), alerte du crédit du fournisseur épuisé. Vue à part : aucune ligne dans app.mjs ni dans admin.mjs. Pour la monter aussi dans
 // Administration, une ligne suffit dans views/admin.mjs, à côté de optionsOrganisation : `blocQuotaEditeur()` (import de ce fichier).
@@ -29,7 +29,7 @@ export function blocQuotaEditeur() {
     vider(corps).append(squelette({ tuiles: 0, graphique: false }));
     try {
       const [liste, fournisseur, journal] = await Promise.all([etat.store.quotaIaOrganisations(), etat.store.quotaIaFournisseur ? etat.store.quotaIaFournisseur().catch(() => null) : null, etat.store.quotaIaJournal ? etat.store.quotaIaJournal({ limite: 20 }) : []]);
-      if (liste === null) return void vider(corps).append(h("p", { class: "aide" }, tr("Les quotas par organisation s'installent avec la mise à jour 163 de la base.")));
+      if (liste === null) return void vider(corps).append(h("p", { class: "aide" }, tr("Les quotas par organisation s'installent avec la mise à jour 231 de la base.")));
       const lignes = lignesEditeur(liste);
       const noms = Object.fromEntries(lignes.map((l) => [l.id, l.nom]));
       vider(corps).append(alerteFournisseur(fournisseur), tableau(lignes), formulaire(lignes), historique(journal || [], noms));

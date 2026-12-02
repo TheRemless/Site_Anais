@@ -1,4 +1,4 @@
--- Gestion : migration 163, quota IA par organisation (lot L9 du plan socle, AS-02, 30.11.2026).
+-- Gestion : migration 231, quota IA par organisation (lot L9 du plan socle, AS-02, 30.11.2026).
 --
 -- Avant : un seul budget pour toute la plateforme (assistant_budget, migration 54), comparé à la dépense de toutes les organisations
 -- (assistant_cout_depuis(timestamptz), migration 52), mois compté à Bangkok, limites par jour dans des secrets des fonctions. La 156 a
@@ -15,7 +15,7 @@
 --      vivent aujourd'hui dans des secrets que SQL ne lit pas : elles sont reprises des paramètres de session posés juste avant la migration
 --      (gestion.quota_agent_limite_jour, gestion.quota_assistant_limite_jour, gestion.quota_wa_plafond_mois,
 --      gestion.quota_ameliorations_limite_jour). Un paramètre absent laisse la colonne vide : la fonction garde alors son secret, puis son
---      défaut, exactement comme avant (_socle/quota.js). La 164 retirera ce repli.
+--      défaut, exactement comme avant (_socle/quota.js). La 232 retirera ce repli.
 --   4. assistant_cout_depuis(p_org, p_depuis) : la dépense d'une organisation. Le mois commence le 1er à minuit dans organisations.fuseau
 --      (quota_ia_debut_mois). L'ancienne assistant_cout_depuis(debut) rend désormais la dépense de l'organisation éditrice : les fonctions
 --      déjà déployées comparent ainsi le budget de Zwald à la dépense de Zwald, jamais à celle d'une agence (IS-3 fermé).
@@ -35,16 +35,16 @@
 -- et l'alerte du fournisseur, comme avant) et voit en plus le pourcentage du quota, comme une agence. Une seule ligne le décide,
 -- dans quota_ia_dollars_organisation() ci-dessous.
 --
--- Ordre : après 156, 157, 162 (garde ci-dessous). Rejouable. Retour : retour-163-quota-ia.sql. Contrôle : verif-quota-ia.mjs.
+-- Ordre : après 156, 157, 162 (garde ci-dessous). Rejouable. Retour : retour-231-quota-ia.sql. Contrôle : verif-quota-ia.mjs.
 
 begin;
 
 do $garde$
 begin
-  if to_regprocedure('public.organisation_editrice()') is null then raise exception 'La migration 163 demande la 156 (organisation_editrice)'; end if;
-  if to_regprocedure('public.jour_organisation(uuid)') is null then raise exception 'La migration 163 demande la 157 (contexte d''organisation)'; end if;
+  if to_regprocedure('public.organisation_editrice()') is null then raise exception 'La migration 231 demande la 156 (organisation_editrice)'; end if;
+  if to_regprocedure('public.jour_organisation(uuid)') is null then raise exception 'La migration 231 demande la 157 (contexte d''organisation)'; end if;
   if to_regprocedure('public.option_active(uuid,text)') is null or to_regclass('public.plateforme_reglages') is null then
-    raise exception 'La migration 163 demande la 162 (option_active, plateforme_reglages)';
+    raise exception 'La migration 231 demande la 162 (option_active, plateforme_reglages)';
   end if;
 end
 $garde$;
@@ -76,9 +76,10 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 revoke all on function quota_ia_debut_mois(uuid, timestamptz), quota_ia_reprise(uuid, timestamptz), quota_ia_mois(uuid, timestamptz) from public, anon, authenticated;
 
--- Le genre d'un appel : l'onglet Assistant (agent), la boîte WhatsApp, ou un usage de « Coller une demande » (fonction assistant).
+-- Le genre d'un appel : l'onglet Assistant (agent), la boîte WhatsApp, la Banque (lecture d'un relevé, rapprochement ; migration 205) ou un
+-- usage de « Coller une demande » (fonction assistant).
 create or replace function quota_ia_famille(p_usage text) returns text language sql immutable set search_path = public, pg_temp as $$
-  select case p_usage when 'agent' then 'agent' when 'whatsapp' then 'whatsapp' else 'assistant' end
+  select case when p_usage = 'agent' then 'agent' when p_usage = 'whatsapp' then 'whatsapp' when p_usage in ('banque', 'banque_pdf') then 'banque' else 'assistant' end
 $$;
 revoke all on function quota_ia_famille(text) from public, anon, authenticated;
 
@@ -137,7 +138,7 @@ create policy "journal des quotas lu par l'editeur" on quotas_journal for select
 create table if not exists quotas_reservations (
   id uuid primary key default gen_random_uuid(),
   organisation_id uuid not null references organisations (id) on delete cascade,
-  famille text not null check (famille in ('agent', 'assistant', 'whatsapp')),
+  famille text not null check (famille in ('agent', 'assistant', 'whatsapp', 'banque')),
   user_id uuid,
   estimation_usd numeric(10, 6) not null check (estimation_usd >= 0),
   cree_le timestamptz not null default now(),
@@ -220,8 +221,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
     or (quota_ia_dollars_organisation(mon_organisation())
         and (est_super_admin() or exists (select 1 from entites e where e.organisation_id = mon_organisation() and a_permission(e.id, 'reglages.ecrire') and a_permission(e.id, 'journal.voir'))))
 $$;
-revoke all on function quota_ia_voit_dollars() from public, anon;
-grant execute on function quota_ia_voit_dollars() to authenticated;
+-- Appelée seulement par les fonctions security definer ci-dessous (quota_ia_etat, assistant_journal_lignes) : fermée aux sessions.
+revoke all on function quota_ia_voit_dollars() from public, anon, authenticated;
 
 -- Le contact affiché quand le quota est atteint : celui que l'éditeur a posé pour les options (plateforme_reglages, migration 162).
 create or replace function quota_ia_contact() returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
@@ -230,7 +231,7 @@ $$;
 revoke all on function quota_ia_contact() from public, anon, authenticated;
 
 -- ---- 5. Le contrôle avant chaque appel (clé de service) -----------------------------------------------------------------------------
--- p_wa_repli : le sous-plafond WhatsApp du secret, lu par la fonction tant que la colonne est vide (repli retiré par la 164).
+-- p_wa_repli : le sous-plafond WhatsApp du secret, lu par la fonction tant que la colonne est vide (repli retiré par la 232).
 -- Rend { ok, raison?, reservation?, cout, plafond, seuil, pct, reprise, dollars, contact } ; raison : option_inactive, quota_non_regle,
 -- quota_atteint, plafond_whatsapp. Les dollars ne quittent la base que vers la fonction, qui ne les montre qu'à qui les voit.
 create or replace function quota_ia_reserver(p_org uuid, p_famille text, p_user uuid default null, p_wa_repli numeric default null) returns jsonb
@@ -246,8 +247,11 @@ declare
   r uuid;
   base jsonb;
 begin
-  if p_famille not in ('agent', 'assistant', 'whatsapp') then raise exception 'genre d''appel inconnu' using errcode = '22023'; end if;
-  if p_org is null or not option_active(p_org, 'assistant') then return jsonb_build_object('ok', false, 'raison', 'option_inactive'); end if;
+  if p_famille not in ('agent', 'assistant', 'whatsapp', 'banque') then raise exception 'genre d''appel inconnu' using errcode = '22023'; end if;
+  -- La Banque a sa propre option (migration 200) ; son IA puise dans le même quota que l'Assistant.
+  if p_org is null or not option_active(p_org, case when p_famille = 'banque' then 'banque' else 'assistant' end) then
+    return jsonb_build_object('ok', false, 'raison', 'option_inactive', 'option', case when p_famille = 'banque' then 'banque' else 'assistant' end);
+  end if;
   -- Le verrou : la ligne du quota de l'organisation, tenue jusqu'à la fin de la transaction de cet appel.
   select * into q from quotas_organisation where organisation_id = p_org for update;
   if not found then return jsonb_build_object('ok', false, 'raison', 'quota_non_regle', 'contact', quota_ia_contact()); end if;
@@ -423,7 +427,7 @@ revoke all on function quota_ia_fournisseur() from public, anon;
 grant execute on function quota_ia_fournisseur() to authenticated;
 
 -- L'éditeur règle le quota d'une organisation (clés absentes : inchangées ; null explicite : vide, donc repli). Journal avant et après.
--- Pour l'organisation éditrice, assistant_budget suit (l'ancien code le lit encore jusqu'à la 164).
+-- Pour l'organisation éditrice, assistant_budget suit (l'ancien code le lit encore jusqu'à la 232).
 create or replace function regler_quota_organisation(p_org uuid, p_reglage jsonb) returns jsonb
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
@@ -466,7 +470,7 @@ $$;
 revoke all on function regler_quota_organisation(uuid, jsonb) from public, anon;
 grant execute on function regler_quota_organisation(uuid, jsonb) to authenticated;
 
--- ---- 7. Les fonctions d'avant, tolérées jusqu'à la 164 ----------------------------------------------------------------------------
+-- ---- 7. Les fonctions d'avant, tolérées jusqu'à la 232 ----------------------------------------------------------------------------
 -- Même garde que la 156. Le mois dans le fuseau de l'organisation éditrice (Asia/Bangkok chez Zwald : rien ne change), le plafond et le
 -- seuil de sa ligne de quota.
 create or replace function assistant_budget_etat() returns json language plpgsql stable security definer set search_path = public, pg_temp as $$

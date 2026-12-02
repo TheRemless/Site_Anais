@@ -1,4 +1,4 @@
-// Traductions anglaises du quota IA par organisation (lot L9, migration 163) : écran Suivi de l'assistant, bloc de l'éditeur, bandeau,
+// Traductions anglaises du quota IA par organisation (lot L9, migration 231) : écran Suivi de l'assistant, bloc de l'éditeur, bandeau,
 // arrêt de l'Assistant. Ajoutées par i18n-en.mjs sans remplacer une clé déjà là. Aucun nom de fournisseur, sauf l'alerte de l'éditeur.
 export const EN_QUOTA = {
   "Appels de l'assistant notés dans le journal aujourd'hui, toutes personnes de vos entreprises.": "Assistant calls logged today, everyone in your companies.",
@@ -33,11 +33,12 @@ export const EN_QUOTA = {
   "Le plafond du mois va de 0 à 1 000 $.": "The monthly cap goes from $0 to $1,000.",
   "Le plafond protège le crédit du fournisseur d'IA, il ne le remplace pas.": "The cap protects the AI provider credit, it does not replace it.",
   "Le quota IA du mois est atteint. L'Assistant reprend le {jour}. Le reste de l'outil continue, saisie manuelle comprise.": "This month's AI quota is used up. The Assistant resumes on {jour}. Everything else keeps working, including manual entry.",
+  "Le quota IA du mois est atteint. Le rapprochement par l'IA reprend à la remise à zéro, la saisie manuelle reste ouverte.": "This month's AI quota is used up. AI matching resumes at the reset; manual entry stays open.",
   "Le quota IA n'est pas visible avec ce compte.": "This account cannot see the AI quota.",
   "Le service d'IA de l'assistant est indisponible pour l'instant. Le reste de l'outil marche normalement.": "The assistant's AI service is unavailable right now. Everything else works as usual.",
   "Les demandes arrêtées avant l'appel au modèle (assistant éteint, droit manquant, limite du jour ou quota atteints) ne sont pas notées dans le journal.": "Requests stopped before the model is called (assistant off, missing permission, daily limit or quota reached) are not logged.",
   "Les fichiers partent au service d'IA pour être lus, rien d'autre : ni le catalogue, ni les nets de la base. Six fichiers au plus.": "The files go to the AI service to be read, nothing else: neither the catalogue nor the net rates in the database. Six files at most.",
-  "Les quotas par organisation s'installent avec la mise à jour 163 de la base.": "Per-organisation quotas come with database update 163.",
+  "Les quotas par organisation s'installent avec la mise à jour 231 de la base.": "Per-organisation quotas come with database update 231.",
   "Part du quota IA de votre organisation utilisée depuis le 1er du mois, à minuit dans le fuseau de l'organisation. À 100 %, l'Assistant et les réponses préparées s'arrêtent jusqu'à la remise à zéro. Le reste de l'outil continue, saisie manuelle comprise.": "Share of your organisation's AI quota used since the 1st of the month, from midnight in the organisation's time zone. At 100%, the Assistant and prepared replies stop until the reset. Everything else keeps working, including manual entry.",
   "Part du quota IA utilisée": "Share of the AI quota used",
   "Plafond WhatsApp du mois ($)": "WhatsApp monthly cap ($)",

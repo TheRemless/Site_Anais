@@ -43,7 +43,7 @@ export function etatBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT }) {
 // La clé sert de verrou en base (assistant_alertes) : deux appels en même temps n'envoient qu'une notification. Elle porte le plafond : un
 // plafond relevé en cours de mois peut de nouveau prévenir à 80 % du nouveau montant.
 // Migration 156 : la clé commence par l'organisation dont c'est le budget (« <uuid>:2026-11:80:50 ») ; sans organisation, la clé d'avant.
-// Migration 163 : `mois` est celui de l'organisation (son fuseau, quota_ia_mois) ; sans lui, le mois à Bangkok comme avant.
+// Migration 231 : `mois` est celui de l'organisation (son fuseau, quota_ia_mois) ; sans lui, le mois à Bangkok comme avant.
 export function alertesBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT, creditEpuise = false, maintenant = Date.now(), organisation = null, mois = null }) {
   const e = etatBudget({ cout, plafond, seuil });
   mois = mois || moisBangkok(maintenant);
@@ -97,7 +97,7 @@ export function organisationEditrice({ profils = [], organisations = [] }) {
 // Destinataires de l'alerte : les comptes éditeurs actifs et, dans l'organisation du budget seulement, les administrateurs généraux et les
 // rôles qui administrent et lisent le journal d'une de ses entreprises. Sans organisation connue : les éditeurs seuls. Avant la migration 156,
 // toutes les organisations recevaient l'alerte (IS-6, NO-10 de l'audit du 29.11.2026).
-// Migration 163 : `avecEditeur` faux pour une autre organisation que l'éditrice : l'éditeur reçoit alors un résumé à part (planAlertes).
+// Migration 231 : `avecEditeur` faux pour une autre organisation que l'éditrice : l'éditeur reçoit alors un résumé à part (planAlertes).
 export function destinatairesBudget({ profils = [], membres = [], roles = [], entites = [], organisation = null, avecEditeur = true }) {
   const roleDe = new Map(roles.map((r) => [r.id, r]));
   const orgDe = new Map(entites.map((e) => [e.id, e.organisation_id]));
@@ -119,7 +119,7 @@ export function destinatairesBudget({ profils = [], membres = [], roles = [], en
   return [...ids];
 }
 
-// ---- Quota par organisation (lot L9, migration 163) -------------------------------------------------------------------------------------
+// ---- Quota par organisation (lot L9, migration 231) -------------------------------------------------------------------------------------
 // Une agence ne voit jamais un dollar ni le nom du fournisseur : sa notification dit un pourcentage et la date de retour. L'organisation qui
 // voit ses dollars (l'éditrice, Zwald) garde les textes de messageBudget, mot pour mot.
 const jourCourt = (iso, langue) => {

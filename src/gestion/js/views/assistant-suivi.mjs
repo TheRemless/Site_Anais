@@ -52,7 +52,7 @@ export function vueAssistantSuivi() {
     try {
       const jour = jourBangkok(new Date().toISOString());
       const ids = suivies.map((e) => e.id);
-      // Lot L9 (migration 163) : le quota de l'organisation. Sans la migration (undefined), le crédit d'avant, en dollars.
+      // Lot L9 (migration 231) : le quota de l'organisation. Sans la migration (undefined), le crédit d'avant, en dollars.
       const quotaLu = etat.store.quotaIaEtat ? await etat.store.quotaIaEtat() : undefined;
       const Q = quotaLu === undefined ? undefined : etatQuota(quotaLu);
       const enDollars = Q === undefined || (Q && Q.dollars);
@@ -174,7 +174,7 @@ function rendre(S, { plusieurs, dollars: montrer = true }) {
   return [tuiles, tendance, usages, personnes, entreprises, echecsBloc, qualite];
 }
 
-// ---- Quota IA du mois (lot L9, migration 163), pour une agence : un pourcentage, jamais un montant --------------------------------
+// ---- Quota IA du mois (lot L9, migration 231), pour une agence : un pourcentage, jamais un montant --------------------------------
 function blocQuota(Q) {
   const titre = h("h2", { class: "st-titre" }, tr("Quota IA du mois"));
   if (!Q) return h("section", { class: "st-bloc as-credit" }, titre, h("p", { class: "aide" }, tr("Le quota IA n'est pas visible avec ce compte.")));

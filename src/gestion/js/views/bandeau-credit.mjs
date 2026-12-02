@@ -16,7 +16,7 @@ const montant = (x) => tr("{montant} $", { montant: Number(x).toLocaleString(loc
 
 export async function rafraichirBandeauCredit() {
   if (!administre() || !etat.store || !etat.store.assistantBudget) return void (noeud.hidden = true);
-  // Lot L9 (migration 163) : une agence voit son pourcentage, jamais un montant. Sans la migration, ou pour qui voit les dollars, le
+  // Lot L9 (migration 231) : une agence voit son pourcentage, jamais un montant. Sans la migration, ou pour qui voit les dollars, le
   // bandeau d'avant.
   let Q;
   try {

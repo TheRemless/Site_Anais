@@ -156,7 +156,7 @@ test("distributeur : parPaquets garde l'ordre et limite le parallélisme", async
 });
 
 test("L19 : aucun émetteur branché, le distributeur seul envoie des push par notifier()", () => {
-  // Lot L9 (migration 163) : les alertes du quota IA passent par notifier() ; les autres envois de « rappels » restent au lot L21.
+  // Lot L9 (migration 231) : les alertes du quota IA passent par notifier() ; les autres envois de « rappels » restent au lot L21.
   const rappels = lire("supabase/functions/rappels/index.ts");
   assert.equal((rappels.match(/await notifier\(db, /g) || []).length, 1);
   assert.ok(rappels.indexOf("await notifier(db, ") > rappels.indexOf("async function verifierBudget(") && rappels.indexOf("await notifier(db, ") < rappels.indexOf("async function suivreAmeliorations("));

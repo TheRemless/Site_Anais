@@ -2621,7 +2621,7 @@ export function creer() {
     async imports(entiteId) {
       return structuredClone((data.imports || []).filter((i) => i.entite_id === entiteId && droit(entiteId, droitImport(i.objet, "lire"))).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, 20));
     },
-    // ---- Quota IA par organisation (lot L9, migration 163), en démonstration ----
+    // ---- Quota IA par organisation (lot L9, migration 231), en démonstration ----
     // Même forme que quota_ia_etat() : un pourcentage pour l'agence des prospects, les dollars pour l'organisation de démo (comme Zwald).
     async quotaIaEtat() {
       const org = utilisateur && utilisateur.organisation_id;

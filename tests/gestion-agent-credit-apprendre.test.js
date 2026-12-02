@@ -90,7 +90,7 @@ test("budget : l'organisation éditrice et les clés d'alerte par organisation (
   const NOV = Date.parse("2026-11-20T05:00:00Z");
   assert.deepEqual(alertesBudget({ cout: 40, plafond: 50, maintenant: NOV, organisation: "zw" }), [{ cle: "zw:2026-11:80:50", niveau: "seuil" }]);
   assert.deepEqual(alertesBudget({ cout: 1, plafond: 50, creditEpuise: true, maintenant: NOV, organisation: "zw" }), [{ cle: "zw:credit:2026-11-20", niveau: "credit" }]);
-  // Lot L9 (migration 163) : une passe par organisation (planAlertes), les destinataires de l'organisation seulement, l'éditeur gardé pour
+  // Lot L9 (migration 231) : une passe par organisation (planAlertes), les destinataires de l'organisation seulement, l'éditeur gardé pour
   // l'organisation éditrice (comme avant) et prévenu des autres par un résumé.
   const rappels = lire("supabase/functions/rappels/index.ts");
   assert.match(rappels, /planAlertes\(\{ bilan: bilan \|\| \[\], creditEpuise, editrice, profils: profils\.data!, membres: membres\.data!, roles: roles\.data!, entites: entites\.data! \}\)/);

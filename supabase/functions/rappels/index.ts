@@ -497,12 +497,12 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
   return { abonnements: abos.data!.length, envoyes, retires, echecs };
 }
 
-// ---- Quota IA des organisations (lot L9, migration 163) --------------------------------------------------------------------------------
+// ---- Quota IA des organisations (lot L9, migration 231) --------------------------------------------------------------------------------
 // Chaque organisation avec l'option « assistant » et un quota : sa dépense du mois (son fuseau) face à son plafond. Chaque alerte pose d'abord
 // sa clé dans assistant_alertes : une clé déjà là veut dire « déjà envoyée », rien ne repart (les clés de Zwald gardent leur forme d'avant).
 // Une organisation n'alerte que ses administrateurs ; l'éditrice garde l'éditeur parmi ses destinataires, comme avant ; l'éditeur reçoit un
 // résumé des autres. Envoi par le socle des notifications (notifier, migration 177) : centre de notifications et push selon les préférences.
-// Sans la migration 163 (retour arrière) : le budget commun d'avant, celui de l'organisation éditrice (assistant_budget), comme la 156.
+// Sans la migration 231 (retour arrière) : le budget commun d'avant, celui de l'organisation éditrice (assistant_budget), comme la 156.
 async function verifierBudget({ creditEpuise = false }: { creditEpuise?: boolean }) {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const [profils, organisations, bilanLu] = await Promise.all([db.from("profils").select("user_id, actif, super_admin, plateforme, organisation_id, langue, created_at"), db.from("organisations").select("id, nom, created_at"), db.rpc("quota_ia_bilan")]);

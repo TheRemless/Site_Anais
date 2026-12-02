@@ -59,8 +59,8 @@ const verrouMemoire = async (base) => ({
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-// La 163 (quota IA, lot L9) s'appuie sur option_active : elle passe après la 162 et la 192.
-const APRES = migrations.filter((x) => /^migration-163-/.test(x));
+// La 231 (quota IA, lot L9) s'appuie sur option_active : elle passe après la 162 et la 192.
+const APRES = migrations.filter((x) => /^migration-231-/.test(x));
 for (const f of migrations.filter((x) => !NOTRES.includes(x) && !APRES.includes(x))) await db.exec(lire(f));
 // Les définitions d'aujourd'hui, que les retours arrière doivent rendre à l'identique.
 const photo = async () => ({
@@ -274,7 +274,7 @@ ok((await un("select count(*)::int n from pg_trigger where tgname = 'option_assi
 
 // ---- Retour arrière rejoué deux fois, puis la migration ------------------------------------------------------------------------------
 console.log("== Retour arrière ==");
-// La 163 s'appuie sur la 162 : son retour passe d'abord (procédure de mise en ligne du lot L9).
+// La 231 s'appuie sur la 162 : son retour passe d'abord (procédure de mise en ligne du lot L9).
 for (const m of APRES) await db.exec(lire(m.replace(/^migration-/, "retour-")));
 let ordreRetour = null;
 try { await db.exec(lire(R162)); } catch (e) { ordreRetour = e.message; await db.exec("rollback"); }

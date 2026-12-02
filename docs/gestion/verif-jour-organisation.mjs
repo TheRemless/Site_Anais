@@ -389,10 +389,10 @@ ok(!cr.ok, "une organisation neuve au fuseau inconnu est refusée");
 // ou jour_organisation(organisation_de(…)), ou ajoutez-la à INSTANT avec sa raison si c'est vraiment un instant.
 const JOUR = {
   jour_organisation: "la source du jour local (migration 157)",
-  assistant_budget_etat: "classe c : mois du budget de l'organisation éditrice, compté par quota_ia_debut_mois dans son fuseau depuis la migration 163 (lot L9) ; retirée par la 164",
-  quota_ia_debut_mois: "lot L9 (migration 163) : le 1er du mois à minuit dans organisations.fuseau, pour l'instant donné (aucune horloge lue)",
-  quota_ia_reprise: "lot L9 (migration 163) : le 1er du mois suivant dans organisations.fuseau, pour l'instant donné",
-  quota_ia_mois: "lot L9 (migration 163) : le mois AAAA-MM dans organisations.fuseau, pour l'instant donné (clé des alertes)",
+  assistant_budget_etat: "classe c : mois du budget de l'organisation éditrice, compté par quota_ia_debut_mois dans son fuseau depuis la migration 231 (lot L9) ; retirée par la 232",
+  quota_ia_debut_mois: "lot L9 (migration 231) : le 1er du mois à minuit dans organisations.fuseau, pour l'instant donné (aucune horloge lue)",
+  quota_ia_reprise: "lot L9 (migration 231) : le 1er du mois suivant dans organisations.fuseau, pour l'instant donné",
+  quota_ia_mois: "lot L9 (migration 231) : le mois AAAA-MM dans organisations.fuseau, pour l'instant donné (clé des alertes)",
   whatsapp_nuit_cle: "classe c : nuit 22:00-06:00 à Bangkok, miroir de js/whatsapp-nuit-calc.mjs et fn/whatsapp/nuit.js ; audit TE-5, lot L10 (migration 167, fuseau de la nuit lu dans l'organisation)",
   whatsapp_nuit_motif: "classe c : même nuit (TE-5), lot L10 (migration 167)",
   notification_fin_silence: "PR 382 (L19) : heure locale lue dans le fuseau de l'organisation",

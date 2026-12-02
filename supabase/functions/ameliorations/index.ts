@@ -3,7 +3,7 @@
 // Appelée par l'outil avec la session de la personne : { action: "demander", entite_id, carte_id, titre, texte }.
 //   1. la personne est administratrice de l'entreprise (droit reglages.ecrire) ;
 //   2. la carte « amelioration » est à elle (RLS), dans cette entreprise, pas encore décidée ;
-//   3. moins de demandes aujourd'hui que la limite de l'organisation (quotas_organisation, migration 163 ; 3 par défaut) ;
+//   3. moins de demandes aujourd'hui que la limite de l'organisation (quotas_organisation, migration 231 ; 3 par défaut) ;
 //   4. le texte, public, ne cite ni client, ni prestataire, ni montant, ni coordonnée (calc.js) ;
 //   5. la ligne est écrite dans `ameliorations` (clé de service : la table ne s'écrit que par cette fonction et par « rappels »), puis l'issue
 //      est ouverte sur GitHub avec le label qui déclenche l'Action, avec le jeton GITHUB_ISSUES_TOKEN (droits « Issues » seulement, posé par
@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
   if ((deja.count || 0) > 0) return json({ erreur: "deja_decidee" }, 409);
   if (!estEditriceLue((ent.data as { organisation_id?: string } | null)?.organisation_id || null, editriceLue)) return json({ erreur: "reserve_editrice" }, 403);
   const c = carte.data ? { ...carte.data, entite_id: (carte.data as any).agent_conversations?.entite_id } : null;
-  // La limite du jour de l'organisation (lot L9, migration 163 ; sans elle, le secret d'avant, sinon le défaut).
+  // La limite du jour de l'organisation (lot L9, migration 231 ; sans elle, le secret d'avant, sinon le défaut).
   const quotaLu = await lireQuota(admin, organisation);
   if (!quotaLu.ok) return json({ erreur: "base" }, 500);
   const controle = controlerDemande({

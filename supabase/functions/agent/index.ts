@@ -216,7 +216,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
     contexteJourLu.then(({ c, erreur }) => (c ? admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("usage", "agent").gte("cree_le", debutJourOrganisation(c)) : { count: null, error: { message: `contexte : ${erreur}` } })),
-    // Le quota IA de l'organisation (lot L9, migration 163) : limite du jour par personne, plafond et dépense du mois.
+    // Le quota IA de l'organisation (lot L9, migration 231) : limite du jour par personne, plafond et dépense du mois.
     lireQuota(admin, optionAssistant.organisation),
     sb.from("entites").select("nom, organisation_id, slug").eq("id", entiteId).maybeSingle(),
     // L'organisation éditrice (editrice.js, AS-01) : une lecture, organisation_editrice() de la 156 (R372-12).
@@ -225,7 +225,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (regl.error || perms.error || echanges.error || !quotaLu.ok) return json({ erreur: "base" }, 500);
   if (ent.error) console.error("agent : entreprise", ent.error.message);
   const reglages = regl.data ? regl.data.valeur : null;
-  // Sans la migration 163 (retour arrière), le mois se contrôle à la réservation (repli de _socle/quota.js).
+  // Sans la migration 231 (retour arrière), le mois se contrôle à la réservation (repli de _socle/quota.js).
   const quota = quotaLu.q;
   const acces = controlerAcces({
     entiteId,

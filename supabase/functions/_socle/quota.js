@@ -1,4 +1,4 @@
-// Quota IA par organisation dans les fonctions edge (lot L9, migration 163). Le contrôle avant chaque appel au modèle, la lecture des
+// Quota IA par organisation dans les fonctions edge (lot L9, migration 231). Le contrôle avant chaque appel au modèle, la lecture des
 // limites du jour et la forme du refus, pour agent, assistant, whatsapp (réponse, tri, suivi) et ameliorations.
 //
 //   const q = await lireQuota(admin, organisation);                       // limites et état du mois, une lecture
@@ -9,14 +9,14 @@
 // de la ligne du quota. La réservation disparaît quand la ligne du journal de l'appel arrive ; libererQuota() la rend plus tôt si l'appel
 // n'a pas lieu. Un refus ne journalise rien et ne coûte rien.
 //
-// Repli tant que la migration 163 manque (retour arrière) : les secrets d'avant, retirés (secrets-classes.json, classe « retire ») et lus
+// Repli tant que la migration 231 manque (retour arrière) : les secrets d'avant, retirés (secrets-classes.json, classe « retire ») et lus
 // ici seulement. Le plafond se compare alors, comme avant, à la dépense rendue par assistant_cout_depuis(debut). La boîte WhatsApp, elle,
-// reste fermée sans la 163 (son sous-plafond ne se lit plus sans elle) : une lecture impossible ferme, jamais l'inverse. La migration 164
+// reste fermée sans la 231 (son sous-plafond ne se lit plus sans elle) : une lecture impossible ferme, jamais l'inverse. La migration 232
 // retire ce repli. Aucune table n'est lue ici (garde-fou G7) : des fonctions SQL seulement.
 import { PLAFOND_DEFAUT_USD, PLAFOND_MAX_USD, debutMois, reprise } from "../assistant/budget.js";
 import { PLAFOND_WHATSAPP_MOIS_USD } from "../whatsapp/proposer.js";
 
-export const FAMILLES = Object.freeze(["agent", "assistant", "whatsapp"]);
+export const FAMILLES = Object.freeze(["agent", "assistant", "whatsapp", "banque"]);
 const ABSENTE = ["PGRST202", "42883"];
 const absente = (e) => !!e && (ABSENTE.includes(e.code) || /Could not find the function/i.test(String(e.message || "")));
 
@@ -82,7 +82,7 @@ export async function libererQuota(db, reservation) {
 // reprise) ; une autre reçoit « quota_atteint » avec la date de retour et le contact, jamais un montant.
 export function refusQuota(r) {
   const raison = r && r.raison;
-  if (raison === "option_inactive") return { statut: 403, corps: { erreur: "option_inactive", option: "assistant" } };
+  if (raison === "option_inactive") return { statut: 403, corps: { erreur: "option_inactive", option: r.option === "banque" ? "banque" : "assistant" } };
   if (raison === "quota_atteint" && r.dollars === true && Number(r.plafond) > 0)
     return { statut: 429, corps: { erreur: "plafond_du_mois", plafond: Number(r.plafond), depense: Math.round((Number(r.cout) || 0) * 100) / 100, reprise: r.reprise || null } };
   if (raison === "quota_atteint" || raison === "quota_non_regle")

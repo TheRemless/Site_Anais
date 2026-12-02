@@ -1,4 +1,4 @@
-// Quota IA par organisation (lot L9, migration 163) : ce que voit l'écran d'une agence et de l'éditeur, la forme du refus des fonctions edge,
+// Quota IA par organisation (lot L9, migration 231) : ce que voit l'écran d'une agence et de l'éditeur, la forme du refus des fonctions edge,
 // le repli des secrets, et l'absence du nom du fournisseur chez un client. La base elle-même : docs/gestion/verif-quota-ia.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -68,7 +68,7 @@ test("limites : la colonne du quota, sinon le secret d'avant, sinon le défaut",
   assert.equal(secretsRepli((n) => (n === "AGENT_LIMITE_JOUR" ? "61" : "")).agent_limite_jour, 61);
 });
 
-test("sans la migration 163 : le plafond d'avant ; la boîte WhatsApp fermée ; une erreur de lecture ferme", async () => {
+test("sans la migration 231 : le plafond d'avant ; la boîte WhatsApp fermée ; une erreur de lecture ferme", async () => {
   const absente = { code: "PGRST202", message: "Could not find the function" };
   const db = (cout) => ({ rpc: async (nom) => (nom === "assistant_cout_depuis" ? { data: cout, error: null } : { data: null, error: absente }) });
   assert.equal((await reserverQuota(db(10), { org: "o", famille: "agent" })).ok, true);
@@ -145,6 +145,11 @@ test("chaque appel au modèle passe par le contrôle du quota", () => {
   assert.match(reponse, /&& \(await quotaWhatsapp\(db, conv\)\);/);
   assert.equal((lire("supabase/functions/whatsapp/suivi.ts").match(/if \(!\(await quotaWhatsapp\(db, conv\)\)\) return;/g) || []).length, 2, "promesse et résumé");
   assert.doesNotMatch(reponse + lire("supabase/functions/whatsapp/suivi.ts"), /plafondsOuverts/);
+  // Banque (migration 205) : la lecture d'un relevé et le rapprochement passent par controlerBudget(), qui réserve après la limite du jour.
+  const banque = lire("supabase/functions/banque/index.ts");
+  assert.match(banque, /LIMITE_JOUR\) return json\(\{ erreur: "limite_jour"[\s\S]{0,80}reserverQuota\(admin, \{ org: compte\.organisation_id, famille: "banque", userId \}\)/);
+  assert.equal((banque.match(/const refus = await controlerBudget\(\);/g) || []).length, 2, "lecture PDF et rapprochement");
+  assert.doesNotMatch(banque, /plafondRetenu|cout >= plafond/);
   for (const f of ["agent/index.ts", "assistant/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts", "ameliorations/index.ts", "rappels/index.ts"]) {
     assert.doesNotMatch(lire(`supabase/functions/${f}`), /Deno\.env\.get\("(AGENT_PLAFOND_MOIS_USD|WHATSAPP_PLAFOND_MOIS_USD|AGENT_LIMITE_JOUR|ASSISTANT_LIMITE_JOUR|AMELIORATIONS_LIMITE_JOUR)"\)/, f);
   }
@@ -153,5 +158,5 @@ test("chaque appel au modèle passe par le contrôle du quota", () => {
 test("décision du 01.12.2026 : qui voit les dollars voit aussi le pourcentage du quota", () => {
   const vue = lire("src/gestion/js/views/assistant-suivi.mjs");
   assert.match(vue, /enDollars \? \[Q \? blocQuota\(Q\) : "", blocCredit\(etatCredit\(budget\), charger\)\] : \[blocQuota\(Q\)\]/);
-  assert.match(lire("docs/gestion/migration-163-quota-ia.sql"), /select p_org is not null and p_org = organisation_editrice\(\)/);
+  assert.match(lire("docs/gestion/migration-231-quota-ia.sql"), /select p_org is not null and p_org = organisation_editrice\(\)/);
 });
