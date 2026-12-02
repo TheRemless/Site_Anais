@@ -230,9 +230,15 @@ const L250 = await lot();
 const L350 = await lot();
 await payer(editeur, [{ reservation_id: S7, montant: 250 }], L250, { note: "V-250" });
 await payer(editeur, [{ reservation_id: S7, montant: 350 }], L350, { note: "V-350" });
+// Avec la migration 255, une sortie validée sur un net où quelque chose est noté à la main attend une réponse, et rien ne se paie d'ici
+// là. Ce contrôle prouve la 236 : la personne répond « c'est le même argent » (la sortie est reliée, les montants de ces essais ne
+// changent pas), comme elle le ferait à l'écran. La réponse elle-même est prouvée dans verif-nets-suivi-banque-255.mjs.
+const memeArgent = async (resa) => essaie(editeur, "select * from nets_trancher_sorties($1, $2, true)", [resa, await vuDe(resa)]);
 const rapprocher = async (montant, rang) => {
   const m = (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, $5, current_date - 1, $6, 0, $7) returning id", [IMP, CPT, Z, SECRET, rang, -montant, "rb03-" + rang])).id;
-  return (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, $5, 'personne', 'valide') returning id", [Z, SECRET, m, NET7, montant])).id;
+  const id = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, $5, 'personne', 'valide') returning id", [Z, SECRET, m, NET7, montant])).id;
+  await memeArgent(S7);
+  return id;
 };
 const R250 = await rapprocher(250, 2);
 r = await annuler(editeur, [S7], L250);
@@ -245,6 +251,8 @@ ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S7)).net_paye ===
 r = await annuler(editeur, [S7], L350);
 n = await net(S7);
 ok(r.ok && n.net_paye === 250 && montants(n).join() === "250" && n.paye_note === "V-250", "annuler le 350, non rapproché : accepté, le 250 reste avec sa référence");
+// Le service n'est plus soldé (250 notés sur 600) : la sortie de 250 pose maintenant la question, la personne répond.
+await memeArgent(S7);
 const L350b = await lot();
 r = await payer(editeur, [{ reservation_id: S7 }], L350b, { note: "V-350-B" });
 ok(r.ok && (await net(S7)).net_paye === 600, "payer de nouveau le solde de 350 sur un net rapproché en partie : accepté, rien n'est retiré");
@@ -340,6 +348,7 @@ const NET11 = (await un("select id from reservations_nets where reservation_id =
 const L11 = await lot();
 await payer(editeur, [{ reservation_id: S11, montant: 250 }], L11, { note: "N-250" });
 const R11 = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, (select id from banque_mouvements where import_id = $3 limit 1), gen_random_uuid(), 'net', $4, 250, 'personne', 'valide') returning id", [Z, SECRET, IMP, NET11])).id;
+await memeArgent(S11);
 const colonnesNet = "net_prevu, net_paye, paye_le, paye_moyen, paye_note, paye_lot, paye_versements";
 const avant11 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET11]);
 // Comme modifierNetSi : par l'identifiant, seulement si les trois colonnes de commission sont encore celles lues.
@@ -399,6 +408,7 @@ const avant12 = await un(`select ${fondNet} from reservations_nets where id = $1
 // Sans session : comme un déclencheur lancé par une fonction de service, ou par une tâche.
 let erreur12 = null;
 try { await db.query("update banque_rapprochements set statut = 'valide' where id = $1", [R12]); } catch (e) { erreur12 = e.message; }
+await memeArgent(S12);
 ok(erreur12 === null, `le déclencheur écrit la commission sur un net payé et rapproché : aucune garde de la 236 ne refuse (${erreur12 || "ok"})`);
 const prof = (await db.query("select ou, profondeur, session from essai_profondeurs order by profondeur")).rows;
 ok(prof.some((x) => x.ou === "net" && x.profondeur > 1 && x.session === null), `l'écriture arrive bien d'un déclencheur, profondeur ${(prof.find((x) => x.ou === "net") || {}).profondeur}, sans session`);

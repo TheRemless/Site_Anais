@@ -421,6 +421,7 @@
   "nets_noter_rapprochement(uuid,uuid,uuid,numeric)": [],
   "nets_retirer_rapprochement(uuid,uuid)": [],
   "nets_sortie_attend(uuid)": [],
+  "nets_sorties_libres(uuid)": [],
   "nets_sorties_a_trancher(uuid)": [
    "authenticated"
   ],

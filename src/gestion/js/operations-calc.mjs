@@ -5,6 +5,7 @@ import { langueActive, N_ } from "./i18n.mjs";
 import { chiffres, estLigneSupplement, estLigneOption, ligneOption, prefixeProgramme, libelleClient, libelleUnite, quantiteParDefaut } from "./partenaires-calc.mjs";
 import { SUR_PLACE, CHEZ_NOUS, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
+import { sortieBanque } from "./sortie-banque-calc.mjs";
 import { langueDocuments } from "./documents-reglages-calc.mjs";
 import { estRetourDepart, trajetPourChauffeur, DROPOFF_RETOUR } from "./trajet-calc.mjs";
 import { siegesLus, siegesAnglais } from "./sieges-calc.mjs";
@@ -344,19 +345,16 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
       g.net_prevu += Number(n.net_prevu);
       g.venteAvecNet += Number(r.montant_vente) || 0;
     } else g.sansNet++;
-    // Banque (migrations 217 et 236) : `n.sorti_banque`, ce que la banque a sorti pour ce net ; `n.paye_liens`, les sorties déjà
-    // rattachées (versement écrit par la banque, ou paiement noté à la main qu'elle prouve). Ce qui n'est rattaché à rien attend
-    // (`sorti_banque`). Il compte comme payé seulement si rien n'est noté à la main : sinon c'est peut-être le même paiement, la
-    // question se pose dans le détail et le net noté est montré seul (même règle que ligneAPayer, paiements-partenaire-calc.mjs).
-    const note = n && n.net_paye !== null && n.net_paye !== undefined ? Number(n.net_paye) : 0;
-    const sorti = (n && Number(n.sorti_banque)) || 0;
-    const liens = Array.isArray(n && n.paye_liens) ? n.paye_liens : [];
-    const attend = Math.max(0, arr(sorti - liens.reduce((t, l) => t + (Number(l && l.montant) || 0), 0)));
-    const aMain = arr(note - liens.filter((l) => l && l.mode === "ajoute").reduce((t, l) => t + (Number(l.montant) || 0), 0)) > 0;
-    const prevuConnu = n && n.net_prevu !== null && n.net_prevu !== undefined;
-    const montre = note + (aMain || !prevuConnu || arr(note + attend) > Number(n.net_prevu) ? 0 : attend);
+    // Banque (migration 217, RB-02) : `n.sorti_banque`, ce que la banque a déjà sorti pour ce net. sortieBanque dit ce qui compte comme
+    // payé (jamais la somme du noté et de la sortie quand c'est le même argent, jamais la sortie seule quand un paiement d'un autre
+    // montant est noté à la main) ; `sorti_banque` : la part de la sortie que rien de noté n'explique.
+    const sb = sortieBanque(n);
+    const montre = sb.montre;
     g.net_paye += montre;
-    g.sorti_banque += attend;
+    // Comme la ligne du service (ligneAPayer) : une sortie qui ne fait que confirmer un service soldé ne se signale pas.
+    const prevuN = n && n.net_prevu !== null && n.net_prevu !== undefined ? Number(n.net_prevu) : null;
+    const muette = sb.question && (prevuN === null || (prevuN - montre <= 0 && Math.min(sb.attend, prevuN - sb.banque) - sb.main <= 0));
+    if (!muette) g.sorti_banque += sb.attend;
     // Le reste se compte service par service : un service payé plus que son net ne masque pas ce qui reste dû sur un autre.
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) g.reste += Math.max(0, Number(n.net_prevu) - montre);
     // Ce qui ne rentre plus dans le reste (relecture R404-03) : payé au-delà du net prévu, ou payé sans net prévu. Montré à part.

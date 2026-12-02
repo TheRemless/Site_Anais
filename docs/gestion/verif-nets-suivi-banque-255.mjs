@@ -138,7 +138,7 @@ const fiche = async (resa) => {
   const x = await net(resa);
   const liens = x.paye_liens || [];
   return { paye: x.net_paye, le: x.paye_le, moyen: x.paye_moyen, lot: x.paye_lot, liens: liens.map((l) => `${Number(l.montant)}:${l.mode}`),
-    vers: (x.paye_versements || []).map((v) => [Number(v.montant), v.moyen || null, liens.some((l) => l.mode === "ajoute" && l.rapprochement === v.lot) ? "banque" : "main"].join(":")) };
+    vers: (x.paye_versements || []).map((v) => [Number(v.montant), v.moyen || null, liens.some((l) => l.rapprochement === v.lot) ? "banque" : "main"].join(":")) };
 };
 const trancher = async (qui, resa, meme, vu) => essaie(qui, "select * from nets_trancher_sorties($1, $2, $3)", [resa, vu === undefined ? await vuDe(resa) : vu, meme]);
 const attend = async (resa) => (await essaie(editeur, "select montant::float8 m from nets_sorties_a_trancher($1) order by date_sortie, montant", [resa])).rows.map((x) => x.m);
@@ -180,7 +180,8 @@ f = await fiche(B2);
 ok(f.paye === 700 && f.lot === rB2b && f.vers.length === 1, "premier virement rouvert : 700 restent, ceux du second");
 await rouvrir(rB2b);
 
-// 3. Le même virement déjà noté à la main : relié, jamais ajouté.
+// 3. Un service soldé à la main dont le paiement est simplement vu en banque : rien n'attend, rien ne s'écrit, aucune question (même
+// règle que l'écran). Aucune réponse ne changerait ce qui est payé ni ce qui reste. La garde de la 236 tient le versement par son montant.
 const B3 = await service("Déjà noté essai", 600);
 const LB3 = await lot();
 await payer(editeur, [{ reservation_id: B3, montant: 600 }], LB3, { date: "current_date - 3", moyen: "virement", note: "REF-0003" });
@@ -188,11 +189,64 @@ const rB3 = await proposer(await netId(B3), 600, 23, "current_date - 2");
 await valider(rB3);
 f = await fiche(B3);
 const n3 = await net(B3);
-ok(f.paye === 600 && f.vers.join() === "600:virement:main" && f.liens.join() === "600:relie" && n3.paye_note === "REF-0003" && n3.paye_lot === LB3 && n3.paye_le === (await jourMoins(3)), "600 notés à la main la veille, la banque valide 600 : relié au même versement, toujours 600, date, moyen et référence de la personne gardés");
+ok(f.paye === 600 && f.vers.join() === "600:virement:main" && f.liens.length === 0 && (await attend(B3)).length === 0 && n3.paye_note === "REF-0003" && n3.paye_lot === LB3 && n3.paye_le === (await jourMoins(3)), "600 notés et soldés, la banque valide 600 : rien ne s'ajoute, rien n'attend, date, moyen et référence de la personne gardés");
+ok(!(await un("select manque from fiduciaire_cible($1)", [B3])).manque.includes("sortie_banque_attend"), "et le Fiduciaire n'attend rien pour ce service");
+ok(refuse(await annuler(editeur, [B3], LB3), "rapproché d'une ligne de banque"), "le versement que la sortie prouve ne s'annule pas à la main (garde de la 236)");
+ok((await essaie(editeur, "update reservations_nets set net_prevu = 900 where reservation_id = $1", [B3])).ok && (await attend(B3)).join() === "600", "net prévu relevé à 900 : il reste à payer, la question se pose alors (la sortie attend)");
+ok((await trancher(editeur, B3, true)).ok && (await fiche(B3)).liens.join() === "600:relie" && (await net(B3)).net_paye === 600, "« oui, c'est le même argent » : reliée, toujours 600");
 await rouvrir(rB3);
 f = await fiche(B3);
 ok(f.paye === 600 && f.vers.join() === "600:virement:main" && f.liens.length === 0, "rapprochement rouvert : le versement noté à la main reste, seulement délié");
 ok((await annuler(editeur, [B3], LB3)).ok && (await net(B3)).net_paye === null, "délié, il s'annule de nouveau à la main");
+
+// 3 bis. R462-01, règle de l'orchestration du 03.12.2026 : ce qui est rapproché du net dans Banque EST ce qui a été payé pour ce net.
+// « Oui, c'est le même argent » relie la sortie et note ce qui manque au noté pour l'égaler, plafonné au net prévu.
+const R1 = await service("Sortie plus grande que le noté essai", 1000);
+await payer(editeur, [{ reservation_id: R1, montant: 400 }], await lot(), { date: "current_date - 4", moyen: "virement" });
+const rR1 = await proposer(await netId(R1), 420, 90, "current_date - 2");
+await valider(rR1);
+ok((await net(R1)).net_paye === 400 && (await attend(R1)).join() === "420", "400 notés, 420 sortis : rien n'est écrit avant la réponse");
+ok((await trancher(editeur, R1, true)).ok, "« oui, c'est le même argent »");
+f = await fiche(R1);
+ok(f.paye === 420 && f.vers.join() === "400:virement:main,20:banque:banque" && f.liens.join() === "420:relie" && f.le === (await jourMoins(2)), "net payé 420 : les 400 notés restent, 20 s'écrivent en versement « banque » à la date de la sortie (avant : 400, puis 600 payables, soit 1 020 sortis pour 1 000)");
+r = await payer(editeur, [{ reservation_id: R1 }], await lot());
+ok(r.ok && (await net(R1)).net_paye === 1000, "le solde payé ensuite est de 580 : 1 000 sortis pour 1 000 prévus");
+ok(refuse(await annuler(editeur, [R1], (await net(R1)).paye_versements[0].lot), "rapproché d'une ligne de banque"), "ce que la sortie prouve ne s'annule pas à la main");
+await rouvrir(rR1);
+f = await fiche(R1);
+ok(f.paye === 980 && f.vers.join() === "400:virement:main,580::main" && f.liens.length === 0, "sortie rouverte : la différence de 20 part avec le lien, ce qui est noté à la main reste (980)");
+// Sortie plus petite que le noté : rien ne s'ajoute.
+const R2 = await service("Sortie plus petite que le noté essai", 1000);
+await payer(editeur, [{ reservation_id: R2, montant: 600 }], await lot(), { date: "current_date - 4" });
+await valider(await proposer(await netId(R2), 250, 91));
+ok((await trancher(editeur, R2, true)).ok && (await net(R2)).net_paye === 600 && (await fiche(R2)).liens.join() === "250:relie", "600 notés, 250 sortis, « le même argent » : relié, net payé toujours 600");
+// 350 des 600 notés ne sont prouvés par rien : la sortie suivante pose encore la question, elle ne s'ajoute pas d'office.
+await valider(await proposer(await netId(R2), 350, 92));
+ok((await net(R2)).net_paye === 600 && (await attend(R2)).join() === "350", "sortie suivante de 350 : la question revient pour les 350 notés que rien ne prouve");
+ok((await trancher(editeur, R2, true)).ok && (await net(R2)).net_paye === 600 && (await fiche(R2)).liens.join() === "250:relie,350:relie", "« le même argent » : reliée, 600");
+// Tout ce qui est noté à la main est prouvé : la sortie suivante est un autre paiement, elle s'ajoute d'elle-même.
+await valider(await proposer(await netId(R2), 400, 93));
+ok((await net(R2)).net_paye === 1000 && (await fiche(R2)).liens.join() === "250:relie,350:relie,400:ajoute", "600 notés et prouvés par 250 et 350, puis un virement de 400 : ajouté, net payé 1 000");
+// Plafond : la différence ne dépasse jamais le net prévu.
+const R3 = await service("Sortie au-delà du net prévu essai", 600);
+await payer(editeur, [{ reservation_id: R3, montant: 500 }], await lot(), { date: "current_date - 4" });
+await valider(await proposer(await netId(R3), 700, 94));
+ok((await trancher(editeur, R3, true)).ok && (await net(R3)).net_paye === 600, "500 notés, 700 sortis, net prévu 600, « le même argent » : 100 notés, pas 200, le net prévu n'est pas dépassé");
+ok(refuse(await payer(editeur, [{ reservation_id: R3, montant: 1 }], await lot()), "Rien à payer") || refuse(await payer(editeur, [{ reservation_id: R3, montant: 1 }], await lot()), "dépasse"), "et plus rien ne se paie sur ce service");
+// Même montant, deux paiements : la base ne décide pas, « non, en plus » ajoute la sortie.
+const R4 = await service("Espèces puis virement du même montant essai", 600);
+await payer(editeur, [{ reservation_id: R4, montant: 250 }], await lot(), { date: "current_date - 2", moyen: "especes" });
+await valider(await proposer(await netId(R4), 250, 95, "current_date - 2"));
+ok((await net(R4)).net_paye === 250 && (await attend(R4)).join() === "250", "250 en espèces et une sortie de 250 le même jour : la base ne relie pas, elle attend (avant : reliée, puis 350 payables, 850 sortis pour 600)");
+ok((await trancher(editeur, R4, false)).ok && (await net(R4)).net_paye === 500, "« non, en plus » : 500, il reste 100");
+// « Le même argent » sans rien de noté à la main que rien ne prouve : refusé.
+const R5 = await service("Tout prouvé essai", 2000);
+await payer(editeur, [{ reservation_id: R5, montant: 300 }], await lot(), { date: "current_date - 4" });
+await valider(await proposer(await netId(R5), 300, 96));
+await trancher(editeur, R5, true);
+await db.query("update reservations_nets set net_prevu = 500 where reservation_id = $1", [R5]);
+await valider(await proposer(await netId(R5), 900, 97));
+ok((await attend(R5)).join() === "900" && refuse(await trancher(editeur, R5, true), "Aucun paiement n'est noté à la main"), "sortie qui dépasserait le net prévu, tout ce qui est noté étant déjà prouvé : « le même argent » est refusé, rien à relier");
 
 // 4. Même montant mais dates éloignées : la base ne tranche pas (R404-22). La personne répond « autre paiement », la sortie s'ajoute.
 const B4 = await service("Deux fois 300 essai", 600);
@@ -212,14 +266,14 @@ await rouvrir(rB4);
 ok((await net(B4)).net_paye === 300, "rouvert : le versement de la banque part, celui de la personne reste");
 
 // 5. La sortie recouvre des paiements déjà notés d'un autre montant : rien ne s'ajoute, rien ne dépasse le net.
-const B5 = await service("Noté d'un coup essai", 600);
-await payer(editeur, [{ reservation_id: B5 }], await lot(), { date: "current_date - 2", note: "UN-SEUL" });
+const B5 = await service("Noté d'un coup essai", 900);
+await payer(editeur, [{ reservation_id: B5, montant: 600 }], await lot(), { date: "current_date - 2", note: "UN-SEUL" });
 const rB5a = await proposer(await netId(B5), 250, 25);
 const rB5b = await proposer(await netId(B5), 350, 26);
 await valider(rB5a); await valider(rB5b);
 f = await fiche(B5);
-ok(f.paye === 600 && f.vers.join() === "600::main" && (await attend(B5)).join() === "250,350", "600 notés d'un coup, la banque montre 250 puis 350 : net payé toujours 600, jamais 1 200, les deux sorties attendent");
-ok((await trancher(editeur, B5, true)).ok && (await fiche(B5)).liens.join() === "250:relie,350:relie" && (await net(B5)).net_paye === 600 && (await attend(B5)).length === 0, "« c'est le même paiement » : les deux sorties sont reliées, le montant ne bouge pas");
+ok(f.paye === 600 && f.vers.join() === "600::main" && (await attend(B5)).join() === "250,350", "600 notés d'un coup sur 900, la banque montre 250 puis 350 : net payé toujours 600, jamais 1 200, les deux sorties attendent");
+ok((await trancher(editeur, B5, true)).ok && (await fiche(B5)).liens.join() === "250:relie,350:relie" && (await net(B5)).net_paye === 600 && (await attend(B5)).length === 0, "« c'est le même argent » : les deux sorties sont reliées, le montant ne bouge pas");
 ok(refuse(await annuler(editeur, [B5]), "rapproché d'une ligne de banque"), "le paiement que ces sorties prouvent ne s'annule plus à la main");
 await rouvrir(rB5a); await rouvrir(rB5b);
 ok((await net(B5)).net_paye === 600, "rouverts : le montant noté à la main n'a jamais bougé");
@@ -407,29 +461,36 @@ ok((await net(L1)).net_paye === null && (await fiche(L1)).liens.length === 0, "r
 
 // 200 liens au plus sur un net : la sortie suivante ne casse pas la validation dans Banque, elle attend.
 const L2 = await service("Deux cents liens essai", 5000);
-await payer(editeur, [{ reservation_id: L2, montant: 300 }], await lot(), { date: "current_date - 2" });
 await db.query("update reservations_nets set paye_liens = (select jsonb_agg(jsonb_build_object('rapprochement', gen_random_uuid(), 'montant', 1, 'mode', 'relie')) from generate_series(1, 200)) where reservation_id = $1", [L2]);
 const rL2 = await proposer(await netId(L2), 300, 83);
 let plein = null;
 try { await valider(rL2); } catch (e) { plein = e.message; }
-ok(plein === null && (await net(L2)).paye_liens.length === 200 && (await net(L2)).net_paye === 300, `net portant déjà 200 liens, sortie du même montant qu'un versement à la main : la validation passe, rien ne s'écrit (${plein || "ok"}) (avant : contrainte violée, validation refusée)`);
+ok(plein === null && (await net(L2)).paye_liens.length === 200 && (await net(L2)).net_paye === null, `net portant déjà 200 liens, une sortie de plus : la validation passe, rien ne s'écrit (${plein || "ok"}) (avant : contrainte violée, validation refusée)`);
 await rouvrir(rL2);
 await db.query("update reservations_nets set paye_liens = null where reservation_id = $1", [L2]);
 
 // ---- Fiduciaire : aucune facture tant qu'une sortie attend sa réponse (motif « sortie_banque_attend ») ---------------------------------------
 const cible = async (resa) => un("select pret, manque from fiduciaire_cible($1)", [resa]);
+// Le motif compte seul quand rien d'autre ne retient la facture : le net est soldé (la banque a noté 1 000 sur 1 000) et une autre sortie,
+// qui dépasserait le net prévu, attend que le net prévu soit corrigé. Sans la règle, la facture partait avec une marge fausse.
 const G1 = await service("Sortie en attente fiduciaire essai", 1000);
-await payer(editeur, [{ reservation_id: G1, montant: 1000 }], await lot(), { date: "current_date - 9" });
-ok(!(await cible(G1)).manque.some((x) => x.startsWith("prestataire") || x === "sortie_banque_attend"), "net payé en entier à la main, aucune sortie : aucun motif côté prestataire");
+await valider(await proposer(await netId(G1), 1000, 69, "current_date - 9"));
+ok((await net(G1)).net_paye === 1000 && !(await cible(G1)).manque.some((x) => x.startsWith("prestataire") || x === "sortie_banque_attend"), "net soldé par une sortie de 1 000, rien d'autre : aucun motif côté prestataire");
 const rG1 = await proposer(await netId(G1), 400, 70);
 await valider(rG1);
 let c = await cible(G1);
-ok((await net(G1)).net_paye === 1000 && c.pret === false && c.manque.includes("sortie_banque_attend") && !c.manque.includes("prestataire_partiel"), "1 000 notés et soldés, une sortie de 400 validée attend : le Fiduciaire refuse de facturer (avant : prêt, alors que « autre paiement » peut encore changer le net payé)");
-ok((await trancher(editeur, G1, true)).ok && !(await cible(G1)).manque.includes("sortie_banque_attend"), "« même paiement » : la sortie est reliée, le motif part");
-await rouvrir(rG1); await valider(rG1);
-ok((await cible(G1)).manque.includes("sortie_banque_attend"), "sortie rouverte puis validée de nouveau : la réponse est défaite, le motif revient");
+ok((await net(G1)).net_paye === 1000 && (await attend(G1)).join() === "400" && c.pret === false && c.manque.includes("sortie_banque_attend") && !c.manque.includes("prestataire_partiel"), "une seconde sortie de 400 validée, au-delà du net prévu : elle attend, et le Fiduciaire refuse de facturer (avant : prêt, avec une marge calculée sur 1 000 alors que 1 400 sont sortis)");
+ok((await essaie(editeur, "update reservations_nets set net_prevu = 1400 where reservation_id = $1", [G1])).ok && (await trancher(editeur, G1, false)).ok && (await net(G1)).net_paye === 1400 && !(await cible(G1)).manque.includes("sortie_banque_attend"), "net prévu corrigé à 1 400, la sortie notée : le motif part");
+await rouvrir(rG1); await db.query("update reservations_nets set net_prevu = 1000 where reservation_id = $1", [G1]); await valider(rG1);
+ok((await cible(G1)).manque.includes("sortie_banque_attend"), "sortie rouverte puis validée de nouveau sur un net prévu de 1 000 : le motif revient");
 await rouvrir(rG1);
 ok(!(await cible(G1)).manque.includes("sortie_banque_attend"), "sortie rouverte : plus rien n'attend, le motif part");
+// Net payé noté sans net prévu, une sortie validée : sans la règle le service passait pour prêt.
+const G2 = await service("Sans prévu noté à la main fiduciaire essai", 500);
+await db.query("update reservations_nets set net_prevu = null, net_paye = 300, paye_le = current_date - 9 where reservation_id = $1", [G2]);
+await valider(await proposer(await netId(G2), 320, 68));
+c = await cible(G2);
+ok(c.manque.includes("sortie_banque_attend") && !c.manque.some((x) => x.startsWith("prestataire")), "300 notés sans net prévu, 320 sortis : seul le motif « une sortie attend » retient la facture");
 c = await cible(Q11);
 ok(c.manque.includes("prestataire_non_paye") && c.manque.includes("sortie_banque_attend"), "net sans net prévu, deux sorties en attente : « pas encore payé » et « une sortie attend », les deux se disent");
 ok(!(await cible(B1)).manque.includes("sortie_banque_attend") && !(await cible(F2)).manque.includes("sortie_banque_attend"), "service sans sortie, et service dont les sorties sont toutes notées : pas de motif");
@@ -473,7 +534,7 @@ const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::floa
 const enAttenteAvant = (await attend(Q4)).join();
 horsEtatFinal("retour arrière et rejeu de la migration 255 sur la base d'aujourd'hui, fiduciaire_cible changée par une autre migration", 4);
 await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));
-const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_versements_main', 'nets_sorties_a_trancher', 'nets_trancher_sorties', 'nets_noter_rapprochement', 'nets_retirer_rapprochement', 'nets_suivre_rapprochement', 'nets_sortie_attend', 'nets_garde_liens')) f, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f236, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name = 'paye_liens') c, (select count(*)::int from pg_trigger where tgname in ('suivre_net', 'garde_liens')) t from reservations_nets");
+const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_libre', 'nets_sorties_libres', 'nets_sorties_a_trancher', 'nets_trancher_sorties', 'nets_noter_rapprochement', 'nets_retirer_rapprochement', 'nets_suivre_rapprochement', 'nets_sortie_attend', 'nets_garde_liens')) f, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f236, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name = 'paye_liens') c, (select count(*)::int from pg_trigger where tgname in ('suivre_net', 'garde_liens')) t from reservations_nets");
 ok(apresRetour.n === avant.n && apresRetour.s === avant.s && apresRetour.f === 0 && apresRetour.c === 0 && apresRetour.t === 0 && apresRetour.f236 === 5, "retour rejoué deux fois : fonctions, déclencheur et colonne de la 255 retirés, celles de la 236 en place, aucun net payé ne bouge (les versements notés par la Banque restent)");
 ok(!/prestataire_partiel|sortie_banque_attend|nets_sortie_attend/.test(await corpsCible()), "après le retour : fiduciaire_cible n'a plus aucune des deux règles");
 ok((await payer(editeur, [{ reservation_id: Q4, montant: 1 }], await lot())).ok, "après le retour : nets_payer de la 236 paie de nouveau sans le refus « une sortie attend » (400 notés, une sortie de 420 validée)");

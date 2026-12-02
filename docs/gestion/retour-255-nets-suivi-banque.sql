@@ -27,8 +27,9 @@ drop function if exists nets_suivre_rapprochement();
 drop function if exists nets_retirer_rapprochement(uuid, uuid);
 drop function if exists nets_noter_rapprochement(uuid, uuid, uuid, numeric);
 drop function if exists nets_trancher_sorties(uuid, numeric, boolean);
-drop function if exists nets_versements_main(jsonb, jsonb);
 drop function if exists nets_sortie_attend(uuid);
+drop function if exists nets_sorties_libres(uuid);
+drop function if exists nets_libre(reservations_nets);
 drop trigger if exists garde_liens on reservations_nets;
 drop function if exists nets_garde_liens();
 
