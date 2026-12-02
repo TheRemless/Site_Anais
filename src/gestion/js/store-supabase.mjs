@@ -187,8 +187,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   let optionsLues = null;
   const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
   const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
-  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
-  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [] });
+  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
+  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [] });
 
   // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
   // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
@@ -276,7 +276,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
-    const [conversations, propositions, reglages, droitsEnBase] = await Promise.all([
+    const [conversations, propositions, reglages, droitsEnBase, compteEntites, comptesWa] = await Promise.all([
       lireConversations(),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
@@ -295,11 +295,33 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
           return null;
         }
       })(),
+      // Lot L10 (migration 233) : les entreprises servies par le numéro de l'organisation et leur nom court. Table absente : aucune.
+      // R400-10 : une autre erreur (réseau, droit) rend null : l'écran garde la liste précédente au lieu de fermer la boîte.
+      (async () => {
+        try {
+          const { data, error } = await sb.from("whatsapp_compte_entites").select("entite_id, libelle");
+          if (error) return ["42P01", "PGRST205"].includes(error.code) ? [] : null;
+          return Array.isArray(data) ? data : null;
+        } catch {
+          return null;
+        }
+      })(),
+      // Le compte WhatsApp de l'organisation (état, numéro), sans le profil de messagerie (illisible pour tout connecté). Table absente : aucun.
+      (async () => {
+        try {
+          const { data, error } = await sb.from("whatsapp_comptes").select("id, organisation_id, numero_e164, statut");
+          return error || !Array.isArray(data) ? [] : data;
+        } catch {
+          return [];
+        }
+      })(),
     ]);
     return {
       whatsapp_conversations: conversations || [],
       whatsapp_propositions: propositions || [],
       whatsapp_reglages: reglages || [],
+      whatsapp_compte_entites: compteEntites,
+      whatsapp_comptes: comptesWa || [],
       whatsapp_disponible: conversations !== null && reglages !== null,
       whatsapp_droits_en_base: droitsEnBase,
       whatsapp_propositions_disponible: propositions !== null,
@@ -1880,6 +1902,53 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.from("imports").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(20);
       if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return null;
       return verifie({ data, error });
+    },
+    // Lot Administration (migration 230). null : la fonction n'existe pas encore, l'outil garde l'ancien chemin.
+    async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
+      const { data, error } = await sb.rpc("creer_entreprise", { p_nom: nom, p_slug: slug, p_reglages: reglages, p_roles: roles, p_catalogue: catalogue || [], p_cle: cle || null });
+      if (fonctionAbsente(error)) return null;
+      return avecCode({ data, error });
+    },
+    async invitationsEnAttente() {
+      const { data, error } = await sb.rpc("invitations_en_attente");
+      if (fonctionAbsente(error)) return null;
+      return avecCode({ data, error }) || [];
+    },
+    // ---- Quota IA par organisation (lot L9, migration 231) ----
+    // L'état du mois de son organisation : pourcentage, remise à zéro, demandes ; les dollars seulement pour qui les voit. undefined sans la
+    // migration (l'écran garde alors le crédit d'avant), null pour un compte qui n'a rien à voir.
+    async quotaIaEtat() {
+      const { data, error } = await sb.rpc("quota_ia_etat");
+      if (error) return fonctionAbsente(error) ? undefined : verifie({ data, error });
+      return data || null;
+    },
+    // Le journal de l'assistant pour l'écran, coût masqué pour qui ne voit pas les dollars. null sans la migration : l'écran relit le
+    // journal comme avant (assistantSuivi).
+    async assistantJournalLignes({ entiteIds, depuis }) {
+      const { data, error } = await sb.rpc("assistant_journal_lignes", { p_entites: entiteIds, p_depuis: depuis });
+      if (error) return fonctionAbsente(error) ? null : verifie({ data, error });
+      return data || [];
+    },
+    // L'éditeur : toutes les organisations, leur quota et leur dépense du mois.
+    async quotaIaOrganisations() {
+      const { data, error } = await sb.rpc("quota_ia_organisations");
+      if (error && fonctionAbsente(error)) return null;
+      return verifie({ data, error }) || [];
+    },
+    // L'éditeur : le crédit du fournisseur d'IA refusé dans les dernières 24 heures ({ credit_epuise_le } ou null).
+    async quotaIaFournisseur() {
+      const { data, error } = await sb.rpc("quota_ia_fournisseur");
+      if (error && fonctionAbsente(error)) return null;
+      return verifie({ data, error }) || null;
+    },
+    async reglerQuotaOrganisation(organisationId, reglage) {
+      return verifie(await sb.rpc("regler_quota_organisation", { p_org: organisationId, p_reglage: reglage }));
+    },
+    // Les derniers réglages de quota (l'éditeur seul les lit), toutes organisations.
+    async quotaIaJournal({ limite = 30 } = {}) {
+      const { data, error } = await sb.from("quotas_journal").select("id, organisation_id, le, par, avant, apres").order("le", { ascending: false }).limit(limite);
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return [];
+      return verifie({ data, error }) || [];
     },
   };
 }

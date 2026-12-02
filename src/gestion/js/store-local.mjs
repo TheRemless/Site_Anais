@@ -5,6 +5,7 @@ import { ecrituresPaiement, ecrituresAnnulation } from "./paiements-partenaire-c
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
 import { nettoyerSaisie } from "./essai-calc.mjs";
+import { HEURES_LIEN } from "./compte-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
@@ -55,7 +56,7 @@ import { conversationPret } from "./demo-pret.mjs";
 import { conversationTypeDeduit } from "./demo-type-contact.mjs";
 import { etapeManuelleLocale, faitsDemo } from "./demo-etapes.mjs";
 import { marqueUnifiee, partageReciproque, partageClientsPermisUnifie, doublonsLocaux, peutFusionnerPaire } from "./espace-unifie-calc.mjs";
-import { marqueEntite, lecteurWhatsApp, apercuDepuisMessages, nettoyerNom } from "./whatsapp-calc.mjs";
+import { lecteurWhatsApp, apercuDepuisMessages, nettoyerNom } from "./whatsapp-calc.mjs";
 import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
@@ -76,7 +77,7 @@ const { donneesDemo, repriseZwald } = AGENCE ? { donneesDemo: null, repriseZwald
 // Tables dont chaque modification pose une nouvelle version (comme le déclencheur tenir_a_jour de la base).
 const VERSIONNEES = ["clients", "documents", "reservations", "partenaires", "prestations", "dossiers", "paiements", "taches", "demandes_site", "bandeaux_site", "whatsapp_conversations"];
 // Boîte WhatsApp (migrations 58 et 59) : la démo des prospects n'en a pas, comme une agence qui n'a pas relié son numéro.
-const TABLES_WHATSAPP_DEMO = ["whatsapp_conversations", "whatsapp_messages", "whatsapp_propositions", "whatsapp_reglages"];
+const TABLES_WHATSAPP_DEMO = ["whatsapp_conversations", "whatsapp_messages", "whatsapp_propositions", "whatsapp_reglages", "whatsapp_compte_entites", "whatsapp_comptes"];
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const PARTENAIRES_PUBLIC = ["partenaires", "prestations", "trajets"];
 const PARTENAIRES_NETS = ["partenaires_prives", "prestations_nets", "trajets_nets", "reservations_nets"];
@@ -85,6 +86,11 @@ const ORG_DEMO = "demo-organisation";
 
 export function creer() {
   let data;
+  // Entreprises du numéro de la démo (lot L10, comme whatsapp_compte_entites) : leur clé dans les données de la boîte, sinon null.
+  const marqueLocale = (e) => {
+    const l = e && ((data && data.whatsapp_compte_entites) || []).find((x) => x.entite_id === e.id);
+    return l ? l.cle || e.slug || null : null;
+  };
   let utilisateur;
   const charge = () => {
     try {
@@ -429,12 +435,12 @@ export function creer() {
   // Lot D (migration 146) : par permission, comme whatsapp_peut. adminWhatsApp garde son sens d'avant en base (répondre).
   const peutWhatsApp = (entiteId, droit) => {
     const e = data.entites.find((x) => x.id === entiteId);
-    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), droit });
+    return !!e && accessibles().includes(entiteId) && lecteurWhatsApp({ entite: e, superAdmin: false, permissions: permissionsDans(contexte(), entiteId), droit, duNumero: !!marqueLocale(e) });
   };
   const adminWhatsApp = (entiteId) => peutWhatsApp(entiteId, "whatsapp.repondre");
   // Migration 63 : la boîte est commune en LECTURE (un administrateur de Secret ou de Taxi lit toutes les conversations de l'organisation) ;
   // les écritures demandent toujours d'administrer l'entreprise de la conversation (whatsapp_ecrit).
-  const unDesDeux = (droit) => data.entites.some((e) => e.organisation_id === monOrg() && marqueEntite(e) && peutWhatsApp(e.id, droit));
+  const unDesDeux = (droit) => data.entites.some((e) => e.organisation_id === monOrg() && marqueLocale(e) && peutWhatsApp(e.id, droit));
   const adminUneDesDeux = () => unDesDeux("whatsapp.repondre");
   const litWhatsApp = (entiteId) => (!entiteId || (data.entites.find((e) => e.id === entiteId) || {}).organisation_id === monOrg()) && unDesDeux("whatsapp.lire");
   const ecritWhatsApp = (entiteId) => (entiteId ? adminWhatsApp(entiteId) : adminUneDesDeux());
@@ -445,8 +451,8 @@ export function creer() {
   // hôtel et apporteur se lisent comme un client).
   const sourceWhatsApp = async (entiteId) => {
     const active = data.entites.find((e) => e.id === entiteId);
-    if (!active || !marqueEntite(active) || !adminWhatsApp(entiteId)) return null;
-    const entitesWa = data.entites.filter((e) => e.organisation_id === monOrg() && marqueEntite(e)).map((e) => ({ id: e.id, slug: marqueEntite(e) }));
+    if (!active || !marqueLocale(active) || !adminWhatsApp(entiteId)) return null;
+    const entitesWa = data.entites.filter((e) => e.organisation_id === monOrg() && marqueLocale(e)).map((e) => ({ id: e.id, slug: marqueLocale(e) }));
     const visibles = () => data.whatsapp_conversations.filter((c) => c.organisation_id === monOrg() && litWhatsApp(c.entite_id));
     const autour = (convs) => ({
       clients: structuredClone(data.clients.filter((c) => convs.some((v) => v.client_id === c.id))),
@@ -455,7 +461,8 @@ export function creer() {
     });
     return {
       permis: true,
-      slug: marqueEntite(active),
+      duNumero: true,
+      slug: marqueLocale(active),
       qui: "Nani",
       candidats: async (e) => {
         const { rechercheDemo } = await import("./agent-whatsapp-demo.mjs");
@@ -541,10 +548,10 @@ export function creer() {
     // Étape choisie par Nani (migration 105, whatsapp_etape_outil) : clés et étapes contrôlées, heure du moment, un choix inchangé garde la sienne.
     if ("etape_manuelle" in patch) patch.etape_manuelle = etapeManuelleLocale(ligne.etape_manuelle, patch.etape_manuelle);
     if ("ia_coupee" in patch) patch.ia_coupee = patch.ia_coupee === true;
-    // Qui a posé le type (migration 110, whatsapp_type_source) : un type changé depuis l'outil devient celui de Nani ; elle confirme un type
-    // déduit (« nani »), jamais l'inverse.
-    if ("type_contact" in patch && patch.type_contact !== (ligne.type_contact ?? null)) patch.type_source = "nani";
-    else if ("type_source" in patch) patch.type_source = patch.type_source === "nani" && ligne.type_contact ? "nani" : ligne.type_source ?? null;
+    // Qui a posé le type (migrations 110 et 234, whatsapp_type_source) : un type changé depuis l'outil devient celui de l'équipe (« equipe ») ;
+    // elle confirme un type déduit, jamais l'inverse. La valeur d'avant la 234 (écran pas encore rechargé) est rangée « equipe » aussi.
+    if ("type_contact" in patch && patch.type_contact !== (ligne.type_contact ?? null)) patch.type_source = "equipe";
+    else if ("type_source" in patch) patch.type_source = patch.type_source && patch.type_source !== "deduit" && ligne.type_contact ? "equipe" : ligne.type_source ?? null;
     // Interrupteur par contact (migration 60) : « auto » ou « jamais », rien d'autre.
     if ("reponses" in patch && !["auto", "jamais"].includes(patch.reponses)) throw new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas."));
     if ("non_lus" in patch && !(patch.non_lus <= ligne.non_lus)) patch.non_lus = ligne.non_lus;
@@ -784,16 +791,23 @@ export function creer() {
         if (data.profils.some((p) => (p.email || "").toLowerCase() === email)) return { erreur: "deja_inscrit" };
         const acces = corps.acces || [];
         if (!acces.every((a) => data.roles.some((r) => r.id === a.role_id && r.entite_id === a.entite_id))) return { erreur: "acces_invalide" };
-        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg() };
+        // Invitation en attente (migration 230) : envoyée maintenant, valable 24 heures comme le lien de la vraie base, personne de connecté.
+        const p = { user_id: uid(), email, nom: corps.nom || null, super_admin: false, actif: true, langue: corps.langue || null, organisation_id: monOrg(), connecte_le: null, invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString(), created_at: new Date().toISOString() };
         data.profils.push(p);
         for (const a of acces) data.membres.push({ user_id: p.user_id, entite_id: a.entite_id, role_id: a.role_id });
         sauve();
-        return { user_id: p.user_id, lien: lienDemo("invitation") };
+        return { user_id: p.user_id, lien: lienDemo("invitation"), expire_le: p.expire_le };
       }
       const cible = data.profils.find((p) => p.user_id === corps.user_id && p.organisation_id === monOrg());
       if (!cible) return { erreur: "personne_inconnue" };
-      if (corps.action === "lien_mot_de_passe") return { lien: lienDemo("mot-de-passe") };
-      if (corps.action === "supprimer") {
+      if (corps.action === "lien_mot_de_passe") {
+        // Un nouveau lien renouvelle la validité d'une invitation en attente (comme le journal de la fonction « invitation »).
+        if (cible.invite_le && !cible.connecte_le) Object.assign(cible, { invite_le: new Date().toISOString(), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString() }), sauve();
+        return { lien: lienDemo("mot-de-passe"), expire_le: new Date(Date.now() + HEURES_LIEN * 3600e3).toISOString() };
+      }
+      // Comme annuler_invitation (R398-14) : un compte déjà connecté n'est plus une invitation.
+      if (corps.action === "annuler_invitation" && cible.connecte_le) return { erreur: "deja_connecte" };
+      if (corps.action === "supprimer" || corps.action === "annuler_invitation") {
         if (cible.user_id === utilisateur.user_id) return { erreur: "soi_meme" };
         if (cible.super_admin && data.profils.filter((p) => p.super_admin && p.actif && p.organisation_id === monOrg()).length <= 1) return { erreur: "derniere_administratrice" };
         data.profils = data.profils.filter((p) => p !== cible);
@@ -820,6 +834,31 @@ export function creer() {
       for (const [i, c] of (catalogue || []).entries()) data.catalogue.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(c), ordre: i + 1, actif: true });
       sauve();
       return e.id;
+    },
+    // Créer une entreprise d'un seul geste (comme creer_entreprise, migration 230) : administration de l'organisation, code libre, clé
+    // d'envoi idempotente (un double clic rend la même entreprise).
+    async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
+      await new Promise((r) => setTimeout(r, 300));
+      if (!utilisateur.super_admin || !monOrg()) throw Object.assign(new Error(tr("Réservé à l'administration de l'organisation")), { code: "42501" });
+      data.cles_entreprises = data.cles_entreprises || {};
+      if (cle && data.cles_entreprises[cle] && data.entites.some((e) => e.id === data.cles_entreprises[cle])) return data.cles_entreprises[cle];
+      if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug || "")) throw Object.assign(new Error(tr("Code court invalide")), { code: "22023" });
+      if (data.entites.some((e) => e.organisation_id === monOrg() && e.slug === slug)) throw Object.assign(new Error("code_pris"), { code: "23505" });
+      if (!roles.length || !roles[0].tous_droits || roles.slice(1).some((r) => r.tous_droits)) throw Object.assign(new Error(tr("Rôles invalides")), { code: "22023" });
+      const ordre = Math.max(0, ...data.entites.filter((e) => e.organisation_id === monOrg()).map((e) => e.ordre || 0)) + 1;
+      const e = { id: uid(), created_at: aujourdhui(), slug, nom: String(nom).trim(), actif: true, ordre, organisation_id: monOrg() };
+      data.entites.push(e);
+      data.reglages[e.id] = structuredClone(reglages);
+      for (const [i, r] of roles.entries()) data.roles.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(r), systeme: true, tous_droits: i === 0 });
+      for (const [i, c] of (catalogue || []).entries()) data.catalogue.push({ id: uid(), created_at: aujourdhui(), entite_id: e.id, ...structuredClone(c), ordre: i + 1, actif: true });
+      if (cle) data.cles_entreprises[cle] = e.id;
+      sauve();
+      return e.id;
+    },
+    // Invitations en attente (comme invitations_en_attente, migration 230) : les comptes invités dans cette démo, jamais connectés.
+    async invitationsEnAttente() {
+      if (!utilisateur.super_admin) return [];
+      return data.profils.filter((p) => p.organisation_id === monOrg() && p.invite_le && !p.connecte_le).map((p) => ({ user_id: p.user_id, envoye_le: p.invite_le, expire_le: p.expire_le || null }));
     },
     // Liste des clients de l'éditeur (comme clients_plateforme, migration 45).
     async clientsPlateforme() {
@@ -1034,9 +1073,9 @@ export function creer() {
       const derniers = data.whatsapp_messages.filter((m) => m.conversation_id === c.id).sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le));
       const dernier = derniers[derniers.length - 1];
       if (!dernier || dernier.sens !== "entrant") return { erreur: "rien_a_repondre" };
-      const entite = data.entites.find((e) => e.id === c.entite_id) || data.entites.find((e) => marqueEntite(e) === "secret") || null;
+      const entite = data.entites.find((e) => e.id === c.entite_id) || data.entites.find((e) => marqueLocale(e) === "secret") || null;
       for (const p of data.whatsapp_propositions) if (p.conversation_id === c.id && ["a_faire", "en_cours"].includes(p.statut)) p.statut = "remplacee";
-      const p = { id: uid(), cree_le: new Date().toISOString(), conversation_id: c.id, message_id: dernier.id, entite_id: entite ? entite.id : null, statut: "en_cours", texte: null, langue: "en", avertissements: [], entreprise_proposee: c.entite_id ? null : marqueEntite(entite), erreur: null, traitee_le: null, traitee_par: null, traitee_par_quoi: null };
+      const p = { id: uid(), cree_le: new Date().toISOString(), conversation_id: c.id, message_id: dernier.id, entite_id: entite ? entite.id : null, statut: "en_cours", texte: null, langue: "en", avertissements: [], entreprise_proposee: c.entite_id ? null : marqueLocale(entite), erreur: null, traitee_le: null, traitee_par: null, traitee_par_quoi: null };
       data.whatsapp_propositions.push(p);
       sauve();
       setTimeout(() => ecouteurs.forEach((f) => f()), 0);
@@ -1115,7 +1154,7 @@ export function creer() {
         demande: d,
         dossier,
         clientEntiteId: fiche ? fiche.entite_id : null,
-        boite: !!marqueEntite(ent),
+        boite: !!marqueLocale(ent),
         ecrit: ecritWhatsApp(d.entite_id),
         conversations: conversationsDuNumero({ conversations: data.whatsapp_conversations || [], telephone: d.telephone, organisationId: ent && ent.organisation_id }),
       });
@@ -1249,7 +1288,7 @@ export function creer() {
     // Comme whatsapp_equipe et whatsapp_lit_pour (migration 148) : les personnes de l'organisation qui lisent WhatsApp, pour qui lit lui-même.
     async whatsappEquipe() {
       if (!litWhatsApp(null)) return [];
-      const lit = (p) => p.actif !== false && (p.super_admin || data.membres.some((m) => m.user_id === p.user_id && marqueEntite(data.entites.find((e) => e.id === m.entite_id)) && (data.entites.find((e) => e.id === m.entite_id) || {}).organisation_id === monOrg() && ((r) => !!r && (r.tous_droits || (r.permissions || []).includes("whatsapp.lire")))(data.roles.find((r) => r.id === m.role_id))));
+      const lit = (p) => p.actif !== false && (p.super_admin || data.membres.some((m) => m.user_id === p.user_id && marqueLocale(data.entites.find((e) => e.id === m.entite_id)) && (data.entites.find((e) => e.id === m.entite_id) || {}).organisation_id === monOrg() && ((r) => !!r && (r.tous_droits || (r.permissions || []).includes("whatsapp.lire")))(data.roles.find((r) => r.id === m.role_id))));
       return data.profils.filter((p) => (!p.organisation_id || p.organisation_id === monOrg()) && lit(p)).map((p) => ({ user_id: p.user_id, nom: (p.nom || String(p.email || "").split("@")[0]).trim() })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
     },
     // Comme whatsapp_attribuer : droit de répondre dans la conversation, personne qui lit WhatsApp, journal ; en direct pour les autres onglets.
@@ -2081,6 +2120,9 @@ export function creer() {
       // Une proposition se lit par les administrateurs de l'entreprise pour laquelle elle a été préparée (migration 59).
       out.whatsapp_propositions = data.whatsapp_propositions.filter((p) => convs.has(p.conversation_id));
       out.whatsapp_reglages = avecWhatsApp ? data.whatsapp_reglages.filter((r) => r.organisation_id === monOrg() && litWhatsApp(null)) : [];
+      // Entreprises du numéro (lot L10) : celles de l'organisation, comme la base (whatsapp_compte_visible).
+      out.whatsapp_comptes = avecWhatsApp && litWhatsApp(null) ? data.whatsapp_comptes.filter((c) => c.organisation_id === monOrg()) : [];
+      out.whatsapp_compte_entites = avecWhatsApp && litWhatsApp(null) ? data.whatsapp_compte_entites.filter((l) => (data.entites.find((e) => e.id === l.entite_id) || {}).organisation_id === monOrg()) : [];
       out.whatsapp_disponible = avecWhatsApp;
       out.whatsapp_droits_en_base = true;
       out.whatsapp_propositions_disponible = avecWhatsApp;
@@ -2336,7 +2378,11 @@ export function creer() {
       sauve();
     },
     async modifierProfil(userId, patch) {
-      Object.assign(data.profils.find((p) => p.user_id === userId), patch);
+      const p = data.profils.find((x) => x.user_id === userId);
+      // Comme garder_une_administration (migration 230) : jamais sans un compte qui administre l'organisation.
+      const perd = p && p.super_admin && p.actif && (patch.super_admin === false || patch.actif === false);
+      if (perd && !data.profils.some((x) => x !== p && x.organisation_id === p.organisation_id && x.super_admin && x.actif)) throw Object.assign(new Error("derniere_administratrice"), { code: "42501" });
+      Object.assign(p, patch);
       sauve();
     },
     async donnerAcces(userId, entiteId, roleId) {
@@ -2644,5 +2690,84 @@ export function creer() {
     async imports(entiteId) {
       return structuredClone((data.imports || []).filter((i) => i.entite_id === entiteId && droit(entiteId, droitImport(i.objet, "lire"))).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, 20));
     },
+    // ---- Quota IA par organisation (lot L9, migration 231), en démonstration ----
+    // Même forme que quota_ia_etat() : un pourcentage pour l'agence des prospects, les dollars pour l'organisation de démo (comme Zwald).
+    async quotaIaEtat() {
+      const org = utilisateur && utilisateur.organisation_id;
+      if (!org) return null;
+      const membre = utilisateur.plateforme || utilisateur.super_admin || data.entites.some((e) => e.organisation_id === org && permissionsDans(contexte(), e.id).length);
+      if (!membre) return null;
+      const b = quotaDemo(org);
+      const o = data.organisations.find((x) => x.id === org) || {};
+      const admin = utilisateur.super_admin || data.entites.some((e) => e.organisation_id === org && permissionsDans(contexte(), e.id).includes("reglages.ecrire") && permissionsDans(contexte(), e.id).includes("journal.voir"));
+      const dollars = !!utilisateur.plateforme || (org === ORG_DEMO && admin);
+      const pct = b.plafond > 0 ? Math.floor((b.cout / b.plafond) * 100) : 100;
+      const sortie = { option: (o.options || []).includes("assistant"), regle: true, pct, seuil: b.seuil, alerte: pct >= b.seuil, atteint: b.cout >= b.plafond, reprise: b.reprise, demandes: b.demandes, contact: data.plateforme_reglages && data.plateforme_reglages.contact_options ? structuredClone(data.plateforme_reglages.contact_options) : null, dollars: false };
+      return dollars ? { ...sortie, dollars: true, cout: Math.round(b.cout * 1e6) / 1e6, plafond: b.plafond, peut_regler: !!utilisateur.plateforme } : sortie;
+    },
+    async assistantJournalLignes({ entiteIds, depuis }) {
+      const r = await this.assistantSuivi({ entiteIds, depuis });
+      const e = await this.quotaIaEtat();
+      return (r.lignes || []).map((l) => ({ cree_le: l.cree_le, user_id: l.user_id, entite_id: l.entite_id, usage: l.usage, statut: l.statut, cout_estime_usd: e && e.dollars ? l.cout_estime_usd : null }));
+    },
+    async quotaIaOrganisations() {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      return data.organisations.map((o) => {
+        const q = (data.quotas_organisation || {})[o.id] || (o.id === ORG_DEMO || AGENCE ? {} : null);
+        const b = quotaDemo(o.id);
+        return { organisation_id: o.id, nom: o.nom, fuseau: o.fuseau, option: (o.options || []).includes("assistant"), editrice: o.id === ORG_DEMO, regle: !!q, plafond: q ? b.plafond : null, seuil: q ? b.seuil : null, agent_limite_jour: q ? q.agent_limite_jour ?? null : null, assistant_limite_jour: q ? q.assistant_limite_jour ?? null : null, wa_plafond_mois: q ? q.wa_plafond_mois ?? null : null, ameliorations_limite_jour: q ? q.ameliorations_limite_jour ?? null : null, cout: b.cout, demandes: b.demandes, reprise: b.reprise };
+      });
+    },
+    async reglerQuotaOrganisation(organisationId, reglage) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      data.quotas_organisation = data.quotas_organisation || {};
+      const avant = data.quotas_organisation[organisationId] ? { ...data.quotas_organisation[organisationId] } : null;
+      if (!avant && !("ia_plafond_mois" in reglage)) throw new Error(tr("Plafond du mois à donner"));
+      const b = quotaDemo(organisationId);
+      const apres = { ia_plafond_mois: b.plafond, ia_seuil_alerte_pct: b.seuil, ...(avant || {}), ...reglage };
+      data.quotas_organisation[organisationId] = apres;
+      data.quotas_journal = [{ id: uid(), organisation_id: organisationId, le: new Date().toISOString(), par: utilisateur.user_id, avant, apres }, ...(data.quotas_journal || [])].slice(0, 200);
+      if (organisationId === ORG_DEMO) data.assistant_budget = { plafond: Number(apres.ia_plafond_mois) || 50, seuil: Number(apres.ia_seuil_alerte_pct) || 80 };
+      sauve();
+      return structuredClone(apres);
+    },
+    async quotaIaFournisseur() {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      // Les dernières 24 heures (86 400 s), sans rapport avec la durée du lien d'invitation (HEURES_LIEN, test R398-10).
+      const hier = new Date(Date.now() - 86400e3).toISOString();
+      const l = (data.assistant_journal || []).filter((x) => x.statut === "credit_epuise" && x.cree_le > hier).map((x) => x.cree_le).sort().pop();
+      return { credit_epuise_le: l || null };
+    },
+    async quotaIaJournal({ limite = 30 } = {}) {
+      if (!utilisateur.plateforme) return [];
+      return structuredClone((data.quotas_journal || []).slice(0, limite));
+    },
   };
+
+  // Le quota d'une organisation de démonstration et sa dépense du mois, comptée dans le fuseau de l'organisation.
+  function quotaDemo(org) {
+    // Le journal fictif naît à la première lecture (comme dans assistantSuivi) : le quota le compte dès l'ouverture de l'écran.
+    if (!data.assistant_journal) {
+      const { lignes, retouches } = journalAssistantDemo({ entites: data.entites, profils: data.profils, ajd: aujourdhui() });
+      data.assistant_journal = lignes;
+      data.assistant_retouches = [...(data.assistant_retouches || []), ...retouches];
+      sauve();
+    }
+    const o = data.organisations.find((x) => x.id === org) || {};
+    const fuseau = o.fuseau || "UTC";
+    const moisDe = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit" }).format(new Date(iso)).slice(0, 7);
+    const ce = moisDe(new Date().toISOString());
+    const entites = new Set(data.entites.filter((e) => e.organisation_id === org).map((e) => e.id));
+    const lignes = (data.assistant_journal || []).filter((l) => entites.has(l.entite_id) && moisDe(l.cree_le) === ce);
+    const q = (data.quotas_organisation || {})[org] || {};
+    const b = org === ORG_DEMO ? data.assistant_budget || {} : {};
+    const [a, m] = ce.split("-").map(Number);
+    return {
+      plafond: Number(q.ia_plafond_mois ?? b.plafond ?? 50),
+      seuil: Number(q.ia_seuil_alerte_pct ?? b.seuil ?? 80),
+      cout: lignes.reduce((t, l) => t + (Number(l.cout_estime_usd) || 0), 0),
+      demandes: lignes.length,
+      reprise: m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, "0")}-01`,
+    };
+  }
 }

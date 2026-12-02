@@ -59,7 +59,9 @@ const verrouMemoire = async (base) => ({
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((x) => !NOTRES.includes(x))) await db.exec(lire(f));
+// La 231 (quota IA, lot L9) s'appuie sur option_active : elle passe après la 162 et la 192.
+const APRES = migrations.filter((x) => /^migration-231-/.test(x));
+for (const f of migrations.filter((x) => !NOTRES.includes(x) && !APRES.includes(x))) await db.exec(lire(f));
 // Les définitions d'aujourd'hui, que les retours arrière doivent rendre à l'identique.
 const photo = async () => ({
   fonctions: Object.fromEntries(await Promise.all(GARDES.map(async (f) => [f, (await db.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows.map((r) => r.d).join("\n")]))),
@@ -73,6 +75,7 @@ for (const m of NOTRES) {
   await db.exec(lire(m));
   await db.exec(lire(m));
 }
+for (const m of APRES) await db.exec(lire(m));
 ok(true, "les migrations 162 puis 192 passent après toutes les autres et se rejouent sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -90,9 +93,17 @@ ok(JSON.stringify(zw.options) === JSON.stringify(["ameliorations", "assistant", 
 const nouvelle = async (nom, options) => (await un("insert into organisations (nom, fuseau, langue, options) values ($1, 'Europe/Lisbon', 'en', $2) returning id", [nom, options])).id;
 const ORGS = { Z, A0: await nouvelle("Agence Rien", []), AW: await nouvelle("Agence WhatsApp", ["whatsapp"]), AA: await nouvelle("Agence Assistant", ["assistant"]) };
 ok((await un("select count(*)::int n from organisations where 'ameliorations' = any (options)")).n === 1, "seule Zwald a ameliorations après la reprise");
-// WhatsApp ne vit encore que dans une entreprise « secret » ou « taxi » (L10 retirera les slugs) : chaque agence fictive en a une.
+// WhatsApp vit dans les entreprises du numéro de l'organisation (lot L10, migrations 233 et 234 : whatsapp_compte_entites) : chaque agence
+// fictive a une entreprise reliée à son compte WhatsApp (Zwald : reliée par la reprise de la 233).
 const ent = { Z: (await un("select id from entites where organisation_id = $1 and slug = 'secret'", [Z])).id };
-for (const k of ["A0", "AW", "AA"]) ent[k] = (await un("insert into entites (nom, slug, organisation_id) values ($1, 'secret', $2) returning id", [`Entreprise ${k}`, ORGS[k]])).id;
+for (const k of ["A0", "AW", "AA"]) {
+  ent[k] = (await un("insert into entites (nom, slug, organisation_id) values ($1, 'secret', $2) returning id", [`Entreprise ${k}`, ORGS[k]])).id;
+  // Seulement si la migration 233 est appliquée par ce contrôle (sa liste s'arrête à 199 aujourd'hui).
+  if ((await un("select to_regclass('public.whatsapp_comptes') t")).t) {
+    await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [ORGS[k]]);
+    await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) select id, $2 from whatsapp_comptes where organisation_id = $1", [ORGS[k], ent[k]]);
+  }
+}
 const compte = async (email, org, { admin = false, plateforme = false } = {}) => {
   const id = (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
   await db.query("update profils set organisation_id = $2, super_admin = $3, plateforme = $4, actif = true where user_id = $1", [id, org, admin, plateforme]);
@@ -271,6 +282,8 @@ ok((await un("select count(*)::int n from pg_trigger where tgname = 'option_assi
 
 // ---- Retour arrière rejoué deux fois, puis la migration ------------------------------------------------------------------------------
 console.log("== Retour arrière ==");
+// La 231 s'appuie sur la 162 : son retour passe d'abord (procédure de mise en ligne du lot L9).
+for (const m of APRES) await db.exec(lire(m.replace(/^migration-/, "retour-")));
 let ordreRetour = null;
 try { await db.exec(lire(R162)); } catch (e) { ordreRetour = e.message; await db.exec("rollback"); }
 ok(/retour-192/.test(ordreRetour || ""), "retour 162 refusé tant que la 192 est en place (" + ordreRetour + ")");
@@ -288,6 +301,7 @@ ok((await un("select count(*)::int n from organisations where 'ameliorations' = 
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 1, "après retour : la règle d'avant (droits seuls) rouvre WhatsApp à l'agence sans option, comme avant le lot");
 for (const [t] of TABLES) ok((await nombre(t, "Z")) === avant[t], `${t} : rien de perdu au retour`);
 for (const m of NOTRES) await db.exec(lire(m));
+for (const m of APRES) await db.exec(lire(m));
 ok(JSON.stringify((await un("select options from organisations where id = $1", [Z])).options) === JSON.stringify(["ameliorations", "assistant", "whatsapp"]), "migration rejouée : Zwald retrouve ses trois options");
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 0, "migration rejouée : l'agence sans option est refermée");
 await passerMatrice("après retour puis migration rejouée");

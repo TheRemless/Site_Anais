@@ -65,7 +65,8 @@ test("wa.me : la réponse déjà écrite dans le lien, sans texte s'il est trop 
 });
 
 test("à trier ne bloque plus : l'Assistant s'ouvre dans l'entreprise suggérée, sinon l'entreprise ouverte", async () => {
-  const { entreprisePourAssistant } = await W();
+  const { entreprisePourAssistant, brancherNumero } = await W();
+  brancherNumero(() => [{ id: "s", cle: "secret", libelle: "Secret" }, { id: "t", cle: "taxi", libelle: "Taxi" }]);
   const secret = { id: "s", slug: "secret" };
   const taxi = { id: "t", slug: "taxi" };
   const choix = [secret, taxi];
@@ -163,7 +164,10 @@ test("réponses courtes : longueur cible et plafond tirés des messages de Nani,
 
 test("serveur : préparer et créer le dossier sur une conversation à trier", async () => {
   const { entrepriseParDefaut } = await import("../supabase/functions/whatsapp/proposer.js");
-  assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["taxi", "secret"] }), "secret");
+  // Lot L10 : la première entreprise du numéro dans l'ordre des entreprises (entitesDuNumero trie par « ordre » : chez Zwald, Secret avant Taxi),
+  // plus une liste écrite dans le code.
+  assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["secret", "taxi"] }), "secret");
+  assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["agence-b", "secret"] }), "agence-b", "une autre agence : sa première entreprise");
   assert.equal(entrepriseParDefaut({ unifie: true, slugs: ["taxi"] }), "taxi");
   assert.equal(entrepriseParDefaut({ unifie: false, slugs: ["secret", "taxi"] }), null, "sans espace unifié : Nani choisit");
   const r = source("supabase/functions/whatsapp/reponse.ts");

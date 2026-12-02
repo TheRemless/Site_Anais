@@ -4,14 +4,14 @@
 //     son heure ; vide, plus de choix). Une valeur refusée lève, comme la base.
 //   - faitsDemo : les faits d'une conversation de démo (premier et dernier message du client, dernier prix et dernière demande, voucher
 //     envoyé). L'entreprise d'un prix est celle de la conversation, ou celle du tri. La vraie règle est dans supabase/functions/whatsapp/etapes.js.
-import { VALEURS_ETAPES, CLES_ENTREPRISE } from "./whatsapp-etapes-calc.mjs";
+import { VALEURS_ETAPES, clesEntreprise } from "./whatsapp-etapes-calc.mjs";
 
 export function etapeManuelleLocale(ancien, nouveau) {
   if (nouveau === null || nouveau === undefined) return null;
   if (typeof nouveau !== "object" || Array.isArray(nouveau)) throw new Error("Étape manuelle illisible.");
   const propre = {};
   for (const [cle, v] of Object.entries(nouveau)) {
-    if (!CLES_ENTREPRISE.includes(cle) || !v || typeof v !== "object" || !VALEURS_ETAPES.includes(v.etape)) throw new Error("Étape manuelle inconnue.");
+    if (!clesEntreprise().includes(cle) || !v || typeof v !== "object" || !VALEURS_ETAPES.includes(v.etape)) throw new Error("Étape manuelle inconnue.");
     const avant = ancien && ancien[cle];
     // Renvoyée telle quelle (même étape, même heure) : garde son heure ; rechoisie (heure vide) ou changée : l'heure du moment.
     propre[cle] = { etape: v.etape, le: avant && avant.etape === v.etape && v.le && v.le === avant.le ? avant.le : new Date().toISOString() };

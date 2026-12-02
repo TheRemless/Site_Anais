@@ -11,7 +11,7 @@ import { selecteurClient } from "./selecteur-client.mjs";
 import { ouvrirFicheClientModal, peutModifierFiche } from "./clients.mjs";
 import { sectionTachesDossier } from "./taches.mjs";
 import { sectionPieces } from "./pieces.mjs";
-import { pastille, vide, sousTitreDossier, plierSections, resumerEtapes } from "./commun.mjs";
+import { pastille, vide, sousTitreDossier, plierSections, resumerEtapes, introuvable } from "./commun.mjs";
 import { margeDocument, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
 import { sectionReservationsDossier, formulaireReservation, ajouterServices } from "./reservations.mjs";
@@ -152,7 +152,7 @@ function ouvrirSection(el) {
 
 function ficheDossierVue(id) {
   const r = resumeDossier(id);
-  if (!r) return vide(tr("Dossier introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
+  if (!r) return introuvable(tr("Dossier introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   const { dossier: d, client, paiements } = r;
   const fm = (n, code) => formatMontant(n, code || r.devise);
   // Ce que le rôle de la personne permet de faire sur ce dossier.

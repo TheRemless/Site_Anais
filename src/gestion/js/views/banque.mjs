@@ -6,7 +6,7 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, dossiersAnnules } from "../etat.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
@@ -15,6 +15,7 @@ import {
   STATUTS_MOUVEMENT, TYPES_PART, TYPES_ENTREE, TYPES_SORTIE, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
   lienSalaire, lotsIaAffiches, restesFiches, lotEpuise, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
 } from "../banque-calc.mjs";
+import { masquerNumeros, entitesOrganisation, fichesCandidates, paiementsCandidats, AVEC_FICHE, MANQUE_FICHE, refusLisible } from "../banque-fiches.mjs";
 
 const CSS = "css/banque.css";
 const ERREURS = {
@@ -30,6 +31,8 @@ const ERREURS = {
   releve_periode_absente: N_("La période du relevé (mois et année) manque dans le fichier."),
   plafond_du_mois: N_("Le plafond du mois de l'IA est atteint : le rapprochement par l'IA reprend le mois prochain."),
   limite_jour: N_("Trop de demandes à l'IA aujourd'hui : réessayez demain."),
+  // Lot L9 (migration 231) : le quota IA de l'organisation atteint, ou pas encore réglé (une agence ne voit jamais de montant).
+  quota_atteint: N_("Le quota IA du mois est atteint. Le rapprochement par l'IA reprend à la remise à zéro, la saisie manuelle reste ouverte."),
   non_configure: N_("La lecture des fichiers ou l'IA n'est pas encore configurée sur le serveur."),
   migration_manquante: N_("Le module Banque n'est pas encore installé dans la base."),
   deja_importe: N_("Ce mois vient d'être importé par quelqu'un d'autre : rechargez."),
@@ -91,10 +94,12 @@ export async function vueBanque() {
   const titre = tr("Banque");
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "banque" });
   if (!peut("banque.voir")) return h("div", { "data-titre": titre }, h("div", { class: "entete" }, h("h1", null, titre)), vide(tr("Accès réservé"), tr("Cet écran demande le droit de voir les relevés bancaires.")));
-  const ecrit = peut("banque.rapprocher");
-  const regle = peut("banque.regler");
-  const voitSalaires = peut("salaires.voir");
-  const importe = ecrit && voitSalaires;
+  // Droits lus sur l'entreprise du compte, qui peut être une autre entreprise de l'organisation (la base les vérifie là) : posés plus
+  // bas, une fois le compte choisi (relecture indépendante de la PR 424).
+  let ecrit = peut("banque.rapprocher");
+  let regle = peut("banque.regler");
+  let voitSalaires = peut("salaires.voir");
+  let importe = ecrit && voitSalaires;
   const IMPORT_RESERVE = N_("Importer un relevé demande aussi le droit de voir les salaires : le relevé les montre.");
   const categorieProposee = (c) => voitSalaires || c.cle !== "salaires";
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -112,10 +117,24 @@ export async function vueBanque() {
     racine.replaceChildren(h("div", { class: "entete" }, h("h1", null, titre)), vide(tr("Module pas encore installé"), tr(ERREURS.migration_manquante)));
     return racine;
   }
-  const ici = ecran.comptes.filter((c) => c.entite_id === etat.entiteId && c.actif);
-  const premierCompte = () => (ecran.comptes.find((c) => c.entite_id === etat.entiteId && c.actif) || {}).id || null;
+  // Les comptes de l'entreprise active ; sans compte ici, ceux des autres entreprises de l'organisation (défaut du 02.12.2026 : le compte
+  // ouvert sous une entreprise reçoit les commissions d'une autre, et l'écran ouvert depuis celle-ci disait « Aucun compte bancaire »).
+  const orgActive = organisationActiveId();
+  const ici = (() => {
+    const propres = ecran.comptes.filter((c) => c.entite_id === etat.entiteId && c.actif);
+    return propres.length ? propres : ecran.comptes.filter((c) => c.actif && c.organisation_id && c.organisation_id === orgActive);
+  })();
+  const premierCompte = () => (ici[0] || {}).id || null;
+  const nomEntite = (id) => ((etat.brut.entites || []).find((e) => e.id === id) || {}).nom || "";
   if (!ecran.compteId || !ici.some((c) => c.id === ecran.compteId)) ecran.compteId = premierCompte();
   const compte = () => ecran.comptes.find((c) => c.id === ecran.compteId) || null;
+  if (compte() && compte().entite_id !== etat.entiteId) {
+    const droits = permissionsDe(compte().entite_id);
+    ecrit = droits.includes("banque.rapprocher");
+    regle = droits.includes("banque.regler");
+    voitSalaires = droits.includes("salaires.voir");
+    importe = ecrit && voitSalaires;
+  }
   const devise = () => (compte() || {}).devise || "";
   const argent = (n) => formatMontant(n, devise());
   const enCentiemes = (c) => argent(c / 100);
@@ -143,7 +162,8 @@ export async function vueBanque() {
       await charger();
     } catch (err) {
       // Les refus de la base arrivent en français (migration 206) : traduits s'ils sont connus du dictionnaire (REFUS_BASE).
-      toast(tr(err.message || String(err)), true);
+      // Une erreur technique de Postgres (contrainte, relation) n'arrive jamais brute (refusLisible, défaut du 02.12.2026).
+      toast(tr(refusLisible(err.message || String(err))), true);
     } finally {
       ecran.occupe = false;
       rendre();
@@ -160,7 +180,7 @@ export async function vueBanque() {
     return h(
       "div",
       { class: "entete" },
-      h("div", null, h("h1", null, titre), c ? h("p", { class: "sous" }, [c.banque, c.libelle, `…${String(c.numero).replace(/\D/g, "").slice(-4)}`, c.devise].filter(Boolean).join(" · ")) : null, choixCompte),
+      h("div", null, h("h1", null, titre), c ? h("p", { class: "sous" }, [c.banque, c.libelle, `…${String(c.numero).replace(/\D/g, "").slice(-4)}`, c.devise, c.entite_id !== etat.entiteId ? tr("compte de {entreprise}", { entreprise: nomEntite(c.entite_id) }) : ""].filter(Boolean).join(" · ")) : null, choixCompte),
       h(
         "div",
         { class: "entete-actions" },
@@ -287,7 +307,7 @@ export async function vueBanque() {
     const entree = m.montant > 0;
     const cp = m.contrepartie || {};
     const agit = ecrit && !m.masque;
-    const qui = m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || m.description;
+    const qui = m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || masquerNumeros(m.description);
     const parent = m.frais_de ? ecran.d.mouvements.find((x) => x.id === m.frais_de) : null;
     return h(
       "li",
@@ -296,7 +316,7 @@ export async function vueBanque() {
         "div",
         { class: "banque-mvt-tete" },
         h("time", { class: "banque-mvt-date", datetime: m.date }, formatDate(m.date), h("span", null, m.heure)),
-        h("div", { class: "banque-mvt-quoi" }, h("span", { class: "banque-mvt-qui" }, qui), h("span", { class: "banque-mvt-desc" }, m.masque ? `${m.code} · ${tr(DETAIL_SALAIRE)}` : parent ? tr("Frais du virement de {heure}", { heure: parent.heure }) : `${m.code} · ${m.description.replace(/\d{8,}/g, (x) => `…${x.slice(-4)}`)}`)),
+        h("div", { class: "banque-mvt-quoi" }, h("span", { class: "banque-mvt-qui" }, qui), h("span", { class: "banque-mvt-desc" }, m.masque ? `${m.code} · ${tr(DETAIL_SALAIRE)}` : parent ? tr("Frais du virement de {heure}", { heure: parent.heure }) : `${m.code} · ${masquerNumeros(m.description)}`)),
         h("span", { class: `banque-mvt-montant ${entree ? "entree" : "sortie"}` }, `${entree ? "+" : "−"} ${argent(Math.abs(m.montant))}`),
         h("span", { class: `banque-statut ${m.statut}` }, tr(STATUTS_MOUVEMENT[m.statut]))
       ),
@@ -358,43 +378,128 @@ export async function vueBanque() {
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Ignorer")))));
   }
 
-  // Expliquer à la main : une ou plusieurs parts, validées aussitôt.
+  // Expliquer à la main : une ou plusieurs parts, validées aussitôt. Un paiement, une commission ou un net se choisit dans la liste des
+  // fiches de toutes les entreprises de l'organisation (défaut du 02.12.2026 : « Commission reçue » n'offrait aucun choix et la base
+  // refusait l'enregistrement par une erreur de contrainte ; la liste des paiements lisait la seule entreprise active, vide).
   function fenetreClasser(m) {
     const entree = m.montant > 0;
     const types = (entree ? TYPES_ENTREE : TYPES_SORTIE).filter((t) => voitSalaires || t !== "salaire");
     const cats = ecran.d.categories.filter((c) => c.actif && categorieProposee(c));
-    const paiements = entree ? ((etat.db && etat.db.paiements) || []).filter((p) => Number(p.montant) > 0).sort((a, b) => Math.abs(Number(a.montant) - m.montant) - Math.abs(Number(b.montant) - m.montant)).slice(0, 30) : [];
-    const dossierRef = (p) => ((etat.db.dossiers || []).find((d) => d.id === p.dossier_id) || {}).ref || "";
+    const c = compte() || {};
+    const entites = entitesOrganisation(etat.brut, c.organisation_id || orgActive);
+    // Ce qui est déjà validé ce mois sur chaque fiche (la base compte tous les mois : elle reste juge).
+    const deja = new Map();
+    for (const r of ecran.d.rapprochements) if (r.statut === "valide" && r.cible_id) deja.set(`${r.cible}:${r.cible_id}`, (deja.get(`${r.cible}:${r.cible_id}`) || 0) + Math.round(Number(r.montant) * 100));
+    // Les paiements des clients se lisent à la demande, autour de la date du mouvement, dans chaque entreprise de l'organisation.
+    let paiements = null;
+    const lirePaiements = async () => {
+      if (paiements) return paiements;
+      const jour = (n) => new Date(Date.parse(`${m.date}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+      // Une entreprise où la personne ne voit pas les paiements rend une liste vide (la base filtre) ; une vraie erreur de lecture se dit.
+      const lus = await Promise.all([...entites].map((id) => etat.store.paiementsPeriode({ entiteId: id, du: jour(-120), au: jour(30) })));
+      paiements = lus.flat().filter(Boolean);
+      return paiements;
+    };
     const parts = [];
     const corps = h("div", { class: "banque-parts" });
     const reste = h("p", { class: "aide", "aria-live": "polite" });
+    const resteCentiemes = () => Math.round(Math.abs(m.montant) * 100) - parts.reduce((t, p) => t + Math.round(Number(p.somme.value || 0) * 100), 0);
+
+    // La liste des fiches d'une part : une recherche et des boutons radio, les plus proches du montant d'abord.
+    function choixFiche(part, nomGroupe) {
+      const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Partenaire, dossier, client ou montant") });
+      const liste = h("div", { class: "banque-fiches", role: "radiogroup", "aria-label": tr("Fiches") });
+      const noeud = h("div", { class: "banque-fiche-choix" }, recherche, liste);
+      let jeton = 0;
+      async function dessiner() {
+        const cible = part.type.value;
+        const moi = ++jeton;
+        const montantPart = Number(part.somme.value) || Math.abs(m.montant);
+        let fiches;
+        if (cible === "paiement") {
+          liste.replaceChildren(h("p", { class: "aide" }, tr("Lecture des paiements…")));
+          let lus;
+          try {
+            lus = await lirePaiements();
+          } catch (err) {
+            if (moi === jeton) liste.replaceChildren(h("p", { class: "aide erreur", role: "alert" }, tr("Lecture des paiements impossible : {message}", { message: tr(refusLisible(err.message)) })));
+            return;
+          }
+          if (moi !== jeton) return;
+          fiches = paiementsCandidats(etat.brut, lus, { montant: montantPart, date: m.date, recherche: recherche.value, deja }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen].filter(Boolean).join(" · "), montant: p.montant, reste: p.reste, deja: p.deja }));
+        } else {
+          fiches = fichesCandidates(etat.brut, { cible, entites, montant: montantPart, date: m.date, recherche: recherche.value, deja, annules: dossiersAnnules() }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, reste: f.reste, deja: f.deja }));
+        }
+        // Une fiche choisie que la recherche cache n'est plus choisie : on n'enregistre jamais ce qu'on ne voit pas.
+        if (part.fiche && !fiches.some((f) => f.id === part.fiche)) {
+          part.fiche = null;
+          part.ficheTexte = "";
+        }
+        if (!fiches.length) {
+          liste.replaceChildren(h("p", { class: "aide" }, recherche.value ? tr("Aucune fiche ne correspond à cette recherche.") : cible === "paiement" ? tr("Aucun paiement de client enregistré autour de cette date. Enregistrez-le dans le dossier, puis revenez ici.") : tr("Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.")));
+          return;
+        }
+        liste.replaceChildren(...fiches.map((f) => {
+          return h("label", { class: "case banque-fiche", "data-epuisee": f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: f.deja > 0 && f.reste === 0, onchange: () => {
+            part.fiche = f.id;
+            part.ficheTexte = f.titre;
+            // Le montant de la part : ce qui reste sur la fiche, sans dépasser ce qui reste du mouvement.
+            const dispo = (resteCentiemes() + Math.round(Number(part.somme.value || 0) * 100)) / 100;
+            const vise = f.reste !== null && f.reste !== undefined && f.reste > 0 ? f.reste : f.montant;
+            if (vise > 0) part.somme.value = String(Math.min(vise, dispo));
+            majReste();
+          } }),
+            h("span", { class: "banque-fiche-texte" }, h("span", { class: "banque-fiche-titre" }, f.titre), f.detail ? h("span", { class: "banque-fiche-detail" }, f.detail) : null),
+            h("span", { class: "banque-fiche-montant" }, argent(f.montant), f.deja ? h("span", { class: "banque-fiche-reste" }, tr("{n} déjà rapprochés ce mois", { n: argent(f.deja) })) : null));
+        }));
+      }
+      let attente = null;
+      recherche.oninput = () => (clearTimeout(attente), (attente = setTimeout(() => ((attente = null), dessiner()), 150)));
+      // Entrée dans la recherche ne doit pas envoyer le formulaire avec une fiche que la recherche va cacher (relecture de la PR 424).
+      recherche.onkeydown = (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        clearTimeout(attente);
+        attente = null;
+        dessiner();
+      };
+      // Avant l'envoi : la liste est redessinée si une recherche attend encore, pour que la fiche choisie soit bien visible.
+      const finir = async () => {
+        if (!attente) return;
+        clearTimeout(attente);
+        attente = null;
+        await dessiner();
+      };
+      return { noeud, dessiner, finir };
+    }
+
     const ajouterPart = (montant) => {
+      const rang = parts.length;
       const type = h("select", { "aria-label": tr("Nature") }, types.map((t) => h("option", { value: t }, tr(TYPES_PART[t]))));
-      const cat = h("select", { "aria-label": tr("Catégorie") }, cats.map((c) => h("option", { value: c.cle }, c.libelle)));
-      const pai = h("select", { "aria-label": tr("Paiement") }, h("option", { value: "" }, tr("Choisir un paiement")), paiements.map((p) => h("option", { value: p.id, "data-montant": p.montant }, `${formatDate(p.date)} · ${dossierRef(p)} · ${argent(Number(p.montant))}`)));
+      const cat = h("select", { "aria-label": tr("Catégorie") }, cats.map((x) => h("option", { value: x.cle }, x.libelle)));
       const somme = h("input", { type: "number", inputmode: "decimal", step: "0.01", min: "0.01", value: montant, "aria-label": tr("Montant"), oninput: majReste });
       const libelle = h("input", { type: "text", maxlength: 200, "aria-label": tr("Libellé"), placeholder: tr("Libellé (facultatif)") });
-      const ligne = h("div", { class: "banque-part" }, type, cat, pai, somme, libelle, parts.length ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Retirer cette part"), onclick: () => (ligne.remove(), parts.splice(parts.indexOf(p), 1), majReste()) }, icone("fermer")) : null);
+      const p = { type, cat, somme, libelle, fiche: null, ficheTexte: "" };
+      const choix = choixFiche(p, `banque-fiche-${m.id}-${rang}-${Date.now()}`);
+      p.finir = choix.finir;
+      const ligne = h("div", { class: "banque-part" }, type, cat, somme, libelle, parts.length ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Retirer cette part"), onclick: () => (ligne.remove(), parts.splice(parts.indexOf(p), 1), majReste()) }, icone("fermer")) : null, choix.noeud);
       const majType = () => {
         cat.hidden = type.value !== "depense";
-        pai.hidden = type.value !== "paiement";
+        const avecFiche = AVEC_FICHE.includes(type.value);
+        choix.noeud.hidden = !avecFiche;
+        p.fiche = null;
+        p.ficheTexte = "";
+        if (avecFiche) choix.dessiner();
       };
       type.onchange = majType;
-      pai.onchange = () => {
-        const o = pai.selectedOptions[0];
-        if (o && o.dataset.montant) somme.value = o.dataset.montant;
-        majReste();
-      };
       if (!entree) type.value = "depense";
-      majType();
-      const p = { type, cat, pai, somme, libelle };
       parts.push(p);
       corps.append(ligne);
+      majType();
       majReste();
     };
     function majReste() {
-      const total = parts.reduce((t, p) => t + Math.round(Number(p.somme.value || 0) * 100), 0);
-      const r = Math.round(Math.abs(m.montant) * 100) - total;
+      const r = resteCentiemes();
       reste.textContent = r === 0 ? tr("Le montant est entièrement expliqué.") : r > 0 ? tr("Reste {n} à expliquer.", { n: argent(r / 100) }) : tr("Les parts dépassent le mouvement de {n}.", { n: argent(-r / 100) });
       reste.classList.toggle("erreur", r < 0);
     }
@@ -402,18 +507,23 @@ export async function vueBanque() {
     const fermer = modal(
       tr("Expliquer {montant} du {date}", { montant: argent(Math.abs(m.montant)), date: formatDate(m.date) }),
       h("form", {
-        onsubmit: (e) => {
+        onsubmit: async (e) => {
           e.preventDefault();
-          const lignes = parts.map((p) => ({ cible: p.type.value, cible_id: p.type.value === "paiement" ? p.pai.value || null : null, montant: Number(p.somme.value), categorie: p.type.value === "depense" ? p.cat.value : "", libelle: p.libelle.value.trim() || (p.type.value === "depense" ? p.cat.selectedOptions[0].textContent : p.type.value === "paiement" ? p.pai.selectedOptions[0].textContent : tr(TYPES_PART[p.type.value])), apprendre: genrePour(p.type.value) }));
-          if (lignes.some((l) => l.cible === "paiement" && !l.cible_id)) return toast(tr("Choisissez le paiement que ce dépôt règle."), true);
+          await Promise.all(parts.map((p) => p.finir()));
+          // Une sorte qui règle une fiche demande la fiche : sans elle, la base refuserait (contrainte de la migration 205).
+          const sansFiche = parts.find((p) => AVEC_FICHE.includes(p.type.value) && !p.fiche);
+          if (sansFiche) return toast(tr(MANQUE_FICHE[sansFiche.type.value]), true);
+          if (parts.some((p) => !(Number(p.somme.value) > 0))) return toast(tr("Montant manquant"), true);
+          if (resteCentiemes() < 0) return toast(tr("Les parts validées dépassent le montant du mouvement"), true);
+          const lignes = parts.map((p) => ({ cible: p.type.value, cible_id: AVEC_FICHE.includes(p.type.value) ? p.fiche : null, montant: Number(p.somme.value), categorie: p.type.value === "depense" ? p.cat.value : "", libelle: p.libelle.value.trim() || (p.type.value === "depense" ? p.cat.selectedOptions[0].textContent : p.ficheTexte || tr(TYPES_PART[p.type.value])), apprendre: genrePour(p.type.value) }));
           fermer();
           agir(() => etat.store.banqueRpc("banque_classer", { p_mouvement: m.id, p_parts: lignes }), tr("Mouvement expliqué"));
         },
       },
-      h("p", { class: "banque-rappel" }, m.description),
+      h("p", { class: "banque-rappel" }, masquerNumeros(m.description)),
       corps,
       reste,
-      h("button", { type: "button", class: "lien", onclick: () => ajouterPart("") }, icone("ajouter"), tr("Ajouter une part")),
+      h("button", { type: "button", class: "lien", onclick: () => ajouterPart((Math.max(0, resteCentiemes()) / 100) || "") }, icone("ajouter"), tr("Ajouter une part")),
       h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Enregistrer")))),
       { large: true }
     );
@@ -455,7 +565,7 @@ export async function vueBanque() {
           "article",
           { class: `banque-question ${q.statut}` },
           h("p", { class: "banque-question-texte" }, lisible(q.question)),
-          h("ul", { class: "banque-question-mvts" }, mvts.map((m) => h("li", null, formatDate(m.date), " ", h("strong", null, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`), " ", h("span", null, (m.contrepartie || {}).nom || ((m.contrepartie || {}).compte ? `${tr("compte")} …${String(m.contrepartie.compte).slice(-4)}` : m.description))))),
+          h("ul", { class: "banque-question-mvts" }, mvts.map((m) => h("li", null, formatDate(m.date), " ", h("strong", null, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`), " ", h("span", null, (m.contrepartie || {}).nom || ((m.contrepartie || {}).compte ? `${tr("compte")} …${String(m.contrepartie.compte).slice(-4)}` : masquerNumeros(m.description)))))),
           q.statut === "repondue"
             ? h("p", { class: "banque-reponse" }, icone("coche", 16), lisible(q.reponse))
             : ecrit
@@ -509,10 +619,10 @@ export async function vueBanque() {
           fermer();
           agir(async () => {
             const id = x ? x.id : crypto.randomUUID();
-            const p = { entite_id: etat.entiteId, date: date.value, montant: Number(montant.value), categorie: categorie.value, libelle: libelle.value, fournisseur: fournisseur.value, moyen: moyen.value };
+            const p = { entite_id: (compte() || {}).entite_id || etat.entiteId, date: date.value, montant: Number(montant.value), categorie: categorie.value, libelle: libelle.value, fournisseur: fournisseur.value, moyen: moyen.value };
             const enregistre = await etat.store.banqueRpc("banque_depense_enregistrer", { p: x ? { ...p, id } : p });
             const vraiId = typeof enregistre === "string" ? enregistre : id;
-            if (fichier) await etat.store.banqueRpc("banque_depense_enregistrer", { p: { ...p, id: vraiId, piece: await etat.store.banqueDeposerPiece(etat.entiteId, vraiId, fichier) } });
+            if (fichier) await etat.store.banqueRpc("banque_depense_enregistrer", { p: { ...p, id: vraiId, piece: await etat.store.banqueDeposerPiece(p.entite_id, vraiId, fichier) } });
           }, x ? tr("Dépense modifiée") : tr("Dépense ajoutée"));
         },
       },

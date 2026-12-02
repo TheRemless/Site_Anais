@@ -28,7 +28,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 ok(migrations.indexOf("migration-110-whatsapp-type-contact.sql") > migrations.indexOf("migration-105-whatsapp-etapes.sql"), "la migration 110 passe après la 105, sur une base vide");
 // Toutes les migrations sauf la 110 : on pose d'abord des types « chauffeur » et « hotel », que la 110 doit convertir.
 for (const f of migrations.filter((x) => x !== "migration-110-whatsapp-type-contact.sql")) await db.exec(lire(f));

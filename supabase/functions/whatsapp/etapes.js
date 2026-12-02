@@ -16,7 +16,6 @@
 // moment : un contact remis en Client est repris tout de suite.
 import { plat, etatPret, contientPrix, MESSAGES_LUS } from "./pret.js";
 
-export const ENTREPRISES = ["secret", "taxi"];
 export const VERSION_FAITS = 2;
 const L = "(?<![\\p{L}\\p{N}])";
 const R = "(?![\\p{L}\\p{N}])";
@@ -77,7 +76,9 @@ const REFUS = re(
 const MOTS_VOUCHER = re("voucher|vouchers|booking confirmation|confirmation de reservation|bon de reservation|(?:your|votre|ta) confirmation|attached confirmation|confirmation (?:attached|ci-jointe)");
 const texteDe = (m) => [m.texte || "", ...((m.medias || []).map((x) => (x && x.legende) || ""))].join("\n").trim();
 const vivants = (messages = []) => messages.filter((m) => m && !m.supprime_le && m.type !== "reaction" && m.type !== "non_transmis").sort((a, b) => String(a.envoye_le).localeCompare(String(b.envoye_le)));
-const entrepriseTri = (conv) => (conv && conv.tri && ENTREPRISES.includes(conv.tri.entreprise) ? conv.tri.entreprise : null);
+// Lot L10 : l'entreprise suggérée par le tri, déjà contrôlée au tri (une entreprise du numéro, lireDecision), plus une liste écrite ici.
+// « inconnu » est la réponse du tri quand il ne sait pas (proposer.js), jamais une entreprise.
+const entrepriseTri = (conv) => (conv && conv.tri && typeof conv.tri.entreprise === "string" && conv.tri.entreprise && conv.tri.entreprise !== "inconnu" ? conv.tri.entreprise : null);
 
 // L'entreprise d'un message de Nani : ses propres mots, puis le tri (déjà calculé), puis les mots des messages du client juste avant.
 export function entrepriseDuMessage(v, i, conv) {
@@ -93,11 +94,18 @@ const t = (iso) => Date.parse(iso || "") || 0;
 
 // Les faits gardés sur la conversation (colonne avancee).
 // `reservations` : comme etatPret, les services des dossiers du client (un service créé depuis le prix retire « prêt »).
-export function faitsAvancee(conv, messages = [], maintenant = new Date().toISOString(), { reservations = [] } = {}) {
+// `cles` (R400-05) : les clés des entreprises du numéro (entitesDuNumero) ; une clé hors liste (mots, tri) tombe dans « inconnu ». Sans
+// liste (démonstration, tests), toute clé rendue est gardée, comme avant le lot.
+export function faitsAvancee(conv, messages = [], maintenant = new Date().toISOString(), { reservations = [], cles = null } = {}) {
   if (!conv || conv.reponses === "jamais") return { v: VERSION_FAITS, jamais: true, calcule_le: maintenant };
   const v = vivants(messages).slice(-MESSAGES_LUS);
   const entrants = v.filter((m) => m.sens === "entrant");
-  const par = { secret: {}, taxi: {}, inconnu: {} };
+  const par = { inconnu: {} };
+  // La case d'une clé : créée à la demande ; hors des entreprises du numéro, « inconnu ».
+  const caseDe = (cle) => {
+    const k = cle && (!Array.isArray(cles) || cles.includes(cle)) ? cle : "inconnu";
+    return (par[k] ??= {});
+  };
   // L'entreprise du dernier échange (prix de Nani ou demande du client) : celle que vise un refus.
   let dernierEchange = null;
   const vouchers = [];
@@ -106,12 +114,13 @@ export function faitsAvancee(conv, messages = [], maintenant = new Date().toISOS
     if (m.sens === "sortant") {
       if (prixEnBahts(texte)) {
         const cle = entrepriseDuMessage(v, i, conv) || "inconnu";
-        par[cle].prix_le = m.envoye_le;
+        const ici = caseDe(cle);
+        ici.prix_le = m.envoye_le;
         // Le dernier message du client avant ce prix (relecture de la PR 329) : un prix ne vaut nouvelle demande après un service que si le
         // client a écrit entre les deux (whatsapp-etapes-calc.mjs).
         const avantPrix = entrants.filter((x) => String(x.envoye_le) <= String(m.envoye_le)).at(-1);
-        if (avantPrix) par[cle].client_avant_prix_le = avantPrix.envoye_le;
-        else delete par[cle].client_avant_prix_le;
+        if (avantPrix) ici.client_avant_prix_le = avantPrix.envoye_le;
+        else delete ici.client_avant_prix_le;
         dernierEchange = cle;
       }
       // Voucher envoyé depuis Gestion : le média rangé par whatsapp-envoi, sauf un envoi en échec.
@@ -131,10 +140,10 @@ export function faitsAvancee(conv, messages = [], maintenant = new Date().toISOS
     if (REFUS.test(p)) {
       // Le refus vise l'échange en cours : l'entreprise du dernier prix ou de la dernière demande, sinon celle du message, sinon inconnue.
       const cle = dernierEchange || entrepriseDuClient(m, conv) || "inconnu";
-      par[cle].refus_le = m.envoye_le;
+      caseDe(cle).refus_le = m.envoye_le;
     } else if (estDemande(texte, p)) {
       const cle = entrepriseDuClient(m, conv) || "inconnu";
-      par[cle].demande_le = m.envoye_le;
+      caseDe(cle).demande_le = m.envoye_le;
       dernierEchange = cle;
     }
   });

@@ -34,6 +34,10 @@ export function plafondRetenu(ligne, secret) {
 // Où en est le mois : part dépensée (en %), alerte (seuil passé) et plafond atteint.
 export function etatBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT }) {
   const c = Math.max(0, Number(cout) || 0);
+  // R399-12 : un plafond réglé à 0 (migration 231 : l'IA de l'organisation arrêtée) est atteint, jamais lu comme 50 $. Un plafond absent
+  // garde le défaut d'avant.
+  if (plafond !== null && plafond !== undefined && plafond !== "" && Number(plafond) === 0)
+    return { cout: Math.round(c * 100) / 100, plafond: 0, seuil, pct: 100, alerte: true, atteint: true };
   const p = Number(plafond) > 0 ? Number(plafond) : PLAFOND_DEFAUT_USD;
   const pct = Math.floor((c / p) * 100);
   return { cout: Math.round(c * 100) / 100, plafond: p, seuil, pct, alerte: pct >= seuil, atteint: c >= p };
@@ -43,9 +47,10 @@ export function etatBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT }) {
 // La clé sert de verrou en base (assistant_alertes) : deux appels en même temps n'envoient qu'une notification. Elle porte le plafond : un
 // plafond relevé en cours de mois peut de nouveau prévenir à 80 % du nouveau montant.
 // Migration 156 : la clé commence par l'organisation dont c'est le budget (« <uuid>:2026-11:80:50 ») ; sans organisation, la clé d'avant.
-export function alertesBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT, creditEpuise = false, maintenant = Date.now(), organisation = null }) {
+// Migration 231 : `mois` est celui de l'organisation (son fuseau, quota_ia_mois) ; sans lui, le mois à Bangkok comme avant.
+export function alertesBudget({ cout, plafond, seuil = SEUIL_DEFAUT_PCT, creditEpuise = false, maintenant = Date.now(), organisation = null, mois = null }) {
   const e = etatBudget({ cout, plafond, seuil });
-  const mois = moisBangkok(maintenant);
+  mois = mois || moisBangkok(maintenant);
   const pre = organisation ? `${organisation}:` : "";
   const liste = [];
   if (creditEpuise) liste.push({ cle: `${pre}credit:${jourBangkok(maintenant)}`, niveau: "credit" });
@@ -96,7 +101,8 @@ export function organisationEditrice({ profils = [], organisations = [] }) {
 // Destinataires de l'alerte : les comptes éditeurs actifs et, dans l'organisation du budget seulement, les administrateurs généraux et les
 // rôles qui administrent et lisent le journal d'une de ses entreprises. Sans organisation connue : les éditeurs seuls. Avant la migration 156,
 // toutes les organisations recevaient l'alerte (IS-6, NO-10 de l'audit du 29.11.2026).
-export function destinatairesBudget({ profils = [], membres = [], roles = [], entites = [], organisation = null }) {
+// Migration 231 : `avecEditeur` faux pour une autre organisation que l'éditrice : l'éditeur reçoit alors un résumé à part (planAlertes).
+export function destinatairesBudget({ profils = [], membres = [], roles = [], entites = [], organisation = null, avecEditeur = true }) {
   const roleDe = new Map(roles.map((r) => [r.id, r]));
   const orgDe = new Map(entites.map((e) => [e.id, e.organisation_id]));
   const profilDe = new Map(profils.map((p) => [p.user_id, p]));
@@ -107,7 +113,7 @@ export function destinatairesBudget({ profils = [], membres = [], roles = [], en
     return r.tous_droits === true || (p.includes("reglages.ecrire") && p.includes("journal.voir"));
   };
   const ids = new Set();
-  for (const p of profils) if (p.actif && p.plateforme) ids.add(p.user_id);
+  if (avecEditeur) for (const p of profils) if (p.actif && p.plateforme) ids.add(p.user_id);
   if (!organisation) return [...ids];
   for (const p of profils) if (p.actif && p.super_admin && p.organisation_id === organisation) ids.add(p.user_id);
   for (const m of membres) {
@@ -115,4 +121,91 @@ export function destinatairesBudget({ profils = [], membres = [], roles = [], en
     if (p && p.actif && p.organisation_id === organisation && orgDe.get(m.entite_id) === organisation && admin(m)) ids.add(m.user_id);
   }
   return [...ids];
+}
+
+// ---- Quota par organisation (lot L9, migration 231) -------------------------------------------------------------------------------------
+// Une agence ne voit jamais un dollar ni le nom du fournisseur : sa notification dit un pourcentage et la date de retour. L'organisation qui
+// voit ses dollars (l'éditrice, Zwald) garde les textes de messageBudget, mot pour mot.
+const jourCourt = (iso, langue) => {
+  const [a, m, j] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!a) return "";
+  const d = new Date(Date.UTC(a, m - 1, j, 12));
+  if (langue === "en") return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  return `${j === 1 ? "1er" : j} ${d.toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" })}`;
+};
+export function messageQuota(niveau, { pct, reprise: retour, langue = "fr" }) {
+  const en = langue === "en";
+  const jour = jourCourt(retour, langue);
+  // R399-04 : le quota sert à toute l'IA de l'organisation (Assistant, réponses WhatsApp, Banque), le texte ne nomme pas un seul module.
+  if (niveau === "plafond")
+    return en
+      ? { title: "Monthly AI quota used up", body: `AI features are paused until ${jour}. Everything else keeps working, including manual entry.` }
+      : { title: "Quota IA du mois atteint", body: `L'IA s'arrête jusqu'au ${jour}. Le reste de l'outil continue, saisie manuelle comprise.` };
+  return en
+    ? { title: `${pct}% of the monthly AI quota used`, body: `At 100%, AI features pause until ${jour}.` }
+    : { title: `${pct} % du quota IA du mois utilisés`, body: `À 100 %, l'IA s'arrête jusqu'au ${jour}.` };
+}
+
+// Le résumé de l'éditeur : les organisations qui viennent de passer leur seuil ou leur plafond, avec leurs montants.
+export function messageResume(lignes, langue = "fr") {
+  const en = langue === "en";
+  const ligne = (l) => `${l.nom} : ${l.pct} % (${usd(l.cout, langue)} / ${usd(l.plafond, langue)})${l.niveau === "plafond" ? (en ? ", paused" : ", arrêtée") : ""}`;
+  return en
+    ? { title: `AI quotas: ${lignes.length} organisation${lignes.length > 1 ? "s" : ""} to watch`, body: lignes.map(ligne).join("\n") }
+    : { title: `Quotas IA : ${lignes.length} organisation${lignes.length > 1 ? "s" : ""} à suivre`, body: lignes.map(ligne).join("\n") };
+}
+
+// Une empreinte courte et stable (FNV-1a) pour la clé unique d'un résumé.
+const empreinte = (t) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+};
+
+// Ce qui doit partir à ce passage. `bilan` : quota_ia_bilan() (une ligne par organisation avec l'option et un quota). Rend { cles, envois } :
+// chaque envoi porte sa clé de verrou (assistant_alertes), qui ne part que si elle est neuve. Une organisation n'alerte que ses
+// administrateurs ; l'éditrice garde aussi l'éditeur, comme avant. Les alertes neuves des autres organisations vont en plus à l'éditeur,
+// en un seul résumé (envoiResume). Le crédit du fournisseur épuisé : une fois par jour, à l'éditeur et à l'organisation qui voit ses dollars.
+export function planAlertes({ bilan = [], creditEpuise = false, editrice = null, profils = [], membres = [], roles = [], entites = [], maintenant = Date.now() }) {
+  const envois = [];
+  for (const o of bilan) {
+    const e = etatBudget({ cout: o.cout, plafond: o.plafond, seuil: o.seuil });
+    const estEditrice = o.organisation_id === editrice;
+    for (const a of alertesBudget({ cout: e.cout, plafond: e.plafond, seuil: e.seuil, organisation: o.organisation_id, mois: o.mois, maintenant })) {
+      const ids = destinatairesBudget({ profils, membres, roles, entites, organisation: o.organisation_id, avecEditeur: false }).filter((id) => {
+        const p = profils.find((x) => x.user_id === id);
+        return p && p.organisation_id === o.organisation_id;
+      });
+      const dollars = o.dollars === true;
+      envois.push({
+        cle: a.cle,
+        organisation: o.organisation_id,
+        type: dollars ? "plateforme.budget" : a.niveau === "plafond" ? "quota.atteint" : "quota.seuil",
+        cible: { personnes: ids, ...(estEditrice ? { plateforme: true } : {}) },
+        texte: (langue) => {
+          const m = dollars ? messageBudget(a.niveau, { ...e, langue, maintenant }) : messageQuota(a.niveau, { pct: e.pct, reprise: o.reprise, langue });
+          return { titre: m.title, corps: m.body };
+        },
+      });
+      if (!estEditrice) envois[envois.length - 1].resume = { nom: o.nom, pct: e.pct, cout: e.cout, plafond: e.plafond, niveau: a.niveau };
+    }
+  }
+  if (creditEpuise && editrice) {
+    const editeurs = bilan.find((o) => o.organisation_id === editrice && o.dollars === true)
+      ? destinatairesBudget({ profils, membres, roles, entites, organisation: editrice, avecEditeur: false }).filter((id) => (profils.find((x) => x.user_id === id) || {}).organisation_id === editrice)
+      : [];
+    const [a] = alertesBudget({ cout: 0, plafond: 1, creditEpuise: true, organisation: editrice, maintenant });
+    envois.push({ cle: a.cle, organisation: editrice, type: "plateforme.credit", cible: { personnes: editeurs, plateforme: true }, texte: (langue) => { const m = messageBudget("credit", { langue, maintenant }); return { titre: m.title, corps: m.body }; } });
+  }
+  // Une cible sans personne ni éditeur ne part pas (notifier refuse une cible vide).
+  const partent = envois.filter((x) => x.cible.plateforme || (x.cible.personnes || []).length);
+  return { cles: partent.map((x) => x.cle), envois: partent };
+}
+
+// Le résumé de l'éditeur, fait des seules alertes neuves des autres organisations (déjà posées dans assistant_alertes à ce passage).
+export function envoiResume(nouvelles, editrice) {
+  const lignes = nouvelles.filter((x) => x.resume).map((x) => ({ ...x.resume, cle: x.cle }));
+  if (!lignes.length || !editrice) return null;
+  const cle = `${editrice}:resume:${empreinte(lignes.map((l) => l.cle).sort().join("|"))}`;
+  return { cle, organisation: editrice, type: "plateforme.budget", cible: { plateforme: true }, texte: (langue) => { const m = messageResume(lignes, langue); return { titre: m.title, corps: m.body }; } };
 }

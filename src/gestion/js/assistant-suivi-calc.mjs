@@ -35,18 +35,26 @@ export const USAGES_REDIGES = ["repondre_itineraire", "rediger"];
 // illisible ou rejetée par les contrôles, clé refusée, Anthropic occupé ou en panne).
 export const STATUTS = {
   ok: N_("Réussi"),
-  refus: N_("Refusé par Claude"),
+  refus: N_("Refusé par le modèle"),
   invalide: N_("Réponse rejetée par les contrôles"),
   coupe: N_("Réponse coupée (trop longue)"),
   sans_reponse: N_("Pas de réponse utilisable"),
   pause: N_("Recherche web interrompue"),
   trop_long: N_("Échange trop long, arrêté"),
-  occupe: N_("Anthropic occupé"),
+  occupe: N_("Service d'IA occupé"),
   cle_refusee: N_("Clé API refusée"),
-  credit_epuise: N_("Crédit Anthropic épuisé"),
-  erreur_api: N_("Erreur d'Anthropic"),
+  credit_epuise: N_("Crédit du service d'IA épuisé"),
+  erreur_api: N_("Erreur du service d'IA"),
   erreur: N_("Erreur"),
 };
+// R399-09 : une agence ne lit pas le vocabulaire technique du fournisseur (clé, code d'erreur de l'API) ; l'éditeur (et l'organisation qui
+// voit ses dollars) garde le libellé précis.
+export const STATUTS_AGENCE = { cle_refusee: N_("Service d'IA mal configuré") };
+export function libelleStatut(statut, technique = true) {
+  if (!technique && STATUTS_AGENCE[statut]) return STATUTS_AGENCE[statut];
+  if (!technique && /^erreur_api/.test(String(statut || ""))) return STATUTS.erreur_api;
+  return STATUTS[statut] || statut;
+}
 export const categorie = (statut) => (statut === "ok" ? "ok" : statut === "refus" ? "refus" : "erreur");
 
 const DECALAGE_BANGKOK = 7 * 3600 * 1000;
@@ -54,10 +62,12 @@ const DECALAGE_BANGKOK = 7 * 3600 * 1000;
 export const jourBangkok = (iso) => new Date(Date.parse(iso) + DECALAGE_BANGKOK).toISOString().slice(0, 10);
 const joursDuMois = (jour) => new Date(Date.UTC(Number(jour.slice(0, 4)), Number(jour.slice(5, 7)), 0)).getUTCDate();
 
-// Premier instant (ISO, UTC) à lire dans le journal : le plus ancien entre le 1er du mois et le début des 30 jours, à minuit à Bangkok.
-export function debutLecture(jour) {
+// Premier instant (ISO, UTC) à lire dans le journal : le plus ancien entre le 1er du mois et le début des 30 jours, à minuit dans le
+// fuseau de l'organisation (`minuit`, R399-06 ; Bangkok par défaut, comme avant).
+const minuitBangkok = (j) => new Date(Date.parse(`${j}T00:00:00Z`) - DECALAGE_BANGKOK).toISOString();
+export function debutLecture(jour, minuit = minuitBangkok) {
   const debut = [`${jour.slice(0, 7)}-01`, ajouterJours(jour, -29)].sort()[0];
-  return new Date(Date.parse(`${debut}T00:00:00Z`) - DECALAGE_BANGKOK).toISOString();
+  return minuit(debut);
 }
 
 const n = (x) => Number(x) || 0;
@@ -94,20 +104,21 @@ export function partModifiee(brouillon, envoye) {
 // Le tableau de bord. `lignes` : lignes du journal (cree_le, user_id, entite_id, usage, statut, cout_estime_usd), lues depuis debutLecture(jour).
 // `retouches` : lignes de assistant_retouches (cree_le, user_id, entite_id, usage, part_modifiee), ou null tant que la migration 51 manque.
 // `noms` : user_id → nom ; `entites` : [{ id, nom }] (l'ordre de l'écran) ; `entiteId` : une seule entreprise, ou null pour toutes.
-export function suiviAssistant({ lignes = [], retouches = null, jour, limite = LIMITE_JOUR, noms = {}, entites = [], entiteId = null }) {
+// `jourDe` : le jour (AAAA-MM-JJ) d'un horodatage dans le fuseau de l'organisation (R399-06), Bangkok par défaut comme avant.
+export function suiviAssistant({ lignes = [], retouches = null, jour, limite = LIMITE_JOUR, noms = {}, entites = [], entiteId = null, jourDe = jourBangkok, technique = true }) {
   const mois = jour.slice(0, 7);
   const debut30 = ajouterJours(jour, -29);
   const garder = (l) => !entiteId || l.entite_id === entiteId;
   // Toutes les lignes lues comptent pour la limite : la fonction compte les appels d'une personne toutes entreprises confondues.
   const appelsJourPersonne = new Map();
-  for (const l of lignes) if (jourBangkok(l.cree_le) === jour) appelsJourPersonne.set(l.user_id, (appelsJourPersonne.get(l.user_id) || 0) + 1);
+  for (const l of lignes) if (jourDe(l.cree_le) === jour) appelsJourPersonne.set(l.user_id, (appelsJourPersonne.get(l.user_id) || 0) + 1);
   const parJourPersonne = new Map();
   for (const l of lignes) {
-    const k = `${jourBangkok(l.cree_le)}|${l.user_id}`;
+    const k = `${jourDe(l.cree_le)}|${l.user_id}`;
     parJourPersonne.set(k, (parJourPersonne.get(k) || 0) + 1);
   }
 
-  const L = lignes.filter(garder).map((l) => ({ ...l, jour: jourBangkok(l.cree_le) }));
+  const L = lignes.filter(garder).map((l) => ({ ...l, jour: jourDe(l.cree_le) }));
   const duMois = L.filter((l) => l.jour.slice(0, 7) === mois);
   const total = { jour: compteur(), mois: compteur() };
   const usages = new Map();
@@ -159,7 +170,7 @@ export function suiviAssistant({ lignes = [], retouches = null, jour, limite = L
   const echecs = L.filter((l) => l.statut !== "ok")
     .sort((a, b) => (a.cree_le < b.cree_le ? 1 : -1))
     .slice(0, 10)
-    .map((l) => ({ cree_le: l.cree_le, usage: l.usage, libelleUsage: libelleUsage(l.usage), statut: l.statut, libelleStatut: STATUTS[l.statut] || l.statut, categorie: categorie(l.statut), personne: nomPersonne(l.user_id), personneSysteme: systeme(l.user_id), entreprise: nomEntite(l.entite_id) }));
+    .map((l) => ({ cree_le: l.cree_le, usage: l.usage, libelleUsage: libelleUsage(l.usage), statut: l.statut, libelleStatut: libelleStatut(l.statut, technique), categorie: categorie(l.statut), personne: nomPersonne(l.user_id), personneSysteme: systeme(l.user_id), entreprise: nomEntite(l.entite_id) }));
 
   return {
     jour,
@@ -174,19 +185,19 @@ export function suiviAssistant({ lignes = [], retouches = null, jour, limite = L
     personnes: lignesPersonnes,
     limiteAtteinte: lignesPersonnes.filter((p) => p.limiteAtteinte).length,
     entreprises: [...ents.entries()].map(([id, c]) => ({ entite_id: id, nom: nomEntite(id), ...fini(c) })).sort((a, b) => b.cout - a.cout || b.appels - a.appels),
-    statuts: [...statuts.entries()].map(([k, nb]) => ({ statut: k, libelle: STATUTS[k] || k, categorie: categorie(k), nombre: nb })).sort((a, b) => b.nombre - a.nombre),
+    statuts: [...statuts.entries()].map(([k, nb]) => ({ statut: k, libelle: libelleStatut(k, technique), categorie: categorie(k), nombre: nb })).sort((a, b) => b.nombre - a.nombre),
     echecs,
     tendance,
-    qualite: qualite({ duMois, retouches, mois, garder }),
+    qualite: qualite({ duMois, retouches, mois, garder, jourDe }),
   };
 }
 
 // Qualité du mois : parmi les réponses rédigées puis copiées, la part copiée sans aucune retouche, et la part moyenne de mots changés.
 // `redigees` : réponses rédigées avec succès (journal) ; `mesurees` : celles dont la copie a été mesurée. Une réponse jamais copiée n'est pas mesurée.
-function qualite({ duMois, retouches, mois, garder }) {
+function qualite({ duMois, retouches, mois, garder, jourDe = jourBangkok }) {
   const redigees = duMois.filter((l) => l.statut === "ok" && USAGES_REDIGES.includes(l.usage)).length;
   if (!Array.isArray(retouches)) return { disponible: false, redigees, mesurees: 0, sansRetouche: 0, part: null, moyenne: null, usages: [] };
-  const R = retouches.filter((r) => garder(r) && jourBangkok(r.cree_le).slice(0, 7) === mois);
+  const R = retouches.filter((r) => garder(r) && jourDe(r.cree_le).slice(0, 7) === mois);
   const sans = R.filter((r) => n(r.part_modifiee) === 0).length;
   const parUsage = new Map();
   for (const r of R) {

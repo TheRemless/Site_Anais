@@ -9,7 +9,7 @@ import { formatMontant } from "../calc.mjs";
 import { agentActif } from "../agent-calc.mjs";
 import { donneesAFaire, aFaireEcran, detailAFaire, GENRES_A_FAIRE, QUESTION_A_FAIRE_BOITE, CLE_QUESTION_AGENT } from "../whatsapp-relie-calc.mjs";
 import { typeContact } from "../apporteurs-calc.mjs";
-import { nomConversation } from "../whatsapp-calc.mjs";
+import { nomConversation, etiquetteEntreprise, marqueEntite } from "../whatsapp-calc.mjs";
 
 const jourCourt = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString(localeActive(), { day: "numeric", month: "short", timeZone: "UTC" }) : "");
 
@@ -44,7 +44,8 @@ function demanderCommentaire(entites) {
 function marqueDe(x, entites) {
   const c = x.conversation ? (etat.brut.whatsapp_conversations || []).find((v) => v.id === x.conversation) : null;
   const e = c && c.entite_id ? entites.find((y) => y.id === c.entite_id) || (etat.brut.entites || []).find((y) => y.id === c.entite_id) : null;
-  if (e) return h("span", { class: `wa-marque ${x.entreprise === "secret" || x.entreprise === "taxi" ? x.entreprise : ""}` }, e.nom);
+  // Lot L10 : comme la liste, le nom court seulement si le numéro sert plusieurs entreprises.
+  if (e) return etiquetteEntreprise(e.id) ? h("span", { class: `wa-marque ${marqueEntite(e) || ""}` }, etiquetteEntreprise(e.id)) : null;
   return x.entreprise === "a_trier" ? h("span", { class: "wa-marque a-trier" }, tr("À trier")) : null;
 }
 // Le nom comme dans la liste (migration 70) : saisi par Nani, sinon le client relié, sinon le profil, sinon le numéro. Le calcul de l'outil

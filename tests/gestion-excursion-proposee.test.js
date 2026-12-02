@@ -310,7 +310,9 @@ test("revue n° 1 : whatsapp-envoi contrôle Secret et Taxi ensemble pour une co
   assert.deepEqual(entitesControlees({ entite_id: "e-secret" }, paire), ["e-secret", "e-taxi"]);
   assert.deepEqual(entitesControlees({ entite_id: null }, paire), ["e-secret", "e-taxi"]);
   assert.deepEqual(entitesControlees({ entite_id: "e-autre" }, paire), ["e-autre"]);
-  assert.deepEqual(entitesControlees({ entite_id: "e-taxi" }, [{ id: "x", slug: "ztp" }, ...paire]), ["e-secret", "e-taxi"]);
+  // Lot L10 : la liste passée est celle des entreprises du numéro (entitesDuNumero) ; une entreprise hors du numéro n'y est jamais.
+  const autreAgence = [{ id: "b-1" }, { id: "b-2" }];
+  assert.deepEqual(entitesControlees({ entite_id: "b-2" }, autreAgence), ["b-1", "b-2"], "le même contrôle pour une autre agence, sans slug");
   const idx = fs.readFileSync("supabase/functions/whatsapp-envoi/index.ts", "utf8");
   assert.match(idx, /const ids: string\[\] = entitesControlees\(conv, paire \|\| \[\]\);/);
   assert.match(idx, /if \(errE\) return ferme;/, "liste illisible : rien ne part");

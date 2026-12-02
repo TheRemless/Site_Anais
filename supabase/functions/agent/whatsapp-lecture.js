@@ -25,10 +25,9 @@
 // Ce fichier existe en deux exemplaires identiques : supabase/functions/agent/whatsapp-lecture.js (fonction « agent ») et
 // src/gestion/js/agent-whatsapp-lecture.mjs (démonstration). Un test vérifie qu'ils sont identiques.
 
-export const ENTREPRISES_WHATSAPP = ["secret", "taxi"];
-// La démonstration appelle Secret « excursions » (whatsapp-calc.mjs, marqueEntite).
-const MARQUES = { secret: "secret", excursions: "secret", taxi: "taxi" };
-export const marqueWhatsApp = (slug) => MARQUES[slug] || null;
+// Lot L10 : plus de liste d'entreprises écrite ici. La clé d'une entreprise est son slug ; qu'elle soit du numéro, la base le dit
+// (whatsapp_admin de l'entreprise active, sur les entreprises du compte WhatsApp, migration 234).
+export const marqueWhatsApp = (slug) => (typeof slug === "string" && slug ? slug : null);
 export const NOMS_OUTILS_WHATSAPP = ["chercher_conversations", "lire_conversation", "a_faire_whatsapp"];
 export const CONVERSATIONS_MAX = 20;
 export const EXTRAITS_MAX = 3;
@@ -44,10 +43,12 @@ export const FERRY_URGENT_JOURS = 2;
 // La description des tâches nées d'une promesse de Nani (whatsapp/suivi.js, tachePromesse).
 export const MARQUE_PROMESSE = "Promesse faite dans WhatsApp (tâche créée par Gestion).";
 
-// Les outils ne sont permis que dans l'Assistant de Secret ou de Taxi et seulement à qui administre CETTE entreprise (whatsapp_admin de
+// Les outils ne sont permis que dans l'Assistant d'une entreprise du numéro et seulement à qui administre CETTE entreprise (whatsapp_admin de
 // l'entreprise active, migration 58 : « reglages.ecrire » et toute l'entreprise). Revue de sécurité de la PR 295 : un administrateur de Taxi
 // qui ouvre l'Assistant de Secret avec un autre rôle n'a pas les outils. ZTP et Mook ne les voient jamais.
-export const whatsappPermis = ({ slug = "", admin = false } = {}) => admin === true && ENTREPRISES_WHATSAPP.includes(marqueWhatsApp(slug));
+// `duNumero` : l'entreprise active est servie par le numéro de l'organisation (whatsapp_compte_entites, lu par la fonction) : seconde barrière
+// après whatsapp_admin, sans liste d'entreprises écrite ici.
+export const whatsappPermis = ({ admin = false, duNumero = false } = {}) => admin === true && duNumero === true;
 export const contactPersonnel = (c) => !c || c.reponses === "jamais";
 // Contacts typés (migration 68). Revue de sécurité de la PR 299 : on lit un partenaire comme un client, mais ce qu'il écrit reste interne.
 // Les montants de sa conversation comptent comme des nets (montant_interne) et son nom comme un nom de partenaire (nom_prestataire) dans le

@@ -22,12 +22,13 @@ import { aujourdhui, formatMontant } from "../calc.mjs";
 import { correctionsDepuisCarte, dossierDeLaCarte } from "../agent-apprendre.mjs";
 import { phraseInterne } from "../agent-apprendre-texte.mjs";
 import { rafraichirBandeauCredit } from "./bandeau-credit.mjs";
+import { messageQuotaAtteint } from "../quota-ia-calc.mjs";
 import { morceauxGras } from "../markdown-sur.mjs";
 import { piecesSaisie, bullePieces, carteBrochure } from "./agent-pieces.mjs";
 import { erreurFichier } from "../pieces-jointes.mjs";
 import { espaceUnifie, carteUnifiee, avecCorrections, entrepriseSuivante, badgeModifiable, carteDeLEntreprise, ouvrirDansEntreprise, conversationsDesDeux, ordreEnvois, marqueUnifiee, LIBELLES_MARQUES } from "../espace-unifie-calc.mjs";
 import { CLE_DEMANDE_AGENT, liaisonApresDossier, ERREURS_AGENT_WHATSAPP } from "../whatsapp-suivi-calc.mjs";
-import { morceauxCitations, nomConversation } from "../whatsapp-calc.mjs";
+import { morceauxCitations, nomConversation, marqueEntite } from "../whatsapp-calc.mjs";
 import { lienWhatsApp as lienBoiteWhatsApp } from "../agent-whatsapp-lecture.mjs";
 import { apporteurConfirme, entreprisesSansFiche, lierDossierConversation, nomsApporteurAMasquer, poseApporteur } from "../apporteurs-calc.mjs";
 import { conversationDansEntreprise } from "../telephone-carte-calc.mjs";
@@ -59,7 +60,7 @@ const ERREURS = {
   droit_manquant: N_("Votre rôle ne permet pas d'utiliser l'assistant ici."),
   limite_du_jour: N_("Limite d'échanges du jour atteinte : l'assistant reprend demain."),
   plafond_du_mois: N_("Le plafond du mois de l'assistant est atteint : il reprend le 1er du mois prochain, ou plus tôt si l'administration relève le plafond."),
-  credit_epuise: N_("Le crédit Anthropic de l'assistant est épuisé : l'administration doit le recharger. Le reste de l'outil marche normalement."),
+  credit_epuise: N_("Le service d'IA de l'assistant est indisponible pour l'instant. Le reste de l'outil marche normalement."),
   non_configure: N_("L'assistant n'est pas encore activé sur le serveur."),
   occupe: N_("L'assistant est très demandé : réessayez dans une minute."),
   refus: N_("L'assistant n'a pas traité ce message."),
@@ -92,6 +93,8 @@ function erreurTexte(code, detail = null) {
     const jour = new Date(`${detail.reprise}T12:00:00Z`).toLocaleDateString(langueActive() === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
     return tr("Le plafond du mois de l'assistant est atteint ({depense} dépensés sur {plafond}). Il reprend le {jour}, ou plus tôt si l'administration relève le plafond dans « Suivi de l'assistant ».", { depense: montant(detail.depense ?? detail.plafond), plafond: montant(detail.plafond), jour });
   }
+  // Lot L9 : le quota IA de l'organisation atteint (jamais un montant) ; la date de retour et le contact de l'éditeur.
+  if (code === "quota_atteint") return tr(messageQuotaAtteint(detail || {}, langueActive()).cle, messageQuotaAtteint(detail || {}, langueActive()).valeurs) + (detail && detail.contact && detail.contact.libelle ? ` ${tr("Pour relever le quota, contactez l'éditeur du logiciel.")} ${detail.contact.libelle}` : "");
   return erreurFichier(code) || tr(ERREURS[code] || ERREURS_AGENT_WHATSAPP[code] || N_("L'assistant ne répond pas."));
 }
 
@@ -1417,7 +1420,7 @@ export async function vueAgent(idOuvert = "") {
   }
   // L'erreur qui a arrêté une réponse, dite dans le fil comme une réponse (plafond, crédit), ou en ligne d'erreur avec un geste pour reprendre.
   function noeudErreurFin(r) {
-    if (r.erreur === "plafond_du_mois" || r.erreur === "credit_epuise") return h("div", { class: "agent-bulle de-agent agent-arret", role: "alert" }, h("p", null, erreurTexte(r.erreur, r)));
+    if (r.erreur === "plafond_du_mois" || r.erreur === "credit_epuise" || r.erreur === "quota_atteint") return h("div", { class: "agent-bulle de-agent agent-arret", role: "alert" }, h("p", null, erreurTexte(r.erreur, r)));
     const texte = r.erreur === "conversation_occupee" && r.par && r.par !== moi && prenomEquipe(equipe, r.par) ? tr("L'assistant répond déjà à {prenom} dans cette conversation. Votre message n'est pas parti : il reste dans la zone de saisie, renvoyez-le dans un instant.", { prenom: prenomEquipe(equipe, r.par) }) : erreurTexte(r.erreur);
     const renvoyable = ["hors_ligne", "occupe", "indisponible", "conversation_occupee", "base", "non_connecte"].includes(r.erreur);
     return h("div", { class: "agent-erreur agent-erreur-geste", role: "alert" }, h("p", null, texte), renvoyable ? h("button", { class: "secondaire petit", type: "button", onclick: () => envoyer() }, tr("Renvoyer")) : null);
@@ -2406,8 +2409,9 @@ const remarquesCarte = (s) => {
       console.error("agent : conversation WhatsApp liée", err);
       wc = (etat.brut.whatsapp_conversations || []).find((x) => x.id === waId) || null;
     }
-    const slug = ((etat.brut.entites || []).find((e) => e.id === etat.entiteId) || {}).slug || "";
-    return wc && conversationDansEntreprise(wc, etat.entiteId, slug) && !apporteurConfirme(wc) ? wc : null;
+    // Lot L10 : l'entreprise active est-elle du numéro (whatsapp_compte_entites) ?
+    const duNumero = !!marqueEntite((etat.brut.entites || []).find((e) => e.id === etat.entiteId) || null);
+    return wc && conversationDansEntreprise(wc, etat.entiteId, duNumero) && !apporteurConfirme(wc) ? wc : null;
   }
   // Le type du contact de la conversation WhatsApp liée, relu en base : null sans liaison, illisible ou sans type.
   async function typeContactLie() {

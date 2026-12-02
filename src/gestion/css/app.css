@@ -47,6 +47,10 @@
   /* Indicateurs d'attente (pastille, squelette, actualisation) : un cycle, linéaire, gardé quand le mouvement est réduit. */
   --cycle-attente: 1.2s;
   --courbe-attente: linear;
+  /* Squelette d'un écran qui charge (lot Coque, MV-06) : il paraît après --squelette-delai et, affiché, reste au moins --squelette-min.
+     Lus par app.mjs (lireDureesSquelette) : rien ne s'anime avec ces deux valeurs. */
+  --squelette-delai: 150ms;
+  --squelette-min: 400ms;
   /* Calque d'état (MV-07) : survol et appui posent une couche de couleur dont seule l'opacité change. */
   --calque: currentColor;
   --calque-survol: 0.06;
@@ -3753,6 +3757,15 @@ input.paie-gros { font-size: var(--texte-xl); font-weight: 700; font-variant-num
 .paie-annulation { margin: 0 0 var(--espace-4); padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-controle); background: var(--danger-fond); }
 .paie-annulation p { margin: var(--espace-1) 0; }
 .paie-danger { margin-top: var(--espace-5); }
+
+/* ---- Coque (lot du 30.11.2026 : FI-04, FI-16) ------------------------------------------------------------------------------------- */
+/* En-tête de la barre latérale (marque, entreprise, recherche) : la bannière de la page, sans rien changer à la colonne. */
+.menu-tete { flex: none; }
+.menu-ecrans { flex: none; }
+/* Titre de l'écran qui reçoit le focus après un changement d'écran : lu par le lecteur d'écran, jamais entouré (ce n'est pas une commande). */
+#principal .titre-ecran:focus { outline: none; }
+/* Fiduciaire éteinte, rouverte depuis les Réglages (D10) : une note sobre, plus un bandeau d'erreur (FI-16). */
+#principal .fid-inactif { background: var(--surface-2); border: 1px solid var(--bord); color: var(--texte); font-weight: 500; }
 /* Payer les partenaires (migration 236) : section du dossier, détail d'une ligne du dû, fenêtre du paiement. */
 .pp-resume { margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
 .pp-resume.du { font-weight: 600; color: var(--texte); }

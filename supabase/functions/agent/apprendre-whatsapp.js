@@ -27,6 +27,7 @@ import { nomsABloquer } from "./apporteur.js";
 import { CONTACTS_NOMMES } from "./whatsapp-lecture.js";
 import { montantsDe } from "./apprentissages.js";
 import { avecAutomatique } from "../whatsapp/automatique.js";
+import { entitesDuNumero } from "../whatsapp/comptes.js";
 import { lireOption } from "../_socle/options.js";
 
 export const FENETRE_APPRENDRE_MS = 2 * 3600 * 1000;
@@ -170,7 +171,7 @@ async function agentsOuverts(db, conv) {
   if (!option.ok || !option.active) return null;
   const [recep, ents] = await Promise.all([
     db.from("whatsapp_reglages").select("reception_active").eq("organisation_id", conv.organisation_id).maybeSingle(),
-    db.from("entites").select("id").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]),
+    entitesDuNumero(db, conv.organisation_id, "id"),
   ]);
   if (recep.error || ents.error || !recep.data) return null;
   const ids = (ents.data || []).map((e) => e.id);

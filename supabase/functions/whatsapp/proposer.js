@@ -399,10 +399,11 @@ export function promptPreparation({ entreprise, reglages, apprentissages = [], m
 }
 
 // Lot 2 du 20.11.2026 (usage n° 1) : « Préparer une réponse » sur une conversation à trier que le tri n'a pas su attribuer. Avec l'espace
-// unifié, l'agent lit les catalogues de Secret et de Taxi et choisit l'entreprise de chaque service : on part de Secret (puis Taxi), sans
-// ranger la conversation. Sans l'espace unifié : null, Nani choisit l'entreprise d'abord.
-// `allumees` : les slugs dont l'assistant est allumé (une entreprise éteinte n'est jamais choisie).
+// unifié, l'agent lit les catalogues des entreprises du numéro et choisit l'entreprise de chaque service : on part de la première du numéro
+// (dans l'ordre des entreprises), sans ranger la conversation. Sans l'espace unifié : null, Nani choisit l'entreprise d'abord.
+// `slugs` : les entreprises du numéro, dans l'ordre (entitesDuNumero) ; `allumees` : celles dont l'assistant est allumé (une entreprise
+// éteinte n'est jamais choisie).
 export function entrepriseParDefaut({ unifie = false, slugs = [], allumees = null } = {}) {
   if (!unifie) return null;
-  return ["secret", "taxi"].find((s) => slugs.includes(s) && (!allumees || allumees.includes(s))) || null;
+  return (slugs || []).find((s) => !allumees || allumees.includes(s)) || null;
 }

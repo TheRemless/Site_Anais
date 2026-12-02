@@ -4,6 +4,8 @@ import { h, vider } from "../ui.mjs";
 import { vide } from "./commun.mjs";
 import { tr, N_, localeActive } from "../i18n.mjs";
 import { valeurJournal } from "../journal-calc.mjs";
+// Mots de l'outil gardés en base par le journal (type de document, rôle créé avec l'entreprise, portée, droits) : traduits par leur clé (FI-14).
+import { libelleJournal, porteeJournal, droitsJournal } from "../coque-calc.mjs";
 
 const OBJETS = { dossiers: N_("le dossier"), clients: N_("le client"), documents: N_("le document"), paiements: N_("le paiement"), catalogue: N_("l'entrée du catalogue"), reglages: N_("les réglages"), roles: N_("le rôle"), membres: N_("l'accès de"), taches: N_("la tâche"), pieces_jointes: N_("la pièce jointe"), reservations: N_("la réservation"), reservations_nets: N_("le net ou la commission de"), partenaires: N_("le partenaire"), prestations: N_("la prestation"), trajets: N_("le trajet") };
 const VERBES = { insert: N_("a créé"), update: N_("a modifié"), delete: N_("a supprimé") };
@@ -16,7 +18,7 @@ const CHAMPS = { bandeau: N_("le titre"), accepte_le: N_("la date d'acceptation"
 
 // Les valeurs en mots : noms des prestations, partenaires, trajets, clients et personnes, jamais un identifiant brut (contrôle du 17.11.2026, D13).
 const PERSONNES = new Map();
-const valeur = (v, cle) => valeurJournal(cle, v, { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, clients: etat.db.clients, personnes: PERSONNES });
+const valeur = (v, cle) => (cle === "portee" && porteeJournal(v)) || (cle === "permissions" && droitsJournal(v)) || valeurJournal(cle, v, { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, clients: etat.db.clients, personnes: PERSONNES });
 
 function detail(l) {
   const entrees = Object.entries(l.details || {});
@@ -59,7 +61,7 @@ export function vueJournal() {
           "div",
           { class: "journal-ligne" },
           h("time", { datetime: l.created_at }, new Date(l.created_at).toLocaleString(localeActive(), { dateStyle: "short", timeStyle: "short" })),
-          h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, l.libelle ? h("strong", null, ` ${l.libelle}`) : null), detail(l))
+          h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, l.libelle ? h("strong", null, ` ${libelleJournal(l.table_name, l.libelle)}`) : null), detail(l))
         )
       );
       derniere = l.created_at;

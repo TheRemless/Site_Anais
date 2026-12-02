@@ -22,7 +22,8 @@ export function vueTarifs() {
 
   function dessiner() {
     const p = new URLSearchParams({ famille, ...(q.value ? { q: q.value } : {}), ...(partenaire.value ? { partenaire: partenaire.value } : {}) });
-    history.replaceState(null, "", `#/tarifs?${p}`);
+    // L'adresse ne suit les filtres que tant que Tarifs est l'écran demandé : un code arrivé après un autre clic ne la reprend pas (R403-06).
+    if (location.hash.startsWith("#/tarifs")) history.replaceState(null, "", `#/tarifs?${p}`);
     corps.replaceChildren();
     const lignes = etat.db.prestations
       .filter((x) => x.famille === famille && (!partenaire.value || x.partenaire_id === partenaire.value))

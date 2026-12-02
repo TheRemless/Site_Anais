@@ -10,12 +10,17 @@
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { corpsTelnyx } from "../whatsapp-envoi/calc.js";
 import { resultatTelnyx } from "./nuit.js";
+import { expediteurDe } from "./comptes.js";
 
 type APartir = { id: string; message_id: string; telephone: string; numero: string; texte: string };
 
 const absente = (e: { code?: string } | null) => !!e && ["42883", "PGRST202", "42P01", "42703"].includes(String(e.code || ""));
 
-export async function messageDeNuit(db: SupabaseClient, messageId: string) {
+// L'expéditeur est le compte de l'organisation de la conversation (lot L10) : son numéro et son profil de messagerie, jamais ceux d'une
+// autre agence ; le repli d'environnement (`repli`, ./comptes.js) seulement pour l'organisation de repli.
+type Repli = { organisation: string | null; profil: string | null };
+
+export async function messageDeNuit(db: SupabaseClient, messageId: string, organisation: string, repli: Repli) {
   const cle = Deno.env.get("TELNYX_API_KEY");
   if (!cle) return void console.error("message de nuit : TELNYX_API_KEY absente, rien ne part");
   const { data, error } = await db.rpc("whatsapp_reserver_nuit", { p_message: messageId });
@@ -24,10 +29,10 @@ export async function messageDeNuit(db: SupabaseClient, messageId: string) {
     if (absente(error)) return;
     throw new Error(`message de nuit, réservation (reprise dans les 5 minutes) : ${error.message}`);
   }
-  for (const p of (data || []) as APartir[]) await envoyer(db, p, cle);
+  for (const p of (data || []) as APartir[]) await envoyer(db, p, cle, organisation, repli);
 }
 
-export async function reprendreNuit(db: SupabaseClient, organisation: string) {
+export async function reprendreNuit(db: SupabaseClient, organisation: string, repli: Repli) {
   const cle = Deno.env.get("TELNYX_API_KEY");
   if (!cle) {
     console.error("message de nuit : TELNYX_API_KEY absente, reprise sans effet");
@@ -39,17 +44,24 @@ export async function reprendreNuit(db: SupabaseClient, organisation: string) {
     throw new Error(`message de nuit, reprise : ${error.message}`);
   }
   const lignes = (data || []) as APartir[];
-  for (const p of lignes) await envoyer(db, p, cle);
+  for (const p of lignes) await envoyer(db, p, cle, organisation, repli);
   return lignes.length;
 }
 
-async function envoyer(db: SupabaseClient, p: APartir, cle: string) {
+async function envoyer(db: SupabaseClient, p: APartir, cle: string, organisation: string, repli: Repli) {
   let lu;
+  const de = await expediteurDe(db, organisation, repli).catch(() => ({ ok: false, erreur: "base" }));
+  // Sans expéditeur sûr (numéro ou profil de cette organisation inconnus) : refus sûr noté, rien ne part ; la reprise retente.
+  if (!de.ok) {
+    const { error } = await db.rpc("whatsapp_nuit_resultat", { p_id: p.id, p_resultat: "echec", p_telnyx_id: null, p_erreur: `expediteur:${(de as { erreur?: string }).erreur || "inconnu"}` });
+    if (error) console.error("message de nuit : résultat non noté", error.message);
+    return;
+  }
   try {
     const rep = await fetch("https://api.telnyx.com/v2/messages/whatsapp", {
       method: "POST",
       headers: { Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
-      body: JSON.stringify(corpsTelnyx({ de: p.numero, vers: p.telephone, texte: p.texte, profil: Deno.env.get("TELNYX_MESSAGING_PROFILE_ID"), webhook: `${Deno.env.get("SUPABASE_URL")}/functions/v1/whatsapp` })),
+      body: JSON.stringify(corpsTelnyx({ de: (de as { numero: string }).numero, vers: p.telephone, texte: p.texte, profil: (de as { profil: string | null }).profil || undefined, webhook: `${Deno.env.get("SUPABASE_URL")}/functions/v1/whatsapp` })),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });

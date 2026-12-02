@@ -300,7 +300,8 @@ test("routeur : naviguer et actualiser seulement si l'écran monté les définit
   assert.match(aff, /pris = monte\.naviguer\(hash\) === true;/);
   assert.match(aff, /if \(pris\) \{\n      \/\/ [^\n]+\n      \+\+rendu;\n      return void finirAffichage\(principal, monte, cleRoute, hash\);/);
   // Rendu complet inchangé pour tous : squelette, remplacement, route notée, puis la même fin d'affichage qu'avant.
-  assert.match(aff, /const attente = hash !== derniereVue \? setTimeout\(\(\) => moi === rendu && principal\.replaceChildren\(squelette\(4\)\), 150\) : null;/);
+  // Squelette temporisé par les jetons (lot Coque, MV-06) : même condition, même garde de rendu, durées lues dans la feuille.
+  assert.match(aff, /const attente = hash !== derniereVue \? setTimeout\(\(\) => moi === rendu && \(principal\.replaceChildren\(squelette\(4\)\), \(montreA = performance\.now\(\)\)\), delai\) : null;/);
   assert.match(aff, /  principal\.replaceChildren\(noeud\);\n[^\n]+\n  if \(noeud\.dataset\) noeud\.dataset\.route = cleRoute;/);
   const fin = app.slice(app.indexOf("function finirAffichage("), app.indexOf("// Badges du menu"));
   for (const x of ["nouvelEcran();", "document.title =", "restaurerDefilement(hash);", 'if (typeof noeud.apresInsertion === "function") noeud.apresInsertion();', "indicesDefilement(principal);", "derniereVue = hash;", "majBadges();"]) assert.ok(fin.includes(x), x);
@@ -441,7 +442,8 @@ test("répondre de n'importe où : ouvrir une conversation ne change plus d'entr
   assert.match(vue, /const ici = commun \|\| !c\.entite_id \|\| boiteDe\(c\.entite_id\);/);
   assert.match(vue, /const voucherDe = dossier && boiteDe\(dossier\.entite_id\) \? dossier : null;/);
   assert.match(vue, /if \(d\) passerDans\(d\.entite_id\);\n  const x = courseDuDossier\(dossierId\);/, "le voucher se fait dans l'entreprise du dossier");
-  assert.match(vue, /const peutNoter = !!dossier && droits\.includes\("paiements\.ecrire"\) && droits\.includes\("finances\.voir"\) && marqueEntite\(entite\(c\.entite_id\)\) !== "taxi";/);
+  // Lot L10 : le métier de l'entreprise (réglage « fonctionnement », estTaxi), plus son slug.
+  assert.match(vue, /const peutNoter = !!dossier && droits\.includes\("paiements\.ecrire"\) && droits\.includes\("finances\.voir"\) && !estTaxi\(reglagesDe\(c\.entite_id\)\);/);
   // Le reste à payer d'un dossier de l'autre entreprise, avec les droits de cette entreprise.
   assert.match(vue, /const r = dossier \? resumeDossierDans\(dossier\.id\) : null;/);
   const etatSrc = source("src/gestion/js/etat.mjs");

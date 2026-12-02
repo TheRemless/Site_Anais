@@ -38,6 +38,8 @@ export const PARENTS = {
   "public.rappels_depart_envois": ["dossier_id", "public.dossiers", "id"],
   "public.rappels_h1_envois": ["reservation_id", "public.reservations", "id"],
   "public.whatsapp_messages": ["conversation_id", "public.whatsapp_conversations", "id"],
+  // Entreprises servies par le numéro (migration 233) : suivent leur compte WhatsApp.
+  "public.whatsapp_compte_entites": ["compte_id", "public.whatsapp_comptes", "id"],
   // entite_id vide tant que la conversation est à trier : la conversation fait foi.
   "public.whatsapp_propositions": ["conversation_id", "public.whatsapp_conversations", "id"],
 };
@@ -58,6 +60,7 @@ export const PLATEFORME = {
   "public.demandes_essai": "demandes d'essai de prospects (migration 194), à l'éditeur seul, jamais à un client",
   "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
   "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
+  "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 233",
 };
 
 // Tables de la plateforme dont certaines lignes sont à un client : leur clé commence par son identifiant (« <uuid>:… », migration 156).
@@ -124,7 +127,9 @@ export function filtres(colonnes, organisation) {
     const parts = [];
     if (a.has("organisation_id")) parts.push(`organisation_id = ${org}`);
     if (a.has("entite_id")) parts.push(`entite_id in ${entites}`);
-    const entiteVide = !a.has("organisation_id") && (colonnes[nom] || []).some((c) => c.colonne === "entite_id" && c.vide_permis);
+    // Lot L9 (migration 231) : assistant_journal a reçu organisation_id ; ses lignes sans entreprise restent aussi rattachées à la personne
+    // (une ligne posée avant la migration ou sans le déclencheur n'a pas d'organisation).
+    const entiteVide = (!a.has("organisation_id") || !!SANS_ENTREPRISE[nom]) && (colonnes[nom] || []).some((c) => c.colonne === "entite_id" && c.vide_permis);
     if (entiteVide) {
       if (!SANS_ENTREPRISE[nom]) return "";
       parts.push(SANS_ENTREPRISE[nom](comptes));
@@ -244,7 +249,8 @@ export function comparerExports(origine, restauree) {
 
 // Copie lisible à remettre au client : sans les comptes de connexion (mots de passe hachés), les clés de notification de ses appareils,
 // le coût et le modèle de l'IA, ni les événements bruts du fournisseur WhatsApp (ses messages sont dans whatsapp_messages).
-export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements"];
+// Lot L9 (migration 231) : les réservations du quota IA, éphémères (dix minutes au plus), ne sont jamais remises non plus.
+export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations"];
 export function copiePourLeClient(export_) {
   const garder = ([nom]) => !TABLES_JAMAIS_REMISES.includes(nom);
   const { date, organisation, fichiers, fichiers_absents_du_stockage } = export_.manifest;

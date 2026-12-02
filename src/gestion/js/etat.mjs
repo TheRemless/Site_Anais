@@ -23,6 +23,8 @@ import { entreprisesVoucher } from "./voucher-rapide-calc.mjs";
 import { entreprisesConfirmation } from "./confirmation-calc.mjs";
 import { clientsDeLEntreprise, clientsPartages as partagesCalc, clientsProposes as proposesCalc, clientEtranger as etrangerCalc, sigleEntreprise } from "./partage-clients-calc.mjs";
 import { partageClientsPermisUnifie, partageReciproque, marqueUnifiee } from "./espace-unifie-calc.mjs";
+import { brancherNumero } from "./whatsapp-calc.mjs";
+import { entreprisesDuNumero } from "./whatsapp-comptes-calc.mjs";
 
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const CLE_ENTITE = "gestion-zwald-entite";
@@ -334,6 +336,19 @@ export const optionsOrganisation = () => {
   const o = organisation();
   return o && Array.isArray(o.options) ? o.options : [];
 };
+
+// Entreprises du numéro WhatsApp (lot L10) : calculées une fois par état chargé, lues par l'écran WhatsApp et le menu.
+let numeroCalcule = { entites: null, liens: null, liste: [] };
+brancherNumero(() => {
+  const b = etat.brut;
+  if (!b) return [];
+  // R400-10 : liste illisible (null) : la liste précédente reste, la boîte ne disparaît pas sur une panne passagère.
+  if (b.whatsapp_compte_entites === null) return numeroCalcule.liste;
+  if (numeroCalcule.entites !== b.entites || numeroCalcule.liens !== b.whatsapp_compte_entites) {
+    numeroCalcule = { entites: b.entites, liens: b.whatsapp_compte_entites, liste: entreprisesDuNumero(b.entites || [], b.whatsapp_compte_entites || []) };
+  }
+  return numeroCalcule.liste;
+});
 export const optionPrise = (cle) => optionDans(cle, optionsOrganisation());
 reglerOptionAssistant(() => optionPrise("assistant"));
 const contexteModules = () => ({ reglages: etat.db && etat.db.reglages, publieSite: (entiteActive() || {}).publie_site, options: optionsOrganisation() });
@@ -583,13 +598,23 @@ export const enregistrerReglages = (...a) => ecrire(() => enregistrerReglagesBru
 
 // Administration (administrateur général seulement, la base le refuse aux autres)
 // `modele` : un modèle métier (modeles-metier.mjs) qui donne la façon de travailler et des textes neutres. Sans modèle : réglages vides, comme avant.
-export async function creerEntite(nom, slug, { modele = null, devise = "" } = {}) {
-  const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
-  const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
+export async function creerEntite(nom, slug, { modele = null, devise = "", cle = null } = {}) {
   // Lot L7 : les textes de départ dans la langue de l'organisation (français ou anglais).
   const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
   const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
+  // Migration 230 : un seul geste en base, dans une transaction, idempotent par sa clé (double clic, renvoi après coupure). Sans la
+  // fonction (migration pas encore appliquée), l'ancien chemin ligne par ligne ci-dessous.
+  if (etat.store.creerEntreprise) {
+    const roles = ROLES_SYSTEME.map((r) => ({ nom: r.nom, description: r.description, portee: r.portee, permissions: [...r.permissions], tous_droits: !!r.tous_droits }));
+    const id = await etat.store.creerEntreprise({ nom, slug, reglages: base, roles, catalogue: (depart && depart.catalogue) || [], cle });
+    if (id) {
+      await recharger();
+      return etat.brut.entites.find((x) => x.id === id) || { id, nom, slug };
+    }
+  }
+  const ordre = Math.max(0, ...etat.brut.entites.map((e) => e.ordre || 0)) + 1;
+  const e = await etat.store.inserer("entites", { nom, slug, actif: true, ordre });
   await etat.store.enregistrerReglages(e.id, base);
   // `tous_droits` (migration 38) n'est écrit que si la base a déjà la colonne : avant la migration, l'insertion échouerait.
   // Sans aucun rôle chargé (première entreprise d'un nouveau client), la base a forcément la colonne : les organisations (migration 42) viennent après.

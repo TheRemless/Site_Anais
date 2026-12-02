@@ -9,13 +9,14 @@
 // Les droits se vérifient avec la session (banque_peut, les mêmes fonctions que les tables). Les écritures passent par la clé de service,
 // après ces vérifications : le navigateur n'envoie jamais un montant, seulement le fichier. Les contrôles sont faits par le code (releve.js).
 // Le journal de l'assistant note chaque appel à Claude (jetons, coût), jamais son contenu. Rien du relevé n'est journalisé.
-// Quota : le plafond du mois de l'assistant vaut ici aussi (assistant_budget, assistant_cout_depuis). Point de jonction avec le lot L9
-// (quota par organisation, _socle/quota.js, pas encore intégré) : quand il arrive, reserverQuota(admin, { org, famille: "banque", userId })
-// remplace controlerBudget() ci-dessous, avec une famille « banque » ajoutée à FAMILLES.
+// Quota (lot L9, migration 231) : l'IA de la Banque puise dans le quota IA de l'organisation, comme l'Assistant. controlerBudget() garde
+// la limite d'appels par personne et par jour, puis réserve la place de l'appel (reserverQuota, famille « banque », option « banque ») ;
+// la ligne du journal écrite après l'appel rend la réservation.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { lireContexteEntite, jourLocal } from "../_socle/contexte.js";
-import { debutMois, plafondRetenu, reprise } from "../assistant/budget.js";
+import { debutMois } from "../assistant/budget.js";
+import { depasseLimiteDuJour, libererQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
 import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
@@ -128,14 +129,21 @@ Deno.serve(async (req) => {
   }
   const anthropicCle = Deno.env.get("ANTHROPIC_API_KEY");
 
-  // Le plafond du mois de l'assistant (tous usages de l'IA), et une limite d'appels par personne et par jour.
+  // La limite d'appels par personne et par jour (banque_budget, migration 205), puis le quota IA de l'organisation (lot L9) : la place
+  // n'est réservée qu'une fois la limite du jour passée, pour qu'un refus ne laisse aucune réservation.
   async function controlerBudget(): Promise<Response | null> {
     const lu = await admin.rpc("banque_budget", { p_user: userId, p_debut: debutMois() });
     if (lu.error) return json({ erreur: "base" }, 500);
-    const { plafond } = plafondRetenu(lu.data && lu.data.plafond !== null ? { plafond_mois_usd: lu.data.plafond } : null, undefined);
-    const cout = Number(lu.data && lu.data.cout_mois) || 0;
-    if (cout >= plafond) return json({ erreur: "plafond_du_mois", plafond, depense: Math.round(cout * 100) / 100, reprise: reprise() }, 429);
     if ((Number(lu.data && lu.data.appels_jour) || 0) >= LIMITE_JOUR) return json({ erreur: "limite_jour", limite: LIMITE_JOUR }, 429);
+    const place = await reserverQuota(admin, { org: compte.organisation_id, famille: "banque", userId });
+    if (!place.ok) {
+      const refus = refusQuota(place);
+      return json(refus.corps, refus.statut);
+    }
+    if (depasseLimiteDuJour(place, lu.data && lu.data.appels_jour, LIMITE_JOUR)) {
+      await libererQuota(admin, place.reservation);
+      return json({ erreur: "limite_jour", limite: LIMITE_JOUR }, 429);
+    }
     return null;
   }
 

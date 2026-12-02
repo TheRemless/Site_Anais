@@ -6,6 +6,8 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-voucher.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,7 +31,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 for (const f of migrations) await db.exec(lire(f));
 ok(migrations.includes("migration-73-whatsapp-voucher.sql"), "la migration 73 passe avec les autres, sur une base vide");
 
@@ -58,7 +60,10 @@ await membre("ztp", ent.ztp, "Administrateur");
 const bucket = () => un("select id, public, file_size_limit from storage.buckets where id = 'whatsapp-sortant'");
 let b = await bucket();
 ok(b && b.public === false, "le bucket whatsapp-sortant existe et il est privé");
-ok(b && Number(b.file_size_limit) === 5242880, "5 Mo par fichier au plus (limite de Meta)");
+// Migration 137 : le bucket accepte 16 Mo (pièces jointes) ; la limite de 5 Mo des images (Meta) est tenue par whatsapp-envoi.
+const { IMAGE_MAX_OCTETS } = await import(pathToFileURL(path.resolve(W, "../../supabase/functions/whatsapp-envoi/calc.js")).href);
+ok(b && Number(b.file_size_limit) === 16777216, "16 Mo par fichier au plus dans le bucket (migration 137, pièces jointes)");
+ok(IMAGE_MAX_OCTETS === 5242880 && Number(b.file_size_limit) >= IMAGE_MAX_OCTETS, "5 Mo par image au plus (limite de Meta), tenu par whatsapp-envoi (IMAGE_MAX_OCTETS)");
 const politiques = async () => (await db.query("select policyname, cmd from pg_policies where schemaname = 'storage' and tablename = 'objects' and (coalesce(qual, '') like '%whatsapp-sortant%' or coalesce(with_check, '') like '%whatsapp-sortant%')")).rows;
 ok((await politiques()).length === 0, "aucune politique ne cite le bucket : rien depuis l'outil");
 
@@ -88,7 +93,10 @@ ok((await essaie(u.mook, "select name from storage.objects where bucket_id = 'wh
 await db.exec(lire("migration-73-whatsapp-voucher.sql"));
 await db.exec(lire("migration-73-whatsapp-voucher.sql"));
 b = await bucket();
-ok(b.public === false && Number(b.file_size_limit) === 5242880, "la migration se rejoue : le bucket redevient privé, 5 Mo");
+ok(b.public === false && Number(b.file_size_limit) === 5242880, "la migration 73 se rejoue seule : le bucket redevient privé, à sa limite de 5 Mo");
+// Rejouée seule après la 137, la 73 ramènerait le bucket à 5 Mo : la 137 se rejoue derrière elle (ordre de la base).
+await db.exec(lire("migration-137-whatsapp-pieces.sql"));
+ok(Number((await bucket()).file_size_limit) === 16777216, "… puis la 137 : 16 Mo de nouveau");
 ok((await politiques()).length === 0, "la migration se rejoue : la politique ajoutée à la main est retirée");
 ok((await essaie(u.mook, "select name from storage.objects where bucket_id = 'whatsapp-sortant'")).rows.length === 0, "… et Mook ne lit plus rien");
 ok(!!(await un("select 1 x from pg_policies where schemaname = 'storage' and policyname = 'lire les médias WhatsApp'")), "les politiques des autres buckets restent (médias reçus)");

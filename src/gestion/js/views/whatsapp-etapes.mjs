@@ -7,7 +7,7 @@ import { etat, modifier } from "../etat.mjs";
 import { h, toast, modal } from "../ui.mjs";
 import { tr, N_ } from "../i18n.mjs";
 import { aujourdhui } from "../calc.mjs";
-import { marqueEntite } from "../whatsapp-calc.mjs";
+import { marqueEntite, libelleDeCle, nomDeCle, clesDuNumero } from "../whatsapp-calc.mjs";
 import { ETAPES, libelleEtape, etapesConversation, conversationClient, aEtape, patchEtapeManuelle } from "../whatsapp-etapes-calc.mjs";
 
 const entiteDe = (id) => ((etat.brut && etat.brut.entites) || []).find((e) => e.id === id) || null;
@@ -43,12 +43,13 @@ export function filtresEtapes(conversations, choisi) {
 }
 export const estFiltreEtape = (f) => typeof f === "string" && f.startsWith(PREFIXE);
 export const filtrerParEtape = (liste, f) => liste.filter((c) => aEtape(etapesDe(c), f.slice(PREFIXE.length)));
-// Secret ou Taxi : la conversation rangée là, ou un client qui a une étape chez elle.
+// Une entreprise du numéro : la conversation rangée là, ou un client qui a une étape chez elle.
 export const dansEntreprise = (c, marque) => (c.entite_id && marqueDe(c.entite_id) === marque) || etapesDe(c).some((e) => e.entreprise === marque);
 // « À trier » disparaît pour les clients : seuls les contacts qui ne sont pas des clients restent à trier.
 export const aTrierNonClient = (c) => !c.entite_id && !conversationClient(c);
 
-const nomCourt = (cle) => (cle === "secret" ? "Secret" : cle === "taxi" ? "Taxi" : "");
+// Lot L10 : le nom court de l'entreprise, seulement si le numéro en sert plusieurs (décision de Jérémy du 01.12.2026).
+const nomCourt = (cle) => libelleDeCle(cle);
 function pastille(e) {
   const nom = nomCourt(e.entreprise);
   return h(
@@ -117,7 +118,7 @@ function choisirEtape(c, etapes, rafraichir) {
       h(
         "div",
         { class: "barre-modal wa-choix-entreprise", role: "group", "aria-label": tr("Entreprise") },
-        ["secret", "taxi", "aucune"].map((k) => h("button", { type: "button", class: k === cle ? "principal petit" : "secondaire petit", "aria-pressed": k === cle ? "true" : "false", onclick: () => ((cle = k), dessiner()) }, k === "aucune" ? tr("Sans entreprise") : nomCourt(k)))
+        [...clesDuNumero(), "aucune"].map((k) => h("button", { type: "button", class: k === cle ? "principal petit" : "secondaire petit", "aria-pressed": k === cle ? "true" : "false", onclick: () => ((cle = k), dessiner()) }, k === "aucune" ? tr("Sans entreprise") : nomDeCle(k)))
       ),
       h(
         "div",
