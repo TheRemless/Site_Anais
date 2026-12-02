@@ -105,15 +105,17 @@ test("14. la conversation liée n'est relue que dans l'entreprise de l'Assistant
   const { conversationDansEntreprise } = await import("../supabase/functions/agent/whatsapp.js");
   const A = "00000000-0000-4000-8000-00000000000a";
   const B = "00000000-0000-4000-8000-00000000000b";
-  assert.equal(conversationDansEntreprise({ entite_id: A }, A, "agence"), true);
-  assert.equal(conversationDansEntreprise({ entite_id: B }, A, "secret"), false);
-  assert.equal(conversationDansEntreprise({ entite_id: null }, A, "taxi"), true);
-  assert.equal(conversationDansEntreprise({ entite_id: null }, A, "agence"), false);
-  assert.equal(conversationDansEntreprise(null, A, "secret"), false);
+  // Lot L10 : le troisième argument dit si l'entreprise de l'Assistant est du numéro (whatsapp_compte_entites).
+  assert.equal(conversationDansEntreprise({ entite_id: A }, A, false), true);
+  assert.equal(conversationDansEntreprise({ entite_id: B }, A, true), false);
+  assert.equal(conversationDansEntreprise({ entite_id: null }, A, true), true);
+  assert.equal(conversationDansEntreprise({ entite_id: null }, A, false), false);
+  assert.equal(conversationDansEntreprise({ entite_id: null }, A, "taxi"), false, "un slug n'ouvre plus rien");
+  assert.equal(conversationDansEntreprise(null, A, true), false);
   const index = fs.readFileSync(new URL("../supabase/functions/agent/index.ts", import.meta.url), "utf8");
   const liee = index.slice(index.indexOf("const lieeId = c.data.whatsapp_conversation_id;"), index.indexOf("} else {", index.indexOf("const lieeId = c.data.whatsapp_conversation_id;")));
-  // Le slug de l'entreprise déjà lu en tête de la fonction, pas une requête de plus par message.
-  assert.match(liee, /conversationDansEntreprise\(w\.data, entiteId, ent\.data\?\.slug \|\| ""\)/);
+  // L'entreprise du numéro déjà lue en tête de la fonction (lot L10, duNumeroActif), pas une requête de plus par message.
+  assert.match(liee, /conversationDansEntreprise\(w\.data, entiteId, duNumeroActif\)/);
   assert.match(liee, /if \(!w\.error && w\.data && !dansEntreprise\) conversationAutreEntreprise = cartesRefuseesAutreEntreprise\(/);
   assert.match(liee, /if \(!w\.error\) waLue = w\.data \|\| null;/, "relue pour retirer un contact personnel (revue 299)");
   assert.match(liee, /dansEntreprise && !peutLiee\.error && peutLiee\.data === true\) waLiee = w\.data;/);

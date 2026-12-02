@@ -6,9 +6,12 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, dossiersAnnules, appliquerLignes, enregistrerLie } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, appliquerLignes, modifier, reglagesDe } from "../etat.mjs";
 import { NATURES, naturesDuSens, NOM_CIBLE, ETATS_JUSTIF, justificatif, comptesJustif, parJour } from "../banque-justif.mjs";
-import { MOTIFS_CORRECTION, correctionCommission, luCorrection } from "../encaisser-calc.mjs";
+import { MOTIFS_CORRECTION, luCorrection } from "../encaisser-calc.mjs";
+import { planCorrection } from "../banque-correction.mjs";
+import { MOYENS_DEFAUT } from "../defauts.mjs";
+import { nomMoyen } from "../reglages-calc.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
@@ -48,6 +51,8 @@ const REFUS_CORRECTION_BANQUE = {
   motif: N_("Choisissez un motif."),
   note: N_("Une note est demandée pour le motif « Autre » (200 signes au plus)."),
   reglee: N_("Ce service est déjà soldé : corrigez-le depuis À encaisser."),
+  change: N_("Cette commission vient de changer ailleurs : rechargez l'écran et recommencez."),
+  droits: N_("Vos droits ne permettent pas ce geste."),
   autre: N_("La correction n'a pas pu être faite."),
 };
 const erreurTexte = (code) => (ERREURS[code] ? tr(ERREURS[code]) : String(code || "").startsWith("pdf_") ? tr("Le PDF n'a pas pu être lu : réessayez ou utilisez l'export Excel.") : tr("Le serveur a refusé la demande ({code}).", { code }));
@@ -73,6 +78,7 @@ export const REFUS_BASE = [
   N_("Question introuvable"),
   N_("Question déjà répondue ou close"),
   N_("Réponse vide ou trop longue"),
+  N_("Un remboursement client vise un remboursement noté dans le dossier"),
 ];
 
 // Le montant d'une fiche que vise une proposition, comme la base le compte (banque_valider_ligne, migration 206) ; null si l'écran ne
@@ -81,7 +87,7 @@ const nombre = (x) => (x === null || x === undefined || x === "" ? null : Number
 function montantFiche(cible, id, depenses) {
   const b = etat.brut || {};
   const trouver = (t) => (b[t] || []).find((x) => x.id === id);
-  if (cible === "paiement") return nombre((trouver("paiements") || {}).montant);
+  if (cible === "paiement" || cible === "rembourse_client") return nombre((trouver("paiements") || {}).montant);
   if (cible === "net") {
     const n = trouver("reservations_nets") || {};
     return nombre(n.net_paye) ?? nombre(n.net_prevu);
@@ -93,6 +99,10 @@ function montantFiche(cible, id, depenses) {
   if (cible === "depense") return nombre(((depenses || []).find((x) => x.id === id) || {}).montant);
   return null;
 }
+
+// Un singulier écrit sans nombre (« le mouvement restant ») : pluriel() y collerait « 1 » devant (défaut vu le 02.12.2026 :
+// « 1 Ask the AI about the remaining transaction »).
+const unOuPlusieurs = (n, un, plusieurs) => (n === 1 ? tr(un) : tr(plusieurs, { n }));
 
 const fichierEnBase64 = (f) =>
   new Promise((ok, ko) => {
@@ -150,6 +160,11 @@ export async function vueBanque() {
   }
   const devise = () => (compte() || {}).devise || "";
   const argent = (n) => formatMontant(n, devise());
+  // La devise d'une entreprise (réglages complétés, comme le reste de Gestion). Une proposition (IA, règle) dont la fiche est dans une autre
+  // devise que le compte ne se valide pas : la base compare les montants sans conversion (relecture de la PR 429).
+  const deviseEntite = (id) => (id ? String((reglagesDe(id) || {}).devise || "") : "");
+  const propositionAutreDevise = (p) => !!devise() && p.parts.some((r) => ["paiement", "commission", "net"].includes(r.cible) && r.cible_entite_id && deviseEntite(r.cible_entite_id).toUpperCase() !== devise().toUpperCase());
+  const sansAutreDevise = (parMvt) => new Map([...parMvt].map(([id, lots]) => [id, lots.filter((p) => !propositionAutreDevise(p))]));
   const enCentiemes = (c) => argent(c / 100);
 
   const adresse = () => adresseBanque(ecran);
@@ -157,6 +172,8 @@ export async function vueBanque() {
   // Compte pris par défaut (adresse sans compte, ou compte disparu) : l'adresse le dit aussitôt.
   if (ecran.compteId && params.get("compte") !== ecran.compteId && location.hash.startsWith("#/banque")) changerAdresse();
   const lisible = (texte) => datesLisibles(texte, formatDate);
+  // Ce que la base et la fonction savent déjà faire (banqueMois) : l'écran ne montre aucun geste sans effet.
+  const capacite = (cle) => !!((ecran.d && ecran.d.capacites) || {})[cle];
   // Ce qui reste à rapprocher des fiches visées par les propositions du mois (restesFiches), recalculé à chaque rendu des mouvements.
   let restes = new Map();
 
@@ -240,7 +257,8 @@ export async function vueBanque() {
         const actifs = ecran.d.mouvements.filter((m) => m.statut !== "ignore").length || 1;
         const expliques = n.rapproche + n.ignore;
         const justifies = j.justifie + j.releve;
-        const pret = n.propose + n.a_expliquer === 0 && j.sans === 0;
+        const justifs = capacite("justificatifs");
+        const pret = n.propose + n.a_expliquer === 0 && (!justifs || j.sans === 0);
         // Chaque segment a sa légende : « proposé, à relire » ne se confond pas avec « expliqué » (retour de la coordination).
         const jauge = (libelle, valeur, totalJ, segments, action) => h("div", { class: "banque-jauge" },
           h("span", { class: "banque-jauge-libelle" }, libelle),
@@ -249,11 +267,11 @@ export async function vueBanque() {
           h("p", { class: "banque-legende" }, segments.filter(([, k]) => k).map(([classe, k, nom]) => h("span", { class: `point ${classe}` }, `${k} ${nom}`)), action));
         return h("div", { class: "banque-avancement" },
           h("div", { class: "banque-cloture-tete" },
-            h("span", { class: `banque-etat-cloture ${pret ? "pret" : "ouvert"}` }, pret ? tr("Prêt pour la clôture") : tr("Mois ouvert")),
+            h("span", { class: `banque-etat-cloture ${pret ? "pret" : "ouvert"}` }, !pret ? tr("Mois ouvert") : justifs ? tr("Prêt pour la clôture") : tr("Tout est expliqué")),
             h("button", { type: "button", class: "lien banque-controles-lien", onclick: () => fenetreControles(imp) }, ok ? (alertes ? pluriel(alertes, N_("Contrôles passés, {n} alerte"), N_("Contrôles passés, {n} alertes")) : tr("Tous les contrôles sont passés")) : tr("Un contrôle a échoué"))),
           jauge(tr("Expliqués"), expliques, total, [["rapproche", expliques, tr("expliqués")], ["propose", n.propose, tr("proposés, à relire")], ["a_expliquer", n.a_expliquer, tr("à expliquer")]],
             n.propose + n.a_expliquer ? h("button", { type: "button", class: "lien", onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "a_traiter"), changerAdresse(), rendre()) }, tr("Traiter")) : null),
-          jauge(tr("Justifiés"), justifies, actifs, [["rapproche", justifies, tr("justifiés")], ["a_expliquer", j.sans, tr("sans justificatif")]],
+          !justifs ? null : jauge(tr("Justifiés"), justifies, actifs, [["rapproche", justifies, tr("justifiés")], ["a_expliquer", j.sans, tr("sans justificatif")]],
             j.sans ? h("button", { type: "button", class: `lien banque-sans-justif manque`, onclick: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "sans_justif"), changerAdresse(), rendre()) }, tr("Voir")) : null));
       })()
     );
@@ -275,7 +293,7 @@ export async function vueBanque() {
   function ongletMouvements() {
     const parMvt = propositionsParMouvement(ecran.d.rapprochements);
     const valides = validesParMouvement(ecran.d.rapprochements);
-    restes = restesFiches(ecran.d.rapprochements, (cible, id) => montantFiche(cible, id, ecran.d.depenses));
+    restes = restesFiches([...ecran.d.rapprochements, ...(ecran.d.autresParts || [])], (cible, id) => montantFiche(cible, id, ecran.d.depenses));
     const n = compteParStatut(ecran.d.mouvements);
     const nj = comptesJustif(ecran.d.mouvements, justifDe);
     const filtre = ["a_traiter", "sans_justif"].includes(ecran.filtre) ? "tous" : ecran.filtre;
@@ -284,7 +302,7 @@ export async function vueBanque() {
       valeur: ecran.filtre,
       options: [
         { valeur: "a_traiter", libelle: tr("À traiter"), nombre: n.propose + n.a_expliquer },
-        { valeur: "sans_justif", libelle: tr("Sans justificatif"), nombre: nj.sans },
+        ...(capacite("justificatifs") ? [{ valeur: "sans_justif", libelle: tr("Sans justificatif"), nombre: nj.sans }] : []),
         { valeur: "tous", libelle: tr("Tous"), nombre: ecran.d.mouvements.length },
         { valeur: "entrees", libelle: tr("Entrées") },
         { valeur: "sorties", libelle: tr("Sorties") },
@@ -323,8 +341,8 @@ export async function vueBanque() {
     // Les gestes de lot sans sélection (propositions sûres, propositions de l'IA à cocher), dans la rangée des filtres.
     function gestesLot(liste) {
       if (!ecrit || ecran.choisis.size) return [];
-      const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))), 80, restes);
-      const ia = lotsIaAffiches(parMvt, liste, restes);
+      const surs = lotsSurs(new Map([...sansAutreDevise(parMvt)].filter(([id]) => liste.some((m) => m.id === id && !m.masque))), 80, restes);
+      const ia = lotsIaAffiches(sansAutreDevise(parMvt), liste, restes);
       return [
         surs.length ? h("button", { type: "button", class: "secondaire", title: tr("Confiance de 80 % ou plus. Les autres se valident une à une."), onclick: () => valider(surs) }, icone("coche"), tr("Valider les sûres ({n})", { n: surs.length })) : null,
         ia.length ? h("button", { type: "button", class: "secondaire", title: tr("Coche seulement : relisez, décochez ce qui ne va pas, puis validez."), onclick: () => (ia.forEach((lot) => ecran.choisis.add(lot)), rendre()) }, icone("etincelle"), tr("Cocher les propositions de l'IA ({n})", { n: ia.length })) : null,
@@ -346,7 +364,7 @@ export async function vueBanque() {
     // L'IA ne reçoit pas les lignes masquées.
     const pourIa = ecran.d.mouvements.filter((m) => m.statut === "a_expliquer" && !m.masque).length;
     const relancer = ecrit && (pourIa > 0)
-      ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), pluriel(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
+      ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), unOuPlusieurs(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
       : null;
     return h("div", { class: "banque-mouvements" }, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, h("div", { class: "banque-gestes" }, relancer, zoneGestes)), zoneLot, zone);
   }
@@ -392,12 +410,12 @@ export async function vueBanque() {
     const actions = epuise ? h("span", { class: "banque-ligne-actions banque-epuise-court" }, icone("alerte", 14), tr("Fiche déjà réglée")) : null;
     return h(
       "article",
-      { class: `banque-ligne ${m.statut}`, role: "listitem", tabindex: 0, "data-id": m.id, "aria-current": ecran.ouvert === m.id ? "true" : null, onclick: () => ouvrir(m.id), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && ouvrir(m.id) },
+      { class: `banque-ligne ${m.statut}${capacite("justificatifs") ? "" : " sans-colonne-justif"}`, role: "listitem", tabindex: 0, "data-id": m.id, "aria-current": ecran.ouvert === m.id ? "true" : null, onclick: () => ouvrir(m.id), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && ouvrir(m.id) },
       selection,
       h("span", { class: "banque-ligne-heure" }, m.heure || ""),
       h("span", { class: "banque-ligne-qui" }, h("span", { class: "banque-mvt-qui" }, qui), h("span", { class: "banque-mvt-desc" }, m.masque ? tr(DETAIL_SALAIRE) : parent ? tr("Frais du virement de {heure}", { heure: parent.heure }) : `${m.code} · ${masquerNumeros(m.description)}`)),
       natureDe(m, propositions, valides),
-      celluleJustif(m),
+      capacite("justificatifs") ? celluleJustif(m) : null,
       h("span", { class: `banque-mvt-montant ${entree ? "entree" : "sortie"}` }, `${entree ? "+" : "−"} ${argent(Math.abs(m.montant))}`),
       h("span", { class: `banque-statut ${m.statut}` }, tr(STATUTS_MOUVEMENT[m.statut])),
       actions
@@ -455,7 +473,8 @@ export async function vueBanque() {
     const agit = ecrit && !m.masque;
     // La fiche visée est déjà rapprochée pour tout son montant (défaut du 02.12.2026) : ni coche ni « Valider », la proposition le dit.
     const epuise = lotEpuise(p, restes);
-    const coche = agit && !epuise ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
+    const autreDev = propositionAutreDevise(p);
+    const coche = agit && !epuise && !autreDev ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
       // Une seule proposition cochée par mouvement : deux lots du même mouvement dépasseraient son montant.
       if (e.target.checked) {
         for (const autre of propositionsParMouvement(ecran.d.rapprochements).get(m.id) || []) ecran.choisis.delete(autre.lot);
@@ -470,9 +489,10 @@ export async function vueBanque() {
       h("ul", null, p.parts.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       p.raison ? h("p", { class: "banque-raison" }, lisible(p.raison)) : null,
       epuise ? h("p", { class: "banque-epuise", role: "note" }, icone("alerte", 16), tr("Fiche déjà rapprochée pour tout son montant : refusez cette proposition, puis expliquez le mouvement autrement.")) : null,
+      autreDev ? h("p", { class: "banque-epuise", role: "note" }, icone("alerte", 16), tr("La fiche proposée est dans une autre devise que le compte : refusez cette proposition, puis expliquez le mouvement autrement.")) : null,
       agit
         ? h("div", { class: "banque-mvt-actions" },
-          epuise ? null : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
+          epuise || autreDev ? null : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
           h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")),
           null)
         : null
@@ -540,12 +560,12 @@ export async function vueBanque() {
         h("div", null, h("dt", null, tr("Contrepartie")), h("dd", null, m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(" · ") || "—")),
         h("div", null, h("dt", null, tr("Libellé du relevé")), h("dd", null, m.masque ? tr(DETAIL_SALAIRE) : `${m.code} · ${masquerNumeros(m.description)}`)),
         h("div", null, h("dt", null, tr("État")), h("dd", null, h("span", { class: `banque-statut ${m.statut}` }, tr(STATUTS_MOUVEMENT[m.statut]))))),
-      agit && ouvert ? section(tr("Dites ce que c'est"), blocPhrase(m)) : null,
+      agit && ouvert && capacite("phrase") ? section(tr("Dites ce que c'est"), blocPhrase(m)) : null,
       propositions.length && ouvert ? section(tr("Proposé"), ...propositions.map((p, k) => blocProposition(m, p, k))) : null,
       valides.length ? section(tr("Ce qui l'explique"), blocValide(m, valides)) : null,
       m.statut === "ignore" ? section(tr("Ignoré"), h("p", { class: "banque-note" }, m.note || "—", agit ? h("button", { type: "button", class: "lien", onclick: () => agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)) : null,
       agit && ouvert ? section(valides.length || propositions.length ? tr("Expliquer autrement") : tr("Expliquer"), formulaireExpliquer(m), h("button", { type: "button", class: "lien banque-ignorer", onclick: () => ignorer(m) }, tr("Ignorer ce mouvement"))) : null,
-      m.masque ? null : section(tr("Justificatif"), blocJustif(m)),
+      m.masque || !capacite("justificatifs") ? null : section(tr("Justificatif"), blocJustif(m)),
       valides.length ? section(tr("Historique"), h("ul", { class: "banque-historique" }, valides.map((r) => h("li", null, h("time", null, r.decide_le ? formatDate(r.decide_le.slice(0, 10)) : ""), " ", tr("{nature} validé ({origine})", { nature: tr(NOM_CIBLE[r.cible] || r.cible), origine: { regle: tr("règle"), contrepartie: tr("compte connu"), ia: tr("proposition de l'IA"), personne: tr("saisie") }[r.origine] || r.origine }))))) : null);
   }
 
@@ -583,7 +603,7 @@ export async function vueBanque() {
     const valider = h("button", { type: "button", class: "principal", onclick: async () => {
       valider.disabled = true;
       try {
-        if (correction) await corriger({ netId: correction.net_id, commission: correction.apres, motif: "erreur_saisie", note: tr("Corrigée depuis la Banque : {phrase}", { phrase }).slice(0, 200) });
+        if (correction) await corriger({ reservationId: correction.reservation_id, commission: correction.apres, motif: "erreur_saisie", note: tr("Corrigée depuis la Banque : {phrase}", { phrase }).slice(0, 200), m, partMouvement: p.parts.reduce((t, x) => t + Number(x.montant), 0) });
         await agir(() => etat.store.banqueRpc("banque_classer", { p_mouvement: m.id, p_parts: p.parts.map((x) => ({ ...x, libelle: x.libelle || tr(NOM_CIBLE[x.cible] || x.cible), apprendre: genrePour(x.cible) })) }), tr("Mouvement expliqué"));
       } catch (err) {
         toast(tr(refusLisible(err.message)), true);
@@ -596,33 +616,38 @@ export async function vueBanque() {
       h("div", { class: "banque-mvt-actions" }, valider)));
   }
 
-  // Corriger une commission depuis la Banque : la correction existante (migration 119, corriger_commission), motif obligatoire et trace au
-  // journal ; elle ne touche jamais ce qui est déjà reçu.
-  async function corriger({ netId, commission, motif, note }) {
-    const n = (etat.brut.reservations_nets || []).find((x) => x.id === netId);
-    const r = n && (etat.brut.reservations || []).find((x) => x.id === n.reservation_id);
-    if (!n || !r) throw new Error(tr("Service introuvable"));
-    // Décision de Jérémy du 02.12.2026 : « tu changes juste la commission ». Un seul chiffre, la commission juste :
-    //   * service encore ouvert : la correction existante (corriger_commission, migration 119 : motif, trace, jamais le reçu) ;
-    //   * puis, si un reçu est déjà noté et plus bas (le partenaire a versé la commission juste) : le reçu passe à ce montant, comme
-    //     l'enregistrement d'un encaissement (À encaisser), journalisé par la base. Un service soldé ne passe que par le reçu.
-    const juste = Number(commission);
-    if (!(juste >= 0) || Math.round(juste * 100) !== juste * 100) throw new Error(tr(REFUS_CORRECTION_BANQUE.commission));
-    const recu = n.commission_recue === null || n.commission_recue === undefined || n.commission_recue === "" ? null : Number(n.commission_recue);
-    const solde = !!n.commission_recue_le;
-    const prevue = n.commission_prevue === null || n.commission_prevue === undefined ? null : Number(n.commission_prevue);
-    if (!solde && prevue !== juste) {
-      const res = correctionCommission(r, n, { mode: "commission", commission: juste, motif, note });
-      if (res.erreur && !(res.erreur === "sous_recu")) throw new Error(tr(REFUS_CORRECTION_BANQUE[res.erreur] || REFUS_CORRECTION_BANQUE.autre));
-      if (!res.erreur) await appliquerLignes(async () => {
-        const x = await etat.store.corrigerCommission({ reservationId: r.id, entiteId: r.entite_id, commission: res.commission, prix: null, motif, note: res.note, lu: luCorrection(r, n), documents: [] });
-        return { resultat: x, lignes: { reservations_nets: x && x.nets ? [x.nets] : [], reservations: x && x.reservation ? [x.reservation] : [] } };
-      });
+  // Corriger une commission depuis la Banque : ce qui s'écrit est décidé par planCorrection (banque-correction.mjs), sur une ligne relue
+  // juste avant (un encaissement noté entre-temps n'est jamais écrasé). Le service peut être d'une autre entreprise que celle ouverte.
+  async function corriger({ reservationId, commission, motif, note, m, partMouvement }) {
+    const r = (etat.brut.reservations || []).find((x) => x.id === reservationId);
+    if (!r) throw new Error(tr("Service introuvable"));
+    const n = ((await etat.store.netsReservations([r.id])) || []).find((x) => x.reservation_id === r.id) || null;
+    const plan = planCorrection(r, n, { juste: commission, motif, note, dejaBanque: n ? (dejaParFiche().get(`commission:${n.id}`) || 0) / 100 : 0, partMouvement, date: m.date });
+    if (plan.erreur) throw new Error(tr(REFUS_CORRECTION_BANQUE[plan.erreur] || REFUS_CORRECTION_BANQUE.autre));
+    let ligne = n;
+    if (plan.prevue) {
+      try {
+        await appliquerLignes(async () => {
+          const x = await etat.store.corrigerCommission({ reservationId: r.id, entiteId: r.entite_id, commission: plan.prevue.commission, prix: null, motif, note: plan.prevue.note, lu: luCorrection(r, n), documents: [] });
+          ligne = (x && x.nets) || ligne;
+          return { resultat: x, lignes: { reservations_nets: x && x.nets ? [x.nets] : [], reservations: x && x.reservation ? [x.reservation] : [] } };
+        });
+      } catch (err) {
+        // La base nomme son refus (corriger_commission:code) : en mots, jamais le code.
+        const code = (String(err.message || "").match(/corriger_commission:(\w+)/) || [])[1];
+        throw code ? new Error(tr(REFUS_CORRECTION_BANQUE[code] || REFUS_CORRECTION_BANQUE.autre)) : err;
+      }
     }
-    if (recu !== null && recu < juste) await enregistrerLie("reservations_nets", "reservation_id", r.id, { commission_recue: juste });
-    if (recu === null && solde) throw new Error(tr(REFUS_CORRECTION_BANQUE.reglee));
-    toast(tr("Commission corrigée : {montant}.", { montant: argent(juste) }));
-    return { apres: juste };
+    if (plan.recu && ligne) await modifier("reservations_nets", ligne.id, plan.recu);
+    toast(tr("Commission corrigée : {montant}.", { montant: formatMontant(plan.juste, deviseEntite(r.entite_id) || devise()) }));
+    return { netId: ligne ? ligne.id : null };
+  }
+  const peutCorriger = (entiteId) => ["partenaires.nets", "dossiers.ecrire"].every((d) => permissionsDe(entiteId).includes(d));
+  // Ce qui est déjà validé sur chaque fiche, tous relevés confondus (centièmes), comme la base le compte.
+  function dejaParFiche() {
+    const deja = new Map();
+    for (const r of [...ecran.d.rapprochements, ...(ecran.d.autresParts || [])]) if (r.statut === "valide" && r.cible_id) deja.set(`${r.cible}:${r.cible_id}`, (deja.get(`${r.cible}:${r.cible_id}`) || 0) + Math.round(Number(r.montant) * 100));
+    return deja;
   }
 
   // Expliquer à la main : une ou plusieurs parts, validées aussitôt. Une nature qui règle une fiche (paiement, commission, net, service
@@ -634,8 +659,13 @@ export async function vueBanque() {
     const cats = ecran.d.categories.filter((c) => c.actif && categorieProposee(c));
     const c = compte() || {};
     const entites = entitesOrganisation(etat.brut, c.organisation_id || orgActive);
-    const deja = new Map();
-    for (const r of ecran.d.rapprochements) if (r.statut === "valide" && r.cible_id) deja.set(`${r.cible}:${r.cible_id}`, (deja.get(`${r.cible}:${r.cible_id}`) || 0) + Math.round(Number(r.montant) * 100));
+    const deja = dejaParFiche();
+    // Un remboursement client se compte à part des paiements (sorte « rembourse_client »).
+    const dejaRembourse = new Map([...deja].filter(([k]) => k.startsWith("rembourse_client:")).map(([k, v]) => [k.replace("rembourse_client:", "paiement:"), v]));
+    // La devise d'une fiche : celle de son entreprise (réglages) ; le compte a la sienne.
+    const deviseDe = deviseEntite;
+    let autresDevises = false;
+    // Les paiements des clients se lisent à la demande, autour de la date du mouvement, dans chaque entreprise de l'organisation.
     let paiements = null;
     const lirePaiements = async () => {
       if (paiements) return paiements;
@@ -656,7 +686,9 @@ export async function vueBanque() {
       const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Partenaire, dossier, client ou montant") });
       const liste = h("div", { class: "banque-fiches", role: "radiogroup", "aria-label": tr("Fiches") });
       const correction = h("div", { class: "banque-correction" });
-      const noeud = h("div", { class: "banque-fiche-choix" }, recherche, liste, correction);
+      const caseDevises = h("input", { type: "checkbox", onchange: (e) => ((autresDevises = e.target.checked), dessiner()) });
+      const ligneDevises = h("label", { class: "case banque-autres-devises", hidden: true }, caseDevises, h("span", null));
+      const noeud = h("div", { class: "banque-fiche-choix" }, recherche, liste, ligneDevises, correction);
       let jeton = 0;
       let fiches = [];
       async function dessiner() {
@@ -673,11 +705,19 @@ export async function vueBanque() {
             return;
           }
           if (moi !== jeton) return;
+          // Un remboursement noté dans un dossier est un paiement négatif : montré et comparé en positif.
           const signes = genre === "remboursement" ? lus.filter((p) => Number(p.montant) < 0).map((p) => ({ ...p, montant: Math.abs(Number(p.montant)) })) : lus;
-          fiches = paiementsCandidats(etat.brut, signes, { montant: montantPart, date: m.date, recherche: recherche.value, deja }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen].filter(Boolean).join(" · "), montant: p.montant, reste: p.reste, deja: p.deja }));
+          fiches = paiementsCandidats(etat.brut, signes, { montant: montantPart, date: m.date, recherche: recherche.value, deja: genre === "remboursement" ? dejaRembourse : deja, devise: devise(), deviseDe, autresDevises: true }).map((p) => ({ id: p.id, titre: [p.client, p.ref].filter(Boolean).join(" · ") || tr("Paiement"), detail: [formatDate(p.date), p.moyen ? tr(nomMoyen([...MOYENS_DEFAUT, ...((reglagesDe(p.entite_id) || {}).moyens || [])], p.moyen)) : "", p.origine ? tr("reçu {montant}", { montant: formatMontant(p.origine.montant, p.origine.devise) }) : ""].filter(Boolean).join(" · "), montant: p.montant, devise: p.devise, autreDevise: p.autreDevise, reste: p.reste, deja: p.deja }));
         } else {
-          const cible = genre === "net" ? "net" : genre === "service" ? "service" : "commission";
-          fiches = fichesCandidates(etat.brut, { cible, entites, montant: montantPart, date: m.date, recherche: recherche.value, deja, annules: dossiersAnnules(), manquantes: genre === "commission" }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, reste: f.reste, deja: f.deja, manquante: f.attendu === null }));
+          fiches = fichesCandidates(etat.brut, { cible: genre === "net" ? "net" : genre === "service" ? "service" : "commission", entites, montant: montantPart, date: m.date, recherche: recherche.value, deja, manquantes: genre === "commission", devise: devise(), deviseDe, autresDevises: true }).map((f) => ({ id: f.id, titre: [f.partenaire, f.ref, f.client].filter(Boolean).join(" · ") || tr("Service"), detail: [f.libelle, f.date ? formatDate(f.date) : ""].filter(Boolean).join(" · "), montant: f.attendu, devise: f.devise, autreDevise: f.autreDevise, reste: f.reste, deja: f.deja, manquante: f.attendu === null, entite_id: f.entite_id, reservation_id: f.reservation_id }));
+        }
+        // Les fiches d'une autre devise que le compte : cachées par défaut, montrées sur demande, jamais choisissables (la base compare les
+        // montants sans conversion : 200 CHF ne règlent pas 200 THB).
+        {
+          const autres = fiches.filter((f) => f.autreDevise).length;
+          ligneDevises.hidden = !autres;
+          ligneDevises.lastChild.textContent = unOuPlusieurs(autres, N_("Montrer la fiche dans une autre devise que le compte"), N_("Montrer les {n} fiches dans une autre devise que le compte"));
+          if (!autresDevises) fiches = fiches.filter((f) => !f.autreDevise);
         }
         if (part.fiche && !fiches.some((f) => f.id === part.fiche)) (part.fiche = null), (part.ficheTexte = "");
         dessinerCorrection();
@@ -685,7 +725,7 @@ export async function vueBanque() {
           liste.replaceChildren(h("p", { class: "aide" }, recherche.value ? tr("Aucune fiche ne correspond à cette recherche.") : genre === "paiement" ? tr("Aucun paiement de client enregistré autour de cette date. Enregistrez-le dans le dossier, puis revenez ici.") : tr("Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.")));
           return;
         }
-        liste.replaceChildren(...fiches.map((f) => h("label", { class: "case banque-fiche", "data-epuisee": f.deja > 0 && f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: f.deja > 0 && f.reste === 0, onchange: () => {
+        liste.replaceChildren(...fiches.map((f) => h("label", { class: "case banque-fiche", "data-epuisee": f.deja > 0 && f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: (f.deja > 0 && f.reste === 0) || f.autreDevise, onchange: () => {
           part.fiche = f.id;
           part.ficheTexte = f.titre;
           const genre = NATURES[part.type.value].fiche;
@@ -697,12 +737,12 @@ export async function vueBanque() {
           dessinerCorrection();
         } }),
           h("span", { class: "banque-fiche-texte" }, h("span", { class: "banque-fiche-titre" }, f.titre), f.detail ? h("span", { class: "banque-fiche-detail" }, f.detail) : null),
-          h("span", { class: "banque-fiche-montant" }, f.manquante ? h("span", { class: "banque-fiche-manque" }, tr("sans commission")) : f.montant === null ? "—" : argent(f.montant), f.deja ? h("span", { class: "banque-fiche-reste" }, tr("{n} déjà rapprochés ce mois", { n: argent(f.deja) })) : null))));
+          h("span", { class: "banque-fiche-montant" }, f.manquante ? h("span", { class: "banque-fiche-manque" }, tr("sans commission")) : f.montant === null ? "—" : formatMontant(f.montant, f.devise || devise()), f.autreDevise ? h("span", { class: "banque-fiche-reste" }, tr("autre devise que le compte")) : null, f.deja ? h("span", { class: "banque-fiche-reste" }, tr("{n} déjà rapprochés", { n: argent(f.deja) })) : null))));
       }
       // Sous la liste, pour une commission choisie : son montant noté et le geste pour le corriger (ou le noter s'il manque).
       function dessinerCorrection() {
         const f = fiches.find((x) => x.id === part.fiche);
-        if (!f || NATURES[part.type.value].fiche !== "commission" || !peut("partenaires.nets")) return correction.replaceChildren();
+        if (!f || NATURES[part.type.value].fiche !== "commission" || f.autreDevise || !peutCorriger(f.entite_id)) return correction.replaceChildren();
         const ouvrirForm = () => {
           const montant = h("input", { type: "number", inputmode: "decimal", step: "0.01", min: "0", required: true, value: f.montant ?? "", "aria-label": tr("Commission juste") });
           const motif = h("select", { "aria-label": tr("Motif") }, MOTIFS_CORRECTION.map(([v, t]) => h("option", { value: v, selected: v === "erreur_saisie" }, tr(t))));
@@ -710,7 +750,9 @@ export async function vueBanque() {
           const envoyer = h("button", { type: "button", class: "principal petit", onclick: async () => {
             envoyer.disabled = true;
             try {
-              await corriger({ netId: f.id, commission: montant.value, motif: motif.value, note: note.value });
+              const { netId } = await corriger({ reservationId: f.reservation_id, commission: montant.value, motif: motif.value, note: note.value, m, partMouvement: Math.min(Number(part.somme.value) || 0, Math.abs(m.montant)) });
+              // Un service sans ligne de commission en reçoit une : la fiche choisie devient celle-ci.
+              part.fiche = netId || part.fiche;
               await dessiner();
             } catch (err) {
               toast(tr(refusLisible(err.message)), true);
@@ -739,6 +781,7 @@ export async function vueBanque() {
         attente = null;
         await dessiner();
       };
+      part.manquante = () => NATURES[part.type.value].fiche === "commission" && !!(fiches.find((x) => x.id === part.fiche) || {}).manquante;
       return { noeud, dessiner, finir, chercher: (texte) => (recherche.value = texte) };
     }
 
@@ -785,8 +828,13 @@ export async function vueBanque() {
       onsubmit: async (e) => {
         e.preventDefault();
         await Promise.all(parts.map((p) => p.finir()));
-        const sansFiche = parts.find((p) => NATURES[p.type.value].fiche && !p.fiche);
-        if (sansFiche) return toast(tr(MANQUE_FICHE[NATURES[sansFiche.type.value].cible] || MANQUE_FICHE.service), true);
+        // Un service sans commission notée : la noter d'abord, sinon la base accepterait n'importe quel montant dessus.
+        if (parts.some((p) => p.manquante && p.manquante())) return toast(tr("Notez d'abord la commission de ce service, sous la liste."), true);
+        // La base exige la fiche d'un paiement, d'une commission ou d'un net ; un remboursement peut s'en passer (service ou remboursement
+        // jamais saisi dans Gestion), avec un libellé qui dit lequel.
+        const libre = (p) => NATURES[p.type.value].cible.startsWith("rembourse_");
+        const sansFiche = parts.find((p) => NATURES[p.type.value].fiche && !p.fiche && !(libre(p) && p.libelle.value.trim()));
+        if (sansFiche) return toast(libre(sansFiche) ? tr("Choisissez la fiche de ce remboursement, ou dites dans le libellé de quoi il s'agit.") : tr(MANQUE_FICHE[NATURES[sansFiche.type.value].cible]), true);
         if (parts.some((p) => !(Number(p.somme.value) > 0))) return toast(tr("Montant manquant"), true);
         if (resteCentiemes() < 0) return toast(tr("Les parts validées dépassent le montant du mouvement"), true);
         const lignes = parts.map((p) => {
@@ -959,7 +1007,7 @@ export async function vueBanque() {
           h("thead", null, h("tr", null, h("th", null, tr("Catégorie")), h("th", { class: "num" }, tr("Compte")), h("th", { class: "num" }, tr("Hors compte")))),
           h("tbody", null, s.categories.length ? s.categories.map((c) => h("tr", null, h("th", { scope: "row" }, c.libelle, c.sans_piece ? h("span", { class: "banque-manque" }, pluriel(c.sans_piece, N_("{n} pièce manquante"), N_("{n} pièces manquantes"))) : null), h("td", { class: "num" }, argent(c.banque)), h("td", { class: "num" }, argent(c.especes)))) : h("tr", null, h("td", { colspan: 3 }, tr("Aucune dépense."))))))
       ,
-      dossierFiduciaire(),
+      capacite("justificatifs") ? dossierFiduciaire() : null,
       h("div", { class: "actions" },
         h("button", { type: "button", class: "secondaire", onclick: () => telecharger(`banque-${ecran.periode}.csv`, csvMois({ mouvements: ecran.d.mouvements, rapprochements: ecran.d.rapprochements, categories: ecran.d.categories }), "text/csv;charset=utf-8") }, icone("telecharger"), tr("Télécharger le mois (CSV)")),
         h("button", { type: "button", class: "secondaire", onclick: () => window.print() }, tr("Imprimer")))
@@ -1060,7 +1108,7 @@ export async function vueBanque() {
         h("p", { class: "banque-import-titre" }, tr("Relevé de {mois}, compte {compte}, {devise}", { mois: libelleMois(a.periode), compte: a.compte.numero, devise: a.compte.devise })),
         listeControles(a.controles),
         remplacer ? h("label", { class: "case" }, remplacer, tr("Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.")) : null,
-        lu ? h("label", { class: "case" }, lu, pluriel(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
+        lu ? h("label", { class: "case" }, lu, unOuPlusieurs(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
         bloque.length ? h("p", { class: "erreur", role: "alert" }, tr("Un contrôle bloque l'import : le fichier n'est pas enregistré.")) : null,
         h("div", { class: "actions" }, bouton),
       ].filter(Boolean));

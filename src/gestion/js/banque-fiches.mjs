@@ -43,11 +43,16 @@ const score = (ecart, vise, jours) => (ecart === 0 ? 0 : 1e6) + (vise ? (ecart /
 
 // Commissions (cible « commission », entrée) ou nets payés aux partenaires (cible « net », sortie) qu'un mouvement peut régler.
 // Rend [{ id (reservations_nets.id), entite_id, reservation_id, dossier_id, ref, client, partenaire, libelle, date, attendu, prevue, recue,
-//   deja (validé ce mois sur cette fiche), reste }], les plus proches du montant puis de la date d'abord. `recherche` filtre sur le
+//   deja (validé sur cette fiche, tous relevés confondus), reste }], les plus proches du montant puis de la date d'abord. `recherche` filtre sur le
 // partenaire, le dossier, le client, la prestation ou le montant.
 // `manquantes` : les services sans commission notée sont aussi rendus (attendu nul), pour la noter depuis la Banque ; cible « service » : tous
 // les services, montant attendu = prix de vente (un remboursement de prestation).
-export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), annules = new Set(), manquantes = false, limite = 40 }) {
+// Devises (défaut vu le 02.12.2026 : des paiements en CHF de ztp proposés et affichés « THB » sur un compte en THB) : chaque fiche porte
+// la devise de son entreprise (`deviseDe(entite_id)`) ; une fiche d'une autre devise que le compte (`devise`) n'est rendue que si
+// `autresDevises`, marquée `autreDevise` : l'écran la montre sans permettre de la choisir (la base compare les montants sans conversion).
+// Compte sans devise : on ne peut pas juger, tout passe. Fiche sans devise connue : comptée comme une autre devise (jamais en silence).
+const memeDevise = (fiche, compte) => !compte || (!!fiche && String(fiche).toUpperCase() === String(compte).toUpperCase());
+export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), annules = new Set(), manquantes = false, devise = "", deviseDe = () => "", autresDevises = false, limite = 40 }) {
   const b = brut || {};
   const resa = new Map((b.reservations || []).map((r) => [r.id, r]));
   const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
@@ -59,7 +64,12 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
   const jour = (iso) => (iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / 86400000 : null);
   const jMvt = jour(date);
   const out = [];
-  for (const n of b.reservations_nets || []) {
+  // Un service qui n'a pas encore de ligne privée (aucune commission jamais notée) se propose aussi : son identifiant provisoire est celui
+  // de la réservation, la ligne naît quand la commission est notée.
+  const nets = b.reservations_nets || [];
+  const avecNet = manquantes ? new Set(nets.map((n) => n.reservation_id)) : null;
+  const sansNet = manquantes ? (b.reservations || []).filter((r) => !avecNet.has(r.id)).map((r) => ({ id: `service:${r.id}`, entite_id: r.entite_id, reservation_id: r.id })) : [];
+  for (const n of [...nets, ...sansNet]) {
     if (entites && !entites.has(n.entite_id)) continue;
     const r = resa.get(n.reservation_id);
     if (!r || r.statut === "annule") continue;
@@ -84,7 +94,10 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
       prevue: cible_ === "commission" ? nombre(n.commission_prevue) : nombre(n.net_prevu),
       recue: cible_ === "commission" ? nombre(n.commission_recue) : nombre(n.net_paye),
       deja: (deja.get(`${cible_}:${n.id}`) || 0) / 100,
+      devise: deviseDe(n.entite_id) || "",
     };
+    fiche.autreDevise = !memeDevise(fiche.devise, devise);
+    if (fiche.autreDevise && !autresDevises) continue;
     fiche.reste = attendu === null ? null : Math.max(0, c2(attendu) - c2(fiche.deja)) / 100;
     if (mots.length) {
       const texte = sansAccents([fiche.ref, fiche.client, fiche.partenaire, fiche.libelle, String(attendu), String(attendu).replace(".", ",")].join(" "));
@@ -94,13 +107,14 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
     const jours = jMvt !== null && fiche.date ? Math.abs(jour(fiche.date) - jMvt) : 365;
     // Un service sans commission notée n'est proposé que s'il est proche du mouvement (45 jours) : la liste reste courte.
     if (attendu === null && cible_ === "commission" && jours > 45) continue;
-    out.push({ fiche, rang: score(ecart, vise, jours) });
+    out.push({ fiche, rang: score(ecart, vise, jours) + (fiche.autreDevise ? 1e7 : 0) });
   }
   return out.sort((a, b) => a.rang - b.rang).slice(0, limite).map((x) => x.fiche);
 }
 
 // Paiements de clients (cible « paiement ») qu'un dépôt peut régler, lus par entreprise autour de la date (paiementsPeriode du magasin).
-export function paiementsCandidats(brut, paiements, { montant, date, recherche = "", deja = new Map(), limite = 40 }) {
+// Un paiement reçu dans une autre devise que celle du dossier garde son montant d'origine (origine_montant, origine_devise) : montré à côté.
+export function paiementsCandidats(brut, paiements, { montant, date, recherche = "", deja = new Map(), devise = "", deviseDe = () => "", autresDevises = false, limite = 40 }) {
   const b = brut || {};
   const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
   const clients = new Map((b.clients || []).map((c) => [c.id, c]));
@@ -114,10 +128,13 @@ export function paiementsCandidats(brut, paiements, { montant, date, recherche =
       const d = dossiers.get(p.dossier_id) || {};
       const c = clients.get(d.client_id);
       const dejaP = (deja.get(`paiement:${p.id}`) || 0) / 100;
-      return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "", deja: dejaP, reste: Math.max(0, c2(p.montant) - c2(dejaP)) / 100 };
+      const dev = deviseDe(p.entite_id) || "";
+      const origine = p.origine_montant && p.origine_devise ? { montant: Number(p.origine_montant), devise: p.origine_devise } : null;
+      return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "", deja: dejaP, reste: Math.max(0, c2(p.montant) - c2(dejaP)) / 100, devise: dev, origine, autreDevise: !memeDevise(dev, devise) };
     })
+    .filter((p) => autresDevises || !p.autreDevise)
     .filter((p) => !mots.length || mots.every((m) => sansAccents([p.ref, p.client, String(p.montant), String(p.montant).replace(".", ",")].join(" ")).includes(m)))
-    .map((p) => ({ p, rang: score(Math.abs(c2(p.deja ? p.reste : p.montant) - vise), vise, jMvt !== null && p.date ? Math.abs(jour(p.date) - jMvt) : 365) }))
+    .map((p) => ({ p, rang: score(Math.abs(c2(p.deja ? p.reste : p.montant) - vise), vise, jMvt !== null && p.date ? Math.abs(jour(p.date) - jMvt) : 365) + (p.autreDevise ? 1e7 : 0) }))
     .sort((a, b) => a.rang - b.rang)
     .slice(0, limite)
     .map((x) => x.p);

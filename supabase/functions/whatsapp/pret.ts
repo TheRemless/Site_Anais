@@ -14,6 +14,7 @@ import { paysOrganisation } from "./pays.ts";
 import { faitsAvancee, entrepriseDuMessage } from "./etapes.js";
 import { signauxPartenaire, typeADeduire } from "./type-contact.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
+import { entitesDuNumero } from "./comptes.js";
 
 const absente = (e: { code?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204");
 export const RATTRAPAGE_MAX = 20;
@@ -29,7 +30,7 @@ const COLONNES_TYPE = "type_source, type_avis, type_signaux";
 export async function reservationsDuClient(db: SupabaseClient, conv: any) {
   try {
     if (!conv || !conv.organisation_id) return [];
-    const { data: ents, error: errE } = await db.from("entites").select("id, slug").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+    const { data: ents, error: errE } = await entitesDuNumero(db, conv.organisation_id);
     if (errE || !ents || !ents.length) return [];
     const ids = ents.map((e: { id: string }) => e.id);
     const slugDe = new Map(ents.map((e: { id: string; slug: string }) => [e.id, e.slug]));
@@ -84,7 +85,10 @@ export async function pretApresMessage(db: SupabaseClient, conversationId: strin
     const decision = etatPret(conv, messages, undefined, { reservations, entrepriseDu: (v: unknown[], i: number) => entrepriseDuMessage(v, i, conv) });
     if (pretChange(conv.pret_reserver, decision)) patch.pret_reserver = decision;
     if (avecAvancee) {
-      const faits = faitsAvancee(conv, messages, undefined, { reservations });
+      // R400-05 : les clés des entreprises du numéro ; lecture en échec : sans liste, comme avant le lot.
+      const numero = await entitesDuNumero(db, conv.organisation_id);
+      const cles = numero.error || !numero.data ? null : numero.data.map((e: { slug: string }) => e.slug);
+      const faits = faitsAvancee(conv, messages, undefined, { reservations, cles });
       if (pretChange(conv.avancee, faits)) patch.avancee = faits;
     }
     let signaux = null;

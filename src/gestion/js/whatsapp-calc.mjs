@@ -12,9 +12,27 @@ export { numeroAffiche };
 // Tables suivies en direct (Supabase Realtime, migrations 58 et 59), sur un canal à part de celui des demandes du site.
 export const TABLES_WHATSAPP = ["whatsapp_conversations", "whatsapp_messages", "whatsapp_propositions"];
 
-// Entreprises du numéro : la base ne connaît que les slugs « secret » et « taxi » (whatsapp_admin). La démonstration appelle Secret « excursions ».
-const MARQUES = { secret: "secret", excursions: "secret", taxi: "taxi" };
-export const marqueEntite = (e) => (e && MARQUES[e.slug]) || null;
+// Entreprises du numéro (lot L10, whatsapp_compte_entites) : fournies par l'état chargé (etat.mjs branche la liste, whatsapp-comptes-calc.mjs
+// la calcule). [{ id, cle, libelle }] ; `cle` est la clé de l'entreprise dans les données de la boîte (son slug). Rien de branché : aucune.
+let numeroFourni = () => null;
+export const brancherNumero = (f) => {
+  numeroFourni = typeof f === "function" ? f : () => null;
+};
+export const entreprisesDuNumeroEcran = () => numeroFourni() || [];
+export const clesDuNumero = () => entreprisesDuNumeroEcran().map((x) => x.cle).filter(Boolean);
+export const marqueEntite = (e) => {
+  if (!e) return null;
+  const x = entreprisesDuNumeroEcran().find((n) => n.id === e.id);
+  return (x && x.cle) || null;
+};
+// Étiquette et filtre d'entreprise : seulement si le numéro sert plusieurs entreprises (décision de Jérémy du 01.12.2026).
+export const plusieursEntreprises = () => entreprisesDuNumeroEcran().length > 1;
+export const filtresEntreprisesEcran = () => (plusieursEntreprises() ? entreprisesDuNumeroEcran().map((x) => ({ valeur: x.cle, libelle: x.libelle })) : []);
+// Le nom court d'une clé d'entreprise (étapes, choix d'entreprise) : seulement à plusieurs entreprises, sinon vide.
+export const libelleDeCle = (cle) => (plusieursEntreprises() && (entreprisesDuNumeroEcran().find((x) => x.cle === cle) || {}).libelle) || "";
+// Le nom de l'entreprise d'une clé, même seule (bouton du choix d'entreprise).
+export const nomDeCle = (cle) => (entreprisesDuNumeroEcran().find((x) => x.cle === cle) || {}).libelle || "";
+export const etiquetteEntreprise = (entiteId) => (plusieursEntreprises() && (entreprisesDuNumeroEcran().find((x) => x.id === entiteId) || {}).libelle) || null;
 
 // Qui lit la boîte : un administrateur de Secret ou de Taxi (réglages et toute l'entreprise), ou le super admin. Mook n'a pas « reglages.ecrire ».
 // Lot D (migration 146) : par permission, comme whatsapp_peut en base. `droit` : « whatsapp.lire » (la boîte), « whatsapp.repondre » (écrire,
@@ -23,8 +41,9 @@ export const marqueEntite = (e) => (e && MARQUES[e.slug]) || null;
 // avec la boîte, `droitsEnBase` faux), l'écran garde l'ancienne règle « reglages.ecrire » et toute l'entreprise, pour tous les droits : une
 // personne de Secret ou de Taxi ne perd rien si l'écran part avant la migration 146. Catalogue illisible (`droitsEnBase` nul) : l'une ou
 // l'autre règle suffit, la base tranche. Catalogue à jour : la permission seule ; `voitTout` n'y entre plus.
-export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voitTout = false, voucherSeul = false, droit = "whatsapp.lire", droitsEnBase = true } = {}) => {
-  if (!marqueEntite(entite) || voucherSeul) return false;
+// `duNumero` : l'entreprise est-elle du numéro (lot L10) ; par défaut, la liste branchée (marqueEntite).
+export const lecteurWhatsApp = ({ entite, superAdmin = false, permissions = [], voitTout = false, voucherSeul = false, droit = "whatsapp.lire", droitsEnBase = true, duNumero = null } = {}) => {
+  if (!(duNumero === null ? marqueEntite(entite) : duNumero) || voucherSeul) return false;
   if (superAdmin) return true;
   const parPermission = permissions.includes(droit);
   if (droitsEnBase === true) return parPermission;
@@ -194,8 +213,6 @@ export function badgeWhatsApp(conversations = [], propositions = []) {
 export const FILTRES = [
   { valeur: "toutes", libelle: N_("Toutes") },
   { valeur: "a_trier", libelle: N_("À trier") },
-  { valeur: "secret", libelle: N_("Secret") },
-  { valeur: "taxi", libelle: N_("Taxi") },
 ];
 // La plus récente en haut ; sans message (conversation neuve) en bas, par date de création.
 // Les épinglées d'abord (la dernière épinglée en haut), puis les autres.
@@ -204,22 +221,18 @@ export function trierConversations(conversations = []) {
   const ep = (c) => Date.parse(c.epinglee_le || "") || 0;
   return [...conversations].sort((a, b) => (ep(b) > 0) - (ep(a) > 0) || ep(b) - ep(a) || t(b) - t(a) || (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
 }
-// `marqueDe(entite_id)` : « secret », « taxi » ou null. Une conversation rangée dans une entreprise inconnue reste dans « Toutes ».
+// `marqueDe(entite_id)` : la clé de l'entreprise du numéro, ou null. Une conversation rangée dans une entreprise inconnue reste dans « Toutes ».
 export function filtrerConversations(conversations = [], filtre = "toutes", marqueDe = () => null) {
   if (filtre === "a_trier") return conversations.filter((c) => !c.entite_id);
-  if (filtre === "secret" || filtre === "taxi") return conversations.filter((c) => c.entite_id && marqueDe(c.entite_id) === filtre);
+  if (clesDuNumero().includes(filtre)) return conversations.filter((c) => c.entite_id && marqueDe(c.entite_id) === filtre);
   return conversations;
 }
 // Le chiffre de chaque filtre : toutes les conversations à trier (chacune attend un tap), ailleurs celles qui demandent quelque chose.
 export function chiffresFiltres(conversations = [], propositions = [], marqueDe = () => null) {
   const props = propositionsCourantes(propositions);
   const compte = (liste) => liste.filter((c) => aTraiter(c, props.get(c.id))).length;
-  return {
-    a_trier: filtrerConversations(conversations, "a_trier", marqueDe).length,
-    secret: compte(filtrerConversations(conversations, "secret", marqueDe)),
-    taxi: compte(filtrerConversations(conversations, "taxi", marqueDe)),
-    toutes: compte(conversations),
-  };
+  const parEntreprise = Object.fromEntries(clesDuNumero().map((m) => [m, compte(filtrerConversations(conversations, m, marqueDe))]));
+  return { a_trier: filtrerConversations(conversations, "a_trier", marqueDe).length, ...parEntreprise, toutes: compte(conversations) };
 }
 // Une rangée de filtres (WA-06, D5, vague 2) : « Toutes » et « À faire » en puces, le reste dans un menu.
 export const FILTRES_PRINCIPAUX = ["toutes", "a_faire"];

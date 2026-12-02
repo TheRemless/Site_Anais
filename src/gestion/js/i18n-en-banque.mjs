@@ -244,7 +244,7 @@ export const EN_BANQUE = {
   "Aucune fiche ne correspond à cette recherche.": "No record matches this search.",
   "Aucun paiement de client enregistré autour de cette date. Enregistrez-le dans le dossier, puis revenez ici.": "No client payment recorded around this date. Record it in the booking, then come back here.",
   "Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.": "No service with an expected amount. Note it in the booking, then come back here.",
-  "{n} déjà rapprochés ce mois": "{n} already matched this month",
+  "{n} déjà rapprochés": "{n} already matched",
   "Lecture des paiements impossible : {message}": "Payments could not be read: {message}",
   // Refonte du 02.12.2026 : panneau du mouvement, natures, justificatifs, phrase
   "Choisissez le service que le partenaire rembourse.": "Choose the service the partner is refunding.",
@@ -368,4 +368,21 @@ export const EN_BANQUE = {
   "Aperçu des 12 premières lignes sur {n}. Le dossier complet part avec la clôture.": "Preview of the first 12 lines out of {n}. The full file goes out with the closing.",
   "La clôture du mois et le dossier en PDF et en tableur arrivent avec la prochaine mise à jour de la base. Une fois clôturé, le mois ne se modifie plus sans réouverture notée.": "Closing the month and the PDF and spreadsheet file come with the next database update. Once closed, the month can no longer change without a recorded reopening.",
   "Cocher les propositions de l'IA ({n})": "Tick the AI suggestions ({n})",
+  // Devises (02.12.2026)
+  "reçu {montant}": "received {montant}",
+  "Montrer la fiche dans une autre devise que le compte": "Show the record in another currency than the account",
+  "Montrer les {n} fiches dans une autre devise que le compte": "Show the {n} records in another currency than the account",
+  "autre devise que le compte": "other currency than the account",
+  "La fiche proposée est dans une autre devise que le compte : refusez cette proposition, puis expliquez le mouvement autrement.": "The proposed record is in another currency than the account: decline this suggestion, then explain the transaction another way.",
+  // Migration 216
+  "Un remboursement client vise un remboursement noté dans le dossier": "A client refund must point to a refund recorded in the booking",
+  "Prêt de l'associée": "Co-owner's loan",
+  "Remboursement du prêt de l'associée": "Repayment of the co-owner's loan",
+  "Virement reçu par erreur ou renvoyé": "Transfer received by mistake, or sent back",
+  "Notez d'abord la commission de ce service, sous la liste.": "Record this service's commission first, below the list.",
+  "Remboursement de prêt": "Loan repayment",
+  "Reçu par erreur ou renvoyé": "Received by mistake or sent back",
+  "Tout est expliqué": "Everything is explained",
+  "Cette commission vient de changer ailleurs : rechargez l'écran et recommencez.": "This commission was just changed elsewhere: reload the screen and try again.",
+  "Choisissez la fiche de ce remboursement, ou dites dans le libellé de quoi il s'agit.": "Choose the record for this refund, or say in the label what it is.",
 };

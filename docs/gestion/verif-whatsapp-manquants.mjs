@@ -30,7 +30,7 @@ const numero = (n) => parseInt(n.split("-")[1]);
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const toutes = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => numero(a) - numero(b));
+const toutes = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => numero(a) - numero(b));
 for (const f of toutes.filter((f) => numero(f) < 100)) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = [], role = "authenticated") {

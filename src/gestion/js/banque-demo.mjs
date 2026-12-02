@@ -66,7 +66,9 @@ export function grilleDemo(periode, { numero, devise, depots = [], partenaires =
 // Les données de départ de la démo : un compte et le relevé du mois d'avant, déjà importé, avec ses propositions.
 export function banqueDemo({ data, organisationId, entiteId, devise, periode, uid, maintenant }) {
   const compte = { id: uid(), cree_le: maintenant, organisation_id: organisationId, entite_id: entiteId, format: "krungthai", banque: "Banque exemple", libelle: "Compte courant", numero: "123-4-56789-0", devise, titulaire: "Société exemple", actif: true, mot_de_passe_pose_le: maintenant };
-  const paiements = (data.paiements || []).filter((p) => Number(p.montant) > 0).slice(0, 4);
+  // Des paiements dans la devise du compte : la base ne rapproche pas entre devises (PR 429).
+  const deviseDe = (id) => String(((data.reglages || {})[id] || {}).devise || devise);
+  const paiements = (data.paiements || []).filter((p) => Number(p.montant) > 0 && deviseDe(p.entite_id) === devise).slice(0, 4);
   const depots = paiements.map((p) => Math.round(Number(p.montant) * 100));
   const cas = casDemo(data, { periode, uid, maintenant });
   const grille = grilleDemo(periode, { numero: compte.numero, devise, depots, partenaires: cas.noms });

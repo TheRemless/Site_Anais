@@ -187,8 +187,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   let optionsLues = null;
   const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
   const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
-  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
-  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [] });
+  const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
+  const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [] });
 
   // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
   // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
@@ -276,7 +276,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
-    const [conversations, propositions, reglages, droitsEnBase] = await Promise.all([
+    const [conversations, propositions, reglages, droitsEnBase, compteEntites, comptesWa] = await Promise.all([
       lireConversations(),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
@@ -295,11 +295,33 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
           return null;
         }
       })(),
+      // Lot L10 (migration 233) : les entreprises servies par le numéro de l'organisation et leur nom court. Table absente : aucune.
+      // R400-10 : une autre erreur (réseau, droit) rend null : l'écran garde la liste précédente au lieu de fermer la boîte.
+      (async () => {
+        try {
+          const { data, error } = await sb.from("whatsapp_compte_entites").select("entite_id, libelle");
+          if (error) return ["42P01", "PGRST205"].includes(error.code) ? [] : null;
+          return Array.isArray(data) ? data : null;
+        } catch {
+          return null;
+        }
+      })(),
+      // Le compte WhatsApp de l'organisation (état, numéro), sans le profil de messagerie (illisible pour tout connecté). Table absente : aucun.
+      (async () => {
+        try {
+          const { data, error } = await sb.from("whatsapp_comptes").select("id, organisation_id, numero_e164, statut");
+          return error || !Array.isArray(data) ? [] : data;
+        } catch {
+          return [];
+        }
+      })(),
     ]);
     return {
       whatsapp_conversations: conversations || [],
       whatsapp_propositions: propositions || [],
       whatsapp_reglages: reglages || [],
+      whatsapp_compte_entites: compteEntites,
+      whatsapp_comptes: comptesWa || [],
       whatsapp_disponible: conversations !== null && reglages !== null,
       whatsapp_droits_en_base: droitsEnBase,
       whatsapp_propositions_disponible: propositions !== null,
@@ -1479,14 +1501,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
         sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
       ]);
-      // Pièces par mouvement et documents reliés : migration 217 (pas encore en base). D'ici là, la vue les montre vides.
-      return { imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
-    },
-    async banqueAjouterJustificatif() {
-      throw new Error("Le module Banque n'est pas encore installé dans la base.");
-    },
-    async banqueRetirerJustificatif() {
-      throw new Error("Le module Banque n'est pas encore installé dans la base.");
+      // Les parts validées des autres relevés sur les mêmes fiches (la base compte tous les mois) : colonnes lisibles en direct (migration 205),
+      // les lignes de salaire ne sont pas rendues à qui ne les voit pas (213).
+      const duMois = new Set((mv.data || []).map((x) => x.id));
+      const autresParts = [];
+      for (let debutPage = 0; ; debutPage += 1000) {
+        const page = verifie(await sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", compte.organisation_id).eq("statut", "valide").not("cible_id", "is", null).order("id").range(debutPage, debutPage + 999)) || [];
+        autresParts.push(...page.filter((r) => !duMois.has(r.mouvement_id)));
+        if (page.length < 1000) break;
+      }
+      // Pièces par mouvement (migration 217) et phrase traduite par l'IA (fonction « banque ») : pas encore en ligne. L'écran ne montre ni l'un
+      // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
+      return { autresParts, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
     },
     async banqueRpc(nom, args) {
       if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");

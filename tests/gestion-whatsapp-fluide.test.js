@@ -442,7 +442,8 @@ test("répondre de n'importe où : ouvrir une conversation ne change plus d'entr
   assert.match(vue, /const ici = commun \|\| !c\.entite_id \|\| boiteDe\(c\.entite_id\);/);
   assert.match(vue, /const voucherDe = dossier && boiteDe\(dossier\.entite_id\) \? dossier : null;/);
   assert.match(vue, /if \(d\) passerDans\(d\.entite_id\);\n  const x = courseDuDossier\(dossierId\);/, "le voucher se fait dans l'entreprise du dossier");
-  assert.match(vue, /const peutNoter = !!dossier && droits\.includes\("paiements\.ecrire"\) && droits\.includes\("finances\.voir"\) && marqueEntite\(entite\(c\.entite_id\)\) !== "taxi";/);
+  // Lot L10 : le métier de l'entreprise (réglage « fonctionnement », estTaxi), plus son slug.
+  assert.match(vue, /const peutNoter = !!dossier && droits\.includes\("paiements\.ecrire"\) && droits\.includes\("finances\.voir"\) && !estTaxi\(reglagesDe\(c\.entite_id\)\);/);
   // Le reste à payer d'un dossier de l'autre entreprise, avec les droits de cette entreprise.
   assert.match(vue, /const r = dossier \? resumeDossierDans\(dossier\.id\) : null;/);
   const etatSrc = source("src/gestion/js/etat.mjs");

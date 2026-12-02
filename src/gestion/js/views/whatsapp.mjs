@@ -18,7 +18,7 @@ import { selecteurClient } from "./selecteur-client.mjs";
 import { ecritConversation, avertissementsVisibles } from "../espace-unifie-calc.mjs";
 import { directCoupe } from "../direct-reprise-calc.mjs";
 import {
-  marqueEntite, lecteurWhatsApp, trierConversations, filtrerConversations, nonLue, estArchivee, estEpinglee, chiffresFiltres, filtreDeDepart, FILTRES, propositionsCourantes,
+  marqueEntite, etiquetteEntreprise, clesDuNumero, filtresEntreprisesEcran, lecteurWhatsApp, trierConversations, filtrerConversations, nonLue, estArchivee, estEpinglee, chiffresFiltres, filtreDeDepart, FILTRES, propositionsCourantes,
   etatConversation, nomConversation, numeroAffiche, lienWhatsApp, lireAdresse, fenetre, envoiPossible, avertissements,
   grouperParJour, heureBangkok, jourBangkok, etatMedia, LIBELLES_MEDIA, libelleType, ORIGINES, erreurEnvoi, envoiIncertain, codeEnvoi, aConfirmerEnvoi, ficheAMettreAJour, LECTURE_IMPOSSIBLE, propositionCourante,
   propositionAJour, entrepriseProposee, reponsesDe, preparationAuto, raisonSansReponse, erreurPreparer, libelleErreurProposition,
@@ -52,6 +52,7 @@ import { requete, conversationCorrespond, morceaux, extrait, resultatsMessages, 
 import { ACCEPTE, natureFichier, doitReduire, dimensionsReduites, legendeTropLongue, tailleLisible, premierFichier, ERREURS_PIECE, IMAGE_MAX_OCTETS } from "../whatsapp-piece-calc.mjs";
 import { etatFenetre, toucheEnvoie, hauteurChamp, brouillonsLibres, modeSaisie, ignorerDemandeConfirmation, ANNULER_IGNORER_MS } from "../whatsapp-saisie-calc.mjs";
 import { transposer, copierAttributs } from "./whatsapp-sur-place.mjs";
+import { estTaxi } from "../taxi-calc.mjs";
 
 let filtre = null;
 // Après un geste (ranger, ignorer, envoyer, changer de filtre) ou une minuterie : l'écran se met à jour sur place s'il montre toujours la même
@@ -143,7 +144,7 @@ function ligneNeuve(c, prop, ouverte) {
       h(
         "span",
         { class: "wa-conv-ligne" },
-        h("span", { class: "wa-conv-nom" }, estEpinglee(c) ? h("span", { class: "wa-conv-epingle", title: tr("Épinglée"), "aria-label": tr("Épinglée") }, icone("epingle", 14)) : null, h("strong", null, nomConversation(c, clientDe(c))), etapesDisponibles() && conversationClient(c) ? pastillesEtapes(c) : h("span", { class: `wa-marque${e ? ` ${marqueEntite(e) || ""}` : " a-trier"}` }, e ? e.nom : tr("À trier"))),
+        h("span", { class: "wa-conv-nom" }, estEpinglee(c) ? h("span", { class: "wa-conv-epingle", title: tr("Épinglée"), "aria-label": tr("Épinglée") }, icone("epingle", 14)) : null, h("strong", null, nomConversation(c, clientDe(c))), etapesDisponibles() && conversationClient(c) ? pastillesEtapes(c) : e ? (etiquetteEntreprise(e.id) ? h("span", { class: `wa-marque ${marqueEntite(e) || ""}` }, etiquetteEntreprise(e.id)) : null) : h("span", { class: "wa-marque a-trier" }, tr("À trier"))),
         c.dernier_message_le ? h("time", { datetime: c.dernier_message_le }, quand(c.dernier_message_le, { langue: langueActive() })) : null
       ),
       h(
@@ -679,7 +680,8 @@ function blocFaits(c, prop) {
   const dossier = dossierPourFaits({ conv: c, client, dossiers: (etat.brut.dossiers || []).filter(dansBoite), reservations: etat.brut.reservations || [], aujourdhui: aujourdhui() });
   // Le reste à payer d'un dossier de l'autre entreprise aussi (répondre de n'importe où), avec les droits de cette entreprise.
   const r = dossier ? resumeDossierDans(dossier.id) : null;
-  const taxi = !!dossier && marqueEntite(entite(dossier.entite_id)) === "taxi";
+  // Lot L10 : le métier de l'entreprise du dossier (réglage « fonctionnement »), plus son slug.
+  const taxi = !!dossier && estTaxi(reglagesDe(dossier.entite_id));
   const brutes = faitsClient({ dossier, reservations: etat.brut.reservations || [], resume: r, aujourdhui: aujourdhui(), taxi, jour: jourCourt, montant: (n, d) => formatMontant(n, d || undefined), intervalle: (a, b) => tr("{debut} au {fin}", { debut: a, fin: b }) });
   // « Demander à l'assistant » n'est plus ici (WA-20) : le bouton « Assistant » de l'en-tête est la seule porte.
   const actions = actionsDossier(c, prop, dossier);
@@ -969,7 +971,7 @@ function actionsDossier(c, prop, dossier = null) {
   const boutons = [
     // Icônes distinctes (WA-20) : dossier, billet ; la bulle reste à l'Assistant de l'en-tête.
     assistant && ici ? h("button", { type: "button", class: "secondaire petit", "data-proposition": idDe(prop), onclick: () => versAssistant(c, prop) }, icone("dossiers", 16), relie ? tr("Mettre à jour le dossier") : tr("Créer le dossier")) : null,
-    voucherDe ? h("button", { type: "button", class: "secondaire petit", "data-dossier": idDe(voucherDe), onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("billet", 16), marqueEntite(entite(voucherDe.entite_id)) === "taxi" ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
+    voucherDe ? h("button", { type: "button", class: "secondaire petit", "data-dossier": idDe(voucherDe), onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("billet", 16), estTaxi(reglagesDe(voucherDe.entite_id)) ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
   ].filter(Boolean);
   return boutons.length ? h("div", { class: "wa-actions-dossier", "data-pas-saisie": "" }, boutons) : null;
 }
@@ -1003,7 +1005,7 @@ function cartePaiement(c) {
   const ici = boiteDe(c.entite_id);
   const dossier = ici ? dossierDe(c) : null;
   const droits = ici ? permissionsDe(c.entite_id) : [];
-  const peutNoter = !!dossier && droits.includes("paiements.ecrire") && droits.includes("finances.voir") && marqueEntite(entite(c.entite_id)) !== "taxi";
+  const peutNoter = !!dossier && droits.includes("paiements.ecrire") && droits.includes("finances.voir") && !estTaxi(reglagesDe(c.entite_id));
   const ignorer = async (e) => {
     e.currentTarget.disabled = true;
     try {
@@ -2833,7 +2835,7 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
       ? filtrerPretes(liste)
       : estFiltreEtape(f)
       ? filtrerParEtape(liste, f)
-      : etapes && (f === "secret" || f === "taxi")
+      : etapes && clesDuNumero().includes(f)
       ? liste.filter((c) => dansEntreprise(c, f))
       : etapes && f === "a_trier"
       ? liste.filter(aTrierNonClient)
@@ -2866,10 +2868,11 @@ function construire({ idOuvert, messages, erreur, avant, surPlace = false, charg
   const parEtape = etapes ? filtresEtapes(actives, filtre) : [];
   for (const f of parEtape) nombres[f.valeur] = f.nombre;
   if (etapes) {
-    for (const m of ["secret", "taxi"]) nombres[m] = actives.filter((c) => dansEntreprise(c, m)).length;
+    for (const m of clesDuNumero()) nombres[m] = actives.filter((c) => dansEntreprise(c, m)).length;
     nombres.a_trier = actives.filter(aTrierNonClient).length;
   }
-  const suite = FILTRES.slice(1).filter((f) => !etapes || f.valeur !== "a_trier" || nombres.a_trier || filtre === "a_trier");
+  // Lot L10 : un filtre par entreprise du numéro, seulement s'il en sert plusieurs (nom court).
+  const suite = [...FILTRES.slice(1), ...filtresEntreprisesEcran()].filter((f) => !etapes || f.valeur !== "a_trier" || nombres.a_trier || filtre === "a_trier");
   nombres.archivees = conversations.filter(estArchivee).length;
   const archives = rangementDisponible() && (nombres.archivees || filtre === "archivees") ? [{ valeur: "archivees", libelle: N_("Archivées") }] : [];
   // Lot D : « Les miennes » et « Non attribuées », seulement à plusieurs.

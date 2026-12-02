@@ -6,13 +6,16 @@
 // « Message de nuit » (migration 132) : le message d'absence envoyé par Gestion à la place de l'app de Nani en mode avion, activé ou non, son
 // texte et ses heures (Bangkok). Enregistré à part par whatsapp_regler_nuit, qui contrôle les droits côté serveur.
 import { etat, entiteActive, estSuperAdmin, permissionsDe, droitsWhatsAppEnBase, voitToutDans, ecranVoucherSeul, organisationActiveId } from "../etat.mjs";
+import { contexteOrg } from "../contexte-org.mjs";
+import { entreprisesDuNumero, droitsWhatsAppParPersonne, etatDuCompte } from "../whatsapp-comptes-calc.mjs";
 import { h, toast, confirmer } from "../ui.mjs";
 import { tr, N_, localeActive } from "../i18n.mjs";
 import { lecteurWhatsApp, etatCompte, numeroAffiche } from "../whatsapp-calc.mjs";
 import { resumeReception } from "../whatsapp-fiabilite-calc.mjs";
 import { reglageNuit, lireReglageNuit, TEXTE_NUIT } from "../whatsapp-nuit-calc.mjs";
 
-const date = (iso) => (iso ? new Date(iso).toLocaleString(localeActive(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : "");
+const date = (iso) => (iso ? new Date(iso).toLocaleString(localeActive(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: contexteOrg().fuseau || "UTC" }) : "");
+const LIBELLES_DROITS = { lire: N_("lire"), repondre: N_("répondre"), regler: N_("régler") };
 
 export function blocReglagesWhatsApp() {
   if (!etat.brut || etat.brut.whatsapp_disponible !== true) return null;
@@ -27,7 +30,7 @@ export function blocReglagesWhatsApp() {
     checked: r.reception_active !== false,
     onchange: async (e) => {
       const actif = e.target.checked;
-      if (!actif && !(await confirmer(tr("Couper la réception ? Les messages des clients continuent d'arriver dans l'app de Nani mais plus dans Gestion, sans réponse préparée ni notification."), tr("Couper la réception"), true))) return void (e.target.checked = true);
+      if (!actif && !(await confirmer(tr("Couper la réception ? Les messages des clients continuent d'arriver dans l'app WhatsApp Business mais plus dans Gestion, sans réponse préparée ni notification."), tr("Couper la réception"), true))) return void (e.target.checked = true);
       e.target.disabled = true;
       try {
         const ligne = await etat.store.whatsappReception(r.organisation_id, actif);
@@ -46,11 +49,12 @@ export function blocReglagesWhatsApp() {
     { "data-pas-saisie": "" },
     h("legend", null, tr("WhatsApp")),
     h("label", { class: "case", for: "wa-reception" }, caseReception, tr("Recevoir les messages WhatsApp")),
-    h("p", { class: "aide" }, tr("Le numéro de Secret et de VIP Taxi Lanta. Chaque message arrive dans l'écran WhatsApp avec une réponse préparée. Cette case s'enregistre tout de suite.")),
+    h("p", { class: "aide" }, tr("Chaque message arrive dans l'écran WhatsApp avec une réponse préparée. Cette case s'enregistre tout de suite.")),
     h(
       "dl",
       { class: "wa-reglages-etat" },
-      r.numero ? [h("dt", null, tr("Numéro")), h("dd", null, numeroAffiche(r.numero))] : null,
+      // Lot L10 : le compte WhatsApp de l'organisation, en lecture seule (le numéro et les entreprises se règlent chez l'éditeur).
+      ...ligneCompte(r),
       h("dt", null, tr("Compte")),
       h("dd", { class: `wa-compte ${compte.cle}` }, tr(compte.libelle, compte.vars), r.etat_le ? h("span", { class: "aide" }, ` ${date(r.etat_le)}`) : null),
       h("dt", null, tr("Dernier message reçu")),
@@ -59,6 +63,25 @@ export function blocReglagesWhatsApp() {
     ),
     blocMessageNuit(r)
   );
+}
+
+// Compte WhatsApp (lot L10, migration 233) : numéro, état, entreprises servies et qui a quel droit. Rien ne s'y modifie ici.
+function ligneCompte(r) {
+  const org = organisationActiveId();
+  const compte = (etat.brut.whatsapp_comptes || []).find((c) => c.organisation_id === org && c.statut !== "retire") || null;
+  const numero = (compte && compte.numero_e164) || r.numero;
+  const liste = entreprisesDuNumero(etat.brut.entites || [], etat.brut.whatsapp_compte_entites || []);
+  const equipe = droitsWhatsAppParPersonne({ entites: liste, membres: etat.brut.membres, roles: etat.brut.roles, profils: etat.brut.profils, organisation: org });
+  const e = etatDuCompte(compte);
+  return [
+    numero ? [h("dt", null, tr("Numéro")), h("dd", null, numeroAffiche(numero))] : null,
+    compte ? [h("dt", null, tr("État du numéro")), h("dd", { class: `wa-compte ${e.cle}` }, tr(e.libelle))] : null,
+    liste.length ? [h("dt", null, tr("Entreprises servies")), h("dd", null, liste.map((x) => x.nom).join(", "))] : null,
+    equipe.length
+      ? [h("dt", null, tr("Qui a quel droit")), h("dd", null, h("ul", { class: "wa-reglages-droits" }, equipe.map((p) => h("li", null, `${p.nom} : ${p.droits.map((d) => tr(LIBELLES_DROITS[d])).join(", ")}`))))]
+      : null,
+    compte ? [h("dt", null, ""), h("dd", { class: "aide" }, tr("Le numéro et les entreprises qu'il sert se règlent avec l'éditeur du logiciel."))] : null,
+  ];
 }
 
 // Les erreurs du formulaire (whatsapp-nuit-calc.mjs, copie de la fonction « whatsapp » qui ne connaît pas tr) : marquées ici pour la traduction.
@@ -107,7 +130,7 @@ function blocMessageNuit(r) {
     { class: "wa-nuit" },
     h("h3", null, tr("Message de nuit")),
     h("label", { class: "case", for: "wa-nuit-active" }, caseNuit, tr("Répondre automatiquement la nuit")),
-    h("p", { class: "aide" }, tr("Quand le téléphone de Nani est en mode avion, Gestion envoie ce message à une personne qui écrit pour la première fois pendant ces heures (heure de Thaïlande). Jamais à quelqu'un qui a déjà écrit ou à qui l'équipe a déjà écrit, à un Contact personnel, un partenaire ou un apporteur.")),
+    h("p", { class: "aide" }, tr("Quand le téléphone de l'équipe est en mode avion, Gestion envoie ce message à une personne qui écrit pour la première fois pendant ces heures (heure de l'organisation). Jamais à quelqu'un qui a déjà écrit ou à qui l'équipe a déjà écrit, à un Contact personnel, un partenaire ou un apporteur.")),
     h(
       "div",
       { class: "wa-nuit-heures" },

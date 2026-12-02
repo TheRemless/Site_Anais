@@ -30,6 +30,7 @@ import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
 import { ATTENTE_MS, DUREE_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
+import { entitesDuNumero } from "./comptes.js";
 import { paysOrganisation } from "./pays.ts";
 import { prenomWhatsApp, prenomsDe } from "../agent/reglages-agent.js";
 
@@ -124,10 +125,10 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
 }
 
 // Lot L5 (29.11.2026) : ce que le tri sait des entreprises du numéro (identifiant, nom, réglages, dans l'ordre des entreprises) et le pays de
-// l'organisation (organisations.pays, migrations 157 et 158 ; vide : null, le tri reste neutre). La liste des entreprises du numéro reste
-// celle d'aujourd'hui, les slugs secret et taxi (WA-07 de l'audit du 29.11, reporté au lot L10) : une agence neuve n'a pas encore de tri.
+// l'organisation (organisations.pays, migrations 157 et 158 ; vide : null, le tri reste neutre). Les entreprises du numéro : celles du compte
+// WhatsApp de l'organisation (lot L10, whatsapp_compte_entites).
 export async function contexteTri(db: SupabaseClient, conv: Conv) {
-  const { data: ents } = await db.from("entites").select("id, slug, nom, ordre").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+  const { data: ents } = await entitesDuNumero(db, conv.organisation_id, "id, slug, nom");
   const liste = [...(ents || [])].sort((a: any, b: any) => (a.ordre ?? 0) - (b.ordre ?? 0) || String(a.slug).localeCompare(String(b.slug)));
   const ids = liste.map((e: any) => e.id);
   const regl = ids.length ? await db.from("reglages").select("entite_id, valeur").in("entite_id", ids) : { data: [], error: null };
@@ -162,11 +163,12 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   if (!dernier || dernier.sens !== "entrant") return { erreur: "rien_a_repondre" };
   const cle = Deno.env.get("ANTHROPIC_API_KEY");
   if (!cle) return { erreur: "non_configure" };
-  const suggestion = lu.conv.tri && (lu.conv.tri.entreprise === "secret" || lu.conv.tri.entreprise === "taxi") ? lu.conv.tri.entreprise : null;
   // Une conversation à trier sans entreprise suggérée : avec l'espace unifié (AGENT_UNIFIE), l'agent cherche dans les deux catalogues et
-  // choisit l'entreprise de chaque service, on part donc de Secret sans rien ranger (lot 2 du 20.11.2026 : ne plus bloquer sur « à trier »).
-  // Sans l'espace unifié, Nani choisit d'abord (on ne prend pas un catalogue au hasard).
-  const { data: ents } = await db.from("entites").select("id, slug").eq("organisation_id", lu.conv.organisation_id).in("slug", ["secret", "taxi"]);
+  // choisit l'entreprise de chaque service, on part donc de la première entreprise du numéro sans rien ranger (lot 2 du 20.11.2026 : ne
+  // plus bloquer sur « à trier »). Sans l'espace unifié, Nani choisit d'abord (on ne prend pas un catalogue au hasard).
+  const { data: ents } = await entitesDuNumero(db, lu.conv.organisation_id);
+  // La suggestion du tri : seulement une entreprise du numéro (lot L10 : plus de liste de slugs écrite ici).
+  const suggestion = lu.conv.tri && (ents || []).some((e) => e.slug === lu.conv.tri.entreprise) ? lu.conv.tri.entreprise : null;
   let defaut: string | null = null;
   if ((!lu.conv.entite_id || clientCommun(lu.conv)) && !suggestion && unifieAllume(Deno.env.get("AGENT_UNIFIE") || "")) {
     const { data: regls } = await db.from("reglages").select("entite_id, valeur").in("entite_id", (ents || []).map((e) => e.id));
@@ -202,7 +204,7 @@ export async function iaOuverte(db: SupabaseClient, conv: Conv) {
   if (!option.ok || !option.active) return false;
   const [recep, ents] = await Promise.all([
     db.from("whatsapp_reglages").select("reception_active").eq("organisation_id", conv.organisation_id).maybeSingle(),
-    db.from("entites").select("id").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]),
+    entitesDuNumero(db, conv.organisation_id, "id"),
   ]);
   if (recep.error || ents.error || !recep.data) return false;
   const ids = (ents.data || []).map((e) => e.id);
@@ -216,7 +218,7 @@ export async function iaOuverte(db: SupabaseClient, conv: Conv) {
 // L'entreprise de la conversation (ou celle suggérée par le tri pour une conversation à trier) a coché la préparation automatique.
 // Réglages illisibles : sur demande (jamais l'inverse).
 async function preparationAutoPermise(db: SupabaseClient, conv: Conv, suggestion: string | null) {
-  const { data: ents, error } = await db.from("entites").select("id, slug").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+  const { data: ents, error } = await entitesDuNumero(db, conv.organisation_id);
   if (error) return false;
   const ent = entrepriseReponse({ conv, ents: ents || [], suggestion });
   const lu = ent ? await db.from("reglages").select("valeur").eq("entite_id", ent.id).maybeSingle() : null;
@@ -254,7 +256,7 @@ async function garderTri(db: SupabaseClient, conversationId: string, decision: {
 // Les noms qu'un client ne peut pas se donner (revue de sécurité de la PR 306) : fiches partenaires et contacts typés de l'organisation,
 // prénoms de l'équipe. Une lecture en échec rend null : aucun nom n'est écrit.
 async function nomsInterdits(db: SupabaseClient, conv: Conv) {
-  const ents = conv.entite_id ? { data: [{ id: conv.entite_id }], error: null } : await db.from("entites").select("id").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+  const ents = conv.entite_id ? { data: [{ id: conv.entite_id }], error: null } : await entitesDuNumero(db, conv.organisation_id, "id");
   if (ents.error) return null;
   const ids = (ents.data || []).map((e: { id: string }) => e.id);
   if (!ids.length) return null;
@@ -330,7 +332,7 @@ async function preparer(
   t0: number,
   { anthropic, appels, j, suggestion, defaut = null }: { anthropic: Anthropic; appels: { usage: Record<string, unknown>; modele: string }[]; j: ReturnType<typeof journalEnCours>; suggestion: string | null; defaut?: string | null },
 ) {
-  const { data: entites } = await db.from("entites").select("id, slug, nom").eq("organisation_id", conv.organisation_id).in("slug", ["secret", "taxi"]);
+  const { data: entites } = await entitesDuNumero(db, conv.organisation_id, "id, slug, nom");
   // Un client : le catalogue de l'entreprise de la demande en cours (le tri), pas celui de la conversation. Un autre contact : son entreprise.
   const ent = entrepriseReponse({ conv, ents: entites || [], suggestion, defaut });
   const proposee = conv.entite_id && !clientCommun(conv) ? null : suggestion;

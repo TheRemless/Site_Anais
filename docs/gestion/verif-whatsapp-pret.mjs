@@ -28,8 +28,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 for (const f of migrations) await db.exec(lire(f));
+// Toutes les migrations, dans l'ordre (plus seulement 18 à 99) : le contrôle suit la base telle qu'elle est.
 ok(migrations.indexOf("migration-85-whatsapp-pret.sql") > migrations.indexOf("migration-68-contacts-apporteurs.sql"), "la migration 85 passe après la 68, sur une base vide");
 
 async function essaie(userId, sql, params = []) {
@@ -37,6 +38,12 @@ async function essaie(userId, sql, params = []) {
   try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
+}
+// Une écriture de préparation doit réussir et toucher sa ligne : une mise à jour refusée ou sans effet ne passe plus en silence.
+async function prepare(userId, sql, params = []) {
+  const r = await essaie(userId, sql, params);
+  if (!r.ok || !r.n) throw new Error(`préparation refusée ou sans effet (${r.err || "0 ligne"}) : ${sql}`);
+  return r;
 }
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -104,7 +111,7 @@ r = await essaie(u.nani, "update whatsapp_conversations set pret_retire_le = nul
 ok(r.ok && r.rows[0].pret_retire_le === null, "« Annuler » : Nani remet le retrait à vide");
 
 // ---- Lecteur seul et Mook -------------------------------------------------------------------------------------------------------------
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.secret, tom]);
+await prepare(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.secret, tom]);
 r = await essaie(u.adminTaxi, "update whatsapp_conversations set pret_retire_le = now() where id = $1", [tom]);
 ok(r.ok ? r.n === 0 : true, "l'administratrice de Taxi ne retire pas une conversation rangée chez Secret (lecture seule)" + (r.ok ? ` (${r.n} ligne)` : ""));
 r = await essaie(u.mook, "update whatsapp_conversations set pret_retire_le = now() where id = $1", [lena]);
@@ -125,7 +132,7 @@ r = await essaie(u.nani, "update whatsapp_conversations set client_id = $1, doss
 ok(r.ok && r.rows[0].entite_id === null && r.rows[0].dossier_id === dT && r.rows[0].client_id === kT, "client à trier : relié au dossier Taxi sans être rangé" + (r.ok ? "" : ` (${r.err})`));
 r = await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3 returning entite_id, dossier_id", [kS, dS, sam]);
 ok(r.ok && r.rows[0].entite_id === null && r.rows[0].dossier_id === dS, "… puis au dossier Secret, toujours commun");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, sam]);
+await prepare(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, sam]);
 r = await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3 returning entite_id, dossier_id", [kS, dS, sam]);
 ok(r.ok && r.rows[0].dossier_id === dS, "rangé chez Taxi, un dossier Secret se relie quand même");
 r = await essaie(u.nani, "update whatsapp_conversations set entite_id = null, client_id = $1, dossier_id = $2 where id = $3 returning entite_id, dossier_id", [kT, dT, sam]);
@@ -135,19 +142,21 @@ ok(r.ok && r.rows[0].dossier_id === null && r.rows[0].client_id === null, "jamai
 r = await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3 returning dossier_id", [kS, dT, sam]);
 ok(r.ok && r.rows[0].dossier_id === null, "un dossier qui n'est pas celui de la fiche est retiré");
 // Une administratrice de Taxi seulement ne relie pas un dossier de Secret.
-await essaie(u.nani, "update whatsapp_conversations set client_id = null, dossier_id = null where id = $1", [sam]);
+await prepare(u.nani, "update whatsapp_conversations set client_id = null, dossier_id = null where id = $1", [sam]);
 r = await essaie(u.adminTaxi, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3 returning dossier_id", [kS, dS, sam]);
 ok(r.ok && r.n === 1 && r.rows[0].dossier_id === null, "l'administratrice de Taxi seule ne relie pas un dossier de Secret");
 r = await essaie(u.adminTaxi, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3 returning dossier_id", [kT, dT, sam]);
 ok(r.ok && r.rows[0].dossier_id === dT, "… mais relie un dossier de Taxi");
 // Un contact qui n'est pas un client garde la règle d'avant.
 const hotel = await ranger("+447700900566", "Room 12 is ready");
-await essaie(u.nani, "update whatsapp_conversations set type_contact = 'hotel' where id = $1", [hotel]);
+// Migration 110 : un hôtel est un partenaire (type_contact n'accepte plus que client, apporteur, partenaire).
+const pose = await prepare(u.nani, "update whatsapp_conversations set type_contact = 'partenaire' where id = $1 returning type_contact", [hotel]);
+ok(pose.rows[0].type_contact === "partenaire", "le contact de l'hôtel est posé « partenaire »");
 r = await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3 returning dossier_id", [kT, dT, hotel]);
 ok(r.ok && r.rows[0].dossier_id === null, "un hôtel à trier n'est relié à aucun dossier (règle d'avant)");
 // La fonction (clé de service) relie aussi un client sans le ranger (liaison après une demande du site), depuis un lien vide (un lien posé
 // n'est jamais écrasé par elle, whatsapp_proteger_classement).
-await essaie(u.nani, "update whatsapp_conversations set client_id = null, dossier_id = null where id = $1", [sam]);
+await prepare(u.nani, "update whatsapp_conversations set client_id = null, dossier_id = null where id = $1", [sam]);
 await db.query("update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3", [kS, dS, sam]);
 ok((await lien(sam)).dossier_id === dS, "la clé de service relie un client à un dossier Secret");
 

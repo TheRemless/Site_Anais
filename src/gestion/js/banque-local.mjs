@@ -7,6 +7,10 @@ import { lireReleve, controlerReleve, empreinteMouvement, bloquants, masquerComp
 import { grilleDemo } from "./banque-demo.mjs";
 import { phraseDemo } from "./banque-phrase-demo.mjs";
 
+// La démo est publique : elle montre ce que l'outil fait en ligne. Les gestes pas encore en production (pièce par mouvement, phrase traduite,
+// dossier du mois) ne paraissent qu'avec « maquette=1 » dans l'adresse.
+const MAQUETTE = typeof location !== "undefined" && /[?&]maquette=1/.test(location.search || "");
+
 export const TABLES_BANQUE = ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions", "banque_categories", "banque_depenses", "banque_contreparties", "banque_justificatifs"];
 
 export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisateur }) {
@@ -76,7 +80,19 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
   const validerLigne = (r) => {
     const m = d().banque_mouvements.find((x) => x.id === r.mouvement_id);
     // Le sens et le plafond d'une fiche, comme banque_valider_ligne (migration 206) : coalesce(reçu, prévu) pour une commission ou un net.
-    if ((["paiement", "commission", "apport"].includes(r.cible) && m.montant < 0) || (["net", "depense", "salaire"].includes(r.cible) && m.montant > 0)) throw new Error(tr("Cette sorte de rapprochement ne va pas dans le sens du mouvement"));
+    if ((["paiement", "commission", "apport", "rembourse_recu", "pret_recu"].includes(r.cible) && m.montant < 0) || (["net", "depense", "salaire", "rembourse_client", "retrait", "pret_rembourse"].includes(r.cible) && m.montant > 0)) throw new Error(tr("Cette sorte de rapprochement ne va pas dans le sens du mouvement"));
+    if (["rembourse_client", "rembourse_recu"].includes(r.cible) && r.cible_id) {
+      // Comme la migration 216 : un remboursement client vise un remboursement noté (montant négatif) et ne le dépasse pas ; un
+      // remboursement reçu d'un partenaire vise un service, sans plafond.
+      const fiche = r.cible === "rembourse_client" ? (d().paiements || []).find((x) => x.id === r.cible_id) : (d().reservations_nets || []).find((x) => x.id === r.cible_id);
+      if (!fiche) throw new Error(tr(r.cible === "rembourse_client" ? "Paiement introuvable" : "Service introuvable"));
+      if (r.cible === "rembourse_client") {
+        if (Number(fiche.montant) >= 0) throw new Error(tr("Un remboursement client vise un remboursement noté dans le dossier"));
+        const deja = d().banque_rapprochements.filter((x) => x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide" && x.id !== r.id).reduce((t, x) => t + c2(x.montant), 0);
+        if (deja + c2(r.montant) > Math.abs(c2(fiche.montant))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
+      }
+      r.cible_entite_id = fiche.entite_id;
+    }
     if (["paiement", "commission", "net"].includes(r.cible) && r.cible_id) {
       const val = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
       const n = r.cible === "paiement" ? null : (d().reservations_nets || []).find((x) => x.id === r.cible_id);
@@ -313,6 +329,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
         categories: d().banque_categories.filter((c) => c.organisation_id === compte.organisation_id).sort((a, b) => a.ordre - b.ordre),
         // Refonte du 02.12.2026 : les pièces déposées sur les mouvements du mois (jamais celles d'une ligne masquée) et ce qu'il faut
         // pour relier seuls les documents de Gestion (factures de commission, factures des dossiers, fiches de salaire).
+        autresParts: d().banque_rapprochements.filter((r) => !ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id && !cachee(r)).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut })),
+        capacites: { justificatifs: MAQUETTE, phrase: MAQUETTE },
         justificatifs: (d().banque_justificatifs || []).filter((j) => ids.has(j.mouvement_id) && !caches.has(j.mouvement_id) && !j.retire_le),
         contexte: contexteJustif(ids),
       });

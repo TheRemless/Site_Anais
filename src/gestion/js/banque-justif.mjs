@@ -6,8 +6,8 @@
 import { N_ } from "./i18n.mjs";
 
 // Les natures proposées à la personne, dans l'ordre de l'écran, par sens. `cible` : la sorte enregistrée en base ; `fiche` : ce qu'elle
-// vise (liste à choisir) ; `categorie` : une dépense préréglée. Les sortes « rembourse_recu », « rembourse_client » et « retrait »
-// demandent la migration 216.
+// vise (liste à choisir) ; `categorie` : une dépense préréglée. Les sortes au-delà des huit premières viennent de
+// la migration 216.
 export const NATURES = {
   paiement: { libelle: N_("Paiement d'un dossier"), sens: "entree", cible: "paiement", fiche: "paiement" },
   commission: { libelle: N_("Commission d'un partenaire"), sens: "entree", cible: "commission", fiche: "commission" },
@@ -19,7 +19,10 @@ export const NATURES = {
   salaire: { libelle: N_("Salaire"), sens: "sortie", cible: "salaire" },
   rembourse_client: { libelle: N_("Remboursement fait à un client"), sens: "sortie", cible: "rembourse_client", fiche: "remboursement" },
   retrait: { libelle: N_("Retrait de l'associée"), sens: "sortie", cible: "retrait" },
+  pret_recu: { libelle: N_("Prêt de l'associée"), sens: "entree", cible: "pret_recu" },
+  pret_rembourse: { libelle: N_("Remboursement du prêt de l'associée"), sens: "sortie", cible: "pret_rembourse" },
   transfert: { libelle: N_("Transfert entre comptes de l'entreprise"), sens: "les_deux", cible: "transfert" },
+  erreur: { libelle: N_("Virement reçu par erreur ou renvoyé"), sens: "les_deux", cible: "erreur" },
   autre: { libelle: N_("Autre"), sens: "les_deux", cible: "autre" },
 };
 export const naturesDuSens = (montant) => Object.entries(NATURES).filter(([, n]) => n.sens === "les_deux" || n.sens === (montant > 0 ? "entree" : "sortie")).map(([cle]) => cle);
@@ -36,6 +39,9 @@ export const NOM_CIBLE = {
   retrait: N_("Retrait"),
   rembourse_recu: N_("À reverser au client"),
   rembourse_client: N_("Remboursement client"),
+  pret_recu: N_("Prêt de l'associée"),
+  pret_rembourse: N_("Remboursement de prêt"),
+  erreur: N_("Reçu par erreur ou renvoyé"),
   autre: N_("Autre"),
 };
 

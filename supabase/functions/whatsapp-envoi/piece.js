@@ -18,7 +18,7 @@ import { fenetreOuverte } from "../whatsapp/proposer.js";
 import { lireReponseTelnyx, corpsTelnyxImage, corpsTelnyxDocument, lienAvecVersion, cheminSortant, cheminSortantValide, mediaPiece, refusEnvoi, BUCKET_SORTANT } from "./calc.js";
 import { coexistenceEtFenetre } from "./voucher.js";
 
-// ctx : { sb, admin, fetch, cle, profil, webhook, organisation, contenuInterne, uuid(), maintenant(), journal(), auteur }
+// ctx : { sb, admin, fetch, cle, webhook, organisationAppelant, expediteur(org), contenuInterne, uuid(), maintenant(), journal(), auteur }
 // demande : { conversation_id, envoi_id, legende, montants_confirmes, octets, piece: pieceAcceptee(...) }
 export async function envoyerPiece(ctx, demande) {
   const rep = (status, corps) => ({ status, corps });
@@ -32,7 +32,8 @@ export async function envoyerPiece(ctx, demande) {
   if (!conv) return rep(403, { erreur: "droit_manquant" });
   const peut = await sb.rpc("whatsapp_peut_ecrire", { p_conversation: conv.id });
   if (peut.error || peut.data !== true) return rep(403, { erreur: "droit_manquant" });
-  if (!ctx.organisation || conv.organisation_id !== ctx.organisation) return rep(503, { erreur: "non_configure" });
+  // L'organisation de l'appelant, vérifiée côté serveur (lot L10) : jamais d'envoi au nom d'une autre agence.
+  if (!ctx.organisationAppelant || conv.organisation_id !== ctx.organisationAppelant) return rep(403, { erreur: "droit_manquant" });
 
   // 2. Fenêtre de 24 h vue par la base. Une lecture en échec n'est pas une fenêtre fermée.
   const msgs = await sb.from("whatsapp_messages").select("sens, envoye_le").eq("conversation_id", conv.id).eq("sens", "entrant").order("envoye_le", { ascending: false }).limit(1);
@@ -52,16 +53,16 @@ export async function envoyerPiece(ctx, demande) {
 
   // 4. Configuration, coexistence et fenêtre chez Telnyx.
   if (!ctx.cle) return rep(503, { erreur: "non_configure" });
-  const regl = await admin.from("whatsapp_reglages").select("numero").eq("organisation_id", conv.organisation_id).maybeSingle();
-  if (regl.error) return rep(500, { erreur: "base" });
-  const numero = regl.data && regl.data.numero;
-  if (!numero) return rep(503, { erreur: "numero_inconnu" });
+  // L'expéditeur : numéro et profil de messagerie du compte de cette organisation (lot L10, whatsapp/comptes.js).
+  const de = await ctx.expediteur(conv.organisation_id);
+  if (!de.ok) return rep(de.erreur === "base" ? 500 : 503, { erreur: de.erreur });
+  const numero = de.numero;
   const telnyx = await coexistenceEtFenetre(ctx, numero, conv.telephone);
   if (telnyx.refus) return rep(409, telnyx.refus);
 
   // 5. Verrou et rangement d'un seul tenant, avant tout dépôt.
   const chemin = cheminSortant(conv.organisation_id, ctx.uuid(), piece.mime, ctx.maintenant());
-  if (!cheminSortantValide(chemin, ctx.organisation)) return rep(500, { erreur: "base" });
+  if (!cheminSortantValide(chemin, conv.organisation_id)) return rep(500, { erreur: "base" });
   const media = mediaPiece({ piece, taille: demande.octets.length, chemin });
   const m = { sens: "sortant", origine: "gestion", type: piece.genre, texte: demande.legende || null, medias: [media], envoye_le: new Date(ctx.maintenant()).toISOString(), statut_envoi: "envoi" };
   let range = await admin.rpc("whatsapp_ranger_envoi", { org: conv.organisation_id, tel: conv.telephone, m, envoi: demande.envoi_id, auteur: ctx.auteur || null });
@@ -106,8 +107,8 @@ export async function envoyerPiece(ctx, demande) {
 
   const corps =
     piece.genre === "image"
-      ? corpsTelnyxImage({ de: numero, vers: conv.telephone, lien, legende: demande.legende, profil: ctx.profil, webhook: ctx.webhook })
-      : corpsTelnyxDocument({ de: numero, vers: conv.telephone, lien, nom: piece.nom, legende: demande.legende, profil: ctx.profil, webhook: ctx.webhook });
+      ? corpsTelnyxImage({ de: numero, vers: conv.telephone, lien, legende: demande.legende, profil: de.profil || undefined, webhook: ctx.webhook })
+      : corpsTelnyxDocument({ de: numero, vers: conv.telephone, lien, nom: piece.nom, legende: demande.legende, profil: de.profil || undefined, webhook: ctx.webhook });
   let reponse;
   try {
     reponse = await ctx.fetch("https://api.telnyx.com/v2/messages/whatsapp", { method: "POST", headers: { Authorization: `Bearer ${ctx.cle}`, "Content-Type": "application/json" }, body: JSON.stringify(corps), redirect: "error", signal: AbortSignal.timeout(15_000) });

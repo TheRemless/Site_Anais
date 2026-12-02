@@ -216,8 +216,8 @@ export function signalDuMessage(m, avant = []) {
   if (!t) return null;
   if (m.sens === "sortant") {
     if (PAS_CONFIRMATION.test(t) || questionReservation(t)) return null;
-    if (CONFIRMATION.test(t)) return { source: "nani", motif: "confirmation" };
-    if (estRecapitulatif(brut)) return { source: "nani", motif: "recapitulatif" };
+    if (CONFIRMATION.test(t)) return { source: "equipe", motif: "confirmation" };
+    if (estRecapitulatif(brut)) return { source: "equipe", motif: "recapitulatif" };
     return null;
   }
   if (m.sens !== "entrant") return null;
@@ -330,7 +330,8 @@ export function etatPret(conv, messages = [], maintenant = new Date().toISOStrin
   const depuis = prix ? prix.envoye_le : signal.message.envoye_le;
   const iPrix = prix ? v.indexOf(prix) : -1;
   const ent = typeof entrepriseDu === "function" ? entrepriseDu(v, iPrix >= 0 ? iPrix : signal.index) : null;
-  const reserve = reserveDepuis(reservations, depuis, { v, entreprise: ["secret", "taxi"].includes(ent) ? ent : null });
+  // Lot L10 : la clé d'entreprise rendue par entrepriseDu (tri ou mots), plus une liste écrite ici.
+  const reserve = reserveDepuis(reservations, depuis, { v, entreprise: typeof ent === "string" && ent ? ent : null });
   if (reserve) return { pret: false, motif: "reserve", reserve_le: reserve, calcule_le: maintenant };
   return {
     pret: true,

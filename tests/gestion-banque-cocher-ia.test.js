@@ -27,7 +27,7 @@ test("revue de la 416, refonte du 02.12.2026 : les gestes de lot se recalculent 
   const debut = VUE.indexOf("const rendreListe = () => {");
   const corps = VUE.slice(debut, VUE.indexOf("};", debut));
   assert.match(corps, /zoneGestes\.replaceChildren\(\.\.\.gestesLot\(l\)\)/);
-  assert.match(VUE, /function gestesLot\(liste\) \{\n\s+if \(!ecrit \|\| ecran\.choisis\.size\) return \[\];\n\s+const surs = lotsSurs\(new Map\(\[\.\.\.parMvt\]\.filter\(\(\[id\]\) => liste\.some/);
+  assert.match(VUE, /function gestesLot\(liste\) \{\n\s+if \(!ecrit \|\| ecran\.choisis\.size\) return \[\];\n\s+const surs = lotsSurs\(new Map\(\[\.\.\.sansAutreDevise\(parMvt\)\]\.filter\(\(\[id\]\) => liste\.some/);
   assert.match(VUE, /function barreLot\(\) \{\n\s+if \(!ecrit \|\| !ecran\.choisis\.size\) return null;/);
 });
 

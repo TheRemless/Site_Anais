@@ -244,6 +244,8 @@
 .banque-justif.attente { opacity: 0.6; }
 /* Panneau ouvert, ou fenêtre moyenne : la ligne passe sur deux rangées (qui et montant, puis nature, justificatif et état). */
 .avec-panneau .banque-ligne { grid-template-columns: 2.75rem 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "sel heure qui qui montant" "sel . nature justif statut" ". . actions actions actions"; }
+/* Sans les justificatifs (pas encore en base) : la nature prend la place. */
+.banque-ligne.sans-colonne-justif .banque-nature { grid-column-end: span 2; }
 @media (max-width: 1280px) { .banque-espace.avec-panneau { grid-template-columns: minmax(0, 1fr) 24rem; } .banque-ligne { grid-template-columns: 2.75rem 3.25rem minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "sel heure qui qui montant" "sel . nature justif statut" ". . actions actions actions"; } }
 
 /* Téléphone : la ligne devient une carte, le montant passe en haut à droite. */

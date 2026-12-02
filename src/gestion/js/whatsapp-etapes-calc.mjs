@@ -23,6 +23,7 @@
 // Performance (relecture n° 8) : clients, dossiers et réservations sont indexés une fois par tableau (WeakMap) ; l'écran calcule les étapes
 // une fois par rendu (views/whatsapp-etapes.mjs).
 import { N_ } from "./i18n.mjs";
+import { clesDuNumero } from "./whatsapp-calc.mjs";
 import { memeNumero, cleTelephone } from "./demandes-whatsapp-calc.mjs";
 import { decisionPret, TYPES_EXCLUS } from "./whatsapp-pret-calc.mjs";
 
@@ -38,7 +39,8 @@ export const ETAPES = [
 export const VALEURS_ETAPES = ETAPES.map((e) => e.valeur);
 export const libelleEtape = (v) => (ETAPES.find((e) => e.valeur === v) || {}).libelle || "";
 // Les clés d'entreprise d'une étape : « secret », « taxi », ou « aucune » (entreprise pas encore connue).
-export const CLES_ENTREPRISE = ["secret", "taxi", "aucune"];
+// Lot L10 : les clés des entreprises du numéro (whatsapp_compte_entites), puis « aucune ».
+export const clesEntreprise = () => [...clesDuNumero(), "aucune"];
 // Le tri écarte un contact qui n'est pas un client seulement pour ces motifs ; « non_client » (posé sans appel pour un contact typé) ne
 // compte pas : c'est le type du moment qui décide.
 // Relecture finale du 22.11.2026 (migration 110) : plus « partenaire », seul un type posé par Nani ou déduit sort une conversation des étapes.
@@ -174,7 +176,7 @@ export function etapesConversation(c, { dossiers = [], clients = [], reservation
   // ZTP reste à part : un client qui a un dossier hors de Secret et de Taxi (ZTP) n'a pas d'étape « Nouvelle demande » ici tant qu'aucun
   // prix en bahts ni aucun dossier de Secret ou de Taxi n'existe pour lui (sa demande est celle de ZTP).
   const ailleurs = duClient.some((d) => d && !d.annule && !marqueDe(d.entite_id)) || !!(f && f.pret && f.pret.entreprise === "ztp");
-  for (const cle of ["secret", "taxi"]) {
+  for (const cle of clesDuNumero()) {
     const ici = duClient.filter((d) => d && !d.annule && marqueDe(d.entite_id) === cle).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
     const d = ici[0] || null;
     const resas = d ? rIdx.parDossier.get(d.id) || [] : [];
@@ -193,21 +195,21 @@ export function etapesConversation(c, { dossiers = [], clients = [], reservation
     const prixApres = d && prixLe > (dernierService || 0) && clientAvantPrix > (dernierService || 0);
     // Une question sans prix, posée pendant qu'un dossier de l'autre entreprise est en cours (« le transfert du retour est-il inclus ? »,
     // cas C18) : un suivi de ce dossier, pas une nouvelle demande ici.
-    const suiviAutre = parMessages && parMessages.etape === "nouvelle" && !d && duClient.some((x) => x && !x.annule && ["secret", "taxi"].includes(marqueDe(x.entite_id)) && marqueDe(x.entite_id) !== cle && (t(x.created_at) || 0) <= parMessages.depuis);
+    const suiviAutre = parMessages && parMessages.etape === "nouvelle" && !d && duClient.some((x) => x && !x.annule && clesDuNumero().includes(marqueDe(x.entite_id)) && marqueDe(x.entite_id) !== cle && (t(x.created_at) || 0) <= parMessages.depuis);
     const messages = parMessages && !(ailleurs && !d && parMessages.etape === "nouvelle") && !suiviAutre ? parMessages : null;
     const e = parDossier && !(prixApres && messages) ? { ...parDossier, dossier: d } : messages ? { ...messages, dossier: null } : null;
     if (e) auto[cle] = e;
     derniers[cle] = maxi(e && e.depuis, parDossier && parDossier.dernier, t(m.prix_le), t(m.demande_le), t(m.refus_le), t(f && f.dernier_client_le));
   }
-  // Une étape sans entreprise : seulement si ni Secret ni Taxi n'en ont.
-  if (!auto.secret && !auto.taxi) {
+  // Une étape sans entreprise : seulement si aucune entreprise du numéro n'en a (R400-05).
+  if (!clesDuNumero().some((k) => auto[k])) {
     const e = etapeMessages(f, "inconnu", { pretRetire, maintenant });
     const triDemande = c.tri && ["demande_client", "suivi_reservation"].includes(c.tri.motif);
     // ZTP reste à part : un client qui n'a de dossier que chez ZTP n'a pas d'étape « sans entreprise » ici.
     if (e && !ailleurs) auto.aucune = { ...e, dossier: null };
     else if (!e && !ailleurs && triDemande && !(f && f.par && Object.values(f.par).some((x) => x.refus_le))) auto.aucune = { etape: "nouvelle", depuis: t(f && f.premier_client_le) || t(c.created_at) || 0, dossier: null };
     // La demande dont le tri a reconnu l'entreprise s'affiche chez elle.
-    if (auto.aucune && auto.aucune.etape === "nouvelle" && c.tri && ["secret", "taxi"].includes(c.tri.entreprise)) {
+    if (auto.aucune && auto.aucune.etape === "nouvelle" && c.tri && clesDuNumero().includes(c.tri.entreprise)) {
       auto[c.tri.entreprise] = auto.aucune;
       delete auto.aucune;
     }
@@ -215,17 +217,17 @@ export function etapesConversation(c, { dossiers = [], clients = [], reservation
   }
   // Le choix de Nani l'emporte jusqu'au prochain événement daté de l'entreprise (ou une réponse du client).
   const manuel = c.etape_manuelle && typeof c.etape_manuelle === "object" ? c.etape_manuelle : {};
-  for (const cle of CLES_ENTREPRISE) {
+  for (const cle of clesEntreprise()) {
     const m = manuel[cle];
     if (!m || !VALEURS_ETAPES.includes(m.etape)) continue;
-    if (cle === "aucune" && (auto.secret || auto.taxi)) continue;
+    if (cle === "aucune" && clesDuNumero().some((k) => auto[k])) continue;
     const le = t(m.le);
     if (le === null) continue;
     const a = auto[cle];
     const evenement = cle === "aucune" ? derniers.aucune : maxi(derniers[cle], t(f && f.dernier_client_le));
     if (evenement === null || le > evenement) auto[cle] = { etape: m.etape, depuis: le, dossier: a ? a.dossier : null, manuel: true };
   }
-  return CLES_ENTREPRISE.filter((cle) => auto[cle]).map((cle) => ({ entreprise: cle === "aucune" ? null : cle, manuel: false, ...auto[cle] }));
+  return clesEntreprise().filter((cle) => auto[cle]).map((cle) => ({ entreprise: cle === "aucune" ? null : cle, manuel: false, ...auto[cle] }));
 }
 
 // La conversation est-elle dans le filtre de cette étape ? « aucune » : un client sans étape, ou un contact qui n'est pas un client.
@@ -234,7 +236,7 @@ export const aEtape = (etapes, etape) => (etape === "aucune" ? !etapes.length : 
 // autres choix sont renvoyés tels quels et gardent leur heure. `etape` vide : retour au calcul automatique pour cette entreprise.
 export function patchEtapeManuelle(c, cle, etape) {
   const actuel = c && c.etape_manuelle && typeof c.etape_manuelle === "object" ? { ...c.etape_manuelle } : {};
-  if (!CLES_ENTREPRISE.includes(cle)) return null;
+  if (!clesEntreprise().includes(cle)) return null;
   if (etape && !VALEURS_ETAPES.includes(etape)) return null;
   if (etape) actuel[cle] = { etape, le: null };
   else delete actuel[cle];

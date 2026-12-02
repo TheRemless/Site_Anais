@@ -431,15 +431,16 @@ test("démo : comme la base, un type changé depuis l'outil devient celui de Nan
     const brut = await store.charger();
     const bateau = brut.whatsapp_conversations.find((c) => c.type_source === "deduit");
     assert.ok(bateau, "la démo a un partenaire déduit");
-    let c = await store.modifier("whatsapp_conversations", bateau.id, { type_source: "nani" });
-    assert.equal(c.type_source, "nani", "Confirmer");
+    // Migration 234 (lot L10) : la source d'une personne s'écrit « equipe » ; l'écran confirme avec patchConfirmerType().
+    let c = await store.modifier("whatsapp_conversations", bateau.id, F.patchConfirmerType());
+    assert.equal(c.type_source, "equipe", "Confirmer");
     c = await store.modifier("whatsapp_conversations", bateau.id, { type_source: "deduit" });
-    assert.equal(c.type_source, "nani", "jamais « déduit » depuis l'outil");
+    assert.equal(c.type_source, "equipe", "jamais « déduit » depuis l'outil");
     const autre = brut.whatsapp_conversations.find((x) => !x.type_contact && x.reponses !== "jamais" && x.entite_id);
-    c = await store.modifier("whatsapp_conversations", autre.id, { type_source: "nani" });
+    c = await store.modifier("whatsapp_conversations", autre.id, F.patchConfirmerType());
     assert.equal(c.type_source ?? null, null, "rien à confirmer sans type");
     c = await store.modifier("whatsapp_conversations", autre.id, patchType("partenaire", autre));
-    assert.deepEqual([c.type_contact, c.type_source], ["partenaire", "nani"]);
+    assert.deepEqual([c.type_contact, c.type_source], ["partenaire", "equipe"]);
   } finally {
     delete globalThis.localStorage;
   }

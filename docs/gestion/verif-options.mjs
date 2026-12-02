@@ -93,9 +93,17 @@ ok(JSON.stringify(zw.options) === JSON.stringify(["ameliorations", "assistant", 
 const nouvelle = async (nom, options) => (await un("insert into organisations (nom, fuseau, langue, options) values ($1, 'Europe/Lisbon', 'en', $2) returning id", [nom, options])).id;
 const ORGS = { Z, A0: await nouvelle("Agence Rien", []), AW: await nouvelle("Agence WhatsApp", ["whatsapp"]), AA: await nouvelle("Agence Assistant", ["assistant"]) };
 ok((await un("select count(*)::int n from organisations where 'ameliorations' = any (options)")).n === 1, "seule Zwald a ameliorations après la reprise");
-// WhatsApp ne vit encore que dans une entreprise « secret » ou « taxi » (L10 retirera les slugs) : chaque agence fictive en a une.
+// WhatsApp vit dans les entreprises du numéro de l'organisation (lot L10, migrations 233 et 234 : whatsapp_compte_entites) : chaque agence
+// fictive a une entreprise reliée à son compte WhatsApp (Zwald : reliée par la reprise de la 233).
 const ent = { Z: (await un("select id from entites where organisation_id = $1 and slug = 'secret'", [Z])).id };
-for (const k of ["A0", "AW", "AA"]) ent[k] = (await un("insert into entites (nom, slug, organisation_id) values ($1, 'secret', $2) returning id", [`Entreprise ${k}`, ORGS[k]])).id;
+for (const k of ["A0", "AW", "AA"]) {
+  ent[k] = (await un("insert into entites (nom, slug, organisation_id) values ($1, 'secret', $2) returning id", [`Entreprise ${k}`, ORGS[k]])).id;
+  // Seulement si la migration 233 est appliquée par ce contrôle (sa liste s'arrête à 199 aujourd'hui).
+  if ((await un("select to_regclass('public.whatsapp_comptes') t")).t) {
+    await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [ORGS[k]]);
+    await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) select id, $2 from whatsapp_comptes where organisation_id = $1", [ORGS[k], ent[k]]);
+  }
+}
 const compte = async (email, org, { admin = false, plateforme = false } = {}) => {
   const id = (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
   await db.query("update profils set organisation_id = $2, super_admin = $3, plateforme = $4, actif = true where user_id = $1", [id, org, admin, plateforme]);
