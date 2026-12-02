@@ -1877,6 +1877,25 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
         return { ok: true };
       }
+      // L'Assistant lit la Banque (02.12.2026), en lecture seule : les vrais outils (agent-banque-lecture.mjs, le même fichier que la fonction)
+      // sur les données de la démo, avec ses droits. Rien ne s'écrit : les gestes restent dans l'écran Banque.
+      const { questionBanque, sourceBanqueDemo, repondreBanqueDemo } = await import("./agent-banque-demo.mjs");
+      const optionBanque = ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque");
+      const sourceB = !wc && perms.includes("banque.voir") && questionBanque(texte) ? sourceBanqueDemo({ data, organisation: monOrg(), permissions: (id) => permissionsDans(contexte(), id), optionPrise: optionBanque, mois: (c, p) => this.banqueMois(c, p) }) : null;
+      const lueB = sourceB ? await repondreBanqueDemo(texte, sourceB, aujourdhui(), perms) : null;
+      if (lueB) {
+        surEvenement({ t: "etape", outil: lueB.appel.name });
+        await new Promise((ok) => setTimeout(ok, 400));
+        message("assistant", [lueB.appel]);
+        message("user", [{ type: "tool_result", tool_use_id: lueB.appel.id, content: JSON.stringify(lueB.resultat), ...(lueB.resultat.erreur ? { is_error: true } : {}) }]);
+        surEvenement({ t: "texte", delta: lueB.phrase });
+        message("assistant", [{ type: "text", text: lueB.phrase }]);
+        conv.apercu = lueB.phrase.replace(/\s+/g, " ").slice(0, 200);
+        conv.maj_le = maintenant();
+        sauve();
+        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+        return { ok: true };
+      }
       // L'Assistant donne les vouchers (21.11.2026) : le vrai outil (agent-vouchers.mjs) sur les données de la démo, avec ses droits ; les
       // cartes se refont dans l'écran depuis le résultat gardé dans le fil, comme avec la fonction.
       const { questionVouchers, repondreVouchersDemo } = await import("./agent-vouchers-demo.mjs");

@@ -33,6 +33,16 @@
 // le dossier et ce qui manque au voucher. Jamais un prix, un net, une commission ni un prestataire. L'image du voucher se fait dans le
 // navigateur ; l'envoi demande le clic de la personne.
 //
+// Banque (banque-lecture.js, 02.12.2026, décision de Jérémy : « Oui, lecture seule ») : pour qui a « banque.voir » (banque_peut, vérifié avec sa
+// session) dans l'entreprise active, quatre outils de lecture des relevés : banque_mouvements, banque_mouvement, banque_fiches_possibles,
+// banque_nets_sortis. Tout se lit avec `sb`, jamais avec la clé de service : les fonctions de l'écran (banque_mouvements_import,
+// banque_rapprochements_import, banque_nets_sortis, migrations 213 et 217) rendent le montant sans le détail pour une ligne de salaire sans
+// « salaires.voir ». AUCUNE écriture : ni insert, ni update, ni appel de banque_valider, banque_refuser, banque_classer, banque_ignorer,
+// banque_rouvrir (un test lit ce bloc). Le droit de chaque entreprise est relu à chaque appel d'outil. Ce qui part chez Anthropic : la date,
+// le montant, le sens, le statut, le nom de la contrepartie et la description du relevé (numéros de compte, de carte, d'IBAN et de chèque
+// masqués), les parts, leur raison, et pour une fiche le dossier, le client, le partenaire, le service et ses montants de net ou de
+// commission selon les droits. Ces résultats ne repartent pas au message suivant (retirerLecturesBanque).
+//
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -46,6 +56,7 @@ import { lireMemoire, retenirAvec, souvenirsAvec } from "./memoire-lecture.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
 import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
+import { retirerLecturesBanque } from "./banque-lecture.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
 import { lireEstimation, parametresEstimation } from "./estimation.js";
@@ -1142,6 +1153,88 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Un contact WhatsApp apporteur (PR D) : sa consigne s'ajoute à chaque échange de la conversation liée.
   // trouver_vouchers proposé ou non : les mêmes droits que l'exécution (outils.js, peutTrouverVouchers).
   const avecVouchers = peutTrouverVouchers({ permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), vouchers });
+  // ---- Banque (banque-lecture.js, 02.12.2026) : LECTURE SEULE, avec la session de la personne ---------------------------------------
+  // Proposée seulement si l'entreprise active (ou l'une des deux en espace unifié) donne « banque.voir » ET que la Banque est allumée pour
+  // l'organisation (banque_peut). Rien n'est écrit : aucun insert, update ni appel d'une fonction de geste. Les droits de chaque entreprise
+  // de l'organisation sont relus à chaque appel d'outil (droits) ; une lecture qui échoue donne une panne, jamais un repli sur les tables.
+  const orgBanque = ent.data?.organisation_id || null;
+  const peutBanque = async (e: string) => {
+    const r = await sb.rpc("banque_peut", { e, p: "banque.voir" });
+    return !r.error && r.data === true;
+  };
+  let banque: Record<string, unknown> | null = null;
+  if (orgBanque && droits.includes("banque.voir") && (await Promise.all(idsEntites.map(peutBanque))).some(Boolean)) {
+    const entitesOrg = async () => (await lire(sb.from("entites").select("id").eq("organisation_id", orgBanque), "entites")).map((x) => x.id as string);
+    // Les pages de 1000 lignes d'une fonction qui rend un tableau de lignes (l'API coupe à mille).
+    const pages = async (nom: string, args: Record<string, unknown>) => {
+      const out: Record<string, any>[] = [];
+      for (let de = 0; de < 5000; de += 1000) {
+        const r = await sb.rpc(nom, args).order("id").range(de, de + 999);
+        if (r.error) throw new Error(`${nom} : ${r.error.message}`);
+        out.push(...((r.data || []) as Record<string, any>[]));
+        if ((r.data || []).length < 1000) break;
+      }
+      return out;
+    };
+    const COL_NET_BANQUE = "id, entite_id, reservation_id, net_prevu, net_paye, commission_prevue, commission_recue, commission_recue_le";
+    banque = {
+      permis: true,
+      organisation: orgBanque,
+      // « banque.voir » reste dans la liste d'une entreprise seulement si banque_peut le confirme (option allumée et droit tenu).
+      droits: async () => {
+        const out: Record<string, string[]> = {};
+        await Promise.all((await entitesOrg()).map(async (id) => {
+          const [p, v] = await Promise.all([sb.rpc("permissions_dans", { e: id }), peutBanque(id)]);
+          if (!p.error) out[id] = ((p.data || []) as string[]).filter((d) => d !== "banque.voir" || v);
+        }));
+        return out;
+      },
+      comptes: () => lire(sb.from("banque_comptes").select("id, organisation_id, entite_id, banque, libelle, numero, devise").eq("organisation_id", orgBanque).limit(50), "banque_comptes"),
+      imports: (ids: string[]) => lire(sb.from("banque_imports").select("id, compte_id, periode, statut").eq("organisation_id", orgBanque).in("compte_id", ids).eq("statut", "garde").order("periode", { ascending: false }).limit(120), "banque_imports"),
+      // Les fonctions de l'écran : le montant sans le détail pour une ligne de salaire sans « salaires.voir » (migration 213).
+      mouvements: async (importId: string) => {
+        const r = await sb.rpc("banque_mouvements_import", { p_import: importId });
+        if (r.error) throw new Error(`banque_mouvements_import : ${r.error.message}`);
+        return Array.isArray(r.data) ? r.data : [];
+      },
+      rapprochements: (importId: string) => pages("banque_rapprochements_import", { p_import: importId }),
+      questions: (mouvementId: string) => lire(sb.from("banque_questions").select("question, choix, statut, reponse, mouvements").eq("organisation_id", orgBanque).contains("mouvements", [mouvementId]).order("cree_le").limit(5), "banque_questions"),
+      // Une ligne par sa référence « M-… » (huit premiers caractères) : la base décide (une ligne de salaire cachée ne se voit pas ici).
+      trouver: async (p: string, compteIds: string[]) => {
+        const l = await lire(sb.from("banque_mouvements").select("id, import_id").eq("organisation_id", orgBanque).in("compte_id", compteIds).gte("id", `${p}-0000-0000-0000-000000000000`).lte("id", `${p}-ffff-ffff-ffff-ffffffffffff`).limit(2), "banque_mouvements");
+        if (l.length !== 1) return null;
+        const i = await lire(sb.from("banque_imports").select("id, periode").eq("organisation_id", orgBanque).eq("id", l[0].import_id).limit(1), "banque_imports");
+        return i[0] ? { import_id: i[0].id, periode: i[0].periode } : null;
+      },
+      // Les services (commissions et nets) visés ou possibles, avec leur dossier, leur client, leur partenaire et ce qui est déjà rapproché.
+      fiches: async (c: { ids?: string[]; cible?: string; min?: number; max?: number; entites?: string[] }) => {
+        const lu = { limite: false };
+        const org = await entitesOrg();
+        let nets: Record<string, any>[] = [];
+        if (c.ids && c.ids.length) nets = await parLots(lu, "reservations_nets", COL_NET_BANQUE, "id", c.ids.slice(0, 60), (q) => q.in("entite_id", org), 60);
+        else if (c.entites && c.entites.length && c.min !== undefined && c.max !== undefined) {
+          const [a, b] = c.cible === "net" ? ["net_prevu", "net_paye"] : ["commission_prevue", "commission_recue"];
+          const [min, max] = [Number(c.min).toFixed(2), Number(c.max).toFixed(2)];
+          nets = await lire(sb.from("reservations_nets").select(COL_NET_BANQUE).in("entite_id", c.entites.filter((x) => org.includes(x))).or(`and(${a}.gte.${min},${a}.lte.${max}),and(${b}.gte.${min},${b}.lte.${max})`).limit(300), "reservations_nets");
+        }
+        const reservations = await parLots(lu, "reservations", "id, dossier_id, partenaire_id, libelle, date_service, statut", "id", nets.map((n) => n.reservation_id), (q) => q, 300);
+        const dossiers = await parLots(lu, "dossiers", "id, ref, client_id, annule", "id", reservations.map((r) => r.dossier_id), (q) => q, 300);
+        const [clients, partenaires, valides, reglagesLus] = await Promise.all([
+          parLots(lu, "clients", "id, prenom, nom", "id", dossiers.map((d) => d.client_id), (q) => q, 300),
+          parLots(lu, "partenaires", "id, nom", "id", reservations.map((r) => r.partenaire_id), (q) => q, 300),
+          parLots(lu, "banque_rapprochements", "id, cible, cible_id, montant", "cible_id", nets.map((n) => n.id), (q) => q.eq("statut", "valide").in("cible", ["net", "commission"]), 300),
+          lire(sb.from("reglages").select("entite_id, devise:valeur->>devise").in("entite_id", [...new Set(nets.map((n) => n.entite_id))]), "reglages"),
+        ]);
+        return { nets, reservations, dossiers, clients, partenaires, valides, devises: Object.fromEntries(reglagesLus.map((g) => [g.entite_id, g.devise || ""])) };
+      },
+      // La fonction de la migration 217 revérifie « partenaires.nets » et « dossiers.lire ».
+      netsSortis: async (entiteId: string) => {
+        const r = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
+        if (r.error) throw new Error(`banque_nets_sortis : ${r.error.message}`);
+        return r.data || [];
+      },
+    };
+  }
   // Calcul d'itinéraire seulement sur demande (itineraire.js, 22.11.2026) : décidé sur le message de cet échange et les textes déjà gardés de
   // la personne. Le modèle le lit dans le contexte ; l'exécution ne refuse qu'un pickup recalculé (outils.js, executer, bloquerRecalcul).
   // anciens.data va du plus récent au plus ancien : remis dans l'ordre, les deux derniers sont les plus récents.
@@ -1154,7 +1247,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Revue de sécurité de la PR 299 : la conversation WhatsApp liée est passée « Contact personnel » depuis : l'échange joint plus tôt
   // (bloc <conversation>) est retiré, comme les lectures de la boîte (retirerConversationsJointes).
   const gardesBruts = completerOrphelins(historique(debutValide([...(anciens.data || [])].reverse())));
-  const gardes = waLue && waLue.reponses === "jamais" ? retirerConversationsJointes(gardesBruts) : gardesBruts;
+  // Banque (banque-lecture.js) : ce que l'Assistant a lu des relevés lors d'un message précédent ne repart pas, il relit avec l'outil.
+  const gardes = retirerLecturesBanque(waLue && waLue.reponses === "jamais" ? retirerConversationsJointes(gardesBruts) : gardesBruts);
   // La réflexion des tours terminés ne repart pas (prompt.js, sansReflexionPassee) : sinon la réécriture ci-dessus casse sa signature (400).
   const messages = sansReflexionPassee(historiquePourClaude(retirerLecturesWhatsApp(gardes), donnees));
   // Les corrections de l'équipe dans cette entreprise, d'avant l'ouverture de la conversation (le bloc reste le même d'un message à l'autre,
@@ -1176,7 +1270,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const memoireOn = memoireAllumee(reglages);
   const memoireLue = memoireOn ? await lireMemoire(sb, { entites: [entiteId], nets: lusNets }) : { habitudes: [], parClient: new Map(), erreur: false };
   const memoire = blocMemoireEntreprise(memoireLue.habitudes.filter((l) => l.entite_id === entiteId), { qui: ra.responsable || "l'équipe" });
-  const systemeBase = consignes({ entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
+  const systemeBase = consignes({ banque: !!banque, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
   const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   const lignesAppris = lus.lignes;
   // Chez Secret et Taxi, les réponses corrigées perdent leur signature avant de servir d'exemple (prompt.js, blocApprentissages).
@@ -1245,7 +1339,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
   // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
   const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? "" : SANS_AMELIORATION);
-  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
+  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 
   const debut = Date.now();

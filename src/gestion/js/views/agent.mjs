@@ -214,6 +214,10 @@ const ETAPES = {
   lire_conversation: N_("Je lis la conversation WhatsApp"),
   a_faire_whatsapp: N_("Je regarde ce qui attend dans WhatsApp"),
   trouver_vouchers: N_("Je cherche les vouchers"),
+  banque_mouvements: N_("Je lis le relevé de la Banque"),
+  banque_mouvement: N_("Je regarde ce mouvement de la Banque"),
+  banque_fiches_possibles: N_("Je cherche les fiches que ce montant pourrait régler"),
+  banque_nets_sortis: N_("Je compare les nets sortis en banque"),
   retenir: N_("Je le note pour les prochaines fois"),
 };
 
