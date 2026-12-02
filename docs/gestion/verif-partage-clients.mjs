@@ -209,6 +209,26 @@ try { await db.query("insert into partages_clients (source_id, cible_id) values 
 ok(!entreOrg, "même sans connexion, deux organisations ne partagent rien");
 ok(!(await dossier(anais, S, clientB)).ok, "un client d'une autre organisation n'entre dans aucun dossier");
 ok((await essaie(anais, "select * from partages_clients")).rows.length === 4, "Anaïs ne voit que les partages de son organisation (les quatre de Zwald depuis la migration 63)");
+// Défense en profondeur de fusionner_clients (trou de couverture R420-T2) : même si un partage et un accès entre deux organisations
+// existaient en base (posés ici à la main, déclencheurs coupés, ce que l'outil interdit), la fusion d'une fiche de l'autre organisation reste
+// refusée par le contrôle d'organisation de la fonction.
+{
+  const garde = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Jane', 'Gardee') returning id", [S])).id;
+  await db.exec("alter table partages_clients disable trigger user; alter table membres disable trigger user;");
+  exige({ ok: (await db.query("insert into partages_clients (source_id, cible_id, organisation_id) values ($1, $2, $3)", [S, B, ZWALD])).affectedRows === 1 }, "partage posé à la main");
+  const roleB = (await un("insert into roles (entite_id, nom, portee, permissions) values ($1, 'Admin posé', 'toute', $2) returning id", [B, ["clients.lire", "clients.ecrire", "clients.fusionner", "clients.supprimer", "dossiers.lire", "dossiers.ecrire", "reglages.ecrire"]])).id;
+  exige({ ok: (await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [anais, B, roleB])).affectedRows === 1 }, "accès posé à la main");
+  await db.exec("alter table partages_clients enable trigger user; alter table membres enable trigger user;");
+  const r = await essaie(anais, "select fusionner_clients($1, $2)", [garde, clientB]);
+  ok(!r.ok && (await un("select count(*)::int n from clients where id = $1", [clientB])).n === 1, `fusion entre deux organisations refusée même avec partage et accès posés à la main (${r.err || "acceptée !"})`);
+  // Le refus vient d'abord de a_permission (un accès à une autre organisation ne compte pas) : la ligne d'organisation de la fonction est une
+  // seconde barrière qu'aucun appel n'atteint. Elle est donc gardée par son texte : la retirer fait échouer ce point.
+  const corps = (await un("select pg_get_functiondef('fusionner_clients(uuid,uuid)'::regprocedure) d")).d;
+  ok(corps.includes("organisation_de(g.entite_id) = mon_organisation()") && corps.includes("organisation_de(a.entite_id) = mon_organisation()"), "fusionner_clients garde son contrôle d'organisation sur les deux fiches (seconde barrière)");
+  await db.query("delete from membres where user_id = $1 and entite_id = $2", [anais, B]);
+  await db.query("delete from partages_clients where source_id = $1 and cible_id = $2", [S, B]);
+  await db.query("delete from clients where id = $1", [garde]);
+}
 
 console.log("== Doublons d'avant le partage : rattacher la fiche Secret à la fiche ZTP ==");
 const nS = (await un("select count(*)::int n from clients where entite_id = $1", [S])).n;
