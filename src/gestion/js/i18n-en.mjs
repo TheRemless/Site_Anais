@@ -4785,6 +4785,7 @@ for (const [k, v] of Object.entries(EN_IMPORT)) if (!(k in EN)) EN[k] = v;
 import { EN_NEUTRE_L3 } from "./i18n-en-neutre-l3.mjs";
 for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;
 
+import { EN_V0 } from "./i18n-en-v0.mjs"; for (const [k, v] of Object.entries(EN_V0)) if (!(k in EN)) EN[k] = v; // première facture (lot V0)
 import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)
 import { EN_ESSAI } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; // « Demander un essai » (migration 194) et MR-08
 import { EN_SALAIRES } from "./i18n-en-salaires.mjs"; for (const [k, v] of Object.entries(EN_SALAIRES)) if (!(k in EN)) EN[k] = v; // module Salaires (migrations 211 et 212)
@@ -4795,4 +4796,3 @@ import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
-import { EN_V0 } from "./i18n-en-v0.mjs"; for (const [k, v] of Object.entries(EN_V0)) if (!(k in EN)) EN[k] = v; // première facture (lot V0)
