@@ -66,11 +66,12 @@ export function dejaRapproche(lignes = []) {
 // grand du réglé et du prévu ; commission soldée : le reçu. devise : celle du compte ; une fiche d'une autre devise, ou sans devise réglée, n'est pas
 // candidate (l'écran ne la laisserait pas valider).
 // Ce plafond est une limite, pas le montant à reconnaître : voir montantsReconnus.
-// Les montants (centièmes) d'un virement qui désignent cette fiche sans ambiguïté. Réglée en partie et rien encore rapproché : le montant noté
-// (250) ou le solde (350 sur 600), jamais le prévu entier, dont une partie est déjà réglée. Sinon : ce qui reste libre.
+// Les montants (centièmes) d'un virement qui désignent cette fiche sans ambiguïté. Réglée en partie, tant que tout le montant noté n'est pas
+// rapproché : ce qu'il en reste (250 notés) ou le solde (350 sur 600), jamais les deux ensemble. Sinon : ce qui reste libre.
 export function montantsReconnus(regleC, prevuC, libreC, soldee = false) {
   const enPartie = !soldee && regleC > 0 && regleC < prevuC;
-  return enPartie && libreC === prevuC ? [...new Set([regleC, prevuC - regleC])] : [libreC];
+  const dejaC = prevuC - libreC;
+  return enPartie && dejaC < regleC ? [regleC - dejaC, prevuC - regleC] : [libreC];
 }
 const plafond = (regle, prevu) => Math.max(Number(regle ?? 0), Number(prevu ?? 0));
 export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNets = [], commissions: toutesCommissions = [], deja = new Map(), devise = "" }) {
@@ -320,7 +321,7 @@ export function promptRapprochement({ mouvements, candidats, connues = [], compt
   blocs.push(`Relevé ${periode}, devise ${devise}.`);
   blocs.push(`MOUVEMENTS À EXPLIQUER (${mouvements.length})\n${mouvements.map(ligneMouvement).join("\n")}`);
   // Une fiche réglée en partie : l'IA voit les deux montants qui la désignent.
-  const dejaRegle = (x) => (x.reconnus && x.reconnus.length > 1 ? ` (réglé en partie : ${x.reconnus.map(montantTexte).join(" déjà noté, solde ")})` : "");
+  const dejaRegle = (x) => (x.reconnus && x.reconnus.length > 1 ? ` (réglé en partie : ${x.reconnus.map(montantTexte).join(" déjà noté et pas encore rapproché, solde ")})` : "");
   blocs.push(`PAIEMENTS DE CLIENTS (P)\n${candidats.P.map((p) => `${p.ref} | ${p.date} | ${montantTexte(p.libreC)}${p.libreC !== p.montantC ? ` libre sur ${montantTexte(p.montantC)}` : ""} | ${p.moyen || "?"} | ${p.dossier || ""} | ${p.client || ""} | ${p.entreprise || ""}`).join("\n") || "aucun"}`);
   blocs.push(`NETS DES PARTENAIRES (N)\n${candidats.N.map((n) => `${n.ref} | service ${n.date_service || "?"} | ${montantTexte(n.libreC)}${dejaRegle(n)} | ${n.paye_le ? `payé le ${n.paye_le}` : "pas encore marqué payé"} | ${n.partenaire || ""} | ${n.prestation || ""} | ${n.dossier || ""}`).join("\n") || "aucun"}`);
   blocs.push(`COMMISSIONS DES PARTENAIRES (C)\n${candidats.C.map((c) => `${c.ref} | service ${c.date_service || "?"} | ${montantTexte(c.libreC)}${dejaRegle(c)} | ${c.commission_recue_le ? `reçue le ${c.commission_recue_le}` : "attendue"} | ${c.partenaire || ""} | ${c.prestation || ""} | ${c.dossier || ""}`).join("\n") || "aucune"}`);

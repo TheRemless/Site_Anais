@@ -235,6 +235,10 @@ test("relecture de la 217 : un versement partiel se reconnaît par son montant n
   const { preparerCandidats, reglesDuCode, montantsReconnus } = await import("../supabase/functions/banque/rapprocher.js");
   assert.deepEqual(montantsReconnus(25000, 60000, 60000), [25000, 35000]);
   assert.deepEqual(montantsReconnus(25000, 60000, 35000), [35000]); // 250 déjà rapprochés
+  assert.deepEqual(montantsReconnus(40000, 60000, 35000), [15000, 20000]); // 400 notés, 250 rapprochés : 150 encore, ou le solde de 200
+  assert.deepEqual(montantsReconnus(55000, 60000, 35000), [30000, 5000]); // payé 550 en 250 puis 300
+  assert.deepEqual(montantsReconnus(25000, 60000, 25000), [25000]); // le solde de 350 rapproché d'abord : restent les 250
+  assert.deepEqual(montantsReconnus(30000, 60000, 60000), [30000, 30000]); // moitié notée : les deux montants restent dits à l'IA
   assert.deepEqual(montantsReconnus(0, 60000, 60000), [60000]);
   assert.deepEqual(montantsReconnus(20000, 22500, 20000, true), [20000]); // commission soldée
   const jouer = (montants, net) => {
@@ -245,6 +249,8 @@ test("relecture de la 217 : un versement partiel se reconnaît par son montant n
   assert.deepEqual(jouer([250], { net_paye: 250 }), [["m0", 250]]);
   assert.deepEqual(jouer([350], { net_paye: 250 }), [["m0", 350]]);
   assert.deepEqual(jouer([250, 350], { net_paye: 250 }), [["m0", 250], ["m1", 350]]);
+  assert.deepEqual(jouer([350, 250], { net_paye: 250 }), [["m0", 350], ["m1", 250]]);
+  assert.deepEqual(jouer([300, 300], { net_paye: 300 }), [["m0", 300], ["m1", 300]]);
   assert.deepEqual(jouer([600], { net_paye: 250 }), [], "600 alors que 250 sont notés : à la personne de dire");
   assert.deepEqual(jouer([550], { net_paye: 550 }), [["m0", 550]], "soldé moins cher : reconnu");
   assert.deepEqual(jouer([600], {}), [["m0", 600]]);
