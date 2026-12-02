@@ -25,6 +25,10 @@ export function etapePour(etat, maintenant = Date.now()) {
   return !etat.actif && etat.exige_le && Date.parse(etat.exige_le) > maintenant ? "annoncer" : null;
 }
 
+// Déjà en vigueur : un nouveau délai suspend l'obligation jusqu'à sa date, l'écran le fait confirmer. Pas encore en vigueur, avancer ou repousser
+// ne retire rien à personne.
+export const suspendObligation = (exigeLe, maintenant = Date.now()) => !!exigeLe && Date.parse(exigeLe) <= maintenant;
+
 export const ERREURS = {
   code_faux: N_("Ce code n'est pas le bon. Prenez celui qui s'affiche maintenant dans l'application et vérifiez que l'heure de votre téléphone est automatique."),
   secours_faux: N_("Ce code de secours n'est pas valable, ou il a déjà servi."),

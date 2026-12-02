@@ -5,7 +5,8 @@ import { etat, organisation, choisirLangue } from "../etat.mjs";
 import { h, champ, modal, toast, confirmer, vider } from "../ui.mjs";
 import { tr, pluriel, LANGUES, langueActive, definirLangue, pretLangue } from "../i18n.mjs";
 import { formatDate, jourLocal } from "../contexte-org.mjs";
-import { codeComplet, secoursComplet, grouperCle, joursRestants } from "../second-facteur.mjs";
+import { confirmation } from "../confirmation.mjs";
+import { codeComplet, secoursComplet, grouperCle, joursRestants, suspendObligation } from "../second-facteur.mjs";
 import { gestesDemo, CODE_DEMO } from "../second-facteur-demo.mjs";
 
 let demo = null;
@@ -425,6 +426,21 @@ export function annoncerSecondFacteur(e, g) {
 
 // ---- L'équipe -------------------------------------------------------------------------------------------------------------------------
 const DELAIS = [7, 14, 30];
+// Changer la date d'une obligation en vigueur la suspend : la conséquence en clair, le nombre de personnes concernées, l'annulation par défaut.
+const confirmerSuspension = (jours, n) =>
+  confirmation(({ fin, annuler }) =>
+    modal(
+      tr("Suspendre l'obligation ?"),
+      h(
+        "div",
+        { class: "modal-corps" },
+        h("p", null, pluriel(n, "Le second facteur ne sera plus exigé jusqu'au {date} pour {n} personne.", "Le second facteur ne sera plus exigé jusqu'au {date} pour {n} personnes.", { date: jour(Date.now() + jours * 864e5) })),
+        h("p", { class: "aide" }, tr("Les personnes qui l'ont activé continuent de saisir leur code.")),
+        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", "data-autofocus": "", onclick: () => fin(false) }, tr("Annuler")), h("button", { type: "button", class: "danger", onclick: () => fin(true) }, tr("Suspendre et changer la date")))
+      ),
+      { protege: false, ferme: annuler }
+    )
+  );
 // Le réglage d'une organisation (ou de l'éditeur, org vide) et ses comptes.
 function blocEquipe(g, org, { titre = null, phrase }) {
   const zone = h("div", { "data-equipe": org || "editeur" }, h("p", { class: "aide" }, tr("Chargement…")));
@@ -446,7 +462,10 @@ function blocEquipe(g, org, { titre = null, phrase }) {
     const manquent = e.comptes.filter((c) => !c.actif && (org ? c.admin : c.plateforme)).length;
     const delai = h("select", { id: `delai-${org || "editeur"}` }, DELAIS.map((n) => h("option", { value: n }, pluriel(n, "{n} jour", "{n} jours"))));
     delai.value = "14";
-    const allumer = () => geste(() => g.regler(org, true, Number(delai.value)), tr("Réglage enregistré."));
+    const allumer = async () => {
+      if (suspendObligation(e.exige_le) && !(await confirmerSuspension(Number(delai.value), e.comptes.filter((c) => (org ? c.admin : c.plateforme)).length))) return;
+      await geste(() => g.regler(org, true, Number(delai.value)), tr("Réglage enregistré."));
+    };
     const eteindre = async () => {
       if (await confirmer(tr("Ne plus exiger le second facteur ? Les personnes qui l'ont activé le gardent."), tr("Ne plus exiger"), true)) await geste(() => g.regler(org, false), tr("Réglage enregistré."));
     };

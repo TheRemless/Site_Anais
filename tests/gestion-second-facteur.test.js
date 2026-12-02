@@ -261,6 +261,16 @@ test("changer son mot de passe avec un second facteur ne fait pas retomber la se
   assert.equal(m.mdp[1], null);
 });
 
+test("changer la date demande confirmation seulement quand l'obligation est déjà en vigueur", async () => {
+  const { suspendObligation } = await js("second-facteur.mjs");
+  const t = Date.parse("2026-12-20T10:00:00Z");
+  const cas = [["en vigueur depuis hier", "2026-12-19T10:00:00Z", true], ["en vigueur à l'instant", "2026-12-20T10:00:00Z", true], ["pas encore, demain", "2026-12-21T10:00:00Z", false], ["pas encore, dans un mois (avancer comme repousser)", "2027-01-20T10:00:00Z", false], ["pas de réglage", null, false]];
+  for (const [nom, le, attendu] of cas) assert.equal(suspendObligation(le, t), attendu, nom);
+  // L'écran s'en sert avant d'écrire, dit la date et le nombre de personnes et met le focus sur l'annulation.
+  const vue = fs.readFileSync(path.join(R, "src/gestion/js/views/second-facteur.mjs"), "utf8");
+  assert.match(vue, /if \(suspendObligation\(e\.exige_le\) && !\(await confirmerSuspension\([^;]+\)\)\) return;\s*await geste\(\(\) => g\.regler\(org, true/);
+});
+
 test("étapes, codes et erreurs", async () => {
   const s = await js("second-facteur.mjs");
   const t = Date.parse("2026-12-02T00:00:00Z");
