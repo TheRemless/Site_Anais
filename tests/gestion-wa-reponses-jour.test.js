@@ -61,8 +61,8 @@ test("six par conversation, 24 heures glissantes, et une lecture impossible ferm
 
 test("la boîte passe par ce compte, avant de réserver une place du quota", () => {
   const s = fs.readFileSync(new URL("../supabase/functions/whatsapp/reponse.ts", import.meta.url), "utf8");
-  assert.match(s, /return \(await sousLimitesReponses\(db, conv\)\) && \(await quotaWhatsapp\(db, conv\)\);/);
-  assert.doesNotMatch(s, /LIMITE_BOITE_JOUR/);
+  assert.match(s, /return \(await sousLimitesReponses\(db, conv, \{ parConversation: LIMITE_CONVERSATION_JOUR, parOrganisation: LIMITE_BOITE_JOUR \}\)\) && \(await quotaWhatsapp\(db, conv\)\);/);
+  assert.doesNotMatch(s, /\.count \|\| 0\) < LIMITE/, "aucun compte commun à toutes les agences");
 });
 
 test("écran de l'éditeur : la limite se lit et se règle, sans champ tant que la base ne la connaît pas", () => {

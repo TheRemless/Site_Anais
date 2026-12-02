@@ -22,14 +22,14 @@ import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } fr
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
 import { definirRepliWhatsapp, libererQuota, quotaWhatsapp, secretsRepli } from "../_socle/quota.js";
+import { sousLimitesReponses } from "./limites.js";
 import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
 import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { lireOption } from "../_socle/options.js";
 import { blocTon, pairesCorrections, pairesReponses } from "./ton.js";
 import { clientCommun, entrepriseReponse, refusDemande } from "./proposer.js";
 import { decisionPourBase, prixDeVentePermis, traiterEnPartenaire, typeADeduire } from "./type-contact.js";
-import { ATTENTE_MS, DUREE_BOITE_MS, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
-import { sousLimitesReponses } from "./limites.js";
+import { ATTENTE_MS, DUREE_BOITE_MS, LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR, PLAFOND_WHATSAPP_MOIS_USD, aRepondre, avertissementsSurs, decisionDepuisReponse, elementServices, entrepriseParDefaut, nomAEcrire, triPour, langueSure, iaPermise, outilsWhatsapp, preparationAuto, promptPreparation, triGarde, triSansAppel } from "./proposer.js";
 import { avecAutomatique, sansAutomatiques } from "./automatique.js";
 import { entitesDuNumero } from "./comptes.js";
 import { paysOrganisation } from "./pays.ts";
@@ -314,7 +314,7 @@ definirRepliWhatsapp(async (db: SupabaseClient) => {
 
 // Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et par organisation.
 async function budgetOuvert(db: SupabaseClient, conv: Conv) {
-  return (await sousLimitesReponses(db, conv)) && (await quotaWhatsapp(db, conv));
+  return (await sousLimitesReponses(db, conv, { parConversation: LIMITE_CONVERSATION_JOUR, parOrganisation: LIMITE_BOITE_JOUR })) && (await quotaWhatsapp(db, conv));
 }
 
 // Rend true si une réponse est prête à copier (et toujours utile : le client n'a pas réécrit, Nani n'a pas répondu).

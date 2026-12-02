@@ -5,7 +5,7 @@
 import { limiteRetenue, lireQuota } from "../_socle/quota.js";
 import { LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR } from "./proposer.js";
 
-export async function sousLimitesReponses(db, conv, { maintenant = Date.now() } = {}) {
+export async function sousLimitesReponses(db, conv, { parConversation = LIMITE_CONVERSATION_JOUR, parOrganisation = LIMITE_BOITE_JOUR, maintenant = Date.now() } = {}) {
   if (!conv || !conv.organisation_id) return false;
   const depuis = new Date(maintenant - 24 * 3600 * 1000).toISOString();
   const colonnes = "id, whatsapp_conversations!inner(organisation_id)";
@@ -16,5 +16,5 @@ export async function sousLimitesReponses(db, conv, { maintenant = Date.now() } 
     lireQuota(db, conv.organisation_id),
   ]);
   if (parConv.error || parOrg.error || !quota.ok) return false;
-  return (parConv.count || 0) < LIMITE_CONVERSATION_JOUR && (parOrg.count || 0) < limiteRetenue(quota.q, "wa_reponses_jour", LIMITE_BOITE_JOUR, {});
+  return (parConv.count || 0) < parConversation && (parOrg.count || 0) < limiteRetenue(quota.q, "wa_reponses_jour", parOrganisation, {});
 }
