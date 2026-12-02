@@ -1,0 +1,100 @@
+// Chargeur partagé des contrôles SQL (docs/gestion/verif-*.mjs) : toutes les migrations du dépôt, triées par numéro, jusqu'à la dernière.
+// Un contrôle ne choisit plus ses migrations par un filtre de nom : il prend cette liste, qui suit le dépôt sans qu'on y pense
+// (défaut du 02.12.2026 : des contrôles figés sur « 18 à 99 » restaient verts sans voir les migrations récentes).
+// Garde-fous dans tests/gestion-verif-migrations.test.js : aucun contrôle ne lit le dossier lui-même, la dernière migration est chargée.
+// La CI copie les contrôles à plat dans un même dossier : l'import « ./verif-migrations.mjs » marche pour tous, sous-dossiers compris.
+// Lancé seul (la CI le fait, comme tout verif-*.mjs), il vérifie la liste : numéros uniques, noms au bon format, la dernière chargée.
+//   GESTION_SQL=<repo>/docs/gestion/ node verif-migrations.mjs
+import fs from "node:fs";
+
+// Numéro d'une migration (« migration-137-whatsapp-pieces.sql » → 137).
+export const numero = (f) => parseInt(String(f).split("-")[1], 10);
+
+// La première migration jouée sur schema.sql. Les migrations 2 à 16 sont déjà dans schema.sql (documents_nets de la 16 y est) :
+// elles ne servent qu'à mettre à jour une base v1 (verif-securite.mjs les rejoue sur schema-v1-reference.sql, une à une).
+export const PREMIERE = 17;
+
+// Exclusions nommées, une par une, avec leur raison. Vide : aucune migration du dépôt n'est mise de côté.
+// Hors de ce chargeur sans avoir à les exclure, parce qu'ils ne s'appellent pas « migration-<numéro>-… » :
+//   cron-*.sql (tâches pg_cron, posées à part avec le secret de la fonction, pg_cron absent de PGlite),
+//   donnees-*.sql et le SQL privé hors du dépôt (nets des partenaires), retour-*.sql (retours arrière, joués par les contrôles qui les testent).
+export const EXCLUES = Object.freeze({});
+
+const MOTIF = /^migration-(\d+)-[a-z0-9][a-z0-9-]*\.sql$/;
+
+// Tous les fichiers « migration*.sql » du dossier, contrôlés : un nom hors du motif ou un numéro en double fait lever une erreur,
+// sinon ce fichier ne serait joué par aucun contrôle.
+function lister(W) {
+  const fichiers = fs.readdirSync(W).filter((n) => /^migration.*\.sql$/i.test(n));
+  const mal = fichiers.filter((n) => !MOTIF.test(n));
+  if (mal.length) throw new Error(`verif-migrations : nom hors du motif « migration-<numéro>-<objet>.sql » : ${mal.join(", ")}`);
+  const vus = new Map();
+  for (const n of fichiers) {
+    const k = numero(n);
+    if (vus.has(k)) throw new Error(`verif-migrations : deux migrations portent le numéro ${k} (${vus.get(k)}, ${n})`);
+    vus.set(k, n);
+  }
+  for (const n of Object.keys(EXCLUES)) if (!vus.has(numero(n)) || vus.get(numero(n)) !== n) throw new Error(`verif-migrations : exclusion sans fichier : ${n}`);
+  return fichiers.sort((a, b) => numero(a) - numero(b));
+}
+
+// Les migrations à jouer sur schema.sql, de la 17 à la dernière du dépôt, dans l'ordre des numéros.
+export function migrations(W = process.env.GESTION_SQL || "./") {
+  return lister(W).filter((n) => numero(n) >= PREMIERE && !(n in EXCLUES));
+}
+
+// La liste avec certaines migrations jouées deux fois de suite, à leur place : « se rejoue sans erreur ni doublon » se vérifie là, jamais en
+// rejouant une ancienne migration sur la base finale. Rejouée après les suivantes, une migration sur trois remet ses anciennes définitions
+// et défait une migration plus récente (relevé du 02.12.2026 : 43 sur 125 défont quelque chose, 7 échouent ; la 52 remet
+// agent_ma_conversation d'avant la 133, la 186 retire le verrou d'option de la 192…) : le contrôle vérifierait alors une base qui n'existe pas.
+export function avecRejeu(liste, ...noms) {
+  for (const n of noms) if (!liste.includes(n)) throw new Error(`verif-migrations : ${n} n'est pas dans la liste`);
+  return liste.flatMap((f) => (noms.includes(f) ? [f, f] : [f]));
+}
+
+// Une migration et ses voisines dans la liste : celles d'avant (une base qui a servi, préparée avant elle) et celles d'après, jouées ensuite
+// pour finir sur l'état réel de la base. Remplace les filtres « numéro < N » et « numéro > N » des contrôles.
+export function autour(liste, nom) {
+  const i = liste.indexOf(nom);
+  if (i < 0) throw new Error(`verif-migrations : ${nom} n'est pas dans la liste`);
+  return { avant: liste.slice(0, i), apres: liste.slice(i + 1) };
+}
+
+// Les migrations de « premiere » à « derniere » comprises (un lot, par exemple les sept migrations Banque 200 à 206).
+export function lot(liste, premiere, derniere) {
+  const i = liste.indexOf(premiere), j = liste.indexOf(derniere);
+  if (i < 0 || j < i) throw new Error(`verif-migrations : lot ${premiere} à ${derniere} introuvable`);
+  return liste.slice(i, j + 1);
+}
+
+// La dernière migration du dépôt, exclusions comprises : un contrôle qui ne la joue pas ne voit pas l'état réel de la base.
+export function derniere(W = process.env.GESTION_SQL || "./") {
+  return lister(W).at(-1);
+}
+
+// Écriture de préparation d'un contrôle : elle doit passer, sinon la suite vérifierait autre chose que ce qu'elle croit (défaut du
+// 02.12.2026 : un « update … type_contact = 'hotel' » refusé par la contrainte de la 110 passait en silence). « r » est le résultat d'un
+// essai qui attrape l'erreur ({ ok, err, n }) ; « lignes » exige au moins une ligne touchée (update, delete ou insert que la sécurité par
+// ligne pourrait filtrer sans erreur).
+export function exige(r, quoi, lignes = false) {
+  if (!r || r.ok === false) throw new Error(`Préparation refusée (${quoi}) : ${r?.err ?? "aucun résultat"}`);
+  if (lignes && typeof r.n === "number" && r.n === 0) throw new Error(`Préparation sans effet, aucune ligne touchée (${quoi})`);
+  return r;
+}
+
+// Lancé seul : vérifie la liste.
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("/verif-migrations.mjs")) {
+  const W = process.env.GESTION_SQL || "./";
+  let echecs = 0;
+  const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
+  let liste = [];
+  try { liste = migrations(W); ok(true, "noms au bon format, aucun numéro en double"); } catch (e) { ok(false, e.message); }
+  if (liste.length) {
+    ok(numero(liste[0]) === PREMIERE, `la première jouée est la ${PREMIERE} (${liste[0]})`);
+    ok(liste.at(-1) === derniere(W), `la dernière du dépôt est jouée (${derniere(W)})`);
+    ok(liste.every((n, i) => i === 0 || numero(n) > numero(liste[i - 1])), "ordre strictement croissant des numéros");
+    console.log(`== ${liste.length} migrations, de ${liste[0]} à ${liste.at(-1)} ; exclues : ${Object.keys(EXCLUES).length} ==`);
+  }
+  if (echecs) { console.log(`${echecs} échec(s)`); process.exit(1); }
+  console.log("Chargeur des migrations : rien à signaler.");
+}
