@@ -26,6 +26,7 @@ drop function if exists whatsapp_compte_visible(uuid);
 drop function if exists whatsapp_compte_entite_valide();
 drop function if exists whatsapp_compte_normaliser();
 drop function if exists whatsapp_compte_retire();
+drop function if exists whatsapp_temoin(text, text);
 drop function if exists whatsapp_e164(text);
 
 commit;

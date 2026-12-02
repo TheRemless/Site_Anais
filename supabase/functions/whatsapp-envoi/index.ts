@@ -64,6 +64,8 @@ Deno.serve(async (req) => {
   if (!qui?.user) return json({ erreur: "non_connecte" }, 401);
   const verrou = await verrouWhatsApp(sb, qui.user.id);
   if (!verrou.ok) return json(verrou.corps, verrou.statut);
+  // R400-08 : témoin de version (migration 233) : la base n'accepte le numéro d'une nouvelle agence qu'avec cette fonction-ci en ligne.
+  admin.rpc("whatsapp_temoin", { p_fonction: "whatsapp-envoi", p_version: "L10" }).then(() => {}, () => {});
 
   // Lue avec la session : une conversation que la personne ne peut pas lire n'existe pas pour elle.
   // type_contact et partenaire_id (migration 68) : une réponse à un apporteur peut porter son propre nom. Sans les colonnes, la lecture d'avant.

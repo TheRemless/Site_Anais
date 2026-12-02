@@ -123,7 +123,7 @@ ok(motifs.size === 1, `message de nuit : la même décision dans toutes les comb
 // ---- Retour arrière : nouvelle fonction déployée (témoin présent), numéros posés, puis retour à l'ancienne fonction -------------------------
 {
   const db = await base({ m233: true, m234: true });
-  await db.query("insert into whatsapp_fonctions_vues (fonction, version) values ('whatsapp', 'L10')");
+  await db.query("insert into whatsapp_fonctions_vues (fonction, version) values ('whatsapp', 'L10'), ('whatsapp-envoi', 'L10')");
   await db.query("update whatsapp_comptes set numero_e164 = $1, profil_messagerie = 'profil-z', statut = 'actif' where organisation_id = $2", [NUM, Z]);
   const B = (await un(db, "insert into organisations (nom, fuseau, langue, options) values ('Agence B', 'Europe/Lisbon', 'en', array['whatsapp']) returning id")).id;
   const eB = (await un(db, "insert into entites (nom, slug, organisation_id) values ('Entreprise B', 'ent-b', $1) returning id", [B])).id;

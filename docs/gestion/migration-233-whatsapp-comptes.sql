@@ -99,6 +99,13 @@ create table if not exists whatsapp_fonctions_vues (
   vu_le timestamptz not null default now()
 );
 
+-- Le témoin s'écrit par une fonction (clé de service seule), une ligne par fonction edge.
+create or replace function whatsapp_temoin(p_fonction text, p_version text) returns void language sql security definer set search_path = public, pg_temp as $$
+  insert into whatsapp_fonctions_vues (fonction, version, vu_le) values (p_fonction, p_version, now())
+  on conflict (fonction) do update set version = excluded.version, vu_le = excluded.vu_le
+$$;
+revoke all on function whatsapp_temoin(text, text) from public, anon, authenticated;
+
 -- 3. Cohérence : l'entreprise et le compte sont de la même organisation ; le numéro est rangé au format E.164.
 create or replace function whatsapp_compte_entite_valide() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
@@ -129,6 +136,15 @@ begin
      and (tg_op = 'INSERT' or new.numero_e164 is distinct from old.numero_e164 or new.profil_messagerie is distinct from old.profil_messagerie or old.statut = 'retire')
      and not exists (select 1 from whatsapp_fonctions_vues f where f.fonction = 'whatsapp' and f.version ~ '^L[0-9]+$' and substr(f.version, 2)::integer >= 10 and f.vu_le > now() - interval '15 minutes') then
     raise exception 'Numéro WhatsApp refusé : déployer d''abord la fonction « whatsapp » du lot L10 et attendre sa première reprise (5 minutes)' using errcode = '55000';
+  end if;
+  -- R400-08 : une agence qui n'a encore aucun numéro appris (pas l'organisation de repli) exige aussi « whatsapp-envoi » du lot L10, vue
+  -- dans les 7 derniers jours (elle écrit son témoin à chaque appel) : l'ancienne enverrait ses réponses avec le profil de messagerie de
+  -- l'organisation de repli.
+  if new.statut <> 'retire' and new.numero_e164 is not null
+     and (tg_op = 'INSERT' or new.numero_e164 is distinct from old.numero_e164 or old.statut = 'retire')
+     and not exists (select 1 from whatsapp_reglages g where g.organisation_id = new.organisation_id and g.numero is not null)
+     and not exists (select 1 from whatsapp_fonctions_vues f where f.fonction = 'whatsapp-envoi' and f.version ~ '^L[0-9]+$' and substr(f.version, 2)::integer >= 10 and f.vu_le > now() - interval '7 days') then
+    raise exception 'Numéro WhatsApp refusé : déployer d''abord la fonction « whatsapp-envoi » du lot L10 et l''appeler une fois (envoi depuis Gestion)' using errcode = '55000';
   end if;
   -- R400-02 : un numéro posé différent de celui que le webhook a déjà appris pour cette organisation (faute de frappe) couperait ses
   -- messages : refusé, sauf choix explicite de l'éditeur (set local gestion.numero_force = 'oui').
@@ -188,7 +204,7 @@ do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     execute 'grant all on whatsapp_comptes, whatsapp_compte_entites, whatsapp_evenements_ignores, whatsapp_fonctions_vues to service_role';
-    execute 'grant execute on function whatsapp_e164(text) to service_role';
+    execute 'grant execute on function whatsapp_e164(text), whatsapp_temoin(text, text) to service_role';
   end if;
 end
 $$;

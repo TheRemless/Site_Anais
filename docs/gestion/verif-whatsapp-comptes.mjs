@@ -52,6 +52,10 @@ await db.query("insert into whatsapp_fonctions_vues (fonction, version, vu_le) v
 r = await essaie("postgres", null, "update whatsapp_comptes set numero_e164 = $1 where organisation_id = $2", [N.A, Z]);
 ok(!r.ok && /lot L10/.test(r.err), "R400-07 : un témoin de 20 minutes ne suffit pas (la fonction l'écrit toutes les 5 minutes)");
 await db.query("update whatsapp_fonctions_vues set vu_le = now() where fonction = 'whatsapp'");
+// R400-08 : une nouvelle agence (aucun numéro appris) exige aussi le témoin de whatsapp-envoi.
+const sansEnvoi = await db.query("insert into whatsapp_comptes (organisation_id, numero_e164) values ($1, '+15550000099')", [O.B]).then(() => "", (e) => e.message);
+ok(/whatsapp-envoi/.test(sansEnvoi), "R400-08 : sans témoin de whatsapp-envoi, le numéro d'une nouvelle agence est refusé");
+await db.query("select whatsapp_temoin('whatsapp-envoi', 'L10')");
 for (const k of ["A", "B", "C", "D"]) {
   if (k !== "A") await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [O[k]]);
   await db.query("update whatsapp_comptes set numero_e164 = $1, profil_messagerie = $2, statut = 'actif' where organisation_id = $3", [N[k].replace("+1", "1 "), `profil-${k}`, O[k]]);

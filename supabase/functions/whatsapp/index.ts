@@ -175,7 +175,7 @@ Deno.serve(async (req) => {
       // R400-02 : la quarantaine relue contre les comptes du moment (numéro posé ou corrigé, option rallumée).
       await rejouerQuarantaine(cron, null).catch((err) => console.error("quarantaine :", String((err as Error)?.message || err).slice(0, 200)));
       // Témoin de version (migration 233) : la base n'accepte un numéro ou un profil de compte qu'avec cette fonction-ci en ligne.
-      await cron.from("whatsapp_fonctions_vues").upsert({ fonction: "whatsapp", version: "L10", vu_le: new Date().toISOString() }, { onConflict: "fonction" }).then(() => {}, () => {});
+      await cron.rpc("whatsapp_temoin", { p_fonction: "whatsapp", p_version: "L10" }).then(() => {}, () => {});
       await cron.from("whatsapp_evenements_ignores").delete().lt("recu_le", new Date(Date.now() - 30 * 86400_000).toISOString()).then(() => {}, () => {});
       if (panne) return repondre(REPONSES.serveur);
       return new Response(JSON.stringify({ ok: true, organisations: bilans }), { status: 200, headers: entetes });
