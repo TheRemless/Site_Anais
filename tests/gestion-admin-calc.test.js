@@ -89,7 +89,12 @@ test("admin.mjs : ni terme interne, ni lieu, ni WhatsApp, ni « administratrice 
 test("admin.mjs : nouvelle entreprise idempotente, invitation sans accès confirmée, accroche de la PR 393 sans HTML", () => {
   assert.match(admin, /const cle = typeof crypto !== "undefined" && crypto\.randomUUID \? crypto\.randomUUID\(\) : null;/);
   assert.match(admin, /if \(envoi\) return envoi;/);
-  assert.match(admin, /if \(!choisis\.length && !\(await confirmer\(/);
+  assert.match(admin, /if \(!choisis\.length && !\(await confirmerSansAcces\(\)\)\)/);
+  // R398-05 : « Choisir un accès » est le bouton principal et a le focus ; fermer la fenêtre ne crée rien.
+  const sansAcces = admin.slice(admin.indexOf("const confirmerSansAcces"), admin.indexOf("const confirmerSansAcces") + 1500);
+  assert.ok(sansAcces.includes('class: "principal", "data-autofocus": true, "data-sans-attente": true, onclick: () => (rendre(false), fermer()) }, tr("Choisir un accès")'));
+  assert.ok(sansAcces.includes('class: "secondaire", "data-sans-attente": true, onclick: () => (rendre(true), fermer()) }, tr("Créer sans accès")'));
+  assert.match(sansAcces, /ferme: \(\) => rendre\(false\)/);
   assert.match(admin, /export function nouveauClientModal\(apres = \(\) => \{\}, pre = \{\}\)/);
   const bloc = admin.slice(admin.indexOf("export function nouveauClientModal"), admin.indexOf("export function reprendreClientModal"));
   assert.doesNotMatch(bloc, /innerHTML|insertAdjacentHTML|outerHTML/);

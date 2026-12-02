@@ -572,6 +572,29 @@ function ligneResume(entite, role) {
   ].filter(Boolean).join(" ");
 }
 
+// Invitation sans aucun accès (R398-05) : « Choisir un accès » est le bouton principal et a le focus, Entrée ou Échap reviennent au choix.
+// Seul un clic (ou Espace) sur « Créer sans accès » crée le compte vide.
+const confirmerSansAcces = () =>
+  new Promise((fin) => {
+    let rendu = false;
+    const rendre = (v) => { if (!rendu) (rendu = true), fin(v); };
+    const fermer = modal(
+      tr("Confirmation"),
+      h(
+        "div",
+        { class: "modal-corps" },
+        h("p", null, tr("Aucune entreprise n'est cochée : la personne pourra se connecter mais ne verra rien. Créer ce compte sans accès ?")),
+        h(
+          "div",
+          { class: "actions" },
+          h("button", { type: "button", class: "secondaire", "data-sans-attente": true, onclick: () => (rendre(true), fermer()) }, tr("Créer sans accès")),
+          h("button", { type: "button", class: "principal", "data-autofocus": true, "data-sans-attente": true, onclick: () => (rendre(false), fermer()) }, tr("Choisir un accès"))
+        )
+      ),
+      { protege: false, ferme: () => rendre(false) }
+    );
+  });
+
 // Inviter une personne (audit n° 1, MR-16) : le compte, son nom, sa langue et ses accès d'un coup, puis un lien à lui envoyer.
 // Chaque entreprise a sa case et son rôle, proposé d'après l'équipe (le rôle le plus porté), avec ce qu'il ouvre. Une seule entreprise :
 // cochée d'office. Plusieurs : celle qui est ouverte est cochée, les autres se cochent une à une. Aucun accès : confirmation explicite.
@@ -638,7 +661,7 @@ function inviterModal(apres, attente = []) {
           envoi = (async () => {
             try {
               const choisis = accesChoisis(lignes.map((l) => ({ entite_id: l.e.id, role_id: l.coche.checked ? l.sel.value : "" })));
-              if (!choisis.length && !(await confirmer(tr("Aucune entreprise n'est cochée : la personne pourra se connecter mais ne verra rien. Créer ce compte sans accès ?"), tr("Créer sans accès"), false, tr("Choisir un accès")))) {
+              if (!choisis.length && !(await confirmerSansAcces())) {
                 acces.focus();
                 return;
               }
