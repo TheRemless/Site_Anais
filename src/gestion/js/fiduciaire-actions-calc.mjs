@@ -19,7 +19,7 @@ const PAR_MOTIF = {
 };
 export const MOTIFS_AVEC_ACTION = Object.keys(PAR_MOTIF);
 
-// Les actions d'une ligne. `l` : { reservation_id, manque: [codes], date_service }.
+// Les actions d'une ligne. `l` : { reservation_id, manque: [codes], date_service, signal (relevés : « sans_facture », « ecart ») }.
 // `ctx` : { dossierId (du service, ou null s'il n'est pas chargé), nets (droit « prix nets »), ecrit (droit d'écrire les dossiers),
 //   reste (ce qui reste à payer au prestataire, null si inconnu), banque (l'écran Banque est visible), sortiBanque (montant déjà sorti
 //   en banque pour ce net), sortiLe (date de cette sortie) }.
@@ -35,6 +35,10 @@ export function actionsManque(l, ctx = {}) {
   };
   const dossier = ctx.dossierId ? `#/dossier/${ctx.dossierId}` : null;
   const mois = (date) => (/^\d{4}-\d{2}/.test(date || "") ? date.slice(0, 7) : "");
+  // Relevés : une ligne « sans facture » sans aucun motif est prête, il ne manque que la facture ; une ligne « facturé, à revoir »
+  // (part et facturé qui diffèrent) se règle par un avoir. Les deux se font dans l'écran des factures.
+  if (l && l.signal === "sans_facture" && !((l.manque || []).length)) ajouter({ code: "facture_a_creer", type: "lien", href: "#/fiduciaire", libelle: N_("Créer la facture") });
+  if (l && l.signal === "ecart") ajouter({ code: "ecart", type: "lien", href: "#/fiduciaire", libelle: N_("Revoir les factures de ce service") });
   for (const code of (l && l.manque) || []) {
     const regle = PAR_MOTIF[code];
     if (!regle) continue;

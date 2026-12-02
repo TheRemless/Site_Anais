@@ -81,6 +81,8 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "Noter la sortie en banque, {nom}": "Record the bank payment, {nom}",
   "Noter la sortie en banque": "Record the bank payment",
   "Payer {nom}": "Pay {nom}",
+  "Créer la facture": "Create the invoice",
+  "Revoir les factures de ce service": "Review the invoices of this service",
   "Paiements faits": "Payments made",
   "Paiements faits aux partenaires": "Payments made to partners",
   "Ce qui est sorti du compte, par date de paiement. Pour retrouver une ligne du relevé bancaire, cherchez son montant.": "What left the account, by payment date. To find a line of the bank statement, search for its amount.",

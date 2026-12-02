@@ -11,13 +11,13 @@ import { tr } from "../i18n.mjs";
 // `l` : une ligne du module Fiduciaire ({ reservation_id, manque, date_service }). `apres` : relire l'écran après un paiement noté.
 // Rend null quand aucun motif n'a d'action possible ici.
 export function boutonsManque(l, { apres = () => {} } = {}) {
-  if (!l || !(l.manque || []).length) return null;
+  if (!l || (!(l.manque || []).length && !l.signal)) return null;
   const r = (etat.db.reservations || []).find((x) => x.id === l.reservation_id) || null;
   const nets = voitAPayer();
   if (nets) chargerSortisBanque(apres);
   const ligne = r && nets ? ligneAPayer(r, netAvecSortie(r)) : null;
   const actions = actionsManque(
-    { reservation_id: l.reservation_id, manque: l.manque, date_service: l.date_service || (r && r.date_service) || "" },
+    { reservation_id: l.reservation_id, manque: l.manque || [], signal: l.signal || null, date_service: l.date_service || (r && r.date_service) || "" },
     { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? Math.max(ligne.reste, ligne.aNoter) : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null }
   );
   if (!actions.length) return null;

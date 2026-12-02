@@ -409,6 +409,10 @@ test("Fiduciaire : chaque motif « sans facture » a son action, aucun n'en est 
   assert.equal(actionsManque({ reservation_id: "R1", manque: ["prix_vente", "marge_nulle"] }, ctx).length, 1);
   assert.equal(actionsManque({ reservation_id: "R1", manque: ["client_non_solde", "prestataire_non_paye"] }, ctx).length, 3);
   assert.deepEqual(actionsManque({ reservation_id: "R1", manque: [] }, ctx), []);
+  // Relevés : prête mais pas facturée, et facturée mais à revoir, ont aussi leur action.
+  assert.deepEqual(actionsManque({ reservation_id: "R1", manque: [], signal: "sans_facture" }, ctx).map((x) => [x.href, x.libelle]), [["#/fiduciaire", "Créer la facture"]]);
+  assert.deepEqual(actionsManque({ reservation_id: "R1", manque: [], signal: "ecart" }, ctx).map((x) => [x.href, x.libelle]), [["#/fiduciaire", "Revoir les factures de ce service"]]);
+  assert.equal(actionsManque({ reservation_id: "R1", manque: ["client_non_solde"], signal: "sans_facture" }, ctx).some((x) => x.code === "facture_a_creer"), false);
   for (const f of ["views/releves.mjs", "views/fiduciaire.mjs"]) assert.match(lire(`src/gestion/js/${f}`), /boutonsManque\(/, f);
   assert.match(lire("src/gestion/css/app.css"), /\.fid-actions > \.principal, \.fid-actions > \.bouton \{ min-height: var\(--cible\)/, "cibles de 44 px");
 });

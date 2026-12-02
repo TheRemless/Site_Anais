@@ -332,7 +332,7 @@ export async function vueReleves(moisUrl, cleUrl) {
         notes.length ? h("div", { class: "rel-puces" }, notes) : null,
         // Chaque motif « sans facture » a son action (retour du 02.12.2026) : noter le paiement du prestataire ici même, ou aller à
         // l'écran qui règle le manque. Après un paiement noté, le relevé se relit.
-        l.signal === "sans_facture" ? boutonsManque(l, { apres: () => charger().then(() => rendre()) }) : null
+        l.signal ? boutonsManque(l, { apres: () => charger().then(() => rendre()) }) : null
       ),
       h(
         "dl",
