@@ -2,7 +2,8 @@
 -- Retour en arrière : retour-244-profils-alertes.sql. Idempotente : la rejouer ne change rien.
 --
 --   * suivre_profil (242) suit aussi la suppression d'un profil, quelle que soit la voie ;
---   * alerter_compte (242) : trois événements de plus (administration retirée, compte supprimé, tous les droits accordés), la personne dont
+--   * alerter_compte (242) : quatre événements de plus (administration retirée, compte supprimé, tous les droits accordés, second facteur
+--     retiré par quelqu'un d'autre ; ce dernier n'est encore émis par rien), la personne dont
 --     l'administration est retirée est prévenue elle aussi, et un même événement sur un même compte ne prévient qu'une fois par tranche de dix
 --     minutes. p_compte : le compte concerné. L'appel de la fonction « invitation » d'avant (trois paramètres nommés) marche encore ;
 --   * suivre_tous_droits : un rôle « tous droits » donné à une personne, ou un rôle qui le devient, alerte l'administration ;
@@ -55,6 +56,8 @@ declare
   v_nom text;
   v_textes jsonb;
   v_cible jsonb;
+  -- « …_personne » : le même événement dit à la personne concernée (p_compte) et à elle seule, avec un lien qu'elle peut ouvrir.
+  v_personne boolean := p_evenement like '%\_personne';
   v_cle text;
   -- Un instant, pas un jour : les tranches de dix minutes se comptent en temps absolu, le fuseau n'y change rien.
   v_instant timestamptz := now();
@@ -86,12 +89,18 @@ begin
     when 'retrait_personne' then jsonb_build_object(
       'fr', jsonb_build_object('titre', 'Votre administration a été retirée', 'corps', v_nom || ' : vous n''administrez plus l''organisation. Si ce n''est pas prévu, parlez-en à une personne qui l''administre ou à l''éditeur de l''outil.'),
       'en', jsonb_build_object('titre', 'Your administration was removed', 'corps', v_nom || ': you no longer manage the organisation. If you did not expect this, ask someone who manages it or the software publisher.'))
+    when 'facteur_retire' then jsonb_build_object(
+      'fr', jsonb_build_object('titre', 'Second facteur retiré', 'corps', v_nom || ' : le second facteur d''un compte a été retiré par une autre personne. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
+      'en', jsonb_build_object('titre', 'Second factor removed', 'corps', v_nom || ': the second factor of an account was removed by someone else. If you did not expect this, check the accounts in Administration.'))
+    when 'facteur_retire_personne' then jsonb_build_object(
+      'fr', jsonb_build_object('titre', 'Votre second facteur a été retiré', 'corps', v_nom || ' : une autre personne a retiré le second facteur de votre compte. Si ce n''est pas prévu, changez votre mot de passe et parlez-en à l''éditeur de l''outil.'),
+      'en', jsonb_build_object('titre', 'Your second factor was removed', 'corps', v_nom || ': someone else removed the second factor of your account. If you did not expect this, change your password and tell the software publisher.'))
   end;
   if v_textes is null then raise exception 'événement de compte inconnu' using errcode = '22023'; end if;
   v_textes := jsonb_build_object(
     'fr', (v_textes -> 'fr') || jsonb_build_object('titre_push', v_textes -> 'fr' ->> 'titre', 'corps_push', 'Ouvrez Gestion pour vérifier.'),
     'en', (v_textes -> 'en') || jsonb_build_object('titre_push', v_textes -> 'en' ->> 'titre', 'corps_push', 'Open Gestion to check.'));
-  v_cible := case when p_evenement = 'retrait_personne' then jsonb_build_object('personnes', jsonb_build_array(p_compte))
+  v_cible := case when v_personne then jsonb_build_object('personnes', jsonb_build_array(p_compte))
     else jsonb_build_object('plateforme', true, 'administrateurs', true, 'sauf', to_jsonb(array_remove(coalesce(p_sauf, '{}'), null))) end;
   -- Une alerte au plus par personne prévenue pour un même événement sur un même compte, par tranche de dix minutes. Le journal garde tout.
   v_cle := p_org || ':' || p_evenement || ':' || md5(p_compte::text) || ':' || floor(extract(epoch from v_instant) / 600)::bigint;
@@ -99,7 +108,7 @@ begin
   for essai in 1..3 loop
     begin
       return notifier(p_org, 'compte.acces_modifie', v_cible,
-        jsonb_build_object('textes', v_textes, 'evenement', p_evenement, 'lien', case when p_evenement = 'retrait_personne' then '#/' else '#/admin' end), v_cle);
+        jsonb_build_object('textes', v_textes, 'evenement', p_evenement, 'lien', case when v_personne then '#/' else '#/admin' end), v_cle);
     exception when foreign_key_violation then
       if essai = 3 then raise; end if;
     end;

@@ -194,6 +194,16 @@ console.log("== E. Rôle « tous droits » ==");
   ok((await alertes()).length === 0, "témoin : une personne qui administre déjà l'organisation n'y gagne rien, aucune alerte");
 }
 
+console.log("== Second facteur retiré (événement prêt, émis par une migration suivante) ==");
+{
+  await vider();
+  await sous("service_role", null, "select alerter_compte(p_org => $1, p_evenement => 'facteur_retire', p_sauf => $2, p_compte => $3)", [A.org, [A.a1, A.e1], A.e1]);
+  await sous("service_role", null, "select alerter_compte(p_org => $1, p_evenement => 'facteur_retire_personne', p_compte => $2)", [A.org, A.e1]);
+  const a = await alertes("facteur_retire"), p = await alertes("facteur_retire_personne");
+  ok(qui(a) === gens(A.a2, editeur) && neutre(a), "l'éditeur et les autres administrateurs");
+  ok(qui(p) === A.e1 && p[0].lien === "#/" && neutre(p), "la personne concernée, seule, avec son propre texte");
+}
+
 console.log("== Fonctions ==");
 for (const f of ["suivre_profil", "suivre_tous_droits", "alerter_compte", "garder_une_administration", "notification_fin_silence_type"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
 ok((await un("select count(*)::int n from pg_proc where proname = 'alerter_compte'")).n === 1, "une seule alerter_compte");
