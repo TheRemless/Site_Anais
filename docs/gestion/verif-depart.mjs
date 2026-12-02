@@ -7,7 +7,8 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure, exporterOrganisation, copiePourLeClient, TABLES_JAMAIS_REMISES } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
-const { retoursApres, migrations } = await import(pathToFileURL(W + "verif-migrations.mjs"));
+// horsEtatFinal : la garde d'ordre qui arrive avec le lot en préparation (une vérification sur une base où une migration est défaite se déclare).
+const { retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
 const { q, base, copier, effacerVraiment, photo, PREFIXE, uid, O, semer, sous, viderFichiers, empreinte } = await preparer(PGlite, W);
 let echecs = 0;
@@ -256,8 +257,8 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   ok(fait.recu && JSON.stringify(fait.efface) === JSON.stringify(pret.efface), `effacée, exactement comme annoncé${fait.recu ? "" : ` : ${JSON.stringify(fait)}`}`);
   ok((await q(db, "select secret from vault.secrets")).map((x) => x.secret).join() === "cle-b", "la clé de l'agence quitte le coffre, celle de l'autre y reste");
   const apres = await photo(db);
-  // demandes_essai est à la plateforme : une demande d'essai n'est à aucune agence.
-  const SAUF = ["effacements", "fichiers_a_effacer", "storage.objects", "demandes_essai", "journaux_archives"], MARQUE = `${PREFIXE.A}-0000-4000`;
+  // demandes_essai est à la plateforme : une demande d'essai n'est à aucune agence. encaissements_gardes : la comptabilité de l'éditeur.
+  const SAUF = ["effacements", "fichiers_a_effacer", "storage.objects", "demandes_essai", "journaux_archives", "encaissements_gardes"], MARQUE = `${PREFIXE.A}-0000-4000`;
   const restes = Object.entries(apres).filter(([t, l]) => !SAUF.includes(t) && l.some((x) => x.includes(MARQUE))).map(([t, l]) => `${t} (${l.find((x) => x.includes(MARQUE)).slice(0, 200)})`);
   ok(!restes.length, `plus une ligne de l'agence A dans ${Object.keys(apres).length} tables, comptes de connexion compris${restes.length ? ` ; RESTE ${restes.join(" ; ")}` : ""}`);
   const { colonnes } = await lireStructure((sql) => q(db, sql));
@@ -344,6 +345,7 @@ console.log("== Retour arrière ==");
   const R249 = "migration-249-conservation-depart.sql", liste = migrations(W);
   for (const f of [...retoursApres(liste, R249, W), "retour-249-conservation-depart.sql"]) await db.exec(fs.readFileSync(W + f, "utf8"));
   const sans = await empreinte(db);
+  horsEtatFinal("retour de la 249, comparé au schéma d'avant elle, puis rejeu", 1);
   ok(!Object.keys(sans).some((k) => /conservation|fermeture|export_(tables|page)|effacer_organisation/.test(k)), "le retour retire tout ce que la 249 a posé");
   for (const f of liste.slice(liste.indexOf(R249))) await db.exec(fs.readFileSync(W + f, "utf8"));
   const encore = await empreinte(db);

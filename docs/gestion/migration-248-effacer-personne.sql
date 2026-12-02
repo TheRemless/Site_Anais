@@ -476,10 +476,17 @@ revoke all on function eff_est_lieu(uuid, text, boolean) from public, anon, auth
 
 -- ---- 5. Le stockage ------------------------------------------------------------------------------------------------------------------------------------------
 -- L'organisation du compte, pas mon_organisation() : celle-ci est vide pour une agence suspendue, qui télécharge encore ses fichiers (migration 251).
+-- Une session sans son second facteur (migration 247, si elle est là) ne reçoit que « non » ; ses autres droits sur le stockage sont déjà fermés.
 create or replace function fichier_en_effacement(p_seau text, p_chemin text) returns boolean
-language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from fichiers_a_effacer f where f.seau = p_seau and f.chemin = p_chemin
-    and (f.organisation_id = (select p.organisation_id from profils p where p.user_id = auth.uid() and p.actif) or coalesce(est_plateforme(), false)))
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  admise boolean := true;
+begin
+  if not exists (select 1 from fichiers_a_effacer f where f.seau = p_seau and f.chemin = p_chemin
+    and (f.organisation_id = (select p.organisation_id from profils p where p.user_id = auth.uid() and p.actif) or coalesce(est_plateforme(), false))) then return false; end if;
+  if to_regprocedure('public.session_admise()') is not null then execute 'select public.session_admise()' into admise; end if;
+  return coalesce(admise, false);
+end
 $$;
 -- Qui vide la file : l'administration générale de l'organisation, ou l'éditeur (agence partie).
 create or replace function peut_vider_fichier(p_seau text, p_chemin text) returns boolean

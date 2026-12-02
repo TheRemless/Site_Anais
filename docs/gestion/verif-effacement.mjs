@@ -8,7 +8,8 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
-const { retoursApres, migrations } = await import(pathToFileURL(W + "verif-migrations.mjs"));
+// horsEtatFinal : la garde d'ordre qui arrive avec le lot en préparation (une vérification sur une base où une migration est défaite se déclare).
+const { retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
 const { q, i, lit, base, copier, P, A, traces, photo, balayer, dire, PREFIXE, uid, O, sub, semer, sous, tab, effacer, effacerVraiment, viderFichiers, CARTE, empreinte } = await preparer(PGlite, W);
 let echecs = 0;
@@ -80,7 +81,7 @@ console.log("== La règle d'appartenance SQL est celle de l'export d'une organis
 // ---------- 3. Effacer une personne sans pièce comptable ----------
 console.log("== Une personne sans facture ni paiement : plus rien d'elle ==");
 // Les lignes de l'agence A qui ne citent pas la personne et ne lui sont pas reliées, et tout ce qui est aux agences B et C.
-const deZelie = new Set([C(0), V(0), D(0), idDe("reservations", "A", 0), idDe("documents", "A", 0), idDe("agent_conversations", "A", 0), idDe("demandes_site", "A", 0), idDe("agent_cartes", "A", 0), idDe("whatsapp_messages", "A", 0), idDe("whatsapp_propositions", "A", 0), idDe("notifications", "A", 0), uid("A", 900)]);
+const deZelie = new Set([idDe("reservations_nets", "A", 0), C(0), V(0), D(0), idDe("reservations", "A", 0), idDe("documents", "A", 0), idDe("agent_conversations", "A", 0), idDe("demandes_site", "A", 0), idDe("agent_cartes", "A", 0), idDe("whatsapp_messages", "A", 0), idDe("whatsapp_propositions", "A", 0), idDe("notifications", "A", 0), uid("A", 900)]);
 const relieeA = (l) => traces(l).length || [...deZelie].some((x) => l.includes(x));
 const autres = (p) => Object.fromEntries(Object.entries(p).map(([t, ls]) => [t, ls.filter((l) => l.includes(PREFIXE.B) || l.includes(PREFIXE.C) || (!relieeA(l) && !["effacements", "fichiers_a_effacer"].includes(t)))]));
 const differences = (a, b) => Object.keys(a).filter((t) => JSON.stringify(a[t]) !== JSON.stringify((b[t] || []).filter((l) => new Set(a[t]).has(l))));
@@ -515,6 +516,7 @@ console.log("== Retour arrière de la migration ==");
   for (const f of retoursApres(migrations(W), R248, W)) await db.exec(fs.readFileSync(W + f, "utf8"));
   await db.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8"));
   const retour = await empreinte(db);
+  horsEtatFinal("retour de la 248, comparé au schéma d'avant elle, puis rejeu", 1);
   // Le registre reste exprès : sans lui, une sauvegarde restaurée plus tard ferait revenir des personnes effacées.
   const hors = (k) => /effacements|fichiers_a_effacer/.test(k) || /storage\.objects/.test(k);
   const ecarts = [...new Set([...Object.keys(avant248), ...Object.keys(retour)])].filter((k) => !hors(k) && avant248[k] !== retour[k] && !/^données /.test(k));
