@@ -258,7 +258,7 @@ test("écran : accueil de 17h à 6h, route #/soir, menu « Point du soir », rie
   // Aucun net dans les messages ni dans les envois. La seule exception (V12, décidée par l'orchestration) : « Commissions à recevoir » de la fin de journée,
   // calculée dans finDeJournee, lue seulement avec le droit « finances.voir », jamais dans un texte envoyé.
   const horsFin = vue.replace(/function blocFinDeJournee\(\) \{[\s\S]*?\n\}\n/, "");
-  assert.doesNotMatch(horsFin + lire("point-soir-calc.mjs").replace(/export function finDeJournee[\s\S]*$/, ""), /_nets|netReservation|netPrestation|commission/);
+  assert.doesNotMatch(horsFin + lire("point-soir-calc.mjs").replace(/\/\/ ---- Fin de journée[\s\S]*$/, ""), /_nets|netReservation|netPrestation|commission/);
   assert.match(vue, /function blocFinDeJournee\(\) \{[\s\S]*peut\("finances\.voir"\)/);
 });
 
