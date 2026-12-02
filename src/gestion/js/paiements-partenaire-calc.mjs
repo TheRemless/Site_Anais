@@ -30,8 +30,12 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const paye = nombre(n && n.net_paye);
   const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - (paye || 0)));
   const etat = horsDu ? "paye" : prevu === null ? (paye ? "paye" : "sans_net") : reste === 0 ? (paye || prevu > 0 ? "paye" : "rien") : paye ? "partiel" : "a_payer";
+  // Payé au-delà du net prévu, ou payé sans net prévu (relecture R404-03) : cet argent ne réduit le reste d'aucun autre service, il se
+  // montre à part pour ne pas disparaître.
+  const trop = !horsDu && prevu !== null && paye && paye > prevu ? arrondi(paye - prevu) : 0;
+  const sansPrevu = !horsDu && prevu === null && paye ? arrondi(paye) : 0;
   return {
-    reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, reste, etat, horsDu,
+    reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, reste, etat, horsDu, trop, sansPrevu,
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsDe(n),
   };
 }
@@ -41,7 +45,8 @@ export const compteDansDu = (r, ecartees = new Set()) => !!r && r.statut !== "an
 
 // Ce qu'un dossier doit à ses partenaires : une ligne par service réglé chez nous, par date du service.
 // Un service qui ne compte plus (annulé, dossier annulé, passé « sur place ») reste listé si un net a été payé : `horsDu`.
-// Renvoie { lignes, prevu, paye, reste, sansNet, aPayer } ; `aPayer` : les lignes où il reste quelque chose.
+// Renvoie { lignes, prevu, paye, reste, sansNet, aPayer, trop, sansPrevu } ; `aPayer` : les lignes où il reste quelque chose ; `trop` :
+// payé au-delà du net prévu ; `sansPrevu` : payé sans net prévu.
 export function aPayerDuDossier(reservations, netDe, { dossierAnnule = false } = {}) {
   const lignes = (reservations || [])
     .filter((r) => r && r.partenaire_id)
@@ -53,7 +58,7 @@ export function aPayerDuDossier(reservations, netDe, { dossierAnnule = false } =
     .filter(Boolean)
     .sort((a, b) => String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
   const somme = (k, liste = lignes) => arrondi(liste.reduce((s, l) => s + (l[k] || 0), 0));
-  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("paye"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter((l) => l.reste > 0) };
+  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("paye"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter((l) => l.reste > 0), trop: somme("trop"), sansPrevu: somme("sansPrevu") };
 }
 
 // Contrôle d'un paiement avant de l'écrire. `lignes` : celles de ligneAPayer ; `montant` : nombre saisi, lu seulement pour UN service

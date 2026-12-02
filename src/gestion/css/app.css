@@ -3770,6 +3770,8 @@ input.paie-gros { font-size: var(--texte-xl); font-weight: 700; font-variant-num
 .pp-groupes { display: flex; flex-wrap: wrap; gap: var(--espace-2); margin-bottom: var(--espace-3); }
 .pp-detail input[type="checkbox"], .pp-sans-coche { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; }
 .pp-total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--espace-4); margin: 0 0 var(--espace-4); padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-carte); background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.du-trop, .pp-trop { display: block; font-size: var(--texte-xs); font-weight: 600; color: #5a4300; }
+.du-trop-total { margin: 0 0 var(--espace-4); }
 .du-paiements { margin-top: var(--espace-6); }
 .du-filtres { display: grid; gap: 0 var(--espace-4); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 720px) { .du-filtres { grid-template-columns: minmax(240px, 2fr) repeat(2, minmax(150px, 1fr)); } }

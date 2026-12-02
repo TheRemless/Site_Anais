@@ -148,6 +148,8 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
 export function etiquetteAPayer(l) {
   if (l.horsDu) return h("span", { class: "tag alerte" }, l.reservation.paye_sur_place && l.reservation.statut !== "annule" ? tr("Payé, service passé sur place") : tr("Payé, service annulé"));
   if (l.etat === "sans_net") return h("span", { class: "tag tag-alerte" }, tr("Net à saisir"));
+  if (l.trop) return h("span", { class: "tag tag-alerte" }, tr("Payé en trop {montant}", { montant: prix(l.trop) }));
+  if (l.sansPrevu) return h("span", { class: "tag tag-alerte" }, tr("Payé sans net prévu"));
   if (l.etat === "rien") return h("span", { class: "tag" }, tr("Rien à payer"));
   if (l.etat === "paye") return h("span", { class: "tag meilleur" }, tr("Payé"));
   if (l.etat === "partiel") return h("span", { class: "tag tag-alerte" }, tr("Payé en partie"));
@@ -167,6 +169,9 @@ export function montantLigne(l) {
   return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.paye)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
 }
 
+// « Dont payé en trop 49,50 · payé sans net prévu 300 » : ce qui ne réduit le reste d'aucun autre service (relecture R404-03).
+export const texteTrop = (trop, sansPrevu) => [trop ? tr("Payé en trop : {montant}", { montant: prix(trop) }) : "", sansPrevu ? tr("Payé sans net prévu : {montant}", { montant: prix(sansPrevu) }) : ""].filter(Boolean).join(" · ");
+
 // La section du dossier : un service par ligne, ce qui est dû à son partenaire, et « Payer » sans ouvrir la fiche du service.
 // null quand la personne n'a pas le droit, en Taxi, ou quand aucun service du dossier n'est réglé chez nous à un partenaire.
 export function sectionAPayerDossier(d) {
@@ -185,6 +190,7 @@ export function sectionAPayerDossier(d) {
     { class: "a-payer-partenaires" },
     h("h2", null, tr(TITRE_A_PAYER)),
     h("p", { class: du.reste > 0 ? "pp-resume du" : "pp-resume" }, resume),
+    du.trop || du.sansPrevu ? h("p", { class: "pp-resume pp-trop" }, texteTrop(du.trop, du.sansPrevu)) : null,
     h(
       "ul",
       { class: "pp-lignes" },

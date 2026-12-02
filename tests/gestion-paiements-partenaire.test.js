@@ -110,6 +110,22 @@ test("service annulé, dossier annulé ou passé sur place APRÈS un paiement : 
   assert.ok(d50.lignes.find((l) => l.reservation.id === "s1" && l.horsDu), "service passé sur place après un net payé");
 });
 
+test("R404-03 : le payé en trop et le payé sans net prévu se montrent à part, sur le service, le dossier et la ligne du dû", () => {
+  const b = jeu();
+  b.table.b1 = { net_prevu: 450.5, net_paye: 500, paye_le: "2026-11-20" };
+  b.table.b2 = { net_prevu: null, net_paye: 300, paye_le: "2026-11-21" };
+  const d50 = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D50"), b.netDe);
+  assert.deepEqual(d50.lignes.map((l) => [l.reservation.id, l.reste, l.trop, l.sansPrevu]), [["b1", 0, 49.5, 0], ["b2", 0, 0, 300], ["b3", 1200, 0, 0]]);
+  assert.deepEqual([d50.reste, d50.trop, d50.sansPrevu], [1200, 49.5, 300]);
+  const g = duParPartenaire(b.reservations.filter((r) => ["b1", "b2"].includes(r.id)), b.netDe)[0];
+  assert.deepEqual([g.net_prevu, g.net_paye, g.reste, g.trop, g.payeSansNet], [450.5, 800, 0, 49.5, 300]);
+  // Un service hors du dû (annulé) n'est pas « payé en trop » : il est à se faire rendre en entier.
+  b.table.m0 = { net_prevu: 650, net_paye: 700, paye_le: "2026-11-20" };
+  assert.deepEqual([aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D46"), b.netDe).trop], [0]);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /texteTrop\(g\.trop, g\.payeSansNet\)/);
+  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /Payé en trop \{montant\}/);
+});
+
 test("net prévu de 0 : rien à payer, jamais « payé »", () => {
   const b = jeu();
   b.table.m1 = { net_prevu: 0 };
