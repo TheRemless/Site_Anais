@@ -18,7 +18,9 @@
 -- et la liste des entreprises du numéro. Aucune écriture pour les connectés : seul l'éditeur crée ou change un compte, par
 -- whatsapp_regler_compte. La clé de service lit tout (fonctions edge).
 --
--- Verrous : création de deux tables neuves et d'une table de journal ; aucune table existante n'est modifiée.
+-- Tables et verrous (R400-13) : quatre tables neuves (comptes, entreprises du numéro, quarantaine, témoin de version). Une table existante
+-- est touchée : un déclencheur « before insert » est posé sur whatsapp_evenements (garde du retour arrière, section 7), par lequel passe
+-- chaque événement reçu ; sa pose prend un verrou bref sur la table. Aucune donnée existante n'est réécrite.
 begin;
 
 -- 0. Garde : la boîte WhatsApp (migration 58). La 233 ne lit rien d'autre ; en production elle passe après la 162 et la 146.
