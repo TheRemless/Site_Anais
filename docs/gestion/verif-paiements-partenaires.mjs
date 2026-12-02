@@ -282,6 +282,12 @@ ok(refuse(await annuler(editeur, [S7], Lx), "rapproché d'une ligne de banque") 
 await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R200b]);
 const R250c = await rapprocher(250, 7);
 ok(refuse(await essaie(editeur, "update reservations_nets set net_paye = 650, paye_versements = null, paye_lot = null where reservation_id = $1", [S7]), "rapproché d'une ligne de banque"), "écriture directe de 650 qui efface les versements : refusée, le 250 rapproché ne s'y retrouve plus (R404-17)");
+// RB-02 : ce que l'écran du dû lit pour montrer « sorti en banque » (banque_nets_sortis, migration 217). Rendu à qui lit déjà les nets.
+const sortisDe = async (qui, ent = SECRET) => { const x = await essaie(qui, "select net_id, montant::float8 montant from banque_nets_sortis($1)", [ent]); return x.ok ? x.rows : null; };
+const vus7 = (await sortisDe(editeur)) || [];
+ok(vus7.some((x) => x.net_id === NET7 && x.montant === 250), "banque_nets_sortis rend à l'éditrice les 250 sortis en banque pour ce net (noté payé 600 : l'écran garde 600, le plus grand)");
+ok(((await sortisDe(assistante)) || []).length === 0, "sans « partenaires.nets » : aucune sortie rendue, donc aucun montant à l'écran");
+ok(((await sortisDe(ailleurs)) || []).length === 0 && ((await sortisDe(editeur, ENT_A)) || []).length === 0, "autre organisation, ou entreprise d'une autre organisation : aucune sortie rendue");
 await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R250c]);
 ok((await annuler(editeur, [S7])).ok && (await net(S7)).net_paye === null, "rapprochements rouverts : les versements s'annulent");
 

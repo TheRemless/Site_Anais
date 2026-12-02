@@ -25,20 +25,35 @@ export function versementsDe(n) {
 // Un net payé sans net prévu (ancienne saisie) est « paye » : l'argent est sorti, il ne reste rien à réclamer.
 // `horsDu` : le service ne compte plus dans le dû (annulé, dossier annulé, passé « sur place ») mais un net a été payé : rien ne reste à
 // payer, et la ligne se montre pour que l'argent sorti se voie (à se faire rendre).
+// Banque (migration 217, banque_nets_sortis, RB-02) : `n.sorti_banque` est ce que la banque a déjà sorti pour ce net (rapprochements
+// validés), `n.sorti_banque_le` la date de la dernière sortie. Le service est montré payé du PLUS GRAND du net noté payé et du montant
+// sorti en banque, jamais de leur somme : c'est le même argent, noté ou non. `paye` reste le net NOTÉ (c'est lui que la base compare à
+// « ce que j'ai vu ») ; `montre` est ce que l'écran affiche comme payé ; `sortiBanque` n'est rempli que si la banque prouve plus que le noté.
 export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const prevu = nombre(n && n.net_prevu);
   const paye = nombre(n && n.net_paye);
-  const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - (paye || 0)));
-  const etat = horsDu ? "paye" : prevu === null ? (paye ? "paye" : "sans_net") : reste === 0 ? (paye || prevu > 0 ? "paye" : "rien") : paye ? "partiel" : "a_payer";
+  const sorti = nombre(n && n.sorti_banque) || 0;
+  const montre = Math.max(paye || 0, sorti);
+  const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - montre));
+  const etat = horsDu ? "paye" : prevu === null ? (montre ? "paye" : "sans_net") : reste === 0 ? (montre || prevu > 0 ? "paye" : "rien") : montre ? "partiel" : "a_payer";
   // Payé au-delà du net prévu, ou payé sans net prévu (relecture R404-03) : cet argent ne réduit le reste d'aucun autre service, il se
   // montre à part pour ne pas disparaître.
   const trop = !horsDu && prevu !== null && paye && paye > prevu ? arrondi(paye - prevu) : 0;
   const sansPrevu = !horsDu && prevu === null && paye ? arrondi(paye) : 0;
   return {
-    reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, reste, etat, horsDu, trop, sansPrevu,
+    reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, montre: arrondi(montre), reste, etat, horsDu, trop, sansPrevu,
+    sortiBanque: sorti > (paye || 0) ? arrondi(sorti) : 0, sortiLe: sorti > (paye || 0) ? (n && n.sorti_banque_le) || null : null,
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsDe(n),
   };
 }
+
+// Les sorties en banque rendues par banque_nets_sortis ([{ net_id, montant, dernier }]) rangées par ligne de nets, et le net d'un service
+// complété de sa sortie. Une liste vide (agence sans module Banque, démo, fonction absente) ne change rien.
+export const sortisParNet = (lignes) => new Map((lignes || []).filter((x) => x && x.net_id && Number(x.montant) > 0).map((x) => [x.net_id, { montant: arrondi(Number(x.montant)), dernier: x.dernier || null }]));
+export const netAvecBanque = (n, sortis) => {
+  const s = n && sortis && sortis.get(n.id);
+  return s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
+};
 
 // Compte pour le dû : pas annulé, pas payé sur place. `ecartees` : les dossiers annulés.
 export const compteDansDu = (r, ecartees = new Set()) => !!r && r.statut !== "annule" && !r.paye_sur_place && !ecartees.has(r.dossier_id);
@@ -58,7 +73,7 @@ export function aPayerDuDossier(reservations, netDe, { dossierAnnule = false } =
     .filter(Boolean)
     .sort((a, b) => String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
   const somme = (k, liste = lignes) => arrondi(liste.reduce((s, l) => s + (l[k] || 0), 0));
-  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("paye"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter((l) => l.reste > 0), trop: somme("trop"), sansPrevu: somme("sansPrevu") };
+  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("montre"), sortiBanque: somme("sortiBanque"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter((l) => l.reste > 0), trop: somme("trop"), sansPrevu: somme("sansPrevu") };
 }
 
 // Contrôle d'un paiement avant de l'écrire. `lignes` : celles de ligneAPayer ; `montant` : nombre saisi, lu seulement pour UN service

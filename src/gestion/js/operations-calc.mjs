@@ -336,7 +336,7 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
     if (r.statut === "annule" || ecartees.has(r.dossier_id) || r.paye_sur_place) continue;
     const mois = (r.date_service || "").slice(0, 7) || "sans-date";
     const cle = `${r.partenaire_id || ""}|${mois}`;
-    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, reservations: [] };
+    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
     const n = netDe(r);
     g.nb++;
     g.vente += Number(r.montant_vente) || 0;
@@ -344,9 +344,15 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
       g.net_prevu += Number(n.net_prevu);
       g.venteAvecNet += Number(r.montant_vente) || 0;
     } else g.sansNet++;
-    if (n && n.net_paye !== null && n.net_paye !== undefined) g.net_paye += Number(n.net_paye);
+    // Banque (migration 217, RB-02) : `n.sorti_banque`, ce que la banque a déjà sorti pour ce net. Le payé montré est le PLUS GRAND du
+    // net noté payé et de la sortie en banque, jamais leur somme. `sorti_banque` : ce que la banque prouve là où elle dépasse le noté.
+    const note = n && n.net_paye !== null && n.net_paye !== undefined ? Number(n.net_paye) : 0;
+    const sorti = (n && Number(n.sorti_banque)) || 0;
+    const montre = Math.max(note, sorti);
+    g.net_paye += montre;
+    if (sorti > note) g.sorti_banque += sorti;
     // Le reste se compte service par service : un service payé plus que son net ne masque pas ce qui reste dû sur un autre.
-    if (n && n.net_prevu !== null && n.net_prevu !== undefined) g.reste += Math.max(0, Number(n.net_prevu) - (Number(n.net_paye) || 0));
+    if (n && n.net_prevu !== null && n.net_prevu !== undefined) g.reste += Math.max(0, Number(n.net_prevu) - montre);
     // Ce qui ne rentre plus dans le reste (relecture R404-03) : payé au-delà du net prévu, ou payé sans net prévu. Montré à part.
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) g.trop += Math.max(0, (Number(n.net_paye) || 0) - Number(n.net_prevu));
     else if (n && Number(n.net_paye) > 0) g.payeSansNet += Number(n.net_paye);
@@ -354,7 +360,7 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
     groupes.set(cle, g);
   }
   return [...groupes.values()]
-    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), marge: arr(g.venteAvecNet - g.net_prevu) }))
+    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), marge: arr(g.venteAvecNet - g.net_prevu) }))
     .sort((a, b) => b.mois.localeCompare(a.mois) || (b.reste - a.reste));
 }
 

@@ -3789,6 +3789,7 @@ input.paie-gros { font-size: var(--texte-xl); font-weight: 700; font-variant-num
 .etiquette-lue { display: block; margin-bottom: 4px; font-size: var(--texte-s); font-weight: 600; }
 .valeur-lue { margin: 0; min-height: 44px; display: flex; align-items: center; font-variant-numeric: tabular-nums; }
 .pp-conflit { margin: 0 0 var(--espace-4); padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-carte); background: var(--danger-fond); color: var(--danger); font-size: var(--texte-s); font-weight: 600; }
+.du-banque, .pp-banque { display: block; font-size: var(--texte-xs); color: var(--texte-2); }
 .du-paiements { margin-top: var(--espace-6); }
 .du-filtres { display: grid; gap: 0 var(--espace-4); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 720px) { .du-filtres { grid-template-columns: minmax(240px, 2fr) repeat(2, minmax(150px, 1fr)); } }

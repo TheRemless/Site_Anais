@@ -908,6 +908,10 @@ export function creer() {
       const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, ecartees: new Set(data.dossiers.filter((d) => d.annule).map((d) => d.id)), ajd: jourLocalDe(contexteDe((data.organisations || []).find((o) => o.id === utilisateur.organisation_id) || null)), lotAncien: uid };
       return ecrireNetsLocal(ecrituresPaiement({ lignes, lot, date, moyen, note }, outils), lignes.map((x) => x.reservation_id));
     },
+    // Démonstration : pas de sortie en banque à lire (comme une base sans la migration 217).
+    async banqueNetsSortis() {
+      return [];
+    },
     async netsAnnulerPaiement(vus) {
       const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null };
       return ecrireNetsLocal(ecrituresAnnulation(vus, outils), vus.map((x) => x.reservation_id));

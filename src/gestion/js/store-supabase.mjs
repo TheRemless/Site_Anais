@@ -1569,6 +1569,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
       return verifieAvecCode(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
     },
+    // Ce que la banque a déjà sorti pour les nets de l'entreprise (migration 217, banque_nets_sortis) : [{ net_id, montant, dernier }].
+    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) ou refus : aucune sortie, l'écran du
+    // dû s'affiche comme sans la Banque.
+    async banqueNetsSortis(entiteId) {
+      const { data, error } = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
+      if (error) {
+        if (!fonctionAbsente(error)) console.warn("banque_nets_sortis", error.message);
+        return [];
+      }
+      return data || [];
+    },
     async netsAnnulerPaiement(vus) {
       return verifieAvecCode(await sb.rpc("nets_annuler_paiement", { p_vus: vus })) || [];
     },

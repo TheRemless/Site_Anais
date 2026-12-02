@@ -167,7 +167,7 @@ test("dû aux partenaires par mois : net prévu, payé, reste, marge, lignes san
   const nets = { 1: { net_prevu: 1600 }, 2: null, 3: { net_prevu: 4050, net_paye: 4050 } };
   const d = duParPartenaire(R, (r) => nets[r.id] || null);
   assert.equal(d.length, 2);
-  assert.deepEqual(d[0], { partenaire_id: "p1", mois: "2026-12", nb: 2, vente: 3600, venteAvecNet: 2400, net_prevu: 1600, net_paye: 0, sansNet: 1, reservations: [R[0], R[1]], reste: 1600, trop: 0, payeSansNet: 0, marge: 800 }, "la marge ne compte que la vente dont le net est connu (2400 moins 1600), pas la vente sans net");
+  assert.deepEqual(d[0], { partenaire_id: "p1", mois: "2026-12", nb: 2, vente: 3600, venteAvecNet: 2400, net_prevu: 1600, net_paye: 0, sansNet: 1, reservations: [R[0], R[1]], reste: 1600, trop: 0, payeSansNet: 0, sorti_banque: 0, marge: 800 }, "la marge ne compte que la vente dont le net est connu (2400 moins 1600), pas la vente sans net");
   assert.equal(d[1].reste, 0);
   assert.equal(nomMoisCourt("2026-12"), "Décembre 2026");
   assert.equal(dateTexte("2026-12-10", "th"), "10/12/2026");
