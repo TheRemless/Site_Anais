@@ -11,11 +11,6 @@ on:
 permissions:
   contents: read
 
-# Une poussée ou une étiquette de plus sur la même PR arrête la CI devenue inutile ; sur master, chaque fusion garde la sienne.
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 # Quatre jobs en parallèle. Ce qu'ils vérifient et ce qu'ils ne vérifient pas : docs/gestion/ci.md.
 jobs:
   # Quelques secondes : ce que la PR touche (les jobs « fonctions » et « navigateur » ne tournent que si c'est utile) et la liste des
@@ -65,7 +60,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- fonctions-a-redeployer -->"))) | .id' | head -n 1)"
+          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- fonctions-a-redeployer -->"))) | .id')"
+          id="$(printf '%s\n' "$ids" | head -n 1)"
+          # Deux CI lancées à la même seconde peuvent en créer deux : seul le premier reste.
+          for double in $(printf '%s\n' "$ids" | tail -n +2); do gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$double" --silent; done
           if [ -n "$id" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/liste.md" --silent
           elif grep -q '^| `' "$RUNNER_TEMP/liste.md"; then
