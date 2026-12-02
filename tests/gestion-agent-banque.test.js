@@ -420,21 +420,28 @@ test("aucun outil d'écriture : ni dans la liste de l'Assistant, ni exécutable,
   assert.doesNotMatch(source, /banque_valider|banque_refuser|banque_classer|banque_ignorer|banque_rouvrir/);
 });
 
-test("fonction : le bloc Banque de index.ts ne lit qu'avec la session, par des fonctions de lecture connues, sans écrire", () => {
+test("fonction : la source de la Banque ne lit qu'avec la session, par des fonctions de lecture connues, sans écrire ; index.ts la branche", () => {
   const f = lire("supabase/functions/agent/index.ts");
-  const debut = f.indexOf("// ---- Banque (banque-lecture.js, 02.12.2026)");
-  const fin = f.indexOf("// Calcul d'itinéraire seulement sur demande");
-  assert.ok(debut > 0 && fin > debut);
-  const bloc = f.slice(debut, fin);
-  assert.doesNotMatch(bloc, /\.(?:insert|update|upsert|delete)\(/);
-  assert.doesNotMatch(bloc, /\badmin\b|SERVICE_ROLE|service_role/, "jamais la clé de service");
-  const rpcs = [...bloc.matchAll(/(?:sb\.rpc\(|pages\()\s*"([a-z_]+)"/g)].map((m) => m[1]);
+  const src = lire("supabase/functions/agent/banque-source.js");
+  const code = src.replace(/^\s*\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /\.(?:insert|update|upsert|delete)\(/);
+  assert.doesNotMatch(code, /\badmin\b|SERVICE_ROLE|service_role/, "jamais la clé de service");
+  assert.doesNotMatch(src, /^import /m);
+  const rpcs = [...code.matchAll(/(?:sb\.rpc\(|pages\()\s*"([a-z_]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(rpcs)].sort(), ["banque_mouvements_import", "banque_nets_sortis", "banque_peut", "banque_rapprochements_import", "permissions_dans"]);
-  for (const geste of ["banque_valider", "banque_refuser", "banque_classer", "banque_ignorer", "banque_rouvrir", "banque_repondre", "banque_import_", "banque_depense_", "banque_compte_enregistrer", "banque_categorie_enregistrer", "banque_contrepartie_oublier"]) assert.ok(!bloc.includes(`"${geste}`), geste);
-  // Les tables lues : seulement celles de la lecture (jamais banque_comptes_secrets, qui garde le mot de passe des fichiers).
-  const tables = [...bloc.matchAll(/(?:sb\.from|lire\(sb\.from|parLots\(lu,)\(?\s*"([a-z_]+)"/g)].map((m) => m[1]);
-  assert.ok(!tables.includes("banque_comptes_secrets"));
-  assert.match(bloc, /banque_peut/);
+  for (const geste of ["banque_valider", "banque_refuser", "banque_classer", "banque_ignorer", "banque_rouvrir", "banque_repondre", "banque_import_", "banque_depense_", "banque_compte_enregistrer", "banque_categorie_enregistrer", "banque_contrepartie_oublier"]) assert.ok(!code.includes(`"${geste}`), geste);
+  const tables = [...code.matchAll(/sb\.from\("([a-z_]+)"\)/g)].map((m) => m[1]);
+  assert.ok(tables.length >= 8 && !tables.includes("banque_comptes_secrets"), "jamais la table qui garde le mot de passe des fichiers");
+  // Chaque lecture de table nomme l'organisation ou ses entreprises.
+  for (const m of code.matchAll(/sb\.from\("([a-z_]+)"\)([^;]*?)(?:, "\1"\)|\);)/g)) assert.match(m[2], /organisation_id|entite_id|"organisation"/, `lecture de ${m[1]} sans filtre d'organisation`);
+  // index.ts : bloc court, la source, le droit de départ, aucune écriture.
+  const debut = f.indexOf("// ---- Banque (banque-lecture.js, 02.12.2026)");
+  const bloc = f.slice(debut, f.indexOf("// Calcul d'itinéraire seulement sur demande"));
+  assert.ok(debut > 0 && bloc.length < 2000);
+  assert.doesNotMatch(bloc, /\.(?:insert|update|upsert|delete)\(|\badmin\b/);
+  assert.match(bloc, /creerSourceBanque\(\{ sb, organisation: orgBanque \}\)/);
+  assert.match(bloc, /droits\.includes\("banque\.voir"\)/);
+  assert.match(bloc, /source\.peutBanque/);
   // Les résultats de la Banque ne repartent pas au message suivant, et la consigne dit que l'Assistant lit sans écrire.
   assert.match(f, /const gardes = retirerLecturesBanque\(/);
   assert.match(f, /consignes\(\{ banque: !!banque, entreprise:/);
@@ -643,4 +650,18 @@ test("nets sortis : le net d'une entreprise sans compte, payé depuis le compte 
   assert.ok(appelees.includes(TAXI), "l'entreprise sans compte est interrogée");
   assert.equal(r.contenu.nets.length, 1);
   assert.equal(r.contenu.nets[0].sorti_banque, 900);
+});
+
+test("la base ne garde jamais le résultat brut d'un outil de la Banque (le fil se relit par l'équipe, sans purge)", () => {
+  const messages = [
+    { role: "assistant", content: [{ type: "tool_use", id: "a", name: "banque_mouvement", input: {} }, { type: "tool_use", id: "b", name: "chercher_clients", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "{\"mouvement\":{\"montant\":200}}" }, { type: "tool_result", tool_use_id: "b", content: "{\"clients\":[]}" }] },
+  ];
+  const gardé = B.contenuSansLecturesBanque(messages[1].content, messages);
+  assert.equal(gardé[0].content, B.RESULTAT_RETIRE);
+  assert.equal(gardé[1].content, "{\"clients\":[]}");
+  assert.equal(messages[1].content[0].content.includes("200"), true, "ce que reçoit Claude n'est pas modifié");
+  assert.equal(B.contenuSansLecturesBanque("texte", messages), "texte");
+  const f = lire("supabase/functions/agent/index.ts");
+  assert.match(f, /messages\.push\(\{ role, content: pourClaude \}\);\n\s+\/\/ Banque[^\n]*\n\s+if \(role === "user"\) contenu = contenuSansLecturesBanque\(contenu, messages\);/);
 });

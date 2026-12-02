@@ -599,6 +599,18 @@ export async function executerBanque(nom, entree, ctx) {
   return { resultat: await f(entree, ctx) };
 }
 
+// ---- Ce que la base garde ----------------------------------------------------------------------------------------------------------------
+// Le résultat brut d'un outil de la Banque n'est JAMAIS écrit dans agent_messages : cette table se relit par la propriétaire du fil et par
+// les administratrices qui voient l'équipe (migration 133, agent_voit_equipe), qui n'ont pas forcément « banque.voir » ni « salaires.voir »,
+// et rien ne la purge. Claude reçoit le résultat entier pendant l'échange (le tableau en mémoire) ; la base ne garde que « relire avec l'outil ».
+// Reste dans le fil ce que l'Assistant a écrit lui-même dans sa réponse. `messages` : l'historique en mémoire, d'où viennent les noms d'outils.
+export function contenuSansLecturesBanque(contenu, messages = []) {
+  if (!Array.isArray(contenu) || !contenu.some((b) => b && b.type === "tool_result")) return contenu;
+  const noms = new Map();
+  for (const m of messages || []) for (const b of m && m.role === "assistant" && Array.isArray(m.content) ? m.content : []) if (b && b.type === "tool_use") noms.set(b.id, b.name);
+  return contenu.map((b) => (b && b.type === "tool_result" && NOMS_OUTILS_BANQUE.includes(noms.get(b.tool_use_id)) ? { ...b, content: RESULTAT_RETIRE } : b));
+}
+
 // ---- Historique -------------------------------------------------------------------------------------------------------------------------
 // Ce que l'Assistant a lu de la Banque lors d'un message précédent ne repart pas chez Claude (fonction « agent ») : il relit avec l'outil,
 // sous les droits du moment (un droit retiré, un compte fermé ou un salaire masqué depuis n'est plus rendu). La base n'est pas réécrite.

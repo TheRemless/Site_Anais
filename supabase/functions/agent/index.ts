@@ -56,7 +56,8 @@ import { lireMemoire, retenirAvec, souvenirsAvec } from "./memoire-lecture.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
 import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
-import { retirerLecturesBanque } from "./banque-lecture.js";
+import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
+import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
 import { lireEstimation, parametresEstimation } from "./estimation.js";
@@ -1155,85 +1156,14 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const avecVouchers = peutTrouverVouchers({ permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), vouchers });
   // ---- Banque (banque-lecture.js, 02.12.2026) : LECTURE SEULE, avec la session de la personne ---------------------------------------
   // Proposée seulement si l'entreprise active (ou l'une des deux en espace unifié) donne « banque.voir » ET que la Banque est allumée pour
-  // l'organisation (banque_peut). Rien n'est écrit : aucun insert, update ni appel d'une fonction de geste. Les droits de chaque entreprise
-  // de l'organisation sont relus à chaque appel d'outil (droits) ; une lecture qui échoue donne une panne, jamais un repli sur les tables.
+  // l'organisation (banque_peut). Rien n'est écrit : aucun insert, update ni appel d'une fonction de geste (banque-source.js, qu'un test lit).
+  // Les droits de chaque entreprise de l'organisation sont relus à chaque appel d'outil ; une lecture qui échoue donne une panne, jamais un
+  // repli sur les tables.
   const orgBanque = ent.data?.organisation_id || null;
-  const peutBanque = async (e: string) => {
-    const r = await sb.rpc("banque_peut", { e, p: "banque.voir" });
-    return !r.error && r.data === true;
-  };
   let banque: Record<string, unknown> | null = null;
-  if (orgBanque && droits.includes("banque.voir") && (await Promise.all(idsEntites.map(peutBanque))).some(Boolean)) {
-    const entitesOrg = async () => (await lire(sb.from("entites").select("id").eq("organisation_id", orgBanque), "entites")).map((x) => x.id as string);
-    // Les pages de 1000 lignes d'une fonction qui rend un tableau de lignes (l'API coupe à mille).
-    const pages = async (nom: string, args: Record<string, unknown>) => {
-      const out: Record<string, any>[] = [];
-      for (let de = 0; de < 5000; de += 1000) {
-        const r = await sb.rpc(nom, args).order("id").range(de, de + 999);
-        if (r.error) throw new Error(`${nom} : ${r.error.message}`);
-        out.push(...((r.data || []) as Record<string, any>[]));
-        if ((r.data || []).length < 1000) break;
-      }
-      return out;
-    };
-    const COL_NET_BANQUE = "id, entite_id, reservation_id, net_prevu, net_paye, commission_prevue, commission_recue, commission_recue_le";
-    banque = {
-      permis: true,
-      organisation: orgBanque,
-      // « banque.voir » reste dans la liste d'une entreprise seulement si banque_peut le confirme (option allumée et droit tenu).
-      droits: async () => {
-        const out: Record<string, string[]> = {};
-        await Promise.all((await entitesOrg()).map(async (id) => {
-          const [p, v] = await Promise.all([sb.rpc("permissions_dans", { e: id }), peutBanque(id)]);
-          if (!p.error) out[id] = ((p.data || []) as string[]).filter((d) => d !== "banque.voir" || v);
-        }));
-        return out;
-      },
-      comptes: () => lire(sb.from("banque_comptes").select("id, organisation_id, entite_id, banque, libelle, numero, devise").eq("organisation_id", orgBanque).limit(50), "banque_comptes"),
-      imports: (ids: string[]) => lire(sb.from("banque_imports").select("id, compte_id, periode, statut").eq("organisation_id", orgBanque).in("compte_id", ids).eq("statut", "garde").order("periode", { ascending: false }).limit(120), "banque_imports"),
-      // Les fonctions de l'écran : le montant sans le détail pour une ligne de salaire sans « salaires.voir » (migration 213).
-      mouvements: async (importId: string) => {
-        const r = await sb.rpc("banque_mouvements_import", { p_import: importId });
-        if (r.error) throw new Error(`banque_mouvements_import : ${r.error.message}`);
-        return Array.isArray(r.data) ? r.data : [];
-      },
-      rapprochements: (importId: string) => pages("banque_rapprochements_import", { p_import: importId }),
-      questions: (mouvementId: string) => lire(sb.from("banque_questions").select("question, choix, statut, reponse, mouvements").eq("organisation_id", orgBanque).contains("mouvements", [mouvementId]).order("cree_le").limit(5), "banque_questions"),
-      // Une ligne par sa référence « M-… » (huit premiers caractères) : la base décide (une ligne de salaire cachée ne se voit pas ici).
-      trouver: async (p: string, compteIds: string[]) => {
-        const l = await lire(sb.from("banque_mouvements").select("id, import_id").eq("organisation_id", orgBanque).in("compte_id", compteIds).gte("id", `${p}-0000-0000-0000-000000000000`).lte("id", `${p}-ffff-ffff-ffff-ffffffffffff`).limit(2), "banque_mouvements");
-        if (l.length !== 1) return null;
-        const i = await lire(sb.from("banque_imports").select("id, periode").eq("organisation_id", orgBanque).eq("id", l[0].import_id).limit(1), "banque_imports");
-        return i[0] ? { import_id: i[0].id, periode: i[0].periode } : null;
-      },
-      // Les services (commissions et nets) visés ou possibles, avec leur dossier, leur client, leur partenaire et ce qui est déjà rapproché.
-      fiches: async (c: { ids?: string[]; cible?: string; min?: number; max?: number; entites?: string[] }) => {
-        const lu = { limite: false };
-        const org = await entitesOrg();
-        let nets: Record<string, any>[] = [];
-        if (c.ids && c.ids.length) nets = await parLots(lu, "reservations_nets", COL_NET_BANQUE, "id", c.ids.slice(0, 60), (q) => q.in("entite_id", org), 60);
-        else if (c.entites && c.entites.length && c.min !== undefined && c.max !== undefined) {
-          const [a, b] = c.cible === "net" ? ["net_prevu", "net_paye"] : ["commission_prevue", "commission_recue"];
-          const [min, max] = [Number(c.min).toFixed(2), Number(c.max).toFixed(2)];
-          nets = await lire(sb.from("reservations_nets").select(COL_NET_BANQUE).in("entite_id", c.entites.filter((x) => org.includes(x))).or(`and(${a}.gte.${min},${a}.lte.${max}),and(${b}.gte.${min},${b}.lte.${max})`).limit(300), "reservations_nets");
-        }
-        const reservations = await parLots(lu, "reservations", "id, dossier_id, partenaire_id, libelle, date_service, statut", "id", nets.map((n) => n.reservation_id), (q) => q, 300);
-        const dossiers = await parLots(lu, "dossiers", "id, ref, client_id, annule", "id", reservations.map((r) => r.dossier_id), (q) => q, 300);
-        const [clients, partenaires, valides, reglagesLus] = await Promise.all([
-          parLots(lu, "clients", "id, prenom, nom", "id", dossiers.map((d) => d.client_id), (q) => q, 300),
-          parLots(lu, "partenaires", "id, nom", "id", reservations.map((r) => r.partenaire_id), (q) => q, 300),
-          parLots(lu, "banque_rapprochements", "id, cible, cible_id, montant", "cible_id", nets.map((n) => n.id), (q) => q.eq("statut", "valide").in("cible", ["net", "commission"]), 300),
-          lire(sb.from("reglages").select("entite_id, devise:valeur->>devise").in("entite_id", [...new Set(nets.map((n) => n.entite_id))]), "reglages"),
-        ]);
-        return { nets, reservations, dossiers, clients, partenaires, valides, devises: Object.fromEntries(reglagesLus.map((g) => [g.entite_id, g.devise || ""])) };
-      },
-      // La fonction de la migration 217 revérifie « partenaires.nets » et « dossiers.lire ».
-      netsSortis: async (entiteId: string) => {
-        const r = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
-        if (r.error) throw new Error(`banque_nets_sortis : ${r.error.message}`);
-        return r.data || [];
-      },
-    };
+  if (orgBanque && droits.includes("banque.voir")) {
+    const source = creerSourceBanque({ sb, organisation: orgBanque });
+    if ((await Promise.all(idsEntites.map(source.peutBanque))).some(Boolean)) banque = source;
   }
   // Calcul d'itinéraire seulement sur demande (itineraire.js, 22.11.2026) : décidé sur le message de cet échange et les textes déjà gardés de
   // la personne. Le modèle le lit dans le contexte ; l'exécution ne refuse qu'un pickup recalculé (outils.js, executer, bloquerRecalcul).
@@ -1380,6 +1310,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // `envoi` : l'identifiant d'envoi du message de la personne (migration 141, unique par conversation) ; sans la colonne, gardé sans lui.
   const garder = async (role: "user" | "assistant", contenu: unknown, pourClaude: unknown = contenu, envoi: string | null = null) => {
     messages.push({ role, content: pourClaude });
+    // Banque (banque-lecture.js) : la base ne garde pas le résultat brut d'un outil de la Banque (le fil se relit par l'équipe, sans purge).
+    if (role === "user") contenu = contenuSansLecturesBanque(contenu, messages);
     let { error } = await sb.from("agent_messages").insert({ conversation_id: conv!.id, role, contenu, ...(envoi ? { envoi_id: envoi } : {}) });
     if (error && envoi && /envoi_id/.test(error.message || "") && /column|schema cache/i.test(error.message || "")) ({ error } = await sb.from("agent_messages").insert({ conversation_id: conv!.id, role, contenu }));
     if (error) throw new Error(`message non enregistré : ${error.message}`);
