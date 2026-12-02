@@ -51,9 +51,11 @@ jobs:
           BASE: ${{ steps.lire.outputs.base }}
         run: |
           set -o pipefail
-          node scripts/fonctions-a-redeployer.mjs "$BASE" HEAD --markdown > "$RUNNER_TEMP/liste.md"
+          # Sans les fichiers de commande du job. Un script modifié pourrait encore les retrouver (R433-10) : le job « commentaire » ne fait donc pas
+          # confiance à ce qu'il reçoit et en vérifie la forme avant de publier.
+          env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY node scripts/fonctions-a-redeployer.mjs "$BASE" HEAD --markdown > "$RUNNER_TEMP/liste.md"
           cat "$RUNNER_TEMP/liste.md" >> "$GITHUB_STEP_SUMMARY"
-          # En base64 sur une ligne : rien de la PR ne peut ajouter une sortie à ce job.
+          # En base64 : le texte tient sur une ligne.
           echo "liste=$(base64 -w0 < "$RUNNER_TEMP/liste.md")" >> "$GITHUB_OUTPUT"
 
   # Le seul job qui peut écrire sur la PR : il ne lit ni n'exécute aucun fichier de la PR, seulement la liste calculée plus haut. Un seul commentaire,
@@ -75,8 +77,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           LISTE: ${{ needs.perimetre.outputs.liste }}
+          FORME: >-
+            ^(<!-- fonctions-a-redeployer -->|### Fonctions à redéployer|\| Fonction \| Ce qui a changé dans ce qu'elle embarque \||\|---\|---\||```(bash)?|\| `[a-z0-9][a-z0-9-]*` \| (nouvelle fonction|retirée du dépôt : à supprimer aussi chez Supabase|[A-Za-z0-9_./`(), éèà-]+) \||scripts/deployer-gestion\.sh( '[a-z0-9][a-z0-9-]*')+|Aucune : cette PR ne change aucun fichier embarqué par une fonction\.|Calculé par `scripts/fonctions-a-redeployer\.mjs` entre `[0-9a-f]{8,40}` et `[0-9a-f]{8,40}`\. Commentaire tenu à jour à chaque poussée\. La référence est la branche visée, pas la production : si un déploiement antérieur est en retard, `scripts/deployer-gestion\.sh --essai` fait foi\.)$
         run: |
           printf '%s' "$LISTE" | base64 -d > "$RUNNER_TEMP/liste.md"
+          # Chaque ligne doit être l'une de celles du script (enMarkdown) : ni lien, ni mention, ni autre commande sous le nom du robot.
+          code=0
+          refuse="$(grep -v '^$' "$RUNNER_TEMP/liste.md" | LC_ALL=C.UTF-8 grep -vE "$FORME")" || code=$?
+          # grep rend 1 quand rien n'est refusé ; 2 est une erreur, jamais un feu vert.
+          if [ "$code" -ne 1 ] || [ -n "$refuse" ] || [ "$(head -n 1 "$RUNNER_TEMP/liste.md")" != "<!-- fonctions-a-redeployer -->" ] || [ "$(wc -c < "$RUNNER_TEMP/liste.md")" -gt 30000 ]; then
+            echo "::error::La liste reçue n'a pas la forme attendue, rien n'est publié."; printf '%s\n' "$refuse" | head -n 5 | cut -c1-200; exit 1
+          fi
           id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- fonctions-a-redeployer -->"))) | .id' | head -n 1)"
           if [ -n "$id" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/liste.md" --silent

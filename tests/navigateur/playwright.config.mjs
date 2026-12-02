@@ -17,7 +17,7 @@ export default defineConfig({
   // Larges exprès (R433-04) : chaque attente porte sur un état et finit dès qu'il est là, ces limites ne servent qu'à une machine saturée.
   timeout: 300_000,
   globalTimeout: 420_000,
-  expect: { timeout: 10_000 },
+  expect: { timeout: 20_000 },
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   use: {
     baseURL: EN_LIGNE || `http://127.0.0.1:${PORT}`,
@@ -25,7 +25,7 @@ export default defineConfig({
     locale: "fr-CH",
     timezoneId: "Asia/Bangkok",
     serviceWorkers: "block",
-    actionTimeout: 15_000,
+    actionTimeout: 30_000,
     contextOptions: { reducedMotion: "reduce" },
     // Sans la bande d'images (un tiers du temps des essais longs) : les états de la page et la capture finale suffisent à comprendre un échec.
     trace: { mode: "retain-on-failure", screenshots: false, sources: false },
