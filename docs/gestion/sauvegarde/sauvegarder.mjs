@@ -4,6 +4,7 @@
 //   node sauvegarder.mjs            sauvegarde du jour si elle manque
 //   node sauvegarder.mjs --force    en refait une même si celle du jour existe
 //   node sauvegarder.mjs --avant gestion-avant-2026-12-02T0500Z-1234abcd.gsb    à part, sous ce nom, hors rotation, jamais réécrite
+//   node sauvegarder.mjs --verifier gestion-avant-….gsb    relit celle-là, sans rien écrire
 //                                   (scripts/mettre-en-ligne.mjs : la quotidienne refaite après une migration ne remplace pas celle d'avant)
 //
 // La phrase de chiffrement est dans le trousseau macOS (service « Sauvegardes Gestion »), jamais dans un fichier.
@@ -88,7 +89,7 @@ export async function lancerSauvegarde({ requete, phrase, destination, copies = 
     if (sauvegarde.manifest.fichiers_joints > 0) avertissements.push(`${sauvegarde.manifest.fichiers_joints} fichier(s) joint(s) existent : ils ne sont PAS dans cette sauvegarde`);
     noter(`OK ${nom} ${sauvegarde.manifest.total_lignes} lignes, ${Object.keys(sauvegarde.tables).length} tables, ${chiffre.length} octets, sha256 ${sha}, ${copies.length - avertissements.filter((a) => a.startsWith("copie")).length} copie(s) en plus, ${Math.round((maintenant() - t0) / 1000)} s${avertissements.length ? ` ; ATTENTION : ${avertissements.join(" ; ")}` : ""}`);
     // Une sauvegarde à part ne compte pas pour la quotidienne.
-    if (nomAPart) return { statut: "ok", nom, projet, taille: chiffre.length, lignes: sauvegarde.manifest.total_lignes, avertissements };
+    if (nomAPart) return { statut: "ok", nom, projet: relue.manifest.projet, taille: chiffre.length, lignes: sauvegarde.manifest.total_lignes, avertissements };
     etat.dernier_succes = aujourdhui;
     etat.derniere_alerte = etat.derniere_alerte === aujourdhui ? null : etat.derniere_alerte;
     sauverEtat();
@@ -101,6 +102,17 @@ export async function lancerSauvegarde({ requete, phrase, destination, copies = 
     return { statut: "echec", nom, erreur: err.message };
   } finally {
     fs.rmSync(verrou, { force: true });
+  }
+}
+
+export function relireSauvegarde(chemin, phrase) {
+  try {
+    const relue = deserialiser(dechiffrer(fs.readFileSync(chemin), phrase));
+    const pb = verifier(relue);
+    if (pb.length) throw new Error(pb[0]);
+    return { statut: "ok", nom: path.basename(chemin), projet: relue.manifest.projet, lignes: relue.manifest.total_lignes };
+  } catch (err) {
+    return { statut: "echec", nom: path.basename(chemin), erreur: err.message };
   }
 }
 
@@ -173,6 +185,13 @@ async function principal() {
     fs.appendFileSync(path.join(c.destination, "journal.log"), `${heureLocale(new Date())} ECHEC phrase de chiffrement introuvable dans le trousseau (service « Sauvegardes Gestion »)\n`);
     notifierMac("Sauvegarde Gestion", "Phrase de chiffrement introuvable dans le trousseau : sauvegarde impossible.");
     process.exit(2);
+  }
+  // Relire une sauvegarde à part sans rien écrire : déchiffrée, complète, et de quel projet.
+  const iVerifier = process.argv.indexOf("--verifier");
+  if (iVerifier > 0) {
+    const resultat = relireSauvegarde(path.join(c.destination, path.basename(process.argv[iVerifier + 1] || "(sans nom)")), phrase);
+    console.log(JSON.stringify(resultat));
+    process.exit(resultat.statut === "ok" ? 0 : 1);
   }
   const iAvant = process.argv.indexOf("--avant");
   const resultat = await lancerSauvegarde({ requete: requeteSupabase({ ref, app: c.app }), phrase, destination: c.destination, copies, dossierEtat: c.app, projet: ref, notifier: notifierMac, force: process.argv.includes("--force"), nomAPart: iAvant > 0 ? process.argv[iAvant + 1] || "(sans nom)" : null });

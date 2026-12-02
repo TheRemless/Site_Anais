@@ -11,8 +11,10 @@
 //
 // Choix à dire exprès : --trous 218-229 (numéros réservés à d'autres PR), --en-retard 236 (plus petite que la dernière jouée),
 // --deja-jouee 230,231 (passée à la main), --annulee 22 (retour joué à la main), --liberer-verrou, --sans-preproduction "motif".
-// Jamais depuis une CI ni sans terminal : --jouer les refuse, et aucune option ne remplace les phrases à taper. C'est un garde-fou contre
-// l'erreur, pas contre un programme qui piloterait un terminal.
+// --geler : refait tests/migrations-appliquees.json depuis le registre de la base (lecture seule), après un conflit de fusion.
+// --creer-accord : une fois par Mac, par le propriétaire, crée la clé de son empreinte digitale et donne la clé publique à committer.
+// Jamais depuis une CI ni sans terminal. En production, les phrases à taper ne suffisent pas : le propriétaire signe le passage avec son empreinte
+// digitale. Ce qui reste contournable est écrit dans docs/gestion/mise-en-ligne.md.
 // Projets : la production est celui de supabase/config.toml, la préproduction celui de $GESTION_PREPRODUCTION (aucune valeur par défaut).
 import fs from "node:fs";
 import os from "node:os";
@@ -25,11 +27,12 @@ import { fileURLToPath } from "node:url";
 import { fonctions } from "./deployer-gestion-dependances.mjs";
 import { aRedeployer } from "./fonctions-a-redeployer.mjs";
 import { lignesDeLaReponse } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
-import { SQL, derouler, empreinte, geler, lireJournal, lireNumeros, lireRegistre, noter, noterAnnulation, planFonctions, planMigrations } from "./mise-en-ligne-lib.mjs";
+import { SQL, accordValable, derouler, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, lireRegistre, messageAccord, noter, noterAnnulation, passagesSansAccord, planFonctions, planMigrations } from "./mise-en-ligne-lib.mjs";
 
 const GEL = "tests/migrations-appliquees.json";
+const CLES = "docs/gestion/accord-mise-en-ligne.pem";
 const AVEC_VALEUR = ["--cible", "--trous", "--en-retard", "--deja-jouee", "--annulee", "--sans-preproduction", "--ecran"];
-const SEULS = ["--jouer", "--lire", "--liberer-verrou"];
+const SEULS = ["--jouer", "--lire", "--liberer-verrou", "--geler", "--creer-accord"];
 const arreter = (m) => { throw new Error(m); };
 
 function lireOptions(args) {
@@ -63,12 +66,28 @@ async function principal() {
   if (salis.length) arreter(`des fichiers suivis sont modifiés :\n${salis.join("\n")}`);
 
   if (o.ecran) return verifierEcran(o.ecran, dire);
+  const dossierLocal = process.env.GESTION_JOURNAUX || path.join(os.homedir(), ".gestion");
+  const cleLocale = path.join(dossierLocal, "accord.cle");
+  // SWIFT_BIN peut changer l'outil qui signe, jamais ce qui est accepté : la signature est vérifiée avec les clés de master.
+  const swift = (args, entree) => spawnSync(process.env.SWIFT_BIN || "/usr/bin/swift", [path.join(racine, "scripts/accord-mise-en-ligne.swift"), ...args], { encoding: "utf8", input: entree, timeout: 300_000 });
+  if (o["creer-accord"]) {
+    exigerTerminal();
+    fs.mkdirSync(dossierLocal, { recursive: true });
+    const r = swift(["creer", cleLocale]);
+    if (r.status !== 0) arreter((r.stderr || "clé non créée").trim());
+    return dire(`Clé créée dans ce Mac (${cleLocale}, inutile sans votre doigt). À ajouter à ${CLES} dans une PR que vous relisez et fusionnez vous-même :\n\n${r.stdout.trim()}`);
+  }
   if (!["preproduction", "production"].includes(o.cible)) arreter("--cible preproduction ou --cible production");
   const production = o.cible === "production";
   const contientMaster = () => {
     if (spawnSync("git", ["merge-base", "--is-ancestor", "origin/master", commit]).status !== 0) arreter("ce commit ne contient pas origin/master : la mise en ligne retirerait ce qui y est déjà. Reprenez master dans la branche, refaites valider");
   };
-  const encoreValide = () => (git("fetch", "--quiet", "origin", "master"), contientMaster());
+  // Toutes les branches distantes : elles disent aussi si le commit est poussé.
+  const encoreValide = () => {
+    git("fetch", "--quiet", "origin");
+    contientMaster();
+    if (!git("branch", "-r", "--contains", commit)) arreter(`${commit.slice(0, 8)} n'est pas poussé : personne n'a pu le relire`);
+  };
   if (o.jouer) encoreValide();
   else contientMaster();
 
@@ -78,12 +97,13 @@ async function principal() {
   if (refPreproduction === refProduction) arreter("GESTION_PREPRODUCTION désigne la production");
   const ref = production ? refProduction : refPreproduction;
   if (!ref && (o.jouer || o.lire)) arreter("GESTION_PREPRODUCTION n'est pas posée : aucune préproduction à viser");
-  const journaux = process.env.GESTION_JOURNAUX || path.join(os.homedir(), ".gestion");
-  const cheminDe = (cible) => path.join(journaux, cible === "production" ? "deploiements.tsv" : "deploiements-preproduction.tsv");
+  const cheminDe = (cible) => path.join(dossierLocal, cible === "production" ? "deploiements.tsv" : "deploiements-preproduction.tsv");
   const cheminJournal = cheminDe(o.cible);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mise-en-ligne-"));
   const nettoyer = () => fs.rmSync(tmp, { recursive: true, force: true });
   process.on("exit", nettoyer);
+  // Un seul --jouer à la fois sur ce poste, avant même de parler à la base.
+  const poste = o.jouer ? verrouDuPoste(path.join(dossierLocal, `mise-en-ligne-${o.cible}.verrou`), dire) : null;
   try {
     // 3. SQL, fonctions et script de sauvegarde extraits du commit : une édition du dossier pendant une confirmation n'y change rien.
     const source = path.join(tmp, "source");
@@ -91,8 +111,12 @@ async function principal() {
     execFileSync("tar", ["-x", "-C", source], { input: execFileSync("git", ["archive", commit, "docs/gestion", "supabase"], { maxBuffer: 1 << 29 }) });
     const sql = path.join(source, "docs/gestion");
     const fichiers = Object.fromEntries(fs.readdirSync(sql).filter((n) => n === "schema.sql" || /^(migration|retour)-.*\.sql$/.test(n)).map((n) => [n, fs.readFileSync(path.join(sql, n), "utf8")]));
-    const gel = JSON.parse(git("show", `${commit}:${GEL}`));
-    const gelMaster = JSON.parse(git("show", `origin/master:${GEL}`));
+    const lireGel = (ou) => {
+      try { return JSON.parse(git("show", `${ou}:${GEL}`)); }
+      catch { return arreter(`${GEL} est illisible dans ${ou.slice(0, 13)} (marqueurs de conflit ?). --geler le refait depuis la base`); }
+    };
+    const gelMaster = lireGel("origin/master");
+    const gel = o.geler ? gelMaster : lireGel(commit);
     // Le gel du commit ne peut pas avoir retiré ou changé une ligne de celui de master (même règle que la CI).
     const { hausses } = createRequire(import.meta.url)("../tests/aides-cliquet-base.js");
     const ecartsGel = hausses({ migrations: gelMaster }, { migrations: gel });
@@ -127,6 +151,26 @@ async function principal() {
       dire, maintenant, qui, encoreValide,
       jeton: randomUUID,
       confirmer,
+      orphelin: poste ? poste.orphelin : null,
+      verrouPris: (jeton) => poste && poste.tenir(jeton),
+      // En production, l'empreinte digitale du propriétaire. La clé publique est celle de master : le commit mis en ligne ne choisit pas qui l'approuve.
+      accorder: async ({ commit: c, jeton, geste }) => {
+        if (!production) return null;
+        const cles = clesDeMaster();
+        if (!cles) arreter(`aucune clé d'accord sur master (${CLES}). Une fois, par le propriétaire : node scripts/mettre-en-ligne.mjs ${o.commit} --creer-accord`);
+        if (!fs.existsSync(cleLocale)) arreter(`ce Mac n'a pas de clé d'accord (${cleLocale}) : --creer-accord, puis sa clé publique sur master`);
+        const message = messageAccord({ cible: o.cible, projet: ref, commit: c, jeton, geste });
+        dire(`\nAccord du propriétaire, par son empreinte digitale :\n${message.replace(/^/gm, "  ")}`);
+        const r = swift(["signer", cleLocale, `mettre Gestion en production, commit ${c.slice(0, 8)} (${geste})`.slice(0, 300)], message);
+        const accord = { message, signature: (r.stdout || "").trim() };
+        if (r.status !== 0 || !accordValable(cles, accord)) arreter(`accord non donné : ${(r.stderr || "signature inconnue de master").trim()}. Rien n'est parti`);
+        return accord;
+      },
+      verifierSauvegarde: async (nom) => {
+        const r = spawnSync(process.execPath, [path.join(sql, "sauvegarde/sauvegarder.mjs"), "--verifier", nom], { encoding: "utf8", timeout: 300_000, env: { ...process.env, GESTION_PROJET: ref } });
+        try { return r.status === 0 && JSON.parse(r.stdout).projet === ref; }
+        catch { return false; }
+      },
       lireSql: lireSur(ref),
       ecrireSql: async (texte) => void passer(texte, `--remote=${ref}`, "--yes"),
       sauvegarder: async () => {
@@ -135,7 +179,7 @@ async function principal() {
         const etat = String(r.stdout || "").split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((x) => x && x.statut);
         if (r.status !== 0 || !etat || etat.statut !== "ok") throw new Error(`sauvegarde non faite (${(etat && (etat.erreur || etat.statut)) || `code ${r.status}`}) : rien n'est parti`);
         if (etat.projet !== ref || etat.nom !== nom) throw new Error("la sauvegarde faite n'est pas celle du projet visé : rien n'est parti");
-        return `${nom}, ${etat.lignes} lignes`;
+        return nom;
       },
       deployer: async (f) => void supabase(["functions", "deploy", f, `--remote=${ref}`, "--use-api", "--yes", "--workdir", source], { stdio: ["ignore", "inherit", "pipe"] }),
       fonctionsEnLigne: async () => {
@@ -147,6 +191,13 @@ async function principal() {
       },
     };
 
+    const clesDeMaster = () => { try { return git("show", `origin/master:${CLES}`); } catch { return ""; } };
+    if (o.geler) {
+      if (!production) arreter("--geler : le gel ne parle que de la production");
+      const r = gelDepuisRegistre({ gelMaster, registre: await lireRegistre(outils.lireSql), fichiers, commit, date: maintenant() });
+      fs.writeFileSync(path.join(racine, GEL), JSON.stringify(r.gel, null, 1) + "\n");
+      return dire(`${GEL} refait depuis celui de master et le registre de la base : ${r.ajoutees.length ? `${r.ajoutees.join(", ")} ajoutée(s)` : "rien à ajouter"}. À commiter.`);
+    }
     if (o["liberer-verrou"]) {
       const [v] = (await outils.lireSql(SQL.pret))[0]?.pret ? await outils.lireSql(SQL.verrou) : [];
       if (!v) return dire("Aucun verrou posé.");
@@ -156,6 +207,7 @@ async function principal() {
       const [{ n = 0 } = {}] = await outils.lireSql(SQL.enCours(v.jeton));
       if (n > 0) arreter("cette mise en ligne exécute encore une migration dans la base : le verrou reste");
       if (!(await confirmer("Cette mise en ligne est bien abandonnée.", `liberer ${v.commit.slice(0, 8)}`))) arreter("le verrou reste");
+      await outils.accorder({ commit, jeton: v.jeton, geste: "libérer le verrou" });
       await outils.ecrireSql(SQL.rendre(v.jeton));
       return dire("Verrou retiré.");
     }
@@ -172,6 +224,10 @@ async function principal() {
     const { migrations, fonctions: planF } = fairePlan(registre);
     const fetchLe = (() => { try { return fs.statSync(path.join(git("rev-parse", "--git-common-dir"), "FETCH_HEAD")).mtime.toISOString().slice(0, 16).replace("T", " "); } catch { return "date inconnue"; } })();
     dire(`Commit  ${commit.slice(0, 8)} ${git("log", "-1", "--format=%s", commit)}\nCible   ${o.cible}${ref ? ` (${ref.slice(0, 4)}…)` : " (GESTION_PREPRODUCTION n'est pas posée)"}\nMaster  ${git("rev-parse", "--short=8", "origin/master")}${o.jouer ? "" : `, lu le ${fetchLe} UTC (git fetch pour le rafraîchir)`}\nBase    ${registre ? `${registre.length} migration(s) à son registre` : "pas lue (--lire pour le plan exact)"}\nJournal ${cheminJournal}\n`);
+    if (registre && production) {
+      const sans = (await outils.lireSql(SQL.pret))[0]?.pret ? passagesSansAccord(clesDeMaster(), await outils.lireSql(SQL.passages)) : [];
+      if (sans.length) dire(`ATTENTION : ${sans.length} passage(s) en production sans l'empreinte du propriétaire : ${sans.map((p) => `${p.commit.slice(0, 8)} par ${p.qui}, ${p.le}`).join(" ; ")}\n`);
+    }
     dire(`Migrations en attente : ${migrations.attente.length || "aucune"}`);
     for (const m of migrations.attente) dire(`  ${m.nom}`);
     for (const m of migrations.dejaJouees) dire(`  ${m.nom} (déclarée déjà jouée, à confirmer par la base)`);
@@ -206,9 +262,38 @@ async function principal() {
     dire(`\n${o.cible} : ${fait.migrations.length} migration(s), ${fait.fonctions.length} fonction(s), vérifiées.`);
     if (production) dire(`Reste à faire :\n  1. ${fait.gelees.length ? `commiter ${GEL} (gel de ${fait.gelees.join(", ")}) sur la branche, avec [skip netlify]` : "rien à geler"}\n  2. fusionner la PR puis publier l'écran (docs/gestion/exploitation.md, étape 7)\n  3. node scripts/mettre-en-ligne.mjs <commit publié> --ecran <adresse de Gestion>`);
   } finally {
+    if (poste) poste.rendre();
     process.off("exit", nettoyer);
     nettoyer();
   }
+}
+
+// Verrou du poste : un fichier avec le processus qui le tient et le jeton de son verrou en base. Un processus mort ne retient rien, et son jeton
+// permet au lancement suivant de reprendre le verrou resté en base.
+function verrouDuPoste(chemin, dire) {
+  fs.mkdirSync(path.dirname(chemin), { recursive: true });
+  const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  const poser = () => fs.writeFileSync(chemin, JSON.stringify({ pid: process.pid }), { flag: "wx", mode: 0o600 });
+  let orphelin = null;
+  try { poser(); }
+  catch (err) {
+    if (err.code !== "EEXIST") throw err;
+    let avant = {};
+    try { avant = JSON.parse(fs.readFileSync(chemin, "utf8")); } catch { /* fichier coupé en pleine écriture : personne ne le tient */ }
+    if (avant.pid && vivant(avant.pid)) arreter(`une mise en ligne tourne déjà sur ce poste (processus ${avant.pid})`);
+    orphelin = avant.jeton || null;
+    dire("Un lancement précédent s'est arrêté brutalement sur ce poste : je reprends la place.");
+    fs.rmSync(chemin, { force: true });
+    poser();
+    // Garder la trace du jeton tant que la base n'est pas reprise : un second arrêt brutal ne la perd pas.
+    if (orphelin) fs.writeFileSync(chemin, JSON.stringify({ pid: process.pid, jeton: orphelin }));
+  }
+  let tenu = orphelin;
+  return {
+    orphelin,
+    tenir: (jeton) => ((tenu = jeton), fs.writeFileSync(chemin, JSON.stringify({ pid: process.pid, jeton }))),
+    rendre: () => void (tenu === orphelin && orphelin ? fs.writeFileSync(chemin, JSON.stringify({ pid: 0, jeton: orphelin })) : fs.rmSync(chemin, { force: true })),
+  };
 }
 
 // « Validé » : le commit est poussé, et chaque contrôle de la CI sur CE commit est vert, le job « test » compris.

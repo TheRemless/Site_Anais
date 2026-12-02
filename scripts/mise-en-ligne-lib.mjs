@@ -2,7 +2,7 @@
 // tests/gestion-mise-en-ligne.test.js). La commande est scripts/mettre-en-ligne.mjs, la marche à suivre docs/gestion/mise-en-ligne.md.
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 
 export const FICHIER_SQL = /^(migration|retour)-(\d+)-[\w-]+\.sql$/;
 export const empreinte = (contenu) => createHash("sha256").update(contenu).digest("hex");
@@ -59,14 +59,24 @@ create schema if not exists mise_en_ligne;
 revoke all on schema mise_en_ligne from public;
 create table if not exists mise_en_ligne.registre (numero integer primary key, nom text not null, empreinte text not null, commit text not null, qui text not null, origine text not null default 'commande', le timestamptz not null default now(), annulee_le timestamptz);
 create table if not exists mise_en_ligne.verrou (seul boolean primary key default true check (seul), jeton uuid not null, qui text not null, commit text not null, depuis timestamptz not null default now());
+create table if not exists mise_en_ligne.passages (jeton uuid primary key, commit text not null, qui text not null, sauvegarde text, accord text, signature text, commence_le timestamptz not null default now(), fini_le timestamptz);
+alter table mise_en_ligne.passages enable row level security;
 alter table mise_en_ligne.registre enable row level security;
 alter table mise_en_ligne.verrou enable row level security;
 commit;`,
-  pret: "select to_regclass('mise_en_ligne.registre') is not null and to_regclass('mise_en_ligne.verrou') is not null as pret;",
+  pret: "select to_regclass('mise_en_ligne.registre') is not null and to_regclass('mise_en_ligne.verrou') is not null and to_regclass('mise_en_ligne.passages') is not null as pret;",
   registre: "select numero, nom, empreinte, commit, annulee_le is not null as annulee from mise_en_ligne.registre order by numero;",
   verrou: "select jeton::text as jeton, qui, commit, depuis::text as depuis from mise_en_ligne.verrou;",
   prendre: ({ jeton, qui, commit }) => `insert into mise_en_ligne.verrou (jeton, qui, commit) values (${uuid(jeton)}, ${texteSql(qui)}, ${texteSql(commit)}) on conflict (seul) do nothing;`,
   rendre: (jeton) => `delete from mise_en_ligne.verrou where jeton = ${uuid(jeton)};`,
+  // Les migrations gelées par master et jouées avant cette commande : après le premier passage, le registre est complet et fait foi.
+  semer: ({ migrations, commit, qui }) => `insert into mise_en_ligne.registre (numero, nom, empreinte, commit, qui, origine) values ${migrations.map((m) => `(${Number(m.numero)}, ${texteSql(m.nom)}, ${texteSql(empreinte(m.contenu))}, ${texteSql(commit)}, ${texteSql(qui)}, 'gel')`).join(", ")} on conflict (numero) do nothing;`,
+  ouvrir: ({ jeton, commit, qui, accord }) => `insert into mise_en_ligne.passages (jeton, commit, qui, accord, signature) values (${uuid(jeton)}, ${texteSql(commit)}, ${texteSql(qui)}, ${accord ? texteSql(accord.message) : "null"}, ${accord ? texteSql(accord.signature) : "null"});`,
+  garder: (jeton, sauvegarde) => `update mise_en_ligne.passages set sauvegarde = ${texteSql(sauvegarde)} where jeton = ${uuid(jeton)};`,
+  finir: (jeton) => `update mise_en_ligne.passages set fini_le = now() where jeton = ${uuid(jeton)};`,
+  // La sauvegarde du premier lancement encore inachevé de ce commit, moins de 24 heures et sans passage achevé depuis.
+  reprise: (commit) => `select p.sauvegarde from mise_en_ligne.passages p where p.commit = ${texteSql(commit)} and p.sauvegarde is not null and p.fini_le is null and p.commence_le > now() - interval '24 hours' and not exists (select 1 from mise_en_ligne.passages q where q.fini_le > p.commence_le) order by p.commence_le limit 1;`,
+  passages: "select jeton::text as jeton, commit, qui, accord, signature, commence_le::text as le from mise_en_ligne.passages order by commence_le;",
   enCours: (jeton) => `select count(*)::int as n from pg_stat_activity where pid <> pg_backend_pid() and state <> 'idle' and query like '%mise-en-ligne ' || ${uuid(jeton)} || '%';`,
   // Placé juste après « begin; » : refuse sans le verrou ou si la migration est déjà au registre. Une annulée peut repasser.
   inscrire: ({ jeton, m, commit, qui, origine = "commande", annulee = false }) => `do $mise_en_ligne$
@@ -93,6 +103,19 @@ function debutTransaction(contenu) {
   const t = /^(?:\s+|--[^\n]*(?:\n|$))*begin\s*;/i.exec(contenu);
   return t ? t[0].length : -1;
 }
+
+// ---- Accord du propriétaire ------------------------------------------------------------------------------------------------------------
+// Ce qui est signé avec son empreinte digitale (scripts/accord-mise-en-ligne.swift) : la cible, le commit, le geste et un jeton à usage unique.
+export const messageAccord = ({ cible, projet, commit, jeton, geste }) => ["Gestion, accord de mise en ligne", `cible ${cible} ${projet}`, `commit ${commit}`, `jeton ${jeton}`, `geste ${geste}`].join("\n");
+// `cles` : le fichier docs/gestion/accord-mise-en-ligne.pem de MASTER (une clé publique par Mac). Une PR ne peut pas apporter la sienne.
+export function accordValable(cles, { message, signature }) {
+  return (String(cles).match(/-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/g) || []).some((pem) => {
+    try { return verify("sha256", Buffer.from(message), createPublicKey(pem), Buffer.from(signature, "base64")); }
+    catch { return false; }
+  });
+}
+// Les passages de la base qu'aucune empreinte n'a signés, ou dont le texte signé parle d'un autre commit ou d'un autre jeton.
+export const passagesSansAccord = (cles, passages) => passages.filter((p) => !p.accord || !p.signature || !p.accord.includes(`\ncommit ${p.commit}\njeton ${p.jeton}\n`) || !accordValable(cles, { message: p.accord, signature: p.signature }));
 
 // ---- Migrations -----------------------------------------------------------------------------------------------------------------------
 // « 218-229,232 » → Set
@@ -167,6 +190,8 @@ export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null
   const liste = (f) => [...migrations.values()].filter(f).sort((a, b) => a.numero - b.numero);
   return {
     erreurs, attente, dejaJouees: declarees, jouees,
+    // Gelées par master, pas encore au registre de la base.
+    aSemer: production ? liste((m) => jouees.has(m.numero) && gelMaster.numeros.includes(m.numero) && !(registre || []).some((r) => Number(r.numero) === m.numero)) : [],
     // Au registre de la base, pas encore gelées dans ce commit.
     aGeler: production ? liste((m) => enBase.has(m.numero) && !gel.numeros.includes(m.numero)) : [],
     // Gelées par ce commit sans que master le sache ni que la base l'ait noté : la base doit le confirmer.
@@ -248,9 +273,19 @@ export function geler(gel, { jouees, fichiers, commit, date }) {
   return { ...gel, lire: `${gel.lire} Puis ${j}.${mois}.${a} (${date.slice(11, 16)} UTC), commit ${commit.slice(0, 8)} : ${jouees.map((m) => m.numero).join(", ")}.`, numeros, empreintes };
 }
 
+// Le gel refait depuis le registre de la base, à partir de celui de master : après un conflit de fusion, rien ne se recopie à la main.
+export function gelDepuisRegistre({ gelMaster, registre, fichiers, commit, date }) {
+  const manquantes = registre.filter((r) => !r.annulee && !gelMaster.numeros.includes(Number(r.numero))).map((r) => {
+    if (!(r.nom in fichiers)) throw new Error(`${r.nom} : au registre de la base, absente de ce commit`);
+    if (empreinte(fichiers[r.nom]) !== r.empreinte) throw new Error(`${r.nom} : jouée puis modifiée. Une correction est une nouvelle migration`);
+    return { numero: Number(r.numero), nom: r.nom };
+  });
+  return { gel: geler(gelMaster, { jouees: manquantes, fichiers, commit, date }), ajoutees: manquantes.map((m) => m.numero) };
+}
+
 // ---- Déroulé --------------------------------------------------------------------------------------------------------------------------
 // `fairePlan(registre)` : { migrations, fonctions, fichiers } recalculés, avec ce que dit la base. `outils` :
-// { confirmer(question, attendu), encoreValide(), sauvegarder(), lireSql(sql), ecrireSql(sql), deployer(fonction), fonctionsEnLigne(), jeton(), maintenant(), qui, dire }.
+// { confirmer(question, attendu), accorder({ commit, jeton, geste }), orphelin, encoreValide(), sauvegarder(), verifierSauvegarde(nom), lireSql(sql), ecrireSql(sql), deployer(fonction), fonctionsEnLigne(), jeton(), maintenant(), qui, dire }.
 // Chaque étape irréversible demande sa phrase ; la première erreur arrête tout, rend le verrou et laisse la base dire où reprendre.
 const IDENTIQUE = (p) => JSON.stringify([p.migrations.attente.map((m) => m.nom), p.migrations.dejaJouees.map((m) => m.nom), p.fonctions.aDeployer.map((x) => x.fonction)]);
 const arretDemande = "arrêté à votre demande : rien de plus n'est parti. La même commande reprend ici";
@@ -268,21 +303,35 @@ async function presents(lireSql, objets) {
   return { oui: objets.filter((o) => m.get(o)), non: objets.filter((o) => !m.get(o)) };
 }
 
-// Prend le verrou de la base, fait `travail(jeton)`, le rend quoi qu'il arrive.
-export async function sousVerrou({ commit, outils }, travail) {
+// Prend le verrou de la base, fait `travail()`, le rend quoi qu'il arrive. Un verrou laissé par un arrêt brutal de CE Mac (`orphelin` : le jeton que
+// son processus mort tenait) se reprend seul, si la base n'exécute plus rien pour lui.
+export async function sousVerrou({ commit, jeton, accord = null, outils }, travail) {
   const [{ pret } = {}] = await outils.lireSql(SQL.pret);
   if (!pret) await outils.ecrireSql(SQL.preparer);
-  const jeton = outils.jeton();
-  await outils.ecrireSql(SQL.prendre({ jeton, qui: outils.qui, commit }));
-  const [v] = await outils.lireSql(SQL.verrou);
+  const prendre = async () => {
+    await outils.ecrireSql(SQL.prendre({ jeton, qui: outils.qui, commit }));
+    return (await outils.lireSql(SQL.verrou))[0];
+  };
+  let v = await prendre();
+  if (v && v.jeton !== jeton && v.jeton === outils.orphelin) {
+    const [{ n = 0 } = {}] = await outils.lireSql(SQL.enCours(v.jeton));
+    if (n > 0) throw new Error("la mise en ligne interrompue sur ce Mac exécute encore une migration dans la base. Attendez sa fin");
+    await outils.ecrireSql(SQL.rendre(v.jeton));
+    outils.dire("Verrou repris : il venait d'un arrêt brutal sur ce Mac");
+    v = await prendre();
+  }
   if (!v || v.jeton !== jeton) throw new Error(v ? `une mise en ligne est déjà en cours : ${v.qui}, commit ${v.commit.slice(0, 8)}, depuis ${v.depuis}. Si elle est abandonnée : --liberer-verrou` : "verrou non posé, sans raison connue");
+  if (outils.verrouPris) outils.verrouPris(jeton);
   try {
-    return await travail(jeton);
+    await outils.ecrireSql(SQL.ouvrir({ jeton, commit, qui: outils.qui, accord }));
+    const r = await travail();
+    await outils.ecrireSql(SQL.finir(jeton));
+    return r;
   } finally {
     try {
       await outils.ecrireSql(SQL.rendre(jeton));
     } catch (err) {
-      outils.dire(`Verrou non rendu (${err.message}) : --liberer-verrou au prochain passage`);
+      outils.dire(`Verrou non rendu (${err.message}) : il se reprendra au prochain lancement sur ce Mac, sinon --liberer-verrou`);
     }
   }
 }
@@ -315,12 +364,23 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
   }
 
   await exiger(`Mise en ligne de ${commit.slice(0, 8)} vers la ${cible}.`, `${cible} ${commit.slice(0, 8)}`);
-  return sousVerrou({ commit, outils }, async (jeton) => {
+  const jeton = outils.jeton();
+  const geste = `migrations ${migrations.attente.map((m) => m.numero).join(",") || "aucune"}, déclarées ${migrations.dejaJouees.map((m) => m.numero).join(",") || "aucune"}, fonctions ${fonctions.aDeployer.map((x) => x.fonction).join(",") || "aucune"}`;
+  const accord = await outils.accorder({ commit, jeton, geste });
+  return sousVerrou({ commit, jeton, accord, outils }, async () => {
     // Une autre session a pu passer pendant la lecture ou la confirmation.
     if (IDENTIQUE(fairePlan(await lireRegistre(lireSql))) !== IDENTIQUE({ migrations, fonctions })) throw new Error("le plan a changé depuis son affichage (une autre mise en ligne est passée). Relancez pour voir le nouveau");
     if (production && (migrations.attente.length || fonctions.aDeployer.length)) {
-      dire("Sauvegarde");
-      dire(`  ${await outils.sauvegarder()}`);
+      const [premiere] = await lireSql(SQL.reprise(commit));
+      const gardee = premiere && (await outils.verifierSauvegarde(premiere.sauvegarde));
+      if (gardee) dire(`Reprise : la sauvegarde du premier lancement est gardée, relue intacte (${premiere.sauvegarde})`);
+      else {
+        dire("Sauvegarde");
+        const nom = await outils.sauvegarder();
+        dire(`  ${nom}`);
+        await outils.ecrireSql(SQL.garder(jeton, nom));
+      }
+      if (gardee) await outils.ecrireSql(SQL.garder(jeton, premiere.sauvegarde));
     }
     const tenir = async () => {
       const [v] = await lireSql(SQL.verrou);
@@ -328,7 +388,8 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
     };
     const jouees = [...migrations.aGeler];
     const figer = () => production && jouees.length && ecrireGel(jouees);
-    for (const m of migrations.dejaJouees) {
+    if (migrations.aSemer.length) await outils.ecrireSql(SQL.semer({ migrations: migrations.aSemer, commit, qui: outils.qui }));
+    for (const m of [...migrations.gelAConfirmer, ...migrations.dejaJouees]) {
       await outils.ecrireSql(`begin;\n${SQL.inscrire({ jeton, m, commit, qui: outils.qui, origine: "main" })}\ncommit;`);
       jouees.push(m);
     }
@@ -391,5 +452,7 @@ export async function noterAnnulation({ m, fichiers, cible, commit }, outils) {
   if (p.oui.length) throw new Error(`migration ${m.numero} : encore dans la base (${p.oui.join(", ")}). Jouez d'abord ${m.nom.replace(/^migration/, "retour")}`);
   const doute = p.non.length ? "" : " Elle ne crée aucun objet neuf : la base ne peut pas le confirmer.";
   if ((await outils.confirmer(`Le retour de la ${m.numero} a été joué sur la ${cible}.${doute}`, `annulee ${m.numero}`)) !== true) throw new Error(arretDemande);
-  await sousVerrou({ commit, outils }, (jeton) => outils.ecrireSql(`begin;\n${SQL.inscrire({ jeton, m, commit, qui: outils.qui, origine: "main", annulee: true })}\ncommit;`));
+  const jeton = outils.jeton();
+  const accord = await outils.accorder({ commit, jeton, geste: `annuler ${m.numero}` });
+  await sousVerrou({ commit, jeton, accord, outils }, () => outils.ecrireSql(`begin;\n${SQL.inscrire({ jeton, m, commit, qui: outils.qui, origine: "main", annulee: true })}\ncommit;`));
 }

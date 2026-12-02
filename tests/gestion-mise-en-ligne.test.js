@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { avecInscription, ecrireNumeros, empreinte, geler, lireJournal, lireNumeros, noter, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
+import { avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, noter, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
 import { dateDuNom, retention } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
 import { lancerSauvegarde } from "../docs/gestion/sauvegarde/sauvegarder.mjs";
 import { A, DATE, SCENARIOS, fausseBase, fichiersDe, gelDe, sql } from "./aides-mise-en-ligne.mjs";
@@ -136,6 +136,17 @@ test("gel : numéros, empreintes du fichier et de son retour, sans toucher au re
   assert.equal(g.lire, "Gel. Puis 02.12.2026 (05:00 UTC), commit aaaaaaaa : 21.");
 });
 
+test("registre en conflit : le gel se refait depuis la base, et aucun fichier suivi ne garde de marqueur de conflit", () => {
+  const f = fichiersDe();
+  const l = (n, nom, plus = {}) => ({ numero: n, nom, empreinte: empreinte(f[nom]), annulee: false, ...plus });
+  const registre = [l(20, "migration-20-a.sql"), l(21, "migration-21-b.sql"), l(22, "migration-22-c.sql", { annulee: true })];
+  const r = gelDepuisRegistre({ gelMaster: gelDe(f), registre, fichiers: f, commit: A, date: DATE });
+  assert.deepEqual([r.ajoutees, r.gel.numeros, Object.keys(r.gel.empreintes).length], [[21], [20, 21], 4]);
+  assert.throws(() => gelDepuisRegistre({ gelMaster: gelDe(f), registre: [l(21, "migration-21-b.sql", { empreinte: "0" })], fichiers: f, commit: A, date: DATE }), /jouée puis modifiée/);
+  const trouves = spawnSync("git", ["grep", "-lE", "^(<{7} |>{7} |[|]{7} )", "--", "tests", "docs", "scripts", "supabase", "src/gestion", ".github"], { cwd: RACINE, encoding: "utf8" });
+  assert.deepEqual(trouves.stdout.trim().split("\n").filter(Boolean), []);
+});
+
 // Le déroulé entier avec une fausse base. La CI rejoue ces scénarios sur un vrai Postgres (docs/gestion/ci/essai-mise-en-ligne.mjs).
 for (const [titre, essai] of SCENARIOS) test(`déroulé : ${titre}`, () => essai(async () => fausseBase()));
 
@@ -216,7 +227,7 @@ test("commande : à blanc par défaut sans rien appeler ni écrire, refus d'une 
   git("checkout", "--quiet", "--detach", c);
   refus([c, "--cible", "production"], /ne contient pas origin\/master/);
   assert.ok(!fs.existsSync(appels), "la CLI Supabase n'a jamais été appelée");
-  assert.ok(!fs.existsSync(path.join(d, "journaux")), "aucun journal n'a été écrit");
+  assert.deepEqual(fs.existsSync(path.join(d, "journaux")) ? fs.readdirSync(path.join(d, "journaux")) : [], [], "ni journal ni verrou laissé derrière");
 });
 
 test("aucune CI n'appelle la mise en ligne, et la commande n'a pas d'option qui répond à la place de la personne", () => {

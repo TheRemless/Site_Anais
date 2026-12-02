@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
-import { SQL, derouler, empreinte, geler, lireJournal, lireNumeros, noterAnnulation, objetsCrees, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { SQL, derouler, messageAccord, passagesSansAccord, empreinte, geler, lireJournal, lireNumeros, noterAnnulation, objetsCrees, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
 
 export const A = "a".repeat(40);
 export const DATE = "2026-12-02T05:00:00Z";
@@ -18,11 +18,17 @@ export const fichiersDe = () => ({
 });
 export const gelDe = (f) => ({ lire: "Gel.", numeros: [20], empreintes: { "migration-20-a.sql": empreinte(f["migration-20-a.sql"]), "retour-20-a.sql": empreinte(f["retour-20-a.sql"]) } });
 
+// Une clé logicielle joue l'enclave du Mac : même courbe, même signature.
+const paire = generateKeyPairSync("ec", { namedCurve: "P-256" });
+export const CLE_PUBLIQUE = paire.publicKey.export({ type: "spki", format: "pem" });
+export const signer = (message, cle = paire.privateKey) => sign("sha256", Buffer.from(message), cle).toString("base64");
+
 // Une base qui comprend exactement le SQL de SQL.* et les migrations fictives ci-dessus.
 export function fausseBase() {
   let pret = false;
   let verrou = null;
   const registre = new Map();
+  const passages = [];
   const objets = new Set(["relation:clients", "relation:a"]);
   return {
     objets,
@@ -30,6 +36,12 @@ export function fausseBase() {
       if (q === SQL.pret) return [{ pret }];
       if (q === SQL.registre) return [...registre.values()].sort((a, b) => a.numero - b.numero);
       if (q === SQL.verrou) return verrou ? [verrou] : [];
+      if (q === SQL.passages) return passages;
+      if (q.startsWith("select p.sauvegarde")) {
+        const c = q.match(/p\.commit = '([^']+)'/)[1];
+        const i = passages.findIndex((p, k) => p.commit === c && p.sauvegarde && !p.fini && !passages.slice(k).some((x) => x.fini));
+        return i < 0 ? [] : [{ sauvegarde: passages[i].sauvegarde }];
+      }
       if (q.includes("pg_stat_activity")) return [{ n: 0 }];
       return [...q.matchAll(/'((?:relation|fonction|colonne|politique|declencheur):[\w.]+)'/g)].map((m) => ({ objet: m[1], present: objets.has(m[1]) }));
     },
@@ -39,6 +51,15 @@ export function fausseBase() {
       if (m) return void (verrou ||= { jeton: m[1], qui: m[2], commit: m[3], depuis: DATE });
       m = q.match(/^delete from mise_en_ligne\.verrou where jeton = '([^']+)'/);
       if (m) return void (verrou && verrou.jeton === m[1] && (verrou = null));
+      m = q.match(/^insert into mise_en_ligne\.passages .* values \('([^']+)', '([^']+)', '([^']+)', (null|'[\s\S]*'), (null|'[^']*')\);$/);
+      const texte = (x) => (x === "null" ? null : x.slice(1, -1).replace(/''/g, "'"));
+      if (m) return void passages.push({ jeton: m[1], commit: m[2], qui: m[3], accord: texte(m[4]), signature: texte(m[5]), sauvegarde: null, fini: false, le: DATE });
+      m = q.match(/^update mise_en_ligne\.passages set (sauvegarde = '([^']+)'|fini_le = now\(\)) where jeton = '([^']+)'/);
+      if (m) return void Object.assign(passages.find((p) => p.jeton === m[3]), m[2] ? { sauvegarde: m[2] } : { fini: true });
+      if (q.startsWith("insert into mise_en_ligne.registre")) {
+        for (const x of q.matchAll(/\((\d+), '([^']+)', '([^']+)', '([^']+)', '[^']+', 'gel'\)/g)) if (!registre.has(Number(x[1]))) registre.set(Number(x[1]), { numero: Number(x[1]), nom: x[2], empreinte: x[3], commit: x[4], annulee: false });
+        return;
+      }
       m = q.match(/where jeton = '([^']+)'[\s\S]*values \((\d+), '([^']+)', '([^']+)', '([^']+)', '[^']+', '[^']+', (null|now\(\))\)/);
       assert.ok(m, `SQL inattendu : ${q.slice(0, 120)}`);
       if (!verrou || verrou.jeton !== m[1]) throw new Error("le verrou n'est plus à cette session");
@@ -61,7 +82,7 @@ export function bac(base, { cible = "production", non = "", casse = "", coupe = 
   changer(fichiers, gel);
   const journal = path.join(d, "deploiements.tsv");
   const cheminGel = path.join(d, "gel.json");
-  const b = { gestes: [], dits: [], base, dossier: d, o: { non, casse, coupe, muet } };
+  const b = { gestes: [], dits: [], sauvegardes: 0, perdues: [], base, dossier: d, o: { non, casse, coupe, muet } };
   const geste = async (nom, faire = async () => {}) => {
     b.gestes.push(nom);
     if (nom === b.o.casse) throw new Error("coupure");
@@ -84,11 +105,20 @@ export function bac(base, { cible = "production", non = "", casse = "", coupe = 
       if (pendant[attendu]) await pendant[attendu]();
       return attendu !== b.o.non;
     },
-    sauvegarder: async () => (await geste("sauvegarde"), "faite"),
+    orphelin: null,
+    accorder: async ({ commit, jeton, geste: g }) => {
+      if (cible !== "production") return null;
+      b.gestes.push("? empreinte");
+      if (b.o.non === "empreinte") throw new Error("accord non donné");
+      const message = messageAccord({ cible, projet: "projetfictif", commit, jeton, geste: g });
+      return { message, signature: signer(message) };
+    },
+    sauvegarder: async () => (await geste("sauvegarde"), `gestion-avant-${++b.sauvegardes}.gsb`),
+    verifierSauvegarde: async (nom) => !b.perdues.includes(nom),
     lireSql: base.lire,
     ecrireSql: (texte) => {
       const m = texte.match(/values \((\d+), '(migration-[^']+)'/);
-      return m && !texte.startsWith("begin;\ndo") ? geste(m[2], () => base.ecrire(texte)) : base.ecrire(texte);
+      return m && !/^(begin;\ndo|insert)/.test(texte) ? geste(m[2], () => base.ecrire(texte)) : base.ecrire(texte);
     },
     deployer: (f) => geste(`deployer ${f}`),
     fonctionsEnLigne: async () => toutes,
@@ -109,12 +139,15 @@ export const SCENARIOS = [
   ["une phrase avant chaque étape, sauvegarde d'abord, tout est noté et gelé, une seconde fois ne fait rien", async (nouvelle) => {
     const b = bac(await nouvelle());
     assert.deepEqual(await b.lancer(), { migrations: [21, 22], gelees: [21, 22], fonctions: ["agent", "banque"] });
-    assert.deepEqual(b.gestes, ["? production aaaaaaaa", "sauvegarde", "? migration 21", "migration-21-b.sql", "? migration 22", "migration-22-c.sql", "? fonctions 2", "deployer agent", "deployer banque"]);
+    assert.deepEqual(b.gestes, ["? production aaaaaaaa", "? empreinte", "sauvegarde", "? migration 21", "migration-21-b.sql", "? migration 22", "migration-22-c.sql", "? fonctions 2", "deployer agent", "deployer banque"]);
     assert.deepEqual(b.gel(), [20, 21, 22]);
     assert.deepEqual(b.journal(), ["agent", "banque"]);
     assert.deepEqual(await b.verrou(), []);
     assert.deepEqual((await b.reussir().lancer()).migrations, []);
-    assert.deepEqual(b.gestes, ["? production aaaaaaaa"]);
+    assert.deepEqual(b.gestes, ["? production aaaaaaaa", "? empreinte"]);
+    assert.deepEqual(await b.registre(), ["20", "21", "22"], "la 20, gelée avant cette commande, est entrée au registre : il fait foi");
+    const passages = await b.base.lire(SQL.passages);
+    assert.deepEqual(passagesSansAccord(CLE_PUBLIQUE, passages), []);
   }],
   ["R444-01 : deux mises en ligne entrelacées, la migration passe une seule fois", async (nouvelle) => {
     const base = await nouvelle();
@@ -141,9 +174,9 @@ export const SCENARIOS = [
     assert.deepEqual(b.faits(), ["sauvegarde"]);
   }],
   ["un refus à n'importe quelle étape arrête avant le geste et rend le verrou", async (nouvelle) => {
-    for (const [non, faits] of [["production aaaaaaaa", []], ["migration 21", ["sauvegarde"]], ["migration 22", ["sauvegarde", "migration-21-b.sql"]], ["fonctions 2", ["sauvegarde", "migration-21-b.sql", "migration-22-c.sql"]]]) {
+    for (const [non, faits] of [["production aaaaaaaa", []], ["empreinte", []], ["migration 21", ["sauvegarde"]], ["migration 22", ["sauvegarde", "migration-21-b.sql"]], ["fonctions 2", ["sauvegarde", "migration-21-b.sql", "migration-22-c.sql"]]]) {
       const b = bac(await nouvelle(), { non });
-      await assert.rejects(b.lancer(), /arrêté à votre demande/);
+      await assert.rejects(b.lancer(), /arrêté à votre demande|accord non donné/);
       assert.deepEqual(b.faits(), faits);
       if (faits.length) assert.deepEqual(await b.verrou(), []);
     }
@@ -151,11 +184,48 @@ export const SCENARIOS = [
   ["sauvegarde en échec, rien ne part ; déploiement coupé, la reprise ne refait que le reste", async (nouvelle) => {
     const s = bac(await nouvelle(), { casse: "sauvegarde" });
     await assert.rejects(s.lancer(), /coupure/);
-    assert.deepEqual(s.gestes, ["? production aaaaaaaa", "sauvegarde"]);
+    assert.deepEqual(s.gestes, ["? production aaaaaaaa", "? empreinte", "sauvegarde"]);
     const b = bac(await nouvelle(), { casse: "deployer banque" });
     await assert.rejects(b.lancer(), /Pas parties : banque/);
     assert.deepEqual(await b.reussir().lancer(), { migrations: [], gelees: [21, 22], fonctions: ["banque"] });
-    assert.deepEqual(b.faits(), ["sauvegarde", "deployer banque"]);
+    assert.deepEqual(b.faits(), ["deployer banque"]);
+    assert.ok(b.dits.some((x) => /sauvegarde du premier lancement est gardée, relue intacte \(gestion-avant-1\.gsb\)/.test(x)));
+  }],
+  ["R444-02 : la première sauvegarde est reprise tant que le passage est inachevé, refaite à côté si elle est perdue, jamais après un passage achevé", async (nouvelle) => {
+    const b = bac(await nouvelle(), { casse: "migration-22-c.sql" });
+    await assert.rejects(b.lancer());
+    b.perdues.push("gestion-avant-1.gsb");
+    b.reussir().o.casse = "deployer agent";
+    await assert.rejects(b.lancer());
+    assert.equal(b.faits()[0], "sauvegarde", "illisible sur ce Mac : une autre est faite, sous un autre nom");
+    b.perdues.length = 0;
+    await b.reussir().lancer();
+    assert.deepEqual(b.faits(), ["deployer agent", "deployer banque"]);
+    assert.ok(b.dits.at(-1), "vérifiée");
+    assert.deepEqual(await b.base.lire(SQL.reprise(A)), []);
+  }],
+  ["arrêt brutal : le verrou laissé en base par ce poste se reprend seul, celui d'un autre jamais", async (nouvelle) => {
+    const base = await nouvelle();
+    const jeton = randomUUID();
+    await base.ecrire(SQL.preparer);
+    await base.ecrire(SQL.prendre({ jeton, qui: "autre", commit: A }));
+    const b = bac(base);
+    await assert.rejects(b.lancer(), /déjà en cours : autre/);
+    b.outils.orphelin = jeton;
+    assert.deepEqual((await b.reussir().lancer()).migrations, [21, 22]);
+    assert.deepEqual(await b.verrou(), []);
+  }],
+  ["R444-10 : un passage sans l'empreinte du propriétaire se voit dans la base", async (nouvelle) => {
+    const b = bac(await nouvelle());
+    const bon = b.outils.accorder;
+    const autre = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+    b.outils.accorder = async (x) => { const a = await bon(x); return { ...a, signature: signer(a.message, autre) }; };
+    await b.lancer();
+    // Un accord vrai, recopié d'un autre passage.
+    const vrai = messageAccord({ cible: "production", projet: "projetfictif", commit: A, jeton: randomUUID(), geste: "x" });
+    await b.base.ecrire(SQL.ouvrir({ jeton: randomUUID(), commit: A, qui: "copie", accord: { message: vrai, signature: signer(vrai) } }));
+    await b.base.ecrire(SQL.ouvrir({ jeton: randomUUID(), commit: A, qui: "rien", accord: null }));
+    assert.deepEqual(passagesSansAccord(CLE_PUBLIQUE, await b.base.lire(SQL.passages)).map((p) => p.qui).sort(), ["copie", "essai", "rien"]);
   }],
   ["R444-05 : erreur de transport après le passage, la base dit que la migration est passée et la suite continue", async (nouvelle) => {
     const b = bac(await nouvelle(), { coupe: "migration-21-b.sql" });
@@ -166,7 +236,7 @@ export const SCENARIOS = [
     for (const [option, motif] of [["casse", /coupure\. Elle n'est pas passée/], ["muet", /la CLI n'a pas signalé d'erreur\. Elle n'est pas passée/]]) {
       const b = bac(await nouvelle(), { [option]: "migration-22-c.sql" });
       await assert.rejects(b.lancer(), motif);
-      assert.deepEqual([b.gel(), await b.registre()], [[20, 21], ["21"]]);
+      assert.deepEqual([b.gel(), await b.registre()], [[20, 21], ["20", "21"]]);
       assert.deepEqual((await b.reussir().lancer()).migrations, [22]);
       assert.deepEqual(b.gel(), [20, 21, 22], "la 21, jouée la fois d'avant, est gelée même si ce gel-là n'avait pas été commité");
     }
@@ -178,7 +248,7 @@ export const SCENARIOS = [
     const d = bac(await ajoute(B), { dejaJouees: "21" });
     assert.deepEqual((await d.lancer()).migrations, [21, 22]);
     assert.ok(!d.gestes.includes("migration-21-b.sql"), "déclarée et vue en base : notée et gelée, pas rejouée");
-    assert.deepEqual([d.gel(), await d.registre()], [[20, 21, 22], ["21", "22"]]);
+    assert.deepEqual([d.gel(), await d.registre()], [[20, 21, 22], ["20", "21", "22"]]);
     await assert.rejects(bac(await nouvelle(), { dejaJouees: "21" }).lancer(), /21 déclarée jouée, mais absents de la base : colonne:a\.b/);
     const deux = (f) => { f["migration-21-b.sql"] = sql("alter table public.a add column if not exists b text;\nalter table public.a add column if not exists z text;"); };
     await assert.rejects(bac(await ajoute(B), { changer: deux }).lancer(), /migration 21 : en partie dans la base \(présents : colonne:a\.b ; absents : colonne:a\.z\)/);
@@ -200,10 +270,10 @@ export const SCENARIOS = [
     await assert.rejects(b.annuler(22), /encore dans la base \(fonction:c\)\. Jouez d'abord retour-22-c\.sql/);
     await b.base.defaire();
     await b.annuler(22);
-    assert.deepEqual(await b.registre(), ["21", "22 annulée"]);
+    assert.deepEqual(await b.registre(), ["20", "21", "22 annulée"]);
     assert.deepEqual(await b.verrou(), []);
     assert.deepEqual((await b.reussir().lancer()).migrations, [22]);
-    assert.deepEqual(await b.registre(), ["21", "22"]);
+    assert.deepEqual(await b.registre(), ["20", "21", "22"]);
   }],
   ["préproduction : ni sauvegarde ni gel", async (nouvelle) => {
     const b = bac(await nouvelle(), { cible: "preproduction", dejaJouees: "20" });
