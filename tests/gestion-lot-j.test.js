@@ -15,16 +15,16 @@ import { totaux } from "../src/gestion/js/calc.mjs";
 // ---- D2 : la démo recalcule le net prévu comme la base (migration 32) --------------------------------------------------------
 const catalogue = () => ({
   prestations: [
-    { id: "pe", partenaire_id: "p1", libelle: "Tour E", prix_vente: 1500, unite: "pp", details: { enfant: 900 } },
-    { id: "pa", partenaire_id: "p1", libelle: "4 Islands", prix_vente: 1200, unite: "pp" },
-    { id: "pac", partenaire_id: "p1", libelle: "4 Islands, enfant", prix_vente: 900, unite: "ch" },
-    { id: "frais", partenaire_id: "p1", libelle: "Parc", prix_vente: 400, unite: "pp", sur_place: true },
+    { id: "pe", entite_id: "secret", partenaire_id: "p1", libelle: "Tour E", prix_vente: 1500, unite: "pp", details: { enfant: 900 } },
+    { id: "pa", entite_id: "secret", partenaire_id: "p1", libelle: "4 Islands", prix_vente: 1200, unite: "pp" },
+    { id: "pac", entite_id: "secret", partenaire_id: "p1", libelle: "4 Islands, enfant", prix_vente: 900, unite: "ch" },
+    { id: "frais", entite_id: "secret", partenaire_id: "p1", libelle: "Parc", prix_vente: 400, unite: "pp", sur_place: true },
   ],
   prestations_nets: [{ prestation_id: "pe", net: 1000, net_enfant: 600 }, { prestation_id: "pa", net: 800 }, { prestation_id: "pac", net: 600 }, { prestation_id: "frais", net: 400 }],
-  trajets: [{ id: "tr", prix_adulte: 1900, prix_enfant: 1400 }],
+  trajets: [{ id: "tr", entite_id: "secret", prix_adulte: 1900, prix_enfant: 1400 }],
   trajets_nets: [{ trajet_id: "tr", net_adulte: 1500, net_enfant: 1000 }],
   dossiers: [{ id: "d1", annule: false }, { id: "d2", annule: true }],
-  partenaires_prives: [{ partenaire_id: "p1", commission_regle: { type: "pourcent_net", valeur: 10 } }],
+  partenaires_prives: [{ partenaire_id: "p1", entite_id: "secret", commission_regle: { type: "pourcent_net", valeur: 10 } }],
   excursions: (e) => e === "secret",
 });
 
