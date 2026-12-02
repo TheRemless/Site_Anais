@@ -34,20 +34,20 @@ export function parFamille(comptes) {
 }
 
 // Ce qui reste, et pourquoi. `quoi` et `raison` viennent de la base.
-const GARDES = { dossiers: N_("Dossiers payés ou facturés, sans leurs notes"), documents: N_("Factures et devis payés, avec le nom et l'adresse imprimés dessus"), documents_autres: N_("Factures d'autres clients où son nom figure"), paiements: N_("Paiements, sans leur note"), banque_mouvements: N_("Lignes du relevé bancaire"), banque_depenses: N_("Registre des dépenses"), fiduciaire_factures: N_("Factures pour la fiduciaire (initiales seulement)"), fiduciaire_releves: N_("Relevés des partenaires (initiales seulement)"), partenaires: N_("Fiche partenaire"), profils: N_("Compte de l'équipe"), pieces_jointes: N_("Fichiers à son nom dans d'autres dossiers"), agent_fichiers: N_("Fichiers joints à une conversation de l'assistant qui la cite") };
+const GARDES = { dossiers: N_("Dossiers payés ou facturés, sans leurs notes"), documents: N_("Factures et devis payés, tels qu'ils ont été émis : nom, adresse, voyageurs, services"), documents_historique: N_("Anciennes versions des factures, telles qu'elles ont été émises"), corbeille: N_("Dossiers supprimés qui touchent à l'argent, sans leurs notes"), documents_autres: N_("Factures d'autres clients où son nom figure"), paiements: N_("Paiements, sans leur note"), banque_mouvements: N_("Lignes du relevé bancaire"), banque_depenses: N_("Registre des dépenses"), fiduciaire_factures: N_("Factures pour la fiduciaire (initiales seulement)"), fiduciaire_releves: N_("Relevés des partenaires (initiales seulement)"), partenaires: N_("Fiche partenaire"), profils: N_("Compte de l'équipe"), pieces_jointes: N_("Fichiers à son nom dans d'autres dossiers"), agent_fichiers: N_("Fichiers joints à une conversation de l'assistant qui la cite") };
 const RAISONS = { comptabilite: N_("à garder pour la comptabilité"), facture: N_("une facture émise ne se réécrit pas"), banque: N_("pièce comptable"), releve: N_("pièce comptable"), partenaire: N_("se supprime dans Partenaires"), equipe: N_("se gère dans Utilisateurs"), reglage: N_("à corriger dans les réglages"), fichier: N_("à supprimer ou à renommer dans le dossier"), fil_cite: N_("peut-être ceux d'un autre client, à vérifier") };
+// Ce qui reste ouvert, dans les deux sens (dossiers_argent_ouvert, migration 248).
+export const ARGENT = { solde: N_("reste à payer par le client"), rembourser: N_("à rendre au client"), commission: N_("commission à recevoir du partenaire"), net: N_("à payer au partenaire") };
 export const texteGarde = (g) => ({ quoi: GARDES[g.quoi] || AUTRES, raison: RAISONS[g.raison] || "", n: Number(g.n) || 0 });
 
 // Les refus de la base, en clair. Chaque phrase dit quoi faire.
 export const REFUS = {
   en_cours: N_("Cette personne a un voyage en cours ou à venir. Attendez la fin du voyage, ou annulez le dossier."),
-  solde: N_("Un montant reste dû sur un de ses dossiers. Enregistrez le paiement ou le remboursement, ou annulez le dossier."),
-  cite_ailleurs: N_("Son nom figure dans le voyage en cours d'un autre client. Attendez la fin de ce voyage."),
+  argent: N_("De l'argent est encore ouvert avec cette personne. Réglez-le d'abord si vous le pouvez."),
   partenaire: N_("Ce numéro est celui d'un partenaire. Corrigez le numéro sur l'une des deux fiches, ou supprimez le partenaire dans Partenaires."),
   numero_partage: N_("Ce numéro sert aussi à un client que vous gardez : la conversation reste à ce client."),
   introuvable: N_("Cette personne n'est plus dans l'agence : elle a peut-être déjà été effacée."),
   perime: N_("Quelque chose a changé depuis l'aperçu, par exemple un message reçu. Rien n'a été effacé. Relisez le nouvel aperçu."),
-  reste: N_("L'outil a trouvé des données qu'il ne sait pas nettoyer. Rien n'a été effacé. Si un message vient d'arriver, réessayez dans quelques minutes, sinon prévenez l'éditeur."),
   saisie: N_("Donnez le prénom et le nom, ou un numéro de téléphone complet, ou une adresse e-mail. Un nom de famille seul toucherait d'autres personnes."),
   aucune_trace: N_("Aucune trace de cette personne dans l'agence. Vérifiez l'orthographe, ou essayez avec son téléphone ou son e-mail."),
   editrice: N_("L'organisation qui édite le logiciel ne s'efface pas."),
@@ -55,6 +55,7 @@ export const REFUS = {
   sans_demande: N_("Cette agence n'a pas demandé sa fermeture."),
   delai: N_("Le délai de rétractation n'est pas terminé."),
   sans_export: N_("L'agence n'a pas téléchargé l'export complet depuis sa demande."),
+  export_perime: N_("L'agence a travaillé depuis son dernier export. Elle doit exporter de nouveau, ou y renoncer par écrit."),
   nom: N_("Le nom tapé n'est pas celui de l'agence."),
 };
 export const RAISONS_FICHE = { telephone: N_("même téléphone"), email: N_("même e-mail"), nom: N_("même nom"), conversation: N_("reliée à la conversation WhatsApp") };

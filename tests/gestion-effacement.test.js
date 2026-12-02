@@ -32,6 +32,9 @@ test("chaque refus et chaque raison de la base ont leur phrase", async () => {
   const gardee = sql248.slice(sql248.indexOf("function carte_gardee()"), sql248.indexOf("revoke all on function carte_gardee()"));
   for (const m of gardee.matchAll(/\('([a-z_]+)', '([a-z_]+)', /g)) assert.ok(texteGarde({ quoi: m[1], raison: m[2], n: 1 }).raison, m[2]);
   for (const r of ["telephone", "email", "nom", "conversation"]) assert.ok(RAISONS_FICHE[r]);
+  const ouverts = sql248.slice(sql248.indexOf("function dossiers_argent_ouvert"), sql248.indexOf("revoke all on function historique_comptable"));
+  const { ARGENT } = await js("effacement-calc.mjs");
+  for (const q of ["rembourser", "solde", "commission", "net"]) assert.ok(ouverts.includes(`'${q}'`) && ARGENT[q], q);
   for (const m of sql249.matchAll(/\(\d+, '([a-z_]+)', \d+, \d+, \d+, '/g)) assert.ok(CONSERVATION[m[1]], m[1]);
 });
 
@@ -77,7 +80,16 @@ test("la démonstration efface comme la base : aperçu sans effet, refus, homony
   const p = outils(profil).effacer({ conversations: ["w2"] });
   assert.deepEqual([p.candidats[0].nom, p.candidats[0].n, p.candidats[0].extraits[0].extrait, p.remplace.taches], ["Bonne Journée", 1, "Odette, bonne journée", undefined]);
   assert.equal(outils(profil).effacer({ conversations: ["w2"], noms: ["Bonne Journée"] }).remplace.taches, 1);
-  assert.equal(outils(profil).effacer({ clients: ["c1"] }).a_relire.n, 1);
+  const m = outils(profil).effacer({ clients: ["c1"] });
+  assert.deepEqual([m.mentions_n.nom_seul, m.mentions[0].cle, m.decisions.gardees], [1, "taches:t3", 1]);
+  assert.ok(outils(profil).effacer({ clients: ["c1"], essai: false, jeton: m.jeton, choix: { retirer: ["taches:t3"] } }).recu);
+  assert.deepEqual(profil.taches.map((x) => x.titre), ["Odette, bonne journée", "Mme [effacé]"]);
+  // De l'argent ouvert : dit avec son montant, puis gardé au dossier.
+  const du = base(); Object.assign(du.dossiers[0], { accepte_le: "2026-02-01" });
+  const caisse = () => effacementLocal({ data: du, utilisateur: () => ({ user_id: "u", super_admin: true }), organisation: () => "o", editrice: null, resumeDe: () => ({ total: 1000, recu: 300, sur_place: 800, a_rembourser: 0, trop_percu: 0, devise: "EUR" }), aujourdhui: () => "2026-12-02", uid: () => "recu" });
+  assert.deepEqual(caisse().effacer({ clients: ["c1"] }).argent, [{ ref: "A1", quoi: "solde", montant: 700, devise: "EUR" }]);
+  const su = caisse().effacer({ clients: ["c1"], choix: { argent: true } });
+  assert.deepEqual([su.dossiers_gardes, su.dossiers_effaces], [["A1"], []]);
   const parti = base(); parti.clients.shift(); parti.dossiers = []; parti.whatsapp_conversations = []; parti.journal[0].entite_id = "e";
   assert.equal(outils(parti).effacer({ saisi: { nom: "Quartefeuille" } }).refus, "saisie");
   assert.equal(outils(parti).effacer({ saisi: { prenom: "Ana", nom: "Inconnue" } }).refus, "aucune_trace");
@@ -99,7 +111,7 @@ test("rien ne s'allume tout seul : la migration n'insère aucun réglage et la p
 });
 
 test("les fonctions qui effacent sont fermées aux comptes, l'écran passe par celles qui contrôlent", () => {
-  for (const f of ["effacer_personne_interne(uuid, uuid[], uuid[], uuid[], uuid[], text[], jsonb, effacements)", "registre_effacements(), rejouer_effacements(jsonb, boolean, text)"]) assert.ok(sql248.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
+  for (const f of ["effacer_personne_interne(uuid, uuid[], uuid[], uuid[], uuid[], text[], jsonb, jsonb, effacements)", "registre_effacements(), rejouer_effacements(jsonb, boolean, text)"]) assert.ok(sql248.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
   for (const f of ["effacer_organisation_interne(uuid)", "purger_conservation()"]) assert.ok(sql249.includes(`revoke all on function ${f} from public, anon, authenticated`), f);
   const store = lire("src/gestion/js/store-supabase.mjs");
   assert.ok(!/_interne"|rejouer_effacements|registre_effacements|purger_conservation/.test(store));

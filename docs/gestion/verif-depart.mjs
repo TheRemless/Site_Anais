@@ -251,6 +251,29 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   ok(rr.recu && (await q(renonce, "select perimetre->>'export' e from effacements where id = $1", [rr.recu]))[0].e === "renonce", "l'éditeur qui écrit que l'agence a reçu ses données ou y renonce peut effacer, et le registre le garde");
   await renonce.close();
   ok((await appel(db, O.A.admin, "noter_export(0)")) === true && (await eff(O.C.admin, O.A.org)).exporte_le, "l'export téléchargé se note et l'éditeur le voit");
+  // Un export d'avant le dernier jour de travail : refusé, et l'aperçu compte ce qui manque.
+  const travail = await copier(db);
+  await travail.exec("update fermetures_organisation set exporte_le = now() - interval '31 days', exporte_manquants = 1");
+  await travail.exec("set session_replication_role = replica; update whatsapp_messages set envoye_le = now() - interval '60 days'; delete from journal where created_at > now() - interval '31 days'; set session_replication_role = origin;");
+  const avantTravail = await appel(travail, O.C.admin, "effacer_organisation($1)", [O.A.org]);
+  ok(avantTravail.travail_depuis === 0 && avantTravail.exporte_le && avantTravail.exporte_manquants === 1, "export ancien, rien saisi depuis : il suffit, sa date et ses fichiers manquants sont rendus");
+  await sous(travail, O.A.employe, "insert into clients (entite_id, nom) values ($1, 'Saisie après l''export')", [O.A.e1]);
+  const perime = await appel(travail, O.C.admin, "effacer_organisation($1)", [O.A.org]);
+  const refusP = await appel(travail, O.C.admin, "effacer_organisation($1, $2, $3, $4)", [O.A.org, "agence a", false, perime.jeton]);
+  ok(perime.travail_depuis === 1 && refusP.refus === "export_perime" && (await q(travail, "select 1 from organisations where id = $1", [O.A.org])).length === 1, `une cliente saisie après l'export : refusé, rien d'effacé${refusP.refus === "export_perime" ? "" : ` : ${JSON.stringify([perime.travail_depuis, refusP]).slice(0, 200)}`}`);
+  const malgre = await appel(travail, O.C.admin, "effacer_organisation($1, $2, $3, $4, $5)", [O.A.org, "agence a", false, perime.jeton, true]);
+  ok(malgre.recu && (await q(travail, "select perimetre->>'export' e from effacements where id = $1", [malgre.recu]))[0].e === "renonce", "avec la renonciation écrite, l'éditeur peut, et le registre le dit");
+  await travail.close();
+  // Le choix préparé pour les archives du journal, éteint dans la migration : les lignes restent, sans auteur.
+  const anonyme = await copier(db);
+  const corps = (await q(anonyme, "select pg_get_functiondef('effacer_organisation_interne(uuid)'::regprocedure) d"))[0].d;
+  ok(/anonymiser_archives constant boolean := false/.test(corps), "l'option « archives sans auteur » est éteinte");
+  await anonyme.exec(corps.replace("anonymiser_archives constant boolean := false", "anonymiser_archives constant boolean := true"));
+  const avantA = await q(anonyme, "select id, journal, organisation_id from journaux_archives order by id");
+  await anonyme.query("select effacer_organisation_interne($1)", [O.A.org]);
+  const deA2 = await q(anonyme, "select archive_par, ligne from journaux_archives where organisation_id = $1", [O.A.org]);
+  ok(deA2.length === archives.A && deA2.every((x) => x.archive_par === null && [x.ligne.par, x.ligne.par_nom, x.ligne.user_id].every((v) => v === null || v === undefined)) && JSON.stringify(await q(anonyme, "select id, journal, organisation_id from journaux_archives order by id")) === JSON.stringify(avantA), "allumée, elle garde chaque ligne et en retire l'auteur ; les autres agences ne bougent pas");
+  await anonyme.close();
   const fait = await eff(O.C.admin, O.A.org, "agence a", false, pret.jeton);
   ok((await Promise.all(PIECES.map((t) => combien(t, O.A.org)))).every((n) => n === 0) && (await Promise.all(PIECES.map((t) => combien(t, O.B.org)))).every((n) => n > 0), "ces tables sont vides pour l'agence partie, compteurs compris, et intactes pour une autre");
   ok(JSON.stringify(await q(db, "select cle, n from references_orphelines() order by 1")) === orphelines, "aucune ligne orpheline de plus dans la base");
@@ -329,6 +352,12 @@ if ((await q(origine, "select to_regprocedure('public.verrou_abonnement()') f"))
     const lus = (await sous(db, O.A.admin, "select name from storage.objects", [], { operation: "storage.object.get_authenticated" })).rows.map((x) => x.name);
     ok(t.tables?.length > 40 && pages.length === 2 && t.fichiers.filter((f) => !f.chemin.includes("oublie-")).every((f) => lus.includes(f.chemin)) && lus.every((x) => x.startsWith(PREFIXE.A)), `${statut} : l'export rend les tables et les fichiers de l'agence, ceux-là seulement`);
   }
+  // Suspendue, elle répond encore à qui demande son effacement : c'est une obligation.
+  const coupee = await copier(origine);
+  await coupee.query("select organisation_transition($1, 'suspendu')", [O.A.org]);
+  const bs = await effacerVraiment(coupee, { clients: [idDe("clients", "A", 0)] });
+  const vs = bs.recu ? await viderFichiers(coupee) : { n: 0, bilan: {} };
+  ok(bs.recu && vs.n === 4 && vs.bilan.restent === 0 && (await appel(coupee, O.A.admin, "effacements_faits()")).effacements.length === 1 && (await appel(coupee, O.A.employe, "effacements_faits()")).code === "42501", `suspendue : l'administration efface une personne, ses fichiers partent, un employé non${bs.recu ? "" : ` : ${JSON.stringify(bs).slice(0, 300)}`}`);
   const db = await copier(origine);
   await db.query("select organisation_transition($1, 'lecture_seule')", [O.A.org]);
   const c = idDe("clients", "A", 0);
@@ -342,6 +371,8 @@ if ((await q(origine, "select to_regprocedure('public.verrou_abonnement()') f"))
 console.log("== Retour arrière ==");
 {
   const db = await copier(origine);
+  let garde = ""; try { await db.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8")); } catch (e) { garde = e.message; await db.exec("rollback"); }
+  ok(/jouer d'abord retour-249/.test(garde) && (await q(db, "select to_regprocedure('public.filtre_organisation(text,text)') f"))[0].f, "le retour de la 248 se refuse tant que la 249 est là, et ne défait rien");
   const avec = await empreinte(db);
   const R249 = "migration-249-conservation-depart.sql", liste = migrations(W);
   for (const f of [...retoursApres(liste, R249, W), "retour-249-conservation-depart.sql"]) await db.exec(fs.readFileSync(W + f, "utf8"));

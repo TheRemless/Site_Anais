@@ -7,7 +7,7 @@ import { HEURES_LIEN } from "./compte-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
-import { tr } from "./i18n.mjs";
+import { tr, langueActive } from "./i18n.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles } from "./fiduciaire-local.mjs";
 import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
 import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
@@ -587,7 +587,7 @@ export function creer() {
   // Salaires (migrations 211 et 212) : mêmes règles que la base (salaires-local.mjs).
   const salaires = () => salairesLocaux({ data, permsDe: (e) => permissionsDans(contexte(), e), reglagesDe: (e) => data.reglages[e], organisationDe: (e) => (data.entites.find((x) => x.id === e) || {}).organisation_id || null, userId: () => utilisateur.user_id, uid, aujourdhui: () => aujourdhui() });
   // Effacement, conservation et départ (migrations 248 et 249) : mêmes refus que la base (effacement-local.mjs).
-  const effacement = () => effacementLocal({ data, utilisateur: () => utilisateur, organisation: () => monOrg(), editrice: AGENCE ? null : ORG_DEMO, resumeDe, aujourdhui, uid });
+  const effacement = () => effacementLocal({ data, utilisateur: () => utilisateur, organisation: () => monOrg(), editrice: AGENCE ? null : ORG_DEMO, resumeDe, aujourdhui, uid, langue: langueActive });
   // Une conversation de l'Assistant lisible, comme la base (migration 133, agent_ma_conversation) : la mienne, ou celle de l'équipe pour
   // l'administration de son entreprise, toujours dans une entreprise où j'écris des dossiers.
   const priseRecente = (c) => !!c.prise_le && Date.now() - Date.parse(c.prise_le) < 2 * 60 * 1000;

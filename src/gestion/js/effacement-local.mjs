@@ -14,8 +14,8 @@ const echappe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const motifNom = (n) => `(?<!\\p{L})${simple(n).split(/[\s'’.,;/_-]+/).map((m) => [...m].map((c) => (/[a-z]/.test(c) ? `${c}[\\u0300-\\u036f]*` : echappe(c))).join("")).join("[\\s'’.,;/_-]+")}(?![\\p{L}\\u0300-\\u036f])`;
 const refusDroit = () => Object.assign(new Error("Réservé à l'administration générale"), { code: "42501" });
 
-// `data` : les tables de la démo ; `utilisateur()` ; `organisation()` : son identifiant ; `editrice` ; `resumeDe(dossier)` ; `aujourdhui()` : AAAA-MM-JJ ; `uid()`.
-export function effacementLocal({ data, utilisateur, organisation, editrice, resumeDe, aujourdhui, uid, maintenant = () => new Date().toISOString() }) {
+// `data` : les tables de la démo ; `utilisateur()` ; `organisation()` : son identifiant ; `editrice` ; `resumeDe(dossier)` ; `aujourdhui()` : AAAA-MM-JJ ; `uid()` ; `langue()` : celle de l'écran (la démo n'a pas d'agence à elle).
+export function effacementLocal({ data, utilisateur, organisation, editrice, resumeDe, aujourdhui, uid, maintenant = () => new Date().toISOString(), langue = () => (data.organisations.find((o) => o.id === organisation()) || {}).langue }) {
   data.effacements = data.effacements || [];
   data.conservation = data.conservation || {};
   data.fermetures = data.fermetures || {};
@@ -33,7 +33,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     return Object.fromEntries(listes().map(([t, v]) => [t, t === "organisations" ? v.filter((o) => o.id === org) : v.filter((l) => aOrg(l, org, ents, convs, fils))]).filter(([, v]) => v.length));
   };
 
-  function effacer({ clients = [], conversations = [], distincts = [], noms: oui = [], saisi = null, essai = true, jeton = null }, faire) {
+  function effacer({ clients = [], conversations = [], distincts = [], noms: oui = [], saisi = null, choix = {}, essai = true, jeton = null }, faire) {
     exiger();
     const s = saisi ? personneSaisie(saisi) : null;
     if (saisi && !s) return { refus: "saisie" };
@@ -79,11 +79,26 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const fin = (d) => [d.date_retour, d.date_depart, ...services(d)].filter(Boolean).sort().pop() || null;
     const enCours = dossiers.filter((d) => !d.annule && !d.sans_suite_le && (fin(d) ? fin(d) >= ajd : !!d.accepte_le));
     if (enCours.length) return { refus: "en_cours", dossiers: enCours.map((d) => ({ ref: d.ref, fin: fin(d) })) };
-    const dus = dossiers.map((d) => ({ d, r: resumeDe(d) })).filter(({ d, r }) => r.a_rembourser > 0.005 || (!d.annule && !d.sans_suite_le && (r.a_facture || d.accepte_le) && r.total - r.recu - r.sur_place > 0.005));
-    if (dus.length) return { refus: "solde", dossiers: dus.map(({ d, r }) => ({ ref: d.ref, reste: r.a_rembourser > 0.005 ? -r.a_rembourser : r.total - r.recu - r.sur_place, devise: r.devise })) };
+    // L'argent encore ouvert, dans les deux sens (dossiers_argent_ouvert) : dit avec ses montants, à confirmer en le sachant.
+    const netDe = (r) => (data.reservations_nets || []).find((n) => n.reservation_id === r.id) || {};
+    const actifs = (d) => data.reservations.filter((r) => r.dossier_id === d.id && r.statut !== "annule");
+    const engage = (d, r) => !d.annule && !d.sans_suite_le && (d.accepte_le || d.a_facture || (r && r.statut === "confirme"));
+    const arrondi = (n) => Math.round(n * 100) / 100;
+    const argent = dossiers.flatMap((d) => {
+      const r = resumeDe(d), l = [], rendre = Math.max(r.a_rembourser || 0, r.trop_percu || 0);
+      if (rendre > 0.005) l.push(["rembourser", rendre]);
+      if (engage(d) && r.total - r.recu > 0.005) l.push(["solde", r.total - r.recu]);
+      const du = (surPlace, prevu, fait, date) => actifs(d).filter((x) => !!x.paye_sur_place === surPlace && engage(d, x) && !netDe(x)[date]).reduce((t, x) => t + Math.max(0, (Number(netDe(x)[prevu]) || 0) - (Number(netDe(x)[fait]) || 0)), 0);
+      const com = du(true, "commission_prevue", "commission_recue", "commission_recue_le"), net = du(false, "net_prevu", "net_paye", "paye_le");
+      if (com > 0.005) l.push(["commission", com]);
+      if (net > 0.005) l.push(["net", net]);
+      return l.map(([quoi, montant]) => ({ ref: d.ref, quoi, montant: arrondi(montant), devise: r.devise }));
+    });
+    if (argent.length && !choix.argent) return { refus: "argent", argent, dossiers: [...new Set(argent.map((x) => x.ref))] };
 
     const ids = new Set(dossiers.map((d) => d.id));
-    const gardesD = new Set(dossiers.filter((d) => data.documents.some((x) => x.dossier_id === d.id && x.type !== "devis") || data.paiements.some((p) => p.dossier_id === d.id)).map((d) => d.id));
+    const gardesD = new Set(dossiers.filter((d) => data.documents.some((x) => x.dossier_id === d.id && x.type !== "devis") || data.paiements.some((p) => p.dossier_id === d.id) || (engage(d) && resumeDe(d).total)
+      || actifs(d).some((r) => { const n = netDe(r); return Number(n.net_paye) || Number(n.commission_recue) || (engage(d, r) && (Number(n.net_prevu) || Number(n.commission_prevue) || (r.paye_sur_place && Number(r.montant_vente)))); })).map((d) => d.id));
     const docsGardes = new Set(data.documents.filter((x) => gardesD.has(x.dossier_id) && x.type !== "devis").map((x) => x.id));
     for (const d of gardesD) if (!data.documents.some((x) => x.dossier_id === d && docsGardes.has(x.id))) { const der = data.documents.filter((x) => x.dossier_id === d).sort((a, b) => String(a.date_emission).localeCompare(String(b.date_emission))).pop(); if (der) docsGardes.add(der.id); }
     const fils = new Set((data.agent_conversations || []).filter((c) => ids.has(c.dossier_id) || vs.has(c.whatsapp_conversation_id)).map((c) => c.id));
@@ -100,7 +115,12 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     retirer("demandes_site", (d) => ids.has(d.dossier_id) || (ents.has(d.entite_id) && (tels().some((t) => memeTel(t, d.telephone)) || noms.some((n) => simple(n) === simple(d.nom)))));
     retirer("taches", (t) => ids.has(t.dossier_id) || vs.has(t.whatsapp_conversation_id));
     for (const t of ["notifications"]) retirer(t, (l) => [...cs, ...vs, ...ids].some((id) => JSON.stringify(l).includes(id)));
-    retirer("corbeille", (c) => cs.has((c.ligne || {}).client_id) || anciennes.has((c.ligne || {}).client_id));
+    // Un dossier supprimé qui touche à l'argent reste, sans ses textes (corbeille_comptable).
+    const sienne = (c) => cs.has((c.ligne || {}).client_id) || anciennes.has((c.ligne || {}).client_id);
+    const comptable = (c) => ((c.liees || {}).paiements || []).length || ((c.liees || {}).reservations_nets || []).some((n) => Number(n.net_paye) || Number(n.commission_recue) || Number(n.net_prevu) || Number(n.commission_prevue)) || ((c.ligne || {}).accepte_le && ((c.liees || {}).reservations || []).some((r) => Number(r.montant_vente)));
+    const gardesC = (copie.corbeille || []).filter((c) => sienne(c) && comptable(c));
+    for (const c of gardesC) (Object.assign(c.ligne, { notes: null, bandeau: null, champs: {} }), (c.liees = { ...c.liees, taches: [], paiements: (c.liees.paiements || []).map((p) => ({ ...p, note: null })), reservations: (c.liees.reservations || []).map((r) => ({ ...r, lieu_pickup: "", notes: "", champs: {}, details: {} })) }));
+    retirer("corbeille", (c) => sienne(c) && !comptable(c));
     retirer("corbeille_documents", (c) => ids.has((c.ligne || {}).dossier_id));
     retirer("whatsapp_conversations", (c) => vs.has(c.id));
     for (const c of copie.whatsapp_conversations || []) if (cs.has(c.client_id)) c.client_id = (copie.clients.find((x) => gardes.has(x.id) && x.entite_id === c.entite_id && memeTel(x.telephone, c.telephone)) || {}).id || null;
@@ -118,50 +138,62 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     // Les textes des autres et le journal : le nom et les coordonnées partent, la ligne reste.
     const motifs = [...noms.map(motifNom), ...fichesNoms.filter((c) => noms.includes(nomDe(c))).map((c) => motifNom(`${c.nom} ${c.prenom}`)), ...mails.map(echappe), ...tels().map((t) => (chiffres(t).slice(-9).split("").join("[\\s().\\/-]{0,3}"))).map((t) => `(?:\\+|00)?[\\d\\s().-]{0,6}${t}`)];
     const motif = motifs.length ? new RegExp(motifs.join("|"), "giu") : null;
-    const mot = (data.organisations.find((o) => o.id === org) || {}).langue === "fr" ? "[effacé]" : "[erased]";
+    const mot = langue() !== "en" ? "[effacé]" : "[erased]";
     const FIGEES = new Set(["clients", "organisations", "entites", "profils", "partenaires", "membres", "roles", "effacements", "journal", "paie_employes", "paie_fiches", "banque_mouvements"]);
     // Les accents d'un texte partent avec le nom, jamais ceux du reste de la phrase : on cherche sur une copie décomposée, on rend le texte recomposé.
     const changer = (t) => t.normalize("NFD").replace(motif, mot).normalize("NFC");
     const textes = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textes) : []);
-    const trouver = (re) => { const liste = []; let n = 0; for (const [t, v] of listes()) { if (FIGEES.has(t) || /^(corbeille|notifications)/.test(t)) continue; for (const l of copie[t] || v) { if (!(aOrg(l, org, ents, new Set(toutesConvs.map((c) => c.id)), new Set()))) continue; const x = textes(l).find((y) => y.normalize("NFD").search(re) >= 0); if (x) { n++; if (liste.length < 20) liste.push({ table: t, ref: t === "dossiers" ? l.ref : (data.dossiers.find((d) => d.id === l.dossier_id) || {}).ref, extrait: x.replace(/\s+/g, " ").slice(0, 120) }); } } } return { n, extraits: liste }; };
+    const trouver = (re) => { const liste = []; let n = 0; for (const [t, v] of listes()) { if (FIGEES.has(t) || /^(corbeille|notifications)/.test(t)) continue; for (const l of copie[t] || v) { if (!(aOrg(l, org, ents, new Set(toutesConvs.map((c) => c.id)), new Set()))) continue; const x = textes(l).find((y) => y.normalize("NFD").search(re) >= 0); if (x) { n++; if (liste.length < 100) liste.push({ cle: clef1(t, l), table: t, voyage: voyage(t, l), ref: t === "dossiers" ? l.ref : (data.dossiers.find((d) => d.id === l.dossier_id) || {}).ref, extrait: x.replace(/\s+/g, " ").slice(0, 120) }); } } } return { n, extraits: liste }; };
     const extraits = [];
+    const enVoyage = new Set(data.dossiers.filter((d) => ents.has(d.entite_id) && !ids.has(d.id) && !d.annule && !d.sans_suite_le && (fin(d) || "") >= ajd).map((d) => d.id));
+    const clef1 = (t, l) => `${t}:${l.id}`, voyage = (t, l) => enVoyage.has(t === "dossiers" ? l.id : l.dossier_id), tenues = new Set(choix.garder || []), cochees = new Set(choix.retirer || []);
     const nettoyer = (v) => (typeof v === "string" ? (v.normalize("NFD").search(motif) >= 0 ? changer(v) : v) : Array.isArray(v) ? v.map(nettoyer) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, nettoyer(x)])) : v);
     if (motif) for (const [t, v] of listes()) {
       if (FIGEES.has(t)) continue;
       copie[t] = copie[t].map((l) => {
         if (t === "documents" && (l.type !== "devis" || (l.contenu || {}).client_fige)) return l;
         const x = textes(l).find((y) => y.normalize("NFD").search(motif) >= 0);
-        if (!x) return l;
-        if (extraits.length < 20) extraits.push({ table: t, ref: t === "dossiers" ? l.ref : (data.dossiers.find((d) => d.id === l.dossier_id) || {}).ref, extrait: x.replace(/\s+/g, " ").slice(0, 120) });
+        if (!x || voyage(t, l) || tenues.has(clef1(t, l))) return l;
+        if (extraits.length < 20) extraits.push({ cle: clef1(t, l), table: t, ref: t === "dossiers" ? l.ref : (data.dossiers.find((d) => d.id === l.dossier_id) || {}).ref, extrait: x.replace(/\s+/g, " ").slice(0, 120) });
         remplace[t] = (remplace[t] || 0) + 1;
         return nettoyer(l);
       });
       void v;
     }
     for (const l of copie.journal) if ([...cs, ...anciennes, ...vs, ...ids, ...rs].includes(l.cible)) { (remplace.journal = (remplace.journal || 0) + 1), (l.libelle = l.table_name === "dossiers" ? l.libelle : mot), (l.details = Object.fromEntries(Object.keys(l.details || {}).map((k) => [k, "modifié"]))); } else if (motif && textes(l).some((y) => y.normalize("NFD").search(motif) >= 0)) (remplace.journal = (remplace.journal || 0) + 1), Object.assign(l, nettoyer(l));
-    const vide = (data.organisations.find((o) => o.id === org) || {}).langue === "fr" ? "Personne effacée" : "Erased person";
-    for (const c of copie.clients) if (cs.has(c.id) && copie.dossiers.some((d) => d.client_id === c.id)) (remplace.clients = (remplace.clients || 0) + 1), Object.assign(c, { civilite: null, prenom: null, nom: `${vide} ${c.id.slice(0, 8)}`, adresse: null, telephone: null, email: null, notes: null, champs: {} });
-    retirer("clients", (c) => cs.has(c.id) && !copie.dossiers.some((d) => d.client_id === c.id));
+    const vide = langue() !== "en" ? "Personne effacée" : "Erased person";
+    for (const c of copie.clients) if (cs.has(c.id) && (copie.dossiers.some((d) => d.client_id === c.id) || gardesC.some((k) => k.ligne.client_id === c.id))) (remplace.clients = (remplace.clients || 0) + 1), Object.assign(c, { civilite: null, prenom: null, nom: `${vide} ${c.id.slice(0, 8)}`, adresse: null, telephone: null, email: null, notes: null, champs: {} });
+    retirer("clients", (c) => cs.has(c.id) && !copie.dossiers.some((d) => d.client_id === c.id) && !gardesC.some((k) => k.ligne.client_id === c.id));
     const garde = [];
     if (gardesD.size) garde.push({ quoi: "dossiers", n: gardesD.size, raison: "comptabilite" }, { quoi: "documents", n: docsGardes.size, raison: "facture" });
+    if (gardesC.length) garde.push({ quoi: "corbeille", n: gardesC.length, raison: "comptabilite" });
     const payes = copie.paiements.filter((p) => gardesD.has(p.dossier_id)).length;
     if (payes) garde.push({ quoi: "paiements", n: payes, raison: "comptabilite" });
     const famille = [...new Set([...fichesNoms.map((c) => c.nom), ...noms.filter((n) => oui.includes(n)).map((n) => n.split(/\s+/).pop())])].filter((n) => n && n.length >= 3);
-    const a_relire = famille.length ? trouver(new RegExp(famille.map(motifNom).join("|"), "iu")) : { n: 0, extraits: [] };
+    const reMots = famille.length ? new RegExp(famille.map(motifNom).join("|"), "giu") : null, reColle = fichesNoms.length ? new RegExp(fichesNoms.map((c) => `(?:${motifNom(c.prenom + c.nom)}|${motifNom(c.nom + c.prenom)})`).join("|"), "giu") : null;
+    const citees = motif ? trouver(motif).extraits.map((m) => ({ ...m, avis: m.voyage ? "voyage" : "sur" })) : [];
+    const collees = reColle ? trouver(reColle).extraits.map((m) => ({ ...m, avis: "proche" })) : [];
+    const mentions = [...citees, ...collees, ...(reMots ? trouver(reMots).extraits.map((m) => ({ ...m, avis: "nom_seul" })) : [])].filter((m, i, l) => l.findIndex((x) => x.cle === m.cle) === i).map(({ voyage: _, ...m }) => m);
+    const mentions_n = Object.fromEntries(["sur", "voyage", "proche", "nom_seul"].map((a) => [a, mentions.filter((m) => m.avis === a).length]));
+    const clefs = new Set(mentions.filter((m) => cochees.has(m.cle)).map((m) => m.cle));
+    const tous = [motif, reColle, reMots, ...fichesNoms.map((c) => new RegExp(motifNom(c.prenom), "giu"))].filter(Boolean);
+    const vider = (v) => (typeof v === "string" ? tous.reduce((t, re) => (t.normalize("NFD").search(re) >= 0 ? t.normalize("NFD").replace(re, mot).normalize("NFC") : t), v) : Array.isArray(v) ? v.map(vider) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, vider(x)])) : v);
+    for (const t of new Set([...clefs].map((k) => k.split(":")[0]))) copie[t] = copie[t].map((l) => (clefs.has(clef1(t, l)) ? vider(l) : l));
+    const decisions = { retirees: clefs.size, gardees: mentions.length - clefs.size, laisses: {} };
     const candidats = attente.map((nom) => ({ nom, ...trouver(new RegExp(motifNom(nom), "iu")) }));
-    if (s && !Object.keys(efface).length && !Object.keys(remplace).length && !a_relire.n) return { refus: "aucune_trace" };
+    if (s && !Object.keys(efface).length && !Object.keys(remplace).length && !mentions.length) return { refus: "aucune_trace" };
     const renommer = (o) => Object.fromEntries(Object.entries(o).map(([k, n]) => [{ pieces: "pieces_jointes", corbeille_documents: "documents_historique" }[k] || k, n]));
     const bilan = {
       nom: nomDe(data.clients.find((c) => cs.has(c.id)) || s || {}) || (toutesConvs.find((c) => vs.has(c.id)) || {}).nom || tels()[0] || "", entreprises: [...new Set([...data.clients.filter((c) => cs.has(c.id)), ...dossiers].map((x) => (data.entites.find((e) => e.id === x.entite_id) || {}).nom))].filter(Boolean),
-      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, ecartes, extraits, a_relire, candidats, anciennes: anciennes.size, cherches: [...new Set([...noms, ...mails, ...tels()])], conversations_gardees: 0,
+      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, ecartes, extraits, argent, orphelins: 0, mentions, mentions_n, candidats, anciennes: anciennes.size, cherches: [...new Set([...noms, ...mails, ...tels()])], conversations_gardees: 0,
     };
     const clef = JSON.stringify(bilan);
-    if (essai) return { ...bilan, essai: true, jeton: clef };
+    if (essai) return { ...bilan, decisions, essai: true, jeton: clef };
     if (jeton !== clef) return { refus: "perime" };
     faire.valider();
-    const recu = { id: uid(), organisation_id: org, genre: "personne", fait_le: maintenant(), fait_par: utilisateur().user_id, perimetre: { efface: bilan.efface, remplace: bilan.remplace, fichiers } };
+    const recu = { id: uid(), organisation_id: org, genre: "personne", fait_le: maintenant(), fait_par: utilisateur().user_id, perimetre: { efface: bilan.efface, remplace: bilan.remplace, fichiers, ...decisions } };
     data.effacements.unshift(recu);
-    return { ...bilan, nom: undefined, essai: false, recu: recu.id, fait_le: recu.fait_le };
+    return { ...bilan, decisions, nom: undefined, essai: false, recu: recu.id, fait_le: recu.fait_le };
   }
 
   const comptes = () => {
@@ -174,7 +206,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
       demandes_site: n(data.demandes_site, (x) => ents.has(x.entite_id) && !x.dossier_id && x.statut !== "confirmee" && x.created_at < limite("demandes_site")),
       documents_historique: 0, whatsapp_evenements: 0,
       whatsapp_medias: n(data.whatsapp_messages, (x) => (data.whatsapp_conversations || []).some((c) => c.id === x.conversation_id && c.organisation_id === org) && x.envoye_le < limite("whatsapp_medias") && (x.medias || []).some((m) => m.statut === "copie")),
-      corbeille: n(data.corbeille, (x) => ents.has(x.entite_id) && !((x.liees || {}).paiements || []).length && x.supprime_le < limite("corbeille")),
+      corbeille: n(data.corbeille, (x) => ents.has(x.entite_id) && !((x.liees || {}).paiements || []).length && !((x.liees || {}).reservations_nets || []).length && x.supprime_le < limite("corbeille")),
       notifications: n(data.notifications, (x) => x.organisation_id === org && x.cree_le < limite("notifications")),
     };
   };
@@ -254,11 +286,12 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
       if (!f) return { refus: "sans_demande" };
       const lignes = lignesOrg(org);
       const efface = Object.fromEntries(Object.entries(lignes).map(([t, l]) => [t, l.length]));
+      const depuis = f.exporte_le ? (lignes.journal || []).filter((j) => j.created_at > f.exporte_le).length : 0;
       const clef = JSON.stringify(efface), possible = f.effacable_le <= maintenant();
-      if (essai) return { essai: true, jeton: clef, nom: o.nom, effacable_le: f.effacable_le, possible, exporte_le: f.exporte_le, exporte_manquants: (data.fermetures[org] || {}).exporte_manquants || 0, archives_gardees: 0, encaissements_gardes: 0, efface, fichiers: (data.pieces || []).filter((p) => entites(org).has(p.entite_id)).length };
+      if (essai) return { essai: true, jeton: clef, nom: o.nom, effacable_le: f.effacable_le, possible, exporte_le: f.exporte_le, exporte_manquants: (data.fermetures[org] || {}).exporte_manquants || 0, travail_depuis: depuis, archives_gardees: 0, encaissements_gardes: 0, efface, fichiers: (data.pieces || []).filter((p) => entites(org).has(p.entite_id)).length };
       if (!possible) return { refus: "delai", effacable_le: f.effacable_le };
       if (simple(nom) !== simple(o.nom)) return { refus: "nom" };
-      if (!f.exporte_le && !sansExport) return { refus: "sans_export" };
+      if ((!f.exporte_le || depuis) && !sansExport) return { refus: f.exporte_le ? "export_perime" : "sans_export" };
       if (jeton !== clef) return { refus: "perime" };
       for (const [t, l] of Object.entries(lignes)) { const s = new Set(l); data[t] = data[t].filter((x) => !s.has(x)); }
       const recu = uid();

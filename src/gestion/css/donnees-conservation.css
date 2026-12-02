@@ -31,3 +31,6 @@
 .dc-details { margin: .5rem 0 0; }
 .dc-details > summary { cursor: pointer; padding: .6rem 0; min-height: 2.75rem; }
 .dc-candidat { margin: .5rem 0 1rem; }
+.dc-mentions > .case { display: flex; align-items: flex-start; gap: .6rem; padding: .45rem 0; min-height: 2.75rem; font-size: var(--texte-s); font-weight: 400; }
+.dc-mentions > .case span { overflow-wrap: anywhere; min-width: 0; }
+.dc-mentions > .case input { flex: none; }
