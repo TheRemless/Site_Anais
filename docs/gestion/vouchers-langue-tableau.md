@@ -6,7 +6,7 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 
 | Clé | English | Français |
 |---|---|---|
-| titre_billet | Boat Ticket Voucher | Billet de bateau |
+| titre_billet | Boat Ticket Voucher | Voucher de traversée en bateau |
 | titre_bateau | Boat Tour Voucher | Voucher d'excursion en bateau |
 | titre_transfert | Transfer Voucher | Voucher de transfert |
 | titre_activite | Activity & Tour Voucher | Voucher d'activité ou d'excursion |
@@ -185,11 +185,11 @@ Une ligne par texte imprimé. La colonne anglaise est le texte d’avant le lot 
 
 | Clé | English | Français |
 |---|---|---|
-| b_lieu |  |  |
 | msg_pickup_heure | Your pickup will be {heure}. | Votre prise en charge est prévue {heure}. |
 | msg_pickup_lieu | Pickup location: {lieu}. | Lieu de rendez-vous : {lieu}. |
 | msg_a_heure | at {heure} | à {heure} |
 | a_heure_environ | at |  |
+| lieu_pickup_location | Pickup Location | Lieu de prise du véhicule |
 | msg_deja_paye | Your transfer is already paid. | Votre transfert est déjà payé. |
 | msg_reste | The remaining {montant} will be collected in cash directly by the driver. | Il reste {montant} à régler en espèces, directement auprès du chauffeur. |
 | msg_jour_billet | trip | traversée |
