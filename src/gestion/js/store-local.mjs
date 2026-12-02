@@ -74,7 +74,7 @@ const { donneesDemo, repriseZwald } = AGENCE ? { donneesDemo: null, repriseZwald
 // Tables dont chaque modification pose une nouvelle version (comme le déclencheur tenir_a_jour de la base).
 const VERSIONNEES = ["clients", "documents", "reservations", "partenaires", "prestations", "dossiers", "paiements", "taches", "demandes_site", "bandeaux_site", "whatsapp_conversations"];
 // Boîte WhatsApp (migrations 58 et 59) : la démo des prospects n'en a pas, comme une agence qui n'a pas relié son numéro.
-const TABLES_WHATSAPP_DEMO = ["whatsapp_conversations", "whatsapp_messages", "whatsapp_propositions", "whatsapp_reglages", "whatsapp_compte_entites"];
+const TABLES_WHATSAPP_DEMO = ["whatsapp_conversations", "whatsapp_messages", "whatsapp_propositions", "whatsapp_reglages", "whatsapp_compte_entites", "whatsapp_comptes"];
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const PARTENAIRES_PUBLIC = ["partenaires", "prestations", "trajets"];
 const PARTENAIRES_NETS = ["partenaires_prives", "prestations_nets", "trajets_nets", "reservations_nets"];
@@ -2064,6 +2064,7 @@ export function creer() {
       out.whatsapp_propositions = data.whatsapp_propositions.filter((p) => convs.has(p.conversation_id));
       out.whatsapp_reglages = avecWhatsApp ? data.whatsapp_reglages.filter((r) => r.organisation_id === monOrg() && litWhatsApp(null)) : [];
       // Entreprises du numéro (lot L10) : celles de l'organisation, comme la base (whatsapp_compte_visible).
+      out.whatsapp_comptes = avecWhatsApp && litWhatsApp(null) ? data.whatsapp_comptes.filter((c) => c.organisation_id === monOrg()) : [];
       out.whatsapp_compte_entites = avecWhatsApp && litWhatsApp(null) ? data.whatsapp_compte_entites.filter((l) => (data.entites.find((e) => e.id === l.entite_id) || {}).organisation_id === monOrg()) : [];
       out.whatsapp_disponible = avecWhatsApp;
       out.whatsapp_droits_en_base = true;

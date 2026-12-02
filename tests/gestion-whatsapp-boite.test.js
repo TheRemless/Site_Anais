@@ -636,7 +636,7 @@ test("temps réel : canal Supabase qui se répare (retrait, jeton rafraîchi, r�
   assert.equal(retires[retires.length - 1], canaux[2]);
   lus.length = 0;
   const w = await store.chargerWhatsApp();
-  assert.deepEqual([...new Set(lus)].sort(), ["whatsapp_compte_entites", "whatsapp_conversations", "whatsapp_propositions", "whatsapp_reglages"], "relecture ciblée : ni dossiers ni clients (lot L10 : plus les entreprises du numéro)");
+  assert.deepEqual([...new Set(lus)].sort(), ["whatsapp_compte_entites", "whatsapp_comptes", "whatsapp_conversations", "whatsapp_propositions", "whatsapp_reglages"], "relecture ciblée : ni dossiers ni clients (lot L10 : plus les entreprises du numéro)");
   assert.equal(w.whatsapp_disponible, true);
 });
 

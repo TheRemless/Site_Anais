@@ -48,12 +48,6 @@
   "src/gestion/js/views/temps-trajets.mjs": {
    "Lanta": 1
   },
-  "src/gestion/js/views/whatsapp-reglages.mjs": {
-   "Nani": 2,
-   "VIP Taxi": 1,
-   "Lanta": 1,
-   "Thaïlande": 1
-  },
   "src/gestion/js/views/whatsapp.mjs": {
    "Nani": 1
   },
@@ -464,9 +458,6 @@
   },
   "src/gestion/js/views/taxi-hier.mjs": {
    "THB": 1
-  },
-  "src/gestion/js/views/whatsapp-reglages.mjs": {
-   "Asia/Bangkok": 1
   },
   "src/gestion/js/views/whatsapp.mjs": {
    "Asia/Bangkok": 1
