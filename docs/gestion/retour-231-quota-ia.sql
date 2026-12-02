@@ -3,6 +3,10 @@
 -- avec une session comme avant ; les tables du quota, leur journal et les réservations sont supprimés. assistant_budget n'a jamais cessé
 -- d'être tenu à jour : le plafond réglé entre-temps pour l'organisation éditrice y est. Les quotas des autres organisations sont perdus
 -- (l'IA de ces organisations reste alors gardée par le seul plafond commun, comme avant). Rejouable.
+-- Un droit reste, exprès (R399-13) : « grant execute on assistant_cout_depuis(timestamptz) to service_role », posé par la 231. Sur Supabase,
+-- la clé de service a ce droit par défaut sur toute fonction créée par le propriétaire du schéma (commentaire de la migration 52) : la base
+-- d'avant l'avait déjà et les fonctions d'avant en ont besoin. Le révoquer ici couperait leur plafond. Seule une base de contrôle (PGlite,
+-- Postgres jetable, sans droits par défaut) montre cette différence.
 begin;
 
 drop trigger if exists quota_ia_journal_arrive on assistant_journal;
