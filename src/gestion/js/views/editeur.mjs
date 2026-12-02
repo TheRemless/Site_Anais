@@ -134,10 +134,19 @@ function editeurVue(id) {
     clearTimeout(minuteur);
     await ecrire();
   };
-  window.addEventListener("hashchange", () => minuteur && (clearTimeout(minuteur), ecrire()), { once: true });
-  window.addEventListener("beforeunload", (e) => {
+  const prevenir = (e) => {
     if (minuteur || enVol || nonEnregistre) e.preventDefault();
-  });
+  };
+  window.addEventListener("beforeunload", prevenir);
+  window.addEventListener(
+    "hashchange",
+    async () => {
+      if (minuteur) (clearTimeout(minuteur), await ecrire());
+      // Document quitté et tout enregistré : plus rien à protéger, l'écran peut quitter la mémoire. Sinon l'avertissement reste, comme avant.
+      if (!location.hash.includes(id) && !minuteur && !enVol && !nonEnregistre) window.removeEventListener("beforeunload", prevenir);
+    },
+    { once: true }
+  );
 
   // ---- Versions précédentes du document ------------------------------------------------------------------
   const dateHeure = (iso) => new Date(iso).toLocaleString(localeActive(), { dateStyle: "medium", timeStyle: "short" });

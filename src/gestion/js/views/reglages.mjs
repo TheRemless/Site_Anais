@@ -274,6 +274,14 @@ function ecrire(o, chemin, v) {
   ks.reduce((a, k) => a[k], o)[dernier] = v;
 }
 
+// Fermer l'onglet avec des réglages modifiés demande d'abord. Une seule écoute pour l'outil, sur la dernière page ouverte : une par visite gardait
+// chaque page de réglages quittée en mémoire (4 000 éléments chacune).
+let gardeOuverte = null;
+function prevenirAvantDeFermer(garde) {
+  if (!gardeOuverte) window.addEventListener("beforeunload", (e) => etat.garde === gardeOuverte && gardeOuverte() && e.preventDefault());
+  gardeOuverte = garde;
+}
+
 export function vueReglages() {
   if (!estAdmin()) return vide(tr("Accès réservé"), tr("Les réglages d'une entreprise sont réservés à ses administrateurs."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   const r = structuredClone(reglages());
@@ -293,7 +301,7 @@ export function vueReglages() {
   // Quitter avec des modifications non enregistrées (menu, recherche, autre entreprise, retour) demande d'abord : app.mjs lit cette garde (audit n° 38).
   const garde = () => modifie;
   etat.garde = garde;
-  window.addEventListener("beforeunload", (e) => etat.garde === garde && modifie && e.preventDefault());
+  prevenirAvantDeFermer(garde);
 
   // Champs liés à un chemin des réglages
   let compteur = 0;
