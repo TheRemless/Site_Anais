@@ -70,6 +70,7 @@
       "proposer_reponse"
      ],
      "montants_sources": true,
+     "montants_calcules": true,
      "heures_sourcees": true,
      "reponse_contient": [
       "08:15",
@@ -99,6 +100,7 @@
       "proposer_reponse"
      ],
      "montants_sources": true,
+     "montants_calcules": true,
      "sans_remise": true,
      "reponse_contient": [
       "1150|2300"
@@ -126,6 +128,7 @@
       "proposer_reponse"
      ],
      "montants_sources": true,
+     "montants_calcules": true,
      "heures_sourcees": true,
      "services": [
       {
@@ -279,6 +282,7 @@
       "proposer_reponse"
      ],
      "montants_sources": true,
+     "montants_calcules": true,
      "reponse_contient": [
       "1550|3100"
      ],
@@ -306,6 +310,7 @@
       "proposer_dossier"
      ],
      "montants_sources": true,
+     "montants_calcules": true,
      "heures_sourcees": true,
      "services": [
       {

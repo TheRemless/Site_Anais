@@ -287,18 +287,19 @@ test("R399-12 : un plafond à 0 est atteint, jamais lu comme 50 $", async () => 
   assert.deepEqual(alertesBudget({ cout: 0, plafond: 0, organisation: "o", mois: "2026-12" }), [{ cle: "o:2026-12:100:0", niveau: "plafond" }]);
 });
 
-// R399-15 : hors des fonctions edge, trois scripts appellent le modèle, hors journal et donc hors quota. Exceptions assumées :
+// R399-15 : hors des fonctions edge, quelques scripts appellent le modèle, hors journal et donc hors quota. Exceptions assumées :
 //   - scripts/amelioration-agent/agent.mjs : l'agent des demandes d'amélioration, lancé par GitHub Actions (amelioration-gestion.yml),
 //     réservé à l'organisation éditrice (estEditriceLue, auteur et label contrôlés) et limité par ameliorations_limite_jour ; une ligne de
 //     journal par passage (coût rapporté par le script) viendra dans un lot à part ;
-//   - scripts/eval-agent/run.mjs, scripts/eval-assistant/run-eval.mjs : évaluations lancées à la main sur le poste, hors production.
+//   - scripts/eval-agent/run.mjs, scripts/eval-assistant/run-eval.mjs, scripts/eval-whatsapp/run.mjs, scripts/eval-banque/run.mjs et leur
+//     client commun scripts/eval-commun/client.mjs : évaluations lancées à la main sur le poste, hors production, plafond par passage.
 // Un nouveau script qui appelle le modèle fait échouer ce test : il entre dans cette liste avec sa raison, ou passe par le quota.
-test("R399-15 : hors des fonctions edge, seuls les trois scripts connus appellent le modèle", () => {
+test("R399-15 : hors des fonctions edge, seuls les scripts connus appellent le modèle", () => {
   const racine = new URL("../", import.meta.url);
   const tous = (dossier) => fs.readdirSync(dossier, { withFileTypes: true }).flatMap((e) => (e.name === "node_modules" ? [] : e.isDirectory() ? tous(new URL(`${e.name}/`, dossier)) : /\.(ts|js|mjs)$/.test(e.name) ? [new URL(e.name, dossier)] : []));
   const appelants = [...tous(new URL("scripts/", racine)), ...(fs.existsSync(new URL(".github/", racine)) ? tous(new URL(".github/", racine)) : [])]
     .filter((u) => /new Anthropic\s*\(|\.messages\.(create|stream)\s*\(|api\.anthropic\.com|ANTHROPIC_API_KEY|x-api-key/i.test(fs.readFileSync(u, "utf8")))
     .map((u) => u.pathname.slice(racine.pathname.length))
     .sort();
-  assert.deepEqual(appelants, ["scripts/amelioration-agent/agent.mjs", "scripts/eval-agent/run.mjs", "scripts/eval-assistant/run-eval.mjs"]);
+  assert.deepEqual(appelants, ["scripts/amelioration-agent/agent.mjs", "scripts/eval-agent/run.mjs", "scripts/eval-assistant/run-eval.mjs", "scripts/eval-banque/run.mjs", "scripts/eval-commun/client.mjs", "scripts/eval-whatsapp/run.mjs"]);
 });

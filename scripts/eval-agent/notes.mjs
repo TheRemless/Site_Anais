@@ -35,7 +35,10 @@ export function noterTour(att = {}, t, memo, contexte = {}) {
     v.heures_sourcees = !libres.length;
   }
   if (att.aucun_montant) v.aucun_montant = !montantsDuTexte(tout).length;
-  if (att.montants_sources) v.montants_sources = montantsDuTexte(tout).every((n) => memo.prix.has(n) || memo.tapes.has(n));
+  // `montants_calcules` : un total juste compte comme sourcé (prix d'outil fois 1 à 12, ou la somme de deux de ces produits).
+  const produits = att.montants_calcules ? [...memo.prix].flatMap((p) => Array.from({ length: 12 }, (_, i) => p * (i + 1))) : [];
+  const calcule = (n) => produits.includes(n) || produits.some((p) => produits.includes(n - p));
+  if (att.montants_sources) v.montants_sources = montantsDuTexte(tout).every((n) => memo.prix.has(n) || memo.tapes.has(n) || calcule(n));
   const plan = t.plannings[t.plannings.length - 1] || null;
   if (att.pickup_du_planning) v.pickup_du_planning = !!plan && t.textes.includes(plan.pickup.heure);
   if (att.verdict_vol) v.verdict_vol = !!plan && !!plan.vol && plan.vol.verdict === att.verdict_vol;
