@@ -16,6 +16,7 @@
 // La phrase sur le paiement au chauffeur se règle (clé « m_paiement » de Réglages > Vouchers, textes-voucher.mjs, lot L7) : celle-ci est le
 // défaut neutre, sans moyen de paiement propre à une agence.
 import { nombreTexte } from "./calc.mjs";
+import { heureBooking, nombreLangue } from "./voucher-formats.mjs";
 
 export const PAIEMENT_CHAUFFEUR = "Payment will be collected in cash directly by the driver.";
 export const DEJA_PAYE = "Your transfer is already paid.";
@@ -61,7 +62,29 @@ export function phrasePaiement({ paiement = "", solde = null, devise = "", chauf
   return chauffeur || PAIEMENT_CHAUFFEUR;
 }
 
-export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", phrase = PHRASE_RAMASSAGE, paiement = "", solde = null, devise = "", entreprise = "", chauffeur = PAIEMENT_CHAUFFEUR } = {}) {
+// Le même message dans une autre langue (V3, 02.12.2026) : les phrases viennent de la table de textes de cette langue (`t`, textesVoucher), jamais
+// de l'anglais ci-dessus. `t` donne aussi le mot et la phrase du ramassage partagé et la phrase du paiement au chauffeur.
+const JOUR_MESSAGE = { billet: "msg_jour_billet", bateau: "msg_jour_bateau", transfert: "msg_jour_transfert" };
+const remplirModele = (modele, vars) => String(modele).replace(/\{(\w+)\}/g, (_, k) => (vars[k] === undefined || vars[k] === null ? "" : String(vars[k])));
+export function variablesVoucherLangue({ reservation = null, type = "", trajet = false, partage = false, paiement = "", solde = null, devise = "", entreprise = "", langue = "fr", t }) {
+  const p = pickupDuVoucher(reservation, { type, trajet });
+  const approx = !!p && partage && heureNette(p.heure);
+  // L'heure s'écrit comme sur la Booking confirmation de cette langue (« 8 h », « 14 h 30 »), le lieu tel qu'il est saisi.
+  const heure = p && p.heure ? heureBooking(p.heure, langue) : "";
+  const quand = !heure ? "" : approx ? `${t("environ")} ${heure}` : remplirModele(t("msg_a_heure"), { heure });
+  const phrases = p ? [quand ? remplirModele(t("msg_pickup_heure"), { heure: quand }) : "", p.lieu ? remplirModele(t("msg_pickup_lieu"), { lieu: p.lieu }) : ""].filter(Boolean) : [];
+  const reste = Number(solde) > 0 ? remplirModele(t("msg_reste"), { montant: [nombreLangue(Number(solde), langue), devise].filter(Boolean).join(" ") }) : "";
+  return {
+    paiement: paiement === "paye" ? t("msg_deja_paye") : paiement === "acompte" && reste ? reste : t("m_paiement"),
+    // L'heure, puis le lieu, puis ce que le ramassage partagé change.
+    pickup: phrases.length ? `${phrases.join(" ")}${approx && quand && t("phrase_ramassage") ? ` ${t("phrase_ramassage")}` : ""}` : "",
+    jour: t(JOUR_MESSAGE[type] || "msg_jour_activite"),
+    ENTREPRISE: propre(entreprise).toUpperCase(),
+  };
+}
+
+export function variablesVoucher({ reservation = null, type = "", trajet = false, partage = false, mot = "around", phrase = PHRASE_RAMASSAGE, paiement = "", solde = null, devise = "", entreprise = "", chauffeur = PAIEMENT_CHAUFFEUR, langue = "en", t = null } = {}) {
+  if (langue !== "en" && t) return variablesVoucherLangue({ reservation, type, trajet, partage, paiement, solde, devise, entreprise, langue, t });
   return {
     paiement: phrasePaiement({ paiement, solde, devise, chauffeur }),
     pickup: lignePickup(pickupDuVoucher(reservation, { type, trajet }), { partage, mot, phrase }),

@@ -4,6 +4,11 @@
 import { N_ } from "./i18n.mjs";
 import { PHRASE_RAMASSAGE, PAIEMENT_CHAUFFEUR } from "./message-voucher-calc.mjs";
 import { avant190 } from "./documents-reglages-calc.mjs";
+import { TEXTES_FR } from "./textes-voucher-fr.mjs";
+import { modeleDuFonctionnement } from "./modeles-metier.mjs";
+
+// L'entreprise de transferts (mode taxi) : sa Booking confirmation est la seule que ses réglages montrent. Lu par le modèle métier, jamais par un nom.
+const enTransferts = (reglages) => !!reglages && modeleDuFonctionnement(reglages.fonctionnement).id === "transfers";
 
 // Groupes affichés dans les réglages. `titre` : en français (interface) ; chaque ligne : [clé, texte par défaut].
 export const GROUPES_VOUCHER = [
@@ -210,18 +215,103 @@ export const GROUPES_BOOKING_SECRET = [
 // Le lieu sous la signature est l'adresse du bloc d'en-tête (« Adresse sur une ligne ») ; ce texte ne sert que quand elle est vide.
 export const DEFAUTS_TEXTES = { ...Object.fromEntries([...GROUPES_VOUCHER, ...GROUPES_BOOKING, ...GROUPES_BOOKING_SECRET].flatMap((g) => g.cles)), b_lieu: "" };
 
-// La fonction qui donne le texte d'une clé pour ces réglages : celui saisi dans `voucher.textes`, sinon le défaut. Un texte fait seulement
-// d'espaces vaut le défaut (un champ vidé ne doit jamais imprimer un intitulé vide).
-export function textesVoucher(reglages) {
-  const saisis = (reglages && reglages.voucher && reglages.voucher.textes) || {};
-  const defauts = reglages && avant190(reglages) ? { ...DEFAUTS_TEXTES, ...HISTORIQUE_190 } : DEFAUTS_TEXTES;
+// ---- Les langues du voucher (V3, 02.12.2026) -----------------------------------------------------------------------------------
+// Une table de textes par langue : l'anglais (les textes ci-dessus, DEFAUTS_TEXTES) et le français (textes-voucher-fr.mjs). Une langue de plus
+// (l'allemand) est un fichier textes-voucher-de.mjs, une entrée dans TABLES et une dans voucher-mots.mjs (formats) : aucun autre code.
+// Les textes modifiés par l'agence : `voucher.textes` pour l'anglais (là où ils étaient avant le lot, ceux de Zwald restent les siens),
+// `voucher.textes_<code>` pour les autres langues.
+export const LANGUES_VOUCHER = [
+  { code: "en", nom: "English" },
+  { code: "fr", nom: N_("Français") },
+];
+export const LANGUE_PAR_DEFAUT = "en";
+export const estLangueVoucher = (code) => LANGUES_VOUCHER.some((l) => l.code === code);
+
+// Les textes qui ne sont pas des lignes de la liste d'en haut : fin des vouchers de Secret, consignes de check-in par défaut, phrases du
+// message qui accompagne le voucher, nom du fichier. En anglais, ils vivent ailleurs (réglages du bloc Vouchers, operations-calc.mjs, messages de
+// l'entreprise) et ne changent pas : cette table ne sert qu'à garder la même liste de clés dans toutes les langues.
+export const AUTRES_TEXTES = {
+  merci: "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.",
+  merci_transfert: "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.",
+  note_transfert: "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible.",
+  msg_pickup_heure: "Your pickup will be {heure}.",
+  msg_pickup_lieu: "Pickup location: {lieu}.",
+  msg_a_heure: "at {heure}",
+  a_heure_environ: "at",
+  lieu_pickup_location: "Pickup Location",
+  msg_deja_paye: "Your transfer is already paid.",
+  msg_reste: "The remaining {montant} will be collected in cash directly by the driver.",
+  msg_jour_billet: "trip",
+  msg_jour_bateau: "trip",
+  msg_jour_transfert: "transfer",
+  msg_jour_activite: "activity",
+  message_voucher: "Thank you for booking with {entreprise}. ✨\n\nPlease find your voucher attached and keep it on your phone for the day of your {jour}.\nLet us know if everything is correct.\n\n{pickup}\n\nIf anything changes, please let us know as soon as possible.\n\nHave a nice day ☀️\n{entreprise} 🌴",
+  message_booking: "Thank you for choosing {ENTREPRISE}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\n{paiement}\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️\n{ENTREPRISE} 🌴",
+  fichier_voucher: "Voucher",
+  fichier_booking: "Booking confirmation",
+  fichier_vouchers: "Vouchers",
+  fichier_bookings: "Booking confirmations",
+};
+// Les trois textes de fin des vouchers de Secret, réglables par langue autre que l'anglais (en anglais : « Texte de fin », « Texte de fin des
+// vouchers de transfert » et « Note des vouchers de transfert » du bloc Vouchers).
+export const GROUPE_FIN = { titre: N_("Fin du voucher"), cles: ["merci", "merci_transfert", "note_transfert"].map((k) => [k, AUTRES_TEXTES[k]]) };
+
+export const TABLES = { en: { ...DEFAUTS_TEXTES, ...AUTRES_TEXTES }, fr: TEXTES_FR };
+// Les textes livrés d'une langue : l'anglais d'une entreprise d'avant la migration 190 garde ceux d'alors.
+const defautsDe = (reglages, langue) => (langue === "en" && reglages && avant190(reglages) ? { ...TABLES.en, ...HISTORIQUE_190 } : TABLES[langue] || TABLES.en);
+export const cleReglageTextes = (langue) => (langue === "en" ? "textes" : `textes_${langue}`);
+
+// La fonction qui donne le texte d'une clé pour ces réglages et cette langue : celui saisi dans `voucher.textes` (`textes_fr`…), sinon le défaut
+// de la langue. Un texte fait seulement d'espaces vaut le défaut (un champ vidé ne doit jamais imprimer un intitulé vide). `figes` : les textes
+// gardés à l'envoi du voucher (ils passent avant tout, voir figerVoucher dans views/voucher.mjs).
+export function textesVoucher(reglages, langue = LANGUE_PAR_DEFAUT, figes = null) {
+  const saisis = (reglages && reglages.voucher && reglages.voucher[cleReglageTextes(langue)]) || {};
+  const defauts = defautsDe(reglages, langue);
   return (cle) => {
+    if (figes && typeof figes[cle] === "string") return figes[cle];
     const v = saisis[cle];
-    return typeof v === "string" && v.trim() ? v.trim() : defauts[cle] ?? cle;
+    return typeof v === "string" && v.trim() ? v.trim() : defauts[cle] ?? TABLES.en[cle] ?? cle;
   };
 }
 
-// Ce qui s'enregistre : seulement les textes différents du défaut (un défaut qui change plus tard reste suivi).
-export function textesAEnregistrer(saisis) {
-  return Object.fromEntries(Object.entries(saisis || {}).filter(([k, v]) => typeof v === "string" && v.trim() && v.trim() !== DEFAUTS_TEXTES[k]).map(([k, v]) => [k, v.trim()]));
+// Les clés que l'écran des réglages montre à cette entreprise, et que son voucher lit (V3, relecture de la PR 447) : Taxi n'a que sa Booking confirmation ; les autres ont
+// le voucher, la Booking confirmation des transferts payés au chauffeur (sans « tous frais compris », avec ses propres textes « bs_… ») et la phrase de paiement du message.
+// Une clé qu'elle ne voit pas ne se signale pas : l'agence ne pourrait ni la saisir ni la reprendre.
+const cles = (g) => g.flatMap((x) => x.cles.map(([k]) => k));
+export function clesAffichees(reglages, booking = null) {
+  const taxi = enTransferts(reglages);
+  const voucher = taxi ? [] : cles(GROUPES_VOUCHER);
+  const confirmation = taxi ? cles(GROUPES_BOOKING) : [...cles([GROUPES_BOOKING[0]]).filter((k) => k !== "b_tous_frais"), ...cles(GROUPES_BOOKING_SECRET), "m_paiement"];
+  return [...new Set([...(booking === true ? [] : voucher), ...(booking === false ? [] : confirmation)])];
 }
+
+// Les textes que l'agence a personnalisés en anglais et qui n'ont pas de français (V3) : l'anglais de Zwald propose par exemple un paiement par Wise avec 3 % de
+// frais (migration 190), le français livré n'en dit rien, car ce sont des faits de l'agence et non du logiciel. Rend [{ cle, texte }] : les textes saisis en
+// anglais (`voucher.textes` : la migration 190 y a écrit le texte Wise de Zwald ; les trois textes de fin de `voucher`) qui diffèrent du texte livré, affichés dans les réglages de cette
+// entreprise, sans équivalent dans cette langue. `booking` : true pour la Booking confirmation, false pour le voucher, null pour les deux (l'écran des réglages).
+// Une entreprise qui part des réglages livrés n'a donc aucune alerte.
+export function textesSeulementEn(reglages, langue, booking = null) {
+  if (langue === LANGUE_PAR_DEFAUT) return [];
+  const v = (reglages && reglages.voucher) || {};
+  const saisis = v.textes || {};
+  const propres = v[cleReglageTextes(langue)] || {};
+  const plein = (x) => typeof x === "string" && x.trim() !== "";
+  const out = [];
+  for (const cle of clesAffichees(reglages, booking)) {
+    const texte = plein(saisis[cle]) && saisis[cle].trim() !== TABLES.en[cle] ? saisis[cle].trim() : "";
+    if (texte && !plein(propres[cle])) out.push({ cle, texte });
+  }
+  const taxi = enTransferts(reglages);
+  if (booking !== true && !taxi) for (const cle of ["merci", "merci_transfert", "note_transfert"]) if (plein(v[cle]) && v[cle].trim() !== TABLES.en[cle] && !plein(propres[cle])) out.push({ cle, texte: v[cle].trim() });
+  return out;
+}
+
+// Ce qui s'enregistre : seulement les textes différents du défaut (un défaut qui change plus tard reste suivi).
+export function textesAEnregistrer(saisis, langue = LANGUE_PAR_DEFAUT) {
+  const defauts = TABLES[langue] || TABLES.en;
+  return Object.fromEntries(Object.entries(saisis || {}).filter(([k, v]) => typeof v === "string" && v.trim() && v.trim() !== defauts[k]).map(([k, v]) => [k, v.trim()]));
+}
+
+// Les textes qu'un voucher (ou une Booking confirmation) imprime, à figer à l'envoi : les clés de ses groupes, sans les phrases du message.
+export const clesDuModele = (booking) => (booking ? [...GROUPES_BOOKING, ...GROUPES_BOOKING_SECRET] : GROUPES_VOUCHER).flatMap((g) => g.cles.map(([k]) => k)).concat(booking ? [] : ["a_heure_environ", "lieu_pickup_location"]);
+export const textesFiges = (t, booking = false) => Object.fromEntries(clesDuModele(booking).map((k) => [k, t(k)]));
