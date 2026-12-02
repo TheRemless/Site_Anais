@@ -17,8 +17,16 @@ test("dix cas par usage, câblés sur le vrai code", () => {
   assert.equal(lire("eval-banque/cas.json").cas.length, 10);
   assert.match(jouer("scripts/eval-whatsapp/run.mjs"), /10 cas, score 100\.0 %/);
   assert.match(jouer("scripts/eval-banque/run.mjs"), /100 %, 0 affirmé à tort, 0 écarté/);
+  assert.match(jouer("scripts/eval-agent/run.mjs", "--mode", "oracle", "--dossier", "scripts/eval-agent/fictif"), /10 cas, score moyen 100\.0 %/);
   // Un modèle qui ne fait rien : aucune compétence, la notation mord.
   assert.match(jouer("scripts/eval-agent/run.mjs", "--mode", "vide", "--dossier", "scripts/eval-agent/fictif"), /compétence 0\.0 %/);
+});
+
+test("chaque prestation et chaque trajet inventé a sa propre référence (8 premiers caractères)", () => {
+  for (const f of ["prestations", "trajets"]) {
+    const l = lire(`eval-agent/fictif/catalogue/${f}.json`).map((x) => x.id.slice(0, 8));
+    assert.equal(new Set(l).size, l.length);
+  }
 });
 
 test("une mauvaise décision se voit", () => {

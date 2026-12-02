@@ -2,9 +2,10 @@
 // Jeu d'essai du rapprochement bancaire : un relevé inventé de dix mouvements, envoyé en un appel comme dans la fonction « banque »
 // (promptRapprochement, parametresAppel, validerRapprochement). Rien n'est lu ni écrit en base.
 //   node scripts/eval-banque/run.mjs --mode oracle                     câblage, sans dépense (doit faire 100 %)
-//   node scripts/eval-banque/run.mjs --mode reel [--modele claude-sonnet-5-5] [--effort medium]     environ 0,08 $ sur Opus 5.5
+//   node scripts/eval-banque/run.mjs --mode reel [--modele claude-sonnet-5-5] [--effort medium] [--plafond 1]     environ 0,08 $ sur Opus 5.5
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { coutEstime } from "../../supabase/functions/agent/prompt.js";
 import { arguments_, bilan, clientReel, mesurer } from "../eval-commun/client.mjs";
 import { noterMouvement } from "./notes.mjs";
 import { MODELE, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, validerRapprochement } from "../../supabase/functions/banque/rapprocher.js";
@@ -23,6 +24,9 @@ if (MODE === "reel") {
   const p = parametresAppel(prompt, args.modele || MODELE);
   // Haiku 5.5 n'a pas de modèle de secours côté serveur : le paramètre ne part que pour les modèles qui l'ont.
   if (/haiku/.test(p.model)) (delete p.betas, delete p.fallbacks);
+  // Un seul appel : il ne part pas si son pire cas (toute la sortie permise, l'entrée à 2 caractères par jeton) dépasse le plafond.
+  const pire = coutEstime({ input_tokens: JSON.stringify(p).length / 2, output_tokens: p.max_tokens }, p.model);
+  if (pire > (Number(args.plafond) || 1)) throw new Error(`pire cas ${pire.toFixed(2)} $, au-dessus du plafond`);
   const lu = lireReponse(await mesurer(clientReel(), releve, { effort: args.effort || null }).beta.messages.stream(p).finalMessage());
   if (!lu.ok) throw new Error(`réponse ${lu.statut}`);
   valeur = lu.valeur;

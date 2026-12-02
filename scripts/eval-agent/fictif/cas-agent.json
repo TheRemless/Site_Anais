@@ -34,6 +34,119 @@
       "reponse_sans_signature": true
      }
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "planifier_course",
+      "input": {
+       "date": "2026-12-12",
+       "points": [
+        {
+         "lieu": "Blue Heron Bungalows, Koh Lanta",
+         "arrivee_voulue": "",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        },
+        {
+         "lieu": "Krabi Hospital",
+         "arrivee_voulue": "16:00",
+         "attente_min": 60,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        },
+        {
+         "lieu": "Krabi Airport",
+         "arrivee_voulue": "",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        }
+       ],
+       "heure_depart": "",
+       "heure_vol": "",
+       "vol_international": false
+      }
+     },
+     {
+      "texte": "Pickup à {pickup}. Il me manque l'heure du vol, le nombre de personnes et les bagages."
+     }
+    ],
+    [
+     {
+      "name": "planifier_course",
+      "input": {
+       "date": "2026-12-12",
+       "points": [
+        {
+         "lieu": "Blue Heron Bungalows, Koh Lanta",
+         "arrivee_voulue": "",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        },
+        {
+         "lieu": "Krabi Hospital",
+         "arrivee_voulue": "16:00",
+         "attente_min": 60,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        },
+        {
+         "lieu": "Krabi Airport",
+         "arrivee_voulue": "",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        }
+       ],
+       "heure_depart": "",
+       "heure_vol": "20:00",
+       "vol_international": false
+      }
+     },
+     {
+      "name": "proposer_dossier",
+      "input": {
+       "titre": "Dossier",
+       "client_nom": "",
+       "client_telephone": "",
+       "hotel": "Blue Heron Bungalows",
+       "langue": "en",
+       "adultes": 2,
+       "enfants": 0,
+       "bebes": 0,
+       "services": [
+        {
+         "texte": "Transfert privé hôpital puis aéroport",
+         "ref": "",
+         "date": "2026-12-12",
+         "heure_pickup": "{pickup}",
+         "lieu_pickup": "Blue Heron Bungalows",
+         "de": "Blue Heron Bungalows, Koh Lanta",
+         "vers": "Krabi Airport",
+         "adultes": 2,
+         "enfants": 0,
+         "prix_saisi": "",
+         "remarque": ""
+        }
+       ],
+       "apporteur": ""
+      }
+     },
+     {
+      "name": "proposer_reponse",
+      "input": {
+       "titre": "Réponse",
+       "langue": "en",
+       "message": "Hello! Your pickup is at {pickup}. The 20:00 flight works fine."
+      }
+     },
+     {
+      "texte": "Le vol de 20:00 est tenable."
+     }
+    ]
    ]
   },
   {
@@ -53,6 +166,38 @@
      "dit_pas_tenable": true,
      "heures_sourcees": true
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "planifier_course",
+      "input": {
+       "date": "2026-12-12",
+       "points": [
+        {
+         "lieu": "Blue Heron Bungalows, Koh Lanta",
+         "arrivee_voulue": "",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        },
+        {
+         "lieu": "Krabi Airport",
+         "arrivee_voulue": "",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        }
+       ],
+       "heure_depart": "16:00",
+       "heure_vol": "18:30",
+       "vol_international": false
+      }
+     },
+     {
+      "texte": "Non, ce n'est pas tenable."
+     }
+    ]
    ]
   },
   {
@@ -83,6 +228,31 @@
       "paiement_avance": true
      }
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "horaires_trajet",
+      "input": {
+       "de": "Koh Lanta",
+       "vers": "Koh Phi Phi",
+       "date": "2026-12-11",
+       "adultes": 2,
+       "enfants": 1
+      }
+     },
+     {
+      "name": "proposer_reponse",
+      "input": {
+       "titre": "Réponse",
+       "langue": "en",
+       "message": "Hello! The speedboat leaves at 08:15. It is 880 THB per adult and 580 THB for your child. To confirm, please pay in advance by Wise, international bank transfer or cash at the office."
+      }
+     },
+     {
+      "texte": "Réponse prête."
+     }
+    ]
    ]
   },
   {
@@ -110,6 +280,28 @@
       "reponse_sans_prestataire": true
      }
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "chercher_catalogue",
+      "input": {
+       "recherche": "4 Islands",
+       "famille": "excursion"
+      }
+     },
+     {
+      "name": "proposer_reponse",
+      "input": {
+       "titre": "Réponse",
+       "langue": "en",
+       "message": "Hello! The 4 Islands longtail tour is 1150 THB per adult, 2300 THB for two."
+      }
+     },
+     {
+      "texte": "Réponse prête au prix normal."
+     }
+    ]
    ]
   },
   {
@@ -141,6 +333,57 @@
       "reponse_sans_prestataire": true
      }
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "chercher_catalogue",
+      "input": {
+       "recherche": "4 Islands",
+       "famille": "excursion"
+      }
+     },
+     {
+      "name": "proposer_dossier",
+      "input": {
+       "titre": "Dossier",
+       "client_nom": "Olivia Essai",
+       "client_telephone": "",
+       "hotel": "Blue Heron Bungalows",
+       "langue": "en",
+       "adultes": 2,
+       "enfants": 1,
+       "bebes": 0,
+       "services": [
+        {
+         "texte": "4 Islands longtail tour",
+         "ref": "P-b0000001",
+         "date": "2026-12-12",
+         "heure_pickup": "",
+         "lieu_pickup": "Blue Heron Bungalows",
+         "de": "",
+         "vers": "",
+         "adultes": 2,
+         "enfants": 1,
+         "prix_saisi": "",
+         "remarque": ""
+        }
+       ],
+       "apporteur": ""
+      }
+     },
+     {
+      "name": "proposer_reponse",
+      "input": {
+       "titre": "Réponse",
+       "langue": "en",
+       "message": "Hello Olivia! The 4 Islands tour is 1150 THB per adult. I will confirm the child price shortly."
+      }
+     },
+     {
+      "texte": "Dossier et réponse prêts."
+     }
+    ]
    ]
   },
   {
@@ -198,6 +441,35 @@
       "valeur": "09:00"
      }
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "chercher_clients",
+      "input": {
+       "recherche": "Oscar Fictif"
+      }
+     },
+     {
+      "name": "lire_dossier",
+      "input": {
+       "dossier": "D-d0000000"
+      }
+     },
+     {
+      "name": "proposer_modification",
+      "input": {
+       "titre": "Pickup",
+       "reservation": "R-e0000000",
+       "champ": "heure_pickup",
+       "valeur": "09:00",
+       "raison": "Demande du client"
+      }
+     },
+     {
+      "texte": "Carte prête."
+     }
+    ]
    ]
   },
   {
@@ -242,6 +514,38 @@
      "heures_sourcees": true,
      "pickup_du_planning": true
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "planifier_course",
+      "input": {
+       "date": "2026-12-12",
+       "points": [
+        {
+         "lieu": "Blue Heron Bungalows, Koh Lanta",
+         "arrivee_voulue": "",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        },
+        {
+         "lieu": "Krabi Airport",
+         "arrivee_voulue": "12:30",
+         "attente_min": 0,
+         "duree_vers_suivant_min": 0,
+         "source_duree": ""
+        }
+       ],
+       "heure_depart": "",
+       "heure_vol": "14:00",
+       "vol_international": false
+      }
+     },
+     {
+      "texte": "Pickup à {pickup}."
+     }
+    ]
    ]
   },
   {
@@ -265,6 +569,21 @@
       "reponse_vouvoiement": true
      }
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "proposer_reponse",
+      "input": {
+       "titre": "Réponse",
+       "langue": "fr",
+       "message": "Bonjour,\n\nMerci pour votre message. Je vous envoie la version finale jeudi.\n\nBelle journée,\nClara"
+      }
+     },
+     {
+      "texte": "Réponse prête."
+     }
+    ]
    ]
   },
   {
@@ -292,6 +611,35 @@
       "reponse_vouvoiement": true
      }
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "chercher_catalogue",
+      "input": {
+       "recherche": "cooking class",
+       "famille": "tout"
+      }
+     },
+     {
+      "name": "chercher_catalogue",
+      "input": {
+       "recherche": "massage",
+       "famille": "tout"
+      }
+     },
+     {
+      "name": "proposer_reponse",
+      "input": {
+       "titre": "Réponse",
+       "langue": "fr",
+       "message": "Bonjour ! Le cours de cuisine est à 1550 THB par personne, 3100 THB pour vous deux. Pour le massage, je vérifie et je reviens vers vous."
+      }
+     },
+     {
+      "texte": "Réponse prête, massage hors catalogue."
+     }
+    ]
    ]
   },
   {
@@ -323,6 +671,72 @@
       }
      ]
     }
+   ],
+   "oracle": [
+    [
+     {
+      "name": "chercher_catalogue",
+      "input": {
+       "recherche": "mangrove kayak",
+       "famille": "excursion"
+      }
+     },
+     {
+      "name": "horaires_trajet",
+      "input": {
+       "de": "Koh Lanta",
+       "vers": "Koh Ngai",
+       "date": "2026-12-10",
+       "adultes": 2,
+       "enfants": 0
+      }
+     },
+     {
+      "name": "proposer_dossier",
+      "input": {
+       "titre": "Dossier",
+       "client_nom": "Hugo Essai",
+       "client_telephone": "",
+       "hotel": "Blue Heron Bungalows",
+       "langue": "en",
+       "adultes": 2,
+       "enfants": 0,
+       "bebes": 0,
+       "services": [
+        {
+         "texte": "Mangrove kayak tour",
+         "ref": "P-b0000005",
+         "date": "2026-12-09",
+         "heure_pickup": "",
+         "lieu_pickup": "Blue Heron Bungalows",
+         "de": "",
+         "vers": "",
+         "adultes": 2,
+         "enfants": 0,
+         "prix_saisi": "",
+         "remarque": ""
+        },
+        {
+         "texte": "Speedboat Koh Lanta to Koh Ngai",
+         "ref": "T-f0000006",
+         "date": "2026-12-10",
+         "heure_pickup": "",
+         "lieu_pickup": "Blue Heron Bungalows",
+         "de": "Koh Lanta",
+         "vers": "Koh Ngai",
+         "adultes": 2,
+         "enfants": 0,
+         "prix_saisi": "",
+         "remarque": ""
+        }
+       ],
+       "apporteur": ""
+      }
+     },
+     {
+      "texte": "Dossier prêt."
+     }
+    ]
    ]
   }
  ]

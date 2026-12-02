@@ -1,8 +1,8 @@
 [
  {
-  "id": "b0000000-0000-4000-8000-000000000001",
+  "id": "b0000001-0000-4000-8000-000000000001",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "4 Islands longtail tour",
   "libelle": "4 îles en longtail, adulte",
@@ -18,9 +18,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000002",
+  "id": "b0000002-0000-4000-8000-000000000002",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "4 Islands longtail tour",
   "libelle": "4 îles en longtail, enfant 4 à 10 ans",
@@ -36,9 +36,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000003",
+  "id": "b0000003-0000-4000-8000-000000000003",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Turtle Island speedboat tour",
   "libelle": "Île de la Tortue en speedboat, adulte",
@@ -54,9 +54,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000004",
+  "id": "b0000004-0000-4000-8000-000000000004",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Turtle Island speedboat tour",
   "libelle": "Île de la Tortue en speedboat, enfant 4 à 10 ans",
@@ -72,9 +72,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000005",
+  "id": "b0000005-0000-4000-8000-000000000005",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Mangrove kayak tour",
   "libelle": "Mangrove en kayak, adulte",
@@ -90,9 +90,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000006",
+  "id": "b0000006-0000-4000-8000-000000000006",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Mangrove kayak tour",
   "libelle": "Mangrove en kayak, enfant 4 à 10 ans",
@@ -108,9 +108,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000007",
+  "id": "b0000007-0000-4000-8000-000000000007",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Bat Cave and beach tour",
   "libelle": "Grotte aux Chauves-souris et plage, adulte",
@@ -126,9 +126,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000008",
+  "id": "b0000008-0000-4000-8000-000000000008",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Bat Cave and beach tour",
   "libelle": "Grotte aux Chauves-souris et plage, enfant 4 à 10 ans",
@@ -144,9 +144,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000009",
+  "id": "b0000009-0000-4000-8000-000000000009",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Sunset plankton tour",
   "libelle": "Coucher de soleil plancton, adulte",
@@ -162,9 +162,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-00000000000a",
+  "id": "b000000a-0000-4000-8000-00000000000a",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000001",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
   "famille": "excursion",
   "groupe": "Sunset plankton tour",
   "libelle": "Coucher de soleil plancton, enfant 4 à 10 ans",
@@ -180,9 +180,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-00000000000b",
+  "id": "b000000b-0000-4000-8000-00000000000b",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000002-0000-4000-8000-000000000002",
   "famille": "excursion",
   "groupe": "Private longtail",
   "libelle": "Longtail privé demi-journée, 1 à 6 personnes",
@@ -197,9 +197,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-00000000000c",
+  "id": "b000000c-0000-4000-8000-00000000000c",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000002-0000-4000-8000-000000000002",
   "famille": "excursion",
   "groupe": "Private longtail",
   "libelle": "Longtail privé journée, 1 à 6 personnes",
@@ -214,9 +214,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-00000000000d",
+  "id": "b000000d-0000-4000-8000-00000000000d",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000003-0000-4000-8000-000000000003",
   "famille": "activite",
   "groupe": "Cooking class",
   "libelle": "Cours de cuisine, par personne",
@@ -232,9 +232,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-00000000000e",
+  "id": "b000000e-0000-4000-8000-00000000000e",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000003-0000-4000-8000-000000000003",
   "famille": "activite",
   "groupe": "Elephant visit",
   "libelle": "Visite éthique des éléphants, adulte",
@@ -249,9 +249,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-00000000000f",
+  "id": "b000000f-0000-4000-8000-00000000000f",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000003-0000-4000-8000-000000000003",
   "famille": "activite",
   "groupe": "Elephant visit",
   "libelle": "Visite éthique des éléphants, enfant",
@@ -266,9 +266,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000010",
+  "id": "b0000010-0000-4000-8000-000000000010",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000004",
+  "partenaire_id": "a0000004-0000-4000-8000-000000000004",
   "famille": "activite",
   "groupe": "Diving",
   "libelle": "Baptême de plongée, par personne",
@@ -283,9 +283,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000011",
+  "id": "b0000011-0000-4000-8000-000000000011",
   "entite_id": "00000000-0000-4000-8000-000000000002",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000004",
+  "partenaire_id": "a0000004-0000-4000-8000-000000000004",
   "famille": "location",
   "groupe": "Scooter",
   "libelle": "Location de scooter 125 cc, par jour",
@@ -297,9 +297,9 @@
   "details": {}
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000012",
+  "id": "b0000012-0000-4000-8000-000000000012",
   "entite_id": "00000000-0000-4000-8000-000000000003",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000005",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
   "famille": "transfert",
   "groupe": "Koh Lanta - Krabi Airport",
   "libelle": "Minivan privé Koh Lanta → Krabi Airport, 1 à 8 personnes",
@@ -314,9 +314,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000013",
+  "id": "b0000013-0000-4000-8000-000000000013",
   "entite_id": "00000000-0000-4000-8000-000000000003",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000005",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
   "famille": "transfert",
   "groupe": "Koh Lanta - Krabi Town",
   "libelle": "Minivan privé Koh Lanta → Krabi Town, 1 à 8 personnes",
@@ -331,9 +331,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000014",
+  "id": "b0000014-0000-4000-8000-000000000014",
   "entite_id": "00000000-0000-4000-8000-000000000003",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000005",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
   "famille": "transfert",
   "groupe": "Koh Lanta - Ao Nang",
   "libelle": "Minivan privé Koh Lanta → Ao Nang, 1 à 8 personnes",
@@ -348,9 +348,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000015",
+  "id": "b0000015-0000-4000-8000-000000000015",
   "entite_id": "00000000-0000-4000-8000-000000000003",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000005",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
   "famille": "transfert",
   "groupe": "Koh Lanta - Phuket Airport",
   "libelle": "Minivan privé Koh Lanta → Phuket Airport, 1 à 8 personnes",
@@ -365,9 +365,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000016",
+  "id": "b0000016-0000-4000-8000-000000000016",
   "entite_id": "00000000-0000-4000-8000-000000000003",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000005",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
   "famille": "transfert",
   "groupe": "Krabi Airport - Ao Nang",
   "libelle": "Minivan privé Krabi Airport → Ao Nang, 1 à 8 personnes",
@@ -382,9 +382,9 @@
   }
  },
  {
-  "id": "b0000000-0000-4000-8000-000000000017",
+  "id": "b0000017-0000-4000-8000-000000000017",
   "entite_id": "00000000-0000-4000-8000-000000000003",
-  "partenaire_id": "a0000000-0000-4000-8000-000000000005",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
   "famille": "transfert",
   "groupe": "Koh Lanta - Krabi Airport",
   "libelle": "Minivan partagé Koh Lanta → Krabi Airport, par personne",
