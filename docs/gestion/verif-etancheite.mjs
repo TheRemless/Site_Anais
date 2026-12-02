@@ -459,6 +459,7 @@ const ANORMAUX = [
   ["admin sans organisation", O.B.admin, couper(`update profils set organisation_id = null where user_id = '${O.B.admin}'`)],
   ["admin désactivée de B", O.B.admin, couper(`update profils set actif = false where user_id = '${O.B.admin}'`)],
   ["compte sans profil", SANS_PROFIL, ""],
+  ["partenaire de B", O.B.partenaireCompte, ""],
 ];
 if (relations.find((r) => r.nom === "profils").a("acces")) ANORMAUX.unshift(["admin suspendue de B", O.B.admin, couper(`update organisations set statut = 'suspendu' where id = '${O.B.org}'; update profils set acces = 'coupe' where organisation_id = '${O.B.org}'`)]);
 // Les identifiants de l'attaque remplacés par NULL : « '{A.entite}' » et « '{A.entite}'::uuid » deviennent « null ».
