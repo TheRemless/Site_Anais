@@ -81,7 +81,7 @@ ok((await un("select valeur -> 'origine' = 'null'::jsonb as vide from plateforme
 
 console.log("== Avec une autre migration qui ajoute sa clé de la même façon ==");
 // La même règle que la 243, pour une clé fictive : l'ordre des migrations ne doit rien changer, ni à l'aller ni au retour.
-const fictive = lire(M).slice(lire(M).indexOf("do $$\ndeclare\n  cles"), lire(M).indexOf("insert into plateforme_reglages (cle, valeur)\nselect")).replaceAll("application", "cle_fictive");
+const fictive = lire(M).match(/do \$\$\ndeclare\n  cles[\s\S]*?\n\$\$;\n/)[0].replaceAll("application", "cle_fictive");
 const permises = async () => [...(await un("select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'plateforme_reglages_cle_check'")).d.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort().join();
 const poser = (cle) => db.query("insert into plateforme_reglages (cle, valeur) values ($1, '{}') on conflict (cle) do nothing", [cle]);
 const socle = (await permises()).split(",").filter((c) => c !== "application");
