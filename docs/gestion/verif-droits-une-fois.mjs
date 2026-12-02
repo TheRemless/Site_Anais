@@ -1,0 +1,242 @@
+// Migrations 238 et 239 : les droits calculés une fois par requête ne changent rien à qui voit quoi. Postgres en mémoire (PGlite).
+// La base est montée jusqu'à la migration d'avant, remplie de trois organisations, puis chaque table est lue, modifiée, supprimée et recopiée
+// par chaque profil. La 238 passe, on recommence, et les deux relevés doivent être identiques ligne à ligne (contenu compris, pas seulement le
+// nombre). De même pour les fonctions que la 239 réécrit.
+// Les profils couvrent les branches des droits : administrateur, « tous droits », employé, « ses dossiers », sans permission, fiduciaire,
+// sans membre, partenaire, compte désactivé, compte sans organisation, éditeur, membre d'une entreprise d'une autre organisation, visiteur.
+// Les lignes aussi : chaque entreprise, aucune entreprise, une entreprise d'une autre organisation, option coupée, auteur ou non.
+// Le relevé ne vaut que s'il discrimine : chaque table doit être lue par au moins un profil et refusée à au moins un autre, sinon échec.
+//   GESTION_SQL=<repo>/docs/gestion/ node verif-droits-une-fois.mjs
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+const W = process.env.GESTION_SQL || "./";
+let echecs = 0;
+const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
+const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
+const M238 = "migration-238-droits-une-fois.sql";
+const M239 = "migration-239-chemins-chauds.sql";
+
+const db = new PGlite();
+const q = async (s) => (await db.query(s)).rows;
+await db.exec(HARNAIS_SUPABASE);
+await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+const { avant, apres } = autour(migrationsDuDepot(), M238);
+for (const f of avant) await db.exec(lire(f));
+
+// ---------- Jeu de données ----------
+// Contraintes CHECK ôtées et déclencheurs coupés : seules les politiques sont jugées ici, il faut une ligne de chaque forme, pas une ligne valable.
+await db.exec(`do $$ declare r record; begin
+  for r in select conrelid::regclass t, conname n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace loop execute format('alter table %s drop constraint %I', r.t, r.n); end loop;
+end $$; set session_replication_role = replica;
+create function zz(t text, o int, k int) returns uuid language sql immutable as $$ select md5(t || ':' || o || ':' || k)::uuid $$;
+grant execute on function zz(text, int, int) to anon, authenticated;`);
+// Profils (k) de chaque organisation ; l'organisation 3 n'a aucune option.
+const PROFILS = { administrateur: 0, "tous droits": 1, employé: 2, "ses dossiers": 3, "sans permission": 4, fiduciaire: 5, "sans entreprise": 6, partenaire: 7, désactivé: 8, "sans organisation": 9, éditeur: 10, "membre ailleurs": 11 };
+const NP = Object.keys(PROFILS).length;
+const PERMISSIONS = [null, [], ["clients.lire", "clients.ecrire", "dossiers.lire", "dossiers.ecrire", "finances.voir", "partenaires.lire", "partenaires.nets", "taches.ecrire", "documents.ecrire", "paiements.ecrire", "journal.voir", "whatsapp.lire", "whatsapp.repondre", "catalogue.ecrire"],
+  ["clients.lire", "dossiers.lire", "dossiers.ecrire", "partenaires.lire", "finances.voir", "vouchers.seul", "whatsapp.lire"], [], ["dossiers.lire", "fiduciaire.preparer", "fiduciaire.gerer", "partenaires.nets", "banque.voir", "salaires.voir", "reglages.ecrire"],
+  null, null, ["dossiers.lire", "partenaires.lire", "clients.lire"], ["dossiers.lire", "partenaires.lire", "clients.lire"], null, ["dossiers.lire", "clients.lire", "partenaires.lire", "finances.voir", "whatsapp.lire", "banque.voir"]];
+const tab = (a) => `'{${a.join(",")}}'::text[]`;
+await db.exec(`
+truncate membres, roles, reglages, profils, entites, organisations, partages_clients, partenaires_acces, whatsapp_comptes, whatsapp_compte_entites, whatsapp_reglages, quotas_organisation, catalogue, partenaires, sites cascade;
+insert into organisations (id, nom, options) select zz('org', o, 0), 'O' || o, case when o < 3 then '{whatsapp,assistant,ameliorations,banque}'::text[] else '{}' end from generate_series(1, 3) o;
+insert into entites (id, slug, nom, organisation_id, actif, publie_site) select zz('ent', o, e), (array['secret', 'taxi', 'conseil'])[e], 'E' || o || e, zz('org', o, 0), true, e = 1 from generate_series(1, 3) o, generate_series(1, 3) e;
+insert into auth.users (id, email) select zz('user', o, k), 'u' || k || '@o' || o || '.test' from generate_series(1, 3) o, generate_series(0, ${NP - 1}) k;
+insert into profils (user_id, email, nom, actif, super_admin, plateforme, organisation_id) select zz('user', o, k), 'u' || k || '@o' || o || '.test', 'P' || k, k <> 8, k in (0, 10), k = 10 and o = 1, case when k <> 9 then zz('org', o, 0) end from generate_series(1, 3) o, generate_series(0, ${NP - 1}) k;
+insert into whatsapp_comptes (id, organisation_id, numero_e164, statut) select zz('wac', o, 1), zz('org', o, 0), '+6680000000' || o, 'actif' from generate_series(1, 3) o;
+insert into whatsapp_compte_entites (compte_id, entite_id, libelle) select zz('wac', o, 1), zz('ent', o, e), 'E' || e from generate_series(1, 3) o, generate_series(1, 2) e;
+insert into whatsapp_reglages (organisation_id, reception_active) select zz('org', o, 0), true from generate_series(1, 3) o;
+insert into reglages (entite_id, valeur) select id, '{"devise": "EUR", "fonctionnement": "excursions", "fiduciaire": {"actif": true, "disponible": true, "depuis": "2020-01-01"}}' from entites;
+insert into partages_clients (source_id, cible_id, organisation_id) select zz('ent', o, 1), zz('ent', o, 2), zz('org', o, 0) from generate_series(1, 3) o;
+insert into partenaires_acces (user_id, partenaire_id) select zz('user', o, 7), zz('partenaires', o, 1) from generate_series(1, 3) o;`);
+for (let k = 0; k < NP; k++) {
+  if (PERMISSIONS[k] === null) continue;
+  // « membre ailleurs » : sa place est dans l'organisation suivante, elle ne doit rien lui ouvrir. Les autres : entreprises 1 et 2 (employé : 1).
+  const ou = k === 11 ? "case when o = 3 then 1 else o + 1 end" : "o";
+  await db.exec(`insert into roles (id, entite_id, nom, tous_droits, portee, permissions) select zz('role', o, e * 100 + ${k}), zz('ent', ${ou}, e), 'R${k}', ${k === 1}, '${k === 3 ? "mes_dossiers" : "toute"}', ${tab(PERMISSIONS[k])} from generate_series(1, 3) o, generate_series(1, ${k === 2 ? 1 : 2}) e;
+    insert into membres (user_id, entite_id, role_id) select zz('user', o, ${k}), zz('ent', ${ou}, e), zz('role', o, e * 100 + ${k}) from generate_series(1, 3) o, generate_series(1, ${k === 2 ? 1 : 2}) e;`);
+}
+
+const colonnes = await q(`select c.relname t, a.attname c, format_type(a.atttypid, -1) ty, a.attnotnull nn, d.oid is not null def, a.attidentity::text idt, a.attgenerated::text gen
+  from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by c.relname, a.attnum`);
+const cibles = new Map((await q(`select c.conrelid::regclass::text || '.' || a.attname k, f.relname cible, g.attname champ from pg_constraint c join lateral unnest(c.conkey, c.confkey) k(n, m) on true
+  join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n join pg_class f on f.oid = c.confrelid join pg_attribute g on g.attrelid = f.oid and g.attnum = k.m
+  where c.contype = 'f' and g.attname = 'id'`)).map((x) => [x.k, x.cible]));
+const typeDe = new Map(colonnes.map((c) => [`${c.t}.${c.c}`, c.ty]));
+const nulle = new Map(colonnes.map((c) => [`${c.t}.${c.c}`, !c.nn]));
+const DEJA = new Set(["organisations", "entites", "profils", "roles", "membres", "reglages", "partages_clients", "partenaires_acces", "whatsapp_comptes", "whatsapp_compte_entites", "whatsapp_reglages"]);
+const LIGNES = 24;
+// Valeurs que les politiques regardent.
+const VALEURS = {
+  "banque_rapprochements.cible": "(array['paiement', 'salaire', 'depense', 'net'])[1 + k % 4]", "banque_rapprochements.categorie": "(array['autre', 'salaires', 'autre'])[1 + k % 3]",
+  "imports.objet": "(array['clients', 'partenaires', 'tarifs'])[1 + k % 3]", "imports_lignes.objet": "(array['clients', 'partenaires', 'tarifs'])[1 + k % 3]",
+  "journal.table_name": "(array['clients', 'reservations_nets'])[1 + k % 2]", "preferences_notifications.portee": "(array['personne', 'organisation'])[1 + k % 2]",
+  "whatsapp_conversations.telephone": "'+6681' || lpad((o * 1000 + k)::text, 7, '0')", "whatsapp_conversations.nom": "'Contact ' || k", "whatsapp_conversations.reponses": "case when k % 9 = 0 then 'jamais' else 'auto' end",
+  "whatsapp_messages.texte": "(array['bonjour madame', 'transfert 0812345678', 'merci'])[1 + k % 3]", "whatsapp_messages.medias": "'[]'", "whatsapp_messages.type": "'text'", "whatsapp_messages.envoye_le": "now() - make_interval(hours => k)",
+  "notifications.raison": "(array['administrateur', 'permission', 'attribution'])[1 + k % 3]", "notifications.archive_le": "null", "notifications.lu_le": "null",
+  "reservations_nets.net_paye": "10 + k", "reservations_nets.commission_recue": "case when k % 2 = 0 then 5 end", "paie_fiches.statut": "'emise'",
+  "reservations_nets.net_paye_le": "current_date - 3", "reservations_nets.commission_recue_le": "current_date - 3", "reservations.statut": "'confirme'", "dossiers.annule": "false",
+  // Des factures dont le service n'existe plus : fiduciaire_a_preparer les rend toutes, à qui gère la fiduciaire.
+  "fiduciaire_factures.reservation_id": "case when k % 2 = 0 then zz('fantome', o, k) else zz('reservations', o, k) end", "fiduciaire_factures.montant": "1 + k",
+  // Le même nom dans deux entreprises : des doublons entre fiches partagées.
+  "clients.nom": "'Martin' || chr(97 + k / 3)", "clients.prenom": "'Anna'",
+};
+const PERSONNE = /^(cree_par|responsable_id|user_id|auteur|assignee_id|assigne_a|demande_par|portee_id|par|garde_par)$/;
+async function semer() {
+  const parTable = Map.groupBy ? Map.groupBy(colonnes, (c) => c.t) : colonnes.reduce((m, c) => m.set(c.t, [...(m.get(c.t) || []), c]), new Map());
+  const rates = [];
+  for (const [t, cs] of parTable) {
+    if (DEJA.has(t) || ["notifications_types", "plateforme_reglages", "essai_reglages", "assistant_budget", "sauvegarde_suivi"].includes(t)) continue;
+    const cols = [], vals = [];
+    for (const c of cs) {
+      if (c.gen) continue;
+      const cle = `${t}.${c.c}`;
+      const cible = cibles.get(cle);
+      let v = VALEURS[cle];
+      // Entreprise : 1 à 3 de l'organisation ; aucune, ou celle d'une autre organisation, une fois sur dix chacune.
+      if (v === undefined && c.c === "entite_id") v = `case when k % 10 = 9 and ${nulle.get(cle)} then null when k % 10 = 8 then zz('ent', 1 + o % 3, 1) else zz('ent', o, 1 + k % 3) end`;
+      else if (v === undefined && /^organisation_id$|^org_id$/.test(c.c)) v = "zz('org', o, 0)";
+      else if (v === undefined && c.ty === "uuid" && (PERSONNE.test(c.c) || cible === "users" || cible === "profils")) v = `zz('user', o, (k * 5) % ${NP})`;
+      else if (v === undefined && cible) {
+        if (cible === t) v = "null";
+        else if (cible === "entites") v = "zz('ent', o, 1 + k % 3)";
+        else if (cible === "organisations") v = "zz('org', o, 0)";
+        else if (cible === "roles") v = "zz('role', o, 102)";
+        else if (cible === "whatsapp_comptes") v = "zz('wac', o, 1)";
+        else if (c.ty === "bigint" || c.ty === "integer") v = `((o - 1) * ${LIGNES} + k)`;
+        // La même ligne k de la table visée : même entreprise, sauf une fois sur sept (ligne orpheline ou d'une autre entreprise).
+        else v = c.nn || k7(cle) ? `zz('${cible}', o, case when k % 7 = 6 then (k + 1) % ${LIGNES} else k end)` : `case when k % 4 <> 3 then zz('${cible}', o, k) end`;
+      } else if (v === undefined && c.c === "id" && c.ty === "uuid") v = `zz('${t}', o, k)`;
+      else if (v === undefined && c.c === "id" && /int/.test(c.ty)) v = `((o - 1) * ${LIGNES} + k)`;
+      else if (v === undefined && c.nn && !c.def) {
+        v = c.ty.endsWith("[]") ? "'{}'" : c.ty === "uuid" ? `zz('${cle}', o, k)` : /json/.test(c.ty) ? "'{}'" : c.ty === "boolean" ? "k % 2 = 0" : c.ty === "date" ? "current_date - k" : /^timestamp/.test(c.ty) ? "now() - make_interval(hours => k)" : /^time/.test(c.ty) ? "'10:00'" : /int|numeric|double|real/.test(c.ty) ? "k" : c.c === "type" && t === "notifications" ? "(select min(type) from notifications_types)" : `'${c.c}-' || o || '-' || k`;
+      }
+      if (v === undefined) continue;
+      cols.push(`"${c.c}"`); vals.push(`(${v})::${c.ty}`);
+    }
+    try { await db.exec(`insert into "${t}" (${cols.join(",")}) overriding system value select ${vals.join(",")} from generate_series(1, 3) o, generate_series(0, ${LIGNES - 1}) k on conflict do nothing`); } catch (e) { rates.push(`${t} : ${e.message}`); }
+  }
+  return rates;
+}
+function k7(cle) { return /^(reservations|documents|paiements|taches|pieces_jointes)\.dossier_id$/.test(cle); }
+const rates = await semer();
+ok(rates.length === 0, `toutes les tables remplies${rates.length ? " : " + rates.join(" | ") : ""}`);
+
+const tables = [...new Set(colonnes.map((c) => c.t))];
+const COMPTES = [];
+for (const o of [1, 2, 3]) for (const [nom, k] of Object.entries(PROFILS)) if (o === 1 || [0, 1, 11].includes(k)) COMPTES.push([`${nom} ${o}`, `zz('user', ${o}, ${k})`]);
+COMPTES.push(["visiteur", null]);
+
+async function sous(compte, faire) {
+  const id = compte ? (await q(`select ${compte} id`))[0].id : "";
+  await db.exec(`begin; set local session_replication_role = replica; set local role ${compte ? "authenticated" : "anon"}; select set_config('request.jwt.claim.sub', '${id}', true), set_config('request.jwt.claims', '${JSON.stringify({ sub: id, role: compte ? "authenticated" : "anon" })}', true);`);
+  try { return await faire(); } finally { await db.exec("rollback"); }
+}
+const essai = async (sql, champ) => {
+  await db.exec("savepoint e");
+  try { const r = await db.query(sql); return champ ? r.rows[0][champ] : `n=${r.affectedRows}`; } catch (e) { return `refus ${e.code}`; } finally { await db.exec("rollback to savepoint e"); }
+};
+const premiere = new Map(tables.map((t) => [t, colonnes.find((c) => c.t === t && !c.gen && !c.idt).c]));
+const ecrivables = new Map(tables.map((t) => [t, colonnes.filter((c) => c.t === t && !c.gen).map((c) => `"${c.c}"`).join(",")]));
+const cleId = new Map(tables.map((t) => [t, colonnes.find((c) => c.t === t && c.c === "id")?.ty]));
+
+// Sans politique d'écriture, une table refuse tout : rien à comparer.
+const ECRITES = new Set((await q("select distinct tablename t from pg_policies where schemaname = 'public' and cmd <> 'SELECT' and permissive = 'PERMISSIVE'")).map((x) => x.t));
+// Les colonnes que le rôle peut lire (certaines sont retirées, comme le profil de messagerie d'un compte WhatsApp). Aucune : table fermée.
+const LISIBLES = new Map((await q("select c.relname t, string_agg(quote_ident(a.attname), ', ' order by a.attnum) l from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and has_column_privilege('authenticated', c.oid, a.attnum, 'select') group by 1")).map((x) => [x.t, x.l]));
+// Ce que chaque compte lit (empreinte des lignes entières), touche et peut écrire.
+async function releve() {
+  const o = new Map();
+  for (const [nom, compte] of COMPTES) {
+    await sous(compte, async () => {
+      for (const t of tables) {
+        if (LISIBLES.has(t)) o.set(`${nom} lit ${t}`, await essai(`select count(*) || ' ' || coalesce(md5(string_agg(x, E'\\n' order by x collate "C")), '') v from (select to_jsonb(t)::text x from (select ${LISIBLES.get(t)} from "${t}") t) s`, "v"));
+        if (!compte || !ECRITES.has(t)) continue;
+        o.set(`${nom} modifie ${t}`, await essai(`update "${t}" set "${premiere.get(t)}" = "${premiere.get(t)}"`));
+        o.set(`${nom} supprime ${t}`, await essai(`delete from "${t}"`));
+      }
+    });
+  }
+  return o;
+}
+// Les écritures jugées par une politique ALL sans WITH CHECK à elle (elle reprend la condition de lecture) : une ligne par entreprise.
+const politiquesAll = (await q("select distinct tablename t from pg_policies where schemaname = 'public' and cmd = 'ALL' and permissive = 'PERMISSIVE'")).map((x) => x.t);
+async function releveInsertions() {
+  const o = new Map();
+  for (const t of politiquesAll) {
+    const modeles = await q(`select distinct on (c) to_json(t)::text j, c from (select *, ${colonnes.some((x) => x.t === t && x.c === "entite_id") ? "entite_id::text" : colonnes.some((x) => x.t === t && x.c === "organisation_id") ? "organisation_id::text" : "''"} c from "${t}") t order by c`);
+    for (const [i, { j }] of modeles.entries()) {
+      const ligne = JSON.parse(j); delete ligne.c;
+      if (cleId.get(t) === "uuid") ligne.id = `cccccccc-0000-4000-8000-${String(i).padStart(12, "0")}`;
+      const sql = `insert into "${t}" (${ecrivables.get(t)}) overriding system value select ${ecrivables.get(t)} from json_populate_record(null::"${t}", $j$${JSON.stringify(ligne)}$j$::json)`;
+      for (const [nom, compte] of COMPTES) if (compte) await sous(compte, async () => { o.set(`${nom} ajoute ${t} ${i}`, await essai(sql)); });
+    }
+  }
+  return o;
+}
+const FONCTIONS = ["select * from clients_lies()", "select * from whatsapp_rechercher('bonjour', 50)", "select * from whatsapp_rechercher('0812345678', 50)", "select * from whatsapp_rechercher('contact', 50)", "select * from fiduciaire_a_preparer()", "select * from assistant_journal_lignes((select array_agg(zz('ent', o, e)) from generate_series(1, 3) o, generate_series(1, 3) e), now() - interval '90 days')", "select whatsapp_lit_chemin(c.organisation_id || '/' || c.id || '/x.jpg') v, c.id from c",
+  "select whatsapp_lit_chemin(upper(c.organisation_id || '/' || c.id) || '/x.jpg') v, c.id from c", "select whatsapp_lit_chemin(x) v, x from unnest(array['', 'a/b', 'a', '/', 'zz/' || repeat('0', 36)]) x", "select * from doublons_clients_partages()"];
+async function releveFonctions() {
+  const o = new Map();
+  for (const [nom, compte] of COMPTES) await sous(compte, async () => {
+    for (const f of FONCTIONS) o.set(`${nom} appelle ${f}`, await essai(`with c as (select zz('org', o, 0) organisation_id, zz('whatsapp_conversations', o, k) id from generate_series(1, 3) o, generate_series(0, 12) k) select count(*) || ' ' || coalesce(md5(string_agg(to_jsonb(r)::text, E'\\n' order by to_jsonb(r)::text collate "C")), '') v from (${f}) r`, "v"));
+  });
+  return o;
+}
+const comparer = (a, b, quoi) => {
+  const diff = [...a].filter(([k, v]) => b.get(k) !== v).map(([k, v]) => `${k} (${v} puis ${b.get(k)})`);
+  ok(a.size === b.size && diff.length === 0, `${quoi} : ${a.size} relevés identiques avant et après${diff.length ? ` ; ${diff.length} écart(s) : ${diff.slice(0, 5).join(" | ")}` : ""}`);
+};
+
+const politiques = async () => (await q("select md5(string_agg(tablename || policyname || coalesce(qual, '') || coalesce(with_check, ''), '' order by tablename, policyname)) v from pg_policies"))[0].v;
+const origine = await politiques();
+console.log("== Migration 238 : chaque table, chaque profil ==");
+const l1 = await releve(), i1 = await releveInsertions();
+await db.exec("reset session_replication_role");
+await db.exec(lire(M238));
+const l2 = await releve(), i2 = await releveInsertions();
+comparer(new Map([...l1].filter(([k]) => / lit /.test(k))), new Map([...l2].filter(([k]) => / lit /.test(k))), "lectures (lignes entières)");
+comparer(new Map([...l1].filter(([k]) => !/ lit /.test(k))), new Map([...l2].filter(([k]) => !/ lit /.test(k))), "modifications et suppressions (lignes touchées)");
+comparer(i1, i2, "insertions sous une politique ALL");
+
+// Le relevé discrimine : une politique ouverte à tous ou fermée à tous ferait passer la comparaison sans rien prouver.
+const muettes = [], ouvertes = [];
+const SANS_LECTURE = new Set((await q("select c.relname t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and p.permissive = 'PERMISSIVE' and p.cmd in ('SELECT', 'ALL') and p.qual <> 'true')")).map((x) => x.t));
+for (const t of tables) {
+  if (SANS_LECTURE.has(t) || !LISIBLES.has(t)) continue;
+  const vus = COMPTES.map(([n]) => l1.get(`${n} lit ${t}`)).map((v) => (/^refus/.test(v) ? 0 : parseInt(v, 10)));
+  if (Math.max(...vus) === 0) muettes.push(t);
+  if (Math.min(...vus) > 0) ouvertes.push(t);
+}
+ok(muettes.length === 0, `chaque table à politique de lecture est lue par au moins un profil${muettes.length ? " ; jamais lue : " + muettes.join(", ") : ""}`);
+ok(ouvertes.length === 0, `et refusée à au moins un autre${ouvertes.length ? " ; toujours lue : " + ouvertes.join(", ") : ""}`);
+
+console.log("== Rejeu et retour de la 238 ==");
+const pose = await politiques();
+await db.exec(lire(M238));
+ok((await politiques()) === pose, "rejouée, la 238 ne change rien");
+await db.exec(lire("retour-238-droits-une-fois.sql"));
+ok((await politiques()) === origine, "le retour remet chaque politique dans son écriture d'avant, au caractère près");
+ok((await q("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace and proname in ('entites_avec', 'entites_voit_tout', 'entites_membre', 'entites_administrees', 'entites_banque', 'entites_organisation', 'whatsapp_organisation_lue')"))[0].n === 0, "le retour retire les sept fonctions");
+await db.exec(`create policy zz_temoin on trajets_ors for select to authenticated using (true)`);
+await db.exec("drop policy zz_temoin on trajets_ors; alter policy \"lire les trajets ORS\" on trajets_ors using (false)");
+let garde = null;
+try { await db.exec(lire(M238)); } catch (e) { garde = e.message; await db.exec("rollback"); }
+ok(/ont changé depuis son écriture/.test(garde || ""), "une politique de lecture changée entre-temps arrête la migration au lieu d'être défaite");
+await db.exec(`alter policy "lire les trajets ORS" on trajets_ors using (a_permission(entite_id, 'partenaires.lire'))`);
+await db.exec(lire(M238));
+ok((await politiques()) === pose, "remise en place après le retour : mêmes politiques");
+
+console.log("== Les suivantes, 239 comprise ==");
+const f1 = await releveFonctions();
+for (const f of apres) {
+  await db.exec(lire(f));
+  if (f === M239) comparer(f1, await releveFonctions(), "fonctions réécrites par la 239");
+}
+const nonVides = FONCTIONS.filter((f) => !COMPTES.some(([n]) => !/^(0 |refus)/.test(f1.get(`${n} appelle ${f}`))));
+ok(nonVides.length === 0, `chaque fonction comparée rend des lignes à quelqu'un${nonVides.length ? " ; vide pour tous : " + nonVides.join(" | ") : ""}`);
+
+console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
+process.exit(echecs ? 1 : 0);

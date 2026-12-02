@@ -244,13 +244,14 @@ async function photo(x) {
   sortie.client = (await q("select count(*)::int n from whatsapp_trouver_client($1, '+66812345678')", [Z]))[0].n;
   return sortie;
 }
-const sans = await base(["migration-234-"]);
+// Sans la 234 : sans la 238 ni la 239 non plus, qui réécrivent ses politiques et refusent de passer sans elle.
+const sans = await base(["migration-234-", "migration-238-", "migration-239-"]);
 const avant = await photo(sans);
 const apres = await photo(await base());
 ok(JSON.stringify(avant) === JSON.stringify(apres), `Zwald : droits (lire, répondre, régler, par entreprise, ZTP), destinataires des notifications, nuits de Bangkok et recherche du client identiques sans et avec la 234 ${JSON.stringify(apres.nuits)}`);
 
 // ---- 6. Reprise sur 100 000 lignes, durée et verrous -----------------------------------------------------------------------------
-const gros = await base(["migration-234-"]);
+const gros = await base(["migration-234-", "migration-238-", "migration-239-"]);
 const conv = (await gros.query("select (whatsapp_ranger($1, '+447700900999', null, $2::jsonb))->>'conversation_id' c", [Z, JSON.stringify({ sens: "entrant", origine: "client", type: "text", texte: "x", medias: [], envoye_le: "2026-11-30T10:00:00Z" })])).rows[0].c;
 await gros.query("insert into whatsapp_propositions (conversation_id, statut, entreprise_proposee) select $1, 'traitee', case when g % 3 = 0 then null when g % 3 = 1 then 'secret' else 'taxi' end from generate_series(1, 100000) g", [conv]);
 await gros.exec("alter table whatsapp_conversations disable trigger user");
@@ -269,7 +270,7 @@ const ecart = (await gros.query("select count(*)::int n from whatsapp_propositio
 ok(ecart === 0, "reprise ligne par ligne : chaque slug a sa référence d'entreprise, de la même organisation, et seulement lui");
 ok((await gros.query("select count(*)::int n from whatsapp_conversations where type_source = 'nani'")).rows[0].n === 0, "type_source : toutes les lignes renommées « equipe »");
 // R400-14 : une conversation dont le type a été retiré garde l'ancienne valeur (lue par l'écran encore en ligne), renommée par la 235.
-const sansType = await base(["migration-234-"]);
+const sansType = await base(["migration-234-", "migration-238-", "migration-239-"]);
 await sansType.exec("alter table whatsapp_conversations disable trigger user");
 await sansType.query("insert into whatsapp_conversations (organisation_id, telephone, type_contact, type_source) values ($1, '+447700911111', null, 'nani'), ($1, '+447700911112', 'client', 'nani')", [Z]);
 await sansType.exec("alter table whatsapp_conversations enable trigger user");
@@ -318,7 +319,8 @@ r = await essaie("authenticated", u.editeur, "select whatsapp_regler_compte($1, 
 ok(!r.ok, "R400-03 : une entreprise d'un autre compte (ou d'une autre organisation) est refusée, jamais avalée");
 
 // ---- 7. Retours rejoués deux fois -------------------------------------------------------------------------------------------------
-for (const f of ["retour-234-whatsapp-sans-slug.sql", "retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-233-whatsapp-comptes.sql"]) await db.exec(lire(f));
+// Ordre inverse des numéros (exploitation.md) : les retours 239 et 238 d'abord, les politiques de la boîte passent par eux.
+for (const f of ["retour-239-chemins-chauds.sql", "retour-238-droits-une-fois.sql", "retour-234-whatsapp-sans-slug.sql", "retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-233-whatsapp-comptes.sql"]) await db.exec(lire(f));
 ok((await un("select to_regclass('whatsapp_comptes') c, to_regprocedure('entites_whatsapp(uuid)') f")).c === null, "retours 234 puis 233, chacun deux fois : tables et fonctions retirées");
 await db.exec(lire("migration-233-whatsapp-comptes.sql"));
 // B et C ont des conversations mais, la 233 rejouée, aucune entreprise reliée : la garde de la 234 refuse (elles perdraient leur boîte).

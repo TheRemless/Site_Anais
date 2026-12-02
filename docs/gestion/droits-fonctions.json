@@ -251,6 +251,24 @@
   "emettre_facture_fiduciaire(uuid,date,text)": [
    "authenticated"
   ],
+  "entites_administrees()": [
+   "authenticated"
+  ],
+  "entites_avec(text)": [
+   "authenticated"
+  ],
+  "entites_banque(text)": [
+   "authenticated"
+  ],
+  "entites_membre()": [
+   "authenticated"
+  ],
+  "entites_organisation()": [
+   "authenticated"
+  ],
+  "entites_voit_tout()": [
+   "authenticated"
+  ],
   "entites_whatsapp(uuid)": [
    "authenticated",
    "service_role"
@@ -713,6 +731,9 @@
    "service_role"
   ],
   "whatsapp_numero_partenaire(uuid,text)": [],
+  "whatsapp_organisation_lue()": [
+   "authenticated"
+  ],
   "whatsapp_partenaires_parmi(text[])": [
    "authenticated"
   ],
