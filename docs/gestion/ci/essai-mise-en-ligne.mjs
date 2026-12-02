@@ -93,6 +93,7 @@ console.log("ok   le registre refuse seul un double passage et un jeton étrange
     assert.equal((await lire("select count(*)::int as n from mise_en_ligne.registre"))[0].n, numeros.length, "toutes les migrations du dépôt au registre, aucune rejouée");
     assert.equal(un.migrations.length, declarees.size + 1);
     console.log(`ok   première utilisation sur une production à jour : ${numeros.length} migrations au registre. À taper : ${questions.join(", ")}`);
+    assert.match((await lire("select geste from mise_en_ligne.passages"))[0].geste, /sans preuve en base \d/);
     // Une gelée dont l'objet manque arrête tout.
     await pg.exec("truncate mise_en_ligne.registre, mise_en_ligne.passages; drop table public.assistant_alertes cascade");
     const sans = { dire: () => {}, confirmer: async () => true, encoreValide: async () => {}, lireSql: lire };

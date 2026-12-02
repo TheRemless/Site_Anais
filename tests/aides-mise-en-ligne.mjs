@@ -237,13 +237,20 @@ export const SCENARIOS = [
     const muette = (f) => { f["migration-19-m.sql"] = sql("update public.clients set id = id;"); f["retour-19-m.sql"] = "x"; };
     const gelMaster = (f) => { const g = gelDe(f); g.numeros.unshift(19); for (const n of ["migration-19-m.sql", "retour-19-m.sql"]) g.empreintes[n] = empreinte(f[n]); return g; };
     const changer = (f, gel) => { muette(f); Object.assign(gel, gelMaster(f)); };
-    const b = bac(await nouvelle(), { changer, gelMaster, non: "gel verifie 1" });
+    const b = bac(await nouvelle(), { changer, gelMaster, });
+    const phrase = (liste) => `gel verifie ${liste.length} ${empreinte(liste.map((n) => `  ${n}`).join("\n")).slice(0, 8)}`;
+    const [une, deux] = [phrase(["migration-19-m.sql"]), phrase(["migration-19-m.sql", "migration-20-a.sql"])];
+    b.o.non = une;
     await assert.rejects(b.lancer(), /arrêté à votre demande/);
-    assert.deepEqual(b.gestes, ["? gel verifie 1"]);
+    assert.deepEqual(b.gestes, [`? ${une}`]);
+    // R444-37 : la phrase suit la liste, pas seulement son nombre.
+    assert.notEqual(une, phrase(["migration-20-a.sql"]));
     b.retiresDepuis.add(20);
     b.reussir().o.non = "production aaaaaaaa";
     await assert.rejects(b.lancer());
-    assert.equal(b.gestes[0], "? gel verifie 2", "la 20 rejoint celles qu'une phrase confirme");
+    assert.equal(b.gestes[0], `? ${deux}`, "la 20 rejoint celles qu'une phrase confirme");
+    await b.reussir().lancer();
+    assert.match((await b.base.lire(SQL.passages)).at(-1).geste, /, sans preuve en base 19-20$/, "la liste reste dans la base");
   }],
   ["R444-33 : registre vide, la production refuse de partir tant qu'on ne dit pas --amorcer, même si tout est en ordre", async (nouvelle) => {
     const base = await nouvelle();

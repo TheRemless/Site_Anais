@@ -450,7 +450,8 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
   // La base confirme ce que le plan suppose, avant toute écriture.
   dire("Lecture du catalogue (lecture seule)");
   const passees = new Set([...migrations.jouees, ...migrations.dejaJouees.map((m) => m.numero)]);
-  if (migrations.aSemer.length) await confirmerGel({ migrations, fichiers, passees, lireSql, exiger, dire });
+  let amorcage = "";
+  if (migrations.aSemer.length) amorcage = await confirmerGel({ migrations, fichiers, passees, lireSql, exiger, dire });
   for (const [liste, quoi] of [[migrations.gelAConfirmer, "gelée par ce commit"], [migrations.dejaJouees, "déclarée jouée"]]) {
     for (const m of liste) {
       const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
@@ -473,7 +474,7 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
 
   await exiger(`Mise en ligne de ${commit.slice(0, 8)} vers la ${cible}.`, `${cible} ${commit.slice(0, 8)}`);
   const jeton = outils.jeton();
-  const geste = `migrations ${migrations.attente.map((m) => m.numero).join(",") || "aucune"}, déclarées ${migrations.dejaJouees.map((m) => m.numero).join(",") || "aucune"}, fonctions ${fonctions.aDeployer.map((x) => x.fonction).join(",") || "aucune"}`;
+  const geste = `migrations ${migrations.attente.map((m) => m.numero).join(",") || "aucune"}, déclarées ${migrations.dejaJouees.map((m) => m.numero).join(",") || "aucune"}, fonctions ${fonctions.aDeployer.map((x) => x.fonction).join(",") || "aucune"}${amorcage}`;
   const accord = await outils.accorder({ commit, jeton, geste });
   return sousVerrou({ commit, jeton, geste, accord, outils }, async () => {
     // Une autre session a pu passer pendant la lecture ou la confirmation.
@@ -566,7 +567,12 @@ async function confirmerGel({ migrations, fichiers, passees, lireSql, exiger, di
   if (fautes.length) throw new Error(`gelée(s) par master, mais pas entièrement dans la base :\n${fautes.map(([m, o]) => `  ${m.numero} : absents ${o.slice(0, 6).join(", ")}${o.length > 6 ? "…" : ""}`).join("\n")}\nJamais jouée : --rejouer N. Si ces objets ont été retirés exprès depuis, à la main : --retires-depuis N, après vérification`);
   const muettes = [...objets].filter(([, o]) => !o.length).map(([m]) => m.numero);
   dire(`Premier passage : ${objets.size} migrations gelées par master, ${objets.size - muettes.length} retrouvées dans la base`);
-  if (muettes.length) await exiger(`Ces ${muettes.length} migrations gelées n'ont rien laissé qu'elles seules créent, la base ne peut pas les prouver : ${ecrireNumeros(muettes)}. La production les a bien reçues ?`, `gel verifie ${muettes.length}`);
+  if (!muettes.length) return "";
+  // La phrase porte l'empreinte de la liste exacte : une autre liste de même longueur demande une autre phrase (R444-37). La liste entre dans le geste du
+  // passage, donc dans la base et dans l'accord signé.
+  const texte = migrations.aSemer.filter((m) => muettes.includes(m.numero)).map((m) => `  ${m.nom}`).join("\n");
+  await exiger(`La base ne peut PAS prouver ces ${muettes.length} migrations gelées : elles n'ont rien laissé qu'elles seules créent.\n${texte}\nUne seule jamais jouée serait tenue pour passée. Les avez-vous vérifiées une par une ?`, `gel verifie ${muettes.length} ${empreinte(texte).slice(0, 8)}`);
+  return `, sans preuve en base ${ecrireNumeros(muettes)}`;
 }
 
 // Ce que la base dit des migrations en attente : « dans la base », « en partie », « absente », « sans preuve » (aucun objet neuf).
