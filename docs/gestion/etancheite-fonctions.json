@@ -104,6 +104,38 @@
   }
  },
  "semis": {
+  "journaux_archives": {
+   "journal": "options_journal",
+   "ligne": {
+    "option": "banque",
+    "par_nom": "{marque}"
+   }
+  },
+  "paie_compteurs": {
+   "annee": 2026,
+   "dernier": 1
+  },
+  "paie_fiches": {
+   "organisation_id": "{org}",
+   "numero": "{marque}-1",
+   "annee": 2026,
+   "seq": 1,
+   "periode": "2026-11-01",
+   "emise_le": "2026-11-20",
+   "date_paiement": "2026-11-20",
+   "net": 100,
+   "devise": "EUR",
+   "moyen": "virement",
+   "employeur": {
+    "nom": "{marque} employeur"
+   },
+   "salarie": {
+    "nom": "{marque} salarié"
+   },
+   "modele": {
+    "titre": "{marque}"
+   }
+  },
   "sauvegarde_suivi": {
    "_globale": true
   },
@@ -185,6 +217,18 @@
    "type": "facture",
    "prefixe": "{marque}",
    "annee": 2026
+  },
+  "fiduciaire_releves": {
+   "partenaire_cle": "{marque} partenaire",
+   "mois": "2026-11-01",
+   "version": 1,
+   "contenu": {
+    "partenaire": {
+     "nom": "{marque} partenaire",
+     "adresse": ""
+    },
+    "lignes": []
+   }
   },
   "fiduciaire_factures": {
    "type": "facture",
@@ -361,6 +405,50 @@
   },
   "essai_reglages": {
    "_globale": true
+  },
+  "banque_comptes": {
+   "numero": "111-1-1111{n}-1",
+   "devise": "EUR"
+  },
+  "banque_comptes_secrets": {
+   "chiffre": "v1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBB"
+  },
+  "banque_imports": {
+   "periode": "2026-11",
+   "source": "xls",
+   "empreinte": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "statut": "garde"
+  },
+  "banque_mouvements": {
+   "heure": "10:00",
+   "montant": 5,
+   "statut": "a_expliquer"
+  },
+  "banque_contreparties": {
+   "compte": "712345{n}",
+   "genre": "client"
+  },
+  "banque_categories": {
+   "cle": "divers",
+   "libelle": "Divers"
+  },
+  "banque_depenses": {
+   "devise": "EUR",
+   "categorie": "divers",
+   "montant": 3
+  },
+  "banque_rapprochements": {
+   "cible": "autre",
+   "origine": "ia",
+   "montant": 1,
+   "lot": "{admin}",
+   "statut": "propose"
+  },
+  "banque_questions": {
+   "mouvements": [
+    "{banque_mouvements}"
+   ],
+   "question": "ZZ question ?"
   },
   "whatsapp_evenements_ignores": {
    "id": "ev-ignore-{A.org}",
@@ -620,6 +708,13 @@
    "temoin": "agit",
    "avant": "update dossiers_resume set total = 100, recu = 100, sur_place = 0 where dossier_id = '{A.dossiers}'; update reservations_nets set commission_recue = null, commission_recue_le = null, net_prevu = 10, net_paye = 10, paye_le = '2026-11-20' where reservation_id = '{A.reservations}'; update reservations set partenaire_id = '{A.partenaires}', paye_sur_place = false where id = '{A.reservations}'; update partenaires set contact = jsonb_build_object('adresse', '1 rue') where id = '{A.partenaires}'; delete from fiduciaire_factures where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true)) where entite_id = '{A.entite}'"
   },
+  "envoyer_releves_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select envoyer_releves_fiduciaire(array['{A.fiduciaire_releves}']::uuid[], '2026-11-20')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207)"
+  },
   "equipe_de": {
    "appel": "select * from equipe_de('{A.entite}')",
    "attendu": "vide",
@@ -658,6 +753,19 @@
   "fiduciaire_calcul": {
    "appel": "select fiduciaire_calcul('{A.reservations}')",
    "attendu": "refus",
+   "temoin": "non-vide"
+  },
+  "fiduciaire_releve_lignes": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select fiduciaire_releve_lignes('{A.entite}', '2026-11-01')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"
+  },
+  "fiduciaire_releve_voit": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select fiduciaire_releve_voit('{A.entite}')",
+   "attendu": "vide",
    "temoin": "non-vide"
   },
   "fiduciaire_voit": {
@@ -737,6 +845,18 @@
    "appel": "select lit_demandes_site('{A.entite}')",
    "attendu": "vide",
    "temoin": "non-vide"
+  },
+  "paie_annuler": {
+   "appel": "select paie_annuler('{A.paie_fiches}', 'Essai croisé')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit sur l'entreprise de la fiche et organisation de l'appelant ; même refus pour un identifiant inconnu"
+  },
+  "paie_emettre": {
+   "appel": "select paie_emettre(jsonb_build_object('id', gen_random_uuid(), 'entite_id', '{A.entite}', 'employe_id', '{A.paie_employes}', 'periode', '2026-11-01', 'date_paiement', '2026-11-20', 'net', '10', 'devise', 'EUR', 'moyen', 'virement'))",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "droit et organisation avant toute lecture"
   },
   "marquer_envoyee_fiduciaire": {
    "appel": "select marquer_envoyee_fiduciaire(array['{A.fiduciaire_factures}']::uuid[], '2026-11-20')",
@@ -929,6 +1049,20 @@
    "depuis": "migration-141-agent-envoi-unique.sql",
    "avant": "update agent_conversations set reponse_le = null, reponse_par = null where id = '{A.agent_conversations}'"
   },
+  "noter_telechargement_releve_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select noter_telechargement_releve_fiduciaire('{A.fiduciaire_releves}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207, relecture R405-02)"
+  },
+  "preparer_releve_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select preparer_releve_fiduciaire('{A.entite}', '{A.partenaires}', '2026-11-01')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"
+  },
   "prochain_numero_ref": {
    "appel": "select prochain_numero_ref('{A.entite}', 2026, 900)",
    "attendu": "refus",
@@ -1024,6 +1158,13 @@
    "appel": "select restaurer_dossier('{A.corbeille}')",
    "attendu": "refus",
    "temoin": "agit"
+  },
+  "retirer_envoi_releve_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select retirer_envoi_releve_fiduciaire('{A.fiduciaire_releves}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fiduciaire_releves set envoye_le = '2026-11-20' where id = '{A.fiduciaire_releves}'"
   },
   "sauvegarde_etat": {
    "appel": "select sauvegarde_etat()",
@@ -1234,6 +1375,150 @@
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme) : un compte d'agence est refusé, l'éditeur pose les clés du formulaire « Demander un essai » (migration 194)"
+  },
+  "banque_categorie_enregistrer": {
+   "appel": "select banque_categorie_enregistrer('{\"entite_id\": \"{A.entite}\", \"id\": \"{A.banque_categories}\", \"libelle\": \"Autre\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_classer": {
+   "appel": "select banque_classer('{A.banque_mouvements}', '[{\"cible\": \"autre\"}]'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_compte_enregistrer": {
+   "appel": "select banque_compte_enregistrer('{\"entite_id\": \"{A.entite}\", \"numero\": \"999-9-99999-9\", \"devise\": \"EUR\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_contrepartie_oublier": {
+   "appel": "select banque_contrepartie_oublier('{A.banque_contreparties}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "organisation de l'appelant (mon_organisation) puis banque.rapprocher dans une de ses entreprises (migration 206)"
+  },
+  "banque_depense_annuler": {
+   "appel": "select banque_depense_annuler('{A.banque_depenses}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_depense_enregistrer": {
+   "appel": "select banque_depense_enregistrer('{\"id\": \"{A.banque_depenses}\", \"date\": \"2026-11-21\", \"montant\": 2, \"categorie\": \"divers\"}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_ignorer": {
+   "appel": "select banque_ignorer('{A.banque_mouvements}', 'x')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_import_annuler": {
+   "appel": "select banque_import_annuler('{A.banque_imports}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_import_remplacer": {
+   "appel": "select banque_import_remplacer('{A.banque_imports}', '{A.banque_imports.2}')",
+   "avant": "update banque_imports n set entite_id = a.entite_id, compte_id = a.compte_id, periode = a.periode, empreinte = repeat('b', 64), statut = 'annule', annule_le = null from banque_imports a where a.id = '{A.banque_imports}' and n.id = '{A.banque_imports.2}'",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de l'ancien relevé, vérifié avant tout (migrations 200 à 206) ; « avant » prépare le second relevé du même mois mis à l'écart"
+  },
+  "banque_peut": {
+   "appel": "select banque_peut('{A.entite}', 'banque.voir')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "option de l'organisation de l'appelant et droit dans l'entreprise (migration 200)"
+  },
+  "banque_refuser": {
+   "appel": "select banque_refuser(array['{A.admin}']::uuid[])",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_repondre": {
+   "appel": "select banque_repondre('{A.banque_questions}', 'oui')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_rouvrir": {
+   "appel": "select banque_rouvrir('{A.banque_mouvements}')",
+   "avant": "update banque_mouvements set statut = 'ignore', note = 'x' where id = '{A.banque_mouvements}'",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_valider": {
+   "appel": "select banque_valider(array['{A.admin}']::uuid[])",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "banque_peut sur l'entreprise de la ligne chargée par la fonction (migrations 200 à 206)"
+  },
+  "banque_rapprochements_import": {
+   "appel": "select * from banque_rapprochements_import('{A.banque_imports}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "banque.voir sur l'entreprise de l'import ; libellé et raison seulement avec le droit sur la cible (migration 205)"
+  },
+  "banque_mouvements_masques": {
+   "appel": "select banque_mouvements_masques()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_masques_liste": {
+   "appel": "select banque_masques_liste()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_rapprochements set cible = 'salaire', statut = 'propose' where id = '{A.banque_rapprochements}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des lignes de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_depenses_masquees": {
+   "appel": "select banque_depenses_masquees()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des dépenses de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_contreparties_masquees": {
+   "appel": "select banque_contreparties_masquees()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_contreparties set categorie = 'salaires' where id = '{A.banque_contreparties}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : identifiants des contreparties de salaire de l'organisation de l'appelant seulement"
+  },
+  "banque_piece_masquee": {
+   "appel": "select banque_piece_masquee('{A.entite}/{A.banque_depenses}/x.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "temoin_compte": "employe",
+   "avant": "update banque_depenses set categorie = 'salaires' where id = '{A.banque_depenses}'; update roles set permissions = array_append(permissions, 'banque.voir') where entite_id = '{A.entite}' and not tous_droits",
+   "lu": "migration 213 : répond sur les seules dépenses de l'organisation de l'appelant"
+  },
+  "banque_mouvements_import": {
+   "appel": "select banque_mouvements_import('{A.banque_imports}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "migration 213 : banque.voir sur l'entreprise de l'import"
+  },
+  "banque_depenses_mois": {
+   "appel": "select banque_depenses_mois('{A.entite}', '2000-01-01', '2100-01-01')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "migration 213 : banque.voir sur l'entreprise demandée"
   },
   "entites_whatsapp": {
    "appel": "select * from entites_whatsapp('{A.org}')",

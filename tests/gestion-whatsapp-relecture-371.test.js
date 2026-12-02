@@ -176,7 +176,7 @@ test("R371-12 : verif-equipe-reglages et verif-partenaires-supprimer comparent l
     const v = lire(f);
     assert.doesNotMatch(v, /TOUTES_PERMISSIONS\.filter\(\(p\) => !p\.startsWith\("whatsapp\."\)\)/, f);
     assert.match(v, /JSON\.stringify\(\[\.\.\.TOUTES_PERMISSIONS\]\.sort\(\)\)/, f);
-    assert.match(v, /1\\d\\d/, `${f} : les migrations 100 et suivantes sont lues`);
+    assert.match(v, /(1|\[12\])\\d\\d/, `${f} : les migrations 100 et suivantes sont lues`);
     assert.match(v, /ok\((migsSuite|migs)\.includes\("migration-146-whatsapp-droits\.sql"\), "la migration 146 est jouée"\);/, f);
   }
 });

@@ -13,6 +13,8 @@ import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
 import { filtrerFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
 import { TH, MANQUE, remplir } from "../fiduciaire-textes.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
+import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
+import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { tr } from "../i18n.mjs";
@@ -208,6 +210,7 @@ export async function vueFiduciaire() {
     const texte = (k, aide) => champ(LIBELLES_REGLAGES[k](), (champs[k] = h("input", { type: "text", id: id(k), value: typeof brut[k] === "string" ? brut[k] : "", placeholder: FID_DEFAUT[k], maxlength: k.startsWith("prefixe") ? 12 : 60, disabled: !etatEcran.m36 })), aide);
     const caseActif = h("input", { type: "checkbox", id: id("actif"), checked: f.actif, disabled: !etatEcran.m36 });
     const depuis = h("input", { type: "date", id: id("depuis"), value: f.depuis || "", disabled: !etatEcran.m36 });
+    const caseReleves = h("input", { type: "checkbox", id: id("releves"), checked: relevesAllumes(r) });
     const exemple = h("p", { class: "aide" });
     const montrerExemple = () => {
       const val = (k) => (champs[k] && champs[k].value) || FID_DEFAUT[k];
@@ -221,8 +224,9 @@ export async function vueFiduciaire() {
       const pa = lu("prefixe_avoir") || FID_DEFAUT.prefixe_avoir;
       if (![pf, pa].every((x) => /^[A-Za-z0-9-]{1,12}$/.test(x))) return toast(tr("Un préfixe ne contient que des lettres, des chiffres ou des tirets (12 au plus)."), true);
       if (pf.toUpperCase() === pa.toUpperCase()) return toast(tr("Les factures et les avoirs ont chacun leur préfixe."), true);
-      const nouveau = { actif: caseActif.checked, depuis: depuis.value || "" };
-      for (const k of Object.keys(FID_DEFAUT)) if (k !== "depuis") { const v = lu(k); if (v && v !== FID_DEFAUT[k]) nouveau[k] = v; }
+      // Les autres clés du bloc (disponible, reprise d'une migration) sont gardées : seuls les champs de ce formulaire se réécrivent.
+      const nouveau = { ...brut, actif: caseActif.checked, depuis: depuis.value || "", releves: caseReleves.checked };
+      for (const k of Object.keys(FID_DEFAUT)) if (k !== "depuis") { const v = lu(k); if (v && v !== FID_DEFAUT[k]) nouveau[k] = v; else delete nouveau[k]; }
       if (f.actif && !nouveau.actif && !(await confirmer(tr("Arrêter les factures pour la fiduciaire dans {entreprise} ? Plus aucune facture ne sera proposée ; celles déjà émises restent et se corrigent par un avoir.", { entreprise }), tr("Arrêter"), true))) return;
       if ((pf !== f.prefixe_facture || pa !== f.prefixe_avoir) && etatEcran.liste.length && !(await confirmer(tr("Changer de préfixe démarre une nouvelle série de numéros, à partir de 1. Les factures déjà émises gardent leur numéro. Continuer ?"), tr("Changer")))) return;
       try {
@@ -244,6 +248,8 @@ export async function vueFiduciaire() {
         etatEcran.m36 ? null : h("p", { class: "avertissement" }, tr("Ces réglages ne s'appliquent pas encore, la base attend sa mise à jour (migration 36).")),
         h("label", { class: "case", for: id("actif") }, caseActif, " ", tr("{entreprise} émet des factures pour la fiduciaire", { entreprise })),
         h("p", { class: "aide" }, tr("Case décochée, aucune facture n'est proposée dans cette entreprise. Ce qui a déjà été facturé reste ici et se corrige par un avoir.")),
+        h("label", { class: "case", for: id("releves") }, caseReleves, " ", tr("Relevés mensuels par partenaire")),
+        h("p", { class: "aide" }, tr("Un document par partenaire et par mois de service, avec les numéros des factures. Visible avec les droits de gérer la fiduciaire et de voir les nets.")),
         champ(tr("Date de départ"), depuis, tr("Un service reçu avant cette date et jamais facturé n'est pas proposé. Laissée vide, la date ne limite rien.")),
         h("div", { class: "fid-reglages-grille" }, texte("prefixe_facture"), texte("prefixe_avoir")),
         exemple,
@@ -272,6 +278,7 @@ export async function vueFiduciaire() {
     // replaceChildren écrirait « null » : les blocs absents sont retirés.
     racine.replaceChildren(...[
       h("div", { class: "entete" }, h("div", null, h("h1", null, titre), h("p", { class: "sous" }, simple ? TH.intro.th : tr("Une facture par service, adressée à l'entreprise prestataire, pour la seule part qui revient à l'agence : la commission reçue, ou la marge quand le client a payé chez nous. Jamais ce que le client a payé en tout.")))),
+      simple ? null : ongletsFiduciaire("factures"),
       actif ? null : h("p", { class: "avertissement fid-inactif" }, t("inactif", tr("{entreprise} n'émet pas de factures pour la fiduciaire. Ce qui a déjà été facturé reste ici et se corrige par un avoir.", { entreprise: (entiteActive() || {}).nom || "" }))),
       // Entreprise inactive sans rien à corriger : pas de bloc « À préparer », dont le texte d'aide laisserait croire que des factures viendront.
       !actif && !aPreparer.length ? null : h(

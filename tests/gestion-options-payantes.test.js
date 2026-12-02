@@ -9,7 +9,7 @@ const lireFn = (f) => fs.readFileSync(path.join(racine, "supabase/functions", f)
 
 test("modules à option : fermés sans l'option, dans toutes les façons de travailler, quels que soient les réglages", async () => {
   const M = await import("../src/gestion/js/modules.mjs");
-  assert.deepEqual([...M.OPTIONS].sort(), ["ameliorations", "assistant", "whatsapp"]);
+  assert.deepEqual([...M.OPTIONS].sort(), ["ameliorations", "assistant", "banque", "whatsapp"]);
   for (const fonctionnement of M.FONCTIONNEMENTS) {
     const reglages = { fonctionnement, modules: { whatsapp: true, assistant: true, ameliorations: true } };
     for (const id of ["whatsapp", "assistant", "ameliorations"]) {
