@@ -74,6 +74,17 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
   };
   const validerLigne = (r) => {
     const m = d().banque_mouvements.find((x) => x.id === r.mouvement_id);
+    // Le sens et le plafond d'une fiche, comme banque_valider_ligne (migration 206) : coalesce(reçu, prévu) pour une commission ou un net.
+    if ((["paiement", "commission", "apport"].includes(r.cible) && m.montant < 0) || (["net", "depense", "salaire"].includes(r.cible) && m.montant > 0)) throw new Error(tr("Cette sorte de rapprochement ne va pas dans le sens du mouvement"));
+    if (["paiement", "commission", "net"].includes(r.cible) && r.cible_id) {
+      const val = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
+      const n = r.cible === "paiement" ? null : (d().reservations_nets || []).find((x) => x.id === r.cible_id);
+      const total = r.cible === "paiement" ? val(((d().paiements || []).find((x) => x.id === r.cible_id) || {}).montant) : !n ? null : r.cible === "net" ? val(n.net_paye) ?? val(n.net_prevu) : val(n.commission_recue) ?? val(n.commission_prevue);
+      const deja = d().banque_rapprochements.filter((x) => x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide" && x.id !== r.id).reduce((t, x) => t + c2(x.montant), 0);
+      if (total !== null && deja + c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
+      const e = r.cible === "paiement" ? ((d().paiements || []).find((x) => x.id === r.cible_id) || {}).entite_id : (n || {}).entite_id;
+      if (e) r.cible_entite_id = e;
+    }
     if (r.cible === "depense" && r.cible_id) {
       // Une dépense existante ne s'explique pas au-delà de son montant, tous mouvements confondus (R407-03).
       const dep = d().banque_depenses.find((x) => x.id === r.cible_id && !x.annule_le);
@@ -155,6 +166,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       if (m.statut === "ignore") throw new Error(tr("Mouvement ignoré : le rouvrir avant de le classer"));
       exigerLigne(m.id);
       for (const p of p_parts) {
+        // Comme la contrainte de la migration 205, message brut compris (l'écran le rend lisible : refusLisible).
+        if (["paiement", "net", "commission"].includes(p.cible) && !p.cible_id) throw new Error('new row for relation "banque_rapprochements" violates check constraint "banque_rapprochements_check"');
         exigerPart(m.entite_id, p);
         if (p.cible === "depense" && p.cible_id && depensesMasquees().has(p.cible_id)) refusSalaires();
       }

@@ -52,7 +52,7 @@ test("fiche épuisée : repérée, partielle ou inconnue laissée à la base", a
 test("l'écran passe les restes au lot sûr, signale la proposition et traduit le refus de la base", () => {
   assert.match(VUE, /const surs = lotsSurs\([^;]*restes\)/);
   assert.match(VUE, /lotEpuise\(p, restes\)/);
-  assert.match(VUE, /toast\(tr\(err\.message/);
+  assert.match(VUE, /toast\(tr\(refusLisible\(err\.message/);
   assert.match(EN, /"Cette fiche est déjà rapprochée pour tout son montant"/);
   assert.match(EN, /"Fiche déjà rapprochée pour tout son montant : refusez cette proposition, puis expliquez le mouvement autrement\."/);
 });
