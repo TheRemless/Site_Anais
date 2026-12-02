@@ -1407,6 +1407,16 @@
     ]
    }
   },
+  "237 (PR 421, dans gestion-groupe-2)": {
+   "langues_avant_237": {
+    "personnes": [],
+    "colonnes": {},
+    "neutres": [
+     "langue",
+     "regle"
+    ]
+   }
+  },
   "247 (PR 453)": {
    "second_facteur_codes": {
     "personnes": [

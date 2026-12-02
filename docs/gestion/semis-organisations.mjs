@@ -70,7 +70,7 @@ const sub = (who) => `select set_config('request.jwt.claim.sub', '${who || ""}',
 
 async function semer(db) {
   const cols = {};
-  for (const c of await q(db, `select c.relname t, a.attname n, format_type(a.atttypid, null) ty, a.attnotnull req, d.adbin is not null def, coalesce(pg_get_expr(d.adbin, d.adrelid), '') like '''[]''%' liste, a.attidentity::text ident, a.attgenerated::text gen
+  for (const c of await q(db, `select c.relname t, a.attname n, format_type(a.atttypid, null) ty, a.attnotnull req, d.adbin is not null def, (coalesce(pg_get_expr(d.adbin, d.adrelid), '') like '''[]''%' or exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'c' and a.attnum = any (k.conkey) and pg_get_constraintdef(k.oid) ~ ('jsonb_typeof\\(' || a.attname || '\\) = ''array'''))) liste, a.attidentity::text ident, a.attgenerated::text gen
     from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') order by 1, a.attnum`)) (cols[c.t] ||= []).push(c);
   const refs = {};
@@ -164,6 +164,7 @@ const METIER = {
   conservation_durees: () => null,
   conservation_etat: () => null,
   fermetures_organisation: () => null,
+  second_facteur_revocations: ({ o, n }) => ({ user_id: n ? O[o].employe : O[o].admin }),
   clients: ({ n, p }) => ({ civilite: "Mme", prenom: p.prenom, nom: p.nom, adresse: `1 rue ${p.nom}`, telephone: p.tel, email: p.mail, champs: { passeport: `AB${n}123456`, surnom: `${p.prenom} ${p.nom}` } }),
   dossiers: ({ o, n }) => ({ ref: `D-${o}-${n}`, date_depart: "2026-03-01", date_retour: "2026-03-10", annule: false, cree_par: O[o].employe, dossier_lie_id: undefined, responsable_id: undefined }),
   documents: ({ p, citation }) => ({ type: "devis", contenu: { devise: "EUR", lignes: [{ libelle: citation(p), unite: 1000, qte: 1 }], voyageurs: [`${p.prenom} ${p.nom}`, `Basile ${p.nom}`] } }),

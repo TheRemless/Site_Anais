@@ -4,6 +4,7 @@ begin;
 
 drop function if exists effacer_organisation(uuid, text, boolean, text);
 drop function if exists effacer_organisation_interne(uuid);
+drop function if exists references_orphelines();
 drop function if exists export_page(text, integer, integer, uuid);
 drop function if exists export_tables(uuid);
 drop function if exists export_exclues();

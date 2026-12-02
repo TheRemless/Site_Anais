@@ -276,8 +276,9 @@ grant execute on function demander_fermeture(text), annuler_fermeture(uuid) to a
 -- Les politiques de lecture ne suffisent pas : une administratrice ne lit ni les fils de l'assistant de ses collègues ni la file des envois. Deux fonctions de la
 -- base rendent les tables de SON organisation, page par page, avec la découpe de filtre_organisation (la même que l'export en ligne de commande, comparée par le
 -- contrôle). Jamais remis : les comptes de connexion, les clés, les coûts de l'IA, les événements bruts, les empreintes du registre (TABLES_JAMAIS_REMISES).
+-- La migration 251 y ajoute les notes de l'éditeur (abonnements_historique, abonnements_encaissements).
 create or replace function export_exclues() returns text[] language sql immutable set search_path = public, pg_temp as $$
-  select array['abonnements_historique', 'abonnements_encaissements', 'abonnements_push', 'assistant_journal', 'whatsapp_evenements', 'quotas_reservations', 'banque_comptes_secrets', 'effacements', 'fichiers_a_effacer']
+  select array['abonnements_push', 'assistant_journal', 'whatsapp_evenements', 'quotas_reservations', 'banque_comptes_secrets', 'effacements', 'fichiers_a_effacer']
 $$;
 revoke all on function export_exclues() from public, anon, authenticated;
 
@@ -325,6 +326,27 @@ grant execute on function export_tables(uuid), export_page(text, integer, intege
 -- ---- 4. Effacer une organisation -------------------------------------------------------------------------------------------------------------------------------
 -- Les déclencheurs et les clés étrangères sont coupés le temps de la transaction (session_replication_role, permis au rôle postgres de Supabase) : sans cela les
 -- factures pour la fiduciaire, figées, et la garde du dernier administrateur bloqueraient. La cohérence est donc vérifiée ensuite, clé par clé.
+-- Les lignes qui désignent une ligne absente, clé étrangère par clé étrangère.
+create or replace function references_orphelines() returns table (cle text, enfant text, col text, seule boolean, facultative boolean, orpheline text, n bigint)
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  r record;
+begin
+  for r in select f.conrelid::regclass::text || ' ' || f.conname cle, f.conrelid::regclass::text enfant, f.confrelid::regclass::text parent,
+      string_agg(format('x.%I = p.%I', a.attname, b.attname), ' and ' order by k.i) jonction, string_agg(format('x.%I is not null', a.attname), ' and ') remplies,
+      min(a.attname)::text col, count(*) = 1 seule, bool_and(not a.attnotnull) facultative
+    from pg_constraint f, unnest(f.conkey, f.confkey) with ordinality k(de, vers, i), pg_attribute a, pg_attribute b
+    where f.contype = 'f' and f.connamespace = 'public'::regnamespace and f.confrelid in (select oid from pg_class where relnamespace = 'public'::regnamespace)
+      and a.attrelid = f.conrelid and a.attnum = k.de and b.attrelid = f.confrelid and b.attnum = k.vers group by f.oid, 1, 2, 3 loop
+    cle := r.cle; enfant := r.enfant; col := r.col; seule := r.seule; facultative := r.facultative;
+    orpheline := format('%s and not exists (select 1 from %s p where %s)', r.remplies, r.parent, r.jonction);
+    execute format('select count(*) from %s x where %s', r.enfant, orpheline) into n;
+    if n > 0 then return next; end if;
+  end loop;
+end
+$$;
+revoke all on function references_orphelines() from public, anon, authenticated;
+
 create or replace function effacer_organisation_interne(p_org uuid) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   r record;
@@ -334,7 +356,7 @@ declare
   fichiers integer;
   comptes uuid[];
   coffres uuid[];
-  filtre_de jsonb := '{}';
+  orphelines jsonb;
   -- Les tables mères en dernier : les filtres des autres les lisent.
   meres constant text[] := array['agent_conversations', 'notifications', 'partenaires_acces', 'prestations', 'reservations', 'dossiers', 'whatsapp_conversations', 'whatsapp_comptes', 'profils', 'entites', 'organisations'];
 begin
@@ -348,6 +370,7 @@ begin
     where split_part(o.name, '/', 1) = p_org::text or split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org) on conflict do nothing;
   get diagnostics fichiers = row_count;
 
+  orphelines := (select coalesce(jsonb_object_agg(o.cle, o.n), '{}'::jsonb) from references_orphelines() o);
   execute 'set local session_replication_role = replica';
   for r in select c.relname::text t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('effacements', 'fichiers_a_effacer')
     order by coalesce(array_position(meres, c.relname::text), 0), 1 loop
@@ -359,17 +382,16 @@ begin
   end loop;
   execute 'set local session_replication_role = origin';
 
-  -- Aucune ligne d'une autre organisation ne doit désigner ce qui vient de partir. Une référence facultative est vidée, une obligatoire arrête tout.
-  for r in select fk.conrelid::regclass::text enfant, fk.confrelid::regclass::text parent, fk.conname,
-      string_agg(format('x.%I = p.%I', a.attname, b.attname), ' and ' order by k.i) jonction, string_agg(format('x.%I is not null', a.attname), ' and ') remplies,
-      min(a.attname) col, count(*) nb, bool_and(not a.attnotnull) facultative, bool_or(fk.confdeltype = 'c') as cascade
-    from pg_constraint fk, unnest(fk.conkey, fk.confkey) with ordinality k(n, m, i), pg_attribute a, pg_attribute b
-    where fk.contype = 'f' and fk.connamespace = 'public'::regnamespace and fk.confrelid::regclass::text not like 'auth.%' and a.attrelid = fk.conrelid and a.attnum = k.n and b.attrelid = fk.confrelid and b.attnum = k.m group by fk.oid, 1, 2, 3 loop
-    execute format('select count(*) from %s x where %s and not exists (select 1 from %s p where %s)', r.enfant, r.remplies, r.parent, r.jonction) into n;
-    -- Une table de la plateforme rangée par personne (codes du second facteur, migration 247) : ce que sa clé « on delete cascade » aurait fait.
-    if n > 0 and r.cascade and filtre_organisation(r.enfant) is null then execute format('delete from %s x where %s and not exists (select 1 from %s p where %s)', r.enfant, r.remplies, r.parent, r.jonction);
-    elsif n > 0 and r.nb = 1 and r.facultative then execute format('update %s x set %I = null where %s and not exists (select 1 from %s p where %s)', r.enfant, r.col, r.remplies, r.parent, r.jonction);
-    elsif n > 0 then raise exception 'Effacement arrêté : % ligne(s) d''une autre organisation désignent celle-ci (%)', n, r.conname; end if;
+  -- Les tables de la plateforme rangées par personne (codes du second facteur, migration 247) : ce que leur clé « on delete cascade » aurait fait.
+  for r in select f.conrelid::regclass::text enfant, a.attname col from pg_constraint f join pg_attribute a on a.attrelid = f.conrelid and a.attnum = f.conkey[1]
+    where f.contype = 'f' and f.confrelid = 'public.profils'::regclass and f.confdeltype = 'c' and cardinality(f.conkey) = 1 and filtre_organisation((select relname::text from pg_class where oid = f.conrelid)) is null loop
+    execute format('delete from %s x where x.%I = any ($1)', r.enfant, r.col) using comptes;
+  end loop;
+  -- Aucune ligne d'une autre organisation ne doit désigner ce qui vient de partir. Une référence facultative est vidée, une obligatoire arrête tout. Une anomalie
+  -- qui existait avant ne compte pas : elle n'est ni corrigée ni un motif d'arrêt.
+  for r in select * from references_orphelines() o where o.n > coalesce((orphelines ->> o.cle)::bigint, 0) loop
+    if r.seule and r.facultative then execute format('update %s x set %I = null where %s', r.enfant, r.col, r.orpheline);
+    else raise exception 'Effacement arrêté : % ligne(s) d''une autre organisation désignent celle-ci (%)', r.n, r.cle; end if;
   end loop;
 
   -- Le coffre de Supabase, seulement s'il y a une clé à retirer.

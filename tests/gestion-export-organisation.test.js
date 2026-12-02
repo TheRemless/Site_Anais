@@ -34,7 +34,9 @@ test("l'export en ligne de commande et l'écran excluent la même liste, la base
   assert.equal(lib.TABLES_JAMAIS_REMISES, TABLES_JAMAIS_REMISES);
   const sql = fs.readFileSync(path.join(__dirname, "..", "docs/gestion/migration-249-conservation-depart.sql"), "utf8");
   const enBase = [...sql.slice(sql.indexOf("function export_exclues()")).match(/array\[([^\]]+)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => `public.${m[1]}`).sort();
-  assert.deepEqual(enBase, TABLES_JAMAIS_REMISES.filter((x) => x.startsWith("public.")).sort());
+  // Les deux tables de l'abonnement s'ajoutent en base par la migration 251, qui les crée.
+  const par251 = ["public.abonnements_encaissements", "public.abonnements_historique"];
+  assert.deepEqual([...enBase, ...par251].sort(), TABLES_JAMAIS_REMISES.filter((x) => x.startsWith("public.")).sort());
 });
 
 test("l'export lit les tables par pages, livre les données d'abord et nomme les fichiers manquants", async () => {

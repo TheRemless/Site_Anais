@@ -505,6 +505,7 @@ const DYNAMIQUE = {
   conservation_passer: "migration 249 : format() sur les conditions écrites dans conservation_familles(), la date limite passe en paramètre",
   export_tables: "migration 249 : format() sur les tables lues dans pg_class et le filtre de filtre_organisation(), sans horloge",
   export_page: "migration 249 : format() sur une table vérifiée dans pg_class et sa clé primaire, sans horloge",
+  references_orphelines: "migration 249 : format() sur les clés étrangères lues dans pg_constraint, sans horloge",
   effacer_organisation_interne: "migration 249 : format() sur les tables lues dans pg_class et les clés étrangères lues dans pg_constraint, sans horloge",
 };
 const dynNonListees = [...new Set(fns.filter((f) => DYNAMIQUE_RE.test(sansCommentaires(f.def))).map((f) => f.nom))].filter((n) => !DYNAMIQUE[n]);
