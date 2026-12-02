@@ -4796,3 +4796,4 @@ import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
+import { EN_ABONNEMENT } from "./i18n-en-abonnement.mjs"; for (const [k, v] of Object.entries(EN_ABONNEMENT)) if (!(k in EN)) EN[k] = v; // abonnement (lot V6)

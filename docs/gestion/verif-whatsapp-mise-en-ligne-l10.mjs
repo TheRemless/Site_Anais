@@ -19,6 +19,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const toutes = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 const Z = "00000000-0000-0000-0000-00000000a000";
 const NUM = "+15550000001";
+const RANG_250 = toutes.findIndex((f) => f.startsWith("migration-250-"));
+if (RANG_250 < 0) throw new Error("migration 250 introuvable");
+const DEPUIS_250 = toutes.filter((f, i) => i >= RANG_250);
 const PROFIL_ENV = "profil-env";
 
 async function base({ m233, m234 }) {
@@ -28,6 +31,8 @@ async function base({ m233, m234 }) {
   for (const f of toutes) {
     if (f.startsWith("migration-233-") && !m233) continue;
     if (f.startsWith("migration-234-") && !m234) continue;
+    // Le lot Abonnement (250 et suivantes) lit whatsapp_comptes : il suit la 233, sur une base où elle est passée.
+    if (DEPUIS_250.includes(f) && !m233) continue;
     await db.exec(lire(f));
   }
   await db.query("update whatsapp_reglages set numero = $1, nuit_active = true, nuit_debut = '22:00', nuit_fin = '06:00' where organisation_id = $2", [NUM, Z]);
@@ -110,6 +115,7 @@ async function combinaison(code, m233, m234, ligne) {
   }
   const db = await base({ m233: true, m234: true });
   await db.exec(lire("migration-233-whatsapp-comptes.sql") + lire("migration-234-whatsapp-sans-slug.sql"));
+  for (const f of DEPUIS_250) await db.exec(lire(f)); // la 251 complète le message de nuit de la 234
   const b = await un(db, "select file_size_limit from storage.buckets where id = 'whatsapp-sortant'");
   ok(b && Number(b.file_size_limit) === 16777216, "après toutes les migrations puis 233 et 234 rejouées : le bucket garde 16 Mo (migration 137)");
 }
@@ -166,6 +172,7 @@ ok(motifs.size === 1, `message de nuit : la même décision dans toutes les comb
   await db.exec("rollback").catch(() => {});
   ok(/mis de côté/.test(refus233) && (await un(db, "select to_regclass('public.whatsapp_comptes') t")).t, "R400-09 : retour-233 refuse tant que des événements « autre_organisation » attendent, et n'a rien retiré");
   await db.exec(lire("migration-234-whatsapp-sans-slug.sql"));
+  for (const f of DEPUIS_250) await db.exec(lire(f));
   // La fonction du lot L10 revient : sa reprise remet en file les événements de B, rangés chez B.
   await db.query("update whatsapp_evenements set essais = 0, erreur = null where organisation_id = $1 and erreur = 'autre_organisation' and traite_le is null", [B]);
   const pris = (await db.query("select * from whatsapp_reserver_evenement($1)", [b.ev.id])).rows[0];

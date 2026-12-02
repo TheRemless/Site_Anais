@@ -1,4 +1,4 @@
-import { init, etat, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { init, etat, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient, organisation } from "./etat.mjs";
 import { MODULES, moduleDeLEcran, moduleDeLAdresse } from "./modules.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
@@ -68,6 +68,8 @@ const ROUTES = [
   [/^#\/assistant(?:\?.*)?$/, "reglages", vers(() => import("./views/assistant-suivi.mjs"), "vueAssistantSuivi")],
   [/^#\/memoire(?:\?.*)?$/, "reglages", vers(() => import("./views/memoire.mjs"), "vueMemoire")],
   [/^#\/admin$/, "admin", vers(() => import("./views/admin.mjs"), "vueAdmin")],
+  [/^#\/abonnement$/, "abonnement", vers(() => import("./views/abonnement.mjs"), "vueAbonnement")],
+  [/^#\/agences(?:\/([\w-]+))?$/, "agences", vers(() => import("./views/editeur-agences.mjs"), "vueEditeurAgences")],
   [/^#\/journal$/, "journal", vers(() => import("./views/journal.mjs"), "vueJournal")],
   [/^#\/analyses(?:\/([a-z]+))?(?:\?.*)?$/, "analyses", vers(() => import("./views/analyses.mjs"), "vueAnalyses")],
   [/^#\/groupe$/, "groupe", vers(() => import("./views/groupe.mjs"), "vueGroupe")],
@@ -272,6 +274,9 @@ function ecrans() {
         ...si(peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")), { href: "#/import", libelle: tr("Importer"), cle: "import", icone: "telecharger" }),
         ...si(estSuperAdmin(), { href: "#/champs", libelle: tr("Champs de l'agence"), cle: "champs", icone: "crayon" }),
         ...si(estSuperAdmin(), { href: "#/admin", libelle: tr("Administration"), cle: "admin", icone: "admin" }),
+        // Abonnement (lot V6) : l'administration d'une agence cliente. L'organisation éditrice est hors du cycle, son éditeur voit ses agences.
+        ...si(estSuperAdmin() && (organisation() || {}).hors_cycle === false, { href: "#/abonnement", libelle: tr("Abonnement"), cle: "abonnement", icone: "billet" }),
+        ...si(etat.moi && etat.moi.plateforme, { href: "#/agences", libelle: tr("Agences clientes"), cle: "agences", icone: "groupe" }),
       ],
     },
   ].filter((s) => s.items.length);
@@ -576,6 +581,14 @@ const fiduciaireAuMenu = () => peut("fiduciaire.preparer") && moduleActif("fiduc
 // Les salaires sont des données personnelles : le module doit être allumé et la personne avoir le droit de les voir.
 const salairesAuMenu = () => moduleActif("salaires") && peut("salaires.voir");
 
+// Bandeau de l'abonnement (lot V6), chargé à la demande et seulement chez une agence cliente : l'organisation éditrice n'a rien à charger.
+const zoneAbonnement = () => {
+  if ((organisation() || {}).hors_cycle !== false) return null;
+  const zone = h("div", { hidden: true });
+  import("./views/bandeau-abonnement.mjs").then((m) => zone.replaceWith(m.bandeauAbonnement())).catch(() => {});
+  return zone;
+};
+
 // Écrans propres à un module (modules.mjs) : fermés si le module n'existe pas ou est masqué pour cette entreprise.
 // Une adresse rattachée à un module à option (#/assistant, clé de route « reglages ») suit ce module (lot L8).
 function ecranDeLEntreprise(cle, hash = location.hash) {
@@ -633,7 +646,7 @@ async function afficherVoucherSeul() {
 function coque() {
   // Lien d'évitement (WA-09) : la première tabulation propose d'aller au contenu de l'écran sans traverser le menu.
   const eviter = h("a", { class: "lien-evitement", href: "#principal", onclick: (e) => (e.preventDefault(), document.getElementById("principal").focus()) }, tr("Aller au contenu"));
-  return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus(), h("div", { id: "annonce-ecran", class: "visuellement-cache", role: "status", "aria-live": "polite" }));
+  return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), zoneAbonnement(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), boutonPlus(), h("div", { id: "annonce-ecran", class: "visuellement-cache", role: "status", "aria-live": "polite" }));
 }
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
@@ -999,7 +1012,14 @@ async function afficher() {
   // Partenaire chauffeur (migration 115) : son écran en thaï, rien d'autre (ni menu, ni entreprise, ni réglages).
   if (etat.partenaire && !entiteActive()) return afficherPartenaire();
   if (ROUTE_DEMANDES_ESSAI.test(location.hash) && etat.moi && etat.moi.plateforme) return afficherSeul(async () => (await import("./views/demandes-essai.mjs")).vueDemandesEssai(), tr("Demandes d'essai - Gestion"));
+  // Un éditeur sans entreprise à lui n'a pas la coque : la liste des agences s'ouvre seule, comme les demandes d'essai.
+  const agences = !entiteActive() && etat.moi && etat.moi.plateforme && /^#\/agences(?:\/([\w-]+))?$/.exec(location.hash);
+  if (agences) return afficherSeul(async () => (await import("./views/editeur-agences.mjs")).vueEditeurAgences(agences[1]), tr("Agences clientes - Gestion"));
   quitterPartenaire();
+  // Agence suspendue (migration 251) : la base ne rend plus rien, l'écran dit pourquoi au lieu de « Votre première entreprise ».
+  // Seul un compte rattaché à une organisation et sans aucune entreprise pose la question ; sans réponse, l'écran d'avant.
+  const suspendu = !entiteActive() && etat.moi && etat.moi.organisation_id ? await import("./views/abonnement.mjs").then((m) => m.ecranFerme({ langues: selecteurLangue(), demo: etat.store.mode === "demo" ? bandeauDemo() : null, deconnecter: etat.store.mode === "supabase" ? deconnecter : null })).catch(() => null) : null;
+  if (suspendu) return void (vider(racine).append(suspendu), (document.title = tr("Accès suspendu - Gestion")));
   if (!entiteActive()) {
     vider(racine).append(
       h(
@@ -1017,7 +1037,7 @@ async function afficher() {
           ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouvelleEntiteModal(() => { const e = etat.brut.entites[etat.brut.entites.length - 1]; if (e) changerEntite(e.id); afficher(); }) }, tr("Créer votre première entreprise"))
           : null,
         etat.moi && etat.moi.plateforme ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouveauClientModal(() => afficher()) }, tr("Nouveau client")) : null,
-        etat.moi && etat.moi.plateforme ? h("p", null, h("a", { href: "#/demandes-essai" }, tr("Demandes d'essai"))) : null,
+        etat.moi && etat.moi.plateforme ? h("p", null, h("a", { href: "#/agences" }, tr("Agences clientes")), " · ", h("a", { href: "#/demandes-essai" }, tr("Demandes d'essai"))) : null,
         etat.moi && etat.moi.plateforme ? listeClientsPlateforme({ apres: () => afficher() }) : null,
         // Options payantes des organisations (lot L8), chargées à la demande : l'éditeur les règle aussi sans entreprise à lui.
         etat.moi && etat.moi.plateforme ? ((zone) => (import("./views/options-organisation.mjs").then((m) => zone.append(m.sectionOptionsEditeur() || "")), zone))(h("div", { style: "text-align:left;margin-top:1.5rem" })) : null,

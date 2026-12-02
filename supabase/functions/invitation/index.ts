@@ -5,6 +5,7 @@
 // Aucun e-mail n'est envoyé : l'outil montre le lien, Anaïs l'envoie elle-même. Voir calc.js pour les règles.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { accesCoherents, annulationPermise, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
+import { refusAbonnement } from "./abonnement.js";
 import { alerterLien, lienDeMotDePasse } from "./liens.js";
 import { supprimerCompte } from "./suppression.js";
 
@@ -71,11 +72,17 @@ Deno.serve(async (req) => {
     if (!cible) return json({ erreur: "personne_inconnue" }, 404);
     const noterClient = (action: string, libelle: string, compte: string) =>
       service.from("journal").insert({ entite_id: null, organisation_id: lu.organisationId, user_id: qui.user.id, table_name: "comptes", action, cible: compte, libelle, details: {} }).then(() => null, () => null);
-    const r = await lienDeMotDePasse({ service, userId: cible.user_id, organisation: lu.organisationId, appelant: qui.user.id, retour: lu.retour, refuser: () => noterClient("lien_refuse", "", cible.user_id) });
+    const r = await lienDeMotDePasse({ service, userId: cible.user_id, organisation: lu.organisationId, appelant: qui.user.id, retour: lu.retour, refuser: async () => void (await noterClient("lien_refuse", "", cible.user_id)) });
     if (!r.ok) return json({ erreur: r.erreur }, r.statut);
     await noterClient("lien_mot_de_passe", r.nom, r.compte);
     await alerterLien({ service, organisation: lu.organisationId, appelant: qui.user.id, compte: r.compte, dejaConnecte: r.dejaConnecte });
     return json({ lien: r.lien, email: r.email, nom: r.nom, langue: r.langue, user_id: cible.user_id });
+  }
+
+  // Avant le contrôle du droit : une administration suspendue n'en a plus aucun, et « abonnement » lui dit pourquoi.
+  if (lu.action === "inviter") {
+    const refus = await refusAbonnement(sb);
+    if (refus) return json({ erreur: refus.erreur }, refus.statut);
   }
 
   const { data: estAdmin, error: errAdmin } = await sb.rpc("est_super_admin");
@@ -97,8 +104,8 @@ Deno.serve(async (req) => {
   if (lu.action === "inviter") {
     if (lu.acces.length) {
       const [{ data: roles, error }, { data: ents, error: errE }] = await Promise.all([
-        admin.from("roles").select("id, entite_id").in("id", lu.acces.map((a) => a.role_id)),
-        admin.from("entites").select("id, organisation_id").in("id", lu.acces.map((a) => a.entite_id)),
+        admin.from("roles").select("id, entite_id").in("id", lu.acces.map((a: { role_id: string; entite_id: string }) => a.role_id)),
+        admin.from("entites").select("id, organisation_id").in("id", lu.acces.map((a: { role_id: string; entite_id: string }) => a.entite_id)),
       ]);
       if (error || errE) return json({ erreur: "base" }, 500);
       if (!accesCoherents(lu.acces, roles || []) || !entreprisesDeLOrganisation(lu.acces, ents || [], organisation)) return json({ erreur: "acces_invalide" }, 400);
@@ -127,7 +134,7 @@ Deno.serve(async (req) => {
     const profil = await admin.from("profils").upsert({ user_id: userId, email: lu.email, nom: lu.nom || null, organisation_id: organisation, langue: lu.langue || (org && org.langue) || null, actif: true }, { onConflict: "user_id" });
     if (profil.error) return json({ erreur: "profil_impossible", user_id: userId, lien: data.properties.action_link }, 500);
     if (lu.acces.length) {
-      const m = await admin.from("membres").upsert(lu.acces.map((a) => ({ user_id: userId, entite_id: a.entite_id, role_id: a.role_id })), { onConflict: "user_id,entite_id" });
+      const m = await admin.from("membres").upsert(lu.acces.map((a: { role_id: string; entite_id: string }) => ({ user_id: userId, entite_id: a.entite_id, role_id: a.role_id })), { onConflict: "user_id,entite_id" });
       // Le compte existe déjà : l'outil le dit et propose de régler les accès à la main plutôt que de tout perdre.
       if (m.error) return json({ erreur: "acces_impossible", user_id: userId, lien: data.properties.action_link }, 500);
     }
@@ -138,7 +145,7 @@ Deno.serve(async (req) => {
 
   if (lu.action === "lien_mot_de_passe") {
     // L'adresse vient du service d'authentification, l'appartenance à l'organisation de l'identifiant du compte (liens.js).
-    const r = await lienDeMotDePasse({ service: admin, userId: lu.userId, organisation, appelant: qui.user.id, retour: lu.retour, refuser: () => noter("lien_refuse", "", lu.userId) });
+    const r = await lienDeMotDePasse({ service: admin, userId: lu.userId, organisation, appelant: qui.user.id, retour: lu.retour, refuser: async () => void (await noter("lien_refuse", "", lu.userId)) });
     if (!r.ok) return json({ erreur: r.erreur }, r.statut);
     // La ligne porte l'identifiant du compte que le service d'authentification a réellement visé et son nom, jamais son adresse.
     await noter("lien_mot_de_passe", r.nom, r.compte, { expire_le });

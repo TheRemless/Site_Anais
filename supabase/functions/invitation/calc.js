@@ -34,6 +34,7 @@ export function redirectionAutorisee(url, origines) {
 }
 
 // Lit et contrôle la demande. Renvoie { ok: true, action, ... } ou { ok: false, erreur }.
+/** @param {any} demande @param {{ origines?: string[] }} [options] @returns {any} */
 export function lireDemande(demande, { origines = [] } = {}) {
   if (!demande || typeof demande !== "object") return { ok: false, erreur: "demande_invalide" };
   const { action } = demande;

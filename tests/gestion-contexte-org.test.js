@@ -231,10 +231,15 @@ test("lecture des organisations : colonnes 157 lues quand la base les a, repli s
   const base = ["id", "nom", "fuseau", "langue", "statut", "options", "created_at"];
   const zwald = { id: "org-z", nom: "Org Z", fuseau: "Asia/Bangkok", langue: "fr", statut: "actif", options: ["whatsapp"], created_at: "2026-11-18", libelle_admin: null, pays: "TH", indicatif: "+66", locale: "fr-CH", devise: null };
   // Base avec la 157 : les colonnes arrivent à l'écran, une seule requête.
-  const a = lecture([...base, "libelle_admin", "pays", "indicatif", "locale", "devise"], zwald);
+  const a = lecture([...base, "libelle_admin", "pays", "indicatif", "locale", "devise", "hors_cycle"], zwald);
   const [avec] = await a.lire();
   assert.equal(a.demandes.length, 1);
   assert.equal(E.contexteDe(avec).indicatif, "+66");
+  // Base sans la migration 250 : relue une fois sans hors_cycle, puis plus jamais demandée.
+  const d = lecture([...base, "libelle_admin", "pays", "indicatif", "locale", "devise"], zwald);
+  assert.equal(E.contexteDe((await d.lire())[0]).indicatif, "+66");
+  await d.lire();
+  assert.equal(d.demandes.length, 3);
   // Base sans la 157 (production aujourd'hui) : relue sans les colonnes, rien ne casse, contexte identique pour Zwald.
   const b = lecture([...base, "libelle_admin"], zwald);
   const [sans] = await b.lire();

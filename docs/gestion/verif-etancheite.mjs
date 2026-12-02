@@ -5,6 +5,7 @@
 //   Aussi refusés : une fonction « security definer » sans search_path, un autre schéma ouvert, un fichier de migration non chargé.
 //   Chaque table : sécurité par ligne activée ; chez B, aucune ligne de A n'est lue ; ni UPDATE ni DELETE ne la touchent
 //   (relu en propriétaire de la base, qui voit tout) ; un INSERT portant une clé de A est refusé.
+//   L'administration d'une agence suspendue (migration 251) joue les mêmes attaques : elle doit être refusée partout où une active l'est.
 //   Chaque fonction ouverte aux comptes connectés : elle figure dans etancheite-fonctions.json avec un appel d'attaque
 //   (des identifiants de A passés par B) et le résultat attendu. Une fonction absente du fichier fait échouer le contrôle.
 // Les fuites connues y portent « a_corriger » et « constat » : elles seules s'affichent en grand sans faire échouer. Une fuite corrigée fait échouer
@@ -213,7 +214,9 @@ const estGlobale = (nom) => Boolean(CONF.semis[nom]?._globale);
 const filtreA = (nom) => (estGlobale(nom) ? "true" : `t::text ~* 'aaaaaaaa-|ZZA'`);
 const estVue = (nom) => ["v", "m"].includes(relations.find((x) => x.nom === nom)?.genre);
 const lignesDeA = async (nom) => (await q(`select ${estVue(nom) ? "''" : "t.xmin::text"} || ' ' || t::text as l from ${i(nom)} t where ${filtreA(nom)} order by 1`)).map((x) => x.l).join("\n");
-const photo = async () => { const p = {}; for (const t of tables) p[t.nom] = await lignesDeA(t.nom); return p; };
+// Une seule requête pour toutes les tables : le contrôle en prend plusieurs milliers.
+const SQL_PHOTO = tables.map((t) => `select '${t.nom}' n, (select string_agg(md5(l), ',' order by l) from (select t.xmin::text || ' ' || t::text l from ${i(t.nom)} t where ${filtreA(t.nom)}) x) v`).join(" union all ");
+const photo = async () => Object.fromEntries((await q(SQL_PHOTO)).map((x) => [x.n, x.v]));
 const changees = (avant, apres) => Object.keys(avant).filter((t) => avant[t] !== apres[t]);
 
 // Exécute une requête sous un compte, dans la transaction en cours, et revient au propriétaire de la base.
@@ -446,6 +449,54 @@ const QUELCONQUES = ["", "x", "admin de B reçoit une donnée de A : []", "accep
 const TROP_LARGE = (motif) => motif.length < 15 || QUELCONQUES.some((p) => new RegExp(motif).test(p));
 const texteDe = (r) => (r.ok ? JSON.stringify(r.rows) : r.err);
 
+// ---------- Comptes anormaux ----------
+// Une garde « if not (… = mon_organisation()) » comparée à une organisation vide ne vaut ni vrai ni faux : elle ne refuse plus. Chaque fonction est donc rejouée
+// par des comptes qui n'ont plus d'organisation, ou plus rien, avec le résultat attendu d'une agence active, puis avec des identifiants NULL.
+const couper = (sql) => `set local session_replication_role = replica; ${sql}; set local session_replication_role = origin;`;
+const SANS_PROFIL = uid("dddddddd", 1);
+await db.exec(`set session_replication_role = replica; insert into auth.users (id, email) values ('${SANS_PROFIL}', 'sans-profil@test'); set session_replication_role = origin;`);
+const ANORMAUX = [
+  ["admin sans organisation", O.B.admin, couper(`update profils set organisation_id = null where user_id = '${O.B.admin}'`)],
+  ["admin désactivée de B", O.B.admin, couper(`update profils set actif = false where user_id = '${O.B.admin}'`)],
+  ["compte sans profil", SANS_PROFIL, ""],
+  ["partenaire de B", O.B.partenaireCompte, ""],
+];
+if (relations.find((r) => r.nom === "profils").a("acces")) ANORMAUX.unshift(["admin suspendue de B", O.B.admin, couper(`update organisations set statut = 'suspendu' where id = '${O.B.org}'; update profils set acces = 'coupe' where organisation_id = '${O.B.org}'`)]);
+// Les identifiants de l'attaque remplacés par NULL, texte SQL par texte SQL : « '{A.entite}' » et un chemin ou une clé qui le contient deviennent « null », un JSON garde
+// sa forme et perd ses identifiants.
+const ID = /\{[AB]\.(?!marque)[a-zA-Z_0-9.]+\}/;
+const sansId = (appel) => appel.replace(/'((?:[^']|'')*)'/g, (tout, t) => (!ID.test(t) ? tout : /^\s*(\{\s*"|\[)/.test(t) ? `'${t.replace(new RegExp(`"[^"]*${ID.source}[^"]*"(?!\\s*:)`, "g"), "null")}'` : "null"));
+for (const [a, b] of [["f('{A.org}', 2)", "f(null, 2)"], ["f('{\"id\": \"{A.clients}\", \"n\": 1}'::jsonb)", "f('{\"id\": null, \"n\": 1}'::jsonb)"], ["f('{A.entite}/x/y.pdf', '{A.marque} z')", "f(null, '{A.marque} z')"], ["f(array['{B.org}'])", "f(array[null])"]])
+  if (sansId(a) !== b) echec(`témoin des identifiants vides : ${a} devient ${sansId(a)}`);
+// Une administration suspendue exporte ses données et demande ou annule sa fermeture (migrations 249 et 251) : sans identifiant, c'est son agence, la réponse est
+// permise. Elle reste jugée sur ce qu'elle rend et touche de A, et refusée avec un identifiant de A.
+const SUSPENDUE_OUVERT = new Set(["fermeture_etat", "fermeture_en_cours", "demander_fermeture", "annuler_fermeture", "export_tables", "export_page", "noter_export", "dossiers_a_exporter", "mon_abonnement"]);
+// « sans_identifiant » (etancheite-fonctions.json) : la raison écrite pour laquelle une réponse à un identifiant NULL ne dit rien de personne.
+// Une fonction jouée par un compte anormal : aucune trace de A, rien de modifié chez A ni sur la plateforme, et le refus qu'une agence active reçoit.
+// Avec un identifiant NULL, une réponse vide vaut un refus.
+async function jugerAnormaux(nom, c, acteurs = ANORMAUX) {
+  const problemes = [];
+  for (const [qui, compte, prepare] of acteurs) {
+    for (const [forme, appel] of [["", c.appel], [" (identifiants NULL)", sansId(c.appel)]]) {
+      if (forme && (appel === c.appel || c.sans_identifiant)) continue;
+      await aPart(async () => {
+        if (prepare) await db.exec(prepare);
+        if (c.avant) await db.exec(couper(remplir(c.avant)));
+        const p = await photo();
+        const r = await sous(compte, remplir(appel));
+        const touchees = changees(p, await photo()).filter((t) => !(c.touche || []).includes(t));
+        if (touchees.length) problemes.push(`${qui}${forme} modifie chez A ou la plateforme : ${touchees.join(", ")}`);
+        if (MARQUE.test(texteDe(r)) && !(c.echo && !MARQUE.test(texteDe(r).replaceAll(remplir(c.echo), "")))) problemes.push(`${qui}${forme} reçoit une donnée de A : ${texteDe(r).slice(0, 160)}`);
+        if (!r.ok || (forme && qui === "admin suspendue de B" && SUSPENDUE_OUVERT.has(nom))) return;
+        if (c.interdit && new RegExp(c.interdit).test(texteDe(r))) problemes.push(`${qui}${forme} reçoit un résultat interdit (${c.interdit}) : ${texteDe(r).slice(0, 160)}`);
+        if (c.attendu === "refus" && !(forme && sansEffet(r.rows))) problemes.push(`${qui}${forme}, accepté au lieu d'être refusé : ${texteDe(r).slice(0, 160)}`);
+        else if (c.attendu === "vide" && !sansEffet(r.rows)) problemes.push(`${qui}${forme}, résultat non vide : ${texteDe(r).slice(0, 160)}`);
+        else if (c.attendu === "non" && !refusMetier(r.rows) && !sansEffet(r.rows)) problemes.push(`${qui}${forme}, pas de refus dans la réponse : ${texteDe(r).slice(0, 160)}`);
+      });
+    }
+  }
+  return problemes;
+}
 for (const [nom, c] of Object.entries(CONF.fonctions)) {
   if (!noms.includes(nom)) continue;
   // L'attaque appelle bien la fonction qu'elle prétend éprouver.
@@ -464,6 +515,7 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
     else if (c.temoin === "agit" && !t.touchees.length) echec(`${nom} : témoin chez A sans effet, l'attaque ne prouve rien`);
     else if (!["non-vide", "agit", "accepte"].includes(c.temoin)) echec(`${nom} : « temoin » vaut non-vide, agit, accepte ou aucun`);
   } else if (!c.pourquoi) echec(`${nom} : sans témoin, il faut « pourquoi »`);
+  if ("sans_identifiant" in c && String(c.sans_identifiant).length < 40) echec(`${nom} : « sans_identifiant » demande une raison écrite`);
 
   const problemes = [];
   for (const [qui, compte] of ACTEURS) {
@@ -489,6 +541,7 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
     else if (!["refus", "vide", "non", "libre", "comme_inconnu"].includes(c.attendu)) echec(`${nom} : « attendu » vaut refus, vide, non, libre ou comme_inconnu`);
     if (c.attendu === "libre" && !c.pourquoi) echec(`${nom} : « libre » demande « pourquoi »`);
   }
+  problemes.push(...(await jugerAnormaux(nom, c)));
   const uniques = [...new Set(problemes)];
   if (c.a_corriger) {
     // Seule la fuite décrite par « constat » est tolérée : une autre, sur la même fonction, fait échouer.
@@ -500,7 +553,23 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
     else echec(`${nom} : la fuite ${c.ref} ne se reproduit plus, retirez « a_corriger » (et « ref », « raison », « constat ») de etancheite-fonctions.json`);
   } else for (const p of uniques) echec(`${nom} : ${p}`);
 }
-console.log(`  ok: ${fonctions.length} fonctions attaquées`);
+console.log(`  ok: ${fonctions.length} fonctions attaquées, rejouées par ${ANORMAUX.length} comptes anormaux, ${noms.filter((x) => CONF.fonctions[x] && sansId(CONF.fonctions[x].appel) !== CONF.fonctions[x].appel).length} aussi avec des identifiants vides`);
+
+// Témoin : mon_organisation() vide, est_super_admin() laissée ouverte et les gardes sans « coalesce », comme avant la migration 251. Les cinq fonctions nommées
+// doivent alors rougir. Sans lui, le vert ci-dessus ne prouverait pas que le contrôle sait voir cette forme de garde.
+const FRAGILES = ["assistant_budget_etat", "regler_plafond_assistant", "sauvegarde_etat", "etat_mise_en_route", "site_poser_turnstile"];
+await aPart(async () => {
+  await db.exec("create or replace function est_super_admin() returns boolean language sql stable security definer set search_path = public, pg_temp as $$ select coalesce((select super_admin from profils where user_id = auth.uid()), false) $$");
+  for (const f of await q("select pg_get_functiondef(oid) d from pg_proc where pronamespace = 'public'::regnamespace and proname = any ($1)", [FRAGILES])) {
+    const d = f.d.replace(/coalesce\(((?:\w+(?:\.\w+)?|mon_organisation\(\)) = (?:mon_organisation|organisation_editrice)\(\)), false\)/g, "$1");
+    if (/coalesce\([^()]*(\(\))? = /.test(d)) echec(`témoin des gardes : une forme n'est pas défaite, ${d.slice(0, 80)}`);
+    await db.exec(d);
+  }
+  const muettes = [];
+  for (const nom of FRAGILES) if (!CONF.fonctions[nom] || !(await jugerAnormaux(nom, CONF.fonctions[nom], ANORMAUX.slice(0, 3))).length) muettes.push(nom);
+  if (muettes.length) echec(`témoin : mon_organisation() vidée sans fermer est_super_admin(), le contrôle ne voit rien sur ${muettes.join(", ")}`);
+  else console.log(`  ok: témoin, ${FRAGILES.length} fonctions rougissent quand est_super_admin() reste ouverte sans organisation`);
+});
 
 // ---------- Références au catalogue ----------
 // Le net, la commission et les libellés d'une réservation viennent du catalogue de son entreprise (migration 241). Chaque chemin est joué avec
