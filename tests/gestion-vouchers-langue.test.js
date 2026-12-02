@@ -520,3 +520,16 @@ test("R447-23 et R447-24 : le renvoi du même jour refige les textes retirés, e
   assert.match(src, /\.modifie \|\| textesAFiger\(courante\)/, "noter() tient compte des textes retirés");
   assert.match(src, /majLangue\(\);\n    \/\/ Le bandeau[^\n]*\n    confirmerTextes = false;\n    majTextes\(\);/, "le bandeau se met à jour au changement de langue");
 });
+
+test("R447-22 : le français et l'anglais livrés par défaut ne promettent rien que l'autre ne dit pas", () => {
+  // Chaque promesse ou condition est cherchée dans les deux langues, clé par clé : si l'une la dit, l'autre aussi.
+  const PAIRES = [[/sécurité/i, /safe/i], [/confort/i, /comfort/i], [/gratuit/i, /free of charge|\bfree\b/i], [/garanti/i, /guarantee/i], [/offert/i, /complimentary/i], [/tous frais compris/i, /all fees included/i], [/rapide|rapidement/i, /quick|fast|promptly/i], [/ponctuel/i, /punctual|on time/i], [/pancarte/i, /sign\b/i], [/espèces/i, /\bcash\b/i], [/emoji/i, /emoji/i]];
+  for (const cle of Object.keys(TABLES.fr)) {
+    if (cle === "m_paiement" || cle === "b_paiement_wise") continue; // phrases de paiement : comparées ci-dessous
+    for (const [fr, en] of PAIRES) {
+      assert.equal(fr.test(TABLES.fr[cle]), en.test(TABLES.en[cle]), `${cle} : « ${TABLES.fr[cle]} » / « ${TABLES.en[cle]} » ne promettent pas la même chose (${fr})`);
+    }
+  }
+  for (const cle of ["m_paiement", "b_paiement_wise"]) for (const [fr, en] of PAIRES) assert.equal(fr.test(TABLES.fr[cle]), en.test(TABLES.en[cle]), cle);
+  assert.ok(!/🚐|✨(?!\s*$)/.test(TABLES.fr.b_merci) && !/🚐/.test(TABLES.en.b_merci), "pas d'emoji de Zwald dans le remerciement livré");
+});
