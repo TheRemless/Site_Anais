@@ -12,7 +12,7 @@
 // Choix à dire exprès : --trous 218-229 (numéros réservés à d'autres PR), --en-retard 236 (plus petite que la dernière jouée),
 // --deja-jouee 230,231@1234abcd (passée à la main, depuis ce commit), --annulee 22 (retour joué à la main : elle est alors ignorée), --rejouer 22 (la rejouer quand même, ou
 // jouer une migration gelée à tort), --retires-depuis 44 (ses objets ont été retirés à la main depuis), --liberer-verrou, --sans-preproduction "motif".
-// --geler : refait tests/migrations-appliquees.json depuis le registre de la base (lecture seule), après un conflit de fusion.
+// --geler [--jouer] : refait tests/migrations-appliquees.json depuis le registre de la base (lecture seule), après un conflit de fusion.
 // --monter : une préproduction neuve et vide, schema.sql, la 257 puis toutes les migrations.
 // --creer-accord : une fois par Mac, par le propriétaire, crée la clé de son empreinte digitale et donne la clé publique à committer.
 // Jamais depuis une CI ni sans terminal. Les phrases à taper évitent une erreur, elles n'arrêtent pas un agent qui pilote un terminal. La signature du
@@ -187,7 +187,7 @@ async function principal() {
         const nom = `gestion-avant-${maintenant().replace(/:/g, "")}-${commit.slice(0, 8)}.gsb`;
         const r = spawnSync(process.execPath, [path.join(sql, "sauvegarde/sauvegarder.mjs"), "--avant", nom], { encoding: "utf8", timeout: 900_000, env: { ...process.env, GESTION_PROJET: ref } });
         const etat = String(r.stdout || "").split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((x) => x && x.statut);
-        if (r.status !== 0 || !etat || etat.statut !== "ok") throw new Error(`sauvegarde non faite (${(etat && (etat.erreur || etat.statut)) || `code ${r.status}`}) : rien n'est parti`);
+        if (r.status !== 0 || !etat || etat.statut !== "ok") throw new Error(`sauvegarde non faite (${(etat && (etat.erreur || etat.statut)) || `code ${r.status}, ${`${r.stdout || ""} ${r.stderr || ""}`.replace(/\s+/g, " ").trim().slice(0, 300) || "le script n'a rien répondu"}`}) : rien n'est parti`);
         if (etat.projet !== ref || etat.nom !== nom) throw new Error("la sauvegarde faite n'est pas celle du projet visé : rien n'est parti");
         return nom;
       },
@@ -227,8 +227,8 @@ Elle ne dépend d'aucune autre et se rejoue sans effet. Relancez ensuite : la co
     if (o.geler) {
       if (!production) arreter("--geler : le gel ne parle que de la production");
       const r = gelDepuisRegistre({ gelMaster, registre: await lireRegistre(outils.lireSql), fichiers, commit, date: maintenant() });
-      fs.writeFileSync(path.join(racine, GEL), JSON.stringify(r.gel, null, 1) + "\n");
-      return dire(`${GEL} refait depuis le registre de la base${gelMaster ? "" : " (celui de master est illisible)"} : ${r.gel.numeros.length} migrations, ${r.ajoutees.length && gelMaster ? `${r.ajoutees.join(", ")} de plus que master` : "aucune retirée"}. À commiter.`);
+      if (o.jouer) fs.writeFileSync(path.join(racine, GEL), JSON.stringify(r.gel, null, 1) + "\n");
+      return dire(`${GEL} ${o.jouer ? "refait" : "serait refait"} depuis le registre de la base${gelMaster ? "" : " (celui de master est illisible)"} : ${r.gel.numeros.length} migrations, ${r.ajoutees.length && gelMaster ? `${r.ajoutees.join(", ")} de plus que master` : "aucune retirée"}. ${o.jouer ? "À commiter." : "À blanc : rien n'est écrit, ajoutez --jouer."}`);
     }
     if (o["liberer-verrou"]) {
       if (!(await outils.lireSql(SQL.pret))[0]?.pret) arreter(commentJouerLeRegistre());

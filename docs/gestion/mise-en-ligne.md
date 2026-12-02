@@ -80,7 +80,7 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | Registre vide | Elle cherche chaque migration gelée dans la base, une fois |
 | Empreintes différentes | Elle s'arrête |
 
- `tests/migrations-appliquees.json` en est la copie pour la CI. `--cible production --geler` la refait entièrement depuis la base, en lecture seule, même quand celle de master est en conflit. Ne rien recopier à la main.
+ `tests/migrations-appliquees.json` en est la copie pour la CI. `--cible production --geler` montre ce qui changerait, `--geler --jouer` la refait entièrement depuis la base, en lecture seule, même quand celle de master est en conflit. Ne rien recopier à la main.
 
 ## Ce qui arrête, et la suite
 
@@ -95,7 +95,7 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | Coupure, erreur de transport, délai dépassé pendant une migration | Rien à constater : la base dit si elle est passée. Si elle tourne encore, le verrou reste et il faut attendre. Si la commande ne peut pas le savoir, elle le dit : relancer est sans danger, le registre refuse un second passage |
 | Coupure ailleurs | Relancer la même commande, elle reprend au premier geste manquant. Une sauvegarde neuve s'ajoute à chaque lancement, celle du premier reste et la commande la rappelle |
 | Arrêt brutal (Mac éteint, processus tué) | Sur le même Mac, relancer : le verrou du poste (`~/.gestion/mise-en-ligne-production.verrou`) et celui de la base se reprennent seuls. Depuis un autre Mac, ou si la commande n'a pas le droit de voir les requêtes en cours, `--liberer-verrou` puis avec `--jouer`, après vérification dans Supabase |
-| `migrations-appliquees.json` illisible ou en conflit | `--geler`, puis commiter |
+| `migrations-appliquees.json` illisible ou en conflit | `--geler --jouer`, puis commiter |
 | Retour joué à la main | `--annulee 243 --jouer` : la base confirme que les objets ont disparu. La migration est ensuite **ignorée**. Si son fichier était faux, la correction est une nouvelle migration. Pour la rejouer telle quelle : `--rejouer 243` |
 | Migration 257 absente | La jouer comme ci-dessus |
 | Pas passé par la préproduction | `--cible preproduction` d'abord, ou `--sans-preproduction "motif"`, noté au journal. Le reste ne change pas |
