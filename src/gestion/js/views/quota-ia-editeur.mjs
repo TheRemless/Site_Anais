@@ -1,7 +1,7 @@
 // Quotas IA des organisations (lot L9, migration 231) : l'écran de l'éditeur du logiciel, monté dans « Suivi de l'assistant » quand le
 // compte est l'éditeur (profils.plateforme). Dépense du mois en dollars par organisation, plafond et limites modifiables (journal de chaque
-// réglage), alerte du crédit du fournisseur épuisé. Vue à part : aucune ligne dans app.mjs ni dans admin.mjs. Pour la monter aussi dans
-// Administration, une ligne suffit dans views/admin.mjs, à côté de optionsOrganisation : `blocQuotaEditeur()` (import de ce fichier).
+// réglage), alerte du crédit du fournisseur épuisé. Vue à part, montée dans le Suivi et sous « Options des organisations »
+// (options-organisation.mjs, R399-05) : un compte éditeur sans entreprise l'atteint sur sa page « Clients ».
 import { etat } from "../etat.mjs";
 import { h, vider, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
@@ -32,7 +32,8 @@ export function blocQuotaEditeur() {
       if (liste === null) return void vider(corps).append(h("p", { class: "aide" }, tr("Les quotas par organisation s'installent avec la mise à jour 231 de la base.")));
       const lignes = lignesEditeur(liste);
       const noms = Object.fromEntries(lignes.map((l) => [l.id, l.nom]));
-      vider(corps).append(alerteFournisseur(fournisseur), tableau(lignes), formulaire(lignes), historique(journal || [], noms));
+      // Un nœud absent (pas d'alerte, aucune organisation) ne s'écrit pas : append(null) écrirait « null ».
+      vider(corps).append(...[alerteFournisseur(fournisseur), tableau(lignes), formulaire(lignes), historique(journal || [], noms)].filter(Boolean));
     } catch (err) {
       vider(corps).append(h("p", { class: "erreur-form", role: "alert" }, tr("Impossible de lire les quotas : {message}", { message: err.message })), h("button", { class: "secondaire", type: "button", onclick: charger }, tr("Réessayer")));
     }
@@ -123,5 +124,6 @@ export function blocQuotaEditeur() {
   }
 
   charger();
+  section.recharger = charger;
   return section;
 }

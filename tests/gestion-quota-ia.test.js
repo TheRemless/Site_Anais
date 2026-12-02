@@ -196,3 +196,10 @@ test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le
   // Le témoin : le contrôle reconnaît bien un appel sans quota.
   assert.ok(/new Anthropic\s*\(/.test("const a = new Anthropic({ apiKey })") && !/\b(reserverQuota|quotaWhatsapp)\s*\(/.test("const a = new Anthropic({ apiKey })"));
 });
+
+test("R399-05 : un compte éditeur sans entreprise règle les quotas sous « Options des organisations »", () => {
+  const o = lire("src/gestion/js/views/options-organisation.mjs");
+  assert.match(o, /import \{ blocQuotaEditeur \} from "\.\/quota-ia-editeur\.mjs";/);
+  assert.match(o, /const quotas = blocQuotaEditeur\(\);[\s\S]{0,400}contact,\n\s+quotas \|\| ""/);
+  assert.match(lire("src/gestion/js/views/quota-ia-editeur.mjs"), /\]\.filter\(Boolean\)\);/, "aucun « null » écrit quand il n'y a pas d'alerte");
+});
