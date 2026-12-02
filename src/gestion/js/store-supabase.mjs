@@ -164,6 +164,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return [`${t}:${lu[t].length}`, ...(AVEC_DATE.includes(t) ? [`${t}@${derniere}`] : [])];
     }).join("|");
   }
+  // Lue en plusieurs pages, une table peut avoir changé entre deux : une modification de la seconde page, plus récente, cacherait celle de la
+  // première (R438-01). Le marqueur reste alors inconnu, et la synchronisation suivante relit le catalogue avec un marqueur pris avant lui.
+  const luEnUneFois = (lu) => CATALOGUE.every((t) => lu[t].length < PAGE);
+  // Ce qui décide des conversations qu'une personne lit : ses rôles, leurs droits, les entreprises et celles du numéro (R438-02).
+  let droitsLus = null;
+  const droitsDe = (out) => JSON.stringify([out.membres, out.roles, out.profils.map((p) => [p.user_id, p.super_admin, p.actif]), out.entites.map((e) => [e.id, e.actif]), out.whatsapp_compte_entites || []].map((l) => l.map((x) => JSON.stringify(x)).sort()));
   let empreinte = null;
   let catalogueLuA = 0;
   let catalogueAChange = true;
@@ -245,7 +251,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // La boîte est complète : l'outil la relit comme à l'arrivée d'un message (écran, badge et filtres mis à jour sur place).
     surComplet: () => (rappelWhatsApp ? rappelWhatsApp("whatsapp_conversations", {}) : (conversationsCompletees = true)),
   });
+  // La personne connectée, lue sur l'appareil : la mémoire de la boîte lui appartient (R438-04).
+  const proprietaire = async () => {
+    if (!sb.auth || !sb.auth.getSession) return null;
+    const { data } = await sb.auth.getSession().catch(() => ({ data: null }));
+    return (data && data.session && data.session.user && data.session.user.id) || null;
+  };
   async function lireWhatsApp() {
+    boite.pour(await proprietaire());
     const lire = async (table, requete) => {
       const { data, error } = await requete;
       if (!error) return data || [];
@@ -332,7 +345,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     };
     const changees = boite.changees();
     const [conversations, propositions, reglages, droitsEnBase, compteEntites, comptesWa] = await Promise.all([
-      lireConversations().then(async (recentes) => (colonnesConversations ? boite.completer(recentes, await changees) : recentes)),
+      lireConversations().then(async (recentes) => {
+        const autres = await changees;
+        // Le compte a changé pendant la lecture : ces lignes sont celles de l'un ou de l'autre, elles ne complètent aucune mémoire.
+        if (!colonnesConversations || boite.pour(await proprietaire())) return recentes;
+        return boite.completer(recentes, autres);
+      }),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
       (async () => {
@@ -1486,7 +1504,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       out.partages_clients = partages.partages_clients;
       out.clients = avecNomsLies(out.clients, partages.lies);
       Object.assign(out, site, whatsapp);
-      if (ouverture) nouvelle = empreinteDesLignes(out);
+      const droits = droitsDe(out);
+      if (droitsLus !== null && droits !== droitsLus) out.whatsapp_conversations = boite.repartir() || out.whatsapp_conversations;
+      droitsLus = droits;
+      if (ouverture) nouvelle = luEnUneFois(out) ? empreinteDesLignes(out) : null;
       if (!relire) for (const t of CATALOGUE) out[t] = ancien[t];
       else {
         empreinte = nouvelle;

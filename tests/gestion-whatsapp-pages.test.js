@@ -160,3 +160,111 @@ test("boîte entière par la connexion : 620 conversations, l'outil est prévenu
   assert.deepEqual(appels, ["whatsapp_conversations"]);
   assert.equal((await store.chargerWhatsApp()).whatsapp_conversations.length, 620);
 });
+
+// ---- Relecture indépendante de la PR 438 (02.12.2026) ----------------------------------------------------------------------------------
+test("R438-05 : une conversation effacée entre deux pages n'en fait manquer aucune autre", async () => {
+  const b = base(1500);
+  let efface = false;
+  const boite = boiteComplete({ ...b, lirePage: async (d) => { const l = await b.lirePage(d); if (d && !efface) (efface = true), b.lignes.splice(10, 3); return l; } });
+  await lire(boite, b);
+  await attendre();
+  const tout = await lire(boite, b);
+  assert.deepEqual(b.lignes.map((c) => c.id).filter((id) => !tout.some((c) => c.id === id)), [], "aucune ne manque");
+  assert.equal(tout.length, 1497, "les effacées, récentes, sortent aussi");
+});
+
+test("R438-04 : un autre compte n'hérite de rien, même pendant une lecture en arrière-plan", async () => {
+  const [alice, bob] = [base(900), base(700)];
+  bob.lignes.forEach((c) => (c.id = `b${c.id}`));
+  let source = alice;
+  const boite = boiteComplete({ lirePage: (d) => source.lirePage(d), lireChangees: (d) => source.lireChangees(d) });
+  assert.equal(boite.pour("alice"), false);
+  await lire(boite, source);
+  await attendre();
+  assert.equal((await lire(boite, source)).length, 900);
+  source = bob;
+  assert.equal(boite.pour("bob"), true);
+  await lire(boite, source);
+  await attendre();
+  const lues = await lire(boite, source);
+  assert.equal(lues.length, 700);
+  assert.ok(lues.every((c) => c.id.startsWith("b")));
+  // Le changement tombe pendant les pages suivantes d'Alice : elles sont jetées.
+  source = alice;
+  boite.pour("alice");
+  await lire(boite, source);
+  source = bob;
+  boite.pour("bob");
+  await attendre();
+  assert.equal(boite.complete(), false);
+});
+
+const avecSession = (sb, qui) => ({ ...sb, auth: { getSession: async () => ({ data: { session: { user: { id: qui() } } } }) } });
+const grandeBoite = (n, entite = () => "e1") => Array.from({ length: n }, (_, i) => ({ id: `w${String(i).padStart(4, "0")}`, entite_id: entite(i), dernier_message_le: iso(-i * MIN), updated_at: iso(-i * MIN), reponses: "auto", tri: null }));
+
+test("R438-02 : un droit retiré fait sortir tout de suite les conversations qu'il donnait, anciennes comprises", async () => {
+  const toutes = grandeBoite(1300, (i) => (i % 3 ? "e1" : "e2"));
+  const tables = { organisations: [{ id: "o", options: ["whatsapp"] }], whatsapp_conversations: toutes, entites: [{ id: "e1", actif: true, created_at: "2026-01-01" }, { id: "e2", actif: true, created_at: "2026-01-02" }], membres: [{ entite_id: "e1", user_id: "u", role_id: "r1" }, { entite_id: "e2", user_id: "u", role_id: "r2" }], roles: [{ id: "r1", created_at: "2026-01-01", permissions: ["whatsapp.lire"] }, { id: "r2", created_at: "2026-01-01", permissions: ["whatsapp.lire"] }] };
+  const store = creer({}, { client: avecSession(postgrest(tables), () => "u") });
+  let lu = await store.charger();
+  await attendre();
+  lu = await store.charger({ ancien: lu });
+  assert.equal(lu.whatsapp_conversations.length, 1300);
+  // Le rôle de la seconde entreprise perd la lecture : la base ne rend plus ses conversations, `updated_at` ne bouge pas.
+  tables.roles = [tables.roles[0], { ...tables.roles[1], permissions: [] }];
+  tables.whatsapp_conversations = toutes.filter((c) => c.entite_id === "e1");
+  lu = await store.charger({ ancien: lu });
+  assert.equal(lu.whatsapp_conversations.filter((c) => c.entite_id === "e2").length, 0, "aucune à la lecture qui apprend le changement");
+  await attendre();
+  const apres = (await store.chargerWhatsApp()).whatsapp_conversations;
+  assert.equal(apres.length, tables.whatsapp_conversations.length, "et toutes les autres reviennent");
+});
+
+test("R438-04, par la connexion : le compte changé dans un autre onglet ne mêle pas deux boîtes", async () => {
+  const tables = { organisations: [{ id: "o", options: ["whatsapp"] }], whatsapp_conversations: grandeBoite(900) };
+  let qui = "alice";
+  const store = creer({}, { client: avecSession(postgrest(tables), () => qui) });
+  await store.charger();
+  await attendre();
+  assert.equal((await store.chargerWhatsApp()).whatsapp_conversations.length, 900);
+  qui = "bob";
+  tables.whatsapp_conversations = grandeBoite(600).map((c) => ({ ...c, id: `bob-${c.id}` }));
+  await store.chargerWhatsApp();
+  await attendre();
+  const lues = (await store.chargerWhatsApp()).whatsapp_conversations;
+  assert.equal(lues.length, 600);
+  assert.ok(lues.every((c) => c.id.startsWith("bob-")));
+});
+
+test("R438-01 : un prix changé pendant une ouverture en deux pages est relu à la synchronisation suivante", async () => {
+  const prestations = Array.from({ length: 1500 }, (_, i) => ({ id: `p${String(i).padStart(5, "0")}`, created_at: "2026-01-01", updated_at: "2026-11-01T00:00:00+00:00", prix_vente: 100 }));
+  const tables = { prestations };
+  const sb = postgrest(tables);
+  const from = sb.from;
+  let pages = 0;
+  // Juste après la lecture de la première page : une ligne de cette page change, puis une ligne de la seconde, plus tard.
+  sb.from = (nom) => {
+    const q = from(nom);
+    if (nom !== "prestations") return q;
+    const alors = q.then;
+    q.then = (ok, ko) => alors((r) => {
+      if (++pages === 1) {
+        Object.assign(prestations[5], { prix_vente: 999, updated_at: "2026-12-01T10:00:00+00:00" });
+        Object.assign(prestations[1400], { prix_vente: 555, updated_at: "2026-12-01T10:00:05+00:00" });
+      }
+      return ok(r);
+    }, ko);
+    return q;
+  };
+  const store = creer({}, { client: sb });
+  const premier = await store.charger();
+  assert.equal(premier.prestations.find((p) => p.id === "p00005").prix_vente, 100, "lue avant le changement, comme avant la PR");
+  const second = await store.charger({ ancien: premier });
+  assert.equal(second.prestations.find((p) => p.id === "p00005").prix_vente, 999);
+});
+
+test("R438-06 : l'accueil a un second essai, et un écran qui n'arrive pas propose de recharger", () => {
+  const app = fs.readFileSync(new URL("../src/gestion/js/app.mjs", import.meta.url), "utf8");
+  assert.match(app, /importerAccueil\(\)\.catch\(\(\) => new Promise\(\(f\) => setTimeout\(f, 1000\)\)\.then\(importerAccueil\)\)/);
+  assert.match(app, /FICHIER_DISPARU\.test\(String\(err\.message \|\| ""\)\) \? h\("p", null, h\("button", \{[^}]*location\.reload\(\)/);
+});

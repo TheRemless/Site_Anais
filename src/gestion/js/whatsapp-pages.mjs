@@ -4,13 +4,17 @@
 //   2. pleine, les pages suivantes se lisent en arrière-plan, puis `surComplet()` fait relire la boîte, complète ;
 //   3. ensuite, chaque lecture demande la première page et les conversations changées depuis la dernière fois (`updated_at`, tenu par un
 //      déclencheur de la base à chaque changement) : classement, archivage ou attribution d'une ancienne, par n'importe qui ;
-//   4. toutes les 15 minutes, les pages suivantes sont relues : une conversation effacée ou dont l'accès a été retiré sort de la liste.
+//   4. toutes les 15 minutes, les pages suivantes sont relues : une conversation effacée, ou reclassée dans une entreprise que la personne ne lit pas,
+//      sort de la liste ;
+//   5. la mémoire appartient à une personne et à ses droits : elle repart de la première page dès que l'un ou l'autre change (`pour`, `repartir`).
 // Sous 500 conversations, rien ne change : une seule lecture. Logique pure, testée par tests/gestion-whatsapp-pages.test.js.
 export const PAGE_CONVERSATIONS = 500;
 const AGE_MAX = 15 * 60 * 1000;
 // Une écriture longue porte l'heure de son début : on reprend deux minutes en arrière pour ne pas la manquer.
 const MARGE = 2 * 60 * 1000;
 const PAGES_MAX = 40;
+// Deux pages se recouvrent : une conversation effacée entre les deux décale les suivantes, et sans recouvrement une autre serait sautée.
+const RECOUVREMENT = 25;
 
 const date = (d) => Date.parse(d || "") || 0;
 // L'ordre de la base : le dernier message d'abord, sans message à la fin, puis l'identifiant.
@@ -23,6 +27,8 @@ export function boiteComplete({ lirePage, lireChangees, surComplet = () => {}, m
   let depuis = 0;
   let enCours = null;
   let tour = 0;
+  let personne = null;
+  let derniere = null; // la dernière première page lue
 
   const noter = (lignes) => {
     for (const c of lignes) {
@@ -35,10 +41,11 @@ export function boiteComplete({ lirePage, lireChangees, surComplet = () => {}, m
   function lireLeReste(recentes) {
     if (enCours) return enCours;
     const moi = tour;
-    enCours = (async () => {
+    const lecture = (async () => {
       const lues = [...recentes];
       for (let n = 1; n < PAGES_MAX; n++) {
-        const l = await lirePage(n * page);
+        const l = await lirePage(n * (page - RECOUVREMENT));
+        if (moi !== tour) return;
         lues.push(...l);
         if (l.length < page) break;
       }
@@ -53,8 +60,15 @@ export function boiteComplete({ lirePage, lireChangees, surComplet = () => {}, m
       if (premiere) surComplet();
     })()
       .catch((err) => console.warn(err))
-      .finally(() => (enCours = null));
-    return enCours;
+      .finally(() => enCours === lecture && (enCours = null));
+    return (enCours = lecture);
+  }
+  // Tout ce qui est en mémoire, ou en route, est jeté.
+  function oublier() {
+    tour++;
+    connues = null;
+    depuis = 0;
+    enCours = null;
   }
 
   return {
@@ -63,6 +77,7 @@ export function boiteComplete({ lirePage, lireChangees, surComplet = () => {}, m
     // La première page lue (et les changées) : la boîte à montrer.
     completer(recentes, changees) {
       if (!Array.isArray(recentes)) return recentes;
+      derniere = recentes;
       if (recentes.length < page) {
         // Elle tient dans une page (ou n'y tient plus que là) : la première page dit tout.
         tour++;
@@ -81,9 +96,22 @@ export function boiteComplete({ lirePage, lireChangees, surComplet = () => {}, m
     },
     complete: () => connues !== null,
     oublier() {
-      tour++;
-      connues = null;
-      depuis = 0;
+      oublier();
+      derniere = null;
+    },
+    // À qui est cette boîte : un autre compte ouvert dans ce navigateur (autre onglet compris) n'hérite de rien. Vrai si la mémoire a été jetée.
+    pour(id) {
+      const change = personne !== null && personne !== id;
+      personne = id;
+      if (change) (oublier(), (derniere = null));
+      return change;
+    },
+    // Les droits ont changé : on repart de la première page, la seule que la base vient de filtrer avec les droits d'aujourd'hui.
+    repartir() {
+      if (!connues && !enCours) return null;
+      oublier();
+      if (derniere && derniere.length >= page) lireLeReste(derniere);
+      return derniere;
     },
   };
 }

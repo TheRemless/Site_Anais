@@ -37,7 +37,10 @@ const vers = (charge, nom) => Object.assign(async (...args) => (await charge())[
 // L'accueil aussi (02.12.2026) : il pèse près de la moitié du code de l'ouverture, et les données peuvent partir sans lui. Son code arrive pendant
 // la lecture de la base. Le module gardé évite une image de retard quand on y revient.
 let accueil = null;
-const chargerAccueil = () => import("./views/dashboard.mjs").then((m) => (accueil = m));
+// Il arrivait avant avec le code du départ : une coupure au mauvais moment ne doit pas laisser l'ouverture sans lui. Un second essai après une seconde ;
+// s'il échoue aussi (un navigateur peut garder l'échec d'un import), la page se recharge d'elle-même ou le propose (rechargerSiFichierDisparu, afficher).
+const importerAccueil = () => import("./views/dashboard.mjs");
+const chargerAccueil = () => importerAccueil().catch(() => new Promise((f) => setTimeout(f, 1000)).then(importerAccueil)).then((m) => (accueil = m));
 if (/^#?\/?$/.test(location.hash)) chargerAccueil().catch(() => {});
 const ROUTES = [
   [/^#\/reservations(?:\?.*)?$/, "reservations", vers(() => import("./views/reservations.mjs"), "vueReservations")],
@@ -1171,7 +1174,7 @@ async function afficher() {
     if (moi !== rendu) return;
     console.error(err);
     if (rechargerSiFichierDisparu(err && err.message)) return;
-    noeud = h("div", { class: "vide" }, h("h1", null, tr("Cet écran n'a pas pu s'afficher")), h("p", null, err.message), h("a", { href: "#/" }, tr("Retour à l'accueil")));
+    noeud = h("div", { class: "vide" }, h("h1", null, tr("Cet écran n'a pas pu s'afficher")), h("p", null, err.message), FICHIER_DISPARU.test(String(err.message || "")) ? h("p", null, h("button", { class: "principal", type: "button", onclick: () => location.reload() }, tr("Recharger"))) : null, h("a", { href: "#/" }, tr("Retour à l'accueil")));
   } finally {
     ouvertures--;
     clearTimeout(attente);
