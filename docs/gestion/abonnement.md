@@ -8,9 +8,11 @@ Un seul statut : `organisations.statut`. Les dates sont dans `abonnements_organi
 | `actif` | oui | oui | oui | rangés | ouverts | échéance passée (automatique) |
 | `impaye` | oui | oui | oui | rangés | ouverts | encaissement, ou fin de grâce (automatique) |
 | `lecture_seule` | non | oui | non | rangés | ouverts | encaissement ou geste de l'éditeur |
-| `fermeture_demandee` | non | oui | non | rangés | ouverts | annulation, ou fermeture |
-| `suspendu` | non | non | non | rangés | fermés | geste de l'éditeur seulement |
-| `ferme` | non | non | non | rangés tant que le numéro est relié | fermés | éditeur, par la base |
+| `suspendu` | non | export seul | non | rangés | ouverts | geste de l'éditeur seulement |
+
+La fermeture d'une agence n'est pas un statut : elle vit dans `fermetures_organisation` (migration 249) et ne coupe rien pendant la rétractation. L'écran de l'éditeur lit sa date par `fermeture_en_cours()` si elle existe. Une agence suspendue peut toujours exporter ses données, télécharger ses fichiers et demander ou annuler sa fermeture.
+
+Rien de ce qui arrive du monde extérieur n'est refusé, quel que soit le statut : message WhatsApp, accusé de remise, événement brut, demande du site.
 
 Une date est un jour du calendrier de l'agence et elle est comprise. L'organisation éditrice est `hors_cycle` : la contrainte `organisations_hors_cycle` lui interdit tout autre statut que `actif`.
 
@@ -18,19 +20,19 @@ Restent ouverts en lecture seule : sa langue, désactiver un compte, lire ses no
 
 ## Ajouter une table
 
-Terminer la migration par `select poser_verrou_abonnement();`. Sans cela, `verif-abonnement.mjs` échoue et nomme la table. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
+Terminer la migration par `select poser_verrou_abonnement();`. Sans cela, `verif-abonnement.mjs` échoue et nomme la table ; en production, `cron-abonnement.sql` la verrouille dans l'heure. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
 
 ## Mise en ligne
 
 1. Migrations 250, 251, 252, 253, dans cet ordre, après les 245 et 246 (la 245 compare les politiques de lecture, la 251 n'en change aucune dans `public`).
-2. L'écran. Dans un ordre ou dans l'autre, rien ne casse : sans les migrations, l'écran ne montre ni bandeau ni menu Abonnement.
+2. L'écran. Dans un ordre ou dans l'autre, rien ne casse : sans les migrations, l'écran ne montre ni bandeau ni menu Abonnement. La 247 (second facteur) et la 249 (départ) peuvent passer avant ou après la 251 : `mon_organisation()` est greffée, jamais réécrite, et `poser_verrou_abonnement()` raccorde les fonctions de la 249 dès qu'elle les voit.
 3. `cron-abonnement.sql`, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
 
-Retour : 253, 252, 251, 250. Le retour 250 supprime dates, historique et encaissements.
+Retour : 253, 252, 251, 250, avant celui de la 249. Le retour 250 supprime dates, historique et encaissements.
 
 ## Fonctions Edge : second temps
 
-Rien n'est obligatoire pour que le statut tienne : la base refuse déjà les envois WhatsApp (`whatsapp_peut_ecrire`), le message de nuit, l'IA (`quota_ia_reserver`), l'écran du chauffeur et les formulaires du site. Restent les lignes suivantes.
+Rien n'est obligatoire pour que le statut tienne : la base refuse déjà les envois WhatsApp (`whatsapp_peut_ecrire`), le message de nuit, l'IA (`quota_ia_reserver`) et l'écran du chauffeur. Restent les lignes suivantes.
 
 | Fichier | Ligne | À ajouter | Pourquoi |
 |---|---|---|---|
