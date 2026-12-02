@@ -220,7 +220,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     lireQuota(admin, optionAssistant.organisation),
     sb.from("entites").select("nom, organisation_id, slug").eq("id", entiteId).maybeSingle(),
     // L'organisation éditrice (editrice.js, AS-01) : une lecture, organisation_editrice() de la 156 (R372-12).
-    lireOrganisationEditrice(admin),
+    lireOrganisationEditrice(admin),,
     // Lot L10 : l'entreprise active est-elle servie par le numéro WhatsApp (whatsapp_compte_entites, avec la session) ? Lu une fois ici.
     sb.from("whatsapp_compte_entites").select("entite_id").eq("entite_id", entiteId).limit(1)
   ]);

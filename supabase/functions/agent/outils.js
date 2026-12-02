@@ -2415,3 +2415,4 @@ export function telephoneDeConversation(conv) {
 
 export const CARTES_REFUSEES_AUTRE_ENTREPRISE = ["proposer_dossier", "proposer_reservation", "proposer_reponse"];
 export const CONSEIL_AUTRE_ENTREPRISE = "La conversation WhatsApp liée à cette discussion est maintenant rangée dans une autre entreprise. Ne propose aucune carte ici : dis-le à la personne et invite-la à ouvrir l'Assistant depuis la conversation WhatsApp, dans l'entreprise où elle est rangée.";
+// Essai : une ligne de plus dans un fichier que cinq autres fonctions embarquent.
