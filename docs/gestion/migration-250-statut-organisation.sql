@@ -447,22 +447,25 @@ $$;
 create or replace function abonnement_ddl() returns event_trigger language plpgsql set search_path = public, pg_temp as $$
 declare
   depart boolean;
-  tables boolean := false;
+  tables boolean;
 begin
   -- Les ordres que ce déclencheur lance lui-même, et ceux des retours, qui défont les greffes.
   if coalesce(current_setting('gestion.raccord', true), '') = 'oui' then return; end if;
   depart := exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name = 'public'
     and c.object_identity ~ '^public\.(fermeture_en_cours|fermeture_etat|demander_fermeture|annuler_fermeture|export_tables|export_page|export_exclues|noter_export|peut_vider_fichier)\(');
-  -- Une table créée par un autre rôle (un service de l'hébergeur) n'est pas à nous : on n'arrête pas son ordre, on le dit. abonnement-verrous repasse.
-  if exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name = 'public' and c.command_tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')) then
-    tables := pg_has_role(current_user, (select p.proowner from pg_proc p where p.oid = to_regprocedure('public.abonnement_ddl()')), 'member');
-    if not tables then raise warning 'abonnement : table créée par %, sans verrou de lecture seule', current_user; end if;
-  end if;
+  tables := exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name = 'public' and c.command_tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO'));
   if not depart and not tables then return; end if;
   perform set_config('gestion.raccord', 'oui', true);
-  -- Strict seulement quand l'ordre crée une fonction du départ : une forme inconnue n'arrête jamais une table sans rapport.
+  -- Strict seulement quand l'ordre crée une fonction du départ : la laisser sans raccord ouvrirait l'export.
   if depart then perform abonnement_raccorder(true); end if;
-  if to_regprocedure('public.poser_verrou_abonnement()') is not null then perform poser_verrou_abonnement(); end if;
+  -- Une création de table n'échoue jamais à cause de ce déclencheur : dans le doute il la laisse passer et l'écrit au journal de la base.
+  -- verifier_verrou_abonnement() (251), jouée par les migrations suivantes et par verif-abonnement.mjs, refuse ensuite une table sans verrou.
+  if to_regprocedure('public.poser_verrou_abonnement()') is not null then
+    begin
+      perform poser_verrou_abonnement();
+    exception when others then raise warning 'abonnement : verrou de lecture seule non posé après cette création (%)', sqlerrm;
+    end;
+  end if;
   perform set_config('gestion.raccord', '', true);
 end
 $$;

@@ -324,6 +324,10 @@ const attenduVerrous = tables.filter((x) => !exemptees.includes(x)).length * 3 -
   ok((await verrouillees(A.admin)).length === attenduVerrous - 3, "mutation : le verrou retiré d'une table se voit aussitôt");
   await db.exec("create table temoin_v6 (id int)");
   ok((await sansVerrou()).length === 0, "une table nouvelle est verrouillée dès sa création, et la table oubliée l'est de nouveau");
+  // Une table que le déclencheur n'a pas pu verrouiller (ici coupé, comme pour un rôle qui n'est pas le propriétaire de la base) se voit et arrête la migration suivante.
+  await db.exec("create role autre_role_v6; grant usage, create on schema public to autre_role_v6; alter event trigger abonnement_ddl disable; set role autre_role_v6; create table temoin_autre_role_v6 (id int); reset role; alter event trigger abonnement_ddl enable");
+  ok((await sansVerrou()).join() === "temoin_autre_role_v6", "une table créée par un autre rôle sans verrou est nommée par ce contrôle");
+  await db.exec("drop owned by autre_role_v6; drop role autre_role_v6");
   await db.exec("drop trigger a_verrou_abonnement on temoin_v6; drop trigger a_verrou_abonnement on paiements");
   const sans = await sansVerrou();
   ok(sans.join() === "paiements,temoin_v6", "mutation : une table nouvelle sans verrou se voit");

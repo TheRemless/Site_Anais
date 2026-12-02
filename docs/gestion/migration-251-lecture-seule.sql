@@ -117,18 +117,20 @@ revoke all on function verrou_abonnement_exemptions() from public, anon, authent
 -- l'inverse, ni un nom, ni un compte ajouté.
 -- Trois tables s'écrivent aussi en lisant : la conversation ouverte devient lue, un relevé téléchargé est daté, l'agence prête est datée. Leur
 -- verrou de modification compare la ligne sans ces colonnes. organisations.statut y est aussi : seule organisation_transition() l'écrit.
+-- Les tables de public sans verrou et sans exemption, quel que soit le rôle qui les a créées.
+create or replace function abonnement_tables_sans_verrou() returns text[] language sql stable set search_path = public, pg_temp as $$
+  select coalesce(array_agg(c.relname::text order by c.relname), '{}') from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and not (c.relname = any (verrou_abonnement_exemptions()))
+    and not exists (select 1 from pg_trigger d where d.tgrelid = c.oid and d.tgname = 'a_verrou_abonnement')
+$$;
 create or replace function poser_verrou_abonnement() returns integer language plpgsql set search_path = public, pg_temp as $$
 declare
   t text;
   libres text[];
   n integer := 0;
 begin
-  for t in
-    select c.relname from pg_class c
-    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and not (c.relname = any (verrou_abonnement_exemptions()))
-      and not exists (select 1 from pg_trigger d where d.tgrelid = c.oid and d.tgname = 'a_verrou_abonnement')
-    order by 1
-  loop
+  foreach t in array abonnement_tables_sans_verrou() loop
+   begin
     libres := case t
       when 'profils' then array['langue', 'rappel_h1', 'actif', 'super_admin']
       when 'organisations' then array['statut', 'pret_le']
@@ -142,6 +144,9 @@ begin
         case when t = 'profils' then ' or (new.actif and not old.actif) or (new.super_admin and not old.super_admin)' else '' end);
     end if;
     n := n + 1;
+   -- Une table qui n'est pas à nous n'empêche pas de verrouiller les autres. verifier_verrou_abonnement() la nomme.
+   exception when others then raise warning 'abonnement : verrou non posé sur % (%)', t, sqlerrm;
+   end;
   end loop;
   -- Vider les fichiers d'une personne effacée (248) : seulement ceux que l'effacement a mis dans sa file.
   if to_regprocedure('public.peut_vider_fichier(text,text)') is not null and exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'abonnement : supprimer un fichier' and qual not like '%peut_vider_fichier%') then
@@ -151,7 +156,19 @@ begin
   return n;
 end
 $$;
-revoke all on function poser_verrou_abonnement() from public, anon, authenticated;
+-- Le contrôle : il fait échouer une migration, jamais un ordre ordinaire. À appeler à la fin de toute migration qui suit.
+create or replace function verifier_verrou_abonnement() returns void language plpgsql set search_path = public, pg_temp as $$
+declare
+  t text[];
+begin
+  perform poser_verrou_abonnement();
+  t := abonnement_tables_sans_verrou();
+  if cardinality(t) > 0 then
+    raise exception 'abonnement : table(s) sans verrou de lecture seule : %. Leur propriétaire joue poser_verrou_abonnement(), ou elles s''ajoutent à verrou_abonnement_exemptions() avec leur raison.', array_to_string(t, ', ');
+  end if;
+end
+$$;
+revoke all on function abonnement_tables_sans_verrou(), poser_verrou_abonnement(), verifier_verrou_abonnement() from public, anon, authenticated;
 
 -- ---- 3. L'organisation du compte, suspendue ou non ------------------------------------------------------------------------------------------------
 -- Pour ce qui reste ouvert à une agence suspendue : lire son abonnement, exporter, partir. Une session sans son second facteur (247, si elle est là)
@@ -199,7 +216,7 @@ drop policy if exists "abonnement : exporter ses fichiers" on storage.objects;
 create policy "abonnement : exporter ses fichiers" on storage.objects for select to authenticated using (bucket_id in ('pieces', 'images-entreprises', 'banque-pieces', 'whatsapp') and split_part(name, '/', 1) = any ((select dossiers_a_exporter())::text[]));
 
 -- Les verrous des tables et les raccords aux 248 et 249, si elles sont là.
-select poser_verrou_abonnement();
+select verifier_verrou_abonnement();
 
 -- ---- 5. Les greffes -----------------------------------------------------------------------------------------------------------------------
 -- Les deux fonctions d'identité d'abord, avec leur garde : l'une des quatre définitions connues (avec ou sans la 247, avec ou sans celle-ci).

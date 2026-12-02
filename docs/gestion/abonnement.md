@@ -20,7 +20,7 @@ Restent ouverts en lecture seule : sa langue, désactiver un compte, lire ses no
 
 ## Ajouter une table
 
-Rien à faire : elle est verrouillée dès sa création. Seule exception : une table créée dans `public` par un rôle qui n'est pas le propriétaire de la base (un service de l'hébergeur) naît sans verrou, avec un avertissement. Filets : `verif-abonnement.mjs` exige que les tables sans verrou soient exactement les exemptions et nomme une table sans verrou, `cron-abonnement.sql` repasse chaque heure. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
+Elle est verrouillée dès sa création. Finir la migration par `select verifier_verrou_abonnement();` : elle échoue si une table de `public` est restée sans verrou, y compris une table créée par un autre rôle, et la nomme. Le déclencheur, lui, ne fait jamais échouer une création de table : dans le doute il la laisse passer avec un avertissement. `verif-abonnement.mjs` et la tâche `abonnement-controle` font le même contrôle. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
 
 ## Mise en ligne
 
@@ -28,7 +28,7 @@ Rien à faire : elle est verrouillée dès sa création. Seule exception : une t
 
 1. Migrations 250, 251, 252, 253, dans cet ordre, après les 245 et 246 (la 245 compare les politiques de lecture, la 251 n'en change aucune dans `public`).
 2. L'écran. Dans un ordre ou dans l'autre, rien ne casse : sans les migrations, l'écran ne montre ni bandeau ni menu Abonnement. La 247 (second facteur) et la 249 (départ) peuvent passer avant ou après la 251 : `mon_organisation()` est greffée, jamais réécrite, et `poser_verrou_abonnement()` raccorde les fonctions de la 249 dès qu'elle les voit.
-3. `cron-abonnement.sql`, deux tâches, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
+3. `cron-abonnement.sql`, trois tâches, à la main, quand un premier client existe. Sans lui, aucun statut ne change seul, et la liste des agences affiche « Date passée, statut pas encore changé ».
 
 Retour : 253, 252, 251, 250, avant celui de la 249. Le retour 250 supprime dates, historique et encaissements.
 

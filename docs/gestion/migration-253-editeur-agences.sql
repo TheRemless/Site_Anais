@@ -123,4 +123,5 @@ revoke all on function editeur_agences_lignes(uuid) from public, anon, authentic
 revoke all on function editeur_agences(jsonb), editeur_agence(uuid) from public, anon;
 grant execute on function editeur_agences(jsonb), editeur_agence(uuid) to authenticated;
 
+select verifier_verrou_abonnement();
 commit;

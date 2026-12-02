@@ -81,7 +81,7 @@ if (process.env.PGBIN) {
   moteur = { nom: execFileSync(bin("postgres"), ["--version"], { encoding: "utf8" }).trim(), base: async (modele) => { const b = `essai_${++n}`; const e = psql("postgres", `create database ${b}${modele ? ` template ${modele.b}` : ""}`); if (e) throw new Error(e); return { b, exec: async (sql) => psql(b, sql), fermer: async () => void psql("postgres", `drop database ${b}`) }; } };
 } else {
   const { PGlite } = await import("@electric-sql/pglite");
-  moteur = { nom: "PGlite", base: async (modele) => { const db = modele ? await PGlite.create({ loadDataDir: await modele.image() }) : new PGlite(); return { exec: async (sql) => { try { await db.exec(sql); return ""; } catch (e) { await db.exec("rollback").catch(() => {}); return e.message; } }, image: () => db.dumpDataDir("none"), fermer: () => db.close() }; } };
+  moteur = { nom: "PGlite", base: async (modele) => { const db = modele ? await PGlite.create({ loadDataDir: await modele.image() }) : new PGlite(); return { exec: async (sql) => { try { await db.exec(sql); return ""; } catch (e) { await db.exec("rollback; reset role").catch(() => {}); return e.message; } }, image: () => db.dumpDataDir("none"), fermer: () => db.close() }; } };
 }
 console.log(`== ${moteur.nom} ==`);
 
@@ -190,10 +190,20 @@ console.log(`  ${jugements} états jugés`);
     const table = await b.exec("create table sans_rapport_v6 (id int)");
     ok(table === "", `une fonction du départ dans une forme inconnue n'arrête pas la création d'une table${table ? " ; " + table.slice(0, 200) : ""}`);
     await doit(b, "alter event trigger abonnement_ddl disable; drop function export_exclues(); alter function export_exclues_v6() rename to export_exclues; alter event trigger abonnement_ddl enable", "remise");
+    // Un rôle qui n'est pas le propriétaire de la base : sa table passe, le contrôle la nomme, et elle n'empêche pas de verrouiller les autres.
     const autre = await b.exec("create role autre_role_v6; grant usage, create on schema public to autre_role_v6; set role autre_role_v6; create table table_d_un_autre_v6 (id int); reset role;");
-  ok(autre === "", `un autre rôle crée sa table sans être arrêté${autre ? " ; " + autre.slice(0, 200) : ""}`);
-  await doit(b, "drop owned by autre_role_v6; drop role autre_role_v6", "autre rôle");
-  await doit(b, "create table table_neuve_v6 (id int)", "table neuve");
+    ok(autre === "", `un autre rôle crée sa table sans être arrêté${autre ? " ; " + autre.slice(0, 200) : ""}`);
+    const nommee = await b.exec("do $$ begin if abonnement_tables_sans_verrou() <> array['table_d_un_autre_v6'] then raise exception 'sans verrou : %', abonnement_tables_sans_verrou(); end if; end $$");
+    ok(nommee === "", `… et le contrôle la nomme, elle seule${nommee ? " ; " + nommee.slice(0, 300) : ""}`);
+    await doit(b, "grant execute on function poser_verrou_abonnement(), verifier_verrou_abonnement(), abonnement_tables_sans_verrou(), verrou_abonnement_exemptions(), abonnement_raccorder(boolean) to autre_role_v6; create table table_du_proprietaire_v6 (id int); drop trigger a_verrou_abonnement on table_du_proprietaire_v6", "rôle étroit");
+    const etroit = await b.exec("set role autre_role_v6; select verifier_verrou_abonnement()");
+    ok(/table\(s\) sans verrou de lecture seule : table_du_proprietaire_v6\./.test(etroit), `la migration suivante échoue et nomme la table qu'elle ne peut pas verrouiller ; celles qu'elle peut le sont${/table_du_proprietaire_v6\./.test(etroit) ? "" : " ; " + etroit.slice(0, 400)}`);
+    // Une panne quelconque de la pose n'arrête pas une création.
+    await doit(b, "alter function poser_verrou_abonnement() rename to poser_v6; create function poser_verrou_abonnement() returns integer language plpgsql as $$ begin raise exception 'panne'; end $$", "panne de la pose");
+    const panne = await b.exec("create table pendant_la_panne_v6 (id int)");
+    ok(panne === "", `la pose des verrous en panne n'arrête pas une création de table${panne ? " ; " + panne.slice(0, 200) : ""}`);
+    await doit(b, "drop function poser_verrou_abonnement(); alter function poser_v6() rename to poser_verrou_abonnement; reset role; select verifier_verrou_abonnement(); drop owned by autre_role_v6; drop role autre_role_v6; drop table pendant_la_panne_v6, table_du_proprietaire_v6", "remise");
+    await doit(b, "create table table_neuve_v6 (id int)", "table neuve");
     const v = await b.exec("do $$ begin if not exists (select 1 from pg_trigger where tgrelid = 'table_neuve_v6'::regclass and tgname = 'a_verrou_abonnement') then raise exception 'sans verrou'; end if; end $$");
     ok(v === "", "une table créée plus tard est verrouillée aussitôt, sans appel ni tâche planifiée");
   }
@@ -239,7 +249,7 @@ begin
         elsif tirage < 0.2 then perform editeur_noter_encaissement('${A.org}', id, jsonb_build_object('recu_le', j, 'montant', 3, 'devise', 'EUR', 'moyen', 'x'));
         else
           -- Souvent la même échéance qu'un autre : plusieurs règlements pour la même période.
-          d := case when random() < 0.3 and cardinality(dates) > 0 then coalesce(dates[1 + (random() * (cardinality(dates) - 1))::int], j + 30) else j + 1 + (random() * 400)::int end;
+          d := case when random() < 0.3 and cardinality(dates) > 0 then coalesce(dates[1 + (random() * (cardinality(dates) - 1))::int], j + 30) else j - 300 + (random() * 700)::int end;
           perform editeur_noter_encaissement('${A.org}', id, jsonb_build_object('recu_le', j, 'montant', 10, 'devise', 'EUR', 'moyen', 'x', 'echeance', d));
         end if;
         ids := ids || id; dates := array_append(dates, d); vivants := vivants || true; trace := trace || format(' +%s:%s', cardinality(ids), d);
@@ -259,6 +269,42 @@ begin
 end $$;`);
 ok(/FINI/.test(e2), `échéance : ${(e2.match(/FINI ([^\n]*)/) || [0, e2.slice(0, 400)])[1]} ; après chaque geste elle vient de la liste entière, tout annulé elle revient au départ`);
 // Les bords : une date posée à la main, un remboursement qui en demande une.
+// Les mêmes règlements saisis dans des ordres différents, dates passées et à venir mêlées : le même résultat, jamais avant la date de départ.
+const eo = await b.exec(`
+do $$
+declare
+  j date := jour_organisation('${A.org}');
+  dates date[]; ordre integer[]; ids uuid[]; depart date; premier date; v date; k integer; p integer; i integer; id uuid; paires integer := 0;
+begin
+  perform setseed(0.2121);
+  perform set_config('request.jwt.claim.sub', '${ED}', true);
+  for k in 1..80 loop
+    depart := case when random() < 0.25 then null else j + (random() * 90)::int + 1 end;
+    dates := (select array_agg(case when random() < 0.2 then null else j - 400 + (random() * 800)::int end) from generate_series(1, 2 + (random() * 5)::int));
+    perform editeur_regler_abonnement('${A.org}', jsonb_build_object('prochaine_echeance', depart));
+    for p in 1..4 loop
+      -- Par date croissante, décroissante, puis au hasard.
+      ordre := (select array_agg(n order by case p when 1 then dates[n] - date '2000-01-01' when 2 then date '2000-01-01' - dates[n] else random() * 1000 end nulls last) from generate_subscripts(dates, 1) n);
+      ids := '{}';
+      foreach i in array ordre loop
+        id := gen_random_uuid(); ids := ids || id;
+        perform editeur_noter_encaissement('${A.org}', id, jsonb_build_object('recu_le', least(coalesce(dates[i], j) - 30, j), 'montant', 10, 'devise', 'EUR', 'moyen', 'x', 'echeance', dates[i]));
+      end loop;
+      select prochaine_echeance into v from abonnements_organisation where organisation_id = '${A.org}';
+      if p = 1 then premier := v; elsif v is distinct from premier then raise exception 'jeu %, ordre % : % au lieu de %', k, ordre, v, premier; else paires := paires + 1; end if;
+      if v is distinct from greatest(depart, (select max(d) from unnest(dates) d)) then raise exception 'jeu % : % n''est pas la plus tardive', k, v; end if;
+      if depart is not null then
+        perform abonnement_echeances();
+        if (select statut from organisations o where o.id = '${A.org}') <> 'actif' then raise exception 'jeu % : l''agence est fermée alors que son échéance est le %', k, v; end if;
+      end if;
+      foreach id in array ids loop perform editeur_annuler_encaissement(id, 'x'); end loop;
+      select prochaine_echeance into v from abonnements_organisation where organisation_id = '${A.org}';
+      if v is distinct from depart then raise exception 'jeu % : départ perdu', k; end if;
+    end loop;
+  end loop;
+  raise exception 'FINI % jeux de règlements, % comparaisons', 80, paires;
+end $$;`);
+ok(/FINI/.test(eo), `échéance : ${(eo.match(/FINI ([^\n]*)/) || [0, eo.slice(0, 400)])[1]} ; l'ordre de saisie ne change pas le résultat et un ancien règlement ne ferme jamais l'agence`);
 const e3 = await b.exec(`
 do $$
 declare j date := jour_organisation('${A.org}'); a uuid := gen_random_uuid(); c uuid := gen_random_uuid(); v date;

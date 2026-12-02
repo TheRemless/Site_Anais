@@ -255,4 +255,5 @@ revoke all on function editeur_changer_statut(uuid, text, text, date), editeur_r
 grant execute on function editeur_changer_statut(uuid, text, text, date), editeur_retablir(uuid, text), editeur_regler_abonnement(uuid, jsonb), editeur_abonnement_defauts(integer, integer),
   editeur_noter_encaissement(uuid, uuid, jsonb), editeur_annuler_encaissement(uuid, text), mon_abonnement() to authenticated;
 
+select verifier_verrou_abonnement();
 commit;
