@@ -4,7 +4,7 @@ import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./mod
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
-import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
+import { resume, setDevise, setMasquerMontants, aujourdhui, finDuMois, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
 import { reglerLieuBase } from "./demande-calc.mjs";
 import { construireCopie, CLE_HORS_LIGNE } from "./feuille-hors-ligne-calc.mjs";
@@ -44,6 +44,7 @@ export async function init() {
   if (etat.store.retourLien) etat.retour = etat.store.retourLien();
   etat.session = await etat.store.session();
   if (!etat.session) return void (await pretLangue());
+  avancerPaiements();
   try {
     await recharger();
   } catch (err) {
@@ -94,6 +95,26 @@ async function signerImages() {
 // Des adresses signées sont arrivées : etat.db est refait, et la coque (gardée d'un écran à l'autre) remet ses logos à jour (app.mjs).
 // Sans ce signal, le logo restait sur le repli jusqu'au changement d'entreprise (défaut du 02.12.2026).
 const apresSignature = (signees) => signees && etat.entiteId && (rebatir(), typeof window !== "undefined" && window.dispatchEvent(new Event("gestion:images")));
+
+// L'accueil attend les paiements du mois de l'entreprise ouverte : à l'ouverture de l'outil, ils partent avec le reste, pour l'entreprise gardée
+// dans ce navigateur, au lieu d'attendre la fin de la lecture (un aller-retour de moins avant l'accueil). Servis une fois, dans la minute,
+// à la même demande exactement ; une erreur ou une autre entreprise, et la lecture se refait comme avant.
+let avance = null;
+const cleAvance = (entiteId, du, au) => `${entiteId}|${du}|${au}`;
+function avancerPaiements() {
+  avance = null;
+  if (etat.store.mode !== "supabase" || !/^#?\/?$/.test(location.hash)) return;
+  let entiteId = null;
+  try {
+    entiteId = localStorage.getItem(CLE_ENTITE);
+  } catch {
+    // stockage refusé : pas d'avance
+  }
+  if (!entiteId) return;
+  const ajd = aujourdhui();
+  const [du, au] = [`${ajd.slice(0, 7)}-01`, finDuMois(ajd)];
+  avance = { cle: cleAvance(entiteId, du, au), le: Date.now(), lecture: etat.store.paiementsPeriode({ entiteId, du, au }).catch(() => null) };
+}
 
 export async function recharger() {
   etat.brut = await etat.store.charger();
@@ -465,7 +486,13 @@ export async function restaurerDossier(id) {
   return dossierId;
 }
 
-export const paiementsPeriode = (du, au) => (peut("finances.voir") ? etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au }) : Promise.resolve([]));
+export async function paiementsPeriode(du, au) {
+  const prise = avance;
+  avance = null;
+  if (!peut("finances.voir")) return [];
+  const lus = prise && prise.cle === cleAvance(etat.entiteId, du, au) && Date.now() - prise.le < 60_000 ? await prise.lecture : null;
+  return lus || etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au });
+}
 export const piecesDossier = (id) => etat.store.piecesDossier(id);
 export const lienPiece = (p) => etat.store.lienPiece(p);
 export async function ajouterPiece(dossierId, fichier) {
