@@ -1,6 +1,6 @@
 import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { h, champ, modal, confirmer, toast, num, icone, barreAction } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur } from "../ui.mjs";
 import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
@@ -522,8 +522,7 @@ function ficheDossierVue(id) {
     fermerFormPaiement.hidden = large;
   }
   // Rotation ou fenêtre élargie : le formulaire suit la largeur ; l'écoute s'arrête une fois la fiche quittée.
-  const surLargeurPaiement = () => (formPaiement.isConnected ? majPaiement() : largePaiement.removeEventListener("change", surLargeurPaiement));
-  largePaiement.addEventListener("change", surLargeurPaiement);
+  suivreLargeur("(min-width: 720px)", formPaiement, majPaiement);
   majPaiement();
   const ouvrirPaiement = ({ defiler = true } = {}) => {
     paiementOuvert = true;

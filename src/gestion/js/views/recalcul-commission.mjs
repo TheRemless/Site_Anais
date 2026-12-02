@@ -5,7 +5,7 @@ import { h, modal, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { recalculerCommissions } from "../operations-calc.mjs";
 import { regleCommissionDe } from "./mode-reglement.mjs";
-import { voitNets, prix } from "./partenaires.mjs";
+import { voitNets, prix } from "./prix.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 const contexte = () => ({ regleDe: regleCommissionDe, netDe: netReservation, ecartees: dossiersAnnules() });

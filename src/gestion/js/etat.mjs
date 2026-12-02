@@ -6,9 +6,9 @@ import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
 import { thaiUtile, lineUtile } from "./pays.mjs";
 import { suivreIdentite } from "./identite.mjs";
-import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
+import { resume, setDevise, setMasquerMontants, aujourdhui, finDuMois, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
-import { reglerLieuBase } from "./demande-calc.mjs";
+import { reglerLieuBase } from "./demande-base.mjs";
 import { construireCopie, CLE_HORS_LIGNE } from "./feuille-hors-ligne-calc.mjs";
 import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
@@ -38,6 +38,16 @@ const CLE_ENTITE = "gestion-zwald-entite";
 // 18.11.2026) ; l'entreprise active est alors celle du logo. Null partout ailleurs. Jamais gardé dans ce navigateur : un rechargement revient à Taxi.
 export const etat = { store: null, brut: null, db: null, session: null, moi: null, entiteId: null, voucherDepuis: null, documentsOuverts: new Set(), retour: { type: null, erreur: null }, garde: null };
 
+// Un écran qui a quelque chose à perdre pose sa garde : quitter par le menu demande d'abord (app.mjs), fermer l'onglet aussi. Une seule écoute pour
+// tout l'outil : une par visite gardait en mémoire chaque écran quitté (4 000 éléments par visite de Réglages, 550 de Banque).
+let ecouteFermeture = false;
+export function poserGarde(garde) {
+  etat.garde = garde;
+  if (ecouteFermeture) return;
+  ecouteFermeture = true;
+  window.addEventListener("beforeunload", (e) => etat.garde && etat.garde() && e.preventDefault());
+}
+
 export async function init() {
   // La langue de ce navigateur sert dès l'écran de connexion ; celle du compte la remplace après la connexion.
   const stockee = langueStockee();
@@ -46,6 +56,7 @@ export async function init() {
   if (etat.store.retourLien) etat.retour = etat.store.retourLien();
   etat.session = await etat.store.session();
   if (!etat.session) return void (await pretLangue());
+  avancerPaiements();
   try {
     await recharger();
   } catch (err) {
@@ -96,6 +107,27 @@ async function signerImages() {
 // Des adresses signées sont arrivées : etat.db est refait, et la coque (gardée d'un écran à l'autre) remet ses logos à jour (app.mjs).
 // Sans ce signal, le logo restait sur le repli jusqu'au changement d'entreprise (défaut du 02.12.2026).
 const apresSignature = (signees) => signees && etat.entiteId && (rebatir(), typeof window !== "undefined" && window.dispatchEvent(new Event("gestion:images")));
+
+// L'accueil attend les paiements du mois de l'entreprise ouverte : à l'ouverture de l'outil, ils partent avec le reste, pour l'entreprise gardée
+// dans ce navigateur, au lieu d'attendre la fin de la lecture (un aller-retour de moins avant l'accueil). Servis une fois, dans la minute,
+// à la même demande exactement ; une erreur ou une autre entreprise, et la lecture se refait comme avant.
+let avance = null;
+// La clé porte la personne : une déconnexion ou un autre compte n'hérite de rien.
+const cleAvance = (entiteId, du, au) => `${(etat.session || {}).id}|${entiteId}|${du}|${au}`;
+function avancerPaiements() {
+  avance = null;
+  if (etat.store.mode !== "supabase" || !/^#?\/?$/.test(location.hash)) return;
+  let entiteId = null;
+  try {
+    entiteId = localStorage.getItem(CLE_ENTITE);
+  } catch {
+    // stockage refusé : pas d'avance
+  }
+  if (!entiteId) return;
+  const ajd = aujourdhui();
+  const [du, au] = [`${ajd.slice(0, 7)}-01`, finDuMois(ajd)];
+  avance = { cle: cleAvance(entiteId, du, au), le: Date.now(), lecture: etat.store.paiementsPeriode({ entiteId, du, au }).catch(() => null) };
+}
 
 export async function recharger() {
   etat.brut = await etat.store.charger();
@@ -484,7 +516,13 @@ export async function restaurerDossier(id) {
   return dossierId;
 }
 
-export const paiementsPeriode = (du, au) => (peut("finances.voir") ? etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au }) : Promise.resolve([]));
+export async function paiementsPeriode(du, au) {
+  const prise = avance;
+  avance = null;
+  if (!peut("finances.voir")) return [];
+  const lus = prise && prise.cle === cleAvance(etat.entiteId, du, au) && Date.now() - prise.le < 60_000 ? await prise.lecture : null;
+  return lus || etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au });
+}
 export const piecesDossier = (id) => etat.store.piecesDossier(id);
 export const lienPiece = (p) => etat.store.lienPiece(p);
 export async function ajouterPiece(dossierId, fichier) {

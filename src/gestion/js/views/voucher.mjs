@@ -15,7 +15,7 @@ import * as L from "../voucher-langue-calc.mjs";
 import { motsDe } from "../voucher-mots.mjs";
 import { sansAccents } from "../partenaires-calc.mjs";
 import { heureAutour } from "../message-voucher-calc.mjs";
-import { prestationEnfant } from "../demande-calc.mjs";
+import { prestationEnfant } from "../demande-base.mjs";
 import { renderBookingConfirmation, ajusterHorsEcran } from "./voucher-taxi.mjs";
 import { renderBookingSecret } from "./voucher-secret.mjs";
 import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";

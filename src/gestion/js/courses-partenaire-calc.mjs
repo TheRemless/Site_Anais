@@ -7,6 +7,7 @@ import { RETOUR_DEPART } from "./trajet-calc.mjs";
 import { separerChambreLigne, imputationDossier } from "./operations-calc.mjs";
 import { siegesLus } from "./sieges-calc.mjs";
 import { tr, N_, enThai, localeActive } from "./i18n.mjs";
+import { commissionDuPartenaire } from "./demarrage-calc.mjs";
 
 // La personne ou l'équipe à qui la commission est due, telle que le partenaire la lit : réglage de l'entreprise (migration 166,
 // reglages.valeur.responsable.nom_partenaire), rendu par partenaire_mon_acces(). Vide : « l'équipe ».
@@ -456,10 +457,7 @@ export function saisieLocale(data, userId, aujourdhui, reservationId, montant) {
   return { commission_prevue: montant, commission_partenaire: montant, commission_partenaire_le: montant === null ? null : new Date().toISOString() };
 }
 
-// La commission prévue est celle du partenaire tant qu'elle égale le montant qu'il a saisi (migration 115). Sert aussi aux écrans de Nani.
-export function commissionDuPartenaire(n) {
-  return !!n && n.commission_prevue !== null && n.commission_prevue !== undefined && n.commission_partenaire !== null && n.commission_partenaire !== undefined && Number(n.commission_prevue) === Number(n.commission_partenaire);
-}
+export { commissionDuPartenaire };
 
 // Relire les courses quand on revient sur l'application. Rend la fonction qui retire l'écouteur, appelée quand on quitte l'écran.
 export function suivreRetour(doc, relire, { saisieEnCours = () => false } = {}) {

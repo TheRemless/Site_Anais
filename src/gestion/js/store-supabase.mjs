@@ -11,6 +11,7 @@ import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-c
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
 import { filtreAvant } from "./whatsapp-direct-calc.mjs";
 import { ageFrappe } from "./whatsapp-brouillons-calc.mjs";
+import { boiteComplete, PAGE_CONVERSATIONS } from "./whatsapp-pages.mjs";
 
 // La copie de la feuille du jour gardée sur ce téléphone ne survit pas à une déconnexion.
 const effacerCopieHorsLigne = () => {
@@ -31,6 +32,9 @@ const CHARGEES = ["clients", "dossiers", "catalogue", "partenaires", "partenaire
 const LIMITE_FICHIER = 10 * 1024 * 1024;
 const PAGE = 1000;
 // Colonne de tri de chaque table (toutes n'ont pas de created_at).
+// L'identifiant départage toujours les lignes à égalité : sans lui, deux pages pouvaient sauter ou répéter des lignes (594 trajets pour 26 dates de
+// création). Trois tables n'ont pas de colonne `id` : leur tri est déjà unique (dossiers_resume, reglages), ou se complète par la personne (membres).
+const DEPARTAGE = { dossiers_resume: null, reglages: null, membres: "user_id", profils: "user_id" };
 const TRI = { membres: "entite_id", reglages: "entite_id", dossiers_resume: "dossier_id", partenaires_prives: "partenaire_id", prestations_nets: "prestation_id", trajets_nets: "trajet_id", reservations_nets: "reservation_id" };
 
 // Modification refusée : la ligne a été modifiée par quelqu'un d'autre depuis qu'on l'a lue (son `updated_at` a changé).
@@ -153,15 +157,34 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     ]));
     return parties.join("|");
   }
+  // Le même marqueur, tiré des lignes qu'on vient de lire : à l'ouverture tout le catalogue arrive de toute façon, le redemander à la base coûtait
+  // huit requêtes de plus sur quarante-deux. Comme elle : le nombre de lignes lues, et la plus récente modification (une date vide passe devant,
+  // comme dans un tri décroissant de Postgres). S'il différait quand même, la synchronisation suivante relirait le catalogue, sans rien manquer.
+  function empreinteDesLignes(lu) {
+    const instant = (d) => [Date.parse(d), String(d).replace(/[+Z].*$/, "").padEnd(32, "0")];
+    const apres = (a, b) => a[0] - b[0] || (a[1] > b[1] ? 1 : a[1] < b[1] ? -1 : 0);
+    return CATALOGUE.flatMap((t) => {
+      const dates = AVEC_DATE.includes(t) ? lu[t].map((r) => r.updated_at) : [];
+      const derniere = dates.some((d) => !d) ? "" : dates.reduce((m, d) => (m === "" || apres(instant(d), instant(m)) > 0 ? d : m), "");
+      return [`${t}:${lu[t].length}`, ...(AVEC_DATE.includes(t) ? [`${t}@${derniere}`] : [])];
+    }).join("|");
+  }
+  // Lue en plusieurs pages, une table peut avoir changé entre deux : une modification de la seconde page, plus récente, cacherait celle de la
+  // première (R438-01). Le marqueur reste alors inconnu, et la synchronisation suivante relit le catalogue avec un marqueur pris avant lui.
+  const luEnUneFois = (lu) => CATALOGUE.every((t) => lu[t].length < PAGE);
   let empreinte = null;
   let catalogueLuA = 0;
   let catalogueAChange = true;
   let enDeconnexion = false;
 
+  const parPages = (requete, table, tri) => {
+    const second = table in DEPARTAGE ? DEPARTAGE[table] : "id";
+    return second ? requete.order(tri).order(second) : requete.order(tri);
+  };
   async function toutes(table) {
     const lignes = [];
     for (let debut = 0; ; debut += PAGE) {
-      const page = verifie(await sb.from(table).select("*").order(TRI[table] || "created_at").range(debut, debut + PAGE - 1));
+      const page = verifie(await parPages(sb.from(table).select("*"), table, TRI[table] || "created_at").range(debut, debut + PAGE - 1));
       lignes.push(...page);
       if (page.length < PAGE) return lignes;
     }
@@ -191,6 +214,26 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // seules lui sont rendues).
   let optionsLues = null;
   const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
+  // L'option « whatsapp » trouvée à la lecture d'avant, dans ce navigateur : la boîte part alors avec les autres lectures à l'ouverture, sans
+  // attendre l'organisation (un aller-retour de moins). L'organisation relue décide toujours : option retirée, ce qui a été lu est jeté.
+  // Sans ce repère (première ouverture, organisation sans l'option), rien ne change : aucune requête vers ces tables.
+  const CLE_WHATSAPP = "gestion-option-whatsapp";
+  const whatsappVu = () => {
+    try {
+      return localStorage.getItem(CLE_WHATSAPP) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const noterWhatsapp = (oui) => {
+    try {
+      if (oui === whatsappVu()) return;
+      if (oui) localStorage.setItem(CLE_WHATSAPP, "1");
+      else localStorage.removeItem(CLE_WHATSAPP);
+    } catch {
+      // stockage refusé : la boîte attend l'organisation, comme avant
+    }
+  };
   const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
   const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
   const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [] });
@@ -198,7 +241,54 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
   // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
   // au lieu d'échouer. Les messages se lisent à l'ouverture d'une conversation (whatsappMessages), comme les documents d'un dossier.
+  // Au-delà de 500 conversations, les suivantes arrivent en arrière-plan (whatsapp-pages.mjs). Les colonnes sont celles de la dernière lecture réussie.
+  let colonnesConversations = null;
+  let rappelWhatsApp = null;
+  let conversationsCompletees = false;
+  const pageConversations = (colonnes, debut = 0) => sb.from("whatsapp_conversations").select(colonnes).order("dernier_message_le", { ascending: false, nullsFirst: false }).order("id").range(debut, debut + PAGE_CONVERSATIONS - 1);
+  const boite = boiteComplete({
+    lirePage: async (debut) => verifie(await pageConversations(colonnesConversations, debut)),
+    // Toutes, par pages : un changement en masse (ménage, reclassement) peut en toucher plus de 500.
+    lireChangees: async (depuis) => {
+      const lues = [];
+      for (;;) {
+        const l = verifie(await sb.from("whatsapp_conversations").select(colonnesConversations).gte("updated_at", depuis).order("updated_at", { ascending: false }).order("id").range(lues.length, lues.length + PAGE_CONVERSATIONS - 1));
+        lues.push(...l);
+        if (l.length < PAGE_CONVERSATIONS) return lues;
+      }
+    },
+    // Les identifiants que la personne lit maintenant (règles de la base), par pages de 1 000 et par curseur : rien n'est sauté si une ligne part.
+    lireIdentifiants: async () => {
+      const ids = [];
+      for (;;) {
+        const q = sb.from("whatsapp_conversations").select("id").order("id").limit(PAGE);
+        const dernier = ids[ids.length - 1];
+        const l = verifie(await (dernier === undefined ? q : q.gt("id", dernier)));
+        // Une réponse qui n'avance pas ne tournerait jamais en rond : la lecture échoue, comme une panne.
+        if (dernier !== undefined && l.length && !(l[0].id > dernier)) throw new Error("whatsapp_conversations : lecture qui n'avance pas");
+        ids.push(...l.map((x) => x.id));
+        if (l.length < PAGE) return ids;
+      }
+    },
+    // La boîte est complète : l'outil la relit comme à l'arrivée d'un message (écran, badge et filtres mis à jour sur place).
+    surComplet: () => (rappelWhatsApp ? rappelWhatsApp("whatsapp_conversations", {}) : (conversationsCompletees = true)),
+  });
+  // La personne connectée, lue sur l'appareil : la mémoire de la boîte lui appartient (R438-04).
+  const proprietaire = async () => {
+    if (!sb.auth || !sb.auth.getSession) return null;
+    const { data } = await sb.auth.getSession().catch(() => ({ data: null }));
+    return (data && data.session && data.session.user && data.session.user.id) || null;
+  };
+  // Déconnexion (bouton, partout, ou session perdue) : rien de ce qui a été lu ne reste, ni le repère de l'option dans ce navigateur.
+  function oublierLaPersonne() {
+    boite.oublier();
+    noterWhatsapp(false);
+    empreinte = null;
+    catalogueAChange = true;
+    optionsLues = null;
+  }
   async function lireWhatsApp() {
+    boite.pour(await proprietaire());
     const lire = async (table, requete) => {
       const { data, error } = await requete;
       if (!error) return data || [];
@@ -243,7 +333,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     const ATTRIBUTION = "assigne_a, assigne_le";
     let attributionDisponible = true;
     const lireConversations = async () => {
-      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
+      let colonnesLues = null;
+      const requete = (colonnes) => pageConversations((colonnesLues = [colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")));
       const BASE = `${COLONNES}, reponses, tri, ${SUIVI}, ${APERCU}, ${CONTACTS}, nom_source`;
       const lireBase = () => requete(manquesDisponible ? `${BASE}, manque_le, bsuid, meme_client_que` : BASE);
       let r = await lireBase();
@@ -279,10 +370,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         triDisponible = false;
         return lire("whatsapp_conversations", requete(COLONNES));
       }
+      if (!r.error) colonnesConversations = colonnesLues;
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
+    const complement = boite.complement();
+    complement.catch(() => {});
     const [conversations, propositions, reglages, droitsEnBase, compteEntites, comptesWa] = await Promise.all([
-      lireConversations(),
+      lireConversations().then(async (recentes) => {
+        const suite = await complement;
+        // Le compte a changé pendant la lecture : ces lignes sont celles de l'un ou de l'autre, elles ne complètent aucune mémoire.
+        if (!colonnesConversations || boite.pour(await proprietaire())) return recentes;
+        return boite.completer(recentes, suite);
+      }),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
       (async () => {
@@ -482,9 +581,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     if (canalWhatsApp) canalWhatsApp.arreter();
     const moi = canalFiable("gestion-whatsapp", tables, rappel, surEtat);
     canalWhatsApp = moi;
+    rappelWhatsApp = rappel;
+    if (conversationsCompletees) (conversationsCompletees = false), setTimeout(() => rappelWhatsApp === rappel && rappel("whatsapp_conversations", {}), 0);
     return () => {
       moi.arreter();
-      if (canalWhatsApp === moi) canalWhatsApp = null;
+      if (canalWhatsApp === moi) (canalWhatsApp = null), (rappelWhatsApp = null);
     };
   }
 
@@ -867,6 +968,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if (error && /fetch|network|retryable/i.test(`${error.name} ${error.message}`)) throw new Error(error.message);
         // Plus de session (jeton refusé, déconnexion depuis un autre appareil, mot de passe changé) : la copie ne doit plus être lisible par personne.
         effacerCopieHorsLigne();
+        oublierLaPersonne();
       }
       return data.session ? { id: data.session.user.id, email: data.session.user.email } : null;
     },
@@ -1372,6 +1474,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async deconnecter() {
       enDeconnexion = true;
+      oublierLaPersonne();
       effacerCopieHorsLigne();
       try {
         verifie(await sb.auth.signOut({ scope: "local" }).then(({ error }) => ({ data: null, error })));
@@ -1383,6 +1486,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // « Déconnecter tous mes appareils » : un geste à part, pour un téléphone perdu ou un compte utilisé sur un appareil prêté.
     async deconnecterPartout() {
       enDeconnexion = true;
+      oublierLaPersonne();
       effacerCopieHorsLigne();
       // signOut ne lève pas d'exception sur une erreur réseau : il renvoie `error`. On la lève, sinon le bouton ferait croire que les appareils sont fermés.
       try {
@@ -1399,18 +1503,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       let nouvelle = empreinte;
       // Marqueur lu avant le catalogue : un changement survenu pendant la lecture sera vu à la synchronisation suivante.
       // Un marqueur illisible (coupure, droit retiré) ne fait pas échouer la synchronisation : on relit simplement le catalogue.
-      // Au premier chargement, tout est relu de toute façon : le marqueur part en même temps que les tables (un aller-retour de moins à
-      // l'ouverture, 19.11.2026), toujours lancé avant elles.
-      const marqueur = empreinteCatalogue().then((e) => e, () => null);
+      // Au premier chargement, tout est relu de toute façon : le marqueur se tire des lignes lues, sans rien demander à la base (empreinteDesLignes).
       const ouverture = !reutilisable;
       if (!ouverture) {
-        nouvelle = await marqueur;
+        nouvelle = await empreinteCatalogue().then((e) => e, () => null);
         relire = relire || nouvelle === null || nouvelle !== empreinte;
       }
       const tables = ["entites", "profils", "roles", "membres", ...CHARGEES.filter((t) => relire || !CATALOGUE.includes(t))];
       // Toutes les lectures partent ensemble (elles étaient faites l'une après l'autre).
       // WhatsApp attend l'organisation (une lecture courte, en même temps que les autres) : sans l'option, la boîte n'est pas demandée.
       const organisationsLues = lireOrganisations();
+      const whatsappAvance = optionsLues === null && whatsappVu() ? lireWhatsApp().catch(() => null) : null;
       const [lues, resumeLignes, taches, reglagesLignes, site, organisations, partages, whatsapp] = await Promise.all([
         Promise.all(tables.map((t) => toutes(t))),
         toutes("dossiers_resume"),
@@ -1423,9 +1526,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         lireSite(),
         organisationsLues,
         lirePartages(),
-        organisationsLues.then((orgs) => {
+        organisationsLues.then(async (orgs) => {
           optionsLues = optionsDe(orgs);
-          return optionLue("whatsapp") ? lireWhatsApp() : sansWhatsApp();
+          noterWhatsapp(optionLue("whatsapp"));
+          return optionLue("whatsapp") ? (await whatsappAvance) || lireWhatsApp() : sansWhatsApp();
         }),
       ]);
       tables.forEach((t, i) => (out[t] = lues[i]));
@@ -1433,7 +1537,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       out.partages_clients = partages.partages_clients;
       out.clients = avecNomsLies(out.clients, partages.lies);
       Object.assign(out, site, whatsapp);
-      if (ouverture) nouvelle = await marqueur;
+      if (ouverture) nouvelle = luEnUneFois(out) ? empreinteDesLignes(out) : null;
       if (!relire) for (const t of CATALOGUE) out[t] = ancien[t];
       else {
         empreinte = nouvelle;
@@ -1762,7 +1866,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async tousDocuments(entiteId) {
       const lignes = [];
       for (let debut = 0; ; debut += PAGE) {
-        const page = verifie(await sb.from("documents").select("*").eq("entite_id", entiteId).order("created_at").range(debut, debut + PAGE - 1));
+        const page = verifie(await sb.from("documents").select("*").eq("entite_id", entiteId).order("created_at").order("id").range(debut, debut + PAGE - 1));
         lignes.push(...(await avecNets(page)));
         if (page.length < PAGE) return lignes;
       }
@@ -1770,7 +1874,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async tousPaiements(entiteId) {
       const lignes = [];
       for (let debut = 0; ; debut += PAGE) {
-        const page = verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).order("date").range(debut, debut + PAGE - 1));
+        const page = verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).order("date").order("id").range(debut, debut + PAGE - 1));
         lignes.push(...page);
         if (page.length < PAGE) return lignes;
       }

@@ -1,4 +1,4 @@
-import { h, vider, ajouter, modal, icone, saisie, puces as fabriquePuces } from "../ui.mjs";
+import { h, vider, ajouter, modal, icone, saisie, suivreLargeur, puces as fabriquePuces } from "../ui.mjs";
 import { trier, tranche, compterFiltres } from "../mobile-calc.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { libelleStatut, sommePaiements, nomFichier, formatDate } from "../calc.mjs";
@@ -284,8 +284,7 @@ export function plierSections(racine, { cle, ouverts = new Set() }) {
     maj();
   }
   // Rotation d'une tablette ou fenêtre élargie : au-dessus de 720 px les titres ne se cliquent plus, tout s'ouvre.
-  const surChangement = () => (racine.isConnected ? reperes.forEach((maj) => maj()) : large.removeEventListener("change", surChangement));
-  large.addEventListener("change", surChangement);
+  suivreLargeur("(min-width: 720px)", racine, () => reperes.forEach((maj) => maj()));
   racine.addEventListener(
     "click",
     (e) => {
@@ -321,8 +320,7 @@ export function plierGroupes(racine, { ouverts = (nom, i, fs) => fs.parentElemen
     groupes.push(g);
     g.maj();
   });
-  const surChangement = () => (racine.isConnected ? groupes.forEach((g) => g.maj()) : large.removeEventListener("change", surChangement));
-  large.addEventListener("change", surChangement);
+  suivreLargeur("(min-width: 720px)", racine, () => groupes.forEach((g) => g.maj()));
   const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   return {
     filtrer(q) {
