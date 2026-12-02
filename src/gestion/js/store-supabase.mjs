@@ -1486,7 +1486,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data;
     },
-    async banqueMois(compteId, periode) {
+    // `garde` : les parts des autres relevés déjà lues par l'écran (un geste sur ce mois ne les change pas), pour ne pas tout relire à chaque geste.
+    async banqueMois(compteId, periode, garde = null) {
       const imports = verifie(await sb.from("banque_imports").select("*").eq("compte_id", compteId).order("periode", { ascending: false }).limit(36));
       const imp = imports.find((i) => i.periode === periode && i.statut === "garde") || null;
       const compte = verifie(await sb.from("banque_comptes").select("organisation_id, entite_id").eq("id", compteId).single());
@@ -1502,7 +1503,42 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
         sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
       ]);
-      return { imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats) };
+      // Les parts validées des autres relevés sur les mêmes fiches (la base compte tous les mois) : colonnes lisibles en direct (migration 205),
+      // les lignes de salaire ne sont pas rendues à qui ne les voit pas (213).
+      const duMois = new Set((mv.data || []).map((x) => x.id));
+      let autresParts = garde;
+      // Sans relevé ce mois-ci, rien n'est lu et rien n'est rendu (nul) : l'écran ne doit pas garder une liste vide pour le relevé importé ensuite.
+      if (!imp) autresParts = null;
+      else if (!autresParts) {
+        autresParts = [];
+        for (let debutPage = 0; ; debutPage += 1000) {
+          const page = verifie(await sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", compte.organisation_id).eq("statut", "valide").in("cible", ["paiement", "net", "commission", "depense", "rembourse_client"]).not("cible_id", "is", null).order("id").range(debutPage, debutPage + 999)) || [];
+          autresParts.push(...page.filter((r) => !duMois.has(r.mouvement_id)));
+          if (page.length < 1000) break;
+        }
+        // La date et le montant du mouvement déjà rapproché, pour dire lequel : seulement pour les fiches que vise une proposition du mois.
+        const visees = new Set((rp.data || []).filter((r) => r.statut === "propose" && r.cible_id).map((r) => r.cible_id));
+        const ids = [...new Set(autresParts.filter((r) => visees.has(r.cible_id)).map((r) => r.mouvement_id))];
+        const dates = new Map();
+        for (let i = 0; i < ids.length; i += 100) for (const x of verifie(await sb.from("banque_mouvements").select("id, date, montant").in("id", ids.slice(i, i + 100))) || []) dates.set(x.id, x);
+        autresParts = autresParts.map((r) => (dates.has(r.mouvement_id) ? { ...r, mouvement: dates.get(r.mouvement_id) } : r));
+      }
+      // Les paiements que visent les propositions : leur montant, et leur dossier, qui donne leur devise (règle « finances.voir » de la base).
+      const idsPaiements = [...new Set((rp.data || []).filter((r) => r.statut === "propose" && ["paiement", "rembourse_client"].includes(r.cible) && r.cible_id).map((r) => r.cible_id))];
+      const paiementsVises = [];
+      for (let i = 0; i < idsPaiements.length; i += 100) paiementsVises.push(...(verifie(await sb.from("paiements").select("id, entite_id, dossier_id, montant, date").in("id", idsPaiements.slice(i, i + 100))) || []));
+      // Pièces par mouvement (migration 218) et phrase traduite par l'IA (fonction « banque ») : pas encore en ligne. L'écran ne montre ni l'un
+      // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
+      return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
+    },
+    // Écrit sur une ligne privée (commission, reçu) seulement si elle est encore telle que l'écran l'a lue : la table n'a pas de version, la
+    // condition porte sur les montants et la date de solde. Un encaissement noté entre-temps n'est jamais écrasé. Trace : journal (migration 37).
+    async modifierNetSi(id, patch, lu) {
+      let q = sb.from("reservations_nets").update(patch).eq("id", id);
+      for (const k of ["commission_prevue", "commission_recue", "commission_recue_le"]) q = lu[k] === null || lu[k] === undefined ? q.is(k, null) : q.eq(k, lu[k]);
+      const lignes = verifie(await q.select());
+      if (!lignes.length) throw Object.assign(new Error("corriger_commission:change"), { conflit: true });
+      return lignes[0];
     },
     async banqueRpc(nom, args) {
       if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");
