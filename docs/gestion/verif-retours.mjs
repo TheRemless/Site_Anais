@@ -1,7 +1,9 @@
 // Les retours arrière, tous ensemble, dans l'ordre d'exploitation (règle écrite dans exploitation.md, « Retours arrière ») :
 // sur une base montée avec toutes les migrations du dépôt (chargeur partagé), chaque retour-<N>.sql se joue une fois, du plus grand numéro au
 // plus petit ; puis toutes les migrations depuis la plus ancienne défaite se rejouent dans l'ordre des numéros. Tout doit passer, et la base finale doit être identique à
-// celle d'avant les retours : tables et colonnes, fonctions (corps et droits), contraintes, politiques, déclencheurs, droits des tables.
+// celle d'avant les retours : tables et colonnes, fonctions (corps sans commentaires, droits), contraintes, politiques, déclencheurs,
+// droits des tables, index, définition des vues, et les données de référence (lignes de roles et de reglages, sans identifiants).
+// Hors de l'empreinte (relecture R420-08) : types, valeur des séquences, extensions, commentaires, autres données.
 // Un retour qui échoue dans cet ordre est un défaut du retour (ou de la migration qu'il défait), jamais une affaire d'ordre.
 // Et chaque retour, juste après lui, doit avoir défait ce que sa migration a ajouté ou changé (relecture R420-01 : un retour vidé passait),
 // sauf ce que son en-tête dit garder (GARDES) et ce que touche aussi une migration suivante sans retour, toujours en place.
@@ -26,6 +28,9 @@ const GARDES = {
   // « Les commissions déjà saisies par le partenaire restent dans reservations_nets […] avec leur marquage »
   "retour-115-acces-partenaire.sql": ["colonne reservations_nets.commission_partenaire", "contrainte reservations_nets reservations_nets_commission_partenaire_check"],
   // « Gardés volontairement : la fusion corrigée (plus stricte que celle de la 46) et whatsapp_ecrit / whatsapp_peut_ecrire »
+  // « Les valeurs écrites dans des clés déjà connues (taux, devises, couleurs, textes des vouchers, liste des moyens, traduction de
+  // départ) restent : ce sont celles que le code d'avant le lot complétait de lui-même, il les lit à l'identique. »
+  "retour-171-images-entreprises.sql": ["données reglages"],
   "retour-63-espace-unifie.sql": ["fonction fusionner_clients(", "fonction whatsapp_ecrit(", "fonction whatsapp_peut_ecrire("],
   // La clé à deux colonnes revient sous le nom de la migration 2 (dossiers_client_entite_fkey), pas sous celui de schema.sql
   // (dossiers_client_id_entite_id_fkey) : même clé (en-tête de la migration 46, « Les anciens noms de la clé à deux colonnes »).
@@ -66,6 +71,9 @@ async function empreinte(db) {
   const corps = (t) => createHash("md5").update(t.split("\n").map((l) => l.replace(/--.*$/, "").trim()).filter(Boolean).join("\n")).digest("hex");
   for (const r of await q("select p.oid::regprocedure::text k, pg_get_functiondef(p.oid) d, coalesce(array_to_string(p.proacl, ','), '') a, p.prorettype = 'trigger'::regtype t from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'storage') and p.prokind in ('f', 'p')")) o["fonction " + r.k] = corps(r.d) + " " + (r.t ? "déclencheur" : r.a);
   if (o["fonction toutes_permissions()"]) o["fonction toutes_permissions()"] = "valeur " + JSON.stringify((await q("select toutes_permissions() t"))[0].t.slice().sort()) + " " + o["fonction toutes_permissions()"].split(" ").slice(1).join(" ");
+  for (const r of await q("select c.relname k, md5(pg_get_viewdef(c.oid)) v from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')")) o["vue " + r.k] = r.v;
+  // Données de référence (relecture R420-08) : rôles et réglages, sans identifiants ni horodatages qu'un rejeu renouvelle.
+  for (const t of ["roles", "reglages"]) o["données " + t] = (await q(`select md5(coalesce(string_agg(x, ';' order by x), '')) v from (select (to_jsonb(r) - 'id' - 'created_at' - 'updated_at')::text x from ${t} r) s`))[0].v;
   for (const r of await q("select schemaname || '.' || tablename || ' ' || policyname k, md5(coalesce(qual, '') || coalesce(with_check, '') || cmd || permissive || array_to_string(roles::text[], ',')) v from pg_policies")) o["politique " + r.k] = r.v;
   for (const r of await q("select tgrelid::regclass || ' ' || tgname k, md5(pg_get_triggerdef(oid)) || tgenabled::text v from pg_trigger where not tgisinternal")) o["déclencheur " + r.k] = r.v;
   for (const r of await q("select conrelid::regclass || ' ' || conname k, md5(pg_get_constraintdef(oid)) v from pg_constraint where connamespace = 'public'::regnamespace")) o["contrainte " + r.k] = r.v;
@@ -97,6 +105,7 @@ const incomplets = [];
 // Après le retour de la migration N, chaque élément que N a ajouté ou changé revient à son état d'avant N. Seuls les éléments que touche
 // aussi une migration suivante sans retour (toujours en place) sont mis de côté, et ceux de GARDES (gardés exprès, avec leur raison).
 const indicesSansRetour = sansRetour.map((m) => migrations.indexOf(m));
+const dejaGardes = [];
 for (const r of retours) {
   if (r in EXCLUS) { console.log(`  exclu : ${r} (${EXCLUS[r]})`); continue; }
   try { await db.exec(lire(r)); }
@@ -104,7 +113,9 @@ for (const r of retours) {
   const i = migrations.indexOf(r.replace("retour-", "migration-"));
   const encore = new Set(indicesSansRetour.filter((j) => j > i).flatMap((j) => changeDe(j)));
   const cur = await empreinte(db);
-  const attendus = changeDe(i).filter((k) => !encore.has(k) && !(GARDES[r] || []).some((g) => k.startsWith(g)));
+  for (const g of GARDES[r] || []) dejaGardes.push(g);
+  // Ce qu'un retour déjà joué garde exprès reste aussi pour les suivants (même élément, même raison).
+  const attendus = changeDe(i).filter((k) => !encore.has(k) && !dejaGardes.some((g) => k.startsWith(g)));
   const restes = attendus.filter((k) => cur[k] !== apresChaque[i][k]);
   if (!changeDe(i).length) incomplets.push(`${r} : la migration ne change aucun élément suivi, rien à vérifier`);
   else if (restes.length) incomplets.push(`${r} : ${restes.length} élément(s) pas défaits (${restes.slice(0, 4).join(", ")})`);
