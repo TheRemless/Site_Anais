@@ -265,7 +265,7 @@ test("R399-10 : aucune place sans appel ne reste 10 minutes (clé absente, tri o
   assert.ok(demande.indexOf('return { erreur: "agent_eteint" }') < demande.indexOf("const place = await budgetOuvert(db, lu.conv);"), "la place après les refus");
   assert.match(demande, /appels\.length \? r : \(await libererQuota\(db, place\), r\)/);
   const s = lire("supabase/functions/whatsapp/suivi.ts");
-  assert.equal((s.match(/\.catch\(async \(err\) => \{\n\s+await libererQuota\(db, place\);\n\s+throw err;/g) || []).length, 2);
+  assert.equal((s.match(/\.catch\(async \(err\) => \{\n\s+(?:\/\/[^\n]*\n\s+)?await libererQuota\(db, place\);\n\s+(?:await rendre\(\);\n\s+)?throw err;/g) || []).length, 2);
   assert.match(s, /if \(!reserve \|\| !reserve\.length\) return void \(await libererQuota\(db, place\)\);/);
 });
 
