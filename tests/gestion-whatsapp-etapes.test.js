@@ -7,6 +7,9 @@ import { faitsAvancee, entrepriseDesMots } from "../supabase/functions/whatsapp/
 import { etatPret } from "../supabase/functions/whatsapp/pret.js";
 import * as E from "../src/gestion/js/whatsapp-etapes-calc.mjs";
 import { etapeManuelleLocale, faitsDemo } from "../src/gestion/js/demo-etapes.mjs";
+import { brancherNumero as brancherNumeroL10 } from "../src/gestion/js/whatsapp-calc.mjs";
+// Lot L10 : les entreprises du numéro viennent de whatsapp_compte_entites ; ici, les deux clés de Zwald.
+brancherNumeroL10(() => [{ id: "_secret", cle: "secret", libelle: "Secret" }, { id: "_taxi", cle: "taxi", libelle: "Taxi" }]);
 
 const MAINTENANT = Date.parse("2026-11-22T03:00:00.000Z");
 const AUJ = "2026-11-22";

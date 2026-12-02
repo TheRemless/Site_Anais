@@ -19,6 +19,9 @@ import { faitsAvancee, entrepriseDuMessage } from "../supabase/functions/whatsap
 import { pretAReserver, serviceCree } from "../src/gestion/js/whatsapp-pret-calc.mjs";
 import { etapesConversation } from "../src/gestion/js/whatsapp-etapes-calc.mjs";
 import { partenaireDeTaxi } from "../src/gestion/js/voucher-rapide-calc.mjs";
+import { brancherNumero as brancherNumeroL10 } from "../src/gestion/js/whatsapp-calc.mjs";
+// Lot L10 : les entreprises du numéro viennent de whatsapp_compte_entites ; ici, les deux clés de Zwald.
+brancherNumeroL10(() => [{ id: "_secret", cle: "secret", libelle: "Secret" }, { id: "_taxi", cle: "taxi", libelle: "Taxi" }]);
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 const COURT = "https://maps.app.goo.gl/ExempleLienCourt1?g_st=ic";

@@ -9,6 +9,7 @@
 //     « personnel », « publicite » ou « contact_jamais » (plus « partenaire » depuis la migration 110). Mêmes listes que la fonction, un test les compare.
 import { N_ } from "./i18n.mjs";
 import { memeNumero } from "./demandes-whatsapp-calc.mjs";
+import { clesDuNumero } from "./whatsapp-calc.mjs";
 
 export const FILTRE_PRET = { valeur: "pret", libelle: N_("Prêt à réserver") };
 export const TYPES_EXCLUS = ["partenaire", "apporteur"];
@@ -25,7 +26,7 @@ export function decisionPret(c) {
 
 // Les dossiers qui comptent : seulement ceux de Secret ou de Taxi (`marqueDe(entite_id)` rend « secret », « taxi » ou null). ZTP ne se mélange
 // jamais : un dossier ZTP n'est ni proposé à la liaison, ni pris pour le dossier de cette réservation.
-const dansBoite = (d, marqueDe) => !!d && !d.annule && ["secret", "taxi"].includes(marqueDe(d.entite_id));
+const dansBoite = (d, marqueDe) => !!d && !d.annule && clesDuNumero().includes(marqueDe(d.entite_id));
 // Les fiches du même client : la fiche reliée et celles du même numéro.
 function fichesDuClient(c, clients = []) {
   const siens = new Set(clients.filter((x) => x && ((c.client_id && x.id === c.client_id) || memeNumero(x.telephone, c.telephone))).map((x) => x.id));
@@ -47,7 +48,7 @@ export function serviceCree(c, { dossiers = [], clients = [], reservations = nul
   const siens = fichesDuClient(c, clients);
   // L'entreprise du signal (avancee.pret.entreprise, etapes.js) : un service de l'autre entreprise ne répond pas à cette demande (relecture
   // de la PR 329). Inconnue : les deux comptent.
-  const ent = c.avancee && c.avancee.pret && ["secret", "taxi"].includes(c.avancee.pret.entreprise) ? c.avancee.pret.entreprise : null;
+  const ent = c.avancee && c.avancee.pret && clesDuNumero().includes(c.avancee.pret.entreprise) ? c.avancee.pret.entreprise : null;
   const ids = new Set(dossiers.filter((d) => dansBoite(d, marqueDe) && (!ent || marqueDe(d.entite_id) === ent) && (d.id === c.dossier_id || siens.has(d.client_id))).map((d) => d.id));
   return reservations.filter((r) => r && r.statut !== "annule" && ids.has(r.dossier_id) && Date.parse(r.created_at || "") >= depuis).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
 }

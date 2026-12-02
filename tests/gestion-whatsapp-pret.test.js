@@ -7,6 +7,9 @@ import fs from "node:fs";
 import { etatPret, carteDe, prixDonne, champsDe, contientPrix, questionReservation, pretChange, conversationPossible, TYPES_EXCLUS, MOTIFS_TRI_EXCLUS } from "../supabase/functions/whatsapp/pret.js";
 import * as E from "../src/gestion/js/whatsapp-pret-calc.mjs";
 import { conversationPret } from "../src/gestion/js/demo-pret.mjs";
+import { brancherNumero as brancherNumeroL10 } from "../src/gestion/js/whatsapp-calc.mjs";
+// Lot L10 : les entreprises du numéro viennent de whatsapp_compte_entites ; ici, les deux clés de Zwald.
+brancherNumeroL10(() => [{ id: "_secret", cle: "secret", libelle: "Secret" }, { id: "_taxi", cle: "taxi", libelle: "Taxi" }]);
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 // Une conversation : [sens, texte] dans l'ordre, une minute d'écart.
