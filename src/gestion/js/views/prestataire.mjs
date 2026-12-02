@@ -30,8 +30,10 @@ export function changerReservation(r, apres) {
   const lieu = h("input", { id: "ch-lieu", value: r.lieu_pickup || "", autocomplete: "off", placeholder: tr("Hôtel, chambre, vol") });
   const adultes = h("input", { id: "ch-ad", type: "number", min: "0", step: "1", inputmode: "numeric", value: p.adultes ?? 0 });
   const enfants = h("input", { id: "ch-enf", type: "number", min: "0", step: "1", inputmode: "numeric", value: p.enfants ?? 0 });
+  // Un bébé déjà noté se montre ici aussi : il s'imprime, il doit pouvoir se corriger (01.12.2026).
+  const bebes = h("input", { id: "ch-beb", type: "number", min: "0", step: "1", inputmode: "numeric", value: p.bebes ?? 0 });
   const nombre = (i) => Math.max(0, Math.floor(Number(i.value) || 0));
-  const champs = () => ({ date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { ...p, adultes: nombre(adultes), enfants: nombre(enfants) } });
+  const champs = () => ({ date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { ...p, adultes: nombre(adultes), enfants: nombre(enfants), ...(p.bebes > 0 ? { bebes: nombre(bebes) } : {}) } });
   // Un seul chemin : la facture suit la date et les personnes (total montré, confirmation si elle est partie), puis la réservation.
   async function sauver() {
     const valeurs = champs();
@@ -69,7 +71,7 @@ export function changerReservation(r, apres) {
       h("p", { class: "aide" }, r.libelle),
       h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), date), champ(tr("Heure de pickup"), heure)),
       champ(tr("Lieu de pickup"), lieu),
-      h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), adultes), champ(tr("Enfants"), enfants)),
+      h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), adultes), champ(tr("Enfants"), enfants), p.bebes > 0 ? champ(tr("Bébés"), bebes) : null),
       h("p", { class: "aide" }, tr("La facture suit la date et les personnes : le nouveau total s'affiche avant l'enregistrement.")),
       apercu,
       h("div", { class: "actions" },

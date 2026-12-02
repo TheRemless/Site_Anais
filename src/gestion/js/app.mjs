@@ -39,6 +39,9 @@ const ROUTES = [
   [/^#\/agent(?:\/([\w-]+))?$/, "agent", vers(() => import("./views/agent.mjs"), "vueAgent")],
   [/^#\/messages$/, "messages", vers(() => import("./views/messages.mjs"), "vueMessages")],
   [/^#\/fiduciaire$/, "fiduciaire", vers(() => import("./views/fiduciaire.mjs"), "vueFiduciaire")],
+  [/^#\/salaires(?:\/([\w-]+))?(?:\/([\w-]+))?(?:\?.*)?$/, "salaires", vers(() => import("./views/salaires.mjs"), "vueSalaires")],
+  [/^#\/banque(?:\?.*)?$/, "banque", vers(() => import("./views/banque.mjs"), "vueBanque")],
+  [/^#\/fiduciaire\/releves(?:\/(\d{4}-\d{2})(?:\/([^/?]+))?)?$/, "fiduciaire", vers(() => import("./views/releves.mjs"), "vueReleves")],
   [/^#\/demandes(?:\?.*)?$/, "demandes", vers(() => import("./views/demandes-site.mjs"), "vueDemandesSite")],
   [/^#\/whatsapp(?:\?.*)?$/, "whatsapp", vers(() => import("./views/whatsapp.mjs"), "vueWhatsApp")],
   [/^#\/bandeau$/, "bandeau", vers(() => import("./views/bandeau-site.mjs"), "vueBandeauSite")],
@@ -235,7 +238,7 @@ function ecrans() {
   return [
     { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "soleil" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" })] },
     { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
-    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
+    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(peut("banque.voir") && moduleActif("banque"), { href: "#/banque", libelle: tr("Banque"), cle: "banque", icone: "billet" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
     {
       titre: tr("Partenaires"),
       items: si(peut("partenaires.lire") && moduleActif("partenaires"), null).length
@@ -251,6 +254,8 @@ function ecrans() {
           ]
         : [],
     },
+    // Comptabilité : le module Salaires (01.12.2026), éteint par défaut, pour qui a « salaires.voir ».
+    { titre: tr("Comptabilité"), items: si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" }) },
     {
       titre: tr("Administration"),
       items: [
@@ -313,12 +318,27 @@ const outilsCompte = (apres) => [
 ];
 
 // Ordinateur : barre latérale avec les écrans par section, la recherche et le compte.
-function menu() {
+// Logo de l'entreprise dans la coque : toujours un <img> (caché sans logo), pour que majLogosCoque le remette à jour quand l'adresse
+// signée du Storage arrive après le premier rendu (signerImages, etat.mjs). La coque n'est pas refaite pour autant : l'écran ouvert garde
+// sa saisie.
+const logoCoque = (classe) => {
   const logo = etat.db.reglages.apparence.logo;
+  return h("img", { class: classe, src: logo || null, alt: "", hidden: !logo, "data-logo-coque": true });
+};
+function majLogosCoque() {
+  const logo = etat.db && etat.db.reglages.apparence.logo;
+  for (const img of document.querySelectorAll("img[data-logo-coque]")) {
+    if (logo && img.getAttribute("src") !== logo) img.setAttribute("src", logo);
+    img.hidden = !logo;
+  }
+}
+if (typeof window !== "undefined") window.addEventListener("gestion:images", majLogosCoque);
+
+function menu() {
   return h(
     "nav",
     { class: "menu", "aria-label": tr("Navigation principale") },
-    h("a", { class: "marque", href: "#/" }, logo ? h("img", { src: logo, alt: "" }) : null, h("span", null, tr("Gestion"))),
+    h("a", { class: "marque", href: "#/" }, logoCoque(null), h("span", null, tr("Gestion"))),
     selecteurEntite("menu"),
     h("button", { class: "recherche-bouton", type: "button", onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/")),
     sections(ecrans()),
@@ -328,8 +348,7 @@ function menu() {
 
 // Téléphone : l'entreprise et la recherche en haut, quatre onglets en bas.
 function barreHaut() {
-  const logo = etat.db.reglages.apparence.logo;
-  return h("header", { class: "barre-haut" }, logo ? h("img", { class: "barre-logo", src: logo, alt: "" }) : null, selecteurEntite("haut"), h("button", { class: "bouton-icone lien", type: "button", onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
+  return h("header", { class: "barre-haut" }, logoCoque("barre-logo"), selecteurEntite("haut"), h("button", { class: "bouton-icone lien", type: "button", onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
 }
 
 function barreOnglets() {
@@ -518,14 +537,13 @@ function ouvrirNouveau() {
 // Assistante de Taxi (droit « vouchers.seul ») : un bandeau avec le logo, le choix d'entreprise (elle garde Secret tel quel) et la
 // déconnexion, puis l'écran « Nouveau voucher ». Ni menu, ni onglets, ni recherche, ni bouton « + ».
 function coqueSimple() {
-  const logo = etat.db.reglages.apparence.logo;
   return h(
     "div",
     { class: "coque-simple" },
     h(
       "header",
       { class: "barre-simple" },
-      logo ? h("img", { class: "barre-logo", src: logo, alt: "" }) : null,
+      logoCoque("barre-logo"),
       selecteurEntite("simple"),
       // Mon compte (mot de passe, appareils), dans la langue de l'interface de la personne : l'outil n'a pas d'interface en thaï.
       h("button", { class: "bouton-icone secondaire", type: "button", onclick: () => ouvrirMonCompte(), "aria-label": tr("Mon compte"), title: tr("Mon compte") }, icone("clients", 18)),
@@ -543,6 +561,9 @@ function coqueSimple() {
 // Fiduciaire au menu : seulement dans une entreprise qui émet ces factures (Secret). Taxi (décision 5, 17.11.2026) et une agence cliente du logiciel
 // (propre à la Thaïlande, éteinte au départ, Jérémy 19.11.2026) ne l'ont pas au menu : l'écran se rouvre depuis les Réglages pour l'allumer (D10).
 const fiduciaireAuMenu = () => peut("fiduciaire.preparer") && moduleActif("fiduciaire") && reglagesFid(etat.db.reglages).actif;
+
+// Les salaires sont des données personnelles : le module doit être allumé et la personne avoir le droit de les voir.
+const salairesAuMenu = () => moduleActif("salaires") && peut("salaires.voir");
 
 // Écrans propres à un module (modules.mjs) : fermés si le module n'existe pas ou est masqué pour cette entreprise.
 // Une adresse rattachée à un module à option (#/assistant, clé de route « reglages ») suit ce module (lot L8).
@@ -900,7 +921,7 @@ async function afficher() {
   if (ecranVoucherSeul()) return afficherVoucherSeul();
   // Le menu dépend de l'entreprise active, des droits et des modules allumés (Réglages, Écrans) : on le refait quand l'un d'eux change.
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${whatsappVisible()}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());

@@ -117,6 +117,9 @@ export const GROUPES_VOUCHER = [
       // Acompte versé sur un service payé sur place (26.11.2026).
       ["montant_verse", "Amount Already Paid"],
       ["reste_sur_place", "Balance to Pay on Arrival"],
+      // Frais de parc non inclus : leur montant et le total du jour, service et frais de parc ensemble (01.12.2026).
+      ["parc_jour", "National Park Fee to Pay on the Day"],
+      ["total_jour", "Total to Pay on the Day"],
     ],
   },
   {
