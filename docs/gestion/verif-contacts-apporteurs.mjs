@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-contacts-apporteurs.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, avecRejeu, retoursApres, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -179,15 +179,15 @@ const classer = async (base) => {
   ok(/record "old" has no field "type_contact"/.test(r), `retour-68 seul (interdit par la règle) : il passe, puis la boîte ne range plus aucune conversation, le déclencheur de la 110 lit la colonne retirée (${r})`);
   await seul.close();
 }
-// Depuis la PR 400, la 234 pose un déclencheur sur type_source (whatsapp_type_source_valeur) : son retour passe d'abord, puis celui de la 233 que
-// retour-234 suppose, avant retour-134 (même règle : du plus récent appliqué jusqu'à celui visé).
-for (const f of ["retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-134-whatsapp-nuit-nouveaux.sql", "retour-110-whatsapp-type-contact.sql", "retour-68-contacts-apporteurs.sql"]) await db.exec(lire(f));
+// Tous les retours des migrations d'après la 68, du plus grand numéro au plus petit, tirés du dépôt : la 234 (type_source) et la 110 lisent
+// type_contact, la migration d'après pourra le lire aussi.
+for (const f of [...retoursApres(migrations, "migration-68-contacts-apporteurs.sql"), "retour-68-contacts-apporteurs.sql"]) await db.exec(lire(f));
 const colonnes = (await db.query("select table_name || '.' || column_name c from information_schema.columns where (table_name, column_name) in (('dossiers', 'apporteur_id'), ('whatsapp_conversations', 'type_contact'), ('whatsapp_conversations', 'partenaire_id'))")).rows;
 ok(colonnes.length === 0, "retour-68 après retour-134 et retour-110 : les trois colonnes sont retirées");
 const apresRetour = await classer(db);
 ok(apresRetour === "auto", `retour-68 après retour-134 et retour-110 : la boîte range encore, le classement protégé de la migration 60 marche (${apresRetour})`);
-for (const f of ["migration-68-contacts-apporteurs.sql", "migration-110-whatsapp-type-contact.sql", "migration-134-whatsapp-nuit-nouveaux.sql"]) await db.exec(lire(f));
-ok(true, "les migrations 68, 110 et 134 se rejouent après les retours");
+for (const f of ["migration-68-contacts-apporteurs.sql", ...autour(migrations, "migration-68-contacts-apporteurs.sql").apres]) await db.exec(lire(f));
+ok(true, `la migration 68 et les suivantes se rejouent après les retours, jusqu'à ${migrations.at(-1)}`);
 
 console.log(echecs ? `${echecs} échec(s)` : "tout est ok");
 process.exit(echecs ? 1 : 0);
