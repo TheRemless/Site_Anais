@@ -25,7 +25,7 @@ import { notifier } from "../_socle/notifier.js";
 import { destinatairesRelecture } from "./destinataires.js";
 import { STATUTS_SUIVIS, DEPOT, changement, lireSuivi, notification } from "../ameliorations/calc.js";
 import { cacheOption, lireOption } from "../_socle/options.js";
-import { dateDans, heureDans, fuseauValide, dateCible, entitesLisibles, rappelDuType, entitesDuRappel, entitesDuDepart, restreindre, TYPES, rappelAvantActif, modeRappel, servicesH1, datesH1, messageH1, destinatairesH1, nomClient, departsDemain, messageDepart, serviceForce, avecFamilles } from "./calc.js";
+import { langueDesTextes, dateDans, heureDans, fuseauValide, dateCible, entitesLisibles, rappelDuType, entitesDuRappel, entitesDuDepart, restreindre, TYPES, rappelAvantActif, modeRappel, servicesH1, datesH1, messageH1, destinatairesH1, nomClient, departsDemain, messageDepart, serviceForce, avecFamilles } from "./calc.js";
 import { messageChangement, messageVeillePartenaire, coursesH1, h1Actif, messageH1Partenaire, languePartenaire, cleVeille, cleH1, fonctionAbsente } from "./partenaire.js";
 
 // La famille de la prestation de chaque réservation (une prestation « frais » est un frais de parc, quel que soit son libellé : revue du
@@ -225,7 +225,7 @@ async function executer(db: ReturnType<typeof createClient>, type: string, aujou
     if (!profil) continue;
     const lisibles = entitesLisibles({ profil, membres: membres.data!, roles: roles.data!, entites });
     const entiteIds = restreindre(lisibles, retenues);
-    const message = rappelDuType(type, services, aujourdhui, { entiteIds, ecartes, nomEntite, langue: profil.langue === "en" ? "en" : "fr" });
+    const message = rappelDuType(type, services, aujourdhui, { entiteIds, ecartes, nomEntite, langue: langueDesTextes(profil.langue) });
     if (!message) continue;
     const charge = JSON.stringify({ ...message, url: "/gestion/#/" });
     for (const abo of abos.filter((a) => a.user_id === userId)) {
@@ -407,7 +407,7 @@ async function envoyerH1(db: ReturnType<typeof createClient>, aRappeler: Array<{
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT")!, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
   const ctx = { profils: profils.data!, membres: membres.data!, roles: roles.data!, entites: entites.data! };
   const nomEntite = (id: string) => (entites.data!.find((e) => e.id === id) || { nom: "" }).nom;
-  const langueDe = (id: string) => (ctx.profils.find((p) => p.user_id === id)?.langue === "en" ? "en" : "fr");
+  const langueDe = (id: string) => langueDesTextes(ctx.profils.find((p) => p.user_id === id)?.langue);
   // Le nom de l'entreprise n'est ajouté que pour qui en suit plusieurs (Anaïs : Secret et Taxi).
   const plusieurs = (id: string) => {
     const profil = ctx.profils.find((p) => p.user_id === id);
@@ -479,7 +479,7 @@ async function executerDeparts(db: ReturnType<typeof createClient>, demain: stri
   for (const d of nouveaux) {
     for (const userId of destinatairesH1(ctx, d.entite_id)) {
       const ids = entitesLisibles({ profil: ctx.profils.find((p) => p.user_id === userId), membres: ctx.membres, roles: ctx.roles, entites: ctx.entites });
-      const charge = JSON.stringify(messageDepart(d, { client: nomClient(clients.data!.find((c) => c.id === d.client_id)), entreprise: ids === null || ids.length > 1 ? nomEntite(d.entite_id) : "", langue: ctx.profils.find((p) => p.user_id === userId)?.langue === "en" ? "en" : "fr" }));
+      const charge = JSON.stringify(messageDepart(d, { client: nomClient(clients.data!.find((c) => c.id === d.client_id)), entreprise: ids === null || ids.length > 1 ? nomEntite(d.entite_id) : "", langue: langueDesTextes(ctx.profils.find((p) => p.user_id === userId)?.langue) }));
       for (const abo of abos.data!.filter((a) => a.user_id === userId && !retiresIds.has(a.id))) {
         try {
           await webpush.sendNotification({ endpoint: abo.endpoint, keys: { p256dh: abo.p256dh, auth: abo.auth } }, charge, { TTL: 6 * 3600 });
@@ -604,7 +604,7 @@ async function suivreAmeliorations() {
     if (!ids.length) continue;
     const [abos, profils] = await Promise.all([db.from("abonnements_push").select("id, user_id, endpoint, p256dh, auth").in("user_id", ids), db.from("profils").select("user_id, langue").in("user_id", ids)]);
     for (const abo of abos.data || []) {
-      const langue = (profils.data || []).find((p) => p.user_id === abo.user_id)?.langue === "en" ? "en" : "fr";
+      const langue = langueDesTextes((profils.data || []).find((p) => p.user_id === abo.user_id)?.langue);
       const message = notification(ch.patch.statut, { ...l, ...ch.patch }, { langue, tests: suivi!.tests });
       if (!message) continue;
       try {

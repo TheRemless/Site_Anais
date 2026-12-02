@@ -6,7 +6,10 @@
 import { etat, modifier, reglages, chargerDossier, modeTaxi, travaillerPourVoucher, entitesVoucher, entiteVoucherOrigine, reglagesDe } from "../etat.mjs";
 import { h, icone } from "../ui.mjs";
 import { RETOUR_DEPART } from "../trajet-calc.mjs";
-import { TH, CHAMPS, valeursVides, erreursVoucher, donneesVoucher, reservationApercu, correctionReservation, valeursDepuis, suggestionsLieux, mesVouchers, dateCourteTh, clientsRecents } from "../voucher-rapide-calc.mjs";
+import { CHAMPS, valeursVides, erreursVoucher, donneesVoucher, reservationApercu, correctionReservation, valeursDepuis, suggestionsLieux, mesVouchers, clientsRecents } from "../voucher-rapide-calc.mjs";
+// Lot L16 : les textes et la date courte dans la langue du compte (thaï pour une personne en « th »).
+import { TEXTES_VOUCHER as TH, dateCourteVoucher as dateCourteTh } from "../textes-thai.mjs";
+import { enThai, langueActive } from "../i18n.mjs";
 import { contenuCourse, heureBooking, estBookingConfirmation } from "../taxi-calc.mjs";
 import { numeroVoucher, nomFichierVoucher, lienWhatsApp } from "../operations-calc.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
@@ -30,7 +33,7 @@ const urlImage = (blob) => {
 };
 
 export function vueVoucherRapide() {
-  const racine = h("div", { class: "vr", lang: "th", "data-titre": TH.titre });
+  const racine = h("div", { class: "vr", lang: enThai() ? "th" : langueActive(), "data-titre": TH.titre });
   // Hors du formulaire vierge, l'écran ne doit pas être redessiné par la relecture automatique (app.mjs, saisieEnCours).
   const occupe = (oui) => racine.toggleAttribute("data-occupe", !!oui);
   // L'entreprise Taxi de l'écran et les logos proposés (un seul : pas de choix à l'écran, comme avant).

@@ -6,6 +6,9 @@ import fs from "node:fs";
 import { TH, parJour, totalDu, resteDu, verrouillee, lireMontant, erreurMontant, montantTh, personnesTh, destinationTh, dateTh, titreJour, jourSuivant, accesLocal, coursesLocales, saisieLocale, commissionDuPartenaire, suivreRetour, plafond } from "../src/gestion/js/courses-partenaire-calc.mjs";
 import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { ajouterJours } from "../src/gestion/js/calc.mjs";
+// Lot L16 : l'écran du chauffeur suit la langue du compte ; ces tests lisent le thaï, celui des comptes de Zwald (migration 237).
+import { forcerLangue } from "../src/gestion/js/i18n.mjs";
+forcerLangue("th");
 
 const AJD = "2026-11-25"; // un mercredi
 

@@ -1588,8 +1588,16 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async definirRappelH1(actif) {
       verifie(await sb.rpc("definir_rappel_h1", { allume: !!actif }));
     },
+    // Lot L16 : choisir_ma_langue (migration 237) accepte le thaï ; sans elle, definir_ma_langue (migration 13), français ou anglais.
     async definirMaLangue(code) {
-      verifie(await sb.rpc("definir_ma_langue", { l: code }));
+      const r = await sb.rpc("choisir_ma_langue", { l: code });
+      if (fonctionAbsente(r.error)) {
+        // R421-07 : sans la 237, definir_ma_langue ignorerait « th » sans rien dire ; on le dit au lieu de faire semblant.
+        if (code === "th") throw Object.assign(new Error(tr("Le thaï n'est pas encore disponible : la base n'a pas la migration 237. La langue reste celle d'avant.")), { code: "langue_indisponible" });
+        return void verifie(await sb.rpc("definir_ma_langue", { l: code }));
+      }
+      if (r.error && /langue_invalide/.test(r.error.message || "")) throw Object.assign(new Error(r.error.message), { code: "langue_indisponible" });
+      verifie(r);
     },
     // Versions précédentes d'un devis ou d'une facture, et dossiers supprimés des 90 derniers jours (migration 15).
     async versionsDocument(docId) {

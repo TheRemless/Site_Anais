@@ -318,7 +318,7 @@ test("fin de réponse : un seul appel à assistant_signaler_fin, à la fin de l'
   assert.deepEqual(["ok", "arret", "trop_long", "refus", "credit_epuise", "erreur_api500", undefined].map(resultatFin), ["ok", "arret", "trop_long", "echec", "echec", "echec", "echec"]);
   const { donneesFin } = await import("../supabase/functions/agent/reprise.js");
   const d = donneesFin({ conversationId: "c1", entiteId: "e1", resultat: "ok" });
-  assert.deepEqual([d.lien, d.entite, d.resultat, Object.keys(d.textes).sort().join()], ["#/agent/c1", "e1", "ok", "en,fr"]);
+  assert.deepEqual([d.lien, d.entite, d.resultat, Object.keys(d.textes).sort().join()], ["#/agent/c1", "e1", "ok", "en,fr,th"]); // th = en (lot L16, R421-04)
   const i = lire("supabase/functions/agent/index.ts");
   assert.equal((i.match(/admin\.rpc\("assistant_signaler_fin"/g) || []).length, 1, "un seul point de passage pour la pastille, clé de service (R372-04)");
   assert.equal((i.match(/admin\.rpc\("notifier"/g) || []).length, 1, "la notification par le socle (PR 382)");

@@ -63,7 +63,6 @@ export const EN_ADMIN = {
   "Choisir un accès": "Choose access",
   "Cette adresse ne peut pas recevoir d'invitation de votre agence. Demandez à la personne une autre adresse.": "This address cannot receive an invitation from your agency. Ask the person for another address.",
   "Facultatif. Sinon, l'adresse est affichée.": "Optional. Otherwise the address is shown.",
-  "Français ou anglais. La personne peut la changer ensuite.": "French or English. The person can change it later.",
   "L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.": "The agency has no active company yet: the person will have access to nothing.",
   "L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable {n} heures.": "The tool sends no email: it gives you a message with a link to send yourself. The link works once and stays valid for {n} hours.",
   "Toute l'agence, avec l'administration": "Whole agency, administrator",

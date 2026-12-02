@@ -42,6 +42,9 @@ export function textesParLangue(texte, langues = LANGUES) {
     if (propre.titre) sortie[langue] = propre;
   }
   if (!Object.keys(sortie).length) throw new Error("notifier : aucun titre");
+  // Lot L16 : une personne en thaï lit l'anglais quand le type n'a pas de texte thaï (la base, sans texte dans sa langue, prendrait le
+  // français). Un texte thaï fourni par l'appelant (partenaire chauffeur, L34) reste le sien.
+  if (!sortie.th && sortie.en) sortie.th = sortie.en;
   return sortie;
 }
 

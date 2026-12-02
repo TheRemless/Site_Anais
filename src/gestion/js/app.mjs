@@ -10,7 +10,7 @@ import { retirerALaDeconnexion } from "./rappels.mjs";
 import { aTraiter } from "./demandes-site-calc.mjs";
 import { ecranDeLecture, TABLES_EN_DIRECT, momentDeRecharger, nouvellesDemandes } from "./direct-calc.mjs";
 import { suivreSaisies, champsModifies, curseurDansUnChamp, nouvelEcran, ecranTouche } from "./saisie.mjs";
-import { tr, N_, pluriel, LANGUES, langueActive } from "./i18n.mjs";
+import { tr, N_, pluriel, LANGUES, LANGUES_PERSONNE, langueActive, langueChoisie, enThai } from "./i18n.mjs";
 import { boiteDefile, finDefilement } from "./tableaux-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
 import { agentActif, quand } from "./agent-calc.mjs";
@@ -83,22 +83,29 @@ const racine = document.getElementById("app");
 let derniereVue = null;
 
 // Choix de la langue de l'interface : français ou anglais, retenu pour le compte (voir choisirLangue).
+// Une personne connectée choisit aussi le thaï (lot L16, R421-05) ; l'écran de connexion et l'essai gardent le français et l'anglais.
+// Le bouton coché suit la langue choisie (thaï compris), pas la langue des textes.
 function selecteurLangue(apres) {
+  const langues = etat.session && etat.moi ? LANGUES_PERSONNE : LANGUES;
   return h(
     "div",
     { class: "langues", role: "group", "aria-label": "Langue / Language" },
-    LANGUES.map((l) =>
+    langues.map((l) =>
       h(
         "button",
         {
           type: "button",
           lang: l.code,
           class: "langue",
-          "aria-pressed": l.code === langueActive() ? "true" : "false",
+          "aria-pressed": l.code === langueChoisie() ? "true" : "false",
           onclick: async () => {
-            if (l.code === langueActive()) return;
+            if (l.code === langueChoisie()) return;
             if (apres) apres();
-            await choisirLangue(l.code);
+            try {
+              await choisirLangue(l.code);
+            } catch (err) {
+              toast(err.message, true);
+            }
             afficher();
           },
         },
@@ -548,6 +555,8 @@ function ouvrirNouveau() {
 // Assistante de Taxi (droit « vouchers.seul ») : un bandeau avec le logo, le choix d'entreprise (elle garde Secret tel quel) et la
 // déconnexion, puis l'écran « Nouveau voucher ». Ni menu, ni onglets, ni recherche, ni bouton « + ».
 function coqueSimple() {
+  // Lot L16 : la langue suit le compte (profils.langue), plus le droit. Thaï pour une personne en « th », langue de l'interface sinon.
+  const th = enThai();
   return h(
     "div",
     { class: "coque-simple" },
@@ -556,14 +565,14 @@ function coqueSimple() {
       { class: "barre-simple" },
       logoCoque("barre-logo"),
       selecteurEntite("simple"),
-      // Mon compte (mot de passe, appareils), dans la langue de l'interface de la personne : l'outil n'a pas d'interface en thaï.
+      // Mon compte (mot de passe, appareils, langue), dans la langue de l'interface : en anglais pour une personne en thaï (pas de textes thaïs).
       h("button", { class: "bouton-icone secondaire", type: "button", onclick: () => ouvrirMonCompte(), "aria-label": tr("Mon compte"), title: tr("Mon compte") }, icone("clients", 18)),
-      etat.store.mode === "supabase" ? h("button", { class: "secondaire petit", type: "button", lang: "th", onclick: deconnecter }, icone("deconnexion", 18), "ออกจากระบบ") : null
+      etat.store.mode === "supabase" ? h("button", { class: "secondaire petit", type: "button", lang: th ? "th" : langueActive(), onclick: deconnecter }, icone("deconnexion", 18), th ? "ออกจากระบบ" : tr("Se déconnecter")) : null
     ),
     // Les factures pour la fiduciaire sont aussi son travail (Jérémy, 12.11.2026) : deux onglets, le voucher et les factures.
     // Pas d'onglet dans une entreprise qui n'émet pas de factures pour la fiduciaire (Taxi, 17.11.2026).
     peut("fiduciaire.preparer") && reglagesFid(etat.db.reglages).actif
-      ? h("nav", { class: "onglets-simple", lang: "th", "aria-label": "เมนู" }, h("a", { href: "#/", "data-ecran": "voucher" }, "วอยเชอร์"), h("a", { href: "#/fiduciaire", "data-ecran": "fiduciaire" }, "ใบแจ้งหนี้"))
+      ? h("nav", { class: "onglets-simple", lang: th ? "th" : langueActive(), "aria-label": th ? "เมนู" : tr("Écrans") }, h("a", { href: "#/", "data-ecran": "voucher" }, th ? "วอยเชอร์" : tr("Voucher")), h("a", { href: "#/fiduciaire", "data-ecran": "fiduciaire" }, th ? "ใบแจ้งหนี้" : tr("Factures")))
       : null,
     h("div", { class: "contenu-simple" }, etat.store.mode === "demo" ? bandeauDemo() : null, h("main", { id: "principal", tabindex: "-1" }))
   );
@@ -611,7 +620,7 @@ async function afficherVoucherSeul() {
   // Chaque affichage repart de l'entreprise Taxi (logo VIP Taxi Lanta par défaut, 18.11.2026) : un voucher en cours sous le logo de Secret
   // marque l'écran occupé, la relecture automatique ne le redessine pas.
   if (etat.voucherDepuis) travaillerPourVoucher(etat.voucherDepuis);
-  const cle = `simple|${etat.entiteId}|${etat.session.id}`;
+  const cle = `simple|${etat.entiteId}|${etat.session.id}|${langueChoisie()}`;
   const existante = racine.querySelector(".coque-simple");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coqueSimple());
@@ -1061,7 +1070,7 @@ async function afficher() {
   // La décision d'ouvrir un écran lit ce menu (decisionEcran) : la case « Onglet Assistant » et les droits du rôle (même nom, droits
   // changés) en font aussi partie (relecture R403-05).
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueChoisie()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());
