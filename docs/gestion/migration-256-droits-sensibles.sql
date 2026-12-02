@@ -7,9 +7,10 @@
 --   * suivre_acces et suivre_role remplacent suivre_tous_droits (244) : mêmes alertes « tous droits », plus les droits sensibles et les accès
 --     retirés. Par événement et par tranche de dix minutes (alerter_compte) : une alerte par personne, une seule pour tous les rôles d'une organisation ;
 --   * une organisation ne lit plus que le contact des options dans plateforme_reglages, l'éditeur lit tout ;
+--   * verifier_droits_role : la liste de droits d'un rôle ne contient que des droits du catalogue, sans valeur vide ;
 --   * alerter_compte : trois événements de plus (greffe dans la définition en place).
 -- Créer un rôle ou donner un accès n'est pas un droit du catalogue : l'administration générale seule le peut, et elle a déjà ses alertes (242, 244).
--- Aucune ligne existante n'est modifiée.
+-- Aucune ligne existante n'est modifiée, sauf un rôle dont la liste contiendrait une valeur vide : elle en est retirée.
 
 begin;
 
@@ -161,6 +162,27 @@ revoke all on function suivre_role() from public, anon, authenticated;
 drop trigger if exists suivre_role on roles;
 create trigger suivre_role after update on roles for each row
   when (new.tous_droits is distinct from old.tous_droits or new.permissions is distinct from old.permissions) execute function suivre_role();
+
+-- La liste de droits d'un rôle : ni valeur vide ni droit hors du catalogue. « vouchers.seul » règle l'écran et n'est pas au catalogue. Un droit que le
+-- rôle porte déjà reste accepté (catalogue réduit par un retour). Sans connexion (migration, reprise), seule la valeur vide est refusée : une
+-- migration peut donner un droit avant de compléter le catalogue.
+create or replace function verifier_droits_role() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_anciens text[] := '{}';
+begin
+  if tg_op = 'UPDATE' then v_anciens := old.permissions; end if;
+  if exists (select 1 from unnest(new.permissions) x where x is null or (auth.uid() is not null and x <> 'vouchers.seul'
+      and not x = any (toutes_permissions()) and not coalesce(x = any (v_anciens), false))) then
+    raise exception 'Droits inconnus' using errcode = '22023';
+  end if;
+  return new;
+end
+$$;
+revoke all on function verifier_droits_role() from public, anon, authenticated;
+update roles set permissions = array(select x from unnest(permissions) with ordinality u (x, n) where x is not null order by n)
+where exists (select 1 from unnest(permissions) x where x is null);
+drop trigger if exists verifier_droits_role on roles;
+create trigger verifier_droits_role before insert or update of permissions on roles for each row execute function verifier_droits_role();
 
 drop trigger if exists suivre_tous_droits on membres;
 drop trigger if exists suivre_tous_droits on roles;

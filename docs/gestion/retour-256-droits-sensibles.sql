@@ -4,6 +4,8 @@ begin;
 
 drop trigger if exists suivre_acces on membres;
 drop trigger if exists suivre_role on roles;
+drop trigger if exists verifier_droits_role on roles;
+drop function if exists verifier_droits_role();
 drop function if exists suivre_acces();
 drop function if exists suivre_role();
 drop function if exists permissions_sensibles(text);

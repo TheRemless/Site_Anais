@@ -107,16 +107,27 @@ console.log("== Droits sensibles ==");
   await vider();
   await connecte(B.a1, "update roles set permissions = permissions || 'exports.faire'::text where id = $1", [B.simple]);
   ok((await alertes()).length === 2 && (await alertes()).every((x) => x.o === B.org && [B.a2, editeur].includes(x.u)), "témoin : rien chez l'administration d'une autre organisation");
-  // Listes de droits avec une valeur vide : mêmes alertes.
-  const creux = await role("Creux", ["clients.lire"]);
-  await connecte(A.a1, "update roles set permissions = array['clients.lire', null] where id = $1", [creux]);
-  ok((await geste("update roles set permissions = array['clients.lire', null, 'salaires.gerer'] where id = $1", [creux])) === "role_elargi", "un rôle dont la liste contient une valeur vide gagne un droit sensible : alerte");
-  const creuxSimple = await role("Creux simple", ["clients.lire"]);
-  await db.query("update roles set permissions = array['clients.lire', null] where id = $1", [creuxSimple]);
+  // La liste de droits d'un rôle : des droits du catalogue, sans valeur vide.
+  const creux = await role("Creux", ["clients.lire"]), creuxSimple = await role("Creux simple", ["clients.lire"]);
+  const droits = async (id) => JSON.stringify((await un("select permissions p from roles where id = $1", [id])).p);
+  const poser = (l) => connecte(A.a1, "update roles set permissions = $2::text[] where id = $1", [creux, l]);
+  for (const [quoi, l] of [["une valeur vide", ["clients.lire", null]], ["un droit hors du catalogue", ["clients.lire", "tout.faire"]], ["un texte vide", ["clients.lire", ""]]]) ok((await poser(l)).code === "22023" && (await droits(creux)) === '["clients.lire"]', `${quoi} dans la liste d'un rôle : refusé`);
+  ok((await connecte(A.a1, "insert into roles (entite_id, nom, permissions) values ($1, 'Neuf', array['clients.lire', null])", [A.ent])).code === "22023", "pareil à la création");
+  ok((await poser(["clients.lire", "vouchers.seul"])).ok && (await connecte(A.a1, "insert into roles (entite_id, nom, permissions) values ($1, 'Complet', $2)", [A.ent, sens.t])).ok, "témoin : tout le catalogue et l'écran simple passent");
+  await db.query("update roles set permissions = array['clients.lire', 'ancien.droit'] where id = $1", [creux]);
+  ok((await poser(["clients.lire", "ancien.droit", "clients.ecrire"])).ok && (await poser(["clients.lire"])).ok, "témoin : un droit déjà porté, sorti du catalogue, n'empêche pas de modifier le rôle");
+  // Une liste ancienne à valeur vide, d'avant le contrôle : les comparaisons tiennent, et rejouer la migration la nettoie.
+  const bloque = (await un("select count(*)::int n from pg_trigger where tgname = 'verifier_droits_role'")).n === 1;
+  if (bloque) await db.exec("alter table roles disable trigger verifier_droits_role");
+  for (const r of [creux, creuxSimple]) await db.query("update roles set permissions = array['clients.lire', null] where id = $1", [r]);
+  ok((await geste("update roles set permissions = array['clients.lire', null, 'salaires.gerer'] where id = $1", [creux])) === "role_elargi", "liste ancienne à valeur vide : un droit sensible gagné alerte");
   const n = await compte("vide@corail.test", A.org);
   await connecte(A.a1, "insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [n, A.ent, creuxSimple]);
-  ok((await geste("update membres set role_id = $2 where user_id = $1", [n, creux])) === "droits_sensibles", "une personne passe d'un rôle à valeur vide à un rôle sensible à valeur vide : alerte");
+  ok((await geste("update membres set role_id = $2 where user_id = $1", [n, creux])) === "droits_sensibles", "une personne passe d'une de ces listes à l'autre, plus large : alerte");
   ok((await geste("update membres set role_id = $2 where user_id = $1", [n, creuxSimple])) === "acces_retire", "et dans l'autre sens : alerte");
+  if (bloque) await db.exec("alter table roles enable trigger verifier_droits_role");
+  await db.exec(lire(M256));
+  ok((await droits(creux)) === '["clients.lire","salaires.gerer"]' && (await droits(creuxSimple)) === '["clients.lire"]', "la migration retire la valeur vide et garde le reste dans l'ordre");
   // Beaucoup de rôles élargis d'un coup.
   await db.query("insert into roles (entite_id, nom, description, portee, permissions, systeme) select $1, 'Lot ' || i, '', 'toute', '{clients.lire}', false from generate_series(1, 300) i", [A.ent]);
   await vider();
@@ -156,7 +167,7 @@ console.log("== Droits sensibles ==");
 }
 
 console.log("== Fonctions ==");
-for (const f of ["suivre_acces", "suivre_role", "permissions_sensibles", "regler_plateforme", "alerter_compte"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
+for (const f of ["suivre_acces", "suivre_role", "verifier_droits_role", "permissions_sensibles", "regler_plateforme", "alerter_compte"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
 {
   const vierge = new PGlite();
   await vierge.exec(HARNAIS_SUPABASE);
