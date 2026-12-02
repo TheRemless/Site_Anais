@@ -76,7 +76,7 @@ for (const m of NOTRES) {
   await db.exec(lire(m));
   await db.exec(lire(m));
 }
-ok(true, "les migrations 162 puis 192 passent après toutes les autres et se rejouent sans erreur");
+ok(true, "les migrations 162 puis 192 passent après les autres jusqu'à la 192 et se rejouent sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(role, userId, sql, params = []) {
@@ -274,6 +274,7 @@ ok((await un("select count(*)::int n from pg_trigger where tgname = 'option_assi
 
 // ---- Retour arrière rejoué deux fois, puis la migration ------------------------------------------------------------------------------
 console.log("== Retour arrière ==");
+// La 231 (quota IA, lot L9) s'appuie sur la 162 : ici elle n'est pas encore jouée, elle passe avec les suivantes après le rejeu.
 let ordreRetour = null;
 try { await db.exec(lire(R162)); } catch (e) { ordreRetour = e.message; await db.exec("rollback"); }
 ok(/retour-192/.test(ordreRetour || ""), "retour 162 refusé tant que la 192 est en place (" + ordreRetour + ")");

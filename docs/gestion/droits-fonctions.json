@@ -58,7 +58,16 @@
   "assistant_budget_etat()": [
    "authenticated"
   ],
-  "assistant_cout_depuis(timestamp with time zone)": [],
+  "assistant_cout_depuis(timestamp with time zone)": [
+   "service_role"
+  ],
+  "assistant_cout_depuis(uuid,timestamp with time zone)": [
+   "service_role"
+  ],
+  "assistant_journal_lignes(uuid[],timestamp with time zone)": [
+   "authenticated"
+  ],
+  "assistant_journal_organisation()": [],
   "assistant_signaler_fin(uuid,uuid,text)": [
    "service_role"
   ],
@@ -203,6 +212,9 @@
   "controler_service_avec_options()": [],
   "controler_service_sur_place()": [],
   "controler_site()": [],
+  "creer_entreprise(text,text,jsonb,jsonb,jsonb,uuid)": [
+   "authenticated"
+  ],
   "creer_organisation(text,text,text,text)": [
    "authenticated"
   ],
@@ -309,6 +321,7 @@
    "authenticated",
    "service_role"
   ],
+  "garder_une_administration()": [],
   "importer_clients(uuid,uuid,jsonb)": [
    "authenticated"
   ],
@@ -319,6 +332,9 @@
    "authenticated"
   ],
   "installer_entreprise(uuid,text,text,jsonb,jsonb,jsonb)": [
+   "authenticated"
+  ],
+  "invitations_en_attente()": [
    "authenticated"
   ],
   "jour_organisation(uuid)": [
@@ -524,6 +540,37 @@
   "purger_whatsapp_propositions(uuid)": [
    "service_role"
   ],
+  "quota_ia_bilan()": [
+   "service_role"
+  ],
+  "quota_ia_contact()": [],
+  "quota_ia_debut_mois(uuid,timestamp with time zone)": [],
+  "quota_ia_dollars_organisation(uuid)": [
+   "authenticated"
+  ],
+  "quota_ia_estimation(uuid,text)": [],
+  "quota_ia_etat()": [
+   "authenticated"
+  ],
+  "quota_ia_fournisseur()": [
+   "authenticated"
+  ],
+  "quota_ia_journal_arrive()": [],
+  "quota_ia_liberer(uuid)": [
+   "service_role"
+  ],
+  "quota_ia_lire(uuid)": [
+   "service_role"
+  ],
+  "quota_ia_mois(uuid,timestamp with time zone)": [],
+  "quota_ia_organisations()": [
+   "authenticated"
+  ],
+  "quota_ia_reprise(uuid,timestamp with time zone)": [],
+  "quota_ia_reserver(uuid,text,uuid,numeric,text)": [
+   "service_role"
+  ],
+  "quota_ia_voit_dollars()": [],
   "recalculer_dossier(uuid)": [],
   "recalculer_dossier_annule()": [],
   "recalculer_dossier_service()": [],
@@ -538,6 +585,9 @@
    "authenticated"
   ],
   "regler_plateforme(text,jsonb)": [
+   "authenticated"
+  ],
+  "regler_quota_organisation(uuid,jsonb)": [
    "authenticated"
   ],
   "remise_reservation(uuid)": [],

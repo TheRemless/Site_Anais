@@ -12,7 +12,7 @@
 // (client_a_reprendre, migration 45).
 // La fonction n'envoie aucun e-mail : elle ne dépend pas du serveur d'envoi de Supabase. Le lien n'est jamais écrit dans le journal.
 
-export const ACTIONS = ["inviter", "lien_mot_de_passe", "supprimer", "creer_client", "reprendre_client"];
+export const ACTIONS = ["inviter", "lien_mot_de_passe", "supprimer", "annuler_invitation", "creer_client", "reprendre_client"];
 export const LANGUES = ["fr", "en"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/;
@@ -38,7 +38,7 @@ export function lireDemande(demande, { origines = [] } = {}) {
   if (!demande || typeof demande !== "object") return { ok: false, erreur: "demande_invalide" };
   const { action } = demande;
   if (!ACTIONS.includes(action)) return { ok: false, erreur: "action_inconnue" };
-  if (action === "supprimer") {
+  if (action === "supprimer" || action === "annuler_invitation") {
     if (!estUuid(demande.user_id)) return { ok: false, erreur: "personne_invalide" };
     return { ok: true, action, userId: demande.user_id };
   }
@@ -109,3 +109,19 @@ export function premiereAdministratrice(profils, organisation) {
   admins.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
   return admins[0] || null;
 }
+
+// Durée de validité d'un lien (migration 230 : invitations en attente avec leur fin). Elle doit valoir celle du service
+// d'authentification (Auth, Email OTP expiration), que la fonction ne peut pas lire. À changer ici avec elle.
+// 24 heures, le maximum du service (décision de Jérémy du 01.12.2026) : Email OTP Expiration = 86400 secondes.
+export const HEURES_LIEN = 24;
+export const finDuLien = (maintenant, heures = HEURES_LIEN) => new Date(maintenant.getTime() + heures * 3600e3).toISOString();
+
+// Quota d'invitations (R398-12) : 50 par organisation et par 24 heures glissantes, comptées au journal (action « invite »). Au-delà, la
+// fonction refuse avant de créer le moindre compte Auth : une administratrice ne remplit pas le service d'authentification.
+export const INVITATIONS_PAR_JOUR = 50;
+export const invitationsPermises = (dejaEnvoyees) => (Number(dejaEnvoyees) || 0) < INVITATIONS_PAR_JOUR;
+
+// Annuler une invitation (R398-14) : seulement un compte qui ne s'est jamais connecté. Entre l'affichage de la liste et le clic, la
+// personne a pu ouvrir son lien : son compte n'est alors plus une invitation et n'est pas supprimé par ce geste.
+export const annulationPermise = (utilisateurAuth) => !!utilisateurAuth && !utilisateurAuth.last_sign_in_at;
+
