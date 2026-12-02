@@ -11,9 +11,6 @@
    "GitHub": 3,
    "Nani": 1
   },
-  "src/gestion/js/views/assistant-suivi.mjs": {
-   "Bangkok": 3
-  },
   "src/gestion/js/views/catalogue.mjs": {
    "CHF": 1
   },
@@ -404,9 +401,6 @@
   "src/gestion/js/views/agent.mjs": {
    "Nani": 1,
    "THB": 2
-  },
-  "src/gestion/js/views/assistant-suivi.mjs": {
-   "UTC+7 chiffré": 1
   },
   "src/gestion/js/views/choix-prestation.mjs": {
    "THB": 1
