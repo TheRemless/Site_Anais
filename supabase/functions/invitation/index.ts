@@ -4,7 +4,8 @@
 // qui ne quitte jamais le serveur, pour créer un compte, rendre un lien de mot de passe ou supprimer un compte.
 // Aucun e-mail n'est envoyé : l'outil montre le lien, Anaïs l'envoie elle-même. Voir calc.js pour les règles.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { accesCoherents, annulationPermise, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, memeOrganisation, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
+import { accesCoherents, annulationPermise, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
+import { lienDeMotDePasse } from "./liens.js";
 
 const ORIGINES = (Deno.env.get("INVITATION_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -67,10 +68,12 @@ Deno.serve(async (req) => {
     if (errP) return json({ erreur: "base" }, 500);
     const cible = premiereAdministratrice(profils || [], lu.organisationId);
     if (!cible) return json({ erreur: "personne_inconnue" }, 404);
-    const lien = await service.auth.admin.generateLink({ type: "recovery", email: cible.email, options: { redirectTo: lu.retour } });
-    if (lien.error) return json({ erreur: "lien_impossible" }, 500);
-    await service.from("journal").insert({ entite_id: null, organisation_id: lu.organisationId, user_id: qui.user.id, table_name: "comptes", action: "lien_mot_de_passe", cible: cible.user_id, libelle: cible.email, details: {} }).then(() => null, () => null);
-    return json({ lien: lien.data.properties.action_link, email: cible.email, nom: cible.nom || "", langue: cible.langue || "en", user_id: cible.user_id });
+    const noterClient = (action: string, libelle: string) =>
+      service.from("journal").insert({ entite_id: null, organisation_id: lu.organisationId, user_id: qui.user.id, table_name: "comptes", action, cible: cible.user_id, libelle, details: {} }).then(() => null, () => null);
+    const r = await lienDeMotDePasse({ service, userId: cible.user_id, organisation: lu.organisationId, appelant: qui.user.id, retour: lu.retour, refuser: () => noterClient("lien_refuse", "") });
+    if (!r.ok) return json({ erreur: r.erreur }, r.statut);
+    await noterClient("lien_mot_de_passe", r.email);
+    return json({ lien: r.lien, email: r.email, nom: r.nom, langue: r.langue, user_id: cible.user_id });
   }
 
   const { data: estAdmin, error: errAdmin } = await sb.rpc("est_super_admin");
@@ -131,31 +134,27 @@ Deno.serve(async (req) => {
   }
 
   if (lu.action === "lien_mot_de_passe") {
-    const { data: p, error } = await admin.from("profils").select("email, organisation_id").eq("user_id", lu.userId).maybeSingle();
-    if (error) return json({ erreur: "base" }, 500);
-    // Un compte d'une autre organisation : même réponse qu'un compte inconnu (sinon, prise de compte par lien de mot de passe).
-    if (!p?.email || !memeOrganisation(organisation, p)) return json({ erreur: "personne_inconnue" }, 404);
-    const lien = await admin.auth.admin.generateLink({ type: "recovery", email: p.email, options: { redirectTo: lu.retour } });
-    if (lien.error) return json({ erreur: "lien_impossible" }, 500);
-    await noter("lien_mot_de_passe", p.email, lu.userId, { expire_le });
-    return json({ lien: lien.data.properties.action_link, expire_le });
+    // L'adresse vient du service d'authentification, l'appartenance à l'organisation de l'identifiant du compte (liens.js).
+    const r = await lienDeMotDePasse({ service: admin, userId: lu.userId, organisation, appelant: qui.user.id, retour: lu.retour, refuser: () => noter("lien_refuse", "", lu.userId) });
+    if (!r.ok) return json({ erreur: r.erreur }, r.statut);
+    await noter("lien_mot_de_passe", r.email, lu.userId, { expire_le });
+    return json({ lien: r.lien, expire_le });
   }
 
+  // Supprimer un compte (ou annuler une invitation).
+  const [{ data: cible, error: e1 }, { count, error: e2 }] = await Promise.all([
+    admin.from("profils").select("user_id, email, super_admin, plateforme, actif, organisation_id").eq("user_id", lu.userId).maybeSingle(),
+    admin.from("profils").select("user_id", { count: "exact", head: true }).eq("super_admin", true).eq("actif", true).eq("organisation_id", organisation),
+  ]);
+  if (e1 || e2) return json({ erreur: "base" }, 500);
+  const permis = suppressionPermise({ appelant: qui.user.id, cible, superAdminsActifs: count || 0, organisation });
+  if (!permis.ok) return json({ erreur: permis.erreur }, 400);
   // Annuler une invitation (R398-14) : la suppression ordinaire, seulement si le compte ne s'est jamais connecté (lu dans Auth).
   if (lu.action === "annuler_invitation") {
     const { data: u, error: errU } = await admin.auth.admin.getUserById(lu.userId);
     if (errU || !u?.user) return json({ erreur: "personne_inconnue" }, 404);
     if (!annulationPermise(u.user)) return json({ erreur: "deja_connecte" }, 409);
   }
-
-  // Supprimer un compte (ou annuler une invitation, contrôlée ci-dessus).
-  const [{ data: cible, error: e1 }, { count, error: e2 }] = await Promise.all([
-    admin.from("profils").select("user_id, email, super_admin, actif, organisation_id").eq("user_id", lu.userId).maybeSingle(),
-    admin.from("profils").select("user_id", { count: "exact", head: true }).eq("super_admin", true).eq("actif", true).eq("organisation_id", organisation),
-  ]);
-  if (e1 || e2) return json({ erreur: "base" }, 500);
-  const permis = suppressionPermise({ appelant: qui.user.id, cible, superAdminsActifs: count || 0, organisation });
-  if (!permis.ok) return json({ erreur: permis.erreur }, 400);
   const { error } = await admin.auth.admin.deleteUser(lu.userId);
   if (error) return json({ erreur: "suppression_impossible" }, 500);
   await noter(lu.action === "annuler_invitation" ? "annuler_invitation" : "delete", cible!.email || "", lu.userId);
