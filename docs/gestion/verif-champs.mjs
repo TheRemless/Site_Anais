@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-champs.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -184,16 +184,18 @@ ok((await comme(ZADMIN, "update clients set notes = 'ok' where id = $1 returning
 ok(!(await comme(ZADMIN, "update clients set champs = '{\"regime\": \"Végétarien\"}' where id = $1", [zAvant.id])).ok, "et n'accepte aucune clé sans définition");
 
 console.log("Rejeu, retour deux fois, reprise :");
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire(MIG));
+for (const f of AVEC_LISTES) await db.exec(lire(f));
 ok((await un("select count(*)::int n from champs_definitions")).n > 20, "la 187 se rejoue sans rien perdre");
 horsEtatFinal("retours 189 et 188 puis de la 187", 3);
-for (const f of ["retour-189-importer.sql", "retour-188-imports.sql"]) await db.exec(lire(f));
+for (const f of [...SANS_LISTES, "retour-189-importer.sql", "retour-188-imports.sql"]) await db.exec(lire(f));
 for (let i = 0; i < 2; i++) await db.exec(lire("retour-187-champs-propres.sql"));
 ok(!(await un("select count(*)::int n from pg_trigger where tgname = 'controler_champs'")).n, "retour 187 passé deux fois : plus de contrôle");
 ok((await comme(VENTES, "select * from champs_definitions")).ok === false, "les définitions ne se lisent plus depuis l'application");
 ok((await un("select champs->>'valises' v from clients where id = $1", [C])).v === "3", "les valeurs restent en base");
 await db.exec(lire(MIG));
-for (const f of ["migration-188-imports.sql", "migration-189-importer.sql"]) await db.exec(lire(f));
+for (const f of ["migration-188-imports.sql", "migration-189-importer.sql", ...AVEC_LISTES]) await db.exec(lire(f));
 ok((await comme(VENTES, "select * from champs_definitions")).rows.length > 20 && !(await ins(VENTES, { regime: "Vegan" })).ok, "187 reposée : définitions relues, contrôle de retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");

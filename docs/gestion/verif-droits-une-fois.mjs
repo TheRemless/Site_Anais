@@ -9,7 +9,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-droits-une-fois.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -25,9 +25,9 @@ const { avant, apres } = autour(migrationsDuDepot(), M245);
 for (const f of avant) await db.exec(lire(f));
 
 // ---------- Jeu de données ----------
-// Contraintes CHECK ôtées et déclencheurs coupés : seules les politiques sont jugées ici, il faut une ligne de chaque forme, pas une ligne valable.
+// Contraintes CHECK ôtées (sauf celle de plateforme_reglages, que les migrations suivantes relisent) et déclencheurs coupés : seules les politiques sont jugées ici, il faut une ligne de chaque forme, pas une ligne valable.
 await db.exec(`do $$ declare r record; begin
-  for r in select conrelid::regclass t, conname n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace loop execute format('alter table %s drop constraint %I', r.t, r.n); end loop;
+  for r in select conrelid::regclass t, conname n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace and conrelid <> 'plateforme_reglages'::regclass loop execute format('alter table %s drop constraint %I', r.t, r.n); end loop;
 end $$; set session_replication_role = replica;
 create function zz(t text, o int, k int) returns uuid language sql immutable as $$ select md5(t || ':' || o || ':' || k)::uuid $$;
 grant execute on function zz(text, int, int) to anon, authenticated;`);
@@ -217,6 +217,7 @@ console.log("== Rejeu et retour de la 245 ==");
 const pose = await politiques();
 await db.exec(lire(M245));
 ok((await politiques()) === pose, "rejouée, la 245 ne change rien");
+horsEtatFinal("retours de la 245 et de la 246, garde de leur ordre, politique changée exprès", 5);
 await db.exec(lire("retour-245-droits-une-fois.sql"));
 ok((await politiques()) === origine, "le retour remet chaque politique dans son écriture d'avant, au caractère près");
 ok((await q("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace and proname in ('entites_avec', 'entites_voit_tout', 'entites_membre', 'entites_administrees', 'entites_banque', 'entites_organisation', 'whatsapp_organisation_lue')"))[0].n === 0, "le retour retire les sept fonctions");

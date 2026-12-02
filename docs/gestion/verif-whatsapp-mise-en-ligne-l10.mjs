@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-mise-en-ligne-l10.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
@@ -112,7 +112,9 @@ async function combinaison(code, m233, m234, ligne) {
     ok(!/storage\.buckets|whatsapp-sortant|migration-73/.test(lire(f)), `${f} ne touche ni au bucket des fichiers envoyés ni à la migration 73`);
   }
   const db = await base({ m233: true, m234: true });
+  for (const f of SANS_LISTES) await db.exec(lire(f));
   await db.exec(lire("migration-233-whatsapp-comptes.sql") + lire("migration-234-whatsapp-sans-slug.sql"));
+  for (const f of AVEC_LISTES) await db.exec(lire(f));
   const b = await un(db, "select file_size_limit from storage.buckets where id = 'whatsapp-sortant'");
   ok(b && Number(b.file_size_limit) === 16777216, "après toutes les migrations puis 233 et 234 rejouées : le bucket garde 16 Mo (migration 137)");
 }
@@ -165,11 +167,13 @@ horsEtatFinal("retour-233 refusé tant que des événements attendent, la 234 d�
   }
   ok((await un(db, "select count(*)::int n from whatsapp_messages m join whatsapp_conversations c on c.id = m.conversation_id where c.organisation_id = $1 and m.texte like 'Forme %'", [Z])).n === 0, "aucun message de B visible chez Zwald, quelle que soit la forme");
   // R400-09 : tant que des messages sont mis de côté, les retours 234 puis 233 refusent de les abandonner.
+  for (const f of SANS_LISTES) await db.exec(lire(f));
   await db.exec(lire("retour-234-whatsapp-sans-slug.sql"));
   const refus233 = await db.exec(lire("retour-233-whatsapp-comptes.sql")).then(() => "", (e) => e.message);
   await db.exec("rollback").catch(() => {});
   ok(/mis de côté/.test(refus233) && (await un(db, "select to_regclass('public.whatsapp_comptes') t")).t, "R400-09 : retour-233 refuse tant que des événements « autre_organisation » attendent, et n'a rien retiré");
   await db.exec(lire("migration-234-whatsapp-sans-slug.sql"));
+  for (const f of AVEC_LISTES) await db.exec(lire(f));
   // La fonction du lot L10 revient : sa reprise remet en file les événements de B, rangés chez B.
   await db.query("update whatsapp_evenements set essais = 0, erreur = null where organisation_id = $1 and erreur = 'autre_organisation' and traite_le is null", [B]);
   const pris = (await db.query("select * from whatsapp_reserver_evenement($1)", [b.ev.id])).rows[0];

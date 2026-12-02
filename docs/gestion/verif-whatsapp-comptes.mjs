@@ -338,7 +338,7 @@ for (const { organisation_id: o } of await tous("select distinct w.organisation_
   await db.query("insert into whatsapp_comptes (organisation_id) values ($1)", [o]);
   await db.query("insert into whatsapp_compte_entites (compte_id, entite_id) select id, $2 from whatsapp_comptes where organisation_id = $1", [o, e]);
 }
-await db.exec(lire("migration-234-whatsapp-sans-slug.sql"));
+for (const f of ["migration-234-whatsapp-sans-slug.sql", "migration-245-droits-une-fois.sql", "migration-246-chemins-chauds.sql"]) await db.exec(lire(f));
 ok((await un("select count(*)::int n from entites_whatsapp($1)", [Z])).n === 2, "233 et 234 rejouées après les retours : Zwald retrouve ses deux entreprises du numéro");
 
 console.log(echecs ? `\nÉCHEC : ${echecs} contrôle(s).` : "\nTout est bon.");

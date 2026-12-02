@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-notes.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu, SANS_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,8 +29,7 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
 ok(migrations.includes("migration-139-whatsapp-notes.sql"), "la migration 139 passe avec les autres, sur une base vide");
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire("migration-139-whatsapp-notes.sql"));
+for (const f of avecRejeu(migrations, "migration-139-whatsapp-notes.sql")) await db.exec(lire(f));
 ok(true, "la migration 139 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -90,6 +89,7 @@ r = await essaie(u.a, "insert into whatsapp_notes (organisation_id, conversation
 ok(!r.ok, "une note ne se range pas dans une autre organisation que celle de sa conversation");
 
 horsEtatFinal("retour arrière et rejeu de la migration 139", 1);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire("retour-139-whatsapp-notes.sql"));
 const t = await un("select count(*)::int n from information_schema.tables where table_name = 'whatsapp_notes'");
 ok(t.n === 0, "retour en arrière : table retirée");
