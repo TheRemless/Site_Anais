@@ -206,6 +206,26 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // resume, resume_le, paiement_signale, promesse_le (migration 62) : relues sans elles tant que la migration n'est pas appliquée.
     const SUIVI = "resume, resume_le, paiement_signale, promesse_le";
     // dernier_texte, dernier_type, attend_depuis (migration 65, aperçu de la liste) : relues sans elles tant que la migration n'est pas appliquée.
+  // L'option « whatsapp » trouvée à la lecture d'avant, dans ce navigateur : la boîte part alors avec les autres lectures à l'ouverture, sans
+  // attendre l'organisation (un aller-retour de moins). L'organisation relue décide toujours : option retirée, ce qui a été lu est jeté.
+  // Sans ce repère (première ouverture, organisation sans l'option), rien ne change : aucune requête vers ces tables.
+  const CLE_WHATSAPP = "gestion-option-whatsapp";
+  const whatsappVu = () => {
+    try {
+      return localStorage.getItem(CLE_WHATSAPP) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const noterWhatsapp = (oui) => {
+    try {
+      if (oui === whatsappVu()) return;
+      if (oui) localStorage.setItem(CLE_WHATSAPP, "1");
+      else localStorage.removeItem(CLE_WHATSAPP);
+    } catch {
+      // stockage refusé : la boîte attend l'organisation, comme avant
+    }
+  };
     const APERCU = "dernier_texte, dernier_type, attend_depuis";
     // type_contact, partenaire_id (migration 68, contacts typés) : relues sans elles tant que la migration n'est pas appliquée.
     const CONTACTS = "type_contact, partenaire_id";
@@ -1413,7 +1433,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         lirePartages(),
         organisationsLues.then((orgs) => {
           optionsLues = optionsDe(orgs);
-          return optionLue("whatsapp") ? lireWhatsApp() : sansWhatsApp();
+          noterWhatsapp(optionLue("whatsapp"));
+          return optionLue("whatsapp") ? (await whatsappAvance) || lireWhatsApp() : sansWhatsApp();
         }),
       ]);
       tables.forEach((t, i) => (out[t] = lues[i]));
@@ -1435,6 +1456,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       out.dossiers = out.dossiers.map((d) => fusion(d, resumes.get(d.id)));
       out.documents = [];
       out.paiements = [];
+      const whatsappAvance = optionsLues === null && whatsappVu() ? lireWhatsApp().catch(() => null) : null;
       out.taches = taches;
       const lignesReglages = reglagesLignes;
       out.reglages = Object.fromEntries(lignesReglages.map((r) => [r.entite_id, r.valeur]));
