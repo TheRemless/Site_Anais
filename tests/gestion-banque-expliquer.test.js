@@ -180,3 +180,14 @@ test("singulier sans nombre : plus de « 1 Ask the AI… »", () => {
   assert.match(VUE, /unOuPlusieurs\(pourIa, N_\("Demander à l'IA pour le mouvement restant"\)/);
   assert.doesNotMatch(VUE, /pluriel\([^,]+, N_\("(Demander à l'IA pour le mouvement restant|J'ai lu l'alerte, importer quand même)"\)/);
 });
+
+test("relecture de la PR 429 : une proposition dont la fiche est dans une autre devise ne se valide ni seule ni en lot ; devise inconnue = autre devise", async () => {
+  assert.match(VUE, /const coche = agit && !epuise && !autreDev \?/);
+  assert.match(VUE, /epuise \|\| autreDev \? null :/);
+  assert.match(VUE, /lotsSurs\(new Map\(\[\.\.\.sansAutreDevise\(parMvt\)\]/);
+  assert.match(VUE, /lotsIaAffiches\(sansAutreDevise\(parMvt\)/);
+  const { paiementsCandidats } = await FICHES();
+  const p = [{ id: "x", entite_id: "e-inconnue", dossier_id: "d-1", date: "2026-11-02", montant: 200 }];
+  assert.deepEqual(paiementsCandidats(brut, p, { montant: 200, devise: "THB", deviseDe: () => "" }), []);
+  assert.equal(paiementsCandidats(brut, p, { montant: 200, devise: "", deviseDe: () => "" }).length, 1);
+});

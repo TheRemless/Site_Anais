@@ -48,7 +48,8 @@ const score = (ecart, vise, jours) => (ecart === 0 ? 0 : 1e6) + (vise ? (ecart /
 // Devises (défaut vu le 02.12.2026 : des paiements en CHF de ztp proposés et affichés « THB » sur un compte en THB) : chaque fiche porte
 // la devise de son entreprise (`deviseDe(entite_id)`) ; une fiche d'une autre devise que le compte (`devise`) n'est rendue que si
 // `autresDevises`, marquée `autreDevise` : l'écran la montre sans permettre de la choisir (la base compare les montants sans conversion).
-const memeDevise = (a, b) => !a || !b || String(a).toUpperCase() === String(b).toUpperCase();
+// Compte sans devise : on ne peut pas juger, tout passe. Fiche sans devise connue : comptée comme une autre devise (jamais en silence).
+const memeDevise = (fiche, compte) => !compte || (!!fiche && String(fiche).toUpperCase() === String(compte).toUpperCase());
 export function fichesCandidates(brut, { cible, entites, montant, date, recherche = "", deja = new Map(), annules = new Set(), devise = "", deviseDe = () => "", autresDevises = false, limite = 40 }) {
   const b = brut || {};
   const resa = new Map((b.reservations || []).map((r) => [r.id, r]));

@@ -143,6 +143,11 @@ export async function vueBanque() {
   }
   const devise = () => (compte() || {}).devise || "";
   const argent = (n) => formatMontant(n, devise());
+  // La devise d'une entreprise (réglages complétés, comme le reste de Gestion). Une proposition (IA, règle) dont la fiche est dans une autre
+  // devise que le compte ne se valide pas : la base compare les montants sans conversion (relecture de la PR 429).
+  const deviseEntite = (id) => (id ? String((reglagesDe(id) || {}).devise || "") : "");
+  const propositionAutreDevise = (p) => !!devise() && p.parts.some((r) => ["paiement", "commission", "net"].includes(r.cible) && r.cible_entite_id && deviseEntite(r.cible_entite_id).toUpperCase() !== devise().toUpperCase());
+  const sansAutreDevise = (parMvt) => new Map([...parMvt].map(([id, lots]) => [id, lots.filter((p) => !propositionAutreDevise(p))]));
   const enCentiemes = (c) => argent(c / 100);
 
   const adresse = () => adresseBanque(ecran);
@@ -283,9 +288,9 @@ export async function vueBanque() {
     // Un singulier sans nombre (« Valider la proposition choisie ») : pluriel() y collerait « 1 » devant.
     const nombreOuUn = (n, un, plusieurs) => (n === 1 ? tr(un) : tr(plusieurs, { n }));
     function barreLot(liste) {
-      const surs = lotsSurs(new Map([...parMvt].filter(([id]) => liste.some((m) => m.id === id && !m.masque))), 80, restes);
+      const surs = lotsSurs(new Map([...sansAutreDevise(parMvt)].filter(([id]) => liste.some((m) => m.id === id && !m.masque))), 80, restes);
       // Un mouvement dont une proposition est déjà cochée garde le choix de la personne.
-      const ia = lotsIaAffiches(parMvt, liste.filter((m) => !(parMvt.get(m.id) || []).some((p) => ecran.choisis.has(p.lot))), restes);
+      const ia = lotsIaAffiches(sansAutreDevise(parMvt), liste.filter((m) => !(parMvt.get(m.id) || []).some((p) => ecran.choisis.has(p.lot))), restes);
       if (!ecrit || !(surs.length || ecran.choisis.size || ia.length)) return null;
       return h("div", { class: "banque-lot", role: "region", "aria-label": tr("Validation en lot") },
         ecran.choisis.size
@@ -352,7 +357,8 @@ export async function vueBanque() {
     const agit = ecrit && !m.masque;
     // La fiche visée est déjà rapprochée pour tout son montant (défaut du 02.12.2026) : ni coche ni « Valider », la proposition le dit.
     const epuise = lotEpuise(p, restes);
-    const coche = agit && !epuise ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
+    const autreDev = propositionAutreDevise(p);
+    const coche = agit && !epuise && !autreDev ? h("input", { type: "checkbox", class: "banque-choix", "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => {
       // Une seule proposition cochée par mouvement : deux lots du même mouvement dépasseraient son montant.
       if (e.target.checked) {
         for (const autre of propositionsParMouvement(ecran.d.rapprochements).get(m.id) || []) ecran.choisis.delete(autre.lot);
@@ -367,9 +373,10 @@ export async function vueBanque() {
       h("ul", null, p.parts.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       p.raison ? h("p", { class: "banque-raison" }, lisible(p.raison)) : null,
       epuise ? h("p", { class: "banque-epuise", role: "note" }, icone("alerte", 16), tr("Fiche déjà rapprochée pour tout son montant : refusez cette proposition, puis expliquez le mouvement autrement.")) : null,
+      autreDev ? h("p", { class: "banque-epuise", role: "note" }, icone("alerte", 16), tr("La fiche proposée est dans une autre devise que le compte : refusez cette proposition, puis expliquez le mouvement autrement.")) : null,
       agit
         ? h("div", { class: "banque-mvt-actions" },
-          epuise ? null : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
+          epuise || autreDev ? null : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
           h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")),
           rang === 0 ? h("button", { type: "button", class: "lien", onclick: () => fenetreClasser(m) }, tr("Expliquer autrement")) : null)
         : null
@@ -397,7 +404,7 @@ export async function vueBanque() {
     const deja = new Map();
     for (const r of ecran.d.rapprochements) if (r.statut === "valide" && r.cible_id) deja.set(`${r.cible}:${r.cible_id}`, (deja.get(`${r.cible}:${r.cible_id}`) || 0) + Math.round(Number(r.montant) * 100));
     // La devise d'une fiche : celle de son entreprise (réglages) ; le compte a la sienne.
-    const deviseDe = (id) => ((etat.brut.reglages || {})[id] || {}).devise || "";
+    const deviseDe = deviseEntite;
     let autresDevises = false;
     // Les paiements des clients se lisent à la demande, autour de la date du mouvement, dans chaque entreprise de l'organisation.
     let paiements = null;

@@ -267,4 +267,5 @@ export const EN_BANQUE = {
   "Montrer la fiche dans une autre devise que le compte": "Show the record in another currency than the account",
   "Montrer les {n} fiches dans une autre devise que le compte": "Show the {n} records in another currency than the account",
   "autre devise que le compte": "other currency than the account",
+  "La fiche proposée est dans une autre devise que le compte : refusez cette proposition, puis expliquez le mouvement autrement.": "The proposed record is in another currency than the account: decline this suggestion, then explain the transaction another way.",
 };
