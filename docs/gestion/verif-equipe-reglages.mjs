@@ -7,7 +7,7 @@
 //   cp <repo>/docs/gestion/verif-equipe-reglages.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-equipe-reglages.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { TOUTES_PERMISSIONS } = await import(SRC + "defauts.mjs");
@@ -31,11 +31,10 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
 // Toutes les migrations du dépôt dans l'ordre (chargeur partagé), la 146 comprise : elle complète le catalogue des droits WhatsApp
-// (R371-12). La liste de la base se compare alors à celle de l'outil tout entière, sans rien retirer. La 38 se rejoue plus bas (partie 2).
+// (R371-12). La liste de la base se compare alors à celle de l'outil tout entière, sans rien retirer. La 38 se joue deux fois, à sa place.
 const migs = migrationsDuDepot();
 ok(migs.some((n) => n.startsWith("migration-38-")), "la migration 38 est trouvée");
 ok(migs.includes("migration-146-whatsapp-droits.sql"), "la migration 146 est jouée");
-for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
@@ -45,16 +44,13 @@ const essaie = async (userId, sql, params = []) => {
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 };
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+const jouer = async (liste) => { for (const f of liste) await db.exec(fs.readFileSync(W + f, "utf8")); };
+const M38 = migs.find((n) => n.startsWith("migration-38-"));
+await jouer(autour(migs, M38).avant);
 const secret = (await un("select id from entites where slug = 'secret'")).id;
 
-// ---- 1. Liste des droits et Administrateur calculé ----------------------------------------------------------------------------------
-const base = (await un("select toutes_permissions() t")).t;
-ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS].sort()), "la liste de la base est celle de l'outil (defauts.mjs), droits WhatsApp compris");
-for (const d of ["clients.fusionner", "partenaires.supprimer", "partenaires.prix", "fiduciaire.gerer"]) ok(base.includes(d), `« ${d} » est dans tous les droits`);
-const admins = (await db.query("select tous_droits from roles where nom = 'Administrateur' and systeme")).rows;
-ok(admins.length > 0 && admins.every((r) => r.tous_droits), "chaque rôle système Administrateur a « tous les droits »");
-ok((await un("select count(*)::int n from roles where tous_droits and not (systeme and nom = 'Administrateur')")).n === 0, "aucun autre rôle ne les reçoit");
-
+// Les comptes et le rôle de Mook existent avant la 38, comme en production : sa reprise les trouve. Elle passe deux fois, à sa place (rejouée
+// après les suivantes, elle remettrait toutes_permissions() et permissions_dans() de son époque), puis toutes les suivantes.
 const U = {};
 // La première personne inscrite devient administratrice générale : on la crée d'abord, à part.
 for (const k of ["root", "mook", "anais", "lectrice"]) U[k] = (await un("insert into auth.users (email) values ($1) returning id", [k + "@test"])).id;
@@ -65,6 +61,18 @@ await db.exec(`insert into membres values ('${U.mook}', '${secret}', (select id 
 await db.exec(`insert into membres values ('${U.anais}', '${secret}', (select id from roles where entite_id = '${secret}' and nom = 'Administrateur'))`);
 await db.exec(`insert into membres values ('${U.lectrice}', '${secret}', (select id from roles where entite_id = '${secret}' and nom = 'Lecteur'))`);
 
+await jouer([M38, M38]);
+await jouer(autour(migs, M38).apres);
+
+
+// ---- 1. Liste des droits et Administrateur calculé ----------------------------------------------------------------------------------
+const base = (await un("select toutes_permissions() t")).t;
+ok(JSON.stringify([...base].sort()) === JSON.stringify([...TOUTES_PERMISSIONS].sort()), "la liste de la base est celle de l'outil (defauts.mjs), droits WhatsApp compris");
+for (const d of ["clients.fusionner", "partenaires.supprimer", "partenaires.prix", "fiduciaire.gerer"]) ok(base.includes(d), `« ${d} » est dans tous les droits`);
+const admins = (await db.query("select tous_droits from roles where nom = 'Administrateur' and systeme")).rows;
+ok(admins.length > 0 && admins.every((r) => r.tous_droits), "chaque rôle système Administrateur a « tous les droits »");
+ok((await un("select count(*)::int n from roles where tous_droits and not (systeme and nom = 'Administrateur')")).n === 0, "aucun autre rôle ne les reçoit");
+
 // Liste enregistrée vidée : l'Administrateur garde tous les droits. Un droit ajouté plus tard à toutes_permissions() lui arrive sans SQL sur le rôle.
 await db.exec(`update roles set permissions = '{}' where entite_id = '${secret}' and nom = 'Administrateur'`);
 const droitsAnais = (await essaie(U.anais, "select permissions_dans($1) p", [secret])).rows[0].p;
@@ -73,8 +81,7 @@ const droitsLectrice = (await essaie(U.lectrice, "select permissions_dans($1) p"
 ok(!droitsLectrice.includes("reglages.ecrire") && droitsLectrice.includes("partenaires.lire"), "un rôle ordinaire garde sa liste enregistrée");
 
 // ---- 2. Prix de vente ---------------------------------------------------------------------------------------------------------------
-// Rejouer la migration après l'ajout du rôle de Mook : comme en production, il reçoit « partenaires.prix » (il a « partenaires.ecrire »).
-await db.exec(fs.readFileSync(W + migs.find((n) => n.startsWith("migration-38-")), "utf8"));
+// La 38 a trouvé le rôle de Mook : comme en production, il reçoit « partenaires.prix » (il a « partenaires.ecrire »).
 const droitsMook = async () => (await un("select permissions from roles where entite_id = $1 and nom = 'Éditeur + factures fiduciaire'", [secret])).permissions;
 ok((await droitsMook()).includes("partenaires.prix"), "la migration donne le droit aux rôles qui modifient les partenaires (personne ne perd rien)");
 ok((await droitsMook()).filter((d) => d === "partenaires.prix").length === 1, "sans doublon après deux passages");
