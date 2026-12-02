@@ -53,7 +53,24 @@ const majuscules = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "
 // deja : Map cleCible(sorte, cible_id) → montant déjà validé (centièmes), faite par dejaRapproche.
 // Un net et une commission partagent l'identifiant de reservations_nets : la clé porte la sorte (relecture R407-04).
 export const cleCible = (sorte, id) => `${sorte}:${id}`;
+// Les propositions encore à valider d'autres mouvements comptent aussi : sans elles, un second passage redonnait à un autre virement une fiche déjà
+// proposée (défaut vu en production le 02.12.2026). Plusieurs propositions d'un même mouvement sur une fiche ne comptent qu'une fois, la plus grande.
 export function dejaRapproche(lignes = []) {
+  const attente = new Map();
+  const reste = [];
+  for (const d of lignes) {
+    if (!d || d.statut !== "propose") {
+      reste.push(d);
+      continue;
+    }
+    const lot = `${d.mouvement_id}|${d.cible}|${d.cible_id}`;
+    if (!attente.has(lot) || c2(d.montant) > c2(attente.get(lot).montant)) attente.set(lot, d);
+  }
+  return totalParCible([...reste, ...attente.values()]);
+}
+// Un service annulé, ou d'un dossier annulé, n'attend plus ni net ni commission.
+export const serviceActif = (r) => !!r && r.statut !== "annule" && !(r.dossiers && r.dossiers.annule);
+function totalParCible(lignes) {
   const deja = new Map();
   for (const d of lignes) {
     if (!d || !d.cible_id) continue;
@@ -71,7 +88,8 @@ export function dejaRapproche(lignes = []) {
 export function montantsReconnus(regleC, prevuC, libreC, soldee = false) {
   const enPartie = !soldee && regleC > 0 && regleC < prevuC;
   const dejaC = prevuC - libreC;
-  return enPartie && dejaC < regleC ? [regleC - dejaC, prevuC - regleC] : [libreC];
+  // Le solde déjà rapproché avant le versement noté (net 600, 400 notés, 200 rapprochés) : ce qui reste libre désigne aussi la fiche.
+  return enPartie && dejaC < regleC ? [regleC - dejaC, prevuC - regleC, ...(dejaC > 0 && dejaC === prevuC - regleC ? [libreC] : [])] : [libreC];
 }
 const plafond = (regle, prevu) => Math.max(Number(regle ?? 0), Number(prevu ?? 0));
 export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNets = [], commissions: toutesCommissions = [], deja = new Map(), devise = "" }) {
@@ -119,6 +137,18 @@ export function libellePart(type, cible, categories = []) {
 // Clé d'une proposition refusée : le mouvement, la sorte de part et sa cible (ou sa catégorie pour une dépense sans fiche).
 export const cleRefus = (mouvementId, type, cible) => `${mouvementId}|${type}|${cible || ""}`;
 
+// Les groupes de deux à quatre mouvements dont la somme fait exactement `viseC`, à quarante-cinq jours d'écart au plus.
+function sousGroupes(liste, viseC) {
+  const out = [];
+  const suivre = (i, groupe, somme) => {
+    if (groupe.length >= 2 && somme === viseC) return void out.push(groupe);
+    if (groupe.length === 4 || somme >= viseC) return;
+    for (let k = i; k < liste.length; k++) if (!groupe.length || jours(groupe[0].m.date, liste[k].m.date) <= 45) suivre(k + 1, [...groupe, liste[k]], somme + Math.abs(c2(liste[k].m.montant)));
+  };
+  suivre(0, [], 0);
+  return out;
+}
+
 // ---- Règles du code ----------------------------------------------------------------------------------------------------------------
 // mouvements : { id, rang, date, montant (nombre), description, contrepartie, frais_de (id du virement) }, seulement ceux à expliquer.
 // connues : banque_contreparties ; comptesPartenaires : [{ partenaire_id, partenaire, chiffres }] lus dans partenaires_prives.banque.
@@ -127,6 +157,8 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
   const propositions = [];
   const restants = [];
   const utilise = new Map();
+  // Les virements d'un partenaire connu qu'aucune fiche n'explique à eux seuls (règle 7).
+  const isoles = [];
   const libre = (x) => x.libreC - (utilise.get(x.cle) || 0);
   const prendre = (x, n) => utilise.set(x.cle, (utilise.get(x.cle) || 0) + n);
   const cat = (cle) => categories.some((c) => c.cle === cle);
@@ -198,8 +230,28 @@ export function reglesDuCode({ mouvements, candidats, connues = [], comptesParte
           continue;
         }
       }
+      if (!x.length) isoles.push({ m, partenaireId });
     }
     restants.push(m);
+  }
+  // 7. Une fiche réglée en plusieurs virements du même partenaire (commission de 400 reçue en 200 et 200) : une seule fiche et un seul groupe de deux à
+  // quatre virements, à quarante-cinq jours près, dont la somme est exacte. Confiance sous le seuil du lot sûr : la personne relit.
+  const groupes = new Map();
+  for (const x of isoles) groupes.set(`${x.partenaireId}|${x.m.montant > 0}`, [...(groupes.get(`${x.partenaireId}|${x.m.montant > 0}`) || []), x]);
+  for (const liste of groupes.values()) {
+    if (liste.length < 2 || liste.length > 8) continue;
+    const fiches = (liste[0].m.montant > 0 ? candidats.C : candidats.N).filter((c) => c.partenaire_id === liste[0].partenaireId && libre(c) > 0);
+    const trouves = fiches.flatMap((c) => sousGroupes(liste, libre(c)).map((g) => ({ c, g })));
+    if (trouves.length !== 1) continue;
+    const { c, g } = trouves[0];
+    const type = liste[0].m.montant > 0 ? "commission" : "net";
+    if (g.some((x) => refusees.has(cleRefus(x.m.id, type, c.id)))) continue;
+    for (const x of g) {
+      const n = Math.abs(c2(x.m.montant));
+      propositions.push({ mouvement_id: x.m.id, parts: [{ type, cible_id: c.id, cible_entite_id: c.entite_id || null, cible: c, montant: n / 100 }], apprendre: { genre: "partenaire", partenaire_id: x.partenaireId }, confiance: 75, raison: `${g.length} virements de ce partenaire font ensemble le montant de cette fiche.`, origine: "contrepartie" });
+      prendre(c, n);
+      restants.splice(restants.indexOf(x.m), 1);
+    }
   }
   // Libellés des parts.
   for (const p of propositions) for (const part of p.parts) {
