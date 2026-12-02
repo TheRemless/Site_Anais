@@ -969,10 +969,10 @@ begin
     get diagnostics n = row_count; efface := efface || jsonb_build_object('notifications', n);
   end if;
   -- Le journal en dernier : les lignes que cet effacement vient d'écrire y passent aussi.
-  update journal j set
-      libelle = case when j.table_name in ('dossiers', 'documents', 'paiements', 'reservations_nets') then eff_texte(j.libelle, motif_lie, mot) else mot end,
-      details = eff_details(j.details)
-    where j.cible = any (liees) and (j.entite_id in (select id from entites where organisation_id = p_org) or j.organisation_id = p_org);
+  update journal j set libelle = y.libelle, details = y.details
+    from (select k.id, case when k.table_name in ('dossiers', 'documents', 'paiements', 'reservations_nets') then eff_texte(k.libelle, motif_lie, mot) else mot end libelle, eff_details(k.details) details from journal k
+      where k.cible = any (liees) and (k.entite_id in (select id from entites where organisation_id = p_org) or k.organisation_id = p_org)) y
+    where y.id = j.id and (j.libelle, j.details) is distinct from (y.libelle, y.details);
   get diagnostics n = row_count; remplace := remplace || jsonb_build_object('journal', coalesce((remplace ->> 'journal')::integer, 0) + n);
 
   -- Le contrôle : tout relire. Ce qui reste est gardé pour une raison connue, sinon l'effacement s'arrête.

@@ -495,6 +495,13 @@ const rejouer = async (db, registre) => (await q(db, "select rejouer_effacements
   await rejouer(couple, (await q(couple, "select registre_effacements() r"))[0].r);
   ok(JSON.stringify((await photo(couple)).clients) === photoCouple, "numéro partagé : la seconde fiche de l'autre personne reste au rejeu");
 
+  // La personne est partie en entier et rien n'a été restauré : le rejeu le dit, au lieu de récrire son journal à chaque passage.
+  const partie = await copier(origine);
+  await effacerVraiment(partie, { clients: [C(0)] });
+  const photoPartie = JSON.stringify(await photo(partie));
+  const rp = await rejouer(partie, (await q(partie, "select registre_effacements() r"))[0].r);
+  ok(rp.ok && rp.liste[0].etat === "deja_fait" && JSON.stringify(await photo(partie)) === photoPartie, `effacée en entier, rien de restauré : « déjà fait », rien ne bouge${rp.liste[0].etat === "deja_fait" ? "" : ` : ${JSON.stringify(rp.liste[0]).slice(0, 200)}`}`);
+
   // Sans jeton, avec un vieux jeton : rien.
   const nu = new PGlite({ loadDataDir: sauvegarde });
   const avantNu = JSON.stringify(await photo(nu));
