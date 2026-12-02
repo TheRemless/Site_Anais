@@ -284,7 +284,8 @@ test("ligne enregistrée, puis JSON public : texte, lien, cible, étiquette ; ri
   const pub = bandeauPublic(ligne);
   assert.deepEqual(pub, { id: "b1", brands: ["secret"], type: "season", text: "Sunset dinner raft does not run until 1 December.", link: { kind: "page", href: "/tours/sunset-dinner-raft/", label: "See Sunset dinner raft" }, target: { kind: "products", products: ["sunset-dinner-raft"] }, closable: true, priority: 2, starts_at: "2026-11-16T01:00:00.000Z", ends_at: "2026-11-30T17:00:00.000Z", card_label: "From 1 Dec" });
   assert.ok(!/SECRET|u1|entite|cree_par|valeurs/.test(JSON.stringify(pub)));
-  assert.deepEqual(bandeauPublic({ ...ligne, lien: "whatsapp", lien_page: null }).link, { kind: "whatsapp", label: "Ask on WhatsApp", text: "Hi, I have a question about this: Sunset dinner raft does not run until 1 December." });
+  const sansLibelle = { ...ligne, valeurs: {}, lien: "whatsapp", lien_page: null };
+  assert.deepEqual(bandeauPublic(sansLibelle).link, { kind: "whatsapp", label: "Ask on WhatsApp", text: "Hi, I have a question about this: Sunset dinner raft does not run until 1 December." });
 });
 
 test("en ligne : allumé, commencé, pas fini ; la réponse publique ne garde que ceux-là, triés", () => {
@@ -559,4 +560,36 @@ test("R378-09 : bandeau-site sans paramètre ni origine connue, avant et après 
   assert.equal(organisationDeRepli({}, { avant159: false }), null, "après, sans secret : liste vide (à relever avant le déploiement)");
   const src = fs.readFileSync("supabase/functions/bandeau-site/serveur.js", "utf8");
   assert.match(src, /organisationDeRepli\(env, \{ avant159: tableAbsente\(lu\.error\) \}\)/);
+});
+
+test("liens libres du bandeau : libellé et message WhatsApp écrits, lien https:// libre, sinon valeurs de départ", () => {
+  const base = { id: "b2", modele: "libre", valeurs: { texte: "Boat trips are moved to tomorrow." }, marques: ["secret"], cible: "tout", sections: [], produits: [], debut: "2026-11-16T00:00:00Z" };
+  // WhatsApp : libellé et message écrits.
+  const wa = ligneBandeau({ ...base, type: "info", lien: "whatsapp", valeurs: { ...base.valeurs, lien_libelle: "  Message Nani  ", lien_texte: " Hello, is the 4 islands trip still on? " } }, AJD);
+  assert.equal(wa.valeurs.lien_libelle, "Message Nani");
+  assert.deepEqual(bandeauPublic({ ...wa, id: "b2" }).link, { kind: "whatsapp", label: "Message Nani", text: "Hello, is the 4 islands trip still on?" });
+  // WhatsApp sans rien d'écrit : libellé et message de départ.
+  const wa0 = ligneBandeau({ ...base, type: "info", lien: "whatsapp" }, AJD);
+  assert.ok(!("lien_libelle" in wa0.valeurs) && !("lien_texte" in wa0.valeurs));
+  assert.equal(bandeauPublic(wa0).link.label, "Ask on WhatsApp");
+  // Page : libellé écrit, sinon celui de la sortie.
+  const pg = ligneBandeau({ ...base, type: "info", lien: "page", lien_page: "/tours/4-islands/", valeurs: { ...base.valeurs, lien_libelle: "Book now" } }, AJD);
+  assert.equal(bandeauPublic(pg).link.label, "Book now");
+  // Lien libre : https seulement, libellé obligatoire ; message WhatsApp et page ne suivent pas.
+  const ok = { ...base, type: "info", lien: "url", valeurs: { ...base.valeurs, lien_libelle: "Weather forecast", lien_url: " https://www.tmd.go.th/en " } };
+  assert.deepEqual(verifierBandeau(ok, AJD), []);
+  const url = ligneBandeau({ ...ok, valeurs: { ...ok.valeurs, lien_texte: "x" } }, AJD);
+  assert.equal(url.valeurs.lien_url, "https://www.tmd.go.th/en");
+  assert.ok(!("lien_texte" in url.valeurs));
+  assert.deepEqual(bandeauPublic(url).link, { kind: "url", href: "https://www.tmd.go.th/en", label: "Weather forecast" });
+  const codes = (v) => verifierBandeau({ ...ok, valeurs: { ...ok.valeurs, ...v } }, AJD).map((e) => e.code);
+  assert.deepEqual(codes({ lien_url: "http://example.com" }), ["lien_url"]);
+  assert.deepEqual(codes({ lien_url: "javascript:alert(1)" }), ["lien_url"]);
+  assert.deepEqual(codes({ lien_url: "https://exa mple.com" }), ["lien_url"]);
+  assert.deepEqual(codes({ lien_libelle: "" }), ["lien_libelle_vide"]);
+  assert.deepEqual(codes({ lien_libelle: "x".repeat(41) }), ["lien_libelle_long"]);
+  assert.deepEqual(verifierBandeau({ ...base, type: "info", lien: "whatsapp", valeurs: { ...base.valeurs, lien_texte: "x".repeat(301) } }, AJD).map((e) => e.code), ["lien_texte_long"]);
+  // La fonction publique ne laisse jamais passer une adresse qui n'est pas https://, même écrite en base.
+  assert.equal(bandeauPublic({ ...url, id: "b3", valeurs: { ...url.valeurs, lien_url: "javascript:alert(1)" } }).link, null);
+  assert.equal(bandeauPublic({ ...url, id: "b3", valeurs: { ...url.valeurs, lien_url: "http://example.com" } }).link, null);
 });
