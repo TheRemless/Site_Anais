@@ -234,7 +234,7 @@ export function planMigrations({ fichiers, gel, gelMaster = gel, registre = null
   const hors = (m) => !annulees.has(m.numero);
   const liste = (f) => [...migrations.values()].filter(f).sort((a, b) => a.numero - b.numero);
   return {
-    erreurs, attente, dejaJouees: declarees, jouees, rejouees: rejouer, retiresDepuis, geleesMaster: new Set(gelMaster.numeros), annulees: [...annulees].filter((n) => !rejouer.has(n)).sort((a, b) => a - b),
+    erreurs, attente, amorcer, dejaJouees: declarees, jouees, rejouees: rejouer, retiresDepuis, geleesMaster: new Set(gelMaster.numeros), annulees: [...annulees].filter((n) => !rejouer.has(n)).sort((a, b) => a - b),
     // Premier passage : gelées par master, à confirmer par la base avant d'entrer au registre.
     aSemer: amorcer ? liste((m) => jouees.has(m.numero) && gelMaster.numeros.includes(m.numero)) : [],
     // Au registre de la base, pas encore gelées dans ce commit.
@@ -433,7 +433,7 @@ export async function sousVerrou({ commit, jeton, geste = "", accord = null, out
   }
 }
 
-export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer, monter = false }, outils) {
+export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer, monter = false, amorcer = false }, outils) {
   const { dire, lireSql } = outils;
   const production = cible === "production";
   const exiger = async (question, attendu) => {
@@ -443,6 +443,9 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
   };
   const { migrations, fonctions, fichiers } = fairePlan(await lireRegistre(lireSql));
   if (migrations.erreurs.length) throw new Error(migrations.erreurs.join("\n"));
+
+  // Registre vide en production : refus tant que la personne n'a pas dit exprès que c'est une première fois ou une base restaurée (R444-33).
+  if (migrations.amorcer && !amorcer) throw new Error(REGISTRE_VIDE);
 
   // La base confirme ce que le plan suppose, avant toute écriture.
   dire("Lecture du catalogue (lecture seule)");
@@ -574,7 +577,7 @@ export async function etatEnBase(migrations, fichiers, lireSql) {
   return new Map([...objets].map(([n, o]) => [n, !o.length ? "sans preuve" : o.every((x) => !manque.has(x)) ? "dans la base" : o.some((x) => !manque.has(x)) ? "en partie" : "absente"]));
 }
 export const REGISTRE_VIDE = `Le registre de cette base est vide : c'est sa première mise en ligne par cette commande, ou une base RESTAURÉE (les sauvegardes ne l'emportent pas).
-Rien n'est supposé : chaque migration gelée sera cherchée dans la base, et chaque migration en attente déjà passée se déclare par --deja-jouee N@commit.`;
+Rien ne part sans --amorcer. Avec elle, chaque migration gelée est cherchée dans la base et chaque migration en attente déjà passée se déclare par --deja-jouee N@commit.`;
 
 // Un retour joué à la main : la base confirme que les objets ont disparu, le registre le dit, et la migration redevient « en attente ».
 export async function noterAnnulation({ m, fichiers, cible, commit }, outils) {

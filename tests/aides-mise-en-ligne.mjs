@@ -78,7 +78,7 @@ export function fausseBase({ pret = true } = {}) {
 }
 
 // Une mise en ligne. `non` : la phrase refusée ; `casse` : le geste qui échoue avant d'avoir lieu ; `coupe` : celui qui a lieu puis rend une erreur.
-export function bac(base, { cible = "production", non = "", casse = "", coupe = "", muet = "", dejaJouees = "", joue = (nom, f) => f[nom], gelMaster = null, changer = () => {}, dossier = null, pendant = {} } = {}) {
+export function bac(base, { cible = "production", non = "", casse = "", coupe = "", muet = "", dejaJouees = "", joue = (nom, f) => f[nom], gelMaster = null, amorcer = true, changer = () => {}, dossier = null, pendant = {} } = {}) {
   const d = dossier || fs.mkdtempSync(path.join(os.tmpdir(), "mise-en-ligne-test-"));
   const fichiers = fichiersDe();
   const gel = gelDe(fichiers);
@@ -132,7 +132,7 @@ export function bac(base, { cible = "production", non = "", casse = "", coupe = 
   // La 257 se déclare seule au premier passage : un essai le vérifie, les autres ne la comptent pas.
   const sans257 = (l) => l.filter((n) => Number(n) !== REGISTRE);
   b.lancer = async () => { const r = await b.brut(); return { ...r, migrations: sans257(r.migrations), gelees: sans257(r.gelees) }; };
-  b.brut = () => derouler({ cible, commit: A, fairePlan, cheminJournal: journal, toutesLesFonctions: toutes, comparer, ecrireGel: (jouees) => fs.writeFileSync(cheminGel, JSON.stringify(geler(gel, { jouees, fichiers, commit: A, date: DATE }))) }, b.outils);
+  b.brut = () => derouler({ cible, commit: A, fairePlan, cheminJournal: journal, toutesLesFonctions: toutes, comparer, amorcer, ecrireGel: (jouees) => fs.writeFileSync(cheminGel, JSON.stringify(geler(gel, { jouees, fichiers, commit: A, date: DATE }))) }, b.outils);
   b.annuler = (n) => { const nom = Object.keys(fichiers).find((x) => x.startsWith(`migration-${n}-`)); return noterAnnulation({ m: { numero: n, nom, contenu: fichiers[nom] }, fichiers, cible, commit: A }, b.outils); };
   b.gel = () => sans257(fs.existsSync(cheminGel) ? JSON.parse(fs.readFileSync(cheminGel, "utf8")).numeros : gel.numeros);
   b.journal = () => lireJournal(journal).map((c) => c[1]);
@@ -244,6 +244,14 @@ export const SCENARIOS = [
     b.reussir().o.non = "production aaaaaaaa";
     await assert.rejects(b.lancer());
     assert.equal(b.gestes[0], "? gel verifie 2", "la 20 rejoint celles qu'une phrase confirme");
+  }],
+  ["R444-33 : registre vide, la production refuse de partir tant qu'on ne dit pas --amorcer, même si tout est en ordre", async (nouvelle) => {
+    const base = await nouvelle();
+    await assert.rejects(bac(base, { amorcer: false }).lancer(), /base RESTAURÉE[\s\S]*Rien ne part sans --amorcer/);
+    assert.deepEqual([await base.lire(SQL.registre), await base.lire(SQL.verrou), await base.lire(SQL.passages)], [[], [], []]);
+    await bac(base).lancer();
+    // Une fois le registre rempli, l'option ne sert plus.
+    assert.deepEqual((await bac(base, { amorcer: false }).lancer()).migrations, []);
   }],
   ["R444-33 : registre vide sur une base qui a déjà tout (restaurée) : dit d'un coup, rien de supposé, rien de rejoué", async (nouvelle) => {
     const base = await nouvelle();

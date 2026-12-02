@@ -13,6 +13,7 @@
 // --deja-jouee 230,231@1234abcd (passée à la main, depuis ce commit), --annulee 22 (retour joué à la main : elle est alors ignorée), --rejouer 22 (la rejouer quand même, ou
 // jouer une migration gelée à tort), --retires-depuis 44 (ses objets ont été retirés à la main depuis), --liberer-verrou, --sans-preproduction "motif".
 // --geler [--jouer] : refait tests/migrations-appliquees.json depuis le registre de la base (lecture seule), après un conflit de fusion.
+// --amorcer : registre vide, première mise en ligne sur cette base ou base restaurée. Sans elle la production est refusée.
 // --monter : une préproduction neuve et vide, schema.sql, la 257 puis toutes les migrations.
 // --creer-accord : une fois par Mac, par le propriétaire, crée la clé de son empreinte digitale et donne la clé publique à committer.
 // Jamais depuis une CI ni sans terminal. Les phrases à taper évitent une erreur, elles n'arrêtent pas un agent qui pilote un terminal. La signature du
@@ -35,7 +36,7 @@ const GEL = "tests/migrations-appliquees.json";
 const REGLAGES = "docs/gestion/mise-en-ligne-reglages.json";
 const CLES = "docs/gestion/accord-mise-en-ligne.pem";
 const AVEC_VALEUR = ["--cible", "--trous", "--en-retard", "--deja-jouee", "--annulee", "--rejouer", "--retires-depuis", "--sans-preproduction", "--ecran"];
-const SEULS = ["--jouer", "--lire", "--liberer-verrou", "--geler", "--creer-accord", "--monter"];
+const SEULS = ["--jouer", "--lire", "--liberer-verrou", "--geler", "--creer-accord", "--monter", "--amorcer"];
 const arreter = (m) => { throw new Error(m); };
 
 function lireOptions(args) {
@@ -302,7 +303,7 @@ Elle ne dépend d'aucune autre et se rejoue sans effet. Relancez ensuite : la co
       return r;
     };
     const ecrireGel = (jouees) => fs.writeFileSync(path.join(racine, GEL), JSON.stringify(geler(gel, { jouees, fichiers, commit, date: maintenant() }), null, 1) + "\n");
-    const fait = await derouler({ cible: o.cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer, monter: !!o.monter }, outils);
+    const fait = await derouler({ cible: o.cible, commit, fairePlan, cheminJournal, ecrireGel, toutesLesFonctions, comparer, monter: !!o.monter, amorcer: !!o.amorcer }, outils);
     dire(`\n${o.cible} : ${fait.migrations.length} migration(s), ${fait.fonctions.length} fonction(s), vérifiées.`);
     if (production) dire(`Reste à faire :\n  1. ${fait.gelees.length ? `commiter ${GEL} (gel de ${fait.gelees.join(", ")}) sur la branche, avec [skip netlify]` : "rien à geler"}\n  2. fusionner la PR puis publier l'écran (docs/gestion/exploitation.md, étape 7)\n  3. node scripts/mettre-en-ligne.mjs <commit publié> --ecran <adresse de Gestion>`);
   } finally {

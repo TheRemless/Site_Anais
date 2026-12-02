@@ -57,12 +57,12 @@ Mac ou clé perdus, ou une empreinte ajoutée ou retirée sur le Mac : la clé n
 2. Lire le plan avec `--lire`. Le gel du dépôt et le journal ont pu prendre du retard : dire ce qui est déjà passé, avec le commit dont le fichier a vraiment été joué. Les numéros et les commits ci-dessous sont un exemple, à remplacer par ceux que le plan affiche.
 
 ```bash
-node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231@1234abcd,240-242@5678abcd --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --jouer
+node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231@1234abcd,240-242@5678abcd --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --amorcer --jouer
 ```
 
 3. **La base est lue pour chaque migration gelée par le dépôt**, une seule fois. Un objet absent arrête tout. Celles qui n'ont rien laissé qu'elles seules créent sont montrées et se confirment d'une phrase, `gel verifie 22`. Une base qui a reçu toutes les migrations du dépôt passe ce contrôle, la CI le rejoue. Sur la vraie production, un objet retiré à la main depuis se dit par `--retires-depuis 44`, après vérification.
 
-Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). Aucune sauvegarde ne l'emporte, exprès : une restauration échouerait si la base recréée n'avait pas la 257. **Après une restauration**, jouer la 257 puis `--lire` : la commande dit que le registre est vide et marque celles des migrations en attente qui sont déjà dans la base. Elles se déclarent par `--deja-jouee`, les gelées sont cherchées dans la base une par une. Ce qui est perdu : l'historique des passages et les annulations, à redire par `--annulee`.
+Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). Aucune sauvegarde ne l'emporte, exprès : une restauration échouerait si la base recréée n'avait pas la 257. **Après une restauration**, jouer la 257 puis `--lire`. La commande voit le registre vide, **refuse de partir sans `--amorcer`** et marque celles des migrations en attente qui sont déjà dans la base. Elles se déclarent par `--deja-jouee`, les gelées sont cherchées dans la base une par une. Ce qui est perdu : l'historique des passages et les annulations, à redire par `--annulee`.
 
 | Table | Contenu |
 |---|---|
@@ -77,7 +77,7 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | Au registre, pas au gel | Elle complète le gel |
 | Au gel de master, pas au registre | Elle s'arrête |
 | Au gel du commit seulement | Elle cherche la migration dans la base avant de l'accepter |
-| Registre vide | Elle cherche chaque migration gelée dans la base, une fois |
+| Registre vide | Elle refuse la production. Avec `--amorcer`, elle cherche chaque migration gelée dans la base avant de l'inscrire |
 | Empreintes différentes | Elle s'arrête |
 
  `tests/migrations-appliquees.json` en est la copie pour la CI. `--cible production --geler` montre ce qui changerait, `--geler --jouer` la refait entièrement depuis la base, en lecture seule, même quand celle de master est en conflit. Ne rien recopier à la main.
@@ -97,6 +97,7 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | Arrêt brutal (Mac éteint, processus tué) | Sur le même Mac, relancer : le verrou du poste (`~/.gestion/mise-en-ligne-production.verrou`) et celui de la base se reprennent seuls. Depuis un autre Mac, ou si la commande n'a pas le droit de voir les requêtes en cours, `--liberer-verrou` puis avec `--jouer`, après vérification dans Supabase |
 | `migrations-appliquees.json` illisible ou en conflit | `--geler --jouer`, puis commiter |
 | Retour joué à la main | `--annulee 243 --jouer` : la base confirme que les objets ont disparu. La migration est ensuite **ignorée**. Si son fichier était faux, la correction est une nouvelle migration. Pour la rejouer telle quelle : `--rejouer 243` |
+| Registre vide (première fois ou base restaurée) | `--lire`, déclarer ce qui est déjà passé, puis `--amorcer` |
 | Migration 257 absente | La jouer comme ci-dessus |
 | Pas passé par la préproduction | `--cible preproduction` d'abord, ou `--sans-preproduction "motif"`, noté au journal. Le reste ne change pas |
 | Ligne hors format dans `~/.gestion/deploiements.tsv` | La corriger à la main : rien n'est lu ni ajouté tant qu'elle est là |

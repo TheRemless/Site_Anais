@@ -88,7 +88,7 @@ console.log("ok   le registre refuse seul un double passage et un jeton étrange
     const trous = new Set(Array.from({ length: 400 }, (_, i) => i).filter((n) => !numeros.includes(n)));
     const planProd = (registre) => ({ fichiers, migrations: planMigrations({ fichiers, gel, registre, dejaJouees: declarees, trous }), fonctions: planFonctions({ fonctions: [], journal: [], comparer: () => [] }) });
     questions.length = 0;
-    const un = await derouler({ cible: "production", commit, fairePlan: planProd, cheminJournal: path.join(dossier, "j"), ecrireGel: () => {}, toutesLesFonctions: [], comparer: () => [] },
+    const un = await derouler({ cible: "production", commit, amorcer: true, fairePlan: planProd, cheminJournal: path.join(dossier, "j"), ecrireGel: () => {}, toutesLesFonctions: [], comparer: () => [] },
       { dire: () => {}, qui: "essai", jeton: () => jeton, maintenant: () => "2026-12-02T05:00:00Z", encoreValide: async () => {}, accorder: async () => null, confirmer: async (q, a) => (questions.push(a), true), sauvegarder: async () => "s", verifierSauvegarde: async () => true, lireSql: lire, ecrireSql: ecrire, fonctionsEnLigne: async () => [] });
     assert.equal((await lire("select count(*)::int as n from mise_en_ligne.registre"))[0].n, numeros.length, "toutes les migrations du dépôt au registre, aucune rejouée");
     assert.equal(un.migrations.length, declarees.size + 1);
@@ -96,7 +96,7 @@ console.log("ok   le registre refuse seul un double passage et un jeton étrange
     // Une gelée dont l'objet manque arrête tout.
     await pg.exec("truncate mise_en_ligne.registre, mise_en_ligne.passages; drop table public.assistant_alertes cascade");
     const sans = { dire: () => {}, confirmer: async () => true, encoreValide: async () => {}, lireSql: lire };
-    await assert.rejects(derouler({ cible: "production", commit, fairePlan: planProd, cheminJournal: path.join(dossier, "j"), toutesLesFonctions: [], comparer: () => [] }, sans), /pas entièrement dans la base[\s\S]*relation:public\.assistant_alertes/);
+    await assert.rejects(derouler({ cible: "production", commit, amorcer: true, fairePlan: planProd, cheminJournal: path.join(dossier, "j"), toutesLesFonctions: [], comparer: () => [] }, sans), /pas entièrement dans la base[\s\S]*relation:public\.assistant_alertes/);
     console.log("ok   une migration gelée dont la table manque arrête la première utilisation");
   } catch (err) { echecs++; console.log(`RATÉ montage avec les vraies migrations\n${err.stack.slice(0, 1500)}`); }
   fs.rmSync(dossier, { recursive: true, force: true });
