@@ -27,7 +27,7 @@ export const nomMoyenPaiement = (id) => {
   const m = ((reglages().listes || {}).moyens || []).find((x) => x.id === id);
   return m ? tr(m.label) : id;
 };
-// « Payé le 23.11.2026 · Virement · réf. 4471 » : ce qu'on sait d'un paiement fait.
+// « Payé le 30.11.2026 · Virement · REF-0001 » : ce qu'on sait d'un paiement fait.
 export const textePaiement = (l) => [l.paye_le ? tr("Payé le {date}", { date: formatDate(l.paye_le) }) : tr("Payé, sans date"), nomMoyenPaiement(l.moyen), l.note].filter(Boolean).join(" · ");
 
 // Un refus de la base (nets_payer, nets_annuler_paiement, gardes de la migration 236) arrive en français : il se dit dans la langue de

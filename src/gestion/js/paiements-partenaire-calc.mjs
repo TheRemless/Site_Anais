@@ -209,7 +209,7 @@ export function paiementsDansPeriode(liste, du = "", au = "") {
   return (liste || []).filter((p) => (!du && !au ? true : !!p.date && (!du || p.date >= du) && (!au || p.date <= au)));
 }
 
-// Recherche dans les paiements : un montant (« 650 », « 650,00 », « 1 200 », « 1'200 », « 1.200 ») ou un mot (client, partenaire, dossier,
+// Recherche dans les paiements : un montant (« 700 », « 700,00 », « 1 200 », « 1'200 », « 1.200 ») ou un mot (client, partenaire, dossier,
 // service, date). Relecture R404-06 : une saisie qui est un montant ne cherche QUE les montants (le total du paiement ou la part d'un de
 // ses services) et la référence saisie, jamais les dates : « 30 » ne ramène plus les paiements du 30 du mois.
 // `texteDe(p)` : le texte où chercher un mot (noms résolus par la vue).
