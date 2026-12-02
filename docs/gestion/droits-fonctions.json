@@ -424,7 +424,7 @@
   "mon_organisation()": [
    "authenticated"
   ],
-  "net_catalogue_ligne(text,text,boolean)": [],
+  "net_catalogue_ligne(uuid,text,text,boolean)": [],
   "net_reservation_calcule(reservations)": [],
   "nets_garde_rapprochement()": [],
   "nets_garde_suppression()": [],

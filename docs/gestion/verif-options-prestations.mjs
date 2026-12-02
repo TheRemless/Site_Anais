@@ -25,6 +25,8 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
 const MIG = "migration-130-options-prestations.sql";
+// La 241 reprend net_reservation_calcule : défaite avant le retour de la 130, remise après chaque rejeu.
+const suite = (genre) => (migrations.includes("migration-241-nets-par-entreprise.sql") ? lire(`${genre}-241-nets-par-entreprise.sql`) : "");
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const db = new PGlite();
 await db.exec(harnais);
@@ -32,7 +34,7 @@ await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-128-frais-parc-libelle.sql"), "la migration 130 passe après la 128");
 for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(MIG));
+await db.exec(lire(MIG) + suite("migration"));
 ok(true, "la migration 130 se rejoue sans erreur");
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const essai = async (sql, p = []) => { try { await db.query(sql, p); return null; } catch (e) { return e.message; } };
@@ -114,9 +116,9 @@ ok(orpheline.option_de.length === 0 && orpheline.actif === false, "son dernier s
 // Écritures concurrentes : le service visé est verrouillé par le contrôle (for share).
 ok(/for share/.test(lire(MIG)), "le contrôle verrouille les services visés");
 
-await db.exec(lire("retour-130-options-prestations.sql"));
+await db.exec(suite("retour") + lire("retour-130-options-prestations.sql"));
 ok(!(await un("select count(*)::int n from information_schema.columns where table_name = 'prestations' and column_name = 'option_de'")).n, "retour : la colonne et les contrôles sont retirés");
-await db.exec(lire(MIG));
+await db.exec(lire(MIG) + suite("migration"));
 ok(/propre option/.test(await essai("update prestations set option_de = $2 where id = $1", [tour, [tour]])), "et la 130 se repose après le retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
