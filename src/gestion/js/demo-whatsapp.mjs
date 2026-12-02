@@ -15,15 +15,25 @@ import { TEXTE_NUIT, DEBUT_NUIT, FIN_NUIT } from "./whatsapp-nuit-calc.mjs";
 const SECRET = ["excursions", "secret"];
 const TAXI = ["taxi"];
 
+// Le numéro de la démo sert les deux entreprises (lot L10) ; la démo appelle Secret « excursions », sa clé reste « secret ».
+// Repris tel quel par le magasin local pour une démo enregistrée avant le lot L10 (conversations sans numéro : boîte et menu cachés).
+export function numeroDemo({ entites, uid, organisation }) {
+  const secret = entites.find((e) => SECRET.includes(e.slug));
+  const taxi = entites.find((e) => TAXI.includes(e.slug));
+  const out = { whatsapp_comptes: [], whatsapp_compte_entites: [] };
+  if (!secret && !taxi) return out;
+  out.whatsapp_comptes.push({ id: uid(), organisation_id: organisation, numero_e164: "+447700900100", statut: "actif" });
+  if (secret) out.whatsapp_compte_entites.push({ entite_id: secret.id, cle: "secret", libelle: "Secret" });
+  if (taxi) out.whatsapp_compte_entites.push({ entite_id: taxi.id, libelle: "Taxi" });
+  return out;
+}
+
 export function whatsappDemo({ entites, clients = [], dossiers = [], uid, organisation, maintenant = Date.now(), suivi = null }) {
   const secret = entites.find((e) => SECRET.includes(e.slug));
   const taxi = entites.find((e) => TAXI.includes(e.slug));
   const out = { whatsapp_conversations: [], whatsapp_messages: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [], taches: [] };
   if (!secret && !taxi) return out;
-  // Le numéro de la démo sert les deux entreprises (lot L10) ; la démo appelle Secret « excursions », sa clé reste « secret ».
-  out.whatsapp_comptes.push({ id: uid(), organisation_id: organisation, numero_e164: "+447700900100", statut: "actif" });
-  if (secret) out.whatsapp_compte_entites.push({ entite_id: secret.id, cle: "secret", libelle: "Secret" });
-  if (taxi) out.whatsapp_compte_entites.push({ entite_id: taxi.id, libelle: "Taxi" });
+  Object.assign(out, numeroDemo({ entites, uid, organisation }));
   const il_y_a = (minutes) => new Date(maintenant - minutes * 60000).toISOString();
   out.whatsapp_reglages.push({ organisation_id: organisation, reception_active: true, numero: "+447700900100", etat_compte: "CONNECTED", etat_le: il_y_a(60 * 24 * 3), dernier_evenement_le: il_y_a(4), updated_at: il_y_a(60 * 24 * 3), nuit_active: true, nuit_texte: TEXTE_NUIT, nuit_debut: DEBUT_NUIT, nuit_fin: FIN_NUIT });
 
