@@ -1,6 +1,7 @@
 -- Gestion : migration 236 (01.12.2026, renumérotée le 02.12.2026 : c'était la 198, les 200 à 215 sont déjà en production), le paiement d'un net au partenaire garde son moyen, sa référence et son lot.
--- À exécuter une seule fois, AVANT de publier la version de l'outil qui l'utilise (temps 1 : ajout seulement). Idempotente. Aucune donnée
--- existante n'est modifiée : un net déjà noté payé garde son montant et sa date, sans moyen ni référence.
+-- À exécuter une seule fois, AVANT de publier la version de l'outil qui l'utilise (temps 1 : ajout seulement), et APRÈS la migration 217
+-- de la Banque. Idempotente. Un net déjà noté payé garde son montant et sa date, sans moyen ni référence. Seule écriture de données : la
+-- reprise du point 7 (sorties déjà validées dans Banque), qui ne baisse ni ne remplace jamais un montant noté à la main.
 -- Retour en arrière : retour-236-paiements-partenaires.sql.
 --
 -- Avant : un net payé ne gardait que son montant et sa date. Une sortie du compte bancaire ne se retrouvait pas dans l'outil (comptabilité
@@ -35,6 +36,9 @@
 --        * « ce que j'ai vu » (relecture R404-14 à R404-16) : payer comme annuler reçoivent le net payé que l'écran affichait et refusent
 --          s'il a changé. Écran resté sur 250, un collègue paie 350 : l'annulation n'efface plus les 600, elle est refusée et l'écran se
 --          relit. Un lot rejoué avec un autre montant ou une autre date est refusé aussi.
+--   7. La Banque note le paiement : une sortie validée sur un net écrit ou relie le versement correspondant, et le retire quand le
+--      rapprochement est rouvert (déclencheur suivre_net sur banque_rapprochements, détail plus bas). Reprise des sorties déjà validées :
+--      c'est la seule écriture de données de cette migration, elle ne touche que des nets rapprochés et jamais un montant noté à la main.
 --      La garde du point 5 vaut aussi à la suppression d'une ligne de nets (service supprimé), sauf quand toute l'entreprise est supprimée.
 -- Mêmes droits que les nets (lecture avec « partenaires.nets », écriture avec « partenaires.nets » et « dossiers.ecrire »), même journal
 -- (migration 37, qui note toutes les colonnes), même corbeille et même sauvegarde (toutes les colonnes).
@@ -74,6 +78,8 @@ declare
 begin
   -- Module Banque retiré (retour de la migration 205 joué sans celui de la 236) : rien à garder, les nets s'écrivent comme avant.
   if to_regclass('public.banque_rapprochements') is null then return new; end if;
+  -- Le suivi de la Banque (nets_retirer_rapprochement) retire le versement qu'il avait lui-même noté : il sait ce qu'il fait.
+  if current_setting('gestion.nets_suivi_banque', true) = '1' then return new; end if;
   -- Rien de rapproché : la garde ne dit rien (le cas de presque toutes les écritures).
   select coalesce(sum(x.montant), 0) into v_deja from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide';
   if v_deja = 0 then return new; end if;
@@ -262,5 +268,122 @@ end
 $$;
 revoke all on function nets_annuler_paiement(jsonb) from public, anon;
 grant execute on function nets_annuler_paiement(jsonb) to authenticated;
+
+-- ---- La Banque note le paiement (demande du 02.12.2026) --------------------------------------------------------------------------------
+-- Une sortie rapprochée d'un net et validée dans Banque prouve que le prestataire est payé. Avant, rien ne le notait : net payé vide, le
+-- module Fiduciaire répondait « Le prestataire n'est pas encore payé » et il fallait le saisir une seconde fois.
+-- Règle, pour chaque rapprochement validé de cible « net » (montant M, date du mouvement D) :
+--   a. un versement déjà noté du même montant, à trois jours près, pas encore relié à un autre rapprochement : c'est le même virement, il
+--      est RELIÉ (clés « rapprochement » et « mouvement »), rien ne s'ajoute, le net payé ne bouge pas ;
+--   b. sinon, si le net payé plus M ne dépasse pas le net prévu (ou si le net prévu est inconnu) : un versement s'AJOUTE, moyen « banque »,
+--      date D, lot = l'identifiant du rapprochement. Deux virements de 700 sur un net de 1 400 donnent 700 puis 1 400 ;
+--   c. sinon la sortie recouvre des paiements déjà notés d'un autre montant (600 notés d'un coup, la banque montre 250 puis 350) : rien ne
+--      s'écrit. Le net payé noté à la main n'est jamais écrasé, baissé ni dépassé par la banque.
+-- Rapprochement rouvert, refusé, supprimé ou changé de fiche : le versement ajouté en (b) se retire, le versement relié en (a) est seulement
+-- délié et reste. Les fonctions sont internes (fermées aux connectés) et s'exécutent dans la transaction de la Banque, après le verrou que
+-- banque_valider_ligne pose sur la ligne de nets (migration 217).
+-- Paramètres simples, pas la ligne de banque_rapprochements : ces fonctions ne dépendent pas du type de la table de la Banque, dont le
+-- retour (retour-205) reste jouable sans celui de la 236.
+create or replace function nets_noter_rapprochement(p_rapprochement uuid, p_net uuid, p_mouvement uuid, p_montant numeric) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  n reservations_nets;
+  v_date date;
+  v_vers jsonb;
+  v_rang int;
+  v_lien jsonb := jsonb_build_object('rapprochement', p_rapprochement, 'mouvement', p_mouvement);
+begin
+  if p_net is null or p_rapprochement is null or p_montant is null then return; end if;
+  select * into n from reservations_nets where id = p_net for update;
+  if not found then return; end if;
+  select m.date into v_date from banque_mouvements m where m.id = p_mouvement;
+  v_vers := nets_versements(n);
+  -- Déjà noté ou relié par ce rapprochement (migration rejouée, statut réécrit) : rien à refaire.
+  if exists (select 1 from jsonb_array_elements(v_vers) v where v ->> 'rapprochement' = p_rapprochement::text) then return; end if;
+  -- (a) le même virement, déjà noté à la main.
+  select t.o into v_rang from jsonb_array_elements(v_vers) with ordinality t(v, o)
+   where (t.v ->> 'montant')::numeric = p_montant and t.v ->> 'rapprochement' is null
+     and (t.v ->> 'date' is null or v_date is null or abs((t.v ->> 'date')::date - v_date) <= 3)
+   order by abs(coalesce((t.v ->> 'date')::date, v_date) - coalesce(v_date, (t.v ->> 'date')::date)), t.o limit 1;
+  if v_rang is not null then
+    update reservations_nets set paye_versements = jsonb_set(v_vers, array[(v_rang - 1)::text], (v_vers -> (v_rang - 1)) || v_lien) where id = n.id;
+    return;
+  end if;
+  -- (c) la sortie recouvre des paiements déjà notés : on n'ajoute rien.
+  if n.net_prevu is not null and coalesce(n.net_paye, 0) + p_montant > n.net_prevu then return; end if;
+  if jsonb_array_length(v_vers) >= 50 then return; end if;
+  -- (b) la banque note le versement.
+  update reservations_nets set
+    net_paye = coalesce(net_paye, 0) + p_montant, paye_le = coalesce(v_date, current_date), paye_moyen = 'banque', paye_note = null, paye_lot = p_rapprochement,
+    paye_versements = v_vers || (jsonb_build_object('date', coalesce(v_date, current_date), 'montant', p_montant, 'moyen', 'banque', 'note', null, 'lot', p_rapprochement) || v_lien)
+  where id = n.id;
+end
+$$;
+revoke all on function nets_noter_rapprochement(uuid, uuid, uuid, numeric) from public, anon, authenticated;
+
+create or replace function nets_retirer_rapprochement(p_rapprochement uuid, p_net uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  n reservations_nets;
+  v_vers jsonb;
+  v_restants jsonb;
+  v_dernier jsonb;
+begin
+  if p_net is null or p_rapprochement is null then return; end if;
+  select * into n from reservations_nets where id = p_net for update;
+  if not found or n.paye_versements is null or jsonb_typeof(n.paye_versements) <> 'array' then return; end if;
+  v_vers := n.paye_versements;
+  if not exists (select 1 from jsonb_array_elements(v_vers) v where v ->> 'rapprochement' = p_rapprochement::text) then return; end if;
+  -- Le versement que la banque avait ajouté part ; un versement noté à la main puis relié est seulement délié.
+  select coalesce(jsonb_agg(case when v ->> 'rapprochement' = p_rapprochement::text then v - 'rapprochement' - 'mouvement' else v end order by o), '[]'::jsonb) into v_restants
+    from jsonb_array_elements(v_vers) with ordinality t(v, o)
+   where not (v ->> 'rapprochement' = p_rapprochement::text and v ->> 'lot' = p_rapprochement::text);
+  perform set_config('gestion.nets_suivi_banque', '1', true);
+  if jsonb_array_length(v_restants) = 0 then
+    update reservations_nets set net_paye = null, paye_le = null, paye_moyen = null, paye_note = null, paye_lot = null, paye_versements = null where id = n.id;
+  else
+    v_dernier := v_restants -> (jsonb_array_length(v_restants) - 1);
+    update reservations_nets set
+      net_paye = (select sum((v ->> 'montant')::numeric) from jsonb_array_elements(v_restants) v),
+      paye_le = (v_dernier ->> 'date')::date, paye_moyen = v_dernier ->> 'moyen', paye_note = v_dernier ->> 'note', paye_lot = (v_dernier ->> 'lot')::uuid,
+      paye_versements = v_restants
+    where id = n.id;
+  end if;
+  perform set_config('gestion.nets_suivi_banque', '', true);
+end
+$$;
+revoke all on function nets_retirer_rapprochement(uuid, uuid) from public, anon, authenticated;
+
+create or replace function nets_suivre_rapprochement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if tg_op = 'DELETE' then
+    if old.statut = 'valide' and old.cible = 'net' then perform nets_retirer_rapprochement(old.id, old.cible_id); end if;
+    return old;
+  end if;
+  if tg_op = 'UPDATE' and old.statut = 'valide' and old.cible = 'net'
+     and (new.statut <> 'valide' or new.cible is distinct from old.cible or new.cible_id is distinct from old.cible_id or new.montant is distinct from old.montant) then
+    perform nets_retirer_rapprochement(old.id, old.cible_id);
+  end if;
+  if new.statut = 'valide' and new.cible = 'net' and (tg_op = 'INSERT' or old.statut <> 'valide' or new.cible is distinct from old.cible or new.cible_id is distinct from old.cible_id or new.montant is distinct from old.montant) then
+    perform nets_noter_rapprochement(new.id, new.cible_id, new.mouvement_id, new.montant);
+  end if;
+  return new;
+end
+$$;
+revoke all on function nets_suivre_rapprochement() from public, anon, authenticated;
+
+drop trigger if exists suivre_net on banque_rapprochements;
+create trigger suivre_net after insert or delete or update of statut, cible, cible_id, montant on banque_rapprochements
+  for each row execute function nets_suivre_rapprochement();
+
+-- Reprise : les sorties déjà validées avant cette migration, par la même règle (rejouable : un rapprochement déjà noté ou relié est sauté).
+do $$
+declare
+  r record;
+begin
+  for r in select id, cible_id, mouvement_id, montant from banque_rapprochements where cible = 'net' and statut = 'valide' order by decide_le nulls last, id loop
+    perform nets_noter_rapprochement(r.id, r.cible_id, r.mouvement_id, r.montant);
+  end loop;
+end $$;
 
 commit;

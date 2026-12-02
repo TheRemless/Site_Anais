@@ -174,7 +174,9 @@ async function scenario(nom, ordre) {
     const annulerTout = async () => essaie(admin, "select nets_annuler_paiement($1)", [[{ reservation_id: resa, vu: await vu(), lots: await lots() }]]);
     r = await payer(250); ok(r.ok, `236 : 250 notés payés sur 600 (${r.err || "ok"})`);
     const b1 = await classer(-350, "net", V); ok(b1.ok, `236 : la sortie du solde de 350 se rapproche avant d'être notée (${b1.err || "ok"})`);
-    r = await payer(350); ok(r.ok, `236 : le solde se note ensuite (${r.err || "ok"})`);
+    // Depuis la 236, la sortie validée note elle-même le versement : le solde n'est plus à saisir une seconde fois.
+    ok((await vu()) === 600, "236 : la sortie de 350 validée a noté le solde, net payé 600");
+    r = await payer(350); ok(!r.ok && /dépasse ce qui reste à payer|Rien à payer/.test(r.err), "236 : le noter encore à la main est refusé, rien ne double");
     const b2 = await classer(-250, "net", V); ok(b2.ok, "236 : puis la sortie de 250");
     const v = await un("select net_paye::float p from reservations_nets where id = $1", [V]); ok(v.p === 600, "236 : payé 600, rien de double");
     r = await annulerTout(); ok(!r.ok && /rapproché d'une ligne de banque/.test(r.err), "236 : la garde tient, un paiement rapproché ne s'annule pas");

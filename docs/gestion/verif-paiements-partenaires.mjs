@@ -6,6 +6,7 @@
 //   * le même lot rejoué est sans effet, annuler deux fois aussi ; rejoué avec un autre montant ou une autre date, il est refusé ;
 //   * « ce que j'ai vu » : payer et annuler portent le net payé affiché, la base refuse s'il a changé ; on annule des versements précis ;
 //   * droits : sans « partenaires.nets » et « dossiers.ecrire », ou depuis une autre organisation, rien ne s'écrit ;
+//   * la Banque note le paiement : une sortie validée sur un net écrit ou relie le versement, la réouverture le retire, rien ne double ;
 //   * Banque : un net rapproché ne s'annule pas et son service ne se supprime pas ; le versement que la banque prouve est gardé, même
 //     quand un autre versement couvrirait le total (RB-03).
 // PGlite n'a qu'une connexion : la concurrence est montrée en rejouant deux appels préparés sur la même lecture. Le verrou lui-même
@@ -389,14 +390,16 @@ await db.exec(`
   begin insert into essai_profondeurs values ('net', pg_trigger_depth(), auth.uid()); return new; end $f$;
   create trigger essai_profondeur before update on reservations_nets for each row execute function essai_note_profondeur();
 `);
-const avant12 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET12]);
+// Depuis le suivi de la Banque, valider relie le versement de 250 au rapprochement (deux clés en plus dans le versement) : on compare le fond.
+const fondNet = `net_prevu, net_paye, paye_le, paye_moyen, paye_note, paye_lot, (select jsonb_agg(jsonb_build_object('d', v -> 'date', 'm', v -> 'montant', 'l', v -> 'lot')) from jsonb_array_elements(paye_versements) v) versements`;
+const avant12 = await un(`select ${fondNet} from reservations_nets where id = $1`, [NET12]);
 // Sans session : comme un déclencheur lancé par une fonction de service, ou par une tâche.
 let erreur12 = null;
 try { await db.query("update banque_rapprochements set statut = 'valide' where id = $1", [R12]); } catch (e) { erreur12 = e.message; }
 ok(erreur12 === null, `le déclencheur écrit la commission sur un net payé et rapproché : aucune garde de la 236 ne refuse (${erreur12 || "ok"})`);
 const prof = (await db.query("select ou, profondeur, session from essai_profondeurs order by profondeur")).rows;
 ok(prof.some((x) => x.ou === "net" && x.profondeur > 1 && x.session === null), `l'écriture arrive bien d'un déclencheur, profondeur ${(prof.find((x) => x.ou === "net") || {}).profondeur}, sans session`);
-const apres12 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET12]);
+const apres12 = await un(`select ${fondNet} from reservations_nets where id = $1`, [NET12]);
 ok(JSON.stringify(apres12) === JSON.stringify(avant12), "net prévu, net payé, date, moyen, référence, lot et versements : identiques, rien n'est recalculé");
 const com12 = await un("select commission_recue::float8 r, commission_recue_le is not null le from reservations_nets where id = $1", [NET12]);
 ok(com12.r === 75 && com12.le === true, "la commission reçue et sa date sont écrites");
@@ -411,6 +414,125 @@ try { await db.query("update banque_rapprochements set statut = 'valide' where i
 ok(/rapproché d'une ligne de banque/.test(refus12 || "") && (await net(S12)).net_paye === 600, "un déclencheur qui baisserait le net payé sous le rapproché : refusé comme pour une personne, rien n'est écrit");
 await db.exec("drop trigger essai_commission on banque_rapprochements; drop trigger essai_profondeur on reservations_nets; drop function essai_commission_par_declencheur(); drop function essai_note_profondeur(); drop table essai_profondeurs;");
 await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R12]);
+
+// ---- La Banque note le paiement : une sortie validée sur un net écrit ou relie le versement, la réouverture le retire ---------------------
+// Le cas trouvé en production le 02.12.2026 : virement rapproché et validé dans Banque, net payé resté vide, le module Fiduciaire répondait
+// « Le prestataire n'est pas encore payé ». Montants inventés.
+const mouvement = async (montant, rang, jour = "current_date - 2") => (await un(`insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, $5, ${jour}, $6, 0, $7) returning id`, [IMP, CPT, Z, SECRET, rang, -montant, "suivi-" + rang])).id;
+const proposer = async (netId, montant, rang, jour) => (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, $5, 'personne', 'propose') returning id", [Z, SECRET, await mouvement(montant, rang, jour), netId, montant])).id;
+const valider = (id) => db.query("update banque_rapprochements set statut = 'valide', decide_le = now() where id = $1", [id]);
+const rouvrir = (id) => db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [id]);
+const netId = async (resa) => (await un("select id from reservations_nets where reservation_id = $1", [resa])).id;
+const fiche = async (resa) => { const x = await net(resa); return { paye: x.net_paye, le: x.paye_le, moyen: x.paye_moyen, lot: x.paye_lot, vers: (x.paye_versements || []).map((v) => [Number(v.montant), v.moyen || null, v.rapprochement ? "relié" : "libre"].join(":")) }; };
+const jourMoins = async (n) => (await un(`select (current_date - ${n})::text j`)).j;
+
+// 1. Rien de noté, la banque valide la sortie du net entier.
+const B1 = await service("Bateau express essai", 1400);
+const rB1 = await proposer(await netId(B1), 1400, 20);
+ok((await net(B1)).net_paye === null, "rapprochement seulement proposé : rien n'est noté");
+await valider(rB1);
+let f = await fiche(B1);
+ok(f.paye === 1400 && f.le === (await jourMoins(2)) && f.moyen === "banque" && f.lot === rB1 && f.vers.join() === "1400:banque:relié", "sortie de 1 400 validée dans Banque : net payé 1 400, payé le jour du mouvement, moyen « banque », versement relié au rapprochement");
+ok(refuse(await annuler(editeur, [B1]), "rapproché d'une ligne de banque") && (await net(B1)).net_paye === 1400, "ce versement ne s'annule pas à la main tant que la sortie est rapprochée");
+await valider(rB1);
+ok((await fiche(B1)).vers.length === 1, "validation rejouée : pas de second versement");
+await rouvrir(rB1);
+f = await fiche(B1);
+ok(f.paye === null && f.le === null && f.moyen === null && f.vers.length === 0, "rapprochement rouvert : le versement de la banque est retiré, le net repasse à payer");
+await rouvrir(rB1);
+ok((await net(B1)).net_paye === null, "rouvert deux fois : sans effet");
+await valider(rB1);
+ok((await net(B1)).net_paye === 1400, "validé de nouveau : noté de nouveau");
+await db.query("delete from banque_rapprochements where id = $1", [rB1]);
+ok((await net(B1)).net_paye === null, "rapprochement supprimé (relevé annulé) : le versement est retiré");
+
+// 2. Deux virements partiels : le second n'est pas refusé et ne double rien.
+const B2 = await service("Deux virements essai", 1400);
+const rB2a = await proposer(await netId(B2), 700, 21, "current_date - 6");
+const rB2b = await proposer(await netId(B2), 700, 22, "current_date - 2");
+await valider(rB2a);
+f = await fiche(B2);
+ok(f.paye === 700 && f.vers.join() === "700:banque:relié", "premier virement de 700 sur 1 400 : net payé 700");
+await valider(rB2b);
+f = await fiche(B2);
+ok(f.paye === 1400 && f.le === (await jourMoins(2)) && f.vers.join() === "700:banque:relié,700:banque:relié", "second virement de 700 : net payé 1 400, deux versements, payé le jour du dernier");
+await rouvrir(rB2a);
+f = await fiche(B2);
+ok(f.paye === 700 && f.lot === rB2b && f.vers.length === 1, "premier virement rouvert : 700 restent, ceux du second");
+await rouvrir(rB2b);
+
+// 3. Le même virement déjà noté à la main : relié, jamais ajouté.
+const B3 = await service("Déjà noté essai", 600);
+const LB3 = await lot();
+await payer(editeur, [{ reservation_id: B3, montant: 600 }], LB3, { date: "current_date - 3", moyen: "virement", note: "REF-0003" });
+const rB3 = await proposer(await netId(B3), 600, 23, "current_date - 2");
+await valider(rB3);
+f = await fiche(B3);
+const n3 = await net(B3);
+ok(f.paye === 600 && f.vers.join() === "600:virement:relié" && n3.paye_note === "REF-0003" && n3.paye_lot === LB3 && n3.paye_le === (await jourMoins(3)), "600 notés à la main la veille, la banque valide 600 : relié au même versement, toujours 600, date, moyen et référence de la personne gardés");
+await rouvrir(rB3);
+f = await fiche(B3);
+ok(f.paye === 600 && f.vers.join() === "600:virement:libre", "rapprochement rouvert : le versement noté à la main reste, seulement délié");
+ok((await annuler(editeur, [B3], LB3)).ok && (await net(B3)).net_paye === null, "délié, il s'annule de nouveau à la main");
+
+// 4. Même montant mais dates éloignées : deux paiements distincts, le second s'ajoute s'il tient dans le net.
+const B4 = await service("Deux fois 300 essai", 600);
+await payer(editeur, [{ reservation_id: B4, montant: 300 }], await lot(), { date: "current_date - 20", note: "ESPECES" });
+const rB4 = await proposer(await netId(B4), 300, 24, "current_date - 2");
+await valider(rB4);
+f = await fiche(B4);
+ok(f.paye === 600 && f.vers.join() === "300::libre,300:banque:relié", "300 notés il y a vingt jours, sortie de 300 avant-hier : deux paiements, net payé 600");
+await rouvrir(rB4);
+ok((await net(B4)).net_paye === 300, "rouvert : le versement de la banque part, celui de la personne reste");
+
+// 5. La sortie recouvre des paiements déjà notés d'un autre montant : rien ne s'ajoute, rien ne dépasse le net.
+const B5 = await service("Noté d'un coup essai", 600);
+await payer(editeur, [{ reservation_id: B5 }], await lot(), { date: "current_date - 2", note: "UN-SEUL" });
+const rB5a = await proposer(await netId(B5), 250, 25);
+const rB5b = await proposer(await netId(B5), 350, 26);
+await valider(rB5a); await valider(rB5b);
+f = await fiche(B5);
+ok(f.paye === 600 && f.vers.join() === "600::libre", "600 notés d'un coup, la banque montre 250 puis 350 : net payé toujours 600, jamais 1 200");
+await rouvrir(rB5a); await rouvrir(rB5b);
+ok((await net(B5)).net_paye === 600, "rouverts : le montant noté à la main n'a jamais bougé");
+
+// 6. Partiel noté, la banque apporte le solde ; puis l'ordre inverse.
+const B6 = await service("Partiel puis banque essai", 600);
+await payer(editeur, [{ reservation_id: B6, montant: 250 }], await lot(), { date: "current_date - 9" });
+const rB6 = await proposer(await netId(B6), 350, 27);
+await valider(rB6);
+ok((await net(B6)).net_paye === 600, "250 notés, la banque valide le solde de 350 : net payé 600");
+ok(refuse(await payer(editeur, [{ reservation_id: B6, vu: 250 }], await lot()), "Ce service a changé depuis son affichage"), "un écran resté sur « payé 250 » ne paie pas le solde une seconde fois : refusé (ce que j'ai vu)");
+const B7 = await service("Banque puis partiel essai", 600);
+await valider(await proposer(await netId(B7), 350, 28));
+ok((await payer(editeur, [{ reservation_id: B7, montant: 250 }], await lot())).ok && (await net(B7)).net_paye === 600, "la banque note 350 d'abord, la personne note ensuite les 250 : net payé 600");
+
+// 7. Net sans net prévu, service d'une autre nature, et commission : la banque ne note que les nets.
+const B8 = await service("Sans net prévu essai", 500);
+await db.query("update reservations_nets set net_prevu = null where reservation_id = $1", [B8]);
+await valider(await proposer(await netId(B8), 480, 29));
+ok((await net(B8)).net_paye === 480, "net prévu inconnu : la sortie validée est notée telle quelle");
+const B9 = await service("Commission essai", 600);
+const rB9 = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'commission', $4, 90, 'personne', 'valide') returning id", [Z, SECRET, await mouvement(-90, 30), await netId(B9)])).id;
+ok((await net(B9)).net_paye === null && rB9, "un rapprochement de commission sur la même ligne n'écrit pas le net payé");
+
+// 8. Droits et journal : la personne qui valide dans Banque n'a pas besoin du droit sur les nets, et le journal garde la trace.
+const jB = await un("select count(*)::int n from journal where table_name = 'reservations_nets' and cible = $1", [B1]);
+ok(jB.n >= 3, "le journal des nets garde chaque écriture venue de la Banque");
+ok((await un("select has_function_privilege('authenticated', 'nets_noter_rapprochement(uuid, uuid, uuid, numeric)', 'execute') a, has_function_privilege('anon', 'nets_retirer_rapprochement(uuid, uuid)', 'execute') b")).a === false, "les fonctions du suivi sont fermées aux connectés : seul le déclencheur les appelle");
+
+// 9. Reprise : une sortie validée AVANT la migration est notée quand la migration passe (rejouée ici), sans doubler ce qui l'est déjà.
+const B10 = await service("Reprise essai", 900);
+await db.exec("alter table banque_rapprochements disable trigger suivre_net");
+await valider(await proposer(await netId(B10), 900, 31));
+await db.exec("alter table banque_rapprochements enable trigger suivre_net");
+ok((await net(B10)).net_paye === null, "sans le déclencheur (avant la migration) : sortie validée, net payé vide, comme en production");
+const totalAvant = (await un("select coalesce(sum(net_paye), 0)::float8 s from reservations_nets where reservation_id <> $1", [B10])).s;
+await db.exec(lire(NOTRE));
+ok((await net(B10)).net_paye === 900 && (await net(B10)).paye_moyen === "banque", "la reprise de la migration note les 900");
+ok((await un("select coalesce(sum(net_paye), 0)::float8 s from reservations_nets where reservation_id <> $1", [B10])).s === totalAvant, "et ne change aucun autre net : rien de doublé parmi ceux déjà notés ou reliés");
+await db.exec(lire(NOTRE));
+ok((await fiche(B10)).vers.length === 1, "migration rejouée : toujours un seul versement");
 
 // ---- Module Banque retiré sans le retour de la 236 : les gardes se taisent, les nets s'écrivent toujours ------------------------------------
 await db.exec("begin; alter table banque_rapprochements rename to banque_rapprochements_absente;");
