@@ -408,6 +408,8 @@
   ],
   "net_catalogue_ligne(text,text,boolean)": [],
   "net_reservation_calcule(reservations)": [],
+  "nets_garde_rapprochement()": [],
+  "nets_garde_suppression()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
   "noter_essai(text)": [
    "service_role"
