@@ -285,6 +285,22 @@ export function objetsRetires(sql) {
   for (const x of objetsCrees(sql)) o.delete(x);
   return o;
 }
+// Les preuves écrites à la main des migrations muettes (docs/gestion/preuves-migrations.json), dans `fichiers` sous leur nom.
+export const PREUVES = "preuves-migrations.json";
+const lirePreuves = (fichiers) => (fichiers[PREUVES] ? JSON.parse(fichiers[PREUVES]).preuves : {});
+// Une preuve en SQL de lecture : le texte attendu est dans l'objet que la migration a changé.
+export function sqlPreuve(p) {
+  const dans = (texte) => `position(${texteSql(p.contient)} in ${texte}) > 0`;
+  if (p.fonction) return `exists (select 1 from pg_proc x where x.pronamespace = 'public'::regnamespace and x.proname = ${texteSql(p.fonction)} and ${dans("x.prosrc")})`;
+  if (p.commentaire) return `exists (select 1 from pg_proc x where x.pronamespace = 'public'::regnamespace and x.proname = ${texteSql(p.commentaire)} and ${dans("coalesce(obj_description(x.oid, 'pg_proc'), '')")})`;
+  if (p.politique) return `exists (select 1 from pg_policies x where x.schemaname in ('public', 'storage') and x.tablename || '.' || x.policyname = ${texteSql(p.politique)} and ${dans("coalesce(x.qual, '') || coalesce(x.with_check, '')")})`;
+  if (p.contrainte) return `exists (select 1 from pg_constraint x join pg_class c on c.oid = x.conrelid where c.relnamespace = 'public'::regnamespace and c.relname || '.' || x.conname = ${texteSql(p.contrainte)} and ${dans("pg_get_constraintdef(x.oid)")})`;
+  if (p.panier) return `exists (select 1 from storage.buckets x where x.id = ${texteSql(p.panier)} and ${dans("to_jsonb(x)::text")})`;
+  if (p.publication) return `exists (select 1 from pg_publication_tables x where x.schemaname = 'public' and x.tablename = ${texteSql(p.publication)})`;
+  throw new Error(`preuve illisible : ${JSON.stringify(p)}`);
+}
+
+// Ce qui prouve une migration : ses objets, sinon sa preuve écrite (« preuve:21 »), sinon rien.
 // `passees` : les migrations jouées ou déclarées. Ce que l'une d'elles, plus récente, a retiré n'est plus attendu (la 256 retire un déclencheur de la 244).
 export function objetsAttendus(migration, fichiers, passees) {
   // Les migrations 2 à 16 sont fondues dans schema.sql, qui les a remaniées : c'est lui que la base doit porter.
@@ -297,7 +313,8 @@ export function objetsAttendus(migration, fichiers, passees) {
   }
   // Une table retirée emporte ses colonnes, ses déclencheurs et ses politiques.
   const tables = [...retires].filter((x) => x.startsWith("relation:")).map((x) => x.slice(9));
-  return propres().filter((x) => !retires.has(x) && !tables.some((t) => x.slice(x.indexOf(":") + 1).startsWith(`${t}.`)));
+  const objets = propres().filter((x) => !retires.has(x) && !tables.some((t) => x.slice(x.indexOf(":") + 1).startsWith(`${t}.`)));
+  return !objets.length && lirePreuves(fichiers)[migration.numero] ? [`preuve:${migration.numero}`] : objets;
 }
 export function objetsPropres(migration, fichiers) {
   const avant = new Set(objetsCrees(fichiers["schema.sql"] || ""));
@@ -308,7 +325,7 @@ export function objetsPropres(migration, fichiers) {
   return [...objetsCrees(migration.contenu)].filter((x) => !avant.has(x)).sort();
 }
 // Lecture seule. Les noms viennent de \w+ : aucun guillemet possible.
-export const requeteObjets = (objets) =>
+const requeteNoms = (objets) =>
   `select objet, case genre
     when 'relation' then to_regclass(quote_ident(sch) || '.' || quote_ident(tab)) is not null
     when 'fonction' then exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = sch and p.proname = tab)
@@ -316,7 +333,12 @@ export const requeteObjets = (objets) =>
     when 'politique' then exists (select 1 from pg_policies p where p.schemaname = sch and p.tablename = tab and p.policyname = fin)
     else exists (select 1 from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = sch and c.relname = tab and a.attname = fin and not a.attisdropped)
   end as present from (select objet, split_part(objet, ':', 1) as genre, split_part(split_part(objet, ':', 2), '.', 1) as sch, split_part(split_part(objet, ':', 2), '.', 2) as tab, split_part(split_part(objet, ':', 2), '.', 3) as fin
-    from unnest(array[${objets.map((x) => `'${x}'`).join(", ")}]::text[]) as objet) x;`;
+    from unnest(array[${objets.map((x) => `'${x}'`).join(", ")}]::text[]) as objet) x`;
+export function requeteObjets(objets, fichiers = {}) {
+  const preuves = lirePreuves(fichiers);
+  const noms = objets.filter((x) => !x.startsWith("preuve:"));
+  return `${[...(noms.length ? [requeteNoms(noms)] : []), ...objets.filter((x) => x.startsWith("preuve:")).map((x) => `select ${texteSql(x)} as objet, ${sqlPreuve(preuves[x.slice(7)])} as present`)].join("\nunion all\n")};`;
+}
 
 // ---- Fonctions ------------------------------------------------------------------------------------------------------------------------
 // Celles dont un fichier embarqué a changé depuis LEUR dernier déploiement noté, pas depuis la dernière mise en ligne : une fonction oubliée
@@ -388,9 +410,9 @@ export async function lireRegistre(lireSql) {
   if (!pret[0].pret) throw Object.assign(new Error(SANS_REGISTRE), { sansRegistre: true });
   return lireSql(SQL.registre);
 }
-async function presents(lireSql, objets) {
+async function presents(lireSql, objets, fichiers) {
   if (!objets.length) return { oui: [], non: [] };
-  const m = new Map((await lireSql(requeteObjets(objets))).map((l) => [l.objet, l.present === true]));
+  const m = new Map((await lireSql(requeteObjets(objets, fichiers))).map((l) => [l.objet, l.present === true]));
   for (const o of objets) if (!m.has(o)) throw new Error(`lecture du catalogue incomplète : ${o}`);
   return { oui: objets.filter((o) => m.get(o)), non: objets.filter((o) => !m.get(o)) };
 }
@@ -455,13 +477,13 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
   // La base confirme ce que le plan suppose, avant toute écriture.
   dire("Lecture du catalogue (lecture seule)");
   const passees = new Set([...migrations.jouees, ...migrations.dejaJouees.map((m) => m.numero)]);
-  let amorcage = "";
-  if (migrations.aSemer.length) amorcage = await confirmerGel({ migrations, fichiers, passees, lireSql, exiger, dire });
+  const affirmees = new Set();
+  if (migrations.aSemer.length) for (const n of await confirmerGel({ migrations, fichiers, passees, lireSql, exiger, dire })) affirmees.add(n);
   for (const [liste, quoi] of [[migrations.gelAConfirmer, "gelée par ce commit"], [migrations.dejaJouees, "déclarée jouée"]]) {
     for (const m of liste) {
-      const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
+      const p = await presents(lireSql, objetsAttendus(m, fichiers, passees), fichiers);
       if (p.non.length) throw new Error(`migration ${m.numero} ${quoi}, mais absents de la base : ${p.non.join(", ")}`);
-      if (!p.oui.length) await exiger(`La ${m.numero} est ${quoi} et ne crée aucun objet neuf : la base ne peut pas dire si elle est passée. L'avez-vous vérifié ?`, `jouee ${m.numero}`);
+      if (!p.oui.length) await affirmer(m, fichiers, exiger), affirmees.add(m.numero);
     }
   }
   // Préproduction en montage : elle est vide, vérifiée telle, et ses migrations passent toutes par ici.
@@ -471,15 +493,15 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
     if (la.length > 1) throw new Error(`${REGISTRE_VIDE}\nDéjà dans la base d'après leurs objets : --deja-jouee ${ecrireNumeros(la)}@commit`);
   }
   for (const m of monter ? [] : migrations.attente) {
-    const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
+    const p = await presents(lireSql, objetsAttendus(m, fichiers, passees), fichiers);
     if (p.oui.length && !p.non.length) throw new Error(`migration ${m.numero} : tous ses objets sont déjà dans la base. Si elle a été jouée à la main : --deja-jouee ${m.numero}`);
     if (p.oui.length) throw new Error(`migration ${m.numero} : en partie dans la base (présents : ${p.oui.join(", ")} ; absents : ${p.non.join(", ")}). À éclaircir avant de la jouer`);
-    if (!p.non.length && !migrations.rejouees.has(m.numero)) await exiger(`La ${m.numero} ne crée aucun objet neuf : la base ne peut pas dire si elle a déjà été jouée à la main. Êtes-vous sûr qu'elle ne l'a jamais été ?`, `jamais jouee ${m.numero}`);
+    if (!p.non.length && !migrations.rejouees.has(m.numero)) await exiger(`La ${m.numero} ne crée aucun objet neuf : la base ne peut pas dire si elle a déjà été jouée à la main. Êtes-vous sûr qu'elle ne l'a jamais été ?`, `jamais jouee ${m.nom}`);
   }
 
   await exiger(`Mise en ligne de ${commit.slice(0, 8)} vers la ${cible}.`, `${cible} ${commit.slice(0, 8)}`);
   const jeton = outils.jeton();
-  const geste = `migrations ${migrations.attente.map((m) => m.numero).join(",") || "aucune"}, déclarées ${migrations.dejaJouees.map((m) => m.numero).join(",") || "aucune"}, fonctions ${fonctions.aDeployer.map((x) => x.fonction).join(",") || "aucune"}${amorcage}`;
+  const geste = `migrations ${migrations.attente.map((m) => m.numero).join(",") || "aucune"}, déclarées ${migrations.dejaJouees.map((m) => m.numero).join(",") || "aucune"}, fonctions ${fonctions.aDeployer.map((x) => x.fonction).join(",") || "aucune"}${affirmees.size ? `, affirmées sans preuve ${ecrireNumeros(affirmees)}` : ""}`;
   const accord = await outils.accorder({ commit, jeton, geste });
   return sousVerrou({ commit, jeton, geste, accord, outils }, async () => {
     // Une autre session a pu passer pendant la lecture ou la confirmation.
@@ -499,9 +521,11 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
     };
     const jouees = [...migrations.aGeler];
     const figer = () => production && jouees.length && ecrireGel(jouees);
-    if (migrations.aSemer.length) await outils.ecrireSql(SQL.semer({ migrations: migrations.aSemer, commit, qui: outils.qui, jeton }));
+    for (const [origine, liste] of [["gel", migrations.aSemer.filter((m) => !affirmees.has(m.numero))], ["affirmee", migrations.aSemer.filter((m) => affirmees.has(m.numero))]]) {
+      if (liste.length) await outils.ecrireSql(SQL.semer({ migrations: liste, commit, qui: outils.qui, jeton, origine }));
+    }
     for (const m of [...migrations.gelAConfirmer, ...migrations.dejaJouees]) {
-      await outils.ecrireSql(`begin;\n${SQL.inscrire({ jeton, m, commit, qui: outils.qui, origine: "main" })}\ncommit;`);
+      await outils.ecrireSql(`begin;\n${SQL.inscrire({ jeton, m, commit, qui: outils.qui, origine: affirmees.has(m.numero) ? "affirmee" : "main" })}\ncommit;`);
       jouees.push(m);
     }
     figer();
@@ -532,7 +556,7 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
         throw Object.assign(new Error(`${quoi} Elle n'est pas au registre${caches > 0 ? ", et je ne peux pas voir si elle tourne encore (droit de lecture sur pg_stat_activity)" : " et ne tourne plus"}. Lisez l'erreur, corrigez, relancez : si elle finissait entre-temps, le registre refuserait un second passage`), { garderVerrou });
       }
       if (ligne.empreinte !== empreinte(m.contenu)) throw new Error(`migration ${m.numero} : le registre porte une autre version de ce fichier`);
-      const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
+      const p = await presents(lireSql, objetsAttendus(m, fichiers, passees), fichiers);
       jouees.push(m);
       figer();
       if (p.non.length) throw new Error(`migration ${m.numero} : passée, mais absents de la base : ${p.non.join(", ")}. Elle est au registre et gelée, à éclaircir`);
@@ -564,27 +588,30 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
 
 // Premier passage sur une base (R444-22) : chaque migration gelée par master est cherchée dans la base avant d'entrer au registre. Un objet absent arrête
 // tout. Celles qui n'ont laissé aucun objet qu'elles seules créent sont montrées et confirmées d'une phrase.
+const affirmer = (m, fichiers, exiger) => {
+  const raison = fichiers[PREUVES] && (JSON.parse(fichiers[PREUVES]).sans_preuve || {})[m.numero];
+  return exiger(`${m.nom}${raison ? ` : ${raison}` : ""}.\nLa base ne peut pas dire si elle est passée. Jamais jouée, elle ne le serait plus. L'avez-vous vérifié pour CETTE migration ?`, `passee ${m.nom}`);
+};
 async function confirmerGel({ migrations, fichiers, passees, lireSql, exiger, dire }) {
   const objets = new Map(migrations.aSemer.map((m) => [m, migrations.retiresDepuis.has(m.numero) ? [] : objetsAttendus(m, fichiers, passees)]));
-  const { non } = await presents(lireSql, [...new Set([...objets.values()].flat())]);
+  const { non } = await presents(lireSql, [...new Set([...objets.values()].flat())], fichiers);
   const manque = new Set(non);
   const fautes = [...objets].map(([m, o]) => [m, o.filter((x) => manque.has(x))]).filter(([, o]) => o.length);
   if (fautes.length) throw new Error(`gelée(s) par master, mais pas entièrement dans la base :\n${fautes.map(([m, o]) => `  ${m.numero} : absents ${o.slice(0, 6).join(", ")}${o.length > 6 ? "…" : ""}`).join("\n")}\nJamais jouée : --rejouer N. Si ces objets ont été retirés exprès depuis, à la main : --retires-depuis N, après vérification`);
   const muettes = [...objets].filter(([, o]) => !o.length).map(([m]) => m.numero);
   dire(`Premier passage : ${objets.size} migrations gelées par master, ${objets.size - muettes.length} retrouvées dans la base`);
-  if (!muettes.length) return "";
-  // La phrase porte l'empreinte de la liste exacte : une autre liste de même longueur demande une autre phrase (R444-37). La liste entre dans le geste du
-  // passage, donc dans la base et dans l'accord signé.
-  const texte = migrations.aSemer.filter((m) => muettes.includes(m.numero)).map((m) => `  ${m.nom}`).join("\n");
-  await exiger(`La base ne peut PAS prouver ces ${muettes.length} migrations gelées : elles n'ont rien laissé qu'elles seules créent.\n${texte}\nUne seule jamais jouée serait tenue pour passée. Les avez-vous vérifiées une par une ?`, `gel verifie ${muettes.length} ${empreinte(texte).slice(0, 8)}`);
-  return `, sans preuve en base ${ecrireNumeros(muettes)}`;
+  if (!muettes.length) return [];
+  // Une par une, par son nom (R444-37) : le registre garde « affirmee », l'empreinte du fichier, la personne et l'instant.
+  dire(`La base ne peut PAS prouver ${muettes.length} migration(s) gelée(s). Chacune se vérifie puis s'affirme séparément.`);
+  for (const n of muettes) await affirmer(migrations.aSemer.find((m) => m.numero === n), fichiers, exiger);
+  return muettes;
 }
 
 // Ce que la base dit des migrations en attente : « dans la base », « en partie », « absente », « sans preuve » (aucun objet neuf).
 export async function etatEnBase(migrations, fichiers, lireSql) {
   const passees = new Set([...migrations.jouees, ...migrations.dejaJouees.map((m) => m.numero), ...migrations.attente.map((m) => m.numero)]);
   const objets = new Map(migrations.attente.map((m) => [m.numero, objetsAttendus(m, fichiers, passees)]));
-  const manque = new Set((await presents(lireSql, [...new Set([...objets.values()].flat())])).non);
+  const manque = new Set((await presents(lireSql, [...new Set([...objets.values()].flat())], fichiers)).non);
   return new Map([...objets].map(([n, o]) => [n, !o.length ? "sans preuve" : o.every((x) => !manque.has(x)) ? "dans la base" : o.some((x) => !manque.has(x)) ? "en partie" : "absente"]));
 }
 export const REGISTRE_VIDE = `Le registre de cette base est vide : c'est sa première mise en ligne par cette commande, ou une base RESTAURÉE (les sauvegardes ne l'emportent pas).
@@ -592,7 +619,7 @@ Rien ne part sans --amorcer. Avec elle, chaque migration gelée est cherchée da
 
 // Un retour joué à la main : la base confirme que les objets ont disparu, le registre le dit, et la migration redevient « en attente ».
 export async function noterAnnulation({ m, fichiers, cible, commit }, outils) {
-  const p = await presents(outils.lireSql, objetsPropres(m, fichiers));
+  const p = await presents(outils.lireSql, objetsAttendus(m, fichiers, new Set()), fichiers);
   if (p.oui.length) throw new Error(`migration ${m.numero} : encore dans la base (${p.oui.join(", ")}). Jouez d'abord ${m.nom.replace(/^migration/, "retour")}`);
   const doute = p.non.length ? "" : " Elle ne crée aucun objet neuf : la base ne peut pas le confirmer.";
   if ((await outils.confirmer(`Le retour de la ${m.numero} a été joué sur la ${cible}.${doute}`, `annulee ${m.numero}`)) !== true) throw new Error(arretDemande);

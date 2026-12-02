@@ -46,7 +46,7 @@ export function fausseBase({ pret = true } = {}) {
         return i < 0 ? [] : [{ sauvegarde: passages[i].sauvegarde }];
       }
       if (q.includes("pg_stat_activity")) return [base.enCours];
-      return [...q.matchAll(/'((?:relation|fonction|colonne|politique|declencheur):[\w.]+)'/g)].map((m) => ({ objet: m[1], present: objets.has(m[1]) }));
+      return [...q.matchAll(/'((?:relation|fonction|colonne|politique|declencheur|preuve):[\w.]+)'/g)].map((m) => ({ objet: m[1], present: objets.has(m[1]) }));
     },
     async ecrire(q) {
       let m = q.match(/^insert into mise_en_ligne\.verrou .* values \('([^']+)', '([^']+)', '([^']+)'\)/);
@@ -59,7 +59,7 @@ export function fausseBase({ pret = true } = {}) {
       m = q.match(/^update mise_en_ligne\.passages set (sauvegarde = '([^']+)'|fini_le = now\(\)) where jeton = '([^']+)'/);
       if (m) return void Object.assign(passages.find((p) => p.jeton === m[3]), m[2] ? { sauvegarde: m[2] } : { fini: true });
       if (q.startsWith("insert into mise_en_ligne.registre")) {
-        for (const x of q.matchAll(/\((\d+), '([^']+)', '([^']+)', '([^']+)', '([^']+)', '(gel|montage)', (?:null|'([^']+)')\)/g)) if (!registre.has(Number(x[1]))) registre.set(Number(x[1]), { numero: Number(x[1]), nom: x[2], empreinte: x[3], commit: x[4], qui: x[5], origine: x[6], jeton: x[7] || null, annulee: false });
+        for (const x of q.matchAll(/\((\d+), '([^']+)', '([^']+)', '([^']+)', '([^']+)', '(gel|montage|affirmee)', (?:null|'([^']+)')\)/g)) if (!registre.has(Number(x[1]))) registre.set(Number(x[1]), { numero: Number(x[1]), nom: x[2], empreinte: x[3], commit: x[4], qui: x[5], origine: x[6], jeton: x[7] || null, annulee: false });
         return;
       }
       m = q.match(/where jeton = '([^']+)'[\s\S]*values \((\d+), '([^']+)', '([^']+)', '([^']+)', '([^']+)', '([^']+)', '[^']+', (null|now\(\))\)/);
@@ -237,20 +237,28 @@ export const SCENARIOS = [
     const muette = (f) => { f["migration-19-m.sql"] = sql("update public.clients set id = id;"); f["retour-19-m.sql"] = "x"; };
     const gelMaster = (f) => { const g = gelDe(f); g.numeros.unshift(19); for (const n of ["migration-19-m.sql", "retour-19-m.sql"]) g.empreintes[n] = empreinte(f[n]); return g; };
     const changer = (f, gel) => { muette(f); Object.assign(gel, gelMaster(f)); };
-    const b = bac(await nouvelle(), { changer, gelMaster, });
-    const phrase = (liste) => `gel verifie ${liste.length} ${empreinte(liste.map((n) => `  ${n}`).join("\n")).slice(0, 8)}`;
-    const [une, deux] = [phrase(["migration-19-m.sql"]), phrase(["migration-19-m.sql", "migration-20-a.sql"])];
-    b.o.non = une;
+    const b = bac(await nouvelle(), { changer, gelMaster, non: "passee migration-19-m.sql" });
     await assert.rejects(b.lancer(), /arrêté à votre demande/);
-    assert.deepEqual(b.gestes, [`? ${une}`]);
-    // R444-37 : la phrase suit la liste, pas seulement son nombre.
-    assert.notEqual(une, phrase(["migration-20-a.sql"]));
+    assert.deepEqual(b.gestes, ["? passee migration-19-m.sql"]);
+    // Deux muettes : deux phrases, chacune nomme son fichier (R444-37).
     b.retiresDepuis.add(20);
-    b.reussir().o.non = "production aaaaaaaa";
-    await assert.rejects(b.lancer());
-    assert.equal(b.gestes[0], `? ${deux}`, "la 20 rejoint celles qu'une phrase confirme");
     await b.reussir().lancer();
-    assert.match((await b.base.lire(SQL.passages)).at(-1).geste, /, sans preuve en base 19-20$/, "la liste reste dans la base");
+    assert.deepEqual(b.gestes.slice(0, 3), ["? passee migration-19-m.sql", "? passee migration-20-a.sql", "? production aaaaaaaa"]);
+    assert.match((await b.base.lire(SQL.passages)).at(-1).geste, /, affirmées sans preuve 19-20$/);
+    const r = (await b.base.lire(SQL.registre)).find((x) => Number(x.numero) === 19);
+    assert.deepEqual([r.origine, r.empreinte, r.qui], ["affirmee", empreinte(sql("update public.clients set id = id;")), "essai"]);
+  }],
+  ["une muette qui a sa preuve écrite est lue en base : vraie, elle entre sans phrase ; fausse, elle arrête tout", async (nouvelle) => {
+    const preuves = JSON.stringify({ preuves: { 19: { fonction: "preuve_19", contient: "texte de la 19" } }, sans_preuve: {} });
+    const gelMaster = (f) => { const g = gelDe(f); g.numeros.unshift(19); for (const n of ["migration-19-m.sql", "retour-19-m.sql"]) g.empreintes[n] = empreinte(f[n]); return g; };
+    const changer = (f, gel) => { f["migration-19-m.sql"] = sql("update public.clients set id = id;"); f["retour-19-m.sql"] = "x"; f["preuves-migrations.json"] = preuves; Object.assign(gel, gelMaster(f)); };
+    const base = await nouvelle();
+    await assert.rejects(bac(base, { changer, gelMaster }).lancer(), /19 : absents preuve:19/);
+    await base.poser(["create function public.preuve_19() returns int language sql as $$ select 1 /* texte de la 19 */ $$;", "preuve:19"]);
+    const b = bac(base, { changer, gelMaster });
+    await b.lancer();
+    assert.equal(b.gestes[0], "? production aaaaaaaa", "rien à affirmer");
+    assert.equal((await base.lire(SQL.registre)).find((x) => Number(x.numero) === 19).origine, "gel");
   }],
   ["R444-33 : registre vide, la production refuse de partir tant qu'on ne dit pas --amorcer, même si tout est en ordre", async (nouvelle) => {
     const base = await nouvelle();
@@ -345,9 +353,9 @@ export const SCENARIOS = [
   }],
   ["R444-06 : une migration sans objet neuf exige « jamais jouee »", async (nouvelle) => {
     const changer = (f) => { f["migration-23-d.sql"] = sql("create or replace function public.c() returns int language sql as $$ select 2 $$;"); f["retour-23-d.sql"] = "x"; };
-    const b = bac(await nouvelle(), { changer, non: "jamais jouee 23" });
+    const b = bac(await nouvelle(), { changer, non: "jamais jouee migration-23-d.sql" });
     await assert.rejects(b.lancer(), /arrêté à votre demande/);
-    assert.deepEqual(b.gestes, ["? jamais jouee 23"]);
+    assert.deepEqual(b.gestes, ["? jamais jouee migration-23-d.sql"]);
     assert.deepEqual((await b.reussir().lancer()).migrations, [21, 22, 23]);
   }],
   ["R444-04 : une migration gelée par ce commit et inconnue de master doit être en base", async (nouvelle) => {

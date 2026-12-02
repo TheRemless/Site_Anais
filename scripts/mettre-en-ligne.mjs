@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { fonctions } from "./deployer-gestion-dependances.mjs";
 import { aRedeployer } from "./fonctions-a-redeployer.mjs";
 import { lignesDeLaReponse } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
-import { REGISTRE, SANS_REGISTRE, SQL, accordValable, REGISTRE_VIDE, derouler, empreinte, etatEnBase, gelDepuisRegistre, geler, lireDejaJouees, lireJournal, lireNumeros, lireRegistre, messageAccord, noter, noterAnnulation, planFonctions, planMigrations, sansAccord } from "./mise-en-ligne-lib.mjs";
+import { PREUVES, REGISTRE, SANS_REGISTRE, SQL, accordValable, REGISTRE_VIDE, derouler, empreinte, etatEnBase, gelDepuisRegistre, geler, lireDejaJouees, lireJournal, lireNumeros, lireRegistre, messageAccord, noter, noterAnnulation, planFonctions, planMigrations, sansAccord } from "./mise-en-ligne-lib.mjs";
 
 const GEL = "tests/migrations-appliquees.json";
 const REGLAGES = "docs/gestion/mise-en-ligne-reglages.json";
@@ -118,7 +118,7 @@ export async function principal({ programme = installe } = {}) {
     fs.mkdirSync(source);
     execFileSync("tar", ["-x", "-C", source], { input: execFileSync("git", ["archive", commit, "docs/gestion", "supabase"], { maxBuffer: 1 << 29 }) });
     const sql = path.join(source, "docs/gestion");
-    const fichiers = Object.fromEntries(fs.readdirSync(sql).filter((n) => n === "schema.sql" || /^(migration|retour)-.*\.sql$/.test(n)).map((n) => [n, fs.readFileSync(path.join(sql, n), "utf8")]));
+    const fichiers = Object.fromEntries(fs.readdirSync(sql).filter((n) => n === "schema.sql" || n === PREUVES || /^(migration|retour)-.*\.sql$/.test(n)).map((n) => [n, fs.readFileSync(path.join(sql, n), "utf8")]));
     const lireGel = (ou, facultatif = false) => {
       try { return JSON.parse(git("show", `${ou}:${GEL}`)); }
       catch { return facultatif ? null : arreter(`${GEL} est illisible dans ${ou.slice(0, 13)} (marqueurs de conflit ?). --geler le refait depuis la base`); }
@@ -182,7 +182,7 @@ export async function principal({ programme = installe } = {}) {
         return accord;
       },
       verifierSauvegarde: async (nom) => {
-        const r = spawnSync(process.execPath, [path.join(sql, "sauvegarde/sauvegarder.mjs"), "--verifier", nom], { encoding: "utf8", timeout: 300_000, env: { ...process.env, GESTION_PROJET: ref } });
+        const r = spawnSync(process.execPath, [path.join(sql, "sauvegarde/sauvegarder.mjs"), "--verifier", nom], { encoding: "utf8", timeout: 300_000, env: { ...process.env, GESTION_PROJET: ref, SUPABASE_BIN: programme("supabase") } });
         try { return r.status === 0 && JSON.parse(r.stdout).projet === ref; }
         catch { return false; }
       },
@@ -279,6 +279,8 @@ Elle ne dépend d'aucune autre et se rejoue sans effet. Relancez ensuite : la co
     const etats = registre ? await etatEnBase(migrations, fichiers, outils.lireSql) : new Map();
     for (const m of migrations.attente) dire(`  ${m.nom}${{ "dans la base": "  DÉJÀ DANS LA BASE d'après ses objets : --deja-jouee ?", "en partie": "  en partie dans la base, à éclaircir", "sans preuve": "  aucun objet neuf, la base ne peut pas dire" }[etats.get(m.numero)] || ""}`);
     for (const m of migrations.dejaJouees) dire(`  ${m.nom} (déclarée déjà jouée, à confirmer par la base)`);
+    const affirmees = (registre || []).filter((r) => r.origine === "affirmee");
+    if (affirmees.length) dire(`Affirmées sans preuve en base : ${affirmees.map((r) => `${r.numero} par ${r.qui}`).join(", ")}`);
     if (migrations.annulees.length) dire(`Annulées, ignorées (--rejouer pour les jouer) : ${migrations.annulees.join(", ")}`);
     if (migrations.aGeler.length) dire(`Au registre de la base, à geler : ${migrations.aGeler.map((m) => m.numero).join(", ")}`);
     dire(`Fonctions à déployer : ${planF.aDeployer.length || "aucune"}`);

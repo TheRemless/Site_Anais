@@ -18,7 +18,7 @@ create table if not exists mise_en_ligne.registre (
   empreinte text not null check (empreinte ~ '^[0-9a-f]{64}$'),
   commit text not null check (commit ~ '^[0-9a-f]{40}$'),
   qui text not null,
-  origine text not null default 'commande' check (origine in ('commande', 'main', 'gel', 'montage')),
+  origine text not null default 'commande' check (origine in ('commande', 'main', 'gel', 'montage', 'affirmee')),
   jeton uuid,
   le timestamptz not null default now(),
   annulee_le timestamptz

@@ -16,7 +16,7 @@ cd ~/gestion-mise-en-ligne && npm ci && node scripts/mettre-en-ligne.mjs identif
 
 | Ordre | Étape | Ce qui se tape avant |
 |---|---|---|
-| 1 | CI du commit, puis lecture du catalogue : la base confirme ce que le plan suppose | `jamais jouee 241` pour une migration qui ne crée aucun objet neuf |
+| 1 | CI du commit, puis lecture du catalogue : la base confirme ce que le plan suppose | `jamais jouee migration-258-….sql` pour une migration sans objet neuf ni preuve écrite |
 | 2 | Verrou dans la base, plan relu, sauvegarde `gestion-avant-<date>-<commit>.gsb` à part (production seulement) | `production 1234abcd`, et l'empreinte digitale du propriétaire si l'accord est allumé |
 | 3 | Chaque migration avec son inscription au registre, dans la même transaction, puis ses objets neufs cherchés dans la base et son gel | `migration 243`, une fois par migration |
 | 4 | Les fonctions changées depuis leur dernier déploiement noté, une par une, depuis le commit et non depuis le dossier | `fonctions 8` |
@@ -60,9 +60,18 @@ Mac ou clé perdus, ou une empreinte ajoutée ou retirée sur le Mac : la clé n
 node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231@1234abcd,240-242@5678abcd --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --amorcer --jouer
 ```
 
-3. **La base est lue pour chaque migration gelée par le dépôt**, une seule fois. Un objet absent arrête tout. Celles qui n'ont rien laissé qu'elles seules créent sont nommées une par une et se confirment d'une phrase qui porte l'empreinte de cette liste, `gel verifie 22 1a2b3c4d`. La liste reste dans la base avec le passage. Vérifier chacune : une seule jamais jouée serait tenue pour passée. Une base qui a reçu toutes les migrations du dépôt passe ce contrôle, la CI le rejoue. Sur la vraie production, un objet retiré à la main depuis se dit par `--retires-depuis 44`, après vérification.
+3. **La base est lue pour chaque migration gelée par le dépôt**, une seule fois. Un objet absent arrête tout. Celles qui n'ont créé aucun objet à elles se lisent par leur **preuve écrite** (tableau plus bas). Restent la 158, la 190 et la 214, qui n'ont repris que des données : chacune demande sa phrase avec son fichier, par exemple `passee migration-158-reprise-consignes.sql`. La vérifier avant de taper : jamais jouée, elle serait tenue pour passée. Le registre garde l'empreinte du fichier, la personne et l'instant, avec l'origine « affirmee ». Une base qui a reçu toutes les migrations du dépôt passe ce contrôle, la CI le rejoue. Sur la vraie production, un objet retiré à la main depuis se dit par `--retires-depuis 44`, après vérification.
 
 Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). Aucune sauvegarde ne l'emporte, exprès : une restauration échouerait si la base recréée n'avait pas la 257. **Après une restauration**, jouer la 257 puis `--lire`. La commande voit le registre vide, **refuse de partir sans `--amorcer`** et marque celles des migrations en attente qui sont déjà dans la base. Elles se déclarent par `--deja-jouee`, les gelées sont cherchées dans la base une par une. Ce qui est perdu : l'historique des passages et les annulations, à redire par `--annulee`.
+
+Une migration qui ne fait que remplacer une fonction ou élargir une contrainte ne laisse aucun objet neuf. `docs/gestion/preuves-migrations.json` dit le texte qu'elle seule laisse en base. La CI vérifie sur Postgres que cette preuve est fausse avant la migration, vraie après et encore vraie à la dernière.
+
+| Migrations sans objet à elles | Nombre | Comment la base répond |
+|---|---|---|
+| Gelées, avec preuve écrite | 19 | Le texte d'une fonction, d'une contrainte, d'une politique, d'un commentaire, un réglage de dossier de fichiers ou une publication |
+| En attente, avec preuve écrite (240 et 241) | 2 | De même |
+| Gelées, reprise de données seule (158, 190, 214) | 3 | Elle ne peut pas : une phrase chacune |
+| Futures, jouées par la commande | | Leur ligne au registre, écrite dans la même transaction. Un test refuse une migration muette absente du fichier des preuves |
 
 | Table | Contenu |
 |---|---|
@@ -102,7 +111,21 @@ Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun
 | Pas passé par la préproduction | `--cible preproduction` d'abord, ou `--sans-preproduction "motif"`, noté au journal. Le reste ne change pas |
 | Ligne hors format dans `~/.gestion/deploiements.tsv` | La corriger à la main : rien n'est lu ni ajouté tant qu'elle est là |
 
-Limites : une migration qui ne fait que remplacer des fonctions existantes ne laisse aucun objet neuf, seule la personne peut dire si elle était déjà passée à la main avant le registre. Le journal des fonctions est celui de ce Mac. Les sauvegardes `gestion-avant-…` ne s'effacent pas seules. Les tâches pg_cron, les secrets et le retour en arrière restent à la main.
+Limites : une migration qui ne reprend que des données ne laisse rien à lire, seule la personne peut dire si elle est passée à la main avant le registre. Le journal des fonctions est celui de ce Mac. Les sauvegardes `gestion-avant-…` ne s'effacent pas seules. Les tâches pg_cron, les secrets et le retour en arrière restent à la main.
+
+## À essayer sur un projet de test avant le premier usage réel
+
+Rien de cette liste n'a été essayé contre un vrai projet Supabase. Les essais passent sur un Postgres en mémoire et une fausse CLI.
+
+1. Une écriture de plusieurs instructions qui échoue au milieu : tout est-il annulé ?
+2. La forme des réponses de `supabase db query` en lecture seule, pour chaque lecture de la commande (registre, verrou, passages, catalogue, requêtes en cours).
+3. Une écriture avec `begin … commit` : code de sortie, forme de l'erreur, délai maximal de cinq minutes.
+4. Les requêtes en cours : le compte de la CLI les voit-il, et le texte coupé à 1 024 octets garde-t-il le jeton ?
+5. `--monter` sur un projet vide, puis `--amorcer` sur une base déjà à jour.
+6. Une vraie sauvegarde `--avant` depuis ce Mac, sa vérification, puis une restauration.
+7. La liste et le déploiement des fonctions : forme de la réponse et statut `ACTIVE`.
+8. Un jeton d'accès limité à la lecture, puis à l'écriture, de la base.
+9. Le schéma `mise_en_ligne` absent des schémas exposés par l'API.
 
 ## Préproduction : ce qu'il faut (rien n'est créé)
 

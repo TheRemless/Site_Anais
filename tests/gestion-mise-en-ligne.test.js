@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { SQL, avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireDejaJouees, lireJournal, lireNumeros, noter, objetsAttendus, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
+import { SQL, avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireDejaJouees, lireJournal, lireNumeros, noter, objetsAttendus, objetsCrees, objetsPropres, planFonctions, planMigrations, sqlPreuve } from "../scripts/mise-en-ligne-lib.mjs";
 import { dateDuNom, retention } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
 import { lancerSauvegarde } from "../docs/gestion/sauvegarde/sauvegarder.mjs";
 import { A, DATE, SCENARIOS, bac, fausseBase, fichiersDe, gelDe, sql } from "./aides-mise-en-ligne.mjs";
@@ -164,6 +164,18 @@ test("registre en conflit : le gel se refait depuis la base, et aucun fichier su
   assert.deepEqual(trouves.stdout.trim().split("\n").filter(Boolean), []);
 });
 
+test("chaque migration muette du dépôt a sa preuve en base, ou sa raison de ne pas en avoir", () => {
+  const d = path.join(RACINE, "docs/gestion");
+  const f = Object.fromEntries(fs.readdirSync(d).filter((n) => n === "schema.sql" || /^(migration|retour)-/.test(n)).map((n) => [n, fs.readFileSync(path.join(d, n), "utf8")]));
+  const { preuves, sans_preuve } = JSON.parse(fs.readFileSync(path.join(d, "preuves-migrations.json"), "utf8"));
+  const numeros = new Map(Object.keys(f).filter((n) => n.startsWith("migration-")).map((n) => [Number(n.split("-")[1]), n]));
+  const muettes = [...numeros].filter(([n, nom]) => n >= 17 && !objetsAttendus({ numero: n, contenu: f[nom] }, f, new Set(numeros.keys())).length).map(([n]) => n).sort((a, b) => a - b);
+  const dites = [...Object.keys(preuves), ...Object.keys(sans_preuve)].map(Number).sort((a, b) => a - b);
+  assert.deepEqual(dites, muettes, "une migration qui ne crée aucun objet à elle entre dans docs/gestion/preuves-migrations.json");
+  for (const p of Object.values(preuves)) assert.match(sqlPreuve(p), /^exists \(select 1/);
+  for (const r of Object.values(sans_preuve)) assert.ok(r.length > 20, "une vraie raison");
+});
+
 test("R444-32 : une seule source, le registre. Le gel ne fait jamais passer une migration pour jouée sans que la base l'ait dit", () => {
   const f = fichiersDe();
   const ligne = (n) => { const nom = Object.keys(f).find((x) => x.startsWith(`migration-${n}-`)); return { numero: n, nom, empreinte: empreinte(f[nom]), commit: A, annulee: false }; };
@@ -261,7 +273,7 @@ test("commande : à blanc par défaut sans rien appeler ni écrire, refus d'une 
   const d = dossier(t);
   const depot = path.join(d, "depot");
   const ecrire = (f, x) => (fs.mkdirSync(path.dirname(path.join(depot, f)), { recursive: true }), fs.writeFileSync(path.join(depot, f), x));
-  for (const f of ["scripts/mettre-en-ligne.mjs", "scripts/mise-en-ligne-lib.mjs", "scripts/fonctions-a-redeployer.mjs", "scripts/deployer-gestion-dependances.mjs", "tests/aides-cliquet-base.js", "docs/gestion/sauvegarde/sauvegarde-lib.mjs", "docs/gestion/mise-en-ligne-reglages.json"]) ecrire(f, fs.readFileSync(path.join(RACINE, f)));
+  for (const f of ["scripts/mettre-en-ligne.mjs", "scripts/mise-en-ligne-lib.mjs", "scripts/fonctions-a-redeployer.mjs", "scripts/deployer-gestion-dependances.mjs", "tests/aides-cliquet-base.js", "docs/gestion/sauvegarde/sauvegarde-lib.mjs", "docs/gestion/mise-en-ligne-reglages.json", "docs/gestion/preuves-migrations.json"]) ecrire(f, fs.readFileSync(path.join(RACINE, f)));
   ecrire("package.json", "{}");
   ecrire("supabase/config.toml", 'project_id = "projetfictif"\n');
   ecrire("supabase/functions/essai/index.ts", "export {};\n");
