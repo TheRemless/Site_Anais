@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-message-nuit.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -31,6 +31,7 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
+const M132 = "migration-132-whatsapp-message-nuit.sql";
 ok(migrations.at(-1) === "migration-132-whatsapp-message-nuit.sql" || migrations.includes("migration-132-whatsapp-message-nuit.sql"), "la migration 132 passe après les autres");
 // Sa migration rejouée à sa place (« se rejoue sans erreur »), jamais après les suivantes, qu'elle déferait (PR 420).
 for (const f of avecRejeu(migrations, "migration-132-whatsapp-message-nuit.sql", "migration-134-whatsapp-nuit-nouveaux.sql")) await db.exec(lire(f));
@@ -78,6 +79,7 @@ const debut = hm(new Date(maintenant - 3 * 3600_000));
 const fin = hm(new Date(maintenant + 3 * 3600_000));
 // Harnais : la plage autour de l'heure actuelle peut être une plage de jour, que la contrainte refuse. Elle est retirée le temps des tests
 // et recréée par le rejeu de la migration (section 5 de la relecture n° 2), qui la vérifie.
+const heuresDef = (await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'whatsapp_reglages_nuit_heures_check'")).d;
 await db.exec("alter table whatsapp_reglages drop constraint whatsapp_reglages_nuit_heures_check");
 await db.query("update whatsapp_reglages set numero = '+66900000000', nuit_debut = $2::time, nuit_fin = $3::time where organisation_id = $1", [ORG, debut, fin]);
 
@@ -166,11 +168,6 @@ const cli = (await un("insert into clients (entite_id, prenom, nom) values ($1, 
 await rien("une conversation reliée à une fiche client ne reçoit rien", "+66811110092", (c) => poser(c, `client_id = '${cli}'`));
 const vieux = await client("+66811110094", { envoye_le: iso(maintenant - 4 * 3600_000) });
 await rien("le nouveau numéro d'un client déjà connu ne reçoit rien", "+66811110095", (c) => poser(c, `meme_client_que = '${vieux.conversation_id}'`));
-await db.exec(lire("retour-134-whatsapp-nuit-nouveaux.sql"));
-await client("+66811110093", { envoye_le: iso(maintenant - 4 * 3600_000) });
-const ancien = await client("+66811110093");
-ok((await reserver(ancien.message_id)).length === 1, "retour de la 134 : l'ancienne règle revient");
-await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
 // Un envoi de Gestion en échec n'est pas une réponse.
 const echecG = await client("+66811110021", { envoye_le: iso(maintenant - 120_000) });
 await db.query("insert into whatsapp_messages (conversation_id, sens, origine, type, texte, envoye_le, statut_envoi, erreur_envoi) values ($1, 'sortant', 'gestion', 'text', 'x', $2, 'echec', 'telnyx_refuse')", [echecG.conversation_id, iso(maintenant - 100_000)]);
@@ -400,13 +397,22 @@ const ligneRt = (await lignes(rt.conversation_id))[0];
 ok(ligneRt && ligneRt.declencheur_id === rt.message_id, "le rattrapage passe la réaction et le message supprimé, et réserve le vrai message du client");
 const ordre = (await db.query("select pg_get_functiondef('whatsapp_reprendre_nuit(uuid)'::regprocedure) d")).rows[0].d;
 ok(/order by d\.recu_le asc/.test(ordre), "les conversations sont prises de la plus ancienne à la plus récente");
-// 5. Contraintes recréées sur une base où une version de travail de la 132 a tourné (contrainte plus faible).
+// 5. Contraintes recréées sur une base où une version de travail de la 132 a tourné (contrainte plus faible) : à sa place, sur une base à part.
 await db.query("update whatsapp_reglages set nuit_debut = '22:00', nuit_fin = '06:00' where organisation_id = $1", [ORG]);
-await db.exec("alter table whatsapp_reglages add constraint whatsapp_reglages_nuit_heures_check check (nuit_debut <> nuit_fin)");
-await db.exec(lire("migration-132-whatsapp-message-nuit.sql"));
-await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
-const def = (await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'whatsapp_reglages_nuit_heures_check'")).d;
-ok(/whatsapp_nuit_plage_valide/.test(def), "la contrainte des heures d'une version de travail est remplacée");
+// La contrainte retirée en tête du contrôle (pour essayer à toute heure) revient telle que les migrations l'ont posée.
+await db.exec(`alter table whatsapp_reglages add constraint whatsapp_reglages_nuit_heures_check ${heuresDef}`);
+{
+  const travail = new PGlite();
+  await travail.exec(harnais);
+  await travail.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+  const { avant, apres: suivantes } = autour(migrations, M132);
+  for (const f of [...avant, M132]) await travail.exec(lire(f));
+  await travail.exec("alter table whatsapp_reglages drop constraint whatsapp_reglages_nuit_heures_check; alter table whatsapp_reglages add constraint whatsapp_reglages_nuit_heures_check check (nuit_debut <> nuit_fin)");
+  for (const f of [M132, ...suivantes]) await travail.exec(lire(f));
+  const def = (await travail.query("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'whatsapp_reglages_nuit_heures_check'")).rows[0].d;
+  ok(/whatsapp_nuit_plage_valide/.test(def), "la contrainte des heures d'une version de travail est remplacée");
+  await travail.close();
+}
 let contrainte = null;
 try { await db.query("update whatsapp_reglages set nuit_debut = '08:00', nuit_fin = '20:00' where organisation_id = $1", [ORG]); } catch (e) { contrainte = e.message; }
 ok(contrainte && /nuit_heures_check/.test(contrainte), "la contrainte refuse aussi une plage de jour écrite directement");
@@ -426,13 +432,23 @@ r = await essaie(u.adminTaxi, "select whatsapp_regler_nuit($1, true, $2, '22:00'
 ok(r.ok, `whatsapp_regler_nuit passe la contrainte : ${r.ok ? "ok" : r.err}`);
 
 // ---- Retour en arrière ------------------------------------------------------------------------------------------------------------
+// Règle des retours (exploitation.md) : ceux des migrations suivantes d'abord, dans l'ordre inverse.
+const M134 = "migration-134-whatsapp-nuit-nouveaux.sql";
+horsEtatFinal("retours de toutes les migrations suivantes, de la 134 puis de la 132", 3);
+for (const f of retoursApres(migrations, M134)) await db.exec(lire(f));
+await db.exec(lire("retour-134-whatsapp-nuit-nouveaux.sql"));
+await db.exec("alter table whatsapp_reglages drop constraint whatsapp_reglages_nuit_heures_check");
+await db.query("update whatsapp_reglages set nuit_active = true, numero = '+66900000000', nuit_debut = $2::time, nuit_fin = $3::time where organisation_id = $1", [ORG, debut, fin]);
+await client("+66811110093", { envoye_le: iso(maintenant - 4 * 3600_000) });
+const ancien = await client("+66811110093");
+ok((await reserver(ancien.message_id)).length === 1, "retour de la 134 : l'ancienne règle revient");
+for (const f of retoursApres(autour(migrations, M134).avant, M132)) await db.exec(lire(f));
 await db.exec(lire("retour-132-whatsapp-message-nuit.sql"));
 const reste = await un("select (select count(*)::int from information_schema.columns where table_name = 'whatsapp_reglages' and column_name like 'nuit_%') c, to_regclass('whatsapp_messages_nuit') t, (select count(*)::int from pg_proc where proname like 'whatsapp_%nuit%') f");
 ok(reste.c === 0 && reste.t === null && reste.f === 0, "le retour en arrière enlève colonnes, table et fonctions");
 await client("+66811110040");
 ok(true, "après le retour, un message se range toujours (aperçu et recalcul d'avant)");
-await db.exec(lire("migration-132-whatsapp-message-nuit.sql"));
-await db.exec(lire("migration-134-whatsapp-nuit-nouveaux.sql"));
+for (const f of [M132, ...autour(migrations, M132).apres]) await db.exec(lire(f));
 ok(true, "la migration repasse après le retour en arrière");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
