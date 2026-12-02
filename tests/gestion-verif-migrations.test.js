@@ -40,7 +40,8 @@ function ecarts(source) {
   const code = source.replace(/^\s*\/\/.*$/gm, "");
   const e = [];
   if (!/from "\.\/verif-migrations\.mjs"|import\([^;]*"verif-migrations\.mjs"/.test(code)) e.push("n'importe pas le chargeur ./verif-migrations.mjs");
-  for (const instr of code.split(/;\s*\n/)) if (/readdirSync\(/.test(instr) && /migration/.test(instr)) e.push(`lit le dossier des migrations lui-même : ${instr.trim().slice(0, 90)}`);
+  // Aucun contrôle ne lit un dossier lui-même (relecture R420-02) : le chargeur le fait, et la garde à l'exécution vérifie ce qui est lu.
+  for (const instr of code.split(/;\s*\n/)) if (/readdirSync\(/.test(instr)) e.push(`lit un dossier lui-même : ${instr.trim().slice(0, 90)}`);
   for (const m of code.matchAll(/\/\^migration-[^/]*\//g)) e.push(`motif de nom de migration : ${m[0]}`);
   for (const m of code.matchAll(/(?:\b(?:num|NUM|numero)\(\w+\)|parseInt\(\w+\.split\("-"\)\[1\](?:, 10)?\))\s*(?:<=?|>=?)\s*\d+/g)) e.push(`numéro de migration comparé à un nombre écrit : ${m[0]}`);
   // Une liste écrite à la main avant le premier appel du chargeur construit la base sans lui ; après, c'est un rejeu en fin de contrôle.
@@ -107,6 +108,29 @@ test("le chargeur refuse un nom hors du motif et deux migrations du même numér
     fs.rmSync(path.join(tmp, "migration-18-doublon.sql"));
     fs.writeFileSync(path.join(tmp, "Migration_220.sql"), "");
     assert.throws(() => migrations(tmp + path.sep), /hors du motif/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("garde à l'exécution (R420-02) : un contrôle qui ne lit pas toutes les migrations échoue, quelle que soit l'écriture de son choix", () => {
+  const { spawnSync } = require("node:child_process");
+  const os = require("node:os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "verif-trace-"));
+  try {
+    fs.copyFileSync(path.join(DOSSIER, CHARGEUR), path.join(tmp, CHARGEUR));
+    for (const n of ["migration-17-a.sql", "migration-18-b.sql", "migration-219-c.sql"]) fs.writeFileSync(path.join(tmp, n), "select 1;");
+    const lancer = (corps) => {
+      fs.writeFileSync(path.join(tmp, "verif-essai.mjs"), `import fs from "node:fs";\nimport { migrations as migrationsDuDepot } from "./verif-migrations.mjs";\nconst W = process.env.GESTION_SQL;\n${corps}\nprocess.exit(0);\n`);
+      return spawnSync(process.execPath, ["verif-essai.mjs"], { cwd: tmp, env: { ...process.env, GESTION_SQL: tmp + path.sep }, encoding: "utf8" });
+    };
+    assert.equal(lancer("for (const f of migrationsDuDepot()) fs.readFileSync(W + f, 'utf8');").status, 0, "toutes lues : passe");
+    const coupe = lancer("for (const f of migrationsDuDepot().slice(0, 2)) fs.readFileSync(W + f, 'utf8');");
+    assert.equal(coupe.status, 1, "liste coupée : échoue");
+    assert.match(coupe.stdout, /n'a pas lu 1 migration\(s\) du dépôt : migration-219-c\.sql/);
+    const contourne = lancer("const tous = fs.readdirSync(W).filter((n) => Number(n.split('-')[1]) < 100);\nfor (const f of tous) fs.readFileSync(W + f, 'utf8');");
+    assert.equal(contourne.status, 1, "filtre écrit autrement, chargeur importé mais inutilisé : échoue");
+    assert.equal(lancer("").status, 0, "aucune migration lue (contrôle sans base) : la garde ne dit rien");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

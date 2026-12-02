@@ -6,6 +6,8 @@
 // Lancé seul (la CI le fait, comme tout verif-*.mjs), il vérifie la liste : numéros uniques, noms au bon format, la dernière chargée.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-migrations.mjs
 import fs from "node:fs";
+import path from "node:path";
+import { syncBuiltinESMExports } from "node:module";
 
 // Numéro d'une migration (« migration-137-whatsapp-pieces.sql » → 137).
 export const numero = (f) => parseInt(String(f).split("-")[1], 10);
@@ -80,6 +82,31 @@ export function exige(r, quoi, lignes = false) {
   if (!r || r.ok === false) throw new Error(`Préparation refusée (${quoi}) : ${r?.err ?? "aucun résultat"}`);
   if (lignes && typeof r.n === "number" && r.n === 0) throw new Error(`Préparation sans effet, aucune ligne touchée (${quoi})`);
   return r;
+}
+
+// Garde à l'exécution (relecture R420-02) : un contrôle verif-*.mjs qui importe ce chargeur voit chaque migration-*.sql qu'il lit noté ; à
+// la sortie, s'il en a lu au moins une, il doit les avoir toutes lues, de la 17 à la dernière du dépôt, sinon il échoue (code 1). Un filtre,
+// une coupe de la liste ou une liste écrite à la main ne passent donc plus, quelle que soit leur écriture. GESTION_MAX (verif-sauvegarde,
+// essai à la main) l'éteint.
+const lance = path.basename(process.argv[1] || "");
+if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !process.env.GESTION_MAX) {
+  const lues = new Map();
+  const lire = fs.readFileSync;
+  fs.readFileSync = function (f, ...reste) {
+    const nom = typeof f === "string" ? path.basename(f) : f instanceof URL ? path.basename(f.pathname) : "";
+    if (MOTIF.test(nom)) lues.set(nom, path.dirname(typeof f === "string" ? path.resolve(f) : f.pathname) + path.sep);
+    return lire.call(this, f, ...reste);
+  };
+  syncBuiltinESMExports();
+  process.on("exit", (code) => {
+    if (!lues.size || code !== 0) return;
+    const dossiers = [...new Set(lues.values())];
+    const manquent = dossiers.flatMap((d) => migrations(d).filter((m) => !lues.has(m)));
+    if (manquent.length) {
+      console.log(`  ECHEC: ${lance} n'a pas lu ${manquent.length} migration(s) du dépôt : ${manquent.slice(0, 8).join(", ")}${manquent.length > 8 ? "…" : ""} (chargeur partagé, garde R420-02)`);
+      process.exitCode = 1;
+    }
+  });
 }
 
 // Lancé seul : vérifie la liste.
