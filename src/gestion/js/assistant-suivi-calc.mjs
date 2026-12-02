@@ -47,6 +47,14 @@ export const STATUTS = {
   erreur_api: N_("Erreur du service d'IA"),
   erreur: N_("Erreur"),
 };
+// R399-09 : une agence ne lit pas le vocabulaire technique du fournisseur (clé, code d'erreur de l'API) ; l'éditeur (et l'organisation qui
+// voit ses dollars) garde le libellé précis.
+export const STATUTS_AGENCE = { cle_refusee: N_("Service d'IA mal configuré") };
+export function libelleStatut(statut, technique = true) {
+  if (!technique && STATUTS_AGENCE[statut]) return STATUTS_AGENCE[statut];
+  if (!technique && /^erreur_api/.test(String(statut || ""))) return STATUTS.erreur_api;
+  return STATUTS[statut] || statut;
+}
 export const categorie = (statut) => (statut === "ok" ? "ok" : statut === "refus" ? "refus" : "erreur");
 
 const DECALAGE_BANGKOK = 7 * 3600 * 1000;
@@ -97,7 +105,7 @@ export function partModifiee(brouillon, envoye) {
 // `retouches` : lignes de assistant_retouches (cree_le, user_id, entite_id, usage, part_modifiee), ou null tant que la migration 51 manque.
 // `noms` : user_id → nom ; `entites` : [{ id, nom }] (l'ordre de l'écran) ; `entiteId` : une seule entreprise, ou null pour toutes.
 // `jourDe` : le jour (AAAA-MM-JJ) d'un horodatage dans le fuseau de l'organisation (R399-06), Bangkok par défaut comme avant.
-export function suiviAssistant({ lignes = [], retouches = null, jour, limite = LIMITE_JOUR, noms = {}, entites = [], entiteId = null, jourDe = jourBangkok }) {
+export function suiviAssistant({ lignes = [], retouches = null, jour, limite = LIMITE_JOUR, noms = {}, entites = [], entiteId = null, jourDe = jourBangkok, technique = true }) {
   const mois = jour.slice(0, 7);
   const debut30 = ajouterJours(jour, -29);
   const garder = (l) => !entiteId || l.entite_id === entiteId;
@@ -162,7 +170,7 @@ export function suiviAssistant({ lignes = [], retouches = null, jour, limite = L
   const echecs = L.filter((l) => l.statut !== "ok")
     .sort((a, b) => (a.cree_le < b.cree_le ? 1 : -1))
     .slice(0, 10)
-    .map((l) => ({ cree_le: l.cree_le, usage: l.usage, libelleUsage: libelleUsage(l.usage), statut: l.statut, libelleStatut: STATUTS[l.statut] || l.statut, categorie: categorie(l.statut), personne: nomPersonne(l.user_id), personneSysteme: systeme(l.user_id), entreprise: nomEntite(l.entite_id) }));
+    .map((l) => ({ cree_le: l.cree_le, usage: l.usage, libelleUsage: libelleUsage(l.usage), statut: l.statut, libelleStatut: libelleStatut(l.statut, technique), categorie: categorie(l.statut), personne: nomPersonne(l.user_id), personneSysteme: systeme(l.user_id), entreprise: nomEntite(l.entite_id) }));
 
   return {
     jour,
@@ -177,7 +185,7 @@ export function suiviAssistant({ lignes = [], retouches = null, jour, limite = L
     personnes: lignesPersonnes,
     limiteAtteinte: lignesPersonnes.filter((p) => p.limiteAtteinte).length,
     entreprises: [...ents.entries()].map(([id, c]) => ({ entite_id: id, nom: nomEntite(id), ...fini(c) })).sort((a, b) => b.cout - a.cout || b.appels - a.appels),
-    statuts: [...statuts.entries()].map(([k, nb]) => ({ statut: k, libelle: STATUTS[k] || k, categorie: categorie(k), nombre: nb })).sort((a, b) => b.nombre - a.nombre),
+    statuts: [...statuts.entries()].map(([k, nb]) => ({ statut: k, libelle: libelleStatut(k, technique), categorie: categorie(k), nombre: nb })).sort((a, b) => b.nombre - a.nombre),
     echecs,
     tendance,
     qualite: qualite({ duMois, retouches, mois, garder, jourDe }),

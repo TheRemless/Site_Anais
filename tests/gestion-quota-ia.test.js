@@ -234,3 +234,11 @@ test("R399-08 : au-delà du plafond, une agence lit 100 %, jamais le dépassemen
   assert.equal(etatQuota({ regle: true, pct: 42, seuil: 80 }).pctAffiche, 42);
   assert.match(lire("src/gestion/js/views/assistant-suivi.mjs"), /tr\("\{pct\} % utilisés", \{ pct: Q\.pctAffiche \}\)/);
 });
+
+test("R399-09 : une agence ne lit ni « Clé API refusée » ni un code d'erreur de l'API", async () => {
+  const { libelleStatut } = await import("../src/gestion/js/assistant-suivi-calc.mjs");
+  assert.equal(libelleStatut("cle_refusee", false), "Service d'IA mal configuré");
+  assert.equal(libelleStatut("erreur_api_400", false), "Erreur du service d'IA");
+  assert.equal(libelleStatut("cle_refusee", true), "Clé API refusée", "l'éditeur garde le libellé précis");
+  assert.match(lire("src/gestion/js/views/assistant-suivi.mjs"), /technique: enDollars \}\);/);
+});

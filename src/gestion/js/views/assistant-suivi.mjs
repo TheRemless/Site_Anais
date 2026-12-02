@@ -75,7 +75,7 @@ export function vueAssistantSuivi() {
       if (!enDollars) sousTitre.textContent = tr("Usage et qualité. Le journal ne garde jamais le message ni la réponse.");
       const editeurBloc = editeur ? blocQuotaEditeur() : null;
       if (!ids.length) return void vider(corps).append(editeurBloc);
-      const S = suiviAssistant({ ...r, jour, entites: suivies, entiteId, jourDe: jourOrg });
+      const S = suiviAssistant({ ...r, jour, entites: suivies, entiteId, jourDe: jourOrg, technique: enDollars });
       const plusieurs = suivies.length > 1 && !entiteId;
       // Décision de Jérémy (01.12.2026) : qui voit les dollars voit aussi le pourcentage, comme une agence.
       vider(corps).append(...(enDollars ? [Q ? blocQuota(Q) : "", blocCredit(etatCredit(budget), charger)] : [blocQuota(Q)]), ...rendre(S, { plusieurs, dollars: enDollars }), blocAppris(appris, { entites: suivies, noms: r.noms || {}, plusieurs, recharger: charger }), editeurBloc || "");
