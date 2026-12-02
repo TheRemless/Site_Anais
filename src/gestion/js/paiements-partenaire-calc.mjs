@@ -6,7 +6,7 @@
 // Un service payé sur place n'est jamais ici : c'est le partenaire qui nous doit une commission (encaisser-calc.mjs).
 import { arrondi } from "./calc.mjs";
 import { REFUS_BASE, refusBase } from "./refus-paiement.mjs";
-import { sortieBanque } from "./sortie-banque-calc.mjs";
+import { sortieBanque, MOYEN_SORTIE_BANQUE } from "./sortie-banque-calc.mjs";
 
 export const NOTE_PAIEMENT_MAX = 200;
 
@@ -81,7 +81,20 @@ export const payable = (l) => !!l && l.reste > 0 && !(l.aNoter > 0) && !l.questi
 // question revient tant qu'il reste quelque chose à payer.
 export const dejaNote = (l) => ({ ...l, aNoter: 0, question: false });
 // Ce que l'écran envoie pour noter une sortie vue en banque : `montant` (par défaut `aNoter`), à la date de la sortie, « vu » = le net noté.
-export const noterSortie = (l, lot, ajd, montant = l.aNoter) => ({ lignes: [{ reservation_id: l.reservation.id, vu: l.paye, montant }], lot, date: l.sortiLe && (!ajd || l.sortiLe <= ajd) ? l.sortiLe : ajd, moyen: "banque", note: null });
+export const noterSortie = (l, lot, ajd, montant = l.aNoter) => ({ lignes: [{ reservation_id: l.reservation.id, vu: l.paye, montant }], lot, date: l.sortiLe && (!ajd || l.sortiLe <= ajd) ? l.sortiLe : ajd, moyen: MOYEN_SORTIE_BANQUE, note: null });
+export { MOYEN_SORTIE_BANQUE };
+// Les deux réponses à la question, toujours ensemble (relecture R462-05 : sans « non », la personne dont la sortie venait EN PLUS n'avait
+// que « oui » et payait en trop). null quand la question ne se pose pas.
+//   oui : { geste: "noter", montant } (ce qui manque au noté pour égaler la sortie) ou { geste: "payer", montant } (rien ne manque : le solde) ;
+//   non : { geste: "noter", montant } (la sortie entière) ou { geste: "refus", total, prevu } : noté plus sortie dépassent le net prévu,
+//         rien ne s'écrit et l'écran dit de corriger d'abord le net prévu.
+export function reponsesSortie(l) {
+  if (!l || !l.question) return null;
+  return {
+    oui: l.ouiNote > 0 ? { geste: "noter", montant: l.ouiNote } : { geste: "payer", montant: l.reste },
+    non: l.nonNote > 0 ? { geste: "noter", montant: l.nonNote } : { geste: "refus", total: arrondi(l.paye + l.sortiBanque), prevu: l.prevu },
+  };
+}
 
 // Compte pour le dû : pas annulé, pas payé sur place. `ecartees` : les dossiers annulés.
 export const compteDansDu = (r, ecartees = new Set()) => !!r && r.statut !== "annule" && !r.paye_sur_place && !ecartees.has(r.dossier_id);

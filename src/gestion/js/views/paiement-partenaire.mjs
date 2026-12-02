@@ -6,7 +6,7 @@ import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, dejaNote, noterSortie, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, dejaNote, noterSortie, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./prix.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -43,8 +43,8 @@ export const refDuService = (r) => (dossierDe(r) || {}).ref || "";
 // Le nom d'un moyen de paiement des réglages (un moyen archivé garde son nom), ou le code tel quel.
 export const nomMoyenPaiement = (id) => {
   if (!id) return "";
-  // « banque » : une sortie vue en banque puis notée ici (R404-19), hors de la liste des moyens de l'agence.
-  if (id === "banque") return tr("Banque");
+  // Une sortie vue en banque puis notée ici (R404-19) : un code réservé, hors de la liste des moyens de l'agence (R462-06).
+  if (id === MOYEN_SORTIE_BANQUE) return tr("Banque");
   const m = ((reglages().listes || {}).moyens || []).find((x) => x.id === id);
   return m ? tr(m.label) : id;
 };
@@ -296,26 +296,33 @@ export async function noterSortieBanque(l, { apres = () => {}, montant = l.aNote
   await faire();
 }
 // Le geste principal d'une ligne : noter la sortie en banque d'abord, sinon payer.
-// Quand un paiement d'un autre montant est noté à la main (`question`), pas de « Payer » : la personne dit d'abord si ce qui est noté fait
-// partie de ce que la banque a sorti (la question est écrite sur la ligne, detailPaiements).
-//   « Oui » : ce qui manque au noté pour égaler la sortie se note (`ouiNote`) ; s'il ne manque rien, le solde se paie.
-//   « Non, c'est en plus » : la sortie se note en entier, offert seulement si le total tient dans le net prévu.
+// Quand un paiement est noté à la main face à une sortie (`question`), pas de « Payer » : la personne dit d'abord si ce qui est noté
+// fait partie de ce que la banque a sorti (la question est écrite sur la ligne, detailPaiements). Les deux réponses sont toujours là,
+// avec leur montant, et se valent à l'œil (relectures R462-05, R462-07 et R462-08) :
+//   « Oui » : ce qui manque au noté pour égaler la sortie se note ; s'il ne manque rien, le solde se paie ;
+//   « Non » : la sortie se note en entier. Si noté plus sortie dépassent le net prévu, rien ne s'écrit : l'écran le dit et demande de
+//             corriger d'abord le net prévu. Sans ce bouton, « oui » était la seule issue et faisait payer en trop.
 // Relecture R462-01 : proposer « payer le solde » quand la banque prouve plus que le noté faisait payer 950 pour 600.
-export const boutonPayer = (l, { apres, libelle = null, nom = "" }) =>
-  l.question
-    ? [
-        l.ouiNote > 0
-          ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Oui, noter le reste de la sortie, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres, montant: l.ouiNote, reponse: "oui" }) }, tr("Oui : noter le reste de la sortie"))
-          : l.reste > 0
-            ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Oui, payer le solde, {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres, sortieDejaNotee: true }) }, tr("Oui : payer le solde"))
-            : null,
-        l.nonNote > 0 ? h("button", { class: "petit", type: "button", "aria-label": nom ? tr("Non, la sortie est en plus, la noter, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres, montant: l.nonNote, reponse: "non" }) }, tr("Non, en plus : noter la sortie")) : null,
-      ]
-    : l.aNoter > 0
-      ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres }) }, tr("Noter la sortie en banque"))
-      : l.reste > 0
-        ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"))
-        : null;
+export const boutonPayer = (l, { apres, libelle = null, nom = "" }) => {
+  const reponses = reponsesSortie(l);
+  if (reponses) {
+    const { oui, non } = reponses;
+    const bouton = (texte, aria, faire) => h("button", { class: "secondaire petit", type: "button", "aria-label": nom ? `${aria}, ${nom}` : null, onclick: faire }, texte);
+    return [
+      oui.geste === "noter"
+        ? bouton(tr("Oui, noter les {montant} qui manquent", { montant: prix(oui.montant) }), tr("Oui, noter les {montant} qui manquent", { montant: prix(oui.montant) }), () => noterSortieBanque(l, { apres, montant: oui.montant, reponse: "oui" }))
+        : bouton(tr("Oui, payer le solde de {montant}", { montant: prix(oui.montant) }), tr("Oui, payer le solde de {montant}", { montant: prix(oui.montant) }), () => ouvrirPaiementPartenaire([l], { apres, sortieDejaNotee: true })),
+      non.geste === "noter"
+        ? bouton(tr("Non, noter {montant} en plus", { montant: prix(non.montant) }), tr("Non, noter {montant} en plus", { montant: prix(non.montant) }), () => noterSortieBanque(l, { apres, montant: non.montant, reponse: "non" }))
+        : bouton(tr("Non, noter {montant} en plus", { montant: prix(l.sortiBanque) }), tr("Non, noter {montant} en plus", { montant: prix(l.sortiBanque) }), () =>
+            toast(tr("{paye} déjà notés et {sorti} sortis en banque font {total} : c'est plus que le net prévu de {prevu}. Corrigez d'abord le net prévu du service.", { paye: prix(l.paye), sorti: prix(l.sortiBanque), total: prix(non.total), prevu: prix(non.prevu) }), true)
+          ),
+    ];
+  }
+  if (l.aNoter > 0) return h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres }) }, tr("Noter la sortie en banque"));
+  if (l.reste > 0) return h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"));
+  return null;
+};
 
 // « Dont payé en trop 49,50 · payé sans net prévu 300 » : ce qui ne réduit le reste d'aucun autre service (relecture R404-03).
 export const texteTrop = (trop, sansPrevu) => [trop ? tr("Payé en trop : {montant}", { montant: prix(trop) }) : "", sansPrevu ? tr("Payé sans net prévu : {montant}", { montant: prix(sansPrevu) }) : ""].filter(Boolean).join(" · ");
