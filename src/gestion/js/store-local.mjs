@@ -2701,7 +2701,8 @@ export function creer() {
     },
     async quotaIaFournisseur() {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
-      const hier = new Date(Date.now() - 24 * 3600e3).toISOString();
+      // Les dernières 24 heures (86 400 s), sans rapport avec la durée du lien d'invitation (HEURES_LIEN, test R398-10).
+      const hier = new Date(Date.now() - 86400e3).toISOString();
       const l = (data.assistant_journal || []).filter((x) => x.statut === "credit_epuise" && x.cree_le > hier).map((x) => x.cree_le).sort().pop();
       return { credit_epuise_le: l || null };
     },
