@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,12 +27,12 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-// Chargeur partagé (PR 420). Les rejeux des migrations 58 à 62 plus bas, après toutes les autres, sont gardés tels quels : ils remettent les
-// définitions d'origine que le contrôle vérifie (défont des migrations plus récentes, R420 : contrôle à réécrire par sa session).
+// Toutes les migrations dans l'ordre des numéros (chargeur partagé), les 58 à 62 deux fois chacune à leur place : rejouées après les
+// suivantes, elles remettraient leurs définitions d'origine, défaites depuis par les 63, 64 et 146 (règle « une migration appliquée ne se
+// rejoue jamais sur la base d'aujourd'hui », exploitation.md). Les vérifications plus bas portent sur la base d'aujourd'hui.
 const migrations = migrationsDuDepot();
-for (const f of migrations) await db.exec(lire(f));
+for (const f of avecRejeu(migrations, "migration-58-whatsapp.sql", "migration-59-whatsapp-boite.sql", "migration-60-whatsapp-tri.sql", "migration-61-whatsapp-dossier.sql", "migration-62-whatsapp-suivi.sql")) await db.exec(lire(f));
 ok(migrations.includes("migration-58-whatsapp.sql"), "la migration 58 passe après les autres");
-await db.exec(lire("migration-58-whatsapp.sql"));
 ok(true, "la migration 58 se rejoue sans erreur (idempotente)");
 
 async function essaie(userId, sql) {
@@ -89,8 +89,15 @@ ok(inconnu.entite_id === null && inconnu.client_id === null, "un numéro inconnu
 const compter = async (user, table) => { const r = await essaie(user, `select count(*)::int n from ${table}`); return r.ok ? r.rows[0].n : -1; };
 
 ok(await compter(u.adminTaxi, "whatsapp_conversations") === 2, "l'administrateur de Taxi lit sa conversation et celle à trier");
-ok(await compter(u.adminSecret, "whatsapp_conversations") === 1, "l'administrateur de Secret ne lit que celle à trier, pas celle de Taxi");
-ok(await compter(u.adminSecret, "whatsapp_messages") === 1, "… et seulement ses messages");
+// Migration 63, point 3 (demande de Jérémy du 20.11.2026, « on va partager la base client entre taxi et secret ») : un administrateur de
+// Secret ou de Taxi lit toutes les conversations de l'organisation (le numéro est commun), leurs messages et médias. Écrire reste réservé à
+// l'administration de l'entreprise de la conversation (vérifié plus bas : ranger, déplacer, relier).
+const toutesConv = (await db.query("select count(*)::int n from whatsapp_conversations where organisation_id = $1", [ORG])).rows[0].n;
+const tousMsg = (await db.query("select count(*)::int n from whatsapp_messages m join whatsapp_conversations c on c.id = m.conversation_id where c.organisation_id = $1", [ORG])).rows[0].n;
+ok(toutesConv === 2 && await compter(u.adminSecret, "whatsapp_conversations") === toutesConv, "l'administrateur de Secret lit la boîte commune : celle à trier et celle de Taxi (migration 63)");
+ok(await compter(u.adminSecret, "whatsapp_messages") === tousMsg, "… et leurs messages");
+const rangerTaxiParSecret = await essaie(u.adminSecret, `update whatsapp_conversations set nom = 'Pas à lui' where entite_id = '${ent.taxi}'`);
+ok(!rangerTaxiParSecret.ok || rangerTaxiParSecret.n === 0, "… sans pouvoir écrire dans une conversation rangée chez Taxi");
 ok(await compter(u.mook, "whatsapp_conversations") === 0 && await compter(u.mook, "whatsapp_messages") === 0, "un rôle sans réglages ne voit aucun message");
 if (ent.ztp) ok(await compter(u.ztp, "whatsapp_conversations") === 0, "l'administratrice de ZTP ne voit rien");
 let r = await essaie(u.adminTaxi, "select count(*) from whatsapp_evenements");
@@ -115,22 +122,25 @@ await db.exec(`update whatsapp_reglages set reception_active = true`);
 
 // Médias : le chemin donne accès seulement à une conversation lisible.
 r = await essaie(u.adminSecret, `select whatsapp_lit_chemin('${ORG}/${r3.conversation_id}/x-1.jpg') a, whatsapp_lit_chemin('${ORG}/${r1.conversation_id}/x-1.jpg') b, whatsapp_lit_chemin('../${r3.conversation_id}/x') c, whatsapp_lit_chemin('nimporte') d`);
-ok(r.ok && r.rows[0].a === true && r.rows[0].b === false && r.rows[0].c === false && r.rows[0].d === false, "un média se lit seulement par qui lit sa conversation, un chemin mal formé ne donne rien");
+// Migration 63, point 3 : les médias de la boîte commune se lisent aussi. Un chemin d'une autre organisation ou mal formé ne donne rien.
+const autreOrg = "00000000-0000-0000-0000-00000000b0b0";
+const rAutre = await essaie(u.adminSecret, `select whatsapp_lit_chemin('${autreOrg}/${r1.conversation_id}/x-1.jpg') e`);
+ok(r.ok && r.rows[0].a === true && r.rows[0].b === true && r.rows[0].c === false && r.rows[0].d === false && rAutre.ok && rAutre.rows[0].e === false, "un média se lit par qui lit sa conversation (boîte commune, migration 63), jamais sous une autre organisation ni par un chemin mal formé");
 
 // Conservation.
-await db.query("insert into whatsapp_evenements (id, type, organisation_id, brut, recu_le) values ('vieux', 'message.received', $1, '{}', now() - interval '31 days'), ('recent', 'message.received', $1, '{}', now())", [ORG]);
+// Migration 64, point 6 : un événement traité part après 30 jours ; un événement jamais traité reste 90 jours pour pouvoir être repris.
+await db.query("insert into whatsapp_evenements (id, type, organisation_id, brut, recu_le, traite_le) values ('vieux', 'message.received', $1, '{}', now() - interval '31 days', now() - interval '31 days'), ('recent', 'message.received', $1, '{}', now(), null), ('en_attente', 'message.received', $1, '{}', now() - interval '31 days', null), ('abandonne', 'message.received', $1, '{}', now() - interval '91 days', null)", [ORG]);
 await ranger("+41790000002", null, msg({ evenement_id: "e4", telnyx_id: "tx-4", meta_id: "wamid.4", type: "image", texte: null, medias: [{ type: "image", statut: "copie", chemin: `${ORG}/${r3.conversation_id}/m-1.jpg` }], envoye_le: new Date(Date.now() - 100 * 86400000).toISOString() }));
 await ranger("+41790000002", null, msg({ evenement_id: "e5", telnyx_id: "tx-5", meta_id: "wamid.5", texte: "old", envoye_le: new Date(Date.now() - 400 * 86400000).toISOString() }));
 const purge = (await db.query("select * from purger_whatsapp($1)", [ORG])).rows;
 ok(purge.length === 1 && purge[0].chemins[0].endsWith("/m-1.jpg"), "les médias de plus de 90 jours sont rendus pour être effacés");
 const ids = (await db.query("select id from whatsapp_evenements order by id")).rows.map((x) => x.id);
-ok(!ids.includes("vieux") && ids.includes("recent"), "les événements de plus de 30 jours sont supprimés");
+ok(!ids.includes("vieux") && ids.includes("recent") && ids.includes("en_attente") && !ids.includes("abandonne"), "événements : traités supprimés après 30 jours, jamais traités gardés 90 jours puis supprimés (migration 64)");
 ok((await db.query("select count(*)::int n from whatsapp_messages where telnyx_id = 'tx-5'")).rows[0].n === 0, "les messages de plus de 365 jours sont supprimés");
 ok((await db.query("select count(*)::int n from whatsapp_conversations")).rows[0].n === 2, "les conversations récentes restent");
 
 // ---- Migration 59 : propositions, classement, rattachement ------------------------------------------------------------------------
 ok(migrations.includes("migration-59-whatsapp-boite.sql"), "la migration 59 passe après la 58");
-await db.exec(lire("migration-59-whatsapp-boite.sql"));
 ok(true, "la migration 59 se rejoue sans erreur");
 u.both = (await db.query("insert into auth.users (email) values ('both@test') returning id")).rows[0].id;
 await db.exec(`update profils set organisation_id = '${ORG}' where organisation_id is null`);
@@ -160,13 +170,25 @@ r = await essaie(u.adminTaxi, `update whatsapp_conversations set entite_id = '${
 ok(!r.ok, "l'administrateur de Taxi ne déplace pas sa conversation chez Secret");
 r = await essaie(u.both, `update whatsapp_conversations set entite_id = '${ent.secret}' where id = '${r1.conversation_id}'`);
 const c1 = (await db.query("select entite_id, client_id, dossier_id from whatsapp_conversations where id = $1", [r1.conversation_id])).rows[0];
-ok(r.ok && c1.entite_id === ent.secret && c1.client_id === null && c1.dossier_id === null, "déplacée chez Secret, elle perd le client et le dossier de Taxi");
+// Migration 85, point 4 (relecture du 22.11.2026) : un client appartient à Secret et à Taxi, sa fiche et son dossier peuvent être de l'une
+// ou de l'autre. Déplacée chez Secret par qui administre les deux, la conversation garde le client et le dossier de Taxi.
+ok(r.ok && c1.entite_id === ent.secret && c1.client_id === C && c1.dossier_id === D, "déplacée chez Secret, elle garde le client et le dossier de Taxi : un client appartient aux deux (migration 85)");
 r = await essaie(u.both, `update whatsapp_conversations set entite_id = '${ent.taxi}' where id = '${r1.conversation_id}'`);
 const c1b = (await db.query("select client_id, dossier_id from whatsapp_conversations where id = $1", [r1.conversation_id])).rows[0];
 ok(r.ok && c1b.client_id === C && c1b.dossier_id === D, "revenue chez Taxi, le client est retrouvé par le numéro avec son dossier");
 const Cs = (await db.query("insert into clients (entite_id, prenom, nom) values ($1, 'X', 'Y') returning id", [ent.secret])).rows[0].id;
 r = await essaie(u.both, `update whatsapp_conversations set client_id = '${Cs}' where id = '${r1.conversation_id}'`);
-ok((await db.query("select client_id from whatsapp_conversations where id = $1", [r1.conversation_id])).rows[0].client_id !== Cs, "un client d'une autre entreprise n'est jamais relié");
+ok((await db.query("select client_id from whatsapp_conversations where id = $1", [r1.conversation_id])).rows[0].client_id === Cs, "un client de Secret se relie à une conversation rangée chez Taxi (migration 85)");
+// Hors de Secret et de Taxi, rien ne se relie : ni un client de ZTP, ni celui d'une autre organisation.
+const Cz = (await db.query("insert into clients (entite_id, prenom, nom) values ($1, 'Z', 'Ztp') returning id", [ent.ztp])).rows[0].id;
+r = await essaie(u.both, `update whatsapp_conversations set client_id = '${Cz}' where id = '${r1.conversation_id}'`);
+ok((await db.query("select client_id from whatsapp_conversations where id = $1", [r1.conversation_id])).rows[0].client_id !== Cz, "un client de ZTP n'est jamais relié à une conversation WhatsApp");
+const orgX = (await db.query("insert into organisations (nom) values ('Agence X') returning id")).rows[0].id;
+const entX = (await db.query("insert into entites (slug, nom, organisation_id) values ('secret', 'Secret X', $1) returning id", [orgX])).rows[0].id;
+const Cx = (await db.query("insert into clients (entite_id, prenom, nom) values ($1, 'X', 'Ailleurs') returning id", [entX])).rows[0].id;
+r = await essaie(u.both, `update whatsapp_conversations set client_id = '${Cx}' where id = '${r1.conversation_id}'`);
+ok((await db.query("select client_id from whatsapp_conversations where id = $1", [r1.conversation_id])).rows[0].client_id !== Cx, "un client d'une autre organisation n'est jamais relié");
+exige(await essaie(u.both, `update whatsapp_conversations set client_id = '${C}' where id = '${r1.conversation_id}'`), "remettre le client de Taxi", true);
 await db.exec(`select set_config('request.jwt.claim.sub', '', false); update whatsapp_conversations set non_lus = 3 where id = '${r1.conversation_id}'`);
 r = await essaie(u.adminTaxi, `update whatsapp_conversations set non_lus = 9 where id = '${r1.conversation_id}'`);
 ok((await db.query("select non_lus from whatsapp_conversations where id = $1", [r1.conversation_id])).rows[0].non_lus === 3, "les non-lus ne remontent pas depuis l'outil");
@@ -182,7 +204,11 @@ ok(r.ok && r.n === 0, "Mook ne range rien");
 const r9 = await ranger("+41790000077", null, msg({ evenement_id: "e9", telnyx_id: "tx-9", meta_id: "wamid.9", texte: "Taxi to the airport?" }));
 const PT = (await db.query("insert into whatsapp_propositions (conversation_id, entite_id, statut, texte, entreprise_proposee) values ($1, $2, 'a_faire', 'Hi!', 'taxi') returning id", [r9.conversation_id, ent.taxi])).rows[0].id;
 r = await essaie(u.adminSecret, `select count(*)::int n from whatsapp_propositions where id = '${PT}'`);
-ok(r.ok && r.rows[0].n === 0, "à trier, la proposition préparée pour Taxi ne se lit pas par l'administrateur de Secret");
+// Migration 63, point 3 : les réponses préparées de la boîte commune se lisent par l'administration de Secret et de Taxi ; pas par un
+// rôle sans administration (Mook) ni par une autre organisation.
+ok(r.ok && r.rows[0].n === 1, "à trier, la proposition préparée pour Taxi se lit par l'administrateur de Secret (boîte commune, migration 63)");
+const propMook = await essaie(u.mook, `select count(*)::int n from whatsapp_propositions where id = '${PT}'`);
+ok(!propMook.ok || propMook.rows[0].n === 0, "… pas par un rôle sans administration");
 r = await essaie(u.adminTaxi, `select count(*)::int n from whatsapp_propositions where id = '${PT}'`);
 ok(r.ok && r.rows[0].n === 1, "… mais par celui de Taxi");
 r = await essaie(u.both, `update whatsapp_conversations set entite_id = '${ent.secret}' where id = '${r9.conversation_id}'`);
@@ -203,7 +229,6 @@ ok((await db.query("select purger_whatsapp_propositions($1) n", [ORG])).rows[0].
 
 // ---- Migration 60 : classement de Nani protégé, interrupteur par contact, tri ------------------------------------------------------
 ok(migrations.includes("migration-60-whatsapp-tri.sql"), "la migration 60 passe après la 59");
-await db.exec(lire("migration-60-whatsapp-tri.sql"));
 ok(true, "la migration 60 se rejoue sans erreur");
 const service = async (sql) => { await db.exec("select set_config('request.jwt.claim.sub', '', false)"); return db.query(sql); };
 // r1 : conversation de Taxi, client C et dossier D (relus par le numéro). r3 : rangée chez Secret à la main (source manuel).
@@ -231,7 +256,6 @@ ok(r.ok && (await db.query("select entite_id from whatsapp_conversations where i
 
 // ---- Migration 61 : conversation de l'Assistant ouverte depuis WhatsApp ------------------------------------------------------------
 ok(migrations.includes("migration-61-whatsapp-dossier.sql"), "la migration 61 passe après la 60");
-await db.exec(lire("migration-61-whatsapp-dossier.sql"));
 ok(true, "la migration 61 se rejoue sans erreur");
 // r1 est chez Taxi : l'administrateur de Taxi peut y relier une conversation de l'Assistant, Mook (Secret, sans réglages) non.
 r = await essaie(u.adminTaxi, `insert into agent_conversations (entite_id, whatsapp_conversation_id) values ('${ent.taxi}', '${r1.conversation_id}') returning id`);
@@ -243,7 +267,6 @@ ok(!r.ok, "une conversation de l'Assistant de Secret ne se relie pas à une conv
 
 // ---- Migration 62 : résumé, signal de paiement, promesses ---------------------------------------------------------------------------
 ok(migrations.includes("migration-62-whatsapp-suivi.sql"), "la migration 62 passe après la 61");
-await db.exec(lire("migration-62-whatsapp-suivi.sql"));
 ok(true, "la migration 62 se rejoue sans erreur");
 await service(`update whatsapp_conversations set resume = 'Anna veut 4 îles', paiement_signale = '{"motif": "texte"}' where id = '${r1.conversation_id}'`);
 r = await essaie(u.adminTaxi, `update whatsapp_conversations set paiement_signale = null where id = '${r1.conversation_id}'`);
