@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, noter, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
+import { avecInscription, ecrireNumeros, empreinte, gelDepuisRegistre, geler, lireJournal, lireNumeros, noter, objetsAttendus, objetsCrees, objetsPropres, planFonctions, planMigrations } from "../scripts/mise-en-ligne-lib.mjs";
 import { dateDuNom, retention } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
 import { lancerSauvegarde } from "../docs/gestion/sauvegarde/sauvegarder.mjs";
 import { A, DATE, SCENARIOS, bac, fausseBase, fichiersDe, gelDe, sql } from "./aides-mise-en-ligne.mjs";
@@ -95,6 +95,11 @@ create function public.appoint() returns int as $q$ select 1 $q$ language sql;\n
   // R444-19 : un objet d'un autre schéma se cherche dans le sien (la vraie 234).
   assert.deepEqual([...objetsCrees("create table if not exists gestion_retours.avant (objet text);\nalter table gestion_retours.avant add column c int;")].sort(), ["colonne:gestion_retours.avant.c", "relation:gestion_retours.avant"]);
   const f = { ...fichiersDe(), "migration-23-d.sql": sql("create or replace function public.c() returns int language sql as $$ select 2 $$;\ncreate table public.d (id int);") };
+  // Retiré par une migration plus récente déjà passée (la 244 et la 256 réelles) : plus attendu. Par une qui attend encore : toujours attendu.
+  const g = { "migration-30-x.sql": sql("create function public.f() returns int language sql as $$ select 1 $$;\ncreate trigger t after insert on public.a for each row execute function public.f();\ncreate table public.v (id int);\nalter table public.v add column w int;"), "migration-31-y.sql": sql("drop trigger if exists t on a;\ndrop table public.v;") };
+  const m30 = { numero: 30, contenu: g["migration-30-x.sql"] };
+  assert.deepEqual(objetsAttendus(m30, g, new Set([30, 31])), ["fonction:public.f"]);
+  assert.equal(objetsAttendus(m30, g, new Set([30])).length, 4);
   assert.deepEqual(objetsPropres({ numero: 23, contenu: f["migration-23-d.sql"] }, f), ["relation:public.d"], "c() existait déjà : sa présence ne prouve rien");
 });
 

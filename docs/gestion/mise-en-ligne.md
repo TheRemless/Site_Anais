@@ -58,7 +58,7 @@ node scripts/mettre-en-ligne.mjs identifiant-du-commit --creer-accord
 node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja-jouee 230,231,233,234 --trous 218-229,232,235-239 --sans-preproduction "pas encore de préproduction" --jouer
 ```
 
-Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). La sauvegarde quotidienne emporte le registre et les passages, pas le verrou.
+Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). Aucune sauvegarde ne l'emporte, exprès : une restauration échouerait si la base recréée n'avait pas la 257. **Après une restauration**, jouer la 257 puis relire le plan avec `--lire` : le registre se refait depuis le gel du dépôt, et les migrations récentes pas encore gelées se déclarent par `--deja-jouee`.
 
 | Table | Contenu |
 |---|---|

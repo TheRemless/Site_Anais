@@ -233,6 +233,30 @@ export function objetsCrees(sql) {
   // Les objets temporaires (pg_temp) disparaissent avec la session.
   return new Set([...o.keys()].filter((k) => !/^\w+:pg_temp\./.test(k)));
 }
+// Les objets qu'une migration retire au premier niveau et ne recrée pas ensuite.
+export function objetsRetires(sql) {
+  const nu = sansCorps(sql);
+  const Q = '(?:"?(\\w+)"?\\s*\\.\\s*)?"?(\\w+)"?';
+  const r = (x) => new RegExp(x.replaceAll("Q", Q), "gim");
+  const nom = (schema, n) => `${(schema || "public").toLowerCase()}.${n.toLowerCase()}`;
+  const o = new Set();
+  for (const d of nu.matchAll(r("^\\s*drop\\s+(table|view|materialized\\s+view|index|function)\\s+(?:if\\s+exists\\s+)?Q"))) o.add(`${d[1].toLowerCase() === "function" ? "fonction" : "relation"}:${nom(d[2], d[3])}`);
+  for (const d of nu.matchAll(r('^\\s*drop\\s+(trigger|policy)\\s+(?:if\\s+exists\\s+)?"?(\\w+)"?\\s+on\\s+Q'))) o.add(`${d[1].toLowerCase() === "trigger" ? "declencheur" : "politique"}:${nom(d[3], d[4])}.${d[2].toLowerCase()}`);
+  for (const a of nu.matchAll(r("^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?Q([^;]*);"))) for (const c of a[3].matchAll(/\bdrop\s+column\s+(?:if\s+exists\s+)?"?(\w+)"?/gi)) o.add(`colonne:${nom(a[1], a[2])}.${c[1].toLowerCase()}`);
+  for (const x of objetsCrees(sql)) o.delete(x);
+  return o;
+}
+// `passees` : les migrations jouées ou déclarées. Ce que l'une d'elles, plus récente, a retiré n'est plus attendu (la 256 retire un déclencheur de la 244).
+export function objetsAttendus(migration, fichiers, passees) {
+  const retires = new Set();
+  for (const [nom, contenu] of Object.entries(fichiers)) {
+    const m = FICHIER_SQL.exec(nom);
+    if (m && m[1] === "migration" && Number(m[2]) > migration.numero && passees.has(Number(m[2]))) for (const x of objetsRetires(contenu)) retires.add(x);
+  }
+  // Une table retirée emporte ses colonnes, ses déclencheurs et ses politiques.
+  const tables = [...retires].filter((x) => x.startsWith("relation:")).map((x) => x.slice(9));
+  return objetsPropres(migration, fichiers).filter((x) => !retires.has(x) && !tables.some((t) => x.slice(x.indexOf(":") + 1).startsWith(`${t}.`)));
+}
 export function objetsPropres(migration, fichiers) {
   const avant = new Set(objetsCrees(fichiers["schema.sql"] || ""));
   for (const [nom, contenu] of Object.entries(fichiers)) {
@@ -367,16 +391,17 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
 
   // La base confirme ce que le plan suppose, avant toute écriture.
   dire("Lecture du catalogue (lecture seule)");
+  const passees = new Set([...migrations.jouees, ...migrations.dejaJouees.map((m) => m.numero)]);
   for (const [liste, quoi] of [[migrations.gelAConfirmer, "gelée par ce commit"], [migrations.dejaJouees, "déclarée jouée"]]) {
     for (const m of liste) {
-      const p = await presents(lireSql, objetsPropres(m, fichiers));
+      const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
       if (p.non.length) throw new Error(`migration ${m.numero} ${quoi}, mais absents de la base : ${p.non.join(", ")}`);
       if (!p.oui.length) await exiger(`La ${m.numero} est ${quoi} et ne crée aucun objet neuf : la base ne peut pas dire si elle est passée. L'avez-vous vérifié ?`, `jouee ${m.numero}`);
     }
   }
   // Préproduction en montage : elle est vide, vérifiée telle, et ses migrations passent toutes par ici.
   for (const m of monter ? [] : migrations.attente) {
-    const p = await presents(lireSql, objetsPropres(m, fichiers));
+    const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
     if (p.oui.length && !p.non.length) throw new Error(`migration ${m.numero} : tous ses objets sont déjà dans la base. Si elle a été jouée à la main : --deja-jouee ${m.numero}`);
     if (p.oui.length) throw new Error(`migration ${m.numero} : en partie dans la base (présents : ${p.oui.join(", ")} ; absents : ${p.non.join(", ")}). À éclaircir avant de la jouer`);
     if (!p.non.length && !migrations.rejouees.has(m.numero)) await exiger(`La ${m.numero} ne crée aucun objet neuf : la base ne peut pas dire si elle a déjà été jouée à la main. Êtes-vous sûr qu'elle ne l'a jamais été ?`, `jamais jouee ${m.numero}`);
@@ -438,7 +463,7 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
         throw new Error(`${quoi} Elle n'est pas au registre${caches > 0 ? ", et je ne peux pas voir si elle tourne encore (droit de lecture sur pg_stat_activity)" : " et ne tourne plus"}. Lisez l'erreur, corrigez, relancez : si elle finissait entre-temps, le registre refuserait un second passage`);
       }
       if (ligne.empreinte !== empreinte(m.contenu)) throw new Error(`migration ${m.numero} : le registre porte une autre version de ce fichier`);
-      const p = await presents(lireSql, objetsPropres(m, fichiers));
+      const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
       jouees.push(m);
       figer();
       if (p.non.length) throw new Error(`migration ${m.numero} : passée, mais absents de la base : ${p.non.join(", ")}. Elle est au registre et gelée, à éclaircir`);
