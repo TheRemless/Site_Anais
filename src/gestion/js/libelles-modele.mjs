@@ -2,6 +2,7 @@
 // réglages (modeles-metier.mjs, `fonctionnement`) : jamais le nom ni le code d'une entreprise. Les lieux d'exemple viennent de exemple(cle) (exemples.mjs).
 import { N_ } from "./i18n.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
+import { departModele } from "./modeles-metier.mjs";
 
 const EXCURSIONS = {
   presentation: N_("Indiquez le client et ses services. Les services et la facture se créent en même temps."),
@@ -56,4 +57,6 @@ const VIDES_DEVIS = {
   fiche: N_("Aucune réservation. Elles se créent depuis les lignes de partenaires du devis, ou à la main."),
   liste: N_("Les réservations se créent depuis la fiche d'un dossier, à partir des lignes de partenaires du devis."),
 };
-export const reservationsVides = (reglages) => (estTaxi(reglages) ? VIDES_TRANSFERTS : reglages && reglages.fonctionnement === "excursions" ? VIDES_EXCURSIONS : VIDES_DEVIS);
+// La façon de travailler du modèle « agence d'excursions », lue sur le modèle lui-même (modeles-metier.mjs) et non écrite ici.
+const FONCTIONNEMENT_EXCURSIONS = departModele("tour_agency").reglages.fonctionnement;
+export const reservationsVides = (reglages) => (estTaxi(reglages) ? VIDES_TRANSFERTS : reglages && reglages.fonctionnement === FONCTIONNEMENT_EXCURSIONS ? VIDES_EXCURSIONS : VIDES_DEVIS);
