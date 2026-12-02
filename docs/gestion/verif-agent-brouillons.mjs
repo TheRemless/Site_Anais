@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-brouillons.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -92,7 +92,7 @@ await gf("", null);
 console.log("== Envoi : le brouillon part dans la même transaction ==");
 await garder("nani", ent.secret, conv.id, "texte à envoyer");
 const c2 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Neuve') returning id", [ent.secret])).rows[0];
-await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [conv.id]);
+exige(await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [conv.id]), "ligne 95 : écriture de préparation", true);
 const p1 = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [conv.id])).rows[0].r;
 ok(p1.ok && (await un("select count(*)::int n from agent_brouillons where conversation_id = $1 and texte <> ''", [conv.id])).n === 0, "prendre l'envoi vide le brouillon de la conversation");
 ok((await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null and texte <> ''", [U.nani])).n === 1, "… pas celui d'une conversation neuve quand la conversation a déjà des messages");
@@ -100,14 +100,14 @@ await comme("nani", "select rendre_agent_conversation($1, $2)", [conv.id, p1.jet
 const p2 = (await comme("nani", "select prendre_agent_conversation_envoi($1, null) r", [c2.id])).rows[0].r;
 ok(p2.ok && (await un("select count(*)::int n from agent_brouillons where user_id = $1 and conversation_id is null and texte <> ''", [U.nani])).n === 0, "première prise d'une conversation neuve : le brouillon « nouvelle » part aussi");
 await garder("nani", ent.secret, c2.id, "à supprimer");
-await comme("nani", "delete from agent_conversations where id = $1", [c2.id]);
+exige(await comme("nani", "delete from agent_conversations where id = $1", [c2.id]), "ligne 103 : écriture de préparation", true);
 ok((await un("select count(*)::int n from agent_brouillons where conversation_id = $1", [c2.id])).n === 0, "conversation supprimée : son brouillon aussi");
 
 console.log("== Matrice : deux appareils, horloges à +10 et -10 minutes, vrai code du navigateur (agent-brouillon.mjs) ==");
 const { creerSynchro } = await import(new URL("../../src/gestion/js/agent-brouillon.mjs", "file://" + fs.realpathSync(W) + "/").href);
 const pause = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const cm = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Matrice') returning id", [ent.secret])).rows[0].id;
-await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [cm]);
+exige(await comme("nani", "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [cm]), "ligne 110 : écriture de préparation", true);
 // Le dépôt du magasin (store-supabase.mjs) : les traces ne se lisent pas, l'âge de la frappe part.
 const depotNani = {
   lire: async (e) => (await comme("nani", "select conversation_id, texte, pieces, maj_le from agent_brouillons where entite_id = $1 and texte <> ''", [e])).rows.map((r) => ({ ...r, maj_le: new Date(r.maj_le).toISOString() })),
@@ -229,7 +229,7 @@ ok((await reessayer("nani", j6)).raison === "rien_a_reessayer", "sans réponse a
 await rendre6(j6);
 await msg("assistant", [{ type: "tool_use", id: "t1", name: "x", input: {} }]);
 await msg("user", [{ type: "tool_result", tool_use_id: "t1", content: "{}" }]);
-await comme("nani", "insert into agent_cartes (conversation_id, genre, titre) values ($1, 'reponse', 'Carte à écarter'), ($1, 'dossier', 'Carte à écarter aussi')", [c6.id]);
+exige(await comme("nani", "insert into agent_cartes (conversation_id, genre, titre) values ($1, 'reponse', 'Carte à écarter'), ($1, 'dossier', 'Carte à écarter aussi')", [c6.id]), "ligne 232 : écriture de préparation", true);
 await msg("assistant", [{ type: "text", text: "Deuxième réponse" }]);
 j6 = await prendre6();
 ok((await reessayer("mook", j6)).ok !== true, "un collègue, même avec le jeton, ne réessaie pas");
@@ -240,7 +240,7 @@ const restants = await un("select count(*)::int n, max(id) dernier from agent_me
 ok(restants.n === 3 && (await un("select contenu->0->>'text' t from agent_messages where id = $1", [restants.dernier])).t === "Deuxième demande", "le fil s'arrête au dernier message de la personne (résultats d'outil compris retirés)");
 ok((await un("select count(*)::int n from agent_cartes where conversation_id = $1 and statut = 'ecartee'", [c6.id])).n === 2, "cartes écartées, pas supprimées");
 await msg("assistant", [{ type: "text", text: "Troisième réponse" }]);
-await comme("nani", "insert into agent_cartes (conversation_id, genre, titre) values ($1, 'dossier', 'Validée')", [c6.id]);
+exige(await comme("nani", "insert into agent_cartes (conversation_id, genre, titre) values ($1, 'dossier', 'Validée')", [c6.id]), "ligne 243 : écriture de préparation", true);
 await db.exec(`update agent_cartes set statut = 'validee' where conversation_id = '${c6.id}' and titre = 'Validée'`);
 j6 = await prendre6();
 ok((await reessayer("nani", j6)).raison === "carte_validee" && (await un("select count(*)::int n from agent_messages where conversation_id = $1", [c6.id])).n === 4, "une carte validée : refusé, rien n'est effacé");
@@ -249,7 +249,7 @@ ok(!(await comme("nani", "delete from agent_messages where conversation_id = $1"
 
 console.log("== Migration 145 : chercher dans les messages ==");
 const c5 = (await comme("nani", "insert into agent_conversations (entite_id, titre) values ($1, 'Client fictif') returning id", [ent.secret])).rows[0];
-await comme("nani", `insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[{"type":"text","text":"Transfert vers airport de Krabi samedi"}]'), ($1, 'assistant', '[{"type":"tool_use","id":"t","name":"x","input":{"net":"secretnet"}}]'), ($1, 'user', '[{"type":"tool_result","tool_use_id":"t","content":"commission 100_% secretnet"}]')`, [c5.id]);
+exige(await comme("nani", `insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[{"type":"text","text":"Transfert vers airport de Krabi samedi"}]'), ($1, 'assistant', '[{"type":"tool_use","id":"t","name":"x","input":{"net":"secretnet"}}]'), ($1, 'user', '[{"type":"tool_result","tool_use_id":"t","content":"commission 100_% secretnet"}]')`, [c5.id]), "ligne 252 : écriture de préparation", true);
 const cherche = (k, q) => comme(k, "select * from chercher_agent($1, $2)", [ent.secret, q]);
 const t1 = await cherche("nani", "AIRPORT");
 ok(t1.ok && t1.rows.length === 1 && t1.rows[0].conversation_id === c5.id && /airport de Krabi/.test(t1.rows[0].extrait), "un mot d'un message est trouvé, casse ignorée, avec son extrait");
