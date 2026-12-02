@@ -1,0 +1,79 @@
+{
+ "lire": "Erreurs de types déjà là au 02.12.2026, par fonction, fichier et code TypeScript. Ne peut que baisser (cliquet contre la base). Voir tests/deno/verifier.mjs.",
+ "fonctions": {
+  "agent": {
+   "agent/index.ts TS2322": 25,
+   "agent/index.ts TS2339": 6,
+   "agent/index.ts TS2345": 6,
+   "agent/index.ts TS2353": 1,
+   "agent/index.ts TS2769": 1,
+   "agent/index.ts TS7006": 2
+  },
+  "ameliorations": {
+   "ameliorations/index.ts TS2322": 2
+  },
+  "assistant": {
+   "assistant/index.ts TS18047": 6,
+   "assistant/index.ts TS2322": 3,
+   "assistant/index.ts TS2339": 2,
+   "assistant/index.ts TS2345": 2,
+   "assistant/index.ts TS2352": 1,
+   "assistant/index.ts TS7006": 3
+  },
+  "banque": {
+   "banque/index.ts TS2322": 3,
+   "banque/index.ts TS7005": 1,
+   "banque/index.ts TS7034": 1
+  },
+  "demande-essai": {
+   "demande-essai/index.ts TS2322": 1
+  },
+  "demande-site": {
+   "demande-site/index.ts TS2322": 2
+  },
+  "invitation": {
+   "invitation/index.ts TS2322": 2,
+   "invitation/index.ts TS2345": 1,
+   "invitation/index.ts TS7006": 3
+  },
+  "rappels": {
+   "rappels/index.ts TS18046": 10,
+   "rappels/index.ts TS18047": 5,
+   "rappels/index.ts TS18048": 1,
+   "rappels/index.ts TS2322": 2,
+   "rappels/index.ts TS2339": 68,
+   "rappels/index.ts TS2345": 15,
+   "rappels/index.ts TS2353": 3,
+   "rappels/index.ts TS2698": 1,
+   "rappels/index.ts TS7006": 3
+  },
+  "whatsapp": {
+   "whatsapp/index.ts TS2322": 4,
+   "whatsapp/pret.ts TS2322": 3,
+   "whatsapp/pret.ts TS7006": 1,
+   "whatsapp/reponse.ts TS18047": 1,
+   "whatsapp/reponse.ts TS18048": 1,
+   "whatsapp/reponse.ts TS2322": 18,
+   "whatsapp/reponse.ts TS2339": 6,
+   "whatsapp/reponse.ts TS2345": 3,
+   "whatsapp/reponse.ts TS2353": 2,
+   "whatsapp/reponse.ts TS7006": 3,
+   "whatsapp/suivi.ts TS2322": 1,
+   "whatsapp/suivi.ts TS2345": 1,
+   "whatsapp/suivi.ts TS7006": 1
+  },
+  "whatsapp-envoi": {
+   "whatsapp-envoi/index.ts TS2322": 3,
+   "whatsapp-envoi/index.ts TS2339": 6
+  },
+  "whatsapp-preparer": {
+   "whatsapp/reponse.ts TS18047": 1,
+   "whatsapp/reponse.ts TS18048": 1,
+   "whatsapp/reponse.ts TS2322": 18,
+   "whatsapp/reponse.ts TS2339": 6,
+   "whatsapp/reponse.ts TS2345": 3,
+   "whatsapp/reponse.ts TS2353": 2,
+   "whatsapp/reponse.ts TS7006": 3
+  }
+ }
+}
