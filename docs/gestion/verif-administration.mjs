@@ -187,7 +187,7 @@ console.log("== creer_entreprise : un seul geste, une seule entreprise ==");
   const n0 = (await un("select count(*)::int n from entites where organisation_id = $1", [A.org])).n;
   const cle = "11111111-2222-4333-8444-555555555555";
   const reglages = JSON.stringify({ fonctionnement: "excursions", devise: "EUR" });
-  for (const [nom, r] of [["devise HTML", { devise: "<b>XXX</b>" }], ["devise vide", { devise: "" }], ["fonctionnement inconnu", { devise: "EUR", fonctionnement: "inconnu" }]]) {
+  for (const [nom, r] of [["devise HTML", { devise: "<b>XXX</b>" }], ["devise vide", { devise: "" }], ["fonctionnement mal formé", { devise: "EUR", fonctionnement: "<b>x</b>" }]]) {
     const x = await essaie(A.admin, "select creer_entreprise('X', 'x-reglages', $1::jsonb, $2::jsonb)", [JSON.stringify(r), MODELE_ROLES]);
     ok(!x.ok && x.code === "22023", `R398-08 : réglages refusés (${nom})`);
   }

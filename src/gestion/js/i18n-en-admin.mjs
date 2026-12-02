@@ -61,7 +61,7 @@ export const EN_ADMIN = {
   "Facultatif. Sinon, l'adresse est affichée.": "Optional. Otherwise the address is shown.",
   "Français ou anglais. La personne peut la changer ensuite.": "French or English. The person can change it later.",
   "L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.": "The agency has no active company yet: the person will have access to nothing.",
-  "L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable 24 heures.": "The tool sends no email: it gives you a message with a link to send yourself. The link works once and stays valid for 24 hours.",
+  "L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable {n} heures.": "The tool sends no email: it gives you a message with a link to send yourself. The link works once and stays valid for {n} hours.",
   "Toute l'agence, avec l'administration": "The whole agency, with administration",
   "Invitation expirée": "Invitation expired",
   "Lien expiré le {date} à {heure}. Renvoyez-en un.": "Link expired on {date} at {heure}. Send a new one.",
@@ -74,7 +74,7 @@ export const EN_ADMIN = {
   "Garder l'invitation": "Keep the invitation",
   "Invitation annulée.": "Invitation cancelled.",
   "Renvoyer le lien": "Resend the link",
-  "Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Renvoyer le lien » dans la liste des personnes.": "The link works only once and expires soon: send it right away. Expired? “Resend the link” in the list of people.",
+  "Le lien ne sert qu'une fois : envoyez-le tout de suite. Expiré ? « Renvoyer le lien » dans la liste des personnes.": "The link works only once: send it right away. Expired? “Resend the link” in the list of people.",
   "Cet écran est réservé à l'administration de l'agence.": "This screen is reserved for the agency's administration.",
   "« Inviter une personne » crée son compte avec ses accès et vous donne un lien à lui envoyer : elle y choisit son mot de passe. Tant qu'elle ne s'est pas connectée, l'invitation reste en attente : renvoyez un lien ou annulez-la. « Gérer l'accès » change ses rôles et sa langue, coupe ou supprime le compte.": "“Invite a person” creates their account with their access and gives you a link to send them: they choose their password there. Until they log in, the invitation stays pending: resend a link or cancel it. “Manage access” changes their roles and language, suspends or deletes the account.",
 };

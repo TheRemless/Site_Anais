@@ -3510,7 +3510,7 @@ export const EN = {
   "Retirer ces droits": "Remove these rights",
   "Tous les droits, calculés : un droit ajouté plus tard à l'outil arrive seul dans ce rôle, sans rien régler.": "All rights, calculated: a right added to the tool later arrives in this role by itself, with nothing to set.",
   "Message à envoyer, lien compris": "Message to send, link included",
-  "Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».": "The link works only once and expires soon: send it right away. Expired? “Manage access”, then “Link to choose a password”.",
+  "Le lien ne sert qu'une fois : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».": "The link works only once: send it right away. Expired? “Manage access”, then “Link to choose a password”.",
   "Par e-mail": "By email",
   "Celle de son navigateur": "Their browser's language",
   "Créer le compte et le lien": "Create the account and the link",
@@ -4048,7 +4048,7 @@ export const EN = {
   "Liste des clients indisponible : {message}": "Client list unavailable: {message}",
   "Client déjà en service ou suspendu : son administrateur règle la suite": "Client already in use or suspended: their administrator takes it from here",
   "Rôles invalides": "Invalid roles",
-  "Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.": "The link works once and expires soon: send it right away. Expired? “Resume” in the client list creates a new one, as long as the client has not signed in.",
+  "Le lien ne sert qu'une fois : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.": "The link works once: send it right away. Expired? “Resume” in the client list creates a new one, as long as the client has not signed in.",
   // Fiches clients partagées (migration 46).
   "Ce client appartient à une autre entreprise qui ne partage pas ses clients avec celle-ci.": "This client belongs to another business that does not share its clients with this one.",
   "Seule l'administration utilise les clients d'une autre entreprise.": "Only administrators use another business's clients.",

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { nettoyer, droitsOuverts, codeLibre, erreursEntreprise, deviseProposee, ACTIVITES, modeleDeLActivite, rolePropose, resumeRole, adresseConnue, emailPlausible, etatInvitation } from "../src/gestion/js/admin-calc.mjs";
 import { droitsProposes } from "../src/gestion/js/droits.mjs";
 import { finDuLien, HEURES_LIEN } from "../supabase/functions/invitation/calc.js";
+import { HEURES_LIEN as HEURES_ECRAN, messageLien } from "../src/gestion/js/compte-calc.mjs";
 
 const admin = fs.readFileSync(new URL("../src/gestion/js/views/admin.mjs", import.meta.url), "utf8");
 
@@ -129,4 +130,12 @@ test("R398-09 : la demande d'essai ouvre « Nouveau client » par son paramètre
   for (const champ of ["organisation", "nom", "email"]) assert.match(bloc, new RegExp(`propre\\(pre\\.${champ}, \\d+\\)`), champ);
   assert.match(bloc, /MODELES\.some\(\(m\) => m\.id === pre\.modele\)/);
   assert.match(bloc, /LANGUES\.some\(\(l\) => l\.code === pre\.langue\)/);
+});
+
+test("R398-10 : une seule durée de lien, la même pour la fonction, l'écran, la démo et le message envoyé", () => {
+  assert.equal(HEURES_ECRAN, HEURES_LIEN);
+  assert.match(messageLien({ lien: "https://x", langue: "fr", type: "invite" }), new RegExp(`reste valable ${HEURES_LIEN} heures`));
+  assert.doesNotMatch(admin, /expire vite/);
+  const demo = fs.readFileSync(new URL("../src/gestion/js/store-local.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(demo, /24 \* 3600e3/);
 });

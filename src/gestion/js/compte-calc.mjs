@@ -77,6 +77,10 @@ const langueEnvoi = (...choix) => choix.find(estLangue) || langueActive();
 // Objet de l'e-mail qui porte le message ci-dessous, dans la même langue.
 export const objetLien = ({ langue, type = "invite", langueOrganisation }) => trDans(langueEnvoi(langue, langueOrganisation), type === "invite" ? N_("Votre accès à Gestion") : N_("Votre mot de passe Gestion"), null, EN_NEUTRE);
 
+// Durée d'un lien d'invitation ou de mot de passe, en heures (R398-10) : la même que HEURES_LIEN de la fonction « invitation »
+// (supabase/functions/invitation/calc.js, test qui les lie) et que le réglage Auth « Email OTP Expiration » (86400 secondes).
+export const HEURES_LIEN = 24;
+
 // Message prêt à envoyer avec le lien (WhatsApp ou e-mail), dans la langue de la personne invitée.
 export function messageLien({ lien, langue, type = "invite", nom = "", langueOrganisation }) {
   const code = langueEnvoi(langue, langueOrganisation);
@@ -85,6 +89,6 @@ export function messageLien({ lien, langue, type = "invite", nom = "", langueOrg
   const corps = type === "invite"
     ? dire(N_("Voici votre accès à Gestion. Ouvrez ce lien et choisissez votre mot de passe :"))
     : dire(N_("Ouvrez ce lien pour choisir un nouveau mot de passe pour Gestion :"));
-  const fin = dire(N_("Le lien ne sert qu'une fois et expire vite."));
+  const fin = dire(N_("Le lien ne sert qu'une fois et reste valable {n} heures."), { n: HEURES_LIEN });
   return `${salut}\n\n${corps}\n${lien}\n\n${fin}`;
 }

@@ -4,7 +4,7 @@ import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
 import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, partagerClients, changerEntite } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
-import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien } from "../compte-calc.mjs";
+import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien, HEURES_LIEN } from "../compte-calc.mjs";
 import { h, champ, modal, toast, confirmer, icone, saisie, erreurChamp, focusPremiereErreur } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
@@ -530,7 +530,7 @@ function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourC
       // Lien d'un client (éditeur) : l'ouvrir soi-même connecterait l'éditeur au compte du client et compterait comme sa première connexion.
       pourClient ? h("p", { class: "bandeau-info", role: "note" }, tr("À envoyer au client sans l'ouvrir vous-même : ce lien connecte à son compte.")) : null,
       expire ? h("p", { class: "aide" }, tr("Valable jusqu'au {date} à {heure}.", { date: formatDate(expire), heure: formatHeure(expire) })) : null,
-      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : type === "invite" ? tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Renvoyer le lien » dans la liste des personnes.") : tr("Le lien ne sert qu'une fois et expire vite : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
+      h("p", { class: "aide" }, pourClient ? tr("Le lien ne sert qu'une fois : envoyez-le tout de suite. Expiré ? « Reprendre » dans la liste des clients en crée un nouveau, tant que le client ne s'est pas connecté.") : type === "invite" ? tr("Le lien ne sert qu'une fois : envoyez-le tout de suite. Expiré ? « Renvoyer le lien » dans la liste des personnes.") : tr("Le lien ne sert qu'une fois : envoyez-le tout de suite. Expiré ? « Gérer l'accès », puis « Lien pour choisir un mot de passe ».")),
       h(
         "div",
         { class: "actions" },
@@ -690,7 +690,7 @@ function inviterModal(apres, attente = []) {
       champ(tr("Nom affiché"), nom, tr("Facultatif. Sinon, l'adresse est affichée.")),
       champ(tr("Langue de l'outil"), langue, tr("Français ou anglais. La personne peut la changer ensuite.")),
       actives.length ? acces : h("p", { class: "aide" }, tr("L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.")),
-      h("p", { class: "aide" }, tr("L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable 24 heures.")),
+      h("p", { class: "aide" }, tr("L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable {n} heures.", { n: HEURES_LIEN })),
       bandeau,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
     ),
