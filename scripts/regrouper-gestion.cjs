@@ -24,6 +24,28 @@ async function regrouperGestion({ source, sortie }) {
   const esbuild = require("esbuild");
   const dossier = path.join(sortie, DOSSIER);
   fs.rmSync(dossier, { recursive: true, force: true });
+  fs.mkdirSync(dossier, { recursive: true });
+  // Feuilles de style : nom empreinté, commentaires et blancs retirés (un tiers de moins à télécharger). Seulement eux : aucune règle fusionnée,
+  // réécrite ou déplacée (minifyWhitespace, pas minify).
+  const css = {};
+  for (const f of fs.readdirSync(path.join(source, "css")).filter((f) => f.endsWith(".css")).sort()) {
+    const contenu = compacter(esbuild, fs.readFileSync(path.join(source, "css", f), "utf8"));
+    const cible = `${DOSSIER}/${f.replace(/\.css$/, "")}-${empreinte(contenu)}.css`;
+    fs.writeFileSync(path.join(sortie, cible), contenu);
+    css[f] = cible;
+  }
+
+  // Les feuilles d'un seul écran (css/banque.css, css/admin.css…) sont posées par le code de l'écran : leur adresse y devient l'adresse empreintée,
+  // gardée un an et par le service worker comme le reste, au lieu d'être revalidée à chaque ouverture (l'écran s'affichait sans elle, puis bougeait).
+  const adressesEmpreintees = {
+    name: "feuilles-empreintees",
+    setup: (build) =>
+      build.onLoad({ filter: /[\\/]gestion[\\/]js[\\/].*\.mjs$/ }, ({ path: fichier }) => {
+        const texte = fs.readFileSync(fichier, "utf8");
+        return { contents: texte.replace(/"css\/([\w-]+\.css)"/g, (tout, f) => { if (!css[f]) throw new Error(`regrouper-gestion : ${tout} absente de css/`); return JSON.stringify(css[f]); }), loader: "js" };
+      }),
+  };
+
   const resultat = await esbuild.build({
     entryPoints: [path.join(source, "js/app.mjs")],
     bundle: true,
@@ -35,6 +57,7 @@ async function regrouperGestion({ source, sortie }) {
     chunkNames: "[name]-[hash]",
     metafile: true,
     legalComments: "none",
+    plugins: [adressesEmpreintees],
     logLevel: "warning",
     // html2canvas (vendor/, recopiée telle quelle) a un « case » en double sans effet : on ne la modifie pas, l'avertissement est tu.
     logOverride: { "duplicate-case": "silent" },
@@ -47,20 +70,12 @@ async function regrouperGestion({ source, sortie }) {
   // Les morceaux que le premier écran importe directement : annoncés d'avance (un seul aller-retour au lieu d'une cascade).
   const premiers = sorties[entree].imports.filter((i) => i.kind === "import-statement").map((i) => nom(i.path));
 
-  // Feuilles de style : nom empreinté, commentaires et blancs retirés (un tiers de moins à télécharger). Seulement eux : aucune règle fusionnée,
-  // réécrite ou déplacée (minifyWhitespace, pas minify).
-  const css = {};
-  for (const f of ["app.css", "document.css"]) {
-    const contenu = compacter(esbuild, fs.readFileSync(path.join(source, "css", f), "utf8"));
-    const cible = `${DOSSIER}/${f.replace(/\.css$/, "")}-${empreinte(contenu)}.css`;
-    fs.writeFileSync(path.join(sortie, cible), contenu);
-    css[f] = cible;
-  }
-
   // index.html : la feuille de style empreintée, le point d'entrée regroupé et ses morceaux annoncés.
   const fichierIndex = path.join(sortie, "index.html");
   let index = fs.readFileSync(fichierIndex, "utf8");
   index = index.replace(/^<!-- Les modules du premier écran[^\n]*\n/m, "").replace(/^<link rel="modulepreload" href="[^"]+">\n/gm, "");
+  const feuillesDeLaPage = ["app.css", "document.css"].map((f) => css[f]);
+  for (const f of ["app.css", "document.css"]) if (!index.includes(`href="css/${f}"`)) throw new Error(`regrouper-gestion : css/${f} introuvable dans index.html`);
   for (const [f, cible] of Object.entries(css)) index = index.replace(`href="css/${f}"`, `href="${cible}"`);
   const precharges = premiers.map((p) => `<link rel="modulepreload" href="${p}">\n`).join("");
   index = index.replace('<script type="module" src="js/app.mjs"></script>', `${precharges}<script type="module" src="${nom(entree)}"></script>`);
@@ -74,13 +89,13 @@ async function regrouperGestion({ source, sortie }) {
   // chargé à la demande est gardé la première fois qu'il sert (pas de téléchargement d'écrans jamais ouverts sur un téléphone en 4G).
   // Sa version suit TOUS les fichiers regroupés : le navigateur installe le nouveau service worker, qui efface les fichiers d'avant.
   const { fichiers, version: versionSw } = empreinteRegroupes(sortie);
-  const precharge = [nom(entree), ...premiers, ...Object.values(css)];
+  const precharge = [nom(entree), ...premiers, ...feuillesDeLaPage];
   const fichierSw = path.join(sortie, "sw.js");
   const sw = fs.readFileSync(fichierSw, "utf8");
   const marque = /const PRECHARGE = \[\];\nconst VERSION_APP = "source";/;
   if (!marque.test(sw)) throw new Error("regrouper-gestion : marque PRECHARGE / VERSION_APP introuvable dans sw.js");
   fs.writeFileSync(fichierSw, sw.replace(marque, `const PRECHARGE = ${JSON.stringify(precharge)};\nconst VERSION_APP = "${versionSw}";`));
-  return { entree: nom(entree), premiers, css: Object.values(css), fichiers, precharge, versionSw };
+  return { entree: nom(entree), premiers, css: feuillesDeLaPage, fichiers, precharge, versionSw };
 }
 
 // L'empreinte de la liste des fichiers regroupés publiés (leurs noms portent déjà l'empreinte de leur contenu).
