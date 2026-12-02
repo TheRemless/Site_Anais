@@ -35,9 +35,10 @@ export const masquerNumeros = (texte) =>
 function reconnus(cible, n, attenduC, resteC) {
   const regle = c2(nombre(cible === "net" ? n.net_paye : n.commission_recue) || 0);
   const prevu = c2(nombre(cible === "net" ? n.net_prevu : n.commission_prevue) || 0);
-  const enPartie = regle > 0 && regle < prevu && attenduC === prevu;
+  const enPartie = cible !== "service" && regle > 0 && regle < prevu && attenduC === prevu;
   const deja = prevu - resteC;
-  return enPartie && deja < regle ? [regle - deja, prevu - regle] : [resteC];
+  // Le solde déjà rapproché avant le versement noté (net 600, 400 notés, 200 rapprochés) : ce qui reste libre désigne aussi la fiche.
+  return enPartie && deja < regle ? [regle - deja, prevu - regle, ...(deja ? [resteC] : [])] : [resteC];
 }
 const leplus = (a, b) => (a === null ? b : b === null ? a : Math.max(a, b));
 export function attenduFiche(cible, n) {
@@ -85,12 +86,16 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
   for (const n of [...nets, ...sansNet]) {
     if (entites && !entites.has(n.entite_id)) continue;
     const r = resa.get(n.reservation_id);
-    if (!r || r.statut === "annule") continue;
+    if (!r) continue;
     // Un dossier annulé ne reçoit plus de commission (relecture indépendante de la PR 424).
-    const dossier = (b.dossiers || []).find((d) => d.id === r.dossier_id);
-    if (annules.has(r.dossier_id) || (dossier && dossier.annule)) continue;
+    const dossier = dossiers.get(r.dossier_id);
+    // Un remboursement vient souvent d'un service annulé : celui-là reste proposé, et dit annulé.
+    const annule = r.statut === "annule" || annules.has(r.dossier_id) || !!(dossier && dossier.annule);
+    if (annule && cible_ !== "service") continue;
     const attendu = cible_ === "service" ? nombre(r.montant_vente) : attenduFiche(cible_, n);
     if (attendu === null && !manquantes && cible_ !== "service") continue;
+    // Une commission ne manque que sur un service payé sur place : payé chez nous, le partenaire n'en reverse pas.
+    if (attendu === null && cible_ === "commission" && !r.paye_sur_place) continue;
     const d = dossiers.get(r.dossier_id) || {};
     const c = clients.get(d.client_id);
     const fiche = {
@@ -104,6 +109,9 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
       libelle: r.libelle || "",
       date: r.date_service || null,
       attendu,
+      exact: false,
+      annule,
+      soldee: cible_ === "commission" && !!n.commission_recue_le,
       prevue: cible_ === "commission" ? nombre(n.commission_prevue) : nombre(n.net_prevu),
       recue: cible_ === "commission" ? nombre(n.commission_recue) : nombre(n.net_paye),
       deja: (deja.get(`${cible_}:${n.id}`) || 0) / 100,
@@ -117,6 +125,7 @@ export function fichesCandidates(brut, { cible, entites, montant, date, recherch
       if (!mots.every((m) => texte.includes(m))) continue;
     }
     const ecart = attendu === null ? vise : Math.min(...reconnus(cible_, n, c2(attendu), c2(fiche.reste)).map((x) => Math.abs(x - vise)));
+    fiche.exact = attendu !== null && ecart === 0;
     const jours = jMvt !== null && fiche.date ? Math.abs(jour(fiche.date) - jMvt) : 365;
     // Un service sans commission notée n'est proposé que s'il est proche du mouvement (45 jours) : la liste reste courte.
     if (attendu === null && cible_ === "commission" && jours > 45) continue;
@@ -148,6 +157,7 @@ export function paiementsCandidats(brut, paiements, { montant, date, recherche =
     })
     .filter((p) => autresDevises || !p.autreDevise)
     .filter((p) => !mots.length || mots.every((m) => sansAccents([p.ref, p.client, String(p.montant), String(p.montant).replace(".", ",")].join(" ")).includes(m)))
+    .map((p) => ({ ...p, exact: c2(p.deja ? p.reste : p.montant) === vise }))
     .map((p) => ({ p, rang: score(Math.abs(c2(p.deja ? p.reste : p.montant) - vise), vise, jMvt !== null && p.date ? Math.abs(jour(p.date) - jMvt) : 365) + (p.autreDevise ? 1e7 : 0) }))
     .sort((a, b) => a.rang - b.rang)
     .slice(0, limite)

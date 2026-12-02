@@ -173,20 +173,26 @@
 .banque-sans-justif.manque { color: var(--banque-propose); }
 .banque-espace.avec-panneau { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: var(--espace-5); align-items: start; }
 .banque-jour { margin: 0; }
-.banque-jour-titre { position: sticky; top: var(--haut-barre); z-index: 2; margin: 0; padding: var(--espace-3) var(--espace-2) var(--espace-2); background: var(--fond, #fff); font-size: var(--texte-s); font-weight: 600; color: var(--texte-2); text-transform: capitalize; border-bottom: 1px solid var(--bord); }
+.banque-jour-titre { position: sticky; top: var(--haut-barre); z-index: 2; margin: 0; padding: var(--espace-3) var(--espace-2) var(--espace-2); background: var(--fond, #fff); font-size: var(--texte-s); font-weight: 600; color: var(--texte-2); border-bottom: 1px solid var(--bord); }
+.banque-jour-titre time { display: inline-block; }
+.banque-jour-titre time::first-letter { text-transform: uppercase; }
 .banque-ligne { display: grid; grid-template-columns: 2.75rem 3.25rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) 8.5rem 6.75rem; grid-template-areas: "sel heure qui nature justif montant statut" ". . actions actions actions actions actions"; align-items: center; gap: var(--espace-1) var(--espace-3); padding: var(--espace-3) var(--espace-2); border-bottom: 1px solid var(--bord); cursor: pointer; }
 .banque-ligne:hover { background: var(--surface-2); }
-.banque-ligne:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
-.banque-ligne[aria-current="true"] { background: var(--teal-100); }
+.banque-ligne:has(.banque-ligne-ouvrir:focus-visible) { outline: 3px solid var(--focus); outline-offset: -3px; }
+.banque-ligne[data-ouvert] { background: var(--teal-100); }
 .banque-ligne-heure { grid-area: heure; color: var(--texte-2); font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
 .banque-ligne-qui { grid-area: qui; display: flex; flex-direction: column; min-width: 0; }
+/* Le bouton de la ligne n'a pas l'air d'un bouton : c'est la ligne qui s'ouvre. */
+button.banque-ligne-ouvrir { align-items: stretch; justify-content: center; gap: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; white-space: normal; }
+button.banque-ligne-ouvrir:hover { background: none; }
+button.banque-ligne-ouvrir:focus-visible { outline: none; }
 .banque-ligne .banque-mvt-montant { grid-area: montant; }
 .banque-ligne .banque-statut { grid-area: statut; }
 .banque-ligne.ignore .banque-mvt-qui, .banque-ligne.ignore .banque-mvt-montant { color: var(--texte-2); }
 .banque-nature { grid-area: nature; font-size: var(--texte-s); min-width: 0; overflow-wrap: anywhere; }
 .banque-nature.proposee { color: var(--banque-propose); font-style: italic; }
 .banque-nature-confiance { font-style: normal; font-variant-numeric: tabular-nums; }
-.banque-nature.vide { color: var(--texte-2); }
+.banque-nature.aucune { color: var(--texte-2); }
 .banque-justif { grid-area: justif; display: inline-flex; align-items: center; gap: var(--espace-2); font-size: var(--texte-s); min-width: 0; margin: 0; }
 .banque-justif > span { overflow-wrap: anywhere; }
 .banque-justif svg { flex: none; }
@@ -208,6 +214,8 @@
 .banque-panneau-bloc:last-child { border-bottom: 0; }
 .banque-panneau-bloc > h3 { margin: 0 0 var(--espace-3); font-size: var(--texte-s); font-weight: 700; }
 .banque-panneau-bloc .banque-proposition, .banque-panneau-bloc .banque-explique { margin-left: 0; }
+.banque-panneau-bloc .banque-proposition li, .banque-panneau-bloc .banque-explique li { grid-template-columns: minmax(0, 1fr) auto; }
+.banque-panneau-bloc .banque-part-libelle { grid-column: 1 / -1; grid-row: 2; }
 .banque-fiche-mvt { display: grid; grid-template-columns: 1fr 1fr; gap: var(--espace-3) var(--espace-4); margin: 0; padding: var(--espace-4); border-bottom: 1px solid var(--bord); }
 .banque-fiche-mvt div { min-width: 0; }
 .banque-fiche-mvt dt { font-size: var(--texte-xs); color: var(--texte-2); }
@@ -230,7 +238,12 @@
 .banque-correction:empty { display: none; }
 .banque-correction-ligne { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: baseline; margin: 0; font-size: var(--texte-s); }
 .banque-correction-form { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0 var(--espace-3); align-items: end; padding: var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); }
-.banque-correction-form .champ:nth-of-type(3), .banque-correction-form > button { grid-column: 1 / -1; justify-self: start; }
+.banque-correction-form .champ:nth-of-type(n + 3), .banque-correction-pied { grid-column: 1 / -1; }
+.banque-correction-form .champ[hidden] { display: none; }
+.banque-correction-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3); }
+.banque-correction-prete { padding: var(--espace-3); border-radius: var(--rayon); background: var(--teal-100); align-items: center; }
+.banque-correction-prete svg { flex: none; color: var(--teal-700); }
+.banque-correction-prete > span { flex: 1 1 12rem; }
 .banque-fiche-manque { font-size: var(--texte-xs); color: var(--banque-propose); }
 .banque-justif-bloc .banque-justif { display: flex; align-items: flex-start; margin-bottom: var(--espace-3); }
 .banque-justif-liste { list-style: none; margin: 0 0 var(--espace-3); padding: 0; display: flex; flex-direction: column; gap: var(--espace-2); }
@@ -266,7 +279,8 @@
   .banque-recherche { max-width: none; }
   .banque-part { grid-template-columns: minmax(0, 1fr) 7rem; }
   .banque-part > select, .banque-part > input[type="text"] { grid-column: 1 / -1; }
-  .banque-part > select:first-child { grid-column: 1; }
+  .banque-part > select:first-child, .banque-expliquer .banque-part > select:first-child { grid-column: 1 / -1; }
+  .banque-expliquer .banque-part > input[type="number"] { grid-column: 1; }
   .banque-part > .bouton-icone { grid-column: 2; justify-self: end; }
   .banque-fiches { max-height: 50vh; }
   .banque-form { grid-template-columns: minmax(0, 1fr); }

@@ -100,8 +100,6 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const pai = r.cible === "paiement" ? (d().paiements || []).find((x) => x.id === r.cible_id) : null;
       const total = r.cible === "paiement" ? val((pai || {}).montant) : attenduFiche(r.cible, n);
       const deja = d().banque_rapprochements.filter((x) => x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide" && x.id !== r.id).reduce((t, x) => t + c2(x.montant), 0);
-      if (total !== null && !deja && c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Ce montant dépasse celui de la fiche"));
-      if (total !== null && deja + c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
       const e = r.cible === "paiement" ? ((d().paiements || []).find((x) => x.id === r.cible_id) || {}).entite_id : (n || {}).entite_id;
       // La devise, comme la base (migration 217) : celle du document du dossier pour un paiement, sinon celle de l'entreprise.
       const docs = pai ? (d().documents || []).filter((x) => x.dossier_id === pai.dossier_id) : [];
@@ -109,6 +107,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const fiche = String((doc && (doc.contenu || {}).devise) || ((d().reglages || {})[e] || {}).devise || "").toUpperCase();
       const duCompte = String((d().banque_comptes.find((c) => c.id === m.compte_id) || {}).devise || "").toUpperCase();
       if (fiche && duCompte && fiche !== duCompte) throw new Error(tr("Cette fiche est dans une autre devise que le compte"));
+      if (total !== null && !deja && c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Ce montant dépasse celui de la fiche"));
+      if (total !== null && deja + c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
       if (e) r.cible_entite_id = e;
     }
     if (r.cible === "depense" && r.cible_id) {
@@ -125,6 +125,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       d().banque_depenses.push(dep);
       r.cible_id = dep.id;
     }
+    // Comme l'index banque_rapprochements_unique (migration 205), message brut compris : une fiche ne se lie qu'une fois au même mouvement.
+    if (r.cible_id && d().banque_rapprochements.some((x) => x.id !== r.id && x.mouvement_id === r.mouvement_id && x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide")) throw new Error('duplicate key value violates unique constraint "banque_rapprochements_unique"');
     r.statut = "valide";
     r.decide_le = maintenant();
     r.decide_par = utilisateur().user_id;
@@ -318,7 +320,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     async banqueComptes() {
       return structuredClone(d().banque_comptes.filter((c) => peut(c.entite_id, "banque.voir")));
     },
-    async banqueMois(compteId, periode) {
+    async banqueMois(compteId, periode, garde = null) {
       const compte = d().banque_comptes.find((c) => c.id === compteId);
       if (!compte || !peut(compte.entite_id, "banque.voir")) return { imports: [], imp: null, mouvements: [], rapprochements: [], questions: [], depenses: [], categories: [] };
       const imports = d().banque_imports.filter((i) => i.compte_id === compteId).sort((a, b) => b.periode.localeCompare(a.periode));
@@ -338,7 +340,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
         categories: d().banque_categories.filter((c) => c.organisation_id === compte.organisation_id).sort((a, b) => a.ordre - b.ordre),
         // Refonte du 02.12.2026 : les pièces déposées sur les mouvements du mois (jamais celles d'une ligne masquée) et ce qu'il faut
         // pour relier seuls les documents de Gestion (factures de commission, factures des dossiers, fiches de salaire).
-        autresParts: d().banque_rapprochements.filter((r) => !ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id && !cachee(r)).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut })),
+        autresParts: garde || d().banque_rapprochements.filter((r) => !ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id && !cachee(r)).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut, mouvement: (({ id: i, date, montant: mt }) => ({ id: i, date, montant: mt }))(d().banque_mouvements.find((m) => m.id === mouvement_id) || {}) })),
+        paiementsVises: (d().paiements || []).filter((p) => d().banque_rapprochements.some((r) => r.statut === "propose" && r.cible_id === p.id && ids.has(r.mouvement_id))).map(({ id, entite_id, dossier_id, montant, date }) => ({ id, entite_id, dossier_id, montant, date })),
         capacites: { justificatifs: MAQUETTE, phrase: MAQUETTE },
         justificatifs: (d().banque_justificatifs || []).filter((j) => ids.has(j.mouvement_id) && !caches.has(j.mouvement_id) && !j.retire_le),
         contexte: contexteJustif(ids),
@@ -363,11 +366,33 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       j.retire_le = maintenant();
       sauve();
     },
+    async modifierNetSi(id, patch, lu) {
+      const n = (d().reservations_nets || []).find((x) => x.id === id);
+      const r = n && (d().reservations || []).find((x) => x.id === n.reservation_id);
+      const val = (x) => (x === null || x === undefined || x === "" ? null : x);
+      if (!n || !r) throw new Error(tr("Service introuvable"));
+      for (const droitVoulu of ["partenaires.nets", "dossiers.ecrire"]) if (!droit(r.entite_id, droitVoulu)) throw new Error(tr("Droit « {droit} » manquant", { droit: droitVoulu }));
+      if (["commission_prevue", "commission_recue"].some((k) => (val(n[k]) === null ? null : c2(n[k])) !== (val(lu[k]) === null ? null : c2(lu[k]))) || val(n.commission_recue_le) !== val(lu.commission_recue_le)) throw Object.assign(new Error("corriger_commission:change"), { conflit: true });
+      return this.modifier("reservations_nets", id, patch);
+    },
     async banqueRpc(nom, args) {
       if (!RPC[nom]) throw new Error("rpc");
-      const r = RPC[nom](args);
-      sauve();
-      return r;
+      // Comme une transaction de la base : un refus au milieu d'un lot n'en laisse rien.
+      const avant = TABLES_BANQUE.filter((t) => d()[t]).map((t) => [t, d()[t].map((ligne) => [ligne, structuredClone(ligne)])]);
+      try {
+        const r = RPC[nom](args);
+        sauve();
+        return r;
+      } catch (e) {
+        for (const [t, lignes] of avant) {
+          for (const [ligne, copie] of lignes) {
+            for (const k of Object.keys(ligne)) if (!(k in copie)) delete ligne[k];
+            Object.assign(ligne, copie);
+          }
+          d()[t].splice(0, d()[t].length, ...lignes.map(([ligne]) => ligne));
+        }
+        throw e;
+      }
     },
     async banqueFonction(corps) {
       const compte = d().banque_comptes.find((c) => c.id === corps.compte_id);

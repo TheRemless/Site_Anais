@@ -188,10 +188,14 @@ test("singulier sans nombre : plus de « 1 Ask the AI… »", () => {
 });
 
 test("relecture de la PR 429 : une proposition dont la fiche est dans une autre devise ne se valide ni seule ni en lot ; devise inconnue = autre devise", async () => {
-  assert.match(VUE, /const coche = agit && !epuise && !autreDev \?/);
-  assert.match(VUE, /epuise \|\| autreDev \? null :/);
-  assert.match(VUE, /lotsSurs\(new Map\(\[\.\.\.sansAutreDevise\(parMvt\)\]/);
-  assert.match(VUE, /lotsIaAffiches\(sansAutreDevise\(parMvt\)/);
+  // Les quatre chemins (panneau, case de la ligne, clavier, lots) passent par le même contrôle : blocage(p).
+  assert.match(VUE, /autreDevise: propositionAutreDevise/);
+  assert.match(VUE, /const coche = agit && !bloque \?/);
+  assert.match(VUE, /bloque \? null : h\("button", \{ type: "button", class: "principal"/);
+  assert.match(VUE, /const choisissable = agit && p && m\.statut === "propose" && !bloque;/);
+  assert.match(VUE, /if \(!p \|\| blocage\(p\)\) return;/);
+  assert.match(VUE, /lotsSurs\(new Map\(\[\.\.\.utiles\(parMvt\)\]/);
+  assert.match(VUE, /lotsIaAffiches\(utiles\(parMvt\)/);
   const { paiementsCandidats } = await FICHES();
   const p = [{ id: "x", entite_id: "e-inconnue", dossier_id: "d-1", date: "2026-11-02", montant: 200 }];
   assert.deepEqual(paiementsCandidats(brut, p, { montant: 200, devise: "THB", deviseDe: () => "" }), []);
@@ -212,6 +216,10 @@ test("plafond d'une fiche, comme la base (migration 217) : RB-01, versement part
   const b = { reservations: [{ id: "r", entite_id: "e", date_service: "2026-11-10", statut: "confirme" }], reservations_nets: [{ id: "n", entite_id: "e", reservation_id: "r", net_prevu: 600, net_paye: 250 }] };
   const [f] = fichesCandidates(b, { cible: "net", entites: new Set(["e"]), montant: 350, date: "2026-11-20", deja: new Map([["net:n", 25000]]) });
   assert.deepEqual([f.attendu, f.reste], [600, 350]);
+  // Le solde de 200 rapproché avant le versement noté de 400 : la sortie de 400 désigne la fiche.
+  b.reservations_nets[0].net_paye = 400;
+  const [g] = fichesCandidates(b, { cible: "net", entites: new Set(["e"]), montant: 400, date: "2026-11-20", deja: new Map([["net:n", 20000]]) });
+  assert.equal(g.exact, true);
 });
 
 test("devise d'un paiement : celle de son dossier, sinon celle de l'entreprise", async () => {
