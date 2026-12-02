@@ -160,6 +160,12 @@ ok(motifs.size === 1, `message de nuit : la même décision dans toutes les comb
     ok(!x.range && (await un(db, "select organisation_id from whatsapp_evenements where id = $1", [x.ev.id])).organisation_id === B, `retour arrière, « to » en ${nom} : gardé chez B, jamais chez Zwald`);
   }
   ok((await un(db, "select count(*)::int n from whatsapp_messages m join whatsapp_conversations c on c.id = m.conversation_id where c.organisation_id = $1 and m.texte like 'Forme %'", [Z])).n === 0, "aucun message de B visible chez Zwald, quelle que soit la forme");
+  // R400-09 : tant que des messages sont mis de côté, les retours 234 puis 233 refusent de les abandonner.
+  await db.exec(lire("retour-234-whatsapp-sans-slug.sql"));
+  const refus233 = await db.exec(lire("retour-233-whatsapp-comptes.sql")).then(() => "", (e) => e.message);
+  await db.exec("rollback").catch(() => {});
+  ok(/mis de côté/.test(refus233) && (await un(db, "select to_regclass('public.whatsapp_comptes') t")).t, "R400-09 : retour-233 refuse tant que des événements « autre_organisation » attendent, et n'a rien retiré");
+  await db.exec(lire("migration-234-whatsapp-sans-slug.sql"));
   // La fonction du lot L10 revient : sa reprise remet en file les événements de B, rangés chez B.
   await db.query("update whatsapp_evenements set essais = 0, erreur = null where organisation_id = $1 and erreur = 'autre_organisation' and traite_le is null", [B]);
   const pris = (await db.query("select * from whatsapp_reserver_evenement($1)", [b.ev.id])).rows[0];

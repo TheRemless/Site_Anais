@@ -9,6 +9,11 @@ begin
   if to_regprocedure('public.entites_whatsapp(uuid)') is not null then
     raise exception 'Retour 233 refusé : la migration 234 est en place (entites_whatsapp). Passer d''abord retour-234-whatsapp-sans-slug.sql.';
   end if;
+  -- R400-09 : des messages mis de côté par la garde du retour arrière (autre_organisation) ne seraient plus repris par personne.
+  if exists (select 1 from whatsapp_evenements where erreur = 'autre_organisation' and traite_le is null) then
+    raise exception 'Retour 233 refusé : % événement(s) mis de côté (autre_organisation) attendent la fonction du lot L10. La redéployer pour qu''elle les range, puis relancer ce retour.',
+      (select count(*) from whatsapp_evenements where erreur = 'autre_organisation' and traite_le is null);
+  end if;
 end
 $$;
 
