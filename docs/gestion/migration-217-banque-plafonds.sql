@@ -1,5 +1,5 @@
--- Gestion : migration 217 (02.12.2026), module Banque : ce que la base accepte de rapprocher d'une fiche. Fonctions seulement, aucune table, aucune
--- donnée modifiée. Constats RB-01, RB-02 et RB-05 de la rencontre entre la PR 404 (payer les partenaires) et la Banque.
+-- Gestion : migration 217 (02.12.2026), module Banque : ce que la base accepte de rapprocher d'une fiche. Une fonction remplacée
+-- (banque_valider_ligne), une fonction interne ajoutée (banque_devise_fiche, fermée aux connectés). Aucune table, aucun droit, aucune donnée modifiée. Constats RB-01 et RB-05 de la rencontre entre la PR 404 (payer les partenaires) et la Banque.
 --   1. Plafond d'un net (RB-01) : le plus grand du net payé et du net prévu. Avant, dès que 250 étaient notés payés sur 600, la sortie du
 --      solde de 350 était refusée avec « Cette fiche est déjà rapprochée pour tout son montant », alors que rien ne l'était. Même règle pour
 --      une commission dont un acompte est noté ; une commission soldée garde le reçu pour plafond. Un paiement de client est une ligne par
@@ -9,8 +9,6 @@
 --      d'une commission : celle de l'entreprise ; d'une dépense : la sienne.
 --   3. Verrou de la fiche avant de lire son montant (validations simultanées, validation et annulation d'un paiement simultanées).
 --   4. Message exact quand le montant dépasse la fiche sans que rien n'y soit déjà rapproché.
---   5. banque_nets_sortis(entreprise) (RB-02) : ce que la banque a déjà payé sur chaque net, pour « Dû aux partenaires » et le dossier. Lisible
---      avec « partenaires.nets » dans l'entreprise, même sans droit Banque : montant total et date de la dernière sortie, rien d'autre du relevé.
 -- Ne dépend pas de la migration 236 (paiements des partenaires) et reste juste avant comme après elle.
 -- À jouer après la 216. Rejouer la 206 ou la 216 ensuite remettrait leur banque_valider_ligne : rejouer alors la 217.
 -- Rejouable. Retour : retour-217-banque-plafonds.sql. Contrôle : verif-banque-217.mjs.
@@ -117,17 +115,5 @@ begin
 end
 $$;
 revoke all on function banque_valider_ligne(banque_rapprochements) from public, anon, authenticated;
-
-create or replace function banque_nets_sortis(p_entite uuid) returns table (net_id uuid, montant numeric, dernier date)
-language sql stable security definer set search_path = public, pg_temp as $$
-  select r.cible_id, sum(r.montant), max(m.date)
-    from banque_rapprochements r
-    join banque_mouvements m on m.id = r.mouvement_id
-    join reservations_nets n on n.id = r.cible_id
-   where r.cible = 'net' and r.statut = 'valide' and n.entite_id = p_entite and coalesce(a_permission(p_entite, 'partenaires.nets'), false)
-   group by r.cible_id
-$$;
-revoke all on function banque_nets_sortis(uuid) from public, anon;
-grant execute on function banque_nets_sortis(uuid) to authenticated;
 
 commit;

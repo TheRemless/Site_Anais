@@ -279,4 +279,5 @@ export const EN_BANQUE = {
   // Migration 217
   "Ce montant dépasse celui de la fiche": "This amount is more than the record's",
   "Cette fiche est dans une autre devise que le compte": "This record is in another currency than the account",
+  "Quelqu'un d'autre modifie la même fiche au même instant : rien n'a été enregistré, recommencez.": "Someone else is changing the same record right now: nothing was saved, try again.",
 };

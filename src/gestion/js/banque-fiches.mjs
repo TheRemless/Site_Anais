@@ -151,6 +151,8 @@ export function refusLisible(message) {
   const m = String(message || "");
   if (/banque_rapprochements_check/.test(m)) return N_("Cette sorte d'explication demande de choisir la fiche qu'elle règle.");
   if (/banque_rapprochements_unique/.test(m)) return N_("Cette fiche est déjà liée à ce mouvement.");
+  // Deux gestes au même instant sur les mêmes fiches (verrous de la migration 217) : la base en annule un, entier.
+  if (/deadlock detected|lock timeout|could not serialize/i.test(m)) return N_("Quelqu'un d'autre modifie la même fiche au même instant : rien n'a été enregistré, recommencez.");
   if (/permission denied/i.test(m)) return N_("Vos droits ne permettent pas ce geste.");
   if (TECHNIQUE.test(m)) return N_("La base a refusé l'enregistrement : rien n'a été changé. Rechargez l'écran et réessayez.");
   return m;

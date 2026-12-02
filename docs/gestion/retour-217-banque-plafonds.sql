@@ -1,4 +1,4 @@
--- Gestion : retour de la migration 217 (02.12.2026). Remet mot pour mot banque_valider_ligne de la migration 216, retire les deux fonctions ajoutées.
+-- Gestion : retour de la migration 217 (02.12.2026). Remet mot pour mot banque_valider_ligne de la migration 216, retire la fonction ajoutée.
 -- Aucune donnée touchée : ce qui a été rapproché reste. À savoir : un net rapproché au-delà du montant noté payé (solde d'un versement partiel)
 -- reste validé, mais une fois rouvert il ne se revalide plus sous l'ancienne règle. Rejouable.
 begin;
@@ -64,7 +64,6 @@ end
 $$;
 revoke all on function banque_valider_ligne(banque_rapprochements) from public, anon, authenticated;
 
-drop function if exists banque_nets_sortis(uuid);
 drop function if exists banque_devise_fiche(text, uuid);
 
 commit;

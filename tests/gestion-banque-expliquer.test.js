@@ -111,6 +111,7 @@ test("refus de la base : jamais d'erreur SQL brute", async () => {
   assert.equal(refusLisible(brute), "Cette sorte d'explication demande de choisir la fiche qu'elle règle.");
   assert.doesNotMatch(refusLisible('insert or update on table "x" violates foreign key constraint "y"'), /violates|constraint/);
   assert.doesNotMatch(refusLisible("permission denied for table banque_comptes"), /permission denied/);
+  assert.match(refusLisible("deadlock detected"), /au même instant/);
   // Les refus écrits pour l'écran passent tels quels (traduits ensuite par tr).
   assert.equal(refusLisible("Cette fiche est déjà rapprochée pour tout son montant"), "Cette fiche est déjà rapprochée pour tout son montant");
 });

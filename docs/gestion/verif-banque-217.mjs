@@ -1,10 +1,9 @@
-// Vérifie la migration 217 (module Banque : plafonds, devise, verrou, sorties par net) sur un Postgres en mémoire, toutes les migrations dans l'ordre.
+// Vérifie la migration 217 (module Banque : plafonds, devise, verrou) sur un Postgres en mémoire, toutes les migrations dans l'ordre.
 // Données inventées. Cas :
 //   * RB-01 : net prévu 600, 250 notés payés, rien de rapproché : la sortie de 350 puis celle de 250 se rapprochent, 1 de plus est refusé ;
 //     net payé plus que prévu ; commission reçue en partie ; commission soldée au-dessous du prévu ; paiement de client inchangé ;
 //   * RB-05 : net, commission, paiement et dépense en CHF refusés sur un compte en THB par un appel direct ; un dossier facturé en THB par une
 //     entreprise en CHF passe ; remboursement reçu d'un partenaire non comparé ; devise jamais réglée : acceptée ;
-//   * RB-02 : banque_nets_sortis selon les droits et l'organisation ;
 //   * retour puis rejeu ; puis les deux ordres avec la migration 236 (paiements des partenaires) si elle est là ou si GESTION_SQL_236 donne son dossier.
 // SANS_217=1 : la 217 n'est pas jouée, les cas qu'elle corrige doivent échouer (preuve du défaut).
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-217.mjs
@@ -34,6 +33,7 @@ const NUM = (n) => parseInt(n.split("-")[1]);
 const M217 = "migration-217-banque-plafonds.sql";
 const R217 = "retour-217-banque-plafonds.sql";
 const M236 = "migration-236-paiements-partenaires.sql";
+// Une seule ligne à changer pour le chargeur partagé : import { migrations as toutes } from "./verif-migrations.mjs" ; const migrations = toutes();
 const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
 const W236 = [W, process.env.GESTION_SQL_236].find((d) => d && fs.existsSync(d + M236));
 
@@ -60,19 +60,12 @@ async function scenario(nom, ordre) {
   const SANS = (await un("insert into entites (nom, slug, organisation_id) values ('Sans devise', 'sans-devise', $1) returning id", [Z])).id;
   const devise = async (e, d) => db.query("insert into reglages (entite_id, valeur) values ($1, jsonb_build_object('devise', $2::text)) on conflict (entite_id) do update set valeur = reglages.valeur || excluded.valeur", [e, d]);
   await devise(THB, "THB"); await devise(CHF, "CHF"); await devise(SANS, "");
-  const A = (await un("insert into organisations (nom, fuseau, langue, options) values ('Agence Essai', 'Europe/Lisbon', 'en', '{banque}') returning id")).id;
   const compte = async (email, org, admin = false) => {
     const id = (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
     await db.query("update profils set organisation_id = $2, super_admin = $3, actif = true where user_id = $1", [id, org, admin]);
     return id;
   };
-  const role = async (ent, n, permissions) => (await un("insert into roles (entite_id, nom, permissions) values ($1, $2, $3) returning id", [ent, n, permissions])).id;
   const admin = await compte("admin@essai.local", Z, true);
-  const adminA = await compte("admin-a@essai.local", A, true);
-  const nets = await compte("nets@essai.local", Z);
-  await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [nets, THB, await role(THB, "Nets", ["partenaires.nets", "dossiers.lire"])]);
-  const banque = await compte("banque@essai.local", Z);
-  await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [banque, THB, await role(THB, "Banque", ["banque.voir"])]);
   const CPT = (await essaie(admin, "select banque_compte_enregistrer($1) id", [{ entite_id: THB, format: "krungthai", banque: "Banque Essai", libelle: "Courant", numero: "111-1-11111-1", devise: "THB", titulaire: "Société Essai" }])).rows[0].id;
   const IMP = (await un(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, fichier, empreinte, solde_debut, solde_fin, entrees, montant_entrees, sorties, montant_sorties, importe_par)
     values ($1, $2, $3, '2026-11', 'xls', 'essai.xls', repeat('a', 64), 1000, 1000, 0, 0, 0, 0, $4) returning id`, [Z, THB, CPT, admin])).id;
@@ -139,21 +132,9 @@ async function scenario(nom, ordre) {
   await db.query("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine) values ($1, $2, $3, $4, 'net', $5, 70, 'ia')", [Z, THB, mX, lot, X2]);
   r = await essaie(admin, "select banque_valider($1)", [[lot]]); ok(!r.ok && autre.test(r.err), "proposition de l'IA en CHF validée en lot : refusée");
 
-  // ---- RB-02 ------------------------------------------------------------------------------------------------------------------------
   if (!process.env.SANS_217) {
-    const lu = async (u, e = THB) => essaie(u, "select net_id, montant::float, dernier::text from banque_nets_sortis($1)", [e]);
-    r = await lu(nets); const ligne = r.ok && r.rows.find((x) => x.net_id === N);
-    ok(ligne && ligne.montant === 600 && ligne.dernier === "2026-11-20", `« partenaires.nets » sans droit Banque lit ce qui est sorti, et quand (${JSON.stringify(ligne || r.err)})`);
-    ok(r.ok && !r.rows.some((x) => x.net_id === C1), "une commission rapprochée n'est pas une sortie");
-    ok((await lu(banque)).rows.length === 0, "« banque.voir » sans « partenaires.nets » ne lit rien par là");
-    ok((await lu(nets, CHF)).rows.length === 0, "rien d'une entreprise où la personne n'a pas le droit");
-    ok((await lu(adminA)).rows.length === 0, "rien d'une autre organisation");
     ok(!(await essaie(admin, "select banque_devise_fiche('net', $1)", [X])).ok, "banque_devise_fiche est fermée aux connectés");
-    const anon = await (async () => { await db.exec("set role anon"); try { await db.query("select * from banque_nets_sortis($1)", [THB]); return true; } catch { return false; } finally { await db.exec("reset role"); } })();
-    ok(!anon, "banque_nets_sortis est fermée sans connexion");
-    // Rouvrir le mouvement retire la sortie.
-    await essaie(admin, "select banque_rouvrir((select mouvement_id from banque_rapprochements where cible = 'net' and cible_id = $1 and statut = 'valide' and montant = 350))", [N]);
-    ok((await lu(nets)).rows.find((x) => x.net_id === N).montant === 250, "un mouvement rouvert ne compte plus comme sorti");
+    ok(!(await essaie(admin, "select banque_valider_ligne(r) from banque_rapprochements r limit 1")).ok, "banque_valider_ligne reste fermée aux connectés");
   }
 
   // ---- Avec les paiements des partenaires (236) : versement partiel par nets_payer, puis la banque, puis l'annulation ---------------------
@@ -179,7 +160,7 @@ async function scenario(nom, ordre) {
     const retour = await def();
     await db.exec(lire("migration-216-banque-natures.sql"));
     ok((await def()) === retour && retour !== apres217, "le retour remet mot pour mot la fonction de la 216");
-    ok(!(await un("select to_regprocedure('banque_nets_sortis(uuid)') f")).f && !(await un("select to_regprocedure('banque_devise_fiche(text, uuid)') f")).f, "les deux fonctions ajoutées sont parties");
+    ok(!(await un("select to_regprocedure('banque_devise_fiche(text, uuid)') f")).f, "la fonction ajoutée est partie");
     const R = await net(THB, { net_prevu: 600, net_paye: 250, paye_le: "2026-11-12" });
     r = await classer(-350, "net", R); ok(!r.ok && /tout son montant/.test(r.err), "après le retour, le défaut revient (preuve que la 217 le corrige)");
     await db.exec(lire(M217)); r = await classer(-350, "net", R); ok(r.ok && (await def()) === apres217, "217 rejouée : le solde se rapproche de nouveau");
