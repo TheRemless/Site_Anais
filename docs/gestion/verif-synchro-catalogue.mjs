@@ -86,14 +86,15 @@ await db.exec(`insert into auth.users (id, email) values ('${id(1)}', 'a@agence.
 insert into profils (user_id, email, nom, super_admin, actif, organisation_id) values ('${id(1)}', 'a@agence.test', 'A', true, true, '${E.organisation_id}'), ('${id(2)}', 'b@agence.test', 'B', true, true, '${E.organisation_id}')
   on conflict (user_id) do update set super_admin = true, actif = true, organisation_id = excluded.organisation_id;
 update organisations set options = '{whatsapp}' where id = '${E.organisation_id}';
-insert into partenaires (id, entite_id, nom, categorie) values ('${id(10)}', '${E.id}', 'Bateaux du Sud', 'bateau'), ('${id(11)}', '${E.id}', 'Second', 'bateau');
-insert into partenaires_prives (entite_id, partenaire_id) values ('${E.id}', '${id(10)}');
-insert into prestations (id, entite_id, partenaire_id, famille, libelle, prix_vente) values ('${id(20)}', '${E.id}', '${id(10)}', 'excursion', 'Sortie', 1000), ('${id(21)}', '${E.id}', '${id(10)}', 'excursion', 'Sortie B', 1100);
-insert into prestations_nets (entite_id, prestation_id, net) values ('${E.id}', '${id(20)}', 700);
+insert into partenaires (id, entite_id, nom, categorie) values ('${id(10)}', '${E.id}', 'Bateaux du Sud', 'bateau'), ('${id(11)}', '${E.id}', 'Second', 'bateau'), ('${id(12)}', '${E.id}', 'Troisième', 'bateau');
+insert into partenaires_prives (entite_id, partenaire_id) values ('${E.id}', '${id(10)}'), ('${E.id}', '${id(12)}');
+insert into prestations (id, entite_id, partenaire_id, famille, libelle, prix_vente) values ('${id(20)}', '${E.id}', '${id(10)}', 'excursion', 'Sortie', 1000), ('${id(21)}', '${E.id}', '${id(10)}', 'excursion', 'Sortie B', 1100), ('${id(22)}', '${E.id}', '${id(10)}', 'excursion', 'Sortie C', 1200);
+insert into prestations_nets (entite_id, prestation_id, net) values ('${E.id}', '${id(20)}', 700), ('${E.id}', '${id(22)}', 800);
 insert into trajets (id, entite_id, partenaire_id, de, vers, prix_adulte) select ('00000000-0000-4000-8000-' || lpad((30 + i)::text, 12, '0'))::uuid, '${E.id}', '${id(10)}', 'Port A', 'Port ' || i, 400 from generate_series(0, 39) i;
-insert into trajets_nets (entite_id, trajet_id, net_adulte) values ('${E.id}', '${id(30)}', 300);`);
+insert into trajets_nets (entite_id, trajet_id, net_adulte) values ('${E.id}', '${id(30)}', 300), ('${E.id}', '${id(33)}', 310);`);
 
-// L'horloge du magasin n'avance que d'une minute en tout : jamais la relecture des quinze minutes.
+// L'horloge du magasin avance de 91 s par synchronisation : la relecture de confirmation est passée (90 s), celle des quinze minutes est loin.
+// Seul le marqueur peut donc faire voir un changement.
 let horloge = Date.parse("2026-12-03T02:00:00Z");
 const clientA = client(id(1));
 const A = creer({}, { client: clientA, maintenant: () => horloge });
@@ -150,7 +151,7 @@ await db.exec("rollback");
 const CHANGE = { partenaires: "nom", partenaires_prives: "paiement", prestations: "prix_vente", prestations_nets: "net", trajets: "prix_adulte", trajets_nets: "net_adulte" };
 ok(gardees.every((t) => CHANGE[t]), `chaque table gardée a son essai${gardees.filter((t) => !CHANGE[t]).map((t) => ` ; ajouter ${t} à CHANGE`).join("")}`);
 let n = 2000;
-const synchro = async () => { horloge += 100; const avant = vu; vu = await A.charger({ ancien: vu }); return vu.trajets !== avant.trajets; };
+const synchro = async () => { horloge += 91_000; const avant = vu; vu = await A.charger({ ancien: vu }); return vu.trajets !== avant.trajets; };
 const voit = (t, ligne, v) => String((vu[t].find((x) => x.id === ligne) || {})[CHANGE[t]]) === String(v);
 async function essayer(quoi, ecrire) {
   for (const t of gardees.filter((x) => CHANGE[x])) {
@@ -180,7 +181,7 @@ await essayer("import en masse d'un fichier aux dates anciennes", async (t, c, l
 // La lecture d'une brochure écrit un trajet et son net d'un coup.
 const brochure = await client(id(2)).rpc("brochure_ecrire_ligne", { p_op: { entite_id: E.id, table: "trajets", action: "modifier", id: id(30), valeurs: { prix_adulte: 555 }, nets: { valeurs: { net_adulte: 333 } } } });
 await synchro();
-ok(!brochure.error && voit("trajets", id(30), 555) && String(vu.trajets_nets[0].net_adulte) === "333", `une ligne de brochure (prix et net) écrite par une collègue est vue${brochure.error ? " ; " + brochure.error.message : ""}`);
+ok(!brochure.error && voit("trajets", id(30), 555) && String(vu.trajets_nets.find((x) => x.trajet_id === id(30)).net_adulte) === "333", `une ligne de brochure (prix et net) écrite par une collègue est vue${brochure.error ? " ; " + brochure.error.message : ""}`);
 
 // Suppressions.
 await B.supprimer("trajets", id(31));
@@ -192,6 +193,10 @@ const FEUILLE = { partenaires: id(11), prestations: id(21), trajets: id(32) };
 let neuf = 200;
 for (const t of gardees.filter((x) => CHANGE[x])) {
   const partie = vu[t].find((x) => x.id === (FEUILLE[t] || vu[t][0].id)), nouvelle = { ...partie, id: id(neuf++), [CHANGE[t]]: ++n, updated_at: "2020-01-01T00:00:00Z" };
+  // La plus récente est une autre ligne : supprimer celle-là ferait reculer la date, et l'essai passerait sans rien prouver.
+  await B.modifier(t, vu[t].find((x) => x.id !== partie.id).id, { [CHANGE[t]]: ++n });
+  await synchro();
+  nouvelle[CHANGE[t]] = ++n;
   await B.supprimer(t, partie.id);
   await B.importer({ [t]: [nouvelle] });
   await synchro();

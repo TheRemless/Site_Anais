@@ -65,6 +65,9 @@ const CATALOGUE = ["partenaires", "partenaires_prives", "prestations", "prestati
 // Toutes ont une colonne `updated_at` tenue par la base (trajets, nets et données privées : migration 260, vérifié par verif-synchro-catalogue.mjs).
 const AVEC_DATE = CATALOGUE;
 const CATALOGUE_AGE_MAX = 15 * 60 * 1000;
+// Après un changement vu, le catalogue est relu encore pendant ce temps : une écriture commencée avant lui mais validée après sa lecture (un
+// import) porte une date plus ancienne, que le marqueur ne montre pas (R464-02). Une écriture de l'écran dure au plus 8 s dans la base.
+const CATALOGUE_CONFIRMER = 90 * 1000;
 
 // Colonnes lues de l'organisation. Une colonne ajoutée par une migration pas encore passée (42703 dans Postgres, PGRST204 ou « column … does
 // not exist » via PostgREST) ne doit pas empêcher de lire les autres.
@@ -165,6 +168,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   }
   let empreinte = null;
   let catalogueLuA = 0;
+  let aConfirmerJusqua = 0;
   let catalogueAChange = true;
   let enDeconnexion = false;
 
@@ -1405,7 +1409,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async charger({ ancien = null } = {}) {
       const out = {};
       const reutilisable = !!ancien && CATALOGUE.every((t) => Array.isArray(ancien[t]));
-      let relire = !reutilisable || catalogueAChange || maintenant() - catalogueLuA > CATALOGUE_AGE_MAX;
+      let relire = !reutilisable || catalogueAChange || maintenant() - catalogueLuA > CATALOGUE_AGE_MAX || maintenant() < aConfirmerJusqua;
       let nouvelle = empreinte;
       // Marqueur lu avant le catalogue : un changement survenu pendant la lecture sera vu à la synchronisation suivante.
       // Un marqueur illisible (coupure, droit retiré) ne fait pas échouer la synchronisation : on relit simplement le catalogue.
@@ -1446,6 +1450,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (ouverture) nouvelle = await marqueur;
       if (!relire) for (const t of CATALOGUE) out[t] = ancien[t];
       else {
+        if (empreinte && nouvelle && nouvelle !== empreinte) aConfirmerJusqua = maintenant() + CATALOGUE_CONFIRMER;
         empreinte = nouvelle;
         catalogueLuA = maintenant();
         catalogueAChange = false;

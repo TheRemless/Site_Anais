@@ -118,9 +118,31 @@ test("synchronisation : un prix de trajet, un net ou une commission changés par
   }
   // Rien ne bouge : une seule petite lecture par table du catalogue, aucune relecture.
   const n = sb.lectures.length;
-  t += 10000;
+  t += 91000;
   await store.charger({ ancien: brut });
   assert.deepEqual(sb.lectures.slice(n).filter((l) => CATALOGUE.includes(l.table)).map((l) => l.genre), CATALOGUE.map(() => "dernier"));
+});
+
+// R464-02 : l'import commencé à 10:00:20 se valide après la lecture du changement de 10:00:25. Le marqueur, déjà à 10:00:25, ne bouge pas.
+test("synchronisation : deux écritures qui se croisent, la plus ancienne validée après la lecture de l'autre, se voient toutes les deux", async () => {
+  const sb = faux();
+  sb.tables.trajets = [{ id: "t1", prix_adulte: 400, updated_at: "2026-11-01T00:00:00Z" }, { id: "t2", prix_adulte: 500, updated_at: "2026-11-01T00:00:00Z" }];
+  let t = Date.parse("2026-11-12T10:00:00Z");
+  const store = creer({}, { client: sb, maintenant: () => t });
+  let brut = await store.charger();
+  Object.assign(sb.tables.trajets[0], { prix_adulte: 450, updated_at: "2026-11-12T10:00:25Z" });
+  t += 26000;
+  brut = await store.charger({ ancien: brut });
+  assert.equal(brut.trajets[0].prix_adulte, 450);
+  Object.assign(sb.tables.trajets[1], { prix_adulte: 550, updated_at: "2026-11-12T10:00:20Z" });
+  t += 60000;
+  brut = await store.charger({ ancien: brut });
+  assert.equal(brut.trajets[1].prix_adulte, 550, "vu à la minute suivante");
+  // La confirmation ne se prolonge pas d'elle-même.
+  const n = completes(sb, "trajets");
+  t += 60000;
+  await store.charger({ ancien: brut });
+  assert.equal(completes(sb, "trajets"), n, "plus rien à relire ensuite");
 });
 
 test("synchronisation : une écriture faite ici dans le catalogue le fait relire tout de suite", async () => {
