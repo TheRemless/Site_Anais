@@ -94,6 +94,8 @@ export const entreprisesDeLOrganisation = (acces, entites, organisation) => acce
 export function suppressionPermise({ appelant, cible, superAdminsActifs, organisation = undefined }) {
   if (!cible) return { ok: false, erreur: "personne_inconnue" };
   if (organisation !== undefined && !memeOrganisation(organisation, cible)) return { ok: false, erreur: "personne_inconnue" };
+  // Le compte de l'éditeur du logiciel ne se gère pas depuis une organisation.
+  if (cible.plateforme && cible.user_id !== appelant) return { ok: false, erreur: "personne_inconnue" };
   if (cible.user_id === appelant) return { ok: false, erreur: "soi_meme" };
   if (cible.super_admin && cible.actif && superAdminsActifs <= 1) return { ok: false, erreur: "derniere_administratrice" };
   return { ok: true };
@@ -125,3 +127,10 @@ export const invitationsPermises = (dejaEnvoyees) => (Number(dejaEnvoyees) || 0)
 // personne a pu ouvrir son lien : son compte n'est alors plus une invitation et n'est pas supprimé par ce geste.
 export const annulationPermise = (utilisateurAuth) => !!utilisateurAuth && !utilisateurAuth.last_sign_in_at;
 
+// Adresse d'un compte : celle du service d'authentification, jamais celle recopiée dans « profils ». Rend null si les deux diffèrent ou si
+// l'une manque : la fonction refuse alors le geste.
+export function adresseDuCompte(profil, utilisateurAuth) {
+  if (!profil || !utilisateurAuth || !utilisateurAuth.id || utilisateurAuth.id !== profil.user_id) return null;
+  const compte = normaliserEmail(utilisateurAuth.email);
+  return compte && compte === normaliserEmail(profil.email) ? compte : null;
+}

@@ -44,7 +44,7 @@ test("la fonction applique ces règles et rattache l'invité à l'organisation",
   assert.ok(!/data: \{ organisation_id/.test(f), "plus de métadonnée « utilisateur » pour l'organisation");
   assert.match(f, /table_name: "comptes"/);
   assert.match(f, /entite_id: null, organisation_id: organisation, user_id/, "le journal des comptes porte l'organisation");
-  assert.match(f, /!memeOrganisation\(organisation, p\)\) return json\(\{ erreur: "personne_inconnue" \}, 404\)/, "pas de lien de mot de passe hors organisation");
+  assert.match(f, /lienDeMotDePasse\(\{ service: admin, userId: lu\.userId, organisation,/, "lien de mot de passe : dans l'organisation de l'appelant (liens.js, gestion-invitation-liens.test.js)");
   assert.match(f, /\.eq\("organisation_id", organisation\)/, "dernier administrateur compté dans l'organisation");
   assert.match(f, /suppressionPermise\(\{ appelant: qui\.user\.id, cible, superAdminsActifs: count \|\| 0, organisation \}\)/);
   assert.match(f, /entreprisesDeLOrganisation\(lu\.acces, ents \|\| \[\], organisation\)/);

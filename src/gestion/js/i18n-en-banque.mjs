@@ -387,4 +387,8 @@ export const EN_BANQUE = {
   "Choisissez la fiche de ce remboursement, ou dites dans le libellé de quoi il s'agit.": "Choose the record for this refund, or say in the label what it is.",
   "Cette commission ({montant}) est déjà rapprochée en entier. Si ce virement la complète, elle était notée trop bas.": "This commission ({montant}) is already fully matched. If this transfer completes it, it was recorded too low.",
   "Cette fiche est déjà rapprochée en entier : corrigez d'abord son montant, sous la liste.": "This record is already fully matched: correct its amount first, below the list.",
+  // Migration 217
+  "Ce montant dépasse celui de la fiche": "This amount is more than the record's",
+  "Cette fiche est dans une autre devise que le compte": "This record is in another currency than the account",
+  "Quelqu'un d'autre modifie la même fiche au même instant : rien n'a été enregistré, recommencez.": "Someone else is changing the same record right now: nothing was saved, try again.",
 };
