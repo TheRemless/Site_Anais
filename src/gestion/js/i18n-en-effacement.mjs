@@ -102,7 +102,7 @@ export const EN_EFFACEMENT = {
   "Les lignes se relient par leurs identifiants : dossiers.client_id désigne clients.id, documents.dossier_id désigne dossiers.id.": "Rows are linked by their identifiers: dossiers.client_id points to clients.id, documents.dossier_id points to dossiers.id.",
   "Ce fichier contient des données personnelles.": "This file contains personal data.",
   "Fichiers : {n} sur {total}": "Files: {n} of {total}",
-  "Fiche du client": "Client record",
+  "Fiches clients": "Client records",
   "Dossiers, devis et services": "Client files, quotes and services",
   "Conversations WhatsApp et messages": "WhatsApp conversations and messages",
   "Assistant : conversations et mémoire": "Assistant: conversations and memory",

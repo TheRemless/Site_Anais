@@ -4,7 +4,7 @@ import { N_ } from "./i18n.mjs";
 
 // Les tables rangées par ce que la personne reconnaît. Une table absente d'ici (une migration future) se dit « Autres données ».
 const FAMILLES = [
-  [N_("Fiche du client"), ["clients"]],
+  [N_("Fiches clients"), ["clients"]],
   [N_("Dossiers, devis et services"), ["dossiers", "documents", "reservations", "reservations_nets", "paiements"]],
   [N_("Conversations WhatsApp et messages"), ["whatsapp_conversations", "whatsapp_messages", "whatsapp_notes", "whatsapp_propositions", "whatsapp_brouillons", "whatsapp_evenements", "whatsapp_evenements_ignores"]],
   [N_("Assistant : conversations et mémoire"), ["agent_conversations", "agent_messages", "agent_cartes", "agent_fichiers", "agent_memoire", "agent_memoire_journal", "agent_apprentissages", "agent_brouillons", "ameliorations"]],

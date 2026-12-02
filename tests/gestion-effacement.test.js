@@ -12,7 +12,7 @@ const sql249 = lire("docs/gestion/migration-249-conservation-depart.sql");
 
 test("les comptes se rangent par famille, une table inconnue reste visible", async () => {
   const { parFamille } = await js("effacement-calc.mjs");
-  assert.deepEqual(parFamille({ clients: 1, documents: 2, reservations: 3, table_future: 4, journal: 0 }), [{ famille: "Fiche du client", n: 1 }, { famille: "Dossiers, devis et services", n: 5 }, { famille: "Autres données", n: 4 }]);
+  assert.deepEqual(parFamille({ clients: 1, documents: 2, reservations: 3, table_future: 4, journal: 0 }), [{ famille: "Fiches clients", n: 1 }, { famille: "Dossiers, devis et services", n: 5 }, { famille: "Autres données", n: 4 }]);
   assert.deepEqual(parFamille(null), []);
 });
 

@@ -138,11 +138,13 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   const avantRefus = await photo(db);
   ok((await eff(O.C.admin, O.A.org, "Agence B", false, pret.jeton)).refus === "nom" && (await eff(O.C.admin, O.A.org, "Agence A", false, "x")).refus === "perime", "un nom mal tapé ou un aperçu périmé : refusés");
   ok(!memes(avantRefus, await photo(db)).length && (await q(db, "select 1 from organisations")).length === 3, "et rien n'a bougé, les trois agences sont là");
+  // Une clé de chaque agence au coffre : celle de A part avec elle, celle de B reste.
+  await db.exec(`insert into vault.secrets (id, secret) values ('${uid("A", 9001)}', 'cle-a'), ('${uid("B", 9001)}', 'cle-b'); set session_replication_role = replica; update whatsapp_comptes set secret_id = '${uid("A", 9001)}' where organisation_id = '${O.A.org}'; update whatsapp_comptes set secret_id = '${uid("B", 9001)}' where organisation_id = '${O.B.org}'; set session_replication_role = origin;`);
   const avantVrai = await photo(db);
   const sauvegarde = await db.dumpDataDir();
-  // Le coffre et le compte de l'agence partent aussi, ceux de B restent.
   const fait = await eff(O.C.admin, O.A.org, "agence a", false, pret.jeton);
   ok(fait.recu && JSON.stringify(fait.efface) === JSON.stringify(pret.efface), `effacée, exactement comme annoncé${fait.recu ? "" : ` : ${JSON.stringify(fait)}`}`);
+  ok((await q(db, "select secret from vault.secrets")).map((x) => x.secret).join() === "cle-b", "la clé de l'agence quitte le coffre, celle de l'autre y reste");
   const apres = await photo(db);
   // demandes_essai est à la plateforme : une demande d'essai n'est à aucune agence.
   const SAUF = ["effacements", "fichiers_a_effacer", "storage.objects", "demandes_essai"], MARQUE = `${PREFIXE.A}-0000-4000`;
