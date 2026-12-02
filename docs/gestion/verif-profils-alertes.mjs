@@ -239,7 +239,7 @@ console.log("== Second facteur retiré (événement prêt, émis par une migrati
 }
 
 console.log("== Fonctions ==");
-for (const f of ["suivre_profil", "suivre_tous_droits", "alerter_compte", "garder_une_administration", "notification_fin_silence_type"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
+for (const f of ["suivre_profil", "alerter_compte", "garder_une_administration", "notification_fin_silence_type"]) ok((await un("select count(*)::int n, bool_and(prosecdef and proconfig @> array['search_path=public, pg_temp']) v from pg_proc where proname = $1", [f])).v === true, `${f} : security definer, search_path=public, pg_temp`);
 ok((await un("select count(*)::int n from pg_proc where proname = 'alerter_compte'")).n === 1, "une seule alerter_compte");
 for (const [nom, u] of [["administratrice", A.a1], ["anon", null]]) ok((await connecte(u, "select alerter_compte($1, 'lien')", [A.org])).code === "42501", `alerter_compte fermée à ${nom}`);
 {

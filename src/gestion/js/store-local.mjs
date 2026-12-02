@@ -1623,6 +1623,12 @@ export function creer() {
     },
     async reglerPlateforme(cle, valeur) {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      // Droits sensibles (migration 256) : la démo garde la liste ; les alertes elles-mêmes n'existent qu'en base.
+      if (cle === "droits_sensibles") {
+        if (valeur && Object.keys(valeur).length) data.plateforme_reglages[cle] = structuredClone(valeur);
+        else delete data.plateforme_reglages[cle];
+        return sauve();
+      }
       if (cle !== "contact_options") throw new Error(tr("Réglage inconnu"));
       const libelle = String((valeur && valeur.libelle) || "").trim();
       const lien = String((valeur && valeur.lien) || "").trim();
