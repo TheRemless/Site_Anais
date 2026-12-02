@@ -47,7 +47,9 @@ const PORTEES = [
 // MR-04, R398-01 : les droits des modules que l'entreprise n'a pas (option non prise comme Banque ou WhatsApp, module éteint comme
 // Salaires) ne sont ni proposés ni nommés ; l'écran simple des vouchers seulement à l'entreprise qui s'en sert. Un droit déjà posé reste.
 function droitsVisibles(entite, role = {}) {
-  const utilise = (code) => (role.permissions || []).includes(code) || etat.brut.roles.some((r) => r.entite_id === entite.id && (r.permissions || []).includes(code));
+  // Un rôle « tous droits » porte toute la liste (calculée) : il ne compte pas comme un usage réel d'un module.
+  const posePar = (r) => !r.tous_droits && (r.permissions || []);
+  const utilise = (code) => (posePar(role) || []).includes(code) || etat.brut.roles.some((r) => r.entite_id === entite.id && (posePar(r) || []).includes(code));
   const contexte = { reglages: completerReglages((etat.brut.reglages || {})[entite.id]), publieSite: entite.publie_site, options: (organisation() || {}).options };
   return droitsOuverts(droitsProposes(fonctionnementDe(entite)), contexte, utilise).filter((p) => p.code !== "vouchers.seul" || utilise(p.code));
 }
