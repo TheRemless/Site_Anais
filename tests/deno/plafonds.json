@@ -29,7 +29,7 @@
   },
   "invitation": {
    "invitation/index.ts TS2322": 4,
-   "invitation/index.ts TS2345": 3,
+   "invitation/index.ts TS2345": 1,
    "invitation/index.ts TS7006": 3
   },
   "rappels": {

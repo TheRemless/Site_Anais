@@ -7,7 +7,7 @@
 //
 // Trois contrôles :
 //   1. types : chaque supabase/functions/<fonction>/index.ts. Les erreurs d'avant ce contrôle sont dans plafonds.json, par fonction, fichier et
-//      code ; une erreur de plus échoue, une de moins demande de baisser le plafond. Le cliquet contre la base refuse toute hausse.
+//      code ; une erreur de plus échoue, une de moins est signalée sans bloquer (deux PR fusionnées à la suite rendraient sinon master rouge). Le cliquet contre la base refuse toute hausse.
 //   2. noms et imports, modules .js compris (le premier ne vérifie que les .ts) : nom inconnu, import absent, constante réaffectée. Aucun plafond.
 //   3. lint : les règles de vrais défauts de deno.json. Aucun plafond.
 //
@@ -106,7 +106,7 @@ function principal() {
       echec(`✗ ${f} : ${fichier}, ${code}, ${x.constat} erreur(s) pour un plafond de ${x.plafond}. La nouvelle est parmi :`);
       for (const e of erreurs.filter((y) => y.fichier === fichier && y.code === code && !BRUIT.test(y.message))) console.log(`    supabase/functions/${e.fichier}:${e.ligne} ${e.message}`);
     }
-    if (!process.argv.includes("--ecrire")) for (const x of diff.filter((y) => y.constat < y.plafond)) echec(`✗ ${f} : ${x.cle}, plafond ${x.plafond} mais ${x.constat} erreur(s). Baissez-le : node tests/deno/verifier.mjs --ecrire`);
+    if (!process.argv.includes("--ecrire")) for (const x of diff.filter((y) => y.constat < y.plafond)) console.log(`::warning::${f} : ${x.cle}, plafond ${x.plafond} mais ${x.constat} erreur(s). À baisser : node tests/deno/verifier.mjs --ecrire`);
   }
   for (const f of Object.keys(plafonds)) if (!toutes.includes(f) && !process.argv.includes("--ecrire")) echec(`✗ ${f} : plafonds d'une fonction qui n'existe plus. Retirez-les : node tests/deno/verifier.mjs --ecrire`);
 
