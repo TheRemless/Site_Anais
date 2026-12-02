@@ -1,6 +1,7 @@
 {
  "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. La migration 156 (PR 374) ferme IS-1, IS-2, IS-4 et IS-7 à IS-9 ; le budget par organisation (IS-3, table assistant_budget) reste au lot L9.",
  "tables_sans_cle": {
+  "langues_avant_237": {"cle": "user_id", "ref": "L16", "raison": "langue d'avant des comptes repris par la migration 237, lue par le retour seul : RLS sans politique, droits retirés à anon et authenticated"},
   "abonnements_push": {
    "cle": "user_id",
    "ref": "IS-13"
@@ -96,6 +97,7 @@
   }
  },
  "semis": {
+  "langues_avant_237": {"regle": "voucher_seul", "langue": "fr"},
   "journaux_archives": {
    "journal": "options_journal",
    "ligne": {"option": "banque", "par_nom": "{marque}"}

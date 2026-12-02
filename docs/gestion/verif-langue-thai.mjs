@@ -123,6 +123,14 @@ let refusOrg = null;
 try { await db.query("update organisations set langue = 'th' where id = $1", [ORG]); } catch (e) { refusOrg = e.message; }
 ok(!!refusOrg, "organisations.langue refuse toujours 'th'");
 
+// ---- Fenêtre entre la migration et l'écran : l'ancien écran réécrit la langue du navigateur (adopterLangue). Rattrapage de la PR. --
+await essaie(u.chauffeur, "select definir_ma_langue('fr')");
+await essaie(u.fid, "select definir_ma_langue('fr')");
+const RATTRAPAGE = "update profils p set langue = 'th' from langues_avant_237 l where l.user_id = p.user_id and p.langue is not distinct from l.langue";
+const rattrapes = (await db.query(RATTRAPAGE)).affectedRows;
+ok((await langueDe("chauffeur")) === "th" && (await langueDe("fid")) === "fr" && rattrapes === 1, `rattrapage : seul le compte revenu à sa langue d'avant repasse en th (${rattrapes} ligne)`);
+await db.query("update profils set langue = 'th' where user_id = $1", [u.fid]);
+
 // ---- Rejouée : la reprise ne se refait pas ----------------------------------------------------------------------------------------
 await essaie(u.voucher, "select definir_ma_langue('fr')");
 await db.exec(lire(M237));

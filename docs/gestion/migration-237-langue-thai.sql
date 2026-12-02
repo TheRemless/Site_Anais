@@ -18,6 +18,10 @@
 -- Lecture de contrôle, avant et après (production) :
 --   select coalesce(langue, '(vide)') as langue, count(*) from profils group by 1 order by 1;
 --   select count(*) from langues_avant_237;   -- après seulement : le nombre de comptes repris
+-- Entre cette migration et la publication de l'écran, l'ancien écran ouvert par un compte repris réécrit sa langue avec celle de son
+-- navigateur (adopterLangue n'y connaît pas 'th'). Juste après la publication, le rattrapage remet en 'th' le seul compte revenu
+-- exactement à sa langue d'avant (un choix différent, fait entre-temps, est gardé) :
+--   update profils p set langue = 'th' from langues_avant_237 l where l.user_id = p.user_id and p.langue is not distinct from l.langue;
 
 begin;
 
