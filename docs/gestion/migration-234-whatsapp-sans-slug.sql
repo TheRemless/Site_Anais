@@ -66,11 +66,14 @@ alter table gestion_retours.whatsapp_l10_avant enable row level security;
 revoke all on gestion_retours.whatsapp_l10_avant from public;
 
 -- 1. Les entreprises du numéro.
+-- R400-11 : appelée ligne par ligne par la RLS (whatsapp_peut) : une seule lecture. L'entreprise et le compte sont de la même
+-- organisation (déclencheur whatsapp_compte_entite_valide de la 233) : l'organisation du compte suffit pour la visibilité.
 create or replace function est_entite_whatsapp(e uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
-    select 1 from whatsapp_compte_entites ce join whatsapp_comptes c on c.id = ce.compte_id join entites x on x.id = ce.entite_id
-    where ce.entite_id = e and c.statut <> 'retire' and c.organisation_id = x.organisation_id
-  ) and (auth.uid() is null or organisation_de(e) = mon_organisation() or est_plateforme())
+    select 1 from whatsapp_compte_entites ce join whatsapp_comptes c on c.id = ce.compte_id
+    where ce.entite_id = e and c.statut <> 'retire'
+      and (auth.uid() is null or c.organisation_id = mon_organisation() or est_plateforme())
+  )
 $$;
 create or replace function entites_whatsapp(p_org uuid) returns setof uuid language sql stable security definer set search_path = public, pg_temp as $$
   select ce.entite_id from whatsapp_compte_entites ce join whatsapp_comptes c on c.id = ce.compte_id join entites x on x.id = ce.entite_id
