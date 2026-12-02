@@ -143,6 +143,19 @@ export function encaissementDepuisFormulaire({ recu_le, montant, devise, moyen, 
   return { valeurs: { recu_le: lue(recu_le), montant: Math.round(n * 100) / 100, devise: String(devise).trim().toUpperCase(), moyen: String(moyen).trim().slice(0, 60), reference: String(reference || "").trim().slice(0, 120), echeance: lue(echeance) } };
 }
 
+// Ce que l'encaissement contredit dans la formule de l'agence : { cle, valeurs } à confirmer, ou null. Sans montant réglé, rien à comparer.
+export function ecartEncaissement({ montant, devise, echeance }, { montant: prix, devise: attendue, periode = "mois" }, base) {
+  if (montant < 0 || !(Number(prix) > 0)) return null;
+  if (attendue && devise !== attendue) return { cle: N_("La formule est en {attendue}, ce règlement est en {devise}."), valeurs: { attendue, devise } };
+  if (!lue(echeance)) return null;
+  // Une semaine de plus est un geste commercial, pas une période.
+  const fin = ajouterJours(echeance, -7);
+  let n = 0;
+  for (let d = lue(base); d < fin && n < 40; n++) d = echeanceSuivante(d, periode);
+  const du = Math.round(Number(prix) * Math.max(n, 1) * 100) / 100;
+  return montant >= du ? null : { cle: N_("Jusqu'à cette échéance, la formule demande {du}. Le règlement est de {montant}."), valeurs: { du, montant } };
+}
+
 // ---- L'éditeur : la liste ---------------------------------------------------------------------------------------------------------------------
 export const PAR_PAGE = 50;
 export const TRIS = [

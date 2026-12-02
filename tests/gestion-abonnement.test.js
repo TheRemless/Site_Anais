@@ -75,6 +75,20 @@ test("encaissement : partiel, remboursement, virgule, refus", () => {
   assert.equal(f({ moyen: " " }).champ, "moyen");
   assert.equal(f({ recu_le: "2027-03-20" }).champ, "recu_le");
   assert.equal(f({ echeance: "2027-03-01" }).champ, "echeance");
+  assert.equal(f({ montant: "-20", echeance: "2027-04-05" }).champ, "echeance", "un remboursement ne pose pas d'échéance");
+});
+test("encaissement qui contredit la formule : à confirmer, jamais refusé", () => {
+  const b = { montant: 100, devise: "EUR", periode: "mois" };
+  const e = (montant, echeance, devise = "EUR", formule = b) => C.ecartEncaissement({ montant, devise, echeance }, formule, "2027-03-05");
+  assert.equal(e(100, "2027-04-05"), null);
+  assert.equal(e(100, "2027-04-10"), null, "quelques jours offerts");
+  assert.equal(e(30, null), null, "un règlement partiel sans échéance");
+  assert.equal(e(-50, null), null);
+  assert.equal(e(1, "2028-03-05", "EUR", { montant: null }), null, "aucun montant réglé : rien à comparer");
+  assert.deepEqual(e(1, "2028-03-05").valeurs, { du: 1200, montant: 1 });
+  assert.equal(e(1200, "2028-03-05"), null);
+  assert.deepEqual(e(100, "2027-04-05", "CHF").valeurs, { attendue: "EUR", devise: "CHF" });
+  assert.equal(e(900, "2028-03-05", "EUR", { montant: 900, devise: "EUR", periode: "an" }), null);
 });
 
 function demo({ agence = false, adresse = "", profil = { plateforme: true, nom: "Éditeur", organisation_id: "ed" } } = {}) {
@@ -106,7 +120,20 @@ test("démonstration : encaisser deux fois le même, annuler, suspendre, rétabl
   assert.equal(await D.editeurNoterEncaissement(id, "p2", e), "suspendu", "un encaissement ne lève pas une suspension");
   assert.equal(await D.editeurRetablir(id), "actif");
   await assert.rejects(D.editeurAnnulerEncaissement("p1", ""), /pourquoi/);
+  await assert.rejects(D.editeurNoterEncaissement(id, "p3", { ...e, montant: -5 }), /remboursement/);
   await assert.rejects(D.editeurReglerAbonnement(id, { montant: 5 }), /devise/);
+});
+test("démonstration : deux encaissements annulés dans les deux ordres rendent l'échéance de départ", async () => {
+  for (const ordre of [["a", "b"], ["b", "a"]]) {
+    const D = demo(), id = "demo-cliente-4", depart = (await D.editeurAgence(id)).abonnement.prochaine_echeance;
+    const e = { recu_le: "2027-03-05", montant: 10, devise: "EUR", moyen: "Virement" };
+    await D.editeurNoterEncaissement(id, "a", { ...e, echeance: "2027-04-05" });
+    await D.editeurNoterEncaissement(id, "b", { ...e, echeance: "2027-05-05" });
+    await D.editeurAnnulerEncaissement(ordre[0], "essai");
+    assert.equal((await D.editeurAgence(id)).abonnement.prochaine_echeance, ordre[0] === "a" ? "2027-05-05" : "2027-04-05");
+    await D.editeurAnnulerEncaissement(ordre[1], "essai");
+    assert.equal((await D.editeurAgence(id)).abonnement.prochaine_echeance, depart);
+  }
 });
 test("démonstration de l'agence : l'adresse choisit l'état, la lecture seule refuse d'écrire", async () => {
   const profil = { super_admin: true, organisation_id: "ed" };

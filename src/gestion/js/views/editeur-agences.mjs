@@ -8,7 +8,7 @@ import { tr, N_, pluriel } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
 import { uid } from "../defauts.mjs";
 import { MODULES } from "../modules.mjs";
-import { STATUTS, ALERTES, TRIS, PAR_PAGE, gestesDe, dateProposee, echeanceSuivante, encaissementDepuisFormulaire, joursEntre, depuis, statutDe } from "../abonnement-calc.mjs";
+import { STATUTS, ALERTES, TRIS, PAR_PAGE, gestesDe, dateProposee, echeanceSuivante, encaissementDepuisFormulaire, ecartEncaissement, joursEntre, depuis, statutDe } from "../abonnement-calc.mjs";
 import { feuilleAbonnement } from "./bandeau-abonnement.mjs";
 import { etiquetteStatut, montantPeriode, argent } from "./abonnement.mjs";
 
@@ -370,6 +370,8 @@ function noterEncaissement(f, b, relire) {
   });
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const bouton = h("button", { type: "submit", class: "principal" }, tr("Noter l'encaissement"));
+  // Un règlement qui contredit la formule se note quand même, après un second appui qui porte sur les mêmes valeurs.
+  let confirme = null;
   const rouvre = ["essai", "impaye", "lecture_seule"].includes(f.statut);
   const fermer = modal(
     tr("Encaissement de {nom}", { nom: f.nom }),
@@ -382,12 +384,22 @@ function noterEncaissement(f, b, relire) {
           e.preventDefault();
           const r = encaissementDepuisFormulaire(Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, v.value])), f.jour);
           erreur.textContent = r.erreur ? tr(r.erreur) : "";
+          bouton.textContent = tr("Noter l'encaissement");
           if (r.erreur) return void champs[r.champ].focus();
+          const ecart = ecartEncaissement(r.valeurs, b, base), cle = JSON.stringify(r.valeurs);
+          if (ecart && confirme !== cle) {
+            confirme = cle;
+            const v = ecart.valeurs;
+            erreur.textContent = tr(ecart.cle, v.du ? { du: argent(v.du, r.valeurs.devise), montant: argent(v.montant, r.valeurs.devise) } : v);
+            bouton.textContent = tr("Noter quand même");
+            return;
+          }
           if (await agir(bouton, () => etat.store.editeurNoterEncaissement(f.id, id, r.valeurs), (s) => (s !== f.statut ? tr("Encaissement noté. {nom} est maintenant en abonnement actif.", { nom: f.nom }) : tr("Encaissement noté.")), relire, erreur)) fermer();
         },
       },
       h("div", { class: "agences-grille" }, champ(tr("Reçu le"), champs.recu_le), champ(tr("Moyen"), champs.moyen), champ(tr("Montant reçu"), champs.montant), champ(tr("Devise"), champs.devise), champ(tr("Référence"), champs.reference), champ(tr("Échéance suivante"), champs.echeance)),
       h("datalist", { id: "enc-moyens" }, [tr("Virement"), tr("Carte"), tr("Espèces")].map((v) => h("option", { value: v }))),
+      Number(b.montant) > 0 ? h("p", { class: "aide" }, tr("Formule de l'agence : {montant}.", { montant: `${argent(b.montant, b.devise)} ${b.periode === "an" ? tr("par an") : tr("par mois")}` })) : null,
       h("p", { class: "aide" }, rouvre ? tr("Avec une échéance à venir, l'agence passe en abonnement actif et tout se rouvre chez elle.") : f.statut === "suspendu" ? tr("L'agence reste suspendue : « Rétablir l'accès » la rouvre.") : tr("L'échéance suivante remplace l'actuelle.")),
       h("p", { class: "aide" }, tr("Règlement partiel : videz l'échéance suivante, elle ne bougera pas. Un remboursement ne la change jamais.")),
       erreur,
