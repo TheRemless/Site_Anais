@@ -534,6 +534,34 @@ ok((await un("select coalesce(sum(net_paye), 0)::float8 s from reservations_nets
 await db.exec(lire(NOTRE));
 ok((await fiche(B10)).vers.length === 1, "migration rejouée : toujours un seul versement");
 
+// ---- De bout en bout jusqu'au module Fiduciaire : le cas trouvé en production, puis le double virement partiel -------------------------------
+// fiduciaire_cible dit ce qui empêche de facturer. Seuls les motifs du prestataire sont regardés ici (le client de l'essai n'a pas de facture).
+const motifs = async (resa) => ((await un("select manque from fiduciaire_cible($1)", [resa])) || { manque: [] }).manque.filter((x) => x.startsWith("prestataire"));
+const F1 = await service("Bateau express fiduciaire essai", 1400);
+ok((await motifs(F1)).join() === "prestataire_non_paye", "avant : le Fiduciaire dit « le prestataire n'est pas encore payé »");
+const rF1 = await proposer(await netId(F1), 1400, 40);
+await valider(rF1);
+ok((await motifs(F1)).length === 0, "virement validé dans Banque : plus aucun motif côté prestataire, sans rien saisir d'autre");
+await rouvrir(rF1);
+ok((await motifs(F1)).join() === "prestataire_non_paye", "rapprochement rouvert : de nouveau « pas encore payé »");
+const F2 = await service("Double virement fiduciaire essai", 1400);
+const rF2a = await proposer(await netId(F2), 700, 41, "current_date - 5");
+const rF2b = await proposer(await netId(F2), 700, 42);
+await valider(rF2a);
+ok((await motifs(F2)).join() === "prestataire_partiel", "premier virement de 700 sur 1 400 : « payé en partie », rien ne se facture avec 700 de marge en trop");
+await valider(rF2b);
+ok((await motifs(F2)).length === 0, "second virement de 700 : soldé, plus aucun motif côté prestataire");
+// Le prestataire a coûté moins que prévu : le net prévu se corrige, le motif part.
+const F3 = await service("Moins cher que prévu essai", 1000);
+await payer(editeur, [{ reservation_id: F3, montant: 900 }], await lot());
+ok((await motifs(F3)).join() === "prestataire_partiel", "900 payés sur 1 000 prévus : « payé en partie »");
+ok((await essaie(editeur, "update reservations_nets set net_prevu = 900 where reservation_id = $1", [F3])).ok && (await motifs(F3)).length === 0, "net prévu corrigé à 900 : soldé");
+// Payé à la main en entier, comme avant : inchangé.
+const F4 = await service("Payé d'un coup fiduciaire essai", 800);
+await payer(editeur, [{ reservation_id: F4 }], await lot());
+ok((await motifs(F4)).length === 0, "payé en entier par la fenêtre : aucun motif côté prestataire, comme avant");
+ok((await un("select has_function_privilege('authenticated', 'fiduciaire_cible(uuid)', 'execute') a")).a === false, "fiduciaire_cible reste fermée aux connectés, comme avant");
+
 // ---- Module Banque retiré sans le retour de la 236 : les gardes se taisent, les nets s'écrivent toujours ------------------------------------
 await db.exec("begin; alter table banque_rapprochements rename to banque_rapprochements_absente;");
 const sansBanque = await essaie(editeur, "update reservations_nets set net_paye = 50 where reservation_id = $1", [S7]);
@@ -545,8 +573,10 @@ const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::floa
 await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));
 const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name in ('paye_moyen', 'paye_note', 'paye_lot', 'paye_versements')) c from reservations_nets");
 ok(apresRetour.n === avant.n && apresRetour.s === avant.s && apresRetour.f === 0 && apresRetour.c === 0, "retour rejoué deux fois : fonctions et colonnes retirées, montants payés et lignes intacts");
+ok(!/prestataire_partiel/.test((await un("select prosrc from pg_proc where proname = 'fiduciaire_cible'")).prosrc), "après le retour : fiduciaire_cible est redevenue celle de la migration 36");
 await db.exec(lire(NOTRE)); await db.exec(lire(NOTRE));
 ok((await payer(editeur, [{ reservation_id: S3, montant: 1 }], await lot())).ok, "migration rejouée après le retour : payer fonctionne");
+ok(/prestataire_partiel/.test((await un("select prosrc from pg_proc where proname = 'fiduciaire_cible'")).prosrc), "et la migration rejouée remet la règle « payé en partie »");
 
 console.log(echecs ? `\n${echecs} échec(s).` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

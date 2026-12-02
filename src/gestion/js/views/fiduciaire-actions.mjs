@@ -1,0 +1,33 @@
+// Fiduciaire : les boutons qui règlent un motif « sans facture » (retour de Jérémy du 02.12.2026). Un par motif, jamais un motif sans
+// action : « Noter le paiement du prestataire » ouvre la fenêtre « Payer » du service (paiements partenaires, migration 236), les autres
+// mènent à l'écran qui règle le manque. La logique est dans fiduciaire-actions-calc.mjs. Servi par les relevés et par « Revoir le calcul ».
+import { etat, peut, moduleActif } from "../etat.mjs";
+import { h } from "../ui.mjs";
+import { ligneAPayer } from "../paiements-partenaire-calc.mjs";
+import { actionsManque } from "../fiduciaire-actions-calc.mjs";
+import { ouvrirPaiementPartenaire, voitAPayer, peutPayer, netAvecSortie, chargerSortisBanque } from "./paiement-partenaire.mjs";
+import { tr } from "../i18n.mjs";
+
+// `l` : une ligne du module Fiduciaire ({ reservation_id, manque, date_service }). `apres` : relire l'écran après un paiement noté.
+// Rend null quand aucun motif n'a d'action possible ici.
+export function boutonsManque(l, { apres = () => {} } = {}) {
+  if (!l || !(l.manque || []).length) return null;
+  const r = (etat.db.reservations || []).find((x) => x.id === l.reservation_id) || null;
+  const nets = voitAPayer();
+  if (nets) chargerSortisBanque(apres);
+  const ligne = r && nets ? ligneAPayer(r, netAvecSortie(r)) : null;
+  const actions = actionsManque(
+    { reservation_id: l.reservation_id, manque: l.manque, date_service: l.date_service || (r && r.date_service) || "" },
+    { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? ligne.reste : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null }
+  );
+  if (!actions.length) return null;
+  return h(
+    "div",
+    { class: "fid-actions" },
+    actions.map((a) =>
+      a.type === "payer"
+        ? h("button", { class: "principal petit", type: "button", onclick: () => ouvrirPaiementPartenaire([ligne], { apres }) }, tr(a.libelle))
+        : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle))
+    )
+  );
+}

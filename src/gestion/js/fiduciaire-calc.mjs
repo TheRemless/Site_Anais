@@ -62,11 +62,11 @@ export function partRemise(contenu, ids, vente) {
 }
 
 // reservation : { statut, paye_sur_place, montant_vente, remise (part de la remise, 0 par défaut), dossier_annule }
-// net         : { net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le } (ou null sans le droit « nets » : le calcul se fait alors dans la base)
+// net         : { net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le } (ou null sans le droit « nets » : le calcul se fait alors dans la base)
 // paiement    : { regle, date } pour le client : tout payé, et date du dernier paiement
 // deja        : montant déjà facturé pour ce service au prestataire actuel (factures moins avoirs)
 // Renvoie { cas, cible, date, pret, manque, ecart, a_revoir } : `cible` est le montant total qui doit avoir été facturé pour ce service.
-// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, client_non_solde, prestataire_non_paye, marge_nulle), traduits par l'écran.
+// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, client_non_solde, prestataire_non_paye, prestataire_partiel, marge_nulle), traduits par l'écran.
 export function cibleAgence(reservation, net, paiement, deja = 0) {
   const r = reservation || {};
   const n = net || {};
@@ -95,6 +95,8 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     if (vente === null) sortie.manque.push("prix_vente");
     if (!paiement || !paiement.regle) sortie.manque.push("client_non_solde");
     if (netPaye === null || !n.paye_le) sortie.manque.push("prestataire_non_paye");
+    // Comme la base (migration 236) : payé en partie n'est pas payé. Un net de 1 400 payé 700 ne se facture pas avec 700 de marge en trop.
+    else if (nombre(n.net_prevu) !== null && netPaye < nombre(n.net_prevu)) sortie.manque.push("prestataire_partiel");
     if (!sortie.manque.length) {
       const marge = arrondi(vente - netPaye);
       if (marge <= 0) sortie.manque.push("marge_nulle");

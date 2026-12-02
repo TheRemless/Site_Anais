@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { ligneAPayer, sortisParNet, netAvecBanque, versementsDe, valeursSansLots, vuPourAnnuler, refusPerime, reponsePerdue, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, conflitPassager, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
+import { actionsManque, MOTIFS_AVEC_ACTION } from "../src/gestion/js/fiduciaire-actions-calc.mjs";
+import { cibleAgence } from "../src/gestion/js/fiduciaire-calc.mjs";
+import { MANQUE } from "../src/gestion/js/fiduciaire-textes.mjs";
 
 const AJD = "2026-12-01";
 const resa = (id, dossier, partenaire, date, extra = {}) => ({ id, dossier_id: dossier, partenaire_id: partenaire, date_service: date, statut: "confirme", montant_vente: 1000, libelle: `Service ${id}`, ...extra });
@@ -377,6 +380,79 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   assert.match(vue, /if \(!entite \|\| !voitAPayer\(\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
   assert.match(vue, /reservation_id: l\.reservation\.id, vu: l\.paye,/, "payer envoie toujours le net NOTÉ, pas le plus grand");
   assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(etat\.db\.reservations, netAvecSortie, dossiersAnnules\(\)\)/);
+});
+
+test("Fiduciaire : chaque motif « sans facture » a son action, aucun n'en est dépourvu", () => {
+  // Tous les motifs que l'écran sait dire ont une action.
+  assert.deepEqual(Object.keys(MANQUE).filter((code) => !MOTIFS_AVEC_ACTION.includes(code)), [], "un motif sans action est un défaut");
+  const ctx = { dossierId: "D1", nets: true, ecrit: true, reste: 1400, banque: true, sortiBanque: 0, sortiLe: null };
+  const une = (code, c = ctx) => actionsManque({ reservation_id: "R1", manque: [code], date_service: "2026-11-20" }, c);
+  assert.deepEqual(une("prestataire_non_paye").map((a) => [a.type, a.href || "", a.libelle]), [["payer", "", "Noter le paiement du prestataire"], ["lien", "#/banque?mois=2026-11", "Chercher la sortie dans la Banque"]]);
+  assert.deepEqual(une("prestataire_partiel").map((a) => [a.type, a.href || "", a.libelle]), [["payer", "", "Noter le solde du prestataire"], ["lien", "#/dossier/D1#services", "Corriger le net prévu"], ["lien", "#/banque?mois=2026-11", "Chercher la sortie dans la Banque"]]);
+  assert.deepEqual(une("client_non_solde").map((a) => [a.type, a.href]), [["lien", "#/dossier/D1?paiement=1"]]);
+  assert.deepEqual(une("commission_non_recue").map((a) => [a.type, a.href]), [["lien", "#/encaisser"]]);
+  assert.deepEqual(une("date_reception").map((a) => [a.type, a.href]), [["lien", "#/encaisser"]]);
+  assert.deepEqual(une("prix_vente").map((a) => [a.type, a.href]), [["lien", "#/dossier/D1"]]);
+  assert.deepEqual(une("marge_nulle").map((a) => [a.type, a.href]), [["lien", "#/dossier/D1"]]);
+  assert.deepEqual(une("service_supprime").map((a) => [a.type, a.href]), [["lien", "#/fiduciaire"]]);
+  assert.deepEqual(une("partenaire_change").map((a) => [a.type, a.href]), [["lien", "#/fiduciaire"]]);
+  for (const code of MOTIFS_AVEC_ACTION) assert.ok(une(code).length >= 1, code);
+  // La banque a déjà sorti l'argent : le lien y mène, au mois de la sortie.
+  assert.deepEqual(une("prestataire_non_paye", { ...ctx, sortiBanque: 1400, sortiLe: "2026-12-01", reste: 0 }).map((a) => [a.type, a.href, a.libelle]), [["lien", "#/dossier/D1", "Voir le service dans le dossier"], ["lien", "#/banque?mois=2026-12", "Voir la sortie dans la Banque"]]);
+  // Sans le droit sur les nets, ou sans net prévu (rien à payer) : pas de fenêtre de paiement, le dossier.
+  assert.deepEqual(une("prestataire_non_paye", { ...ctx, nets: false, banque: false }).map((a) => [a.type, a.href]), [["lien", "#/dossier/D1"]]);
+  assert.deepEqual(une("prestataire_non_paye", { ...ctx, reste: 0, banque: false }).map((a) => [a.type, a.libelle]), [["lien", "Compléter le net dans le dossier"]]);
+  // Sans écran Banque : aucun lien vers elle. Service non chargé : pas de lien de dossier inventé.
+  assert.ok(une("prestataire_non_paye", { ...ctx, banque: false }).every((a) => !String(a.href || "").startsWith("#/banque")));
+  assert.deepEqual(une("client_non_solde", { ...ctx, dossierId: null }), []);
+  // Deux motifs qui mènent au même écran : un seul bouton.
+  assert.equal(actionsManque({ reservation_id: "R1", manque: ["prix_vente", "marge_nulle"] }, ctx).length, 1);
+  assert.equal(actionsManque({ reservation_id: "R1", manque: ["client_non_solde", "prestataire_non_paye"] }, ctx).length, 3);
+  assert.deepEqual(actionsManque({ reservation_id: "R1", manque: [] }, ctx), []);
+  for (const f of ["views/releves.mjs", "views/fiduciaire.mjs"]) assert.match(lire(`src/gestion/js/${f}`), /boutonsManque\(/, f);
+  assert.match(lire("src/gestion/css/app.css"), /\.fid-actions > \.principal, \.fid-actions > \.bouton \{ min-height: var\(--cible\)/, "cibles de 44 px");
+});
+
+test("Fiduciaire : payé en partie n'est pas payé ; le cas trouvé en production, de la Banque jusqu'à « prêt »", () => {
+  const chezNous = { statut: "confirme", paye_sur_place: false, montant_vente: 2000, remise: 0 };
+  const client = { regle: true, date: "2026-11-18" };
+  // Avant : virement validé dans Banque, net payé resté vide.
+  assert.deepEqual(cibleAgence(chezNous, { net_prevu: 1400, net_paye: null, paye_le: null }, client).manque, ["prestataire_non_paye"]);
+  // Après la 236 : la validation écrit le versement, le net payé et sa date suivent.
+  const note = cibleAgence(chezNous, { net_prevu: 1400, net_paye: 1400, paye_le: "2026-11-20" }, client);
+  assert.deepEqual([note.pret, note.cible, note.date, note.manque], [true, 600, "2026-11-20", []]);
+  // Rapprochement rouvert : le versement est retiré, de nouveau « pas encore payé ».
+  assert.deepEqual(cibleAgence(chezNous, { net_prevu: 1400, net_paye: null, paye_le: null }, client).manque, ["prestataire_non_paye"]);
+  // Double virement partiel : rien ne se facture au premier (avant : prêt, avec 1 300 de marge au lieu de 600).
+  const moitie = cibleAgence(chezNous, { net_prevu: 1400, net_paye: 700, paye_le: "2026-11-20" }, client);
+  assert.deepEqual([moitie.pret, moitie.manque], [false, ["prestataire_partiel"]]);
+  assert.equal(cibleAgence(chezNous, { net_prevu: 1400, net_paye: 1400, paye_le: "2026-11-24" }, client).cible, 600);
+  // Le prestataire a coûté moins, net prévu corrigé : soldé. Payé au-delà du prévu, ou sans net prévu connu : comme avant.
+  assert.equal(cibleAgence(chezNous, { net_prevu: 1300, net_paye: 1300, paye_le: "2026-11-20" }, client).cible, 700);
+  assert.equal(cibleAgence(chezNous, { net_prevu: 1400, net_paye: 1500, paye_le: "2026-11-20" }, client).cible, 500);
+  assert.equal(cibleAgence(chezNous, { net_paye: 1400, paye_le: "2026-11-20" }, client).pret, true);
+  const sql = lire("docs/gestion/migration-236-paiements-partenaires.sql");
+  assert.match(sql, /elsif n\.net_prevu is not null and n\.net_paye < n\.net_prevu then manque := array_append\(manque, 'prestataire_partiel'\);/);
+  assert.match(lire("docs/gestion/retour-236-paiements-partenaires.sql"), /create or replace function fiduciaire_cible\(p_res uuid\)/, "le retour remet la fonction d'origine");
+  assert.ok(MANQUE.prestataire_partiel);
+});
+
+test("un versement rapproché en banque ne s'annule pas à la main : il n'est ni proposé ni envoyé", () => {
+  const r = { id: "R1", partenaire_id: "p", statut: "confirme" };
+  const n = { net_prevu: 600, net_paye: 600, paye_le: "2026-11-30", paye_lot: "B", paye_versements: [{ date: "2026-11-20", montant: 250, lot: "A" }, { date: "2026-11-30", montant: 350, lot: "B", moyen: "banque", rapprochement: "B", mouvement: "M" }] };
+  const l = ligneAPayer(r, n);
+  assert.deepEqual([l.annulable, l.rapproche, l.paye], [250, 350, 600]);
+  assert.deepEqual(vuPourAnnuler(l), { reservation_id: "R1", vu: 600, lots: ["A"] }, "seul le versement libre est envoyé à l'annulation");
+  const tout = ligneAPayer(r, { ...n, paye_versements: [{ date: "2026-11-30", montant: 600, lot: "B", moyen: "banque", rapprochement: "B" }] });
+  assert.deepEqual([tout.annulable, tout.rapproche, vuPourAnnuler(tout).lots], [0, 600, []], "tout est rapproché : rien à annuler ici");
+  const ancien = ligneAPayer(r, { net_prevu: 600, net_paye: 600, paye_le: "2026-11-01" });
+  assert.deepEqual([ancien.annulable, ancien.rapproche], [600, 0], "ancien net payé sans versement noté : annulable comme avant");
+  const faits = paiementsFaits([r], () => n);
+  assert.deepEqual(faits.map((p) => [p.montant, p.rapproche]), [[350, true], [250, false]]);
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /l\.annulable > 0 \? h\("button"/);
+  assert.match(vue, /if \(id === "banque"\) return tr\("Banque"\);/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /p\.rapproche \? h\("span", \{ class: "carte-actions" \}, lienBanque\(p\.date\)\)/);
 });
 
 test("R404-07 : la date proposée et la borne « pas dans le futur » suivent le fuseau de l'organisation", async () => {

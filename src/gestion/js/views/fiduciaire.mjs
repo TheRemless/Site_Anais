@@ -7,6 +7,7 @@
 // La base renvoie tout ce que la personne a le droit de voir, toutes entreprises confondues : le tri se fait ici, sur l'entreprise ouverte.
 // Taxi n'émet pas de factures pour la fiduciaire (Jérémy, 17.11.2026) : chaque entreprise a un réglage « actif », réglable en bas de cet écran,
 // avec la date de départ, les préfixes des numéros, les titres et les mots du libellé (bloc réservé à qui a « gérer » et « réglages »).
+import { boutonsManque } from "./fiduciaire-actions.mjs";
 import { etat, peut, reglages, enregistrerReglages, entiteActive } from "../etat.mjs";
 import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
@@ -99,7 +100,10 @@ export async function vueFiduciaire() {
     if (c.manque && c.manque.length) lignes.push([tr("Ce qui manque"), c.manque.map((x) => tr(MANQUE[x] || x)).join(" ; ")]);
     const fermer = modal(
       tr("Calcul de la facture"),
-      h("div", { class: "modal-corps" }, h("p", { class: "aide" }, ligne.libelle), h("dl", { class: "calcul-fiduciaire" }, lignes.map(([a, b]) => [h("dt", null, a), h("dd", null, b)])), h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))))
+      h("div", { class: "modal-corps" }, h("p", { class: "aide" }, ligne.libelle), h("dl", { class: "calcul-fiduciaire" }, lignes.map(([a, b]) => [h("dt", null, a), h("dd", null, b)])),
+        // Chaque manque a son action (retour du 02.12.2026) : la fenêtre se ferme, l'action s'ouvre, puis la liste se relit.
+        c.manque && c.manque.length ? boutonsManque({ reservation_id: ligne.reservation_id, manque: c.manque, date_service: ligne.date_service }, { apres: () => { fermer(); charger().then(() => rendre()); } }) : null,
+        h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))))
     );
   }
 

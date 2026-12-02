@@ -42,6 +42,8 @@ export const refDuService = (r) => (dossierDe(r) || {}).ref || "";
 // Le nom d'un moyen de paiement des réglages (un moyen archivé garde son nom), ou le code tel quel.
 export const nomMoyenPaiement = (id) => {
   if (!id) return "";
+  // « banque » : le versement noté par la Banque à la validation d'une sortie (migration 236), hors de la liste des moyens de l'agence.
+  if (id === "banque") return tr("Banque");
   const m = ((reglages().listes || {}).moyens || []).find((x) => x.id === id);
   return m ? tr(m.label) : id;
 };
@@ -178,8 +180,8 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
   if (!liste.length) return;
   const versement = lot !== undefined;
   const partenaire = nomPartenaire(liste[0].partenaire_id) || tr("ce partenaire");
-  const montant = prix(Math.round(liste.reduce((s, l) => s + (versement ? l.verse : l.paye), 0) * 100) / 100);
-  const plusieursFois = !versement && liste.some((l) => l.versements.length > 1);
+  const montant = prix(Math.round(liste.reduce((s, l) => s + (versement ? l.verse : l.annulable), 0) * 100) / 100);
+  const plusieursFois = !versement && liste.some((l) => l.versements.filter((v) => !v.rapprochement).length > 1);
   const question = liste.length > 1
     ? tr("Annuler le paiement de {montant} à {partenaire} pour {services} ?", { montant, partenaire, services: pluriel(liste.length, N_("service"), N_("services")) })
     : plusieursFois
@@ -228,8 +230,9 @@ export function detailPaiements(l) {
 }
 function detailPaiementsNotes(l) {
   if (!l.paye) return null;
-  if (l.versements.length > 1) return l.versements.map((v) => h("span", { class: "pp-fait" }, [v.date ? tr("Payé le {date}", { date: formatDate(v.date) }) : tr("Payé, sans date"), prix(v.montant), nomMoyenPaiement(v.moyen), v.note].filter(Boolean).join(" · ")));
-  return h("span", { class: "pp-fait" }, [textePaiement(l), l.etat === "partiel" ? tr("{paye} sur {prevu}", { paye: prix(l.paye), prevu: prix(l.prevu) }) : ""].filter(Boolean).join(" · "));
+  const tenu = (v) => (v && v.rapprochement ? tr("rapproché en banque") : "");
+  if (l.versements.length > 1) return l.versements.map((v) => h("span", { class: "pp-fait" }, [v.date ? tr("Payé le {date}", { date: formatDate(v.date) }) : tr("Payé, sans date"), prix(v.montant), nomMoyenPaiement(v.moyen), v.note, tenu(v)].filter(Boolean).join(" · ")));
+  return h("span", { class: "pp-fait" }, [textePaiement(l), tenu(l.versements[0]), l.etat === "partiel" ? tr("{paye} sur {prevu}", { paye: prix(l.paye), prevu: prix(l.prevu) }) : ""].filter(Boolean).join(" · "));
 }
 // Le montant mis en avant et son mot : ce qui reste, sinon ce qui a été payé.
 export function montantLigne(l) {
@@ -237,6 +240,10 @@ export function montantLigne(l) {
   if (l.etat === "rien") return h("div", { class: "pp-combien" }, h("strong", null, prix(0)));
   return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.montre)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
 }
+
+// Vers l'écran Banque, au mois du paiement, pour qui le voit ; sinon une simple mention. Un paiement rapproché s'y rouvre.
+export const banqueVisible = () => peut("banque.voir") && moduleActif("banque");
+export const lienBanque = (date) => (banqueVisible() ? h("a", { class: "lien pp-lien-banque", href: /^\d{4}-\d{2}/.test(date || "") ? `#/banque?mois=${date.slice(0, 7)}` : "#/banque" }, tr("Voir dans la Banque")) : h("span", { class: "pp-fait" }, tr("Rapproché en banque")));
 
 // « Dont payé en trop 49,50 · payé sans net prévu 300 » : ce qui ne réduit le reste d'aucun autre service (relecture R404-03).
 export const texteTrop = (trop, sansPrevu) => [trop ? tr("Payé en trop : {montant}", { montant: prix(trop) }) : "", sansPrevu ? tr("Payé sans net prévu : {montant}", { montant: prix(sansPrevu) }) : ""].filter(Boolean).join(" · ");
@@ -284,7 +291,9 @@ export function sectionAPayerDossier(d) {
                 "div",
                 { class: "pp-gestes" },
                 l.reste > 0 ? h("button", { class: "principal petit", type: "button", "aria-label": tr("Payer {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => ouvrirPaiementPartenaire([l], { apres: rafraichir }) }, tr("Payer")) : null,
-                l.paye ? h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement à {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => annulerPaiementPartenaire(l, { apres: rafraichir }) }, tr("Annuler le paiement")) : null
+                // Ce qui est rapproché en banque ne s'annule pas ici : un lien y mène, pour rouvrir le rapprochement d'abord.
+                l.annulable > 0 ? h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement à {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => annulerPaiementPartenaire(l, { apres: rafraichir }) }, tr("Annuler le paiement")) : null,
+                l.rapproche > 0 ? lienBanque(l.paye_le) : null
               )
             : null
         );

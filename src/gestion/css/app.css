@@ -2007,6 +2007,9 @@ a.rel-rangee:hover { background: var(--surface-2); }
 .rel-puces { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .rel-puce { padding: 2px 8px; border-radius: var(--rayon-controle); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 600; }
 .rel-puce.manque { background: #fff4d6; color: #5a4300; }
+/* Un bouton par motif « sans facture » (relevés, « Revoir le calcul ») : cibles de 44 px. */
+.fid-actions { display: flex; flex-wrap: wrap; gap: var(--espace-2); margin-top: var(--espace-3); }
+.fid-actions > .principal, .fid-actions > .bouton { min-height: var(--cible); display: inline-flex; align-items: center; }
 .rel-donnees { display: grid; grid-template-columns: 1fr 1fr 1fr minmax(130px, 1.4fr); gap: 12px; margin: 0; }
 .rel-donnees dt { font-size: var(--texte-xs); color: var(--texte-2); }
 .rel-donnees dd { margin: 0; font-size: var(--texte-s); font-weight: 600; }
@@ -3790,6 +3793,7 @@ input.paie-gros { font-size: var(--texte-xl); font-weight: 700; font-variant-num
 .valeur-lue { margin: 0; min-height: 44px; display: flex; align-items: center; font-variant-numeric: tabular-nums; }
 .pp-conflit { margin: 0 0 var(--espace-4); padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-carte); background: var(--danger-fond); color: var(--danger); font-size: var(--texte-s); font-weight: 600; }
 .du-banque, .pp-banque { display: block; font-size: var(--texte-xs); color: var(--texte-2); }
+.pp-lien-banque { min-height: var(--cible); display: inline-flex; align-items: center; }
 .du-paiements { margin-top: var(--espace-6); }
 .du-filtres { display: grid; gap: 0 var(--espace-4); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 720px) { .du-filtres { grid-template-columns: minmax(240px, 2fr) repeat(2, minmax(150px, 1fr)); } }

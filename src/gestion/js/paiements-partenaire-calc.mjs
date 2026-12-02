@@ -44,7 +44,16 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
     reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, montre: arrondi(montre), reste, etat, horsDu, trop, sansPrevu,
     sortiBanque: sorti > (paye || 0) ? arrondi(sorti) : 0, sortiLe: sorti > (paye || 0) ? (n && n.sorti_banque_le) || null : null,
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsDe(n),
+    // Un versement relié à un rapprochement validé de la Banque (clé « rapprochement », migration 236) ne s'annule pas à la main : la
+    // base le refuserait. `annulable` : ce que la personne peut annuler ici ; `rapproche` : ce que la banque tient.
+    ...partsRapprochees(n, paye || 0),
   };
+}
+function partsRapprochees(n, paye) {
+  const v = versementsDe(n);
+  if (!v.length) return { annulable: arrondi(paye), rapproche: 0 };
+  const tenu = arrondi(v.filter((x) => x.rapprochement).reduce((t, x) => t + Number(x.montant), 0));
+  return { annulable: arrondi(paye - tenu), rapproche: tenu };
 }
 
 // Les sorties en banque rendues par banque_nets_sortis ([{ net_id, montant, dernier }]) rangées par ligne de nets, et le net d'un service
@@ -128,9 +137,10 @@ export function valeursSansLots(l, lots) {
 }
 // Ce que l'écran envoie pour annuler (R404-14) : le net payé qu'il affiche et les versements à retirer, par leur lot. Depuis le dossier,
 // ce sont tous les versements AFFICHÉS du service, pas « tout ce qui est en base » ; depuis « Paiements faits », le lot du paiement.
+// Les versements rapprochés en banque ne sont pas envoyés : la base les garde, l'annulation des autres passerait pour refusée en entier.
 export const vuPourAnnuler = (l, lot = undefined) => ({
   reservation_id: l.reservation.id, vu: l.paye,
-  lots: lot !== undefined ? [lot] : l.versements.length ? l.versements.map((v) => v.lot ?? null) : [l.lot ?? null],
+  lots: lot !== undefined ? [lot] : l.versements.length ? l.versements.filter((v) => !v.rapprochement).map((v) => v.lot ?? null) : [l.lot ?? null],
 });
 
 // ---- Les règles de la base, rejouées pour la démonstration (store-local) ---------------------------------------------------------------
@@ -233,7 +243,7 @@ export function paiementsFaits(reservations, netDe, ecartees = new Set()) {
     parts.forEach((v, i) => {
       // Un même lot ne mélange jamais deux partenaires : la clé porte le partenaire, par sûreté.
       const cle = v.lot ? `lot:${v.lot}|${l.partenaire_id || ""}` : `res:${r.id}${parts.length > 1 ? `:${i}` : ""}`;
-      const g = groupes.get(cle) || { cle, lot: v.lot || null, date: v.date || null, partenaire_id: l.partenaire_id, montant: 0, moyen: v.moyen || null, note: v.note || "", lignes: [], aRevoir: false };
+      const g = groupes.get(cle) || { cle, lot: v.lot || null, rapproche: !!v.rapprochement, date: v.date || null, partenaire_id: l.partenaire_id, montant: 0, moyen: v.moyen || null, note: v.note || "", lignes: [], aRevoir: false };
       g.montant += Number(v.montant);
       g.lignes.push({ ...l, verse: arrondi(Number(v.montant)) });
       if (v.date && (!g.date || v.date > g.date)) g.date = v.date;

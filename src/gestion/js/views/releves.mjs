@@ -12,6 +12,7 @@ import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
 import { fabriquerPdfReleves } from "./releves-pdf.mjs";
 import { feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
+import { boutonsManque } from "./fiduciaire-actions.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { langueActive, tr } from "../i18n.mjs";
@@ -328,7 +329,10 @@ export async function vueReleves(moisUrl, cleUrl) {
         { class: "rel-service-haut" },
         h("p", { class: "rel-service-meta" }, [l.date_service ? formatDate(l.date_service) : null, l.dossier || null, l.client || null].filter(Boolean).join("  ")),
         h("h3", null, l.libelle),
-        notes.length ? h("div", { class: "rel-puces" }, notes) : null
+        notes.length ? h("div", { class: "rel-puces" }, notes) : null,
+        // Chaque motif « sans facture » a son action (retour du 02.12.2026) : noter le paiement du prestataire ici même, ou aller à
+        // l'écran qui règle le manque. Après un paiement noté, le relevé se relit.
+        l.signal === "sans_facture" ? boutonsManque(l, { apres: () => charger().then(() => rendre()) }) : null
       ),
       h(
         "dl",
