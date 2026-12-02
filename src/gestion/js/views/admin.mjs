@@ -276,6 +276,9 @@ export function nouvelleEntiteModal(apres = () => {}) {
   const verifier = (champs = vus) => {
     const err = erreursEntreprise(valeurs(), entites);
     for (const k of Object.keys(cible)) erreurChamp(k === "activite" ? choix : cible[k], champs.has(k) && err[k] ? tr(err[k]) : null);
+    // R398-13 : l'erreur du groupe est aussi reliée à chaque choix, qu'un lecteur d'écran l'entende sur le bouton radio lui-même.
+    const erreurActivite = champs.has("activite") && err.activite;
+    radios.forEach((r) => (erreurActivite ? (r.setAttribute("aria-describedby", `${choix.id}-erreur`), r.setAttribute("aria-invalid", "true")) : (r.removeAttribute("aria-describedby"), r.removeAttribute("aria-invalid"))));
     return err;
   };
   nom.addEventListener("blur", () => (vus.add("nom"), apresAppui(() => verifier())));

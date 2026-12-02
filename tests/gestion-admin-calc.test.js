@@ -163,3 +163,8 @@ test("R398-12 : quota de 50 invitations par organisation et par 24 heures, refus
   assert.match(fonction, /\.eq\("organisation_id", organisation\)\.eq\("table_name", "comptes"\)\.eq\("action", "invite"\)/);
   assert.match(admin, /r\.erreur === "trop_invitations"/);
 });
+
+test("R398-13 : l'erreur du choix d'activité est reliée à chaque bouton radio", () => {
+  assert.match(admin, /r\.setAttribute\("aria-describedby", `\$\{choix\.id\}-erreur`\)/);
+  assert.match(admin, /r\.removeAttribute\("aria-describedby"\)/);
+});
