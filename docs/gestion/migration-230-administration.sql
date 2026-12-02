@@ -14,6 +14,17 @@
 
 begin;
 
+-- 0. Prérequis (R398-15) : organisations (42), éditeur du logiciel (42), journal par organisation (42), permissions connues (3 et 200).
+do $$
+begin
+  if to_regprocedure('public.mon_organisation()') is null or to_regprocedure('public.est_super_admin()') is null
+     or to_regprocedure('public.est_plateforme()') is null or to_regprocedure('public.toutes_permissions()') is null
+     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'journal' and column_name = 'organisation_id') then
+    raise exception 'migration 230 : jouer d''abord les migrations 42 (organisations) et suivantes';
+  end if;
+end
+$$;
+
 -- 1. Créer une entreprise d'un seul geste.
 create or replace function creer_entreprise(
   p_nom text,
@@ -22,7 +33,7 @@ create or replace function creer_entreprise(
   p_roles jsonb,
   p_catalogue jsonb default '[]'::jsonb,
   p_cle uuid default null
-) returns uuid language plpgsql security definer set search_path = public as $$
+) returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   org uuid := mon_organisation();
   e uuid;
@@ -92,7 +103,7 @@ revoke all on function creer_entreprise(text, text, jsonb, jsonb, jsonb, uuid) f
 grant execute on function creer_entreprise(text, text, jsonb, jsonb, jsonb, uuid) to authenticated;
 
 -- 2. Toujours au moins un compte qui administre l'organisation.
-create or replace function garder_une_administration() returns trigger language plpgsql security definer set search_path = public as $$
+create or replace function garder_une_administration() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   org uuid := old.organisation_id;
 begin
@@ -115,7 +126,7 @@ create trigger garder_une_administration before update of super_admin, actif or 
 -- 3. Invitations en attente : comptes jamais connectés, dernier lien et fin de validité (journal de la fonction « invitation »).
 -- auth.users est lu en JSON : la colonne last_sign_in_at existe sur Supabase, pas forcément sur une base d'essai.
 create or replace function invitations_en_attente() returns table (user_id uuid, envoye_le timestamptz, expire_le timestamptz)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select p.user_id,
     coalesce((select max(j.created_at) from journal j where j.organisation_id = p.organisation_id and j.table_name = 'comptes' and j.action in ('invite', 'lien_mot_de_passe') and j.cible = p.user_id::text), u.created_at),
     (select (j.details->>'expire_le')::timestamptz from journal j where j.organisation_id = p.organisation_id and j.table_name = 'comptes' and j.action in ('invite', 'lien_mot_de_passe') and j.cible = p.user_id::text and j.details ? 'expire_le' order by j.id desc limit 1)

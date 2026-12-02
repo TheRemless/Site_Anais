@@ -234,7 +234,7 @@ console.log("== Invitations en attente ==");
 console.log("== Fonctions neuves : security definer et search_path fixé ==");
 for (const f of ["creer_entreprise", "garder_une_administration", "invitations_en_attente"]) {
   const p = await un("select prosecdef, proconfig from pg_proc where proname = $1", [f]);
-  ok(p && p.prosecdef && (p.proconfig || []).some((c) => /^search_path=public/.test(c)), `${f} : security definer, search_path=public`);
+  ok(p && p.prosecdef && (p.proconfig || []).some((c) => /^search_path=public, pg_temp$/.test(c)), `${f} : security definer, search_path=public, pg_temp`);
 }
 
 console.log("== Zwald inchangée ==");
@@ -243,6 +243,17 @@ console.log("== Zwald inchangée ==");
   ok(JSON.stringify(apres) === JSON.stringify(zwaldAvant), "entreprises, rôles et accès de Zwald identiques après toute la matrice");
   const r = await essaie(anais, "update profils set super_admin = false where user_id = $1", [anais]);
   ok(!r.ok, "Anaïs, seule administratrice de Zwald, ne peut pas se retirer par erreur");
+}
+
+console.log("== Garde de départ (R398-15) ==");
+{
+  const vierge = new PGlite();
+  await vierge.exec(harnais);
+  let refus = "";
+  try { await vierge.exec(lire("migration-230-administration.sql")); } catch (e) { refus = e.message; await vierge.exec("rollback"); }
+  ok(/jouer d'abord les migrations 42/.test(refus), "sur une base sans organisations, la 230 refuse de partir et ne crée rien");
+  ok((await vierge.query("select count(*)::int n from pg_proc where proname = 'creer_entreprise'")).rows[0].n === 0, "aucune fonction posée");
+  await vierge.close();
 }
 
 console.log("== Retour en arrière ==");
