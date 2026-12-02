@@ -238,6 +238,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const m = d().banque_mouvements.find((x) => x.id === p_mouvement);
       exiger(m.entite_id, "banque.rapprocher");
       exigerLigne(m.id);
+      if (d().banque_rapprochements.some((r) => r.mouvement_id === m.id && r.statut === "valide")) throw new Error(tr("Mouvement déjà rapproché"));
       m.statut = "ignore";
       m.note = p_note || "";
       for (const r of d().banque_rapprochements) if (r.mouvement_id === m.id && r.statut === "propose") r.statut = "refuse";
@@ -340,7 +341,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
         categories: d().banque_categories.filter((c) => c.organisation_id === compte.organisation_id).sort((a, b) => a.ordre - b.ordre),
         // Refonte du 02.12.2026 : les pièces déposées sur les mouvements du mois (jamais celles d'une ligne masquée) et ce qu'il faut
         // pour relier seuls les documents de Gestion (factures de commission, factures des dossiers, fiches de salaire).
-        autresParts: garde || d().banque_rapprochements.filter((r) => !ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id && !cachee(r)).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut, mouvement: (({ id: i, date, montant: mt }) => ({ id: i, date, montant: mt }))(d().banque_mouvements.find((m) => m.id === mouvement_id) || {}) })),
+        autresParts: !imp ? null : garde || d().banque_rapprochements.filter((r) => !ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id && !cachee(r)).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut, mouvement: (({ id: i, date, montant: mt }) => ({ id: i, date, montant: mt }))(d().banque_mouvements.find((m) => m.id === mouvement_id) || {}) })),
         paiementsVises: (d().paiements || []).filter((p) => d().banque_rapprochements.some((r) => r.statut === "propose" && r.cible_id === p.id && ids.has(r.mouvement_id))).map(({ id, entite_id, dossier_id, montant, date }) => ({ id, entite_id, dossier_id, montant, date })),
         capacites: { justificatifs: MAQUETTE, phrase: MAQUETTE },
         justificatifs: (d().banque_justificatifs || []).filter((j) => ids.has(j.mouvement_id) && !caches.has(j.mouvement_id) && !j.retire_le),

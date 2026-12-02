@@ -152,10 +152,12 @@ export function lotsCompatibles(lots, restes) {
 export const resteMouvement = (m, valides = []) => Math.abs(c2(m.montant)) - valides.reduce((t, r) => t + c2(r.montant), 0);
 
 // Pourquoi une proposition ne peut pas être validée (nul si elle le peut). Une seule raison, la première qui compte :
-//   { code: "devise" | "annule" | "epuise" | "reste" | "mouvement", part?, par?: mouvements déjà rapprochés à la fiche, reste?: centièmes }.
+//   { code: "devise" | "liee" | "annule" | "epuise" | "reste" | "mouvement", part?, par?: mouvements déjà rapprochés à la fiche, reste?: centièmes }.
 // `ctx` : { restes (restesFiches), autreDevise(p), annule(part), parFiche: Map("cible:id" → parts validées), resteMvt }.
-export function blocageProposition(p, { restes, autreDevise = () => false, annule = () => false, parFiche = new Map(), resteMvt = Infinity }) {
+export function blocageProposition(p, { restes, autreDevise = () => false, annule = () => false, parFiche = new Map(), resteMvt = Infinity, liees = new Set() }) {
   if (autreDevise(p)) return { code: "devise" };
+  // La fiche explique déjà une partie du même mouvement : la base n'en accepte pas une seconde part (index de la migration 205).
+  if (p.parts.some((r) => r.cible_id && liees.has(`${r.cible}:${r.cible_id}`))) return { code: "liee" };
   const part = p.parts.find((r) => annule(r));
   if (part) return { code: "annule", part };
   for (const [cle, n] of partsParFiche(p)) {

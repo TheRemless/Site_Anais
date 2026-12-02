@@ -1506,9 +1506,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // les lignes de salaire ne sont pas rendues à qui ne les voit pas (213).
       const duMois = new Set((mv.data || []).map((x) => x.id));
       let autresParts = garde;
-      if (!autresParts) {
+      // Sans relevé ce mois-ci, rien n'est lu et rien n'est rendu (nul) : l'écran ne doit pas garder une liste vide pour le relevé importé ensuite.
+      if (!imp) autresParts = null;
+      else if (!autresParts) {
         autresParts = [];
-        for (let debutPage = 0; imp; debutPage += 1000) {
+        for (let debutPage = 0; ; debutPage += 1000) {
           const page = verifie(await sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", compte.organisation_id).eq("statut", "valide").in("cible", ["paiement", "net", "commission", "depense", "rembourse_client"]).not("cible_id", "is", null).order("id").range(debutPage, debutPage + 999)) || [];
           autresParts.push(...page.filter((r) => !duMois.has(r.mouvement_id)));
           if (page.length < 1000) break;

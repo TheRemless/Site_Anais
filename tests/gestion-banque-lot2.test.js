@@ -110,3 +110,40 @@ test("remboursement d'un partenaire : un service annulé se choisit (c'est souve
   assert.deepEqual(fichesCandidates(brut, { ...o, cible: "service" }).map((f) => [f.id, f.annule]), [["n", true]]);
   assert.deepEqual(fichesCandidates(brut, { ...o, cible: "commission" }), []);
 });
+
+// ---- Seconde relecture indépendante (13 points, sur ab81320d) ----
+test("premier import du mois : les parts des autres relevés ne sont jamais gardées d'un mois sans relevé", async () => {
+  const { methodesBanque, TABLES_BANQUE } = await import("../src/gestion/js/banque-local.mjs");
+  const data = Object.fromEntries(TABLES_BANQUE.map((t) => [t, []]));
+  Object.assign(data, { entites: [{ id: "e", organisation_id: "o" }], reglages: {}, paiements: [], reservations_nets: [], documents: [] });
+  data.banque_comptes.push({ id: "k", entite_id: "e", organisation_id: "o", devise: "THB" });
+  const s = methodesBanque({ data: () => data, sauve() {}, uid: () => "x", droit: () => true, optionPrise: () => true, utilisateur: () => ({ user_id: "u" }) });
+  assert.equal((await s.banqueMois("k", "2026-11")).autresParts, null);
+  data.banque_imports.push({ id: "i", compte_id: "k", periode: "2026-11", statut: "garde" });
+  assert.deepEqual((await s.banqueMois("k", "2026-11")).autresParts, []);
+  // En ligne, même règle ; l'écran ne garde rien sans relevé et relit tout après un import ou de nouvelles propositions.
+  assert.match(SUPA, /if \(!imp\) autresParts = null;\s+else if \(!autresParts\)/);
+  assert.match(VUE, /autres = d\.imp \? \{ cle, parts: d\.autresParts \|\| \[\] \} : null;/);
+  assert.equal((VUE.match(/await charger\(\{ tout: true \}\)/g) || []).length, 2);
+});
+test("une fiche déjà liée au mouvement ne se propose pas deux fois ; un mouvement expliqué en partie ne s'ignore pas", async () => {
+  const { blocageProposition } = await CALC();
+  assert.equal(blocageProposition(lot("a", part("commission", "c1", 25)), { restes: new Map([["commission:c1", 2500]]), liees: new Set(["commission:c1"]) }).code, "liee");
+  assert.match(VUE, /\|\| f\.autreDevise \|\| liee\(f\), onchange:/);
+  assert.match(VUE, /valides\.length \? null : h\("button", \{ type: "button", class: "lien banque-ignorer"/);
+});
+test("correction passée puis classement refusé : on peut recommencer ; réseau coupé : on relit avant de défaire", () => {
+  const i = VUE.indexOf("async function enregistrer(m, parts");
+  const corps = VUE.slice(i, VUE.indexOf("const texteEnregistre", i));
+  assert.match(corps, /if \(plan\.erreur && !\(plan\.erreur === "inchange" && n\)\) throw/);
+  assert.ok(corps.indexOf("if (refusConnu(err.message)) throw err;") < corps.indexOf("banqueMois(ecran.compteId"));
+  assert.match(corps, /if \(err\.incertain\) throw err;\s+let remis/);
+  assert.ok(corps.indexOf("defaire.push") < corps.indexOf("ecrireNet(n.id, plan.solde, n)"), "l'état d'avant se remet même si la réponse de l'écriture se perd");
+});
+test("changement de mois : une lecture en échec ou dépassée ne met pas un titre sur les lignes d'un autre mois", () => {
+  const i = VUE.indexOf("async function changerPage(vers)");
+  const corps = VUE.slice(i, VUE.indexOf("// ---- L'équation", i));
+  assert.match(corps, /if \(!\(await charger\(\)\)\) return;/);
+  assert.match(corps, /Object\.assign\(ecran, \{ compteId, periode \}\);/);
+  assert.match(corps, /lireDroits\(\);\s+rendre\(\);/);
+});
