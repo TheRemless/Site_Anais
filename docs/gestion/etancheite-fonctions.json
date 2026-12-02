@@ -101,6 +101,10 @@
   "second_facteur_codes": {
    "cle": "user_id",
    "raison": "codes de secours hachés d'une personne (migration 247) : aucun accès par l'API, seulement par les fonctions"
+  },
+  "second_facteur_revocations": {
+   "cle": "user_id",
+   "raison": "personnes dont les sessions ont été fermées (migration 247) : aucun accès par l'API"
   }
  },
  "semis": {
@@ -466,6 +470,9 @@
   },
   "second_facteur_exigences": {
    "exige_le": "2100-01-01 00:00:00+00"
+  },
+  "second_facteur_revocations": {
+   "user_id": "{org}"
   }
  },
  "lignes_globales": {
@@ -1660,7 +1667,7 @@
    "appel": "select retirer_second_facteur('{A.employe}')",
    "attendu": "refus",
    "temoin": "agit",
-   "avant": "insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), '{A.employe}', 'verified')",
+   "avant": "insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), '{A.employe}', 'verified'); insert into auth.mfa_factors (id, user_id, status) values (gen_random_uuid(), '{A.admin}', 'verified'); select set_config('request.jwt.claims', '{\"aal\": \"aal2\", \"session_id\": \"{A.admin}\"}', true); insert into auth.sessions (id, user_id) values ('{A.admin}', '{A.admin}')",
    "lu": "administrateur de la même organisation, ou éditeur"
   },
   "regler_second_facteur": {

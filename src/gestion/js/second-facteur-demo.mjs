@@ -42,7 +42,7 @@ export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
       const le = dateDe(moi());
       const actif = c.appareils.length > 0;
       const exige = !!le && Date.parse(le) <= maintenant();
-      return { niveau: actif ? "aal2" : "aal1", actif, admise: actif || !exige, exige_le: le, exige, codes: c.codes.length };
+      return { niveau: actif ? "aal2" : "aal1", actif, admise: actif || !exige, fermee: false, exige_le: le, exige, codes: c.codes.length };
     },
     appareils: async () => de(moi().user_id).appareils.map((a) => ({ ...a })),
     async commencer(nom) {
@@ -88,6 +88,7 @@ export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
     },
     async retirerPour(userId) {
       if (userId === moi().user_id || !(moi().super_admin || moi().plateforme)) throw erreurClaire("droit");
+      if ((exigences.has(moi().organisation_id) || (moi().plateforme && exigences.has("editeur"))) && !de(moi().user_id).appareils.length) throw erreurClaire("facteur_requis");
       const avait = de(userId).appareils.length > 0;
       comptes.delete(userId);
       return avait;

@@ -55,12 +55,21 @@ create table if not exists second_facteur_codes (
 );
 create index if not exists second_facteur_codes_user on second_facteur_codes (user_id);
 
--- Ni l'une ni l'autre ne se lit ni ne s'écrit par l'API : seulement par les fonctions ci-dessous.
+-- 3. Les personnes dont les sessions ont été fermées par un secours ou un retrait. Pour elles, une session doit exister encore dans le service
+-- d'authentification : le jeton d'un téléphone perdu, valable une heure, ne vaut plus rien dès la fermeture. Plus exact qu'une comparaison avec
+-- l'heure d'émission du jeton, qui est à la seconde près et que garderait la session conservée.
+create table if not exists second_facteur_revocations (
+  user_id uuid primary key references profils (user_id) on delete cascade,
+  le timestamptz not null default now()
+);
+
+-- Aucune des trois ne se lit ni ne s'écrit par l'API : seulement par les fonctions ci-dessous.
 alter table second_facteur_exigences enable row level security;
 alter table second_facteur_codes enable row level security;
-revoke all on second_facteur_exigences, second_facteur_codes from public, anon, authenticated;
+alter table second_facteur_revocations enable row level security;
+revoke all on second_facteur_exigences, second_facteur_codes, second_facteur_revocations from public, anon, authenticated;
 
--- 3. Le niveau de la session (auth.jwt()->>'aal') et l'état du compte.
+-- 4. Le niveau de la session (auth.jwt()->>'aal') et l'état du compte.
 create or replace function niveau_session() returns text language sql stable set search_path = public, pg_temp as $$
   select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal', 'aal1')
 $$;
@@ -84,18 +93,24 @@ create or replace function second_facteur_date(p_user uuid) returns timestamptz 
 $$;
 revoke all on function second_facteur_date(uuid) from public, anon, authenticated;
 
--- La session connectée peut-elle se servir de l'outil ? Avec un facteur : le niveau aal2, et une session qui existe encore dans le service
--- d'authentification. Le jeton d'un téléphone perdu vit une heure après la fermeture de sa session : il ne vaut plus rien ici. Sans facteur : oui, sauf exigence dont la date est
+-- La session a-t-elle été fermée ? Demandé seulement à qui a un facteur, ou en a eu un retiré : pour tous les autres, rien ne change.
+create or replace function session_fermee(p_user uuid) returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if to_regclass('auth.sessions') is null or not (second_facteur_actif(p_user) or exists (select 1 from second_facteur_revocations r where r.user_id = p_user)) then return false; end if;
+  return not exists (select 1 from auth.sessions s where s.user_id = p_user and s.id = (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id')::uuid);
+end
+$$;
+revoke all on function session_fermee(uuid) from public, anon, authenticated;
+
+-- La session connectée peut-elle se servir de l'outil ? Jamais une session fermée. Avec un facteur : le niveau aal2. Sans facteur : oui, sauf exigence dont la date est
 -- passée. Sans connexion (clé de service, SQL de maintenance) : oui, les droits de ces chemins se jugent ailleurs.
 create or replace function session_admise_lue() returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   moi uuid := auth.uid();
 begin
   if moi is null then return true; end if;
-  if second_facteur_actif(moi) then
-    return niveau_session() = 'aal2' and (to_regclass('auth.sessions') is null or exists (
-      select 1 from auth.sessions s where s.user_id = moi and s.id = (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id')::uuid));
-  end if;
+  if session_fermee(moi) then return false; end if;
+  if second_facteur_actif(moi) then return niveau_session() = 'aal2'; end if;
   return not exists (select 1 from second_facteur_exigences x where x.exige_le <= now()) or coalesce(second_facteur_date(moi) > now(), true);
 end
 $$;
@@ -121,7 +136,7 @@ $$;
 revoke all on function session_admise() from public, anon;
 grant execute on function session_admise() to authenticated;
 
--- 4. La condition entre dans les fonctions d'identité, et dans les trois fonctions qui ne regardaient que l'identifiant. Par une greffe dans la
+-- 5. La condition entre dans les fonctions d'identité, et dans les trois fonctions qui ne regardaient que l'identifiant. Par une greffe dans la
 -- définition en place, pas par une réécriture : une autre migration peut en avoir changé le reste, avant ou après celle-ci. Une ancre perdue
 -- arrête la migration. Une migration suivante qui réécrit l'une d'elles doit garder « session_admise() » : verif-etancheite.mjs le vérifie.
 do $do$
@@ -147,7 +162,7 @@ begin
 end
 $do$;
 
--- 5. Les lignes lues ou écrites par le seul identifiant de la personne, ou par tous les connectés.
+-- 6. Les lignes lues ou écrites par le seul identifiant de la personne, ou par tous les connectés.
 do $$
 declare
   t text;
@@ -161,12 +176,13 @@ begin
 end
 $$;
 
--- 6. Ce que la personne lit de son propre état, admise ou non.
+-- 7. Ce que la personne lit de son propre état, admise ou non.
 create or replace function mon_second_facteur() returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
   select jsonb_build_object(
     'niveau', niveau_session(),
     'actif', second_facteur_actif(p.user_id),
     'admise', session_admise(),
+    'fermee', session_fermee(p.user_id),
     'exige_le', second_facteur_date(p.user_id),
     'exige', coalesce(second_facteur_date(p.user_id) <= now(), false),
     'codes', (select count(*) from second_facteur_codes c where c.user_id = p.user_id))
@@ -175,7 +191,7 @@ $$;
 revoke all on function mon_second_facteur() from public, anon;
 grant execute on function mon_second_facteur() to authenticated;
 
--- 7. Codes de secours. La liste remplace la précédente et n'est rendue qu'ici, une fois. Alphabet sans I, O, 0 ni 1 : il se recopie à la main.
+-- 8. Codes de secours. La liste remplace la précédente et n'est rendue qu'ici, une fois. Alphabet sans I, O, 0 ni 1 : il se recopie à la main.
 create or replace function creer_codes_secours() returns text[] language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   lettres constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -214,56 +230,42 @@ language sql security definer set search_path = public, pg_temp as $$
 $$;
 revoke all on function noter_second_facteur(uuid, uuid, text, jsonb) from public, anon, authenticated;
 
--- alerter_compte (migration 242, refaite par la 244) reste la seule définition des alertes de compte. Deux destinataires : l'administration et
--- l'éditeur, puis la personne elle-même quand quelqu'un d'autre a retiré son facteur (p_auteur). Tant que la 244 n'est pas jouée, ces événements
--- sont inconnus et alerter_compte rend null : la même notification part alors par notifier(), avec le même type. À l'écran verrouillé, ni nom,
--- ni adresse, ni organisation.
-create or replace function alerter_second_facteur(p_org uuid, p_compte uuid, p_auteur uuid default null) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+-- Une alerte de compte. alerter_compte (migration 242, refaite par la 244) reste la seule définition : elle est essayée d'abord. Tant qu'elle ne
+-- connaît pas l'événement elle rend null, et la même notification part par notifier(), avec le même type. p_personne : le compte concerné seul,
+-- sinon l'éditeur et l'administration, sauf p_sauf. Sans organisation (compte éditeur) : les comptes éditeur, par l'organisation éditrice, sans
+-- la nommer. À l'écran verrouillé, ni nom, ni adresse, ni organisation. Une alerte qui échoue n'empêche jamais le geste.
+create or replace function alerter_second_facteur(p_org uuid, p_evenement text, p_compte uuid, p_sauf uuid[], p_personne boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  v_nom text;
-  par_autre boolean := p_auteur is not null and p_auteur <> p_compte;
-  v_sauf uuid[] := case when par_autre then array[p_auteur, p_compte] else '{}'::uuid[] end;
-  regroupe boolean := to_regprocedure('public.alerter_compte(uuid,text,uuid[],uuid)') is not null;
-  pousse constant jsonb := '{"fr": {"titre_push": "Second facteur retiré", "corps_push": "Ouvrez Gestion pour vérifier."}, "en": {"titre_push": "Second factor removed", "corps_push": "Open Gestion to check."}}';
+  t jsonb := case p_evenement || case when p_personne then '_personne' else '' end
+    when 'second_facteur' then '{"fr": ["Second facteur retiré", "le second facteur de connexion d''un compte vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes."], "en": ["Second factor removed", "the second sign-in factor of an account has just been removed. If you did not expect this, check the accounts."]}'
+    when 'second_facteur_personne' then '{"fr": ["Votre second facteur a été retiré", "une autre personne a retiré votre second facteur de connexion. Si vous ne l''avez pas demandé, changez votre mot de passe."], "en": ["Your second factor was removed", "someone else removed your second sign-in factor. If you did not ask for it, change your password."]}'
+    when 'codes_refuses' then '{"fr": ["Codes de secours refusés", "dix codes de secours faux ont été saisis pour un compte. La personne qui essaie connaît son mot de passe."], "en": ["Backup codes refused", "ten wrong backup codes were entered for an account. Whoever is trying knows its password."]}'
+    when 'codes_refuses_personne' then '{"fr": ["Codes de secours refusés", "dix codes de secours faux ont été saisis pour votre compte. Si ce n''est pas vous, changez votre mot de passe : quelqu''un le connaît."], "en": ["Backup codes refused", "ten wrong backup codes were entered for your account. If it was not you, change your password: someone knows it."]}'
+  end;
+  evenement text := p_evenement || case when p_personne then '_personne' else '' end;
+  v_nom text := (select nom from organisations where id = p_org);
+  textes jsonb;
+  cible jsonb;
   envoi jsonb;
 begin
-  -- Un compte éditeur sans organisation : les comptes éditeur seuls, par l'organisation éditrice (une notification en demande une), sans la nommer.
-  if p_org is null then
-    perform notifier(organisation_editrice(), 'compte.acces_modifie', jsonb_build_object('plateforme', true, 'sauf', to_jsonb(v_sauf)),
-      jsonb_build_object('evenement', 'second_facteur', 'lien', '#/', 'textes', jsonb_build_object(
-        'fr', pousse -> 'fr' || jsonb_build_object('titre', 'Second facteur retiré', 'corps', 'Le second facteur de connexion d''un compte éditeur vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes éditeur.'),
-        'en', pousse -> 'en' || jsonb_build_object('titre', 'Second factor removed', 'corps', 'The second sign-in factor of a publisher account has just been removed. If you did not expect this, check the publisher accounts.'))));
-    if par_autre then
-      perform notifier(organisation_editrice(), 'compte.acces_modifie', jsonb_build_object('plateforme', true, 'sauf', (select coalesce(jsonb_agg(user_id), '[]') from profils where plateforme and user_id <> p_compte)),
-        jsonb_build_object('evenement', 'second_facteur_personne', 'lien', '#/', 'textes', jsonb_build_object(
-          'fr', pousse -> 'fr' || jsonb_build_object('titre', 'Votre second facteur a été retiré', 'corps', 'Un autre compte éditeur a retiré votre second facteur de connexion. Si vous ne l''avez pas demandé, changez votre mot de passe.'),
-          'en', pousse -> 'en' || jsonb_build_object('titre', 'Your second factor was removed', 'corps', 'Another publisher account removed your second sign-in factor. If you did not ask for it, change your password.'))));
-    end if;
-    return;
-  end if;
-  select nom into v_nom from organisations where id = p_org;
-  if not found then return; end if;
-  if regroupe then envoi := alerter_compte(p_org, 'second_facteur', v_sauf, p_compte); else envoi := alerter_compte(p_org, 'second_facteur', v_sauf); end if;
-  if envoi is null then
-    perform notifier(p_org, 'compte.acces_modifie', jsonb_build_object('plateforme', true, 'administrateurs', true, 'sauf', to_jsonb(v_sauf)),
-      jsonb_build_object('evenement', 'second_facteur', 'lien', '#/admin', 'textes', jsonb_build_object(
-        'fr', pousse -> 'fr' || jsonb_build_object('titre', 'Second facteur retiré', 'corps', v_nom || ' : le second facteur de connexion d''un compte vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
-        'en', pousse -> 'en' || jsonb_build_object('titre', 'Second factor removed', 'corps', v_nom || ': the second sign-in factor of an account has just been removed. If you did not expect this, check the accounts in Administration.'))));
-  end if;
-  if not par_autre then return; end if;
-  envoi := null;
-  if regroupe then envoi := alerter_compte(p_org, 'second_facteur_personne', '{}', p_compte); end if;
-  if envoi is null then
-    perform notifier(p_org, 'compte.acces_modifie', jsonb_build_object('personnes', jsonb_build_array(p_compte)),
-      jsonb_build_object('evenement', 'second_facteur_personne', 'lien', '#/', 'textes', jsonb_build_object(
-        'fr', pousse -> 'fr' || jsonb_build_object('titre', 'Votre second facteur a été retiré', 'corps', v_nom || ' : une autre personne a retiré votre second facteur de connexion. Si vous ne l''avez pas demandé, changez votre mot de passe et prévenez l''administration.'),
-        'en', pousse -> 'en' || jsonb_build_object('titre', 'Your second factor was removed', 'corps', v_nom || ': someone else removed your second sign-in factor. If you did not ask for it, change your password and tell the administrators.'))));
-  end if;
+  if p_org is not null and v_nom is null then return; end if;
+  if p_org is not null and to_regprocedure('public.alerter_compte(uuid,text,uuid[],uuid)') is not null then envoi := alerter_compte(p_org, evenement, p_sauf, p_compte);
+  elsif p_org is not null and not p_personne then envoi := alerter_compte(p_org, evenement, p_sauf); end if;
+  if envoi is not null then return; end if;
+  textes := (select jsonb_object_agg(l, jsonb_build_object('titre', t -> l ->> 0, 'titre_push', t -> l ->> 0,
+      'corps', case when p_org is null then upper(left(t -> l ->> 1, 1)) || substr(t -> l ->> 1, 2) else v_nom || case l when 'fr' then ' : ' else ': ' end || (t -> l ->> 1) end,
+      'corps_push', case l when 'fr' then 'Ouvrez Gestion pour vérifier.' else 'Open Gestion to check.' end))
+    from unnest(array['fr', 'en']) l);
+  cible := case when not p_personne then jsonb_build_object('plateforme', true, 'administrateurs', p_org is not null, 'sauf', to_jsonb(p_sauf))
+    when p_org is not null then jsonb_build_object('personnes', jsonb_build_array(p_compte))
+    else jsonb_build_object('plateforme', true, 'sauf', (select coalesce(jsonb_agg(user_id), '[]') from profils where plateforme and user_id <> p_compte)) end;
+  perform notifier(coalesce(p_org, organisation_editrice()), 'compte.acces_modifie', cible,
+    jsonb_build_object('evenement', evenement, 'textes', textes, 'lien', case when p_personne or p_org is null then '#/' else '#/admin' end));
 exception when others then
   raise warning 'alerte de second facteur non envoyée (%)', sqlstate;
 end
 $$;
-revoke all on function alerter_second_facteur(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function alerter_second_facteur(uuid, text, uuid, uuid[], boolean) from public, anon, authenticated;
 
 -- Retirer les facteurs d'un compte et fermer ses sessions, sauf celle de p_session. Fermer les sessions compte autant que le facteur : une
 -- session déjà au niveau aal2 le resterait sur le téléphone perdu. p_codes : les codes de secours partent aussi, sauf quand l'un d'eux sert.
@@ -276,45 +278,55 @@ begin
     get diagnostics n = row_count;
   end if;
   if to_regclass('auth.sessions') is not null then delete from auth.sessions where user_id = p_user and id is distinct from p_session; end if;
+  insert into second_facteur_revocations (user_id) values (p_user) on conflict (user_id) do update set le = excluded.le;
   if p_codes then delete from second_facteur_codes where user_id = p_user; end if;
   return n;
 end
 $$;
 revoke all on function effacer_second_facteur(uuid, uuid, boolean) from public, anon, authenticated;
 
--- 8. Téléphone perdu, code de secours en main : après le mot de passe, la personne saisit un code. Le code disparaît, ses facteurs aussi, ses
+-- 9. Téléphone perdu, code de secours en main : après le mot de passe, la personne saisit un code. Le code disparaît, ses facteurs aussi, ses
 -- autres sessions se ferment, et elle en active un nouveau. Les codes restants servent encore. Un code faux s'écrit au journal et ne lève pas
--- d'erreur (elle effacerait la ligne). Dix codes faux en quinze minutes : les faux suivants ne s'écrivent plus. Un bon code passe toujours :
--- sinon qui connaît le mot de passe bloquerait le secours de la vraie personne. 80 bits ne se devinent pas, la limite ne protège que le journal.
+-- d'erreur (elle effacerait la ligne). Au dixième code faux en vingt-quatre heures, une seule alerte part : à la
+-- personne, à l'administration et à l'éditeur. Tous les dix codes faux, une attente : 15 minutes, 30, une heure, jusqu'à quatre. Elle ne vaut que pour les codes faux, un bon code passe toujours :
+-- sinon qui connaît le mot de passe bloquerait le secours de la vraie personne. 80 bits ne se devinent pas.
 create or replace function utiliser_code_secours(p_code text) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   moi uuid := auth.uid();
   org uuid;
   code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
   v_id uuid;
+  n integer;
+  fin timestamptz;
 begin
   select organisation_id into org from profils where user_id = moi and actif for update;
   if not found then raise exception 'Connexion requise' using errcode = '42501'; end if;
   if not second_facteur_actif(moi) then return jsonb_build_object('ok', false, 'erreur', 'sans_facteur'); end if;
   delete from second_facteur_codes c where c.user_id = moi and c.empreinte = sha256(uuid_send(c.sel) || convert_to(code, 'UTF8')) returning c.id into v_id;
   if v_id is null then
-    if (select count(*) from journal where table_name = 'comptes' and action = 'code_secours_refuse' and cible = moi::text
-        and organisation_id is not distinct from org and created_at > now() - interval '15 minutes') >= 10 then
-      return jsonb_build_object('ok', false, 'erreur', 'trop_essais');
+    select count(*), max(created_at) into n, fin from journal where table_name = 'comptes' and action = 'code_secours_refuse' and cible = moi::text
+      and organisation_id is not distinct from org and created_at > now() - interval '24 hours';
+    fin := fin + least(interval '15 minutes' * power(2, least(n / 10, 5) - 1), interval '4 hours');
+    if n > 0 and n % 10 = 0 and fin > now() then
+      return jsonb_build_object('ok', false, 'erreur', 'trop_essais', 'minutes', ceil(extract(epoch from fin - now()) / 60));
     end if;
     perform noter_second_facteur(moi, org, 'code_secours_refuse');
+    if n + 1 = 10 then
+      perform alerter_second_facteur(org, 'codes_refuses', moi, array[moi], false);
+      perform alerter_second_facteur(org, 'codes_refuses', moi, '{}', true);
+    end if;
     return jsonb_build_object('ok', false, 'erreur', 'code_faux');
   end if;
   perform effacer_second_facteur(moi, (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id')::uuid, false);
   perform noter_second_facteur(moi, org, 'code_secours_utilise');
-  perform alerter_second_facteur(org, moi);
+  perform alerter_second_facteur(org, 'second_facteur', moi, '{}', false);
   return jsonb_build_object('ok', true, 'codes', (select count(*) from second_facteur_codes where user_id = moi));
 end
 $$;
 revoke all on function utiliser_code_secours(text) from public, anon;
 grant execute on function utiliser_code_secours(text) to authenticated;
 
--- 9. Téléphone perdu sans code : un autre administrateur de la même organisation, ou l'éditeur, retire le second facteur. Pour soi-même, c'est
+-- 10. Téléphone perdu sans code : un autre administrateur de la même organisation, ou l'éditeur, retire le second facteur. Pour soi-même, c'est
 -- « Mon compte » (avec un code) ou un code de secours. Le compte de l'éditeur ne se touche que par un compte éditeur.
 create or replace function retirer_second_facteur(p_user uuid) returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -330,17 +342,24 @@ begin
   if est_plateforme() and not (est_super_admin() and cible.organisation_id is not distinct from mon_organisation()) and not cible.super_admin and not cible.plateforme then
     raise exception 'L''administration de l''organisation le fait pour ses comptes' using errcode = '42501';
   end if;
+  -- Là où le second facteur est exigé (dès le réglage allumé, délai compris), qui retire celui d'un autre a activé le sien et saisi son code :
+  -- sa session est alors aal2, les fonctions d'identité l'ont vérifié. Là où il est facultatif, le geste reste permis et l'alerte part toujours.
+  if not second_facteur_actif(auth.uid()) and exists (select 1 from second_facteur_exigences x
+      where x.organisation_id = cible.organisation_id or (x.organisation_id is null and (cible.plateforme or est_plateforme()))) then
+    raise exception 'facteur_requis' using errcode = '42501', hint = 'Activez d''abord votre propre second facteur.';
+  end if;
   if not second_facteur_actif(p_user) then return false; end if;
   n := effacer_second_facteur(p_user);
   perform noter_second_facteur(p_user, cible.organisation_id, 'second_facteur_retire', jsonb_build_object('facteurs', n));
-  perform alerter_second_facteur(cible.organisation_id, p_user, auth.uid());
+  perform alerter_second_facteur(cible.organisation_id, 'second_facteur', p_user, array[auth.uid(), p_user], false);
+  perform alerter_second_facteur(cible.organisation_id, 'second_facteur', p_user, '{}', true);
   return true;
 end
 $$;
 revoke all on function retirer_second_facteur(uuid) from public, anon;
 grant execute on function retirer_second_facteur(uuid) to authenticated;
 
--- 10. Les réglages. p_org vide : l'éditeur du logiciel. Allumer demande d'avoir soi-même un second facteur et de l'avoir saisi : preuve qu'il
+-- 11. Les réglages. p_org vide : l'éditeur du logiciel. Allumer demande d'avoir soi-même un second facteur et de l'avoir saisi : preuve qu'il
 -- marche sur ce projet avant de l'exiger d'autres. p_jours : le délai de grâce.
 create or replace function regler_second_facteur(p_org uuid, p_actif boolean, p_jours integer default 14) returns timestamptz language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -367,7 +386,7 @@ $$;
 revoke all on function regler_second_facteur(uuid, boolean, integer) from public, anon;
 grant execute on function regler_second_facteur(uuid, boolean, integer) to authenticated;
 
--- 11. Où en est l'organisation : le réglage et les comptes. Son administration voit toute son équipe ; l'éditeur ne voit d'un client que ses
+-- 12. Où en est l'organisation : le réglage et les comptes. Son administration voit toute son équipe ; l'éditeur ne voit d'un client que ses
 -- administrateurs. p_org vide : les comptes éditeur, lus par l'éditeur.
 create or replace function second_facteur_equipe(p_org uuid) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare

@@ -29,6 +29,7 @@ export const ERREURS = {
   code_faux: N_("Ce code n'est pas le bon. Prenez celui qui s'affiche maintenant dans l'application et vérifiez que l'heure de votre téléphone est automatique."),
   secours_faux: N_("Ce code de secours n'est pas valable, ou il a déjà servi."),
   trop_essais: N_("Trop d'essais. Attendez quinze minutes, puis recommencez."),
+  secours_attente: N_("Trop de codes faux : attendez {n} minutes avant d'en essayer un autre. Un bon code passe tout de suite."),
   sans_facteur: N_("Ce compte n'a pas de second facteur : rechargez la page."),
   reseau: N_("Pas de réponse du serveur. Vérifiez la connexion, puis recommencez."),
   session: N_("Votre session a expiré : reconnectez-vous, puis recommencez."),
@@ -55,8 +56,8 @@ export function raisonErreur(error) {
   if (error && error.code === "42501") return "droit";
   return "autre";
 }
-export function erreurClaire(raison) {
-  return Object.assign(new Error(tr(ERREURS[raison] || ERREURS.autre)), { raison });
+export function erreurClaire(raison, vars) {
+  return Object.assign(new Error(tr(ERREURS[raison] || ERREURS.autre, vars)), { raison });
 }
 const ou = ({ data, error }) => {
   if (error) throw Object.assign(erreurClaire(raisonErreur(error)), { cause: error });
@@ -116,6 +117,7 @@ export function gestes(sb) {
     codes: async () => ou(await sb.rpc("creer_codes_secours")),
     async secours(code) {
       const r = ou(await sb.rpc("utiliser_code_secours", { p_code: nettoyerSecours(code) }));
+      if (r && r.erreur === "trop_essais") throw erreurClaire("secours_attente", { n: r.minutes || 15 });
       if (!r || !r.ok) throw erreurClaire(r && r.erreur === "code_faux" ? "secours_faux" : (r && r.erreur) || "autre");
       // La session gardée ici connaît encore l'ancien appareil : elle est relue.
       await sb.auth.refreshSession();
@@ -182,9 +184,8 @@ export function avecSecondFacteur(magasin, sb, { demander, annoncer = () => {}, 
     const vide = lecture.status === "fulfilled" && !((lecture.value && lecture.value.entites) || []).length;
     if (lecture.status === "rejected" || (vide && pleine)) etat = await relire();
     const etape = etapePour(etat, maintenant());
-    // Jeton déjà aal2 et pourtant refusé : la session a été fermée ailleurs (code de secours, retrait par une autre personne). Un code n'y peut
-    // plus rien, il faut se reconnecter.
-    if (etape === "code" && (await niveau()).currentLevel === "aal2") return sortir();
+    // Session fermée ailleurs (code de secours, retrait par une autre personne) : un code n'y peut plus rien, il faut se reconnecter.
+    if (etat && etat.fermee) return sortir();
     if (etape === "code" || etape === "activer") {
       if (!(await demander(etape, g, etat))) return sortir();
       relire();

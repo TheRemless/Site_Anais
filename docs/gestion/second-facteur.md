@@ -23,10 +23,10 @@ Un compte qui n'a pas encore saisi son code, ou qui doit encore activer, ne gard
 ## Téléphone perdu
 
 1. **Un code de secours.** Dix codes sont montrés une seule fois à l'activation. Sur l'écran du code, **Téléphone perdu ? Utiliser un code de secours**. Le code disparaît, les appareils sont retirés, les autres sessions se ferment et la personne active son nouveau téléphone. Les codes restants servent encore.
-2. **Une autre personne qui administre l'organisation.** Mon compte, Second facteur de l'équipe, **Téléphone perdu**. Le faire seulement si la personne l'a demandé de vive voix. Ses appareils, ses codes et ses sessions sont effacés, elle se reconnecte avec son mot de passe et en active un nouveau.
+2. **Une autre personne qui administre l'organisation.** Mon compte, Second facteur de l'équipe, **Téléphone perdu**. Le faire seulement si la personne l'a demandé de vive voix. Dès que le second facteur est obligatoire (délai compris), il faut avoir activé le sien et saisi son code. Ses appareils, ses codes et ses sessions sont effacés, elle se reconnecte avec son mot de passe et en active un nouveau.
 3. **L'éditeur**, de la même façon, pour l'administration d'une agence cliente.
 
-Chaque retrait par une autre personne et chaque code de secours utilisé s'écrivent au journal et préviennent l'administration et l'éditeur (catégorie de notification « compte »). Dès que le nouveau téléphone est activé, la session du téléphone perdu ne lit plus rien et ne change plus rien, même si son jeton n'a pas expiré. Entre le déblocage et cette activation, un jeton déjà délivré vit encore une heure au plus : activer tout de suite. Après dix codes faux en quinze minutes, les faux suivants ne s'écrivent plus au journal, un bon code passe toujours.
+Chaque retrait par une autre personne et chaque code de secours utilisé s'écrivent au journal et préviennent l'administration et l'éditeur (catégorie de notification « compte »). Les sessions du téléphone perdu ne lisent plus rien et ne changent plus rien dès ce moment, même si leur jeton n'a pas expiré. Au dixième code de secours faux, la personne, l'administration et l'éditeur sont prévenus, une fois par jour au plus. Tous les dix codes faux, il faut attendre avant d'en essayer un autre : 15 minutes, puis le double, quatre heures au plus. Un bon code passe toujours.
 
 Les codes de secours sont tirés par la base (80 bits chacun) et gardés dans `second_facteur_codes` sous forme d'empreinte SHA-256 avec un sel par code. Personne ne peut les relire. La table ne se lit pas par l'API et ne sort pas dans l'export d'une agence.
 
@@ -83,11 +83,11 @@ Ce que les contrôles en mémoire ne prouvent pas : l'activation auprès de Supa
 5. Se déconnecter, se reconnecter : le code est demandé. Recharger sur cet écran : il est toujours demandé.
 6. Avec le jeton `aal1` de cet instant, `GET /rest/v1/clients` rend `[]` et `POST /rest/v1/rpc/est_super_admin` rend `false`. Avec le jeton d'après le code : les clients et `true`.
 7. Lien de mot de passe pour A : le code est demandé avant le nouveau mot de passe, puis le mot de passe change. Depuis Mon compte, le changer aussi : pas de code redemandé.
-8. Ouvrir A sur deux navigateurs, utiliser un code de secours sur le second : l'appareil est retiré et B reçoit l'alerte. Activer le nouveau téléphone : le premier navigateur revient à la connexion à sa lecture suivante. Avec son ancien jeton, `clients` rend `[]` et `creer_codes_secours` est refusé.
+8. Ouvrir A sur deux navigateurs, utiliser un code de secours sur le second : l'appareil est retiré et B reçoit l'alerte. Le premier navigateur revient à la connexion à sa lecture suivante, avant même d'activer le nouveau téléphone. Avec son ancien jeton, `clients` rend `[]` et `creer_codes_secours` est refusé.
 9. B retire le second facteur de A (**Téléphone perdu**) : `auth.mfa_factors` n'a plus de ligne pour A, le journal et les notifications ont la leur.
 10. A active de nouveau et le rend obligatoire. B voit le bandeau et travaille. Dans SQL, `update second_facteur_exigences set exige_le = now()` : B doit activer pour continuer, un employé ne voit rien. Éteindre le réglage, jouer `retour-247`, vérifier que A et B entrent.
 11. Temps réel : deux navigateurs sur le compte A, un seul a saisi son code, l'autre est resté sur l'écran du code (abonner son jeton à `demandes_site` depuis la console). Insérer une demande du site : seul le premier la reçoit. Recommencer en abonnant l'autre d'abord.
-12. Saisir onze codes de secours faux, puis un bon : le bon passe.
+12. Saisir onze codes de secours faux, puis un bon : l'alerte arrive au dixième, le onzième attend, le bon passe.
 
 ## Mot de passe
 

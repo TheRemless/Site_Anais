@@ -164,8 +164,11 @@ await matrice();
     await facteur(A.admin, true);
     await db.exec("begin");
     const vu = [];
-    for (const [u, n] of [[A.admin, "aal2"], [A.admin, "aal1"], [A.employe, "aal1"], [A.admin, "aal2"]]) vu.push((await sous(u, n, "select session_admise() a, est_super_admin() s")).rows[0]);
+    // L'horloge de la base en mémoire avance par millisecondes (Postgres : par microsecondes) : deux instructions n'y partagent pas leur instant.
+    const battre = () => new Promise((fin) => setTimeout(fin, 5));
+    for (const [u, n] of [[A.admin, "aal2"], [A.admin, "aal1"], [A.employe, "aal1"], [A.admin, "aal2"]]) await battre(), vu.push((await sous(u, n, "select session_admise() a, est_super_admin() s")).rows[0]);
     await db.exec("delete from auth.mfa_factors where user_id = '" + A.admin + "'");
+    await battre();
     vu.push((await sous(A.admin, "aal2", "select session_admise() a, est_super_admin() s")).rows[0]);
     await db.exec("rollback");
     ok(JSON.stringify(vu.map((x) => [x.a, x.s])) === "[[true,true],[false,false],[true,false],[true,true],[false,false]]", `la réponse se relit à chaque instruction, même dans une transaction (${JSON.stringify(vu)})`);
@@ -218,6 +221,7 @@ console.log("== Codes de secours ==");
 const journal = async () => (await db.query("select organisation_id o, user_id par, action a, cible, libelle, details d from journal where table_name = 'comptes' order by id")).rows;
 const alertes = async () => (await db.query("select user_id u, titre, corps, titre_push, corps_push, type from notifications order by user_id")).rows;
 const vider = () => db.exec("delete from notifications; delete from journal where table_name = 'comptes'");
+const vider2 = () => db.exec("delete from notifications");
 const qui = (l) => l.map((x) => x.u).sort().join();
 const attendus = (...u) => u.sort().join();
 const PERSONNEL = /@|[0-9a-f]{8}-[0-9a-f]{4}/i;
@@ -235,7 +239,7 @@ const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.
   ok(codes.length === 10 && new Set(codes).size === 10 && codes.every((c) => /^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/.test(c)), "dix codes différents, seize signes sans I, O, 0 ni 1");
   const enBase = JSON.stringify((await db.query("select encode(empreinte, 'hex') e, encode(empreinte, 'escape') x, sel from second_facteur_codes")).rows);
   ok(codes.every((c) => !enBase.includes(c) && !enBase.includes(c.replaceAll("-", ""))), "en base, aucun code lisible : empreinte et sel");
-  for (const t of ["second_facteur_codes", "second_facteur_exigences"]) for (const geste of [`select * from ${t}`, `delete from ${t}`]) ok((await sous(A.admin, "aal2", geste)).code === "42501", `« ${geste} » par l'API : refusé`);
+  for (const t of ["second_facteur_codes", "second_facteur_exigences", "second_facteur_revocations"]) for (const geste of [`select * from ${t}`, `delete from ${t}`]) ok((await sous(A.admin, "aal2", geste)).code === "42501", `« ${geste} » par l'API : refusé`);
   const s1 = (await un("insert into auth.sessions (user_id) values ($1) returning id", [A.admin])).id, s2 = (await un("insert into auth.sessions (user_id) values ($1) returning id", [A.admin])).id;
   const sB = (await un("insert into auth.sessions (user_id) values ($1) returning id", [B.admin])).id;
   await db.query("insert into auth.refresh_tokens (session_id) values ($1), ($2)", [s1, s2]);
@@ -250,7 +254,10 @@ const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.
   ok(bon.rows[0].r.ok === true && bon.rows[0].r.codes === 9, "un bon code, recopié en minuscules et sans tirets : accepté, neuf restent");
   ok((await un("select count(*)::int n from auth.mfa_factors where user_id = $1", [A.admin])).n === 0, "ses appareils sont retirés");
   ok((await db.query("select id from auth.sessions where user_id = any($1)", [[A.admin, B.admin]])).rows.map((x) => x.id).sort().join() === attendus(s1, sB, B.admin) && (await un("select count(*)::int n from auth.refresh_tokens")).n === 1, "ses autres sessions sont fermées, la sienne reste, celles des autres aussi");
-  ok((await atteint(A.admin, "aal1")) === temoins["administratrice"], "réglage éteint : elle travaille aussitôt");
+  ok((await sous(A.admin, "aal1", "select count(*)::int n from clients", [], s1)).rows[0].n === 2, "réglage éteint : elle travaille aussitôt, dans la session gardée");
+  // Avant même d'activer le nouveau téléphone : le jeton de l'ancien est fermé, un jeton émis ensuite pour une nouvelle session passe.
+  for (const niveau of ["aal2", "aal1"]) ok((await sous(A.admin, niveau, "select count(*)::int n from clients", [], s2)).rows[0].n === 0 && (await sous(A.admin, niveau, "select mon_second_facteur() e", [], s2)).rows[0].e.fermee === true, `aussitôt après le secours, le jeton ${niveau} du téléphone perdu ne lit rien et sait que sa session est fermée`);
+  ok((await atteint(A.admin, "aal1")) === temoins["administratrice"] && (await sous(A.admin, "aal1", "select mon_second_facteur() e")).rows[0].e.fermee === false, "une nouvelle connexion marche normalement");
   {
     // Le téléphone perdu (session s2, jeton aal2 encore valable une heure) après le secours et l'activation du nouveau (session s1).
     await facteur(A.admin, true);
@@ -272,10 +279,30 @@ const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.
   await regler("éteint");
   await facteur(A.admin, true);
   await vider();
-  for (let k = 0; k < 10; k++) await sous(A.admin, "aal1", "select utiliser_code_secours('BBBBBBBBBBBBBBBB')");
+  for (let k = 0; k < 9; k++) await sous(A.admin, "aal1", "select utiliser_code_secours('BBBBBBBBBBBBBBBB')");
+  ok((await alertes()).length === 0, "neuf codes faux : pas encore d'alerte");
+  await sous(A.admin, "aal1", "select utiliser_code_secours('BBBBBBBBBBBBBBBB')");
+  const ar = await alertes();
+  ok(qui(ar) === attendus(A.admin, A.admin2, editeur, editeur2) && /votre compte|your account/.test(ar.find((x) => x.u === A.admin).corps) && ecranVerrouille(ar), "au dixième : la personne, l'administration et l'éditeur sont prévenus, rien de personnel à l'écran verrouillé");
   const bloque = await sous(A.admin, "aal1", "select utiliser_code_secours('CCCCCCCCCCCCCCCC') r");
   ok(bloque.rows[0].r.erreur === "trop_essais" && (await journal()).length === 10, "après dix codes faux, un faux de plus attend et n'écrit plus au journal");
   ok((await sous(A.admin, "aal1", "select utiliser_code_secours($1) r", [codes[2]])).rows[0].r.ok, "mais un bon code passe toujours : personne ne bloque le secours d'une autre");
+  {
+    // L'attente des codes faux double à chaque dizaine, jusqu'à quatre heures. Rien n'est définitif.
+    await facteur(A.admin, true);
+    const minutes = [];
+    for (let dizaine = 1; dizaine <= 7; dizaine++) {
+      const x = (await sous(A.admin, "aal1", "select utiliser_code_secours('DDDDDDDDDDDDDDDD') r")).rows[0].r;
+      minutes.push(x.minutes);
+      await db.query("insert into journal (organisation_id, user_id, table_name, action, cible, libelle) select $1::uuid, $2::uuid, 'comptes', 'code_secours_refuse', $2::uuid::text, '' from generate_series(1, 10)", [A.org, A.admin]);
+    }
+    await db.query("delete from journal where id in (select id from journal where action = 'code_secours_refuse' order by id desc limit 1)");
+    await vider2();
+    await sous(A.admin, "aal1", "select utiliser_code_secours('DDDDDDDDDDDDDDDD')");
+    ok((await alertes()).length === 0, "une seule alerte par jour et par compte : les dizaines suivantes n'en envoient plus");
+    ok(minutes.join() === "15,30,60,120,240,240,240", `attente après dix codes faux, puis vingt, puis trente : ${minutes.join(", ")} minutes`);
+    await db.query("delete from journal where action = 'code_secours_refuse' and id not in (select id from journal where action = 'code_secours_refuse' order by id limit 10)");
+  }
   await db.exec("update journal set created_at = now() - interval '16 minutes' where action = 'code_secours_refuse'");
   await facteur(A.admin, true);
   ok((await sous(A.admin, "aal1", "select utiliser_code_secours('BBBBBBBBBBBBBBBB') r")).rows[0].r.erreur === "code_faux", "quinze minutes plus tard, un faux est de nouveau noté");
@@ -337,6 +364,20 @@ console.log("== Téléphone perdu, rétabli par une autre personne ==");
   ok((await essai(A.admin, editeur2)).r.code === "42501", "un compte éditeur qui administre l'organisation : refusé à ses collègues");
   ok((await essai(editeur2, A.employe)).retire, "un éditeur qui administre l'organisation agit dans la sienne comme une administratrice");
   await db.query("update profils set organisation_id = $1, super_admin = false where user_id = $2", [A.org, editeur2]);
+  // Exigence allumée, délai de grâce compris : il faut avoir activé le sien. Éteinte : permis (cas ci-dessus), toujours avec les alertes.
+  for (const reglage of ["grâce", "passé"]) {
+    await regler(reglage);
+    for (const [nom, par, cible] of [["une administratrice", A.admin2, A.admin], ["une administratrice, pour un employé", A.admin2, A.employe], ["l'éditeur", editeur, A.admin], ["un éditeur, pour un autre", editeur2, editeur]]) {
+      const sans = await essai(par, cible);
+      ok(sans.r.code === "42501" && sans.intact && !sans.j.length && !sans.a.length && (reglage === "passé" || /facteur_requis/.test(sans.r.err)), `exigence, ${reglage} · ${nom} sans le sien : refusé, rien ne bouge`);
+      await facteur(par, true);
+      ok((await essai(par, cible, "aal1")).r.code === "42501" && (await essai(par, cible, "aal2")).retire, `exigence, ${reglage} · ${nom} avec le sien : refusé sans son code, accepté avec`);
+      await facteur(par, false);
+    }
+  }
+  await regler("grâce");
+  ok((await essai(B.admin, B.employe)).retire, "l'exigence d'une organisation ne change rien dans l'autre");
+  await regler("éteint");
   await facteur(A.admin2, true);
   ok((await essai(A.admin2, A.admin, "aal1")).r.code === "42501", "une administratrice qui a un facteur mais n'a pas saisi son code : refusé");
   ok((await essai(A.admin2, A.admin, "aal2")).retire, "son code saisi : accepté (témoin)");

@@ -103,6 +103,7 @@ export const EN_2FA = {
   "Ce code n'est pas le bon. Prenez celui qui s'affiche maintenant dans l'application et vérifiez que l'heure de votre téléphone est automatique.": "This code is not right. Use the one showing in the app now and check that your phone sets its time automatically.",
   "Ce code de secours n'est pas valable, ou il a déjà servi.": "This backup code is not valid, or has already been used.",
   "Trop d'essais. Attendez quinze minutes, puis recommencez.": "Too many attempts. Wait fifteen minutes, then try again.",
+  "Trop de codes faux : attendez {n} minutes avant d'en essayer un autre. Un bon code passe tout de suite.": "Too many wrong codes: wait {n} minutes before trying another one. A right code works straight away.",
   "Ce compte n'a pas de second facteur : rechargez la page.": "This account has no second factor: reload the page.",
   "Pas de réponse du serveur. Vérifiez la connexion, puis recommencez.": "No answer from the server. Check your connection, then try again.",
   "Un de vos appareils porte déjà ce nom. Choisissez-en un autre.": "One of your devices already has this name. Choose another one.",

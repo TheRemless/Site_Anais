@@ -40,12 +40,16 @@ jobs:
           if git show "origin/$BASE:$script" > "$RUNNER_TEMP/cliquet.js" 2>/dev/null; then script="$RUNNER_TEMP/cliquet.js"; fi
           node "$script" "origin/$BASE"
 
+      # Les étapes suivantes tournent même si le cliquet a refusé : une hausse à accepter ne cache plus un test en échec. La CI reste rouge.
       - run: npm ci
+        if: ${{ !cancelled() }}
 
       # Le sitemap est généré par Eleventy et un test le lit dans _site/.
       - run: npm run build
+        if: ${{ !cancelled() }}
 
       - run: npm test
+        if: ${{ !cancelled() }}
 
       # Les contrôles SQL rejouent schema.sql et les migrations sur un Postgres en mémoire (PGlite, installé hors du dépôt, aucun secret) :
       # droits par rôle, étanchéité entre organisations, nets et commissions, sauvegarde et corbeille. Un changement du SQL qui rouvre une fuite fait échouer la CI.

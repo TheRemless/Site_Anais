@@ -137,7 +137,7 @@ test("pendant le travail : un écran qui se viderait demande ce qui manque au li
 });
 
 test("session fermée ailleurs : le jeton aal2 refusé mène à la connexion, pas à l'écran du code", async () => {
-  const c = fauxClient({ facteurs: [verifie("f1", "111111")], aal: "aal2", etat: { ...ADMISE, actif: true, admise: false } });
+  const c = fauxClient({ facteurs: [verifie("f1", "111111")], aal: "aal2", etat: { ...ADMISE, actif: false, admise: false, fermee: true } });
   const m = fauxMagasin(c, () => ({ entites: [] }));
   const j = await monter(c, m);
   await m.session();
@@ -204,8 +204,8 @@ test("code de secours : nettoyé, relu après usage, chaque refus en clair", asy
   const g = gestes(c);
   await assert.rejects(g.secours("abcd-efgh jklm-npqr"), /code de secours n'est pas valable/);
   assert.deepEqual(c.gestes[0], ["utiliser_code_secours", { p_code: "ABCDEFGHJKLMNPQR" }]);
-  r = { ok: false, erreur: "trop_essais" };
-  await assert.rejects(g.secours("x"), /quinze minutes/);
+  r = { ok: false, erreur: "trop_essais", minutes: 30 };
+  await assert.rejects(g.secours("x"), /attendez 30 minutes.*Un bon code passe/);
   r = { ok: true, codes: 9 };
   assert.equal((await g.secours("x")).codes, 9);
   assert.equal(c.gestes.at(-1)[0], "refreshSession");
