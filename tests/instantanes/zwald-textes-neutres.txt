@@ -366,6 +366,12 @@ L'organisation n'a pas pu être créée. Le compte a été retiré : réessayez.
 ## compte.erreur.client_en_service
 Quelqu'un de ce client s'est déjà connecté : son administrateur règle la suite lui-même (« Mot de passe oublié » sur l'écran de connexion).
 
+## compte.erreur.geste_simultane
+Un autre changement de compte est en cours. Réessayez dans un instant.
+
+## compte.erreur.suppression_impossible
+Le compte n'a pas été supprimé. Réessayez dans un moment.
+
 ## compte.erreur.compte_a_verifier
 Aucun lien n'a été créé : ce compte est à vérifier. Contactez l'éditeur de l'outil.
 

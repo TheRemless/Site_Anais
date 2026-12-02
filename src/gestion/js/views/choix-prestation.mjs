@@ -4,11 +4,12 @@ import { etat, nomPartenaire, partenaireDe, netPrestation, netTrajet, modeTaxi, 
 import { lignesSurPlace } from "../taxi-calc.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";
 import { formatMontant, SUR_PLACE } from "../calc.mjs";
-import { FAMILLES, nomFamille, libelleUnite, correspond, filtrerTrajets, ligneDepuisPrestation, lignesDepuisTrajet, ligneLibre, quantiteParDefaut, periodeSpecifique, proposable, estPrestationOption, optionsDe, ligneOption } from "../partenaires-calc.mjs";
+import { FAMILLES, nomFamille, libelleUnite, correspond, filtrerTrajets, ligneDepuisPrestation, lignesDepuisTrajet, ligneLibre, quantiteParDefaut, uniteManquante, periodeSpecifique, proposable, estPrestationOption, optionsDe, ligneOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
 import { prestationEnfant } from "../demande-calc.mjs";
 import { appliquerModeParDefaut, modeParDefaut, MODELES_VOUCHER, SANS_VOUCHER, TITRES_VOUCHER, typeVoucherDeduit } from "../operations-calc.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
+import { boutonsUnite } from "./unite-tarif.mjs";
 
 // `sansCompagnie` : le nom de la compagnie n'est pas répété dans le libellé des trajets (facture de Secret).
 // `dossierId` : le dossier auquel on ajoute ; la date et les personnes de son dernier service sont reprises, et le choix des personnes suit.
@@ -194,6 +195,8 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       h("span", { class: "choix-prix" }, h("strong", null, prix(x.prix_vente)), h("span", null, x.sur_place ? tr("à payer sur place") : libelleUnite(x.unite)))
     );
     if (!ouvert) return h("li", { class: "choix" }, tete);
+    const nb = (Number(ctx.adultes) || 0) + (Number(ctx.enfants) || 0);
+    const sansUnite = uniteManquante(x) ? h("div", { class: "choix-sans-unite", role: "note" }, h("p", { class: "aide" }, nb > 1 ? tr("Ce tarif n'a pas d'unité : son prix compte une seule fois pour {n} personnes. Choisissez son unité.", { n: nb }) : tr("Ce tarif n'a pas d'unité : son prix compte une seule fois. Choisissez son unité.")), boutonsUnite(x, dessiner)) : null;
     const champQte = x.sur_place ? null : qte(`cp-q-${x.id}`, qteDefaut(x), tr("Quantité"));
     const blocOptions = options.length
       ? h(
@@ -229,7 +232,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       "li",
       { class: "choix deplie" },
       tete,
-      h("div", { class: "choix-detail" }, champQte, blocOptions, h("button", { class: "principal", type: "button", onclick: ajouter }, x.sur_place ? tr("Ajouter la note") : tr("Ajouter")))
+      h("div", { class: "choix-detail" }, sansUnite, champQte, blocOptions, h("button", { class: "principal", type: "button", onclick: ajouter }, x.sur_place ? tr("Ajouter la note") : tr("Ajouter")))
     );
   }
 

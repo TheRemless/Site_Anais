@@ -417,6 +417,8 @@ const INSTANT_RAISONS = {
   file: "file d'attente technique (reprise, retard de traitement)",
 };
 const INSTANT = {
+  // Migration 244 : fenêtre de dix minutes, en temps absolu, qui regroupe les alertes d'un même compte.
+  alerter_compte: "purge",
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
