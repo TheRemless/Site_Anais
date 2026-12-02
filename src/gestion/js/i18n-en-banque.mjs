@@ -262,4 +262,10 @@ export const EN_BANQUE = {
   "Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.": "No service with an expected amount. Note it in the booking, then come back here.",
   "{n} déjà rapprochés ce mois": "{n} already matched this month",
   "Lecture des paiements impossible : {message}": "Payments could not be read: {message}",
+  // Devises (02.12.2026)
+  "reçu {montant}": "received {montant}",
+  "Montrer la fiche dans une autre devise que le compte": "Show the record in another currency than the account",
+  "Montrer les {n} fiches dans une autre devise que le compte": "Show the {n} records in another currency than the account",
+  "autre devise que le compte": "other currency than the account",
+  "La fiche proposée est dans une autre devise que le compte : refusez cette proposition, puis expliquez le mouvement autrement.": "The proposed record is in another currency than the account: decline this suggestion, then explain the transaction another way.",
 };
