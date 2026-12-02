@@ -99,11 +99,10 @@ function envoyerConversation(v, fichier) {
       const dossier = etat.db.dossiers.find((d) => d.id === v.r.dossier_id) || v.dossier || {};
       const client = etat.db.clients.find((c) => c.id === dossier.client_id) || v.client || {};
       const frais = cleImage({ reservation: x.reservation, client, dossier, reglages: etat.db.reglages });
-      const legende = messageClientVoucher(x);
-      if (frais === v.cle) confirmerVoucherWhatsApp(x, { conversation, fichier, legende, avantNavigation: revenir });
+      if (frais === v.cle) confirmerVoucherWhatsApp(x, { conversation, fichier, legende: messageClientVoucher(x), avantNavigation: revenir });
       else
         imageVoucher(x)
-          .then((blob) => confirmerVoucherWhatsApp(x, { conversation, fichier: new File([blob], fichier.name, { type: "image/png" }), legende, avantNavigation: revenir }))
+          .then((blob) => confirmerVoucherWhatsApp(x, { conversation, fichier: new File([blob], fichier.name, { type: "image/png" }), legende: messageClientVoucher(x), avantNavigation: revenir }))
           .catch((err) => toast(tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message }), true));
       return true;
     },
