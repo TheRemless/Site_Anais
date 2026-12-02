@@ -5,9 +5,11 @@
 //   cp <repo>/docs/gestion/sauvegarde/verif-organisation.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-organisation.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 const W = process.env.GESTION_SQL || fileURLToPath(new URL("../", import.meta.url));
+// Le chargeur partagé des migrations, lu dans le dossier des migrations : ce contrôle tourne seul (gestion-organisation.yml), copié à plat
+// avec les autres (ci.yml) ou depuis docs/gestion/sauvegarde/.
+const { migrations: migrationsDuDepot } = await import(pathToFileURL(W + "verif-migrations.mjs").href);
 const { exporterOrganisation, verifierOrganisation, sqlDeRestaurationOrganisation, copiePourLeClient } = await import(pathToFileURL(`${W}sauvegarde/organisation-lib.mjs`));
 const { chiffrer, dechiffrer, serialiser, deserialiser } = await import(pathToFileURL(`${W}sauvegarde/sauvegarde-lib.mjs`));
 let echecs = 0;

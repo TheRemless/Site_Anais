@@ -39,7 +39,7 @@ function controles(dossier = DOSSIER) {
 function ecarts(source) {
   const code = source.replace(/^\s*\/\/.*$/gm, "");
   const e = [];
-  if (!/from "\.\/verif-migrations\.mjs"/.test(code)) e.push("n'importe pas le chargeur ./verif-migrations.mjs");
+  if (!/from "\.\/verif-migrations\.mjs"|import\([^;]*"verif-migrations\.mjs"/.test(code)) e.push("n'importe pas le chargeur ./verif-migrations.mjs");
   for (const instr of code.split(/;\s*\n/)) if (/readdirSync\(/.test(instr) && /migration/.test(instr)) e.push(`lit le dossier des migrations lui-même : ${instr.trim().slice(0, 90)}`);
   for (const m of code.matchAll(/\/\^migration-[^/]*\//g)) e.push(`motif de nom de migration : ${m[0]}`);
   for (const m of code.matchAll(/(?:\b(?:num|NUM|numero)\(\w+\)|parseInt\(\w+\.split\("-"\)\[1\](?:, 10)?\))\s*(?:<=?|>=?)\s*\d+/g)) e.push(`numéro de migration comparé à un nombre écrit : ${m[0]}`);
