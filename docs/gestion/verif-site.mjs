@@ -25,7 +25,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)); // ESSAI : filtre figé
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(migrations.includes("migration-30-site.sql") && migrations.includes("migration-40-bandeau-reglages.sql") && migrations.includes("migration-41-demande-whatsapp.sql"), "les migrations 30, 40 et 41 sont appliquées, dans l'ordre");
 await db.exec(fs.readFileSync(W + "migration-41-demande-whatsapp.sql", "utf8"));

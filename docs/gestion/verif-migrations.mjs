@@ -40,7 +40,7 @@ function lister(W) {
 
 // Les migrations à jouer sur schema.sql, de la 17 à la dernière du dépôt, dans l'ordre des numéros.
 export function migrations(W = process.env.GESTION_SQL || "./") {
-  return lister(W).filter((n) => numero(n) >= PREMIERE && numero(n) <= 214 && !(n in EXCLUES)); // ESSAI : la dernière oubliée
+  return lister(W).filter((n) => numero(n) >= PREMIERE && !(n in EXCLUES));
 }
 
 // La liste avec certaines migrations jouées deux fois de suite, à leur place : « se rejoue sans erreur ni doublon » se vérifie là, jamais en
