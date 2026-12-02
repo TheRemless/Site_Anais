@@ -7,8 +7,10 @@ import { formatDate } from "../calc.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import { tuile, grilleTuiles, graphiqueColonnes, tableauTrie, squelette } from "./analyses-widgets.mjs";
-import { suiviAssistant, entreprisesSuivies, debutLecture, jourBangkok, etatCredit, resteDuMois, GENRES_APPRIS } from "../assistant-suivi-calc.mjs";
+import { suiviAssistant, entreprisesSuivies, debutLecture, etatCredit, resteDuMois, GENRES_APPRIS } from "../assistant-suivi-calc.mjs";
 import { rafraichirBandeauCredit } from "./bandeau-credit.mjs";
+import { contexteOrg } from "../contexte-org.mjs";
+import { jourLocal, heureMinuteLocale, instantLocal } from "../defauts-organisation.mjs";
 import { etatQuota, dateReprise } from "../quota-ia-calc.mjs";
 import { blocQuotaEditeur } from "./quota-ia-editeur.mjs";
 
@@ -19,15 +21,22 @@ export function dollars(v) {
   return tr("{montant} $", { montant: x.toLocaleString(localeActive(), options) });
 }
 const axe = (v) => (Math.abs(v) < 1e-9 ? "0" : v.toLocaleString(localeActive(), { maximumFractionDigits: v < 0.1 ? 3 : 2 }));
-const heureBangkok = (iso) => new Date(Date.parse(iso) + 7 * 3600 * 1000).toISOString().slice(11, 16);
+// Jours et heures dans le fuseau de l'organisation (R399-06), comme le serveur compte la limite du jour et le mois du quota.
+const jourOrg = (iso) => jourLocal(contexteOrg(), new Date(iso));
+const heureOrg = (iso) => heureMinuteLocale(contexteOrg(), new Date(iso));
+const minuitOrg = (j) => {
+  let t = instantLocal(contexteOrg(), +j.slice(0, 4), +j.slice(5, 7), +j.slice(8, 10));
+  for (let i = 0; i < 4 && jourOrg(new Date(t).toISOString()) !== j; i++) t += 3600 * 1000;
+  return new Date(t).toISOString();
+};
 const jourCourt = (iso) => `${Number(iso.slice(8))}/${Number(iso.slice(5, 7))}`;
 
 const AIDES = {
-  jour: [N_("Coût aujourd'hui"), N_("Somme du coût estimé des appels du jour (heure de Bangkok), d'après les jetons notés dans le journal et le prix du modèle qui a répondu. La facture du fournisseur d'IA fait foi.")],
+  jour: [N_("Coût aujourd'hui"), N_("Somme du coût estimé des appels du jour (dans le fuseau de votre organisation), d'après les jetons notés dans le journal et le prix du modèle qui a répondu. La facture du fournisseur d'IA fait foi.")],
   mois: [N_("Coût du mois"), N_("Somme du coût estimé des appels depuis le 1er du mois. La projection prolonge le coût moyen par jour écoulé jusqu'à la fin du mois, à partir du 3 du mois.")],
   echecs: [N_("Échecs du mois"), N_("Appels qui n'ont rien rendu d'utilisable : refus du modèle, réponse coupée ou rejetée par les contrôles, clé refusée, service d'IA occupé ou en panne. Les demandes arrêtées avant l'appel au modèle (assistant éteint, droit manquant, limite du jour ou quota atteints) ne sont pas notées dans le journal.")],
-  limite: [N_("Limite du jour"), N_("Chaque personne a droit à un nombre fixe d'appels par jour (heure de Bangkok), toutes entreprises confondues. Au-delà, l'assistant refuse et la lecture par règles reste affichée. Cet écran ne compte que les appels des entreprises que vous suivez : pour une personne qui travaille aussi ailleurs, la limite peut être atteinte plus tôt.")],
-  credit: [N_("Crédit du mois"), N_("Dépense estimée de tout l'assistant depuis le 1er du mois (heure de Bangkok), toutes entreprises confondues, face au plafond réglé par l'administratrice générale. À partir du seuil, les administratrices reçoivent une notification ; au plafond, l'assistant s'arrête jusqu'au 1er du mois suivant. La facture du fournisseur d'IA fait foi.")],
+  limite: [N_("Limite du jour"), N_("Chaque personne a droit à un nombre fixe d'appels par jour (dans le fuseau de votre organisation), toutes entreprises confondues. Au-delà, l'assistant refuse et la lecture par règles reste affichée. Cet écran ne compte que les appels des entreprises que vous suivez : pour une personne qui travaille aussi ailleurs, la limite peut être atteinte plus tôt.")],
+  credit: [N_("Crédit du mois"), N_("Dépense estimée de tout l'assistant depuis le 1er du mois (dans le fuseau de votre organisation), toutes entreprises confondues, face au plafond réglé par l'administratrice générale. À partir du seuil, les administratrices reçoivent une notification ; au plafond, l'assistant s'arrête jusqu'au 1er du mois suivant. La facture du fournisseur d'IA fait foi.")],
   quota: [N_("Quota IA du mois"), N_("Part du quota IA de votre organisation utilisée depuis le 1er du mois, à minuit dans le fuseau de l'organisation. À 100 %, l'Assistant et les réponses préparées s'arrêtent jusqu'à la remise à zéro. Le reste de l'outil continue, saisie manuelle comprise.")],
   demandesJour: [N_("Demandes aujourd'hui"), N_("Appels de l'assistant notés dans le journal aujourd'hui, toutes personnes de vos entreprises.")],
   demandesMois: [N_("Demandes du mois"), N_("Appels de l'assistant notés depuis le 1er du mois.")],
@@ -50,15 +59,15 @@ export function vueAssistantSuivi() {
   async function charger() {
     vider(corps).append(squelette({ tuiles: 5, graphique: true }));
     try {
-      const jour = jourBangkok(new Date().toISOString());
+      const jour = jourOrg(new Date().toISOString());
       const ids = suivies.map((e) => e.id);
       // Lot L9 (migration 231) : le quota de l'organisation. Sans la migration (undefined), le crédit d'avant, en dollars.
       const quotaLu = etat.store.quotaIaEtat ? await etat.store.quotaIaEtat() : undefined;
       const Q = quotaLu === undefined ? undefined : etatQuota(quotaLu);
       const enDollars = Q === undefined || (Q && Q.dollars);
       const [r, lignesQuota, budget, appris] = await Promise.all([
-        ids.length ? etat.store.assistantSuivi({ entiteIds: ids, depuis: debutLecture(jour) }) : { lignes: [], retouches: [], noms: {} },
-        ids.length && Q !== undefined && etat.store.assistantJournalLignes ? etat.store.assistantJournalLignes({ entiteIds: ids, depuis: debutLecture(jour) }) : null,
+        ids.length ? etat.store.assistantSuivi({ entiteIds: ids, depuis: debutLecture(jour, minuitOrg) }) : { lignes: [], retouches: [], noms: {} },
+        ids.length && Q !== undefined && etat.store.assistantJournalLignes ? etat.store.assistantJournalLignes({ entiteIds: ids, depuis: debutLecture(jour, minuitOrg) }) : null,
         enDollars && etat.store.assistantBudget ? etat.store.assistantBudget() : null,
         ids.length && etat.store.agentApprentissages ? etat.store.agentApprentissages(entiteId ? [entiteId] : ids) : null,
       ]);
@@ -66,7 +75,7 @@ export function vueAssistantSuivi() {
       if (!enDollars) sousTitre.textContent = tr("Usage et qualité. Le journal ne garde jamais le message ni la réponse.");
       const editeurBloc = editeur ? blocQuotaEditeur() : null;
       if (!ids.length) return void vider(corps).append(editeurBloc);
-      const S = suiviAssistant({ ...r, jour, entites: suivies, entiteId });
+      const S = suiviAssistant({ ...r, jour, entites: suivies, entiteId, jourDe: jourOrg });
       const plusieurs = suivies.length > 1 && !entiteId;
       // Décision de Jérémy (01.12.2026) : qui voit les dollars voit aussi le pourcentage, comme une agence.
       vider(corps).append(...(enDollars ? [Q ? blocQuota(Q) : "", blocCredit(etatCredit(budget), charger)] : [blocQuota(Q)]), ...rendre(S, { plusieurs, dollars: enDollars }), blocAppris(appris, { entites: suivies, noms: r.noms || {}, plusieurs, recharger: charger }), editeurBloc || "");
@@ -157,7 +166,7 @@ function rendre(S, { plusieurs, dollars: montrer = true }) {
       ? h("ul", { class: "as-statuts" }, S.statuts.map((x) => h("li", { class: `as-${x.categorie}` }, h("strong", null, String(x.nombre)), ` ${tr(x.libelle)}`)))
       : h("p", { class: "vide-court" }, tr("Aucun échec ce mois-ci.")),
     S.echecs.length
-      ? h("details", { class: "st-defs" }, h("summary", null, tr("Les {n} derniers sur 30 jours", { n: S.echecs.length })), h("ul", { class: "as-derniers" }, S.echecs.map((x) => h("li", null, h("span", { class: "as-quand" }, `${formatDate(jourBangkok(x.cree_le))} ${heureBangkok(x.cree_le)}`), ` ${tr(x.libelleStatut)} · ${tr(x.libelleUsage)}`, x.personne ? ` · ${x.personneSysteme ? tr(x.personne) : x.personne}` : "", plusieurs && x.entreprise ? ` · ${x.entreprise}` : ""))))
+      ? h("details", { class: "st-defs" }, h("summary", null, tr("Les {n} derniers sur 30 jours", { n: S.echecs.length })), h("ul", { class: "as-derniers" }, S.echecs.map((x) => h("li", null, h("span", { class: "as-quand" }, `${formatDate(jourOrg(x.cree_le))} ${heureOrg(x.cree_le)}`), ` ${tr(x.libelleStatut)} · ${tr(x.libelleUsage)}`, x.personne ? ` · ${x.personneSysteme ? tr(x.personne) : x.personne}` : "", plusieurs && x.entreprise ? ` · ${x.entreprise}` : ""))))
       : null,
     h("p", { class: "aide" }, tr("Les demandes arrêtées avant l'appel au modèle (assistant éteint, droit manquant, limite du jour ou quota atteints) ne sont pas notées dans le journal."))
   );
@@ -283,7 +292,7 @@ function blocAppris(lignes, { entites, noms, plusieurs, recharger }) {
             h(
               "li",
               null,
-              h("div", { class: "as-appris-tete" }, h("strong", null, tr(GENRES_APPRIS[l.genre] || l.genre)), l.interne ? h("span", { class: "as-appris-interne", title: tr("Jamais relue par l'assistant") }, tr("interne")) : null, h("span", { class: "as-quand" }, `${formatDate(jourBangkok(l.cree_le))}${noms[l.user_id] ? ` · ${noms[l.user_id]}` : ""}${plusieurs ? ` · ${nomEntite(l.entite_id)}` : ""}`)),
+              h("div", { class: "as-appris-tete" }, h("strong", null, tr(GENRES_APPRIS[l.genre] || l.genre)), l.interne ? h("span", { class: "as-appris-interne", title: tr("Jamais relue par l'assistant") }, tr("interne")) : null, h("span", { class: "as-quand" }, `${formatDate(jourOrg(l.cree_le))}${noms[l.user_id] ? ` · ${noms[l.user_id]}` : ""}${plusieurs ? ` · ${nomEntite(l.entite_id)}` : ""}`)),
               l.contexte ? h("p", { class: "as-appris-contexte" }, l.contexte) : null,
               h("p", { class: "as-appris-modif" }, h("del", null, l.avant || tr("vide")), " → ", h("ins", null, l.apres || tr("vide"))),
               peutSupprimer(l) ? h("button", { class: "lien danger", type: "button", onclick: () => supprimer(l) }, tr("Oublier")) : null

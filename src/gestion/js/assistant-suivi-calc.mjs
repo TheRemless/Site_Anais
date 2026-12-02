@@ -54,10 +54,12 @@ const DECALAGE_BANGKOK = 7 * 3600 * 1000;
 export const jourBangkok = (iso) => new Date(Date.parse(iso) + DECALAGE_BANGKOK).toISOString().slice(0, 10);
 const joursDuMois = (jour) => new Date(Date.UTC(Number(jour.slice(0, 4)), Number(jour.slice(5, 7)), 0)).getUTCDate();
 
-// Premier instant (ISO, UTC) à lire dans le journal : le plus ancien entre le 1er du mois et le début des 30 jours, à minuit à Bangkok.
-export function debutLecture(jour) {
+// Premier instant (ISO, UTC) à lire dans le journal : le plus ancien entre le 1er du mois et le début des 30 jours, à minuit dans le
+// fuseau de l'organisation (`minuit`, R399-06 ; Bangkok par défaut, comme avant).
+const minuitBangkok = (j) => new Date(Date.parse(`${j}T00:00:00Z`) - DECALAGE_BANGKOK).toISOString();
+export function debutLecture(jour, minuit = minuitBangkok) {
   const debut = [`${jour.slice(0, 7)}-01`, ajouterJours(jour, -29)].sort()[0];
-  return new Date(Date.parse(`${debut}T00:00:00Z`) - DECALAGE_BANGKOK).toISOString();
+  return minuit(debut);
 }
 
 const n = (x) => Number(x) || 0;
@@ -94,20 +96,21 @@ export function partModifiee(brouillon, envoye) {
 // Le tableau de bord. `lignes` : lignes du journal (cree_le, user_id, entite_id, usage, statut, cout_estime_usd), lues depuis debutLecture(jour).
 // `retouches` : lignes de assistant_retouches (cree_le, user_id, entite_id, usage, part_modifiee), ou null tant que la migration 51 manque.
 // `noms` : user_id → nom ; `entites` : [{ id, nom }] (l'ordre de l'écran) ; `entiteId` : une seule entreprise, ou null pour toutes.
-export function suiviAssistant({ lignes = [], retouches = null, jour, limite = LIMITE_JOUR, noms = {}, entites = [], entiteId = null }) {
+// `jourDe` : le jour (AAAA-MM-JJ) d'un horodatage dans le fuseau de l'organisation (R399-06), Bangkok par défaut comme avant.
+export function suiviAssistant({ lignes = [], retouches = null, jour, limite = LIMITE_JOUR, noms = {}, entites = [], entiteId = null, jourDe = jourBangkok }) {
   const mois = jour.slice(0, 7);
   const debut30 = ajouterJours(jour, -29);
   const garder = (l) => !entiteId || l.entite_id === entiteId;
   // Toutes les lignes lues comptent pour la limite : la fonction compte les appels d'une personne toutes entreprises confondues.
   const appelsJourPersonne = new Map();
-  for (const l of lignes) if (jourBangkok(l.cree_le) === jour) appelsJourPersonne.set(l.user_id, (appelsJourPersonne.get(l.user_id) || 0) + 1);
+  for (const l of lignes) if (jourDe(l.cree_le) === jour) appelsJourPersonne.set(l.user_id, (appelsJourPersonne.get(l.user_id) || 0) + 1);
   const parJourPersonne = new Map();
   for (const l of lignes) {
-    const k = `${jourBangkok(l.cree_le)}|${l.user_id}`;
+    const k = `${jourDe(l.cree_le)}|${l.user_id}`;
     parJourPersonne.set(k, (parJourPersonne.get(k) || 0) + 1);
   }
 
-  const L = lignes.filter(garder).map((l) => ({ ...l, jour: jourBangkok(l.cree_le) }));
+  const L = lignes.filter(garder).map((l) => ({ ...l, jour: jourDe(l.cree_le) }));
   const duMois = L.filter((l) => l.jour.slice(0, 7) === mois);
   const total = { jour: compteur(), mois: compteur() };
   const usages = new Map();
@@ -177,16 +180,16 @@ export function suiviAssistant({ lignes = [], retouches = null, jour, limite = L
     statuts: [...statuts.entries()].map(([k, nb]) => ({ statut: k, libelle: STATUTS[k] || k, categorie: categorie(k), nombre: nb })).sort((a, b) => b.nombre - a.nombre),
     echecs,
     tendance,
-    qualite: qualite({ duMois, retouches, mois, garder }),
+    qualite: qualite({ duMois, retouches, mois, garder, jourDe }),
   };
 }
 
 // Qualité du mois : parmi les réponses rédigées puis copiées, la part copiée sans aucune retouche, et la part moyenne de mots changés.
 // `redigees` : réponses rédigées avec succès (journal) ; `mesurees` : celles dont la copie a été mesurée. Une réponse jamais copiée n'est pas mesurée.
-function qualite({ duMois, retouches, mois, garder }) {
+function qualite({ duMois, retouches, mois, garder, jourDe = jourBangkok }) {
   const redigees = duMois.filter((l) => l.statut === "ok" && USAGES_REDIGES.includes(l.usage)).length;
   if (!Array.isArray(retouches)) return { disponible: false, redigees, mesurees: 0, sansRetouche: 0, part: null, moyenne: null, usages: [] };
-  const R = retouches.filter((r) => garder(r) && jourBangkok(r.cree_le).slice(0, 7) === mois);
+  const R = retouches.filter((r) => garder(r) && jourDe(r.cree_le).slice(0, 7) === mois);
   const sans = R.filter((r) => n(r.part_modifiee) === 0).length;
   const parUsage = new Map();
   for (const r of R) {
