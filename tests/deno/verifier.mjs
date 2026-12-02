@@ -88,7 +88,8 @@ function principal() {
     const erreurs = lireErreurs(r.sortie);
     // Refus sans erreur de types : syntaxe, import introuvable, verrou dépassé. Jamais couvert par un plafond.
     if (!r.ok && !erreurs.length) {
-      echec(`✗ ${f} : Deno ne lit pas la fonction, elle ne se déploierait pas.\n${r.sortie.trim()}\n`);
+      const pourquoi = /lockfile is out of date/.test(r.sortie) ? "un paquet est nouveau ou a changé de version. Refaites le verrou : node tests/deno/verifier.mjs --verrou" : "Deno ne lit pas la fonction, elle ne se déploierait pas.";
+      echec(`✗ ${f} : ${pourquoi}\n${r.sortie.trim()}\n`);
       continue;
     }
     constats[f] = compter(erreurs);

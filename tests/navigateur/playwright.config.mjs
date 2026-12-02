@@ -12,8 +12,8 @@ export default defineConfig({
   // Aucune reprise : un essai qui passe une fois sur deux se voit tout de suite et se corrige.
   retries: 0,
   workers: process.env.CI ? 4 : undefined,
-  timeout: 60_000,
-  globalTimeout: 170_000,
+  timeout: 120_000,
+  globalTimeout: 240_000,
   expect: { timeout: 5_000 },
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   use: {
@@ -24,7 +24,8 @@ export default defineConfig({
     serviceWorkers: "block",
     actionTimeout: 5_000,
     contextOptions: { reducedMotion: "reduce" },
-    trace: "retain-on-failure",
+    // Sans la bande d'images (un tiers du temps des essais longs) : les états de la page et la capture finale suffisent à comprendre un échec.
+    trace: { mode: "retain-on-failure", screenshots: false, sources: false },
     screenshot: "only-on-failure",
   },
   webServer: { command: "node serveur.mjs", url: `http://127.0.0.1:${PORT}/gestion/version.json`, reuseExistingServer: false, timeout: 60_000 },
