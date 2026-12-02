@@ -13,6 +13,7 @@ const FICHIERS = {
   secrets: "supabase/functions/secrets-classes.json",
   dispenses: "tests/ci-dispenses.json",
   migrations: "tests/migrations-appliquees.json",
+  deno: "tests/deno/plafonds.json",
 };
 
 // Plafonds : { G1: { fichier: { règle: n } }, …, marqueurs: { G1: … } }. Un contrôle absent de la base est un contrôle neuf : son relevé passe.
@@ -99,7 +100,15 @@ function haussesMigrations(base, tete, sortie) {
   for (const [nom, e] of Object.entries(base.empreintes || {})) if (tete.empreintes?.[nom] !== e) sortie.push(`${FICHIERS.migrations} : empreinte de ${nom} changée ou retirée (migration appliquée en production : créer une nouvelle migration)`);
 }
 
-const COMPARER = { plafonds: haussesPlafonds, etancheite: haussesEtancheite, secrets: haussesSecrets, dispenses: haussesDispenses, migrations: haussesMigrations };
+// Erreurs de types des fonctions edge (tests/deno/verifier.mjs), par fonction, fichier et code TypeScript. Le plus haut plafond d'une fonction
+// pour ce même fichier et ce code vaut pour toutes : une fonction qui embarque un fichier de plus n'invente aucune erreur.
+function haussesDeno(base, tete, sortie) {
+  const admis = {};
+  for (const regles of Object.values(base.fonctions || {})) for (const [cle, n] of Object.entries(regles)) admis[cle] = Math.max(admis[cle] || 0, n);
+  for (const [f, regles] of Object.entries(tete.fonctions || {})) for (const [cle, n] of Object.entries(regles)) if (n > (admis[cle] || 0)) sortie.push(`${FICHIERS.deno} : ${f} « ${cle} » ${admis[cle] || 0} → ${n}`);
+}
+
+const COMPARER = { plafonds: haussesPlafonds, etancheite: haussesEtancheite, secrets: haussesSecrets, dispenses: haussesDispenses, migrations: haussesMigrations, deno: haussesDeno };
 // Un fichier absent de la base n'a rien à comparer (premier jour du contrôle).
 function hausses(base, tete) {
   const sortie = [];
