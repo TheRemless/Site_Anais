@@ -434,6 +434,7 @@ const INSTANT = {
   whatsapp_ranger: "horodatage", whatsapp_ranger_voucher: "verrou", whatsapp_rechercher: "purge", whatsapp_regler_nuit: "horodatage",
   whatsapp_reprendre_nuit: "file", whatsapp_reserver_evenement: "file", whatsapp_reserver_nuit: "horodatage", whatsapp_tenir_a_jour: "horodatage",
   whatsapp_compte_normaliser: "horodatage",
+  whatsapp_temoin: "horodatage",
   // Classées d'avance, encore dans les PR ouvertes au 29.11.2026 (371 et 372 WhatsApp et Assistant, 378 L12, 381 L17, 382 L19) : leur fusion ne fait pas échouer ce contrôle.
   arreter_agent_reponse: "verrou", assistant_signaler_fin: "horodatage", controler_preference_notification: "horodatage", controler_site: "horodatage",
   etat_mise_en_route: "horodatage", garder_agent_brouillon: "horodatage", marquer_notifications_lues: "horodatage", noter_agent_etape: "horodatage",
