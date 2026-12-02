@@ -28,7 +28,9 @@
   "agent_whatsapp_lisible()": [
    "authenticated"
   ],
-  "alerter_compte(uuid,text,uuid[])": [],
+  "alerter_compte(uuid,text,uuid[])": [
+   "service_role"
+  ],
   "analyse_faits(uuid,date,date,date,text[])": [
    "authenticated"
   ],
