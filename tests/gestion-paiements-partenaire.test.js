@@ -1,5 +1,5 @@
 // tests/gestion-paiements-partenaire.test.js : payer les partenaires (01.12.2026, migration 236).
-// Le cas de départ (comptabilité de novembre 2026) : une cliente paie chez nous 850, le net de 650 est dû au partenaire. Le dossier doit le
+// Le cas type, avec des montants inventés : une cliente paie chez nous 1 000, le net de 700 est dû au partenaire. Le dossier doit le
 // montrer, le paiement se note avec sa date, son moyen et sa référence, et la sortie du compte se retrouve par son montant.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import { ligneAPayer, versementsDe, viderPaiementCorrige, valeursSansLot, ecritu
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-12-01";
-const resa = (id, dossier, partenaire, date, extra = {}) => ({ id, dossier_id: dossier, partenaire_id: partenaire, date_service: date, statut: "confirme", montant_vente: 850, libelle: `Service ${id}`, ...extra });
+const resa = (id, dossier, partenaire, date, extra = {}) => ({ id, dossier_id: dossier, partenaire_id: partenaire, date_service: date, statut: "confirme", montant_vente: 1000, libelle: `Service ${id}`, ...extra });
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 
 function base(reservations, nets) {
@@ -28,14 +28,14 @@ const jeu = () =>
       resa("x1", "D50", null, "2026-11-30"),
       resa("n1", "D51", "bateau", "2026-12-02"),
     ],
-    { m1: { net_prevu: 650 }, m0: { net_prevu: 650 }, b1: { net_prevu: 400 }, b2: { net_prevu: 300.5 }, b3: { net_prevu: 1200 }, s1: { commission_prevue: 200 }, x1: { net_prevu: 100 } }
+    { m1: { net_prevu: 700 }, m0: { net_prevu: 700 }, b1: { net_prevu: 400 }, b2: { net_prevu: 300.5 }, b3: { net_prevu: 1200 }, s1: { commission_prevue: 200 }, x1: { net_prevu: 100 } }
   );
 
 test("dossier : un service réglé chez nous montre son net à payer, pas les annulés, les sur place ni les services sans partenaire", () => {
   const b = jeu();
   const d47 = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D47"), b.netDe);
   assert.equal(d47.lignes.length, 1);
-  assert.deepEqual([d47.prevu, d47.paye, d47.reste, d47.lignes[0].etat], [650, 0, 650, "a_payer"]);
+  assert.deepEqual([d47.prevu, d47.paye, d47.reste, d47.lignes[0].etat], [700, 0, 700, "a_payer"]);
   assert.equal(aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D46"), b.netDe).lignes.length, 0, "service annulé");
   const d50 = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D50"), b.netDe);
   assert.deepEqual(d50.lignes.map((l) => l.reservation.id), ["b1", "b2", "b3"], "par date, sans s1 (sur place) ni x1 (sans partenaire)");
@@ -53,29 +53,29 @@ test("dossier : un service sans net est signalé, il ne compte pas dans le reste
 test("payer un service : montant, date, moyen, référence et lot s'écrivent, le dossier et le dû disent payé", () => {
   const b = jeu();
   const l = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D47"), b.netDe).aPayer;
-  assert.equal(erreurPaiement(l, { montant: 650, date: "2026-11-23", note: "TRF 4471" }, AJD), null);
-  const e = valeursPaiement(l, { montant: 650, date: "2026-11-23", moyen: "virement", note: "  TRF 4471 ", lot: "L1" });
-  assert.deepEqual(e, [{ reservation_id: "m1", valeurs: { net_paye: 650, paye_le: "2026-11-23", paye_moyen: "virement", paye_note: "TRF 4471", paye_lot: "L1", paye_versements: [{ date: "2026-11-23", montant: 650, moyen: "virement", note: "TRF 4471", lot: "L1" }] } }]);
+  assert.equal(erreurPaiement(l, { montant: 700, date: "2026-11-23", note: "REF-0001" }, AJD), null);
+  const e = valeursPaiement(l, { montant: 700, date: "2026-11-23", moyen: "virement", note: "  REF-0001 ", lot: "L1" });
+  assert.deepEqual(e, [{ reservation_id: "m1", valeurs: { net_paye: 700, paye_le: "2026-11-23", paye_moyen: "virement", paye_note: "REF-0001", paye_lot: "L1", paye_versements: [{ date: "2026-11-23", montant: 700, moyen: "virement", note: "REF-0001", lot: "L1" }] } }]);
   b.appliquer(e);
   const apres = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D47"), b.netDe);
-  assert.deepEqual([apres.reste, apres.paye, apres.lignes[0].etat, apres.lignes[0].moyen, apres.lignes[0].note], [0, 650, "paye", "virement", "TRF 4471"]);
+  assert.deepEqual([apres.reste, apres.paye, apres.lignes[0].etat, apres.lignes[0].moyen, apres.lignes[0].note], [0, 700, "paye", "virement", "REF-0001"]);
   const du = duParPartenaire(b.reservations, b.netDe).find((g) => g.partenaire_id === "minibus" && g.mois === "2026-11");
-  assert.deepEqual([du.net_prevu, du.net_paye, du.reste], [1350.5, 650, 700.5], "le dû lit le même net payé");
+  assert.deepEqual([du.net_prevu, du.net_paye, du.reste], [1400.5, 700, 700.5], "le dû lit le même net payé");
 });
 
 test("versement partiel : le montant s'ajoute, le reste baisse, un second versement solde", () => {
   const b = jeu();
   const ligne = () => aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D47"), b.netDe).lignes;
   b.appliquer(valeursPaiement(ligne(), { montant: 250, date: "2026-11-23", moyen: "especes", lot: "L1" }));
-  assert.deepEqual([ligne()[0].etat, ligne()[0].paye, ligne()[0].reste], ["partiel", 250, 400]);
-  assert.deepEqual(erreurPaiement(ligne(), { montant: 400.01, date: AJD }, AJD), { champ: "montant", code: "trop" });
-  b.appliquer(valeursPaiement(ligne(), { montant: 400, date: "2026-11-30", moyen: "virement", lot: "L2" }));
-  assert.deepEqual([ligne()[0].etat, ligne()[0].paye, ligne()[0].paye_le, ligne()[0].lot], ["paye", 650, "2026-11-30", "L2"]);
+  assert.deepEqual([ligne()[0].etat, ligne()[0].paye, ligne()[0].reste], ["partiel", 250, 450]);
+  assert.deepEqual(erreurPaiement(ligne(), { montant: 450.01, date: AJD }, AJD), { champ: "montant", code: "trop" });
+  b.appliquer(valeursPaiement(ligne(), { montant: 450, date: "2026-11-30", moyen: "virement", lot: "L2" }));
+  assert.deepEqual([ligne()[0].etat, ligne()[0].paye, ligne()[0].paye_le, ligne()[0].lot], ["paye", 700, "2026-11-30", "L2"]);
   // Revue du 01.12.2026 : chaque versement reste une sortie du compte, retrouvable par SON montant et SA date.
   const faits = paiementsFaits(b.reservations, b.netDe);
-  assert.deepEqual(faits.map((p) => [p.date, p.montant, p.moyen]), [["2026-11-30", 400, "virement"], ["2026-11-23", 250, "especes"]]);
+  assert.deepEqual(faits.map((p) => [p.date, p.montant, p.moyen]), [["2026-11-30", 450, "virement"], ["2026-11-23", 250, "especes"]]);
   assert.deepEqual(chercherPaiements(faits, "250").map((p) => p.date), ["2026-11-23"]);
-  assert.equal(chercherPaiements(faits, "650").length, 0, "650 n'est jamais sorti d'un coup");
+  assert.equal(chercherPaiements(faits, "700").length, 0, "700 n'est jamais sorti d'un coup");
 });
 
 test("un net déjà payé en partie par l'ancienne saisie devient le premier versement ; un lot ne compte que ce qu'il a versé", () => {
@@ -92,17 +92,17 @@ test("net payé corrigé dans la fiche du service : les versements ne font plus 
   assert.deepEqual(viderPaiementCorrige({ net_paye: 600 }), { paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null });
   assert.deepEqual(viderPaiementCorrige({ paye_le: "2026-11-24" }), { paye_moyen: null, paye_note: null, paye_lot: null, paye_versements: null });
   assert.deepEqual(viderPaiementCorrige({ net_prevu: 700 }), {});
-  assert.deepEqual(versementsDe({ net_paye: 600, paye_versements: [{ date: "2026-11-23", montant: 650 }] }), [], "somme différente du net payé");
-  assert.equal(versementsDe({ net_paye: 650, paye_versements: [{ date: "2026-11-23", montant: 250 }, { date: "2026-11-30", montant: 400 }] }).length, 2);
+  assert.deepEqual(versementsDe({ net_paye: 600, paye_versements: [{ date: "2026-11-23", montant: 700 }] }), [], "somme différente du net payé");
+  assert.equal(versementsDe({ net_paye: 700, paye_versements: [{ date: "2026-11-23", montant: 250 }, { date: "2026-11-30", montant: 450 }] }).length, 2);
   assert.match(lire("src/gestion/js/views/reservations.mjs"), /viderPaiementCorrige\(netsChanges\)/);
 });
 
 test("service annulé, dossier annulé ou passé sur place APRÈS un paiement : la ligne reste dans le dossier, sans rien à payer", () => {
   const b = jeu();
-  b.table.m0 = { net_prevu: 650, net_paye: 650, paye_le: "2026-11-20" };
+  b.table.m0 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-20" };
   const d46 = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D46"), b.netDe);
-  assert.deepEqual([d46.lignes.length, d46.lignes[0].horsDu, d46.lignes[0].etat, d46.reste, d46.paye, d46.prevu, d46.aPayer.length], [1, true, "paye", 0, 650, 0, 0]);
-  b.table.m1 = { net_prevu: 650, net_paye: 250, paye_le: "2026-11-23" };
+  assert.deepEqual([d46.lignes.length, d46.lignes[0].horsDu, d46.lignes[0].etat, d46.reste, d46.paye, d46.prevu, d46.aPayer.length], [1, true, "paye", 0, 700, 0, 0]);
+  b.table.m1 = { net_prevu: 700, net_paye: 250, paye_le: "2026-11-23" };
   const d47 = aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D47"), b.netDe, { dossierAnnule: true });
   assert.deepEqual([d47.lignes.length, d47.lignes[0].horsDu, d47.reste], [1, true, 0], "dossier annulé : plus rien à payer, le versé se voit");
   b.table.s1 = { commission_prevue: 200, net_paye: 50, paye_le: "2026-11-21" };
@@ -120,7 +120,7 @@ test("R404-03 : le payé en trop et le payé sans net prévu se montrent à part
   const g = duParPartenaire(b.reservations.filter((r) => ["b1", "b2"].includes(r.id)), b.netDe)[0];
   assert.deepEqual([g.net_prevu, g.net_paye, g.reste, g.trop, g.payeSansNet], [450.5, 800, 0, 49.5, 300]);
   // Un service hors du dû (annulé) n'est pas « payé en trop » : il est à se faire rendre en entier.
-  b.table.m0 = { net_prevu: 650, net_paye: 700, paye_le: "2026-11-20" };
+  b.table.m0 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-20" };
   assert.deepEqual([aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D46"), b.netDe).trop], [0]);
   assert.match(lire("src/gestion/js/views/du.mjs"), /texteTrop\(g\.trop, g\.payeSansNet\)/);
   assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /Payé en trop \{montant\}/);
@@ -148,10 +148,10 @@ test("contrôles : montant vide, nul, date absente ou future, référence trop l
   assert.equal(erreurPaiement(l, { montant: 0, date: AJD }, AJD).code, "nul");
   assert.equal(erreurPaiement(l, { montant: 0.004, date: AJD }, AJD).code, "nul", "R404-04 : nul après arrondi");
   assert.equal(erreurPaiement(l, { montant: 0.005, date: AJD }, AJD), null, "0,005 s'arrondit à 0,01");
-  assert.equal(erreurPaiement(l, { montant: 650, date: "" }, AJD).code, "date");
-  assert.equal(erreurPaiement(l, { montant: 650, date: "2026-12-02" }, AJD).code, "futur");
-  assert.equal(erreurPaiement(l, { montant: 650, date: AJD, note: "x".repeat(NOTE_PAIEMENT_MAX + 1) }, AJD).code, "long");
-  assert.equal(erreurPaiement([], { montant: 650, date: AJD }, AJD).code, "rien");
+  assert.equal(erreurPaiement(l, { montant: 700, date: "" }, AJD).code, "date");
+  assert.equal(erreurPaiement(l, { montant: 700, date: "2026-12-02" }, AJD).code, "futur");
+  assert.equal(erreurPaiement(l, { montant: 700, date: AJD, note: "x".repeat(NOTE_PAIEMENT_MAX + 1) }, AJD).code, "long");
+  assert.equal(erreurPaiement([], { montant: 700, date: AJD }, AJD).code, "rien");
   const plein = [{ ...l[0], versements: Array.from({ length: 50 }, () => ({ montant: 0.01, lot: "x" })) }];
   assert.deepEqual(erreurPaiement(plein, { montant: 1, date: AJD }, AJD), { champ: "montant", code: "max" }, "R404-05 : 51e versement refusé à l'écran");
 });
@@ -169,11 +169,11 @@ test("plusieurs services d'un coup : chacun est soldé, un seul lot, le total es
 
 test("paiements faits : un ancien net payé sans lot fait sa ligne ; un service annulé ou passé sur place y reste, signalé", () => {
   const b = jeu();
-  b.table.m1 = { net_prevu: 650, net_paye: 650, paye_le: "2026-11-23" };
-  b.table.m0 = { net_prevu: 650, net_paye: 650, paye_le: "2026-11-20" };
+  b.table.m1 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-23" };
+  b.table.m0 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-20" };
   b.table.s1 = { commission_prevue: 200, net_paye: 50, paye_le: "2026-11-21" };
   const faits = paiementsFaits(b.reservations, b.netDe);
-  assert.deepEqual(faits.map((p) => [p.cle, p.montant, p.aRevoir]), [["res:m1", 650, false], ["res:s1", 50, true], ["res:m0", 650, true]]);
+  assert.deepEqual(faits.map((p) => [p.cle, p.montant, p.aRevoir]), [["res:m1", 700, false], ["res:s1", 50, true], ["res:m0", 700, true]]);
   assert.deepEqual(paiementsDansPeriode(faits, "2026-11-22", "2026-11-30").map((p) => p.cle), ["res:m1"]);
   assert.equal(paiementsDansPeriode(faits).length, 3);
   assert.equal(paiementsFaits(b.reservations, b.netDe, new Set(["D47"])).find((p) => p.cle === "res:m1").aRevoir, true, "dossier annulé");
@@ -181,18 +181,18 @@ test("paiements faits : un ancien net payé sans lot fait sa ligne ; un service 
 
 test("recherche : un montant du relevé retrouve le paiement, un nom de client aussi, sans accent ni casse", () => {
   const b = jeu();
-  b.table.m1 = { net_prevu: 650, net_paye: 650, paye_le: "2026-11-23", paye_note: "TRF 4471" };
+  b.table.m1 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-23", paye_note: "REF-0001" };
   b.appliquer(valeursPaiement(aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D50"), b.netDe).aPayer.filter((x) => x.partenaire_id === "minibus"), { date: "2026-11-30", lot: "L9" }));
   const faits = paiementsFaits(b.reservations, b.netDe);
   const clients = { D47: "Anna Keller", D50: "Zoé Bérard" };
   const texteDe = (p) => `${p.lignes.map((l) => clients[l.reservation.dossier_id]).join(" ")} ${p.note}`;
-  assert.deepEqual(chercherPaiements(faits, "650", texteDe).map((p) => p.cle), ["res:m1"]);
-  assert.deepEqual(chercherPaiements(faits, "650,00", texteDe).map((p) => p.cle), ["res:m1"]);
+  assert.deepEqual(chercherPaiements(faits, "700", texteDe).map((p) => p.cle), ["res:m1"]);
+  assert.deepEqual(chercherPaiements(faits, "700,00", texteDe).map((p) => p.cle), ["res:m1"]);
   assert.deepEqual(chercherPaiements(faits, "700.5", texteDe).map((p) => p.lignes.length), [2], "le total d'un lot");
   assert.deepEqual(chercherPaiements(faits, "300,50", texteDe).map((p) => p.lignes.length), [2], "le net d'un service du lot");
   assert.deepEqual(chercherPaiements(faits, "keller", texteDe).map((p) => p.cle), ["res:m1"]);
   assert.deepEqual(chercherPaiements(faits, "ZOE berard", texteDe).length, 1);
-  assert.deepEqual(chercherPaiements(faits, "4471", texteDe).map((p) => p.cle), ["res:m1"], "une référence chiffrée se cherche aussi comme texte");
+  assert.deepEqual(chercherPaiements(faits, "0001", texteDe).map((p) => p.cle), ["res:m1"], "une référence chiffrée se cherche aussi comme texte");
   assert.equal(chercherPaiements(faits, "", texteDe).length, 2);
   assert.equal(chercherPaiements(faits, "999", texteDe).length, 0);
   // R404-06 : un montant ne cherche pas dans les dates ni dans les noms.
@@ -200,7 +200,7 @@ test("recherche : un montant du relevé retrouve le paiement, un nom de client a
   assert.equal(chercherPaiements(faits, "30", avecDate).length, 0, "« 30 » ne ramène pas les paiements du 30 du mois");
   assert.equal(chercherPaiements(faits, "2026", avecDate).length, 0);
   assert.equal(chercherPaiements(faits, "30/11", avecDate).length, 2, "une date se cherche comme un texte");
-  assert.deepEqual(["1.000", "1,000", "1'000", "1 000,00", "12.500", "1.200,50", "650,5", "1.5", "abc", ""].map(montantCherche), [1000, 1000, 1000, 1000, 12500, null, 650.5, 1.5, null, null]);
+  assert.deepEqual(["1.000", "1,000", "1'000", "1 000,00", "12.500", "1.200,50", "700,5", "1.5", "abc", ""].map(montantCherche), [1000, 1000, 1000, 1000, 12500, null, 700.5, 1.5, null, null]);
 });
 
 // La base en mémoire vue comme le magasin local : les règles de nets_payer et de nets_annuler_paiement (migration 236).
@@ -288,10 +288,10 @@ test("R404-01 : l'écran ne calcule plus le paiement lui-même, il appelle la ba
 
 test("annuler un paiement : le net prévu reste, tout ce qui dit payé s'efface", () => {
   const b = jeu();
-  b.table.m1 = { net_prevu: 650, net_paye: 650, paye_le: "2026-11-23", paye_moyen: "virement", paye_note: "x", paye_lot: "L1" };
+  b.table.m1 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-23", paye_moyen: "virement", paye_note: "x", paye_lot: "L1" };
   b.appliquer([{ reservation_id: "m1", valeurs: VALEURS_ANNULATION_PAIEMENT }]);
   const l = ligneAPayer(b.reservations[0], b.netDe(b.reservations[0]));
-  assert.deepEqual([l.etat, l.reste, l.paye_le, l.moyen, l.lot, l.versements.length], ["a_payer", 650, null, null, null, 0]);
+  assert.deepEqual([l.etat, l.reste, l.paye_le, l.moyen, l.lot, l.versements.length], ["a_payer", 700, null, null, null, 0]);
 });
 
 test("détail d'une ligne du dû : les services à payer d'abord, puis par date", () => {
