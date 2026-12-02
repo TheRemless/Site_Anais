@@ -62,7 +62,13 @@ export function dejaRapproche(lignes = []) {
   }
   return deja;
 }
-export function preparerCandidats({ paiements = [], nets = [], commissions = [], deja = new Map() }) {
+// Montant d'un net ou d'une commission : jusqu'où la base les laisse rapprocher (banque_valider_ligne, migration 217). Réglé en partie : le plus
+// grand du réglé et du prévu ; commission soldée : le reçu. devise : celle du compte ; une fiche d'une autre devise connue n'est pas candidate.
+const plafond = (regle, prevu) => Math.max(Number(regle ?? 0), Number(prevu ?? 0));
+export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNets = [], commissions: toutesCommissions = [], deja = new Map(), devise = "" }) {
+  const code = (x) => String(x || "").trim().toUpperCase();
+  const memeDevise = (x) => !code(devise) || !code(x.devise) || code(x.devise) === code(devise);
+  const [paiements, nets, commissions] = [tousPaiements, tousNets, toutesCommissions].map((l) => l.filter(memeDevise));
   const reste = (cle, total) => total - (deja.get(cle) || 0);
   const P = paiements
     .filter((p) => c2(p.montant) > 0)
@@ -72,14 +78,14 @@ export function preparerCandidats({ paiements = [], nets = [], commissions = [],
     .slice(0, MAX_CANDIDATS)
     .map((p, i) => ({ ...p, ref: `P${i + 1}` }));
   const N = nets
-    .map((n) => ({ ...n, cle: cleCible("net", n.id), montantC: c2(n.net_paye ?? n.net_prevu ?? 0) }))
+    .map((n) => ({ ...n, cle: cleCible("net", n.id), montantC: c2(plafond(n.net_paye, n.net_prevu)) }))
     .filter((n) => n.montantC > 0)
     .map((n) => ({ ...n, libreC: reste(n.cle, n.montantC) }))
     .filter((n) => n.libreC > 0)
     .slice(0, MAX_CANDIDATS)
     .map((n, i) => ({ ...n, ref: `N${i + 1}` }));
   const C = commissions
-    .map((c) => ({ ...c, cle: cleCible("commission", c.id), montantC: c2(c.commission_recue ?? c.commission_prevue ?? 0) }))
+    .map((c) => ({ ...c, cle: cleCible("commission", c.id), montantC: c2(c.commission_recue_le && c.commission_recue != null ? c.commission_recue : plafond(c.commission_recue, c.commission_prevue)) }))
     .filter((c) => c.montantC > 0)
     .map((c) => ({ ...c, libreC: reste(c.cle, c.montantC) }))
     .filter((c) => c.libreC > 0)

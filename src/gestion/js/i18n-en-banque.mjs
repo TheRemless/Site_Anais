@@ -276,4 +276,7 @@ export const EN_BANQUE = {
   "Prêt de l'associée": "Co-owner's loan",
   "Remboursement du prêt de l'associée": "Repayment of the co-owner's loan",
   "Virement reçu par erreur ou renvoyé": "Transfer received by mistake, or sent back",
+  // Migration 217
+  "Ce montant dépasse celui de la fiche": "This amount is more than the record's",
+  "Cette fiche est dans une autre devise que le compte": "This record is in another currency than the account",
 };

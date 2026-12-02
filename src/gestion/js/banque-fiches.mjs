@@ -27,12 +27,16 @@ export const masquerNumeros = (texte) =>
       return (x.includes("-") ? c.length >= 6 : c.length >= 7) ? finMasquee(x) : x;
     });
 
-// Ce que la base compte pour une fiche (banque_valider_ligne, migration 206).
+// Jusqu'où une fiche se rapproche, comme banque_valider_ligne (migration 217) : un net ou une commission réglés en partie vont jusqu'au prévu
+// (250 notés payés sur 600 : la sortie du solde de 350 se rapproche) ; réglés au-dessus du prévu, jusqu'au réglé ; une commission soldée
+// (commission_recue_le), jusqu'au reçu. Nul si rien n'est noté.
+const leplus = (a, b) => (a === null ? b : b === null ? a : Math.max(a, b));
 export function attenduFiche(cible, n) {
   if (!n) return null;
-  if (cible === "commission") return nombre(n.commission_recue) ?? nombre(n.commission_prevue);
-  if (cible === "net") return nombre(n.net_paye) ?? nombre(n.net_prevu);
-  return null;
+  if (cible === "net") return leplus(nombre(n.net_paye), nombre(n.net_prevu));
+  if (cible !== "commission") return null;
+  const recu = nombre(n.commission_recue);
+  return n.commission_recue_le && recu !== null ? recu : leplus(recu, nombre(n.commission_prevue));
 }
 
 // Les entreprises de l'organisation du compte.
@@ -119,7 +123,8 @@ export function paiementsCandidats(brut, paiements, { montant, date, recherche =
       const d = dossiers.get(p.dossier_id) || {};
       const c = clients.get(d.client_id);
       const dejaP = (deja.get(`paiement:${p.id}`) || 0) / 100;
-      const dev = deviseDe(p.entite_id) || "";
+      // La devise d'un paiement est celle de son dossier (la facture), sinon celle de l'entreprise.
+      const dev = d.devise || deviseDe(p.entite_id) || "";
       const origine = p.origine_montant && p.origine_devise ? { montant: Number(p.origine_montant), devise: p.origine_devise } : null;
       return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "", deja: dejaP, reste: Math.max(0, c2(p.montant) - c2(dejaP)) / 100, devise: dev, origine, autreDevise: !memeDevise(dev, devise) };
     })

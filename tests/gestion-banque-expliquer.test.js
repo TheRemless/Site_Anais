@@ -31,9 +31,9 @@ test("les commissions viennent de toute l'organisation, jamais d'une autre, ni d
   const { fichesCandidates, entitesOrganisation } = await FICHES();
   const entites = entitesOrganisation(brut, "o-1");
   const l = fichesCandidates(brut, { cible: "commission", entites, montant: 200, date: "2026-11-15" });
-  assert.deepEqual(l.map((f) => f.id), ["n-1", "n-2"]);
-  // Le montant que la base compte : le reçu s'il est noté, sinon le prévu (banque_valider_ligne).
-  assert.equal(l[1].attendu, 200);
+  assert.deepEqual(l.map((f) => f.id).sort(), ["n-1", "n-2"]);
+  // Jusqu'où la base laisse rapprocher (migration 217) : commission 350 dont 200 notés reçus, pas soldée → 350.
+  assert.equal(l.find((f) => f.id === "n-2").attendu, 350);
   assert.equal(l[0].partenaire, "Bateaux Exemple");
   assert.equal(l[0].ref, "EX-101");
   assert.equal(l[0].client, "Anne Exemple");
@@ -190,4 +190,41 @@ test("relecture de la PR 429 : une proposition dont la fiche est dans une autre 
   const p = [{ id: "x", entite_id: "e-inconnue", dossier_id: "d-1", date: "2026-11-02", montant: 200 }];
   assert.deepEqual(paiementsCandidats(brut, p, { montant: 200, devise: "THB", deviseDe: () => "" }), []);
   assert.equal(paiementsCandidats(brut, p, { montant: 200, devise: "", deviseDe: () => "" }).length, 1);
+});
+
+test("plafond d'une fiche, comme la base (migration 217) : RB-01, versement partiel", async () => {
+  const { attenduFiche } = await FICHES();
+  assert.equal(attenduFiche("net", { net_prevu: 600, net_paye: 250, paye_le: "2026-11-12" }), 600);
+  assert.equal(attenduFiche("net", { net_prevu: 600, net_paye: 700 }), 700);
+  assert.equal(attenduFiche("net", { net_prevu: null, net_paye: 300 }), 300);
+  assert.equal(attenduFiche("net", { net_prevu: "600.00", net_paye: null }), 600);
+  assert.equal(attenduFiche("net", {}), null);
+  assert.equal(attenduFiche("commission", { commission_prevue: 225, commission_recue: 100 }), 225);
+  assert.equal(attenduFiche("commission", { commission_prevue: 225, commission_recue: 200, commission_recue_le: "2026-11-12" }), 200);
+  // La sortie du solde (350) trouve sa fiche, et la part se préremplit avec le reste.
+  const { fichesCandidates } = await FICHES();
+  const b = { reservations: [{ id: "r", entite_id: "e", date_service: "2026-11-10", statut: "confirme" }], reservations_nets: [{ id: "n", entite_id: "e", reservation_id: "r", net_prevu: 600, net_paye: 250 }] };
+  const [f] = fichesCandidates(b, { cible: "net", entites: new Set(["e"]), montant: 350, date: "2026-11-20", deja: new Map([["net:n", 25000]]) });
+  assert.deepEqual([f.attendu, f.reste], [600, 350]);
+});
+
+test("devise d'un paiement : celle de son dossier, sinon celle de l'entreprise", async () => {
+  const { paiementsCandidats } = await FICHES();
+  const b = { dossiers: [{ id: "d-thb", devise: "THB" }, { id: "d-sans" }], clients: [] };
+  const p = [{ id: "a", entite_id: "e-chf", dossier_id: "d-thb", date: "2026-11-02", montant: 900 }, { id: "b", entite_id: "e-chf", dossier_id: "d-sans", date: "2026-11-02", montant: 900 }];
+  assert.deepEqual(paiementsCandidats(b, p, { montant: 900, date: "2026-11-02", devise: "THB", deviseDe: () => "CHF" }).map((x) => x.id), ["a"]);
+});
+
+test("les règles et l'IA ne proposent que des fiches dans la devise du compte, jusqu'au bon plafond", async () => {
+  const { preparerCandidats } = await import("../supabase/functions/banque/rapprocher.js");
+  const n = (id, devise, x) => ({ id, devise, ...x });
+  const c = preparerCandidats({
+    devise: "THB", deja: new Map([["net:n1", 25000]]),
+    paiements: [n("p1", "CHF", { montant: 200 }), n("p2", "thb", { montant: 200 }), n("p3", "", { montant: 200 })],
+    nets: [n("n1", "THB", { net_prevu: 600, net_paye: 250 }), n("n2", "CHF", { net_prevu: 600 })],
+    commissions: [n("c1", "THB", { commission_prevue: 225, commission_recue: 100 }), n("c2", "THB", { commission_prevue: 225, commission_recue: 200, commission_recue_le: "2026-11-12" })],
+  });
+  assert.deepEqual(c.P.map((x) => x.id), ["p2", "p3"]);
+  assert.deepEqual(c.N.map((x) => [x.id, x.montantC, x.libreC]), [["n1", 60000, 35000]]);
+  assert.deepEqual(c.C.map((x) => [x.id, x.montantC]), [["c1", 22500], ["c2", 20000]]);
 });

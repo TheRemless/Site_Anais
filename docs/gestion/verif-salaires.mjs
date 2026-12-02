@@ -31,8 +31,8 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const MIGS = ["migration-211-salaires.sql", "migration-212-salaires-emettre.sql"];
 // La 213 (module Banque) lit les fiches de salaire : elle ne passe qu'après les 211 et 212 (contrôle verif-banque-salaires.mjs). La 216
-// remplace des fonctions de la 213 et refuse de passer sans elle : écartée ici avec elle (contrôle verif-banque-216.mjs).
-const APRES = ["migration-213-banque-masque-salaires.sql", "migration-216-banque-natures.sql"];
+// remplace des fonctions de la 213 et refuse de passer sans elle, la 217 remplace celle de la 216 : écartées ici avec elle (contrôles verif-banque-216.mjs et verif-banque-217.mjs).
+const APRES = ["migration-213-banque-masque-salaires.sql", "migration-216-banque-natures.sql", "migration-217-banque-plafonds.sql"];
 const num = (n) => parseInt(n.split("-")[1], 10);
 const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n) && !MIGS.includes(n) && !APRES.includes(n)).sort((a, b) => num(a) - num(b));
 for (const f of migrations) await db.exec(lire(f));
