@@ -67,7 +67,7 @@ export function ouvrirCompte({ deconnecter, apresLangue } = {}) {
     { class: "langues", role: "group", "aria-label": tr("Langue de l'outil") },
     // Lot L16 : le thaï se choisit aussi (écrans qui ont des textes thaïs ; les autres en anglais).
     LANGUES_PERSONNE.map((l) =>
-      h("button", { type: "button", lang: l.code, class: "langue", "aria-pressed": l.code === langueChoisie() ? "true" : "false", onclick: async () => { if (l.code === langueChoisie()) return; fermer(); await choisirLangue(l.code); if (apresLangue) apresLangue(); } }, l.nom)
+      h("button", { type: "button", lang: l.code, class: "langue", "aria-pressed": l.code === langueChoisie() ? "true" : "false", onclick: async () => { if (l.code === langueChoisie()) return; fermer(); try { await choisirLangue(l.code); } catch (err) { toast(err.message, true); } if (apresLangue) apresLangue(); } }, l.nom)
     )
   );
   fermer = modal(

@@ -118,8 +118,12 @@ begin
 end $$;
 
 -- Chacun change sa propre langue, thaï compris (la table reste réservée à l'administration). Écran de cette version.
-create or replace function choisir_ma_langue(l text) returns void language sql security definer set search_path = public as $$
-  update profils set langue = l where user_id = auth.uid() and l in ('fr', 'en', 'th')
+-- Une valeur hors liste est refusée par une erreur (R421-07), jamais ignorée en silence.
+create or replace function choisir_ma_langue(l text) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if l is null or l not in ('fr', 'en', 'th') then raise exception 'langue_invalide' using errcode = '22023'; end if;
+  update profils set langue = l where user_id = auth.uid();
+end
 $$;
 revoke all on function choisir_ma_langue(text) from public, anon;
 grant execute on function choisir_ma_langue(text) to authenticated;

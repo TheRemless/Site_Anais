@@ -101,7 +101,11 @@ function selecteurLangue(apres) {
           onclick: async () => {
             if (l.code === langueChoisie()) return;
             if (apres) apres();
-            await choisirLangue(l.code);
+            try {
+              await choisirLangue(l.code);
+            } catch (err) {
+              toast(err.message, true);
+            }
             afficher();
           },
         },

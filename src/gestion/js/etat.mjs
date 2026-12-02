@@ -12,7 +12,7 @@ import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
 import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
-import { tr, definirLangue, langueStockee, estLangue, pretLangue } from "./i18n.mjs";
+import { tr, definirLangue, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
@@ -231,15 +231,27 @@ async function enregistrerLangue(code) {
   etat.moi.langue = code;
   try {
     await etat.store.definirMaLangue(code);
-  } catch {
+  } catch (err) {
+    // Langue refusée par la base (R421-07 : thaï sans la migration 237, valeur hors liste) : remontée, l'écran revient en arrière.
+    if (err && err.code === "langue_indisponible") throw err;
     // migration 13 pas encore appliquée ou hors ligne : la langue reste mémorisée dans ce navigateur
   }
 }
 export async function choisirLangue(code) {
+  const avant = langueChoisie();
+  const enregistree = etat.moi ? etat.moi.langue : null;
   if (!definirLangue(code)) return;
   await pretLangue();
-  if (etat.session && etat.moi) await enregistrerLangue(code);
-  else connexion.langueChoisie = true;
+  if (etat.session && etat.moi) {
+    try {
+      await enregistrerLangue(code);
+    } catch (err) {
+      definirLangue(avant);
+      etat.moi.langue = enregistree;
+      await pretLangue();
+      throw err;
+    }
+  } else connexion.langueChoisie = true;
 }
 
 export const entitesAccessibles = () => [...etat.brut.entites].filter((e) => e.actif).sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom));

@@ -117,8 +117,10 @@ const lisible = await essaie(u.admin, "select count(*) from langues_avant_237");
 ok(!lisible.ok, "langues_avant_237 n'est pas lisible par une session connectée");
 await essaie(u.employe, "select choisir_ma_langue('th')");
 ok((await langueDe("employe")) === "th", "choisir_ma_langue('th') : un employé choisit le thaï");
-await essaie(u.employe, "select choisir_ma_langue('de')");
-ok((await langueDe("employe")) === "th", "choisir_ma_langue('de') : refusé sans erreur, la langue reste");
+const refusDe = await essaie(u.employe, "select choisir_ma_langue('de')");
+const refusTH = await essaie(u.employe, "select choisir_ma_langue('TH')");
+const refusNul = await essaie(u.employe, "select choisir_ma_langue(null)");
+ok(!refusDe.ok && /langue_invalide/.test(refusDe.err) && !refusTH.ok && !refusNul.ok && (await langueDe("employe")) === "th", "choisir_ma_langue('de'), ('TH'), (null) : refusés par une erreur (R421-07), la langue reste");
 await essaie(u.employe, "select choisir_ma_langue('fr')");
 let refusOrg = null;
 try { await db.query("update organisations set langue = 'th' where id = $1", [ORG]); } catch (e) { refusOrg = e.message; }

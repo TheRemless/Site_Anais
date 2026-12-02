@@ -31,3 +31,21 @@ test("R421-02 : chauffeur sans langue en thaï, sa langue réglée sinon ; un me
   E.connexion.langueChoisie = false;
   i18n.forcerLangue("fr");
 });
+
+test("R421-07 : un thaï refusé par la base est dit et l'écran revient à la langue d'avant", async () => {
+  E.etat.session = { id: "u-essai", email: "essai@exemple.test" };
+  E.etat.moi = { user_id: "u-essai", langue: "fr" };
+  E.etat.store = { definirMaLangue: async () => { throw Object.assign(new Error("Le thaï n'est pas encore disponible"), { code: "langue_indisponible" }); } };
+  i18n.forcerLangue("fr");
+  await assert.rejects(E.choisirLangue("th"), /pas encore disponible/);
+  assert.equal(i18n.langueChoisie(), "fr");
+  assert.equal(E.etat.moi.langue, "fr");
+  // Hors ligne (erreur ordinaire) : la langue reste choisie sur ce téléphone, comme avant.
+  E.etat.store = { definirMaLangue: async () => { throw new Error("réseau"); } };
+  await E.choisirLangue("en");
+  assert.equal(i18n.langueChoisie(), "en");
+  i18n.forcerLangue("fr");
+  E.etat.session = null;
+  const store = (await import("node:fs")).readFileSync(new URL("../src/gestion/js/store-supabase.mjs", import.meta.url), "utf8");
+  assert.match(store, /if \(code === "th"\) throw Object\.assign\(new Error\(tr\("Le thaï n'est pas encore disponible/);
+});
