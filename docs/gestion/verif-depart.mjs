@@ -263,7 +263,7 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   ok(!restes.length, `plus une ligne de l'agence A dans ${Object.keys(apres).length} tables, comptes de connexion compris${restes.length ? ` ; RESTE ${restes.join(" ; ")}` : ""}`);
   const { colonnes } = await lireStructure((sql) => q(db, sql));
   const { retenus } = filtres(colonnes, O.A.org);
-  let n = 0; for (const [t, f] of Object.entries(retenus)) if (!["storage.objects", "public.effacements", "public.fichiers_a_effacer", "public.journaux_archives"].includes(t)) n += Number((await q(db, `select count(*) n from ${t} where ${f}`))[0].n);
+  let n = 0; for (const [t, f] of Object.entries(retenus)) if (!["storage.objects", "public.effacements", "public.fichiers_a_effacer", "public.journaux_archives", "public.encaissements_gardes"].includes(t)) n += Number((await q(db, `select count(*) n from ${t} where ${f}`))[0].n);
   ok(n === 0, "l'export en ligne de commande n'y trouve plus rien non plus");
   // L'alerte de fermeture a créé des envois vers l'éditeur : ils sont à une notification de A, et partent avec elle.
   const deA = new Set(avantVrai.notifications.filter((x) => x.includes(O.A.org)).map((x) => JSON.parse(x).id));

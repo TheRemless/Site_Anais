@@ -86,10 +86,6 @@
    "plateforme": true,
    "raison": "réglages de l'éditeur sans donnée d'un client (contact pour une option, migration 162) : lus par tous les connectés, écrits par l'éditeur seul (regler_plateforme)"
   },
-  "encaissements_gardes": {
-   "plateforme": true,
-   "raison": "ce que les agences parties ont payé à l'éditeur (migration 249) : lu par l'éditeur seul (est_plateforme()), écrit par l'effacement d'une agence"
-  },
   "demandes_essai": {
    "plateforme": true,
    "raison": "demandes d'essai de prospects (migration 194) : lues, suivies et effacées par l'éditeur seul (est_plateforme()), jamais par un compte d'agence"
@@ -402,9 +398,6 @@
    "message": null,
    "note": null,
    "ip_empreinte": null
-  },
-  "encaissements_gardes": {
-   "_globale": true
   },
   "essai_reglages": {
    "_globale": true

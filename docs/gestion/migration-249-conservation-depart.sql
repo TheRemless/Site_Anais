@@ -284,7 +284,7 @@ grant execute on function demander_fermeture(text), annuler_fermeture(uuid) to a
 -- contrôle). Jamais remis : les comptes de connexion, les clés, les coûts de l'IA, les événements bruts, les empreintes du registre (TABLES_JAMAIS_REMISES).
 -- La migration 251 y ajoute les notes de l'éditeur (abonnements_historique, abonnements_encaissements).
 create or replace function export_exclues() returns text[] language sql immutable set search_path = public, pg_temp as $$
-  select array['abonnements_push', 'assistant_journal', 'whatsapp_evenements', 'quotas_reservations', 'banque_comptes_secrets', 'effacements', 'fichiers_a_effacer']
+  select array['abonnements_push', 'assistant_journal', 'whatsapp_evenements', 'quotas_reservations', 'banque_comptes_secrets', 'effacements', 'fichiers_a_effacer', 'encaissements_gardes']
 $$;
 revoke all on function export_exclues() from public, anon, authenticated;
 
@@ -349,7 +349,7 @@ grant execute on function noter_export(integer, uuid) to authenticated;
 -- ici avant l'effacement, avec le nom de l'agence. Sans clé étrangère : l'agence n'existe plus. Lisible par l'éditeur seul, jamais remise, jamais effacée.
 create table if not exists encaissements_gardes (
   id uuid primary key,
-  agence_id uuid not null,
+  organisation_id uuid not null,
   agence_nom text not null,
   ligne jsonb not null,
   garde_le timestamptz not null default now()
@@ -408,14 +408,14 @@ begin
   get diagnostics fichiers = row_count;
 
   if to_regclass('public.abonnements_encaissements') is not null then
-    execute 'insert into encaissements_gardes (id, agence_id, agence_nom, ligne) select x.id, $1, (select nom from organisations where id = $1), to_jsonb(x) from public.abonnements_encaissements x where x.organisation_id = $1 on conflict (id) do update set ligne = excluded.ligne' using p_org;
+    execute 'insert into encaissements_gardes (id, organisation_id, agence_nom, ligne) select x.id, $1, (select nom from organisations where id = $1), to_jsonb(x) from public.abonnements_encaissements x where x.organisation_id = $1 on conflict (id) do update set ligne = excluded.ligne' using p_org;
     get diagnostics encaisses = row_count;
   end if;
   orphelines := (select coalesce(jsonb_object_agg(o.cle, o.n), '{}'::jsonb) from references_orphelines() o);
   execute 'set local session_replication_role = replica';
   -- Sans ce réglage, des factures et des fiches figées arrêteraient l'effacement au milieu, ou des archives se rempliraient pendant qu'il avance.
   if current_setting('session_replication_role') <> 'replica' then raise exception 'Effacement arrêté : les déclencheurs n''ont pas pu être coupés' using errcode = '55000'; end if;
-  for r in select c.relname::text t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('effacements', 'fichiers_a_effacer', 'journaux_archives')
+  for r in select c.relname::text t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('effacements', 'fichiers_a_effacer', 'journaux_archives', 'encaissements_gardes')
     order by coalesce(array_position(meres, c.relname::text), 0), 1 loop
     f := filtre_organisation(r.t);
     if f is null then continue; end if;

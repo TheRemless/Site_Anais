@@ -168,6 +168,7 @@ const METIER = {
   // Aucune organisation n'a allumé la purge ni demandé sa fermeture : c'est l'état d'une agence existante.
   conservation_durees: () => null,
   conservation_etat: () => null,
+  encaissements_gardes: () => null, // rempli au départ d'une agence seulement
   fermetures_organisation: () => null,
   second_facteur_revocations: ({ o, n }) => ({ user_id: n ? O[o].employe : O[o].admin }),
   clients: ({ n, p }) => ({ civilite: "Mme", prenom: p.prenom, nom: p.nom, adresse: `1 rue ${p.nom}`, telephone: p.tel, email: p.mail, champs: { passeport: `AB${n}123456`, surnom: `${p.prenom} ${p.nom}` } }),
